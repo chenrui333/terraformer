@@ -6,7 +6,7 @@ import (
 	"errors"
 	"os"
 
-	managementclient "github.com/auth0/go-auth0/v2/management/client"
+	managementclient "github.com/auth0/go-auth0/v3/management/client"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/zclconf/go-cty/cty"
 )

@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 
-	managementclient "github.com/auth0/go-auth0/v2/management/client"
-	managementcore "github.com/auth0/go-auth0/v2/management/core"
-	managementoption "github.com/auth0/go-auth0/v2/management/option"
+	managementclient "github.com/auth0/go-auth0/v3/management/client"
+	managementcore "github.com/auth0/go-auth0/v3/management/core"
+	managementoption "github.com/auth0/go-auth0/v3/management/option"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 

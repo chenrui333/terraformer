@@ -490,7 +490,6 @@ require (
 	github.com/IBM/go-sdk-core/v3 v3.3.1
 	github.com/IBM/go-sdk-core/v4 v4.10.0
 	github.com/IBM/sarama v1.61.1
-	github.com/auth0/go-auth0/v2 v2.14.0
 	github.com/aws/aws-msk-iam-sasl-signer-go v1.0.4
 	github.com/aws/aws-sdk-go-v2/service/apigatewayv2 v1.37.8
 	github.com/aws/aws-sdk-go-v2/service/appconfig v1.48.8
