@@ -113,7 +113,7 @@ require (
 	github.com/hashicorp/go-cleanhttp v0.5.2
 	github.com/hashicorp/go-hclog v1.6.3
 	github.com/hashicorp/go-plugin v1.8.0
-	github.com/hashicorp/hcl/v2 v2.24.0
+	github.com/hashicorp/hcl/v2 v2.25.0
 	github.com/heimweh/go-pagerduty v0.0.0-20250801140645-0b96cfc9bf17
 	github.com/heroku/heroku-go/v6 v6.1.0
 	github.com/hokaccha/go-prettyjson v0.0.0-20211117102719-0474bc63780f // indirect
@@ -136,7 +136,7 @@ require (
 	github.com/tencentyun/cos-go-sdk-v5 v0.7.77
 	github.com/yandex-cloud/go-genproto v0.98.0
 	github.com/yandex-cloud/go-sdk/v2 v2.142.0
-	github.com/zclconf/go-cty v1.19.0
+	github.com/zclconf/go-cty v1.20.0
 	golang.org/x/oauth2 v0.36.0
 	golang.org/x/text v0.44.0
 	gonum.org/v1/gonum v0.17.0
