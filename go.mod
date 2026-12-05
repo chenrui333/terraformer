@@ -573,7 +573,7 @@ require (
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/tat v1.3.107
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/tcaplusdb v1.3.105
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/vpc v1.3.208
-	github.com/vultr/govultr/v3 v3.32.0
+	github.com/vultr/govultr/v3 v3.35.0
 	gitlab.com/gitlab-org/api/client-go/v2 v2.51.0
 	helm.sh/helm/v4 v4.2.4
 	k8s.io/cli-runtime v0.37.0
