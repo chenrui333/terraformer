@@ -7,7 +7,6 @@
     ":semanticCommitTypeAll(chore)"
   ],
   "baseBranchPatterns": ["main"],
-  "dependencyDashboard": true,
   "enabledManagers": ["github-actions", "gomod"],
   "internalChecksFilter": "strict",
   "labels": ["dependencies", "renovate"],
