@@ -234,7 +234,7 @@ require (
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/term v0.48.0 // indirect
-	golang.org/x/time v0.15.0 // indirect
+	golang.org/x/time v0.16.0 // indirect
 	google.golang.org/grpc v1.83.2
 	google.golang.org/protobuf v1.36.12
 	gopkg.in/go-playground/validator.v9 v9.31.0 // indirect
@@ -373,7 +373,7 @@ require (
 	cloud.google.com/go/iam v1.12.0
 	cloud.google.com/go/monitoring v1.30.0
 	github.com/DataDog/datadog-api-client-go/v2 v2.62.0
-	github.com/Myra-Security-GmbH/myrasec-go/v2 v2.52.0
+	github.com/Myra-Security-GmbH/myrasec-go/v2 v2.67.0
 	github.com/bradleyfalzon/ghinstallation/v2 v2.19.0
 	github.com/manicminer/hamilton v0.72.0
 	github.com/opalsecurity/opal-go v1.5.0
