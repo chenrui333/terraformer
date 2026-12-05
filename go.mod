@@ -109,7 +109,7 @@ require (
 	github.com/dgrijalva/jwt-go v3.2.0+incompatible // indirect
 	github.com/digitalocean/godo v1.250.0
 	github.com/grafana/grafana-api-golang-client v0.27.0
-	github.com/hashicorp/go-azure-helpers v0.79.0 // indirect
+	github.com/hashicorp/go-azure-helpers v0.82.0 // indirect
 	github.com/hashicorp/go-cleanhttp v0.5.2
 	github.com/hashicorp/go-hclog v1.6.3
 	github.com/hashicorp/go-plugin v1.8.0
@@ -546,7 +546,7 @@ require (
 	github.com/gofrs/uuid/v3 v3.1.2
 	github.com/google/go-github/v89 v89.0.0
 	github.com/gophercloud/gophercloud/v2 v2.16.0
-	github.com/hashicorp/go-azure-sdk/sdk v0.20260709.1191450
+	github.com/hashicorp/go-azure-sdk/sdk v0.20261120.1084759
 	github.com/hashicorp/vault/api v1.23.0
 	github.com/ionos-cloud/sdk-go-cert-manager v1.3.0
 	github.com/ionos-cloud/sdk-go-container-registry v1.3.1
