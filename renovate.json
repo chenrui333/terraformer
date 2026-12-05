@@ -14,8 +14,6 @@
   "semanticCommitType": "chore",
   "platformAutomerge": true,
   "automergeStrategy": "squash",
-  "prConcurrentLimit": 0,
-  "prHourlyLimit": 0,
   "separateMajorMinor": true,
   "separateMinorPatch": true,
   "timezone": "America/New_York",
@@ -85,6 +83,7 @@
     },
     {
       "description": "AWS provider dependency family.",
+      "fetchChangeLogs": "off",
       "matchManagers": ["gomod"],
       "matchPackageNames": [
         "/^github\\.com/aws/aws-sdk-go$/",
