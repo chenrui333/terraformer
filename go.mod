@@ -109,7 +109,7 @@ require (
 	github.com/dgrijalva/jwt-go v3.2.0+incompatible // indirect
 	github.com/digitalocean/godo v1.250.0
 	github.com/grafana/grafana-api-golang-client v0.27.0
-	github.com/hashicorp/go-azure-helpers v0.79.0 // indirect
+	github.com/hashicorp/go-azure-helpers v0.82.0 // indirect
 	github.com/hashicorp/go-cleanhttp v0.5.2
 	github.com/hashicorp/go-hclog v1.6.3
 	github.com/hashicorp/go-plugin v1.8.0
@@ -132,7 +132,7 @@ require (
 	github.com/pkg/errors v0.9.1
 	github.com/ryanuber/go-glob v1.0.0 // indirect
 	github.com/spf13/cobra v1.10.2
-	github.com/spf13/pflag v1.0.10
+	github.com/spf13/pflag v1.1.0
 	github.com/tencentyun/cos-go-sdk-v5 v0.7.77
 	github.com/yandex-cloud/go-genproto v0.98.0
 	github.com/yandex-cloud/go-sdk/v2 v2.142.0
@@ -546,7 +546,7 @@ require (
 	github.com/gofrs/uuid/v3 v3.1.2
 	github.com/google/go-github/v89 v89.0.0
 	github.com/gophercloud/gophercloud/v2 v2.16.0
-	github.com/hashicorp/go-azure-sdk/sdk v0.20260709.1191450
+	github.com/hashicorp/go-azure-sdk/sdk v0.20261120.1084759
 	github.com/hashicorp/vault/api v1.23.0
 	github.com/ionos-cloud/sdk-go-cert-manager v1.3.0
 	github.com/ionos-cloud/sdk-go-container-registry v1.3.1
@@ -555,7 +555,7 @@ require (
 	github.com/ionos-cloud/sdk-go-logging v1.3.1
 	github.com/keycloak/terraform-provider-keycloak v0.0.0-20261103112630-f4e597d240e1
 	github.com/launchdarkly/api-client-go/v22 v22.0.0
-	github.com/linode/linodego/v2 v2.4.2
+	github.com/linode/linodego/v2 v2.11.0
 	github.com/logzio/logzio_terraform_client v1.30.2
 	github.com/newrelic/newrelic-client-go/v2 v2.99.0
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/as v1.3.173
