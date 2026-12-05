@@ -553,7 +553,7 @@ require (
 	github.com/launchdarkly/api-client-go/v22 v22.0.0
 	github.com/linode/linodego/v2 v2.4.2
 	github.com/logzio/logzio_terraform_client v1.30.2
-	github.com/newrelic/newrelic-client-go/v2 v2.91.1
+	github.com/newrelic/newrelic-client-go/v2 v2.99.0
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/as v1.3.173
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cbs v1.3.179
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cdb v1.3.225
