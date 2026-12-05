@@ -65,7 +65,7 @@ func TestAlertNotificationEndpointsGeneratorReturnsClientError(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected client setup error")
 	}
-	if !strings.Contains(err.Error(), "Base URL not defined") {
+	if !strings.Contains(strings.ToLower(err.Error()), "base url not defined") {
 		t.Fatalf("expected base URL error, got %q", err)
 	}
 }
