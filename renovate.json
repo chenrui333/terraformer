@@ -138,6 +138,18 @@
       "allowedVersions": "<0.17.4"
     },
     {
+      "description": "govultr v3.33.0 removed ListVPC2Info, which the Vultr instance importer uses to preserve vpc2_ids. Revisit when legacy attachments have a verified replacement read or their import support is explicitly retired.",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/vultr/govultr/v3"],
+      "allowedVersions": "<3.33.0"
+    },
+    {
+      "description": "commercetools-go-sdk v1.11.0 requires Go 1.27. Keep compatible updates eligible until the project approves a Go 1.27 baseline.",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/labd/commercetools-go-sdk"],
+      "allowedVersions": "<1.11.0"
+    },
+    {
       "description": "TencentCloud provider dependency family.",
       "matchManagers": ["gomod"],
       "matchPackageNames": [
