@@ -548,7 +548,7 @@ require (
 	github.com/ionos-cloud/sdk-go-container-registry v1.3.1
 	github.com/ionos-cloud/sdk-go-dataplatform v1.1.1
 	github.com/ionos-cloud/sdk-go-dns v1.4.0
-	github.com/ionos-cloud/sdk-go-logging v1.3.0
+	github.com/ionos-cloud/sdk-go-logging v1.3.1
 	github.com/keycloak/terraform-provider-keycloak v0.0.0-20261103112630-f4e597d240e1
 	github.com/launchdarkly/api-client-go/v22 v22.0.0
 	github.com/linode/linodego/v2 v2.4.2
