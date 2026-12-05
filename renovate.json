@@ -139,6 +139,12 @@
       "allowedVersions": "<0.17.4"
     },
     {
+      "description": "govultr v3.33.0 removed ListVPC2Info, which the Vultr instance importer uses to preserve vpc2_ids. Revisit when legacy attachments have a verified replacement read or their import support is explicitly retired.",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/vultr/govultr/v3"],
+      "allowedVersions": "<3.33.0"
+    },
+    {
       "description": "TencentCloud provider dependency family.",
       "matchManagers": ["gomod"],
       "matchPackageNames": [
