@@ -61,6 +61,11 @@ jobs:
     - name: golangci-lint
       if: github.event_name == 'workflow_dispatch' || steps.changes.outputs.lint == 'true'
       uses: reviewdog/action-golangci-lint@284129a3ac23bc5d8ac1522e0b6511df74a8836d # v2.10.2
+      env:
+        # Leave headroom for the runner while lint loads the provider SDKs.
+        GOFLAGS: -p=1
+        GOMAXPROCS: "2"
+        GOMEMLIMIT: 5GiB
       with:
         cache: true
         golangci_lint_version: v2.11.4
