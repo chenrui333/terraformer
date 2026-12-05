@@ -137,7 +137,7 @@ require (
 	github.com/yandex-cloud/go-genproto v0.98.0
 	github.com/yandex-cloud/go-sdk/v2 v2.142.0
 	github.com/zclconf/go-cty v1.20.0
-	golang.org/x/oauth2 v0.36.0
+	golang.org/x/oauth2 v0.37.0
 	golang.org/x/text v0.44.0
 	gonum.org/v1/gonum v0.17.0
 	google.golang.org/api v0.290.0
@@ -556,7 +556,7 @@ require (
 	github.com/ionos-cloud/sdk-go-logging v1.3.1
 	github.com/keycloak/terraform-provider-keycloak v0.0.0-20261103112630-f4e597d240e1
 	github.com/launchdarkly/api-client-go/v22 v22.0.0
-	github.com/linode/linodego/v2 v2.4.2
+	github.com/linode/linodego/v2 v2.11.0
 	github.com/logzio/logzio_terraform_client v1.30.2
 	github.com/newrelic/newrelic-client-go/v2 v2.99.0
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/as v1.3.173
