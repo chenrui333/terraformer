@@ -123,7 +123,7 @@ require (
 	github.com/ionos-cloud/sdk-go-dbaas-postgres v1.1.4
 	github.com/ionos-cloud/sdk-go/v6 v6.3.11
 	github.com/jmespath/go-jmespath v0.4.0
-	github.com/labd/commercetools-go-sdk v1.9.0
+	github.com/labd/commercetools-go-sdk v1.10.0
 	github.com/microsoft/azure-devops-go-api/azuredevops v1.0.0-b5
 	github.com/nicksnyder/go-i18n v1.10.3 // indirect
 	github.com/okta/okta-sdk-golang/v6 v6.1.7
