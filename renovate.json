@@ -122,6 +122,16 @@
       "groupSlug": "go-azure-provider"
     },
     {
+      "description": "AppendWorkspace exposes Databricks v1; AppendServices, AppendEndpoint and AppendSubnet expose Network v9. Revisit each major when those exported Go signatures no longer require the old SDK types or a breaking API change is approved.",
+      "matchManagers": ["gomod"],
+      "matchDepNames": [
+        "github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/databricks/armdatabricks",
+        "github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork/v9"
+      ],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "description": "IBM provider dependency family.",
       "matchManagers": ["gomod"],
       "matchPackageNames": [
