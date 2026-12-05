@@ -13,8 +13,6 @@
   "semanticCommitType": "chore",
   "platformAutomerge": true,
   "automergeStrategy": "squash",
-  "prConcurrentLimit": 0,
-  "prHourlyLimit": 0,
   "separateMajorMinor": true,
   "separateMinorPatch": true,
   "timezone": "America/New_York",
