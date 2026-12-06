@@ -7,7 +7,7 @@ import (
 	"strconv"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/linode/linodego/v2"
+	"github.com/linode/linodego/v3"
 )
 
 type StackScriptGenerator struct {
