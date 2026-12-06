@@ -483,7 +483,7 @@ require (
 	github.com/ddelnano/terraform-provider-xenorchestra/client v0.18.0-alpha1
 	github.com/denverdino/aliyungo v0.0.0-20230411124812-ab98a9173ace
 	github.com/digitalocean/godo v1.250.0
-	github.com/fastly/go-fastly/v15 v15.0.3
+	github.com/fastly/go-fastly/v19 v19.4.1
 	github.com/gofrs/uuid/v3 v3.1.2
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/go-github/v93 v93.0.0
