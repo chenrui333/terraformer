@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	gitlabAPI "gitlab.com/gitlab-org/api/client-go/v2"
+	gitlabAPI "gitlab.com/gitlab-org/api/client-go/v3"
 )
 
 func TestCreateGroupsReturnsGroupGetError(t *testing.T) {
