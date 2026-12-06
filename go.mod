@@ -486,7 +486,7 @@ require (
 	github.com/fastly/go-fastly/v15 v15.0.3
 	github.com/gofrs/uuid/v3 v3.1.2
 	github.com/golang-jwt/jwt/v5 v5.4.0
-	github.com/google/go-github/v89 v89.0.0
+	github.com/google/go-github/v93 v93.0.0
 	github.com/google/uuid v1.6.0
 	github.com/gophercloud/gophercloud/v2 v2.16.0
 	github.com/grafana/grafana-api-golang-client v0.27.0
@@ -511,7 +511,7 @@ require (
 	github.com/jmespath/go-jmespath v0.4.0
 	github.com/keycloak/terraform-provider-keycloak v0.0.0-20261103112630-f4e597d240e1
 	github.com/labd/commercetools-go-sdk v1.11.0
-	github.com/launchdarkly/api-client-go/v22 v22.0.0
+	github.com/launchdarkly/api-client-go/v26 v26.2.0
 	github.com/linode/linodego/v2 v2.11.0
 	github.com/logzio/logzio_terraform_client v1.33.0
 	github.com/mackerelio/mackerel-client-go v0.48.0
@@ -533,8 +533,8 @@ require (
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cdb v1.3.225
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cdn v1.3.173
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cfs v1.3.224
-	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/clb v1.3.224
-	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.225
+	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/clb v1.3.226
+	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.226
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm v1.3.213
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/dnspod v1.3.225
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/es v1.3.222
@@ -547,14 +547,14 @@ require (
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/ssl v1.3.206
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/tat v1.3.219
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/tcaplusdb v1.3.105
-	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/vpc v1.3.225
+	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/vpc v1.3.226
 	github.com/tencentyun/cos-go-sdk-v5 v0.7.77
 	github.com/vultr/govultr/v3 v3.32.0
 	github.com/xdg-go/scram v1.4.0
 	github.com/yandex-cloud/go-genproto v0.147.0
 	github.com/yandex-cloud/go-sdk/v2 v2.194.0
 	github.com/zclconf/go-cty v1.20.0
-	gitlab.com/gitlab-org/api/client-go/v2 v2.64.0
+	gitlab.com/gitlab-org/api/client-go/v3 v3.61.1
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/text v0.44.0
