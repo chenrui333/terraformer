@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	oktasdk "github.com/okta/okta-sdk-golang/v6/okta"
+	oktasdk "github.com/okta/okta-sdk-golang/v9/okta"
 )
 
 func TestOktaProviderInitClearsStateOnMissingAPIToken(t *testing.T) {

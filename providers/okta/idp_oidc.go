@@ -6,7 +6,7 @@ import (
 	"context"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/okta/okta-sdk-golang/v6/okta"
+	"github.com/okta/okta-sdk-golang/v9/okta"
 )
 
 type IdpOIDCGenerator struct {
@@ -27,7 +27,7 @@ func (g IdpOIDCGenerator) createResources(idpOIDCList []okta.IdentityProvider) [
 }
 
 func (g *IdpOIDCGenerator) InitResources() error {
-	ctx, client, err := g.Client()
+	ctx, client, err := g.discoveryClient()
 	if err != nil {
 		return err
 	}

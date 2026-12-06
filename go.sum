@@ -1112,6 +1112,7 @@ github.com/oklog/ulid/v2 v2.1.2 h1:IEclFb9JNvzYA6MW2SCxbLzcHTVsfqm3PrqGQJH5zec=
 github.com/oklog/ulid/v2 v2.1.2/go.mod h1:rcEKHmBBKfef9DhnvX7y1HZBYxjXb0cP5ExxNsTT1QQ=
 github.com/okta/okta-sdk-golang/v6 v6.1.7 h1:LVOCEfR/oFDLOm2/DDRFdfSoi2Yfa5UTs2rU9zyKrfg=
 github.com/okta/okta-sdk-golang/v6 v6.1.7/go.mod h1:hLXAo1HqjsWlMdbop9yLVJ9MWIek9qRsNbkhZQAiXsw=
+github.com/okta/okta-sdk-golang/v9 v9.0.0 h1:Z3h878Tzc99N9yFjNxUdT52thgnFBAfhmAKj5rrzFhs=
 github.com/okta/okta-sdk-golang/v9 v9.0.0/go.mod h1:NTPoeWBmZeEQIBtHghCBKG10bSaPJaCBj5GDQ7ZhQYc=
 github.com/okta/terraform-provider-okta v0.0.0-20261125054809-9d45979e9d5d h1:19S9Z/kSIws3iPblEu9ePhdmtGXQhPmdI8kfKo/kdJ4=
 github.com/okta/terraform-provider-okta v0.0.0-20261125054809-9d45979e9d5d/go.mod h1:BCof+J8su9acI5F40h6RQ9jdJX9ROwWV+nwbXI8+a6o=

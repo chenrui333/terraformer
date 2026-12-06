@@ -6,7 +6,7 @@ import (
 	"context"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/okta/okta-sdk-golang/v6/okta"
+	"github.com/okta/okta-sdk-golang/v9/okta"
 )
 
 type AuthorizationServerPolicyGenerator struct {
@@ -34,7 +34,7 @@ func (g AuthorizationServerPolicyGenerator) createResources(authorizationServerP
 
 func (g *AuthorizationServerPolicyGenerator) InitResources() error {
 	var resources []terraformutils.Resource
-	ctx, client, e := g.Client()
+	ctx, client, e := g.discoveryClient()
 	if e != nil {
 		return e
 	}

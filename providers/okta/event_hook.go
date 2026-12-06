@@ -4,7 +4,7 @@ package okta
 
 import (
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/okta/okta-sdk-golang/v6/okta"
+	"github.com/okta/okta-sdk-golang/v9/okta"
 )
 
 type EventHookGenerator struct {
@@ -25,7 +25,7 @@ func (g EventHookGenerator) createResources(eventHookList []okta.EventHook) []te
 }
 
 func (g *EventHookGenerator) InitResources() error {
-	ctx, client, e := g.Client()
+	ctx, client, e := g.discoveryClient()
 	if e != nil {
 		return e
 	}

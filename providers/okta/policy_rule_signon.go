@@ -34,7 +34,7 @@ func (g SignOnPolicyRuleGenerator) createResources(signOnPolicyRuleList []sdk.Sd
 func (g *SignOnPolicyRuleGenerator) InitResources() error {
 	var resources []terraformutils.Resource
 
-	ctx, client, e := g.Client()
+	ctx, client, e := g.discoveryClient()
 	if e != nil {
 		return e
 	}

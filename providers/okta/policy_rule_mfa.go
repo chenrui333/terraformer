@@ -34,7 +34,7 @@ func (g MFAPolicyRuleGenerator) createResources(mfaPolicyRuleList []sdk.SdkPolic
 func (g *MFAPolicyRuleGenerator) InitResources() error {
 	var resources []terraformutils.Resource
 
-	ctx, client, e := g.Client()
+	ctx, client, e := g.discoveryClient()
 	if e != nil {
 		return e
 	}

@@ -6,7 +6,7 @@ import (
 	"context"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/okta/okta-sdk-golang/v6/okta"
+	"github.com/okta/okta-sdk-golang/v9/okta"
 )
 
 type AppSignOnPolicyRuleGenerator struct {
@@ -40,7 +40,7 @@ func (g AppSignOnPolicyRuleGenerator) createResources(signOnPolicyRuleList []okt
 }
 
 func (g *AppSignOnPolicyRuleGenerator) InitResources() error {
-	ctx, client, err := g.ClientV6()
+	ctx, client, err := g.discoveryClient()
 	if err != nil {
 		return err
 	}
