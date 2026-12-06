@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.13.19 — 2026-12-06
+
+`0.13.19` updates provider SDKs while preserving existing resource discovery
+and the Go 1.27.4 build baseline.
+
+### Highlights
+
+* Migrate GitHub and GitLab discovery to go-github v93 and GitLab client v3.
+* Update Fastly to v19.4.1 and LaunchDarkly to v26.2.0, using the current
+  Agent Control and stable authenticated Views APIs.
+* Migrate Linode discovery to v3.0.1 and Okta discovery to v9.0.0 while
+  preserving the exported Okta v6 client methods.
+* Update TencentCloud CLB, common, and VPC SDK modules to v1.3.226.
+
+**Full Changelog**: <https://github.com/chenrui333/terraformer/compare/v0.13.18...v0.13.19>
+
 ## 0.13.18 — 2026-12-06
 
 `0.13.18` refreshes provider SDKs, fixes dependency security findings, and
