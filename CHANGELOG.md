@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.13.18 — 2026-12-06
+
+`0.13.18` refreshes provider SDKs, fixes dependency security findings, and
+raises the minimum Go toolchain for source builds to 1.27.4.
+
+### Highlights
+
+* Update the SAML and OpenTelemetry dependencies and remove the obsolete SAML
+  vulnerability exception.
+* Migrate Auth0 discovery to SDK v3 and seven Azure resource families to newer
+  ARM SDKs. Cosmos DB discovery now follows continuation links; Network and
+  Databricks retain their existing SDK types in exported methods.
+* Use Cloud Build and Monitoring protobuf types from their Google Cloud SDKs.
+  Update the Helm SDK to v4.3.2 and Kubernetes clients to v0.37.3.
+* Refresh AWS, IBM, Logz.io, Okta, Yandex Cloud, and other provider clients.
+  Update the HCL and cty libraries used for generated configuration and state.
+
+**Full Changelog**: <https://github.com/chenrui333/terraformer/compare/v0.13.17...v0.13.18>
+
 ## 0.13.17 — 2026-11-09
 
 `0.13.17` is a security, generated-output correctness, release packaging, and
