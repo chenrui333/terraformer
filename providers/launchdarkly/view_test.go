@@ -8,10 +8,15 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	ldapi "github.com/launchdarkly/api-client-go/v22"
+	ldapi "github.com/launchdarkly/api-client-go/v26"
 )
 
-func TestViewClientUsesOnlyBetaAPIVersion(t *testing.T) {
+func TestViewRequestsUseSingleStableAPIVersion(t *testing.T) {
+	t.Setenv("LAUNCHDARKLY_ACCESS_TOKEN", "test-token")
+	provider := &LaunchDarklyProvider{}
+	if err := provider.Init(nil); err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
 		name string
 		run  func(context.Context, *ldapi.APIClient) error
@@ -37,20 +42,22 @@ func TestViewClientUsesOnlyBetaAPIVersion(t *testing.T) {
 			var apiVersions []string
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				apiVersions = r.Header.Values("LD-API-Version")
+				if r.Header.Get("Authorization") != "test-token" {
+					t.Error("view request missing provider authentication")
+				}
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write([]byte(`{"items":[],"totalCount":0}`))
 			}))
 			defer server.Close()
 
-			client := newLaunchDarklyViewAPIClient()
-			client.GetConfig().Servers = ldapi.ServerConfigurations{{URL: server.URL}}
+			provider.client.GetConfig().Servers = ldapi.ServerConfigurations{{URL: server.URL}}
 
-			if err := tt.run(context.Background(), client); err != nil {
-				t.Fatalf("view beta request returned error: %v", err)
+			if err := tt.run(provider.ctx, provider.client); err != nil {
+				t.Fatalf("view request returned error: %v", err)
 			}
 
-			if len(apiVersions) != 1 || apiVersions[0] != launchDarklyViewAPIVersion {
-				t.Fatalf("expected only LD-API-Version %q, got %q", launchDarklyViewAPIVersion, apiVersions)
+			if len(apiVersions) != 1 || apiVersions[0] != APIVersion {
+				t.Fatalf("expected only LD-API-Version %q, got %q", APIVersion, apiVersions)
 			}
 		})
 	}

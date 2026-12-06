@@ -7,7 +7,7 @@ import (
 	"fmt"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	ldapi "github.com/launchdarkly/api-client-go/v22"
+	ldapi "github.com/launchdarkly/api-client-go/v26"
 )
 
 type AIToolGenerator struct {
@@ -17,7 +17,7 @@ type AIToolGenerator struct {
 func (g *AIToolGenerator) loadAITools(ctx context.Context, client *ldapi.APIClient, projectKey string) error {
 	var allTools []ldapi.AITool
 	for offset := int32(0); ; offset += pageSize {
-		tools, resp, err := client.AIConfigsApi.ListAITools(ctx, projectKey).
+		tools, resp, err := client.AgentControlApi.ListAITools(ctx, projectKey).
 			Limit(pageSize).
 			Offset(offset).
 			Execute()
