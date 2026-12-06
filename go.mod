@@ -512,6 +512,7 @@ require (
 	github.com/keycloak/terraform-provider-keycloak v0.0.0-20261103112630-f4e597d240e1
 	github.com/labd/commercetools-go-sdk v1.11.0
 	github.com/launchdarkly/api-client-go/v22 v22.0.0
+	github.com/launchdarkly/api-client-go/v26 v26.2.0
 	github.com/linode/linodego/v2 v2.11.0
 	github.com/logzio/logzio_terraform_client v1.33.0
 	github.com/mackerelio/mackerel-client-go v0.48.0
