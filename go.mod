@@ -532,8 +532,8 @@ require (
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cdb v1.3.225
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cdn v1.3.173
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cfs v1.3.224
-	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/clb v1.3.224
-	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.225
+	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/clb v1.3.226
+	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.226
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm v1.3.213
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/dnspod v1.3.225
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/es v1.3.222
@@ -546,7 +546,7 @@ require (
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/ssl v1.3.206
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/tat v1.3.219
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/tcaplusdb v1.3.105
-	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/vpc v1.3.225
+	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/vpc v1.3.226
 	github.com/tencentyun/cos-go-sdk-v5 v0.7.77
 	github.com/vultr/govultr/v3 v3.32.0
 	github.com/xdg-go/scram v1.4.0
