@@ -212,8 +212,8 @@ github.com/asaskevich/govalidator v0.0.0-20230301143203-a9d515a09cc2 h1:DklsrG3d
 github.com/asaskevich/govalidator v0.0.0-20230301143203-a9d515a09cc2/go.mod h1:WaHUgvxTVq04UNunO+XhnAqY/wQc+bxr74GqbsZ/Jqw=
 github.com/auth0/go-auth0/v3 v3.13.0 h1:z9fL41Wb10Ua3yjkc+YuFtQGtoYlU4bo9DiciJs3mKA=
 github.com/auth0/go-auth0/v3 v3.13.0/go.mod h1:L+nW6GxH2tdmlDJ9bdhJnR3fzToIGSBkmYptn3Qaepk=
-github.com/avast/retry-go v3.0.0+incompatible h1:4SOWQ7Qs+oroOTQOYnAHqelpCO0biHSxpiH9JdtuBj0=
-github.com/avast/retry-go v3.0.0+incompatible/go.mod h1:XtSnn+n/sHqQIpZ10K1qAevBhOOCWBLXXy3hyiqqBrY=
+github.com/avast/retry-go/v5 v5.0.0 h1:kf1Qc2UsTZ4qq8elDymqfbISvkyMuhgRxuJqX2NHP7k=
+github.com/avast/retry-go/v5 v5.0.0/go.mod h1://d+usmKWio1agtZfS1H/ltTqwtIfBnRq9zEwjc3eH8=
 github.com/aws/aws-msk-iam-sasl-signer-go v1.0.4 h1:2jAwFwA0Xgcx94dUId+K24yFabsKYDtAhCgyMit6OqE=
 github.com/aws/aws-msk-iam-sasl-signer-go v1.0.4/go.mod h1:MVYeeOhILFFemC/XlYTClvBjYZrg/EPd3ts885KrNTI=
 github.com/aws/aws-sdk-go v1.34.28/go.mod h1:H7NKnBqNVzoTJpGfLrQkkD+ytBA93eiDYi/+8rV9s48=
@@ -1030,8 +1030,8 @@ github.com/liggitt/tabwriter v0.0.0-20181228230101-89fcab3d43de h1:9TO3cAIGXtEhn
 github.com/liggitt/tabwriter v0.0.0-20181228230101-89fcab3d43de/go.mod h1:zAbeS9B/r2mtpb6U+EI2rYA5OAXxsYw6wTamcNW+zcE=
 github.com/linode/linodego/v2 v2.11.0 h1:d6p3E8B+vkTS1Hfd6h/W5ek9LW2r7Z+Voac+jc9At+o=
 github.com/linode/linodego/v2 v2.11.0/go.mod h1:nfJhXC/SV/Ae/nj1DjAUJAipckkOp4yTc2vd7JNMKAM=
-github.com/logzio/logzio_terraform_client v1.30.2 h1:P5xL7ncwhti/n+3/opqMCypwWlGd19PNr8F1FeUwnnA=
-github.com/logzio/logzio_terraform_client v1.30.2/go.mod h1:pzXrr7gGIi6tU1mk2vTtg8dr6ttKMlt03kz6asC53o4=
+github.com/logzio/logzio_terraform_client v1.33.0 h1:SqVvVHiCglOTljU2Qv0RpmgezuLXsQtxRkPhG9BNtWA=
+github.com/logzio/logzio_terraform_client v1.33.0/go.mod h1:uHDfeEUPf4kmzfCBBWITIXxWCOJO94ZPWHHZCZOLk/0=
 github.com/mackerelio/mackerel-client-go v0.48.0 h1:Cr//eZiYjFaI4MP1Rv3wN+7e4jr1DuQPD0dcNGyI+Nw=
 github.com/mackerelio/mackerel-client-go v0.48.0/go.mod h1:zPdPZuuSrKOcWPpsW4aiMi+XubuvQqqPzPuAT/YE+/E=
 github.com/magiconair/properties v1.8.6 h1:5ibWZ6iY0NctNGWo87LalDlEZ6R41TqbbDamhfG/Qzo=
