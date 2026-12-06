@@ -8,7 +8,7 @@ import (
 	"os"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	ldapi "github.com/launchdarkly/api-client-go/v22"
+	ldapi "github.com/launchdarkly/api-client-go/v26"
 )
 
 type LaunchDarklyProvider struct { //nolint
@@ -30,10 +30,8 @@ func (p *LaunchDarklyProvider) Init(_ []string) error {
 		return errors.New("set LAUNCHDARKLY_ACCESS_TOKEN env var")
 	}
 
-	cfg := ldapi.NewConfiguration()
-	cfg.AddDefaultHeader("LD-API-Version", APIVersion)
-
-	client := ldapi.NewAPIClient(cfg)
+	// The SDK supplies LD-API-Version; a default header would append a second value.
+	client := ldapi.NewAPIClient(ldapi.NewConfiguration())
 
 	ctx := context.WithValue(context.Background(), ldapi.ContextAPIKeys, map[string]ldapi.APIKey{
 		"ApiKey": {Key: apiKey},
