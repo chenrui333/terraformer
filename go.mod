@@ -567,7 +567,7 @@ require (
 	k8s.io/apimachinery v0.37.3
 	k8s.io/cli-runtime v0.37.3
 	k8s.io/client-go v0.37.3
-	software.sslmate.com/src/go-pkcs12 v0.7.4
+	software.sslmate.com/src/go-pkcs12 v0.8.0
 )
 
 replace gopkg.in/ns1/ns1-go.v2 => github.com/ns1/ns1-go/v2 v2.18.0
