@@ -270,7 +270,7 @@ require (
 	gopkg.in/evanphx/json-patch.v4 v4.13.0 // indirect
 	gopkg.in/go-playground/validator.v9 v9.31.0 // indirect
 	gopkg.in/inf.v0 v0.9.1 // indirect
-	gopkg.in/ini.v1 v1.67.3 // indirect
+	gopkg.in/ini.v1 v1.68.0 // indirect
 	gopkg.in/sourcemap.v1 v1.0.5 // indirect
 	gopkg.in/validator.v2 v2.0.1 // indirect
 	gopkg.in/yaml.v2 v2.4.0 // indirect
@@ -512,7 +512,7 @@ require (
 	github.com/keycloak/terraform-provider-keycloak v0.0.0-20261103112630-f4e597d240e1
 	github.com/labd/commercetools-go-sdk v1.11.0
 	github.com/launchdarkly/api-client-go/v26 v26.2.0
-	github.com/linode/linodego/v2 v2.11.0
+	github.com/linode/linodego/v3 v3.0.1
 	github.com/logzio/logzio_terraform_client v1.33.0
 	github.com/mackerelio/mackerel-client-go v0.48.0
 	github.com/manicminer/hamilton v0.72.0
