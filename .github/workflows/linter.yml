@@ -68,7 +68,7 @@ jobs:
         GOMEMLIMIT: 5GiB
       with:
         cache: false
-        golangci_lint_version: v2.11.4
+        golangci_lint_version: v2.15.0
         reviewdog_version: v0.21.0
         go_version_file: go.mod
         github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -92,7 +92,7 @@ jobs:
       uses: reviewdog/action-golangci-lint@284129a3ac23bc5d8ac1522e0b6511df74a8836d # v2.10.2
       with:
         cache: true
-        golangci_lint_version: v2.11.4
+        golangci_lint_version: v2.15.0
         reviewdog_version: v0.21.0
         go_version_file: go.mod
         github_token: ${{ secrets.GITHUB_TOKEN }}

@@ -154,12 +154,6 @@
       "allowedVersions": "<3.33.0"
     },
     {
-      "description": "commercetools-go-sdk v1.11.0 requires Go 1.27. Keep compatible updates eligible until the project approves a Go 1.27 baseline.",
-      "matchManagers": ["gomod"],
-      "matchPackageNames": ["github.com/labd/commercetools-go-sdk"],
-      "allowedVersions": "<1.11.0"
-    },
-    {
       "description": "TencentCloud provider dependency family.",
       "matchManagers": ["gomod"],
       "matchPackageNames": [
