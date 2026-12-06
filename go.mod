@@ -496,7 +496,7 @@ require (
 	github.com/hashicorp/go-plugin v1.8.0
 	github.com/hashicorp/hcl/v2 v2.25.0
 	github.com/hashicorp/vault/api v1.23.0
-	github.com/heimweh/go-pagerduty v0.0.0-20250801140645-0b96cfc9bf17
+	github.com/heimweh/go-pagerduty v0.0.0-20261203180707-a75062e83a4e
 	github.com/heroku/heroku-go/v6 v6.1.0
 	github.com/honeycombio/terraform-provider-honeycombio v0.58.0
 	github.com/iancoleman/strcase v0.3.0
