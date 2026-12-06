@@ -534,7 +534,7 @@ require (
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cdn v1.3.173
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cfs v1.3.224
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/clb v1.3.226
-	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.226
+	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.227
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm v1.3.213
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/dnspod v1.3.225
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/es v1.3.222
