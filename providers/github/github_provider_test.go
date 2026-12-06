@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	githubAPI "github.com/google/go-github/v89/github"
+	githubAPI "github.com/google/go-github/v93/github"
 )
 
 func TestGithubProviderServiceRegistration(t *testing.T) {

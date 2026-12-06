@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	githubAPI "github.com/google/go-github/v89/github"
+	githubAPI "github.com/google/go-github/v93/github"
 )
 
 func TestTeamChildResourcesPaginateAndMap(t *testing.T) {
