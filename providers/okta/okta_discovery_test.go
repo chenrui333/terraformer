@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	oktasdk "github.com/okta/okta-sdk-golang/v6/okta"
+	oktasdk "github.com/okta/okta-sdk-golang/v9/okta"
 )
 
 func TestOktaProviderRegistration(t *testing.T) {
@@ -159,7 +159,7 @@ func TestOktaGroupCreateResourcesPreservesDecodedProfileName(t *testing.T) {
 		t.Fatalf("unmarshal Okta group: %v", err)
 	}
 	if profile := group.GetProfile(); profile.OktaActiveDirectoryGroupProfile == nil {
-		t.Fatal("expected v6 group profile decoder to use AD profile branch")
+		t.Fatal("expected the SDK to decode this group using the AD profile branch")
 	}
 
 	resources := GroupGenerator{}.createResources([]oktasdk.Group{group})

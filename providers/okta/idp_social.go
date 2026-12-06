@@ -6,7 +6,7 @@ import (
 	"context"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/okta/okta-sdk-golang/v6/okta"
+	"github.com/okta/okta-sdk-golang/v9/okta"
 )
 
 type IdpSocialGenerator struct {
@@ -28,7 +28,7 @@ func (g IdpSocialGenerator) createResources(idpSocialList []okta.IdentityProvide
 
 // Generate Terraform Resources from Okta API,
 func (g *IdpSocialGenerator) InitResources() error {
-	ctx, client, err := g.Client()
+	ctx, client, err := g.discoveryClient()
 	if err != nil {
 		return err
 	}

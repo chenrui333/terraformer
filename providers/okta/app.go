@@ -5,7 +5,7 @@ package okta
 import (
 	"context"
 
-	"github.com/okta/okta-sdk-golang/v6/okta"
+	"github.com/okta/okta-sdk-golang/v9/okta"
 )
 
 // NOTE: The Okta SDK ListApplications() method does not support applications by type at this time. So

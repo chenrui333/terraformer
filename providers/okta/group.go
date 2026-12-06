@@ -4,7 +4,7 @@ package okta
 
 import (
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/okta/okta-sdk-golang/v6/okta"
+	"github.com/okta/okta-sdk-golang/v9/okta"
 )
 
 type GroupGenerator struct {
@@ -26,7 +26,7 @@ func (g GroupGenerator) createResources(groupList []okta.Group) []terraformutils
 }
 
 func (g *GroupGenerator) InitResources() error {
-	ctx, client, e := g.Client()
+	ctx, client, e := g.discoveryClient()
 	if e != nil {
 		return e
 	}

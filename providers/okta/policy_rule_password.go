@@ -34,7 +34,7 @@ func (g PasswordPolicyRuleGenerator) createResources(passwordPolicyRuleList []sd
 func (g *PasswordPolicyRuleGenerator) InitResources() error {
 	var resources []terraformutils.Resource
 
-	ctx, client, e := g.Client()
+	ctx, client, e := g.discoveryClient()
 	if e != nil {
 		return e
 	}

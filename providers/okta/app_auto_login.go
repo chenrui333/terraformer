@@ -6,7 +6,7 @@ import (
 	"context"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/okta/okta-sdk-golang/v6/okta"
+	"github.com/okta/okta-sdk-golang/v9/okta"
 )
 
 type AppAutoLoginGenerator struct {
@@ -31,7 +31,7 @@ func (g AppAutoLoginGenerator) createResources(appList []okta.ListApplications20
 }
 
 func (g *AppAutoLoginGenerator) InitResources() error {
-	ctx, client, e := g.Client()
+	ctx, client, e := g.discoveryClient()
 	if e != nil {
 		return e
 	}
