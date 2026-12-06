@@ -9,7 +9,7 @@ import (
 	"strconv"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	ldapi "github.com/launchdarkly/api-client-go/v22"
+	ldapi "github.com/launchdarkly/api-client-go/v26"
 )
 
 type AIConfigGenerator struct {
@@ -23,7 +23,7 @@ type AIConfigVariationGenerator struct {
 func getAIConfigs(ctx context.Context, client *ldapi.APIClient, projectKey string) ([]ldapi.AIConfig, error) {
 	var allConfigs []ldapi.AIConfig
 	for offset := int32(0); ; offset += pageSize {
-		configs, resp, err := client.AIConfigsApi.GetAIConfigs(ctx, projectKey).
+		configs, resp, err := client.AgentControlApi.GetAIConfigs(ctx, projectKey).
 			Limit(pageSize).
 			Offset(offset).
 			Execute()

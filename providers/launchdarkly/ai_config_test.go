@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	ldapi "github.com/launchdarkly/api-client-go/v22"
+	ldapi "github.com/launchdarkly/api-client-go/v26"
 )
 
 func TestAIConfigVariationAttributesSeedsToolKeys(t *testing.T) {

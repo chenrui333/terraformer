@@ -7,7 +7,7 @@ import (
 	"net/http"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	ldapi "github.com/launchdarkly/api-client-go/v22"
+	ldapi "github.com/launchdarkly/api-client-go/v26"
 )
 
 type AccessTokenGenerator struct {
