@@ -487,6 +487,7 @@ require (
 	github.com/gofrs/uuid/v3 v3.1.2
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/go-github/v89 v89.0.0
+	github.com/google/go-github/v93 v93.0.0
 	github.com/google/uuid v1.6.0
 	github.com/gophercloud/gophercloud/v2 v2.16.0
 	github.com/grafana/grafana-api-golang-client v0.27.0
@@ -554,6 +555,7 @@ require (
 	github.com/yandex-cloud/go-sdk/v2 v2.194.0
 	github.com/zclconf/go-cty v1.20.0
 	gitlab.com/gitlab-org/api/client-go/v2 v2.64.0
+	gitlab.com/gitlab-org/api/client-go/v3 v3.61.1
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/text v0.44.0
