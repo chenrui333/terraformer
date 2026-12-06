@@ -509,7 +509,7 @@ require (
 	github.com/ionos-cloud/sdk-go/v6 v6.3.11
 	github.com/jmespath/go-jmespath v0.4.0
 	github.com/keycloak/terraform-provider-keycloak v0.0.0-20261103112630-f4e597d240e1
-	github.com/labd/commercetools-go-sdk v1.10.0
+	github.com/labd/commercetools-go-sdk v1.11.0
 	github.com/launchdarkly/api-client-go/v22 v22.0.0
 	github.com/linode/linodego/v2 v2.11.0
 	github.com/logzio/logzio_terraform_client v1.30.2
