@@ -991,8 +991,8 @@ github.com/lann/builder v0.0.0-20180802200727-47ae307949d0 h1:SOEGU9fKiNWd/HOJuq
 github.com/lann/builder v0.0.0-20180802200727-47ae307949d0/go.mod h1:dXGbAdH5GtBTC4WfIxhKZfyBF/HBFgRZSWwZ9g/He9o=
 github.com/lann/ps v0.0.0-20150810152359-62de8c46ede0 h1:P6pPBnrTSX3DEVR4fDembhRWSsG5rVo6hYhAB/ADZrk=
 github.com/lann/ps v0.0.0-20150810152359-62de8c46ede0/go.mod h1:vmVJ0l/dxyfGW6FmdpVm2joNMFikkuWg0EoCKLGUMNw=
-github.com/launchdarkly/api-client-go/v22 v22.0.0 h1:UeWfl/JDVD5oDVto2NQvho+edAJs9478drZH8L1A1Ws=
-github.com/launchdarkly/api-client-go/v22 v22.0.0/go.mod h1:gwKiCZMJeT/x7inYaswt/Z8h5lr+tdHRcRCI4qTZEyM=
+github.com/launchdarkly/api-client-go/v26 v26.2.0 h1:zjX39aFDvlXFPoiWG2T5cyZro+ZwIUrQtdIT3oQRiIk=
+github.com/launchdarkly/api-client-go/v26 v26.2.0/go.mod h1:FeJGnwxdF9ZzA77120TiD9S1FPyx7+y0q1lg/I2v8qQ=
 github.com/leodido/go-urn v1.2.0/go.mod h1:+8+nEpDfqqsY+g338gtMEUOtuK+4dEMhiQEgxpxOKII=
 github.com/leodido/go-urn v1.5.0 h1:pLqT2kq1zpHW/1D18QMjMpdtX7cekxqtJJjg5ANyWw0=
 github.com/leodido/go-urn v1.5.0/go.mod h1:9BORnCDhdPBJNDEX+w1bJisa8yOKYi116VeO96s4ifE=
