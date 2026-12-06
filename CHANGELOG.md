@@ -12,7 +12,8 @@ and the Go 1.27.4 build baseline.
   Agent Control and stable authenticated Views APIs.
 * Migrate Linode discovery to v3.0.1 and Okta discovery to v9.0.0 while
   preserving the exported Okta v6 client methods.
-* Update TencentCloud CLB, common, and VPC SDK modules to v1.3.226.
+* Update TencentCloud CLB, common, and VPC SDK modules to v1.3.226 and the
+  IBM networking SDK to v0.56.3.
 
 **Full Changelog**: <https://github.com/chenrui333/terraformer/compare/v0.13.18...v0.13.19>
 
