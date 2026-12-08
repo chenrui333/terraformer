@@ -509,7 +509,7 @@ require (
 	github.com/ionos-cloud/sdk-go-logging v1.3.1
 	github.com/ionos-cloud/sdk-go/v6 v6.3.11
 	github.com/jmespath/go-jmespath v0.4.0
-	github.com/keycloak/terraform-provider-keycloak v0.0.0-20261103112630-f4e597d240e1
+	github.com/keycloak/terraform-provider-keycloak v0.0.0-20261204170125-bd0e47a6f3bf
 	github.com/labd/commercetools-go-sdk v1.11.0
 	github.com/launchdarkly/api-client-go/v26 v26.2.0
 	github.com/linode/linodego/v3 v3.0.1
