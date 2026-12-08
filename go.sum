@@ -965,8 +965,8 @@ github.com/kelseyhightower/envconfig v1.4.0 h1:Im6hONhd3pLkfDFsbRgu68RDNkGF1r3dv
 github.com/kelseyhightower/envconfig v1.4.0/go.mod h1:cccZRl6mQpaq41TPp5QxidR+Sa3axMbJDNb//FQX6Gg=
 github.com/keybase/go-keychain v0.0.1 h1:way+bWYa6lDppZoZcgMbYsvC7GxljxrskdNInRtuthU=
 github.com/keybase/go-keychain v0.0.1/go.mod h1:PdEILRW3i9D8JcdM+FmY6RwkHGnhHxXwkPPMeUgOK1k=
-github.com/keycloak/terraform-provider-keycloak v0.0.0-20261103112630-f4e597d240e1 h1:GBz2Cy4b+1mNyCTtaLu2clXwIkvMYfBtloJD3hgb4nY=
-github.com/keycloak/terraform-provider-keycloak v0.0.0-20261103112630-f4e597d240e1/go.mod h1:EqTlcD7dk3ygrEuAxxfY+PsvogJfz5m7kpsI2KdhqkY=
+github.com/keycloak/terraform-provider-keycloak v0.0.0-20261204170125-bd0e47a6f3bf h1:4X+jtMl8nvc9UDl3IgS5PXjv9u5kjZe+JztbnZJ1w5Y=
+github.com/keycloak/terraform-provider-keycloak v0.0.0-20261204170125-bd0e47a6f3bf/go.mod h1:pKIJbJbDT5iAGSa3T3NEFsaW+hXHm5dDbNxZsXpesc8=
 github.com/kinbiko/jsonassert v1.2.0 h1:+/JthIVXdIrThrOtSN9ry0mNtWKXMWuvxR0nU7gQ+tI=
 github.com/kinbiko/jsonassert v1.2.0/go.mod h1:pCc3uudOt+lVAbkji9O0uw8MSVt4s+1ZJ0y8Ux2F1Og=
 github.com/kisielk/gotool v1.0.0/go.mod h1:XhKaO+MFFWcvkIS/tQcRk01m1F5IRFswLeQ+oQHNcck=
