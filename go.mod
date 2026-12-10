@@ -349,8 +349,8 @@ require (
 	github.com/auth0/go-auth0/v3 v3.13.0
 	github.com/aws/aws-msk-iam-sasl-signer-go v1.0.4
 	github.com/aws/aws-sdk-go-v2 v1.49.0
-	github.com/aws/aws-sdk-go-v2/config v1.33.26
-	github.com/aws/aws-sdk-go-v2/credentials v1.21.7
+	github.com/aws/aws-sdk-go-v2/config v1.33.27
+	github.com/aws/aws-sdk-go-v2/credentials v1.21.8
 	github.com/aws/aws-sdk-go-v2/service/accessanalyzer v1.57.15
 	github.com/aws/aws-sdk-go-v2/service/acm v1.53.1
 	github.com/aws/aws-sdk-go-v2/service/apigateway v1.53.3
@@ -379,7 +379,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/cloudwatchevents v1.41.15
 	github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs v1.92.5
 	github.com/aws/aws-sdk-go-v2/service/codebuild v1.79.3
-	github.com/aws/aws-sdk-go-v2/service/codecommit v1.44.10
+	github.com/aws/aws-sdk-go-v2/service/codecommit v1.44.11
 	github.com/aws/aws-sdk-go-v2/service/codedeploy v1.47.3
 	github.com/aws/aws-sdk-go-v2/service/codepipeline v1.57.3
 	github.com/aws/aws-sdk-go-v2/service/cognitoidentity v1.42.15
@@ -467,7 +467,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sqs v1.53.3
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.84.3
 	github.com/aws/aws-sdk-go-v2/service/ssoadmin v1.53.3
-	github.com/aws/aws-sdk-go-v2/service/sts v1.54.0
+	github.com/aws/aws-sdk-go-v2/service/sts v1.55.0
 	github.com/aws/aws-sdk-go-v2/service/swf v1.44.3
 	github.com/aws/aws-sdk-go-v2/service/transcribe v1.68.3
 	github.com/aws/aws-sdk-go-v2/service/vpclattice v1.34.3
