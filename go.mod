@@ -565,10 +565,10 @@ require (
 	google.golang.org/protobuf v1.36.12
 	gopkg.in/ns1/ns1-go.v2 v2.18.0
 	helm.sh/helm/v4 v4.3.3
-	k8s.io/api v0.37.3
-	k8s.io/apimachinery v0.37.3
+	k8s.io/api v0.37.4
+	k8s.io/apimachinery v0.37.4
 	k8s.io/cli-runtime v0.37.3
-	k8s.io/client-go v0.37.3
+	k8s.io/client-go v0.37.4
 	software.sslmate.com/src/go-pkcs12 v0.8.0
 )
 
