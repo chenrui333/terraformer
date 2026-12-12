@@ -518,7 +518,7 @@ require (
 	github.com/manicminer/hamilton v0.72.0
 	github.com/microsoft/azure-devops-go-api/azuredevops v1.0.0-b5
 	github.com/mitchellh/go-homedir v1.1.0
-	github.com/newrelic/newrelic-client-go/v2 v2.99.0
+	github.com/newrelic/newrelic-client-go/v2 v2.101.0
 	github.com/okta/okta-sdk-golang/v6 v6.1.7
 	github.com/okta/okta-sdk-golang/v9 v9.0.0
 	github.com/okta/terraform-provider-okta v0.0.0-20261125054809-9d45979e9d5d
