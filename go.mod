@@ -341,7 +341,7 @@ require (
 	github.com/IBM/sarama v1.62.0
 	github.com/IBM/vpc-go-sdk v0.93.0
 	github.com/Myra-Security-GmbH/myrasec-go/v2 v2.67.0
-	github.com/OctopusDeploy/go-octopusdeploy/v2 v2.124.1
+	github.com/OctopusDeploy/go-octopusdeploy/v2 v2.124.2
 	github.com/PaloAltoNetworks/pango v0.10.2
 	github.com/aliyun/alibaba-cloud-sdk-go v1.63.107
 	github.com/aliyun/aliyun-tablestore-go-sdk/v5 v5.0.6
