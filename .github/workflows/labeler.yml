@@ -1,30 +1,73 @@
 name: pull request labels
 
 on:
-  pull_request_target:
-    types:
-      - opened
-      - synchronize
-      - reopened
-      - edited
-      - ready_for_review
+  workflow_run:
+    workflows: [linter]
+    types: [requested]
+  # Conflicted PRs don't start pull_request workflows.
+  schedule:
+    - cron: '17 */6 * * *'
 
 permissions:
   contents: read
   pull-requests: write
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' }}
-
 jobs:
   labeler:
     name: label pull request
+    if: github.event_name == 'schedule' || github.event.workflow_run.event == 'pull_request'
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     steps:
+      # Fork runs can omit pull_requests. Match live metadata without checking out PR code.
+      - name: Find open pull requests for this head
+        id: prs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.id }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        shell: bash
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" |
+            jq -c '.[] | select(env.EVENT == "schedule" or
+              (.head.sha == env.HEAD_SHA and (.head.repo.id | tostring) == env.HEAD_REPO and .head.ref == env.HEAD_BRANCH)) |
+              {number, branch: .head.ref, labels: [.labels[].name]}' > "$RUNNER_TEMP/prs.jsonl"
+          {
+            echo 'numbers<<EOF'
+            jq -r '.number' "$RUNNER_TEMP/prs.jsonl"
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+      # actions/labeler only matches branches on events with a pull_request payload.
+      - name: Sync branch labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          jq -r '. as $pr | ["enhancement", "bug"][] as $label |
+            (if $label == "enhancement" then "^(feat|feature)/" else "^(fix|bugfix)/" end) as $pattern |
+            ($pr.branch | test($pattern)) as $wanted |
+            select($wanted != ($pr.labels | index($label) != null)) |
+            [$pr.number, $label, $wanted] | @tsv' "$RUNNER_TEMP/prs.jsonl" |
+          while read -r number label wanted; do
+            url="repos/$GITHUB_REPOSITORY/issues/$number/labels"
+            if [[ "$wanted" == true ]]; then
+              gh api --silent "$url" -f "labels[]=$label"
+            else
+              # A concurrent reconciliation may already have removed the label.
+              if ! response=$(gh api --include -X DELETE "$url/$label"); then
+                [[ "$response" == HTTP/*" 404 "* ]] || exit 1
+              fi
+            fi
+          done
       - name: Apply labels
+        if: steps.prs.outputs.numbers != ''
         uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
         with:
+          pr-number: ${{ steps.prs.outputs.numbers }}
           configuration-path: .github/labeler.yml
           repo-token: ${{ secrets.GITHUB_TOKEN }}
           sync-labels: true
