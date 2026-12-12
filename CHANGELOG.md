@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.13.20 — 2026-12-12
+
+`0.13.20` updates the Go toolchain and provider SDKs to address security
+advisories. Building from source now requires Go 1.27.5 or later.
+
+### Highlights
+
+* Address six security advisories by updating Go to 1.27.5 and
+  `golang.org/x/net` to v0.64.0.
+* Update gRPC to v1.86.0 and refresh the Google Cloud, AWS and Azure SDKs.
+* Align the Kubernetes API, client and CLI runtime modules at v0.37.4
+  and update Helm to v4.3.3.
+* Update the GitLab client to v3.64.0, Fastly to v19.5.0, Auth0 to v3.14.0
+  and DigitalOcean to v1.254.0.
+
+**Full Changelog**: <https://github.com/chenrui333/terraformer/compare/v0.13.19...v0.13.20>
+
 ## 0.13.19 — 2026-12-06
 
 `0.13.19` updates provider SDKs while preserving existing resource discovery
