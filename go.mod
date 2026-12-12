@@ -326,7 +326,7 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/storage/armstorage/v4 v4.3.0
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/synapse/armsynapse v0.8.0
 	github.com/Azure/azure-storage-blob-go v0.15.0
-	github.com/DataDog/datadog-api-client-go/v2 v2.67.0
+	github.com/DataDog/datadog-api-client-go/v2 v2.68.0
 	github.com/IBM-Cloud/bluemix-go v0.0.0-20261118105617-97a3d058599c
 	github.com/IBM-Cloud/container-services-go-sdk v0.0.0-20250409011111-61af13302654
 	github.com/IBM/continuous-delivery-go-sdk/v2 v2.0.21
@@ -514,7 +514,7 @@ require (
 	github.com/launchdarkly/api-client-go/v26 v26.2.0
 	github.com/linode/linodego/v3 v3.0.1
 	github.com/logzio/logzio_terraform_client v1.33.0
-	github.com/mackerelio/mackerel-client-go v0.48.0
+	github.com/mackerelio/mackerel-client-go v0.49.0
 	github.com/manicminer/hamilton v0.72.0
 	github.com/microsoft/azure-devops-go-api/azuredevops v1.0.0-b5
 	github.com/mitchellh/go-homedir v1.1.0

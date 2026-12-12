@@ -129,8 +129,8 @@ github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2
 github.com/BurntSushi/xgb v0.0.0-20160522181843-27f122750802/go.mod h1:IVnqGOEym/WlBOVXweHU+Q+/VP0lqqI8lqeDx9IjBqo=
 github.com/DATA-DOG/go-sqlmock v1.5.2 h1:OcvFkGmslmlZibjAjaHm3L//6LiuBgolP7OputlJIzU=
 github.com/DATA-DOG/go-sqlmock v1.5.2/go.mod h1:88MAG/4G7SMwSE3CeA0ZKzrT5CiOU3OJ+JlNzwDqpNU=
-github.com/DataDog/datadog-api-client-go/v2 v2.67.0 h1:fNIlvUjfCEL/wFrtXioCT+ah/o04M7475klcF97bZj0=
-github.com/DataDog/datadog-api-client-go/v2 v2.67.0/go.mod h1:d3tOEgUd2kfsr9uuHQdY+nXrWp4uikgTgVCPdKNK30U=
+github.com/DataDog/datadog-api-client-go/v2 v2.68.0 h1:YehO/rP7SyrHn4SMKk3JbV9ao+EGH+VWdJzfnqgMiq0=
+github.com/DataDog/datadog-api-client-go/v2 v2.68.0/go.mod h1:khSnYzLqZQ9Wpukd6OHbIbmNBV/Iwkw3tQiRxt0vvxA=
 github.com/DataDog/zstd v1.5.7 h1:ybO8RBeh29qrxIhCA9E8gKY6xfONU9T6G6aP9DTKfLE=
 github.com/DataDog/zstd v1.5.7/go.mod h1:g4AWEaM3yOg3HYfnJ3YIawPnVdXJh9QME85blwSAmyw=
 github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric v0.63.0 h1:IRqLaCkFN7i+bo7eZFIITa2HP2aXZQvU0VQBEqgUrDs=
@@ -1028,8 +1028,8 @@ github.com/linode/linodego/v3 v3.0.1 h1:zN4541LRJmXMzGyCOZgBL2FxUpDrVHlpFmYpB+GY
 github.com/linode/linodego/v3 v3.0.1/go.mod h1:H6VYu2X5q9Sl+F8wm8HEQwH3+GrXBjGNCZLGNplRMAc=
 github.com/logzio/logzio_terraform_client v1.33.0 h1:SqVvVHiCglOTljU2Qv0RpmgezuLXsQtxRkPhG9BNtWA=
 github.com/logzio/logzio_terraform_client v1.33.0/go.mod h1:uHDfeEUPf4kmzfCBBWITIXxWCOJO94ZPWHHZCZOLk/0=
-github.com/mackerelio/mackerel-client-go v0.48.0 h1:Cr//eZiYjFaI4MP1Rv3wN+7e4jr1DuQPD0dcNGyI+Nw=
-github.com/mackerelio/mackerel-client-go v0.48.0/go.mod h1:zPdPZuuSrKOcWPpsW4aiMi+XubuvQqqPzPuAT/YE+/E=
+github.com/mackerelio/mackerel-client-go v0.49.0 h1:QS1VsisFK3BvI27FrL4mypqCpZn0SZ3R/e5FiERIGes=
+github.com/mackerelio/mackerel-client-go v0.49.0/go.mod h1:zPdPZuuSrKOcWPpsW4aiMi+XubuvQqqPzPuAT/YE+/E=
 github.com/magiconair/properties v1.8.6 h1:5ibWZ6iY0NctNGWo87LalDlEZ6R41TqbbDamhfG/Qzo=
 github.com/magiconair/properties v1.8.6/go.mod h1:y3VJvCyxH9uVvJTWEGAELF3aiYNyPKd5NZ3oSwXrF60=
 github.com/manicminer/hamilton v0.72.0 h1:QWW/FUt2AJtdaHIPiiZgQIVFL9I42HbH11MX972Hlkg=
