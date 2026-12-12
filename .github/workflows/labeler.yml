@@ -1,30 +1,45 @@
 name: pull request labels
 
 on:
-  pull_request_target:
-    types:
-      - opened
-      - synchronize
-      - reopened
-      - edited
-      - ready_for_review
+  workflow_run:
+    workflows: [linter]
+    types: [requested]
 
 permissions:
   contents: read
   pull-requests: write
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' }}
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: true
 
 jobs:
   labeler:
     name: label pull request
+    if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     steps:
+      # Fork runs can omit pull_requests. Match live metadata without checking out PR code.
+      - name: Find open pull requests for this head
+        id: prs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.id }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        shell: bash
+        run: |
+          {
+            echo 'numbers<<EOF'
+            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" |
+              jq -r '.[] | select(.head.sha == env.HEAD_SHA and (.head.repo.id | tostring) == env.HEAD_REPO and .head.ref == env.HEAD_BRANCH) | .number'
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
       - name: Apply labels
+        if: steps.prs.outputs.numbers != ''
         uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
         with:
+          pr-number: ${{ steps.prs.outputs.numbers }}
           configuration-path: .github/labeler.yml
           repo-token: ${{ secrets.GITHUB_TOKEN }}
           sync-labels: true
