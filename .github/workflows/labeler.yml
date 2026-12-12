@@ -57,7 +57,10 @@ jobs:
             if [[ "$wanted" == true ]]; then
               gh api --silent "$url" -f "labels[]=$label"
             else
-              gh api --silent -X DELETE "$url/$label"
+              # A concurrent reconciliation may already have removed the label.
+              if ! response=$(gh api --include -X DELETE "$url/$label"); then
+                [[ "$response" == HTTP/*" 404 "* ]] || exit 1
+              fi
             fi
           done
       - name: Apply labels
