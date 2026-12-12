@@ -42,17 +42,6 @@ go:
           - "go.mod"
           - "go.sum"
 
-enhancement:
-  - head-branch:
-      - "^feat/"
-      - "^feature/"
-
-bug:
-  - head-branch:
-      - "^fix/"
-      - "^bugfix/"
-
-
 provider/alicloud:
   - changed-files:
       - any-glob-to-any-file:
