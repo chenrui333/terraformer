@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
@@ -16,7 +15,7 @@ import (
 
 // Decode only the identity fields. Provider state values can be very large
 // and must never be included in validation diagnostics.
-func (m *manifest) validate(stage string, state []byte) error {
+func (m *manifest) validate(files fs.FS, state []byte) error {
 	var snapshot struct {
 		Version   int
 		Resources []struct{ Type, Name string }
@@ -27,6 +26,9 @@ func (m *manifest) validate(stage string, state []byte) error {
 	}
 	count := 0
 	for _, n := range m.Counts {
+		if n < 0 || n > len(snapshot.Resources)-count {
+			return errors.New("invalid generated resource counts")
+		}
 		count += n
 	}
 	if len(snapshot.Resources) != count {
@@ -40,7 +42,6 @@ func (m *manifest) validate(stage string, state []byte) error {
 		}
 		addresses[address] = true
 	}
-	files := os.DirFS(stage)
 	err := fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err

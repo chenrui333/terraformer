@@ -64,11 +64,16 @@ func CheckReplacement(oldOwner, owner string, old, next map[string]int) error {
 
 type transaction struct {
 	intent
-	root    *os.Root
-	lock    *flock.Flock
-	applied []string
-	newData bool
-	phase   string
+	root       *os.Root
+	lock       *flock.Flock
+	dirs       map[string]os.FileInfo
+	record     os.FileInfo
+	pending    os.FileInfo
+	scratch    []byte
+	applied    []string
+	newData    bool
+	phase      string
+	recovering bool
 }
 
 // Publish validates every destination before changing any of them. Each file
@@ -85,6 +90,12 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 	paths := make([]string, len(generations))
 	for i, g := range generations {
 		paths[i] = g.Path
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := checkDestinations(paths); err != nil {
+		return err
 	}
 	var transactions []*transaction
 	var client io.Closer
@@ -118,6 +129,8 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 		}
 	}()
 	id := rand.Text()
+	// All file operations in a batch are sequential, including rollback.
+	scratch := make([]byte, 32<<10)
 	for _, g := range generations {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -128,8 +141,15 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 		}
 		transactions = append(transactions, tx)
 		tx.ID, tx.Leader, tx.Path = id, paths[0], g.Path
+		tx.scratch = scratch
 		if err := tx.prepare(g, bucket != nil); err != nil {
 			return fmt.Errorf("preparing %s: %w", g.Path, err)
+		}
+	}
+	// A later renderer may have run while an earlier reservation was lost.
+	for _, tx := range transactions {
+		if err := tx.guard(); err != nil {
+			return err
 		}
 	}
 	if bucket == nil {
@@ -164,6 +184,14 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 			}
 		}
 	}
+	for _, tx := range transactions {
+		if err := tx.guard(); err != nil {
+			return err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	err = transactions[0].decide(committedFile)
 	committed = transactions[0].phase == committedFile
 	return err
@@ -186,8 +214,7 @@ func unchangedLocal(ctx context.Context, transactions []*transaction) (bool, err
 			if err != nil {
 				return false, err
 			}
-			// Windows exposes the read-only flag rather than POSIX permission bits.
-			if info.Mode()&0o200 == 0 || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
+			if !privateOutputMode(info.Mode()) {
 				return false, nil // republish to restore private permissions
 			}
 			if err := tx.verify(name, hash); err != nil {
@@ -196,6 +223,14 @@ func unchangedLocal(ctx context.Context, transactions []*transaction) (bool, err
 		}
 	}
 	return true, ctx.Err()
+}
+
+// Windows exposes the read-only flag rather than POSIX permission bits.
+func privateOutputMode(mode fs.FileMode) bool {
+	if runtime.GOOS == "windows" {
+		return mode&0o200 != 0
+	}
+	return mode.Perm() == 0o600
 }
 
 func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
@@ -209,11 +244,13 @@ func generatedName(name string) bool {
 
 func (tx *transaction) prepare(g Generation, remote bool) error {
 	root := tx.root
-	if err := root.Mkdir(staged, 0o700); err != nil {
-		return err
-	}
-	if err := root.MkdirAll(backup+"data", 0o700); err != nil {
-		return err
+	for _, dir := range []string{filepath.Clean(staged), filepath.Clean(backup)} {
+		if err := root.Mkdir(dir, 0o700); err != nil {
+			return err
+		}
+		if err := tx.pinDir(dir); err != nil {
+			return err
+		}
 	}
 	if info, err := root.Lstat(manifestName); err == nil {
 		if !info.Mode().IsRegular() {
@@ -223,20 +260,29 @@ func (tx *transaction) prepare(g Generation, remote bool) error {
 		if err != nil {
 			return err
 		}
-		if json.Unmarshal(data, &tx.Old) != nil || tx.Old.Version != 1 || len(tx.Old.Files) == 0 || (tx.Old.Remote != "") != remote {
-			return errors.New("invalid or incompatible output manifest")
+		if json.Unmarshal(data, &tx.Old) != nil || len(tx.Old.Files) == 0 {
+			return errors.New("invalid output manifest")
+		}
+		tx.Old.Files[manifestName] = digest(data)
+		if err := tx.Old.checkRecord(remote); err != nil {
+			return err
 		}
 		if err := CheckReplacement(tx.Old.Owner, g.Owner, tx.Old.Counts, g.Counts); err != nil {
 			return err
 		}
-		for name := range tx.Old.Files {
-			if !generatedName(name) {
-				return fmt.Errorf("invalid manifest path %q", name)
-			}
-		}
-		tx.Old.Files[manifestName] = digest(data)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
+	}
+
+	// A generation with no old data files needs no data backup directory
+	// or corresponding directory sync.
+	if hasData(tx.Old.Files) {
+		if err := root.Mkdir(backup+"data", 0o700); err != nil {
+			return err
+		}
+		if err := tx.pinDir(backup + "data"); err != nil {
+			return err
+		}
 	}
 
 	stage := filepath.Join(g.Path, staged)
@@ -244,11 +290,19 @@ func (tx *transaction) prepare(g Generation, remote bool) error {
 	if err != nil {
 		return err
 	}
-	if err := stageFile(filepath.Join(stage, stateName), state); err != nil {
+	if err := tx.guard(); err != nil {
 		return err
 	}
-	tx.Next = manifest{Version: 1, Owner: g.Owner, Counts: g.Counts, Files: make(map[string]string)}
-	if err := tx.Next.validate(stage, state); err != nil {
+	files, err := root.OpenRoot(filepath.Clean(staged))
+	if err != nil {
+		return err
+	}
+	defer files.Close()
+	if err := writeStaged(files, stateName, state); err != nil {
+		return err
+	}
+	tx.Next = manifest{Version: 1, Owner: g.Owner, Counts: maps.Clone(g.Counts), Files: make(map[string]string)}
+	if err := tx.Next.validate(files.FS(), state); err != nil {
 		return err
 	}
 	if remote {
@@ -263,17 +317,18 @@ func (tx *transaction) prepare(g Generation, remote bool) error {
 	if err != nil {
 		return err
 	}
-	if err := stageFile(filepath.Join(stage, manifestName), data); err != nil {
+	if err := writeStaged(files, manifestName, data); err != nil {
 		return err
 	}
 	tx.Next.Files[manifestName] = digest(data)
 
-	if hasData(tx.Old.Files) || hasData(tx.Next.Files) {
-		if info, err := root.Lstat("data"); err == nil && !info.IsDir() {
-			return errors.New("unsafe output data directory")
-		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if hasData(tx.Next.Files) {
+		if err := tx.pinDir(staged + "data"); err != nil {
 			return err
 		}
+	}
+	if err := tx.pinData(); err != nil {
+		return err
 	}
 	for name := range tx.Next.Files {
 		if _, tracked := tx.Old.Files[name]; !tracked {
@@ -283,6 +338,20 @@ func (tx *transaction) prepare(g Generation, remote bool) error {
 		}
 	}
 	return nil
+}
+
+// State and the manifest must stay under the reserved root even if a parent
+// of the string path passed to Render is redirected.
+func writeStaged(files *os.Root, name string, data []byte) error {
+	f, err := files.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if runtime.GOOS == "windows" {
+		err = errors.Join(err, f.Sync())
+	}
+	return errors.Join(err, f.Close())
 }
 
 func hasData(files map[string]string) bool {
@@ -316,7 +385,8 @@ func (tx *transaction) fileDigest(name string) (string, error) {
 		return "", err
 	}
 	h := sha256.New()
-	_, err = io.Copy(h, f)
+	// os.File.WriteTo would bypass the shared buffer and allocate one per digest.
+	_, err = io.CopyBuffer(h, struct{ io.Reader }{f}, tx.scratch)
 	if err := errors.Join(err, f.Close()); err != nil {
 		return "", err
 	}
@@ -335,10 +405,16 @@ func (tx *transaction) verify(name, hash string) error {
 }
 
 func (tx *transaction) commit(ctx context.Context) error {
+	if err := tx.guard(); err != nil {
+		return err
+	}
 	if hasData(tx.Next.Files) {
 		if err := tx.root.Mkdir("data", 0o700); err == nil {
 			tx.newData = true
 		} else if !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+		if err := tx.pinDir("data"); err != nil {
 			return err
 		}
 	}
@@ -389,6 +465,12 @@ func (tx *transaction) rollback(ctx context.Context) error {
 }
 
 func (tx *transaction) rollbackLocal() error {
+	if len(tx.applied) == 0 && !tx.newData {
+		return nil
+	}
+	if err := tx.guard(); err != nil {
+		return err
+	}
 	var result error
 	for _, name := range slices.Backward(tx.applied) {
 		if err := tx.undo(name); err != nil {
@@ -397,6 +479,7 @@ func (tx *transaction) rollbackLocal() error {
 	}
 	if tx.newData {
 		result = errors.Join(result, tx.root.Remove("data"))
+		delete(tx.dirs, "data")
 	}
 	if len(tx.applied) > 0 {
 		result = errors.Join(result, tx.syncOutput())

@@ -36,11 +36,63 @@ type intent struct {
 	Remote *remoteState `json:"gcs,omitempty"`
 }
 
+// Resolve the existing prefix before MkdirAll: a symlink can lead into
+// another generation's data or private journal even when the leaf is new.
+func checkDestinations(paths []string) error {
+	destinations := make(map[string]string, len(paths))
+	for _, path := range paths {
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			return err
+		}
+		prefix := absolute
+		for {
+			resolved, err := filepath.EvalSymlinks(prefix)
+			if err == nil {
+				suffix, err := filepath.Rel(prefix, absolute)
+				if err != nil {
+					return err
+				}
+				absolute = filepath.Join(resolved, suffix)
+				break
+			}
+			parent := filepath.Dir(prefix)
+			if !errors.Is(err, fs.ErrNotExist) || parent == prefix {
+				return err
+			}
+			prefix = parent
+		}
+		if err := checkDestination(absolute); err != nil {
+			return err
+		}
+		if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+			absolute = strings.ToLower(absolute)
+		}
+		if other, ok := destinations[absolute]; ok {
+			return fmt.Errorf("duplicate output destinations %q and %q", path, other)
+		}
+		destinations[absolute] = path
+	}
+	for absolute, path := range destinations {
+		for {
+			parent := filepath.Dir(absolute)
+			if parent == absolute {
+				break
+			}
+			if other, ok := destinations[parent]; ok {
+				return fmt.Errorf("overlapping output destinations %q and %q", path, other)
+			}
+			absolute = parent
+		}
+	}
+	return nil
+}
+
 func begin(path string) (*transaction, error) {
 	if err := checkDestination(path); err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(path, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Clean(path), 0o700); err != nil {
 		return nil, err
 	}
 	tx, err := reserve(path, true)
@@ -59,6 +111,9 @@ func begin(path string) (*transaction, error) {
 		return nil, errors.Join(err, tx.close())
 	}
 	if err := tx.root.Mkdir(journal, 0o700); err != nil {
+		return nil, errors.Join(err, tx.close())
+	}
+	if err := tx.pinDir(journal); err != nil {
 		return nil, errors.Join(err, tx.close())
 	}
 	return tx, nil
@@ -83,11 +138,23 @@ func reserve(path string, create bool) (*transaction, error) {
 	if err := checkDestination(resolved); err != nil {
 		return nil, err
 	}
+	// filepath.Join cleans the string path used by the lock and renderer.
+	// An intervening symlink followed by ".." can make that a different root.
+	if clean := filepath.Clean(path); clean != path {
+		joined, err := filepath.EvalSymlinks(clean)
+		if err != nil || joined != resolved {
+			return nil, fmt.Errorf("ambiguous output destination %q", path)
+		}
+	}
 	root, err := os.OpenRoot(path)
 	if err != nil {
 		return nil, err
 	}
-	tx := &transaction{root: root, lock: flock.New(filepath.Join(path, lockFile), flock.SetFlag(os.O_RDWR))}
+	tx := &transaction{
+		root: root,
+		lock: flock.New(filepath.Join(path, lockFile), flock.SetFlag(os.O_RDWR)),
+		dirs: make(map[string]os.FileInfo),
+	}
 	if err := tx.tryLock(create); err != nil {
 		return nil, errors.Join(fmt.Errorf("cannot reserve %s: %w", path, err), tx.close())
 	}
@@ -123,6 +190,57 @@ func (tx *transaction) tryLock(create bool) error {
 	if err != nil || !os.SameFile(before, held) {
 		return errors.New("publication lock changed")
 	}
+	return tx.guard()
+}
+
+// An advisory lock protects the opened inode, not a replacement at its path.
+// Check the named and rooted lock, and all reserved directories, at each
+// transition before using the reservation to change or remove files.
+func (tx *transaction) guard() error {
+	held, err := tx.lock.Stat()
+	if err != nil {
+		return err
+	}
+	current, err := tx.root.Lstat(lockFile)
+	if err != nil || !os.SameFile(held, current) || current.Size() != 0 {
+		return errors.New("publication lock changed")
+	}
+	named, err := os.Lstat(tx.lock.Path())
+	if err != nil || !os.SameFile(held, named) {
+		return errors.New("publication destination changed")
+	}
+	for name := range tx.dirs {
+		if err := tx.pinDir(name); err != nil {
+			return err
+		}
+	}
+	if tx.record != nil {
+		current, err := tx.root.Lstat(tx.phase)
+		if err != nil || !os.SameFile(current, tx.record) {
+			return errors.New("publication record changed")
+		}
+	}
+	return nil
+}
+
+func (tx *transaction) pinDir(name string) error {
+	info, err := tx.root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if previous := tx.dirs[name]; !info.IsDir() || (previous != nil && !os.SameFile(previous, info)) {
+		return fmt.Errorf("unsafe or replaced publication directory %s", name)
+	}
+	tx.dirs[name] = info
+	return nil
+}
+
+func (tx *transaction) pinData() error {
+	if hasData(tx.Old.Files) || hasData(tx.Next.Files) {
+		if err := tx.pinDir("data"); !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -143,6 +261,9 @@ func (tx *transaction) openRegular(name string) (*os.File, error) {
 	}
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("not a regular output file: %s", name)
+	}
+	if (strings.HasPrefix(name, staged) || strings.HasPrefix(name, backup)) && !privateOutputMode(info.Mode()) {
+		return nil, fmt.Errorf("unsafe publication file permissions: %s", name)
 	}
 	f, err := tx.root.Open(name)
 	if err != nil {
@@ -190,6 +311,9 @@ func (tx *transaction) syncStaged(name string) error {
 }
 
 func (tx *transaction) prepareJournal() error {
+	if err := tx.guard(); err != nil {
+		return err
+	}
 	// Finish every staged write before the intent can become durable.
 	if runtime.GOOS != "windows" {
 		for name := range tx.Next.Files {
@@ -217,8 +341,10 @@ func (tx *transaction) prepareJournal() error {
 		}
 	}
 	for _, dir := range []string{backup + "data", filepath.Clean(backup), filepath.Clean(staged)} {
-		if err := tx.syncDir(dir); err != nil {
-			return err
+		if tx.dirs[dir] != nil {
+			if err := tx.syncDir(dir); err != nil {
+				return err
+			}
 		}
 	}
 	if err := tx.save(); err != nil {
@@ -229,18 +355,37 @@ func (tx *transaction) prepareJournal() error {
 
 // Never truncate the last durable intent, even while confirming an upload.
 func (tx *transaction) save() error {
+	if err := tx.guard(); err != nil {
+		return err
+	}
 	f, err := tx.root.OpenFile(pendingFile, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
+	}
+	tx.pending, err = f.Stat()
+	if err != nil {
+		return errors.Join(err, f.Close())
 	}
 	err = json.NewEncoder(f).Encode(tx.intent)
 	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	if err := tx.root.Rename(pendingFile, intentFile); err != nil {
-		return err
+	if tx.record == nil {
+		// Only an update can replace an existing intent.
+		if err := tx.root.Link(pendingFile, intentFile); err != nil {
+			return err
+		}
+		tx.record, tx.phase = tx.pending, intentFile
+		if err := tx.removeRecord(pendingFile, tx.pending); err != nil {
+			return err
+		}
+	} else {
+		if err := tx.root.Rename(pendingFile, intentFile); err != nil {
+			return err
+		}
+		tx.record = tx.pending
 	}
-	tx.phase = intentFile
+	tx.pending = nil
 	return tx.syncDir(journal)
 }
 
@@ -248,6 +393,9 @@ func (tx *transaction) save() error {
 // be lost to a partial journal deletion. After the link, even a sync failure
 // must retain the journals for cleanup, never start a competing rollback.
 func (tx *transaction) decide(phase string) error {
+	if err := tx.guard(); err != nil {
+		return err
+	}
 	if err := tx.root.Link(intentFile, phase); err != nil {
 		return err
 	}
@@ -267,22 +415,24 @@ func cleanup(transactions []*transaction) error {
 }
 
 func (tx *transaction) discard() error {
-	info, err := tx.root.Lstat(journal)
-	if err == nil {
-		if !info.IsDir() {
-			return errors.New("unsafe publication journal")
-		}
-		if err := tx.removeJournal(); err != nil {
+	if err := tx.guard(); err != nil {
+		return err
+	}
+	if tx.dirs[journal] != nil {
+		if tx.ID == "" {
+			// An interrupted peer cleanup can leave only an empty journal.
+			if err := tx.root.Remove(journal); err != nil {
+				return err
+			}
+		} else if err := tx.removeJournal(); err != nil {
 			return err
 		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return err
 	}
 	if err := tx.syncDir("."); err != nil {
 		return err
 	}
 	if tx.phase == committedFile || tx.phase == rolledBackFile {
-		if err := tx.root.Remove(tx.phase); err != nil {
+		if err := tx.removeRecord(tx.phase, tx.record); err != nil {
 			return err
 		}
 		return tx.syncDir(".")
@@ -290,14 +440,64 @@ func (tx *transaction) discard() error {
 	return nil
 }
 
-func (tx *transaction) removeJournal() error {
-	for _, path := range []string{filepath.Clean(staged), filepath.Clean(backup)} {
-		if err := tx.root.RemoveAll(path); err != nil {
+// Discard only flat, known payloads. Never recursively remove a directory
+// supplied at recovery time, even after an authoritative commit decision.
+func (tx *transaction) removePayload(dir string, m manifest) error {
+	for _, prefix := range []string{"data/", ""} {
+		path := strings.TrimSuffix(dir+prefix, "/")
+		if err := tx.pinDir(path); errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		entries, err := fs.ReadDir(tx.root.FS(), path)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			name := prefix + entry.Name()
+			// Before the first intent the renderer may have failed partway
+			// through writing a file, without producing a complete manifest.
+			hash := m.Files[name]
+			if name == stateName && m.Remote != "" {
+				hash = m.Remote
+			}
+			owned := hash != ""
+			if dir == staged && m.Files[manifestName] == "" && tx.phase == "" {
+				owned = generatedName(name) || name == manifestName
+			}
+			if !entry.Type().IsRegular() || !owned {
+				return fmt.Errorf("unexpected file in publication journal: %s%s", dir, name)
+			}
+			// A reused name alone is not proof of ownership. A hard link
+			// to a still-live file is safe to unlink even after a live edit.
+			if tx.recovering && (dir != staged || tx.checkNewFile(name) != nil) {
+				if err := tx.verify(dir+name, hash); err != nil {
+					return err
+				}
+			}
+			if err := tx.root.Remove(dir + name); err != nil {
+				return err
+			}
+		}
+		if err := tx.root.Remove(path); err != nil {
 			return err
 		}
 	}
-	if err := tx.root.Remove(pendingFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	return nil
+}
+
+func (tx *transaction) removeJournal() error {
+	if err := tx.removePayload(staged, tx.Next); err != nil {
 		return err
+	}
+	if err := tx.removePayload(backup, tx.Old); err != nil {
+		return err
+	}
+	if tx.pending != nil {
+		if err := tx.removeRecord(pendingFile, tx.pending); err != nil {
+			return err
+		}
 	}
 	entries, err := fs.ReadDir(tx.root.FS(), journal)
 	if err != nil {
@@ -309,9 +509,20 @@ func (tx *transaction) removeJournal() error {
 		}
 	}
 	if len(entries) > 0 {
-		if err := tx.root.Remove(intentFile); err != nil {
+		if err := tx.removeRecord(intentFile, tx.record); err != nil {
 			return err
 		}
 	}
 	return tx.root.Remove(journal)
+}
+
+func (tx *transaction) removeRecord(name string, expected os.FileInfo) error {
+	info, err := tx.root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if expected == nil || !os.SameFile(info, expected) {
+		return fmt.Errorf("refusing to remove unrelated publication record %s", name)
+	}
+	return tx.root.Remove(name)
 }
