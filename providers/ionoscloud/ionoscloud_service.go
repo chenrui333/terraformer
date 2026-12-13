@@ -9,13 +9,14 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
+	"github.com/chenrui333/terraformer/providers/ionoscloud/migration"
 	"github.com/chenrui333/terraformer/terraformutils"
 	certificateManager "github.com/ionos-cloud/sdk-go-cert-manager"
 	containerRegistry "github.com/ionos-cloud/sdk-go-container-registry"
-	dataPlatform "github.com/ionos-cloud/sdk-go-dataplatform"
 	dbaasMongo "github.com/ionos-cloud/sdk-go-dbaas-mongo"
 	dbaasPgSQL "github.com/ionos-cloud/sdk-go-dbaas-postgres"
 	dns "github.com/ionos-cloud/sdk-go-dns"
@@ -27,13 +28,29 @@ type Service struct {
 	terraformutils.Service
 }
 
+func (s *Service) ParseFilters(raw []string) error {
+	filters, err := terraformutils.ParseFilters(raw)
+	if err != nil {
+		return err
+	}
+	for i := range filters {
+		name := filters[i].ServiceName
+		if err := migration.CheckService(name); err != nil {
+			return err
+		}
+		// ResourceFilter compares against the unprefixed Terraform type.
+		filters[i].ServiceName = strings.TrimPrefix(name, helpers.ProviderName+"_")
+	}
+	s.Filter = filters
+	return nil
+}
+
 type Bundle struct {
 	CloudAPIClient              *ionoscloud.APIClient
 	DBaaSPgSQLApiClient         *dbaasPgSQL.APIClient
 	DBaaSMongoAPIClient         *dbaasMongo.APIClient
 	CertificateManagerAPIClient *certificateManager.APIClient
 	ContainerRegistryAPIClient  *containerRegistry.APIClient
-	DataPlatformAPIClient       *dataPlatform.APIClient
 	DNSAPIClient                *dns.APIClient
 	LoggingAPIClient            *logging.APIClient
 }
@@ -46,7 +63,6 @@ const (
 	dbaasMongoClient
 	certificateManagerClient
 	containerRegistryClient
-	dataPlatformClient
 	dnsClient
 	loggingClient
 )
@@ -74,7 +90,6 @@ func (s *Service) generateClient() *Bundle {
 		dbaasMongoClient:         NewClientByType(username, password, token, cleanedURL, dbaasMongoClient),
 		certificateManagerClient: NewClientByType(username, password, token, cleanedURL, certificateManagerClient),
 		containerRegistryClient:  NewClientByType(username, password, token, cleanedURL, containerRegistryClient),
-		dataPlatformClient:       NewClientByType(username, password, token, cleanedURL, dataPlatformClient),
 		dnsClient:                NewClientByType(username, password, token, cleanedURL, dnsClient),
 		loggingClient:            NewClientByType(username, password, token, cleanedURL, loggingClient),
 	}
@@ -85,7 +100,6 @@ func (s *Service) generateClient() *Bundle {
 		DBaaSMongoAPIClient:         clients[dbaasMongoClient].(*dbaasMongo.APIClient),
 		CertificateManagerAPIClient: clients[certificateManagerClient].(*certificateManager.APIClient),
 		ContainerRegistryAPIClient:  clients[containerRegistryClient].(*containerRegistry.APIClient),
-		DataPlatformAPIClient:       clients[dataPlatformClient].(*dataPlatform.APIClient),
 		DNSAPIClient:                clients[dnsClient].(*dns.APIClient),
 		LoggingAPIClient:            clients[loggingClient].(*logging.APIClient),
 	}
@@ -162,20 +176,6 @@ func NewClientByType(username, password, token, url string, clientType clientTyp
 			newConfig.UserAgent = fmt.Sprintf(
 				"terraformer_ionos-cloud-sdk-go-container-registry/%s_os/%s_arch/%s", containerRegistry.Version, runtime.GOOS, runtime.GOARCH)
 			return containerRegistry.NewAPIClient(newConfig)
-		}
-	case dataPlatformClient:
-		{
-			newConfig := dataPlatform.NewConfiguration(username, password, token, url)
-
-			if os.Getenv(helpers.IonosDebug) != "" {
-				newConfig.Debug = true
-			}
-			newConfig.MaxRetries = helpers.MaxRetries
-			newConfig.WaitTime = helpers.MaxWaitTime
-			newConfig.HTTPClient = &http.Client{Transport: CreateTransport()}
-			newConfig.UserAgent = fmt.Sprintf(
-				"terraformer_ionos-cloud-sdk-go-dataplatform/%s_os/%s_arch/%s", dataPlatform.Version, runtime.GOOS, runtime.GOARCH)
-			return dataPlatform.NewAPIClient(newConfig)
 		}
 	case dnsClient:
 		{

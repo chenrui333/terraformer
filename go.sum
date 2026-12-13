@@ -803,8 +803,6 @@ github.com/ionos-cloud/sdk-go-cert-manager v1.3.0 h1:VMbD/XgLmMV2d7uI1+xf/uzRZWK
 github.com/ionos-cloud/sdk-go-cert-manager v1.3.0/go.mod h1:8CPWJBuryfrUpiPNrVIPry6qQjZWfIhmRpFkqKiaO2w=
 github.com/ionos-cloud/sdk-go-container-registry v1.3.1 h1:lbVb/1zXPDnaT+a9AzQ+hMStOCPm0HdezKViRd2Rs80=
 github.com/ionos-cloud/sdk-go-container-registry v1.3.1/go.mod h1:5yomu3pkocCTlbgUMVn4wK/y0JakEIkGJKy62VE8s7o=
-github.com/ionos-cloud/sdk-go-dataplatform v1.1.1 h1:Wu9TAiphRyMEweUcQlMblhVCl9qVxQlOYEOw+jJS+Ss=
-github.com/ionos-cloud/sdk-go-dataplatform v1.1.1/go.mod h1:3rQrOZFbXcjK3C5Dnjzahsd9x7PO+b4AARdBwdz//Mg=
 github.com/ionos-cloud/sdk-go-dbaas-mongo v1.4.1 h1:cZZv4XhQaoMbA1nXrU9bYzcxP3PQ9i+npIj0MRkTT0s=
 github.com/ionos-cloud/sdk-go-dbaas-mongo v1.4.1/go.mod h1:GJjoDTpZd4Ma5TMO0+MezNMaD59bZQIsYMnGH/D1ktg=
 github.com/ionos-cloud/sdk-go-dbaas-postgres v1.1.4 h1:bZjk2kfdRU8qLwhuIcMcLJwPRaOpsaHNBa9RUIujX4w=
