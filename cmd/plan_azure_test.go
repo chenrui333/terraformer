@@ -60,7 +60,7 @@ func TestAzureDatabasePlanReplay(t *testing.T) {
 		Options: ImportOptions{Resources: []string{"database", "data_factory"}},
 		ImportedResource: map[string][]terraformutils.Resource{
 			"database": {
-				resource("azurerm_mssql_server"), resource("azurerm_sql_virtual_network_rule"),
+				resource("azurerm_mssql_server"), resource("azurerm_mssql_virtual_network_rule"),
 				resource("azurerm_mysql_flexible_server"), resource("azurerm_postgresql_flexible_server_database"),
 			},
 			"data_factory": {resource("azurerm_data_factory_linked_service_mysql"), resource("azurerm_data_factory_dataset_postgresql")},

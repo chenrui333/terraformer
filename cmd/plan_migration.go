@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"strings"
 
+	azuremigration "github.com/chenrui333/terraformer/providers/azure/migration"
 	"github.com/chenrui333/terraformer/providers/datadog/migration"
+	gcpmigration "github.com/chenrui333/terraformer/providers/gcp/migration"
 	ionosmigration "github.com/chenrui333/terraformer/providers/ionoscloud/migration"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -21,7 +23,11 @@ func (plan *ImportPlan) checkSelectors() error {
 	case "aws":
 		service, resource = checkAWSPlanService, checkAWSPlanResource
 	case "azurerm":
-		resource = checkAzurePlanResource
+		resource = azuremigration.CheckResource
+	case "google", "google-beta":
+		service, resource = gcpmigration.CheckSelector, gcpmigration.CheckSelector
+	case "gitlab", "keycloak", "ibm", "vault", "okta", "rabbitmq", "tencentcloud":
+		service, resource = plan.checkRetiredName, plan.checkRetiredName
 	case "datadog":
 		service, resource = migration.CheckService, migration.CheckService
 	case "octopusdeploy":
@@ -69,6 +75,9 @@ func (plan *ImportPlan) checkSelectors() error {
 		for i := range rows {
 			if info := rows[i].InstanceInfo; info != nil {
 				if err := resource(info.Type); err != nil {
+					return err
+				}
+				if err := checkSavedRow(&rows[i]); err != nil {
 					return err
 				}
 			}
