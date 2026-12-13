@@ -51,175 +51,201 @@ type S3Generator struct {
 	AWSService
 }
 
-// createResources iterate on all buckets
-// for each bucket we check region and choose only bucket from set region
-// for each bucket try get bucket policy, if policy exist create additional NewTerraformResource for policy
-func (g *S3Generator) createResources(config aws.Config, buckets *s3.ListBucketsOutput, region string) []terraformutils.Resource {
+func (g *S3Generator) createResources(svc *s3.Client, region string) ([]terraformutils.Resource, error) {
+	// Accounts with a bucket quota above 10,000 require a paginated request.
+	p := s3.NewListBucketsPaginator(svc, &s3.ListBucketsInput{MaxBuckets: aws.Int32(1000)})
+	seen := awsPageTokens{}
 	var resources []terraformutils.Resource
-	svc := s3.NewFromConfig(config)
-	for _, bucket := range buckets.Buckets {
-		resourceName := StringValue(bucket.Name)
-		location, err := svc.GetBucketLocation(context.TODO(), &s3.GetBucketLocationInput{Bucket: bucket.Name})
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			if s3BucketAccessDenied(err) {
-				log.Printf("skipping S3 bucket %s location discovery: access denied", resourceName)
-			} else {
-				log.Printf("skipping S3 bucket %s location discovery: %v", resourceName, err)
-			}
-			continue
+			return nil, err
 		}
-		// check if bucket in region
-		constraintString := string(location.LocationConstraint)
-		if constraintString == region || (constraintString == "" && region == "us-east-1") {
-			attributes := map[string]string{
-				"force_destroy": "false",
-				"acl":           "private",
+		if err := seen.check("ListBuckets", page.ContinuationToken, false); err != nil {
+			return nil, err
+		}
+		for _, bucket := range page.Buckets {
+			start := len(resources)
+			if err := g.addBucket(svc, &resources, bucket, region); err != nil {
+				var apiErr smithy.APIError
+				if errors.As(err, &apiErr) && apiErr.ErrorCode() == "NoSuchBucket" {
+					resources = resources[:start]
+					continue
+				}
+				return nil, fmt.Errorf("S3 bucket %q: %w", StringValue(bucket.Name), err)
 			}
-			g.addBucketConfigurationResources(svc, &resources, resourceName)
-			// try get policy
-			var policy *s3.GetBucketPolicyOutput
-			policy, err = svc.GetBucketPolicy(context.TODO(), &s3.GetBucketPolicyInput{
-				Bucket: bucket.Name,
-			})
-
-			if err == nil && policy.Policy != nil {
-				attributes["policy"] = *policy.Policy
-				resources = append(resources, terraformutils.NewResource(
-					resourceName,
-					resourceName,
-					"aws_s3_bucket_policy",
-					"aws",
-					nil,
-					S3AllowEmptyValues,
-					S3AdditionalFields))
-			}
-			resources = append(resources, terraformutils.NewResource(
-				resourceName,
-				resourceName,
-				"aws_s3_bucket",
-				"aws",
-				attributes,
-				S3AllowEmptyValues,
-				S3AdditionalFields))
 		}
 	}
-	return resources
+	return resources, nil
 }
 
-func (g *S3Generator) addBucketConfigurationResources(svc *s3.Client, resources *[]terraformutils.Resource, bucketName string) {
-	if bucketName == "" {
-		return
+func (g *S3Generator) addBucket(svc *s3.Client, resources *[]terraformutils.Resource, bucket types.Bucket, region string) error {
+	bucketRegion := StringValue(bucket.BucketRegion)
+	if bucketRegion == "" {
+		location, err := svc.GetBucketLocation(context.TODO(), &s3.GetBucketLocationInput{Bucket: bucket.Name})
+		if err != nil {
+			// Unlike an optional configuration, location determines membership.
+			// Skipping AccessDenied could replace state with an incomplete list.
+			return err
+		}
+		bucketRegion = string(location.LocationConstraint)
+		switch bucketRegion {
+		case "":
+			bucketRegion = "us-east-1"
+		case "EU":
+			bucketRegion = "eu-west-1"
+		}
 	}
-	g.addBucketACLResource(svc, resources, bucketName)
+	if bucketRegion != region {
+		return nil
+	}
+
+	name := StringValue(bucket.Name)
+	if err := g.addBucketConfigurationResources(svc, resources, name); err != nil {
+		return err
+	}
+	attributes := map[string]string{
+		"force_destroy": "false",
+		"acl":           "private",
+	}
+	policy, err := svc.GetBucketPolicy(context.TODO(), &s3.GetBucketPolicyInput{Bucket: bucket.Name})
+	if err != nil {
+		if err := s3OptionalBucketConfigurationError(name, "aws_s3_bucket_policy", err); err != nil {
+			return err
+		}
+	} else if policy.Policy != nil {
+		attributes["policy"] = *policy.Policy
+		*resources = append(*resources, terraformutils.NewResource(
+			name, name, "aws_s3_bucket_policy", "aws", nil, S3AllowEmptyValues, S3AdditionalFields))
+	}
+	*resources = append(*resources, terraformutils.NewResource(
+		name, name, "aws_s3_bucket", "aws", attributes, S3AllowEmptyValues, S3AdditionalFields))
+	return nil
+}
+
+func (g *S3Generator) addBucketConfigurationResources(svc *s3.Client, resources *[]terraformutils.Resource, bucketName string) error {
+	if bucketName == "" {
+		return nil
+	}
+	if err := g.addBucketACLResource(svc, resources, bucketName); err != nil {
+		return err
+	}
 	if output, err := svc.GetBucketAccelerateConfiguration(context.TODO(), &s3.GetBucketAccelerateConfigurationInput{Bucket: &bucketName}); err == nil {
 		if output.Status == types.BucketAccelerateStatusEnabled {
 			addS3BucketConfigurationResource(resources, bucketName, "aws_s3_bucket_accelerate_configuration")
 		}
-	} else {
-		logS3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_accelerate_configuration", err)
+	} else if err := s3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_accelerate_configuration", err); err != nil {
+		return err
 	}
 	if output, err := svc.GetBucketCors(context.TODO(), &s3.GetBucketCorsInput{Bucket: &bucketName}); err == nil {
 		if len(output.CORSRules) > 0 {
 			addS3BucketConfigurationResource(resources, bucketName, "aws_s3_bucket_cors_configuration")
 		}
-	} else {
-		logS3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_cors_configuration", err)
+	} else if err := s3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_cors_configuration", err); err != nil {
+		return err
 	}
 	if output, err := svc.GetBucketLifecycleConfiguration(context.TODO(), &s3.GetBucketLifecycleConfigurationInput{Bucket: &bucketName}); err == nil {
 		if len(output.Rules) > 0 {
 			addS3BucketConfigurationResource(resources, bucketName, "aws_s3_bucket_lifecycle_configuration")
 		}
-	} else {
-		logS3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_lifecycle_configuration", err)
+	} else if err := s3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_lifecycle_configuration", err); err != nil {
+		return err
 	}
 	if output, err := svc.GetBucketLogging(context.TODO(), &s3.GetBucketLoggingInput{Bucket: &bucketName}); err == nil {
 		if output.LoggingEnabled != nil {
 			addS3BucketConfigurationResource(resources, bucketName, "aws_s3_bucket_logging")
 		}
-	} else {
-		logS3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_logging", err)
+	} else if err := s3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_logging", err); err != nil {
+		return err
 	}
 	if output, err := svc.GetBucketNotificationConfiguration(context.TODO(), &s3.GetBucketNotificationConfigurationInput{Bucket: &bucketName}); err == nil {
 		if s3BucketNotificationConfigured(output) {
 			addS3BucketConfigurationResource(resources, bucketName, "aws_s3_bucket_notification")
 		}
-	} else {
-		logS3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_notification", err)
+	} else if err := s3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_notification", err); err != nil {
+		return err
 	}
 	if output, err := svc.GetObjectLockConfiguration(context.TODO(), &s3.GetObjectLockConfigurationInput{Bucket: &bucketName}); err == nil {
 		if s3ObjectLockConfigured(output) {
 			addS3BucketConfigurationResource(resources, bucketName, "aws_s3_bucket_object_lock_configuration")
 		}
-	} else {
-		logS3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_object_lock_configuration", err)
+	} else if err := s3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_object_lock_configuration", err); err != nil {
+		return err
 	}
 	if output, err := svc.GetBucketOwnershipControls(context.TODO(), &s3.GetBucketOwnershipControlsInput{Bucket: &bucketName}); err == nil {
 		if output.OwnershipControls != nil && len(output.OwnershipControls.Rules) > 0 {
 			addS3BucketConfigurationResource(resources, bucketName, "aws_s3_bucket_ownership_controls")
 		}
-	} else {
-		logS3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_ownership_controls", err)
+	} else if err := s3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_ownership_controls", err); err != nil {
+		return err
 	}
 	if output, err := svc.GetPublicAccessBlock(context.TODO(), &s3.GetPublicAccessBlockInput{Bucket: &bucketName}); err == nil {
 		if output.PublicAccessBlockConfiguration != nil {
 			addS3BucketConfigurationResource(resources, bucketName, "aws_s3_bucket_public_access_block")
 		}
-	} else {
-		logS3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_public_access_block", err)
+	} else if err := s3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_public_access_block", err); err != nil {
+		return err
 	}
 	if output, err := svc.GetBucketReplication(context.TODO(), &s3.GetBucketReplicationInput{Bucket: &bucketName}); err == nil {
 		if output.ReplicationConfiguration != nil && len(output.ReplicationConfiguration.Rules) > 0 {
 			addS3BucketConfigurationResource(resources, bucketName, "aws_s3_bucket_replication_configuration")
 		}
-	} else {
-		logS3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_replication_configuration", err)
+	} else if err := s3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_replication_configuration", err); err != nil {
+		return err
 	}
 	if output, err := svc.GetBucketRequestPayment(context.TODO(), &s3.GetBucketRequestPaymentInput{Bucket: &bucketName}); err == nil {
 		if output.Payer == types.PayerRequester {
 			addS3BucketConfigurationResource(resources, bucketName, "aws_s3_bucket_request_payment_configuration")
 		}
-	} else {
-		logS3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_request_payment_configuration", err)
+	} else if err := s3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_request_payment_configuration", err); err != nil {
+		return err
 	}
 	if output, err := svc.GetBucketEncryption(context.TODO(), &s3.GetBucketEncryptionInput{Bucket: &bucketName}); err == nil {
 		if output.ServerSideEncryptionConfiguration != nil && len(output.ServerSideEncryptionConfiguration.Rules) > 0 {
 			addS3BucketConfigurationResource(resources, bucketName, "aws_s3_bucket_server_side_encryption_configuration")
 		}
-	} else {
-		logS3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_server_side_encryption_configuration", err)
+	} else if err := s3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_server_side_encryption_configuration", err); err != nil {
+		return err
 	}
 	if output, err := svc.GetBucketVersioning(context.TODO(), &s3.GetBucketVersioningInput{Bucket: &bucketName}); err == nil {
 		if output.Status != "" || output.MFADelete != "" {
 			addS3BucketConfigurationResource(resources, bucketName, "aws_s3_bucket_versioning")
 		}
-	} else {
-		logS3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_versioning", err)
+	} else if err := s3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_versioning", err); err != nil {
+		return err
 	}
 	if output, err := svc.GetBucketWebsite(context.TODO(), &s3.GetBucketWebsiteInput{Bucket: &bucketName}); err == nil {
 		if s3BucketWebsiteConfigured(output) {
 			addS3BucketConfigurationResource(resources, bucketName, "aws_s3_bucket_website_configuration")
 		}
-	} else {
-		logS3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_website_configuration", err)
+	} else if err := s3OptionalBucketConfigurationError(bucketName, "aws_s3_bucket_website_configuration", err); err != nil {
+		return err
 	}
-	g.addBucketAnalyticsConfigurations(svc, resources, bucketName)
-	g.addBucketIntelligentTieringConfigurations(svc, resources, bucketName)
-	g.addBucketInventoryConfigurations(svc, resources, bucketName)
-	g.addBucketMetricConfigurations(svc, resources, bucketName)
+	if err := g.addBucketAnalyticsConfigurations(svc, resources, bucketName); err != nil {
+		return err
+	}
+	if err := g.addBucketIntelligentTieringConfigurations(svc, resources, bucketName); err != nil {
+		return err
+	}
+	if err := g.addBucketInventoryConfigurations(svc, resources, bucketName); err != nil {
+		return err
+	}
+	return g.addBucketMetricConfigurations(svc, resources, bucketName)
 }
 
-func (g *S3Generator) addBucketACLResource(svc *s3.Client, resources *[]terraformutils.Resource, bucketName string) {
+func (g *S3Generator) addBucketACLResource(svc *s3.Client, resources *[]terraformutils.Resource, bucketName string) error {
 	output, err := svc.GetBucketAcl(context.TODO(), &s3.GetBucketAclInput{Bucket: &bucketName})
 	if err != nil {
-		logS3OptionalBucketConfigurationError(bucketName, s3BucketACLResourceType, err)
-		return
+		return s3OptionalBucketConfigurationError(bucketName, s3BucketACLResourceType, err)
 	}
 	if s3BucketACLImportable(output) {
 		addS3BucketACLResource(resources, bucketName, s3BucketCannedACL(output))
 	}
+	return nil
 }
 
-func (g *S3Generator) addBucketAnalyticsConfigurations(svc *s3.Client, resources *[]terraformutils.Resource, bucketName string) {
+func (g *S3Generator) addBucketAnalyticsConfigurations(svc *s3.Client, resources *[]terraformutils.Resource, bucketName string) error {
+	seen := awsPageTokens{}
 	var continuationToken *string
 	for {
 		page, err := svc.ListBucketAnalyticsConfigurations(context.TODO(), &s3.ListBucketAnalyticsConfigurationsInput{
@@ -227,20 +253,26 @@ func (g *S3Generator) addBucketAnalyticsConfigurations(svc *s3.Client, resources
 			ContinuationToken: continuationToken,
 		})
 		if err != nil {
-			logS3OptionalBucketConfigurationError(bucketName, s3BucketAnalyticsConfigurationResourceType, err)
-			return
+			if continuationToken != nil {
+				return err
+			}
+			return s3OptionalBucketConfigurationError(bucketName, s3BucketAnalyticsConfigurationResourceType, err)
 		}
 		for _, configuration := range page.AnalyticsConfigurationList {
 			addS3BucketNamedConfigurationResource(resources, bucketName, StringValue(configuration.Id), s3BucketAnalyticsConfigurationResourceType)
 		}
-		if !aws.ToBool(page.IsTruncated) || StringValue(page.NextContinuationToken) == "" {
-			return
+		if !aws.ToBool(page.IsTruncated) {
+			return nil
+		}
+		if err := seen.check("ListBucketAnalyticsConfigurations", page.NextContinuationToken, true); err != nil {
+			return err
 		}
 		continuationToken = page.NextContinuationToken
 	}
 }
 
-func (g *S3Generator) addBucketIntelligentTieringConfigurations(svc *s3.Client, resources *[]terraformutils.Resource, bucketName string) {
+func (g *S3Generator) addBucketIntelligentTieringConfigurations(svc *s3.Client, resources *[]terraformutils.Resource, bucketName string) error {
+	seen := awsPageTokens{}
 	var continuationToken *string
 	for {
 		page, err := svc.ListBucketIntelligentTieringConfigurations(context.TODO(), &s3.ListBucketIntelligentTieringConfigurationsInput{
@@ -248,20 +280,26 @@ func (g *S3Generator) addBucketIntelligentTieringConfigurations(svc *s3.Client, 
 			ContinuationToken: continuationToken,
 		})
 		if err != nil {
-			logS3OptionalBucketConfigurationError(bucketName, s3BucketIntelligentTieringConfigurationResourceType, err)
-			return
+			if continuationToken != nil {
+				return err
+			}
+			return s3OptionalBucketConfigurationError(bucketName, s3BucketIntelligentTieringConfigurationResourceType, err)
 		}
 		for _, configuration := range page.IntelligentTieringConfigurationList {
 			addS3BucketNamedConfigurationResource(resources, bucketName, StringValue(configuration.Id), s3BucketIntelligentTieringConfigurationResourceType)
 		}
-		if !aws.ToBool(page.IsTruncated) || StringValue(page.NextContinuationToken) == "" {
-			return
+		if !aws.ToBool(page.IsTruncated) {
+			return nil
+		}
+		if err := seen.check("ListBucketIntelligentTieringConfigurations", page.NextContinuationToken, true); err != nil {
+			return err
 		}
 		continuationToken = page.NextContinuationToken
 	}
 }
 
-func (g *S3Generator) addBucketInventoryConfigurations(svc *s3.Client, resources *[]terraformutils.Resource, bucketName string) {
+func (g *S3Generator) addBucketInventoryConfigurations(svc *s3.Client, resources *[]terraformutils.Resource, bucketName string) error {
+	seen := awsPageTokens{}
 	var continuationToken *string
 	for {
 		page, err := svc.ListBucketInventoryConfigurations(context.TODO(), &s3.ListBucketInventoryConfigurationsInput{
@@ -269,20 +307,26 @@ func (g *S3Generator) addBucketInventoryConfigurations(svc *s3.Client, resources
 			ContinuationToken: continuationToken,
 		})
 		if err != nil {
-			logS3OptionalBucketConfigurationError(bucketName, s3BucketInventoryResourceType, err)
-			return
+			if continuationToken != nil {
+				return err
+			}
+			return s3OptionalBucketConfigurationError(bucketName, s3BucketInventoryResourceType, err)
 		}
 		for _, configuration := range page.InventoryConfigurationList {
 			addS3BucketNamedConfigurationResource(resources, bucketName, StringValue(configuration.Id), s3BucketInventoryResourceType)
 		}
-		if !aws.ToBool(page.IsTruncated) || StringValue(page.NextContinuationToken) == "" {
-			return
+		if !aws.ToBool(page.IsTruncated) {
+			return nil
+		}
+		if err := seen.check("ListBucketInventoryConfigurations", page.NextContinuationToken, true); err != nil {
+			return err
 		}
 		continuationToken = page.NextContinuationToken
 	}
 }
 
-func (g *S3Generator) addBucketMetricConfigurations(svc *s3.Client, resources *[]terraformutils.Resource, bucketName string) {
+func (g *S3Generator) addBucketMetricConfigurations(svc *s3.Client, resources *[]terraformutils.Resource, bucketName string) error {
+	seen := awsPageTokens{}
 	var continuationToken *string
 	for {
 		page, err := svc.ListBucketMetricsConfigurations(context.TODO(), &s3.ListBucketMetricsConfigurationsInput{
@@ -290,14 +334,19 @@ func (g *S3Generator) addBucketMetricConfigurations(svc *s3.Client, resources *[
 			ContinuationToken: continuationToken,
 		})
 		if err != nil {
-			logS3OptionalBucketConfigurationError(bucketName, s3BucketMetricResourceType, err)
-			return
+			if continuationToken != nil {
+				return err
+			}
+			return s3OptionalBucketConfigurationError(bucketName, s3BucketMetricResourceType, err)
 		}
 		for _, configuration := range page.MetricsConfigurationList {
 			addS3BucketNamedConfigurationResource(resources, bucketName, StringValue(configuration.Id), s3BucketMetricResourceType)
 		}
-		if !aws.ToBool(page.IsTruncated) || StringValue(page.NextContinuationToken) == "" {
-			return
+		if !aws.ToBool(page.IsTruncated) {
+			return nil
+		}
+		if err := seen.check("ListBucketMetricsConfigurations", page.NextContinuationToken, true); err != nil {
+			return err
 		}
 		continuationToken = page.NextContinuationToken
 	}
@@ -507,22 +556,19 @@ func s3BucketWebsiteConfigured(output *s3.GetBucketWebsiteOutput) bool {
 			len(output.RoutingRules) > 0)
 }
 
-func logS3OptionalBucketConfigurationError(bucketName, resourceType string, err error) {
+func s3OptionalBucketConfigurationError(bucketName, resourceType string, err error) error {
 	if s3BucketConfigurationMissing(err) {
-		return
+		return nil
 	}
 	if s3BucketAccessDenied(err) {
 		log.Printf("skipping %s discovery for S3 bucket %s: access denied", resourceType, bucketName)
-		return
+		return nil
 	}
-	log.Printf("skipping %s discovery for S3 bucket %s: %v", resourceType, bucketName, err)
+	return err
 }
 
+// NoSuchBucket must reach the bucket loop: it invalidates all earlier probes.
 func s3BucketConfigurationMissing(err error) bool {
-	var noSuchBucket *types.NoSuchBucket
-	if errors.As(err, &noSuchBucket) {
-		return true
-	}
 	var notFound *types.NotFound
 	if errors.As(err, &notFound) {
 		return true
@@ -532,8 +578,7 @@ func s3BucketConfigurationMissing(err error) bool {
 		return false
 	}
 	switch apiErr.ErrorCode() {
-	case "NoSuchBucket",
-		"NoSuchConfiguration",
+	case "NoSuchConfiguration",
 		"NoSuchBucketPolicy",
 		"NoSuchCORSConfiguration",
 		"NoSuchLifecycleConfiguration",
@@ -569,14 +614,8 @@ func (g *S3Generator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := s3.NewFromConfig(config)
-
-	buckets, err := svc.ListBuckets(context.TODO(), nil)
-	if err != nil {
-		return err
-	}
-	g.Resources = g.createResources(config, buckets, g.GetArgs()["region"].(string))
-	return nil
+	g.Resources, e = g.createResources(s3.NewFromConfig(config), g.GetArgs()["region"].(string))
+	return e
 }
 
 // PostGenerateHook for add bucket policy json as heredoc

@@ -1,7 +1,9 @@
 package aws
 
 import (
-	"strings"
+	"errors"
+
+	"github.com/aws/smithy-go"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
@@ -59,13 +61,10 @@ func (s *AwsFacade) SetResources(resources []terraformutils.Resource) {
 
 func (s *AwsFacade) InitResources() error {
 	err := s.service.InitResources()
-	if err == nil {
-		return nil
-	}
-	message := err.Error()
-	if strings.Contains(message, "no such host") || strings.Contains(message, "i/o timeout") ||
-		strings.Contains(message, "x509: certificate is valid for") ||
-		strings.Contains(message, "Unavailable Operation") { // skip not available AWS services
+	// Only an explicit AWS response establishes service unavailability. DNS,
+	// timeout and TLS errors can equally indicate a failed discovery request.
+	var apiErr smithy.APIError
+	if errors.As(err, &apiErr) && apiErr.ErrorMessage() == "Unavailable Operation" {
 		return nil
 	}
 	return err
