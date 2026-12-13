@@ -16,6 +16,8 @@ import (
 	"cloud.google.com/go/storage"
 )
 
+const bucketEnabled = true
+
 const publicationKey = "terraformer-publication"
 
 type remoteState struct {

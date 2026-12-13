@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package terraformoutput
 
-import "strings"
+import (
+	"errors"
+	"strings"
+)
+
+var errLocalOnly = errors.New("bucket state unavailable in a local-only build; rebuild without tfm_local to enable GCS")
 
 type BucketState struct {
 	Name string

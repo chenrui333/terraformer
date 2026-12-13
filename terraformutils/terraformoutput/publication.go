@@ -75,6 +75,9 @@ type transaction struct {
 // process interruption leaves the exclusive journal and old files in place;
 // never guess whether it is safe to take over another writer's journal.
 func Publish(ctx context.Context, generations []Generation, bucket *BucketState) (err error) {
+	if bucket != nil && !bucketEnabled {
+		return errLocalOnly
+	}
 	if len(generations) == 0 {
 		return nil
 	}
