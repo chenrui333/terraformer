@@ -3,10 +3,64 @@
 package kafka
 
 import (
+	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/chenrui333/terraformer/providers/kafka/planconfig"
 )
+
+// Exercise every public field with a nonzero value: matching struct definitions
+// alone would not catch an omission in Config.MarshalJSON.
+func TestKafkaPlanPublicFields(t *testing.T) {
+	var discovery Config
+	value := reflect.ValueOf(&discovery).Elem()
+	wire := reflect.TypeFor[planconfig.Config]()
+	for i := range value.NumField() {
+		field := value.Type().Field(i)
+		saved, ok := wire.FieldByName(field.Name)
+		if field.Tag.Get("json") == "-" {
+			if ok {
+				t.Errorf("discovery-only field %s in plan schema", field.Name)
+			}
+			continue
+		}
+		if !ok || saved.Type != field.Type {
+			t.Fatalf("plan must preserve %s as %s", field.Name, field.Type)
+		}
+		v := value.Field(i)
+		switch v.Kind() {
+		case reflect.String:
+			v.SetString(field.Name)
+		case reflect.Bool:
+			v.SetBool(true)
+		case reflect.Int:
+			v.SetInt(30)
+		case reflect.Slice:
+			v.Set(reflect.ValueOf([]string{field.Name}))
+		default:
+			t.Fatalf("provide a test value for %s", field.Name)
+		}
+	}
+
+	var public planconfig.Config
+	if err := json.Unmarshal([]byte(EncodeConfig(discovery)), &public); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var replay Provider
+	if err := replay.InitPlan([]string{string(encoded)}); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(discovery, replay.config) {
+		t.Fatal("Kafka plan lost public configuration during export or replay")
+	}
+}
 
 func TestKafkaPlanCredentials(t *testing.T) {
 	t.Setenv("KAFKA_BOOTSTRAP_SERVERS", "broker:9092")

@@ -203,10 +203,14 @@ same trusted environment as for discovery:
 
 - Auth0, commercetools, Heroku, Keycloak, Logz.io, Okta and RabbitMQ: use the
   provider's usual environment settings. Discovery secrets are not saved.
+  `KEYCLOAK_CACERT` is saved, so use a certificate-only PEM without private keys.
 - GitHub: use `GITHUB_TOKEN` or GitHub App authentication. Opsgenie: use
   `OPSGENIE_API_KEY` and the bare regional host in `OPSGENIE_API_URL`.
-- For inline credentials, use `DATADOG_API_KEY` and `DATADOG_APP_KEY`,
-  `GITLAB_TOKEN`, `GOOGLE_CREDENTIALS` (Gmail), `MACKEREL_API_KEY`,
+- Datadog: set `DATADOG_API_KEY` and `DATADOG_APP_KEY`. For a non-default site,
+  set `DATADOG_HOST` before replay; the saved `--api-url` is ignored.
+- Gmail: set `GOOGLE_CREDENTIALS` and, for impersonation, `IMPERSONATED_USER_EMAIL`.
+  Replay does not use the saved `--email` address.
+- For other inline credentials, use `GITLAB_TOKEN`, `MACKEREL_API_KEY`,
   `NEW_RELIC_API_KEY`, `OCTOPUS_CLI_API_KEY`, `PAGERDUTY_TOKEN` or `VAULT_TOKEN`.
   For an explicit Octopus `--server`, set `OCTOPUS_CLI_SERVER` to that exact URL
   on replay. Do not embed credentials or query strings in endpoint URLs.
