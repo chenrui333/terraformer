@@ -45,6 +45,16 @@ export DATADOG_APP_KEY=Datadog APP key. More information on this at https://docs
 
 You can also specify only certain kinds of resources to import as well, i.e. `--resources=dashboard`.
 
+### Migrating older imports to Datadog v4
+
+Regenerate saved plans. Replace `integration_aws`, `integration_aws_lambda_arn` and `integration_aws_log_collection` with `integration_aws_account`. The account owns its log sources, Lambda forwarders and tag filters together. Filter by the **Datadog AWS account configuration ID**, not the AWS account number or the old `account_id:role_name` pair:
+
+```bash
+terraformer import datadog --resources=integration_aws_account --filter='integration_aws_account=<config-id>'
+```
+
+For existing Terraform workspaces, back up state and follow the [v4 upgrade guide](https://github.com/DataDog/terraform-provider-datadog/blob/v4.33.0/docs/guides/v4-upgrade-guide.md) to replace legacy state bindings without destroying integrations. Do not manage both forms. Remove `application_key` from import selections: v4 removed its importer, not management of keys already in state. `service_account_application_key` is a separate resource, not a replacement for user keys.
+
 ### 4. Inspect the imported Terraform files
 
 You should now see a `generated/` subdirectory with generated files.
@@ -95,8 +105,6 @@ Tag filters are order specific. For example, if your monitor has tags (in the or
     * `datadog_agentless_scanning_gcp_scan_options`
 *   `api_key`
     * `datadog_api_key`
-*   `application_key`
-    * `datadog_application_key`
 *   `app_builder_app`
     * `datadog_app_builder_app`
         * **_NOTE:_** Requires DataDog/datadog provider 4.9.0 or newer.
@@ -175,12 +183,9 @@ Tag filters are order specific. For example, if your monitor has tags (in the or
 *   `incident_type`
     * `datadog_incident_type`
         * **_NOTE:_** Requires DataDog/datadog provider 4.9.0 or newer.
-*   `integration_aws`
-    * `datadog_integration_aws`
-*   `integration_aws_lambda_arn`
-    * `datadog_integration_aws_lambda_arn`
-*   `integration_aws_log_collection`
-    * `datadog_integration_aws_log_collection`
+*   `integration_aws_account`
+    * `datadog_integration_aws_account`
+        * **_NOTE:_** Imports role-based integrations only. Access-key integrations require a write-only secret. Accounts missing required configuration after refresh are skipped.
 *   `integration_azure`
     * `datadog_integration_azure`
         * **_NOTE:_** Sensitive field `client_secret` is not generated and needs to be manually set
@@ -403,7 +408,7 @@ The following Terraform provider resources have been evaluated and cannot be saf
 
 | Resource | Reason |
 |----------|--------|
-| `datadog_integration_aws_account` | Wildcard `--resources=*` conflicts with legacy `integration_aws` generator; required empty blocks (`lambda_forwarder`, `namespace_filters`, `xray_services`) are dropped by Terraformer's flatmap parser before `AllowEmptyValues` is consulted. Revisit after legacy generator is removed. |
+| `datadog_application_key` | Provider v4 removed import support. Existing Terraform-managed keys do not need to be re-imported. |
 | `datadog_integration_aws_event_bridge` | List API returns full event source names (with assigned suffix); provider's required `event_generator_name` is the user-supplied prefix only, and there is no safe way to derive it. |
 | `datadog_integration_cloudflare_account` | `api_key` is required and sensitive; read API does not return it. |
 | `datadog_integration_confluent_account` | `api_secret` is required and sensitive; read API does not return it. |

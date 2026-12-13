@@ -84,6 +84,10 @@ func LoadPlanfile(path string) (*ImportPlan, error) {
 		return nil, err
 	}
 
+	if err := validateDatadogPlan(plan); err != nil {
+		return nil, err
+	}
+
 	// Older plans need recovery guidance before the generic version check.
 	switch plan.Provider {
 	case "metal", "alicloud":
