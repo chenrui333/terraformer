@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -386,43 +387,53 @@ func FilterCleanup(s *Service, isInitial bool) {
 	if len(s.Filter) == 0 {
 		return
 	}
-	var newListOfResources []Resource
-	for _, resource := range s.Resources {
-		allPredicatesTrue := true
+	// Deduplicate by remote identity only. Two different objects can share a
+	// sanitized name; publication must see both to diagnose that conflict.
+	s.Resources = slices.DeleteFunc(s.Resources, func(r Resource) bool {
 		for _, filter := range s.Filter {
-			if filter.isInitial() == isInitial {
-				allPredicatesTrue = allPredicatesTrue && filter.Filter(resource)
+			if filter.isInitial() == isInitial && !filter.Filter(r) {
+				return true
 			}
 		}
-		if allPredicatesTrue && !ContainsResource(newListOfResources, resource) {
-			newListOfResources = append(newListOfResources, resource)
-		}
+		return false
+	})
+	if len(s.Resources) < 2 {
+		return
 	}
-	s.Resources = newListOfResources
+	seen := make(map[resourceIdentity]struct{}, len(s.Resources))
+	s.Resources = slices.DeleteFunc(s.Resources, func(r Resource) bool {
+		key, ok := identityOf(&r)
+		if !ok {
+			return false
+		}
+		if _, exists := seen[key]; exists {
+			return true
+		}
+		seen[key] = struct{}{}
+		return false
+	})
+}
+
+type resourceIdentity struct {
+	provider, resourceType, id string
+}
+
+func identityOf(r *Resource) (resourceIdentity, bool) {
+	if r.InstanceInfo == nil || r.InstanceState == nil || r.InstanceState.ID == "" {
+		return resourceIdentity{}, false
+	}
+	return resourceIdentity{r.Provider, r.InstanceInfo.Type, r.InstanceState.ID}, true
 }
 
 func ContainsResource(s []Resource, e Resource) bool {
-	for _, a := range s {
-		if sameTerraformAddress(a, e) || sameResourceIdentity(a, e) {
+	key, ok := identityOf(&e)
+	if !ok {
+		return false
+	}
+	for i := range s {
+		if other, exists := identityOf(&s[i]); exists && other == key {
 			return true
 		}
 	}
 	return false
-}
-
-func sameTerraformAddress(left, right Resource) bool {
-	return left.InstanceInfo != nil && right.InstanceInfo != nil &&
-		left.InstanceInfo.Id != "" && left.InstanceInfo.Id == right.InstanceInfo.Id
-}
-
-func sameResourceIdentity(left, right Resource) bool {
-	if left.InstanceInfo == nil || left.InstanceState == nil || right.InstanceInfo == nil || right.InstanceState == nil {
-		return false
-	}
-	if left.InstanceState.ID == "" || right.InstanceState.ID == "" {
-		return false
-	}
-	return left.Provider == right.Provider &&
-		left.InstanceInfo.Type == right.InstanceInfo.Type &&
-		left.InstanceState.ID == right.InstanceState.ID
 }
