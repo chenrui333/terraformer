@@ -3,7 +3,9 @@ package vault
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/zclconf/go-cty/cty"
@@ -11,13 +13,15 @@ import (
 
 type Provider struct {
 	terraformutils.Provider
-	token   string
-	address string
+	token        string
+	address      string
+	ownedEngines map[string]bool
 }
 
 func (p *Provider) Init(args []string) error {
 	p.address = ""
 	p.token = ""
+	p.ownedEngines = nil
 
 	if address := os.Getenv("VAULT_ADDR"); address != "" {
 		p.address = address
@@ -35,13 +39,21 @@ func (p *Provider) Init(args []string) error {
 		p.token = args[1]
 	}
 
+	if p.address != "" {
+		u, err := url.Parse(p.address)
+		if err != nil || u.User != nil || strings.ContainsAny(p.address, "?#") {
+			return errors.New("vault: use an address without credentials, query or fragment")
+		}
+	}
 	return nil
 }
 
 func (p *Provider) GetConfig() cty.Value {
 	return cty.ObjectVal(map[string]cty.Value{
-		"token":   cty.StringVal(p.token),
-		"address": cty.StringVal(p.address),
+		"token":                    cty.StringVal(p.token),
+		"address":                  cty.StringVal(p.address),
+		"skip_child_token":         cty.True,
+		"set_namespace_from_token": cty.False,
 	})
 }
 
@@ -49,16 +61,33 @@ func (p *Provider) GetName() string {
 	return "vault"
 }
 
+// ValidateImport runs after wildcard expansion and exclusions. Reserve selected
+// engines before filtering so a filtered-out backend cannot reappear via mount.
+func (p *Provider) ValidateImport(resources []string) error {
+	services := p.GetSupportedService()
+	p.ownedEngines = make(map[string]bool)
+	for _, name := range resources {
+		g, ok := services[name].(*ServiceGenerator)
+		if !ok {
+			return fmt.Errorf("vault: unsupported service %q; see docs/vault.md for migration guidance", name)
+		}
+		if strings.HasSuffix(name, "_secret_backend") {
+			p.ownedEngines[g.mountType] = true
+		}
+	}
+	if p.address == "" || p.token == "" {
+		return errors.New("vault: set VAULT_ADDR and VAULT_TOKEN for discovery and refresh")
+	}
+	return nil
+}
+
 func (p *Provider) InitService(serviceName string, verbose bool) error {
 	if terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
-		p.Service.SetArgs(map[string]interface{}{
-			"token":   p.token,
-			"address": p.address,
-		})
-		if err := p.Service.(*ServiceGenerator).setVaultClient(); err != nil {
-			return err
+		g := p.Service.(*ServiceGenerator)
+		if serviceName == "mount" {
+			g.ownedEngines = p.ownedEngines
 		}
-		return nil
+		return g.setVaultClient(p.address, p.token)
 	}
 	return errors.New(p.GetName() + ": " + serviceName + " not supported service")
 }
@@ -69,14 +98,17 @@ func getSupportedMountServices() map[string]terraformutils.ServiceGenerator {
 		"secret_backend":      {"ad", "aws", "azure", "consul", "gcp", "nomad", "pki", "rabbitmq", "terraform_cloud"},
 		"secret_backend_role": {"ad", "aws", "azure", "consul", "database", "pki", "rabbitmq", "ssh"},
 		"auth_backend":        {"gcp", "github", "jwt", "ldap", "okta"},
-		"auth_backend_role":   {"alicloud", "approle", "aws", "azure", "cert", "gcp", "jwt", "kubernetes", "token"},
-		"auth_backend_user":   {"ldap", "okta"},
+		"auth_backend_role":   {"alicloud", "approle", "aws", "azure", "gcp", "jwt", "kubernetes", "token"},
+		"auth_backend_user":   {"ldap"},
 		"auth_backend_group":  {"ldap", "okta"},
 	}
 	for resource, mountTypes := range mapping {
 		for _, mountType := range mountTypes {
-			services[fmt.Sprintf("%s_%s", mountType, resource)] =
-				&ServiceGenerator{mountType: mountType, resource: resource}
+			name := mountType + "_" + resource
+			if mountType == "terraform_cloud" {
+				mountType = "terraform"
+			}
+			services[name] = &ServiceGenerator{mountType: mountType, resource: resource}
 		}
 	}
 	return services
@@ -86,7 +118,6 @@ func (p *Provider) GetSupportedService() map[string]terraformutils.ServiceGenera
 	generators := getSupportedMountServices()
 	generators["policy"] = &ServiceGenerator{resource: "policy"}
 	generators["mount"] = &ServiceGenerator{resource: "mount"}
-	generators["generic_secret"] = &ServiceGenerator{resource: "generic_secret", mountType: "kv"}
 	return generators
 }
 

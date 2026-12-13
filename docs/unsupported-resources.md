@@ -132,7 +132,7 @@ This inventory is a validated coverage snapshot. A test compares every direct pr
 | panos | yes | no | metadata present |
 | rabbitmq | no | no | not present yet |
 | tencentcloud | no | no | not present yet |
-| vault | no | no | not present yet |
+| vault | yes | no | metadata present |
 | vultr | no | no | not present yet |
 | xenorchestra | no | no | not present yet |
 | yandex | no | no | not present yet |

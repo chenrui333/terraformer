@@ -1,6 +1,12 @@
 package vault
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/chenrui333/terraformer/terraformutils"
+)
 
 func TestProviderInitClearsStateWhenArgsAndEnvOmitted(t *testing.T) {
 	t.Setenv("VAULT_ADDR", "")
@@ -18,5 +24,118 @@ func TestProviderInitClearsStateWhenArgsAndEnvOmitted(t *testing.T) {
 	}
 	if provider.token != "" {
 		t.Fatalf("token = %q, want empty", provider.token)
+	}
+}
+
+func TestVaultReadOnlyRefresh(t *testing.T) {
+	var p Provider
+	const marker = "fixture-value"
+	if err := p.Init([]string{"https://u:" + marker + "@vault.example.com"}); err == nil || strings.Contains(err.Error(), marker) {
+		t.Fatal("URL credentials not safely rejected")
+	}
+	if err := p.Init([]string{"https://vault.example.com", marker}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := p.GetConfig()
+	if !cfg.GetAttr("skip_child_token").True() || cfg.GetAttr("set_namespace_from_token").True() || cfg.GetAttr("token").AsString() != marker {
+		t.Fatal("refresh could create a token or switch discovery namespace")
+	}
+	if data := p.GetProviderData(); len(data) != 0 {
+		t.Fatal("unexpected generated provider configuration")
+	}
+	for _, filter := range []string{
+		"Name=token;Value=" + marker,
+		"Type=vault_approle_auth_backend_role;Name=role_id;Value=" + marker,
+		"generic_secret=" + marker,
+		"Name=connection_uri;Value=" + marker,
+		"Type=vault_rabbitmq_secret_backend;Name=connection_uri;Value=https://user:" + marker + "@example.invalid",
+	} {
+		if err := p.ValidateFilters([]string{filter}, []string{"approle_auth_backend_role", "rabbitmq_secret_backend"}); err == nil || strings.Contains(err.Error(), marker) {
+			t.Fatal("unsafe filter was accepted or echoed")
+		}
+	}
+}
+
+func TestVaultPostConversion(t *testing.T) {
+	var p Provider
+	r := terraformutils.NewSimpleResource("auth/login/role/app", "app", "vault_approle_auth_backend_role", "vault", nil)
+	r.InstanceState.Attributes = map[string]string{"role_id": "fixture-login", "role_name": "app"}
+	r.InstanceState.SetTypedAttributes([]byte(`{"role_name":"app","role_id":"fixture-login"}`))
+	r.Item = map[string]interface{}{"role_id": "fixture-login", "role_name": "app"}
+	backend := terraformutils.NewSimpleResource("sso", "sso", "vault_okta_auth_backend", "vault", nil)
+	backend.Item = map[string]interface{}{"org_name": "team", "organization": "team", "group": []string{"admin"}, "user": []string{"app"}}
+	g := &ServiceGenerator{}
+	g.Resources = []terraformutils.Resource{r, backend}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(g.Resources)
+	if err != nil || strings.Contains(string(data), "fixture-login") || r.Item["role_name"] != "app" {
+		t.Fatal("RoleID was exposed or role configuration lost")
+	}
+	if len(backend.Item) != 1 || backend.Item["org_name"] != "team" {
+		t.Fatal("competing Okta membership or organization ownership")
+	}
+	if err := p.ValidateImportPlan(map[string][]terraformutils.Resource{"approle_auth_backend_role": {r}, "okta_auth_backend": {backend}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestVaultPlanRejectsUnsafeState(t *testing.T) {
+	var p Provider
+	for _, tc := range []struct {
+		service, id string
+		attrs       map[string]string
+		raw         string
+		item        map[string]interface{}
+	}{
+		{"approle_auth_backend_role", "auth/login/role/app", nil, `{"role_id":"fixture-secret"}`, nil},
+		{"nomad_secret_backend", "nomad", map[string]string{"backend": "nomad", "client_key": "fixture-secret"}, "", map[string]interface{}{"backend": "nomad"}},
+		{"aws_secret_backend", "aws", map[string]string{"path": "aws"}, "", map[string]interface{}{"path": "aws", "access_key": "fixture-secret"}},
+		{"okta_auth_backend", "sso", nil, "", map[string]interface{}{"group": []string{"admin"}}},
+		{"mount", "sys", map[string]string{"type": "system", "path": "sys"}, "", map[string]interface{}{"path": "sys", "type": "system"}},
+		{"okta_auth_backend_group", "auth/sso/groups/team", map[string]string{"path": "sso", "group_name": "team"}, "", nil},
+		{"token_auth_backend_role", "auth/token/role/app", map[string]string{"role_name": "app"}, "", nil},
+		{"azure_secret_backend_role", "team/roles/app", map[string]string{"role": "app"}, "", nil},
+		{"pki_secret_backend_role", "team/pki/roles/app", map[string]string{"backend": "teampki", "name": "app"}, "", nil},
+		{"ad_secret_backend_role", "ad/roles/app", map[string]string{"backend": "ad", "role": "app"}, "", nil},
+	} {
+		t.Run(tc.service, func(t *testing.T) {
+			r := terraformutils.NewResource(tc.id, "app", resourceType(tc.service), "vault", tc.attrs, nil, nil)
+			if tc.raw != "" && !json.Valid([]byte(tc.raw)) {
+				t.Fatal("invalid typed state fixture")
+			}
+			r.InstanceState.TypedAttributes = []byte(tc.raw)
+			r.Item = tc.item
+			err := p.ValidateImportPlan(map[string][]terraformutils.Resource{tc.service: {r}})
+			if err == nil || strings.Contains(err.Error(), "fixture-secret") {
+				t.Fatal("unsafe replay accepted or secret exposed")
+			}
+			switch tc.service {
+			case "mount":
+				if !strings.Contains(err.Error(), "system-managed mount") {
+					t.Fatalf("wrong rejection reason: %v", err)
+				}
+			case "approle_auth_backend_role", "nomad_secret_backend", "aws_secret_backend":
+				if !strings.Contains(err.Error(), "credential-bearing") {
+					t.Fatalf("wrong rejection reason: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestVaultPlanMountOwnership(t *testing.T) {
+	var p Provider
+	mount := terraformutils.NewResource("team/pki", "team", "vault_mount", "vault", map[string]string{"path": "team/pki", "type": "pki"}, nil, nil)
+	mount.Item = map[string]interface{}{"path": "team/pki", "type": "pki"}
+	role := terraformutils.NewResource("team/pki/roles/app", "app", "vault_pki_secret_backend_role", "vault", map[string]string{"backend": "team/pki", "name": "app"}, nil, nil)
+	plan := map[string][]terraformutils.Resource{"pki_secret_backend": {mount}, "pki_secret_backend_role": {role}}
+	if err := p.ValidateImportPlan(plan); err != nil {
+		t.Fatal(err)
+	}
+	plan["mount"] = []terraformutils.Resource{mount}
+	if err := p.ValidateImportPlan(plan); err == nil {
+		t.Fatal("duplicate mount ownership accepted across services")
 	}
 }
