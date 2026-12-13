@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/mediaconvert"
 	mediaconverttypes "github.com/aws/aws-sdk-go-v2/service/mediaconvert/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 )
 
 func TestNewMediaConvertQueueResource(t *testing.T) {
@@ -160,114 +161,19 @@ func TestMediaConvertAccountEndpointError(t *testing.T) {
 	}
 }
 
-func TestMediaConvertSetAndRestoreAccountEndpoint(t *testing.T) {
-	t.Run("restores previous value", func(t *testing.T) {
-		preserveMediaConvertEndpointEnv(t)
-		previousEndpoint := "https://previous.mediaconvert.us-west-2.amazonaws.com"
-		endpoint := "https://abcd.mediaconvert.us-east-1.amazonaws.com"
-		if err := os.Setenv(mediaConvertEndpointEnvVar, previousEndpoint); err != nil {
-			t.Fatalf("Setenv returned error: %v", err)
-		}
-
-		gotPrevious, hadPrevious, err := mediaConvertSetAccountEndpoint(endpoint)
-		if err != nil {
-			t.Fatalf("mediaConvertSetAccountEndpoint returned error: %v", err)
-		}
-		if !hadPrevious || gotPrevious != previousEndpoint {
-			t.Fatalf("previous endpoint = %q, %t; want %q, true", gotPrevious, hadPrevious, previousEndpoint)
-		}
-		if got := os.Getenv(mediaConvertEndpointEnvVar); got != endpoint {
-			t.Fatalf("%s = %q, want %q", mediaConvertEndpointEnvVar, got, endpoint)
-		}
-		if err := mediaConvertRestoreAccountEndpoint(gotPrevious, hadPrevious); err != nil {
-			t.Fatalf("mediaConvertRestoreAccountEndpoint returned error: %v", err)
-		}
-		if got := os.Getenv(mediaConvertEndpointEnvVar); got != previousEndpoint {
-			t.Fatalf("%s = %q, want restored %q", mediaConvertEndpointEnvVar, got, previousEndpoint)
-		}
-	})
-
-	t.Run("unsets absent value", func(t *testing.T) {
-		preserveMediaConvertEndpointEnv(t)
-		endpoint := "https://abcd.mediaconvert.us-east-1.amazonaws.com"
-		if err := os.Unsetenv(mediaConvertEndpointEnvVar); err != nil {
-			t.Fatalf("Unsetenv returned error: %v", err)
-		}
-
-		gotPrevious, hadPrevious, err := mediaConvertSetAccountEndpoint(endpoint)
-		if err != nil {
-			t.Fatalf("mediaConvertSetAccountEndpoint returned error: %v", err)
-		}
-		if hadPrevious || gotPrevious != "" {
-			t.Fatalf("previous endpoint = %q, %t; want empty, false", gotPrevious, hadPrevious)
-		}
-		if got := os.Getenv(mediaConvertEndpointEnvVar); got != endpoint {
-			t.Fatalf("%s = %q, want %q", mediaConvertEndpointEnvVar, got, endpoint)
-		}
-		if err := mediaConvertRestoreAccountEndpoint(gotPrevious, hadPrevious); err != nil {
-			t.Fatalf("mediaConvertRestoreAccountEndpoint returned error: %v", err)
-		}
-		if got, ok := os.LookupEnv(mediaConvertEndpointEnvVar); ok {
-			t.Fatalf("%s = %q, want unset", mediaConvertEndpointEnvVar, got)
-		}
-	})
-}
-
-func TestMediaConvertGeneratorRestoreAccountEndpoint(t *testing.T) {
-	t.Run("restores previous value and clears generator state", func(t *testing.T) {
-		preserveMediaConvertEndpointEnv(t)
-		previousEndpoint := "https://previous.mediaconvert.us-west-2.amazonaws.com"
-		endpoint := "https://abcd.mediaconvert.us-east-1.amazonaws.com"
-		if err := os.Setenv(mediaConvertEndpointEnvVar, endpoint); err != nil {
-			t.Fatalf("Setenv returned error: %v", err)
-		}
-		generator := &MediaConvertGenerator{
-			accountEndpoint:     endpoint,
-			previousEndpoint:    previousEndpoint,
-			hadPreviousEndpoint: true,
-		}
-
-		if err := generator.restoreAccountEndpoint(); err != nil {
-			t.Fatalf("restoreAccountEndpoint returned error: %v", err)
-		}
-		if got := os.Getenv(mediaConvertEndpointEnvVar); got != previousEndpoint {
-			t.Fatalf("%s = %q, want restored %q", mediaConvertEndpointEnvVar, got, previousEndpoint)
-		}
-		if generator.accountEndpoint != "" || generator.previousEndpoint != "" || generator.hadPreviousEndpoint {
-			t.Fatalf("generator endpoint state was not cleared: %#v", generator)
-		}
-	})
-
-	t.Run("unsets absent value", func(t *testing.T) {
-		preserveMediaConvertEndpointEnv(t)
-		endpoint := "https://abcd.mediaconvert.us-east-1.amazonaws.com"
-		if err := os.Setenv(mediaConvertEndpointEnvVar, endpoint); err != nil {
-			t.Fatalf("Setenv returned error: %v", err)
-		}
-		generator := &MediaConvertGenerator{accountEndpoint: endpoint}
-
-		if err := generator.restoreAccountEndpoint(); err != nil {
-			t.Fatalf("restoreAccountEndpoint returned error: %v", err)
-		}
-		if got, ok := os.LookupEnv(mediaConvertEndpointEnvVar); ok {
-			t.Fatalf("%s = %q, want unset", mediaConvertEndpointEnvVar, got)
-		}
-		if generator.accountEndpoint != "" {
-			t.Fatalf("generator endpoint state was not cleared: %#v", generator)
-		}
-	})
-}
-
-func preserveMediaConvertEndpointEnv(t *testing.T) {
-	t.Helper()
-	previousEndpoint, hadPreviousEndpoint := os.LookupEnv(mediaConvertEndpointEnvVar)
-	t.Cleanup(func() {
-		if hadPreviousEndpoint {
-			_ = os.Setenv(mediaConvertEndpointEnvVar, previousEndpoint)
-			return
-		}
-		_ = os.Unsetenv(mediaConvertEndpointEnvVar)
-	})
+func TestMediaConvertFailedBootstrapLeavesHostUntouched(t *testing.T) {
+	t.Setenv(mediaConvertEndpointEnvVar, "original")
+	g := &MediaConvertGenerator{}
+	if err := g.ConfigureImportProvider(nil); err != nil {
+		t.Fatal(err)
+	}
+	g.accountEndpoint = "https://example.invalid"
+	if err := g.ConfigureImportProvider(&providerwrapper.ProviderWrapper{}); err == nil {
+		t.Fatal("expected missing plugin error")
+	}
+	if value := os.Getenv(mediaConvertEndpointEnvVar); value != "original" {
+		t.Fatalf("failed restart changed host endpoint to %q", value)
+	}
 }
 
 type mediaConvertDescribeEndpointsClient struct {
