@@ -203,6 +203,8 @@ same trusted environment as for discovery:
 
 - Auth0, commercetools, Heroku, Keycloak, Logz.io, Okta and RabbitMQ: use the
   provider's usual environment settings. Discovery secrets are not saved.
+- GitHub: use `GITHUB_TOKEN` or GitHub App authentication. Opsgenie: use
+  `OPSGENIE_API_KEY` and the bare regional host in `OPSGENIE_API_URL`.
 - For inline credentials, use `DATADOG_API_KEY` and `DATADOG_APP_KEY`,
   `GITLAB_TOKEN`, `GOOGLE_CREDENTIALS` (Gmail), `MACKEREL_API_KEY`,
   `NEW_RELIC_API_KEY`, `OCTOPUS_CLI_API_KEY`, `PAGERDUTY_TOKEN` or `VAULT_TOKEN`.

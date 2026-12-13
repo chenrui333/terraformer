@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -26,6 +27,14 @@ func savedPlanArgs(provider string, args []string) ([]string, error) {
 		count, secret, endpoints = 6, 2, []int{4, 5}
 	case "datadog":
 		count, secret, endpoints = 4, 0, []int{2}
+	case "github":
+		count, secret, endpoints = 3, 1, []int{2}
+		if len(args) > 2 && args[2] != "" {
+			u, err := url.Parse(args[2])
+			if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
+				return nil, errors.New("github: use an HTTP or HTTPS base URL in plans")
+			}
+		}
 	case "gitlab":
 		count, secret, endpoints = 3, 1, []int{2}
 	case "gmailfilter", "heroku":
@@ -47,6 +56,16 @@ func savedPlanArgs(provider string, args []string) ([]string, error) {
 		count, secret, endpoints = 2, 1, []int{0}
 	case "okta":
 		count, secret, endpoints = 3, 1, []int{0, 2}
+	case "opsgenie":
+		count, secret = 2, 0
+		// Keep the SDK's fixed regional hosts only. Older plans have no host.
+		if len(args) > 1 {
+			switch args[1] {
+			case "", "api.opsgenie.com", "api.eu.opsgenie.com", "api.sandbox.opsgenie.com":
+			default:
+				return nil, errors.New("opsgenie: unsupported plan API host; regenerate the plan")
+			}
+		}
 	case "rabbitmq":
 		count, secret, endpoints = 3, 2, []int{0}
 	default:
@@ -110,7 +129,8 @@ func initSavedProvider(provider terraformutils.ProviderGenerator, args []string)
 		if len(public) > 2 {
 			public[2] = ""
 		}
-	case "gitlab":
+	case "github", "gitlab":
+		// Rendering needs the owner/group, not the discovery API endpoint.
 		if len(public) > 1 {
 			public = public[:1]
 		}

@@ -28,6 +28,9 @@ func TestPlanProviderCredentials(t *testing.T) {
 		{"okta", []string{"org", secret, "domain"}, []string{"org", "", "domain"}},
 		{"rabbitmq", []string{"server", "user", secret}, []string{"server", "user", ""}},
 		{"datadog", []string{secret, secret + "-app", "https://example.org", "false"}, []string{"", "", "https://example.org", "false"}},
+		{"github", []string{"org", secret, "https://git.example.org/api/v3/"}, []string{"org", "", "https://git.example.org/api/v3/"}},
+		{"opsgenie", []string{secret, "api.eu.opsgenie.com"}, []string{"", "api.eu.opsgenie.com"}},
+		{"opsgenie", []string{secret}, []string{""}},
 		{"gitlab", []string{"group", secret, "server"}, []string{"group", "", "server"}},
 		{"gmailfilter", []string{`{"private_key":"discovery-only"}`, "user@example.org"}, []string{"", "user@example.org"}},
 		{"mackerel", []string{secret}, []string{""}},
@@ -64,6 +67,43 @@ func TestPlanProviderCredentials(t *testing.T) {
 	}
 }
 
+func TestPlanReexportLegacyCredentials(t *testing.T) {
+	for _, tc := range []struct {
+		provider string
+		legacy   []string
+		want     []string
+	}{
+		{"github", []string{"owner", "legacy-token", "https://git.example.org"}, []string{"owner", "", "https://git.example.org"}},
+		{"opsgenie", []string{"legacy-key", "api.sandbox.opsgenie.com"}, []string{"", "api.sandbox.opsgenie.com"}},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			_, plan, _ := replayFixture(t)
+			plan.Provider, plan.Args = tc.provider, tc.want
+			plan.ImportedResource["svc"][0].Provider = tc.provider
+			dir := t.TempDir()
+			if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "plan.json")
+			legacy, err := LoadPlanfile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			legacy.Args = tc.legacy
+			if err := ExportPlanFile(legacy, dir, "plan.json"); err != nil {
+				t.Fatal(err)
+			}
+			saved, err := LoadPlanfile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(saved.Args, tc.want) || bytes.Contains(savedFile(t, path), []byte("legacy-")) {
+				t.Fatal("re-export retained legacy credentials or lost the selected destination")
+			}
+		})
+	}
+}
+
 func TestPlanRejectsEmbeddedCredentials(t *testing.T) {
 	key := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: []byte("not a key")}))
 	bundle, err := json.Marshal(map[string]string{"ClientCert": key + "discovery-only"})
@@ -74,6 +114,11 @@ func TestPlanRejectsEmbeddedCredentials(t *testing.T) {
 		provider string
 		args     []string
 	}{
+		{"github", []string{"owner", "", "https://user:discovery-only@example.org"}},
+		{"github", []string{"owner", "", "https://example.org?token=discovery-only"}},
+		{"github", []string{"owner", "", "https://%discovery-only"}},
+		{"opsgenie", []string{"", "api.opsgenie.com@discovery-only"}},
+		{"opsgenie", []string{"", "discovery-only.invalid"}},
 		{"rabbitmq", []string{"https://user:discovery-only@example.org", "user", ""}},
 		{"keycloak", []string{"server", "", "client", "", "realm", "30", key + "discovery-only"}},
 		{"vault", []string{"https://example.org?token=discovery-only", ""}},
@@ -145,6 +190,9 @@ func TestPlanReplayCredentialDestinations(t *testing.T) {
 		want     []string
 	}{
 		{"datadog", []string{"legacy", "legacy", "edited", "true"}, []string{"", "", "", "true"}},
+		{"github", []string{"owner", "legacy", "https://edited.invalid"}, []string{"owner"}},
+		{"opsgenie", []string{"legacy", "api.eu.opsgenie.com"}, []string{"", "api.eu.opsgenie.com"}},
+		{"opsgenie", []string{"legacy"}, []string{""}},
 		{"gitlab", []string{"group", "legacy", "edited"}, []string{"group"}},
 		{"gmailfilter", []string{"legacy", "edited"}, nil},
 		{"vault", []string{"edited", "legacy"}, nil},
@@ -160,6 +208,10 @@ func TestPlanReplayCredentialDestinations(t *testing.T) {
 				t.Errorf("unexpected replay arguments for %s", tc.provider)
 			}
 		})
+	}
+	opsgenie := &initializationTrackingProvider{testProvider: testProvider{name: "opsgenie"}}
+	if err := initSavedProvider(opsgenie, []string{"", "edited.invalid"}); err == nil || opsgenie.initCalled {
+		t.Fatal("untrusted Opsgenie endpoint reached initialization")
 	}
 	provider := &initializationTrackingProvider{testProvider: testProvider{name: "octopusdeploy"}}
 	err := initSavedProvider(provider, []string{"edited", "legacy"})
