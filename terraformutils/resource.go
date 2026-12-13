@@ -5,11 +5,11 @@ package terraformutils
 import (
 	"encoding/json"
 	"fmt"
-	"log"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/kubernetesmanifest"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
@@ -127,8 +127,7 @@ func (r *Resource) Refresh(provider *providerwrapper.ProviderWrapper) {
 	}
 	r.InstanceState, err = provider.Refresh(r.InstanceInfo, r.InstanceState)
 	if err != nil {
-		log.Println(err)
-		r.RefreshError = err
+		r.RefreshError = importreport.ProviderFailure("resource refresh", err)
 	}
 }
 

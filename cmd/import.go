@@ -418,13 +418,11 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 	}
 	err = provider.GetService().InitResources()
 	if err != nil {
-		log.Printf("%s error initializing resources in service %s, err: %s\n", provider.GetName(), service, err)
-		return err
+		return importreport.ProviderFailure("resource discovery", err)
 	}
 	if configurer, ok := provider.GetService().(importProviderConfigurer); ok {
 		if err := configurer.ConfigureImportProvider(providerWrapper); err != nil {
-			log.Printf("%s error configuring import provider for service %s, err: %s\n", provider.GetName(), service, err)
-			return err
+			return importreport.ProviderFailure("provider configuration", err)
 		}
 	}
 

@@ -41,12 +41,32 @@ var rateLimitPatterns = []string{
 	"ProvisionedThroughputExceededException",
 }
 
+// ProviderFailure keeps the cause available for cancellation and error
+// classification, but never prints a remote response, credential or URL.
+func ProviderFailure(operation string, cause error) error {
+	return &providerFailure{operation, cause}
+}
+
+type providerFailure struct {
+	operation string
+	cause     error
+}
+
+func (e *providerFailure) Error() string {
+	return e.operation + " failed (" + string(ClassifyError(e.cause)) + "; provider details withheld)"
+}
+
+func (e *providerFailure) Unwrap() error { return e.cause }
+
 func ClassifyError(err error) ErrorCategory {
 	if err == nil {
 		return CategoryUnknown
 	}
 	if unauthenticated(err) {
 		return CategoryAuth
+	}
+	if failure, ok := errors.AsType[*providerFailure](err); ok {
+		return ClassifyError(failure.cause)
 	}
 	return ClassifyErrorMessage(err.Error())
 }

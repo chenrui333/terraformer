@@ -63,7 +63,7 @@ func NewProviderWrapper(providerName string, providerConfig cty.Value, verbose b
 		}
 	}
 
-	if err := p.initProvider(verbose); err != nil {
+	if err := p.initProvider(); err != nil {
 		p.Kill()
 		return nil, err
 	}
@@ -419,20 +419,13 @@ func setPluginEnvironment(cmd *exec.Cmd, overrides []string) {
 	}
 }
 
-func (p *ProviderWrapper) initProvider(verbose bool, overrides ...string) error {
+func (p *ProviderWrapper) initProvider(overrides ...string) error {
 	providerFilePath, err := getProviderFileName(p.providerName)
 	if err != nil {
 		return err
 	}
-	options := hclog.LoggerOptions{
-		Name:   "plugin",
-		Level:  hclog.Error,
-		Output: os.Stdout,
-	}
-	if verbose {
-		options.Level = hclog.Trace
-	}
-	logger := hclog.New(&options)
+	// Plugin stderr and trace records may contain request bodies and auth
+	// headers. Verbose mode reports classified retries, not raw plugin logs.
 	cmd := exec.Command(providerFilePath)
 	setPluginEnvironment(cmd, overrides)
 	p.client = plugin.NewClient(
@@ -441,23 +434,26 @@ func (p *ProviderWrapper) initProvider(verbose bool, overrides ...string) error 
 			SkipHostEnv:      len(overrides) != 0,
 			HandshakeConfig:  providerproto.Handshake,
 			VersionedPlugins: providerproto.VersionedPlugins,
-			Logger:           logger,
+			Logger:           hclog.NewNullLogger(),
 			AllowedProtocols: []plugin.Protocol{plugin.ProtocolGRPC},
 			AutoMTLS:         true,
 			GRPCDialOptions:  []grpc.DialOption{grpc.WithDefaultServiceConfig(pluginServiceConfig)},
 		})
 	rpcClient, err := p.client.Client()
 	if err != nil {
-		return err
+		return importreport.ProviderFailure("plugin startup", err)
 	}
 	raw, err := rpcClient.Dispense(providerproto.ProviderPluginName)
 	if err != nil {
-		return err
+		return importreport.ProviderFailure("plugin handshake", err)
 	}
 
 	p.Provider = raw.(*providerproto.GRPCProvider)
 
-	return p.configureProvider()
+	if err := p.configureProvider(); err != nil {
+		return importreport.ProviderFailure("provider configuration", err)
+	}
+	return nil
 }
 
 // Restart starts a replacement with child-only environment overrides (KEY=value).
@@ -469,7 +465,7 @@ func (p *ProviderWrapper) Restart(overrides ...string) error {
 		retrySleepMs: p.retrySleepMs,
 		verbose:      p.verbose,
 	}
-	if err := replacement.initProvider(p.verbose, overrides...); err != nil {
+	if err := replacement.initProvider(overrides...); err != nil {
 		replacement.Kill()
 		return err
 	}
