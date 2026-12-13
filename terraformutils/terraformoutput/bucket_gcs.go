@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"cloud.google.com/go/storage"
@@ -25,6 +26,8 @@ const bucketEnabled = true
 
 const publicationKey = "terraformer-publication"
 
+// An empty Attempt means no upload started. Once saved, an Attempt without
+// a Written generation is durably ambiguous, including after a process crash.
 type remoteState struct {
 	Bucket    string `json:"bucket"`
 	Key       string `json:"key"`
@@ -33,7 +36,7 @@ type remoteState struct {
 	Written   int64  `json:"written_generation"`
 	object    *storage.ObjectHandle
 	priorMeta int64
-	uploadErr error
+	rejected  bool
 }
 
 func newBucketClient(ctx context.Context) (*storage.Client, error) {
@@ -146,10 +149,24 @@ func (remote *remoteState) upload(ctx context.Context, tx *transaction) error {
 		remote.Attempt = ""
 		return err
 	}
+	// A final 412 does not disprove a commit by an earlier timed-out
+	// request. Track retries on this object without changing SDK policy.
+	var retried atomic.Bool
+	remote.object = remote.object.Retryer(storage.WithErrorFunc(func(err error) bool {
+		if !storage.ShouldRetry(err) {
+			return false
+		}
+		retried.Store(true)
+		return true
+	}))
 	cond := storage.Conditions{DoesNotExist: remote.Prior == 0, GenerationMatch: remote.Prior, MetagenerationMatch: remote.priorMeta}
-	remote.Written, remote.uploadErr = remote.writeObject(ctx, tx, cond, staged+stateName, tx.Next.Remote, remote.Attempt)
-	if remote.uploadErr != nil {
-		return remote.uploadErr
+	var err error
+	remote.Written, err = remote.writeObject(ctx, tx, cond, staged+stateName, tx.Next.Remote, remote.Attempt)
+	if err != nil {
+		var apiErr *googleapi.Error
+		remote.rejected = !retried.Load() && errors.As(err, &apiErr) && apiErr.Code >= http.StatusBadRequest &&
+			apiErr.Code < http.StatusInternalServerError && !storage.ShouldRetry(err)
+		return err
 	}
 	return tx.save()
 }
@@ -157,6 +174,7 @@ func (remote *remoteState) upload(ctx context.Context, tx *transaction) error {
 // prepareRecovery checks every remote before changing any destination. A journal
 // cannot authorize an arbitrary bucket or key; both come from the operator.
 func (b BucketState) prepareRecovery(ctx context.Context, transactions []*transaction) (io.Closer, error) {
+	needsClient := false
 	for _, tx := range transactions {
 		remote := tx.Remote
 		// Journals written before prefix normalization used the exact local
@@ -168,6 +186,10 @@ func (b BucketState) prepareRecovery(ctx context.Context, transactions []*transa
 			remote.Written < 0 || (remote.Written != 0 && (remote.Attempt == "" || remote.Written == remote.Prior)) {
 			return nil, fmt.Errorf("invalid or mismatched GCS recovery target for %s", tx.root.Name())
 		}
+		needsClient = needsClient || remote.Attempt != ""
+	}
+	if !needsClient {
+		return nil, nil
 	}
 	client, err := newBucketClient(ctx)
 	if err != nil {
@@ -224,18 +246,12 @@ func (remote *remoteState) inspect(ctx context.Context, tx *transaction) error {
 	if !missing && attrs.Generation <= 0 {
 		return errors.New("cannot roll back state without a generation")
 	}
-	if missing || (remote.Written == 0 && attrs.Generation == remote.Prior) {
-		// A timeout or cancellation can race an in-flight commit. Only a
-		// definitive rejection or an explicit later recovery can clear it.
-		if remote.uploadErr != nil {
-			var apiErr *googleapi.Error
-			if !errors.As(remote.uploadErr, &apiErr) || apiErr.Code < http.StatusBadRequest ||
-				apiErr.Code >= http.StatusInternalServerError || storage.ShouldRetry(remote.uploadErr) {
-				return errors.New("upload may still commit; inspect the journal after stopping writers")
-			}
-		}
-		remote.Attempt = ""
+	if missing && remote.Written != 0 {
+		remote.Attempt = "" // The confirmed creation has already been undone.
 		return nil
+	}
+	if missing || attrs.Generation == remote.Prior {
+		return remote.noCandidate(tx)
 	}
 	marker := attrs.Metadata[publicationKey]
 	if remote.Prior != 0 && marker == "undo-"+remote.Attempt && attrs.Generation != remote.Written {
@@ -246,12 +262,10 @@ func (remote *remoteState) inspect(ctx context.Context, tx *transaction) error {
 		return nil
 	}
 	if marker != remote.Attempt || (remote.Written != 0 && remote.Written != attrs.Generation) {
-		if remote.uploadErr == nil {
-			return errors.New("remote state changed; refusing to undo another writer's generation")
+		if remote.Written == 0 {
+			return remote.noCandidate(tx)
 		}
-		// The unconfirmed upload did not acquire the unrelated object.
-		remote.Attempt = ""
-		return nil
+		return errors.New("remote state changed; refusing to undo another writer's generation")
 	}
 	if err := remote.confirm(ctx, attrs, tx.Next.Remote); err != nil {
 		return err
@@ -260,6 +274,17 @@ func (remote *remoteState) inspect(ctx context.Context, tx *transaction) error {
 		return remote.pinGeneration(tx, attrs.Generation)
 	}
 	return nil
+}
+
+// Absence or an unchanged prior generation cannot rule out an in-flight
+// request. Only a direct rejection observed by the original writer can.
+func (remote *remoteState) noCandidate(tx *transaction) error {
+	if !remote.rejected {
+		return errors.New("GCS upload outcome unknown; stop writers, preserve journals and backups, and manually reconcile GCS generation history before retrying recovery")
+	}
+	// Another destination may fail rollback, requiring recovery of this batch.
+	remote.Attempt = ""
+	return tx.save()
 }
 
 // A failed conditional undo must not let a later recovery adopt a newer
@@ -289,7 +314,7 @@ func (remote *remoteState) pinGeneration(tx *transaction, generation int64) erro
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	remote.Written, remote.uploadErr = generation, nil
+	remote.Written, remote.rejected = generation, false
 	return tx.save()
 }
 

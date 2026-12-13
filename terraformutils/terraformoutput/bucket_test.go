@@ -213,7 +213,7 @@ func TestBucketPublicationReconcilesAmbiguousClose(t *testing.T) {
 				t.Fatalf("inspected=%v, deleted=%v", inspected, deleted)
 			}
 			assertAbsent(t, dir, "after.tf", stateName, manifestName)
-			if tc == "unknown" || tc == "copied marker" || tc == "metadata edited" {
+			if tc != "committed" && tc != "canceled" {
 				if _, err := os.Stat(filepath.Join(dir, staged, stateName)); err != nil {
 					t.Fatalf("lost recovery journal: %v", err)
 				}
@@ -606,7 +606,67 @@ func TestBucketRecoveryReconcilesUndo(t *testing.T) {
 	}
 }
 
+func TestBucketRecoveryBeforeAndDuringUpload(t *testing.T) {
+	for _, started := range []bool{false, true} {
+		t.Run(fmt.Sprintf("started=%v", started), func(t *testing.T) {
+			dir := t.TempDir()
+			bucket := &BucketState{Name: "example"}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == http.MethodPost && r.URL.Query().Get("ifGenerationMatch") == "0":
+					fmt.Fprint(w, `{"generation":"17"}`)
+				case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/example/"):
+					w.Header().Set("X-Goog-Generation", "17")
+					fmt.Fprint(w, `{"version":4,"resources":[{"type":"test_item","name":"before"}]}`)
+				case started && r.Method == http.MethodPost:
+					fmt.Fprint(w, "lost upload acknowledgement")
+				case started && r.Method == http.MethodGet:
+					fmt.Fprint(w, `{"generation":"17"}`)
+				default:
+					t.Errorf("unexpected recovery operation: %s %s", r.Method, r.URL)
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			defer server.Close()
+			t.Setenv("STORAGE_EMULATOR_HOST", server.URL)
+			if err := Publish(t.Context(), []Generation{testGeneration(dir, "before")}, bucket); err != nil {
+				t.Fatal(err)
+			}
+			original := captureFiles(t, dir, "before.tf", manifestName)
+			txs, closeWriter := interruptPublication(t, bucket, testGeneration(dir, "after"))
+			if started {
+				if err := txs[0].Remote.upload(t.Context(), txs[0]); err == nil {
+					t.Fatal("expected lost acknowledgement")
+				}
+			}
+			closeWriter()
+			if !started {
+				if err := Recover(t.Context(), []string{dir}, bucket); err != nil {
+					t.Fatal(err)
+				}
+				original()
+				assertAbsent(t, dir, journal, "after.tf")
+				return
+			}
+			defer captureFiles(t, dir, "after.tf", manifestName, intentFile, backup+stateName)()
+			for range 2 {
+				if err := Recover(t.Context(), []string{dir}, bucket); err == nil || !strings.Contains(err.Error(), "manually") {
+					t.Fatalf("prior generation cannot disprove a pending replacement: %v", err)
+				}
+			}
+		})
+	}
+}
+
 func TestBucketPublicationRetryBudget(t *testing.T) {
+	for _, lastStatus := range []int{http.StatusGatewayTimeout, http.StatusPreconditionFailed} {
+		t.Run(http.StatusText(lastStatus), func(t *testing.T) {
+			testBucketDelayedCommit(t, lastStatus)
+		})
+	}
+}
+
+func testBucketDelayedCommit(t *testing.T, lastStatus int) {
 	dir := t.TempDir()
 	bucket := &BucketState{Name: "example"}
 	var mu sync.Mutex
@@ -627,6 +687,10 @@ func TestBucketPublicationRetryBudget(t *testing.T) {
 			if attempts > 3 {
 				t.Error("retried past the request budget")
 				fmt.Fprint(w, `{"generation":"54"}`)
+				return
+			}
+			if attempts == 3 {
+				http.Error(w, "final response", lastStatus)
 				return
 			}
 			http.Error(w, "upstream timeout", http.StatusGatewayTimeout)
@@ -653,7 +717,13 @@ func TestBucketPublicationRetryBudget(t *testing.T) {
 	if err := Publish(t.Context(), []Generation{testGeneration(dir, "after")}, bucket); err == nil {
 		t.Fatal("accepted ambiguous upload")
 	}
-	// A timed-out request may still commit after the first inspection.
+	// A timed-out request may still commit after repeated inspections,
+	// including when the final SDK retry received a precondition failure.
+	for range 2 {
+		if err := Recover(t.Context(), []string{dir}, bucket); err == nil || !strings.Contains(err.Error(), "manually") {
+			t.Fatalf("absence cannot disprove a pending creation: %v", err)
+		}
+	}
 	mu.Lock()
 	visible = true
 	mu.Unlock()
