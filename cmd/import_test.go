@@ -117,7 +117,7 @@ func TestProviderServices(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			prov := &testProvider{name: "test", services: tc.services}
-			got, err := providerServices(prov)
+			got, err := discoverServices(prov)
 			if err != nil {
 				t.Fatal(err)
 			}

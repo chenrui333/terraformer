@@ -178,7 +178,7 @@ func filterValidationResources(provider terraformutils.ProviderGenerator, resour
 	selected := append([]string(nil), resources...)
 	if terraformerstring.ContainsString(selected, "*") {
 		var err error
-		selected, err = providerServices(provider)
+		selected, err = discoverServices(provider)
 		if err != nil {
 			return nil, err
 		}
@@ -207,7 +207,7 @@ func initOptionsAndWrapper(provider terraformutils.ProviderGenerator, options Im
 	}
 	if terraformerstring.ContainsString(options.Resources, "*") {
 		log.Println("Attempting an import of ALL resources in " + provider.GetName())
-		options.Resources, err = providerServices(provider)
+		options.Resources, err = discoverServices(provider)
 		if err != nil {
 			return nil, options, err
 		}
@@ -553,7 +553,7 @@ func listCmd(provider terraformutils.ProviderGenerator) *cobra.Command {
 		Short: "List supported resources for " + provider.GetName() + " provider",
 		Long:  "List supported resources for " + provider.GetName() + " provider",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			services, err := providerServices(provider)
+			services, err := discoverServices(provider)
 			if err != nil {
 				return err
 			}
@@ -570,21 +570,26 @@ func listCmd(provider terraformutils.ProviderGenerator) *cobra.Command {
 	return cmd
 }
 
-func providerServices(provider terraformutils.ProviderGenerator) ([]string, error) {
-	var services []string
+func discoverServices(provider terraformutils.ProviderGenerator) ([]string, error) {
 	if catalog, ok := provider.(interface{ SupportedServiceNames() ([]string, error) }); ok {
 		names, err := catalog.SupportedServiceNames()
 		if err != nil {
 			return nil, err
 		}
-		services = names
-	} else {
-		for k := range provider.GetSupportedService() {
-			services = append(services, k)
-		}
+		sort.Strings(names)
+		return names, nil
+	}
+	return providerServices(provider), nil
+}
+
+// providerServices enumerates a static catalog for pre-initialization routing.
+func providerServices(provider terraformutils.ProviderGenerator) []string {
+	var services []string
+	for k := range provider.GetSupportedService() {
+		services = append(services, k)
 	}
 	sort.Strings(services)
-	return services, nil
+	return services
 }
 
 func baseProviderFlags(flag *pflag.FlagSet, options *ImportOptions, sampleRes, sampleFilters string) {
