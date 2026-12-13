@@ -237,8 +237,6 @@ github.com/aws/aws-sdk-go-v2/service/appconfig v1.55.1 h1:/cl2BGdBVfcC6TdTXHi2pF
 github.com/aws/aws-sdk-go-v2/service/appconfig v1.55.1/go.mod h1:W9A9QvtAjO6RXN7q2HKAM/b7oYa2DDAEZk+pxvMnZIk=
 github.com/aws/aws-sdk-go-v2/service/appintegrations v1.54.0 h1:p9FInZm0XuP23UWRVI37w+duXvBh+jB9SSzHFaAm43Y=
 github.com/aws/aws-sdk-go-v2/service/appintegrations v1.54.0/go.mod h1:j2sE3FRi+/Pf/u7qQFWVZQAgWszRrvoJq81Gz+goLpQ=
-github.com/aws/aws-sdk-go-v2/service/appmesh v1.45.0 h1:O+Z/kYBR/h5PR1rMQba786JnHs9qTAfheMZzoK2P6a8=
-github.com/aws/aws-sdk-go-v2/service/appmesh v1.45.0/go.mod h1:fMpwiCZ/mF+4fuKutEj4Gbb0tsH802+/xQAi12GKRVo=
 github.com/aws/aws-sdk-go-v2/service/apprunner v1.49.0 h1:tX9xaMb7MneoLC0dbQ98VPVnT7cpCkrcBCcy3lM6afc=
 github.com/aws/aws-sdk-go-v2/service/apprunner v1.49.0/go.mod h1:ZIgxcCVTEe1ke0gNsaZI8XbVEA4ERcP9usS+fRqoS5E=
 github.com/aws/aws-sdk-go-v2/service/appstream v1.77.0 h1:N17YXgIZTUpyZwZNM10Av0QU2eWxGzPHwumLJBL3i5E=
@@ -389,8 +387,6 @@ github.com/aws/aws-sdk-go-v2/service/mediapackage v1.49.0 h1:qO7ZBp1yOtr9Dk8SV0d
 github.com/aws/aws-sdk-go-v2/service/mediapackage v1.49.0/go.mod h1:kavfHooO44dXdyouj5SO4Uv+UbRr3nSwINg6xPZ0+Sw=
 github.com/aws/aws-sdk-go-v2/service/mediapackagev2 v1.54.0 h1:diWv5zWTEWMDhdcljOwAR4WXEjvLvg4ipE2rPqSloMs=
 github.com/aws/aws-sdk-go-v2/service/mediapackagev2 v1.54.0/go.mod h1:1hppjLedJ/0z7mLWaFiJnRE/FD9WeyHVOk6dilpFUjY=
-github.com/aws/aws-sdk-go-v2/service/mediastore v1.39.0 h1:+FA0yJwnld7n6RFRxVGtXppo8nzoxeWzr05HZiR5Pfw=
-github.com/aws/aws-sdk-go-v2/service/mediastore v1.39.0/go.mod h1:QqHrgK3IE4sqezb7Hmknc9a1SEjpB6218vZmDIRh9Qg=
 github.com/aws/aws-sdk-go-v2/service/memorydb v1.44.0 h1:UvGSWUpDx417uQgUVkzUD7YYi7MZc0jZUzELR4BbiMg=
 github.com/aws/aws-sdk-go-v2/service/memorydb v1.44.0/go.mod h1:BC4pzIiyV3X0JhhsiZW7okFF8K3WtWb2BBx+ZBFrPnE=
 github.com/aws/aws-sdk-go-v2/service/mq v1.46.0 h1:g/XhMkhsXiZGjBHusPMZGpPQp0/Jri+pxRZr+wj/BKk=
@@ -409,18 +405,12 @@ github.com/aws/aws-sdk-go-v2/service/opensearch v1.91.0 h1:Mk0BVh1DOAuRz3RqWwEtg
 github.com/aws/aws-sdk-go-v2/service/opensearch v1.91.0/go.mod h1:g94FGcvI8lLju99zMntEVYm9M6QQN8C5zyUy1NboYvA=
 github.com/aws/aws-sdk-go-v2/service/opensearchserverless v1.42.0 h1:T3tAQwbVodN98ai9r2/xxjqVs8aRjNp2Ca4u8xwRWz8=
 github.com/aws/aws-sdk-go-v2/service/opensearchserverless v1.42.0/go.mod h1:eQPf6cGkpKTL3JvDMsi6OOWD2oxIIBsqz91H6zdejgI=
-github.com/aws/aws-sdk-go-v2/service/opsworks v1.31.0 h1:wTMEW5MX0+KDR2twK2UkdZ2AHItnab8/XFrM6bHYvtY=
-github.com/aws/aws-sdk-go-v2/service/opsworks v1.31.0/go.mod h1:pGgL2+mF6Gtjq9diAn/tVmvRqfFI+2/oyz3dENRCPXw=
 github.com/aws/aws-sdk-go-v2/service/organizations v1.65.0 h1:NKN9oyCeIPSP89F6Cy2loUChqvtGCRoyxRHoDLvqXUA=
 github.com/aws/aws-sdk-go-v2/service/organizations v1.65.0/go.mod h1:Y6blJDE2I8sNVVwUuEszBHqTMFgMVYjvvX0e2eNS66o=
-github.com/aws/aws-sdk-go-v2/service/pinpoint v1.49.0 h1:cFXg0EfStGeNvACkLXh0TRgWwzro0fbehLEfuP1pzlY=
-github.com/aws/aws-sdk-go-v2/service/pinpoint v1.49.0/go.mod h1:rcukvEcQmoKTz8fe5bBHAIFGbm8Pzk7eBJqUkm2+aQY=
 github.com/aws/aws-sdk-go-v2/service/pinpointsmsvoicev2 v1.43.0 h1:NF+Z7VD/HyNx5W5qiyXef9CZgIwx1mxF6h1IQetQheo=
 github.com/aws/aws-sdk-go-v2/service/pinpointsmsvoicev2 v1.43.0/go.mod h1:1sLzxjiKdeoTnsYEnEYDFTepz8SdH84N/0DtUCq4+6Y=
 github.com/aws/aws-sdk-go-v2/service/pipes v1.33.0 h1:8W8F639IPrbwqes1cTtnm2ocFq0Vn+elcgEorWwhDk8=
 github.com/aws/aws-sdk-go-v2/service/pipes v1.33.0/go.mod h1:xyuz2KqtBUtO6yjo4hBDwpceixyuGJzzlAHsSFPKvao=
-github.com/aws/aws-sdk-go-v2/service/qldb v1.32.2 h1:tSctQisNHgXnDmyoOdLXkSQmHYo5yPQuvYK+4c4QiNI=
-github.com/aws/aws-sdk-go-v2/service/qldb v1.32.2/go.mod h1:m6bmXbLs5XiGnTLcgKn9eNk5+GCO5e/wHQsIuN7d1Tw=
 github.com/aws/aws-sdk-go-v2/service/quicksight v1.143.0 h1:vLSK1FDCWnzLym3inOY2wEHQI8r2UCGQPxDySQfxu2s=
 github.com/aws/aws-sdk-go-v2/service/quicksight v1.143.0/go.mod h1:9DO3m+85zKNYMohP/7t3sJi/dBIGokf59QuZtKxBrFo=
 github.com/aws/aws-sdk-go-v2/service/rds v1.137.1 h1:ZRYbOyJdNAdzpSQXjO/p8HdhQk6ItmJBqZWPMop3xP0=
@@ -481,10 +471,6 @@ github.com/aws/aws-sdk-go-v2/service/transcribe v1.69.0 h1:l67hAJuC1YIdwaqJjthjk
 github.com/aws/aws-sdk-go-v2/service/transcribe v1.69.0/go.mod h1:kSCHsj+9TsXGOWKieb01skLOvUsKIjc+h01alE93o5I=
 github.com/aws/aws-sdk-go-v2/service/vpclattice v1.35.0 h1:QYi8wv37aWpWg1SAw4tmuiyBZbvW3IjFoPfqvY7olzo=
 github.com/aws/aws-sdk-go-v2/service/vpclattice v1.35.0/go.mod h1:yW2mZTCR17MUrh/imyoVeYodaf/M3g1cRfkwJWwv46g=
-github.com/aws/aws-sdk-go-v2/service/waf v1.41.0 h1:7v9+NaCaph9OBXyp7B291mXcb1O/ilvRnHz6kFs/qGw=
-github.com/aws/aws-sdk-go-v2/service/waf v1.41.0/go.mod h1:WmZN8HxGopSB3RUKNiPgVe90LPPz72JVb15Z6e/CVgM=
-github.com/aws/aws-sdk-go-v2/service/wafregional v1.41.0 h1:lG9/amw9gJC8bSRSxCWqPeVsY0RAW7NFVUyMLre7mZU=
-github.com/aws/aws-sdk-go-v2/service/wafregional v1.41.0/go.mod h1:HDL6mzPYg25DBxohrsd2fgLHmEGvp903/pZoSemjXpM=
 github.com/aws/aws-sdk-go-v2/service/wafv2 v1.90.0 h1:WuVmZCOpNfh0c9Jm5uQRFi7PDAq2cmU+JTkSYECxux8=
 github.com/aws/aws-sdk-go-v2/service/wafv2 v1.90.0/go.mod h1:eQ7ol4vWluoXMwTq5hJntmtQ6gHiJbVsPzAfo3cKUyQ=
 github.com/aws/aws-sdk-go-v2/service/workspaces v1.89.0 h1:ah5G3ptVArUTAJ4b4jD/R2QmUVorIiEOGFJr+qVXi5k=

@@ -355,7 +355,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/apigatewayv2 v1.47.1
 	github.com/aws/aws-sdk-go-v2/service/appconfig v1.55.1
 	github.com/aws/aws-sdk-go-v2/service/appintegrations v1.54.0
-	github.com/aws/aws-sdk-go-v2/service/appmesh v1.45.0
 	github.com/aws/aws-sdk-go-v2/service/apprunner v1.49.0
 	github.com/aws/aws-sdk-go-v2/service/appstream v1.77.0
 	github.com/aws/aws-sdk-go-v2/service/appsync v1.63.0
@@ -426,7 +425,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/medialive v1.120.0
 	github.com/aws/aws-sdk-go-v2/service/mediapackage v1.49.0
 	github.com/aws/aws-sdk-go-v2/service/mediapackagev2 v1.54.0
-	github.com/aws/aws-sdk-go-v2/service/mediastore v1.39.0
 	github.com/aws/aws-sdk-go-v2/service/memorydb v1.44.0
 	github.com/aws/aws-sdk-go-v2/service/mq v1.46.0
 	github.com/aws/aws-sdk-go-v2/service/mwaa v1.51.0
@@ -436,12 +434,9 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/notificationscontacts v1.15.0
 	github.com/aws/aws-sdk-go-v2/service/opensearch v1.91.0
 	github.com/aws/aws-sdk-go-v2/service/opensearchserverless v1.42.0
-	github.com/aws/aws-sdk-go-v2/service/opsworks v1.31.0
 	github.com/aws/aws-sdk-go-v2/service/organizations v1.65.0
-	github.com/aws/aws-sdk-go-v2/service/pinpoint v1.49.0
 	github.com/aws/aws-sdk-go-v2/service/pinpointsmsvoicev2 v1.43.0
 	github.com/aws/aws-sdk-go-v2/service/pipes v1.33.0
-	github.com/aws/aws-sdk-go-v2/service/qldb v1.32.2
 	github.com/aws/aws-sdk-go-v2/service/quicksight v1.143.0
 	github.com/aws/aws-sdk-go-v2/service/rds v1.137.1
 	github.com/aws/aws-sdk-go-v2/service/redshift v1.74.1
@@ -469,8 +464,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/swf v1.45.1
 	github.com/aws/aws-sdk-go-v2/service/transcribe v1.69.0
 	github.com/aws/aws-sdk-go-v2/service/vpclattice v1.35.0
-	github.com/aws/aws-sdk-go-v2/service/waf v1.41.0
-	github.com/aws/aws-sdk-go-v2/service/wafregional v1.41.0
 	github.com/aws/aws-sdk-go-v2/service/wafv2 v1.90.0
 	github.com/aws/aws-sdk-go-v2/service/workspaces v1.89.0
 	github.com/aws/aws-sdk-go-v2/service/xray v1.47.1

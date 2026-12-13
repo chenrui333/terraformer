@@ -93,14 +93,6 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
 *   `appintegrations`
     * `aws_appintegrations_data_integration`
     * `aws_appintegrations_event_integration`
-*   `appmesh`
-    * `aws_appmesh_gateway_route`
-    * `aws_appmesh_mesh`
-    * `aws_appmesh_route`
-    * `aws_appmesh_virtual_gateway`
-    * `aws_appmesh_virtual_node`
-    * `aws_appmesh_virtual_router`
-    * `aws_appmesh_virtual_service`
 *   `apprunner`
     * `aws_apprunner_auto_scaling_configuration_version`
     * `aws_apprunner_connection`
@@ -550,9 +542,6 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_media_package_channel`
 *   `media_packagev2`
     * `aws_media_packagev2_channel_group`
-*   `media_store`
-    * `aws_media_store_container`
-    * `aws_media_store_container_policy`
 *   `memorydb`
     * `aws_memorydb_acl`
     * `aws_memorydb_cluster`
@@ -603,15 +592,6 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_notifications_notification_hub`
 *   `notificationscontacts`
     * `aws_notificationscontacts_email_contact`
-*   `opsworks`
-    * `aws_opsworks_application`
-    * `aws_opsworks_custom_layer`
-    * `aws_opsworks_instance`
-    * `aws_opsworks_java_app_layer`
-    * `aws_opsworks_php_app_layer`
-    * `aws_opsworks_stack`
-    * `aws_opsworks_static_web_layer`
-    * `aws_opsworks_user_profile`
 *   `organization`
     * `aws_organizations_account`
     * `aws_organizations_organization`
@@ -633,19 +613,12 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_opensearchserverless_security_config`
     * `aws_opensearchserverless_security_policy`
     * `aws_opensearchserverless_vpc_endpoint`
-*   `pinpoint`
-    * `aws_pinpoint_app`
-    * `aws_pinpoint_email_channel`
-    * `aws_pinpoint_event_stream`
-    * `aws_pinpoint_sms_channel`
 *   `pinpointsmsvoicev2`
     * `aws_pinpointsmsvoicev2_configuration_set`
     * `aws_pinpointsmsvoicev2_opt_out_list`
     * `aws_pinpointsmsvoicev2_phone_number`
 *   `pipes`
     * `aws_pipes_pipe`
-*   `qldb`
-    * `aws_qldb_ledger`
 *   `quicksight`
     * `aws_quicksight_folder`
     * `aws_quicksight_folder_membership`
@@ -915,32 +888,6 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_vpn_connection`
 *   `vpn_gateway`
     * `aws_vpn_gateway`
-*   `waf`
-    * `aws_waf_byte_match_set`
-    * `aws_waf_geo_match_set`
-    * `aws_waf_ipset`
-    * `aws_waf_rate_based_rule`
-    * `aws_waf_regex_match_set`
-    * `aws_waf_regex_pattern_set`
-    * `aws_waf_rule`
-    * `aws_waf_rule_group`
-    * `aws_waf_size_constraint_set`
-    * `aws_waf_sql_injection_match_set`
-    * `aws_waf_web_acl`
-    * `aws_waf_xss_match_set`
-*   `waf_regional`
-    * `aws_wafregional_byte_match_set`
-    * `aws_wafregional_geo_match_set`
-    * `aws_wafregional_ipset`
-    * `aws_wafregional_rate_based_rule`
-    * `aws_wafregional_regex_match_set`
-    * `aws_wafregional_regex_pattern_set`
-    * `aws_wafregional_rule`
-    * `aws_wafregional_rule_group`
-    * `aws_wafregional_size_constraint_set`
-    * `aws_wafregional_sql_injection_match_set`
-    * `aws_wafregional_web_acl`
-    * `aws_wafregional_xss_match_set`
 *   `wafv2_cloudfront`
     * `aws_wafv2_ip_set`
     * `aws_wafv2_regex_pattern_set`
@@ -973,7 +920,6 @@ List of global AWS services:
 *   `iam`
 *   `organization`
 *   `route53`
-*   `waf`
 
 #### Attribute filters
 

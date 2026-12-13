@@ -89,10 +89,17 @@ func LoadPlanfile(path string) (*ImportPlan, error) {
 		return nil, err
 	}
 
-	// Older plans need recovery guidance before the generic version check.
-	switch plan.Provider {
-	case "metal", "alicloud":
-		return nil, fmt.Errorf("the %q provider was removed; use the exact Terraformer build that created this plan (version %q)", plan.Provider, plan.Version)
+	if plan.Provider == "aws" {
+		for _, service := range plan.Options.Resources {
+			if err := checkAWSPlanService(service); err != nil {
+				return nil, err
+			}
+		}
+		for service := range plan.ImportedResource {
+			if err := checkAWSPlanService(service); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	if plan.Version != terraformerVersion.Version {
@@ -100,6 +107,14 @@ func LoadPlanfile(path string) (*ImportPlan, error) {
 	}
 
 	return plan, nil
+}
+
+func checkAWSPlanService(service string) error {
+	switch service {
+	case "appmesh", "media_store", "opsworks", "pinpoint", "qldb", "waf", "waf_regional":
+		return fmt.Errorf("AWS shut down %q; regenerate the plan without that service or use the original Terraformer build for offline recovery", service)
+	}
+	return nil
 }
 
 func ExportPlanFile(plan *ImportPlan, path, filename string) error {
