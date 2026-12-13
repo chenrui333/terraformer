@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"os/signal"
+	"syscall"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/terraformoutput"
@@ -59,7 +60,7 @@ func newRecoverCmd() *cobra.Command {
 
 func Execute() error {
 	run := &importRun{}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	// A second interrupt must still terminate a blocked discovery SDK.
 	context.AfterFunc(ctx, stop)
