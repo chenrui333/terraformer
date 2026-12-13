@@ -170,7 +170,7 @@ func TestS3DiscoveryReturnsPaginationErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
-			useDiscoveryClient(t, func(r *http.Request) (*http.Response, error) {
+			useDiscoveryClient(t, func(*http.Request) (*http.Response, error) {
 				if calls >= len(tc.tokens) {
 					t.Fatal("requested another page without making progress")
 				}
