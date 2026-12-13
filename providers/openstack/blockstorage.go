@@ -4,84 +4,120 @@ package openstack
 
 import (
 	"context"
-	"log"
+	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
 	"github.com/gophercloud/gophercloud/v2"
 	"github.com/gophercloud/gophercloud/v2/openstack"
 	"github.com/gophercloud/gophercloud/v2/openstack/blockstorage/v3/volumes"
 	"github.com/gophercloud/gophercloud/v2/pagination"
-	"github.com/pkg/errors"
 )
 
-var resourceType = map[string]string{
-	"volumev3": "openstack_blockstorage_volume_v3",
-	"volumev2": "openstack_blockstorage_volume_v2",
-	"volume":   "openstack_blockstorage_volume_v1",
-}
+const (
+	volumeV3 = "openstack_blockstorage_volume_v3"
+	volumeV2 = "openstack_blockstorage_volume_v2"
+	volumeV1 = "openstack_blockstorage_volume_v1"
+)
 
 type BlockStorageGenerator struct {
 	OpenStackService
+	volumeType string
 }
 
-// createResources iterate on all openstack_blockstorage_volume
-func (g *BlockStorageGenerator) createResources(list *pagination.Pager, clientType string) ([]terraformutils.Resource, error) {
-	resources := []terraformutils.Resource{}
-
-	err := list.EachPage(context.Background(), func(_ context.Context, page pagination.Page) (bool, error) {
-		volumes, err := volumes.ExtractVolumes(page)
+// Gophercloud reports "block-storage" for both v2 and v3, even when
+// Keystone advertises a versioned alias. Keep the constructor and type paired.
+func (g *BlockStorageGenerator) loadVolumes(provider *gophercloud.ProviderClient, eo gophercloud.EndpointOpts) error {
+	for _, api := range []struct {
+		resourceType string
+		newClient    func(*gophercloud.ProviderClient, gophercloud.EndpointOpts) (*gophercloud.ServiceClient, error)
+	}{
+		{volumeV3, openstack.NewBlockStorageV3},
+		{volumeV2, openstack.NewBlockStorageV2},
+		{volumeV1, openstack.NewBlockStorageV1},
+	} {
+		client, err := api.newClient(provider, eo)
+		if _, missing := errors.AsType[*gophercloud.ErrEndpointNotFound](err); missing {
+			continue
+		}
 		if err != nil {
+			return fmt.Errorf("discover %s endpoint: %w", api.resourceType, err)
+		}
+		g.volumeType = api.resourceType
+		for i := range g.Filter {
+			resourceType := "openstack_" + strings.TrimPrefix(g.Filter[i].ServiceName, "openstack_")
+			switch resourceType {
+			case volumeV1, volumeV2, volumeV3:
+				if resourceType != g.volumeType {
+					return fmt.Errorf("openstack: filter for %s does not match the selected Cinder endpoint; use %s", resourceType, g.volumeType)
+				}
+				g.Filter[i].ServiceName = strings.TrimPrefix(resourceType, "openstack_")
+			}
+		}
+		return g.listVolumes(client)
+	}
+	return fmt.Errorf("openstack: no Cinder v3, v2 or v1 endpoint in region %q", eo.Region)
+}
+
+func (g *BlockStorageGenerator) listVolumes(client *gophercloud.ServiceClient) error {
+	// v2 and v3 use the same volumes/detail list and volumes_links envelope.
+	// Gophercloud v2 no longer ships the v1 volumes package.
+	var list pagination.Pager
+	if g.volumeType == volumeV1 {
+		list = pagination.NewPager(client, client.ServiceURL("volumes"), func(r pagination.PageResult) pagination.Page {
+			return volumes.VolumePage{LinkedPageBase: pagination.LinkedPageBase{PageResult: r}}
+		})
+	} else {
+		list = volumes.List(client, nil)
+	}
+
+	var resources []terraformutils.Resource
+	err := list.EachPage(context.Background(), func(_ context.Context, page pagination.Page) (bool, error) {
+		var items []struct {
+			ID          string `json:"id"`
+			Name        string `json:"name"`
+			DisplayName string `json:"display_name"`
+		}
+		if err := volumes.ExtractVolumesInto(page, &items); err != nil {
 			return false, err
 		}
-
-		for _, v := range volumes {
-			// Use volume ID as a name if the volume doesn't have a name
+		for _, v := range items {
+			if v.ID == "" {
+				return false, fmt.Errorf("openstack: %s response missing volume ID", g.volumeType)
+			}
 			name := v.Name
-			if v.Name == "" {
+			if g.volumeType == volumeV1 {
+				name = v.DisplayName
+			}
+			if name == "" {
 				name = v.ID
 			}
-
-			resource := terraformutils.NewSimpleResource(
-				v.ID,
-				name,
-				resourceType[clientType],
-				"openstack",
-				[]string{},
-			)
-
-			resources = append(resources, resource)
+			resources = append(resources, terraformutils.NewSimpleResource(v.ID, name, g.volumeType, "openstack", nil))
 		}
-
 		return true, nil
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
-
-	return resources, nil
+	g.Resources = resources
+	return nil
 }
 
-// Creates a BlockStorage ServiceClient
-func newBlockStorageClent(provider *gophercloud.ProviderClient, eo gophercloud.EndpointOpts) (*gophercloud.ServiceClient, error) {
-	// Choose v3 client firstly
-	if client, err := openstack.NewBlockStorageV3(provider, eo); err == nil {
-		log.Println("Using BlockStorage API v3")
-		return client, nil
-	}
+func (g *BlockStorageGenerator) ConfigureImportProvider(wrapper *providerwrapper.ProviderWrapper) error {
+	return g.checkVolumeSchema(wrapper.GetSchema())
+}
 
-	// if it can't initialize v3 client, try to initialize v2 client
-	if client, err := openstack.NewBlockStorageV2(provider, eo); err == nil {
-		log.Println("Using BlockStorage API v2")
-		return client, nil
+func (g *BlockStorageGenerator) checkVolumeSchema(schema *providerproto.GetProviderSchemaResponse) error {
+	if err := schema.Diagnostics.Err(); err != nil {
+		return err
 	}
-
-	// if it can't initialize v2 client, try to initialize v1 client
-	if client, err := openstack.NewBlockStorageV1(provider, eo); err == nil {
-		log.Println("Using BlockStorage API v1")
-		return client, nil
+	if schema.ResourceTypes[g.volumeType].Block == nil {
+		return fmt.Errorf("openstack: installed provider has no managed %s schema; use a Cinder v3 endpoint or initialize terraform-provider-openstack/openstack 1.54.1 for legacy volumes", g.volumeType)
 	}
-
-	return nil, errors.New("Failed to initialize BlockStorage client")
+	return nil
 }
 
 // Generate TerraformResources from OpenStack API,
@@ -100,18 +136,5 @@ func (g *BlockStorageGenerator) InitResources() error {
 		Region: g.GetArgs()["region"].(string),
 	}
 
-	client, err := newBlockStorageClent(provider, eo)
-	if err != nil {
-		return err
-	}
-
-	list := volumes.List(client, nil)
-
-	resources, err := g.createResources(&list, client.Type)
-	if err != nil {
-		return err
-	}
-	g.Resources = resources
-
-	return nil
+	return g.loadVolumes(provider, eo)
 }
