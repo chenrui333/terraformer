@@ -63,6 +63,70 @@ func TestOktaProviderRegistration(t *testing.T) {
 	}
 }
 
+func TestOktaInlineHookCannotSelectEventHooks(t *testing.T) {
+	var p OktaProvider
+	if _, ok := p.GetSupportedService()["okta_inline_hook"]; ok {
+		t.Fatal("wildcard would discover event hooks twice")
+	}
+	if err := p.InitService("okta_event_hook", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.InitService("okta_inline_hook", false); err == nil || !strings.Contains(err.Error(), "credentials") {
+		t.Fatalf("expected inline hook credential diagnostic, got %v", err)
+	}
+	if p.GetService() != nil {
+		t.Fatal("rejected inline hook selection retained the event hook generator")
+	}
+}
+
+func TestOktaEventHookImportBoundaries(t *testing.T) {
+	id := "wh-1"
+	safe := oktasdk.EventHook{
+		Id:   &id,
+		Name: "events",
+		Channel: oktasdk.EventHookChannel{
+			Type:    "HTTP",
+			Version: "1.0.0",
+			Config:  oktasdk.EventHookChannelConfig{Uri: "https://example.com/events"},
+		},
+		Events: oktasdk.EventSubscriptions{Type: "EVENT_TYPE", Items: []string{"user.lifecycle.create"}},
+	}
+	var g EventHookGenerator
+	hooks := []oktasdk.EventHook{safe}
+	for _, change := range []func(*oktasdk.EventHook){
+		func(h *oktasdk.EventHook) { h.Channel.Config.AuthScheme = &oktasdk.EventHookChannelConfigAuthScheme{} },
+		func(h *oktasdk.EventHook) { h.Channel.Config.Headers = []oktasdk.EventHookChannelConfigHeader{{}} },
+		func(h *oktasdk.EventHook) { h.Channel.Config.Uri = "https://user@example.com/events" },
+		func(h *oktasdk.EventHook) { h.Channel.Config.Uri = "https://example.com/events?key=private" },
+		func(h *oktasdk.EventHook) { h.Events.Filter.Set(&oktasdk.EventHookFilters{}) },
+	} {
+		h := safe
+		change(&h)
+		hooks = append(hooks, h)
+	}
+	resources := g.createResources(hooks)
+	if len(resources) != 1 {
+		t.Fatalf("got %d hooks, want only the credential-free hook", len(resources))
+	}
+	assertOktaResource(t, resources[0], id, "event_hook_events", "okta_event_hook", map[string]string{})
+
+	g.Resources = resources
+	attrs := resources[0].InstanceState.Attributes
+	attrs["channel.uri"] = safe.Channel.Config.Uri
+	attrs["auth.%"] = "0"
+	attrs["headers.#"] = "0"
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"auth.key", "headers.1.value", "channel.uri"} {
+		attrs[field] = "https://example.com/events?key=private"
+		if err := g.PostConvertHook(); err == nil || strings.Contains(err.Error(), "private") {
+			t.Fatalf("expected safe refusal of changed %s, got %v", field, err)
+		}
+		delete(attrs, field)
+	}
+}
+
 func TestOktaIDPCreateResources(t *testing.T) {
 	tests := []struct {
 		name     string

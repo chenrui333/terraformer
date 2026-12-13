@@ -66,6 +66,9 @@ func (p *OktaProvider) GetName() string {
 
 func (p *OktaProvider) InitService(serviceName string, verbose bool) error {
 	if !terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
+		if serviceName == "okta_inline_hook" {
+			return errors.New("okta: okta_inline_hook previously selected event hooks and cannot recover inline hook credentials; use okta_event_hook for event hooks only")
+		}
 		return errors.New(p.GetName() + ": " + serviceName + " is not a supported service")
 	}
 	p.Service.SetArgs(map[string]interface{}{
@@ -100,7 +103,6 @@ func (p *OktaProvider) GetSupportedService() map[string]terraformutils.ServiceGe
 		"okta_group":                     &GroupGenerator{},
 		"okta_group_rule":                &GroupRuleGenerator{},
 		"okta_event_hook":                &EventHookGenerator{},
-		"okta_inline_hook":               &EventHookGenerator{},
 		"okta_policy_password":           &PasswordPolicyGenerator{},
 		"okta_policy_rule_password":      &PasswordPolicyRuleGenerator{},
 		"okta_policy_signon":             &SignOnPolicyGenerator{},
