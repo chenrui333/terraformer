@@ -176,7 +176,9 @@ func (g *ServiceGenerator) listEntities(parent, path, typ string) error {
 	if err != nil {
 		return discoveryError(path, err)
 	}
-	if s == nil {
+	// Vault's logical.ListResponse omits keys for an empty collection.
+	// The SDK can also return a non-nil secret for a warning-only 404.
+	if s == nil || len(s.Data) == 0 {
 		return nil
 	}
 	keys, ok := s.Data["keys"].([]interface{})

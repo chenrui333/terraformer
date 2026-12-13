@@ -14,7 +14,7 @@ import (
 // These are not safe filter values either: filters are persisted in plans.
 func credentialField(service, field string) bool {
 	switch strings.TrimSuffix(field, "_wo") {
-	case "access_key", "secret_key", "credentials", "client_key", "client_tls_key", "client_secret", "bindpass", "token", "api_token", "oidc_client_secret", "password", "data_json":
+	case "access_key", "secret_key", "credentials", "client_key", "client_tls_key", "client_secret", "bindpass", "token", "api_token", "oidc_client_secret", "password", "data_json", "connection_uri":
 		return true
 	case "client_cert":
 		return service == "" || service == "nomad_secret_backend" || service == "consul_secret_backend"
@@ -53,8 +53,8 @@ func (p *Provider) ValidateFilters(raw, selected []string) error {
 	return nil
 }
 
-// Saved plans bypass discovery and PostConvertHook. Check both representations
-// of state as well as the configuration before publishing an old inventory.
+// Both fresh imports and saved plans pass this publication gate. Replay
+// bypasses discovery and PostConvertHook, so check both state forms and HCL.
 func checkCredentials(service string, r *terraformutils.Resource) error {
 	if service != "approle_auth_backend_role" && !strings.HasSuffix(service, "_backend") {
 		return nil

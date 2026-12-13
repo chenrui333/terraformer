@@ -43,8 +43,14 @@ func TestVaultReadOnlyRefresh(t *testing.T) {
 	if data := p.GetProviderData(); len(data) != 0 {
 		t.Fatal("unexpected generated provider configuration")
 	}
-	for _, filter := range []string{"Name=token;Value=" + marker, "Type=vault_approle_auth_backend_role;Name=role_id;Value=" + marker, "generic_secret=" + marker} {
-		if err := p.ValidateFilters([]string{filter}, []string{"approle_auth_backend_role"}); err == nil || strings.Contains(err.Error(), marker) {
+	for _, filter := range []string{
+		"Name=token;Value=" + marker,
+		"Type=vault_approle_auth_backend_role;Name=role_id;Value=" + marker,
+		"generic_secret=" + marker,
+		"Name=connection_uri;Value=" + marker,
+		"Type=vault_rabbitmq_secret_backend;Name=connection_uri;Value=https://user:" + marker + "@example.invalid",
+	} {
+		if err := p.ValidateFilters([]string{filter}, []string{"approle_auth_backend_role", "rabbitmq_secret_backend"}); err == nil || strings.Contains(err.Error(), marker) {
 			t.Fatal("unsafe filter was accepted or echoed")
 		}
 	}
@@ -84,10 +90,10 @@ func TestVaultPlanRejectsUnsafeState(t *testing.T) {
 		item        map[string]interface{}
 	}{
 		{"approle_auth_backend_role", "auth/login/role/app", nil, `{"role_id":"fixture-secret"}`, nil},
-		{"nomad_secret_backend", "nomad", map[string]string{"client_key": "fixture-secret"}, "", nil},
-		{"aws_secret_backend", "aws", nil, "", map[string]interface{}{"access_key": "fixture-secret"}},
+		{"nomad_secret_backend", "nomad", map[string]string{"backend": "nomad", "client_key": "fixture-secret"}, "", map[string]interface{}{"backend": "nomad"}},
+		{"aws_secret_backend", "aws", map[string]string{"path": "aws"}, "", map[string]interface{}{"path": "aws", "access_key": "fixture-secret"}},
 		{"okta_auth_backend", "sso", nil, "", map[string]interface{}{"group": []string{"admin"}}},
-		{"mount", "sys", map[string]string{"type": "system", "path": "sys"}, "", nil},
+		{"mount", "sys", map[string]string{"type": "system", "path": "sys"}, "", map[string]interface{}{"path": "sys", "type": "system"}},
 		{"okta_auth_backend_group", "auth/sso/groups/team", map[string]string{"path": "sso", "group_name": "team"}, "", nil},
 		{"token_auth_backend_role", "auth/token/role/app", map[string]string{"role_name": "app"}, "", nil},
 		{"azure_secret_backend_role", "team/roles/app", map[string]string{"role": "app"}, "", nil},
@@ -96,11 +102,24 @@ func TestVaultPlanRejectsUnsafeState(t *testing.T) {
 	} {
 		t.Run(tc.service, func(t *testing.T) {
 			r := terraformutils.NewResource(tc.id, "app", resourceType(tc.service), "vault", tc.attrs, nil, nil)
+			if tc.raw != "" && !json.Valid([]byte(tc.raw)) {
+				t.Fatal("invalid typed state fixture")
+			}
 			r.InstanceState.TypedAttributes = []byte(tc.raw)
 			r.Item = tc.item
 			err := p.ValidateImportPlan(map[string][]terraformutils.Resource{tc.service: {r}})
 			if err == nil || strings.Contains(err.Error(), "fixture-secret") {
 				t.Fatal("unsafe replay accepted or secret exposed")
+			}
+			switch tc.service {
+			case "mount":
+				if !strings.Contains(err.Error(), "system-managed mount") {
+					t.Fatalf("wrong rejection reason: %v", err)
+				}
+			case "approle_auth_backend_role", "nomad_secret_backend", "aws_secret_backend":
+				if !strings.Contains(err.Error(), "credential-bearing") {
+					t.Fatalf("wrong rejection reason: %v", err)
+				}
 			}
 		})
 	}

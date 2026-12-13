@@ -125,6 +125,31 @@ func TestVaultRoleDiscovery(t *testing.T) {
 	}
 }
 
+func TestVaultEmptyRoleListingPreservesOtherMounts(t *testing.T) {
+	p := vaultFixture(t, map[string]string{
+		"/v1/sys/mounts":   `{"data":{"empty/":{"type":"pki"},"issuer/":{"type":"pki"}}}`,
+		"/v1/empty/roles":  `{"data":{}}`,
+		"/v1/issuer/roles": `{"data":{"keys":["web"]}}`,
+	})
+	rows := discover(t, p, "pki_secret_backend_role")
+	if len(rows) != 1 || rows[0].InstanceState.ID != "issuer/roles/web" {
+		t.Fatalf("lost populated mount alongside empty role list: %v", rows)
+	}
+}
+
+func TestVaultMalformedRoleListingFails(t *testing.T) {
+	p := vaultFixture(t, map[string]string{
+		"/v1/sys/auth":        `{"data":{"login/":{"type":"approle"}}}`,
+		"/v1/auth/login/role": `{"data":{"keys":"not-an-array"}}`,
+	})
+	if err := p.InitService("approle_auth_backend_role", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Service.InitResources(); err == nil || !strings.Contains(err.Error(), "expected keys") {
+		t.Fatalf("expected a malformed-list error, got %v", err)
+	}
+}
+
 func TestVaultRoleAddresses(t *testing.T) {
 	p := vaultFixture(t, map[string]string{
 		"/v1/sys/mounts":  `{"data":{"ops/":{"type":"pki"},"ops_a/":{"type":"pki"},"ops/a/":{"type":"pki"},"opsa/":{"type":"pki"}}}`,
