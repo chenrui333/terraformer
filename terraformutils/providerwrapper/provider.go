@@ -403,7 +403,15 @@ const pluginServiceConfig = `{
 	"methodConfig":[{"name":[{"service":"plugin.GRPCController","method":"Shutdown"}],"timeout":"2s"}]
 }`
 
-func (p *ProviderWrapper) initProvider(verbose bool) error {
+func setPluginEnvironment(cmd *exec.Cmd, overrides []string) {
+	if len(overrides) != 0 {
+		// os/exec gives the last occurrence precedence. go-plugin would
+		// otherwise append the host environment *after* the override.
+		cmd.Env = append(os.Environ(), overrides...)
+	}
+}
+
+func (p *ProviderWrapper) initProvider(verbose bool, overrides ...string) error {
 	providerFilePath, err := getProviderFileName(p.providerName)
 	if err != nil {
 		return err
@@ -417,9 +425,12 @@ func (p *ProviderWrapper) initProvider(verbose bool) error {
 		options.Level = hclog.Trace
 	}
 	logger := hclog.New(&options)
+	cmd := exec.Command(providerFilePath)
+	setPluginEnvironment(cmd, overrides)
 	p.client = plugin.NewClient(
 		&plugin.ClientConfig{
-			Cmd:              exec.Command(providerFilePath),
+			Cmd:              cmd,
+			SkipHostEnv:      len(overrides) != 0,
 			HandshakeConfig:  providerproto.Handshake,
 			VersionedPlugins: providerproto.VersionedPlugins,
 			Logger:           logger,
@@ -441,7 +452,8 @@ func (p *ProviderWrapper) initProvider(verbose bool) error {
 	return p.configureProvider()
 }
 
-func (p *ProviderWrapper) Restart() error {
+// Restart starts a replacement with child-only environment overrides (KEY=value).
+func (p *ProviderWrapper) Restart(overrides ...string) error {
 	replacement := &ProviderWrapper{
 		providerName: p.providerName,
 		config:       p.config,
@@ -449,7 +461,7 @@ func (p *ProviderWrapper) Restart() error {
 		retrySleepMs: p.retrySleepMs,
 		verbose:      p.verbose,
 	}
-	if err := replacement.initProvider(p.verbose); err != nil {
+	if err := replacement.initProvider(p.verbose, overrides...); err != nil {
 		replacement.Kill()
 		return err
 	}

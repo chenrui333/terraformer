@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -25,9 +24,7 @@ var mediaConvertAllowEmptyValues = []string{"tags."}
 
 type MediaConvertGenerator struct {
 	AWSService
-	accountEndpoint     string
-	previousEndpoint    string
-	hadPreviousEndpoint bool
+	accountEndpoint string
 }
 
 func (g *MediaConvertGenerator) InitResources() error {
@@ -49,18 +46,12 @@ func (g *MediaConvertGenerator) InitResources() error {
 		if endpoint == "" {
 			return nil
 		}
-		previousEndpoint, hadPreviousEndpoint, err := mediaConvertSetAccountEndpoint(endpoint)
-		if err != nil {
-			return err
-		}
-		g.accountEndpoint = endpoint
-		g.previousEndpoint = previousEndpoint
-		g.hadPreviousEndpoint = hadPreviousEndpoint
 		if err := g.loadQueues(mediaconvert.NewFromConfig(config, func(o *mediaconvert.Options) {
 			o.BaseEndpoint = aws.String(endpoint)
 		})); err != nil {
-			return errors.Join(err, g.restoreAccountEndpoint())
+			return err
 		}
+		g.accountEndpoint = endpoint
 	}
 	return nil
 }
@@ -71,27 +62,7 @@ func (g *MediaConvertGenerator) ConfigureImportProvider(providerWrapper *provide
 	}
 	// The Terraform AWS provider reads service endpoint environment variables when
 	// its plugin process starts, so refresh needs a restart after endpoint bootstrap.
-	if err := providerWrapper.Restart(); err != nil {
-		return errors.Join(err, g.restoreAccountEndpoint())
-	}
-	return nil
-}
-
-func (g *MediaConvertGenerator) PostConvertHook() error {
-	return g.restoreAccountEndpoint()
-}
-
-func (g *MediaConvertGenerator) restoreAccountEndpoint() error {
-	if g.accountEndpoint == "" {
-		return nil
-	}
-	if err := mediaConvertRestoreAccountEndpoint(g.previousEndpoint, g.hadPreviousEndpoint); err != nil {
-		return err
-	}
-	g.accountEndpoint = ""
-	g.previousEndpoint = ""
-	g.hadPreviousEndpoint = false
-	return nil
+	return providerWrapper.Restart(mediaConvertEndpointEnvVar + "=" + g.accountEndpoint)
 }
 
 func (g *MediaConvertGenerator) loadQueues(svc *mediaconvert.Client) error {
@@ -112,21 +83,6 @@ func (g *MediaConvertGenerator) loadQueues(svc *mediaconvert.Client) error {
 	}
 
 	return nil
-}
-
-func mediaConvertSetAccountEndpoint(endpoint string) (string, bool, error) {
-	previousEndpoint, hadPreviousEndpoint := os.LookupEnv(mediaConvertEndpointEnvVar)
-	if err := terraformutils.SetEnv(mediaConvertEndpointEnvVar, endpoint); err != nil {
-		return "", false, err
-	}
-	return previousEndpoint, hadPreviousEndpoint, nil
-}
-
-func mediaConvertRestoreAccountEndpoint(previousEndpoint string, hadPreviousEndpoint bool) error {
-	if hadPreviousEndpoint {
-		return terraformutils.SetEnv(mediaConvertEndpointEnvVar, previousEndpoint)
-	}
-	return terraformutils.UnsetEnv(mediaConvertEndpointEnvVar)
 }
 
 func mediaConvertAccountEndpoint(ctx context.Context, svc mediaconvert.DescribeEndpointsAPIClient) (string, error) {

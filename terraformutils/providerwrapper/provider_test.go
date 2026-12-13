@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -49,6 +50,29 @@ func TestShutdownRPCIsBounded(t *testing.T) {
 	t.Cleanup(func() { _ = conn.Close() })
 	if err := conn.Invoke(t.Context(), "/plugin.GRPCController/Shutdown", &emptypb.Empty{}, &emptypb.Empty{}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPluginCommandEnvironmentIsolation(t *testing.T) {
+	const key = "TERRAFORMER_TEST_ENDPOINT"
+	t.Setenv(key, "original")
+	t.Setenv("TERRAFORMER_TEST_INHERITED", "present")
+	cmd := &exec.Cmd{}
+	setPluginEnvironment(cmd, []string{key + "=child"})
+	var endpoint, inherited string
+	for _, entry := range cmd.Environ() {
+		switch {
+		case strings.HasPrefix(entry, key+"="):
+			if endpoint != "" {
+				t.Fatal("ambiguous child endpoint")
+			}
+			endpoint = entry
+		case entry == "TERRAFORMER_TEST_INHERITED=present":
+			inherited = entry
+		}
+	}
+	if endpoint != key+"=child" || inherited == "" || os.Getenv(key) != "original" {
+		t.Fatal("plugin environment override was lost or leaked to the host")
 	}
 }
 
