@@ -176,8 +176,14 @@ func TestConvertTypedStatePreservesCurrentTypedAttributes(t *testing.T) {
 }
 
 func TestPrintTfStateCanBeListedByTerraformCLI(t *testing.T) {
-	terraformPath, err := exec.LookPath("terraform")
-	if err != nil {
+	var tools []string
+	if terraformPath, err := exec.LookPath("terraform"); err == nil {
+		tools = append(tools, terraformPath)
+	}
+	if os.Getenv("TERRAFORMER_TOFU_TEST") == "1" {
+		tools = append(tools, "tofu")
+	}
+	if len(tools) == 0 {
 		t.Skip("terraform CLI not found")
 	}
 
@@ -186,12 +192,17 @@ func TestPrintTfStateCanBeListedByTerraformCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, err := exec.Command(terraformPath, "state", "list", "-state="+statePath).CombinedOutput()
-	if err != nil {
-		t.Fatalf("terraform state list failed: %s\n%s", err, out)
-	}
-	if got := strings.TrimSpace(string(out)); got != "aws_vpc.tfer--main" {
-		t.Fatalf("terraform state list = %q, want %q", got, "aws_vpc.tfer--main")
+	for _, tool := range tools {
+		cmd := exec.CommandContext(t.Context(), tool, "state", "list", "-state="+statePath)
+		cmd.Dir = filepath.Dir(statePath)
+		cmd.Env = append(os.Environ(), "CHECKPOINT_DISABLE=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s state list failed: %s\n%s", tool, err, out)
+		}
+		if got := strings.TrimSpace(string(out)); got != "aws_vpc.tfer--main" {
+			t.Fatalf("%s state list = %q, want %q", tool, got, "aws_vpc.tfer--main")
+		}
 	}
 }
 
