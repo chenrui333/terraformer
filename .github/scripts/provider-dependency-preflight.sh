@@ -326,9 +326,22 @@ list_build_packages() {
   printf 'Selected %s package(s) for build.\n' "${#BUILD_PACKAGES[@]}"
 }
 
-build_non_fixture_packages() {
-  go build -v "${BUILD_PACKAGES[@]}"
-}
+build_non_fixture_packages() (
+  # Keep the existing unstripped CLI link for inspection, not a second build.
+  # -o <dir> on the whole list would silently drop non-main packages.
+  local package output
+  local others=()
+  for package in "${BUILD_PACKAGES[@]}"; do
+    if [[ "$package" != github.com/chenrui333/terraformer ]]; then
+      others+=("$package")
+    fi
+  done
+  output="$(mktemp -d)" || return
+  trap 'rm -rf "$output"' EXIT
+  go build -v "${others[@]}" || return
+  go build -v -o "$output/terraformer" . || return
+  go tool nm -sort none "$output/terraformer" | LC_ALL=C awk -f .github/scripts/check-aws-readers.awk
+)
 
 validate_provider_command_test_shard() {
   local shard="${1:-all}"

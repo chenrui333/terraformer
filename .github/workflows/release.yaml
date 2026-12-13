@@ -316,6 +316,10 @@ jobs:
         name: release-binary-sizes
         path: .goreleaser-extra/sizes.tsv
         if-no-files-found: error
+    # A manual recovery may check out a tag predating these budgets.
+    - name: Check verified binary size budgets
+      if: inputs.release_tag == '' || hashFiles('.github/scripts/check-release-sizes.py') != ''
+      run: python3 .github/scripts/check-release-sizes.py .goreleaser-extra/sizes.tsv
 
   release:
     name: Release

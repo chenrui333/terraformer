@@ -131,8 +131,10 @@ jobs:
         go-version-file: go.mod
         cache: true
         cache-dependency-path: go.sum
-    - name: Test build metrics
-      run: bash .github/scripts/test-build-metrics.sh
+    - name: Test build metrics and AWS linker checks
+      run: |
+        bash .github/scripts/test-build-metrics.sh
+        bash .github/scripts/test-aws-readers.sh
     - name: Check provider command test shards
       env:
         MODE: full
@@ -302,6 +304,9 @@ jobs:
         path: ${{ runner.temp }}/metrics.json
         retention-days: 30
         if-no-files-found: error
+    - name: Check fixture allocation budgets
+      if: runner.os == 'Linux'
+      run: python3 .github/scripts/build-metrics.py check-allocations
     - name: Save Go modules
       if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.modules.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -57,3 +57,40 @@ measure test bash -c 'exit 37' || status=$?
 [[ "$status" == 37 ]]
 measure report
 jq -e '.phases[-1].status == 37' "$fixture/metrics.json"
+
+# Exercise the blocking medians separately from the advisory cache comparison.
+budget_samples() {
+  local i
+  for i in 1 2 3 4 5; do
+    cat <<EOF
+pkg: github.com/chenrui333/terraformer/terraformutils
+BenchmarkConnectServices/parent/400x400-2 10 1 ns/op 63768 B/op 1208 allocs/op
+BenchmarkConnectServices/blocks.refs/400x400-2 10 1 ns/op 50984 B/op 408 allocs/op
+BenchmarkFilterCleanup/2000-2 10 1 ns/op 262304 B/op 9 allocs/op
+pkg: github.com/chenrui333/terraformer/providers/aws
+BenchmarkSecurityGroupDenseCycleDetection-2 10 1 ns/op 63000 B/op 786 allocs/op
+pkg: github.com/chenrui333/terraformer/cmd
+EOF
+    if [[ "$i" -le 2 ]]; then
+      echo 'BenchmarkReplayPublication-2 10 1 ns/op 9999999 B/op 99999 allocs/op'
+    else
+      echo "BenchmarkReplayPublication-2 10 999999999 ns/op $1 B/op $2 allocs/op"
+    fi
+  done > "$fixture/benchmarks.txt"
+}
+assert_budget_failure() {
+  if measure check-allocations > "$fixture/log" 2>&1; then
+    echo "unexpectedly accepted $1" >&2
+    exit 1
+  fi
+  grep -Fq "$1" "$fixture/log"
+}
+budget_samples 3600000 20000
+measure check-allocations
+budget_samples 3600001 20000
+assert_budget_failure 'B/op exceeds'
+budget_samples 3600000 20001
+assert_budget_failure 'allocs/op exceeds'
+sed '$d' "$fixture/benchmarks.txt" > "$fixture/new"
+mv "$fixture/new" "$fixture/benchmarks.txt"
+assert_budget_failure 'expected five valid'

@@ -3,6 +3,7 @@ set -euo pipefail
 
 verifier="$PWD/.github/scripts/release-prebuilt-assets.sh"
 sizes="$PWD/.github/scripts/release-sizes.sh"
+budgets="$PWD/.github/scripts/check-release-sizes.py"
 fixture="$(mktemp -d)"
 trap 'rm -rf "$fixture"' EXIT
 cd "$fixture"
@@ -65,6 +66,33 @@ bash "$verifier" > log
   grep -Fq '| Total | 3 | 6.00 | n/a | n/a |' summary
   grep -Fxq $'terraformer-a-b-windows-arm64.exe\t2097152' .goreleaser-extra/sizes.tsv
 )
+
+# Exercise exact byte ceilings, Windows names, and the per-target median.
+for target in {linux,darwin,windows}-{amd64,arm64}; do
+  suffix=""
+  if [[ "$target" == windows-* ]]; then
+    suffix=.exe
+  else
+    printf 'terraformer-all-%s\t%d\n' "$target" $((330 * 1048576))
+  fi
+  printf 'terraformer-aws-%s%s\t%d\n' "$target" "$suffix" $((111 * 1048576))
+  printf '%s\t%d\n' "terraformer-a-$target$suffix" $((20 * 1048576)) \
+    "terraformer-b-$target$suffix" $((28 * 1048576))
+done > sizes.tsv
+python3 "$budgets" sizes.tsv
+assert_size_failure() {
+  sed "$1" sizes.tsv > oversized.tsv
+  if python3 "$budgets" oversized.tsv > log 2>&1; then
+    echo "unexpectedly accepted $2" >&2
+    exit 1
+  fi
+  grep -Fq "$2" log || { cat log >&2; exit 1; }
+}
+assert_size_failure "/all-linux-arm64/s/[0-9]*$/$((330 * 1048576 + 1))/" 'exceeds 330 MiB'
+assert_size_failure "/aws-linux-arm64/s/[0-9]*$/$((111 * 1048576 + 1))/" 'exceeds 111 MiB'
+assert_size_failure "/b-linux-arm64/s/[0-9]*$/$((28 * 1048576 + 1))/" 'single-provider median'
+assert_size_failure "/a-windows-amd64/s/[0-9]*$/$((70 * 1048576 + 1))/" 'exceeds 70 MiB'
+assert_size_failure '/all-darwin-arm64/d' 'Missing all-in-one size'
 
 assert_rejected() {
   if bash "$verifier" > log 2>&1; then
