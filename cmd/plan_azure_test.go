@@ -13,6 +13,31 @@ import (
 	"github.com/chenrui333/terraformer/version"
 )
 
+func TestAzureRetiredPlanReplacement(t *testing.T) {
+	dir := t.TempDir()
+	const old = `{"Provider":"azurerm","ImportedResource":{"database":[{"InstanceInfo":{"Type":"azurerm_mysql_server"}}]}}`
+	path := filepath.Join(dir, "plan.json")
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plan := &ImportPlan{
+		Provider: "azurerm",
+		Options:  ImportOptions{Resources: []string{"database"}},
+		ImportedResource: map[string][]terraformutils.Resource{
+			"database": {terraformutils.NewSimpleResource("id", "item", "azurerm_mssql_server", "azurerm", nil)},
+		},
+	}
+	if err := ExportPlanFile(plan, dir, "plan.json"); err == nil || !strings.Contains(err.Error(), "--path-output") {
+		t.Fatalf("expected guidance to use a fresh destination, got %v", err)
+	}
+	if err := ExportPlanFile(plan, filepath.Join(dir, "fresh"), "plan.json"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != old {
+		t.Fatalf("old plan was not preserved: %v", err)
+	}
+}
+
 func TestAzureDatabasePlanReplay(t *testing.T) {
 	load := func(t *testing.T, plan ImportPlan) error {
 		t.Helper()

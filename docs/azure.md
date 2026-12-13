@@ -215,7 +215,13 @@ export ARM_USE_ADAL=true
 
 Microsoft retired [Azure Database for MySQL Single Server](https://learn.microsoft.com/en-us/lifecycle/products/azure-database-for-mysql-single-server) in September 2024, [PostgreSQL Single Server](https://learn.microsoft.com/en-us/azure/backup/backup-azure-database-postgresql-overview#changes-to-vaulted-backups-for-postgresql-single-servers) in March 2025, and [Azure Database for MariaDB](https://learn.microsoft.com/en-us/lifecycle/products/azure-database-for-mariadb) in September 2025. Terraformer no longer discovers those servers or their databases, configurations, firewall rules, and virtual network rules. MySQL and PostgreSQL Flexible Server are separate services that this selector does not discover. Data Factory connections and datasets are unaffected.
 
-If a saved plan contains retired resources, regenerate it with `terraformer plan azure` and your original resource selections. You can keep `database` for Azure SQL. Regenerating a plan does not migrate databases or convert old resource IDs to Flexible Server IDs.
+Terraformer cannot replay or overwrite a saved plan containing retired resources. Keep the old plan as a backup and regenerate in a **new directory** with your original resource selections. For example, if `./fresh-output` is unused:
+
+```sh
+terraformer plan azure -r database --path-output ./fresh-output
+```
+
+If your custom `--path-pattern` omits `{output}`, change the pattern to point to a new directory instead. You can keep `database` for Azure SQL. Regenerating a plan does not migrate databases or convert old resource IDs to Flexible Server IDs.
 
 ### Virtual networks and subnets
 

@@ -20,7 +20,7 @@ func validateAzurePlan(plan *ImportPlan) error {
 				"azurerm_mysql_firewall_rule", "azurerm_mysql_virtual_network_rule",
 				"azurerm_postgresql_server", "azurerm_postgresql_database", "azurerm_postgresql_configuration",
 				"azurerm_postgresql_firewall_rule", "azurerm_postgresql_virtual_network_rule":
-				return fmt.Errorf("plan contains retired Azure database resource %q; regenerate the plan with terraformer plan azure (database now discovers only Azure SQL)", info.Type)
+				return fmt.Errorf("plan contains retired Azure database resource %q; keep the old plan and regenerate with terraformer plan azure in a new directory (--path-output or a new --path-pattern); database now discovers only Azure SQL", info.Type)
 			}
 		}
 	}
