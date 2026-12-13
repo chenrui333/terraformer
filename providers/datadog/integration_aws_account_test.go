@@ -20,12 +20,18 @@ func TestDatadogV4RetiredServices(t *testing.T) {
 		if _, ok := p.GetSupportedService()[name]; ok {
 			t.Errorf("wildcard discovery includes retired service %s", name)
 		}
+		if err := p.InitService("integration_aws_account", false); err != nil {
+			t.Fatal(err)
+		}
 		want := "integration_aws_account"
 		if name == "application_key" {
 			want = "removed import support"
 		}
 		if err := p.InitService(name, false); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("missing migration guidance for %s: %v", name, err)
+		}
+		if p.GetService() != nil {
+			t.Errorf("selecting %s left the previous service active", name)
 		}
 	}
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 
+	"github.com/chenrui333/terraformer/providers/datadog/migration"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/zclconf/go-cty/cty"
 )
@@ -148,13 +149,10 @@ func (p *DatadogProvider) GetConfig() cty.Value {
 
 // InitService ...
 func (p *DatadogProvider) InitService(serviceName string, verbose bool) error {
-	switch serviceName {
-	case "application_key":
-		return errors.New("datadog: provider v4 removed import support for application_key; exclude it and regenerate the plan")
-	case "integration_aws", "integration_aws_lambda_arn", "integration_aws_log_collection":
-		return fmt.Errorf("datadog: provider v4 removed %s; regenerate the plan with integration_aws_account using Datadog AWS account configuration IDs", serviceName)
-	}
 	if !terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
+		if err := migration.CheckService(serviceName); err != nil {
+			return err
+		}
 		return errors.New(p.GetName() + ": " + serviceName + " not supported service")
 	}
 	p.Service.SetArgs(map[string]interface{}{
