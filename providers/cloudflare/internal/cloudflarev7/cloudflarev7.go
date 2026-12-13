@@ -159,6 +159,9 @@ type PaginationOptions struct {
 	Page    int    `url:"page,omitempty"`
 	PerPage int    `url:"per_page,omitempty"`
 	Cursor  string `url:"cursor,omitempty"`
+
+	// Rate limits may report only a page size and count, without totals.
+	untilShortPage bool
 }
 
 type RawResponse struct {
@@ -409,7 +412,23 @@ func listWithPaginationOptions[T any](ctx context.Context, api *API, endpoint st
 			expectedCount = info.Total
 		}
 		results = append(results, pageResults...)
-		if info.Cursor == "" && info.Cursors.After == "" && !info.HasMorePages() {
+		more := info.Cursor != "" || info.Cursors.After != "" || info.HasMorePages()
+		if !more && params.untilShortPage && params.Page > 0 && expectedPages == 0 && expectedCount == nil {
+			switch {
+			case info.PerPage <= 0:
+				if params.Page > 1 || len(pageResults) >= params.PerPage {
+					return nil, info, errors.New("incomplete Cloudflare pagination: missing page size")
+				}
+			case len(pageResults) > info.PerPage:
+				return nil, info, errors.New("incomplete Cloudflare pagination: oversized page")
+			case len(pageResults) == info.PerPage:
+				if info.Page != params.Page {
+					return nil, info, errors.New("incomplete Cloudflare pagination: missing page number")
+				}
+				more = true
+			}
+		}
+		if !more {
 			if pagesRead < expectedPages {
 				return nil, info, fmt.Errorf("incomplete Cloudflare pagination: got %d of %d pages", pagesRead, expectedPages)
 			}
@@ -719,28 +738,9 @@ type RateLimit struct {
 const listRateLimitsDefaultPageSize = 100
 
 func (api *API) ListAllRateLimits(ctx context.Context, zoneID string) ([]RateLimit, error) {
-	params := PaginationOptions{Page: 1, PerPage: listRateLimitsDefaultPageSize}
-	var limits []RateLimit
-	for {
-		var pageLimits []RateLimit
-		info, err := api.get(ctx, "/zones/"+url.PathEscape(zoneID)+"/rate_limits", params, &pageLimits)
-		if err != nil {
-			return []RateLimit{}, err
-		}
-		limits = append(limits, pageLimits...)
-		if info == nil || info.PerPage < 1 {
-			break
-		}
-		if info.TotalPages > 0 || (info.Total != nil && *info.Total > 0) {
-			if !info.HasMorePages() {
-				break
-			}
-		} else if info.Count == nil || *info.Count < info.PerPage {
-			break
-		}
-		params.Page++
-	}
-	return limits, nil
+	endpoint := "/zones/" + url.PathEscape(zoneID) + "/rate_limits"
+	limits, _, err := listWithPaginationOptions[RateLimit](ctx, api, endpoint, PaginationOptions{untilShortPage: true}, listRateLimitsDefaultPageSize)
+	return limits, err
 }
 
 type PageRule struct {

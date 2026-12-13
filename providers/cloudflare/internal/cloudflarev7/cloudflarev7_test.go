@@ -463,6 +463,43 @@ func TestFirewallListMethodsAutoPaginateWhenPaginationOmitted(t *testing.T) {
 	}
 }
 
+func rateLimitPage(first, count int) []RateLimit {
+	limits := make([]RateLimit, count)
+	for i := range limits {
+		limits[i].ID = "limit-" + strconv.Itoa(first+i)
+	}
+	return limits
+}
+
+func TestListAllRateLimitsRejectsIncompleteInventory(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		infos []*ResultInfo
+	}{
+		{"contradictory count", []*ResultInfo{{Page: 1, Count: new(0)}}},
+		{"too few results", []*ResultInfo{{Page: 1, TotalPages: 2, Total: new(3)}, {Page: 2}}},
+		{"lost metadata", []*ResultInfo{{Page: 1, PerPage: 1}, nil}},
+		{"repeated page", []*ResultInfo{{Page: 1, PerPage: 1}, {Page: 1, PerPage: 1}}},
+		{"cursor cycle", []*ResultInfo{{Cursor: "next"}, {Cursor: "next"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			api := newTestAPI(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls++
+				if calls > len(tc.infos) {
+					http.Error(w, "unexpected request", http.StatusBadRequest)
+					return
+				}
+				writeTestResponse(t, w, rateLimitPage(calls, 1), tc.infos[calls-1])
+			}))
+			limits, err := api.ListAllRateLimits(t.Context(), "zone-123")
+			if err == nil || len(limits) != 0 || calls != len(tc.infos) {
+				t.Fatalf("got %d limits, %d calls and error %v; want no limits and a pagination error after %d calls", len(limits), calls, err, len(tc.infos))
+			}
+		})
+	}
+}
+
 func TestListAllRateLimitsPaginatesUntilShortPage(t *testing.T) {
 	pages := make([]string, 0, 2)
 	api := newTestAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -476,13 +513,13 @@ func TestListAllRateLimitsPaginatesUntilShortPage(t *testing.T) {
 		pages = append(pages, page)
 		switch page {
 		case "1":
-			writeTestResponse(t, w, []RateLimit{{ID: "limit-1"}}, map[string]int{
+			writeTestResponse(t, w, rateLimitPage(1, 100), map[string]int{
 				"count":    100,
 				"page":     1,
 				"per_page": 100,
 			})
 		case "2":
-			writeTestResponse(t, w, []RateLimit{{ID: "limit-2"}}, map[string]int{
+			writeTestResponse(t, w, rateLimitPage(101, 1), map[string]int{
 				"count":    1,
 				"page":     2,
 				"per_page": 100,
@@ -496,10 +533,10 @@ func TestListAllRateLimitsPaginatesUntilShortPage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListAllRateLimits() error = %v", err)
 	}
-	if got, want := len(limits), 2; got != want {
+	if got, want := len(limits), 101; got != want {
 		t.Fatalf("rate limit count = %d, want %d", got, want)
 	}
-	if limits[0].ID != "limit-1" || limits[1].ID != "limit-2" {
+	if limits[0].ID != "limit-1" || limits[100].ID != "limit-101" {
 		t.Fatalf("rate limits = %#v, want both pages", limits)
 	}
 	if got, want := len(pages), 2; got != want {
@@ -514,7 +551,7 @@ func TestListAllRateLimitsUsesPaginationMetadata(t *testing.T) {
 		pages = append(pages, page)
 		switch page {
 		case "1":
-			writeTestResponse(t, w, []RateLimit{{ID: "limit-1"}}, map[string]int{
+			writeTestResponse(t, w, rateLimitPage(1, 100), map[string]int{
 				"count":       100,
 				"page":        1,
 				"per_page":    100,
@@ -522,7 +559,7 @@ func TestListAllRateLimitsUsesPaginationMetadata(t *testing.T) {
 				"total_pages": 2,
 			})
 		case "2":
-			writeTestResponse(t, w, []RateLimit{{ID: "limit-2"}}, map[string]int{
+			writeTestResponse(t, w, rateLimitPage(101, 100), map[string]int{
 				"count":       100,
 				"page":        2,
 				"per_page":    100,
@@ -538,7 +575,7 @@ func TestListAllRateLimitsUsesPaginationMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListAllRateLimits() error = %v", err)
 	}
-	if got, want := len(limits), 2; got != want {
+	if got, want := len(limits), 200; got != want {
 		t.Fatalf("rate limit count = %d, want %d", got, want)
 	}
 	if got, want := pages, []string{"1", "2"}; !reflect.DeepEqual(got, want) {
