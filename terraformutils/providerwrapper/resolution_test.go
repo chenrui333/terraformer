@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package providerwrapper
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestProviderMirrorAfterUnreadableDataDirectory(t *testing.T) {
+	t.Chdir(t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("TF_DATA_DIR", "file")
+	if err := os.WriteFile("file", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := writeProviderBinary(t, filepath.Join(home, ".terraform.d", "plugins", registryHost, "hashicorp", "aws", "1.0.0", runtime.GOOS+"_"+runtime.GOARCH), "terraform-provider-aws_v1.0.0")
+	if got, err := getProviderFileName("aws"); err != nil || got != want {
+		t.Fatalf("got %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestResolveProviderPackage(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TF_DATA_DIR", ".terraform")
+	install := func(namespace, version, file string) string {
+		return writeProviderBinary(t, filepath.Join(".terraform", "providers", "registry.terraform.io", namespace, "datadog", version, runtime.GOOS+"_"+runtime.GOARCH), file)
+	}
+	want := install("datadog", "1.10.0", "terraform-provider-datadog_v1.10.0_x5")
+	install("z-other", "9.0.0", "terraform-provider-datadog_v9.0.0")
+	install("datadog", "1.10.0", "terraform-provider-datadog-extra_v1.10.0")
+	install("datadog", "1.10.0", "terraform-provider-datadog_v1.10.0.zip")
+	check := func() {
+		t.Helper()
+		if got, err := getProviderFileName("datadog"); err != nil || got != want {
+			t.Errorf("selected %q (%v), want %q", got, err, want)
+		}
+	}
+	check()
+	install("datadog", "1.9.0", "terraform-provider-datadog_v1.9.0")
+	if _, err := getProviderFileName("datadog"); err == nil || !strings.Contains(err.Error(), "multiple") {
+		t.Errorf("ambiguous installations: %v", err)
+	}
+	lock := func(version string) {
+		t.Helper()
+		if err := os.WriteFile(".terraform.lock.hcl", []byte(`provider "registry.terraform.io/DataDog/datadog" { version = "`+version+`" }`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lock("1.10.0")
+	check()
+	if got := GetProviderVersion("datadog"); got != "~> 1.10.0" {
+		t.Errorf("version = %q", got)
+	}
+	lock("2.0.0")
+	if got, err := getProviderFileName("datadog"); err == nil || got != "" {
+		t.Fatalf("missing locked package fell back to %q (%v)", got, err)
+	}
+}

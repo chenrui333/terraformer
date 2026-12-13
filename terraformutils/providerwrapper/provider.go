@@ -10,9 +10,6 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"runtime"
-	"strings"
 	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
@@ -450,75 +447,4 @@ func (p *ProviderWrapper) configureProvider() error {
 		return configureResp.Diagnostics.Err()
 	}
 	return nil
-}
-
-func getProviderFileName(providerName string) (string, error) {
-	defaultDataDir := os.Getenv("TF_DATA_DIR")
-	if defaultDataDir == "" {
-		defaultDataDir = DefaultDataDir
-	}
-	registryDirs := []string{
-		filepath.Join(defaultDataDir, "providers", "registry.terraform.io"),
-		filepath.Join(os.Getenv("HOME"), ".terraform.d", "plugins", "registry.terraform.io"),
-	}
-
-	var lastErr error
-	for _, registryDir := range registryDirs {
-		providerFilePath, err := getProviderFileNameFromRegistryDir(registryDir, providerName)
-		if err != nil {
-			lastErr = errors.Join(lastErr, fmt.Errorf("search provider registry dir %q: %w", registryDir, err))
-			continue
-		}
-		if providerFilePath != "" {
-			return providerFilePath, nil
-		}
-	}
-	return "", errors.Join(lastErr, fmt.Errorf("provider %q not found in Terraform registry dirs: %s", providerName, strings.Join(registryDirs, ", ")))
-}
-
-func getProviderFileNameFromRegistryDir(registryDir, providerName string) (string, error) {
-	providerDirs, err := os.ReadDir(registryDir)
-	if err != nil {
-		return "", err
-	}
-	providerFilePath := ""
-	for _, providerDir := range providerDirs {
-		pluginPath := filepath.Join(registryDir, providerDir.Name(), providerName)
-		dirs, err := os.ReadDir(pluginPath)
-		if err != nil {
-			continue
-		}
-		for _, versionDir := range dirs {
-			if !versionDir.IsDir() {
-				continue
-			}
-			fullPluginPath := filepath.Join(pluginPath, versionDir.Name(), runtime.GOOS+"_"+runtime.GOARCH)
-			files, err := os.ReadDir(fullPluginPath)
-			if err == nil {
-				for _, file := range files {
-					if strings.HasPrefix(file.Name(), "terraform-provider-"+providerName) {
-						providerFilePath = filepath.Join(fullPluginPath, file.Name())
-					}
-				}
-			}
-		}
-	}
-	return providerFilePath, nil
-}
-
-func GetProviderVersion(providerName string) string {
-	providerFilePath, err := getProviderFileName(providerName)
-	if err != nil {
-		log.Println("Can't find provider file path. Ensure that you are following https://www.terraform.io/docs/configuration/providers.html#third-party-plugins.")
-		return ""
-	}
-	t := strings.Split(providerFilePath, string(os.PathSeparator))
-	providerFileName := t[len(t)-1]
-	providerFileNameParts := strings.Split(providerFileName, "_")
-	if len(providerFileNameParts) < 2 {
-		log.Println("Can't find provider version. Ensure that you are following https://www.terraform.io/docs/configuration/providers.html#plugin-names-and-versions.")
-		return ""
-	}
-	providerVersion := providerFileNameParts[1]
-	return "~> " + strings.TrimPrefix(providerVersion, "v")
 }
