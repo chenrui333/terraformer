@@ -5,9 +5,11 @@ package providerproto
 
 import (
 	"context"
+	"errors"
 	"net"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
@@ -44,6 +46,80 @@ func TestRefreshBatchCancellation(t *testing.T) {
 			}
 			if source != "plugin" && pluginCtx.Err() != nil {
 				t.Fatal("batch cleanup terminated the owning provider")
+			}
+		})
+	}
+}
+
+type startupClient struct {
+	providerClient
+	schema      GetProviderSchemaResponse
+	stallSchema bool
+	configured  bool
+}
+
+func (c *startupClient) GetProviderSchema(ctx context.Context) (GetProviderSchemaResponse, bool) {
+	if c.stallSchema {
+		if _, ok := ctx.Deadline(); !ok {
+			return GetProviderSchemaResponse{Diagnostics: diagnosticsFromError(errors.New("unbounded schema RPC"))}, false
+		}
+		<-ctx.Done()
+		return GetProviderSchemaResponse{Diagnostics: diagnosticsFromError(ctx.Err())}, false
+	}
+	return c.schema, true
+}
+
+func (c *startupClient) ConfigureProvider(ctx context.Context, _ ConfigureProviderRequest, _ GetProviderSchemaResponse) ConfigureProviderResponse {
+	c.configured = true
+	if _, ok := ctx.Deadline(); !ok {
+		return ConfigureProviderResponse{Diagnostics: diagnosticsFromError(errors.New("unbounded configuration RPC"))}
+	}
+	<-ctx.Done()
+	return ConfigureProviderResponse{Diagnostics: diagnosticsFromError(ctx.Err())}
+}
+
+func TestBoundedStartup(t *testing.T) {
+	for _, stage := range []string{"schema", "configuration"} {
+		t.Run(stage, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				client := &startupClient{stallSchema: stage == "schema"}
+				provider := &GRPCProvider{client: client, ctx: t.Context()}
+				resp := provider.ConfigureProvider(ConfigureProviderRequest{})
+				if !errors.Is(resp.Diagnostics.Err(), context.DeadlineExceeded) || client.configured != (stage == "configuration") {
+					t.Fatalf("configured = %v, startup error = %v", client.configured, resp.Diagnostics.Err())
+				}
+			})
+		})
+	}
+}
+
+func TestSchemaErrorStopsConfiguration(t *testing.T) {
+	client := &startupClient{schema: GetProviderSchemaResponse{
+		Diagnostics: Diagnostics{{Severity: DiagnosticError, Summary: "schema failed"}},
+	}}
+	provider := &GRPCProvider{client: client, ctx: t.Context()}
+	if err := provider.ConfigureProvider(ConfigureProviderRequest{}).Diagnostics.Err(); err == nil || err.Error() != "schema failed" {
+		t.Fatalf("lost schema error: %v", err)
+	}
+}
+
+func TestMalformedSchemaIsDiagnostic(t *testing.T) {
+	for _, version := range []string{"5", "6"} {
+		t.Run(version, func(t *testing.T) {
+			server := grpc.NewServer()
+			var client providerClient
+			if version == "5" {
+				tfplugin5.RegisterProviderServer(server, &largeSchemaProvider5{malformed: true})
+				conn := ServeBufConn(t, server, bufconn.Listen(1<<16))
+				client = provider5Client{client: tfplugin5.NewProviderClient(conn)}
+			} else {
+				tfplugin6.RegisterProviderServer(server, &largeSchemaProvider6{malformed: true})
+				conn := ServeBufConn(t, server, bufconn.Listen(1<<16))
+				client = provider6Client{client: tfplugin6.NewProviderClient(conn)}
+			}
+			provider := &GRPCProvider{client: client, ctx: t.Context()}
+			if err := provider.GetProviderSchema().Diagnostics.Err(); err == nil || !strings.Contains(err.Error(), "bad_field") {
+				t.Fatalf("missing schema type diagnostic: %v", err)
 			}
 		})
 	}
@@ -90,7 +166,7 @@ func TestGetProviderSchemaAllowsLargeResponses(t *testing.T) {
 }
 
 // ServeBufConn connects protocol and wrapper tests to an in-memory provider.
-func ServeBufConn(t *testing.T, server *grpc.Server, listener *bufconn.Listener) *grpc.ClientConn {
+func ServeBufConn(t testing.TB, server *grpc.Server, listener *bufconn.Listener) *grpc.ClientConn {
 	t.Helper()
 	t.Cleanup(server.Stop)
 	t.Cleanup(func() {
@@ -192,26 +268,30 @@ type largeSchemaProvider5 struct {
 	tfplugin5.UnimplementedProviderServer
 
 	description string
+	malformed   bool
 }
 
 func (p *largeSchemaProvider5) GetSchema(context.Context, *tfplugin5.GetProviderSchema_Request) (*tfplugin5.GetProviderSchema_Response, error) {
-	return &tfplugin5.GetProviderSchema_Response{
-		Provider: &tfplugin5.Schema{
-			Block: &tfplugin5.Schema_Block{Description: p.description},
-		},
-	}, nil
+	block := &tfplugin5.Schema_Block{Description: p.description}
+	if p.malformed {
+		block.Attributes = []*tfplugin5.Schema_Attribute{{Name: "bad_field", Type: []byte("!")}}
+	}
+	return &tfplugin5.GetProviderSchema_Response{Provider: &tfplugin5.Schema{Block: block}}, nil
 }
 
 type largeSchemaProvider6 struct {
 	tfplugin6.UnimplementedProviderServer
 
 	description string
+	malformed   bool
 }
 
 func (p *largeSchemaProvider6) GetProviderSchema(context.Context, *tfplugin6.GetProviderSchema_Request) (*tfplugin6.GetProviderSchema_Response, error) {
-	return &tfplugin6.GetProviderSchema_Response{
-		Provider: &tfplugin6.Schema{
-			Block: &tfplugin6.Schema_Block{Description: p.description},
-		},
-	}, nil
+	block := &tfplugin6.Schema_Block{Description: p.description}
+	if p.malformed {
+		block.Attributes = []*tfplugin6.Schema_Attribute{{Name: "parent", NestedType: &tfplugin6.Schema_Object{
+			Attributes: []*tfplugin6.Schema_Attribute{{Name: "bad_field", Type: []byte("!")}},
+		}}}
+	}
+	return &tfplugin6.GetProviderSchema_Response{Provider: &tfplugin6.Schema{Block: block}}, nil
 }

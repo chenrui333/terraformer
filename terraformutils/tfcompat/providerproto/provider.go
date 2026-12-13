@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/rpc"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
@@ -64,9 +65,15 @@ func (p *GRPCProviderPlugin) GRPCServer(*plugin.GRPCBroker, *grpc.Server) error 
 }
 
 type GRPCProvider struct {
-	client providerClient
-	ctx    context.Context
-	schema *GetProviderSchemaResponse
+	client   providerClient
+	ctx      context.Context
+	schemaMu sync.Mutex
+	schema   *GetProviderSchemaResponse
+}
+
+// Context ends when either this refresh batch or the plugin exits.
+func (p *GRPCProvider) Context() context.Context {
+	return p.ctx
 }
 
 type providerClient interface {
@@ -177,20 +184,32 @@ func (d Diagnostics) Err() error {
 // ForRefresh scopes an already configured client to one worker batch. Keep
 // plugin shutdown cancellation as well as command interrupt cancellation.
 func (p *GRPCProvider) ForRefresh(ctx context.Context) (*GRPCProvider, func()) {
-	child, cancel := context.WithCancel(p.ctx)
-	stop := context.AfterFunc(ctx, cancel)
-	return &GRPCProvider{client: p.client, ctx: child, schema: p.schema}, func() {
+	child, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(p.ctx, cancel)
+	if p.ctx.Err() != nil {
+		cancel()
+	}
+	p.schemaMu.Lock()
+	schema := p.schema
+	p.schemaMu.Unlock()
+	return &GRPCProvider{client: p.client, ctx: child, schema: schema}, func() {
 		stop()
 		cancel()
 	}
 }
 
+const providerRPCTimeout = 5 * time.Minute
+
 func (p *GRPCProvider) GetProviderSchema() GetProviderSchemaResponse {
+	p.schemaMu.Lock()
+	defer p.schemaMu.Unlock()
 	if p.schema != nil {
 		return *p.schema
 	}
 
-	resp, cache := p.client.GetProviderSchema(p.ctx)
+	ctx, cancel := context.WithTimeout(p.ctx, providerRPCTimeout)
+	defer cancel()
+	resp, cache := p.client.GetProviderSchema(ctx)
 	if cache {
 		p.schema = &resp
 	}
@@ -199,11 +218,19 @@ func (p *GRPCProvider) GetProviderSchema() GetProviderSchemaResponse {
 
 func (p *GRPCProvider) ConfigureProvider(r ConfigureProviderRequest) ConfigureProviderResponse {
 	schema := p.GetProviderSchema()
-	return p.client.ConfigureProvider(p.ctx, r, schema)
+	if schema.Diagnostics.HasErrors() {
+		return ConfigureProviderResponse{Diagnostics: schema.Diagnostics}
+	}
+	ctx, cancel := context.WithTimeout(p.ctx, providerRPCTimeout)
+	defer cancel()
+	return p.client.ConfigureProvider(ctx, r, schema)
 }
 
 func (p *GRPCProvider) ReadResource(r ReadResourceRequest) ReadResourceResponse {
 	schema := p.GetProviderSchema()
+	if schema.Diagnostics.HasErrors() {
+		return ReadResourceResponse{Diagnostics: schema.Diagnostics}
+	}
 	ctx := p.ctx
 	if r.Timeout > 0 {
 		var cancel context.CancelFunc
@@ -215,7 +242,10 @@ func (p *GRPCProvider) ReadResource(r ReadResourceRequest) ReadResourceResponse 
 
 func (p *GRPCProvider) ImportResourceState(r ImportResourceStateRequest) ImportResourceStateResponse {
 	schema := p.GetProviderSchema()
-	ctx, cancel := context.WithTimeout(p.ctx, 5*time.Minute)
+	if schema.Diagnostics.HasErrors() {
+		return ImportResourceStateResponse{Diagnostics: schema.Diagnostics}
+	}
+	ctx, cancel := context.WithTimeout(p.ctx, providerRPCTimeout)
 	defer cancel()
 	return p.client.ImportResourceState(ctx, r, schema)
 }
@@ -235,17 +265,19 @@ func (p provider5Client) GetProviderSchema(ctx context.Context) (GetProviderSche
 		}, false
 	}
 	resp := GetProviderSchemaResponse{
-		Provider:      protoToProviderSchema(protoResp.Provider),
-		ProviderMeta:  protoToOptionalProviderSchema(protoResp.ProviderMeta),
-		ResourceTypes: map[string]configschema.Schema{},
-		DataSources:   map[string]configschema.Schema{},
+		ResourceTypes: make(map[string]configschema.Schema, len(protoResp.ResourceSchemas)),
+		DataSources:   make(map[string]configschema.Schema, len(protoResp.DataSourceSchemas)),
 		Diagnostics:   diagnosticsFromProto(protoResp.Diagnostics),
 	}
+	resp.Provider = resp.protoToProviderSchema(protoResp.Provider)
+	if protoResp.ProviderMeta != nil {
+		resp.ProviderMeta = resp.protoToProviderSchema(protoResp.ProviderMeta)
+	}
 	for name, schema := range protoResp.ResourceSchemas {
-		resp.ResourceTypes[name] = protoToProviderSchema(schema)
+		resp.ResourceTypes[name] = resp.protoToProviderSchema(schema)
 	}
 	for name, schema := range protoResp.DataSourceSchemas {
-		resp.DataSources[name] = protoToProviderSchema(schema)
+		resp.DataSources[name] = resp.protoToProviderSchema(schema)
 	}
 	return resp, true
 }
@@ -364,28 +396,34 @@ func decodeDynamicValue(v *tfplugin5.DynamicValue, ty cty.Type) (res cty.Value, 
 	return res, err
 }
 
-func protoToProviderSchema(s *tfplugin5.Schema) configschema.Schema {
+func (r *GetProviderSchemaResponse) attributeType(name string, raw []byte) cty.Type {
+	ty, err := ctyjson.UnmarshalType(raw)
+	if err != nil {
+		r.Diagnostics = append(r.Diagnostics, Diagnostic{
+			Severity: DiagnosticError,
+			Summary:  fmt.Sprintf("invalid provider schema type for attribute %q", name),
+			Detail:   err.Error(),
+		})
+		return cty.NilType
+	}
+	return ty
+}
+
+func (r *GetProviderSchemaResponse) protoToProviderSchema(s *tfplugin5.Schema) configschema.Schema {
 	if s == nil {
 		return emptySchema()
 	}
 	return configschema.Schema{
 		Version: s.Version,
-		Block:   protoToConfigSchema(s.Block),
+		Block:   r.protoToConfigSchema(s.Block),
 	}
-}
-
-func protoToOptionalProviderSchema(s *tfplugin5.Schema) configschema.Schema {
-	if s == nil {
-		return configschema.Schema{}
-	}
-	return protoToProviderSchema(s)
 }
 
 func emptySchema() configschema.Schema {
 	return configschema.Schema{Block: configschema.EmptyBlock()}
 }
 
-func protoToConfigSchema(b *tfplugin5.Schema_Block) *configschema.Block {
+func (r *GetProviderSchemaResponse) protoToConfigSchema(b *tfplugin5.Schema_Block) *configschema.Block {
 	if b == nil {
 		return configschema.EmptyBlock()
 	}
@@ -409,21 +447,17 @@ func protoToConfigSchema(b *tfplugin5.Schema_Block) *configschema.Block {
 		if len(a.Type) == 0 {
 			attr.Type = cty.DynamicPseudoType
 		} else {
-			attrType, err := ctyjson.UnmarshalType(a.Type)
-			if err != nil {
-				panic(err)
-			}
-			attr.Type = attrType
+			attr.Type = r.attributeType(a.Name, a.Type)
 		}
 		block.Attributes[a.Name] = attr
 	}
 	for _, nested := range b.BlockTypes {
-		block.BlockTypes[nested.TypeName] = protoToNestedBlock(nested)
+		block.BlockTypes[nested.TypeName] = r.protoToNestedBlock(nested)
 	}
 	return block
 }
 
-func protoToNestedBlock(b *tfplugin5.Schema_NestedBlock) *configschema.NestedBlock {
+func (r *GetProviderSchemaResponse) protoToNestedBlock(b *tfplugin5.Schema_NestedBlock) *configschema.NestedBlock {
 	if b == nil {
 		return &configschema.NestedBlock{Block: *configschema.EmptyBlock()}
 	}
@@ -432,7 +466,7 @@ func protoToNestedBlock(b *tfplugin5.Schema_NestedBlock) *configschema.NestedBlo
 		MinItems: int(b.MinItems),
 		MaxItems: int(b.MaxItems),
 	}
-	nested.Block = *protoToConfigSchema(b.Block)
+	nested.Block = *r.protoToConfigSchema(b.Block)
 	return nested
 }
 

@@ -153,7 +153,7 @@ func HCL2ValueFromFlatmap(m map[string]string, ty cty.Type) (cty.Value, error) {
 		panic(fmt.Sprintf("HCL2ValueFromFlatmap called on %#v", ty))
 	}
 
-	return hcl2ValueFromFlatmapObject(m, "", ty.AttributeTypes())
+	return hcl2ValueFromFlatmapObject(m, "", ty.AttributeTypes(), "")
 }
 
 func hcl2ValueFromFlatmapValue(m map[string]string, key string, ty cty.Type) (cty.Value, error) {
@@ -161,9 +161,13 @@ func hcl2ValueFromFlatmapValue(m map[string]string, key string, ty cty.Type) (ct
 	var err error
 	switch {
 	case ty.IsPrimitiveType():
-		val, err = hcl2ValueFromFlatmapPrimitive(m, key, ty)
+		raw, exists := m[key]
+		if !exists {
+			return cty.NullVal(ty), nil
+		}
+		val, err = hcl2ValueFromFlatmapPrimitive(raw, key, ty)
 	case ty.IsObjectType():
-		val, err = hcl2ValueFromFlatmapObject(m, key+".", ty.AttributeTypes())
+		val, err = hcl2ValueFromFlatmapObject(m, key+".", ty.AttributeTypes(), "")
 	case ty.IsTupleType():
 		val, err = hcl2ValueFromFlatmapTuple(m, key+".", ty.TupleElementTypes())
 	case ty.IsMapType():
@@ -182,11 +186,7 @@ func hcl2ValueFromFlatmapValue(m map[string]string, key string, ty cty.Type) (ct
 	return val, nil
 }
 
-func hcl2ValueFromFlatmapPrimitive(m map[string]string, key string, ty cty.Type) (cty.Value, error) {
-	rawVal, exists := m[key]
-	if !exists {
-		return cty.NullVal(ty), nil
-	}
+func hcl2ValueFromFlatmapPrimitive(rawVal, key string, ty cty.Type) (cty.Value, error) {
 	if rawVal == UnknownVariableValue {
 		return cty.UnknownVal(ty), nil
 	}
@@ -203,10 +203,16 @@ func hcl2ValueFromFlatmapPrimitive(m map[string]string, key string, ty cty.Type)
 	return val, nil
 }
 
-func hcl2ValueFromFlatmapObject(m map[string]string, prefix string, atys map[string]cty.Type) (cty.Value, error) {
-	vals := make(map[string]cty.Value)
+func hcl2ValueFromFlatmapObject(m map[string]string, prefix string, atys map[string]cty.Type, priorID string) (cty.Value, error) {
+	vals := make(map[string]cty.Value, len(atys))
 	for name, aty := range atys {
-		val, err := hcl2ValueFromFlatmapValue(m, prefix+name, aty)
+		var val cty.Value
+		var err error
+		if priorID != "" && name == "id" && aty.IsPrimitiveType() {
+			val, err = hcl2ValueFromFlatmapPrimitive(priorID, name, aty)
+		} else {
+			val, err = hcl2ValueFromFlatmapValue(m, prefix+name, aty)
+		}
 		if err != nil {
 			return cty.DynamicVal, err
 		}
@@ -512,6 +518,12 @@ func hcl2ValueFromFlatmapList(m map[string]string, prefix string, ty cty.Type) (
 		return cty.DynamicVal, fmt.Errorf("invalid count value for %q in state: %w", prefix, err)
 	}
 
+	// Null elements have no flatmap entry. Allow sparse lists, but don't let
+	// a corrupt count alone drive an arbitrarily large allocation.
+	const maxUnrepresentedItems = 1 << 16
+	if count < 0 || count-len(m) > maxUnrepresentedItems {
+		return cty.DynamicVal, fmt.Errorf("invalid list count for %q in state: %d", prefix, count)
+	}
 	ety := ty.ElementType()
 	if count == 0 {
 		return cty.ListValEmpty(ety), nil

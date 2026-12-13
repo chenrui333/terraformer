@@ -20,6 +20,7 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/typedjson"
 
 	"github.com/zclconf/go-cty/cty"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -33,16 +34,16 @@ const DefaultDataDir = ".terraform"
 const kubernetesManifestResourceType = "kubernetes_manifest"
 
 type ProviderWrapper struct {
-	ctx          context.Context
-	Provider     *providerproto.GRPCProvider
-	client       *plugin.Client
-	rpcClient    plugin.ClientProtocol
-	providerName string
-	config       cty.Value
-	schema       *providerproto.GetProviderSchemaResponse
-	retryCount   int
-	retrySleepMs int
-	verbose      bool
+	ctx           context.Context
+	cancelRefresh func()
+	Provider      *providerproto.GRPCProvider
+	client        *plugin.Client
+	providerName  string
+	config        cty.Value
+	schema        *providerproto.GetProviderSchemaResponse
+	retryCount    int
+	retrySleepMs  int
+	verbose       bool
 }
 
 func NewProviderWrapper(providerName string, providerConfig cty.Value, verbose bool, options ...map[string]int) (*ProviderWrapper, error) {
@@ -76,11 +77,13 @@ func (p *ProviderWrapper) Kill() {
 }
 
 func (p *ProviderWrapper) GetSchema() *providerproto.GetProviderSchemaResponse {
-	if p.schema == nil {
-		r := p.Provider.GetProviderSchema()
-		p.schema = &r
+	if p.schema != nil {
+		return p.schema
 	}
-	return p.schema
+	// Only configuration publishes a snapshot on the wrapper. The protocol
+	// client synchronizes cold lookups, including concurrent refreshes.
+	r := p.Provider.GetProviderSchema()
+	return &r
 }
 
 func (p *ProviderWrapper) GetReadOnlyAttributes(resourceTypes map[string]struct{}) (map[string][]string, error) {
@@ -156,9 +159,17 @@ func (p *ProviderWrapper) readObjBlocks(block map[string]*configschema.NestedBlo
 func (p *ProviderWrapper) ForRefresh(ctx context.Context) (*ProviderWrapper, func()) {
 	client, finish := p.Provider.ForRefresh(ctx)
 	return &ProviderWrapper{
-		Provider: client, schema: p.GetSchema(), ctx: ctx,
+		Provider: client, schema: p.schema, ctx: client.Context(), cancelRefresh: finish,
 		retryCount: p.retryCount, retrySleepMs: p.retrySleepMs, verbose: p.verbose,
 	}, finish
+}
+
+// CancelRefresh interrupts sibling RPCs and retries after a session failure.
+// It never cancels or kills the owning plugin.
+func (p *ProviderWrapper) CancelRefresh() {
+	if p.cancelRefresh != nil {
+		p.cancelRefresh()
+	}
 }
 
 // Wait paces slow reads and retries until the refresh batch is canceled.
@@ -167,12 +178,14 @@ func (p *ProviderWrapper) Wait(delay time.Duration) error {
 		time.Sleep(delay)
 		return nil
 	}
+	if delay <= 0 || p.ctx.Err() != nil {
+		return p.ctx.Err()
+	}
 	select {
 	case <-p.ctx.Done():
-		return p.ctx.Err()
 	case <-time.After(delay):
-		return nil
 	}
+	return p.ctx.Err()
 }
 
 func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.InstanceState) (*tfcompat.InstanceState, error) {
@@ -219,6 +232,9 @@ func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.I
 	next := tfcompat.NewInstanceStateShimmedFromValue(value, int(resourceSchema.Version))
 	preserveKubernetesManifestID(info.Type, next, state)
 	preservePriorStateID(next, state)
+	if next.ID == "" {
+		return nil, fmt.Errorf("refresh %s: provider read returned no resource ID", info.Type)
+	}
 	if imported {
 		populateKubernetesManifestFromObject(info.Type, next)
 	}
@@ -226,6 +242,9 @@ func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.I
 }
 
 func terminalReadError(err error) bool {
+	if errors.Is(err, context.Canceled) {
+		return true
+	}
 	switch status.Code(err) {
 	case codes.Unauthenticated, codes.PermissionDenied, codes.Canceled:
 		return true
@@ -239,6 +258,9 @@ func (p *ProviderWrapper) readPriorState(resourceType string, read func() provid
 	attempts := max(1, p.retryCount)
 	delay := time.Duration(max(0, p.retrySleepMs)) * time.Millisecond
 	for attempt := 1; ; attempt++ {
+		if p.ctx != nil && p.ctx.Err() != nil {
+			return cty.NilVal, p.ctx.Err()
+		}
 		resp := read()
 		value, err := checkedRead(resp)
 		if err == nil || terminalReadError(err) {
@@ -375,6 +397,12 @@ func manifestHasValue(value interface{}) bool {
 	}
 }
 
+// go-plugin waits for Shutdown before starting its process-exit timer.
+// Bound the RPC itself if the plugin is no longer responding.
+const pluginServiceConfig = `{
+	"methodConfig":[{"name":[{"service":"plugin.GRPCController","method":"Shutdown"}],"timeout":"2s"}]
+}`
+
 func (p *ProviderWrapper) initProvider(verbose bool) error {
 	providerFilePath, err := getProviderFileName(p.providerName)
 	if err != nil {
@@ -394,16 +422,16 @@ func (p *ProviderWrapper) initProvider(verbose bool) error {
 			Cmd:              exec.Command(providerFilePath),
 			HandshakeConfig:  providerproto.Handshake,
 			VersionedPlugins: providerproto.VersionedPlugins,
-			Managed:          true,
 			Logger:           logger,
 			AllowedProtocols: []plugin.Protocol{plugin.ProtocolGRPC},
 			AutoMTLS:         true,
+			GRPCDialOptions:  []grpc.DialOption{grpc.WithDefaultServiceConfig(pluginServiceConfig)},
 		})
-	p.rpcClient, err = p.client.Client()
+	rpcClient, err := p.client.Client()
 	if err != nil {
 		return err
 	}
-	raw, err := p.rpcClient.Dispense(providerproto.ProviderPluginName)
+	raw, err := rpcClient.Dispense(providerproto.ProviderPluginName)
 	if err != nil {
 		return err
 	}
@@ -431,13 +459,16 @@ func (p *ProviderWrapper) Restart() error {
 	}
 	p.Provider = replacement.Provider
 	p.client = replacement.client
-	p.rpcClient = replacement.rpcClient
 	p.schema = replacement.schema
 	return nil
 }
 
 func (p *ProviderWrapper) configureProvider() error {
-	config, err := p.GetSchema().Provider.Block.CoerceValue(p.config)
+	p.schema = p.GetSchema()
+	if err := p.schema.Diagnostics.Err(); err != nil {
+		return fmt.Errorf("get provider schema: %w", err)
+	}
+	config, err := p.schema.Provider.Block.CoerceValue(p.config)
 	if err != nil {
 		return err
 	}

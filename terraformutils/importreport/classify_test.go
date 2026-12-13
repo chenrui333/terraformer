@@ -4,7 +4,11 @@ package importreport
 
 import (
 	"errors"
+	"fmt"
 	"testing"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func TestClassifyError(t *testing.T) {
@@ -14,6 +18,9 @@ func TestClassifyError(t *testing.T) {
 		want ErrorCategory
 	}{
 		{"nil error", nil, CategoryUnknown},
+		{"gRPC auth", fmt.Errorf("read: %w", status.Error(codes.Unauthenticated, "login required")), CategoryAuth},
+		{"gRPC import auth after read failure", errors.Join(status.Error(codes.InvalidArgument, "seed"), status.Error(codes.Unauthenticated, "login required")), CategoryAuth},
+		{"gRPC resource permission", status.Error(codes.PermissionDenied, "missing access"), CategoryAPI},
 		{"SSO expired", errors.New("failed to refresh cached credentials, the SSO session has expired or is invalid"), CategoryAuth},
 		{"no valid creds", errors.New("No valid credential sources found"), CategoryAuth},
 		{"expired token", errors.New("ExpiredToken: token has expired"), CategoryAuth},

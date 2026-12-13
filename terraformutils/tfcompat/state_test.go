@@ -91,6 +91,40 @@ func TestNewInstanceStateShimmedFromValue(t *testing.T) {
 	}
 }
 
+func FuzzInstanceStateRoundTrip(f *testing.F) {
+	f.Add("discovery", "team.scope", "", false, int64(9007199254740993))
+	f.Add("existing", "", "a.b", true, int64(-42))
+	f.Add("", "nested.key", "x", true, int64(0))
+	f.Fuzz(func(t *testing.T, id, key, label string, enabled bool, size int64) {
+		// Flatmap reserves a sentinel for unknown strings.
+		if id == UnknownVariableValue || label == UnknownVariableValue {
+			t.Skip()
+		}
+		input := cty.ObjectVal(map[string]cty.Value{
+			"id":      cty.StringVal("existing"),
+			"enabled": cty.BoolVal(enabled),
+			"size":    cty.NumberIntVal(size),
+			"labels":  cty.MapVal(map[string]cty.Value{key: cty.ListVal([]cty.Value{cty.StringVal(label)})}),
+		})
+		state := NewInstanceStateShimmedFromValue(input, 1)
+		state.ID = id
+		got, err := state.AttrsAsObjectValue(input.Type())
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := input.AsValueMap()
+		if id != "" {
+			want["id"] = cty.StringVal(id)
+		}
+		if !got.RawEquals(cty.ObjectVal(want)) {
+			t.Fatalf("round trip changed the seed: %#v", got)
+		}
+		if state.Attributes["id"] != "existing" || !state.HasCurrentTypedAttributes() {
+			t.Fatal("preparing the prior state mutated the discovery attributes")
+		}
+	})
+}
+
 func TestInstanceStateAttrsAsObjectValue(t *testing.T) {
 	t.Parallel()
 
