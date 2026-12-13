@@ -458,8 +458,8 @@ require (
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cdb v1.3.225
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cdn v1.3.173
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cfs v1.3.224
-	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/clb v1.3.230
-	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.230
+	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/clb v1.3.231
+	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.231
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm v1.3.230
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/dnspod v1.3.230
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/gaap v1.3.34
