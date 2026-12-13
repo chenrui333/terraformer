@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"log"
+	"slices"
 	"strings"
 
 	github_terraforming "github.com/chenrui333/terraformer/providers/github"
@@ -25,13 +26,10 @@ func newCmdGithubImporter(options ImportOptions) *cobra.Command {
 		Short: "Import current state to Terraform configuration from GitHub",
 		Long:  "Import current state to Terraform configuration from GitHub",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			originalPathPattern := options.PathPattern
 			for _, organization := range owner {
 				provider := newGitHubProvider()
-				options.PathPattern = originalPathPattern
-				options.PathPattern = strings.ReplaceAll(options.PathPattern, "{provider}", "{provider}/"+organization)
 				log.Println(provider.GetName() + " importing organization " + organization)
-				err := Import(provider, options, []string{organization, token, baseURL})
+				err := Import(provider, githubImportOptions(options, organization), []string{organization, token, baseURL})
 				if err != nil {
 					return err
 				}
@@ -45,6 +43,18 @@ func newCmdGithubImporter(options ImportOptions) *cobra.Command {
 	cmd.PersistentFlags().StringSliceVarP(&owner, "owner", "", []string{}, "")
 	cmd.PersistentFlags().StringVarP(&baseURL, "base-url", "", "", "")
 	return cmd
+}
+
+func githubImportOptions(options ImportOptions, organization string) ImportOptions {
+	options.PathPattern = strings.ReplaceAll(options.PathPattern, "{provider}", "{provider}/"+organization)
+	if slices.Contains(options.Resources, "*") {
+		// The compatibility aggregate would rediscover the three individual services,
+		// including any the user excluded. Keep it available for explicit imports.
+		options.Resources = slices.DeleteFunc(providerServices(newGitHubProvider()), func(name string) bool {
+			return name == "organization"
+		})
+	}
+	return options
 }
 
 func newGitHubProvider() terraformutils.ProviderGenerator {

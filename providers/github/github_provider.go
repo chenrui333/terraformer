@@ -4,6 +4,7 @@ package github
 
 import (
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -117,6 +118,20 @@ func (p *GithubProvider) Init(args []string) error {
 
 func (p *GithubProvider) GetName() string {
 	return "github"
+}
+
+// ValidateImport rejects duplicate ownership after service exclusions are applied.
+func (*GithubProvider) ValidateImport(resources []string) error {
+	if !slices.Contains(resources, "organization") {
+		return nil
+	}
+	for _, service := range resources {
+		switch service {
+		case "members", "organization_blocks", "organization_projects":
+			return errors.Errorf("github: organization already includes %s; select organization or its individual services, not both", service)
+		}
+	}
+	return nil
 }
 
 func (p *GithubProvider) InitService(serviceName string, verbose bool) error {
