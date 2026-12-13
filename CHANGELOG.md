@@ -12,7 +12,7 @@ edit a saved plan's version to force a migration.
 * Import and replay now validate resource identities, provider sources and
   generated Terraform configuration before replacing output. Recovery can
   restore interrupted local and GCS batches.
-* Smaller downloads keep GCS support. The all-in-one binary still includes
+* Smaller binaries keep GCS support. The all-in-one binary still includes
   all 44 supported provider commands. See [installation](README.md#installation)
   for individual providers, custom subsets and local-state-only builds.
 * Faster resource matching, schema conversion and large HCL generation.
@@ -59,7 +59,7 @@ edit a saved plan's version to force a migration.
 * Keep credentials in the environment. Older plan files may contain plaintext
   tokens or passwords: rotate exposed credentials and securely retire obsolete
   copies. Keep new plans and state private too; resource data and filters can
-  still contain secrets. See [plan configuration](README.md) for replay settings.
+  still contain secrets. See [plan configuration](README.md#planning) for replay settings.
 * Go callers of the Okta adapter should use `Client()` with the v9 SDK instead
   of the v6 client or `ClientV6()`. This does not change CLI credentials.
 * `--report` now requires a **new** filename per command. This protects both

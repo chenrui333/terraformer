@@ -324,7 +324,7 @@ Links to download Terraform provider plugins:
     * Heroku provider >2.2.1 - [here](https://releases.hashicorp.com/terraform-provider-heroku/)
     * LaunchDarkly provider >=2.28.0 - [here](https://releases.hashicorp.com/terraform-provider-launchdarkly/)
     * Linode provider >1.8.0 - [here](https://releases.hashicorp.com/terraform-provider-linode/)
-    * [OpenStack: select a version matching the Cinder endpoint](docs/openstack.md)
+    * [OpenStack](docs/openstack.md): [3.x](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest) for Cinder v3; pin [1.54.1](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/1.54.1) for legacy v1/v2 volumes.
     * TencentCloud provider >1.50.0 - [here](https://releases.hashicorp.com/terraform-provider-tencentcloud/)
     * Vultr provider >=2.16.0 - [Vultr Terraform provider releases](https://github.com/vultr/terraform-provider-vultr/releases)
     * Yandex provider >0.42.0 - [here](https://releases.hashicorp.com/terraform-provider-yandex/)
