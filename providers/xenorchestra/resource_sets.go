@@ -2,6 +2,8 @@
 package xenorchestra
 
 import (
+	"log"
+
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/ddelnano/terraform-provider-xenorchestra/client"
 )
@@ -14,11 +16,13 @@ func (g ResourceSetGenerator) createResources(sets []client.ResourceSet) []terra
 	var resources []terraformutils.Resource
 	for _, set := range sets {
 		if set.Id == "" || set.Name == "" {
+			log.Printf("Skipping Xen Orchestra resource set %q: missing ID or name", set.Id)
 			continue
 		}
 		// The provider requires a limit block but drops zero totals on read.
 		limits := set.Limits
 		if limits.Cpus.Total == 0 && limits.Memory.Total == 0 && limits.Disk.Total == 0 {
+			log.Printf("Skipping Xen Orchestra resource set %q: no nonzero CPU, memory or disk limit", set.Id)
 			continue
 		}
 		resources = append(resources, terraformutils.NewSimpleResource(

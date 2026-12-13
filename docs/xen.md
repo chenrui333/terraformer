@@ -1,7 +1,20 @@
 ### Use with [Xen Orchestra](https://xen-orchestra.com/)
 
-Install [vatesfr/xenorchestra 0.42.0](https://registry.terraform.io/providers/vatesfr/xenorchestra/0.42.0/docs)
-in a clean working directory with `terraform init`. Use only one publisher and version there.
+In a clean working directory, create `versions.tf` for
+[vatesfr/xenorchestra 0.42.0](https://registry.terraform.io/providers/vatesfr/xenorchestra/0.42.0/docs):
+
+```hcl
+terraform {
+  required_providers {
+    xenorchestra = {
+      source  = "vatesfr/xenorchestra"
+      version = "0.42.0"
+    }
+  }
+}
+```
+
+Run `terraform init` there. Use only one publisher and version in this directory.
 Set `XOA_URL` to the server origin (for example, `wss://xo.example.com`).
 Supply `XOA_USER` and `XOA_PASSWORD` through the environment, not shell history.
 Unset `XOA_TOKEN`: discovery supports only password authentication and must use
