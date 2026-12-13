@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2/hclsyntax"
@@ -182,7 +183,12 @@ func PrintFile(path string, data []byte) error {
 		return err
 	}
 	_, err = f.Write(data)
-	return errors.Join(err, f.Sync(), f.Close())
+	// Unix syncs staged files just before publishing the journal. On Windows
+	// FlushFileBuffers requires the writable handle we already have here.
+	if runtime.GOOS == "windows" {
+		err = errors.Join(err, f.Sync())
+	}
+	return errors.Join(err, f.Close())
 }
 
 func GetFileExtension(outputFormat string) string {

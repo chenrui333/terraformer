@@ -15,6 +15,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -131,7 +132,12 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 			return fmt.Errorf("preparing %s: %w", g.Path, err)
 		}
 	}
-	if bucket != nil {
+	if bucket == nil {
+		unchanged, err := unchangedLocal(ctx, transactions)
+		if err != nil || unchanged {
+			return err
+		}
+	} else {
 		client, err = bucket.prepare(ctx, transactions)
 		if err != nil {
 			return err
@@ -161,6 +167,35 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 	err = transactions[0].decide(committedFile)
 	committed = transactions[0].phase == committedFile
 	return err
+}
+
+// Only skip an entire local batch. The manifest digest covers ownership and
+// counts too, but it does not prove the live files still match their hashes.
+func unchangedLocal(ctx context.Context, transactions []*transaction) (bool, error) {
+	for _, tx := range transactions {
+		if !maps.Equal(tx.Old.Files, tx.Next.Files) {
+			return false, nil
+		}
+	}
+	for _, tx := range transactions {
+		for name, hash := range tx.Next.Files {
+			if err := ctx.Err(); err != nil {
+				return false, err
+			}
+			info, err := tx.root.Lstat(name)
+			if err != nil {
+				return false, err
+			}
+			// Windows exposes the read-only flag rather than POSIX permission bits.
+			if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+				return false, nil // republish to restore private permissions
+			}
+			if err := tx.verify(name, hash); err != nil {
+				return false, err
+			}
+		}
+	}
+	return true, ctx.Err()
 }
 
 func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
@@ -233,17 +268,10 @@ func (tx *transaction) prepare(g Generation, remote bool) error {
 	}
 	tx.Next.Files[manifestName] = digest(data)
 
-	// A writer may still hold the old inode open after we replace it. Back up
-	// independent bytes, verifying the copy against the previous manifest.
 	if hasData(tx.Old.Files) || hasData(tx.Next.Files) {
 		if info, err := root.Lstat("data"); err == nil && !info.IsDir() {
 			return errors.New("unsafe output data directory")
 		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-	}
-	for name, hash := range tx.Old.Files {
-		if err := tx.copyBackup(name, hash); err != nil {
 			return err
 		}
 	}

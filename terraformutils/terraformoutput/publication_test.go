@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -52,6 +53,60 @@ func assertAbsent(t *testing.T, dir string, names ...string) {
 	}
 }
 
+func TestPublicationUnchangedLocalBatch(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	batch := []Generation{testGeneration(a, "before"), testGeneration(b, "before")}
+	publish := func() {
+		t.Helper()
+		if err := Publish(t.Context(), batch, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	publish()
+	path := filepath.Join(a, stateName)
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publish()
+	if after, err := os.Stat(path); err != nil || !os.SameFile(before, after) {
+		t.Fatalf("unchanged replay replaced state: %v", err)
+	}
+	for _, dir := range []string{a, b} {
+		assertAbsent(t, dir, journal, committedFile, rolledBackFile)
+	}
+	batch[1] = testGeneration(b, "after")
+	publish()
+	assertAbsent(t, b, "before.tf")
+	if err := os.WriteFile(filepath.Join(b, "after.tf"), []byte("edited"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Publish(t.Context(), batch, nil); err == nil {
+		t.Fatal("unchanged manifest concealed a modified live file")
+	}
+}
+
+func TestPublicationMissingStagedFile(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	if err := Publish(t.Context(), []Generation{testGeneration(a, "before")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	defer captureFiles(t, a, "before.tf", stateName, manifestName)()
+	last := testGeneration(b, "last")
+	render := last.Render
+	last.Render = func(stage string) ([]byte, error) {
+		if err := os.Remove(filepath.Join(a, staged, stateName)); err != nil {
+			t.Fatal(err)
+		}
+		return render(stage)
+	}
+	if err := Publish(t.Context(), []Generation{testGeneration(a, "after"), last}, nil); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected missing state error, got %v", err)
+	}
+	assertAbsent(t, a, "after.tf", journal)
+	assertAbsent(t, b, "last.tf", journal)
+}
+
 func TestPublicationRollsBackEveryService(t *testing.T) {
 	for _, failedFile := range []string{"after.tf", stateName, manifestName} {
 		t.Run(failedFile, func(t *testing.T) {
@@ -62,19 +117,19 @@ func TestPublicationRollsBackEveryService(t *testing.T) {
 			for _, dir := range []string{a, b} {
 				defer captureFiles(t, dir, "before.tf", stateName, manifestName)()
 			}
-			// Remove a staged source after preflight so the second destination
-			// fails mid-commit, including after its obsolete file was retired.
+			// Corrupt a staged source after validation so sync succeeds but
+			// the second destination fails its mid-commit digest check.
 			last := testGeneration(t.TempDir(), "last")
 			render := last.Render
 			last.Render = func(stage string) ([]byte, error) {
-				if err := os.Remove(filepath.Join(b, staged, failedFile)); err != nil {
+				if err := os.WriteFile(filepath.Join(b, staged, failedFile), []byte("changed"), 0o600); err != nil {
 					t.Fatal(err)
 				}
 				return render(stage)
 			}
 			err := Publish(t.Context(), []Generation{testGeneration(a, "after"), testGeneration(b, "after"), last}, nil)
-			if !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("expected late missing-file error, got %v", err)
+			if err == nil || !strings.Contains(err.Error(), "refusing to replace modified file "+staged+failedFile) {
+				t.Fatalf("expected late digest error, got %v", err)
 			}
 			for _, dir := range []string{a, b, last.Path} {
 				assertAbsent(t, dir, "after.tf", "last.tf", journal)
