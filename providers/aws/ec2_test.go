@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package aws
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
+)
+
+type instancePages struct {
+	pages           int
+	selected, reads []string
+	err             error
+}
+
+func (p *instancePages) DescribeInstances(_ context.Context, in *ec2.DescribeInstancesInput, _ ...func(*ec2.Options)) (*ec2.DescribeInstancesOutput, error) {
+	p.pages++
+	for _, f := range in.Filters {
+		if aws.ToString(f.Name) == "instance-id" {
+			p.selected = f.Values
+		}
+	}
+	id := "i-1"
+	out := &ec2.DescribeInstancesOutput{}
+	if in.NextToken == nil {
+		out.NextToken = aws.String("next")
+	} else {
+		id = "i-2"
+	}
+	out.Reservations = []types.Reservation{{Instances: []types.Instance{{InstanceId: &id}}}}
+	return out, nil
+}
+
+func (p *instancePages) DescribeInstanceAttribute(_ context.Context, in *ec2.DescribeInstanceAttributeInput, _ ...func(*ec2.Options)) (*ec2.DescribeInstanceAttributeOutput, error) {
+	p.reads = append(p.reads, aws.ToString(in.InstanceId))
+	return &ec2.DescribeInstanceAttributeOutput{}, p.err
+}
+
+func TestEC2InstanceEnrichment(t *testing.T) {
+	var g Ec2Generator
+	if err := g.ParseFilters([]string{"aws_instance=i-1:i-2", "Name=id;Value=i-2", "vpc=vpc-1"}); err != nil {
+		t.Fatal(err)
+	}
+	p := &instancePages{}
+	if err := g.loadInstances(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	if p.pages != 2 || !slices.Equal(p.selected, []string{"i-2"}) || !slices.Equal(p.reads, p.selected) || len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != "i-2" {
+		t.Fatalf("unexpected instance selection: %+v", p)
+	}
+	g.Filter[0].AcceptableValues = []string{"i-1"}
+	p = &instancePages{}
+	if err := g.loadInstances(t.Context(), p); err != nil || p.pages != 0 {
+		t.Fatalf("disjoint filters made %d requests: %v", p.pages, err)
+	}
+	g.Filter = g.Filter[:1]
+	for i := 3; i <= 202; i++ {
+		g.Filter[0].AcceptableValues = append(g.Filter[0].AcceptableValues, fmt.Sprintf("i-%d", i))
+	}
+	if err := g.loadInstances(t.Context(), p); err != nil || p.selected != nil || !slices.Equal(p.reads, []string{"i-1"}) {
+		t.Fatalf("oversized filter: %+v, %v", p, err)
+	}
+	g = Ec2Generator{}
+	p = &instancePages{err: errors.New("access denied")}
+	if err := g.loadInstances(t.Context(), p); !errors.Is(err, p.err) || len(g.Resources) != 0 {
+		t.Fatalf("unexpected enrichment success: %v", err)
+	}
+}
