@@ -148,6 +148,52 @@ func TestReplayRetiresOnlyOwnedFiles(t *testing.T) {
 	}
 }
 
+type overlappingServicesProvider struct{ outputTestProvider }
+
+func (*overlappingServicesProvider) PostProcessImportResources(resources map[string][]terraformutils.Resource) map[string][]terraformutils.Resource {
+	delete(resources, "configmapdata")
+	return resources
+}
+
+func TestPublicationDistinguishesRemovedAndMissingServices(t *testing.T) {
+	for _, export := range []bool{false, true} {
+		provider, plan, _ := replayFixture(t)
+		p := &overlappingServicesProvider{*provider}
+		options := plan.Options
+		options.Plan = export
+		options.Resources = []string{"configmaps", "configmapdata"}
+		mapping := terraformutils.NewProvidersMapping(p)
+		mapping.AddServiceToProvider("configmaps").(*overlappingServicesProvider).Service = &terraformutils.Service{
+			Resources: []terraformutils.Resource{replayResource("1", "one", "sample_config_map")},
+		}
+		mapping.ProcessResources(false)
+		if err := importFromPlan(mapping, options, nil, importreport.New(), 0); err == nil {
+			t.Fatal("missing discovery result treated as post-processing")
+		}
+		mapping.AddServiceToProvider("configmapdata").(*overlappingServicesProvider).Service = &terraformutils.Service{
+			Resources: []terraformutils.Resource{replayResource("1", "one", "sample_config_map_data")},
+		}
+		mapping.ProcessResources(true)
+		if err := importFromPlan(mapping, options, nil, importreport.New(), 0); err != nil {
+			t.Fatalf("post-processed selection: %v", err)
+		}
+		out := filepath.Join(options.PathOutput, p.GetName())
+		if export {
+			saved, err := LoadPlanfile(filepath.Join(out, "terraformer", "plan.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := ImportFromPlan(p, saved); err != nil {
+				t.Fatalf("post-processed plan replay: %v", err)
+			}
+		}
+		assertMode(t, filepath.Join(out, "configmaps", "terraform.tfstate"), 0o600)
+		if _, err := os.Stat(filepath.Join(out, "configmapdata")); !os.IsNotExist(err) {
+			t.Fatalf("wrote duplicate service: %v", err)
+		}
+	}
+}
+
 func TestIncompleteImportDoesNotPublish(t *testing.T) {
 	for _, status := range []importreport.Status{importreport.StatusFailed, importreport.StatusPanic, importreport.StatusSkipped} {
 		provider, plan, dir := replayFixture(t)

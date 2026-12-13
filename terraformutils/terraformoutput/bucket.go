@@ -3,6 +3,7 @@ package terraformoutput
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -38,10 +39,13 @@ func (b BucketState) BucketPrefix(path string) string {
 	return strings.TrimSuffix(path, "/")
 }
 
+const publicationKey = "terraformer-publication"
+
 type remoteState struct {
 	object  *storage.ObjectHandle
 	prior   int64
 	written int64
+	attempt string
 }
 
 // The caller owns the client even on errors so that it can roll back before
@@ -86,7 +90,7 @@ func (remote *remoteState) backup(ctx context.Context, root *os.Root, expected s
 	return nil
 }
 
-func writeObject(ctx context.Context, object *storage.ObjectHandle, root *os.Root, file string) (int64, error) {
+func writeObject(ctx context.Context, object *storage.ObjectHandle, root *os.Root, file, attempt string) (int64, error) {
 	f, err := root.Open(file)
 	if err != nil {
 		return 0, err
@@ -94,6 +98,9 @@ func writeObject(ctx context.Context, object *storage.ObjectHandle, root *os.Roo
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	writer := object.NewWriter(ctx)
+	if attempt != "" {
+		writer.Metadata = map[string]string{publicationKey: attempt}
+	}
 	_, err = io.Copy(writer, f)
 	if err := errors.Join(err, f.Close()); err != nil {
 		// Close alone would commit a truncated upload after a local read error.
@@ -109,22 +116,41 @@ func writeObject(ctx context.Context, object *storage.ObjectHandle, root *os.Roo
 func (remote *remoteState) upload(ctx context.Context, root *os.Root) error {
 	target := remote.object.If(storage.Conditions{DoesNotExist: remote.prior == 0, GenerationMatch: remote.prior})
 	var err error
-	remote.written, err = writeObject(ctx, target, root, staged+stateName)
+	remote.attempt = rand.Text()
+	remote.written, err = writeObject(ctx, target, root, staged+stateName, remote.attempt)
 	return err
 }
 
 func (remote *remoteState) rollback(ctx context.Context, root *os.Root) error {
-	if remote.written == 0 {
+	if remote.attempt == "" {
 		return nil
 	}
 	// A cancellation should stop new writes, but not strand a prior successful
 	// upload. Never undo a different writer's generation.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
+	if remote.written == 0 {
+		// Close can fail after the server committed the write, including when
+		// a retry loses its precondition. Never undo someone else's object.
+		attrs, err := remote.object.Attrs(ctx)
+		if errors.Is(err, storage.ErrObjectNotExist) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("cannot determine whether state upload committed: %w", err)
+		}
+		if attrs.Metadata[publicationKey] != remote.attempt {
+			return nil
+		}
+		if attrs.Generation == 0 {
+			return errors.New("cannot roll back state without a generation")
+		}
+		remote.written = attrs.Generation
+	}
 	target := remote.object.If(storage.Conditions{GenerationMatch: remote.written})
 	if remote.prior == 0 {
 		return target.Delete(ctx)
 	}
-	_, err := writeObject(ctx, target, root, backup+stateName)
+	_, err := writeObject(ctx, target, root, backup+stateName, "")
 	return err
 }

@@ -160,7 +160,10 @@ func ExportPlanFile(plan *ImportPlan, path, filename string) error {
 	defer os.Remove(f.Name())
 	enc := json.NewEncoder(f)
 	enc.SetIndent("", "\t")
-	if err := errors.Join(enc.Encode(plan), f.Close()); err != nil {
+	if err := enc.Encode(plan); err != nil {
+		return errors.Join(err, f.Close())
+	}
+	if err := errors.Join(f.Sync(), f.Close()); err != nil {
 		return err
 	}
 	if err := os.Chmod(path, 0o700); err != nil {

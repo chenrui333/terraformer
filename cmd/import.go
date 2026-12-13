@@ -335,6 +335,13 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 	resourcesByService := providerMapping.GetResourcesByService()
 	if provider, ok := providerMapping.GetBaseProvider().(importResourcesPostProcessor); ok {
 		resourcesByService = provider.PostProcessImportResources(resourcesByService)
+		// A provider may remove an entire overlapping service (e.g. Kubernetes
+		// configmapdata). Only drop selections known to have completed discovery;
+		// genuinely missing results must still fail validation, including replay.
+		options.Resources = slices.DeleteFunc(slices.Clone(options.Resources), func(service string) bool {
+			_, kept := resourcesByService[service]
+			return providerMapping.Services[service] && !kept
+		})
 	}
 
 	plan := &ImportPlan{

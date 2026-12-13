@@ -3,12 +3,17 @@
 package terraformoutput
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -36,6 +41,10 @@ func TestBucketPublicationGuardsAndRestoresState(t *testing.T) {
 					w.Header().Set("Content-Type", "application/json")
 					fmt.Fprintf(w, `{"generation":"%d"}`, writes)
 				case http.MethodGet:
+					if strings.HasSuffix(r.URL.Path, b+"/default.tfstate") {
+						http.NotFound(w, r)
+						return
+					}
 					w.Header().Set("X-Goog-Generation", "1")
 					if _, err := io.WriteString(w, `{"version":4,"resources":[{"type":"test_item","name":"before"}]}`); err != nil {
 						t.Error(err)
@@ -50,13 +59,13 @@ func TestBucketPublicationGuardsAndRestoresState(t *testing.T) {
 			defer server.Close()
 			t.Setenv("STORAGE_EMULATOR_HOST", server.URL)
 			bucket := &BucketState{Name: "gs://example"}
-			want := []string{"POST:0", "POST:0", "DELETE:1"}
+			want := []string{"POST:0", "POST:0", "GET:", "DELETE:1"}
 			if existing {
 				if err := Publish(t.Context(), []Generation{testGeneration(a, "before")}, bucket); err != nil {
 					t.Fatal(err)
 				}
 				defer captureFiles(t, a, "before.tf", manifestName)()
-				want = []string{"POST:0", "GET:", "POST:1", "POST:0", "POST:2"}
+				want = []string{"POST:0", "GET:", "POST:1", "POST:0", "GET:", "POST:2"}
 			}
 			err := Publish(t.Context(), []Generation{testGeneration(a, "after"), testGeneration(b, "after")}, bucket)
 			if err == nil {
@@ -69,6 +78,79 @@ func TestBucketPublicationGuardsAndRestoresState(t *testing.T) {
 			}
 			assertAbsent(t, a, "after.tf", stateName, journal)
 			assertAbsent(t, b, "after.tf", stateName, manifestName, journal)
+		})
+	}
+}
+
+func TestBucketPublicationReconcilesAmbiguousClose(t *testing.T) {
+	for _, tc := range []string{"committed", "another writer", "unknown"} {
+		t.Run(tc, func(t *testing.T) {
+			dir := t.TempDir()
+			var mu sync.Mutex
+			var upload struct{ Metadata map[string]string }
+			var deleted, inspected bool
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				switch r.Method {
+				case http.MethodPost:
+					_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					part, err := multipart.NewReader(r.Body, params["boundary"]).NextPart()
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					if err := json.NewDecoder(part).Decode(&upload); err != nil {
+						t.Error(err)
+						return
+					}
+					// The body reached GCS, but the commit response is unreadable.
+					fmt.Fprint(w, "invalid response")
+				case http.MethodGet:
+					inspected = true
+					if tc == "unknown" {
+						http.Error(w, "cannot read metadata", http.StatusForbidden)
+						return
+					}
+					if tc == "another writer" {
+						upload.Metadata = nil
+					}
+					if err := json.NewEncoder(w).Encode(map[string]any{"generation": "47", "metadata": upload.Metadata}); err != nil {
+						t.Error(err)
+					}
+				case http.MethodDelete:
+					deleted = true
+					if r.URL.Query().Get("ifGenerationMatch") != "47" {
+						t.Error("unconditional or wrong-generation rollback")
+					}
+					w.WriteHeader(http.StatusNoContent)
+				default:
+					t.Errorf("unexpected method %s", r.Method)
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			defer server.Close()
+			t.Setenv("STORAGE_EMULATOR_HOST", server.URL)
+			if err := Publish(t.Context(), []Generation{testGeneration(dir, "after")}, &BucketState{Name: "example"}); err == nil {
+				t.Fatal("accepted unconfirmed upload")
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if !inspected || deleted != (tc == "committed") {
+				t.Fatalf("inspected=%v, deleted=%v", inspected, deleted)
+			}
+			assertAbsent(t, dir, "after.tf", stateName, manifestName)
+			if tc == "unknown" {
+				if _, err := os.Stat(filepath.Join(dir, staged, stateName)); err != nil {
+					t.Fatalf("lost recovery journal: %v", err)
+				}
+			} else {
+				assertAbsent(t, dir, journal)
+			}
 		})
 	}
 }
@@ -122,4 +204,5 @@ func TestBucketPublicationValidatesAllBeforeUpload(t *testing.T) {
 		t.Fatal("published mismatched remote state")
 	}
 	assertAbsent(t, first.Path, "first.tf", stateName, manifestName, journal)
+	assertAbsent(t, bad.Path, "bad.tf", stateName, manifestName, journal)
 }
