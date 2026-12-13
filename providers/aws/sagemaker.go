@@ -566,7 +566,7 @@ func (g *SageMakerGenerator) loadAppImageConfigs(svc *sagemakerSDKReader) error 
 	return nil
 }
 
-func listSageMakerImages(svc *sagemakerSDKReader) ([]sagemakertypes.Image, error) {
+func listSageMakerImages(svc sagemaker.ListImagesAPIClient) ([]sagemakertypes.Image, error) {
 	p := sagemaker.NewListImagesPaginator(svc, &sagemaker.ListImagesInput{})
 	images := []sagemakertypes.Image{}
 	for p.HasMorePages() {
@@ -709,7 +709,7 @@ func (g *SageMakerGenerator) loadFeatureGroups(svc *sagemakerSDKReader) error {
 	return nil
 }
 
-func listSageMakerModelPackageGroups(svc *sagemakerSDKReader) ([]sagemakertypes.ModelPackageGroupSummary, error) {
+func listSageMakerModelPackageGroups(svc sagemaker.ListModelPackageGroupsAPIClient) ([]sagemakertypes.ModelPackageGroupSummary, error) {
 	p := sagemaker.NewListModelPackageGroupsPaginator(svc, &sagemaker.ListModelPackageGroupsInput{})
 	groups := []sagemakertypes.ModelPackageGroupSummary{}
 	for p.HasMorePages() {
