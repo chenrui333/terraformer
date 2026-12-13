@@ -172,7 +172,7 @@ is_dependency_sensitive_path() {
   case "$path" in
     go.mod|go.sum|renovate.json|.goreleaser.yaml) return 0 ;;
     .github/workflows/test.yml|.github/workflows/release.yaml|.github/workflows/govulncheck.yml) return 0 ;;
-    .github/scripts/*|build/*|providers/*|cmd/*) return 0 ;;
+    .github/actions/*|.github/scripts/*|build/*|providers/*|cmd/*) return 0 ;;
     terraformutils/*|version/*|main.go) return 0 ;;
     *) return 1 ;;
   esac
@@ -221,18 +221,6 @@ ensure_govulncheck() {
 
   section "Install govulncheck"
   go install golang.org/x/vuln/cmd/govulncheck@v1.3.0
-}
-
-run_compat_script() {
-  local script="$1"
-  local name="$2"
-
-  if [[ -f "$script" && -r "$script" ]]; then
-    bash "$script"
-    return
-  fi
-
-  printf 'Skipping %s; %s is not present/readable.\n' "$name" "$script"
 }
 
 go_list_count() {
@@ -494,11 +482,11 @@ skip_pr_provider_test_job_validation() {
 }
 
 skip_pr_vet_job_validation() {
-  printf 'Skipping in this job; the PR provider vet job validates this phase.\n'
+  printf 'Skipping in this job; the PR preflight build job validates vet.\n'
 }
 
 skip_pr_terraform_provider_compatibility_validation() {
-  printf 'Skipping in this job; the PR Terraform provider compatibility job validates this phase.\n'
+  printf 'Skipping in this job; the PR cmd test shard validates provider compatibility.\n'
 }
 
 run_build_package_validation() {
@@ -535,7 +523,7 @@ static_diff_check() {
 }
 
 run_terraform_provider_compatibility_validation() {
-  time_phase "Terraform provider compatibility" "bash .github/scripts/terraform-provider-compat.sh if present" run_compat_script ".github/scripts/terraform-provider-compat.sh" "Terraform provider compatibility"
+  time_phase "Terraform provider compatibility" "bash .github/scripts/terraform-provider-compat.sh" bash .github/scripts/terraform-provider-compat.sh
 }
 
 run_provider_validation() {
@@ -554,14 +542,14 @@ run_provider_validation() {
   fi
   time_phase "Test build and utility packages" "go test ./build/... ./terraformutils/... ./version -count=1" test_build_and_utility_packages
   if [[ "${SKIP_VET_DEPENDENCY_PACKAGES:-0}" == "1" ]]; then
-    time_phase "Vet dependency-sensitive packages" "validated by the PR provider vet job" skip_pr_vet_job_validation
+    time_phase "Vet dependency-sensitive packages" "validated by the PR preflight build job" skip_pr_vet_job_validation
   else
     run_vet_validation
   fi
   time_phase "Static diff check" "git diff --check" static_diff_check
-  time_phase "Terraform state compatibility" "bash .github/scripts/terraform-state-compat.sh if present" run_compat_script ".github/scripts/terraform-state-compat.sh" "Terraform state compatibility"
+  time_phase "Terraform state compatibility" "bash .github/scripts/terraform-state-compat.sh" bash .github/scripts/terraform-state-compat.sh
   if [[ "${SKIP_TERRAFORM_PROVIDER_COMPATIBILITY:-0}" == "1" ]]; then
-    time_phase "Terraform provider compatibility" "validated by the PR Terraform provider compatibility job" skip_pr_terraform_provider_compatibility_validation
+    time_phase "Terraform provider compatibility" "validated by the PR cmd test shard" skip_pr_terraform_provider_compatibility_validation
   else
     run_terraform_provider_compatibility_validation
   fi
