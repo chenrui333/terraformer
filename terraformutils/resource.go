@@ -118,7 +118,11 @@ func NewSimpleResource(id, resourceName, resourceType, provider string, allowEmp
 func (r *Resource) Refresh(provider *providerwrapper.ProviderWrapper) {
 	var err error
 	if r.SlowQueryRequired {
-		time.Sleep(200 * time.Millisecond)
+		if err := provider.Wait(200 * time.Millisecond); err != nil {
+			r.InstanceState = nil
+			r.RefreshError = err
+			return
+		}
 	}
 	r.InstanceState, err = provider.Refresh(r.InstanceInfo, r.InstanceState)
 	if err != nil {

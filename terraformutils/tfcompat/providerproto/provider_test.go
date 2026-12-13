@@ -8,6 +8,7 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/internal/tfplugin5"
@@ -17,6 +18,36 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
 )
+
+func TestRefreshBatchCancellation(t *testing.T) {
+	for _, source := range []string{"plugin", "command", "finish"} {
+		t.Run(source, func(t *testing.T) {
+			pluginCtx, closePlugin := context.WithCancel(t.Context())
+			defer closePlugin()
+			ctx, interrupt := context.WithCancel(t.Context())
+			defer interrupt()
+			provider := &GRPCProvider{ctx: pluginCtx, schema: &GetProviderSchemaResponse{}}
+			batch, finish := provider.ForRefresh(ctx)
+			defer finish()
+			switch source {
+			case "plugin":
+				closePlugin()
+			case "command":
+				interrupt()
+			case "finish":
+				finish()
+			}
+			select {
+			case <-batch.ctx.Done():
+			case <-time.After(time.Second):
+				t.Fatal("refresh did not stop")
+			}
+			if source != "plugin" && pluginCtx.Err() != nil {
+				t.Fatal("batch cleanup terminated the owning provider")
+			}
+		})
+	}
+}
 
 func TestVersionedPluginsRegistersProviderProtocols(t *testing.T) {
 	for _, version := range []int{5, 6} {

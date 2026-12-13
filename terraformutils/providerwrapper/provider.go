@@ -3,6 +3,7 @@
 package providerwrapper
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,6 +37,7 @@ const DefaultDataDir = ".terraform"
 const kubernetesManifestResourceType = "kubernetes_manifest"
 
 type ProviderWrapper struct {
+	ctx          context.Context
 	Provider     *providerproto.GRPCProvider
 	client       *plugin.Client
 	rpcClient    plugin.ClientProtocol
@@ -64,13 +66,15 @@ func NewProviderWrapper(providerName string, providerConfig cty.Value, verbose b
 		}
 	}
 
-	err := p.initProvider(verbose)
-
-	return p, err
+	if err := p.initProvider(verbose); err != nil {
+		p.Kill()
+		return nil, err
+	}
+	return p, nil
 }
 
 func (p *ProviderWrapper) Kill() {
-	if p.client != nil {
+	if p != nil && p.client != nil {
 		p.client.Kill()
 	}
 }
@@ -148,7 +152,34 @@ func (p *ProviderWrapper) readObjBlocks(block map[string]*configschema.NestedBlo
 	return readOnlyAttributes
 }
 
+// ForRefresh shares the configured transport but never transfers plugin
+// ownership to the worker batch. The returned cleanup runs after all workers.
+func (p *ProviderWrapper) ForRefresh(ctx context.Context) (*ProviderWrapper, func()) {
+	client, finish := p.Provider.ForRefresh(ctx)
+	return &ProviderWrapper{
+		Provider: client, schema: p.GetSchema(), ctx: ctx,
+		retryCount: p.retryCount, retrySleepMs: p.retrySleepMs, verbose: p.verbose,
+	}, finish
+}
+
+// Wait paces slow reads and retries until the refresh batch is canceled.
+func (p *ProviderWrapper) Wait(delay time.Duration) error {
+	if p == nil || p.ctx == nil {
+		time.Sleep(delay)
+		return nil
+	}
+	select {
+	case <-p.ctx.Done():
+		return p.ctx.Err()
+	case <-time.After(delay):
+		return nil
+	}
+}
+
 func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.InstanceState) (*tfcompat.InstanceState, error) {
+	if p.ctx != nil && p.ctx.Err() != nil {
+		return nil, p.ctx.Err()
+	}
 	schema := p.GetSchema()
 	if err := schema.Diagnostics.Err(); err != nil {
 		return nil, fmt.Errorf("get provider schema: %w", err)
@@ -167,7 +198,7 @@ func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.I
 		err = fmt.Errorf("prepare prior state: %w", err)
 	} else {
 		value, err = p.readPriorState(info.Type, func() providerproto.ReadResourceResponse {
-			return p.Provider.ReadResource(providerproto.ReadResourceRequest{TypeName: info.Type, PriorState: prior})
+			return p.Provider.ReadResource(providerproto.ReadResourceRequest{TypeName: info.Type, PriorState: prior, Timeout: 5 * time.Minute})
 		})
 		if err != nil && terminalReadError(err) {
 			return nil, fmt.Errorf("read %s: %w", info.Type, err)
@@ -176,6 +207,9 @@ func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.I
 
 	imported := err != nil
 	if imported {
+		if p.ctx != nil && p.ctx.Err() != nil {
+			return nil, p.ctx.Err()
+		}
 		verified, importErr := p.importResourceState(info.Type, state)
 		if importErr != nil {
 			return nil, fmt.Errorf("refresh %s: %w; import fallback failed: %w", info.Type, err, importErr)
@@ -226,7 +260,9 @@ func (p *ProviderWrapper) readPriorState(resourceType string, read func() provid
 		if !retry {
 			return cty.NilVal, err
 		}
-		time.Sleep(delay)
+		if err := p.Wait(delay); err != nil {
+			return cty.NilVal, err
+		}
 	}
 }
 

@@ -1,6 +1,7 @@
 package providerwrapper
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"os"
@@ -62,6 +63,26 @@ func TestRefreshRequiresResourceSchema(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCancelDuringProviderBackoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		start := time.Now()
+		p := ProviderWrapper{retryCount: 4, retrySleepMs: 1000, ctx: ctx}
+		calls := 0
+		time.AfterFunc(50*time.Millisecond, cancel)
+		_, err := p.readPriorState("example", func() providerproto.ReadResourceResponse {
+			calls++
+			return providerproto.ReadResourceResponse{Diagnostics: providerproto.Diagnostics{{
+				Severity: providerproto.DiagnosticError, Summary: "throttled",
+			}}}
+		})
+		if err != context.Canceled || calls != 1 || time.Since(start) != 50*time.Millisecond {
+			t.Fatalf("canceled retry: %d calls, elapsed=%s, err=%v", calls, time.Since(start), err)
+		}
+	})
 }
 
 func TestReadResourceRetries(t *testing.T) {
