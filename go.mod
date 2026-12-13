@@ -148,6 +148,7 @@ require (
 	github.com/jcmturner/gofork v1.7.6 // indirect
 	github.com/jcmturner/gokrb5/v8 v8.4.4 // indirect
 	github.com/jcmturner/rpc/v2 v2.0.3 // indirect
+	github.com/jmespath/go-jmespath v0.4.0 // indirect
 	github.com/jmoiron/sqlx v1.4.0 // indirect
 	github.com/jonboulle/clockwork v0.5.0 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
@@ -191,7 +192,6 @@ require (
 	github.com/oklog/ulid/v2 v2.1.2 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect
-	github.com/opentracing/opentracing-go v1.2.1-0.20220228012449-10b1cf09e00b // indirect
 	github.com/patrickmn/go-cache v2.1.0+incompatible // indirect
 	github.com/pborman/uuid v1.2.1 // indirect
 	github.com/pelletier/go-toml v1.9.5 // indirect
@@ -343,8 +343,6 @@ require (
 	github.com/Myra-Security-GmbH/myrasec-go/v2 v2.68.0
 	github.com/OctopusDeploy/go-octopusdeploy/v2 v2.124.2
 	github.com/PaloAltoNetworks/pango v0.10.2
-	github.com/aliyun/alibaba-cloud-sdk-go v1.63.107
-	github.com/aliyun/aliyun-tablestore-go-sdk/v5 v5.0.6
 	github.com/apache/openwhisk-client-go v0.0.0-20250309042127-fa7fa7e48863
 	github.com/auth0/go-auth0/v3 v3.14.0
 	github.com/aws/aws-msk-iam-sasl-signer-go v1.0.4
@@ -481,7 +479,6 @@ require (
 	github.com/cloudflare/cloudflare-go/v7 v7.16.0
 	github.com/ddelnano/terraform-provider-mikrotik/client v0.0.0-20260811171324-606dce9e6e21
 	github.com/ddelnano/terraform-provider-xenorchestra/client v0.18.0-alpha1
-	github.com/denverdino/aliyungo v0.0.0-20230411124812-ab98a9173ace
 	github.com/digitalocean/godo v1.254.0
 	github.com/fastly/go-fastly/v19 v19.5.0
 	github.com/gofrs/uuid/v3 v3.1.2
@@ -508,7 +505,6 @@ require (
 	github.com/ionos-cloud/sdk-go-dns v1.4.0
 	github.com/ionos-cloud/sdk-go-logging v1.3.1
 	github.com/ionos-cloud/sdk-go/v6 v6.3.11
-	github.com/jmespath/go-jmespath v0.4.0
 	github.com/keycloak/terraform-provider-keycloak v0.0.0-20261204170125-bd0e47a6f3bf
 	github.com/labd/commercetools-go-sdk v1.11.0
 	github.com/launchdarkly/api-client-go/v26 v26.2.0
@@ -524,7 +520,6 @@ require (
 	github.com/okta/terraform-provider-okta v0.0.0-20261125054809-9d45979e9d5d
 	github.com/opalsecurity/opal-go v1.5.0
 	github.com/opsgenie/opsgenie-go-sdk-v2 v1.2.23
-	github.com/packethost/packngo v0.31.0
 	github.com/pkg/errors v0.9.1
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0

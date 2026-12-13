@@ -89,6 +89,12 @@ func LoadPlanfile(path string) (*ImportPlan, error) {
 		return nil, err
 	}
 
+	// Older plans need recovery guidance before the generic version check.
+	switch plan.Provider {
+	case "metal", "alicloud":
+		return nil, fmt.Errorf("the %q provider was removed; use the exact Terraformer build that created this plan (version %q)", plan.Provider, plan.Version)
+	}
+
 	if plan.Version != terraformerVersion.Version {
 		return nil, fmt.Errorf("planfile version did not match. expected: %s, actual: %s", terraformerVersion.Version, plan.Version)
 	}

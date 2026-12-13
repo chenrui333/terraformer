@@ -18,11 +18,9 @@ Documentation is available at [chenrui333.github.io/terraformer](https://chenrui
         * [Google Cloud](/docs/gcp.md)
         * [AWS](/docs/aws.md)
         * [Azure](/docs/azure.md)
-        * [AliCloud](/docs/alicloud.md)
         * [IBM Cloud](/docs/ibmcloud.md)
     * Cloud
         * [DigitalOcean](/docs/digitalocean.md)
-        * [Equinix Metal](/docs/equinixmetal.md)
         * [Fastly](/docs/fastly.md)
         * [Heroku](/docs/heroku.md)
         * [LaunchDarkly](/docs/launchdarkly.md)
@@ -261,7 +259,6 @@ Links to download Terraform provider plugins:
     * Google Cloud provider >2.11.0 - [here](https://releases.hashicorp.com/terraform-provider-google/)
     * AWS provider >2.25.0 - [here](https://releases.hashicorp.com/terraform-provider-aws/)
     * Azure provider >1.35.0 - [here](https://releases.hashicorp.com/terraform-provider-azurerm/)
-    * Alicloud provider >1.57.1 - [here](https://releases.hashicorp.com/terraform-provider-alicloud/)
 * Cloud
     * DigitalOcean provider >1.9.1 - [here](https://releases.hashicorp.com/terraform-provider-digitalocean/)
     * Heroku provider >2.2.1 - [here](https://releases.hashicorp.com/terraform-provider-heroku/)

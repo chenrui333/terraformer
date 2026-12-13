@@ -378,7 +378,7 @@ provider_command_test_package_group() {
   # shard because it compiles the command/provider graph and dominated shard a.
   # New providers default to shard b.
   case "$provider" in
-    aws|azure|azuredevops|commercetools|datadog|equinixmetal|fastly|github|gmailfilter|helm|honeycombio|ionoscloud|keycloak|launchdarkly|logzio|mikrotik|newrelic|octopusdeploy|opal|opsgenie|panos|tencentcloud|vultr|yandex)
+    aws|azure|azuredevops|commercetools|datadog|fastly|github|gmailfilter|helm|honeycombio|ionoscloud|keycloak|launchdarkly|logzio|mikrotik|newrelic|octopusdeploy|opal|opsgenie|panos|tencentcloud|vultr|yandex)
       printf 'a\n'
       ;;
     *)

@@ -10,7 +10,6 @@ func TestProviderSource(t *testing.T) {
 	// Keep this table in sync with provider GetName values so Terraform 1.x
 	// generated configs and states do not silently fall back to the wrong namespace.
 	testCases := map[string]string{
-		"alicloud":                    "aliyun/alicloud",
 		"auth0":                       "auth0/auth0",
 		"aws":                         "hashicorp/aws",
 		"azuread":                     "hashicorp/azuread",
@@ -39,7 +38,6 @@ func TestProviderSource(t *testing.T) {
 		"linode":                      "linode/linode",
 		"logzio":                      "logzio/logzio",
 		"mackerel":                    "mackerelio-labs/mackerel",
-		"metal":                       "equinix/metal",
 		"mikrotik":                    "ddelnano/mikrotik",
 		"myrasec":                     "Myra-Security-GmbH/myrasec",
 		"newrelic":                    "newrelic/newrelic",

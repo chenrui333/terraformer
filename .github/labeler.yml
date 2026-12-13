@@ -42,13 +42,6 @@ go:
           - "go.mod"
           - "go.sum"
 
-provider/alicloud:
-  - changed-files:
-      - any-glob-to-any-file:
-          - "providers/alicloud/**"
-          - "docs/alicloud.md"
-          - "cmd/provider_cmd_alicloud.go"
-
 provider/auth0:
   - changed-files:
       - any-glob-to-any-file:
@@ -114,13 +107,6 @@ provider/digitalocean:
           - "providers/digitalocean/**"
           - "docs/digitalocean.md"
           - "cmd/provider_cmd_digitalocean.go"
-
-provider/equinixmetal:
-  - changed-files:
-      - any-glob-to-any-file:
-          - "providers/equinixmetal/**"
-          - "docs/equinixmetal.md"
-          - "cmd/provider_cmd_equinixmetal.go"
 
 provider/fastly:
   - changed-files:

@@ -32,11 +32,9 @@ func providerImporterSubcommands() []func(options ImportOptions) *cobra.Command 
 		newCmdGoogleImporter,
 		newCmdAwsImporter,
 		newCmdAzureImporter,
-		newCmdAliCloudImporter,
 		newCmdIbmImporter,
 		// Cloud
 		newCmdDigitalOceanImporter,
-		newCmdEquinixMetalImporter,
 		newCmdHerokuImporter,
 		newCmdLaunchDarklyImporter,
 		newCmdLinodeImporter,
@@ -90,11 +88,9 @@ func providerGeneratorConstructors() []func() terraformutils.ProviderGenerator {
 		newGoogleProvider,
 		newAWSProvider,
 		newAzureProvider,
-		newAliCloudProvider,
 		newIbmProvider,
 		// Cloud
 		newDigitalOceanProvider,
-		newEquinixMetalProvider,
 		newFastlyProvider,
 		newHerokuProvider,
 		newIonosCloudProvider,
