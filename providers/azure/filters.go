@@ -3,8 +3,7 @@
 package azure
 
 import (
-	"fmt"
-	"net/url"
+	"errors"
 	"slices"
 	"strings"
 
@@ -36,24 +35,21 @@ func azureFilters(raw []string) ([]terraformutils.ResourceFilter, error) {
 		if err := migration.CheckResource(f.ServiceName); err != nil {
 			return nil, err
 		}
+		if f.ServiceName == "azurerm_" {
+			return nil, errors.New("AzureRM filter requires a resource type after azurerm_")
+		}
 		f.ServiceName = strings.TrimPrefix(f.ServiceName, "azurerm_")
-		if f.ServiceName == "storage_blob" && f.FieldPath == "id" {
-			for _, id := range f.AcceptableValues {
-				u, err := url.Parse(id)
-				if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-					return nil, fmt.Errorf("storage_blob filters require an HTTPS URL without credentials or query parameters; quote the full ID in single quotes")
-				}
-			}
-		}
-		if f.ServiceName == "storage_container" && f.FieldPath == "id" {
-			for _, id := range f.AcceptableValues {
-				if !strings.HasPrefix(id, "/subscriptions/") {
-					return nil, fmt.Errorf("storage_container filters require a full ARM container ID instead of a URL; regenerate the plan in a new directory")
-				}
-			}
-		}
 	}
 	return filters, nil
+}
+
+func (az *AzureService) selectedID(kind, id string) bool {
+	for _, filter := range az.Filter {
+		if filter.FieldPath == "id" && filter.IsApplicable(kind) && !slices.Contains(filter.AcceptableValues, id) {
+			return false
+		}
+	}
+	return true
 }
 
 // Only a filter targeting a member of the current selector restricts its

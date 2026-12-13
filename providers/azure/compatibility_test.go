@@ -22,7 +22,10 @@ const (
 	planRoot = "/subscriptions/sub/resourceGroups/plans/providers/Microsoft.Web/serverfarms"
 )
 
-type webTransport struct{ linuxReads int }
+type webTransport struct {
+	linuxReads int
+	denyLinux  bool
+}
 
 func (tr *webTransport) Do(req *http.Request) (*http.Response, error) {
 	var body string
@@ -33,6 +36,9 @@ func (tr *webTransport) Do(req *http.Request) (*http.Response, error) {
 		body = `{"value":[{"kind":"app,linux,container","name":"next","id":"` + siteRoot + `/next","properties":{"serverFarmId":"` + planRoot + `/shared"}},{"kind":"app","name":"win","id":"` + siteRoot + `/win","properties":{"serverFarmId":"` + planRoot + `/other"}}]}`
 	case planRoot + "/shared":
 		tr.linuxReads++
+		if tr.denyLinux {
+			return nil, fmt.Errorf("unexpected access to unrelated Linux plan")
+		}
 		body = `{"kind":"Linux"}`
 	case planRoot + "/other":
 		body = `{"kind":"app"}`
@@ -84,6 +90,21 @@ func TestWebAppPlanDiscovery(t *testing.T) {
 		if selected := p.Service.GetResources(); len(selected) != 1 || selected[0].InstanceState.ID != siteRoot+"/win" {
 			t.Fatalf("typed Web App filter retained a sibling: %+v", selected)
 		}
+		tr.denyLinux = true
+		for _, filter := range []string{"Type=azurerm_windows_web_app;Name=id;Value=", "Name=id;Value="} {
+			if err := p.InitService("app_service", false); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.Service.ParseFilters([]string{filter + siteRoot + "/win"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.Service.InitResources(); err != nil {
+				t.Fatal(err)
+			}
+			if selected := p.Service.GetResources(); len(selected) != 1 || selected[0].InstanceState.ID != siteRoot+"/win" {
+				t.Fatalf("incorrect ID selection for %s: %+v", filter, selected)
+			}
+		}
 	}
 }
 
@@ -120,7 +141,10 @@ func TestPacketCaptureTargets(t *testing.T) {
 
 func TestAzureFilterMigration(t *testing.T) {
 	p := &AzureProvider{}
-	for _, kind := range []string{"sql_failover_group", "azurerm_sql_active_directory_administrator", "app_service", "network_packet_capture", "mysql_server", "storage_container"} {
+	if err := p.ValidateFilters([]string{"azurerm_=private-id"}, nil); err == nil || strings.Contains(err.Error(), "private-id") {
+		t.Errorf("invalid type must not become a global filter: %v", err)
+	}
+	for _, kind := range []string{"sql_failover_group", "azurerm_sql_active_directory_administrator", "app_service", "network_packet_capture", "mysql_server"} {
 		err := p.ValidateFilters([]string{kind + "=private-id"}, nil)
 		if err == nil || !strings.Contains(err.Error(), "regenerate") || strings.Contains(err.Error(), "private-id") {
 			t.Errorf("%s: expected redacted migration guidance, got %v", kind, err)

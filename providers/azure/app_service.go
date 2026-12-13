@@ -29,9 +29,18 @@ func (g *AppServiceGenerator) InitResources() error {
 		return err
 	}
 	planTypes := make(map[string]string)
+	linux := g.selectedType("linux_web_app", "linux_web_app", "windows_web_app")
+	windows := g.selectedType("windows_web_app", "linux_web_app", "windows_web_app")
 	appendSites := func(sites []*armappservice.Site) error {
 		for _, site := range sites {
 			if !isWebApp(site.Kind) {
+				continue
+			}
+			// Site and plan can live in differently permissioned groups. Check
+			// both possible OS selections before accessing any service plan.
+			wantLinux := linux && g.selectedID("linux_web_app", *site.ID)
+			wantWindows := windows && g.selectedID("windows_web_app", *site.ID)
+			if !wantLinux && !wantWindows {
 				continue
 			}
 			if site.Properties == nil || site.Properties.ServerFarmID == nil {
@@ -59,7 +68,7 @@ func (g *AppServiceGenerator) InitResources() error {
 				}
 				planTypes[planID] = kind
 			}
-			if g.selectedType(strings.TrimPrefix(kind, "azurerm_"), "linux_web_app", "windows_web_app") {
+			if (kind == "azurerm_linux_web_app" && wantLinux) || (kind == "azurerm_windows_web_app" && wantWindows) {
 				g.AppendSimpleResource(*site.ID, *site.Name, kind)
 			}
 		}
