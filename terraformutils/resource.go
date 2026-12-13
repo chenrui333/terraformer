@@ -24,7 +24,7 @@ type Resource struct {
 	Outputs           map[string]*tfcompat.OutputState `json:",omitempty"`
 	ResourceName      string
 	Provider          string
-	Item              map[string]interface{} `json:",omitempty"`
+	Item              map[string]interface{} // Preserve empty configuration blocks in saved plans.
 	IgnoreKeys        []string               `json:",omitempty"`
 	AllowEmptyValues  []string               `json:",omitempty"`
 	AdditionalFields  map[string]interface{} `json:",omitempty"`

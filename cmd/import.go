@@ -3,6 +3,7 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -368,10 +369,15 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 func (plan *ImportPlan) recordPublished(report *importreport.Report) {
 	for service, resources := range plan.ImportedResource {
 		for i := range resources {
-			id := resources[i].InstanceInfo.Id
+			r := &resources[i]
+			id := r.InstanceInfo.Id
+			// Saved plans permit renaming a resource without editing its discovery ID.
+			if typ, name, _ := strings.Cut(id, "."); typ != r.InstanceInfo.Type || name != r.ResourceName {
+				id = r.InstanceInfo.Type + "." + r.ResourceName
+			}
 			report.Add(importreport.ResourceEvent{
 				Service:      service,
-				ResourceType: resources[i].InstanceInfo.Type,
+				ResourceType: r.InstanceInfo.Type,
 				ResourceID:   id,
 				Status:       importreport.StatusSuccess,
 			})
@@ -443,14 +449,29 @@ func (plan *ImportPlan) validateResources() error {
 	if len(plan.ImportedResource) == 0 {
 		return fmt.Errorf("incomplete import: no service results")
 	}
+	selected := make(map[string]bool, len(plan.Options.Resources))
 	for _, service := range plan.Options.Resources {
+		if service == "*" {
+			return fmt.Errorf("unexpanded wildcard in plan; regenerate the plan")
+		}
 		if _, ok := plan.ImportedResource[service]; !ok {
 			return fmt.Errorf("incomplete import: missing service %q", service)
+		}
+		selected[service] = true
+	}
+	for _, service := range plan.Options.Excludes {
+		if _, ok := plan.ImportedResource[service]; ok {
+			return fmt.Errorf("unexpected result for excluded service %q", service)
 		}
 	}
 	split := strings.Contains(plan.Options.PathPattern, "{service}")
 	seen := map[tfcompat.ResourceAddress]*terraformutils.Resource{}
 	for _, service := range slices.Sorted(maps.Keys(plan.ImportedResource)) {
+		// Direct Go callers may supply just the inventory. When a selection
+		// exists, every result must belong to a selected, initialized service.
+		if len(selected) != 0 && !selected[service] {
+			return fmt.Errorf("unexpected result for unselected service %q", service)
+		}
 		if !fs.ValidPath(service) || service == "." || strings.Contains(service, `\`) {
 			return fmt.Errorf("invalid service path %q", service)
 		}
@@ -463,6 +484,15 @@ func (plan *ImportPlan) validateResources() error {
 			r := &resources[i]
 			if r.InstanceInfo == nil || r.InstanceInfo.Type == "" || r.ResourceName == "" || r.InstanceState == nil || r.InstanceState.ID == "" || r.RefreshError != nil {
 				return fmt.Errorf("incomplete resource in service %q at index %d", service, i)
+			}
+			if r.Item == nil {
+				return fmt.Errorf("missing configuration in service %q at index %d; regenerate the plan", service, i)
+			}
+			if !plan.matchesProvider(r) {
+				return fmt.Errorf("incompatible resource provider in service %q at index %d; regenerate the plan", service, i)
+			}
+			if raw := r.InstanceState.TypedAttributes; len(raw) > 0 && !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+				return fmt.Errorf("invalid typed state in service %q at index %d: expected an object", service, i)
 			}
 			address := tfcompat.ResourceAddress{Type: r.InstanceInfo.Type, Name: r.ResourceName}
 			if prior, ok := seen[address]; ok {
@@ -482,13 +512,34 @@ func (plan *ImportPlan) validateResources() error {
 	return nil
 }
 
-func ImportFromPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) error {
+func (plan *ImportPlan) validateForPublication(provider terraformutils.ProviderGenerator) error {
 	if err := validateImportPlan(provider, plan); err != nil {
 		return err
 	}
-	if err := plan.validateResources(); err != nil {
+	return plan.validateResources()
+}
+
+func ImportFromPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) error {
+	// Unlike the CLI, Go callers can supply both a pre-initialized adapter
+	// and a manually decoded (or subsequently edited) saved plan.
+	if plan.Version != "" {
+		if err := plan.checkCompatibility(); err != nil {
+			return err
+		}
+		if plan.Provider != provider.GetName() {
+			return fmt.Errorf("saved plan provider %q does not match the initialized provider %q", plan.Provider, provider.GetName())
+		}
+		if err := plan.Options.validateReplay(); err != nil {
+			return err
+		}
+	}
+	if err := plan.validateForPublication(provider); err != nil {
 		return err
 	}
+	return publishPlan(provider, plan)
+}
+
+func publishPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) error {
 	options := plan.Options
 	importedResource := plan.ImportedResource
 	isServicePath := strings.Contains(options.PathPattern, "{service}")
