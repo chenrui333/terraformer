@@ -182,11 +182,15 @@ func RefreshResources(resources []*Resource, provider *providerwrapper.ProviderW
 			}
 		})
 	}
-	for _, group := range slowProcessingResources {
-		jobs <- group
-	}
-	for i := range resources {
-		jobs <- resources[i : i+1]
+	// Interleave lanes so regular reads can start even when the slow
+	// groups alone would fill every worker.
+	for i := range max(len(resources), len(slowProcessingResources)) {
+		if i < len(resources) {
+			jobs <- resources[i : i+1]
+		}
+		if i < len(slowProcessingResources) {
+			jobs <- slowProcessingResources[i]
+		}
 	}
 	close(jobs)
 	wg.Wait()

@@ -281,6 +281,31 @@ func TestRefreshBudgetIncludesSlowGroups(t *testing.T) {
 	})
 }
 
+func TestRegularRefreshStartsBeforeSlowGroupsFinish(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		groups := make([][]*Resource, 16)
+		for i := range groups {
+			r := NewSimpleResource("slow", "slow", "demo_item", "demo", nil)
+			r.SlowQueryRequired = true
+			groups[i] = []*Resource{&r}
+		}
+		regular := NewSimpleResource("fast", "fast", "demo_item", "demo", nil)
+		var panics sync.Map
+		done := make(chan error, 1)
+		go func() {
+			_, err := RefreshResources([]*Resource{&regular}, nil, groups, &panics, &atomic.Bool{})
+			done <- err
+		}()
+		synctest.Wait()
+		if _, started := panics.Load(regular.InstanceInfo.Id); !started {
+			t.Error("regular refresh blocked behind slow groups")
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
 func TestRefreshResourcesPanicRecovery(t *testing.T) {
 	r := NewResource("panic-id", "panic-resource", "aws_backup_framework", "aws",
 		map[string]string{}, nil, nil)
