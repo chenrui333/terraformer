@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -84,8 +85,13 @@ func TestPublicationUnchangedLocalBatch(t *testing.T) {
 		if info, err := os.Stat(path); err != nil || info.Mode()&0o200 == 0 {
 			t.Fatalf("read-only output was accepted without repair: %v", err)
 		}
-	} else if err := os.Chmod(path, 0o600); err != nil {
-		t.Fatal(err)
+	} else {
+		if runtime.GOOS != "windows" || !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("unexpected read-only replacement failure: %v", err)
+		}
+		if err := os.Chmod(path, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	batch[1] = testGeneration(b, "after")
 	publish()
