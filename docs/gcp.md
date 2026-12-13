@@ -19,7 +19,10 @@ For google-beta provider:
 terraformer import google --resources=gcs,forwardingRules,httpHealthChecks --regions=europe-west4 --projects=aaa --provider-type beta
 ```
 
-Each project and region gets a separate service inventory. To replay a saved
+Each project and region gets a separate service inventory. For multiple
+projects or regions, keep `{provider}/{service}` together in `--path-pattern`
+so output includes the project and region. Terraformer rejects duplicate or
+colliding scopes before starting discovery. To replay a saved
 `google-beta` plan with `terraformer import plan`, use a build that includes
 Google and the same Terraformer version that created the plan. The provider
 name and saved provider type must agree: `google` with no variant or

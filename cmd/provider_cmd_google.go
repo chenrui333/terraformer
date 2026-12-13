@@ -4,7 +4,9 @@
 package cmd
 
 import (
+	"fmt"
 	"log"
+	"path/filepath"
 	"strings"
 
 	gcp_terraforming "github.com/chenrui333/terraformer/providers/gcp"
@@ -23,17 +25,16 @@ func newCmdGoogleImporter(options ImportOptions) *cobra.Command {
 		Short: "Import current state to Terraform configuration from Google Cloud",
 		Long:  "Import current state to Terraform configuration from Google Cloud",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			originalPathPattern := options.PathPattern
-			for _, project := range options.Projects {
-				for _, region := range options.Regions {
-					provider := newGoogleProvider()
-					options.PathPattern = originalPathPattern
-					options.PathPattern = strings.ReplaceAll(options.PathPattern, "{provider}/{service}", "{provider}/"+project+"/{service}/"+region)
-					log.Println(provider.GetName() + " importing project " + project + " region " + region)
-					err := Import(provider, options, []string{region, project, providerType})
-					if err != nil {
-						return err
-					}
+			scopes, err := planGoogleImports(options)
+			if err != nil {
+				return err
+			}
+			for _, scope := range scopes {
+				scoped := options
+				scoped.PathPattern = scope.pattern
+				log.Printf("google importing project %s region %s", scope.project, scope.region)
+				if err := Import(newGoogleProvider(), scoped, []string{scope.region, scope.project, providerType}); err != nil {
+					return err
 				}
 			}
 			return nil
@@ -46,6 +47,41 @@ func newCmdGoogleImporter(options ImportOptions) *cobra.Command {
 	cmd.PersistentFlags().StringVarP(&providerType, "provider-type", "", "", "beta")
 	_ = cmd.MarkPersistentFlagRequired("projects")
 	return cmd
+}
+
+type googleImportScope struct {
+	project, region, pattern string
+}
+
+func planGoogleImports(options ImportOptions) ([]googleImportScope, error) {
+	validSegment := func(s string) bool {
+		return s != "" && s != "." && s != ".." && !strings.ContainsAny(s, `/\{}`) && s == strings.TrimSpace(s)
+	}
+	if len(options.Projects) == 0 || len(options.Regions) == 0 {
+		return nil, fmt.Errorf("google: a project and region are required")
+	}
+	scopes := make([]googleImportScope, 0, len(options.Projects)*len(options.Regions))
+	destinations := make(map[string]bool)
+	for _, project := range options.Projects {
+		if !validSegment(project) {
+			return nil, fmt.Errorf("google: invalid project in --projects")
+		}
+		for _, region := range options.Regions {
+			if !validSegment(region) {
+				return nil, fmt.Errorf("google: invalid region in --regions")
+			}
+			pattern := strings.ReplaceAll(options.PathPattern, "{provider}/{service}", "{provider}/"+project+"/{service}/"+region)
+			// The plan and each service substitute the same name across all
+			// scopes. A pattern that drops a project or region aliases them.
+			path := filepath.Clean(Path(pattern, "google", "terraformer", options.PathOutput))
+			if destinations[path] {
+				return nil, fmt.Errorf("google: output collision across project/region selections; use distinct scopes and keep {provider}/{service} in --path-pattern")
+			}
+			destinations[path] = true
+			scopes = append(scopes, googleImportScope{project, region, pattern})
+		}
+	}
+	return scopes, nil
 }
 
 func newGoogleProvider() terraformutils.ProviderGenerator {
