@@ -17,18 +17,24 @@ const (
 	assignmentPath       = "/appRoleAssignedTo/"
 )
 
-func validGraphID(kind, id string) bool {
-	var prefix string
+func graphPath(kind string) string {
 	switch kind {
 	case "application":
-		prefix = applicationPath
+		return applicationPath
 	case "group":
-		prefix = groupPath
+		return groupPath
 	case "user":
-		prefix = userPath
+		return userPath
 	case "service_principal", "app_role_assignment":
-		prefix = servicePrincipalPath
+		return servicePrincipalPath
 	default:
+		return ""
+	}
+}
+
+func validGraphID(kind, id string) bool {
+	prefix := graphPath(kind)
+	if prefix == "" {
 		return false
 	}
 	object, ok := strings.CutPrefix(id, prefix)
@@ -78,7 +84,15 @@ func graphFilters(raw []string) ([]terraformutils.ResourceFilter, error) {
 	}
 	for i := range filters {
 		f := &filters[i]
-		f.ServiceName = strings.TrimPrefix(f.ServiceName, "azuread_")
+		if f.ServiceName != "" {
+			f.ServiceName = strings.TrimPrefix(f.ServiceName, "azuread_")
+			if f.ServiceName == "" {
+				return nil, fmt.Errorf("AzureAD filter requires a resource type after azuread_")
+			}
+			if graphPath(f.ServiceName) == "" {
+				return nil, fmt.Errorf("unsupported AzureAD filter service; see terraformer import azuread list")
+			}
+		}
 		if f.FieldPath != "id" {
 			continue
 		}

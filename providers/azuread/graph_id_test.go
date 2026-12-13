@@ -37,6 +37,21 @@ func TestAzureADGraphMigration(t *testing.T) {
 	}
 }
 
+func TestAzureADInvalidFilterTypes(t *testing.T) {
+	for _, tc := range []struct{ filter, want string }{
+		{"azuread_=/groups/private-id", "requires a resource type"},
+		{"Type=azuread_;Name=display_name;Value=private-id", "requires a resource type"},
+		{"azuread_group_member=/groups/private-id", "unsupported AzureAD filter service"},
+		{"group_member=private-id", "unsupported AzureAD filter service"},
+		{"group=private-id", "Microsoft Graph paths"},
+	} {
+		err := (AzureADProvider{}).ValidateFilters([]string{tc.filter}, nil)
+		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private-id") {
+			t.Errorf("expected redacted %q guidance, got %v", tc.want, err)
+		}
+	}
+}
+
 func TestAzureADAssignmentScope(t *testing.T) {
 	g := &AppRoleAssignmentServiceGenerator{}
 	g.ProviderName = "azuread"
