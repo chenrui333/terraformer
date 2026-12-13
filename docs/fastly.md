@@ -1,10 +1,23 @@
 ### Use with Fastly
 
-Install `fastly/fastly` 10.5.0 in your Terraform working directory with
-`terraform init`. Set `FASTLY_API_KEY` and `FASTLY_CUSTOMER_ID` in the environment.
+Declare the Fastly provider in your working directory's `versions.tf`:
+
+```hcl
+terraform {
+  required_providers {
+    fastly = {
+      source  = "fastly/fastly"
+      version = "10.5.0"
+    }
+  }
+}
+```
+
+Set `FASTLY_API_KEY` and `FASTLY_CUSTOMER_ID` in the environment.
 Terraformer uses the customer ID for user discovery, not as a provider argument.
 
 ```sh
+terraform init
 terraformer import fastly -r service_v1,user
 terraformer import fastly -r service_v1 --filter='service_acl_entries=SERVICE_ID/ACL_ID'
 ```
@@ -60,9 +73,9 @@ For existing managed state, remove only the old address from state, then import
 its replacement into the updated configuration. For example:
 
 ```sh
-terraform state pull > fastly-backup.tfstate
-terraform state rm 'fastly_service_acl_entries_v1.example'
-terraform import 'fastly_service_acl_entries.example' 'SERVICE_ID/ACL_ID'
+(umask 077 && set -C && terraform state pull > "$HOME/fastly-backup.tfstate") &&
+terraform state rm 'fastly_service_acl_entries_v1.example' &&
+terraform import 'fastly_service_acl_entries.example' 'SERVICE_ID/ACL_ID' &&
 terraform plan
 ```
 
