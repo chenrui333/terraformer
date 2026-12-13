@@ -3,8 +3,9 @@
 package cmd
 
 import (
-	"bytes"
+	"io/fs"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -26,14 +27,22 @@ func TestNonemptyPartialReplacement(t *testing.T) {
 			if err := ExportPlanFile(plan, planDir, "plan.json"); err != nil {
 				t.Fatal(err)
 			}
-			prior := map[string][]byte{}
-			for _, name := range []string{"svc", "other"} {
-				dir := Path(pattern, provider.GetName(), name, plan.Options.PathOutput)
-				path := filepath.Join(dir, "terraform.tfstate")
-				prior[path] = savedFile(t, path)
+			snapshot := func() map[string][]byte {
+				files := map[string][]byte{}
+				for _, root := range []string{plan.Options.PathOutput, planDir} {
+					err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+						if err == nil && !entry.IsDir() {
+							files[path] = savedFile(t, path)
+						}
+						return err
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				return files
 			}
-			planPath := filepath.Join(planDir, "plan.json")
-			prior[planPath] = savedFile(t, planPath)
+			prior := snapshot()
 			// Same total, but a missing row in one service and growth in another.
 			plan.ImportedResource["svc"] = plan.ImportedResource["svc"][:1]
 			plan.ImportedResource["other"] = append(plan.ImportedResource["other"], replayResource("4", "four", "sample_other"))
@@ -42,10 +51,8 @@ func TestNonemptyPartialReplacement(t *testing.T) {
 					t.Errorf("partial inventory did not identify the reduction: %v", err)
 				}
 			}
-			for path, original := range prior {
-				if !bytes.Equal(original, savedFile(t, path)) {
-					t.Errorf("partial publication changed %s", path)
-				}
+			if !reflect.DeepEqual(prior, snapshot()) {
+				t.Error("partial publication changed destination files")
 			}
 		})
 	}

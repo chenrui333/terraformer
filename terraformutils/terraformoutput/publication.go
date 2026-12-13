@@ -50,27 +50,23 @@ type manifest struct {
 // CheckReplacement refuses a smaller service even when growth in another
 // service hides the loss in the overall resource count.
 func CheckReplacement(oldOwner, owner string, old, next map[string]int) error {
-	if err := checkPublishedScope(oldOwner, owner, old, next); err != nil {
-		return err
-	}
-	for service, count := range old {
-		if n := next[service]; n < count {
-			return fmt.Errorf("service %q shrank from %d to %d resources; verify discovery and use a separate destination for intentional removals", service, count, n)
-		}
-	}
-	return nil
+	return checkPublishedScope(oldOwner, owner, old, next, false)
 }
 
 // Old journals may describe a nonempty reduction. Recovery must still be
 // able to undo those writes, even though new publications refuse them.
-func checkPublishedScope(oldOwner, owner string, old, next map[string]int) error {
+func checkPublishedScope(oldOwner, owner string, old, next map[string]int, recovering bool) error {
 	if oldOwner != owner || len(old) != len(next) {
 		return errors.New("output belongs to a different import scope; use a separate destination")
 	}
-	for service, count := range old {
+	for _, service := range slices.Sorted(maps.Keys(old)) {
+		count := old[service]
 		n, ok := next[service]
 		if !ok || count < 0 || (count > 0 && n == 0) {
 			return fmt.Errorf("refusing missing or empty replacement of service %q; use a separate destination", service)
+		}
+		if !recovering && n < count {
+			return fmt.Errorf("service %q shrank from %d to %d resources; verify discovery and use a separate destination for intentional removals", service, count, n)
 		}
 	}
 	return nil
