@@ -23,6 +23,39 @@ type StorageBlobGenerator struct {
 	AzureService
 }
 
+func (g *StorageBlobGenerator) ParseFilters(raw []string) error {
+	if err := g.AzureService.ParseFilters(raw); err != nil {
+		return err
+	}
+	for i := range g.Filter {
+		f := &g.Filter[i]
+		if f.ServiceName == "azurerm_storage_blob" {
+			f.ServiceName = "storage_blob"
+		}
+		if f.FieldPath != "id" || !f.IsApplicable("storage_blob") {
+			continue
+		}
+		for j, id := range f.AcceptableValues {
+			if f.ServiceName == "" && !strings.HasPrefix(id, "https://") {
+				continue // Global ID filters can also contain ARM IDs.
+			}
+			u, err := url.Parse(id)
+			if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+				return fmt.Errorf("storage_blob requires a quoted HTTPS blob URL without credentials, query or fragment")
+			}
+			container, name, _ := strings.Cut(strings.TrimPrefix(u.Path, "/"), "/")
+			if container == "" || name == "" {
+				return fmt.Errorf("storage_blob requires a container and blob name")
+			}
+			// InitialCleanup compares the literal ID. Serialize the decoded
+			// path exactly as discovery does, even for escaped slashes.
+			u.RawPath = ""
+			f.AcceptableValues[j] = u.String()
+		}
+	}
+	return nil
+}
+
 func (g *StorageBlobGenerator) InitResources() error {
 	// AzureRM defaults to Shared Key on refresh. Don't let a read-only
 	// inventory unexpectedly retrieve account keys through the provider.
@@ -62,7 +95,7 @@ func (g *StorageBlobGenerator) listBlobs(ctx context.Context, client *azblob.Cli
 	prefix := endpoint.String()
 	for i := range g.Filter {
 		filter := &g.Filter[i]
-		if filter.FieldPath != "id" || (filter.ServiceName != "" && strings.TrimPrefix(filter.ServiceName, "azurerm_") != "storage_blob") {
+		if filter.FieldPath != "id" || !filter.IsApplicable("storage_blob") {
 			continue
 		}
 		// Each ID is a complete name, not a directory prefix. The first

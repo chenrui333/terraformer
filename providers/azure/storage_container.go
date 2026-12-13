@@ -28,14 +28,25 @@ func NewStorageContainerGenerator(subscriptionID string, credential azcore.Token
 	return storageContainerGenerator
 }
 
+func (g *StorageContainerGenerator) ParseFilters(raw []string) error {
+	if err := g.AzureService.ParseFilters(raw); err != nil {
+		return err
+	}
+	for i := range g.Filter {
+		if g.Filter[i].ServiceName == "azurerm_storage_container" {
+			g.Filter[i].ServiceName = "storage_container"
+		}
+	}
+	return nil
+}
+
 func (g StorageContainerGenerator) ListBlobContainers() ([]terraformutils.Resource, error) {
 	var resources []terraformutils.Resource
 	err := g.walkContainers(context.Background(), func(account *armstorage.Account, container *armstorage.ListContainerItem) error {
 		if *container.Name == "$root" {
 			selected := false
 			for _, filter := range g.Filter {
-				if filter.FieldPath == "id" && (filter.ServiceName == "" || strings.TrimPrefix(filter.ServiceName, "azurerm_") == "storage_container") &&
-					slices.Contains(filter.AcceptableValues, *container.ID) {
+				if filter.FieldPath == "id" && filter.IsApplicable("storage_container") && slices.Contains(filter.AcceptableValues, *container.ID) {
 					selected = true
 					break
 				}

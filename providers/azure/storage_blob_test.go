@@ -51,7 +51,7 @@ func (tr blobTransport) Do(req *http.Request) (*http.Response, error) {
 		name, marker := "dir//a %?#.txt", ""
 		if tr.filtered {
 			name = req.URL.Query().Get("prefix")
-			if name != "later.txt" && name != "a #.txt" {
+			if name != "later.txt" && name != "a #.txt" && name != "sub/folder/file.txt" {
 				return nil, fmt.Errorf("unexpected prefix %q", name)
 			}
 		} else if req.URL.Path == "/docs" {
@@ -151,6 +151,26 @@ func TestStorageExplicitRoot(t *testing.T) {
 		service.InitialCleanup()
 		if got := service.GetResources(); len(got) != 1 || got[0].InstanceState.ID != id {
 			t.Fatalf("unexpected root inventory for %s: %+v", selector, got)
+		}
+	}
+}
+
+func TestStoragePrefixedExactIDs(t *testing.T) {
+	t.Setenv("ARM_STORAGE_USE_AZUREAD", "true")
+	for _, tc := range []struct{ selector, filterID, wantID string }{
+		{"storage_container", testContainerPath + "/$root", testContainerPath + "/$root"},
+		{"storage_blob", testBlobEndpoint + "docs/sub%2ffolder%2F%66ile.txt", testBlobEndpoint + "docs/sub/folder/file.txt"},
+	} {
+		service := testStorageProvider(t, tc.selector, blobTransport{filtered: true}).Service
+		if err := service.ParseFilters([]string{"Type=azurerm_" + tc.selector + ";Name=id;Value='" + tc.filterID + "'"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := service.InitResources(); err != nil {
+			t.Fatal(err)
+		}
+		service.InitialCleanup()
+		if got := service.GetResources(); len(got) != 1 || got[0].InstanceState.ID != tc.wantID {
+			t.Fatalf("unexpected inventory for %s: %+v", tc.selector, got)
 		}
 	}
 }
