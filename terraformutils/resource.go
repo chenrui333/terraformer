@@ -157,23 +157,69 @@ func (r *Resource) setItem(attributes map[string]interface{}) {
 }
 
 func (r *Resource) ConvertTFstate(provider *providerwrapper.ProviderWrapper) error {
-	return r.convertTFstate(provider.GetSchema())
+	return newConversion(provider.GetSchema()).convert(r)
 }
 
-func (r *Resource) convertTFstate(schema *providerproto.GetProviderSchemaResponse) error {
-	ignoreKeys := []*regexp.Regexp{}
-	for _, pattern := range r.IgnoreKeys {
-		ignoreKeys = append(ignoreKeys, regexp.MustCompile(pattern))
+// A conversion pass owns one immutable schema generation. Patterns are keyed
+// individually because generators can override them even within a single type.
+type conversion struct {
+	schema   *providerproto.GetProviderSchemaResponse
+	types    map[string]cty.Type
+	patterns map[string]*regexp.Regexp
+}
+
+func newConversion(schema *providerproto.GetProviderSchemaResponse) *conversion {
+	return &conversion{schema: schema, types: make(map[string]cty.Type), patterns: make(map[string]*regexp.Regexp)}
+}
+
+func (c *conversion) impliedType(name string) (cty.Type, error) {
+	if typ, ok := c.types[name]; ok {
+		return typ, nil
 	}
-	allowEmptyValues := []*regexp.Regexp{}
-	for _, pattern := range r.AllowEmptyValues {
-		if pattern != "" {
-			allowEmptyValues = append(allowEmptyValues, regexp.MustCompile(pattern))
+	block := c.schema.ResourceTypes[name].Block
+	if block == nil {
+		return cty.NilType, fmt.Errorf("missing schema for resource type %q", name)
+	}
+	typ := block.ImpliedType()
+	c.types[name] = typ
+	return typ, nil
+}
+
+func (c *conversion) compile(patterns []string, skipEmpty bool) ([]*regexp.Regexp, error) {
+	result := make([]*regexp.Regexp, 0, len(patterns))
+	for _, pattern := range patterns {
+		if skipEmpty && pattern == "" {
+			continue
 		}
+		re := c.patterns[pattern]
+		if re == nil {
+			var err error
+			re, err = regexp.Compile(pattern)
+			if err != nil {
+				return nil, err
+			}
+			c.patterns[pattern] = re
+		}
+		result = append(result, re)
+	}
+	return result, nil
+}
+
+func (c *conversion) convert(r *Resource) error {
+	impliedType, err := c.impliedType(r.InstanceInfo.Type)
+	if err != nil {
+		return err
+	}
+	ignoreKeys, err := c.compile(r.IgnoreKeys, false)
+	if err != nil {
+		return err
+	}
+	allowEmptyValues, err := c.compile(r.AllowEmptyValues, true)
+	if err != nil {
+		return err
 	}
 	parser := NewFlatmapParser(r.InstanceState.Attributes, ignoreKeys, allowEmptyValues)
-	impliedType := schema.ResourceTypes[r.InstanceInfo.Type].Block.ImpliedType()
-	err := r.ParseTFstate(parser, impliedType)
+	err = r.ParseTFstate(parser, impliedType)
 	if err == nil && !needsTypedManifestAttributes(r.InstanceInfo.Type, r.Item) {
 		return nil
 	}
@@ -254,12 +300,15 @@ func (r *Resource) ConvertTypedState(provider *providerwrapper.ProviderWrapper) 
 		return nil
 	}
 
-	schema := provider.GetSchema()
-	resourceSchema, ok := schema.ResourceTypes[r.InstanceInfo.Type]
-	if !ok {
-		return fmt.Errorf("missing schema for resource type %q", r.InstanceInfo.Type)
+	return newConversion(provider.GetSchema()).encode(r)
+}
+
+func (c *conversion) encode(r *Resource) error {
+	typ, err := c.impliedType(r.InstanceInfo.Type)
+	if err != nil {
+		return err
 	}
-	value, err := r.InstanceState.AttrsAsObjectValue(resourceSchema.Block.ImpliedType())
+	value, err := r.InstanceState.AttrsAsObjectValue(typ)
 	if err != nil {
 		return err
 	}
