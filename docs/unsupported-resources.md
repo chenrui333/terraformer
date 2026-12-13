@@ -92,7 +92,6 @@ This inventory is a validated coverage snapshot. A test compares every direct pr
 
 | Provider | Has `unsupported_resources.json` | Has provider-local `unsupported_resources_test.go` | Notes |
 | --- | --- | --- | --- |
-| alicloud | no | no | not present yet |
 | auth0 | yes | no | metadata present |
 | aws | yes | yes | metadata present; AWS-specific naming, ordering, and tracking-issue assertions |
 | azure | no | no | not present yet |
@@ -102,7 +101,6 @@ This inventory is a validated coverage snapshot. A test compares every direct pr
 | commercetools | no | no | not present yet |
 | datadog | yes | no | metadata present |
 | digitalocean | no | no | not present yet |
-| equinixmetal | no | no | not present yet |
 | fastly | no | no | not present yet |
 | gcp | no | no | not present yet |
 | github | no | no | not present yet |

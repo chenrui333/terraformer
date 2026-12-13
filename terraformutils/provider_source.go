@@ -8,7 +8,6 @@ import (
 )
 
 var providerSources = map[string]string{
-	"alicloud":      "aliyun/alicloud",
 	"auth0":         "auth0/auth0",
 	"azuredevops":   "microsoft/azuredevops",
 	"cloudflare":    "cloudflare/cloudflare",
@@ -30,7 +29,6 @@ var providerSources = map[string]string{
 	"linode":        "linode/linode",
 	"logzio":        "logzio/logzio",
 	"mackerel":      "mackerelio-labs/mackerel",
-	"metal":         "equinix/metal",
 	"mikrotik":      "ddelnano/mikrotik",
 	"myrasec":       "Myra-Security-GmbH/myrasec",
 	"newrelic":      "newrelic/newrelic",
