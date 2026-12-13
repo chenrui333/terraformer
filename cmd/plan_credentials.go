@@ -17,7 +17,7 @@ import (
 
 // Keep the positional layout used by provider.Init, including empty credential
 // slots. Apply the same projection when replaying or re-exporting older plans.
-func savedPlanArgs(provider string, args []string) ([]string, error) {
+func savedPlanArgs(provider string, args []string, discovery bool) ([]string, error) {
 	var count, secret int
 	var endpoints []int
 	switch provider {
@@ -40,7 +40,7 @@ func savedPlanArgs(provider string, args []string) ([]string, error) {
 	case "gmailfilter", "heroku":
 		count, secret = 2, 0
 	case "kafka":
-		return savedKafkaArgs(args)
+		return savedKafkaArgs(args, discovery)
 	case "keycloak":
 		count, secret, endpoints = 10, 3, []int{0, 1}
 		if len(args) > 6 && strings.Contains(args[6], "PRIVATE KEY-----") {
@@ -90,8 +90,30 @@ func savedPlanArgs(provider string, args []string) ([]string, error) {
 	return public, nil
 }
 
-func savedKafkaArgs(args []string) ([]string, error) {
+func kafkaEnvBrokers() []string {
+	var brokers []string
+	for broker := range strings.SplitSeq(os.Getenv("KAFKA_BOOTSTRAP_SERVERS"), ",") {
+		if broker = strings.TrimSpace(broker); broker != "" {
+			brokers = append(brokers, broker)
+		}
+	}
+	return brokers
+}
+
+func publicKafkaBrokers(brokers []string) bool {
+	for _, broker := range brokers {
+		if strings.ContainsAny(broker, "@?#") {
+			return false
+		}
+	}
+	return len(brokers) != 0
+}
+
+func savedKafkaArgs(args []string, discovery bool) ([]string, error) {
 	var config planconfig.Config
+	if discovery {
+		config.BootstrapServers = kafkaEnvBrokers()
+	}
 	if len(args) != 1 || json.Unmarshal([]byte(args[0]), &config) != nil {
 		return nil, errors.New("kafka: invalid plan configuration; regenerate the plan")
 	}
@@ -103,10 +125,8 @@ func savedKafkaArgs(args []string) ([]string, error) {
 	if strings.ContainsAny(config.SASLTokenURL, "@?#") {
 		return nil, errors.New("kafka: OAuth URL userinfo, queries and fragments can expose credentials; regenerate the plan with a plain endpoint URL")
 	}
-	for _, broker := range config.BootstrapServers {
-		if strings.ContainsAny(broker, "@?#") {
-			return nil, errors.New("kafka: use host:port broker addresses in plans")
-		}
+	if !publicKafkaBrokers(config.BootstrapServers) {
+		return nil, errors.New("kafka: use host:port broker addresses in plans")
 	}
 	data, err := json.Marshal(config)
 	if err != nil {
@@ -117,7 +137,7 @@ func savedKafkaArgs(args []string) ([]string, error) {
 
 func initSavedProvider(provider terraformutils.ProviderGenerator, args []string) error {
 	name := provider.GetName()
-	public, err := savedPlanArgs(name, args)
+	public, err := savedPlanArgs(name, args, false)
 	if err != nil {
 		return err
 	}

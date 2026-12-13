@@ -3,18 +3,51 @@
 package cmd
 
 import (
+	"cmp"
+	"encoding/json"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 )
+
+// The discovery adapters accept these public targets from the environment.
+// Saved plans must carry the original value, not resolve it again on replay.
+func (plan *ImportPlan) missingTarget() (int, string) {
+	switch plan.Provider {
+	case "newrelic":
+		if len(plan.Args) < 2 || plan.Args[1] == "" {
+			return 1, "NEW_RELIC_ACCOUNT_ID"
+		}
+	case "octopusdeploy":
+		if len(plan.Args) == 0 || plan.Args[0] == "" {
+			return 0, "OCTOPUS_CLI_SERVER"
+		}
+	}
+	return -1, ""
+}
+
+func (plan *ImportPlan) pinDiscoveryTarget() {
+	if index, key := plan.missingTarget(); key != "" {
+		args := make([]string, max(len(plan.Args), index+1))
+		copy(args, plan.Args)
+		args[index] = os.Getenv(key)
+		plan.Args = args
+	}
+}
 
 // Include the active target, not just the entire --regions or --projects list.
 // Never use the complete argument vector: it may contain credentials.
 func (plan *ImportPlan) scopeTarget() []string {
 	arg := func(index int) string {
-		if index < len(plan.Args) {
+		if index < len(plan.Args) && plan.Args[index] != "" {
 			return plan.Args[index]
+		}
+		if i, key := plan.missingTarget(); i == index && plan.Version == "" {
+			return os.Getenv(key)
 		}
 		return ""
 	}
@@ -33,8 +66,39 @@ func (plan *ImportPlan) scopeTarget() []string {
 		return []string{arg(0), arg(1)} // region and project
 	case "panos", "yandex", "openstack", "tencentcloud":
 		return []string{arg(0)}
+	case "ibm":
+		vpc := 2
+		if len(plan.Args) == 4 {
+			vpc = 3 // legacy commands had a CIS argument before VPC
+		}
+		return []string{arg(0), cmp.Or(arg(1), "us-south"), arg(vpc)}
+	case "kafka":
+		// The CLI encodes environment defaults and flags into a single JSON
+		// argument. Direct callers can also use the adapter's env defaults.
+		var config struct{ BootstrapServers []string }
+		if plan.Version == "" {
+			config.BootstrapServers = kafkaEnvBrokers()
+		}
+		if raw := arg(0); raw != "" && json.Unmarshal([]byte(raw), &config) != nil {
+			return nil
+		}
+		if !publicKafkaBrokers(config.BootstrapServers) {
+			return nil
+		}
+		slices.Sort(config.BootstrapServers)
+		return slices.Compact(config.BootstrapServers)
 	case "keycloak":
 		return []string{arg(0), arg(1), arg(4), arg(9)} // server, base path, auth realm, target realm
+	case "newrelic":
+		account := arg(1)
+		if id, err := strconv.Atoi(account); err == nil {
+			account = strconv.Itoa(id)
+		}
+		return []string{account, cmp.Or(arg(2), "US")}
+	case "octopusdeploy":
+		if server := arg(0); !strings.ContainsAny(server, "@?#") {
+			return []string{server}
+		}
 	case "opsgenie":
 		if host := arg(1); host != "" && host != "api.opsgenie.com" {
 			return []string{host}

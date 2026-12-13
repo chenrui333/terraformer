@@ -55,6 +55,153 @@ func TestOwnershipUsesEffectiveTargets(t *testing.T) {
 	}
 }
 
+func TestPublicTargetOwnership(t *testing.T) {
+	t.Setenv("NEW_RELIC_ACCOUNT_ID", "999")
+	t.Setenv("OCTOPUS_CLI_SERVER", "https://other.example")
+	t.Setenv("KAFKA_BOOTSTRAP_SERVERS", "other:9092")
+	for _, tc := range []struct {
+		provider string
+		first    []string
+		same     []string
+		other    [][]string
+	}{
+		{
+			"ibm", []string{"group", "", "unused-cis", "vpc"}, []string{"group", "us-south", "vpc"},
+			[][]string{{"other", "", "vpc"}, {"group", "eu-de", "vpc"}, {"group", "", "other"}, {"group", "", "unused-cis", "other"}},
+		},
+		{
+			"kafka", []string{`{"BootstrapServers":["a:9092","b:9092"],"KafkaVersion":"2.7.0","Timeout":30,"SASLPassword":"old","ClientKey":"key"}`},
+			[]string{`{"BootstrapServers":["b:9092","a:9092"],"KafkaVersion":"2.7.0","Timeout":30,"SASLPassword":"new","SASLUsername":"other"}`},
+			[][]string{{`{"BootstrapServers":["a:9092","c:9092"],"KafkaVersion":"2.7.0","Timeout":30}`}},
+		},
+		{
+			"newrelic", []string{"old", "123", ""}, []string{"new", "0123", "US"},
+			[][]string{{"old", "456", ""}, {"old", "123", "EU"}},
+		},
+		{
+			"octopusdeploy", []string{"https://one.example", "old"}, []string{"https://one.example", "new"},
+			[][]string{{"https://two.example", "old"}},
+		},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			provider, plan, dir := replayFixture(t)
+			provider.name = tc.provider
+			plan.Provider, plan.Args = tc.provider, tc.first
+			plan.ImportedResource["svc"][0].Provider = tc.provider
+			owner := plan.outputOwner()
+			if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "plan.json")
+			saved, err := LoadPlanfile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan.Args = tc.same
+			if saved.outputOwner() != owner || plan.outputOwner() != owner {
+				t.Fatal("saved replay or credential rotation changed the target")
+			}
+			if err := ImportFromPlan(provider, saved); err != nil {
+				t.Fatal(err)
+			}
+			state := filepath.Join(plan.Options.PathOutput, tc.provider, "svc", "terraform.tfstate")
+			before, stateBefore := savedFile(t, path), savedFile(t, state)
+			plan.ImportedResource["svc"][0].InstanceState.ID = "second"
+			for i, args := range tc.other {
+				plan.Args = args
+				if err := ExportPlanFile(plan, dir, "plan.json"); err == nil || !strings.Contains(err.Error(), "different import scope") {
+					t.Errorf("target change %d: expected a scope conflict, got %v", i, err)
+				}
+				if err := ImportFromPlan(provider, plan); err == nil || !strings.Contains(err.Error(), "different import scope") {
+					t.Errorf("target change %d: expected a module scope conflict, got %v", i, err)
+				}
+				if !bytes.Equal(before, savedFile(t, path)) || !bytes.Equal(stateBefore, savedFile(t, state)) {
+					t.Fatal("same-sized replacement changed the saved inventory or state")
+				}
+			}
+		})
+	}
+}
+
+func TestSavedEnvironmentTarget(t *testing.T) {
+	for _, tc := range []struct {
+		provider, key, first, second string
+		args                         []string
+		index                        int
+	}{
+		{"newrelic", "NEW_RELIC_ACCOUNT_ID", "123", "456", []string{"old", "", "EU"}, 1},
+		{"octopusdeploy", "OCTOPUS_CLI_SERVER", "https://one.example", "https://two.example", []string{"", "old"}, 0},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			t.Setenv(tc.key, tc.first)
+			_, plan, dir := replayFixture(t)
+			plan.Provider, plan.Args = tc.provider, tc.args
+			plan.ImportedResource["svc"][0].Provider = tc.provider
+			owner := plan.outputOwner()
+			if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv(tc.key, tc.second)
+			saved, err := LoadPlanfile(filepath.Join(dir, "plan.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if saved.Args[tc.index] != tc.first || saved.outputOwner() != owner || plan.outputOwner() == owner {
+				t.Fatal("environment change retargeted a saved inventory or failed to isolate fresh discovery")
+			}
+			provider := &replayArgsProvider{testProvider: testProvider{name: tc.provider}}
+			err = initSavedProvider(provider, saved.Args)
+			if tc.provider == "octopusdeploy" {
+				if err == nil || !strings.Contains(err.Error(), tc.key) {
+					t.Fatalf("untrusted server on replay: %v", err)
+				}
+			} else if err != nil || provider.args[tc.index] != tc.first {
+				t.Fatalf("replay lost the discovery account: %v", err)
+			}
+			if err := ExportPlanFile(plan, dir, "plan.json"); err == nil || !strings.Contains(err.Error(), "different import scope") {
+				t.Fatalf("changed environment replaced the plan: %v", err)
+			}
+			saved.Args[tc.index] = ""
+			if _, err := LoadPlanfile(writeReplayPlan(t, *saved)); err == nil || !strings.Contains(err.Error(), "regenerate") {
+				t.Fatalf("ambiguous legacy target: %v", err)
+			}
+		})
+	}
+}
+
+func TestKafkaEnvironmentTarget(t *testing.T) {
+	t.Setenv("KAFKA_BOOTSTRAP_SERVERS", "a:9092, b:9092")
+	_, plan, dir := replayFixture(t)
+	plan.Provider = "kafka"
+	plan.ImportedResource["svc"][0].Provider = plan.Provider
+	owner := plan.outputOwner()
+	plan.Args = []string{`{"KafkaVersion":"2.7.0","Timeout":30}`}
+	if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KAFKA_BOOTSTRAP_SERVERS", "a:9092, c:9092")
+	saved, err := LoadPlanfile(filepath.Join(dir, "plan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.outputOwner() != owner || plan.outputOwner() == owner {
+		t.Fatal("Kafka replay did not preserve discovery brokers")
+	}
+	if err := ExportPlanFile(plan, dir, "plan.json"); err == nil || !strings.Contains(err.Error(), "different import scope") {
+		t.Fatalf("changed bootstrap servers replaced the plan: %v", err)
+	}
+}
+
+func TestOctopusRejectsCredentialedEnvironmentTarget(t *testing.T) {
+	t.Setenv("OCTOPUS_CLI_SERVER", "https://user:discovery-only@example.org")
+	_, plan, dir := replayFixture(t)
+	plan.Provider, plan.Args = "octopusdeploy", []string{"", ""}
+	plan.ImportedResource["svc"][0].Provider = plan.Provider
+	if err := ExportPlanFile(plan, dir, "plan.json"); err == nil || strings.Contains(err.Error(), "discovery-only") {
+		t.Fatal("expected a redacted export error")
+	}
+}
+
 func TestCrossOwnerReplacement(t *testing.T) {
 	provider, plan, _ := replayFixture(t)
 	provider.name = "github"
