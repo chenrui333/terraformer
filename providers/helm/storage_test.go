@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package helm
+
+import (
+	"bytes"
+	"compress/gzip"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"helm.sh/helm/v4/pkg/release/common"
+	core "k8s.io/client-go/kubernetes/typed/core/v1"
+	"k8s.io/client-go/rest"
+)
+
+func storedRelease(t *testing.T, namespace string, revision int, status common.Status, compressed bool) string {
+	t.Helper()
+	r := testRelease("example", namespace, revision, status)
+	r.Config = map[string]any{"confidential": "not-for-inventory"}
+	r.Manifest = "computed output"
+	data, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compressed {
+		var buf bytes.Buffer
+		w := gzip.NewWriter(&buf)
+		if _, err := w.Write(data); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		data = buf.Bytes()
+	}
+	return base64.StdEncoding.EncodeToString(data)
+}
+
+func TestHelmStorageDiscovery(t *testing.T) {
+	for _, driver := range []string{"secrets", "configmaps"} {
+		t.Run(driver, func(t *testing.T) {
+			t.Setenv("HELM_DRIVER", driver)
+			first := storedRelease(t, "team", 1, common.StatusDeployed, false)
+			last := storedRelease(t, "team", 2, common.StatusFailed, true)
+			other := storedRelease(t, "other", 1, common.StatusDeployed, true)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				q := r.URL.Query()
+				all := r.URL.Path == "/api/v1/"+driver
+				selector := "owner=helm"
+				if !all {
+					selector = "name=example,owner=helm"
+					if r.URL.Path != "/api/v1/namespaces/team/"+driver {
+						t.Errorf("unexpected path %s", r.URL.Path)
+					}
+				}
+				if r.Method != http.MethodGet || q.Get("labelSelector") != selector || q.Get("limit") == "" {
+					t.Errorf("unexpected discovery %s %s", r.Method, r.URL)
+				}
+				item := func(ns, value string) any {
+					if driver == "secrets" {
+						value = base64.StdEncoding.EncodeToString([]byte(value))
+					}
+					return map[string]any{"metadata": map[string]string{"namespace": ns}, "data": map[string]string{"release": value}}
+				}
+				items := []any{item("team", first)}
+				next := "second"
+				if q.Get("continue") == "second" {
+					items = []any{item("team", last)}
+					if all {
+						items = append(items, item("other", other))
+					}
+					next = ""
+				}
+				w.Header().Set("Content-Type", "application/json")
+				if err := json.NewEncoder(w).Encode(map[string]any{"metadata": map[string]string{"continue": next}, "items": items}); err != nil {
+					t.Error(err)
+				}
+			}))
+			defer server.Close()
+			client, err := core.NewForConfig(&rest.Config{Host: server.URL})
+			if err != nil {
+				t.Fatal(err)
+			}
+			d := &helmReleaseDiscovery{client: client}
+			rows, err := d.ListReleases()
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := selectLatestImportableReleases(rows)
+			if len(got) != 1 || got[0].Namespace != "other" || releaseChartName(got[0]) != "example" || got[0].Config != nil || got[0].Manifest != "" {
+				t.Fatal("wrong revision, namespace, or metadata scope")
+			}
+			r, err := d.GetRelease("team", "example")
+			if err != nil || r.Version != 2 || releaseStatus(r) != common.StatusFailed {
+				t.Fatalf("latest release not selected: %v", err)
+			}
+		})
+	}
+}
+
+func TestHelmCorruptLatestPage(t *testing.T) {
+	t.Setenv("HELM_DRIVER", "configmap")
+	valid := storedRelease(t, "team", 1, common.StatusDeployed, true)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next, value := "latest", valid
+		if r.URL.Query().Get("continue") == "latest" {
+			next, value = "", "invalid-release-data"
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"metadata":{"continue":%q},"items":[{"metadata":{"namespace":"team","name":"example"},"data":{"release":%q}}]}`, next, value)
+	}))
+	defer server.Close()
+	client, err := core.NewForConfig(&rest.Config{Host: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &helmReleaseDiscovery{client: client}
+	if rows, err := d.ListReleases(); err == nil || len(rows) != 0 || !strings.Contains(err.Error(), "invalid Helm release metadata") {
+		t.Fatalf("corrupt history returned %d records: %v", len(rows), err)
+	}
+	if r, err := d.GetRelease("team", "example"); err == nil || r != nil || !strings.Contains(err.Error(), "invalid Helm release metadata") {
+		t.Fatalf("corrupt exact lookup exposed a stale revision: %v", err)
+	}
+}
+
+func TestHelmSQLRequiresExplicitDatabase(t *testing.T) {
+	t.Setenv("HELM_DRIVER", "sql")
+	t.Setenv("HELM_DRIVER_SQL_CONNECTION_STRING", "")
+	if _, err := new(helmReleaseDiscovery).ListReleases(); err == nil || !strings.Contains(err.Error(), "HELM_DRIVER_SQL_CONNECTION_STRING") {
+		t.Fatalf("missing connection string: %v", err)
+	}
+}
+
+func TestInvalidHelmHistory(t *testing.T) {
+	for _, data := range []string{"not-for-inventory", storedRelease(t, "wrong", 1, common.StatusDeployed, true), base64.StdEncoding.EncodeToString([]byte(`null`))} {
+		if _, err := decodeReleaseMetadata([]byte(data), "team", "example"); err == nil || strings.Contains(err.Error(), "not-for-inventory") {
+			t.Fatalf("expected redacted storage error, got %v", err)
+		}
+	}
+}

@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	"helm.sh/helm/v4/pkg/action"
 	chart "helm.sh/helm/v4/pkg/chart/v2"
 	helmreleasecommon "helm.sh/helm/v4/pkg/release/common"
 	helmrelease "helm.sh/helm/v4/pkg/release/v1"
@@ -79,30 +78,6 @@ func disableDefaultKubeconfig(t *testing.T) {
 	t.Cleanup(func() {
 		helmDefaultKubeConfigPath = originalDefaultKubeConfigPath
 	})
-}
-
-func TestHelmReleaseDiscoveryListActionUsesAllNamespacesStorage(t *testing.T) {
-	var gotNamespace string
-	discovery := &helmReleaseDiscovery{
-		actionConfigFactory: func(namespace string) (*action.Configuration, error) {
-			gotNamespace = namespace
-			return &action.Configuration{}, nil
-		},
-	}
-
-	list, err := discovery.newListAction()
-	if err != nil {
-		t.Fatalf("newListAction() error = %v", err)
-	}
-	if gotNamespace != "" {
-		t.Fatalf("list action config namespace = %q, want empty namespace for all namespaces", gotNamespace)
-	}
-	if !list.All || !list.AllNamespaces {
-		t.Fatalf("list flags All=%v AllNamespaces=%v, want both true", list.All, list.AllNamespaces)
-	}
-	if list.StateMask != action.ListAll {
-		t.Fatalf("list StateMask = %v, want ListAll", list.StateMask)
-	}
 }
 
 func TestHelmReleaseDiscoveryMirrorsProviderKubeEnv(t *testing.T) {

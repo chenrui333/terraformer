@@ -14,11 +14,11 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	"helm.sh/helm/v4/pkg/action"
 	"helm.sh/helm/v4/pkg/cli"
 	helmreleasecommon "helm.sh/helm/v4/pkg/release/common"
 	helmrelease "helm.sh/helm/v4/pkg/release/v1"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
+	core "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/rest"
 )
 
@@ -56,20 +56,18 @@ type releaseDiscovery interface {
 }
 
 type helmReleaseDiscovery struct {
-	settings            *cli.EnvSettings
-	restClientGetter    genericclioptions.RESTClientGetter
-	actionConfigFactory func(namespace string) (*action.Configuration, error)
+	settings         *cli.EnvSettings
+	restClientGetter genericclioptions.RESTClientGetter
+	client           core.CoreV1Interface
 }
 
 func newHelmReleaseDiscovery() *helmReleaseDiscovery {
 	configureHelmProviderKubeEnv()
 	settings := cli.New()
-	discovery := &helmReleaseDiscovery{
+	return &helmReleaseDiscovery{
 		settings:         settings,
 		restClientGetter: helmDiscoveryRESTClientGetter(settings),
 	}
-	discovery.actionConfigFactory = discovery.actionConfig
-	return discovery
 }
 
 func helmDiscoveryRESTClientGetter(settings *cli.EnvSettings) genericclioptions.RESTClientGetter {
@@ -135,71 +133,6 @@ func setStringFlag(target *string, value string) {
 
 func stringPointer(value string) *string {
 	return &value
-}
-
-func (d *helmReleaseDiscovery) actionConfig(namespace string) (*action.Configuration, error) {
-	configuration := new(action.Configuration)
-	restClientGetter := d.restClientGetter
-	if restClientGetter == nil {
-		restClientGetter = d.settings.RESTClientGetter()
-	}
-	err := configuration.Init(
-		restClientGetter,
-		namespace,
-		os.Getenv("HELM_DRIVER"),
-	)
-	if err != nil {
-		return nil, err
-	}
-	return configuration, nil
-}
-
-func (d *helmReleaseDiscovery) GetRelease(namespace, name string) (*helmrelease.Release, error) {
-	configuration, err := d.actionConfigFactory(namespace)
-	if err != nil {
-		return nil, err
-	}
-	release, err := action.NewGet(configuration).Run(name)
-	if err != nil {
-		return nil, err
-	}
-	typedRelease, ok := release.(*helmrelease.Release)
-	if !ok {
-		return nil, fmt.Errorf("unexpected helm release type %T", release)
-	}
-	return typedRelease, nil
-}
-
-func (d *helmReleaseDiscovery) newListAction() (*action.List, error) {
-	configuration, err := d.actionConfigFactory("")
-	if err != nil {
-		return nil, err
-	}
-	list := action.NewList(configuration)
-	list.All = true
-	list.AllNamespaces = true
-	list.StateMask = action.ListAll
-	return list, nil
-}
-
-func (d *helmReleaseDiscovery) ListReleases() ([]*helmrelease.Release, error) {
-	list, err := d.newListAction()
-	if err != nil {
-		return nil, err
-	}
-	releases, err := list.Run()
-	if err != nil {
-		return nil, err
-	}
-	typedReleases := make([]*helmrelease.Release, 0, len(releases))
-	for _, release := range releases {
-		typedRelease, ok := release.(*helmrelease.Release)
-		if !ok {
-			return nil, fmt.Errorf("unexpected helm release type %T", release)
-		}
-		typedReleases = append(typedReleases, typedRelease)
-	}
-	return typedReleases, nil
 }
 
 type releaseImportID struct {
