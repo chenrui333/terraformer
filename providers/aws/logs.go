@@ -80,7 +80,7 @@ func (g *LogsGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := cloudwatchlogs.NewFromConfig(config)
+	svc := (*cloudwatchlogsSDKReader)(cloudwatchlogs.NewFromConfig(config))
 
 	var logGroupNames []string
 	var logGroups []types.LogGroup
@@ -125,7 +125,7 @@ func (g *LogsGenerator) getOptionalLogResources(loaders ...logsOptionalResourceL
 	}
 }
 
-func (g *LogsGenerator) addMetricFilters(svc *cloudwatchlogs.Client, logGroupNames []string) error {
+func (g *LogsGenerator) addMetricFilters(svc *cloudwatchlogsSDKReader, logGroupNames []string) error {
 	for _, logGroupName := range logGroupNames {
 		p := cloudwatchlogs.NewDescribeMetricFiltersPaginator(svc, &cloudwatchlogs.DescribeMetricFiltersInput{
 			LogGroupName: &logGroupName,
@@ -157,7 +157,7 @@ func (g *LogsGenerator) addMetricFilters(svc *cloudwatchlogs.Client, logGroupNam
 	return nil
 }
 
-func (g *LogsGenerator) addSubscriptionFilters(svc *cloudwatchlogs.Client, logGroupNames []string) error {
+func (g *LogsGenerator) addSubscriptionFilters(svc *cloudwatchlogsSDKReader, logGroupNames []string) error {
 	for _, logGroupName := range logGroupNames {
 		p := cloudwatchlogs.NewDescribeSubscriptionFiltersPaginator(svc, &cloudwatchlogs.DescribeSubscriptionFiltersInput{
 			LogGroupName: &logGroupName,
@@ -192,7 +192,7 @@ func (g *LogsGenerator) addSubscriptionFilters(svc *cloudwatchlogs.Client, logGr
 
 // AWS does not provide a list API for log group data protection policies, so
 // this optional loader probes each imported log group.
-func (g *LogsGenerator) addDataProtectionPolicies(svc *cloudwatchlogs.Client, logGroupNames []string) error {
+func (g *LogsGenerator) addDataProtectionPolicies(svc *cloudwatchlogsSDKReader, logGroupNames []string) error {
 	for _, logGroupName := range logGroupNames {
 		output, err := svc.GetDataProtectionPolicy(context.TODO(), &cloudwatchlogs.GetDataProtectionPolicyInput{
 			LogGroupIdentifier: &logGroupName,
@@ -220,7 +220,7 @@ func (g *LogsGenerator) addDataProtectionPolicies(svc *cloudwatchlogs.Client, lo
 	return nil
 }
 
-func (g *LogsGenerator) addDestinations(svc *cloudwatchlogs.Client) error {
+func (g *LogsGenerator) addDestinations(svc *cloudwatchlogsSDKReader) error {
 	p := cloudwatchlogs.NewDescribeDestinationsPaginator(svc, &cloudwatchlogs.DescribeDestinationsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -246,7 +246,7 @@ func (g *LogsGenerator) addDestinations(svc *cloudwatchlogs.Client) error {
 	return nil
 }
 
-func (g *LogsGenerator) addIndexPolicies(svc *cloudwatchlogs.Client, logGroupNames []string) error {
+func (g *LogsGenerator) addIndexPolicies(svc *cloudwatchlogsSDKReader, logGroupNames []string) error {
 	for _, logGroupName := range logGroupNames {
 		var nextToken *string
 		for {
@@ -274,7 +274,7 @@ func (g *LogsGenerator) addIndexPolicies(svc *cloudwatchlogs.Client, logGroupNam
 	return nil
 }
 
-func (g *LogsGenerator) addDeliverySources(svc *cloudwatchlogs.Client) error {
+func (g *LogsGenerator) addDeliverySources(svc *cloudwatchlogsSDKReader) error {
 	p := cloudwatchlogs.NewDescribeDeliverySourcesPaginator(svc, &cloudwatchlogs.DescribeDeliverySourcesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -290,7 +290,7 @@ func (g *LogsGenerator) addDeliverySources(svc *cloudwatchlogs.Client) error {
 	return nil
 }
 
-func (g *LogsGenerator) addDeliveryDestinations(svc *cloudwatchlogs.Client) error {
+func (g *LogsGenerator) addDeliveryDestinations(svc *cloudwatchlogsSDKReader) error {
 	p := cloudwatchlogs.NewDescribeDeliveryDestinationsPaginator(svc, &cloudwatchlogs.DescribeDeliveryDestinationsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -326,7 +326,7 @@ func (g *LogsGenerator) addDeliveryDestinations(svc *cloudwatchlogs.Client) erro
 	return nil
 }
 
-func (g *LogsGenerator) addDeliveries(svc *cloudwatchlogs.Client) error {
+func (g *LogsGenerator) addDeliveries(svc *cloudwatchlogsSDKReader) error {
 	p := cloudwatchlogs.NewDescribeDeliveriesPaginator(svc, &cloudwatchlogs.DescribeDeliveriesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -342,7 +342,7 @@ func (g *LogsGenerator) addDeliveries(svc *cloudwatchlogs.Client) error {
 	return nil
 }
 
-func (g *LogsGenerator) addAnomalyDetectors(svc *cloudwatchlogs.Client) error {
+func (g *LogsGenerator) addAnomalyDetectors(svc *cloudwatchlogsSDKReader) error {
 	p := cloudwatchlogs.NewListLogAnomalyDetectorsPaginator(svc, &cloudwatchlogs.ListLogAnomalyDetectorsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -358,7 +358,7 @@ func (g *LogsGenerator) addAnomalyDetectors(svc *cloudwatchlogs.Client) error {
 	return nil
 }
 
-func (g *LogsGenerator) addTransformers(svc *cloudwatchlogs.Client, logGroups []types.LogGroup) error {
+func (g *LogsGenerator) addTransformers(svc *cloudwatchlogsSDKReader, logGroups []types.LogGroup) error {
 	for _, logGroup := range logGroups {
 		logGroupARN := logsTransformerLogGroupARN(logGroup)
 		if logGroupARN == "" {
@@ -380,7 +380,7 @@ func (g *LogsGenerator) addTransformers(svc *cloudwatchlogs.Client, logGroups []
 	return nil
 }
 
-func (g *LogsGenerator) addResourcePolicies(svc *cloudwatchlogs.Client) error {
+func (g *LogsGenerator) addResourcePolicies(svc *cloudwatchlogsSDKReader) error {
 	var nextToken *string
 	for {
 		output, err := svc.DescribeResourcePolicies(context.TODO(), &cloudwatchlogs.DescribeResourcePoliciesInput{
@@ -411,7 +411,7 @@ func (g *LogsGenerator) addResourcePolicies(svc *cloudwatchlogs.Client) error {
 	return nil
 }
 
-func (g *LogsGenerator) addAccountPolicies(svc *cloudwatchlogs.Client) error {
+func (g *LogsGenerator) addAccountPolicies(svc *cloudwatchlogsSDKReader) error {
 	for _, policyType := range logsAccountPolicyTypes {
 		var nextToken *string
 		for {
@@ -449,7 +449,7 @@ func (g *LogsGenerator) addAccountPolicies(svc *cloudwatchlogs.Client) error {
 	return nil
 }
 
-func (g *LogsGenerator) addQueryDefinitions(svc *cloudwatchlogs.Client) error {
+func (g *LogsGenerator) addQueryDefinitions(svc *cloudwatchlogsSDKReader) error {
 	var nextToken *string
 	for {
 		output, err := svc.DescribeQueryDefinitions(context.TODO(), &cloudwatchlogs.DescribeQueryDefinitionsInput{

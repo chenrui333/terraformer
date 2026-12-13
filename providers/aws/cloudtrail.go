@@ -22,7 +22,7 @@ func (g *CloudTrailGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := cloudtrail.NewFromConfig(config)
+	svc := (*cloudtrailSDKReader)(cloudtrail.NewFromConfig(config))
 
 	if err := g.addTrails(svc); err != nil {
 		return err
@@ -33,7 +33,7 @@ func (g *CloudTrailGenerator) InitResources() error {
 	return nil
 }
 
-func (g *CloudTrailGenerator) addTrails(svc *cloudtrail.Client) error {
+func (g *CloudTrailGenerator) addTrails(svc *cloudtrailSDKReader) error {
 	output, err := svc.DescribeTrails(context.TODO(), &cloudtrail.DescribeTrailsInput{})
 	if err != nil {
 		return err
@@ -63,7 +63,7 @@ func eventDataStoreToResource(arn, name string) terraformutils.Resource {
 	)
 }
 
-func (g *CloudTrailGenerator) addEventDataStores(svc *cloudtrail.Client) error {
+func (g *CloudTrailGenerator) addEventDataStores(svc *cloudtrailSDKReader) error {
 	p := cloudtrail.NewListEventDataStoresPaginator(svc, &cloudtrail.ListEventDataStoresInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())

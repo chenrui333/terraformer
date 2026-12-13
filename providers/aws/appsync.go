@@ -74,7 +74,7 @@ func (g *AppSyncGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := appsync.NewFromConfig(config)
+	svc := (*appsyncSDKReader)(appsync.NewFromConfig(config))
 
 	if g.shouldLoadGraphQLAPIs() {
 		if err := g.loadGraphQLAPIs(svc); err != nil {
@@ -95,7 +95,7 @@ func (g *AppSyncGenerator) InitResources() error {
 	return nil
 }
 
-func (g *AppSyncGenerator) loadGraphQLAPIs(svc *appsync.Client) error {
+func (g *AppSyncGenerator) loadGraphQLAPIs(svc *appsyncSDKReader) error {
 	p := appsync.NewListGraphqlApisPaginator(svc, &appsync.ListGraphqlApisInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -121,7 +121,7 @@ func (g *AppSyncGenerator) loadGraphQLAPIs(svc *appsync.Client) error {
 	return nil
 }
 
-func (g *AppSyncGenerator) graphQLAPIChildLoaders(svc *appsync.Client, apiID string) []appSyncOptionalResourceLoader {
+func (g *AppSyncGenerator) graphQLAPIChildLoaders(svc *appsyncSDKReader, apiID string) []appSyncOptionalResourceLoader {
 	loaders := []appSyncOptionalResourceLoader{}
 	if g.shouldLoadAPIChildResourceType(appSyncAPICacheResourceType, apiID) {
 		loaders = append(loaders, appSyncOptionalResourceLoader{name: fmt.Sprintf("API cache for %s", apiID), load: func() error {
@@ -167,7 +167,7 @@ func (g *AppSyncGenerator) loadOptionalResources(loaders []appSyncOptionalResour
 	}
 }
 
-func (g *AppSyncGenerator) addAPICache(svc *appsync.Client, apiID string) error {
+func (g *AppSyncGenerator) addAPICache(svc *appsyncSDKReader, apiID string) error {
 	output, err := svc.GetApiCache(context.TODO(), &appsync.GetApiCacheInput{
 		ApiId: aws.String(apiID),
 	})
@@ -184,7 +184,7 @@ func (g *AppSyncGenerator) addAPICache(svc *appsync.Client, apiID string) error 
 	return nil
 }
 
-func (g *AppSyncGenerator) addAPIKeys(svc *appsync.Client, apiID string) error {
+func (g *AppSyncGenerator) addAPIKeys(svc *appsyncSDKReader, apiID string) error {
 	p := appsync.NewListApiKeysPaginator(svc, &appsync.ListApiKeysInput{ApiId: aws.String(apiID)})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -205,7 +205,7 @@ func (g *AppSyncGenerator) addAPIKeys(svc *appsync.Client, apiID string) error {
 	return nil
 }
 
-func (g *AppSyncGenerator) addDataSources(svc *appsync.Client, apiID string) error {
+func (g *AppSyncGenerator) addDataSources(svc *appsyncSDKReader, apiID string) error {
 	p := appsync.NewListDataSourcesPaginator(svc, &appsync.ListDataSourcesInput{ApiId: aws.String(apiID)})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -226,7 +226,7 @@ func (g *AppSyncGenerator) addDataSources(svc *appsync.Client, apiID string) err
 	return nil
 }
 
-func (g *AppSyncGenerator) addFunctions(svc *appsync.Client, apiID string) error {
+func (g *AppSyncGenerator) addFunctions(svc *appsyncSDKReader, apiID string) error {
 	p := appsync.NewListFunctionsPaginator(svc, &appsync.ListFunctionsInput{ApiId: aws.String(apiID)})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -247,7 +247,7 @@ func (g *AppSyncGenerator) addFunctions(svc *appsync.Client, apiID string) error
 	return nil
 }
 
-func (g *AppSyncGenerator) addTypesAndResolvers(svc *appsync.Client, apiID string) error {
+func (g *AppSyncGenerator) addTypesAndResolvers(svc *appsyncSDKReader, apiID string) error {
 	seenTypes := map[string]struct{}{}
 	seenResolverTypes := map[string]struct{}{}
 	for _, format := range appSyncTypeDefinitionFormats {
@@ -294,7 +294,7 @@ func (g *AppSyncGenerator) addTypesAndResolvers(svc *appsync.Client, apiID strin
 	return nil
 }
 
-func (g *AppSyncGenerator) addResolvers(svc *appsync.Client, apiID, typeName string) error {
+func (g *AppSyncGenerator) addResolvers(svc *appsyncSDKReader, apiID, typeName string) error {
 	p := appsync.NewListResolversPaginator(svc, &appsync.ListResolversInput{
 		ApiId:    aws.String(apiID),
 		TypeName: aws.String(typeName),
@@ -318,7 +318,7 @@ func (g *AppSyncGenerator) addResolvers(svc *appsync.Client, apiID, typeName str
 	return nil
 }
 
-func (g *AppSyncGenerator) addSourceAPIAssociations(svc *appsync.Client, mergedAPIID string) error {
+func (g *AppSyncGenerator) addSourceAPIAssociations(svc *appsyncSDKReader, mergedAPIID string) error {
 	p := appsync.NewListSourceApiAssociationsPaginator(svc, &appsync.ListSourceApiAssociationsInput{ApiId: aws.String(mergedAPIID)})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -339,7 +339,7 @@ func (g *AppSyncGenerator) addSourceAPIAssociations(svc *appsync.Client, mergedA
 	return nil
 }
 
-func (g *AppSyncGenerator) loadDomainNames(svc *appsync.Client) error {
+func (g *AppSyncGenerator) loadDomainNames(svc *appsyncSDKReader) error {
 	p := appsync.NewListDomainNamesPaginator(svc, &appsync.ListDomainNamesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -369,7 +369,7 @@ func (g *AppSyncGenerator) loadDomainNames(svc *appsync.Client) error {
 	return nil
 }
 
-func (g *AppSyncGenerator) addDomainNameAPIAssociation(svc *appsync.Client, domainName string) error {
+func (g *AppSyncGenerator) addDomainNameAPIAssociation(svc *appsyncSDKReader, domainName string) error {
 	output, err := svc.GetApiAssociation(context.TODO(), &appsync.GetApiAssociationInput{
 		DomainName: aws.String(domainName),
 	})

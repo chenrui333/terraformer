@@ -76,7 +76,7 @@ func (g *RedshiftServerlessGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	svc := redshiftserverless.NewFromConfig(config)
+	svc := (*redshiftserverlessSDKReader)(redshiftserverless.NewFromConfig(config))
 
 	if err := g.loadNamespaces(svc); err != nil {
 		return err
@@ -106,7 +106,7 @@ func (g *RedshiftServerlessGenerator) PostConvertHook() error {
 	return nil
 }
 
-func (g *RedshiftServerlessGenerator) loadNamespaces(svc *redshiftserverless.Client) error {
+func (g *RedshiftServerlessGenerator) loadNamespaces(svc *redshiftserverlessSDKReader) error {
 	p := redshiftserverless.NewListNamespacesPaginator(svc, &redshiftserverless.ListNamespacesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -122,7 +122,7 @@ func (g *RedshiftServerlessGenerator) loadNamespaces(svc *redshiftserverless.Cli
 	return nil
 }
 
-func (g *RedshiftServerlessGenerator) loadWorkgroups(svc *redshiftserverless.Client) error {
+func (g *RedshiftServerlessGenerator) loadWorkgroups(svc *redshiftserverlessSDKReader) error {
 	p := redshiftserverless.NewListWorkgroupsPaginator(svc, &redshiftserverless.ListWorkgroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -138,7 +138,7 @@ func (g *RedshiftServerlessGenerator) loadWorkgroups(svc *redshiftserverless.Cli
 	return nil
 }
 
-func (g *RedshiftServerlessGenerator) loadUsageLimits(svc *redshiftserverless.Client) error {
+func (g *RedshiftServerlessGenerator) loadUsageLimits(svc *redshiftserverlessSDKReader) error {
 	p := redshiftserverless.NewListUsageLimitsPaginator(svc, &redshiftserverless.ListUsageLimitsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -154,7 +154,7 @@ func (g *RedshiftServerlessGenerator) loadUsageLimits(svc *redshiftserverless.Cl
 	return nil
 }
 
-func (g *RedshiftServerlessGenerator) loadEndpointAccess(svc *redshiftserverless.Client) error {
+func (g *RedshiftServerlessGenerator) loadEndpointAccess(svc *redshiftserverlessSDKReader) error {
 	p := redshiftserverless.NewListEndpointAccessPaginator(svc, &redshiftserverless.ListEndpointAccessInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -170,7 +170,7 @@ func (g *RedshiftServerlessGenerator) loadEndpointAccess(svc *redshiftserverless
 	return nil
 }
 
-func (g *RedshiftServerlessGenerator) loadCustomDomainAssociations(svc *redshiftserverless.Client) error {
+func (g *RedshiftServerlessGenerator) loadCustomDomainAssociations(svc *redshiftserverlessSDKReader) error {
 	p := redshiftserverless.NewListCustomDomainAssociationsPaginator(svc, &redshiftserverless.ListCustomDomainAssociationsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -186,7 +186,7 @@ func (g *RedshiftServerlessGenerator) loadCustomDomainAssociations(svc *redshift
 	return nil
 }
 
-func (g *RedshiftServerlessGenerator) loadSnapshots(svc *redshiftserverless.Client) error {
+func (g *RedshiftServerlessGenerator) loadSnapshots(svc *redshiftserverlessSDKReader) error {
 	p := redshiftserverless.NewListSnapshotsPaginator(svc, &redshiftserverless.ListSnapshotsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -205,7 +205,7 @@ func (g *RedshiftServerlessGenerator) loadSnapshots(svc *redshiftserverless.Clie
 	return nil
 }
 
-func (g *RedshiftServerlessGenerator) addRedshiftServerlessResourcePolicy(svc *redshiftserverless.Client, snapshot redshiftserverlesstypes.Snapshot) error {
+func (g *RedshiftServerlessGenerator) addRedshiftServerlessResourcePolicy(svc *redshiftserverlessSDKReader, snapshot redshiftserverlesstypes.Snapshot) error {
 	resourceArn := StringValue(snapshot.SnapshotArn)
 	if resourceArn == "" {
 		return nil

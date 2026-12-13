@@ -34,7 +34,7 @@ func (g *DeviceFarmGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := devicefarm.NewFromConfig(config)
+	svc := (*devicefarmSDKReader)(devicefarm.NewFromConfig(config))
 	projectIDFilter := deviceFarmProjectIDFilter(g.Filter)
 
 	if deviceFarmShouldLoadProjects(g.Filter) {
@@ -56,7 +56,7 @@ func (g *DeviceFarmGenerator) InitResources() error {
 	return nil
 }
 
-func (g *DeviceFarmGenerator) loadProjects(svc *devicefarm.Client, projectIDFilter map[string]bool) error {
+func (g *DeviceFarmGenerator) loadProjects(svc *devicefarmSDKReader, projectIDFilter map[string]bool) error {
 	p := devicefarm.NewListProjectsPaginator(svc, &devicefarm.ListProjectsInput{})
 	for p.HasMorePages() {
 		page, e := p.NextPage(context.TODO())
@@ -95,7 +95,7 @@ func (g *DeviceFarmGenerator) loadProjects(svc *devicefarm.Client, projectIDFilt
 	return nil
 }
 
-func (g *DeviceFarmGenerator) loadDevicePools(svc *devicefarm.Client, projectArn string) error {
+func (g *DeviceFarmGenerator) loadDevicePools(svc *devicefarmSDKReader, projectArn string) error {
 	p := devicefarm.NewListDevicePoolsPaginator(svc, &devicefarm.ListDevicePoolsInput{
 		Arn:  aws.String(projectArn),
 		Type: devicefarmtypes.DevicePoolTypePrivate,
@@ -115,7 +115,7 @@ func (g *DeviceFarmGenerator) loadDevicePools(svc *devicefarm.Client, projectArn
 	return nil
 }
 
-func (g *DeviceFarmGenerator) loadNetworkProfiles(svc *devicefarm.Client, projectArn string) error {
+func (g *DeviceFarmGenerator) loadNetworkProfiles(svc *devicefarmSDKReader, projectArn string) error {
 	input := &devicefarm.ListNetworkProfilesInput{
 		Arn:  aws.String(projectArn),
 		Type: devicefarmtypes.NetworkProfileTypePrivate,
@@ -139,7 +139,7 @@ func (g *DeviceFarmGenerator) loadNetworkProfiles(svc *devicefarm.Client, projec
 	return nil
 }
 
-func (g *DeviceFarmGenerator) loadUploads(svc *devicefarm.Client, projectArn string) error {
+func (g *DeviceFarmGenerator) loadUploads(svc *devicefarmSDKReader, projectArn string) error {
 	p := devicefarm.NewListUploadsPaginator(svc, &devicefarm.ListUploadsInput{
 		Arn: aws.String(projectArn),
 	})
@@ -158,7 +158,7 @@ func (g *DeviceFarmGenerator) loadUploads(svc *devicefarm.Client, projectArn str
 	return nil
 }
 
-func (g *DeviceFarmGenerator) loadTestGridProjects(svc *devicefarm.Client) error {
+func (g *DeviceFarmGenerator) loadTestGridProjects(svc *devicefarmSDKReader) error {
 	p := devicefarm.NewListTestGridProjectsPaginator(svc, &devicefarm.ListTestGridProjectsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -175,7 +175,7 @@ func (g *DeviceFarmGenerator) loadTestGridProjects(svc *devicefarm.Client) error
 	return nil
 }
 
-func (g *DeviceFarmGenerator) loadInstanceProfiles(svc *devicefarm.Client) error {
+func (g *DeviceFarmGenerator) loadInstanceProfiles(svc *devicefarmSDKReader) error {
 	input := &devicefarm.ListInstanceProfilesInput{MaxResults: aws.Int32(100)}
 	for {
 		output, err := svc.ListInstanceProfiles(context.TODO(), input)

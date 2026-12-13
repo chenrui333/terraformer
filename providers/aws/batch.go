@@ -27,7 +27,7 @@ func (g *BatchGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	batchClient := batch.NewFromConfig(config)
+	batchClient := (*batchSDKReader)(batch.NewFromConfig(config))
 
 	if err := g.loadComputeEnvironments(batchClient); err != nil {
 		return err
@@ -45,7 +45,7 @@ func (g *BatchGenerator) InitResources() error {
 	return nil
 }
 
-func (g *BatchGenerator) loadComputeEnvironments(batchClient *batch.Client) error {
+func (g *BatchGenerator) loadComputeEnvironments(batchClient *batchSDKReader) error {
 	p := batch.NewDescribeComputeEnvironmentsPaginator(batchClient, &batch.DescribeComputeEnvironmentsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -70,7 +70,7 @@ func (g *BatchGenerator) loadComputeEnvironments(batchClient *batch.Client) erro
 	return nil
 }
 
-func (g *BatchGenerator) loadSchedulingPolicies(batchClient *batch.Client) error {
+func (g *BatchGenerator) loadSchedulingPolicies(batchClient *batchSDKReader) error {
 	p := batch.NewListSchedulingPoliciesPaginator(batchClient, &batch.ListSchedulingPoliciesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -114,7 +114,7 @@ func batchResourceName(parts ...string) string {
 	return strings.Join(parts, "_")
 }
 
-func (g *BatchGenerator) loadJobDefinitions(batchClient *batch.Client) error {
+func (g *BatchGenerator) loadJobDefinitions(batchClient *batchSDKReader) error {
 	p := batch.NewDescribeJobDefinitionsPaginator(batchClient, &batch.DescribeJobDefinitionsInput{
 		Status: aws.String("ACTIVE"),
 	})
@@ -141,7 +141,7 @@ func (g *BatchGenerator) loadJobDefinitions(batchClient *batch.Client) error {
 	return nil
 }
 
-func (g *BatchGenerator) loadJobQueues(batchClient *batch.Client) error {
+func (g *BatchGenerator) loadJobQueues(batchClient *batchSDKReader) error {
 	p := batch.NewDescribeJobQueuesPaginator(batchClient, &batch.DescribeJobQueuesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())

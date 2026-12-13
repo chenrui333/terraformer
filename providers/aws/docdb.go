@@ -71,7 +71,7 @@ func (g *DocDBGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := docdb.NewFromConfig(config)
+	svc := (*docdbSDKReader)(docdb.NewFromConfig(config))
 
 	if err := g.getClusters(svc); err != nil {
 		return err
@@ -94,7 +94,7 @@ func (g *DocDBGenerator) InitResources() error {
 	return nil
 }
 
-func (g *DocDBGenerator) getClusters(svc *docdb.Client) error {
+func (g *DocDBGenerator) getClusters(svc *docdbSDKReader) error {
 	clusterPaginator := docdb.NewDescribeDBClustersPaginator(svc, &docdb.DescribeDBClustersInput{})
 	for clusterPaginator.HasMorePages() {
 		page, err := clusterPaginator.NextPage(context.TODO())
@@ -127,7 +127,7 @@ func (g *DocDBGenerator) getClusters(svc *docdb.Client) error {
 	return nil
 }
 
-func (g *DocDBGenerator) getSubnetGroups(svc *docdb.Client) error {
+func (g *DocDBGenerator) getSubnetGroups(svc *docdbSDKReader) error {
 	subnetGroupPaginator := docdb.NewDescribeDBSubnetGroupsPaginator(svc, &docdb.DescribeDBSubnetGroupsInput{})
 
 	for subnetGroupPaginator.HasMorePages() {
@@ -151,7 +151,7 @@ func (g *DocDBGenerator) getSubnetGroups(svc *docdb.Client) error {
 	return nil
 }
 
-func (g *DocDBGenerator) getParameterGroups(svc *docdb.Client) error {
+func (g *DocDBGenerator) getParameterGroups(svc *docdbSDKReader) error {
 	parameterGroupPaginator := docdb.NewDescribeDBClusterParameterGroupsPaginator(svc, &docdb.DescribeDBClusterParameterGroupsInput{})
 
 	for parameterGroupPaginator.HasMorePages() {

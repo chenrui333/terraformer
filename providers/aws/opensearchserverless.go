@@ -76,7 +76,7 @@ func (g *OpenSearchServerlessGenerator) InitResources() error {
 		return err
 	}
 	svc := opensearchserverless.NewFromConfig(config)
-	ec2Svc := ec2.NewFromConfig(config)
+	ec2Svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
 
 	return g.loadOptionalResources([]openSearchServerlessOptionalResourceLoader{
 		{name: "collections", load: func() error { return g.loadCollections(svc) }},
@@ -274,7 +274,7 @@ func (g *OpenSearchServerlessGenerator) loadLifecyclePolicies(svc *opensearchser
 	return nil
 }
 
-func (g *OpenSearchServerlessGenerator) loadVPCEndpoints(svc *opensearchserverless.Client, ec2Svc *ec2.Client) error {
+func (g *OpenSearchServerlessGenerator) loadVPCEndpoints(svc *opensearchserverless.Client, ec2Svc *ec2SDKReader) error {
 	p := opensearchserverless.NewListVpcEndpointsPaginator(svc, &opensearchserverless.ListVpcEndpointsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())

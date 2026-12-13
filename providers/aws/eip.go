@@ -17,7 +17,7 @@ type ElasticIPGenerator struct {
 	AWSService
 }
 
-func (g *ElasticIPGenerator) createElasticIpsResources(svc *ec2.Client) ([]terraformutils.Resource, error) {
+func (g *ElasticIPGenerator) createElasticIpsResources(svc *ec2SDKReader) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
 	addresses, err := svc.DescribeAddresses(context.TODO(), &ec2.DescribeAddressesInput{})
 
@@ -45,7 +45,7 @@ func (g *ElasticIPGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := ec2.NewFromConfig(config)
+	svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
 
 	resources, err := g.createElasticIpsResources(svc)
 	if err != nil {

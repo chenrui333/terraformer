@@ -38,7 +38,7 @@ func (g *VpcGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := ec2.NewFromConfig(config)
+	svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
 	p := ec2.NewDescribeVpcsPaginator(svc, &ec2.DescribeVpcsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())

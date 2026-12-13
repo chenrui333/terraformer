@@ -39,7 +39,7 @@ func (g *NeptuneGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	svc := neptune.NewFromConfig(config)
+	svc := (*neptuneSDKReader)(neptune.NewFromConfig(config))
 
 	loaders := []neptuneResourceLoader{
 		{serviceName: "neptune_cluster", load: func() error { return g.loadClusters(svc) }},

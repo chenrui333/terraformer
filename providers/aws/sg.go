@@ -286,7 +286,7 @@ func (g *SecurityGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	svc := ec2.NewFromConfig(config)
+	svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
 	p := ec2.NewDescribeSecurityGroupsPaginator(svc, &ec2.DescribeSecurityGroupsInput{})
 	var resourcesToFilter []types.SecurityGroup
 	for p.HasMorePages() {

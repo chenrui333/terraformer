@@ -32,7 +32,7 @@ func (g *ElastiCacheGenerator) loadOptionalResources(loaders []elastiCacheOption
 	}
 }
 
-func (g *ElastiCacheGenerator) loadCacheClusters(svc *elasticache.Client) error {
+func (g *ElastiCacheGenerator) loadCacheClusters(svc *elasticacheSDKReader) error {
 	p := elasticache.NewDescribeCacheClustersPaginator(svc, &elasticache.DescribeCacheClustersInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -79,7 +79,7 @@ func (g *ElastiCacheGenerator) loadCacheClusters(svc *elasticache.Client) error 
 	return nil
 }
 
-func (g *ElastiCacheGenerator) loadParameterGroups(svc *elasticache.Client) error {
+func (g *ElastiCacheGenerator) loadParameterGroups(svc *elasticacheSDKReader) error {
 	p := elasticache.NewDescribeCacheParameterGroupsPaginator(svc, &elasticache.DescribeCacheParameterGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -103,7 +103,7 @@ func (g *ElastiCacheGenerator) loadParameterGroups(svc *elasticache.Client) erro
 	return nil
 }
 
-func (g *ElastiCacheGenerator) loadSubnetGroups(svc *elasticache.Client) error {
+func (g *ElastiCacheGenerator) loadSubnetGroups(svc *elasticacheSDKReader) error {
 	p := elasticache.NewDescribeCacheSubnetGroupsPaginator(svc, &elasticache.DescribeCacheSubnetGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -124,7 +124,7 @@ func (g *ElastiCacheGenerator) loadSubnetGroups(svc *elasticache.Client) error {
 	return nil
 }
 
-func (g *ElastiCacheGenerator) loadReplicationGroups(svc *elasticache.Client) error {
+func (g *ElastiCacheGenerator) loadReplicationGroups(svc *elasticacheSDKReader) error {
 	p := elasticache.NewDescribeReplicationGroupsPaginator(svc, &elasticache.DescribeReplicationGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -145,7 +145,7 @@ func (g *ElastiCacheGenerator) loadReplicationGroups(svc *elasticache.Client) er
 	return nil
 }
 
-func (g *ElastiCacheGenerator) loadGlobalReplicationGroups(svc *elasticache.Client) error {
+func (g *ElastiCacheGenerator) loadGlobalReplicationGroups(svc *elasticacheSDKReader) error {
 	p := elasticache.NewDescribeGlobalReplicationGroupsPaginator(svc, &elasticache.DescribeGlobalReplicationGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -173,7 +173,7 @@ func (g *ElastiCacheGenerator) loadGlobalReplicationGroups(svc *elasticache.Clie
 	return nil
 }
 
-func (g *ElastiCacheGenerator) loadServerlessCaches(svc *elasticache.Client) error {
+func (g *ElastiCacheGenerator) loadServerlessCaches(svc *elasticacheSDKReader) error {
 	p := elasticache.NewDescribeServerlessCachesPaginator(svc, &elasticache.DescribeServerlessCachesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -197,7 +197,7 @@ func (g *ElastiCacheGenerator) loadServerlessCaches(svc *elasticache.Client) err
 	return nil
 }
 
-func (g *ElastiCacheGenerator) loadUsers(svc *elasticache.Client) error {
+func (g *ElastiCacheGenerator) loadUsers(svc *elasticacheSDKReader) error {
 	p := elasticache.NewDescribeUsersPaginator(svc, &elasticache.DescribeUsersInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -221,7 +221,7 @@ func (g *ElastiCacheGenerator) loadUsers(svc *elasticache.Client) error {
 	return nil
 }
 
-func (g *ElastiCacheGenerator) loadUserGroups(svc *elasticache.Client) error {
+func (g *ElastiCacheGenerator) loadUserGroups(svc *elasticacheSDKReader) error {
 	p := elasticache.NewDescribeUserGroupsPaginator(svc, &elasticache.DescribeUserGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -270,7 +270,7 @@ func (g *ElastiCacheGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := elasticache.NewFromConfig(config)
+	svc := (*elasticacheSDKReader)(elasticache.NewFromConfig(config))
 
 	if err := g.loadCacheClusters(svc); err != nil {
 		return err

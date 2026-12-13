@@ -52,7 +52,7 @@ func (g *LambdaGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := lambda.NewFromConfig(config)
+	svc := (*lambdaSDKReader)(lambda.NewFromConfig(config))
 
 	functions, err := g.addFunctions(svc)
 	if err != nil {
@@ -105,7 +105,7 @@ func (g *LambdaGenerator) getOptionalLambdaResources(loaders ...lambdaOptionalRe
 	}
 }
 
-func (g *LambdaGenerator) addFunctions(svc *lambda.Client) ([]lambdaFunctionReference, error) {
+func (g *LambdaGenerator) addFunctions(svc *lambdaSDKReader) ([]lambdaFunctionReference, error) {
 	functions := []lambdaFunctionReference{}
 	p := lambda.NewListFunctionsPaginator(svc, &lambda.ListFunctionsInput{})
 	for p.HasMorePages() {
@@ -199,7 +199,7 @@ func (g *LambdaGenerator) addFunctions(svc *lambda.Client) ([]lambdaFunctionRefe
 	return functions, nil
 }
 
-func (g *LambdaGenerator) addAliases(svc *lambda.Client, functions []lambdaFunctionReference) error {
+func (g *LambdaGenerator) addAliases(svc *lambdaSDKReader, functions []lambdaFunctionReference) error {
 	for _, function := range functions {
 		p := lambda.NewListAliasesPaginator(svc, &lambda.ListAliasesInput{
 			FunctionName: &function.name,
@@ -235,7 +235,7 @@ func (g *LambdaGenerator) addAliases(svc *lambda.Client, functions []lambdaFunct
 	return nil
 }
 
-func (g *LambdaGenerator) addFunctionURLs(svc *lambda.Client, functions []lambdaFunctionReference) error {
+func (g *LambdaGenerator) addFunctionURLs(svc *lambdaSDKReader, functions []lambdaFunctionReference) error {
 	for _, function := range functions {
 		p := lambda.NewListFunctionUrlConfigsPaginator(svc, &lambda.ListFunctionUrlConfigsInput{
 			FunctionName: &function.name,
@@ -271,7 +271,7 @@ func (g *LambdaGenerator) addFunctionURLs(svc *lambda.Client, functions []lambda
 	return nil
 }
 
-func (g *LambdaGenerator) addFunctionRecursionConfigs(svc *lambda.Client, functions []lambdaFunctionReference) error {
+func (g *LambdaGenerator) addFunctionRecursionConfigs(svc *lambdaSDKReader, functions []lambdaFunctionReference) error {
 	for _, function := range functions {
 		config, err := svc.GetFunctionRecursionConfig(context.TODO(), &lambda.GetFunctionRecursionConfigInput{
 			FunctionName: &function.name,
@@ -315,7 +315,7 @@ func newLambdaFunctionRecursionConfigResource(functionName string, config *lambd
 	return resource, true
 }
 
-func (g *LambdaGenerator) addRuntimeManagementConfigs(svc *lambda.Client, functions []lambdaFunctionReference) error {
+func (g *LambdaGenerator) addRuntimeManagementConfigs(svc *lambdaSDKReader, functions []lambdaFunctionReference) error {
 	for _, function := range functions {
 		if err := g.addRuntimeManagementConfig(svc, function.name, ""); err != nil {
 			return err
@@ -346,7 +346,7 @@ func (g *LambdaGenerator) addRuntimeManagementConfigs(svc *lambda.Client, functi
 	return nil
 }
 
-func (g *LambdaGenerator) addRuntimeManagementConfig(svc *lambda.Client, functionName, qualifier string) error {
+func (g *LambdaGenerator) addRuntimeManagementConfig(svc *lambdaSDKReader, functionName, qualifier string) error {
 	input := &lambda.GetRuntimeManagementConfigInput{
 		FunctionName: &functionName,
 	}
@@ -404,7 +404,7 @@ func newLambdaRuntimeManagementConfigResource(functionName, qualifier string, co
 	return resource, true
 }
 
-func (g *LambdaGenerator) addProvisionedConcurrencyConfigs(svc *lambda.Client, functions []lambdaFunctionReference) error {
+func (g *LambdaGenerator) addProvisionedConcurrencyConfigs(svc *lambdaSDKReader, functions []lambdaFunctionReference) error {
 	for _, function := range functions {
 		p := lambda.NewListProvisionedConcurrencyConfigsPaginator(svc, &lambda.ListProvisionedConcurrencyConfigsInput{
 			FunctionName: &function.name,
@@ -441,7 +441,7 @@ func (g *LambdaGenerator) addProvisionedConcurrencyConfigs(svc *lambda.Client, f
 	return nil
 }
 
-func (g *LambdaGenerator) addCodeSigningConfigs(svc *lambda.Client) error {
+func (g *LambdaGenerator) addCodeSigningConfigs(svc *lambdaSDKReader) error {
 	p := lambda.NewListCodeSigningConfigsPaginator(svc, &lambda.ListCodeSigningConfigsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -469,7 +469,7 @@ func (g *LambdaGenerator) addCodeSigningConfigs(svc *lambda.Client) error {
 	return nil
 }
 
-func (g *LambdaGenerator) addEventSourceMappings(svc *lambda.Client) error {
+func (g *LambdaGenerator) addEventSourceMappings(svc *lambdaSDKReader) error {
 	p := lambda.NewListEventSourceMappingsPaginator(svc, &lambda.ListEventSourceMappingsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -590,7 +590,7 @@ func lambdaResourceNotFound(err error) bool {
 	return errors.As(err, &notFound)
 }
 
-func (g *LambdaGenerator) addLayerVersions(svc *lambda.Client) error {
+func (g *LambdaGenerator) addLayerVersions(svc *lambdaSDKReader) error {
 	pl := lambda.NewListLayersPaginator(svc, &lambda.ListLayersInput{})
 	for pl.HasMorePages() {
 		plage, err := pl.NextPage(context.TODO())

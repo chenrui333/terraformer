@@ -30,7 +30,7 @@ func (g *AccessAnalyzerGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := accessanalyzer.NewFromConfig(config)
+	svc := (*accessanalyzerSDKReader)(accessanalyzer.NewFromConfig(config))
 	p := accessanalyzer.NewListAnalyzersPaginator(svc, &accessanalyzer.ListAnalyzersInput{})
 	var resources []terraformutils.Resource
 	for p.HasMorePages() {
@@ -58,7 +58,7 @@ func (g *AccessAnalyzerGenerator) InitResources() error {
 	return nil
 }
 
-func accessAnalyzerArchiveRuleResources(svc *accessanalyzer.Client, analyzerName string) ([]terraformutils.Resource, error) {
+func accessAnalyzerArchiveRuleResources(svc *accessanalyzerSDKReader, analyzerName string) ([]terraformutils.Resource, error) {
 	p := accessanalyzer.NewListArchiveRulesPaginator(svc, &accessanalyzer.ListArchiveRulesInput{
 		AnalyzerName: &analyzerName,
 	})

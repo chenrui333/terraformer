@@ -21,7 +21,7 @@ func (g *CodeDeployGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := codedeploy.NewFromConfig(config)
+	svc := (*codedeploySDKReader)(codedeploy.NewFromConfig(config))
 	p := codedeploy.NewListApplicationsPaginator(svc, &codedeploy.ListApplicationsInput{})
 	var resources []terraformutils.Resource
 	for p.HasMorePages() {

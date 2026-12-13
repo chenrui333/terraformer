@@ -37,7 +37,7 @@ func (g *EcrGenerator) InitResources() error {
 		return e
 	}
 
-	svc := ecr.NewFromConfig(config)
+	svc := (*ecrSDKReader)(ecr.NewFromConfig(config))
 
 	// Registry-level resources use separate IAM actions; keep repository import best-effort when those are denied.
 	g.getOptionalRegistryResources(
@@ -101,7 +101,7 @@ func (g *EcrGenerator) getOptionalRegistryResources(loaders ...ecrOptionalResour
 	}
 }
 
-func (g *EcrGenerator) getAccountSettings(svc *ecr.Client) error {
+func (g *EcrGenerator) getAccountSettings(svc *ecrSDKReader) error {
 	for _, settingName := range ecrAccountSettingNames {
 		setting, err := svc.GetAccountSetting(context.TODO(), &ecr.GetAccountSettingInput{
 			Name: &settingName,
@@ -150,7 +150,7 @@ func newEcrAccountSettingResource(name, value string) (terraformutils.Resource, 
 	return resource, true
 }
 
-func (g *EcrGenerator) getRegistryPolicy(svc *ecr.Client) error {
+func (g *EcrGenerator) getRegistryPolicy(svc *ecrSDKReader) error {
 	policy, err := svc.GetRegistryPolicy(context.TODO(), &ecr.GetRegistryPolicyInput{})
 	if ecrRegistryPolicyNotFound(err) {
 		return nil
@@ -172,7 +172,7 @@ func (g *EcrGenerator) getRegistryPolicy(svc *ecr.Client) error {
 	return nil
 }
 
-func (g *EcrGenerator) getRegistryScanningConfiguration(svc *ecr.Client) error {
+func (g *EcrGenerator) getRegistryScanningConfiguration(svc *ecrSDKReader) error {
 	scanningConfiguration, err := svc.GetRegistryScanningConfiguration(context.TODO(), &ecr.GetRegistryScanningConfigurationInput{})
 	if err != nil {
 		return err
@@ -191,7 +191,7 @@ func (g *EcrGenerator) getRegistryScanningConfiguration(svc *ecr.Client) error {
 	return nil
 }
 
-func (g *EcrGenerator) getReplicationConfiguration(svc *ecr.Client) error {
+func (g *EcrGenerator) getReplicationConfiguration(svc *ecrSDKReader) error {
 	registry, err := svc.DescribeRegistry(context.TODO(), &ecr.DescribeRegistryInput{})
 	if err != nil {
 		return err
@@ -210,7 +210,7 @@ func (g *EcrGenerator) getReplicationConfiguration(svc *ecr.Client) error {
 	return nil
 }
 
-func (g *EcrGenerator) getPullThroughCacheRules(svc *ecr.Client) error {
+func (g *EcrGenerator) getPullThroughCacheRules(svc *ecrSDKReader) error {
 	p := ecr.NewDescribePullThroughCacheRulesPaginator(svc, &ecr.DescribePullThroughCacheRulesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -237,7 +237,7 @@ func (g *EcrGenerator) getPullThroughCacheRules(svc *ecr.Client) error {
 	return nil
 }
 
-func (g *EcrGenerator) getRepositoryCreationTemplates(svc *ecr.Client) error {
+func (g *EcrGenerator) getRepositoryCreationTemplates(svc *ecrSDKReader) error {
 	p := ecr.NewDescribeRepositoryCreationTemplatesPaginator(svc, &ecr.DescribeRepositoryCreationTemplatesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())

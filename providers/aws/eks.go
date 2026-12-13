@@ -52,7 +52,7 @@ func eksAccessEntriesUnsupported(err error) bool {
 	return errors.As(err, &invalidRequest)
 }
 
-func (g *EksGenerator) getNodeGroups(clusterName string, svc *eks.Client) error {
+func (g *EksGenerator) getNodeGroups(clusterName string, svc *eksSDKReader) error {
 	p := eks.NewListNodegroupsPaginator(svc, &eks.ListNodegroupsInput{
 		ClusterName: &clusterName,
 	})
@@ -74,7 +74,7 @@ func (g *EksGenerator) getNodeGroups(clusterName string, svc *eks.Client) error 
 	return nil
 }
 
-func (g *EksGenerator) getAddons(clusterName string, svc *eks.Client) error {
+func (g *EksGenerator) getAddons(clusterName string, svc *eksSDKReader) error {
 	p := eks.NewListAddonsPaginator(svc, &eks.ListAddonsInput{
 		ClusterName: &clusterName,
 	})
@@ -96,7 +96,7 @@ func (g *EksGenerator) getAddons(clusterName string, svc *eks.Client) error {
 	return nil
 }
 
-func (g *EksGenerator) getFargateProfiles(clusterName string, svc *eks.Client) error {
+func (g *EksGenerator) getFargateProfiles(clusterName string, svc *eksSDKReader) error {
 	p := eks.NewListFargateProfilesPaginator(svc, &eks.ListFargateProfilesInput{
 		ClusterName: &clusterName,
 	})
@@ -118,7 +118,7 @@ func (g *EksGenerator) getFargateProfiles(clusterName string, svc *eks.Client) e
 	return nil
 }
 
-func (g *EksGenerator) getIdentityProviderConfigs(clusterName string, svc *eks.Client) error {
+func (g *EksGenerator) getIdentityProviderConfigs(clusterName string, svc *eksSDKReader) error {
 	p := eks.NewListIdentityProviderConfigsPaginator(svc, &eks.ListIdentityProviderConfigsInput{
 		ClusterName: &clusterName,
 	})
@@ -144,7 +144,7 @@ func (g *EksGenerator) getIdentityProviderConfigs(clusterName string, svc *eks.C
 	return nil
 }
 
-func (g *EksGenerator) getPodIdentityAssociations(clusterName string, svc *eks.Client) error {
+func (g *EksGenerator) getPodIdentityAssociations(clusterName string, svc *eksSDKReader) error {
 	p := eks.NewListPodIdentityAssociationsPaginator(svc, &eks.ListPodIdentityAssociationsInput{
 		ClusterName: &clusterName,
 	})
@@ -170,7 +170,7 @@ func (g *EksGenerator) getPodIdentityAssociations(clusterName string, svc *eks.C
 	return nil
 }
 
-func (g *EksGenerator) getAccessEntries(clusterName string, svc *eks.Client) error {
+func (g *EksGenerator) getAccessEntries(clusterName string, svc *eksSDKReader) error {
 	p := eks.NewListAccessEntriesPaginator(svc, &eks.ListAccessEntriesInput{
 		ClusterName: &clusterName,
 	})
@@ -200,7 +200,7 @@ func (g *EksGenerator) getAccessEntries(clusterName string, svc *eks.Client) err
 	return nil
 }
 
-func (g *EksGenerator) getAccessPolicyAssociations(clusterName, principalArn string, svc *eks.Client) error {
+func (g *EksGenerator) getAccessPolicyAssociations(clusterName, principalArn string, svc *eksSDKReader) error {
 	var nextToken *string
 	for {
 		page, err := svc.ListAssociatedAccessPolicies(context.TODO(), &eks.ListAssociatedAccessPoliciesInput{
@@ -237,7 +237,7 @@ func (g *EksGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := eks.NewFromConfig(config)
+	svc := (*eksSDKReader)(eks.NewFromConfig(config))
 	p := eks.NewListClustersPaginator(svc, &eks.ListClustersInput{})
 	for p.HasMorePages() {
 		page, e := p.NextPage(context.TODO())

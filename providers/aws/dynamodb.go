@@ -44,7 +44,7 @@ func (g *DynamoDbGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := dynamodb.NewFromConfig(config)
+	svc := (*dynamodbSDKReader)(dynamodb.NewFromConfig(config))
 
 	tables, err := g.loadTables(svc)
 	if err != nil {
@@ -70,7 +70,7 @@ func (g *DynamoDbGenerator) InitResources() error {
 	return nil
 }
 
-func (g *DynamoDbGenerator) loadTables(svc *dynamodb.Client) ([]dynamodbTableReference, error) {
+func (g *DynamoDbGenerator) loadTables(svc *dynamodbSDKReader) ([]dynamodbTableReference, error) {
 	var tables []dynamodbTableReference
 	p := dynamodb.NewListTablesPaginator(svc, &dynamodb.ListTablesInput{})
 	for p.HasMorePages() {
@@ -95,7 +95,7 @@ func (g *DynamoDbGenerator) loadTables(svc *dynamodb.Client) ([]dynamodbTableRef
 	return tables, nil
 }
 
-func (g *DynamoDbGenerator) loadGlobalTables(svc *dynamodb.Client) error {
+func (g *DynamoDbGenerator) loadGlobalTables(svc *dynamodbSDKReader) error {
 	input := &dynamodb.ListGlobalTablesInput{}
 	for {
 		output, err := svc.ListGlobalTables(context.TODO(), input)
@@ -123,7 +123,7 @@ func (g *DynamoDbGenerator) loadGlobalTables(svc *dynamodb.Client) error {
 	return nil
 }
 
-func (g *DynamoDbGenerator) dynamodbGlobalTableImportable(svc *dynamodb.Client, tableName string) bool {
+func (g *DynamoDbGenerator) dynamodbGlobalTableImportable(svc *dynamodbSDKReader, tableName string) bool {
 	output, err := svc.DescribeGlobalTable(context.TODO(), &dynamodb.DescribeGlobalTableInput{GlobalTableName: &tableName})
 	if err != nil {
 		log.Printf("Skipping DynamoDB global table %s: %v", tableName, err)
@@ -135,7 +135,7 @@ func (g *DynamoDbGenerator) dynamodbGlobalTableImportable(svc *dynamodb.Client, 
 	return dynamodbGlobalTableStatusImportable(output.GlobalTableDescription.GlobalTableStatus)
 }
 
-func (g *DynamoDbGenerator) tableReference(svc *dynamodb.Client, tableName string) dynamodbTableReference {
+func (g *DynamoDbGenerator) tableReference(svc *dynamodbSDKReader, tableName string) dynamodbTableReference {
 	table := dynamodbTableReference{name: tableName}
 	output, err := svc.DescribeTable(context.TODO(), &dynamodb.DescribeTableInput{TableName: &tableName})
 	if err != nil {
@@ -150,7 +150,7 @@ func (g *DynamoDbGenerator) tableReference(svc *dynamodb.Client, tableName strin
 	return table
 }
 
-func (g *DynamoDbGenerator) loadContributorInsights(svc *dynamodb.Client, accountID string) error {
+func (g *DynamoDbGenerator) loadContributorInsights(svc *dynamodbSDKReader, accountID string) error {
 	p := dynamodb.NewListContributorInsightsPaginator(svc, &dynamodb.ListContributorInsightsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -181,7 +181,7 @@ func (g *DynamoDbGenerator) loadContributorInsights(svc *dynamodb.Client, accoun
 	return nil
 }
 
-func (g *DynamoDbGenerator) loadKinesisStreamingDestinations(svc *dynamodb.Client, tables []dynamodbTableReference) error {
+func (g *DynamoDbGenerator) loadKinesisStreamingDestinations(svc *dynamodbSDKReader, tables []dynamodbTableReference) error {
 	for _, table := range tables {
 		output, err := svc.DescribeKinesisStreamingDestination(context.TODO(), &dynamodb.DescribeKinesisStreamingDestinationInput{
 			TableName: &table.name,
@@ -219,7 +219,7 @@ func (g *DynamoDbGenerator) loadKinesisStreamingDestinations(svc *dynamodb.Clien
 	return nil
 }
 
-func (g *DynamoDbGenerator) loadResourcePolicies(svc *dynamodb.Client, tables []dynamodbTableReference) error {
+func (g *DynamoDbGenerator) loadResourcePolicies(svc *dynamodbSDKReader, tables []dynamodbTableReference) error {
 	for _, table := range tables {
 		for _, resource := range table.resourcePolicyTargets() {
 			output, err := svc.GetResourcePolicy(context.TODO(), &dynamodb.GetResourcePolicyInput{ResourceArn: &resource.arn})
@@ -270,7 +270,7 @@ func (table dynamodbTableReference) resourcePolicyTargets() []dynamodbResourcePo
 	return targets
 }
 
-func (g *DynamoDbGenerator) loadTableExports(svc *dynamodb.Client) error {
+func (g *DynamoDbGenerator) loadTableExports(svc *dynamodbSDKReader) error {
 	p := dynamodb.NewListExportsPaginator(svc, &dynamodb.ListExportsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())

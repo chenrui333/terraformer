@@ -73,7 +73,7 @@ func (g *KendraGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	svc := kendra.NewFromConfig(config)
+	svc := (*kendraSDKReader)(kendra.NewFromConfig(config))
 
 	loadIndexes := g.shouldLoadKendraResource(kendraServiceName(kendraIndexResourceType))
 	loadDataSources := g.shouldLoadKendraResource(kendraServiceName(kendraDataSourceResourceType))
@@ -157,7 +157,7 @@ func kendraServiceName(resourceType string) string {
 	return strings.TrimPrefix(resourceType, "aws_")
 }
 
-func listKendraIndices(svc *kendra.Client) ([]kendratypes.IndexConfigurationSummary, error) {
+func listKendraIndices(svc *kendraSDKReader) ([]kendratypes.IndexConfigurationSummary, error) {
 	indices := []kendratypes.IndexConfigurationSummary{}
 	p := kendra.NewListIndicesPaginator(svc, &kendra.ListIndicesInput{})
 	for p.HasMorePages() {
@@ -178,7 +178,7 @@ func (g *KendraGenerator) loadIndices(indices []kendratypes.IndexConfigurationSu
 	}
 }
 
-func (g *KendraGenerator) loadDataSources(svc *kendra.Client, indices []kendratypes.IndexConfigurationSummary) error {
+func (g *KendraGenerator) loadDataSources(svc *kendraSDKReader, indices []kendratypes.IndexConfigurationSummary) error {
 	for _, index := range indices {
 		indexID := StringValue(index.Id)
 		if indexID == "" || !kendraIndexImportable(index.Status) {
@@ -203,7 +203,7 @@ func (g *KendraGenerator) loadDataSources(svc *kendra.Client, indices []kendraty
 	return nil
 }
 
-func (g *KendraGenerator) loadFaqs(svc *kendra.Client, indices []kendratypes.IndexConfigurationSummary) error {
+func (g *KendraGenerator) loadFaqs(svc *kendraSDKReader, indices []kendratypes.IndexConfigurationSummary) error {
 	for _, index := range indices {
 		indexID := StringValue(index.Id)
 		if indexID == "" || !kendraIndexImportable(index.Status) {
@@ -228,7 +228,7 @@ func (g *KendraGenerator) loadFaqs(svc *kendra.Client, indices []kendratypes.Ind
 	return nil
 }
 
-func (g *KendraGenerator) loadQuerySuggestionsBlockLists(svc *kendra.Client, indices []kendratypes.IndexConfigurationSummary) error {
+func (g *KendraGenerator) loadQuerySuggestionsBlockLists(svc *kendraSDKReader, indices []kendratypes.IndexConfigurationSummary) error {
 	for _, index := range indices {
 		indexID := StringValue(index.Id)
 		if indexID == "" || !kendraIndexImportable(index.Status) {
@@ -253,7 +253,7 @@ func (g *KendraGenerator) loadQuerySuggestionsBlockLists(svc *kendra.Client, ind
 	return nil
 }
 
-func (g *KendraGenerator) loadThesauri(svc *kendra.Client, indices []kendratypes.IndexConfigurationSummary) error {
+func (g *KendraGenerator) loadThesauri(svc *kendraSDKReader, indices []kendratypes.IndexConfigurationSummary) error {
 	for _, index := range indices {
 		indexID := StringValue(index.Id)
 		if indexID == "" || !kendraIndexImportable(index.Status) {
@@ -278,7 +278,7 @@ func (g *KendraGenerator) loadThesauri(svc *kendra.Client, indices []kendratypes
 	return nil
 }
 
-func (g *KendraGenerator) loadExperiences(svc *kendra.Client, indices []kendratypes.IndexConfigurationSummary) error {
+func (g *KendraGenerator) loadExperiences(svc *kendraSDKReader, indices []kendratypes.IndexConfigurationSummary) error {
 	for _, index := range indices {
 		indexID := StringValue(index.Id)
 		if indexID == "" || !kendraIndexImportable(index.Status) {

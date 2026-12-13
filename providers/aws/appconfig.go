@@ -58,7 +58,7 @@ func (g *AppConfigGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := appconfig.NewFromConfig(config)
+	svc := (*appconfigSDKReader)(appconfig.NewFromConfig(config))
 
 	if g.shouldLoadApplications() {
 		if err := g.loadApplications(svc); err != nil {
@@ -83,7 +83,7 @@ func (g *AppConfigGenerator) InitResources() error {
 	return nil
 }
 
-func (g *AppConfigGenerator) loadApplications(svc *appconfig.Client) error {
+func (g *AppConfigGenerator) loadApplications(svc *appconfigSDKReader) error {
 	p := appconfig.NewListApplicationsPaginator(svc, &appconfig.ListApplicationsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -124,7 +124,7 @@ func (g *AppConfigGenerator) loadApplications(svc *appconfig.Client) error {
 	return nil
 }
 
-func (g *AppConfigGenerator) loadConfigurationProfiles(svc *appconfig.Client, applicationID string) error {
+func (g *AppConfigGenerator) loadConfigurationProfiles(svc *appconfigSDKReader, applicationID string) error {
 	p := appconfig.NewListConfigurationProfilesPaginator(svc, &appconfig.ListConfigurationProfilesInput{
 		ApplicationId: aws.String(applicationID),
 	})
@@ -156,7 +156,7 @@ func (g *AppConfigGenerator) loadConfigurationProfiles(svc *appconfig.Client, ap
 	return nil
 }
 
-func (g *AppConfigGenerator) loadHostedConfigurationVersions(svc *appconfig.Client, applicationID, configurationProfileID string) error {
+func (g *AppConfigGenerator) loadHostedConfigurationVersions(svc *appconfigSDKReader, applicationID, configurationProfileID string) error {
 	p := appconfig.NewListHostedConfigurationVersionsPaginator(svc, &appconfig.ListHostedConfigurationVersionsInput{
 		ApplicationId:          aws.String(applicationID),
 		ConfigurationProfileId: aws.String(configurationProfileID),
@@ -180,7 +180,7 @@ func (g *AppConfigGenerator) loadHostedConfigurationVersions(svc *appconfig.Clie
 	return nil
 }
 
-func (g *AppConfigGenerator) loadEnvironments(svc *appconfig.Client, applicationID string) error {
+func (g *AppConfigGenerator) loadEnvironments(svc *appconfigSDKReader, applicationID string) error {
 	p := appconfig.NewListEnvironmentsPaginator(svc, &appconfig.ListEnvironmentsInput{
 		ApplicationId: aws.String(applicationID),
 	})
@@ -212,7 +212,7 @@ func (g *AppConfigGenerator) loadEnvironments(svc *appconfig.Client, application
 	return nil
 }
 
-func (g *AppConfigGenerator) loadDeployments(svc *appconfig.Client, applicationID, environmentID string) error {
+func (g *AppConfigGenerator) loadDeployments(svc *appconfigSDKReader, applicationID, environmentID string) error {
 	p := appconfig.NewListDeploymentsPaginator(svc, &appconfig.ListDeploymentsInput{
 		ApplicationId: aws.String(applicationID),
 		EnvironmentId: aws.String(environmentID),
@@ -236,7 +236,7 @@ func (g *AppConfigGenerator) loadDeployments(svc *appconfig.Client, applicationI
 	return nil
 }
 
-func (g *AppConfigGenerator) loadDeploymentStrategies(svc *appconfig.Client) error {
+func (g *AppConfigGenerator) loadDeploymentStrategies(svc *appconfigSDKReader) error {
 	p := appconfig.NewListDeploymentStrategiesPaginator(svc, &appconfig.ListDeploymentStrategiesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -258,7 +258,7 @@ func (g *AppConfigGenerator) loadDeploymentStrategies(svc *appconfig.Client) err
 	return nil
 }
 
-func (g *AppConfigGenerator) loadExtensions(svc *appconfig.Client) error {
+func (g *AppConfigGenerator) loadExtensions(svc *appconfigSDKReader) error {
 	p := appconfig.NewListExtensionsPaginator(svc, &appconfig.ListExtensionsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -280,7 +280,7 @@ func (g *AppConfigGenerator) loadExtensions(svc *appconfig.Client) error {
 	return nil
 }
 
-func (g *AppConfigGenerator) loadExtensionAssociations(svc *appconfig.Client) error {
+func (g *AppConfigGenerator) loadExtensionAssociations(svc *appconfigSDKReader) error {
 	p := appconfig.NewListExtensionAssociationsPaginator(svc, &appconfig.ListExtensionAssociationsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())

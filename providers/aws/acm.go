@@ -20,7 +20,7 @@ type ACMGenerator struct {
 	AWSService
 }
 
-func (g *ACMGenerator) createCertificatesResources(svc *acm.Client) ([]terraformutils.Resource, error) {
+func (g *ACMGenerator) createCertificatesResources(svc *acmSDKReader) ([]terraformutils.Resource, error) {
 	var resources []terraformutils.Resource
 	p := acm.NewListCertificatesPaginator(svc, &acm.ListCertificatesInput{})
 	for p.HasMorePages() {
@@ -70,7 +70,7 @@ func (g *ACMGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := acm.NewFromConfig(config)
+	svc := (*acmSDKReader)(acm.NewFromConfig(config))
 
 	resources, err := g.createCertificatesResources(svc)
 	if err != nil {

@@ -49,7 +49,7 @@ func (g *AthenaGenerator) InitResources() error {
 		return err
 	}
 
-	svc := athena.NewFromConfig(config)
+	svc := (*athenaSDKReader)(athena.NewFromConfig(config))
 	var workGroupNames []string
 	g.loadOptionalResources([]athenaOptionalResourceLoader{
 		{name: "workgroups", load: func() error {
@@ -88,7 +88,7 @@ func (g *AthenaGenerator) loadOptionalResources(loaders []athenaOptionalResource
 	}
 }
 
-func (g *AthenaGenerator) loadWorkGroups(svc *athena.Client) ([]string, error) {
+func (g *AthenaGenerator) loadWorkGroups(svc *athenaSDKReader) ([]string, error) {
 	workGroupNames := []string{}
 	paginator := athena.NewListWorkGroupsPaginator(svc, &athena.ListWorkGroupsInput{})
 	for paginator.HasMorePages() {
@@ -117,7 +117,7 @@ func (g *AthenaGenerator) loadWorkGroups(svc *athena.Client) ([]string, error) {
 	return workGroupNames, nil
 }
 
-func (g *AthenaGenerator) loadDataCatalogs(svc *athena.Client) error {
+func (g *AthenaGenerator) loadDataCatalogs(svc *athenaSDKReader) error {
 	paginator := athena.NewListDataCatalogsPaginator(svc, &athena.ListDataCatalogsInput{})
 	for paginator.HasMorePages() {
 		page, err := paginator.NextPage(context.TODO())
@@ -146,7 +146,7 @@ func (g *AthenaGenerator) loadDataCatalogs(svc *athena.Client) error {
 	return nil
 }
 
-func (g *AthenaGenerator) loadNamedQueries(svc *athena.Client, workGroupNames []string) error {
+func (g *AthenaGenerator) loadNamedQueries(svc *athenaSDKReader, workGroupNames []string) error {
 	if len(workGroupNames) == 0 {
 		workGroupNames = []string{athenaDefaultWorkGroupName}
 	}
@@ -158,7 +158,7 @@ func (g *AthenaGenerator) loadNamedQueries(svc *athena.Client, workGroupNames []
 	return nil
 }
 
-func (g *AthenaGenerator) loadNamedQueriesForWorkGroup(svc *athena.Client, workGroupName string) error {
+func (g *AthenaGenerator) loadNamedQueriesForWorkGroup(svc *athenaSDKReader, workGroupName string) error {
 	if workGroupName == "" {
 		return nil
 	}
@@ -189,7 +189,7 @@ func athenaNamedQueriesInput(workGroupName string) *athena.ListNamedQueriesInput
 	return &athena.ListNamedQueriesInput{WorkGroup: aws.String(workGroupName)}
 }
 
-func (g *AthenaGenerator) loadPreparedStatements(svc *athena.Client, workGroupName string) error {
+func (g *AthenaGenerator) loadPreparedStatements(svc *athenaSDKReader, workGroupName string) error {
 	paginator := athena.NewListPreparedStatementsPaginator(svc, &athena.ListPreparedStatementsInput{
 		WorkGroup: aws.String(workGroupName),
 	})
@@ -216,7 +216,7 @@ func (g *AthenaGenerator) loadPreparedStatements(svc *athena.Client, workGroupNa
 	return nil
 }
 
-func (g *AthenaGenerator) loadCapacityReservations(svc *athena.Client) error {
+func (g *AthenaGenerator) loadCapacityReservations(svc *athenaSDKReader) error {
 	paginator := athena.NewListCapacityReservationsPaginator(svc, &athena.ListCapacityReservationsInput{})
 	for paginator.HasMorePages() {
 		page, err := paginator.NextPage(context.TODO())
