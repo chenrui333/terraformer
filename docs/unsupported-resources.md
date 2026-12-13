@@ -130,7 +130,7 @@ This inventory is a validated coverage snapshot. A test compares every direct pr
 | opsgenie | no | no | not present yet |
 | pagerduty | no | no | not present yet |
 | panos | yes | no | metadata present |
-| rabbitmq | no | no | not present yet |
+| rabbitmq | yes | no | metadata present |
 | tencentcloud | no | no | not present yet |
 | vault | no | no | not present yet |
 | vultr | no | no | not present yet |

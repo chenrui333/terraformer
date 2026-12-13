@@ -43,7 +43,7 @@ func newCmdRabbitMQImporter(options ImportOptions) *cobra.Command {
 	}
 
 	cmd.AddCommand(listCmd(newRabbitMQProvider()))
-	baseProviderFlags(cmd.PersistentFlags(), &options, "vhosts", "type=id1:id2:id4")
+	baseProviderFlags(cmd.PersistentFlags(), &options, "vhosts", "vhost=jobs:orders")
 	return cmd
 }
 

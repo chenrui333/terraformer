@@ -53,6 +53,12 @@ func (p *RBTProvider) GetBasicConfig() cty.Value {
 
 func (p *RBTProvider) InitService(serviceName string, verbose bool) error {
 	if !terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
+		switch serviceName {
+		case "users":
+			return errors.New("rabbitmq: users import cannot recover the required password; see docs/rabbitmq.md")
+		case "shovels":
+			return errors.New("rabbitmq: shovels import cannot safely reconstruct source and destination URIs; see docs/rabbitmq.md")
+		}
 		return errors.New(p.GetName() + ": " + serviceName + " not supported service")
 	}
 	p.Service.SetArgs(map[string]interface{}{
@@ -70,9 +76,7 @@ func (p *RBTProvider) GetSupportedService() map[string]terraformutils.ServiceGen
 		"permissions": &PermissionsGenerator{},
 		"policies":    &PolicyGenerator{},
 		"queues":      &QueueGenerator{},
-		"users":       &UserGenerator{},
 		"vhosts":      &VhostGenerator{},
-		"shovels":     &ShovelGenerator{},
 	}
 }
 
@@ -86,11 +90,7 @@ func (RBTProvider) GetResourceConnections() map[string]map[string][]string {
 		"exchanges": {
 			"vhosts": []string{"vhost", "self_link"},
 		},
-		"shovels": {
-			"vhosts": []string{"vhost", "self_link"},
-		},
 		"permissions": {
-			"users":  []string{"user", "self_link"},
 			"vhosts": []string{"vhost", "self_link"},
 		},
 		"policies": {

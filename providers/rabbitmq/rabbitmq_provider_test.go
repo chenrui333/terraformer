@@ -7,6 +7,32 @@ import (
 	"testing"
 )
 
+func TestRabbitMQCredentialBoundaries(t *testing.T) {
+	var p RBTProvider
+	for service, reason := range map[string]string{"users": "password", "shovels": "URI"} {
+		if _, ok := p.GetSupportedService()[service]; ok {
+			t.Errorf("wildcard would include %s", service)
+		}
+		if err := p.InitService("permissions", false); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.InitService(service, false); err == nil || !strings.Contains(err.Error(), reason) {
+			t.Errorf("InitService(%q) = %v, want %s diagnostic", service, err, reason)
+		}
+		if p.GetService() != nil {
+			t.Fatal("rejected selection retained a previous generator")
+		}
+	}
+
+	permissions := PermissionsGenerator{}.createResources(AllPermissions{{User: "worker", Vhost: "jobs"}})
+	if got := permissions[0].InstanceState; got.ID != "worker@jobs" || got.Attributes["user"] != "worker" {
+		t.Fatal("permissions must retain the external username and vhost identity")
+	}
+	if _, ok := p.GetResourceConnections()["permissions"]["users"]; ok {
+		t.Fatal("permissions must not reference an unexported user")
+	}
+}
+
 func TestRBTProviderInitRequiresArgs(t *testing.T) {
 	provider := RBTProvider{
 		endpoint: "https://old.example.com",

@@ -1,17 +1,17 @@
 ### Use with RabbitMQ
 
-Example:
+Set `RABBITMQ_SERVER_URL` to the management API endpoint and supply
+`RABBITMQ_USERNAME` and `RABBITMQ_PASSWORD` securely in the environment.
 
-```
- export RABBITMQ_SERVER_URL=http://foo.bar.localdomain:15672
- export RABBITMQ_USERNAME=[RABBITMQ_USERNAME]
- export RABBITMQ_PASSWORD=[RABBITMQ_PASSWORD]
-
- terraformer import rabbitmq --resources=vhosts,queues,exchanges
- terraformer import rabbitmq --resources=vhosts,queues,exchanges --filter=vhost=name1:name2:name3
+```sh
+terraformer import rabbitmq --resources=vhosts,queues,exchanges
+terraformer import rabbitmq --resources=vhosts --filter=vhost=jobs:orders
 ```
 
-All RabbitMQ resources that are currently supported by the RabbitMQ provider, are also supported by this module. Here is the list of resources which are currently supported by RabbitMQ provider v.1.1.0:
+The `vhost` filter selects virtual hosts by name. It does not limit discovery
+of queues or exchanges. Permissions retain the existing username as a literal.
+
+Supported RabbitMQ services:
 
 *   `bindings`
     * `rabbitmq_binding`
@@ -23,7 +23,21 @@ All RabbitMQ resources that are currently supported by the RabbitMQ provider, ar
     * `rabbitmq_policy`
 *   `queues`
     * `rabbitmq_queue`
-*   `users`
-    * `rabbitmq_user`
 *   `vhosts`
     * `rabbitmq_vhost`
+
+#### Removed selectors
+
+* `users`: `cyrilgdn/rabbitmq` 1.10.1 requires `rabbitmq_user.password`.
+  Refresh returns the name and tags, not the password. A password hash
+  cannot substitute for this field.
+* `shovels`: `rabbitmq_shovel` requires source and destination URIs. The
+  provider copies only the first URI on each side into state, potentially
+  exposing embedded credentials or losing failover endpoints. Discovery by
+  name and virtual host cannot distinguish these cases.
+
+Do not replay old import plans. Back up existing state securely and keep user
+and shovel configuration under separate management. Review any existing
+shovel exports for exposed credentials and rotate affected credentials.
+Regenerate the remaining services in a clean directory and stop if the plan
+would delete users or shovels. See [the evidence](../providers/rabbitmq/unsupported_resources.json).
