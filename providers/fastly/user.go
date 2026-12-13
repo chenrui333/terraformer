@@ -19,14 +19,14 @@ func (g *UserGenerator) loadUsers(client *fastly.Client, customerID string) erro
 		return err
 	}
 	for _, user := range users {
-		userID := fastlyStringValue(user.UserID)
-		if userID == "" {
+		userID := fastly.ToValue(user.UserID)
+		if userID == "" || user.DeletedAt != nil {
 			continue
 		}
 		g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 			userID,
 			userID,
-			"fastly_user_v1",
+			"fastly_user",
 			"fastly",
 			[]string{}))
 	}
@@ -34,14 +34,13 @@ func (g *UserGenerator) loadUsers(client *fastly.Client, customerID string) erro
 }
 
 func (g *UserGenerator) InitResources() error {
+	if !g.selected("user", "") {
+		return nil
+	}
 	client, err := fastly.NewClient(g.Args["api_key"].(string))
 	if err != nil {
 		return err
 	}
 
-	if err := g.loadUsers(client, g.Args["customer_id"].(string)); err != nil {
-		return err
-	}
-
-	return nil
+	return g.loadUsers(client, g.Args["customer_id"].(string))
 }

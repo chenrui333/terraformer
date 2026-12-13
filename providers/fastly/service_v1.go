@@ -4,208 +4,148 @@ package fastly
 
 import (
 	"context"
+	"strconv"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/fastly/go-fastly/v19/fastly"
 )
 
 const (
-	// ServiceTypeVCL is the type for VCL services.
-	ServiceTypeVCL = "vcl"
-	// ServiceTypeWasm is the type for Wasm services.
+	ServiceTypeVCL  = "vcl"
 	ServiceTypeWasm = "wasm"
 )
 
+// ServiceV1Generator retains the service_v1 CLI group, not the old Terraform types.
 type ServiceV1Generator struct {
 	FastlyService
 }
 
-func (g *ServiceV1Generator) loadServices(client *fastly.Client) ([]*fastly.Service, error) {
-	ctx := context.Background()
-	services, err := client.ListServices(ctx, &fastly.ListServicesInput{})
-	if err != nil {
-		return nil, err
-	}
-	for _, service := range services {
-		serviceID := fastlyStringValue(service.ServiceID)
-		if serviceID == "" {
-			continue
-		}
-		switch fastlyStringValue(service.Type) {
-		case ServiceTypeVCL:
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				serviceID,
-				serviceID,
-				"fastly_service_v1",
-				"fastly",
-				[]string{}))
-		case ServiceTypeWasm:
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				serviceID,
-				serviceID,
-				"fastly_service_compute",
-				"fastly",
-				[]string{}))
-		}
-	}
-	return services, nil
-}
-
-func (g *ServiceV1Generator) loadDictionaryItems(client *fastly.Client, serviceID string) error {
-	ctx := context.Background()
-	latest, err := client.LatestVersion(ctx, &fastly.LatestVersionInput{
-		ServiceID: serviceID,
-	})
-	if err != nil {
-		return err
-	}
-	latestVersion := 0
-	if latest != nil {
-		latestVersion = fastlyIntValue(latest.Number)
-	}
-	if latestVersion == 0 {
-		return nil
-	}
-	dictionaries, err := client.ListDictionaries(ctx, &fastly.ListDictionariesInput{
-		ServiceID:      serviceID,
-		ServiceVersion: latestVersion,
-	})
-	if err != nil {
-		return err
-	}
-	for _, dictionary := range dictionaries {
-		dictionaryID := fastlyStringValue(dictionary.DictionaryID)
-		if dictionaryID == "" {
-			continue
-		}
-		g.Resources = append(g.Resources, terraformutils.NewResource(
-			dictionaryID,
-			dictionaryID,
-			"fastly_service_dictionary_items_v1",
-			"fastly",
-			map[string]string{
-				"service_id":    serviceID,
-				"dictionary_id": dictionaryID,
-			},
-			[]string{},
-			map[string]interface{}{}))
-	}
-	return nil
-}
-
-func (g *ServiceV1Generator) loadACLEntries(client *fastly.Client, serviceID string) error {
-	ctx := context.Background()
-	latest, err := client.LatestVersion(ctx, &fastly.LatestVersionInput{
-		ServiceID: serviceID,
-	})
-	if err != nil {
-		return err
-	}
-	latestVersion := 0
-	if latest != nil {
-		latestVersion = fastlyIntValue(latest.Number)
-	}
-	if latestVersion == 0 {
-		return nil
-	}
-	acls, err := client.ListACLs(ctx, &fastly.ListACLsInput{
-		ServiceID:      serviceID,
-		ServiceVersion: latestVersion,
-	})
-	if err != nil {
-		return err
-	}
-	for _, acl := range acls {
-		aclID := fastlyStringValue(acl.ACLID)
-		if aclID == "" {
-			continue
-		}
-		g.Resources = append(g.Resources, terraformutils.NewResource(
-			aclID,
-			aclID,
-			"fastly_service_acl_entries_v1",
-			"fastly",
-			map[string]string{
-				"service_id": serviceID,
-				"acl_id":     aclID,
-			},
-			[]string{},
-			map[string]interface{}{}))
-	}
-	return nil
-}
-
-func (g *ServiceV1Generator) loadDynamicSnippetContent(client *fastly.Client, serviceID string) error {
-	ctx := context.Background()
-	latest, err := client.LatestVersion(ctx, &fastly.LatestVersionInput{
-		ServiceID: serviceID,
-	})
-	if err != nil {
-		return err
-	}
-	latestVersion := 0
-	if latest != nil {
-		latestVersion = fastlyIntValue(latest.Number)
-	}
-	if latestVersion == 0 {
-		return nil
-	}
-	snippets, err := client.ListSnippets(ctx, &fastly.ListSnippetsInput{
-		ServiceID:      serviceID,
-		ServiceVersion: latestVersion,
-	})
-	if err != nil {
-		return err
-	}
-	for _, snippet := range snippets {
-		snippetID := fastlyStringValue(snippet.SnippetID)
-		if snippetID == "" {
-			continue
-		}
-		// check if dynamic
-		if fastlyIntValue(snippet.Dynamic) == 1 {
-			g.Resources = append(g.Resources, terraformutils.NewResource(
-				snippetID,
-				snippetID,
-				"fastly_service_dynamic_snippet_content_v1",
-				"fastly",
-				map[string]string{
-					"service_id": serviceID,
-					"snippet_id": snippetID,
-				},
-				[]string{},
-				map[string]interface{}{}))
-		}
-	}
-	return nil
-}
-
 func (g *ServiceV1Generator) InitResources() error {
+	if !g.selected("service_vcl", "") && !g.selected("service_compute", "") &&
+		!g.selected("service_dictionary_items", "") && !g.selected("service_acl_entries", "") &&
+		!g.selected("service_dynamic_snippet_content", "") {
+		return nil
+	}
 	client, err := fastly.NewClient(g.Args["api_key"].(string))
 	if err != nil {
 		return err
 	}
-	services, err := g.loadServices(client)
-	if err != nil {
-		return err
-	}
-	for _, service := range services {
-		serviceID := fastlyStringValue(service.ServiceID)
-		if serviceID == "" {
-			continue
-		}
-		err := g.loadDictionaryItems(client, serviceID)
+	g.client = client
+	ctx := context.Background()
+	pages := client.GetServices(ctx, &fastly.GetServicesInput{})
+	for pages.HasNext() {
+		services, err := pages.GetNext()
 		if err != nil {
 			return err
 		}
-		err = g.loadACLEntries(client, serviceID)
-		if err != nil {
-			return err
-		}
-		err = g.loadDynamicSnippetContent(client, serviceID)
-		if err != nil {
-			return err
+		for _, service := range services {
+			if err := g.loadService(ctx, service); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+func (g *ServiceV1Generator) loadService(ctx context.Context, service *fastly.Service) error {
+	id := fastly.ToValue(service.ServiceID)
+	if id == "" || strings.ContainsAny(id, "/@") || service.DeletedAt != nil {
+		return nil
+	}
+	var resourceType string
+	switch fastly.ToValue(service.Type) {
+	case ServiceTypeVCL:
+		resourceType = "service_vcl"
+	case ServiceTypeWasm:
+		resourceType = "service_compute"
+	default:
+		return nil
+	}
+	parent := g.selected(resourceType, id)
+	dictionaries := g.selected("service_dictionary_items", id+"/")
+	acls := resourceType == "service_vcl" && g.selected("service_acl_entries", id+"/")
+	snippets := resourceType == "service_vcl" && g.selected("service_dynamic_snippet_content", id+"/")
+	if !parent && !dictionaries && !acls && !snippets {
+		return nil
+	}
+
+	latest, err := g.client.LatestVersion(ctx, &fastly.LatestVersionInput{ServiceID: id})
+	if err != nil {
+		return err
+	}
+	version := 0
+	if latest != nil && latest.DeletedAt == nil {
+		version = fastly.ToValue(latest.Number)
+	}
+	if parent {
+		// Match upstream's ID@version importer. Read skips nested blocks without
+		// imported, and follows the active version instead if activate is true.
+		r := terraformutils.NewResource(id, id, "fastly_"+resourceType, "fastly",
+			map[string]string{"imported": "true", "activate": "false"},
+			[]string{`^(vcl|snippet)\.[0-9]+\.content$`}, nil)
+		if version > 0 {
+			v := strconv.Itoa(version)
+			r.InstanceState.Attributes["cloned_version"] = v
+			r.InstanceState.Meta = map[string]interface{}{"import_id": id + "@" + v}
+		}
+		g.Resources = append(g.Resources, r)
+	}
+	if version <= 0 {
+		return nil
+	}
+	if dictionaries {
+		list, err := g.client.ListDictionaries(ctx, &fastly.ListDictionariesInput{ServiceID: id, ServiceVersion: version})
+		if err != nil {
+			return err
+		}
+		for _, dict := range list {
+			if dict.DeletedAt == nil && !fastly.ToValue(dict.WriteOnly) {
+				g.addChild(id, fastly.ToValue(dict.DictionaryID), "service_dictionary_items", "dictionary_id")
+			}
+		}
+	}
+	if acls {
+		list, err := g.client.ListACLs(ctx, &fastly.ListACLsInput{ServiceID: id, ServiceVersion: version})
+		if err != nil {
+			return err
+		}
+		for _, acl := range list {
+			if acl.DeletedAt == nil {
+				g.addChild(id, fastly.ToValue(acl.ACLID), "service_acl_entries", "acl_id")
+			}
+		}
+	}
+	if snippets {
+		list, err := g.client.ListSnippets(ctx, &fastly.ListSnippetsInput{ServiceID: id, ServiceVersion: version})
+		if err != nil {
+			return err
+		}
+		for _, snippet := range list {
+			if snippet.DeletedAt == nil && fastly.ToValue(snippet.Dynamic) == 1 {
+				g.addChild(id, fastly.ToValue(snippet.SnippetID), "service_dynamic_snippet_content", "snippet_id")
+			}
+		}
+	}
+	return nil
+}
+
+func (g *ServiceV1Generator) addChild(serviceID, childID, resourceType, field string) {
+	if childID == "" || strings.Contains(childID, "/") {
+		return
+	}
+	id := serviceID + "/" + childID
+	r := terraformutils.NewResource(id, id, "fastly_"+resourceType, "fastly",
+		map[string]string{"service_id": serviceID, field: childID}, nil, nil)
+	// Without these importer defaults Read deliberately clears the collection.
+	switch resourceType {
+	case "service_dictionary_items":
+		r.InstanceState.Attributes["manage_items"] = "true"
+		r.AllowEmptyValues = []string{`^items\.$`}
+	case "service_acl_entries":
+		r.InstanceState.Attributes["manage_entries"] = "true"
+	case "service_dynamic_snippet_content":
+		r.AllowEmptyValues = []string{`^content$`}
+	}
+	g.Resources = append(g.Resources, r)
 }
