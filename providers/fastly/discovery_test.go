@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/zclconf/go-cty/cty"
 )
 
@@ -179,21 +180,53 @@ func TestFastlyTLSOwnership(t *testing.T) {
 }
 
 func TestFastlyEmptyACLRead(t *testing.T) {
-	for _, body := range []string{`[]`, `[{"id":"existing"}]`, "forbidden"} {
-		t.Run(body, func(t *testing.T) {
+	for _, tt := range []struct {
+		body       string
+		keep       bool
+		incomplete bool
+	}{
+		{`[]`, true, false},
+		{`[{"id":"existing"}]`, false, false},
+		{"forbidden", false, true},
+		{`[`, false, true},
+	} {
+		t.Run(tt.body, func(t *testing.T) {
 			g := fixture(t, "service_v1", map[string]string{
 				"/service:1":                   `[{"id":"svc","type":"vcl"}]`,
 				"/service/svc/version":         `[{"number":9}]`,
-				"/service/svc/version/9/acl":   `[{"id":"acl"}]`,
-				"/service/svc/acl/acl/entries": body,
-			}, "service_acl_entries=svc/acl")
-			r := discover(t, g)[0]
-			r.InstanceState.Attributes["entry.#"] = "0"
-			if err := g.PostConvertHook(); err != nil {
-				t.Fatal(err)
+				"/service/svc/version/9/acl":   `[{"id":"acl"},{"id":"other"}]`,
+				"/service/svc/acl/acl/entries": tt.body,
+			}, "service_acl_entries=svc/acl:svc/other")
+			for _, r := range discover(t, g) {
+				r.InstanceState.Attributes["entry.#"] = "1"
+				if r.InstanceState.ID == "svc/acl" {
+					r.InstanceState.Attributes["entry.#"] = "0"
+				}
 			}
-			if (len(g.GetResources()) == 1) != (body == "[]") {
-				t.Fatalf("unexpected ACL ownership for %s", body)
+			pm := terraformutils.NewProvidersMapping(&FastlyProvider{})
+			pm.AddServiceToProvider("service_v1").(*FastlyProvider).Service = g
+			pm.ProcessResources(false)
+			report := importreport.New()
+			pm.CleanupProviders(report)
+
+			kept := map[string]bool{}
+			for r := range pm.Resources {
+				kept[r.InstanceState.ID] = true
+			}
+			if !kept["svc/other"] || kept["svc/acl"] != tt.keep {
+				t.Fatalf("unexpected ACL ownership: %v", kept)
+			}
+			if report.HasIncompleteSince(0) != tt.incomplete {
+				t.Fatalf("expected incomplete=%t, got events: %+v", tt.incomplete, report.Events)
+			}
+			if tt.incomplete {
+				failures := report.Summary().Failures
+				if len(failures) != 1 || failures[0].Service != "service_v1" || !strings.Contains(failures[0].Error, "svc/acl") {
+					t.Fatalf("expected verification failure for svc/acl, got %+v", failures)
+				}
+				if tt.body == "forbidden" && (!strings.Contains(failures[0].Error, "403") || strings.Contains(failures[0].Error, "forbidden")) {
+					t.Fatalf("expected HTTP status without response body, got %q", failures[0].Error)
+				}
 			}
 		})
 	}

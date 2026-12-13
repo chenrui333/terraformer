@@ -4,6 +4,8 @@ package fastly
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 	"net/url"
 	"slices"
@@ -56,14 +58,32 @@ func (s *FastlyService) selected(resourceType, scope string) bool {
 }
 
 func (s *FastlyService) PostConvertHook() error {
+	var failures []error
 	s.Resources = slices.DeleteFunc(s.Resources, func(r terraformutils.Resource) bool {
-		if reason := s.skipReason(r); reason != "" {
+		if reason := skipReason(r); reason != "" {
 			log.Printf("fastly: skipping %s: %s", r.InstanceInfo.Id, reason)
 			return true
 		}
+		// Fastly 10.5's ACL importer returns entry.#=0 even after Read
+		// failed. Confirm emptiness with one record before claiming ownership.
+		attrs := r.InstanceState.Attributes
+		if r.InstanceInfo.Type == "fastly_service_acl_entries" && attrs["entry.#"] == "0" {
+			page := s.client.GetACLEntries(context.Background(), &fastly.GetACLEntriesInput{
+				ServiceID: attrs["service_id"], ACLID: attrs["acl_id"], PerPage: new(1),
+			})
+			entries, err := page.GetNext()
+			if err != nil {
+				failures = append(failures, &aclVerificationError{r.InstanceState.ID, err})
+				return true
+			}
+			if len(entries) != 0 || page.HasNext() {
+				log.Printf("fastly: skipping %s: could not verify empty ACL", r.InstanceInfo.Id)
+				return true
+			}
+		}
 		// Flatmap conversion drops an empty map even when empty values
 		// inside the map are allowed. Never infer emptiness from a failed read.
-		if r.InstanceInfo.Type == "fastly_service_dictionary_items" && r.InstanceState.Attributes["items.%"] == "0" {
+		if r.InstanceInfo.Type == "fastly_service_dictionary_items" && attrs["items.%"] == "0" {
 			if _, present := r.Item["items"]; !present {
 				r.Item["items"] = map[string]interface{}{}
 			}
@@ -71,12 +91,29 @@ func (s *FastlyService) PostConvertHook() error {
 		escapeTemplates(r.Item)
 		return false
 	})
-	return nil
+	return errors.Join(failures...)
 }
+
+// Keep the SDK cause available without writing response details to import reports.
+type aclVerificationError struct {
+	id  string
+	err error
+}
+
+func (e *aclVerificationError) Error() string {
+	msg := "fastly: could not verify empty ACL " + e.id
+	var httpErr *fastly.HTTPError
+	if errors.As(e.err, &httpErr) {
+		return fmt.Sprintf("%s (HTTP %d)", msg, httpErr.StatusCode)
+	}
+	return msg
+}
+
+func (e *aclVerificationError) Unwrap() error { return e.err }
 
 // Import fallback can return only the importer seed if Read failed. In
 // particular, never hand Terraform an empty managed collection in that case.
-func (s *FastlyService) skipReason(r terraformutils.Resource) string {
+func skipReason(r terraformutils.Resource) string {
 	attrs := r.InstanceState.Attributes
 	switch r.InstanceInfo.Type {
 	case "fastly_service_vcl", "fastly_service_compute":
@@ -92,17 +129,6 @@ func (s *FastlyService) skipReason(r terraformutils.Resource) string {
 	case "fastly_service_acl_entries":
 		if attrs["entry.#"] == "" {
 			return "ACL entries unreadable"
-		}
-		// Fastly 10.5's ACL importer returns entry.#=0 even after Read
-		// failed. Confirm emptiness with one record before claiming ownership.
-		if attrs["entry.#"] == "0" {
-			page := s.client.GetACLEntries(context.Background(), &fastly.GetACLEntriesInput{
-				ServiceID: attrs["service_id"], ACLID: attrs["acl_id"], PerPage: new(1),
-			})
-			entries, err := page.GetNext()
-			if err != nil || len(entries) != 0 || page.HasNext() {
-				return "could not verify empty ACL"
-			}
 		}
 	case "fastly_service_dictionary_items":
 		if attrs["items.%"] == "" || r.Item == nil {

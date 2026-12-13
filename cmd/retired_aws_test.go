@@ -3,11 +3,14 @@
 package cmd
 
 import (
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/version"
 )
 
 func TestRetiredAWSPlanServices(t *testing.T) {
@@ -17,11 +20,17 @@ func TestRetiredAWSPlanServices(t *testing.T) {
 				{Provider: "aws", Options: ImportOptions{Resources: []string{"vpc", service}}},
 				{Provider: "aws", ImportedResource: map[string][]terraformutils.Resource{service: {}}},
 			} {
-				dir := t.TempDir()
-				if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
+				// Legacy plans can lack results; the current exporter refuses those.
+				path := filepath.Join(t.TempDir(), "plan.json")
+				plan.Version = version.Version
+				data, err := json.Marshal(plan)
+				if err != nil {
 					t.Fatal(err)
 				}
-				_, err := LoadPlanfile(filepath.Join(dir, "plan.json"))
+				if err := os.WriteFile(path, data, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				_, err = LoadPlanfile(path)
 				if service == "wafv2_regional" || service == "pinpointsmsvoicev2" {
 					if err != nil {
 						t.Fatal(err)

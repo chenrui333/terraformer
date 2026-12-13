@@ -4,8 +4,13 @@
 package terraformoutput
 
 import (
+	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
+
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
@@ -13,7 +18,7 @@ import (
 )
 
 func OutputHclFiles(resources []terraformutils.Resource, provider terraformutils.ProviderGenerator, path string, serviceName string, isCompact bool, output string, sort bool) error {
-	if err := os.MkdirAll(path, 0o755); err != nil {
+	if err := os.MkdirAll(path, 0o700); err != nil {
 		return err
 	}
 
@@ -52,6 +57,9 @@ func OutputHclFiles(resources []terraformutils.Resource, provider terraformutils
 	var connections map[string]map[string][]string
 	for i := range resources {
 		r := &resources[i]
+		if !hclsyntax.ValidIdentifier(r.InstanceInfo.Type) || !hclsyntax.ValidIdentifier(r.ResourceName) {
+			return fmt.Errorf("invalid Terraform resource address %q.%q", r.InstanceInfo.Type, r.ResourceName)
+		}
 		if r.Outputs == nil {
 			// Standalone callers may only have resource types, not the original groups.
 			if connections == nil {
@@ -61,6 +69,9 @@ func OutputHclFiles(resources []terraformutils.Resource, provider terraformutils
 		}
 		prefix := r.InstanceInfo.Type + "_" + r.ResourceName + "_"
 		for name := range r.Outputs {
+			if _, exists := outputsByResource[name]; exists {
+				return fmt.Errorf("conflicting output key for %s.%s", r.InstanceInfo.Type, r.ResourceName)
+			}
 			key := strings.TrimPrefix(name, prefix)
 			outputsByResource[name] = map[string]interface{}{
 				"value": "${" + r.InstanceInfo.Type + "." + r.ResourceName + "." + key + "}",
@@ -78,23 +89,20 @@ func OutputHclFiles(resources []terraformutils.Resource, provider terraformutils
 		}
 	}
 
-	// group by resource by type
+	if isCompact {
+		return printFile(resources, "resources", path, output, sort)
+	}
 	typeOfServices := map[string][]terraformutils.Resource{}
 	for _, r := range resources {
 		typeOfServices[r.InstanceInfo.Type] = append(typeOfServices[r.InstanceInfo.Type], r)
 	}
-	if isCompact {
-		err := printFile(resources, "resources", path, output, sort)
-		if err != nil {
-			return err
+	for k, v := range typeOfServices {
+		fileName := strings.ReplaceAll(k, strings.Split(k, "_")[0]+"_", "")
+		if fileName == "" {
+			return fmt.Errorf("empty generated filename for type %q", k)
 		}
-	} else {
-		for k, v := range typeOfServices {
-			fileName := strings.ReplaceAll(k, strings.Split(k, "_")[0]+"_", "")
-			err := printFile(v, fileName, path, output, sort)
-			if err != nil {
-				return err
-			}
+		if err := printFile(v, fileName, path, output, sort); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -106,11 +114,13 @@ func printFile(v []terraformutils.Resource, fileName, path, output string, sort 
 			continue
 		}
 		for fileName, content := range res.DataFiles {
-			if err := os.MkdirAll(path+"/data/", 0o755); err != nil {
+			if !validDataName(fileName) {
+				return fmt.Errorf("invalid generated data filename %q", fileName)
+			}
+			if err := os.MkdirAll(filepath.Join(path, "data"), 0o700); err != nil {
 				return err
 			}
-			err := os.WriteFile(path+"/data/"+fileName, content, 0o644)
-			if err != nil {
+			if err := PrintFile(filepath.Join(path, "data", fileName), content); err != nil {
 				return err
 			}
 		}
@@ -120,12 +130,11 @@ func printFile(v []terraformutils.Resource, fileName, path, output string, sort 
 	if err != nil {
 		return err
 	}
-	err = os.WriteFile(path+"/"+fileName+"."+GetFileExtension(output), tfFile, 0o644)
-	if err != nil {
-		return err
-	}
+	return PrintFile(filepath.Join(path, fileName+"."+GetFileExtension(output)), tfFile)
+}
 
-	return nil
+func validDataName(name string) bool {
+	return filepath.IsLocal(name) && name != "." && !strings.ContainsAny(name, `/\:`)
 }
 
 // SetResourceOutputs resolves the same target attributes as ConnectServices.
@@ -165,8 +174,15 @@ func SetResourceOutputs(resources []terraformutils.Resource, service string, con
 	}
 }
 
+// PrintFile creates each staged artifact exactly once. Two producers must not
+// silently replace one another, including on case-insensitive filesystems.
 func PrintFile(path string, data []byte) error {
-	return os.WriteFile(path, data, 0o644)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	return errors.Join(err, f.Sync(), f.Close())
 }
 
 func GetFileExtension(outputFormat string) string {

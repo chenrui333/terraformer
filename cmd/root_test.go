@@ -22,6 +22,7 @@ func TestNewCmdRootHasSubcommands(t *testing.T) {
 		"import":  false,
 		"plan":    false,
 		"version": false,
+		"recover": false,
 	}
 
 	for _, sub := range cmd.Commands() {
@@ -34,6 +35,14 @@ func TestNewCmdRootHasSubcommands(t *testing.T) {
 		if !found {
 			t.Errorf("expected subcommand %q not found", name)
 		}
+	}
+}
+
+func TestRecoverRequiresExplicitDirectories(t *testing.T) {
+	cmd := NewCmdRoot()
+	cmd.SetArgs([]string{"recover"})
+	if err := cmd.Execute(); err == nil {
+		t.Fatal("recovery selected an implicit destination")
 	}
 }
 

@@ -3,9 +3,11 @@
 package terraformutils
 
 import (
+	"errors"
 	"sort"
 	"testing"
 
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/zclconf/go-cty/cty"
@@ -300,10 +302,24 @@ func TestCleanupProviders(t *testing.T) {
 	prov.(*mockProvider).Service = svc
 
 	pm.ProcessResources(false)
-	pm.CleanupProviders()
+	pm.CleanupProviders(importreport.New())
 
 	if len(pm.Resources) != 1 {
 		t.Errorf("expected 1 resource after cleanup, got %d", len(pm.Resources))
+	}
+}
+
+type failingConversionService struct{ Service }
+
+func (*failingConversionService) PostConvertHook() error { return errors.New("invalid conversion") }
+
+func TestCleanupPropagatesConversionFailure(t *testing.T) {
+	pm := NewProvidersMapping(newMockProvider("vpc"))
+	pm.AddServiceToProvider("vpc").(*mockProvider).Service = &failingConversionService{}
+	report := importreport.New()
+	pm.CleanupProviders(report)
+	if !report.HasIncompleteSince(0) || report.Summary().Failures[0].Service != "vpc" {
+		t.Fatal("hook failure must prevent publishing the service")
 	}
 }
 

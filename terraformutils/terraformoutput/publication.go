@@ -1,0 +1,396 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package terraformoutput
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/gofrs/flock"
+)
+
+const (
+	manifestName = ".terraformer-manifest.json"
+	journal      = ".terraformer-publish"
+	staged       = journal + "/new/"
+	backup       = journal + "/old/"
+	stateName    = "terraform.tfstate"
+)
+
+// Generation renders one destination. Render writes configuration to the
+// private staging directory and returns state for that same configuration.
+type Generation struct {
+	Path   string
+	Owner  string
+	Counts map[string]int
+	Render func(stage string) ([]byte, error)
+}
+
+type manifest struct {
+	Version int               `json:"version"`
+	Owner   string            `json:"owner"`
+	Counts  map[string]int    `json:"resources"`
+	Files   map[string]string `json:"sha256"`
+	Remote  string            `json:"remote_state_sha256,omitempty"`
+}
+
+// CheckReplacement applies the same protection to saved plans and imports,
+// including a single unexpectedly empty service in an otherwise full module.
+func CheckReplacement(oldOwner, owner string, old, next map[string]int) error {
+	if oldOwner != owner || len(old) != len(next) {
+		return errors.New("output belongs to a different import scope; use a separate destination")
+	}
+	for service, count := range old {
+		n, ok := next[service]
+		if !ok || count < 0 || (count > 0 && n == 0) {
+			return fmt.Errorf("refusing missing or empty replacement of service %q; use a separate destination", service)
+		}
+	}
+	return nil
+}
+
+type transaction struct {
+	intent
+	root    *os.Root
+	lock    *flock.Flock
+	applied []string
+	newData bool
+	phase   string
+}
+
+// Publish validates every destination before changing any of them. Each file
+// replacement is atomic, not the group: on error unwind in reverse order. A
+// process interruption leaves the exclusive journal and old files in place;
+// never guess whether it is safe to take over another writer's journal.
+func Publish(ctx context.Context, generations []Generation, bucket *BucketState) (err error) {
+	if len(generations) == 0 {
+		return nil
+	}
+	paths := make([]string, len(generations))
+	for i, g := range generations {
+		paths[i] = g.Path
+	}
+	var transactions []*transaction
+	var client io.Closer
+	prepared, committed := false, false
+	defer func() {
+		var finishErr error
+		if !committed {
+			for _, tx := range slices.Backward(transactions) {
+				if rollbackErr := tx.rollback(ctx); rollbackErr != nil {
+					finishErr = errors.Join(finishErr, fmt.Errorf("rolling back %s: %w", tx.root.Name(), rollbackErr))
+				}
+			}
+			if prepared && finishErr == nil {
+				finishErr = transactions[0].decide(rolledBackFile)
+			}
+		}
+		if finishErr == nil && (!committed || err == nil) {
+			finishErr = cleanup(transactions)
+		}
+		if client != nil {
+			finishErr = errors.Join(finishErr, client.Close())
+		}
+		finishErr = errors.Join(finishErr, closeTransactions(transactions))
+		if committed {
+			if cleanupErr := errors.Join(err, finishErr); cleanupErr != nil {
+				log.Printf("output committed and live; cleanup only, do not restore old files. For remaining journals run terraformer recover with %q: %v", paths, cleanupErr)
+			}
+			err = nil
+		} else if finishErr != nil {
+			err = errors.Join(err, fmt.Errorf("publication incomplete; check journals and run terraformer recover with %q: %w", paths, finishErr))
+		}
+	}()
+	id := rand.Text()
+	for _, g := range generations {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		tx, err := begin(g.Path)
+		if err != nil {
+			return err
+		}
+		transactions = append(transactions, tx)
+		tx.ID, tx.Leader, tx.Path = id, paths[0], g.Path
+		if err := tx.prepare(g, bucket != nil); err != nil {
+			return fmt.Errorf("preparing %s: %w", g.Path, err)
+		}
+	}
+	if bucket != nil {
+		client, err = bucket.prepare(ctx, transactions)
+		if err != nil {
+			return err
+		}
+	}
+	// The first destination owns the only commit decision for the whole batch.
+	// Its intent is installed last, before even the first live file changes.
+	transactions[0].Paths = paths
+	for _, tx := range slices.Backward(transactions) {
+		if err := tx.prepareJournal(); err != nil {
+			return err
+		}
+	}
+	prepared = true
+	for _, tx := range transactions {
+		if err := tx.commit(ctx); err != nil {
+			return fmt.Errorf("publishing %s: %w", tx.root.Name(), err)
+		}
+	}
+	for _, tx := range transactions {
+		if tx.Remote != nil {
+			if err := tx.Remote.upload(ctx, tx); err != nil {
+				return fmt.Errorf("publishing remote state for %s: %w", tx.root.Name(), err)
+			}
+		}
+	}
+	err = transactions[0].decide(committedFile)
+	committed = transactions[0].phase == committedFile
+	return err
+}
+
+func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
+
+func generatedName(name string) bool {
+	if file, ok := strings.CutPrefix(name, "data/"); ok {
+		return validDataName(file)
+	}
+	return validDataName(name) && (name == stateName || strings.HasSuffix(name, ".tf") || strings.HasSuffix(name, ".tf.json"))
+}
+
+func (tx *transaction) prepare(g Generation, remote bool) error {
+	root := tx.root
+	if err := root.Mkdir(staged, 0o700); err != nil {
+		return err
+	}
+	if err := root.MkdirAll(backup+"data", 0o700); err != nil {
+		return err
+	}
+	if info, err := root.Lstat(manifestName); err == nil {
+		if !info.Mode().IsRegular() {
+			return errors.New("not a regular output manifest")
+		}
+		data, err := root.ReadFile(manifestName)
+		if err != nil {
+			return err
+		}
+		if json.Unmarshal(data, &tx.Old) != nil || tx.Old.Version != 1 || len(tx.Old.Files) == 0 || (tx.Old.Remote != "") != remote {
+			return errors.New("invalid or incompatible output manifest")
+		}
+		if err := CheckReplacement(tx.Old.Owner, g.Owner, tx.Old.Counts, g.Counts); err != nil {
+			return err
+		}
+		for name := range tx.Old.Files {
+			if !generatedName(name) {
+				return fmt.Errorf("invalid manifest path %q", name)
+			}
+		}
+		tx.Old.Files[manifestName] = digest(data)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+
+	stage := filepath.Join(g.Path, staged)
+	state, err := g.Render(stage)
+	if err != nil {
+		return err
+	}
+	if err := PrintFile(filepath.Join(stage, stateName), state); err != nil {
+		return err
+	}
+	tx.Next = manifest{Version: 1, Owner: g.Owner, Counts: g.Counts, Files: make(map[string]string)}
+	if err := tx.Next.validate(stage, state); err != nil {
+		return err
+	}
+	if remote {
+		if _, err := root.Lstat(stateName); !errors.Is(err, fs.ErrNotExist) {
+			return errors.New("cannot publish remote state over an existing local state")
+		}
+		tx.Next.Remote = digest(state)
+	} else {
+		tx.Next.Files[stateName] = digest(state)
+	}
+	data, err := json.MarshalIndent(tx.Next, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := PrintFile(filepath.Join(stage, manifestName), data); err != nil {
+		return err
+	}
+	tx.Next.Files[manifestName] = digest(data)
+
+	// A writer may still hold the old inode open after we replace it. Back up
+	// independent bytes, verifying the copy against the previous manifest.
+	if hasData(tx.Old.Files) || hasData(tx.Next.Files) {
+		if info, err := root.Lstat("data"); err == nil && !info.IsDir() {
+			return errors.New("unsafe output data directory")
+		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	for name, hash := range tx.Old.Files {
+		if err := tx.copyBackup(name, hash); err != nil {
+			return err
+		}
+	}
+	for name := range tx.Next.Files {
+		if _, tracked := tx.Old.Files[name]; !tracked {
+			if _, err := root.Lstat(name); !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("refusing to overwrite unmanaged file %s; use a separate destination", name)
+			}
+		}
+	}
+	return nil
+}
+
+func hasData(files map[string]string) bool {
+	for name := range files {
+		if strings.HasPrefix(name, "data/") {
+			return true
+		}
+	}
+	return false
+}
+
+func (tx *transaction) copyBackup(name, hash string) error {
+	src, err := tx.openRegular(name)
+	if err != nil {
+		return err
+	}
+	dst, err := tx.root.OpenFile(backup+name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return errors.Join(err, src.Close())
+	}
+	_, err = io.Copy(dst, src)
+	if err := errors.Join(err, src.Close(), dst.Sync(), dst.Close()); err != nil {
+		return err
+	}
+	return tx.verify(backup+name, hash)
+}
+
+func (tx *transaction) fileDigest(name string) (string, error) {
+	f, err := tx.openRegular(name)
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	_, err = io.Copy(h, f)
+	if err := errors.Join(err, f.Close()); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)), nil
+}
+
+func (tx *transaction) verify(name, hash string) error {
+	got, err := tx.fileDigest(name)
+	if err != nil {
+		return err
+	}
+	if got != hash {
+		return fmt.Errorf("refusing to replace modified file %s", name)
+	}
+	return nil
+}
+
+func (tx *transaction) commit(ctx context.Context) error {
+	if hasData(tx.Next.Files) {
+		if err := tx.root.Mkdir("data", 0o700); err == nil {
+			tx.newData = true
+		} else if !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+	}
+	names := slices.Sorted(maps.Keys(tx.Next.Files))
+	names = slices.DeleteFunc(names, func(name string) bool { return name == manifestName })
+	for name := range tx.Old.Files {
+		if _, keep := tx.Next.Files[name]; !keep {
+			names = append(names, name)
+		}
+	}
+	for _, name := range append(names, manifestName) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if hash, written := tx.Next.Files[name]; written {
+			if err := tx.verify(staged+name, hash); err != nil {
+				return err
+			}
+		}
+		var err error
+		if hash, exists := tx.Old.Files[name]; exists {
+			if err := tx.verify(name, hash); err != nil {
+				return err
+			}
+			if _, keep := tx.Next.Files[name]; keep {
+				err = tx.root.Rename(staged+name, name)
+			} else {
+				err = tx.root.Remove(name)
+			}
+		} else {
+			// Link, unlike Rename, cannot overwrite a newly arrived user file.
+			err = tx.root.Link(staged+name, name)
+		}
+		if err != nil {
+			return err
+		}
+		tx.applied = append(tx.applied, name)
+	}
+	return tx.syncOutput()
+}
+
+func (tx *transaction) rollback(ctx context.Context) error {
+	var remoteErr error
+	if tx.Remote != nil {
+		remoteErr = tx.Remote.rollback(ctx, tx)
+	}
+	return errors.Join(remoteErr, tx.rollbackLocal())
+}
+
+func (tx *transaction) rollbackLocal() error {
+	var result error
+	for _, name := range slices.Backward(tx.applied) {
+		if err := tx.undo(name); err != nil {
+			result = errors.Join(result, fmt.Errorf("restoring %s: %w", name, err))
+		}
+	}
+	if tx.newData {
+		result = errors.Join(result, tx.root.Remove("data"))
+	}
+	if len(tx.applied) > 0 {
+		result = errors.Join(result, tx.syncOutput())
+	}
+	return result
+}
+
+func (tx *transaction) undo(name string) error {
+	old, tracked := tx.Old.Files[name]
+	if tracked {
+		if err := tx.verify(backup+name, old); err != nil {
+			return err
+		}
+	}
+	if hash, written := tx.Next.Files[name]; written {
+		if err := tx.verify(name, hash); err != nil {
+			return err
+		}
+		if tracked {
+			return tx.root.Rename(backup+name, name)
+		}
+		if err := tx.checkNewFile(name); err != nil {
+			return err
+		}
+		return tx.root.Remove(name)
+	}
+	return tx.root.Link(backup+name, name)
+}
