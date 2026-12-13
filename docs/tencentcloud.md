@@ -1,7 +1,8 @@
 ### Use with TencentCloud
 
 Set `TENCENTCLOUD_SECRET_ID` and `TENCENTCLOUD_SECRET_KEY` securely in the
-environment. Supply at least one region:
+environment. For temporary credentials, also set `TENCENTCLOUD_SECURITY_TOKEN`
+for discovery and Terraform refresh. Supply at least one region:
 
 ```sh
 terraformer import tencentcloud --resources=cvm,cbs --regions=ap-guangzhou

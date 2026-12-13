@@ -3,6 +3,7 @@
 package tencentcloud
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -49,6 +50,29 @@ func TestRequiredDatabasePasswordsBlockImport(t *testing.T) {
 		if err := p.InitService(service, false); err == nil || !strings.Contains(err.Error(), "password") {
 			t.Errorf("InitService(%q) = %v, want password diagnostic", service, err)
 		}
+	}
+}
+
+func TestTemporaryCredentialIsDiscoveryOnlyInGeneratedConfig(t *testing.T) {
+	t.Setenv("TENCENTCLOUD_SECRET_ID", "test-id")
+	t.Setenv("TENCENTCLOUD_SECRET_KEY", "test-key")
+	t.Setenv("TENCENTCLOUD_SECURITY_TOKEN", "test-session")
+	var p TencentCloudProvider
+	if err := p.Init([]string{"ap-guangzhou"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.InitService("cos", false); err != nil {
+		t.Fatal(err)
+	}
+	if p.GetService().GetArgs()["credential"].(common.Credential).Token != "test-session" {
+		t.Fatal("temporary credentials missing the discovery token")
+	}
+	data, err := json.Marshal(p.GetProviderData())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "test-session") {
+		t.Fatal("temporary token exposed in generated configuration")
 	}
 }
 
