@@ -167,35 +167,31 @@ func schemaVersion(meta map[string]interface{}) uint64 {
 }
 
 func RefreshResources(resources []*Resource, provider *providerwrapper.ProviderWrapper, slowProcessingResources [][]*Resource, panickedIDs *sync.Map, authAbort *atomic.Bool) ([]*Resource, error) {
-	refreshedResources := []*Resource{}
-	input := make(chan *Resource, len(resources))
+	// A slow group is a serial lane, not an extra worker. Dispatch it as a
+	// single job to keep related reads ordered under the same global budget.
+	const maxWorkers = 15
+	workers := min(maxWorkers, len(resources)+len(slowProcessingResources))
+	jobs := make(chan []*Resource, workers)
 	var wg sync.WaitGroup
-	poolSize := 15
+	for range workers {
+		wg.Go(func() {
+			for group := range jobs {
+				for _, r := range group {
+					refreshOne(r, provider, panickedIDs, authAbort)
+				}
+			}
+		})
+	}
+	for _, group := range slowProcessingResources {
+		jobs <- group
+	}
 	for i := range resources {
-		wg.Add(1)
-		input <- resources[i]
+		jobs <- resources[i : i+1]
 	}
-	close(input)
-
-	for i := 0; i < poolSize; i++ {
-		go RefreshResourceWorker(input, &wg, provider, panickedIDs, authAbort)
-	}
-
-	spInputs := []chan *Resource{}
-	for i, resourceGroup := range slowProcessingResources {
-		spInputs = append(spInputs, make(chan *Resource, len(resourceGroup)))
-		for j := range resourceGroup {
-			spInputs[i] <- resourceGroup[j]
-		}
-		close(spInputs[i])
-	}
-
-	for i := 0; i < len(spInputs); i++ {
-		wg.Add(len(slowProcessingResources[i]))
-		go RefreshResourceWorker(spInputs[i], &wg, provider, panickedIDs, authAbort)
-	}
-
+	close(jobs)
 	wg.Wait()
+
+	refreshedResources := make([]*Resource, 0, len(resources))
 	for _, r := range resources {
 		if r.InstanceState != nil && r.InstanceState.ID != "" {
 			refreshedResources = append(refreshedResources, r)
@@ -304,37 +300,32 @@ func RefreshResourcesByProvider(providersMapping *ProvidersMapping, providerWrap
 	return nil
 }
 
-func RefreshResourceWorker(input chan *Resource, wg *sync.WaitGroup, provider *providerwrapper.ProviderWrapper, panickedIDs *sync.Map, authAbort *atomic.Bool) {
-	for r := range input {
-		func() {
-			defer func() {
-				if rec := recover(); rec != nil {
-					buf := make([]byte, 4096)
-					n := runtime.Stack(buf, false)
-					id := "<unknown>"
-					if r != nil && r.InstanceInfo != nil {
-						id = r.InstanceInfo.Id
-						panickedIDs.Store(id, true)
-					}
-					log.Printf("PANIC: Refresh failed for resource %s: %v\n%s",
-						id, rec, buf[:n])
-					if r != nil {
-						r.InstanceState = nil
-					}
-				}
-				wg.Done()
-			}()
-			if authAbort.Load() {
+func refreshOne(r *Resource, provider *providerwrapper.ProviderWrapper, panickedIDs *sync.Map, authAbort *atomic.Bool) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			buf := make([]byte, 4096)
+			n := runtime.Stack(buf, false)
+			id := "<unknown>"
+			if r != nil && r.InstanceInfo != nil {
+				id = r.InstanceInfo.Id
+				panickedIDs.Store(id, true)
+			}
+			log.Printf("PANIC: Refresh failed for resource %s: %v\n%s",
+				id, rec, buf[:n])
+			if r != nil {
 				r.InstanceState = nil
-				r.RefreshError = errAuthAborted
-				return
 			}
-			log.Println("Refreshing state...", r.InstanceInfo.Id)
-			r.Refresh(provider)
-			if r.RefreshError != nil && importreport.ClassifyError(r.RefreshError) == importreport.CategoryAuth {
-				authAbort.Store(true)
-			}
-		}()
+		}
+	}()
+	if authAbort.Load() {
+		r.InstanceState = nil
+		r.RefreshError = errAuthAborted
+		return
+	}
+	log.Println("Refreshing state...", r.InstanceInfo.Id)
+	r.Refresh(provider)
+	if r.RefreshError != nil && importreport.ClassifyError(r.RefreshError) == importreport.CategoryAuth {
+		authAbort.Store(true)
 	}
 }
 
