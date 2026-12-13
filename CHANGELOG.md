@@ -31,6 +31,11 @@
 
 ### Import safety
 
+`--report` now requires a **new** filename per command to prevent accidental
+state replacement. Reports are owner-only. Go callers of `cmd.Execute()` no
+longer call `FinalizeReport()` or `HasReportFailures()`; check the returned
+error for both import and report failures.
+
 Use a separate output directory and bucket prefix per account and scope.
 Back up existing state and regenerate into a **new directory** for the first
 run. Terraformer will not assume ownership of files created by old versions.
