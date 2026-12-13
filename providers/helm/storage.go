@@ -135,7 +135,11 @@ func (d *helmReleaseDiscovery) page(driver, namespace string, opts metav1.ListOp
 // Helm's SQL driver initializes/migrates its schema on construction. Inventory
 // needs just the existing release bodies, not schema writes or custom labels.
 func readSQLReleases(namespace, name string) ([]*helmrelease.Release, error) {
-	db, err := sql.Open("postgres", os.Getenv("HELM_DRIVER_SQL_CONNECTION_STRING"))
+	dsn := os.Getenv("HELM_DRIVER_SQL_CONNECTION_STRING")
+	if dsn == "" {
+		return nil, errors.New("HELM_DRIVER_SQL_CONNECTION_STRING is required for SQL release discovery")
+	}
+	db, err := sql.Open("postgres", dsn)
 	if err != nil {
 		return nil, err
 	}

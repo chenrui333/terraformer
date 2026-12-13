@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -99,6 +100,39 @@ func TestHelmStorageDiscovery(t *testing.T) {
 				t.Fatalf("latest release not selected: %v", err)
 			}
 		})
+	}
+}
+
+func TestHelmCorruptLatestPage(t *testing.T) {
+	t.Setenv("HELM_DRIVER", "configmap")
+	valid := storedRelease(t, "team", 1, common.StatusDeployed, true)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next, value := "latest", valid
+		if r.URL.Query().Get("continue") == "latest" {
+			next, value = "", "invalid-release-data"
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"metadata":{"continue":%q},"items":[{"metadata":{"namespace":"team","name":"example"},"data":{"release":%q}}]}`, next, value)
+	}))
+	defer server.Close()
+	client, err := core.NewForConfig(&rest.Config{Host: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &helmReleaseDiscovery{client: client}
+	if rows, err := d.ListReleases(); err == nil || len(rows) != 0 || !strings.Contains(err.Error(), "invalid Helm release metadata") {
+		t.Fatalf("corrupt history returned %d records: %v", len(rows), err)
+	}
+	if r, err := d.GetRelease("team", "example"); err == nil || r != nil || !strings.Contains(err.Error(), "invalid Helm release metadata") {
+		t.Fatalf("corrupt exact lookup exposed a stale revision: %v", err)
+	}
+}
+
+func TestHelmSQLRequiresExplicitDatabase(t *testing.T) {
+	t.Setenv("HELM_DRIVER", "sql")
+	t.Setenv("HELM_DRIVER_SQL_CONNECTION_STRING", "")
+	if _, err := new(helmReleaseDiscovery).ListReleases(); err == nil || !strings.Contains(err.Error(), "HELM_DRIVER_SQL_CONNECTION_STRING") {
+		t.Fatalf("missing connection string: %v", err)
 	}
 }
 

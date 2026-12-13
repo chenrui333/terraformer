@@ -28,11 +28,13 @@ HashiCorp `helm` provider.
 
 Release discovery reads Helm storage metadata without initializing chart,
 registry or plugin actions. The default Secret driver and the ConfigMap driver
-page through all accessible namespaces. `HELM_DRIVER=sql` reads the existing
-PostgreSQL `releases_v1` table without running schema migrations. An unreadable
-release record stops the import rather than silently selecting an older revision.
-To import a
-specific release or avoid broad namespace listing, use the provider-compatible
+page through all accessible namespaces. With `HELM_DRIVER=sql`, supply the
+PostgreSQL connection string through `HELM_DRIVER_SQL_CONNECTION_STRING`
+using your secret manager. Use a read-only login with `SELECT` on the existing
+`releases_v1` table. Discovery does not run migrations. An unreadable record
+or a release larger than 64 MiB when decoded stops the import rather than
+silently selecting an older revision.
+To import a specific release or avoid broad namespace listing, use the provider-compatible
 `namespace/name` import ID:
 
 ```sh
