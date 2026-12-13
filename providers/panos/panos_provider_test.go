@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/PaloAltoNetworks/pango"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -97,6 +98,23 @@ func TestPanosIncompatiblePlugin(t *testing.T) {
 				t.Fatalf("failed init left vsys %q", provider.vsys)
 			}
 		})
+	}
+}
+
+func TestPanosWildcardSelection(t *testing.T) {
+	for _, tc := range []struct {
+		client interface{}
+		want   []string
+	}{
+		{&pango.Firewall{}, []string{"firewall_device_config", "firewall_networking", "firewall_objects", "firewall_policy"}},
+		{&pango.Panorama{}, []string{"panorama_device_config", "panorama_networking", "panorama_objects", "panorama_plugins", "panorama_policy"}},
+	} {
+		for _, requested := range [][]string{{"*"}, {"panorama_policy", "*", "firewall_objects", "*"}} {
+			got := FilterCallableResources(tc.client, requested)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("%T with %v selected %v, want %v", tc.client, requested, got, tc.want)
+			}
+		}
 	}
 }
 

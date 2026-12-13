@@ -46,6 +46,10 @@ The list of usable environment variables is the same as the [pango go-client](ht
 
 Unsupported PAN-OS resources are tracked in [providers/panos/unsupported_resources.json](../providers/panos/unsupported_resources.json). BGP auth profile resources are not imported because PAN-OS returns `"(incorrect)"` instead of the real auth secret.
 
+Use `--resources='*'` to select all groups for the connected device: `firewall_*`
+for a firewall or `panorama_*` for Panorama. You can omit unwanted groups with
+`--excludes`.
+
 The following are Terraformer resource groups and the v1 resource types they
 discover. Terraformer seeds state for provider reads; not every listed type
 supports a standalone `terraform import` command.

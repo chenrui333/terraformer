@@ -4,6 +4,7 @@ package panos
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -45,25 +46,35 @@ func GetVsysList() ([]string, interface{}, error) {
 	return []string{}, nil, fmt.Errorf("client type not supported")
 }
 
-func FilterCallableResources(t interface{}, resources []string) []string {
-	var filteredResources []string
-
-	switch t.(type) {
+func FilterCallableResources(client interface{}, resources []string) []string {
+	var prefix string
+	switch client.(type) {
 	case *pango.Panorama:
-		for _, r := range resources {
-			if strings.HasPrefix(r, "panorama_") {
-				filteredResources = append(filteredResources, r)
-			}
-		}
+		prefix = "panorama_"
 	case *pango.Firewall:
-		for _, r := range resources {
-			if strings.HasPrefix(r, "firewall_") {
-				filteredResources = append(filteredResources, r)
-			}
-		}
+		prefix = "firewall_"
+	default:
+		return nil
 	}
 
-	return filteredResources
+	// Import expands "*" across both device types, so resolve it here instead.
+	var selected []string
+	if slices.Contains(resources, "*") {
+		for name := range (&PanosProvider{}).GetSupportedService() {
+			if strings.HasPrefix(name, prefix) {
+				selected = append(selected, name)
+			}
+		}
+		slices.Sort(selected)
+		return selected
+	}
+
+	for _, name := range resources {
+		if strings.HasPrefix(name, prefix) {
+			selected = append(selected, name)
+		}
+	}
+	return selected
 }
 
 func normalizeResourceName(s string) string {
