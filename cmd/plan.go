@@ -26,8 +26,9 @@ type ImportPlan struct {
 	ImportedResource map[string][]terraformutils.Resource
 }
 
-func newPlanCmd() *cobra.Command {
+func newPlanCmd(run *importRun) *cobra.Command {
 	options := ImportOptions{
+		run:  run,
 		Plan: true,
 	}
 	cmd := &cobra.Command{

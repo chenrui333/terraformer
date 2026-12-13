@@ -29,6 +29,7 @@ import (
 )
 
 type ImportOptions struct {
+	run           *importRun
 	Resources     []string
 	Excludes      []string
 	PathPattern   string
@@ -75,34 +76,27 @@ const DefaultPathPattern = "{output}/{provider}/{service}/"
 const DefaultPathOutput = "generated"
 const DefaultState = "local"
 
-var (
-	processReport  = importreport.New()
-	reportPath     string
-	importExecuted bool
-)
-
-func FinalizeReport() bool {
-	if !importExecuted {
-		return true
-	}
-	if len(processReport.Events) > 0 {
-		processReport.Print()
-	}
-	if reportPath != "" {
-		if err := processReport.WriteJSONFile(reportPath); err != nil {
-			log.Printf("ERROR: failed to write report to %s: %v", reportPath, err)
-			return false
-		}
-	}
-	return true
+// An importRun spans the scopes of one command, never saved plan data.
+type importRun struct {
+	report *importreport.Report
+	path   string
 }
 
-func HasReportFailures() bool {
-	return processReport.HasFailures()
+func (run *importRun) finish() error {
+	if run.report == nil {
+		return nil
+	}
+	if run.report.EventCount() > 0 {
+		run.report.Print()
+	}
+	if run.path != "" {
+		return run.report.WriteJSONFile(run.path)
+	}
+	return nil
 }
 
-func newImportCmd() *cobra.Command {
-	options := ImportOptions{}
+func newImportCmd(run *importRun) *cobra.Command {
+	options := ImportOptions{run: run}
 	cmd := &cobra.Command{
 		Use:           "import",
 		Short:         "Import current state to Terraform configuration",
@@ -126,7 +120,13 @@ func newImportCmd() *cobra.Command {
 }
 
 func Import(provider terraformutils.ProviderGenerator, options ImportOptions, args []string) error {
-	importExecuted = true
+	if options.run == nil {
+		options.run = &importRun{}
+	}
+	if options.run.report == nil {
+		options.run.report = importreport.New()
+	}
+	processReport := options.run.report
 	sessionKey := provider.GetName() + ":" + strings.Join(args, ":")
 	if err := validateImportFilters(provider, options.Filter, options.Resources, options.Excludes); err != nil {
 		processReport.Add(importreport.ResourceEvent{
@@ -158,7 +158,7 @@ func Import(provider terraformutils.ProviderGenerator, options ImportOptions, ar
 
 	initAllServicesResources(providerMapping, options, args, providerWrapper, processReport)
 
-	err = refreshScope(providerMapping, providerWrapper, sessionKey)
+	err = refreshScope(providerMapping, providerWrapper, processReport, sessionKey)
 	if err != nil {
 		return err
 	}
@@ -171,12 +171,12 @@ func Import(provider terraformutils.ProviderGenerator, options ImportOptions, ar
 	return importFromPlan(providerMapping, options, args, processReport, eventStart)
 }
 
-func refreshScope(mapping *terraformutils.ProvidersMapping, wrapper *providerwrapper.ProviderWrapper, sessionKey string) error {
+func refreshScope(mapping *terraformutils.ProvidersMapping, wrapper *providerwrapper.ProviderWrapper, report *importreport.Report, sessionKey string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	batch, finish := wrapper.ForRefresh(ctx)
 	defer finish()
-	if err := terraformutils.RefreshResourcesByProvider(mapping, batch, processReport, sessionKey); err != nil {
+	if err := terraformutils.RefreshResourcesByProvider(mapping, batch, report, sessionKey); err != nil {
 		return err
 	}
 	return ctx.Err()

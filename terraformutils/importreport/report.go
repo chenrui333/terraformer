@@ -4,6 +4,7 @@ package importreport
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -239,10 +240,10 @@ func (r *Report) Print() {
 }
 
 func (r *Report) WriteJSONFile(path string) error {
-	f, err := os.Create(path)
+	// Never truncate a state file or follow a symlink supplied as --report.
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
 	if err != nil {
 		return fmt.Errorf("creating report file: %w", err)
 	}
-	defer f.Close()
-	return r.WriteJSON(f)
+	return errors.Join(r.WriteJSON(f), f.Close())
 }

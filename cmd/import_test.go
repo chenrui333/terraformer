@@ -4,6 +4,8 @@ package cmd
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -130,6 +132,45 @@ func TestProviderServices(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestImportReportScope(t *testing.T) {
+	first, second := &importRun{}, &importRun{}
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		run  *importRun
+		file string
+	}{{first, "first.json"}, {second, "second.json"}} {
+		root := newCmdRoot(tc.run)
+		if err := root.PersistentFlags().Set("report", filepath.Join(dir, tc.file)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	failure := errors.New("rejected selection")
+	for _, run := range []*importRun{first, first, second} {
+		provider := &providerFilterValidationTestProvider{filterErr: failure}
+		err := Import(provider, ImportOptions{run: run, Filter: []string{"bad"}, Resources: []string{"example"}}, nil)
+		if !errors.Is(err, failure) {
+			t.Fatalf("expected filter error: %v", err)
+		}
+	}
+	if first.report.EventCount() != 2 || second.report.EventCount() != 1 {
+		t.Fatal("reports did not isolate command scopes")
+	}
+	if err := first.finish(); err != nil {
+		t.Fatal(err)
+	}
+	assertMode(t, filepath.Join(dir, "first.json"), 0o600)
+	path := filepath.Join(dir, "second.json")
+	if err := os.WriteFile(path, []byte("prior state"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := second.finish(); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("expected existing destination error: %v", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "prior state" {
+		t.Fatalf("report modified existing file: %v", err)
 	}
 }
 
