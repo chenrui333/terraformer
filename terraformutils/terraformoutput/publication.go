@@ -4,17 +4,21 @@ package terraformoutput
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/gofrs/flock"
 )
 
 const (
@@ -58,13 +62,12 @@ func CheckReplacement(oldOwner, owner string, old, next map[string]int) error {
 }
 
 type transaction struct {
+	intent
 	root    *os.Root
-	old     manifest
-	next    manifest
+	lock    *flock.Flock
 	applied []string
-	remote  *remoteState
 	newData bool
-	retain  bool
+	phase   string
 }
 
 // Publish validates every destination before changing any of them. Each file
@@ -72,34 +75,46 @@ type transaction struct {
 // process interruption leaves the exclusive journal and old files in place;
 // never guess whether it is safe to take over another writer's journal.
 func Publish(ctx context.Context, generations []Generation, bucket *BucketState) (err error) {
+	if len(generations) == 0 {
+		return nil
+	}
+	paths := make([]string, len(generations))
+	for i, g := range generations {
+		paths[i] = g.Path
+	}
 	var transactions []*transaction
 	var client io.Closer
-	committed := false
+	prepared, committed := false, false
 	defer func() {
+		var finishErr error
 		if !committed {
 			for _, tx := range slices.Backward(transactions) {
 				if rollbackErr := tx.rollback(ctx); rollbackErr != nil {
-					tx.retain = true
-					err = errors.Join(err, fmt.Errorf("rollback failed; recover from %s: %w", filepath.Join(tx.root.Name(), journal), rollbackErr))
+					finishErr = errors.Join(finishErr, fmt.Errorf("rolling back %s: %w", tx.root.Name(), rollbackErr))
 				}
 			}
+			if prepared && finishErr == nil {
+				finishErr = transactions[0].decide(rolledBackFile)
+			}
+		}
+		if finishErr == nil && (!committed || err == nil) {
+			finishErr = cleanup(transactions)
 		}
 		if client != nil {
-			err = errors.Join(err, client.Close())
+			finishErr = errors.Join(finishErr, client.Close())
 		}
-		for _, tx := range transactions {
-			if !tx.retain {
-				err = errors.Join(err, tx.root.RemoveAll(journal))
+		finishErr = errors.Join(finishErr, closeTransactions(transactions))
+		if committed {
+			if cleanupErr := errors.Join(err, finishErr); cleanupErr != nil {
+				log.Printf("output committed and live; cleanup only, do not restore old files. For remaining journals run terraformer recover with %q: %v", paths, cleanupErr)
 			}
-			err = errors.Join(err, tx.root.Close())
+			err = nil
+		} else if finishErr != nil {
+			err = errors.Join(err, fmt.Errorf("publication incomplete; check journals and run terraformer recover with %q: %w", paths, finishErr))
 		}
 	}()
+	id := rand.Text()
 	for _, g := range generations {
-		for _, part := range strings.Split(filepath.ToSlash(filepath.Clean(g.Path)), "/") {
-			if strings.EqualFold(part, journal) {
-				return fmt.Errorf("destination cannot be inside an import journal: %s", g.Path)
-			}
-		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -108,6 +123,7 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 			return err
 		}
 		transactions = append(transactions, tx)
+		tx.ID, tx.Leader, tx.Path = id, paths[0], g.Path
 		if err := tx.prepare(g, bucket != nil); err != nil {
 			return fmt.Errorf("preparing %s: %w", g.Path, err)
 		}
@@ -118,35 +134,30 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 			return err
 		}
 	}
+	// The first destination owns the only commit decision for the whole batch.
+	// Its intent is installed last, before even the first live file changes.
+	transactions[0].Paths = paths
+	for _, tx := range slices.Backward(transactions) {
+		if err := tx.prepareJournal(); err != nil {
+			return err
+		}
+	}
+	prepared = true
 	for _, tx := range transactions {
 		if err := tx.commit(ctx); err != nil {
 			return fmt.Errorf("publishing %s: %w", tx.root.Name(), err)
 		}
 	}
 	for _, tx := range transactions {
-		if tx.remote != nil {
-			if err := tx.remote.upload(ctx, tx.root); err != nil {
+		if tx.Remote != nil {
+			if err := tx.Remote.upload(ctx, tx); err != nil {
 				return fmt.Errorf("publishing remote state for %s: %w", tx.root.Name(), err)
 			}
 		}
 	}
-	committed = true
-	return nil
-}
-
-func begin(path string) (*transaction, error) {
-	if err := os.MkdirAll(path, 0o700); err != nil {
-		return nil, err
-	}
-	root, err := os.OpenRoot(path)
-	if err != nil {
-		return nil, err
-	}
-	if err := root.Mkdir(journal, 0o700); err != nil {
-		_ = root.Close()
-		return nil, fmt.Errorf("cannot reserve %s; check for an active or interrupted import before recovering its old files: %w", filepath.Join(path, journal), err)
-	}
-	return &transaction{root: root}, nil
+	err = transactions[0].decide(committedFile)
+	committed = transactions[0].phase == committedFile
+	return err
 }
 
 func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
@@ -174,18 +185,18 @@ func (tx *transaction) prepare(g Generation, remote bool) error {
 		if err != nil {
 			return err
 		}
-		if json.Unmarshal(data, &tx.old) != nil || tx.old.Version != 1 || len(tx.old.Files) == 0 || (tx.old.Remote != "") != remote {
+		if json.Unmarshal(data, &tx.Old) != nil || tx.Old.Version != 1 || len(tx.Old.Files) == 0 || (tx.Old.Remote != "") != remote {
 			return errors.New("invalid or incompatible output manifest")
 		}
-		if err := CheckReplacement(tx.old.Owner, g.Owner, tx.old.Counts, g.Counts); err != nil {
+		if err := CheckReplacement(tx.Old.Owner, g.Owner, tx.Old.Counts, g.Counts); err != nil {
 			return err
 		}
-		for name := range tx.old.Files {
+		for name := range tx.Old.Files {
 			if !generatedName(name) {
 				return fmt.Errorf("invalid manifest path %q", name)
 			}
 		}
-		tx.old.Files[manifestName] = digest(data)
+		tx.Old.Files[manifestName] = digest(data)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -198,46 +209,43 @@ func (tx *transaction) prepare(g Generation, remote bool) error {
 	if err := PrintFile(filepath.Join(stage, stateName), state); err != nil {
 		return err
 	}
-	tx.next = manifest{Version: 1, Owner: g.Owner, Counts: g.Counts, Files: make(map[string]string)}
-	if err := tx.next.validate(stage, state); err != nil {
+	tx.Next = manifest{Version: 1, Owner: g.Owner, Counts: g.Counts, Files: make(map[string]string)}
+	if err := tx.Next.validate(stage, state); err != nil {
 		return err
 	}
 	if remote {
 		if _, err := root.Lstat(stateName); !errors.Is(err, fs.ErrNotExist) {
 			return errors.New("cannot publish remote state over an existing local state")
 		}
-		tx.next.Remote = digest(state)
+		tx.Next.Remote = digest(state)
 	} else {
-		tx.next.Files[stateName] = digest(state)
+		tx.Next.Files[stateName] = digest(state)
 	}
-	data, err := json.MarshalIndent(tx.next, "", "  ")
+	data, err := json.MarshalIndent(tx.Next, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := root.WriteFile(staged+manifestName, data, 0o600); err != nil {
+	if err := PrintFile(filepath.Join(stage, manifestName), data); err != nil {
 		return err
 	}
-	tx.next.Files[manifestName] = digest(data)
+	tx.Next.Files[manifestName] = digest(data)
 
-	// No destination files change while staging. Backups are hard links in
-	// the same filesystem; a modified or missing tracked file fails closed.
-	if hasData(tx.old.Files) || hasData(tx.next.Files) {
+	// A writer may still hold the old inode open after we replace it. Back up
+	// independent bytes, verifying the copy against the previous manifest.
+	if hasData(tx.Old.Files) || hasData(tx.Next.Files) {
 		if info, err := root.Lstat("data"); err == nil && !info.IsDir() {
 			return errors.New("unsafe output data directory")
 		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 	}
-	for name, hash := range tx.old.Files {
-		if err := tx.verify(name, hash); err != nil {
-			return err
-		}
-		if err := root.Link(name, backup+name); err != nil {
+	for name, hash := range tx.Old.Files {
+		if err := tx.copyBackup(name, hash); err != nil {
 			return err
 		}
 	}
-	for name := range tx.next.Files {
-		if _, tracked := tx.old.Files[name]; !tracked {
+	for name := range tx.Next.Files {
+		if _, tracked := tx.Old.Files[name]; !tracked {
 			if _, err := root.Lstat(name); !errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf("refusing to overwrite unmanaged file %s; use a separate destination", name)
 			}
@@ -255,41 +263,58 @@ func hasData(files map[string]string) bool {
 	return false
 }
 
-func (tx *transaction) verify(name, hash string) error {
-	info, err := tx.root.Lstat(name)
+func (tx *transaction) copyBackup(name, hash string) error {
+	src, err := tx.openRegular(name)
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("not a regular output file: %s", name)
-	}
-	f, err := tx.root.Open(name)
+	dst, err := tx.root.OpenFile(backup+name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
+		return errors.Join(err, src.Close())
+	}
+	_, err = io.Copy(dst, src)
+	if err := errors.Join(err, src.Close(), dst.Sync(), dst.Close()); err != nil {
 		return err
+	}
+	return tx.verify(backup+name, hash)
+}
+
+func (tx *transaction) fileDigest(name string) (string, error) {
+	f, err := tx.openRegular(name)
+	if err != nil {
+		return "", err
 	}
 	h := sha256.New()
 	_, err = io.Copy(h, f)
 	if err := errors.Join(err, f.Close()); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)), nil
+}
+
+func (tx *transaction) verify(name, hash string) error {
+	got, err := tx.fileDigest(name)
+	if err != nil {
 		return err
 	}
-	if fmt.Sprintf("%x", h.Sum(nil)) != hash {
+	if got != hash {
 		return fmt.Errorf("refusing to replace modified file %s", name)
 	}
 	return nil
 }
 
 func (tx *transaction) commit(ctx context.Context) error {
-	if hasData(tx.next.Files) {
+	if hasData(tx.Next.Files) {
 		if err := tx.root.Mkdir("data", 0o700); err == nil {
 			tx.newData = true
 		} else if !errors.Is(err, fs.ErrExist) {
 			return err
 		}
 	}
-	names := slices.Sorted(maps.Keys(tx.next.Files))
+	names := slices.Sorted(maps.Keys(tx.Next.Files))
 	names = slices.DeleteFunc(names, func(name string) bool { return name == manifestName })
-	for name := range tx.old.Files {
-		if _, keep := tx.next.Files[name]; !keep {
+	for name := range tx.Old.Files {
+		if _, keep := tx.Next.Files[name]; !keep {
 			names = append(names, name)
 		}
 	}
@@ -297,12 +322,17 @@ func (tx *transaction) commit(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if hash, written := tx.Next.Files[name]; written {
+			if err := tx.verify(staged+name, hash); err != nil {
+				return err
+			}
+		}
 		var err error
-		if hash, exists := tx.old.Files[name]; exists {
+		if hash, exists := tx.Old.Files[name]; exists {
 			if err := tx.verify(name, hash); err != nil {
 				return err
 			}
-			if _, keep := tx.next.Files[name]; keep {
+			if _, keep := tx.Next.Files[name]; keep {
 				err = tx.root.Rename(staged+name, name)
 			} else {
 				err = tx.root.Remove(name)
@@ -316,32 +346,51 @@ func (tx *transaction) commit(ctx context.Context) error {
 		}
 		tx.applied = append(tx.applied, name)
 	}
-	return nil
+	return tx.syncOutput()
 }
 
 func (tx *transaction) rollback(ctx context.Context) error {
-	var result error
-	if tx.remote != nil {
-		result = tx.remote.rollback(ctx, tx.root)
+	var remoteErr error
+	if tx.Remote != nil {
+		remoteErr = tx.Remote.rollback(ctx, tx)
 	}
+	return errors.Join(remoteErr, tx.rollbackLocal())
+}
+
+func (tx *transaction) rollbackLocal() error {
+	var result error
 	for _, name := range slices.Backward(tx.applied) {
-		_, tracked := tx.old.Files[name]
-		if hash, written := tx.next.Files[name]; written {
-			if err := tx.verify(name, hash); err != nil {
-				result = errors.Join(result, err)
-				continue
-			}
-			if tracked {
-				result = errors.Join(result, tx.root.Rename(backup+name, name))
-			} else {
-				result = errors.Join(result, tx.root.Remove(name))
-			}
-		} else {
-			result = errors.Join(result, tx.root.Link(backup+name, name))
+		if err := tx.undo(name); err != nil {
+			result = errors.Join(result, fmt.Errorf("restoring %s: %w", name, err))
 		}
 	}
 	if tx.newData {
 		result = errors.Join(result, tx.root.Remove("data"))
 	}
+	if len(tx.applied) > 0 {
+		result = errors.Join(result, tx.syncOutput())
+	}
 	return result
+}
+
+func (tx *transaction) undo(name string) error {
+	old, tracked := tx.Old.Files[name]
+	if tracked {
+		if err := tx.verify(backup+name, old); err != nil {
+			return err
+		}
+	}
+	if hash, written := tx.Next.Files[name]; written {
+		if err := tx.verify(name, hash); err != nil {
+			return err
+		}
+		if tracked {
+			return tx.root.Rename(backup+name, name)
+		}
+		if err := tx.checkNewFile(name); err != nil {
+			return err
+		}
+		return tx.root.Remove(name)
+	}
+	return tx.root.Link(backup+name, name)
 }

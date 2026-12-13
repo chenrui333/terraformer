@@ -180,7 +180,7 @@ func PrintFile(path string, data []byte) error {
 		return err
 	}
 	_, err = f.Write(data)
-	return errors.Join(err, f.Close())
+	return errors.Join(err, f.Sync(), f.Close())
 }
 
 func GetFileExtension(outputFormat string) string {
