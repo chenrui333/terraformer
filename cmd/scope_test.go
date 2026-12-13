@@ -59,6 +59,8 @@ func TestPublicTargetOwnership(t *testing.T) {
 	t.Setenv("NEW_RELIC_ACCOUNT_ID", "999")
 	t.Setenv("OCTOPUS_CLI_SERVER", "https://other.example")
 	t.Setenv("KAFKA_BOOTSTRAP_SERVERS", "other:9092")
+	t.Setenv("KAFKA_SASL_TOKEN_URL", "")
+	t.Setenv("TOKEN_URL", "")
 	for _, tc := range []struct {
 		provider string
 		first    []string
@@ -171,6 +173,8 @@ func TestSavedEnvironmentTarget(t *testing.T) {
 
 func TestKafkaEnvironmentTarget(t *testing.T) {
 	t.Setenv("KAFKA_BOOTSTRAP_SERVERS", "a:9092, b:9092")
+	t.Setenv("KAFKA_SASL_TOKEN_URL", "")
+	t.Setenv("TOKEN_URL", "")
 	_, plan, dir := replayFixture(t)
 	plan.Provider = "kafka"
 	plan.ImportedResource["svc"][0].Provider = plan.Provider
@@ -205,6 +209,8 @@ func TestOctopusRejectsCredentialedEnvironmentTarget(t *testing.T) {
 func TestUnsafeDirectTargets(t *testing.T) {
 	t.Setenv("OCTOPUS_CLI_SERVER", "https://user:discovery-only@example.org")
 	t.Setenv("KAFKA_BOOTSTRAP_SERVERS", "user:discovery-only@broker:9092")
+	t.Setenv("KAFKA_SASL_TOKEN_URL", "")
+	t.Setenv("TOKEN_URL", "https://oauth.example#discovery-only")
 	for _, tc := range []struct {
 		provider string
 		args     []string
@@ -213,7 +219,10 @@ func TestUnsafeDirectTargets(t *testing.T) {
 		{"octopusdeploy", []string{"https://example.org?token=discovery-only", ""}},
 		{"octopusdeploy", []string{"https://example.org#discovery-only", ""}},
 		{"kafka", nil},
-		{"kafka", []string{`{"BootstrapServers":["public:9092","discovery-only@other:9092"]}`}},
+		{"kafka", []string{`{"BootstrapServers":["public:9092","discovery-only@other:9092"],"SASLTokenURL":""}`}},
+		{"kafka", []string{`{"BootstrapServers":["broker:9092"]}`}},
+		{"kafka", []string{`{"BootstrapServers":["broker:9092"],"SASLTokenURL":"https://user:discovery-only@oauth.example"}`}},
+		{"kafka", []string{`{"BootstrapServers":["broker:9092"],"SASLTokenURL":"https://oauth.example?key=discovery-only"}`}},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			_, plan, _ := replayFixture(t)
@@ -227,6 +236,47 @@ func TestUnsafeDirectTargets(t *testing.T) {
 			}
 			if provider.initCalled {
 				t.Fatal("unsafe target reached provider initialization")
+			}
+		})
+	}
+}
+
+func TestImplicitPublicTargetProvider(t *testing.T) {
+	t.Setenv("KAFKA_BOOTSTRAP_SERVERS", "")
+	t.Setenv("KAFKA_SASL_TOKEN_URL", "https://oauth.example")
+	t.Setenv("TOKEN_URL", "https://oauth.example?key=discovery-only")
+	for _, tc := range []struct {
+		provider      string
+		first, second []string
+	}{
+		{"ibm", []string{"group", "", "one"}, []string{"group", "", "two"}},
+		{"newrelic", []string{"", "123", "US"}, []string{"", "456", "US"}},
+		{"octopusdeploy", []string{"https://one.example"}, []string{"https://two.example"}},
+		{"kafka", []string{`{"BootstrapServers":["a:9092"]}`}, []string{`{"BootstrapServers":["b:9092"]}`}},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			provider, plan, _ := replayFixture(t)
+			provider.name = tc.provider
+			plan.ImportedResource["svc"][0].Provider = tc.provider
+			plan.Provider, plan.Args = "", tc.first
+			if err := ImportFromPlan(provider, plan); err != nil {
+				t.Fatal(err)
+			}
+			if plan.Provider != "" {
+				t.Fatal("publication changed caller's provider")
+			}
+			plan.Provider = tc.provider
+			if err := ImportFromPlan(provider, plan); err != nil {
+				t.Fatalf("explicit provider changed owner: %v", err)
+			}
+			plan.Provider, plan.Args = "", tc.second
+			if err := ImportFromPlan(provider, plan); err == nil || !strings.Contains(err.Error(), "different import scope") {
+				t.Fatalf("implicit provider lost target isolation: %v", err)
+			}
+			plan.Provider = "sample"
+			plan.ImportedResource["svc"][0].Provider = "sample"
+			if err := ImportFromPlan(provider, plan); err == nil || !strings.Contains(err.Error(), "does not match") {
+				t.Fatalf("provider mismatch: %v", err)
 			}
 		})
 	}

@@ -100,13 +100,21 @@ func kafkaEnvBrokers() []string {
 	return brokers
 }
 
-func publicKafkaBrokers(brokers []string) bool {
+func validateKafkaEndpoints(brokers []string, tokenURL string) error {
+	// OAuth providers may put credentials in arbitrary query parameters.
+	// Dropping the query silently could change the endpoint's behavior.
+	if strings.ContainsAny(tokenURL, "@?#") {
+		return errors.New("kafka: OAuth URL userinfo, queries and fragments can expose credentials; regenerate the plan with a plain endpoint URL")
+	}
+	if len(brokers) == 0 {
+		return errors.New("kafka: bootstrap servers are required")
+	}
 	for _, broker := range brokers {
 		if strings.TrimSpace(broker) == "" || strings.ContainsAny(broker, "@?#") {
-			return false
+			return errors.New("kafka: use host:port broker addresses in plans")
 		}
 	}
-	return len(brokers) != 0
+	return nil
 }
 
 func savedKafkaArgs(args []string, discovery bool) ([]string, error) {
@@ -120,13 +128,8 @@ func savedKafkaArgs(args []string, discovery bool) ([]string, error) {
 	if strings.Contains(config.CACert, "PRIVATE KEY-----") || strings.Contains(config.ClientCert, "PRIVATE KEY-----") {
 		return nil, errors.New("kafka: use certificate bundles without private keys in plans")
 	}
-	// OAuth providers may put credentials in arbitrary query parameters.
-	// Dropping the query silently could change the endpoint's behavior.
-	if strings.ContainsAny(config.SASLTokenURL, "@?#") {
-		return nil, errors.New("kafka: OAuth URL userinfo, queries and fragments can expose credentials; regenerate the plan with a plain endpoint URL")
-	}
-	if !publicKafkaBrokers(config.BootstrapServers) {
-		return nil, errors.New("kafka: use host:port broker addresses in plans")
+	if err := validateKafkaEndpoints(config.BootstrapServers, config.SASLTokenURL); err != nil {
+		return nil, err
 	}
 	data, err := json.Marshal(config)
 	if err != nil {

@@ -41,14 +41,24 @@ func (plan *ImportPlan) pinDiscoveryTarget() {
 
 // Direct imports bypass savedPlanArgs. Reject unsafe destinations before
 // discovery and before publishing an inventory supplied by a Go caller.
-func (plan *ImportPlan) validatePublicTarget(provider string) error {
+func (plan *ImportPlan) withPublicTarget(provider string) (*ImportPlan, error) {
 	switch provider {
-	case "octopusdeploy", "kafka":
-		if plan.Provider != provider || len(plan.scopeTarget()) == 0 {
-			return fmt.Errorf("%s: specify a public target without userinfo, queries or fragments", provider)
+	case "ibm", "kafka", "newrelic", "octopusdeploy":
+		// In-memory inventories can omit the enclosing provider. Use the
+		// adapter for both validation and ownership without changing the caller.
+		if plan.Provider == "" && plan.Version == "" {
+			scoped := *plan
+			scoped.Provider = provider
+			plan = &scoped
+		}
+		if plan.Provider != provider {
+			return nil, fmt.Errorf("inventory provider does not match the initialized provider %q", provider)
+		}
+		if (provider == "kafka" || provider == "octopusdeploy") && len(plan.scopeTarget()) == 0 {
+			return nil, fmt.Errorf("%s: specify a public target without userinfo, queries or fragments", provider)
 		}
 	}
-	return nil
+	return plan, nil
 }
 
 // Include the active target, not just the entire --regions or --projects list.
@@ -87,14 +97,18 @@ func (plan *ImportPlan) scopeTarget() []string {
 	case "kafka":
 		// The CLI encodes environment defaults and flags into a single JSON
 		// argument. Direct callers can also use the adapter's env defaults.
-		var config struct{ BootstrapServers []string }
+		var config struct {
+			BootstrapServers []string
+			SASLTokenURL     string
+		}
 		if plan.Version == "" {
 			config.BootstrapServers = kafkaEnvBrokers()
+			config.SASLTokenURL = cmp.Or(os.Getenv("KAFKA_SASL_TOKEN_URL"), os.Getenv("TOKEN_URL"))
 		}
 		if raw := arg(0); raw != "" && json.Unmarshal([]byte(raw), &config) != nil {
 			return nil
 		}
-		if !publicKafkaBrokers(config.BootstrapServers) {
+		if validateKafkaEndpoints(config.BootstrapServers, config.SASLTokenURL) != nil {
 			return nil
 		}
 		slices.Sort(config.BootstrapServers)
