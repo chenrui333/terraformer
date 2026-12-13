@@ -285,8 +285,8 @@ require (
 	github.com/auth0/go-auth0/v3 v3.14.0
 	github.com/aws/aws-msk-iam-sasl-signer-go v1.0.4
 	github.com/aws/aws-sdk-go-v2 v1.49.1
-	github.com/aws/aws-sdk-go-v2/config v1.33.29
-	github.com/aws/aws-sdk-go-v2/credentials v1.21.10
+	github.com/aws/aws-sdk-go-v2/config v1.33.30
+	github.com/aws/aws-sdk-go-v2/credentials v1.21.11
 	github.com/aws/aws-sdk-go-v2/service/accessanalyzer v1.58.1
 	github.com/aws/aws-sdk-go-v2/service/acm v1.54.1
 	github.com/aws/aws-sdk-go-v2/service/apigateway v1.54.1
