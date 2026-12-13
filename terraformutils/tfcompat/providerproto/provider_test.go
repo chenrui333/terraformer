@@ -53,32 +53,44 @@ func TestRefreshBatchCancellation(t *testing.T) {
 
 type startupClient struct {
 	providerClient
-	schema   GetProviderSchemaResponse
-	deadline bool
+	schema      GetProviderSchemaResponse
+	stallSchema bool
+	configured  bool
 }
 
 func (c *startupClient) GetProviderSchema(ctx context.Context) (GetProviderSchemaResponse, bool) {
-	_, c.deadline = ctx.Deadline()
+	if c.stallSchema {
+		if _, ok := ctx.Deadline(); !ok {
+			return GetProviderSchemaResponse{Diagnostics: diagnosticsFromError(errors.New("unbounded schema RPC"))}, false
+		}
+		<-ctx.Done()
+		return GetProviderSchemaResponse{Diagnostics: diagnosticsFromError(ctx.Err())}, false
+	}
 	return c.schema, true
 }
 
 func (c *startupClient) ConfigureProvider(ctx context.Context, _ ConfigureProviderRequest, _ GetProviderSchemaResponse) ConfigureProviderResponse {
+	c.configured = true
 	if _, ok := ctx.Deadline(); !ok {
-		return ConfigureProviderResponse{}
+		return ConfigureProviderResponse{Diagnostics: diagnosticsFromError(errors.New("unbounded configuration RPC"))}
 	}
 	<-ctx.Done()
 	return ConfigureProviderResponse{Diagnostics: diagnosticsFromError(ctx.Err())}
 }
 
 func TestBoundedStartup(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		client := &startupClient{}
-		provider := &GRPCProvider{client: client, ctx: t.Context()}
-		resp := provider.ConfigureProvider(ConfigureProviderRequest{})
-		if !client.deadline || !errors.Is(resp.Diagnostics.Err(), context.DeadlineExceeded) {
-			t.Fatalf("schema bounded = %v, configure error = %v", client.deadline, resp.Diagnostics.Err())
-		}
-	})
+	for _, stage := range []string{"schema", "configuration"} {
+		t.Run(stage, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				client := &startupClient{stallSchema: stage == "schema"}
+				provider := &GRPCProvider{client: client, ctx: t.Context()}
+				resp := provider.ConfigureProvider(ConfigureProviderRequest{})
+				if !errors.Is(resp.Diagnostics.Err(), context.DeadlineExceeded) || client.configured != (stage == "configuration") {
+					t.Fatalf("configured = %v, startup error = %v", client.configured, resp.Diagnostics.Err())
+				}
+			})
+		})
+	}
 }
 
 func TestSchemaErrorStopsConfiguration(t *testing.T) {
