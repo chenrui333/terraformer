@@ -131,6 +131,41 @@ func documentedProviderResources(name, markdown string) []string {
 	return slices.Sorted(maps.Keys(resources))
 }
 
+func TestDocumentedProviderResources(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		markdown string
+		want     []string
+	}{
+		{
+			name:     "vault",
+			markdown: "* `policy`\n    * `policy`\n* `generic_secret`\n    * `generic_secret`\n",
+			want:     []string{"vault_generic_secret", "vault_policy"},
+		},
+		{
+			name:     "ionoscloud",
+			markdown: "* [`mongo_cluster`](https://example.org/resources/dbaas_mongo_cluster)\n",
+			want:     []string{"ionoscloud_mongo_cluster"},
+		},
+		{
+			name:     "helm",
+			markdown: "* `release`\n\nFilter fields:\n* `name`\n* `namespace`\n",
+			want:     []string{"helm_release"},
+		},
+		{
+			name:     "ibm",
+			markdown: "*   `ibm_cos`\n    * `ibm_cos_bucket`\n",
+			want:     []string{"ibm_cos_bucket"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := documentedProviderResources(tt.name, tt.markdown); !slices.Equal(got, tt.want) {
+				t.Fatalf("documented resources = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestProviderSchemaDrift(t *testing.T) {
 	docs := fstest.MapFS{
 		"gcp.md": {Data: []byte("* `buckets`\n    * `google_storage_bucket`\n")},
