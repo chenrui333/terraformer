@@ -23,6 +23,10 @@ address, not the API key. Set `OCTOPUS_APIKEY` to the same credential for Terraf
 terraformer import octopusdeploy --resources=environments,projectgroups,tagsets
 ```
 
+Run `terraform init` in `generated/octopusdeploy` after import, then run
+`terraform validate` and review `terraform plan` there. Use a new output
+directory rather than overwriting an existing configuration or state.
+
 #### Import scope
 
 | Service | Terraform resource | Boundaries |
