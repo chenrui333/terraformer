@@ -14,26 +14,43 @@ type AlertsGenerator struct {
 	LogzioService
 }
 
-// Generate Terraform Resources from Logzio API,
 func (g *AlertsGenerator) InitResources() error {
+	// Cleanup matches the unprefixed Terraform type, not the CLI selector.
+	// Keep existing --filter=alert=... requests scoped after the v2 cutover.
+	for i := range g.Filter {
+		switch g.Filter[i].ServiceName {
+		case "alert", "alerts", "logzio_alert", "logzio_alert_v2":
+			g.Filter[i].ServiceName = "alert_v2"
+		}
+	}
+
 	client, err := alerts.New(g.Args["api_token"].(string), g.Args["base_url"].(string))
 	if err != nil {
 		return err
 	}
 
-	alerts, err := client.ListAlerts()
+	list, err := client.ListAlerts()
 	if err != nil {
 		return err
 	}
-	allowedEmptyValues := []string{"alert_notification_endpoints.#", "notification_emails.#"}
-	for _, alert := range alerts {
+	for i := range list {
+		alert := &list[i]
+		if alert.AlertId <= 0 {
+			continue
+		}
+		id := strconv.FormatInt(alert.AlertId, 10)
 		g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-			strconv.FormatInt(alert.AlertId, 10),
-			createSlug(alert.Title+"-"+strconv.FormatInt(alert.AlertId, 10)),
-			"logzio_alert",
+			id,
+			createSlug(alert.Title+"-"+id),
+			"logzio_alert_v2",
 			"logzio",
-			allowedEmptyValues,
+			nil,
 		))
 	}
+	return nil
+}
+
+func (g *AlertsGenerator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
 	return nil
 }

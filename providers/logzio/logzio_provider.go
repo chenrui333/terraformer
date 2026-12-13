@@ -33,8 +33,8 @@ func (p LogzioProvider) GetProviderData(_ ...string) map[string]interface{} {
 
 func (p *LogzioProvider) GetConfig() cty.Value {
 	return cty.ObjectVal(map[string]cty.Value{
-		"api_token": cty.StringVal(p.apiToken),
-		"base_url":  cty.StringVal(p.baseURL),
+		"api_token":      cty.StringVal(p.apiToken),
+		"custom_api_url": cty.StringVal(p.baseURL),
 	})
 }
 
