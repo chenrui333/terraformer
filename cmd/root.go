@@ -3,6 +3,8 @@
 package cmd
 
 import (
+	"errors"
+
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/terraformoutput"
 	terraformerVersion "github.com/chenrui333/terraformer/version"
@@ -10,16 +12,20 @@ import (
 )
 
 func NewCmdRoot() *cobra.Command {
+	return newCmdRoot(&importRun{})
+}
+
+func newCmdRoot(run *importRun) *cobra.Command {
 	cmd := &cobra.Command{
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Version:       terraformerVersion.Version,
 	}
-	cmd.PersistentFlags().StringVar(&reportPath, "report", "", "path to write JSON import report")
-	cmd.AddCommand(newImportCmd())
-	cmd.AddCommand(newPlanCmd())
+	cmd.PersistentFlags().StringVar(&run.path, "report", "", "new file for the JSON import report (must not exist)")
+	cmd.AddCommand(newImportCmd(run))
+	cmd.AddCommand(newPlanCmd(run))
 	cmd.AddCommand(newRecoverCmd())
-	cmd.AddCommand(versionCmd)
+	cmd.AddCommand(newVersionCmd())
 	return cmd
 }
 
@@ -45,8 +51,12 @@ func newRecoverCmd() *cobra.Command {
 }
 
 func Execute() error {
-	cmd := NewCmdRoot()
-	return cmd.Execute()
+	run := &importRun{}
+	err := newCmdRoot(run).Execute()
+	if err == nil && run.report != nil && run.report.HasFailures() {
+		err = errors.New("import reported failures")
+	}
+	return errors.Join(err, run.finish())
 }
 
 // Each selected provider file contributes both halves of its registration.

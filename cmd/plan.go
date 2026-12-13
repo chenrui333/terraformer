@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/terraformoutput"
 	terraformerVersion "github.com/chenrui333/terraformer/version"
 	"github.com/spf13/cobra"
@@ -26,8 +27,9 @@ type ImportPlan struct {
 	ImportedResource map[string][]terraformutils.Resource
 }
 
-func newPlanCmd() *cobra.Command {
+func newPlanCmd(run *importRun) *cobra.Command {
 	options := ImportOptions{
+		run:  run,
 		Plan: true,
 	}
 	cmd := &cobra.Command{
@@ -51,24 +53,44 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 		Short: "Import planned state to Terraform configuration",
 		Long:  "Import planned state to Terraform configuration",
 		Args:  cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(_ *cobra.Command, args []string) (err error) {
+			report := options.startReport()
+			service := "plan"
+			defer func() {
+				if err != nil {
+					// Plan arguments and provider diagnostics may contain credentials.
+					report.Add(importreport.ResourceEvent{
+						Service: service, Status: importreport.StatusFailed,
+						Category: importreport.ClassifyError(err), Error: "plan replay failed",
+					})
+				}
+			}()
 			plan, err := LoadPlanfile(args[0])
 			if err != nil {
 				return err
 			}
 
+			service = plan.Provider
 			provider, err := initPlanProvider(plan.Provider, plan.Args, providerGenerators())
 			if err != nil {
 				return err
 			}
 
-			for _, service := range plan.Options.Resources {
-				if err = provider.InitService(service, options.Verbose); err != nil {
+			for _, name := range plan.Options.Resources {
+				if err = provider.InitService(name, options.Verbose); err != nil {
+					service = name
 					return err
 				}
 			}
 
-			return ImportFromPlan(provider, plan)
+			if err := ImportFromPlan(provider, plan); err != nil {
+				return err
+			}
+			for name := range plan.ImportedResource {
+				report.Add(importreport.ResourceEvent{Service: name, Status: importreport.StatusSuccess})
+			}
+			plan.recordPublished(report)
+			return nil
 		},
 	}
 	return cmd

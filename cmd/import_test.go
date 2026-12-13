@@ -4,6 +4,8 @@ package cmd
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -130,6 +132,66 @@ func TestProviderServices(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestReplayFailureWritesReport(t *testing.T) {
+	run := &importRun{}
+	root := newCmdRoot(run)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "report.json")
+	root.SetArgs([]string{"import", "plan", filepath.Join(dir, "missing.json"), "--report", path})
+	if err := root.Execute(); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("replay error = %v", err)
+	}
+	if err := run.finish(); err != nil {
+		t.Fatal(err)
+	}
+	if run.report == nil || run.report.Summary().ServicesFailed != 1 {
+		t.Fatal("missing replay failure")
+	}
+	assertMode(t, path, 0o600)
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Fatalf("unexpected report artifacts: %v, %v", entries, err)
+	}
+}
+
+func TestImportReportScope(t *testing.T) {
+	first, second := &importRun{}, &importRun{}
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		run  *importRun
+		file string
+	}{{first, "first.json"}, {second, "second.json"}} {
+		root := newCmdRoot(tc.run)
+		if err := root.PersistentFlags().Set("report", filepath.Join(dir, tc.file)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	failure := errors.New("rejected selection")
+	for _, run := range []*importRun{first, first, second} {
+		provider := &providerFilterValidationTestProvider{filterErr: failure}
+		err := Import(provider, ImportOptions{run: run, Filter: []string{"bad"}, Resources: []string{"example"}}, nil)
+		if !errors.Is(err, failure) {
+			t.Fatalf("expected filter error: %v", err)
+		}
+	}
+	if first.report.EventCount() != 2 || second.report.EventCount() != 1 {
+		t.Fatal("reports did not isolate command scopes")
+	}
+	if err := first.finish(); err != nil {
+		t.Fatal(err)
+	}
+	assertMode(t, filepath.Join(dir, "first.json"), 0o600)
+	path := filepath.Join(dir, "second.json")
+	if err := os.WriteFile(path, []byte("prior state"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := second.finish(); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("expected existing destination error: %v", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "prior state" {
+		t.Fatalf("report modified existing file: %v", err)
 	}
 }
 

@@ -4,9 +4,11 @@ package importreport
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -239,10 +241,14 @@ func (r *Report) Print() {
 }
 
 func (r *Report) WriteJSONFile(path string) error {
-	f, err := os.Create(path)
+	// Never truncate a state file or follow a symlink supplied as --report.
+	f, err := os.CreateTemp(filepath.Dir(path), ".terraformer-report-*")
 	if err != nil {
 		return fmt.Errorf("creating report file: %w", err)
 	}
-	defer f.Close()
-	return r.WriteJSON(f)
+	defer os.Remove(f.Name())
+	if err := errors.Join(r.WriteJSON(f), f.Sync(), f.Close()); err != nil {
+		return fmt.Errorf("writing report file: %w", err)
+	}
+	return os.Link(f.Name(), path)
 }
