@@ -55,8 +55,7 @@ func newCmdGithubImporter(options ImportOptions) *cobra.Command {
 	return cmd
 }
 
-// Validate every owner before starting the first import. The output owner
-// fingerprint deliberately excludes provider arguments, including the org.
+// Validate every owner before starting the first import.
 func githubImportScopes(options ImportOptions, owners []string) ([]ImportOptions, error) {
 	if len(owners) == 0 {
 		return nil, fmt.Errorf("github: --owner is required")

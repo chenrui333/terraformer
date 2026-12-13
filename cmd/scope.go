@@ -20,15 +20,23 @@ func (plan *ImportPlan) scopeTarget() []string {
 	}
 	switch plan.Provider {
 	case "github", "gitlab":
-		return []string{arg(0), arg(2)} // owner/group and API URL, not token
+		// Mirror the defaults without importing unselected provider SDKs.
+		endpoint := strings.TrimSuffix(arg(2), "/")
+		if (plan.Provider == "github" && endpoint == "https://api.github.com") ||
+			(plan.Provider == "gitlab" && endpoint == "https://gitlab.com/api/v4") {
+			endpoint = ""
+		}
+		return []string{arg(0), endpoint} // owner/group and API URL, not token
 	case "google", "google-beta":
 		return []string{arg(0), arg(1)} // region and project
 	case "panos", "yandex", "openstack", "tencentcloud":
 		return []string{arg(0)}
 	case "keycloak":
-		return []string{arg(0), arg(4), arg(9)} // server, auth realm, target realm
+		return []string{arg(0), arg(1), arg(4), arg(9)} // server, base path, auth realm, target realm
 	case "opsgenie":
-		return []string{arg(1)} // API host, not key
+		if host := arg(1); host != "" && host != "api.opsgenie.com" {
+			return []string{host}
+		}
 	}
 	return nil
 }

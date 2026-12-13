@@ -25,6 +25,35 @@ func TestScopePaths(t *testing.T) {
 	}
 }
 
+func TestOwnershipUsesEffectiveTargets(t *testing.T) {
+	for _, tc := range []struct{ provider, defaultURL string }{
+		{"github", "https://api.github.com/"},
+		{"gitlab", "https://gitlab.com/api/v4/"},
+	} {
+		plan := ImportPlan{Provider: tc.provider, Args: []string{"team", "", ""}}
+		defaultOwner := plan.outputOwner()
+		plan.Args[1], plan.Args[2] = "rotated", tc.defaultURL
+		if plan.outputOwner() != defaultOwner {
+			t.Fatalf("%s default or credential rotation changed owner", tc.provider)
+		}
+		plan.Args[2] = "https://example.net/"
+		if plan.outputOwner() == defaultOwner {
+			t.Fatalf("%s custom host not isolated", tc.provider)
+		}
+	}
+	for _, tc := range []struct{ provider, first, second string }{
+		{"keycloak", "/auth", "/tenant"},
+		{"opsgenie", "", "api.eu.opsgenie.com"},
+	} {
+		plan := ImportPlan{Provider: tc.provider, Args: []string{"", tc.first}}
+		owner := plan.outputOwner()
+		plan.Args[1] = tc.second
+		if plan.outputOwner() == owner {
+			t.Fatalf("%s scope change was ignored", tc.provider)
+		}
+	}
+}
+
 func TestCrossOwnerReplacement(t *testing.T) {
 	provider, plan, _ := replayFixture(t)
 	provider.name = "github"
