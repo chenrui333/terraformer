@@ -147,9 +147,6 @@ func decodePlan(input io.Reader) (*ImportPlan, error) {
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, fmt.Errorf("unexpected content after the plan; regenerate the plan")
 	}
-	if err := plan.checkCompatibility(); err != nil {
-		return nil, err
-	}
 	if wire.Args != nil {
 		plan.Args = make([]string, len(wire.Args))
 		for i, arg := range wire.Args {
@@ -158,6 +155,9 @@ func decodePlan(input io.Reader) (*ImportPlan, error) {
 			}
 			plan.Args[i] = *arg
 		}
+	}
+	if err := plan.checkCompatibility(); err != nil {
+		return nil, err
 	}
 	return plan, nil
 }
@@ -180,13 +180,18 @@ func (plan *ImportPlan) checkCompatibility() error {
 	if plan.Version != terraformerVersion.Version {
 		return fmt.Errorf("planfile version did not match. expected: %s, actual: %s; use the original Terraformer build or regenerate the plan", terraformerVersion.Version, plan.Version)
 	}
+	if _, key := plan.missingTarget(); key != "" {
+		return fmt.Errorf("%s: missing discovery target %s; regenerate the plan", plan.Provider, key)
+	}
 	return nil
 }
 
-func ExportPlanFile(plan *ImportPlan, path, filename string) (result error) {
-	// Stamp fresh discoveries only. Re-exporting a saved plan must not
-	// silently upgrade its version or migrate its provider publisher.
+func ExportPlanFile(inventory *ImportPlan, path, filename string) (result error) {
+	// Stamp the copy only. Re-exporting a saved plan must not silently
+	// upgrade its version, migrate its publisher or resolve a new target.
+	plan := *inventory
 	if !plan.isReplay() {
+		plan.pinDiscoveryTarget()
 		plan.Version = terraformerVersion.Version
 		if plan.ProviderSource == "" {
 			plan.ProviderSource = terraformutils.ProviderSource(plan.Provider)
@@ -196,6 +201,12 @@ func ExportPlanFile(plan *ImportPlan, path, filename string) (result error) {
 		return err
 	}
 	if err := plan.validateResources(); err != nil {
+		return err
+	}
+	// Compare the same public targets we will persist for replay.
+	var err error
+	plan.Args, err = savedPlanArgs(plan.Provider, plan.Args, inventory.Version == "")
+	if err != nil {
 		return err
 	}
 
@@ -236,12 +247,6 @@ func ExportPlanFile(plan *ImportPlan, path, filename string) (result error) {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	// Discovery and refresh still own the original arguments.
-	saved := *plan
-	saved.Args, err = savedPlanArgs(plan.Provider, plan.Args)
-	if err != nil {
-		return err
-	}
 	// Preserve the previous plan until encoding and close both succeed.
 	f, err := os.CreateTemp(path, ".plan-*")
 	if err != nil {
@@ -250,7 +255,7 @@ func ExportPlanFile(plan *ImportPlan, path, filename string) (result error) {
 	defer os.Remove(f.Name())
 	enc := json.NewEncoder(f)
 	enc.SetIndent("", "\t")
-	if err := enc.Encode(&saved); err != nil {
+	if err := enc.Encode(&plan); err != nil {
 		return errors.Join(err, f.Close())
 	}
 	if err := errors.Join(f.Sync(), f.Close()); err != nil {
