@@ -204,10 +204,11 @@ same trusted environment as for discovery:
 - Auth0, commercetools, Heroku, Keycloak, Logz.io, Okta and RabbitMQ: use the
   provider's usual environment settings. Discovery secrets are not saved.
   `KEYCLOAK_CACERT` is saved, so use a certificate-only PEM without private keys.
-- GitHub: use `GITHUB_TOKEN` or GitHub App authentication. For GitHub Enterprise
-  and self-managed GitLab, replay ignores saved `--base-url` values. Set
-  `GITHUB_BASE_URL` or `GITLAB_BASE_URL` for Terraform and verify the intended
-  provider endpoint before running a plan or apply.
+- GitHub: use `GITHUB_TOKEN` or GitHub App authentication. Before replay,
+  set `GITHUB_BASE_URL` to the trusted Enterprise API endpoint matching the
+  saved `--base-url`. The default is the public GitHub API. For self-managed
+  GitLab, set `GITLAB_BASE_URL` for Terraform; replay ignores saved GitLab
+  `--base-url` values. Verify the destination before running Terraform.
 - Opsgenie: set `OPSGENIE_API_KEY` and the bare regional host in
   `OPSGENIE_API_URL` before discovery. Replay honors the host saved by discovery.
 - Datadog: set `DATADOG_API_KEY` and `DATADOG_APP_KEY`. For a non-default site,
@@ -223,16 +224,16 @@ same trusted environment as for discovery:
   Replay renders the saved public settings without loading local credentials.
 
 ```
-$ terraformer plan google --resources=networks,firewall --projects=my-project --regions=europe-west1-d
+$ terraformer plan google --resources=networks,firewall --projects=my-project --regions=global
 (snip)
 
-Saving planfile to generated/google/my-project/terraformer/plan.json
+Saving planfile to generated/google/my-project/terraformer/global/plan.json
 ```
 
 After reviewing/customizing the planfile, begin the import by running `import plan`.
 
 ```
-$ terraformer import plan generated/google/my-project/terraformer/plan.json
+$ terraformer import plan generated/google/my-project/terraformer/global/plan.json
 ```
 
 ### Resource structure

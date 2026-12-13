@@ -22,7 +22,8 @@ edit a saved plan's version to force a migration.
 
 * Remove the `metal` and `alicloud` commands, their SDKs and their standalone
   downloads. For archived Terraformer plans, keep the matching original
-  executable for offline recovery. Equinix Metal is discontinued. For Alibaba
+  executable for offline recovery (`terraformer-equinixmetal-*` for `metal`).
+  Equinix Metal is discontinued. For Alibaba
   Cloud, use the [Alibaba Cloud Terraform provider](https://registry.terraform.io/providers/aliyun/alicloud/latest/docs)
   and its resource-specific import instructions.
 * Drop AWS `appmesh`, `media_store`, `opsworks`, `pinpoint`, `qldb`, `waf`
@@ -56,6 +57,32 @@ edit a saved plan's version to force a migration.
   explicitly; failed or corrupt reads stop the import instead of falling back
   to stale revisions. [Opsgenie](docs/opsgenie.md) remains available for
   migration. Set the correct regional endpoint before discovery.
+* [Google and Google Beta](docs/gcp.md): remove `regionInstanceGroups` from
+  selections and filters. A regional group is a data source. Use
+  `regionInstanceGroupManagers` only to manage the manager itself.
+* [Azure](docs/azure.md): regenerate Web Apps, packet captures and SQL resources
+  against AzureRM 5.16.0. The OS, target type and SQL ownership determine the
+  replacements; do not mechanically rename state. Containers use ARM IDs,
+  blobs use escaped HTTPS IDs. Request `storage_blob` explicitly with Entra
+  authentication. [Azure AD](docs/azuread.md) now uses Graph resource paths.
+* [IBM Cloud](docs/ibmcloud.md): drop `ibm_certificate_manager`, `ibm_function`,
+  `ibm_cloud_logdna` and `ibm_cloud_atracker`. Rediscover routes via
+  `ibm_is_vpc_routing_table`, not `ibm_is_vpc_route`. Exclude actions, reports
+  and VPN connections requiring pre-shared keys.
+* [IONOS](docs/ionoscloud.md): remove Data Platform clusters and node pools,
+  and MongoDB users. Keep `mongo_cluster` for supported v1 clusters.
+* [Vault](docs/vault.md): AD, PKI and RabbitMQ backend selectors represent
+  mounts, not credential configuration. Reconcile each mount only once.
+  Regenerate AD roles and remove `generic_secret`, `cert_auth_backend_role`
+  and `okta_auth_backend_user`.
+* [GitLab](docs/gitlab.md) no longer exports CI variables or runner tokens.
+  [Keycloak](docs/keycloak.md) drops the OpenID script mapper. Remove
+  `okta_inline_hook`; older output could represent an event hook instead.
+  Remove RabbitMQ `users` and `shovels`, and Tencent Cloud `elasticsearch`
+  and `tcaplus`. MongoDB and MySQL imports no longer invent passwords.
+  Manage omitted credentials separately, using your secret manager.
+* [Grafana](docs/grafana.md) uses paginated search, UID-based addresses and
+  inline dashboard JSON. Compare dashboards by UID, not title or slug.
 * Keep credentials in the environment. Older plan files may contain plaintext
   tokens or passwords: rotate exposed credentials and securely retire obsolete
   copies. Keep new plans and state private too; resource data and filters can
@@ -73,7 +100,8 @@ edit a saved plan's version to force a migration.
 Use separate destinations for different accounts, regions and projects.
 If you used an earlier development build, do not reuse or edit its ownership
 manifest. GitHub, GitLab, Google (including beta), PAN-OS, Yandex, OpenStack,
-Tencent Cloud, Keycloak and Opsgenie now include the selected target in
+Tencent Cloud, Keycloak, Opsgenie, Grafana, IBM Cloud, Kafka, New Relic and
+Octopus Deploy now include explicit target information in
 ownership checks. Even an unchanged target needs a new `--path-output` and,
 for remote state, a fresh prefix. Compare the regenerated inventory against
 your backup before switching over.
@@ -91,7 +119,7 @@ affected directory, including hidden files, and remote state. From the
 original working directory, pass **all** original module paths, for example:
 
 ```sh
-terraformer recover generated/aws/vpc generated/aws/subnet
+terraformer recover generated/aws/vpc/ generated/aws/subnet/
 ```
 
 For bucket state, include `--bucket gs://YOUR_BUCKET` and preserve the
@@ -108,8 +136,9 @@ and audit logs. Reconcile local and remote state manually. An absent object
 or a retry alone is not proof that an earlier upload cannot complete.
 
 Direct imports retain verified provider-private data and resource identity in
-state, not in HCL or editable plans. Prefer direct import when those fields
-are required. OpenTofu 1.11.14 omits Terraform identity fields in `state pull`
+state, not in HCL or editable plans. Replay refuses to replace prior state
+containing these fields. Use direct import or a separate destination.
+OpenTofu 1.11.14 omits Terraform identity fields in `state pull`
 output; do not use that export to replace identity-bearing Terraform state.
 
 Plan export uses a separate `plan.json.lock` directory. After an interruption,
