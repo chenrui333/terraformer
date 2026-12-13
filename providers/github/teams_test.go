@@ -75,13 +75,14 @@ func TestTeamsInitResourcesPagination(t *testing.T) {
 			})
 			err := g.InitResources()
 			server.Close()
-			if tc.failPageTwo {
+			switch {
+			case tc.failPageTwo:
 				if err == nil || !strings.Contains(err.Error(), "list github teams for test-org") || !strings.Contains(err.Error(), "teams denied") {
 					t.Fatalf("expected second page permission error with organization context, got %v", err)
 				}
-			} else if err != nil {
+			case err != nil:
 				t.Fatal(err)
-			} else {
+			default:
 				assertGithubResources(t, g.Resources, want)
 			}
 			if parents != 2 || members != tc.wantChildren || repos != tc.wantChildren {
