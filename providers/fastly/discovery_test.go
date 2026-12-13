@@ -224,6 +224,32 @@ func TestFastlyPostConvertSafety(t *testing.T) {
 	}
 }
 
+func TestFastlyEmptyDictionary(t *testing.T) {
+	g := &ServiceV1Generator{}
+	g.addChild("svc", "dict", "service_dictionary_items", "dictionary_id")
+	r := &g.Resources[0]
+	r.InstanceState.Attributes["items.%"] = "0"
+	schema := cty.Object(map[string]cty.Type{
+		"service_id":    cty.String,
+		"dictionary_id": cty.String,
+		"manage_items":  cty.Bool,
+		"items":         cty.Map(cty.String),
+	})
+	if err := r.ParseTFstate(terraformutils.NewFlatmapParser(r.InstanceState.Attributes, nil, nil), schema); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	hcl, err := terraformutils.HclPrintResource(g.Resources, nil, "hcl", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`items\s*=\s*\{\}`).Match(hcl) {
+		t.Errorf("missing explicit empty dictionary in %s", hcl)
+	}
+}
+
 func TestFastlyLiteralContent(t *testing.T) {
 	g := &ServiceV1Generator{}
 	g.addChild("svc", "dict", "service_dictionary_items", "dictionary_id")

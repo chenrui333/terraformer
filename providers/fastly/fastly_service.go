@@ -61,6 +61,13 @@ func (s *FastlyService) PostConvertHook() error {
 			log.Printf("fastly: skipping %s: %s", r.InstanceInfo.Id, reason)
 			return true
 		}
+		// Flatmap conversion drops an empty map even when empty values
+		// inside the map are allowed. Never infer emptiness from a failed read.
+		if r.InstanceInfo.Type == "fastly_service_dictionary_items" && r.InstanceState.Attributes["items.%"] == "0" {
+			if _, present := r.Item["items"]; !present {
+				r.Item["items"] = map[string]interface{}{}
+			}
+		}
 		escapeTemplates(r.Item)
 		return false
 	})
@@ -98,7 +105,7 @@ func (s *FastlyService) skipReason(r terraformutils.Resource) string {
 			}
 		}
 	case "fastly_service_dictionary_items":
-		if attrs["items.%"] == "" {
+		if attrs["items.%"] == "" || r.Item == nil {
 			return "dictionary items unreadable"
 		}
 	case "fastly_service_dynamic_snippet_content":
