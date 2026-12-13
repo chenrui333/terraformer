@@ -4,8 +4,11 @@ package panos
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/zclconf/go-cty/cty"
 )
 
@@ -14,11 +17,33 @@ type PanosProvider struct { //nolint
 	vsys string
 }
 
+// The v1 resource types and scoped IDs cannot be refreshed by the v2 plugin.
+func checkProviderVersion() error {
+	const guidance = `set PaloAltoNetworks/panos to ">= 1.8.3, < 2.0.0" in required_providers and run terraform init in a clean directory`
+	version := strings.TrimPrefix(providerwrapper.GetProviderVersion("panos"), "~> ")
+	if version == "" {
+		return errors.New("panos: cannot determine installed provider version; " + guidance)
+	}
+
+	// Require the full stable release number, not a partial match or prerelease.
+	var minor, patch uint
+	if _, err := fmt.Sscanf(version, "1.%d.%d", &minor, &patch); err != nil ||
+		version != fmt.Sprintf("1.%d.%d", minor, patch) || minor < 8 || (minor == 8 && patch < 3) {
+		return fmt.Errorf("panos: unsupported provider version %q; %s", version, guidance)
+	}
+	return nil
+}
+
 func (p *PanosProvider) Init(args []string) error {
 	p.vsys = ""
 
 	if len(args) < 1 {
 		return errors.New("panos: vsys is required")
+	}
+
+	// Saved plans bypass device discovery but still emit a provider constraint.
+	if err := checkProviderVersion(); err != nil {
+		return err
 	}
 
 	p.vsys = args[0]

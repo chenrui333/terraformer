@@ -21,7 +21,7 @@ func (p *PanosService) Initialize() error {
 		return errors.New(p.GetName() + ": " + "vsys name not parsable")
 	}
 
-	c, err := Initialize()
+	c, err := connect()
 	if err != nil {
 		return err
 	}

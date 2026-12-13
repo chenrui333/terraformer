@@ -4,9 +4,19 @@ package panos
 
 import (
 	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/chenrui333/terraformer/terraformutils"
 )
 
 type panosUnsupportedResourcesFile struct {
@@ -36,6 +46,7 @@ func TestPanosProviderInitRequiresArgs(t *testing.T) {
 }
 
 func TestPanosProviderInitStoresArgs(t *testing.T) {
+	setPanosPlugin(t, "1.8.3")
 	var provider PanosProvider
 
 	if err := provider.Init([]string{"vsys1"}); err != nil {
@@ -43,6 +54,117 @@ func TestPanosProviderInitStoresArgs(t *testing.T) {
 	}
 	if provider.vsys != "vsys1" {
 		t.Fatalf("vsys = %q, want vsys1", provider.vsys)
+	}
+}
+
+func setPanosPlugin(t *testing.T, version string) {
+	t.Helper()
+	dataDir := t.TempDir()
+	t.Chdir(t.TempDir())
+	t.Setenv("TF_DATA_DIR", dataDir)
+	t.Setenv("HOME", dataDir)
+	t.Setenv("USERPROFILE", dataDir)
+	if version == "" {
+		return
+	}
+	dir := filepath.Join(dataDir, "providers", "registry.terraform.io", "paloaltonetworks", "panos", version, runtime.GOOS+"_"+runtime.GOARCH)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "terraform-provider-panos_v"+version), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPanosIncompatiblePlugin(t *testing.T) {
+	for _, version := range []string{"", "dev", "1.8", "1.8.2", "1.11.1-rc1", "2.0.15"} {
+		t.Run("version="+version, func(t *testing.T) {
+			setPanosPlugin(t, version)
+			t.Setenv("PANOS_HOSTNAME", "")
+			provider := PanosProvider{vsys: "old"}
+			_, discoveryErr := Initialize()
+			for stage, err := range map[string]error{
+				"discovery": discoveryErr,
+				"plan":      provider.Init([]string{"vsys2"}),
+			} {
+				if err == nil || !strings.Contains(err.Error(), "PaloAltoNetworks/panos") ||
+					!strings.Contains(err.Error(), ">= 1.8.3, < 2.0.0") || !strings.Contains(err.Error(), "terraform init") ||
+					!strings.Contains(err.Error(), version) {
+					t.Errorf("%s: expected actionable plugin error, got %v", stage, err)
+				}
+			}
+			if provider.vsys != "" {
+				t.Fatalf("failed init left vsys %q", provider.vsys)
+			}
+		})
+	}
+}
+
+func TestPanosV1AddressDiscovery(t *testing.T) {
+	for _, tc := range []struct {
+		model, scope, vsys, service string
+	}{
+		{"PA-VM", "vsys2", "vsys2", "firewall_objects"},
+		{"Panorama", "branch", "shared", "panorama_objects"},
+	} {
+		t.Run(tc.model, func(t *testing.T) {
+			setPanosPlugin(t, "1.11.1")
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.FormValue("type") {
+				case "op":
+					fmt.Fprintf(w, `<response status="success"><result><system><model>%s</model><sw-version>8.1.0</sw-version></system></result></response>`, tc.model)
+				case "config":
+					path := r.FormValue("xpath")
+					if strings.HasSuffix(path, "/vsys/entry/@name") {
+						fmt.Fprint(w, `<response status="success"><result><entry name="vsys2"/></result></response>`)
+						return
+					}
+					if !strings.Contains(path, tc.scope) || !strings.HasSuffix(path, "/address/entry/@name") {
+						t.Errorf("unexpected address lookup %q", path)
+					}
+					fmt.Fprint(w, `<response status="success"><result><entry name="Web-01"/></result></response>`)
+				default:
+					t.Errorf("unexpected PAN-OS request type %q", r.FormValue("type"))
+				}
+			}))
+			defer server.Close()
+			for _, key := range []string{"USERNAME", "PASSWORD", "TIMEOUT", "TARGET", "HEADERS", "VERIFY_CERTIFICATE", "LOGGING"} {
+				t.Setenv("PANOS_"+key, "")
+			}
+			t.Setenv("PANOS_HOSTNAME", "127.0.0.1")
+			t.Setenv("PANOS_PORT", strconv.Itoa(server.Listener.Addr().(*net.TCPAddr).Port))
+			t.Setenv("PANOS_PROTOCOL", "http")
+			t.Setenv("PANOS_API_KEY", "test")
+			client, err := Initialize()
+			if err != nil {
+				t.Fatal(err)
+			}
+			vsys, discovered, err := GetVsysList()
+			if err != nil || !slices.Equal(vsys, []string{tc.vsys}) {
+				t.Fatalf("GetVsysList = %v, %v; want %s", vsys, err, tc.vsys)
+			}
+			for mode, c := range map[string]interface{}{"explicit": client, "automatic": discovered} {
+				services := FilterCallableResources(c, []string{"firewall_objects", "panorama_objects"})
+				if !slices.Equal(services, []string{tc.service}) {
+					t.Fatalf("%s VSYS selected %v, want %s", mode, services, tc.service)
+				}
+			}
+
+			service := PanosService{client: client, vsys: tc.vsys}
+			var resources []terraformutils.Resource
+			if tc.model == "Panorama" {
+				resources = (&PanoramaObjectsGenerator{service}).createAddressObjectResources(tc.scope)
+			} else {
+				resources = (&FirewallObjectsGenerator{service}).createAddressObjectResources()
+			}
+			if len(resources) != 1 {
+				t.Fatalf("got %d addresses, want 1", len(resources))
+			}
+			r := resources[0]
+			if r.InstanceInfo.Type != "panos_address_object" || r.InstanceState.ID != tc.scope+":Web-01" {
+				t.Fatalf("unexpected v1 address: %s %q", r.InstanceInfo.Type, r.InstanceState.ID)
+			}
+		})
 	}
 }
 

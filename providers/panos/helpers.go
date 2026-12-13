@@ -14,6 +14,14 @@ import (
 )
 
 func Initialize() (interface{}, error) {
+	// The CLI connects to the device before it calls PanosProvider.Init.
+	if err := checkProviderVersion(); err != nil {
+		return nil, err
+	}
+	return connect()
+}
+
+func connect() (interface{}, error) {
 	return pango.Connect(pango.Client{
 		CheckEnvironment: true,
 	})
@@ -27,11 +35,11 @@ func GetVsysList() ([]string, interface{}, error) {
 
 	switch c := client.(type) {
 	case *pango.Panorama:
-		return []string{"shared"}, pango.Panorama{}, nil
+		return []string{"shared"}, c, nil
 	case *pango.Firewall:
 		var vsysList []string
 		vsysList, err = c.Vsys.GetList()
-		return vsysList, pango.Firewall{}, err
+		return vsysList, c, err
 	}
 
 	return []string{}, nil, fmt.Errorf("client type not supported")
@@ -41,13 +49,13 @@ func FilterCallableResources(t interface{}, resources []string) []string {
 	var filteredResources []string
 
 	switch t.(type) {
-	case pango.Panorama:
+	case *pango.Panorama:
 		for _, r := range resources {
 			if strings.HasPrefix(r, "panorama_") {
 				filteredResources = append(filteredResources, r)
 			}
 		}
-	case pango.Firewall:
+	case *pango.Firewall:
 		for _, r := range resources {
 			if strings.HasPrefix(r, "firewall_") {
 				filteredResources = append(filteredResources, r)
