@@ -90,7 +90,7 @@ func (p *ProviderWrapper) GetReadOnlyAttributes(resourceTypes map[string]struct{
 	r := p.GetSchema()
 
 	if r.Diagnostics.HasErrors() {
-		return nil, r.Diagnostics.Err()
+		return nil, importreport.ProviderFailure("provider schema", r.Diagnostics.Err())
 	}
 	readOnlyAttributes := make(map[string][]string, len(resourceTypes))
 	for name := range resourceTypes {
@@ -194,7 +194,7 @@ func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.I
 	}
 	schema := p.GetSchema()
 	if err := schema.Diagnostics.Err(); err != nil {
-		return nil, fmt.Errorf("get provider schema: %w", err)
+		return nil, importreport.ProviderFailure("provider schema", err)
 	}
 	resourceSchema, ok := schema.ResourceTypes[info.Type]
 	if !ok || resourceSchema.Block == nil {
@@ -450,10 +450,7 @@ func (p *ProviderWrapper) initProvider(overrides ...string) error {
 
 	p.Provider = raw.(*providerproto.GRPCProvider)
 
-	if err := p.configureProvider(); err != nil {
-		return importreport.ProviderFailure("provider configuration", err)
-	}
-	return nil
+	return p.configureProvider()
 }
 
 // Restart starts a replacement with child-only environment overrides (KEY=value).
@@ -482,7 +479,7 @@ func (p *ProviderWrapper) Restart(overrides ...string) error {
 func (p *ProviderWrapper) configureProvider() error {
 	p.schema = p.GetSchema()
 	if err := p.schema.Diagnostics.Err(); err != nil {
-		return fmt.Errorf("get provider schema: %w", err)
+		return importreport.ProviderFailure("provider schema", err)
 	}
 	config, err := p.schema.Provider.Block.CoerceValue(p.config)
 	if err != nil {
@@ -493,7 +490,7 @@ func (p *ProviderWrapper) configureProvider() error {
 		Config:           config,
 	})
 	if configureResp.Diagnostics.HasErrors() {
-		return configureResp.Diagnostics.Err()
+		return importreport.ProviderFailure("provider configuration", configureResp.Diagnostics.Err())
 	}
 	return nil
 }

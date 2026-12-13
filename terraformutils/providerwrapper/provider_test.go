@@ -109,7 +109,7 @@ func TestRefreshRequiresResourceSchema(t *testing.T) {
 		}, "example"},
 		{"schema error", providerproto.GetProviderSchemaResponse{
 			Diagnostics: providerproto.Diagnostics{{Severity: providerproto.DiagnosticError, Summary: "schema failed"}},
-		}, "schema failed"},
+		}, "provider schema failed (api; provider details withheld)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := ProviderWrapper{schema: &tc.schema}
@@ -132,7 +132,7 @@ func TestConfigureRejectsSchemaDiagnostics(t *testing.T) {
 		},
 		config: cty.StringVal("not an object"),
 	}
-	if err := wrapper.configureProvider(); err == nil || !strings.Contains(err.Error(), "schema failed") {
+	if err := wrapper.configureProvider(); err == nil || !strings.Contains(err.Error(), "provider schema failed") || !strings.Contains(err.Error(), "withheld") {
 		t.Fatalf("configuration masked schema error: %v", err)
 	}
 }
