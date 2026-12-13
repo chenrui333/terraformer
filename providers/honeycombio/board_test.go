@@ -135,7 +135,16 @@ func TestFlexibleBoardConnections(t *testing.T) {
 	for service, id := range map[string]string{"query": "Q", "query_annotation": "A", "slo": "S"} {
 		resources[service] = []terraformutils.Resource{terraformutils.NewResource(id, id, "honeycombio_"+service, "honeycombio", map[string]string{"id": id}, nil, nil)}
 	}
+	// The Boards API exposes the dataset for filtering, but the flexible
+	// panel schema only links to it through the saved query.
+	resources["query"][0].Item = map[string]interface{}{"dataset": "API Logs"}
+	resources["dataset"] = []terraformutils.Resource{
+		terraformutils.NewResource("api-logs", "api-logs", "honeycombio_dataset", "honeycombio", map[string]string{"name": "API Logs"}, nil, nil),
+	}
 	terraformutils.ConnectServices(resources, true, (HoneycombProvider{}).GetResourceConnections())
+	if got := resources["query"][0].Item["dataset"]; got != "${data.terraform_remote_state.dataset.outputs.honeycombio_dataset_tfer--api-logs_name}" {
+		t.Errorf("incorrect dataset reference on the board's saved query: %v", got)
+	}
 	for service, field := range map[string]interface{}{"query": query["query_id"], "query_annotation": query["query_annotation_id"], "slo": slo["slo_id"]} {
 		if field != "${data.terraform_remote_state."+service+".outputs.honeycombio_"+service+"_"+resources[service][0].ResourceName+"_id}" {
 			t.Errorf("incorrect %s panel reference: %v", service, field)
