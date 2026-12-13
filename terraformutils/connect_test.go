@@ -293,6 +293,15 @@ type MockedFlatmapParser struct {
 	attributesParsed map[string]interface{}
 }
 
+func TestOverrideDefinedStringMap(t *testing.T) {
+	type identifier string
+	values := map[string]identifier{"parent": "original"}
+	WalkAndOverride("parent", "original", "linked", values)
+	if values["parent"] != "linked" {
+		t.Fatalf("parent = %q", values["parent"])
+	}
+}
+
 func (p *MockedFlatmapParser) Parse(_ cty.Type) (map[string]interface{}, error) {
 	return p.attributesParsed, nil
 }

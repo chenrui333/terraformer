@@ -90,8 +90,15 @@ func walkAndOverride(path []string, links map[string]string, data interface{}) {
 		}
 		key := reflect.ValueOf(path[0]).Convert(m.Type().Key())
 		if field := m.MapIndex(key); field.IsValid() {
-			if link, ok := overrideField(path, links, field.Interface()); ok && reflect.TypeOf(link).AssignableTo(m.Type().Elem()) {
-				m.SetMapIndex(key, reflect.ValueOf(link))
+			if link, ok := overrideField(path, links, field.Interface()); ok {
+				elem := m.Type().Elem()
+				replacement := reflect.ValueOf(link)
+				if elem.Kind() == reflect.String {
+					replacement = replacement.Convert(elem)
+				}
+				if replacement.Type().AssignableTo(elem) {
+					m.SetMapIndex(key, replacement)
+				}
 			}
 		}
 	}
