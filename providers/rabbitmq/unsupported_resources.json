@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "resources": [
+    {
+      "resource": "rabbitmq_shovel",
+      "service_family": "shovels",
+      "reason": "Shovel URI credentials can be exported and multiple failover endpoints cannot round-trip.",
+      "evidence": "cyrilgdn/rabbitmq 1.10.1 ReadShovel copies only DestinationURI[0] and SourceURI[0] to required, non-sensitive fields. A name@vhost ID from the shovel status API cannot establish that the definition is credential-free and single-endpoint.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/cyrilgdn/terraform-provider-rabbitmq/blob/v1.10.1/rabbitmq/resource_shovel.go#L139-L210",
+        "https://github.com/cyrilgdn/terraform-provider-rabbitmq/blob/v1.10.1/rabbitmq/resource_shovel.go#L246-L294"
+      ]
+    },
+    {
+      "resource": "rabbitmq_user",
+      "service_family": "users",
+      "reason": "A username cannot recover the required password, and a password hash is not a supported alternative.",
+      "evidence": "cyrilgdn/rabbitmq 1.10.1 imports by username, but ReadUser sets only name and tags. The schema requires a sensitive password and has no password_hash argument.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/cyrilgdn/terraform-provider-rabbitmq/blob/v1.10.1/rabbitmq/resource_user.go#L18-L43",
+        "https://github.com/cyrilgdn/terraform-provider-rabbitmq/blob/v1.10.1/rabbitmq/resource_user.go#L71-L97"
+      ]
+    }
+  ]
+}
