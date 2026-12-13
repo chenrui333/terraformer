@@ -24,7 +24,6 @@ type ServiceGenerator interface {
 	GetProviderName() string
 	GetName() string
 	InitialCleanup()
-	PopulateIgnoreKeys(*providerwrapper.ProviderWrapper)
 	PostRefreshCleanup()
 }
 
@@ -267,17 +266,22 @@ func (s *Service) PostConvertHook() error {
 	return nil
 }
 
-func (s *Service) PopulateIgnoreKeys(providerWrapper *providerwrapper.ProviderWrapper) {
-	var resourcesTypes []string
-	for _, r := range s.Resources {
-		resourcesTypes = append(resourcesTypes, r.InstanceInfo.Type)
+// PopulateIgnoreKeys applies schema exclusions only to the retained inventory.
+func PopulateIgnoreKeys(resources []Resource, wrapper *providerwrapper.ProviderWrapper) error {
+	if len(resources) == 0 {
+		return nil
 	}
-	keys := IgnoreKeys(resourcesTypes, providerWrapper)
-	for k, v := range keys {
-		for i := range s.Resources {
-			if s.Resources[i].InstanceInfo.Type == k {
-				s.Resources[i].IgnoreKeys = append(s.Resources[i].IgnoreKeys, v...)
-			}
-		}
+	types := make(map[string]struct{})
+	for i := range resources {
+		types[resources[i].InstanceInfo.Type] = struct{}{}
 	}
+	keys, err := wrapper.GetReadOnlyAttributes(types)
+	if err != nil {
+		return err
+	}
+	for i := range resources {
+		r := &resources[i]
+		r.IgnoreKeys = append(r.IgnoreKeys, keys[r.InstanceInfo.Type]...)
+	}
+	return nil
 }

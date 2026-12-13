@@ -14,7 +14,6 @@ import (
 
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/kubernetesmanifest"
-	"github.com/chenrui333/terraformer/terraformutils/terraformerstring"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
@@ -84,27 +83,30 @@ func (p *ProviderWrapper) GetSchema() *providerproto.GetProviderSchemaResponse {
 	return p.schema
 }
 
-func (p *ProviderWrapper) GetReadOnlyAttributes(resourceTypes []string) (map[string][]string, error) {
+func (p *ProviderWrapper) GetReadOnlyAttributes(resourceTypes map[string]struct{}) (map[string][]string, error) {
 	r := p.GetSchema()
 
 	if r.Diagnostics.HasErrors() {
 		return nil, r.Diagnostics.Err()
 	}
-	readOnlyAttributes := map[string][]string{}
-	for resourceName, obj := range r.ResourceTypes {
-		if terraformerstring.ContainsString(resourceTypes, resourceName) {
-			readOnlyAttributes[resourceName] = append(readOnlyAttributes[resourceName], "^id$")
-			for k, v := range obj.Block.Attributes {
-				if !v.Optional && !v.Required {
-					if v.Type.IsListType() || v.Type.IsSetType() {
-						readOnlyAttributes[resourceName] = append(readOnlyAttributes[resourceName], "^"+k+"\\.(.*)")
-					} else {
-						readOnlyAttributes[resourceName] = append(readOnlyAttributes[resourceName], "^"+k+"$")
-					}
-				}
-			}
-			readOnlyAttributes[resourceName] = p.readObjBlocks(obj.Block.BlockTypes, readOnlyAttributes[resourceName], "-1")
+	readOnlyAttributes := make(map[string][]string, len(resourceTypes))
+	for name := range resourceTypes {
+		obj := r.ResourceTypes[name]
+		if obj.Block == nil {
+			return nil, fmt.Errorf("missing schema for %s", name)
 		}
+		keys := []string{"^id$"}
+		for k, v := range obj.Block.Attributes {
+			if v.Optional || v.Required {
+				continue
+			}
+			if v.Type.IsListType() || v.Type.IsSetType() {
+				keys = append(keys, "^"+k+"\\.(.*)")
+			} else {
+				keys = append(keys, "^"+k+"$")
+			}
+		}
+		readOnlyAttributes[name] = p.readObjBlocks(obj.Block.BlockTypes, keys, "-1")
 	}
 	return readOnlyAttributes, nil
 }

@@ -51,8 +51,8 @@ func TestImportFromPlanRejectsConflictingGCSOwnershipBeforeWrites(t *testing.T) 
 }
 
 func TestGCSPlanExportRejectsInvalidOwnership(t *testing.T) {
-	mapping := terraformutils.NewProvidersMapping(&gcp.GCPProvider{})
-	provider := mapping.AddServiceToProvider("gcs")
+	provider := &gcp.GCPProvider{}
+	mapping := terraformutils.NewProvidersMapping(provider)
 	args := []string{"global", "fixture"}
 	if err := provider.Init(args); err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func TestGCSPlanExportRejectsInvalidOwnership(t *testing.T) {
 	provider.GetService().SetResources([]terraformutils.Resource{
 		terraformutils.NewSimpleResource("demo", "demo", "google_storage_bucket_iam_policy", "google", nil),
 	})
-	mapping.ProcessResources(false)
+	mapping.AddService("gcs", provider.GetService())
 	options := ImportOptions{Plan: true, PathPattern: "{output}", PathOutput: t.TempDir()}
 	report := importreport.New()
 	err := importFromPlan(mapping, options, args, report, 0)

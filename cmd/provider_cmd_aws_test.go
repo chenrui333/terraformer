@@ -122,7 +122,7 @@ func TestAWSPlansReplayWithoutOverwriting(t *testing.T) {
 			}
 			for _, scope := range scopes {
 				mapping := terraformutils.NewProvidersMapping(newAWSProvider())
-				mapping.AddServiceToProvider(scope.options.Resources[0])
+				mapping.AddService(scope.options.Resources[0], &terraformutils.Service{})
 				if err := importFromPlan(mapping, scope.options, scope.args, importreport.New(), 0); err != nil {
 					t.Fatal(err)
 				}

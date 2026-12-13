@@ -140,17 +140,11 @@ func TestDiscoverySession(t *testing.T) {
 	p.GetService().SetArgs(map[string]interface{}{"custom": true})
 	mapping := terraformutils.NewProvidersMapping(p)
 	for _, name := range names {
-		child := mapping.AddServiceToProvider(name)
-		if child.GetService() != nil {
-			t.Fatal("service copied from base provider")
-		}
-		if err := child.Init([]string{"true"}); err != nil {
+		if err := p.InitService(name, true); err != nil {
 			t.Fatal(err)
 		}
-		if err := child.InitService(name, true); err != nil {
-			t.Fatal(err)
-		}
-		svc := child.GetService()
+		svc := p.GetService()
+		mapping.AddService(name, svc)
 		if svc.GetName() != name || svc.GetProviderName() != "kubernetes" || len(svc.GetArgs()) != 0 {
 			t.Fatalf("bad service selection: %s", name)
 		}
@@ -162,12 +156,15 @@ func TestDiscoverySession(t *testing.T) {
 			want = "apiVersion=v1,kind=ConfigMap,namespace=team,name=example"
 		}
 		assertResourceIDs(t, svc.GetResources(), []string{want})
-		if err := child.InitService(name, false); err != nil {
+		if err := p.InitService(name, false); err != nil {
 			t.Fatal(err)
 		}
-		if child.GetService() == svc || len(child.GetService().GetResources()) != 0 {
+		if p.GetService() == svc || len(p.GetService().GetResources()) != 0 {
 			t.Fatalf("%s reused mutable generator", name)
 		}
+	}
+	if got := mapping.GetResourcesByService(); len(got) != len(names) || len(got["configmaps"]) != 1 {
+		t.Fatal("service reselection discarded discovered resources")
 	}
 	if opens != 1 || wrapper.reads != 1 || wrapper.kills != 1 || discoveryCalls.Load() != 3 || objectCalls.Load() != 3 {
 		t.Fatalf("opens=%d reads=%d kills=%d discovery requests=%d lists=%d", opens, wrapper.reads, wrapper.kills, discoveryCalls.Load(), objectCalls.Load())
@@ -192,13 +189,11 @@ func TestExplicitServicesShareDiscoveryFailure(t *testing.T) {
 	defer server.Close()
 	useTestCluster(t, server.URL)
 	p := &KubernetesProvider{}
-	mapping := terraformutils.NewProvidersMapping(p)
+	if err := p.Init(nil); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"configmaps", "secrets"} {
-		child := mapping.AddServiceToProvider(name)
-		if err := child.Init(nil); err != nil {
-			t.Fatal(err)
-		}
-		if err := child.InitService(name, false); err == nil || !strings.Contains(err.Error(), "kubernetes API discovery") {
+		if err := p.InitService(name, false); err == nil || !strings.Contains(err.Error(), "kubernetes API discovery") {
 			t.Fatalf("selection error = %v, want discovery failure", err)
 		}
 	}
@@ -227,8 +222,7 @@ func TestDiscoveryWrapperFailure(t *testing.T) {
 			if _, err := p.SupportedServiceNames(); err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("list error = %v, want %q", err, want)
 			}
-			child := p.NewServiceProvider()
-			if err := child.InitService("configmaps", false); err == nil || !strings.Contains(err.Error(), want) {
+			if err := p.InitService("configmaps", false); err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("selection error = %v, want %q", err, want)
 			}
 			if requests.Load() != 3 || wrapper.kills != 1 || wrapper.reads != reads {

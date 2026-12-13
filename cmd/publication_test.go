@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -36,6 +37,35 @@ func savedFile(t *testing.T, path string) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+func BenchmarkReplayPublication(b *testing.B) {
+	provider := &outputTestProvider{testProvider{name: "sample"}}
+	dir := b.TempDir()
+	rows := make([]terraformutils.Resource, 100)
+	for i := range rows {
+		id := strconv.Itoa(i)
+		rows[i] = replayResource(id, "item_"+id, "sample_record")
+	}
+	plan := &ImportPlan{
+		Provider:         "sample",
+		Options:          ImportOptions{Resources: []string{"svc"}, PathPattern: DefaultPathPattern, PathOutput: dir, State: "local", Output: "hcl"},
+		ImportedResource: map[string][]terraformutils.Resource{"svc": rows},
+	}
+	if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
+		b.Fatal(err)
+	}
+	path := filepath.Join(dir, "plan.json")
+	b.ReportAllocs()
+	for b.Loop() {
+		loaded, err := LoadPlanfile(path)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if err := ImportFromPlan(provider, loaded); err != nil {
+			b.Fatal(err)
+		}
+	}
 }
 
 func TestReplayRefusesEmptyReplacement(t *testing.T) {
@@ -212,17 +242,15 @@ func TestPublicationDistinguishesRemovedAndMissingServices(t *testing.T) {
 		options.Plan = export
 		options.Resources = []string{"configmaps", "configmapdata"}
 		mapping := terraformutils.NewProvidersMapping(p)
-		mapping.AddServiceToProvider("configmaps").(*overlappingServicesProvider).Service = &terraformutils.Service{
+		mapping.AddService("configmaps", &terraformutils.Service{
 			Resources: []terraformutils.Resource{replayResource("1", "one", "sample_config_map")},
-		}
-		mapping.ProcessResources(false)
+		})
 		if err := importFromPlan(mapping, options, nil, importreport.New(), 0); err == nil {
 			t.Fatal("missing discovery result treated as post-processing")
 		}
-		mapping.AddServiceToProvider("configmapdata").(*overlappingServicesProvider).Service = &terraformutils.Service{
+		mapping.AddService("configmapdata", &terraformutils.Service{
 			Resources: []terraformutils.Resource{replayResource("1", "one", "sample_config_map_data")},
-		}
-		mapping.ProcessResources(true)
+		})
 		if err := importFromPlan(mapping, options, nil, importreport.New(), 0); err != nil {
 			t.Fatalf("post-processed selection: %v", err)
 		}
@@ -247,7 +275,7 @@ func TestIncompleteImportDoesNotPublish(t *testing.T) {
 	for _, status := range []importreport.Status{importreport.StatusFailed, importreport.StatusPanic, importreport.StatusSkipped} {
 		provider, plan, dir := replayFixture(t)
 		mapping := terraformutils.NewProvidersMapping(provider)
-		mapping.AddServiceToProvider("svc")
+		mapping.AddService("svc", &terraformutils.Service{})
 		report := importreport.New()
 		report.Add(importreport.ResourceEvent{Service: "svc", Status: status, Category: importreport.CategoryAuth})
 		if err := importFromPlan(mapping, plan.Options, nil, report, 0); err == nil {
@@ -276,10 +304,9 @@ func TestIncompletePartialConversionPreservesOutputAndPlan(t *testing.T) {
 		}
 		before := savedFile(t, path)
 		mapping := terraformutils.NewProvidersMapping(provider)
-		mapping.AddServiceToProvider("svc").(*outputTestProvider).Service = &terraformutils.Service{
+		mapping.AddService("svc", &terraformutils.Service{
 			Resources: []terraformutils.Resource{replayResource("2", "two", "sample_record")},
-		}
-		mapping.ProcessResources(false)
+		})
 		report := importreport.New()
 		report.Add(importreport.ResourceEvent{Service: "svc", ResourceID: "sample_record.one", Status: importreport.StatusFailed, Category: importreport.CategoryConvert})
 		if err := importFromPlan(mapping, options, nil, report, 0); err == nil {
@@ -314,7 +341,7 @@ func TestReplayLeavesUnmanagedStateIntact(t *testing.T) {
 func TestIncompleteEventWindowDoesNotPoisonNextImport(t *testing.T) {
 	provider, plan, dir := replayFixture(t)
 	mapping := terraformutils.NewProvidersMapping(provider)
-	mapping.AddServiceToProvider("svc")
+	mapping.AddService("svc", &terraformutils.Service{})
 	report := importreport.New()
 	report.Add(importreport.ResourceEvent{Service: "svc", Status: importreport.StatusFailed})
 	start := report.EventCount()

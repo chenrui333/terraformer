@@ -1,237 +1,140 @@
-//nolint:staticcheck // lint triage: legacy provider/API/security baseline is tracked in #175.
+// SPDX-License-Identifier: Apache-2.0
+
 package terraformutils
 
 import (
-	"log"
-	"math/rand"
-	"reflect"
-	"time"
+	"maps"
+	"slices"
 
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 )
 
+// ProvidersMapping owns the selected generators for one initialized scope.
+// Each generator owns its slice. Pointers from refreshBatch become invalid
+// when retain compacts the slice or a cleanup hook replaces it.
 type ProvidersMapping struct {
-	baseProvider       ProviderGenerator
-	Resources          map[*Resource]bool
-	Services           map[string]bool
-	Providers          map[ProviderGenerator]bool
-	providerToService  map[ProviderGenerator]string
-	serviceToProvider  map[string]ProviderGenerator
-	resourceToProvider map[*Resource]ProviderGenerator
+	baseProvider ProviderGenerator
+	services     map[string]ServiceGenerator
 }
 
-func NewProvidersMapping(baseProvider ProviderGenerator) *ProvidersMapping {
-	providersMapping := &ProvidersMapping{
-		baseProvider:       baseProvider,
-		Resources:          map[*Resource]bool{},
-		Services:           map[string]bool{},
-		Providers:          map[ProviderGenerator]bool{},
-		providerToService:  map[ProviderGenerator]string{},
-		serviceToProvider:  map[string]ProviderGenerator{},
-		resourceToProvider: map[*Resource]ProviderGenerator{},
+func NewProvidersMapping(base ProviderGenerator) *ProvidersMapping {
+	return &ProvidersMapping{baseProvider: base, services: make(map[string]ServiceGenerator)}
+}
+
+func (p *ProvidersMapping) GetBaseProvider() ProviderGenerator { return p.baseProvider }
+
+func (p *ProvidersMapping) GetServices() []string { return slices.Sorted(maps.Keys(p.services)) }
+
+func (p *ProvidersMapping) HasService(name string) bool {
+	_, found := p.services[name]
+	return found
+}
+
+func (p *ProvidersMapping) AddService(name string, service ServiceGenerator) {
+	p.services[name] = service
+}
+
+func (p *ProvidersMapping) refreshBatch() ([]*Resource, map[*Resource]string) {
+	count := 0
+	for _, service := range p.services {
+		count += len(service.GetResources())
 	}
-
-	return providersMapping
-}
-
-func deepCopyProvider(provider ProviderGenerator) ProviderGenerator {
-	// Dynamic providers may share discovery across services, but must return
-	// a new provider with independent selection and resource state.
-	if factory, ok := provider.(interface{ NewServiceProvider() ProviderGenerator }); ok {
-		return factory.NewServiceProvider()
-	}
-	return reflect.New(reflect.ValueOf(provider).Elem().Type()).Interface().(ProviderGenerator)
-}
-
-func (p *ProvidersMapping) GetBaseProvider() ProviderGenerator {
-	return p.baseProvider
-}
-
-func (p *ProvidersMapping) AddServiceToProvider(service string) ProviderGenerator {
-	newProvider := deepCopyProvider(p.baseProvider)
-	p.Providers[newProvider] = true
-	p.Services[service] = true
-	p.providerToService[newProvider] = service
-	p.serviceToProvider[service] = newProvider
-
-	return newProvider
-}
-
-func (p *ProvidersMapping) GetServices() []string {
-	services := make([]string, 0, len(p.Services))
-	for service := range p.Services {
-		services = append(services, service)
-	}
-
-	return services
-}
-
-func (p *ProvidersMapping) RemoveServices(services []string) {
-	for _, service := range services {
-		delete(p.Services, service)
-
-		matchingProvider := p.serviceToProvider[service]
-		delete(p.Providers, matchingProvider)
-		delete(p.providerToService, matchingProvider)
-		delete(p.serviceToProvider, service)
-	}
-}
-
-func (p *ProvidersMapping) ShuffleResources() []*Resource {
-	resources := []*Resource{}
-	for resource := range p.Resources {
-		resources = append(resources, resource)
-	}
-	rand.Seed(time.Now().UnixNano())
-	rand.Shuffle(len(resources), func(i, j int) { resources[i], resources[j] = resources[j], resources[i] })
-
-	return resources
-}
-
-func (p *ProvidersMapping) ProcessResources(isCleanup bool) {
-	initialResources := p.resourceToProvider
-	if isCleanup && len(initialResources) > 0 {
-		p.Resources = map[*Resource]bool{}
-		p.resourceToProvider = map[*Resource]ProviderGenerator{}
-		for provider := range p.Providers {
-			resources := provider.GetService().GetResources()
-			log.Printf("Filtered number of resources for service %s: %d", p.providerToService[provider], len(provider.GetService().GetResources()))
-			for i := range resources {
-				resource := resources[i]
-				p.Resources[&resource] = true
-				p.resourceToProvider[&resource] = provider
+	rows := make([]*Resource, 0, count)
+	owners := make(map[*Resource]string, count)
+	// Interleave services deterministically so a large discovery cannot
+	// monopolize the workers ahead of every smaller service.
+	active := p.GetServices()
+	for i := 0; len(active) != 0; i++ {
+		next := active[:0]
+		for _, name := range active {
+			resources := p.services[name].GetResources()
+			if i < len(resources) {
+				rows = append(rows, &resources[i])
+				owners[&resources[i]] = name
+				if i+1 < len(resources) {
+					next = append(next, name)
+				}
 			}
 		}
-	} else if !isCleanup {
-		for provider := range p.Providers {
-			resources := provider.GetService().GetResources()
-			log.Printf("Number of resources for service %s: %d", p.providerToService[provider], len(provider.GetService().GetResources()))
-			for i := range resources {
-				resource := resources[i]
-				p.Resources[&resource] = true
-				p.resourceToProvider[&resource] = provider
+		active = next
+	}
+	return rows, owners
+}
+
+// Retain discovery order rather than letting worker scheduling choose the
+// first match when services reference one another.
+func (p *ProvidersMapping) retain(keep map[*Resource]bool) {
+	for _, service := range p.services {
+		rows := service.GetResources()
+		n := 0
+		for i := range rows {
+			if keep[&rows[i]] {
+				if n != i {
+					rows[n] = rows[i]
+				}
+				n++
 			}
 		}
-	}
-}
-
-func (p *ProvidersMapping) MatchProvider(resource *Resource) ProviderGenerator {
-	return p.resourceToProvider[resource]
-}
-
-func (p *ProvidersMapping) GetServiceForResource(resource *Resource) string {
-	provider := p.resourceToProvider[resource]
-	if provider == nil {
-		return ""
-	}
-	return p.providerToService[provider]
-}
-
-func (p *ProvidersMapping) SetResources(resourceToKeep []*Resource) {
-	p.Resources = map[*Resource]bool{}
-	resourcesGroupsByProviders := map[ProviderGenerator][]Resource{}
-	for i := range resourceToKeep {
-		resource := resourceToKeep[i]
-		provider := p.resourceToProvider[resource]
-		if resourcesGroupsByProviders[provider] == nil {
-			resourcesGroupsByProviders[provider] = []Resource{}
-		}
-		resourcesGroupsByProviders[provider] = append(resourcesGroupsByProviders[provider], *resource)
-		p.Resources[resource] = true
-	}
-
-	for provider := range p.Providers {
-		provider.GetService().SetResources(resourcesGroupsByProviders[provider])
+		clear(rows[n:])
+		service.SetResources(rows[:n])
 	}
 }
 
 func (p *ProvidersMapping) GetResourcesByService() map[string][]Resource {
-	mapping := map[string][]Resource{}
-	for service := range p.Services {
-		mapping[service] = []Resource{}
+	result := make(map[string][]Resource, len(p.services))
+	for name, service := range p.services {
+		// Post-processors may compact or reorder their input in place.
+		result[name] = slices.Clone(service.GetResources())
 	}
-
-	for resource := range p.Resources {
-		provider := p.resourceToProvider[resource]
-		service := p.providerToService[provider]
-		mapping[service] = append(mapping[service], *resource)
-	}
-
-	return mapping
+	return result
 }
 
-func (p *ProvidersMapping) ConvertTFStates(providerWrapper *providerwrapper.ProviderWrapper, report *importreport.Report) {
-	if len(p.Resources) == 0 {
-		return
-	}
-	pass := newConversion(providerWrapper.GetSchema())
-	for resource := range p.Resources {
-		err := pass.convert(resource)
-		if err != nil {
-			log.Printf("failed to convert resources %s because of error %s", resource.InstanceInfo.Id, err)
-			service := p.providerToService[p.resourceToProvider[resource]]
-			report.Add(importreport.ResourceEvent{
-				Service:      service,
-				ResourceType: resource.InstanceInfo.Type,
-				ResourceID:   resource.InstanceInfo.Id,
-				Status:       importreport.StatusFailed,
-				Category:     importreport.CategoryConvert,
-				Error:        err.Error(),
-			})
-		}
-	}
-
-	resourcesGroupsByProviders := map[ProviderGenerator][]Resource{}
-	for resource := range p.Resources {
-		provider := p.resourceToProvider[resource]
-		if resourcesGroupsByProviders[provider] == nil {
-			resourcesGroupsByProviders[provider] = []Resource{}
-		}
-		resourcesGroupsByProviders[provider] = append(resourcesGroupsByProviders[provider], *resource)
-	}
-
-	for provider := range p.Providers {
-		provider.GetService().SetResources(resourcesGroupsByProviders[provider])
-	}
-}
-
-func (p *ProvidersMapping) ConvertTypedStates(providerWrapper *providerwrapper.ProviderWrapper, report *importreport.Report) {
+func (p *ProvidersMapping) convert(wrapper *providerwrapper.ProviderWrapper, report *importreport.Report, typed bool) {
 	var pass *conversion
-	for resource := range p.Resources {
-		if resource.InstanceState.HasCurrentTypedAttributes() {
-			continue
-		}
-		if pass == nil {
-			pass = newConversion(providerWrapper.GetSchema())
-		}
-		err := pass.encode(resource)
-		if err != nil {
-			log.Printf("failed to convert typed state for resource %s because of error %s", resource.InstanceInfo.Id, err)
-			service := p.providerToService[p.resourceToProvider[resource]]
-			report.Add(importreport.ResourceEvent{
-				Service:      service,
-				ResourceType: resource.InstanceInfo.Type,
-				ResourceID:   resource.InstanceInfo.Id,
-				Status:       importreport.StatusFailed,
-				Category:     importreport.CategoryConvert,
-				Error:        err.Error(),
-			})
+	for _, name := range p.GetServices() {
+		rows := p.services[name].GetResources()
+		for i := range rows {
+			r := &rows[i]
+			if typed && r.InstanceState.HasCurrentTypedAttributes() {
+				continue
+			}
+			if pass == nil {
+				pass = newConversion(wrapper.GetSchema())
+			}
+			var err error
+			if typed {
+				err = pass.encode(r)
+			} else {
+				err = pass.convert(r)
+			}
+			if err != nil {
+				report.Add(importreport.ResourceEvent{
+					Service: name, ResourceType: r.InstanceInfo.Type, ResourceID: r.InstanceInfo.Id,
+					Status: importreport.StatusFailed, Category: importreport.CategoryConvert, Error: err.Error(),
+				})
+			}
 		}
 	}
+}
+
+func (p *ProvidersMapping) ConvertTFStates(wrapper *providerwrapper.ProviderWrapper, report *importreport.Report) {
+	p.convert(wrapper, report, false)
+}
+
+func (p *ProvidersMapping) ConvertTypedStates(wrapper *providerwrapper.ProviderWrapper, report *importreport.Report) {
+	p.convert(wrapper, report, true)
 }
 
 func (p *ProvidersMapping) CleanupProviders(report *importreport.Report) {
-	for provider := range p.Providers {
-		provider.GetService().PostRefreshCleanup()
-		if err := provider.GetService().PostConvertHook(); err != nil {
+	for _, name := range p.GetServices() {
+		service := p.services[name]
+		service.PostRefreshCleanup()
+		if err := service.PostConvertHook(); err != nil {
 			report.Add(importreport.ResourceEvent{
-				Service:  p.providerToService[provider],
-				Status:   importreport.StatusFailed,
-				Category: importreport.CategoryConvert,
-				Error:    "post-convert hook: " + err.Error(),
+				Service: name, Status: importreport.StatusFailed, Category: importreport.CategoryConvert,
+				Error: "post-convert hook: " + err.Error(),
 			})
 		}
 	}
-	p.ProcessResources(true)
 }

@@ -12,11 +12,8 @@ type ProviderGenerator interface {
 	GetName() string
 	GetService() ServiceGenerator
 	GetConfig() cty.Value
-	GetBasicConfig() cty.Value
 	GetSupportedService() map[string]ServiceGenerator
-	GenerateFiles()
 	GetProviderData(arg ...string) map[string]interface{}
-	GenerateOutputPath() error
 	GetResourceConnections() map[string]map[string][]string
 }
 
@@ -49,18 +46,6 @@ func (p *Provider) GetConfig() cty.Value {
 }
 
 func (p *Provider) GetName() string {
-	panic("implement me")
-}
-
-func (p *Provider) InitService(_ string) error {
-	panic("implement me")
-}
-
-func (p *Provider) GenerateOutputPath() error {
-	panic("implement me")
-}
-
-func (p *Provider) GenerateFiles() {
 	panic("implement me")
 }
 
