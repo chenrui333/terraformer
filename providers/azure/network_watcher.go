@@ -4,7 +4,9 @@ package azure
 
 import (
 	"context"
+	"strings"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork/v9"
 )
 
@@ -80,10 +82,60 @@ func (az *NetworkWatcherGenerator) appendPacketCaptures(parent *armnetwork.Watch
 			return err
 		}
 		for _, item := range page.Value {
-			az.AppendSimpleResource(*item.ID, *item.Name, "azurerm_network_packet_capture")
+			if kind := packetCaptureType(item.Properties); kind != "" && az.selectedWatcherType(strings.TrimPrefix(kind, "azurerm_")) {
+				az.AppendSimpleResource(*item.ID, *item.ID, kind)
+			}
 		}
 	}
 	return nil
+}
+
+func packetCaptureType(props *armnetwork.PacketCaptureResultProperties) string {
+	// Both AzureRM readers dereference all three limits. Neither models
+	// continuous captures, nor does either accept VMSS instance IDs.
+	if props == nil || props.Target == nil || !validCaptureStorage(props.StorageLocation) ||
+		props.BytesToCapturePerPacket == nil || props.TotalBytesPerSession == nil || props.TimeLimitInSeconds == nil ||
+		*props.TimeLimitInSeconds < 1 || *props.TimeLimitInSeconds > 18000 ||
+		(props.ContinuousCapture != nil && *props.ContinuousCapture) ||
+		(props.ProvisioningState != nil && *props.ProvisioningState != armnetwork.ProvisioningStateSucceeded) {
+		return ""
+	}
+	target, err := arm.ParseResourceID(*props.Target)
+	if err != nil {
+		return ""
+	}
+	switch strings.ToLower(target.ResourceType.String()) {
+	case "microsoft.compute/virtualmachines":
+		if props.TargetType == nil || *props.TargetType == armnetwork.PacketCaptureTargetTypeAzureVM {
+			return "azurerm_virtual_machine_packet_capture"
+		}
+	case "microsoft.compute/virtualmachinescalesets":
+		if props.TargetType == nil || *props.TargetType == armnetwork.PacketCaptureTargetTypeAzureVMSS {
+			return "azurerm_virtual_machine_scale_set_packet_capture"
+		}
+	}
+	return ""
+}
+
+func validCaptureStorage(location *armnetwork.PacketCaptureStorageLocation) bool {
+	if location == nil {
+		return false
+	}
+	// AzureRM cannot reconstruct a destination from localPath or the
+	// computed storagePath. Validate both fields if both are configured.
+	hasFile := location.FilePath != nil && *location.FilePath != ""
+	if hasFile && !strings.HasSuffix(*location.FilePath, ".cap") {
+		return false
+	}
+	if location.StorageID == nil || *location.StorageID == "" {
+		return hasFile
+	}
+	id, err := arm.ParseResourceID(*location.StorageID)
+	return err == nil && strings.EqualFold(id.ResourceType.String(), "Microsoft.Storage/storageAccounts")
+}
+
+func (az *NetworkWatcherGenerator) selectedWatcherType(kind string) bool {
+	return az.selectedType(kind, "network_watcher", "network_watcher_flow_log", "virtual_machine_packet_capture", "virtual_machine_scale_set_packet_capture")
 }
 
 func (az *NetworkWatcherGenerator) InitResources() error {
@@ -92,18 +144,22 @@ func (az *NetworkWatcherGenerator) InitResources() error {
 		return err
 	}
 	for _, resource := range resources {
-		az.appendResource(resource)
+		if az.selectedWatcherType("network_watcher") {
+			az.appendResource(resource)
+		}
 		resourceGroupID, err := ParseAzureResourceID(*resource.ID)
 		if err != nil {
 			return err
 		}
-		err = az.appendFlowLogs(resource, resourceGroupID)
-		if err != nil {
-			return err
+		if az.selectedWatcherType("network_watcher_flow_log") {
+			if err := az.appendFlowLogs(resource, resourceGroupID); err != nil {
+				return err
+			}
 		}
-		err = az.appendPacketCaptures(resource, resourceGroupID)
-		if err != nil {
-			return err
+		if az.selectedWatcherType("virtual_machine_packet_capture") || az.selectedWatcherType("virtual_machine_scale_set_packet_capture") {
+			if err := az.appendPacketCaptures(resource, resourceGroupID); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
