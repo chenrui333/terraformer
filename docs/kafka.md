@@ -49,6 +49,12 @@ OAuthBearer imports use KAFKA_SASL_TOKEN_URL with KAFKA_SASL_USERNAME, KAFKA_SAS
 
 Terraformer intentionally does not write generated HCL containing SASL passwords, TLS private keys, AWS access keys, AWS secret keys, AWS session tokens, OAuth tokens, or SCRAM passwords.
 
+The AWS container credentials URI and authorization token file are environment-only
+for discovery and refresh; supply them again for Terraform. Saved plans retain
+broker addresses, public certificates and OAuth endpoint settings. Keep private
+keys out of certificate bundles and credentials out of URLs. Review these settings
+before using generated configuration with your credentials.
+
 Kafka ACL import IDs are pipe-delimited to match the upstream Mongey/kafka provider. ACL tuple fields containing literal `|` characters are skipped because the upstream importer does not provide an escaping mechanism for those values.
 
 List of supported Kafka services:

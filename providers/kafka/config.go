@@ -20,6 +20,7 @@ import (
 	"github.com/aws/aws-msk-iam-sasl-signer-go/signer"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/credentials/endpointcreds"
+	"github.com/chenrui333/terraformer/providers/kafka/planconfig"
 	"github.com/xdg-go/scram"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
@@ -38,8 +39,8 @@ type Config struct {
 	SASLMechanism                          string
 	SASLUsername                           string
 	SASLAWSRegion                          string
-	SASLAWSContainerAuthorizationTokenFile string
-	SASLAWSContainerCredentialsFullURI     string
+	SASLAWSContainerAuthorizationTokenFile string `json:"-"`
+	SASLAWSContainerCredentialsFullURI     string `json:"-"`
 	SASLAWSRoleARN                         string
 	SASLAWSExternalID                      string
 	SASLAWSProfile                         string
@@ -98,25 +99,23 @@ func EncodeConfig(config Config) string {
 }
 
 func (c Config) MarshalJSON() ([]byte, error) {
-	return json.Marshal(map[string]interface{}{
-		"BootstrapServers":                       c.BootstrapServers,
-		"KafkaVersion":                           c.KafkaVersion,
-		"TLSEnabled":                             c.TLSEnabled,
-		"SkipTLSVerify":                          c.SkipTLSVerify,
-		"SASLMechanism":                          c.SASLMechanism,
-		"SASLUsername":                           c.SASLUsername,
-		"SASLAWSRegion":                          c.SASLAWSRegion,
-		"SASLAWSContainerAuthorizationTokenFile": c.SASLAWSContainerAuthorizationTokenFile,
-		"SASLAWSContainerCredentialsFullURI":     c.SASLAWSContainerCredentialsFullURI,
-		"SASLAWSRoleARN":                         c.SASLAWSRoleARN,
-		"SASLAWSExternalID":                      c.SASLAWSExternalID,
-		"SASLAWSProfile":                         c.SASLAWSProfile,
-		"SASLAWSSharedConfigFiles":               c.SASLAWSSharedConfigFiles,
-		"SASLTokenURL":                           c.SASLTokenURL,
-		"SASLOAuthScopes":                        c.SASLOAuthScopes,
-		"CACert":                                 c.CACert,
-		"ClientCert":                             c.ClientCert,
-		"Timeout":                                c.Timeout,
+	return json.Marshal(planconfig.Config{
+		BootstrapServers:         c.BootstrapServers,
+		KafkaVersion:             c.KafkaVersion,
+		TLSEnabled:               c.TLSEnabled,
+		SkipTLSVerify:            c.SkipTLSVerify,
+		SASLMechanism:            c.SASLMechanism,
+		SASLUsername:             c.SASLUsername,
+		SASLAWSRegion:            c.SASLAWSRegion,
+		SASLAWSRoleARN:           c.SASLAWSRoleARN,
+		SASLAWSExternalID:        c.SASLAWSExternalID,
+		SASLAWSProfile:           c.SASLAWSProfile,
+		SASLAWSSharedConfigFiles: c.SASLAWSSharedConfigFiles,
+		SASLTokenURL:             c.SASLTokenURL,
+		SASLOAuthScopes:          c.SASLOAuthScopes,
+		CACert:                   c.CACert,
+		ClientCert:               c.ClientCert,
+		Timeout:                  c.Timeout,
 	})
 }
 

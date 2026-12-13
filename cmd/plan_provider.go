@@ -55,7 +55,7 @@ func (plan *ImportPlan) initProvider(factories map[string]func() terraformutils.
 			return nil, err
 		}
 	}
-	if err := provider.Init(args); err != nil {
+	if err := initSavedProvider(provider, args); err != nil {
 		return nil, err
 	}
 	return provider, nil
