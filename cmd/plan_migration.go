@@ -15,6 +15,7 @@ import (
 // and a renamed group can still contain obsolete types or typed filters.
 func (plan *ImportPlan) checkSelectors() error {
 	var service, resource func(string) error
+	var filterAlias string
 	switch plan.Provider {
 	case "aws":
 		service, resource = checkAWSPlanService, checkAWSPlanResource
@@ -24,6 +25,20 @@ func (plan *ImportPlan) checkSelectors() error {
 		service, resource = migration.CheckService, migration.CheckService
 	case "octopusdeploy":
 		service, resource = checkOctopusService, checkOctopusService
+	case "honeycombio", "logzio":
+		// Legacy names still select the new resources in discovery filters.
+		// Only a stored resource of the retired type needs migration.
+		filterAlias = "honeycombio_board"
+		replacement := "honeycombio_flexible_board"
+		if plan.Provider == "logzio" {
+			filterAlias, replacement = "logzio_alert", "logzio_alert_v2"
+		}
+		resource = func(name string) error {
+			if name == filterAlias {
+				return fmt.Errorf("%s was retired; regenerate the plan in a new directory for %s and reconcile state instead of renaming the old type", name, replacement)
+			}
+			return nil
+		}
 	case "fastly":
 		// service_v1 is still a valid CLI group, but not a resource type.
 		resource = func(name string) error {
@@ -71,6 +86,9 @@ func (plan *ImportPlan) checkSelectors() error {
 			continue
 		}
 		for _, filter := range filters {
+			if filterAlias != "" && filter.ServiceName == filterAlias {
+				continue
+			}
 			if err := resource(filter.ServiceName); err != nil {
 				return err
 			}
