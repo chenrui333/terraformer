@@ -51,7 +51,7 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
-        ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && inputs.release_tag || github.ref }}
+        ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
     - name: Install Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
@@ -59,6 +59,8 @@ jobs:
         cache: true
         cache-dependency-path: go.sum
     - name: Run provider dependency preflight
+      env:
+        GOFLAGS: -p=2
       run: MODE=full bash .github/scripts/provider-dependency-preflight.sh
 
   source-scan:
@@ -76,7 +78,7 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
-        ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && inputs.release_tag || github.ref }}
+        ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
     - name: Install Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
@@ -95,7 +97,10 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
-        ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && inputs.release_tag || github.ref }}
+        ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+    - name: Test release asset verification
+      if: github.event_name == 'pull_request'
+      run: bash .github/scripts/test-release-assets.sh
     - name: GoReleaser Check
       shell: bash
       env:
@@ -155,20 +160,21 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
-        ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && inputs.release_tag || github.ref }}
+        ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
     - name: Install Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: go.mod
         cache: true
         cache-dependency-path: go.sum
-    - name: Build provider binaries
+    - name: Build target binaries
       env:
         RELEASE_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && inputs.release_tag || github.ref_name }}
         TERRAFORMER_BUILD_GOOS: ${{ matrix.goos }}
         TERRAFORMER_BUILD_GOARCH: ${{ matrix.goarch }}
         TERRAFORMER_BUILD_OUTPUT_DIR: .goreleaser-extra/provider-binaries
         CGO_ENABLED: "0"
+        GOFLAGS: -p=2
       run: |
         case "$RELEASE_REF" in
           v*) version="${RELEASE_REF#v}" ;;
@@ -177,76 +183,30 @@ jobs:
         esac
         commit="$(git rev-parse HEAD)"
         export TERRAFORMER_LDFLAGS="-s -w -X github.com/chenrui333/terraformer/version.Version=${version} -X github.com/chenrui333/terraformer/version.GitCommit=${commit}"
+
+        # Warm this target's Go cache once. Keep go run itself native to the runner.
+        if [[ "$TERRAFORMER_BUILD_GOOS" != windows ]]; then
+          mkdir -p .goreleaser-extra/all-binaries
+          GOOS="$TERRAFORMER_BUILD_GOOS" GOARCH="$TERRAFORMER_BUILD_GOARCH" \
+            go build -ldflags "$TERRAFORMER_LDFLAGS" \
+            -o ".goreleaser-extra/all-binaries/terraformer-all-${TERRAFORMER_BUILD_GOOS}-${TERRAFORMER_BUILD_GOARCH}" .
+          (cd .goreleaser-extra/all-binaries && sha256sum terraformer-* > SHA256SUMS)
+        fi
         go run build/multi-build/main.go
+        (cd "$TERRAFORMER_BUILD_OUTPUT_DIR" && sha256sum terraformer-* > SHA256SUMS)
     - name: Upload provider binaries
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: provider-binaries-${{ matrix.goos }}-${{ matrix.goarch }}
-        path: .goreleaser-extra/provider-binaries/terraformer-*
+        path: .goreleaser-extra/provider-binaries/
         if-no-files-found: error
         retention-days: 1
-
-  all-binaries:
-    name: All-In-One Binary (${{ matrix.goos }}/${{ matrix.goarch }})
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    needs:
-    - provider-preflight
-    - source-scan
-    - goreleaser-check
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-        - goos: linux
-          goarch: amd64
-        - goos: linux
-          goarch: arm64
-        - goos: darwin
-          goarch: amd64
-        - goos: darwin
-          goarch: arm64
-
-    steps:
-    - name: Free runner disk space
-      if: runner.os == 'Linux'
-      run: |
-        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
-        df -h
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      with:
-        fetch-depth: 0
-        ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && inputs.release_tag || github.ref }}
-    - name: Install Go
-      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-      with:
-        go-version-file: go.mod
-        cache: true
-        cache-dependency-path: go.sum
-    - name: Build all-in-one binary
-      env:
-        RELEASE_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && inputs.release_tag || github.ref_name }}
-        GOOS: ${{ matrix.goos }}
-        GOARCH: ${{ matrix.goarch }}
-        CGO_ENABLED: "0"
-      run: |
-        case "$RELEASE_REF" in
-          v*) version="${RELEASE_REF#v}" ;;
-          [0-9]*) version="$RELEASE_REF" ;;
-          *) version="snapshot-${GITHUB_SHA::8}" ;;
-        esac
-        commit="$(git rev-parse HEAD)"
-        mkdir -p .goreleaser-extra/all-binaries
-        go build \
-          -ldflags "-s -w -X github.com/chenrui333/terraformer/version.Version=${version} -X github.com/chenrui333/terraformer/version.GitCommit=${commit}" \
-          -o ".goreleaser-extra/all-binaries/terraformer-all-${GOOS}-${GOARCH}" \
-          .
     - name: Upload all-in-one binary
+      if: matrix.goos != 'windows'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: all-binaries-${{ matrix.goos }}-${{ matrix.goarch }}
-        path: .goreleaser-extra/all-binaries/terraformer-all-*
+        path: .goreleaser-extra/all-binaries/
         if-no-files-found: error
         retention-days: 1
 
@@ -258,7 +218,6 @@ jobs:
     - source-scan
     - goreleaser-check
     - provider-binaries
-    - all-binaries
     runs-on: ubuntu-latest
     timeout-minutes: 240
 
@@ -271,23 +230,57 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
-        ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && inputs.release_tag || github.ref }}
+        ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+    # Recovery can target a tag predating the workflow's artifact format.
+    # Only the verifier comes from the workflow; provider names come from the tag.
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+      with:
+        ref: ${{ github.sha }}
+        path: .goreleaser-extra/workflow
+        sparse-checkout: .github/scripts
+        persist-credentials: false
     - name: Download provider binaries
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         pattern: provider-binaries-*
         path: .goreleaser-extra/provider-binaries
-        merge-multiple: true
+        merge-multiple: false
     - name: Download all-in-one binaries
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         pattern: all-binaries-*
         path: .goreleaser-extra/all-binaries
-        merge-multiple: true
+        merge-multiple: false
     - name: Verify release assets
-      run: MODE=snapshot bash .github/scripts/release-prebuilt-assets.sh
+      run: MODE=snapshot bash "$VERIFIER_ROOT/.github/scripts/release-prebuilt-assets.sh"
       env:
+        VERIFIER_ROOT: ${{ inputs.release_tag != '' && '.goreleaser-extra/workflow' || '.' }}
         RELEASE_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && inputs.release_tag || github.ref_name }}
+    - name: Compare binary sizes with the latest release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        cd .goreleaser-extra/release-assets
+        wc -c terraformer-* | awk '$2 != "total" {print $2 "\t" $1}' > ../sizes.tsv
+        if gh release view --json assets,tagName > "$RUNNER_TEMP/latest.json"; then
+          jq -r '.assets[] | [.name,.size] | @tsv' "$RUNNER_TEMP/latest.json" > "$RUNNER_TEMP/latest.tsv"
+          {
+            printf '### Binary growth vs %s (>2%% and >1 MiB)\n\n' "$(jq -r .tagName "$RUNNER_TEMP/latest.json")"
+            awk 'NR==FNR {old[$1]=$2; next}
+              old[$1] > 0 && $2-old[$1] > 1048576 && $2 > old[$1]*1.02 {
+                printf "- `%s`: +%d bytes (+%.1f%%)\n", $1, $2-old[$1], ($2/old[$1]-1)*100
+              }' "$RUNNER_TEMP/latest.tsv" ../sizes.tsv
+          } >> "$GITHUB_STEP_SUMMARY"
+        else
+          echo "::warning::Latest release comparison unavailable; see size artifact"
+        fi
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: release-binary-sizes
+        path: .goreleaser-extra/sizes.tsv
+        if-no-files-found: error
 
   release:
     name: Release
@@ -307,22 +300,32 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
-        ref: ${{ inputs.release_tag || github.ref }}
+        ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+    # Recovery can target a tag predating the workflow's artifact format.
+    # Only the verifier comes from the workflow; provider names come from the tag.
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+      with:
+        ref: ${{ github.sha }}
+        path: .goreleaser-extra/workflow
+        sparse-checkout: .github/scripts
+        persist-credentials: false
     - name: Download provider binaries
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         pattern: provider-binaries-*
         path: .goreleaser-extra/provider-binaries
-        merge-multiple: true
+        merge-multiple: false
     - name: Download all-in-one binaries
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         pattern: all-binaries-*
         path: .goreleaser-extra/all-binaries
-        merge-multiple: true
+        merge-multiple: false
     - name: Publish release
-      run: MODE=release bash .github/scripts/release-prebuilt-assets.sh
+      run: MODE=release bash "$VERIFIER_ROOT/.github/scripts/release-prebuilt-assets.sh"
       env:
+        VERIFIER_ROOT: ${{ inputs.release_tag != '' && '.goreleaser-extra/workflow' || '.' }}
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         RELEASE_REF: ${{ inputs.release_tag || github.ref_name }}

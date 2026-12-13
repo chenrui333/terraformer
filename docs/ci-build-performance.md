@@ -238,20 +238,34 @@ must explain in the job summary why focused or full mode was selected.
 
 ## Release Performance Notes
 
-The release path has separate bottlenecks from PR validation:
+In [v0.13.20 run 49003717328](https://github.com/chenrui333/terraformer/actions/runs/49003717328),
+the four separate all-in-one build steps took 943–1,157 seconds each (4,090
+runner-seconds in parallel). The six provider build steps took 958–1,364
+seconds each. Provider preflight took 3,010 seconds, including 1,631 seconds
+for the non-fixture build. The [same revision's push preflight](https://github.com/chenrui333/terraformer/actions/runs/48998215724)
+without the release `-p=1` cap spent 983 seconds on that build. These are
+baselines, not predicted wall-clock savings.
 
-- Provider-specific release binaries are built from isolated temporary
-  workspaces rather than by mutating tracked source files.
-- Provider build logs include structured timing around provider enumeration,
-  temporary workspace setup, per-provider builds, and cleanup.
-- `.github/scripts/release-prebuilt-assets.sh` emits release asset timing and
-  a GitHub Step Summary for staging, count verification, size accounting,
-  checksum generation, and publish preparation.
-- Staged release assets should fail closed on artifact traversal or staging
-  errors. Do not weaken that behavior while optimizing copies or hardlinks.
-- Revisit release optimization only after a real post-instrumentation snapshot
-  or tag release. Artifact movement, checksum generation, and GitHub release
-  upload can dominate release wall time independently of Go compile time.
+The release workflow keeps the preflight, source scan and GoReleaser gates.
+Six target jobs now each use one Go cache: Linux and Darwin build the default
+`all` first, then link singles; Windows builds singles only. Go can build two
+packages at once in preflight and the target jobs, but each target runs just
+one binary build at a time. The scanner still uses `-p=1`. Track the slowest
+target and total runner time separately from snapshot and draft upload time.
+
+Each artifact includes a producer `SHA256SUMS`. Both the read-only snapshot
+and draft jobs download unmerged artifacts. The verifier checks the exact
+per-artifact filenames for `cmd/provider_cmd_*.go` (excluding `_test.go`) on
+Linux, Darwin and Windows (`.exe`), each for amd64 and arm64, plus four `all`
+binaries. Only the binaries and their combined, independently recomputed and
+matched SHA-256 manifest go into the draft. Recovery uses the workflow's
+verifier with the **tag's** command inventory. Run `bash .github/scripts/test-release-assets.sh`
+from the repository root to exercise the checks without building or publishing.
+
+Snapshot runs retain the `release-binary-sizes` TSV artifact (name, bytes)
+and report increases greater than both 2% and 1 MiB against the latest
+published release. Investigate unexpected growth; the size comparison is
+advisory, not a substitute for the blocking matrix and checksum checks.
 
 ## Change Guidelines
 
