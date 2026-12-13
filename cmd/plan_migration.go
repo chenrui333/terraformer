@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package cmd
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/chenrui333/terraformer/providers/datadog/migration"
+	"github.com/chenrui333/terraformer/terraformutils"
+)
+
+// Check the saved selections, not just the service keys: plans are editable,
+// and a renamed group can still contain obsolete types or typed filters.
+func (plan *ImportPlan) checkSelectors() error {
+	var service, resource func(string) error
+	switch plan.Provider {
+	case "aws":
+		service, resource = checkAWSPlanService, checkAWSPlanResource
+	case "datadog":
+		service, resource = migration.CheckService, migration.CheckService
+	case "octopusdeploy":
+		service, resource = checkOctopusService, checkOctopusService
+	case "fastly":
+		// service_v1 is still a valid CLI group, but not a resource type.
+		resource = func(name string) error {
+			if strings.HasSuffix(name, "_v1") {
+				return fmt.Errorf("obsolete Fastly resource %q; regenerate the plan with the current Fastly provider", name)
+			}
+			return nil
+		}
+	default:
+		return nil
+	}
+	if service != nil {
+		for _, name := range plan.Options.Resources {
+			if err := service(name); err != nil {
+				return err
+			}
+		}
+	}
+	for name, rows := range plan.ImportedResource {
+		if service != nil {
+			if err := service(name); err != nil {
+				return err
+			}
+		}
+		for i := range rows {
+			if info := rows[i].InstanceInfo; info != nil {
+				if err := resource(info.Type); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	for i, raw := range plan.Options.Filter {
+		filters, err := terraformutils.ParseFilter(raw)
+		if err != nil {
+			// Even a redacted filter can include user-supplied keys.
+			if cause, ok := errors.AsType[*terraformutils.FilterParseError](err); ok {
+				return fmt.Errorf("invalid %s plan filter at index %d: %w; regenerate the plan", plan.Provider, i, cause)
+			}
+			return fmt.Errorf("invalid %s plan filter at index %d; regenerate the plan", plan.Provider, i)
+		}
+		// FastlyService expands the service_v1=ID shorthand to both VCL
+		// and Compute. Type= selectors still name actual Terraform types.
+		if plan.Provider == "fastly" && strings.HasPrefix(strings.TrimPrefix(raw, "fastly_"), "service_v1=") {
+			continue
+		}
+		for _, filter := range filters {
+			if err := resource(filter.ServiceName); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func checkOctopusService(name string) error {
+	switch strings.TrimPrefix(name, "octopusdeploy_") {
+	case "accounts", "certificates", "feeds", "account", "certificate", "feed":
+		return fmt.Errorf("the Octopus Deploy provider no longer supports %q; regenerate the plan without it", name)
+	}
+	return nil
+}
+
+func checkAWSPlanResource(name string) error {
+	name = strings.TrimPrefix(name, "aws_")
+	family, _, _ := strings.Cut(name, "_")
+	switch {
+	case strings.HasPrefix(name, "media_store_"):
+		family = "media_store"
+	case family == "wafregional":
+		family = "waf_regional"
+	}
+	return checkAWSPlanService(family)
+}
+
+func checkAWSPlanService(service string) error {
+	switch service {
+	case "appmesh", "media_store", "opsworks", "pinpoint", "qldb", "waf", "waf_regional":
+		return fmt.Errorf("AWS shut down %q; regenerate the plan without that service or use the original Terraformer build for offline recovery", service)
+	}
+	return nil
+}

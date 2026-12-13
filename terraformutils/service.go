@@ -165,9 +165,16 @@ func invalidFilter(rawFilter, reason string) error {
 	return NewFilterParseError(rawFilter, reason)
 }
 
-// NewFilterParseError reports a rejected filter while redacting user-supplied values.
+// FilterParseError is the syntax error without any filter text. Callers with
+// their own location information can wrap this cause instead of the input.
+type FilterParseError struct{ reason string }
+
+func (e *FilterParseError) Error() string { return e.reason }
+
+// NewFilterParseError reports a rejected filter while redacting user-supplied
+// values. The reason must describe the syntax without including user input.
 func NewFilterParseError(rawFilter, reason string) error {
-	return fmt.Errorf("invalid filter %q: %s", filterForError(rawFilter), reason)
+	return fmt.Errorf("invalid filter %q: %w", filterForError(rawFilter), &FilterParseError{reason})
 }
 
 func filterForError(rawFilter string) string {

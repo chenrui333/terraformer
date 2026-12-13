@@ -75,7 +75,7 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 				return err
 			}
 			service = plan.Provider
-			provider, err := initPlanProvider(plan.Provider, plan.Args, providerGenerators())
+			provider, err := plan.initProvider(providerGenerators())
 			if err != nil {
 				return err
 			}
@@ -90,7 +90,7 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 				}
 			}
 
-			if err := ImportFromPlan(provider, plan); err != nil {
+			if err := publishPlan(provider, plan); err != nil {
 				return err
 			}
 			for name := range plan.ImportedResource {
@@ -109,104 +109,77 @@ func LoadPlanfile(path string) (*ImportPlan, error) {
 		return nil, err
 	}
 	defer f.Close()
+	return decodePlan(f)
+}
 
+func decodePlan(input io.Reader) (*ImportPlan, error) {
+	// JSON null decoded directly into a string becomes "", which can select
+	// a different provider variant or fall back to environment credentials.
 	plan := &ImportPlan{}
-	dec := json.NewDecoder(f)
+	wire := struct {
+		*ImportPlan
+		Args []*string
+	}{ImportPlan: plan}
+	dec := json.NewDecoder(input)
 	dec.UseNumber()
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(plan); err != nil {
+	if err := dec.Decode(&wire); err != nil {
 		return nil, err
 	}
-
-	if err := dec.Decode(new(json.RawMessage)); err != io.EOF {
+	if _, err := dec.Token(); err != io.EOF {
 		return nil, fmt.Errorf("unexpected content after the plan; regenerate the plan")
 	}
-	if err := validateDatadogPlan(plan); err != nil {
+	if err := plan.checkCompatibility(); err != nil {
 		return nil, err
 	}
-	if err := plan.checkProviderSource(); err != nil {
-		return nil, err
-	}
-
-	// Older plans need recovery guidance before the generic version check.
-	switch plan.Provider {
-	case "metal", "alicloud":
-		return nil, fmt.Errorf("the %q provider was removed; use the exact Terraformer build that created this plan (version %q)", plan.Provider, plan.Version)
-	case "aws":
-		for _, service := range plan.Options.Resources {
-			if err := checkAWSPlanService(service); err != nil {
-				return nil, err
+	if wire.Args != nil {
+		plan.Args = make([]string, len(wire.Args))
+		for i, arg := range wire.Args {
+			if arg == nil {
+				return nil, fmt.Errorf("invalid plan argument at index %d; regenerate the plan", i)
 			}
-		}
-		for service := range plan.ImportedResource {
-			if err := checkAWSPlanService(service); err != nil {
-				return nil, err
-			}
+			plan.Args[i] = *arg
 		}
 	}
-
-	if plan.Version != terraformerVersion.Version {
-		return nil, fmt.Errorf("planfile version did not match. expected: %s, actual: %s", terraformerVersion.Version, plan.Version)
-	}
-
 	return plan, nil
 }
 
-func (plan *ImportPlan) checkProviderSource() error {
-	// A version like "dev" does not identify the publisher used at discovery.
+func (plan *ImportPlan) checkCompatibility() error {
+	// Older plans need recovery guidance before the generic version check.
 	switch plan.Provider {
 	case "metal", "alicloud":
-		return nil // The removal diagnostic below supersedes a publisher mismatch.
-	case "octopusdeploy":
-		for _, service := range plan.Options.Resources {
-			if err := checkOctopusService(service); err != nil {
-				return err
-			}
-		}
-		for service := range plan.ImportedResource {
-			if err := checkOctopusService(service); err != nil {
-				return err
-			}
-		}
-	case "fastly":
-		for _, resources := range plan.ImportedResource {
-			for _, r := range resources {
-				if r.InstanceInfo != nil && strings.HasSuffix(r.InstanceInfo.Type, "_v1") {
-					return fmt.Errorf("obsolete Fastly resource %q; regenerate the plan with the current Fastly provider", r.InstanceInfo.Type)
-				}
-			}
-		}
+		return fmt.Errorf("the %q provider was removed; use the exact Terraformer build that created this plan (version %q)", plan.Provider, plan.Version)
 	}
+	if err := plan.checkSelectors(); err != nil {
+		return err
+	}
+	// A version like "dev" does not identify the publisher used at discovery.
 	requiresSource := plan.Provider == "octopusdeploy" || plan.Provider == "xenorchestra"
 	want := terraformutils.ProviderSource(plan.Provider)
 	if (requiresSource || plan.ProviderSource != "") && !strings.EqualFold(plan.ProviderSource, want) {
 		return fmt.Errorf("missing or incompatible plan provider source for %q; initialize %s and regenerate the plan", plan.Provider, want)
 	}
-	return nil
-}
-
-func checkOctopusService(service string) error {
-	switch service {
-	case "accounts", "certificates", "feeds":
-		return fmt.Errorf("the Octopus Deploy service %q was removed; regenerate the plan without it", service)
-	}
-	return nil
-}
-
-func checkAWSPlanService(service string) error {
-	switch service {
-	case "appmesh", "media_store", "opsworks", "pinpoint", "qldb", "waf", "waf_regional":
-		return fmt.Errorf("AWS shut down %q; regenerate the plan without that service or use the original Terraformer build for offline recovery", service)
+	if plan.Version != terraformerVersion.Version {
+		return fmt.Errorf("planfile version did not match. expected: %s, actual: %s; use the original Terraformer build or regenerate the plan", terraformerVersion.Version, plan.Version)
 	}
 	return nil
 }
 
 func ExportPlanFile(plan *ImportPlan, path, filename string) (result error) {
+	// Stamp fresh discoveries only. Re-exporting a saved plan must not
+	// silently upgrade its version or migrate its provider publisher.
+	if plan.Version == "" {
+		plan.Version = terraformerVersion.Version
+		if plan.ProviderSource == "" {
+			plan.ProviderSource = terraformutils.ProviderSource(plan.Provider)
+		}
+	}
+	if err := plan.checkCompatibility(); err != nil {
+		return err
+	}
 	if err := plan.validateResources(); err != nil {
 		return err
 	}
-	plan.Version = terraformerVersion.Version
-	plan.ProviderSource = terraformutils.ProviderSource(plan.Provider)
 
 	planfilePath := filepath.Join(path, filename)
 	log.Println("Saving planfile to", planfilePath)
@@ -233,6 +206,9 @@ func ExportPlanFile(plan *ImportPlan, path, filename string) (result error) {
 			return fmt.Errorf("refusing to replace non-regular plan %s", planfilePath)
 		}
 		old, err := LoadPlanfile(planfilePath)
+		if err == nil {
+			err = old.validateResources()
+		}
 		if err != nil {
 			return fmt.Errorf("refusing to replace unrecognized plan %s: %w", planfilePath, err)
 		}
