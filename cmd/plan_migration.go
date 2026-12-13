@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/providers/datadog/migration"
+	ionosmigration "github.com/chenrui333/terraformer/providers/ionoscloud/migration"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -25,6 +26,8 @@ func (plan *ImportPlan) checkSelectors() error {
 		service, resource = migration.CheckService, migration.CheckService
 	case "octopusdeploy":
 		service, resource = checkOctopusService, checkOctopusService
+	case "ionoscloud":
+		service, resource = ionosmigration.CheckService, ionosmigration.CheckService
 	case "honeycombio", "logzio":
 		// Legacy names still select the new resources in discovery filters.
 		// Only a stored resource of the retired type needs migration.

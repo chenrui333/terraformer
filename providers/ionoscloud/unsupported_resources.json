@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "resources": [
+    {
+      "resource": "ionoscloud_mongo_cluster_v2",
+      "service_family": "mongodb",
+      "reason": "Import cannot reconstruct the initial database user's password for a MongoDB v2 cluster.",
+      "evidence": "IONOS Cloud provider 6.7.44 requires credentials.password. The API never returns it; the provider preserves any existing password from state or plan, leaving it null after import by location and cluster ID.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/ionos-cloud/terraform-provider-ionoscloud/blob/v6.7.44/internal/framework/services/mongov2/resource_mongo_cluster_v2.go#L161-L179",
+        "https://github.com/ionos-cloud/terraform-provider-ionoscloud/blob/v6.7.44/internal/framework/services/mongov2/resource_mongo_cluster_v2.go#L980-L989"
+      ]
+    },
+    {
+      "resource": "ionoscloud_mongo_user",
+      "service_family": "mongodb",
+      "reason": "Import cannot recover the required MongoDB user password.",
+      "evidence": "IONOS Cloud provider 6.7.44 marks password as required and sensitive. Import and refresh look up the user by cluster ID and username, but SetUserMongoData restores only the username, generated ID and roles, not the password.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/ionos-cloud/terraform-provider-ionoscloud/blob/v6.7.44/ionoscloud/resource_dbaas_mongodb_user.go#L44-L49",
+        "https://github.com/ionos-cloud/terraform-provider-ionoscloud/blob/v6.7.44/services/dbaas/users.go#L144-L176"
+      ]
+    }
+  ]
+}
