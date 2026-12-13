@@ -4,6 +4,7 @@ package azure
 
 import (
 	"context"
+	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/sql/armsql"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -50,16 +51,10 @@ func (g *DatabasesGenerator) createSQLServerResources(servers []*armsql.Server) 
 	var resources []terraformutils.Resource
 
 	for _, server := range servers {
-		resources = append(resources, terraformutils.NewResource(
-			*server.ID,
-			*server.Name,
-			"azurerm_mssql_server",
-			g.ProviderName,
-			map[string]string{},
-			[]string{},
-			map[string]interface{}{
-				"administrator_login_password": "",
-			}))
+		// AzureRM reads the Entra administrator inline. Do not synthesize a
+		// password: SQL authentication credentials are write-only.
+		resources = append(resources, terraformutils.NewSimpleResource(
+			*server.ID, *server.Name, "azurerm_mssql_server", g.ProviderName, nil))
 	}
 
 	return resources, nil
@@ -87,6 +82,9 @@ func (g *DatabasesGenerator) createSQLDatabaseResources(servers []*armsql.Server
 				return nil, err
 			}
 			for _, database := range page.Value {
+				if strings.EqualFold(*database.Name, "master") {
+					continue
+				}
 				resources = append(resources, terraformutils.NewSimpleResource(
 					*database.ID,
 					*database.Name+"-"+*server.Name,
@@ -155,10 +153,13 @@ func (g *DatabasesGenerator) createSQLVirtualNetworkRuleResources(servers []*arm
 				return nil, err
 			}
 			for _, rule := range page.Value {
+				if rule.Properties != nil && rule.Properties.State != nil && *rule.Properties.State != armsql.VirtualNetworkRuleStateReady {
+					continue
+				}
 				resources = append(resources, terraformutils.NewSimpleResource(
 					*rule.ID,
-					*rule.Name,
-					"azurerm_sql_virtual_network_rule",
+					*server.Name+"_"+*rule.Name,
+					"azurerm_mssql_virtual_network_rule",
 					g.ProviderName,
 					[]string{}))
 			}
@@ -189,12 +190,14 @@ func (g *DatabasesGenerator) createSQLElasticPoolResources(servers []*armsql.Ser
 				return nil, err
 			}
 			for _, pool := range page.Value {
-				resources = append(resources, terraformutils.NewSimpleResource(
-					*pool.ID,
-					*pool.Name,
-					"azurerm_sql_elasticpool",
-					g.ProviderName,
-					[]string{}))
+				if pool.Properties != nil && pool.Properties.State != nil && *pool.Properties.State != armsql.ElasticPoolStateReady {
+					continue
+				}
+				resource := terraformutils.NewSimpleResource(
+					*pool.ID, *server.Name+"_"+*pool.Name, "azurerm_mssql_elasticpool", g.ProviderName, nil)
+				// AzureRM reads both sizes, but configuration must pick one.
+				resource.IgnoreKeys = []string{"^max_size_gb$"}
+				resources = append(resources, resource)
 			}
 		}
 	}
@@ -223,44 +226,15 @@ func (g *DatabasesGenerator) createSQLFailoverResources(servers []*armsql.Server
 				return nil, err
 			}
 			for _, failoverGroup := range page.Value {
+				// Both partners list the group; AzureRM requires the primary server ID.
+				props := failoverGroup.Properties
+				if props == nil || props.ReplicationRole == nil || *props.ReplicationRole != armsql.FailoverGroupReplicationRolePrimary {
+					continue
+				}
 				resources = append(resources, terraformutils.NewSimpleResource(
 					*failoverGroup.ID,
 					*failoverGroup.Name,
-					"azurerm_sql_failover_group",
-					g.ProviderName,
-					[]string{}))
-			}
-		}
-	}
-	return resources, nil
-}
-
-func (g *DatabasesGenerator) createSQLADAdministratorResources(servers []*armsql.Server) ([]terraformutils.Resource, error) {
-	var resources []terraformutils.Resource
-	ctx := context.Background()
-	subscriptionID, _, credential, clientOptions := g.getClientArgs()
-
-	client, err := armsql.NewServerAzureADAdministratorsClient(subscriptionID, credential, clientOptions)
-	if err != nil {
-		return nil, err
-	}
-
-	for _, server := range servers {
-		id, err := ParseAzureResourceID(*server.ID)
-		if err != nil {
-			return nil, err
-		}
-		pager := client.NewListByServerPager(id.ResourceGroup, *server.Name, nil)
-		for pager.More() {
-			page, err := pager.NextPage(ctx)
-			if err != nil {
-				return nil, err
-			}
-			for _, administrator := range page.Value {
-				resources = append(resources, terraformutils.NewSimpleResource(
-					*administrator.ID,
-					*administrator.Name,
-					"azurerm_sql_active_directory_administrator",
+					"azurerm_mssql_failover_group",
 					g.ProviderName,
 					[]string{}))
 			}
@@ -275,18 +249,26 @@ func (g *DatabasesGenerator) InitResources() error {
 		return err
 	}
 
-	sqlFunctions := []func([]*armsql.Server) ([]terraformutils.Resource, error){
-		g.createSQLServerResources,
-		g.createSQLDatabaseResources,
-		g.createSQLADAdministratorResources,
-		g.createSQLElasticPoolResources,
-		g.createSQLFailoverResources,
-		g.createSQLFirewallRuleResources,
-		g.createSQLVirtualNetworkRuleResources,
+	loaders := [...]struct {
+		kind string
+		load func([]*armsql.Server) ([]terraformutils.Resource, error)
+	}{
+		{"mssql_server", g.createSQLServerResources},
+		{"mssql_database", g.createSQLDatabaseResources},
+		{"mssql_elasticpool", g.createSQLElasticPoolResources},
+		{"mssql_failover_group", g.createSQLFailoverResources},
+		{"mssql_firewall_rule", g.createSQLFirewallRuleResources},
+		{"mssql_virtual_network_rule", g.createSQLVirtualNetworkRuleResources},
 	}
-
-	for _, f := range sqlFunctions {
-		resources, err := f(sqlServers)
+	var family [len(loaders)]string
+	for i, loader := range loaders {
+		family[i] = loader.kind
+	}
+	for _, loader := range loaders {
+		if !g.selectedType(loader.kind, family[:]...) {
+			continue
+		}
+		resources, err := loader.load(sqlServers)
 		if err != nil {
 			return err
 		}

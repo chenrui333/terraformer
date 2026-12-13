@@ -24,11 +24,17 @@ func (sqlDiscoveryTransport) Do(req *http.Request) (*http.Response, error) {
 	case "/subscriptions/sub/providers/Microsoft.Sql/servers", "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Sql/servers":
 		body = `{"value":[{"id":"` + sqlServerID + `","name":"example"}]}`
 	case sqlServerID + "/databases":
-		body = `{"value":[{"id":"` + sqlServerID + `/databases/orders","name":"orders"}]}`
+		body = `{"value":[{"name":"master"},{"id":"` + sqlServerID + `/databases/orders","name":"orders"}]}`
+	case sqlServerID + "/elasticPools":
+		body = `{"value":[{"id":"` + sqlServerID + `/elasticPools/team","name":"team","properties":{"state":"Ready"}},{"properties":{"state":"Creating"}}]}`
+	case sqlServerID + "/failoverGroups":
+		body = `{"value":[{"id":"` + sqlServerID + `/failoverGroups/dr","name":"dr","properties":{"replicationRole":"Primary"}},{"properties":{"replicationRole":"Secondary"}}]}`
+	case sqlServerID + "/virtualNetworkRules":
+		body = `{"value":[{"id":"` + sqlServerID + `/virtualNetworkRules/allow","name":"allow","properties":{"state":"Ready"}},{"properties":{"state":"Deleting"}}]}`
+	case sqlServerID + "/firewallRules":
+		body = `{"value":[{"id":"` + sqlServerID + `/firewallRules/office","name":"office"}]}`
 	default:
-		if !strings.HasPrefix(req.URL.Path, sqlServerID+"/") {
-			return nil, fmt.Errorf("unexpected database discovery: %s", req.URL.Path)
-		}
+		return nil, fmt.Errorf("unexpected database discovery: %s", req.URL.Path)
 	}
 	return &http.Response{
 		Request: req, StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
@@ -54,9 +60,25 @@ func TestDatabaseDiscoversOnlyAzureSQL(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := provider.Service.GetResources()
-		if len(got) != 2 || got[0].InstanceInfo.Type != "azurerm_mssql_server" || got[0].InstanceState.ID != sqlServerID ||
-			got[1].InstanceInfo.Type != "azurerm_mssql_database" || got[1].InstanceState.ID != sqlServerID+"/databases/orders" {
-			t.Fatalf("group %q: expected the SQL server and its database, got %+v", group, got)
+		want := map[string]string{
+			"azurerm_mssql_server":               sqlServerID,
+			"azurerm_mssql_database":             sqlServerID + "/databases/orders",
+			"azurerm_mssql_elasticpool":          sqlServerID + "/elasticPools/team",
+			"azurerm_mssql_failover_group":       sqlServerID + "/failoverGroups/dr",
+			"azurerm_mssql_firewall_rule":        sqlServerID + "/firewallRules/office",
+			"azurerm_mssql_virtual_network_rule": sqlServerID + "/virtualNetworkRules/allow",
+		}
+		for _, r := range got {
+			if id, ok := want[r.InstanceInfo.Type]; !ok || id != r.InstanceState.ID {
+				t.Errorf("group %q: unexpected %s with ID %s", group, r.InstanceInfo.Type, r.InstanceState.ID)
+			}
+			delete(want, r.InstanceInfo.Type)
+			if _, ok := r.AdditionalFields["administrator_login_password"]; ok {
+				t.Error("generated an unknown administrator password")
+			}
+		}
+		if len(want) > 0 {
+			t.Fatalf("group %q: missing SQL resources: %v", group, want)
 		}
 	}
 }

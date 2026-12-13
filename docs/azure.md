@@ -42,9 +42,6 @@ export ARM_CLIENT_ID=[CLIENT_ID]
 export ARM_TENANT_ID=[TENANT_ID]
 export ARM_USE_OIDC=true
 
-# Using deprecated ADAL authentication for throubleshooting
-export ARM_USE_ADAL=true
-
 ./terraformer import azure -r resource_group
 ./terraformer import azure -R my_resource_group -r virtual_network,resource_group
 ./terraformer import azure -r resource_group --filter=resource_group=/subscriptions/<Subscription id>/resourceGroups/<RGNAME>
@@ -52,10 +49,13 @@ export ARM_USE_ADAL=true
 
 ## List of supported Azure resources
 
+The top-level names are `-r` selectors. The indented entries are Terraform types for [AzureRM 5.16.0](https://registry.terraform.io/providers/hashicorp/azurerm/5.16.0/docs). Use a type (with or without `azurerm_`) for typed filters, not a selector that groups multiple types.
+
 *   `analysis`
     * `azurerm_analysis_services_server`
 *   `app_service`
-    * `azurerm_app_service`
+    * `azurerm_linux_web_app`
+    * `azurerm_windows_web_app`
 *   `application_gateway`
     * `azurerm_application_gateway`
 *   `container`
@@ -84,7 +84,6 @@ export ARM_USE_ADAL=true
     * `azurerm_data_factory_dataset_sql_server_table`
     * `azurerm_data_factory_integration_runtime_azure`
     * `azurerm_data_factory_integration_runtime_azure_ssis`
-    * `azurerm_data_factory_integration_runtime_managed`
     * `azurerm_data_factory_integration_runtime_self_hosted`
     * `azurerm_data_factory_linked_custom_service`
     * `azurerm_data_factory_linked_service_azure_blob_storage`
@@ -112,12 +111,11 @@ export ARM_USE_ADAL=true
     * `azurerm_data_factory_trigger_tumbling_window`
 *   `database`
     * `azurerm_mssql_database`
+    * `azurerm_mssql_elasticpool`
+    * `azurerm_mssql_failover_group`
     * `azurerm_mssql_firewall_rule`
     * `azurerm_mssql_server`
-    * `azurerm_sql_active_directory_administrator`
-    * `azurerm_sql_elasticpool`
-    * `azurerm_sql_failover_group`
-    * `azurerm_sql_virtual_network_rule`
+    * `azurerm_mssql_virtual_network_rule`
 *   `databricks`
     * `azurerm_databricks_workspace`
 *   `disk`
@@ -138,20 +136,25 @@ export ARM_USE_ADAL=true
     * `azurerm_eventhub_consumer_group`
     * `azurerm_eventhub_namespace`
     * `azurerm_eventhub_namespace_authorization_rule`
+*   `keyvault`
+    * `azurerm_key_vault`
 *   `load_balancer`
     * `azurerm_lb`
     * `azurerm_lb_backend_address_pool`
     * `azurerm_lb_nat_rule`
     * `azurerm_lb_probe`
+*   `management_lock`
+    * `azurerm_management_lock`
 *   `network_interface`
     * `azurerm_network_interface`
 *   `network_security_group`
     * `azurerm_network_security_group`
     * `azurerm_network_security_rule`
 *   `network_watcher`
-    * `azurerm_network_packet_capture`
     * `azurerm_network_watcher`
     * `azurerm_network_watcher_flow_log`
+    * `azurerm_virtual_machine_packet_capture`
+    * `azurerm_virtual_machine_scale_set_packet_capture`
 *   `private_dns`
     * `azurerm_private_dns_a_record`
     * `azurerm_private_dns_aaaa_record`
@@ -173,7 +176,6 @@ export ARM_USE_ADAL=true
 *   `redis`
     * `azurerm_redis_cache`
 *   `resource_group`
-    * `azurerm_management_lock`
     * `azurerm_resource_group`
 *   `route_table`
     * `azurerm_route`
@@ -181,12 +183,17 @@ export ARM_USE_ADAL=true
     * `azurerm_route_table`
 *   `scaleset`
     * `azurerm_virtual_machine_scale_set`
-*   `security_center`
+*   `security_center_contact`
     * `azurerm_security_center_contact`
+*   `security_center_subscription_pricing`
     * `azurerm_security_center_subscription_pricing`
+*   `ssh_public_key`
+    * `azurerm_ssh_public_key`
 *   `storage_account`
     * `azurerm_storage_account`
+*   `storage_blob`
     * `azurerm_storage_blob`
+*   `storage_container`
     * `azurerm_storage_container`
 *   `subnet`
     * `azurerm_subnet`
@@ -202,16 +209,24 @@ export ARM_USE_ADAL=true
     * `azurerm_synapse_sql_pool`
     * `azurerm_synapse_workspace`
 *   `virtual_machine`
-    * `azurerm_ssh_public_key`
-    * `azurerm_virtual_machine`
+    * `azurerm_linux_virtual_machine`
+    * `azurerm_windows_virtual_machine`
 *   `virtual_network`
     * `azurerm_virtual_network`
 
 ## Notes
 
+### Migrating older AzureRM imports
+
+Keep old plans and regenerate in a new output directory using current types. The following resources retain their full ARM IDs, but their Terraform types and schemas have changed. Reconcile existing state separately rather than just renaming resources.
+
+- `app_service` discovers Web Apps using the operating system of their App Service plan. Grant read access to that plan, including when it is in another resource group. Function Apps, workflow apps and unrecognized site kinds are not imported. Restore application settings, legacy auth settings, backups, connections, logging, storage mounts and private registry credentials from a trusted source **before applying**: Terraformer omits these potentially secret-bearing settings and publishing credentials.
+- `network_watcher` distinguishes VM and scale set packet captures by target. It omits continuous captures, unsupported or ambiguous targets, incomplete capture limits and unsuccessful provisioning states.
+- `data_factory` already distinguishes managed Azure and Azure-SSIS runtimes. There is no separate managed runtime type to select.
+
 ### Database discovery
 
-`-r database` discovers Azure SQL servers and their children. The four `azurerm_sql_*` types above require an older provider: [AzureRM 4.0 removed them](https://github.com/hashicorp/terraform-provider-azurerm/blob/v5.16.0/website/docs/guides/4.0-upgrade-guide.html.markdown). Azure SQL itself is not retired.
+`-r database` discovers Azure SQL servers and their children. After the [AzureRM 4.0 removals](https://github.com/hashicorp/terraform-provider-azurerm/blob/v5.16.0/website/docs/guides/4.0-upgrade-guide.html.markdown), use `mssql_elasticpool`, `mssql_failover_group` and `mssql_virtual_network_rule` filters rather than the old `sql_` names. Only primary failover groups are imported. The system `master` database is excluded. The server owns its Microsoft Entra administrator inline; there is no separate administrator resource. Supply SQL authentication passwords securely before applying if required; Azure does not return them.
 
 Microsoft retired [Azure Database for MySQL Single Server](https://learn.microsoft.com/en-us/lifecycle/products/azure-database-for-mysql-single-server) in September 2024, [PostgreSQL Single Server](https://learn.microsoft.com/en-us/azure/backup/backup-azure-database-postgresql-overview#changes-to-vaulted-backups-for-postgresql-single-servers) in March 2025, and [Azure Database for MariaDB](https://learn.microsoft.com/en-us/lifecycle/products/azure-database-for-mariadb) in September 2025. Terraformer no longer discovers those servers or their databases, configurations, firewall rules, and virtual network rules. MySQL and PostgreSQL Flexible Server are separate services that this selector does not discover. Data Factory connections and datasets are unaffected.
 
