@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "resources": [
+    {
+      "resource": "gitlab_group_variable",
+      "service_family": "groups",
+      "reason": "CI/CD variable metadata cannot be managed without exporting values or inventing hidden values.",
+      "evidence": "GitLab provider 19.6.0 requires value. Read copies every non-hidden value into state, including masked values. Hidden variables return no value on import.",
+      "status": "unsupported",
+      "references": [
+        "https://gitlab.com/gitlab-org/terraform-provider-gitlab/-/blob/v19.6.0/internal/provider/resource_gitlab_group_variable.go#L401-411"
+      ]
+    },
+    {
+      "resource": "gitlab_project_variable",
+      "service_family": "projects",
+      "reason": "CI/CD variable import can expose secrets and cannot reconstruct hidden or write-only values.",
+      "evidence": "GitLab provider 19.6.0 requires exactly one of value and value_wo. Import passes through the ID without a write-only value version, so Read persists non-hidden values even when masked and cannot restore hidden values.",
+      "status": "unsupported",
+      "references": [
+        "https://gitlab.com/gitlab-org/terraform-provider-gitlab/-/blob/v19.6.0/internal/provider/resource_gitlab_project_variable.go#L358-378",
+        "https://gitlab.com/gitlab-org/terraform-provider-gitlab/-/blob/v19.6.0/internal/provider/resource_gitlab_project_variable.go#L410-433"
+      ]
+    }
+  ]
+}

@@ -5,6 +5,7 @@ package gitlab
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -36,6 +37,7 @@ func (g *ProjectGenerator) InitResources() error {
 func createProjects(ctx context.Context, client *gitlab.Client, group string) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
 	opt := &gitlab.ListGroupProjectsOptions{
+		WithShared: new(false),
 		ListOptions: gitlab.ListOptions{
 			PerPage: 100,
 		},
@@ -61,11 +63,6 @@ func createProjects(ctx context.Context, client *gitlab.Client, group string) ([
 
 			resource.SlowQueryRequired = true
 			resources = append(resources, resource)
-			variableResources, err := createProjectVariables(ctx, client, project)
-			if err != nil {
-				return nil, err
-			}
-			resources = append(resources, variableResources...)
 			branchProtectionResources, err := createBranchProtections(ctx, client, project)
 			if err != nil {
 				return nil, err
@@ -91,50 +88,34 @@ func createProjects(ctx context.Context, client *gitlab.Client, group string) ([
 	return resources, nil
 }
 
-func createProjectVariables(ctx context.Context, client *gitlab.Client, project *gitlab.Project) ([]terraformutils.Resource, error) {
-	resources := []terraformutils.Resource{}
-	opt := &gitlab.ListProjectVariablesOptions{}
-
-	for {
-		projectVariables, resp, err := client.ProjectVariables.ListVariables(project.ID, opt, gitlab.WithContext(ctx))
-		if err != nil {
-			return nil, fmt.Errorf("list gitlab project variables for %d: %w", project.ID, err)
-		}
-
-		for _, projectVariable := range projectVariables {
-			resource := terraformutils.NewSimpleResource(
-				fmt.Sprintf("%d:%s:%s", project.ID, projectVariable.Key, projectVariable.EnvironmentScope),
-				fmt.Sprintf("%s___%s___%s", getProjectResourceName(project), projectVariable.Key, projectVariable.EnvironmentScope),
-				"gitlab_project_variable",
-				"gitlab",
-				[]string{},
-			)
-			resource.SlowQueryRequired = true
-			resources = append(resources, resource)
-		}
-
-		if resp.NextPage == 0 {
-			break
-		}
-		opt.Page = resp.NextPage
-	}
-	return resources, nil
-}
-
 func createBranchProtections(ctx context.Context, client *gitlab.Client, project *gitlab.Project) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
 	opt := &gitlab.ListProtectedBranchesOptions{}
+	path := fmt.Sprintf("projects/%d/protected_branches", project.ID)
 
 	for {
-		protectedBranches, resp, err := client.ProtectedBranches.ListProtectedBranches(project.ID, opt, gitlab.WithContext(ctx))
+		// client-go v3.64.0 omits inherited from ProtectedBranch. Group
+		// protections returned here are not owned by this project.
+		var protectedBranches []struct {
+			Name      string `json:"name"`
+			Inherited bool   `json:"inherited"`
+		}
+		req, err := client.NewRequest(http.MethodGet, path, opt, []gitlab.RequestOptionFunc{gitlab.WithContext(ctx)})
+		if err != nil {
+			return nil, fmt.Errorf("prepare gitlab branch protections for %d: %w", project.ID, err)
+		}
+		resp, err := client.Do(req, &protectedBranches)
 		if err != nil {
 			return nil, fmt.Errorf("list gitlab branch protections for %d: %w", project.ID, err)
 		}
 
 		for _, protectedBranch := range protectedBranches {
+			if protectedBranch.Inherited {
+				continue
+			}
 			resource := terraformutils.NewSimpleResource(
 				fmt.Sprintf("%d:%s", project.ID, protectedBranch.Name),
-				fmt.Sprintf("%s___%s", getProjectResourceName(project), protectedBranch.Name),
+				childResourceName(getProjectResourceName(project), protectedBranch.Name),
 				"gitlab_branch_protection",
 				"gitlab",
 				[]string{},
@@ -164,7 +145,7 @@ func createTagProtections(ctx context.Context, client *gitlab.Client, project *g
 		for _, protectedTag := range protectedTags {
 			resource := terraformutils.NewSimpleResource(
 				fmt.Sprintf("%d:%s", project.ID, protectedTag.Name),
-				fmt.Sprintf("%s___%s", getProjectResourceName(project), protectedTag.Name),
+				childResourceName(getProjectResourceName(project), protectedTag.Name),
 				"gitlab_tag_protection",
 				"gitlab",
 				[]string{},
@@ -194,7 +175,7 @@ func createProjectMembership(ctx context.Context, client *gitlab.Client, project
 		for _, projectMember := range projectMembers {
 			resource := terraformutils.NewSimpleResource(
 				fmt.Sprintf("%d:%d", project.ID, projectMember.ID),
-				fmt.Sprintf("%s___%s", getProjectResourceName(project), projectMember.Username),
+				childResourceName(getProjectResourceName(project), projectMember.Username),
 				"gitlab_project_membership",
 				"gitlab",
 				[]string{},

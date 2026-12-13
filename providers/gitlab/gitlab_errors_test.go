@@ -131,16 +131,10 @@ func TestCreateProjectsReturnsProjectListError(t *testing.T) {
 	}
 }
 
-func TestCreateProjectVariablesReturnsListError(t *testing.T) {
-	ctx := context.Background()
-	client := newErrorGitLabClient(t)
-
-	_, err := createProjectVariables(ctx, client, &gitlabAPI.Project{ID: 123})
-	if err == nil {
-		t.Fatal("expected gitlab project variable list error")
-	}
-	if !strings.Contains(err.Error(), "list gitlab project variables for 123") {
-		t.Fatalf("expected wrapped gitlab project variable list error, got %q", err)
+func TestCreateBranchProtectionsReturnsListError(t *testing.T) {
+	_, err := createBranchProtections(t.Context(), newErrorGitLabClient(t), &gitlabAPI.Project{ID: 123})
+	if err == nil || !strings.Contains(err.Error(), "list gitlab branch protections for 123") {
+		t.Fatalf("expected wrapped branch protection list error, got %v", err)
 	}
 }
 

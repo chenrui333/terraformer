@@ -104,7 +104,7 @@ This inventory is a validated coverage snapshot. A test compares every direct pr
 | fastly | no | no | not present yet |
 | gcp | no | no | not present yet |
 | github | no | no | not present yet |
-| gitlab | no | no | not present yet |
+| gitlab | yes | no | metadata present |
 | gmailfilter | no | no | not present yet |
 | grafana | no | no | not present yet |
 | helm | no | no | not present yet |
