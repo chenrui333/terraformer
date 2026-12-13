@@ -18,6 +18,8 @@ func (plan *ImportPlan) checkSelectors() error {
 	switch plan.Provider {
 	case "aws":
 		service, resource = checkAWSPlanService, checkAWSPlanResource
+	case "azurerm":
+		resource = checkAzurePlanResource
 	case "datadog":
 		service, resource = migration.CheckService, migration.CheckService
 	case "octopusdeploy":

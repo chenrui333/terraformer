@@ -215,7 +215,7 @@ export ARM_USE_ADAL=true
 
 Microsoft retired [Azure Database for MySQL Single Server](https://learn.microsoft.com/en-us/lifecycle/products/azure-database-for-mysql-single-server) in September 2024, [PostgreSQL Single Server](https://learn.microsoft.com/en-us/azure/backup/backup-azure-database-postgresql-overview#changes-to-vaulted-backups-for-postgresql-single-servers) in March 2025, and [Azure Database for MariaDB](https://learn.microsoft.com/en-us/lifecycle/products/azure-database-for-mariadb) in September 2025. Terraformer no longer discovers those servers or their databases, configurations, firewall rules, and virtual network rules. MySQL and PostgreSQL Flexible Server are separate services that this selector does not discover. Data Factory connections and datasets are unaffected.
 
-Terraformer cannot replay or overwrite a saved plan containing retired resources. Keep the old plan as a backup and regenerate in a **new directory** with your original resource selections. For example, if `./fresh-output` is unused:
+Terraformer cannot replay or overwrite a saved plan containing retired resources or filters for those types. Keep the old plan as a backup, omit retired filters, and regenerate in a **new directory** with your original resource selections. For example, if `./fresh-output` is unused:
 
 ```sh
 terraformer plan azure -r database --path-output ./fresh-output

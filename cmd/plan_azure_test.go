@@ -3,7 +3,6 @@
 package cmd
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,12 +19,12 @@ func TestAzureRetiredPlanReplacement(t *testing.T) {
 	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	server := terraformutils.NewSimpleResource("id", "item", "azurerm_mssql_server", "azurerm", nil)
+	server.Item = map[string]any{"name": "item"}
 	plan := &ImportPlan{
-		Provider: "azurerm",
-		Options:  ImportOptions{Resources: []string{"database"}},
-		ImportedResource: map[string][]terraformutils.Resource{
-			"database": {terraformutils.NewSimpleResource("id", "item", "azurerm_mssql_server", "azurerm", nil)},
-		},
+		Provider:         "azurerm",
+		Options:          ImportOptions{Resources: []string{"database"}},
+		ImportedResource: map[string][]terraformutils.Resource{"database": {server}},
 	}
 	if err := ExportPlanFile(plan, dir, "plan.json"); err == nil || !strings.Contains(err.Error(), "--path-output") {
 		t.Fatalf("expected guidance to use a fresh destination, got %v", err)
@@ -38,20 +37,21 @@ func TestAzureRetiredPlanReplacement(t *testing.T) {
 	}
 }
 
-func TestAzureDatabasePlanReplay(t *testing.T) {
-	load := func(t *testing.T, plan ImportPlan) error {
-		t.Helper()
-		data, err := json.Marshal(plan)
-		if err != nil {
-			t.Fatal(err)
+func TestAzureRetiredPlanFilters(t *testing.T) {
+	for _, filter := range []string{"mysql_server=private-id", "Type=azurerm_postgresql_database;Name=id;Value=private-id"} {
+		plan := ImportPlan{
+			Version: version.Version, Provider: "azurerm",
+			Options:          ImportOptions{Resources: []string{"database"}, Filter: []string{filter}},
+			ImportedResource: map[string][]terraformutils.Resource{"database": nil},
 		}
-		path := filepath.Join(t.TempDir(), "plan.json")
-		if err := os.WriteFile(path, data, 0o600); err != nil {
-			t.Fatal(err)
+		_, err := LoadPlanfile(writeReplayPlan(t, plan))
+		if err == nil || !strings.Contains(err.Error(), "retired") || strings.Contains(err.Error(), "private-id") {
+			t.Fatalf("expected a redacted retirement diagnostic, got %v", err)
 		}
-		_, err = LoadPlanfile(path)
-		return err
 	}
+}
+
+func TestAzureDatabasePlanReplay(t *testing.T) {
 	resource := func(kind string) terraformutils.Resource {
 		return terraformutils.NewSimpleResource("private-id", "item", kind, "azurerm", nil)
 	}
@@ -66,14 +66,15 @@ func TestAzureDatabasePlanReplay(t *testing.T) {
 			"data_factory": {resource("azurerm_data_factory_linked_service_mysql"), resource("azurerm_data_factory_dataset_postgresql")},
 		},
 	}
-	if err := load(t, plan); err != nil {
+	plan.Options.Filter = []string{"database=example", "Type=azurerm_mysql_flexible_server;Name=id;Value=example"}
+	if _, err := LoadPlanfile(writeReplayPlan(t, plan)); err != nil {
 		t.Fatal(err)
 	}
 
 	// A matching build version (e.g. dev) must not bypass retirement checks.
 	// Inspect actual rows even in a regrouped plan with an incomplete entry.
 	plan.ImportedResource["other"] = []terraformutils.Resource{{}, resource("azurerm_mysql_database")}
-	if err := load(t, plan); err == nil || !strings.Contains(err.Error(), "azurerm_mysql_database") {
+	if _, err := LoadPlanfile(writeReplayPlan(t, plan)); err == nil || !strings.Contains(err.Error(), "azurerm_mysql_database") {
 		t.Fatalf("expected retired resource diagnostic, got %v", err)
 	}
 	delete(plan.ImportedResource, "other")
@@ -84,7 +85,7 @@ func TestAzureDatabasePlanReplay(t *testing.T) {
 			kind := "azurerm_" + engine + "_" + suffix
 			t.Run(kind, func(t *testing.T) {
 				plan.ImportedResource["database"] = []terraformutils.Resource{resource("azurerm_mssql_server"), resource(kind)}
-				err := load(t, plan)
+				_, err := LoadPlanfile(writeReplayPlan(t, plan))
 				if err == nil || !strings.Contains(err.Error(), kind) || !strings.Contains(err.Error(), "regenerate") || strings.Contains(err.Error(), "private-id") {
 					t.Fatalf("expected recovery guidance before the version error, got %v", err)
 				}
