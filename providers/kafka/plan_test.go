@@ -62,6 +62,15 @@ func TestKafkaPlanPublicFields(t *testing.T) {
 	}
 }
 
+func TestKafkaPlanMissingBrokers(t *testing.T) {
+	t.Setenv("KAFKA_BOOTSTRAP_SERVERS", "different:9092")
+	var p Provider
+	err := p.InitPlan([]string{`{"KafkaVersion":"2.7.0","Timeout":30}`})
+	if err == nil || !strings.Contains(err.Error(), "regenerate the plan") || strings.Contains(err.Error(), "KAFKA_BOOTSTRAP_SERVERS") {
+		t.Fatalf("missing saved brokers should require regenerating the plan, got %v", err)
+	}
+}
+
 func TestKafkaPlanCredentials(t *testing.T) {
 	t.Setenv("KAFKA_BOOTSTRAP_SERVERS", "broker:9092")
 	t.Setenv("KAFKA_SASL_PASSWORD", "discovery-only")

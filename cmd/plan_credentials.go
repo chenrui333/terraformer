@@ -98,8 +98,10 @@ func savedKafkaArgs(args []string) ([]string, error) {
 	if strings.Contains(config.CACert, "PRIVATE KEY-----") || strings.Contains(config.ClientCert, "PRIVATE KEY-----") {
 		return nil, errors.New("kafka: use certificate bundles without private keys in plans")
 	}
+	// OAuth providers may put credentials in arbitrary query parameters.
+	// Dropping the query silently could change the endpoint's behavior.
 	if strings.ContainsAny(config.SASLTokenURL, "@?#") {
-		return nil, errors.New("kafka: use an OAuth endpoint without userinfo, query or fragment in plans")
+		return nil, errors.New("kafka: OAuth URL userinfo, queries and fragments can expose credentials; regenerate the plan with a plain endpoint URL")
 	}
 	for _, broker := range config.BootstrapServers {
 		if strings.ContainsAny(broker, "@?#") {

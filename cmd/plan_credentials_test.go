@@ -124,6 +124,7 @@ func TestPlanRejectsEmbeddedCredentials(t *testing.T) {
 		{"vault", []string{"https://example.org?token=discovery-only", ""}},
 		{"heroku", []string{"", "team", "discovery-only"}},
 		{"kafka", []string{`{"SASLTokenURL":"https://discovery-only@example.org"}`}},
+		{"kafka", []string{`{"SASLTokenURL":"https://example.org/oauth?custom=discovery-only"}`}},
 		{"kafka", []string{string(bundle)}},
 		{"kafka", []string{`{"BootstrapServers":["discovery-only@broker:9092"]}`}},
 		{"kafka", []string{`{"SASLPassword":"discovery-only"`}},

@@ -50,10 +50,21 @@ OAuthBearer imports use KAFKA_SASL_TOKEN_URL with KAFKA_SASL_USERNAME, KAFKA_SAS
 Terraformer intentionally does not write generated HCL containing SASL passwords, TLS private keys, AWS access keys, AWS secret keys, AWS session tokens, OAuth tokens, or SCRAM passwords.
 
 The AWS container credentials URI and authorization token file are environment-only
-for discovery and refresh; supply them again for Terraform. Saved plans retain
-broker addresses, public certificates and OAuth endpoint settings. Keep private
-keys out of certificate bundles and credentials out of URLs. Review these settings
-before using generated configuration with your credentials.
+for discovery and refresh; supply them again for Terraform.
+
+Saved plans retain broker addresses, protocol version, timeout, TLS settings,
+public certificates, SASL mechanism and username, OAuth endpoint and scopes,
+AWS region, role ARN, external ID, profile and shared config file paths.
+[AWS treats an external ID as an identifier, not a secret](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_common-scenarios_third-party.html#id_roles_third-party_external-id),
+but it may identify a customer. Keep plans and generated configuration private
+and review these settings before using them with your credentials.
+
+Use certificate-only PEMs and a plain OAuth token endpoint for saved plans.
+Terraformer rejects URL userinfo, queries and fragments because even custom
+parameters can contain credentials. Removing a query could change OAuth behavior.
+If the endpoint requires a query, do not save a plan or put secrets in the URL.
+Replay uses saved broker settings, not your local environment; regenerate an
+incomplete plan rather than trying to override it with discovery flags.
 
 Kafka ACL import IDs are pipe-delimited to match the upstream Mongey/kafka provider. ACL tuple fields containing literal `|` characters are skipped because the upstream importer does not provide an escaping mechanism for those values.
 

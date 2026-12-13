@@ -31,11 +31,8 @@ func (p *Provider) Init(args []string) error {
 // SASL, TLS or AWS credentials to endpoints supplied by an editable plan.
 func (p *Provider) InitPlan(args []string) error {
 	var config Config
-	if len(args) != 1 || json.Unmarshal([]byte(args[0]), &config) != nil {
+	if len(args) != 1 || json.Unmarshal([]byte(args[0]), &config) != nil || config.validate() != nil {
 		return errors.New("kafka: invalid plan configuration; regenerate the plan")
-	}
-	if err := config.validate(); err != nil {
-		return err
 	}
 	p.config = config
 	return nil
