@@ -57,12 +57,16 @@ func getRegion(project, regionName string) (*compute.Region, error) {
 
 // check projectName in env params
 func (p *GCPProvider) Init(args []string) error {
+	p.Service = nil
 	p.projectName = ""
 	p.region = compute.Region{}
 	p.providerType = ""
 
-	if len(args) == 0 {
+	if len(args) == 0 || args[0] == "" {
 		return errors.New("gcp region must be provided")
+	}
+	if len(args) > 2 && args[2] != "" && args[2] != "beta" {
+		return errors.New("unsupported Google provider type: omit --provider-type or specify beta")
 	}
 
 	projectName := os.Getenv("GOOGLE_CLOUD_PROJECT")
@@ -92,9 +96,13 @@ func (p *GCPProvider) GetName() string {
 }
 
 func (p *GCPProvider) InitService(serviceName string, verbose bool) error {
-	if !terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
+	create, ok := serviceFactories[serviceName]
+	if !ok {
+		p.Service = nil
 		return errors.New("gcp: " + serviceName + " not supported service")
 	}
+	p.Service = &GCPFacade{service: create()}
+	terraformutils.ConfigureService(p.Service, serviceName, verbose, p.GetName())
 	p.Service.SetArgs(map[string]interface{}{
 		"region":  p.region,
 		"project": p.projectName,
@@ -102,27 +110,35 @@ func (p *GCPProvider) InitService(serviceName string, verbose bool) error {
 	return nil
 }
 
-// GetGCPSupportService return map of support service for GCP
+// Share constructors only. Generators retain per-import args, filters and inventory.
+var serviceFactories = func() map[string]func() terraformutils.ServiceGenerator {
+	services := computeServiceFactories()
+	services["bigQuery"] = func() terraformutils.ServiceGenerator { return &BigQueryGenerator{} }
+	services["cloudFunctions"] = func() terraformutils.ServiceGenerator { return &CloudFunctionsGenerator{} }
+	services["cloudsql"] = func() terraformutils.ServiceGenerator { return &CloudSQLGenerator{} }
+	services["cloudtasks"] = func() terraformutils.ServiceGenerator { return &CloudTaskGenerator{} }
+	services["dataProc"] = func() terraformutils.ServiceGenerator { return &DataprocGenerator{} }
+	services["dns"] = func() terraformutils.ServiceGenerator { return &CloudDNSGenerator{} }
+	services["gcs"] = func() terraformutils.ServiceGenerator { return &GcsGenerator{} }
+	services["gke"] = func() terraformutils.ServiceGenerator { return &GkeGenerator{} }
+	services["iam"] = func() terraformutils.ServiceGenerator { return &IamGenerator{} }
+	services["kms"] = func() terraformutils.ServiceGenerator { return &KmsGenerator{} }
+	services["logging"] = func() terraformutils.ServiceGenerator { return &LoggingGenerator{} }
+	services["memoryStore"] = func() terraformutils.ServiceGenerator { return &MemoryStoreGenerator{} }
+	services["monitoring"] = func() terraformutils.ServiceGenerator { return &MonitoringGenerator{} }
+	services["project"] = func() terraformutils.ServiceGenerator { return &ProjectGenerator{} }
+	services["instances"] = func() terraformutils.ServiceGenerator { return &InstancesGenerator{} }
+	services["pubsub"] = func() terraformutils.ServiceGenerator { return &PubsubGenerator{} }
+	services["schedulerJobs"] = func() terraformutils.ServiceGenerator { return &SchedulerJobsGenerator{} }
+	services["cloudbuild"] = func() terraformutils.ServiceGenerator { return &CloudBuildGenerator{} }
+	return services
+}()
+
 func (p *GCPProvider) GetSupportedService() map[string]terraformutils.ServiceGenerator {
-	services := ComputeServices
-	services["bigQuery"] = &GCPFacade{service: &BigQueryGenerator{}}
-	services["cloudFunctions"] = &GCPFacade{service: &CloudFunctionsGenerator{}}
-	services["cloudsql"] = &GCPFacade{service: &CloudSQLGenerator{}}
-	services["cloudtasks"] = &GCPFacade{service: &CloudTaskGenerator{}}
-	services["dataProc"] = &GCPFacade{service: &DataprocGenerator{}}
-	services["dns"] = &GCPFacade{service: &CloudDNSGenerator{}}
-	services["gcs"] = &GCPFacade{service: &GcsGenerator{}}
-	services["gke"] = &GCPFacade{service: &GkeGenerator{}}
-	services["iam"] = &GCPFacade{service: &IamGenerator{}}
-	services["kms"] = &GCPFacade{service: &KmsGenerator{}}
-	services["logging"] = &GCPFacade{service: &LoggingGenerator{}}
-	services["memoryStore"] = &GCPFacade{service: &MemoryStoreGenerator{}}
-	services["monitoring"] = &GCPFacade{service: &MonitoringGenerator{}}
-	services["project"] = &GCPFacade{service: &ProjectGenerator{}}
-	services["instances"] = &GCPFacade{service: &InstancesGenerator{}}
-	services["pubsub"] = &GCPFacade{service: &PubsubGenerator{}}
-	services["schedulerJobs"] = &GCPFacade{service: &SchedulerJobsGenerator{}}
-	services["cloudbuild"] = &GCPFacade{service: &CloudBuildGenerator{}}
+	services := make(map[string]terraformutils.ServiceGenerator, len(serviceFactories))
+	for name, create := range serviceFactories {
+		services[name] = &GCPFacade{service: create()}
+	}
 	return services
 }
 

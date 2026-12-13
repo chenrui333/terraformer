@@ -52,14 +52,8 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 				return err
 			}
 
-			var provider terraformutils.ProviderGenerator
-			if providerGen, ok := providerGenerators()[plan.Provider]; ok {
-				provider = providerGen()
-			} else {
-				return fmt.Errorf("unsupported provider: %s", plan.Provider)
-			}
-
-			if err = provider.Init(plan.Args); err != nil {
+			provider, err := initPlanProvider(plan.Provider, plan.Args, providerGenerators())
+			if err != nil {
 				return err
 			}
 
