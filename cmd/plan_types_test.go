@@ -41,6 +41,10 @@ func TestRetiredPlanTypes(t *testing.T) {
 					t.Errorf("%s: expected migration to %s, got %v", revision, tc.current, err)
 				}
 			}
+			invalid := ImportPlan{Provider: tc.provider, Options: ImportOptions{Filter: []string{"private-key='private-value"}}}
+			if err := invalid.checkSelectors(); err == nil || strings.Contains(err.Error(), "private-value") {
+				t.Fatalf("malformed filter not rejected safely: %v", err)
+			}
 			if err := load(version.Version, tc.current); err != nil {
 				t.Fatalf("current row with compatible filter: %v", err)
 			}
