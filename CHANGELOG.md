@@ -71,6 +71,12 @@ edit a saved plan's version to force a migration.
 ### Import safety
 
 Use separate destinations for different accounts, regions and projects.
+If you used an earlier development build, do not reuse or edit its ownership
+manifest. GitHub, GitLab, Google (including beta), PAN-OS, Yandex, OpenStack,
+Tencent Cloud, Keycloak and Opsgenie now include the selected target in
+ownership checks. Even an unchanged target needs a new `--path-output` and,
+for remote state, a fresh prefix. Compare the regenerated inventory against
+your backup before switching over.
 Terraformer will not assume ownership of files created by old versions. If
 a service returns fewer resources than before, verify permissions, pagination
 and filters. For intentional removals, import to a new destination, compare
