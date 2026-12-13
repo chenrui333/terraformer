@@ -159,8 +159,6 @@ Common supported resources include:
     * `kubernetes_pod_v1`
 *   `v1/podtemplates`
     * `kubernetes_manifest`
-*   `podsecuritypolicies`
-    * `kubernetes_pod_security_policy`
 *   `poddisruptionbudgets`
     * `kubernetes_pod_disruption_budget_v1`
 *   `priorityclasses`

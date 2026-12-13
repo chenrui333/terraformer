@@ -81,6 +81,10 @@ func registryAuditProviderSources() map[string]string {
 	for name := range providerGenerators() {
 		sources[name] = terraformutils.ProviderSource(name)
 	}
+	// Google selects a second plugin at import time, not a separate command.
+	if _, ok := sources["google"]; ok {
+		sources["google-beta"] = terraformutils.ProviderSource("google-beta")
+	}
 	return sources
 }
 

@@ -210,3 +210,22 @@ worktree unchanged instead of creating a docs-only record of the no-op.
 - Pagination tests.
 - Empty, not-found, and access-denied behavior tests.
 - Unsupported metadata validation when metadata changes.
+
+### Check documented resources against an installed provider
+
+In an initialized Terraform directory using the publisher and version under
+review, export the schema with `terraform providers schema -json > schema.json`.
+From the Terraformer repository root, run:
+
+```sh
+TERRAFORMER_PROVIDER_SCHEMA=/absolute/path/to/schema.json \
+  go test ./cmd -run '^TestProviderSchemaCompatibility$' -count=1
+```
+
+The check runs offline. It audits each provider in the export against the
+sources registered in that build and the managed resource names in the
+provider's documented lists and service tables. For a selected build, include
+the matching provider tags and export only those providers. Check both the
+documented minimum version and the latest compatible release. A matching
+resource name does not prove import support, field compatibility, or coverage
+of undocumented resources.
