@@ -1,3 +1,5 @@
+//go:build !tfm_local
+
 // SPDX-License-Identifier: Apache-2.0
 
 package terraformoutput

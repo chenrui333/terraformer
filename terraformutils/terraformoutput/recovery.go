@@ -21,6 +21,9 @@ import (
 // pending GCS import, the original bucket. Never trust paths from a journal to
 // select files or objects outside the operator-supplied destinations.
 func Recover(ctx context.Context, paths []string, bucket *BucketState) (err error) {
+	if bucket != nil && !bucketEnabled {
+		return errLocalOnly
+	}
 	var held []*transaction
 	defer func() { err = errors.Join(err, closeTransactions(held)) }()
 	byPath := make(map[string]*transaction, len(paths))
