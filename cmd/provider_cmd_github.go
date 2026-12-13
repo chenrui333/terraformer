@@ -52,7 +52,7 @@ func newCmdGithubImporter(options ImportOptions) *cobra.Command {
 		},
 	}
 	cmd.AddCommand(listCmd(newGitHubProvider()))
-	baseProviderFlags(cmd.PersistentFlags(), &options, "repository", "repository=id1:id2:id4")
+	baseProviderFlags(cmd.PersistentFlags(), &options, "repositories", "repository=repo-one:repo-two")
 	cmd.PersistentFlags().StringVarP(&token, "token", "t", "", "YOUR_GITHUB_TOKEN or env param GITHUB_TOKEN")
 	cmd.PersistentFlags().StringSliceVarP(&owner, "owner", "", []string{}, "")
 	cmd.PersistentFlags().StringVarP(&baseURL, "base-url", "", "", "")

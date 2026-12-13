@@ -30,7 +30,7 @@ func newCmdCloudflareImporter(options ImportOptions) *cobra.Command {
 	}
 
 	cmd.AddCommand(listCmd(newCloudflareProvider()))
-	baseProviderFlags(cmd.PersistentFlags(), &options, "zone", "access_application=id1:id2:id4")
+	baseProviderFlags(cmd.PersistentFlags(), &options, "page_rule", "page_rule=id1:id2")
 	return cmd
 }
 

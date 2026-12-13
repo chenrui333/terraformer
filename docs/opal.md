@@ -71,7 +71,14 @@ For 0.0.5 and later 0.0.x releases, you can also include `message_channel`:
 terraformer import opal --resources=group,owner,resource,message_channel --path-pattern='{output}/{provider}'
 ```
 
-Note that we currently do not support the terraformer `--filter` flag.
+To keep one owner by ID, use the `owner` selector and filter together:
+
+```bash
+terraformer import opal --resources=owner --filter=owner=OWNER_ID
+```
+
+Replace `OWNER_ID` with the Opal owner ID, not the display name. Terraformer
+lists owners before filtering, so this still requires permission to list them.
 
 ### 4. Inspect the imported terraform files
 

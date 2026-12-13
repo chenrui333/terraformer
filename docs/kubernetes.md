@@ -4,7 +4,7 @@ Example:
 
 ```
  terraformer import kubernetes --resources=deployments,services,storageclasses
- terraformer import kubernetes --resources=deployments,services,storageclasses --filter=deployment=name1:name2:name3
+ terraformer import kubernetes --resources=deployments --filter='Name=id;Value=default/web:default/api'
 ```
 
 Terraformer discovers Kubernetes API resources from the active cluster and imports resources that are available through either the typed Kubernetes client or an explicit dynamic-client import path, and the installed Terraform Kubernetes provider schema.

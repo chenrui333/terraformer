@@ -4,10 +4,13 @@ Example:
 
 ```
  ./terraformer import github --owner=YOUR_ORGANIZATION --resources=repositories
- ./terraformer import github --owner=YOUR_ORGANIZATION --resources=repositories --filter=repository=id1:id2:id4
+ ./terraformer import github --owner=YOUR_ORGANIZATION --resources=repositories --filter=repository=repo-one:repo-two
 
   ./terraformer import github --owner=YOUR_ORGANIZATION --resources=repositories --base-url=https://your-enterprise-github-url
 ```
+
+The `repository` filter matches repository names. It does not restrict discovery
+or filter other resource types such as repository webhooks.
 
 Set `GITHUB_TOKEN` in the environment. For GitHub App authentication instead,
 set `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID` and `GITHUB_APP_PEM_FILE`.

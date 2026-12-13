@@ -29,7 +29,7 @@ func newCmdMikrotikImporter(options ImportOptions) *cobra.Command {
 	}
 
 	cmd.AddCommand(listCmd(newMikrotikProvider()))
-	baseProviderFlags(cmd.PersistentFlags(), &options, "instance", "dhcp_lease=name1:name2:name3")
+	baseProviderFlags(cmd.PersistentFlags(), &options, "dhcp_lease", "dhcp_lease=id1:id2")
 	return cmd
 }
 

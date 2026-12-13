@@ -30,7 +30,7 @@ func newCmdLaunchDarklyImporter(options ImportOptions) *cobra.Command {
 	}
 
 	cmd.AddCommand(listCmd(newLaunchDarklyProvider()))
-	baseProviderFlags(cmd.PersistentFlags(), &options, "project", "launchdarkly_project=id1:id2:id3")
+	baseProviderFlags(cmd.PersistentFlags(), &options, "project", "project=key1:key2")
 	return cmd
 }
 

@@ -2,17 +2,18 @@
 
 This provider uses the [terraform-provider-mikrotik](https://github.com/ddelnano/terraform-provider-mikrotik). The terraformer provider was built by [Dom Del Nano](https://github.com/ddelnano).
 
-Example:
+Set `MIKROTIK_HOST` to the router's hostname and API port (for example,
+`router.example.com:8728`). Supply `MIKROTIK_USER` and `MIKROTIK_PASSWORD`
+securely in the environment.
 
-```
-## Warning! You should not expose your mikrotik creds through your bash history. Export them to your shell in a safe way when doing this for real!
-
-MIKROTIK_HOST=router-hostname:8728 MIKROTIK_USER=username MIKROTIK_PASSWORD=password terraformer  import mikrotik -r=dhcp_lease
+```sh
+terraformer import mikrotik --resources=dhcp_lease
 
 # Import only static IPs
-MIKROTIK_HOST=router-hostname:8728 MIKROTIK_USER=username MIKROTIK_PASSWORD=password terraformer  import mikrotik -r=dhcp_lease --filter='Name=dynamic;Value=false'
+terraformer import mikrotik --resources=dhcp_lease --filter='Name=dynamic;Value=false'
 ```
 
 List of supported mikrotik resources:
 
-* `mikrotik_dhcp_lease`
+* `dhcp_lease`
+    * `mikrotik_dhcp_lease`

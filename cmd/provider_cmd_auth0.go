@@ -47,7 +47,7 @@ func newCmdAuth0Importer(options ImportOptions) *cobra.Command {
 		},
 	}
 	cmd.AddCommand(listCmd(newAuth0Provider()))
-	baseProviderFlags(cmd.PersistentFlags(), &options, "action", "action=name1:name2:name3")
+	baseProviderFlags(cmd.PersistentFlags(), &options, "auth0_action", "action=id1:id2")
 	return cmd
 }
 
