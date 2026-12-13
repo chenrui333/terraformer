@@ -30,7 +30,7 @@ func newCmdHoneycombioImporter(options ImportOptions) *cobra.Command {
 	}
 
 	cmd.AddCommand(listCmd(newHoneycombioProvider()))
-	baseProviderFlags(cmd.PersistentFlags(), &options, "derived_column,board", "board=id1,id2")
+	baseProviderFlags(cmd.PersistentFlags(), &options, "derived_column,board", "board=id1:id2")
 	cmd.PersistentFlags().StringSliceVarP(&options.Projects, "datasets", "", []string{}, "hello-service,goodbye-service")
 
 	return cmd

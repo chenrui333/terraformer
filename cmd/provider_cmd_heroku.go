@@ -40,7 +40,7 @@ func newCmdHerokuImporter(options ImportOptions) *cobra.Command {
 	}
 
 	cmd.AddCommand(listCmd(newHerokuProvider()))
-	baseProviderFlags(cmd.PersistentFlags(), &options, "app,addon", "app=ID")
+	baseProviderFlags(cmd.PersistentFlags(), &options, "app", "app=ID")
 	cmd.PersistentFlags().StringVarP(&team, "team", "", "", "")
 	return cmd
 }

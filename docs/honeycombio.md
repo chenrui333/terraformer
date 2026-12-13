@@ -24,6 +24,12 @@ together with connections enabled.
 
 * `board`
   * `honeycombio_flexible_board`
+* `burn_alert`
+  * `honeycombio_burn_alert`
+* `column`
+  * `honeycombio_column`
+* `dataset`
+  * `honeycombio_dataset`
 * `query`
   * `honeycombio_query`
 * `query_annotation`
@@ -31,12 +37,13 @@ together with connections enabled.
 * `derived_column`
   * `honeycombio_derived_column`
 * `trigger`
-  * `honeycombio_query`
   * `honeycombio_trigger`
 * `slo`
-  * `honeycombio_burn_alert`
-  * `honeycombio_derived_column`
   * `honeycombio_slo`
+
+Select `trigger,query` to include trigger queries and `slo,burn_alert,derived_column`
+to include burn alerts and derived columns. `--datasets` scopes discovery; it
+does not select the `dataset` resource.
 
 #### A note about Environment-wide assets
 

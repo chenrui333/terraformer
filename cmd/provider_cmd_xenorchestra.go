@@ -29,7 +29,7 @@ func newCmdXenorchestraImporter(options ImportOptions) *cobra.Command {
 	}
 
 	cmd.AddCommand(listCmd(newXenorchestraProvider()))
-	baseProviderFlags(cmd.PersistentFlags(), &options, "instance", "acl=name1:name2:name3")
+	baseProviderFlags(cmd.PersistentFlags(), &options, "acl,resource_set", "acl=id1:id2")
 	return cmd
 }
 

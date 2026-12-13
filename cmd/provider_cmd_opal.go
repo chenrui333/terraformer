@@ -30,7 +30,7 @@ func newCmdOpalImporter(options ImportOptions) *cobra.Command {
 	}
 
 	cmd.AddCommand(listCmd(newOpalProvider()))
-	baseProviderFlags(cmd.PersistentFlags(), &options, "", "")
+	baseProviderFlags(cmd.PersistentFlags(), &options, "owner", "owner=OWNER_ID")
 
 	return cmd
 }

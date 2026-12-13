@@ -930,9 +930,9 @@ terraformer import aws --resources=ec2_instance,ebs --filter="Name=tags.costCent
 ```
 Will only import AWS EC2 instances along with EBS volumes annotated with tag `costCenter` with values `20000` or `20001:1`. Attribute filters are by default applicable to all resource types although it's possible to specify to what resource type a given filter should be applicable to by providing `Type=<type>` parameter. For example:
 ```
-terraformer import aws --resources=ec2_instance,ebs --filter=Type=ec2_instance;Name=tags.costCenter;Value=20000:'20001:1' --regions=eu-west-1
+terraformer import aws --resources=ec2_instance,ebs --filter="Type=instance;Name=tags.costCenter;Value=20000:'20001:1'" --regions=eu-west-1
 ```
-Will work as same as example above with a change the filter will be applicable only to `ec2_instance` resources.
+`ec2_instance` selects the service. `Type=instance` applies the filter only to `aws_instance` resources, leaving EBS volumes unfiltered.
 
 Few more examples - How to import ec2 instance based on instance name and id
 ```

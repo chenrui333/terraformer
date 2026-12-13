@@ -1,10 +1,14 @@
 ### Use with New Relic
 
-Example:
+Set `NEW_RELIC_API_KEY` and `NEW_RELIC_ACCOUNT_ID` in the environment.
 
+```sh
+./terraformer import newrelic --resources=alert,infra,synthetics
+./terraformer import newrelic --resources=alert_policy --filter=alert_policy=12345
 ```
-./terraformer import newrelic -r alert,infra,synthetics --api-key=NRAK-XXXXXXXX --account-id=XXXXX
-```
+
+Use `alert` for all three alert groups or select individual groups by their
+underscored names. Do not combine `alert` with its individual groups.
 
 List of supported New Relic resources:
 
@@ -13,12 +17,12 @@ List of supported New Relic resources:
     * `newrelic_alert_condition`
     * `newrelic_alert_policy`
     * `newrelic_nrql_alert_condition`
-*   `alertchannel`
+*   `alert_channel`
     * `newrelic_alert_channel`
-*   `alertcondition`
+*   `alert_condition`
     * `newrelic_alert_condition`
     * `newrelic_nrql_alert_condition`
-*   `alertpolicy`
+*   `alert_policy`
     * `newrelic_alert_policy`
 *   `infra`
     * `newrelic_infra_alert_condition`

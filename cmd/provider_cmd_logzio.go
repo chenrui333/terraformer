@@ -44,7 +44,7 @@ func newCmdLogzioImporter(options ImportOptions) *cobra.Command {
 		},
 	}
 	cmd.AddCommand(listCmd(newLogzioProvider()))
-	baseProviderFlags(cmd.PersistentFlags(), &options, "repository", "alert=id1:id2:id4")
+	baseProviderFlags(cmd.PersistentFlags(), &options, "alerts", "alert_v2=123456")
 	return cmd
 }
 

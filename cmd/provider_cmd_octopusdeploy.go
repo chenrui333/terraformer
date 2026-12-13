@@ -31,7 +31,7 @@ func newCmdOctopusDeployImporter(options ImportOptions) *cobra.Command {
 	}
 
 	cmd.AddCommand(listCmd(newOctopusDeployProvider()))
-	baseProviderFlags(cmd.PersistentFlags(), &options, "octopusdeploy", "tagset")
+	baseProviderFlags(cmd.PersistentFlags(), &options, "tagsets", "tag_set=TagSets-1")
 	cmd.PersistentFlags().StringVar(&server, "server", "", "Octopus Server's API endpoint or env param OCTOPUS_CLI_SERVER")
 	cmd.PersistentFlags().StringVar(&apiKey, "apikey", "", "Octopus API key or env param OCTOPUS_CLI_API_KEY")
 	return cmd
