@@ -199,11 +199,12 @@ func TestAddEnvService(t *testing.T) {
 		return name == envTerraformType
 	})
 
-	service, ok := resources[envServiceName]
+	create, ok := resources[envServiceName]
 	if !ok {
 		t.Fatalf("resources[%q] was not registered", envServiceName)
 	}
-	env, ok := service(KubernetesService{}).(*Env)
+	service := create(KubernetesService{})
+	env, ok := service.(*Env)
 	if !ok {
 		t.Fatalf("service type = %T, want *Env", service)
 	}

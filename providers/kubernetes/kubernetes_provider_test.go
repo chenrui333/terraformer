@@ -43,11 +43,12 @@ func TestAddDefaultServiceAccountService(t *testing.T) {
 		return name == "kubernetes_default_service_account_v1"
 	})
 
-	service, ok := resources[defaultServiceAccountServiceName]
+	create, ok := resources[defaultServiceAccountServiceName]
 	if !ok {
 		t.Fatalf("resources[%q] was not registered", defaultServiceAccountServiceName)
 	}
-	defaultServiceAccount, ok := service(KubernetesService{}).(*DefaultServiceAccount)
+	service := create(KubernetesService{})
+	defaultServiceAccount, ok := service.(*DefaultServiceAccount)
 	if !ok {
 		t.Fatalf("service type = %T, want *DefaultServiceAccount", service)
 	}
@@ -96,11 +97,12 @@ func TestAddNodeTaintService(t *testing.T) {
 		return name == nodeTaintTerraformType
 	})
 
-	service, ok := resources[nodeTaintServiceName]
+	create, ok := resources[nodeTaintServiceName]
 	if !ok {
 		t.Fatalf("resources[%q] was not registered", nodeTaintServiceName)
 	}
-	nodeTaint, ok := service(KubernetesService{}).(*NodeTaint)
+	service := create(KubernetesService{})
+	nodeTaint, ok := service.(*NodeTaint)
 	if !ok {
 		t.Fatalf("service type = %T, want *NodeTaint", service)
 	}
@@ -149,11 +151,12 @@ func TestAddConfigMapDataService(t *testing.T) {
 		return name == configMapDataTerraformType
 	})
 
-	service, ok := resources[configMapDataServiceName]
+	create, ok := resources[configMapDataServiceName]
 	if !ok {
 		t.Fatalf("resources[%q] was not registered", configMapDataServiceName)
 	}
-	configMapData, ok := service(KubernetesService{}).(*ConfigMapData)
+	service := create(KubernetesService{})
+	configMapData, ok := service.(*ConfigMapData)
 	if !ok {
 		t.Fatalf("service type = %T, want *ConfigMapData", service)
 	}
@@ -202,11 +205,12 @@ func TestAddSecretDataService(t *testing.T) {
 		return name == secretDataTerraformType
 	})
 
-	service, ok := resources[secretDataServiceName]
+	create, ok := resources[secretDataServiceName]
 	if !ok {
 		t.Fatalf("resources[%q] was not registered", secretDataServiceName)
 	}
-	secretData, ok := service(KubernetesService{}).(*SecretData)
+	service := create(KubernetesService{})
+	secretData, ok := service.(*SecretData)
 	if !ok {
 		t.Fatalf("service type = %T, want *SecretData", service)
 	}

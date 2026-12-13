@@ -563,8 +563,8 @@ func listCmd(provider terraformutils.ProviderGenerator) *cobra.Command {
 			return nil
 		},
 	}
-	// Shadow the importer's required flag with a valid optional flag. Cobra
-	// renders usage on discovery errors and cannot format a nil flag value.
+	// Shadow the importer's required flag with a valid optional flag.
+	// Rendering help or usage panics if a flag has a nil value.
 	cmd.Flags().StringSlice("resources", nil, "")
 	_ = cmd.Flags().MarkHidden("resources")
 	return cmd

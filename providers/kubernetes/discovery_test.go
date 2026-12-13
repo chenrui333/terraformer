@@ -17,6 +17,7 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
@@ -248,8 +249,8 @@ func TestPreferredResourcesAllGroupsFailed(t *testing.T) {
 
 func TestKindPagination(t *testing.T) {
 	for _, useDynamic := range []bool{false, true} {
-		for _, failSecond := range []bool{false, true} {
-			t.Run(fmt.Sprintf("dynamic=%t/failSecond=%t", useDynamic, failSecond), func(t *testing.T) {
+		for _, status := range []int{http.StatusOK, http.StatusForbidden, http.StatusGone} {
+			t.Run(fmt.Sprintf("dynamic=%t/secondPage=%d", useDynamic, status), func(t *testing.T) {
 				var calls atomic.Int32
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("Content-Type", "application/json")
@@ -265,8 +266,13 @@ func TestKindPagination(t *testing.T) {
 						if r.URL.Query().Get("continue") != "next+/=" {
 							t.Errorf("bad continuation: %s", r.URL)
 						}
-						if failSecond {
-							http.Error(w, "forbidden", http.StatusForbidden)
+						switch status {
+						case http.StatusForbidden:
+							http.Error(w, "forbidden", status)
+							return
+						case http.StatusGone:
+							w.WriteHeader(status)
+							fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","message":"expired","reason":"Expired","code":410}`)
 							return
 						}
 						fmt.Fprint(w, `{"apiVersion":"v1","kind":"ConfigMapList","items":[
@@ -290,9 +296,12 @@ func TestKindPagination(t *testing.T) {
 				if calls.Load() != 2 {
 					t.Fatalf("list calls = %d, want 2", calls.Load())
 				}
-				if failSecond {
+				if status != http.StatusOK {
 					assertResourceIDs(t, kind.Resources, nil)
-					if err == nil || !strings.Contains(strings.ToLower(err.Error()), "forbidden") {
+					if status == http.StatusGone && !apierrors.IsResourceExpired(err) {
+						t.Fatalf("second page error = %v, want expired token", err)
+					}
+					if status == http.StatusForbidden && !apierrors.IsForbidden(err) {
 						t.Fatalf("second page error = %v, want forbidden", err)
 					}
 					return
