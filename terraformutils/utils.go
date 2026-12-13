@@ -63,9 +63,12 @@ func NewTfState(resources []Resource) *TfStateV4 {
 		Serial:           1,
 		Lineage:          "",
 		Outputs:          map[string]TfOutputV4{},
-		Resources:        []TfResourceV4{},
+		Resources:        make([]TfResourceV4, len(resources)),
 	}
-	for _, r := range resources {
+	instances := make([]TfInstanceV4, len(resources))
+	var provider, address string
+	for i := range resources {
+		r := &resources[i]
 		for k, v := range r.Outputs {
 			tfstate.Outputs[k] = TfOutputV4{
 				Value:     v.Value,
@@ -73,22 +76,26 @@ func NewTfState(resources []Resource) *TfStateV4 {
 				Sensitive: v.Sensitive,
 			}
 		}
-	}
-	for _, resource := range resources {
-		instance := newTfInstance(resource)
-
-		tfstate.Resources = append(tfstate.Resources, TfResourceV4{
-			Mode:      "managed",
-			Type:      resource.InstanceInfo.Type,
-			Name:      resource.ResourceName,
-			Provider:  ProviderConfigAddress(resource.Provider),
-			Instances: []TfInstanceV4{instance},
-		})
+		if i == 0 || provider != r.Provider {
+			provider = r.Provider
+			address = ProviderConfigAddress(provider)
+		}
+		instances[i] = newTfInstance(*r)
+		tfstate.Resources[i] = TfResourceV4{
+			Mode:     "managed",
+			Type:     r.InstanceInfo.Type,
+			Name:     r.ResourceName,
+			Provider: address,
+			// Cap each view so appending an instance can't overwrite its neighbor.
+			Instances: instances[i : i+1 : i+1],
+		}
 	}
 	sort.Slice(tfstate.Resources, func(i, j int) bool {
-		left := tfstate.Resources[i].Type + "." + tfstate.Resources[i].Name
-		right := tfstate.Resources[j].Type + "." + tfstate.Resources[j].Name
-		return left < right
+		left, right := &tfstate.Resources[i], &tfstate.Resources[j]
+		if left.Type != right.Type {
+			return left.Type < right.Type
+		}
+		return left.Name < right.Name
 	})
 	return tfstate
 }

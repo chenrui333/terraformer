@@ -90,6 +90,40 @@ func TestNewTfStateStructure(t *testing.T) {
 	}
 }
 
+func TestStateInstancesStayIndependentAcrossSortAndAppend(t *testing.T) {
+	a := NewSimpleResource("one", "z", "example_item", "aws", nil)
+	b := NewSimpleResource("two", "a", "example_item", "cloudflare", nil)
+	c := NewSimpleResource("three", "b", "example_item", "aws", nil)
+	state := NewTfState([]Resource{a, b, c})
+	first := &state.Resources[0]
+	first.Instances = append(first.Instances, TfInstanceV4{})
+	for i, want := range []struct{ id, provider string }{{"two", "cloudflare"}, {"three", "aws"}, {"one", "aws"}} {
+		r := state.Resources[i]
+		if r.Instances[0].AttributesFlat["id"] != want.id || r.Provider != ProviderConfigAddress(want.provider) {
+			t.Fatalf("state entry %d lost its identity", i)
+		}
+	}
+}
+
+func FuzzResourceIdentity(f *testing.F) {
+	f.Add("a/b", "a-002F-b", "same", "different")
+	f.Add("ü", "ü", "shared", "shared")
+	f.Fuzz(func(t *testing.T, left, right, firstID, secondID string) {
+		a := NewSimpleResource(firstID, left, "example_item", "example", nil)
+		b := NewSimpleResource(secondID, right, "example_item", "example", nil)
+		s := Service{Resources: []Resource{a, b}, Filter: []ResourceFilter{{ServiceName: "other", FieldPath: "id"}}}
+		s.InitialCleanup()
+		if (len(s.Resources) == 1) != (firstID != "" && firstID == secondID) {
+			t.Fatal("deduplication confused a sanitized name with a remote identity")
+		}
+		for _, r := range s.Resources {
+			if r.InstanceInfo.Id != r.InstanceInfo.Type+"."+r.ResourceName {
+				t.Fatal("resource label and instance address diverged")
+			}
+		}
+	})
+}
+
 func TestNewTfStateOutputs(t *testing.T) {
 	r := NewResource("id-1", "name-1", "aws_vpc", "aws", nil, nil, nil)
 	r.Outputs = map[string]*tfcompat.OutputState{

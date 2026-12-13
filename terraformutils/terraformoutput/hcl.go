@@ -103,16 +103,36 @@ func outputHclFiles(write func(string, []byte) error, resources []terraformutils
 	if isCompact {
 		return printFile(write, resources, "resources", path, output, sort)
 	}
-	typeOfServices := map[string][]terraformutils.Resource{}
-	for _, r := range resources {
-		typeOfServices[r.InstanceInfo.Type] = append(typeOfServices[r.InstanceInfo.Type], r)
+	// Most services emit a single type. Render that slice directly instead
+	// of copying every Resource through a growing per-type bucket.
+	if len(resources) == 0 {
+		return nil
 	}
-	for k, v := range typeOfServices {
-		fileName := strings.ReplaceAll(k, strings.Split(k, "_")[0]+"_", "")
+	counts := make(map[string]int)
+	for i := range resources {
+		counts[resources[i].InstanceInfo.Type]++
+	}
+	render := func(typ string, rows []terraformutils.Resource) error {
+		prefix, _, _ := strings.Cut(typ, "_")
+		fileName := strings.ReplaceAll(typ, prefix+"_", "")
 		if fileName == "" {
-			return fmt.Errorf("empty generated filename for type %q", k)
+			return fmt.Errorf("empty generated filename for type %q", typ)
 		}
-		if err := printFile(write, v, fileName, path, output, sort); err != nil {
+		return printFile(write, rows, fileName, path, output, sort)
+	}
+	if len(counts) == 1 {
+		return render(resources[0].InstanceInfo.Type, resources)
+	}
+	groups := make(map[string][]terraformutils.Resource, len(counts))
+	for typ, count := range counts {
+		groups[typ] = make([]terraformutils.Resource, 0, count)
+	}
+	for i := range resources {
+		typ := resources[i].InstanceInfo.Type
+		groups[typ] = append(groups[typ], resources[i])
+	}
+	for typ, rows := range groups {
+		if err := render(typ, rows); err != nil {
 			return err
 		}
 	}
