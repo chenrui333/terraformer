@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "resources": [
+    {
+      "resource": "vault_ad_secret_backend",
+      "service_family": "ad_secret_backend",
+      "reason": "The AD bind password cannot be reconstructed. Import only the mount and supported roles.",
+      "evidence": "Vault provider 5.14.0 requires bindpass but readConfigResource never sets it.",
+      "status": "secret-required",
+      "references": ["https://github.com/hashicorp/terraform-provider-vault/blob/v5.14.0/vault/resource_ad_secret_backend.go"]
+    },
+    {
+      "resource": "vault_cert_auth_backend_role",
+      "service_family": "cert_auth_backend_role",
+      "reason": "Certificate auth roles have no provider importer.",
+      "evidence": "Vault provider 5.14.0 certAuthBackendRoleResource declares CRUD callbacks but no Importer. Certificate entries live under certs, not role.",
+      "status": "not-importable",
+      "references": ["https://github.com/hashicorp/terraform-provider-vault/blob/v5.14.0/vault/resource_cert_auth_backend_role.go"]
+    },
+    {
+      "resource": "vault_generic_secret",
+      "service_family": "generic_secret",
+      "reason": "Import would export KV secret contents into Terraform configuration, state and saved plans.",
+      "evidence": "Vault provider 5.14.0 genericSecretResourceRead populates data and required data_json from the full secret. Removing both leaves an invalid resource.",
+      "status": "policy-skip",
+      "references": ["https://github.com/hashicorp/terraform-provider-vault/blob/v5.14.0/vault/resource_generic_secret.go"]
+    },
+    {
+      "resource": "vault_okta_auth_backend_user",
+      "service_family": "okta_auth_backend_user",
+      "reason": "Okta user mappings have no provider importer.",
+      "evidence": "Vault provider 5.14.0 oktaAuthBackendUserResource declares CRUD callbacks but no Importer. Read uses prior path and username rather than parsing the ID.",
+      "status": "not-importable",
+      "references": ["https://github.com/hashicorp/terraform-provider-vault/blob/v5.14.0/vault/resource_okta_auth_backend_user.go"]
+    },
+    {
+      "resource": "vault_rabbitmq_secret_backend",
+      "service_family": "rabbitmq_secret_backend",
+      "reason": "RabbitMQ connection credentials cannot be reconstructed. Import only the mount and supported roles.",
+      "evidence": "Vault provider 5.14.0 requires connection_uri, username and password or password_wo, but rabbitMQSecretBackendRead only restores mount settings.",
+      "status": "secret-required",
+      "references": ["https://github.com/hashicorp/terraform-provider-vault/blob/v5.14.0/vault/resource_rabbitmq_secret_backend.go"]
+    }
+  ]
+}

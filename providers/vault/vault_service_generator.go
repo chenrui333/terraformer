@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -14,245 +15,212 @@ import (
 
 type ServiceGenerator struct {
 	terraformutils.Service
-	client    *vault.Client
-	mountType string
-	resource  string
+	client       *vault.Client
+	mountType    string
+	resource     string
+	ownedEngines map[string]bool
 }
 
-func (g *ServiceGenerator) setVaultClient() error {
-	client, err := vault.NewClient(&vault.Config{Address: g.Args["address"].(string)})
+func (g *ServiceGenerator) setVaultClient(address, token string) error {
+	client, err := vault.NewClient(&vault.Config{Address: address})
 	if err != nil {
 		return err
 	}
-	if g.Args["token"] != "" {
-		client.SetToken(g.Args["token"].(string))
-	}
+	client.SetToken(token)
 	g.client = client
 	return nil
 }
 
+// Selectors describe the discovery scope, not necessarily the managed type.
+// AD and RabbitMQ configs need unreadable credentials; PKI has no backend type.
+func resourceType(service string) string {
+	switch service {
+	case "ad_secret_backend", "pki_secret_backend", "rabbitmq_secret_backend":
+		return "vault_mount"
+	case "ad_secret_backend_role":
+		return "vault_ad_secret_role"
+	default:
+		return "vault_" + service
+	}
+}
+
+var plainLabel = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+
+// Preserve unambiguous legacy labels. Reserve one prefix for encoded IDs so
+// neither Terraform's escape sequences nor an underscore join can collide.
+func resourceLabel(id, parent, name string) string {
+	label := name
+	if parent != "" {
+		label = parent + "_" + name
+	}
+	if !strings.Contains(parent, "_") && plainLabel.MatchString(label) && !strings.HasPrefix(label, "vaultid-") {
+		return label
+	}
+	return "vaultid-" + hex.EncodeToString([]byte(id))
+}
+
+// Vault's ResponseError includes arbitrary response bodies, including raw
+// proxy errors. Keep the HTTP status and operation, not the body, in reports.
+func discoveryError(path string, err error) error {
+	var response *vault.ResponseError
+	if errors.As(err, &response) {
+		return &vault.ResponseError{HTTPMethod: response.HTTPMethod, URL: path, StatusCode: response.StatusCode}
+	}
+	return fmt.Errorf("list vault entities at %s: %w", path, err)
+}
+
 func (g *ServiceGenerator) InitResources() error {
+	typ := resourceType(g.Name)
+	for i := range g.Filter {
+		filter := &g.Filter[i]
+		filter.ServiceName = strings.TrimPrefix(filter.ServiceName, "vault_")
+		if filter.ServiceName == g.Name {
+			filter.ServiceName = strings.TrimPrefix(typ, "vault_")
+		}
+	}
 	switch g.resource {
-	case "secret_backend":
-		return g.createSecretBackendResources()
-	case "secret_backend_role":
-		return g.createSecretBackendRoleResources()
-	case "auth_backend":
-		return g.createAuthBackendResources()
-	case "auth_backend_role":
-		return g.createAuthBackendEntityResources("role", "role")
-	case "auth_backend_user":
-		return g.createAuthBackendEntityResources("users", "user")
-	case "auth_backend_group":
-		return g.createAuthBackendEntityResources("groups", "group")
 	case "policy":
 		return g.createPolicyResources()
-	case "generic_secret":
-		return g.createGenericSecretResources()
-	case "mount":
-		return g.createMountResources()
+	case "mount", "secret_backend", "secret_backend_role":
+		mounts, err := g.client.Sys().ListMounts()
+		if err != nil {
+			return discoveryError("sys/mounts", err)
+		}
+		for path, mount := range mounts {
+			if !userMount(mount.Type) || g.ownedEngines[mount.Type] || (g.mountType != "" && g.mountType != mount.Type) {
+				continue
+			}
+			mountPath := strings.TrimSuffix(path, "/")
+			if g.resource == "secret_backend_role" {
+				if err := g.listEntities(mountPath, mountPath+"/roles", typ); err != nil {
+					return err
+				}
+			} else {
+				g.addResource(mountPath, "", mountPath, typ)
+			}
+		}
+		return nil
+	case "auth_backend", "auth_backend_role", "auth_backend_user", "auth_backend_group":
+		return g.createAuthResources(typ)
 	default:
-		return errors.New("unsupported service type. shouldn't ever reach here")
+		return errors.New("unsupported vault service type")
 	}
 }
 
-func (g *ServiceGenerator) createSecretBackendResources() error {
-	mounts, err := g.mountsByType()
-	if err != nil {
-		return err
+func userMount(engine string) bool {
+	switch strings.TrimPrefix(engine, "ns_") {
+	case "", "system", "identity", "cubbyhole", "token", "agent_registry":
+		return false
 	}
-	for _, mount := range mounts {
-		g.Resources = append(g.Resources,
-			terraformutils.NewSimpleResource(
-				mount,
-				mount,
-				fmt.Sprintf("vault_%s_secret_backend", g.mountType),
-				g.ProviderName,
-				[]string{}))
-	}
-	return nil
+	return true
 }
 
-func (g *ServiceGenerator) createSecretBackendRoleResources() error {
-	mounts, err := g.mountsByType()
+func (g *ServiceGenerator) createAuthResources(typ string) error {
+	backends, err := g.client.Sys().ListAuth()
 	if err != nil {
-		return err
+		return discoveryError("sys/auth", err)
 	}
-	for _, mount := range mounts {
-		path := fmt.Sprintf("%s/roles", mount)
-		s, err := g.client.Logical().List(path)
-		if err != nil {
-			return fmt.Errorf("list vault secret backend roles at %s: %w", path, err)
-		}
-		if s == nil {
-			log.Printf("call to %s returned nil result", path)
+	for path, backend := range backends {
+		if backend.Type != g.mountType {
 			continue
 		}
-		roles, ok := s.Data["keys"]
-		if !ok {
-			log.Printf("no keys in call to %s", path)
+		parent := strings.TrimSuffix(path, "/")
+		entity := "role"
+		switch g.resource {
+		case "auth_backend":
+			g.addResource(parent, "", parent, typ)
+			continue
+		case "auth_backend_user":
+			entity = "users"
+		case "auth_backend_group":
+			entity = "groups"
+		case "auth_backend_role":
+			if g.mountType == "token" {
+				entity = "roles"
+			}
+		}
+		// These importers split at fixed positions rather than matching the
+		// whole mount path. Never silently redirect a nested mount.
+		if (g.mountType == "alicloud" || g.mountType == "okta") && strings.Contains(parent, "/") {
+			log.Printf("Skipping nested %s mount: the provider cannot parse its import ID", g.mountType)
 			continue
 		}
-		for _, role := range roles.([]interface{}) {
-			g.Resources = append(g.Resources,
-				terraformutils.NewSimpleResource(
-					fmt.Sprintf("%s/roles/%s", mount, role),
-					fmt.Sprintf("%s_%s", mount, role),
-					fmt.Sprintf("vault_%s_secret_backend_role", g.mountType),
-					g.ProviderName,
-					[]string{}))
+		if err := g.listEntities(parent, "auth/"+parent+"/"+entity, typ); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func (g *ServiceGenerator) mountsByType() ([]string, error) {
-	mounts, err := g.client.Sys().ListMounts()
-	if err != nil {
-		return nil, err
+func (g *ServiceGenerator) listEntities(parent, path, typ string) error {
+	prefix := path + "/"
+	if typ == "vault_okta_auth_backend_group" {
+		prefix = parent + "/"
 	}
-	var typeMounts []string
-	for name, mount := range mounts {
-		if g.mountType == "" || mount.Type == g.mountType {
-			id := strings.ReplaceAll(name, "/", "")
-			typeMounts = append(typeMounts, id)
+	for _, filter := range g.Filter {
+		if filter.FieldPath != "id" || !filter.IsApplicable(strings.TrimPrefix(typ, "vault_")) {
+			continue
+		}
+		match := false
+		for _, id := range filter.AcceptableValues {
+			if strings.HasPrefix(id, prefix) {
+				match = true
+				break
+			}
+		}
+		if !match {
+			return nil
 		}
 	}
-	return typeMounts, nil
-}
-
-func (g *ServiceGenerator) createAuthBackendResources() error {
-	backends, err := g.backendsByType()
+	s, err := g.client.Logical().List(path)
 	if err != nil {
-		return err
+		return discoveryError(path, err)
 	}
-	for _, backend := range backends {
-		g.Resources = append(g.Resources,
-			terraformutils.NewSimpleResource(
-				backend,
-				backend,
-				fmt.Sprintf("vault_%s_auth_backend", g.mountType),
-				g.ProviderName,
-				[]string{}))
+	if s == nil {
+		return nil
+	}
+	keys, ok := s.Data["keys"].([]interface{})
+	if !ok {
+		return fmt.Errorf("invalid vault listing at %s: expected keys", path)
+	}
+	for _, key := range keys {
+		name, ok := key.(string)
+		if !ok || name == "" || name == "." || name == ".." || strings.Contains(name, "/") {
+			return fmt.Errorf("invalid vault entity name at %s", path)
+		}
+		g.addResource(prefix+name, parent, name, typ)
 	}
 	return nil
 }
 
-func (g *ServiceGenerator) createAuthBackendEntityResources(apiEntity, tfEntity string) error {
-	backends, err := g.backendsByType()
-	if err != nil {
-		return err
+func (g *ServiceGenerator) addResource(id, parent, name, typ string) {
+	r := terraformutils.NewSimpleResource(id, resourceLabel(id, parent, name), typ, g.ProviderName, nil)
+	// Azure reads the full path but does not parse the backend and role.
+	if typ == "vault_azure_secret_backend_role" {
+		r.InstanceState.Attributes["backend"] = parent
+		r.InstanceState.Attributes["role"] = name
 	}
-	for _, backend := range backends {
-		path := fmt.Sprintf("/auth/%s/%s", backend, apiEntity)
-		s, err := g.client.Logical().List(path)
-		if err != nil {
-			return fmt.Errorf("list vault auth backend %s at %s: %w", apiEntity, path, err)
-		}
-		if s == nil {
-			log.Printf("call to %s returned nil result", path)
-			continue
-		}
-		names, ok := s.Data["keys"]
-		if !ok {
-			log.Printf("no keys in call to %s", path)
-			continue
-		}
-		for _, name := range names.([]interface{}) {
-			g.Resources = append(g.Resources,
-				terraformutils.NewSimpleResource(
-					fmt.Sprintf("auth/%s/%s/%s", backend, apiEntity, name),
-					fmt.Sprintf("%s_%s", backend, name),
-					fmt.Sprintf("vault_%s_auth_backend_%s", g.mountType, tfEntity),
-					g.ProviderName,
-					[]string{}))
-		}
-	}
-	return nil
+	g.Resources = append(g.Resources, r)
 }
 
-func (g *ServiceGenerator) backendsByType() ([]string, error) {
-	authBackends, err := g.client.Sys().ListAuth()
-	if err != nil {
-		return nil, err
+func reservedPolicy(name string) bool {
+	switch name {
+	case "root", "response-wrapping", "control-group", "default", "default-ceiling":
+		return true
 	}
-	var typeBackends []string
-	for name, authBackend := range authBackends {
-		if authBackend.Type != g.mountType {
-			continue
-		}
-		id := strings.ReplaceAll(name, "/", "")
-		typeBackends = append(typeBackends, id)
-	}
-	return typeBackends, nil
+	return false
 }
 
 func (g *ServiceGenerator) createPolicyResources() error {
 	policies, err := g.client.Sys().ListPolicies()
 	if err != nil {
-		return err
+		return discoveryError("sys/policies/acl", err)
 	}
 	for _, policy := range policies {
-		if policy == "root" {
+		if reservedPolicy(policy) {
 			continue
 		}
-		g.Resources = append(g.Resources,
-			terraformutils.NewSimpleResource(
-				policy,
-				policy,
-				"vault_policy",
-				g.ProviderName,
-				[]string{}))
-	}
-	return nil
-}
-
-func (g *ServiceGenerator) createGenericSecretResources() error {
-	mounts, err := g.mountsByType()
-	if err != nil {
-		return err
-	}
-	for _, mount := range mounts {
-		path := fmt.Sprintf("%s/", mount)
-		s, err := g.client.Logical().List(path)
-		if err != nil {
-			return fmt.Errorf("list vault generic secrets at %s: %w", path, err)
-		}
-		if s == nil {
-			log.Printf("call to %s returned nil result", path)
-			continue
-		}
-		secrets, ok := s.Data["keys"]
-		if !ok {
-			log.Printf("no keys in call to %s", path)
-			continue
-		}
-		for _, secret := range secrets.([]interface{}) {
-			g.Resources = append(g.Resources,
-				terraformutils.NewSimpleResource(
-					fmt.Sprintf("%s/%s", mount, secret),
-					fmt.Sprintf("%s_%s", mount, secret),
-					"vault_generic_secret",
-					g.ProviderName,
-					[]string{}))
-		}
-	}
-	return nil
-}
-
-func (g *ServiceGenerator) createMountResources() error {
-	mounts, err := g.mountsByType()
-	if err != nil {
-		return err
-	}
-	for _, mount := range mounts {
-		g.Resources = append(g.Resources,
-			terraformutils.NewSimpleResource(
-				mount,
-				mount,
-				"vault_mount",
-				g.ProviderName,
-				[]string{}))
+		g.addResource(policy, "", policy, "vault_policy")
 	}
 	return nil
 }
@@ -260,6 +228,20 @@ func (g *ServiceGenerator) createMountResources() error {
 func (g *ServiceGenerator) PostConvertHook() error {
 	for _, resource := range g.Resources {
 		switch resource.InstanceInfo.Type {
+		case "vault_approle_auth_backend_role":
+			// The optional, computed RoleID may itself be a login credential.
+			// The subsequent typed conversion rebuilds state from the flatmap.
+			delete(resource.Item, "role_id")
+			delete(resource.InstanceState.Attributes, "role_id")
+			resource.InstanceState.TypedAttributes = nil
+		case "vault_okta_auth_backend":
+			// Both are optional+computed. Leave membership out of configuration
+			// so the parent cannot also manage standalone group mappings.
+			delete(resource.Item, "group")
+			delete(resource.Item, "user")
+			if resource.Item["org_name"] != nil {
+				delete(resource.Item, "organization")
+			}
 		case "vault_aws_secret_backend_role":
 			if policyDocument, ok := resource.Item["policy_document"]; ok {
 				// borrowed from providers/aws/aws_service.go
