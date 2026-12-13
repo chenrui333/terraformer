@@ -222,7 +222,7 @@ jobs:
         if [[ "$TERRAFORMER_BUILD_GOOS" != windows ]]; then
           mkdir -p .goreleaser-extra/all-binaries
           GOOS="$TERRAFORMER_BUILD_GOOS" GOARCH="$TERRAFORMER_BUILD_GOARCH" \
-            go build -ldflags "$TERRAFORMER_LDFLAGS" \
+            go build -tags=disable_grpc_modules -ldflags "$TERRAFORMER_LDFLAGS" \
             -o ".goreleaser-extra/all-binaries/terraformer-all-${TERRAFORMER_BUILD_GOOS}-${TERRAFORMER_BUILD_GOARCH}" .
           (cd .goreleaser-extra/all-binaries && sha256sum terraformer-* > SHA256SUMS)
         fi
