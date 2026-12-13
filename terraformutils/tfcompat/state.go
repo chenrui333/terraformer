@@ -123,13 +123,9 @@ func (s *InstanceState) AttrsAsObjectValue(ty cty.Type) (cty.Value, error) {
 	if s == nil {
 		s = &InstanceState{}
 	}
-	if s.Attributes == nil {
-		s.Attributes = map[string]string{}
-	}
-	if s.ID != "" {
-		s.Attributes["id"] = s.ID
-	}
-	return HCL2ValueFromFlatmap(s.Attributes, ty)
+	// The ID is an input to the read, not a change to the provider snapshot.
+	// Multiple discovery rows may also share the same attribute map.
+	return hcl2ValueFromFlatmapObject(s.Attributes, "", ty.AttributeTypes(), s.ID)
 }
 
 func cloneStringMap(input map[string]string) map[string]string {

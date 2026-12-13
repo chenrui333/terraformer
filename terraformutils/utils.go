@@ -4,6 +4,7 @@ package terraformutils
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -16,6 +17,8 @@ import (
 
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 var errAuthAborted = errors.New("skipped due to auth failure in this session")
@@ -251,6 +254,8 @@ func RefreshResourcesByProvider(providersMapping *ProvidersMapping, providerWrap
 
 	var panickedIDs sync.Map
 	var authAbort atomic.Bool
+	// Discovery can expire the session after earlier services queued work.
+	authAbort.Store(sessionKey != "" && report.IsAuthFailed(sessionKey))
 	refreshedResources, err := RefreshResources(regularResources, providerWrapper, spResourcesList, &panickedIDs, &authAbort)
 	if err != nil {
 		return err
@@ -333,8 +338,15 @@ func refreshOne(r *Resource, provider *providerwrapper.ProviderWrapper, panicked
 	}
 	log.Println("Refreshing state...", r.InstanceInfo.Id)
 	r.Refresh(provider)
-	if r.RefreshError != nil && importreport.ClassifyError(r.RefreshError) == importreport.CategoryAuth {
-		authAbort.Store(true)
+	if r.RefreshError == nil {
+		return
+	}
+	if importreport.ClassifyError(r.RefreshError) == importreport.CategoryAuth {
+		if authAbort.CompareAndSwap(false, true) {
+			provider.CancelRefresh()
+		}
+	} else if authAbort.Load() && (errors.Is(r.RefreshError, context.Canceled) || status.Code(r.RefreshError) == codes.Canceled) {
+		r.RefreshError = errAuthAborted
 	}
 }
 

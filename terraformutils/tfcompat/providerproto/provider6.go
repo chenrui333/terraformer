@@ -59,17 +59,19 @@ func (p provider6Client) GetProviderSchema(ctx context.Context) (GetProviderSche
 		}, false
 	}
 	resp := GetProviderSchemaResponse{
-		Provider:      proto6ToProviderSchema(protoResp.Provider),
-		ProviderMeta:  proto6ToOptionalProviderSchema(protoResp.ProviderMeta),
-		ResourceTypes: map[string]configschema.Schema{},
-		DataSources:   map[string]configschema.Schema{},
+		ResourceTypes: make(map[string]configschema.Schema, len(protoResp.ResourceSchemas)),
+		DataSources:   make(map[string]configschema.Schema, len(protoResp.DataSourceSchemas)),
 		Diagnostics:   diagnosticsFromProto6(protoResp.Diagnostics),
 	}
+	resp.Provider = resp.proto6ToProviderSchema(protoResp.Provider)
+	if protoResp.ProviderMeta != nil {
+		resp.ProviderMeta = resp.proto6ToProviderSchema(protoResp.ProviderMeta)
+	}
 	for name, schema := range protoResp.ResourceSchemas {
-		resp.ResourceTypes[name] = proto6ToProviderSchema(schema)
+		resp.ResourceTypes[name] = resp.proto6ToProviderSchema(schema)
 	}
 	for name, schema := range protoResp.DataSourceSchemas {
-		resp.DataSources[name] = proto6ToProviderSchema(schema)
+		resp.DataSources[name] = resp.proto6ToProviderSchema(schema)
 	}
 	return resp, true
 }
@@ -181,24 +183,17 @@ func decodeDynamicValue6(v *tfplugin6.DynamicValue, ty cty.Type) (res cty.Value,
 	return res, err
 }
 
-func proto6ToProviderSchema(s *tfplugin6.Schema) configschema.Schema {
+func (r *GetProviderSchemaResponse) proto6ToProviderSchema(s *tfplugin6.Schema) configschema.Schema {
 	if s == nil {
 		return emptySchema()
 	}
 	return configschema.Schema{
 		Version: s.Version,
-		Block:   proto6ToConfigSchema(s.Block),
+		Block:   r.proto6ToConfigSchema(s.Block),
 	}
 }
 
-func proto6ToOptionalProviderSchema(s *tfplugin6.Schema) configschema.Schema {
-	if s == nil {
-		return configschema.Schema{}
-	}
-	return proto6ToProviderSchema(s)
-}
-
-func proto6ToConfigSchema(b *tfplugin6.Schema_Block) *configschema.Block {
+func (r *GetProviderSchemaResponse) proto6ToConfigSchema(b *tfplugin6.Schema_Block) *configschema.Block {
 	if b == nil {
 		return configschema.EmptyBlock()
 	}
@@ -220,26 +215,22 @@ func proto6ToConfigSchema(b *tfplugin6.Schema_Block) *configschema.Block {
 			Deprecated:      a.Deprecated,
 		}
 		if len(a.Type) > 0 {
-			attrType, err := ctyjson.UnmarshalType(a.Type)
-			if err != nil {
-				panic(err)
-			}
-			attr.Type = attrType
+			attr.Type = r.attributeType(a.Name, a.Type)
 		} else if a.NestedType == nil {
 			attr.Type = cty.DynamicPseudoType
 		}
 		if a.NestedType != nil {
-			attr.NestedType = proto6ObjectToConfigSchema(a.NestedType)
+			attr.NestedType = r.proto6ObjectToConfigSchema(a.NestedType)
 		}
 		block.Attributes[a.Name] = attr
 	}
 	for _, nested := range b.BlockTypes {
-		block.BlockTypes[nested.TypeName] = proto6ToNestedBlock(nested)
+		block.BlockTypes[nested.TypeName] = r.proto6ToNestedBlock(nested)
 	}
 	return block
 }
 
-func proto6ToNestedBlock(b *tfplugin6.Schema_NestedBlock) *configschema.NestedBlock {
+func (r *GetProviderSchemaResponse) proto6ToNestedBlock(b *tfplugin6.Schema_NestedBlock) *configschema.NestedBlock {
 	if b == nil {
 		return &configschema.NestedBlock{Block: *configschema.EmptyBlock()}
 	}
@@ -248,11 +239,11 @@ func proto6ToNestedBlock(b *tfplugin6.Schema_NestedBlock) *configschema.NestedBl
 		MinItems: int(b.MinItems),
 		MaxItems: int(b.MaxItems),
 	}
-	nested.Block = *proto6ToConfigSchema(b.Block)
+	nested.Block = *r.proto6ToConfigSchema(b.Block)
 	return nested
 }
 
-func proto6ObjectToConfigSchema(b *tfplugin6.Schema_Object) *configschema.Object {
+func (r *GetProviderSchemaResponse) proto6ObjectToConfigSchema(b *tfplugin6.Schema_Object) *configschema.Object {
 	if b == nil {
 		return nil
 	}
@@ -277,16 +268,12 @@ func proto6ObjectToConfigSchema(b *tfplugin6.Schema_Object) *configschema.Object
 			Deprecated:      a.Deprecated,
 		}
 		if len(a.Type) > 0 {
-			attrType, err := ctyjson.UnmarshalType(a.Type)
-			if err != nil {
-				panic(err)
-			}
-			attr.Type = attrType
+			attr.Type = r.attributeType(a.Name, a.Type)
 		} else if a.NestedType == nil {
 			attr.Type = cty.DynamicPseudoType
 		}
 		if a.NestedType != nil {
-			attr.NestedType = proto6ObjectToConfigSchema(a.NestedType)
+			attr.NestedType = r.proto6ObjectToConfigSchema(a.NestedType)
 		}
 		object.Attributes[a.Name] = attr
 	}

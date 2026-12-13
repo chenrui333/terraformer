@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,7 +20,37 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
 	"github.com/chenrui333/terraformer/terraformutils/typedjson"
 	"github.com/zclconf/go-cty/cty"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
+
+func TestShutdownRPCIsBounded(t *testing.T) {
+	listener := bufconn.Listen(1 << 16)
+	server := grpc.NewServer(grpc.UnknownServiceHandler(func(_ any, stream grpc.ServerStream) error {
+		if _, ok := stream.Context().Deadline(); !ok {
+			return errors.New("unbounded plugin shutdown")
+		}
+		return stream.SendMsg(&emptypb.Empty{})
+	}))
+	t.Cleanup(server.Stop)
+	go func() { _ = server.Serve(listener) }()
+	conn, err := grpc.NewClient("passthrough:///plugin",
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithDefaultServiceConfig(pluginServiceConfig),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+			return listener.DialContext(ctx)
+		}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if err := conn.Invoke(t.Context(), "/plugin.GRPCController/Shutdown", &emptypb.Empty{}, &emptypb.Empty{}); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestRestartPreservesCurrentProviderOnInitError(t *testing.T) {
 	currentProvider := &providerproto.GRPCProvider{}
@@ -66,6 +97,36 @@ func TestRefreshRequiresResourceSchema(t *testing.T) {
 				t.Fatalf("Refresh() = %v, %v, want no state and %q", got, err, tc.want)
 			}
 		})
+	}
+}
+
+func TestConfigureRejectsSchemaDiagnostics(t *testing.T) {
+	wrapper := &ProviderWrapper{
+		schema: &providerproto.GetProviderSchemaResponse{
+			Provider:    configschema.Schema{Block: configschema.EmptyBlock()},
+			Diagnostics: providerproto.Diagnostics{{Severity: providerproto.DiagnosticError, Summary: "schema failed"}},
+		},
+		config: cty.StringVal("not an object"),
+	}
+	if err := wrapper.configureProvider(); err == nil || !strings.Contains(err.Error(), "schema failed") {
+		t.Fatalf("configuration masked schema error: %v", err)
+	}
+}
+
+func TestCancelBeforeRetryWithoutDelay(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	p := ProviderWrapper{retryCount: 3, ctx: ctx}
+	calls := 0
+	_, err := p.readPriorState("example", func() providerproto.ReadResourceResponse {
+		calls++
+		cancel()
+		return providerproto.ReadResourceResponse{Diagnostics: providerproto.Diagnostics{{
+			Severity: providerproto.DiagnosticError, Summary: "transient",
+		}}}
+	})
+	if !errors.Is(err, context.Canceled) || calls != 1 {
+		t.Fatalf("canceled retry: %d calls, err=%v", calls, err)
 	}
 }
 

@@ -4,10 +4,41 @@
 package tfcompat
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/zclconf/go-cty/cty"
 )
+
+func FuzzFlatmapListCount(f *testing.F) {
+	for _, count := range []string{"0", "1", "2", "-1", "9223372036854775807", "bad", UnknownVariableValue} {
+		f.Add(count)
+	}
+	ty := cty.Object(map[string]cty.Type{"items": cty.List(cty.String)})
+	f.Fuzz(func(t *testing.T, count string) {
+		value, err := HCL2ValueFromFlatmap(map[string]string{"items.#": count, "items.0": "first"}, ty)
+		if count == UnknownVariableValue {
+			if err != nil || value.GetAttr("items").IsKnown() {
+				t.Fatalf("unknown count not preserved: %v", err)
+			}
+			return
+		}
+		n, parseErr := strconv.Atoi(count)
+		if err != nil {
+			if parseErr == nil && n >= 0 && n <= 2 {
+				t.Fatalf("rejected valid count %d: %v", n, err)
+			}
+			return
+		}
+		items := value.GetAttr("items")
+		if parseErr != nil || n < 0 || items.LengthInt() != n {
+			t.Fatalf("invalid decoded length for count %q", count)
+		}
+		if n > 0 && items.Index(cty.NumberIntVal(0)).AsString() != "first" {
+			t.Fatal("list lost its first entry")
+		}
+	})
+}
 
 func TestHCL2ValueFromFlatmapList(t *testing.T) {
 	tests := []struct {

@@ -2,7 +2,14 @@
 
 package importreport
 
-import "strings"
+import (
+	"errors"
+	"slices"
+	"strings"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
 
 var authPatterns = []string{
 	"SSO session has expired",
@@ -38,7 +45,23 @@ func ClassifyError(err error) ErrorCategory {
 	if err == nil {
 		return CategoryUnknown
 	}
+	if unauthenticated(err) {
+		return CategoryAuth
+	}
 	return ClassifyErrorMessage(err.Error())
+}
+
+// A failed fallback wraps both the read and import errors. status.Code alone
+// sees only the first status, which can hide an expired session on the second.
+func unauthenticated(err error) bool {
+	type joined interface {
+		error
+		Unwrap() []error
+	}
+	if causes, ok := errors.AsType[joined](err); ok {
+		return slices.ContainsFunc(causes.Unwrap(), unauthenticated)
+	}
+	return status.Code(err) == codes.Unauthenticated
 }
 
 func ClassifyErrorMessage(msg string) ErrorCategory {
