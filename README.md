@@ -204,8 +204,12 @@ same trusted environment as for discovery:
 - Auth0, commercetools, Heroku, Keycloak, Logz.io, Okta and RabbitMQ: use the
   provider's usual environment settings. Discovery secrets are not saved.
   `KEYCLOAK_CACERT` is saved, so use a certificate-only PEM without private keys.
-- GitHub: use `GITHUB_TOKEN` or GitHub App authentication. Opsgenie: use
-  `OPSGENIE_API_KEY` and the bare regional host in `OPSGENIE_API_URL`.
+- GitHub: use `GITHUB_TOKEN` or GitHub App authentication. For GitHub Enterprise
+  and self-managed GitLab, replay ignores saved `--base-url` values. Set
+  `GITHUB_BASE_URL` or `GITLAB_BASE_URL` for Terraform and verify the intended
+  provider endpoint before running a plan or apply.
+- Opsgenie: set `OPSGENIE_API_KEY` and the bare regional host in
+  `OPSGENIE_API_URL` before discovery. Replay honors the host saved by discovery.
 - Datadog: set `DATADOG_API_KEY` and `DATADOG_APP_KEY`. For a non-default site,
   set `DATADOG_HOST` before replay; the saved `--api-url` is ignored.
 - Gmail: set `GOOGLE_CREDENTIALS` and, for impersonation, `IMPERSONATED_USER_EMAIL`.
