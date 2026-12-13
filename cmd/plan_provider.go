@@ -12,17 +12,15 @@ func initPlanProvider(name string, args []string, factories map[string]func() te
 	factoryName := name
 	// Only Google selects a different plugin by argument. Resolve its exact
 	// variant through the build's registry, without linking Google in other builds.
-	if name == "google" || name == "google-beta" {
+	switch name {
+	case "google-beta":
+		if len(args) != 3 || args[0] == "" || args[1] == "" || args[2] != "beta" {
+			return nil, fmt.Errorf(`invalid google-beta plan: expected region, project and provider type "beta"`)
+		}
 		factoryName = "google"
-		if len(args) < 2 || len(args) > 3 || args[0] == "" || args[1] == "" {
-			return nil, fmt.Errorf("invalid %s plan: expected region, project and optional provider type", name)
-		}
-		variant := ""
-		if len(args) == 3 {
-			variant = args[2]
-		}
-		if (name == "google-beta" && variant != "beta") || (name == "google" && variant != "") {
-			return nil, fmt.Errorf("invalid %s plan: provider type does not match provider name", name)
+	case "google":
+		if len(args) < 2 || len(args) > 3 || args[0] == "" || args[1] == "" || (len(args) == 3 && args[2] != "") {
+			return nil, fmt.Errorf("invalid google plan: expected region, project and no provider type")
 		}
 	}
 	create, ok := factories[factoryName]

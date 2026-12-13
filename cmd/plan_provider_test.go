@@ -3,6 +3,7 @@
 package cmd
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/providers/gcp"
@@ -60,6 +61,8 @@ func TestGooglePlanRejectsInvalidVariantBeforeInit(t *testing.T) {
 	} {
 		if _, err := initPlanProvider(tt.name, tt.args, factories); err == nil {
 			t.Errorf("accepted invalid plan %s %q", tt.name, tt.args)
+		} else if tt.name == "google-beta" && !strings.Contains(err.Error(), `provider type "beta"`) {
+			t.Errorf("missing required variant in error: %v", err)
 		}
 	}
 }

@@ -65,7 +65,10 @@ func (p *GCPProvider) Init(args []string) error {
 	if len(args) == 0 || args[0] == "" {
 		return errors.New("gcp region must be provided")
 	}
-	if len(args) > 2 && args[2] != "" && args[2] != "beta" {
+	if len(args) > 3 {
+		return errors.New("gcp: expected at most region, project and provider type")
+	}
+	if len(args) == 3 && args[2] != "" && args[2] != "beta" {
 		return errors.New("unsupported Google provider type: omit --provider-type or specify beta")
 	}
 
