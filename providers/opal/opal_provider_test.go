@@ -54,9 +54,13 @@ func TestOpalDiscoveryAndRefreshUseSameAPI(t *testing.T) {
 		version, input, providerURL, apiURL string
 	}{
 		{"0.0.2", "https://opal.example.org/prefix", "https://opal.example.org/prefix/v1", "https://opal.example.org/prefix/v1"},
+		{"0.0.2", "https://opal.example.org/tenant%2Fblue/v1/", "https://opal.example.org/tenant%2Fblue/v1", "https://opal.example.org/tenant%2Fblue/v1"},
+		{"0.0.5", "https://opal.example.org/tenant%2Fv1", "https://opal.example.org/tenant%2Fv1/v1", "https://opal.example.org/tenant%2Fv1/v1"},
 		{"0.0.10", "https://opal.example.org/v1/", "https://opal.example.org", "https://opal.example.org/v1"},
 		{"1.0.0", "", "https://api.opal.dev", "https://api.opal.dev/v1"},
 		{"2.0.2", "https://opal.example.org/prefix/v1/", "https://opal.example.org/prefix", "https://opal.example.org/prefix/v1"},
+		{"2.0.2", "https://opal.example.org/tenant%20blue", "https://opal.example.org/tenant%20blue", "https://opal.example.org/tenant%20blue/v1"},
+		{"2.0.2", "https://opal.example.org/café/v1", "https://opal.example.org/caf%C3%A9", "https://opal.example.org/caf%C3%A9/v1"},
 	} {
 		t.Run(tc.version, func(t *testing.T) {
 			installOpalPackage(t, tc.version)
@@ -97,6 +101,7 @@ func TestOpalSchemaCompatibility(t *testing.T) {
 	for _, tc := range []struct {
 		version, service, missing string
 	}{
+		{"0.0.1", "owner", "0.0.2"},
 		{"0.0.2", "message_channel", "opal_message_channel"},
 		{"0.0.5", "message_channel", ""},
 		{"0.0.16", "on_call_schedule", "opal_on_call_schedule"},
@@ -126,6 +131,16 @@ func TestOpalSchemaCompatibility(t *testing.T) {
 				t.Fatalf("expected %s and compatible version guidance, got %v", tc.missing, err)
 			}
 		})
+	}
+}
+
+func TestOpalRejectsProviderPathRewrite(t *testing.T) {
+	installOpalPackage(t, "2.0.2")
+	t.Setenv("OPAL_AUTH_TOKEN", "opal-test-probe")
+	t.Setenv("OPAL_BASE_URL", "https://opal.example.org/tenant%2Fblue")
+	var p OpalProvider
+	if err := p.Init(nil); err == nil || !strings.Contains(err.Error(), "OPAL_BASE_URL") || strings.Contains(err.Error(), "tenant") {
+		t.Fatal("expected a redacted diagnostic for the provider's encoded slash rewrite")
 	}
 }
 

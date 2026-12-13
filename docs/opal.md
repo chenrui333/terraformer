@@ -22,11 +22,12 @@ terraform {
 provider "opal" {}
 ```
 
-Use 2.0.2 for all five resource types. The old 0.0.2 example supports only
+Use 2.0.2 for all five resource types. The minimum version, 0.0.2, supports only
 `group`, `owner` and `resource`. Provider 3.x changed the authentication and
 URL fields and does not populate the required `opal_owner.user_ids` on read.
 Terraformer rejects that schema rather than generating incomplete ownership
-configuration. Use a separate workspace, not a downgrade of existing 3.x state.
+configuration. Use a separate working directory and configuration rather than
+downgrading existing 3.x state.
 If you still use a provider older than 0.0.10, keep its exact version pinned
 in the generated workspace too: later patches append `/v1` to `base_url`
 instead of using it verbatim.
@@ -45,6 +46,9 @@ Set `OPAL_AUTH_TOKEN` through your secret manager using a token from
 Terraform; Terraformer does not write the token to the generated provider block.
 For an on-premises deployment, set `OPAL_BASE_URL` to its HTTPS base URL without
 credentials, query string or fragment. Terraformer adds `/v1` once.
+From 0.0.10 onward the provider decodes escaped separators such as `%2F` when
+adding `/v1`. Terraformer rejects paths that would change during refresh;
+use an endpoint that does not depend on those escapes.
 
 ```bash
 # export OPAL_BASE_URL=https://my.opal.com

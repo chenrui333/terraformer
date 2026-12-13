@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"path"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -100,8 +99,8 @@ func (p *OpalProvider) Init(_ []string) error {
 		// Parse errors can contain the original URL, including credentials.
 		return errors.New("opal: OPAL_BASE_URL must be an HTTPS URL without user info, query or fragment")
 	}
-	u.Path = strings.TrimSuffix(strings.TrimSuffix(path.Clean("/"+u.Path), "/v1"), "/")
-	u.RawPath = ""
+	// Strip only a literal API suffix. An escaped slash belongs to the segment.
+	baseURL = strings.TrimSuffix(strings.TrimRight(u.String(), "/"), "/v1")
 
 	version := strings.TrimPrefix(providerwrapper.GetProviderVersion(p.GetName()), "~> ")
 	if version == "" {
@@ -109,14 +108,22 @@ func (p *OpalProvider) Init(_ []string) error {
 	}
 	var major, minor, patch uint
 	if _, err := fmt.Sscanf(version, "%d.%d.%d", &major, &minor, &patch); err != nil ||
-		version != fmt.Sprintf("%d.%d.%d", major, minor, patch) || (major == 0 && (minor != 0 || patch == 0)) || major > 2 {
+		version != fmt.Sprintf("%d.%d.%d", major, minor, patch) || (major == 0 && (minor != 0 || patch < 2)) {
+		return fmt.Errorf("opal: unsupported provider version %q; minimum stable version is 0.0.2; %s", version, opalSetup)
+	}
+	if major > 2 {
 		return fmt.Errorf("opal: unsupported provider version %q; v3 changed token/base_url to bearer_auth/server_url and does not refresh required opal_owner.user_ids; %s", version, opalSetup)
+	}
+	// From 0.0.10 the plugin joins /v1 to URL.Path (decoded), invalidating
+	// RawPath. Never send the token to a different path during refresh.
+	if (major != 0 || patch >= 10) && u.RawPath != "" && u.EscapedPath() != (&url.URL{Path: u.Path}).EscapedPath() {
+		return fmt.Errorf("opal: opalsecurity/opal %s rewrites the escaped path in OPAL_BASE_URL; use an HTTPS endpoint without noncanonical path escapes", version)
 	}
 	if major == 0 {
 		p.legacyPatch = patch
 	}
 	p.token = token
-	p.baseURL = u.String()
+	p.baseURL = baseURL
 
 	return nil
 }
