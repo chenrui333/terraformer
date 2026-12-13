@@ -59,23 +59,24 @@ func (OctopusDeployProvider) GetResourceConnections() map[string]map[string][]st
 
 func (p *OctopusDeployProvider) GetSupportedService() map[string]terraformutils.ServiceGenerator {
 	return map[string]terraformutils.ServiceGenerator{
-		"accounts": &GenericGenerator{APIService: "accounts"},
-		// "channels":      &GenericGenerator{APIService: "channels"},
-		"certificates":        &GenericGenerator{APIService: "certificates"},
 		"environments":        &GenericGenerator{APIService: "environments"},
-		"feeds":               &GenericGenerator{APIService: "feeds"},
 		"libraryvariablesets": &GenericGenerator{APIService: "libraryvariablesets"},
 		"lifecycles":          &GenericGenerator{APIService: "lifecycles"},
 		"projects":            &GenericGenerator{APIService: "projects"},
 		"projectgroups":       &GenericGenerator{APIService: "projectgroups"},
 		"projecttriggers":     &GenericGenerator{APIService: "projecttriggers"},
 		"tagsets":             &GenericGenerator{APIService: "tagsets"},
-		// "variables":           &GenericGenerator{APIService: "variables"},
 	}
 }
 
 func (p *OctopusDeployProvider) InitService(serviceName string, verbose bool) error {
 	if !terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
+		switch serviceName {
+		case "accounts", "feeds":
+			return errors.New("octopusdeploy: " + serviceName + " has no generic Terraform resource; choose a type-specific resource manually (see docs/octopus.md)")
+		case "certificates":
+			return errors.New("octopusdeploy: certificates cannot recover required certificate_data from the API (see docs/octopus.md)")
+		}
 		return errors.New("octopusdeploy: " + serviceName + " not supported service, see list sub-command")
 	}
 	p.Service.SetArgs(map[string]interface{}{

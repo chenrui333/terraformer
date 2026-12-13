@@ -33,7 +33,7 @@ var providerSources = map[string]string{
 	"myrasec":       "Myra-Security-GmbH/myrasec",
 	"newrelic":      "newrelic/newrelic",
 	"ns1":           "ns1-terraform/ns1",
-	"octopusdeploy": "OctopusDeployLabs/octopusdeploy",
+	"octopusdeploy": "OctopusDeploy/octopusdeploy",
 	"okta":          "okta/okta",
 	"opal":          "opalsecurity/opal",
 	"openstack":     "terraform-provider-openstack/openstack",
