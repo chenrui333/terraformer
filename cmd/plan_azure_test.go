@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package cmd
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/version"
+)
+
+func TestAzureDatabasePlanReplay(t *testing.T) {
+	load := func(t *testing.T, plan ImportPlan) error {
+		t.Helper()
+		data, err := json.Marshal(plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "plan.json")
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = LoadPlanfile(path)
+		return err
+	}
+	resource := func(kind string) terraformutils.Resource {
+		return terraformutils.NewSimpleResource("private-id", "item", kind, "azurerm", nil)
+	}
+	plan := ImportPlan{
+		Provider: "azurerm", Version: version.Version,
+		Options: ImportOptions{Resources: []string{"database", "data_factory"}},
+		ImportedResource: map[string][]terraformutils.Resource{
+			"database": {
+				resource("azurerm_mssql_server"), resource("azurerm_sql_virtual_network_rule"),
+				resource("azurerm_mysql_flexible_server"), resource("azurerm_postgresql_flexible_server_database"),
+			},
+			"data_factory": {resource("azurerm_data_factory_linked_service_mysql"), resource("azurerm_data_factory_dataset_postgresql")},
+		},
+	}
+	if err := load(t, plan); err != nil {
+		t.Fatal(err)
+	}
+
+	// A matching build version (e.g. dev) must not bypass retirement checks.
+	// Inspect actual rows even in a regrouped plan with an incomplete entry.
+	plan.ImportedResource["other"] = []terraformutils.Resource{{}, resource("azurerm_mysql_database")}
+	if err := load(t, plan); err == nil || !strings.Contains(err.Error(), "azurerm_mysql_database") {
+		t.Fatalf("expected retired resource diagnostic, got %v", err)
+	}
+	delete(plan.ImportedResource, "other")
+
+	plan.Version = "old-version"
+	for _, engine := range []string{"mariadb", "mysql", "postgresql"} {
+		for _, suffix := range []string{"server", "database", "configuration", "firewall_rule", "virtual_network_rule"} {
+			kind := "azurerm_" + engine + "_" + suffix
+			t.Run(kind, func(t *testing.T) {
+				plan.ImportedResource["database"] = []terraformutils.Resource{resource("azurerm_mssql_server"), resource(kind)}
+				err := load(t, plan)
+				if err == nil || !strings.Contains(err.Error(), kind) || !strings.Contains(err.Error(), "regenerate") || strings.Contains(err.Error(), "private-id") {
+					t.Fatalf("expected recovery guidance before the version error, got %v", err)
+				}
+			})
+		}
+	}
+}

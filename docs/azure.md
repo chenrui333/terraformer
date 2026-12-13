@@ -111,27 +111,12 @@ export ARM_USE_ADAL=true
     * `azurerm_data_factory_trigger_schedule`
     * `azurerm_data_factory_trigger_tumbling_window`
 *   `database`
-    * `azurerm_mariadb_configuration`
-    * `azurerm_mariadb_database`
-    * `azurerm_mariadb_firewall_rule`
-    * `azurerm_mariadb_server`
-    * `azurerm_mariadb_virtual_network_rule`
-    * `azurerm_mysql_configuration`
-    * `azurerm_mysql_database`
-    * `azurerm_mysql_firewall_rule`
-    * `azurerm_mysql_server`
-    * `azurerm_mysql_virtual_network_rule`
-    * `azurerm_postgresql_configuration`
-    * `azurerm_postgresql_database`
-    * `azurerm_postgresql_firewall_rule`
-    * `azurerm_postgresql_server`
-    * `azurerm_postgresql_virtual_network_rule`
+    * `azurerm_mssql_database`
+    * `azurerm_mssql_firewall_rule`
+    * `azurerm_mssql_server`
     * `azurerm_sql_active_directory_administrator`
-    * `azurerm_sql_database`
     * `azurerm_sql_elasticpool`
     * `azurerm_sql_failover_group`
-    * `azurerm_sql_firewall_rule`
-    * `azurerm_sql_server`
     * `azurerm_sql_virtual_network_rule`
 *   `databricks`
     * `azurerm_databricks_workspace`
@@ -223,6 +208,14 @@ export ARM_USE_ADAL=true
     * `azurerm_virtual_network`
 
 ## Notes
+
+### Database discovery
+
+`-r database` discovers Azure SQL servers and their children. The four `azurerm_sql_*` types above require an older provider: [AzureRM 4.0 removed them](https://github.com/hashicorp/terraform-provider-azurerm/blob/v5.16.0/website/docs/guides/4.0-upgrade-guide.html.markdown). Azure SQL itself is not retired.
+
+Microsoft retired [Azure Database for MySQL Single Server](https://learn.microsoft.com/en-us/lifecycle/products/azure-database-for-mysql-single-server) in September 2024, [PostgreSQL Single Server](https://learn.microsoft.com/en-us/azure/backup/backup-azure-database-postgresql-overview#changes-to-vaulted-backups-for-postgresql-single-servers) in March 2025, and [Azure Database for MariaDB](https://learn.microsoft.com/en-us/lifecycle/products/azure-database-for-mariadb) in September 2025. Terraformer no longer discovers those servers or their databases, configurations, firewall rules, and virtual network rules. MySQL and PostgreSQL Flexible Server are separate services that this selector does not discover. Data Factory connections and datasets are unaffected.
+
+If a saved plan contains retired resources, regenerate it with `terraformer plan azure` and your original resource selections. You can keep `database` for Azure SQL. Regenerating a plan does not migrate databases or convert old resource IDs to Flexible Server IDs.
 
 ### Virtual networks and subnets
 
