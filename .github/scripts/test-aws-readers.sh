@@ -36,3 +36,27 @@ assert_rejected "$reads
 assert_rejected "$reads
   def T $sdk/rds.(*Client).CreateDBCluster
   012 T $provider.(*rdsSDKReader).DescribeDBClusters" 'CreateDBCluster'
+
+# Splitting out the root link must still compile unreferenced libraries and
+# fixture mains. A go build -o <directory> shortcut would miss the former.
+build="$PWD/.github/scripts/build-full.sh"
+fixture="$(mktemp -d)"
+trap 'rm -rf "$fixture"' EXIT
+cd "$fixture"
+export RUNNER_OS=Linux GOWORK=off CGO_ENABLED=0
+printf 'module example.com/probe\n\ngo 1.23\n' > go.mod
+printf 'package main\nfunc main() {}\n' > main.go
+mkdir library fixture testonly
+printf 'package testonly\n' > testonly/probe_test.go
+printf 'package library\nvar _ = missingLibraryValue\n' > library/unused.go
+printf 'package main\nfunc main() { missingFixtureCall() }\n' > fixture/main.go
+if bash "$build" > log 2>&1; then
+  echo 'unexpectedly accepted broken non-root packages' >&2
+  exit 1
+fi
+grep -Fq 'undefined: missingLibraryValue' log
+grep -Fq 'undefined: missingFixtureCall' log
+if grep -Fq 'no non-test Go files' log; then
+  cat log >&2
+  exit 1
+fi
