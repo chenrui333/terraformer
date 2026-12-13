@@ -5,7 +5,6 @@ package opal
 import (
 	"fmt"
 	"net/url"
-	"path"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/opalsecurity/opal-go"
@@ -19,13 +18,12 @@ func (s *OpalService) newClient() (*opal.APIClient, error) {
 	conf := opal.NewConfiguration()
 
 	conf.DefaultHeader["Authorization"] = fmt.Sprintf("Bearer %s", s.GetArgs()["token"].(string))
-	u, err := url.Parse(s.GetArgs()["base_url"].(string))
+	endpoint, err := url.JoinPath(s.GetArgs()["base_url"].(string), "v1")
 	if err != nil {
 		return nil, err
 	}
-	u.Path = path.Join(u.Path, "/v1")
 	conf.Servers = opal.ServerConfigurations{{
-		URL: u.String(),
+		URL: endpoint,
 	}}
 
 	return opal.NewAPIClient(conf), nil

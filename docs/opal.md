@@ -13,35 +13,63 @@ To do this, create a new directory with a basic `provider.tf` file:
 terraform {
   required_providers {
     opal = {
-      source = "opalsecurity/opal"
-      version = "0.0.2"
+      source  = "opalsecurity/opal"
+      version = "2.0.2"
     }
   }
 }
 
-provider "opal" {
-  # Configuration options
-}
+provider "opal" {}
 ```
 
-then run:
+Use 2.0.2 for all five resource types. The minimum version, 0.0.2, supports only
+`group`, `owner` and `resource`. Provider 3.x changed the authentication and
+URL fields and does not populate the required `opal_owner.user_ids` on read.
+Terraformer rejects that schema rather than generating incomplete ownership
+configuration. Use a separate working directory and configuration rather than
+downgrading existing 3.x state.
+If you still use a provider older than 0.0.10, keep its exact version pinned
+in the generated workspace too: later patches append `/v1` to `base_url`
+instead of using it verbatim.
+
+Then run:
 ```bash
-$ terraform init
-````
+terraform init
+```
 
 You should see the output: `Terraform has been successfully initialized!`
 
 ### 3. Run terraformer:
 
-```bash
-export OPAL_AUTH_TOKEN=Your token from https://app.opal.dev/settings#api
-# If you are running an on-prem installation, you will need to provide a base url as well:
-# export OPAL_BASE_URL=Your token from https://my.opal.com
+Set `OPAL_AUTH_TOKEN` through your secret manager using a token from
+[Opal API settings](https://app.opal.dev/settings#api). Keep it set when running
+Terraform; Terraformer does not write the token to the generated provider block.
+For an on-premises deployment, set `OPAL_BASE_URL` to its HTTPS base URL without
+credentials, query string or fragment. Terraformer adds `/v1` once.
+From 0.0.10 onward the provider decodes escaped separators such as `%2F` when
+adding `/v1`. Terraformer rejects paths that would change during refresh;
+use an endpoint that does not depend on those escapes.
 
-./terraformer import opal --resources=* --path-pattern {output}/{provider}
+With provider 2.0.2, import all five types or select a subset such as `--resources=owner`:
+
+```bash
+# export OPAL_BASE_URL=https://my.opal.com
+terraformer import opal --resources='*' --path-pattern='{output}/{provider}'
 ```
 
-You can also specify only certain kinds of resources to import as well, i.e. `--resources=owner`.
+With 0.0.x, use an explicit selection instead. The wildcard requests
+`on_call_schedule`, which no 0.0.x release supports, so the import would fail
+without publishing any output. For 0.0.2 through 0.0.4, run:
+
+```bash
+terraformer import opal --resources=group,owner,resource --path-pattern='{output}/{provider}'
+```
+
+For 0.0.5 and later 0.0.x releases, you can also include `message_channel`:
+
+```bash
+terraformer import opal --resources=group,owner,resource,message_channel --path-pattern='{output}/{provider}'
+```
 
 Note that we currently do not support the terraformer `--filter` flag.
 
@@ -57,17 +85,17 @@ $ terraform state replace-provider -auto-approve "registry.terraform.io/-/opal" 
 You can now initialize and use your new generated resources:
 ```bash
 $ terraform init
-$ terraform plan # No changes. Your infrastructure matches the configuration.
+$ terraform plan
 ```
 
 ## Supported Opal resources:
 
 *   `group`
     * `opal_group`
-*   `message_channels`
-    * `opal_message_channels`
-*   `on_call_schedules`
-    * `opal_on_call_schedules`
+*   `message_channel`
+    * `opal_message_channel`
+*   `on_call_schedule`
+    * `opal_on_call_schedule`
 *   `owner`
     * `opal_owner`
 *   `resource`
