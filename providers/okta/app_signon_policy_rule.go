@@ -40,7 +40,7 @@ func (g AppSignOnPolicyRuleGenerator) createResources(signOnPolicyRuleList []okt
 }
 
 func (g *AppSignOnPolicyRuleGenerator) InitResources() error {
-	ctx, client, err := g.discoveryClient()
+	ctx, client, err := g.Client()
 	if err != nil {
 		return err
 	}

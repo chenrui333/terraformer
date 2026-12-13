@@ -25,7 +25,7 @@ func (g InlineHookGenerator) createResources(inlineHookList []okta.InlineHook) [
 }
 
 func (g *InlineHookGenerator) InitResources() error {
-	ctx, client, e := g.discoveryClient()
+	ctx, client, e := g.Client()
 	if e != nil {
 		return e
 	}

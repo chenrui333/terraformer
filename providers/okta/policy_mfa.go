@@ -36,7 +36,7 @@ func (g MFAPolicyGenerator) createResources(mfaPolicyList []okta.ListPolicies200
 }
 
 func (g *MFAPolicyGenerator) InitResources() error {
-	ctx, client, e := g.discoveryClient()
+	ctx, client, e := g.Client()
 	if e != nil {
 		return e
 	}

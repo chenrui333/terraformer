@@ -25,7 +25,7 @@ func (g EventHookGenerator) createResources(eventHookList []okta.EventHook) []te
 }
 
 func (g *EventHookGenerator) InitResources() error {
-	ctx, client, e := g.discoveryClient()
+	ctx, client, e := g.Client()
 	if e != nil {
 		return e
 	}

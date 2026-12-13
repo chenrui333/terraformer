@@ -28,7 +28,7 @@ func (g IdpSocialGenerator) createResources(idpSocialList []okta.IdentityProvide
 
 // Generate Terraform Resources from Okta API,
 func (g *IdpSocialGenerator) InitResources() error {
-	ctx, client, err := g.discoveryClient()
+	ctx, client, err := g.Client()
 	if err != nil {
 		return err
 	}

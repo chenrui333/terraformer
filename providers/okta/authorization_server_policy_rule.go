@@ -33,7 +33,7 @@ func (g AuthorizationServerPolicyRuleGenerator) createResources(authorizationSer
 
 func (g *AuthorizationServerPolicyRuleGenerator) InitResources() error {
 	var resources []terraformutils.Resource
-	ctx, client, e := g.discoveryClient()
+	ctx, client, e := g.Client()
 	if e != nil {
 		return e
 	}

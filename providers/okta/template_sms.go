@@ -25,7 +25,7 @@ func (g SMSTemplateGenerator) createResources(smsTemplateList []okta.SmsTemplate
 }
 
 func (g *SMSTemplateGenerator) InitResources() error {
-	ctx, client, e := g.discoveryClient()
+	ctx, client, e := g.Client()
 	if e != nil {
 		return e
 	}

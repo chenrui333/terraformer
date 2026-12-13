@@ -31,7 +31,7 @@ func (g AppSecurePasswordStoreGenerator) createResources(appList []okta.ListAppl
 }
 
 func (g *AppSecurePasswordStoreGenerator) InitResources() error {
-	ctx, client, e := g.discoveryClient()
+	ctx, client, e := g.Client()
 	if e != nil {
 		return e
 	}

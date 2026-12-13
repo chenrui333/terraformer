@@ -31,7 +31,7 @@ func (g AppAutoLoginGenerator) createResources(appList []okta.ListApplications20
 }
 
 func (g *AppAutoLoginGenerator) InitResources() error {
-	ctx, client, e := g.discoveryClient()
+	ctx, client, e := g.Client()
 	if e != nil {
 		return e
 	}

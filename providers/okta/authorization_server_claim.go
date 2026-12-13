@@ -36,7 +36,7 @@ func (g AuthorizationServerClaimGenerator) createResources(authorizationServerCl
 
 func (g *AuthorizationServerClaimGenerator) InitResources() error {
 	var resources []terraformutils.Resource
-	ctx, client, e := g.discoveryClient()
+	ctx, client, e := g.Client()
 	if e != nil {
 		return e
 	}
