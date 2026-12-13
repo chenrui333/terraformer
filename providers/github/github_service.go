@@ -69,32 +69,38 @@ func normalizeGithubBaseURL(baseURL string) (string, error) {
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
 		return "", errors.New("github: invalid base_url: scheme must be http or https")
 	}
-	if parsed.Hostname() == "" {
+	host := strings.ToLower(parsed.Hostname())
+	if host == "" {
 		return "", errors.New("github: invalid base_url: host is required")
 	}
-	if parsed.Scheme == "http" && !net.ParseIP(parsed.Hostname()).IsLoopback() {
+	if parsed.Scheme == "http" && !net.ParseIP(host).IsLoopback() {
 		return "", errors.New("github: base_url must use HTTPS outside loopback")
 	}
 	if parsed.RawPath != "" {
 		return "", errors.New("github: use a canonical API path in base_url")
 	}
-	parsed.Host = strings.ToLower(parsed.Host)
 	parsed = parsed.JoinPath("/")
+	port := parsed.Port()
 	switch {
-	case parsed.Host == "github.com":
+	case host == "github.com", host == "api.github.com":
 		parsed.Host = "api.github.com"
-	case parsed.Host == "api.github.com":
-	case strings.HasSuffix(parsed.Host, ".ghe.com"):
-		tenant := strings.TrimPrefix(strings.TrimSuffix(parsed.Host, ".ghe.com"), "api.")
+	case strings.HasSuffix(host, ".ghe.com"):
+		tenant := strings.TrimPrefix(strings.TrimSuffix(host, ".ghe.com"), "api.")
 		if tenant == "" || strings.Contains(tenant, ".") {
 			return "", errors.New("github: expected a single tenant in the hosted API base_url")
 		}
 		parsed.Host = "api." + tenant + ".ghe.com"
 	default:
+		parsed.Host = strings.ToLower(parsed.Host)
 		if !strings.HasSuffix(parsed.Path, "/api/v3/") {
 			parsed = parsed.JoinPath("api/v3/")
 		}
 		return parsed.String(), nil
+	}
+	// The provider compares URL.Host, not Hostname(). An explicit port
+	// would make it treat a hosted API as GHES and append /api/v3/.
+	if port != "" && port != "443" {
+		return "", errors.New("github: hosted API base_url requires HTTPS port 443")
 	}
 	if parsed.Path != "/" {
 		return "", errors.New("github: hosted API base_url must not contain a path")

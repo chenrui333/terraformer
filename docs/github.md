@@ -19,7 +19,11 @@ discovery. For example, `https://git.example.org` and
 `https://git.example.org/api/v3/` select the same server. App token exchange,
 discovery, refresh and the generated provider use that same REST endpoint.
 Replay rejects a different host or path, including switching between a private
-server and GitHub.com. Authentication values are not written to `provider.tf`.
+server and GitHub.com. GitHub.com and hosted `ghe.com` tenants use HTTPS
+port 443; self-hosted servers may use custom ports. Terraformer writes the
+selected API URL even for GitHub.com so that later environment changes cannot
+redirect Terraform credentials. It never writes authentication values to
+`provider.tf`.
 
 `plan github` rejects `--token`. If you used that flag for a previous plan,
 rotate the token and securely remove the old plan and its copies before

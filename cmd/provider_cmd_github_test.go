@@ -54,6 +54,9 @@ func TestGitHubReplayRequiresTrustedEndpoint(t *testing.T) {
 		name, saved, trusted, want string
 	}{
 		{"public", "", "", "https://api.github.com/"},
+		{"public HTTPS port", "https://github.com:443/", "", "https://api.github.com/"},
+		{"tenant HTTPS port", "https://acme.ghe.com:443", "https://api.acme.ghe.com", "https://api.acme.ghe.com/"},
+		{"enterprise port mismatch", "https://git.example.org:8443/tenant", enterprise, ""},
 		{"enterprise", enterprise, enterprise + "/api/v3/", enterprise + "/api/v3/"},
 		{"missing endpoint", enterprise, "", ""},
 		{"changed endpoint", "https://edited.invalid", enterprise, ""},

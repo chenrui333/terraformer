@@ -133,6 +133,11 @@ func TestGithubHostedAPIEndpoints(t *testing.T) {
 		{"", githubDefaultURL},
 		{"https://api.github.com", githubDefaultURL},
 		{"https://github.com/", githubDefaultURL},
+		{"https://github.com:443/", githubDefaultURL},
+		{"https://API.GitHub.com:443", githubDefaultURL},
+		{"https://Acme.ghe.com:443", "https://api.acme.ghe.com/"},
+		{"https://api.acme.ghe.com:443/", "https://api.acme.ghe.com/"},
+		{"https://git.example.org:8443/prefix", "https://git.example.org:8443/prefix/api/v3/"},
 		{"https://acme.ghe.com", "https://api.acme.ghe.com/"},
 		{"https://api.acme.ghe.com/", "https://api.acme.ghe.com/"},
 		{"https://api.git.example.org", "https://api.git.example.org/api/v3/"},
@@ -231,6 +236,11 @@ func TestGithubServiceCreateEnterpriseClientRejectsInvalidBaseURL(t *testing.T) 
 			name:      "insecure endpoint",
 			baseURL:   "http://git.example.org/",
 			errorText: "must use HTTPS",
+		},
+		{
+			name:      "unsupported hosted port",
+			baseURL:   "https://api.acme.ghe.com:8443",
+			errorText: "port 443",
 		},
 		{
 			name:      "ambiguous hosted endpoint",
