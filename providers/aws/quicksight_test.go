@@ -4,6 +4,9 @@ package aws
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -30,6 +33,31 @@ func TestQuickSightImportIDs(t *testing.T) {
 	}
 	if got, want := quickSightVPCConnectionImportID("123456789012", "vpc-conn"), "123456789012,vpc-conn"; got != want {
 		t.Fatalf("quickSightVPCConnectionImportID() = %q, want %q", got, want)
+	}
+}
+
+func TestQuickSightSDKPagination(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/accounts/123456789012/namespaces" {
+			t.Errorf("unexpected operation %s %s", r.Method, r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Query().Get("next-token") {
+		case "":
+			fmt.Fprint(w, `{"Namespaces":[{"Name":"first"}],"NextToken":"next"}`)
+		case "next":
+			fmt.Fprint(w, `{"Namespaces":[{"Name":"second"}]}`)
+		default:
+			t.Error("unexpected continuation token")
+		}
+	}))
+	defer server.Close()
+	client := quicksight.NewFromConfig(aws.Config{
+		Region: "us-east-1", Credentials: aws.AnonymousCredentials{}, BaseEndpoint: &server.URL,
+	})
+	rows, err := listQuickSightNamespaces((*quicksightSDKReader)(client), "123456789012")
+	if err != nil || len(rows) != 2 || aws.ToString(rows[0].Name) != "first" || aws.ToString(rows[1].Name) != "second" {
+		t.Fatalf("expected two ordered namespaces: %v, %v", rows, err)
 	}
 }
 

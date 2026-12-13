@@ -72,7 +72,7 @@ func (g *OpenSearchGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	svc := opensearch.NewFromConfig(config)
+	svc := (*opensearchSDKReader)(opensearch.NewFromConfig(config))
 
 	domains, err := g.loadDomains(svc)
 	if err != nil {
@@ -101,7 +101,7 @@ func (g *OpenSearchGenerator) PostConvertHook() error {
 	return nil
 }
 
-func (g *OpenSearchGenerator) loadDomains(svc *opensearch.Client) ([]opensearchtypes.DomainStatus, error) {
+func (g *OpenSearchGenerator) loadDomains(svc *opensearchSDKReader) ([]opensearchtypes.DomainStatus, error) {
 	output, err := svc.ListDomainNames(context.TODO(), &opensearch.ListDomainNamesInput{
 		EngineType: opensearchtypes.EngineTypeOpenSearch,
 	})
@@ -141,7 +141,7 @@ func (g *OpenSearchGenerator) loadDomains(svc *opensearch.Client) ([]opensearcht
 	return domains, nil
 }
 
-func (g *OpenSearchGenerator) loadVPCEndpoints(svc *opensearch.Client) error {
+func (g *OpenSearchGenerator) loadVPCEndpoints(svc *opensearchSDKReader) error {
 	var ids []string
 	input := &opensearch.ListVpcEndpointsInput{}
 	for {
@@ -178,7 +178,7 @@ func (g *OpenSearchGenerator) loadVPCEndpoints(svc *opensearch.Client) error {
 	return nil
 }
 
-func (g *OpenSearchGenerator) loadPackageAssociations(svc *opensearch.Client, domains []opensearchtypes.DomainStatus) error {
+func (g *OpenSearchGenerator) loadPackageAssociations(svc *opensearchSDKReader, domains []opensearchtypes.DomainStatus) error {
 	for _, domain := range domains {
 		domainName := openSearchDomainImportID(domain)
 		p := opensearch.NewListPackagesForDomainPaginator(svc, &opensearch.ListPackagesForDomainInput{
@@ -202,7 +202,7 @@ func (g *OpenSearchGenerator) loadPackageAssociations(svc *opensearch.Client, do
 	return nil
 }
 
-func (g *OpenSearchGenerator) loadOutboundConnections(svc *opensearch.Client) error {
+func (g *OpenSearchGenerator) loadOutboundConnections(svc *opensearchSDKReader) error {
 	p := opensearch.NewDescribeOutboundConnectionsPaginator(svc, &opensearch.DescribeOutboundConnectionsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -218,7 +218,7 @@ func (g *OpenSearchGenerator) loadOutboundConnections(svc *opensearch.Client) er
 	return nil
 }
 
-func (g *OpenSearchGenerator) loadInboundConnectionAccepters(svc *opensearch.Client) error {
+func (g *OpenSearchGenerator) loadInboundConnectionAccepters(svc *opensearchSDKReader) error {
 	p := opensearch.NewDescribeInboundConnectionsPaginator(svc, &opensearch.DescribeInboundConnectionsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())

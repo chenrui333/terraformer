@@ -51,7 +51,7 @@ func (g *GlueGenerator) loadOptionalResources(loaders []glueOptionalResourceLoad
 	}
 }
 
-func (g *GlueGenerator) loadGlueCrawlers(svc *glue.Client) error {
+func (g *GlueGenerator) loadGlueCrawlers(svc *glueSDKReader) error {
 	p := glue.NewGetCrawlersPaginator(svc, &glue.GetCrawlersInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -73,7 +73,7 @@ func (g *GlueGenerator) loadGlueCrawlers(svc *glue.Client) error {
 	return nil
 }
 
-func (g *GlueGenerator) loadGlueCatalogDatabase(svc *glue.Client, account *string) (databaseNames []*string, error error) {
+func (g *GlueGenerator) loadGlueCatalogDatabase(svc *glueSDKReader, account *string) (databaseNames []*string, error error) {
 	p := glue.NewGetDatabasesPaginator(svc, &glue.GetDatabasesInput{})
 	for p.HasMorePages() {
 		page, error := p.NextPage(context.TODO())
@@ -100,7 +100,7 @@ func (g *GlueGenerator) loadGlueCatalogDatabase(svc *glue.Client, account *strin
 	return databaseNames, nil
 }
 
-func (g *GlueGenerator) loadGlueCatalogTable(svc *glue.Client, account *string, databaseName *string) error {
+func (g *GlueGenerator) loadGlueCatalogTable(svc *glueSDKReader, account *string, databaseName *string) error {
 	// format of ID is "CATALOG-ID:DATABASE-NAME:TABLE-NAME".
 	// CATALOG-ID is AWS Account ID
 	// https://docs.aws.amazon.com/cli/latest/reference/glue/create-database.html#options
@@ -133,7 +133,7 @@ func (g *GlueGenerator) loadGlueCatalogTable(svc *glue.Client, account *string, 
 	return nil
 }
 
-func (g *GlueGenerator) loadGlueJobs(svc *glue.Client) error {
+func (g *GlueGenerator) loadGlueJobs(svc *glueSDKReader) error {
 	p := glue.NewGetJobsPaginator(svc, &glue.GetJobsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -155,7 +155,7 @@ func (g *GlueGenerator) loadGlueJobs(svc *glue.Client) error {
 	return nil
 }
 
-func (g *GlueGenerator) loadGlueTriggers(svc *glue.Client) error {
+func (g *GlueGenerator) loadGlueTriggers(svc *glueSDKReader) error {
 	p := glue.NewGetTriggersPaginator(svc, &glue.GetTriggersInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -177,7 +177,7 @@ func (g *GlueGenerator) loadGlueTriggers(svc *glue.Client) error {
 	return nil
 }
 
-func (g *GlueGenerator) loadGlueClassifiers(svc *glue.Client) error {
+func (g *GlueGenerator) loadGlueClassifiers(svc *glueSDKReader) error {
 	p := glue.NewGetClassifiersPaginator(svc, &glue.GetClassifiersInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -201,7 +201,7 @@ func (g *GlueGenerator) loadGlueClassifiers(svc *glue.Client) error {
 	return nil
 }
 
-func (g *GlueGenerator) loadGlueWorkflows(svc *glue.Client) error {
+func (g *GlueGenerator) loadGlueWorkflows(svc *glueSDKReader) error {
 	p := glue.NewListWorkflowsPaginator(svc, &glue.ListWorkflowsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -224,7 +224,7 @@ func (g *GlueGenerator) loadGlueWorkflows(svc *glue.Client) error {
 	return nil
 }
 
-func (g *GlueGenerator) loadGlueSecurityConfigurations(svc *glue.Client) error {
+func (g *GlueGenerator) loadGlueSecurityConfigurations(svc *glueSDKReader) error {
 	p := glue.NewGetSecurityConfigurationsPaginator(svc, &glue.GetSecurityConfigurationsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -248,7 +248,7 @@ func (g *GlueGenerator) loadGlueSecurityConfigurations(svc *glue.Client) error {
 	return nil
 }
 
-func (g *GlueGenerator) loadGlueDevEndpoints(svc *glue.Client) error {
+func (g *GlueGenerator) loadGlueDevEndpoints(svc *glueSDKReader) error {
 	p := glue.NewGetDevEndpointsPaginator(svc, &glue.GetDevEndpointsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -272,7 +272,7 @@ func (g *GlueGenerator) loadGlueDevEndpoints(svc *glue.Client) error {
 	return nil
 }
 
-func (g *GlueGenerator) loadGlueMLTransforms(svc *glue.Client) error {
+func (g *GlueGenerator) loadGlueMLTransforms(svc *glueSDKReader) error {
 	p := glue.NewGetMLTransformsPaginator(svc, &glue.GetMLTransformsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -300,7 +300,7 @@ func (g *GlueGenerator) loadGlueMLTransforms(svc *glue.Client) error {
 	return nil
 }
 
-func (g *GlueGenerator) loadGlueRegistries(svc *glue.Client) error {
+func (g *GlueGenerator) loadGlueRegistries(svc *glueSDKReader) error {
 	p := glue.NewListRegistriesPaginator(svc, &glue.ListRegistriesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -325,7 +325,7 @@ func (g *GlueGenerator) loadGlueRegistries(svc *glue.Client) error {
 	return nil
 }
 
-func (g *GlueGenerator) loadGlueDataQualityRulesets(svc *glue.Client) error {
+func (g *GlueGenerator) loadGlueDataQualityRulesets(svc *glueSDKReader) error {
 	p := glue.NewListDataQualityRulesetsPaginator(svc, &glue.ListDataQualityRulesetsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -349,7 +349,7 @@ func (g *GlueGenerator) loadGlueDataQualityRulesets(svc *glue.Client) error {
 	return nil
 }
 
-func (g *GlueGenerator) loadGlueConnections(svc *glue.Client, account *string) error {
+func (g *GlueGenerator) loadGlueConnections(svc *glueSDKReader, account *string) error {
 	p := glue.NewGetConnectionsPaginator(svc, &glue.GetConnectionsInput{CatalogId: account})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -365,7 +365,7 @@ func (g *GlueGenerator) loadGlueConnections(svc *glue.Client, account *string) e
 	return nil
 }
 
-func (g *GlueGenerator) loadGlueDataCatalogEncryptionSettings(svc *glue.Client, account *string) error {
+func (g *GlueGenerator) loadGlueDataCatalogEncryptionSettings(svc *glueSDKReader, account *string) error {
 	catalogID := StringValue(account)
 	if catalogID == "" {
 		return nil
@@ -382,7 +382,7 @@ func (g *GlueGenerator) loadGlueDataCatalogEncryptionSettings(svc *glue.Client, 
 	return nil
 }
 
-func (g *GlueGenerator) loadGlueSchemas(svc *glue.Client) error {
+func (g *GlueGenerator) loadGlueSchemas(svc *glueSDKReader) error {
 	p := glue.NewListSchemasPaginator(svc, &glue.ListSchemasInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -398,7 +398,7 @@ func (g *GlueGenerator) loadGlueSchemas(svc *glue.Client) error {
 	return nil
 }
 
-func (g *GlueGenerator) loadGluePartitionIndexes(svc *glue.Client, account *string, databaseName *string, tableName *string) error {
+func (g *GlueGenerator) loadGluePartitionIndexes(svc *glueSDKReader, account *string, databaseName *string, tableName *string) error {
 	catalogID := StringValue(account)
 	database := StringValue(databaseName)
 	table := StringValue(tableName)
@@ -424,7 +424,7 @@ func (g *GlueGenerator) loadGluePartitionIndexes(svc *glue.Client, account *stri
 	return nil
 }
 
-func (g *GlueGenerator) loadGlueCatalogTableOptimizers(svc *glue.Client, account *string, databaseName *string, tableName *string) error {
+func (g *GlueGenerator) loadGlueCatalogTableOptimizers(svc *glueSDKReader, account *string, databaseName *string, tableName *string) error {
 	catalogID := StringValue(account)
 	database := StringValue(databaseName)
 	table := StringValue(tableName)
@@ -451,7 +451,7 @@ func (g *GlueGenerator) loadGlueCatalogTableOptimizers(svc *glue.Client, account
 	return nil
 }
 
-func (g *GlueGenerator) loadGlueUserDefinedFunctions(svc *glue.Client, account *string, databaseName *string) error {
+func (g *GlueGenerator) loadGlueUserDefinedFunctions(svc *glueSDKReader, account *string, databaseName *string) error {
 	pattern := ".*"
 	p := glue.NewGetUserDefinedFunctionsPaginator(svc, &glue.GetUserDefinedFunctionsInput{
 		CatalogId:    account,
@@ -498,7 +498,7 @@ func (g *GlueGenerator) loadGlueUserDefinedFunctions(svc *glue.Client, account *
 	return nil
 }
 
-func (g *GlueGenerator) loadGlueResourcePolicy(svc *glue.Client, region string) error {
+func (g *GlueGenerator) loadGlueResourcePolicy(svc *glueSDKReader, region string) error {
 	output, err := svc.GetResourcePolicy(context.TODO(), &glue.GetResourcePolicyInput{})
 	if err != nil {
 		return err
@@ -728,7 +728,7 @@ func (g *GlueGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := glue.NewFromConfig(config)
+	svc := (*glueSDKReader)(glue.NewFromConfig(config))
 
 	account, err := g.getAccountNumber(config)
 	if err != nil {

@@ -99,7 +99,7 @@ func (g *CognitoGenerator) InitResources() error {
 	}
 
 	if g.shouldLoadUserPools() {
-		svcCognitoIdentityProvider := cognitoidentityprovider.NewFromConfig(config)
+		svcCognitoIdentityProvider := (*cognitoidentityproviderSDKReader)(cognitoidentityprovider.NewFromConfig(config))
 		userPools, err := g.loadUserPools(svcCognitoIdentityProvider)
 		if err != nil {
 			return err
@@ -209,7 +209,7 @@ func (g *CognitoGenerator) loadIdentityPoolRolesAttachments(svc *cognitoidentity
 	return nil
 }
 
-func (g *CognitoGenerator) loadUserPools(svc *cognitoidentityprovider.Client) ([]cognitoUserPoolRef, error) {
+func (g *CognitoGenerator) loadUserPools(svc *cognitoidentityproviderSDKReader) ([]cognitoUserPoolRef, error) {
 	p := cognitoidentityprovider.NewListUserPoolsPaginator(svc, &cognitoidentityprovider.ListUserPoolsInput{
 		MaxResults: aws.Int32(CognitoMaxResults),
 	})
@@ -250,7 +250,7 @@ func (g *CognitoGenerator) loadUserPools(svc *cognitoidentityprovider.Client) ([
 	return userPools, nil
 }
 
-func (g *CognitoGenerator) loadUserPoolClients(svc *cognitoidentityprovider.Client, userPools []cognitoUserPoolRef) error {
+func (g *CognitoGenerator) loadUserPoolClients(svc *cognitoidentityproviderSDKReader, userPools []cognitoUserPoolRef) error {
 	for _, userPool := range userPools {
 		if !g.shouldLoadUserPoolChildResourceType(cognitoUserPoolClientResourceType, userPool.id) {
 			continue
@@ -284,7 +284,7 @@ func (g *CognitoGenerator) loadUserPoolClients(svc *cognitoidentityprovider.Clie
 	return nil
 }
 
-func (g *CognitoGenerator) loadUserGroups(svc *cognitoidentityprovider.Client, userPools []cognitoUserPoolRef) error {
+func (g *CognitoGenerator) loadUserGroups(svc *cognitoidentityproviderSDKReader, userPools []cognitoUserPoolRef) error {
 	for _, userPool := range userPools {
 		if !g.shouldLoadUserPoolChildResourceType(cognitoUserGroupResourceType, userPool.id) {
 			continue
@@ -316,7 +316,7 @@ func (g *CognitoGenerator) loadUserGroups(svc *cognitoidentityprovider.Client, u
 	return nil
 }
 
-func (g *CognitoGenerator) loadIdentityProviders(svc *cognitoidentityprovider.Client, userPools []cognitoUserPoolRef) error {
+func (g *CognitoGenerator) loadIdentityProviders(svc *cognitoidentityproviderSDKReader, userPools []cognitoUserPoolRef) error {
 	for _, userPool := range userPools {
 		if !g.shouldLoadUserPoolChildResourceType(cognitoIdentityProviderResourceType, userPool.id) {
 			continue
@@ -348,7 +348,7 @@ func (g *CognitoGenerator) loadIdentityProviders(svc *cognitoidentityprovider.Cl
 	return nil
 }
 
-func (g *CognitoGenerator) loadResourceServers(svc *cognitoidentityprovider.Client, userPools []cognitoUserPoolRef) error {
+func (g *CognitoGenerator) loadResourceServers(svc *cognitoidentityproviderSDKReader, userPools []cognitoUserPoolRef) error {
 	for _, userPool := range userPools {
 		if !g.shouldLoadUserPoolChildResourceType(cognitoResourceServerResourceType, userPool.id) {
 			continue

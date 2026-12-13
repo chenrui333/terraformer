@@ -37,7 +37,7 @@ type Route53Generator struct {
 	AWSService
 }
 
-func (g *Route53Generator) createZonesResources(svc *route53.Client) ([]terraformutils.Resource, error) {
+func (g *Route53Generator) createZonesResources(svc *route53SDKReader) ([]terraformutils.Resource, error) {
 	var resources []terraformutils.Resource
 	p := route53.NewListHostedZonesPaginator(svc, &route53.ListHostedZonesInput{})
 	for p.HasMorePages() {
@@ -75,7 +75,7 @@ func (g *Route53Generator) createZonesResources(svc *route53.Client) ([]terrafor
 	return resources, nil
 }
 
-func (Route53Generator) createRecordsResources(svc *route53.Client, zoneID string) ([]terraformutils.Resource, error) {
+func (Route53Generator) createRecordsResources(svc *route53SDKReader, zoneID string) ([]terraformutils.Resource, error) {
 	var resources []terraformutils.Resource
 	var sets *route53.ListResourceRecordSetsOutput
 	var err error
@@ -118,7 +118,7 @@ func (Route53Generator) createRecordsResources(svc *route53.Client, zoneID strin
 	return resources, nil
 }
 
-func (Route53Generator) createHealthChecksResources(svc *route53.Client) ([]terraformutils.Resource, error) {
+func (Route53Generator) createHealthChecksResources(svc *route53SDKReader) ([]terraformutils.Resource, error) {
 	var resources []terraformutils.Resource
 
 	p := route53.NewListHealthChecksPaginator(svc, &route53.ListHealthChecksInput{})
@@ -142,7 +142,7 @@ func (Route53Generator) createHealthChecksResources(svc *route53.Client) ([]terr
 	return resources, nil
 }
 
-func (Route53Generator) createQueryLogResources(svc *route53.Client) ([]terraformutils.Resource, error) {
+func (Route53Generator) createQueryLogResources(svc *route53SDKReader) ([]terraformutils.Resource, error) {
 	var resources []terraformutils.Resource
 	p := route53.NewListQueryLoggingConfigsPaginator(svc, &route53.ListQueryLoggingConfigsInput{})
 	for p.HasMorePages() {
@@ -162,7 +162,7 @@ func (Route53Generator) createQueryLogResources(svc *route53.Client) ([]terrafor
 	return resources, nil
 }
 
-func (Route53Generator) createDelegationSetResources(svc *route53.Client) ([]terraformutils.Resource, error) {
+func (Route53Generator) createDelegationSetResources(svc *route53SDKReader) ([]terraformutils.Resource, error) {
 	var resources []terraformutils.Resource
 	input := &route53.ListReusableDelegationSetsInput{}
 	for {
@@ -186,7 +186,7 @@ func (Route53Generator) createDelegationSetResources(svc *route53.Client) ([]ter
 	return resources, nil
 }
 
-func (Route53Generator) createDNSSECResources(svc *route53.Client, zoneID string) ([]terraformutils.Resource, error) {
+func (Route53Generator) createDNSSECResources(svc *route53SDKReader, zoneID string) ([]terraformutils.Resource, error) {
 	if zoneID == "" {
 		return nil, nil
 	}
@@ -221,7 +221,7 @@ func (g *Route53Generator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := route53.NewFromConfig(config)
+	svc := (*route53SDKReader)(route53.NewFromConfig(config))
 
 	resources, err := g.createZonesResources(svc)
 	if err != nil {

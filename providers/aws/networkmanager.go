@@ -31,7 +31,7 @@ func (g *NetworkManagerGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	svc := networkmanager.NewFromConfig(config)
+	svc := (*networkmanagerSDKReader)(networkmanager.NewFromConfig(config))
 
 	loadGlobalNetworks := g.shouldLoadNetworkManagerResource(networkManagerGlobalNetworkResourceType)
 	loadSites := g.shouldLoadNetworkManagerResource(networkManagerSiteResourceType)
@@ -102,7 +102,7 @@ func (g *NetworkManagerGenerator) hasNetworkManagerTypedFilter() bool {
 	return false
 }
 
-func (g *NetworkManagerGenerator) loadNetworkManagerSites(svc *networkmanager.Client, globalNetworkID string) error {
+func (g *NetworkManagerGenerator) loadNetworkManagerSites(svc *networkmanagerSDKReader, globalNetworkID string) error {
 	if globalNetworkID == "" {
 		return nil
 	}
@@ -123,7 +123,7 @@ func (g *NetworkManagerGenerator) loadNetworkManagerSites(svc *networkmanager.Cl
 	return nil
 }
 
-func (g *NetworkManagerGenerator) loadNetworkManagerDevices(svc *networkmanager.Client, globalNetworkID string) error {
+func (g *NetworkManagerGenerator) loadNetworkManagerDevices(svc *networkmanagerSDKReader, globalNetworkID string) error {
 	if globalNetworkID == "" {
 		return nil
 	}
@@ -144,7 +144,7 @@ func (g *NetworkManagerGenerator) loadNetworkManagerDevices(svc *networkmanager.
 	return nil
 }
 
-func (g *NetworkManagerGenerator) loadNetworkManagerLinks(svc *networkmanager.Client, globalNetworkID string) error {
+func (g *NetworkManagerGenerator) loadNetworkManagerLinks(svc *networkmanagerSDKReader, globalNetworkID string) error {
 	if globalNetworkID == "" {
 		return nil
 	}
@@ -165,7 +165,7 @@ func (g *NetworkManagerGenerator) loadNetworkManagerLinks(svc *networkmanager.Cl
 	return nil
 }
 
-func (g *NetworkManagerGenerator) loadNetworkManagerConnections(svc *networkmanager.Client, globalNetworkID string) error {
+func (g *NetworkManagerGenerator) loadNetworkManagerConnections(svc *networkmanagerSDKReader, globalNetworkID string) error {
 	if globalNetworkID == "" {
 		return nil
 	}

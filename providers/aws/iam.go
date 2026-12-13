@@ -28,16 +28,16 @@ func (g *IamGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	svc := iam.NewFromConfig(config)
+	svc := (*iamSDKReader)(iam.NewFromConfig(config))
 	g.Resources = nil
-	for _, load := range []func(*iam.Client) error{
+	for _, load := range []func(*iamSDKReader) error{
 		g.getUsers, g.getGroups, g.getPolicies, g.getRoles, g.getInstanceProfiles,
 	} {
 		if err := load(svc); err != nil {
 			return err
 		}
 	}
-	for _, load := range []func(*iam.Client) error{
+	for _, load := range []func(*iamSDKReader) error{
 		g.getAccountAlias, g.getAccountPasswordPolicy, g.getOpenIDConnectProviders,
 		g.getSAMLProviders, g.getServiceLinkedRoles,
 	} {
@@ -48,7 +48,7 @@ func (g *IamGenerator) InitResources() error {
 	return nil
 }
 
-func (g *IamGenerator) getAccountAlias(svc *iam.Client) error {
+func (g *IamGenerator) getAccountAlias(svc *iamSDKReader) error {
 	seen := awsPageTokens{}
 	p := iam.NewListAccountAliasesPaginator(svc, &iam.ListAccountAliasesInput{})
 	for p.HasMorePages() {
@@ -77,7 +77,7 @@ func (g *IamGenerator) getAccountAlias(svc *iam.Client) error {
 	return nil
 }
 
-func (g *IamGenerator) getAccountPasswordPolicy(svc *iam.Client) error {
+func (g *IamGenerator) getAccountPasswordPolicy(svc *iamSDKReader) error {
 	if _, err := svc.GetAccountPasswordPolicy(context.TODO(), &iam.GetAccountPasswordPolicyInput{}); err != nil {
 		return err
 	}
@@ -91,7 +91,7 @@ func (g *IamGenerator) getAccountPasswordPolicy(svc *iam.Client) error {
 	return nil
 }
 
-func (g *IamGenerator) getOpenIDConnectProviders(svc *iam.Client) error {
+func (g *IamGenerator) getOpenIDConnectProviders(svc *iamSDKReader) error {
 	output, err := svc.ListOpenIDConnectProviders(context.TODO(), &iam.ListOpenIDConnectProvidersInput{})
 	if err != nil {
 		return err
@@ -112,7 +112,7 @@ func (g *IamGenerator) getOpenIDConnectProviders(svc *iam.Client) error {
 	return nil
 }
 
-func (g *IamGenerator) getSAMLProviders(svc *iam.Client) error {
+func (g *IamGenerator) getSAMLProviders(svc *iamSDKReader) error {
 	output, err := svc.ListSAMLProviders(context.TODO(), &iam.ListSAMLProvidersInput{})
 	if err != nil {
 		return err
@@ -163,7 +163,7 @@ func iamResourceMissing(err error) bool {
 	return errors.As(err, &apiErr) && (apiErr.ErrorCode() == "NoSuchEntity" || apiErr.ErrorCode() == "NoSuchEntityException")
 }
 
-func (g *IamGenerator) getRoles(svc *iam.Client) error {
+func (g *IamGenerator) getRoles(svc *iamSDKReader) error {
 	seen := awsPageTokens{}
 	p := iam.NewListRolesPaginator(svc, &iam.ListRolesInput{})
 	for p.HasMorePages() {
@@ -199,7 +199,7 @@ func (g *IamGenerator) getRoles(svc *iam.Client) error {
 	return nil
 }
 
-func (g *IamGenerator) getRolePolicies(svc *iam.Client, roleName string) error {
+func (g *IamGenerator) getRolePolicies(svc *iamSDKReader, roleName string) error {
 	inline := iam.NewListRolePoliciesPaginator(svc, &iam.ListRolePoliciesInput{RoleName: &roleName})
 	inlineTokens := awsPageTokens{}
 	for inline.HasMorePages() {
@@ -246,7 +246,7 @@ func (g *IamGenerator) getRolePolicies(svc *iam.Client, roleName string) error {
 	return nil
 }
 
-func (g *IamGenerator) getUsers(svc *iam.Client) error {
+func (g *IamGenerator) getUsers(svc *iamSDKReader) error {
 	seen := awsPageTokens{}
 	p := iam.NewListUsersPaginator(svc, &iam.ListUsersInput{})
 	for p.HasMorePages() {
@@ -282,7 +282,7 @@ func (g *IamGenerator) getUsers(svc *iam.Client) error {
 	return nil
 }
 
-func (g *IamGenerator) getUserResources(svc *iam.Client, user types.User) error {
+func (g *IamGenerator) getUserResources(svc *iamSDKReader, user types.User) error {
 	if err := g.getUserPolicies(svc, user.UserName); err != nil {
 		return err
 	}
@@ -295,7 +295,7 @@ func (g *IamGenerator) getUserResources(svc *iam.Client, user types.User) error 
 	return g.getUserAccessKey(svc, user.UserName, StringValue(user.UserId))
 }
 
-func (g *IamGenerator) getUserGroup(svc *iam.Client, userName *string) error {
+func (g *IamGenerator) getUserGroup(svc *iamSDKReader, userName *string) error {
 	seen := awsPageTokens{}
 	p := iam.NewListGroupsForUserPaginator(svc, &iam.ListGroupsForUserInput{UserName: userName})
 	for p.HasMorePages() {
@@ -326,7 +326,7 @@ func (g *IamGenerator) getUserGroup(svc *iam.Client, userName *string) error {
 	return nil
 }
 
-func (g *IamGenerator) getUserPolicies(svc *iam.Client, userName *string) error {
+func (g *IamGenerator) getUserPolicies(svc *iamSDKReader, userName *string) error {
 	seen := awsPageTokens{}
 	p := iam.NewListUserPoliciesPaginator(svc, &iam.ListUserPoliciesInput{UserName: userName})
 	for p.HasMorePages() {
@@ -352,7 +352,7 @@ func (g *IamGenerator) getUserPolicies(svc *iam.Client, userName *string) error 
 	return nil
 }
 
-func (g *IamGenerator) getUserPolicyAttachment(svc *iam.Client, userName *string) error {
+func (g *IamGenerator) getUserPolicyAttachment(svc *iamSDKReader, userName *string) error {
 	seen := awsPageTokens{}
 	p := iam.NewListAttachedUserPoliciesPaginator(svc, &iam.ListAttachedUserPoliciesInput{
 		UserName: userName,
@@ -382,7 +382,7 @@ func (g *IamGenerator) getUserPolicyAttachment(svc *iam.Client, userName *string
 	return nil
 }
 
-func (g *IamGenerator) getPolicies(svc *iam.Client) error {
+func (g *IamGenerator) getPolicies(svc *iamSDKReader) error {
 	seen := awsPageTokens{}
 	p := iam.NewListPoliciesPaginator(svc, &iam.ListPoliciesInput{Scope: types.PolicyScopeTypeLocal})
 	for p.HasMorePages() {
@@ -408,7 +408,7 @@ func (g *IamGenerator) getPolicies(svc *iam.Client) error {
 	return nil
 }
 
-func (g *IamGenerator) getGroups(svc *iam.Client) error {
+func (g *IamGenerator) getGroups(svc *iamSDKReader) error {
 	seen := awsPageTokens{}
 	p := iam.NewListGroupsPaginator(svc, &iam.ListGroupsInput{})
 	for p.HasMorePages() {
@@ -444,7 +444,7 @@ func (g *IamGenerator) getGroups(svc *iam.Client) error {
 	return nil
 }
 
-func (g *IamGenerator) getGroupPolicies(svc *iam.Client, group types.Group) error {
+func (g *IamGenerator) getGroupPolicies(svc *iamSDKReader, group types.Group) error {
 	seen := awsPageTokens{}
 	groupPoliciesPage := iam.NewListGroupPoliciesPaginator(svc, &iam.ListGroupPoliciesInput{GroupName: group.GroupName})
 	for groupPoliciesPage.HasMorePages() {
@@ -471,7 +471,7 @@ func (g *IamGenerator) getGroupPolicies(svc *iam.Client, group types.Group) erro
 	return nil
 }
 
-func (g *IamGenerator) getAttachedGroupPolicies(svc *iam.Client, group types.Group) error {
+func (g *IamGenerator) getAttachedGroupPolicies(svc *iamSDKReader, group types.Group) error {
 	seen := awsPageTokens{}
 	groupAttachedPoliciesPage := iam.NewListAttachedGroupPoliciesPaginator(svc,
 		&iam.ListAttachedGroupPoliciesInput{GroupName: group.GroupName})
@@ -504,7 +504,7 @@ func (g *IamGenerator) getAttachedGroupPolicies(svc *iam.Client, group types.Gro
 	return nil
 }
 
-func (g *IamGenerator) getInstanceProfiles(svc *iam.Client) error {
+func (g *IamGenerator) getInstanceProfiles(svc *iamSDKReader) error {
 	seen := awsPageTokens{}
 	p := iam.NewListInstanceProfilesPaginator(svc, &iam.ListInstanceProfilesInput{})
 	for p.HasMorePages() {
@@ -533,7 +533,7 @@ func (g *IamGenerator) getInstanceProfiles(svc *iam.Client) error {
 	return nil
 }
 
-func (g *IamGenerator) getUserAccessKey(svc *iam.Client, userName *string, userID string) error {
+func (g *IamGenerator) getUserAccessKey(svc *iamSDKReader, userName *string, userID string) error {
 	seen := awsPageTokens{}
 	p := iam.NewListAccessKeysPaginator(svc, &iam.ListAccessKeysInput{UserName: userName})
 	for p.HasMorePages() {
@@ -563,7 +563,7 @@ func (g *IamGenerator) getUserAccessKey(svc *iam.Client, userName *string, userI
 	return nil
 }
 
-func (g *IamGenerator) getServiceLinkedRoles(svc *iam.Client) error {
+func (g *IamGenerator) getServiceLinkedRoles(svc *iamSDKReader) error {
 	seen := awsPageTokens{}
 	slrPathPrefix := "/aws-service-role/"
 	p := iam.NewListRolesPaginator(svc, &iam.ListRolesInput{

@@ -46,7 +46,7 @@ func (g *EcsGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := ecs.NewFromConfig(config)
+	svc := (*ecsSDKReader)(ecs.NewFromConfig(config))
 
 	var clusters []ecsClusterReference
 	var services []ecsServiceReference
@@ -214,7 +214,7 @@ func (g *EcsGenerator) getOptionalEcsResources(loaders ...ecsOptionalResourceLoa
 	}
 }
 
-func (g *EcsGenerator) addCapacityProviders(svc *ecs.Client, clusters []ecsClusterReference) error {
+func (g *EcsGenerator) addCapacityProviders(svc *ecsSDKReader, clusters []ecsClusterReference) error {
 	seen := map[string]struct{}{}
 	if err := g.addCapacityProvidersForCluster(svc, nil, seen); err != nil {
 		return err
@@ -234,7 +234,7 @@ func (g *EcsGenerator) addCapacityProviders(svc *ecs.Client, clusters []ecsClust
 	return nil
 }
 
-func (g *EcsGenerator) addCapacityProvidersForCluster(svc *ecs.Client, cluster *string, seen map[string]struct{}) error {
+func (g *EcsGenerator) addCapacityProvidersForCluster(svc *ecsSDKReader, cluster *string, seen map[string]struct{}) error {
 	var nextToken *string
 	for {
 		input := &ecs.DescribeCapacityProvidersInput{
@@ -287,7 +287,7 @@ func ecsCapacityProviderClusterID(cluster ecsClusterReference) string {
 	return cluster.arn
 }
 
-func (g *EcsGenerator) addClusterCapacityProviders(svc *ecs.Client, clusters []ecsClusterReference) error {
+func (g *EcsGenerator) addClusterCapacityProviders(svc *ecsSDKReader, clusters []ecsClusterReference) error {
 	for _, cluster := range clusters {
 		output, err := svc.DescribeClusters(context.TODO(), &ecs.DescribeClustersInput{
 			Clusters: []string{cluster.arn},
@@ -322,7 +322,7 @@ func (g *EcsGenerator) addClusterCapacityProviders(svc *ecs.Client, clusters []e
 	return nil
 }
 
-func (g *EcsGenerator) addTaskSets(svc *ecs.Client, services []ecsServiceReference) error {
+func (g *EcsGenerator) addTaskSets(svc *ecsSDKReader, services []ecsServiceReference) error {
 	for _, service := range services {
 		output, err := svc.DescribeTaskSets(context.TODO(), &ecs.DescribeTaskSetsInput{
 			Cluster: &service.clusterARN,

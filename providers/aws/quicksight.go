@@ -83,7 +83,7 @@ func (g *QuickSightGenerator) InitResources() error {
 		return nil
 	}
 
-	svc := quicksight.NewFromConfig(config)
+	svc := (*quicksightSDKReader)(quicksight.NewFromConfig(config))
 	loadNamespaces := g.shouldLoadQuickSightResource(quickSightServiceName(quickSightNamespaceResourceType))
 	loadGroups := g.shouldLoadQuickSightResource(quickSightServiceName(quickSightGroupResourceType))
 	loadGroupMemberships := g.shouldLoadQuickSightResource(quickSightServiceName(quickSightGroupMembershipResourceType))
@@ -203,7 +203,7 @@ func (g *QuickSightGenerator) loadNamespaces(accountID string, namespaces []quic
 	}
 }
 
-func (g *QuickSightGenerator) loadGroupsAndMemberships(svc *quicksight.Client, accountID string, namespaces []quicksighttypes.NamespaceInfoV2, loadGroups, loadMemberships bool) error {
+func (g *QuickSightGenerator) loadGroupsAndMemberships(svc *quicksightSDKReader, accountID string, namespaces []quicksighttypes.NamespaceInfoV2, loadGroups, loadMemberships bool) error {
 	for _, namespace := range namespaces {
 		namespaceName := StringValue(namespace.Name)
 		if namespaceName == "" || !quickSightNamespaceImportable(namespace.CreationStatus) {
@@ -301,7 +301,7 @@ func (g *QuickSightGenerator) loadFolders(accountID string, folders []quicksight
 	}
 }
 
-func (g *QuickSightGenerator) loadFolderMemberships(svc *quicksight.Client, accountID string, folders []quicksighttypes.FolderSummary) error {
+func (g *QuickSightGenerator) loadFolderMemberships(svc *quicksightSDKReader, accountID string, folders []quicksighttypes.FolderSummary) error {
 	for _, folder := range folders {
 		folderID := StringValue(folder.FolderId)
 		if folderID == "" {
@@ -339,7 +339,7 @@ func listQuickSightFolderMembers(svc quicksight.ListFolderMembersAPIClient, acco
 	return members, nil
 }
 
-func (g *QuickSightGenerator) loadVPCConnections(svc *quicksight.Client, accountID string) error {
+func (g *QuickSightGenerator) loadVPCConnections(svc *quicksightSDKReader, accountID string) error {
 	connections, err := listQuickSightVPCConnections(svc, accountID)
 	if err != nil {
 		return err

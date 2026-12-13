@@ -65,7 +65,7 @@ func (g *ConnectGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := connect.NewFromConfig(config)
+	svc := (*connectSDKReader)(connect.NewFromConfig(config))
 
 	instances, err := g.loadInstances(svc)
 	if err != nil {
@@ -114,7 +114,7 @@ func (g *ConnectGenerator) InitResources() error {
 	return nil
 }
 
-func (g *ConnectGenerator) loadInstances(svc *connect.Client) ([]connectInstanceReference, error) {
+func (g *ConnectGenerator) loadInstances(svc *connectSDKReader) ([]connectInstanceReference, error) {
 	instances := []connectInstanceReference{}
 	p := connect.NewListInstancesPaginator(svc, &connect.ListInstancesInput{})
 	for p.HasMorePages() {
@@ -136,7 +136,7 @@ func (g *ConnectGenerator) loadInstances(svc *connect.Client) ([]connectInstance
 	return instances, nil
 }
 
-func (g *ConnectGenerator) loadInstanceStorageConfigs(svc *connect.Client, instanceID string) error {
+func (g *ConnectGenerator) loadInstanceStorageConfigs(svc *connectSDKReader, instanceID string) error {
 	for _, resourceType := range connecttypes.InstanceStorageResourceType("").Values() {
 		if resourceType == "" {
 			continue
@@ -163,7 +163,7 @@ func (g *ConnectGenerator) loadInstanceStorageConfigs(svc *connect.Client, insta
 	return nil
 }
 
-func (g *ConnectGenerator) loadLambdaFunctionAssociations(svc *connect.Client, instanceID string) error {
+func (g *ConnectGenerator) loadLambdaFunctionAssociations(svc *connectSDKReader, instanceID string) error {
 	p := connect.NewListLambdaFunctionsPaginator(svc, &connect.ListLambdaFunctionsInput{InstanceId: &instanceID})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -179,7 +179,7 @@ func (g *ConnectGenerator) loadLambdaFunctionAssociations(svc *connect.Client, i
 	return nil
 }
 
-func (g *ConnectGenerator) loadBotAssociations(svc *connect.Client, instanceID string) error {
+func (g *ConnectGenerator) loadBotAssociations(svc *connectSDKReader, instanceID string) error {
 	p := connect.NewListBotsPaginator(svc, &connect.ListBotsInput{
 		InstanceId: &instanceID,
 		LexVersion: connecttypes.LexVersionV1,
@@ -198,7 +198,7 @@ func (g *ConnectGenerator) loadBotAssociations(svc *connect.Client, instanceID s
 	return nil
 }
 
-func (g *ConnectGenerator) loadHoursOfOperations(svc *connect.Client, instanceID string) error {
+func (g *ConnectGenerator) loadHoursOfOperations(svc *connectSDKReader, instanceID string) error {
 	p := connect.NewListHoursOfOperationsPaginator(svc, &connect.ListHoursOfOperationsInput{InstanceId: &instanceID})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -214,7 +214,7 @@ func (g *ConnectGenerator) loadHoursOfOperations(svc *connect.Client, instanceID
 	return nil
 }
 
-func (g *ConnectGenerator) loadQueues(svc *connect.Client, instanceID string) error {
+func (g *ConnectGenerator) loadQueues(svc *connectSDKReader, instanceID string) error {
 	p := connect.NewListQueuesPaginator(svc, &connect.ListQueuesInput{
 		InstanceId: &instanceID,
 		QueueTypes: []connecttypes.QueueType{connecttypes.QueueTypeStandard},
@@ -233,7 +233,7 @@ func (g *ConnectGenerator) loadQueues(svc *connect.Client, instanceID string) er
 	return nil
 }
 
-func (g *ConnectGenerator) loadQuickConnects(svc *connect.Client, instanceID string) error {
+func (g *ConnectGenerator) loadQuickConnects(svc *connectSDKReader, instanceID string) error {
 	p := connect.NewListQuickConnectsPaginator(svc, &connect.ListQuickConnectsInput{InstanceId: &instanceID})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -249,7 +249,7 @@ func (g *ConnectGenerator) loadQuickConnects(svc *connect.Client, instanceID str
 	return nil
 }
 
-func (g *ConnectGenerator) loadRoutingProfiles(svc *connect.Client, instanceID string) error {
+func (g *ConnectGenerator) loadRoutingProfiles(svc *connectSDKReader, instanceID string) error {
 	p := connect.NewListRoutingProfilesPaginator(svc, &connect.ListRoutingProfilesInput{InstanceId: &instanceID})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -265,7 +265,7 @@ func (g *ConnectGenerator) loadRoutingProfiles(svc *connect.Client, instanceID s
 	return nil
 }
 
-func (g *ConnectGenerator) loadSecurityProfiles(svc *connect.Client, instanceID string) error {
+func (g *ConnectGenerator) loadSecurityProfiles(svc *connectSDKReader, instanceID string) error {
 	p := connect.NewListSecurityProfilesPaginator(svc, &connect.ListSecurityProfilesInput{InstanceId: &instanceID})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -281,7 +281,7 @@ func (g *ConnectGenerator) loadSecurityProfiles(svc *connect.Client, instanceID 
 	return nil
 }
 
-func (g *ConnectGenerator) loadUsers(svc *connect.Client, instanceID string, identityManagementType connecttypes.DirectoryType) error {
+func (g *ConnectGenerator) loadUsers(svc *connectSDKReader, instanceID string, identityManagementType connecttypes.DirectoryType) error {
 	p := connect.NewListUsersPaginator(svc, &connect.ListUsersInput{InstanceId: &instanceID})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -297,7 +297,7 @@ func (g *ConnectGenerator) loadUsers(svc *connect.Client, instanceID string, ide
 	return nil
 }
 
-func (g *ConnectGenerator) loadUserHierarchyGroups(svc *connect.Client, instanceID string) error {
+func (g *ConnectGenerator) loadUserHierarchyGroups(svc *connectSDKReader, instanceID string) error {
 	p := connect.NewListUserHierarchyGroupsPaginator(svc, &connect.ListUserHierarchyGroupsInput{InstanceId: &instanceID})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -330,7 +330,7 @@ func (g *ConnectGenerator) loadUserHierarchyGroups(svc *connect.Client, instance
 	return nil
 }
 
-func (g *ConnectGenerator) loadUserHierarchyStructure(svc *connect.Client, instanceID string) error {
+func (g *ConnectGenerator) loadUserHierarchyStructure(svc *connectSDKReader, instanceID string) error {
 	output, err := svc.DescribeUserHierarchyStructure(context.TODO(), &connect.DescribeUserHierarchyStructureInput{InstanceId: &instanceID})
 	if err != nil {
 		if connectNotFound(err) {
@@ -347,14 +347,14 @@ func (g *ConnectGenerator) loadUserHierarchyStructure(svc *connect.Client, insta
 	return nil
 }
 
-func (g *ConnectGenerator) loadPhoneNumbers(svc *connect.Client, instanceID string) error {
+func (g *ConnectGenerator) loadPhoneNumbers(svc *connectSDKReader, instanceID string) error {
 	if err := g.loadPhoneNumbersForInput(svc, &connect.ListPhoneNumbersV2Input{InstanceId: &instanceID}); err != nil {
 		return err
 	}
 	return g.loadTrafficDistributionGroupPhoneNumbers(svc, instanceID)
 }
 
-func (g *ConnectGenerator) loadTrafficDistributionGroupPhoneNumbers(svc *connect.Client, instanceID string) error {
+func (g *ConnectGenerator) loadTrafficDistributionGroupPhoneNumbers(svc *connectSDKReader, instanceID string) error {
 	p := connect.NewListTrafficDistributionGroupsPaginator(svc, &connect.ListTrafficDistributionGroupsInput{InstanceId: &instanceID})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -374,7 +374,7 @@ func (g *ConnectGenerator) loadTrafficDistributionGroupPhoneNumbers(svc *connect
 	return nil
 }
 
-func (g *ConnectGenerator) loadPhoneNumbersForInput(svc *connect.Client, input *connect.ListPhoneNumbersV2Input) error {
+func (g *ConnectGenerator) loadPhoneNumbersForInput(svc *connectSDKReader, input *connect.ListPhoneNumbersV2Input) error {
 	p := connect.NewListPhoneNumbersV2Paginator(svc, input)
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())

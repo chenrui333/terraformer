@@ -19,7 +19,7 @@ type RedshiftGenerator struct {
 	AWSService
 }
 
-func (g *RedshiftGenerator) loadClusters(svc *redshift.Client) error {
+func (g *RedshiftGenerator) loadClusters(svc *redshiftSDKReader) error {
 	p := redshift.NewDescribeClustersPaginator(svc, &redshift.DescribeClustersInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -40,7 +40,7 @@ func (g *RedshiftGenerator) loadClusters(svc *redshift.Client) error {
 	return nil
 }
 
-func (g *RedshiftGenerator) loadParameterGroups(svc *redshift.Client) error {
+func (g *RedshiftGenerator) loadParameterGroups(svc *redshiftSDKReader) error {
 	p := redshift.NewDescribeClusterParameterGroupsPaginator(svc, &redshift.DescribeClusterParameterGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -64,7 +64,7 @@ func (g *RedshiftGenerator) loadParameterGroups(svc *redshift.Client) error {
 	return nil
 }
 
-func (g *RedshiftGenerator) loadSubnetGroups(svc *redshift.Client) error {
+func (g *RedshiftGenerator) loadSubnetGroups(svc *redshiftSDKReader) error {
 	p := redshift.NewDescribeClusterSubnetGroupsPaginator(svc, &redshift.DescribeClusterSubnetGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -85,7 +85,7 @@ func (g *RedshiftGenerator) loadSubnetGroups(svc *redshift.Client) error {
 	return nil
 }
 
-func (g *RedshiftGenerator) loadEventSubscription(svc *redshift.Client) error {
+func (g *RedshiftGenerator) loadEventSubscription(svc *redshiftSDKReader) error {
 	p := redshift.NewDescribeEventSubscriptionsPaginator(svc, &redshift.DescribeEventSubscriptionsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -106,7 +106,7 @@ func (g *RedshiftGenerator) loadEventSubscription(svc *redshift.Client) error {
 	return nil
 }
 
-func (g *RedshiftGenerator) loadSnapshotSchedules(svc *redshift.Client) error {
+func (g *RedshiftGenerator) loadSnapshotSchedules(svc *redshiftSDKReader) error {
 	p := redshift.NewDescribeSnapshotSchedulesPaginator(svc, &redshift.DescribeSnapshotSchedulesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -147,7 +147,7 @@ func (g *RedshiftGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := redshift.NewFromConfig(config)
+	svc := (*redshiftSDKReader)(redshift.NewFromConfig(config))
 
 	if err := g.loadClusters(svc); err != nil {
 		return err

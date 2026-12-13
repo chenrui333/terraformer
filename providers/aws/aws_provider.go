@@ -11,6 +11,10 @@ import (
 	"github.com/zclconf/go-cty/cty"
 )
 
+// Pass *<service>SDKReader, not the full *<service>.Client, through the
+// paginator interface for large services. Regenerate after adding operations.
+//go:generate go run ./internal/genreaders
+
 type AWSProvider struct { //nolint
 	terraformutils.Provider
 	region  string

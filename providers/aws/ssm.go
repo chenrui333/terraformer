@@ -64,7 +64,7 @@ func (g *SsmGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := ssm.NewFromConfig(config)
+	svc := (*ssmSDKReader)(ssm.NewFromConfig(config))
 
 	if err := g.addParameters(svc); err != nil {
 		return err
@@ -85,7 +85,7 @@ func (g *SsmGenerator) InitResources() error {
 	return nil
 }
 
-func (g *SsmGenerator) addParameters(svc *ssm.Client) error {
+func (g *SsmGenerator) addParameters(svc *ssmSDKReader) error {
 	p := ssm.NewDescribeParametersPaginator(svc, &ssm.DescribeParametersInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -109,7 +109,7 @@ func (g *SsmGenerator) addParameters(svc *ssm.Client) error {
 	return nil
 }
 
-func (g *SsmGenerator) addDocuments(svc *ssm.Client) error {
+func (g *SsmGenerator) addDocuments(svc *ssmSDKReader) error {
 	p := ssm.NewListDocumentsPaginator(svc, &ssm.ListDocumentsInput{
 		Filters: []ssmtypes.DocumentKeyValuesFilter{
 			{
@@ -144,7 +144,7 @@ func (g *SsmGenerator) addDocuments(svc *ssm.Client) error {
 	return nil
 }
 
-func (g *SsmGenerator) addAssociations(svc *ssm.Client) error {
+func (g *SsmGenerator) addAssociations(svc *ssmSDKReader) error {
 	p := ssm.NewListAssociationsPaginator(svc, &ssm.ListAssociationsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -174,7 +174,7 @@ func (g *SsmGenerator) addAssociations(svc *ssm.Client) error {
 	return nil
 }
 
-func (g *SsmGenerator) addMaintenanceWindows(svc *ssm.Client) error {
+func (g *SsmGenerator) addMaintenanceWindows(svc *ssmSDKReader) error {
 	p := ssm.NewDescribeMaintenanceWindowsPaginator(svc, &ssm.DescribeMaintenanceWindowsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -208,7 +208,7 @@ func (g *SsmGenerator) addMaintenanceWindows(svc *ssm.Client) error {
 	return nil
 }
 
-func (g *SsmGenerator) addMaintenanceWindowTargets(svc *ssm.Client, windowID string) error {
+func (g *SsmGenerator) addMaintenanceWindowTargets(svc *ssmSDKReader, windowID string) error {
 	p := ssm.NewDescribeMaintenanceWindowTargetsPaginator(svc, &ssm.DescribeMaintenanceWindowTargetsInput{
 		WindowId: aws.String(windowID),
 	})
@@ -248,7 +248,7 @@ func newSsmMaintenanceWindowTargetResource(windowID string, target ssmtypes.Main
 	return resource, true
 }
 
-func (g *SsmGenerator) addMaintenanceWindowTasks(svc *ssm.Client, windowID string) error {
+func (g *SsmGenerator) addMaintenanceWindowTasks(svc *ssmSDKReader, windowID string) error {
 	p := ssm.NewDescribeMaintenanceWindowTasksPaginator(svc, &ssm.DescribeMaintenanceWindowTasksInput{
 		WindowId: aws.String(windowID),
 	})
@@ -288,7 +288,7 @@ func newSsmMaintenanceWindowTaskResource(windowID string, task ssmtypes.Maintena
 	return resource, true
 }
 
-func (g *SsmGenerator) addPatchBaselines(svc *ssm.Client) error {
+func (g *SsmGenerator) addPatchBaselines(svc *ssmSDKReader) error {
 	p := ssm.NewDescribePatchBaselinesPaginator(svc, &ssm.DescribePatchBaselinesInput{
 		Filters: []ssmtypes.PatchOrchestratorFilter{
 			{
@@ -323,7 +323,7 @@ func (g *SsmGenerator) addPatchBaselines(svc *ssm.Client) error {
 	return nil
 }
 
-func (g *SsmGenerator) addDefaultPatchBaselines(svc *ssm.Client) error {
+func (g *SsmGenerator) addDefaultPatchBaselines(svc *ssmSDKReader) error {
 	for _, operatingSystem := range ssmtypes.OperatingSystem("").Values() {
 		output, err := svc.GetDefaultPatchBaseline(context.TODO(), &ssm.GetDefaultPatchBaselineInput{
 			OperatingSystem: operatingSystem,
@@ -356,7 +356,7 @@ func (g *SsmGenerator) addDefaultPatchBaselines(svc *ssm.Client) error {
 	return nil
 }
 
-func (g *SsmGenerator) addPatchGroups(svc *ssm.Client) error {
+func (g *SsmGenerator) addPatchGroups(svc *ssmSDKReader) error {
 	p := ssm.NewDescribePatchGroupsPaginator(svc, &ssm.DescribePatchGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -387,7 +387,7 @@ func (g *SsmGenerator) addPatchGroups(svc *ssm.Client) error {
 	return nil
 }
 
-func (g *SsmGenerator) addResourceDataSyncs(svc *ssm.Client) error {
+func (g *SsmGenerator) addResourceDataSyncs(svc *ssmSDKReader) error {
 	p := ssm.NewListResourceDataSyncPaginator(svc, &ssm.ListResourceDataSyncInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -411,7 +411,7 @@ func (g *SsmGenerator) addResourceDataSyncs(svc *ssm.Client) error {
 	return nil
 }
 
-func (g *SsmGenerator) addActivations(svc *ssm.Client) error {
+func (g *SsmGenerator) addActivations(svc *ssmSDKReader) error {
 	p := ssm.NewDescribeActivationsPaginator(svc, &ssm.DescribeActivationsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -439,7 +439,7 @@ func (g *SsmGenerator) addActivations(svc *ssm.Client) error {
 	return nil
 }
 
-func (g *SsmGenerator) addServiceSettings(svc *ssm.Client) error {
+func (g *SsmGenerator) addServiceSettings(svc *ssmSDKReader) error {
 	for _, settingID := range ssmServiceSettingIDs {
 		output, err := svc.GetServiceSetting(context.TODO(), &ssm.GetServiceSettingInput{
 			SettingId: aws.String(settingID),

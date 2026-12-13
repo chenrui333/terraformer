@@ -20,7 +20,7 @@ func (g *WorkspacesGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := workspaces.NewFromConfig(config)
+	svc := (*workspacesSDKReader)(workspaces.NewFromConfig(config))
 	if err := g.loadWorkspaces(svc); err != nil {
 		return err
 	}
@@ -30,7 +30,7 @@ func (g *WorkspacesGenerator) InitResources() error {
 	return nil
 }
 
-func (g *WorkspacesGenerator) loadWorkspaces(svc *workspaces.Client) error {
+func (g *WorkspacesGenerator) loadWorkspaces(svc *workspacesSDKReader) error {
 	p := workspaces.NewDescribeWorkspacesPaginator(svc, &workspaces.DescribeWorkspacesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -57,7 +57,7 @@ func (g *WorkspacesGenerator) loadWorkspaces(svc *workspaces.Client) error {
 	return nil
 }
 
-func (g *WorkspacesGenerator) loadWorkspacesIPGroup(svc *workspaces.Client) error {
+func (g *WorkspacesGenerator) loadWorkspacesIPGroup(svc *workspacesSDKReader) error {
 	var nextToken *string
 	for {
 		response, err := svc.DescribeIpGroups(context.TODO(), &workspaces.DescribeIpGroupsInput{NextToken: nextToken})

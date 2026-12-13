@@ -54,7 +54,7 @@ func (g *S3ControlGenerator) InitResources() error {
 		return nil
 	}
 
-	svc := s3control.NewFromConfig(config)
+	svc := (*s3controlSDKReader)(s3control.NewFromConfig(config))
 	loadAccountGlobalResources := s3ControlShouldLoadAccountGlobalResources(g.GetArgs()["region"].(string))
 	if loadAccountGlobalResources {
 		g.addAccountPublicAccessBlock(svc, *accountID)
@@ -102,7 +102,7 @@ func (g *S3ControlGenerator) PostConvertHook() error {
 	return nil
 }
 
-func (g *S3ControlGenerator) addAccountPublicAccessBlock(svc *s3control.Client, accountID string) {
+func (g *S3ControlGenerator) addAccountPublicAccessBlock(svc *s3controlSDKReader, accountID string) {
 	if accountID == "" {
 		return
 	}
@@ -124,7 +124,7 @@ func (g *S3ControlGenerator) addAccountPublicAccessBlock(svc *s3control.Client, 
 	}
 }
 
-func (g *S3ControlGenerator) loadAccessGrants(svc *s3control.Client, accountID string) error {
+func (g *S3ControlGenerator) loadAccessGrants(svc *s3controlSDKReader, accountID string) error {
 	if accountID == "" {
 		return nil
 	}
@@ -137,7 +137,7 @@ func (g *S3ControlGenerator) loadAccessGrants(svc *s3control.Client, accountID s
 	return g.loadAccessGrantResources(svc, accountID)
 }
 
-func (g *S3ControlGenerator) loadAccessGrantsInstances(svc *s3control.Client, accountID string) error {
+func (g *S3ControlGenerator) loadAccessGrantsInstances(svc *s3controlSDKReader, accountID string) error {
 	paginator := s3control.NewListAccessGrantsInstancesPaginator(svc, &s3control.ListAccessGrantsInstancesInput{
 		AccountId: aws.String(accountID),
 	})
@@ -159,7 +159,7 @@ func (g *S3ControlGenerator) loadAccessGrantsInstances(svc *s3control.Client, ac
 	return nil
 }
 
-func (g *S3ControlGenerator) addAccessGrantsInstanceResourcePolicy(svc *s3control.Client, accountID string) {
+func (g *S3ControlGenerator) addAccessGrantsInstanceResourcePolicy(svc *s3controlSDKReader, accountID string) {
 	policy, ok := getS3ControlAccessGrantsInstanceResourcePolicy(svc, accountID)
 	if !ok {
 		return
@@ -169,7 +169,7 @@ func (g *S3ControlGenerator) addAccessGrantsInstanceResourcePolicy(svc *s3contro
 	}
 }
 
-func (g *S3ControlGenerator) loadAccessGrantsLocations(svc *s3control.Client, accountID string) error {
+func (g *S3ControlGenerator) loadAccessGrantsLocations(svc *s3controlSDKReader, accountID string) error {
 	paginator := s3control.NewListAccessGrantsLocationsPaginator(svc, &s3control.ListAccessGrantsLocationsInput{
 		AccountId: aws.String(accountID),
 	})
@@ -190,7 +190,7 @@ func (g *S3ControlGenerator) loadAccessGrantsLocations(svc *s3control.Client, ac
 	return nil
 }
 
-func (g *S3ControlGenerator) loadAccessGrantResources(svc *s3control.Client, accountID string) error {
+func (g *S3ControlGenerator) loadAccessGrantResources(svc *s3controlSDKReader, accountID string) error {
 	paginator := s3control.NewListAccessGrantsPaginator(svc, &s3control.ListAccessGrantsInput{
 		AccountId: aws.String(accountID),
 	})
@@ -211,7 +211,7 @@ func (g *S3ControlGenerator) loadAccessGrantResources(svc *s3control.Client, acc
 	return nil
 }
 
-func (g *S3ControlGenerator) loadMultiRegionAccessPoints(svc *s3control.Client, accountID string) error {
+func (g *S3ControlGenerator) loadMultiRegionAccessPoints(svc *s3controlSDKReader, accountID string) error {
 	paginator := s3control.NewListMultiRegionAccessPointsPaginator(svc, &s3control.ListMultiRegionAccessPointsInput{
 		AccountId: aws.String(accountID),
 	})
@@ -232,7 +232,7 @@ func (g *S3ControlGenerator) loadMultiRegionAccessPoints(svc *s3control.Client, 
 	return nil
 }
 
-func (g *S3ControlGenerator) loadStorageLensConfigurations(svc *s3control.Client, accountID string) error {
+func (g *S3ControlGenerator) loadStorageLensConfigurations(svc *s3controlSDKReader, accountID string) error {
 	paginator := s3control.NewListStorageLensConfigurationsPaginator(svc, &s3control.ListStorageLensConfigurationsInput{
 		AccountId: aws.String(accountID),
 	})
@@ -253,7 +253,7 @@ func (g *S3ControlGenerator) loadStorageLensConfigurations(svc *s3control.Client
 	return nil
 }
 
-func (g *S3ControlGenerator) loadAccessPoints(svc *s3control.Client, accountID string) error {
+func (g *S3ControlGenerator) loadAccessPoints(svc *s3controlSDKReader, accountID string) error {
 	if accountID == "" {
 		return nil
 	}
@@ -292,7 +292,7 @@ func (g *S3ControlGenerator) loadAccessPoints(svc *s3control.Client, accountID s
 	return nil
 }
 
-func (g *S3ControlGenerator) addAccessPointPolicy(svc *s3control.Client, accountID, apiName string, accessPoint *s3control.GetAccessPointOutput) {
+func (g *S3ControlGenerator) addAccessPointPolicy(svc *s3controlSDKReader, accountID, apiName string, accessPoint *s3control.GetAccessPointOutput) {
 	if accessPoint == nil {
 		return
 	}
@@ -307,7 +307,7 @@ func (g *S3ControlGenerator) addAccessPointPolicy(svc *s3control.Client, account
 	}
 }
 
-func (g *S3ControlGenerator) loadObjectLambdaAccessPoints(svc *s3control.Client, accountID string) error {
+func (g *S3ControlGenerator) loadObjectLambdaAccessPoints(svc *s3controlSDKReader, accountID string) error {
 	if accountID == "" {
 		return nil
 	}
@@ -359,7 +359,7 @@ func (g *S3ControlGenerator) loadObjectLambdaAccessPoints(svc *s3control.Client,
 	return nil
 }
 
-func (g *S3ControlGenerator) addObjectLambdaAccessPointPolicy(svc *s3control.Client, accountID, name string) {
+func (g *S3ControlGenerator) addObjectLambdaAccessPointPolicy(svc *s3controlSDKReader, accountID, name string) {
 	policy, ok := getS3ControlObjectLambdaAccessPointPolicy(svc, accountID, name)
 	if !ok {
 		return
@@ -601,7 +601,7 @@ func newS3ControlObjectLambdaAccessPointPolicyResource(accountID, name, policy s
 	), true
 }
 
-func getS3ControlAccessPointPolicy(svc *s3control.Client, accountID, apiName string) (string, bool) {
+func getS3ControlAccessPointPolicy(svc *s3controlSDKReader, accountID, apiName string) (string, bool) {
 	if accountID == "" || apiName == "" {
 		return "", false
 	}
@@ -629,7 +629,7 @@ func getS3ControlAccessPointPolicy(svc *s3control.Client, accountID, apiName str
 	return policy, true
 }
 
-func getS3ControlAccessPointPolicyStatus(svc *s3control.Client, accountID, apiName string) (*s3controltypes.PolicyStatus, bool) {
+func getS3ControlAccessPointPolicyStatus(svc *s3controlSDKReader, accountID, apiName string) (*s3controltypes.PolicyStatus, bool) {
 	statusOutput, err := svc.GetAccessPointPolicyStatus(context.TODO(), &s3control.GetAccessPointPolicyStatusInput{
 		AccountId: aws.String(accountID),
 		Name:      aws.String(apiName),
@@ -650,7 +650,7 @@ func getS3ControlAccessPointPolicyStatus(svc *s3control.Client, accountID, apiNa
 	return statusOutput.PolicyStatus, true
 }
 
-func getS3ControlObjectLambdaAccessPointPolicy(svc *s3control.Client, accountID, name string) (string, bool) {
+func getS3ControlObjectLambdaAccessPointPolicy(svc *s3controlSDKReader, accountID, name string) (string, bool) {
 	if accountID == "" || name == "" {
 		return "", false
 	}
@@ -689,7 +689,7 @@ func getS3ControlObjectLambdaAccessPointPolicy(svc *s3control.Client, accountID,
 	return policy, true
 }
 
-func getS3ControlAccessGrantsInstanceResourcePolicy(svc *s3control.Client, accountID string) (string, bool) {
+func getS3ControlAccessGrantsInstanceResourcePolicy(svc *s3controlSDKReader, accountID string) (string, bool) {
 	if accountID == "" {
 		return "", false
 	}
