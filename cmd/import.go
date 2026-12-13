@@ -240,6 +240,10 @@ func filterValidationResources(provider terraformutils.ProviderGenerator, resour
 }
 
 func initOptionsAndWrapper(provider terraformutils.ProviderGenerator, options ImportOptions, args []string) (*providerwrapper.ProviderWrapper, ImportOptions, error) {
+	target := ImportPlan{Provider: provider.GetName(), Args: args}
+	if err := target.validatePublicTarget(target.Provider); err != nil {
+		return nil, options, err
+	}
 	err := provider.Init(args)
 	if err != nil {
 		return nil, options, err
@@ -536,6 +540,9 @@ func (plan *ImportPlan) validateResources() error {
 }
 
 func (plan *ImportPlan) validateForPublication(provider terraformutils.ProviderGenerator) error {
+	if err := plan.validatePublicTarget(provider.GetName()); err != nil {
+		return err
+	}
 	if err := validateImportPlan(provider, plan); err != nil {
 		return err
 	}

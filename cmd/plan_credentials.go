@@ -102,7 +102,7 @@ func kafkaEnvBrokers() []string {
 
 func publicKafkaBrokers(brokers []string) bool {
 	for _, broker := range brokers {
-		if strings.ContainsAny(broker, "@?#") {
+		if strings.TrimSpace(broker) == "" || strings.ContainsAny(broker, "@?#") {
 			return false
 		}
 	}

@@ -202,6 +202,36 @@ func TestOctopusRejectsCredentialedEnvironmentTarget(t *testing.T) {
 	}
 }
 
+func TestUnsafeDirectTargets(t *testing.T) {
+	t.Setenv("OCTOPUS_CLI_SERVER", "https://user:discovery-only@example.org")
+	t.Setenv("KAFKA_BOOTSTRAP_SERVERS", "user:discovery-only@broker:9092")
+	for _, tc := range []struct {
+		provider string
+		args     []string
+	}{
+		{"octopusdeploy", []string{"", ""}},
+		{"octopusdeploy", []string{"https://example.org?token=discovery-only", ""}},
+		{"octopusdeploy", []string{"https://example.org#discovery-only", ""}},
+		{"kafka", nil},
+		{"kafka", []string{`{"BootstrapServers":["public:9092","discovery-only@other:9092"]}`}},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			_, plan, _ := replayFixture(t)
+			plan.Provider, plan.Args = tc.provider, tc.args
+			plan.ImportedResource["svc"][0].Provider = tc.provider
+			provider := &initializationTrackingProvider{testProvider: testProvider{name: tc.provider}}
+			for _, err := range []error{Import(provider, plan.Options, plan.Args), ImportFromPlan(provider, plan)} {
+				if err == nil || !strings.Contains(err.Error(), "public target") || strings.Contains(err.Error(), "discovery-only") {
+					t.Fatal("expected a redacted target error before discovery and publication")
+				}
+			}
+			if provider.initCalled {
+				t.Fatal("unsafe target reached provider initialization")
+			}
+		})
+	}
+}
+
 func TestCrossOwnerReplacement(t *testing.T) {
 	provider, plan, _ := replayFixture(t)
 	provider.name = "github"

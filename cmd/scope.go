@@ -39,6 +39,18 @@ func (plan *ImportPlan) pinDiscoveryTarget() {
 	}
 }
 
+// Direct imports bypass savedPlanArgs. Reject unsafe destinations before
+// discovery and before publishing an inventory supplied by a Go caller.
+func (plan *ImportPlan) validatePublicTarget(provider string) error {
+	switch provider {
+	case "octopusdeploy", "kafka":
+		if plan.Provider != provider || len(plan.scopeTarget()) == 0 {
+			return fmt.Errorf("%s: specify a public target without userinfo, queries or fragments", provider)
+		}
+	}
+	return nil
+}
+
 // Include the active target, not just the entire --regions or --projects list.
 // Never use the complete argument vector: it may contain credentials.
 func (plan *ImportPlan) scopeTarget() []string {
@@ -96,7 +108,7 @@ func (plan *ImportPlan) scopeTarget() []string {
 		}
 		return []string{account, cmp.Or(arg(2), "US")}
 	case "octopusdeploy":
-		if server := arg(0); !strings.ContainsAny(server, "@?#") {
+		if server := arg(0); strings.TrimSpace(server) != "" && !strings.ContainsAny(server, "@?#") {
 			return []string{server}
 		}
 	case "opsgenie":
