@@ -4,9 +4,13 @@ package honeycombio
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/zclconf/go-cty/cty"
 )
 
@@ -39,9 +43,9 @@ func (p *HoneycombProvider) GetName() string {
 func (p HoneycombProvider) GetResourceConnections() map[string]map[string][]string {
 	return map[string]map[string][]string{
 		"board": {
-			"dataset":          {"query.dataset", "name"},
-			"query":            {"query.query_id", "id"},
-			"query_annotation": {"query.query_annotation_id", "id"},
+			"query":            {"panel.query_panel.query_id", "id"},
+			"query_annotation": {"panel.query_panel.query_annotation_id", "id"},
+			"slo":              {"panel.slo_panel.slo_id", "id"},
 		},
 		"column": {
 			"dataset": {"dataset", "name"},
@@ -69,6 +73,21 @@ func (p HoneycombProvider) GetResourceConnections() map[string]map[string][]stri
 		},
 	}
 }
+
+// Older flexible-board readers omit preset filters from refreshed state.
+func (p *HoneycombProvider) ValidateImport(resources []string) error {
+	if !slices.Contains(resources, "board") && !slices.Contains(resources, "*") {
+		return nil
+	}
+	version := strings.TrimPrefix(providerwrapper.GetProviderVersion(p.GetName()), "~> ")
+	var minor, patch uint
+	if _, err := fmt.Sscanf(version, "0.%d.%d", &minor, &patch); err != nil ||
+		version != fmt.Sprintf("0.%d.%d", minor, patch) || minor < 44 {
+		return fmt.Errorf("honeycombio: board import requires honeycombio/honeycombio >= 0.44.0, < 1.0.0 (found %q); update required_providers and run terraform init", version)
+	}
+	return nil
+}
+
 func (p *HoneycombProvider) Init(args []string) error {
 	p.apiKey = ""
 	p.apiURL = ""
