@@ -473,7 +473,7 @@ require (
 	github.com/ddelnano/terraform-provider-xenorchestra/client v0.18.0-alpha1
 	github.com/digitalocean/godo v1.254.0
 	github.com/fastly/go-fastly/v19 v19.5.0
-	github.com/gofrs/flock v0.13.0
+	github.com/gofrs/flock v0.13.2
 	github.com/gofrs/uuid/v3 v3.1.2
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/go-github/v93 v93.0.0
