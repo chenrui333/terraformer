@@ -19,7 +19,7 @@ type AutoScalingGenerator struct {
 	AWSService
 }
 
-func (g *AutoScalingGenerator) loadAutoScalingGroups(svc *autoscaling.Client) error {
+func (g *AutoScalingGenerator) loadAutoScalingGroups(svc *autoscalingSDKReader) error {
 	p := autoscaling.NewDescribeAutoScalingGroupsPaginator(svc, &autoscaling.DescribeAutoScalingGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -46,7 +46,7 @@ func (g *AutoScalingGenerator) loadAutoScalingGroups(svc *autoscaling.Client) er
 	return nil
 }
 
-func (g *AutoScalingGenerator) loadLaunchConfigurations(svc *autoscaling.Client) error {
+func (g *AutoScalingGenerator) loadLaunchConfigurations(svc *autoscalingSDKReader) error {
 	p := autoscaling.NewDescribeLaunchConfigurationsPaginator(svc, &autoscaling.DescribeLaunchConfigurationsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -75,7 +75,7 @@ func (g *AutoScalingGenerator) loadLaunchConfigurations(svc *autoscaling.Client)
 }
 
 func (g *AutoScalingGenerator) loadLaunchTemplates(config aws.Config) error {
-	ec2svc := ec2.NewFromConfig(config)
+	ec2svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
 
 	p := ec2.NewDescribeLaunchTemplatesPaginator(ec2svc, &ec2.DescribeLaunchTemplatesInput{})
 	for p.HasMorePages() {
@@ -105,7 +105,7 @@ func (g *AutoScalingGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := autoscaling.NewFromConfig(config)
+	svc := (*autoscalingSDKReader)(autoscaling.NewFromConfig(config))
 	if err := g.loadAutoScalingGroups(svc); err != nil {
 		return err
 	}

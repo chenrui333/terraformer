@@ -63,7 +63,7 @@ func (g *ComprehendGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	svc := comprehend.NewFromConfig(config)
+	svc := (*comprehendSDKReader)(comprehend.NewFromConfig(config))
 
 	if g.shouldLoadComprehendResource(comprehendServiceName(comprehendDocumentClassifierResourceType)) {
 		if err := g.loadDocumentClassifiers(svc); err != nil {
@@ -116,7 +116,7 @@ func comprehendServiceName(resourceType string) string {
 	return strings.TrimPrefix(resourceType, "aws_")
 }
 
-func (g *ComprehendGenerator) loadDocumentClassifiers(svc *comprehend.Client) error {
+func (g *ComprehendGenerator) loadDocumentClassifiers(svc *comprehendSDKReader) error {
 	p := comprehend.NewListDocumentClassifiersPaginator(svc, &comprehend.ListDocumentClassifiersInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -135,7 +135,7 @@ func (g *ComprehendGenerator) loadDocumentClassifiers(svc *comprehend.Client) er
 	return nil
 }
 
-func (g *ComprehendGenerator) loadEntityRecognizers(svc *comprehend.Client) error {
+func (g *ComprehendGenerator) loadEntityRecognizers(svc *comprehendSDKReader) error {
 	p := comprehend.NewListEntityRecognizersPaginator(svc, &comprehend.ListEntityRecognizersInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())

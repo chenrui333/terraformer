@@ -47,7 +47,7 @@ type MskGenerator struct {
 	AWSService
 }
 
-func (g *MskGenerator) loadMskClusters(svc *kafka.Client) error {
+func (g *MskGenerator) loadMskClusters(svc *kafkaSDKReader) error {
 	p := kafka.NewListClustersPaginator(svc, &kafka.ListClustersInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -67,7 +67,7 @@ func (g *MskGenerator) loadMskClusters(svc *kafka.Client) error {
 	return nil
 }
 
-func (g *MskGenerator) loadMskConfigurations(svc *kafka.Client) error {
+func (g *MskGenerator) loadMskConfigurations(svc *kafkaSDKReader) error {
 	p := kafka.NewListConfigurationsPaginator(svc, &kafka.ListConfigurationsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -87,7 +87,7 @@ func (g *MskGenerator) loadMskConfigurations(svc *kafka.Client) error {
 	return nil
 }
 
-func (g *MskGenerator) loadMskReplicators(svc *kafka.Client) error {
+func (g *MskGenerator) loadMskReplicators(svc *kafkaSDKReader) error {
 	p := kafka.NewListReplicatorsPaginator(svc, &kafka.ListReplicatorsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -107,7 +107,7 @@ func (g *MskGenerator) loadMskReplicators(svc *kafka.Client) error {
 	return nil
 }
 
-func (g *MskGenerator) loadMskVpcConnections(svc *kafka.Client) error {
+func (g *MskGenerator) loadMskVpcConnections(svc *kafkaSDKReader) error {
 	p := kafka.NewListVpcConnectionsPaginator(svc, &kafka.ListVpcConnectionsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -127,7 +127,7 @@ func (g *MskGenerator) loadMskVpcConnections(svc *kafka.Client) error {
 	return nil
 }
 
-func (g *MskGenerator) loadMskServerlessClusters(svc *kafka.Client) error {
+func (g *MskGenerator) loadMskServerlessClusters(svc *kafkaSDKReader) error {
 	serverlessFilter := string(types.ClusterTypeServerless)
 	p := kafka.NewListClustersV2Paginator(svc, &kafka.ListClustersV2Input{
 		ClusterTypeFilter: &serverlessFilter,
@@ -150,7 +150,7 @@ func (g *MskGenerator) loadMskServerlessClusters(svc *kafka.Client) error {
 	return nil
 }
 
-func (g *MskGenerator) loadMskClusterPolicies(svc *kafka.Client) error {
+func (g *MskGenerator) loadMskClusterPolicies(svc *kafkaSDKReader) error {
 	clusterArns := []string{}
 
 	p := kafka.NewListClustersPaginator(svc, &kafka.ListClustersInput{})
@@ -204,7 +204,7 @@ func (g *MskGenerator) loadMskClusterPolicies(svc *kafka.Client) error {
 	return nil
 }
 
-func (g *MskGenerator) loadMskScramSecretAssociations(svc *kafka.Client) error {
+func (g *MskGenerator) loadMskScramSecretAssociations(svc *kafkaSDKReader) error {
 	p := kafka.NewListClustersPaginator(svc, &kafka.ListClustersInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -268,7 +268,7 @@ func (g *MskGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := kafka.NewFromConfig(config)
+	svc := (*kafkaSDKReader)(kafka.NewFromConfig(config))
 
 	if err := g.loadMskClusters(svc); err != nil {
 		return err

@@ -102,7 +102,7 @@ func (g *BackupGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := backup.NewFromConfig(config)
+	svc := (*backupSDKReader)(backup.NewFromConfig(config))
 
 	if g.shouldLoadAnyBackupResourceType(backupVaultResourceTypes...) {
 		if err := g.loadBackupVaults(svc); err != nil {
@@ -155,7 +155,7 @@ func (g *BackupGenerator) InitResources() error {
 	return g.loadOptionalResources(optionalLoaders)
 }
 
-func (g *BackupGenerator) loadBackupVaults(svc *backup.Client) error {
+func (g *BackupGenerator) loadBackupVaults(svc *backupSDKReader) error {
 	p := backup.NewListBackupVaultsPaginator(svc, &backup.ListBackupVaultsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -171,7 +171,7 @@ func (g *BackupGenerator) loadBackupVaults(svc *backup.Client) error {
 	return nil
 }
 
-func (g *BackupGenerator) addBackupVaultResources(svc *backup.Client, vault backuptypes.BackupVaultListMember) error {
+func (g *BackupGenerator) addBackupVaultResources(svc *backupSDKReader, vault backuptypes.BackupVaultListMember) error {
 	name := StringValue(vault.BackupVaultName)
 	if name == "" {
 		return nil
@@ -265,7 +265,7 @@ func newBackupVaultChildReferenceResource(serviceName, vaultName string) terrafo
 	)
 }
 
-func (g *BackupGenerator) addBackupVaultPolicy(svc *backup.Client, vaultName string) error {
+func (g *BackupGenerator) addBackupVaultPolicy(svc *backupSDKReader, vaultName string) error {
 	output, err := svc.GetBackupVaultAccessPolicy(context.TODO(), &backup.GetBackupVaultAccessPolicyInput{
 		BackupVaultName: aws.String(vaultName),
 	})
@@ -297,7 +297,7 @@ func (g *BackupGenerator) addBackupVaultPolicy(svc *backup.Client, vaultName str
 	return nil
 }
 
-func (g *BackupGenerator) addBackupVaultNotifications(svc *backup.Client, vaultName string) error {
+func (g *BackupGenerator) addBackupVaultNotifications(svc *backupSDKReader, vaultName string) error {
 	output, err := svc.GetBackupVaultNotifications(context.TODO(), &backup.GetBackupVaultNotificationsInput{
 		BackupVaultName: aws.String(vaultName),
 	})
@@ -352,7 +352,7 @@ func newBackupVaultLockConfigurationResource(vault backuptypes.BackupVaultListMe
 	)
 }
 
-func (g *BackupGenerator) loadBackupPlans(svc *backup.Client) error {
+func (g *BackupGenerator) loadBackupPlans(svc *backupSDKReader) error {
 	p := backup.NewListBackupPlansPaginator(svc, &backup.ListBackupPlansInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -396,7 +396,7 @@ func newBackupPlanResource(plan backuptypes.BackupPlansListMember) terraformutil
 	)
 }
 
-func (g *BackupGenerator) loadBackupSelections(svc *backup.Client, planID string) error {
+func (g *BackupGenerator) loadBackupSelections(svc *backupSDKReader, planID string) error {
 	p := backup.NewListBackupSelectionsPaginator(svc, &backup.ListBackupSelectionsInput{
 		BackupPlanId: aws.String(planID),
 	})
@@ -441,7 +441,7 @@ func newBackupSelectionResource(planID string, selection backuptypes.BackupSelec
 	)
 }
 
-func (g *BackupGenerator) loadBackupFrameworks(svc *backup.Client) error {
+func (g *BackupGenerator) loadBackupFrameworks(svc *backupSDKReader) error {
 	p := backup.NewListFrameworksPaginator(svc, &backup.ListFrameworksInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -470,7 +470,7 @@ func (g *BackupGenerator) loadBackupFrameworks(svc *backup.Client) error {
 	return nil
 }
 
-func (g *BackupGenerator) loadBackupReportPlans(svc *backup.Client) error {
+func (g *BackupGenerator) loadBackupReportPlans(svc *backupSDKReader) error {
 	p := backup.NewListReportPlansPaginator(svc, &backup.ListReportPlansInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -499,7 +499,7 @@ func (g *BackupGenerator) loadBackupReportPlans(svc *backup.Client) error {
 	return nil
 }
 
-func (g *BackupGenerator) loadBackupRestoreTestingPlans(svc *backup.Client) error {
+func (g *BackupGenerator) loadBackupRestoreTestingPlans(svc *backupSDKReader) error {
 	p := backup.NewListRestoreTestingPlansPaginator(svc, &backup.ListRestoreTestingPlansInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -543,7 +543,7 @@ func (g *BackupGenerator) loadBackupRestoreTestingPlans(svc *backup.Client) erro
 	return nil
 }
 
-func (g *BackupGenerator) loadBackupRestoreTestingSelections(svc *backup.Client, planName string) error {
+func (g *BackupGenerator) loadBackupRestoreTestingSelections(svc *backupSDKReader, planName string) error {
 	p := backup.NewListRestoreTestingSelectionsPaginator(svc, &backup.ListRestoreTestingSelectionsInput{
 		RestoreTestingPlanName: aws.String(planName),
 	})
@@ -593,7 +593,7 @@ func newBackupRestoreTestingSelectionResource(planName string, selection backupt
 	)
 }
 
-func (g *BackupGenerator) addBackupRegionSettings(svc *backup.Client, region string) error {
+func (g *BackupGenerator) addBackupRegionSettings(svc *backupSDKReader, region string) error {
 	output, err := svc.DescribeRegionSettings(context.TODO(), &backup.DescribeRegionSettingsInput{})
 	if err != nil {
 		return err
@@ -620,7 +620,7 @@ func (g *BackupGenerator) addBackupRegionSettings(svc *backup.Client, region str
 	return nil
 }
 
-func (g *BackupGenerator) addBackupGlobalSettings(svc *backup.Client, config aws.Config) error {
+func (g *BackupGenerator) addBackupGlobalSettings(svc *backupSDKReader, config aws.Config) error {
 	output, err := svc.DescribeGlobalSettings(context.TODO(), &backup.DescribeGlobalSettingsInput{})
 	if err != nil {
 		return err

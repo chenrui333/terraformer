@@ -42,11 +42,11 @@ func (g *EC2CoreGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	svc := ec2.NewFromConfig(config)
+	svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
 
 	loaders := []struct {
 		serviceName string
-		load        func(*ec2.Client) error
+		load        func(*ec2SDKReader) error
 	}{
 		{serviceName: "placement_group", load: g.loadPlacementGroups},
 		{serviceName: "ec2_instance_connect_endpoint", load: g.loadInstanceConnectEndpoints},
@@ -69,7 +69,7 @@ func (g *EC2CoreGenerator) InitResources() error {
 	return nil
 }
 
-func (g *EC2CoreGenerator) loadPlacementGroups(svc *ec2.Client) error {
+func (g *EC2CoreGenerator) loadPlacementGroups(svc *ec2SDKReader) error {
 	output, err := svc.DescribePlacementGroups(context.TODO(), &ec2.DescribePlacementGroupsInput{
 		Filters: g.ec2CoreTagFilters("placement_group"),
 	})
@@ -84,7 +84,7 @@ func (g *EC2CoreGenerator) loadPlacementGroups(svc *ec2.Client) error {
 	return nil
 }
 
-func (g *EC2CoreGenerator) loadInstanceConnectEndpoints(svc *ec2.Client) error {
+func (g *EC2CoreGenerator) loadInstanceConnectEndpoints(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeInstanceConnectEndpointsPaginator(svc, &ec2.DescribeInstanceConnectEndpointsInput{
 		Filters: g.ec2CoreTagFilters("ec2_instance_connect_endpoint"),
 	})
@@ -102,7 +102,7 @@ func (g *EC2CoreGenerator) loadInstanceConnectEndpoints(svc *ec2.Client) error {
 	return nil
 }
 
-func (g *EC2CoreGenerator) loadCapacityReservations(svc *ec2.Client) error {
+func (g *EC2CoreGenerator) loadCapacityReservations(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeCapacityReservationsPaginator(svc, &ec2.DescribeCapacityReservationsInput{
 		Filters: g.ec2CoreTagFilters("ec2_capacity_reservation"),
 	})
@@ -120,7 +120,7 @@ func (g *EC2CoreGenerator) loadCapacityReservations(svc *ec2.Client) error {
 	return nil
 }
 
-func (g *EC2CoreGenerator) loadHosts(svc *ec2.Client) error {
+func (g *EC2CoreGenerator) loadHosts(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeHostsPaginator(svc, &ec2.DescribeHostsInput{
 		Filter: g.ec2CoreTagFilters("ec2_host"),
 	})
@@ -138,7 +138,7 @@ func (g *EC2CoreGenerator) loadHosts(svc *ec2.Client) error {
 	return nil
 }
 
-func (g *EC2CoreGenerator) loadNetworkInsightsPaths(svc *ec2.Client) error {
+func (g *EC2CoreGenerator) loadNetworkInsightsPaths(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeNetworkInsightsPathsPaginator(svc, &ec2.DescribeNetworkInsightsPathsInput{
 		Filters: g.ec2CoreTagFilters("ec2_network_insights_path"),
 	})
@@ -156,7 +156,7 @@ func (g *EC2CoreGenerator) loadNetworkInsightsPaths(svc *ec2.Client) error {
 	return nil
 }
 
-func (g *EC2CoreGenerator) loadTrafficMirrorFilters(svc *ec2.Client) error {
+func (g *EC2CoreGenerator) loadTrafficMirrorFilters(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeTrafficMirrorFiltersPaginator(svc, &ec2.DescribeTrafficMirrorFiltersInput{
 		Filters: g.ec2CoreTagFilters("ec2_traffic_mirror_filter"),
 	})
@@ -174,7 +174,7 @@ func (g *EC2CoreGenerator) loadTrafficMirrorFilters(svc *ec2.Client) error {
 	return nil
 }
 
-func (g *EC2CoreGenerator) loadTrafficMirrorFilterRules(svc *ec2.Client) error {
+func (g *EC2CoreGenerator) loadTrafficMirrorFilterRules(svc *ec2SDKReader) error {
 	input := &ec2.DescribeTrafficMirrorFilterRulesInput{
 		MaxResults: aws.Int32(1000),
 	}
@@ -196,7 +196,7 @@ func (g *EC2CoreGenerator) loadTrafficMirrorFilterRules(svc *ec2.Client) error {
 	return nil
 }
 
-func (g *EC2CoreGenerator) loadTrafficMirrorTargets(svc *ec2.Client) error {
+func (g *EC2CoreGenerator) loadTrafficMirrorTargets(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeTrafficMirrorTargetsPaginator(svc, &ec2.DescribeTrafficMirrorTargetsInput{
 		Filters: g.ec2CoreTagFilters("ec2_traffic_mirror_target"),
 	})
@@ -214,7 +214,7 @@ func (g *EC2CoreGenerator) loadTrafficMirrorTargets(svc *ec2.Client) error {
 	return nil
 }
 
-func (g *EC2CoreGenerator) loadTrafficMirrorSessions(svc *ec2.Client) error {
+func (g *EC2CoreGenerator) loadTrafficMirrorSessions(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeTrafficMirrorSessionsPaginator(svc, &ec2.DescribeTrafficMirrorSessionsInput{
 		Filters: g.ec2CoreTagFilters("ec2_traffic_mirror_session"),
 	})

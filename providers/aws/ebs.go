@@ -48,7 +48,7 @@ func (g *EbsGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := ec2.NewFromConfig(config)
+	svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
 	loadVolumes := g.shouldLoadEBSResource("ebs_volume")
 	loadVolumeAttachments := g.shouldLoadEBSResource("volume_attachment")
 	if loadVolumes || loadVolumeAttachments {
@@ -147,7 +147,7 @@ func (g *EbsGenerator) InitResources() error {
 	return nil
 }
 
-func (g *EbsGenerator) loadSnapshots(svc *ec2.Client) error {
+func (g *EbsGenerator) loadSnapshots(svc *ec2SDKReader) error {
 	var filters []types.Filter
 	for _, filter := range g.Filter {
 		if strings.HasPrefix(filter.FieldPath, "tags.") && filter.IsApplicable("ebs_snapshot") {
@@ -175,7 +175,7 @@ func (g *EbsGenerator) loadSnapshots(svc *ec2.Client) error {
 	return nil
 }
 
-func (g *EbsGenerator) loadFastSnapshotRestores(svc *ec2.Client) error {
+func (g *EbsGenerator) loadFastSnapshotRestores(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeFastSnapshotRestoresPaginator(svc, &ec2.DescribeFastSnapshotRestoresInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -191,7 +191,7 @@ func (g *EbsGenerator) loadFastSnapshotRestores(svc *ec2.Client) error {
 	return nil
 }
 
-func (g *EbsGenerator) loadAccountSettings(svc *ec2.Client, kmsSvc *kms.Client) error {
+func (g *EbsGenerator) loadAccountSettings(svc *ec2SDKReader, kmsSvc *kms.Client) error {
 	if g.shouldLoadEBSResource("ebs_encryption_by_default") {
 		encryption, err := svc.GetEbsEncryptionByDefault(context.TODO(), &ec2.GetEbsEncryptionByDefaultInput{})
 		if err != nil {

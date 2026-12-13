@@ -43,7 +43,7 @@ func (g *VpnConnectionGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := ec2.NewFromConfig(config)
+	svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
 	vpncs, err := svc.DescribeVpnConnections(context.TODO(), &ec2.DescribeVpnConnectionsInput{
 		Filters: []types.Filter{
 			{

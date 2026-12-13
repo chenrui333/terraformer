@@ -32,7 +32,7 @@ func (g *ConfigGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	client := configservice.NewFromConfig(config)
+	client := (*configserviceSDKReader)(configservice.NewFromConfig(config))
 
 	configurationRecorderRefs, err := g.addConfigurationRecorders(client)
 	if err != nil {
@@ -61,7 +61,7 @@ func (g *ConfigGenerator) InitResources() error {
 	return nil
 }
 
-func (g *ConfigGenerator) addConfigurationRecorders(svc *configservice.Client) ([]string, error) {
+func (g *ConfigGenerator) addConfigurationRecorders(svc *configserviceSDKReader) ([]string, error) {
 	configurationRecorders, err := svc.DescribeConfigurationRecorders(context.TODO(),
 		&configservice.DescribeConfigurationRecordersInput{})
 
@@ -87,7 +87,7 @@ func (g *ConfigGenerator) addConfigurationRecorders(svc *configservice.Client) (
 	return configurationRecorderRefs, nil
 }
 
-func (g *ConfigGenerator) addConfigRules(svc *configservice.Client, configurationRecorderRefs []string) ([]string, error) {
+func (g *ConfigGenerator) addConfigRules(svc *configserviceSDKReader, configurationRecorderRefs []string) ([]string, error) {
 	var nextToken *string
 	var configRuleNames []string
 
@@ -127,7 +127,7 @@ func (g *ConfigGenerator) addConfigRules(svc *configservice.Client, configuratio
 	return configRuleNames, nil
 }
 
-func (g *ConfigGenerator) addDeliveryChannels(svc *configservice.Client, configurationRecorderRefs []string) ([]string, error) {
+func (g *ConfigGenerator) addDeliveryChannels(svc *configserviceSDKReader, configurationRecorderRefs []string) ([]string, error) {
 	deliveryChannels, err := svc.DescribeDeliveryChannels(context.TODO(),
 		&configservice.DescribeDeliveryChannelsInput{})
 
@@ -156,7 +156,7 @@ func (g *ConfigGenerator) addDeliveryChannels(svc *configservice.Client, configu
 	return deliveryChannelRefs, nil
 }
 
-func (g *ConfigGenerator) addConfigurationRecorderStatuses(svc *configservice.Client, dependsOn []string) error {
+func (g *ConfigGenerator) addConfigurationRecorderStatuses(svc *configserviceSDKReader, dependsOn []string) error {
 	output, err := svc.DescribeConfigurationRecorderStatus(context.TODO(),
 		&configservice.DescribeConfigurationRecorderStatusInput{})
 	if err != nil {
@@ -184,7 +184,7 @@ func (g *ConfigGenerator) addConfigurationRecorderStatuses(svc *configservice.Cl
 	return nil
 }
 
-func (g *ConfigGenerator) addConfigurationAggregators(svc *configservice.Client) error {
+func (g *ConfigGenerator) addConfigurationAggregators(svc *configserviceSDKReader) error {
 	p := configservice.NewDescribeConfigurationAggregatorsPaginator(svc,
 		&configservice.DescribeConfigurationAggregatorsInput{})
 	for p.HasMorePages() {
@@ -213,7 +213,7 @@ func (g *ConfigGenerator) addConfigurationAggregators(svc *configservice.Client)
 	return nil
 }
 
-func (g *ConfigGenerator) addAggregateAuthorizations(svc *configservice.Client) error {
+func (g *ConfigGenerator) addAggregateAuthorizations(svc *configserviceSDKReader) error {
 	p := configservice.NewDescribeAggregationAuthorizationsPaginator(svc,
 		&configservice.DescribeAggregationAuthorizationsInput{})
 	for p.HasMorePages() {
@@ -245,7 +245,7 @@ func (g *ConfigGenerator) addAggregateAuthorizations(svc *configservice.Client) 
 	return nil
 }
 
-func (g *ConfigGenerator) addOrganizationConfigRules(svc *configservice.Client) error {
+func (g *ConfigGenerator) addOrganizationConfigRules(svc *configserviceSDKReader) error {
 	p := configservice.NewDescribeOrganizationConfigRulesPaginator(svc,
 		&configservice.DescribeOrganizationConfigRulesInput{})
 	for p.HasMorePages() {
@@ -278,7 +278,7 @@ func (g *ConfigGenerator) addOrganizationConfigRules(svc *configservice.Client) 
 }
 
 func (g *ConfigGenerator) organizationConfigRuleAttributes(
-	svc *configservice.Client,
+	svc *configserviceSDKReader,
 	name string,
 	rule configtypes.OrganizationConfigRule,
 ) (map[string]string, bool) {
@@ -305,7 +305,7 @@ func (g *ConfigGenerator) organizationConfigRuleAttributes(
 	return attributes, true
 }
 
-func (g *ConfigGenerator) addRemediationConfigurations(svc *configservice.Client, configRuleNames []string) error {
+func (g *ConfigGenerator) addRemediationConfigurations(svc *configserviceSDKReader, configRuleNames []string) error {
 	for _, configRuleNamesBatch := range chunkStrings(configRuleNames, configRemediationBatchSize) {
 		if err := g.addRemediationConfigurationsBatch(svc, configRuleNamesBatch); err != nil {
 			return err
@@ -314,7 +314,7 @@ func (g *ConfigGenerator) addRemediationConfigurations(svc *configservice.Client
 	return nil
 }
 
-func (g *ConfigGenerator) addRemediationConfigurationsBatch(svc *configservice.Client, configRuleNames []string) error {
+func (g *ConfigGenerator) addRemediationConfigurationsBatch(svc *configserviceSDKReader, configRuleNames []string) error {
 	if len(configRuleNames) == 0 {
 		return nil
 	}
@@ -358,7 +358,7 @@ func (g *ConfigGenerator) addRemediationConfigurationsBatch(svc *configservice.C
 	return nil
 }
 
-func (g *ConfigGenerator) addRetentionConfigurations(svc *configservice.Client) error {
+func (g *ConfigGenerator) addRetentionConfigurations(svc *configserviceSDKReader) error {
 	p := configservice.NewDescribeRetentionConfigurationsPaginator(svc,
 		&configservice.DescribeRetentionConfigurationsInput{})
 	for p.HasMorePages() {

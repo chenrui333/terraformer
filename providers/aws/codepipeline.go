@@ -15,7 +15,7 @@ type CodePipelineGenerator struct {
 	AWSService
 }
 
-func (g *CodePipelineGenerator) loadPipelines(svc *codepipeline.Client) error {
+func (g *CodePipelineGenerator) loadPipelines(svc *codepipelineSDKReader) error {
 	p := codepipeline.NewListPipelinesPaginator(svc, &codepipeline.ListPipelinesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -35,7 +35,7 @@ func (g *CodePipelineGenerator) loadPipelines(svc *codepipeline.Client) error {
 	return nil
 }
 
-func (g *CodePipelineGenerator) loadWebhooks(svc *codepipeline.Client) error {
+func (g *CodePipelineGenerator) loadWebhooks(svc *codepipelineSDKReader) error {
 	p := codepipeline.NewListWebhooksPaginator(svc, &codepipeline.ListWebhooksInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -60,7 +60,7 @@ func (g *CodePipelineGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := codepipeline.NewFromConfig(config)
+	svc := (*codepipelineSDKReader)(codepipeline.NewFromConfig(config))
 
 	if err := g.loadPipelines(svc); err != nil {
 		return err

@@ -65,7 +65,7 @@ func (g *RekognitionGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	svc := rekognition.NewFromConfig(config)
+	svc := (*rekognitionSDKReader)(rekognition.NewFromConfig(config))
 
 	if g.shouldLoadRekognitionResource(rekognitionServiceName(rekognitionCollectionResourceType)) {
 		if err := g.loadCollections(svc); err != nil {
@@ -123,7 +123,7 @@ func rekognitionServiceName(resourceType string) string {
 	return strings.TrimPrefix(resourceType, "aws_")
 }
 
-func (g *RekognitionGenerator) loadCollections(svc *rekognition.Client) error {
+func (g *RekognitionGenerator) loadCollections(svc *rekognitionSDKReader) error {
 	p := rekognition.NewListCollectionsPaginator(svc, &rekognition.ListCollectionsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -142,7 +142,7 @@ func (g *RekognitionGenerator) loadCollections(svc *rekognition.Client) error {
 	return nil
 }
 
-func (g *RekognitionGenerator) loadProjects(svc *rekognition.Client) error {
+func (g *RekognitionGenerator) loadProjects(svc *rekognitionSDKReader) error {
 	p := rekognition.NewDescribeProjectsPaginator(svc, &rekognition.DescribeProjectsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -161,7 +161,7 @@ func (g *RekognitionGenerator) loadProjects(svc *rekognition.Client) error {
 	return nil
 }
 
-func (g *RekognitionGenerator) loadStreamProcessors(svc *rekognition.Client) error {
+func (g *RekognitionGenerator) loadStreamProcessors(svc *rekognitionSDKReader) error {
 	p := rekognition.NewListStreamProcessorsPaginator(svc, &rekognition.ListStreamProcessorsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())

@@ -21,7 +21,7 @@ func (g *CloudFormationGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := cloudformation.NewFromConfig(config)
+	svc := (*cloudformationSDKReader)(cloudformation.NewFromConfig(config))
 	p := cloudformation.NewListStacksPaginator(svc, &cloudformation.ListStacksInput{})
 	for p.HasMorePages() {
 		page, e := p.NextPage(context.TODO())

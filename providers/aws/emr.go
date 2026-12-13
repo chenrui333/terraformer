@@ -20,7 +20,7 @@ func (g *EmrGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	client := emr.NewFromConfig(config)
+	client := (*emrSDKReader)(emr.NewFromConfig(config))
 
 	err := g.addClusters(client)
 	if err != nil {
@@ -30,7 +30,7 @@ func (g *EmrGenerator) InitResources() error {
 	return err
 }
 
-func (g *EmrGenerator) addClusters(client *emr.Client) error {
+func (g *EmrGenerator) addClusters(client *emrSDKReader) error {
 	p := emr.NewListClustersPaginator(client, &emr.ListClustersInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -50,7 +50,7 @@ func (g *EmrGenerator) addClusters(client *emr.Client) error {
 	return nil
 }
 
-func (g *EmrGenerator) addSecurityConfigurations(client *emr.Client) error {
+func (g *EmrGenerator) addSecurityConfigurations(client *emrSDKReader) error {
 	p := emr.NewListSecurityConfigurationsPaginator(client, &emr.ListSecurityConfigurationsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())

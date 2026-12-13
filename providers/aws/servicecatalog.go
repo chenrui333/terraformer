@@ -20,7 +20,7 @@ func (g *ServiceCatalogGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := servicecatalog.NewFromConfig(config)
+	svc := (*servicecatalogSDKReader)(servicecatalog.NewFromConfig(config))
 	p := servicecatalog.NewListPortfoliosPaginator(svc, &servicecatalog.ListPortfoliosInput{})
 	var resources []terraformutils.Resource
 	for p.HasMorePages() {

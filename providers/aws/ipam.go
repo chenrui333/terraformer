@@ -34,11 +34,11 @@ func (g *IPAMGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	svc := ec2.NewFromConfig(config)
+	svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
 
 	loaders := []struct {
 		serviceName string
-		load        func(*ec2.Client) error
+		load        func(*ec2SDKReader) error
 	}{
 		{serviceName: "vpc_ipam", load: g.loadIPAMs},
 		{serviceName: "vpc_ipam_scope", load: g.loadIPAMScopes},
@@ -58,7 +58,7 @@ func (g *IPAMGenerator) InitResources() error {
 	return nil
 }
 
-func (g *IPAMGenerator) loadIPAMs(svc *ec2.Client) error {
+func (g *IPAMGenerator) loadIPAMs(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeIpamsPaginator(svc, &ec2.DescribeIpamsInput{
 		Filters: g.ipamTagFilters("vpc_ipam"),
 	})
@@ -76,7 +76,7 @@ func (g *IPAMGenerator) loadIPAMs(svc *ec2.Client) error {
 	return nil
 }
 
-func (g *IPAMGenerator) loadIPAMScopes(svc *ec2.Client) error {
+func (g *IPAMGenerator) loadIPAMScopes(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeIpamScopesPaginator(svc, &ec2.DescribeIpamScopesInput{
 		Filters: g.ipamTagFilters("vpc_ipam_scope"),
 	})
@@ -94,7 +94,7 @@ func (g *IPAMGenerator) loadIPAMScopes(svc *ec2.Client) error {
 	return nil
 }
 
-func (g *IPAMGenerator) loadIPAMPools(svc *ec2.Client) error {
+func (g *IPAMGenerator) loadIPAMPools(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeIpamPoolsPaginator(svc, &ec2.DescribeIpamPoolsInput{
 		Filters: g.ipamTagFilters("vpc_ipam_pool"),
 	})
@@ -112,7 +112,7 @@ func (g *IPAMGenerator) loadIPAMPools(svc *ec2.Client) error {
 	return nil
 }
 
-func (g *IPAMGenerator) loadIPAMPoolCIDRs(svc *ec2.Client) error {
+func (g *IPAMGenerator) loadIPAMPoolCIDRs(svc *ec2SDKReader) error {
 	pools := ec2.NewDescribeIpamPoolsPaginator(svc, &ec2.DescribeIpamPoolsInput{
 		Filters: g.ipamTagFilters("vpc_ipam_pool"),
 	})
@@ -133,7 +133,7 @@ func (g *IPAMGenerator) loadIPAMPoolCIDRs(svc *ec2.Client) error {
 	return nil
 }
 
-func (g *IPAMGenerator) loadIPAMPoolCIDRsForPool(svc *ec2.Client, poolID string) error {
+func (g *IPAMGenerator) loadIPAMPoolCIDRsForPool(svc *ec2SDKReader, poolID string) error {
 	if poolID == "" {
 		return nil
 	}
@@ -154,7 +154,7 @@ func (g *IPAMGenerator) loadIPAMPoolCIDRsForPool(svc *ec2.Client, poolID string)
 	return nil
 }
 
-func (g *IPAMGenerator) loadIPAMResourceDiscoveries(svc *ec2.Client) error {
+func (g *IPAMGenerator) loadIPAMResourceDiscoveries(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeIpamResourceDiscoveriesPaginator(svc, &ec2.DescribeIpamResourceDiscoveriesInput{
 		Filters: g.ipamTagFilters("vpc_ipam_resource_discovery"),
 	})
@@ -172,7 +172,7 @@ func (g *IPAMGenerator) loadIPAMResourceDiscoveries(svc *ec2.Client) error {
 	return nil
 }
 
-func (g *IPAMGenerator) loadIPAMResourceDiscoveryAssociations(svc *ec2.Client) error {
+func (g *IPAMGenerator) loadIPAMResourceDiscoveryAssociations(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeIpamResourceDiscoveryAssociationsPaginator(svc, &ec2.DescribeIpamResourceDiscoveryAssociationsInput{
 		Filters: g.ipamTagFilters("vpc_ipam_resource_discovery_association"),
 	})

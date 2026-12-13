@@ -30,7 +30,7 @@ func (g *PinpointSMSVoiceV2Generator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := pinpointsmsvoicev2.NewFromConfig(config)
+	svc := (*pinpointsmsvoicev2SDKReader)(pinpointsmsvoicev2.NewFromConfig(config))
 
 	if err := g.loadConfigurationSets(svc); err != nil {
 		return err
@@ -44,7 +44,7 @@ func (g *PinpointSMSVoiceV2Generator) InitResources() error {
 	return nil
 }
 
-func (g *PinpointSMSVoiceV2Generator) loadConfigurationSets(svc *pinpointsmsvoicev2.Client) error {
+func (g *PinpointSMSVoiceV2Generator) loadConfigurationSets(svc *pinpointsmsvoicev2SDKReader) error {
 	p := pinpointsmsvoicev2.NewDescribeConfigurationSetsPaginator(svc, &pinpointsmsvoicev2.DescribeConfigurationSetsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -60,7 +60,7 @@ func (g *PinpointSMSVoiceV2Generator) loadConfigurationSets(svc *pinpointsmsvoic
 	return nil
 }
 
-func (g *PinpointSMSVoiceV2Generator) loadOptOutLists(svc *pinpointsmsvoicev2.Client) error {
+func (g *PinpointSMSVoiceV2Generator) loadOptOutLists(svc *pinpointsmsvoicev2SDKReader) error {
 	p := pinpointsmsvoicev2.NewDescribeOptOutListsPaginator(svc, pinpointSMSVoiceV2DescribeOptOutListsInput())
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -76,7 +76,7 @@ func (g *PinpointSMSVoiceV2Generator) loadOptOutLists(svc *pinpointsmsvoicev2.Cl
 	return nil
 }
 
-func (g *PinpointSMSVoiceV2Generator) loadPhoneNumbers(svc *pinpointsmsvoicev2.Client) error {
+func (g *PinpointSMSVoiceV2Generator) loadPhoneNumbers(svc *pinpointsmsvoicev2SDKReader) error {
 	p := pinpointsmsvoicev2.NewDescribePhoneNumbersPaginator(svc, pinpointSMSVoiceV2DescribePhoneNumbersInput())
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())

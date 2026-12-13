@@ -16,7 +16,7 @@ type CodeCommitGenerator struct {
 	AWSService
 }
 
-func (g *CodeCommitGenerator) loadRepository(svc *codecommit.Client) error {
+func (g *CodeCommitGenerator) loadRepository(svc *codecommitSDKReader) error {
 	p := codecommit.NewListRepositoriesPaginator(svc, &codecommit.ListRepositoriesInput{})
 	for p.HasMorePages() {
 		page, e := p.NextPage(context.TODO())
@@ -36,7 +36,7 @@ func (g *CodeCommitGenerator) loadRepository(svc *codecommit.Client) error {
 	return nil
 }
 
-func (g *CodeCommitGenerator) loadApprovalRuleTemplate(svc *codecommit.Client) error {
+func (g *CodeCommitGenerator) loadApprovalRuleTemplate(svc *codecommitSDKReader) error {
 	p := codecommit.NewListApprovalRuleTemplatesPaginator(svc, &codecommit.ListApprovalRuleTemplatesInput{})
 	for p.HasMorePages() {
 		page, e := p.NextPage(context.TODO())
@@ -60,7 +60,7 @@ func (g *CodeCommitGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := codecommit.NewFromConfig(config)
+	svc := (*codecommitSDKReader)(codecommit.NewFromConfig(config))
 	err := g.loadRepository(svc)
 	if err != nil {
 		return err

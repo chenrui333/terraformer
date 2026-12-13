@@ -75,7 +75,7 @@ func (g *RouteTableGenerator) createResourcesFromTables(tables []types.RouteTabl
 	return resources
 }
 
-func (g *RouteTableGenerator) createRouteTablesResources(svc *ec2.Client) ([]terraformutils.Resource, error) {
+func (g *RouteTableGenerator) createRouteTablesResources(svc *ec2SDKReader) ([]terraformutils.Resource, error) {
 	var resources []terraformutils.Resource
 	p := ec2.NewDescribeRouteTablesPaginator(svc, &ec2.DescribeRouteTablesInput{})
 	for p.HasMorePages() {
@@ -95,7 +95,7 @@ func (g *RouteTableGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := ec2.NewFromConfig(config)
+	svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
 
 	resources, err := g.createRouteTablesResources(svc)
 	if err != nil {

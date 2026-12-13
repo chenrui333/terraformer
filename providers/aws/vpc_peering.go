@@ -49,7 +49,7 @@ func (g *VpcPeeringConnectionGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := ec2.NewFromConfig(config)
+	svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
 	p := ec2.NewDescribeVpcPeeringConnectionsPaginator(svc, &ec2.DescribeVpcPeeringConnectionsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())

@@ -177,7 +177,7 @@ func (g *KinesisGenerator) hasUntypedChildIDFilters() bool {
 	return false
 }
 
-func (g *KinesisGenerator) loadStreamChildren(svc *kinesis.Client, streamName string) {
+func (g *KinesisGenerator) loadStreamChildren(svc *kinesisSDKReader, streamName string) {
 	output, err := svc.DescribeStreamSummary(context.TODO(), &kinesis.DescribeStreamSummaryInput{
 		StreamName: &streamName,
 	})
@@ -217,7 +217,7 @@ func (g *KinesisGenerator) loadStreamChildren(svc *kinesis.Client, streamName st
 	g.loadOptionalResources(loaders)
 }
 
-func (g *KinesisGenerator) loadStreamConsumers(svc *kinesis.Client, streamName string, streamARN string, loadPolicies bool, appendConsumers bool) error {
+func (g *KinesisGenerator) loadStreamConsumers(svc *kinesisSDKReader, streamName string, streamARN string, loadPolicies bool, appendConsumers bool) error {
 	p := kinesis.NewListStreamConsumersPaginator(svc, &kinesis.ListStreamConsumersInput{StreamARN: &streamARN})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -257,7 +257,7 @@ func (g *KinesisGenerator) loadStreamConsumers(svc *kinesis.Client, streamName s
 	return nil
 }
 
-func (g *KinesisGenerator) loadResourcePolicy(svc *kinesis.Client, resourceARN string, resourceName string) error {
+func (g *KinesisGenerator) loadResourcePolicy(svc *kinesisSDKReader, resourceARN string, resourceName string) error {
 	output, err := svc.GetResourcePolicy(context.TODO(), &kinesis.GetResourcePolicyInput{ResourceARN: &resourceARN})
 	if err != nil {
 		return err
@@ -312,7 +312,7 @@ func (g *KinesisGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := kinesis.NewFromConfig(config)
+	svc := (*kinesisSDKReader)(kinesis.NewFromConfig(config))
 
 	var results *kinesis.ListStreamsOutput
 	var request = kinesis.ListStreamsInput{}

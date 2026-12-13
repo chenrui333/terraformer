@@ -29,7 +29,7 @@ func (g *VerifiedAccessGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	svc := ec2.NewFromConfig(config)
+	svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
 
 	if g.shouldLoadVerifiedAccessResource(verifiedAccessInstanceResourceType) {
 		if err := g.loadVerifiedAccessInstances(svc); err != nil {
@@ -58,7 +58,7 @@ func (g *VerifiedAccessGenerator) shouldLoadVerifiedAccessResource(serviceNames 
 	return shouldLoadAWSResourceForTypedFilters(g.Filter, serviceNames...)
 }
 
-func (g *VerifiedAccessGenerator) loadVerifiedAccessInstances(svc *ec2.Client) error {
+func (g *VerifiedAccessGenerator) loadVerifiedAccessInstances(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeVerifiedAccessInstancesPaginator(svc, &ec2.DescribeVerifiedAccessInstancesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -74,7 +74,7 @@ func (g *VerifiedAccessGenerator) loadVerifiedAccessInstances(svc *ec2.Client) e
 	return nil
 }
 
-func (g *VerifiedAccessGenerator) loadVerifiedAccessGroups(svc *ec2.Client) error {
+func (g *VerifiedAccessGenerator) loadVerifiedAccessGroups(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeVerifiedAccessGroupsPaginator(svc, &ec2.DescribeVerifiedAccessGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -90,7 +90,7 @@ func (g *VerifiedAccessGenerator) loadVerifiedAccessGroups(svc *ec2.Client) erro
 	return nil
 }
 
-func (g *VerifiedAccessGenerator) loadVerifiedAccessEndpoints(svc *ec2.Client) error {
+func (g *VerifiedAccessGenerator) loadVerifiedAccessEndpoints(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeVerifiedAccessEndpointsPaginator(svc, &ec2.DescribeVerifiedAccessEndpointsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -106,7 +106,7 @@ func (g *VerifiedAccessGenerator) loadVerifiedAccessEndpoints(svc *ec2.Client) e
 	return nil
 }
 
-func (g *VerifiedAccessGenerator) loadVerifiedAccessTrustProviders(svc *ec2.Client) error {
+func (g *VerifiedAccessGenerator) loadVerifiedAccessTrustProviders(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeVerifiedAccessTrustProvidersPaginator(svc, &ec2.DescribeVerifiedAccessTrustProvidersInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())

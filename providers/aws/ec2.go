@@ -27,7 +27,7 @@ func (g *Ec2Generator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	return g.loadInstances(context.Background(), ec2.NewFromConfig(config))
+	return g.loadInstances(context.Background(), (*ec2SDKReader)(ec2.NewFromConfig(config)))
 }
 
 type instanceReader interface {

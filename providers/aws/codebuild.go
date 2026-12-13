@@ -20,7 +20,7 @@ func (g *CodeBuildGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := codebuild.NewFromConfig(config)
+	svc := (*codebuildSDKReader)(codebuild.NewFromConfig(config))
 	p := codebuild.NewListProjectsPaginator(svc, &codebuild.ListProjectsInput{})
 	for p.HasMorePages() {
 		page, e := p.NextPage(context.TODO())

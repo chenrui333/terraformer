@@ -46,7 +46,7 @@ func (g *SesV2Generator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := sesv2.NewFromConfig(config)
+	svc := (*sesv2SDKReader)(sesv2.NewFromConfig(config))
 
 	if err := g.loadAccountSettings(svc, config); err != nil {
 		log.Printf("Skipping SESv2 account settings: %v", err)
@@ -84,7 +84,7 @@ func (g *SesV2Generator) PostConvertHook() error {
 	return nil
 }
 
-func (g *SesV2Generator) loadAccountSettings(svc *sesv2.Client, config aws.Config) error {
+func (g *SesV2Generator) loadAccountSettings(svc *sesv2SDKReader, config aws.Config) error {
 	output, err := svc.GetAccount(context.TODO(), &sesv2.GetAccountInput{})
 	if err != nil {
 		if sesv2NotFound(err) {
@@ -112,7 +112,7 @@ func (g *SesV2Generator) loadAccountSettings(svc *sesv2.Client, config aws.Confi
 	return nil
 }
 
-func (g *SesV2Generator) loadConfigurationSets(svc *sesv2.Client) error {
+func (g *SesV2Generator) loadConfigurationSets(svc *sesv2SDKReader) error {
 	p := sesv2.NewListConfigurationSetsPaginator(svc, &sesv2.ListConfigurationSetsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -134,7 +134,7 @@ func (g *SesV2Generator) loadConfigurationSets(svc *sesv2.Client) error {
 	return nil
 }
 
-func (g *SesV2Generator) loadConfigurationSetEventDestinations(svc *sesv2.Client, configurationSetName string) error {
+func (g *SesV2Generator) loadConfigurationSetEventDestinations(svc *sesv2SDKReader, configurationSetName string) error {
 	if configurationSetName == "" {
 		return nil
 	}
@@ -158,7 +158,7 @@ func (g *SesV2Generator) loadConfigurationSetEventDestinations(svc *sesv2.Client
 	return nil
 }
 
-func (g *SesV2Generator) loadContactLists(svc *sesv2.Client) error {
+func (g *SesV2Generator) loadContactLists(svc *sesv2SDKReader) error {
 	p := sesv2.NewListContactListsPaginator(svc, &sesv2.ListContactListsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -187,7 +187,7 @@ func (g *SesV2Generator) loadContactLists(svc *sesv2.Client) error {
 	return nil
 }
 
-func (g *SesV2Generator) loadDedicatedIPPools(svc *sesv2.Client) error {
+func (g *SesV2Generator) loadDedicatedIPPools(svc *sesv2SDKReader) error {
 	p := sesv2.NewListDedicatedIpPoolsPaginator(svc, &sesv2.ListDedicatedIpPoolsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -203,7 +203,7 @@ func (g *SesV2Generator) loadDedicatedIPPools(svc *sesv2.Client) error {
 	return nil
 }
 
-func (g *SesV2Generator) loadDedicatedIPAssignments(svc *sesv2.Client) error {
+func (g *SesV2Generator) loadDedicatedIPAssignments(svc *sesv2SDKReader) error {
 	poolScalingModes, err := g.loadDedicatedIPPoolScalingModes(svc)
 	if err != nil {
 		return err
@@ -224,7 +224,7 @@ func (g *SesV2Generator) loadDedicatedIPAssignments(svc *sesv2.Client) error {
 	return nil
 }
 
-func (g *SesV2Generator) loadDedicatedIPPoolScalingModes(svc *sesv2.Client) (map[string]sesv2types.ScalingMode, error) {
+func (g *SesV2Generator) loadDedicatedIPPoolScalingModes(svc *sesv2SDKReader) (map[string]sesv2types.ScalingMode, error) {
 	poolScalingModes := map[string]sesv2types.ScalingMode{}
 	p := sesv2.NewListDedicatedIpPoolsPaginator(svc, &sesv2.ListDedicatedIpPoolsInput{})
 	for p.HasMorePages() {
@@ -254,7 +254,7 @@ func (g *SesV2Generator) loadDedicatedIPPoolScalingModes(svc *sesv2.Client) (map
 	return poolScalingModes, nil
 }
 
-func (g *SesV2Generator) loadEmailIdentities(svc *sesv2.Client) error {
+func (g *SesV2Generator) loadEmailIdentities(svc *sesv2SDKReader) error {
 	p := sesv2.NewListEmailIdentitiesPaginator(svc, &sesv2.ListEmailIdentitiesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -292,7 +292,7 @@ func (g *SesV2Generator) loadEmailIdentities(svc *sesv2.Client) error {
 	return nil
 }
 
-func (g *SesV2Generator) loadEmailIdentityPolicies(svc *sesv2.Client, identityName string) error {
+func (g *SesV2Generator) loadEmailIdentityPolicies(svc *sesv2SDKReader, identityName string) error {
 	if identityName == "" {
 		return nil
 	}

@@ -67,7 +67,7 @@ func (g *TransitGatewayGenerator) addTransitGatewayResource(tgw types.TransitGat
 	))
 }
 
-func (g *TransitGatewayGenerator) getTransitGateways(svc *ec2.Client, addResources bool) (map[string]struct{}, error) {
+func (g *TransitGatewayGenerator) getTransitGateways(svc *ec2SDKReader, addResources bool) (map[string]struct{}, error) {
 	localTGWs := make(map[string]struct{})
 	p := ec2.NewDescribeTransitGatewaysPaginator(svc, &ec2.DescribeTransitGatewaysInput{})
 	for p.HasMorePages() {
@@ -82,7 +82,7 @@ func (g *TransitGatewayGenerator) getTransitGateways(svc *ec2.Client, addResourc
 	return localTGWs, nil
 }
 
-func (g *TransitGatewayGenerator) getTransitGatewayRouteTables(svc *ec2.Client) error {
+func (g *TransitGatewayGenerator) getTransitGatewayRouteTables(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeTransitGatewayRouteTablesPaginator(svc, &ec2.DescribeTransitGatewayRouteTablesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -105,7 +105,7 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTables(svc *ec2.Client) 
 	return nil
 }
 
-func (g *TransitGatewayGenerator) getTransitGatewayVpcAttachments(svc *ec2.Client) error {
+func (g *TransitGatewayGenerator) getTransitGatewayVpcAttachments(svc *ec2SDKReader) error {
 	p := ec2.NewDescribeTransitGatewayVpcAttachmentsPaginator(svc, &ec2.DescribeTransitGatewayVpcAttachmentsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -128,7 +128,7 @@ func (g *TransitGatewayGenerator) getTransitGatewayVpcAttachments(svc *ec2.Clien
 	return nil
 }
 
-func (g *TransitGatewayGenerator) getTransitGatewayPeeringAttachments(svc *ec2.Client, localTGWs map[string]struct{}, loadAttachments, loadAccepters bool) error {
+func (g *TransitGatewayGenerator) getTransitGatewayPeeringAttachments(svc *ec2SDKReader, localTGWs map[string]struct{}, loadAttachments, loadAccepters bool) error {
 	p := ec2.NewDescribeTransitGatewayPeeringAttachmentsPaginator(svc, &ec2.DescribeTransitGatewayPeeringAttachmentsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -182,7 +182,7 @@ func newTransitGatewayPeeringAttachmentResource(att types.TransitGatewayPeeringA
 	), true
 }
 
-func (g *TransitGatewayGenerator) getTransitGatewayRouteTableAssociations(svc *ec2.Client, loadAssociations, loadPropagations bool) error {
+func (g *TransitGatewayGenerator) getTransitGatewayRouteTableAssociations(svc *ec2SDKReader, loadAssociations, loadPropagations bool) error {
 	if !loadAssociations && !loadPropagations {
 		return nil
 	}
@@ -340,7 +340,7 @@ func (g *TransitGatewayGenerator) getTransitGatewayMeteringPolicies(svc transitG
 	return nil
 }
 
-func (g *TransitGatewayGenerator) getTransitGatewayPolicyTables(svc *ec2.Client, loadTables, loadAssociations bool) error {
+func (g *TransitGatewayGenerator) getTransitGatewayPolicyTables(svc *ec2SDKReader, loadTables, loadAssociations bool) error {
 	if !loadTables && !loadAssociations {
 		return nil
 	}
@@ -366,7 +366,7 @@ func (g *TransitGatewayGenerator) getTransitGatewayPolicyTables(svc *ec2.Client,
 	return nil
 }
 
-func (g *TransitGatewayGenerator) getTransitGatewayPolicyTableAssociations(svc *ec2.Client, policyTableID string) error {
+func (g *TransitGatewayGenerator) getTransitGatewayPolicyTableAssociations(svc *ec2SDKReader, policyTableID string) error {
 	if policyTableID == "" {
 		return nil
 	}
@@ -387,7 +387,7 @@ func (g *TransitGatewayGenerator) getTransitGatewayPolicyTableAssociations(svc *
 	return nil
 }
 
-func (g *TransitGatewayGenerator) getTransitGatewayRouteTableAddOns(svc *ec2.Client, loadPrefixListReferences, loadRoutes bool) error {
+func (g *TransitGatewayGenerator) getTransitGatewayRouteTableAddOns(svc *ec2SDKReader, loadPrefixListReferences, loadRoutes bool) error {
 	if !loadPrefixListReferences && !loadRoutes {
 		return nil
 	}
@@ -417,7 +417,7 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTableAddOns(svc *ec2.Cli
 	return nil
 }
 
-func (g *TransitGatewayGenerator) getTransitGatewayPrefixListReferences(svc *ec2.Client, routeTableID string) error {
+func (g *TransitGatewayGenerator) getTransitGatewayPrefixListReferences(svc *ec2SDKReader, routeTableID string) error {
 	if routeTableID == "" {
 		return nil
 	}
@@ -834,7 +834,7 @@ func (g *TransitGatewayGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := ec2.NewFromConfig(config)
+	svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
 	g.Resources = []terraformutils.Resource{}
 
 	loadTransitGateways := g.shouldLoadTransitGatewayResource(transitGatewayResourceType)

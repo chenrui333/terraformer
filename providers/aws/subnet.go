@@ -39,7 +39,7 @@ func (g *SubnetGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := ec2.NewFromConfig(config)
+	svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
 	p := ec2.NewDescribeSubnetsPaginator(svc, &ec2.DescribeSubnetsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
