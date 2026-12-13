@@ -69,6 +69,7 @@ jobs:
             done
             cmp "$work/cold" "$work/warm"
             wc -c "$work/warm"
+            python3 "$GITHUB_WORKSPACE/.github/scripts/compare-replay.py" "$work/warm" "snapshot-${revision::8}"
           )
           rm -rf "$work/src" "$work/cache" "$work/cold" "$work/warm"
         done
