@@ -151,18 +151,20 @@ func (g RealmGenerator) createLdapMapperResources(realmID, providerName string, 
 		if name == "ldap_"+mapperType+"_mapper_"+normalizeResourceName(realmID)+"_"+normalizeResourceName(providerName)+"_"+normalizeResourceName(mapperName) {
 			mapperNames[name] = 1
 		}
-		resources = append(resources, terraformutils.NewResource(
+		resource := terraformutils.NewResource(
 			mapperID,
 			name,
 			"keycloak_ldap_"+mapperType+"_mapper",
 			"keycloak",
 			map[string]string{
-				"realm_id":    realmID,
-				"provider_id": providerID,
+				"realm_id":                realmID,
+				"ldap_user_federation_id": providerID,
 			},
 			[]string{},
 			map[string]interface{}{},
-		))
+		)
+		resource.InstanceState.Meta = map[string]interface{}{"import_id": realmID + "/" + providerID + "/" + mapperID}
+		resources = append(resources, resource)
 	}
 	return resources
 }

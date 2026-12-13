@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "resources": [
+    {
+      "resource": "keycloak_openid_script_protocol_mapper",
+      "service_family": "realms",
+      "reason": "Legacy script-based OIDC mappers lack a managed resource in the current provider.",
+      "evidence": "The Keycloak 4.0.1 provider registered this type. The keycloak/keycloak 5.11.0 resource map and managed schema omit it, so there is no matching importer or read path for oidc-script-based-protocol-mapper.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/keycloak/terraform-provider-keycloak/blob/v4.0.1/provider/provider.go",
+        "https://github.com/keycloak/terraform-provider-keycloak/blob/v5.11.0/provider/provider.go"
+      ]
+    }
+  ]
+}

@@ -10,13 +10,30 @@ Example:
  export RED_HAT_SSO=1 # Only users of the RH-SSO distribution will need to set this.
 
  terraformer import keycloak --resources=realms
- terraformer import keycloak --resources=realms --filter=realm=name1:name2:name3
  terraformer import keycloak --resources=realms --targets realmA,realmB
 ```
 
-Here is the list of resources which are currently supported by Keycloak provider v.4.0.1:
+Use `--targets` to limit discovery to specific realms. A resource filter does
+not constrain the realm API calls. Protect generated plans, configuration and
+state as sensitive, including client secrets and authentication settings.
+
+Terraformer skips legacy script-based OIDC mappers: `keycloak/keycloak` 5.11.0
+has no `keycloak_openid_script_protocol_mapper` resource. Regenerate old plans
+without this mapper or its filters. Reconcile existing state with the original
+provider before switching; do not rename the type to a generic mapper.
+
+Client OIDC mappers use `realm/client/client_uuid/mapper_uuid` for Terraform
+import, and LDAP mappers use `realm/federation_uuid/mapper_uuid`. Refresh uses
+the mapper UUID and parent attributes. Review built-in authentication flows
+before applying; they are not freely editable like custom flows.
+
+Resource types emitted by `realms` with `keycloak/keycloak` 5.11.0:
 
 - `realms`
+  - `keycloak_authentication_execution`
+  - `keycloak_authentication_execution_config`
+  - `keycloak_authentication_flow`
+  - `keycloak_authentication_subflow`
   - `keycloak_default_groups`
   - `keycloak_group`
   - `keycloak_group_memberships`
@@ -27,6 +44,7 @@ Here is the list of resources which are currently supported by Keycloak provider
   - `keycloak_ldap_hardcoded_role_mapper`
   - `keycloak_ldap_msad_lds_user_account_control_mapper`
   - `keycloak_ldap_msad_user_account_control_mapper`
+  - `keycloak_ldap_role_mapper`
   - `keycloak_ldap_user_attribute_mapper`
   - `keycloak_ldap_user_federation`
   - `keycloak_openid_audience_protocol_mapper`
@@ -39,8 +57,7 @@ Here is the list of resources which are currently supported by Keycloak provider
   - `keycloak_openid_full_name_protocol_mapper`
   - `keycloak_openid_group_membership_protocol_mapper`
   - `keycloak_openid_hardcoded_claim_protocol_mapper`
-  - `keycloak_openid_hardcoded_role_protocol_mapper` (only for client roles)
-  - `keycloak_openid_script_protocol_mapper` (support for this protocol mapper was removed in Keycloak 18)
+  - `keycloak_openid_hardcoded_role_protocol_mapper`
   - `keycloak_openid_user_attribute_protocol_mapper`
   - `keycloak_openid_user_client_role_protocol_mapper`
   - `keycloak_openid_user_property_protocol_mapper`

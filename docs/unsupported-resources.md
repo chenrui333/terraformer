@@ -112,7 +112,7 @@ This inventory is a validated coverage snapshot. A test compares every direct pr
 | honeycombio | no | no | not present yet |
 | ibm | no | no | not present yet |
 | ionoscloud | no | no | not present yet |
-| keycloak | no | no | not present yet |
+| keycloak | yes | no | metadata present |
 | kafka | yes | yes | metadata present; provider-specific assertions |
 | kubernetes | yes | yes | metadata present; provider-specific assertions |
 | launchdarkly | yes | yes | metadata present; provider-specific assertions |

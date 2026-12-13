@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/zclconf/go-cty/cty"
@@ -73,6 +74,20 @@ func (p *KeycloakProvider) Init(args []string) error {
 	p.tlsInsecureSkipVerify = tlsInsecureSkipVerify
 	p.redHatSSO = redHatSSO
 	p.target = getArg(args[9])
+	return nil
+}
+
+// ValidateFilters prevents a retired mapper selector from importing unrelated resources.
+func (KeycloakProvider) ValidateFilters(raw, _ []string) error {
+	filters, err := terraformutils.ParseFilters(raw)
+	if err != nil {
+		return err
+	}
+	for _, f := range filters {
+		if strings.TrimPrefix(f.ServiceName, "keycloak_") == "openid_script_protocol_mapper" {
+			return errors.New("keycloak: the provider no longer supports keycloak_openid_script_protocol_mapper; remove the filter")
+		}
+	}
 	return nil
 }
 
