@@ -73,7 +73,12 @@ func (p provider6Client) GetProviderSchema(ctx context.Context) (GetProviderSche
 	for name, schema := range protoResp.DataSourceSchemas {
 		resp.DataSources[name] = resp.proto6ToProviderSchema(schema)
 	}
-	return resp, true
+	if resp.Diagnostics.HasErrors() {
+		return resp, true
+	}
+	ids, err := p.client.GetResourceIdentitySchemas(ctx, &tfplugin6.GetResourceIdentitySchemas_Request{}, grpc.MaxCallRecvMsgSize(maxSchemaRecvSize))
+	cache := setIdentitySchemas(&resp, ids.GetIdentitySchemas(), diagnosticsFromProto6(ids.GetDiagnostics()), err)
+	return resp, cache
 }
 
 func (p provider6Client) ConfigureProvider(ctx context.Context, r ConfigureProviderRequest, schema GetProviderSchemaResponse) ConfigureProviderResponse {
@@ -111,6 +116,13 @@ func (p provider6Client) ReadResource(ctx context.Context, r ReadResourceRequest
 		CurrentState: &tfplugin6.DynamicValue{Msgpack: mp},
 		Private:      r.Private,
 	}
+	if r.CurrentIdentity != nil {
+		data, err := schema.marshalIdentity(r.TypeName, r.CurrentIdentity)
+		if err != nil {
+			return ReadResourceResponse{Diagnostics: diagnosticsFromError(err)}
+		}
+		protoReq.CurrentIdentity = &tfplugin6.ResourceIdentityData{IdentityData: &tfplugin6.DynamicValue{Msgpack: data}}
+	}
 	if shouldSendProviderMeta(r.ProviderMeta, schema.ProviderMeta) {
 		metaMP, err := msgpack.Marshal(r.ProviderMeta, schema.ProviderMeta.Block.ImpliedType())
 		if err != nil {
@@ -127,9 +139,14 @@ func (p provider6Client) ReadResource(ctx context.Context, r ReadResourceRequest
 	if err != nil {
 		diags = append(diags, diagnosticsFromError(err)...)
 	}
+	identity, err := decodeIdentity(schema, r.TypeName, protoResp.NewIdentity.GetIdentityData(), decodeDynamicValue6)
+	if err != nil {
+		diags = append(diags, diagnosticsFromError(err)...)
+	}
 	return ReadResourceResponse{
 		NewState:    newState,
 		Private:     protoResp.Private,
+		Identity:    identity,
 		Diagnostics: diags,
 	}
 }
@@ -154,10 +171,16 @@ func (p provider6Client) ImportResourceState(ctx context.Context, r ImportResour
 			resp.Diagnostics = append(resp.Diagnostics, diagnosticsFromError(err)...)
 			continue
 		}
+		identity, err := decodeIdentity(schema, imported.TypeName, imported.Identity.GetIdentityData(), decodeDynamicValue6)
+		if err != nil {
+			resp.Diagnostics = append(resp.Diagnostics, diagnosticsFromError(err)...)
+			continue
+		}
 		resp.ImportedResources = append(resp.ImportedResources, ImportedResource{
 			TypeName: imported.TypeName,
 			State:    state,
 			Private:  imported.Private,
+			Identity: identity,
 		})
 	}
 	return resp

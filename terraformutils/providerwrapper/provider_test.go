@@ -167,16 +167,17 @@ func TestReadResourceRetries(t *testing.T) {
 				start := time.Now()
 				calls := 0
 				p := ProviderWrapper{retryCount: tc.attempts, retrySleepMs: 1000}
-				value, err := p.readPriorState("example", func() providerproto.ReadResourceResponse {
+				resp, err := p.readPriorState("example", func() providerproto.ReadResourceResponse {
 					if calls >= len(tc.results) {
 						t.Fatal("unexpected extra read")
 					}
 					result := tc.results[calls]
 					calls++
 					if result == "" {
-						return providerproto.ReadResourceResponse{NewState: cty.EmptyObjectVal}
+						return providerproto.ReadResourceResponse{NewState: cty.EmptyObjectVal, Private: []byte("verified")}
 					}
 					return providerproto.ReadResourceResponse{
+						Private:     []byte("unverified"),
 						Diagnostics: providerproto.Diagnostics{{Severity: providerproto.DiagnosticError, Summary: result}},
 					}
 				})
@@ -185,11 +186,11 @@ func TestReadResourceRetries(t *testing.T) {
 				}
 				want := tc.results[len(tc.results)-1]
 				if want == "" {
-					if err != nil || !value.RawEquals(cty.EmptyObjectVal) {
-						t.Fatalf("readPriorState() = %v, %v, want recovered state", value, err)
+					if err != nil || !resp.NewState.RawEquals(cty.EmptyObjectVal) || string(resp.Private) != "verified" {
+						t.Fatalf("readPriorState() error = %v, want recovered state and private data", err)
 					}
-				} else if err == nil || err.Error() != want || value != cty.NilVal {
-					t.Fatalf("readPriorState() = %v, %v, want no state and %q", value, err, want)
+				} else if err == nil || err.Error() != want || resp.NewState != cty.NilVal || resp.Private != nil {
+					t.Fatalf("readPriorState() error = %v, want no state and %q", err, want)
 				}
 			})
 		})

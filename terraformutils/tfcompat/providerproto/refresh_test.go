@@ -3,7 +3,9 @@
 package providerproto_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,9 +54,14 @@ func TestRefreshVerifiesImportedState(t *testing.T) {
 			{"null import", 1, 1, "", "import returned null"},
 			{"unknown import", 1, 1, "", "import returned unknown values"},
 			{"unknown verification", 2, 1, "", "read imported resource: provider read returned unknown values"},
+			{"bad identity", 2, 1, "", "invalid resource identity"},
+			{"unknown identity", 2, 1, "", "invalid resource identity"},
 		} {
 			t.Run(fmt.Sprintf("v%d/%s", version, tc.name), func(t *testing.T) {
 				script := &refreshScript{scenario: tc.name}
+				if tc.name == "unknown identity" {
+					script.identityMsgpack = identityMsgpack(t, cty.UnknownVal(cty.String))
+				}
 				if tc.name == "unknown import" || tc.name == "unknown verification" {
 					v := cty.ObjectVal(map[string]cty.Value{
 						"id":   cty.StringVal("read-id"),
@@ -100,6 +107,104 @@ func TestRefreshVerifiesImportedState(t *testing.T) {
 				raw, err := json.Marshal(got)
 				if err != nil || strings.Contains(string(raw), "opaque") || strings.Contains(string(raw), "b3BhcXVl") {
 					t.Fatalf("expected serializable state without private bytes, error = %v", err)
+				}
+			})
+		}
+	}
+}
+
+const (
+	finalPrivate = "opaque-final\x00\xff"
+	seedIdentity = `{"region":"fixture","key":"lookup-only"}`
+)
+
+func identityMsgpack(t *testing.T, key cty.Value) []byte {
+	t.Helper()
+	v := cty.ObjectVal(map[string]cty.Value{"key": key, "region": cty.StringVal("fixture")})
+	raw, err := msgpack.Marshal(v, v.Type())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func TestRefreshStateHandoff(t *testing.T) {
+	for _, version := range []int{5, 6} {
+		for _, scenario := range []string{"direct", "identity"} {
+			t.Run(fmt.Sprintf("v%d/%s", version, scenario), func(t *testing.T) {
+				script := &refreshScript{scenario: scenario}
+				if scenario == "identity" {
+					script.identityMsgpack = identityMsgpack(t, cty.StringVal("verified-key"))
+				}
+				wrapper := newRefreshFixture(t, version, script)
+				r := terraformutils.NewSimpleResource("discovery-id", "test", "example", "demo", nil)
+				r.InstanceState.Meta = map[string]any{"import_id": "parent:child"}
+				r.Refresh(wrapper)
+				if r.RefreshError != nil {
+					t.Fatal(r.RefreshError)
+				}
+				if err := r.ConvertTFstate(wrapper); err != nil {
+					t.Fatal(err)
+				}
+				if err := r.ConvertTypedState(wrapper); err != nil {
+					t.Fatal(err)
+				}
+
+				private := base64.StdEncoding.EncodeToString([]byte(finalPrivate))
+				plan, err := json.Marshal(r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				hcl, err := terraformutils.HclPrintResource([]terraformutils.Resource{r}, nil, "hcl", true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, output := range [][]byte{plan, hcl} {
+					for _, marker := range []string{"opaque", private, "lookup-only", "verified-key"} {
+						if bytes.Contains(output, []byte(marker)) {
+							t.Fatal("provider metadata leaked outside state")
+						}
+					}
+				}
+				other := terraformutils.NewSimpleResource("other", "a", "example", "demo", nil)
+				raw, err := terraformutils.PrintTfState([]terraformutils.Resource{r, other})
+				if err != nil {
+					t.Fatal(err)
+				}
+				reversed, err := terraformutils.PrintTfState([]terraformutils.Resource{other, r})
+				if err != nil || !bytes.Equal(raw, reversed) {
+					t.Fatalf("state depends on discovery order: %v", err)
+				}
+				var state struct {
+					Resources []struct {
+						Instances []map[string]any `json:"instances"`
+					} `json:"resources"`
+				}
+				if err := json.Unmarshal(raw, &state); err != nil {
+					t.Fatal(err)
+				}
+				instance := state.Resources[1].Instances[0]
+				if instance["private"] != private || instance["schema_version"] != 3.0 || instance["attributes"].(map[string]any)["id"] != "provider-id" {
+					t.Error("state lost the verified private bytes, schema version or provider ID")
+				}
+				if scenario == "identity" {
+					wantVersion := map[int]float64{5: 0, 6: 7}[version]
+					id, _ := instance["identity"].(map[string]any)
+					if id["key"] != "verified-key" || id["region"] != "fixture" || instance["identity_schema_version"] != wantVersion {
+						t.Error("state lost the verified identity or its independent schema version")
+					}
+				} else if instance["identity"] != nil || instance["identity_schema_version"] != nil {
+					t.Error("state invented an identity")
+				}
+
+				// A second read requires the verified metadata and then clears it.
+				r.Refresh(wrapper)
+				if r.RefreshError != nil || r.InstanceState.Attributes["name"] != "cleared" {
+					t.Fatalf("read from verified state failed: %v", r.RefreshError)
+				}
+				cleared, err := terraformutils.PrintTfState([]terraformutils.Resource{r})
+				if err != nil || bytes.Contains(cleared, []byte(`"private"`)) || bytes.Contains(cleared, []byte(`"identity`)) {
+					t.Fatalf("state retained stale metadata: %v", err)
 				}
 			})
 		}
@@ -226,22 +331,39 @@ func TestAuthFailureStopsRefreshBatch(t *testing.T) {
 }
 
 type refreshScript struct {
-	scenario      string
-	started       chan struct{}
-	schemas       atomic.Int32
-	reads         atomic.Int32
-	imports       atomic.Int32
-	importMsgpack []byte
-	readMsgpack   []byte
+	scenario        string
+	started         chan struct{}
+	schemas         atomic.Int32
+	reads           atomic.Int32
+	imports         atomic.Int32
+	importMsgpack   []byte
+	readMsgpack     []byte
+	identityMsgpack []byte
 }
 
-func (s *refreshScript) read(ctx context.Context, state, private []byte) (jsonState, msgpackState []byte, err error) {
+func (s *refreshScript) read(ctx context.Context, state, private, identity []byte) (jsonState, msgpackState []byte, err error) {
 	s.reads.Add(1)
 	v, err := msgpack.Unmarshal(state, cty.Object(map[string]cty.Type{"id": cty.String, "name": cty.String}))
 	if err != nil {
 		return nil, nil, err
 	}
-	switch v.GetAttr("id").AsString() {
+	id := v.GetAttr("id").AsString()
+	if s.scenario == "identity" && id != "discovery-id" {
+		want := "lookup-only"
+		if id == "provider-id" {
+			want = "verified-key"
+		}
+		ident, err := msgpack.Unmarshal(identity, cty.Object(map[string]cty.Type{"key": cty.String, "region": cty.String}))
+		if err != nil || !ident.GetAttr("key").RawEquals(cty.StringVal(want)) {
+			return nil, nil, errors.New("missing current identity")
+		}
+	}
+	switch id {
+	case "provider-id":
+		if string(private) != finalPrivate {
+			return nil, nil, errors.New("missing verified private data")
+		}
+		return []byte(`{"id":"provider-id","name":"cleared"}`), nil, nil
 	case "owner":
 		return []byte(`{"id":"owner","name":"verified"}`), nil, nil
 	case "blocked":
@@ -327,9 +449,36 @@ func (s *refreshServer5) GetSchema(context.Context, *tfplugin5.GetProviderSchema
 	return &tfplugin5.GetProviderSchema_Response{ResourceSchemas: map[string]*tfplugin5.Schema{"example": schema, "other": schema}}, nil
 }
 
+func (*refreshServer5) GetResourceIdentitySchemas(context.Context, *tfplugin5.GetResourceIdentitySchemas_Request) (*tfplugin5.GetResourceIdentitySchemas_Response, error) {
+	return &tfplugin5.GetResourceIdentitySchemas_Response{IdentitySchemas: map[string]*tfplugin5.ResourceIdentitySchema{
+		"example": {Version: 0, IdentityAttributes: []*tfplugin5.ResourceIdentitySchema_IdentityAttribute{
+			{Name: "key", Type: []byte(`"string"`)}, {Name: "region", Type: []byte(`"string"`)},
+		}},
+	}}, nil
+}
+
 func (s *refreshServer5) ReadResource(ctx context.Context, req *tfplugin5.ReadResource_Request) (*tfplugin5.ReadResource_Response, error) {
-	state, mp, err := s.script.read(ctx, req.CurrentState.Msgpack, req.Private)
-	return &tfplugin5.ReadResource_Response{NewState: &tfplugin5.DynamicValue{Json: state, Msgpack: mp}, Private: []byte("opaque-final")}, err
+	state, mp, err := s.script.read(ctx, req.CurrentState.Msgpack, req.Private, req.CurrentIdentity.GetIdentityData().GetMsgpack())
+	resp := &tfplugin5.ReadResource_Response{NewState: &tfplugin5.DynamicValue{Json: state, Msgpack: mp}}
+	private, identity, identityMP := s.script.metadata(req.Private)
+	resp.Private = private
+	if identity != nil || identityMP != nil {
+		resp.NewIdentity = &tfplugin5.ResourceIdentityData{IdentityData: &tfplugin5.DynamicValue{Json: identity, Msgpack: identityMP}}
+	}
+	return resp, err
+}
+
+func (s *refreshScript) metadata(prior []byte) (private, identityJSON, identityMP []byte) {
+	if string(prior) == finalPrivate {
+		return nil, nil, nil
+	}
+	if len(prior) == 0 && s.scenario != "direct" {
+		return []byte("discarded"), nil, nil
+	}
+	if s.scenario == "bad identity" {
+		return nil, []byte(`{"key":{"opaque":"malformed"}}`), nil
+	}
+	return []byte(finalPrivate), nil, s.identityMsgpack
 }
 
 func (s *refreshServer5) ImportResourceState(_ context.Context, req *tfplugin5.ImportResourceState_Request) (*tfplugin5.ImportResourceState_Response, error) {
@@ -339,6 +488,9 @@ func (s *refreshServer5) ImportResourceState(_ context.Context, req *tfplugin5.I
 		resp.ImportedResources = append(resp.ImportedResources, &tfplugin5.ImportResourceState_ImportedResource{
 			TypeName: typ, State: &tfplugin5.DynamicValue{Json: state, Msgpack: s.script.importMsgpack}, Private: []byte("opaque-import\x00"),
 		})
+		if s.script.scenario == "identity" {
+			resp.ImportedResources[0].Identity = &tfplugin5.ResourceIdentityData{IdentityData: &tfplugin5.DynamicValue{Json: []byte(seedIdentity)}}
+		}
 	}
 	return resp, err
 }
@@ -357,9 +509,23 @@ func (s *refreshServer6) GetProviderSchema(context.Context, *tfplugin6.GetProvid
 	return &tfplugin6.GetProviderSchema_Response{ResourceSchemas: map[string]*tfplugin6.Schema{"example": schema, "other": schema}}, nil
 }
 
+func (*refreshServer6) GetResourceIdentitySchemas(context.Context, *tfplugin6.GetResourceIdentitySchemas_Request) (*tfplugin6.GetResourceIdentitySchemas_Response, error) {
+	return &tfplugin6.GetResourceIdentitySchemas_Response{IdentitySchemas: map[string]*tfplugin6.ResourceIdentitySchema{
+		"example": {Version: 7, IdentityAttributes: []*tfplugin6.ResourceIdentitySchema_IdentityAttribute{
+			{Name: "key", Type: []byte(`"string"`)}, {Name: "region", Type: []byte(`"string"`)},
+		}},
+	}}, nil
+}
+
 func (s *refreshServer6) ReadResource(ctx context.Context, req *tfplugin6.ReadResource_Request) (*tfplugin6.ReadResource_Response, error) {
-	state, mp, err := s.script.read(ctx, req.CurrentState.Msgpack, req.Private)
-	return &tfplugin6.ReadResource_Response{NewState: &tfplugin6.DynamicValue{Json: state, Msgpack: mp}, Private: []byte("opaque-final")}, err
+	state, mp, err := s.script.read(ctx, req.CurrentState.Msgpack, req.Private, req.CurrentIdentity.GetIdentityData().GetMsgpack())
+	resp := &tfplugin6.ReadResource_Response{NewState: &tfplugin6.DynamicValue{Json: state, Msgpack: mp}}
+	private, identity, identityMP := s.script.metadata(req.Private)
+	resp.Private = private
+	if identity != nil || identityMP != nil {
+		resp.NewIdentity = &tfplugin6.ResourceIdentityData{IdentityData: &tfplugin6.DynamicValue{Json: identity, Msgpack: identityMP}}
+	}
+	return resp, err
 }
 
 func (s *refreshServer6) ImportResourceState(_ context.Context, req *tfplugin6.ImportResourceState_Request) (*tfplugin6.ImportResourceState_Response, error) {
@@ -369,6 +535,9 @@ func (s *refreshServer6) ImportResourceState(_ context.Context, req *tfplugin6.I
 		resp.ImportedResources = append(resp.ImportedResources, &tfplugin6.ImportResourceState_ImportedResource{
 			TypeName: typ, State: &tfplugin6.DynamicValue{Json: state, Msgpack: s.script.importMsgpack}, Private: []byte("opaque-import\x00"),
 		})
+		if s.script.scenario == "identity" {
+			resp.ImportedResources[0].Identity = &tfplugin6.ResourceIdentityData{IdentityData: &tfplugin6.DynamicValue{Json: []byte(seedIdentity)}}
+		}
 	}
 	return resp, err
 }
