@@ -18,8 +18,7 @@ func WalkAndCheckField(path string, data interface{}) bool {
 }
 
 func WalkAndOverride(path, oldValue, newValue string, data interface{}) {
-	pathSegments := strings.Split(path, ".")
-	walkAndOverride(pathSegments, oldValue, newValue, data)
+	walkAndOverride(strings.Split(path, "."), map[string]string{oldValue: newValue}, data)
 }
 
 func walkAndGet(path string, data interface{}) (bool, []interface{}) {
@@ -70,66 +69,82 @@ func walkAndGet(path string, data interface{}) (bool, []interface{}) {
 	return false, []interface{}{}
 }
 
-func walkAndOverride(pathSegments []string, oldValue, newValue string, data interface{}) {
-	val := reflect.ValueOf(data)
-	switch {
-	case isArray(val.Interface()):
-		for i := 0; i < val.Len(); i++ {
-			arrayValue := val.Index(i).Interface()
-			walkAndOverride(pathSegments, oldValue, newValue, arrayValue)
+func walkAndOverride(path []string, links map[string]string, data interface{}) {
+	switch fields := data.(type) {
+	case []interface{}:
+		for _, block := range fields {
+			walkAndOverride(path, links, block)
 		}
-	case len(pathSegments) == 1:
-		if val.Kind() == reflect.Map {
-			for _, e := range val.MapKeys() {
-				v := val.MapIndex(e)
-				if e.String() == pathSegments[0] {
-					switch {
-					case isArray(v.Interface()):
-						valss := v.Interface().([]interface{})
-						for idx, currentValue := range valss {
-							curValString, ok := currentValue.(string)
-							if ok && oldValue == curValString {
-								valss[idx] = newValue
-							}
-							if !ok {
-								fmt.Printf("Warning: expected string at path: %s, but found: %+v\n", e.String(), currentValue)
-							}
-						}
-					case isStringArray(v.Interface()):
-						valss := v.Interface().([]string)
-						for idx, currentValue := range valss {
-							if oldValue == currentValue {
-								valss[idx] = newValue
-							}
-						}
-					case oldValue == fmt.Sprint(v.Interface()):
-						val.Interface().(map[string]interface{})[pathSegments[0]] = newValue
-					}
+	case map[string]interface{}:
+		if value, exists := fields[path[0]]; exists {
+			if link, ok := overrideField(path, links, value); ok {
+				fields[path[0]] = link
+			}
+		}
+	default:
+		// Locally constructed blocks can use typed maps rather than the
+		// generic map produced by state conversion or plan decoding.
+		m := reflect.ValueOf(data)
+		if m.Kind() != reflect.Map || m.Type().Key().Kind() != reflect.String {
+			return
+		}
+		key := reflect.ValueOf(path[0]).Convert(m.Type().Key())
+		if field := m.MapIndex(key); field.IsValid() {
+			if link, ok := overrideField(path, links, field.Interface()); ok {
+				elem := m.Type().Elem()
+				replacement := reflect.ValueOf(link)
+				if elem.Kind() == reflect.String {
+					replacement = replacement.Convert(elem)
+				}
+				if replacement.Type().AssignableTo(elem) {
+					m.SetMapIndex(key, replacement)
 				}
 			}
 		}
-	case val.Kind() == reflect.Map:
-		for _, e := range val.MapKeys() {
-			v := val.MapIndex(e)
-			if e.String() == pathSegments[0] {
-				walkAndOverride(pathSegments[1:], oldValue, newValue, v.Interface())
+	}
+}
+
+// overrideField mutates blocks and lists in place. Only scalar matches need
+// to be written back into the enclosing map.
+func overrideField(path []string, links map[string]string, value interface{}) (string, bool) {
+	if len(path) > 1 {
+		walkAndOverride(path[1:], links, value)
+		return "", false
+	}
+
+	switch v := value.(type) {
+	case []interface{}:
+		for i, elem := range v {
+			s, ok := elem.(string)
+			if !ok {
+				fmt.Printf("Warning: expected string at path: %s, but found: %T\n", path[0], elem)
+				continue
+			}
+			if link, found := links[s]; found {
+				v[i] = link
 			}
 		}
+	case []string:
+		for i, s := range v {
+			if link, found := links[s]; found {
+				v[i] = link
+			}
+		}
+	default:
+		// Scalar fields historically match their printed representation.
+		s, ok := value.(string)
+		if !ok {
+			s = fmt.Sprint(value)
+		}
+		link, found := links[s]
+		return link, found
 	}
+	return "", false
 }
 
 func isArray(val interface{}) bool { // Go reflect lib can't sometimes detect given value is array
 	switch val.(type) {
 	case []interface{}:
-		return true
-	default:
-		return false
-	}
-}
-
-func isStringArray(val interface{}) bool { // to support locally established arrays
-	switch val.(type) {
-	case []string:
 		return true
 	default:
 		return false
