@@ -75,11 +75,13 @@ func (g {{.titleResourceName}}Generator) createResources(ctx context.Context, {{
 // Need {{.resource}} name as ID for terraform resource
 func (g *{{.titleResourceName}}Generator) InitResources() error {
 	ctx := context.Background()
-	computeService, err := compute.NewService(ctx)
+	{{if .byZone}}g.Resources = nil
+	computeService, err := newComputeService(ctx){{else}}computeService, err := compute.NewService(ctx){{end}}
 	if err != nil {
 		return err
 	}
 	{{ if .byZone  }}
+	var inventory []terraformutils.Resource
 	for _, zoneLink := range g.GetArgs()["region"].(compute.Region).Zones {
 		t := strings.Split(zoneLink, "/")
 		zone := t[len(t)-1]
@@ -88,8 +90,9 @@ func (g *{{.titleResourceName}}Generator) InitResources() error {
 		if err != nil {
 			return err
 		}
-		g.Resources = append(g.Resources, resources...)
+		inventory = append(inventory, resources...)
 	}
+	g.Resources = inventory
 	{{else}}
 		{{.resource}}List := computeService.{{.titleResourceName}}.List({{.parameterOrder}})
 		resources, err := g.createResources(ctx, {{.resource}}List)
@@ -114,11 +117,11 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
-// Map of supported GCP compute service with code generate
-var ComputeServices = map[string]terraformutils.ServiceGenerator{
-{{ range $key, $value := .services }}
-	"{{$key}}":                   &GCPFacade{service: &{{title $key}}Generator{}},{{ end }}
-
+func computeServiceFactories() map[string]func() terraformutils.ServiceGenerator {
+	return map[string]func() terraformutils.ServiceGenerator{
+		{{- range $key, $value := .services }}
+		"{{$key}}": func() terraformutils.ServiceGenerator { return &{{title $key}}Generator{} },{{ end }}
+	}
 }
 
 `

@@ -38,6 +38,15 @@ func TestGCPProviderInitRequiresRegion(t *testing.T) {
 	}
 }
 
+func TestGCPProviderInitRejectsTrailingArgs(t *testing.T) {
+	for _, variant := range []string{"", "beta"} {
+		p := GCPProvider{}
+		if err := p.Init([]string{"global", "demo", variant, "extra"}); err == nil {
+			t.Errorf("accepted trailing argument for provider type %q", variant)
+		}
+	}
+}
+
 func TestGCPProviderInitAllowsDefaultProviderType(t *testing.T) {
 	t.Setenv("GOOGLE_CLOUD_PROJECT", "test-project")
 

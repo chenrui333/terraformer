@@ -53,11 +53,13 @@ func (g ReservationsGenerator) createResources(ctx context.Context, reservations
 // Need reservations name as ID for terraform resource
 func (g *ReservationsGenerator) InitResources() error {
 	ctx := context.Background()
-	computeService, err := compute.NewService(ctx)
+	g.Resources = nil
+	computeService, err := newComputeService(ctx)
 	if err != nil {
 		return err
 	}
 
+	var inventory []terraformutils.Resource
 	for _, zoneLink := range g.GetArgs()["region"].(compute.Region).Zones {
 		t := strings.Split(zoneLink, "/")
 		zone := t[len(t)-1]
@@ -66,8 +68,9 @@ func (g *ReservationsGenerator) InitResources() error {
 		if err != nil {
 			return err
 		}
-		g.Resources = append(g.Resources, resources...)
+		inventory = append(inventory, resources...)
 	}
+	g.Resources = inventory
 
 	return nil
 
