@@ -14,7 +14,6 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/internal/tfplugin6"
 	"github.com/hashicorp/go-plugin"
 	"github.com/zclconf/go-cty/cty"
-	ctyjson "github.com/zclconf/go-cty/cty/json"
 	"github.com/zclconf/go-cty/cty/msgpack"
 	"google.golang.org/grpc"
 )
@@ -163,24 +162,8 @@ func (p provider6Client) ImportResourceState(ctx context.Context, r ImportResour
 	return resp
 }
 
-func decodeDynamicValue6(v *tfplugin6.DynamicValue, ty cty.Type) (res cty.Value, err error) {
-	res = cty.NullVal(ty)
-	if v == nil {
-		return res, nil
-	}
-	defer func() {
-		if rec := recover(); rec != nil {
-			res = cty.NullVal(ty)
-			err = fmt.Errorf("decode provider dynamic value: %v", rec)
-		}
-	}()
-	switch {
-	case len(v.Msgpack) > 0:
-		res, err = msgpack.Unmarshal(v.Msgpack, ty)
-	case len(v.Json) > 0:
-		res, err = ctyjson.Unmarshal(v.Json, ty)
-	}
-	return res, err
+func decodeDynamicValue6(v *tfplugin6.DynamicValue, ty cty.Type) (cty.Value, error) {
+	return decodeWireValue(v.GetMsgpack(), v.GetJson(), ty)
 }
 
 func (r *GetProviderSchemaResponse) proto6ToProviderSchema(s *tfplugin6.Schema) configschema.Schema {

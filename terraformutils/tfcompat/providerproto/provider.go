@@ -376,11 +376,15 @@ func shouldSendProviderMeta(providerMeta cty.Value, schema configschema.Schema) 
 	return providerMeta.IsWhollyKnown() && !providerMeta.IsNull()
 }
 
-func decodeDynamicValue(v *tfplugin5.DynamicValue, ty cty.Type) (res cty.Value, err error) {
+func decodeDynamicValue(v *tfplugin5.DynamicValue, ty cty.Type) (cty.Value, error) {
+	return decodeWireValue(v.GetMsgpack(), v.GetJson(), ty)
+}
+
+func decodeWireValue(packed, raw []byte, ty cty.Type) (res cty.Value, err error) {
+	// Optional attributes constrain configuration, not concrete state. A null
+	// nested object otherwise retains a different type than its populated peers.
+	ty = ty.WithoutOptionalAttributesDeep()
 	res = cty.NullVal(ty)
-	if v == nil {
-		return res, nil
-	}
 	defer func() {
 		if rec := recover(); rec != nil {
 			res = cty.NullVal(ty)
@@ -388,10 +392,10 @@ func decodeDynamicValue(v *tfplugin5.DynamicValue, ty cty.Type) (res cty.Value, 
 		}
 	}()
 	switch {
-	case len(v.Msgpack) > 0:
-		res, err = msgpack.Unmarshal(v.Msgpack, ty)
-	case len(v.Json) > 0:
-		res, err = ctyjson.Unmarshal(v.Json, ty)
+	case len(packed) > 0:
+		res, err = msgpack.Unmarshal(packed, ty)
+	case len(raw) > 0:
+		res, err = ctyjson.Unmarshal(raw, ty)
 	}
 	return res, err
 }
