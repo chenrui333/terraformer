@@ -281,10 +281,15 @@ SHA-256 manifest before installation. Use a fresh directory.
 **From source**
 1.  Run `git clone <terraformer repo> && cd terraformer/`
 2.  Run `go mod download`
-3.  Run `go build -v` for all providers, `go run build/main.go github` for
+3.  Run `go build -tags=disable_grpc_modules` for all providers, `go run build/main.go github` for
     one, or `go run build/main.go aws,google` for a comma-separated subset.
     The last example writes `terraformer-aws-google`. Both builders select
     commands at compile time and leave the source unchanged.
+
+The release profile omits optional Google Cloud Storage gRPC DirectPath
+registrations. It retains HTTP bucket operations and Terraform plugin RPCs.
+For the smallest build when you don't need bucket output or recovery,
+use `tfm_local` with a selected provider.
 
 For a local-state-only GitHub build, run
 `go build -tags=tfm_local,tfm_select,tfm_github -o terraformer-github .`.
@@ -319,7 +324,7 @@ Links to download Terraform provider plugins:
     * Heroku provider >2.2.1 - [here](https://releases.hashicorp.com/terraform-provider-heroku/)
     * LaunchDarkly provider >=2.28.0 - [here](https://releases.hashicorp.com/terraform-provider-launchdarkly/)
     * Linode provider >1.8.0 - [here](https://releases.hashicorp.com/terraform-provider-linode/)
-    * OpenStack provider >1.21.1 - [here](https://releases.hashicorp.com/terraform-provider-openstack/)
+    * [OpenStack](docs/openstack.md): [3.x](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest) for Cinder v3; pin [1.54.1](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/1.54.1) for legacy v1/v2 volumes.
     * TencentCloud provider >1.50.0 - [here](https://releases.hashicorp.com/terraform-provider-tencentcloud/)
     * Vultr provider >=2.16.0 - [Vultr Terraform provider releases](https://github.com/vultr/terraform-provider-vultr/releases)
     * Yandex provider >0.42.0 - [here](https://releases.hashicorp.com/terraform-provider-yandex/)
@@ -343,8 +348,8 @@ Links to download Terraform provider plugins:
     * Mackerel provider > 0.0.6 - [here](https://github.com/mackerelio-labs/terraform-provider-mackerel)
     * Pagerduty >=1.9 - [here](https://releases.hashicorp.com/terraform-provider-pagerduty/)
     * Opsgenie >= 0.6.0 [here](https://releases.hashicorp.com/terraform-provider-opsgenie/)
-    * Honeycomb.io >= 0.10.0 - [here](https://github.com/honeycombio/terraform-provider-honeycombio/releases)
-    * Opal >= 0.0.2 - [here](https://github.com/opalsecurity/terraform-provider-opal/releases)
+    * [Honeycomb.io >= 0.44.0, < 1.0.0 for flexible boards](docs/honeycombio.md)
+    * [Opal 2.0.2 for full support](docs/opal.md)
 * Community
     * Keycloak provider >=1.19.0 - [here](https://github.com/mrparkers/terraform-provider-keycloak/)
     * [Logz.io >= 1.19.0](docs/logz.md)

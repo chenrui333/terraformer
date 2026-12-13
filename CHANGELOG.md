@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+**Planned version: v0.14.0.** This is a breaking upgrade from v0.13.20.
+Back up your state, configuration, plans and remote object generations.
+Use a fresh output directory and bucket prefix for the first import. Do not
+edit a saved plan's version to force a migration.
+
+### Highlights
+
+* Import and replay now validate resource identities, provider sources and
+  generated Terraform configuration before replacing output. Recovery can
+  restore interrupted local and GCS batches.
+* Smaller binaries keep GCS support. The all-in-one binary still includes
+  all 44 supported provider commands. See [installation](README.md#installation)
+  for individual providers, custom subsets and local-state-only builds.
+* Faster resource matching, schema conversion and large HCL generation.
+  Terraformer no longer replaces identical, verified local output on replay.
+
 ### Breaking changes and migration
 
 * Remove the `metal` and `alicloud` commands, their SDKs and their standalone
@@ -26,9 +42,26 @@
 * GCS bucket IAM imports now use individual members. Do not manage the same
   grant through both an authoritative policy or binding and a member. Back up
   state and reconcile ownership before applying. See [Google Cloud](docs/gcp.md).
+* Azure `database` no longer discovers retired MariaDB, MySQL Single Server
+  or PostgreSQL Single Server resources. Azure SQL remains. Flexible Server
+  uses different resource IDs; do not rename Single Server state.
+* Use [Logz.io](docs/logz.md) 1.19.0 or newer for `logzio_alert_v2` and
+  [Honeycomb](docs/honeycombio.md) 0.44.0 or newer in the 0.x line for
+  `honeycombio_flexible_board`. Regenerate `alerts` and `board` plans;
+  classic boards cannot be converted by renaming state.
+* [OpenStack](docs/openstack.md) now selects the volume type by Cinder API
+  version. Use a separate configuration for legacy endpoints. For [Opal](docs/opal.md)
+  pin 2.0.2 for all five types; 3.x does not recover required owner membership.
+* [Helm](docs/helm.md) reads release metadata directly. Configure SQL storage
+  explicitly; failed or corrupt reads stop the import instead of falling back
+  to stale revisions. [Opsgenie](docs/opsgenie.md) remains available for
+  migration. Set the correct regional endpoint before discovery.
+* Keep credentials in the environment. Older plan files may contain plaintext
+  tokens or passwords: rotate exposed credentials and securely retire obsolete
+  copies. Keep new plans and state private too; resource data and filters can
+  still contain secrets. See [plan configuration](README.md#planning) for replay settings.
 * Go callers of the Okta adapter should use `Client()` with the v9 SDK instead
   of the v6 client or `ClientV6()`. This does not change CLI credentials.
-
 * `--report` now requires a **new** filename per command. This protects both
   earlier reports and unrelated files accidentally selected as the destination.
   Reports are created with mode `0600`. Go callers of `cmd.Execute()` no longer
@@ -37,9 +70,17 @@
 
 ### Import safety
 
-Use a separate output directory and bucket prefix per account and scope.
-Back up existing state and regenerate into a **new directory** for the first
-run. Terraformer will not assume ownership of files created by old versions.
+Use separate destinations for different accounts, regions and projects.
+If you used an earlier development build, do not reuse or edit its ownership
+manifest. GitHub, GitLab, Google (including beta), PAN-OS, Yandex, OpenStack,
+Tencent Cloud, Keycloak and Opsgenie now include the selected target in
+ownership checks. Even an unchanged target needs a new `--path-output` and,
+for remote state, a fresh prefix. Compare the regenerated inventory against
+your backup before switching over.
+Terraformer will not assume ownership of files created by old versions. If
+a service returns fewer resources than before, verify permissions, pagination
+and filters. For intentional removals, import to a new destination, compare
+the inventories and reconcile state deliberately.
 Keep `.terraformer-manifest.json` with generated files. A missing manifest
 does not authorize replacing existing remote state.
 
@@ -58,10 +99,25 @@ original path spellings. Recovery cleans up committed journals without
 reverting live output. If a file or object has changed, reconcile it with
 your backup rather than deleting the journal to force a retry.
 
+GCS uses the same normalized prefix as Terraform's backend. Check existing
+objects before switching from absolute or noncanonical paths; older objects
+are not moved automatically. An upload timeout can leave the outcome unknown.
+If recovery cannot establish which generation belongs to the attempt, keep
+the journal and backups, stop writers, and inspect object generation history
+and audit logs. Reconcile local and remote state manually. An absent object
+or a retry alone is not proof that an earlier upload cannot complete.
+
+Direct imports retain verified provider-private data and resource identity in
+state, not in HCL or editable plans. Prefer direct import when those fields
+are required. OpenTofu 1.11.14 omits Terraform identity fields in `state pull`
+output; do not use that export to replace identity-bearing Terraform state.
+
 Plan export uses a separate `plan.json.lock` directory. After an interruption,
 confirm no exporter is running and back up the plan before removing that empty
 lock directory. Run `terraform validate` and review `terraform plan` in the
 regenerated workspace before applying anything.
+
+[Compare changes since v0.13.20](https://github.com/chenrui333/terraformer/compare/v0.13.20...main)
 
 ## 0.13.20 — 2026-12-12
 
