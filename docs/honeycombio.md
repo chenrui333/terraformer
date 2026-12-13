@@ -7,11 +7,26 @@ export HONEYCOMB_API_KEY=MYAPIKEY
 ./terraformer import honeycombio --resources=board,trigger
 ```
 
+For `board`, install `honeycombio/honeycombio` **>= 0.44.0, < 1.0.0** so
+refresh includes preset filters. Terraformer imports flexible boards by board
+ID. It skips classic boards, unknown panel types, incomplete panel identities
+and boards with queries outside the selected datasets. The provider removed
+`honeycombio_board` in 0.43.0. Regenerate old plans; do not rename classic
+state to `honeycombio_flexible_board` or manage a board under both types.
+
+Use `--filter=board=BOARD_ID` to select a board. Select `query`,
+`query_annotation` and `slo` separately if you also want their resources.
+Flexible board panels reference saved queries by ID, not by dataset name.
+To connect a dataset-scoped query to its dataset, import `board,query,dataset`
+together with connections enabled.
+
 #### List of supported Honeycomb resources
 
 * `board`
-  * `honeycombio_board`
+  * `honeycombio_flexible_board`
+* `query`
   * `honeycombio_query`
+* `query_annotation`
   * `honeycombio_query_annotation`
 * `derived_column`
   * `honeycombio_derived_column`

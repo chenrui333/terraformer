@@ -13,6 +13,14 @@ type BoardGenerator struct {
 }
 
 func (g *BoardGenerator) InitResources() error {
+	// Cleanup matches the unprefixed Terraform type, not the CLI selector.
+	for i := range g.Filter {
+		switch g.Filter[i].ServiceName {
+		case "board", "honeycombio_board", "honeycombio_flexible_board":
+			g.Filter[i].ServiceName = "flexible_board"
+		}
+	}
+
 	client, err := g.newClient()
 	if err != nil {
 		return fmt.Errorf("unable to initialize Honeycomb client: %w", err)
@@ -23,29 +31,57 @@ func (g *BoardGenerator) InitResources() error {
 		return fmt.Errorf("unable to list Honeycomb boards: %w", err)
 	}
 
-	for _, board := range boards {
-		// all of a board's queries must be in our list of target datasets or we don't import it
-		onlyValidDatasets := true
-		for _, query := range boardQueryPanels(board) {
-			dataset := boardQueryDataset(query)
-			if _, exists := g.datasets[dataset]; !exists {
-				onlyValidDatasets = false
-				break
-			}
+	for i := range boards {
+		board := &boards[i]
+		if !g.importableBoard(board) {
+			continue
 		}
+		g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+			board.ID,
+			board.ID,
+			"honeycombio_flexible_board",
+			"honeycombio",
+			[]string{`^panel\.[0-9]+\.text_panel\.0\.content$`},
+		))
+	}
+	return nil
+}
 
-		if onlyValidDatasets {
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				board.ID,
-				board.ID,
-				"honeycombio_board",
-				"honeycombio",
-				[]string{},
-			))
+func (g *BoardGenerator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
+	return nil
+}
+
+// The flexible-board reader accepts any board ID. Never claim a classic
+// board or partially import a board whose panels cannot be reconstructed.
+func (g *BoardGenerator) importableBoard(board *hnyclient.Board) bool {
+	if board.BoardType != hnyclient.BoardTypeFlexible || board.ID == "" || board.Name == "" {
+		return false
+	}
+	for i := range board.Panels {
+		panel := &board.Panels[i]
+		switch panel.PanelType {
+		case hnyclient.BoardPanelTypeQuery:
+			query := panel.QueryPanel
+			if query == nil || query.QueryID == "" || query.QueryAnnotationID == "" {
+				return false
+			}
+			if _, exists := g.datasets[boardQueryDataset(*query)]; !exists {
+				return false
+			}
+		case hnyclient.BoardPanelTypeSLO:
+			if panel.SLOPanel == nil || panel.SLOPanel.SLOID == "" {
+				return false
+			}
+		case hnyclient.BoardPanelTypeText:
+			if panel.TextPanel == nil {
+				return false
+			}
+		default:
+			return false
 		}
 	}
-
-	return nil
+	return true
 }
 
 func boardQueryPanels(board hnyclient.Board) []hnyclient.BoardQueryPanel {
