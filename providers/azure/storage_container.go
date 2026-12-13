@@ -4,6 +4,7 @@ package azure
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -33,8 +34,16 @@ func (g *StorageContainerGenerator) ParseFilters(raw []string) error {
 		return err
 	}
 	for i := range g.Filter {
-		if g.Filter[i].ServiceName == "azurerm_storage_container" {
-			g.Filter[i].ServiceName = "storage_container"
+		f := &g.Filter[i]
+		if f.ServiceName == "azurerm_storage_container" {
+			f.ServiceName = "storage_container"
+		}
+		if f.ServiceName == "storage_container" && f.FieldPath == "id" {
+			for _, id := range f.AcceptableValues {
+				if !strings.HasPrefix(id, "/subscriptions/") || !strings.Contains(id, "/blobServices/default/containers/") {
+					return fmt.Errorf("storage_container filters require a full ARM container ID instead of a URL; regenerate the plan in a new directory")
+				}
+			}
 		}
 	}
 	return nil

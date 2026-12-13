@@ -155,6 +155,15 @@ func TestStorageExplicitRoot(t *testing.T) {
 	}
 }
 
+func TestStorageContainerRejectsLegacyFilter(t *testing.T) {
+	service := testStorageProvider(t, "storage_container", blobTransport{}).Service
+	for _, filter := range []string{"azurerm_storage_container='" + testBlobEndpoint + "private-name'", "storage_container=" + testAccountID} {
+		if err := service.ParseFilters([]string{filter}); err == nil || !strings.Contains(err.Error(), "ARM container ID") || strings.Contains(err.Error(), "private-name") {
+			t.Errorf("expected redacted migration guidance, got %v", err)
+		}
+	}
+}
+
 func TestStoragePrefixedExactIDs(t *testing.T) {
 	t.Setenv("ARM_STORAGE_USE_AZUREAD", "true")
 	for _, tc := range []struct{ selector, filterID, wantID string }{
