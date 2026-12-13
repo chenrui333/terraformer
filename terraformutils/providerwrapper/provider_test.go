@@ -58,6 +58,9 @@ func TestRefreshRequiresResourceSchema(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := ProviderWrapper{schema: &tc.schema}
+			if _, err := p.GetReadOnlyAttributes(map[string]struct{}{"example": {}}); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("read-only schema error = %v, want %q", err, tc.want)
+			}
 			got, err := p.Refresh(&tfcompat.InstanceInfo{Type: "example"}, &tfcompat.InstanceState{ID: "id"})
 			if got != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Refresh() = %v, %v, want no state and %q", got, err, tc.want)

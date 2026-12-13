@@ -227,7 +227,7 @@ jobs:
       if: runner.os == 'Linux'
       shell: bash
       run: |
-        go test ./terraformutils ./providers/aws -run '^$' -bench . -benchmem \
+        go test ./terraformutils ./providers/aws ./cmd -run '^$' -bench . -benchmem \
           -benchtime=250ms -count=5 -cpu=2 | tee "$RUNNER_TEMP/benchmarks.txt"
         {
           printf '### Fixture benchmarks (%s, %s)\n\n```\n' "$(go version)" "$GITHUB_SHA"

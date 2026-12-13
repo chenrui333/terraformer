@@ -79,10 +79,6 @@ func (s *AwsFacade) PostConvertHook() error {
 	return s.service.PostConvertHook()
 }
 
-func (s *AwsFacade) PopulateIgnoreKeys(providerWrapper *providerwrapper.ProviderWrapper) {
-	s.service.PopulateIgnoreKeys(providerWrapper)
-}
-
 func (s *AwsFacade) ConfigureImportProvider(providerWrapper *providerwrapper.ProviderWrapper) error {
 	if configurer, ok := s.service.(interface {
 		ConfigureImportProvider(*providerwrapper.ProviderWrapper) error

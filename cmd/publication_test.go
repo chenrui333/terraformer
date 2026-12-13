@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -36,6 +37,35 @@ func savedFile(t *testing.T, path string) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+func BenchmarkReplayPublication(b *testing.B) {
+	provider := &outputTestProvider{testProvider{name: "sample"}}
+	dir := b.TempDir()
+	rows := make([]terraformutils.Resource, 100)
+	for i := range rows {
+		id := strconv.Itoa(i)
+		rows[i] = replayResource(id, "item_"+id, "sample_record")
+	}
+	plan := &ImportPlan{
+		Provider:         "sample",
+		Options:          ImportOptions{Resources: []string{"svc"}, PathPattern: DefaultPathPattern, PathOutput: dir, State: "local", Output: "hcl"},
+		ImportedResource: map[string][]terraformutils.Resource{"svc": rows},
+	}
+	if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
+		b.Fatal(err)
+	}
+	path := filepath.Join(dir, "plan.json")
+	b.ReportAllocs()
+	for b.Loop() {
+		loaded, err := LoadPlanfile(path)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if err := ImportFromPlan(provider, loaded); err != nil {
+			b.Fatal(err)
+		}
+	}
 }
 
 func TestReplayRefusesEmptyReplacement(t *testing.T) {

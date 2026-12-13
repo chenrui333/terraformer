@@ -2,7 +2,6 @@ package gcp
 
 import (
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 )
 
 type GCPFacade struct { //nolint
@@ -68,8 +67,4 @@ func (s *GCPFacade) PostConvertHook() error {
 		s.service.SetResources(s.applyCustomProviderType(s.service.GetResources(), s.service.GetProviderName()))
 	}
 	return s.service.PostConvertHook()
-}
-
-func (s *GCPFacade) PopulateIgnoreKeys(providerWrapper *providerwrapper.ProviderWrapper) {
-	s.service.PopulateIgnoreKeys(providerWrapper)
 }

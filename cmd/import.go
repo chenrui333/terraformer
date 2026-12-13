@@ -396,8 +396,11 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 		}
 	}
 
-	provider.GetService().PopulateIgnoreKeys(providerWrapper)
-	provider.GetService().InitialCleanup()
+	selected := provider.GetService()
+	selected.InitialCleanup()
+	if err := terraformutils.PopulateIgnoreKeys(selected.GetResources(), providerWrapper); err != nil {
+		return fmt.Errorf("read %s schema: %w", service, err)
+	}
 	log.Println(provider.GetName() + " done importing " + service)
 
 	return nil

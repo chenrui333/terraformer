@@ -337,15 +337,6 @@ func refreshOne(r *Resource, provider *providerwrapper.ProviderWrapper, panicked
 	}
 }
 
-func IgnoreKeys(resourcesTypes []string, p *providerwrapper.ProviderWrapper) map[string][]string {
-	readOnlyAttributes, err := p.GetReadOnlyAttributes(resourcesTypes)
-	if err != nil {
-		log.Println("plugin error 2:", err)
-		return map[string][]string{}
-	}
-	return readOnlyAttributes
-}
-
 func ParseFilterValues(value string) ([]string, error) {
 	var values []string
 
