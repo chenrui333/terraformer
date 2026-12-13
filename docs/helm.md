@@ -26,8 +26,12 @@ credentials into generated configuration; use the current kubeconfig context,
 `HELM_*` environment variables, or provider configuration supported by the
 HashiCorp `helm` provider.
 
-Release discovery uses Helm SDK action APIs and broad imports search all
-namespaces that the current Kubernetes credentials can list. To import a
+Release discovery reads Helm storage metadata without initializing chart,
+registry or plugin actions. The default Secret driver and the ConfigMap driver
+page through all accessible namespaces. `HELM_DRIVER=sql` reads the existing
+PostgreSQL `releases_v1` table without running schema migrations. An unreadable
+release record stops the import rather than silently selecting an older revision.
+To import a
 specific release or avoid broad namespace listing, use the provider-compatible
 `namespace/name` import ID:
 
