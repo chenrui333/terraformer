@@ -12,9 +12,18 @@ Example:
 Set `GITHUB_TOKEN` in the environment. For GitHub App authentication instead,
 set `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID` and `GITHUB_APP_PEM_FILE`.
 The last variable takes the PEM contents, not a file path.
-`plan github` rejects `--token` because command arguments are saved in
-`plan.json`. If you used that flag for a previous plan, rotate the token and
-securely remove the old plan and its copies before regenerating it.
+
+For GitHub Enterprise, set `GITHUB_BASE_URL` to the trusted HTTPS endpoint
+before discovery and replay. An explicit `--base-url` overrides it during
+discovery. For example, `https://git.example.org` and
+`https://git.example.org/api/v3/` select the same server. App token exchange,
+discovery, refresh and the generated provider use that same REST endpoint.
+Replay rejects a different host or path, including switching between a private
+server and GitHub.com. Authentication values are not written to `provider.tf`.
+
+`plan github` rejects `--token`. If you used that flag for a previous plan,
+rotate the token and securely remove the old plan and its copies before
+regenerating it.
 
 Specify at least one organization with `--owner`. For multiple owners, keep
 `{provider}` in `--path-pattern`: it expands to `github/<owner>`. Terraformer

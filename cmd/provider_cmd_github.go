@@ -6,6 +6,7 @@ package cmd
 import (
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -28,9 +29,12 @@ func newCmdGithubImporter(options ImportOptions) *cobra.Command {
 		Short: "Import current state to Terraform configuration from GitHub",
 		Long:  "Import current state to Terraform configuration from GitHub",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			// Import arguments are serialized verbatim into plan.json.
 			if options.Plan && token != "" {
 				return fmt.Errorf("github: --token cannot be saved in a plan; use GITHUB_TOKEN instead")
+			}
+			endpoint := baseURL
+			if endpoint == "" {
+				endpoint = os.Getenv("GITHUB_BASE_URL")
 			}
 			scopes, err := githubImportScopes(options, owner)
 			if err != nil {
@@ -39,7 +43,7 @@ func newCmdGithubImporter(options ImportOptions) *cobra.Command {
 			for i, organization := range owner {
 				provider := newGitHubProvider()
 				log.Println(provider.GetName() + " importing organization " + organization)
-				err := Import(provider, scopes[i], []string{organization, token, baseURL})
+				err := Import(provider, scopes[i], []string{organization, token, endpoint})
 				if err != nil {
 					return err
 				}

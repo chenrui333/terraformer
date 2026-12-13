@@ -5,7 +5,7 @@ package github
 import (
 	"context"
 	"errors"
-	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -23,77 +23,81 @@ type GithubService struct { //nolint
 }
 
 func (g *GithubService) createClient() (*github.Client, error) {
-	if g.GetArgs()["base_url"].(string) == githubDefaultURL {
-		return g.createRegularClient()
-	}
-	return g.createEnterpriseClient()
-}
-
-func (g *GithubService) createRegularClient() (*github.Client, error) {
-	ctx := context.Background()
-	if g.Args["app_id"].(int64) != 0 && g.Args["installation_id"].(int64) != 0 && g.Args["pem"].(string) != "" {
-		itr, err := ghinstallation.New(http.DefaultTransport, g.Args["app_id"].(int64), g.Args["installation_id"].(int64), []byte(g.Args["pem"].(string)))
-		if err != nil {
-			return nil, err
-		}
-		return github.NewClient(github.WithHTTPClient(&http.Client{Transport: itr}))
-	}
-	ts := oauth2.StaticTokenSource(
-		&oauth2.Token{AccessToken: g.Args["token"].(string)},
-	)
-	tc := oauth2.NewClient(ctx, ts)
-	return github.NewClient(github.WithHTTPClient(tc))
-}
-
-func (g *GithubService) createEnterpriseClient() (*github.Client, error) {
-	ctx := context.Background()
 	baseURL, err := normalizeGithubBaseURL(g.GetArgs()["base_url"].(string))
 	if err != nil {
 		return nil, err
 	}
+	var client *http.Client
 	if g.Args["app_id"].(int64) != 0 && g.Args["installation_id"].(int64) != 0 && g.Args["pem"].(string) != "" {
 		itr, err := ghinstallation.New(http.DefaultTransport, g.Args["app_id"].(int64), g.Args["installation_id"].(int64), []byte(g.Args["pem"].(string)))
 		if err != nil {
 			return nil, err
 		}
-		return github.NewClient(
-			github.WithEnterpriseURLs(baseURL, baseURL),
-			github.WithHTTPClient(&http.Client{Transport: itr}),
-		)
+		// The installation token exchange has its own URL independent of
+		// go-github's REST client. Both must target the same API prefix.
+		itr.BaseURL = baseURL
+		client = &http.Client{Transport: itr}
+	} else {
+		ts := oauth2.StaticTokenSource(&oauth2.Token{AccessToken: g.Args["token"].(string)})
+		client = oauth2.NewClient(context.Background(), ts)
 	}
-	ts := oauth2.StaticTokenSource(
-		&oauth2.Token{AccessToken: g.Args["token"].(string)},
-	)
-	tc := oauth2.NewClient(ctx, ts)
-	return github.NewClient(
-		github.WithEnterpriseURLs(baseURL, baseURL),
-		github.WithHTTPClient(tc),
-	)
+	if baseURL == githubDefaultURL {
+		return github.NewClient(github.WithHTTPClient(client))
+	}
+	return github.NewClient(github.WithHTTPClient(client), github.WithURLs(&baseURL, &baseURL))
 }
 
+// Mirror integrations/github v6.13.0's getBaseURL and REST path selection:
+// GHES uses api/v3 under the deployment prefix; hosted APIs use the root.
 func normalizeGithubBaseURL(baseURL string) (string, error) {
-	baseURL = strings.TrimSpace(baseURL)
-	parsed, err := url.Parse(baseURL)
+	if baseURL == "" {
+		return githubDefaultURL, nil
+	}
+	parsed, err := url.Parse(strings.TrimSpace(baseURL))
 	if err != nil {
-		return "", fmt.Errorf("github: invalid base_url %q: %w", baseURL, err)
+		return "", errors.New("github: invalid base_url")
 	}
 	if parsed.User != nil {
 		return "", errors.New("github: invalid base_url: credentials are not allowed")
 	}
-	if parsed.RawQuery != "" {
+	if parsed.RawQuery != "" || parsed.ForceQuery {
 		return "", errors.New("github: invalid base_url: query parameters are not allowed")
 	}
 	if parsed.Fragment != "" {
 		return "", errors.New("github: invalid base_url: fragments are not allowed")
 	}
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return "", fmt.Errorf("github: invalid base_url %q: scheme must be http or https", baseURL)
+		return "", errors.New("github: invalid base_url: scheme must be http or https")
 	}
-	if parsed.Host == "" {
-		return "", fmt.Errorf("github: invalid base_url %q: host is required", baseURL)
+	if parsed.Hostname() == "" {
+		return "", errors.New("github: invalid base_url: host is required")
 	}
-	if !strings.HasSuffix(parsed.Path, "/") {
-		parsed.Path += "/"
+	if parsed.Scheme == "http" && !net.ParseIP(parsed.Hostname()).IsLoopback() {
+		return "", errors.New("github: base_url must use HTTPS outside loopback")
+	}
+	if parsed.RawPath != "" {
+		return "", errors.New("github: use a canonical API path in base_url")
+	}
+	parsed.Host = strings.ToLower(parsed.Host)
+	parsed = parsed.JoinPath("/")
+	switch {
+	case parsed.Host == "github.com":
+		parsed.Host = "api.github.com"
+	case parsed.Host == "api.github.com":
+	case strings.HasSuffix(parsed.Host, ".ghe.com"):
+		tenant := strings.TrimPrefix(strings.TrimSuffix(parsed.Host, ".ghe.com"), "api.")
+		if tenant == "" || strings.Contains(tenant, ".") {
+			return "", errors.New("github: expected a single tenant in the hosted API base_url")
+		}
+		parsed.Host = "api." + tenant + ".ghe.com"
+	default:
+		if !strings.HasSuffix(parsed.Path, "/api/v3/") {
+			parsed = parsed.JoinPath("api/v3/")
+		}
+		return parsed.String(), nil
+	}
+	if parsed.Path != "/" {
+		return "", errors.New("github: hosted API base_url must not contain a path")
 	}
 	return parsed.String(), nil
 }

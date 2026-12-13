@@ -191,7 +191,6 @@ func TestPlanReplayCredentialDestinations(t *testing.T) {
 		want     []string
 	}{
 		{"datadog", []string{"legacy", "legacy", "edited", "true"}, []string{"", "", "", "true"}},
-		{"github", []string{"owner", "legacy", "https://edited.invalid"}, []string{"owner"}},
 		{"opsgenie", []string{"legacy", "api.eu.opsgenie.com"}, []string{"", "api.eu.opsgenie.com"}},
 		{"opsgenie", []string{"legacy"}, []string{""}},
 		{"gitlab", []string{"group", "legacy", "edited"}, []string{"group"}},

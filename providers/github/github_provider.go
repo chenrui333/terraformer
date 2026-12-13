@@ -31,7 +31,8 @@ func (p GithubProvider) GetProviderData(_ ...string) map[string]interface{} {
 	return map[string]interface{}{
 		"provider": map[string]interface{}{
 			"github": map[string]interface{}{
-				"owner": p.owner,
+				"owner":    p.owner,
+				"base_url": p.baseURL,
 			},
 		},
 	}
@@ -40,12 +41,13 @@ func (p GithubProvider) GetProviderData(_ ...string) map[string]interface{} {
 func (p *GithubProvider) GetConfig() cty.Value {
 	if p.appID != 0 && p.installationID != 0 && p.pem != "" {
 		return cty.ObjectVal(map[string]cty.Value{
-			"owner": cty.StringVal(p.owner),
+			"owner":    cty.StringVal(p.owner),
+			"base_url": cty.StringVal(p.baseURL),
 			"app_auth": cty.ListVal(
 				[]cty.Value{
 					cty.ObjectVal(map[string]cty.Value{
-						"id":              cty.NumberIntVal(p.appID),
-						"installation_id": cty.NumberIntVal(p.installationID),
+						"id":              cty.StringVal(strconv.FormatInt(p.appID, 10)),
+						"installation_id": cty.StringVal(strconv.FormatInt(p.installationID, 10)),
 						"pem_file":        cty.StringVal(p.pem),
 					}),
 				},
@@ -59,22 +61,40 @@ func (p *GithubProvider) GetConfig() cty.Value {
 	})
 }
 
-// Init GithubProvider with owner
-func (p *GithubProvider) Init(args []string) error {
-	p.owner = ""
-	p.token = ""
-	p.baseURL = githubDefaultURL
-	p.appID = 0
-	p.installationID = 0
-	p.pem = ""
+func githubTarget(args []string) (string, error) {
+	if len(args) == 0 || args[0] == "" {
+		return "", errors.New("github: owner is required")
+	}
+	if len(args) < 3 {
+		return githubDefaultURL, nil
+	}
+	return normalizeGithubBaseURL(args[2])
+}
 
-	if len(args) < 1 || args[0] == "" {
-		return errors.New("github: owner is required")
+// InitPlan renders only public settings. Never route ambient credentials to an
+// endpoint supplied by an editable plan, even in the generated provider block.
+func (p *GithubProvider) InitPlan(args []string) error {
+	*p = GithubProvider{baseURL: githubDefaultURL}
+	saved, err := githubTarget(args)
+	if err != nil {
+		return err
+	}
+	trusted, err := normalizeGithubBaseURL(os.Getenv("GITHUB_BASE_URL"))
+	if err != nil || saved != trusted {
+		return errors.New("github: set GITHUB_BASE_URL to the trusted discovery endpoint before replay")
+	}
+	p.owner, p.baseURL = args[0], trusted
+	return nil
+}
+
+func (p *GithubProvider) Init(args []string) error {
+	*p = GithubProvider{baseURL: githubDefaultURL}
+	baseURL, err := githubTarget(args)
+	if err != nil {
+		return err
 	}
 
-	owner := args[0]
 	token := ""
-	baseURL := githubDefaultURL
 	var appID int64
 	var installationID int64
 	pem := ""
@@ -104,10 +124,7 @@ func (p *GithubProvider) Init(args []string) error {
 			return errors.New("token requirement")
 		}
 	}
-	if len(args) > 2 && args[2] != "" {
-		baseURL = args[2]
-	}
-	p.owner = owner
+	p.owner = args[0]
 	p.token = token
 	p.baseURL = baseURL
 	p.appID = appID

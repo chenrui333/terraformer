@@ -131,8 +131,8 @@ func initSavedProvider(provider terraformutils.ProviderGenerator, args []string)
 		if len(public) > 2 {
 			public[2] = ""
 		}
-	case "github", "gitlab":
-		// Rendering needs the owner/group, not the discovery API endpoint.
+	case "gitlab":
+		// Rendering needs the group, not the discovery API endpoint.
 		if len(public) > 1 {
 			public = public[:1]
 		}
