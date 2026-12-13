@@ -38,11 +38,24 @@ Keep `.terraformer-manifest.json` with generated files. A missing manifest
 does not authorize replacing existing remote state.
 
 Imports stage output before publication. Use a filesystem that supports hard
-links. If `.terraformer-publish` remains, stop concurrent writers and preserve
-the entire directory, including `old/` and `new/`. Compare local and remote
-state versions before restoring a consistent generation from backup. Do not
-delete the journal just to make a retry succeed. Review `terraform validate`
-and `terraform plan` in the regenerated workspace before applying anything.
+links and file locking. Keep `.terraformer-publish.lock` in place. If a
+`.terraformer-publish` journal remains, stop writers and back up every
+affected directory, including hidden files, and remote state. From the
+original working directory, pass **all** original module paths, for example:
+
+```sh
+terraformer recover generated/aws/vpc generated/aws/subnet
+```
+
+For bucket state, include `--bucket gs://YOUR_BUCKET` and preserve the
+original path spellings. Recovery cleans up committed journals without
+reverting live output. If a file or object has changed, reconcile it with
+your backup rather than deleting the journal to force a retry.
+
+Plan export uses a separate `plan.json.lock` directory. After an interruption,
+confirm no exporter is running and back up the plan before removing that empty
+lock directory. Run `terraform validate` and review `terraform plan` in the
+regenerated workspace before applying anything.
 
 ## 0.13.20 — 2026-12-12
 
