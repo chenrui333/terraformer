@@ -42,45 +42,31 @@ func OutputHclFiles(resources []terraformutils.Resource, provider terraformutils
 		return err
 	}
 
-	// create outputs files
-	outputs := map[string]interface{}{}
+	// Merged imports prepare outputs before flattening the service groups.
+	if serviceName != "" {
+		SetResourceOutputs(resources, serviceName, provider.GetResourceConnections())
+	}
 	outputsByResource := map[string]map[string]interface{}{}
-
-	for i, r := range resources {
-		outputState := map[string]*tfcompat.OutputState{}
-		if idKey, ok := resourceOutputIDKey(r); ok {
-			outputsByResource[r.InstanceInfo.Type+"_"+r.ResourceName+"_"+idKey] = map[string]interface{}{
-				"value": "${" + r.InstanceInfo.Type + "." + r.ResourceName + "." + idKey + "}",
+	var connections map[string]map[string][]string
+	for i := range resources {
+		r := &resources[i]
+		if r.Outputs == nil {
+			// Standalone callers may only have resource types, not the original groups.
+			if connections == nil {
+				connections = provider.GetResourceConnections()
 			}
-			outputState[r.InstanceInfo.Type+"_"+r.ResourceName+"_"+idKey] = &tfcompat.OutputState{
-				Type:  "string",
-				Value: r.InstanceState.Attributes[idKey],
+			SetResourceOutputs(resources[i:i+1], r.ServiceName(), connections)
+		}
+		prefix := r.InstanceInfo.Type + "_" + r.ResourceName + "_"
+		for name := range r.Outputs {
+			key := strings.TrimPrefix(name, prefix)
+			outputsByResource[name] = map[string]interface{}{
+				"value": "${" + r.InstanceInfo.Type + "." + r.ResourceName + "." + key + "}",
 			}
 		}
-		for _, v := range provider.GetResourceConnections() {
-			for k, ids := range v {
-				if (serviceName != "" && k == serviceName) || (serviceName == "" && k == r.ServiceName()) {
-					if _, exist := r.InstanceState.Attributes[ids[1]]; exist {
-						key := ids[1]
-						if ids[1] == "self_link" || ids[1] == "id" {
-							key = r.GetIDKey()
-						}
-						linkKey := r.InstanceInfo.Type + "_" + r.ResourceName + "_" + key
-						outputsByResource[linkKey] = map[string]interface{}{
-							"value": "${" + r.InstanceInfo.Type + "." + r.ResourceName + "." + key + "}",
-						}
-						outputState[linkKey] = &tfcompat.OutputState{
-							Type:  "string",
-							Value: r.InstanceState.Attributes[ids[1]],
-						}
-					}
-				}
-			}
-		}
-		resources[i].Outputs = outputState
 	}
 	if len(outputsByResource) > 0 {
-		outputs["output"] = outputsByResource
+		outputs := map[string]interface{}{"output": outputsByResource}
 		outputsFile, err := terraformutils.Print(outputs, map[string]struct{}{}, output, sort)
 		if err != nil {
 			return err
@@ -140,11 +126,41 @@ func printFile(v []terraformutils.Resource, fileName, path, output string, sort 
 	return nil
 }
 
-func resourceOutputIDKey(resource terraformutils.Resource) (string, bool) {
-	if resource.InstanceInfo.Type == "kubernetes_manifest" {
-		return "", false
+// SetResourceOutputs resolves the same target attributes as ConnectServices.
+// Only attributes present in refreshed state can be referenced by the configuration.
+func SetResourceOutputs(resources []terraformutils.Resource, service string, connections map[string]map[string][]string) {
+	keys := map[string]struct{}{}
+	for _, targets := range connections {
+		pairs := targets[service]
+		if len(pairs)%2 != 0 {
+			continue
+		}
+		for i := 1; i < len(pairs); i += 2 {
+			// The default ID output below already resolves both through GetIDKey.
+			if pairs[i] != "id" && pairs[i] != "self_link" {
+				keys[pairs[i]] = struct{}{}
+			}
+		}
 	}
-	return resource.GetIDKey(), true
+	for i := range resources {
+		r := &resources[i]
+		r.Outputs = make(map[string]*tfcompat.OutputState)
+		if r.InstanceInfo.Type == "kubernetes_manifest" {
+			continue
+		}
+		add := func(key string) {
+			value, ok := r.InstanceState.Attributes[key]
+			if !ok {
+				return
+			}
+			name := r.InstanceInfo.Type + "_" + r.ResourceName + "_" + key
+			r.Outputs[name] = &tfcompat.OutputState{Type: "string", Value: value}
+		}
+		add(r.GetIDKey())
+		for key := range keys {
+			add(key)
+		}
+	}
 }
 
 func PrintFile(path string, data []byte) error {

@@ -55,6 +55,17 @@ func TestBucketPrefix(t *testing.T) {
 	}
 }
 
+func TestBucketBackendLabel(t *testing.T) {
+	bucket := BucketState{Name: "gs://my-bucket"}
+	body, err := terraformutils.Print(bucket.BucketGetTfData("generated/network/"), nil, "hcl", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), `backend "gcs" {`) {
+		t.Fatalf("missing GCS backend label:\n%s", body)
+	}
+}
+
 func TestBucketGetTfData(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -80,11 +91,11 @@ func TestBucketGetTfData(t *testing.T) {
 			if !ok {
 				t.Fatal("missing terraform key")
 			}
-			backends, ok := terraform["backend"].([]map[string]interface{})
+			backends, ok := terraform["backend"].(map[string]interface{})
 			if !ok || len(backends) != 1 {
 				t.Fatal("missing or invalid backend key")
 			}
-			gcs, ok := backends[0]["gcs"].(map[string]interface{})
+			gcs, ok := backends["gcs"].(map[string]interface{})
 			if !ok {
 				t.Fatal("missing gcs key")
 			}
@@ -118,6 +129,31 @@ func TestPrintFileReturnsWriteError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing", "provider.tf")
 	if err := PrintFile(path, []byte("terraform {}")); err == nil {
 		t.Fatal("PrintFile() error = nil, want write error")
+	}
+}
+
+func TestOutputHclFilesResolvesConnectionTargets(t *testing.T) {
+	path := t.TempDir()
+	resource := terraformutils.NewResource("internal", "parent", "example_parent", "example",
+		map[string]string{"id": "short", "self_link": "full", "name": "network"}, nil, nil)
+	resource.Item = map[string]interface{}{}
+	resources := []terraformutils.Resource{resource}
+	provider := &testProvider{name: "example", connections: map[string]map[string][]string{
+		"child": {"parents": {"parent_id", "id", "parent_name", "name"}},
+	}}
+	if err := OutputHclFiles(resources, provider, path, "parents", true, "hcl", true); err != nil {
+		t.Fatal(err)
+	}
+	got := terraformutils.NewTfState(resources).Outputs
+	if len(got) != 2 || got["example_parent_tfer--parent_self_link"].Value != "full" || got["example_parent_tfer--parent_name"].Value != "network" {
+		t.Fatalf("state outputs do not match resolved self_link and name: %+v", got)
+	}
+	data, err := os.ReadFile(filepath.Join(path, "outputs.tf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "${example_parent.tfer--parent.name}") {
+		t.Fatalf("missing name reference in outputs.tf:\n%s", data)
 	}
 }
 
@@ -175,7 +211,8 @@ func TestOutputHclFilesKeepsNativeIDOutput(t *testing.T) {
 
 type testProvider struct {
 	terraformutils.Provider
-	name string
+	name        string
+	connections map[string]map[string][]string
 }
 
 func (p testProvider) GetName() string { return p.name }
@@ -191,5 +228,5 @@ func (p testProvider) GetProviderData(_ ...string) map[string]interface{} {
 }
 
 func (p testProvider) GetResourceConnections() map[string]map[string][]string {
-	return map[string]map[string][]string{}
+	return p.connections
 }

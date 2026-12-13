@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/chenrui333/terraformer/terraformutils/typedjson"
 	"github.com/hashicorp/hcl/v2/hclwrite"
 )
 
@@ -39,76 +40,37 @@ func Print(data interface{}, mapsObjects map[string]struct{}, format string, sor
 }
 
 func hclPrint(data interface{}, mapsObjects map[string]struct{}, sort bool) ([]byte, error) {
-	dataBytesJSON, err := jsonPrint(data)
+	dataBytesJSON, err := json.Marshal(data)
 	if err != nil {
-		return dataBytesJSON, err
+		return nil, fmt.Errorf("error marshalling terraform data to json: %w", err)
 	}
-	var decoded interface{}
-	if err := json.Unmarshal(dataBytesJSON, &decoded); err != nil {
-		return []byte{}, fmt.Errorf("error parsing terraform json: %w", err)
-	}
-	root, ok := decoded.(map[string]interface{})
-	if !ok {
-		return []byte{}, fmt.Errorf("error writing HCL: root is %T", decoded)
+	root, err := typedjson.UnmarshalObject(dataBytesJSON)
+	if err != nil {
+		return nil, fmt.Errorf("error parsing terraform json: %w", err)
 	}
 
 	var b strings.Builder
 	if err := hclWriteRoot(&b, root, mapsObjects, sort); err != nil {
 		return nil, fmt.Errorf("error writing HCL: %w", err)
 	}
-	s := b.String()
-
-	// Remove extra whitespace...
-	s = strings.ReplaceAll(s, "\n\n", "\n")
-
-	// ...but leave whitespace between resources
-	s = strings.ReplaceAll(s, "}\nresource", "}\n\nresource")
-
-	// Apply Terraform style (alignment etc.)
-	formatted := hclwrite.Format([]byte(s))
-
-	return formatted, nil
+	return hclwrite.Format([]byte(b.String())), nil
 }
 
 func hclWriteRoot(b *strings.Builder, root map[string]interface{}, mapsObjects map[string]struct{}, sortOutput bool) error {
 	for _, key := range orderedHCLKeys(root, sortOutput) {
 		switch key {
 		case "provider", "output":
-			blocks, ok := root[key].(map[string]interface{})
+			if err := hclWriteLabeledBlocks(b, key, root[key], "", 0, mapsObjects, sortOutput); err != nil {
+				return err
+			}
+		case "resource", "data":
+			types, ok := root[key].(map[string]interface{})
 			if !ok {
 				return fmt.Errorf("%s section is %T", key, root[key])
 			}
-			for _, label := range orderedHCLKeys(blocks, sortOutput) {
-				body, ok := blocks[label].(map[string]interface{})
-				if !ok {
-					return fmt.Errorf("%s %s body is %T", key, label, blocks[label])
-				}
-				fmt.Fprintf(b, "%s %s {\n", key, quoteHCLLabel(label))
-				if err := hclWriteBlockBody(b, body, "", 2, mapsObjects, sortOutput); err != nil {
+			for _, typ := range orderedHCLKeys(types, sortOutput) {
+				if err := hclWriteLabeledBlocks(b, key, types[typ], typ, 0, mapsObjects, sortOutput); err != nil {
 					return err
-				}
-				b.WriteString("}\n\n")
-			}
-		case "resource":
-			resources, ok := root[key].(map[string]interface{})
-			if !ok {
-				return fmt.Errorf("resource section is %T", root[key])
-			}
-			for _, resourceType := range orderedHCLKeys(resources, sortOutput) {
-				instances, ok := resources[resourceType].(map[string]interface{})
-				if !ok {
-					return fmt.Errorf("resource %s section is %T", resourceType, resources[resourceType])
-				}
-				for _, name := range orderedHCLKeys(instances, sortOutput) {
-					body, ok := instances[name].(map[string]interface{})
-					if !ok {
-						return fmt.Errorf("resource %s.%s body is %T", resourceType, name, instances[name])
-					}
-					fmt.Fprintf(b, "resource %s %s {\n", quoteHCLLabel(resourceType), quoteHCLLabel(name))
-					if err := hclWriteBlockBody(b, body, "", 2, mapsObjects, sortOutput); err != nil {
-						return err
-					}
-					b.WriteString("}\n\n")
 				}
 			}
 		case "terraform":
@@ -117,10 +79,21 @@ func hclWriteRoot(b *strings.Builder, root map[string]interface{}, mapsObjects m
 				return fmt.Errorf("terraform section is %T", root[key])
 			}
 			b.WriteString("terraform {\n")
-			if err := hclWriteBlockBody(b, body, "", 2, mapsObjects, sortOutput); err != nil {
-				return err
+			for _, name := range orderedHCLKeys(body, sortOutput) {
+				var err error
+				switch name {
+				case "backend":
+					err = hclWriteLabeledBlocks(b, name, body[name], "", 2, mapsObjects, sortOutput)
+				case "required_providers":
+					err = hclWriteRequiredProviders(b, body[name], 2, sortOutput)
+				default:
+					err = hclWriteConfigEntry(b, name, body[name], name, 2, mapsObjects, sortOutput)
+				}
+				if err != nil {
+					return err
+				}
 			}
-			b.WriteString("}\n\n")
+			b.WriteString("}\n")
 		default:
 			if err := hclWriteConfigEntry(b, key, root[key], key, 0, mapsObjects, sortOutput); err != nil {
 				return err
@@ -130,17 +103,39 @@ func hclWriteRoot(b *strings.Builder, root map[string]interface{}, mapsObjects m
 	return nil
 }
 
+func hclWriteLabeledBlocks(b *strings.Builder, kind string, value interface{}, typ string, indent int, mapsObjects map[string]struct{}, sortOutput bool) error {
+	blocks, ok := value.(map[string]interface{})
+	if !ok {
+		return fmt.Errorf("%s section is %T", kind, value)
+	}
+	padding := strings.Repeat(" ", indent)
+	header := padding + kind
+	if typ != "" {
+		header += " " + quoteHCLLabel(typ)
+	}
+	for _, label := range orderedHCLKeys(blocks, sortOutput) {
+		body, ok := blocks[label].(map[string]interface{})
+		if !ok {
+			return fmt.Errorf("%s %s body is %T", kind, label, blocks[label])
+		}
+		// Add spacing between top-level declarations without rewriting heredoc content.
+		if indent == 0 && typ != "" && b.Len() > 0 {
+			b.WriteByte('\n')
+		}
+		fmt.Fprintf(b, "%s %s {\n", header, quoteHCLLabel(label))
+		if err := hclWriteBlockBody(b, body, "", indent+2, mapsObjects, sortOutput); err != nil {
+			return err
+		}
+		b.WriteString(padding + "}\n")
+	}
+	return nil
+}
+
 func hclWriteBlockBody(b *strings.Builder, body map[string]interface{}, parentPath string, indent int, mapsObjects map[string]struct{}, sortOutput bool) error {
 	for _, key := range orderedHCLKeys(body, sortOutput) {
 		path := key
 		if parentPath != "" {
 			path = parentPath + "." + key
-		}
-		if key == "required_providers" {
-			if err := hclWriteRequiredProviders(b, body[key], indent, sortOutput); err != nil {
-				return err
-			}
-			continue
 		}
 		if err := hclWriteConfigEntry(b, key, body[key], path, indent, mapsObjects, sortOutput); err != nil {
 			return err
@@ -299,17 +294,11 @@ func formatHeredoc(value string) string {
 		return value
 	}
 	jsonTest := strings.Join(lines[1:len(lines)-1], "\n")
-	var tmp interface{}
-	if err := json.Unmarshal([]byte(jsonTest), &tmp); err != nil {
+	var formatted bytes.Buffer
+	if err := json.Indent(&formatted, []byte(jsonTest), "", "  "); err != nil {
 		return value
 	}
-	dataJSONBytes, err := json.MarshalIndent(tmp, "", "  ")
-	if err != nil {
-		return value
-	}
-	jsonData := append([]string{lines[0]}, strings.Split(string(dataJSONBytes), "\n")...)
-	jsonData = append(jsonData, lines[len(lines)-1])
-	return strings.Join(jsonData, "\n")
+	return lines[0] + "\n" + formatted.String() + "\n" + lines[len(lines)-1]
 }
 
 func orderedHCLKeys(value map[string]interface{}, sortOutput bool) []string {

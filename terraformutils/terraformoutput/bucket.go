@@ -12,21 +12,20 @@ type BucketState struct {
 	Name string
 }
 
+// BackendConfig is shared by the GCS backend and terraform_remote_state.config.
+func (b BucketState) BackendConfig(path string) map[string]interface{} {
+	return map[string]interface{}{
+		"bucket": strings.TrimPrefix(b.Name, "gs://"),
+		"prefix": b.BucketPrefix(path),
+	}
+}
+
 func (b BucketState) BucketGetTfData(path string) interface{} {
-	name := strings.ReplaceAll(b.Name, "gs://", "")
-	bucketStateData := map[string]interface{}{
+	return map[string]interface{}{
 		"terraform": map[string]interface{}{
-			"backend": []map[string]interface{}{
-				{
-					"gcs": map[string]interface{}{
-						"bucket": name,
-						"prefix": b.BucketPrefix(path),
-					},
-				},
-			},
+			"backend": map[string]interface{}{"gcs": b.BackendConfig(path)},
 		},
 	}
-	return bucketStateData
 }
 
 func (b BucketState) BucketPrefix(path string) string {

@@ -4,11 +4,14 @@ package terraformutils
 
 import (
 	"bytes"
+	"encoding/json"
 	"log"
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclparse"
+	"github.com/zclconf/go-cty/cty"
 )
 
 func TestDuplicateResourceDiagnosticsOmitAttributeValues(t *testing.T) {
@@ -39,6 +42,76 @@ func TestDuplicateResourceDiagnosticsOmitAttributeValues(t *testing.T) {
 				t.Fatal("duplicate-resource diagnostic lost the resource address")
 			}
 		})
+	}
+}
+
+func TestPrintPreservesEscapedUnicodeText(t *testing.T) {
+	for _, format := range []string{"json", "hcl"} {
+		body, err := Print(map[string]string{"literal": `\u003cvalue\u003e`}, nil, format, true)
+		if err != nil || !strings.Contains(string(body), `\\u003cvalue\\u003e`) {
+			t.Errorf("%s changed literal backslashes: %v\n%s", format, err, body)
+		}
+	}
+}
+
+func TestPrintPreservesExpressionValues(t *testing.T) {
+	input := map[string]interface{}{
+		"large":    int64(-9007199254740993),
+		"decimal":  json.Number("0.1234567890123456789"),
+		"enabled":  true,
+		"disabled": false,
+		"literal":  "$${name} %%{value}",
+	}
+	want := map[string]cty.Value{
+		"large":    cty.NumberIntVal(-9007199254740993),
+		"decimal":  cty.MustParseNumberVal("0.1234567890123456789"),
+		"enabled":  cty.True,
+		"disabled": cty.False,
+		"literal":  cty.StringVal("${name} %{value}"),
+	}
+	for _, format := range []string{"hcl", "json"} {
+		data, err := Print(input, nil, format, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parser := hclparse.NewParser()
+		parse := parser.ParseHCL
+		if format == "json" {
+			parse = parser.ParseJSON
+		}
+		file, diags := parse(data, "values.tf")
+		if diags.HasErrors() {
+			t.Fatal(diags)
+		}
+		attrs, diags := file.Body.JustAttributes()
+		if diags.HasErrors() {
+			t.Fatal(diags)
+		}
+		for name, value := range want {
+			got, diags := attrs[name].Expr.Value(&hcl.EvalContext{})
+			if diags.HasErrors() || !got.RawEquals(value) {
+				t.Errorf("%s %s = %s, want %s: %v", format, name, got.GoString(), value.GoString(), diags)
+			}
+		}
+	}
+}
+
+func TestPrintPreservesExactNumbers(t *testing.T) {
+	r := NewSimpleResource("id", "large", "example_data", "example", nil)
+	r.Item = map[string]interface{}{
+		"count_value": int64(9007199254740993),
+		"definition":  "<<EOF\n{\"value\":9007199254740993}\nEOF",
+		"text":        "<<TXT\nfirst\n\nlast\nTXT",
+	}
+	body, err := HclPrintResource([]Resource{r}, nil, "hcl", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(body), "9007199254740993") != 2 {
+		t.Fatalf("integer changed in configuration or heredoc:\n%s", body)
+	}
+	if !strings.Contains(string(body), "first\n\nlast") {
+		t.Fatalf("blank line lost inside heredoc:\n%s", body)
 	}
 }
 
