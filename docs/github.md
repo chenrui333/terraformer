@@ -9,7 +9,9 @@ Example:
   ./terraformer import github --owner=YOUR_ORGANIZATION --resources=repositories --base-url=https://your-enterprise-github-url
 ```
 
-Set `GITHUB_TOKEN` in the environment or use GitHub App authentication.
+Set `GITHUB_TOKEN` in the environment. For GitHub App authentication instead,
+set `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID` and `GITHUB_APP_PEM_FILE`.
+The last variable takes the PEM contents, not a file path.
 `plan github` rejects `--token` because command arguments are saved in
 `plan.json`. If you used that flag for a previous plan, rotate the token and
 securely remove the old plan and its copies before regenerating it.
