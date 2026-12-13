@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"google.golang.org/api/option"
 	"google.golang.org/api/storage/v1"
 )
@@ -100,5 +102,85 @@ func TestGCSAmbiguousCondition(t *testing.T) {
 	resources, err := g.createBucketIAMResources(ctx, client, &storage.Bucket{Name: "demo"})
 	if err == nil || !strings.Contains(err.Error(), "ambiguous") || len(resources) != 0 {
 		t.Fatalf("expected ambiguous grants to fail discovery, got %v, %v", resources, err)
+	}
+}
+
+func TestGCSPlanConditionParity(t *testing.T) {
+	for _, tt := range []struct {
+		name, count, description string
+		block                    bool
+		itemDescription          interface{}
+		valid                    bool
+	}{
+		{"unconditional", "0", "", false, nil, true},
+		{"unexpected block", "0", "", true, nil, false},
+		{"unexpected block without count", "", "", true, nil, false},
+		{"invalid count", "2", "", true, nil, false},
+		{"absent description", "1", "", true, nil, true},
+		{"empty description", "1", "", true, "", true},
+		{"lost description", "1", "grant", true, nil, false},
+		{"changed description", "1", "grant", true, "different", false},
+		{"invalid description", "1", "", true, 1, false},
+		{"escaped description", "1", "${x}", true, "$${x}", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			attrs := map[string]string{
+				"bucket": "demo", "role": "roles/storage.objectViewer", "member": "allUsers",
+				"condition.#": tt.count,
+			}
+			if tt.count == "1" {
+				attrs["condition.0.title"] = "temp"
+				attrs["condition.0.expression"] = "true"
+				attrs["condition.0.description"] = tt.description
+			}
+			r := terraformutils.NewResource(gcsMemberID(attrs), "grant", gcsMemberType, "google", attrs, nil, nil)
+			r.Item = map[string]interface{}{"bucket": attrs["bucket"], "role": attrs["role"], "member": attrs["member"]}
+			if tt.block {
+				condition := map[string]interface{}{"title": "temp", "expression": "true"}
+				if tt.itemDescription != nil {
+					condition["description"] = tt.itemDescription
+				}
+				r.Item["condition"] = []interface{}{condition}
+			}
+			err := (GCPProvider{}).ValidateImportPlan(map[string][]terraformutils.Resource{"gcs": {r}})
+			if (err == nil) != tt.valid {
+				t.Fatalf("unexpected plan validation result: %v", err)
+			}
+		})
+	}
+}
+
+func TestGCSMemberLiteralRoundTrip(t *testing.T) {
+	const member = "principal://example/subject/${user}"
+	const description = "grant ${user} %{literal}"
+	r := terraformutils.NewSimpleResource("demo", "grant", gcsMemberType, "google", nil)
+	r.Item = map[string]interface{}{
+		"member": member,
+		"condition": []interface{}{map[string]interface{}{
+			"description": description, "title": "temp", "expression": "true",
+		}},
+	}
+	g := GcsGenerator{}
+	g.SetResources([]terraformutils.Resource{r})
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := terraformutils.HclPrintResource(g.Resources, nil, "hcl", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, diags := hclsyntax.ParseConfig(raw, "grant.tf", hcl.InitialPos)
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	body := file.Body.(*hclsyntax.Body).Blocks[0].Body
+	for attr, want := range map[*hclsyntax.Attribute]string{
+		body.Attributes["member"]:                     member,
+		body.Blocks[0].Body.Attributes["description"]: description,
+	} {
+		value, diags := attr.Expr.Value(nil)
+		if diags.HasErrors() || value.AsString() != want {
+			t.Errorf("got %v (%v), want literal %q", value, diags, want)
+		}
 	}
 }

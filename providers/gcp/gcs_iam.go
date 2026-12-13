@@ -78,6 +78,8 @@ func (GCPProvider) ValidateFilters(raw, services []string) error {
 
 // The Google v8.12 IAM importer normalizes the identity portion of ordinary
 // principals but preserves case for federated identifiers and special members.
+// Keep the substring checks in sync with tpgresource.IamPrincipalIsCaseSensitive:
+// the state ID must also match the provider's import fallback.
 func gcsPrincipal(member string) string {
 	kind, value, ok := strings.Cut(member, ":")
 	if !ok || strings.Contains(member, "allAuthenticatedUsers") || strings.Contains(member, "allUsers") {
@@ -155,6 +157,8 @@ func (g *GcsGenerator) createBucketIAMResources(ctx context.Context, client *sto
 	return resources, nil
 }
 
+// Ordinary resource values are written with quoteRawHCLString, unlike
+// manifest values. Escape the config once and leave provider state untouched.
 var gcsLiteral = strings.NewReplacer("${", "$${", "%{", "%%{")
 
 func (g *GcsGenerator) PostConvertHook() error {
@@ -178,8 +182,36 @@ func (g *GcsGenerator) PostConvertHook() error {
 	return nil
 }
 
+func gcsConditionMatches(attrs map[string]string, item interface{}) bool {
+	blocks, ok := item.([]interface{})
+	if !ok && item != nil {
+		return false
+	}
+	switch attrs["condition.#"] {
+	case "", "0":
+		return len(blocks) == 0
+	case "1":
+		if len(blocks) != 1 || attrs["condition.0.title"] == "" || attrs["condition.0.expression"] == "" {
+			return false
+		}
+		condition, _ := blocks[0].(map[string]interface{})
+		for _, field := range []string{"title", "expression", "description"} {
+			value, exists := condition[field]
+			if !exists && field == "description" {
+				value = ""
+			}
+			if value != gcsLiteral.Replace(attrs["condition.0."+field]) {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
+}
+
 // ValidateImportPlan covers both direct output and saved plans, which bypass
-// discovery. Refuse old bucket-only member IDs and lost conditional grants.
+// discovery. Refuse old bucket-only member IDs and mismatched grants.
 func (GCPProvider) ValidateImportPlan(services map[string][]terraformutils.Resource) error {
 	ids := make(map[string]bool)
 	labels := make(map[string]bool)
@@ -201,15 +233,9 @@ func (GCPProvider) ValidateImportPlan(services map[string][]terraformutils.Resou
 			if attrs["bucket"] == "" || attrs["role"] == "" || attrs["member"] == "" || r.InstanceState.ID != gcsMemberID(attrs) {
 				return errGCSOwnership
 			}
-			if attrs["condition.#"] == "1" {
-				conditions, _ := r.Item["condition"].([]interface{})
-				if len(conditions) != 1 {
-					return errGCSOwnership
-				}
-				condition, _ := conditions[0].(map[string]interface{})
-				if condition["title"] != gcsLiteral.Replace(attrs["condition.0.title"]) || condition["expression"] != gcsLiteral.Replace(attrs["condition.0.expression"]) {
-					return errGCSOwnership
-				}
+			if r.Item["bucket"] != attrs["bucket"] || r.Item["role"] != attrs["role"] ||
+				r.Item["member"] != gcsLiteral.Replace(attrs["member"]) || !gcsConditionMatches(attrs, r.Item["condition"]) {
+				return errGCSOwnership
 			}
 			ids[r.InstanceState.ID] = true
 			labels[r.ResourceName] = true
