@@ -42,7 +42,9 @@ func (g *StorageBlobGenerator) InitResources() error {
 			}
 			var err error
 			endpoint, err = url.Parse(*account.Properties.PrimaryEndpoints.Blob)
-			if err != nil || endpoint.Scheme != "https" || !strings.HasPrefix(endpoint.Host, *account.Name+".") || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" {
+			if err != nil || endpoint.Scheme != "https" || !strings.HasPrefix(endpoint.Host, *account.Name+".") ||
+				endpoint.User != nil || endpoint.RawQuery != "" || endpoint.ForceQuery || endpoint.Fragment != "" ||
+				(endpoint.Path != "" && endpoint.Path != "/") {
 				return fmt.Errorf("invalid primary blob endpoint for storage account %q", *account.Name)
 			}
 			client, err = azblob.NewClient(endpoint.String(), credential, &azblob.ClientOptions{ClientOptions: options.ClientOptions})
@@ -60,22 +62,37 @@ func (g *StorageBlobGenerator) listBlobs(ctx context.Context, client *azblob.Cli
 	prefix := endpoint.String()
 	for i := range g.Filter {
 		filter := &g.Filter[i]
-		if filter.FieldPath == "id" && filter.IsApplicable("storage_blob") {
-			matched := false
-			for _, id := range filter.AcceptableValues {
-				if strings.HasPrefix(id, prefix) {
-					matched = true
-					break
-				}
+		if filter.FieldPath != "id" || (filter.ServiceName != "" && strings.TrimPrefix(filter.ServiceName, "azurerm_") != "storage_blob") {
+			continue
+		}
+		// Each ID is a complete name, not a directory prefix. The first
+		// applicable filter limits discovery; cleanup intersects any others.
+		seen := make(map[string]bool)
+		for _, id := range filter.AcceptableValues {
+			path, ok := strings.CutPrefix(id, prefix)
+			if !ok || seen[id] {
+				continue
 			}
-			if !matched {
-				return nil
+			seen[id] = true
+			name, err := url.PathUnescape(path)
+			if err != nil || name == "" {
+				return fmt.Errorf("storage_blob requires a valid URL-escaped blob name")
+			}
+			if err := g.listBlobPages(ctx, client, endpoint, container, &name); err != nil {
+				return err
 			}
 		}
+		return nil
 	}
+	if *container.Name == "$root" {
+		return nil
+	}
+	return g.listBlobPages(ctx, client, endpoint, container, nil)
+}
 
+func (g *StorageBlobGenerator) listBlobPages(ctx context.Context, client *azblob.Client, endpoint url.URL, container *armstorage.ListContainerItem, exact *string) error {
 	// Default listing excludes snapshots, deleted objects and prior versions.
-	pager := client.NewListBlobsFlatPager(*container.Name, nil)
+	pager := client.NewListBlobsFlatPager(*container.Name, &azblob.ListBlobsFlatOptions{Prefix: exact})
 	for pager.More() {
 		page, err := pager.NextPage(ctx)
 		if err != nil {
@@ -84,6 +101,9 @@ func (g *StorageBlobGenerator) listBlobs(ctx context.Context, client *azblob.Cli
 		for _, item := range page.Segment.BlobItems {
 			if item.Name == nil || item.Properties == nil || item.Properties.BlobType == nil {
 				return fmt.Errorf("incomplete blob inventory for container %q", *container.ID)
+			}
+			if exact != nil && *item.Name != *exact {
+				continue
 			}
 			// Do not clean the path: repeated slashes are part of the blob name.
 			endpoint.Path = "/" + *container.Name + "/" + *item.Name
@@ -98,6 +118,9 @@ func (g *StorageBlobGenerator) listBlobs(ctx context.Context, client *azblob.Cli
 			}
 			name := fmt.Sprintf("%s_%x", *container.Name, sha256.Sum256([]byte(id)))
 			g.Resources = append(g.Resources, terraformutils.NewResource(id, name, "azurerm_storage_blob", g.ProviderName, attrs, nil, nil))
+			if exact != nil {
+				return nil
+			}
 		}
 	}
 	return nil

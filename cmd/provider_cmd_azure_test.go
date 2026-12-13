@@ -15,6 +15,7 @@ func TestAzureStorageSelection(t *testing.T) {
 		wantBlobs           bool
 	}{
 		{[]string{"*"}, nil, false},
+		{[]string{"*"}, []string{"disk"}, false},
 		{[]string{"*", "storage_blob"}, nil, true},
 		{[]string{"storage_blob", "*"}, []string{"disk"}, true},
 		{[]string{"*", "storage_blob"}, []string{"storage_blob"}, false},

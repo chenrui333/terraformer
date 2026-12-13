@@ -4,6 +4,7 @@ package azure
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -30,6 +31,19 @@ func NewStorageContainerGenerator(subscriptionID string, credential azcore.Token
 func (g StorageContainerGenerator) ListBlobContainers() ([]terraformutils.Resource, error) {
 	var resources []terraformutils.Resource
 	err := g.walkContainers(context.Background(), func(account *armstorage.Account, container *armstorage.ListContainerItem) error {
+		if *container.Name == "$root" {
+			selected := false
+			for _, filter := range g.Filter {
+				if filter.FieldPath == "id" && (filter.ServiceName == "" || strings.TrimPrefix(filter.ServiceName, "azurerm_") == "storage_container") &&
+					slices.Contains(filter.AcceptableValues, *container.ID) {
+					selected = true
+					break
+				}
+			}
+			if !selected {
+				return nil
+			}
+		}
 		resources = append(resources, terraformutils.NewResource(
 			*container.ID, *account.Name+"_"+*container.Name, "azurerm_storage_container", "azurerm",
 			map[string]string{"storage_account_id": *account.ID, "name": *container.Name}, nil, nil))
@@ -64,8 +78,9 @@ func (g *StorageContainerGenerator) walkContainers(ctx context.Context, visit fu
 				return err
 			}
 			for _, container := range page.Value {
-				// Reserved service containers are not independently owned.
-				if strings.HasPrefix(*container.Name, "$") {
+				// $root can be customer-created. Keep service-managed reserved
+				// containers out of discovery even when a filter names them.
+				if strings.HasPrefix(*container.Name, "$") && *container.Name != "$root" {
 					continue
 				}
 				if err := visit(account, container); err != nil {

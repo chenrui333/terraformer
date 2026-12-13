@@ -186,7 +186,9 @@ export ARM_USE_ADAL=true
     * `azurerm_security_center_subscription_pricing`
 *   `storage_account`
     * `azurerm_storage_account`
+*   `storage_blob`
     * `azurerm_storage_blob`
+*   `storage_container`
     * `azurerm_storage_container`
 *   `subnet`
     * `azurerm_subnet`
@@ -229,7 +231,7 @@ Terraformer will import `azurerm_virtual_network` config with inlined subnet inf
 
 ### Storage containers and blobs
 
-Use `-r storage_container` for ARM containers. AzureRM 5.16.0 uses the full ARM ID ending in `/storageAccounts/<account>/blobServices/default/containers/<container>`, not a container URL. Terraformer skips FileStorage accounts and reserved `$` containers.
+Use `-r storage_container` for ARM containers. AzureRM 5.16.0 uses the full ARM ID ending in `/storageAccounts/<account>/blobServices/default/containers/<container>`, not a container URL. Terraformer skips FileStorage accounts and service-managed `$` containers. To import a customer-created `$root` container or one of its blobs, select its exact ARM ID or blob URL respectively. Escape `$` when using double quotes in the shell.
 
 `-r '*'` excludes blob inventory. To list current blob metadata, grant **Storage Blob Data Reader** in addition to ARM read access, set `ARM_STORAGE_USE_AZUREAD=true` for AzureRM refresh, and explicitly select `storage_blob` (alone or alongside `*`). Terraformer uses Microsoft Entra ID, not account keys. Limit the scan with `-R` or an exact ID; keep the inner single quotes around the HTTPS URL:
 

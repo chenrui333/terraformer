@@ -24,6 +24,7 @@ const (
 type blobTransport struct {
 	secondPageFails bool
 	filtered        bool
+	endpoint        string
 }
 
 func (tr blobTransport) Do(req *http.Request) (*http.Response, error) {
@@ -34,18 +35,26 @@ func (tr blobTransport) Do(req *http.Request) (*http.Response, error) {
 	var body string
 	switch req.URL.Path {
 	case strings.TrimSuffix(testAccountID, "/demo"):
-		body = `{"value":[{"id":"` + testAccountID + `","name":"demo","properties":{"primaryEndpoints":{"blob":"` + testBlobEndpoint + `"}}},{"kind":"FileStorage"}]}`
+		if tr.endpoint == "" {
+			tr.endpoint = testBlobEndpoint
+		}
+		body = `{"value":[{"id":"` + testAccountID + `","name":"demo","properties":{"primaryEndpoints":{"blob":"` + tr.endpoint + `"}}},{"kind":"FileStorage"}]}`
 	case testContainerPath:
-		body = `{"value":[{"name":"$logs"},{"name":"docs","id":"` + testContainerPath + `/docs"}],"nextLink":"https://management.azure.com/next"}`
+		body = `{"value":[{"name":"$logs"},{"name":"$root","id":"` + testContainerPath + `/$root"},{"name":"docs","id":"` + testContainerPath + `/docs"}],"nextLink":"https://management.azure.com/next"}`
 	case "/next":
 		body = `{"value":[{"name":"assets","id":"` + testContainerPath + `/assets"}]}`
-	case "/docs", "/assets":
-		if req.URL.Host != "demo.blob.core.usgovcloudapi.net" || req.URL.Query().Get("include") != "" || req.URL.Query().Get("comp") != "list" || (tr.filtered && req.URL.Path != "/docs") {
+	case "/docs", "/assets", "/$root":
+		if req.URL.Host != "demo.blob.core.usgovcloudapi.net" || req.URL.Query().Get("include") != "" || req.URL.Query().Get("comp") != "list" || (tr.filtered && req.URL.Path == "/assets") {
 			return nil, fmt.Errorf("unexpected data plane request %s", req.URL)
 		}
 		contentType = "application/xml"
 		name, marker := "dir//a %?#.txt", ""
-		if req.URL.Path == "/docs" {
+		if tr.filtered {
+			name = req.URL.Query().Get("prefix")
+			if name != "later.txt" && name != "a #.txt" {
+				return nil, fmt.Errorf("unexpected prefix %q", name)
+			}
+		} else if req.URL.Path == "/docs" {
 			switch req.URL.Query().Get("marker") {
 			case "":
 				marker = "next"
@@ -110,6 +119,39 @@ func TestStorageDiscovery(t *testing.T) {
 	raw, err := json.Marshal(got[0])
 	if err != nil || strings.Contains(string(raw), "unsafe") || string(got[0].InstanceState.TypedAttributes) != `{"type":"Block"}` {
 		t.Fatal("copy source not safely removed")
+	}
+}
+
+func TestStorageBlobEndpointRejection(t *testing.T) {
+	t.Setenv("ARM_STORAGE_USE_AZUREAD", "true")
+	for _, endpoint := range []string{
+		"http://demo.blob.core.windows.net", "https://other.blob.core.windows.net",
+		"https://user@demo.blob.core.windows.net", testBlobEndpoint + "?unsafe", testBlobEndpoint + "#unsafe", testBlobEndpoint + "path",
+	} {
+		err := testStorageProvider(t, "storage_blob", blobTransport{endpoint: endpoint}).Service.InitResources()
+		if err == nil || !strings.Contains(err.Error(), "invalid primary blob endpoint") || strings.Contains(err.Error(), endpoint) {
+			t.Fatalf("expected redacted rejection for %s, got %v", endpoint, err)
+		}
+	}
+}
+
+func TestStorageExplicitRoot(t *testing.T) {
+	t.Setenv("ARM_STORAGE_USE_AZUREAD", "true")
+	for selector, id := range map[string]string{
+		"storage_container": testContainerPath + "/$root",
+		"storage_blob":      testBlobEndpoint + "$root/a%20%23.txt",
+	} {
+		service := testStorageProvider(t, selector, blobTransport{filtered: true}).Service
+		if err := service.ParseFilters([]string{selector + "='" + id + "'"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := service.InitResources(); err != nil {
+			t.Fatal(err)
+		}
+		service.InitialCleanup()
+		if got := service.GetResources(); len(got) != 1 || got[0].InstanceState.ID != id {
+			t.Fatalf("unexpected root inventory for %s: %+v", selector, got)
+		}
 	}
 }
 
