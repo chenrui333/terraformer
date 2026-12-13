@@ -36,7 +36,7 @@ func TestGetProviderSchemaAllowsLargeResponses(t *testing.T) {
 		listener := bufconn.Listen(8 << 20)
 		server := grpc.NewServer()
 		tfplugin5.RegisterProviderServer(server, &largeSchemaProvider5{description: largeDescription})
-		conn := serveBufConn(t, server, listener)
+		conn := ServeBufConn(t, server, listener)
 
 		provider := &GRPCProvider{
 			client: provider5Client{client: tfplugin5.NewProviderClient(conn)},
@@ -48,7 +48,7 @@ func TestGetProviderSchemaAllowsLargeResponses(t *testing.T) {
 		listener := bufconn.Listen(8 << 20)
 		server := grpc.NewServer()
 		tfplugin6.RegisterProviderServer(server, &largeSchemaProvider6{description: largeDescription})
-		conn := serveBufConn(t, server, listener)
+		conn := ServeBufConn(t, server, listener)
 
 		provider := &GRPCProvider{
 			client: provider6Client{client: tfplugin6.NewProviderClient(conn)},
@@ -58,7 +58,8 @@ func TestGetProviderSchemaAllowsLargeResponses(t *testing.T) {
 	})
 }
 
-func serveBufConn(t *testing.T, server *grpc.Server, listener *bufconn.Listener) *grpc.ClientConn {
+// ServeBufConn connects protocol and wrapper tests to an in-memory provider.
+func ServeBufConn(t *testing.T, server *grpc.Server, listener *bufconn.Listener) *grpc.ClientConn {
 	t.Helper()
 	t.Cleanup(server.Stop)
 	t.Cleanup(func() {

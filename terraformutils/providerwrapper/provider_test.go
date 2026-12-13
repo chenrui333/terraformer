@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
@@ -34,6 +36,75 @@ func TestRestartPreservesCurrentProviderOnInitError(t *testing.T) {
 	}
 	if provider.schema != currentSchema {
 		t.Fatal("Restart() replaced the current schema after initialization failed")
+	}
+}
+
+func TestRefreshRequiresResourceSchema(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		schema providerproto.GetProviderSchemaResponse
+		want   string
+	}{
+		{"missing type", providerproto.GetProviderSchemaResponse{}, "example"},
+		{"missing block", providerproto.GetProviderSchemaResponse{
+			ResourceTypes: map[string]configschema.Schema{"example": {}},
+		}, "example"},
+		{"schema error", providerproto.GetProviderSchemaResponse{
+			Diagnostics: providerproto.Diagnostics{{Severity: providerproto.DiagnosticError, Summary: "schema failed"}},
+		}, "schema failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := ProviderWrapper{schema: &tc.schema}
+			got, err := p.Refresh(&tfcompat.InstanceInfo{Type: "example"}, &tfcompat.InstanceState{ID: "id"})
+			if got != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Refresh() = %v, %v, want no state and %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestReadResourceRetries(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		attempts int
+		results  []string // Empty denotes a successful read.
+	}{
+		{"negative", -1, []string{"failed"}},
+		{"zero", 0, []string{"failed"}},
+		{"exhausted", 3, []string{"first", "second", "last"}},
+		{"recovered", 3, []string{"throttled", ""}},
+		{"expired credentials", 5, []string{"throttled", "ExpiredToken"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				calls := 0
+				value, err := readResource(func() providerproto.ReadResourceResponse {
+					if calls >= len(tc.results) {
+						t.Fatal("unexpected extra read")
+					}
+					result := tc.results[calls]
+					calls++
+					if result == "" {
+						return providerproto.ReadResourceResponse{NewState: cty.EmptyObjectVal}
+					}
+					return providerproto.ReadResourceResponse{
+						Diagnostics: providerproto.Diagnostics{{Severity: providerproto.DiagnosticError, Summary: result}},
+					}
+				}, tc.attempts, time.Second)
+				if calls != len(tc.results) || time.Since(start) != time.Duration(calls-1)*time.Second {
+					t.Fatalf("got %d reads over %s, want %d reads with sleeps only between them", calls, time.Since(start), len(tc.results))
+				}
+				want := tc.results[len(tc.results)-1]
+				if want == "" {
+					if err != nil || !value.RawEquals(cty.EmptyObjectVal) {
+						t.Fatalf("readResource() = %v, %v, want recovered state", value, err)
+					}
+				} else if err == nil || err.Error() != want || value != cty.NilVal {
+					t.Fatalf("readResource() = %v, %v, want no state and %q", value, err, want)
+				}
+			})
+		})
 	}
 }
 

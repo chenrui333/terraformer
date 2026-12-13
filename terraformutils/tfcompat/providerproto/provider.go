@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/rpc"
 	"strings"
+	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
@@ -101,6 +102,7 @@ type ReadResourceRequest struct {
 	PriorState   cty.Value
 	ProviderMeta cty.Value
 	Private      []byte
+	Timeout      time.Duration // Zero uses the plugin's lifetime.
 }
 
 type ReadResourceResponse struct {
@@ -136,6 +138,7 @@ type Diagnostic struct {
 	Severity DiagnosticSeverity
 	Summary  string
 	Detail   string
+	cause    error
 }
 
 type Diagnostics []Diagnostic
@@ -152,6 +155,10 @@ func (d Diagnostics) HasErrors() bool {
 func (d Diagnostics) Err() error {
 	if !d.HasErrors() {
 		return nil
+	}
+	// Preserve the gRPC status of transport failures for retry decisions.
+	if len(d) == 1 && d[0].cause != nil {
+		return d[0].cause
 	}
 	messages := make([]string, 0, len(d))
 	for _, diag := range d {
@@ -186,7 +193,13 @@ func (p *GRPCProvider) ConfigureProvider(r ConfigureProviderRequest) ConfigurePr
 
 func (p *GRPCProvider) ReadResource(r ReadResourceRequest) ReadResourceResponse {
 	schema := p.GetProviderSchema()
-	return p.client.ReadResource(p.ctx, r, schema)
+	ctx := p.ctx
+	if r.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, r.Timeout)
+		defer cancel()
+	}
+	return p.client.ReadResource(ctx, r, schema)
 }
 
 func (p *GRPCProvider) ImportResourceState(r ImportResourceStateRequest) ImportResourceStateResponse {
@@ -459,5 +472,6 @@ func diagnosticsFromError(err error) Diagnostics {
 	return Diagnostics{{
 		Severity: DiagnosticError,
 		Summary:  err.Error(),
+		cause:    err,
 	}}
 }
