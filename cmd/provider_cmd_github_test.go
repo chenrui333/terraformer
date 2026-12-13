@@ -87,7 +87,10 @@ func TestGitHubOrganizationOwnership(t *testing.T) {
 				t.Fatal(err)
 			}
 			opts := githubImportOptions(ImportOptions{Resources: tc.resources, Excludes: tc.excludes, PathPattern: DefaultPathPattern}, "acme")
-			selected := filterValidationResources(provider, opts.Resources, opts.Excludes)
+			selected, err := filterValidationResources(provider, opts.Resources, opts.Excludes)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if err := validateImport(provider, selected); err != nil {
 				t.Fatal(err)
 			}
@@ -125,7 +128,10 @@ func TestGitHubOrganizationOverlapFailsPreflight(t *testing.T) {
 		{[]string{"organization", "*"}, "members"},
 	} {
 		opts := githubImportOptions(ImportOptions{Resources: tc.resources}, "acme")
-		selected := filterValidationResources(provider, opts.Resources, opts.Excludes)
+		selected, err := filterValidationResources(provider, opts.Resources, opts.Excludes)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if err := validateImport(provider, selected); err == nil || !strings.Contains(err.Error(), "organization already includes "+tc.conflict) {
 			t.Errorf("expected overlap error for %v, got %v", tc.resources, err)
 		}
