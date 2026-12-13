@@ -349,12 +349,19 @@ jobs:
         - { target: windows-arm64, runner: windows-11-arm }
     runs-on: ${{ matrix.runner }}
     steps:
-    - name: Download verified binaries for this target
+    # A pattern matching only one artifact extracts directly into path.
+    # Name each destination explicitly: Windows has no all-in-one artifact.
+    - name: Download verified provider binaries
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
-        pattern: '*-binaries-${{ matrix.target }}'
-        path: binaries
-        merge-multiple: false
+        name: provider-binaries-${{ matrix.target }}
+        path: binaries/provider
+    - name: Download verified all-in-one binary
+      if: runner.os != 'Windows'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: all-binaries-${{ matrix.target }}
+        path: binaries/all
     - name: Verify checksums and exercise installed commands
       shell: bash
       env:
@@ -370,7 +377,7 @@ jobs:
         families = ["provider"] if target.startswith("windows-") else ["provider", "all"]
         commands = set()
         for family in families:
-            directory = pathlib.Path("binaries", family + "-binaries-" + target)
+            directory = pathlib.Path("binaries", family)
             sums = (directory / "SHA256SUMS").read_text().splitlines()
             if not sums:
                 raise SystemExit("empty checksum manifest")
@@ -387,7 +394,7 @@ jobs:
                     raise SystemExit(f"checksum mismatch: {name}")
                 binary.chmod(0o755)
                 def run(*args):
-                    return subprocess.check_output([str(binary.resolve()), *args], text=True, timeout=30).strip()
+                    return subprocess.check_output([str(binary.resolve()), *args], encoding="utf-8", timeout=30).strip()
                 if run("version") != expected:
                     raise SystemExit(f"wrong version: {name}")
                 help_text = run("import", "--help")
