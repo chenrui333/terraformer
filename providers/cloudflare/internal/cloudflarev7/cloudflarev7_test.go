@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -114,6 +115,70 @@ func TestResultInfoHasMorePagesUsesTotalCountFallback(t *testing.T) {
 				t.Fatalf("HasMorePages() = %t, want %t", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestAutoPaginationRejectsStalledPages(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		infos   []ResultInfo
+		wantErr string
+	}{
+		{"same page", []ResultInfo{{Page: 1, TotalPages: 3}, {Page: 1, TotalPages: 3}}, "requested page 2, got 1"},
+		{"same cursor", []ResultInfo{{Cursor: "a"}, {Cursor: "a"}}, "repeated cursor"},
+		{"cursor cycle", []ResultInfo{{Cursor: "a"}, {Cursors: ResultInfoCursors{After: "b"}}, {Cursor: "a"}}, "repeated cursor"},
+	} {
+		for _, path := range []string{"/zones", "/zones/z1/dns_records"} {
+			t.Run(tc.name+path, func(t *testing.T) {
+				calls := 0
+				api := newTestAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					calls++
+					if calls > len(tc.infos) || r.URL.Path != path {
+						t.Errorf("unexpected call %d to %s", calls, r.URL)
+						http.Error(w, "unexpected request", http.StatusBadRequest)
+						return
+					}
+					writeTestResponse(t, w, []Zone{{ID: "first"}}, tc.infos[calls-1])
+				}))
+				var err error
+				var count int
+				if path == "/zones" {
+					var zones []Zone
+					zones, err = api.ListZones(t.Context())
+					count = len(zones)
+				} else {
+					var records []DNSRecord
+					records, _, err = api.ListDNSRecords(t.Context(), ZoneIdentifier("z1"), ListDNSRecordsParams{})
+					count = len(records)
+				}
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) || calls != len(tc.infos) || count != 0 {
+					t.Fatalf("got %d results, %d calls, error %v; want no results, %d calls, error containing %q", count, calls, err, len(tc.infos), tc.wantErr)
+				}
+			})
+		}
+	}
+}
+
+func TestListDNSRecordsKeepsFiltersAcrossCursors(t *testing.T) {
+	var queries []string
+	api := newTestAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		queries = append(queries, r.URL.Query().Encode())
+		switch len(queries) {
+		case 1:
+			writeTestResponse(t, w, []DNSRecord{{ID: "first"}}, ResultInfo{Cursors: ResultInfoCursors{After: "next"}})
+		case 2:
+			writeTestResponse(t, w, []DNSRecord{{ID: "last"}}, nil)
+		default:
+			http.Error(w, "unexpected page", http.StatusBadRequest)
+		}
+	}))
+	records, _, err := api.ListDNSRecords(t.Context(), ZoneIdentifier("z1"), ListDNSRecordsParams{Type: "A", Name: "a.example.org"})
+	if err != nil || len(records) != 2 || records[0].ID != "first" || records[1].ID != "last" {
+		t.Fatalf("expected both records, got %+v, error %v", records, err)
+	}
+	want := []string{"name=a.example.org&page=1&per_page=100&type=A", "cursor=next&name=a.example.org&per_page=100&type=A"}
+	if !reflect.DeepEqual(queries, want) {
+		t.Fatalf("queries = %v, want %v", queries, want)
 	}
 }
 

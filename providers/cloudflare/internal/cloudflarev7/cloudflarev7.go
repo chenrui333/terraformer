@@ -369,23 +369,38 @@ func listWithPaginationOptions[T any](ctx context.Context, api *API, endpoint st
 	normalizePaginationOptions(&params, defaultPerPage)
 
 	var results []T
-	var lastInfo *ResultInfo
+	var seenCursors map[string]struct{}
 	for {
 		var pageResults []T
 		info, err := api.get(ctx, endpoint, params, &pageResults)
 		if err != nil {
 			return []T{}, info, err
 		}
+		if autoPaginate && params.Page > 0 && info.Page > 0 && info.Page != params.Page {
+			return nil, info, fmt.Errorf("invalid Cloudflare pagination: requested page %d, got %d", params.Page, info.Page)
+		}
 		results = append(results, pageResults...)
-		lastInfo = info
-		if !autoPaginate || info == nil || !info.HasMorePages() {
-			break
+		if !autoPaginate || !info.HasMorePages() {
+			return results, info, nil
 		}
 		next := info.Next()
-		params.Page = next.Page
-		params.Cursor = next.Cursor
+		if next.Cursor != "" {
+			if seenCursors == nil {
+				seenCursors = make(map[string]struct{})
+			}
+			if _, seen := seenCursors[next.Cursor]; seen {
+				return nil, info, errors.New("invalid Cloudflare pagination: repeated cursor")
+			}
+			seenCursors[next.Cursor] = struct{}{}
+			params.Page = 0
+			params.Cursor = next.Cursor
+		} else {
+			if params.Cursor != "" || next.Page <= params.Page {
+				return nil, info, errors.New("invalid Cloudflare pagination did not advance")
+			}
+			params.Page = next.Page
+		}
 	}
-	return results, lastInfo, nil
 }
 
 func normalizePaginationOptions(params *PaginationOptions, defaultPerPage int) {
@@ -539,7 +554,13 @@ const listDNSRecordsDefaultPageSize = 100
 
 func (api *API) ListDNSRecords(ctx context.Context, rc *ResourceContainer, params ListDNSRecordsParams) ([]DNSRecord, *ResultInfo, error) {
 	hasCursor := params.Cursor != "" || params.Cursors.After != "" || params.Cursors.Before != ""
-	autoPaginate := params.Page < 1 && params.PerPage < 1 && !hasCursor
+	endpoint := rc.URLFragment() + "/dns_records"
+	if params.Page < 1 && params.PerPage < 1 && !hasCursor {
+		// Carry record filters across pages without copying response metadata into the request.
+		params.ResultInfo = ResultInfo{}
+		endpoint = endpointWithQuery(endpoint, queryValues(params))
+		return listWithPaginationOptions[DNSRecord](ctx, api, endpoint, PaginationOptions{}, listDNSRecordsDefaultPageSize)
+	}
 	if params.PerPage < 1 {
 		params.PerPage = listDNSRecordsDefaultPageSize
 	}
@@ -548,21 +569,11 @@ func (api *API) ListDNSRecords(ctx context.Context, rc *ResourceContainer, param
 	}
 
 	var records []DNSRecord
-	var lastInfo *ResultInfo
-	for {
-		var pageRecords []DNSRecord
-		info, err := api.get(ctx, rc.URLFragment()+"/dns_records", params, &pageRecords)
-		if err != nil {
-			return []DNSRecord{}, info, err
-		}
-		records = append(records, pageRecords...)
-		lastInfo = info
-		if !autoPaginate || info == nil || !info.HasMorePages() {
-			break
-		}
-		params.ResultInfo = info.Next()
+	info, err := api.get(ctx, endpoint, params, &records)
+	if err != nil {
+		return []DNSRecord{}, info, err
 	}
-	return records, lastInfo, nil
+	return records, info, nil
 }
 
 type LockdownListParams struct {

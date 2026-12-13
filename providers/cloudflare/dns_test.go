@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package cloudflare
+
+import (
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
+	"github.com/chenrui333/terraformer/terraformutils"
+)
+
+type dnsResponse struct {
+	uri    string
+	status int
+	body   string
+}
+
+func discoverDNS(t *testing.T, responses ...dnsResponse) ([]terraformutils.Resource, error) {
+	t.Helper()
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls > len(responses) || r.Method != http.MethodGet || r.URL.RequestURI() != responses[calls-1].uri {
+			t.Errorf("unexpected call %d: %s %s", calls, r.Method, r.URL)
+			http.Error(w, "unexpected request", http.StatusForbidden)
+			return
+		}
+		response := responses[calls-1]
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(response.status)
+		_, _ = w.Write([]byte(response.body))
+	}))
+	api, err := cf.NewWithAPIToken("test-token", cf.BaseURL(server.URL), cf.UsingRetryPolicy(0, 0, 0))
+	if err != nil {
+		server.Close()
+		t.Fatal(err)
+	}
+	var g DNSGenerator
+	err = g.loadDNS(t.Context(), api)
+	server.Close()
+	if calls != len(responses) {
+		t.Fatalf("requests = %d, want %d", calls, len(responses))
+	}
+	return g.Resources, err
+}
+
+func TestDNSDiscoveryReusesListedZones(t *testing.T) {
+	resources, err := discoverDNS(t,
+		dnsResponse{"/zones?page=1&per_page=50", 200, `{"success":true,"result":[{"id":"z1","name":"example.org"}],"result_info":{"page":1,"total_pages":2}}`},
+		dnsResponse{"/zones?page=2&per_page=50", 200, `{"success":true,"result":[{"id":"z2","name":"example.net"}],"result_info":{"page":2,"total_pages":2}}`},
+		dnsResponse{"/zones/z1/dns_records?page=1&per_page=100", 200, `{"success":true,"result":[{"id":"r1","type":"A","name":"a.example.org"}],"result_info":{"page":1,"total_pages":2}}`},
+		dnsResponse{"/zones/z1/dns_records?page=2&per_page=100", 200, `{"success":true,"result":[{"id":"r2","type":"A","name":"b.example.org"}]}`},
+		dnsResponse{"/zones/z2/dns_records?page=1&per_page=100", 200, `{"success":true,"result":[{"id":"r3","type":"A","name":"c.example.net"}]}`},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct{ id, zoneID, zoneName, recordName string }{
+		{"z1", "z1", "example.org", ""},
+		{"r1", "z1", "example.org", "a.example.org"},
+		{"r2", "z1", "example.org", "b.example.org"},
+		{"z2", "z2", "example.net", ""},
+		{"r3", "z2", "example.net", "c.example.net"},
+	}
+	if len(resources) != len(want) {
+		t.Fatalf("resources = %d, want %d", len(resources), len(want))
+	}
+	for i, w := range want {
+		r := resources[i]
+		state := r.InstanceState
+		if state.ID != w.id {
+			t.Fatalf("resource %d: got %s, want %s", i, state.ID, w.id)
+		}
+		if w.recordName == "" {
+			if r.InstanceInfo.Type != "cloudflare_zone" || r.ResourceName != terraformutils.TfSanitize(w.zoneName) || state.Attributes["id"] != w.zoneID {
+				t.Errorf("incorrect zone: %+v, %+v", r.InstanceInfo, state)
+			}
+			continue
+		}
+		if r.InstanceInfo.Type != "cloudflare_dns_record" || r.ResourceName != terraformutils.TfSanitize("A_"+w.zoneName+"_"+w.id) ||
+			state.Attributes["zone_id"] != w.zoneID || state.Attributes["name"] != w.recordName || state.Meta["import_id"] != w.zoneID+"/"+w.id {
+			t.Errorf("incorrect record: %+v, %+v", r.InstanceInfo, state)
+		}
+	}
+}
+
+func TestDNSDiscoveryIncompleteZone(t *testing.T) {
+	missingName := dnsResponse{"/zones?page=1&per_page=50", 200, `{"success":true,"result":[{"id":"z1"}]}`}
+	resources, err := discoverDNS(t, missingName,
+		dnsResponse{"/zones/z1", 200, `{"success":true,"result":{"id":"z1","name":"example.org"}}`},
+		dnsResponse{"/zones/z1/dns_records?page=1&per_page=100", 200, `{"success":true,"result":[{"id":"r1","type":"A","name":"a.example.org"}]}`},
+	)
+	if err != nil || len(resources) != 2 || resources[0].ResourceName != terraformutils.TfSanitize("example.org") || resources[1].ResourceName != terraformutils.TfSanitize("A_example.org_r1") {
+		t.Fatalf("expected zone and record named using zone details, got %+v, err %v", resources, err)
+	}
+	_, err = discoverDNS(t, missingName, dnsResponse{"/zones/z1", 200, `{"success":true,"result":{"id":"z2","name":"example.org"}}`})
+	if err == nil || !strings.Contains(err.Error(), "invalid Cloudflare zone details") {
+		t.Fatalf("expected mismatched zone error, got %v", err)
+	}
+	_, err = discoverDNS(t, dnsResponse{"/zones?page=1&per_page=50", 200, `{"success":true,"result":[{"name":"example.org"}]}`})
+	if err == nil || !strings.Contains(err.Error(), "no ID") {
+		t.Fatalf("expected missing zone ID error, got %v", err)
+	}
+}
+
+func TestDNSDiscoveryPropagatesFailures(t *testing.T) {
+	const denied = `{"success":false,"errors":[{"code":1000,"message":"denied"}]}`
+	for _, tc := range []struct {
+		name      string
+		responses []dnsResponse
+		wantError string
+	}{
+		{"zones denied", []dnsResponse{
+			{"/zones?page=1&per_page=50", 200, `{"success":true,"result":[{"id":"z1","name":"example.org"}],"result_info":{"page":1,"total_pages":2}}`},
+			{"/zones?page=2&per_page=50", 403, denied},
+		}, "list Cloudflare zones"},
+		{"detail denied", []dnsResponse{
+			{"/zones?page=1&per_page=50", 200, `{"success":true,"result":[{"id":"z1"}]}`},
+			{"/zones/z1", 403, denied},
+		}, "get Cloudflare zone z1"},
+		{"records throttled", []dnsResponse{
+			{"/zones?page=1&per_page=50", 200, `{"success":true,"result":[{"id":"z1","name":"example.org"}]}`},
+			{"/zones/z1/dns_records?page=1&per_page=100", 200, `{"success":true,"result":[{"id":"r1"}],"result_info":{"page":1,"total_pages":2}}`},
+			{"/zones/z1/dns_records?page=2&per_page=100", 429, `{"success":false,"errors":[{"code":1015,"message":"rate limited"}]}`},
+		}, "list Cloudflare DNS records for zone z1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resources, err := discoverDNS(t, tc.responses...)
+			if len(resources) != 0 || err == nil || !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("got %d resources, error %v; want no resources and %q", len(resources), err, tc.wantError)
+			}
+			var authErr *cf.AuthorizationError
+			var requestErr *cf.RequestError
+			if tc.responses[len(tc.responses)-1].status == 403 {
+				if !errors.As(err, &authErr) {
+					t.Fatalf("expected authorization error, got %v", err)
+				}
+			} else if !errors.As(err, &requestErr) {
+				t.Fatalf("expected request error, got %v", err)
+			}
+		})
+	}
+}

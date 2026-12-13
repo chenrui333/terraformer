@@ -14,55 +14,40 @@ type DNSGenerator struct {
 	CloudflareService
 }
 
-func (*DNSGenerator) createZonesResource(api *cf.API, zoneID, _ string) ([]terraformutils.Resource, error) {
-	zoneDetails, err := api.ZoneDetails(context.Background(), zoneID)
-	if err != nil {
-		return []terraformutils.Resource{}, err
-	}
-
+func dnsZoneResource(zone cf.Zone) terraformutils.Resource {
 	resource := terraformutils.NewResource(
-		zoneDetails.ID,
-		zoneDetails.Name,
+		zone.ID,
+		zone.Name,
 		"cloudflare_zone",
 		"cloudflare",
 		map[string]string{
-			"id": zoneDetails.ID,
+			"id": zone.ID,
 		},
 		[]string{},
 		map[string]interface{}{},
 	)
 	resource.IgnoreKeys = append(resource.IgnoreKeys, "^meta$")
 
-	return []terraformutils.Resource{resource}, nil
+	return resource
 }
 
-func (*DNSGenerator) createRecordsResources(api *cf.API, zoneID, zoneName string) ([]terraformutils.Resource, error) {
-	resources := []terraformutils.Resource{}
-	records, _, err := api.ListDNSRecords(context.Background(), cf.ZoneIdentifier(zoneID), cf.ListDNSRecordsParams{})
-	if err != nil {
-		return resources, err
-	}
+func dnsRecordResource(zone cf.Zone, record cf.DNSRecord) terraformutils.Resource {
+	r := terraformutils.NewResource(
+		record.ID,
+		fmt.Sprintf("%s_%s_%s", record.Type, zone.Name, record.ID),
+		"cloudflare_dns_record",
+		"cloudflare",
+		map[string]string{
+			"zone_id": zone.ID,
+			"name":    record.Name,
+		},
+		[]string{},
+		map[string]interface{}{},
+	)
 
-	for _, record := range records {
-		r := terraformutils.NewResource(
-			record.ID,
-			fmt.Sprintf("%s_%s_%s", record.Type, zoneName, record.ID),
-			"cloudflare_dns_record",
-			"cloudflare",
-			map[string]string{
-				"zone_id": zoneID,
-				"name":    record.Name,
-			},
-			[]string{},
-			map[string]interface{}{},
-		)
-
-		setCloudflareImportID(&r, zoneID+"/"+record.ID)
-		r.IgnoreKeys = append(r.IgnoreKeys, "^metadata")
-		resources = append(resources, r)
-	}
-
-	return resources, nil
+	setCloudflareImportID(&r, zone.ID+"/"+record.ID)
+	r.IgnoreKeys = append(r.IgnoreKeys, "^metadata")
+	return r
 }
 
 func (g *DNSGenerator) InitResources() error {
@@ -71,23 +56,36 @@ func (g *DNSGenerator) InitResources() error {
 		return err
 	}
 
-	zones, err := api.ListZones(context.Background())
-	if err != nil {
-		return err
-	}
+	return g.loadDNS(context.Background(), api)
+}
 
-	funcs := []func(*cf.API, string, string) ([]terraformutils.Resource, error){
-		g.createZonesResource,
-		g.createRecordsResources,
+func (g *DNSGenerator) loadDNS(ctx context.Context, api *cf.API) error {
+	zones, err := api.ListZones(ctx)
+	if err != nil {
+		return fmt.Errorf("list Cloudflare zones: %w", err)
 	}
 
 	for _, zone := range zones {
-		for _, f := range funcs {
-			tmpRes, err := f(api, zone.ID, zone.Name)
+		if zone.ID == "" {
+			return fmt.Errorf("listed Cloudflare zone %q has no ID", zone.Name)
+		}
+		if zone.Name == "" {
+			details, err := api.ZoneDetails(ctx, zone.ID)
 			if err != nil {
-				return err
+				return fmt.Errorf("get Cloudflare zone %s: %w", zone.ID, err)
 			}
-			g.Resources = append(g.Resources, tmpRes...)
+			if details.ID != zone.ID || details.Name == "" {
+				return fmt.Errorf("invalid Cloudflare zone details for %s", zone.ID)
+			}
+			zone = details
+		}
+		records, _, err := api.ListDNSRecords(ctx, cf.ZoneIdentifier(zone.ID), cf.ListDNSRecordsParams{})
+		if err != nil {
+			return fmt.Errorf("list Cloudflare DNS records for zone %s: %w", zone.ID, err)
+		}
+		g.Resources = append(g.Resources, dnsZoneResource(zone))
+		for _, record := range records {
+			g.Resources = append(g.Resources, dnsRecordResource(zone, record))
 		}
 	}
 	return nil
