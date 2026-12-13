@@ -23,9 +23,18 @@ GRAFANA_AUTH=username:password GRAFANA_URL=https://stack.grafana.net ./terraform
 
 The generated `provider.tf` omits `auth` and `tls_key`. When running Terraform against the generated code, set `GRAFANA_AUTH` and, if needed, `GRAFANA_TLS_KEY` (the Terraform provider does not read `HTTPS_TLS_KEY`).
 
-List of supported [Grafana](https://grafana.com) resources:
+Use a Grafana server with paginated search (Grafana 6.2 or newer).
+Repeated pages stop the import rather than silently omitting objects.
+With `grafana/grafana` 5.2.0, discovery selects objects by UID (for example,
+`--filter=dashboard=my-uid`), not by title, slug or numeric folder ID.
+The plugin records `orgID:UID` in state. Numeric-only folder UIDs cannot be
+distinguished from legacy numeric IDs and stop the import. Use a new output
+directory per Grafana stack and organization. Reconcile old addresses by UID
+before switching: dashboards now embed the provider's refreshed `config_json`
+instead of writing a separate slug-based file. Protect configuration like state; it may contain
+sensitive user-defined content.
 
-* `dashboard`
-  * `grafana_dashboard`
-* `folder`
-  * `grafana_folder`
+| Service selector | Managed resource | Filter key |
+| --- | --- | --- |
+| `grafana_dashboard` | `grafana_dashboard` | `dashboard` |
+| `grafana_folder` | `grafana_folder` | `folder` |

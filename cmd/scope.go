@@ -27,6 +27,8 @@ func (plan *ImportPlan) scopeTarget() []string {
 			endpoint = ""
 		}
 		return []string{arg(0), endpoint} // owner/group and API URL, not token
+	case "grafana":
+		return []string{arg(0), arg(1)} // endpoint and organization
 	case "google", "google-beta":
 		return []string{arg(0), arg(1)} // region and project
 	case "panos", "yandex", "openstack", "tencentcloud":

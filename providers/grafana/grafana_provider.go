@@ -3,8 +3,10 @@
 package grafana
 
 import (
+	"net/url"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/pkg/errors"
@@ -25,7 +27,7 @@ type GrafanaProvider struct { //nolint
 func (p GrafanaProvider) GetResourceConnections() map[string]map[string][]string {
 	return map[string]map[string][]string{
 		"grafana_dashboard": {
-			"grafana_folder": []string{"folder", "id"},
+			"grafana_folder": []string{"folder", "uid"},
 		},
 	}
 }
@@ -60,7 +62,7 @@ func (p *GrafanaProvider) GetConfig() cty.Value {
 	})
 }
 
-func (p *GrafanaProvider) Init(_ []string) error {
+func (p *GrafanaProvider) Init(args []string) error {
 	p.auth = ""
 	p.url = ""
 	p.orgID = 0
@@ -74,17 +76,28 @@ func (p *GrafanaProvider) Init(_ []string) error {
 		return errors.New("Grafana API authentication must be set through `GRAFANA_AUTH` env var, either as an API token or as username:password for HTTP basic auth")
 	}
 
-	url := os.Getenv("GRAFANA_URL")
-	if url == "" {
+	endpoint := os.Getenv("GRAFANA_URL")
+	if endpoint == "" {
 		return errors.New("Grafana API URL must be set through `GRAFANA_URL` env var")
 	}
 
-	orgID, err := strconv.Atoi(os.Getenv("GRAFANA_ORG_ID"))
-	if err != nil {
-		orgID = 1
+	u, err := url.Parse(endpoint)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return errors.New("GRAFANA_URL must be an HTTP(S) endpoint without credentials, query or fragment")
+	}
+	orgID := 1
+	if raw := os.Getenv("GRAFANA_ORG_ID"); raw != "" {
+		orgID, err = strconv.Atoi(raw)
+		if err != nil || orgID <= 0 {
+			return errors.New("GRAFANA_ORG_ID must be a positive integer")
+		}
+	}
+	endpoint = strings.TrimRight(endpoint, "/")
+	if len(args) != 0 && (len(args) != 2 || args[0] != endpoint || args[1] != strconv.Itoa(orgID)) {
+		return errors.New("Grafana endpoint or organization differs from saved plan; restore the original settings or regenerate the plan")
 	}
 	p.auth = auth
-	p.url = url
+	p.url = endpoint
 	p.orgID = orgID
 	p.tlsKey = os.Getenv("HTTPS_TLS_KEY")
 	p.tlsCert = os.Getenv("HTTPS_TLS_CERT")
