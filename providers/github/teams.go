@@ -102,7 +102,7 @@ func (g *TeamsGenerator) InitResources() error {
 		return err
 	}
 
-	opt := &githubAPI.ListOptions{PerPage: 1}
+	opt := &githubAPI.ListOptions{PerPage: 100}
 
 	for {
 		teams, resp, err := client.Teams.ListTeams(ctx, g.Args["owner"].(string), opt)

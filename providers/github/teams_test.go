@@ -4,12 +4,92 @@ package github
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
 
 	githubAPI "github.com/google/go-github/v93/github"
 )
+
+func TestTeamsInitResourcesPagination(t *testing.T) {
+	const path = "/api/v3/orgs/test-org/teams"
+	var teams []string
+	var want []githubResourceWant
+	for i := 1; i <= 101; i++ {
+		id := strconv.Itoa(i)
+		teams = append(teams, fmt.Sprintf(`{"id":%d,"name":"team%d","slug":"team%d"}`, i, i, i))
+		want = append(want,
+			githubResourceWant{id: id, name: "tfer--team" + id, typ: "github_team"},
+			githubResourceWant{id: id + ":alice", name: "tfer--team" + id + "_alice", typ: "github_team_membership"},
+			githubResourceWant{id: id + ":api", name: "tfer--team" + id + "_api", typ: "github_team_repository"},
+		)
+	}
+
+	for _, tc := range []struct {
+		name         string
+		failPageTwo  bool
+		wantChildren int
+	}{
+		{name: "all teams", wantChildren: 101},
+		{name: "second page denied", failPageTwo: true, wantChildren: 100},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var parents, members, repos int
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				page, ok := githubTestPage(t, r)
+				if !ok {
+					http.Error(w, "unexpected pagination query", http.StatusBadRequest)
+					return
+				}
+				switch r.URL.Path {
+				case path:
+					parents++
+					switch {
+					case parents == 1 && page == 1:
+						writeGitHubTestPage(w, r, "http://"+r.Host, 2, "["+strings.Join(teams[:100], ",")+"]")
+					case parents == 2 && page == 2:
+						if tc.failPageTwo {
+							http.Error(w, `{"message":"teams denied"}`, http.StatusForbidden)
+							return
+						}
+						writeGitHubTestPage(w, r, "", 0, "["+teams[100]+"]")
+					default:
+						unexpectedGitHubPage(t, w, r, page)
+					}
+				case fmt.Sprintf("%s/team%d/members", path, members+1):
+					members++
+					writeGitHubTestPage(w, r, "", 0, `[{"login":"alice"}]`)
+				case fmt.Sprintf("%s/team%d/repos", path, repos+1):
+					repos++
+					writeGitHubTestPage(w, r, "", 0, `[{"name":"api"}]`)
+				default:
+					unexpectedGitHubRequest(t, w, r)
+				}
+			}))
+			g := TeamsGenerator{}
+			g.SetArgs(map[string]interface{}{
+				"owner": "test-org", "base_url": server.URL, "app_id": int64(0), "token": "test-token",
+			})
+			err := g.InitResources()
+			server.Close()
+			if tc.failPageTwo {
+				if err == nil || !strings.Contains(err.Error(), "list github teams for test-org") || !strings.Contains(err.Error(), "teams denied") {
+					t.Fatalf("expected second page permission error with organization context, got %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			} else {
+				assertGithubResources(t, g.Resources, want)
+			}
+			if parents != 2 || members != tc.wantChildren || repos != tc.wantChildren {
+				t.Fatalf("requests (teams, members, repos) = (%d, %d, %d), want (2, %d, %d)", parents, members, repos, tc.wantChildren, tc.wantChildren)
+			}
+		})
+	}
+}
 
 func TestTeamChildResourcesPaginateAndMap(t *testing.T) {
 	ctx := context.Background()
