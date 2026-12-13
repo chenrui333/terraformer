@@ -2,6 +2,30 @@
   "version": 1,
   "resources": [
     {
+      "resource": "ionoscloud_dataplatform_cluster",
+      "service_family": "dataplatform",
+      "reason": "The current IONOS Cloud provider cannot import or refresh Data Platform clusters.",
+      "evidence": "Provider 6.7.13 registered DataplatformClusterResource. Version 6.7.14 removed Data Platform, and 6.7.44 has no managed schema for ionoscloud_dataplatform_cluster.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/ionos-cloud/terraform-provider-ionoscloud/blob/v6.7.13/ionoscloud/provider.go#L136",
+        "https://github.com/ionos-cloud/terraform-provider-ionoscloud/blob/v6.7.44/CHANGELOG.md#L356-L362",
+        "https://github.com/ionos-cloud/terraform-provider-ionoscloud/blob/v6.7.44/ionoscloud/provider.go#L96-L155"
+      ]
+    },
+    {
+      "resource": "ionoscloud_dataplatform_node_pool",
+      "service_family": "dataplatform",
+      "reason": "The current IONOS Cloud provider cannot import or refresh Data Platform node pools.",
+      "evidence": "Provider 6.7.13 registered DataplatformNodePoolResource. Version 6.7.14 removed Data Platform, and 6.7.44 has no managed schema for ionoscloud_dataplatform_node_pool. Kubernetes node pools are a different resource.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/ionos-cloud/terraform-provider-ionoscloud/blob/v6.7.13/ionoscloud/provider.go#L137",
+        "https://github.com/ionos-cloud/terraform-provider-ionoscloud/blob/v6.7.44/CHANGELOG.md#L356-L362",
+        "https://github.com/ionos-cloud/terraform-provider-ionoscloud/blob/v6.7.44/ionoscloud/provider.go#L96-L155"
+      ]
+    },
+    {
       "resource": "ionoscloud_mongo_cluster_v2",
       "service_family": "mongodb",
       "reason": "Import cannot reconstruct the initial database user's password for a MongoDB v2 cluster.",
