@@ -376,7 +376,7 @@ func (g *LexV2ModelsGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	svc := lexmodelsv2.NewFromConfig(config)
+	svc := (*lexmodelsv2SDKReader)(lexmodelsv2.NewFromConfig(config))
 
 	loadBots := g.shouldLoadLexV2Resource(lexV2ServiceName(lexV2BotResourceType))
 	loadBotLocales := g.shouldLoadLexV2Resource(lexV2ServiceName(lexV2BotLocaleResourceType))
@@ -459,7 +459,7 @@ func (g *LexV2ModelsGenerator) loadLexV2Bots(bots []lexv2types.BotSummary) {
 	}
 }
 
-func (g *LexV2ModelsGenerator) loadLexV2BotChildren(svc *lexmodelsv2.Client, bots []lexv2types.BotSummary, loadBotLocales, loadIntents, loadSlots, loadSlotTypes bool) error {
+func (g *LexV2ModelsGenerator) loadLexV2BotChildren(svc *lexmodelsv2SDKReader, bots []lexv2types.BotSummary, loadBotLocales, loadIntents, loadSlots, loadSlotTypes bool) error {
 	for _, bot := range bots {
 		botID := StringValue(bot.BotId)
 		if botID == "" || !lexV2BotImportable(bot.BotStatus) {
@@ -546,7 +546,7 @@ func listLexV2Intents(svc lexmodelsv2.ListIntentsAPIClient, botID, botVersion, l
 	return intents, nil
 }
 
-func (g *LexV2ModelsGenerator) loadLexV2Slots(svc *lexmodelsv2.Client, botID, localeID string, intents []lexv2types.IntentSummary) error {
+func (g *LexV2ModelsGenerator) loadLexV2Slots(svc *lexmodelsv2SDKReader, botID, localeID string, intents []lexv2types.IntentSummary) error {
 	for _, intent := range intents {
 		intentID := StringValue(intent.IntentId)
 		if intentID == "" {

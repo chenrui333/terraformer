@@ -41,7 +41,7 @@ func rdsStatusImportable(status string) bool {
 	return status != ""
 }
 
-func (g *RDSGenerator) loadDBClusters(svc *rds.Client) error {
+func (g *RDSGenerator) loadDBClusters(svc *rdsSDKReader) error {
 	p := rds.NewDescribeDBClustersPaginator(svc, &rds.DescribeDBClustersInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -59,7 +59,7 @@ func (g *RDSGenerator) loadDBClusters(svc *rds.Client) error {
 	return nil
 }
 
-func (g *RDSGenerator) loadDBClusterParameterGroups(svc *rds.Client) error {
+func (g *RDSGenerator) loadDBClusterParameterGroups(svc *rdsSDKReader) error {
 	p := rds.NewDescribeDBClusterParameterGroupsPaginator(svc, &rds.DescribeDBClusterParameterGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -87,7 +87,7 @@ func (g *RDSGenerator) loadDBClusterParameterGroups(svc *rds.Client) error {
 	return nil
 }
 
-func (g *RDSGenerator) loadDBClusterEndpoints(svc *rds.Client) error {
+func (g *RDSGenerator) loadDBClusterEndpoints(svc *rdsSDKReader) error {
 	p := rds.NewDescribeDBClusterEndpointsPaginator(svc, &rds.DescribeDBClusterEndpointsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -117,7 +117,7 @@ func (g *RDSGenerator) loadDBClusterEndpoints(svc *rds.Client) error {
 	return nil
 }
 
-func (g *RDSGenerator) loadDBClusterSnapshots(svc *rds.Client) error {
+func (g *RDSGenerator) loadDBClusterSnapshots(svc *rdsSDKReader) error {
 	p := rds.NewDescribeDBClusterSnapshotsPaginator(svc, &rds.DescribeDBClusterSnapshotsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -138,7 +138,7 @@ func (g *RDSGenerator) loadDBClusterSnapshots(svc *rds.Client) error {
 	return nil
 }
 
-func (g *RDSGenerator) loadDBProxies(svc *rds.Client) error {
+func (g *RDSGenerator) loadDBProxies(svc *rdsSDKReader) error {
 	p := rds.NewDescribeDBProxiesPaginator(svc, &rds.DescribeDBProxiesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -168,7 +168,7 @@ func (g *RDSGenerator) loadDBProxies(svc *rds.Client) error {
 	return nil
 }
 
-func (g *RDSGenerator) loadDBProxyTargetGroups(svc *rds.Client, proxyName string) error {
+func (g *RDSGenerator) loadDBProxyTargetGroups(svc *rdsSDKReader, proxyName string) error {
 	p := rds.NewDescribeDBProxyTargetGroupsPaginator(svc, &rds.DescribeDBProxyTargetGroupsInput{
 		DBProxyName: aws.String(proxyName),
 	})
@@ -203,7 +203,7 @@ func (g *RDSGenerator) loadDBProxyTargetGroups(svc *rds.Client, proxyName string
 	return nil
 }
 
-func (g *RDSGenerator) loadDBProxyTargets(svc *rds.Client, proxyName, targetGroupName string) error {
+func (g *RDSGenerator) loadDBProxyTargets(svc *rdsSDKReader, proxyName, targetGroupName string) error {
 	p := rds.NewDescribeDBProxyTargetsPaginator(svc, &rds.DescribeDBProxyTargetsInput{
 		DBProxyName:     aws.String(proxyName),
 		TargetGroupName: aws.String(targetGroupName),
@@ -242,7 +242,7 @@ func (g *RDSGenerator) loadDBProxyTargets(svc *rds.Client, proxyName, targetGrou
 	return nil
 }
 
-func (g *RDSGenerator) loadDBProxyEndpoints(svc *rds.Client, proxyName string) error {
+func (g *RDSGenerator) loadDBProxyEndpoints(svc *rdsSDKReader, proxyName string) error {
 	p := rds.NewDescribeDBProxyEndpointsPaginator(svc, &rds.DescribeDBProxyEndpointsInput{
 		DBProxyName: aws.String(proxyName),
 	})
@@ -273,7 +273,7 @@ func (g *RDSGenerator) loadDBProxyEndpoints(svc *rds.Client, proxyName string) e
 	return nil
 }
 
-func (g *RDSGenerator) loadDBInstances(svc *rds.Client) error {
+func (g *RDSGenerator) loadDBInstances(svc *rdsSDKReader) error {
 	p := rds.NewDescribeDBInstancesPaginator(svc, &rds.DescribeDBInstancesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -304,7 +304,7 @@ func (g *RDSGenerator) loadDBInstances(svc *rds.Client) error {
 	return nil
 }
 
-func (g *RDSGenerator) loadDBInstanceSnapshots(svc *rds.Client) error {
+func (g *RDSGenerator) loadDBInstanceSnapshots(svc *rdsSDKReader) error {
 	p := rds.NewDescribeDBSnapshotsPaginator(svc, &rds.DescribeDBSnapshotsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -412,7 +412,7 @@ func (g *RDSGenerator) addRDSClusterRoleAssociations(clusterID string, roles []r
 	return added
 }
 
-func (g *RDSGenerator) loadDBParameterGroups(svc *rds.Client) error {
+func (g *RDSGenerator) loadDBParameterGroups(svc *rdsSDKReader) error {
 	p := rds.NewDescribeDBParameterGroupsPaginator(svc, &rds.DescribeDBParameterGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -436,7 +436,7 @@ func (g *RDSGenerator) loadDBParameterGroups(svc *rds.Client) error {
 	return nil
 }
 
-func (g *RDSGenerator) loadDBSubnetGroups(svc *rds.Client) error {
+func (g *RDSGenerator) loadDBSubnetGroups(svc *rdsSDKReader) error {
 	p := rds.NewDescribeDBSubnetGroupsPaginator(svc, &rds.DescribeDBSubnetGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -457,7 +457,7 @@ func (g *RDSGenerator) loadDBSubnetGroups(svc *rds.Client) error {
 	return nil
 }
 
-func (g *RDSGenerator) loadOptionGroups(svc *rds.Client) error {
+func (g *RDSGenerator) loadOptionGroups(svc *rdsSDKReader) error {
 	p := rds.NewDescribeOptionGroupsPaginator(svc, &rds.DescribeOptionGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -481,7 +481,7 @@ func (g *RDSGenerator) loadOptionGroups(svc *rds.Client) error {
 	return nil
 }
 
-func (g *RDSGenerator) loadEventSubscription(svc *rds.Client) error {
+func (g *RDSGenerator) loadEventSubscription(svc *rdsSDKReader) error {
 	p := rds.NewDescribeEventSubscriptionsPaginator(svc, &rds.DescribeEventSubscriptionsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -502,7 +502,7 @@ func (g *RDSGenerator) loadEventSubscription(svc *rds.Client) error {
 	return nil
 }
 
-func (g *RDSGenerator) loadRDSGlobalClusters(svc *rds.Client) error {
+func (g *RDSGenerator) loadRDSGlobalClusters(svc *rdsSDKReader) error {
 	p := rds.NewDescribeGlobalClustersPaginator(svc, &rds.DescribeGlobalClustersInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -532,7 +532,7 @@ func (g *RDSGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := rds.NewFromConfig(config)
+	svc := (*rdsSDKReader)(rds.NewFromConfig(config))
 
 	if err := g.loadDBClusters(svc); err != nil {
 		return err

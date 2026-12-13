@@ -29,7 +29,7 @@ func (g *CloudFrontGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := cloudfront.NewFromConfig(config)
+	svc := (*cloudfrontSDKReader)(cloudfront.NewFromConfig(config))
 
 	if err := g.loadDistribution(svc); err != nil {
 		return err
@@ -69,7 +69,7 @@ func (g *CloudFrontGenerator) loadOptionalResources(loaders []cloudFrontOptional
 	}
 }
 
-func (g *CloudFrontGenerator) loadDistribution(svc *cloudfront.Client) error {
+func (g *CloudFrontGenerator) loadDistribution(svc *cloudfrontSDKReader) error {
 	p := cloudfront.NewListDistributionsPaginator(svc, &cloudfront.ListDistributionsInput{})
 	for p.HasMorePages() {
 		page, e := p.NextPage(context.TODO())
@@ -108,7 +108,7 @@ func (g *CloudFrontGenerator) loadDistribution(svc *cloudfront.Client) error {
 	return nil
 }
 
-func (g *CloudFrontGenerator) loadMonitoringSubscription(svc *cloudfront.Client, distributionID string) error {
+func (g *CloudFrontGenerator) loadMonitoringSubscription(svc *cloudfrontSDKReader, distributionID string) error {
 	out, err := svc.GetMonitoringSubscription(context.TODO(), &cloudfront.GetMonitoringSubscriptionInput{
 		DistributionId: aws.String(distributionID),
 	})
@@ -136,7 +136,7 @@ func (g *CloudFrontGenerator) loadMonitoringSubscription(svc *cloudfront.Client,
 	return nil
 }
 
-func (g *CloudFrontGenerator) loadCachePolicy(svc *cloudfront.Client) error {
+func (g *CloudFrontGenerator) loadCachePolicy(svc *cloudfrontSDKReader) error {
 	var marker *string
 	for {
 		out, err := svc.ListCachePolicies(context.TODO(), &cloudfront.ListCachePoliciesInput{
@@ -173,7 +173,7 @@ func (g *CloudFrontGenerator) loadCachePolicy(svc *cloudfront.Client) error {
 	return nil
 }
 
-func (g *CloudFrontGenerator) loadOriginAccessControls(svc *cloudfront.Client) error {
+func (g *CloudFrontGenerator) loadOriginAccessControls(svc *cloudfrontSDKReader) error {
 	var marker *string
 	for {
 		out, err := svc.ListOriginAccessControls(context.TODO(), &cloudfront.ListOriginAccessControlsInput{Marker: marker})
@@ -204,7 +204,7 @@ func (g *CloudFrontGenerator) loadOriginAccessControls(svc *cloudfront.Client) e
 	return nil
 }
 
-func (g *CloudFrontGenerator) loadOriginAccessIdentities(svc *cloudfront.Client) error {
+func (g *CloudFrontGenerator) loadOriginAccessIdentities(svc *cloudfrontSDKReader) error {
 	p := cloudfront.NewListCloudFrontOriginAccessIdentitiesPaginator(svc, &cloudfront.ListCloudFrontOriginAccessIdentitiesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -231,7 +231,7 @@ func (g *CloudFrontGenerator) loadOriginAccessIdentities(svc *cloudfront.Client)
 	return nil
 }
 
-func (g *CloudFrontGenerator) loadOriginRequestPolicies(svc *cloudfront.Client) error {
+func (g *CloudFrontGenerator) loadOriginRequestPolicies(svc *cloudfrontSDKReader) error {
 	var marker *string
 	for {
 		out, err := svc.ListOriginRequestPolicies(context.TODO(), &cloudfront.ListOriginRequestPoliciesInput{
@@ -268,7 +268,7 @@ func (g *CloudFrontGenerator) loadOriginRequestPolicies(svc *cloudfront.Client) 
 	return nil
 }
 
-func (g *CloudFrontGenerator) loadResponseHeadersPolicies(svc *cloudfront.Client) error {
+func (g *CloudFrontGenerator) loadResponseHeadersPolicies(svc *cloudfrontSDKReader) error {
 	var marker *string
 	for {
 		out, err := svc.ListResponseHeadersPolicies(context.TODO(), &cloudfront.ListResponseHeadersPoliciesInput{
@@ -305,7 +305,7 @@ func (g *CloudFrontGenerator) loadResponseHeadersPolicies(svc *cloudfront.Client
 	return nil
 }
 
-func (g *CloudFrontGenerator) loadRealtimeLogConfigs(svc *cloudfront.Client) error {
+func (g *CloudFrontGenerator) loadRealtimeLogConfigs(svc *cloudfrontSDKReader) error {
 	var marker *string
 	for {
 		out, err := svc.ListRealtimeLogConfigs(context.TODO(), &cloudfront.ListRealtimeLogConfigsInput{Marker: marker})
@@ -336,7 +336,7 @@ func (g *CloudFrontGenerator) loadRealtimeLogConfigs(svc *cloudfront.Client) err
 	return nil
 }
 
-func (g *CloudFrontGenerator) loadFunctions(svc *cloudfront.Client) error {
+func (g *CloudFrontGenerator) loadFunctions(svc *cloudfrontSDKReader) error {
 	var marker *string
 	// Function names are the Terraform import ID, and list results can include multiple
 	// stages of the same function. Emit one resource per function name.
@@ -374,7 +374,7 @@ func (g *CloudFrontGenerator) loadFunctions(svc *cloudfront.Client) error {
 	return nil
 }
 
-func (g *CloudFrontGenerator) loadPublicKeys(svc *cloudfront.Client) error {
+func (g *CloudFrontGenerator) loadPublicKeys(svc *cloudfrontSDKReader) error {
 	p := cloudfront.NewListPublicKeysPaginator(svc, &cloudfront.ListPublicKeysInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -401,7 +401,7 @@ func (g *CloudFrontGenerator) loadPublicKeys(svc *cloudfront.Client) error {
 	return nil
 }
 
-func (g *CloudFrontGenerator) loadKeyGroups(svc *cloudfront.Client) error {
+func (g *CloudFrontGenerator) loadKeyGroups(svc *cloudfrontSDKReader) error {
 	var marker *string
 	for {
 		out, err := svc.ListKeyGroups(context.TODO(), &cloudfront.ListKeyGroupsInput{Marker: marker})
@@ -435,7 +435,7 @@ func (g *CloudFrontGenerator) loadKeyGroups(svc *cloudfront.Client) error {
 	return nil
 }
 
-func (g *CloudFrontGenerator) loadFieldLevelEncryptionConfigs(svc *cloudfront.Client) error {
+func (g *CloudFrontGenerator) loadFieldLevelEncryptionConfigs(svc *cloudfrontSDKReader) error {
 	var marker *string
 	for {
 		out, err := svc.ListFieldLevelEncryptionConfigs(context.TODO(), &cloudfront.ListFieldLevelEncryptionConfigsInput{Marker: marker})
@@ -466,7 +466,7 @@ func (g *CloudFrontGenerator) loadFieldLevelEncryptionConfigs(svc *cloudfront.Cl
 	return nil
 }
 
-func (g *CloudFrontGenerator) loadFieldLevelEncryptionProfiles(svc *cloudfront.Client) error {
+func (g *CloudFrontGenerator) loadFieldLevelEncryptionProfiles(svc *cloudfrontSDKReader) error {
 	var marker *string
 	for {
 		out, err := svc.ListFieldLevelEncryptionProfiles(context.TODO(), &cloudfront.ListFieldLevelEncryptionProfilesInput{Marker: marker})
@@ -497,7 +497,7 @@ func (g *CloudFrontGenerator) loadFieldLevelEncryptionProfiles(svc *cloudfront.C
 	return nil
 }
 
-func (g *CloudFrontGenerator) loadContinuousDeploymentPolicies(svc *cloudfront.Client) error {
+func (g *CloudFrontGenerator) loadContinuousDeploymentPolicies(svc *cloudfrontSDKReader) error {
 	var marker *string
 	for {
 		out, err := svc.ListContinuousDeploymentPolicies(context.TODO(), &cloudfront.ListContinuousDeploymentPoliciesInput{Marker: marker})
@@ -531,7 +531,7 @@ func (g *CloudFrontGenerator) loadContinuousDeploymentPolicies(svc *cloudfront.C
 	return nil
 }
 
-func (g *CloudFrontGenerator) loadVpcOrigins(svc *cloudfront.Client) error {
+func (g *CloudFrontGenerator) loadVpcOrigins(svc *cloudfrontSDKReader) error {
 	var marker *string
 	for {
 		out, err := svc.ListVpcOrigins(context.TODO(), &cloudfront.ListVpcOriginsInput{Marker: marker})
@@ -562,7 +562,7 @@ func (g *CloudFrontGenerator) loadVpcOrigins(svc *cloudfront.Client) error {
 	return nil
 }
 
-func (g *CloudFrontGenerator) loadKeyValueStores(svc *cloudfront.Client) error {
+func (g *CloudFrontGenerator) loadKeyValueStores(svc *cloudfrontSDKReader) error {
 	p := cloudfront.NewListKeyValueStoresPaginator(svc, &cloudfront.ListKeyValueStoresInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())

@@ -83,7 +83,7 @@ func (g *DmsGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := databasemigrationservice.NewFromConfig(config)
+	svc := (*databasemigrationserviceSDKReader)(databasemigrationservice.NewFromConfig(config))
 
 	if err := g.loadReplicationInstances(svc); err != nil {
 		return err
@@ -108,7 +108,7 @@ func (g *DmsGenerator) InitResources() error {
 	return nil
 }
 
-func (g *DmsGenerator) loadReplicationInstances(svc *databasemigrationservice.Client) error {
+func (g *DmsGenerator) loadReplicationInstances(svc *databasemigrationserviceSDKReader) error {
 	p := databasemigrationservice.NewDescribeReplicationInstancesPaginator(svc, &databasemigrationservice.DescribeReplicationInstancesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -124,7 +124,7 @@ func (g *DmsGenerator) loadReplicationInstances(svc *databasemigrationservice.Cl
 	return nil
 }
 
-func (g *DmsGenerator) loadReplicationSubnetGroups(svc *databasemigrationservice.Client) error {
+func (g *DmsGenerator) loadReplicationSubnetGroups(svc *databasemigrationserviceSDKReader) error {
 	p := databasemigrationservice.NewDescribeReplicationSubnetGroupsPaginator(svc, &databasemigrationservice.DescribeReplicationSubnetGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -140,7 +140,7 @@ func (g *DmsGenerator) loadReplicationSubnetGroups(svc *databasemigrationservice
 	return nil
 }
 
-func (g *DmsGenerator) loadEndpoints(svc *databasemigrationservice.Client) error {
+func (g *DmsGenerator) loadEndpoints(svc *databasemigrationserviceSDKReader) error {
 	p := databasemigrationservice.NewDescribeEndpointsPaginator(svc, &databasemigrationservice.DescribeEndpointsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -159,7 +159,7 @@ func (g *DmsGenerator) loadEndpoints(svc *databasemigrationservice.Client) error
 	return nil
 }
 
-func (g *DmsGenerator) loadReplicationTasks(svc *databasemigrationservice.Client) error {
+func (g *DmsGenerator) loadReplicationTasks(svc *databasemigrationserviceSDKReader) error {
 	p := databasemigrationservice.NewDescribeReplicationTasksPaginator(svc, &databasemigrationservice.DescribeReplicationTasksInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -175,7 +175,7 @@ func (g *DmsGenerator) loadReplicationTasks(svc *databasemigrationservice.Client
 	return nil
 }
 
-func (g *DmsGenerator) loadCertificates(svc *databasemigrationservice.Client) error {
+func (g *DmsGenerator) loadCertificates(svc *databasemigrationserviceSDKReader) error {
 	p := databasemigrationservice.NewDescribeCertificatesPaginator(svc, &databasemigrationservice.DescribeCertificatesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -191,7 +191,7 @@ func (g *DmsGenerator) loadCertificates(svc *databasemigrationservice.Client) er
 	return nil
 }
 
-func (g *DmsGenerator) loadEventSubscriptions(svc *databasemigrationservice.Client) error {
+func (g *DmsGenerator) loadEventSubscriptions(svc *databasemigrationserviceSDKReader) error {
 	p := databasemigrationservice.NewDescribeEventSubscriptionsPaginator(svc, &databasemigrationservice.DescribeEventSubscriptionsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -207,7 +207,7 @@ func (g *DmsGenerator) loadEventSubscriptions(svc *databasemigrationservice.Clie
 	return nil
 }
 
-func (g *DmsGenerator) loadReplicationConfigs(svc *databasemigrationservice.Client) error {
+func (g *DmsGenerator) loadReplicationConfigs(svc *databasemigrationserviceSDKReader) error {
 	p := databasemigrationservice.NewDescribeReplicationConfigsPaginator(svc, &databasemigrationservice.DescribeReplicationConfigsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())

@@ -56,7 +56,7 @@ func (g *GuardDutyGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := guardduty.NewFromConfig(config)
+	svc := (*guarddutySDKReader)(guardduty.NewFromConfig(config))
 	if err := g.loadOrganizationAdminAccounts(svc); err != nil {
 		if !guardDutyOrganizationResourceUnavailable(err) {
 			return err
@@ -116,7 +116,7 @@ func (g *GuardDutyGenerator) PostConvertHook() error {
 	return nil
 }
 
-func (g *GuardDutyGenerator) loadDetectorChildren(svc *guardduty.Client, detectorID string) error {
+func (g *GuardDutyGenerator) loadDetectorChildren(svc *guarddutySDKReader, detectorID string) error {
 	if err := g.loadFilters(svc, detectorID); err != nil {
 		return err
 	}
@@ -140,7 +140,7 @@ func (g *GuardDutyGenerator) loadDetectorChildren(svc *guardduty.Client, detecto
 	return g.loadPublishingDestinations(svc, detectorID)
 }
 
-func (g *GuardDutyGenerator) loadOrganizationAdminAccounts(svc *guardduty.Client) error {
+func (g *GuardDutyGenerator) loadOrganizationAdminAccounts(svc *guarddutySDKReader) error {
 	paginator := guardduty.NewListOrganizationAdminAccountsPaginator(svc, &guardduty.ListOrganizationAdminAccountsInput{})
 	for paginator.HasMorePages() {
 		page, err := paginator.NextPage(context.TODO())
@@ -161,7 +161,7 @@ func (g *GuardDutyGenerator) loadOrganizationAdminAccounts(svc *guardduty.Client
 	return nil
 }
 
-func (g *GuardDutyGenerator) loadFilters(svc *guardduty.Client, detectorID string) error {
+func (g *GuardDutyGenerator) loadFilters(svc *guarddutySDKReader, detectorID string) error {
 	paginator := guardduty.NewListFiltersPaginator(svc, &guardduty.ListFiltersInput{
 		DetectorId: aws.String(detectorID),
 	})
@@ -194,7 +194,7 @@ func (g *GuardDutyGenerator) loadFilters(svc *guardduty.Client, detectorID strin
 	return nil
 }
 
-func (g *GuardDutyGenerator) loadIPSets(svc *guardduty.Client, detectorID string) error {
+func (g *GuardDutyGenerator) loadIPSets(svc *guarddutySDKReader, detectorID string) error {
 	paginator := guardduty.NewListIPSetsPaginator(svc, &guardduty.ListIPSetsInput{
 		DetectorId: aws.String(detectorID),
 	})
@@ -227,7 +227,7 @@ func (g *GuardDutyGenerator) loadIPSets(svc *guardduty.Client, detectorID string
 	return nil
 }
 
-func (g *GuardDutyGenerator) loadThreatIntelSets(svc *guardduty.Client, detectorID string) error {
+func (g *GuardDutyGenerator) loadThreatIntelSets(svc *guarddutySDKReader, detectorID string) error {
 	paginator := guardduty.NewListThreatIntelSetsPaginator(svc, &guardduty.ListThreatIntelSetsInput{
 		DetectorId: aws.String(detectorID),
 	})
@@ -260,7 +260,7 @@ func (g *GuardDutyGenerator) loadThreatIntelSets(svc *guardduty.Client, detector
 	return nil
 }
 
-func (g *GuardDutyGenerator) loadMembers(svc *guardduty.Client, detectorID string) error {
+func (g *GuardDutyGenerator) loadMembers(svc *guarddutySDKReader, detectorID string) error {
 	paginator := guardduty.NewListMembersPaginator(svc, &guardduty.ListMembersInput{
 		DetectorId:     aws.String(detectorID),
 		OnlyAssociated: aws.String("false"),
@@ -295,7 +295,7 @@ func (g *GuardDutyGenerator) loadMembers(svc *guardduty.Client, detectorID strin
 	return nil
 }
 
-func (g *GuardDutyGenerator) loadOrganizationConfiguration(svc *guardduty.Client, detectorID string) error {
+func (g *GuardDutyGenerator) loadOrganizationConfiguration(svc *guarddutySDKReader, detectorID string) error {
 	configuration, err := svc.DescribeOrganizationConfiguration(context.TODO(), &guardduty.DescribeOrganizationConfigurationInput{
 		DetectorId: aws.String(detectorID),
 	})
@@ -310,7 +310,7 @@ func (g *GuardDutyGenerator) loadOrganizationConfiguration(svc *guardduty.Client
 	return nil
 }
 
-func (g *GuardDutyGenerator) loadPublishingDestinations(svc *guardduty.Client, detectorID string) error {
+func (g *GuardDutyGenerator) loadPublishingDestinations(svc *guarddutySDKReader, detectorID string) error {
 	paginator := guardduty.NewListPublishingDestinationsPaginator(svc, &guardduty.ListPublishingDestinationsInput{
 		DetectorId: aws.String(detectorID),
 	})
@@ -344,7 +344,7 @@ func (g *GuardDutyGenerator) loadPublishingDestinations(svc *guardduty.Client, d
 	return nil
 }
 
-func (g *GuardDutyGenerator) loadMalwareProtectionPlans(svc *guardduty.Client) error {
+func (g *GuardDutyGenerator) loadMalwareProtectionPlans(svc *guarddutySDKReader) error {
 	planIDs, err := listGuardDutyMalwareProtectionPlans(svc)
 	if err != nil {
 		return err
@@ -374,7 +374,7 @@ func (g *GuardDutyGenerator) loadMalwareProtectionPlans(svc *guardduty.Client) e
 	return nil
 }
 
-func listGuardDutyDetectors(svc *guardduty.Client) ([]string, error) {
+func listGuardDutyDetectors(svc *guarddutySDKReader) ([]string, error) {
 	var detectors []string
 	paginator := guardduty.NewListDetectorsPaginator(svc, &guardduty.ListDetectorsInput{})
 	for paginator.HasMorePages() {
@@ -387,7 +387,7 @@ func listGuardDutyDetectors(svc *guardduty.Client) ([]string, error) {
 	return detectors, nil
 }
 
-func listGuardDutyMalwareProtectionPlans(svc *guardduty.Client) ([]string, error) {
+func listGuardDutyMalwareProtectionPlans(svc *guarddutySDKReader) ([]string, error) {
 	var planIDs []string
 	input := &guardduty.ListMalwareProtectionPlansInput{}
 	for {
@@ -406,7 +406,7 @@ func listGuardDutyMalwareProtectionPlans(svc *guardduty.Client) ([]string, error
 	return planIDs, nil
 }
 
-func getGuardDutyMember(svc *guardduty.Client, detectorID, accountID string) (*guarddutytypes.Member, error) {
+func getGuardDutyMember(svc *guarddutySDKReader, detectorID, accountID string) (*guarddutytypes.Member, error) {
 	output, err := svc.GetMembers(context.TODO(), &guardduty.GetMembersInput{
 		AccountIds: []string{accountID},
 		DetectorId: aws.String(detectorID),

@@ -136,7 +136,7 @@ func (g *SageMakerGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	svc := sagemaker.NewFromConfig(config)
+	svc := (*sagemakerSDKReader)(sagemaker.NewFromConfig(config))
 
 	if g.shouldLoadSageMakerResource(sageMakerServiceName(sageMakerAlgorithmResourceType)) {
 		if err := g.loadAlgorithms(svc); err != nil {
@@ -346,7 +346,7 @@ func sageMakerServiceName(resourceType string) string {
 	return strings.TrimPrefix(resourceType, "aws_")
 }
 
-func (g *SageMakerGenerator) loadAlgorithms(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadAlgorithms(svc *sagemakerSDKReader) error {
 	algorithms, err := listSageMakerAlgorithms(svc)
 	if err != nil {
 		return err
@@ -372,7 +372,7 @@ func listSageMakerAlgorithms(svc sagemaker.ListAlgorithmsAPIClient) ([]sagemaker
 	return algorithms, nil
 }
 
-func (g *SageMakerGenerator) loadModels(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadModels(svc *sagemakerSDKReader) error {
 	p := sagemaker.NewListModelsPaginator(svc, &sagemaker.ListModelsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -388,7 +388,7 @@ func (g *SageMakerGenerator) loadModels(svc *sagemaker.Client) error {
 	return nil
 }
 
-func (g *SageMakerGenerator) loadEndpointConfigurations(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadEndpointConfigurations(svc *sagemakerSDKReader) error {
 	p := sagemaker.NewListEndpointConfigsPaginator(svc, &sagemaker.ListEndpointConfigsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -404,7 +404,7 @@ func (g *SageMakerGenerator) loadEndpointConfigurations(svc *sagemaker.Client) e
 	return nil
 }
 
-func (g *SageMakerGenerator) loadEndpoints(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadEndpoints(svc *sagemakerSDKReader) error {
 	p := sagemaker.NewListEndpointsPaginator(svc, &sagemaker.ListEndpointsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -420,7 +420,7 @@ func (g *SageMakerGenerator) loadEndpoints(svc *sagemaker.Client) error {
 	return nil
 }
 
-func (g *SageMakerGenerator) loadDomains(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadDomains(svc *sagemakerSDKReader) error {
 	p := sagemaker.NewListDomainsPaginator(svc, &sagemaker.ListDomainsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -436,7 +436,7 @@ func (g *SageMakerGenerator) loadDomains(svc *sagemaker.Client) error {
 	return nil
 }
 
-func (g *SageMakerGenerator) loadUserProfiles(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadUserProfiles(svc *sagemakerSDKReader) error {
 	p := sagemaker.NewListUserProfilesPaginator(svc, &sagemaker.ListUserProfilesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -464,14 +464,14 @@ func (g *SageMakerGenerator) loadUserProfiles(svc *sagemaker.Client) error {
 	return nil
 }
 
-func getSageMakerUserProfile(svc *sagemaker.Client, domainID, userProfileName string) (*sagemaker.DescribeUserProfileOutput, error) {
+func getSageMakerUserProfile(svc *sagemakerSDKReader, domainID, userProfileName string) (*sagemaker.DescribeUserProfileOutput, error) {
 	return svc.DescribeUserProfile(context.TODO(), &sagemaker.DescribeUserProfileInput{
 		DomainId:        &domainID,
 		UserProfileName: &userProfileName,
 	})
 }
 
-func (g *SageMakerGenerator) loadSpaces(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadSpaces(svc *sagemakerSDKReader) error {
 	p := sagemaker.NewListSpacesPaginator(svc, &sagemaker.ListSpacesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -497,14 +497,14 @@ func (g *SageMakerGenerator) loadSpaces(svc *sagemaker.Client) error {
 	return nil
 }
 
-func getSageMakerSpace(svc *sagemaker.Client, domainID, spaceName string) (*sagemaker.DescribeSpaceOutput, error) {
+func getSageMakerSpace(svc *sagemakerSDKReader, domainID, spaceName string) (*sagemaker.DescribeSpaceOutput, error) {
 	return svc.DescribeSpace(context.TODO(), &sagemaker.DescribeSpaceInput{
 		DomainId:  &domainID,
 		SpaceName: &spaceName,
 	})
 }
 
-func (g *SageMakerGenerator) loadApps(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadApps(svc *sagemakerSDKReader) error {
 	p := sagemaker.NewListAppsPaginator(svc, &sagemaker.ListAppsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -534,7 +534,7 @@ func (g *SageMakerGenerator) loadApps(svc *sagemaker.Client) error {
 	return nil
 }
 
-func getSageMakerApp(svc *sagemaker.Client, app sagemakertypes.AppDetails) (*sagemaker.DescribeAppOutput, error) {
+func getSageMakerApp(svc *sagemakerSDKReader, app sagemakertypes.AppDetails) (*sagemaker.DescribeAppOutput, error) {
 	appName := StringValue(app.AppName)
 	domainID := StringValue(app.DomainId)
 	input := &sagemaker.DescribeAppInput{
@@ -550,7 +550,7 @@ func getSageMakerApp(svc *sagemaker.Client, app sagemakertypes.AppDetails) (*sag
 	return svc.DescribeApp(context.TODO(), input)
 }
 
-func (g *SageMakerGenerator) loadAppImageConfigs(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadAppImageConfigs(svc *sagemakerSDKReader) error {
 	p := sagemaker.NewListAppImageConfigsPaginator(svc, &sagemaker.ListAppImageConfigsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -566,7 +566,7 @@ func (g *SageMakerGenerator) loadAppImageConfigs(svc *sagemaker.Client) error {
 	return nil
 }
 
-func listSageMakerImages(svc *sagemaker.Client) ([]sagemakertypes.Image, error) {
+func listSageMakerImages(svc *sagemakerSDKReader) ([]sagemakertypes.Image, error) {
 	p := sagemaker.NewListImagesPaginator(svc, &sagemaker.ListImagesInput{})
 	images := []sagemakertypes.Image{}
 	for p.HasMorePages() {
@@ -587,7 +587,7 @@ func (g *SageMakerGenerator) loadImages(images []sagemakertypes.Image) {
 	}
 }
 
-func (g *SageMakerGenerator) loadImageVersions(svc *sagemaker.Client, images []sagemakertypes.Image) error {
+func (g *SageMakerGenerator) loadImageVersions(svc *sagemakerSDKReader, images []sagemakertypes.Image) error {
 	for _, image := range images {
 		imageName := StringValue(image.ImageName)
 		if imageName == "" || !sageMakerImageImportable(image.ImageStatus) {
@@ -609,7 +609,7 @@ func (g *SageMakerGenerator) loadImageVersions(svc *sagemaker.Client, images []s
 	return nil
 }
 
-func (g *SageMakerGenerator) loadStudioLifecycleConfigs(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadStudioLifecycleConfigs(svc *sagemakerSDKReader) error {
 	p := sagemaker.NewListStudioLifecycleConfigsPaginator(svc, &sagemaker.ListStudioLifecycleConfigsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -625,7 +625,7 @@ func (g *SageMakerGenerator) loadStudioLifecycleConfigs(svc *sagemaker.Client) e
 	return nil
 }
 
-func (g *SageMakerGenerator) loadCodeRepositories(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadCodeRepositories(svc *sagemakerSDKReader) error {
 	p := sagemaker.NewListCodeRepositoriesPaginator(svc, &sagemaker.ListCodeRepositoriesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -641,7 +641,7 @@ func (g *SageMakerGenerator) loadCodeRepositories(svc *sagemaker.Client) error {
 	return nil
 }
 
-func (g *SageMakerGenerator) loadNotebookInstances(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadNotebookInstances(svc *sagemakerSDKReader) error {
 	notebooks, err := listSageMakerNotebookInstances(svc)
 	if err != nil {
 		return err
@@ -667,7 +667,7 @@ func listSageMakerNotebookInstances(svc sagemaker.ListNotebookInstancesAPIClient
 	return notebooks, nil
 }
 
-func (g *SageMakerGenerator) loadNotebookInstanceLifecycleConfigs(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadNotebookInstanceLifecycleConfigs(svc *sagemakerSDKReader) error {
 	configs, err := listSageMakerNotebookInstanceLifecycleConfigs(svc)
 	if err != nil {
 		return err
@@ -693,7 +693,7 @@ func listSageMakerNotebookInstanceLifecycleConfigs(svc sagemaker.ListNotebookIns
 	return configs, nil
 }
 
-func (g *SageMakerGenerator) loadFeatureGroups(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadFeatureGroups(svc *sagemakerSDKReader) error {
 	p := sagemaker.NewListFeatureGroupsPaginator(svc, &sagemaker.ListFeatureGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -709,7 +709,7 @@ func (g *SageMakerGenerator) loadFeatureGroups(svc *sagemaker.Client) error {
 	return nil
 }
 
-func listSageMakerModelPackageGroups(svc *sagemaker.Client) ([]sagemakertypes.ModelPackageGroupSummary, error) {
+func listSageMakerModelPackageGroups(svc *sagemakerSDKReader) ([]sagemakertypes.ModelPackageGroupSummary, error) {
 	p := sagemaker.NewListModelPackageGroupsPaginator(svc, &sagemaker.ListModelPackageGroupsInput{})
 	groups := []sagemakertypes.ModelPackageGroupSummary{}
 	for p.HasMorePages() {
@@ -730,7 +730,7 @@ func (g *SageMakerGenerator) loadModelPackageGroups(groups []sagemakertypes.Mode
 	}
 }
 
-func (g *SageMakerGenerator) loadModelPackageGroupPolicies(svc *sagemaker.Client, groups []sagemakertypes.ModelPackageGroupSummary) error {
+func (g *SageMakerGenerator) loadModelPackageGroupPolicies(svc *sagemakerSDKReader, groups []sagemakertypes.ModelPackageGroupSummary) error {
 	for _, group := range groups {
 		groupName := StringValue(group.ModelPackageGroupName)
 		if groupName == "" || !sageMakerModelPackageGroupImportable(group.ModelPackageGroupStatus) {
@@ -752,7 +752,7 @@ func (g *SageMakerGenerator) loadModelPackageGroupPolicies(svc *sagemaker.Client
 	return nil
 }
 
-func (g *SageMakerGenerator) loadPipelines(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadPipelines(svc *sagemakerSDKReader) error {
 	p := sagemaker.NewListPipelinesPaginator(svc, &sagemaker.ListPipelinesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -781,7 +781,7 @@ func (g *SageMakerGenerator) loadPipelines(svc *sagemaker.Client) error {
 	return nil
 }
 
-func (g *SageMakerGenerator) loadProjects(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadProjects(svc *sagemakerSDKReader) error {
 	p := sagemaker.NewListProjectsPaginator(svc, &sagemaker.ListProjectsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -797,7 +797,7 @@ func (g *SageMakerGenerator) loadProjects(svc *sagemaker.Client) error {
 	return nil
 }
 
-func (g *SageMakerGenerator) loadServicecatalogPortfolioStatus(svc *sagemaker.Client, region string) error {
+func (g *SageMakerGenerator) loadServicecatalogPortfolioStatus(svc *sagemakerSDKReader, region string) error {
 	output, err := svc.GetSagemakerServicecatalogPortfolioStatus(context.TODO(), &sagemaker.GetSagemakerServicecatalogPortfolioStatusInput{})
 	if err != nil {
 		return err
@@ -808,7 +808,7 @@ func (g *SageMakerGenerator) loadServicecatalogPortfolioStatus(svc *sagemaker.Cl
 	return nil
 }
 
-func (g *SageMakerGenerator) loadDataQualityJobDefinitions(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadDataQualityJobDefinitions(svc *sagemakerSDKReader) error {
 	p := sagemaker.NewListDataQualityJobDefinitionsPaginator(svc, &sagemaker.ListDataQualityJobDefinitionsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -824,7 +824,7 @@ func (g *SageMakerGenerator) loadDataQualityJobDefinitions(svc *sagemaker.Client
 	return nil
 }
 
-func (g *SageMakerGenerator) loadMonitoringSchedules(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadMonitoringSchedules(svc *sagemakerSDKReader) error {
 	p := sagemaker.NewListMonitoringSchedulesPaginator(svc, &sagemaker.ListMonitoringSchedulesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -840,7 +840,7 @@ func (g *SageMakerGenerator) loadMonitoringSchedules(svc *sagemaker.Client) erro
 	return nil
 }
 
-func (g *SageMakerGenerator) loadModelCards(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadModelCards(svc *sagemakerSDKReader) error {
 	cards, err := listSageMakerModelCards(svc)
 	if err != nil {
 		return err
@@ -866,7 +866,7 @@ func listSageMakerModelCards(svc sagemaker.ListModelCardsAPIClient) ([]sagemaker
 	return cards, nil
 }
 
-func (g *SageMakerGenerator) loadMLflowApps(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadMLflowApps(svc *sagemakerSDKReader) error {
 	apps, err := listSageMakerMLflowApps(svc)
 	if err != nil {
 		return err
@@ -892,7 +892,7 @@ func listSageMakerMLflowApps(svc sagemaker.ListMlflowAppsAPIClient) ([]sagemaker
 	return apps, nil
 }
 
-func (g *SageMakerGenerator) loadMLflowTrackingServers(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadMLflowTrackingServers(svc *sagemakerSDKReader) error {
 	servers, err := listSageMakerMLflowTrackingServers(svc)
 	if err != nil {
 		return err
@@ -918,7 +918,7 @@ func listSageMakerMLflowTrackingServers(svc sagemaker.ListMlflowTrackingServersA
 	return servers, nil
 }
 
-func (g *SageMakerGenerator) loadWorkforces(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadWorkforces(svc *sagemakerSDKReader) error {
 	p := sagemaker.NewListWorkforcesPaginator(svc, &sagemaker.ListWorkforcesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -934,7 +934,7 @@ func (g *SageMakerGenerator) loadWorkforces(svc *sagemaker.Client) error {
 	return nil
 }
 
-func (g *SageMakerGenerator) loadWorkteams(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadWorkteams(svc *sagemakerSDKReader) error {
 	p := sagemaker.NewListWorkteamsPaginator(svc, &sagemaker.ListWorkteamsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -950,7 +950,7 @@ func (g *SageMakerGenerator) loadWorkteams(svc *sagemaker.Client) error {
 	return nil
 }
 
-func (g *SageMakerGenerator) loadFlowDefinitions(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadFlowDefinitions(svc *sagemakerSDKReader) error {
 	p := sagemaker.NewListFlowDefinitionsPaginator(svc, &sagemaker.ListFlowDefinitionsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -966,7 +966,7 @@ func (g *SageMakerGenerator) loadFlowDefinitions(svc *sagemaker.Client) error {
 	return nil
 }
 
-func (g *SageMakerGenerator) loadDeviceFleets(svc *sagemaker.Client) error {
+func (g *SageMakerGenerator) loadDeviceFleets(svc *sagemakerSDKReader) error {
 	p := sagemaker.NewListDeviceFleetsPaginator(svc, &sagemaker.ListDeviceFleetsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())

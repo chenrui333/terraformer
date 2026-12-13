@@ -70,7 +70,7 @@ func (g *BedrockGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := bedrock.NewFromConfig(config)
+	svc := (*bedrockSDKReader)(bedrock.NewFromConfig(config))
 
 	loadGuardrails := g.shouldLoadBedrockResource(bedrockServiceName(bedrockGuardrailResourceType))
 	loadGuardrailVersions := g.shouldLoadBedrockResource(bedrockServiceName(bedrockGuardrailVersionResourceType))
@@ -145,7 +145,7 @@ func bedrockServiceName(resourceType string) string {
 	return strings.TrimPrefix(resourceType, "aws_")
 }
 
-func listBedrockGuardrails(svc *bedrock.Client, guardrailIdentifier string) ([]bedrocktypes.GuardrailSummary, error) {
+func listBedrockGuardrails(svc *bedrockSDKReader, guardrailIdentifier string) ([]bedrocktypes.GuardrailSummary, error) {
 	input := &bedrock.ListGuardrailsInput{}
 	if guardrailIdentifier != "" {
 		input.GuardrailIdentifier = &guardrailIdentifier
@@ -170,7 +170,7 @@ func (g *BedrockGenerator) loadGuardrails(guardrails []bedrocktypes.GuardrailSum
 	}
 }
 
-func (g *BedrockGenerator) loadGuardrailVersions(svc *bedrock.Client, guardrails []bedrocktypes.GuardrailSummary) error {
+func (g *BedrockGenerator) loadGuardrailVersions(svc *bedrockSDKReader, guardrails []bedrocktypes.GuardrailSummary) error {
 	for _, guardrail := range guardrails {
 		guardrailARN := StringValue(guardrail.Arn)
 		if guardrailARN == "" {
@@ -192,7 +192,7 @@ func (g *BedrockGenerator) loadGuardrailVersions(svc *bedrock.Client, guardrails
 	return nil
 }
 
-func (g *BedrockGenerator) loadInferenceProfiles(svc *bedrock.Client) error {
+func (g *BedrockGenerator) loadInferenceProfiles(svc *bedrockSDKReader) error {
 	p := bedrock.NewListInferenceProfilesPaginator(svc, &bedrock.ListInferenceProfilesInput{
 		TypeEquals: bedrocktypes.InferenceProfileTypeApplication,
 	})
@@ -210,7 +210,7 @@ func (g *BedrockGenerator) loadInferenceProfiles(svc *bedrock.Client) error {
 	return nil
 }
 
-func (g *BedrockGenerator) loadModelInvocationLoggingConfiguration(svc *bedrock.Client, region string) error {
+func (g *BedrockGenerator) loadModelInvocationLoggingConfiguration(svc *bedrockSDKReader, region string) error {
 	output, err := svc.GetModelInvocationLoggingConfiguration(context.TODO(), &bedrock.GetModelInvocationLoggingConfigurationInput{})
 	if err != nil {
 		if bedrockResourceNotFound(err) {
@@ -224,7 +224,7 @@ func (g *BedrockGenerator) loadModelInvocationLoggingConfiguration(svc *bedrock.
 	return nil
 }
 
-func (g *BedrockGenerator) loadProvisionedModelThroughputs(svc *bedrock.Client) error {
+func (g *BedrockGenerator) loadProvisionedModelThroughputs(svc *bedrockSDKReader) error {
 	p := bedrock.NewListProvisionedModelThroughputsPaginator(svc, &bedrock.ListProvisionedModelThroughputsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())

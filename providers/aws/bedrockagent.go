@@ -76,7 +76,7 @@ func (g *BedrockAgentGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := bedrockagent.NewFromConfig(config)
+	svc := (*bedrockagentSDKReader)(bedrockagent.NewFromConfig(config))
 
 	loadAgents := g.shouldLoadBedrockAgentResource(bedrockAgentServiceName(bedrockAgentAgentResourceType))
 	loadAgentActionGroups := g.shouldLoadBedrockAgentResource(bedrockAgentServiceName(bedrockAgentAgentActionGroupResourceType))
@@ -193,7 +193,7 @@ func bedrockAgentServiceName(resourceType string) string {
 	return strings.TrimPrefix(resourceType, "aws_")
 }
 
-func listBedrockAgentAgents(svc *bedrockagent.Client) ([]bedrockagenttypes.AgentSummary, error) {
+func listBedrockAgentAgents(svc *bedrockagentSDKReader) ([]bedrockagenttypes.AgentSummary, error) {
 	p := bedrockagent.NewListAgentsPaginator(svc, &bedrockagent.ListAgentsInput{})
 	agents := []bedrockagenttypes.AgentSummary{}
 	for p.HasMorePages() {
@@ -206,7 +206,7 @@ func listBedrockAgentAgents(svc *bedrockagent.Client) ([]bedrockagenttypes.Agent
 	return agents, nil
 }
 
-func listBedrockAgentKnowledgeBases(svc *bedrockagent.Client) ([]bedrockagenttypes.KnowledgeBaseSummary, error) {
+func listBedrockAgentKnowledgeBases(svc *bedrockagentSDKReader) ([]bedrockagenttypes.KnowledgeBaseSummary, error) {
 	p := bedrockagent.NewListKnowledgeBasesPaginator(svc, &bedrockagent.ListKnowledgeBasesInput{})
 	knowledgeBases := []bedrockagenttypes.KnowledgeBaseSummary{}
 	for p.HasMorePages() {
@@ -219,7 +219,7 @@ func listBedrockAgentKnowledgeBases(svc *bedrockagent.Client) ([]bedrockagenttyp
 	return knowledgeBases, nil
 }
 
-func listBedrockAgentFlows(svc *bedrockagent.Client) ([]bedrockagenttypes.FlowSummary, error) {
+func listBedrockAgentFlows(svc *bedrockagentSDKReader) ([]bedrockagenttypes.FlowSummary, error) {
 	p := bedrockagent.NewListFlowsPaginator(svc, &bedrockagent.ListFlowsInput{})
 	flows := []bedrockagenttypes.FlowSummary{}
 	for p.HasMorePages() {
@@ -232,7 +232,7 @@ func listBedrockAgentFlows(svc *bedrockagent.Client) ([]bedrockagenttypes.FlowSu
 	return flows, nil
 }
 
-func listBedrockAgentPrompts(svc *bedrockagent.Client) ([]bedrockagenttypes.PromptSummary, error) {
+func listBedrockAgentPrompts(svc *bedrockagentSDKReader) ([]bedrockagenttypes.PromptSummary, error) {
 	p := bedrockagent.NewListPromptsPaginator(svc, &bedrockagent.ListPromptsInput{})
 	prompts := []bedrockagenttypes.PromptSummary{}
 	for p.HasMorePages() {
@@ -253,7 +253,7 @@ func (g *BedrockAgentGenerator) loadAgents(agents []bedrockagenttypes.AgentSumma
 	}
 }
 
-func (g *BedrockAgentGenerator) loadAgentActionGroups(svc *bedrockagent.Client, agents []bedrockagenttypes.AgentSummary) error {
+func (g *BedrockAgentGenerator) loadAgentActionGroups(svc *bedrockagentSDKReader, agents []bedrockagenttypes.AgentSummary) error {
 	for _, agent := range agents {
 		agentID := StringValue(agent.AgentId)
 		if agentID == "" || !bedrockAgentAgentImportable(agent.AgentStatus) {
@@ -286,7 +286,7 @@ func (g *BedrockAgentGenerator) loadAgentActionGroups(svc *bedrockagent.Client, 
 	return nil
 }
 
-func listBedrockAgentActionGroups(svc *bedrockagent.Client, agentID, agentVersion string) ([]bedrockagenttypes.ActionGroupSummary, error) {
+func listBedrockAgentActionGroups(svc *bedrockagentSDKReader, agentID, agentVersion string) ([]bedrockagenttypes.ActionGroupSummary, error) {
 	p := bedrockagent.NewListAgentActionGroupsPaginator(svc, &bedrockagent.ListAgentActionGroupsInput{
 		AgentId:      &agentID,
 		AgentVersion: &agentVersion,
@@ -302,7 +302,7 @@ func listBedrockAgentActionGroups(svc *bedrockagent.Client, agentID, agentVersio
 	return actionGroups, nil
 }
 
-func getBedrockAgentActionGroup(svc *bedrockagent.Client, actionGroupID, agentID, agentVersion string) (*bedrockagenttypes.AgentActionGroup, error) {
+func getBedrockAgentActionGroup(svc *bedrockagentSDKReader, actionGroupID, agentID, agentVersion string) (*bedrockagenttypes.AgentActionGroup, error) {
 	output, err := svc.GetAgentActionGroup(context.TODO(), &bedrockagent.GetAgentActionGroupInput{
 		ActionGroupId: &actionGroupID,
 		AgentId:       &agentID,
@@ -314,7 +314,7 @@ func getBedrockAgentActionGroup(svc *bedrockagent.Client, actionGroupID, agentID
 	return output.AgentActionGroup, nil
 }
 
-func (g *BedrockAgentGenerator) loadAgentAliases(svc *bedrockagent.Client, agents []bedrockagenttypes.AgentSummary) error {
+func (g *BedrockAgentGenerator) loadAgentAliases(svc *bedrockagentSDKReader, agents []bedrockagenttypes.AgentSummary) error {
 	for _, agent := range agents {
 		agentID := StringValue(agent.AgentId)
 		if agentID == "" || !bedrockAgentAgentImportable(agent.AgentStatus) {
@@ -341,7 +341,7 @@ func (g *BedrockAgentGenerator) loadAgentAliases(svc *bedrockagent.Client, agent
 	return nil
 }
 
-func (g *BedrockAgentGenerator) loadAgentCollaborators(svc *bedrockagent.Client, agents []bedrockagenttypes.AgentSummary) error {
+func (g *BedrockAgentGenerator) loadAgentCollaborators(svc *bedrockagentSDKReader, agents []bedrockagenttypes.AgentSummary) error {
 	for _, agent := range agents {
 		agentID := StringValue(agent.AgentId)
 		if agentID == "" || !bedrockAgentAgentImportable(agent.AgentStatus) {
@@ -374,7 +374,7 @@ func (g *BedrockAgentGenerator) loadAgentCollaborators(svc *bedrockagent.Client,
 	return nil
 }
 
-func listBedrockAgentCollaborators(svc *bedrockagent.Client, agentID, agentVersion string) ([]bedrockagenttypes.AgentCollaboratorSummary, error) {
+func listBedrockAgentCollaborators(svc *bedrockagentSDKReader, agentID, agentVersion string) ([]bedrockagenttypes.AgentCollaboratorSummary, error) {
 	p := bedrockagent.NewListAgentCollaboratorsPaginator(svc, &bedrockagent.ListAgentCollaboratorsInput{
 		AgentId:      &agentID,
 		AgentVersion: &agentVersion,
@@ -390,7 +390,7 @@ func listBedrockAgentCollaborators(svc *bedrockagent.Client, agentID, agentVersi
 	return collaborators, nil
 }
 
-func getBedrockAgentCollaborator(svc *bedrockagent.Client, agentID, agentVersion, collaboratorID string) (*bedrockagenttypes.AgentCollaborator, error) {
+func getBedrockAgentCollaborator(svc *bedrockagentSDKReader, agentID, agentVersion, collaboratorID string) (*bedrockagenttypes.AgentCollaborator, error) {
 	output, err := svc.GetAgentCollaborator(context.TODO(), &bedrockagent.GetAgentCollaboratorInput{
 		AgentId:        &agentID,
 		AgentVersion:   &agentVersion,
@@ -402,7 +402,7 @@ func getBedrockAgentCollaborator(svc *bedrockagent.Client, agentID, agentVersion
 	return output.AgentCollaborator, nil
 }
 
-func (g *BedrockAgentGenerator) loadAgentKnowledgeBaseAssociations(svc *bedrockagent.Client, agents []bedrockagenttypes.AgentSummary) error {
+func (g *BedrockAgentGenerator) loadAgentKnowledgeBaseAssociations(svc *bedrockagentSDKReader, agents []bedrockagenttypes.AgentSummary) error {
 	for _, agent := range agents {
 		agentID := StringValue(agent.AgentId)
 		if agentID == "" || !bedrockAgentAgentImportable(agent.AgentStatus) {
@@ -435,7 +435,7 @@ func (g *BedrockAgentGenerator) loadAgentKnowledgeBaseAssociations(svc *bedrocka
 	return nil
 }
 
-func listBedrockAgentKnowledgeBaseAssociations(svc *bedrockagent.Client, agentID, agentVersion string) ([]bedrockagenttypes.AgentKnowledgeBaseSummary, error) {
+func listBedrockAgentKnowledgeBaseAssociations(svc *bedrockagentSDKReader, agentID, agentVersion string) ([]bedrockagenttypes.AgentKnowledgeBaseSummary, error) {
 	p := bedrockagent.NewListAgentKnowledgeBasesPaginator(svc, &bedrockagent.ListAgentKnowledgeBasesInput{
 		AgentId:      &agentID,
 		AgentVersion: &agentVersion,
@@ -451,7 +451,7 @@ func listBedrockAgentKnowledgeBaseAssociations(svc *bedrockagent.Client, agentID
 	return associations, nil
 }
 
-func getBedrockAgentKnowledgeBaseAssociation(svc *bedrockagent.Client, agentID, agentVersion, knowledgeBaseID string) (*bedrockagenttypes.AgentKnowledgeBase, error) {
+func getBedrockAgentKnowledgeBaseAssociation(svc *bedrockagentSDKReader, agentID, agentVersion, knowledgeBaseID string) (*bedrockagenttypes.AgentKnowledgeBase, error) {
 	output, err := svc.GetAgentKnowledgeBase(context.TODO(), &bedrockagent.GetAgentKnowledgeBaseInput{
 		AgentId:         &agentID,
 		AgentVersion:    &agentVersion,
@@ -463,7 +463,7 @@ func getBedrockAgentKnowledgeBaseAssociation(svc *bedrockagent.Client, agentID, 
 	return output.AgentKnowledgeBase, nil
 }
 
-func (g *BedrockAgentGenerator) loadKnowledgeBases(svc *bedrockagent.Client, knowledgeBases []bedrockagenttypes.KnowledgeBaseSummary) error {
+func (g *BedrockAgentGenerator) loadKnowledgeBases(svc *bedrockagentSDKReader, knowledgeBases []bedrockagenttypes.KnowledgeBaseSummary) error {
 	for _, summary := range knowledgeBases {
 		knowledgeBaseID := StringValue(summary.KnowledgeBaseId)
 		if knowledgeBaseID == "" || !bedrockAgentKnowledgeBaseImportable(summary.Status) {
@@ -483,7 +483,7 @@ func (g *BedrockAgentGenerator) loadKnowledgeBases(svc *bedrockagent.Client, kno
 	return nil
 }
 
-func getBedrockAgentKnowledgeBase(svc *bedrockagent.Client, knowledgeBaseID string) (*bedrockagenttypes.KnowledgeBase, error) {
+func getBedrockAgentKnowledgeBase(svc *bedrockagentSDKReader, knowledgeBaseID string) (*bedrockagenttypes.KnowledgeBase, error) {
 	output, err := svc.GetKnowledgeBase(context.TODO(), &bedrockagent.GetKnowledgeBaseInput{
 		KnowledgeBaseId: &knowledgeBaseID,
 	})
@@ -493,7 +493,7 @@ func getBedrockAgentKnowledgeBase(svc *bedrockagent.Client, knowledgeBaseID stri
 	return output.KnowledgeBase, nil
 }
 
-func (g *BedrockAgentGenerator) loadDataSources(svc *bedrockagent.Client, knowledgeBases []bedrockagenttypes.KnowledgeBaseSummary) error {
+func (g *BedrockAgentGenerator) loadDataSources(svc *bedrockagentSDKReader, knowledgeBases []bedrockagenttypes.KnowledgeBaseSummary) error {
 	for _, knowledgeBase := range knowledgeBases {
 		knowledgeBaseID := StringValue(knowledgeBase.KnowledgeBaseId)
 		if knowledgeBaseID == "" || !bedrockAgentKnowledgeBaseImportable(knowledgeBase.Status) {
@@ -526,7 +526,7 @@ func (g *BedrockAgentGenerator) loadDataSources(svc *bedrockagent.Client, knowle
 	return nil
 }
 
-func listBedrockAgentDataSources(svc *bedrockagent.Client, knowledgeBaseID string) ([]bedrockagenttypes.DataSourceSummary, error) {
+func listBedrockAgentDataSources(svc *bedrockagentSDKReader, knowledgeBaseID string) ([]bedrockagenttypes.DataSourceSummary, error) {
 	p := bedrockagent.NewListDataSourcesPaginator(svc, &bedrockagent.ListDataSourcesInput{
 		KnowledgeBaseId: &knowledgeBaseID,
 	})
@@ -541,7 +541,7 @@ func listBedrockAgentDataSources(svc *bedrockagent.Client, knowledgeBaseID strin
 	return dataSources, nil
 }
 
-func getBedrockAgentDataSource(svc *bedrockagent.Client, knowledgeBaseID, dataSourceID string) (*bedrockagenttypes.DataSource, error) {
+func getBedrockAgentDataSource(svc *bedrockagentSDKReader, knowledgeBaseID, dataSourceID string) (*bedrockagenttypes.DataSource, error) {
 	output, err := svc.GetDataSource(context.TODO(), &bedrockagent.GetDataSourceInput{
 		DataSourceId:    &dataSourceID,
 		KnowledgeBaseId: &knowledgeBaseID,
@@ -552,7 +552,7 @@ func getBedrockAgentDataSource(svc *bedrockagent.Client, knowledgeBaseID, dataSo
 	return output.DataSource, nil
 }
 
-func (g *BedrockAgentGenerator) loadFlows(svc *bedrockagent.Client, flows []bedrockagenttypes.FlowSummary) error {
+func (g *BedrockAgentGenerator) loadFlows(svc *bedrockagentSDKReader, flows []bedrockagenttypes.FlowSummary) error {
 	for _, flow := range flows {
 		flowID := StringValue(flow.Id)
 		if flowID == "" || !bedrockAgentFlowImportable(flow.Status) {
@@ -572,7 +572,7 @@ func (g *BedrockAgentGenerator) loadFlows(svc *bedrockagent.Client, flows []bedr
 	return nil
 }
 
-func getBedrockAgentFlow(svc *bedrockagent.Client, flowID string) (*bedrockagent.GetFlowOutput, error) {
+func getBedrockAgentFlow(svc *bedrockagentSDKReader, flowID string) (*bedrockagent.GetFlowOutput, error) {
 	output, err := svc.GetFlow(context.TODO(), &bedrockagent.GetFlowInput{
 		FlowIdentifier: &flowID,
 	})
@@ -582,7 +582,7 @@ func getBedrockAgentFlow(svc *bedrockagent.Client, flowID string) (*bedrockagent
 	return output, nil
 }
 
-func (g *BedrockAgentGenerator) loadPrompts(svc *bedrockagent.Client, prompts []bedrockagenttypes.PromptSummary) error {
+func (g *BedrockAgentGenerator) loadPrompts(svc *bedrockagentSDKReader, prompts []bedrockagenttypes.PromptSummary) error {
 	for _, prompt := range prompts {
 		promptID := StringValue(prompt.Id)
 		if promptID == "" {
@@ -602,7 +602,7 @@ func (g *BedrockAgentGenerator) loadPrompts(svc *bedrockagent.Client, prompts []
 	return nil
 }
 
-func getBedrockAgentPrompt(svc *bedrockagent.Client, promptID string) (*bedrockagent.GetPromptOutput, error) {
+func getBedrockAgentPrompt(svc *bedrockagentSDKReader, promptID string) (*bedrockagent.GetPromptOutput, error) {
 	output, err := svc.GetPrompt(context.TODO(), &bedrockagent.GetPromptInput{
 		PromptIdentifier: &promptID,
 	})

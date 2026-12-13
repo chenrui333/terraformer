@@ -33,7 +33,7 @@ func (g *MediaLiveGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := medialive.NewFromConfig(config)
+	svc := (*medialiveSDKReader)(medialive.NewFromConfig(config))
 	g.Resources = []terraformutils.Resource{}
 
 	if err := g.GetChannels(svc); err != nil {
@@ -59,7 +59,7 @@ func (g *MediaLiveGenerator) InitResources() error {
 	return nil
 }
 
-func (g *MediaLiveGenerator) GetChannels(svc *medialive.Client) error {
+func (g *MediaLiveGenerator) GetChannels(svc *medialiveSDKReader) error {
 	p := medialive.NewListChannelsPaginator(svc, &medialive.ListChannelsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -80,7 +80,7 @@ func (g *MediaLiveGenerator) GetChannels(svc *medialive.Client) error {
 	return nil
 }
 
-func (g *MediaLiveGenerator) GetInputs(svc *medialive.Client) error {
+func (g *MediaLiveGenerator) GetInputs(svc *medialiveSDKReader) error {
 	p := medialive.NewListInputsPaginator(svc, &medialive.ListInputsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -101,7 +101,7 @@ func (g *MediaLiveGenerator) GetInputs(svc *medialive.Client) error {
 	return nil
 }
 
-func (g *MediaLiveGenerator) GetInputSecurityGroups(svc *medialive.Client) error {
+func (g *MediaLiveGenerator) GetInputSecurityGroups(svc *medialiveSDKReader) error {
 	p := medialive.NewListInputSecurityGroupsPaginator(svc, &medialive.ListInputSecurityGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -122,7 +122,7 @@ func (g *MediaLiveGenerator) GetInputSecurityGroups(svc *medialive.Client) error
 	return nil
 }
 
-func (g *MediaLiveGenerator) GetMultiplexes(svc *medialive.Client) error {
+func (g *MediaLiveGenerator) GetMultiplexes(svc *medialiveSDKReader) error {
 	p := medialive.NewListMultiplexesPaginator(svc, &medialive.ListMultiplexesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -143,7 +143,7 @@ func (g *MediaLiveGenerator) GetMultiplexes(svc *medialive.Client) error {
 	return nil
 }
 
-func (g *MediaLiveGenerator) GetMultiplexPrograms(svc *medialive.Client, multiplexID string) error {
+func (g *MediaLiveGenerator) GetMultiplexPrograms(svc *medialiveSDKReader, multiplexID string) error {
 	if multiplexID == "" {
 		return nil
 	}

@@ -43,7 +43,7 @@ func (g *SecurityhubGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	client := securityhub.NewFromConfig(config)
+	client := (*securityhubSDKReader)(securityhub.NewFromConfig(config))
 
 	account, err := g.getAccountNumber(config)
 	if err != nil {
@@ -64,7 +64,7 @@ func (g *SecurityhubGenerator) InitResources() error {
 	if err = g.addStandardsSubscription(client, accountNumber); err != nil {
 		return err
 	}
-	for _, loader := range []func(*SecurityhubGenerator, *securityhub.Client, string) error{
+	for _, loader := range []func(*SecurityhubGenerator, *securityhubSDKReader, string) error{
 		(*SecurityhubGenerator).addActionTargets,
 		(*SecurityhubGenerator).addProductSubscriptions,
 		(*SecurityhubGenerator).addInsights,
@@ -85,7 +85,7 @@ func (g *SecurityhubGenerator) InitResources() error {
 	return nil
 }
 
-func (g *SecurityhubGenerator) addAccount(client *securityhub.Client, accountNumber string) (bool, error) {
+func (g *SecurityhubGenerator) addAccount(client *securityhubSDKReader, accountNumber string) (bool, error) {
 	_, err := client.GetEnabledStandards(context.TODO(), &securityhub.GetEnabledStandardsInput{})
 
 	if err != nil {
@@ -105,7 +105,7 @@ func (g *SecurityhubGenerator) addAccount(client *securityhub.Client, accountNum
 	return false, nil
 }
 
-func (g *SecurityhubGenerator) addMembers(svc *securityhub.Client, accountNumber string) error {
+func (g *SecurityhubGenerator) addMembers(svc *securityhubSDKReader, accountNumber string) error {
 	p := securityhub.NewListMembersPaginator(svc, &securityhub.ListMembersInput{})
 
 	for p.HasMorePages() {
@@ -141,7 +141,7 @@ func (g *SecurityhubGenerator) addMembers(svc *securityhub.Client, accountNumber
 	return nil
 }
 
-func (g *SecurityhubGenerator) addStandardsSubscription(svc *securityhub.Client, accountNumber string) error {
+func (g *SecurityhubGenerator) addStandardsSubscription(svc *securityhubSDKReader, accountNumber string) error {
 	p := securityhub.NewGetEnabledStandardsPaginator(svc, &securityhub.GetEnabledStandardsInput{})
 
 	for p.HasMorePages() {
@@ -160,7 +160,7 @@ func (g *SecurityhubGenerator) addStandardsSubscription(svc *securityhub.Client,
 	return nil
 }
 
-func (g *SecurityhubGenerator) addActionTargets(svc *securityhub.Client, accountNumber string) error {
+func (g *SecurityhubGenerator) addActionTargets(svc *securityhubSDKReader, accountNumber string) error {
 	p := securityhub.NewDescribeActionTargetsPaginator(svc, &securityhub.DescribeActionTargetsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -178,7 +178,7 @@ func (g *SecurityhubGenerator) addActionTargets(svc *securityhub.Client, account
 	return nil
 }
 
-func (g *SecurityhubGenerator) addProductSubscriptions(svc *securityhub.Client, accountNumber string) error {
+func (g *SecurityhubGenerator) addProductSubscriptions(svc *securityhubSDKReader, accountNumber string) error {
 	productARNBySuffix, err := securityHubProductARNsBySubscriptionSuffix(svc)
 	if err != nil {
 		return err
@@ -204,7 +204,7 @@ func (g *SecurityhubGenerator) addProductSubscriptions(svc *securityhub.Client, 
 	return nil
 }
 
-func (g *SecurityhubGenerator) addInsights(svc *securityhub.Client, accountNumber string) error {
+func (g *SecurityhubGenerator) addInsights(svc *securityhubSDKReader, accountNumber string) error {
 	p := securityhub.NewGetInsightsPaginator(svc, &securityhub.GetInsightsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -222,7 +222,7 @@ func (g *SecurityhubGenerator) addInsights(svc *securityhub.Client, accountNumbe
 	return nil
 }
 
-func (g *SecurityhubGenerator) addFindingAggregators(svc *securityhub.Client, accountNumber string) error {
+func (g *SecurityhubGenerator) addFindingAggregators(svc *securityhubSDKReader, accountNumber string) error {
 	p := securityhub.NewListFindingAggregatorsPaginator(svc, &securityhub.ListFindingAggregatorsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -245,7 +245,7 @@ func (g *SecurityhubGenerator) addFindingAggregators(svc *securityhub.Client, ac
 	return nil
 }
 
-func (g *SecurityhubGenerator) addOrganizationAdminAccounts(svc *securityhub.Client, accountNumber string) error {
+func (g *SecurityhubGenerator) addOrganizationAdminAccounts(svc *securityhubSDKReader, accountNumber string) error {
 	p := securityhub.NewListOrganizationAdminAccountsPaginator(svc, &securityhub.ListOrganizationAdminAccountsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -274,7 +274,7 @@ func (g *SecurityhubGenerator) addOrganizationAdminAccounts(svc *securityhub.Cli
 	return nil
 }
 
-func (g *SecurityhubGenerator) addOrganizationConfiguration(svc *securityhub.Client, accountNumber string) error {
+func (g *SecurityhubGenerator) addOrganizationConfiguration(svc *securityhubSDKReader, accountNumber string) error {
 	_, err := svc.DescribeOrganizationConfiguration(context.TODO(), &securityhub.DescribeOrganizationConfigurationInput{})
 	if err != nil {
 		return err
@@ -288,7 +288,7 @@ func (g *SecurityhubGenerator) addOrganizationConfiguration(svc *securityhub.Cli
 	return nil
 }
 
-func (g *SecurityhubGenerator) addConfigurationPolicies(svc *securityhub.Client, accountNumber string) error {
+func (g *SecurityhubGenerator) addConfigurationPolicies(svc *securityhubSDKReader, accountNumber string) error {
 	p := securityhub.NewListConfigurationPoliciesPaginator(svc, &securityhub.ListConfigurationPoliciesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -314,7 +314,7 @@ func (g *SecurityhubGenerator) addConfigurationPolicies(svc *securityhub.Client,
 	return nil
 }
 
-func (g *SecurityhubGenerator) addConfigurationPolicyAssociations(svc *securityhub.Client, accountNumber string) error {
+func (g *SecurityhubGenerator) addConfigurationPolicyAssociations(svc *securityhubSDKReader, accountNumber string) error {
 	p := securityhub.NewListConfigurationPolicyAssociationsPaginator(svc, &securityhub.ListConfigurationPolicyAssociationsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -332,7 +332,7 @@ func (g *SecurityhubGenerator) addConfigurationPolicyAssociations(svc *securityh
 	return nil
 }
 
-func (g *SecurityhubGenerator) addAutomationRules(svc *securityhub.Client, accountNumber string) error {
+func (g *SecurityhubGenerator) addAutomationRules(svc *securityhubSDKReader, accountNumber string) error {
 	var nextToken *string
 	for {
 		page, err := svc.ListAutomationRules(context.TODO(), &securityhub.ListAutomationRulesInput{
@@ -502,7 +502,7 @@ func securityHubProductSubscriptionResourceID(productARN, productSubscriptionARN
 	return strings.Join([]string{productARN, productSubscriptionARN}, securityHubProductSubscriptionIDSeparator)
 }
 
-func securityHubProductARNsBySubscriptionSuffix(svc *securityhub.Client) (map[string]string, error) {
+func securityHubProductARNsBySubscriptionSuffix(svc *securityhubSDKReader) (map[string]string, error) {
 	p := securityhub.NewDescribeProductsPaginator(svc, &securityhub.DescribeProductsInput{})
 	productsBySuffix := map[string]string{}
 	ambiguousSuffixes := map[string]bool{}
