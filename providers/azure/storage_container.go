@@ -5,6 +5,8 @@ package azure
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -29,6 +31,20 @@ func NewStorageContainerGenerator(subscriptionID string, credential azcore.Token
 	return storageContainerGenerator
 }
 
+// The SDK's ARM parser omits empty segments. Require the complete inventory
+// shape so a missing name or an extra trailing slash cannot select nothing.
+var storageContainerID = regexp.MustCompile(`^/subscriptions/[^/?#]+/resourceGroups/[^/?#]+/providers/Microsoft\.Storage/storageAccounts/[a-z0-9]+/blobServices/default/containers/(\$root|[a-z0-9-]{3,63})$`)
+
+func legacyContainerURL(id string) bool {
+	u, err := url.Parse(id)
+	if err != nil || !strings.Contains(strings.ToLower(u.Hostname()), ".blob.") {
+		return false
+	}
+	// A global filter can also contain current blob IDs: only the old
+	// container form has a single path segment.
+	return !strings.Contains(strings.Trim(u.Path, "/"), "/")
+}
+
 func (g *StorageContainerGenerator) ParseFilters(raw []string) error {
 	if err := g.AzureService.ParseFilters(raw); err != nil {
 		return err
@@ -38,11 +54,16 @@ func (g *StorageContainerGenerator) ParseFilters(raw []string) error {
 		if f.ServiceName == "azurerm_storage_container" {
 			f.ServiceName = "storage_container"
 		}
-		if f.ServiceName == "storage_container" && f.FieldPath == "id" {
-			for _, id := range f.AcceptableValues {
-				if !strings.HasPrefix(id, "/subscriptions/") || !strings.Contains(id, "/blobServices/default/containers/") {
-					return fmt.Errorf("storage_container filters require a full ARM container ID instead of a URL; regenerate the plan in a new directory")
-				}
+		if f.FieldPath != "id" || !f.IsApplicable("storage_container") {
+			continue
+		}
+		for _, id := range f.AcceptableValues {
+			containerPath := strings.HasPrefix(id, "/subscriptions/") && strings.Contains(id, "/blobServices/default/containers")
+			if f.ServiceName == "" && !containerPath && !legacyContainerURL(id) {
+				continue
+			}
+			if !storageContainerID.MatchString(id) {
+				return fmt.Errorf("storage_container filters require a full ARM container ID instead of a URL; regenerate the plan in a new directory")
 			}
 		}
 	}

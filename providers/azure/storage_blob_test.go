@@ -157,10 +157,34 @@ func TestStorageExplicitRoot(t *testing.T) {
 
 func TestStorageContainerRejectsLegacyFilter(t *testing.T) {
 	service := testStorageProvider(t, "storage_container", blobTransport{}).Service
-	for _, filter := range []string{"azurerm_storage_container='" + testBlobEndpoint + "private-name'", "storage_container=" + testAccountID} {
+	for _, filter := range []string{
+		"azurerm_storage_container='" + testBlobEndpoint + "private-name'",
+		"Name=id;Value='" + testBlobEndpoint + "private-name'",
+		"Name=id;Value=" + testBlobEndpoint + "private-name",
+		"storage_container=" + testAccountID,
+		"storage_container=" + testContainerPath + "/",
+		"storage_container=" + testContainerPath + "/private-name/",
+		"storage_container=" + testContainerPath + "/private-name/child",
+		"Name=id;Value=" + testContainerPath + "/private-name/child",
+	} {
 		if err := service.ParseFilters([]string{filter}); err == nil || !strings.Contains(err.Error(), "ARM container ID") || strings.Contains(err.Error(), "private-name") {
 			t.Errorf("expected redacted migration guidance, got %v", err)
 		}
+	}
+}
+
+func TestStorageMixedGlobalIDs(t *testing.T) {
+	service := testStorageProvider(t, "storage_container", blobTransport{}).Service
+	id := testContainerPath + "/assets"
+	if err := service.ParseFilters([]string{"Name=id;Value=" + testAccountID + ":" + id + ":'" + testBlobEndpoint + "docs/later.txt'"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	service.InitialCleanup()
+	if got := service.GetResources(); len(got) != 1 || got[0].InstanceState.ID != id {
+		t.Fatalf("unexpected mixed-filter inventory: %+v", got)
 	}
 }
 
