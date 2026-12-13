@@ -43,7 +43,7 @@ func (az *ServicePrincipalServiceGenerator) appendResource(resource *msgraph.Ser
 	if err != nil {
 		return err
 	}
-	az.appendSimpleResource(id, azureADQualifiedResourceName(resource.DisplayName, id), "azuread_service_principal")
+	az.appendSimpleResource(servicePrincipalPath+id, azureADQualifiedResourceName(resource.DisplayName, id), "azuread_service_principal")
 	return nil
 }
 

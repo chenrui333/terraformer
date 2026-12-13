@@ -43,7 +43,7 @@ func (az *GroupServiceGenerator) appendResource(resource *msgraph.Group) error {
 	if err != nil {
 		return err
 	}
-	az.appendSimpleResource(id, azureADQualifiedResourceName(resource.DisplayName, id), "azuread_group")
+	az.appendSimpleResource(groupPath+id, azureADQualifiedResourceName(resource.DisplayName, id), "azuread_group")
 	return nil
 }
 

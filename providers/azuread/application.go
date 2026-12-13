@@ -43,7 +43,7 @@ func (az *ApplicationServiceGenerator) appendResource(resource *msgraph.Applicat
 	if err != nil {
 		return err
 	}
-	az.appendSimpleResource(id, azureADResourceName(resource.DisplayName, id), "azuread_application")
+	az.appendSimpleResource(applicationPath+id, azureADQualifiedResourceName(resource.DisplayName, id), "azuread_application")
 	return nil
 }
 

@@ -43,7 +43,7 @@ func (az *UserServiceGenerator) appendResource(resource *msgraph.User) error {
 	if err != nil {
 		return err
 	}
-	az.appendSimpleResource(id, azureADResourceName(resource.DisplayName, id), "azuread_user")
+	az.appendSimpleResource(userPath+id, azureADQualifiedResourceName(resource.DisplayName, id), "azuread_user")
 	return nil
 }
 

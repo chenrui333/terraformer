@@ -31,7 +31,7 @@ func TestAzureADAppendResourceFallsBackToIDName(t *testing.T) {
 				})
 				return generator.Resources, err
 			},
-			wantID:   "application-id",
+			wantID:   "/applications/application-id",
 			wantName: "application-id",
 			wantType: "azuread_application",
 		},
@@ -44,7 +44,7 @@ func TestAzureADAppendResourceFallsBackToIDName(t *testing.T) {
 				})
 				return generator.Resources, err
 			},
-			wantID:   "group-id",
+			wantID:   "/groups/group-id",
 			wantName: "group-id",
 			wantType: "azuread_group",
 		},
@@ -57,7 +57,7 @@ func TestAzureADAppendResourceFallsBackToIDName(t *testing.T) {
 				})
 				return generator.Resources, err
 			},
-			wantID:   "principal-id",
+			wantID:   "/servicePrincipals/principal-id",
 			wantName: "principal-id",
 			wantType: "azuread_service_principal",
 		},
@@ -70,7 +70,7 @@ func TestAzureADAppendResourceFallsBackToIDName(t *testing.T) {
 				})
 				return generator.Resources, err
 			},
-			wantID:   "user-id",
+			wantID:   "/users/user-id",
 			wantName: "user-id",
 			wantType: "azuread_user",
 		},
@@ -81,11 +81,12 @@ func TestAzureADAppendResourceFallsBackToIDName(t *testing.T) {
 				err := generator.appendResource(&msgraph.AppRoleAssignment{
 					Id:          stringPtr("assignment-id"),
 					PrincipalId: stringPtr("principal-id"),
+					ResourceId:  stringPtr("target-id"),
 				})
 				return generator.Resources, err
 			},
-			wantID:   "principal-id/appRoleAssignment/assignment-id",
-			wantName: "principal-id/appRoleAssignment/assignment-id",
+			wantID:   "/servicePrincipals/target-id/appRoleAssignedTo/assignment-id",
+			wantName: "/servicePrincipals/target-id/appRoleAssignedTo/assignment-id",
 			wantType: "azuread_app_role_assignment",
 		},
 	}
@@ -100,7 +101,7 @@ func TestAzureADAppendResourceFallsBackToIDName(t *testing.T) {
 				t.Fatalf("resources len = %d, want 1", len(resources))
 			}
 			resource := resources[0]
-			if resource.InstanceState.ID != tt.wantID {
+			if resource.InstanceState.ID != tt.wantID || resource.InstanceState.Attributes["id"] != tt.wantID {
 				t.Fatalf("resource ID = %q, want %q", resource.InstanceState.ID, tt.wantID)
 			}
 			if resource.ResourceName != terraformutils.TfSanitize(tt.wantName) {
@@ -160,6 +161,15 @@ func TestAzureADAppendResourceRequiresImportIDs(t *testing.T) {
 				return (&AppRoleAssignmentServiceGenerator{}).appendResource(&msgraph.AppRoleAssignment{Id: stringPtr("assignment-id")})
 			},
 			wantErr: "missing principalId",
+		},
+		{
+			name: "app role target id",
+			append: func() error {
+				return (&AppRoleAssignmentServiceGenerator{}).appendResource(&msgraph.AppRoleAssignment{
+					PrincipalId: stringPtr("principal-id"), Id: stringPtr("assignment-id"),
+				})
+			},
+			wantErr: "missing resourceId",
 		},
 		{
 			name: "app role assignment id",
