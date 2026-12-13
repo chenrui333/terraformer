@@ -53,47 +53,12 @@ func createGroups(ctx context.Context, client *gitlab.Client, groupID string) ([
 
 	resource.SlowQueryRequired = true
 	resources = append(resources, resource)
-	variableResources, err := createGroupVariables(ctx, client, group)
-	if err != nil {
-		return nil, err
-	}
-	resources = append(resources, variableResources...)
 	membershipResources, err := createGroupMembership(ctx, client, group)
 	if err != nil {
 		return nil, err
 	}
 	resources = append(resources, membershipResources...)
 
-	return resources, nil
-}
-
-func createGroupVariables(ctx context.Context, client *gitlab.Client, group *gitlab.Group) ([]terraformutils.Resource, error) {
-	resources := []terraformutils.Resource{}
-	opt := &gitlab.ListGroupVariablesOptions{}
-
-	for {
-		groupVariables, resp, err := client.GroupVariables.ListVariables(group.ID, opt, gitlab.WithContext(ctx))
-		if err != nil {
-			return nil, fmt.Errorf("list gitlab group variables for %d: %w", group.ID, err)
-		}
-
-		for _, groupVariable := range groupVariables {
-			resource := terraformutils.NewSimpleResource(
-				fmt.Sprintf("%d:%s:%s", group.ID, groupVariable.Key, groupVariable.EnvironmentScope),
-				fmt.Sprintf("%s___%s___%s", getGroupResourceName(group), groupVariable.Key, groupVariable.EnvironmentScope),
-				"gitlab_group_variable",
-				"gitlab",
-				[]string{},
-			)
-			resource.SlowQueryRequired = true
-			resources = append(resources, resource)
-		}
-
-		if resp.NextPage == 0 {
-			break
-		}
-		opt.Page = resp.NextPage
-	}
 	return resources, nil
 }
 
@@ -110,7 +75,7 @@ func createGroupMembership(ctx context.Context, client *gitlab.Client, group *gi
 		for _, groupMember := range groupMembers {
 			resource := terraformutils.NewSimpleResource(
 				fmt.Sprintf("%d:%d", group.ID, groupMember.ID),
-				fmt.Sprintf("%s___%s", getGroupResourceName(group), groupMember.Username),
+				childResourceName(getGroupResourceName(group), groupMember.Username),
 				"gitlab_group_membership",
 				"gitlab",
 				[]string{},

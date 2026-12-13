@@ -4,6 +4,7 @@ package gitlab
 
 import (
 	"os"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/pkg/errors"
@@ -39,6 +40,25 @@ func (p *GitLabProvider) GetConfig() cty.Value {
 		// NOTE: Real provider doesn't support empty/null base_url, only set when there's value
 		"base_url": cty.StringVal(p.baseURL),
 	})
+}
+
+// ValidateFilters prevents retired selectors from silently matching the
+// entire remaining service. Reject secret-bearing filters before saving plans.
+func (GitLabProvider) ValidateFilters(raw, _ []string) error {
+	filters, err := terraformutils.ParseFilters(raw)
+	if err != nil {
+		return err
+	}
+	for _, f := range filters {
+		switch strings.TrimPrefix(f.ServiceName, "gitlab_") {
+		case "group_variable", "project_variable", "project_value":
+			return errors.New("gitlab: CI/CD variables are not imported; remove the variable filter")
+		}
+		if f.FieldPath == "runners_token" {
+			return errors.New("gitlab: runner registration tokens cannot be used as filters")
+		}
+	}
+	return nil
 }
 
 // Init GitLabProvider with group
