@@ -3,6 +3,9 @@
 package cmd
 
 import (
+	"errors"
+	"os"
+
 	"github.com/spf13/cobra"
 
 	opsgenie_terraforming "github.com/chenrui333/terraformer/providers/opsgenie"
@@ -20,12 +23,11 @@ func newCmdOpsgenieImporter(options ImportOptions) *cobra.Command {
 		Short: "Import current state to Terraform configuration from Opsgenie",
 		Long:  "Import current state to Terraform configuration from Opsgenie",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			provider := newOpsgenieProvider()
-			err := Import(provider, options, []string{apiKey})
-			if err != nil {
-				return err
+			// Plan files persist the provider arguments verbatim.
+			if options.Plan && apiKey != "" {
+				return errors.New("use OPSGENIE_API_KEY instead of --api-key when saving an Opsgenie plan")
 			}
-			return nil
+			return Import(newOpsgenieProvider(), options, []string{apiKey, os.Getenv("OPSGENIE_API_URL")})
 		},
 	}
 	cmd.AddCommand(listCmd(newOpsgenieProvider()))
