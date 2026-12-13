@@ -208,7 +208,8 @@ func TestStorageContainerRejectsLegacyFilter(t *testing.T) {
 }
 
 func TestStorageMixedGlobalIDs(t *testing.T) {
-	service := testStorageProvider(t, "storage_container", blobTransport{}).Service
+	// The unrelated account's container list is not readable.
+	service := testStorageProvider(t, "storage_container", blobTransport{mixedAccounts: true}).Service
 	id := testContainerPath + "/assets"
 	if err := service.ParseFilters([]string{"Name=id;Value=" + testAccountID + ":" + id + ":'" + testBlobEndpoint + "docs/later.txt'"}); err != nil {
 		t.Fatal(err)
@@ -228,7 +229,7 @@ func TestStoragePrefixedExactIDs(t *testing.T) {
 		{"storage_container", testContainerPath + "/$root", testContainerPath + "/$root"},
 		{"storage_blob", testBlobEndpoint + "docs/sub%2ffolder%2F%66ile.txt", testBlobEndpoint + "docs/sub/folder/file.txt"},
 	} {
-		service := testStorageProvider(t, tc.selector, blobTransport{filtered: true}).Service
+		service := testStorageProvider(t, tc.selector, blobTransport{filtered: true, mixedAccounts: true}).Service
 		if err := service.ParseFilters([]string{"Type=azurerm_" + tc.selector + ";Name=id;Value='" + tc.filterID + "'"}); err != nil {
 			t.Fatal(err)
 		}

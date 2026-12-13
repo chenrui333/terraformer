@@ -70,9 +70,29 @@ func (g *StorageContainerGenerator) ParseFilters(raw []string) error {
 	return nil
 }
 
+func (g *StorageContainerGenerator) containerAccountSelected(account *armstorage.Account) bool {
+	for _, filter := range g.Filter {
+		if filter.FieldPath != "id" || !filter.IsApplicable("storage_container") {
+			continue
+		}
+		matched := false
+		for _, id := range filter.AcceptableValues {
+			parent, _, ok := strings.Cut(id, "/blobServices/default/containers/")
+			if ok && strings.EqualFold(parent, *account.ID) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	return true
+}
+
 func (g StorageContainerGenerator) ListBlobContainers() ([]terraformutils.Resource, error) {
 	var resources []terraformutils.Resource
-	err := g.walkContainers(context.Background(), nil, func(account *armstorage.Account, container *armstorage.ListContainerItem) error {
+	err := g.walkContainers(context.Background(), g.containerAccountSelected, func(account *armstorage.Account, container *armstorage.ListContainerItem) error {
 		if *container.Name == "$root" {
 			selected := false
 			for _, filter := range g.Filter {
@@ -93,7 +113,7 @@ func (g StorageContainerGenerator) ListBlobContainers() ([]terraformutils.Resour
 	return resources, err
 }
 
-func (g *StorageContainerGenerator) walkContainers(ctx context.Context, selected func(string) bool, visit func(*armstorage.Account, *armstorage.ListContainerItem) error) error {
+func (g *StorageContainerGenerator) walkContainers(ctx context.Context, selected func(*armstorage.Account) bool, visit func(*armstorage.Account, *armstorage.ListContainerItem) error) error {
 	subscriptionID, _, credential, clientOptions := g.getClientArgs()
 	client, err := armstorage.NewBlobContainersClient(subscriptionID, credential, clientOptions)
 	if err != nil {
@@ -108,7 +128,7 @@ func (g *StorageContainerGenerator) walkContainers(ctx context.Context, selected
 		if account.Kind != nil && *account.Kind == armstorage.KindFileStorage {
 			continue
 		}
-		if selected != nil && !selected(*account.Name) {
+		if !selected(account) {
 			continue
 		}
 		id, err := ParseAzureResourceID(*account.ID)

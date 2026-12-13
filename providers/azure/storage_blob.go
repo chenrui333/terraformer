@@ -109,17 +109,21 @@ func (g *StorageBlobGenerator) InitResources() error {
 }
 
 // An unsupported account outside an exact selection must not block it.
-func (g *StorageBlobGenerator) blobAccountSelected(account string) bool {
+func (g *StorageBlobGenerator) blobAccountSelected(account *armstorage.Account) bool {
 	for _, filter := range g.Filter {
 		if filter.FieldPath != "id" || !filter.IsApplicable("storage_blob") {
 			continue
 		}
+		matched := false
 		for _, id := range filter.AcceptableValues {
-			if strings.HasPrefix(id, "https://"+account+".") {
-				return true
+			if strings.HasPrefix(id, "https://"+*account.Name+".") {
+				matched = true
+				break
 			}
 		}
-		return false
+		if !matched {
+			return false
+		}
 	}
 	return true
 }
