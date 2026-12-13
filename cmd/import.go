@@ -54,6 +54,10 @@ type importValidator interface {
 	ValidateImport(resources []string) error
 }
 
+type importPlanValidator interface {
+	ValidateImportPlan(map[string][]terraformutils.Resource) error
+}
+
 type importProviderConfigurer interface {
 	ConfigureImportProvider(*providerwrapper.ProviderWrapper) error
 }
@@ -325,8 +329,10 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 
 	var outputErr error
 	if options.Plan {
-		path := Path(options.PathPattern, providerMapping.GetBaseProvider().GetName(), "terraformer", options.PathOutput)
-		outputErr = ExportPlanFile(plan, path, "plan.json")
+		if outputErr = validateImportPlan(providerMapping.GetBaseProvider(), plan); outputErr == nil {
+			path := Path(options.PathPattern, providerMapping.GetBaseProvider().GetName(), "terraformer", options.PathOutput)
+			outputErr = ExportPlanFile(plan, path, "plan.json")
+		}
 	} else {
 		outputErr = ImportFromPlan(providerMapping.GetBaseProvider(), plan)
 	}
@@ -392,7 +398,17 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 	return nil
 }
 
+func validateImportPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) error {
+	if validator, ok := provider.(importPlanValidator); ok {
+		return validator.ValidateImportPlan(plan.ImportedResource)
+	}
+	return nil
+}
+
 func ImportFromPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) error {
+	if err := validateImportPlan(provider, plan); err != nil {
+		return err
+	}
 	options := plan.Options
 	importedResource := plan.ImportedResource
 	isServicePath := strings.Contains(options.PathPattern, "{service}")
