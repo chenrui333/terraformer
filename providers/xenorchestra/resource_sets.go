@@ -16,7 +16,7 @@ func (g ResourceSetGenerator) createResources(sets []client.ResourceSet) []terra
 	var resources []terraformutils.Resource
 	for _, set := range sets {
 		if set.Id == "" || set.Name == "" {
-			log.Printf("Skipping Xen Orchestra resource set %q: missing ID or name", set.Id)
+			log.Printf("Skipping Xen Orchestra resource set (ID %q, name %q): missing ID or name", set.Id, set.Name)
 			continue
 		}
 		// The provider requires a limit block but drops zero totals on read.

@@ -29,6 +29,10 @@ Do not run this workflow where issuing a token is prohibited.
 terraformer import xenorchestra --resources=acl,resource_set
 ```
 
+After import, run `terraform init` in **each generated configuration directory**,
+then run `terraform validate` and review `terraform plan` there. The initial
+installation in the import directory does not initialize the generated directories.
+
 Both services use the original Xen Orchestra ID, not a display name:
 
 * `acl` → [`xenorchestra_acl`](https://github.com/vatesfr/terraform-provider-xenorchestra/blob/v0.42.0/xoa/resource_xenorchestra_acl.go).
