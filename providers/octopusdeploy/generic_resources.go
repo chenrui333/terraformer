@@ -1,9 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+
 package octopusdeploy
 
 import (
+	"fmt"
+	"log"
+	"strconv"
 	"strings"
 
+	"github.com/OctopusDeploy/go-octopusdeploy/v2/pkg/actions"
+	"github.com/OctopusDeploy/go-octopusdeploy/v2/pkg/actiontemplates"
 	octopusdeploy "github.com/OctopusDeploy/go-octopusdeploy/v2/pkg/client"
+	"github.com/OctopusDeploy/go-octopusdeploy/v2/pkg/filters"
+	"github.com/OctopusDeploy/go-octopusdeploy/v2/pkg/projects"
+	"github.com/OctopusDeploy/go-octopusdeploy/v2/pkg/triggers"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -12,225 +22,181 @@ type GenericGenerator struct {
 	APIService string
 }
 
-// InitResources initialize the process to generate the Terraform resources from the
-// Octopus Deploy API.
 func (g *GenericGenerator) InitResources() error {
 	client, err := g.Client()
 	if err != nil {
 		return err
 	}
-
-	funcs := []func(*octopusdeploy.Client) error{
-		g.createResources,
-	}
-
-	for _, f := range funcs {
-		err := f(client)
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return g.createResources(client)
 }
 
 func (g *GenericGenerator) createResources(client *octopusdeploy.Client) error {
 	switch strings.ToLower(g.APIService) {
-	case "accounts":
-		resources, err := client.Accounts.GetAll()
-		if err != nil {
-			return err
-		}
-
-		for _, ressource := range resources {
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				ressource.GetID(),
-				ressource.GetName(),
-				"octopusdeploy_account",
-				g.ProviderName,
-				[]string{},
-			))
-		}
-	case "certificates":
-		resources, err := client.Certificates.GetAll()
-		if err != nil {
-			return err
-		}
-
-		for _, ressource := range resources {
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				ressource.GetID(),
-				ressource.Name,
-				"octopusdeploy_certificate",
-				g.ProviderName,
-				[]string{},
-			))
-		}
-	// case "channels":
-	// TODO: Somehow there is an issue with the channels:
-	//    2020/02/24 16:35:55 octopusdeploy importing... channels
-	//    2020/02/24 16:35:55 cannot find the item
-
-	// 	resources, err := client.Channels.GetAll()
-	// 	if err != nil {
-	// 		return err
-	// 	}
-
-	// 	for _, ressource := range *resources {
-	// 		g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-	// 			ressource.GetID(),
-	// 			ressource.Name
-	// 			"octopusdeploy_channel",
-	// 			g.ProviderName,
-	// 			[]string{},
-	// 		))
-	// 	}
 	case "environments":
 		resources, err := client.Environments.GetAll()
 		if err != nil {
 			return err
 		}
-
-		for _, ressource := range resources {
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				ressource.GetID(),
-				ressource.Name,
-				"octopusdeploy_environment",
-				g.ProviderName,
-				[]string{},
-			))
-		}
-	case "feeds":
-		resources, err := client.Feeds.GetAll()
-		if err != nil {
-			return err
-		}
-
-		for _, ressource := range resources {
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				ressource.GetID(),
-				ressource.GetName(),
-				"octopusdeploy_feed",
-				g.ProviderName,
-				[]string{},
-			))
+		for _, env := range resources {
+			// The provider reads these booleans only when prior state isn't null.
+			g.addResource(env.ID, env.Name, "octopusdeploy_environment", map[string]string{
+				"allow_dynamic_infrastructure": strconv.FormatBool(env.AllowDynamicInfrastructure),
+				"use_guided_failure":           strconv.FormatBool(env.UseGuidedFailure),
+			})
 		}
 	case "libraryvariablesets":
 		resources, err := client.LibraryVariableSets.GetAll()
 		if err != nil {
 			return err
 		}
-
-		for _, ressource := range resources {
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				ressource.GetID(),
-				ressource.Name,
-				"octopusdeploy_library_variable_set",
-				g.ProviderName,
-				[]string{},
-			))
+		for _, set := range resources {
+			// Script modules share the endpoint but not the Terraform resource.
+			if set.ContentType != "Variables" || !readableTemplates(set.Templates, false) {
+				log.Printf("Skipping Octopus library set %q: not a variable set or has a sensitive template", set.ID)
+				continue
+			}
+			// MapFromLibraryVariableSet copies space_id from prior state.
+			g.addResource(set.ID, set.Name, "octopusdeploy_library_variable_set", map[string]string{"space_id": set.SpaceID})
 		}
 	case "lifecycles":
 		resources, err := client.Lifecycles.GetAll()
 		if err != nil {
 			return err
 		}
-
-		for _, ressource := range resources {
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				ressource.GetID(),
-				ressource.Name,
-				"octopusdeploy_lifecycle",
-				g.ProviderName,
-				[]string{},
-			))
+		for _, lifecycle := range resources {
+			g.addResource(lifecycle.ID, lifecycle.Name, "octopusdeploy_lifecycle", nil)
 		}
 	case "projects":
 		resources, err := client.Projects.GetAll()
 		if err != nil {
 			return err
 		}
-
-		for _, ressource := range resources {
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				ressource.GetID(),
-				ressource.Name,
-				"octopusdeploy_project",
-				g.ProviderName,
-				[]string{},
-			))
+		for _, project := range resources {
+			if project.IsVersionControlled || project.LifecycleID == "" || project.ProjectGroupID == "" ||
+				(project.PersistenceSettings != nil && project.PersistenceSettings.Type() != projects.PersistenceSettingsTypeDatabase) ||
+				!readableTemplates(project.Templates, true) {
+				log.Printf("Skipping Octopus project %q: version controlled, missing parent or unreadable template", project.ID)
+				continue
+			}
+			// Only a non-null prior block is reconciled with deployment settings.
+			var attrs map[string]string
+			if project.ConnectivityPolicy != nil {
+				attrs = map[string]string{"connectivity_policy.#": "1"}
+			}
+			// Read returns both channel aliases, which conflict in HCL. Automatic
+			// release creation belongs to octopusdeploy_project_auto_create_release.
+			g.addResource(project.ID, project.Name, "octopusdeploy_project", attrs, "^discrete_channel_release$", "^auto_create_release$")
 		}
 	case "projectgroups":
 		resources, err := client.ProjectGroups.GetAll()
 		if err != nil {
 			return err
 		}
-
-		for _, ressource := range resources {
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				ressource.GetID(),
-				ressource.Name,
-				"octopusdeploy_project_group",
-				g.ProviderName,
-				[]string{},
-			))
+		for _, group := range resources {
+			g.addResource(group.ID, group.Name, "octopusdeploy_project_group", nil)
 		}
 	case "projecttriggers":
 		resources, err := client.ProjectTriggers.GetAll()
 		if err != nil {
 			return err
 		}
-
-		for _, ressource := range resources {
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				ressource.GetID(),
-				ressource.Name,
-				"octopusdeploy_project_deployment_target_trigger",
-				g.ProviderName,
-				[]string{},
-			))
+		for _, trigger := range resources {
+			if !isDeploymentTargetTrigger(trigger) {
+				log.Printf("Skipping Octopus project trigger %q: not a supported deployment target trigger", trigger.ID)
+				continue
+			}
+			// Names are only unique within a project. Read uses the trigger ID
+			// but does not restore the required project_id.
+			g.addResource(trigger.ID, trigger.ID, "octopusdeploy_project_deployment_target_trigger", map[string]string{"project_id": trigger.ProjectID})
 		}
 	case "tagsets":
 		resources, err := client.TagSets.GetAll()
 		if err != nil {
 			return err
 		}
-
-		for _, ressource := range resources {
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				ressource.GetID(),
-				ressource.Name,
-				"octopusdeploy_tag_set",
-				g.ProviderName,
-				[]string{},
-			))
+		for _, set := range resources {
+			g.addResource(set.ID, set.Name, "octopusdeploy_tag_set", nil)
 		}
-		// case "variables":
-		// TODO: This cannot generate a `variables.tf` file as there is already one.
-
-		// projects, err := client.Project.GetAll()
-		// if err != nil {
-		// 	return err
-		// }
-
-		// for _, project := range *projects {
-		// 	// Variable.GetAll() returns all the variables for a specific project ID.
-		// 	resources, err := client.Variables.GetAll(project.GetID())
-		// 	if err != nil {
-		// 		return err
-		// 	}
-
-		// 	for _, ressource := range resources.Variables {
-		// 		g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-		// 			ressource.GetID(),
-		// 			ressource.Name
-		// 			"octopusdeploy_variable",
-		// 			g.ProviderName,
-		// 			[]string{},
-		// 		))
-		// 	}
-		// }
+	default:
+		return fmt.Errorf("octopusdeploy: unsupported service %q", g.APIService)
 	}
-
 	return nil
+}
+
+func (g *GenericGenerator) addResource(id, name, resourceType string, attrs map[string]string, ignore ...string) {
+	if id == "" || name == "" {
+		log.Printf("Skipping %s %q: missing ID or name", resourceType, id)
+		return
+	}
+	resource := terraformutils.NewResource(id, name, resourceType, g.ProviderName, attrs, nil, nil)
+	resource.IgnoreKeys = ignore
+	g.Resources = append(g.Resources, resource)
+}
+
+func readableTemplates(templates []actiontemplates.ActionTemplateParameter, project bool) bool {
+	for _, template := range templates {
+		// Project read dereferences DefaultValue; library set read accepts nil.
+		if template.Name == "" || (project && template.DefaultValue == nil) ||
+			(template.DefaultValue != nil && template.DefaultValue.IsSensitive) {
+			return false
+		}
+	}
+	return true
+}
+
+func isDeploymentTargetTrigger(trigger *triggers.ProjectTrigger) bool {
+	// The provider asserts both concrete types on read, and writes triggers
+	// with an empty description and IsDisabled=false on update.
+	_, autoDeploy := trigger.Action.(*actions.AutoDeployAction)
+	filter, machine := trigger.Filter.(*filters.DeploymentTargetFilter)
+	if !autoDeploy || !machine || trigger.IsDisabled || trigger.Description != "" || trigger.ProjectID == "" || trigger.Name == "" {
+		return false
+	}
+	// These are the allowlists in buildProjectDeploymentTargetTriggerResource.
+	for _, group := range filter.EventGroups {
+		switch group {
+		case "Machine", "MachineCritical", "MachineAvailableForDeployment", "MachineUnavailableForDeployment", "MachineHealthChanged":
+		default:
+			return false
+		}
+	}
+	for _, category := range filter.EventCategories {
+		switch category {
+		case "MachineCleanupFailed", "MachineAdded", "MachineDeploymentRelatedPropertyWasUpdated", "MachineDisabled", "MachineEnabled",
+			"MachineHealthy", "MachineUnavailable", "MachineUnhealthy", "MachineHasWarnings":
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func (g *GenericGenerator) PostConvertHook() error {
+	for _, resource := range g.Resources {
+		if resource.InstanceInfo.Type != "octopusdeploy_lifecycle" {
+			continue
+		}
+		trimRetention(resource.Item)
+		phases, _ := resource.Item["phase"].([]interface{})
+		for _, phase := range phases {
+			trimRetention(phase.(map[string]interface{}))
+		}
+	}
+	return nil
+}
+
+func trimRetention(item map[string]interface{}) {
+	// Read includes computed unit and quantity even when configuration
+	// forbids them. Keep those values in state, not in the generated HCL.
+	for _, key := range []string{"release_retention_with_strategy", "tentacle_retention_with_strategy"} {
+		blocks, _ := item[key].([]interface{})
+		for _, block := range blocks {
+			retention := block.(map[string]interface{})
+			switch retention["strategy"] {
+			case "Forever", "Default":
+				delete(retention, "quantity_to_keep")
+				delete(retention, "unit")
+			}
+		}
+	}
 }

@@ -1,43 +1,26 @@
 # Testing the OctopusDeploy provider
 
-You will need an OctopusDeploy server:
+Use an isolated Octopus Deploy server and default space, not production. Set
+`OCTOPUS_URL` and `OCTOPUS_APIKEY` through your environment. See the
+[import guide](../../docs/octopus.md) for the provider version and exclusions.
 
-```bash
-git clone git@github.com:MattHodge/VagrantBoxes.git
-cd VagrantBoxes/OctopusDeployServer
-vagrant up
-cd -
-```
-
-Download the provider (pick the right one for your platform):
-
-```bash
-PLATFORM=$(uname -s | tr '[:upper:]' '[:lower:]')
-PLUGIN_DIR=.terraform/plugins/${PLATFORM}_amd64/
-PROVIDER=terraform-provider-octopusdeploy_${PLATFORM}_amd64_v0.5.0
-mkdir -p "${PLUGIN_DIR}"
-cd "${PLUGIN_DIR}"
-curl -sLO "https://github.com/OctopusDeploy/terraform-provider-octopusdeploy/releases/download/v0.5.0/${PROVIDER}.zip"
-unzip "${PROVIDER}.zip"
-mv "${PROVIDER}" terraform-provider-octopusdeploy_v0.5.0
-cd -
-```
-
-Run `terraform` to create the resources (adjust the values in `provider.tf`):
-
-```bash
+```sh
 terraform init
+terraform validate
 terraform plan
-terraform apply --auto-approve
 ```
 
-Import them back with `terraformer`:
+Only apply the fixture in a disposable space where you have permission to
+create resources. To read those resources back:
 
-```bash
+```sh
+export OCTOPUS_CLI_SERVER="$OCTOPUS_URL"
+export OCTOPUS_CLI_API_KEY="$OCTOPUS_APIKEY"
 terraformer import octopusdeploy \
-  --server "http://localhost:8081" \
-  --apikey "API-YVLL2ML1XRIBUU8GKJKEMXKPWQ" \
-  -r accounts,environments,feeds,libraryvariablesets,lifecycles,projects,projectgroups,projecttriggers,tagsets
+  -r environments,libraryvariablesets,lifecycles,projects,projectgroups,projecttriggers,tagsets
 ```
 
-Compare the output from `generated/octopusdeploy` with the original files.
+Compare `generated/octopusdeploy` with the original files. Validate and plan
+the generated configuration, but never apply it alongside the fixture state.
+To clean up, run `terraform destroy` in `tests/octopusdeploy` using the fixture's
+own state, **not** the generated state. Confirm the plan removes only the fixture.

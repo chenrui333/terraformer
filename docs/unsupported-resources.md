@@ -123,7 +123,7 @@ This inventory is a validated coverage snapshot. A test compares every direct pr
 | myrasec | no | no | not present yet |
 | newrelic | no | no | not present yet |
 | ns1 | no | no | not present yet |
-| octopusdeploy | no | no | not present yet |
+| octopusdeploy | yes | no | metadata present |
 | okta | no | no | not present yet |
 | opal | no | no | not present yet |
 | openstack | no | no | not present yet |

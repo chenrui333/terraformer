@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "resources": [
+    {
+      "resource": "octopusdeploy_account",
+      "service_family": "accounts",
+      "reason": "Account types have distinct schemas and may require write-only credentials.",
+      "evidence": "Neither OctopusDeployLabs 0.43.3 nor OctopusDeploy 1.22.2 exposes a generic octopusdeploy_account resource in providers schema -json. In 1.22.2 octopusdeploy_platform_hub_username_password_account requires a password; its ID cannot recover that value.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/OctopusDeploy/terraform-provider-octopusdeploy/blob/v1.22.2/octopusdeploy_framework/framework_provider.go",
+        "https://registry.terraform.io/providers/OctopusDeploy/octopusdeploy/1.22.2/docs/resources/platform_hub_username_password_account"
+      ]
+    },
+    {
+      "resource": "octopusdeploy_certificate",
+      "service_family": "certificates",
+      "reason": "The provider requires the encoded certificate data, which the API does not return.",
+      "evidence": "Both publishers require certificate_data. In 1.22.2 flattenCertificate retains prior certificate data and password instead of reading them. Discovery by ID cannot supply the required data.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/OctopusDeploy/terraform-provider-octopusdeploy/blob/v1.22.2/octopusdeploy_framework/resource_certificate.go#L211",
+        "https://registry.terraform.io/providers/OctopusDeploy/octopusdeploy/1.22.2/docs/resources/certificate"
+      ]
+    },
+    {
+      "resource": "octopusdeploy_feed",
+      "service_family": "feeds",
+      "reason": "A generic feed ID does not select a Terraform resource type or establish whether authentication can be reconstructed.",
+      "evidence": "Neither OctopusDeployLabs 0.43.3 nor OctopusDeploy 1.22.2 exposes octopusdeploy_feed in providers schema -json. The active provider registers separate resources such as octopusdeploy_helm_feed and octopusdeploy_nuget_feed.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/OctopusDeploy/terraform-provider-octopusdeploy/blob/v1.22.2/octopusdeploy_framework/framework_provider.go"
+      ]
+    }
+  ]
+}
