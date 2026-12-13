@@ -26,6 +26,11 @@ func (p *ProvidersMapping) GetBaseProvider() ProviderGenerator { return p.basePr
 
 func (p *ProvidersMapping) GetServices() []string { return slices.Sorted(maps.Keys(p.services)) }
 
+func (p *ProvidersMapping) HasService(name string) bool {
+	_, found := p.services[name]
+	return found
+}
+
 func (p *ProvidersMapping) AddService(name string, service ServiceGenerator) {
 	p.services[name] = service
 }

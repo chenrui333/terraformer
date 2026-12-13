@@ -325,7 +325,7 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 		// genuinely missing results must still fail validation, including replay.
 		options.Resources = slices.DeleteFunc(slices.Clone(options.Resources), func(service string) bool {
 			_, kept := resourcesByService[service]
-			return providerMapping.Services[service] && !kept
+			return providerMapping.HasService(service) && !kept
 		})
 	}
 
