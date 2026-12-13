@@ -187,7 +187,7 @@ func unchangedLocal(ctx context.Context, transactions []*transaction) (bool, err
 				return false, err
 			}
 			// Windows exposes the read-only flag rather than POSIX permission bits.
-			if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+			if info.Mode()&0o200 == 0 || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 				return false, nil // republish to restore private permissions
 			}
 			if err := tx.verify(name, hash); err != nil {
@@ -244,7 +244,7 @@ func (tx *transaction) prepare(g Generation, remote bool) error {
 	if err != nil {
 		return err
 	}
-	if err := PrintFile(filepath.Join(stage, stateName), state); err != nil {
+	if err := stageFile(filepath.Join(stage, stateName), state); err != nil {
 		return err
 	}
 	tx.Next = manifest{Version: 1, Owner: g.Owner, Counts: g.Counts, Files: make(map[string]string)}
@@ -263,7 +263,7 @@ func (tx *transaction) prepare(g Generation, remote bool) error {
 	if err != nil {
 		return err
 	}
-	if err := PrintFile(filepath.Join(stage, manifestName), data); err != nil {
+	if err := stageFile(filepath.Join(stage, manifestName), data); err != nil {
 		return err
 	}
 	tx.Next.Files[manifestName] = digest(data)

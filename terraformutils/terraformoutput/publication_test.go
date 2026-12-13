@@ -75,6 +75,18 @@ func TestPublicationUnchangedLocalBatch(t *testing.T) {
 	for _, dir := range []string{a, b} {
 		assertAbsent(t, dir, journal, committedFile, rolledBackFile)
 	}
+	if err := os.Chmod(path, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	// Windows may reject replacement of a read-only file. Never report
+	// successful reuse while leaving it read-only.
+	if err := Publish(t.Context(), batch, nil); err == nil {
+		if info, err := os.Stat(path); err != nil || info.Mode()&0o200 == 0 {
+			t.Fatalf("read-only output was accepted without repair: %v", err)
+		}
+	} else if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	batch[1] = testGeneration(b, "after")
 	publish()
 	assertAbsent(t, b, "before.tf")
