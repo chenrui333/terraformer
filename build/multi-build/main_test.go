@@ -111,7 +111,7 @@ func TestSelectedProfilesOnlyCompileRequestedCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, provider := range providers {
-		tags, err := selection.Tags(root, []string{provider.Name})
+		tags, _, err := selection.Profile(root, []string{provider.Name})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -125,7 +125,7 @@ func TestSelectedProfilesOnlyCompileRequestedCommands(t *testing.T) {
 		}
 	}
 	for _, keys := range [][]string{nil, {""}, {"missing"}, {"aws", "aws"}, {"../cmd"}, {"aws", "unknown"}} {
-		if _, err := selection.Tags(root, keys); err == nil {
+		if _, _, err := selection.Profile(root, keys); err == nil {
 			t.Errorf("accepted invalid selection %q", keys)
 		}
 	}

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -256,19 +255,7 @@ func newBuildTarget(provider providerCommand, osName string, arch string, output
 }
 
 func buildProviderBinary(root string, target buildTarget, ldflags string) error {
-	tags, err := selection.Tags(root, []string{target.Provider.Name})
-	if err != nil {
-		return err
-	}
-	args := []string{"build", "-tags", tags, "-o", target.OutputPath}
-	if ldflags != "" {
-		args = append(args, "-ldflags", ldflags)
-	}
-	cmd := exec.Command("go", args...)
-	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "GOOS="+target.GOOS, "GOARCH="+target.GOARCH)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	if err := cmd.Run(); err != nil {
+	if err := selection.Build(root, []string{target.Provider.Name}, target.GOOS, target.GOARCH, target.OutputPath, ldflags); err != nil {
 		return fmt.Errorf("build %s: %w", target.BinaryName, err)
 	}
 	return nil
