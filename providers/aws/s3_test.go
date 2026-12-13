@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -92,6 +94,181 @@ func TestAddS3BucketACLResource(t *testing.T) {
 	}
 }
 
+func s3DiscoveryPage(buckets, token string) (*http.Response, error) {
+	if token != "" {
+		token = "<ContinuationToken>" + token + "</ContinuationToken>"
+	}
+	return discoveryXML(200, "<ListAllMyBucketsResult><Buckets>"+buckets+"</Buckets>"+token+"</ListAllMyBucketsResult>")
+}
+
+func TestS3DiscoveryPaginatesByRegion(t *testing.T) {
+	for _, tc := range []struct{ region, location string }{
+		{"us-east-1", ""}, {"eu-west-1", "EU"},
+	} {
+		t.Run(tc.region, func(t *testing.T) {
+			lists, locations, policies := 0, 0, 0
+			useDiscoveryClient(t, func(r *http.Request) (*http.Response, error) {
+				q := r.URL.Query()
+				switch {
+				case strings.HasPrefix(r.URL.Host, "fallback-bucket."), strings.HasPrefix(r.URL.Host, "regional-bucket."):
+					if q.Has("location") {
+						locations++
+						if !strings.HasPrefix(r.URL.Host, "fallback-bucket.") {
+							t.Error("looked up a bucket with known region")
+						}
+						return discoveryXML(200, "<LocationConstraint>"+tc.location+"</LocationConstraint>")
+					}
+					if q.Has("policy") {
+						policies++
+						return discoveryXML(404, "<Error><Code>NoSuchBucketPolicy</Code></Error>")
+					}
+					return discoveryXML(403, "<Error><Code>AccessDenied</Code></Error>")
+				case strings.HasPrefix(r.URL.Host, "elsewhere-bucket."):
+					t.Fatalf("probed off-region bucket: %s", r.URL)
+				}
+				lists++
+				if limit, err := strconv.Atoi(q.Get("max-buckets")); err != nil || limit <= 0 {
+					t.Errorf("ListBuckets missing positive limit: %s", r.URL)
+				}
+				switch lists {
+				case 1:
+					return s3DiscoveryPage("<Bucket><Name>regional-bucket</Name><BucketRegion>"+tc.region+"</BucketRegion></Bucket><Bucket><Name>elsewhere-bucket</Name><BucketRegion>us-west-2</BucketRegion></Bucket>", "second")
+				case 2:
+					if q.Get("continuation-token") != "second" {
+						t.Fatalf("unexpected continuation: %s", r.URL)
+					}
+					return s3DiscoveryPage("<Bucket><Name>fallback-bucket</Name></Bucket>", "")
+				default:
+					t.Fatalf("unexpected request: %s", r.URL)
+					return nil, nil
+				}
+			})
+			g := &S3Generator{}
+			g.SetArgs(map[string]interface{}{"region": tc.region})
+			if err := g.InitResources(); err != nil {
+				t.Fatal(err)
+			}
+			if lists != 2 || locations != 1 || policies != 2 {
+				t.Fatalf("list/location/policy requests: %d/%d/%d, want 2/1/2", lists, locations, policies)
+			}
+			if len(g.Resources) != 2 || g.Resources[0].InstanceState.ID != "regional-bucket" || g.Resources[1].InstanceState.ID != "fallback-bucket" {
+				t.Fatalf("unexpected inventory: %#v", g.Resources)
+			}
+		})
+	}
+}
+
+func TestS3DiscoveryReturnsPaginationErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		tokens []string
+		want   string
+	}{
+		{"denied", []string{"next", ""}, "AccessDenied"},
+		{"repeated", []string{"next", "next"}, "repeated"},
+		{"cycle", []string{"one", "two", "one"}, "repeated"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			useDiscoveryClient(t, func(r *http.Request) (*http.Response, error) {
+				if calls >= len(tc.tokens) {
+					t.Fatal("requested another page without making progress")
+				}
+				token := tc.tokens[calls]
+				calls++
+				if token == "" {
+					return discoveryXML(403, "<Error><Code>AccessDenied</Code></Error>")
+				}
+				return s3DiscoveryPage("", token)
+			})
+			g := &S3Generator{}
+			g.SetArgs(map[string]interface{}{"region": "us-east-1"})
+			err := (&AwsFacade{service: g}).InitResources()
+			if calls != len(tc.tokens) || err == nil || !strings.Contains(err.Error(), "ListBuckets") || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("calls = %d, error = %v; want ListBuckets %s", calls, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestS3DiscoveryDropsDeletedBucketAndItsConfiguration(t *testing.T) {
+	useDiscoveryClient(t, func(r *http.Request) (*http.Response, error) {
+		q := r.URL.Query()
+		switch {
+		case strings.HasPrefix(r.URL.Host, "deleted-bucket."):
+			if q.Has("versioning") {
+				return discoveryXML(200, "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>")
+			}
+			if q.Has("policy") {
+				return discoveryXML(404, "<Error><Code>NoSuchBucket</Code></Error>")
+			}
+		case strings.HasPrefix(r.URL.Host, "live-bucket."):
+			if q.Has("policy") {
+				return discoveryXML(200, `{"Version":"2012-10-17","Statement":[]}`)
+			}
+		default:
+			return s3DiscoveryPage("<Bucket><Name>deleted-bucket</Name><BucketRegion>us-east-1</BucketRegion></Bucket><Bucket><Name>live-bucket</Name><BucketRegion>us-east-1</BucketRegion></Bucket>", "")
+		}
+		return discoveryXML(404, "<Error><Code>NoSuchConfiguration</Code></Error>")
+	})
+	g := &S3Generator{}
+	g.SetArgs(map[string]interface{}{"region": "us-east-1"})
+	if err := g.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Resources) != 2 || g.Resources[0].InstanceInfo.Type != "aws_s3_bucket_policy" ||
+		g.Resources[0].InstanceState.ID != "live-bucket" || g.Resources[1].InstanceState.ID != "live-bucket" {
+		t.Fatalf("expected only live bucket and policy, got %#v", g.Resources)
+	}
+}
+
+func TestS3DiscoveryReturnsBucketErrors(t *testing.T) {
+	for _, tc := range []struct{ probe, want string }{
+		{"location", "GetBucketLocation"},
+		{"policy", "GetBucketPolicy"},
+		{"acl", "GetBucketAcl"},
+		{"metrics", "ListBucketMetricsConfigurations"},
+		{"metrics", "repeated"},
+		{"metrics", "truncated"},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			calls := 0
+			useDiscoveryClient(t, func(r *http.Request) (*http.Response, error) {
+				if !strings.HasPrefix(r.URL.Host, "example-bucket.") {
+					return s3DiscoveryPage("<Bucket><Name>example-bucket</Name></Bucket>", "")
+				}
+				q := r.URL.Query()
+				if q.Has(tc.probe) {
+					calls++
+					if calls > 2 {
+						t.Fatal("repeated a failed bucket request")
+					}
+					if tc.probe == "metrics" {
+						if tc.want == "truncated" {
+							return discoveryXML(200, "<ListMetricsConfigurationsResult><IsTruncated>true</IsTruncated></ListMetricsConfigurationsResult>")
+						}
+						if calls == 1 || tc.want == "repeated" {
+							return discoveryXML(200, "<ListMetricsConfigurationsResult><IsTruncated>true</IsTruncated><NextContinuationToken>second</NextContinuationToken></ListMetricsConfigurationsResult>")
+						}
+						return discoveryXML(403, "<Error><Code>AccessDenied</Code></Error>")
+					}
+					return nil, errors.New("dial tcp: i/o timeout")
+				}
+				if q.Has("location") {
+					return discoveryXML(200, "<LocationConstraint/>")
+				}
+				return discoveryXML(404, "<Error><Code>NoSuchConfiguration</Code></Error>")
+			})
+			g := &S3Generator{}
+			g.SetArgs(map[string]interface{}{"region": "us-east-1"})
+			err := (&AwsFacade{service: g}).InitResources()
+			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "example-bucket") {
+				t.Fatalf("expected %s error with bucket name, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
 func TestS3BucketMetricConfigurationsPaginate(t *testing.T) {
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -122,7 +299,9 @@ func TestS3BucketMetricConfigurationsPaginate(t *testing.T) {
 
 	var resources []terraformutils.Resource
 	generator := &S3Generator{}
-	generator.addBucketMetricConfigurations(newTestS3Client(server), &resources, "example-bucket")
+	if err := generator.addBucketMetricConfigurations(newTestS3Client(server), &resources, "example-bucket"); err != nil {
+		t.Fatal(err)
+	}
 
 	if requests != 2 {
 		t.Fatalf("requests = %d, want 2", requests)
@@ -320,7 +499,7 @@ func TestS3BucketConfigurationMissing(t *testing.T) {
 		err  error
 		want bool
 	}{
-		{name: "typed no such bucket", err: &types.NoSuchBucket{}, want: true},
+		{name: "deleted bucket is not an absent configuration", err: &types.NoSuchBucket{}, want: false},
 		{name: "typed not found", err: &types.NotFound{}, want: true},
 		{name: "cors missing", err: &smithy.GenericAPIError{Code: "NoSuchCORSConfiguration"}, want: true},
 		{name: "lifecycle missing", err: &smithy.GenericAPIError{Code: "NoSuchLifecycleConfiguration"}, want: true},

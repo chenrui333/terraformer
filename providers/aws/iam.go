@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -24,70 +23,40 @@ type IamGenerator struct {
 	AWSService
 }
 
-type iamOptionalResourceLoader struct {
-	name string
-	load func() error
-}
-
-func (g *IamGenerator) loadOptionalResources(loaders []iamOptionalResourceLoader) {
-	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if iamResourceMissing(err) {
-				continue
-			}
-			log.Printf("Skipping IAM %s: %v", loader.name, err)
-		}
-	}
-}
-
 func (g *IamGenerator) InitResources() error {
-	config, e := g.generateConfig()
-	if e != nil {
-		return e
+	config, err := g.generateConfig()
+	if err != nil {
+		return err
 	}
 	svc := iam.NewFromConfig(config)
-	g.Resources = []terraformutils.Resource{}
-	err := g.getUsers(svc)
-	if err != nil {
-		log.Println(err)
+	g.Resources = nil
+	for _, load := range []func(*iam.Client) error{
+		g.getUsers, g.getGroups, g.getPolicies, g.getRoles, g.getInstanceProfiles,
+	} {
+		if err := load(svc); err != nil {
+			return err
+		}
 	}
-
-	err = g.getGroups(svc)
-	if err != nil {
-		log.Println(err)
+	for _, load := range []func(*iam.Client) error{
+		g.getAccountAlias, g.getAccountPasswordPolicy, g.getOpenIDConnectProviders,
+		g.getSAMLProviders, g.getServiceLinkedRoles,
+	} {
+		if err := load(svc); err != nil && !iamResourceMissing(err) {
+			return err
+		}
 	}
-
-	err = g.getPolicies(svc)
-	if err != nil {
-		log.Println(err)
-	}
-
-	err = g.getRoles(svc)
-	if err != nil {
-		log.Println(err)
-	}
-
-	err = g.getInstanceProfiles(svc)
-	if err != nil {
-		log.Println(err)
-	}
-
-	g.loadOptionalResources([]iamOptionalResourceLoader{
-		{name: "account alias", load: func() error { return g.getAccountAlias(svc) }},
-		{name: "account password policy", load: func() error { return g.getAccountPasswordPolicy(svc) }},
-		{name: "OpenID Connect providers", load: func() error { return g.getOpenIDConnectProviders(svc) }},
-		{name: "SAML providers", load: func() error { return g.getSAMLProviders(svc) }},
-		{name: "service-linked roles", load: func() error { return g.getServiceLinkedRoles(svc) }},
-	})
-
 	return nil
 }
 
 func (g *IamGenerator) getAccountAlias(svc *iam.Client) error {
+	seen := awsPageTokens{}
 	p := iam.NewListAccountAliasesPaginator(svc, &iam.ListAccountAliasesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("ListAccountAliases", page.Marker, page.IsTruncated); err != nil {
 			return err
 		}
 		for _, alias := range page.AccountAliases {
@@ -110,9 +79,6 @@ func (g *IamGenerator) getAccountAlias(svc *iam.Client) error {
 
 func (g *IamGenerator) getAccountPasswordPolicy(svc *iam.Client) error {
 	if _, err := svc.GetAccountPasswordPolicy(context.TODO(), &iam.GetAccountPasswordPolicyInput{}); err != nil {
-		if iamResourceMissing(err) {
-			return nil
-		}
 		return err
 	}
 	g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
@@ -194,14 +160,18 @@ func iamResourceMissing(err error) bool {
 		return true
 	}
 	var apiErr smithy.APIError
-	return errors.As(err, &apiErr) && strings.Contains(strings.ToLower(apiErr.ErrorCode()), "nosuchentity")
+	return errors.As(err, &apiErr) && (apiErr.ErrorCode() == "NoSuchEntity" || apiErr.ErrorCode() == "NoSuchEntityException")
 }
 
 func (g *IamGenerator) getRoles(svc *iam.Client) error {
+	seen := awsPageTokens{}
 	p := iam.NewListRolesPaginator(svc, &iam.ListRolesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("ListRoles", page.Marker, page.IsTruncated); err != nil {
 			return err
 		}
 		for _, role := range page.Roles {
@@ -209,65 +179,87 @@ func (g *IamGenerator) getRoles(svc *iam.Client) error {
 				continue
 			}
 			roleName := StringValue(role.RoleName)
+			start := len(g.Resources)
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 				roleName,
 				roleName,
 				"aws_iam_role",
 				"aws",
 				IamAllowEmptyValues))
-			rolePoliciesPage := iam.NewListRolePoliciesPaginator(svc, &iam.ListRolePoliciesInput{RoleName: role.RoleName})
-			for rolePoliciesPage.HasMorePages() {
-				rolePoliciesNextPage, err := rolePoliciesPage.NextPage(context.TODO())
-				if err != nil {
-					log.Println(err)
+			if err := g.getRolePolicies(svc, roleName); err != nil {
+				if iamResourceMissing(err) {
+					// The role disappeared after ListRoles; discard its partial inventory.
+					g.Resources = g.Resources[:start]
 					continue
 				}
-				for _, policyName := range rolePoliciesNextPage.PolicyNames {
-					g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-						roleName+":"+policyName,
-						roleName+"_"+policyName,
-						"aws_iam_role_policy",
-						"aws",
-						IamAllowEmptyValues))
-				}
-			}
-			roleAttachedPoliciesPage := iam.NewListAttachedRolePoliciesPaginator(svc, &iam.ListAttachedRolePoliciesInput{
-				RoleName: &roleName,
-			})
-			for roleAttachedPoliciesPage.HasMorePages() {
-				roleAttachedPoliciesNextPage, err := roleAttachedPoliciesPage.NextPage(context.TODO())
-				if err != nil {
-					log.Println(err)
-					continue
-				}
-				for _, attachedPolicy := range roleAttachedPoliciesNextPage.AttachedPolicies {
-					g.Resources = append(g.Resources, terraformutils.NewResource(
-						roleName+"/"+*attachedPolicy.PolicyArn,
-						roleName+"_"+*attachedPolicy.PolicyName,
-						"aws_iam_role_policy_attachment",
-						"aws",
-						map[string]string{
-							"role":       roleName,
-							"policy_arn": *attachedPolicy.PolicyArn,
-						},
-						IamAllowEmptyValues,
-						map[string]interface{}{}))
-				}
+				return fmt.Errorf("IAM role %q: %w", roleName, err)
 			}
 		}
 	}
 	return nil
 }
 
+func (g *IamGenerator) getRolePolicies(svc *iam.Client, roleName string) error {
+	inline := iam.NewListRolePoliciesPaginator(svc, &iam.ListRolePoliciesInput{RoleName: &roleName})
+	inlineTokens := awsPageTokens{}
+	for inline.HasMorePages() {
+		page, err := inline.NextPage(context.TODO())
+		if err != nil {
+			return err
+		}
+		if err := inlineTokens.check("ListRolePolicies", page.Marker, page.IsTruncated); err != nil {
+			return err
+		}
+		for _, policyName := range page.PolicyNames {
+			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+				roleName+":"+policyName,
+				roleName+"_"+policyName,
+				"aws_iam_role_policy",
+				"aws",
+				IamAllowEmptyValues))
+		}
+	}
+	attached := iam.NewListAttachedRolePoliciesPaginator(svc, &iam.ListAttachedRolePoliciesInput{RoleName: &roleName})
+	attachedTokens := awsPageTokens{}
+	for attached.HasMorePages() {
+		page, err := attached.NextPage(context.TODO())
+		if err != nil {
+			return err
+		}
+		if err := attachedTokens.check("ListAttachedRolePolicies", page.Marker, page.IsTruncated); err != nil {
+			return err
+		}
+		for _, attachedPolicy := range page.AttachedPolicies {
+			g.Resources = append(g.Resources, terraformutils.NewResource(
+				roleName+"/"+*attachedPolicy.PolicyArn,
+				roleName+"_"+*attachedPolicy.PolicyName,
+				"aws_iam_role_policy_attachment",
+				"aws",
+				map[string]string{
+					"role":       roleName,
+					"policy_arn": *attachedPolicy.PolicyArn,
+				},
+				IamAllowEmptyValues,
+				map[string]interface{}{}))
+		}
+	}
+	return nil
+}
+
 func (g *IamGenerator) getUsers(svc *iam.Client) error {
+	seen := awsPageTokens{}
 	p := iam.NewListUsersPaginator(svc, &iam.ListUsersInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("ListUsers", page.Marker, page.IsTruncated); err != nil {
+			return err
+		}
 		for _, user := range page.Users {
 			resourceName := StringValue(user.UserName)
+			start := len(g.Resources)
 			g.Resources = append(g.Resources, terraformutils.NewResource(
 				resourceName,
 				StringValue(user.UserId),
@@ -278,32 +270,40 @@ func (g *IamGenerator) getUsers(svc *iam.Client) error {
 				},
 				IamAllowEmptyValues,
 				map[string]interface{}{}))
-			err := g.getUserPolices(svc, user.UserName)
-			if err != nil {
-				log.Println(err)
-			}
-			err = g.getUserPolicyAttachment(svc, user.UserName)
-			if err != nil {
-				log.Println(err)
-			}
-			err = g.getUserGroup(svc, user.UserName)
-			if err != nil {
-				log.Println(err)
-			}
-			err = g.getUserAccessKey(svc, user.UserName, StringValue(user.UserId))
-			if err != nil {
-				log.Println(err)
+			if err := g.getUserResources(svc, user); err != nil {
+				if iamResourceMissing(err) {
+					g.Resources = g.Resources[:start]
+					continue
+				}
+				return fmt.Errorf("IAM user %q: %w", resourceName, err)
 			}
 		}
 	}
 	return nil
 }
 
+func (g *IamGenerator) getUserResources(svc *iam.Client, user types.User) error {
+	if err := g.getUserPolicies(svc, user.UserName); err != nil {
+		return err
+	}
+	if err := g.getUserPolicyAttachment(svc, user.UserName); err != nil {
+		return err
+	}
+	if err := g.getUserGroup(svc, user.UserName); err != nil {
+		return err
+	}
+	return g.getUserAccessKey(svc, user.UserName, StringValue(user.UserId))
+}
+
 func (g *IamGenerator) getUserGroup(svc *iam.Client, userName *string) error {
+	seen := awsPageTokens{}
 	p := iam.NewListGroupsForUserPaginator(svc, &iam.ListGroupsForUserInput{UserName: userName})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("ListGroupsForUser", page.Marker, page.IsTruncated); err != nil {
 			return err
 		}
 		for _, group := range page.Groups {
@@ -326,11 +326,15 @@ func (g *IamGenerator) getUserGroup(svc *iam.Client, userName *string) error {
 	return nil
 }
 
-func (g *IamGenerator) getUserPolices(svc *iam.Client, userName *string) error {
+func (g *IamGenerator) getUserPolicies(svc *iam.Client, userName *string) error {
+	seen := awsPageTokens{}
 	p := iam.NewListUserPoliciesPaginator(svc, &iam.ListUserPoliciesInput{UserName: userName})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("ListUserPolicies", page.Marker, page.IsTruncated); err != nil {
 			return err
 		}
 		for _, policy := range page.PolicyNames {
@@ -349,12 +353,16 @@ func (g *IamGenerator) getUserPolices(svc *iam.Client, userName *string) error {
 }
 
 func (g *IamGenerator) getUserPolicyAttachment(svc *iam.Client, userName *string) error {
+	seen := awsPageTokens{}
 	p := iam.NewListAttachedUserPoliciesPaginator(svc, &iam.ListAttachedUserPoliciesInput{
 		UserName: userName,
 	})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("ListAttachedUserPolicies", page.Marker, page.IsTruncated); err != nil {
 			return err
 		}
 		for _, attachedPolicy := range page.AttachedPolicies {
@@ -375,10 +383,14 @@ func (g *IamGenerator) getUserPolicyAttachment(svc *iam.Client, userName *string
 }
 
 func (g *IamGenerator) getPolicies(svc *iam.Client) error {
+	seen := awsPageTokens{}
 	p := iam.NewListPoliciesPaginator(svc, &iam.ListPoliciesInput{Scope: types.PolicyScopeTypeLocal})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("ListPolicies", page.Marker, page.IsTruncated); err != nil {
 			return err
 		}
 		for _, policy := range page.Policies {
@@ -397,34 +409,51 @@ func (g *IamGenerator) getPolicies(svc *iam.Client) error {
 }
 
 func (g *IamGenerator) getGroups(svc *iam.Client) error {
+	seen := awsPageTokens{}
 	p := iam.NewListGroupsPaginator(svc, &iam.ListGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("ListGroups", page.Marker, page.IsTruncated); err != nil {
+			return err
+		}
 		for _, group := range page.Groups {
 			resourceName := StringValue(group.GroupName)
+			start := len(g.Resources)
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 				resourceName,
 				resourceName,
 				"aws_iam_group",
 				"aws",
 				IamAllowEmptyValues))
-			g.getGroupPolicies(svc, group)
-			g.getAttachedGroupPolicies(svc, group)
+			err := g.getGroupPolicies(svc, group)
+			if err == nil {
+				err = g.getAttachedGroupPolicies(svc, group)
+			}
+			if err != nil {
+				if iamResourceMissing(err) {
+					g.Resources = g.Resources[:start]
+					continue
+				}
+				return fmt.Errorf("IAM group %q: %w", resourceName, err)
+			}
 		}
 	}
 	return nil
 }
 
-func (g *IamGenerator) getGroupPolicies(svc *iam.Client, group types.Group) {
+func (g *IamGenerator) getGroupPolicies(svc *iam.Client, group types.Group) error {
+	seen := awsPageTokens{}
 	groupPoliciesPage := iam.NewListGroupPoliciesPaginator(svc, &iam.ListGroupPoliciesInput{GroupName: group.GroupName})
 	for groupPoliciesPage.HasMorePages() {
 		groupPoliciesNextPage, err := groupPoliciesPage.NextPage(context.TODO())
 		if err != nil {
-			log.Println(err)
-			continue
+			return err
+		}
+		if err := seen.check("ListGroupPolicies", groupPoliciesNextPage.Marker, groupPoliciesNextPage.IsTruncated); err != nil {
+			return err
 		}
 		for _, policy := range groupPoliciesNextPage.PolicyNames {
 			id := *group.GroupName + ":" + policy
@@ -439,16 +468,20 @@ func (g *IamGenerator) getGroupPolicies(svc *iam.Client, group types.Group) {
 				IamAdditionalFields))
 		}
 	}
+	return nil
 }
 
-func (g *IamGenerator) getAttachedGroupPolicies(svc *iam.Client, group types.Group) {
+func (g *IamGenerator) getAttachedGroupPolicies(svc *iam.Client, group types.Group) error {
+	seen := awsPageTokens{}
 	groupAttachedPoliciesPage := iam.NewListAttachedGroupPoliciesPaginator(svc,
 		&iam.ListAttachedGroupPoliciesInput{GroupName: group.GroupName})
 	for groupAttachedPoliciesPage.HasMorePages() {
 		groupAttachedPoliciesNextPage, err := groupAttachedPoliciesPage.NextPage(context.TODO())
 		if err != nil {
-			log.Println(err)
-			continue
+			return err
+		}
+		if err := seen.check("ListAttachedGroupPolicies", groupAttachedPoliciesNextPage.Marker, groupAttachedPoliciesNextPage.IsTruncated); err != nil {
+			return err
 		}
 		for _, attachedPolicy := range groupAttachedPoliciesNextPage.AttachedPolicies {
 			if !strings.Contains(*attachedPolicy.PolicyArn, "arn:aws:iam::aws") {
@@ -468,13 +501,18 @@ func (g *IamGenerator) getAttachedGroupPolicies(svc *iam.Client, group types.Gro
 				IamAdditionalFields))
 		}
 	}
+	return nil
 }
 
 func (g *IamGenerator) getInstanceProfiles(svc *iam.Client) error {
+	seen := awsPageTokens{}
 	p := iam.NewListInstanceProfilesPaginator(svc, &iam.ListInstanceProfilesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("ListInstanceProfiles", page.Marker, page.IsTruncated); err != nil {
 			return err
 		}
 		for _, instanceProfile := range page.InstanceProfiles {
@@ -496,10 +534,14 @@ func (g *IamGenerator) getInstanceProfiles(svc *iam.Client) error {
 }
 
 func (g *IamGenerator) getUserAccessKey(svc *iam.Client, userName *string, userID string) error {
+	seen := awsPageTokens{}
 	p := iam.NewListAccessKeysPaginator(svc, &iam.ListAccessKeysInput{UserName: userName})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("ListAccessKeys", page.Marker, page.IsTruncated); err != nil {
 			return err
 		}
 		for _, key := range page.AccessKeyMetadata {
@@ -522,6 +564,7 @@ func (g *IamGenerator) getUserAccessKey(svc *iam.Client, userName *string, userI
 }
 
 func (g *IamGenerator) getServiceLinkedRoles(svc *iam.Client) error {
+	seen := awsPageTokens{}
 	slrPathPrefix := "/aws-service-role/"
 	p := iam.NewListRolesPaginator(svc, &iam.ListRolesInput{
 		PathPrefix: &slrPathPrefix,
@@ -529,6 +572,9 @@ func (g *IamGenerator) getServiceLinkedRoles(svc *iam.Client) error {
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("ListRoles", page.Marker, page.IsTruncated); err != nil {
 			return err
 		}
 		for _, role := range page.Roles {
