@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
@@ -259,31 +260,60 @@ func TestFilterCleanupDeduplicatesTerraformAddressCollisions(t *testing.T) {
 	}
 }
 
-func TestRefreshResourceWorker_PanicRecovery(t *testing.T) {
+func TestRefreshBudgetIncludesSlowGroups(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Each slow refresh sleeps 200ms before invoking the provider. A nil
+		// provider then exercises recovery and must still release its slot.
+		groups := make([][]*Resource, 16)
+		for i := range groups {
+			r := NewSimpleResource("id", "item", "demo_item", "demo", nil)
+			r.SlowQueryRequired = true
+			groups[i] = []*Resource{&r}
+		}
+		start := time.Now()
+		got, err := RefreshResources(nil, nil, groups, &sync.Map{}, &atomic.Bool{})
+		if err != nil || len(got) != 0 {
+			t.Fatalf("failed refreshes returned %d resources, err=%v", len(got), err)
+		}
+		if elapsed := time.Since(start); elapsed != 400*time.Millisecond {
+			t.Fatalf("16 slow groups should require two waves, got %s", elapsed)
+		}
+	})
+}
+
+func TestRegularRefreshStartsBeforeSlowGroupsFinish(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		groups := make([][]*Resource, 16)
+		for i := range groups {
+			r := NewSimpleResource("slow", "slow", "demo_item", "demo", nil)
+			r.SlowQueryRequired = true
+			groups[i] = []*Resource{&r}
+		}
+		regular := NewSimpleResource("fast", "fast", "demo_item", "demo", nil)
+		var panics sync.Map
+		done := make(chan error, 1)
+		go func() {
+			_, err := RefreshResources([]*Resource{&regular}, nil, groups, &panics, &atomic.Bool{})
+			done <- err
+		}()
+		synctest.Wait()
+		if _, started := panics.Load(regular.InstanceInfo.Id); !started {
+			t.Error("regular refresh blocked behind slow groups")
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestRefreshResourcesPanicRecovery(t *testing.T) {
 	r := NewResource("panic-id", "panic-resource", "aws_backup_framework", "aws",
 		map[string]string{}, nil, nil)
 
-	input := make(chan *Resource, 1)
-	var wg sync.WaitGroup
 	var panickedIDs sync.Map
-	var authAbort atomic.Bool
-
-	wg.Add(1)
-	input <- &r
-	close(input)
-
-	// nil provider causes panic in Refresh — recovery must catch it
-	RefreshResourceWorker(input, &wg, nil, &panickedIDs, &authAbort)
-
-	done := make(chan struct{})
-	go func() {
-		wg.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("wg.Wait() hung — wg.Done() was not called after panic")
+	got, err := RefreshResources([]*Resource{&r}, nil, nil, &panickedIDs, &atomic.Bool{})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("panicking refresh returned %d resources, err=%v", len(got), err)
 	}
 
 	if r.InstanceState != nil {
