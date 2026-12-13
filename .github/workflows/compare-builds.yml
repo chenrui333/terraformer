@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 60
     env:
       GOWORK: 'off'
-      GOMAXPROCS: '4'
+      GOFLAGS: '-p=2'
       CGO_ENABLED: '0'
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,7 +46,7 @@ jobs:
         go version
         lscpu
         df -h "$RUNNER_TEMP"
-        echo '| Revision | Cache | Elapsed (s) | Peak RSS (KiB) |' >> "$GITHUB_STEP_SUMMARY"
+        echo '| Revision | Cache | Elapsed (s) | Peak process RSS (bytes) |' >> "$GITHUB_STEP_SUMMARY"
         echo '|---|---|---:|---:|' >> "$GITHUB_STEP_SUMMARY"
         work=$(mktemp -d "$RUNNER_TEMP/compare.XXXXXXXX")
         for revision in "$BASELINE" "$GITHUB_SHA"; do
@@ -58,10 +58,14 @@ jobs:
             go mod verify
             export GOCACHE="$work/cache"
             for phase in cold warm; do
-              /usr/bin/time -f "| $revision | $phase | %e | %M |" -o "$work/metrics" \
-                go build -mod=readonly -buildvcs=false -trimpath -tags=disable_grpc_modules \
-                  -ldflags='-s -w' -o "$work/$phase" .
-              tee -a "$GITHUB_STEP_SUMMARY" < "$work/metrics"
+              version_pkg=github.com/chenrui333/terraformer/version
+              python3 "$GITHUB_WORKSPACE/.github/scripts/build-metrics.py" "$phase" \
+                go build -mod=readonly -buildvcs=false -tags=disable_grpc_modules \
+                  -ldflags="-s -w -X $version_pkg.Version=snapshot-${revision::8} -X $version_pkg.GitCommit=$revision" \
+                  -o "$work/$phase" .
+              tail -1 "$RUNNER_TEMP/build-phases.jsonl" |
+                jq -r --arg rev "$revision" '"| \($rev) | \(.phase) | \(.seconds) | \(.peak_rss_bytes) |"' |
+                tee -a "$GITHUB_STEP_SUMMARY"
             done
             cmp "$work/cold" "$work/warm"
             wc -c "$work/warm"
