@@ -54,11 +54,15 @@ func TestOpalDiscoveryAndRefreshUseSameAPI(t *testing.T) {
 		version, input, providerURL, apiURL string
 	}{
 		{"0.0.2", "https://opal.example.org/prefix", "https://opal.example.org/prefix/v1", "https://opal.example.org/prefix/v1"},
+		{"0.0.2", "https://opal.example.org//prefix//tenant%2Fblue///v1/", "https://opal.example.org/prefix/tenant%2Fblue/v1", "https://opal.example.org/prefix/tenant%2Fblue/v1"},
+		{"0.0.2", "https://v1", "https://v1/v1", "https://v1/v1"},
 		{"0.0.2", "https://opal.example.org/tenant%2Fblue/v1/", "https://opal.example.org/tenant%2Fblue/v1", "https://opal.example.org/tenant%2Fblue/v1"},
 		{"0.0.5", "https://opal.example.org/tenant%2Fv1", "https://opal.example.org/tenant%2Fv1/v1", "https://opal.example.org/tenant%2Fv1/v1"},
 		{"0.0.10", "https://opal.example.org/v1/", "https://opal.example.org", "https://opal.example.org/v1"},
 		{"1.0.0", "", "https://api.opal.dev", "https://api.opal.dev/v1"},
 		{"2.0.2", "https://opal.example.org/prefix/v1/", "https://opal.example.org/prefix", "https://opal.example.org/prefix/v1"},
+		{"2.0.2", "https://v1/", "https://v1", "https://v1/v1"},
+		{"2.0.2", "https://v1//prefix///tenant//v1/", "https://v1/prefix/tenant", "https://v1/prefix/tenant/v1"},
 		{"2.0.2", "https://opal.example.org/tenant%20blue", "https://opal.example.org/tenant%20blue", "https://opal.example.org/tenant%20blue/v1"},
 		{"2.0.2", "https://opal.example.org/café/v1", "https://opal.example.org/caf%C3%A9", "https://opal.example.org/caf%C3%A9/v1"},
 	} {

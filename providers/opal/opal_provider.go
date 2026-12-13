@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -99,8 +100,11 @@ func (p *OpalProvider) Init(_ []string) error {
 		// Parse errors can contain the original URL, including credentials.
 		return errors.New("opal: OPAL_BASE_URL must be an HTTPS URL without user info, query or fragment")
 	}
-	// Strip only a literal API suffix. An escaped slash belongs to the segment.
-	baseURL = strings.TrimSuffix(strings.TrimRight(u.String(), "/"), "/v1")
+	// Match discovery's url.JoinPath without treating an escaped slash as a
+	// separator or a host named "v1" as part of the API path.
+	prefix := strings.TrimSuffix(path.Clean("/"+u.EscapedPath()), "/v1")
+	origin := url.URL{Scheme: u.Scheme, Host: u.Host}
+	baseURL = origin.String() + strings.TrimSuffix(prefix, "/")
 
 	version := strings.TrimPrefix(providerwrapper.GetProviderVersion(p.GetName()), "~> ")
 	if version == "" {

@@ -50,12 +50,26 @@ From 0.0.10 onward the provider decodes escaped separators such as `%2F` when
 adding `/v1`. Terraformer rejects paths that would change during refresh;
 use an endpoint that does not depend on those escapes.
 
+With provider 2.0.2, import all five types or select a subset such as `--resources=owner`:
+
 ```bash
 # export OPAL_BASE_URL=https://my.opal.com
 terraformer import opal --resources='*' --path-pattern='{output}/{provider}'
 ```
 
-You can also specify only certain kinds of resources to import as well, i.e. `--resources=owner`.
+With 0.0.x, use an explicit selection instead. The wildcard requests
+`on_call_schedule`, which no 0.0.x release supports, so the import would fail
+without publishing any output. For 0.0.2 through 0.0.4, run:
+
+```bash
+terraformer import opal --resources=group,owner,resource --path-pattern='{output}/{provider}'
+```
+
+For 0.0.5 and later 0.0.x releases, you can also include `message_channel`:
+
+```bash
+terraformer import opal --resources=group,owner,resource,message_channel --path-pattern='{output}/{provider}'
+```
 
 Note that we currently do not support the terraformer `--filter` flag.
 
