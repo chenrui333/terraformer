@@ -60,7 +60,7 @@ func (g RealmGenerator) createServiceAccountClientRolesResources(realmID string,
 }
 
 func (g RealmGenerator) createOpenIDGenericProtocolMapperResource(protocolMapperType, protocolMapperID, protocolMapperName, realmID, clientID, clientName string) terraformutils.Resource {
-	return terraformutils.NewResource(
+	resource := terraformutils.NewResource(
 		protocolMapperID,
 		"openid_"+protocolMapperType+"_protocol_mapper_"+normalizeResourceName(realmID)+"_"+normalizeResourceName(clientName)+"_"+normalizeResourceName(protocolMapperName),
 		"keycloak_openid_"+protocolMapperType+"_protocol_mapper",
@@ -72,6 +72,8 @@ func (g RealmGenerator) createOpenIDGenericProtocolMapperResource(protocolMapper
 		[]string{},
 		map[string]interface{}{},
 	)
+	resource.InstanceState.Meta = map[string]interface{}{"import_id": realmID + "/client/" + clientID + "/" + protocolMapperID}
+	return resource
 }
 
 func (g RealmGenerator) createOpenIDProtocolMapperResources(clientID string, openidClient *keycloak.OpenidClientWithGenericProtocolMappers) []terraformutils.Resource {
@@ -89,11 +91,7 @@ func (g RealmGenerator) createOpenIDProtocolMapperResources(clientID string, ope
 		case "oidc-hardcoded-claim-mapper":
 			resources = append(resources, g.createOpenIDGenericProtocolMapperResource("hardcoded_claim", protocolMapper.Id, protocolMapper.Name, openidClient.RealmId, openidClient.ClientId, clientID))
 		case "oidc-hardcoded-role-mapper":
-			// Only works with client roles
 			resources = append(resources, g.createOpenIDGenericProtocolMapperResource("hardcoded_role", protocolMapper.Id, protocolMapper.Name, openidClient.RealmId, openidClient.ClientId, clientID))
-		case "oidc-script-based-protocol-mapper":
-			// Support for this protocol mapper was removed in Keycloak 18
-			resources = append(resources, g.createOpenIDGenericProtocolMapperResource("script", protocolMapper.Id, protocolMapper.Name, openidClient.RealmId, openidClient.ClientId, clientID))
 		case "oidc-usermodel-attribute-mapper":
 			resources = append(resources, g.createOpenIDGenericProtocolMapperResource("user_attribute", protocolMapper.Id, protocolMapper.Name, openidClient.RealmId, openidClient.ClientId, clientID))
 		case "oidc-usermodel-property-mapper":

@@ -611,7 +611,6 @@ func (g *RealmGenerator) PostConvertHook() error {
 			r.InstanceInfo.Type == "keycloak_openid_group_membership_protocol_mapper" ||
 			r.InstanceInfo.Type == "keycloak_openid_hardcoded_claim_protocol_mapper" ||
 			r.InstanceInfo.Type == "keycloak_openid_hardcoded_role_protocol_mapper" ||
-			r.InstanceInfo.Type == "keycloak_openid_script_protocol_mapper" ||
 			r.InstanceInfo.Type == "keycloak_openid_user_attribute_protocol_mapper" ||
 			r.InstanceInfo.Type == "keycloak_openid_user_client_role_protocol_mapper" ||
 			r.InstanceInfo.Type == "keycloak_openid_user_property_protocol_mapper" ||
