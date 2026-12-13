@@ -423,7 +423,6 @@ require (
 	github.com/google/go-github/v93 v93.0.0
 	github.com/google/uuid v1.6.0
 	github.com/gophercloud/gophercloud/v2 v2.16.0
-	github.com/grafana/grafana-api-golang-client v0.27.0
 	github.com/hashicorp/go-azure-sdk/sdk v0.20261120.1084759
 	github.com/hashicorp/go-cleanhttp v0.5.2
 	github.com/hashicorp/go-hclog v1.6.3

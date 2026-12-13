@@ -4,6 +4,8 @@
 package cmd
 
 import (
+	"os"
+
 	"github.com/chenrui333/terraformer/providers/grafana"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -21,15 +23,15 @@ func newCmdGrafanaImporter(options ImportOptions) *cobra.Command {
 		Long:  "Import current state to Terraform configuration from Grafana",
 		RunE: func(_ *cobra.Command, _ []string) error {
 			provider := newGrafanaProvider()
-			err := Import(provider, options, []string{})
-			if err != nil {
-				return err
+			org := os.Getenv("GRAFANA_ORG_ID")
+			if org == "" {
+				org = "1"
 			}
-			return nil
+			return Import(provider, options, []string{os.Getenv("GRAFANA_URL"), org})
 		},
 	}
 	cmd.AddCommand(listCmd(newGrafanaProvider()))
-	baseProviderFlags(cmd.PersistentFlags(), &options, "grafana_dashboard", "dashboard=slug1")
+	baseProviderFlags(cmd.PersistentFlags(), &options, "grafana_dashboard", "dashboard=my-uid")
 	return cmd
 }
 
