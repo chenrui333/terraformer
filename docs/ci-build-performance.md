@@ -97,14 +97,21 @@ inputs, run `go generate ./providers/aws` and commit `readers_gen.go`.
 and compares bytes without changing the checkout. This runs in shard `a`
 and the full provider tests.
 
-The non-fixture build keeps its existing unstripped CLI link temporarily
-for `go tool nm`. The check requires EC2 `DescribeInstances`, QuickSight
-`ListFolders` and SageMaker `ListModels` and rejects linked create, delete,
-update, put, terminate or `RunInstances` methods for those services and any
-other linked reader. It does not scan strings in source or stripped assets,
-and does not prove that every possible write operation is absent. Reproduce
-with `MODE=full ONLY_BUILD_NON_FIXTURE=1 bash .github/scripts/provider-dependency-preflight.sh`.
-Check raw client conversions first if a method reappears.
+The native non-fixture build remains intact. Its cgo-enabled Linux graph
+includes Go's `plugin` package through Kustomize, so the linker can retain
+exported methods for dynamic loading even without a raw client conversion.
+Inspect the shipped **pure-Go** profiles instead, keeping the symbol table
+only for `go tool nm`. Preflight checks the AWS-only CLI; the Linux full
+job checks the all-provider CLI. Reproduce with
+`bash .github/scripts/check-aws-readers.sh aws` or
+`bash .github/scripts/check-aws-readers.sh all`. Neither probe is published.
+
+Both the SDK client and generated reader methods must be present for EC2
+`DescribeInstances`, QuickSight `ListFolders` and SageMaker `ListModels`.
+The check rejects linked create, delete, update, put, terminate or
+`RunInstances` methods for those services and any other linked reader.
+Check raw client conversions first if a method reappears. This is not proof
+that every possible write operation is absent.
 
 **Allocations.** The Linux full job checks the median of five samples after
 saving the artifacts. A missing fixture or incomplete sample set fails.
@@ -137,11 +144,12 @@ and checksum gates without applying today's ceilings retroactively.
 | windows/amd64 | — | 115.83 / 123 | 28.51 / 31 |
 | windows/arm64 | — | 106.14 / 113 | 26.31 / 29 |
 
-To replay downloaded artifacts without rebuilding, use the directory
-containing `benchmarks.txt` and the path to the extracted size report:
+To replay downloaded artifacts without rebuilding, set `BENCHMARK_DIR`
+to the extracted `linux-benchmarks-<attempt>` directory containing
+`benchmarks.txt`. Run from the repository root:
 
 ```bash
-RUNNER_TEMP="$PWD/linux-benchmarks-1" python3 .github/scripts/build-metrics.py check-allocations
+RUNNER_TEMP="${BENCHMARK_DIR:?Set BENCHMARK_DIR to the extracted artifact directory}" python3 .github/scripts/build-metrics.py check-allocations
 python3 .github/scripts/check-release-sizes.py release-binary-sizes/sizes.tsv
 ```
 

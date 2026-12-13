@@ -326,22 +326,9 @@ list_build_packages() {
   printf 'Selected %s package(s) for build.\n' "${#BUILD_PACKAGES[@]}"
 }
 
-build_non_fixture_packages() (
-  # Keep the existing unstripped CLI link for inspection, not a second build.
-  # -o <dir> on the whole list would silently drop non-main packages.
-  local package output
-  local others=()
-  for package in "${BUILD_PACKAGES[@]}"; do
-    if [[ "$package" != github.com/chenrui333/terraformer ]]; then
-      others+=("$package")
-    fi
-  done
-  output="$(mktemp -d)" || return
-  trap 'rm -rf "$output"' EXIT
-  go build -v "${others[@]}" || return
-  go build -v -o "$output/terraformer" . || return
-  go tool nm -sort none "$output/terraformer" | LC_ALL=C awk -f .github/scripts/check-aws-readers.awk
-)
+build_non_fixture_packages() {
+  go build -v "${BUILD_PACKAGES[@]}"
+}
 
 validate_provider_command_test_shard() {
   local shard="${1:-all}"
@@ -506,6 +493,7 @@ run_build_package_validation() {
   time_phase "Go module tidy" "go mod tidy and go.mod/go.sum diff check" run_go_mod_tidy_check
   time_phase "Package listing" "go list non-fixture packages for build" list_build_packages
   time_phase "Build non-fixture packages" "go build selected non-fixture packages" build_non_fixture_packages
+  time_phase "Check AWS reader reachability" "pure-Go AWS CLI" bash .github/scripts/check-aws-readers.sh aws
 }
 
 test_provider_and_command_packages() {
