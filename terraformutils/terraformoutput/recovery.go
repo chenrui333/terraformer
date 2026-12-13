@@ -3,6 +3,7 @@
 package terraformoutput
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -25,6 +26,7 @@ func Recover(ctx context.Context, paths []string, bucket *BucketState) (err erro
 		return errLocalOnly
 	}
 	var held []*transaction
+	scratch := make([]byte, 32<<10)
 	defer func() { err = errors.Join(err, closeTransactions(held)) }()
 	byPath := make(map[string]*transaction, len(paths))
 	var leader *transaction
@@ -37,6 +39,8 @@ func Recover(ctx context.Context, paths []string, bucket *BucketState) (err erro
 			return err
 		}
 		held = append(held, tx)
+		tx.scratch = scratch
+		tx.recovering = true
 		if err := tx.load(); err != nil {
 			return fmt.Errorf("reading journal at %s: %w", path, err)
 		}
@@ -53,15 +57,28 @@ func Recover(ctx context.Context, paths []string, bucket *BucketState) (err erro
 		tx := byPath[path]
 		delete(byPath, path)
 		if tx != nil && tx.phase == "" && leader.phase != intentFile {
-			continue // Cleanup had already removed this member.
+			if tx.dirs[journal] != nil {
+				transactions = append(transactions, tx) // Only the empty directory remains.
+			}
+			continue
 		}
 		if tx == nil || tx.ID != leader.ID || tx.Leader != leader.Path || (tx != leader && tx.phase != intentFile) {
 			return fmt.Errorf("missing or mismatched journal at %s; expected batch %q", path, leader.Paths)
+		}
+		if err := tx.checkManifests(); err != nil {
+			return fmt.Errorf("checking journal at %s: %w", path, err)
 		}
 		transactions = append(transactions, tx)
 	}
 	if len(byPath) != 0 {
 		return errors.New("unrelated journals in recovery request")
+	}
+	for _, tx := range transactions {
+		if tx.record != nil {
+			if err := tx.loadPending(); err != nil {
+				return fmt.Errorf("checking pending publication record at %s: %w", tx.Path, err)
+			}
+		}
 	}
 	if leader.phase != intentFile {
 		return cleanup(transactions)
@@ -112,15 +129,11 @@ func Recover(ctx context.Context, paths []string, bucket *BucketState) (err erro
 func (tx *transaction) load() error {
 	// os.Root prevents escapes but permits symlinks pointing elsewhere inside
 	// the root. Reject those too, including links in intermediate components.
-	_, journalErr := tx.root.Lstat(journal)
+	journalErr := tx.pinDir(journal)
 	if journalErr == nil {
-		for _, dir := range []string{journal, filepath.Clean(staged), filepath.Clean(backup), staged + "data", backup + "data"} {
-			info, err := tx.root.Lstat(dir)
-			if dir != journal && errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			if err != nil || !info.IsDir() {
-				return fmt.Errorf("unsafe journal directory %s", dir)
+		for _, dir := range []string{filepath.Clean(staged), filepath.Clean(backup), staged + "data", backup + "data"} {
+			if err := tx.pinDir(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
 			}
 		}
 	} else if !errors.Is(journalErr, fs.ErrNotExist) {
@@ -145,10 +158,14 @@ func (tx *transaction) load() error {
 	}
 	if record == nil {
 		if journalErr == nil {
-			return errors.New("no durable publication record; inspect the journal manually")
+			entries, err := fs.ReadDir(tx.root.FS(), journal)
+			if !tx.recovering || err != nil || len(entries) != 0 {
+				return errors.New("no durable publication record; inspect the journal manually")
+			}
 		}
 		return nil
 	}
+	tx.record = record
 	f, err := tx.openRegular(tx.phase)
 	if err != nil {
 		return err
@@ -163,31 +180,106 @@ func (tx *transaction) load() error {
 	return nil
 }
 
+// Only consider a partial write after the complete batch, destinations and
+// manifest digests have been checked. A pending record never authorizes undo.
+func (tx *transaction) loadPending() error {
+	f, err := tx.openRegular(pendingFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	info, statErr := f.Stat()
+	data, err := io.ReadAll(f)
+	if err := errors.Join(statErr, err, f.Close()); err != nil {
+		return err
+	}
+	canonical, err := json.Marshal(tx.intent)
+	if err != nil {
+		return err
+	}
+	if !matchesPending(canonical, data, tx.Remote != nil && bucketEnabled) {
+		return errors.New("unexpected pending publication record; inspect the journal manually")
+	}
+	tx.pending = info
+	return nil
+}
+
+func matchesPending(canonical, pending []byte, remote bool) bool {
+	if !bytes.HasPrefix(pending, []byte(`{"batch":`)) {
+		return false
+	}
+	if bytes.HasPrefix(canonical, pending) || bytes.Equal(canonical, bytes.TrimSuffix(pending, []byte("\n"))) {
+		return true
+	}
+	// A GCS save can change only the trailing attempt and written generation.
+	// Match through the bucket, key and prior generation before allowing a
+	// complete update or an interrupted write in those progress fields.
+	const progress = `,"attempt":`
+	i := bytes.LastIndex(canonical, []byte(progress))
+	if !remote || i < 0 || !bytes.HasPrefix(pending, canonical[:i+len(progress)]) {
+		return false
+	}
+	var updated intent
+	if err := json.NewDecoder(bytes.NewReader(pending)).Decode(&updated); err != nil {
+		return errors.Is(err, io.ErrUnexpectedEOF)
+	}
+	encoded, err := json.Marshal(updated)
+	return err == nil && bytes.Equal(encoded, bytes.TrimSuffix(pending, []byte("\n")))
+}
+
+func (tx *transaction) checkManifests() error {
+	remote := tx.Remote != nil
+	if err := tx.Next.checkRecord(remote); err != nil {
+		return err
+	}
+	if tx.Old.Version == 0 && len(tx.Old.Files) == 0 && tx.Old.Remote == "" {
+		return nil
+	}
+	if err := tx.Old.checkRecord(remote); err != nil {
+		return err
+	}
+	return CheckReplacement(tx.Old.Owner, tx.Next.Owner, tx.Old.Counts, tx.Next.Counts)
+}
+
+// The intent includes the manifest's own digest. Reconstruct exactly what
+// Publish wrote before trusting that intent to identify files we may remove.
+func (m *manifest) checkRecord(remote bool) error {
+	_, local := m.Files[stateName]
+	if m.Version != 1 || (m.Remote != "") != remote || local == remote || (remote && !validDigest(m.Remote)) {
+		return errors.New("invalid or incompatible output manifest")
+	}
+	for name, hash := range m.Files {
+		if !validDigest(hash) || (name != manifestName && !generatedName(name)) {
+			return fmt.Errorf("invalid publication record for %q", name)
+		}
+	}
+	hash := m.Files[manifestName]
+	if hash == "" {
+		return errors.New("missing manifest digest")
+	}
+	delete(m.Files, manifestName)
+	data, err := json.MarshalIndent(m, "", "  ")
+	m.Files[manifestName] = hash
+	if err != nil || digest(data) != hash {
+		return errors.New("ownership record does not match the output manifest")
+	}
+	return nil
+}
+
+func validDigest(value string) bool {
+	var result [sha256.Size]byte
+	if len(value) != hex.EncodedLen(len(result)) {
+		return false
+	}
+	_, err := hex.Decode(result[:], []byte(value))
+	return err == nil
+}
+
 func (tx *transaction) findChanges() error {
-	if tx.Old.Version != 0 {
-		if err := CheckReplacement(tx.Old.Owner, tx.Next.Owner, tx.Old.Counts, tx.Next.Counts); err != nil {
-			return err
-		}
-	}
-	if hasData(tx.Old.Files) || hasData(tx.Next.Files) {
-		if info, err := tx.root.Lstat("data"); err == nil && !info.IsDir() {
-			return errors.New("unsafe output data directory")
-		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-	}
-	for _, m := range []*manifest{&tx.Old, &tx.Next} {
-		if m == &tx.Old && m.Version == 0 && len(m.Files) == 0 && m.Remote == "" {
-			continue
-		}
-		if m.Version != 1 || m.Files[manifestName] == "" || (m.Remote != "") != (tx.Remote != nil) || (m.Files[stateName] != "") != (tx.Remote == nil) {
-			return errors.New("invalid recovery manifest")
-		}
-		for name, hash := range m.Files {
-			if _, err := hex.DecodeString(hash); err != nil || len(hash) != sha256.Size*2 || (name != manifestName && !generatedName(name)) {
-				return fmt.Errorf("invalid publication record for %q", name)
-			}
-		}
+	if err := tx.pinData(); err != nil {
+		return err
 	}
 	// Both a partial commit and a partial rollback can leave a mixture of the
 	// two generations. Accept only a known before/after state for each path.
