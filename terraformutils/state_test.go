@@ -176,8 +176,14 @@ func TestConvertTypedStatePreservesCurrentTypedAttributes(t *testing.T) {
 }
 
 func TestPrintTfStateCanBeListedByTerraformCLI(t *testing.T) {
-	terraformPath, err := exec.LookPath("terraform")
-	if err != nil {
+	var tools []string
+	if terraformPath, err := exec.LookPath("terraform"); err == nil {
+		tools = append(tools, terraformPath)
+	}
+	if os.Getenv("TERRAFORMER_TOFU_TEST") == "1" {
+		tools = append(tools, "tofu")
+	}
+	if len(tools) == 0 {
 		t.Skip("terraform CLI not found")
 	}
 
@@ -186,10 +192,6 @@ func TestPrintTfStateCanBeListedByTerraformCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tools := []string{terraformPath}
-	if os.Getenv("TERRAFORMER_TOFU_TEST") == "1" {
-		tools = append(tools, "tofu")
-	}
 	for _, tool := range tools {
 		cmd := exec.CommandContext(t.Context(), tool, "state", "list", "-state="+statePath)
 		cmd.Dir = filepath.Dir(statePath)

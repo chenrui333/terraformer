@@ -158,13 +158,15 @@ func checkRemoteState(t *testing.T, path, label, backend string, settings map[st
 
 func validateOffline(t *testing.T, path string) {
 	t.Helper()
-	terraform, err := exec.LookPath("terraform")
-	if err != nil {
-		t.Skip("terraform CLI unavailable; skipping offline validation")
+	var tools []string
+	if terraform, err := exec.LookPath("terraform"); err == nil {
+		tools = append(tools, terraform)
 	}
-	tools := []string{terraform}
 	if os.Getenv("TERRAFORMER_TOFU_TEST") == "1" {
 		tools = append(tools, "tofu")
+	}
+	if len(tools) == 0 {
+		t.Skip("terraform CLI unavailable; skipping offline validation")
 	}
 	for _, tool := range tools {
 		cmd := exec.CommandContext(t.Context(), tool, "validate", "-no-color")
