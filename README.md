@@ -312,7 +312,7 @@ Links to download Terraform provider plugins:
     * Opal >= 0.0.2 - [here](https://github.com/opalsecurity/terraform-provider-opal/releases)
 * Community
     * Keycloak provider >=1.19.0 - [here](https://github.com/mrparkers/terraform-provider-keycloak/)
-    * Logz.io provider >=1.1.1 - [here](https://github.com/jonboydell/logzio_terraform_provider/)
+    * [Logz.io >= 1.19.0](docs/logz.md)
     * Commercetools provider >= 0.21.0 - [here](https://github.com/labd/terraform-provider-commercetools)
     * Mikrotik provider >= 0.2.2 - [here](https://github.com/ddelnano/terraform-provider-mikrotik)
     * [Octopus Deploy 1.22.2](docs/octopus.md)
