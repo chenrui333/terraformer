@@ -270,6 +270,38 @@ func TestReplayKeepsCanonicalProviderSource(t *testing.T) {
 	}
 }
 
+func TestReplayRequiresDecodedVersion(t *testing.T) {
+	provider, plan, dir := replayFixture(t)
+	for _, data := range []string{`{"Provider":"sample"}`, `{"Provider":"sample","Version":""}`} {
+		var decoded ImportPlan
+		if err := json.Unmarshal([]byte(data), &decoded); err == nil || !strings.Contains(err.Error(), "version") {
+			t.Fatalf("decoded a versionless saved plan: %v", err)
+		}
+	}
+	plan.Version = version.Version
+	path := writeReplayPlan(t, *plan)
+	loaded, err := LoadPlanfile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded ImportPlan
+	if err := json.Unmarshal(savedFile(t, path), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	for _, saved := range []*ImportPlan{loaded, &decoded} {
+		saved.Version = ""
+		if err := ImportFromPlan(provider, saved); err == nil || !strings.Contains(err.Error(), "version") {
+			t.Errorf("clearing the version bypassed replay validation: %v", err)
+		}
+		if err := ExportPlanFile(saved, dir, "plan.json"); err == nil || !strings.Contains(err.Error(), "version") {
+			t.Errorf("re-export stamped a versionless saved plan: %v", err)
+		}
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("versionless replay touched output: %v", err)
+	}
+}
+
 func TestReplayProtectsProviderMetadata(t *testing.T) {
 	for _, kind := range []string{"private", "identity", "ordinary attributes"} {
 		t.Run(kind, func(t *testing.T) {
@@ -324,6 +356,9 @@ func TestReplayProviderRules(t *testing.T) {
 		name, provider, service, typ, want string
 	}{
 		{"overlapping services", "github", "members", "github_membership", "organization already includes members"},
+		{"regrouped memberships", "github", "members", "github_membership", "github_membership cannot be imported under"},
+		{"regrouped blocks", "github", "organization_blocks", "github_organization_block", "github_organization_block cannot be imported under"},
+		{"regrouped projects", "github", "organization_projects", "github_organization_project", "github_organization_project cannot be imported under"},
 		{"old board reader", "honeycombio", "board", "honeycombio_flexible_board", "0.44.0"},
 		{"regrouped board", "honeycombio", "trigger", "honeycombio_flexible_board", "0.44.0"},
 	} {
@@ -342,8 +377,12 @@ func TestReplayProviderRules(t *testing.T) {
 			if tc.provider == "github" {
 				t.Setenv("GITHUB_APP_ID", "invalid-before-init")
 				plan.Args = []string{"org", "", ""}
-				plan.Options.Resources = append(plan.Options.Resources, "organization")
-				plan.ImportedResource["organization"] = []terraformutils.Resource{row}
+				aggregate := "organization"
+				if strings.HasPrefix(tc.name, "regrouped") {
+					aggregate = "repositories"
+				}
+				plan.Options.Resources = append(plan.Options.Resources, aggregate)
+				plan.ImportedResource[aggregate] = []terraformutils.Resource{row}
 			} else {
 				t.Setenv("HONEYCOMB_API_KEY", "")
 				dir := t.TempDir()

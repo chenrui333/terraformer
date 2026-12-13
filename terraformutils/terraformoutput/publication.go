@@ -240,7 +240,7 @@ func (tx *transaction) checkReplayState() error {
 		}
 	}
 	if err := errors.Join(json.NewDecoder(f).Decode(&snapshot), f.Close()); err != nil {
-		return errors.New("cannot inspect prior state for provider metadata")
+		return fmt.Errorf("cannot inspect prior state for provider metadata: %w", err)
 	}
 	for _, r := range snapshot.Resources {
 		for _, instance := range r.Instances {

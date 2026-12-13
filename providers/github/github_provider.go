@@ -137,10 +137,39 @@ func (*GithubProvider) ValidateImport(resources []string) error {
 
 // ValidateImportPlan also covers edited plans, before any GitHub authentication.
 func (p *GithubProvider) ValidateImportPlan(services map[string][]terraformutils.Resource) error {
-	if _, ok := services["organization"]; !ok {
-		return nil
+	if _, ok := services["organization"]; ok {
+		if err := p.ValidateImport(slices.Sorted(maps.Keys(services))); err != nil {
+			return err
+		}
 	}
-	return p.ValidateImport(slices.Sorted(maps.Keys(services)))
+	// An edited plan can rename both the aggregate and its selection. Its
+	// rows still belong only to the aggregate or the matching split service.
+	for service, rows := range services {
+		if service == "organization" {
+			continue
+		}
+		for i := range rows {
+			info := rows[i].InstanceInfo
+			if info == nil {
+				continue // The common inventory validator reports missing state.
+			}
+			var owner string
+			switch info.Type {
+			case "github_membership":
+				owner = "members"
+			case "github_organization_block":
+				owner = "organization_blocks"
+			case "github_organization_project":
+				owner = "organization_projects"
+			default:
+				continue
+			}
+			if service != owner {
+				return errors.Errorf("github: %s cannot be imported under %q; select organization or %s", info.Type, service, owner)
+			}
+		}
+	}
+	return nil
 }
 
 func (p *GithubProvider) InitService(serviceName string, verbose bool) error {

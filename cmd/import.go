@@ -544,7 +544,7 @@ func (plan *ImportPlan) validateForPublication(provider terraformutils.ProviderG
 	}
 	// Saved selections are already expanded and exclusions applied. Check
 	// filters for both CLI and Go replay without running discovery-only auth.
-	if validator, ok := provider.(importFilterValidator); ok && plan.Version != "" {
+	if validator, ok := provider.(importFilterValidator); ok && plan.isReplay() {
 		return validator.ValidateFilters(plan.Options.Filter, plan.Options.Resources)
 	}
 	return nil
@@ -553,7 +553,7 @@ func (plan *ImportPlan) validateForPublication(provider terraformutils.ProviderG
 func ImportFromPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) error {
 	// Unlike the CLI, Go callers can supply both a pre-initialized adapter
 	// and a manually decoded (or subsequently edited) saved plan.
-	if plan.Version != "" {
+	if plan.isReplay() {
 		if err := plan.checkCompatibility(); err != nil {
 			return err
 		}
@@ -585,7 +585,7 @@ func publishPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) er
 	add := func(service string, resources []terraformutils.Resource, counts map[string]int) {
 		path := Path(options.PathPattern, provider.GetName(), service, options.PathOutput)
 		generations = append(generations, terraformoutput.Generation{
-			Path: path, Owner: owner, Counts: counts, Replay: plan.Version != "",
+			Path: path, Owner: owner, Counts: counts, Replay: plan.isReplay(),
 			Render: func(stage string) ([]byte, error) {
 				if err := terraformoutput.StageHclFiles(resources, provider, stage, service, options.Compact, options.Output, !options.NoSort); err != nil {
 					return nil, err
