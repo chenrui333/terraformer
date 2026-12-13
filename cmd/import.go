@@ -10,8 +10,6 @@ import (
 	"io/fs"
 	"log"
 	"maps"
-	"os"
-	"os/signal"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -78,6 +76,7 @@ const DefaultState = "local"
 
 // An importRun spans the scopes of one command, never saved plan data.
 type importRun struct {
+	ctx    context.Context
 	report *importreport.Report
 	path   string
 }
@@ -119,6 +118,13 @@ func newImportCmd(run *importRun) *cobra.Command {
 	return cmd
 }
 
+func (options ImportOptions) context() context.Context {
+	if options.run != nil && options.run.ctx != nil {
+		return options.run.ctx
+	}
+	return context.Background()
+}
+
 func (options ImportOptions) startReport() *importreport.Report {
 	if options.run == nil {
 		return importreport.New()
@@ -131,7 +137,14 @@ func (options ImportOptions) startReport() *importreport.Report {
 
 func Import(provider terraformutils.ProviderGenerator, options ImportOptions, args []string) error {
 	processReport := options.startReport()
-	sessionKey := provider.GetName() + ":" + strings.Join(args, ":")
+	ctx := options.context()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Separate argument tuples unambiguously without retaining raw credentials
+	// as map keys for the lifetime of a multi-scope command.
+	encoded, _ := json.Marshal(args)
+	sessionKey := provider.GetName() + ":" + fmt.Sprintf("%x", sha256.Sum256(encoded))
 	if err := validateImportFilters(provider, options.Filter, options.Resources, options.Excludes); err != nil {
 		processReport.Add(importreport.ResourceEvent{
 			Service:  provider.GetName(),
@@ -160,9 +173,12 @@ func Import(provider terraformutils.ProviderGenerator, options ImportOptions, ar
 	providerMapping := terraformutils.NewProvidersMapping(provider)
 	eventStart := processReport.EventCount()
 
-	initAllServicesResources(providerMapping, options, args, providerWrapper, processReport)
+	initAllServicesResources(providerMapping, options, sessionKey, providerWrapper, processReport)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
-	err = refreshScope(providerMapping, providerWrapper, processReport, sessionKey)
+	err = refreshScope(ctx, providerMapping, providerWrapper, processReport, sessionKey)
 	if err != nil {
 		return err
 	}
@@ -175,9 +191,7 @@ func Import(provider terraformutils.ProviderGenerator, options ImportOptions, ar
 	return importFromPlan(providerMapping, options, args, processReport, eventStart)
 }
 
-func refreshScope(mapping *terraformutils.ProvidersMapping, wrapper *providerwrapper.ProviderWrapper, report *importreport.Report, sessionKey string) error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
+func refreshScope(ctx context.Context, mapping *terraformutils.ProvidersMapping, wrapper *providerwrapper.ProviderWrapper, report *importreport.Report, sessionKey string) error {
 	batch, finish := wrapper.ForRefresh(ctx)
 	defer finish()
 	if err := terraformutils.RefreshResourcesByProvider(mapping, batch, report, sessionKey); err != nil {
@@ -272,11 +286,13 @@ func validateImport(provider terraformutils.ProviderGenerator, resources []strin
 	return nil
 }
 
-func initAllServicesResources(providersMapping *terraformutils.ProvidersMapping, options ImportOptions, args []string, providerWrapper *providerwrapper.ProviderWrapper, report *importreport.Report) {
-	sessionKey := providersMapping.GetBaseProvider().GetName() + ":" + strings.Join(args, ":")
+func initAllServicesResources(providersMapping *terraformutils.ProvidersMapping, options ImportOptions, sessionKey string, providerWrapper *providerwrapper.ProviderWrapper, report *importreport.Report) {
 	provider := providersMapping.GetBaseProvider()
 	seen := make(map[string]bool, len(options.Resources))
 	for _, service := range options.Resources {
+		if options.context().Err() != nil {
+			return
+		}
 		if seen[service] {
 			continue
 		}
@@ -315,6 +331,9 @@ func initAllServicesResources(providersMapping *terraformutils.ProvidersMapping,
 }
 
 func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options ImportOptions, args []string, report *importreport.Report, eventStart int) error {
+	if err := options.context().Err(); err != nil {
+		return err
+	}
 	// Services in one invocation may reference each other's state. A failed
 	// service must not leave the rest pointing at a stale or missing generation.
 	if report.HasIncompleteSince(eventStart) {
@@ -552,7 +571,7 @@ func ImportFromPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan)
 	default:
 		return fmt.Errorf("unknown state destination %q", options.State)
 	}
-	return terraformoutput.Publish(context.Background(), generations, bucket)
+	return terraformoutput.Publish(options.context(), generations, bucket)
 }
 
 func writeConnectionFiles(provider terraformutils.ProviderGenerator, serviceName string, options ImportOptions, importedResource map[string][]terraformutils.Resource, path, stage string) error {
