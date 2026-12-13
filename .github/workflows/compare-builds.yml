@@ -1,0 +1,70 @@
+name: Compare release builds
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: Full commit SHA of an earlier main revision with the release build profile
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GOWORK: 'off'
+      GOMAXPROCS: '4'
+      CGO_ENABLED: '0'
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Validate comparison revisions
+      env:
+        BASELINE: ${{ inputs.baseline }}
+      run: |
+        [[ "$BASELINE" =~ ^[0-9a-f]{40}$ ]]
+        git merge-base --is-ancestor "$BASELINE" "$GITHUB_SHA"
+        test "$BASELINE" != "$GITHUB_SHA"
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+        cache: false
+    - name: Measure both revisions without restoring compiled packages
+      shell: bash
+      env:
+        BASELINE: ${{ inputs.baseline }}
+        GOTOOLCHAIN: local
+      run: |
+        set -euo pipefail
+        go version
+        lscpu
+        df -h "$RUNNER_TEMP"
+        echo '| Revision | Cache | Elapsed (s) | Peak RSS (KiB) |' >> "$GITHUB_STEP_SUMMARY"
+        echo '|---|---|---:|---:|' >> "$GITHUB_STEP_SUMMARY"
+        work=$(mktemp -d "$RUNNER_TEMP/compare.XXXXXXXX")
+        for revision in "$BASELINE" "$GITHUB_SHA"; do
+          mkdir "$work/src"
+          git archive "$revision" | tar -x -C "$work/src"
+          (
+            cd "$work/src"
+            go mod download
+            go mod verify
+            export GOCACHE="$work/cache"
+            for phase in cold warm; do
+              /usr/bin/time -f "| $revision | $phase | %e | %M |" -o "$work/metrics" \
+                go build -mod=readonly -buildvcs=false -trimpath -tags=disable_grpc_modules \
+                  -ldflags='-s -w' -o "$work/$phase" .
+              tee -a "$GITHUB_STEP_SUMMARY" < "$work/metrics"
+            done
+            cmp "$work/cold" "$work/warm"
+            wc -c "$work/warm"
+          )
+          rm -rf "$work/src" "$work/cache" "$work/cold" "$work/warm"
+        done
