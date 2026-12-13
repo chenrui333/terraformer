@@ -110,8 +110,8 @@ type ResultInfo struct {
 	Page       int               `json:"page" url:"page,omitempty"`
 	PerPage    int               `json:"per_page" url:"per_page,omitempty"`
 	TotalPages int               `json:"total_pages" url:"-"`
-	Count      int               `json:"count" url:"-"`
-	Total      int               `json:"total_count" url:"-"`
+	Count      *int              `json:"count,omitempty" url:"-"`
+	Total      *int              `json:"total_count,omitempty" url:"-"`
 	Cursor     string            `json:"cursor" url:"cursor,omitempty"`
 	Cursors    ResultInfoCursors `json:"cursors" url:"cursors,omitempty"`
 }
@@ -130,8 +130,8 @@ func (p ResultInfo) totalPages() int {
 	if p.TotalPages > 0 {
 		return p.TotalPages
 	}
-	if p.Total > 0 && p.PerPage > 0 {
-		return (p.Total + p.PerPage - 1) / p.PerPage
+	if p.Total != nil && *p.Total > 0 && p.PerPage > 0 {
+		return 1 + (*p.Total-1)/p.PerPage
 	}
 	return 0
 }
@@ -159,6 +159,9 @@ type PaginationOptions struct {
 	Page    int    `url:"page,omitempty"`
 	PerPage int    `url:"per_page,omitempty"`
 	Cursor  string `url:"cursor,omitempty"`
+
+	// Rate limits may report only a page size and count, without totals.
+	untilShortPage bool
 }
 
 type RawResponse struct {
@@ -348,6 +351,15 @@ func (rc *ResourceContainer) URLFragment() string {
 }
 
 func (api *API) get(ctx context.Context, endpoint string, params interface{}, result interface{}) (*ResultInfo, error) {
+	info, err := api.getPage(ctx, endpoint, params, result)
+	if err == nil && info == nil {
+		info = &ResultInfo{}
+	}
+	return info, err
+}
+
+// Keep omitted metadata distinct from a response that ends a cursor chain.
+func (api *API) getPage(ctx context.Context, endpoint string, params interface{}, result interface{}) (*ResultInfo, error) {
 	endpoint = endpointWithQuery(endpoint, queryValues(params))
 	raw, err := api.Raw(ctx, http.MethodGet, endpoint, nil, nil)
 	if err != nil {
@@ -358,9 +370,6 @@ func (api *API) get(ctx context.Context, endpoint string, params interface{}, re
 			return nil, err
 		}
 	}
-	if raw.ResultInfo == nil {
-		raw.ResultInfo = &ResultInfo{}
-	}
 	return raw.ResultInfo, nil
 }
 
@@ -370,17 +379,62 @@ func listWithPaginationOptions[T any](ctx context.Context, api *API, endpoint st
 
 	var results []T
 	var seenCursors map[string]struct{}
-	for {
+	var expectedPages int
+	var expectedCount *int
+	for pagesRead := 1; ; pagesRead++ {
 		var pageResults []T
-		info, err := api.get(ctx, endpoint, params, &pageResults)
+		info, err := api.getPage(ctx, endpoint, params, &pageResults)
 		if err != nil {
 			return []T{}, info, err
 		}
-		if autoPaginate && params.Page > 0 && info.Page > 0 && info.Page != params.Page {
+		if info == nil {
+			if autoPaginate && params.Cursor != "" && expectedCount == nil {
+				return nil, nil, errors.New("incomplete Cloudflare pagination: missing cursor response metadata")
+			}
+			info = &ResultInfo{}
+		}
+		if !autoPaginate {
+			return pageResults, info, nil
+		}
+		if params.Page > 0 && info.Page > 0 && info.Page != params.Page {
 			return nil, info, fmt.Errorf("invalid Cloudflare pagination: requested page %d, got %d", params.Page, info.Page)
 		}
+		if pageResults == nil || (info.Count != nil && *info.Count != len(pageResults)) {
+			return nil, info, errors.New("incomplete Cloudflare list result")
+		}
+		// A later page can omit result_info. Don't mistake that for the end
+		// of a collection when earlier responses promised more pages or items.
+		expectedPages = max(expectedPages, info.totalPages())
+		if info.Total != nil {
+			if expectedCount != nil && *expectedCount != *info.Total {
+				return nil, info, errors.New("incomplete Cloudflare pagination: total_count changed between pages")
+			}
+			expectedCount = info.Total
+		}
 		results = append(results, pageResults...)
-		if !autoPaginate || !info.HasMorePages() {
+		more := info.Cursor != "" || info.Cursors.After != "" || info.HasMorePages()
+		if !more && params.untilShortPage && params.Page > 0 && expectedPages == 0 && expectedCount == nil {
+			switch {
+			case info.PerPage <= 0:
+				if params.Page > 1 || len(pageResults) >= params.PerPage {
+					return nil, info, errors.New("incomplete Cloudflare pagination: missing page size")
+				}
+			case len(pageResults) > info.PerPage:
+				return nil, info, errors.New("incomplete Cloudflare pagination: oversized page")
+			case len(pageResults) == info.PerPage:
+				if info.Page != params.Page {
+					return nil, info, errors.New("incomplete Cloudflare pagination: missing page number")
+				}
+				more = true
+			}
+		}
+		if !more {
+			if pagesRead < expectedPages {
+				return nil, info, fmt.Errorf("incomplete Cloudflare pagination: got %d of %d pages", pagesRead, expectedPages)
+			}
+			if expectedCount != nil && len(results) != *expectedCount {
+				return nil, info, fmt.Errorf("incomplete Cloudflare pagination: got %d items, expected %d", len(results), *expectedCount)
+			}
 			return results, info, nil
 		}
 		next := info.Next()
@@ -684,28 +738,9 @@ type RateLimit struct {
 const listRateLimitsDefaultPageSize = 100
 
 func (api *API) ListAllRateLimits(ctx context.Context, zoneID string) ([]RateLimit, error) {
-	params := PaginationOptions{Page: 1, PerPage: listRateLimitsDefaultPageSize}
-	var limits []RateLimit
-	for {
-		var pageLimits []RateLimit
-		info, err := api.get(ctx, "/zones/"+url.PathEscape(zoneID)+"/rate_limits", params, &pageLimits)
-		if err != nil {
-			return []RateLimit{}, err
-		}
-		limits = append(limits, pageLimits...)
-		if info == nil || info.PerPage < 1 {
-			break
-		}
-		if info.TotalPages > 0 || info.Total > 0 {
-			if !info.HasMorePages() {
-				break
-			}
-		} else if info.Count < info.PerPage {
-			break
-		}
-		params.Page++
-	}
-	return limits, nil
+	endpoint := "/zones/" + url.PathEscape(zoneID) + "/rate_limits"
+	limits, _, err := listWithPaginationOptions[RateLimit](ctx, api, endpoint, PaginationOptions{untilShortPage: true}, listRateLimitsDefaultPageSize)
+	return limits, err
 }
 
 type PageRule struct {
