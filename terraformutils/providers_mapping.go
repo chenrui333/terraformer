@@ -36,6 +36,11 @@ func NewProvidersMapping(baseProvider ProviderGenerator) *ProvidersMapping {
 }
 
 func deepCopyProvider(provider ProviderGenerator) ProviderGenerator {
+	// Dynamic providers may share discovery across services, but must return
+	// a new provider with independent selection and resource state.
+	if factory, ok := provider.(interface{ NewServiceProvider() ProviderGenerator }); ok {
+		return factory.NewServiceProvider()
+	}
 	return reflect.New(reflect.ValueOf(provider).Elem().Type()).Interface().(ProviderGenerator)
 }
 

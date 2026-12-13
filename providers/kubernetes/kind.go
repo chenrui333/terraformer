@@ -12,6 +12,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
@@ -28,29 +29,15 @@ type Kind struct {
 	UseDynamicClient bool
 }
 
-// Generate TerraformResources from Kubernetes API,
-// from each kubernetes object 1 TerraformResource.
-// Use UID as the resource IDs.
 func (k *Kind) InitResources() error {
-	config, _, err := initClientAndConfig()
+	clients, err := k.cluster()
 	if err != nil {
 		return err
 	}
-
 	if k.UseDynamicClient {
-		client, err := dynamic.NewForConfig(config)
-		if err != nil {
-			return err
-		}
-		return k.initDynamicResources(client)
+		return k.initDynamicResources(clients.dynamic)
 	}
-
-	clientset, err := kubernetes.NewForConfig(config)
-	if err != nil {
-		return err
-	}
-
-	return k.initTypedResources(clientset)
+	return k.initTypedResources(clients.typed)
 }
 
 func (k *Kind) initTypedResources(clientset kubernetes.Interface) error {
@@ -80,38 +67,26 @@ func (k *Kind) initTypedResources(clientset kubernetes.Interface) error {
 	}
 	resource := resourceValues[0]
 
-	results := resource.MethodByName("List").Call([]reflect.Value{reflect.ValueOf(context.Background()),
-		reflect.ValueOf(metav1.ListOptions{})})
-
-	if !results[1].IsNil() {
-		return results[1].Interface().(error)
+	list := resource.MethodByName("List")
+	listPage := func(ctx context.Context, opts metav1.ListOptions) (runtime.Object, error) {
+		results := list.Call([]reflect.Value{reflect.ValueOf(ctx), reflect.ValueOf(opts)})
+		if !results[1].IsNil() {
+			return nil, results[1].Interface().(error)
+		}
+		return results[0].Interface().(runtime.Object), nil
 	}
-	items := reflect.Indirect(results[0]).FieldByName("Items")
 	terraformType := k.terraformType()
-
-	for i := 0; i < items.Len(); i++ {
-		item := items.Index(i)
-		// Filter to resources that aren't owned by any other resource
-		if item.FieldByName("OwnerReferences").Len() > 0 {
-			continue
+	return listItems(context.Background(), &k.KubernetesService, listPage, func(obj runtime.Object) {
+		item := obj.(metav1.Object)
+		if len(item.GetOwnerReferences()) > 0 {
+			return
 		}
-
-		name := ""
+		name := item.GetName()
 		if k.Namespaced {
-			name = item.FieldByName("Namespace").String() + "/" + item.FieldByName("Name").String()
-		} else {
-			name = item.FieldByName("Name").String()
+			name = item.GetNamespace() + "/" + name
 		}
-
-		k.Resources = append(k.Resources, terraformutils.NewSimpleResource(
-			name,
-			name,
-			terraformType,
-			"kubernetes",
-			[]string{},
-		))
-	}
-	return nil
+		k.Resources = append(k.Resources, terraformutils.NewSimpleResource(name, name, terraformType, "kubernetes", []string{}))
+	})
 }
 
 func (k *Kind) initDynamicResources(client dynamic.Interface) error {
@@ -130,17 +105,11 @@ func (k *Kind) initDynamicResources(client dynamic.Interface) error {
 		listClient = resource.Namespace(metav1.NamespaceAll)
 	}
 
-	results, err := listClient.List(context.Background(), metav1.ListOptions{})
-	if err != nil {
-		return err
-	}
-
 	terraformType := k.terraformType()
-	for i := range results.Items {
-		item := results.Items[i]
-		// Filter to resources that aren't owned by any other resource.
+	return listItems(context.Background(), &k.KubernetesService, listClient.List, func(obj runtime.Object) {
+		item := *obj.(*unstructured.Unstructured)
 		if len(item.GetOwnerReferences()) > 0 {
-			continue
+			return
 		}
 
 		name := k.resourceName(item)
@@ -152,8 +121,7 @@ func (k *Kind) initDynamicResources(client dynamic.Interface) error {
 			"kubernetes",
 			[]string{},
 		))
-	}
-	return nil
+	})
 }
 
 func (k *Kind) resourceName(item unstructured.Unstructured) string {

@@ -12,6 +12,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 )
 
@@ -28,42 +29,32 @@ type SecretData struct {
 }
 
 func (s *SecretData) InitResources() error {
-	config, _, err := initClientAndConfig()
+	clients, err := s.cluster()
 	if err != nil {
 		return err
 	}
-
-	clientset, err := kubernetes.NewForConfig(config)
-	if err != nil {
-		return err
-	}
-
-	return s.initResources(clientset)
+	return s.initResources(clients.typed)
 }
 
 func (s *SecretData) initResources(clientset kubernetes.Interface) error {
 	ctx, cancel := context.WithTimeout(context.Background(), secretDataListTimeout)
 	defer cancel()
 
-	secrets, err := clientset.CoreV1().Secrets(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return err
-	}
-
 	terraformType := s.TerraformType
 	if terraformType == "" {
 		terraformType = secretDataTerraformType
 	}
 
-	for i := range secrets.Items {
-		secret := secrets.Items[i]
+	list := clientset.CoreV1().Secrets(metav1.NamespaceAll).List
+	return listItems(ctx, &s.KubernetesService, list, func(obj runtime.Object) {
+		secret := obj.(*corev1.Secret)
 		if len(secret.Data) == 0 || len(secret.OwnerReferences) > 0 {
-			continue
+			return
 		}
 
-		attributes, ok := secretDataAttributes(secret)
+		attributes, ok := secretDataAttributes(*secret)
 		if !ok {
-			continue
+			return
 		}
 
 		name := secret.Namespace + "/" + secret.Name
@@ -76,8 +67,7 @@ func (s *SecretData) initResources(clientset kubernetes.Interface) error {
 			[]string{secretDataAllowEmptyPattern},
 			map[string]interface{}{},
 		))
-	}
-	return nil
+	})
 }
 
 func secretDataAttributes(secret corev1.Secret) (map[string]string, bool) {

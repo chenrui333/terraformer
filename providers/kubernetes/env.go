@@ -14,8 +14,8 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
 )
 
@@ -47,26 +47,15 @@ type envContainer struct {
 }
 
 func (e *Env) InitResources() error {
-	config, _, err := initClientAndConfig()
+	clients, err := e.cluster()
 	if err != nil {
 		return err
 	}
-
-	dc, err := discovery.NewDiscoveryClientForConfig(config)
+	lists, err := clients.preferred()
 	if err != nil {
 		return err
 	}
-	lists, err := kubernetesPreferredResources(dc)
-	if err != nil {
-		return err
-	}
-
-	client, err := dynamic.NewForConfig(config)
-	if err != nil {
-		return err
-	}
-
-	return e.initResources(client, lists)
+	return e.initResources(clients.dynamic, lists)
 }
 
 func (e *Env) initResources(client dynamic.Interface, lists []*metav1.APIResourceList) error {
@@ -106,17 +95,12 @@ func (e *Env) initResourceList(client dynamic.Interface, gv schema.GroupVersion,
 	ctx, cancel := context.WithTimeout(context.Background(), envListTimeout)
 	defer cancel()
 
-	results, err := listClient.List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return err
-	}
-
 	apiVersion := metadataPatchAPIVersion(gv)
 	terraformType := e.terraformType()
-	for i := range results.Items {
-		item := results.Items[i]
+	return listItems(ctx, &e.KubernetesService, listClient.List, func(obj runtime.Object) {
+		item := *obj.(*unstructured.Unstructured)
 		if len(item.GetOwnerReferences()) > 0 {
-			continue
+			return
 		}
 		for _, container := range envContainers(item, resource.Kind) {
 			for _, env := range container.Envs {
@@ -134,8 +118,7 @@ func (e *Env) initResourceList(client dynamic.Interface, gv schema.GroupVersion,
 				))
 			}
 		}
-	}
-	return nil
+	})
 }
 
 func (e *Env) terraformType() string {

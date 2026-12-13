@@ -10,7 +10,7 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 )
 
@@ -26,34 +26,23 @@ type NodeTaint struct {
 }
 
 func (n *NodeTaint) InitResources() error {
-	config, _, err := initClientAndConfig()
+	clients, err := n.cluster()
 	if err != nil {
 		return err
 	}
-
-	clientset, err := kubernetes.NewForConfig(config)
-	if err != nil {
-		return err
-	}
-
-	return n.initResources(clientset)
+	return n.initResources(clients.typed)
 }
 
 func (n *NodeTaint) initResources(clientset kubernetes.Interface) error {
-	nodes, err := clientset.CoreV1().Nodes().List(context.Background(), metav1.ListOptions{})
-	if err != nil {
-		return err
-	}
-
 	terraformType := n.TerraformType
 	if terraformType == "" {
 		terraformType = nodeTaintTerraformType
 	}
 
-	for i := range nodes.Items {
-		node := nodes.Items[i]
+	return listItems(context.Background(), &n.KubernetesService, clientset.CoreV1().Nodes().List, func(obj runtime.Object) {
+		node := obj.(*corev1.Node)
 		if len(node.Spec.Taints) == 0 {
-			continue
+			return
 		}
 
 		attributes := nodeTaintAttributes(node.Name, node.Spec.Taints)
@@ -66,8 +55,7 @@ func (n *NodeTaint) initResources(clientset kubernetes.Interface) error {
 			[]string{nodeTaintAllowEmptyPattern},
 			map[string]interface{}{},
 		))
-	}
-	return nil
+	})
 }
 
 func nodeTaintAttributes(nodeName string, taints []corev1.Taint) map[string]string {

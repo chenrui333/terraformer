@@ -236,22 +236,25 @@ func TestMetadataPatchSupportsResourceRequiresReadAndPatchVerbs(t *testing.T) {
 }
 
 func TestAddMetadataPatchServices(t *testing.T) {
-	resources := map[string]terraformutils.ServiceGenerator{}
+	resources := serviceFactories{}
 
 	addMetadataPatchServices(resources, func(name string) bool {
 		return name == labelsTerraformType || name == annotationsTerraformType
 	})
 
-	if service, ok := resources[labelsServiceName].(*MetadataPatch); !ok || service.TerraformType != labelsTerraformType {
-		t.Fatalf("labels service = %#v, want MetadataPatch with %q", resources[labelsServiceName], labelsTerraformType)
-	}
-	if service, ok := resources[annotationsServiceName].(*MetadataPatch); !ok || service.TerraformType != annotationsTerraformType {
-		t.Fatalf("annotations service = %#v, want MetadataPatch with %q", resources[annotationsServiceName], annotationsTerraformType)
+	for name, want := range map[string]string{labelsServiceName: labelsTerraformType, annotationsServiceName: annotationsTerraformType} {
+		create, ok := resources[name]
+		if !ok {
+			t.Fatalf("missing %s service", name)
+		}
+		if service, ok := create(KubernetesService{}).(*MetadataPatch); !ok || service.TerraformType != want {
+			t.Fatalf("%s service = %#v, want MetadataPatch with %q", name, service, want)
+		}
 	}
 }
 
 func TestAddMetadataPatchServicesRequiresProviderTypes(t *testing.T) {
-	resources := map[string]terraformutils.ServiceGenerator{}
+	resources := serviceFactories{}
 
 	addMetadataPatchServices(resources, func(string) bool {
 		return false

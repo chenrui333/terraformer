@@ -190,7 +190,7 @@ func TestEnvSupportsResourceRequiresWorkloadAndManageableVerbs(t *testing.T) {
 }
 
 func TestAddEnvService(t *testing.T) {
-	resources := map[string]terraformutils.ServiceGenerator{}
+	resources := serviceFactories{}
 	envResources := map[kubernetesResourceID]struct{}{
 		{group: "apps", version: "v1", kind: "Deployment"}: {},
 	}
@@ -199,10 +199,11 @@ func TestAddEnvService(t *testing.T) {
 		return name == envTerraformType
 	})
 
-	service, ok := resources[envServiceName]
+	create, ok := resources[envServiceName]
 	if !ok {
 		t.Fatalf("resources[%q] was not registered", envServiceName)
 	}
+	service := create(KubernetesService{})
 	env, ok := service.(*Env)
 	if !ok {
 		t.Fatalf("service type = %T, want *Env", service)
@@ -213,7 +214,7 @@ func TestAddEnvService(t *testing.T) {
 }
 
 func TestAddEnvServiceRequiresProviderType(t *testing.T) {
-	resources := map[string]terraformutils.ServiceGenerator{}
+	resources := serviceFactories{}
 	envResources := map[kubernetesResourceID]struct{}{
 		{group: "apps", version: "v1", kind: "Deployment"}: {},
 	}
@@ -228,7 +229,7 @@ func TestAddEnvServiceRequiresProviderType(t *testing.T) {
 }
 
 func TestAddEnvServiceRequiresWorkloadAPI(t *testing.T) {
-	resources := map[string]terraformutils.ServiceGenerator{}
+	resources := serviceFactories{}
 	envResources := map[kubernetesResourceID]struct{}{
 		{version: "v1", kind: "ConfigMap"}: {},
 	}
@@ -243,7 +244,7 @@ func TestAddEnvServiceRequiresWorkloadAPI(t *testing.T) {
 }
 
 func TestAddEnvServiceRequiresManageableWorkloadAPI(t *testing.T) {
-	resources := map[string]terraformutils.ServiceGenerator{}
+	resources := serviceFactories{}
 
 	addEnvService(resources, map[kubernetesResourceID]struct{}{}, func(name string) bool {
 		return name == envTerraformType
