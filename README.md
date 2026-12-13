@@ -219,17 +219,29 @@ Both Terraformer and a Terraform provider plugin need to be installed.
 #### Terraformer
 
 **From releases**
-For a smaller install, set `PROVIDER` to one provider such as `google`, `aws`
-or `kubernetes`. Use `all` for the full CLI.
+For a smaller install, use a command key such as `google`, `aws` or `azure`
+(not `azurerm`). Use `all` for the full CLI. The Linux and macOS example
+below uses GitHub CLI and checks the download against the same release's
+SHA-256 manifest before installation. Use a fresh directory.
 
-* Linux or macOS (`amd64` or `arm64`)
-```
-export PROVIDER=all
-OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
-ARCH="$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')"
-curl -LO "https://github.com/chenrui333/terraformer/releases/latest/download/terraformer-${PROVIDER}-${OS}-${ARCH}"
-chmod +x "terraformer-${PROVIDER}-${OS}-${ARCH}"
-sudo mv "terraformer-${PROVIDER}-${OS}-${ARCH}" /usr/local/bin/terraformer
+```sh
+(
+  set -eu
+  PROVIDER=github
+  OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
+  ARCH="$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')"
+  repo=chenrui333/terraformer
+  tag="$(gh release view -R "$repo" --json tagName --jq .tagName)"
+  file="terraformer-${PROVIDER}-${OS}-${ARCH}"
+  sums="terraformer_${tag#v}_checksums.txt"
+  gh release download "$tag" -R "$repo" -p "$file" -p "$sums"
+  if command -v sha256sum >/dev/null; then
+    awk -v f="$file" '$2 == f' "$sums" | sha256sum -c -
+  else
+    awk -v f="$file" '$2 == f' "$sums" | shasum -a 256 -c -
+  fi
+  sudo install -m 755 "$file" /usr/local/bin/terraformer
+)
 ```
 **From source**
 1.  Run `git clone <terraformer repo> && cd terraformer/`
@@ -320,7 +332,7 @@ See [docs/provider-architecture.md](docs/provider-architecture.md) for the
 provider lifecycle, wiring checklist, importability model, and close-out
 expectations.
 
- * Initialize provider details in cmd/root.go and create a provider initialization file in the terraformer/cmd folder
+ * Register the provider command and factory together in `cmd/provider_cmd_<name>.go` with its matching build constraint.
  * Create a folder under terraformer/providers/ for your provider
  * Create two files under this folder
    * <provide_name>_provider.go
