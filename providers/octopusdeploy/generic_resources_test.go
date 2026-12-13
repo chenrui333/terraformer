@@ -25,8 +25,10 @@ func TestOctopusDeployDiscoverySeedsProviderReads(t *testing.T) {
 			"Items":[{"Id":"Spaces-1","IsDefault":true,"Name":"Default"}],"TotalResults":1,"Links":{}}`,
 		"/api/environments/all": `[
 			{"Id":"Environments-1","Name":"Dev","AllowDynamicInfrastructure":true,"UseGuidedFailure":false}]`,
+		// core.PropertyValue.UnmarshalJSON treats a string as plain text and
+		// an object such as {"HasValue":true} as a masked, sensitive value.
 		"/api/projects/all": `[
-			{"Id":"Projects-1","Name":"App","LifecycleId":"Lifecycles-1","ProjectGroupId":"ProjectGroups-1","ProjectConnectivityPolicy":{"SkipMachineBehavior":"None"}},
+			{"Id":"Projects-1","Name":"App","LifecycleId":"Lifecycles-1","ProjectGroupId":"ProjectGroups-1","ProjectConnectivityPolicy":{"SkipMachineBehavior":"None"},"Templates":[{"Name":"key","DefaultValue":"public"}]},
 			{"Id":"Projects-2","Name":"Git","LifecycleId":"Lifecycles-1","ProjectGroupId":"ProjectGroups-1","IsVersionControlled":true},
 			{"Id":"Projects-3","Name":"Masked","LifecycleId":"Lifecycles-1","ProjectGroupId":"ProjectGroups-1","Templates":[{"Name":"key","DefaultValue":{"HasValue":true}}]}]`,
 		"/api/libraryvariablesets/all": `[

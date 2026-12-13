@@ -22,4 +22,5 @@ terraformer import octopusdeploy \
 
 Compare `generated/octopusdeploy` with the original files. Validate and plan
 the generated configuration, but never apply it alongside the fixture state.
-Use the original state to clean up the fixture.
+To clean up, run `terraform destroy` in `tests/octopusdeploy` using the fixture's
+own state, **not** the generated state. Confirm the plan removes only the fixture.
