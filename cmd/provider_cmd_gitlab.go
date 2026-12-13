@@ -25,11 +25,16 @@ func newCmdGitLabImporter(options ImportOptions) *cobra.Command {
 		Short: "Import current state to Terraform configuration from GitLab",
 		Long:  "Import current state to Terraform configuration from GitLab",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			originalPathPattern := options.PathPattern
-			for _, group := range groups {
+			paths, err := scopePaths(options, "gitlab", groups, func(group string) string {
+				return strings.ReplaceAll(options.PathPattern, "{provider}", "{provider}/"+group)
+			})
+			if err != nil {
+				return err
+			}
+			for i, group := range groups {
 				provider := newGitLabProvider()
-				options.PathPattern = originalPathPattern
-				options.PathPattern = strings.ReplaceAll(options.PathPattern, "{provider}", "{provider}/"+group)
+				options := options
+				options.PathPattern = paths[i]
 				log.Println(provider.GetName() + " importing group " + group)
 				err := Import(provider, options, []string{group, token, baseURL})
 				if err != nil {

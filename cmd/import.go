@@ -445,12 +445,16 @@ func validateImportPlan(provider terraformutils.ProviderGenerator, plan *ImportP
 	return nil
 }
 
-// Scope options, never provider arguments (which can include credentials).
+// Scope options plus the public target identifiers for fan-out commands.
 func (plan *ImportPlan) outputOwner() string {
 	o := plan.Options
 	bucket := terraformoutput.BucketState{Name: o.Bucket}
 	services := slices.Sorted(maps.Keys(plan.ImportedResource))
-	scope, _ := json.Marshal([]any{plan.Provider, o.Profile, o.Zone, o.Regions, o.Projects, o.ResourceGroup, o.Filter, o.State, bucket.BucketName(), services})
+	fields := []any{plan.Provider, o.Profile, o.Zone, o.Regions, o.Projects, o.ResourceGroup, o.Filter, o.State, bucket.BucketName(), services}
+	if target := plan.scopeTarget(); target != nil {
+		fields = append(fields, target)
+	}
+	scope, _ := json.Marshal(fields)
 	return fmt.Sprintf("%x", sha256.Sum256(scope))
 }
 
