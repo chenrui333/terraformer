@@ -5,6 +5,7 @@ package ibm
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	bluemix "github.com/IBM-Cloud/bluemix-go"
@@ -40,7 +41,7 @@ func (g SatelliteControlPlaneGenerator) loadLocations(locID, locName string) ter
 func (g SatelliteControlPlaneGenerator) loadAssignHostControlPlane(locID, hostID string, labels []string, dependsOn []string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		fmt.Sprintf("%s/%s", locID, hostID),
-		normalizeResourceName("ibm_satellite_host", true),
+		locID+"_"+hostID,
 		"ibm_satellite_host",
 		"ibm",
 		map[string]string{},
@@ -53,10 +54,10 @@ func (g SatelliteControlPlaneGenerator) loadAssignHostControlPlane(locID, hostID
 	return resource
 }
 
-func (g SatelliteControlPlaneGenerator) loadROKSCluster(clusterName, locationID string, dependsOn []string) terraformutils.Resource {
+func (g SatelliteControlPlaneGenerator) loadROKSCluster(clusterID, locationID string, dependsOn []string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
-		clusterName,
-		clusterName,
+		clusterID,
+		locationID+"_"+clusterID,
 		"ibm_satellite_cluster",
 		"ibm",
 		map[string]string{
@@ -112,49 +113,60 @@ func (g *SatelliteControlPlaneGenerator) InitResources() error {
 		return err
 	}
 
-	for _, loc := range locations {
-		var locDependsOn []string
-
-		// Location
-		if loc.Deployments != nil && !strings.Contains(*loc.Deployments.Message, "R0037") {
-			g.Resources = append(g.Resources, g.loadLocations(*loc.ID, *loc.Name))
-			resourceName := g.Resources[len(g.Resources)-1:][0].ResourceName
-			locDependsOn = append(locDependsOn,
-				"ibm_satellite_location."+resourceName)
-
-			// Assign Host - Control plane
-			getSatHostOpts := &kubernetesserviceapiv1.GetSatelliteHostsOptions{
-				Controller: loc.ID,
-			}
-			hosts, resp, err := satelliteClient.GetSatelliteHosts(getSatHostOpts)
-			if err != nil {
-				return fmt.Errorf("error getting satellite control plane hosts %w\n%s", err, resp)
-			}
-
-			for _, host := range hosts {
-				if *host.Assignment.ClusterName == "infrastructure" {
-					hostLabels := []string{}
-					for key, value := range host.Labels {
-						hostLabels = append(hostLabels, fmt.Sprintf("%s=%s", key, value))
-					}
-					g.Resources = append(g.Resources, g.loadAssignHostControlPlane(*loc.ID, *host.ID, hostLabels, locDependsOn))
-				}
-			}
-
-			// Cluster
-			getSatClusterOptions := &kubernetesserviceapiv1.GetSatelliteClustersOptions{}
-			clusterFields, _, err := satelliteClient.GetSatelliteClusters(getSatClusterOptions)
-			if err != nil {
-				return fmt.Errorf("error getting satellite cluster %w", err)
-			}
-
-			for _, cluster := range clusterFields {
-				if *cluster.Location == *loc.Name {
-					g.Resources = append(g.Resources, g.loadROKSCluster(*cluster.Name, *loc.ID, locDependsOn))
-				}
-			}
+	byName := make(map[string]string)
+	dependencies := make(map[string][]string)
+	for i := range locations {
+		loc := &locations[i]
+		if loc.ID == nil || loc.Name == nil || loc.Deployments == nil ||
+			(loc.Deployments.Message != nil && strings.Contains(*loc.Deployments.Message, "R0037")) {
+			continue
 		}
+		location := g.loadLocations(*loc.ID, *loc.Name)
+		g.Resources = append(g.Resources, location)
+		byName[*loc.Name] = *loc.ID
+		dependencies[*loc.ID] = []string{"ibm_satellite_location." + location.ResourceName}
+		hosts, _, err := satelliteClient.GetSatelliteHosts(&kubernetesserviceapiv1.GetSatelliteHostsOptions{Controller: loc.ID})
+		if err != nil {
+			return fmt.Errorf("getting satellite control plane hosts: %w", err)
+		}
+		g.addControlPlaneHosts(*loc.ID, hosts, dependencies[*loc.ID])
+	}
+	if len(dependencies) == 0 {
+		return nil
 	}
 
+	// GetSatelliteClusters lists the account, not just one location.
+	clusters, _, err := satelliteClient.GetSatelliteClusters(&kubernetesserviceapiv1.GetSatelliteClustersOptions{})
+	if err != nil {
+		return fmt.Errorf("getting satellite clusters: %w", err)
+	}
+	for i := range clusters {
+		cluster := &clusters[i]
+		if cluster.ID == nil || cluster.Location == nil {
+			continue
+		}
+		id := *cluster.Location
+		if _, ok := dependencies[id]; !ok {
+			id = byName[id]
+		}
+		if deps, ok := dependencies[id]; ok {
+			g.Resources = append(g.Resources, g.loadROKSCluster(*cluster.ID, id, deps))
+		}
+	}
 	return nil
+}
+
+func (g *SatelliteControlPlaneGenerator) addControlPlaneHosts(location string, hosts []kubernetesserviceapiv1.MultishiftQueueNode, dependsOn []string) {
+	for i := range hosts {
+		host := &hosts[i]
+		if host.ID == nil || host.Assignment == nil || host.Assignment.ClusterName == nil || *host.Assignment.ClusterName != "infrastructure" {
+			continue
+		}
+		labels := make([]string, 0, len(host.Labels))
+		for key, value := range host.Labels {
+			labels = append(labels, key+"="+value)
+		}
+		slices.Sort(labels)
+		g.Resources = append(g.Resources, g.loadAssignHostControlPlane(location, *host.ID, labels, dependsOn))
+	}
 }

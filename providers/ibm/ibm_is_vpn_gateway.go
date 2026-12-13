@@ -26,19 +26,8 @@ func (g VPNGatewayGenerator) createVPNGatewayResources(vpngwID, vpngwName string
 	return resources
 }
 
-func (g VPNGatewayGenerator) createVPNGatewayConnectionResources(vpngwID, vpngwConnectionID, vpngwConnectionName string) terraformutils.Resource {
-	resources := terraformutils.NewResource(
-		fmt.Sprintf("%s/%s", vpngwID, vpngwConnectionID),
-		normalizeResourceName(vpngwConnectionName, false),
-		"ibm_is_vpn_gateway_connection",
-		"ibm",
-		map[string]string{},
-		[]string{},
-		map[string]interface{}{})
-	return resources
-}
-
-// InitResources ...
+// InitResources discovers VPN gateways without their connections.
+// Connections require preshared_key, which the provider can return in cleartext.
 func (g *VPNGatewayGenerator) InitResources() error {
 	region := g.Args["region"].(string)
 	apiKey := os.Getenv("IC_API_KEY")
@@ -87,35 +76,6 @@ func (g *VPNGatewayGenerator) InitResources() error {
 	for _, gw := range allrecs {
 		vpngw := gw.(*vpcv1.VPNGateway)
 		g.Resources = append(g.Resources, g.createVPNGatewayResources(*vpngw.ID, *vpngw.Name))
-		listVPNGatewayConnectionsOptions := &vpcv1.ListVPNGatewayConnectionsOptions{
-			VPNGatewayID: vpngw.ID,
-		}
-		vpngwConnections, response, err := vpcclient.ListVPNGatewayConnections(listVPNGatewayConnectionsOptions)
-		if err != nil {
-			return fmt.Errorf("error fetching VPN Gateway Connections %w\n%s", err, response)
-		}
-		for _, connection := range vpngwConnections.Connections {
-			vpngwConnection := connection.(*vpcv1.VPNGatewayConnection)
-			g.Resources = append(g.Resources, g.createVPNGatewayConnectionResources(*vpngw.ID, *vpngwConnection.ID, *vpngwConnection.Name))
-		}
 	}
-	return nil
-}
-
-func (g *VPNGatewayGenerator) PostConvertHook() error {
-	for i, con := range g.Resources {
-		if con.InstanceInfo.Type != "ibm_is_vpn_gateway_connection" {
-			continue
-		}
-		for _, vpn := range g.Resources {
-			if vpn.InstanceInfo.Type != "ibm_is_vpn_gateway" {
-				continue
-			}
-			if con.InstanceState.Attributes["vpn_gateway"] == vpn.InstanceState.Attributes["id"] {
-				g.Resources[i].Item["vpn_gateway"] = "${ibm_is_vpn_gateway." + vpn.ResourceName + ".id}"
-			}
-		}
-	}
-
 	return nil
 }

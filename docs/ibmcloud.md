@@ -1,29 +1,62 @@
 ### Use with IBM Cloud
 
-If you want to run Terraformer with the IBM Cloud provider plugin on your system, complete the following steps:
+Install the [IBM-Cloud/ibm provider](https://registry.terraform.io/providers/IBM-Cloud/ibm/2.11.0/docs)
+and supply the IBM Cloud API key through `IC_API_KEY`. Do not put the key in
+your Terraform configuration or command history.
 
+```sh
+terraformer import ibm list
+terraformer import ibm --resources=ibm_cos,ibm_iam
+terraformer import ibm --resources=ibm_is_vpc --resource_group=default
+terraformer import ibm --resources=ibm_cloudant,ibm_database_elasticsearch --region=us-south
+terraformer import ibm --resources=ibm_satellite_data_plane --vpc=vpc01
+```
 
-1. Export IBM Cloud API key as environment variables.
-    Example:
+`--region` defaults to `us-south`. `--resource_group` scopes VPC discovery;
+it is not a global account filter. Satellite data-plane discovery requires a
+VPC name. Avoid importing its resources again through individual VPC selectors.
+Set `IBM_CD_TOOLCHAIN_TARGET` to a toolchain GUID to narrow toolchain discovery.
 
-    ```
-    export IC_API_KEY=<IBMCLOUD_API_KEY>
-    terraformer import ibm -r ibm_cos,ibm_iam....
-    ```
-2. Use flag for Resource Group to classify resources accordingly.
-    Example:
+Cloudant and the `ibm_database_*` selectors include only instances in the
+selected region whose Resource Controller state is `active`. Disabled
+(`inactive`), provisioning and pending-reclamation instances are excluded.
 
-    ```
-    export IC_API_KEY=<IBMCLOUD_API_KEY>
-    terraformer import ibm --resources=ibm_is_vpc --resource_group=default
-    terraformer import ibm --resources=ibm_function --region=us-south
-    ```
-List of supported IBM Cloud resources:
+#### Changes for existing imports
 
-*   `ibm_certificate_manager`
-    * `ibm_certificate_manager_import`
-    * `ibm_certificate_manager_order`
-    * `ibm_resource_instance`
+Regenerate plans from current inventory. Compare addresses and import IDs
+before replacing configuration; do not apply a new configuration against old
+state without reconciling the addresses.
+
+- Use `ibm_is_vpc_routing_table` instead of `ibm_is_vpc_route`. A legacy
+  `vpc/route` ID lacks the table required by `vpc/table/route`. Discovery
+  includes stable user routes on default tables, not the default tables
+  themselves, learned routes or service-created routes.
+- The IBM 2.11 provider no longer has Certificate Manager import/order resources.
+  `ibm_certificate_manager` and its `--cis` option are removed. `ibm_cis` is
+  separate; `ibm_secrets_manager` discovers instances, not certificates.
+- IBM retired [Cloud Functions](https://cloud.ibm.com/docs/cloud-object-storage?topic=cloud-object-storage-updates)
+  and [Log Analysis and Activity Tracker hosted event search](https://cloud.ibm.com/docs/atracker?topic=atracker-atracker-release-notes).
+  `ibm_function`, `ibm_cloud_logdna` and `ibm_cloud_atracker` are removed.
+  Code Engine and Activity Tracker Event Routing are not aliases.
+- VPN connections require a pre-shared key. `ibm_is_vpn_gateway` now discovers
+  gateways only. Treat old plans, state and output as sensitive and rotate any
+  exposed keys. Instance actions and transit gateway route reports are operations
+  or snapshots, not durable configuration. Instance discovery includes attached
+  data volumes only; the boot volume stays with the instance.
+- COS bucket IDs include the public endpoint suffix. Discovery skips unsupported
+  location formats and sets `force_delete` to false. Satellite clusters use IDs
+  instead of names. Database and Cloudant addresses include the instance GUID;
+  database discovery resolves the plan before refresh to distinguish Gen 2.
+- The [Container Services SDK](https://github.com/IBM-Cloud/container-services-go-sdk)
+  used for Satellite discovery and [COS SDK v1](https://github.com/IBM/ibm-cos-sdk-go)
+  are archived. IBM recommends [COS SDK v2](https://github.com/IBM/ibm-cos-sdk-go-v2).
+  This concerns discovery client support, not service retirement.
+
+#### Supported IBM Cloud resources
+
+Top-level entries are `--resources` selectors. Nested entries are Terraform
+resource types, not additional selectors.
+
 *   `ibm_cis`
     * `ibm_cis`
     * `ibm_cis_cache_settings`
@@ -46,21 +79,28 @@ List of supported IBM Cloud resources:
     * `ibm_cis_tls_settings`
     * `ibm_cis_waf_group`
     * `ibm_cis_waf_package`
-*   `ibm_cloud_atracker`
-*   `ibm_cloud_logdna`
 *   `ibm_cloud_sysdig_monitor`
+    * `ibm_resource_instance`
 *   `ibm_cloud_watson_machine_learning`
+    * `ibm_resource_instance`
 *   `ibm_cloud_watson_studio`
+    * `ibm_resource_instance`
+*   `ibm_cloudant`
+    * `ibm_cloudant`
 *   `ibm_code_engine`
+    * `ibm_resource_instance`
 *   `ibm_container_cluster`
     * `ibm_container_cluster`
     * `ibm_container_nlb_dns`
     * `ibm_container_worker_pool`
+    * `ibm_container_worker_pool_zone_attachment`
 *   `ibm_container_vpc_cluster`
     * `ibm_container_vpc_cluster`
     * `ibm_container_vpc_worker_pool`
 *   `ibm_continuous_delivery`
-* `ibm_cd_toolchain`
+    * `ibm_resource_instance`
+*   `ibm_cd_toolchain`
+    * `ibm_cd_toolchain`
     * `ibm_cd_tekton_pipeline`
     * `ibm_cd_tekton_pipeline_definition`
     * `ibm_cd_tekton_pipeline_property`
@@ -91,6 +131,8 @@ List of supported IBM Cloud resources:
 *   `ibm_cos`
     * `ibm_cos_bucket`
     * `ibm_resource_instance`
+*   `ibm_database_elasticsearch`
+    * `ibm_database`
 *   `ibm_database_etcd`
     * `ibm_database`
 *   `ibm_database_mongo`
@@ -105,11 +147,6 @@ List of supported IBM Cloud resources:
     * `ibm_dl_gateway`
     * `ibm_dl_provider_gateway`
     * `ibm_dl_virtual_connection`
-*   `ibm_function`
-    * `ibm_function_action`
-    * `ibm_function_package`
-    * `ibm_function_rule`
-    * `ibm_function_trigger`
 *   `ibm_iam`
     * `ibm_iam_access_group`
     * `ibm_iam_access_group_dynamic_rule`
@@ -121,41 +158,57 @@ List of supported IBM Cloud resources:
     * `ibm_iam_service_policy`
     * `ibm_iam_user_policy`
 *   `ibm_is_floating_ip`
+    * `ibm_is_floating_ip`
 *   `ibm_is_flow_log`
+    * `ibm_is_flow_log`
 *   `ibm_is_ike_policy`
+    * `ibm_is_ike_policy`
 *   `ibm_is_image`
+    * `ibm_is_image`
 *   `ibm_is_instance`
+    * `ibm_is_instance`
+    * `ibm_is_instance_volume_attachment`
 *   `ibm_is_instance_group`
     * `ibm_is_instance_group`
     * `ibm_is_instance_group_manager`
     * `ibm_is_instance_group_manager_policy`
 *   `ibm_is_instance_template`
+    * `ibm_is_instance_template`
 *   `ibm_is_ipsec_policy`
+    * `ibm_is_ipsec_policy`
 *   `ibm_is_lb`
+    * `ibm_is_lb`
     * `ibm_is_lb_listener`
     * `ibm_is_lb_listener_policy`
     * `ibm_is_lb_listener_policy_rule`
     * `ibm_is_lb_pool`
     * `ibm_is_lb_pool_member`
 *   `ibm_is_network_acl`
+    * `ibm_is_network_acl`
 *   `ibm_is_public_gateway`
+    * `ibm_is_public_gateway`
 *   `ibm_is_security_group`
     * `ibm_is_security_group`
     * `ibm_is_security_group_rule`
 *   `ibm_is_ssh_key`
+    * `ibm_is_ssh_key`
 *   `ibm_is_subnet`
+    * `ibm_is_subnet`
 *   `ibm_is_volume`
+    * `ibm_is_volume`
 *   `ibm_is_vpc`
     * `ibm_is_vpc`
+*   `ibm_is_vpc_address_prefix`
     * `ibm_is_vpc_address_prefix`
-    * `ibm_is_vpc_route`
+*   `ibm_is_vpc_routing_table`
     * `ibm_is_vpc_routing_table`
     * `ibm_is_vpc_routing_table_route`
 *   `ibm_is_vpn_gateway`
     * `ibm_is_vpn_gateway`
-    * `ibm_is_vpn_gateway_connections`
 *   `ibm_kp`
     * `ibm_kms_key`
+    * `ibm_kms_key_alias`
+    * `ibm_kms_key_policies`
     * `ibm_resource_instance`
 *   `ibm_private_dns`
     * `ibm_dns_glb`
@@ -173,13 +226,15 @@ List of supported IBM Cloud resources:
     * `ibm_is_floating_ip`
     * `ibm_is_instance`
     * `ibm_is_security_group`
+    * `ibm_is_security_group_rule`
     * `ibm_is_ssh_key`
     * `ibm_is_subnet`
     * `ibm_is_vpc`
 *   `ibm_secrets_manager`
+    * `ibm_resource_instance`
 *   `ibm_transit_gateway`
     * `ibm_tg_connection`
-    * `ibm_tg_gateway` 
+    * `ibm_tg_gateway`
 *   `ibm_vpe_gateway`
     * `ibm_is_virtual_endpoint_gateway`
     * `ibm_is_virtual_endpoint_gateway_ip`

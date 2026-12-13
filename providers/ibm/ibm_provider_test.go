@@ -24,6 +24,40 @@ func TestProviderInitDoesNotRequireAPIKey(t *testing.T) {
 	}
 }
 
+func TestSatelliteDataPlaneVPC(t *testing.T) {
+	t.Setenv("IC_REGION", "")
+	for _, args := range [][]string{
+		{"group", "eu-de", "vpc-name"},
+		{"group", "eu-de", "old-cis", "vpc-name"},
+	} {
+		var p IBMProvider
+		if err := p.Init(args); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.InitService("ibm_satellite_data_plane", false); err != nil {
+			t.Fatal(err)
+		}
+		if got := p.Service.(*SatelliteDataPlaneGenerator).Args["vpc"]; got != "vpc-name" {
+			t.Fatalf("VPC for %v = %v", args, got)
+		}
+	}
+}
+
+func TestRetiredIBMSelectors(t *testing.T) {
+	var p IBMProvider
+	for _, name := range []string{"ibm_certificate_manager", "ibm_function", "ibm_cloud_logdna", "ibm_cloud_atracker", "ibm_is_vpc_route"} {
+		err := p.InitService(name, false)
+		if err == nil || err.Error() != "IBM: "+name+" not supported service" {
+			t.Errorf("InitService(%q) = %v, want unsupported service error", name, err)
+		}
+	}
+	for _, name := range []string{"ibm_is_vpc_routing_table", "ibm_cloudant", "ibm_database_elasticsearch"} {
+		if err := p.InitService(name, false); err != nil {
+			t.Errorf("InitService(%q) = %v, want supported service", name, err)
+		}
+	}
+}
+
 func TestProviderInitRequiresArgs(t *testing.T) {
 	t.Setenv("IC_REGION", "old-region")
 	provider := &IBMProvider{

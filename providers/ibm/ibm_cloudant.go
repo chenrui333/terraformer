@@ -8,6 +8,7 @@ import (
 	bluemix "github.com/IBM-Cloud/bluemix-go"
 	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev1/catalog"
 	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev2/controllerv2"
+	"github.com/IBM-Cloud/bluemix-go/models"
 	"github.com/IBM-Cloud/bluemix-go/session"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -17,15 +18,14 @@ type CloudantGenerator struct {
 	IBMService
 }
 
-// loadMongoDB ...
-func (g CloudantGenerator) loadCloudant(dbID string, dbName string) terraformutils.Resource {
-	resources := terraformutils.NewSimpleResource(
-		dbID,
-		normalizeResourceName(dbName, false),
-		"ibm_cloudant",
-		"ibm",
-		[]string{})
-	return resources
+func (g *CloudantGenerator) addCloudantInstances(instances []models.ServiceInstanceV2, region string) {
+	for i := range instances {
+		db := &instances[i]
+		if db.RegionID == region && db.State == "active" {
+			name := normalizeResourceName(db.Name, false) + "_" + db.Guid
+			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(db.ID, name, "ibm_cloudant", "ibm", nil))
+		}
+	}
 }
 
 // InitResources ...
@@ -61,12 +61,7 @@ func (g *CloudantGenerator) InitResources() error {
 		if err != nil {
 			return err
 		}
-		for _, cloudantInstance := range cloudantInstances {
-			if cloudantInstance.RegionID == region {
-				// load Cloudant DBs for each Instance
-				g.Resources = append(g.Resources, g.loadCloudant(cloudantInstance.ID, cloudantInstance.Name))
-			}
-		}
+		g.addCloudantInstances(cloudantInstances, region)
 	}
 	return nil
 }

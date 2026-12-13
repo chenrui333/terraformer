@@ -44,6 +44,10 @@ func (p *IBMProvider) Init(args []string) error {
 	resourceGroup := args[0]
 	region := args[1]
 	vpc := args[2]
+	if len(args) == 4 {
+		// Older plans stored the Certificate Manager --cis flag before --vpc.
+		vpc = args[3]
+	}
 	if region == NoRegion {
 		region = DefaultRegion
 	}
@@ -99,9 +103,6 @@ func (p *IBMProvider) GetProviderData(_ ...string) map[string]interface{} {
 
 func (IBMProvider) GetResourceConnections() map[string]map[string][]string {
 	return map[string]map[string][]string{
-		"ibm_is_vpc_route": {
-			"ibm_is_vpc": []string{"vpc", "id"},
-		},
 		"ibm_is_vpc_routing_table": {
 			"ibm_is_vpc": []string{"vpc", "id"},
 		},
@@ -122,7 +123,7 @@ func (IBMProvider) GetResourceConnections() map[string]map[string][]string {
 			"ibm_is_image":          []string{"image", "id"},
 			"ibm_is_subnet":         []string{"primary_network_interface.subnet", "id"},
 			"ibm_is_security_group": []string{"primary_network_interface.security_groups", "id"},
-			"ibm_is_volume":         []string{"volumes", "id"},
+			"ibm_is_volume":         []string{"volume", "id"},
 		},
 		"ibm_is_security_group": {
 			"ibm_is_vpc": []string{"vpc", "id"},
@@ -166,7 +167,6 @@ func (p *IBMProvider) GetSupportedService() map[string]terraformutils.ServiceGen
 		"ibm_is_instance_group":             &InstanceGroupGenerator{},
 		"ibm_is_vpc":                        &VPCGenerator{},
 		"ibm_is_vpc_address_prefix":         &VPCAddressPrefixGenerator{},
-		"ibm_is_vpc_route":                  &VPCRouteGenerator{},
 		"ibm_is_vpc_routing_table":          &VPCRoutingTableGenerator{},
 		"ibm_is_subnet":                     &SubnetGenerator{},
 		"ibm_is_instance":                   &InstanceGenerator{},
@@ -184,9 +184,7 @@ func (p *IBMProvider) GetSupportedService() map[string]terraformutils.ServiceGen
 		"ibm_is_ike_policy":                 &IkeGenerator{},
 		"ibm_is_flow_log":                   &FlowLogGenerator{},
 		"ibm_is_instance_template":          &InstanceTemplateGenerator{},
-		"ibm_function":                      &CloudFunctionGenerator{},
 		"ibm_private_dns":                   &privateDNSTemplateGenerator{},
-		"ibm_certificate_manager":           &CMGenerator{},
 		"ibm_direct_link":                   &DLGenerator{},
 		"ibm_transit_gateway":               &TGGenerator{},
 		"ibm_vpe_gateway":                   &VPEGenerator{},
@@ -196,8 +194,6 @@ func (p *IBMProvider) GetSupportedService() map[string]terraformutils.ServiceGen
 		"ibm_continuous_delivery":           &ContinuousDeliveryGenerator{},
 		"ibm_cd_toolchain":                  &ToolchainGenerator{},
 		"ibm_cloud_sysdig_monitor":          &MonitoringGenerator{},
-		"ibm_cloud_logdna":                  &LogAnalysisGenerator{},
-		"ibm_cloud_atracker":                &ActivityTrackerGenerator{},
 		"ibm_cloud_watson_studio":           &WatsonStudioGenerator{},
 		"ibm_cloud_watson_machine_learning": &WatsonMachineLearningGenerator{},
 		"ibm_cloudant":                      &CloudantGenerator{},

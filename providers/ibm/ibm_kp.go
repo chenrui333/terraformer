@@ -133,37 +133,53 @@ func (g *KPGenerator) InitResources() error {
 		resourceName := g.Resources[len(g.Resources)-1:][0].ResourceName
 		client.Config.InstanceID = kpInstance.Guid
 
-		output, err := client.GetKeys(context.Background(), 100, 0)
+		if err := g.addKeys(client, resourceName); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type keyInventory interface {
+	GetKeys(context.Context, int, int) (*kp.Keys, error)
+	GetPolicies(context.Context, string) ([]kp.Policy, error)
+}
+
+func (g *KPGenerator) addKeys(client keyInventory, resourceName string) error {
+	loadKey := g.loadkPKeys()
+	loadAlias := g.loadkPKeyAliases()
+	loadPolicies := g.loadKpKeyPolicies()
+	const limit = 100
+	for offset := 0; ; {
+		output, err := client.GetKeys(context.Background(), limit, offset)
 		if err != nil {
 			return err
 		}
-
-		fnObjt := g.loadkPKeys()
 		for _, key := range output.Keys {
 			var dependsOn []string
 			dependsOn = append(dependsOn,
 				"ibm_resource_instance."+resourceName)
-			g.Resources = append(g.Resources, fnObjt(key.CRN, key.Name, dependsOn))
-			resourceName := g.Resources[len(g.Resources)-1:][0].ResourceName
-
-			fnObjt := g.loadkPKeyAliases()
-			dependsOn = append(dependsOn,
-				"ibm_kms_key."+resourceName)
+			resource := loadKey(key.CRN, key.Name, dependsOn)
+			g.Resources = append(g.Resources, resource)
+			dependsOn = append(dependsOn, "ibm_kms_key."+resource.ResourceName)
 			for _, alias := range key.Aliases {
-				g.Resources = append(g.Resources, fnObjt(key.CRN, alias, dependsOn))
+				g.Resources = append(g.Resources, loadAlias(key.CRN, alias, dependsOn))
 			}
 
 			policies, err := client.GetPolicies(context.Background(), key.ID)
 			if err != nil {
 				return fmt.Errorf("unable to get Key Protect policies for key %q: %w", key.ID, err)
 			}
-			funObjt := g.loadKpKeyPolicies()
-			for range policies {
-				g.Resources = append(g.Resources, funObjt(key.CRN, dependsOn))
+			// The provider reads all policies for one key CRN as a single resource.
+			if len(policies) != 0 {
+				g.Resources = append(g.Resources, loadPolicies(key.CRN, dependsOn))
 			}
 		}
+		if len(output.Keys) < limit {
+			return nil
+		}
+		offset += len(output.Keys)
 	}
-	return nil
 }
 
 func (g *KPGenerator) PostConvertHook() error {

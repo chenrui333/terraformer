@@ -5,138 +5,139 @@ package ibm
 import (
 	"fmt"
 	"os"
+	"strconv"
 
 	"github.com/IBM/go-sdk-core/v4/core"
 	"github.com/IBM/vpc-go-sdk/vpcv1"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
-// VPCGenerator ...
 type VPCRoutingTableGenerator struct {
 	IBMService
 }
 
-func (g VPCRoutingTableGenerator) loadVPCRouteTableResources(vpcID, routeTableID, routeTableName string) terraformutils.Resource {
-	resources := terraformutils.NewResource(
-		fmt.Sprintf("%s/%s", vpcID, routeTableID),
-		normalizeResourceName(routeTableName, false),
-		"ibm_is_vpc_routing_table",
-		"ibm",
-		map[string]string{},
-		[]string{},
-		map[string]interface{}{})
-
-	return resources
-}
-
-func (g VPCRoutingTableGenerator) loadVPCRouteTableRouteResources(vpcID, routeTableID, routeTableRouteID, routeTableRouteName string) terraformutils.Resource {
-	resource := terraformutils.NewResource(
-		fmt.Sprintf("%s/%s/%s", vpcID, routeTableID, routeTableRouteID),
-		normalizeResourceName(routeTableRouteName, false),
-		"ibm_is_vpc_routing_table_route",
-		"ibm",
-		map[string]string{
-			"routing_table": routeTableID,
-			"action":        "deliver",
-		},
-		[]string{},
-		map[string]interface{}{})
-
-	// Deprecated parameters
-	resource.IgnoreKeys = append(resource.IgnoreKeys,
-		"^action$",
-	)
-	return resource
-}
-
-// InitResources ...
 func (g *VPCRoutingTableGenerator) InitResources() error {
 	region := g.Args["region"].(string)
 	apiKey := os.Getenv("IC_API_KEY")
 	if apiKey == "" {
-		return fmt.Errorf("no API key set")
+		return errMissingICAPIKey
 	}
-
-	isURL := GetVPCEndPoint(region)
-	iamURL := GetAuthEndPoint()
-	vpcoptions := &vpcv1.VpcV1Options{
-		URL: isURL,
+	client, err := vpcv1.NewVpcV1(&vpcv1.VpcV1Options{
+		URL: GetVPCEndPoint(region),
 		Authenticator: &core.IamAuthenticator{
 			ApiKey: apiKey,
-			URL:    iamURL,
+			URL:    GetAuthEndPoint(),
 		},
-	}
-	vpcclient, err := vpcv1.NewVpcV1(vpcoptions)
+	})
 	if err != nil {
 		return err
 	}
-	start := ""
-	var allrecs []vpcv1.VPC
-	for {
-		listVpcsOptions := &vpcv1.ListVpcsOptions{}
-		if start != "" {
-			listVpcsOptions.Start = &start
-		}
-		if rg := g.Args["resource_group"].(string); rg != "" {
-			rg, err = GetResourceGroupID(apiKey, rg, region)
-			if err != nil {
-				return fmt.Errorf("error fetching Resource Group Id %w", err)
-			}
-			listVpcsOptions.ResourceGroupID = &rg
-		}
-		vpcs, response, err := vpcclient.ListVpcs(listVpcsOptions)
+	options := &vpcv1.ListVpcsOptions{}
+	if rg := g.Args["resource_group"].(string); rg != "" {
+		id, err := GetResourceGroupID(apiKey, rg, region)
 		if err != nil {
-			return fmt.Errorf("error fetching vpcs %w\n%s", err, response)
+			return fmt.Errorf("fetching resource group ID: %w", err)
 		}
-		start = GetNext(vpcs.Next)
-		allrecs = append(allrecs, vpcs.Vpcs...)
-		if start == "" {
-			break
-		}
+		options.ResourceGroupID = &id
 	}
+	return g.discoverRoutingTables(client, options)
+}
 
-	for _, vpc := range allrecs {
-		// routing table
-		listVPCRoutingTablesOptions := &vpcv1.ListVPCRoutingTablesOptions{
-			VPCID: vpc.ID,
-		}
-		tables, response, err := vpcclient.ListVPCRoutingTables(listVPCRoutingTablesOptions)
+func (g *VPCRoutingTableGenerator) discoverRoutingTables(client *vpcv1.VpcV1, options *vpcv1.ListVpcsOptions) error {
+	pager, err := client.NewVpcsPager(options)
+	if err != nil {
+		return err
+	}
+	for pager.HasNext() {
+		vpcs, err := pager.GetNext()
 		if err != nil {
-			return fmt.Errorf("error fetching vpc routing tables %w\n%s", err, response)
+			return fmt.Errorf("listing VPCs: %w", err)
 		}
-		for _, table := range tables.RoutingTables {
-			g.Resources = append(g.Resources, g.loadVPCRouteTableResources(*vpc.ID, *table.ID, *table.Name))
-			listVPCRoutingTableRoutesOptions := &vpcv1.ListVPCRoutingTableRoutesOptions{
-				VPCID:          vpc.ID,
-				RoutingTableID: table.ID,
-			}
-			tableroutes, response, err := vpcclient.ListVPCRoutingTableRoutes(listVPCRoutingTableRoutesOptions)
-			if err != nil {
-				return fmt.Errorf("error fetching vpc route table routes %w\n%s", err, response)
-			}
-			for _, tableroute := range tableroutes.Routes {
-				g.Resources = append(g.Resources, g.loadVPCRouteTableRouteResources(*vpc.ID, *table.ID, *tableroute.ID, *tableroute.Name))
+		for i := range vpcs {
+			if err := g.loadTables(client, *vpcs[i].ID); err != nil {
+				return fmt.Errorf("listing routing tables for VPC %s: %w", *vpcs[i].ID, err)
 			}
 		}
 	}
+	return nil
+}
 
+func (g *VPCRoutingTableGenerator) loadTables(client *vpcv1.VpcV1, vpcID string) error {
+	pager, err := client.NewVPCRoutingTablesPager(&vpcv1.ListVPCRoutingTablesOptions{VPCID: &vpcID})
+	if err != nil {
+		return err
+	}
+	for pager.HasNext() {
+		tables, err := pager.GetNext()
+		if err != nil {
+			return err
+		}
+		for i := range tables {
+			table := &tables[i]
+			if *table.LifecycleState != vpcv1.RoutingTableLifecycleStateStableConst {
+				continue
+			}
+			// The default table belongs to the VPC, but can contain user routes.
+			if !*table.IsDefault {
+				g.Resources = append(g.Resources, terraformutils.NewResource(
+					vpcID+"/"+*table.ID, vpcID+"_"+*table.ID, "ibm_is_vpc_routing_table", "ibm",
+					map[string]string{"vpc": vpcID}, nil, nil))
+			}
+			if err := g.loadRoutes(client, vpcID, *table.ID); err != nil {
+				return fmt.Errorf("listing routes for table %s: %w", *table.ID, err)
+			}
+		}
+	}
+	return nil
+}
+
+func (g *VPCRoutingTableGenerator) loadRoutes(client *vpcv1.VpcV1, vpcID, tableID string) error {
+	pager, err := client.NewVPCRoutingTableRoutesPager(&vpcv1.ListVPCRoutingTableRoutesOptions{
+		VPCID: &vpcID, RoutingTableID: &tableID,
+	})
+	if err != nil {
+		return err
+	}
+	for pager.HasNext() {
+		routes, err := pager.GetNext()
+		if err != nil {
+			return err
+		}
+		for i := range routes {
+			route := &routes[i]
+			if *route.LifecycleState != vpcv1.RouteLifecycleStateStableConst || *route.Origin != vpcv1.RouteOriginUserConst || route.Creator != nil {
+				continue
+			}
+			// The provider reads by VPC/table/route but does not restore the parent
+			// fields or action. Its read also sets "Advertise" instead of "advertise".
+			g.Resources = append(g.Resources, terraformutils.NewResource(
+				vpcID+"/"+tableID+"/"+*route.ID, vpcID+"_"+tableID+"_"+*route.ID,
+				"ibm_is_vpc_routing_table_route", "ibm", map[string]string{
+					"vpc":           vpcID,
+					"routing_table": tableID,
+					"action":        *route.Action,
+					"advertise":     strconv.FormatBool(*route.Advertise),
+				}, nil, nil))
+		}
+	}
 	return nil
 }
 
 func (g *VPCRoutingTableGenerator) PostConvertHook() error {
-	for i, r := range g.Resources {
+	tables := make(map[string]string)
+	for _, r := range g.Resources {
+		if r.InstanceInfo.Type == "ibm_is_vpc_routing_table" {
+			tables[r.InstanceState.ID] = r.ResourceName
+		}
+	}
+	for _, r := range g.Resources {
 		if r.InstanceInfo.Type != "ibm_is_vpc_routing_table_route" {
 			continue
 		}
-		for _, rt := range g.Resources {
-			if rt.InstanceInfo.Type != "ibm_is_vpc_routing_table" {
-				continue
-			}
-			if r.InstanceState.Attributes["routing_table"] == rt.InstanceState.Attributes["id"] {
-				g.Resources[i].Item["routing_table"] = "${ibm_is_vpc_routing_table." + rt.ResourceName + ".id}"
-			}
+		attrs := r.InstanceState.Attributes
+		if name, ok := tables[attrs["vpc"]+"/"+attrs["routing_table"]]; ok {
+			r.Item["routing_table"] = "${ibm_is_vpc_routing_table." + name + ".routing_table}"
 		}
 	}
-
 	return nil
 }
