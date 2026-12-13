@@ -63,6 +63,11 @@ func (plan *ImportPlan) checkSelectors() error {
 			}
 			return fmt.Errorf("invalid %s plan filter at index %d; regenerate the plan", plan.Provider, i)
 		}
+		// FastlyService expands the service_v1=ID shorthand to both VCL
+		// and Compute. Type= selectors still name actual Terraform types.
+		if plan.Provider == "fastly" && strings.HasPrefix(strings.TrimPrefix(raw, "fastly_"), "service_v1=") {
+			continue
+		}
 		for _, filter := range filters {
 			if err := resource(filter.ServiceName); err != nil {
 				return err

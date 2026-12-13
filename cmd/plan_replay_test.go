@@ -81,7 +81,9 @@ func TestSavedPlanRejectsStaleTypedFilters(t *testing.T) {
 	for _, tc := range []struct{ provider, selector, filter, want string }{
 		{"datadog", "integration_aws_account", "Type=datadog_integration_aws;Name=id;Value=old", "integration_aws_account"},
 		{"aws", "wafv2_regional", "wafregional_web_acl=old", `AWS shut down "waf_regional"`},
-		{"fastly", "service_v1", "service_v1=old", `obsolete Fastly resource "service_v1"`},
+		{"fastly", "service_v1", "Type=service_v1;Name=id;Value=old", `obsolete Fastly resource "service_v1"`},
+		{"fastly", "service_v1", "Type=fastly_service_v1;Name=id;Value=old", `obsolete Fastly resource "fastly_service_v1"`},
+		{"fastly", "service_v1", "service_acl_entries_v1=old/acl", `obsolete Fastly resource "service_acl_entries_v1"`},
 		{"octopusdeploy", "projects", "octopusdeploy_feed=old", `Octopus Deploy provider no longer supports "octopusdeploy_feed"`},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
@@ -93,6 +95,36 @@ func TestSavedPlanRejectsStaleTypedFilters(t *testing.T) {
 			_, err := LoadPlanfile(writeReplayPlan(t, plan))
 			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "regenerate") {
 				t.Fatalf("expected migration guidance mentioning %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestFastlyPlanPreservesServiceIDAlias(t *testing.T) {
+	for _, tc := range []struct{ filter, typ string }{
+		{"service_v1=svc", "fastly_service_vcl"},
+		{"fastly_service_v1=other:svc", "fastly_service_compute"},
+		{"Type=fastly_service_vcl;Name=id;Value=svc", "fastly_service_vcl"},
+	} {
+		t.Run(tc.filter, func(t *testing.T) {
+			dir := t.TempDir()
+			row := terraformutils.NewResource("svc", "example", tc.typ, "fastly", map[string]string{"id": "svc"}, nil, nil)
+			row.Item = map[string]any{"name": "example"}
+			plan := &ImportPlan{
+				Provider:         "fastly",
+				Options:          ImportOptions{Resources: []string{"service_v1"}, Filter: []string{tc.filter}},
+				ImportedResource: map[string][]terraformutils.Resource{"service_v1": {row}},
+			}
+			if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
+				t.Fatal(err)
+			}
+			saved, err := LoadPlanfile(filepath.Join(dir, "plan.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows := saved.ImportedResource["service_v1"]
+			if len(rows) != 1 || rows[0].InstanceInfo.Type != tc.typ || len(saved.Options.Filter) != 1 || saved.Options.Filter[0] != tc.filter {
+				t.Fatal("lost the original service ID selector or current resource type")
 			}
 		})
 	}
