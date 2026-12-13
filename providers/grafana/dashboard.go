@@ -4,7 +4,7 @@ package grafana
 
 import (
 	"encoding/json"
-	"errors"
+	"fmt"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -22,7 +22,7 @@ func (g *DashboardGenerator) PostConvertHook() error {
 		r := &g.Resources[i]
 		config, ok := r.Item["config_json"].(string)
 		if !ok || config == "" || config[0] != '{' || !json.Valid([]byte(config)) {
-			return errors.New("incomplete Grafana dashboard after refresh")
+			return fmt.Errorf("incomplete Grafana dashboard %s after refresh", r.InstanceInfo.Id)
 		}
 	}
 	terraformutils.EscapeResourceLiterals(g.Resources)

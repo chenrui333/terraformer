@@ -42,6 +42,7 @@ func TestOwnershipUsesEffectiveTargets(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct{ provider, first, second string }{
+		{"grafana", "1", "2"},
 		{"keycloak", "/auth", "/tenant"},
 		{"opsgenie", "", "api.eu.opsgenie.com"},
 	} {

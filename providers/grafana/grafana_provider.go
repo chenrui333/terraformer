@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/pkg/errors"
@@ -91,6 +92,7 @@ func (p *GrafanaProvider) Init(args []string) error {
 			return errors.New("GRAFANA_ORG_ID must be a positive integer")
 		}
 	}
+	endpoint = strings.TrimRight(endpoint, "/")
 	if len(args) != 0 && (len(args) != 2 || args[0] != endpoint || args[1] != strconv.Itoa(orgID)) {
 		return errors.New("Grafana endpoint or organization differs from saved plan; restore the original settings or regenerate the plan")
 	}

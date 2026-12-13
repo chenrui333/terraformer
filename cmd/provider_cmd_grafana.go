@@ -5,6 +5,8 @@ package cmd
 
 import (
 	"os"
+	"strconv"
+	"strings"
 
 	"github.com/chenrui333/terraformer/providers/grafana"
 
@@ -26,8 +28,10 @@ func newCmdGrafanaImporter(options ImportOptions) *cobra.Command {
 			org := os.Getenv("GRAFANA_ORG_ID")
 			if org == "" {
 				org = "1"
+			} else if id, err := strconv.Atoi(org); err == nil {
+				org = strconv.Itoa(id)
 			}
-			return Import(provider, options, []string{os.Getenv("GRAFANA_URL"), org})
+			return Import(provider, options, []string{strings.TrimRight(os.Getenv("GRAFANA_URL"), "/"), org})
 		},
 	}
 	cmd.AddCommand(listCmd(newGrafanaProvider()))
