@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "resources": [
+    {
+      "resource": "tencentcloud_elasticsearch_instance",
+      "service_family": "elasticsearch",
+      "reason": "An existing Elasticsearch password cannot be reconstructed from the instance ID.",
+      "evidence": "TencentCloud 1.83.49 requires a sensitive password. The instance read does not set it, and a password change during update resets the credential.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/tencentcloudstack/terraform-provider-tencentcloud/blob/v1.83.49/tencentcloud/services/es/resource_tc_elasticsearch_instance.go#L72",
+        "https://github.com/tencentcloudstack/terraform-provider-tencentcloud/blob/v1.83.49/tencentcloud/services/es/resource_tc_elasticsearch_instance.go#L833-L1009"
+      ]
+    },
+    {
+      "resource": "tencentcloud_tcaplus_cluster",
+      "service_family": "tcaplus",
+      "reason": "An existing Tcaplus cluster password cannot be reconstructed from the cluster ID.",
+      "evidence": "TencentCloud 1.83.49 imports by cluster ID but its read does not restore the required sensitive password. Password status is not the credential.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/tencentcloudstack/terraform-provider-tencentcloud/blob/v1.83.49/tencentcloud/services/tcaplusdb/resource_tc_tcaplus_cluster.go#L24-L64",
+        "https://github.com/tencentcloudstack/terraform-provider-tencentcloud/blob/v1.83.49/tencentcloud/services/tcaplusdb/resource_tc_tcaplus_cluster.go#L331-L480"
+      ]
+    }
+  ]
+}
