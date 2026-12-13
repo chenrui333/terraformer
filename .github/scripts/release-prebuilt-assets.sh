@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export LC_ALL=C
 
 MODE="${MODE:-snapshot}"
 PROVIDER_DIR="${PROVIDER_DIR:-.goreleaser-extra/provider-binaries}"
@@ -39,31 +40,13 @@ asset_count() {
   find "$ASSET_DIR" -maxdepth 1 -type f | wc -l | tr -d ' '
 }
 
-file_size_bytes() {
-  local file="$1"
-
-  if stat -c %s "$file" >/dev/null 2>&1; then
-    stat -c %s "$file"
-  else
-    stat -f %z "$file"
-  fi
-}
-
 asset_bytes() {
-  local file size total
-  total=0
-
-  [[ -d "$ASSET_DIR" ]] || {
+  local files=("$ASSET_DIR"/*)
+  if [[ -f "${files[0]}" ]]; then
+    wc -c "${files[@]}" | awk 'END {print $1}'
+  else
     printf '0\n'
-    return 0
-  }
-
-  while IFS= read -r -d '' file; do
-    size="$(file_size_bytes "$file")" || return 1
-    total="$((total + size))"
-  done < <(find "$ASSET_DIR" -maxdepth 1 -type f -print0)
-
-  printf '%s\n' "$total"
+  fi
 }
 
 record_phase() {
@@ -103,6 +86,7 @@ write_step_summary() {
 
 on_exit() {
   local exit_code="$?"
+  rm -rf "$verification_dir"
   write_step_summary "$exit_code" || true
   exit "$exit_code"
 }
@@ -149,11 +133,14 @@ version_from_ref() {
 checksum_assets() {
   local checksum_name="$1"
 
+  # Hash the staged bytes independently. Never pass downloaded paths to --check.
   if command -v sha256sum >/dev/null 2>&1; then
-    (cd "$ASSET_DIR" && sha256sum terraformer-* >"$checksum_name")
+    (cd "$ASSET_DIR" && sha256sum terraformer-* >"$checksum_name") || return 1
   else
-    (cd "$ASSET_DIR" && shasum -a 256 terraformer-* >"$checksum_name")
+    (cd "$ASSET_DIR" && shasum -a 256 terraformer-* >"$checksum_name") || return 1
   fi
+  cat "$PROVIDER_DIR"/*/SHA256SUMS "$ALL_DIR"/*/SHA256SUMS |
+    sort -k2 | diff -u "$ASSET_DIR/$checksum_name" -
 }
 
 prepare_asset_dir() {
@@ -164,9 +151,12 @@ stage_asset_file() {
   local source="$1"
   local destination
 
-  destination="$ASSET_DIR/$(basename "$source")"
+  destination="$ASSET_DIR/${source##*/}"
 
-  rm -f "$destination"
+  if [[ -e "$destination" ]]; then
+    phase_error "duplicate binary: $destination"
+    return 1
+  fi
   if ln "$source" "$destination" 2>/dev/null; then
     return 0
   fi
@@ -174,68 +164,59 @@ stage_asset_file() {
   cp "$source" "$destination"
 }
 
-stage_matching_assets() {
-  local source_dir="$1"
-  local pattern="$2"
-  local file_list
-  local file
-  local stage_status
+stage_artifacts() {
+  local source_dir="$1" family="$2" file relative
+  # Keep each download in its own directory so duplicates cannot overwrite
+  # one another. Check find itself before consuming even a partial result.
+  find "$source_dir" ! -type d -print0 >"$verification_dir/files" || return 1
+  while IFS= read -r -d '' file; do
+    relative="${file#"$source_dir"/}"
+    if [[ ! -f "$file" || -L "$file" || ! -s "$file" ||
+          "$relative" != "$family"-binaries-*/* || "$relative" == *$'\n'* ]]; then
+      phase_error "invalid $family artifact: $file"
+      return 1
+    fi
+    printf '%s\n' "$relative" >>"$verification_dir/actual" || return 1
+    if [[ "${file##*/}" != SHA256SUMS ]]; then
+      stage_asset_file "$file" || return 1
+    fi
+  done <"$verification_dir/files"
+}
 
-  file_list="$(mktemp "${TMPDIR:-/tmp}/terraformer-release-assets.XXXXXX")" || return 1
-
-  if find "$source_dir" -type f -name "$pattern" -print0 >"$file_list"; then
-    :
-  else
-    local find_status="$?"
-    rm -f "$file_list"
-    return "$find_status"
+expected_artifacts() {
+  local command provider os arch target suffix
+  local providers=()
+  for command in cmd/provider_cmd_*.go; do
+    [[ -f "$command" && ! -L "$command" && "$command" != *_test.go ]] || continue
+    provider="${command#cmd/provider_cmd_}"
+    providers+=("${provider%.go}")
+  done
+  if [[ "${#providers[@]}" -eq 0 ]]; then
+    phase_error "no provider commands found"
+    return 1
   fi
 
-  stage_status=0
-  while IFS= read -r -d '' file; do
-    if ! stage_asset_file "$file"; then
-      stage_status=1
-      break
-    fi
-  done <"$file_list"
-
-  rm -f "$file_list"
-  return "$stage_status"
+  for os in linux darwin windows; do
+    for arch in amd64 arm64; do
+      target="$os-$arch"
+      suffix=""
+      if [[ "$os" == windows ]]; then
+        suffix=".exe"
+      else
+        printf 'all-binaries-%s/SHA256SUMS\n' "$target"
+        printf 'all-binaries-%s/terraformer-all-%s\n' "$target" "$target"
+      fi
+      printf 'provider-binaries-%s/SHA256SUMS\n' "$target"
+      for provider in "${providers[@]}"; do
+        printf 'provider-binaries-%s/terraformer-%s-%s%s\n' "$target" "$provider" "$target" "$suffix"
+      done
+    done
+  done
 }
 
-stage_provider_assets() {
-  [[ -d "$PROVIDER_DIR" ]] || {
-    phase_error "missing provider binary directory: $PROVIDER_DIR"
-    return 1
-  }
-
-  stage_matching_assets "$PROVIDER_DIR" 'terraformer-*'
-}
-
-stage_all_assets() {
-  [[ -d "$ALL_DIR" ]] || {
-    phase_error "missing all-in-one binary directory: $ALL_DIR"
-    return 1
-  }
-
-  stage_matching_assets "$ALL_DIR" 'terraformer-all-*'
-}
-
-verify_expected_counts() {
-  local provider_count all_count
-  provider_count="$(find "$ASSET_DIR" -type f -name 'terraformer-*' ! -name 'terraformer-all-*' | wc -l | tr -d ' ')"
-  all_count="$(find "$ASSET_DIR" -type f -name 'terraformer-all-*' | wc -l | tr -d ' ')"
-
-  [[ "$provider_count" -gt 0 ]] || {
-    phase_error "no provider binaries staged"
-    return 1
-  }
-  [[ "$all_count" -eq 4 ]] || {
-    phase_error "expected 4 all-in-one binaries, found $all_count"
-    return 1
-  }
-
-  printf 'Staged %s provider binaries and %s all-in-one binaries\n' "$provider_count" "$all_count"
+verify_expected_matrix() {
+  expected_artifacts | sort >"$verification_dir/expected" || return 1
+  sort "$verification_dir/actual" | diff -u "$verification_dir/expected" -
 }
 
 list_staged_assets() {
@@ -279,6 +260,7 @@ publish_release() {
 
   gh release create "$tag" "$ASSET_DIR"/terraformer-* "$ASSET_DIR"/terraformer_*_checksums.txt \
     --draft \
+    --verify-tag \
     --title "$tag" \
     --generate-notes
 }
@@ -288,17 +270,19 @@ case "$MODE" in
   *) fail "unsupported MODE=$MODE; expected snapshot or release" ;;
 esac
 
+verification_dir="$(mktemp -d "${TMPDIR:-/tmp}/terraformer-release-assets.XXXXXX")"
 trap on_exit EXIT
 
 version="$(version_from_ref)"
+[[ "$version" != */* ]] || fail "invalid release version"
 checksum_name="terraformer_${version}_checksums.txt"
 
 time_phase "Prepare asset directory" "reset $ASSET_DIR" prepare_asset_dir
-time_phase "Stage provider binaries" "hardlink/copy terraformer-* from $PROVIDER_DIR" stage_provider_assets
-time_phase "Stage all-in-one binaries" "hardlink/copy terraformer-all-* from $ALL_DIR" stage_all_assets
-time_phase "Verify expected counts" "require provider binaries and 4 all-in-one binaries" verify_expected_counts
+time_phase "Stage provider binaries" "hardlink/copy from $PROVIDER_DIR" stage_artifacts "$PROVIDER_DIR" provider
+time_phase "Stage all-in-one binaries" "hardlink/copy from $ALL_DIR" stage_artifacts "$ALL_DIR" all
+time_phase "Verify release matrix" "require every command on six targets and four all-in-one binaries" verify_expected_matrix
 time_phase "Staged assets" "list staged release assets" list_staged_assets
-time_phase "Checksum generation" "write $checksum_name" checksum_assets "$checksum_name"
+time_phase "Checksum generation" "write $checksum_name and match producer SHA-256 manifests" checksum_assets "$checksum_name"
 time_phase "Checksums" "print $checksum_name" print_checksums "$checksum_name"
 time_phase "Asset size" "du -sh $ASSET_DIR" print_asset_size
 
