@@ -18,6 +18,7 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
@@ -238,6 +239,65 @@ func TestPreferredResourcesAllGroupsFailed(t *testing.T) {
 	}}
 	if _, err := kubernetesPreferredResources(metadataPatchDiscoveryClient{err: failure}); !errors.Is(err, failure) {
 		t.Fatalf("empty discovery error = %v, want %v", err, failure)
+	}
+}
+
+func TestPatchServicesRejectIncompleteLists(t *testing.T) {
+	lists := []*metav1.APIResourceList{{
+		GroupVersion: "apps/v1",
+		APIResources: []metav1.APIResource{
+			{Name: "deployments", Kind: "Deployment", Namespaced: true, Verbs: []string{"get", "list", "patch"}},
+		},
+	}}
+	for _, name := range []string{"labels", "annotations", "env"} {
+		for _, tc := range []struct {
+			name  string
+			calls int32
+			code  int
+		}{
+			{"initial server error", 1, http.StatusInternalServerError},
+			{"continuation denied", 2, http.StatusForbidden},
+			{"expired snapshot", 2, http.StatusGone},
+			{"repeated continuation", 2, http.StatusOK},
+		} {
+			t.Run(name+"/"+tc.name, func(t *testing.T) {
+				var calls atomic.Int32
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					n := calls.Add(1)
+					if n > tc.calls || (n == 2 && r.URL.Query().Get("continue") != "opaque-marker") {
+						http.Error(w, "unexpected page", http.StatusBadRequest)
+						return
+					}
+					if n == tc.calls && tc.code != http.StatusOK {
+						http.Error(w, "page failed", tc.code)
+						return
+					}
+					fmt.Fprint(w, `{"apiVersion":"apps/v1","kind":"DeploymentList","metadata":{"continue":"opaque-marker"},"items":[
+						{"metadata":{"namespace":"team","name":"one","labels":{"app":"a"},"annotations":{"app":"a"}},
+						"spec":{"template":{"spec":{"containers":[{"name":"web","env":[{"name":"MODE","value":"test"}]}]}}}}]}`)
+				}))
+				defer server.Close()
+				client := dynamic.NewForConfigOrDie(&rest.Config{Host: server.URL})
+				var err error
+				var resources []terraformutils.Resource
+				if name == "env" {
+					service := &Env{}
+					err = service.initResources(client, lists)
+					resources = service.Resources
+				} else {
+					service := &MetadataPatch{AttributeName: name}
+					err = service.initResources(client, lists)
+					resources = service.Resources
+				}
+				if err == nil || !strings.Contains(err.Error(), "apps/v1/deployments") || strings.Contains(err.Error(), "opaque-marker") {
+					t.Fatalf("expected scoped list failure without continuation data, got %v", err)
+				}
+				if calls.Load() != tc.calls || len(resources) != 0 {
+					t.Fatalf("calls=%d resources=%d, want %d calls and no partial resources", calls.Load(), len(resources), tc.calls)
+				}
+			})
+		}
 	}
 }
 
