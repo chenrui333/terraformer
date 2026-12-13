@@ -1,3 +1,5 @@
+//go:build !tfm_select || tfm_digitalocean
+
 // SPDX-License-Identifier: Apache-2.0
 package cmd
 
@@ -7,6 +9,10 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/spf13/cobra"
 )
+
+func init() {
+	registerProvider("digitalocean", newCmdDigitalOceanImporter, newDigitalOceanProvider)
+}
 
 func newCmdDigitalOceanImporter(options ImportOptions) *cobra.Command {
 	cmd := &cobra.Command{

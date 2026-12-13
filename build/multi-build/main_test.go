@@ -1,11 +1,14 @@
 package main
 
 import (
+	"go/build"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/chenrui333/terraformer/build/internal/selection"
 )
 
 func TestEnumerateProvidersSkipsNonProviderFiles(t *testing.T) {
@@ -31,7 +34,7 @@ func TestEnumerateProvidersSkipsNonProviderFiles(t *testing.T) {
 }
 
 func TestSelectProvidersRejectsUnknownFilter(t *testing.T) {
-	providers := []providerCommand{{Name: "aws", File: "provider_cmd_aws.go"}}
+	providers := []providerCommand{{Name: "aws"}}
 
 	_, err := selectProviders(providers, []string{"aws", "missing"})
 	if err == nil {
@@ -43,7 +46,7 @@ func TestSelectProvidersRejectsUnknownFilter(t *testing.T) {
 }
 
 func TestBuildTargetArtifactNames(t *testing.T) {
-	provider := providerCommand{Name: "aws", File: "provider_cmd_aws.go"}
+	provider := providerCommand{Name: "aws"}
 	outputDir := t.TempDir()
 
 	tests := []struct {
@@ -77,82 +80,6 @@ func TestBuildTargetArtifactNames(t *testing.T) {
 	}
 }
 
-func TestCopySourceTreeSkipsReleaseOutputs(t *testing.T) {
-	src := t.TempDir()
-	dst := t.TempDir()
-	writeFile(t, filepath.Join(src, "go.mod"), "module example.com/test\n")
-	writeFile(t, filepath.Join(src, "cmd", "root.go"), "package cmd\n")
-	writeFile(t, filepath.Join(src, ".goreleaser-extra", "provider-binaries", "terraformer-aws-linux-amd64"), "binary")
-	writeFile(t, filepath.Join(src, "dist", "old"), "artifact")
-	writeFile(t, filepath.Join(src, "cmd", "tmp", "provider_cmd_google.go"), "package cmd\n")
-
-	if err := copySourceTree(src, dst); err != nil {
-		t.Fatalf("copySourceTree() error = %v", err)
-	}
-
-	assertExists(t, filepath.Join(dst, "go.mod"))
-	assertExists(t, filepath.Join(dst, "cmd", "root.go"))
-	assertNotExists(t, filepath.Join(dst, ".goreleaser-extra"))
-	assertNotExists(t, filepath.Join(dst, "dist"))
-	assertNotExists(t, filepath.Join(dst, "cmd", "tmp"))
-}
-
-func TestPrepareProviderWorkspaceMutatesOnlyWorkspaceAndCleansUp(t *testing.T) {
-	src := t.TempDir()
-	workspace := t.TempDir()
-	rootCode := strings.Join([]string{
-		"package cmd",
-		"newCmdAwsImporter,",
-		"newCmdGoogleImporter,",
-		"newAWSProvider,",
-		"newGoogleProvider,",
-		"",
-	}, "\n")
-	writeFile(t, filepath.Join(src, "cmd", "root.go"), rootCode)
-	writeFile(t, filepath.Join(src, "cmd", "provider_cmd_aws.go"), "package cmd\n")
-	writeFile(t, filepath.Join(src, "cmd", "provider_cmd_google.go"), "package cmd\n")
-
-	if err := copySourceTree(src, workspace); err != nil {
-		t.Fatalf("copySourceTree() error = %v", err)
-	}
-	providers, err := enumerateProviders(filepath.Join(workspace, "cmd"))
-	if err != nil {
-		t.Fatalf("enumerateProviders() error = %v", err)
-	}
-	selected := providerCommand{Name: "aws", File: "provider_cmd_aws.go"}
-
-	cleanup, err := prepareProviderWorkspace(workspace, selected, providers)
-	if err != nil {
-		t.Fatalf("prepareProviderWorkspace() error = %v", err)
-	}
-
-	assertExists(t, filepath.Join(workspace, "cmd", "provider_cmd_aws.go"))
-	assertNotExists(t, filepath.Join(workspace, "cmd", "provider_cmd_google.go"))
-	assertExists(t, filepath.Join(workspace, "cmd", "tmp", "provider_cmd_google.go"))
-
-	prunedRoot := readFile(t, filepath.Join(workspace, "cmd", "root.go"))
-	if strings.Contains(prunedRoot, "// newCmdAwsImporter") || strings.Contains(prunedRoot, "// newAWSProvider") {
-		t.Fatalf("selected provider registrations were commented:\n%s", prunedRoot)
-	}
-	if !strings.Contains(prunedRoot, "// newCmdGoogleImporter") || !strings.Contains(prunedRoot, "// newGoogleProvider") {
-		t.Fatalf("removed provider registrations were not commented:\n%s", prunedRoot)
-	}
-
-	if got := readFile(t, filepath.Join(src, "cmd", "root.go")); got != rootCode {
-		t.Fatalf("source root.go was mutated:\n%s", got)
-	}
-	assertExists(t, filepath.Join(src, "cmd", "provider_cmd_google.go"))
-
-	if err := cleanup(); err != nil {
-		t.Fatalf("cleanup() error = %v", err)
-	}
-	if got := readFile(t, filepath.Join(workspace, "cmd", "root.go")); got != rootCode {
-		t.Fatalf("workspace root.go after cleanup = %q, want original", got)
-	}
-	assertExists(t, filepath.Join(workspace, "cmd", "provider_cmd_google.go"))
-	assertNotExists(t, filepath.Join(workspace, "cmd", "tmp"))
-}
-
 func providerNames(providers []providerCommand) []string {
 	names := make([]string, 0, len(providers))
 	for _, provider := range providers {
@@ -176,27 +103,30 @@ func writeFile(t *testing.T, path string, content string) {
 	}
 }
 
-func readFile(t *testing.T, path string) string {
-	t.Helper()
-	content, err := os.ReadFile(path)
+func TestSelectedProfilesOnlyCompileRequestedCommands(t *testing.T) {
+	root := filepath.Join("..", "..")
+	dir := filepath.Join(root, "cmd")
+	providers, err := enumerateProviders(dir)
 	if err != nil {
-		t.Fatalf("ReadFile(%q) error = %v", path, err)
+		t.Fatal(err)
 	}
-	return string(content)
-}
-
-func assertExists(t *testing.T, path string) {
-	t.Helper()
-	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("Stat(%q) error = %v", path, err)
+	for _, provider := range providers {
+		tags, err := selection.Tags(root, []string{provider.Name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := build.Default
+		ctx.BuildTags = strings.Split(tags, ",")
+		for _, candidate := range providers {
+			got, err := ctx.MatchFile(dir, filePrefix+candidate.Name+fileSuffix)
+			if err != nil || got != (provider == candidate) {
+				t.Fatalf("selection %s, command %s: selected=%t err=%v", provider.Name, candidate.Name, got, err)
+			}
+		}
 	}
-}
-
-func assertNotExists(t *testing.T, path string) {
-	t.Helper()
-	if _, err := os.Stat(path); err == nil {
-		t.Fatalf("%q exists, want absent", path)
-	} else if !os.IsNotExist(err) {
-		t.Fatalf("Stat(%q) error = %v", path, err)
+	for _, keys := range [][]string{nil, {""}, {"missing"}, {"aws", "aws"}, {"../cmd"}, {"aws", "unknown"}} {
+		if _, err := selection.Tags(root, keys); err == nil {
+			t.Errorf("accepted invalid selection %q", keys)
+		}
 	}
 }

@@ -1,3 +1,5 @@
+//go:build !tfm_select || tfm_okta
+
 // SPDX-License-Identifier: Apache-2.0
 //
 //nolint:staticcheck // lint triage: legacy provider/API/security baseline is tracked in #175.
@@ -11,6 +13,10 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/spf13/cobra"
 )
+
+func init() {
+	registerProvider("okta", newCmdOktaImporter, newOktaProvider)
+}
 
 func newCmdOktaImporter(options ImportOptions) *cobra.Command {
 	cmd := &cobra.Command{

@@ -1,3 +1,5 @@
+//go:build !tfm_select || tfm_aws
+
 // SPDX-License-Identifier: Apache-2.0
 package cmd
 
@@ -9,6 +11,10 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/spf13/cobra"
 )
+
+func init() {
+	registerProvider("aws", newCmdAwsImporter, newAWSProvider)
+}
 
 func newCmdAwsImporter(options ImportOptions) *cobra.Command {
 	cmd := &cobra.Command{

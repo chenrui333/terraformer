@@ -1,3 +1,5 @@
+//go:build !tfm_select || tfm_pagerduty
+
 // SPDX-License-Identifier: Apache-2.0
 package cmd
 
@@ -7,6 +9,10 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/spf13/cobra"
 )
+
+func init() {
+	registerProvider("pagerduty", newCmdPagerDutyImporter, newPagerDutyProvider)
+}
 
 func newCmdPagerDutyImporter(options ImportOptions) *cobra.Command {
 	token := ""

@@ -1,3 +1,5 @@
+//go:build !tfm_select || tfm_newrelic
+
 // SPDX-License-Identifier: Apache-2.0
 package cmd
 
@@ -7,6 +9,10 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/spf13/cobra"
 )
+
+func init() {
+	registerProvider("newrelic", newCmdNewRelicImporter, newNewRelicProvider)
+}
 
 func newCmdNewRelicImporter(options ImportOptions) *cobra.Command {
 	apiKey := ""

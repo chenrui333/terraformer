@@ -1,3 +1,5 @@
+//go:build !tfm_select || tfm_auth0
+
 // SPDX-License-Identifier: Apache-2.0
 //
 //nolint:staticcheck // lint triage: legacy provider/API/security baseline is tracked in #175.
@@ -12,6 +14,10 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/spf13/cobra"
 )
+
+func init() {
+	registerProvider("auth0", newCmdAuth0Importer, newAuth0Provider)
+}
 
 func newCmdAuth0Importer(options ImportOptions) *cobra.Command {
 	cmd := &cobra.Command{

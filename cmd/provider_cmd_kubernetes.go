@@ -1,3 +1,5 @@
+//go:build !tfm_select || tfm_kubernetes
+
 // SPDX-License-Identifier: Apache-2.0
 package cmd
 
@@ -8,6 +10,10 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/spf13/cobra"
 )
+
+func init() {
+	registerProvider("kubernetes", newCmdKubernetesImporter, newKubernetesProvider)
+}
 
 func newCmdKubernetesImporter(options ImportOptions) *cobra.Command {
 	cmd := &cobra.Command{

@@ -1,3 +1,5 @@
+//go:build !tfm_select || tfm_octopusdeploy
+
 package cmd
 
 import (
@@ -6,6 +8,10 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/spf13/cobra"
 )
+
+func init() {
+	registerProvider("octopusdeploy", newCmdOctopusDeployImporter, newOctopusDeployProvider)
+}
 
 func newCmdOctopusDeployImporter(options ImportOptions) *cobra.Command {
 	var server, apiKey string

@@ -219,7 +219,8 @@ Both Terraformer and a Terraform provider plugin need to be installed.
 #### Terraformer
 
 **From releases**
-This installs all providers, set `PROVIDER` to one of `google`, `aws` or `kubernetes` if you only need one.
+For a smaller install, set `PROVIDER` to one provider such as `google`, `aws`
+or `kubernetes`. Use `all` for the full CLI.
 
 * Linux or macOS (`amd64` or `arm64`)
 ```
@@ -234,7 +235,9 @@ sudo mv "terraformer-${PROVIDER}-${OS}-${ARCH}" /usr/local/bin/terraformer
 1.  Run `git clone <terraformer repo> && cd terraformer/`
 2.  Run `go mod download`
 3.  Run `go build -v` for all providers OR build with one provider
-`go run build/main.go {google,aws,azure,kubernetes,etc}`
+`go run build/main.go aws` (writes `terraformer-aws`). For a custom subset,
+`go run build/main.go aws,google` writes `terraformer-aws-google`. Both
+builders select commands at compile time and leave the checkout unchanged.
 
 #### Terraform Providers
 

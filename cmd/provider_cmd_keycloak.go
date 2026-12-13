@@ -1,3 +1,5 @@
+//go:build !tfm_select || tfm_keycloak
+
 // SPDX-License-Identifier: Apache-2.0
 
 package cmd
@@ -22,6 +24,10 @@ const (
 	defaultKeycloakTLSInsecureSkipVerify = false
 	defaultRedHatSSO                     = false
 )
+
+func init() {
+	registerProvider("keycloak", newCmdKeycloakImporter, newKeycloakProvider)
+}
 
 func newCmdKeycloakImporter(options ImportOptions) *cobra.Command {
 	targets := []string{}

@@ -3,10 +3,36 @@
 package cmd
 
 import (
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 )
+
+func TestProviderInventory(t *testing.T) {
+	files, err := filepath.Glob("provider_cmd_*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered := make(map[string]bool)
+	for _, descriptor := range providers {
+		command := descriptor.command(ImportOptions{})
+		if command.Name() != descriptor.key {
+			t.Errorf("provider %s has command %s", descriptor.key, command.Name())
+		}
+		registered[descriptor.key] = true
+	}
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		key := strings.TrimSuffix(strings.TrimPrefix(file, "provider_cmd_"), ".go")
+		if !registered[key] {
+			t.Errorf("missing registration for %s", file)
+		}
+	}
+}
 
 func TestNewCmdRootHasVersionFlag(t *testing.T) {
 	cmd := NewCmdRoot()

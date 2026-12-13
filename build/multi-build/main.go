@@ -2,10 +2,7 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
-	"io"
-	"io/fs"
 	"log"
 	"os"
 	"os/exec"
@@ -13,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/chenrui333/terraformer/build/internal/selection"
 )
 
 const filePrefix = "provider_cmd_"
@@ -21,7 +20,6 @@ const packageCmdPath = "cmd"
 
 type providerCommand struct {
 	Name string
-	File string
 }
 
 type buildTarget struct {
@@ -137,27 +135,10 @@ func run(options buildOptions) (err error) {
 		return nil
 	}
 
-	var workspace string
-	if err := timed("setup temp source tree", func() error {
-		var setupErr error
-		workspace, setupErr = createSourceWorkspace(options.RepoRoot)
-		return setupErr
-	}); err != nil {
-		return err
-	}
-	defer func() {
-		cleanupErr := timed("cleanup temp source tree", func() error {
-			return os.RemoveAll(workspace)
-		})
-		if err == nil && cleanupErr != nil {
-			err = cleanupErr
-		}
-	}()
-
 	for _, target := range targets {
 		phase := fmt.Sprintf("provider build %s %s/%s", target.Provider.Name, target.GOOS, target.GOARCH)
 		if err := timed(phase, func() error {
-			return buildProviderBinary(workspace, providers, target, options.LDFlags)
+			return buildProviderBinary(options.RepoRoot, target, options.LDFlags)
 		}); err != nil {
 			return err
 		}
@@ -191,7 +172,7 @@ func enumerateProviders(cmdDir string) ([]providerCommand, error) {
 			continue
 		}
 		providerName := strings.TrimSuffix(strings.TrimPrefix(name, filePrefix), fileSuffix)
-		providers = append(providers, providerCommand{Name: providerName, File: name})
+		providers = append(providers, providerCommand{Name: providerName})
 	}
 	if len(providers) == 0 {
 		return nil, fmt.Errorf("no provider command files found in %s", cmdDir)
@@ -274,203 +255,21 @@ func newBuildTarget(provider providerCommand, osName string, arch string, output
 	}, nil
 }
 
-func createSourceWorkspace(repoRoot string) (string, error) {
-	workspace, err := os.MkdirTemp("", "terraformer-provider-build-*")
-	if err != nil {
-		return "", fmt.Errorf("create temp source tree: %w", err)
-	}
-	if err := copySourceTree(repoRoot, workspace); err != nil {
-		_ = os.RemoveAll(workspace)
-		return "", err
-	}
-	return workspace, nil
-}
-
-func copySourceTree(srcRoot string, dstRoot string) error {
-	return filepath.WalkDir(srcRoot, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-
-		rel, err := filepath.Rel(srcRoot, path)
-		if err != nil {
-			return err
-		}
-		if rel == "." {
-			return nil
-		}
-
-		if d.IsDir() && skipSourceDir(rel) {
-			return filepath.SkipDir
-		}
-
-		dst := filepath.Join(dstRoot, rel)
-		info, err := d.Info()
-		if err != nil {
-			return fmt.Errorf("stat %s: %w", path, err)
-		}
-
-		switch {
-		case d.IsDir():
-			return os.MkdirAll(dst, info.Mode().Perm())
-		case info.Mode().Type() == 0:
-			return copyFile(path, dst, info.Mode().Perm())
-		case info.Mode()&os.ModeSymlink != 0:
-			target, err := os.Readlink(path)
-			if err != nil {
-				return fmt.Errorf("read symlink %s: %w", path, err)
-			}
-			if err := os.MkdirAll(filepath.Dir(dst), os.ModePerm); err != nil {
-				return err
-			}
-			return os.Symlink(target, dst)
-		default:
-			return nil
-		}
-	})
-}
-
-func skipSourceDir(rel string) bool {
-	switch rel {
-	case ".git", ".goreleaser-extra", "dist", filepath.Join(packageCmdPath, "tmp"):
-		return true
-	default:
-		return false
-	}
-}
-
-func copyFile(src string, dst string, mode fs.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(dst), os.ModePerm); err != nil {
-		return err
-	}
-
-	in, err := os.Open(src)
-	if err != nil {
-		return fmt.Errorf("open %s: %w", src, err)
-	}
-	defer in.Close()
-
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
-	if err != nil {
-		return fmt.Errorf("create %s: %w", dst, err)
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close()
-		return fmt.Errorf("copy %s to %s: %w", src, dst, err)
-	}
-	if err := out.Close(); err != nil {
-		return fmt.Errorf("close %s: %w", dst, err)
-	}
-	return nil
-}
-
-func buildProviderBinary(workspace string, providers []providerCommand, target buildTarget, ldflags string) (err error) {
-	cleanup, err := prepareProviderWorkspace(workspace, target.Provider, providers)
+func buildProviderBinary(root string, target buildTarget, ldflags string) error {
+	tags, err := selection.Tags(root, []string{target.Provider.Name})
 	if err != nil {
 		return err
 	}
-	defer func() {
-		cleanupErr := cleanup()
-		if err == nil && cleanupErr != nil {
-			err = cleanupErr
-		}
-	}()
-
-	log.Println("Build terraformer with "+target.Provider.Name+" provider...", "GOOS=", target.GOOS, " for GOARCH=", target.GOARCH)
-	args := []string{"build", "-v", "-o", target.OutputPath}
+	args := []string{"build", "-tags", tags, "-o", target.OutputPath}
 	if ldflags != "" {
 		args = append(args, "-ldflags", ldflags)
 	}
 	cmd := exec.Command("go", args...)
-	cmd.Dir = workspace
-	cmd.Env = os.Environ()
-	cmd.Env = append(cmd.Env, "GOOS="+target.GOOS, "GOARCH="+target.GOARCH)
-	var outb, errb bytes.Buffer
-	cmd.Stdout = &outb
-	cmd.Stderr = &errb
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "GOOS="+target.GOOS, "GOARCH="+target.GOARCH)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("build %s: %w: %s", target.BinaryName, err, errb.String())
+		return fmt.Errorf("build %s: %w", target.BinaryName, err)
 	}
-	fmt.Print(outb.String())
 	return nil
-}
-
-func prepareProviderWorkspace(workspace string, selected providerCommand, providers []providerCommand) (func() error, error) {
-	cmdDir := filepath.Join(workspace, packageCmdPath)
-	selectedPath := filepath.Join(cmdDir, selected.File)
-	if _, err := os.Stat(selectedPath); err != nil {
-		return nil, fmt.Errorf("selected provider command %s is missing at %s: %w", selected.Name, selectedPath, err)
-	}
-
-	tmpDir := filepath.Join(cmdDir, "tmp")
-	if err := os.MkdirAll(tmpDir, os.ModePerm); err != nil {
-		return nil, fmt.Errorf("create provider temp dir: %w", err)
-	}
-
-	movedProviders := make([]providerCommand, 0, len(providers)-1)
-	for _, provider := range providers {
-		if provider.Name == selected.Name {
-			continue
-		}
-		src := filepath.Join(cmdDir, provider.File)
-		dst := filepath.Join(tmpDir, provider.File)
-		if err := os.Rename(src, dst); err != nil {
-			return nil, fmt.Errorf("move provider command %s out of build package: %w", provider.File, err)
-		}
-		movedProviders = append(movedProviders, provider)
-	}
-
-	rootPath := filepath.Join(cmdDir, "root.go")
-	rootCode, err := os.ReadFile(rootPath)
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", rootPath, err)
-	}
-	rootMode := fs.FileMode(0o644)
-	if info, err := os.Stat(rootPath); err == nil {
-		rootMode = info.Mode().Perm()
-	}
-
-	newRootCode := pruneRootProviderRegistrations(string(rootCode), movedProviders)
-	if err := os.WriteFile(rootPath, []byte(newRootCode), rootMode); err != nil {
-		return nil, fmt.Errorf("write pruned root.go: %w", err)
-	}
-
-	cleanup := func() error {
-		var errs []string
-		if err := os.WriteFile(rootPath, rootCode, rootMode); err != nil {
-			errs = append(errs, err.Error())
-		}
-		for _, provider := range movedProviders {
-			src := filepath.Join(tmpDir, provider.File)
-			dst := filepath.Join(cmdDir, provider.File)
-			if err := os.Rename(src, dst); err != nil {
-				errs = append(errs, err.Error())
-			}
-		}
-		if err := os.Remove(tmpDir); err != nil && !os.IsNotExist(err) {
-			errs = append(errs, err.Error())
-		}
-		if len(errs) > 0 {
-			return fmt.Errorf("cleanup provider workspace: %s", strings.Join(errs, "; "))
-		}
-		return nil
-	}
-
-	return cleanup, nil
-}
-
-func pruneRootProviderRegistrations(rootCode string, removedProviders []providerCommand) string {
-	lines := strings.Split(rootCode, "\n")
-	newRootCodeLines := make([]string, len(lines))
-	for i, line := range lines {
-		lowerLine := strings.ToLower(line)
-		for _, provider := range removedProviders {
-			if strings.Contains(lowerLine, "newcmd"+provider.Name+"importer") || strings.Contains(lowerLine, "new"+provider.Name+"provider") {
-				line = "// " + line
-				break
-			}
-		}
-		newRootCodeLines[i] = line
-	}
-	return strings.Join(newRootCodeLines, "\n")
 }

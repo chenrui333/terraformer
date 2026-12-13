@@ -1,3 +1,5 @@
+//go:build !tfm_select || tfm_rabbitmq
+
 // SPDX-License-Identifier: Apache-2.0
 
 package cmd
@@ -14,6 +16,10 @@ import (
 const (
 	defaultRabbitMQEndpoint = "http://localhost:15672"
 )
+
+func init() {
+	registerProvider("rabbitmq", newCmdRabbitMQImporter, newRabbitMQProvider)
+}
 
 func newCmdRabbitMQImporter(options ImportOptions) *cobra.Command {
 	cmd := &cobra.Command{
