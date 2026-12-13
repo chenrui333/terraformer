@@ -4,7 +4,6 @@ package cmd
 
 import (
 	"log"
-	"reflect"
 	"strings"
 
 	panos_terraforming "github.com/chenrui333/terraformer/providers/panos"
@@ -19,26 +18,18 @@ func newCmdPanosImporter(options ImportOptions) *cobra.Command {
 		Short: "Import current state to Terraform configuration from a PAN-OS",
 		Long:  "Import current state to Terraform configuration from a PAN-OS",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			var t interface{}
-
+			var client interface{}
+			var err error
 			if len(vsys) == 0 {
-				var err error
-
-				vsys, t, err = panos_terraforming.GetVsysList()
-				if err != nil {
-					return err
-				}
+				vsys, client, err = panos_terraforming.GetVsysList()
 			} else {
-				c, err := panos_terraforming.Initialize()
-				if err != nil {
-					return err
-				}
-
-				t = reflect.TypeOf(c)
+				client, err = panos_terraforming.Initialize()
+			}
+			if err != nil {
+				return err
 			}
 
-			resources := panos_terraforming.FilterCallableResources(t, options.Resources)
-			options.Resources = resources
+			options.Resources = panos_terraforming.FilterCallableResources(client, options.Resources)
 
 			originalPathPattern := options.PathPattern
 			for _, v := range vsys {

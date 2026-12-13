@@ -4,6 +4,7 @@ package panos
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -14,6 +15,14 @@ import (
 )
 
 func Initialize() (interface{}, error) {
+	// The CLI connects to the device before it calls PanosProvider.Init.
+	if err := checkProviderVersion(); err != nil {
+		return nil, err
+	}
+	return connect()
+}
+
+func connect() (interface{}, error) {
 	return pango.Connect(pango.Client{
 		CheckEnvironment: true,
 	})
@@ -27,35 +36,45 @@ func GetVsysList() ([]string, interface{}, error) {
 
 	switch c := client.(type) {
 	case *pango.Panorama:
-		return []string{"shared"}, pango.Panorama{}, nil
+		return []string{"shared"}, c, nil
 	case *pango.Firewall:
 		var vsysList []string
 		vsysList, err = c.Vsys.GetList()
-		return vsysList, pango.Firewall{}, err
+		return vsysList, c, err
 	}
 
 	return []string{}, nil, fmt.Errorf("client type not supported")
 }
 
-func FilterCallableResources(t interface{}, resources []string) []string {
-	var filteredResources []string
-
-	switch t.(type) {
-	case pango.Panorama:
-		for _, r := range resources {
-			if strings.HasPrefix(r, "panorama_") {
-				filteredResources = append(filteredResources, r)
-			}
-		}
-	case pango.Firewall:
-		for _, r := range resources {
-			if strings.HasPrefix(r, "firewall_") {
-				filteredResources = append(filteredResources, r)
-			}
-		}
+func FilterCallableResources(client interface{}, resources []string) []string {
+	var prefix string
+	switch client.(type) {
+	case *pango.Panorama:
+		prefix = "panorama_"
+	case *pango.Firewall:
+		prefix = "firewall_"
+	default:
+		return nil
 	}
 
-	return filteredResources
+	// Import expands "*" across both device types, so resolve it here instead.
+	var selected []string
+	if slices.Contains(resources, "*") {
+		for name := range (&PanosProvider{}).GetSupportedService() {
+			if strings.HasPrefix(name, prefix) {
+				selected = append(selected, name)
+			}
+		}
+		slices.Sort(selected)
+		return selected
+	}
+
+	for _, name := range resources {
+		if strings.HasPrefix(name, prefix) {
+			selected = append(selected, name)
+		}
+	}
+	return selected
 }
 
 func normalizeResourceName(s string) string {

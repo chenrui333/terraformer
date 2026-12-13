@@ -1,13 +1,35 @@
 ### Use with PAN-OS
 
-Example:
+Terraformer requires the **PaloAltoNetworks/panos v1 plugin** (`>= 1.8.3, < 2.0.0`).
+In a clean working directory, save the following as `versions.tf`, run
+`terraform init`, then run Terraformer from the same directory. Keep this
+directory separate from any existing v2 configuration and state.
+
+```hcl
+terraform {
+  required_providers {
+    panos = {
+      source  = "PaloAltoNetworks/panos"
+      version = ">= 1.8.3, < 2.0.0"
+    }
+  }
+}
+```
+
+The v2 provider cannot refresh v1 resources. For example, v1
+`panos_address_object` uses `vsys:name` on a firewall or `device_group:name`
+on Panorama. V2 uses `panos_address` with a location and a base64-encoded JSON
+import ID. There is no automatic state upgrade. To move to v2, back up your
+state and follow the [upstream migration guide](https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/docs/guides/migration-guide.md).
+
+Example (omit `--vsys` to discover all virtual systems):
 
 ```
  export PANOS_HOSTNAME=192.168.1.1
  export PANOS_USERNAME=[PANOS_USERNAME]
  export PANOS_PASSWORD=[PANOS_PASSWORD]
 
- terraformer import panos --resources=firewall_device_config,firewall_networking,firewall_objects,firewall_policy
+ terraformer import panos --vsys=vsys1 --resources=firewall_device_config,firewall_networking,firewall_objects,firewall_policy
 ```
 The list of usable environment variables is the same as the [pango go-client](https://github.com/PaloAltoNetworks/pango):
 *  `PANOS_HOSTNAME`
@@ -24,7 +46,13 @@ The list of usable environment variables is the same as the [pango go-client](ht
 
 Unsupported PAN-OS resources are tracked in [providers/panos/unsupported_resources.json](../providers/panos/unsupported_resources.json). BGP auth profile resources are not imported because PAN-OS returns `"(incorrect)"` instead of the real auth secret.
 
-Here is the list of resources which are currently supported:
+Use `--resources='*'` to select all groups for the connected device: `firewall_*`
+for a firewall or `panorama_*` for Panorama. You can omit unwanted groups with
+`--excludes`.
+
+The following are Terraformer resource groups and the v1 resource types they
+discover. Terraformer seeds state for provider reads; not every listed type
+supports a standalone `terraform import` command.
 
 *   `firewall_device_config`
     * `panos_email_server_profile`
@@ -61,7 +89,7 @@ Here is the list of resources which are currently supported:
     * `panos_loopback_interface`
     * `panos_management_profile`
     * `panos_monitor_profile`
-    * `panos_redistribution_profile`
+    * `panos_redistribution_profile_ipv4`
     * `panos_static_route_ipv4`
     * `panos_tunnel_interface`
     * `panos_virtual_router`
@@ -130,7 +158,7 @@ Here is the list of resources which are currently supported:
     * `panos_panorama_loopback_interface`
     * `panos_panorama_management_profile`
     * `panos_panorama_monitor_profile`
-    * `panos_panorama_redistribution_profile`
+    * `panos_panorama_redistribution_profile_ipv4`
     * `panos_panorama_static_route_ipv4`
     * `panos_panorama_tunnel_interface`
     * `panos_panorama_virtual_router`
