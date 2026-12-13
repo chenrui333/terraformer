@@ -97,17 +97,17 @@ func TestResultInfoHasMorePagesUsesTotalCountFallback(t *testing.T) {
 	}{
 		{
 			name: "more pages from total count",
-			info: ResultInfo{Page: 1, PerPage: 100, Total: 101},
+			info: ResultInfo{Page: 1, PerPage: 100, Total: new(101)},
 			want: true,
 		},
 		{
 			name: "last page from total count",
-			info: ResultInfo{Page: 2, PerPage: 100, Total: 101},
+			info: ResultInfo{Page: 2, PerPage: 100, Total: new(101)},
 			want: false,
 		},
 		{
 			name: "total pages wins",
-			info: ResultInfo{Page: 1, PerPage: 100, TotalPages: 1, Total: 101},
+			info: ResultInfo{Page: 1, PerPage: 100, TotalPages: 1, Total: new(101)},
 			want: false,
 		},
 	} {
@@ -128,8 +128,10 @@ func TestAutoPaginationRejectsStalledPages(t *testing.T) {
 		{"same page", []ResultInfo{{Page: 1, TotalPages: 3}, {Page: 1, TotalPages: 3}}, "requested page 2, got 1"},
 		{"missing page number", []ResultInfo{{TotalPages: 2}}, "incomplete"},
 		{"lost continuation", []ResultInfo{{Page: 1, TotalPages: 3}, {}}, "incomplete"},
-		{"missing last item", []ResultInfo{{Page: 1, PerPage: 1, Total: 2}, {Page: 2, Total: 3}}, "incomplete"},
-		{"wrong page count", []ResultInfo{{Page: 1, Count: 2}}, "incomplete"},
+		{"changed total", []ResultInfo{{Page: 1, PerPage: 1, Total: new(2)}, {Page: 2, Total: new(3)}}, "incomplete"},
+		{"wrong page count", []ResultInfo{{Page: 1, Count: new(2)}}, "incomplete"},
+		{"zero page count", []ResultInfo{{Page: 1, Count: new(0)}}, "incomplete"},
+		{"zero total", []ResultInfo{{Page: 1, Total: new(0)}}, "incomplete"},
 		{"same cursor", []ResultInfo{{Cursor: "a"}, {Cursor: "a"}}, "repeated cursor"},
 		{"cursor cycle", []ResultInfo{{Cursor: "a"}, {Cursors: ResultInfoCursors{After: "b"}}, {Cursor: "a"}}, "repeated cursor"},
 	} {
@@ -164,6 +166,50 @@ func TestAutoPaginationRejectsStalledPages(t *testing.T) {
 	}
 }
 
+func TestListDNSRecordsMissingLateCursorMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		total *int
+		ok    bool
+	}{
+		{"unknown inventory size", nil, false},
+		{"known truncation", new(4), false},
+		{"all items accounted for", new(3), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			api := newTestAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				cursors := [...]string{"", "first", "second"}
+				if calls > len(cursors) || r.URL.Query().Get("cursor") != cursors[calls-1] {
+					t.Errorf("unexpected request %d: %s", calls, r.URL)
+					http.Error(w, "unexpected cursor", http.StatusBadRequest)
+					return
+				}
+				switch calls {
+				case 1:
+					writeTestResponse(t, w, []DNSRecord{{ID: "one"}}, ResultInfo{Cursor: "first", Total: tc.total, PerPage: 1})
+				case 2:
+					writeTestResponse(t, w, []DNSRecord{{ID: "two"}}, ResultInfo{Cursor: "second"})
+				case 3:
+					writeTestResponse(t, w, []DNSRecord{{ID: "three"}}, nil)
+				}
+			}))
+			records, _, err := api.ListDNSRecords(t.Context(), ZoneIdentifier("z1"), ListDNSRecordsParams{})
+			if calls != 3 {
+				t.Fatalf("requests = %d, want 3", calls)
+			}
+			if tc.ok {
+				if err != nil || len(records) != 3 || records[2].ID != "three" {
+					t.Fatalf("expected complete inventory, got %v, %v", records, err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "incomplete") || len(records) != 0 {
+				t.Fatalf("expected incomplete inventory error and no records, got %v, %v", records, err)
+			}
+		})
+	}
+}
+
 func TestListDNSRecordsKeepsFiltersAcrossCursors(t *testing.T) {
 	var queries []string
 	api := newTestAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -172,7 +218,7 @@ func TestListDNSRecordsKeepsFiltersAcrossCursors(t *testing.T) {
 		case 1:
 			writeTestResponse(t, w, []DNSRecord{{ID: "first"}}, ResultInfo{Cursors: ResultInfoCursors{After: "next"}})
 		case 2:
-			writeTestResponse(t, w, []DNSRecord{{ID: "last"}}, nil)
+			writeTestResponse(t, w, []DNSRecord{{ID: "last"}}, ResultInfo{Count: new(1)})
 		default:
 			http.Error(w, "unexpected page", http.StatusBadRequest)
 		}

@@ -123,7 +123,7 @@ func TestDNSDiscoveryRejectsIncompleteResults(t *testing.T) {
 		}
 	}
 
-	resources, err := discoverDNS(t, zones, dnsResponse{"/zones/z1/dns_records?page=1&per_page=100", 200, `{"success":true,"result":[]}`})
+	resources, err := discoverDNS(t, zones, dnsResponse{"/zones/z1/dns_records?page=1&per_page=100", 200, `{"success":true,"result":[],"result_info":{"count":0,"total_count":0}}`})
 	if err != nil || len(resources) != 1 || resources[0].InstanceState.ID != "z1" {
 		t.Fatalf("empty record list: got %d resources, error %v; want zone only", len(resources), err)
 	}

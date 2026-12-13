@@ -99,7 +99,7 @@ func (g *DNSGenerator) loadDNS(ctx context.Context, api *cf.API) error {
 				return fmt.Errorf("missing DNS record ID for Cloudflare zone %s", zone.ID)
 			}
 			if _, seen := seenRecords[record.ID]; seen {
-				return fmt.Errorf("duplicate DNS record ID for Cloudflare zone %s", zone.ID)
+				return fmt.Errorf("duplicate DNS record ID %s for Cloudflare zone %s", record.ID, zone.ID)
 			}
 			seenRecords[record.ID] = struct{}{}
 			resources = append(resources, dnsRecordResource(zone, record))
