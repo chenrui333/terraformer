@@ -26,8 +26,8 @@ func (g VPNGatewayGenerator) createVPNGatewayResources(vpngwID, vpngwName string
 	return resources
 }
 
+// InitResources discovers VPN gateways without their connections.
 // Connections require preshared_key, which the provider can return in cleartext.
-// Only discover the gateways, never the credential-bearing child resources.
 func (g *VPNGatewayGenerator) InitResources() error {
 	region := g.Args["region"].(string)
 	apiKey := os.Getenv("IC_API_KEY")

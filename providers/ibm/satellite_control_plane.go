@@ -5,6 +5,7 @@ package ibm
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	bluemix "github.com/IBM-Cloud/bluemix-go"
@@ -165,6 +166,7 @@ func (g *SatelliteControlPlaneGenerator) addControlPlaneHosts(location string, h
 		for key, value := range host.Labels {
 			labels = append(labels, key+"="+value)
 		}
+		slices.Sort(labels)
 		g.Resources = append(g.Resources, g.loadAssignHostControlPlane(location, *host.ID, labels, dependsOn))
 	}
 }

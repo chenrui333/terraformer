@@ -17,6 +17,10 @@ it is not a global account filter. Satellite data-plane discovery requires a
 VPC name. Avoid importing its resources again through individual VPC selectors.
 Set `IBM_CD_TOOLCHAIN_TARGET` to a toolchain GUID to narrow toolchain discovery.
 
+Cloudant and the `ibm_database_*` selectors include only instances in the
+selected region whose Resource Controller state is `active`. Disabled
+(`inactive`), provisioning and pending-reclamation instances are excluded.
+
 #### Changes for existing imports
 
 Regenerate plans from current inventory. Compare addresses and import IDs

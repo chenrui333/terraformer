@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/IBM-Cloud/bluemix-go/models"
@@ -107,14 +108,30 @@ func TestCOSBucketPages(t *testing.T) {
 	}
 }
 
-func TestDatabasePlanSelection(t *testing.T) {
+func databaseInstances() []models.ServiceInstanceV2 {
 	instance := func(id, region, state string) models.ServiceInstanceV2 {
 		return models.ServiceInstanceV2{ResourcePlanID: "plan-id", ServiceInstance: models.ServiceInstance{
 			MetadataType: &models.MetadataType{ID: "crn:" + id, Guid: id}, Name: "shared", RegionID: region, State: state,
 		}}
 	}
-	instances := []models.ServiceInstanceV2{instance("a", "eu-de", "active"), instance("b", "eu-de", "active"),
-		instance("c", "eu-de", "pending_reclamation"), instance("d", "us-south", "active")}
+	return []models.ServiceInstanceV2{
+		instance("a", "eu-de", "active"), instance("b", "eu-de", "active"),
+		instance("c", "eu-de", "pending_reclamation"), instance("d", "us-south", "active"),
+		instance("e", "eu-de", "inactive"), instance("f", "eu-de", "provisioning"),
+	}
+}
+
+func TestCloudantActiveInstances(t *testing.T) {
+	var g CloudantGenerator
+	g.addCloudantInstances(databaseInstances(), "eu-de")
+	if len(g.Resources) != 2 || g.Resources[0].InstanceState.ID != "crn:a" || g.Resources[1].InstanceState.ID != "crn:b" ||
+		g.Resources[0].ResourceName == g.Resources[1].ResourceName {
+		t.Fatalf("want distinct active instances in eu-de, got %+v", g.Resources)
+	}
+}
+
+func TestDatabasePlanSelection(t *testing.T) {
+	instances := databaseInstances()
 	var g DatabaseElasticSearchGenerator
 	calls := 0
 	err := g.addDatabases(instances, "eu-de", func(id string) (string, error) {
@@ -143,10 +160,18 @@ func TestSatelliteUnassignedHosts(t *testing.T) {
 	g.addControlPlaneHosts("location", []sat.MultishiftQueueNode{
 		{ID: core.StringPtr("unassigned")},
 		{ID: core.StringPtr("worker"), Assignment: &sat.Assignment{ClusterName: core.StringPtr("worker")}},
-		{ID: core.StringPtr("host"), Assignment: &sat.Assignment{ClusterName: core.StringPtr("infrastructure")}},
+		{
+			ID:         core.StringPtr("host"),
+			Assignment: &sat.Assignment{ClusterName: core.StringPtr("infrastructure")},
+			Labels:     map[string]string{"zone": "east", "arch": "x86", "rack": "2"},
+		},
 	}, nil)
 	if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != "location/host" {
 		t.Fatalf("unexpected host inventory: %+v", g.Resources)
+	}
+	labels, ok := g.Resources[0].AdditionalFields["labels"].([]string)
+	if !ok || !slices.Equal(labels, []string{"arch=x86", "rack=2", "zone=east"}) {
+		t.Fatalf("expected stable host labels, got %v", labels)
 	}
 }
 

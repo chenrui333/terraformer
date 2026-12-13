@@ -46,8 +46,14 @@ func TestSatelliteDataPlaneVPC(t *testing.T) {
 func TestRetiredIBMSelectors(t *testing.T) {
 	var p IBMProvider
 	for _, name := range []string{"ibm_certificate_manager", "ibm_function", "ibm_cloud_logdna", "ibm_cloud_atracker", "ibm_is_vpc_route"} {
-		if err := p.InitService(name, false); err == nil {
-			t.Errorf("retired selector %s still accepted", name)
+		err := p.InitService(name, false)
+		if err == nil || err.Error() != "IBM: "+name+" not supported service" {
+			t.Errorf("InitService(%q) = %v, want unsupported service error", name, err)
+		}
+	}
+	for _, name := range []string{"ibm_is_vpc_routing_table", "ibm_cloudant", "ibm_database_elasticsearch"} {
+		if err := p.InitService(name, false); err != nil {
+			t.Errorf("InitService(%q) = %v, want supported service", name, err)
 		}
 	}
 }
