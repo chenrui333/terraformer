@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,11 +78,11 @@ func TestSavedPlanRejectsRetiredInventoryUnderEditedService(t *testing.T) {
 }
 
 func TestSavedPlanRejectsStaleTypedFilters(t *testing.T) {
-	for _, tc := range []struct{ provider, selector, filter string }{
-		{"datadog", "integration_aws_account", "Type=datadog_integration_aws;Name=id;Value=old"},
-		{"aws", "wafv2_regional", "wafregional_web_acl=old"},
-		{"fastly", "service_v1", "service_v1=old"},
-		{"octopusdeploy", "projects", "octopusdeploy_feed=old"},
+	for _, tc := range []struct{ provider, selector, filter, want string }{
+		{"datadog", "integration_aws_account", "Type=datadog_integration_aws;Name=id;Value=old", "integration_aws_account"},
+		{"aws", "wafv2_regional", "wafregional_web_acl=old", `AWS shut down "waf_regional"`},
+		{"fastly", "service_v1", "service_v1=old", `obsolete Fastly resource "service_v1"`},
+		{"octopusdeploy", "projects", "octopusdeploy_feed=old", `Octopus Deploy provider no longer supports "octopusdeploy_feed"`},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			plan := ImportPlan{
@@ -89,10 +90,26 @@ func TestSavedPlanRejectsStaleTypedFilters(t *testing.T) {
 				Options:          ImportOptions{Resources: []string{tc.selector}, Filter: []string{tc.filter}},
 				ImportedResource: map[string][]terraformutils.Resource{tc.selector: nil},
 			}
-			if _, err := LoadPlanfile(writeReplayPlan(t, plan)); err == nil {
-				t.Fatal("accepted a retired resource filter")
+			_, err := LoadPlanfile(writeReplayPlan(t, plan))
+			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "regenerate") {
+				t.Fatalf("expected migration guidance mentioning %q, got %v", tc.want, err)
 			}
 		})
+	}
+}
+
+func TestSavedPlanFilterDiagnosticOmitsFilterContents(t *testing.T) {
+	plan := ImportPlan{
+		Provider: "aws", Version: version.Version,
+		Options: ImportOptions{Filter: []string{"instance=ok", "private-key='private-value"}},
+	}
+	_, err := LoadPlanfile(writeReplayPlan(t, plan))
+	cause, ok := errors.AsType[*terraformutils.FilterParseError](err)
+	if !ok || cause.Error() != "unbalanced single quote" || !strings.Contains(err.Error(), "filter at index 1") {
+		t.Fatalf("expected filter index and syntax error, got %v", err)
+	}
+	if strings.Contains(err.Error(), "private-") {
+		t.Fatal("filter diagnostic exposed input")
 	}
 }
 

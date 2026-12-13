@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -18,12 +19,12 @@ func TestReplayRequiresExplicitSavedSelection(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		selection []string
-		wantErr   bool
+		wantError string
 	}{
-		{"missing", nil, true},
-		{"empty", []string{}, true},
-		{"partial", []string{"dns"}, true},
-		{"expanded wildcard", []string{"settings", "dns"}, false},
+		{"missing", nil, "missing service selection"},
+		{"empty", []string{}, "missing service selection"},
+		{"partial", []string{"dns"}, `unselected service "settings"`},
+		{"expanded wildcard", []string{"settings", "dns"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out := t.TempDir()
@@ -41,10 +42,14 @@ func TestReplayRequiresExplicitSavedSelection(t *testing.T) {
 			root := newCmdRoot(run)
 			root.SetArgs([]string{"import", "plan", writeReplayPlan(t, plan)})
 			err := root.Execute()
-			if (err != nil) != tc.wantErr || run.report == nil || run.report.HasFailures() != tc.wantErr {
+			wantFailure := tc.wantError != ""
+			if (err != nil) != wantFailure || run.report == nil || run.report.HasFailures() != wantFailure {
 				t.Fatalf("replay error = %v, report = %+v", err, run.report)
 			}
-			if tc.wantErr {
+			if wantFailure {
+				if !strings.Contains(err.Error(), tc.wantError) {
+					t.Fatalf("expected %q, got %v", tc.wantError, err)
+				}
 				entries, err := os.ReadDir(out)
 				if err != nil || len(entries) != 0 || run.report.Summary().ResourcesImport != 0 {
 					t.Fatalf("partial replay published output: %v, %v", entries, err)

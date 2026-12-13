@@ -3,6 +3,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -53,13 +54,19 @@ func (plan *ImportPlan) checkSelectors() error {
 			}
 		}
 	}
-	filters, err := terraformutils.ParseFilters(plan.Options.Filter)
-	if err != nil {
-		return fmt.Errorf("invalid %s plan filter; regenerate the plan", plan.Provider)
-	}
-	for _, filter := range filters {
-		if err := resource(filter.ServiceName); err != nil {
-			return err
+	for i, raw := range plan.Options.Filter {
+		filters, err := terraformutils.ParseFilter(raw)
+		if err != nil {
+			// Even a redacted filter can include user-supplied keys.
+			if cause, ok := errors.AsType[*terraformutils.FilterParseError](err); ok {
+				return fmt.Errorf("invalid %s plan filter at index %d: %w; regenerate the plan", plan.Provider, i, cause)
+			}
+			return fmt.Errorf("invalid %s plan filter at index %d; regenerate the plan", plan.Provider, i)
+		}
+		for _, filter := range filters {
+			if err := resource(filter.ServiceName); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -68,7 +75,7 @@ func (plan *ImportPlan) checkSelectors() error {
 func checkOctopusService(name string) error {
 	switch strings.TrimPrefix(name, "octopusdeploy_") {
 	case "accounts", "certificates", "feeds", "account", "certificate", "feed":
-		return fmt.Errorf("the Octopus Deploy service %q was removed; regenerate the plan without it", name)
+		return fmt.Errorf("the Octopus Deploy provider no longer supports %q; regenerate the plan without it", name)
 	}
 	return nil
 }
