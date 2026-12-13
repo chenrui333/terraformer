@@ -47,6 +47,11 @@ jobs:
     timeout-minutes: 60
 
     steps:
+    - name: Reject incompatible snapshot options
+      if: inputs.native_smoke && (inputs.release_tag != '' || github.ref != 'refs/heads/main')
+      run: |
+        echo "::error::Native smoke tests require main and an empty release_tag. For tag recovery, disable native_smoke."
+        exit 1
     - name: Free runner disk space
       if: runner.os == 'Linux'
       run: |
