@@ -4,6 +4,7 @@ package terraformutils
 
 import (
 	"encoding/json"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -221,8 +222,22 @@ func TestContainsResource(t *testing.T) {
 	if ContainsResource(list, differentProvider) {
 		t.Error("should not treat different providers with the same resource type and import ID as duplicates")
 	}
-	if !ContainsResource(list, addressCollision) {
-		t.Error("should deduplicate resources with the same Terraform address")
+	if ContainsResource(list, addressCollision) {
+		t.Error("an address collision is not proof of remote identity")
+	}
+}
+
+func TestFilterCleanupOnlyIndexesSurvivors(t *testing.T) {
+	first := NewSimpleResource("shared", "excluded", "demo_item", "demo", nil)
+	second := NewSimpleResource("shared", "retained", "demo_item", "demo", nil)
+	second.InstanceState.Attributes["tag"] = "keep"
+	s := Service{
+		Resources: []Resource{first, second, second},
+		Filter:    []ResourceFilter{{FieldPath: "tag", AcceptableValues: []string{"keep"}}},
+	}
+	FilterCleanup(&s, false)
+	if len(s.Resources) != 1 || s.Resources[0].ResourceName != second.ResourceName {
+		t.Fatal("excluded row displaced the first matching object")
 	}
 }
 
@@ -246,7 +261,28 @@ func TestFilterCleanupDeduplicatesByStableResourceIdentity(t *testing.T) {
 	}
 }
 
-func TestFilterCleanupDeduplicatesTerraformAddressCollisions(t *testing.T) {
+func BenchmarkFilterCleanup(b *testing.B) {
+	for _, n := range []int{100, 400, 2000} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			rows := make([]Resource, n)
+			for i := range rows {
+				id := "id-" + strconv.Itoa(i)
+				rows[i] = NewSimpleResource(id, id, "demo_child", "demo", nil)
+			}
+			s := Service{Filter: []ResourceFilter{{ServiceName: "sibling", FieldPath: "id"}}}
+			b.ReportAllocs()
+			for b.Loop() {
+				s.Resources = rows
+				FilterCleanup(&s, true)
+				if len(s.Resources) != n {
+					b.Fatal("lost distinct objects")
+				}
+			}
+		})
+	}
+}
+
+func TestFilterCleanupPreservesDistinctIDsForCollisionValidation(t *testing.T) {
 	first := NewSimpleResource("first-id", "shared-name", "aws_vpc", "aws", nil)
 	second := NewSimpleResource("second-id", "shared-name", "aws_vpc", "aws", nil)
 	service := Service{
@@ -256,8 +292,8 @@ func TestFilterCleanupDeduplicatesTerraformAddressCollisions(t *testing.T) {
 
 	service.InitialCleanup()
 
-	if len(service.Resources) != 1 {
-		t.Fatalf("InitialCleanup() retained %d address-colliding resources, want 1", len(service.Resources))
+	if len(service.Resources) != 2 {
+		t.Fatal("distinct IDs must reach address validation, not be silently dropped")
 	}
 }
 
