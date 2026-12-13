@@ -51,13 +51,21 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
+        persist-credentials: false
         ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
-    - name: Install Go
+    - name: Reuse the native main preflight cache
+      if: hashFiles('.github/actions/setup-preflight-go/action.yml') != ''
+      uses: ./.github/actions/setup-preflight-go
+    - name: Install Go for recovery of older tags
+      if: hashFiles('.github/actions/setup-preflight-go/action.yml') == ''
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: go.mod
-        cache: true
-        cache-dependency-path: go.sum
+        cache: false
+    # The native preflight may restore a same-toolchain fallback, not just an
+    # exact key. Verify before any preflight package discovery or compilation.
+    - name: Verify restored module contents
+      run: go mod verify
     - name: Run provider dependency preflight
       env:
         GOFLAGS: -p=2
@@ -78,13 +86,21 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
+        persist-credentials: false
         ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
     - name: Install Go
+      id: go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: go.mod
-        cache: true
-        cache-dependency-path: go.sum
+        cache: false
+    - name: Restore Go modules
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.go.outputs.GOMODCACHE }}
+        key: full-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
+    - name: Verify restored module contents
+      run: go mod verify
     - name: Run blocking source package vulnerability scan
       run: ONLY_GOVULNCHECK=1 bash .github/scripts/provider-dependency-preflight.sh
 
@@ -97,6 +113,7 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
+        persist-credentials: false
         ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
     - name: Test release asset verification
       if: github.event_name == 'pull_request'
@@ -160,13 +177,30 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
+        persist-credentials: false
         ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
     - name: Install Go
+      id: go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: go.mod
-        cache: true
-        cache-dependency-path: go.sum
+        cache: false
+    - name: Restore Go modules
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.go.outputs.GOMODCACHE }}
+        key: full-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
+    - name: Verify restored module contents
+      run: go mod verify
+    # Only the non-publishing snapshot can consume a previous compilation.
+    # Build tag assets with fresh, runner-local objects shared within a target.
+    - name: Reuse the Linux full-suite cache for a snapshot
+      if: github.event_name == 'workflow_dispatch' && inputs.release_tag == '' && matrix.goos == 'linux' && matrix.goarch == 'amd64'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.go.outputs.GOCACHE }}
+        key: full-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
+        restore-keys: full-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
     - name: Build target binaries
       env:
         RELEASE_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && inputs.release_tag || github.ref_name }}
@@ -212,6 +246,9 @@ jobs:
 
   snapshot:
     name: Snapshot Release
+    permissions:
+      contents: read
+      actions: read
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     needs:
     - provider-preflight
@@ -230,9 +267,10 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
+        persist-credentials: false
         ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
     # Recovery can target a tag predating the workflow's artifact format.
-    # Only the verifier comes from the workflow; provider names come from the tag.
+    # Use workflow scripts with the tag's provider inventory.
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
       with:
@@ -257,25 +295,22 @@ jobs:
       env:
         VERIFIER_ROOT: ${{ inputs.release_tag != '' && '.goreleaser-extra/workflow' || '.' }}
         RELEASE_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && inputs.release_tag || github.ref_name }}
-    - name: Compare binary sizes with the latest release
+    - name: Compare installed bytes and compressed artifact transfer
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
+        VERIFIER_ROOT: ${{ inputs.release_tag != '' && '.goreleaser-extra/workflow' || '.' }}
       run: |
-        cd .goreleaser-extra/release-assets
-        wc -c terraformer-* | awk '$2 != "total" {print $2 "\t" $1}' > ../sizes.tsv
-        if gh release view --json assets,tagName > "$RUNNER_TEMP/latest.json"; then
-          jq -r '.assets[] | [.name,.size] | @tsv' "$RUNNER_TEMP/latest.json" > "$RUNNER_TEMP/latest.tsv"
-          {
-            printf '### Binary growth vs %s (>2%% and >1 MiB)\n\n' "$(jq -r .tagName "$RUNNER_TEMP/latest.json")"
-            awk 'NR==FNR {old[$1]=$2; next}
-              old[$1] > 0 && $2-old[$1] > 1048576 && $2 > old[$1]*1.02 {
-                printf "- `%s`: +%d bytes (+%.1f%%)\n", $1, $2-old[$1], ($2/old[$1]-1)*100
-              }' "$RUNNER_TEMP/latest.tsv" ../sizes.tsv
-          } >> "$GITHUB_STEP_SUMMARY"
-        else
+        if ! gh release view --json assets,tagName > "$RUNNER_TEMP/latest.json"; then
+          rm -f "$RUNNER_TEMP/latest.json"
           echo "::warning::Latest release comparison unavailable; see size artifact"
         fi
+        if ! gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+          --jq '.artifacts[] | [.name,.size_in_bytes] | @tsv' > "$RUNNER_TEMP/transfer.tsv"; then
+          : > "$RUNNER_TEMP/transfer.tsv"
+          echo "::warning::Compressed artifact sizes unavailable"
+        fi
+        bash "$VERIFIER_ROOT/.github/scripts/release-sizes.sh"
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: release-binary-sizes
@@ -300,9 +335,10 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
+        persist-credentials: false
         ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
     # Recovery can target a tag predating the workflow's artifact format.
-    # Only the verifier comes from the workflow; provider names come from the tag.
+    # Use workflow scripts with the tag's provider inventory.
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
       with:

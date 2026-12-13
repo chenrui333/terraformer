@@ -2,6 +2,7 @@
 set -euo pipefail
 
 verifier="$PWD/.github/scripts/release-prebuilt-assets.sh"
+sizes="$PWD/.github/scripts/release-sizes.sh"
 fixture="$(mktemp -d)"
 trap 'rm -rf "$fixture"' EXIT
 cd "$fixture"
@@ -39,6 +40,31 @@ done
 bash "$verifier" > log
 (cd "$ASSET_DIR" && hashes -c terraformer_1.2.3_checksums.txt)
 [[ "$(wc -l < assets/terraformer_1.2.3_checksums.txt)" -eq 16 ]]
+
+# A missing or duplicate archive must not make the compression gain look
+# larger. Raw sizes remain usable even when either GitHub lookup fails.
+(
+  export RUNNER_TEMP="$fixture" GITHUB_STEP_SUMMARY="$fixture/summary"
+  mkdir -p .goreleaser-extra/release-assets
+  cd .goreleaser-extra/release-assets
+  for binary in terraformer-{a-b,all}-linux-amd64 terraformer-a-b-windows-arm64.exe; do
+    dd if=/dev/zero of="$binary" bs=1048576 count=2 2>/dev/null
+  done
+  cd ../..
+  printf '%s\n' '{"tagName":"v1.0.0","assets":[{"name":"terraformer-all-linux-amd64","size":500000}]}' > latest.json
+  printf '%s\t524288\n' {all,provider}-binaries-linux-amd64 provider-binaries-windows-arm64 unrelated > transfer.tsv
+  bash "$sizes"
+  grep -Fq '| Total | 3 | 6.00 | 1.50 | 75.0% |' summary
+  grep -Fq '| windows-arm64 | 1 | 2.00 | 0.50 | 75.0% |' summary
+  grep -Fq 'terraformer-all-linux-amd64`: +1597152 bytes' summary
+  rm latest.json
+  printf '%s\t524288\n' all-binaries-linux-amd64 {provider,provider}-binaries-windows-arm64 > transfer.tsv
+  bash "$sizes"
+  grep -Fq '| linux-amd64 | 2 | 4.00 | n/a | n/a |' summary
+  grep -Fq '| windows-arm64 | 1 | 2.00 | n/a | n/a |' summary
+  grep -Fq '| Total | 3 | 6.00 | n/a | n/a |' summary
+  grep -Fxq $'terraformer-a-b-windows-arm64.exe\t2097152' .goreleaser-extra/sizes.tsv
+)
 
 assert_rejected() {
   if bash "$verifier" > log 2>&1; then

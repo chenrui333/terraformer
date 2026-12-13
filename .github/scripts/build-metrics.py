@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Run one command per process so ru_maxrss is independent for every phase."""
+
+import json
+import os
+from pathlib import Path
+import resource
+import statistics
+import subprocess
+import sys
+import time
+
+
+work = Path(os.environ["RUNNER_TEMP"])
+phases = work / "build-phases.jsonl"
+metrics = work / "metrics.json"
+MIB = 1024 * 1024
+
+
+def measure(name, command):
+    start = time.monotonic()
+    status = subprocess.run(command).returncode
+    seconds = round(time.monotonic() - start, 3)
+    # Largest individual process, including waited-for children such as the
+    # linker. Not the sum of concurrent processes or the VM high-water mark.
+    rss = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+    if sys.platform == "linux":
+        rss *= 1024  # KiB on Linux; already bytes on Darwin.
+    if status < 0:
+        status = 128 - status
+    row = dict(phase=name, seconds=seconds, peak_rss_bytes=rss, status=status)
+    with phases.open("a") as out:
+        print(json.dumps(row), file=out)
+    print(f"{name}: {seconds}s, peak RSS {rss / MIB:.1f} MiB, exit {status}")
+    return status
+
+
+def benchmarks(path):
+    cpu = package = ""
+    samples = {}
+    if path.exists():
+        for line in path.read_text().splitlines():
+            if line.startswith("cpu: "):
+                cpu = line[5:]
+            elif line.startswith("pkg: "):
+                package = line[5:]
+            elif line.startswith("Benchmark"):
+                fields = line.split()
+                case = samples.setdefault(f"{package}/{fields[0]}", {})
+                for value, unit in zip(fields[2::2], fields[3::2]):
+                    if unit in ("ns/op", "B/op", "allocs/op"):
+                        case.setdefault(unit, []).append(float(value))
+    return cpu, {
+        name: {unit: statistics.median(values) for unit, values in case.items()}
+        for name, case in samples.items()
+    }
+
+
+def delta(value, prior):
+    return f" ({(value / prior - 1):+.1%})" if prior else ""
+
+
+def report():
+    previous = json.loads(metrics.read_text()) if metrics.exists() else {}
+    rows = [json.loads(line) for line in phases.read_text().splitlines()]
+    cpu, cases = benchmarks(work / "benchmarks.txt")
+    cache = os.environ["BUILD_CACHE"]
+    platform = f"{os.environ['RUNNER_OS']}/{os.environ['RUNNER_ARCH']}"
+    go = os.environ["GO_VERSION"]
+    sha = os.environ["GITHUB_SHA"]
+    current = dict(platform=platform, go=go, sha=sha, cache=cache, phases=rows,
+                   cpu=cpu, benchmarks=cases)
+    metrics.write_text(json.dumps(current, indent=2) + "\n")
+
+    summary = [f"### {platform}, Go {go}, {cache} cache, `{sha[:12]}`", ""]
+    if previous:
+        summary.append(f"Baseline: `{previous['sha'][:12]}` ({previous['cache']} cache). "
+                       "Phase deltas require the same cache state.")
+    else:
+        summary.append("No previous main measurements for this runner and Go version.")
+    summary += ["", "| Phase | Exit | Seconds | Peak process RSS (MiB) |", "|---|---:|---:|---:|"]
+    baseline = {r["phase"]: r for r in previous.get("phases", []) if previous["cache"] == cache}
+    for row in rows:
+        phase = row["phase"]
+        before = baseline.get(phase, {}) if row["status"] == 0 else {}
+        seconds, rss = row["seconds"], row["peak_rss_bytes"]
+        old = before.get("peak_rss_bytes")
+        summary.append(f"| {phase} | {row['status']} | {seconds:.3f}{delta(seconds, before.get('seconds'))} "
+                       f"| {rss / MIB:.1f}{delta(rss, old)} |")
+        if old and rss > old * 1.1 and rss - old > 128 * MIB:
+            print(f"::warning::{phase} peak RSS increased from {old / MIB:.1f} to {rss / MIB:.1f} MiB")
+
+    if cases:
+        summary += ["", f"### Fixture medians ({cpu})", "", "| Benchmark | ns/op | B/op | allocs/op |",
+                    "|---|---:|---:|---:|"]
+        for name, case in cases.items():
+            before = previous.get("benchmarks", {}).get(name, {})
+            cells = [f"`{name.removeprefix('github.com/chenrui333/terraformer/')}`"]
+            for unit in ("ns/op", "B/op", "allocs/op"):
+                prior = before.get(unit) if unit != "ns/op" or cpu == previous.get("cpu") else None
+                cells.append(f"{case[unit]:,}{delta(case[unit], prior)}")
+            summary.append("| " + " | ".join(cells) + " |")
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+        print("\n".join(summary), file=out)
+
+
+if sys.argv[1] == "report":
+    report()
+else:
+    sys.exit(measure(sys.argv[1], sys.argv[2:]))
