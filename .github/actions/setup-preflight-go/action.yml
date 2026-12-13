@@ -1,0 +1,27 @@
+name: Set up Go for Linux provider validation
+description: Reuse the native provider graph from successful main preflights
+runs:
+  using: composite
+  steps:
+    - id: go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+        cache: false
+    # Only the full native preflight on main populates this immutable key.
+    # Don't accumulate old dependencies across successive main cache saves.
+    - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ${{ steps.go.outputs.GOMODCACHE }}
+          ${{ steps.go.outputs.GOCACHE }}
+        key: preflight-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
+    - if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ${{ steps.go.outputs.GOMODCACHE }}
+          ${{ steps.go.outputs.GOCACHE }}
+        key: preflight-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
+        restore-keys: preflight-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-

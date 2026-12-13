@@ -19,18 +19,27 @@ use the full workflow shape rather than this PR-only shard split.
 
 | Job | Owns | Preflight helper mode |
 | --- | --- | --- |
-| `preflight build packages` | `go mod tidy`, `go.mod` / `go.sum` diff check, non-fixture package listing, and non-fixture package build | `MODE=quick ONLY_BUILD_NON_FIXTURE=1` |
+| `preflight build packages` | `go mod tidy`, `go.mod` / `go.sum` diff, non-fixture package listing and build, then dependency-sensitive vet | `MODE=quick ONLY_BUILD_NON_FIXTURE=1`, then `MODE=quick ONLY_VET_DEPENDENCY_PACKAGES=1` |
 | `provider dependency tests (a)` | Provider/cmd test shard `a` | `MODE=quick ONLY_PROVIDER_COMMAND_TESTS=1 PROVIDER_COMMAND_TEST_SHARD=a` |
 | `provider dependency tests (b)` | Provider/cmd test shard `b` | `MODE=quick ONLY_PROVIDER_COMMAND_TESTS=1 PROVIDER_COMMAND_TEST_SHARD=b` |
-| `provider dependency tests (cmd)` | Command package test shard | `MODE=quick ONLY_PROVIDER_COMMAND_TESTS=1 PROVIDER_COMMAND_TEST_SHARD=cmd` |
-| `provider dependency vet` | Dependency-sensitive `go vet` package set | `MODE=quick ONLY_VET_DEPENDENCY_PACKAGES=1` |
-| `provider dependency Terraform provider compatibility` | Provider registry compatibility test through `.github/scripts/terraform-provider-compat.sh` | `MODE=quick ONLY_TERRAFORM_PROVIDER_COMPATIBILITY=1` |
+| `provider dependency tests (cmd)` | Command package tests, then provider registry compatibility via `.github/scripts/terraform-provider-compat.sh` | `MODE=quick ONLY_PROVIDER_COMMAND_TESTS=1 PROVIDER_COMMAND_TEST_SHARD=cmd`, then `MODE=quick ONLY_TERRAFORM_PROVIDER_COMPATIBILITY=1` |
 | `provider dependency validation` | Shard coverage check, environment diagnostics, utility tests, static diff, Terraform state compatibility, and skip markers for phases owned by other shards | `MODE=full ONLY_CHECK_PROVIDER_COMMAND_TEST_SHARDS=1`, then `MODE=quick` with skip flags |
 | `provider dependency preflight` | Aggregates the PR-only shard results into one required status | Workflow-only aggregate |
 | `test (ubuntu-latest)` | Regular PR core package tests plus package timing summary | `.github/scripts/pr-core-test.sh` |
 
 The aggregate job must require every PR-only shard that owns part of provider
 dependency validation. It should stay small and only report shard results.
+
+### Native Go cache
+
+The Linux core, build, and provider/cmd jobs use the native Go module and
+build caches from a successful `provider dependency preflight (full)` push on
+`main`. The key includes OS, architecture, the installed Go version, `go.mod`
+and `go.sum`. Only that full job saves this key; short jobs and scanners
+cannot seed it with a partial graph. Readers can reuse the last matching
+toolchain's cache after dependency changes. Go still resolves modules and
+validates build inputs. Neither a hit nor a miss changes the commands or
+`-count=1` test policy. The pure-Go matrix stays separate.
 
 ## Full-suite build contract
 
@@ -44,6 +53,14 @@ These settings retain the complete `go build ./...`, `go test ./...`, and
 binary through Apple's external linker, which rejected the large command test
 binary with `invalid r_symbolnum`. Cgo-specific/race checks, when used, remain
 separate from this release-flavor matrix.
+
+The native full preflight already runs both compatibility scripts. They are
+required phases there, not standalone reruns. The Linux full-suite job also
+records five 250 ms samples of the `terraformutils` and AWS fixture benchmarks
+with `-benchmem -cpu=2`. Download `linux-benchmarks-<attempt>` from comparable
+successful runs and use `benchstat before/benchmarks.txt after/benchmarks.txt`.
+Check Go version and CPU before attributing changes. Compare allocations as
+well as time, and repeat noisy results; timing deltas are not a pass/fail gate.
 
 ## Helper Modes
 
@@ -109,11 +126,11 @@ Non-fixture build package selection must continue to use packages with non-test
 Go files and must keep fixture packages out of the build target set. Do not pass
 empty packages such as the top-level `providers` package to `go build`.
 
-The PR-only vet shard must keep using `vet_dependency_sensitive_packages` from
+The PR build job's vet step must keep using `vet_dependency_sensitive_packages` from
 `.github/scripts/provider-dependency-preflight.sh`; do not duplicate or narrow
 its package list in workflow YAML.
 
-The Terraform provider compatibility shard must keep using
+The command shard's provider compatibility step must keep using
 `.github/scripts/terraform-provider-compat.sh` through
 `.github/scripts/provider-dependency-preflight.sh`. It is a single
 compatibility test over the command/provider graph, so do not split it further
@@ -132,7 +149,17 @@ version.
 
 ## Timing Baseline
 
-The latest completed post-#627 dependency-sensitive PR run showed a near-tie
+[Dependency PR run 49050649110](https://github.com/chenrui333/terraformer/actions/runs/49050649110)
+spent 1,029 seconds in the separate registry check and 738 seconds in the
+separate vet step despite the overlap with command tests and the package
+build. The core job restored an 865 MiB archive but still spent 967 seconds
+on tests. On the [full push run 48998215724](https://github.com/chenrui333/terraformer/actions/runs/48998215724),
+the restored Linux build cache was only 184 MiB; the full preflight's warm
+registry check took 63 seconds versus 909 seconds in its standalone job.
+Track both total runner-seconds and the longest shard, including cache restore
+time. These baselines are not estimates of wall time saved.
+
+An earlier post-#627 dependency-sensitive PR run showed a near-tie
 plateau, not a single dominant long pole. Treat this as one data point, not a
 stable average.
 
