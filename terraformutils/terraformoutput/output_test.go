@@ -132,21 +132,28 @@ func TestPrintFileReturnsWriteError(t *testing.T) {
 	}
 }
 
-func TestOutputHclFilesResolvesConnectionID(t *testing.T) {
+func TestOutputHclFilesResolvesConnectionTargets(t *testing.T) {
 	path := t.TempDir()
 	resource := terraformutils.NewResource("internal", "parent", "example_parent", "example",
-		map[string]string{"id": "short", "self_link": "full"}, nil, nil)
+		map[string]string{"id": "short", "self_link": "full", "name": "network"}, nil, nil)
 	resource.Item = map[string]interface{}{}
 	resources := []terraformutils.Resource{resource}
 	provider := &testProvider{name: "example", connections: map[string]map[string][]string{
-		"child": {"parents": {"parent_id", "id"}},
+		"child": {"parents": {"parent_id", "id", "parent_name", "name"}},
 	}}
 	if err := OutputHclFiles(resources, provider, path, "parents", true, "hcl", true); err != nil {
 		t.Fatal(err)
 	}
 	got := terraformutils.NewTfState(resources).Outputs
-	if len(got) != 1 || got["example_parent_tfer--parent_self_link"].Value != "full" {
-		t.Fatalf("state output does not match resolved self_link: %+v", got)
+	if len(got) != 2 || got["example_parent_tfer--parent_self_link"].Value != "full" || got["example_parent_tfer--parent_name"].Value != "network" {
+		t.Fatalf("state outputs do not match resolved self_link and name: %+v", got)
+	}
+	data, err := os.ReadFile(filepath.Join(path, "outputs.tf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "${example_parent.tfer--parent.name}") {
+		t.Fatalf("missing name reference in outputs.tf:\n%s", data)
 	}
 }
 

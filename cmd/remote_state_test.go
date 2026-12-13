@@ -75,7 +75,7 @@ func TestRemoteStateLocal(t *testing.T) {
 				if err := os.Remove(filepath.Join(path, "provider."+ext)); err != nil {
 					t.Fatal(err)
 				}
-				validateOffline(t, path)
+				t.Run("validate", func(t *testing.T) { validateOffline(t, path) })
 			})
 		}
 	}
@@ -103,7 +103,7 @@ func TestRemoteStateGCS(t *testing.T) {
 					t.Fatalf("backend doesn't use final prefix: %s", backend)
 				}
 				checkRemoteState(t, filepath.Join(dir, "variables."+ext), label, "gcs", map[string]string{"bucket": "example-state", "prefix": prefix})
-				validateOffline(t, dir)
+				t.Run("validate", func(t *testing.T) { validateOffline(t, dir) })
 			})
 		}
 	}
@@ -160,8 +160,7 @@ func validateOffline(t *testing.T, path string) {
 	t.Helper()
 	terraform, err := exec.LookPath("terraform")
 	if err != nil {
-		t.Log("terraform CLI unavailable; skipping offline validation")
-		return
+		t.Skip("terraform CLI unavailable; skipping offline validation")
 	}
 	cmd := exec.Command(terraform, "validate", "-no-color")
 	cmd.Dir = path
