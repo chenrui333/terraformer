@@ -122,7 +122,7 @@ func checkAWSPlanService(service string) error {
 	return nil
 }
 
-func ExportPlanFile(plan *ImportPlan, path, filename string) error {
+func ExportPlanFile(plan *ImportPlan, path, filename string) (result error) {
 	if err := plan.validateResources(); err != nil {
 		return err
 	}
@@ -137,6 +137,16 @@ func ExportPlanFile(plan *ImportPlan, path, filename string) error {
 	if !filepath.IsLocal(filename) || filepath.Base(filename) != filename || filename == "." {
 		return fmt.Errorf("invalid plan filename %q", filename)
 	}
+	// Serialize the whole read/check/publish transaction, not just the rename.
+	lock := planfilePath + ".lock"
+	if err := os.Mkdir(lock, 0o700); err != nil {
+		return fmt.Errorf("cannot reserve plan; check for an active or interrupted export: %w", err)
+	}
+	defer func() {
+		if err := os.Remove(lock); err != nil {
+			result = errors.Join(result, fmt.Errorf("release plan lock: %w", err))
+		}
+	}()
 	previous, err := os.Lstat(planfilePath)
 	if err == nil {
 		if !previous.Mode().IsRegular() {

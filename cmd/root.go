@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/terraformoutput"
 	terraformerVersion "github.com/chenrui333/terraformer/version"
 	"github.com/spf13/cobra"
 )
@@ -17,7 +18,29 @@ func NewCmdRoot() *cobra.Command {
 	cmd.PersistentFlags().StringVar(&reportPath, "report", "", "path to write JSON import report")
 	cmd.AddCommand(newImportCmd())
 	cmd.AddCommand(newPlanCmd())
+	cmd.AddCommand(newRecoverCmd())
 	cmd.AddCommand(versionCmd)
+	return cmd
+}
+
+func newRecoverCmd() *cobra.Command {
+	var bucket string
+	cmd := &cobra.Command{
+		Use:   "recover DIRECTORY [DIRECTORY...]",
+		Short: "Recover an interrupted output publication",
+		Long: "Stop all writers and back up the affected directories first. " +
+			"Pass every module directory from the interrupted publication, using the original paths. " +
+			"For GCS state, also pass the original --bucket.",
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, paths []string) error {
+			var remote *terraformoutput.BucketState
+			if bucket != "" {
+				remote = &terraformoutput.BucketState{Name: bucket}
+			}
+			return terraformoutput.Recover(cmd.Context(), paths, remote)
+		},
+	}
+	cmd.Flags().StringVarP(&bucket, "bucket", "b", "", "original GCS state bucket")
 	return cmd
 }
 

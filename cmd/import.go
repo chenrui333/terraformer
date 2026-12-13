@@ -428,7 +428,9 @@ func validateImportPlan(provider terraformutils.ProviderGenerator, plan *ImportP
 // Scope options, never provider arguments (which can include credentials).
 func (plan *ImportPlan) outputOwner() string {
 	o := plan.Options
-	scope, _ := json.Marshal([]any{plan.Provider, o.Profile, o.Zone, o.Regions, o.Projects, o.ResourceGroup, o.Filter, o.State, o.Bucket})
+	bucket := terraformoutput.BucketState{Name: o.Bucket}
+	services := slices.Sorted(maps.Keys(plan.ImportedResource))
+	scope, _ := json.Marshal([]any{plan.Provider, o.Profile, o.Zone, o.Regions, o.Projects, o.ResourceGroup, o.Filter, o.State, bucket.BucketName(), services})
 	return fmt.Sprintf("%x", sha256.Sum256(scope))
 }
 

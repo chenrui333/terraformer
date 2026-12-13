@@ -87,6 +87,55 @@ func TestReplayRejectsArtifactCollisions(t *testing.T) {
 	}
 }
 
+func TestReplaySplitSelection(t *testing.T) {
+	provider, plan, dir := replayFixture(t)
+	plan.Options.Resources = []string{"svc", "other"}
+	plan.ImportedResource["other"] = []terraformutils.Resource{replayResource("2", "two", "sample_other")}
+	if err := ImportFromPlan(provider, plan); err != nil {
+		t.Fatal(err)
+	}
+	plan.Options.Resources = []string{"other", "svc"}
+	if err := ImportFromPlan(provider, plan); err != nil {
+		t.Fatalf("equivalent scope was rejected: %v", err)
+	}
+	path := filepath.Join(dir, "terraform.tfstate")
+	before := savedFile(t, path)
+	delete(plan.ImportedResource, "other")
+	plan.Options.Resources = []string{"svc"}
+	plan.ImportedResource["svc"][0] = replayResource("3", "three", "sample_record")
+	if err := ImportFromPlan(provider, plan); err == nil || !bytes.Equal(before, savedFile(t, path)) {
+		t.Fatal("partial selection replaced split state")
+	}
+}
+
+func TestPlanOwnershipAndReservation(t *testing.T) {
+	_, plan, dir := replayFixture(t)
+	plan.Options.State = "bucket"
+	plan.Options.Bucket = "gs://example"
+	if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
+		t.Fatal(err)
+	}
+	plan.Options.Bucket = "example"
+	if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
+		t.Fatalf("bucket spelling changed ownership: %v", err)
+	}
+	plan.Options.Bucket = "different"
+	if err := ExportPlanFile(plan, dir, "plan.json"); err == nil {
+		t.Fatal("different bucket replaced the plan")
+	}
+	plan.Options.Bucket = "example"
+	path := filepath.Join(dir, "plan.json")
+	before := savedFile(t, path)
+	if err := os.Mkdir(path+".lock", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	plan.ImportedResource["svc"][0] = replayResource("3", "three", "sample_record")
+	if err := ExportPlanFile(plan, dir, "plan.json"); err == nil || !bytes.Equal(before, savedFile(t, path)) {
+		t.Fatal("contending export replaced the reserved plan")
+	}
+	assertMode(t, path+".lock", 0o700)
+}
+
 func TestReplayMergedScopeAndDuplicates(t *testing.T) {
 	provider, plan, _ := replayFixture(t)
 	plan.Options.PathPattern = "{output}"
