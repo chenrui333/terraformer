@@ -4,7 +4,38 @@
 
 package cmd
 
-import "testing"
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/chenrui333/terraformer/terraformutils"
+)
+
+func TestReplayReportIdentifiesFailedService(t *testing.T) {
+	for _, name := range []string{"dns", "unknown"} {
+		dir := t.TempDir()
+		plan := &ImportPlan{
+			Provider: "cloudflare",
+			Options: ImportOptions{
+				Resources: []string{name}, PathOutput: dir, PathPattern: DefaultPathPattern, Output: "hcl", State: "local",
+			},
+			ImportedResource: map[string][]terraformutils.Resource{name: {}},
+		}
+		if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
+			t.Fatal(err)
+		}
+		run := &importRun{}
+		root := newCmdRoot(run)
+		root.SetArgs([]string{"import", "plan", filepath.Join(dir, "plan.json")})
+		err := root.Execute()
+		if (err != nil) != (name == "unknown") {
+			t.Fatalf("%s replay: %v", name, err)
+		}
+		if run.report == nil || run.report.EventCount() != 1 || run.report.Events[0].Service != name || run.report.HasFailures() != (err != nil) {
+			t.Fatalf("incorrect replay report for %s: %+v", name, run.report)
+		}
+	}
+}
 
 func TestCloudflareProviderCommandRegistration(t *testing.T) {
 	provider := newCloudflareProvider()

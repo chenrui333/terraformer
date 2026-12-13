@@ -76,8 +76,9 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 				return err
 			}
 
-			for _, service := range plan.Options.Resources {
-				if err = provider.InitService(service, options.Verbose); err != nil {
+			for _, name := range plan.Options.Resources {
+				if err = provider.InitService(name, options.Verbose); err != nil {
+					service = name
 					return err
 				}
 			}
