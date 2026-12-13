@@ -1,5 +1,68 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes and migration
+
+* Remove the `metal` and `alicloud` commands, their SDKs and their standalone
+  downloads. For archived Terraformer plans, keep the matching original
+  executable for offline recovery. Equinix Metal is discontinued. For Alibaba
+  Cloud, use the [Alibaba Cloud Terraform provider](https://registry.terraform.io/providers/aliyun/alicloud/latest/docs)
+  and its resource-specific import instructions.
+* Drop AWS `appmesh`, `media_store`, `opsworks`, `pinpoint`, `qldb`, `waf`
+  and `waf_regional` following [AWS service shutdowns](https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html).
+  Inventory replacement services separately. Use `wafv2_cloudfront` or
+  `wafv2_regional`, not renamed Classic state. Regenerate plans without retired services.
+* Use [OctopusDeploy/octopusdeploy](docs/octopus.md) and
+  [vatesfr/xenorchestra](docs/xen.md) in freshly initialized workspaces.
+  Regenerate plans rather than changing publisher strings in old state.
+  Octopus no longer inventories accounts, feeds or certificates; project
+  trigger addresses now include the ID.
+* Follow the [Fastly](docs/fastly.md) resource and filter names even when
+  selecting `service_v1`. For [Datadog](docs/datadog.md), replace legacy AWS
+  integration selectors with `integration_aws_account` for role-based access.
+  Application keys are no longer exported. Pin [PAN-OS](docs/panos.md) below
+  v2: the v2 location model and import IDs are incompatible with v1 state.
+* GCS bucket IAM imports now use individual members. Do not manage the same
+  grant through both an authoritative policy or binding and a member. Back up
+  state and reconcile ownership before applying. See [Google Cloud](docs/gcp.md).
+* Go callers of the Okta adapter should use `Client()` with the v9 SDK instead
+  of the v6 client or `ClientV6()`. This does not change CLI credentials.
+
+* `--report` now requires a **new** filename per command. This protects both
+  earlier reports and unrelated files accidentally selected as the destination.
+  Reports are created with mode `0600`. Go callers of `cmd.Execute()` no longer
+  call `FinalizeReport()` or `HasReportFailures()`; check the returned error for
+  both import and report failures.
+
+### Import safety
+
+Use a separate output directory and bucket prefix per account and scope.
+Back up existing state and regenerate into a **new directory** for the first
+run. Terraformer will not assume ownership of files created by old versions.
+Keep `.terraformer-manifest.json` with generated files. A missing manifest
+does not authorize replacing existing remote state.
+
+Imports stage output before publication. Use a filesystem that supports hard
+links and file locking. Keep `.terraformer-publish.lock` in place. If a
+`.terraformer-publish` journal remains, stop writers and back up every
+affected directory, including hidden files, and remote state. From the
+original working directory, pass **all** original module paths, for example:
+
+```sh
+terraformer recover generated/aws/vpc generated/aws/subnet
+```
+
+For bucket state, include `--bucket gs://YOUR_BUCKET` and preserve the
+original path spellings. Recovery cleans up committed journals without
+reverting live output. If a file or object has changed, reconcile it with
+your backup rather than deleting the journal to force a retry.
+
+Plan export uses a separate `plan.json.lock` directory. After an interruption,
+confirm no exporter is running and back up the plan before removing that empty
+lock directory. Run `terraform validate` and review `terraform plan` in the
+regenerated workspace before applying anything.
+
 ## 0.13.20 — 2026-12-12
 
 `0.13.20` updates the Go toolchain and provider SDKs to address security

@@ -219,25 +219,42 @@ Both Terraformer and a Terraform provider plugin need to be installed.
 #### Terraformer
 
 **From releases**
-For a smaller install, set `PROVIDER` to one provider such as `google`, `aws`
-or `kubernetes`. Use `all` for the full CLI.
+For a smaller install, use a command key such as `google`, `aws` or `azure`
+(not `azurerm`). Use `all` for the full CLI. The Linux and macOS example
+below uses GitHub CLI and checks the download against the same release's
+SHA-256 manifest before installation. Use a fresh directory.
 
-* Linux or macOS (`amd64` or `arm64`)
-```
-export PROVIDER=all
-OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
-ARCH="$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')"
-curl -LO "https://github.com/chenrui333/terraformer/releases/latest/download/terraformer-${PROVIDER}-${OS}-${ARCH}"
-chmod +x "terraformer-${PROVIDER}-${OS}-${ARCH}"
-sudo mv "terraformer-${PROVIDER}-${OS}-${ARCH}" /usr/local/bin/terraformer
+```sh
+(
+  set -eu
+  PROVIDER=github
+  OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
+  ARCH="$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')"
+  repo=chenrui333/terraformer
+  tag="$(gh release view -R "$repo" --json tagName --jq .tagName)"
+  file="terraformer-${PROVIDER}-${OS}-${ARCH}"
+  sums="terraformer_${tag#v}_checksums.txt"
+  gh release download "$tag" -R "$repo" -p "$file" -p "$sums"
+  if command -v sha256sum >/dev/null; then
+    awk -v f="$file" '$2 == f' "$sums" | sha256sum -c -
+  else
+    awk -v f="$file" '$2 == f' "$sums" | shasum -a 256 -c -
+  fi
+  sudo install -m 755 "$file" /usr/local/bin/terraformer
+)
 ```
 **From source**
 1.  Run `git clone <terraformer repo> && cd terraformer/`
 2.  Run `go mod download`
-3.  Run `go build -v` for all providers OR build with one provider
-`go run build/main.go aws` (writes `terraformer-aws`). For a custom subset,
-`go run build/main.go aws,google` writes `terraformer-aws-google`. Both
-builders select commands at compile time and leave the checkout unchanged.
+3.  Run `go build -v` for all providers, `go run build/main.go github` for
+    one, or `go run build/main.go aws,google` for a comma-separated subset.
+    The last example writes `terraformer-aws-google`. Both builders select
+    commands at compile time and leave the source unchanged.
+
+For a local-state-only GitHub build, run
+`go build -tags=tfm_local,tfm_select,tfm_github -o terraformer-github .`.
+This excludes the GCS output backend, not cloud dependencies needed by the
+selected providers. Released binaries retain bucket support.
 
 #### Terraform Providers
 
@@ -280,13 +297,13 @@ Links to download Terraform provider plugins:
 * Network
     * Myrasec provider >1.44 - [here](https://github.com/Myra-Security-GmbH/terraform-provider-myrasec)
     * Cloudflare provider >=5.19.1 - [Cloudflare provider releases](https://github.com/cloudflare/terraform-provider-cloudflare/releases)
-    * Fastly provider >0.16.1 - [here](https://releases.hashicorp.com/terraform-provider-fastly/)
+    * [Fastly 10.5.0](docs/fastly.md) — [provider releases](https://github.com/fastly/terraform-provider-fastly/releases)
     * NS1 provider >1.8.3 - [here](https://releases.hashicorp.com/terraform-provider-ns1/)
-    * PAN-OS provider >= 1.8.3 - [here](https://github.com/PaloAltoNetworks/terraform-provider-panos)
+    * [PAN-OS >= 1.8.3, < 2.0.0](docs/panos.md)
 * VCS
     * GitHub provider >=2.2.1 - [here](https://releases.hashicorp.com/terraform-provider-github/)
 * Monitoring & System Management
-    * Datadog provider >2.1.0 - [here](https://releases.hashicorp.com/terraform-provider-datadog/)
+    * [Datadog >= 4.9.0](docs/datadog.md)
     * New Relic provider >2.0.0 - [here](https://releases.hashicorp.com/terraform-provider-newrelic/)
     * Mackerel provider > 0.0.6 - [here](https://github.com/mackerelio-labs/terraform-provider-mackerel)
     * Pagerduty >=1.9 - [here](https://releases.hashicorp.com/terraform-provider-pagerduty/)
@@ -298,7 +315,8 @@ Links to download Terraform provider plugins:
     * Logz.io provider >=1.1.1 - [here](https://github.com/jonboydell/logzio_terraform_provider/)
     * Commercetools provider >= 0.21.0 - [here](https://github.com/labd/terraform-provider-commercetools)
     * Mikrotik provider >= 0.2.2 - [here](https://github.com/ddelnano/terraform-provider-mikrotik)
-    * Xen Orchestra provider >= 0.18.0 - [here](https://github.com/ddelnano/terraform-provider-xenorchestra)
+    * [Octopus Deploy 1.22.2](docs/octopus.md)
+    * [Xen Orchestra 0.42.0](docs/xen.md) — [provider registry](https://registry.terraform.io/providers/vatesfr/xenorchestra/0.42.0/docs)
     * GmailFilter provider >= 1.0.1 - [here](https://github.com/yamamoto-febc/terraform-provider-gmailfilter)
     * Vault provider - [here](https://github.com/hashicorp/terraform-provider-vault)
     * Auth0 provider - [Auth0 Terraform provider](https://github.com/auth0/terraform-provider-auth0)
@@ -314,7 +332,7 @@ See [docs/provider-architecture.md](docs/provider-architecture.md) for the
 provider lifecycle, wiring checklist, importability model, and close-out
 expectations.
 
- * Initialize provider details in cmd/root.go and create a provider initialization file in the terraformer/cmd folder
+ * Register the provider command and factory together in `cmd/provider_cmd_<name>.go` with its matching build constraint.
  * Create a folder under terraformer/providers/ for your provider
  * Create two files under this folder
    * <provide_name>_provider.go
