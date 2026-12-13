@@ -71,6 +71,7 @@ type transaction struct {
 	pending    os.FileInfo
 	scratch    []byte
 	applied    []string
+	reused     map[string]bool
 	newData    bool
 	phase      string
 	recovering bool
@@ -197,7 +198,7 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 	return err
 }
 
-// Only skip an entire local batch. The manifest digest covers ownership and
+// Skip journaling only for an entire local batch. The manifest digest covers ownership and
 // counts too, but it does not prove the live files still match their hashes.
 func unchangedLocal(ctx context.Context, transactions []*transaction) (bool, error) {
 	for _, tx := range transactions {
@@ -438,6 +439,16 @@ func (tx *transaction) commit(ctx context.Context) error {
 		if hash, exists := tx.Old.Files[name]; exists {
 			if err := tx.verify(name, hash); err != nil {
 				return err
+			}
+			if tx.reused[name] {
+				info, err := tx.root.Lstat(name)
+				if err != nil {
+					return err
+				}
+				if !info.Mode().IsRegular() || !privateOutputMode(info.Mode()) {
+					return fmt.Errorf("output permissions changed during publication: %s", name)
+				}
+				continue
 			}
 			if _, keep := tx.Next.Files[name]; keep {
 				err = tx.root.Rename(staged+name, name)

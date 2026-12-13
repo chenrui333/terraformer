@@ -314,7 +314,7 @@ func (tx *transaction) prepareJournal() error {
 	if err := tx.guard(); err != nil {
 		return err
 	}
-	// Finish every staged write before the intent can become durable.
+	// Recovery verifies every retained staged copy, including reused files.
 	if runtime.GOOS != "windows" {
 		for name := range tx.Next.Files {
 			if err := tx.syncStaged(name); err != nil {
@@ -328,9 +328,26 @@ func (tx *transaction) prepareJournal() error {
 			}
 		}
 	}
-	// Back up independent bytes only when the batch needs publication.
-	// A writer may still hold the old inode open after we replace it.
+	// Leave identical private files in place. Commit verifies both hashes
+	// and permissions again; recovery already recognizes live == old.
 	for name, hash := range tx.Old.Files {
+		if tx.Remote == nil && tx.Next.Files[name] == hash {
+			info, err := tx.root.Lstat(name)
+			if err != nil {
+				return err
+			}
+			if info.Mode().IsRegular() && privateOutputMode(info.Mode()) {
+				if err := tx.verify(name, hash); err != nil {
+					return err
+				}
+				if tx.reused == nil {
+					tx.reused = make(map[string]bool)
+				}
+				tx.reused[name] = true
+				continue
+			}
+		}
+		// A writer may still hold the old inode open after replacement.
 		if err := tx.copyBackup(name, hash); err != nil {
 			return err
 		}
