@@ -55,9 +55,9 @@ func (p *RBTProvider) InitService(serviceName string, verbose bool) error {
 	if !terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
 		switch serviceName {
 		case "users":
-			return errors.New("rabbitmq: users import cannot recover the required password; see docs/rabbitmq.md")
+			return errors.New("rabbitmq: users import cannot recover the required password; manage users separately")
 		case "shovels":
-			return errors.New("rabbitmq: shovels import cannot safely reconstruct source and destination URIs; see docs/rabbitmq.md")
+			return errors.New("rabbitmq: shovels import cannot safely reconstruct source and destination URIs; manage shovels separately")
 		}
 		return errors.New(p.GetName() + ": " + serviceName + " not supported service")
 	}
