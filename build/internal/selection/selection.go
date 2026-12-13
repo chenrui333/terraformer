@@ -33,7 +33,10 @@ func Profile(root string, names []string) (string, string, error) {
 			available[key] = key
 		}
 	}
-	tags := []string{"tfm_select"}
+	// The GCS backend uses storage.NewClient (HTTP), not NewGRPCClient.
+	// Exclude the optional DirectPath and RLS registrations, not GCS or
+	// the Terraform plugin RPC transport.
+	tags := []string{"tfm_select", "disable_grpc_modules"}
 	var selected []string
 	for _, name := range names {
 		key, ok := available[name]

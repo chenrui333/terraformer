@@ -261,6 +261,10 @@ jobs:
       if: runner.os == 'Linux'
       run: go test -tags=tfm_select,tfm_github,tfm_local ./cmd ./terraformutils/terraformoutput -count=1
 
+    - name: Exercise release-profile storage and provider transport
+      if: runner.os == 'Linux'
+      run: go test -tags=disable_grpc_modules ./terraformutils/terraformoutput ./terraformutils/providerwrapper ./terraformutils/tfcompat/providerproto -count=1
+
     - name: Record fixture benchmarks
       if: runner.os == 'Linux'
       shell: bash
