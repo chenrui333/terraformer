@@ -114,7 +114,7 @@ func (g *Ec2Generator) loadInstances(ctx context.Context, svc instanceReader) er
 	return nil
 }
 
-// InitialCleanup requires every applicable ID filter to match.
+// instanceIDs intersects the selectors required by InitialCleanup.
 func (g *Ec2Generator) instanceIDs() map[string]bool {
 	var ids map[string]bool
 	for _, filter := range g.Filter {

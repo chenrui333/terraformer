@@ -16,6 +16,7 @@ import (
 
 type instancePages struct {
 	pages           int
+	missingID       bool
 	selected, reads []string
 	err             error
 }
@@ -35,6 +36,9 @@ func (p *instancePages) DescribeInstances(_ context.Context, in *ec2.DescribeIns
 		id = "i-2"
 	}
 	out.Reservations = []types.Reservation{{Instances: []types.Instance{{InstanceId: &id}}}}
+	if p.missingID {
+		out.Reservations[0].Instances[0].InstanceId = nil
+	}
 	return out, nil
 }
 
@@ -67,7 +71,16 @@ func TestEC2InstanceEnrichment(t *testing.T) {
 	if err := g.loadInstances(t.Context(), p); err != nil || p.selected != nil || !slices.Equal(p.reads, []string{"i-1"}) {
 		t.Fatalf("oversized filter: %+v, %v", p, err)
 	}
+	g.Filter[0].AcceptableValues = g.Filter[0].AcceptableValues[:200]
+	p = &instancePages{}
+	if err := g.loadInstances(t.Context(), p); err != nil || len(p.selected) != 200 || !slices.Equal(p.reads, []string{"i-1"}) {
+		t.Fatalf("200-value filter: %+v, %v", p, err)
+	}
 	g = Ec2Generator{}
+	p = &instancePages{missingID: true}
+	if err := g.loadInstances(t.Context(), p); err == nil || len(g.Resources) != 0 || len(p.reads) != 0 {
+		t.Fatalf("missing ID: %+v, %v", p, err)
+	}
 	p = &instancePages{err: errors.New("access denied")}
 	if err := g.loadInstances(t.Context(), p); !errors.Is(err, p.err) || len(g.Resources) != 0 {
 		t.Fatalf("unexpected enrichment success: %v", err)

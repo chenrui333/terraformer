@@ -61,6 +61,11 @@ func (s *AwsFacade) SetResources(resources []terraformutils.Resource) {
 
 func (s *AwsFacade) InitResources() error {
 	err := s.service.InitResources()
+	// EC2 instances are not an optional regional add-on. Attribute failures
+	// after successful enumeration must invalidate the entire result.
+	if _, required := s.service.(*Ec2Generator); required {
+		return err
+	}
 	// Only an explicit AWS response establishes service unavailability. DNS,
 	// timeout and TLS errors can equally indicate a failed discovery request.
 	var apiErr smithy.APIError
