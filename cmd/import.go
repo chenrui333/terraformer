@@ -53,6 +53,10 @@ type importValidator interface {
 	ValidateImport(resources []string) error
 }
 
+type importPlanValidator interface {
+	ValidateImportPlan(map[string][]terraformutils.Resource) error
+}
+
 type importProviderConfigurer interface {
 	ConfigureImportProvider(*providerwrapper.ProviderWrapper) error
 }
@@ -383,6 +387,11 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 func ImportFromPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) error {
 	options := plan.Options
 	importedResource := plan.ImportedResource
+	if validator, ok := provider.(importPlanValidator); ok {
+		if err := validator.ValidateImportPlan(importedResource); err != nil {
+			return err
+		}
+	}
 	isServicePath := strings.Contains(options.PathPattern, "{service}")
 
 	if options.Connect {

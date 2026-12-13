@@ -5,7 +5,7 @@ package gcp
 import (
 	"context"
 	"fmt"
-	"strconv"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 
@@ -22,69 +22,45 @@ type GcsGenerator struct {
 
 func (g *GcsGenerator) createBucketsResources(ctx context.Context, gcsService *storage.Service) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
+	selection, err := gcsSelection(g.Filter)
+	if err != nil {
+		return nil, err
+	}
 	bucketList := gcsService.Buckets.List(g.GetArgs()["project"].(string))
 	if err := bucketList.Pages(ctx, func(page *storage.Buckets) error {
 		for _, bucket := range page.Items {
-			resources = append(resources, terraformutils.NewResource(
-				bucket.Name,
-				bucket.Name,
-				"google_storage_bucket",
-				g.ProviderName,
-				map[string]string{
-					"name":          bucket.Name,
-					"force_destroy": "false",
-				},
-				GcsAllowEmptyValues,
-				GcsAdditionalFields,
-			))
-			resources = append(resources, terraformutils.NewResource(
-				bucket.Name,
-				bucket.Name,
-				"google_storage_bucket_acl",
-				g.ProviderName,
-				map[string]string{
-					"bucket":        bucket.Name,
-					"role_entity.#": strconv.Itoa(len(bucket.Acl)),
-				},
-				GcsAllowEmptyValues,
-				GcsAdditionalFields,
-			))
-			resources = append(resources, terraformutils.NewResource(
-				bucket.Name,
-				bucket.Name,
-				"google_storage_default_object_acl",
-				g.ProviderName,
-				map[string]string{
-					"bucket":        bucket.Name,
-					"role_entity.#": strconv.Itoa(len(bucket.Acl)),
-				},
-				GcsAllowEmptyValues,
-				GcsAdditionalFields,
-			))
-
-			resources = append(resources, terraformutils.NewResource(
-				bucket.Name,
-				bucket.Name,
-				"google_storage_bucket_iam_policy",
-				g.ProviderName,
-				map[string]string{
-					"bucket": bucket.Name,
-				},
-				GcsAllowEmptyValues,
-				GcsAdditionalFields,
-			))
-
-			iamResources, err := g.createBucketIAMResources(gcsService, bucket)
-			if err != nil {
-				return err
+			if selection.bucket {
+				resources = append(resources, terraformutils.NewResource(
+					bucket.Name,
+					bucket.Name,
+					"google_storage_bucket",
+					g.ProviderName,
+					map[string]string{
+						"name":          bucket.Name,
+						"force_destroy": "false",
+					},
+					GcsAllowEmptyValues,
+					GcsAdditionalFields,
+				))
 			}
-			resources = append(resources, iamResources...)
 
-			notificationResources, err := g.createNotificationResources(gcsService, bucket)
-			if err != nil {
-				return err
+			// Bucket ACLs overlap legacy IAM grants. Neither ACL resource has
+			// a Google importer; don't infer either from the bucket list.
+			if selection.members && (selection.memberBuckets == nil || selection.memberBuckets[bucket.Name]) {
+				members, err := g.createBucketIAMResources(ctx, gcsService, bucket)
+				if err != nil {
+					return err
+				}
+				resources = append(resources, members...)
 			}
-			resources = append(resources, notificationResources...)
+
+			if selection.notifications {
+				notifications, err := g.createNotificationResources(gcsService, bucket)
+				if err != nil {
+					return err
+				}
+				resources = append(resources, notifications...)
+			}
 		}
 		return nil
 	}); err != nil {
@@ -93,43 +69,19 @@ func (g *GcsGenerator) createBucketsResources(ctx context.Context, gcsService *s
 	return resources, nil
 }
 
-func (g *GcsGenerator) createBucketIAMResources(gcsService *storage.Service, bucket *storage.Bucket) ([]terraformutils.Resource, error) {
-	resources := []terraformutils.Resource{}
-	iam, err := gcsService.Buckets.GetIamPolicy(bucket.Name).Do()
-	if err != nil {
-		return nil, fmt.Errorf("get gcs bucket IAM policy for %s: %w", bucket.Name, err)
+func (g *GcsGenerator) ParseFilters(raw []string) error {
+	if err := g.Service.ParseFilters(raw); err != nil {
+		return err
 	}
-	for _, binding := range iam.Bindings {
-		resources = append(resources, terraformutils.NewResource(
-			bucket.Name,
-			bucket.Name,
-			"google_storage_bucket_iam_binding",
-			g.ProviderName,
-			map[string]string{
-				"bucket": bucket.Name,
-				"role":   binding.Role,
-			},
-			GcsAllowEmptyValues,
-			GcsAdditionalFields,
-		))
-
-		for _, member := range binding.Members {
-			resources = append(resources, terraformutils.NewResource(
-				bucket.Name,
-				bucket.Name,
-				"google_storage_bucket_iam_member",
-				g.ProviderName,
-				map[string]string{
-					"bucket": bucket.Name,
-					"role":   binding.Role,
-					"member": member,
-				},
-				GcsAllowEmptyValues,
-				GcsAdditionalFields,
-			))
+	// ResourceFilter strips the provider prefix, but google-beta still
+	// uses google_ resource types.
+	for i, f := range g.Filter {
+		name := strings.TrimPrefix(f.ServiceName, "google_")
+		if strings.HasPrefix(name, "storage_") {
+			g.Filter[i].ServiceName = strings.TrimPrefix("google_"+name, g.ProviderName+"_")
 		}
 	}
-	return resources, nil
+	return nil
 }
 
 func (g *GcsGenerator) createNotificationResources(gcsService *storage.Service, bucket *storage.Bucket) ([]terraformutils.Resource, error) {
@@ -166,30 +118,5 @@ func (g *GcsGenerator) InitResources() error {
 		return err
 	}
 	g.Resources = resources
-
-	// TODO find bug with storageTransferService.TransferJobs.List().Pages
-	// storageTransferService, err := storagetransfer.NewService(ctx)
-	// if err != nil {
-	// 	log.Print(err)
-	// 		return err
-	// 	}
-	// g.Resources = append(g.Resources, g.createTransferJobsResources(ctx, storageTransferService)...)
-	return nil
-}
-
-// PostGenerateHook for add bucket policy json as heredoc
-// support only bucket with policy
-func (g *GcsGenerator) PostConvertHook() error {
-	for i, resource := range g.Resources {
-		if resource.InstanceInfo.Type != "google_storage_bucket_iam_policy" {
-			continue
-		}
-		if _, exist := resource.Item["policy_data"]; exist {
-			policy := resource.Item["policy_data"].(string)
-			g.Resources[i].Item["policy_data"] = fmt.Sprintf(`<<POLICY
-%s
-POLICY`, policy)
-		}
-	}
 	return nil
 }

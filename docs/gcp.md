@@ -53,13 +53,9 @@ List of supported GCP services:
     * `google_compute_firewall`
 *   `forwardingRules`
     * `google_compute_forwarding_rule`
-*   `gcs`
+*   `gcs` (see [bucket access migration](#bucket-access-migration))
     * `google_storage_bucket`
-    * `google_storage_bucket_acl`
-    * `google_storage_bucket_iam_binding`
     * `google_storage_bucket_iam_member`
-    * `google_storage_bucket_iam_policy`
-    * `google_storage_default_object_acl`
     * `google_storage_notification`
 *   `gke`
     * `google_container_cluster`
@@ -174,3 +170,41 @@ List of supported GCP services:
 
 Your `tf` and `tfstate` files are written by default to
 `generated/gcp/zone/service`.
+
+#### Bucket access migration
+
+`gcs` now imports **non-authoritative IAM members only** for bucket access.
+A member manages one grant; it does not replace a role's members or the entire
+policy. Do not combine the generated grants with an authoritative policy for
+the same bucket or a binding for the same role. Use a single region (for
+example, `global`) for this project-wide inventory.
+
+- Discovery requests IAM policy version 3. Conditional grants retain their
+  title, description and expression. Use a provider supporting bucket IAM
+  conditions; the ID format below follows [Google v8.12.0](https://github.com/hashicorp/terraform-provider-google/blob/v8.12.0/google/tpgiamresource/resource_iam_member.go).
+  Ambiguous condition titles for the same role and principal fail discovery.
+- Deleted principals and `roles/storage.legacy*` grants are omitted. Manage
+  ACLs separately: bucket ACLs can overlap legacy grants, and neither
+  `google_storage_bucket_acl` nor `google_storage_default_object_acl` has an
+  importer in that provider version. No ACLs are synthesized for uniform or
+  fine-grained buckets.
+- A typed bucket filter selects just the bucket. For members, use e.g.
+  `--filter="Type=storage_bucket_iam_member;Name=member;Value='user:reader@example.org'"`.
+  For exact IDs quote the whole value inside the filter to preserve colons:
+  `--filter="storage_bucket_iam_member='b/demo/roles/storage.objectViewer/user:reader@example.org'"`.
+  Conditional state IDs append `/TITLE/DESCRIPTION/EXPRESSION`. Terraform's
+  manual import argument is instead `b/BUCKET ROLE MEMBER [TITLE]`.
+
+**Upgrading existing output:** Back up the configuration and state, then
+regenerate in a clean directory and, for remote state, a new prefix. Do not
+apply the new output over old files. Old member addresses used just the
+bucket, so a single old address cannot be mapped to every grant. The new labels
+use the bucket plus a digest of the full provider state ID. Compare bucket,
+role, principal and condition against live IAM and the old state. Move only
+verified one-to-one member matches, and import missing members if adopting
+them in an existing workspace. Remove superseded policy, binding and ACL
+addresses from **state without destroying remote access** and retire their
+configuration together. If retaining authoritative management, exclude the
+member resources instead. Review `terraform plan` for grants or revocations
+before applying. Regenerate old saved plans; Terraformer rejects overlapping
+access models and bucket-only member IDs rather than migrating them in place.
