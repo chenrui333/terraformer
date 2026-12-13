@@ -68,8 +68,12 @@ func (p *GCPProvider) Init(args []string) error {
 	if len(args) > 3 {
 		return errors.New("gcp: expected at most region, project and provider type")
 	}
-	if len(args) == 3 && args[2] != "" && args[2] != "beta" {
-		return errors.New("unsupported Google provider type: omit --provider-type or specify beta")
+	var variant string
+	if len(args) > 2 {
+		variant = args[2]
+		if variant != "" && variant != "beta" {
+			return errors.New("unsupported Google provider type: omit --provider-type or specify beta")
+		}
 	}
 
 	projectName := os.Getenv("GOOGLE_CLOUD_PROJECT")
@@ -85,9 +89,7 @@ func (p *GCPProvider) Init(args []string) error {
 	}
 	p.projectName = projectName
 	p.region = *region
-	if len(args) > 2 {
-		p.providerType = args[2]
-	}
+	p.providerType = variant
 	return nil
 }
 
