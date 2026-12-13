@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net/url"
 	"sync"
 	"time"
 
@@ -69,15 +70,14 @@ func (s *KubernetesService) cluster() (*clusterClients, error) {
 // Patch services probe many kinds. RBAC or a vanished API can prevent a
 // kind from being listed, but once a snapshot starts every page is required.
 func (s *KubernetesService) listPatchItems(client dynamic.Interface, gv schema.GroupVersion, resource metav1.APIResource, visit func(runtime.Object)) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
 	rc := client.Resource(gv.WithResource(resource.Name))
 	listClient := dynamic.ResourceInterface(rc)
 	if resource.Namespaced {
 		listClient = rc.Namespace(metav1.NamespaceAll)
 	}
-	return listItems(ctx, s, func(ctx context.Context, opts metav1.ListOptions) (*unstructured.UnstructuredList, error) {
+	return listItems(context.Background(), s, func(ctx context.Context, opts metav1.ListOptions) (*unstructured.UnstructuredList, error) {
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
 		page, err := listClient.List(ctx, opts)
 		if opts.Continue == "" && (apierrors.IsForbidden(err) || apierrors.IsNotFound(err)) {
 			log.Printf("kubernetes: skipping unavailable %s/%s: %v", gv, resource.Name, err)
@@ -104,7 +104,15 @@ func listItems[T runtime.Object](
 			}
 			seen[token] = struct{}{}
 		}
-		return list(ctx, opts)
+		page, err := list(ctx, opts)
+		if err != nil && opts.Continue != "" {
+			// Transport errors include the full URL, including opaque tokens.
+			var requestErr *url.Error
+			if errors.As(err, &requestErr) {
+				return nil, requestErr.Err
+			}
+		}
+		return page, err
 	})
 	p.PageBufferSize = 0
 	err := p.EachListItem(ctx, metav1.ListOptions{}, func(obj runtime.Object) error {

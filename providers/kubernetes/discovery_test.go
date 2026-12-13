@@ -3,6 +3,7 @@
 package kubernetes
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -13,6 +14,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
@@ -240,6 +243,71 @@ func TestPreferredResourcesAllGroupsFailed(t *testing.T) {
 	if _, err := kubernetesPreferredResources(metadataPatchDiscoveryClient{err: failure}); !errors.Is(err, failure) {
 		t.Fatalf("empty discovery error = %v, want %v", err, failure)
 	}
+}
+
+type patchPageTransport func(*http.Request) (*http.Response, error)
+
+func (f patchPageTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestPatchListDeadlinePerPage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Each page finishes within 30s; the complete snapshot takes 40s.
+		client := dynamic.NewForConfigOrDie(&rest.Config{
+			Host: "https://cluster.invalid",
+			Transport: patchPageTransport(func(req *http.Request) (*http.Response, error) {
+				select {
+				case <-req.Context().Done():
+					return nil, req.Context().Err()
+				case <-time.After(20 * time.Second):
+				}
+				w := httptest.NewRecorder()
+				w.Header().Set("Content-Type", "application/json")
+				name, next := "one", "page-two"
+				if req.URL.Query().Get("continue") == "page-two" {
+					name, next = "two", ""
+				}
+				fmt.Fprintf(w, `{"apiVersion":"v1","kind":"ConfigMapList","metadata":{"continue":%q},
+					"items":[{"metadata":{"namespace":"team","name":%q,"labels":{"app":"a"}}}]}`, next, name)
+				return w.Result(), nil
+			}),
+		})
+		service := &MetadataPatch{AttributeName: "labels"}
+		resource := metav1.APIResource{Name: "configmaps", Kind: "ConfigMap", Namespaced: true}
+		version := schema.GroupVersion{Version: "v1"}
+		err := service.initResourceList(client, version, resource)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertResourceIDs(t, service.Resources, []string{
+			"apiVersion=v1,kind=ConfigMap,namespace=team,name=one",
+			"apiVersion=v1,kind=ConfigMap,namespace=team,name=two",
+		})
+	})
+}
+
+func TestPatchListDeadlineStillStopsSlowPage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client := dynamic.NewForConfigOrDie(&rest.Config{
+			Host: "https://cluster.invalid",
+			Transport: patchPageTransport(func(req *http.Request) (*http.Response, error) {
+				if req.URL.Query().Get("continue") != "" {
+					<-req.Context().Done()
+					return nil, req.Context().Err()
+				}
+				w := httptest.NewRecorder()
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, `{"apiVersion":"v1","kind":"ConfigMapList","metadata":{"continue":"opaque-marker"},"items":[]}`)
+				return w.Result(), nil
+			}),
+		})
+		service := &MetadataPatch{AttributeName: "labels"}
+		err := service.initResourceList(client, schema.GroupVersion{Version: "v1"}, metav1.APIResource{Name: "configmaps", Kind: "ConfigMap", Namespaced: true})
+		if !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "opaque-marker") {
+			t.Fatalf("want deadline error without a continuation token, got %v", err)
+		}
+	})
 }
 
 func TestPatchServicesRejectIncompleteLists(t *testing.T) {
