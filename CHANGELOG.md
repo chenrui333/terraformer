@@ -1,5 +1,49 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes and migration
+
+* Remove the `metal` and `alicloud` commands, their SDKs and their standalone
+  downloads. For archived Terraformer plans, keep the matching original
+  executable for offline recovery. Equinix Metal is discontinued. For Alibaba
+  Cloud, use the [Alibaba Cloud Terraform provider](https://registry.terraform.io/providers/aliyun/alicloud/latest/docs)
+  and its resource-specific import instructions.
+* Drop AWS `appmesh`, `media_store`, `opsworks`, `pinpoint`, `qldb`, `waf`
+  and `waf_regional` following [AWS service shutdowns](https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html).
+  Inventory replacement services separately. Use `wafv2_cloudfront` or
+  `wafv2_regional`, not renamed Classic state. Regenerate plans without retired services.
+* Use [OctopusDeploy/octopusdeploy](docs/octopus.md) and
+  [vatesfr/xenorchestra](docs/xen.md) in freshly initialized workspaces.
+  Regenerate plans rather than changing publisher strings in old state.
+  Octopus no longer inventories accounts, feeds or certificates; project
+  trigger addresses now include the ID.
+* Follow the [Fastly](docs/fastly.md) resource and filter names even when
+  selecting `service_v1`. For [Datadog](docs/datadog.md), replace legacy AWS
+  integration selectors with `integration_aws_account` for role-based access.
+  Application keys are no longer exported. Pin [PAN-OS](docs/panos.md) below
+  v2: the v2 location model and import IDs are incompatible with v1 state.
+* GCS bucket IAM imports now use individual members. Do not manage the same
+  grant through both an authoritative policy or binding and a member. Back up
+  state and reconcile ownership before applying. See [Google Cloud](docs/gcp.md).
+* Go callers of the Okta adapter should use `Client()` with the v9 SDK instead
+  of the v6 client or `ClientV6()`. This does not change CLI credentials.
+
+### Import safety
+
+Use a separate output directory and bucket prefix per account and scope.
+Back up existing state and regenerate into a **new directory** for the first
+run. Terraformer will not assume ownership of files created by old versions.
+Keep `.terraformer-manifest.json` with generated files. A missing manifest
+does not authorize replacing existing remote state.
+
+Imports stage output before publication. Use a filesystem that supports hard
+links. If `.terraformer-publish` remains, stop concurrent writers and preserve
+the entire directory, including `old/` and `new/`. Compare local and remote
+state versions before restoring a consistent generation from backup. Do not
+delete the journal just to make a retry succeed. Review `terraform validate`
+and `terraform plan` in the regenerated workspace before applying anything.
+
 ## 0.13.20 — 2026-12-12
 
 `0.13.20` updates the Go toolchain and provider SDKs to address security

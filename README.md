@@ -234,10 +234,15 @@ sudo mv "terraformer-${PROVIDER}-${OS}-${ARCH}" /usr/local/bin/terraformer
 **From source**
 1.  Run `git clone <terraformer repo> && cd terraformer/`
 2.  Run `go mod download`
-3.  Run `go build -v` for all providers OR build with one provider
-`go run build/main.go aws` (writes `terraformer-aws`). For a custom subset,
-`go run build/main.go aws,google` writes `terraformer-aws-google`. Both
-builders select commands at compile time and leave the checkout unchanged.
+3.  Run `go build -v` for all providers, `go run build/main.go github` for
+    one, or `go run build/main.go aws,google` for a comma-separated subset.
+    The last example writes `terraformer-aws-google`. Both builders select
+    commands at compile time and leave the source unchanged.
+
+For a local-state-only GitHub build, run
+`go build -tags=tfm_local,tfm_select,tfm_github -o terraformer-github .`.
+This excludes the GCS output backend, not cloud dependencies needed by the
+selected providers. Released binaries retain bucket support.
 
 #### Terraform Providers
 
@@ -280,13 +285,13 @@ Links to download Terraform provider plugins:
 * Network
     * Myrasec provider >1.44 - [here](https://github.com/Myra-Security-GmbH/terraform-provider-myrasec)
     * Cloudflare provider >=5.19.1 - [Cloudflare provider releases](https://github.com/cloudflare/terraform-provider-cloudflare/releases)
-    * Fastly provider >0.16.1 - [here](https://releases.hashicorp.com/terraform-provider-fastly/)
+    * [Fastly 10.5.0](docs/fastly.md) — [provider releases](https://github.com/fastly/terraform-provider-fastly/releases)
     * NS1 provider >1.8.3 - [here](https://releases.hashicorp.com/terraform-provider-ns1/)
-    * PAN-OS provider >= 1.8.3 - [here](https://github.com/PaloAltoNetworks/terraform-provider-panos)
+    * [PAN-OS >= 1.8.3, < 2.0.0](docs/panos.md)
 * VCS
     * GitHub provider >=2.2.1 - [here](https://releases.hashicorp.com/terraform-provider-github/)
 * Monitoring & System Management
-    * Datadog provider >2.1.0 - [here](https://releases.hashicorp.com/terraform-provider-datadog/)
+    * [Datadog >= 4.9.0](docs/datadog.md)
     * New Relic provider >2.0.0 - [here](https://releases.hashicorp.com/terraform-provider-newrelic/)
     * Mackerel provider > 0.0.6 - [here](https://github.com/mackerelio-labs/terraform-provider-mackerel)
     * Pagerduty >=1.9 - [here](https://releases.hashicorp.com/terraform-provider-pagerduty/)
@@ -298,7 +303,8 @@ Links to download Terraform provider plugins:
     * Logz.io provider >=1.1.1 - [here](https://github.com/jonboydell/logzio_terraform_provider/)
     * Commercetools provider >= 0.21.0 - [here](https://github.com/labd/terraform-provider-commercetools)
     * Mikrotik provider >= 0.2.2 - [here](https://github.com/ddelnano/terraform-provider-mikrotik)
-    * Xen Orchestra provider >= 0.18.0 - [here](https://github.com/ddelnano/terraform-provider-xenorchestra)
+    * [Octopus Deploy 1.22.2](docs/octopus.md)
+    * [Xen Orchestra 0.42.0](docs/xen.md) — [provider registry](https://registry.terraform.io/providers/vatesfr/xenorchestra/0.42.0/docs)
     * GmailFilter provider >= 1.0.1 - [here](https://github.com/yamamoto-febc/terraform-provider-gmailfilter)
     * Vault provider - [here](https://github.com/hashicorp/terraform-provider-vault)
     * Auth0 provider - [Auth0 Terraform provider](https://github.com/auth0/terraform-provider-auth0)
