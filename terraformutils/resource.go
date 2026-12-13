@@ -86,8 +86,9 @@ func NewResource(id, resourceName, resourceType, provider string,
 	attributes map[string]string,
 	allowEmptyValues []string,
 	additionalFields map[string]interface{}) Resource {
+	name := TfSanitize(resourceName)
 	return Resource{
-		ResourceName: TfSanitize(resourceName),
+		ResourceName: name,
 		Item:         nil,
 		Provider:     provider,
 		InstanceState: &tfcompat.InstanceState{
@@ -96,7 +97,7 @@ func NewResource(id, resourceName, resourceType, provider string,
 		},
 		InstanceInfo: &tfcompat.InstanceInfo{
 			Type: resourceType,
-			Id:   fmt.Sprintf("%s.%s", resourceType, TfSanitize(resourceName)),
+			Id:   resourceType + "." + name,
 		},
 		AdditionalFields: additionalFields,
 		AllowEmptyValues: allowEmptyValues,
