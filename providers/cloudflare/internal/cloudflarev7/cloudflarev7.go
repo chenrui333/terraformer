@@ -377,7 +377,7 @@ func listWithPaginationOptions[T any](ctx context.Context, api *API, endpoint st
 			return []T{}, info, err
 		}
 		if autoPaginate && params.Page > 0 && info.Page > 0 && info.Page != params.Page {
-			return nil, info, fmt.Errorf("Cloudflare pagination: requested page %d, got %d", params.Page, info.Page)
+			return nil, info, fmt.Errorf("invalid Cloudflare pagination: requested page %d, got %d", params.Page, info.Page)
 		}
 		results = append(results, pageResults...)
 		if !autoPaginate || !info.HasMorePages() {
@@ -389,14 +389,14 @@ func listWithPaginationOptions[T any](ctx context.Context, api *API, endpoint st
 				seenCursors = make(map[string]struct{})
 			}
 			if _, seen := seenCursors[next.Cursor]; seen {
-				return nil, info, errors.New("Cloudflare pagination: repeated cursor")
+				return nil, info, errors.New("invalid Cloudflare pagination: repeated cursor")
 			}
 			seenCursors[next.Cursor] = struct{}{}
 			params.Page = 0
 			params.Cursor = next.Cursor
 		} else {
 			if params.Cursor != "" || next.Page <= params.Page {
-				return nil, info, errors.New("Cloudflare pagination did not advance")
+				return nil, info, errors.New("invalid Cloudflare pagination did not advance")
 			}
 			params.Page = next.Page
 		}

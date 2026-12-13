@@ -67,7 +67,7 @@ func (g *DNSGenerator) loadDNS(ctx context.Context, api *cf.API) error {
 
 	for _, zone := range zones {
 		if zone.ID == "" {
-			return fmt.Errorf("Cloudflare zone %q has no ID", zone.Name)
+			return fmt.Errorf("listed Cloudflare zone %q has no ID", zone.Name)
 		}
 		if zone.Name == "" {
 			details, err := api.ZoneDetails(ctx, zone.ID)
