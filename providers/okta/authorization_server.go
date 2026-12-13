@@ -32,7 +32,7 @@ func (g AuthorizationServerGenerator) createResources(authorizationServerList []
 }
 
 func (g *AuthorizationServerGenerator) InitResources() error {
-	ctx, client, e := g.discoveryClient()
+	ctx, client, e := g.Client()
 	if e != nil {
 		return e
 	}

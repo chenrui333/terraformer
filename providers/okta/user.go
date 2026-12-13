@@ -25,7 +25,7 @@ func (g UserGenerator) createResources(userList []okta.User) []terraformutils.Re
 }
 
 func (g *UserGenerator) InitResources() error {
-	ctx, client, err := g.discoveryClient()
+	ctx, client, err := g.Client()
 	if err != nil {
 		return err
 	}

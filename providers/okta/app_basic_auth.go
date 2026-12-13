@@ -31,7 +31,7 @@ func (g AppBasicAuthGenerator) createResources(appList []okta.ListApplications20
 }
 
 func (g *AppBasicAuthGenerator) InitResources() error {
-	ctx, client, e := g.discoveryClient()
+	ctx, client, e := g.Client()
 	if e != nil {
 		return e
 	}

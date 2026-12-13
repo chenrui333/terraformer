@@ -31,7 +31,7 @@ func (g AppThreeFieldGenerator) createResources(appList []okta.ListApplications2
 }
 
 func (g *AppThreeFieldGenerator) InitResources() error {
-	ctx, client, e := g.discoveryClient()
+	ctx, client, e := g.Client()
 	if e != nil {
 		return e
 	}

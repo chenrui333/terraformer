@@ -68,7 +68,7 @@ func (g UserSchemaPropertyGenerator) createResources(userSchema *okta.UserSchema
 
 func (g *UserSchemaPropertyGenerator) InitResources() error {
 	var resources []terraformutils.Resource
-	ctx, client, e := g.discoveryClient()
+	ctx, client, e := g.Client()
 	if e != nil {
 		return e
 	}

@@ -25,7 +25,7 @@ func (g TrustedOriginGenerator) createResources(trustedOriginList []okta.Trusted
 }
 
 func (g *TrustedOriginGenerator) InitResources() error {
-	ctx, client, e := g.discoveryClient()
+	ctx, client, e := g.Client()
 	if e != nil {
 		return e
 	}

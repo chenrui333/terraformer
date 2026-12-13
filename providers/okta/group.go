@@ -26,7 +26,7 @@ func (g GroupGenerator) createResources(groupList []okta.Group) []terraformutils
 }
 
 func (g *GroupGenerator) InitResources() error {
-	ctx, client, e := g.discoveryClient()
+	ctx, client, e := g.Client()
 	if e != nil {
 		return e
 	}

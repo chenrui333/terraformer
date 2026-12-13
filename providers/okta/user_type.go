@@ -25,7 +25,7 @@ func (g UserTypeGenerator) createResources(userTypeList []okta.UserType) []terra
 }
 
 func (g *UserTypeGenerator) InitResources() error {
-	ctx, client, e := g.discoveryClient()
+	ctx, client, e := g.Client()
 	if e != nil {
 		return e
 	}

@@ -1,5 +1,8 @@
 ### Use with Okta
 
+Go callers of `OktaService.Client` must use `github.com/okta/okta-sdk-golang/v9/okta`.
+`ClientV6` is no longer provided. CLI arguments and Terraform resource IDs are unchanged.
+
 Example:
 
 ```

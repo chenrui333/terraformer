@@ -34,7 +34,7 @@ func (g AppSignOnPolicyGenerator) createResources(policies []okta.ListPolicies20
 }
 
 func (g *AppSignOnPolicyGenerator) InitResources() error {
-	ctx, client, err := g.discoveryClient()
+	ctx, client, err := g.Client()
 	if err != nil {
 		return err
 	}

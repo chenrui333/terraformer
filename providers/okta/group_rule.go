@@ -25,7 +25,7 @@ func (g GroupRuleGenerator) createResources(groupRuleList []okta.GroupRule) []te
 }
 
 func (g *GroupRuleGenerator) InitResources() error {
-	ctx, client, e := g.discoveryClient()
+	ctx, client, e := g.Client()
 	if e != nil {
 		return e
 	}
