@@ -15,7 +15,10 @@ type AppRoleAssignmentServiceGenerator struct {
 }
 
 func (az *AppRoleAssignmentServiceGenerator) listResources() ([]msgraph.AppRoleAssignment, error) {
-	client, fail := az.getAppRoleAssignmentsClient()
+	client, err := az.getAppRoleAssignmentsClient()
+	if err != nil {
+		return nil, err
+	}
 	servicePrincipalsClient, err := az.getServicePrincipalsClient()
 	if err != nil {
 		return nil, err
@@ -24,9 +27,6 @@ func (az *AppRoleAssignmentServiceGenerator) listResources() ([]msgraph.AppRoleA
 
 	var resources []msgraph.AppRoleAssignment
 
-	if fail != nil {
-		return nil, fail
-	}
 	ctx := context.Background()
 
 	servicePrincipals, _, spErr := servicePrincipalsClient.List(ctx, odata.Query{})
@@ -36,7 +36,7 @@ func (az *AppRoleAssignmentServiceGenerator) listResources() ([]msgraph.AppRoleA
 
 	for _, sp := range *servicePrincipals {
 		spID := sp.ID()
-		if spID == nil {
+		if spID == nil || !az.assignmentParentSelected(*spID) {
 			continue
 		}
 		appRoleAssignments, _, araErr := client.List(ctx, *spID, odata.Query{})
@@ -50,9 +50,10 @@ func (az *AppRoleAssignmentServiceGenerator) listResources() ([]msgraph.AppRoleA
 			if assignment.PrincipalType == nil || *assignment.PrincipalType != "ServicePrincipal" {
 				continue
 			}
-			if assignment.Id != nil {
-				resources = append(resources, assignment)
+			if assignment.ResourceId == nil || *assignment.ResourceId != *spID {
+				return nil, fmt.Errorf("app role assignment does not identify the listed resource service principal")
 			}
+			resources = append(resources, assignment)
 		}
 	}
 
@@ -63,16 +64,19 @@ func (az *AppRoleAssignmentServiceGenerator) appendResource(resource *msgraph.Ap
 	if resource == nil {
 		return fmt.Errorf("azuread_app_role_assignment resource is nil")
 	}
-	// {objectId}/{type}/{subId}
-	principalID, err := azureADRequiredString("azuread_app_role_assignment", "principalId", resource.PrincipalId)
-	if err != nil {
+	if _, err := azureADRequiredString("azuread_app_role_assignment", "principalId", resource.PrincipalId); err != nil {
 		return err
 	}
 	assignmentID, err := azureADRequiredString("azuread_app_role_assignment", "id", resource.Id)
 	if err != nil {
 		return err
 	}
-	id := fmt.Sprintf("%s/appRoleAssignment/%s", principalID, assignmentID)
+	// Graph lists appRoleAssignedTo under the resource, not the grantee.
+	resourceID, err := azureADRequiredString("azuread_app_role_assignment", "resourceId", resource.ResourceId)
+	if err != nil {
+		return err
+	}
+	id := servicePrincipalPath + resourceID + assignmentPath + assignmentID
 	az.appendSimpleResource(id, azureADQualifiedResourceName(resource.PrincipalDisplayName, id), "azuread_app_role_assignment")
 	return nil
 }
