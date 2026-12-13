@@ -314,11 +314,24 @@ func (tx *transaction) prepareJournal() error {
 	if err := tx.guard(); err != nil {
 		return err
 	}
-	// Leave identical private files in place. They need neither a backup
-	// nor a durable staged copy: recovery already recognizes live == old.
-	// Commit still verifies both hashes and permissions before reusing one.
-	for name, hash := range tx.Next.Files {
-		if tx.Remote == nil && tx.Old.Files[name] == hash {
+	// Recovery verifies every retained staged copy, including reused files.
+	if runtime.GOOS != "windows" {
+		for name := range tx.Next.Files {
+			if err := tx.syncStaged(name); err != nil {
+				return err
+			}
+		}
+		if tx.Remote != nil {
+			// Bucket state is staged but is not a local manifest entry.
+			if err := tx.syncStaged(stateName); err != nil {
+				return err
+			}
+		}
+	}
+	// Leave identical private files in place. Commit verifies both hashes
+	// and permissions again; recovery already recognizes live == old.
+	for name, hash := range tx.Old.Files {
+		if tx.Remote == nil && tx.Next.Files[name] == hash {
 			info, err := tx.root.Lstat(name)
 			if err != nil {
 				return err
@@ -334,24 +347,7 @@ func (tx *transaction) prepareJournal() error {
 				continue
 			}
 		}
-		if runtime.GOOS != "windows" {
-			if err := tx.syncStaged(name); err != nil {
-				return err
-			}
-		}
-	}
-	if runtime.GOOS != "windows" && tx.Remote != nil {
-		// Bucket state is staged but is not a local manifest entry.
-		if err := tx.syncStaged(stateName); err != nil {
-			return err
-		}
-	}
-	// Back up independent bytes only when the batch needs publication.
-	// A writer may still hold the old inode open after we replace it.
-	for name, hash := range tx.Old.Files {
-		if tx.reused[name] {
-			continue
-		}
+		// A writer may still hold the old inode open after replacement.
 		if err := tx.copyBackup(name, hash); err != nil {
 			return err
 		}

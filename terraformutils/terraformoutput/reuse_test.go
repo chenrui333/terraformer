@@ -21,8 +21,15 @@ func TestChangedStateReusesVerifiedConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	checkConfig := func() {
 		t.Helper()
+		if got, err := os.ReadFile(path); err != nil || !bytes.Equal(original, got) {
+			t.Fatalf("unchanged configuration was corrupted: %v", err)
+		}
 		if live, err := os.Stat(path); err != nil || !os.SameFile(old, live) {
 			t.Fatalf("unchanged configuration was replaced: %v", err)
 		}
