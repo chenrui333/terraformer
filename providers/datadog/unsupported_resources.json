@@ -2,14 +2,13 @@
   "version": 1,
   "resources": [
     {
-      "resource": "datadog_integration_aws_account",
-      "service_family": "integration_aws",
-      "reason": "Wildcard --resources=* conflicts with legacy integration_aws generator; required empty blocks are dropped by Terraformer's flatmap parser before AllowEmptyValues is consulted.",
-      "evidence": "Provider v4 validators require logs_config.lambda_forwarder, metrics_config.namespace_filters, and traces_config.xray_services blocks even when empty. Terraformer's FlatmapParser.fromFlatmapList drops zero-count children before isValueAllowed can preserve them. Additionally, running alongside integration_aws generates duplicate ownership for the same AWS accounts.",
-      "status": "deferred",
+      "resource": "datadog_application_key",
+      "service_family": "application_key",
+      "reason": "Datadog provider v4 removed application key import support.",
+      "evidence": "The v4 application key resource has no ImportState implementation. Existing managed keys remain readable but one-time key secrets cannot be recovered.",
+      "status": "unsupported",
       "references": [
-        "https://github.com/chenrui333/terraformer/issues/336",
-        "https://registry.terraform.io/providers/DataDog/datadog/latest/docs/resources/integration_aws_account"
+        "https://github.com/DataDog/terraform-provider-datadog/blob/v4.33.0/docs/guides/v4-upgrade-guide.md"
       ]
     },
     {

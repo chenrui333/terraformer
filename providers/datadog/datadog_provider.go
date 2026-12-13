@@ -148,6 +148,12 @@ func (p *DatadogProvider) GetConfig() cty.Value {
 
 // InitService ...
 func (p *DatadogProvider) InitService(serviceName string, verbose bool) error {
+	switch serviceName {
+	case "application_key":
+		return errors.New("datadog: provider v4 removed import support for application_key; exclude it and regenerate the plan")
+	case "integration_aws", "integration_aws_lambda_arn", "integration_aws_log_collection":
+		return fmt.Errorf("datadog: provider v4 removed %s; regenerate the plan with integration_aws_account using Datadog AWS account configuration IDs", serviceName)
+	}
 	if !terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
 		return errors.New(p.GetName() + ": " + serviceName + " not supported service")
 	}
@@ -169,7 +175,6 @@ func (p *DatadogProvider) GetSupportedService() map[string]terraformutils.Servic
 		"agentless_scanning_azure_scan_options":    &AgentlessScanningAzureScanOptionsGenerator{},
 		"agentless_scanning_gcp_scan_options":      &AgentlessScanningGcpScanOptionsGenerator{},
 		"api_key":                                  &APIKeyGenerator{},
-		"application_key":                          &ApplicationKeyGenerator{},
 		"app_builder_app":                          &AppBuilderAppGenerator{},
 		"apm_retention_filter":                     &APMRetentionFilterGenerator{},
 		"apm_retention_filter_order":               &APMRetentionFilterOrderGenerator{},
@@ -208,9 +213,7 @@ func (p *DatadogProvider) GetSupportedService() map[string]terraformutils.Servic
 		"logs_metric":                              &LogsMetricGenerator{},
 		"logs_pipeline_order":                      &LogsPipelineOrderGenerator{},
 		"logs_restriction_query":                   &LogsRestrictionQueryGenerator{},
-		"integration_aws":                          &IntegrationAWSGenerator{},
-		"integration_aws_lambda_arn":               &IntegrationAWSLambdaARNGenerator{},
-		"integration_aws_log_collection":           &IntegrationAWSLogCollectionGenerator{},
+		"integration_aws_account":                  &IntegrationAWSAccountGenerator{},
 		"integration_azure":                        &IntegrationAzureGenerator{},
 		"integration_confluent_resource":           &IntegrationConfluentResourceGenerator{},
 		"integration_fastly_service":               &IntegrationFastlyServiceGenerator{},
@@ -390,22 +393,10 @@ func (p DatadogProvider) GetResourceConnections() map[string]map[string][]string
 				"sub_team_id", "id",
 			},
 		},
-		"integration_aws_lambda_arn": {
-			"integration_aws": {
-				"account_id", "account_id",
-			},
-		},
-		"integration_aws_log_collection": {
-			"integration_aws": {
-				"account_id", "account_id",
-			},
-		},
 		"logs_archive": {
-			"integration_aws": {
-				"s3.account_id", "account_id",
-				"s3.role_name", "role_name",
-				"s3_archive.account_id", "account_id",
-				"s3_archive.role_name", "role_name",
+			"integration_aws_account": {
+				"s3.account_id", "aws_account_id",
+				"s3_archive.account_id", "aws_account_id",
 			},
 			"integration_gcp": {
 				"gcs.project_id", "project_id",
