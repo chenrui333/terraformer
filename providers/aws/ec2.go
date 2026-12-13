@@ -4,6 +4,9 @@ package aws
 
 import (
 	"context"
+	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -24,12 +27,31 @@ func (g *Ec2Generator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := ec2.NewFromConfig(config)
+	return g.loadInstances(context.Background(), ec2.NewFromConfig(config))
+}
+
+type instanceReader interface {
+	ec2.DescribeInstancesAPIClient
+	DescribeInstanceAttribute(context.Context, *ec2.DescribeInstanceAttributeInput, ...func(*ec2.Options)) (*ec2.DescribeInstanceAttributeOutput, error)
+}
+
+func (g *Ec2Generator) loadInstances(ctx context.Context, svc instanceReader) error {
 	filters := []types.Filter{
 		{
 			Name:   aws.String("instance-state-name"),
 			Values: []string{"running", "stopped"},
 		},
+	}
+	ids := g.instanceIDs()
+	if ids != nil {
+		if len(ids) == 0 {
+			return nil
+		}
+		// Filter values are capped at 200. Unlike InstanceIds, a filter
+		// tolerates stale IDs and supports paging.
+		if len(ids) <= 200 {
+			filters = append(filters, types.Filter{Name: aws.String("instance-id"), Values: slices.Sorted(maps.Keys(ids))})
+		}
 	}
 	for _, filter := range g.Filter {
 		if strings.HasPrefix(filter.FieldPath, "tags.") && filter.IsApplicable("instance") {
@@ -43,29 +65,39 @@ func (g *Ec2Generator) InitResources() error {
 		Filters: filters,
 	})
 	for p.HasMorePages() {
-		page, e := p.NextPage(context.TODO())
+		page, e := p.NextPage(ctx)
 		if e != nil {
 			return e
 		}
 		for _, reservation := range page.Reservations {
 			for _, instance := range reservation.Instances {
+				id := aws.ToString(instance.InstanceId)
+				if id == "" {
+					return fmt.Errorf("missing instance ID in DescribeInstances response")
+				}
+				if ids != nil && !ids[id] {
+					continue
+				}
 				name := ""
 				for _, tag := range instance.Tags {
-					if strings.ToLower(*tag.Key) == "name" {
-						name = *tag.Value
+					if strings.EqualFold(aws.ToString(tag.Key), "name") {
+						name = aws.ToString(tag.Value)
 					}
 				}
-				attr, err := svc.DescribeInstanceAttribute(context.TODO(), &ec2.DescribeInstanceAttributeInput{
+				attr, err := svc.DescribeInstanceAttribute(ctx, &ec2.DescribeInstanceAttributeInput{
 					Attribute:  types.InstanceAttributeNameUserData,
 					InstanceId: instance.InstanceId,
 				})
+				if err != nil {
+					return fmt.Errorf("read user data for %s: %w", id, err)
+				}
 				userDataBase64 := ""
-				if err == nil && attr.UserData != nil && attr.UserData.Value != nil {
+				if attr.UserData != nil && attr.UserData.Value != nil {
 					userDataBase64 = *attr.UserData.Value
 				}
 				r := terraformutils.NewResource(
-					*instance.InstanceId,
-					*instance.InstanceId+"_"+name,
+					id,
+					id+"_"+name,
 					"aws_instance",
 					"aws",
 					map[string]string{
@@ -80,6 +112,24 @@ func (g *Ec2Generator) InitResources() error {
 		}
 	}
 	return nil
+}
+
+// instanceIDs intersects the selectors required by InitialCleanup.
+func (g *Ec2Generator) instanceIDs() map[string]bool {
+	var ids map[string]bool
+	for _, filter := range g.Filter {
+		if filter.FieldPath != "id" || !filter.IsApplicable("instance") {
+			continue
+		}
+		matches := make(map[string]bool)
+		for _, id := range filter.AcceptableValues {
+			if ids == nil || ids[id] {
+				matches[id] = true
+			}
+		}
+		ids = matches
+	}
+	return ids
 }
 
 func (g *Ec2Generator) PostConvertHook() error {
