@@ -34,6 +34,26 @@ func FuzzHCLLiteral(f *testing.F) {
 	})
 }
 
+func TestScalarSectionForms(t *testing.T) {
+	body := map[string]any{"name": "é", "enabled": true}
+	for _, kind := range []string{"resource", "output"} {
+		entry := body
+		if kind == "resource" {
+			entry = map[string]any{"example": body}
+		}
+		typed := map[string]any{kind: map[string]map[string]any{"sample": entry}}
+		generic := map[string]any{kind: map[string]any{"sample": entry}}
+		want, err := Print(typed, nil, "hcl", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok, err := scalarHCL(generic, true)
+		if !ok || err != nil || !bytes.Equal(got, want) || !bytes.Equal(got, hclwrite.Format(got)) {
+			t.Fatalf("different %s output: %v\n%s\n%s", kind, err, got, want)
+		}
+	}
+}
+
 func TestAlignedScalarResources(t *testing.T) {
 	r := NewSimpleResource("id", "record", "example_entry", "example", nil)
 	r.Item = map[string]any{"count": json.Number("9007199254740993"), "a": true, "caption": "text ☃", "ref": "${example_entry.parent.id}"}

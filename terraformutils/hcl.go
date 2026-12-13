@@ -106,29 +106,54 @@ func scalarHCL(root map[string]any, sorted bool) ([]byte, bool, error) {
 		b.WriteString("}\n")
 		return true, nil
 	}
-	if outputs, ok := root["output"].(map[string]map[string]any); ok {
-		for _, name := range orderedHCLKeys(outputs, sorted) {
-			if ok, err := block("output ", name, outputs[name]); !ok || err != nil {
-				return nil, ok, err
+	outputs, isOutput := root["output"]
+	if !isOutput {
+		outputs = root["resource"]
+	}
+	write := func(name string, entry map[string]any) (bool, error) {
+		if isOutput {
+			return block("output ", name, entry)
+		}
+		header := "resource " + quoteHCLLabel(name) + " "
+		for _, label := range orderedHCLKeys(entry, sorted) {
+			if b.Len() != 0 {
+				b.WriteByte('\n')
+			}
+			body, _ := entry[label].(map[string]any)
+			if ok, err := block(header, label, body); !ok || err != nil {
+				return ok, err
 			}
 		}
-	} else if types, ok := root["resource"].(map[string]map[string]any); ok {
-		for _, typ := range orderedHCLKeys(types, sorted) {
-			header := "resource " + quoteHCLLabel(typ) + " "
-			for _, name := range orderedHCLKeys(types[typ], sorted) {
-				if b.Len() != 0 {
-					b.WriteByte('\n')
-				}
-				body, _ := types[typ][name].(map[string]any)
-				if ok, err := block(header, name, body); !ok || err != nil {
-					return nil, ok, err
-				}
-			}
-		}
-	} else {
-		return nil, false, nil
+		return true, nil
+	}
+	var ok bool
+	var err error
+	switch section := outputs.(type) {
+	case map[string]map[string]any:
+		ok, err = scalarEntries(section, sorted, write)
+	case map[string]any:
+		ok, err = scalarEntries(section, sorted, write)
+	}
+	if !ok || err != nil {
+		return nil, ok, err
 	}
 	return []byte(b.String()), true, nil
+}
+
+func scalarEntries[T any](section map[string]T, sorted bool, write func(string, map[string]any) (bool, error)) (bool, error) {
+	if section == nil {
+		return false, nil
+	}
+	for _, name := range orderedHCLKeys(section, sorted) {
+		entry, _ := any(section[name]).(map[string]any)
+		if entry == nil {
+			return false, nil
+		}
+		if ok, err := write(name, entry); !ok || err != nil {
+			return ok, err
+		}
+	}
+	return true, nil
 }
 
 var simpleTraversal = regexp.MustCompile(`^\$\{[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)+\}$`)
