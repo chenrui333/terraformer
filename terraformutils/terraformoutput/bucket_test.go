@@ -224,6 +224,44 @@ func TestBucketPublicationReconcilesAmbiguousClose(t *testing.T) {
 	}
 }
 
+func TestBucketReplayProtectsProviderMetadata(t *testing.T) {
+	const state = `{"version":4,"resources":[{"type":"test_item","name":"before","instances":[{"private":"YWJj"}]}]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			w.Header().Set("X-Goog-Generation", "1")
+			fmt.Fprint(w, state)
+		case http.MethodPost:
+			if r.URL.Query().Get("ifGenerationMatch") != "0" {
+				t.Error("replay attempted to replace remote state")
+			}
+			fmt.Fprint(w, `{"generation":"1"}`)
+		default:
+			t.Errorf("unexpected method %s", r.Method)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("STORAGE_EMULATOR_HOST", server.URL)
+	dir := t.TempDir()
+	bucket := &BucketState{Name: "example"}
+	before := testGeneration(dir, "before")
+	render := before.Render
+	before.Render = func(stage string) ([]byte, error) {
+		_, err := render(stage)
+		return []byte(state), err
+	}
+	if err := Publish(t.Context(), []Generation{before}, bucket); err != nil {
+		t.Fatal(err)
+	}
+	defer captureFiles(t, dir, "before.tf", manifestName)()
+	after := testGeneration(dir, "after")
+	after.Replay = true
+	if err := Publish(t.Context(), []Generation{after}, bucket); err == nil || !strings.Contains(err.Error(), "direct import") {
+		t.Fatalf("expected replay rejection, got %v", err)
+	}
+	assertAbsent(t, dir, "after.tf", stateName, journal)
+}
+
 func TestBucketPublicationRefusesModifiedRemoteState(t *testing.T) {
 	var mu sync.Mutex
 	uploads := 0

@@ -79,6 +79,26 @@ func (p *HoneycombProvider) ValidateImport(resources []string) error {
 	if !slices.Contains(resources, "board") && !slices.Contains(resources, "*") {
 		return nil
 	}
+	return p.validateBoardVersion()
+}
+
+// ValidateImportPlan must check the installed reader again on replay. A
+// saved board can also be regrouped under another service in an edited plan.
+func (p *HoneycombProvider) ValidateImportPlan(services map[string][]terraformutils.Resource) error {
+	if _, ok := services["board"]; ok {
+		return p.validateBoardVersion()
+	}
+	for _, rows := range services {
+		for i := range rows {
+			if info := rows[i].InstanceInfo; info != nil && info.Type == "honeycombio_flexible_board" {
+				return p.validateBoardVersion()
+			}
+		}
+	}
+	return nil
+}
+
+func (p *HoneycombProvider) validateBoardVersion() error {
 	version := strings.TrimPrefix(providerwrapper.GetProviderVersion(p.GetName()), "~> ")
 	var minor, patch uint
 	if _, err := fmt.Sscanf(version, "0.%d.%d", &minor, &patch); err != nil ||

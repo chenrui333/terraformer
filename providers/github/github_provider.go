@@ -3,6 +3,7 @@
 package github
 
 import (
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -132,6 +133,14 @@ func (*GithubProvider) ValidateImport(resources []string) error {
 		}
 	}
 	return nil
+}
+
+// ValidateImportPlan also covers edited plans, before any GitHub authentication.
+func (p *GithubProvider) ValidateImportPlan(services map[string][]terraformutils.Resource) error {
+	if _, ok := services["organization"]; !ok {
+		return nil
+	}
+	return p.ValidateImport(slices.Sorted(maps.Keys(services)))
 }
 
 func (p *GithubProvider) InitService(serviceName string, verbose bool) error {

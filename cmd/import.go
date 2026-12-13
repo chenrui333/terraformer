@@ -539,7 +539,15 @@ func (plan *ImportPlan) validateForPublication(provider terraformutils.ProviderG
 	if err := validateImportPlan(provider, plan); err != nil {
 		return err
 	}
-	return plan.validateResources()
+	if err := plan.validateResources(); err != nil {
+		return err
+	}
+	// Saved selections are already expanded and exclusions applied. Check
+	// filters for both CLI and Go replay without running discovery-only auth.
+	if validator, ok := provider.(importFilterValidator); ok && plan.Version != "" {
+		return validator.ValidateFilters(plan.Options.Filter, plan.Options.Resources)
+	}
+	return nil
 }
 
 func ImportFromPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) error {
@@ -577,7 +585,7 @@ func publishPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) er
 	add := func(service string, resources []terraformutils.Resource, counts map[string]int) {
 		path := Path(options.PathPattern, provider.GetName(), service, options.PathOutput)
 		generations = append(generations, terraformoutput.Generation{
-			Path: path, Owner: owner, Counts: counts,
+			Path: path, Owner: owner, Counts: counts, Replay: plan.Version != "",
 			Render: func(stage string) ([]byte, error) {
 				if err := terraformoutput.StageHclFiles(resources, provider, stage, service, options.Compact, options.Output, !options.NoSort); err != nil {
 					return nil, err
