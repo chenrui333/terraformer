@@ -9,6 +9,22 @@ Example:
   ./terraformer import github --owner=YOUR_ORGANIZATION --resources=repositories --base-url=https://your-enterprise-github-url
 ```
 
+`--resources='*'` imports memberships, blocks and projects once, under
+`members/`, `organization_blocks/` and `organization_projects/` respectively.
+Use `--excludes=members` with the wildcard to skip membership discovery.
+
+For compatibility, `--resources=organization` still writes all three types
+under `organization/`. Do not combine it with any of those individual
+services. `--resources='*,organization'` also selects all three individual
+services and is rejected unless exclusions remove the overlap.
+`organization_webhooks` is separate. Exclusions apply to service names, not
+to types inside the aggregate.
+
+If a previous wildcard import created both layouts, back up the states and
+choose one layout before applying Terraform. Existing files and state are not
+moved or removed. To keep the aggregate layout, select `organization` and any
+other non-overlapping services explicitly instead of using `*`.
+
 Supports only organizational resources. List of supported resources:
 
 *   `members`

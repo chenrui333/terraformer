@@ -1,0 +1,136 @@
+//go:build !tfm_select || tfm_github
+
+// SPDX-License-Identifier: Apache-2.0
+
+package cmd
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestGitHubOrganizationOwnership(t *testing.T) {
+	t.Setenv("GITHUB_APP_ID", "")
+	t.Setenv("GITHUB_APP_INSTALLATION_ID", "")
+	t.Setenv("GITHUB_APP_PEM_FILE", "")
+	const (
+		base    = "generated/github/acme/"
+		member  = "github_membership.tfer--alice=acme:alice"
+		block   = "github_organization_block.tfer--bob=bob"
+		project = "github_organization_project.tfer--42=42"
+	)
+	for _, tc := range []struct {
+		name      string
+		resources []string
+		excludes  []string
+		calls     []string
+		addresses []string
+	}{
+		{
+			name:      "wildcard",
+			resources: []string{"*"},
+			calls:     []string{"members", "blocks", "projectsV2", "hooks", "repos", "teams", "user/keys"},
+			addresses: []string{base + "members/" + member, base + "organization_blocks/" + block, base + "organization_projects/" + project},
+		},
+		{
+			name:      "wildcard without memberships",
+			resources: []string{"*"},
+			excludes:  []string{"members"},
+			calls:     []string{"blocks", "projectsV2", "hooks", "repos", "teams", "user/keys"},
+			addresses: []string{base + "organization_blocks/" + block, base + "organization_projects/" + project},
+		},
+		{
+			name:      "wildcard with explicit aggregate and individual services excluded",
+			resources: []string{"*", "organization"},
+			excludes:  []string{"members", "organization_blocks", "organization_projects"},
+			calls:     []string{"members", "blocks", "projectsV2", "hooks", "repos", "teams", "user/keys"},
+			addresses: []string{base + "organization/" + member, base + "organization/" + block, base + "organization/" + project},
+		},
+		{
+			name:      "explicit aggregate",
+			resources: []string{"organization"},
+			calls:     []string{"members", "blocks", "projectsV2"},
+			addresses: []string{base + "organization/" + member, base + "organization/" + block, base + "organization/" + project},
+		},
+		{
+			name:      "overlap removed by exclusion",
+			resources: []string{"organization", "members"},
+			excludes:  []string{"organization"},
+			calls:     []string{"members"},
+			addresses: []string{base + "members/" + member},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				path := strings.TrimPrefix(r.URL.Path, "/api/v3/")
+				path = strings.TrimPrefix(path, "orgs/acme/")
+				calls = append(calls, path)
+				w.Header().Set("Content-Type", "application/json")
+				switch path {
+				case "members":
+					_, _ = w.Write([]byte(`[{"login":"alice"}]`))
+				case "blocks":
+					_, _ = w.Write([]byte(`[{"login":"bob"}]`))
+				case "projectsV2":
+					_, _ = w.Write([]byte(`[{"id":42}]`))
+				default:
+					_, _ = w.Write([]byte(`[]`))
+				}
+			}))
+			t.Cleanup(server.Close)
+			provider := newGitHubProvider()
+			if err := provider.Init([]string{"acme", "test-token", server.URL}); err != nil {
+				t.Fatal(err)
+			}
+			opts := githubImportOptions(ImportOptions{Resources: tc.resources, Excludes: tc.excludes, PathPattern: DefaultPathPattern}, "acme")
+			selected := filterValidationResources(provider, opts.Resources, opts.Excludes)
+			if err := validateImport(provider, selected); err != nil {
+				t.Fatal(err)
+			}
+			var addresses []string
+			for _, name := range selected {
+				if err := provider.InitService(name, false); err != nil {
+					t.Fatal(err)
+				}
+				service := provider.GetService()
+				if err := service.InitResources(); err != nil {
+					t.Fatal(err)
+				}
+				path := Path(opts.PathPattern, provider.GetName(), name, DefaultPathOutput)
+				for _, resource := range service.GetResources() {
+					addresses = append(addresses, path+resource.InstanceInfo.Id+"="+resource.InstanceState.ID)
+				}
+			}
+			if !slices.Equal(calls, tc.calls) || !slices.Equal(addresses, tc.addresses) {
+				t.Fatalf("got calls %v and addresses %v, want %v and %v", calls, addresses, tc.calls, tc.addresses)
+			}
+		})
+	}
+}
+
+func TestGitHubOrganizationOverlapFailsPreflight(t *testing.T) {
+	provider := newGitHubProvider()
+	for _, tc := range []struct {
+		resources []string
+		conflict  string
+	}{
+		{[]string{"members", "organization"}, "members"},
+		{[]string{"organization_blocks", "organization"}, "organization_blocks"},
+		{[]string{"organization_projects", "organization"}, "organization_projects"},
+		{[]string{"*", "organization"}, "members"},
+		{[]string{"organization", "*"}, "members"},
+	} {
+		opts := githubImportOptions(ImportOptions{Resources: tc.resources}, "acme")
+		selected := filterValidationResources(provider, opts.Resources, opts.Excludes)
+		if err := validateImport(provider, selected); err == nil || !strings.Contains(err.Error(), "organization already includes "+tc.conflict) {
+			t.Errorf("expected overlap error for %v, got %v", tc.resources, err)
+		}
+	}
+	if err := validateImport(provider, []string{"organization", "organization_webhooks"}); err != nil {
+		t.Fatalf("webhooks are not owned by organization: %v", err)
+	}
+}
