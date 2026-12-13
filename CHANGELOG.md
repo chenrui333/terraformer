@@ -29,12 +29,13 @@
 * Go callers of the Okta adapter should use `Client()` with the v9 SDK instead
   of the v6 client or `ClientV6()`. This does not change CLI credentials.
 
-### Import safety
+* `--report` now requires a **new** filename per command. This protects both
+  earlier reports and unrelated files accidentally selected as the destination.
+  Reports are created with mode `0600`. Go callers of `cmd.Execute()` no longer
+  call `FinalizeReport()` or `HasReportFailures()`; check the returned error for
+  both import and report failures.
 
-`--report` now requires a **new** filename per command to prevent accidental
-state replacement. Reports are owner-only. Go callers of `cmd.Execute()` no
-longer call `FinalizeReport()` or `HasReportFailures()`; check the returned
-error for both import and report failures.
+### Import safety
 
 Use a separate output directory and bucket prefix per account and scope.
 Back up existing state and regenerate into a **new directory** for the first
