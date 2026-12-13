@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -31,8 +32,12 @@ func TestPublicationRejectsOverlappingDestinations(t *testing.T) {
 				child = filepath.Join(alias, "data")
 			}
 			batch := []Generation{testGeneration(child, "child"), testGeneration(dir, "parent")}
-			if err := Publish(t.Context(), batch, nil); err == nil {
-				t.Error("accepted overlapping outputs")
+			want := "overlapping output destinations"
+			if tc == "journal alias" {
+				want = "destination cannot be inside an import journal"
+			}
+			if err := Publish(t.Context(), batch, nil); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("got %v, want %q", err, want)
 			}
 			assertAbsent(t, dir, "data", "parent.tf", stateName, lockFile, journal+"/data")
 		})

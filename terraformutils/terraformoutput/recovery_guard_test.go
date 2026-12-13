@@ -134,13 +134,14 @@ func TestRecoverRetiredData(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "data", "other"), []byte("unrelated"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	defer captureFiles(t, dir, "data/value", "data/other", "live.tf", stateName, manifestName)()
+	before := captureFiles(t, dir, "data/value", "data/other", "live.tf", stateName, manifestName)
 	_, closeWriter := interruptPublication(t, nil, testGeneration(dir, "after"))
 	closeWriter()
-	assertAbsent(t, dir, "data/value")
+	assertAbsent(t, dir, "data/value") // Retired by the interrupted publication.
 	if err := Recover(t.Context(), []string{dir}, nil); err != nil {
 		t.Fatal(err)
 	}
+	before() // Recovery must restore the retired data along with the old state.
 	assertAbsent(t, dir, "after.tf", journal)
 }
 

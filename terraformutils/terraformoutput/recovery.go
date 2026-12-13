@@ -3,6 +3,7 @@
 package terraformoutput
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -71,6 +72,13 @@ func Recover(ctx context.Context, paths []string, bucket *BucketState) (err erro
 	}
 	if len(byPath) != 0 {
 		return errors.New("unrelated journals in recovery request")
+	}
+	for _, tx := range transactions {
+		if tx.record != nil {
+			if err := tx.loadPending(); err != nil {
+				return fmt.Errorf("checking pending publication record at %s: %w", tx.Path, err)
+			}
+		}
 	}
 	if leader.phase != intentFile {
 		return cleanup(transactions)
@@ -151,21 +159,13 @@ func (tx *transaction) load() error {
 	if record == nil {
 		if journalErr == nil {
 			entries, err := fs.ReadDir(tx.root.FS(), journal)
-			if err != nil || len(entries) != 0 {
+			if !tx.recovering || err != nil || len(entries) != 0 {
 				return errors.New("no durable publication record; inspect the journal manually")
 			}
 		}
 		return nil
 	}
 	tx.record = record
-	if info, err := tx.root.Lstat(pendingFile); err == nil {
-		if !info.Mode().IsRegular() {
-			return errors.New("unsafe pending publication record")
-		}
-		tx.pending = info
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
 	f, err := tx.openRegular(tx.phase)
 	if err != nil {
 		return err
@@ -178,6 +178,55 @@ func (tx *transaction) load() error {
 		return errors.New("invalid publication record")
 	}
 	return nil
+}
+
+// Only consider a partial write after the complete batch, destinations and
+// manifest digests have been checked. A pending record never authorizes undo.
+func (tx *transaction) loadPending() error {
+	f, err := tx.openRegular(pendingFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	info, statErr := f.Stat()
+	data, err := io.ReadAll(f)
+	if err := errors.Join(statErr, err, f.Close()); err != nil {
+		return err
+	}
+	canonical, err := json.Marshal(tx.intent)
+	if err != nil {
+		return err
+	}
+	if !matchesPending(canonical, data, tx.Remote != nil && bucketEnabled) {
+		return errors.New("unexpected pending publication record; inspect the journal manually")
+	}
+	tx.pending = info
+	return nil
+}
+
+func matchesPending(canonical, pending []byte, remote bool) bool {
+	if !bytes.HasPrefix(pending, []byte(`{"batch":`)) {
+		return false
+	}
+	if bytes.HasPrefix(canonical, pending) || bytes.Equal(canonical, bytes.TrimSuffix(pending, []byte("\n"))) {
+		return true
+	}
+	// A GCS save can change only the trailing attempt and written generation.
+	// Match through the bucket, key and prior generation before allowing a
+	// complete update or an interrupted write in those progress fields.
+	const progress = `,"attempt":`
+	i := bytes.LastIndex(canonical, []byte(progress))
+	if !remote || i < 0 || !bytes.HasPrefix(pending, canonical[:i+len(progress)]) {
+		return false
+	}
+	var updated intent
+	if err := json.NewDecoder(bytes.NewReader(pending)).Decode(&updated); err != nil {
+		return errors.Is(err, io.ErrUnexpectedEOF)
+	}
+	encoded, err := json.Marshal(updated)
+	return err == nil && bytes.Equal(encoded, bytes.TrimSuffix(pending, []byte("\n")))
 }
 
 func (tx *transaction) checkManifests() error {
