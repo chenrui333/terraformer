@@ -370,17 +370,34 @@ func listWithPaginationOptions[T any](ctx context.Context, api *API, endpoint st
 
 	var results []T
 	var seenCursors map[string]struct{}
-	for {
+	var expectedPages, expectedCount int
+	for pagesRead := 1; ; pagesRead++ {
 		var pageResults []T
 		info, err := api.get(ctx, endpoint, params, &pageResults)
 		if err != nil {
 			return []T{}, info, err
 		}
-		if autoPaginate && params.Page > 0 && info.Page > 0 && info.Page != params.Page {
+		if !autoPaginate {
+			return pageResults, info, nil
+		}
+		if params.Page > 0 && info.Page > 0 && info.Page != params.Page {
 			return nil, info, fmt.Errorf("invalid Cloudflare pagination: requested page %d, got %d", params.Page, info.Page)
 		}
+		if pageResults == nil || (info.Count > 0 && info.Count != len(pageResults)) {
+			return nil, info, errors.New("incomplete Cloudflare list result")
+		}
+		// A later page can omit result_info. Don't mistake that for the end
+		// of a collection when earlier responses promised more pages or items.
+		expectedPages = max(expectedPages, info.totalPages())
+		expectedCount = max(expectedCount, info.Total)
 		results = append(results, pageResults...)
-		if !autoPaginate || !info.HasMorePages() {
+		if !info.HasMorePages() {
+			if pagesRead < expectedPages {
+				return nil, info, fmt.Errorf("incomplete Cloudflare pagination: got %d of %d pages", pagesRead, expectedPages)
+			}
+			if expectedCount > 0 && len(results) != expectedCount {
+				return nil, info, fmt.Errorf("incomplete Cloudflare pagination: got %d items, expected %d", len(results), expectedCount)
+			}
 			return results, info, nil
 		}
 		next := info.Next()

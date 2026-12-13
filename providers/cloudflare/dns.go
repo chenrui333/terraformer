@@ -65,10 +65,19 @@ func (g *DNSGenerator) loadDNS(ctx context.Context, api *cf.API) error {
 		return fmt.Errorf("list Cloudflare zones: %w", err)
 	}
 
+	seenZones := make(map[string]struct{}, len(zones))
 	for _, zone := range zones {
 		if zone.ID == "" {
 			return fmt.Errorf("listed Cloudflare zone %q has no ID", zone.Name)
 		}
+		if _, seen := seenZones[zone.ID]; seen {
+			return fmt.Errorf("duplicate Cloudflare zone ID %s", zone.ID)
+		}
+		seenZones[zone.ID] = struct{}{}
+	}
+
+	resources := g.Resources
+	for _, zone := range zones {
 		if zone.Name == "" {
 			details, err := api.ZoneDetails(ctx, zone.ID)
 			if err != nil {
@@ -83,11 +92,20 @@ func (g *DNSGenerator) loadDNS(ctx context.Context, api *cf.API) error {
 		if err != nil {
 			return fmt.Errorf("list Cloudflare DNS records for zone %s: %w", zone.ID, err)
 		}
-		g.Resources = append(g.Resources, dnsZoneResource(zone))
+		resources = append(resources, dnsZoneResource(zone))
+		seenRecords := make(map[string]struct{}, len(records))
 		for _, record := range records {
-			g.Resources = append(g.Resources, dnsRecordResource(zone, record))
+			if record.ID == "" {
+				return fmt.Errorf("missing DNS record ID for Cloudflare zone %s", zone.ID)
+			}
+			if _, seen := seenRecords[record.ID]; seen {
+				return fmt.Errorf("duplicate DNS record ID for Cloudflare zone %s", zone.ID)
+			}
+			seenRecords[record.ID] = struct{}{}
+			resources = append(resources, dnsRecordResource(zone, record))
 		}
 	}
+	g.Resources = resources
 	return nil
 }
 

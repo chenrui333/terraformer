@@ -107,6 +107,38 @@ func TestDNSDiscoveryIncompleteZone(t *testing.T) {
 	}
 }
 
+func TestDNSDiscoveryRejectsIncompleteResults(t *testing.T) {
+	zones := dnsResponse{"/zones?page=1&per_page=50", 200, `{"success":true,"result":[{"id":"z1","name":"example.org"}]}`}
+	pageOne := dnsResponse{"/zones/z1/dns_records?page=1&per_page=100", 200, `{"success":true,"result":[{"id":"r1","name":"a.example.org","type":"A"}],"result_info":{"page":1,"total_pages":2,"total_count":2}}`}
+	for _, body := range []string{
+		`{"success":true}`,
+		`{"success":true,"result":null}`,
+		`{"success":true,"result":[]}`,
+		`{"success":true,"result":[{"name":"b.example.org","type":"A"}]}`,
+		`{"success":true,"result":[{"id":"r1","name":"a.example.org","type":"A"}]}`,
+	} {
+		resources, err := discoverDNS(t, zones, pageOne, dnsResponse{"/zones/z1/dns_records?page=2&per_page=100", 200, body})
+		if err == nil || !strings.Contains(err.Error(), "zone z1") || len(resources) != 0 {
+			t.Errorf("final page %s: got %d resources and %v, want incomplete zone error", body, len(resources), err)
+		}
+	}
+
+	resources, err := discoverDNS(t, zones, dnsResponse{"/zones/z1/dns_records?page=1&per_page=100", 200, `{"success":true,"result":[]}`})
+	if err != nil || len(resources) != 1 || resources[0].InstanceState.ID != "z1" {
+		t.Fatalf("empty record list: got %d resources, error %v; want zone only", len(resources), err)
+	}
+}
+
+func TestDNSDiscoveryRejectsRepeatedZone(t *testing.T) {
+	resources, err := discoverDNS(t,
+		dnsResponse{"/zones?page=1&per_page=50", 200, `{"success":true,"result":[{"id":"z1","name":"example.org"}],"result_info":{"page":1,"total_pages":2}}`},
+		dnsResponse{"/zones?page=2&per_page=50", 200, `{"success":true,"result":[{"id":"z1","name":"example.org"}]}`},
+	)
+	if err == nil || !strings.Contains(err.Error(), "duplicate Cloudflare zone ID") || len(resources) != 0 {
+		t.Fatalf("got %d resources, error %v; want duplicate zone error without partial resources", len(resources), err)
+	}
+}
+
 func TestDNSDiscoveryPropagatesFailures(t *testing.T) {
 	const denied = `{"success":false,"errors":[{"code":1000,"message":"denied"}]}`
 	for _, tc := range []struct {
@@ -118,6 +150,11 @@ func TestDNSDiscoveryPropagatesFailures(t *testing.T) {
 			{"/zones?page=1&per_page=50", 200, `{"success":true,"result":[{"id":"z1","name":"example.org"}],"result_info":{"page":1,"total_pages":2}}`},
 			{"/zones?page=2&per_page=50", 403, denied},
 		}, "list Cloudflare zones"},
+		{"second zone denied", []dnsResponse{
+			{"/zones?page=1&per_page=50", 200, `{"success":true,"result":[{"id":"z1","name":"example.org"},{"id":"z2","name":"example.net"}]}`},
+			{"/zones/z1/dns_records?page=1&per_page=100", 200, `{"success":true,"result":[]}`},
+			{"/zones/z2/dns_records?page=1&per_page=100", 403, denied},
+		}, "list Cloudflare DNS records for zone z2"},
 		{"detail denied", []dnsResponse{
 			{"/zones?page=1&per_page=50", 200, `{"success":true,"result":[{"id":"z1"}]}`},
 			{"/zones/z1", 403, denied},

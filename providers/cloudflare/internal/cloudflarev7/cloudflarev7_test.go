@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -125,6 +126,10 @@ func TestAutoPaginationRejectsStalledPages(t *testing.T) {
 		wantErr string
 	}{
 		{"same page", []ResultInfo{{Page: 1, TotalPages: 3}, {Page: 1, TotalPages: 3}}, "requested page 2, got 1"},
+		{"missing page number", []ResultInfo{{TotalPages: 2}}, "incomplete"},
+		{"lost continuation", []ResultInfo{{Page: 1, TotalPages: 3}, {}}, "incomplete"},
+		{"missing last item", []ResultInfo{{Page: 1, PerPage: 1, Total: 2}, {Page: 2, Total: 3}}, "incomplete"},
+		{"wrong page count", []ResultInfo{{Page: 1, Count: 2}}, "incomplete"},
 		{"same cursor", []ResultInfo{{Cursor: "a"}, {Cursor: "a"}}, "repeated cursor"},
 		{"cursor cycle", []ResultInfo{{Cursor: "a"}, {Cursors: ResultInfoCursors{After: "b"}}, {Cursor: "a"}}, "repeated cursor"},
 	} {
@@ -199,13 +204,17 @@ func TestListDNSRecordsAutoPaginatesWhenPaginationOmitted(t *testing.T) {
 
 		switch page {
 		case "1":
-			writeTestResponse(t, w, []DNSRecord{{ID: "record-1", Name: "a.example.com", Type: "A"}}, map[string]int{
+			pageRecords := make([]DNSRecord, 100)
+			for i := range pageRecords {
+				pageRecords[i] = DNSRecord{ID: "record-" + strconv.Itoa(i+1), Name: "a.example.com", Type: "A"}
+			}
+			writeTestResponse(t, w, pageRecords, map[string]int{
 				"page":        1,
 				"per_page":    100,
 				"total_count": 101,
 			})
 		case "2":
-			writeTestResponse(t, w, []DNSRecord{{ID: "record-2", Name: "b.example.com", Type: "A"}}, map[string]int{
+			writeTestResponse(t, w, []DNSRecord{{ID: "record-101", Name: "b.example.com", Type: "A"}}, map[string]int{
 				"page":        2,
 				"per_page":    100,
 				"total_count": 101,
@@ -219,10 +228,10 @@ func TestListDNSRecordsAutoPaginatesWhenPaginationOmitted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListDNSRecords() error = %v", err)
 	}
-	if got, want := len(records), 2; got != want {
+	if got, want := len(records), 101; got != want {
 		t.Fatalf("record count = %d, want %d", got, want)
 	}
-	if records[0].ID != "record-1" || records[1].ID != "record-2" {
+	if records[0].ID != "record-1" || records[100].ID != "record-101" {
 		t.Fatalf("records = %#v, want records from both pages", records)
 	}
 	if info == nil || info.Page != 2 {
