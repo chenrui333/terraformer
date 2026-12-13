@@ -238,6 +238,8 @@ jobs:
         path: ${{ steps.go.outputs.GOCACHE }}
         key: full-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
         restore-keys: full-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
+    - name: Verify restored module contents
+      run: go mod verify
     - name: Go Mod Tidy
       run: go mod tidy
     - name: Check go.mod and go.sum

@@ -305,8 +305,9 @@ The release workflow keeps the preflight, source scan and GoReleaser gates.
 [Snapshot 49093660716](https://github.com/chenrui333/terraformer/actions/runs/49093660716)
 spent 861 seconds on the non-fixture preflight build with the generic cache;
 the main preflight at the same SHA spent 84 seconds with the native cache.
-Release preflight reads the latter when the tag supports it. Release scans
-and producers verify restored modules with `go mod verify`. Only the Linux
+Release preflight reads the latter when the tag supports it. Full-suite jobs,
+release preflight, scans and producers run `go mod verify` after setup, even
+when a restore did not report an exact cache hit. Only the Linux
 amd64 producer on a non-publishing snapshot can reuse the Ubuntu compiled
 graph. Tag producers build fresh objects; no release job saves a validation
 cache or reuses a previously linked release executable.

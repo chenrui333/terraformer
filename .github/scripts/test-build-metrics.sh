@@ -35,10 +35,22 @@ mv "$fixture/new" "$fixture/benchmarks.txt"
 GITHUB_SHA=second measure report > "$fixture/log"
 grep -Fq '::warning::build peak RSS increased' "$fixture/log"
 grep -Fq 'first/BenchmarkJoin/large-2` | 40.0 |' "$fixture/summary"
-printf '%s\n' '{"phase":"build","seconds":20,"status":0,"peak_rss_bytes":2000000000}' > "$fixture/build-phases.jsonl"
-BUILD_CACHE=cold measure report > "$fixture/log"
+report_rss() {
+  printf '{"phase":"build","seconds":20,"status":0,"peak_rss_bytes":%d}\n' "$1" > "$fixture/build-phases.jsonl"
+  measure report > "$fixture/log"
+}
+
+# More than 10%, but exactly 128 MiB. The absolute bound must be exceeded.
+report_rss $((1200000000 + 128 * 1024 * 1024))
+[[ ! -s "$fixture/log" ]]
+
+BUILD_CACHE=cold report_rss 2000000000
 [[ ! -s "$fixture/log" ]]
 grep -Fq '| build | 0 | 20.000 | 1907.3 |' "$fixture/summary"
+
+# More than 128 MiB, but exactly 10% on the same cold-cache baseline.
+BUILD_CACHE=cold report_rss 2200000000
+[[ ! -s "$fixture/log" ]]
 
 status=0
 measure test bash -c 'exit 37' || status=$?

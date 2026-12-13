@@ -62,6 +62,10 @@ jobs:
       with:
         go-version-file: go.mod
         cache: false
+    # The native preflight may restore a same-toolchain fallback, not just an
+    # exact key. Verify before any preflight package discovery or compilation.
+    - name: Verify restored module contents
+      run: go mod verify
     - name: Run provider dependency preflight
       env:
         GOFLAGS: -p=2
@@ -91,13 +95,11 @@ jobs:
         go-version-file: go.mod
         cache: false
     - name: Restore Go modules
-      id: modules
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.go.outputs.GOMODCACHE }}
         key: full-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
     - name: Verify restored module contents
-      if: steps.modules.outputs.cache-hit == 'true'
       run: go mod verify
     - name: Run blocking source package vulnerability scan
       run: ONLY_GOVULNCHECK=1 bash .github/scripts/provider-dependency-preflight.sh
@@ -184,13 +186,11 @@ jobs:
         go-version-file: go.mod
         cache: false
     - name: Restore Go modules
-      id: modules
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.go.outputs.GOMODCACHE }}
         key: full-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
     - name: Verify restored module contents
-      if: steps.modules.outputs.cache-hit == 'true'
       run: go mod verify
     # Only the non-publishing snapshot can consume a previous compilation.
     # Build tag assets with fresh, runner-local objects shared within a target.
