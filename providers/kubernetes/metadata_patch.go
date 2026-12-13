@@ -3,11 +3,10 @@
 package kubernetes
 
 import (
-	"context"
+	"fmt"
 	"log"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/iancoleman/strcase"
@@ -28,8 +27,6 @@ const (
 	annotationsServiceName       = "annotations"
 	annotationsTerraformType     = "kubernetes_annotations"
 	annotationsAllowEmptyPattern = `^annotations\.`
-
-	metadataPatchListTimeout = 30 * time.Second
 )
 
 type MetadataPatch struct {
@@ -70,15 +67,14 @@ func (m *MetadataPatch) initResources(client dynamic.Interface, lists []*metav1.
 
 		gv, err := schema.ParseGroupVersion(list.GroupVersion)
 		if err != nil {
-			continue
+			return fmt.Errorf("kubernetes: metadata patch discovery: %w", err)
 		}
 		for _, resource := range list.APIResources {
 			if !metadataPatchSupportsResource(resource) {
 				continue
 			}
 			if err := m.initResourceList(client, gv, resource); err != nil {
-				log.Printf("kubernetes: metadata patch skipped %s/%s: %v", list.GroupVersion, resource.Name, err)
-				continue
+				return fmt.Errorf("kubernetes: list %s/%s for %s: %w", list.GroupVersion, resource.Name, m.AttributeName, err)
 			}
 		}
 	}
@@ -86,22 +82,9 @@ func (m *MetadataPatch) initResources(client dynamic.Interface, lists []*metav1.
 }
 
 func (m *MetadataPatch) initResourceList(client dynamic.Interface, gv schema.GroupVersion, resource metav1.APIResource) error {
-	resourceClient := client.Resource(schema.GroupVersionResource{
-		Group:    gv.Group,
-		Version:  gv.Version,
-		Resource: resource.Name,
-	})
-	listClient := dynamic.ResourceInterface(resourceClient)
-	if resource.Namespaced {
-		listClient = resourceClient.Namespace(metav1.NamespaceAll)
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), metadataPatchListTimeout)
-	defer cancel()
-
 	apiVersion := metadataPatchAPIVersion(gv)
 	terraformType := m.terraformType()
-	return listItems(ctx, &m.KubernetesService, listClient.List, func(obj runtime.Object) {
+	return m.listPatchItems(client, gv, resource, func(obj runtime.Object) {
 		item := *obj.(*unstructured.Unstructured)
 		if len(item.GetOwnerReferences()) > 0 {
 			return

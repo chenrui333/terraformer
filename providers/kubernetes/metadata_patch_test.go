@@ -11,6 +11,7 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/zclconf/go-cty/cty"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -165,7 +166,7 @@ func TestKubernetesPreferredResourcesReturnsNonPartialDiscoveryErrors(t *testing
 	}
 }
 
-func TestMetadataPatchInitResourcesSkipsListFailures(t *testing.T) {
+func TestMetadataPatchInitResourcesSkipsInitiallyForbiddenKind(t *testing.T) {
 	configMap := newUnstructured("v1", "ConfigMap", "app-config", "default")
 	configMap.SetLabels(map[string]string{"app": "demo"})
 	client := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(
@@ -177,7 +178,7 @@ func TestMetadataPatchInitResourcesSkipsListFailures(t *testing.T) {
 		configMap,
 	)
 	client.PrependReactor("list", "secrets", func(k8stesting.Action) (bool, runtime.Object, error) {
-		return true, nil, errors.New("forbidden")
+		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "secrets"}, "", nil)
 	})
 	service := &MetadataPatch{
 		TerraformType:     labelsTerraformType,

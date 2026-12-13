@@ -3,12 +3,9 @@
 package kubernetes
 
 import (
-	"context"
 	"fmt"
 	"hash/crc32"
-	"log"
 	"strings"
-	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 
@@ -23,7 +20,6 @@ const (
 	envServiceName       = "env"
 	envTerraformType     = "kubernetes_env"
 	envAllowEmptyPattern = "^env\\.[0-9]+\\.value$"
-	envListTimeout       = 30 * time.Second
 )
 
 var envSupportedKinds = map[string]struct{}{
@@ -66,15 +62,14 @@ func (e *Env) initResources(client dynamic.Interface, lists []*metav1.APIResourc
 
 		gv, err := schema.ParseGroupVersion(list.GroupVersion)
 		if err != nil {
-			continue
+			return fmt.Errorf("kubernetes: env discovery: %w", err)
 		}
 		for _, resource := range list.APIResources {
 			if !envSupportsResource(resource) {
 				continue
 			}
 			if err := e.initResourceList(client, gv, resource); err != nil {
-				log.Printf("kubernetes: env skipped %s/%s: %v", list.GroupVersion, resource.Name, err)
-				continue
+				return fmt.Errorf("kubernetes: list %s/%s for env: %w", list.GroupVersion, resource.Name, err)
 			}
 		}
 	}
@@ -82,22 +77,9 @@ func (e *Env) initResources(client dynamic.Interface, lists []*metav1.APIResourc
 }
 
 func (e *Env) initResourceList(client dynamic.Interface, gv schema.GroupVersion, resource metav1.APIResource) error {
-	resourceClient := client.Resource(schema.GroupVersionResource{
-		Group:    gv.Group,
-		Version:  gv.Version,
-		Resource: resource.Name,
-	})
-	listClient := dynamic.ResourceInterface(resourceClient)
-	if resource.Namespaced {
-		listClient = resourceClient.Namespace(metav1.NamespaceAll)
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), envListTimeout)
-	defer cancel()
-
 	apiVersion := metadataPatchAPIVersion(gv)
 	terraformType := e.terraformType()
-	return listItems(ctx, &e.KubernetesService, listClient.List, func(obj runtime.Object) {
+	return e.listPatchItems(client, gv, resource, func(obj runtime.Object) {
 		item := *obj.(*unstructured.Unstructured)
 		if len(item.GetOwnerReferences()) > 0 {
 			return

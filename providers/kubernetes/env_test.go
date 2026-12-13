@@ -3,7 +3,6 @@
 package kubernetes
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -11,6 +10,7 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/zclconf/go-cty/cty"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -116,7 +116,7 @@ func TestEnvInitResources(t *testing.T) {
 	}
 }
 
-func TestEnvInitResourcesSkipsListFailures(t *testing.T) {
+func TestEnvInitResourcesSkipsInitiallyForbiddenKind(t *testing.T) {
 	deployment := envTestDeployment("app", "default")
 	client := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(
 		runtime.NewScheme(),
@@ -127,7 +127,7 @@ func TestEnvInitResourcesSkipsListFailures(t *testing.T) {
 		deployment,
 	)
 	client.PrependReactor("list", "daemonsets", func(k8stesting.Action) (bool, runtime.Object, error) {
-		return true, nil, errors.New("forbidden")
+		return true, nil, apierrors.NewForbidden(schema.GroupResource{Group: "apps", Resource: "daemonsets"}, "", nil)
 	})
 	service := &Env{TerraformType: envTerraformType}
 
