@@ -157,8 +157,12 @@ func (p *ProvidersMapping) GetResourcesByService() map[string][]Resource {
 }
 
 func (p *ProvidersMapping) ConvertTFStates(providerWrapper *providerwrapper.ProviderWrapper, report *importreport.Report) {
+	if len(p.Resources) == 0 {
+		return
+	}
+	pass := newConversion(providerWrapper.GetSchema())
 	for resource := range p.Resources {
-		err := resource.ConvertTFstate(providerWrapper)
+		err := pass.convert(resource)
 		if err != nil {
 			log.Printf("failed to convert resources %s because of error %s", resource.InstanceInfo.Id, err)
 			service := p.providerToService[p.resourceToProvider[resource]]
@@ -188,8 +192,15 @@ func (p *ProvidersMapping) ConvertTFStates(providerWrapper *providerwrapper.Prov
 }
 
 func (p *ProvidersMapping) ConvertTypedStates(providerWrapper *providerwrapper.ProviderWrapper, report *importreport.Report) {
+	var pass *conversion
 	for resource := range p.Resources {
-		err := resource.ConvertTypedState(providerWrapper)
+		if resource.InstanceState.HasCurrentTypedAttributes() {
+			continue
+		}
+		if pass == nil {
+			pass = newConversion(providerWrapper.GetSchema())
+		}
+		err := pass.encode(resource)
 		if err != nil {
 			log.Printf("failed to convert typed state for resource %s because of error %s", resource.InstanceInfo.Id, err)
 			service := p.providerToService[p.resourceToProvider[resource]]

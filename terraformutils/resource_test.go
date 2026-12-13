@@ -207,7 +207,7 @@ func TestConvertTFstateUsesTypedManifestWhenFlatmapHasNoManifest(t *testing.T) {
 		IgnoreKeys: []string{"^id$"},
 	}
 
-	if err := resource.convertTFstate(kubernetesManifestTestSchema()); err != nil {
+	if err := newConversion(kubernetesManifestTestSchema()).convert(&resource); err != nil {
 		t.Fatalf("ConvertTFstate() error = %v", err)
 	}
 
@@ -269,13 +269,51 @@ func TestConvertTFstateKeepsParsedManifestWhenFlatmapHasManifest(t *testing.T) {
 		},
 	}
 
-	if err := resource.convertTFstate(kubernetesManifestTestSchema()); err != nil {
+	if err := newConversion(kubernetesManifestTestSchema()).convert(&resource); err != nil {
 		t.Fatalf("ConvertTFstate() error = %v", err)
 	}
 
 	manifest := resource.Item["manifest"].(map[string]interface{})
 	if manifest["apiVersion"] != "example.com/v1" {
 		t.Fatalf("manifest.apiVersion = %v, want flatmap value %q", manifest["apiVersion"], "example.com/v1")
+	}
+}
+
+func BenchmarkConvertResources(b *testing.B) {
+	pass := newConversion(kubernetesManifestTestSchema())
+	r := NewSimpleResource("example", "example", "kubernetes_manifest", "kubernetes", []string{"^manifest.key$"})
+	r.InstanceState.Attributes = map[string]string{"id": "example", "manifest.%": "1", "manifest.key": "value"}
+	r.IgnoreKeys = []string{"^id$", "^status$", `^endpoint\.(.*)`}
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := pass.convert(&r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestMissingResourceSchemaReturnsError(t *testing.T) {
+	r := NewSimpleResource("example", "example", "unavailable", "demo", nil)
+	if err := newConversion(kubernetesManifestTestSchema()).convert(&r); err == nil {
+		t.Fatal("missing resource schema accepted")
+	}
+}
+
+func TestConversionRespectsPerResourceRules(t *testing.T) {
+	pass := newConversion(kubernetesManifestTestSchema())
+	r := NewSimpleResource("example", "example", "kubernetes_manifest", "kubernetes", nil)
+	r.InstanceState.Attributes = map[string]string{"id": "example", "manifest.%": "1", "manifest.key": "value"}
+	r.IgnoreKeys = []string{"^id$"}
+	if err := pass.convert(&r); err != nil || r.Item["id"] != nil {
+		t.Fatalf("ignored id: %v, %v", r.Item, err)
+	}
+	r.IgnoreKeys = nil
+	if err := pass.convert(&r); err != nil || r.Item["id"] != "example" {
+		t.Fatalf("retained id: %v, %v", r.Item, err)
+	}
+	r.AllowEmptyValues = []string{"["}
+	if err := pass.convert(&r); err == nil {
+		t.Fatal("expected an invalid pattern error")
 	}
 }
 
