@@ -185,6 +185,10 @@ Will only import the s3 resources that have tag `Abc.def`.
 
 The `plan` command generates a planfile that contains all the resources set to be imported. By modifying the planfile before running the `import` command, you can rename or filter the resources you'd like to import.
 
+Use `terraformer import` directly if your provider relies on private bytes or resource identities. Direct imports preserve both in generated state when the provider returns them. Editable planfiles omit both, so `import plan` cannot restore them. Protect state and planfiles as sensitive data.
+
+Some CLIs omit resource identities when exporting state. For example, OpenTofu 1.11.14 retains private bytes but omits resource identity from `state pull` output. This command does not change stored state.
+
 The rest of subcommands and parameters are identical to the `import` command.
 
 ```

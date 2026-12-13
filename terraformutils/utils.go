@@ -17,6 +17,7 @@ import (
 
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
+	ctyjson "github.com/zclconf/go-cty/cty/json"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -53,10 +54,13 @@ type TfResourceV4 struct {
 }
 
 type TfInstanceV4 struct {
-	SchemaVersion       uint64            `json:"schema_version"`
-	Attributes          json.RawMessage   `json:"attributes,omitempty"`
-	AttributesFlat      map[string]string `json:"attributes_flat,omitempty"`
-	SensitiveAttributes *[]interface{}    `json:"sensitive_attributes,omitempty"`
+	SchemaVersion         uint64                   `json:"schema_version"`
+	Attributes            json.RawMessage          `json:"attributes,omitempty"`
+	AttributesFlat        map[string]string        `json:"attributes_flat,omitempty"`
+	SensitiveAttributes   *[]interface{}           `json:"sensitive_attributes,omitempty"`
+	Private               []byte                   `json:"private,omitempty"`
+	IdentitySchemaVersion *uint64                  `json:"identity_schema_version,omitempty"`
+	Identity              *ctyjson.SimpleJSONValue `json:"identity,omitempty"`
 }
 
 func NewTfState(resources []Resource) *TfStateV4 {
@@ -106,6 +110,11 @@ func NewTfState(resources []Resource) *TfStateV4 {
 func newTfInstance(resource Resource) TfInstanceV4 {
 	instance := TfInstanceV4{
 		SchemaVersion: schemaVersion(resource.InstanceState.Meta),
+		Private:       resource.InstanceState.Private,
+	}
+	if identity := resource.InstanceState.Identity; identity != nil {
+		instance.IdentitySchemaVersion = &identity.Version
+		instance.Identity = &identity.Data
 	}
 	if len(resource.InstanceState.TypedAttributes) > 0 {
 		emptySensitiveAttributes := []interface{}{}

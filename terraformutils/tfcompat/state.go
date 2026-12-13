@@ -47,6 +47,13 @@ func (r *ResourceAddress) String() string {
 	return r.Type + "." + r.Name
 }
 
+// ResourceIdentity is a provider-defined object, versioned independently
+// from both the resource attributes and the discovery/import ID.
+type ResourceIdentity struct {
+	Version uint64
+	Data    ctyjson.SimpleJSONValue
+}
+
 type InstanceState struct {
 	ID         string
 	Attributes map[string]string
@@ -55,6 +62,9 @@ type InstanceState struct {
 	TypedAttributes        json.RawMessage `json:"typed_attributes,omitempty"`
 	typedAttributesFlatmap map[string]string
 	Meta                   map[string]interface{}
+	// Provider-owned metadata belongs in tfstate only, never in editable plans.
+	Private  []byte            `json:"-"`
+	Identity *ResourceIdentity `json:"-"`
 }
 
 type OutputState struct {

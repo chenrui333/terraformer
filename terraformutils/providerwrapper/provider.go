@@ -201,7 +201,7 @@ func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.I
 		return nil, fmt.Errorf("missing schema for resource type %q", info.Type)
 	}
 
-	var value cty.Value
+	var result providerproto.ReadResourceResponse
 	prior, err := state.AttrsAsObjectValue(resourceSchema.Block.ImpliedType())
 	if err != nil {
 		if p.verbose {
@@ -209,8 +209,13 @@ func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.I
 		}
 		err = fmt.Errorf("prepare prior state: %w", err)
 	} else {
-		value, err = p.readPriorState(info.Type, func() providerproto.ReadResourceResponse {
-			return p.Provider.ReadResource(providerproto.ReadResourceRequest{TypeName: info.Type, PriorState: prior, Timeout: 5 * time.Minute})
+		req := providerproto.ReadResourceRequest{TypeName: info.Type, PriorState: prior, Timeout: 5 * time.Minute}
+		if state != nil {
+			req.Private = state.Private
+			req.CurrentIdentity = state.Identity
+		}
+		result, err = p.readPriorState(info.Type, func() providerproto.ReadResourceResponse {
+			return p.Provider.ReadResource(req)
 		})
 		if err != nil && terminalReadError(err) {
 			return nil, fmt.Errorf("read %s: %w", info.Type, err)
@@ -226,10 +231,12 @@ func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.I
 		if importErr != nil {
 			return nil, fmt.Errorf("refresh %s: %w; import fallback failed: %w", info.Type, err, importErr)
 		}
-		value = verified
+		result = verified
 	}
 
-	next := tfcompat.NewInstanceStateShimmedFromValue(value, int(resourceSchema.Version))
+	next := tfcompat.NewInstanceStateShimmedFromValue(result.NewState, int(resourceSchema.Version))
+	next.Private = result.Private
+	next.Identity = result.Identity
 	preserveKubernetesManifestID(info.Type, next, state)
 	preservePriorStateID(next, state)
 	if next.ID == "" {
@@ -254,17 +261,17 @@ func terminalReadError(err error) bool {
 
 // Positive retry counts have historically been total attempts. Even with
 // retries disabled the provider must read the discovery seed once.
-func (p *ProviderWrapper) readPriorState(resourceType string, read func() providerproto.ReadResourceResponse) (cty.Value, error) {
+func (p *ProviderWrapper) readPriorState(resourceType string, read func() providerproto.ReadResourceResponse) (providerproto.ReadResourceResponse, error) {
 	attempts := max(1, p.retryCount)
 	delay := time.Duration(max(0, p.retrySleepMs)) * time.Millisecond
 	for attempt := 1; ; attempt++ {
 		if p.ctx != nil && p.ctx.Err() != nil {
-			return cty.NilVal, p.ctx.Err()
+			return providerproto.ReadResourceResponse{}, p.ctx.Err()
 		}
 		resp := read()
-		value, err := checkedRead(resp)
+		verified, err := checkedRead(resp)
 		if err == nil || terminalReadError(err) {
-			return value, err
+			return verified, err
 		}
 
 		retry := attempt < attempts && resp.Diagnostics.HasErrors()
@@ -279,28 +286,28 @@ func (p *ProviderWrapper) readPriorState(resourceType string, read func() provid
 			}
 		}
 		if !retry {
-			return cty.NilVal, err
+			return providerproto.ReadResourceResponse{}, err
 		}
 		if err := p.Wait(delay); err != nil {
-			return cty.NilVal, err
+			return providerproto.ReadResourceResponse{}, err
 		}
 	}
 }
 
-func checkedRead(resp providerproto.ReadResourceResponse) (cty.Value, error) {
+func checkedRead(resp providerproto.ReadResourceResponse) (providerproto.ReadResourceResponse, error) {
 	if err := resp.Diagnostics.Err(); err != nil {
-		return cty.NilVal, err
+		return providerproto.ReadResourceResponse{}, err
 	}
 	if resp.NewState.IsNull() {
-		return cty.NilVal, errors.New("provider read returned null state")
+		return providerproto.ReadResourceResponse{}, errors.New("provider read returned null state")
 	}
 	if !resp.NewState.IsWhollyKnown() {
-		return cty.NilVal, errors.New("provider read returned unknown values")
+		return providerproto.ReadResourceResponse{}, errors.New("provider read returned unknown values")
 	}
-	return resp.NewState, nil
+	return resp, nil
 }
 
-func (p *ProviderWrapper) importResourceState(resourceType string, state *tfcompat.InstanceState) (cty.Value, error) {
+func (p *ProviderWrapper) importResourceState(resourceType string, state *tfcompat.InstanceState) (providerproto.ReadResourceResponse, error) {
 	id := ""
 	if state != nil {
 		id = state.ID
@@ -310,34 +317,35 @@ func (p *ProviderWrapper) importResourceState(resourceType string, state *tfcomp
 	}
 	resp := p.Provider.ImportResourceState(providerproto.ImportResourceStateRequest{TypeName: resourceType, ID: id})
 	if err := resp.Diagnostics.Err(); err != nil {
-		return cty.NilVal, err
+		return providerproto.ReadResourceResponse{}, err
 	}
 	if n := len(resp.ImportedResources); n != 1 {
-		return cty.NilVal, fmt.Errorf("import returned %d resources, expected exactly one", n)
+		return providerproto.ReadResourceResponse{}, fmt.Errorf("import returned %d resources, expected exactly one", n)
 	}
 	seed := resp.ImportedResources[0]
 	if seed.TypeName != resourceType {
-		return cty.NilVal, fmt.Errorf("import returned type %q, expected %q", seed.TypeName, resourceType)
+		return providerproto.ReadResourceResponse{}, fmt.Errorf("import returned type %q, expected %q", seed.TypeName, resourceType)
 	}
 	if seed.State.IsNull() {
-		return cty.NilVal, errors.New("import returned null state")
+		return providerproto.ReadResourceResponse{}, errors.New("import returned null state")
 	}
 	if !seed.State.IsWhollyKnown() {
-		return cty.NilVal, errors.New("import returned unknown values")
+		return providerproto.ReadResourceResponse{}, errors.New("import returned unknown values")
 	}
 
 	// An importer may only translate the import ID into a read key. Verify
 	// existence once without recursing through Refresh or flattening the seed.
-	value, err := checkedRead(p.Provider.ReadResource(providerproto.ReadResourceRequest{
-		TypeName:   resourceType,
-		PriorState: seed.State,
-		Private:    seed.Private,
-		Timeout:    5 * time.Minute,
+	verified, err := checkedRead(p.Provider.ReadResource(providerproto.ReadResourceRequest{
+		TypeName:        resourceType,
+		PriorState:      seed.State,
+		Private:         seed.Private,
+		CurrentIdentity: seed.Identity,
+		Timeout:         5 * time.Minute,
 	}))
 	if err != nil {
-		return cty.NilVal, fmt.Errorf("read imported resource: %w", err)
+		return providerproto.ReadResourceResponse{}, fmt.Errorf("read imported resource: %w", err)
 	}
-	return value, nil
+	return verified, nil
 }
 
 func preserveKubernetesManifestID(resourceType string, next *tfcompat.InstanceState, previous *tfcompat.InstanceState) {
