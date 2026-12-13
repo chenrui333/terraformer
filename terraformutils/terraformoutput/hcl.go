@@ -18,8 +18,10 @@ func OutputHclFiles(resources []terraformutils.Resource, provider terraformutils
 	}
 
 	providerConfig := map[string]interface{}{
-		"version": providerwrapper.GetProviderVersion(provider.GetName()),
-		"source":  terraformutils.ProviderSource(provider.GetName()),
+		"source": terraformutils.ProviderSource(provider.GetName()),
+	}
+	if version := providerwrapper.GetProviderVersion(provider.GetName()); version != "" {
+		providerConfig["version"] = version
 	}
 
 	if providerWithSource, ok := provider.(terraformutils.ProviderWithSource); ok {

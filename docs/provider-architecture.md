@@ -38,7 +38,7 @@ provider-specific investigation or tests.
 - Provider command under `cmd/provider_cmd_<name>.go`.
 - In the command file, use `//go:build !tfm_select || tfm_<name>` and
   register the command and generator together with `registerProvider`.
-- Provider source mapping in `terraformutils/provider_source.go`.
+- Provider source mapping in `terraformutils/internal/provideraddr/source.go`.
 - Provider source tests in `terraformutils/provider_source_test.go`.
 - Provider and service registration tests.
 - Docs page under `docs/<name>.md`.
