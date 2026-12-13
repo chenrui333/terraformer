@@ -2,7 +2,9 @@
 
 This provider uses the [terraform-provider-mikrotik](https://github.com/ddelnano/terraform-provider-mikrotik). The terraformer provider was built by [Dom Del Nano](https://github.com/ddelnano).
 
-Set `MIKROTIK_HOST`, `MIKROTIK_USER` and `MIKROTIK_PASSWORD` securely in the environment.
+Set `MIKROTIK_HOST` to the router's hostname and API port (for example,
+`router.example.com:8728`). Supply `MIKROTIK_USER` and `MIKROTIK_PASSWORD`
+securely in the environment.
 
 ```sh
 terraformer import mikrotik --resources=dhcp_lease
