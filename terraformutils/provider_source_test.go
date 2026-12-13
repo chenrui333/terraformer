@@ -56,7 +56,7 @@ func TestProviderSource(t *testing.T) {
 		"tencentcloud":                "tencentcloudstack/tencentcloud",
 		"vault":                       "hashicorp/vault",
 		"vultr":                       "vultr/vultr",
-		"xenorchestra":                "terra-farm/xenorchestra",
+		"xenorchestra":                "vatesfr/xenorchestra",
 		"yandex":                      "yandex-cloud/yandex",
 	}
 
@@ -74,8 +74,9 @@ func TestProviderConfigAddress(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]string{
-		"aws":        "provider[\"registry.terraform.io/hashicorp/aws\"]",
-		"cloudflare": "provider[\"registry.terraform.io/cloudflare/cloudflare\"]",
+		"aws":          "provider[\"registry.terraform.io/hashicorp/aws\"]",
+		"cloudflare":   "provider[\"registry.terraform.io/cloudflare/cloudflare\"]",
+		"xenorchestra": `provider["registry.terraform.io/vatesfr/xenorchestra"]`,
 	}
 
 	for provider, want := range testCases {

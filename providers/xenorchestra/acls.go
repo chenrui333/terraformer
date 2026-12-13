@@ -13,10 +13,18 @@ type AclGenerator struct { //nolint
 func (g AclGenerator) createResources(acls []client.Acl) []terraformutils.Resource {
 	var resources []terraformutils.Resource
 	for _, acl := range acls {
-		resourceName := acl.Id
+		// Vates refreshes by ID but requires all three fields in configuration.
+		if acl.Id == "" || acl.Subject == "" || acl.Object == "" {
+			continue
+		}
+		switch acl.Action {
+		case "admin", "operator", "viewer":
+		default:
+			continue
+		}
 		resources = append(resources, terraformutils.NewSimpleResource(
 			acl.Id,
-			resourceName,
+			acl.Id,
 			"xenorchestra_acl",
 			"xenorchestra",
 			[]string{}))
