@@ -2,12 +2,15 @@ package providerwrapper
 
 import (
 	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
@@ -34,6 +37,106 @@ func TestRestartPreservesCurrentProviderOnInitError(t *testing.T) {
 	}
 	if provider.schema != currentSchema {
 		t.Fatal("Restart() replaced the current schema after initialization failed")
+	}
+}
+
+func TestRefreshRequiresResourceSchema(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		schema providerproto.GetProviderSchemaResponse
+		want   string
+	}{
+		{"missing type", providerproto.GetProviderSchemaResponse{}, "example"},
+		{"missing block", providerproto.GetProviderSchemaResponse{
+			ResourceTypes: map[string]configschema.Schema{"example": {}},
+		}, "example"},
+		{"schema error", providerproto.GetProviderSchemaResponse{
+			Diagnostics: providerproto.Diagnostics{{Severity: providerproto.DiagnosticError, Summary: "schema failed"}},
+		}, "schema failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := ProviderWrapper{schema: &tc.schema}
+			got, err := p.Refresh(&tfcompat.InstanceInfo{Type: "example"}, &tfcompat.InstanceState{ID: "id"})
+			if got != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Refresh() = %v, %v, want no state and %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestReadResourceRetries(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		attempts int
+		results  []string // Empty denotes a successful read.
+	}{
+		{"negative", -1, []string{"failed"}},
+		{"zero", 0, []string{"failed"}},
+		{"exhausted", 3, []string{"first", "second", "last"}},
+		{"recovered", 3, []string{"throttled", ""}},
+		{"expired credentials", 5, []string{"throttled", "ExpiredToken"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				calls := 0
+				p := ProviderWrapper{retryCount: tc.attempts, retrySleepMs: 1000}
+				value, err := p.readPriorState("example", func() providerproto.ReadResourceResponse {
+					if calls >= len(tc.results) {
+						t.Fatal("unexpected extra read")
+					}
+					result := tc.results[calls]
+					calls++
+					if result == "" {
+						return providerproto.ReadResourceResponse{NewState: cty.EmptyObjectVal}
+					}
+					return providerproto.ReadResourceResponse{
+						Diagnostics: providerproto.Diagnostics{{Severity: providerproto.DiagnosticError, Summary: result}},
+					}
+				})
+				if calls != len(tc.results) || time.Since(start) != time.Duration(calls-1)*time.Second {
+					t.Fatalf("got %d reads over %s, want %d reads with sleeps only between them", calls, time.Since(start), len(tc.results))
+				}
+				want := tc.results[len(tc.results)-1]
+				if want == "" {
+					if err != nil || !value.RawEquals(cty.EmptyObjectVal) {
+						t.Fatalf("readPriorState() = %v, %v, want recovered state", value, err)
+					}
+				} else if err == nil || err.Error() != want || value != cty.NilVal {
+					t.Fatalf("readPriorState() = %v, %v, want no state and %q", value, err, want)
+				}
+			})
+		})
+	}
+}
+
+func TestRefreshVerboseDiagnostics(t *testing.T) {
+	for _, verbose := range []bool{false, true} {
+		var diagnostics strings.Builder
+		previous := log.Writer()
+		log.SetOutput(&diagnostics)
+		p := ProviderWrapper{verbose: verbose, retryCount: 2}
+		_, err := p.readPriorState("example", func() providerproto.ReadResourceResponse {
+			return providerproto.ReadResourceResponse{Diagnostics: providerproto.Diagnostics{{
+				Severity: providerproto.DiagnosticError, Summary: "Throttling: sensitive-id", Detail: "sensitive-detail",
+			}}}
+		})
+		log.SetOutput(previous)
+		if err == nil || !strings.Contains(err.Error(), "sensitive-detail") {
+			t.Fatal("expected the caller to receive the original diagnostic")
+		}
+		got := diagnostics.String()
+		if !verbose {
+			if got != "" {
+				t.Fatalf("unexpected non-verbose output: %q", got)
+			}
+			continue
+		}
+		if strings.Contains(got, "sensitive") || strings.Count(got, "retrying") != 1 ||
+			!strings.Contains(got, "example") || !strings.Contains(got, "attempt 1/2") ||
+			!strings.Contains(got, "rate_limit") || strings.Count(got, "import fallback") != 1 {
+			t.Fatalf("expected one redacted retry followed by the fallback, got %q", got)
+		}
 	}
 }
 

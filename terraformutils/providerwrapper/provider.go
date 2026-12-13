@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/kubernetesmanifest"
 	"github.com/chenrui333/terraformer/terraformutils/terraformerstring"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
@@ -22,6 +23,8 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/typedjson"
 
 	"github.com/zclconf/go-cty/cty"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/hashicorp/go-hclog"
 	"github.com/hashicorp/go-plugin"
@@ -147,76 +150,137 @@ func (p *ProviderWrapper) readObjBlocks(block map[string]*configschema.NestedBlo
 
 func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.InstanceState) (*tfcompat.InstanceState, error) {
 	schema := p.GetSchema()
-	impliedType := schema.ResourceTypes[info.Type].Block.ImpliedType()
-	priorState, err := state.AttrsAsObjectValue(impliedType)
+	if err := schema.Diagnostics.Err(); err != nil {
+		return nil, fmt.Errorf("get provider schema: %w", err)
+	}
+	resourceSchema, ok := schema.ResourceTypes[info.Type]
+	if !ok || resourceSchema.Block == nil {
+		return nil, fmt.Errorf("missing schema for resource type %q", info.Type)
+	}
+
+	var value cty.Value
+	prior, err := state.AttrsAsObjectValue(resourceSchema.Block.ImpliedType())
 	if err != nil {
-		log.Printf("Fail prepare prior state for provider read, trying import command: %s", err)
-		return p.importResourceState(info, state, schema)
-	}
-	successReadResource := false
-	resp := providerproto.ReadResourceResponse{}
-	for i := 0; i < p.retryCount; i++ {
-		resp = p.Provider.ReadResource(providerproto.ReadResourceRequest{
-			TypeName:   info.Type,
-			PriorState: priorState,
-			Private:    []byte{},
+		if p.verbose {
+			log.Printf("cannot prepare prior state for %q; trying import fallback", info.Type)
+		}
+		err = fmt.Errorf("prepare prior state: %w", err)
+	} else {
+		value, err = p.readPriorState(info.Type, func() providerproto.ReadResourceResponse {
+			return p.Provider.ReadResource(providerproto.ReadResourceRequest{TypeName: info.Type, PriorState: prior})
 		})
-		if resp.Diagnostics.HasErrors() {
-			log.Println(resp.Diagnostics.Err())
-			log.Printf("WARN: Fail read resource from provider, wait %dms before retry\n", p.retrySleepMs)
-			time.Sleep(time.Duration(p.retrySleepMs) * time.Millisecond)
-			continue
+		if err != nil && terminalReadError(err) {
+			return nil, fmt.Errorf("read %s: %w", info.Type, err)
 		}
-		successReadResource = true
-		break
 	}
 
-	if !successReadResource {
-		log.Println("Fail read resource from provider, trying import command")
-		return p.importResourceState(info, state, schema)
-	}
-
-	if resp.NewState.IsNull() {
-		msg := fmt.Sprintf("ERROR: Read resource response is null for resource %s", info.Id)
-		log.Printf("%s, trying import command", msg)
-		importedState, err := p.importResourceState(info, state, schema)
-		if err == nil {
-			return importedState, nil
+	imported := err != nil
+	if imported {
+		verified, importErr := p.importResourceState(info.Type, state)
+		if importErr != nil {
+			return nil, fmt.Errorf("refresh %s: %w; import fallback failed: %w", info.Type, err, importErr)
 		}
-		return nil, fmt.Errorf("%s; import fallback failed: %w", msg, err)
+		value = verified
 	}
 
-	refreshedState := tfcompat.NewInstanceStateShimmedFromValue(resp.NewState, int(schema.ResourceTypes[info.Type].Version))
-	preserveKubernetesManifestID(info.Type, refreshedState, state)
-	preservePriorStateID(refreshedState, state)
-	return refreshedState, nil
+	next := tfcompat.NewInstanceStateShimmedFromValue(value, int(resourceSchema.Version))
+	preserveKubernetesManifestID(info.Type, next, state)
+	preservePriorStateID(next, state)
+	if imported {
+		populateKubernetesManifestFromObject(info.Type, next)
+	}
+	return next, nil
 }
 
-func (p *ProviderWrapper) importResourceState(info *tfcompat.InstanceInfo, state *tfcompat.InstanceState, schema *providerproto.GetProviderSchemaResponse) (*tfcompat.InstanceState, error) {
+func terminalReadError(err error) bool {
+	switch status.Code(err) {
+	case codes.Unauthenticated, codes.PermissionDenied, codes.Canceled:
+		return true
+	}
+	return importreport.ClassifyError(err) == importreport.CategoryAuth
+}
+
+// Positive retry counts have historically been total attempts. Even with
+// retries disabled the provider must read the discovery seed once.
+func (p *ProviderWrapper) readPriorState(resourceType string, read func() providerproto.ReadResourceResponse) (cty.Value, error) {
+	attempts := max(1, p.retryCount)
+	delay := time.Duration(max(0, p.retrySleepMs)) * time.Millisecond
+	for attempt := 1; ; attempt++ {
+		resp := read()
+		value, err := checkedRead(resp)
+		if err == nil || terminalReadError(err) {
+			return value, err
+		}
+
+		retry := attempt < attempts && resp.Diagnostics.HasErrors()
+		if p.verbose {
+			// Provider diagnostics can contain IDs, credentials and state. Only
+			// report the error category and the action we are about to take.
+			category := importreport.ClassifyError(err)
+			if retry {
+				log.Printf("provider read %q failed (attempt %d/%d, category=%s); retrying in %s", resourceType, attempt, attempts, category, delay)
+			} else {
+				log.Printf("provider read %q failed (attempt %d/%d, category=%s); trying import fallback", resourceType, attempt, attempts, category)
+			}
+		}
+		if !retry {
+			return cty.NilVal, err
+		}
+		time.Sleep(delay)
+	}
+}
+
+func checkedRead(resp providerproto.ReadResourceResponse) (cty.Value, error) {
+	if err := resp.Diagnostics.Err(); err != nil {
+		return cty.NilVal, err
+	}
+	if resp.NewState.IsNull() {
+		return cty.NilVal, errors.New("provider read returned null state")
+	}
+	if !resp.NewState.IsWhollyKnown() {
+		return cty.NilVal, errors.New("provider read returned unknown values")
+	}
+	return resp.NewState, nil
+}
+
+func (p *ProviderWrapper) importResourceState(resourceType string, state *tfcompat.InstanceState) (cty.Value, error) {
 	id := ""
 	if state != nil {
 		id = state.ID
-		if state.Meta != nil {
-			if metaImportID, ok := state.Meta["import_id"].(string); ok && metaImportID != "" {
-				id = metaImportID
-			}
+		if metaImportID, ok := state.Meta["import_id"].(string); ok && metaImportID != "" {
+			id = metaImportID
 		}
 	}
-	importResponse := p.Provider.ImportResourceState(providerproto.ImportResourceStateRequest{
-		TypeName: info.Type,
-		ID:       id,
-	})
-	if importResponse.Diagnostics.HasErrors() {
-		return nil, importResponse.Diagnostics.Err()
+	resp := p.Provider.ImportResourceState(providerproto.ImportResourceStateRequest{TypeName: resourceType, ID: id})
+	if err := resp.Diagnostics.Err(); err != nil {
+		return cty.NilVal, err
 	}
-	if len(importResponse.ImportedResources) == 0 {
-		return nil, errors.New("not able to import resource for a given ID")
+	if n := len(resp.ImportedResources); n != 1 {
+		return cty.NilVal, fmt.Errorf("import returned %d resources, expected exactly one", n)
 	}
-	importedState := tfcompat.NewInstanceStateShimmedFromValue(importResponse.ImportedResources[0].State, int(schema.ResourceTypes[info.Type].Version))
-	preserveKubernetesManifestID(info.Type, importedState, state)
-	preservePriorStateID(importedState, state)
-	populateKubernetesManifestFromObject(info.Type, importedState)
-	return importedState, nil
+	seed := resp.ImportedResources[0]
+	if seed.TypeName != resourceType {
+		return cty.NilVal, fmt.Errorf("import returned type %q, expected %q", seed.TypeName, resourceType)
+	}
+	if seed.State.IsNull() {
+		return cty.NilVal, errors.New("import returned null state")
+	}
+	if !seed.State.IsWhollyKnown() {
+		return cty.NilVal, errors.New("import returned unknown values")
+	}
+
+	// An importer may only translate the import ID into a read key. Verify
+	// existence once without recursing through Refresh or flattening the seed.
+	value, err := checkedRead(p.Provider.ReadResource(providerproto.ReadResourceRequest{
+		TypeName:   resourceType,
+		PriorState: seed.State,
+		Private:    seed.Private,
+		Timeout:    5 * time.Minute,
+	}))
+	if err != nil {
+		return cty.NilVal, fmt.Errorf("read imported resource: %w", err)
+	}
+	return value, nil
 }
 
 func preserveKubernetesManifestID(resourceType string, next *tfcompat.InstanceState, previous *tfcompat.InstanceState) {
