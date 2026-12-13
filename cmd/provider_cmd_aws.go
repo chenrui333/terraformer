@@ -2,11 +2,15 @@
 package cmd
 
 import (
+	"fmt"
 	"log"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	awsterraformer "github.com/chenrui333/terraformer/providers/aws"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/terraformoutput"
 	"github.com/spf13/cobra"
 )
 
@@ -16,61 +20,20 @@ func newCmdAwsImporter(options ImportOptions) *cobra.Command {
 		Short: "Import current state to Terraform configuration from AWS",
 		Long:  "Import current state to Terraform configuration from AWS",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			originalResources := options.Resources
-			originalRegions := options.Regions
-			originalPathPattern := options.PathPattern
-
-			if len(options.Regions) > 0 {
-				shouldSpecifyPathRegion := len(options.Regions) > 1
-				globalResources, eastOnlyResources, chatbotResources, regionalOnceResources, regionalResources := parseAndGroupResources(originalResources)
-				options.Resources = globalResources
-				options.Regions = []string{awsterraformer.GlobalRegion}
-				e := importGlobalResources(options)
-				if e != nil {
-					return e
-				}
-
-				options.Resources = eastOnlyResources
-				options.Regions = []string{awsterraformer.MainRegionPublicPartition}
-				e = importEastOnlyResources(options)
-				if e != nil {
-					return e
-				}
-
-				chatbotShouldSpecifyPathRegion := shouldSpecifyPathRegion || len(globalResources) > 0 || len(eastOnlyResources) > 0 || len(regionalOnceResources) > 0 || len(regionalResources) > 0
-				options.Resources = chatbotResources
-				options.Regions = chatbotImportRegions(originalRegions)
-				e = importChatbotResources(options, originalPathPattern, chatbotShouldSpecifyPathRegion)
-				if e != nil {
-					return e
-				}
-
-				regionalOnceShouldSpecifyPathRegion := shouldSpecifyPathRegion || len(globalResources) > 0 || len(eastOnlyResources) > 0 || len(chatbotResources) > 0 || len(regionalResources) > 0
-				options.Resources = regionalOnceResources
-				options.Regions = []string{originalRegions[0]}
-				e = importRegionalOnceResources(options, originalPathPattern, regionalOnceShouldSpecifyPathRegion)
-				if e != nil {
-					return e
-				}
-
-				options.Resources = regionalResources
-				options.Regions = originalRegions
-				if len(options.Resources) > 0 { // don't import anything and potentially override global resources
-					if len(globalResources) > 0 || len(regionalOnceResources) > 0 {
-						shouldSpecifyPathRegion = true // we should keep global resources away from regional
-					}
-					for _, region := range originalRegions {
-						e := importRegionResources(options, originalPathPattern, region, shouldSpecifyPathRegion)
-						if e != nil {
-							return e
-						}
-					}
-				}
-				return nil
-			}
-			err := importRegionResources(options, options.PathPattern, awsterraformer.NoRegion, false)
+			scopes, err := planAWSImports(options)
 			if err != nil {
 				return err
+			}
+			for _, scope := range scopes {
+				region := scope.args[0]
+				if region == awsterraformer.GlobalRegion || region == awsterraformer.NoRegion {
+					log.Println("aws importing default region")
+				} else {
+					log.Println("aws importing region " + region)
+				}
+				if err := Import(newAWSProvider(), scope.options, scope.args); err != nil {
+					return err
+				}
 			}
 			return nil
 		},
@@ -83,58 +46,152 @@ func newCmdAwsImporter(options ImportOptions) *cobra.Command {
 	return cmd
 }
 
+type awsImportScope struct {
+	options ImportOptions
+	args    []string
+}
+
+func planAWSImports(options ImportOptions) ([]awsImportScope, error) {
+	// AWS has a static service catalog. Expand it before routing, not once
+	// inside Import for each requested region.
+	if slices.Contains(options.Resources, "*") {
+		options.Resources = providerServices(newAWSProvider())
+	}
+	options.Resources = awsSelection(options.Resources, options.Excludes)
+	options.Excludes = nil
+	regions := awsSelection(options.Regions, nil)
+
+	var scopes []awsImportScope
+	add := func(resources []string, region, pattern, suffix string) {
+		if len(resources) == 0 {
+			return
+		}
+		scoped := options
+		scoped.Resources = resources
+		if region != awsterraformer.NoRegion {
+			scoped.Regions = []string{region}
+		}
+		scoped.PathPattern = pattern
+		if suffix != "" {
+			scoped.PathPattern = strings.TrimSuffix(pattern, "/") + "/" + suffix + "/"
+		}
+		scopes = append(scopes, awsImportScope{scoped, []string{region, options.Profile}})
+	}
+
+	pattern := options.PathPattern
+	if len(regions) == 0 {
+		// Let the SDK resolve the implicit region for all services together.
+		add(options.Resources, awsterraformer.NoRegion, pattern, "")
+	} else {
+		global, east, chatbot, once, regional := parseAndGroupResources(options.Resources)
+		add(global, awsterraformer.GlobalRegion, pattern, "")
+		eastSuffix := ""
+		if len(global) != 0 {
+			eastSuffix = "east-only"
+		}
+		add(east, awsterraformer.MainRegionPublicPartition, pattern, eastSuffix)
+
+		// Plans use "terraformer" in place of {service}. Region alone can't
+		// distinguish multiple passes through the same endpoint.
+		addRegional := func(resources []string, region, base, prefix string) {
+			suffix := ""
+			if len(resources) != len(options.Resources) {
+				suffix = prefix + region
+			} else if len(regions) > 1 {
+				suffix = region
+			}
+			add(resources, region, base, suffix)
+		}
+		if len(chatbot) > 0 {
+			base := chatbotPathPattern(pattern)
+			for _, region := range chatbotImportRegions(regions) {
+				addRegional(chatbot, region, base, "chatbot-")
+			}
+		}
+		addRegional(once, regions[0], pattern, "regional-once-")
+		for _, region := range regions {
+			addRegional(regional, region, pattern, "")
+		}
+	}
+	if err := validateAWSDestinations(scopes); err != nil {
+		return nil, err
+	}
+	return scopes, nil
+}
+
+// Preserve selection order: regional-once services use the first requested region.
+func awsSelection(values, excludes []string) []string {
+	seen := make(map[string]bool, len(values)+len(excludes))
+	for _, value := range excludes {
+		seen[value] = true
+	}
+	selected := make([]string, 0, len(values))
+	for _, value := range values {
+		if !seen[value] {
+			seen[value] = true
+			selected = append(selected, value)
+		}
+	}
+	return selected
+}
+
+func validateAWSDestinations(scopes []awsImportScope) error {
+	plans := make(map[string]bool)
+	directories := make(map[string]bool)
+	keys := make(map[string]bool)
+	for _, scope := range scopes {
+		options := scope.options
+		if options.Plan {
+			file := filepath.Join(Path(options.PathPattern, "aws", "terraformer", options.PathOutput), "plan.json")
+			if plans[file] {
+				return fmt.Errorf("AWS plan collision at %q", file)
+			}
+			plans[file] = true
+		}
+		// Check replay destinations too. Without {service}, ImportFromPlan
+		// deliberately combines all services in this scope into one state.
+		services := options.Resources
+		if !strings.Contains(options.PathPattern, "{service}") {
+			services = []string{""}
+		}
+		for _, service := range services {
+			path := Path(options.PathPattern, "aws", service, options.PathOutput)
+			if options.State == "bucket" {
+				bucket := terraformoutput.BucketState{Name: options.Bucket}
+				key := bucket.BucketPrefix(path) + "/default.tfstate"
+				if keys[key] {
+					return fmt.Errorf("AWS bucket state collision at %q", key)
+				}
+				keys[key] = true
+			}
+			dir := filepath.Clean(path)
+			if directories[dir] {
+				return fmt.Errorf("AWS output collision at %q; choose a distinct --path-pattern", dir)
+			}
+			directories[dir] = true
+		}
+	}
+	return nil
+}
+
 // returns global, east-only, chatbot, regional-once, regional resources
 func parseAndGroupResources(allResources []string) ([]string, []string, []string, []string, []string) {
 	var globalResources, eastOnlyResources, chatbotResources, regionalOnceResources, regionalResources []string
 	for _, resourceName := range allResources {
 		switch {
-		case contains(awsterraformer.SupportedGlobalResources, resourceName):
+		case slices.Contains(awsterraformer.SupportedGlobalResources, resourceName):
 			globalResources = append(globalResources, resourceName)
-		case contains(awsterraformer.SupportedEastOnlyResources, resourceName):
+		case slices.Contains(awsterraformer.SupportedEastOnlyResources, resourceName):
 			eastOnlyResources = append(eastOnlyResources, resourceName)
-		case contains(awsterraformer.SupportedChatbotResources, resourceName):
+		case slices.Contains(awsterraformer.SupportedChatbotResources, resourceName):
 			chatbotResources = append(chatbotResources, resourceName)
-		case contains(awsterraformer.SupportedRegionalOnceResources, resourceName):
+		case slices.Contains(awsterraformer.SupportedRegionalOnceResources, resourceName):
 			regionalOnceResources = append(regionalOnceResources, resourceName)
 		default:
 			regionalResources = append(regionalResources, resourceName)
 		}
 	}
 	return globalResources, eastOnlyResources, chatbotResources, regionalOnceResources, regionalResources
-}
-
-func importGlobalResources(options ImportOptions) error {
-	if len(options.Resources) > 0 {
-		return importRegionResources(options, options.PathPattern, awsterraformer.GlobalRegion, false)
-	}
-	return nil
-}
-
-func importEastOnlyResources(options ImportOptions) error {
-	if len(options.Resources) > 0 {
-		return importRegionResources(options, options.PathPattern, awsterraformer.MainRegionPublicPartition, false)
-	}
-	return nil
-}
-
-func importChatbotResources(options ImportOptions, originalPathPattern string, shouldSpecifyPathRegion bool) error {
-	if len(options.Resources) == 0 {
-		return nil
-	}
-	pathPattern := chatbotPathPattern(originalPathPattern)
-	for _, region := range options.Regions {
-		if err := importRegionResources(options, pathPattern, region, shouldSpecifyPathRegion); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func importRegionalOnceResources(options ImportOptions, originalPathPattern string, shouldSpecifyPathRegion bool) error {
-	if len(options.Resources) == 0 || len(options.Regions) == 0 {
-		return nil
-	}
-	return importRegionResources(options, originalPathPattern, options.Regions[0], shouldSpecifyPathRegion)
 }
 
 func chatbotPathPattern(pathPattern string) string {
@@ -164,33 +221,6 @@ func chatbotImportRegions(regions []string) []string {
 	return result
 }
 
-func importRegionResources(options ImportOptions, originalPathPattern string, region string, shouldSpecifyPathRegion bool) error {
-	provider := newAWSProvider()
-	options.PathPattern = originalPathPattern
-	if region != awsterraformer.GlobalRegion && region != awsterraformer.NoRegion {
-		if shouldSpecifyPathRegion {
-			options.PathPattern += region + "/"
-		}
-		log.Println(provider.GetName() + " importing region " + region)
-	} else {
-		log.Println(provider.GetName() + " importing default region")
-	}
-	err := Import(provider, options, []string{region, options.Profile})
-	if err != nil {
-		return err
-	}
-	return nil
-}
-
 func newAWSProvider() terraformutils.ProviderGenerator {
 	return &awsterraformer.AWSProvider{}
-}
-
-func contains(s []string, e string) bool {
-	for _, a := range s {
-		if a == e {
-			return true
-		}
-	}
-	return false
 }

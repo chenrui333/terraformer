@@ -3,9 +3,198 @@
 package cmd
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
+
+	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
+	"github.com/chenrui333/terraformer/terraformutils/terraformoutput"
 )
+
+func TestAWSWildcardMatchesExplicitScopes(t *testing.T) {
+	options := ImportOptions{
+		Resources:   []string{"iam", "*", "*"},
+		Excludes:    []string{"cloudfront", "cloudfront", "sqs"},
+		Regions:     []string{"us-east-1", "us-west-2", "us-east-1"},
+		PathPattern: DefaultPathPattern,
+		Plan:        true,
+	}
+	got, err := planAWSImports(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	options.Resources = providerServices(newAWSProvider())
+	want, err := planAWSImports(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal("wildcard and explicit catalog produced different import scopes")
+	}
+
+	byService := make(map[string][]string)
+	for _, scope := range got {
+		for _, service := range scope.options.Resources {
+			byService[service] = append(byService[service], scope.args[0])
+		}
+	}
+	for service, regions := range map[string][]string{
+		"iam":            {"aws-global"},
+		"notifications":  {"us-east-1"},
+		"chatbot":        {"us-west-2"},
+		"networkmanager": {"us-east-1"},
+		"sns":            {"us-east-1", "us-west-2"},
+		"cloudfront":     nil,
+		"sqs":            nil,
+		"*":              nil,
+	} {
+		if !slices.Equal(byService[service], regions) {
+			t.Errorf("%s routed to %q, want %q", service, byService[service], regions)
+		}
+	}
+}
+
+func TestAWSSingleScopeSelection(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		resources []string
+		regions   []string
+		excludes  []string
+		want      []string
+		region    string
+	}{
+		{"implicit", []string{"iam", "sns", "iam"}, nil, nil, []string{"iam", "sns"}, ""},
+		{"global", []string{"iam", "iam"}, []string{"us-west-2"}, nil, []string{"iam"}, "aws-global"},
+		{"fixed", []string{"notifications"}, []string{"us-west-2"}, nil, []string{"notifications"}, "us-east-1"},
+		{"excluded global", []string{"iam", "sns", "sns"}, []string{"us-west-2", "us-west-2"}, []string{"iam"}, []string{"sns"}, "us-west-2"},
+		{"excluded all", []string{"iam"}, []string{"us-east-1"}, []string{"iam"}, nil, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			scopes, err := planAWSImports(ImportOptions{
+				Resources: tt.resources, Regions: tt.regions, Excludes: tt.excludes,
+				Profile: "prod", PathPattern: "{output}/shared",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.want == nil {
+				if len(scopes) != 0 {
+					t.Fatalf("planned %d scopes after excluding all services", len(scopes))
+				}
+				return
+			}
+			if len(scopes) != 1 {
+				t.Fatalf("planned %d scopes, want one", len(scopes))
+			}
+			assertStringSlice(t, scopes[0].args, []string{tt.region, "prod"})
+			assertStringSlice(t, scopes[0].options.Resources, tt.want)
+			if got := scopes[0].options.PathPattern; got != "{output}/shared" {
+				t.Fatalf("single scope moved to %q", got)
+			}
+		})
+	}
+}
+
+func TestAWSPlansReplayWithoutOverwriting(t *testing.T) {
+	for _, key := range []string{"AWS_SDK_LOAD_CONFIG", "AWS_REGION", "AWS_DEFAULT_REGION", "AWS_PROFILE", "AWS_DEFAULT_PROFILE"} {
+		t.Setenv(key, "")
+	}
+	for _, pattern := range []string{DefaultPathPattern, "{output}/{provider}", "{output}/custom/"} {
+		t.Run(pattern, func(t *testing.T) {
+			options := ImportOptions{
+				Resources: []string{"iam", "notifications", "chatbot", "networkmanager", "sns"},
+				Regions:   []string{"us-west-2"}, Profile: "prod", Plan: true,
+				PathPattern: pattern, PathOutput: t.TempDir(), Output: "hcl",
+			}
+			scopes, err := planAWSImports(options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(scopes) != len(options.Resources) {
+				t.Fatalf("got %d scopes, want one per routing group", len(scopes))
+			}
+			for _, scope := range scopes {
+				mapping := terraformutils.NewProvidersMapping(newAWSProvider())
+				mapping.AddServiceToProvider(scope.options.Resources[0])
+				if err := importFromPlan(mapping, scope.options, scope.args, importreport.New(), 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Load only after all writes, so truncating an earlier plan fails the test.
+			states := make(map[string]bool)
+			for _, scope := range scopes {
+				dir := Path(scope.options.PathPattern, "aws", "terraformer", options.PathOutput)
+				plan, err := LoadPlanfile(filepath.Join(dir, "plan.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertStringSlice(t, plan.Args, scope.args)
+				assertStringSlice(t, plan.Options.Regions, scope.args[:1])
+				assertStringSlice(t, plan.Options.Resources, scope.options.Resources)
+				provider := newAWSProvider()
+				if err := provider.Init(plan.Args); err != nil {
+					t.Fatal(err)
+				}
+				if err := ImportFromPlan(provider, plan); err != nil {
+					t.Fatal(err)
+				}
+				dir = Path(plan.Options.PathPattern, "aws", plan.Options.Resources[0], options.PathOutput)
+				state := filepath.Join(dir, "terraform.tfstate")
+				if states[state] {
+					t.Fatalf("replay overwrote %s", state)
+				}
+				states[state] = true
+				if _, err := os.Stat(state); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func TestAWSBucketKeysSeparateScopes(t *testing.T) {
+	options := ImportOptions{
+		Resources: []string{"iam", "notifications", "chatbot", "networkmanager", "vpc", "subnet"},
+		Regions:   []string{"us-east-1", "us-west-2"}, PathPattern: "shared",
+		State: "bucket", Bucket: "gs://test",
+	}
+	scopes, err := planAWSImports(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := make(map[string]bool)
+	for _, scope := range scopes {
+		dir := Path(scope.options.PathPattern, "aws", scope.options.Resources[0], "")
+		key := terraformoutput.BucketState{Name: options.Bucket}.BucketPrefix(dir) + "/default.tfstate"
+		if keys[key] {
+			t.Fatalf("overlapping bucket key %q", key)
+		}
+		keys[key] = true
+	}
+	if len(keys) != 6 || !keys["shared/us-east-1/default.tfstate"] || !keys["shared/us-west-2/default.tfstate"] {
+		t.Fatalf("unexpected state destinations: %v", keys)
+	}
+}
+
+func TestAWSRejectsCollidingServicePathsBeforeInit(t *testing.T) {
+	// Replaying this plan would write both global services to the same state.
+	t.Setenv("AWS_SDK_LOAD_CONFIG", "must-not-initialize")
+	cmd := newCmdAwsImporter(ImportOptions{Plan: true})
+	cmd.SilenceErrors, cmd.SilenceUsage = true, true
+	cmd.SetArgs([]string{
+		"--resources=iam,cloudfront", "--regions=us-west-2",
+		"--path-output=" + t.TempDir(), "--path-pattern={output}/{service}/../shared/",
+	})
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "collision") {
+		t.Fatalf("expected an output collision before AWS initialization, got %v", err)
+	}
+}
 
 func TestParseAndGroupResourcesIncludesChatbot(t *testing.T) {
 	global, eastOnly, chatbot, regionalOnce, regional := parseAndGroupResources([]string{"iam", "notifications", "chatbot", "sns"})
