@@ -3,6 +3,7 @@ package providerwrapper
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -79,7 +80,7 @@ func TestCancelDuringProviderBackoff(t *testing.T) {
 				Severity: providerproto.DiagnosticError, Summary: "throttled",
 			}}}
 		})
-		if err != context.Canceled || calls != 1 || time.Since(start) != 50*time.Millisecond {
+		if !errors.Is(err, context.Canceled) || calls != 1 || time.Since(start) != 50*time.Millisecond {
 			t.Fatalf("canceled retry: %d calls, elapsed=%s, err=%v", calls, time.Since(start), err)
 		}
 	})
