@@ -187,7 +187,7 @@ The `plan` command generates a planfile that contains all the resources set to b
 
 Use `terraformer import` directly if your provider relies on private bytes or resource identities. Direct imports preserve both in generated state when the provider returns them. Editable planfiles omit both, so `import plan` cannot restore them. Protect state and planfiles as sensitive data.
 
-Older CLIs may discard resource identities when rewriting state. For example, OpenTofu 1.11.14 retains private bytes but omits resource identity in `state pull`.
+Some CLIs omit resource identities when exporting state. For example, OpenTofu 1.11.14 retains private bytes but omits resource identity from `state pull` output. This command does not change stored state.
 
 The rest of subcommands and parameters are identical to the `import` command.
 

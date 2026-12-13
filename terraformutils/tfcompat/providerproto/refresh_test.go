@@ -56,6 +56,10 @@ func TestRefreshVerifiesImportedState(t *testing.T) {
 			{"unknown verification", 2, 1, "", "read imported resource: provider read returned unknown values"},
 			{"bad identity", 2, 1, "", "invalid resource identity"},
 			{"unknown identity", 2, 1, "", "invalid resource identity"},
+			{"empty read envelope", 2, 1, "", "read imported resource: invalid resource identity"},
+			{"empty read payload", 2, 1, "", "read imported resource: invalid resource identity"},
+			{"empty import envelope", 1, 1, "", "invalid resource identity"},
+			{"empty import payload", 1, 1, "", "invalid resource identity"},
 		} {
 			t.Run(fmt.Sprintf("v%d/%s", version, tc.name), func(t *testing.T) {
 				script := &refreshScript{scenario: tc.name}
@@ -462,7 +466,9 @@ func (s *refreshServer5) ReadResource(ctx context.Context, req *tfplugin5.ReadRe
 	resp := &tfplugin5.ReadResource_Response{NewState: &tfplugin5.DynamicValue{Json: state, Msgpack: mp}}
 	private, identity, identityMP := s.script.metadata(req.Private)
 	resp.Private = private
-	if identity != nil || identityMP != nil {
+	if s.script.scenario == "empty read envelope" && len(req.Private) > 0 {
+		resp.NewIdentity = &tfplugin5.ResourceIdentityData{}
+	} else if identity != nil || identityMP != nil {
 		resp.NewIdentity = &tfplugin5.ResourceIdentityData{IdentityData: &tfplugin5.DynamicValue{Json: identity, Msgpack: identityMP}}
 	}
 	return resp, err
@@ -474,6 +480,9 @@ func (s *refreshScript) metadata(prior []byte) (private, identityJSON, identityM
 	}
 	if len(prior) == 0 && s.scenario != "direct" {
 		return []byte("discarded"), nil, nil
+	}
+	if s.scenario == "empty read payload" {
+		return nil, []byte{}, nil
 	}
 	if s.scenario == "bad identity" {
 		return nil, []byte(`{"key":{"opaque":"malformed"}}`), nil
@@ -488,8 +497,13 @@ func (s *refreshServer5) ImportResourceState(_ context.Context, req *tfplugin5.I
 		resp.ImportedResources = append(resp.ImportedResources, &tfplugin5.ImportResourceState_ImportedResource{
 			TypeName: typ, State: &tfplugin5.DynamicValue{Json: state, Msgpack: s.script.importMsgpack}, Private: []byte("opaque-import\x00"),
 		})
-		if s.script.scenario == "identity" {
+		switch s.script.scenario {
+		case "identity":
 			resp.ImportedResources[0].Identity = &tfplugin5.ResourceIdentityData{IdentityData: &tfplugin5.DynamicValue{Json: []byte(seedIdentity)}}
+		case "empty import envelope":
+			resp.ImportedResources[0].Identity = &tfplugin5.ResourceIdentityData{}
+		case "empty import payload":
+			resp.ImportedResources[0].Identity = &tfplugin5.ResourceIdentityData{IdentityData: &tfplugin5.DynamicValue{}}
 		}
 	}
 	return resp, err
@@ -522,7 +536,9 @@ func (s *refreshServer6) ReadResource(ctx context.Context, req *tfplugin6.ReadRe
 	resp := &tfplugin6.ReadResource_Response{NewState: &tfplugin6.DynamicValue{Json: state, Msgpack: mp}}
 	private, identity, identityMP := s.script.metadata(req.Private)
 	resp.Private = private
-	if identity != nil || identityMP != nil {
+	if s.script.scenario == "empty read envelope" && len(req.Private) > 0 {
+		resp.NewIdentity = &tfplugin6.ResourceIdentityData{}
+	} else if identity != nil || identityMP != nil {
 		resp.NewIdentity = &tfplugin6.ResourceIdentityData{IdentityData: &tfplugin6.DynamicValue{Json: identity, Msgpack: identityMP}}
 	}
 	return resp, err
@@ -535,8 +551,13 @@ func (s *refreshServer6) ImportResourceState(_ context.Context, req *tfplugin6.I
 		resp.ImportedResources = append(resp.ImportedResources, &tfplugin6.ImportResourceState_ImportedResource{
 			TypeName: typ, State: &tfplugin6.DynamicValue{Json: state, Msgpack: s.script.importMsgpack}, Private: []byte("opaque-import\x00"),
 		})
-		if s.script.scenario == "identity" {
+		switch s.script.scenario {
+		case "identity":
 			resp.ImportedResources[0].Identity = &tfplugin6.ResourceIdentityData{IdentityData: &tfplugin6.DynamicValue{Json: []byte(seedIdentity)}}
+		case "empty import envelope":
+			resp.ImportedResources[0].Identity = &tfplugin6.ResourceIdentityData{}
+		case "empty import payload":
+			resp.ImportedResources[0].Identity = &tfplugin6.ResourceIdentityData{IdentityData: &tfplugin6.DynamicValue{}}
 		}
 	}
 	return resp, err

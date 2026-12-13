@@ -349,7 +349,7 @@ func (p provider5Client) ReadResource(ctx context.Context, r ReadResourceRequest
 	if err != nil {
 		diags = append(diags, diagnosticsFromError(err)...)
 	}
-	identity, err := decodeIdentity(schema, r.TypeName, protoResp.NewIdentity.GetIdentityData(), decodeDynamicValue)
+	identity, err := decodeIdentity(schema, r.TypeName, protoResp.NewIdentity, decodeDynamicValue)
 	if err != nil {
 		diags = append(diags, diagnosticsFromError(err)...)
 	}
@@ -381,7 +381,7 @@ func (p provider5Client) ImportResourceState(ctx context.Context, r ImportResour
 			resp.Diagnostics = append(resp.Diagnostics, diagnosticsFromError(err)...)
 			continue
 		}
-		identity, err := decodeIdentity(schema, imported.TypeName, imported.Identity.GetIdentityData(), decodeDynamicValue)
+		identity, err := decodeIdentity(schema, imported.TypeName, imported.Identity, decodeDynamicValue)
 		if err != nil {
 			resp.Diagnostics = append(resp.Diagnostics, diagnosticsFromError(err)...)
 			continue

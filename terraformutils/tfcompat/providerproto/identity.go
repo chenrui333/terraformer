@@ -61,9 +61,21 @@ func setIdentitySchemas[A interface {
 	return true
 }
 
-func decodeIdentity[T any](schema GetProviderSchemaResponse, name string, data *T, decode func(*T, cty.Type) (cty.Value, error)) (*tfcompat.ResourceIdentity, error) {
-	if data == nil {
+func decodeIdentity[T any, D interface {
+	GetMsgpack() []byte
+	GetJson() []byte
+}, I interface {
+	*T
+	GetIdentityData() D
+}](schema GetProviderSchemaResponse, name string, identity I, decode func(D, cty.Type) (cty.Value, error)) (*tfcompat.ResourceIdentity, error) {
+	// Only an omitted envelope means no identity. The protobuf getters alone
+	// cannot distinguish it from an envelope with no encoded value.
+	if identity == nil {
 		return nil, nil
+	}
+	data := identity.GetIdentityData()
+	if len(data.GetMsgpack()) == 0 && len(data.GetJson()) == 0 {
+		return nil, errors.New("invalid resource identity: missing payload")
 	}
 	id, ok := schema.identities[name]
 	if !ok {
