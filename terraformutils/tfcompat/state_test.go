@@ -9,6 +9,19 @@ import (
 	"github.com/zclconf/go-cty/cty"
 )
 
+func TestTypedStateTracksEmptyAttributeKeys(t *testing.T) {
+	s := InstanceState{Attributes: map[string]string{"old": ""}}
+	s.SetTypedAttributes(json.RawMessage(`{"old":""}`))
+	if !s.HasCurrentTypedAttributes() {
+		t.Fatal("unchanged empty value invalidated the snapshot")
+	}
+	delete(s.Attributes, "old")
+	s.Attributes["new"] = ""
+	if s.HasCurrentTypedAttributes() {
+		t.Fatal("renaming an empty attribute retained stale typed state")
+	}
+}
+
 func TestInstanceInfoResourceAddress(t *testing.T) {
 	t.Parallel()
 
