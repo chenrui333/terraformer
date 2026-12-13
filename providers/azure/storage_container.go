@@ -4,16 +4,12 @@ package azure
 
 import (
 	"context"
-	"fmt"
+	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/storage/armstorage/v4"
 	"github.com/chenrui333/terraformer/terraformutils"
-)
-
-const (
-	containerIDFormat = "https://%s.blob.core.windows.net/%s"
 )
 
 type StorageContainerGenerator struct {
@@ -32,52 +28,53 @@ func NewStorageContainerGenerator(subscriptionID string, credential azcore.Token
 }
 
 func (g StorageContainerGenerator) ListBlobContainers() ([]terraformutils.Resource, error) {
-	var containerResources []terraformutils.Resource
-	subscriptionID := g.Args["config"].(providerConfig).SubscriptionID
-	credential := g.Args["credential"].(azcore.TokenCredential)
-	clientOptions := g.Args["clientOptions"].(*arm.ClientOptions)
-	ctx := context.Background()
+	var resources []terraformutils.Resource
+	err := g.walkContainers(context.Background(), func(account *armstorage.Account, container *armstorage.ListContainerItem) error {
+		resources = append(resources, terraformutils.NewResource(
+			*container.ID, *account.Name+"_"+*container.Name, "azurerm_storage_container", "azurerm",
+			map[string]string{"storage_account_id": *account.ID, "name": *container.Name}, nil, nil))
+		return nil
+	})
+	return resources, err
+}
 
-	blobContainersClient, err := armstorage.NewBlobContainersClient(subscriptionID, credential, clientOptions)
+func (g *StorageContainerGenerator) walkContainers(ctx context.Context, visit func(*armstorage.Account, *armstorage.ListContainerItem) error) error {
+	subscriptionID, _, credential, clientOptions := g.getClientArgs()
+	client, err := armstorage.NewBlobContainersClient(subscriptionID, credential, clientOptions)
 	if err != nil {
-		return containerResources, err
+		return err
 	}
-
 	accounts, err := g.getStorageAccounts()
 	if err != nil {
-		return containerResources, err
+		return err
 	}
 
-	for _, storageAccount := range accounts {
-		parsedStorageAccountResourceID, err := ParseAzureResourceID(*storageAccount.ID)
-		if err != nil {
-			return containerResources, err
+	for _, account := range accounts {
+		if account.Kind != nil && *account.Kind == armstorage.KindFileStorage {
+			continue
 		}
-
-		pager := blobContainersClient.NewListPager(parsedStorageAccountResourceID.ResourceGroup, *storageAccount.Name, nil)
+		id, err := ParseAzureResourceID(*account.ID)
+		if err != nil {
+			return err
+		}
+		pager := client.NewListPager(id.ResourceGroup, *account.Name, nil)
 		for pager.More() {
 			page, err := pager.NextPage(ctx)
 			if err != nil {
-				return containerResources, err
+				return err
 			}
-			for _, containerItem := range page.Value {
-				containerResources = append(containerResources,
-					terraformutils.NewResource(
-						fmt.Sprintf(containerIDFormat, *storageAccount.Name, *containerItem.Name),
-						*containerItem.Name,
-						"azurerm_storage_container",
-						"azurerm",
-						map[string]string{
-							"storage_account_name": *storageAccount.Name,
-							"name":                 *containerItem.Name,
-						},
-						[]string{},
-						map[string]interface{}{}))
+			for _, container := range page.Value {
+				// Reserved service containers are not independently owned.
+				if strings.HasPrefix(*container.Name, "$") {
+					continue
+				}
+				if err := visit(account, container); err != nil {
+					return err
+				}
 			}
 		}
 	}
-
-	return containerResources, nil
+	return nil
 }
 
 func (g *StorageContainerGenerator) getStorageAccounts() ([]*armstorage.Account, error) {

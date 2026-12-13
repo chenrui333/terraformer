@@ -751,11 +751,10 @@ func (AzureProvider) GetResourceConnections() map[string]map[string][]string {
 			"virtual_network": []string{"virtual_network_subnet_ids", "id"},
 		},
 		"storage_blob": {
-			"storage_account":   []string{"storage_account_name", "name"},
-			"storage_container": []string{"storage_container_name", "name"},
+			"storage_container": []string{"storage_container_id", "id"},
 		},
 		"storage_container": {
-			"storage_account": []string{"storage_account_name", "name"},
+			"storage_account": []string{"storage_account_id", "id"},
 		},
 		"synapse": {
 			"resource_group": []string{

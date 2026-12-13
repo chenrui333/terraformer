@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package azure
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
+)
+
+const (
+	testAccountID     = "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/demo"
+	testContainerPath = testAccountID + "/blobServices/default/containers"
+	testBlobEndpoint  = "https://demo.blob.core.usgovcloudapi.net/"
+)
+
+type blobTransport struct {
+	secondPageFails bool
+	filtered        bool
+}
+
+func (tr blobTransport) Do(req *http.Request) (*http.Response, error) {
+	if req.Method != http.MethodGet || !strings.HasPrefix(req.Header.Get("Authorization"), "Bearer ") {
+		return nil, fmt.Errorf("unexpected request method or auth for %s", req.URL.Path)
+	}
+	contentType := "application/json"
+	var body string
+	switch req.URL.Path {
+	case strings.TrimSuffix(testAccountID, "/demo"):
+		body = `{"value":[{"id":"` + testAccountID + `","name":"demo","properties":{"primaryEndpoints":{"blob":"` + testBlobEndpoint + `"}}},{"kind":"FileStorage"}]}`
+	case testContainerPath:
+		body = `{"value":[{"name":"$logs"},{"name":"docs","id":"` + testContainerPath + `/docs"}],"nextLink":"https://management.azure.com/next"}`
+	case "/next":
+		body = `{"value":[{"name":"assets","id":"` + testContainerPath + `/assets"}]}`
+	case "/docs", "/assets":
+		if req.URL.Host != "demo.blob.core.usgovcloudapi.net" || req.URL.Query().Get("include") != "" || req.URL.Query().Get("comp") != "list" || (tr.filtered && req.URL.Path != "/docs") {
+			return nil, fmt.Errorf("unexpected data plane request %s", req.URL)
+		}
+		contentType = "application/xml"
+		name, marker := "dir//a %?#.txt", ""
+		if req.URL.Path == "/docs" {
+			switch req.URL.Query().Get("marker") {
+			case "":
+				marker = "next"
+			case "next":
+				if tr.secondPageFails {
+					return nil, fmt.Errorf("second page failed")
+				}
+				name = "later.txt"
+			default:
+				return nil, fmt.Errorf("unexpected marker")
+			}
+		}
+		body = `<EnumerationResults><Blobs><Blob><Name>` + name + `</Name><Properties><BlobType>BlockBlob</BlobType></Properties></Blob></Blobs><NextMarker>` + marker + `</NextMarker></EnumerationResults>`
+	default:
+		return nil, fmt.Errorf("unexpected storage request: %s", req.URL.Path)
+	}
+	return &http.Response{Request: req, StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {contentType}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+func testStorageProvider(t *testing.T, selector string, transport blobTransport) *AzureProvider {
+	t.Helper()
+	options := &arm.ClientOptions{}
+	options.Transport = transport
+	options.Retry.MaxRetries = -1
+	provider := &AzureProvider{
+		config:        providerConfig{SubscriptionID: "sub"},
+		resourceGroup: "rg",
+		clientOptions: options,
+		credential:    &stubTokenCredential{token: azcore.AccessToken{Token: "test", ExpiresOn: time.Now().Add(time.Hour)}},
+	}
+	if err := provider.InitService(selector, false); err != nil {
+		t.Fatal(err)
+	}
+	return provider
+}
+
+func TestStorageDiscovery(t *testing.T) {
+	t.Setenv("ARM_STORAGE_USE_AZUREAD", "true")
+	containers := testStorageProvider(t, "storage_container", blobTransport{}).Service
+	if err := containers.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	got := containers.GetResources()
+	if len(got) != 2 || got[1].InstanceState.ID != testContainerPath+"/assets" || got[1].InstanceState.Attributes["storage_account_id"] != testAccountID {
+		t.Fatalf("unexpected container inventory: %+v", got)
+	}
+	blobs := testStorageProvider(t, "storage_blob", blobTransport{}).Service
+	if err := blobs.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	got = blobs.GetResources()
+	if len(got) != 3 || got[0].InstanceState.ID != testBlobEndpoint+"docs/dir//a%20%25%3F%23.txt" || got[1].InstanceState.ID != testBlobEndpoint+"docs/later.txt" ||
+		got[2].InstanceState.Attributes["storage_container_id"] != testContainerPath+"/assets" || got[0].ResourceName == got[2].ResourceName {
+		t.Fatalf("unexpected blob inventory: %+v", got)
+	}
+	got[0].InstanceState.Attributes["source_uri"] = "unsafe"
+	got[0].InstanceState.SetTypedAttributes([]byte(`{"source_uri":"unsafe","type":"Block"}`))
+	got[0].Item = map[string]any{"source_uri": "unsafe"}
+	if err := blobs.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(got[0])
+	if err != nil || strings.Contains(string(raw), "unsafe") || string(got[0].InstanceState.TypedAttributes) != `{"type":"Block"}` {
+		t.Fatal("copy source not safely removed")
+	}
+}
+
+func TestStorageBlobScope(t *testing.T) {
+	t.Setenv("ARM_STORAGE_USE_AZUREAD", "false")
+	if err := testStorageProvider(t, "storage_blob", blobTransport{}).Service.InitResources(); err == nil || !strings.Contains(err.Error(), "ARM_STORAGE_USE_AZUREAD") {
+		t.Fatalf("expected auth guidance, got %v", err)
+	}
+	t.Setenv("ARM_STORAGE_USE_AZUREAD", "true")
+	if err := testStorageProvider(t, "storage_blob", blobTransport{secondPageFails: true}).Service.InitResources(); err == nil || !strings.Contains(err.Error(), "second page failed") {
+		t.Fatalf("expected page error, got %v", err)
+	}
+	blobs := testStorageProvider(t, "storage_blob", blobTransport{filtered: true}).Service
+	if err := blobs.ParseFilters([]string{"storage_blob='" + testBlobEndpoint + "docs/later.txt'"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := blobs.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	blobs.InitialCleanup()
+	if got := blobs.GetResources(); len(got) != 1 || got[0].InstanceState.ID != testBlobEndpoint+"docs/later.txt" {
+		t.Fatalf("unexpected filtered inventory: %+v", got)
+	}
+}
