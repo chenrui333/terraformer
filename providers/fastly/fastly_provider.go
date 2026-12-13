@@ -41,9 +41,7 @@ func (p *FastlyProvider) GetName() string {
 func (p *FastlyProvider) GetProviderData(_ ...string) map[string]interface{} {
 	return map[string]interface{}{
 		"provider": map[string]interface{}{
-			"fastly": map[string]interface{}{
-				"customer_id": p.customerID,
-			},
+			"fastly": map[string]interface{}{},
 		},
 	}
 }
