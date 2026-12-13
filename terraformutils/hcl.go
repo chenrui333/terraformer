@@ -40,6 +40,11 @@ func Print(data interface{}, mapsObjects map[string]struct{}, format string, sor
 }
 
 func hclPrint(data interface{}, mapsObjects map[string]struct{}, sort bool) ([]byte, error) {
+	if root, ok := data.(map[string]any); ok && len(root) == 1 {
+		if flat, ok, err := scalarHCL(root, sort); ok {
+			return flat, err
+		}
+	}
 	dataBytesJSON, err := json.Marshal(data)
 	if err != nil {
 		return nil, fmt.Errorf("error marshalling terraform data to json: %w", err)
@@ -55,6 +60,78 @@ func hclPrint(data interface{}, mapsObjects map[string]struct{}, sort bool) ([]b
 	}
 	return hclwrite.Format([]byte(b.String())), nil
 }
+
+// Scalar blocks need only ASCII attribute alignment. Avoid a JSON round trip
+// and a second full tokenization for these inventories. Complex expressions,
+// heredocs and typed containers use the general writer and HCL formatter.
+// Publication still parses the resulting files and checks state identities.
+func scalarHCL(root map[string]any, sorted bool) ([]byte, bool, error) {
+	var b strings.Builder
+	block := func(header, label string, body map[string]any) (bool, error) {
+		if body == nil {
+			return false, nil
+		}
+		width := 0
+		for key, v := range body {
+			if !isSafeHCLObjectKey(key) {
+				return false, nil
+			}
+			switch value := v.(type) {
+			case string:
+				if strings.HasPrefix(value, "<<") || strings.Contains(value, "%{") {
+					return false, nil
+				}
+				if strings.Contains(value, "${") && !simpleTraversal.MatchString(value) {
+					return false, nil
+				}
+			case nil, bool, json.Number, int, int64, float64:
+			default:
+				return false, nil
+			}
+			width = max(width, len(key))
+		}
+		b.WriteString(header)
+		b.WriteString(quoteHCLLabel(label))
+		b.WriteString(" {\n")
+		for _, k := range orderedHCLKeys(body, sorted) {
+			b.WriteString("  ")
+			b.WriteString(k)
+			b.WriteString(strings.Repeat(" ", width-len(k)))
+			b.WriteString(" = ")
+			if err := hclWriteTerraformValue(&b, body[k], 2, sorted); err != nil {
+				return true, err
+			}
+			b.WriteByte('\n')
+		}
+		b.WriteString("}\n")
+		return true, nil
+	}
+	if outputs, ok := root["output"].(map[string]map[string]any); ok {
+		for _, name := range orderedHCLKeys(outputs, sorted) {
+			if ok, err := block("output ", name, outputs[name]); !ok || err != nil {
+				return nil, ok, err
+			}
+		}
+	} else if types, ok := root["resource"].(map[string]map[string]any); ok {
+		for _, typ := range orderedHCLKeys(types, sorted) {
+			header := "resource " + quoteHCLLabel(typ) + " "
+			for _, name := range orderedHCLKeys(types[typ], sorted) {
+				if b.Len() != 0 {
+					b.WriteByte('\n')
+				}
+				body, _ := types[typ][name].(map[string]any)
+				if ok, err := block(header, name, body); !ok || err != nil {
+					return nil, ok, err
+				}
+			}
+		}
+	} else {
+		return nil, false, nil
+	}
+	return []byte(b.String()), true, nil
+}
+
+var simpleTraversal = regexp.MustCompile(`^\$\{[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)+\}$`)
 
 func hclWriteRoot(b *strings.Builder, root map[string]interface{}, mapsObjects map[string]struct{}, sortOutput bool) error {
 	for _, key := range orderedHCLKeys(root, sortOutput) {
@@ -281,11 +358,29 @@ func hclWriteTerraformList(b *strings.Builder, value []interface{}, indent int, 
 }
 
 func quoteRawHCLString(value string) string {
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return "\"" + value + "\""
+	raw, _ := json.Marshal(value)
+	if !strings.ContainsAny(value, "\b\f") {
+		return string(raw)
 	}
-	return string(raw)
+	// HCL does not accept JSON's short backspace/form-feed escapes.
+	// Advance over escape pairs so literal backslashes are never rewritten.
+	var b strings.Builder
+	for i := 0; i < len(raw); i++ {
+		if raw[i] == '\\' {
+			i++
+			switch raw[i] {
+			case 'b':
+				b.WriteString(`\u0008`)
+				continue
+			case 'f':
+				b.WriteString(`\u000c`)
+				continue
+			}
+			b.WriteByte('\\')
+		}
+		b.WriteByte(raw[i])
+	}
+	return b.String()
 }
 
 func formatHeredoc(value string) string {
@@ -301,7 +396,7 @@ func formatHeredoc(value string) string {
 	return lines[0] + "\n" + formatted.String() + "\n" + lines[len(lines)-1]
 }
 
-func orderedHCLKeys(value map[string]interface{}, sortOutput bool) []string {
+func orderedHCLKeys[T any](value map[string]T, sortOutput bool) []string {
 	keys := make([]string, 0, len(value))
 	for key := range value {
 		keys = append(keys, key)
@@ -328,19 +423,11 @@ func isSafeHCLObjectKey(key string) bool {
 }
 
 func quoteHCLLabel(key string) string {
-	raw, err := json.Marshal(key)
-	if err != nil {
-		return "\"" + key + "\""
-	}
-	return string(raw)
+	return quoteRawHCLString(key)
 }
 
 func quoteHCLString(value string) string {
-	raw, err := json.Marshal(escapeTerraformTemplateMarkers(value))
-	if err != nil {
-		return "\"" + value + "\""
-	}
-	return string(raw)
+	return quoteRawHCLString(escapeTerraformTemplateMarkers(value))
 }
 
 func escapeTerraformTemplateMarkers(value string) string {
