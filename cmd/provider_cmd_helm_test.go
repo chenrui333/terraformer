@@ -1,3 +1,5 @@
+//go:build !tfm_select || tfm_helm
+
 // SPDX-License-Identifier: Apache-2.0
 
 package cmd

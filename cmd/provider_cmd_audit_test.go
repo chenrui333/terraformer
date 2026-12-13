@@ -1,3 +1,5 @@
+//go:build !tfm_select || (tfm_launchdarkly && tfm_cloudflare && tfm_kubernetes && tfm_mikrotik)
+
 // SPDX-License-Identifier: Apache-2.0
 
 package cmd
