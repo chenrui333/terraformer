@@ -4,9 +4,11 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	terraformerVersion "github.com/chenrui333/terraformer/version"
@@ -16,6 +18,7 @@ import (
 type ImportPlan struct {
 	Version          string
 	Provider         string
+	ProviderSource   string `json:",omitempty"`
 	Options          ImportOptions
 	Args             []string
 	ImportedResource map[string][]terraformutils.Resource
@@ -84,7 +87,13 @@ func LoadPlanfile(path string) (*ImportPlan, error) {
 		return nil, err
 	}
 
+	if err := dec.Decode(new(json.RawMessage)); err != io.EOF {
+		return nil, fmt.Errorf("unexpected content after the plan; regenerate the plan")
+	}
 	if err := validateDatadogPlan(plan); err != nil {
+		return nil, err
+	}
+	if err := plan.checkProviderSource(); err != nil {
 		return nil, err
 	}
 
@@ -112,6 +121,47 @@ func LoadPlanfile(path string) (*ImportPlan, error) {
 	return plan, nil
 }
 
+func (plan *ImportPlan) checkProviderSource() error {
+	// A version like "dev" does not identify the publisher used at discovery.
+	switch plan.Provider {
+	case "metal", "alicloud":
+		return nil // The removal diagnostic below supersedes a publisher mismatch.
+	case "octopusdeploy":
+		for _, service := range plan.Options.Resources {
+			if err := checkOctopusService(service); err != nil {
+				return err
+			}
+		}
+		for service := range plan.ImportedResource {
+			if err := checkOctopusService(service); err != nil {
+				return err
+			}
+		}
+	case "fastly":
+		for _, resources := range plan.ImportedResource {
+			for _, r := range resources {
+				if r.InstanceInfo != nil && strings.HasSuffix(r.InstanceInfo.Type, "_v1") {
+					return fmt.Errorf("obsolete Fastly resource %q; regenerate the plan with the current Fastly provider", r.InstanceInfo.Type)
+				}
+			}
+		}
+	}
+	requiresSource := plan.Provider == "octopusdeploy" || plan.Provider == "xenorchestra"
+	want := terraformutils.ProviderSource(plan.Provider)
+	if (requiresSource || plan.ProviderSource != "") && !strings.EqualFold(plan.ProviderSource, want) {
+		return fmt.Errorf("missing or incompatible plan provider source for %q; initialize %s and regenerate the plan", plan.Provider, want)
+	}
+	return nil
+}
+
+func checkOctopusService(service string) error {
+	switch service {
+	case "accounts", "certificates", "feeds":
+		return fmt.Errorf("the Octopus Deploy service %q was removed; regenerate the plan without it", service)
+	}
+	return nil
+}
+
 func checkAWSPlanService(service string) error {
 	switch service {
 	case "appmesh", "media_store", "opsworks", "pinpoint", "qldb", "waf", "waf_regional":
@@ -122,6 +172,7 @@ func checkAWSPlanService(service string) error {
 
 func ExportPlanFile(plan *ImportPlan, path, filename string) error {
 	plan.Version = terraformerVersion.Version
+	plan.ProviderSource = terraformutils.ProviderSource(plan.Provider)
 
 	planfilePath := filepath.Join(path, filename)
 	log.Println("Saving planfile to", planfilePath)
