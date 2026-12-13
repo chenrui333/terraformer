@@ -3,6 +3,7 @@ package terraformoutput
 
 import (
 	"errors"
+	"path"
 	"strings"
 )
 
@@ -31,6 +32,12 @@ func (b BucketState) BucketGetTfData(path string) interface{} {
 	}
 }
 
-func (b BucketState) BucketPrefix(path string) string {
-	return strings.TrimSuffix(path, "/")
+// Terraform's GCS backend strips leading slashes and joins workspace names
+// with path.Join. Use that same prefix for listing, publication and recovery.
+func (b BucketState) BucketPrefix(dir string) string {
+	prefix := path.Clean(strings.TrimLeft(dir, "/"))
+	if prefix == "." {
+		return ""
+	}
+	return prefix
 }
