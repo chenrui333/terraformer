@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -241,9 +242,13 @@ func (r *Report) Print() {
 
 func (r *Report) WriteJSONFile(path string) error {
 	// Never truncate a state file or follow a symlink supplied as --report.
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
+	f, err := os.CreateTemp(filepath.Dir(path), ".terraformer-report-*")
 	if err != nil {
 		return fmt.Errorf("creating report file: %w", err)
 	}
-	return errors.Join(r.WriteJSON(f), f.Close())
+	defer os.Remove(f.Name())
+	if err := errors.Join(r.WriteJSON(f), f.Sync(), f.Close()); err != nil {
+		return fmt.Errorf("writing report file: %w", err)
+	}
+	return os.Link(f.Name(), path)
 }

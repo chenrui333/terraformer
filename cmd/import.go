@@ -119,14 +119,18 @@ func newImportCmd(run *importRun) *cobra.Command {
 	return cmd
 }
 
-func Import(provider terraformutils.ProviderGenerator, options ImportOptions, args []string) error {
+func (options ImportOptions) startReport() *importreport.Report {
 	if options.run == nil {
-		options.run = &importRun{}
+		return importreport.New()
 	}
 	if options.run.report == nil {
 		options.run.report = importreport.New()
 	}
-	processReport := options.run.report
+	return options.run.report
+}
+
+func Import(provider terraformutils.ProviderGenerator, options ImportOptions, args []string) error {
+	processReport := options.startReport()
 	sessionKey := provider.GetName() + ":" + strings.Join(args, ":")
 	if err := validateImportFilters(provider, options.Filter, options.Resources, options.Excludes); err != nil {
 		processReport.Add(importreport.ResourceEvent{
@@ -371,8 +375,13 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 		return outputErr
 	}
 
-	// Count successfully imported resources only after output succeeds
-	for service, resources := range resourcesByService {
+	plan.recordPublished(report)
+	return nil
+}
+
+// Count only resources in successfully published output.
+func (plan *ImportPlan) recordPublished(report *importreport.Report) {
+	for service, resources := range plan.ImportedResource {
 		for i := range resources {
 			id := resources[i].InstanceInfo.Id
 			report.Add(importreport.ResourceEvent{
@@ -383,8 +392,6 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 			})
 		}
 	}
-
-	return nil
 }
 
 func initServiceResources(service string, provider terraformutils.ProviderGenerator,

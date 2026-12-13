@@ -135,6 +135,27 @@ func TestProviderServices(t *testing.T) {
 	}
 }
 
+func TestReplayFailureWritesReport(t *testing.T) {
+	run := &importRun{}
+	root := newCmdRoot(run)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "report.json")
+	root.SetArgs([]string{"import", "plan", filepath.Join(dir, "missing.json"), "--report", path})
+	if err := root.Execute(); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("replay error = %v", err)
+	}
+	if err := run.finish(); err != nil {
+		t.Fatal(err)
+	}
+	if run.report == nil || run.report.Summary().ServicesFailed != 1 {
+		t.Fatal("missing replay failure")
+	}
+	assertMode(t, path, 0o600)
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Fatalf("unexpected report artifacts: %v, %v", entries, err)
+	}
+}
+
 func TestImportReportScope(t *testing.T) {
 	first, second := &importRun{}, &importRun{}
 	dir := t.TempDir()
