@@ -4,7 +4,9 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"os"
@@ -71,6 +73,38 @@ func BenchmarkReplayPublication(b *testing.B) {
 		if err := ImportFromPlan(provider, loaded); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestCanceledRunCannotPublish(t *testing.T) {
+	provider, plan, dir := replayFixture(t)
+	if err := ImportFromPlan(provider, plan); err != nil {
+		t.Fatal(err)
+	}
+	if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
+		t.Fatal(err)
+	}
+	before := savedFile(t, filepath.Join(dir, "terraform.tfstate"))
+	saved := savedFile(t, filepath.Join(dir, "plan.json"))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	plan.Options.run = &importRun{ctx: ctx}
+	plan.ImportedResource["svc"][0] = replayResource("2", "two", "sample_record")
+	// A fresh in-process inventory, not the saved copy.
+	plan.Version = ""
+	if err := ImportFromPlan(provider, plan); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled publication: %v", err)
+	}
+	if err := ExportPlanFile(plan, dir, "plan.json"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled plan export: %v", err)
+	}
+	if !bytes.Equal(before, savedFile(t, filepath.Join(dir, "terraform.tfstate"))) || !bytes.Equal(saved, savedFile(t, filepath.Join(dir, "plan.json"))) {
+		t.Fatal("cancellation replaced output")
+	}
+	root := NewCmdRoot()
+	root.SetArgs([]string{"import", "plan", filepath.Join(dir, "not-present.json")})
+	if err := root.ExecuteContext(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled root still attempted replay: %v", err)
 	}
 }
 

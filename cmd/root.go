@@ -3,7 +3,10 @@
 package cmd
 
 import (
+	"context"
 	"errors"
+	"os"
+	"os/signal"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/terraformoutput"
@@ -20,6 +23,10 @@ func newCmdRoot(run *importRun) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Version:       terraformerVersion.Version,
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			run.ctx = cmd.Context()
+			return run.ctx.Err()
+		},
 	}
 	cmd.PersistentFlags().StringVar(&run.path, "report", "", "new file for the JSON import report (must not exist)")
 	cmd.AddCommand(newImportCmd(run))
@@ -52,7 +59,11 @@ func newRecoverCmd() *cobra.Command {
 
 func Execute() error {
 	run := &importRun{}
-	err := newCmdRoot(run).Execute()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	// A second interrupt must still terminate a blocked discovery SDK.
+	context.AfterFunc(ctx, stop)
+	err := newCmdRoot(run).ExecuteContext(ctx)
 	if err == nil && run.report != nil && run.report.HasFailures() {
 		err = errors.New("import reported failures")
 	}

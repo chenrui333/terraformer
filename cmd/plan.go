@@ -70,6 +70,10 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 				return err
 			}
 
+			plan.Options.run = options.run
+			if err := options.context().Err(); err != nil {
+				return err
+			}
 			service = plan.Provider
 			provider, err := initPlanProvider(plan.Provider, plan.Args, providerGenerators())
 			if err != nil {
@@ -77,6 +81,9 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 			}
 
 			for _, name := range plan.Options.Resources {
+				if err := options.context().Err(); err != nil {
+					return err
+				}
 				if err = provider.InitService(name, options.Verbose); err != nil {
 					service = name
 					return err
@@ -250,6 +257,9 @@ func ExportPlanFile(plan *ImportPlan, path, filename string) (result error) {
 		return err
 	}
 	if err := os.Chmod(path, 0o700); err != nil {
+		return err
+	}
+	if err := plan.Options.context().Err(); err != nil {
 		return err
 	}
 	if previous == nil {
