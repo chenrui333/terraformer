@@ -13,14 +13,18 @@ type OpsgenieService struct { //nolint
 	terraformutils.Service
 }
 
+func (s *OpsgenieService) config() *client.Config {
+	return s.GetArgs()["config"].(*client.Config)
+}
+
 func (s *OpsgenieService) UserClient() (*user.Client, error) {
-	return user.NewClient(&client.Config{ApiKey: s.GetArgs()["api-key"].(string)})
+	return user.NewClient(s.config())
 }
 
 func (s *OpsgenieService) TeamClient() (*team.Client, error) {
-	return team.NewClient(&client.Config{ApiKey: s.GetArgs()["api-key"].(string)})
+	return team.NewClient(s.config())
 }
 
 func (s *OpsgenieService) ServiceClient() (*service.Client, error) {
-	return service.NewClient(&client.Config{ApiKey: s.GetArgs()["api-key"].(string)})
+	return service.NewClient(s.config())
 }
