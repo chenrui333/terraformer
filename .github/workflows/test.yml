@@ -41,6 +41,8 @@ jobs:
       run: git diff --exit-code -- go.mod go.sum
     - name: Test core packages
       run: bash .github/scripts/pr-core-test.sh
+    - name: Exercise release-profile storage and provider transport
+      run: go test -tags=disable_grpc_modules ./terraformutils/terraformoutput ./terraformutils/providerwrapper ./terraformutils/tfcompat/providerproto -count=1
 
   preflight_build:
     name: preflight build packages
