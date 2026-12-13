@@ -221,7 +221,7 @@ The top-level names are `-r` selectors. The indented entries are Terraform types
 Keep old plans and regenerate in a new output directory using current types. The following resources retain their full ARM IDs, but their Terraform types and schemas have changed. Reconcile existing state separately rather than just renaming resources.
 
 - `app_service` discovers Web Apps using the operating system of their App Service plan. Grant read access to that plan, including when it is in another resource group. Function Apps, workflow apps and unrecognized site kinds are not imported. Restore application settings, legacy auth settings, backups, connections, logging, storage mounts and private registry credentials from a trusted source **before applying**: Terraformer omits these potentially secret-bearing settings and publishing credentials.
-- `network_watcher` distinguishes VM and scale set packet captures by target. It omits continuous captures, unsupported or ambiguous targets, incomplete capture limits and unsuccessful provisioning states.
+- `network_watcher` distinguishes VM and scale set packet captures by target. It omits continuous captures, unsupported or ambiguous targets, incomplete capture limits and unsuccessful provisioning states. Captures require a `.cap` file path or storage account ID that AzureRM can read.
 - `data_factory` already distinguishes managed Azure and Azure-SSIS runtimes. There is no separate managed runtime type to select.
 
 ### Database discovery

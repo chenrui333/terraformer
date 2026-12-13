@@ -111,7 +111,7 @@ func TestWebAppPlanDiscovery(t *testing.T) {
 func TestPacketCaptureTargets(t *testing.T) {
 	const root = "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/"
 	p := &armnetwork.PacketCaptureResultProperties{
-		StorageLocation:         &armnetwork.PacketCaptureStorageLocation{FilePath: to.Ptr("/capture")},
+		StorageLocation:         &armnetwork.PacketCaptureStorageLocation{FilePath: to.Ptr("/var/captures/example.cap")},
 		BytesToCapturePerPacket: to.Ptr(int64(0)),
 		TotalBytesPerSession:    to.Ptr(int64(1024)),
 		TimeLimitInSeconds:      to.Ptr(int32(60)),
@@ -128,6 +128,20 @@ func TestPacketCaptureTargets(t *testing.T) {
 		}
 	}
 	p.Target = to.Ptr(root + "virtualMachines/vm")
+	for _, destination := range []*armnetwork.PacketCaptureStorageLocation{
+		nil, {}, {FilePath: to.Ptr(""), StorageID: to.Ptr("")},
+		{LocalPath: to.Ptr("/var/captures/example.cap")}, {FilePath: to.Ptr("/var/captures/example.txt")},
+		{StorageID: to.Ptr(root + "virtualMachines/vm")},
+	} {
+		p.StorageLocation = destination
+		if packetCaptureType(p) != "" {
+			t.Errorf("accepted unusable storage location: %+v", destination)
+		}
+	}
+	p.StorageLocation = &armnetwork.PacketCaptureStorageLocation{StorageID: to.Ptr("/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/example")}
+	if packetCaptureType(p) != "azurerm_virtual_machine_packet_capture" {
+		t.Fatal("storage-account-only capture rejected")
+	}
 	p.TargetType = to.Ptr(armnetwork.PacketCaptureTargetTypeAzureVMSS)
 	if packetCaptureType(p) != "" {
 		t.Error("conflicting capture type was accepted")

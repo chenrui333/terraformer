@@ -93,7 +93,7 @@ func (az *NetworkWatcherGenerator) appendPacketCaptures(parent *armnetwork.Watch
 func packetCaptureType(props *armnetwork.PacketCaptureResultProperties) string {
 	// Both AzureRM readers dereference all three limits. Neither models
 	// continuous captures, nor does either accept VMSS instance IDs.
-	if props == nil || props.Target == nil || props.StorageLocation == nil ||
+	if props == nil || props.Target == nil || !validCaptureStorage(props.StorageLocation) ||
 		props.BytesToCapturePerPacket == nil || props.TotalBytesPerSession == nil || props.TimeLimitInSeconds == nil ||
 		*props.TimeLimitInSeconds < 1 || *props.TimeLimitInSeconds > 18000 ||
 		(props.ContinuousCapture != nil && *props.ContinuousCapture) ||
@@ -115,6 +115,23 @@ func packetCaptureType(props *armnetwork.PacketCaptureResultProperties) string {
 		}
 	}
 	return ""
+}
+
+func validCaptureStorage(location *armnetwork.PacketCaptureStorageLocation) bool {
+	if location == nil {
+		return false
+	}
+	// AzureRM cannot reconstruct a destination from localPath or the
+	// computed storagePath. Validate both fields if both are configured.
+	hasFile := location.FilePath != nil && *location.FilePath != ""
+	if hasFile && !strings.HasSuffix(*location.FilePath, ".cap") {
+		return false
+	}
+	if location.StorageID == nil || *location.StorageID == "" {
+		return hasFile
+	}
+	id, err := arm.ParseResourceID(*location.StorageID)
+	return err == nil && strings.EqualFold(id.ResourceType.String(), "Microsoft.Storage/storageAccounts")
 }
 
 func (az *NetworkWatcherGenerator) selectedWatcherType(kind string) bool {
