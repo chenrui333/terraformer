@@ -2,6 +2,7 @@ package providerwrapper
 
 import (
 	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -79,7 +80,8 @@ func TestReadResourceRetries(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				start := time.Now()
 				calls := 0
-				value, err := readResource(func() providerproto.ReadResourceResponse {
+				p := ProviderWrapper{retryCount: tc.attempts, retrySleepMs: 1000}
+				value, err := p.readPriorState("example", func() providerproto.ReadResourceResponse {
 					if calls >= len(tc.results) {
 						t.Fatal("unexpected extra read")
 					}
@@ -91,20 +93,50 @@ func TestReadResourceRetries(t *testing.T) {
 					return providerproto.ReadResourceResponse{
 						Diagnostics: providerproto.Diagnostics{{Severity: providerproto.DiagnosticError, Summary: result}},
 					}
-				}, tc.attempts, time.Second)
+				})
 				if calls != len(tc.results) || time.Since(start) != time.Duration(calls-1)*time.Second {
 					t.Fatalf("got %d reads over %s, want %d reads with sleeps only between them", calls, time.Since(start), len(tc.results))
 				}
 				want := tc.results[len(tc.results)-1]
 				if want == "" {
 					if err != nil || !value.RawEquals(cty.EmptyObjectVal) {
-						t.Fatalf("readResource() = %v, %v, want recovered state", value, err)
+						t.Fatalf("readPriorState() = %v, %v, want recovered state", value, err)
 					}
 				} else if err == nil || err.Error() != want || value != cty.NilVal {
-					t.Fatalf("readResource() = %v, %v, want no state and %q", value, err, want)
+					t.Fatalf("readPriorState() = %v, %v, want no state and %q", value, err, want)
 				}
 			})
 		})
+	}
+}
+
+func TestRefreshVerboseDiagnostics(t *testing.T) {
+	for _, verbose := range []bool{false, true} {
+		var diagnostics strings.Builder
+		previous := log.Writer()
+		log.SetOutput(&diagnostics)
+		p := ProviderWrapper{verbose: verbose, retryCount: 2}
+		_, err := p.readPriorState("example", func() providerproto.ReadResourceResponse {
+			return providerproto.ReadResourceResponse{Diagnostics: providerproto.Diagnostics{{
+				Severity: providerproto.DiagnosticError, Summary: "Throttling: sensitive-id", Detail: "sensitive-detail",
+			}}}
+		})
+		log.SetOutput(previous)
+		if err == nil || !strings.Contains(err.Error(), "sensitive-detail") {
+			t.Fatal("expected the caller to receive the original diagnostic")
+		}
+		got := diagnostics.String()
+		if !verbose {
+			if got != "" {
+				t.Fatalf("unexpected non-verbose output: %q", got)
+			}
+			continue
+		}
+		if strings.Contains(got, "sensitive") || strings.Count(got, "retrying") != 1 ||
+			!strings.Contains(got, "example") || !strings.Contains(got, "attempt 1/2") ||
+			!strings.Contains(got, "rate_limit") || strings.Count(got, "import fallback") != 1 {
+			t.Fatalf("expected one redacted retry followed by the fallback, got %q", got)
+		}
 	}
 }
 

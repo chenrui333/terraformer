@@ -161,11 +161,14 @@ func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.I
 	var value cty.Value
 	prior, err := state.AttrsAsObjectValue(resourceSchema.Block.ImpliedType())
 	if err != nil {
+		if p.verbose {
+			log.Printf("cannot prepare prior state for %q; trying import fallback", info.Type)
+		}
 		err = fmt.Errorf("prepare prior state: %w", err)
 	} else {
-		value, err = readResource(func() providerproto.ReadResourceResponse {
+		value, err = p.readPriorState(info.Type, func() providerproto.ReadResourceResponse {
 			return p.Provider.ReadResource(providerproto.ReadResourceRequest{TypeName: info.Type, PriorState: prior})
-		}, p.retryCount, time.Duration(p.retrySleepMs)*time.Millisecond)
+		})
 		if err != nil && terminalReadError(err) {
 			return nil, fmt.Errorf("read %s: %w", info.Type, err)
 		}
@@ -199,24 +202,45 @@ func terminalReadError(err error) bool {
 
 // Positive retry counts have historically been total attempts. Even with
 // retries disabled the provider must read the discovery seed once.
-func readResource(read func() providerproto.ReadResourceResponse, attempts int, delay time.Duration) (cty.Value, error) {
+func (p *ProviderWrapper) readPriorState(resourceType string, read func() providerproto.ReadResourceResponse) (cty.Value, error) {
+	attempts := max(1, p.retryCount)
+	delay := time.Duration(max(0, p.retrySleepMs)) * time.Millisecond
 	for attempt := 1; ; attempt++ {
 		resp := read()
-		if err := resp.Diagnostics.Err(); err != nil {
-			if attempt >= attempts || terminalReadError(err) {
-				return cty.NilVal, err
+		value, err := checkedRead(resp)
+		if err == nil || terminalReadError(err) {
+			return value, err
+		}
+
+		retry := attempt < attempts && resp.Diagnostics.HasErrors()
+		if p.verbose {
+			// Provider diagnostics can contain IDs, credentials and state. Only
+			// report the error category and the action we are about to take.
+			category := importreport.ClassifyError(err)
+			if retry {
+				log.Printf("provider read %q failed (attempt %d/%d, category=%s); retrying in %s", resourceType, attempt, attempts, category, delay)
+			} else {
+				log.Printf("provider read %q failed (attempt %d/%d, category=%s); trying import fallback", resourceType, attempt, attempts, category)
 			}
-			time.Sleep(delay)
-			continue
 		}
-		if resp.NewState.IsNull() {
-			return cty.NilVal, errors.New("provider read returned null state")
+		if !retry {
+			return cty.NilVal, err
 		}
-		if !resp.NewState.IsWhollyKnown() {
-			return cty.NilVal, errors.New("provider read returned unknown values")
-		}
-		return resp.NewState, nil
+		time.Sleep(delay)
 	}
+}
+
+func checkedRead(resp providerproto.ReadResourceResponse) (cty.Value, error) {
+	if err := resp.Diagnostics.Err(); err != nil {
+		return cty.NilVal, err
+	}
+	if resp.NewState.IsNull() {
+		return cty.NilVal, errors.New("provider read returned null state")
+	}
+	if !resp.NewState.IsWhollyKnown() {
+		return cty.NilVal, errors.New("provider read returned unknown values")
+	}
+	return resp.NewState, nil
 }
 
 func (p *ProviderWrapper) importResourceState(resourceType string, state *tfcompat.InstanceState) (cty.Value, error) {
@@ -238,20 +262,21 @@ func (p *ProviderWrapper) importResourceState(resourceType string, state *tfcomp
 	if seed.TypeName != resourceType {
 		return cty.NilVal, fmt.Errorf("import returned type %q, expected %q", seed.TypeName, resourceType)
 	}
-	if seed.State.IsNull() || !seed.State.IsWhollyKnown() {
-		return cty.NilVal, errors.New("import returned null or unknown state")
+	if seed.State.IsNull() {
+		return cty.NilVal, errors.New("import returned null state")
+	}
+	if !seed.State.IsWhollyKnown() {
+		return cty.NilVal, errors.New("import returned unknown values")
 	}
 
 	// An importer may only translate the import ID into a read key. Verify
 	// existence once without recursing through Refresh or flattening the seed.
-	value, err := readResource(func() providerproto.ReadResourceResponse {
-		return p.Provider.ReadResource(providerproto.ReadResourceRequest{
-			TypeName:   resourceType,
-			PriorState: seed.State,
-			Private:    seed.Private,
-			Timeout:    5 * time.Minute,
-		})
-	}, 1, 0)
+	value, err := checkedRead(p.Provider.ReadResource(providerproto.ReadResourceRequest{
+		TypeName:   resourceType,
+		PriorState: seed.State,
+		Private:    seed.Private,
+		Timeout:    5 * time.Minute,
+	}))
 	if err != nil {
 		return cty.NilVal, fmt.Errorf("read imported resource: %w", err)
 	}

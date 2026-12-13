@@ -41,13 +41,30 @@ func TestRefreshVerifiesImportedState(t *testing.T) {
 			{"auth", 1, 0, "", "ExpiredToken"},
 			{"unauthenticated", 1, 0, "", "Unauthenticated"},
 			{"verification error", 2, 1, "", "read denied"},
-			{"wrong type", 1, 1, "", "other"},
-			{"no results", 1, 1, "", "0"},
-			{"multiple", 1, 1, "", "2"},
+			{"wrong type", 1, 1, "", `import returned type "other", expected "example"`},
+			{"no results", 1, 1, "", "import returned 0 resources, expected exactly one"},
+			{"multiple", 1, 1, "", "import returned 2 resources, expected exactly one"},
 			{"null import", 1, 1, "", "import returned null"},
+			{"unknown import", 1, 1, "", "import returned unknown values"},
+			{"unknown verification", 2, 1, "", "read imported resource: provider read returned unknown values"},
 		} {
 			t.Run(fmt.Sprintf("v%d/%s", version, tc.name), func(t *testing.T) {
 				script := &refreshScript{scenario: tc.name}
+				if tc.name == "unknown import" || tc.name == "unknown verification" {
+					v := cty.ObjectVal(map[string]cty.Value{
+						"id":   cty.StringVal("read-id"),
+						"name": cty.UnknownVal(cty.String),
+					})
+					data, err := msgpack.Marshal(v, v.Type())
+					if err != nil {
+						t.Fatal(err)
+					}
+					if tc.name == "unknown import" {
+						script.importMsgpack = data
+					} else {
+						script.readMsgpack = data
+					}
+				}
 				server := grpc.NewServer()
 				if version == 5 {
 					tfplugin5.RegisterProviderServer(server, &refreshServer5{script: script})
@@ -97,48 +114,52 @@ func TestRefreshVerifiesImportedState(t *testing.T) {
 }
 
 type refreshScript struct {
-	scenario string
-	reads    atomic.Int32
-	imports  atomic.Int32
+	scenario      string
+	reads         atomic.Int32
+	imports       atomic.Int32
+	importMsgpack []byte
+	readMsgpack   []byte
 }
 
-func (s *refreshScript) read(ctx context.Context, state, private []byte) ([]byte, error) {
+func (s *refreshScript) read(ctx context.Context, state, private []byte) (jsonState, msgpackState []byte, err error) {
 	s.reads.Add(1)
 	v, err := msgpack.Unmarshal(state, cty.Object(map[string]cty.Type{"id": cty.String, "name": cty.String}))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	switch v.GetAttr("id").AsString() {
 	case "discovery-id":
 		switch s.scenario {
 		case "auth":
-			return nil, errors.New("ExpiredToken")
+			return nil, nil, errors.New("ExpiredToken")
 		case "verification error":
-			return nil, errors.New("missing parent key")
+			return nil, nil, errors.New("missing parent key")
 		case "unauthenticated":
-			return nil, status.Error(codes.Unauthenticated, "invalid credentials")
+			return nil, nil, status.Error(codes.Unauthenticated, "invalid credentials")
 		case "direct":
-			return []byte(`{"id":"provider-id","name":"verified"}`), nil
+			return []byte(`{"id":"provider-id","name":"verified"}`), nil, nil
 		}
-		return []byte(`null`), nil
+		return []byte(`null`), nil, nil
 	case "read-id":
 		if _, ok := ctx.Deadline(); !ok {
-			return nil, errors.New("unbounded verification read")
+			return nil, nil, errors.New("unbounded verification read")
 		}
 		if string(private) != "opaque-import\x00" {
-			return nil, errors.New("missing importer private data")
+			return nil, nil, errors.New("missing importer private data")
 		}
 		switch s.scenario {
 		case "deleted":
-			return []byte(`null`), nil
+			return []byte(`null`), nil, nil
 		case "verification error":
-			return nil, errors.New("read denied")
+			return nil, nil, errors.New("read denied")
 		case "preserve ID":
-			return []byte(`{"id":null,"name":"verified"}`), nil
+			return []byte(`{"id":null,"name":"verified"}`), nil, nil
+		case "unknown verification":
+			return nil, s.readMsgpack, nil
 		}
-		return []byte(`{"id":"provider-id","name":"verified"}`), nil
+		return []byte(`{"id":"provider-id","name":"verified"}`), nil, nil
 	default:
-		return nil, errors.New("unexpected seed")
+		return nil, nil, errors.New("unexpected seed")
 	}
 }
 
@@ -157,6 +178,8 @@ func (s *refreshScript) imported(id string) (string, []byte, int, error) {
 		count = 2
 	case "null import":
 		state = []byte(`null`)
+	case "unknown import":
+		state = nil
 	}
 	return typ, state, count, nil
 }
@@ -175,8 +198,8 @@ func (*refreshServer5) GetSchema(context.Context, *tfplugin5.GetProviderSchema_R
 }
 
 func (s *refreshServer5) ReadResource(ctx context.Context, req *tfplugin5.ReadResource_Request) (*tfplugin5.ReadResource_Response, error) {
-	state, err := s.script.read(ctx, req.CurrentState.Msgpack, req.Private)
-	return &tfplugin5.ReadResource_Response{NewState: &tfplugin5.DynamicValue{Json: state}, Private: []byte("opaque-final")}, err
+	state, mp, err := s.script.read(ctx, req.CurrentState.Msgpack, req.Private)
+	return &tfplugin5.ReadResource_Response{NewState: &tfplugin5.DynamicValue{Json: state, Msgpack: mp}, Private: []byte("opaque-final")}, err
 }
 
 func (s *refreshServer5) ImportResourceState(_ context.Context, req *tfplugin5.ImportResourceState_Request) (*tfplugin5.ImportResourceState_Response, error) {
@@ -184,7 +207,7 @@ func (s *refreshServer5) ImportResourceState(_ context.Context, req *tfplugin5.I
 	resp := &tfplugin5.ImportResourceState_Response{}
 	for range count {
 		resp.ImportedResources = append(resp.ImportedResources, &tfplugin5.ImportResourceState_ImportedResource{
-			TypeName: typ, State: &tfplugin5.DynamicValue{Json: state}, Private: []byte("opaque-import\x00"),
+			TypeName: typ, State: &tfplugin5.DynamicValue{Json: state, Msgpack: s.script.importMsgpack}, Private: []byte("opaque-import\x00"),
 		})
 	}
 	return resp, err
@@ -204,8 +227,8 @@ func (*refreshServer6) GetProviderSchema(context.Context, *tfplugin6.GetProvider
 }
 
 func (s *refreshServer6) ReadResource(ctx context.Context, req *tfplugin6.ReadResource_Request) (*tfplugin6.ReadResource_Response, error) {
-	state, err := s.script.read(ctx, req.CurrentState.Msgpack, req.Private)
-	return &tfplugin6.ReadResource_Response{NewState: &tfplugin6.DynamicValue{Json: state}, Private: []byte("opaque-final")}, err
+	state, mp, err := s.script.read(ctx, req.CurrentState.Msgpack, req.Private)
+	return &tfplugin6.ReadResource_Response{NewState: &tfplugin6.DynamicValue{Json: state, Msgpack: mp}, Private: []byte("opaque-final")}, err
 }
 
 func (s *refreshServer6) ImportResourceState(_ context.Context, req *tfplugin6.ImportResourceState_Request) (*tfplugin6.ImportResourceState_Response, error) {
@@ -213,7 +236,7 @@ func (s *refreshServer6) ImportResourceState(_ context.Context, req *tfplugin6.I
 	resp := &tfplugin6.ImportResourceState_Response{}
 	for range count {
 		resp.ImportedResources = append(resp.ImportedResources, &tfplugin6.ImportResourceState_ImportedResource{
-			TypeName: typ, State: &tfplugin6.DynamicValue{Json: state}, Private: []byte("opaque-import\x00"),
+			TypeName: typ, State: &tfplugin6.DynamicValue{Json: state, Msgpack: s.script.importMsgpack}, Private: []byte("opaque-import\x00"),
 		})
 	}
 	return resp, err
