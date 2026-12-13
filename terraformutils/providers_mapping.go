@@ -4,7 +4,6 @@ package terraformutils
 
 import (
 	"maps"
-	"math/rand/v2"
 	"slices"
 
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
@@ -38,14 +37,23 @@ func (p *ProvidersMapping) refreshBatch() ([]*Resource, map[*Resource]string) {
 	}
 	rows := make([]*Resource, 0, count)
 	owners := make(map[*Resource]string, count)
-	for name, service := range p.services {
-		resources := service.GetResources()
-		for i := range resources {
-			rows = append(rows, &resources[i])
-			owners[&resources[i]] = name
+	// Interleave services deterministically so a large discovery cannot
+	// monopolize the workers ahead of every smaller service.
+	active := p.GetServices()
+	for i := 0; len(active) != 0; i++ {
+		next := active[:0]
+		for _, name := range active {
+			resources := p.services[name].GetResources()
+			if i < len(resources) {
+				rows = append(rows, &resources[i])
+				owners[&resources[i]] = name
+				if i+1 < len(resources) {
+					next = append(next, name)
+				}
+			}
 		}
+		active = next
 	}
-	rand.Shuffle(len(rows), func(i, j int) { rows[i], rows[j] = rows[j], rows[i] })
 	return rows, owners
 }
 
