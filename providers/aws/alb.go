@@ -20,7 +20,7 @@ type AlbGenerator struct {
 	AWSService
 }
 
-func (g *AlbGenerator) loadLB(svc *elasticloadbalancingv2.Client) error {
+func (g *AlbGenerator) loadLB(svc *elasticloadbalancingv2SDKReader) error {
 	p := elasticloadbalancingv2.NewDescribeLoadBalancersPaginator(svc, &elasticloadbalancingv2.DescribeLoadBalancersInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -45,7 +45,7 @@ func (g *AlbGenerator) loadLB(svc *elasticloadbalancingv2.Client) error {
 	return nil
 }
 
-func (g *AlbGenerator) loadLBListener(svc *elasticloadbalancingv2.Client, loadBalancerArn *string) error {
+func (g *AlbGenerator) loadLBListener(svc *elasticloadbalancingv2SDKReader, loadBalancerArn *string) error {
 	p := elasticloadbalancingv2.NewDescribeListenersPaginator(svc, &elasticloadbalancingv2.DescribeListenersInput{LoadBalancerArn: loadBalancerArn})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -74,7 +74,7 @@ func (g *AlbGenerator) loadLBListener(svc *elasticloadbalancingv2.Client, loadBa
 	return nil
 }
 
-func (g *AlbGenerator) loadLBListenerRule(svc *elasticloadbalancingv2.Client, listenerArn *string) error {
+func (g *AlbGenerator) loadLBListenerRule(svc *elasticloadbalancingv2SDKReader, listenerArn *string) error {
 	var marker *string
 	for {
 		lsrs, err := svc.DescribeRules(context.TODO(), &elasticloadbalancingv2.DescribeRulesInput{
@@ -105,7 +105,7 @@ func (g *AlbGenerator) loadLBListenerRule(svc *elasticloadbalancingv2.Client, li
 	return nil
 }
 
-func (g *AlbGenerator) loadLBListenerCertificate(svc *elasticloadbalancingv2.Client, loadBalancer *types.Listener) error {
+func (g *AlbGenerator) loadLBListenerCertificate(svc *elasticloadbalancingv2SDKReader, loadBalancer *types.Listener) error {
 	if !listenerSupportsCertificates(loadBalancer.Protocol) {
 		return nil
 	}
@@ -142,7 +142,7 @@ func listenerSupportsCertificates(protocol types.ProtocolEnum) bool {
 	return protocol == types.ProtocolEnumHttps || protocol == types.ProtocolEnumTls
 }
 
-func (g *AlbGenerator) loadLBTargetGroup(svc *elasticloadbalancingv2.Client) error {
+func (g *AlbGenerator) loadLBTargetGroup(svc *elasticloadbalancingv2SDKReader) error {
 	p := elasticloadbalancingv2.NewDescribeTargetGroupsPaginator(svc, &elasticloadbalancingv2.DescribeTargetGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -167,7 +167,7 @@ func (g *AlbGenerator) loadLBTargetGroup(svc *elasticloadbalancingv2.Client) err
 	return nil
 }
 
-func (g *AlbGenerator) loadTargetGroupTargets(svc *elasticloadbalancingv2.Client, targetGroupArn *string) error {
+func (g *AlbGenerator) loadTargetGroupTargets(svc *elasticloadbalancingv2SDKReader, targetGroupArn *string) error {
 	targetHealths, err := svc.DescribeTargetHealth(context.TODO(), &elasticloadbalancingv2.DescribeTargetHealthInput{
 		TargetGroupArn: targetGroupArn,
 	})
@@ -226,7 +226,7 @@ func (g *AlbGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := elasticloadbalancingv2.NewFromConfig(config)
+	svc := (*elasticloadbalancingv2SDKReader)(elasticloadbalancingv2.NewFromConfig(config))
 	if err := g.loadLB(svc); err != nil {
 		return err
 	}

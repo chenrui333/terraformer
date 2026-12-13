@@ -34,7 +34,7 @@ func (g *MemoryDBGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	svc := memorydb.NewFromConfig(config)
+	svc := (*memorydbSDKReader)(memorydb.NewFromConfig(config))
 
 	loaders := []memoryDBResourceLoader{
 		{serviceName: "memorydb_cluster", load: func() error { return g.loadClusters(svc) }},

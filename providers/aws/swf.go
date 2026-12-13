@@ -18,7 +18,7 @@ func (g *SWFGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := swf.NewFromConfig(config)
+	svc := (*swfSDKReader)(swf.NewFromConfig(config))
 	for _, status := range regStatuses {
 		p := swf.NewListDomainsPaginator(svc, &swf.ListDomainsInput{RegistrationStatus: status})
 		for p.HasMorePages() {

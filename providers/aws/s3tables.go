@@ -39,7 +39,7 @@ func (g *S3TablesGenerator) InitResources() error {
 		return err
 	}
 
-	svc := s3tables.NewFromConfig(config)
+	svc := (*s3tablesSDKReader)(s3tables.NewFromConfig(config))
 	return g.loadTableBuckets(svc)
 }
 
@@ -56,7 +56,7 @@ func (g *S3TablesGenerator) PostConvertHook() error {
 	return nil
 }
 
-func (g *S3TablesGenerator) loadTableBuckets(svc *s3tables.Client) error {
+func (g *S3TablesGenerator) loadTableBuckets(svc *s3tablesSDKReader) error {
 	paginator := s3tables.NewListTableBucketsPaginator(svc, &s3tables.ListTableBucketsInput{
 		Type: s3tablestypes.TableBucketTypeCustomer,
 	})
@@ -94,7 +94,7 @@ func (g *S3TablesGenerator) loadTableBuckets(svc *s3tables.Client) error {
 	return nil
 }
 
-func (g *S3TablesGenerator) addTableBucketPolicy(svc *s3tables.Client, tableBucketARN string) {
+func (g *S3TablesGenerator) addTableBucketPolicy(svc *s3tablesSDKReader, tableBucketARN string) {
 	policy, ok := getS3TablesTableBucketPolicy(svc, tableBucketARN)
 	if !ok {
 		return
@@ -104,7 +104,7 @@ func (g *S3TablesGenerator) addTableBucketPolicy(svc *s3tables.Client, tableBuck
 	}
 }
 
-func (g *S3TablesGenerator) loadNamespaces(svc *s3tables.Client, tableBucketARN string) error {
+func (g *S3TablesGenerator) loadNamespaces(svc *s3tablesSDKReader, tableBucketARN string) error {
 	if tableBucketARN == "" {
 		return nil
 	}
@@ -145,7 +145,7 @@ func (g *S3TablesGenerator) loadNamespaces(svc *s3tables.Client, tableBucketARN 
 	return nil
 }
 
-func (g *S3TablesGenerator) loadTables(svc *s3tables.Client, tableBucketARN, namespace string) error {
+func (g *S3TablesGenerator) loadTables(svc *s3tablesSDKReader, tableBucketARN, namespace string) error {
 	if tableBucketARN == "" || namespace == "" {
 		return nil
 	}
@@ -308,7 +308,7 @@ func newS3TablesTablePolicyResource(tableBucketARN, namespace, name, policy stri
 	return resource, true
 }
 
-func (g *S3TablesGenerator) addTablePolicy(svc *s3tables.Client, tableBucketARN, namespace, name string) {
+func (g *S3TablesGenerator) addTablePolicy(svc *s3tablesSDKReader, tableBucketARN, namespace, name string) {
 	policy, ok := getS3TablesTablePolicy(svc, tableBucketARN, namespace, name)
 	if !ok {
 		return
@@ -318,7 +318,7 @@ func (g *S3TablesGenerator) addTablePolicy(svc *s3tables.Client, tableBucketARN,
 	}
 }
 
-func getS3TablesTableBucketPolicy(svc *s3tables.Client, tableBucketARN string) (string, bool) {
+func getS3TablesTableBucketPolicy(svc *s3tablesSDKReader, tableBucketARN string) (string, bool) {
 	if tableBucketARN == "" {
 		return "", false
 	}
@@ -342,7 +342,7 @@ func getS3TablesTableBucketPolicy(svc *s3tables.Client, tableBucketARN string) (
 	return policy, true
 }
 
-func getS3TablesTablePolicy(svc *s3tables.Client, tableBucketARN, namespace, name string) (string, bool) {
+func getS3TablesTablePolicy(svc *s3tablesSDKReader, tableBucketARN, namespace, name string) (string, bool) {
 	if tableBucketARN == "" || namespace == "" || name == "" {
 		return "", false
 	}

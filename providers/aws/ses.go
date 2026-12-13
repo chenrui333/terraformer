@@ -20,7 +20,7 @@ func (g *SesGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := ses.NewFromConfig(config)
+	svc := (*sesSDKReader)(ses.NewFromConfig(config))
 
 	if err := g.loadDomainIdentities(svc); err != nil {
 		return err
@@ -41,7 +41,7 @@ func (g *SesGenerator) InitResources() error {
 	return nil
 }
 
-func (g *SesGenerator) loadDomainIdentities(svc *ses.Client) error {
+func (g *SesGenerator) loadDomainIdentities(svc *sesSDKReader) error {
 	p := ses.NewListIdentitiesPaginator(svc, &ses.ListIdentitiesInput{
 		IdentityType: "Domain",
 	})
@@ -62,7 +62,7 @@ func (g *SesGenerator) loadDomainIdentities(svc *ses.Client) error {
 	return nil
 }
 
-func (g *SesGenerator) loadMailIdentities(svc *ses.Client) error {
+func (g *SesGenerator) loadMailIdentities(svc *sesSDKReader) error {
 	p := ses.NewListIdentitiesPaginator(svc, &ses.ListIdentitiesInput{
 		IdentityType: "EmailAddress",
 	})
@@ -83,7 +83,7 @@ func (g *SesGenerator) loadMailIdentities(svc *ses.Client) error {
 	return nil
 }
 
-func (g *SesGenerator) loadTemplates(svc *ses.Client) error {
+func (g *SesGenerator) loadTemplates(svc *sesSDKReader) error {
 	templates, err := svc.ListTemplates(context.TODO(), &ses.ListTemplatesInput{})
 	if err != nil {
 		return err
@@ -100,7 +100,7 @@ func (g *SesGenerator) loadTemplates(svc *ses.Client) error {
 	return nil
 }
 
-func (g *SesGenerator) loadConfigurationSets(svc *ses.Client) error {
+func (g *SesGenerator) loadConfigurationSets(svc *sesSDKReader) error {
 	configurationSets, err := svc.ListConfigurationSets(context.TODO(), &ses.ListConfigurationSetsInput{})
 	if err != nil {
 		return err
@@ -117,7 +117,7 @@ func (g *SesGenerator) loadConfigurationSets(svc *ses.Client) error {
 	return nil
 }
 
-func (g *SesGenerator) loadRuleSets(svc *ses.Client) error {
+func (g *SesGenerator) loadRuleSets(svc *sesSDKReader) error {
 	ruleSets, err := svc.ListReceiptRuleSets(context.TODO(), &ses.ListReceiptRuleSetsInput{})
 	if err != nil {
 		return err

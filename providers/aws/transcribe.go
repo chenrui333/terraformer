@@ -55,7 +55,7 @@ func (g *TranscribeGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	svc := transcribe.NewFromConfig(config)
+	svc := (*transcribeSDKReader)(transcribe.NewFromConfig(config))
 
 	if g.shouldLoadTranscribeResource(transcribeServiceName(transcribeLanguageModelResourceType)) {
 		if err := g.loadLanguageModels(svc); err != nil {
@@ -103,7 +103,7 @@ func transcribeServiceName(resourceType string) string {
 	return strings.TrimPrefix(resourceType, "aws_")
 }
 
-func (g *TranscribeGenerator) loadLanguageModels(svc *transcribe.Client) error {
+func (g *TranscribeGenerator) loadLanguageModels(svc *transcribeSDKReader) error {
 	p := transcribe.NewListLanguageModelsPaginator(svc, &transcribe.ListLanguageModelsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())

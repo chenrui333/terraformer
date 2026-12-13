@@ -6,7 +6,11 @@ package aws
 import (
 	"context"
 
+	"github.com/aws/aws-sdk-go-v2/service/accessanalyzer"
 	"github.com/aws/aws-sdk-go-v2/service/acm"
+	"github.com/aws/aws-sdk-go-v2/service/appconfig"
+	"github.com/aws/aws-sdk-go-v2/service/appsync"
+	"github.com/aws/aws-sdk-go-v2/service/athena"
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	"github.com/aws/aws-sdk-go-v2/service/backup"
 	"github.com/aws/aws-sdk-go-v2/service/batch"
@@ -14,20 +18,26 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/bedrockagent"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
+	"github.com/aws/aws-sdk-go-v2/service/cloudtrail"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	"github.com/aws/aws-sdk-go-v2/service/codebuild"
 	"github.com/aws/aws-sdk-go-v2/service/codecommit"
+	"github.com/aws/aws-sdk-go-v2/service/codedeploy"
 	"github.com/aws/aws-sdk-go-v2/service/codepipeline"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	"github.com/aws/aws-sdk-go-v2/service/comprehend"
 	"github.com/aws/aws-sdk-go-v2/service/configservice"
 	"github.com/aws/aws-sdk-go-v2/service/connect"
 	"github.com/aws/aws-sdk-go-v2/service/databasemigrationservice"
+	"github.com/aws/aws-sdk-go-v2/service/devicefarm"
+	"github.com/aws/aws-sdk-go-v2/service/docdb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	"github.com/aws/aws-sdk-go-v2/service/eks"
 	"github.com/aws/aws-sdk-go-v2/service/elasticache"
+	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
 	"github.com/aws/aws-sdk-go-v2/service/emr"
 	"github.com/aws/aws-sdk-go-v2/service/glue"
 	"github.com/aws/aws-sdk-go-v2/service/guardduty"
@@ -35,31 +45,155 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/kafka"
 	"github.com/aws/aws-sdk-go-v2/service/kendra"
 	"github.com/aws/aws-sdk-go-v2/service/kinesis"
+	"github.com/aws/aws-sdk-go-v2/service/lakeformation"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/lexmodelsv2"
 	"github.com/aws/aws-sdk-go-v2/service/medialive"
+	"github.com/aws/aws-sdk-go-v2/service/memorydb"
 	"github.com/aws/aws-sdk-go-v2/service/neptune"
 	"github.com/aws/aws-sdk-go-v2/service/networkmanager"
 	"github.com/aws/aws-sdk-go-v2/service/opensearch"
+	"github.com/aws/aws-sdk-go-v2/service/organizations"
 	"github.com/aws/aws-sdk-go-v2/service/pinpointsmsvoicev2"
 	"github.com/aws/aws-sdk-go-v2/service/quicksight"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	"github.com/aws/aws-sdk-go-v2/service/redshift"
+	"github.com/aws/aws-sdk-go-v2/service/redshiftserverless"
 	"github.com/aws/aws-sdk-go-v2/service/rekognition"
 	"github.com/aws/aws-sdk-go-v2/service/route53"
 	"github.com/aws/aws-sdk-go-v2/service/s3control"
+	"github.com/aws/aws-sdk-go-v2/service/s3tables"
 	"github.com/aws/aws-sdk-go-v2/service/sagemaker"
 	"github.com/aws/aws-sdk-go-v2/service/securityhub"
 	"github.com/aws/aws-sdk-go-v2/service/servicecatalog"
+	"github.com/aws/aws-sdk-go-v2/service/ses"
 	"github.com/aws/aws-sdk-go-v2/service/sesv2"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
+	"github.com/aws/aws-sdk-go-v2/service/swf"
+	"github.com/aws/aws-sdk-go-v2/service/transcribe"
 	"github.com/aws/aws-sdk-go-v2/service/workspaces"
 )
+
+type accessanalyzerSDKReader accessanalyzer.Client
+
+func (c *accessanalyzerSDKReader) ListAnalyzers(ctx context.Context, in *accessanalyzer.ListAnalyzersInput, opts ...func(*accessanalyzer.Options)) (*accessanalyzer.ListAnalyzersOutput, error) {
+	return (*accessanalyzer.Client)(c).ListAnalyzers(ctx, in, opts...)
+}
+
+func (c *accessanalyzerSDKReader) ListArchiveRules(ctx context.Context, in *accessanalyzer.ListArchiveRulesInput, opts ...func(*accessanalyzer.Options)) (*accessanalyzer.ListArchiveRulesOutput, error) {
+	return (*accessanalyzer.Client)(c).ListArchiveRules(ctx, in, opts...)
+}
 
 type acmSDKReader acm.Client
 
 func (c *acmSDKReader) ListCertificates(ctx context.Context, in *acm.ListCertificatesInput, opts ...func(*acm.Options)) (*acm.ListCertificatesOutput, error) {
 	return (*acm.Client)(c).ListCertificates(ctx, in, opts...)
+}
+
+type appconfigSDKReader appconfig.Client
+
+func (c *appconfigSDKReader) ListApplications(ctx context.Context, in *appconfig.ListApplicationsInput, opts ...func(*appconfig.Options)) (*appconfig.ListApplicationsOutput, error) {
+	return (*appconfig.Client)(c).ListApplications(ctx, in, opts...)
+}
+
+func (c *appconfigSDKReader) ListConfigurationProfiles(ctx context.Context, in *appconfig.ListConfigurationProfilesInput, opts ...func(*appconfig.Options)) (*appconfig.ListConfigurationProfilesOutput, error) {
+	return (*appconfig.Client)(c).ListConfigurationProfiles(ctx, in, opts...)
+}
+
+func (c *appconfigSDKReader) ListDeploymentStrategies(ctx context.Context, in *appconfig.ListDeploymentStrategiesInput, opts ...func(*appconfig.Options)) (*appconfig.ListDeploymentStrategiesOutput, error) {
+	return (*appconfig.Client)(c).ListDeploymentStrategies(ctx, in, opts...)
+}
+
+func (c *appconfigSDKReader) ListDeployments(ctx context.Context, in *appconfig.ListDeploymentsInput, opts ...func(*appconfig.Options)) (*appconfig.ListDeploymentsOutput, error) {
+	return (*appconfig.Client)(c).ListDeployments(ctx, in, opts...)
+}
+
+func (c *appconfigSDKReader) ListEnvironments(ctx context.Context, in *appconfig.ListEnvironmentsInput, opts ...func(*appconfig.Options)) (*appconfig.ListEnvironmentsOutput, error) {
+	return (*appconfig.Client)(c).ListEnvironments(ctx, in, opts...)
+}
+
+func (c *appconfigSDKReader) ListExtensionAssociations(ctx context.Context, in *appconfig.ListExtensionAssociationsInput, opts ...func(*appconfig.Options)) (*appconfig.ListExtensionAssociationsOutput, error) {
+	return (*appconfig.Client)(c).ListExtensionAssociations(ctx, in, opts...)
+}
+
+func (c *appconfigSDKReader) ListExtensions(ctx context.Context, in *appconfig.ListExtensionsInput, opts ...func(*appconfig.Options)) (*appconfig.ListExtensionsOutput, error) {
+	return (*appconfig.Client)(c).ListExtensions(ctx, in, opts...)
+}
+
+func (c *appconfigSDKReader) ListHostedConfigurationVersions(ctx context.Context, in *appconfig.ListHostedConfigurationVersionsInput, opts ...func(*appconfig.Options)) (*appconfig.ListHostedConfigurationVersionsOutput, error) {
+	return (*appconfig.Client)(c).ListHostedConfigurationVersions(ctx, in, opts...)
+}
+
+type appsyncSDKReader appsync.Client
+
+func (c *appsyncSDKReader) GetApiAssociation(ctx context.Context, in *appsync.GetApiAssociationInput, opts ...func(*appsync.Options)) (*appsync.GetApiAssociationOutput, error) {
+	return (*appsync.Client)(c).GetApiAssociation(ctx, in, opts...)
+}
+
+func (c *appsyncSDKReader) GetApiCache(ctx context.Context, in *appsync.GetApiCacheInput, opts ...func(*appsync.Options)) (*appsync.GetApiCacheOutput, error) {
+	return (*appsync.Client)(c).GetApiCache(ctx, in, opts...)
+}
+
+func (c *appsyncSDKReader) ListApiKeys(ctx context.Context, in *appsync.ListApiKeysInput, opts ...func(*appsync.Options)) (*appsync.ListApiKeysOutput, error) {
+	return (*appsync.Client)(c).ListApiKeys(ctx, in, opts...)
+}
+
+func (c *appsyncSDKReader) ListDataSources(ctx context.Context, in *appsync.ListDataSourcesInput, opts ...func(*appsync.Options)) (*appsync.ListDataSourcesOutput, error) {
+	return (*appsync.Client)(c).ListDataSources(ctx, in, opts...)
+}
+
+func (c *appsyncSDKReader) ListDomainNames(ctx context.Context, in *appsync.ListDomainNamesInput, opts ...func(*appsync.Options)) (*appsync.ListDomainNamesOutput, error) {
+	return (*appsync.Client)(c).ListDomainNames(ctx, in, opts...)
+}
+
+func (c *appsyncSDKReader) ListFunctions(ctx context.Context, in *appsync.ListFunctionsInput, opts ...func(*appsync.Options)) (*appsync.ListFunctionsOutput, error) {
+	return (*appsync.Client)(c).ListFunctions(ctx, in, opts...)
+}
+
+func (c *appsyncSDKReader) ListGraphqlApis(ctx context.Context, in *appsync.ListGraphqlApisInput, opts ...func(*appsync.Options)) (*appsync.ListGraphqlApisOutput, error) {
+	return (*appsync.Client)(c).ListGraphqlApis(ctx, in, opts...)
+}
+
+func (c *appsyncSDKReader) ListResolvers(ctx context.Context, in *appsync.ListResolversInput, opts ...func(*appsync.Options)) (*appsync.ListResolversOutput, error) {
+	return (*appsync.Client)(c).ListResolvers(ctx, in, opts...)
+}
+
+func (c *appsyncSDKReader) ListSourceApiAssociations(ctx context.Context, in *appsync.ListSourceApiAssociationsInput, opts ...func(*appsync.Options)) (*appsync.ListSourceApiAssociationsOutput, error) {
+	return (*appsync.Client)(c).ListSourceApiAssociations(ctx, in, opts...)
+}
+
+func (c *appsyncSDKReader) ListTypes(ctx context.Context, in *appsync.ListTypesInput, opts ...func(*appsync.Options)) (*appsync.ListTypesOutput, error) {
+	return (*appsync.Client)(c).ListTypes(ctx, in, opts...)
+}
+
+type athenaSDKReader athena.Client
+
+func (c *athenaSDKReader) BatchGetNamedQuery(ctx context.Context, in *athena.BatchGetNamedQueryInput, opts ...func(*athena.Options)) (*athena.BatchGetNamedQueryOutput, error) {
+	return (*athena.Client)(c).BatchGetNamedQuery(ctx, in, opts...)
+}
+
+func (c *athenaSDKReader) GetDataCatalog(ctx context.Context, in *athena.GetDataCatalogInput, opts ...func(*athena.Options)) (*athena.GetDataCatalogOutput, error) {
+	return (*athena.Client)(c).GetDataCatalog(ctx, in, opts...)
+}
+
+func (c *athenaSDKReader) ListCapacityReservations(ctx context.Context, in *athena.ListCapacityReservationsInput, opts ...func(*athena.Options)) (*athena.ListCapacityReservationsOutput, error) {
+	return (*athena.Client)(c).ListCapacityReservations(ctx, in, opts...)
+}
+
+func (c *athenaSDKReader) ListDataCatalogs(ctx context.Context, in *athena.ListDataCatalogsInput, opts ...func(*athena.Options)) (*athena.ListDataCatalogsOutput, error) {
+	return (*athena.Client)(c).ListDataCatalogs(ctx, in, opts...)
+}
+
+func (c *athenaSDKReader) ListNamedQueries(ctx context.Context, in *athena.ListNamedQueriesInput, opts ...func(*athena.Options)) (*athena.ListNamedQueriesOutput, error) {
+	return (*athena.Client)(c).ListNamedQueries(ctx, in, opts...)
+}
+
+func (c *athenaSDKReader) ListPreparedStatements(ctx context.Context, in *athena.ListPreparedStatementsInput, opts ...func(*athena.Options)) (*athena.ListPreparedStatementsOutput, error) {
+	return (*athena.Client)(c).ListPreparedStatements(ctx, in, opts...)
+}
+
+func (c *athenaSDKReader) ListWorkGroups(ctx context.Context, in *athena.ListWorkGroupsInput, opts ...func(*athena.Options)) (*athena.ListWorkGroupsOutput, error) {
+	return (*athena.Client)(c).ListWorkGroups(ctx, in, opts...)
 }
 
 type autoscalingSDKReader autoscaling.Client
@@ -300,6 +434,20 @@ func (c *cloudfrontSDKReader) ListVpcOrigins(ctx context.Context, in *cloudfront
 	return (*cloudfront.Client)(c).ListVpcOrigins(ctx, in, opts...)
 }
 
+type cloudtrailSDKReader cloudtrail.Client
+
+func (c *cloudtrailSDKReader) DescribeTrails(ctx context.Context, in *cloudtrail.DescribeTrailsInput, opts ...func(*cloudtrail.Options)) (*cloudtrail.DescribeTrailsOutput, error) {
+	return (*cloudtrail.Client)(c).DescribeTrails(ctx, in, opts...)
+}
+
+func (c *cloudtrailSDKReader) GetEventDataStore(ctx context.Context, in *cloudtrail.GetEventDataStoreInput, opts ...func(*cloudtrail.Options)) (*cloudtrail.GetEventDataStoreOutput, error) {
+	return (*cloudtrail.Client)(c).GetEventDataStore(ctx, in, opts...)
+}
+
+func (c *cloudtrailSDKReader) ListEventDataStores(ctx context.Context, in *cloudtrail.ListEventDataStoresInput, opts ...func(*cloudtrail.Options)) (*cloudtrail.ListEventDataStoresOutput, error) {
+	return (*cloudtrail.Client)(c).ListEventDataStores(ctx, in, opts...)
+}
+
 type cloudwatchlogsSDKReader cloudwatchlogs.Client
 
 func (c *cloudwatchlogsSDKReader) DescribeAccountPolicies(ctx context.Context, in *cloudwatchlogs.DescribeAccountPoliciesInput, opts ...func(*cloudwatchlogs.Options)) (*cloudwatchlogs.DescribeAccountPoliciesOutput, error) {
@@ -376,6 +524,12 @@ func (c *codecommitSDKReader) ListApprovalRuleTemplates(ctx context.Context, in 
 
 func (c *codecommitSDKReader) ListRepositories(ctx context.Context, in *codecommit.ListRepositoriesInput, opts ...func(*codecommit.Options)) (*codecommit.ListRepositoriesOutput, error) {
 	return (*codecommit.Client)(c).ListRepositories(ctx, in, opts...)
+}
+
+type codedeploySDKReader codedeploy.Client
+
+func (c *codedeploySDKReader) ListApplications(ctx context.Context, in *codedeploy.ListApplicationsInput, opts ...func(*codedeploy.Options)) (*codedeploy.ListApplicationsOutput, error) {
+	return (*codedeploy.Client)(c).ListApplications(ctx, in, opts...)
 }
 
 type codepipelineSDKReader codepipeline.Client
@@ -560,6 +714,50 @@ func (c *databasemigrationserviceSDKReader) DescribeReplicationSubnetGroups(ctx 
 
 func (c *databasemigrationserviceSDKReader) DescribeReplicationTasks(ctx context.Context, in *databasemigrationservice.DescribeReplicationTasksInput, opts ...func(*databasemigrationservice.Options)) (*databasemigrationservice.DescribeReplicationTasksOutput, error) {
 	return (*databasemigrationservice.Client)(c).DescribeReplicationTasks(ctx, in, opts...)
+}
+
+type devicefarmSDKReader devicefarm.Client
+
+func (c *devicefarmSDKReader) ListDevicePools(ctx context.Context, in *devicefarm.ListDevicePoolsInput, opts ...func(*devicefarm.Options)) (*devicefarm.ListDevicePoolsOutput, error) {
+	return (*devicefarm.Client)(c).ListDevicePools(ctx, in, opts...)
+}
+
+func (c *devicefarmSDKReader) ListInstanceProfiles(ctx context.Context, in *devicefarm.ListInstanceProfilesInput, opts ...func(*devicefarm.Options)) (*devicefarm.ListInstanceProfilesOutput, error) {
+	return (*devicefarm.Client)(c).ListInstanceProfiles(ctx, in, opts...)
+}
+
+func (c *devicefarmSDKReader) ListNetworkProfiles(ctx context.Context, in *devicefarm.ListNetworkProfilesInput, opts ...func(*devicefarm.Options)) (*devicefarm.ListNetworkProfilesOutput, error) {
+	return (*devicefarm.Client)(c).ListNetworkProfiles(ctx, in, opts...)
+}
+
+func (c *devicefarmSDKReader) ListProjects(ctx context.Context, in *devicefarm.ListProjectsInput, opts ...func(*devicefarm.Options)) (*devicefarm.ListProjectsOutput, error) {
+	return (*devicefarm.Client)(c).ListProjects(ctx, in, opts...)
+}
+
+func (c *devicefarmSDKReader) ListTestGridProjects(ctx context.Context, in *devicefarm.ListTestGridProjectsInput, opts ...func(*devicefarm.Options)) (*devicefarm.ListTestGridProjectsOutput, error) {
+	return (*devicefarm.Client)(c).ListTestGridProjects(ctx, in, opts...)
+}
+
+func (c *devicefarmSDKReader) ListUploads(ctx context.Context, in *devicefarm.ListUploadsInput, opts ...func(*devicefarm.Options)) (*devicefarm.ListUploadsOutput, error) {
+	return (*devicefarm.Client)(c).ListUploads(ctx, in, opts...)
+}
+
+type docdbSDKReader docdb.Client
+
+func (c *docdbSDKReader) DescribeDBClusterParameterGroups(ctx context.Context, in *docdb.DescribeDBClusterParameterGroupsInput, opts ...func(*docdb.Options)) (*docdb.DescribeDBClusterParameterGroupsOutput, error) {
+	return (*docdb.Client)(c).DescribeDBClusterParameterGroups(ctx, in, opts...)
+}
+
+func (c *docdbSDKReader) DescribeDBClusters(ctx context.Context, in *docdb.DescribeDBClustersInput, opts ...func(*docdb.Options)) (*docdb.DescribeDBClustersOutput, error) {
+	return (*docdb.Client)(c).DescribeDBClusters(ctx, in, opts...)
+}
+
+func (c *docdbSDKReader) DescribeDBSubnetGroups(ctx context.Context, in *docdb.DescribeDBSubnetGroupsInput, opts ...func(*docdb.Options)) (*docdb.DescribeDBSubnetGroupsOutput, error) {
+	return (*docdb.Client)(c).DescribeDBSubnetGroups(ctx, in, opts...)
+}
+
+func (c *docdbSDKReader) DescribeEventSubscriptions(ctx context.Context, in *docdb.DescribeEventSubscriptionsInput, opts ...func(*docdb.Options)) (*docdb.DescribeEventSubscriptionsOutput, error) {
+	return (*docdb.Client)(c).DescribeEventSubscriptions(ctx, in, opts...)
 }
 
 type dynamodbSDKReader dynamodb.Client
@@ -822,6 +1020,44 @@ func (c *ec2SDKReader) SearchTransitGatewayRoutes(ctx context.Context, in *ec2.S
 	return (*ec2.Client)(c).SearchTransitGatewayRoutes(ctx, in, opts...)
 }
 
+type ecrSDKReader ecr.Client
+
+func (c *ecrSDKReader) DescribePullThroughCacheRules(ctx context.Context, in *ecr.DescribePullThroughCacheRulesInput, opts ...func(*ecr.Options)) (*ecr.DescribePullThroughCacheRulesOutput, error) {
+	return (*ecr.Client)(c).DescribePullThroughCacheRules(ctx, in, opts...)
+}
+
+func (c *ecrSDKReader) DescribeRegistry(ctx context.Context, in *ecr.DescribeRegistryInput, opts ...func(*ecr.Options)) (*ecr.DescribeRegistryOutput, error) {
+	return (*ecr.Client)(c).DescribeRegistry(ctx, in, opts...)
+}
+
+func (c *ecrSDKReader) DescribeRepositories(ctx context.Context, in *ecr.DescribeRepositoriesInput, opts ...func(*ecr.Options)) (*ecr.DescribeRepositoriesOutput, error) {
+	return (*ecr.Client)(c).DescribeRepositories(ctx, in, opts...)
+}
+
+func (c *ecrSDKReader) DescribeRepositoryCreationTemplates(ctx context.Context, in *ecr.DescribeRepositoryCreationTemplatesInput, opts ...func(*ecr.Options)) (*ecr.DescribeRepositoryCreationTemplatesOutput, error) {
+	return (*ecr.Client)(c).DescribeRepositoryCreationTemplates(ctx, in, opts...)
+}
+
+func (c *ecrSDKReader) GetAccountSetting(ctx context.Context, in *ecr.GetAccountSettingInput, opts ...func(*ecr.Options)) (*ecr.GetAccountSettingOutput, error) {
+	return (*ecr.Client)(c).GetAccountSetting(ctx, in, opts...)
+}
+
+func (c *ecrSDKReader) GetLifecyclePolicy(ctx context.Context, in *ecr.GetLifecyclePolicyInput, opts ...func(*ecr.Options)) (*ecr.GetLifecyclePolicyOutput, error) {
+	return (*ecr.Client)(c).GetLifecyclePolicy(ctx, in, opts...)
+}
+
+func (c *ecrSDKReader) GetRegistryPolicy(ctx context.Context, in *ecr.GetRegistryPolicyInput, opts ...func(*ecr.Options)) (*ecr.GetRegistryPolicyOutput, error) {
+	return (*ecr.Client)(c).GetRegistryPolicy(ctx, in, opts...)
+}
+
+func (c *ecrSDKReader) GetRegistryScanningConfiguration(ctx context.Context, in *ecr.GetRegistryScanningConfigurationInput, opts ...func(*ecr.Options)) (*ecr.GetRegistryScanningConfigurationOutput, error) {
+	return (*ecr.Client)(c).GetRegistryScanningConfiguration(ctx, in, opts...)
+}
+
+func (c *ecrSDKReader) GetRepositoryPolicy(ctx context.Context, in *ecr.GetRepositoryPolicyInput, opts ...func(*ecr.Options)) (*ecr.GetRepositoryPolicyOutput, error) {
+	return (*ecr.Client)(c).GetRepositoryPolicy(ctx, in, opts...)
+}
+
 type ecsSDKReader ecs.Client
 
 func (c *ecsSDKReader) DescribeCapacityProviders(ctx context.Context, in *ecs.DescribeCapacityProvidersInput, opts ...func(*ecs.Options)) (*ecs.DescribeCapacityProvidersOutput, error) {
@@ -918,6 +1154,32 @@ func (c *elasticacheSDKReader) DescribeUserGroups(ctx context.Context, in *elast
 
 func (c *elasticacheSDKReader) DescribeUsers(ctx context.Context, in *elasticache.DescribeUsersInput, opts ...func(*elasticache.Options)) (*elasticache.DescribeUsersOutput, error) {
 	return (*elasticache.Client)(c).DescribeUsers(ctx, in, opts...)
+}
+
+type elasticloadbalancingv2SDKReader elasticloadbalancingv2.Client
+
+func (c *elasticloadbalancingv2SDKReader) DescribeListenerCertificates(ctx context.Context, in *elasticloadbalancingv2.DescribeListenerCertificatesInput, opts ...func(*elasticloadbalancingv2.Options)) (*elasticloadbalancingv2.DescribeListenerCertificatesOutput, error) {
+	return (*elasticloadbalancingv2.Client)(c).DescribeListenerCertificates(ctx, in, opts...)
+}
+
+func (c *elasticloadbalancingv2SDKReader) DescribeListeners(ctx context.Context, in *elasticloadbalancingv2.DescribeListenersInput, opts ...func(*elasticloadbalancingv2.Options)) (*elasticloadbalancingv2.DescribeListenersOutput, error) {
+	return (*elasticloadbalancingv2.Client)(c).DescribeListeners(ctx, in, opts...)
+}
+
+func (c *elasticloadbalancingv2SDKReader) DescribeLoadBalancers(ctx context.Context, in *elasticloadbalancingv2.DescribeLoadBalancersInput, opts ...func(*elasticloadbalancingv2.Options)) (*elasticloadbalancingv2.DescribeLoadBalancersOutput, error) {
+	return (*elasticloadbalancingv2.Client)(c).DescribeLoadBalancers(ctx, in, opts...)
+}
+
+func (c *elasticloadbalancingv2SDKReader) DescribeRules(ctx context.Context, in *elasticloadbalancingv2.DescribeRulesInput, opts ...func(*elasticloadbalancingv2.Options)) (*elasticloadbalancingv2.DescribeRulesOutput, error) {
+	return (*elasticloadbalancingv2.Client)(c).DescribeRules(ctx, in, opts...)
+}
+
+func (c *elasticloadbalancingv2SDKReader) DescribeTargetGroups(ctx context.Context, in *elasticloadbalancingv2.DescribeTargetGroupsInput, opts ...func(*elasticloadbalancingv2.Options)) (*elasticloadbalancingv2.DescribeTargetGroupsOutput, error) {
+	return (*elasticloadbalancingv2.Client)(c).DescribeTargetGroups(ctx, in, opts...)
+}
+
+func (c *elasticloadbalancingv2SDKReader) DescribeTargetHealth(ctx context.Context, in *elasticloadbalancingv2.DescribeTargetHealthInput, opts ...func(*elasticloadbalancingv2.Options)) (*elasticloadbalancingv2.DescribeTargetHealthOutput, error) {
+	return (*elasticloadbalancingv2.Client)(c).DescribeTargetHealth(ctx, in, opts...)
 }
 
 type emrSDKReader emr.Client
@@ -1218,6 +1480,28 @@ func (c *kinesisSDKReader) ListStreams(ctx context.Context, in *kinesis.ListStre
 	return (*kinesis.Client)(c).ListStreams(ctx, in, opts...)
 }
 
+type lakeformationSDKReader lakeformation.Client
+
+func (c *lakeformationSDKReader) DescribeLakeFormationIdentityCenterConfiguration(ctx context.Context, in *lakeformation.DescribeLakeFormationIdentityCenterConfigurationInput, opts ...func(*lakeformation.Options)) (*lakeformation.DescribeLakeFormationIdentityCenterConfigurationOutput, error) {
+	return (*lakeformation.Client)(c).DescribeLakeFormationIdentityCenterConfiguration(ctx, in, opts...)
+}
+
+func (c *lakeformationSDKReader) GetDataLakeSettings(ctx context.Context, in *lakeformation.GetDataLakeSettingsInput, opts ...func(*lakeformation.Options)) (*lakeformation.GetDataLakeSettingsOutput, error) {
+	return (*lakeformation.Client)(c).GetDataLakeSettings(ctx, in, opts...)
+}
+
+func (c *lakeformationSDKReader) ListDataCellsFilter(ctx context.Context, in *lakeformation.ListDataCellsFilterInput, opts ...func(*lakeformation.Options)) (*lakeformation.ListDataCellsFilterOutput, error) {
+	return (*lakeformation.Client)(c).ListDataCellsFilter(ctx, in, opts...)
+}
+
+func (c *lakeformationSDKReader) ListLFTagExpressions(ctx context.Context, in *lakeformation.ListLFTagExpressionsInput, opts ...func(*lakeformation.Options)) (*lakeformation.ListLFTagExpressionsOutput, error) {
+	return (*lakeformation.Client)(c).ListLFTagExpressions(ctx, in, opts...)
+}
+
+func (c *lakeformationSDKReader) ListLFTags(ctx context.Context, in *lakeformation.ListLFTagsInput, opts ...func(*lakeformation.Options)) (*lakeformation.ListLFTagsOutput, error) {
+	return (*lakeformation.Client)(c).ListLFTags(ctx, in, opts...)
+}
+
 type lambdaSDKReader lambda.Client
 
 func (c *lambdaSDKReader) GetFunctionRecursionConfig(ctx context.Context, in *lambda.GetFunctionRecursionConfigInput, opts ...func(*lambda.Options)) (*lambda.GetFunctionRecursionConfigOutput, error) {
@@ -1316,6 +1600,24 @@ func (c *medialiveSDKReader) ListMultiplexes(ctx context.Context, in *medialive.
 	return (*medialive.Client)(c).ListMultiplexes(ctx, in, opts...)
 }
 
+type memorydbSDKReader memorydb.Client
+
+func (c *memorydbSDKReader) DescribeACLs(ctx context.Context, in *memorydb.DescribeACLsInput, opts ...func(*memorydb.Options)) (*memorydb.DescribeACLsOutput, error) {
+	return (*memorydb.Client)(c).DescribeACLs(ctx, in, opts...)
+}
+
+func (c *memorydbSDKReader) DescribeClusters(ctx context.Context, in *memorydb.DescribeClustersInput, opts ...func(*memorydb.Options)) (*memorydb.DescribeClustersOutput, error) {
+	return (*memorydb.Client)(c).DescribeClusters(ctx, in, opts...)
+}
+
+func (c *memorydbSDKReader) DescribeParameterGroups(ctx context.Context, in *memorydb.DescribeParameterGroupsInput, opts ...func(*memorydb.Options)) (*memorydb.DescribeParameterGroupsOutput, error) {
+	return (*memorydb.Client)(c).DescribeParameterGroups(ctx, in, opts...)
+}
+
+func (c *memorydbSDKReader) DescribeSubnetGroups(ctx context.Context, in *memorydb.DescribeSubnetGroupsInput, opts ...func(*memorydb.Options)) (*memorydb.DescribeSubnetGroupsOutput, error) {
+	return (*memorydb.Client)(c).DescribeSubnetGroups(ctx, in, opts...)
+}
+
 type neptuneSDKReader neptune.Client
 
 func (c *neptuneSDKReader) DescribeDBClusterEndpoints(ctx context.Context, in *neptune.DescribeDBClusterEndpointsInput, opts ...func(*neptune.Options)) (*neptune.DescribeDBClusterEndpointsOutput, error) {
@@ -1396,6 +1698,28 @@ func (c *opensearchSDKReader) ListPackagesForDomain(ctx context.Context, in *ope
 
 func (c *opensearchSDKReader) ListVpcEndpoints(ctx context.Context, in *opensearch.ListVpcEndpointsInput, opts ...func(*opensearch.Options)) (*opensearch.ListVpcEndpointsOutput, error) {
 	return (*opensearch.Client)(c).ListVpcEndpoints(ctx, in, opts...)
+}
+
+type organizationsSDKReader organizations.Client
+
+func (c *organizationsSDKReader) ListAccountsForParent(ctx context.Context, in *organizations.ListAccountsForParentInput, opts ...func(*organizations.Options)) (*organizations.ListAccountsForParentOutput, error) {
+	return (*organizations.Client)(c).ListAccountsForParent(ctx, in, opts...)
+}
+
+func (c *organizationsSDKReader) ListOrganizationalUnitsForParent(ctx context.Context, in *organizations.ListOrganizationalUnitsForParentInput, opts ...func(*organizations.Options)) (*organizations.ListOrganizationalUnitsForParentOutput, error) {
+	return (*organizations.Client)(c).ListOrganizationalUnitsForParent(ctx, in, opts...)
+}
+
+func (c *organizationsSDKReader) ListPolicies(ctx context.Context, in *organizations.ListPoliciesInput, opts ...func(*organizations.Options)) (*organizations.ListPoliciesOutput, error) {
+	return (*organizations.Client)(c).ListPolicies(ctx, in, opts...)
+}
+
+func (c *organizationsSDKReader) ListRoots(ctx context.Context, in *organizations.ListRootsInput, opts ...func(*organizations.Options)) (*organizations.ListRootsOutput, error) {
+	return (*organizations.Client)(c).ListRoots(ctx, in, opts...)
+}
+
+func (c *organizationsSDKReader) ListTargetsForPolicy(ctx context.Context, in *organizations.ListTargetsForPolicyInput, opts ...func(*organizations.Options)) (*organizations.ListTargetsForPolicyOutput, error) {
+	return (*organizations.Client)(c).ListTargetsForPolicy(ctx, in, opts...)
 }
 
 type pinpointsmsvoicev2SDKReader pinpointsmsvoicev2.Client
@@ -1522,6 +1846,36 @@ func (c *redshiftSDKReader) DescribeSnapshotSchedules(ctx context.Context, in *r
 	return (*redshift.Client)(c).DescribeSnapshotSchedules(ctx, in, opts...)
 }
 
+type redshiftserverlessSDKReader redshiftserverless.Client
+
+func (c *redshiftserverlessSDKReader) GetResourcePolicy(ctx context.Context, in *redshiftserverless.GetResourcePolicyInput, opts ...func(*redshiftserverless.Options)) (*redshiftserverless.GetResourcePolicyOutput, error) {
+	return (*redshiftserverless.Client)(c).GetResourcePolicy(ctx, in, opts...)
+}
+
+func (c *redshiftserverlessSDKReader) ListCustomDomainAssociations(ctx context.Context, in *redshiftserverless.ListCustomDomainAssociationsInput, opts ...func(*redshiftserverless.Options)) (*redshiftserverless.ListCustomDomainAssociationsOutput, error) {
+	return (*redshiftserverless.Client)(c).ListCustomDomainAssociations(ctx, in, opts...)
+}
+
+func (c *redshiftserverlessSDKReader) ListEndpointAccess(ctx context.Context, in *redshiftserverless.ListEndpointAccessInput, opts ...func(*redshiftserverless.Options)) (*redshiftserverless.ListEndpointAccessOutput, error) {
+	return (*redshiftserverless.Client)(c).ListEndpointAccess(ctx, in, opts...)
+}
+
+func (c *redshiftserverlessSDKReader) ListNamespaces(ctx context.Context, in *redshiftserverless.ListNamespacesInput, opts ...func(*redshiftserverless.Options)) (*redshiftserverless.ListNamespacesOutput, error) {
+	return (*redshiftserverless.Client)(c).ListNamespaces(ctx, in, opts...)
+}
+
+func (c *redshiftserverlessSDKReader) ListSnapshots(ctx context.Context, in *redshiftserverless.ListSnapshotsInput, opts ...func(*redshiftserverless.Options)) (*redshiftserverless.ListSnapshotsOutput, error) {
+	return (*redshiftserverless.Client)(c).ListSnapshots(ctx, in, opts...)
+}
+
+func (c *redshiftserverlessSDKReader) ListUsageLimits(ctx context.Context, in *redshiftserverless.ListUsageLimitsInput, opts ...func(*redshiftserverless.Options)) (*redshiftserverless.ListUsageLimitsOutput, error) {
+	return (*redshiftserverless.Client)(c).ListUsageLimits(ctx, in, opts...)
+}
+
+func (c *redshiftserverlessSDKReader) ListWorkgroups(ctx context.Context, in *redshiftserverless.ListWorkgroupsInput, opts ...func(*redshiftserverless.Options)) (*redshiftserverless.ListWorkgroupsOutput, error) {
+	return (*redshiftserverless.Client)(c).ListWorkgroups(ctx, in, opts...)
+}
+
 type rekognitionSDKReader rekognition.Client
 
 func (c *rekognitionSDKReader) DescribeProjects(ctx context.Context, in *rekognition.DescribeProjectsInput, opts ...func(*rekognition.Options)) (*rekognition.DescribeProjectsOutput, error) {
@@ -1626,6 +1980,40 @@ func (c *s3controlSDKReader) ListMultiRegionAccessPoints(ctx context.Context, in
 
 func (c *s3controlSDKReader) ListStorageLensConfigurations(ctx context.Context, in *s3control.ListStorageLensConfigurationsInput, opts ...func(*s3control.Options)) (*s3control.ListStorageLensConfigurationsOutput, error) {
 	return (*s3control.Client)(c).ListStorageLensConfigurations(ctx, in, opts...)
+}
+
+type s3tablesSDKReader s3tables.Client
+
+func (c *s3tablesSDKReader) GetNamespace(ctx context.Context, in *s3tables.GetNamespaceInput, opts ...func(*s3tables.Options)) (*s3tables.GetNamespaceOutput, error) {
+	return (*s3tables.Client)(c).GetNamespace(ctx, in, opts...)
+}
+
+func (c *s3tablesSDKReader) GetTable(ctx context.Context, in *s3tables.GetTableInput, opts ...func(*s3tables.Options)) (*s3tables.GetTableOutput, error) {
+	return (*s3tables.Client)(c).GetTable(ctx, in, opts...)
+}
+
+func (c *s3tablesSDKReader) GetTableBucket(ctx context.Context, in *s3tables.GetTableBucketInput, opts ...func(*s3tables.Options)) (*s3tables.GetTableBucketOutput, error) {
+	return (*s3tables.Client)(c).GetTableBucket(ctx, in, opts...)
+}
+
+func (c *s3tablesSDKReader) GetTableBucketPolicy(ctx context.Context, in *s3tables.GetTableBucketPolicyInput, opts ...func(*s3tables.Options)) (*s3tables.GetTableBucketPolicyOutput, error) {
+	return (*s3tables.Client)(c).GetTableBucketPolicy(ctx, in, opts...)
+}
+
+func (c *s3tablesSDKReader) GetTablePolicy(ctx context.Context, in *s3tables.GetTablePolicyInput, opts ...func(*s3tables.Options)) (*s3tables.GetTablePolicyOutput, error) {
+	return (*s3tables.Client)(c).GetTablePolicy(ctx, in, opts...)
+}
+
+func (c *s3tablesSDKReader) ListNamespaces(ctx context.Context, in *s3tables.ListNamespacesInput, opts ...func(*s3tables.Options)) (*s3tables.ListNamespacesOutput, error) {
+	return (*s3tables.Client)(c).ListNamespaces(ctx, in, opts...)
+}
+
+func (c *s3tablesSDKReader) ListTableBuckets(ctx context.Context, in *s3tables.ListTableBucketsInput, opts ...func(*s3tables.Options)) (*s3tables.ListTableBucketsOutput, error) {
+	return (*s3tables.Client)(c).ListTableBuckets(ctx, in, opts...)
+}
+
+func (c *s3tablesSDKReader) ListTables(ctx context.Context, in *s3tables.ListTablesInput, opts ...func(*s3tables.Options)) (*s3tables.ListTablesOutput, error) {
+	return (*s3tables.Client)(c).ListTables(ctx, in, opts...)
 }
 
 type sagemakerSDKReader sagemaker.Client
@@ -1822,6 +2210,28 @@ func (c *servicecatalogSDKReader) ListPortfolios(ctx context.Context, in *servic
 	return (*servicecatalog.Client)(c).ListPortfolios(ctx, in, opts...)
 }
 
+type sesSDKReader ses.Client
+
+func (c *sesSDKReader) DescribeReceiptRuleSet(ctx context.Context, in *ses.DescribeReceiptRuleSetInput, opts ...func(*ses.Options)) (*ses.DescribeReceiptRuleSetOutput, error) {
+	return (*ses.Client)(c).DescribeReceiptRuleSet(ctx, in, opts...)
+}
+
+func (c *sesSDKReader) ListConfigurationSets(ctx context.Context, in *ses.ListConfigurationSetsInput, opts ...func(*ses.Options)) (*ses.ListConfigurationSetsOutput, error) {
+	return (*ses.Client)(c).ListConfigurationSets(ctx, in, opts...)
+}
+
+func (c *sesSDKReader) ListIdentities(ctx context.Context, in *ses.ListIdentitiesInput, opts ...func(*ses.Options)) (*ses.ListIdentitiesOutput, error) {
+	return (*ses.Client)(c).ListIdentities(ctx, in, opts...)
+}
+
+func (c *sesSDKReader) ListReceiptRuleSets(ctx context.Context, in *ses.ListReceiptRuleSetsInput, opts ...func(*ses.Options)) (*ses.ListReceiptRuleSetsOutput, error) {
+	return (*ses.Client)(c).ListReceiptRuleSets(ctx, in, opts...)
+}
+
+func (c *sesSDKReader) ListTemplates(ctx context.Context, in *ses.ListTemplatesInput, opts ...func(*ses.Options)) (*ses.ListTemplatesOutput, error) {
+	return (*ses.Client)(c).ListTemplates(ctx, in, opts...)
+}
+
 type sesv2SDKReader sesv2.Client
 
 func (c *sesv2SDKReader) GetAccount(ctx context.Context, in *sesv2.GetAccountInput, opts ...func(*sesv2.Options)) (*sesv2.GetAccountOutput, error) {
@@ -1916,6 +2326,18 @@ func (c *ssmSDKReader) ListDocuments(ctx context.Context, in *ssm.ListDocumentsI
 
 func (c *ssmSDKReader) ListResourceDataSync(ctx context.Context, in *ssm.ListResourceDataSyncInput, opts ...func(*ssm.Options)) (*ssm.ListResourceDataSyncOutput, error) {
 	return (*ssm.Client)(c).ListResourceDataSync(ctx, in, opts...)
+}
+
+type swfSDKReader swf.Client
+
+func (c *swfSDKReader) ListDomains(ctx context.Context, in *swf.ListDomainsInput, opts ...func(*swf.Options)) (*swf.ListDomainsOutput, error) {
+	return (*swf.Client)(c).ListDomains(ctx, in, opts...)
+}
+
+type transcribeSDKReader transcribe.Client
+
+func (c *transcribeSDKReader) ListLanguageModels(ctx context.Context, in *transcribe.ListLanguageModelsInput, opts ...func(*transcribe.Options)) (*transcribe.ListLanguageModelsOutput, error) {
+	return (*transcribe.Client)(c).ListLanguageModels(ctx, in, opts...)
 }
 
 type workspacesSDKReader workspaces.Client

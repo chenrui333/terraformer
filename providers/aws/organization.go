@@ -109,7 +109,7 @@ func (g *OrganizationGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := organizations.NewFromConfig(config)
+	svc := (*organizationsSDKReader)(organizations.NewFromConfig(config))
 
 	roots, err := svc.ListRoots(context.TODO(), &organizations.ListRootsInput{})
 	if err != nil {

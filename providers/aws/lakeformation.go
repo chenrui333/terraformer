@@ -45,7 +45,7 @@ func (g *LakeFormationGenerator) InitResources() error {
 		return err
 	}
 
-	svc := lakeformation.NewFromConfig(config)
+	svc := (*lakeformationSDKReader)(lakeformation.NewFromConfig(config))
 	account, err := g.getAccountNumber(config)
 	if err != nil {
 		return err
@@ -81,7 +81,7 @@ func (g *LakeFormationGenerator) loadOptionalResources(loaders []lakeFormationOp
 	}
 }
 
-func (g *LakeFormationGenerator) loadDataLakeSettings(svc *lakeformation.Client, catalogID string) error {
+func (g *LakeFormationGenerator) loadDataLakeSettings(svc *lakeformationSDKReader, catalogID string) error {
 	output, err := svc.GetDataLakeSettings(context.TODO(), &lakeformation.GetDataLakeSettingsInput{
 		CatalogId: aws.String(catalogID),
 	})
@@ -97,7 +97,7 @@ func (g *LakeFormationGenerator) loadDataLakeSettings(svc *lakeformation.Client,
 	return nil
 }
 
-func (g *LakeFormationGenerator) loadLFTags(svc *lakeformation.Client, catalogID string) error {
+func (g *LakeFormationGenerator) loadLFTags(svc *lakeformationSDKReader, catalogID string) error {
 	paginator := lakeformation.NewListLFTagsPaginator(svc, &lakeformation.ListLFTagsInput{
 		CatalogId: aws.String(catalogID),
 	})
@@ -115,7 +115,7 @@ func (g *LakeFormationGenerator) loadLFTags(svc *lakeformation.Client, catalogID
 	return nil
 }
 
-func (g *LakeFormationGenerator) loadLFTagExpressions(svc *lakeformation.Client, catalogID string) error {
+func (g *LakeFormationGenerator) loadLFTagExpressions(svc *lakeformationSDKReader, catalogID string) error {
 	paginator := lakeformation.NewListLFTagExpressionsPaginator(svc, &lakeformation.ListLFTagExpressionsInput{
 		CatalogId: aws.String(catalogID),
 	})
@@ -133,7 +133,7 @@ func (g *LakeFormationGenerator) loadLFTagExpressions(svc *lakeformation.Client,
 	return nil
 }
 
-func (g *LakeFormationGenerator) loadDataCellsFilters(svc *lakeformation.Client) error {
+func (g *LakeFormationGenerator) loadDataCellsFilters(svc *lakeformationSDKReader) error {
 	paginator := lakeformation.NewListDataCellsFilterPaginator(svc, &lakeformation.ListDataCellsFilterInput{})
 	for paginator.HasMorePages() {
 		page, err := paginator.NextPage(context.TODO())
@@ -149,7 +149,7 @@ func (g *LakeFormationGenerator) loadDataCellsFilters(svc *lakeformation.Client)
 	return nil
 }
 
-func (g *LakeFormationGenerator) loadIdentityCenterConfiguration(svc *lakeformation.Client, catalogID string) error {
+func (g *LakeFormationGenerator) loadIdentityCenterConfiguration(svc *lakeformationSDKReader, catalogID string) error {
 	output, err := svc.DescribeLakeFormationIdentityCenterConfiguration(context.TODO(), &lakeformation.DescribeLakeFormationIdentityCenterConfigurationInput{
 		CatalogId: aws.String(catalogID),
 	})
