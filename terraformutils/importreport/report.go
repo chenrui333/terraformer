@@ -107,17 +107,16 @@ func (r *Report) EventCount() int {
 	return len(r.Events)
 }
 
-func (r *Report) FailedResourceIDsSince(startIdx int) map[string]bool {
+// HasIncompleteSince checks only this import, not earlier scopes in the command.
+func (r *Report) HasIncompleteSince(startIdx int) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	ids := make(map[string]bool)
-	for i := startIdx; i < len(r.Events); i++ {
-		e := r.Events[i]
-		if e.ResourceID != "" && (e.Status == StatusFailed || e.Status == StatusPanic) {
-			ids[e.ResourceID] = true
+	for _, e := range r.Events[startIdx:] {
+		if e.Status == StatusFailed || e.Status == StatusPanic || (e.Status == StatusSkipped && e.Category == CategoryAuth) {
+			return true
 		}
 	}
-	return ids
+	return false
 }
 
 func (r *Report) Summary() Summary {

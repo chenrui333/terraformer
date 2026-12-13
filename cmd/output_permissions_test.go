@@ -35,18 +35,18 @@ func TestExportPlanFileIsOwnerOnly(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(dir, 0o755); err != nil {
+	planPath := filepath.Join(dir, "plan.json")
+	plan := &ImportPlan{Provider: "test", Options: ImportOptions{Resources: []string{"svc"}}, ImportedResource: map[string][]terraformutils.Resource{"svc": nil}}
+	if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
 		t.Fatal(err)
 	}
-	planPath := filepath.Join(dir, "plan.json")
-	if err := os.WriteFile(planPath, []byte("{}"), 0o600); err != nil {
+	if err := os.Chmod(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(planPath, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	plan := &ImportPlan{Provider: "test", Options: ImportOptions{Resources: []string{"svc"}}}
 	if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
 		t.Fatalf("ExportPlanFile() error = %v", err)
 	}
@@ -71,8 +71,8 @@ func TestPrintServiceWritesOwnerOnlyTfState(t *testing.T) {
 	}
 	provider := &outputTestProvider{testProvider: testProvider{name: "permtest"}}
 	resources := []terraformutils.Resource{}
-	if err := printService(provider, "svc", options, resources, map[string][]terraformutils.Resource{"svc": resources}); err != nil {
-		t.Fatalf("printService() error = %v", err)
+	if err := ImportFromPlan(provider, &ImportPlan{Provider: provider.GetName(), Options: options, ImportedResource: map[string][]terraformutils.Resource{"svc": resources}}); err != nil {
+		t.Fatalf("ImportFromPlan() error = %v", err)
 	}
 	assertMode(t, filepath.Join(out, "permtest", "svc", "terraform.tfstate"), 0o600)
 }

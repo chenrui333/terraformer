@@ -1,0 +1,263 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package cmd
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
+)
+
+func replayResource(id, name, typ string) terraformutils.Resource {
+	r := terraformutils.NewResource(id, name, typ, "sample", map[string]string{"id": id}, nil, nil)
+	r.Item = map[string]interface{}{"name": name}
+	return r
+}
+
+func replayFixture(t *testing.T) (*outputTestProvider, *ImportPlan, string) {
+	t.Helper()
+	out := t.TempDir()
+	return &outputTestProvider{testProvider{name: "sample"}}, &ImportPlan{
+		Provider:         "sample",
+		Options:          ImportOptions{Resources: []string{"svc"}, PathPattern: DefaultPathPattern, PathOutput: out, State: "local", Output: "hcl"},
+		ImportedResource: map[string][]terraformutils.Resource{"svc": {replayResource("1", "one", "sample_record")}},
+	}, filepath.Join(out, "sample", "svc")
+}
+
+func savedFile(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestReplayRefusesEmptyReplacement(t *testing.T) {
+	provider, plan, dir := replayFixture(t)
+	if err := ImportFromPlan(provider, plan); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(dir, "terraform.tfstate")
+	before := savedFile(t, state)
+	plan.ImportedResource["svc"] = nil
+	if err := ImportFromPlan(provider, plan); err == nil {
+		t.Error("unexpectedly accepted an empty replacement")
+	}
+	if !bytes.Equal(before, savedFile(t, state)) {
+		t.Fatal("empty replacement changed existing state")
+	}
+}
+
+func TestReplayRejectsAddressCollision(t *testing.T) {
+	for _, pattern := range []string{DefaultPathPattern, "{output}"} {
+		provider, plan, _ := replayFixture(t)
+		plan.Options.PathPattern = pattern
+		plan.ImportedResource["svc"] = []terraformutils.Resource{replayResource("1", "a/b", "sample_record"), replayResource("2", "a-002F-b", "sample_record")}
+		if err := ImportFromPlan(provider, plan); err == nil {
+			t.Fatalf("accepted competing IDs at one address in %s", pattern)
+		}
+	}
+}
+
+func TestReplayRejectsArtifactCollisions(t *testing.T) {
+	data := replayResource("1", "one", "sample_record")
+	data.DataFiles = map[string][]byte{"../outside.json": []byte("{}")}
+	for name, resources := range map[string][]terraformutils.Resource{
+		"data escape": {data},
+		"reserved":    {replayResource("1", "one", "sample_provider")},
+		"filename":    {replayResource("1", "one", "sample_record"), replayResource("2", "two", "other_record")},
+		"output key":  {replayResource("1", "c", "sample_a_tfer--b"), replayResource("2", "b_tfer--c", "sample_a")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			provider, plan, dir := replayFixture(t)
+			plan.ImportedResource["svc"] = resources
+			if err := ImportFromPlan(provider, plan); err == nil {
+				t.Fatal("accepted colliding or unsafe artifacts")
+			}
+			if _, err := os.Stat(filepath.Join(dir, "provider.tf")); !os.IsNotExist(err) {
+				t.Errorf("published despite conflict: %v", err)
+			}
+		})
+	}
+}
+
+func TestReplayMergedScopeAndDuplicates(t *testing.T) {
+	provider, plan, _ := replayFixture(t)
+	plan.Options.PathPattern = "{output}"
+	plan.Options.Compact = true
+	plan.Options.Resources = []string{"svc", "other"}
+	plan.ImportedResource["other"] = []terraformutils.Resource{replayResource("2", "two", "sample_other")}
+	plan.ImportedResource["svc"] = append(plan.ImportedResource["svc"], plan.ImportedResource["svc"][0])
+	if err := ImportFromPlan(provider, plan); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(plan.Options.PathOutput, "terraform.tfstate")
+	before := savedFile(t, path)
+	var state terraformutils.TfStateV4
+	if err := json.Unmarshal(before, &state); err != nil || len(state.Resources) != 2 || len(state.Outputs) != 2 {
+		t.Fatalf("expected one state entry and output per unique address: %v", err)
+	}
+	plan.ImportedResource["other"] = nil
+	if err := ImportFromPlan(provider, plan); err == nil {
+		t.Fatal("accepted a merged replacement with an empty service")
+	}
+	delete(plan.ImportedResource, "other")
+	if err := ImportFromPlan(provider, plan); err == nil {
+		t.Fatal("accepted missing selected service")
+	}
+	plan.Options.Resources = []string{"svc"}
+	if err := ImportFromPlan(provider, plan); err == nil {
+		t.Fatal("accepted a smaller scope at the same destination")
+	}
+	if !bytes.Equal(before, savedFile(t, path)) {
+		t.Fatal("incomplete merged replacement changed state")
+	}
+}
+
+func TestReplayRetiresOnlyOwnedFiles(t *testing.T) {
+	provider, plan, dir := replayFixture(t)
+	plan.ImportedResource["svc"][0].DataFiles = map[string][]byte{"record.json": []byte("{}")}
+	if err := ImportFromPlan(provider, plan); err != nil {
+		t.Fatal(err)
+	}
+	user := filepath.Join(dir, "user.tf")
+	if err := os.WriteFile(user, []byte("locals {}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plan.Options.Output = "json"
+	plan.ImportedResource["svc"] = []terraformutils.Resource{replayResource("2", "two", "sample_other")}
+	if err := ImportFromPlan(provider, plan); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"record.tf", "provider.tf", "outputs.tf", "data/record.json"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Errorf("obsolete generated %s survived: %v", name, err)
+		}
+	}
+	if string(savedFile(t, user)) != "locals {}" {
+		t.Error("unowned file changed")
+	}
+	if !json.Valid(savedFile(t, filepath.Join(dir, "other.tf.json"))) {
+		t.Fatal("missing replacement configuration")
+	}
+}
+
+func TestIncompleteImportDoesNotPublish(t *testing.T) {
+	for _, status := range []importreport.Status{importreport.StatusFailed, importreport.StatusPanic, importreport.StatusSkipped} {
+		provider, plan, dir := replayFixture(t)
+		mapping := terraformutils.NewProvidersMapping(provider)
+		mapping.AddServiceToProvider("svc")
+		report := importreport.New()
+		report.Add(importreport.ResourceEvent{Service: "svc", Status: status, Category: importreport.CategoryAuth})
+		if err := importFromPlan(mapping, plan.Options, nil, report, 0); err == nil {
+			t.Errorf("published despite %s", status)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "terraform.tfstate")); !os.IsNotExist(err) {
+			t.Errorf("state created despite %s: %v", status, err)
+		}
+	}
+}
+
+func TestIncompletePartialConversionPreservesOutputAndPlan(t *testing.T) {
+	for _, export := range []bool{false, true} {
+		provider, plan, dir := replayFixture(t)
+		options := plan.Options
+		options.Plan = export
+		path := filepath.Join(dir, "terraform.tfstate")
+		if export {
+			dir = Path(options.PathPattern, provider.GetName(), "terraformer", options.PathOutput)
+			if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
+				t.Fatal(err)
+			}
+			path = filepath.Join(dir, "plan.json")
+		} else if err := ImportFromPlan(provider, plan); err != nil {
+			t.Fatal(err)
+		}
+		before := savedFile(t, path)
+		mapping := terraformutils.NewProvidersMapping(provider)
+		mapping.AddServiceToProvider("svc").(*outputTestProvider).Service = &terraformutils.Service{
+			Resources: []terraformutils.Resource{replayResource("2", "two", "sample_record")},
+		}
+		mapping.ProcessResources(false)
+		report := importreport.New()
+		report.Add(importreport.ResourceEvent{Service: "svc", ResourceID: "sample_record.one", Status: importreport.StatusFailed, Category: importreport.CategoryConvert})
+		if err := importFromPlan(mapping, options, nil, report, 0); err == nil {
+			t.Fatal("published a subset of a partially converted service")
+		}
+		if !bytes.Equal(before, savedFile(t, path)) || report.Summary().ResourcesImport != 0 {
+			t.Fatal("conversion failure changed prior output or counted uncommitted resources")
+		}
+	}
+}
+
+func TestReplayLeavesUnmanagedStateIntact(t *testing.T) {
+	provider, plan, dir := replayFixture(t)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(dir, "terraform.tfstate")
+	if err := os.WriteFile(state, []byte("legacy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ImportFromPlan(provider, plan); err == nil {
+		t.Fatal("adopted untracked state")
+	}
+	if got := savedFile(t, state); string(got) != "legacy" {
+		t.Fatal("overwrote untracked state")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "provider.tf")); !os.IsNotExist(err) {
+		t.Errorf("published configuration without state: %v", err)
+	}
+}
+
+func TestIncompleteEventWindowDoesNotPoisonNextImport(t *testing.T) {
+	provider, plan, dir := replayFixture(t)
+	mapping := terraformutils.NewProvidersMapping(provider)
+	mapping.AddServiceToProvider("svc")
+	report := importreport.New()
+	report.Add(importreport.ResourceEvent{Service: "svc", Status: importreport.StatusFailed})
+	start := report.EventCount()
+	report.Add(importreport.ResourceEvent{Service: "svc", Status: importreport.StatusEmpty})
+	if err := importFromPlan(mapping, plan.Options, nil, report, start); err != nil {
+		t.Fatal(err)
+	}
+	assertMode(t, filepath.Join(dir, "terraform.tfstate"), 0o600)
+}
+
+func TestAtomicPlanRefusesEmptyReplacement(t *testing.T) {
+	_, plan, dir := replayFixture(t)
+	if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "plan.json")
+	before := savedFile(t, path)
+	plan.ImportedResource["svc"] = nil
+	if err := ExportPlanFile(plan, dir, "plan.json"); err == nil {
+		t.Fatal("accepted empty plan over prior resources")
+	}
+	if !bytes.Equal(before, savedFile(t, path)) {
+		t.Fatal("empty plan replaced previous file")
+	}
+}
+
+func TestPlanEncodingErrorPreservesPreviousFile(t *testing.T) {
+	_, plan, dir := replayFixture(t)
+	if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "plan.json")
+	before := savedFile(t, path)
+	plan.ImportedResource["svc"][0].Item["bad"] = make(chan int)
+	if err := ExportPlanFile(plan, dir, "plan.json"); err == nil {
+		t.Fatal("expected encoding failure")
+	}
+	if !bytes.Equal(before, savedFile(t, path)) {
+		t.Fatal("encoding failure destroyed the previous plan")
+	}
+}

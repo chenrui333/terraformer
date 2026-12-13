@@ -3,12 +3,14 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/terraformoutput"
 	terraformerVersion "github.com/chenrui333/terraformer/version"
 	"github.com/spf13/cobra"
 )
@@ -121,6 +123,9 @@ func checkAWSPlanService(service string) error {
 }
 
 func ExportPlanFile(plan *ImportPlan, path, filename string) error {
+	if err := plan.validateResources(); err != nil {
+		return err
+	}
 	plan.Version = terraformerVersion.Version
 
 	planfilePath := filepath.Join(path, filename)
@@ -129,48 +134,47 @@ func ExportPlanFile(plan *ImportPlan, path, filename string) error {
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		return err
 	}
-	// MkdirAll leaves an existing directory's mode alone; tighten one created by older releases.
+	if !filepath.IsLocal(filename) || filepath.Base(filename) != filename || filename == "." {
+		return fmt.Errorf("invalid plan filename %q", filename)
+	}
+	previous, err := os.Lstat(planfilePath)
+	if err == nil {
+		if !previous.Mode().IsRegular() {
+			return fmt.Errorf("refusing to replace non-regular plan %s", planfilePath)
+		}
+		old, err := LoadPlanfile(planfilePath)
+		if err != nil {
+			return fmt.Errorf("refusing to replace unrecognized plan %s: %w", planfilePath, err)
+		}
+		if err := terraformoutput.CheckReplacement(old.outputOwner(), plan.outputOwner(), old.serviceCounts(), plan.serviceCounts()); err != nil {
+			return fmt.Errorf("cannot replace %s: %w", planfilePath, err)
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	// Preserve the previous plan until encoding and close both succeed.
+	f, err := os.CreateTemp(path, ".plan-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	enc := json.NewEncoder(f)
+	enc.SetIndent("", "\t")
+	if err := errors.Join(enc.Encode(plan), f.Close()); err != nil {
+		return err
+	}
 	if err := os.Chmod(path, 0o700); err != nil {
 		return err
 	}
-
-	f, err := openPrivateFile(planfilePath)
+	if previous == nil {
+		return os.Link(f.Name(), planfilePath)
+	}
+	current, err := os.Lstat(planfilePath)
 	if err != nil {
 		return err
 	}
-
-	enc := json.NewEncoder(f)
-	enc.SetIndent("", "\t")
-	if err := enc.Encode(plan); err != nil {
-		f.Close()
-		return err
+	if !os.SameFile(previous, current) {
+		return fmt.Errorf("plan changed while writing %s", planfilePath)
 	}
-	return f.Close()
-}
-
-// openPrivateFile truncates or creates name with owner-only permissions.
-// Plan and state files can contain provider credentials and resource secrets.
-func openPrivateFile(name string) (*os.File, error) {
-	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	// OpenFile applies the mode only on creation; tighten files written by older releases.
-	if err := f.Chmod(0o600); err != nil {
-		f.Close()
-		return nil, err
-	}
-	return f, nil
-}
-
-func writePrivateFile(name string, data []byte) error {
-	f, err := openPrivateFile(name)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
+	return os.Rename(f.Name(), planfilePath)
 }

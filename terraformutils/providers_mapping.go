@@ -221,12 +221,16 @@ func (p *ProvidersMapping) ConvertTypedStates(providerWrapper *providerwrapper.P
 	}
 }
 
-func (p *ProvidersMapping) CleanupProviders() {
+func (p *ProvidersMapping) CleanupProviders(report *importreport.Report) {
 	for provider := range p.Providers {
 		provider.GetService().PostRefreshCleanup()
-		err := provider.GetService().PostConvertHook()
-		if err != nil {
-			log.Printf("failed run PostConvertHook because of error %s", err)
+		if err := provider.GetService().PostConvertHook(); err != nil {
+			report.Add(importreport.ResourceEvent{
+				Service:  p.providerToService[provider],
+				Status:   importreport.StatusFailed,
+				Category: importreport.CategoryConvert,
+				Error:    "post-convert hook: " + err.Error(),
+			})
 		}
 	}
 	p.ProcessResources(true)

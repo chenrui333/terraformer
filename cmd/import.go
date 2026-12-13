@@ -1,29 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
-//
-//nolint:gosec // lint triage: legacy provider/API/security baseline is tracked in #175.
+
 package cmd
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
+	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
-	"github.com/chenrui333/terraformer/terraformutils/importreport"
-	"github.com/chenrui333/terraformer/terraformutils/terraformerstring"
-
-	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
-
-	"github.com/spf13/pflag"
-
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
+	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
+	"github.com/chenrui333/terraformer/terraformutils/terraformerstring"
 	"github.com/chenrui333/terraformer/terraformutils/terraformoutput"
-
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 type ImportOptions struct {
@@ -152,6 +154,7 @@ func Import(provider terraformutils.ProviderGenerator, options ImportOptions, ar
 	}
 	defer providerWrapper.Kill()
 	providerMapping := terraformutils.NewProvidersMapping(provider)
+	eventStart := processReport.EventCount()
 
 	initAllServicesResources(providerMapping, options, args, providerWrapper, processReport)
 
@@ -160,11 +163,9 @@ func Import(provider terraformutils.ProviderGenerator, options ImportOptions, ar
 		return err
 	}
 
-	eventStart := processReport.EventCount()
-
 	providerMapping.ConvertTFStates(providerWrapper, processReport)
 	// change structs with additional data for each resource
-	providerMapping.CleanupProviders()
+	providerMapping.CleanupProviders(processReport)
 	providerMapping.ConvertTypedStates(providerWrapper, processReport)
 
 	return importFromPlan(providerMapping, options, args, processReport, eventStart)
@@ -325,11 +326,10 @@ func initAllServicesResources(providersMapping *terraformutils.ProvidersMapping,
 }
 
 func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options ImportOptions, args []string, report *importreport.Report, eventStart int) error {
-	plan := &ImportPlan{
-		Provider:         providerMapping.GetBaseProvider().GetName(),
-		Options:          options,
-		Args:             args,
-		ImportedResource: map[string][]terraformutils.Resource{},
+	// Services in one invocation may reference each other's state. A failed
+	// service must not leave the rest pointing at a stale or missing generation.
+	if report.HasIncompleteSince(eventStart) {
+		return fmt.Errorf("incomplete %s import; refusing to publish output", providerMapping.GetBaseProvider().GetName())
 	}
 
 	resourcesByService := providerMapping.GetResourcesByService()
@@ -337,8 +337,11 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 		resourcesByService = provider.PostProcessImportResources(resourcesByService)
 	}
 
-	for service, resources := range resourcesByService {
-		plan.ImportedResource[service] = append(plan.ImportedResource[service], resources...)
+	plan := &ImportPlan{
+		Provider:         providerMapping.GetBaseProvider().GetName(),
+		Options:          options,
+		Args:             args,
+		ImportedResource: resourcesByService,
 	}
 
 	var outputErr error
@@ -362,13 +365,9 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 	}
 
 	// Count successfully imported resources only after output succeeds
-	failedIDs := report.FailedResourceIDsSince(eventStart)
 	for service, resources := range resourcesByService {
 		for i := range resources {
 			id := resources[i].InstanceInfo.Id
-			if failedIDs[id] {
-				continue
-			}
 			report.Add(importreport.ResourceEvent{
 				Service:      service,
 				ResourceType: resources[i].InstanceInfo.Type,
@@ -419,8 +418,71 @@ func validateImportPlan(provider terraformutils.ProviderGenerator, plan *ImportP
 	return nil
 }
 
+// Scope options, never provider arguments (which can include credentials).
+func (plan *ImportPlan) outputOwner() string {
+	o := plan.Options
+	scope, _ := json.Marshal([]any{plan.Provider, o.Profile, o.Zone, o.Regions, o.Projects, o.ResourceGroup, o.Filter, o.State, o.Bucket})
+	return fmt.Sprintf("%x", sha256.Sum256(scope))
+}
+
+func (plan *ImportPlan) serviceCounts() map[string]int {
+	counts := make(map[string]int, len(plan.ImportedResource))
+	for service, resources := range plan.ImportedResource {
+		counts[service] = len(resources)
+	}
+	return counts
+}
+
+// Validate before connections, which rewrite the projected configuration.
+// Exact duplicates count once in both products; never pick a collision winner.
+func (plan *ImportPlan) validateResources() error {
+	if len(plan.ImportedResource) == 0 {
+		return fmt.Errorf("incomplete import: no service results")
+	}
+	for _, service := range plan.Options.Resources {
+		if _, ok := plan.ImportedResource[service]; !ok {
+			return fmt.Errorf("incomplete import: missing service %q", service)
+		}
+	}
+	split := strings.Contains(plan.Options.PathPattern, "{service}")
+	seen := map[tfcompat.ResourceAddress]*terraformutils.Resource{}
+	for _, service := range slices.Sorted(maps.Keys(plan.ImportedResource)) {
+		if !fs.ValidPath(service) || service == "." || strings.Contains(service, `\`) {
+			return fmt.Errorf("invalid service path %q", service)
+		}
+		if split {
+			clear(seen)
+		}
+		resources := plan.ImportedResource[service]
+		unique := resources[:0]
+		for i := range resources {
+			r := &resources[i]
+			if r.InstanceInfo == nil || r.InstanceInfo.Type == "" || r.ResourceName == "" || r.InstanceState == nil || r.InstanceState.ID == "" || r.RefreshError != nil {
+				return fmt.Errorf("incomplete resource in service %q at index %d", service, i)
+			}
+			address := tfcompat.ResourceAddress{Type: r.InstanceInfo.Type, Name: r.ResourceName}
+			if prior, ok := seen[address]; ok {
+				if !reflect.DeepEqual(prior, r) {
+					return fmt.Errorf("conflicting resources at Terraform address %s", &address)
+				}
+				continue
+			}
+			if len(unique) != i {
+				resources[len(unique)] = *r
+			}
+			unique = resources[:len(unique)+1]
+			seen[address] = &unique[len(unique)-1]
+		}
+		plan.ImportedResource[service] = unique
+	}
+	return nil
+}
+
 func ImportFromPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) error {
 	if err := validateImportPlan(provider, plan); err != nil {
+		return err
+	}
+	if err := plan.validateResources(); err != nil {
 		return err
 	}
 	options := plan.Options
@@ -432,64 +494,63 @@ func ImportFromPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan)
 		importedResource = terraformutils.ConnectServices(importedResource, isServicePath, provider.GetResourceConnections())
 	}
 
+	owner := plan.outputOwner()
+	var generations []terraformoutput.Generation
+	add := func(service string, resources []terraformutils.Resource, counts map[string]int) {
+		path := Path(options.PathPattern, provider.GetName(), service, options.PathOutput)
+		generations = append(generations, terraformoutput.Generation{
+			Path: path, Owner: owner, Counts: counts,
+			Render: func(stage string) ([]byte, error) {
+				if err := terraformoutput.OutputHclFiles(resources, provider, stage, service, options.Compact, options.Output, !options.NoSort); err != nil {
+					return nil, err
+				}
+				if err := writeConnectionFiles(provider, service, options, importedResource, path, stage); err != nil {
+					return nil, err
+				}
+				return terraformutils.PrintTfState(resources)
+			},
+		})
+	}
+	services := slices.Sorted(maps.Keys(importedResource))
 	if !isServicePath {
-		var compactedResources []terraformutils.Resource
 		connections := provider.GetResourceConnections()
-		for service, resources := range importedResource {
-			// The service name used by ConnectServices cannot be inferred from the resource type.
-			terraformoutput.SetResourceOutputs(resources, service, connections)
-			compactedResources = append(compactedResources, resources...)
+		for _, service := range services {
+			terraformoutput.SetResourceOutputs(importedResource[service], service, connections)
 		}
-		e := printService(provider, "", options, compactedResources, importedResource)
-		if e != nil {
-			return e
-		}
-	} else {
-		for serviceName, resources := range importedResource {
-			e := printService(provider, serviceName, options, resources, importedResource)
-			if e != nil {
-				return e
+		counts := plan.serviceCounts()
+		compacted := importedResource[services[0]]
+		if len(services) > 1 {
+			total := 0
+			for _, n := range counts {
+				total += n
+			}
+			compacted = make([]terraformutils.Resource, 0, total)
+			for _, service := range services {
+				compacted = append(compacted, importedResource[service]...)
 			}
 		}
-	}
-	return nil
-}
-
-func printService(provider terraformutils.ProviderGenerator, serviceName string, options ImportOptions, resources []terraformutils.Resource, importedResource map[string][]terraformutils.Resource) error {
-	log.Println(provider.GetName() + " save " + serviceName)
-	// Print HCL files for Resources
-	path := Path(options.PathPattern, provider.GetName(), serviceName, options.PathOutput)
-	err := terraformoutput.OutputHclFiles(resources, provider, path, serviceName, options.Compact, options.Output, !options.NoSort)
-	if err != nil {
-		return err
-	}
-	tfStateFile, err := terraformutils.PrintTfState(resources)
-	if err != nil {
-		return err
-	}
-	// print or upload State file
-	if options.State == "bucket" {
-		log.Println(provider.GetName() + " upload tfstate to  bucket " + options.Bucket)
-		bucket := terraformoutput.BucketState{
-			Name: options.Bucket,
-		}
-		if err := bucket.BucketUpload(path, tfStateFile); err != nil {
-			return err
-		}
+		add("", compacted, counts)
 	} else {
-		if serviceName == "" {
-			log.Println(provider.GetName() + " save tfstate")
-		} else {
-			log.Println(provider.GetName() + " save tfstate for " + serviceName)
-		}
-		if err := writePrivateFile(path+"/terraform.tfstate", tfStateFile); err != nil {
-			return err
+		for _, service := range services {
+			resources := importedResource[service]
+			add(service, resources, map[string]int{service: len(resources)})
 		}
 	}
-	return writeConnectionFiles(provider, serviceName, options, importedResource, path, path)
+
+	var bucket *terraformoutput.BucketState
+	switch options.State {
+	case "bucket":
+		if options.Bucket == "" {
+			return fmt.Errorf("bucket name is required for bucket state")
+		}
+		bucket = &terraformoutput.BucketState{Name: options.Bucket}
+	case "", "local":
+	default:
+		return fmt.Errorf("unknown state destination %q", options.State)
+	}
+	return terraformoutput.Publish(context.Background(), generations, bucket)
 }
 
-// References use the final path, even when files are written to a staging directory.
 func writeConnectionFiles(provider terraformutils.ProviderGenerator, serviceName string, options ImportOptions, importedResource map[string][]terraformutils.Resource, path, stage string) error {
 	ext := terraformoutput.GetFileExtension(options.Output)
 	bucket := terraformoutput.BucketState{Name: options.Bucket}
