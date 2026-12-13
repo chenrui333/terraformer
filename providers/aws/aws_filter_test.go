@@ -13,8 +13,8 @@ func TestAWSTypedIDFilterValues(t *testing.T) {
 	service.ParseFilters([]string{
 		"cloud9_environment_ec2=env-123:env-456",
 		"Name=id;Value=global-id",
-		"Type=qldb_ledger;Name=id;Value=ledger-a",
-		"Type=qldb_ledger;Name=name;Value=ignored",
+		"Type=vpc;Name=id;Value=vpc-a",
+		"Type=vpc;Name=name;Value=ignored",
 	})
 
 	cloud9IDs := awsTypedIDFilterValues(service.Filter, cloud9EnvironmentEC2ResourceType)
@@ -25,12 +25,9 @@ func TestAWSTypedIDFilterValues(t *testing.T) {
 		t.Fatalf("Cloud9 typed ID filter allowed unrelated environment ID: %#v", cloud9IDs)
 	}
 
-	qldbIDs := awsTypedIDFilterValues(service.Filter, qldbLedgerResourceType)
-	if !awsIDFilterAllows(qldbIDs, "ledger-a") {
-		t.Fatalf("QLDB typed ID filter did not include expected ledger: %#v", qldbIDs)
-	}
-	if awsIDFilterAllows(qldbIDs, "ledger-b") {
-		t.Fatalf("QLDB typed ID filter allowed unrelated ledger: %#v", qldbIDs)
+	vpcIDs := awsTypedIDFilterValues(service.Filter, "aws_vpc")
+	if !awsIDFilterAllows(vpcIDs, "vpc-a") || awsIDFilterAllows(vpcIDs, "vpc-b") {
+		t.Fatalf("unexpected VPC ID selection: %#v", vpcIDs)
 	}
 
 	if dataPipelineIDs := awsTypedIDFilterValues(service.Filter, dataPipelinePipelineResourceType); dataPipelineIDs != nil {
@@ -82,17 +79,17 @@ func TestAWSTypedFilterValuesAndApplicability(t *testing.T) {
 	if !awsHasTypedNonIDFilter(service.Filter, dataPipelinePipelineDefinitionResourceType) {
 		t.Fatal("expected Data Pipeline definition typed non-ID filter")
 	}
-	if !awsHasApplicableNonIDFilter(service.Filter, qldbLedgerResourceType) {
-		t.Fatal("expected global non-ID filter to apply to QLDB ledger")
+	if !awsHasApplicableNonIDFilter(service.Filter, "aws_vpc") {
+		t.Fatal("expected global non-ID filter to apply to VPC")
 	}
 	if awsHasTypedNonIDFilter(service.Filter, cloud9EnvironmentMembershipResourceType) {
 		t.Fatal("unexpected Cloud9 membership typed non-ID filter")
 	}
-	if awsHasTypedFilter(service.Filter, qldbLedgerResourceType) {
-		t.Fatal("unexpected QLDB ledger typed filter")
+	if awsHasTypedFilter(service.Filter, "aws_vpc") {
+		t.Fatal("unexpected VPC typed filter")
 	}
-	if !awsHasApplicableFilter(service.Filter, qldbLedgerResourceType) {
-		t.Fatal("global filter should be applicable to QLDB ledger")
+	if !awsHasApplicableFilter(service.Filter, "aws_vpc") {
+		t.Fatal("global filter should be applicable to VPC")
 	}
 	if !awsHasApplicableFilter(service.Filter, dataPipelinePipelineDefinitionResourceType) {
 		t.Fatal("typed Data Pipeline definition filter should be applicable to definitions")
