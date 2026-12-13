@@ -11,6 +11,25 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
+func TestServiceBatchInterleavesUnequalServices(t *testing.T) {
+	p := NewProvidersMapping(nil)
+	a := &Service{Resources: make([]Resource, 3)}
+	b := &Service{Resources: make([]Resource, 1)}
+	p.AddService("b", b)
+	p.AddService("a", a)
+	p.AddService("empty", &Service{})
+	rows, _ := p.refreshBatch()
+	want := []*Resource{&a.Resources[0], &b.Resources[0], &a.Resources[1], &a.Resources[2]}
+	if len(rows) != len(want) {
+		t.Fatalf("got %d rows, want %d", len(rows), len(want))
+	}
+	for i := range want {
+		if rows[i] != want[i] {
+			t.Fatalf("unexpected refresh order at index %d", i)
+		}
+	}
+}
+
 func TestServiceBatchOwnsRefreshAndCleanup(t *testing.T) {
 	p := NewProvidersMapping(nil)
 	first := &Service{Resources: []Resource{
