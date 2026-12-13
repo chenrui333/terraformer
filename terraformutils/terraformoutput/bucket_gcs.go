@@ -7,13 +7,18 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
+	"path"
+	"strings"
 	"time"
 
 	"cloud.google.com/go/storage"
+	"google.golang.org/api/googleapi"
 )
 
 const bucketEnabled = true
@@ -21,24 +26,46 @@ const bucketEnabled = true
 const publicationKey = "terraformer-publication"
 
 type remoteState struct {
-	Bucket  string `json:"bucket"`
-	Key     string `json:"key"`
-	Prior   int64  `json:"prior_generation"`
-	Attempt string `json:"attempt"`
-	Written int64  `json:"written_generation"`
-	object  *storage.ObjectHandle
+	Bucket    string `json:"bucket"`
+	Key       string `json:"key"`
+	Prior     int64  `json:"prior_generation"`
+	Attempt   string `json:"attempt"`
+	Written   int64  `json:"written_generation"`
+	object    *storage.ObjectHandle
+	priorMeta int64
+	uploadErr error
+}
+
+func newBucketClient(ctx context.Context) (*storage.Client, error) {
+	client, err := storage.NewClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// The SDK otherwise retries idempotent requests indefinitely while the
+	// transaction holds the destination locks. Keep its transient-error policy.
+	client.SetRetry(storage.WithMaxAttempts(3))
+	return client, nil
+}
+
+func (b BucketState) stateKey(dir string) string {
+	return path.Join(b.BucketPrefix(dir), "default.tfstate")
 }
 
 // The caller owns the client even on errors so that it can roll back before
 // closing it. A missing local manifest grants create-only access, never update.
 func (b BucketState) prepare(ctx context.Context, transactions []*transaction) (io.Closer, error) {
-	client, err := storage.NewClient(ctx)
+	client, err := newBucketClient(ctx)
 	if err != nil {
 		return nil, err
 	}
 	bucket := client.Bucket(b.BucketName())
+	keys := make(map[string]bool, len(transactions))
 	for _, tx := range transactions {
-		key := b.BucketPrefix(tx.root.Name()) + "/default.tfstate"
+		key := b.stateKey(tx.root.Name())
+		if keys[key] {
+			return client, fmt.Errorf("duplicate GCS state key %q", key)
+		}
+		keys[key] = true
 		tx.Remote = &remoteState{Bucket: b.BucketName(), Key: key, object: bucket.Object(key)}
 		if tx.Old.Remote == "" {
 			continue
@@ -68,36 +95,47 @@ func (remote *remoteState) backup(ctx context.Context, root *os.Root, expected s
 		return errors.New("refusing to overwrite modified remote state")
 	}
 	remote.Prior = reader.Attrs.Generation
+	remote.priorMeta = reader.Attrs.Metageneration
 	if remote.Prior <= 0 {
 		return errors.New("cannot replace state without a prior generation")
 	}
 	return nil
 }
 
-func writeObject(ctx context.Context, object *storage.ObjectHandle, root *os.Root, file, attempt string) (int64, error) {
-	f, err := root.Open(file)
+func (remote *remoteState) writeObject(ctx context.Context, tx *transaction, cond storage.Conditions, file, expected, attempt string) (int64, error) {
+	f, err := tx.openRegular(file)
 	if err != nil {
 		return 0, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	writer := object.NewWriter(ctx)
-	if attempt != "" {
-		writer.Metadata = map[string]string{publicationKey: attempt}
+	writer := remote.object.If(cond).NewWriter(ctx)
+	writer.Metadata = map[string]string{publicationKey: attempt}
+	// The staged file or backup can still change after preflight. Check the
+	// bytes actually sent before letting Close finalize the object.
+	h := sha256.New()
+	_, err = io.Copy(io.MultiWriter(writer, h), f)
+	if err == nil && fmt.Sprintf("%x", h.Sum(nil)) != expected {
+		err = fmt.Errorf("state file changed during upload: %s", file)
 	}
-	_, err = io.Copy(writer, f)
 	if err := errors.Join(err, f.Close()); err != nil {
-		// Close alone would commit a truncated upload after a local read error.
 		cancel()
 		return 0, errors.Join(err, writer.Close())
 	}
 	if err := writer.Close(); err != nil {
 		return 0, err
 	}
-	return writer.Attrs().Generation, nil
+	attrs := writer.Attrs()
+	if attrs.Generation <= 0 || attrs.Generation == cond.GenerationMatch || attrs.Metageneration > 1 {
+		return 0, errors.New("upload did not confirm a new generation")
+	}
+	return attrs.Generation, nil
 }
 
 func (remote *remoteState) upload(ctx context.Context, tx *transaction) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := tx.verify(staged+stateName, tx.Next.Remote); err != nil {
 		return err
 	}
@@ -108,14 +146,10 @@ func (remote *remoteState) upload(ctx context.Context, tx *transaction) error {
 		remote.Attempt = ""
 		return err
 	}
-	target := remote.object.If(storage.Conditions{DoesNotExist: remote.Prior == 0, GenerationMatch: remote.Prior})
-	var err error
-	remote.Written, err = writeObject(ctx, target, tx.root, staged+stateName, remote.Attempt)
-	if err != nil {
-		return err
-	}
-	if remote.Written <= 0 {
-		return errors.New("upload did not confirm a generation")
+	cond := storage.Conditions{DoesNotExist: remote.Prior == 0, GenerationMatch: remote.Prior, MetagenerationMatch: remote.priorMeta}
+	remote.Written, remote.uploadErr = remote.writeObject(ctx, tx, cond, staged+stateName, tx.Next.Remote, remote.Attempt)
+	if remote.uploadErr != nil {
+		return remote.uploadErr
 	}
 	return tx.save()
 }
@@ -125,14 +159,17 @@ func (remote *remoteState) upload(ctx context.Context, tx *transaction) error {
 func (b BucketState) prepareRecovery(ctx context.Context, transactions []*transaction) (io.Closer, error) {
 	for _, tx := range transactions {
 		remote := tx.Remote
-		key := b.BucketPrefix(tx.root.Name()) + "/default.tfstate"
-		if remote == nil || remote.Bucket != b.BucketName() || remote.Key != key ||
+		// Journals written before prefix normalization used the exact local
+		// spelling. Only the operator's original path can authorize that key.
+		dir := tx.root.Name()
+		legacyKey := strings.TrimSuffix(dir, "/") + "/default.tfstate"
+		if remote == nil || remote.Bucket != b.BucketName() || (remote.Key != b.stateKey(dir) && remote.Key != legacyKey) ||
 			remote.Prior < 0 || (remote.Prior == 0) != (tx.Old.Remote == "") ||
-			remote.Written < 0 || (remote.Written != 0 && remote.Attempt == "") {
+			remote.Written < 0 || (remote.Written != 0 && (remote.Attempt == "" || remote.Written == remote.Prior)) {
 			return nil, fmt.Errorf("invalid or mismatched GCS recovery target for %s", tx.root.Name())
 		}
 	}
-	client, err := storage.NewClient(ctx)
+	client, err := newBucketClient(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -154,10 +191,16 @@ func (b BucketState) prepareRecovery(ctx context.Context, transactions []*transa
 	return client, nil
 }
 
-// A copied GCS object can inherit custom metadata. If an acknowledgement was
-// lost, check the bytes of the candidate generation as well as its marker.
-func (remote *remoteState) confirm(ctx context.Context, generation int64, expected string) error {
-	r, err := remote.object.If(storage.Conditions{GenerationMatch: generation}).NewReader(ctx)
+// A copied GCS object can inherit custom metadata. Verify the actual bytes
+// whenever ownership is inferred from a marker or an interrupted journal.
+func (remote *remoteState) confirm(ctx context.Context, attrs *storage.ObjectAttrs, expected string) error {
+	// New GCS generations start at metageneration 1. A later metadata
+	// edit can add or preserve our marker without changing the bytes.
+	if attrs.Metageneration > 1 {
+		return errors.New("remote state metadata changed after publication")
+	}
+	cond := storage.Conditions{GenerationMatch: attrs.Generation, MetagenerationMatch: 1}
+	r, err := remote.object.If(cond).NewReader(ctx)
 	if err != nil {
 		return err
 	}
@@ -166,49 +209,88 @@ func (remote *remoteState) confirm(ctx context.Context, generation int64, expect
 	if err := errors.Join(err, r.Close()); err != nil {
 		return err
 	}
-	if fmt.Sprintf("%x", h.Sum(nil)) != expected {
+	if r.Attrs.Generation != attrs.Generation || fmt.Sprintf("%x", h.Sum(nil)) != expected {
 		return errors.New("remote state changed despite matching publication marker")
 	}
 	return nil
 }
 
-func (remote *remoteState) inspect(ctx context.Context, recovery *transaction) error {
+func (remote *remoteState) inspect(ctx context.Context, tx *transaction) error {
 	attrs, err := remote.object.Attrs(ctx)
-	if errors.Is(err, storage.ErrObjectNotExist) && remote.Prior == 0 {
-		remote.Attempt = "" // Never created, or already undone.
-		return nil
-	}
-	if err != nil {
+	missing := errors.Is(err, storage.ErrObjectNotExist) && remote.Prior == 0
+	if err != nil && !missing {
 		return fmt.Errorf("cannot determine whether state upload committed: %w", err)
 	}
-	if attrs.Generation <= 0 {
+	if !missing && attrs.Generation <= 0 {
 		return errors.New("cannot roll back state without a generation")
 	}
-	marker := attrs.Metadata[publicationKey]
-	if attrs.Generation == remote.Prior {
-		remote.Attempt = "" // The upload never took effect.
-		return nil
-	}
-	if recovery != nil && remote.Prior != 0 && marker == "undo-"+remote.Attempt {
-		remote.Attempt = "" // Recovery itself may have been interrupted.
-		return remote.confirm(ctx, attrs.Generation, recovery.Old.Remote)
-	}
-	if marker != remote.Attempt || (remote.Written != 0 && remote.Written != attrs.Generation) {
-		if recovery != nil {
-			return errors.New("remote state changed; refusing to undo another writer's generation")
+	if missing || (remote.Written == 0 && attrs.Generation == remote.Prior) {
+		// A timeout or cancellation can race an in-flight commit. Only a
+		// definitive rejection or an explicit later recovery can clear it.
+		if remote.uploadErr != nil {
+			var apiErr *googleapi.Error
+			if !errors.As(remote.uploadErr, &apiErr) || apiErr.Code < http.StatusBadRequest ||
+				apiErr.Code >= http.StatusInternalServerError || storage.ShouldRetry(remote.uploadErr) {
+				return errors.New("upload may still commit; inspect the journal after stopping writers")
+			}
 		}
-		// An unconfirmed upload which lost its precondition did not acquire
-		// ownership of the object that caused the failure.
 		remote.Attempt = ""
 		return nil
 	}
-	if recovery != nil && remote.Written == 0 {
-		if err := remote.confirm(ctx, attrs.Generation, recovery.Next.Remote); err != nil {
+	marker := attrs.Metadata[publicationKey]
+	if remote.Prior != 0 && marker == "undo-"+remote.Attempt && attrs.Generation != remote.Written {
+		if err := remote.confirm(ctx, attrs, tx.Old.Remote); err != nil {
 			return err
 		}
+		remote.Attempt = "" // Recovery itself may have been interrupted.
+		return nil
 	}
-	remote.Written = attrs.Generation
+	if marker != remote.Attempt || (remote.Written != 0 && remote.Written != attrs.Generation) {
+		if remote.uploadErr == nil {
+			return errors.New("remote state changed; refusing to undo another writer's generation")
+		}
+		// The unconfirmed upload did not acquire the unrelated object.
+		remote.Attempt = ""
+		return nil
+	}
+	if err := remote.confirm(ctx, attrs, tx.Next.Remote); err != nil {
+		return err
+	}
+	if remote.Written == 0 {
+		return remote.pinGeneration(tx, attrs.Generation)
+	}
 	return nil
+}
+
+// A failed conditional undo must not let a later recovery adopt a newer
+// copy with identical metadata and bytes. Pin the observed generation first.
+func (remote *remoteState) pinGeneration(tx *transaction, generation int64) error {
+	// A crash in save may leave a partial temporary file, or a complete one
+	// carrying a generation that never reached intent.json. The latter may
+	// veto an undo, but never authorizes one.
+	f, err := tx.openRegular(pendingFile)
+	if err == nil {
+		var pending intent
+		decodeErr := json.NewDecoder(f).Decode(&pending)
+		if err := f.Close(); err != nil {
+			return err
+		}
+		if decodeErr == nil {
+			if pending.ID != tx.ID || pending.Path != tx.Path || pending.Remote == nil ||
+				pending.Remote.Attempt != remote.Attempt || pending.Remote.Written != generation {
+				return errors.New("conflicting pending GCS publication record")
+			}
+		} else if !errors.Is(decodeErr, io.ErrUnexpectedEOF) && !errors.Is(decodeErr, io.EOF) {
+			return decodeErr
+		}
+		if err := tx.root.Remove(pendingFile); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	remote.Written, remote.uploadErr = generation, nil
+	return tx.save()
 }
 
 func (remote *remoteState) rollback(ctx context.Context, tx *transaction) error {
@@ -220,17 +302,30 @@ func (remote *remoteState) rollback(ctx context.Context, tx *transaction) error 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
 	if remote.Written == 0 {
-		if err := remote.inspect(ctx, nil); err != nil || remote.Attempt == "" {
+		if err := remote.inspect(ctx, tx); err != nil || remote.Attempt == "" {
 			return err
 		}
 	}
-	target := remote.object.If(storage.Conditions{GenerationMatch: remote.Written})
+	cond := storage.Conditions{GenerationMatch: remote.Written, MetagenerationMatch: 1}
+	var err error
 	if remote.Prior == 0 {
-		return target.Delete(ctx)
+		err = remote.object.If(cond).Delete(ctx)
+	} else {
+		if err := tx.verify(backup+stateName, tx.Old.Remote); err != nil {
+			return err
+		}
+		_, err = remote.writeObject(ctx, tx, cond, backup+stateName, tx.Old.Remote, "undo-"+remote.Attempt)
 	}
-	if err := tx.verify(backup+stateName, tx.Old.Remote); err != nil {
+	if err == nil {
+		return nil
+	}
+	// An SDK retry can return 404/412 after a successful conditional undo.
+	// Accept only verified absence or a matching restored generation.
+	if checkErr := remote.inspect(ctx, tx); checkErr != nil {
+		return errors.Join(err, checkErr)
+	}
+	if remote.Attempt != "" {
 		return err
 	}
-	_, err := writeObject(ctx, target, tx.root, backup+stateName, "undo-"+remote.Attempt)
-	return err
+	return nil
 }

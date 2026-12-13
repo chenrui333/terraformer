@@ -5,6 +5,7 @@
 package terraformoutput
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,6 +20,69 @@ import (
 	"sync"
 	"testing"
 )
+
+func readBucketUpload(t *testing.T, r *http.Request) (string, string) {
+	t.Helper()
+	_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil {
+		t.Error(err)
+		return "", ""
+	}
+	body := multipart.NewReader(r.Body, params["boundary"])
+	part, err := body.NextPart()
+	if err != nil {
+		t.Error(err)
+		return "", ""
+	}
+	var object struct{ Metadata map[string]string }
+	if err := json.NewDecoder(part).Decode(&object); err != nil {
+		t.Error(err)
+		return "", ""
+	}
+	part, err = body.NextPart()
+	if err != nil {
+		t.Error(err)
+		return "", ""
+	}
+	state, err := io.ReadAll(part)
+	if err != nil {
+		t.Error(err)
+	}
+	return object.Metadata[publicationKey], string(state)
+}
+
+func TestBucketPublicationUsesBackendKey(t *testing.T) {
+	t.Chdir(t.TempDir())
+	dir := t.TempDir()
+	key := strings.TrimLeft(dir, "/") + "/default.tfstate"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("name"); r.Method != http.MethodPost || got != key {
+			t.Errorf("unexpected GCS request %s %q, want POST %q", r.Method, got, key)
+		}
+		fmt.Fprint(w, `{"generation":"1"}`)
+	}))
+	defer server.Close()
+	t.Setenv("STORAGE_EMULATOR_HOST", server.URL)
+	bucket := &BucketState{Name: "example"}
+	g := testGeneration(dir+"/./", "after")
+	if err := Publish(t.Context(), []Generation{g}, bucket); err != nil {
+		t.Fatal(err)
+	}
+	if prefix := bucket.BackendConfig(g.Path)["prefix"]; prefix != strings.TrimLeft(dir, "/") {
+		t.Fatalf("backend prefix = %q", prefix)
+	}
+	// Distinct local directories can normalize to one GCS prefix.
+	absolute := t.TempDir()
+	relative := strings.TrimLeft(absolute, "/")
+	if filepath.IsAbs(relative) {
+		return // Drive-qualified paths don't alias a relative path here.
+	}
+	a := testGeneration(absolute, "a")
+	b := testGeneration(relative, "b")
+	if err := Publish(t.Context(), []Generation{a, b}, bucket); err == nil {
+		t.Fatal("published two generations to the same backend key")
+	}
+}
 
 func TestBucketPublicationGuardsAndRestoresState(t *testing.T) {
 	// Exercise the storage client's real HTTP request conditions. Reject the
@@ -36,14 +100,14 @@ func TestBucketPublicationGuardsAndRestoresState(t *testing.T) {
 				switch r.Method {
 				case http.MethodPost:
 					writes++
-					if r.URL.Query().Get("name") == b+"/default.tfstate" {
+					if r.URL.Query().Get("name") == strings.TrimLeft(b, "/")+"/default.tfstate" {
 						http.Error(w, "state changed", http.StatusPreconditionFailed)
 						return
 					}
 					w.Header().Set("Content-Type", "application/json")
 					fmt.Fprintf(w, `{"generation":"%d"}`, writes)
 				case http.MethodGet:
-					if strings.HasSuffix(r.URL.Path, b+"/default.tfstate") {
+					if strings.HasSuffix(r.URL.Path, strings.TrimLeft(b, "/")+"/default.tfstate") {
 						http.NotFound(w, r)
 						return
 					}
@@ -85,30 +149,22 @@ func TestBucketPublicationGuardsAndRestoresState(t *testing.T) {
 }
 
 func TestBucketPublicationReconcilesAmbiguousClose(t *testing.T) {
-	for _, tc := range []string{"committed", "another writer", "unknown"} {
+	for _, tc := range []string{"committed", "canceled", "another writer", "copied marker", "metadata edited", "unknown"} {
 		t.Run(tc, func(t *testing.T) {
 			dir := t.TempDir()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
 			var mu sync.Mutex
-			var upload struct{ Metadata map[string]string }
+			var marker, state string
 			var deleted, inspected bool
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				mu.Lock()
 				defer mu.Unlock()
 				switch r.Method {
 				case http.MethodPost:
-					_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-					if err != nil {
-						t.Error(err)
-						return
-					}
-					part, err := multipart.NewReader(r.Body, params["boundary"]).NextPart()
-					if err != nil {
-						t.Error(err)
-						return
-					}
-					if err := json.NewDecoder(part).Decode(&upload); err != nil {
-						t.Error(err)
-						return
+					marker, state = readBucketUpload(t, r)
+					if tc == "canceled" {
+						cancel()
 					}
 					// The body reached GCS, but the commit response is unreadable.
 					fmt.Fprint(w, "invalid response")
@@ -118,12 +174,23 @@ func TestBucketPublicationReconcilesAmbiguousClose(t *testing.T) {
 						http.Error(w, "cannot read metadata", http.StatusForbidden)
 						return
 					}
+					if r.Header.Get("x-goog-if-generation-match") == "47" {
+						w.Header().Set("X-Goog-Generation", "47")
+						if tc == "copied marker" {
+							fmt.Fprint(w, `{"version":4,"serial":89}`)
+							return
+						}
+						fmt.Fprint(w, state)
+						return
+					}
 					if tc == "another writer" {
-						upload.Metadata = nil
+						marker = "other"
 					}
-					if err := json.NewEncoder(w).Encode(map[string]any{"generation": "47", "metadata": upload.Metadata}); err != nil {
-						t.Error(err)
+					meta := 1
+					if tc == "metadata edited" {
+						meta = 2
 					}
+					fmt.Fprintf(w, `{"generation":"47","metageneration":"%d","metadata":{%q:%q}}`, meta, publicationKey, marker)
 				case http.MethodDelete:
 					deleted = true
 					if r.URL.Query().Get("ifGenerationMatch") != "47" {
@@ -137,16 +204,16 @@ func TestBucketPublicationReconcilesAmbiguousClose(t *testing.T) {
 			}))
 			defer server.Close()
 			t.Setenv("STORAGE_EMULATOR_HOST", server.URL)
-			if err := Publish(t.Context(), []Generation{testGeneration(dir, "after")}, &BucketState{Name: "example"}); err == nil {
+			if err := Publish(ctx, []Generation{testGeneration(dir, "after")}, &BucketState{Name: "example"}); err == nil {
 				t.Fatal("accepted unconfirmed upload")
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			if !inspected || deleted != (tc == "committed") {
+			if !inspected || deleted != (tc == "committed" || tc == "canceled") {
 				t.Fatalf("inspected=%v, deleted=%v", inspected, deleted)
 			}
 			assertAbsent(t, dir, "after.tf", stateName, manifestName)
-			if tc == "unknown" {
+			if tc == "unknown" || tc == "copied marker" || tc == "metadata edited" {
 				if _, err := os.Stat(filepath.Join(dir, staged, stateName)); err != nil {
 					t.Fatalf("lost recovery journal: %v", err)
 				}
@@ -193,10 +260,10 @@ func TestBucketPublicationRefusesModifiedRemoteState(t *testing.T) {
 
 func TestRecoverInterruptedBucketPublication(t *testing.T) {
 	const before = `{"version":4,"resources":[{"type":"test_item","name":"before"}]}`
-	for _, tc := range []string{"create", "replace", "lost response", "different generation", "different marker", "copied marker", "race"} {
+	for _, tc := range []string{"create", "replace", "lost response", "different generation", "different marker", "copied marker", "changed bytes", "changed metadata", "race"} {
 		t.Run(tc, func(t *testing.T) {
 			ambiguous := tc == "lost response" || tc == "different marker" || tc == "copied marker"
-			conflict := tc == "different generation" || tc == "different marker" || tc == "copied marker" || tc == "race"
+			conflict := tc != "create" && tc != "replace" && tc != "lost response"
 			a, b := t.TempDir(), t.TempDir()
 			bucket := &BucketState{Name: "gs://example"}
 			var mu sync.Mutex
@@ -210,7 +277,7 @@ func TestRecoverInterruptedBucketPublication(t *testing.T) {
 				case http.MethodGet:
 					if generation := r.Header.Get("x-goog-if-generation-match"); generation == "23" {
 						w.Header().Set("X-Goog-Generation", generation)
-						if tc == "copied marker" {
+						if tc == "copied marker" || tc == "changed bytes" {
 							fmt.Fprint(w, `{"version":4,"serial":89}`)
 							return
 						}
@@ -219,63 +286,48 @@ func TestRecoverInterruptedBucketPublication(t *testing.T) {
 					}
 					if attempt == "" {
 						w.Header().Set("X-Goog-Generation", "11")
+						w.Header().Set("X-Goog-Metageneration", "3")
 						fmt.Fprint(w, before)
 						return
 					}
-					generation, marker := "23", attempt
+					generation, metadata, marker := "23", "1", attempt
 					switch tc {
 					case "different generation":
 						generation = "24" // Another writer even if it copied our metadata.
 					case "different marker":
 						marker = "other"
+					case "changed metadata":
+						metadata = "2"
 					}
-					fmt.Fprintf(w, `{"generation":%q,"metadata":{%q:%q}}`, generation, publicationKey, marker)
+					fmt.Fprintf(w, `{"generation":%q,"metageneration":%q,"metadata":{%q:%q}}`, generation, metadata, publicationKey, marker)
 				case http.MethodPost:
-					if r.URL.Query().Get("name") != a+"/default.tfstate" {
+					key := strings.TrimLeft(a, "/") + "/default.tfstate"
+					if r.URL.Query().Get("name") != key {
 						t.Errorf("unexpected object: %s", r.URL)
 					}
-					_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-					if err != nil {
-						t.Error(err)
-						return
-					}
-					body := multipart.NewReader(r.Body, params["boundary"])
-					part, err := body.NextPart()
-					if err != nil {
-						t.Error(err)
-						return
-					}
-					var object struct{ Metadata map[string]string }
-					if err := json.NewDecoder(part).Decode(&object); err != nil {
-						t.Error(err)
-						return
-					}
-					part, err = body.NextPart()
-					if err != nil {
-						t.Error(err)
-						return
-					}
-					state, err := io.ReadAll(part)
-					if err != nil {
-						t.Error(err)
-						return
+					marker, state := readBucketUpload(t, r)
+					if match == "11" && r.URL.Query().Get("ifMetagenerationMatch") != "3" {
+						t.Error("replacement ignored changed metadata")
 					}
 					if match == "23" {
-						undone, restored = true, string(state)
+						if r.URL.Query().Get("ifMetagenerationMatch") != "1" {
+							t.Error("restore ignored changed metadata")
+						}
+						undone, restored = true, state
 						fmt.Fprint(w, `{"generation":"27"}`)
 						return
 					}
-					if tc == "replace" && string(state) == before {
+					if tc == "replace" && state == before {
 						fmt.Fprint(w, `{"generation":"11"}`)
 						return
 					}
-					attempt = object.Metadata[publicationKey]
+					attempt = marker
 					// Verify the durable identity at the wire boundary, before the
 					// client can know whether the upload will be acknowledged.
 					data, err := os.ReadFile(filepath.Join(a, intentFile))
 					var record intent
 					if err != nil || json.Unmarshal(data, &record) != nil || record.Remote == nil ||
-						record.Remote.Bucket != "example" || record.Remote.Key != a+"/default.tfstate" ||
+						record.Remote.Bucket != "example" || record.Remote.Key != key ||
 						record.Remote.Attempt == "" || record.Remote.Attempt != attempt ||
 						fmt.Sprint(record.Remote.Prior) != match {
 						t.Errorf("missing or incorrect durable upload intent: %v", err)
@@ -284,9 +336,9 @@ func TestRecoverInterruptedBucketPublication(t *testing.T) {
 						fmt.Fprint(w, "truncated response")
 						return
 					}
-					fmt.Fprint(w, `{"generation":"23"}`)
+					fmt.Fprint(w, `{"generation":"23","metageneration":"1"}`)
 				case http.MethodDelete:
-					if match != "23" {
+					if match != "23" || r.URL.Query().Get("ifMetagenerationMatch") != "1" {
 						t.Errorf("wrong generation precondition %q", match)
 					}
 					if tc == "race" {
@@ -347,6 +399,273 @@ func TestRecoverInterruptedBucketPublication(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBucketRecoveryPinsObservedGeneration(t *testing.T) {
+	for _, complete := range []bool{false, true} {
+		t.Run(fmt.Sprintf("completePending=%v", complete), func(t *testing.T) {
+			testBucketGenerationPin(t, complete)
+		})
+	}
+}
+
+func testBucketGenerationPin(t *testing.T, complete bool) {
+	dir := t.TempDir()
+	bucket := &BucketState{Name: "example"}
+	key := dir + "/default.tfstate" // Original spelling from a pre-normalization journal.
+	var mu sync.Mutex
+	generation, deletes := 37, 0
+	var marker, state string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Method == http.MethodPost {
+			marker, state = readBucketUpload(t, r)
+			fmt.Fprint(w, "lost acknowledgement")
+			return
+		}
+		if !strings.HasSuffix(r.URL.Path, "/"+key) {
+			t.Errorf("recovery changed the original key: %s", r.URL.Path)
+		}
+		switch r.Method {
+		case http.MethodGet:
+			if r.Header.Get("x-goog-if-generation-match") != "" {
+				w.Header().Set("X-Goog-Generation", fmt.Sprint(generation))
+				fmt.Fprint(w, state)
+				return
+			}
+			fmt.Fprintf(w, `{"generation":"%d","metadata":{%q:%q}}`, generation, publicationKey, marker)
+		case http.MethodDelete:
+			deletes++
+			// Another writer copies even the identical bytes and marker.
+			// The first undo loses its CAS, the next must not adopt the copy.
+			if generation == 37 {
+				generation = 42
+				http.Error(w, "generation changed", http.StatusPreconditionFailed)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("unexpected method %s", r.Method)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("STORAGE_EMULATOR_HOST", server.URL)
+	txs, closeWriter := interruptPublication(t, bucket, testGeneration(dir, "after"))
+	tx := txs[0]
+	if err := tx.Remote.upload(t.Context(), tx); err == nil {
+		t.Fatal("expected lost acknowledgement")
+	}
+	tx.Remote.Key = key
+	if err := tx.save(); err != nil {
+		t.Fatal(err)
+	}
+	pending := []byte(`{"batch":`)
+	wantDeletes := 1
+	if complete {
+		// The previous process learned the generation, synced the record
+		// and died just before renaming it over the old intent.
+		tx.Remote.Written = 31
+		var err error
+		pending, err = json.Marshal(tx.intent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantDeletes = 0
+	}
+	if err := os.WriteFile(filepath.Join(dir, pendingFile), pending, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	closeWriter()
+	for range 2 {
+		if err := Recover(t.Context(), []string{dir}, bucket); err == nil {
+			t.Fatal("adopted another writer's generation")
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if deletes != wantDeletes {
+		t.Fatalf("got %d conditional deletes, want %d", deletes, wantDeletes)
+	}
+	if _, err := os.Stat(filepath.Join(dir, intentFile)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBucketRecoveryReconcilesUndo(t *testing.T) {
+	for _, tc := range []string{"delete retried", "restore retried", "restore malformed", "restore not applied", "restore corrupted"} {
+		t.Run(tc, func(t *testing.T) {
+			dir := t.TempDir()
+			bucket := &BucketState{Name: "example"}
+			created := tc == "delete retried"
+			var mu sync.Mutex
+			var generation, attempts int
+			var marker, state string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				match := r.URL.Query().Get("ifGenerationMatch")
+				switch r.Method {
+				case http.MethodGet:
+					if generation == 0 {
+						http.NotFound(w, r)
+						return
+					}
+					if strings.HasPrefix(r.URL.Path, "/example/") {
+						w.Header().Set("X-Goog-Generation", fmt.Sprint(generation))
+						fmt.Fprint(w, state)
+						return
+					}
+					fmt.Fprintf(w, `{"generation":"%d","metadata":{%q:%q}}`, generation, publicationKey, marker)
+				case http.MethodPost:
+					m, body := readBucketUpload(t, r)
+					undo := strings.HasPrefix(m, "undo-")
+					if undo {
+						attempts++
+					}
+					if match != fmt.Sprint(generation) {
+						http.Error(w, "changed", http.StatusPreconditionFailed)
+						return
+					}
+					if undo && tc == "restore not applied" {
+						fmt.Fprint(w, `{}`) // No generation, no write.
+						return
+					}
+					generation++
+					marker, state = m, body
+					if !undo {
+						fmt.Fprintf(w, `{"generation":"%d"}`, generation)
+						return
+					}
+					switch tc {
+					case "restore retried":
+						http.Error(w, "response lost", http.StatusServiceUnavailable)
+					case "restore corrupted":
+						state = `{"version":4,"serial":99}`
+						fmt.Fprint(w, "truncated response")
+					default:
+						fmt.Fprint(w, "truncated response")
+					}
+				case http.MethodDelete:
+					attempts++
+					if generation == 0 {
+						http.NotFound(w, r)
+						return
+					}
+					if match != fmt.Sprint(generation) {
+						t.Errorf("wrong delete precondition %q", match)
+					}
+					generation = 0
+					http.Error(w, "response lost", http.StatusServiceUnavailable)
+				default:
+					t.Errorf("unexpected method %s", r.Method)
+				}
+			}))
+			defer server.Close()
+			t.Setenv("STORAGE_EMULATOR_HOST", server.URL)
+			if !created {
+				if err := Publish(t.Context(), []Generation{testGeneration(dir, "before")}, bucket); err != nil {
+					t.Fatal(err)
+				}
+			}
+			txs, closeWriter := interruptPublication(t, bucket, testGeneration(dir, "after"))
+			if err := txs[0].Remote.upload(t.Context(), txs[0]); err != nil {
+				t.Fatal(err)
+			}
+			closeWriter()
+			err := Recover(t.Context(), []string{dir}, bucket)
+			mu.Lock()
+			defer mu.Unlock()
+			if strings.HasSuffix(tc, "retried") && attempts != 2 {
+				t.Fatalf("expected conditional retry, got %d undo requests", attempts)
+			}
+			if tc == "restore not applied" || tc == "restore corrupted" {
+				if err == nil {
+					t.Fatal("accepted unverified restore")
+				}
+				for _, file := range []string{"after.tf", intentFile, backup + stateName} {
+					if _, err := os.Stat(filepath.Join(dir, file)); err != nil {
+						t.Error(err)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if created {
+				if generation != 0 {
+					t.Fatal("created object survived rollback")
+				}
+				assertAbsent(t, dir, manifestName)
+			} else if !strings.Contains(state, `"name":"before"`) || generation != 3 {
+				t.Fatal("did not restore original state exactly once")
+			}
+			assertAbsent(t, dir, journal, "after.tf")
+		})
+	}
+}
+
+func TestBucketPublicationRetryBudget(t *testing.T) {
+	dir := t.TempDir()
+	bucket := &BucketState{Name: "example"}
+	var mu sync.Mutex
+	var attempts int
+	var visible, deleted bool
+	var marker, state string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.Method {
+		case http.MethodPost:
+			attempts++
+			m, s := readBucketUpload(t, r)
+			if (marker != "" && marker != m) || r.URL.Query().Get("ifGenerationMatch") != "0" {
+				t.Error("retry lost conditional upload identity")
+			}
+			marker, state = m, s
+			if attempts > 3 {
+				t.Error("retried past the request budget")
+				fmt.Fprint(w, `{"generation":"54"}`)
+				return
+			}
+			http.Error(w, "upstream timeout", http.StatusGatewayTimeout)
+		case http.MethodGet:
+			if !visible {
+				http.NotFound(w, r)
+				return
+			}
+			if r.Header.Get("x-goog-if-generation-match") == "54" {
+				w.Header().Set("X-Goog-Generation", "54")
+				fmt.Fprint(w, state)
+				return
+			}
+			fmt.Fprintf(w, `{"generation":"54","metadata":{%q:%q}}`, publicationKey, marker)
+		case http.MethodDelete:
+			deleted = r.URL.Query().Get("ifGenerationMatch") == "54"
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("unexpected method %s", r.Method)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("STORAGE_EMULATOR_HOST", server.URL)
+	if err := Publish(t.Context(), []Generation{testGeneration(dir, "after")}, bucket); err == nil {
+		t.Fatal("accepted ambiguous upload")
+	}
+	// A timed-out request may still commit after the first inspection.
+	mu.Lock()
+	visible = true
+	mu.Unlock()
+	if err := Recover(t.Context(), []string{dir}, bucket); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if attempts != 3 || !deleted {
+		t.Fatalf("attempts=%d, deleted=%v", attempts, deleted)
+	}
+	assertAbsent(t, dir, journal, "after.tf", manifestName)
 }
 
 func TestBucketPublicationValidatesAllBeforeUpload(t *testing.T) {
