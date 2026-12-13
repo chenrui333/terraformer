@@ -22,11 +22,16 @@ func newCmdTencentCloudImporter(options ImportOptions) *cobra.Command {
 		Short: "Import current state to Terraform configuration from Tencent Cloud",
 		Long:  "Import current state to Terraform configuration from Tencent Cloud",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			originalPathPattern := options.PathPattern
-			for _, region := range options.Regions {
+			paths, err := scopePaths(options, "tencentcloud", options.Regions, func(region string) string {
+				return options.PathPattern + region + "/"
+			})
+			if err != nil {
+				return err
+			}
+			for i, region := range options.Regions {
 				provider := newTencentCloudProvider()
-				options.PathPattern = originalPathPattern
-				options.PathPattern += region + "/"
+				options := options
+				options.PathPattern = paths[i]
 				log.Println(provider.GetName() + " importing region " + region)
 				err := Import(provider, options, []string{region})
 				if err != nil {

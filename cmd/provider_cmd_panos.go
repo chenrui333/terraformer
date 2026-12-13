@@ -37,12 +37,17 @@ func newCmdPanosImporter(options ImportOptions) *cobra.Command {
 
 			options.Resources = panos_terraforming.FilterCallableResources(client, options.Resources)
 
-			originalPathPattern := options.PathPattern
-			for _, v := range vsys {
+			paths, err := scopePaths(options, "panos", vsys, func(v string) string {
+				return strings.ReplaceAll(options.PathPattern, "{provider}", "{provider}/"+v)
+			})
+			if err != nil {
+				return err
+			}
+			for i, v := range vsys {
 				provider := newPanosProvider()
 				log.Println(provider.GetName() + " importing VSYS " + v)
-				options.PathPattern = originalPathPattern
-				options.PathPattern = strings.ReplaceAll(options.PathPattern, "{provider}", "{provider}/"+v)
+				options := options
+				options.PathPattern = paths[i]
 
 				err := Import(provider, options, []string{v})
 				if err != nil {

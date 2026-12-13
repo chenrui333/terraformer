@@ -24,12 +24,16 @@ func newCmdYandexImporter(options ImportOptions) *cobra.Command {
 		Short: "Import current state to Terraform configuration from Yandex Cloud",
 		Long:  "Import current state to Terraform configuration from Yandex Cloud",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			originalPathPattern := options.PathPattern
-			// iterate over provided folder_ids
-			for _, folderID := range options.Projects {
+			paths, err := scopePaths(options, "yandex", options.Projects, func(folder string) string {
+				return strings.ReplaceAll(options.PathPattern, "{provider}/{service}", "{provider}/"+folder+"/{service}")
+			})
+			if err != nil {
+				return err
+			}
+			for i, folderID := range options.Projects {
 				provider := newYandexProvider()
-				options.PathPattern = originalPathPattern
-				options.PathPattern = strings.ReplaceAll(options.PathPattern, "{provider}/{service}", "{provider}/"+folderID+"/{service}")
+				options := options
+				options.PathPattern = paths[i]
 				log.Println(provider.GetName() + " importing folder id " + folderID)
 				err := Import(provider, options, []string{folderID})
 				if err != nil {
