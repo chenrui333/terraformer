@@ -3,8 +3,10 @@
 package terraformutils
 
 import (
+	"fmt"
 	"log"
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/zclconf/go-cty/cty"
@@ -118,6 +120,151 @@ func TestNestedReference(t *testing.T) {
 
 	if !reflect.DeepEqual(resources["type1"][0].Item, mapI("nested", mapI("type2_ref", "${data.terraform_remote_state.type2.outputs.type2_tfer--name-type2_id}"))) {
 		t.Errorf("failed to connect %v", resources)
+	}
+}
+
+func TestConnectServicesNestedListsAndOutputKeys(t *testing.T) {
+	const (
+		selfLink = "${data.terraform_remote_state.parents.outputs.network_tfer--name-network_self_link}"
+		id       = "${data.terraform_remote_state.parents.outputs.subnet_tfer--name-subnet_id}"
+		dotted   = "${data.terraform_remote_state.parents.outputs.network_tfer--name-network_meta.0.uid}"
+	)
+	item := map[string]interface{}{
+		"blocks": []interface{}{
+			mapI("refs", []interface{}{"net/url", "sub", "net/url", "net", 42}),
+			mapI("refs", []string{"sub", "unknown", "net/url"}),
+			mapI("other", "sub"),
+		},
+		"owner": "net/url",
+		"uid":   "é/42",
+	}
+	parents := []Resource{
+		prepare("net", "network", map[string]string{"self_link": "net/url", "meta.0.uid": "é/42"}, nil),
+		prepareNoAttrs("sub", "subnet"),
+	}
+	resources := map[string][]Resource{
+		"parents": parents,
+		"children": {
+			{Item: item},
+			{Item: mapI("owner", "sub")},
+		},
+	}
+	connections := map[string]map[string][]string{
+		"children": {"parents": {"blocks.refs", "id", "owner", "self_link", "uid", "meta.0.uid"}},
+	}
+	ConnectServices(resources, true, connections)
+	want := map[string]interface{}{
+		"blocks": []interface{}{
+			mapI("refs", []interface{}{selfLink, id, selfLink, "net", 42}),
+			mapI("refs", []string{id, "unknown", selfLink}),
+			mapI("other", "sub"),
+		},
+		"owner": selfLink,
+		"uid":   dotted,
+	}
+	if !reflect.DeepEqual(item, want) || resources["children"][1].Item["owner"] != id {
+		t.Fatalf("unexpected links: %v, %v", item, resources["children"][1].Item)
+	}
+}
+
+func TestConnectServicesReplacementOrder(t *testing.T) {
+	const (
+		first  = "${data.terraform_remote_state.local.outputs.first_tfer--name-first_id}"
+		last   = "${data.terraform_remote_state.local.outputs.last_tfer--name-last_id}"
+		second = "${data.terraform_remote_state.local.outputs.second_tfer--name-second_uid}"
+	)
+	rows := []Resource{
+		prepareNoAttrs("duplicate", "first"),
+		prepare("duplicate", "second", map[string]string{"uid": "duplicate"}, nil),
+		prepareNoAttrs(first, "last"),
+	}
+	rows[0].Item = map[string]interface{}{
+		"refs":    []string{"duplicate", first, "unmatched"},
+		"ordered": "duplicate",
+	}
+	ConnectServices(map[string][]Resource{"group": rows}, false, map[string]map[string][]string{
+		"group": {"group": {"refs", "id", "ordered", "uid", "ordered", "id"}},
+	})
+	// The first duplicate wins, then the later target consumes its generated link.
+	want := map[string]interface{}{"refs": []string{last, last, "unmatched"}, "ordered": second}
+	if !reflect.DeepEqual(rows[0].Item, want) {
+		t.Fatalf("got %v, want %v", rows[0].Item, want)
+	}
+}
+
+func TestConnectServicesCompetingServices(t *testing.T) {
+	item := mapI("ref", "shared")
+	ConnectServices(map[string][]Resource{
+		"children": {{Item: item}},
+		"z":        {prepareNoAttrs("shared", "z")},
+		"a":        {prepareNoAttrs("shared", "a")},
+	}, true, map[string]map[string][]string{
+		"children": {"z": {"ref", "id"}, "a": {"ref", "id"}},
+	})
+	if got := item["ref"]; got != "${data.terraform_remote_state.a.outputs.a_tfer--name-a_id}" {
+		t.Fatalf("competing services chose %v, want a", got)
+	}
+}
+
+func TestConnectServicesMissingAndTypedValues(t *testing.T) {
+	item := map[string]interface{}{
+		"nested": []interface{}{nil, map[string]interface{}{"ref": 42}},
+		"absent": "",
+		"odd":    "42",
+	}
+	parent := prepareNoAttrs("42", "parent")
+	ConnectServices(map[string][]Resource{
+		"children": {{Item: item}},
+		"parents":  {{}, {InstanceState: parent.InstanceState}, parent},
+		"invalid":  {parent},
+	}, true, map[string]map[string][]string{
+		"children": {"parents": {"nested.ref", "id", "absent", "missing"}, "invalid": {"odd", "id", "extra"}},
+	})
+	want := map[string]interface{}{
+		"nested": []interface{}{nil, mapI("ref", "${data.terraform_remote_state.parents.outputs.parent_tfer--name-parent_id}")},
+		"absent": "",
+		"odd":    "42",
+	}
+	if !reflect.DeepEqual(item, want) {
+		t.Fatalf("got %v, want %v", item, want)
+	}
+}
+
+func BenchmarkConnectServices(b *testing.B) {
+	for _, n := range []int{1, 100, 400} {
+		for _, path := range []string{"parent", "blocks.refs"} {
+			b.Run(fmt.Sprintf("%s/%dx%d", path, n, n), func(b *testing.B) {
+				children, parents := make([]Resource, n), make([]Resource, n)
+				refs := make([][]string, n)
+				for i := range children {
+					id := "id-" + strconv.Itoa(i)
+					parents[i] = NewSimpleResource(id, id, "demo_child", "demo", nil)
+					parents[i].InstanceState.Attributes["id"] = id
+					children[i] = NewSimpleResource(id, id, "demo_child", "demo", nil)
+					children[i].InstanceState.Attributes["id"] = id
+					if path == "parent" {
+						children[i].Item = mapI("parent", id)
+					} else {
+						refs[i] = []string{id, "unknown"}
+						children[i].Item = mapI("blocks", []interface{}{mapI("refs", refs[i])})
+					}
+				}
+				b.ReportAllocs()
+				for b.Loop() {
+					// Reset the source in the timed loop, as in the flat join baseline.
+					for i := range children {
+						child := &children[i]
+						if path == "parent" {
+							child.Item["parent"] = child.InstanceState.ID
+						} else {
+							refs[i][0] = child.InstanceState.ID
+						}
+					}
+					ConnectServices(map[string][]Resource{"children": children, "parents": parents}, true,
+						map[string]map[string][]string{"children": {"parents": {path, "id"}}})
+				}
+			})
+		}
 	}
 }
 

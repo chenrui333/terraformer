@@ -162,6 +162,23 @@ func TestNestedArrayWalkAndOverride(t *testing.T) {
 	}
 }
 
+func TestWalkAndOverrideTypedFields(t *testing.T) {
+	blocks := []interface{}{
+		map[string]string{"ref": "42"},
+		map[string][]string{"ref": {"42", "unmatched", "42"}},
+		map[string]int{"ref": 42},
+	}
+	WalkAndOverride("ref", "42", "link", blocks)
+	want := []interface{}{
+		map[string]string{"ref": "link"},
+		map[string][]string{"ref": {"link", "unmatched", "link"}},
+		map[string]int{"ref": 42},
+	}
+	if !reflect.DeepEqual(blocks, want) {
+		t.Fatalf("got %v, want %v", blocks, want)
+	}
+}
+
 func TestNestedMapWalkAndOverride(t *testing.T) {
 	structure := mapI("x", []interface{}{
 		mapI("y", mapI("z", "42")),
