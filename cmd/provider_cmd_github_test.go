@@ -7,9 +7,13 @@ package cmd
 import (
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/version"
 )
 
 func TestGitHubRejectsUnsafeScopesBeforeDiscovery(t *testing.T) {
@@ -35,6 +39,54 @@ func TestGitHubRejectsUnsafeScopesBeforeDiscovery(t *testing.T) {
 			err := cmd.Execute()
 			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "fixture-value") {
 				t.Fatalf("expected preflight error containing %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestGitHubReplayRequiresTrustedEndpoint(t *testing.T) {
+	t.Setenv("GITHUB_APP_ID", "123")
+	t.Setenv("GITHUB_APP_INSTALLATION_ID", "456")
+	t.Setenv("GITHUB_APP_PEM_FILE", "discovery-only")
+	t.Setenv("GITHUB_TOKEN", "")
+	const enterprise = "https://git.example.org/tenant"
+	for _, tc := range []struct {
+		name, saved, trusted, want string
+	}{
+		{"public", "", "", "https://api.github.com/"},
+		{"public HTTPS port", "https://github.com:443/", "", "https://api.github.com/"},
+		{"tenant HTTPS port", "https://acme.ghe.com:443", "https://api.acme.ghe.com", "https://api.acme.ghe.com/"},
+		{"enterprise port mismatch", "https://git.example.org:8443/tenant", enterprise, ""},
+		{"enterprise", enterprise, enterprise + "/api/v3/", enterprise + "/api/v3/"},
+		{"missing endpoint", enterprise, "", ""},
+		{"changed endpoint", "https://edited.invalid", enterprise, ""},
+		{"changed path", enterprise + "/other", enterprise, ""},
+		{"changed public", "", enterprise, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("GITHUB_BASE_URL", tc.trusted)
+			_, plan, _ := replayFixture(t)
+			plan.Provider, plan.Version = "github", version.Version
+			plan.Args = []string{"acme", "legacy-token", tc.saved}
+			row := replayResource("example", "example", "github_repository")
+			row.Provider = plan.Provider
+			plan.Options.Resources = []string{"repositories"}
+			plan.ImportedResource = map[string][]terraformutils.Resource{"repositories": {row}}
+			root := NewCmdRoot()
+			root.SetArgs([]string{"import", "plan", writeReplayPlan(t, *plan)})
+			err := root.Execute()
+			if tc.want == "" {
+				if err == nil || !strings.Contains(err.Error(), "GITHUB_BASE_URL") || strings.Contains(err.Error(), "legacy-token") {
+					t.Fatalf("expected redacted replay target error, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			config := string(savedFile(t, filepath.Join(plan.Options.PathOutput, "github", "repositories", "provider.tf")))
+			if !strings.Contains(config, tc.want) || strings.Contains(config, "discovery-only") || strings.Contains(config, "legacy-token") {
+				t.Error("generated GitHub provider lost the trusted endpoint or included credentials")
 			}
 		})
 	}

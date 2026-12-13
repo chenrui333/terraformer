@@ -4,6 +4,12 @@ package github
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -119,12 +125,133 @@ func TestGithubServiceCreateEnterpriseClientUsesNormalizedBaseURL(t *testing.T) 
 	}
 }
 
+func TestGithubHostedAPIEndpoints(t *testing.T) {
+	t.Setenv("GITHUB_APP_ID", "")
+	t.Setenv("GITHUB_APP_INSTALLATION_ID", "")
+	t.Setenv("GITHUB_APP_PEM_FILE", "")
+	for _, tc := range []struct{ base, want string }{
+		{"", githubDefaultURL},
+		{"https://api.github.com", githubDefaultURL},
+		{"https://github.com/", githubDefaultURL},
+		{"https://github.com:443/", githubDefaultURL},
+		{"https://API.GitHub.com:443", githubDefaultURL},
+		{"https://Acme.ghe.com:443", "https://api.acme.ghe.com/"},
+		{"https://api.acme.ghe.com:443/", "https://api.acme.ghe.com/"},
+		{"https://git.example.org:8443/prefix", "https://git.example.org:8443/prefix/api/v3/"},
+		{"https://acme.ghe.com", "https://api.acme.ghe.com/"},
+		{"https://api.acme.ghe.com/", "https://api.acme.ghe.com/"},
+		{"https://api.git.example.org", "https://api.git.example.org/api/v3/"},
+	} {
+		var p GithubProvider
+		if err := p.Init([]string{"test-org", "test-token", tc.base}); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.InitService("repositories", false); err != nil {
+			t.Fatal(err)
+		}
+		service := &GithubService{}
+		service.SetArgs(p.Service.GetArgs())
+		client, err := service.createClient()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if client.BaseURL() != tc.want || p.GetConfig().GetAttr("base_url").AsString() != tc.want {
+			t.Errorf("inconsistent discovery and refresh for %q", tc.base)
+		}
+	}
+}
+
+func TestGithubEnterpriseAppUsesDiscoveryEndpoint(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GITHUB_APP_ID", "123")
+	t.Setenv("GITHUB_APP_INSTALLATION_ID", "456")
+	t.Setenv("GITHUB_APP_PEM_FILE", string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})))
+	t.Setenv("GITHUB_TOKEN", "")
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.Path {
+		case "POST /tenant/api/v3/app/installations/456/access_tokens":
+			if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+				t.Error("expected app JWT for installation token exchange")
+			}
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"token":"installation-test","expires_at":"2099-01-01T00:00:00Z"}`))
+		case "GET /tenant/api/v3/orgs/test-org/repos":
+			if r.Header.Get("Authorization") != "token installation-test" {
+				t.Error("expected installation token for repository inventory")
+			}
+			_, _ = w.Write([]byte(`[{"name":"example"}]`))
+		default:
+			t.Errorf("unexpected GitHub request %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	// Never let a regression issue a real installation token request.
+	previous := http.DefaultTransport
+	defer func() { http.DefaultTransport = previous }()
+	transport := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr != server.Listener.Addr().String() {
+			return nil, errors.New("request outside enterprise fixture")
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}}
+	defer transport.CloseIdleConnections()
+	http.DefaultTransport = transport
+
+	var p GithubProvider
+	if err := p.Init([]string{"test-org", "", server.URL + "/tenant"}); err != nil {
+		t.Fatal(err)
+	}
+	config := p.GetConfig()
+	if !config.Type().HasAttribute("base_url") || config.GetAttr("base_url").AsString() != server.URL+"/tenant/api/v3/" {
+		t.Error("refresh does not use the discovery API endpoint")
+	}
+	if err := p.InitService("repositories", false); err != nil {
+		t.Fatal(err)
+	}
+	service := &GithubService{}
+	service.SetArgs(p.Service.GetArgs())
+	client, err := service.createClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	repos, _, err := client.Repositories.ListByOrg(t.Context(), "test-org", nil)
+	if err != nil || len(repos) != 1 || repos[0].GetName() != "example" {
+		t.Fatalf("enterprise inventory did not use the installation token: %v", err)
+	}
+}
+
 func TestGithubServiceCreateEnterpriseClientRejectsInvalidBaseURL(t *testing.T) {
 	tests := []struct {
 		name      string
 		baseURL   string
 		errorText string
 	}{
+		{
+			name:      "insecure endpoint",
+			baseURL:   "http://git.example.org/",
+			errorText: "must use HTTPS",
+		},
+		{
+			name:      "unsupported hosted port",
+			baseURL:   "https://api.acme.ghe.com:8443",
+			errorText: "port 443",
+		},
+		{
+			name:      "ambiguous hosted endpoint",
+			baseURL:   "https://api.org.team.ghe.com/",
+			errorText: "single tenant",
+		},
+		{
+			name:      "encoded path separator",
+			baseURL:   "https://git.example.org/org%2Ftenant",
+			errorText: "canonical API path",
+		},
 		{
 			name:      "missing scheme",
 			baseURL:   "github.example.com/api/v3",
