@@ -162,11 +162,17 @@ func validateOffline(t *testing.T, path string) {
 	if err != nil {
 		t.Skip("terraform CLI unavailable; skipping offline validation")
 	}
-	cmd := exec.Command(terraform, "validate", "-no-color")
-	cmd.Dir = path
-	cmd.Env = append(os.Environ(), "CHECKPOINT_DISABLE=1")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("terraform validate: %v\n%s", err, out)
+	tools := []string{terraform}
+	if os.Getenv("TERRAFORMER_TOFU_TEST") == "1" {
+		tools = append(tools, "tofu")
+	}
+	for _, tool := range tools {
+		cmd := exec.CommandContext(t.Context(), tool, "validate", "-no-color")
+		cmd.Dir = path
+		cmd.Env = append(os.Environ(), "CHECKPOINT_DISABLE=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s validate: %v\n%s", tool, err, out)
+		}
 	}
 }
 
