@@ -43,7 +43,7 @@ func TestBlockStorageVolumeDiscovery(t *testing.T) {
 			})
 			server.Start()
 			defer server.Close()
-			next := 3
+			var next int
 			provider := &gophercloud.ProviderClient{EndpointLocator: func(eo gophercloud.EndpointOpts) (string, error) {
 				if eo.Version != next || eo.Region != "RegionOne" {
 					t.Fatalf("unexpected endpoint lookup: %+v", eo)
@@ -54,19 +54,22 @@ func TestBlockStorageVolumeDiscovery(t *testing.T) {
 				}
 				return server.URL + "/", nil
 			}}
-			var g BlockStorageGenerator
-			if err := g.ParseFilters([]string{tc.want + "=second"}); err != nil {
-				t.Fatal(err)
-			}
-			if err := g.loadVolumes(provider, gophercloud.EndpointOpts{Region: "RegionOne"}); err != nil {
-				t.Fatal(err)
-			}
-			if len(g.Resources) != 2 || g.Resources[0].ResourceName != terraformutils.TfSanitize("disk") || g.Resources[1].ResourceName != terraformutils.TfSanitize("second") {
-				t.Fatalf("unexpected volume names: %+v", g.Resources)
-			}
-			g.InitialCleanup()
-			if len(g.Resources) != 1 || g.Resources[0].InstanceInfo.Type != tc.want || g.Resources[0].InstanceState.ID != "second" {
-				t.Fatalf("incorrect filtered volume: %+v", g.Resources)
+			for _, filter := range []string{tc.want + "=second", "blockstorage=second", "openstack_blockstorage=second"} {
+				next = 3
+				var g BlockStorageGenerator
+				if err := g.ParseFilters([]string{filter}); err != nil {
+					t.Fatal(err)
+				}
+				if err := g.loadVolumes(provider, gophercloud.EndpointOpts{Region: "RegionOne"}); err != nil {
+					t.Fatal(err)
+				}
+				if len(g.Resources) != 2 || g.Resources[0].ResourceName != terraformutils.TfSanitize("disk") || g.Resources[1].ResourceName != terraformutils.TfSanitize("second") {
+					t.Fatalf("unexpected volume names: %+v", g.Resources)
+				}
+				g.InitialCleanup()
+				if len(g.Resources) != 1 || g.Resources[0].InstanceInfo.Type != tc.want || g.Resources[0].InstanceState.ID != "second" {
+					t.Fatalf("%s: expected only the second volume, got %d resources", filter, len(g.Resources))
+				}
 			}
 		})
 	}

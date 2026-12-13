@@ -49,6 +49,9 @@ func (g *BlockStorageGenerator) loadVolumes(provider *gophercloud.ProviderClient
 		g.volumeType = api.resourceType
 		for i := range g.Filter {
 			resourceType := "openstack_" + strings.TrimPrefix(g.Filter[i].ServiceName, "openstack_")
+			if resourceType == "openstack_blockstorage" {
+				resourceType = g.volumeType
+			}
 			switch resourceType {
 			case volumeV1, volumeV2, volumeV3:
 				if resourceType != g.volumeType {
