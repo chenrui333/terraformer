@@ -46,7 +46,7 @@ func newCmdOktaImporter(options ImportOptions) *cobra.Command {
 		},
 	}
 	cmd.AddCommand(listCmd(newOktaProvider()))
-	baseProviderFlags(cmd.PersistentFlags(), &options, "user", "okta_user=user1:user2:user3")
+	baseProviderFlags(cmd.PersistentFlags(), &options, "okta_user", "user=id1:id2")
 	return cmd
 }
 
