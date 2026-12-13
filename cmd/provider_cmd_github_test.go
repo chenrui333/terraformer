@@ -12,6 +12,59 @@ import (
 	"testing"
 )
 
+func TestGitHubRejectsUnsafeScopesBeforeDiscovery(t *testing.T) {
+	// A missed preflight must still stop before starting a provider plugin.
+	t.Setenv("GITHUB_APP_ID", "not-a-number")
+	for _, tc := range []struct {
+		name string
+		plan bool
+		args []string
+		want string
+	}{
+		{"missing owner", false, nil, "--owner"},
+		{"invalid second owner", false, []string{"--owner=acme,../acme"}, "--owner"},
+		{"duplicate owner", false, []string{"--owner=acme,ACME"}, "duplicate"},
+		{"shared state", false, []string{"--owner=acme,other", "--path-pattern={output}/{service}"}, "collision"},
+		{"shared plan", true, []string{"--owner=acme,other", "--path-pattern={output}/{provider}/../{service}"}, "collision"},
+		{"token in plan", true, []string{"--owner=acme", "--token=fixture-value"}, "GITHUB_TOKEN"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := newCmdGithubImporter(ImportOptions{Plan: tc.plan})
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			cmd.SetArgs(append([]string{"--resources=teams"}, tc.args...))
+			err := cmd.Execute()
+			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "fixture-value") {
+				t.Fatalf("expected preflight error containing %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestGitHubOwnerDestinations(t *testing.T) {
+	for _, tc := range []struct {
+		pattern string
+		owners  []string
+		paths   []string
+	}{
+		{DefaultPathPattern, []string{"acme", "other"}, []string{"out/github/acme/teams/", "out/github/other/teams/"}},
+		{"{output}/{provider}", []string{"acme", "other"}, []string{"out/github/acme", "out/github/other"}},
+		{"{output}/{service}", []string{"acme"}, []string{"out/teams"}},
+	} {
+		options := ImportOptions{Resources: []string{"teams"}, PathOutput: "out", PathPattern: tc.pattern}
+		scopes, err := githubImportScopes(options, tc.owners)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var paths []string
+		for _, scope := range scopes {
+			paths = append(paths, Path(scope.PathPattern, "github", "teams", scope.PathOutput))
+		}
+		if !slices.Equal(paths, tc.paths) {
+			t.Errorf("destinations = %v, want %v", paths, tc.paths)
+		}
+	}
+}
+
 func TestGitHubOrganizationOwnership(t *testing.T) {
 	t.Setenv("GITHUB_APP_ID", "")
 	t.Setenv("GITHUB_APP_INSTALLATION_ID", "")

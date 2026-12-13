@@ -3,11 +3,22 @@
 Example:
 
 ```
- ./terraformer import github --owner=YOUR_ORGANIZATION --resources=repositories --token=YOUR_TOKEN // or GITHUB_TOKEN in env
- ./terraformer import github --owner=YOUR_ORGANIZATION --resources=repositories --filter=repository=id1:id2:id4 --token=YOUR_TOKEN // or GITHUB_TOKEN in env
+ ./terraformer import github --owner=YOUR_ORGANIZATION --resources=repositories
+ ./terraformer import github --owner=YOUR_ORGANIZATION --resources=repositories --filter=repository=id1:id2:id4
 
   ./terraformer import github --owner=YOUR_ORGANIZATION --resources=repositories --base-url=https://your-enterprise-github-url
 ```
+
+Set `GITHUB_TOKEN` in the environment or use GitHub App authentication.
+`plan github` rejects `--token` because command arguments are saved in
+`plan.json`. If you used that flag for a previous plan, rotate the token and
+securely remove the old plan and its copies before regenerating it.
+
+Specify at least one organization with `--owner`. For multiple owners, keep
+`{provider}` in `--path-pattern`: it expands to `github/<owner>`. Terraformer
+rejects duplicate owners and colliding destinations before discovery. When
+using a custom single-owner path without `{provider}`, use a different output
+directory for each organization.
 
 `--resources='*'` imports memberships, blocks and projects once, under
 `members/`, `organization_blocks/` and `organization_projects/` respectively.
