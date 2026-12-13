@@ -33,7 +33,6 @@ type KubernetesProvider struct { //nolint
 	verbose   string
 	catalogMu sync.Mutex
 	catalog   *serviceCatalog
-	shared    bool
 }
 
 type schemaWrapper interface {
@@ -63,9 +62,7 @@ func (p *KubernetesProvider) GetProviderData(_ ...string) map[string]interface{}
 
 func (p *KubernetesProvider) Init(args []string) error {
 	p.Service = nil
-	if !p.shared {
-		p.catalog = nil
-	}
+	p.catalog = nil
 	p.verbose = ""
 	if len(args) > 0 {
 		p.verbose = args[0]
@@ -86,10 +83,6 @@ func (p *KubernetesProvider) sessionCatalog() *serviceCatalog {
 		}}
 	}
 	return p.catalog
-}
-
-func (p *KubernetesProvider) NewServiceProvider() terraformutils.ProviderGenerator {
-	return &KubernetesProvider{catalog: p.sessionCatalog(), shared: true}
 }
 
 func (p *KubernetesProvider) loadCatalog() (*serviceCatalog, error) {
