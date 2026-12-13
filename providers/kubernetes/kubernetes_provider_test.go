@@ -33,7 +33,7 @@ func TestKubernetesProviderInitStoresVerboseArg(t *testing.T) {
 }
 
 func TestAddDefaultServiceAccountService(t *testing.T) {
-	resources := map[string]terraformutils.ServiceGenerator{}
+	resources := serviceFactories{}
 	clientset := fake.NewSimpleClientset()
 	listableResources := map[kubernetesResourceID]struct{}{
 		{version: "v1", kind: "ServiceAccount"}: {},
@@ -47,7 +47,7 @@ func TestAddDefaultServiceAccountService(t *testing.T) {
 	if !ok {
 		t.Fatalf("resources[%q] was not registered", defaultServiceAccountServiceName)
 	}
-	defaultServiceAccount, ok := service.(*DefaultServiceAccount)
+	defaultServiceAccount, ok := service(KubernetesService{}).(*DefaultServiceAccount)
 	if !ok {
 		t.Fatalf("service type = %T, want *DefaultServiceAccount", service)
 	}
@@ -57,7 +57,7 @@ func TestAddDefaultServiceAccountService(t *testing.T) {
 }
 
 func TestAddDefaultServiceAccountServiceRequiresProviderType(t *testing.T) {
-	resources := map[string]terraformutils.ServiceGenerator{}
+	resources := serviceFactories{}
 	clientset := fake.NewSimpleClientset()
 	listableResources := map[kubernetesResourceID]struct{}{
 		{version: "v1", kind: "ServiceAccount"}: {},
@@ -73,7 +73,7 @@ func TestAddDefaultServiceAccountServiceRequiresProviderType(t *testing.T) {
 }
 
 func TestAddDefaultServiceAccountServiceRequiresServiceAccountAPI(t *testing.T) {
-	resources := map[string]terraformutils.ServiceGenerator{}
+	resources := serviceFactories{}
 	clientset := fake.NewSimpleClientset()
 
 	addDefaultServiceAccountService(resources, clientset, map[kubernetesResourceID]struct{}{}, func(name string) bool {
@@ -86,7 +86,7 @@ func TestAddDefaultServiceAccountServiceRequiresServiceAccountAPI(t *testing.T) 
 }
 
 func TestAddNodeTaintService(t *testing.T) {
-	resources := map[string]terraformutils.ServiceGenerator{}
+	resources := serviceFactories{}
 	clientset := fake.NewSimpleClientset()
 	listableResources := map[kubernetesResourceID]struct{}{
 		{version: "v1", kind: "Node"}: {},
@@ -100,7 +100,7 @@ func TestAddNodeTaintService(t *testing.T) {
 	if !ok {
 		t.Fatalf("resources[%q] was not registered", nodeTaintServiceName)
 	}
-	nodeTaint, ok := service.(*NodeTaint)
+	nodeTaint, ok := service(KubernetesService{}).(*NodeTaint)
 	if !ok {
 		t.Fatalf("service type = %T, want *NodeTaint", service)
 	}
@@ -110,7 +110,7 @@ func TestAddNodeTaintService(t *testing.T) {
 }
 
 func TestAddNodeTaintServiceRequiresProviderType(t *testing.T) {
-	resources := map[string]terraformutils.ServiceGenerator{}
+	resources := serviceFactories{}
 	clientset := fake.NewSimpleClientset()
 	listableResources := map[kubernetesResourceID]struct{}{
 		{version: "v1", kind: "Node"}: {},
@@ -126,7 +126,7 @@ func TestAddNodeTaintServiceRequiresProviderType(t *testing.T) {
 }
 
 func TestAddNodeTaintServiceRequiresNodeAPI(t *testing.T) {
-	resources := map[string]terraformutils.ServiceGenerator{}
+	resources := serviceFactories{}
 	clientset := fake.NewSimpleClientset()
 
 	addNodeTaintService(resources, clientset, map[kubernetesResourceID]struct{}{}, func(name string) bool {
@@ -139,7 +139,7 @@ func TestAddNodeTaintServiceRequiresNodeAPI(t *testing.T) {
 }
 
 func TestAddConfigMapDataService(t *testing.T) {
-	resources := map[string]terraformutils.ServiceGenerator{}
+	resources := serviceFactories{}
 	clientset := fake.NewSimpleClientset()
 	listableResources := map[kubernetesResourceID]struct{}{
 		{version: "v1", kind: "ConfigMap"}: {},
@@ -153,7 +153,7 @@ func TestAddConfigMapDataService(t *testing.T) {
 	if !ok {
 		t.Fatalf("resources[%q] was not registered", configMapDataServiceName)
 	}
-	configMapData, ok := service.(*ConfigMapData)
+	configMapData, ok := service(KubernetesService{}).(*ConfigMapData)
 	if !ok {
 		t.Fatalf("service type = %T, want *ConfigMapData", service)
 	}
@@ -163,7 +163,7 @@ func TestAddConfigMapDataService(t *testing.T) {
 }
 
 func TestAddConfigMapDataServiceRequiresProviderType(t *testing.T) {
-	resources := map[string]terraformutils.ServiceGenerator{}
+	resources := serviceFactories{}
 	clientset := fake.NewSimpleClientset()
 	listableResources := map[kubernetesResourceID]struct{}{
 		{version: "v1", kind: "ConfigMap"}: {},
@@ -179,7 +179,7 @@ func TestAddConfigMapDataServiceRequiresProviderType(t *testing.T) {
 }
 
 func TestAddConfigMapDataServiceRequiresConfigMapAPI(t *testing.T) {
-	resources := map[string]terraformutils.ServiceGenerator{}
+	resources := serviceFactories{}
 	clientset := fake.NewSimpleClientset()
 
 	addConfigMapDataService(resources, clientset, map[kubernetesResourceID]struct{}{}, func(name string) bool {
@@ -192,7 +192,7 @@ func TestAddConfigMapDataServiceRequiresConfigMapAPI(t *testing.T) {
 }
 
 func TestAddSecretDataService(t *testing.T) {
-	resources := map[string]terraformutils.ServiceGenerator{}
+	resources := serviceFactories{}
 	clientset := fake.NewSimpleClientset()
 	listableResources := map[kubernetesResourceID]struct{}{
 		{version: "v1", kind: "Secret"}: {},
@@ -206,7 +206,7 @@ func TestAddSecretDataService(t *testing.T) {
 	if !ok {
 		t.Fatalf("resources[%q] was not registered", secretDataServiceName)
 	}
-	secretData, ok := service.(*SecretData)
+	secretData, ok := service(KubernetesService{}).(*SecretData)
 	if !ok {
 		t.Fatalf("service type = %T, want *SecretData", service)
 	}
@@ -216,7 +216,7 @@ func TestAddSecretDataService(t *testing.T) {
 }
 
 func TestAddSecretDataServiceRequiresProviderType(t *testing.T) {
-	resources := map[string]terraformutils.ServiceGenerator{}
+	resources := serviceFactories{}
 	clientset := fake.NewSimpleClientset()
 	listableResources := map[kubernetesResourceID]struct{}{
 		{version: "v1", kind: "Secret"}: {},
@@ -232,7 +232,7 @@ func TestAddSecretDataServiceRequiresProviderType(t *testing.T) {
 }
 
 func TestAddSecretDataServiceRequiresSecretAPI(t *testing.T) {
-	resources := map[string]terraformutils.ServiceGenerator{}
+	resources := serviceFactories{}
 	clientset := fake.NewSimpleClientset()
 
 	addSecretDataService(resources, clientset, map[kubernetesResourceID]struct{}{}, func(name string) bool {
@@ -245,7 +245,7 @@ func TestAddSecretDataServiceRequiresSecretAPI(t *testing.T) {
 }
 
 func TestAddKubernetesResourceServiceDisambiguatesManifestPluralCollisions(t *testing.T) {
-	resources := map[string]terraformutils.ServiceGenerator{}
+	resources := serviceFactories{}
 	resource := metav1.APIResource{
 		Name:       "widgets",
 		Kind:       "Widget",
@@ -263,7 +263,7 @@ func TestAddKubernetesResourceServiceDisambiguatesManifestPluralCollisions(t *te
 		if !ok {
 			t.Fatalf("resources[%q] was not registered", key)
 		}
-		kind := service.(*Kind)
+		kind := service(KubernetesService{}).(*Kind)
 		if kind.ResourceName != "widgets" {
 			t.Fatalf("ResourceName = %q, want %q", kind.ResourceName, "widgets")
 		}
@@ -274,7 +274,7 @@ func TestAddKubernetesResourceServiceDisambiguatesManifestPluralCollisions(t *te
 }
 
 func TestAddKubernetesResourceServiceKeepsNativePluralKey(t *testing.T) {
-	resources := map[string]terraformutils.ServiceGenerator{}
+	resources := serviceFactories{}
 	resource := metav1.APIResource{
 		Name: "services",
 		Kind: "Service",

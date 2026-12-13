@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"sync"
 	"time"
 
 	restclient "k8s.io/client-go/rest"
@@ -17,31 +19,53 @@ import (
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
 	"github.com/zclconf/go-cty/cty"
 
-	"github.com/pkg/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/util/sets"
-	"k8s.io/client-go/discovery"
 	k8sclient "k8s.io/client-go/kubernetes"
 	_ "k8s.io/client-go/plugin/pkg/client/auth/gcp" // GKE support
 )
 
 type KubernetesProvider struct { //nolint
 	terraformutils.Provider
-	verbose string
+	verbose   string
+	catalogMu sync.Mutex
+	catalog   *serviceCatalog
+	shared    bool
 }
 
-func (p KubernetesProvider) GetResourceConnections() map[string]map[string][]string {
+type schemaWrapper interface {
+	GetSchema() *providerproto.GetProviderSchemaResponse
+	Kill()
+}
+
+type serviceCatalog struct {
+	once        sync.Once
+	openWrapper func(bool) (schemaWrapper, error)
+	clients     *clusterClients
+	services    serviceFactories
+	err         error
+}
+
+// Only constructors and cluster clients are shared. Each selection starts
+// with its own empty filters, arguments and resource slice.
+type serviceFactories map[string]func(KubernetesService) terraformutils.ServiceGenerator
+
+func (p *KubernetesProvider) GetResourceConnections() map[string]map[string][]string {
 	return map[string]map[string][]string{}
 }
 
-func (p KubernetesProvider) GetProviderData(_ ...string) map[string]interface{} {
+func (p *KubernetesProvider) GetProviderData(_ ...string) map[string]interface{} {
 	return map[string]interface{}{}
 }
 
 func (p *KubernetesProvider) Init(args []string) error {
+	p.Service = nil
+	if !p.shared {
+		p.catalog = nil
+	}
 	p.verbose = ""
 	if len(args) > 0 {
 		p.verbose = args[0]
@@ -53,44 +77,98 @@ func (p *KubernetesProvider) GetName() string {
 	return "kubernetes"
 }
 
-func (p *KubernetesProvider) InitService(serviceName string, verbose bool) error {
-	if !terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
-		return errors.New("kubernetes: " + serviceName + " not supported resource")
+func (p *KubernetesProvider) sessionCatalog() *serviceCatalog {
+	p.catalogMu.Lock()
+	defer p.catalogMu.Unlock()
+	if p.catalog == nil {
+		p.catalog = &serviceCatalog{openWrapper: func(verbose bool) (schemaWrapper, error) {
+			return providerwrapper.NewProviderWrapper("kubernetes", cty.Value{}, verbose)
+		}}
 	}
+	return p.catalog
+}
+
+func (p *KubernetesProvider) NewServiceProvider() terraformutils.ProviderGenerator {
+	return &KubernetesProvider{catalog: p.sessionCatalog(), shared: true}
+}
+
+func (p *KubernetesProvider) loadCatalog() (*serviceCatalog, error) {
+	catalog := p.sessionCatalog()
+	catalog.once.Do(func() {
+		catalog.err = catalog.discover(p.verbose == "true")
+	})
+	return catalog, catalog.err
+}
+
+func (p *KubernetesProvider) InitService(serviceName string, verbose bool) error {
+	p.Service = nil
+	catalog, err := p.loadCatalog()
+	if err != nil {
+		return err
+	}
+	create, ok := catalog.services[serviceName]
+	if !ok {
+		return fmt.Errorf("kubernetes: %s not supported resource", serviceName)
+	}
+	p.Service = create(KubernetesService{clients: catalog.clients})
+	terraformutils.ConfigureService(p.Service, serviceName, verbose, p.GetName())
 	return nil
 }
 
-// GetSupportService return map of supported resource for Kubernetes
+// SupportedServiceNames lets list and wildcard imports propagate discovery
+// errors without constructing a generator for every advertised API.
+func (p *KubernetesProvider) SupportedServiceNames() ([]string, error) {
+	catalog, err := p.loadCatalog()
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(catalog.services))
+	for name := range catalog.services {
+		names = append(names, name)
+	}
+	return names, nil
+}
+
 func (p *KubernetesProvider) GetSupportedService() map[string]terraformutils.ServiceGenerator {
-	resources := make(map[string]terraformutils.ServiceGenerator)
+	catalog, err := p.loadCatalog()
+	if err != nil {
+		log.Printf("kubernetes: %v", err)
+		return map[string]terraformutils.ServiceGenerator{}
+	}
+	services := make(map[string]terraformutils.ServiceGenerator, len(catalog.services))
+	for name, create := range catalog.services {
+		services[name] = create(KubernetesService{clients: catalog.clients})
+	}
+	return services
+}
 
-	config, _, err := initClientAndConfig()
+func (c *serviceCatalog) discover(verbose bool) error {
+	clients, err := newClusterClients()
 	if err != nil {
-		return resources
+		return fmt.Errorf("kubernetes client setup: %w", err)
 	}
-
-	dc, err := discovery.NewDiscoveryClientForConfig(config)
+	lists, err := clients.preferred()
 	if err != nil {
-		log.Println(err)
-		return resources
+		return fmt.Errorf("kubernetes API discovery: %w", err)
 	}
-
-	lists, err := kubernetesPreferredResources(dc)
-	if err != nil {
-		log.Println(err)
-		return resources
+	provider, err := c.openWrapper(verbose)
+	// NewProviderWrapper can return a partially initialized plugin on error.
+	if provider != nil {
+		defer provider.Kill()
 	}
-	clientset, err := k8sclient.NewForConfig(config)
 	if err != nil {
-		log.Println(err)
-		return resources
-	}
-	provider, err := providerwrapper.NewProviderWrapper("kubernetes", cty.Value{}, p.verbose == "true")
-	if err != nil {
-		log.Println(err)
-		return resources
+		return fmt.Errorf("kubernetes provider startup: %w", err)
 	}
 	resp := provider.GetSchema()
+	if err := resp.Diagnostics.Err(); err != nil {
+		return fmt.Errorf("kubernetes provider schema: %w", err)
+	}
+	hasResourceType := func(name string) bool {
+		_, exists := resp.ResourceTypes[name]
+		return exists
+	}
+	clientset := clients.typed
+	resources := serviceFactories{}
 	listableResources := map[kubernetesResourceID]struct{}{}
 	envResources := map[kubernetesResourceID]struct{}{}
 	for _, list := range lists {
@@ -100,16 +178,11 @@ func (p *KubernetesProvider) GetSupportedService() map[string]terraformutils.Ser
 
 		gv, err := schema.ParseGroupVersion(list.GroupVersion)
 		if err != nil {
-			continue
+			return fmt.Errorf("kubernetes API discovery: %w", err)
 		}
 
 		for _, resource := range list.APIResources {
-			if len(resource.Verbs) == 0 {
-				continue
-			}
-
-			// filter to resources that support list
-			if len(resource.Verbs) > 0 && !sets.NewString(resource.Verbs...).Has("list") {
+			if !slices.Contains(resource.Verbs, "list") {
 				continue
 			}
 			listableResources[kubernetesResourceID{group: gv.Group, version: gv.Version, kind: resource.Kind}] = struct{}{}
@@ -117,13 +190,9 @@ func (p *KubernetesProvider) GetSupportedService() map[string]terraformutils.Ser
 				envResources[kubernetesResourceID{group: gv.Group, version: gv.Version, kind: resource.Kind}] = struct{}{}
 			}
 
-			hasResourceType := func(name string) bool {
-				_, exists := resp.ResourceTypes[name]
-				return exists
-			}
 			terraformResourceName, useDynamicClient, ok := selectImportResourceName(clientset, gv.Group, gv.Version, resource, hasResourceType)
 			if !ok {
-				if p.verbose == "true" {
+				if verbose {
 					if reason := importSkipPolicyReason(clientset, gv.Group, gv.Version, resource, hasResourceType); reason != "" {
 						log.Printf("kubernetes: skipping %s (%s): %s", kubernetesResourceLogName(gv.Group, gv.Version, resource.Name), resource.Kind, reason)
 					}
@@ -134,49 +203,36 @@ func (p *KubernetesProvider) GetSupportedService() map[string]terraformutils.Ser
 			addKubernetesResourceService(resources, gv.Group, gv.Version, resource, terraformResourceName, useDynamicClient)
 		}
 	}
-	addDefaultServiceAccountService(resources, clientset, listableResources, func(name string) bool {
-		_, exists := resp.ResourceTypes[name]
-		return exists
-	})
-	addNodeTaintService(resources, clientset, listableResources, func(name string) bool {
-		_, exists := resp.ResourceTypes[name]
-		return exists
-	})
-	addConfigMapDataService(resources, clientset, listableResources, func(name string) bool {
-		_, exists := resp.ResourceTypes[name]
-		return exists
-	})
-	addSecretDataService(resources, clientset, listableResources, func(name string) bool {
-		_, exists := resp.ResourceTypes[name]
-		return exists
-	})
-	addEnvService(resources, envResources, func(name string) bool {
-		_, exists := resp.ResourceTypes[name]
-		return exists
-	})
-	addMetadataPatchServices(resources, func(name string) bool {
-		_, exists := resp.ResourceTypes[name]
-		return exists
-	})
-	return resources
+	addDefaultServiceAccountService(resources, clientset, listableResources, hasResourceType)
+	addNodeTaintService(resources, clientset, listableResources, hasResourceType)
+	addConfigMapDataService(resources, clientset, listableResources, hasResourceType)
+	addSecretDataService(resources, clientset, listableResources, hasResourceType)
+	addEnvService(resources, envResources, hasResourceType)
+	addMetadataPatchServices(resources, hasResourceType)
+	c.clients, c.services = clients, resources
+	return nil
 }
 
 func addKubernetesResourceService(
-	resources map[string]terraformutils.ServiceGenerator,
+	resources serviceFactories,
 	group string,
 	version string,
 	resource metav1.APIResource,
 	terraformResourceName string,
 	useDynamicClient bool,
 ) {
-	resources[kubernetesResourceServiceKey(group, version, resource.Name, terraformResourceName)] = &Kind{
-		Group:            group,
-		Version:          version,
-		Name:             resource.Kind,
-		ResourceName:     resource.Name,
-		Namespaced:       resource.Namespaced,
-		TerraformType:    terraformResourceName,
-		UseDynamicClient: useDynamicClient,
+	key := kubernetesResourceServiceKey(group, version, resource.Name, terraformResourceName)
+	resources[key] = func(service KubernetesService) terraformutils.ServiceGenerator {
+		return &Kind{
+			KubernetesService: service,
+			Group:             group,
+			Version:           version,
+			Name:              resource.Kind,
+			ResourceName:      resource.Name,
+			Namespaced:        resource.Namespaced,
+			TerraformType:     terraformResourceName,
+			UseDynamicClient:  useDynamicClient,
+		}
 	}
 }
 
@@ -191,7 +247,7 @@ func kubernetesResourceServiceKey(group, version, resourceName, terraformResourc
 }
 
 func addDefaultServiceAccountService(
-	resources map[string]terraformutils.ServiceGenerator,
+	resources serviceFactories,
 	clientset k8sclient.Interface,
 	listableResources map[kubernetesResourceID]struct{},
 	hasResourceType func(string) bool,
@@ -208,13 +264,13 @@ func addDefaultServiceAccountService(
 		return
 	}
 
-	resources[defaultServiceAccountServiceName] = &DefaultServiceAccount{
-		TerraformType: terraformResourceName,
+	resources[defaultServiceAccountServiceName] = func(service KubernetesService) terraformutils.ServiceGenerator {
+		return &DefaultServiceAccount{KubernetesService: service, TerraformType: terraformResourceName}
 	}
 }
 
 func addNodeTaintService(
-	resources map[string]terraformutils.ServiceGenerator,
+	resources serviceFactories,
 	clientset k8sclient.Interface,
 	listableResources map[kubernetesResourceID]struct{},
 	hasResourceType func(string) bool,
@@ -229,13 +285,13 @@ func addNodeTaintService(
 		return
 	}
 
-	resources[nodeTaintServiceName] = &NodeTaint{
-		TerraformType: nodeTaintTerraformType,
+	resources[nodeTaintServiceName] = func(service KubernetesService) terraformutils.ServiceGenerator {
+		return &NodeTaint{KubernetesService: service, TerraformType: nodeTaintTerraformType}
 	}
 }
 
 func addConfigMapDataService(
-	resources map[string]terraformutils.ServiceGenerator,
+	resources serviceFactories,
 	clientset k8sclient.Interface,
 	listableResources map[kubernetesResourceID]struct{},
 	hasResourceType func(string) bool,
@@ -250,13 +306,13 @@ func addConfigMapDataService(
 		return
 	}
 
-	resources[configMapDataServiceName] = &ConfigMapData{
-		TerraformType: configMapDataTerraformType,
+	resources[configMapDataServiceName] = func(service KubernetesService) terraformutils.ServiceGenerator {
+		return &ConfigMapData{KubernetesService: service, TerraformType: configMapDataTerraformType}
 	}
 }
 
 func addSecretDataService(
-	resources map[string]terraformutils.ServiceGenerator,
+	resources serviceFactories,
 	clientset k8sclient.Interface,
 	listableResources map[kubernetesResourceID]struct{},
 	hasResourceType func(string) bool,
@@ -271,13 +327,13 @@ func addSecretDataService(
 		return
 	}
 
-	resources[secretDataServiceName] = &SecretData{
-		TerraformType: secretDataTerraformType,
+	resources[secretDataServiceName] = func(service KubernetesService) terraformutils.ServiceGenerator {
+		return &SecretData{KubernetesService: service, TerraformType: secretDataTerraformType}
 	}
 }
 
 func addEnvService(
-	resources map[string]terraformutils.ServiceGenerator,
+	resources serviceFactories,
 	envResources map[kubernetesResourceID]struct{},
 	hasResourceType func(string) bool,
 ) {
@@ -286,8 +342,8 @@ func addEnvService(
 	}
 	for resourceID := range envResources {
 		if envSupportsKind(resourceID.kind) {
-			resources[envServiceName] = &Env{
-				TerraformType: envTerraformType,
+			resources[envServiceName] = func(service KubernetesService) terraformutils.ServiceGenerator {
+				return &Env{KubernetesService: service, TerraformType: envTerraformType}
 			}
 			return
 		}
@@ -295,26 +351,32 @@ func addEnvService(
 }
 
 func addMetadataPatchServices(
-	resources map[string]terraformutils.ServiceGenerator,
+	resources serviceFactories,
 	hasResourceType func(string) bool,
 ) {
 	if hasResourceType(labelsTerraformType) {
-		resources[labelsServiceName] = &MetadataPatch{
-			TerraformType:     labelsTerraformType,
-			AttributeName:     "labels",
-			AllowEmptyPattern: labelsAllowEmptyPattern,
+		resources[labelsServiceName] = func(service KubernetesService) terraformutils.ServiceGenerator {
+			return &MetadataPatch{
+				KubernetesService: service,
+				TerraformType:     labelsTerraformType,
+				AttributeName:     "labels",
+				AllowEmptyPattern: labelsAllowEmptyPattern,
+			}
 		}
 	}
 	if hasResourceType(annotationsTerraformType) {
-		resources[annotationsServiceName] = &MetadataPatch{
-			TerraformType:     annotationsTerraformType,
-			AttributeName:     "annotations",
-			AllowEmptyPattern: annotationsAllowEmptyPattern,
+		resources[annotationsServiceName] = func(service KubernetesService) terraformutils.ServiceGenerator {
+			return &MetadataPatch{
+				KubernetesService: service,
+				TerraformType:     annotationsTerraformType,
+				AttributeName:     "annotations",
+				AllowEmptyPattern: annotationsAllowEmptyPattern,
+			}
 		}
 	}
 }
 
-func (p KubernetesProvider) PostProcessImportResources(resourcesByService map[string][]terraformutils.Resource) map[string][]terraformutils.Resource {
+func (p *KubernetesProvider) PostProcessImportResources(resourcesByService map[string][]terraformutils.Resource) map[string][]terraformutils.Resource {
 	resourcesByService = removeDefaultServiceAccountDuplicates(resourcesByService)
 	resourcesByService = removeConfigMapDataDuplicates(resourcesByService)
 	resourcesByService = removeSecretDataDuplicates(resourcesByService)

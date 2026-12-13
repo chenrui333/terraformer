@@ -117,7 +117,10 @@ func TestProviderServices(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			prov := &testProvider{name: "test", services: tc.services}
-			got := providerServices(prov)
+			got, err := providerServices(prov)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if len(got) != len(tc.want) {
 				t.Fatalf("providerServices() len = %d, want %d", len(got), len(tc.want))
 			}
@@ -258,6 +261,31 @@ func TestBaseProviderFlags(t *testing.T) {
 				t.Errorf("flag %q default = %q, want %q", wf.name, f.DefValue, wf.defValue)
 			}
 		})
+	}
+}
+
+type failingCatalogProvider struct {
+	providerFilterValidationTestProvider
+	err error
+}
+
+func (p *failingCatalogProvider) SupportedServiceNames() ([]string, error) {
+	return nil, p.err
+}
+
+func TestDiscoveryFailureIsNotAnEmptyCatalog(t *testing.T) {
+	provider := &failingCatalogProvider{err: errors.New("discovery unavailable")}
+	cmd := listCmd(provider)
+	cmd.SetArgs([]string{})
+	if err := cmd.Execute(); !errors.Is(err, provider.err) {
+		t.Fatalf("list error = %v, want discovery error", err)
+	}
+	options := ImportOptions{Resources: []string{"*"}}
+	if _, _, err := initOptionsAndWrapper(provider, options, nil); !errors.Is(err, provider.err) {
+		t.Fatalf("wildcard import error = %v, want discovery error", err)
+	}
+	if err := validateImportFilters(provider, nil, options.Resources, nil); !errors.Is(err, provider.err) || provider.validated {
+		t.Fatalf("filter validation error = %v, validated = %t, want discovery error before validation", err, provider.validated)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 )
 
@@ -23,37 +24,27 @@ type DefaultServiceAccount struct {
 }
 
 func (d *DefaultServiceAccount) InitResources() error {
-	config, _, err := initClientAndConfig()
+	clients, err := d.cluster()
 	if err != nil {
 		return err
 	}
-
-	clientset, err := kubernetes.NewForConfig(config)
-	if err != nil {
-		return err
-	}
-
-	return d.initResources(clientset)
+	return d.initResources(clients.typed)
 }
 
 func (d *DefaultServiceAccount) initResources(clientset kubernetes.Interface) error {
-	accounts, err := clientset.CoreV1().ServiceAccounts(metav1.NamespaceAll).List(context.Background(), metav1.ListOptions{})
-	if err != nil {
-		return err
-	}
-
 	terraformType := d.TerraformType
 	if terraformType == "" {
 		terraformType = extractTfResourceName(defaultServiceAccountKind)
 	}
 
-	for i := range accounts.Items {
-		account := accounts.Items[i]
-		if account.Name != defaultServiceAccountName || len(account.OwnerReferences) > 0 {
-			continue
+	list := clientset.CoreV1().ServiceAccounts(metav1.NamespaceAll).List
+	return listItems(context.Background(), &d.KubernetesService, list, func(obj runtime.Object) {
+		account := obj.(metav1.Object)
+		if account.GetName() != defaultServiceAccountName || len(account.GetOwnerReferences()) > 0 {
+			return
 		}
 
-		name := account.Namespace + "/" + account.Name
+		name := account.GetNamespace() + "/" + account.GetName()
 		d.Resources = append(d.Resources, terraformutils.NewSimpleResource(
 			name,
 			name,
@@ -61,6 +52,5 @@ func (d *DefaultServiceAccount) initResources(clientset kubernetes.Interface) er
 			"kubernetes",
 			[]string{},
 		))
-	}
-	return nil
+	})
 }

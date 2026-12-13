@@ -11,6 +11,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 )
 
@@ -27,37 +28,27 @@ type ConfigMapData struct {
 }
 
 func (c *ConfigMapData) InitResources() error {
-	config, _, err := initClientAndConfig()
+	clients, err := c.cluster()
 	if err != nil {
 		return err
 	}
-
-	clientset, err := kubernetes.NewForConfig(config)
-	if err != nil {
-		return err
-	}
-
-	return c.initResources(clientset)
+	return c.initResources(clients.typed)
 }
 
 func (c *ConfigMapData) initResources(clientset kubernetes.Interface) error {
 	ctx, cancel := context.WithTimeout(context.Background(), configMapDataListTimeout)
 	defer cancel()
 
-	configMaps, err := clientset.CoreV1().ConfigMaps(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return err
-	}
-
 	terraformType := c.TerraformType
 	if terraformType == "" {
 		terraformType = configMapDataTerraformType
 	}
 
-	for i := range configMaps.Items {
-		configMap := configMaps.Items[i]
+	list := clientset.CoreV1().ConfigMaps(metav1.NamespaceAll).List
+	return listItems(ctx, &c.KubernetesService, list, func(obj runtime.Object) {
+		configMap := obj.(*corev1.ConfigMap)
 		if len(configMap.Data) == 0 || len(configMap.OwnerReferences) > 0 {
-			continue
+			return
 		}
 
 		name := configMap.Namespace + "/" + configMap.Name
@@ -66,12 +57,11 @@ func (c *ConfigMapData) initResources(clientset kubernetes.Interface) error {
 			name,
 			terraformType,
 			"kubernetes",
-			configMapDataAttributes(configMap),
+			configMapDataAttributes(*configMap),
 			[]string{configMapDataAllowEmptyPattern},
 			map[string]interface{}{},
 		))
-	}
-	return nil
+	})
 }
 
 func configMapDataAttributes(configMap corev1.ConfigMap) map[string]string {

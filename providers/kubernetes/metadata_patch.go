@@ -14,6 +14,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
@@ -39,32 +40,21 @@ type MetadataPatch struct {
 }
 
 func (m *MetadataPatch) InitResources() error {
-	config, _, err := initClientAndConfig()
+	clients, err := m.cluster()
 	if err != nil {
 		return err
 	}
-
-	dc, err := discovery.NewDiscoveryClientForConfig(config)
+	lists, err := clients.preferred()
 	if err != nil {
 		return err
 	}
-	lists, err := kubernetesPreferredResources(dc)
-	if err != nil {
-		return err
-	}
-
-	client, err := dynamic.NewForConfig(config)
-	if err != nil {
-		return err
-	}
-
-	return m.initResources(client, lists)
+	return m.initResources(clients.dynamic, lists)
 }
 
 func kubernetesPreferredResources(dc discovery.DiscoveryInterface) ([]*metav1.APIResourceList, error) {
 	lists, err := dc.ServerPreferredResources()
 	if err != nil {
-		if !discovery.IsGroupDiscoveryFailedError(err) {
+		if len(lists) == 0 || !discovery.IsGroupDiscoveryFailedError(err) {
 			return nil, err
 		}
 		log.Printf("kubernetes: discovery skipped unavailable API groups: %v", err)
@@ -109,21 +99,16 @@ func (m *MetadataPatch) initResourceList(client dynamic.Interface, gv schema.Gro
 	ctx, cancel := context.WithTimeout(context.Background(), metadataPatchListTimeout)
 	defer cancel()
 
-	results, err := listClient.List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return err
-	}
-
 	apiVersion := metadataPatchAPIVersion(gv)
 	terraformType := m.terraformType()
-	for i := range results.Items {
-		item := results.Items[i]
+	return listItems(ctx, &m.KubernetesService, listClient.List, func(obj runtime.Object) {
+		item := *obj.(*unstructured.Unstructured)
 		if len(item.GetOwnerReferences()) > 0 {
-			continue
+			return
 		}
 		values := metadataPatchValues(item, m.AttributeName)
 		if len(values) == 0 {
-			continue
+			return
 		}
 
 		importID := metadataPatchID(apiVersion, resource.Kind, item.GetNamespace(), item.GetName(), resource.Namespaced)
@@ -137,8 +122,7 @@ func (m *MetadataPatch) initResourceList(client dynamic.Interface, gv schema.Gro
 			[]string{m.AllowEmptyPattern},
 			map[string]interface{}{},
 		))
-	}
-	return nil
+	})
 }
 
 func metadataPatchSupportsResource(resource metav1.APIResource) bool {

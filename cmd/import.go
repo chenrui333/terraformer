@@ -164,19 +164,27 @@ func Import(provider terraformutils.ProviderGenerator, options ImportOptions, ar
 
 func validateImportFilters(provider terraformutils.ProviderGenerator, filters, resources, excludes []string) error {
 	if validator, ok := provider.(importFilterValidator); ok {
-		return validator.ValidateFilters(filters, filterValidationResources(provider, resources, excludes))
+		selected, err := filterValidationResources(provider, resources, excludes)
+		if err != nil {
+			return err
+		}
+		return validator.ValidateFilters(filters, selected)
 	}
 	_, err := terraformutils.ParseFilters(filters)
 	return err
 }
 
-func filterValidationResources(provider terraformutils.ProviderGenerator, resources, excludes []string) []string {
+func filterValidationResources(provider terraformutils.ProviderGenerator, resources, excludes []string) ([]string, error) {
 	selected := append([]string(nil), resources...)
 	if terraformerstring.ContainsString(selected, "*") {
-		selected = providerServices(provider)
+		var err error
+		selected, err = providerServices(provider)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if len(excludes) == 0 {
-		return selected
+		return selected, nil
 	}
 
 	excluded := make(map[string]struct{}, len(excludes))
@@ -189,7 +197,7 @@ func filterValidationResources(provider terraformutils.ProviderGenerator, resour
 			effective = append(effective, resource)
 		}
 	}
-	return effective
+	return effective, nil
 }
 
 func initOptionsAndWrapper(provider terraformutils.ProviderGenerator, options ImportOptions, args []string) (*providerwrapper.ProviderWrapper, ImportOptions, error) {
@@ -199,7 +207,10 @@ func initOptionsAndWrapper(provider terraformutils.ProviderGenerator, options Im
 	}
 	if terraformerstring.ContainsString(options.Resources, "*") {
 		log.Println("Attempting an import of ALL resources in " + provider.GetName())
-		options.Resources = providerServices(provider)
+		options.Resources, err = providerServices(provider)
+		if err != nil {
+			return nil, options, err
+		}
 	}
 
 	if len(options.Excludes) > 0 {
@@ -542,24 +553,38 @@ func listCmd(provider terraformutils.ProviderGenerator) *cobra.Command {
 		Short: "List supported resources for " + provider.GetName() + " provider",
 		Long:  "List supported resources for " + provider.GetName() + " provider",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			services := providerServices(provider)
+			services, err := providerServices(provider)
+			if err != nil {
+				return err
+			}
 			for _, k := range services {
 				fmt.Println(k)
 			}
 			return nil
 		},
 	}
-	cmd.Flags().AddFlag(&pflag.Flag{Name: "resources"})
+	// Shadow the importer's required flag with a valid optional flag. Cobra
+	// renders usage on discovery errors and cannot format a nil flag value.
+	cmd.Flags().StringSlice("resources", nil, "")
+	_ = cmd.Flags().MarkHidden("resources")
 	return cmd
 }
 
-func providerServices(provider terraformutils.ProviderGenerator) []string {
+func providerServices(provider terraformutils.ProviderGenerator) ([]string, error) {
 	var services []string
-	for k := range provider.GetSupportedService() {
-		services = append(services, k)
+	if catalog, ok := provider.(interface{ SupportedServiceNames() ([]string, error) }); ok {
+		names, err := catalog.SupportedServiceNames()
+		if err != nil {
+			return nil, err
+		}
+		services = names
+	} else {
+		for k := range provider.GetSupportedService() {
+			services = append(services, k)
+		}
 	}
 	sort.Strings(services)
-	return services
+	return services, nil
 }
 
 func baseProviderFlags(flag *pflag.FlagSet, options *ImportOptions, sampleRes, sampleFilters string) {
