@@ -89,7 +89,11 @@ func LoadPlanfile(path string) (*ImportPlan, error) {
 		return nil, err
 	}
 
-	if plan.Provider == "aws" {
+	// Older plans need recovery guidance before the generic version check.
+	switch plan.Provider {
+	case "metal", "alicloud":
+		return nil, fmt.Errorf("the %q provider was removed; use the exact Terraformer build that created this plan (version %q)", plan.Provider, plan.Version)
+	case "aws":
 		for _, service := range plan.Options.Resources {
 			if err := checkAWSPlanService(service); err != nil {
 				return nil, err
