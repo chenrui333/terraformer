@@ -37,7 +37,6 @@ func computeServiceFactories() map[string]func() terraformutils.ServiceGenerator
 		"regionDisks":                 func() terraformutils.ServiceGenerator { return &RegionDisksGenerator{} },
 		"regionHealthChecks":          func() terraformutils.ServiceGenerator { return &RegionHealthChecksGenerator{} },
 		"regionInstanceGroupManagers": func() terraformutils.ServiceGenerator { return &RegionInstanceGroupManagersGenerator{} },
-		"regionInstanceGroups":        func() terraformutils.ServiceGenerator { return &RegionInstanceGroupsGenerator{} },
 		"regionSslCertificates":       func() terraformutils.ServiceGenerator { return &RegionSslCertificatesGenerator{} },
 		"regionTargetHttpProxies":     func() terraformutils.ServiceGenerator { return &RegionTargetHttpProxiesGenerator{} },
 		"regionTargetHttpsProxies":    func() terraformutils.ServiceGenerator { return &RegionTargetHttpsProxiesGenerator{} },
