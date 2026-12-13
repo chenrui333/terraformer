@@ -5,6 +5,8 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -40,6 +42,10 @@ func savedFile(t *testing.T, path string) []byte {
 }
 
 func BenchmarkReplayPublication(b *testing.B) {
+	// The fixture has no installed plugin. Keep lookup diagnostics out of
+	// the benchmark rows consumed by benchstat.
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(io.Discard)
 	provider := &outputTestProvider{testProvider{name: "sample"}}
 	dir := b.TempDir()
 	rows := make([]terraformutils.Resource, 100)

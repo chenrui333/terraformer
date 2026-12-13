@@ -181,7 +181,36 @@ func (tx *transaction) syncOutput() error {
 	return tx.syncDir(".")
 }
 
+func (tx *transaction) syncStaged(name string) error {
+	f, err := tx.openRegular(staged + name)
+	if err != nil {
+		return err
+	}
+	return errors.Join(f.Sync(), f.Close())
+}
+
 func (tx *transaction) prepareJournal() error {
+	// Finish every staged write before the intent can become durable.
+	if runtime.GOOS != "windows" {
+		for name := range tx.Next.Files {
+			if err := tx.syncStaged(name); err != nil {
+				return err
+			}
+		}
+		if tx.Remote != nil {
+			// Bucket state is staged but is not a local manifest entry.
+			if err := tx.syncStaged(stateName); err != nil {
+				return err
+			}
+		}
+	}
+	// Back up independent bytes only when the batch needs publication.
+	// A writer may still hold the old inode open after we replace it.
+	for name, hash := range tx.Old.Files {
+		if err := tx.copyBackup(name, hash); err != nil {
+			return err
+		}
+	}
 	if hasData(tx.Next.Files) {
 		if err := tx.syncDir(staged + "data"); err != nil {
 			return err

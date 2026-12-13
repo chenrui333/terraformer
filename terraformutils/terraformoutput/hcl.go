@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2/hclsyntax"
@@ -18,6 +19,16 @@ import (
 )
 
 func OutputHclFiles(resources []terraformutils.Resource, provider terraformutils.ProviderGenerator, path string, serviceName string, isCompact bool, output string, sort bool) error {
+	return outputHclFiles(PrintFile, resources, provider, path, serviceName, isCompact, output, sort)
+}
+
+// StageHclFiles is for Generation.Render only. Publish syncs staged files
+// before installing the recovery journal.
+func StageHclFiles(resources []terraformutils.Resource, provider terraformutils.ProviderGenerator, path string, serviceName string, isCompact bool, output string, sort bool) error {
+	return outputHclFiles(stageFile, resources, provider, path, serviceName, isCompact, output, sort)
+}
+
+func outputHclFiles(write func(string, []byte) error, resources []terraformutils.Resource, provider terraformutils.ProviderGenerator, path string, serviceName string, isCompact bool, output string, sort bool) error {
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		return err
 	}
@@ -45,7 +56,7 @@ func OutputHclFiles(resources []terraformutils.Resource, provider terraformutils
 	if err != nil {
 		return err
 	}
-	if err := PrintFile(path+"/provider."+GetFileExtension(output), providerDataFile); err != nil {
+	if err := write(path+"/provider."+GetFileExtension(output), providerDataFile); err != nil {
 		return err
 	}
 
@@ -84,13 +95,13 @@ func OutputHclFiles(resources []terraformutils.Resource, provider terraformutils
 		if err != nil {
 			return err
 		}
-		if err := PrintFile(path+"/outputs."+GetFileExtension(output), outputsFile); err != nil {
+		if err := write(path+"/outputs."+GetFileExtension(output), outputsFile); err != nil {
 			return err
 		}
 	}
 
 	if isCompact {
-		return printFile(resources, "resources", path, output, sort)
+		return printFile(write, resources, "resources", path, output, sort)
 	}
 	typeOfServices := map[string][]terraformutils.Resource{}
 	for _, r := range resources {
@@ -101,14 +112,14 @@ func OutputHclFiles(resources []terraformutils.Resource, provider terraformutils
 		if fileName == "" {
 			return fmt.Errorf("empty generated filename for type %q", k)
 		}
-		if err := printFile(v, fileName, path, output, sort); err != nil {
+		if err := printFile(write, v, fileName, path, output, sort); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func printFile(v []terraformutils.Resource, fileName, path, output string, sort bool) error {
+func printFile(write func(string, []byte) error, v []terraformutils.Resource, fileName, path, output string, sort bool) error {
 	for _, res := range v {
 		if res.DataFiles == nil {
 			continue
@@ -120,7 +131,7 @@ func printFile(v []terraformutils.Resource, fileName, path, output string, sort 
 			if err := os.MkdirAll(filepath.Join(path, "data"), 0o700); err != nil {
 				return err
 			}
-			if err := PrintFile(filepath.Join(path, "data", fileName), content); err != nil {
+			if err := write(filepath.Join(path, "data", fileName), content); err != nil {
 				return err
 			}
 		}
@@ -130,7 +141,7 @@ func printFile(v []terraformutils.Resource, fileName, path, output string, sort 
 	if err != nil {
 		return err
 	}
-	return PrintFile(filepath.Join(path, fileName+"."+GetFileExtension(output)), tfFile)
+	return write(filepath.Join(path, fileName+"."+GetFileExtension(output)), tfFile)
 }
 
 func validDataName(name string) bool {
@@ -174,15 +185,26 @@ func SetResourceOutputs(resources []terraformutils.Resource, service string, con
 	}
 }
 
-// PrintFile creates each staged artifact exactly once. Two producers must not
-// silently replace one another, including on case-insensitive filesystems.
+// PrintFile creates and syncs a file without overwriting an existing one.
 func PrintFile(path string, data []byte) error {
+	return writeFile(path, data, true)
+}
+
+func stageFile(path string, data []byte) error {
+	// Windows FlushFileBuffers requires the original writable handle.
+	return writeFile(path, data, runtime.GOOS == "windows")
+}
+
+func writeFile(path string, data []byte, syncNow bool) error {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
 	_, err = f.Write(data)
-	return errors.Join(err, f.Sync(), f.Close())
+	if syncNow {
+		err = errors.Join(err, f.Sync())
+	}
+	return errors.Join(err, f.Close())
 }
 
 func GetFileExtension(outputFormat string) string {

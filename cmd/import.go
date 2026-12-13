@@ -505,7 +505,7 @@ func ImportFromPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan)
 		generations = append(generations, terraformoutput.Generation{
 			Path: path, Owner: owner, Counts: counts,
 			Render: func(stage string) ([]byte, error) {
-				if err := terraformoutput.OutputHclFiles(resources, provider, stage, service, options.Compact, options.Output, !options.NoSort); err != nil {
+				if err := terraformoutput.StageHclFiles(resources, provider, stage, service, options.Compact, options.Output, !options.NoSort); err != nil {
 					return nil, err
 				}
 				if err := writeConnectionFiles(provider, service, options, importedResource, path, stage); err != nil {
