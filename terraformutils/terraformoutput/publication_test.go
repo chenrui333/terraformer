@@ -5,6 +5,7 @@ package terraformoutput
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -52,6 +53,27 @@ func assertAbsent(t *testing.T, dir string, names ...string) {
 			t.Errorf("unexpected file %s: %v", name, err)
 		}
 	}
+}
+
+func TestReplayStatePreservesMetadataDecodeFailure(t *testing.T) {
+	dir := t.TempDir()
+	before := testGeneration(dir, "before")
+	render := before.Render
+	before.Render = func(stage string) ([]byte, error) {
+		_, err := render(stage)
+		return []byte(`{"version":4,"resources":[{"type":"test_item","name":"before","instances":[{"private":true}]}]}`), err
+	}
+	if err := Publish(t.Context(), []Generation{before}, nil); err != nil {
+		t.Fatal(err)
+	}
+	defer captureFiles(t, dir, "before.tf", stateName, manifestName)()
+	after := testGeneration(dir, "after")
+	after.Replay = true
+	err := Publish(t.Context(), []Generation{after}, nil)
+	if _, ok := errors.AsType[*json.UnmarshalTypeError](err); !ok {
+		t.Fatalf("expected the prior state's metadata decode error, got %v", err)
+	}
+	assertAbsent(t, dir, "after.tf", journal)
 }
 
 func TestPublicationUnchangedLocalBatch(t *testing.T) {

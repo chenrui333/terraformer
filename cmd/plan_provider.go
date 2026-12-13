@@ -50,11 +50,6 @@ func (plan *ImportPlan) initProvider(factories map[string]func() terraformutils.
 	if err := plan.validateForPublication(provider); err != nil {
 		return nil, err
 	}
-	if validator, ok := provider.(importFilterValidator); ok {
-		if err := validator.ValidateFilters(options.Filter, options.Resources); err != nil {
-			return nil, err
-		}
-	}
 	if err := initSavedProvider(provider, args); err != nil {
 		return nil, err
 	}

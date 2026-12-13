@@ -3,15 +3,20 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/chenrui333/terraformer/version"
+	"github.com/zclconf/go-cty/cty"
+	ctyjson "github.com/zclconf/go-cty/cty/json"
 )
 
 func TestPlanRejectsIncompleteInventoryBeforePublication(t *testing.T) {
@@ -262,6 +267,143 @@ func TestReplayKeepsCanonicalProviderSource(t *testing.T) {
 	state := string(savedFile(t, filepath.Join(dir, "terraform.tfstate")))
 	if !strings.Contains(state, "registry.terraform.io/hashicorp/sample") || !strings.Contains(state, "9007199254740993") {
 		t.Fatal("lost the source address or exact numeric state")
+	}
+}
+
+func TestReplayRequiresDecodedVersion(t *testing.T) {
+	provider, plan, dir := replayFixture(t)
+	for _, data := range []string{`{"Provider":"sample"}`, `{"Provider":"sample","Version":""}`} {
+		var decoded ImportPlan
+		if err := json.Unmarshal([]byte(data), &decoded); err == nil || !strings.Contains(err.Error(), "version") {
+			t.Fatalf("decoded a versionless saved plan: %v", err)
+		}
+	}
+	plan.Version = version.Version
+	path := writeReplayPlan(t, *plan)
+	loaded, err := LoadPlanfile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded ImportPlan
+	if err := json.Unmarshal(savedFile(t, path), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	for _, saved := range []*ImportPlan{loaded, &decoded} {
+		saved.Version = ""
+		if err := ImportFromPlan(provider, saved); err == nil || !strings.Contains(err.Error(), "version") {
+			t.Errorf("clearing the version bypassed replay validation: %v", err)
+		}
+		if err := ExportPlanFile(saved, dir, "plan.json"); err == nil || !strings.Contains(err.Error(), "version") {
+			t.Errorf("re-export stamped a versionless saved plan: %v", err)
+		}
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("versionless replay touched output: %v", err)
+	}
+}
+
+func TestReplayProtectsProviderMetadata(t *testing.T) {
+	for _, kind := range []string{"private", "identity", "ordinary attributes"} {
+		t.Run(kind, func(t *testing.T) {
+			provider, plan, dir := replayFixture(t)
+			plan.Options.Resources = []string{"first", "svc"}
+			plan.ImportedResource["first"] = []terraformutils.Resource{replayResource("2", "two", "sample_other")}
+			state := plan.ImportedResource["svc"][0].InstanceState
+			switch kind {
+			case "private":
+				state.Private = []byte("opaque")
+			case "identity":
+				state.Identity = &tfcompat.ResourceIdentity{Data: ctyjson.SimpleJSONValue{Value: cty.ObjectVal(map[string]cty.Value{
+					"id": cty.StringVal("one"),
+				})}}
+			default:
+				state.TypedAttributes = json.RawMessage(`{"private":true,"identity":"ordinary"}`)
+			}
+			if err := ImportFromPlan(provider, plan); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "terraform.tfstate")
+			first := filepath.Join(plan.Options.PathOutput, "sample", "first", "terraform.tfstate")
+			before, other := savedFile(t, path), savedFile(t, first)
+			plan.ImportedResource["first"][0] = replayResource("3", "three", "sample_other")
+			plan.ImportedResource["svc"][0].InstanceState.TypedAttributes = json.RawMessage(`{"id":"1","size":5}`)
+			if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
+				t.Fatal(err)
+			}
+			saved, err := LoadPlanfile(filepath.Join(dir, "plan.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = ImportFromPlan(provider, saved)
+			if kind == "ordinary attributes" {
+				if err != nil || bytes.Equal(before, savedFile(t, path)) {
+					t.Fatalf("ordinary resource attributes blocked replay: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), "direct import") {
+				t.Errorf("expected guidance before losing %s, got %v", kind, err)
+			}
+			if !bytes.Equal(before, savedFile(t, path)) || !bytes.Equal(other, savedFile(t, first)) {
+				t.Error("replay changed a member of the protected batch")
+			}
+		})
+	}
+}
+
+func TestReplayProviderRules(t *testing.T) {
+	for _, tc := range []struct {
+		name, provider, service, typ, want string
+	}{
+		{"overlapping services", "github", "members", "github_membership", "organization already includes members"},
+		{"regrouped memberships", "github", "members", "github_membership", "github_membership cannot be imported under"},
+		{"regrouped blocks", "github", "organization_blocks", "github_organization_block", "github_organization_block cannot be imported under"},
+		{"regrouped projects", "github", "organization_projects", "github_organization_project", "github_organization_project cannot be imported under"},
+		{"old board reader", "honeycombio", "board", "honeycombio_flexible_board", "0.44.0"},
+		{"regrouped board", "honeycombio", "trigger", "honeycombio_flexible_board", "0.44.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			create := providerGenerators()[tc.provider]
+			if create == nil {
+				t.Skip("provider not selected in this build")
+			}
+			t.Chdir(t.TempDir())
+			_, plan, _ := replayFixture(t)
+			plan.Version, plan.Provider = version.Version, tc.provider
+			row := replayResource("1", "one", tc.typ)
+			row.Provider = tc.provider
+			plan.Options.Resources = []string{tc.service}
+			plan.ImportedResource = map[string][]terraformutils.Resource{tc.service: {row}}
+			if tc.provider == "github" {
+				t.Setenv("GITHUB_APP_ID", "invalid-before-init")
+				plan.Args = []string{"org", "", ""}
+				aggregate := "organization"
+				if strings.HasPrefix(tc.name, "regrouped") {
+					aggregate = "repositories"
+				}
+				plan.Options.Resources = append(plan.Options.Resources, aggregate)
+				plan.ImportedResource[aggregate] = []terraformutils.Resource{row}
+			} else {
+				t.Setenv("HONEYCOMB_API_KEY", "")
+				dir := t.TempDir()
+				t.Setenv("TF_DATA_DIR", dir)
+				plugin := filepath.Join(dir, "providers", "registry.terraform.io", "honeycombio", "honeycombio", "0.43.0", runtime.GOOS+"_"+runtime.GOARCH)
+				if err := os.MkdirAll(plugin, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(plugin, "terraform-provider-honeycombio_v0.43.0"), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			root := NewCmdRoot()
+			root.SetArgs([]string{"import", "plan", writeReplayPlan(t, *plan)})
+			if err := root.Execute(); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("expected CLI replay rejection before initialization, got %v", err)
+			}
+			if err := ImportFromPlan(create(), plan); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("expected Go replay rejection, got %v", err)
+			}
+		})
 	}
 }
 

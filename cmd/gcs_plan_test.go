@@ -12,6 +12,7 @@ import (
 	"github.com/chenrui333/terraformer/providers/gcp"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
+	"github.com/chenrui333/terraformer/version"
 )
 
 func TestImportFromPlanRejectsConflictingGCSOwnershipBeforeWrites(t *testing.T) {
@@ -47,6 +48,19 @@ func TestImportFromPlanRejectsConflictingGCSOwnershipBeforeWrites(t *testing.T) 
 	}
 	if entries, err := os.ReadDir(output); err != nil || len(entries) != 1 {
 		t.Fatalf("unexpected output: %v, %v", entries, err)
+	}
+}
+
+func TestGCSGoReplayRejectsRetiredFilter(t *testing.T) {
+	_, plan, _ := replayFixture(t)
+	plan.Provider, plan.Version = "google", version.Version
+	plan.Options.Resources = []string{"gcs"}
+	plan.Options.Filter = []string{"storage_bucket_iam_binding=legacy"}
+	row := replayResource("demo", "demo", "google_storage_bucket")
+	row.Provider = plan.Provider
+	plan.ImportedResource = map[string][]terraformutils.Resource{"gcs": {row}}
+	if err := ImportFromPlan(&gcp.GCPProvider{}, plan); err == nil || !strings.Contains(err.Error(), "docs/gcp.md") {
+		t.Fatalf("expected retired ownership filter rejection, got %v", err)
 	}
 }
 

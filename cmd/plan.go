@@ -2,6 +2,7 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,22 @@ type ImportPlan struct {
 	Options          ImportOptions
 	Args             []string
 	ImportedResource map[string][]terraformutils.Resource
+	decoded          bool
+}
+
+// UnmarshalJSON gives Go callers the same wire checks as LoadPlanfile.
+func (plan *ImportPlan) UnmarshalJSON(data []byte) error {
+	saved, err := decodePlan(bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	*plan = *saved
+	return nil
+}
+
+// Clearing the version of a decoded plan cannot turn it into fresh discovery.
+func (plan *ImportPlan) isReplay() bool {
+	return plan.decoded || plan.Version != ""
 }
 
 func newPlanCmd(run *importRun) *cobra.Command {
@@ -115,11 +132,12 @@ func LoadPlanfile(path string) (*ImportPlan, error) {
 func decodePlan(input io.Reader) (*ImportPlan, error) {
 	// JSON null decoded directly into a string becomes "", which can select
 	// a different provider variant or fall back to environment credentials.
-	plan := &ImportPlan{}
+	type record ImportPlan // Decode the fields without recursing into UnmarshalJSON.
+	plan := &ImportPlan{decoded: true}
 	wire := struct {
-		*ImportPlan
+		*record
 		Args []*string
-	}{ImportPlan: plan}
+	}{record: (*record)(plan)}
 	dec := json.NewDecoder(input)
 	dec.UseNumber()
 	dec.DisallowUnknownFields()
@@ -168,7 +186,7 @@ func (plan *ImportPlan) checkCompatibility() error {
 func ExportPlanFile(plan *ImportPlan, path, filename string) (result error) {
 	// Stamp fresh discoveries only. Re-exporting a saved plan must not
 	// silently upgrade its version or migrate its provider publisher.
-	if plan.Version == "" {
+	if !plan.isReplay() {
 		plan.Version = terraformerVersion.Version
 		if plan.ProviderSource == "" {
 			plan.ProviderSource = terraformutils.ProviderSource(plan.Provider)

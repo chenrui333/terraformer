@@ -36,6 +36,7 @@ type Generation struct {
 	Path   string
 	Owner  string
 	Counts map[string]int
+	Replay bool // Editable plans cannot reproduce provider-private data or identity.
 	Render func(stage string) ([]byte, error)
 }
 
@@ -83,6 +84,7 @@ type transaction struct {
 	applied    []string
 	reused     map[string]bool
 	newData    bool
+	replay     bool
 	phase      string
 	recovering bool
 }
@@ -152,6 +154,7 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 		}
 		transactions = append(transactions, tx)
 		tx.ID, tx.Leader, tx.Path = id, paths[0], g.Path
+		tx.replay = g.Replay
 		tx.scratch = scratch
 		if err := tx.prepare(g, bucket != nil); err != nil {
 			return fmt.Errorf("preparing %s: %w", g.Path, err)
@@ -184,6 +187,13 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 	}
 	prepared = true
 	for _, tx := range transactions {
+		if tx.replay {
+			if err := tx.checkReplayState(); err != nil {
+				return fmt.Errorf("checking prior state for %s: %w", tx.Path, err)
+			}
+		}
+	}
+	for _, tx := range transactions {
 		if err := tx.commit(ctx); err != nil {
 			return fmt.Errorf("publishing %s: %w", tx.root.Name(), err)
 		}
@@ -206,6 +216,40 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 	err = transactions[0].decide(committedFile)
 	committed = transactions[0].phase == committedFile
 	return err
+}
+
+// Inspect the verified backup, not a live file that could change during
+// preparation. GCS and local state both have a backup for changed generations.
+func (tx *transaction) checkReplayState() error {
+	if tx.Old.Version == 0 || (tx.Old.Files[stateName] == tx.Next.Files[stateName] && tx.Old.Remote == tx.Next.Remote) {
+		return nil
+	}
+	f, err := tx.openRegular(backup + stateName)
+	if err != nil {
+		return err
+	}
+	// Only instance-level metadata matters. Resource attributes can have the
+	// same names and must not prevent replacing an otherwise editable state.
+	var snapshot struct {
+		Resources []struct {
+			Instances []struct {
+				Private               string
+				Identity              *struct{}
+				IdentitySchemaVersion *uint64 `json:"identity_schema_version"`
+			}
+		}
+	}
+	if err := errors.Join(json.NewDecoder(f).Decode(&snapshot), f.Close()); err != nil {
+		return fmt.Errorf("cannot inspect prior state for provider metadata: %w", err)
+	}
+	for _, r := range snapshot.Resources {
+		for _, instance := range r.Instances {
+			if instance.Private != "" || instance.Identity != nil || instance.IdentitySchemaVersion != nil {
+				return errors.New("plan replay would discard provider-private data or resource identity; use a direct import or a separate destination")
+			}
+		}
+	}
+	return nil
 }
 
 // Skip journaling only for an entire local batch. The manifest digest covers ownership and
