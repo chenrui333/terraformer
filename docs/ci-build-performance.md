@@ -44,9 +44,18 @@ validates build inputs. Neither a hit nor a miss changes the commands or
 ## Full-suite build contract
 
 The Ubuntu/macOS full-suite matrix uses `CGO_ENABLED=0`, matching the published
-provider and all-in-one binaries, and `GOFLAGS=-p=1` to bound simultaneous
-compilation/linking of the all-provider graph. Linux runners also use the same
-disk preparation as the provider preflight jobs.
+provider and all-in-one binaries. `go build -p=2 ./cmd` warms the provider
+graph without linking an executable. Then `go build -ldflags='-s -w' ./...`
+links the CLI and every fixture serially with the release strip flags. Keep
+`GOFLAGS=-p=1` for this step, tests and vet: two concurrent all-provider links
+can exhaust the runner. Tests retain their normal linker and debugging flags.
+Linux also tests the selected GitHub command and output package with `tfm_local`.
+
+Only successful full-suite jobs on main pushes save the `full-go-` build and
+`full-modules-` module caches, keyed by OS, architecture, Go version and
+module files. A dependency change can still restore the last graph built
+with the same toolchain. A scanner's smaller `setup-go` cache cannot crowd
+out the full build under the same key.
 
 These settings retain the complete `go build ./...`, `go test ./...`, and
 `go vet ./...` package sets. They avoid testing an unshipped cgo-enabled macOS
@@ -54,13 +63,21 @@ binary through Apple's external linker, which rejected the large command test
 binary with `invalid r_symbolnum`. Cgo-specific/race checks, when used, remain
 separate from this release-flavor matrix.
 
-The native full preflight already runs both compatibility scripts. They are
-required phases there, not standalone reruns. The Linux full-suite job also
-records five 250 ms samples of the `terraformutils` and AWS fixture benchmarks
-with `-benchmem -cpu=2`. Download `linux-benchmarks-<attempt>` from comparable
-successful runs and use `benchstat before/benchmarks.txt after/benchmarks.txt`.
-Check Go version and CPU before attributing changes. Compare allocations as
-well as time, and repeat noisy results; timing deltas are not a pass/fail gate.
+The native full preflight runs both compatibility scripts as required phases.
+The Linux full-suite job records five 250 ms samples of the `terraformutils`,
+AWS and `cmd` fixture benchmarks with `-benchmem -cpu=2`. Download
+`linux-benchmarks-<attempt>` from comparable successful runs and use
+`benchstat before/benchmarks.txt after/benchmarks.txt`.
+
+`build-metrics-<OS>-<arch>-<attempt>` retains `metrics.json` for 30 days.
+The summary compares against the last cached successful main push job for
+that OS, architecture and Go version. Build phases require matching cache
+states (exact, fallback or cold); benchmark timing medians require matching
+CPU models. Check raw samples before attributing changes. Missing baselines
+and noisy timing are not failures. An RSS increase above **both** 10% and
+128 MiB produces a warning. RSS is the peak of the largest process in each
+phase, including child tools such as the linker, not aggregate runner memory.
+A command failure is still blocking.
 
 ## Helper Modes
 
@@ -149,6 +166,17 @@ version.
 
 ## Timing Baseline
 
+[Main run 49093648443](https://github.com/chenrui333/terraformer/actions/runs/49093648443)
+took 114:11 wall time. Of this, 57:56 elapsed before the full jobs were
+created, ending when [the earlier run](https://github.com/chenrui333/terraformer/actions/runs/49086766141)
+finished. macOS waited another 2 seconds for a runner, then ran 56:12
+(45:41 build, 6:54 test, 0:47 vet). Ubuntu ran 30:56 in parallel. The
+macOS build restored a 2.34 GB cache and still spent about 44 minutes
+between the CLI and seven fixture `main` package log lines and the next
+packages. These are intervals in serial `go build -v`, not isolated linker
+measurements. Compare **compile + build** against the old Build step, not
+just the new Build step.
+
 [Dependency PR run 49050649110](https://github.com/chenrui333/terraformer/actions/runs/49050649110)
 spent 1,029 seconds in the separate registry check and 738 seconds in the
 separate vet step despite the overlap with command tests and the package
@@ -188,8 +216,8 @@ clearer long pole.
   first. Bazel, Buck2, and BuildBuddy remain deferred because native timing,
   sharding, release fanout cleanup, and artifact measurement still explain the
   bottlenecks.
-- Provider-specific release builds were changed to use isolated temporary
-  workspaces so release builds no longer mutate the checked-out source tree.
+- Provider-specific builds use the same `tfm_select` and `tfm_<provider>`
+  tags as the local builder. No source copy or command-file rewrite is needed.
 - Release asset staging and checksum/publish preparation now emit structured
   timing so release fan-in can be measured from real snapshot or tag runs.
 - Provider preflight quick mode now fails closed on diff/classification errors.
@@ -274,6 +302,14 @@ without the release `-p=1` cap spent 983 seconds on that build. These are
 baselines, not predicted wall-clock savings.
 
 The release workflow keeps the preflight, source scan and GoReleaser gates.
+[Snapshot 49093660716](https://github.com/chenrui333/terraformer/actions/runs/49093660716)
+spent 861 seconds on the non-fixture preflight build with the generic cache;
+the main preflight at the same SHA spent 84 seconds with the native cache.
+Release preflight reads the latter when the tag supports it. Release scans
+and producers verify restored modules with `go mod verify`. Only the Linux
+amd64 producer on a non-publishing snapshot can reuse the Ubuntu compiled
+graph. Tag producers build fresh objects; no release job saves a validation
+cache or reuses a previously linked release executable.
 Six target jobs now each use one Go cache: Linux and Darwin build the default
 `all` first, then link singles; Windows builds singles only. Go can build two
 packages at once in preflight and the target jobs, but each target runs just
@@ -291,8 +327,13 @@ from the repository root to exercise the checks without building or publishing.
 
 Snapshot runs retain the `release-binary-sizes` TSV artifact (name, bytes)
 and report increases greater than both 2% and 1 MiB against the latest
-published release. Investigate unexpected growth; the size comparison is
-advisory, not a substitute for the blocking matrix and checksum checks.
+published release. The summary compares verified raw bytes to the existing
+Actions ZIPs, including producer manifests; incomplete archive totals show
+as unavailable. In snapshot 49093660716, 268 executables totaled 15,680,916,522
+bytes versus 4,513,241,292 bytes transferred in ten archives (71.2% smaller).
+This measures transfer, not installed size. Keep the existing raw release
+names and checksums rather than adding a second asset set or another
+compression pass. Size reports do not replace matrix or checksum verification.
 
 ## Change Guidelines
 
