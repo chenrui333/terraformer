@@ -91,19 +91,6 @@ func authenticateAPIKey(sess *session.Session) error {
 	return tokenRefresher.AuthenticateAPIKey(config.BluemixAPIKey)
 }
 
-func authenticateCF(sess *session.Session) error {
-	config := sess.Config
-	tokenRefresher, err := authentication.NewUAARepository(config, &rest.Client{
-		DefaultHeader: gohttp.Header{
-			"User-Agent": []string{http.UserAgent()},
-		},
-	})
-	if err != nil {
-		return err
-	}
-	return tokenRefresher.AuthenticateAPIKey(config.BluemixAPIKey)
-}
-
 func GetNext(next interface{}) string {
 	if reflect.ValueOf(next).IsNil() {
 		return ""
@@ -198,16 +185,4 @@ func GetAuthEndPoint() string {
 	}
 
 	return iamURL
-}
-
-func getAction(instanceStatus string) string {
-	return map[string]string{
-		"failed":     "start",
-		"pending":    "start",
-		"restarting": "reboot",
-		"running":    "start",
-		"starting":   "start",
-		"stopped":    "stop",
-		"stopping":   "stop",
-	}[instanceStatus]
 }

@@ -17,15 +17,8 @@ type CloudantGenerator struct {
 	IBMService
 }
 
-// loadMongoDB ...
-func (g CloudantGenerator) loadCloudant(dbID string, dbName string) terraformutils.Resource {
-	resources := terraformutils.NewSimpleResource(
-		dbID,
-		normalizeResourceName(dbName, false),
-		"ibm_cloudant",
-		"ibm",
-		[]string{})
-	return resources
+func (g CloudantGenerator) loadCloudant(id, name, guid string) terraformutils.Resource {
+	return terraformutils.NewSimpleResource(id, normalizeResourceName(name, false)+"_"+guid, "ibm_cloudant", "ibm", nil)
 }
 
 // InitResources ...
@@ -62,9 +55,8 @@ func (g *CloudantGenerator) InitResources() error {
 			return err
 		}
 		for _, cloudantInstance := range cloudantInstances {
-			if cloudantInstance.RegionID == region {
-				// load Cloudant DBs for each Instance
-				g.Resources = append(g.Resources, g.loadCloudant(cloudantInstance.ID, cloudantInstance.Name))
+			if cloudantInstance.RegionID == region && cloudantInstance.State == "active" {
+				g.Resources = append(g.Resources, g.loadCloudant(cloudantInstance.ID, cloudantInstance.Name, cloudantInstance.Guid))
 			}
 		}
 	}

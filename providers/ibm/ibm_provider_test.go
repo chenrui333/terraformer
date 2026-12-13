@@ -24,6 +24,34 @@ func TestProviderInitDoesNotRequireAPIKey(t *testing.T) {
 	}
 }
 
+func TestSatelliteDataPlaneVPC(t *testing.T) {
+	t.Setenv("IC_REGION", "")
+	for _, args := range [][]string{
+		{"group", "eu-de", "vpc-name"},
+		{"group", "eu-de", "old-cis", "vpc-name"},
+	} {
+		var p IBMProvider
+		if err := p.Init(args); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.InitService("ibm_satellite_data_plane", false); err != nil {
+			t.Fatal(err)
+		}
+		if got := p.Service.(*SatelliteDataPlaneGenerator).Args["vpc"]; got != "vpc-name" {
+			t.Fatalf("VPC for %v = %v", args, got)
+		}
+	}
+}
+
+func TestRetiredIBMSelectors(t *testing.T) {
+	var p IBMProvider
+	for _, name := range []string{"ibm_certificate_manager", "ibm_function", "ibm_cloud_logdna", "ibm_cloud_atracker", "ibm_is_vpc_route"} {
+		if err := p.InitService(name, false); err == nil {
+			t.Errorf("retired selector %s still accepted", name)
+		}
+	}
+}
+
 func TestProviderInitRequiresArgs(t *testing.T) {
 	t.Setenv("IC_REGION", "old-region")
 	provider := &IBMProvider{

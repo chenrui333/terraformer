@@ -34,18 +34,54 @@ func (g COSGenerator) loadCOS(cosID string, cosName string) terraformutils.Resou
 	return resources
 }
 
-func (g COSGenerator) loadCOSBuckets(bucketID, bucketName string) terraformutils.Resource {
-	resources := terraformutils.NewResource(
-		bucketID,
-		normalizeResourceName(bucketName, true),
-		"ibm_cos_bucket",
-		"ibm",
-		map[string]string{
-			"force_delete": "true",
-		},
-		[]string{},
-		map[string]interface{}{})
-	return resources
+var (
+	singleSiteLocation  = regexp.MustCompile(`^[a-z]{3}[0-9]{2}$`)
+	regionalLocation    = regexp.MustCompile(`^[a-z]{2}-[a-z]{2,5}[0-9]?$`)
+	crossRegionLocation = regexp.MustCompile(`^[a-z]{2}$`)
+)
+
+func (g *COSGenerator) addBuckets(client *coss3.S3, instanceID string) error {
+	return client.ListBucketsExtendedPages(&coss3.ListBucketsExtendedInput{}, func(page *coss3.ListBucketsExtendedOutput, _ bool) bool {
+		for _, b := range page.Buckets {
+			if b.Name == nil || b.LocationConstraint == nil {
+				continue
+			}
+			constraint := *b.LocationConstraint
+			split := strings.LastIndexByte(constraint, '-')
+			if split < 0 {
+				continue
+			}
+			location, class := constraint[:split], constraint[split+1:]
+			switch class {
+			case "standard", "vault", "cold", "smart", "flex", "onerate_active":
+			default:
+				continue
+			}
+			var kind, field string
+			switch {
+			case singleSiteLocation.MatchString(location):
+				kind, field = "ssl", "single_site_location"
+			case regionalLocation.MatchString(location):
+				kind, field = "rl", "region_location"
+			case crossRegionLocation.MatchString(location):
+				kind, field = "crl", "cross_region_location"
+			default:
+				continue
+			}
+			// Provider Read only looks for location and class on the first page.
+			id := fmt.Sprintf("%s:bucket:%s:meta:%s:%s:public", strings.TrimSuffix(instanceID, "::"), *b.Name, kind, location)
+			g.Resources = append(g.Resources, terraformutils.NewResource(id, *b.Name, "ibm_cos_bucket", "ibm",
+				map[string]string{
+					"resource_instance_id": instanceID,
+					"bucket_name":          *b.Name,
+					"storage_class":        class,
+					"endpoint_type":        "public",
+					"force_delete":         "false",
+					field:                  location,
+				}, nil, nil))
+		}
+		return true
+	})
 }
 
 func (g *COSGenerator) InitResources() error {
@@ -82,34 +118,12 @@ func (g *COSGenerator) InitResources() error {
 	for _, cs := range cosInstances {
 		g.Resources = append(g.Resources, g.loadCOS(cs.ID, cs.Name))
 		s3Conf := ibmaws.NewConfig().WithCredentials(ibmiam.NewStaticCredentials(ibmaws.NewConfig(), authEndpoint, os.Getenv("IC_API_KEY"), cs.ID)).WithS3ForcePathStyle(true).WithEndpoint("s3.us-south.cloud-object-storage.appdomain.cloud")
-		s3Sess := cossession.Must(cossession.NewSession())
-		s3Client := coss3.New(s3Sess, s3Conf)
-
-		singleSiteLocationRegex := regexp.MustCompile("^[a-z]{3}[0-9][0-9]-[a-z]{4,8}$")
-		regionLocationRegex := regexp.MustCompile("^[a-z]{2}-[a-z]{2,5}[0-9]?-[a-z]{4,8}$")
-		crossRegionLocationRegex := regexp.MustCompile("^[a-z]{2}-[a-z]{4,8}$")
-		d, err := s3Client.ListBucketsExtended(&coss3.ListBucketsExtendedInput{})
+		s3Sess, err := cossession.NewSession()
 		if err != nil {
 			return err
 		}
-		for _, b := range d.Buckets {
-			var apiType, location string
-
-			bLocationConstraint := *b.LocationConstraint
-			if singleSiteLocationRegex.MatchString(bLocationConstraint) {
-				apiType = "ssl"
-				location = strings.Split(bLocationConstraint, "-")[0]
-			}
-			if regionLocationRegex.MatchString(bLocationConstraint) {
-				apiType = "rl"
-				location = fmt.Sprintf("%s-%s", strings.Split(bLocationConstraint, "-")[0], strings.Split(bLocationConstraint, "-")[1])
-			}
-			if crossRegionLocationRegex.MatchString(bLocationConstraint) {
-				apiType = "crl"
-				location = strings.Split(bLocationConstraint, "-")[0]
-			}
-			bucketID := fmt.Sprintf("%s:%s:%s:meta:%s:%s", strings.ReplaceAll(cs.ID, "::", ""), "bucket", *b.Name, apiType, location)
-			g.Resources = append(g.Resources, g.loadCOSBuckets(bucketID, *b.Name))
+		if err := g.addBuckets(coss3.New(s3Sess, s3Conf), cs.ID); err != nil {
+			return err
 		}
 	}
 
