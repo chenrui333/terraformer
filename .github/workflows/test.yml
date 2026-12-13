@@ -131,8 +131,10 @@ jobs:
         go-version-file: go.mod
         cache: true
         cache-dependency-path: go.sum
-    - name: Test build metrics
-      run: bash .github/scripts/test-build-metrics.sh
+    - name: Test build metrics and AWS linker checks
+      run: |
+        bash .github/scripts/test-build-metrics.sh
+        bash .github/scripts/test-aws-readers.sh
     - name: Check provider command test shards
       env:
         MODE: full
@@ -247,14 +249,14 @@ jobs:
     - name: Check go.mod and go.sum
       run: git diff --exit-code -- go.mod go.sum
     # cmd is a library. Compile its SDK graph two packages at a time before
-    # serially linking the CLI and every fixture with the release strip flags.
+    # linking the CLI and every fixture serially. Linux retains CLI symbols for nm.
     - name: Compile provider graph
       id: compile
       env:
         GOMAXPROCS: "2"
       run: python3 .github/scripts/build-metrics.py compile go build -v -p=2 ./cmd
     - name: Build
-      run: python3 .github/scripts/build-metrics.py build go build -v -ldflags='-s -w' ./...
+      run: python3 .github/scripts/build-metrics.py build bash .github/scripts/build-full.sh
     - name: Test
       run: python3 .github/scripts/build-metrics.py test go test ./... -count=1
     - name: Vet
@@ -302,6 +304,9 @@ jobs:
         path: ${{ runner.temp }}/metrics.json
         retention-days: 30
         if-no-files-found: error
+    - name: Check fixture allocation budgets
+      if: runner.os == 'Linux'
+      run: python3 .github/scripts/build-metrics.py check-allocations
     - name: Save Go modules
       if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.modules.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

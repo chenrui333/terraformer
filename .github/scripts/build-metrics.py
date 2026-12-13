@@ -35,7 +35,7 @@ def measure(name, command):
     return status
 
 
-def benchmarks(path):
+def benchmark_samples(path):
     cpu = package = ""
     samples = {}
     if path.exists():
@@ -50,6 +50,37 @@ def benchmarks(path):
                 for value, unit in zip(fields[2::2], fields[3::2]):
                     if unit in ("ns/op", "B/op", "allocs/op"):
                         case.setdefault(unit, []).append(float(value))
+    return cpu, samples
+
+
+def check_allocations():
+    # Linux full job, -cpu=2 -count=5. Independent of cache and CPU timing.
+    limits = {
+        "cmd/BenchmarkReplayPublication-2": (3_600_000, 20_000),
+        "providers/aws/BenchmarkSecurityGroupDenseCycleDetection-2": (73_000, 910),
+        "terraformutils/BenchmarkConnectServices/parent/400x400-2": (74_000, 1_400),
+        "terraformutils/BenchmarkConnectServices/blocks.refs/400x400-2": (59_000, 480),
+        "terraformutils/BenchmarkFilterCleanup/2000-2": (305_000, 12),
+    }
+    _, samples = benchmark_samples(work / "benchmarks.txt")
+    errors = []
+    for name, bounds in limits.items():
+        case = samples.get(f"github.com/chenrui333/terraformer/{name}", {})
+        for unit, limit in zip(("B/op", "allocs/op"), bounds):
+            values = case.get(unit, [])
+            if len(values) != 5 or not all(v >= 0 and v.is_integer() for v in values):
+                errors.append(f"{name}: expected five valid {unit} samples, got {values}")
+                continue
+            median = statistics.median(values)
+            print(f"{name}: {median:.0f} {unit}, limit {limit}")
+            if median > limit:
+                errors.append(f"{name}: {median:.0f} {unit} exceeds {limit}")
+    if errors:
+        sys.exit("\n".join(errors))
+
+
+def benchmarks(path):
+    cpu, samples = benchmark_samples(path)
     return cpu, {
         name: {unit: statistics.median(values) for unit, values in case.items()}
         for name, case in samples.items()
@@ -106,5 +137,7 @@ def report():
 
 if sys.argv[1] == "report":
     report()
+elif sys.argv[1] == "check-allocations":
+    check_allocations()
 else:
     sys.exit(measure(sys.argv[1], sys.argv[2:]))

@@ -45,8 +45,12 @@ validates build inputs. Neither a hit nor a miss changes the commands or
 
 The Ubuntu/macOS full-suite matrix uses `CGO_ENABLED=0`, matching the published
 provider and all-in-one binaries. `go build -p=2 ./cmd` warms the provider
-graph without linking an executable. Then `go build -ldflags='-s -w' ./...`
-links the CLI and every fixture serially with the release strip flags. Keep
+graph without linking an executable. `.github/scripts/build-full.sh`
+builds the `./...` package set with serial links. macOS uses `-s -w`
+throughout. Linux builds every buildable non-root package with `-s -w`, then links
+the root CLI once with `disable_grpc_modules` and `-w` so the reader check
+can inspect its symbols before cleanup. Linux Build metrics include this
+inspection. Keep
 `GOFLAGS=-p=1` for this step, tests and vet: two concurrent all-provider links
 can exhaust the runner. Tests retain their normal linker and debugging flags.
 Linux also tests the selected GitHub command and output package with `tfm_local`.
@@ -78,6 +82,80 @@ and noisy timing are not failures. An RSS increase above **both** 10% and
 128 MiB produces a warning. RSS is the peak of the largest process in each
 phase, including child tools such as the linker, not aggregate runner memory.
 A command failure is still blocking.
+
+### Regression budgets
+
+The blocking checks below use fixed ceilings, not a moving baseline. They
+work without a cache hit or a previous release. Seconds, `ns/op`, RSS and
+transfer sizes remain diagnostic. When a change intentionally grows a
+budgeted metric, include comparable before/after measurements and the
+reason in the PR; update the limit and its boundary fixtures together.
+Do not raise a ceiling just because a job failed.
+
+**AWS readers.** Passing a full SDK client through an interface such as a
+paginator can retain hundreds of unrelated methods when reflection is
+reachable elsewhere in the CLI. Use the defined `*<service>SDKReader` type
+at that boundary; do not embed the full client. After changing SDK operation
+inputs, run `go generate ./providers/aws` and commit `readers_gen.go`.
+`go test ./providers/aws/internal/genreaders -count=1` regenerates in memory
+and compares bytes without changing the checkout. This runs in shard `a`
+and the full provider tests.
+
+The native non-fixture build remains intact. Its cgo-enabled Linux graph
+includes Go's `plugin` package through Kustomize, so the linker can retain
+exported methods for dynamic loading even without a raw client conversion.
+Inspect the shipped **pure-Go** profiles instead, keeping the symbol table
+only for `go tool nm`. Preflight checks the AWS-only CLI; the Linux full
+job checks the all-provider CLI. Reproduce with
+`bash .github/scripts/check-aws-readers.sh aws` or
+`bash .github/scripts/check-aws-readers.sh all`. Neither probe is published.
+
+Both the SDK client and generated reader methods must be present for EC2
+`DescribeInstances`, QuickSight `ListFolders` and SageMaker `ListModels`.
+The check rejects linked create, delete, update, put, terminate or
+`RunInstances` methods for those services and any other linked reader.
+Check raw client conversions first if a method reappears. This is not proof
+that every possible write operation is absent.
+
+**Allocations.** The Linux full job checks the median of five samples after
+saving the artifacts. A missing fixture or incomplete sample set fails.
+The limits allow roughly 15% growth over [run 49145732138](https://github.com/chenrui333/terraformer/actions/runs/49145732138),
+rounded up for small allocation counts.
+
+| Fixture | Baseline B/op, allocs/op | Maximum B/op, allocs/op |
+| --- | ---: | ---: |
+| ReplayPublication (100 rows) | 3,118,851 / 17,057 | 3,600,000 / 20,000 |
+| SecurityGroupDenseCycleDetection | 63,000 / 786 | 73,000 / 910 |
+| ConnectServices parent 400×400 | 63,768 / 1,208 | 74,000 / 1,400 |
+| ConnectServices blocks.refs 400×400 | 50,984 / 408 | 59,000 / 480 |
+| FilterCleanup 2,000 | 262,304 / 9 | 305,000 / 12 |
+
+**Installed bytes.** Snapshot and tag builds check the verified raw
+executables before the draft job can start. Limits are per target, in MiB
+(1,048,576 bytes), compared before rounding. The table shows
+[baseline 49145744237](https://github.com/chenrui333/terraformer/actions/runs/49145744237)
+and ceiling. Each non-AWS single-provider binary is also capped at 70 MiB
+(largest baseline 60.67 MiB). Medians include AWS but exclude `all`.
+Manual recovery of a tag predating the check retains the original matrix
+and checksum gates without applying today's ceilings retroactively.
+
+| Target | all | AWS | Median single-provider |
+| --- | ---: | ---: | ---: |
+| darwin/amd64 | 344.56 / 365 | 117.53 / 125 | 28.68 / 31 |
+| darwin/arm64 | 324.72 / 345 | 110.07 / 117 | 27.02 / 30 |
+| linux/amd64 | 331.83 / 350 | 112.57 / 120 | 27.69 / 30 |
+| linux/arm64 | 309.50 / 330 | 104.31 / 111 | 25.91 / 28 |
+| windows/amd64 | — | 115.83 / 123 | 28.51 / 31 |
+| windows/arm64 | — | 106.14 / 113 | 26.31 / 29 |
+
+To replay downloaded artifacts without rebuilding, set `BENCHMARK_DIR`
+to the extracted `linux-benchmarks-<attempt>` directory containing
+`benchmarks.txt`. Run from the repository root:
+
+```bash
+RUNNER_TEMP="${BENCHMARK_DIR:?Set BENCHMARK_DIR to the extracted artifact directory}" python3 .github/scripts/build-metrics.py check-allocations
+python3 .github/scripts/check-release-sizes.py release-binary-sizes/sizes.tsv
+```
 
 ## Helper Modes
 
@@ -165,6 +243,18 @@ and remove the entry when the affected dependency is upgraded to a fixed
 version.
 
 ## Timing Baseline
+
+[Main run 49145732138](https://github.com/chenrui333/terraformer/actions/runs/49145732138)
+spent 17.6 seconds compiling the provider graph on macOS ARM64, 1,397.6
+seconds in Build and 305.6 seconds in Test. Linux took 3.2, 84.5 and 51.9
+seconds respectively. The [macOS log](https://github.com/chenrui333/terraformer/actions/runs/49145732138/job/151193217258)
+shows 148–204 second intervals from each CLI or fixture `main` line to the
+next one or build completion. All seven fixture executables import `cmd`.
+Repeated serial links, rather than the warm provider compilation, are the
+first place to investigate; these intervals are not linker-only profiles.
+Keep the serial links and full fixture coverage while measuring changes:
+peak individual build processes were 3,862 MiB on macOS and 8,261 MiB on
+Linux.
 
 [Main run 49093648443](https://github.com/chenrui333/terraformer/actions/runs/49093648443)
 took 114:11 wall time. Of this, 57:56 elapsed before the full jobs were

@@ -24,9 +24,19 @@ import (
 const sdk = "github.com/aws/aws-sdk-go-v2/service/"
 
 func main() {
-	files, err := filepath.Glob("*.go")
+	data, err := generate()
 	if err != nil {
 		log.Fatal(err)
+	}
+	if err := os.WriteFile("readers_gen.go", data, 0o600); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func generate() ([]byte, error) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		return nil, err
 	}
 	ops := map[string]map[string]bool{}
 	selected := map[string]bool{}
@@ -36,13 +46,13 @@ func main() {
 		}
 		f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
 		if err != nil {
-			log.Fatal(err)
+			return nil, err
 		}
 		imports := map[string]string{}
 		for _, imp := range f.Imports {
 			path, err := strconv.Unquote(imp.Path.Value)
 			if err != nil {
-				log.Fatal(err)
+				return nil, err
 			}
 			service, ok := strings.CutPrefix(path, sdk)
 			if !ok || strings.Contains(service, "/") {
@@ -81,7 +91,7 @@ func main() {
 	services := slices.Sorted(maps.Keys(selected))
 	for _, service := range services {
 		if len(ops[service]) == 0 {
-			log.Fatalf("no inputs found for %s", service)
+			return nil, fmt.Errorf("no inputs found for %s", service)
 		}
 		fmt.Fprintf(&out, "%q\n", sdk+service)
 	}
@@ -96,11 +106,5 @@ func (c *%[1]sSDKReader) %[2]s(ctx context.Context, in *%[1]s.%[2]sInput, opts .
 `, service, op)
 		}
 	}
-	data, err := format.Source(out.Bytes())
-	if err != nil {
-		log.Fatal(err)
-	}
-	if err := os.WriteFile("readers_gen.go", data, 0o600); err != nil {
-		log.Fatal(err)
-	}
+	return format.Source(out.Bytes())
 }

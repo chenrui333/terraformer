@@ -493,6 +493,7 @@ run_build_package_validation() {
   time_phase "Go module tidy" "go mod tidy and go.mod/go.sum diff check" run_go_mod_tidy_check
   time_phase "Package listing" "go list non-fixture packages for build" list_build_packages
   time_phase "Build non-fixture packages" "go build selected non-fixture packages" build_non_fixture_packages
+  time_phase "Check AWS reader reachability" "pure-Go AWS CLI" bash .github/scripts/check-aws-readers.sh aws
 }
 
 test_provider_and_command_packages() {
