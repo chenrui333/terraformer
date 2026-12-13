@@ -108,10 +108,6 @@ func outputHclFiles(write func(string, []byte) error, resources []terraformutils
 	if len(resources) == 0 {
 		return nil
 	}
-	counts := make(map[string]int)
-	for i := range resources {
-		counts[resources[i].InstanceInfo.Type]++
-	}
 	render := func(typ string, rows []terraformutils.Resource) error {
 		prefix, _, _ := strings.Cut(typ, "_")
 		fileName := strings.ReplaceAll(typ, prefix+"_", "")
@@ -120,8 +116,17 @@ func outputHclFiles(write func(string, []byte) error, resources []terraformutils
 		}
 		return printFile(write, rows, fileName, path, output, sort)
 	}
-	if len(counts) == 1 {
-		return render(resources[0].InstanceInfo.Type, resources)
+	first := resources[0].InstanceInfo.Type
+	i := 1
+	for i < len(resources) && resources[i].InstanceInfo.Type == first {
+		i++
+	}
+	if i == len(resources) {
+		return render(first, resources)
+	}
+	counts := map[string]int{first: i}
+	for ; i < len(resources); i++ {
+		counts[resources[i].InstanceInfo.Type]++
 	}
 	groups := make(map[string][]terraformutils.Resource, len(counts))
 	for typ, count := range counts {
