@@ -2,6 +2,8 @@
 package xenorchestra
 
 import (
+	"log"
+
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/ddelnano/terraform-provider-xenorchestra/client"
 )
@@ -10,13 +12,22 @@ type ResourceSetGenerator struct {
 	XenorchestraService
 }
 
-func (g ResourceSetGenerator) createResources(acls []client.ResourceSet) []terraformutils.Resource {
+func (g ResourceSetGenerator) createResources(sets []client.ResourceSet) []terraformutils.Resource {
 	var resources []terraformutils.Resource
-	for _, acl := range acls {
-		resourceName := acl.Id
+	for _, set := range sets {
+		if set.Id == "" || set.Name == "" {
+			log.Printf("Skipping Xen Orchestra resource set (ID %q, name %q): missing ID or name", set.Id, set.Name)
+			continue
+		}
+		// The provider requires a limit block but drops zero totals on read.
+		limits := set.Limits
+		if limits.Cpus.Total == 0 && limits.Memory.Total == 0 && limits.Disk.Total == 0 {
+			log.Printf("Skipping Xen Orchestra resource set %q: no nonzero CPU, memory or disk limit", set.Id)
+			continue
+		}
 		resources = append(resources, terraformutils.NewSimpleResource(
-			acl.Id,
-			resourceName,
+			set.Id,
+			set.Id,
 			"xenorchestra_resource_set",
 			"xenorchestra",
 			[]string{}))
@@ -29,11 +40,10 @@ func (g *ResourceSetGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	acls, err := client.GetResourceSets()
-
+	sets, err := client.GetResourceSets()
 	if err != nil {
 		return err
 	}
-	g.Resources = g.createResources(acls)
+	g.Resources = g.createResources(sets)
 	return nil
 }

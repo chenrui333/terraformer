@@ -43,7 +43,7 @@ var providerSources = map[string]string{
 	"rabbitmq":      "cyrilgdn/rabbitmq",
 	"tencentcloud":  "tencentcloudstack/tencentcloud",
 	"vultr":         "vultr/vultr",
-	"xenorchestra":  "terra-farm/xenorchestra",
+	"xenorchestra":  "vatesfr/xenorchestra",
 	"yandex":        "yandex-cloud/yandex",
 }
 

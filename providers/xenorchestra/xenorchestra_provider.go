@@ -26,6 +26,12 @@ func (p *XenorchestraProvider) Init(_ []string) error {
 		return errors.New("set XOA_URL env var")
 	}
 
+	// Discovery uses password authentication. The Vates plugin can otherwise
+	// refresh under a different identity from the environment.
+	if os.Getenv("XOA_TOKEN") != "" {
+		return errors.New("unset XOA_TOKEN: Xen Orchestra discovery and refresh require XOA_USER and XOA_PASSWORD")
+	}
+
 	user := os.Getenv("XOA_USER")
 	if user == "" {
 		return errors.New("set XOA_USER env var")

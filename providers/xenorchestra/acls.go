@@ -2,6 +2,8 @@
 package xenorchestra
 
 import (
+	"log"
+
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/ddelnano/terraform-provider-xenorchestra/client"
 )
@@ -13,10 +15,20 @@ type AclGenerator struct { //nolint
 func (g AclGenerator) createResources(acls []client.Acl) []terraformutils.Resource {
 	var resources []terraformutils.Resource
 	for _, acl := range acls {
-		resourceName := acl.Id
+		// Vates refreshes by ID but requires all three fields in configuration.
+		if acl.Id == "" || acl.Subject == "" || acl.Object == "" {
+			log.Printf("Skipping Xen Orchestra ACL %q: missing ID, subject or object", acl.Id)
+			continue
+		}
+		switch acl.Action {
+		case "admin", "operator", "viewer":
+		default:
+			log.Printf("Skipping Xen Orchestra ACL %q: unsupported action %q", acl.Id, acl.Action)
+			continue
+		}
 		resources = append(resources, terraformutils.NewSimpleResource(
 			acl.Id,
-			resourceName,
+			acl.Id,
 			"xenorchestra_acl",
 			"xenorchestra",
 			[]string{}))
