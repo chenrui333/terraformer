@@ -222,6 +222,34 @@ func TestS3DiscoveryDropsDeletedBucketAndItsConfiguration(t *testing.T) {
 	}
 }
 
+func TestS3DiscoveryRejectsPartialInventoryOnLocationDenial(t *testing.T) {
+	var visitedFirst bool
+	useDiscoveryClient(t, func(r *http.Request) (*http.Response, error) {
+		switch {
+		case strings.HasPrefix(r.URL.Host, "known-bucket."):
+			visitedFirst = true
+			return discoveryXML(404, "<Error><Code>NoSuchConfiguration</Code></Error>")
+		case strings.HasPrefix(r.URL.Host, "unknown-bucket."):
+			if !r.URL.Query().Has("location") {
+				t.Fatalf("unexpected probe without a region: %s", r.URL)
+			}
+			return discoveryXML(403, "<Error><Code>AccessDenied</Code></Error>")
+		default:
+			return s3DiscoveryPage("<Bucket><Name>known-bucket</Name><BucketRegion>us-east-1</BucketRegion></Bucket><Bucket><Name>unknown-bucket</Name></Bucket>", "")
+		}
+	})
+	facade := AwsFacade{service: &S3Generator{}}
+	facade.SetArgs(map[string]interface{}{"region": "us-east-1"})
+	err := facade.InitResources()
+	var apiErr smithy.APIError
+	if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "AccessDenied" || !strings.Contains(err.Error(), "unknown-bucket") {
+		t.Fatalf("expected location denial for unknown-bucket, got %v", err)
+	}
+	if !visitedFirst || len(facade.GetResources()) != 0 {
+		t.Fatal("expected discovery to discard the previously discovered bucket")
+	}
+}
+
 func TestS3DiscoveryReturnsBucketErrors(t *testing.T) {
 	for _, tc := range []struct{ probe, want string }{
 		{"location", "GetBucketLocation"},

@@ -84,6 +84,8 @@ func (g *S3Generator) addBucket(svc *s3.Client, resources *[]terraformutils.Reso
 	if bucketRegion == "" {
 		location, err := svc.GetBucketLocation(context.TODO(), &s3.GetBucketLocationInput{Bucket: bucket.Name})
 		if err != nil {
+			// Unlike an optional configuration, location determines membership.
+			// Skipping AccessDenied could replace state with an incomplete list.
 			return err
 		}
 		bucketRegion = string(location.LocationConstraint)
