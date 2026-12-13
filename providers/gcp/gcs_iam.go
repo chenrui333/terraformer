@@ -7,9 +7,9 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
+	"github.com/chenrui333/terraformer/providers/gcp/migration"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"google.golang.org/api/storage/v1"
 )
@@ -64,16 +64,6 @@ func gcsSelection(filters []terraformutils.ResourceFilter) (gcsResources, error)
 		selected = gcsResources{bucket: true, members: true, notifications: true}
 	}
 	return selected, nil
-}
-
-// ValidateFilters rejects legacy ownership requests before starting discovery.
-func (GCPProvider) ValidateFilters(raw, services []string) error {
-	filters, err := terraformutils.ParseFilters(raw)
-	if err != nil || !slices.Contains(services, "gcs") {
-		return err
-	}
-	_, err = gcsSelection(filters)
-	return err
 }
 
 // The Google v8.12 IAM importer normalizes the identity portion of ordinary
@@ -211,14 +201,20 @@ func gcsConditionMatches(attrs map[string]string, item interface{}) bool {
 }
 
 // ValidateImportPlan covers both direct output and saved plans, which bypass
-// discovery. Refuse old bucket-only member IDs and mismatched grants.
+// discovery. Check service keys and individual types even for regrouped rows.
 func (GCPProvider) ValidateImportPlan(services map[string][]terraformutils.Resource) error {
 	ids := make(map[string]bool)
 	labels := make(map[string]bool)
-	for _, resources := range services {
+	for service, resources := range services {
+		if err := migration.CheckSelector(service); err != nil {
+			return err
+		}
 		for _, r := range resources {
 			if r.InstanceInfo == nil {
 				return errors.New("google: missing resource information in plan")
+			}
+			if err := migration.CheckSelector(r.InstanceInfo.Type); err != nil {
+				return err
 			}
 			if retiredGCSResource(r.InstanceInfo.Type) {
 				return errGCSOwnership

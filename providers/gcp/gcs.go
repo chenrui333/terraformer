@@ -5,7 +5,6 @@ package gcp
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 
@@ -67,21 +66,6 @@ func (g *GcsGenerator) createBucketsResources(ctx context.Context, gcsService *s
 		return nil, fmt.Errorf("list gcs buckets: %w", err)
 	}
 	return resources, nil
-}
-
-func (g *GcsGenerator) ParseFilters(raw []string) error {
-	if err := g.Service.ParseFilters(raw); err != nil {
-		return err
-	}
-	// ResourceFilter strips the provider prefix, but google-beta still
-	// uses google_ resource types.
-	for i, f := range g.Filter {
-		name := strings.TrimPrefix(f.ServiceName, "google_")
-		if strings.HasPrefix(name, "storage_") {
-			g.Filter[i].ServiceName = strings.TrimPrefix("google_"+name, g.ProviderName+"_")
-		}
-	}
-	return nil
 }
 
 func (g *GcsGenerator) createNotificationResources(gcsService *storage.Service, bucket *storage.Bucket) ([]terraformutils.Resource, error) {

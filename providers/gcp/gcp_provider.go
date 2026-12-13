@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 
+	"github.com/chenrui333/terraformer/providers/gcp/migration"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"google.golang.org/api/compute/v1"
 )
@@ -104,6 +106,9 @@ func (p *GCPProvider) InitService(serviceName string, verbose bool) error {
 	create, ok := serviceFactories[serviceName]
 	if !ok {
 		p.Service = nil
+		if err := migration.CheckSelector(serviceName); err != nil {
+			return err
+		}
 		return errors.New("gcp: " + serviceName + " not supported service")
 	}
 	p.Service = &GCPFacade{service: create()}
@@ -113,6 +118,28 @@ func (p *GCPProvider) InitService(serviceName string, verbose bool) error {
 		"project": p.projectName,
 	})
 	return nil
+}
+
+// ValidateFilters checks the effective selection before region or provider lookup.
+func (GCPProvider) ValidateFilters(raw, services []string) error {
+	for _, service := range services {
+		if err := migration.CheckSelector(service); err != nil {
+			return err
+		}
+	}
+	filters, err := terraformutils.ParseFilters(raw)
+	if err != nil {
+		return err
+	}
+	for _, filter := range filters {
+		if err := migration.CheckSelector(filter.ServiceName); err != nil {
+			return err
+		}
+	}
+	if slices.Contains(services, "gcs") {
+		_, err = gcsSelection(filters)
+	}
+	return err
 }
 
 // Share constructors only. Generators retain per-import args, filters and inventory.
@@ -160,7 +187,7 @@ func (GCPProvider) GetResourceConnections() map[string]map[string][]string {
 			"subnetworks": []string{"subnetworks", "self_link"},
 		},
 		"regionInstanceGroupManagers": {"instanceTemplates": []string{"version.instance_template", "self_link"}},
-		"instanceGroups":              {"instanceTemplates": []string{"version.instance_template", "self_link"}},
+		"instanceGroupManagers":       {"instanceTemplates": []string{"version.instance_template", "self_link"}},
 		"routes":                      {"networks": []string{"network", "self_link"}},
 		"subnetworks":                 {"networks": []string{"network", "self_link"}},
 		"forwardingRules": {

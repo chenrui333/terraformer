@@ -9,8 +9,8 @@ file that contains your service account key.
 Example:
 
 ```
-terraformer import google --resources=gcs,forwardingRules,httpHealthChecks --connect=true --regions=europe-west1,europe-west4 --projects=aaa,fff
-terraformer import google --resources=gcs,forwardingRules,httpHealthChecks --filter=compute_firewall=rule1:rule2:rule3 --regions=europe-west1 --projects=aaa,fff
+terraformer import google --resources=forwardingRules,regionBackendServices --connect=true --regions=europe-west1,europe-west4 --projects=aaa,fff
+terraformer import google --resources=firewall --filter=compute_firewall=rule1:rule2:rule3 --regions=global --projects=aaa,fff
 ```
 
 For google-beta provider:
@@ -49,6 +49,8 @@ List of supported GCP services:
 *   `cloudsql`
     * `google_sql_database`
     * `google_sql_database_instance`
+*   `cloudtasks`
+    * `google_cloud_tasks_queue`
 *   `dataProc`
     * `google_dataproc_cluster`
 *   `disks`
@@ -107,6 +109,8 @@ List of supported GCP services:
     * `google_monitoring_group`
     * `google_monitoring_notification_channel`
     * `google_monitoring_uptime_check_config`
+*   `networkEndpointGroups`
+    * `google_compute_network_endpoint_group`
 *   `networks`
     * `google_compute_network`
 *   `nodeGroups`
@@ -128,10 +132,8 @@ List of supported GCP services:
     * `google_compute_region_disk`
 *   `regionHealthChecks`
     * `google_compute_region_health_check`
-*   `regionInstanceGroupManagers`
+*   `regionInstanceGroupManagers` (see [regional instance groups](#regional-instance-groups))
     * `google_compute_region_instance_group_manager`
-*   `regionInstanceGroups`
-    * `google_compute_region_instance_group`
 *   `regionSslCertificates`
     * `google_compute_region_ssl_certificate`
 *   `regionTargetHttpProxies`
@@ -178,7 +180,28 @@ List of supported GCP services:
     * `google_compute_vpn_tunnel`
 
 Your `tf` and `tfstate` files are written by default to
-`generated/gcp/zone/service`.
+`generated/{provider}/{project}/{service}/{region}/`, where `{provider}` is
+`google` or `google-beta`.
+
+#### Regional instance groups
+
+The former `regionInstanceGroups` selector referred to
+`google_compute_region_instance_group`, a **data source only** in both
+[Google](https://github.com/hashicorp/terraform-provider-google/blob/v8.12.0/google/services/compute/data_source_google_compute_region_instance_group.go#L211)
+and [Google Beta](https://github.com/hashicorp/terraform-provider-google-beta/blob/v8.12.0/google-beta/services/compute/data_source_google_compute_region_instance_group.go#L211).
+Remove it and its typed filters and regenerate old plans in a clean directory.
+Do not rename group state to a manager or a zonal group. Use a Terraform data
+source for a lookup, or import the **manager** if you intend to manage it:
+
+```
+terraformer import google --resources=regionInstanceGroupManagers --projects=demo --regions=us-central1 --filter=compute_region_instance_group_manager=web
+```
+
+Terraformer filters by manager name within the selected project and region.
+For manual Terraform import, the full manager ID is
+`projects/PROJECT/regions/REGION/instanceGroupManagers/NAME`. The manager's
+`instance_group` attribute identifies the underlying group. Zonal
+`instanceGroups` and `instanceGroupManagers` remain separate selectors.
 
 #### Bucket access migration
 
