@@ -30,7 +30,7 @@ func newCmdIonosCloudImporter(options ImportOptions) *cobra.Command {
 	}
 
 	cmd.AddCommand(listCmd(newIonosCloudProvider()))
-	baseProviderFlags(cmd.PersistentFlags(), &options, "app,addon", "app=name1:name2:name3")
+	baseProviderFlags(cmd.PersistentFlags(), &options, "datacenter,mongo_cluster", "mongo_cluster=31c0f687-c496-4ccf-a7fa-df2af7b4ac5a")
 	return cmd
 }
 

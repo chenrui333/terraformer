@@ -19,12 +19,10 @@ export IONOS_TOKEN="token"
 * [`application_loadbalancer`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/application_loadbalancer)
 * [`application_loadbalancer_forwardingrule`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/application_loadbalancer_forwardingrule)
 * [`backup_unit`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/backup_unit)
-* [`certificate`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/certificate)
+* [`certificate`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/certificate_manager_certificate)
 * [`container_registry`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/container_registry)
 * [`container_registry_token`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/container_registry_token)
 * [`datacenter`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/datacenter)
-* [`dataplatform_cluster`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/dataplatform_cluster)
-* [`dataplatform_node_pool`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/dataplatform_node_pool)
 * [`dns_record`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/dns_record)
 * [`dns_zone`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/dns_zone)
 * [`firewall`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/firewall)
@@ -37,7 +35,6 @@ export IONOS_TOKEN="token"
 * [`loadbalancer`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/loadbalancer)
 * [`logging_pipeline`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/logging_pipeline)
 * [`mongo_cluster`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/dbaas_mongo_cluster)
-* [`mongo_user`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/dbaas_mongo_user)
 * [`natgateway`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/natgateway)
 * [`natgateway_rule`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/natgateway_rule)
 * [`networkloadbalancer`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/networkloadbalancer)
@@ -54,9 +51,34 @@ export IONOS_TOKEN="token"
 * [`user`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/user)
 * [`volume`](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest/docs/resources/volume)
 
-We allow only resources that provide valid terraform plans to be imported.
-If you do not see your resource in the tf plan, please enable TF_LOG=debug and check logs 
-for a message that will let you know why the resource was not imported.
+## MongoDB clusters
+
+`mongo_cluster` discovers available MongoDB v1 clusters and generates
+`ionoscloud_mongo_cluster`. Use the cluster UUID, not the provider's optional
+`location:` import prefix. Terraformer takes the location from the API for
+refresh. Both `mongo_cluster` and `ionoscloud_mongo_cluster` work in filters.
+
+```sh
+terraformer import ionoscloud --resources=mongo_cluster --filter=mongo_cluster=31c0f687-c496-4ccf-a7fa-df2af7b4ac5a
+```
+
+MongoDB v2 is a separate product. Do not rename v1 state to
+`ionoscloud_mongo_cluster_v2`: its required initial password is not returned
+by the API. `dbaas_mongo_cluster` is a documentation URL, not a selector.
+
+## Upgrading older imports
+
+- The [IONOS Cloud Terraform provider removed Data Platform in 6.7.14](https://github.com/ionos-cloud/terraform-provider-ionoscloud/blob/v6.7.44/CHANGELOG.md#6714).
+  Terraformer no longer discovers `dataplatform_cluster` or `dataplatform_node_pool`.
+- `mongo_user` is no longer imported. The provider still supports this resource,
+  but [requires a password](https://github.com/ionos-cloud/terraform-provider-ionoscloud/blob/v6.7.44/ionoscloud/resource_dbaas_mongodb_user.go#L44-L49)
+  that [refresh cannot recover](https://github.com/ionos-cloud/terraform-provider-ionoscloud/blob/v6.7.44/services/dbaas/users.go#L144-L176).
+  Manage these users separately with credentials from a secure source.
+
+Remove those services and their filters, then regenerate saved plans in a clean
+directory. Keep existing state and configuration backed up and reconcile ownership
+before applying; omission from a new import is not a request to destroy resources.
+For offline recovery of old plans, use the original Terraformer build and provider.
 
 #### Notes:
  - A server must have a `NIC` and a `volume` attached to be allowed to be imported by terraformer.

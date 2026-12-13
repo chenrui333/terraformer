@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
+	"github.com/chenrui333/terraformer/providers/ionoscloud/migration"
 	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -119,7 +120,6 @@ func (p *IonosCloudProvider) GetSupportedService() map[string]terraformutils.Ser
 		"pg_user":                  &DBaaSPgSQLUserGenerator{},
 		"pg_database":              &DBaaSPgSQLDatabaseGenerator{},
 		"mongo_cluster":            &DBaaSMongoClusterGenerator{},
-		"mongo_user":               &DBaaSMongoUserGenerator{},
 		"backup_unit":              &BackupUnitGenerator{},
 		"ipblock":                  &IPBlockGenerator{},
 		"k8s_cluster":              &KubernetesClusterGenerator{},
@@ -138,8 +138,6 @@ func (p *IonosCloudProvider) GetSupportedService() map[string]terraformutils.Ser
 		"private_crossconnect":               &PrivateCrossConnectGenerator{},
 		"s3_key":                             &S3KeyGenerator{},
 		"container_registry":                 &ContainerRegistryGenerator{},
-		"dataplatform_cluster":               &DataPlatformClusterGenerator{},
-		"dataplatform_node_pool":             &DataPlatformNodePoolGenerator{},
 		"share":                              &ShareGenerator{},
 		"user":                               &UserGenerator{},
 		"container_registry_token":           &ContainerRegistryTokenGenerator{},
@@ -150,8 +148,22 @@ func (p *IonosCloudProvider) GetSupportedService() map[string]terraformutils.Ser
 	}
 }
 
+// ValidateFilters rejects obsolete selections before initializing credentials or a plugin.
+func (*IonosCloudProvider) ValidateFilters(raw, services []string) error {
+	for _, service := range services {
+		if err := migration.CheckService(service); err != nil {
+			return err
+		}
+	}
+	var s Service
+	return s.ParseFilters(raw)
+}
+
 func (p *IonosCloudProvider) InitService(serviceName string, verbose bool) error {
 	if !terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
+		if err := migration.CheckService(serviceName); err != nil {
+			return err
+		}
 		return errors.New(helpers.Ionos + ": " + serviceName + " not supported service")
 	}
 	p.Service.SetArgs(map[string]interface{}{

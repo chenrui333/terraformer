@@ -111,7 +111,7 @@ This inventory is a validated coverage snapshot. A test compares every direct pr
 | heroku | no | no | not present yet |
 | honeycombio | no | no | not present yet |
 | ibm | no | no | not present yet |
-| ionoscloud | no | no | not present yet |
+| ionoscloud | yes | no | metadata present |
 | keycloak | yes | no | metadata present |
 | kafka | yes | yes | metadata present; provider-specific assertions |
 | kubernetes | yes | yes | metadata present; provider-specific assertions |
