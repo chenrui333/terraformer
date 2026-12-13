@@ -189,7 +189,38 @@ Use `terraformer import` directly if your provider relies on private bytes or re
 
 Some CLIs omit resource identities when exporting state. For example, OpenTofu 1.11.14 retains private bytes but omits resource identity from `state pull` output. This command does not change stored state.
 
-The rest of subcommands and parameters are identical to the `import` command.
+Use the same options as `import`, but supply credentials through the environment
+rather than command-line flags (which may also appear in shell history).
+Keep `plan.json` private: it contains resource state, filters and output paths.
+Never replay an untrusted plan. Review the generated provider configuration,
+especially broker addresses and authentication endpoints, before running Terraform.
+
+Older plans may contain plaintext credentials, **even when discovery used
+environment variables**. Restrict access to old copies and backups, rotate any
+credentials that may have been exposed, and regenerate plans in a fresh directory.
+Do not copy secrets into the empty argument slots. For `import plan`, keep the
+same trusted environment as for discovery:
+
+- Auth0, commercetools, Heroku, Keycloak, Logz.io, Okta and RabbitMQ: use the
+  provider's usual environment settings. Discovery secrets are not saved.
+  `KEYCLOAK_CACERT` is saved, so use a certificate-only PEM without private keys.
+- GitHub: use `GITHUB_TOKEN` or GitHub App authentication. For GitHub Enterprise
+  and self-managed GitLab, replay ignores saved `--base-url` values. Set
+  `GITHUB_BASE_URL` or `GITLAB_BASE_URL` for Terraform and verify the intended
+  provider endpoint before running a plan or apply.
+- Opsgenie: set `OPSGENIE_API_KEY` and the bare regional host in
+  `OPSGENIE_API_URL` before discovery. Replay honors the host saved by discovery.
+- Datadog: set `DATADOG_API_KEY` and `DATADOG_APP_KEY`. For a non-default site,
+  set `DATADOG_HOST` before replay; the saved `--api-url` is ignored.
+- Gmail: set `GOOGLE_CREDENTIALS` and, for impersonation, `IMPERSONATED_USER_EMAIL`.
+  Replay does not use the saved `--email` address.
+- For other inline credentials, use `GITLAB_TOKEN`, `MACKEREL_API_KEY`,
+  `NEW_RELIC_API_KEY`, `OCTOPUS_CLI_API_KEY`, `PAGERDUTY_TOKEN` or `VAULT_TOKEN`.
+  For an explicit Octopus `--server`, set `OCTOPUS_CLI_SERVER` to that exact URL
+  on replay. Do not embed credentials or query strings in endpoint URLs.
+- Kafka: use environment variables for private keys, SASL passwords and AWS
+  container credentials. Use certificate-only PEMs for certificate arguments.
+  Replay renders the saved public settings without loading local credentials.
 
 ```
 $ terraformer plan google --resources=networks,firewall --projects=my-project --regions=europe-west1-d

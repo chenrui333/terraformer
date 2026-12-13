@@ -3,6 +3,7 @@
 package kafka
 
 import (
+	"encoding/json"
 	"errors"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -21,6 +22,17 @@ func (p *Provider) Init(args []string) error {
 	}
 	if err := config.validate(); err != nil {
 		return err
+	}
+	p.config = config
+	return nil
+}
+
+// InitPlan renders the saved broker configuration without attaching ambient
+// SASL, TLS or AWS credentials to endpoints supplied by an editable plan.
+func (p *Provider) InitPlan(args []string) error {
+	var config Config
+	if len(args) != 1 || json.Unmarshal([]byte(args[0]), &config) != nil || config.validate() != nil {
+		return errors.New("kafka: invalid plan configuration; regenerate the plan")
 	}
 	p.config = config
 	return nil
@@ -99,12 +111,6 @@ func (p *Provider) safeConfigMap() map[string]interface{} {
 	}
 	if p.config.SASLAWSRegion != "" {
 		config["sasl_aws_region"] = p.config.SASLAWSRegion
-	}
-	if p.config.SASLAWSContainerAuthorizationTokenFile != "" {
-		config["sasl_aws_container_authorization_token_file"] = p.config.SASLAWSContainerAuthorizationTokenFile
-	}
-	if p.config.SASLAWSContainerCredentialsFullURI != "" {
-		config["sasl_aws_container_credentials_full_uri"] = p.config.SASLAWSContainerCredentialsFullURI
 	}
 	if p.config.SASLAWSRoleARN != "" {
 		config["sasl_aws_role_arn"] = p.config.SASLAWSRoleARN

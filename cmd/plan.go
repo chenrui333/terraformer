@@ -218,6 +218,12 @@ func ExportPlanFile(plan *ImportPlan, path, filename string) (result error) {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
+	// Discovery and refresh still own the original arguments.
+	saved := *plan
+	saved.Args, err = savedPlanArgs(plan.Provider, plan.Args)
+	if err != nil {
+		return err
+	}
 	// Preserve the previous plan until encoding and close both succeed.
 	f, err := os.CreateTemp(path, ".plan-*")
 	if err != nil {
@@ -226,7 +232,7 @@ func ExportPlanFile(plan *ImportPlan, path, filename string) (result error) {
 	defer os.Remove(f.Name())
 	enc := json.NewEncoder(f)
 	enc.SetIndent("", "\t")
-	if err := enc.Encode(plan); err != nil {
+	if err := enc.Encode(&saved); err != nil {
 		return errors.Join(err, f.Close())
 	}
 	if err := errors.Join(f.Sync(), f.Close()); err != nil {
