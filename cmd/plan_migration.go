@@ -24,6 +24,21 @@ func (plan *ImportPlan) checkSelectors() error {
 		service, resource = migration.CheckService, migration.CheckService
 	case "octopusdeploy":
 		service, resource = checkOctopusService, checkOctopusService
+	case "honeycombio", "logzio":
+		// Legacy names still select the new resources in discovery filters.
+		// Only a stored resource of the retired type needs migration.
+		legacy, replacement := "honeycombio_board", "honeycombio_flexible_board"
+		if plan.Provider == "logzio" {
+			legacy, replacement = "logzio_alert", "logzio_alert_v2"
+		}
+		for _, rows := range plan.ImportedResource {
+			for i := range rows {
+				if info := rows[i].InstanceInfo; info != nil && info.Type == legacy {
+					return fmt.Errorf("%s was retired; regenerate the plan in a new directory for %s and reconcile state instead of renaming the old type", legacy, replacement)
+				}
+			}
+		}
+		return nil
 	case "fastly":
 		// service_v1 is still a valid CLI group, but not a resource type.
 		resource = func(name string) error {
