@@ -241,6 +241,8 @@ terraformer import azure -R my_resource_group -r storage_blob \
   --filter="storage_blob='https://myaccount.blob.core.windows.net/assets/images/logo.png'"
 ```
 
-Blob IDs use the account's primary blob endpoint and a URL-escaped path. Snapshots, old versions and deleted blobs are not separate resources. Terraformer does not download contents or retain copy-source URLs, which may contain access tokens. Review any required source configuration before applying changes.
+Blob IDs use the account's primary blob endpoint and a URL-escaped path. AzureRM 5.16.0 [checks the storage domain suffix](https://github.com/hashicorp/terraform-provider-azurerm/blob/v5.16.0/internal/services/storage/client/client.go#L44). Terraformer accepts standard blob endpoints for `public`, `china` and `usgovernment`. DNS-zone endpoints such as `<account>.z13.blob.storage.azure.net` cannot refresh with the public cloud's `core.windows.net` suffix. Custom metadata hosts are also unsupported for blob inventory. Discovery reports an error rather than publishing incomplete results.
+
+Snapshots, old versions and deleted blobs are not separate resources. Terraformer does not download contents or retain copy-source URLs, which may contain access tokens. Review any required source configuration before applying changes.
 
 Regenerate old storage plans in a new output directory. Container labels now include the account; blob labels include a hash of the complete URL. Reconcile existing Terraform addresses and IDs before using the new output; this does not migrate existing state.

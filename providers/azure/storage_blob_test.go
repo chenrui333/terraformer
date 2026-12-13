@@ -25,6 +25,7 @@ type blobTransport struct {
 	secondPageFails bool
 	filtered        bool
 	endpoint        string
+	mixedAccounts   bool
 }
 
 func (tr blobTransport) Do(req *http.Request) (*http.Response, error) {
@@ -35,6 +36,10 @@ func (tr blobTransport) Do(req *http.Request) (*http.Response, error) {
 	var body string
 	switch req.URL.Path {
 	case strings.TrimSuffix(testAccountID, "/demo"):
+		if tr.mixedAccounts {
+			body = `{"value":[{"id":"` + testAccountID + `","name":"demo","properties":{"primaryEndpoints":{"blob":"` + testBlobEndpoint + `"}}},{"id":"` + strings.TrimSuffix(testAccountID, "/demo") + `/other","name":"other","properties":{"primaryEndpoints":{"blob":"https://other.z13.blob.storage.azure.net/"}}}]}`
+			break
+		}
 		if tr.endpoint == "" {
 			tr.endpoint = testBlobEndpoint
 		}
@@ -44,7 +49,10 @@ func (tr blobTransport) Do(req *http.Request) (*http.Response, error) {
 	case "/next":
 		body = `{"value":[{"name":"assets","id":"` + testContainerPath + `/assets"}]}`
 	case "/docs", "/assets", "/$root":
-		if req.URL.Host != "demo.blob.core.usgovcloudapi.net" || req.URL.Query().Get("include") != "" || req.URL.Query().Get("comp") != "list" || (tr.filtered && req.URL.Path == "/assets") {
+		if tr.endpoint == "" {
+			tr.endpoint = testBlobEndpoint
+		}
+		if "https://"+req.URL.Host != strings.TrimSuffix(tr.endpoint, "/") || req.URL.Query().Get("include") != "" || req.URL.Query().Get("comp") != "list" || (tr.filtered && req.URL.Path == "/assets") {
 			return nil, fmt.Errorf("unexpected data plane request %s", req.URL)
 		}
 		contentType = "application/xml"
@@ -80,7 +88,7 @@ func testStorageProvider(t *testing.T, selector string, transport blobTransport)
 	options.Transport = transport
 	options.Retry.MaxRetries = -1
 	provider := &AzureProvider{
-		config:        providerConfig{SubscriptionID: "sub"},
+		config:        providerConfig{SubscriptionID: "sub", Environment: "usgovernment"},
 		resourceGroup: "rg",
 		clientOptions: options,
 		credential:    &stubTokenCredential{token: azcore.AccessToken{Token: "test", ExpiresOn: time.Now().Add(time.Hour)}},
@@ -125,12 +133,38 @@ func TestStorageDiscovery(t *testing.T) {
 func TestStorageBlobEndpointRejection(t *testing.T) {
 	t.Setenv("ARM_STORAGE_USE_AZUREAD", "true")
 	for _, endpoint := range []string{
-		"http://demo.blob.core.windows.net", "https://other.blob.core.windows.net",
-		"https://user@demo.blob.core.windows.net", testBlobEndpoint + "?unsafe", testBlobEndpoint + "#unsafe", testBlobEndpoint + "path",
+		"http://demo.blob.core.usgovcloudapi.net", "https://other.blob.core.usgovcloudapi.net",
+		"https://user@demo.blob.core.usgovcloudapi.net", testBlobEndpoint + "?unsafe", testBlobEndpoint + "#unsafe", testBlobEndpoint + "path",
+		"https://demo.blob.core.windows.net/", "https://demo.blob.core.usgovcloudapi.net.untrusted.example/",
+		"https://demo.z13.blob.storage.azure.net/",
 	} {
 		err := testStorageProvider(t, "storage_blob", blobTransport{endpoint: endpoint}).Service.InitResources()
 		if err == nil || !strings.Contains(err.Error(), "invalid primary blob endpoint") || strings.Contains(err.Error(), endpoint) {
 			t.Fatalf("expected redacted rejection for %s, got %v", endpoint, err)
+		}
+	}
+}
+
+func TestStorageBlobCloudEndpoints(t *testing.T) {
+	t.Setenv("ARM_STORAGE_USE_AZUREAD", "true")
+	for _, tc := range []struct {
+		environment, endpoint string
+	}{
+		{"public", "https://demo.blob.core.windows.net/"},
+		{"china", "https://demo.blob.core.chinacloudapi.cn"},
+		{"usgovernment", testBlobEndpoint},
+	} {
+		p := testStorageProvider(t, "storage_blob", blobTransport{endpoint: tc.endpoint})
+		p.config.Environment = tc.environment
+		if err := p.InitService("storage_blob", false); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.Service.InitResources(); err != nil {
+			t.Fatal(err)
+		}
+		want := strings.TrimSuffix(tc.endpoint, "/") + "/docs/later.txt"
+		if got := p.Service.GetResources(); len(got) != 3 || got[1].InstanceState.ID != want {
+			t.Fatalf("expected blob ID %s, got %+v", want, got)
 		}
 	}
 }
@@ -217,7 +251,7 @@ func TestStorageBlobScope(t *testing.T) {
 	if err := testStorageProvider(t, "storage_blob", blobTransport{secondPageFails: true}).Service.InitResources(); err == nil || !strings.Contains(err.Error(), "second page failed") {
 		t.Fatalf("expected page error, got %v", err)
 	}
-	blobs := testStorageProvider(t, "storage_blob", blobTransport{filtered: true}).Service
+	blobs := testStorageProvider(t, "storage_blob", blobTransport{filtered: true, mixedAccounts: true}).Service
 	if err := blobs.ParseFilters([]string{"storage_blob='" + testBlobEndpoint + "docs/later.txt'"}); err != nil {
 		t.Fatal(err)
 	}

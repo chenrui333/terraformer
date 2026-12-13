@@ -56,6 +56,22 @@ func (g *StorageBlobGenerator) ParseFilters(raw []string) error {
 	return nil
 }
 
+// AzureRM 5.16.0 parses blob IDs using Environment.Storage.DomainSuffix().
+// Do not substitute a public-cloud host for an unsupported DNS-zone endpoint.
+func blobDomainSuffix(config providerConfig) (string, error) {
+	if config.MetadataHost == "" {
+		switch config.Environment {
+		case "public", "":
+			return "core.windows.net", nil
+		case "china":
+			return "core.chinacloudapi.cn", nil
+		case "usgovernment":
+			return "core.usgovcloudapi.net", nil
+		}
+	}
+	return "", fmt.Errorf("storage_blob requires a known AzureRM storage suffix; use the public, china or usgovernment environment without a custom metadata host")
+}
+
 func (g *StorageBlobGenerator) InitResources() error {
 	// AzureRM defaults to Shared Key on refresh. Don't let a read-only
 	// inventory unexpectedly retrieve account keys through the provider.
@@ -63,31 +79,49 @@ func (g *StorageBlobGenerator) InitResources() error {
 		return fmt.Errorf("storage_blob requires ARM_STORAGE_USE_AZUREAD=true and Storage Blob Data Reader access")
 	}
 	ctx := context.Background()
+	suffix, err := blobDomainSuffix(g.Args["config"].(providerConfig))
+	if err != nil {
+		return err
+	}
 	subscription, group, credential, options := g.getClientArgs()
 	containers := NewStorageContainerGenerator(subscription, credential, options, group)
 	var client *azblob.Client
 	var previous *armstorage.Account
-	var endpoint *url.URL
-	return containers.walkContainers(ctx, func(account *armstorage.Account, container *armstorage.ListContainerItem) error {
+	var endpoint url.URL
+	return containers.walkContainers(ctx, g.blobAccountSelected, func(account *armstorage.Account, container *armstorage.ListContainerItem) error {
 		if account != previous {
 			if account.Properties == nil || account.Properties.PrimaryEndpoints == nil || account.Properties.PrimaryEndpoints.Blob == nil {
 				return fmt.Errorf("storage account %q has no primary blob endpoint", *account.Name)
 			}
-			var err error
-			endpoint, err = url.Parse(*account.Properties.PrimaryEndpoints.Blob)
-			if err != nil || endpoint.Scheme != "https" || !strings.HasPrefix(endpoint.Host, *account.Name+".") ||
-				endpoint.User != nil || endpoint.RawQuery != "" || endpoint.ForceQuery || endpoint.Fragment != "" ||
-				(endpoint.Path != "" && endpoint.Path != "/") {
-				return fmt.Errorf("invalid primary blob endpoint for storage account %q", *account.Name)
+			host := *account.Name + ".blob." + suffix
+			if strings.TrimSuffix(*account.Properties.PrimaryEndpoints.Blob, "/") != "https://"+host {
+				return fmt.Errorf("invalid primary blob endpoint for storage account %q: AzureRM requires <account>.blob.%s; DNS-zone and custom endpoints are unsupported", *account.Name, suffix)
 			}
+			endpoint = url.URL{Scheme: "https", Host: host}
 			client, err = azblob.NewClient(endpoint.String(), credential, &azblob.ClientOptions{ClientOptions: options.ClientOptions})
 			if err != nil {
 				return err
 			}
 			previous = account
 		}
-		return g.listBlobs(ctx, client, *endpoint, container)
+		return g.listBlobs(ctx, client, endpoint, container)
 	})
+}
+
+// An unsupported account outside an exact selection must not block it.
+func (g *StorageBlobGenerator) blobAccountSelected(account string) bool {
+	for _, filter := range g.Filter {
+		if filter.FieldPath != "id" || !filter.IsApplicable("storage_blob") {
+			continue
+		}
+		for _, id := range filter.AcceptableValues {
+			if strings.HasPrefix(id, "https://"+account+".") {
+				return true
+			}
+		}
+		return false
+	}
+	return true
 }
 
 func (g *StorageBlobGenerator) listBlobs(ctx context.Context, client *azblob.Client, endpoint url.URL, container *armstorage.ListContainerItem) error {

@@ -72,7 +72,7 @@ func (g *StorageContainerGenerator) ParseFilters(raw []string) error {
 
 func (g StorageContainerGenerator) ListBlobContainers() ([]terraformutils.Resource, error) {
 	var resources []terraformutils.Resource
-	err := g.walkContainers(context.Background(), func(account *armstorage.Account, container *armstorage.ListContainerItem) error {
+	err := g.walkContainers(context.Background(), nil, func(account *armstorage.Account, container *armstorage.ListContainerItem) error {
 		if *container.Name == "$root" {
 			selected := false
 			for _, filter := range g.Filter {
@@ -93,7 +93,7 @@ func (g StorageContainerGenerator) ListBlobContainers() ([]terraformutils.Resour
 	return resources, err
 }
 
-func (g *StorageContainerGenerator) walkContainers(ctx context.Context, visit func(*armstorage.Account, *armstorage.ListContainerItem) error) error {
+func (g *StorageContainerGenerator) walkContainers(ctx context.Context, selected func(string) bool, visit func(*armstorage.Account, *armstorage.ListContainerItem) error) error {
 	subscriptionID, _, credential, clientOptions := g.getClientArgs()
 	client, err := armstorage.NewBlobContainersClient(subscriptionID, credential, clientOptions)
 	if err != nil {
@@ -106,6 +106,9 @@ func (g *StorageContainerGenerator) walkContainers(ctx context.Context, visit fu
 
 	for _, account := range accounts {
 		if account.Kind != nil && *account.Kind == armstorage.KindFileStorage {
+			continue
+		}
+		if selected != nil && !selected(*account.Name) {
 			continue
 		}
 		id, err := ParseAzureResourceID(*account.ID)
