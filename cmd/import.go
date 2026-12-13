@@ -4,8 +4,11 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"log"
+	"os"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -152,7 +155,7 @@ func Import(provider terraformutils.ProviderGenerator, options ImportOptions, ar
 
 	initAllServicesResources(providerMapping, options, args, providerWrapper, processReport)
 
-	err = terraformutils.RefreshResourcesByProvider(providerMapping, providerWrapper, processReport, sessionKey)
+	err = refreshScope(providerMapping, providerWrapper, sessionKey)
 	if err != nil {
 		return err
 	}
@@ -165,6 +168,17 @@ func Import(provider terraformutils.ProviderGenerator, options ImportOptions, ar
 	providerMapping.ConvertTypedStates(providerWrapper, processReport)
 
 	return importFromPlan(providerMapping, options, args, processReport, eventStart)
+}
+
+func refreshScope(mapping *terraformutils.ProvidersMapping, wrapper *providerwrapper.ProviderWrapper, sessionKey string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	batch, finish := wrapper.ForRefresh(ctx)
+	defer finish()
+	if err := terraformutils.RefreshResourcesByProvider(mapping, batch, processReport, sessionKey); err != nil {
+		return err
+	}
+	return ctx.Err()
 }
 
 func validateImportFilters(provider terraformutils.ProviderGenerator, filters, resources, excludes []string) error {

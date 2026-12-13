@@ -174,6 +174,17 @@ func (d Diagnostics) Err() error {
 	return errors.New(strings.Join(messages, "; "))
 }
 
+// ForRefresh scopes an already configured client to one worker batch. Keep
+// plugin shutdown cancellation as well as command interrupt cancellation.
+func (p *GRPCProvider) ForRefresh(ctx context.Context) (*GRPCProvider, func()) {
+	child, cancel := context.WithCancel(p.ctx)
+	stop := context.AfterFunc(ctx, cancel)
+	return &GRPCProvider{client: p.client, ctx: child, schema: p.schema}, func() {
+		stop()
+		cancel()
+	}
+}
+
 func (p *GRPCProvider) GetProviderSchema() GetProviderSchemaResponse {
 	if p.schema != nil {
 		return *p.schema
@@ -204,7 +215,9 @@ func (p *GRPCProvider) ReadResource(r ReadResourceRequest) ReadResourceResponse 
 
 func (p *GRPCProvider) ImportResourceState(r ImportResourceStateRequest) ImportResourceStateResponse {
 	schema := p.GetProviderSchema()
-	return p.client.ImportResourceState(p.ctx, r, schema)
+	ctx, cancel := context.WithTimeout(p.ctx, 5*time.Minute)
+	defer cancel()
+	return p.client.ImportResourceState(ctx, r, schema)
 }
 
 func (p provider5Client) GetProviderSchema(ctx context.Context) (GetProviderSchemaResponse, bool) {
