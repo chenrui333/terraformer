@@ -103,6 +103,7 @@ func validateBlocks(name string, data []byte, visit func(*hcl.Block) error) erro
 		(bytes.HasPrefix(data, []byte("resource \"")) || bytes.HasPrefix(data, []byte("output \""))) &&
 		!bytes.Contains(data, []byte("<<")) && !bytes.Contains(data, []byte("/*"))
 	pos := hcl.InitialPos
+	attributes := map[string]bool{}
 	for {
 		part := data
 		if chunked && len(data) > validationChunk {
@@ -120,13 +121,17 @@ func validateBlocks(name string, data []byte, visit func(*hcl.Block) error) erro
 		if diags.HasErrors() {
 			return fmt.Errorf("invalid generated configuration %s: %s", name, diags.Error())
 		}
-		var content *hcl.BodyContent
 		if chunked {
-			// Don't hide duplicate top-level attributes across boundaries.
-			content, diags = file.Body.Content(schema)
-		} else {
-			content, _, diags = file.Body.PartialContent(schema)
+			// ParseConfig checks duplicates within each part. Match that check
+			// across boundaries without rejecting other top-level block kinds.
+			for key := range file.Body.(*hclsyntax.Body).Attributes {
+				if attributes[key] {
+					return fmt.Errorf("duplicate top-level attribute %q in %s", key, name)
+				}
+				attributes[key] = true
+			}
 		}
+		content, _, diags := file.Body.PartialContent(schema)
 		if diags.HasErrors() {
 			return fmt.Errorf("invalid generated blocks in %s: %s", name, diags.Error())
 		}

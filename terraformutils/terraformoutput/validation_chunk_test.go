@@ -18,7 +18,8 @@ func TestChunkedValidation(t *testing.T) {
 		{"resource \"sample\" \"last\" {\n}\n", ""},
 		{"resource \"sample\" \"first\" {\n}\n", "duplicate or missing state"},
 		{"resource \"sample\" \"last\" {\n", "invalid generated configuration"},
-		{"resource \"sample\" \"last\" {\n}\ninvalid = 1\n", "invalid generated blocks"},
+		{"resource \"sample\" \"last\" {\n}\nlocals { enabled = true }\nprovider \"sample\" {}\nterraform {}\n", ""},
+		{"value = 1\nresource \"sample\" \"last\" {\n}\n", ""},
 	} {
 		dir := t.TempDir()
 		g := Generation{Path: dir, Owner: "test", Counts: map[string]int{"sample": 2}, Render: func(stage string) ([]byte, error) {
@@ -31,6 +32,10 @@ func TestChunkedValidation(t *testing.T) {
 		if err != nil {
 			assertAbsent(t, dir, stateName, "sample.tf")
 		}
+	}
+	duplicate := "output \"one\" {}\nvalue = 1\n" + head + "value = 2\n"
+	if err := validateBlocks("out.tf", []byte(duplicate), func(*hcl.Block) error { return nil }); err == nil || !strings.Contains(err.Error(), "duplicate top-level attribute") {
+		t.Fatalf("duplicate across chunk boundary: %v", err)
 	}
 	for _, literal := range []string{"<<EOF\n" + padding + "\n}\nEOF", "1 /*" + padding + "\n}\n*/"} {
 		data := fmt.Sprintf("output \"test\" {\n value = %s\n}\n", literal)
