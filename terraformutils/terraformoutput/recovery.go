@@ -240,7 +240,7 @@ func (tx *transaction) checkManifests() error {
 	if err := tx.Old.checkRecord(remote); err != nil {
 		return err
 	}
-	return CheckReplacement(tx.Old.Owner, tx.Next.Owner, tx.Old.Counts, tx.Next.Counts)
+	return checkPublishedScope(tx.Old.Owner, tx.Next.Owner, tx.Old.Counts, tx.Next.Counts, true)
 }
 
 // The intent includes the manifest's own digest. Reconstruct exactly what
