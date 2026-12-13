@@ -204,13 +204,12 @@ func TestFastlyEmptyACLRead(t *testing.T) {
 				}
 			}
 			pm := terraformutils.NewProvidersMapping(&FastlyProvider{})
-			pm.AddServiceToProvider("service_v1").(*FastlyProvider).Service = g
-			pm.ProcessResources(false)
+			pm.AddService("service_v1", g)
 			report := importreport.New()
 			pm.CleanupProviders(report)
 
 			kept := map[string]bool{}
-			for r := range pm.Resources {
+			for _, r := range pm.GetResourcesByService()["service_v1"] {
 				kept[r.InstanceState.ID] = true
 			}
 			if !kept["svc/other"] || kept["svc/acl"] != tt.keep {
