@@ -4,6 +4,7 @@ package tfcompat
 
 import (
 	"encoding/json"
+	"maps"
 	"strings"
 
 	"github.com/zclconf/go-cty/cty"
@@ -100,7 +101,7 @@ func (s *InstanceState) HasCurrentTypedAttributes() bool {
 	if s == nil || len(s.TypedAttributes) == 0 || s.typedAttributesFlatmap == nil {
 		return false
 	}
-	return stringMapsEqual(s.typedAttributesFlatmap, s.Attributes)
+	return maps.Equal(s.typedAttributesFlatmap, s.Attributes)
 }
 
 func (s *InstanceState) SetTypedAttributes(raw json.RawMessage) {
@@ -137,16 +138,4 @@ func cloneStringMap(input map[string]string) map[string]string {
 		output[key] = value
 	}
 	return output
-}
-
-func stringMapsEqual(left, right map[string]string) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for key, leftValue := range left {
-		if right[key] != leftValue {
-			return false
-		}
-	}
-	return true
 }
