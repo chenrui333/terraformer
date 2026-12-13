@@ -92,15 +92,20 @@ var (
 	// Service lists use nested bullets, flat lists, or a linked type after an arrow.
 	resourceBullet = regexp.MustCompile("^([ \\t]*)(?:[*-]\\s+)+(?:`[^`]+` → )?\\[?`?([a-z][a-z0-9_]+)`?(?:$|\\]|\\s)")
 	// Only the resource column of a service table, never the first column of a skip list.
-	resourceColumn = regexp.MustCompile("^\\|\\s*`[^`]+`\\s*\\|\\s*`([a-z][a-z0-9_]+)`\\s*\\|")
+	resourceColumn = regexp.MustCompile("^\\|\\s*`[^`]+`\\s*\\|\\s*([^|]+)\\|")
+	resourceGroup  = regexp.MustCompile("^[*-] +[A-Za-z ]+: +(`.*)$")
+	resourceList   = regexp.MustCompile("^`[a-z][a-z0-9_]+`(?:,\\s*`[a-z][a-z0-9_]+`)*$")
 )
 
 func documentedProviderResources(name, markdown string) []string {
 	prefix := strings.TrimSuffix(name, "-beta") + "_"
 	resources := map[string]struct{}{}
 	var fence string
+	var continued bool
 	for line := range strings.Lines(markdown) {
 		trimmed := strings.TrimSpace(line)
+		continuation := continued && strings.HasPrefix(line, "  ")
+		continued = false
 		if fence != "" {
 			if strings.HasPrefix(trimmed, fence) {
 				fence = ""
@@ -111,10 +116,31 @@ func documentedProviderResources(name, markdown string) []string {
 			fence = trimmed[:3]
 			continue
 		}
-		var resource string
+		// Only accept complete lists of code spans. Examples in explanatory
+		// prose and the first (selector) column need not name managed types.
+		var list string
 		if match := resourceColumn.FindStringSubmatch(line); match != nil {
-			resource = match[1]
-		} else if match := resourceBullet.FindStringSubmatch(line); match != nil {
+			list = strings.TrimSpace(match[1])
+		} else if group := resourceGroup.FindStringSubmatch(trimmed); group != nil {
+			list = group[1]
+		} else if continuation {
+			list = trimmed
+		}
+		if list != "" {
+			values := strings.TrimSuffix(list, ",")
+			if resourceList.MatchString(values) {
+				continued = values != list
+				for value := range strings.SplitSeq(values, ",") {
+					name := strings.Trim(strings.TrimSpace(value), "`")
+					if strings.HasPrefix(name, prefix) {
+						resources[name] = struct{}{}
+					}
+				}
+			}
+			continue
+		}
+		var resource string
+		if match := resourceBullet.FindStringSubmatch(line); match != nil {
 			resource = match[2]
 			nested := match[1] != ""
 			switch {
@@ -137,6 +163,11 @@ func TestDocumentedProviderResources(t *testing.T) {
 		markdown string
 		want     []string
 	}{
+		{
+			name:     "okta",
+			markdown: "* Apps: `okta_a`, `okta_b`,\n  `okta_c`\n| `okta_selector` | `okta_d`, `okta_e` |\n* Note: `okta_removed` is unsupported\n",
+			want:     []string{"okta_a", "okta_b", "okta_c", "okta_d", "okta_e"},
+		},
 		{
 			name:     "vault",
 			markdown: "* `policy`\n    * `policy`\n* `generic_secret`\n    * `generic_secret`\n",
