@@ -63,7 +63,7 @@ func NewProviderWrapper(providerName string, providerConfig cty.Value, verbose b
 		}
 	}
 
-	if err := p.initProvider(verbose); err != nil {
+	if err := p.initProvider(); err != nil {
 		p.Kill()
 		return nil, err
 	}
@@ -90,7 +90,7 @@ func (p *ProviderWrapper) GetReadOnlyAttributes(resourceTypes map[string]struct{
 	r := p.GetSchema()
 
 	if r.Diagnostics.HasErrors() {
-		return nil, r.Diagnostics.Err()
+		return nil, importreport.ProviderFailure("provider schema", r.Diagnostics.Err())
 	}
 	readOnlyAttributes := make(map[string][]string, len(resourceTypes))
 	for name := range resourceTypes {
@@ -194,7 +194,7 @@ func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.I
 	}
 	schema := p.GetSchema()
 	if err := schema.Diagnostics.Err(); err != nil {
-		return nil, fmt.Errorf("get provider schema: %w", err)
+		return nil, importreport.ProviderFailure("provider schema", err)
 	}
 	resourceSchema, ok := schema.ResourceTypes[info.Type]
 	if !ok || resourceSchema.Block == nil {
@@ -419,20 +419,13 @@ func setPluginEnvironment(cmd *exec.Cmd, overrides []string) {
 	}
 }
 
-func (p *ProviderWrapper) initProvider(verbose bool, overrides ...string) error {
+func (p *ProviderWrapper) initProvider(overrides ...string) error {
 	providerFilePath, err := getProviderFileName(p.providerName)
 	if err != nil {
 		return err
 	}
-	options := hclog.LoggerOptions{
-		Name:   "plugin",
-		Level:  hclog.Error,
-		Output: os.Stdout,
-	}
-	if verbose {
-		options.Level = hclog.Trace
-	}
-	logger := hclog.New(&options)
+	// Plugin stderr and trace records may contain request bodies and auth
+	// headers. Verbose mode reports classified retries, not raw plugin logs.
 	cmd := exec.Command(providerFilePath)
 	setPluginEnvironment(cmd, overrides)
 	p.client = plugin.NewClient(
@@ -441,18 +434,18 @@ func (p *ProviderWrapper) initProvider(verbose bool, overrides ...string) error 
 			SkipHostEnv:      len(overrides) != 0,
 			HandshakeConfig:  providerproto.Handshake,
 			VersionedPlugins: providerproto.VersionedPlugins,
-			Logger:           logger,
+			Logger:           hclog.NewNullLogger(),
 			AllowedProtocols: []plugin.Protocol{plugin.ProtocolGRPC},
 			AutoMTLS:         true,
 			GRPCDialOptions:  []grpc.DialOption{grpc.WithDefaultServiceConfig(pluginServiceConfig)},
 		})
 	rpcClient, err := p.client.Client()
 	if err != nil {
-		return err
+		return importreport.ProviderFailure("plugin startup", err)
 	}
 	raw, err := rpcClient.Dispense(providerproto.ProviderPluginName)
 	if err != nil {
-		return err
+		return importreport.ProviderFailure("plugin handshake", err)
 	}
 
 	p.Provider = raw.(*providerproto.GRPCProvider)
@@ -469,7 +462,7 @@ func (p *ProviderWrapper) Restart(overrides ...string) error {
 		retrySleepMs: p.retrySleepMs,
 		verbose:      p.verbose,
 	}
-	if err := replacement.initProvider(p.verbose, overrides...); err != nil {
+	if err := replacement.initProvider(overrides...); err != nil {
 		replacement.Kill()
 		return err
 	}
@@ -486,7 +479,7 @@ func (p *ProviderWrapper) Restart(overrides ...string) error {
 func (p *ProviderWrapper) configureProvider() error {
 	p.schema = p.GetSchema()
 	if err := p.schema.Diagnostics.Err(); err != nil {
-		return fmt.Errorf("get provider schema: %w", err)
+		return importreport.ProviderFailure("provider schema", err)
 	}
 	config, err := p.schema.Provider.Block.CoerceValue(p.config)
 	if err != nil {
@@ -497,7 +490,7 @@ func (p *ProviderWrapper) configureProvider() error {
 		Config:           config,
 	})
 	if configureResp.Diagnostics.HasErrors() {
-		return configureResp.Diagnostics.Err()
+		return importreport.ProviderFailure("provider configuration", configureResp.Diagnostics.Err())
 	}
 	return nil
 }

@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package cmd
+
+import (
+	"bytes"
+	"errors"
+	"log"
+	"strings"
+	"testing"
+
+	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
+)
+
+type rejectedService struct{ terraformutils.Service }
+
+func (*rejectedService) InitResources() error {
+	return errors.New("ExpiredToken: provider returned canary-private-value")
+}
+
+func TestDiscoveryDiagnosticPrivacy(t *testing.T) {
+	for _, verbose := range []bool{true, false} {
+		provider := &testProvider{name: "sample"}
+		provider.Service = &rejectedService{}
+		report := importreport.New()
+		var out bytes.Buffer
+		old := log.Writer()
+		log.SetOutput(&out)
+		initAllServicesResources(terraformutils.NewProvidersMapping(provider), ImportOptions{Resources: []string{"first", "second"}, Verbose: verbose}, "session", nil, report)
+		log.SetOutput(old)
+		if err := report.WriteJSON(&out); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out.String(), "canary-private-value") {
+			t.Fatal("raw discovery failure leaked to log or report")
+		}
+		if !report.IsAuthFailed("session") || !strings.Contains(out.String(), "skipped") || !strings.Contains(out.String(), "first") {
+			t.Fatalf("lost auth classification or service context: %s", out.String())
+		}
+	}
+}

@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
-	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -333,15 +332,12 @@ func RefreshResourcesByProvider(providersMapping *ProvidersMapping, providerWrap
 func refreshOne(r *Resource, provider *providerwrapper.ProviderWrapper, panickedIDs *sync.Map, authAbort *atomic.Bool) {
 	defer func() {
 		if rec := recover(); rec != nil {
-			buf := make([]byte, 4096)
-			n := runtime.Stack(buf, false)
 			id := "<unknown>"
 			if r != nil && r.InstanceInfo != nil {
 				id = r.InstanceInfo.Id
 				panickedIDs.Store(id, true)
 			}
-			log.Printf("PANIC: Refresh failed for resource %s: %v\n%s",
-				id, rec, buf[:n])
+			log.Printf("PANIC: Refresh failed for resource %s (provider details withheld)", id)
 			if r != nil {
 				r.InstanceState = nil
 			}

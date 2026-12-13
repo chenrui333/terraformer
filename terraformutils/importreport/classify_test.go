@@ -5,11 +5,22 @@ package importreport
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
+
+func TestProviderFailurePreservesCategory(t *testing.T) {
+	for _, message := range []string{"Throttling", "ExpiredToken", "response"} {
+		cause := errors.New(message + ": canary-private-value")
+		err := ProviderFailure("refresh", cause)
+		if !errors.Is(err, cause) || ClassifyError(err) != ClassifyError(cause) || strings.Contains(err.Error(), "canary-private-value") || strings.Contains(err.Error(), message) {
+			t.Fatalf("lost cause, misclassified or exposed %s", message)
+		}
+	}
+}
 
 func TestClassifyError(t *testing.T) {
 	tests := []struct {
