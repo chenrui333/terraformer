@@ -68,13 +68,19 @@ func getProviderFileName(name string) (string, error) {
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		roots = append(roots, filepath.Join(home, ".terraform.d", "plugins", registryHost))
 	}
+	var readErr error
 	for _, root := range roots {
 		file, err := findPackage(root, namespace, typ, locked)
+		if _, ok := errors.AsType[*os.PathError](err); ok {
+			readErr = errors.Join(readErr, err)
+			continue
+		}
 		if err != nil || file != "" {
 			return file, err
 		}
 	}
-	return "", fmt.Errorf("provider %q not found for %s (locked version %q) in %s; run terraform init", name, source, locked, strings.Join(roots, ", "))
+	missing := fmt.Errorf("provider %q not found for %s (locked version %q) in %s; run terraform init", name, source, locked, strings.Join(roots, ", "))
+	return "", errors.Join(missing, readErr)
 }
 
 func findPackage(root, namespace, typ, locked string) (string, error) {

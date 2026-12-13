@@ -10,6 +10,20 @@ import (
 	"testing"
 )
 
+func TestProviderMirrorAfterUnreadableDataDirectory(t *testing.T) {
+	t.Chdir(t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("TF_DATA_DIR", "file")
+	if err := os.WriteFile("file", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := writeProviderBinary(t, filepath.Join(home, ".terraform.d", "plugins", registryHost, "hashicorp", "aws", "1.0.0", runtime.GOOS+"_"+runtime.GOARCH), "terraform-provider-aws_v1.0.0")
+	if got, err := getProviderFileName("aws"); err != nil || got != want {
+		t.Fatalf("got %q, %v; want %q", got, err, want)
+	}
+}
+
 func TestResolveProviderPackage(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("HOME", t.TempDir())
