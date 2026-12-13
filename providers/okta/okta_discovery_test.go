@@ -14,7 +14,9 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	oktasdk "github.com/okta/okta-sdk-golang/v9/okta"
+	"github.com/zclconf/go-cty/cty"
 )
 
 func TestOktaProviderRegistration(t *testing.T) {
@@ -94,6 +96,7 @@ func TestOktaEventHookImportBoundaries(t *testing.T) {
 	var g EventHookGenerator
 	hooks := []oktasdk.EventHook{safe}
 	for _, change := range []func(*oktasdk.EventHook){
+		func(h *oktasdk.EventHook) { h.Channel.Type = "OAUTH" },
 		func(h *oktasdk.EventHook) { h.Channel.Config.AuthScheme = &oktasdk.EventHookChannelConfigAuthScheme{} },
 		func(h *oktasdk.EventHook) { h.Channel.Config.Headers = []oktasdk.EventHookChannelConfigHeader{{}} },
 		func(h *oktasdk.EventHook) { h.Channel.Config.Uri = "https://user@example.com/events" },
@@ -101,6 +104,8 @@ func TestOktaEventHookImportBoundaries(t *testing.T) {
 		func(h *oktasdk.EventHook) { h.Events.Filter.Set(&oktasdk.EventHookFilters{}) },
 	} {
 		h := safe
+		otherID := fmt.Sprintf("wh-skipped-%d", len(hooks))
+		h.Id = &otherID
 		change(&h)
 		hooks = append(hooks, h)
 	}
@@ -109,21 +114,46 @@ func TestOktaEventHookImportBoundaries(t *testing.T) {
 		t.Fatalf("got %d hooks, want only the credential-free hook", len(resources))
 	}
 	assertOktaResource(t, resources[0], id, "event_hook_events", "okta_event_hook", map[string]string{})
+}
 
-	g.Resources = resources
-	attrs := resources[0].InstanceState.Attributes
-	attrs["channel.uri"] = safe.Channel.Config.Uri
-	attrs["auth.%"] = "0"
-	attrs["headers.#"] = "0"
-	if err := g.PostConvertHook(); err != nil {
-		t.Fatal(err)
-	}
-	for _, field := range []string{"auth.key", "headers.1.value", "channel.uri"} {
-		attrs[field] = "https://example.com/events?key=private"
-		if err := g.PostConvertHook(); err == nil || strings.Contains(err.Error(), "private") {
-			t.Fatalf("expected safe refusal of changed %s, got %v", field, err)
-		}
-		delete(attrs, field)
+func TestOktaEventHookRefreshBoundaries(t *testing.T) {
+	// Okta 8.0.0 uses top-level string maps for channel and auth, and
+	// a set of objects for headers. Use the same state shim as refresh.
+	header := cty.ObjectVal(map[string]cty.Value{
+		"key":   cty.StringVal("Authorization"),
+		"value": cty.StringVal("private"),
+	})
+	noAuth := cty.MapValEmpty(cty.String)
+	noHeaders := cty.SetValEmpty(header.Type())
+	const endpoint = "https://example.com/events"
+	for _, tc := range []struct {
+		name, uri     string
+		auth, headers cty.Value
+		reject        bool
+	}{
+		{"plain", endpoint, noAuth, noHeaders, false},
+		{"auth", endpoint, cty.MapVal(map[string]cty.Value{"key": cty.StringVal("Authorization")}), noHeaders, true},
+		{"headers", endpoint, noAuth, cty.SetVal([]cty.Value{header}), true},
+		{"query", endpoint + "?key=private", noAuth, noHeaders, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := cty.ObjectVal(map[string]cty.Value{
+				"id": cty.StringVal("wh-1"),
+				"channel": cty.MapVal(map[string]cty.Value{
+					"type":    cty.StringVal("HTTP"),
+					"version": cty.StringVal("1.0.0"),
+					"uri":     cty.StringVal(tc.uri),
+				}),
+				"auth":    tc.auth,
+				"headers": tc.headers,
+			})
+			var g EventHookGenerator
+			g.Resources = []terraformutils.Resource{{InstanceState: tfcompat.NewInstanceStateShimmedFromValue(state, 0)}}
+			err := g.PostConvertHook()
+			if (err != nil) != tc.reject || (err != nil && strings.Contains(err.Error(), "private")) {
+				t.Fatalf("PostConvertHook() = %v, want reject=%t without exposing credentials", err, tc.reject)
+			}
+		})
 	}
 }
 

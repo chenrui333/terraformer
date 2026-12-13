@@ -4,9 +4,9 @@
     {
       "resource": "okta_inline_hook",
       "service_family": "okta_inline_hook",
-      "reason": "Broad inline hook discovery cannot reconstruct channel credentials from a hook ID.",
+      "reason": "Authenticated inline hooks require write-only OAuth client secrets or authorization values that cannot be reconstructed from a hook ID.",
       "evidence": "Okta 8.0.0 has a passthrough importer. resourceInlineHookRead restores clientSecret and authScheme.value only from a prior channel_json, and flattenInlineHookAuth reads auth.value from prior state. The legacy selector discovered event hooks, not inline hooks.",
-      "status": "unsupported",
+      "status": "secret-required",
       "references": [
         "https://github.com/okta/terraform-provider-okta/blob/v8.0.0/okta/services/idaas/resource_okta_inline_hook.go#L122-L166",
         "https://github.com/okta/terraform-provider-okta/blob/v8.0.0/okta/services/idaas/resource_okta_inline_hook.go#L264-L274"
