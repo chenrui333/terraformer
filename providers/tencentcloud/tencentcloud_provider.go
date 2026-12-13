@@ -69,6 +69,9 @@ func (p *TencentCloudProvider) Init(args []string) error {
 
 func (p *TencentCloudProvider) InitService(serviceName string, verbose bool) error {
 	if !terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
+		if serviceName == "elasticsearch" || serviceName == "tcaplus" {
+			return errors.New("tencentcloud: " + serviceName + " import cannot recover the required password; see docs/tencentcloud.md")
+		}
 		return errors.New("tencentcloud: " + serviceName + " not supported service")
 	}
 	p.Service.SetArgs(map[string]interface{}{
@@ -90,14 +93,12 @@ func (p *TencentCloudProvider) GetSupportedService() map[string]terraformutils.S
 		"security_group": &SecurityGroupGenerator{},
 		"cbs":            &CbsGenerator{},
 		"cfs":            &CfsGenerator{},
-		"elasticsearch":  &EsGenerator{},
 		"gaap":           &GaapGenerator{},
 		"mongodb":        &MongodbGenerator{},
 		"mysql":          &MysqlGenerator{},
 		"redis":          &RedisGenerator{},
 		"ssl":            &SslGenerator{},
 		"scf":            &ScfGenerator{},
-		"tcaplus":        &TcaplusGenerator{},
 		"vpn":            &VpnGenerator{},
 		"eip":            &EipGenerator{},
 		"subnet":         &SubnetGenerator{},
@@ -134,10 +135,6 @@ func (p *TencentCloudProvider) GetResourceConnections() map[string]map[string][]
 			"vpc":    []string{"vpc_id", "id"},
 			"subnet": []string{"subnet_id", "id"},
 		},
-		"elasticsearch": {
-			"vpc":    []string{"vpc_id", "id"},
-			"subnet": []string{"subnet_id", "id"},
-		},
 		"mongodb": {
 			"vpc":    []string{"vpc_id", "id"},
 			"subnet": []string{"subnet_id", "id"},
@@ -155,10 +152,6 @@ func (p *TencentCloudProvider) GetResourceConnections() map[string]map[string][]
 			"vpc":    []string{"vpc_id", "id"},
 			"subnet": []string{"subnet_id", "id"},
 			"cos":    []string{"cos_bucket_name", "id"},
-		},
-		"tcaplus": {
-			"vpc":    []string{"vpc_id", "id"},
-			"subnet": []string{"subnet_id", "id"},
 		},
 		"vpn": {
 			"vpc": []string{"vpc_id", "id"},
