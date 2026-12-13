@@ -41,6 +41,13 @@ func TestGitHubOrganizationOwnership(t *testing.T) {
 			addresses: []string{base + "organization_blocks/" + block, base + "organization_projects/" + project},
 		},
 		{
+			name:      "wildcard with explicit aggregate and individual services excluded",
+			resources: []string{"*", "organization"},
+			excludes:  []string{"members", "organization_blocks", "organization_projects"},
+			calls:     []string{"members", "blocks", "projectsV2", "hooks", "repos", "teams", "user/keys"},
+			addresses: []string{base + "organization/" + member, base + "organization/" + block, base + "organization/" + project},
+		},
+		{
 			name:      "explicit aggregate",
 			resources: []string{"organization"},
 			calls:     []string{"members", "blocks", "projectsV2"},
@@ -105,10 +112,20 @@ func TestGitHubOrganizationOwnership(t *testing.T) {
 
 func TestGitHubOrganizationOverlapFailsPreflight(t *testing.T) {
 	provider := newGitHubProvider()
-	for _, service := range []string{"members", "organization_blocks", "organization_projects"} {
-		opts := githubImportOptions(ImportOptions{Resources: []string{service, "organization"}}, "acme")
-		if err := validateImport(provider, opts.Resources); err == nil || !strings.Contains(err.Error(), "organization already includes "+service) {
-			t.Errorf("expected overlap error for %s, got %v", service, err)
+	for _, tc := range []struct {
+		resources []string
+		conflict  string
+	}{
+		{[]string{"members", "organization"}, "members"},
+		{[]string{"organization_blocks", "organization"}, "organization_blocks"},
+		{[]string{"organization_projects", "organization"}, "organization_projects"},
+		{[]string{"*", "organization"}, "members"},
+		{[]string{"organization", "*"}, "members"},
+	} {
+		opts := githubImportOptions(ImportOptions{Resources: tc.resources}, "acme")
+		selected := filterValidationResources(provider, opts.Resources, opts.Excludes)
+		if err := validateImport(provider, selected); err == nil || !strings.Contains(err.Error(), "organization already includes "+tc.conflict) {
+			t.Errorf("expected overlap error for %v, got %v", tc.resources, err)
 		}
 	}
 	if err := validateImport(provider, []string{"organization", "organization_webhooks"}); err != nil {

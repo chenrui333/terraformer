@@ -15,8 +15,10 @@ Use `--excludes=members` with the wildcard to skip membership discovery.
 
 For compatibility, `--resources=organization` still writes all three types
 under `organization/`. Do not combine it with any of those individual
-services. `organization_webhooks` is separate. Exclusions apply to service
-names, not to types inside the aggregate.
+services. `--resources='*,organization'` also selects all three individual
+services and is rejected unless exclusions remove the overlap.
+`organization_webhooks` is separate. Exclusions apply to service names, not
+to types inside the aggregate.
 
 If a previous wildcard import created both layouts, back up the states and
 choose one layout before applying Terraform. Existing files and state are not

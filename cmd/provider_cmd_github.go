@@ -47,9 +47,9 @@ func newCmdGithubImporter(options ImportOptions) *cobra.Command {
 
 func githubImportOptions(options ImportOptions, organization string) ImportOptions {
 	options.PathPattern = strings.ReplaceAll(options.PathPattern, "{provider}", "{provider}/"+organization)
-	if slices.Contains(options.Resources, "*") {
-		// The compatibility aggregate would rediscover the three individual services,
-		// including any the user excluded. Keep it available for explicit imports.
+	// When organization is explicit, let normal wildcard expansion include it
+	// so ValidateImport can check for overlap after exclusions.
+	if slices.Contains(options.Resources, "*") && !slices.Contains(options.Resources, "organization") {
 		options.Resources = slices.DeleteFunc(providerServices(newGitHubProvider()), func(name string) bool {
 			return name == "organization"
 		})
