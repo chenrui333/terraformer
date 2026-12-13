@@ -9,6 +9,7 @@ import (
 	"log"
 	"runtime"
 	"sort"
+	"strconv"
 	"sync"
 	"sync/atomic"
 
@@ -131,7 +132,7 @@ func outputType(typeName string, value interface{}) interface{} {
 	switch value.(type) {
 	case bool:
 		return "bool"
-	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64, json.Number:
 		return "number"
 	default:
 		return "string"
@@ -144,6 +145,12 @@ func schemaVersion(meta map[string]interface{}) uint64 {
 		return 0
 	}
 	switch v := version.(type) {
+	case json.Number:
+		n, err := strconv.ParseUint(v.String(), 10, 64)
+		if err != nil {
+			return 0
+		}
+		return n
 	case int:
 		if v < 0 {
 			return 0

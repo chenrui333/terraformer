@@ -84,6 +84,7 @@ func LoadPlanfile(path string) (*ImportPlan, error) {
 
 	plan := &ImportPlan{}
 	dec := json.NewDecoder(f)
+	dec.UseNumber()
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(plan); err != nil {
 		return nil, err

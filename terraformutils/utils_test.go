@@ -23,6 +23,7 @@ func TestOutputType(t *testing.T) {
 		{"bool value", "", true, "bool"},
 		{"int value", "", 42, "number"},
 		{"float value", "", 3.14, "number"},
+		{"plan number", "", json.Number("9007199254740993"), "number"},
 		{"string value", "", "hello", "string"},
 		{"nil value defaults to string", "", nil, "string"},
 	}

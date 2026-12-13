@@ -6,6 +6,7 @@ package cmd
 import (
 	"fmt"
 	"log"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -392,7 +393,10 @@ func ImportFromPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan)
 
 	if !isServicePath {
 		var compactedResources []terraformutils.Resource
-		for _, resources := range importedResource {
+		connections := provider.GetResourceConnections()
+		for service, resources := range importedResource {
+			// The service name used by ConnectServices cannot be inferred from the resource type.
+			terraformoutput.SetResourceOutputs(resources, service, connections)
 			compactedResources = append(compactedResources, resources...)
 		}
 		e := printService(provider, "", options, compactedResources, importedResource)
@@ -431,14 +435,6 @@ func printService(provider terraformutils.ProviderGenerator, serviceName string,
 		if err := bucket.BucketUpload(path, tfStateFile); err != nil {
 			return err
 		}
-		// create Bucket file
-		bucketStateDataFile, err := terraformutils.Print(bucket.BucketGetTfData(path), map[string]struct{}{}, options.Output, !options.NoSort)
-		if err != nil {
-			return err
-		}
-		if err := terraformoutput.PrintFile(path+"/bucket.tf", bucketStateDataFile); err != nil {
-			return err
-		}
 	} else {
 		if serviceName == "" {
 			log.Println(provider.GetName() + " save tfstate")
@@ -449,83 +445,61 @@ func printService(provider terraformutils.ProviderGenerator, serviceName string,
 			return err
 		}
 	}
-	// Print hcl variables.tf
-	if serviceName != "" {
-		if options.Connect && len(provider.GetResourceConnections()[serviceName]) > 0 {
-			variables := map[string]map[string]map[string]interface{}{}
-			variables["data"] = map[string]map[string]interface{}{}
-			variables["data"]["terraform_remote_state"] = map[string]interface{}{}
-			if options.State == "bucket" {
-				bucket := terraformoutput.BucketState{
-					Name: options.Bucket,
-				}
-				for k := range provider.GetResourceConnections()[serviceName] {
-					if _, exist := importedResource[k]; !exist {
-						continue
-					}
-					variables["data"]["terraform_remote_state"][k] = map[string]interface{}{
-						"backend": "gcs",
-						"config":  bucket.BucketGetTfData(strings.ReplaceAll(path, serviceName, k)),
-					}
-				}
-			} else {
-				for k := range provider.GetResourceConnections()[serviceName] {
-					if _, exist := importedResource[k]; !exist {
-						continue
-					}
-					variables["data"]["terraform_remote_state"][k] = map[string]interface{}{
-						"backend": "local",
-						"config": map[string]interface{}{
-							"path": strings.Repeat("../", strings.Count(path, "/")) + strings.ReplaceAll(path, serviceName, k) + "terraform.tfstate",
-						},
-					}
-				}
-			}
-			// create variables file
-			if len(provider.GetResourceConnections()[serviceName]) > 0 && options.Connect && len(variables["data"]["terraform_remote_state"]) > 0 {
-				variablesFile, err := terraformutils.Print(variables, map[string]struct{}{"config": {}}, options.Output, !options.NoSort)
-				if err != nil {
-					return err
-				}
-				if err := terraformoutput.PrintFile(path+"/variables."+terraformoutput.GetFileExtension(options.Output), variablesFile); err != nil {
-					return err
-				}
-			}
+	return writeConnectionFiles(provider, serviceName, options, importedResource, path, path)
+}
+
+// References use the final path, even when files are written to a staging directory.
+func writeConnectionFiles(provider terraformutils.ProviderGenerator, serviceName string, options ImportOptions, importedResource map[string][]terraformutils.Resource, path, stage string) error {
+	ext := terraformoutput.GetFileExtension(options.Output)
+	bucket := terraformoutput.BucketState{Name: options.Bucket}
+	if options.State == "bucket" {
+		data, err := terraformutils.Print(bucket.BucketGetTfData(path), nil, options.Output, !options.NoSort)
+		if err != nil {
+			return err
 		}
+		if err := terraformoutput.PrintFile(filepath.Join(stage, "bucket."+ext), data); err != nil {
+			return err
+		}
+	}
+	if !options.Connect {
+		return nil
+	}
+
+	targets := map[string]string{}
+	if serviceName == "" {
+		targets["local"] = path
 	} else {
-		if options.Connect {
-			variables := map[string]map[string]map[string]interface{}{}
-			variables["data"] = map[string]map[string]interface{}{}
-			variables["data"]["terraform_remote_state"] = map[string]interface{}{}
-			if options.State == "bucket" {
-				bucket := terraformoutput.BucketState{
-					Name: options.Bucket,
-				}
-				variables["data"]["terraform_remote_state"]["local"] = map[string]interface{}{
-					"backend": "gcs",
-					"config":  bucket.BucketGetTfData(path),
-				}
-			} else {
-				variables["data"]["terraform_remote_state"]["local"] = map[string]interface{}{
-					"backend": "local",
-					"config": map[string]interface{}{
-						"path": "terraform.tfstate",
-					},
-				}
-			}
-			// create variables file
-			if options.Connect {
-				variablesFile, err := terraformutils.Print(variables, map[string]struct{}{"config": {}}, options.Output, !options.NoSort)
-				if err != nil {
-					return err
-				}
-				if err := terraformoutput.PrintFile(path+"/variables."+terraformoutput.GetFileExtension(options.Output), variablesFile); err != nil {
-					return err
-				}
+		for target := range provider.GetResourceConnections()[serviceName] {
+			if _, ok := importedResource[target]; ok {
+				targets[target] = Path(options.PathPattern, provider.GetName(), target, options.PathOutput)
 			}
 		}
 	}
-	return nil
+	if len(targets) == 0 {
+		return nil
+	}
+
+	sources := make(map[string]interface{}, len(targets))
+	for name, target := range targets {
+		if options.State == "bucket" {
+			sources[name] = map[string]interface{}{"backend": "gcs", "config": bucket.BackendConfig(target)}
+			continue
+		}
+		relative, err := filepath.Rel(path, filepath.Join(target, "terraform.tfstate"))
+		if err != nil {
+			return fmt.Errorf("resolve state path for %s: %w", name, err)
+		}
+		sources[name] = map[string]interface{}{
+			"backend": "local",
+			"config":  map[string]string{"path": filepath.ToSlash(relative)},
+		}
+	}
+	variables := map[string]interface{}{"data": map[string]interface{}{"terraform_remote_state": sources}}
+	data, err := terraformutils.Print(variables, map[string]struct{}{"config": {}}, options.Output, !options.NoSort)
+	if err != nil {
+		return err
+	}
+	return terraformoutput.PrintFile(filepath.Join(stage, "variables."+ext), data)
 }
 
 func Path(pathPattern, providerName, serviceName, output string) string {
