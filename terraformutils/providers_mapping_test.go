@@ -44,6 +44,10 @@ func TestServiceBatchOwnsRefreshAndCleanup(t *testing.T) {
 	if len(got) != 3 || len(got["other"]) != 0 || len(got["items"]) != 2 || got["items"][0].Item["id"] != "2" || got["items"][1].Item["id"] != "3" {
 		t.Fatal("refresh lost ownership, modified discovery order or discarded an empty service")
 	}
+	got["items"][0] = Resource{}
+	if first.Resources[0].InstanceState == nil || first.Resources[0].InstanceState.ID != "2" {
+		t.Fatal("post-processing modified the generator's resource slice")
+	}
 	first.SetResources([]Resource{NewSimpleResource("5", "five", "demo_item", "demo", nil)})
 	p.CleanupProviders(importreport.New())
 	if after := p.GetResourcesByService()["items"]; len(after) != 1 || after[0].InstanceState.ID != "5" {

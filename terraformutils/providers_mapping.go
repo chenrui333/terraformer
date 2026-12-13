@@ -12,8 +12,8 @@ import (
 )
 
 // ProvidersMapping owns the selected generators for one initialized scope.
-// Each generator owns its slice. Resource pointers are valid only until the
-// next cleanup, so the refresh index is never used during conversion.
+// Each generator owns its slice. Pointers from refreshBatch become invalid
+// when retain compacts the slice or a cleanup hook replaces it.
 type ProvidersMapping struct {
 	baseProvider ProviderGenerator
 	services     map[string]ServiceGenerator
@@ -71,7 +71,8 @@ func (p *ProvidersMapping) retain(keep map[*Resource]bool) {
 func (p *ProvidersMapping) GetResourcesByService() map[string][]Resource {
 	result := make(map[string][]Resource, len(p.services))
 	for name, service := range p.services {
-		result[name] = service.GetResources()
+		// Post-processors may compact or reorder their input in place.
+		result[name] = slices.Clone(service.GetResources())
 	}
 	return result
 }
