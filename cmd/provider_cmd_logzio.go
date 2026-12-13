@@ -1,3 +1,5 @@
+//go:build !tfm_select || tfm_logzio
+
 // SPDX-License-Identifier: Apache-2.0
 package cmd
 
@@ -13,6 +15,10 @@ import (
 const (
 	defaultBaseURL = "https://api.logz.io"
 )
+
+func init() {
+	registerProvider("logzio", newCmdLogzioImporter, newLogzioProvider)
+}
 
 func newCmdLogzioImporter(options ImportOptions) *cobra.Command {
 	cmd := &cobra.Command{

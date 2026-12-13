@@ -1,3 +1,5 @@
+//go:build !tfm_select || tfm_myrasec
+
 package cmd
 
 import (
@@ -7,6 +9,10 @@ import (
 )
 
 // newCmdMyrasecImporter
+func init() {
+	registerProvider("myrasec", newCmdMyrasecImporter, newMyrasecProvider)
+}
+
 func newCmdMyrasecImporter(options ImportOptions) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "myrasec",

@@ -1,3 +1,5 @@
+//go:build !tfm_select || tfm_opsgenie
+
 package cmd
 
 import (
@@ -6,6 +8,10 @@ import (
 	opsgenie_terraforming "github.com/chenrui333/terraformer/providers/opsgenie"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
+
+func init() {
+	registerProvider("opsgenie", newCmdOpsgenieImporter, newOpsgenieProvider)
+}
 
 func newCmdOpsgenieImporter(options ImportOptions) *cobra.Command {
 	var apiKey string

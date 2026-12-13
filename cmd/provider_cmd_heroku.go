@@ -1,3 +1,5 @@
+//go:build !tfm_select || tfm_heroku
+
 // SPDX-License-Identifier: Apache-2.0
 //
 //nolint:staticcheck // lint triage: legacy provider/API/security baseline is tracked in #175.
@@ -12,6 +14,10 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/spf13/cobra"
 )
+
+func init() {
+	registerProvider("heroku", newCmdHerokuImporter, newHerokuProvider)
+}
 
 func newCmdHerokuImporter(options ImportOptions) *cobra.Command {
 	var apiKey, team string

@@ -76,16 +76,12 @@ func TestProviderRegistryCompatibility(t *testing.T) {
 	}
 }
 
-// Keep this constructor list in sync with providerImporterSubcommands. The
-// audit intentionally uses real provider constructors so it validates the same
-// provider GetName values that Terraformer uses during imports.
 func registryAuditProviderSources() map[string]string {
-	providers := map[string]string{}
-	for _, providerGen := range providerGeneratorConstructors() {
-		provider := providerGen()
-		providers[provider.GetName()] = terraformutils.ProviderSource(provider.GetName())
+	sources := map[string]string{}
+	for name := range providerGenerators() {
+		sources[name] = terraformutils.ProviderSource(name)
 	}
-	return providers
+	return sources
 }
 
 func fetchLatestStableRegistryProviderVersion(client *http.Client, source string) (registryProviderVersion, error) {

@@ -1,3 +1,5 @@
+//go:build !tfm_select || tfm_ns1
+
 // SPDX-License-Identifier: Apache-2.0
 package cmd
 
@@ -7,6 +9,10 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/spf13/cobra"
 )
+
+func init() {
+	registerProvider("ns1", newCmdNs1Importer, newNs1Provider)
+}
 
 func newCmdNs1Importer(options ImportOptions) *cobra.Command {
 	cmd := &cobra.Command{

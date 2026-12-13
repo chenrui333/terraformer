@@ -26,122 +26,44 @@ func Execute() error {
 	return cmd.Execute()
 }
 
-func providerImporterSubcommands() []func(options ImportOptions) *cobra.Command {
-	return []func(options ImportOptions) *cobra.Command{
-		// Major Cloud
-		newCmdGoogleImporter,
-		newCmdAwsImporter,
-		newCmdAzureImporter,
-		newCmdIbmImporter,
-		// Cloud
-		newCmdDigitalOceanImporter,
-		newCmdHerokuImporter,
-		newCmdLaunchDarklyImporter,
-		newCmdLinodeImporter,
-		newCmdOpenStackImporter,
-		newCmdTencentCloudImporter,
-		newCmdVultrImporter,
-		newCmdYandexImporter,
-		newCmdIonosCloudImporter,
-		// Infrastructure Software
-		newCmdHelmImporter,
-		newCmdKafkaImporter,
-		newCmdKubernetesImporter,
-		newCmdOctopusDeployImporter,
-		newCmdRabbitMQImporter,
-		// Network
-		newCmdMyrasecImporter,
-		newCmdCloudflareImporter,
-		newCmdFastlyImporter,
-		newCmdNs1Importer,
-		newCmdPanosImporter,
-		// VCS
-		newCmdAzureDevOpsImporter,
-		newCmdAzureADImporter,
-		newCmdGithubImporter,
-		newCmdGitLabImporter,
-		// Monitoring & System Management
-		newCmdDatadogImporter,
-		newCmdNewRelicImporter,
-		newCmdMackerelImporter,
-		newCmdGrafanaImporter,
-		newCmdPagerDutyImporter,
-		newCmdOpsgenieImporter,
-		newCmdHoneycombioImporter,
-		newCmdOpalImporter,
-		// Community
-		newCmdKeycloakImporter,
-		newCmdLogzioImporter,
-		newCmdCommercetoolsImporter,
-		newCmdMikrotikImporter,
-		newCmdXenorchestraImporter,
-		newCmdGmailfilterImporter,
-		newCmdVaultImporter,
-		newCmdOktaImporter,
-		newCmdAuth0Importer,
-	}
+// Each selected provider file contributes both halves of its registration.
+// The command/build key and the Terraform provider name may differ (azure/azurerm).
+type providerDescriptor struct {
+	key     string
+	command func(ImportOptions) *cobra.Command
+	create  func() terraformutils.ProviderGenerator
 }
 
-func providerGeneratorConstructors() []func() terraformutils.ProviderGenerator {
-	return []func() terraformutils.ProviderGenerator{
-		// Major Cloud
-		newGoogleProvider,
-		newAWSProvider,
-		newAzureProvider,
-		newIbmProvider,
-		// Cloud
-		newDigitalOceanProvider,
-		newFastlyProvider,
-		newHerokuProvider,
-		newIonosCloudProvider,
-		newLaunchDarklyProvider,
-		newLinodeProvider,
-		newNs1Provider,
-		newOpenStackProvider,
-		newTencentCloudProvider,
-		newVultrProvider,
-		newYandexProvider,
-		// Infrastructure Software
-		newHelmProvider,
-		newKafkaProvider,
-		newKubernetesProvider,
-		newOctopusDeployProvider,
-		newRabbitMQProvider,
-		// Network
-		newMyrasecProvider,
-		newCloudflareProvider,
-		newPanosProvider,
-		// VCS
-		newAzureDevOpsProvider,
-		newAzureADProvider,
-		newGitHubProvider,
-		newGitLabProvider,
-		// Monitoring & System Management
-		newDataDogProvider,
-		newGrafanaProvider,
-		newNewRelicProvider,
-		newMackerelProvider,
-		newOpsgenieProvider,
-		newPagerDutyProvider,
-		newHoneycombioProvider,
-		newOpalProvider,
-		// Community
-		newKeycloakProvider,
-		newLogzioProvider,
-		newCommercetoolsProvider,
-		newMikrotikProvider,
-		newXenorchestraProvider,
-		newGmailfilterProvider,
-		newVaultProvider,
-		newOktaProvider,
-		newAuth0Provider,
+var providers []providerDescriptor
+
+func registerProvider(key string, command func(ImportOptions) *cobra.Command, create func() terraformutils.ProviderGenerator) {
+	if key == "" || command == nil || create == nil {
+		panic("invalid provider registration: " + key)
 	}
+	for _, existing := range providers {
+		if existing.key == key {
+			panic("duplicate provider registration: " + key)
+		}
+	}
+	providers = append(providers, providerDescriptor{key, command, create})
+}
+
+func providerImporterSubcommands() []func(ImportOptions) *cobra.Command {
+	commands := make([]func(ImportOptions) *cobra.Command, len(providers))
+	for i, provider := range providers {
+		commands[i] = provider.command
+	}
+	return commands
 }
 
 func providerGenerators() map[string]func() terraformutils.ProviderGenerator {
-	list := make(map[string]func() terraformutils.ProviderGenerator)
-	for _, providerGen := range providerGeneratorConstructors() {
-		list[providerGen().GetName()] = providerGen
+	list := make(map[string]func() terraformutils.ProviderGenerator, len(providers))
+	for _, descriptor := range providers {
+		name := descriptor.create().GetName()
+		if name == "" || list[name] != nil {
+			panic("invalid or duplicate Terraform provider: " + name)
+		}
+		list[name] = descriptor.create
 	}
 	return list
 }

@@ -1,3 +1,5 @@
+//go:build !tfm_select || tfm_commercetools
+
 // SPDX-License-Identifier: Apache-2.0
 //
 //nolint:gosec // lint triage: legacy provider/API/security baseline is tracked in #175.
@@ -16,6 +18,10 @@ const (
 	defaultCommercetoolsBaseURL  = "https://api.sphere.io"
 	defaultCommercetoolsTokenURL = "https://auth.sphere.io"
 )
+
+func init() {
+	registerProvider("commercetools", newCmdCommercetoolsImporter, newCommercetoolsProvider)
+}
 
 func newCmdCommercetoolsImporter(options ImportOptions) *cobra.Command {
 	cmd := &cobra.Command{
