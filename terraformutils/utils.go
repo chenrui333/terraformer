@@ -225,17 +225,14 @@ func RefreshResources(resources []*Resource, provider *providerwrapper.ProviderW
 }
 
 func RefreshResourcesByProvider(providersMapping *ProvidersMapping, providerWrapper *providerwrapper.ProviderWrapper, report *importreport.Report, sessionKey string) error {
-	allResources := providersMapping.ShuffleResources()
-	slowProcessingResources := make(map[ProviderGenerator][]*Resource)
+	allResources, owners := providersMapping.refreshBatch()
+	slowProcessingResources := make(map[string][]*Resource)
 	regularResources := []*Resource{}
 	for i := range allResources {
 		resource := allResources[i]
 		if resource.SlowQueryRequired {
-			provider := providersMapping.MatchProvider(resource)
-			if slowProcessingResources[provider] == nil {
-				slowProcessingResources[provider] = []*Resource{}
-			}
-			slowProcessingResources[provider] = append(slowProcessingResources[provider], resource)
+			service := owners[resource]
+			slowProcessingResources[service] = append(slowProcessingResources[service], resource)
 		} else {
 			regularResources = append(regularResources, resource)
 		}
@@ -270,7 +267,7 @@ func RefreshResourcesByProvider(providersMapping *ProvidersMapping, providerWrap
 		if r == nil || r.InstanceInfo == nil {
 			continue
 		}
-		service := providersMapping.GetServiceForResource(r)
+		service := owners[r]
 		if service == "" {
 			service = r.InstanceInfo.Type
 		}
@@ -307,7 +304,7 @@ func RefreshResourcesByProvider(providersMapping *ProvidersMapping, providerWrap
 			len(refreshedResources), failedCount)
 	}
 
-	providersMapping.SetResources(refreshedResources)
+	providersMapping.retain(refreshedSet)
 	return nil
 }
 

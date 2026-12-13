@@ -270,9 +270,13 @@ func validateImport(provider terraformutils.ProviderGenerator, resources []strin
 
 func initAllServicesResources(providersMapping *terraformutils.ProvidersMapping, options ImportOptions, args []string, providerWrapper *providerwrapper.ProviderWrapper, report *importreport.Report) {
 	sessionKey := providersMapping.GetBaseProvider().GetName() + ":" + strings.Join(args, ":")
-	var failedServices []string
-
+	provider := providersMapping.GetBaseProvider()
+	seen := make(map[string]bool, len(options.Resources))
 	for _, service := range options.Resources {
+		if seen[service] {
+			continue
+		}
+		seen[service] = true
 		if report.IsAuthFailed(sessionKey) {
 			report.Add(importreport.ResourceEvent{
 				Service:  service,
@@ -283,9 +287,9 @@ func initAllServicesResources(providersMapping *terraformutils.ProvidersMapping,
 			continue
 		}
 
-		serviceProvider := providersMapping.AddServiceToProvider(service)
-		err := serviceProvider.Init(args)
-		if err != nil {
+		// InitService is the provider's factory. Capture its newly selected
+		// generator before selecting the next service on this scope.
+		if err := initServiceResources(service, provider, options, providerWrapper); err != nil {
 			cat := importreport.ClassifyError(err)
 			if cat == importreport.CategoryAuth {
 				report.SetAuthFailed(sessionKey)
@@ -296,33 +300,14 @@ func initAllServicesResources(providersMapping *terraformutils.ProvidersMapping,
 				Category: cat,
 				Error:    err.Error(),
 			})
-			failedServices = append(failedServices, service)
-			continue
-		}
-		err = initServiceResources(service, serviceProvider, options, providerWrapper)
-		if err != nil {
-			cat := importreport.ClassifyError(err)
-			if cat == importreport.CategoryAuth {
-				report.SetAuthFailed(sessionKey)
-			}
-			report.Add(importreport.ResourceEvent{
-				Service:  service,
-				Status:   importreport.StatusFailed,
-				Category: cat,
-				Error:    err.Error(),
-			})
-			failedServices = append(failedServices, service)
 		} else {
+			providersMapping.AddService(service, provider.GetService())
 			report.Add(importreport.ResourceEvent{
 				Service: service,
 				Status:  importreport.StatusSuccess,
 			})
 		}
 	}
-
-	// remove providers that failed to init their service
-	providersMapping.RemoveServices(failedServices)
-	providersMapping.ProcessResources(false)
 }
 
 func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options ImportOptions, args []string, report *importreport.Report, eventStart int) error {
