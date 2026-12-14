@@ -268,3 +268,10 @@ cases a denied discovery must leave the previous generation unchanged.
 The runner installs the plugins first, then runs the binaries in a container
 with only loopback networking, synthetic credentials and temporary TLS trust.
 No live account, cluster, Terraform backend or apply is required.
+
+On main, provider and case changes select affected plugins. A `go.mod`
+change selects adapters importing the changed module directly. Shared or
+transitive changes still need a manual complete run before a release.
+The complete schema job also exercises local publication and recovery on
+Linux, macOS and Windows, with Linux race detection. These jobs do not
+expand the ordinary pull-request matrix.
