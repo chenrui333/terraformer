@@ -62,8 +62,7 @@ func (p *ProvidersMapping) refreshBatch() ([]*Resource, map[*Resource]string) {
 	return rows, owners
 }
 
-// Retain discovery order rather than letting worker scheduling choose the
-// first match when services reference one another.
+// Keep discovery order independent of refresh worker scheduling.
 func (p *ProvidersMapping) retain(keep map[*Resource]bool) {
 	for _, service := range p.services {
 		rows := service.GetResources()

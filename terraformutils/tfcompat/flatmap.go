@@ -496,6 +496,20 @@ func hcl2ValueFromFlatmapObjectValueExists(m map[string]string, prefix string, a
 	return false
 }
 
+// FlatmapListCount bounds sparse list expansion in both state and configuration.
+// Null elements have no flatmap entry, so allow a limited number of missing keys.
+func FlatmapListCount(m map[string]string, prefix string) (int, error) {
+	count, err := strconv.Atoi(m[prefix+"#"])
+	if err != nil {
+		return 0, fmt.Errorf("invalid count value for %q in state: %w", prefix, err)
+	}
+	const maxUnrepresentedItems = 1 << 16
+	if count < 0 || count-len(m) > maxUnrepresentedItems {
+		return 0, fmt.Errorf("invalid list count for %q in state: %d", prefix, count)
+	}
+	return count, nil
+}
+
 func hcl2ValueFromFlatmapList(m map[string]string, prefix string, ty cty.Type) (cty.Value, error) {
 	var vals []cty.Value
 
@@ -513,16 +527,9 @@ func hcl2ValueFromFlatmapList(m map[string]string, prefix string, ty cty.Type) (
 		return cty.UnknownVal(ty), nil
 	}
 
-	count, err := strconv.Atoi(countStr)
+	count, err := FlatmapListCount(m, prefix)
 	if err != nil {
-		return cty.DynamicVal, fmt.Errorf("invalid count value for %q in state: %w", prefix, err)
-	}
-
-	// Null elements have no flatmap entry. Allow sparse lists, but don't let
-	// a corrupt count alone drive an arbitrarily large allocation.
-	const maxUnrepresentedItems = 1 << 16
-	if count < 0 || count-len(m) > maxUnrepresentedItems {
-		return cty.DynamicVal, fmt.Errorf("invalid list count for %q in state: %d", prefix, count)
+		return cty.DynamicVal, err
 	}
 	ety := ty.ElementType()
 	if count == 0 {
@@ -542,87 +549,68 @@ func hcl2ValueFromFlatmapList(m map[string]string, prefix string, ty cty.Type) (
 	return cty.ListVal(vals), nil
 }
 
-func hcl2ValueFromFlatmapSet(m map[string]string, prefix string, ty cty.Type) (cty.Value, error) {
-	var vals []cty.Value
-	ety := ty.ElementType()
+// FlatmapSetKeys groups fields by their element index or legacy SDK hash.
+// Null elements leave no key, but a set can contain at most one null.
+func FlatmapSetKeys(m map[string]string, prefix string) (keys map[string]struct{}, missing bool, err error) {
+	count, err := strconv.Atoi(m[prefix+"#"])
+	if err != nil {
+		return nil, false, fmt.Errorf("invalid count value for %q in state: %w", prefix, err)
+	}
+	keys = make(map[string]struct{})
+	for fullKey := range m {
+		subKey, ok := strings.CutPrefix(fullKey, prefix)
+		if !ok || subKey == "#" {
+			continue
+		}
+		index, _, _ := strings.Cut(subKey, ".")
+		keys[fullKey[:len(prefix)+len(index)]] = struct{}{}
+	}
+	if count < len(keys) || count > len(keys)+1 {
+		return nil, false, fmt.Errorf("invalid set count for %q in state: %d for %d element keys", prefix, count, len(keys))
+	}
+	return keys, count > len(keys), nil
+}
 
-	// if the container is unknown, there is no count string
-	listName := strings.TrimRight(prefix, ".")
-	if m[listName] == UnknownVariableValue {
+func hcl2ValueFromFlatmapSet(m map[string]string, prefix string, ty cty.Type) (cty.Value, error) {
+	if m[strings.TrimSuffix(prefix, ".")] == UnknownVariableValue {
 		return cty.UnknownVal(ty), nil
 	}
-
 	strCount, exists := m[prefix+"#"]
 	if !exists {
 		return cty.NullVal(ty), nil
-	} else if strCount == UnknownVariableValue {
+	}
+	if strCount == UnknownVariableValue {
 		return cty.UnknownVal(ty), nil
 	}
 
-	// Keep track of keys we've seen, se we don't add the same set value
-	// multiple times. The cty.Set will normally de-duplicate values, but we may
-	// have unknown values that would not show as equivalent.
-	seen := map[string]bool{}
-
-	for fullKey := range m {
-		if !strings.HasPrefix(fullKey, prefix) {
-			continue
-		}
-		subKey := fullKey[len(prefix):]
-		if subKey == "#" {
-			// Ignore the "count" key
-			continue
-		}
-		key := fullKey
-		if dot := strings.IndexByte(subKey, '.'); dot != -1 {
-			key = fullKey[:dot+len(prefix)]
-		}
-
-		if seen[key] {
-			continue
-		}
-
-		seen[key] = true
-
-		// The flatmap format doesn't allow us to distinguish between keys
-		// that contain periods and nested objects, so by convention a
-		// map is only ever of primitive type in flatmap, and we just assume
-		// that the remainder of the raw key (dots and all) is the key we
-		// want in the result value.
-
+	keys, missing, err := FlatmapSetKeys(m, prefix)
+	if err != nil {
+		return cty.DynamicVal, err
+	}
+	ety := ty.ElementType()
+	if len(keys) == 0 && !missing {
+		return cty.SetValEmpty(ety), nil
+	}
+	vals := make([]cty.Value, 0, len(keys)+1)
+	for key := range keys {
 		val, err := hcl2ValueFromFlatmapValue(m, key, ety)
 		if err != nil {
 			return cty.DynamicVal, err
 		}
 		vals = append(vals, val)
 	}
-
-	if len(vals) == 0 && strCount == "1" {
-		// An empty set wouldn't be represented in the flatmap, so this must be
-		// a single empty object since the count is actually 1.
-		// Add an appropriately typed null value to the set.
-		var val cty.Value
-		switch {
-		case ety.IsMapType():
-			val = cty.MapValEmpty(ety)
-		case ety.IsListType():
-			val = cty.ListValEmpty(ety)
-		case ety.IsSetType():
-			val = cty.SetValEmpty(ety)
-		case ety.IsObjectType():
-			// TODO: cty.ObjectValEmpty
-			objectMap := map[string]cty.Value{}
+	if missing {
+		// Objects have no count marker. Keep the legacy interpretation of
+		// an unrepresented singleton block as an object with null fields.
+		if ety.IsObjectType() && len(keys) == 0 {
+			object := make(map[string]cty.Value)
 			for attr, ty := range ety.AttributeTypes() {
-				objectMap[attr] = cty.NullVal(ty)
+				object[attr] = cty.NullVal(ty)
 			}
-			val = cty.ObjectVal(objectMap)
-		default:
-			val = cty.NullVal(ety)
+			vals = append(vals, cty.ObjectVal(object))
+		} else {
+			vals = append(vals, cty.NullVal(ety))
 		}
-		vals = append(vals, val)
-	} else if len(vals) == 0 {
-		return cty.SetValEmpty(ety), nil
 	}
-
 	return cty.SetVal(vals), nil
 }

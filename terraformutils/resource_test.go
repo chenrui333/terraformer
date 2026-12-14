@@ -3,15 +3,20 @@
 package terraformutils
 
 import (
+	"bytes"
 	"encoding/json"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
+	ctyjson "github.com/zclconf/go-cty/cty/json"
 )
 
 func TestNewResource(t *testing.T) {
@@ -193,6 +198,146 @@ func TestTypedAttributesAsMapFiltersIgnoredTopLevelAttributes(t *testing.T) {
 	}
 	if manifest["apiVersion"] != "example.com/v1" {
 		t.Fatalf("manifest.apiVersion = %v, want %q", manifest["apiVersion"], "example.com/v1")
+	}
+}
+
+func TestSetOrderAndProviderMetadataAcrossDiscovery(t *testing.T) {
+	var previousState, previousHCL []byte
+	for _, order := range [][]string{{"beta", "alpha"}, {"alpha", "beta"}} {
+		var rows []Resource
+		for _, id := range order {
+			var members []cty.Value
+			for i := range 12 {
+				n := i
+				if order[0] == "beta" {
+					n = 11 - i
+				}
+				members = append(members, cty.ObjectVal(map[string]cty.Value{"name": cty.StringVal(id + strconv.Itoa(n))}))
+			}
+			input := cty.ObjectVal(map[string]cty.Value{"id": cty.StringVal(id), "rules": cty.SetVal(members)})
+			r := NewSimpleResource(id, id, "example_item", "example", nil)
+			r.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(input, 1)
+			r.InstanceState.Private = []byte("opaque-" + id)
+			r.InstanceState.Identity = &tfcompat.ResourceIdentity{Version: 2, Data: ctyjson.SimpleJSONValue{
+				Value: cty.ObjectVal(map[string]cty.Value{"name": cty.StringVal(id)}),
+			}}
+			if err := r.ParseTFstate(NewFlatmapParser(r.InstanceState.Attributes, []*regexp.Regexp{regexp.MustCompile("^id$")}, nil), input.Type()); err != nil {
+				t.Fatal(err)
+			}
+			rules, err := json.Marshal(r.Item["rules"])
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := ctyjson.Marshal(input.GetAttr("rules"), input.GetAttr("rules").Type())
+			if err != nil || !bytes.Equal(rules, want) {
+				t.Errorf("set lost provider order: got %s, want %s (%v)", rules, want, err)
+			}
+			rows = append(rows, r)
+		}
+		state, err := PrintTfState(rows)
+		if err != nil {
+			t.Fatal(err)
+		}
+		config, err := HclPrintResource(rows, nil, "hcl", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if previousState != nil && (!bytes.Equal(state, previousState) || !bytes.Equal(config, previousHCL)) {
+			t.Error("reordered discovery changed generated state or configuration")
+		}
+		previousState, previousHCL = state, config
+		var decoded TfStateV4
+		if err := json.Unmarshal(state, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range decoded.Resources {
+			inst := row.Instances[0]
+			id := strings.TrimPrefix(row.Name, "tfer--")
+			if string(inst.Private) != "opaque-"+id || inst.IdentitySchemaVersion == nil || *inst.IdentitySchemaVersion != 2 ||
+				inst.Identity == nil || inst.Identity.Value.GetAttr("name").AsString() != id {
+				t.Fatalf("state lost provider metadata for %s", row.Name)
+			}
+		}
+		plan, err := json.Marshal(rows)
+		if err != nil || bytes.Contains(plan, []byte(`"Private"`)) || bytes.Contains(plan, []byte(`"Identity"`)) || bytes.Contains(config, []byte("opaque-")) {
+			t.Fatalf("provider metadata escaped into editable output: %v", err)
+		}
+	}
+}
+
+func TestNestedObjectArgumentsAndSparseLists(t *testing.T) {
+	rule := cty.Object(map[string]cty.Type{"name": cty.String})
+	block := &configschema.Block{
+		Attributes: map[string]*configschema.Attribute{
+			"rules":   {Type: cty.Set(rule), Required: true},
+			"names":   {Type: cty.List(cty.String), Required: true},
+			"headers": {Type: cty.List(cty.Map(cty.String)), Optional: true},
+		},
+		BlockTypes: map[string]*configschema.NestedBlock{
+			"scope": {Nesting: configschema.NestingList, Block: configschema.Block{
+				Attributes: map[string]*configschema.Attribute{"rules": {Type: cty.List(rule), Optional: true}},
+			}},
+		},
+	}
+	schema := &providerproto.GetProviderSchemaResponse{ResourceTypes: map[string]configschema.Schema{"demo": {Block: block}}}
+	r := NewResource("example", "one", "demo", "demo", map[string]string{
+		"rules.#": "1", "rules.0.name": "outer",
+		"names.#": "4", "names.0": "first", "names.2": "", "names.3": "last",
+		"scope.#": "1", "scope.0.rules.#": "1", "scope.0.rules.0.name": "inner",
+		"headers.#": "1", "headers.0.%": "1", "headers.0.x.demo": "literal",
+	}, nil, nil)
+	if err := newConversion(schema).convert(&r); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := HclPrintResource([]Resource{r}, nil, "hcl", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, diags := hclsyntax.ParseConfig(raw, "demo.tf", hcl.InitialPos)
+	if diags.HasErrors() {
+		t.Fatal(diags.Error())
+	}
+	body := file.Body.(*hclsyntax.Body).Blocks[0].Body
+	if body.Attributes["rules"] == nil || body.Attributes["headers"] == nil ||
+		len(body.Blocks) != 1 || body.Blocks[0].Type != "scope" || body.Blocks[0].Body.Attributes["rules"] == nil {
+		t.Errorf("expected object arguments within the resource and its scope block:\n%s", raw)
+	}
+	names, diags := body.Attributes["names"].Expr.Value(nil)
+	want := cty.TupleVal([]cty.Value{cty.StringVal("first"), cty.NullVal(cty.DynamicPseudoType), cty.StringVal(""), cty.StringVal("last")})
+	if diags.HasErrors() || !names.RawEquals(want) {
+		t.Errorf("list positions changed: %#v, %v", names, diags)
+	}
+}
+
+func TestTypedFallbackFiltersNestedAttributes(t *testing.T) {
+	r := NewResource("one", "one", "demo", "demo", map[string]string{
+		"dynamic.key": "value", "parts.#": "1", "parts.0.status": "internal", "parts.0.name": "keep",
+	}, nil, nil)
+	r.InstanceState.SetTypedAttributes(json.RawMessage(`{"dynamic":{"key":"value"},"parts":[{"status":"internal","name":"keep"}]}`))
+	r.IgnoreKeys = []string{`^parts\.[0-9]+\.status$`}
+	schema := &providerproto.GetProviderSchemaResponse{ResourceTypes: map[string]configschema.Schema{
+		"demo": {Block: &configschema.Block{
+			Attributes: map[string]*configschema.Attribute{"dynamic": {Type: cty.DynamicPseudoType, Required: true}},
+			BlockTypes: map[string]*configschema.NestedBlock{
+				"parts": {Nesting: configschema.NestingList, Block: configschema.Block{
+					Attributes: map[string]*configschema.Attribute{
+						"status": {Type: cty.String, Computed: true},
+						"name":   {Type: cty.String, Required: true},
+					},
+				}},
+			},
+		}},
+	}}
+	if err := newConversion(schema).convert(&r); err != nil {
+		t.Fatal(err)
+	}
+	part := r.Item["parts"].([]any)[0].(map[string]any)
+	if len(part) != 1 || part["name"] != "keep" || !bytes.Contains(r.InstanceState.TypedAttributes, []byte(`"status":"internal"`)) {
+		t.Fatalf("typed fallback did not separate config and state: %#v", part)
+	}
+	raw, err := HclPrintResource([]Resource{r}, nil, "hcl", true)
+	if err != nil || !bytes.Contains(raw, []byte("dynamic = {")) || !bytes.Contains(raw, []byte("parts {")) {
+		t.Fatalf("typed fallback changed argument or block syntax:\n%s\n%v", raw, err)
 	}
 }
 

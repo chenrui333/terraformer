@@ -18,7 +18,7 @@ func ConnectServices(importResources map[string][]Resource, isServicePath bool, 
 			continue
 		}
 		// Services can compete for the same source field. Give them a stable
-		// order, but preserve provider-declared pair and target slice order.
+		// order, but preserve provider-declared pair order.
 		services := make([]string, 0, len(connections))
 		for service, pairs := range connections {
 			if len(pairs)%2 == 0 && len(importResources[service]) > 0 {
@@ -58,11 +58,12 @@ func ConnectServices(importResources map[string][]Resource, isServicePath bool, 
 
 func connectionLinks(parents []Resource, state, key string) map[string]string {
 	var links map[string]string
-	// Compose replacements backwards: the earliest duplicate wins, and if
-	// its output is itself a later target, that replacement still applies.
-	for i := len(parents) - 1; i >= 0; i-- {
+	// Discovery order cannot tell us which parent owns a shared value.
+	// Leave it literal rather than connecting to an arbitrary resource.
+	var ambiguous []string
+	for i := range parents {
 		parent := &parents[i]
-		if parent.InstanceState == nil || parent.InstanceInfo == nil {
+		if parent.InstanceState == nil || parent.InstanceInfo == nil || parent.InstanceInfo.Type == "kubernetes_manifest" {
 			continue
 		}
 		attr := key
@@ -70,18 +71,22 @@ func connectionLinks(parents []Resource, state, key string) map[string]string {
 			attr = parent.GetIDKey()
 		}
 		// Attributes is a flat string map; dots are literal parts of its keys.
-		value, ok := parent.InstanceState.Attributes[attr]
-		if !ok {
+		value := parent.InstanceState.Attributes[attr]
+		if value == "" {
 			continue
 		}
 		link := "${data.terraform_remote_state." + state + ".outputs." + parent.InstanceInfo.Type + "_" + parent.ResourceName + "_" + attr + "}"
 		if links == nil {
 			links = make(map[string]string, len(parents))
 		}
-		if next, ok := links[link]; ok {
-			link = next
+		if previous, ok := links[value]; ok && previous != link {
+			ambiguous = append(ambiguous, value)
+			continue
 		}
 		links[value] = link
+	}
+	for _, value := range ambiguous {
+		delete(links, value)
 	}
 	return links
 }

@@ -269,6 +269,21 @@ func TestFromFlatmapMapOfObjectsWithPrefixCollidingDottedKeys(t *testing.T) {
 	}
 }
 
+func TestSequenceCountValidation(t *testing.T) {
+	for _, ty := range []cty.Type{cty.List(cty.String), cty.Set(cty.String)} {
+		for _, count := range []string{"-1", "invalid", "9223372036854775807"} {
+			attrs := map[string]string{"items.#": count}
+			obj := cty.Object(map[string]cty.Type{"items": ty})
+			if _, err := NewFlatmapParser(attrs, nil, nil).Parse(obj); err == nil {
+				t.Errorf("config accepted %s count %q", ty.FriendlyName(), count)
+			}
+			if _, err := tfcompat.HCL2ValueFromFlatmap(attrs, obj); err == nil {
+				t.Errorf("state accepted %s count %q", ty.FriendlyName(), count)
+			}
+		}
+	}
+}
+
 func TestFromFlatmapSet(t *testing.T) {
 	attributes := map[string]string{
 		"ingress.#":               "1",

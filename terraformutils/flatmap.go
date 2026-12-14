@@ -3,9 +3,12 @@
 package terraformutils
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -85,54 +88,22 @@ func (p *FlatmapParser) fromFlatmapPrimitive(key string) (interface{}, error) {
 func (p *FlatmapParser) fromFlatmapObject(prefix string, tys map[string]cty.Type) (map[string]interface{}, error) {
 	values := make(map[string]interface{})
 	for name, ty := range tys {
-		inAttributes := false
-		attributeName := ""
-		for k := range p.attributes {
-			if k == prefix+name {
-				attributeName = k
-				inAttributes = true
-				break
+		key := prefix + name
+		if ty == cty.DynamicPseudoType {
+			if _, ok := p.attributes[key]; !ok && !p.hasNestedKey(key+".") {
+				continue
 			}
-			if k == name {
-				attributeName = k
-				inAttributes = true
-				break
-			}
-
-			if strings.HasPrefix(k, prefix+name+".") {
-				attributeName = k
-				inAttributes = true
-				break
-			}
-			lastAttribute := (prefix + name)[len(prefix):]
-			if lastAttribute == k {
-				attributeName = k
-				inAttributes = true
-				break
-			}
-		}
-
-		if _, exist := p.attributes[prefix+name+".#"]; exist {
-			attributeName = prefix + name + ".#"
-			inAttributes = true
-		}
-
-		if _, exist := p.attributes[prefix+name+".%"]; exist {
-			attributeName = prefix + name + ".%"
-			inAttributes = true
-		}
-
-		if !inAttributes {
+		} else if !ty.IsObjectType() && !p.flatmapValueExists(key, ty) {
 			continue
 		}
-		if p.isAttributeIgnored(prefix + name) {
+		if p.isAttributeIgnored(key) {
 			continue
 		}
-		value, err := p.fromFlatmapValue(prefix+name, ty)
+		value, err := p.fromFlatmapValue(key, ty)
 		if err != nil {
 			return nil, err
 		}
-		if p.isValueAllowed(value, attributeName) {
+		if p.isValueAllowed(value, key) {
 			values[name] = value
 		}
 	}
@@ -140,6 +111,15 @@ func (p *FlatmapParser) fromFlatmapObject(prefix string, tys map[string]cty.Type
 		return nil, nil
 	}
 	return values, nil
+}
+
+func (p *FlatmapParser) hasNestedKey(prefix string) bool {
+	for key := range p.attributes {
+		if strings.HasPrefix(key, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *FlatmapParser) fromFlatmapTuple(prefix string, tys []cty.Type) ([]interface{}, error) {
@@ -168,11 +148,14 @@ func (p *FlatmapParser) fromFlatmapTuple(prefix string, tys []cty.Type) ([]inter
 	var values []interface{}
 	for i, ty := range tys {
 		key := prefix + strconv.Itoa(i)
+		if p.isAttributeIgnored(key) {
+			continue
+		}
 		value, err := p.fromFlatmapValue(key, ty)
 		if err != nil {
 			return nil, err
 		}
-		if p.isValueAllowed(value, prefix) {
+		if ty.IsPrimitiveType() || p.isValueAllowed(value, prefix) {
 			values = append(values, value)
 		}
 	}
@@ -420,10 +403,8 @@ func (p *FlatmapParser) flatmapObjectValueExists(prefix string, tys map[string]c
 		if p.flatmapValueExists(key, ty) {
 			return true
 		}
-		for attributeKey := range p.attributes {
-			if strings.HasPrefix(attributeKey, key+".") {
-				return true
-			}
+		if p.hasNestedKey(key + ".") {
+			return true
 		}
 	}
 	return false
@@ -444,9 +425,9 @@ func (p *FlatmapParser) fromFlatmapList(prefix string, ty cty.Type) ([]interface
 		return nil, nil
 	}
 
-	count, err := strconv.Atoi(countStr)
+	count, err := tfcompat.FlatmapListCount(p.attributes, prefix)
 	if err != nil {
-		return nil, fmt.Errorf("invalid count value for %q in state: %w", prefix, err)
+		return nil, err
 	}
 
 	if count == 0 {
@@ -465,7 +446,8 @@ func (p *FlatmapParser) fromFlatmapList(prefix string, ty cty.Type) ([]interface
 		if err != nil {
 			return nil, err
 		}
-		if p.isValueAllowed(value, prefix) {
+		// Primitive nulls and empty strings occupy real list positions.
+		if ty.IsPrimitiveType() || p.isValueAllowed(value, prefix) {
 			values = append(values, value)
 		}
 	}
@@ -487,54 +469,30 @@ func (p *FlatmapParser) fromFlatmapSet(prefix string, ty cty.Type) ([]interface{
 		return nil, nil
 	}
 
-	// Keep track of keys we've seen, se we don't add the same set value
-	// multiple times. The cty.Set will normally de-duplicate values, but we may
-	// have unknown values that would not show as equivalent.
-	seen := map[string]bool{}
-
+	keys, missing, err := tfcompat.FlatmapSetKeys(p.attributes, prefix)
+	if err != nil {
+		return nil, err
+	}
+	// cty flattens sets in canonical order using decimal indices. Restore
+	// that order (2 before 10), including for nested blocks with many fields.
+	ordered := slices.SortedFunc(maps.Keys(keys), func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b))
+	})
 	var values []interface{}
-	for fullKey := range p.attributes {
-		if !strings.HasPrefix(fullKey, prefix) {
+	for _, key := range ordered {
+		if p.isAttributeIgnored(key) {
 			continue
 		}
-
-		subKey := fullKey[len(prefix):]
-		if subKey == "#" {
-			// Ignore the "count" key
-			continue
-		}
-
-		key := fullKey
-
-		if p.isAttributeIgnored(fullKey) {
-			continue
-		}
-
-		if dot := strings.IndexByte(subKey, '.'); dot != -1 {
-			key = fullKey[:dot+len(prefix)]
-		}
-
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-
-		// The flatmap format doesn't allow us to distinguish between keys
-		// that contain periods and nested objects, so by convention a
-		// map is only ever of primitive type in flatmap, and we just assume
-		// that the remainder of the raw key (dots and all) is the key we
-		// want in the result value.
-
 		value, err := p.fromFlatmapValue(key, ty)
 		if err != nil {
 			return nil, err
 		}
-		if p.isValueAllowed(value, prefix) {
+		if ty.IsPrimitiveType() || p.isValueAllowed(value, prefix) {
 			values = append(values, value)
 		}
 	}
-	if len(values) == 0 {
-		return nil, nil
+	if missing && ty.IsPrimitiveType() {
+		values = append(values, nil)
 	}
 	return values, nil
 }

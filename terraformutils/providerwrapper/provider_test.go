@@ -275,8 +275,8 @@ func TestIgnoredAttributes(t *testing.T) {
 				},
 				Nesting: configschema.NestingSet,
 			},
-		}, []string{"nesting_set.attribute_one.computed_attribute"},
-			[]string{"nesting_set.attribute_one.required_attribute"}},
+		}, []string{"attribute_one.42.computed_attribute"},
+			[]string{"attribute_one.42.required_attribute"}},
 		"nesting_list": {map[string]*configschema.NestedBlock{
 			"attribute_one": {
 				Block: configschema.Block{
@@ -292,14 +292,13 @@ func TestIgnoredAttributes(t *testing.T) {
 				},
 				Nesting: configschema.NestingList,
 			},
-		}, []string{"nesting_list.0.attribute_one.0.attribute_two_nested.computed_attribute"},
-			[]string{"nesting_list.0.attribute_one.0.attribute_two_nested.required_attribute"}},
+		}, []string{"attribute_one.0.attribute_two_nested.1.computed_attribute"},
+			[]string{"attribute_one.0.attribute_two_nested.1.required_attribute"}},
 	}
 
 	for key, tc := range testCases {
 		t.Run(key, func(t *testing.T) {
-			provider := ProviderWrapper{}
-			readOnlyAttributes := provider.readObjBlocks(tc.block, []string{}, key)
+			readOnlyAttributes := readOnlyPaths(nil, "", nil, tc.block)
 			for _, attr := range tc.ignoredAttributes {
 				if ignored := isAttributeIgnored(attr, readOnlyAttributes); !ignored {
 					t.Errorf("attribute \"%s\" was not ignored. Pattern list: %s", attr, readOnlyAttributes)

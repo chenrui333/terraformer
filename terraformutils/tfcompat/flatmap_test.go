@@ -294,6 +294,33 @@ func TestHCL2ValueFromFlatmapMapOfObjectsWithPrefixCollidingDottedKeys(t *testin
 	}
 }
 
+func FuzzSetNullRoundTrip(f *testing.F) {
+	f.Add("alpha", true)
+	f.Add("", false)
+	f.Fuzz(func(t *testing.T, text string, mixed bool) {
+		if text == UnknownVariableValue {
+			t.Skip()
+		}
+		s := cty.StringVal(text)
+		for _, element := range []cty.Value{
+			s,
+			cty.ListVal([]cty.Value{s}),
+			cty.SetVal([]cty.Value{s}),
+			cty.MapVal(map[string]cty.Value{"key": s}),
+		} {
+			values := []cty.Value{cty.NullVal(element.Type())}
+			if mixed {
+				values = append(values, element)
+			}
+			want := cty.ObjectVal(map[string]cty.Value{"items": cty.SetVal(values)})
+			got, err := HCL2ValueFromFlatmap(FlatmapValueFromHCL2(want), want.Type())
+			if err != nil || !got.RawEquals(want) {
+				t.Errorf("set of %s: got %#v, %v; want %#v", element.Type().FriendlyName(), got, err, want)
+			}
+		}
+	})
+}
+
 func TestHCL2ValueFromFlatmapSet(t *testing.T) {
 	m := map[string]string{"ids.#": "2", "ids.12345": "a", "ids.67890": "b"}
 	ty := cty.Object(map[string]cty.Type{"ids": cty.Set(cty.String)})

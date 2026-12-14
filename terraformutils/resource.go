@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/kubernetesmanifest"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
 	"github.com/chenrui333/terraformer/terraformutils/typedjson"
 	"github.com/zclconf/go-cty/cty"
@@ -134,7 +136,7 @@ func (r *Resource) Refresh(provider *providerwrapper.ProviderWrapper) {
 }
 
 func (r Resource) GetIDKey() string {
-	if _, exist := r.InstanceState.Attributes["self_link"]; exist {
+	if r.InstanceState.Attributes["self_link"] != "" {
 		return "self_link"
 	}
 	return "id"
@@ -190,18 +192,30 @@ func (c *conversion) impliedType(name string) (cty.Type, error) {
 	typ := block.ImpliedType()
 	// Object arguments and nested blocks can have identical flat state.
 	// Keep the distinction for HCL generation, including offline replay.
-	var objects []string
-	for key, attr := range block.Attributes {
-		if (attr.Required || attr.Optional) && (attr.NestedType != nil || attr.Type.IsObjectType()) {
-			objects = append(objects, key)
-		}
-	}
+	objects := objectArgumentPaths(nil, "", block)
 	if len(objects) != 0 {
 		slices.Sort(objects)
 		c.objects[name] = objects
 	}
 	c.types[name] = typ
 	return typ, nil
+}
+
+func objectArgumentPaths(paths []string, prefix string, block *configschema.Block) []string {
+	for key, attr := range block.Attributes {
+		if !attr.Required && !attr.Optional {
+			continue
+		}
+		ty := attr.Type
+		if attr.NestedType != nil || ty == cty.DynamicPseudoType || ty.IsObjectType() || ty.IsMapType() || ty.IsTupleType() ||
+			(ty.IsCollectionType() && !ty.ElementType().IsPrimitiveType()) {
+			paths = append(paths, prefix+key)
+		}
+	}
+	for key, nested := range block.BlockTypes {
+		paths = objectArgumentPaths(paths, prefix+key+".", &nested.Block)
+	}
+	return paths
 }
 
 func (c *conversion) compile(patterns []string, skipEmpty bool) ([]*regexp.Regexp, error) {
@@ -304,15 +318,41 @@ func typedAttributesAsMap(raw json.RawMessage, ignoreKeys []*regexp.Regexp) (map
 	if err != nil {
 		return nil, err
 	}
-	for key := range attributes {
-		for _, pattern := range ignoreKeys {
-			if pattern.MatchString(key) {
-				delete(attributes, key)
-				break
-			}
-		}
+	if len(ignoreKeys) != 0 {
+		parser := FlatmapParser{ignoreKeys: ignoreKeys}
+		parser.filterTypedObject(attributes, "")
 	}
 	return attributes, nil
+}
+
+// Typed fallback must apply the same qualified paths as flatmap conversion.
+// Only the decoded config is edited; the provider snapshot remains intact.
+func (p *FlatmapParser) filterTypedObject(fields map[string]any, prefix string) {
+	for key, value := range fields {
+		path := prefix + key
+		if p.isAttributeIgnored(path) {
+			delete(fields, key)
+			continue
+		}
+		fields[key] = p.filterTypedValue(value, path)
+	}
+}
+
+func (p *FlatmapParser) filterTypedValue(value any, path string) any {
+	switch v := value.(type) {
+	case map[string]any:
+		p.filterTypedObject(v, path+".")
+	case []any:
+		out := v[:0]
+		for i, elem := range v {
+			key := path + "." + strconv.Itoa(i)
+			if !p.isAttributeIgnored(key) {
+				out = append(out, p.filterTypedValue(elem, key))
+			}
+		}
+		return out
+	}
+	return value
 }
 
 func (r *Resource) ConvertTypedState(provider *providerwrapper.ProviderWrapper) error {
