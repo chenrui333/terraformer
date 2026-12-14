@@ -19,7 +19,7 @@ const sqlServerID = "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Sq
 type sqlDiscoveryTransport struct{}
 
 func (sqlDiscoveryTransport) Do(req *http.Request) (*http.Response, error) {
-	body := `{"value":[]}`
+	var body string
 	switch req.URL.Path {
 	case "/subscriptions/sub/providers/Microsoft.Sql/servers", "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Sql/servers":
 		body = `{"value":[{"id":"` + sqlServerID + `","name":"example"}]}`
