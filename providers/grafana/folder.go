@@ -12,7 +12,6 @@ func (g *FolderGenerator) InitResources() error {
 	return g.search("dash-folder", "grafana_folder")
 }
 
-
 func (g *FolderGenerator) PostConvertHook() error {
 	terraformutils.EscapeResourceLiterals(g.Resources)
 	return nil
