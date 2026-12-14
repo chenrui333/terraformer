@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +17,8 @@ import (
 
 	mgo "github.com/Myra-Security-GmbH/myrasec-go/v2"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
+	"github.com/zclconf/go-cty/cty"
 )
 
 func TestMyrasecProviderRegistration(t *testing.T) {
@@ -187,6 +190,62 @@ func TestCreateDomainResource(t *testing.T) {
 		t.Fatalf("createDomainResource() produced %d resources, want 1", len(resources))
 	}
 	assertResource(t, resources[0], "42", terraformutils.TfSanitize("example.com_42"), "myrasec_domain", map[string]string{}, []string{"^metadata"})
+}
+
+func TestDomainPausedStateAndConfiguration(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		attr *configschema.Attribute
+	}{
+		{"deprecated", &configschema.Attribute{Type: cty.Bool, Optional: true, Deprecated: true}},
+		{"managed", &configschema.Attribute{Type: cty.Bool, Optional: true}},
+		{"removed", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := &DomainGenerator{}
+			if err := g.createDomainResource(t.Context(), nil, mgo.Domain{ID: 42, Name: "example.com"}); err != nil {
+				t.Fatal(err)
+			}
+			g.seedDeprecatedPaused(tc.attr)
+			r := &g.Resources[0]
+			attrs := r.InstanceState.Attributes
+			if tc.attr == nil {
+				if _, ok := attrs["paused"]; ok {
+					t.Fatal("seeded paused after removal from schema")
+				}
+				return
+			}
+
+			typ := cty.Object(map[string]cty.Type{"id": cty.String, "name": cty.String, "paused": cty.Bool})
+			prior, err := r.InstanceState.AttrsAsObjectValue(typ)
+			if err != nil {
+				t.Fatal(err)
+			}
+			paused := prior.GetAttr("paused")
+			if tc.attr.Deprecated {
+				if !paused.RawEquals(cty.False) {
+					t.Fatalf("prior paused = %#v, want false rather than null", paused)
+				}
+			} else {
+				if !paused.IsNull() {
+					t.Fatalf("unexpected prior paused = %#v for managed attribute", paused)
+				}
+				// Older provider reads set this flag from the domain response.
+				attrs["paused"] = "true"
+			}
+			attrs["name"] = "example.com"
+			var ignore []*regexp.Regexp
+			for _, pattern := range r.IgnoreKeys {
+				ignore = append(ignore, regexp.MustCompile(pattern))
+			}
+			if err := r.ParseTFstate(terraformutils.NewFlatmapParser(attrs, ignore, nil), typ); err != nil {
+				t.Fatal(err)
+			}
+			if got, ok := r.Item["paused"]; ok == tc.attr.Deprecated || (ok && got != "true") {
+				t.Fatalf("unexpected paused configuration: %#v", r.Item)
+			}
+		})
+	}
 }
 
 func TestCreateResourcesPerDomainPaginationEmptyAndError(t *testing.T) {

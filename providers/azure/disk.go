@@ -4,6 +4,7 @@ package azure
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -58,5 +59,25 @@ func (g *DiskGenerator) InitResources() error {
 			[]string{}))
 	}
 	g.Resources = resources
+	return nil
+}
+
+// AzureRM 5.16 reads unset disk limits as zero, but validates explicit
+// values as positive (at least two for max_shares). Keep the refreshed
+// state intact and omit only these unset arguments from configuration.
+func (g *DiskGenerator) PostConvertHook() error {
+	for i := range g.Resources {
+		item := g.Resources[i].Item
+		for _, key := range [...]string{
+			"disk_iops_read_only", "disk_iops_read_write",
+			"disk_mbps_read_only", "disk_mbps_read_write",
+			"max_shares", "upload_size_bytes",
+		} {
+			switch item[key] {
+			case "0", json.Number("0"):
+				delete(item, key)
+			}
+		}
+	}
 	return nil
 }

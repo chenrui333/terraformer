@@ -15,6 +15,47 @@ import (
 	githubAPI "github.com/google/go-github/v93/github"
 )
 
+func TestRepositoryVisibilityConfiguration(t *testing.T) {
+	for _, tc := range []struct {
+		visibility string
+		private    string
+	}{
+		{"internal", "true"},
+		{"private", "true"},
+		{"public", "false"},
+		{"", "true"},
+		{"", "false"},
+	} {
+		t.Run(tc.visibility+"_private_"+tc.private, func(t *testing.T) {
+			repo := terraformutils.NewSimpleResource("demo", "demo", "github_repository", "github", nil)
+			repo.Item = map[string]interface{}{"private": tc.private}
+			repo.InstanceState.Attributes["private"] = tc.private
+			if tc.visibility != "" {
+				repo.Item["visibility"] = tc.visibility
+				repo.InstanceState.Attributes["visibility"] = tc.visibility
+			}
+			g := RepositoriesGenerator{}
+			g.Resources = []terraformutils.Resource{repo}
+			if err := g.PostConvertHook(); err != nil {
+				t.Fatal(err)
+			}
+
+			got := g.Resources[0]
+			private, hasPrivate := got.Item["private"]
+			if tc.visibility != "" {
+				if hasPrivate || got.Item["visibility"] != tc.visibility {
+					t.Errorf("expected only visibility %q, got %v", tc.visibility, got.Item)
+				}
+			} else if private != tc.private {
+				t.Errorf("lost private fallback %q: %v", tc.private, got.Item)
+			}
+			if got.InstanceState.Attributes["private"] != tc.private || got.InstanceState.Attributes["visibility"] != tc.visibility {
+				t.Error("repository configuration cleanup changed provider state")
+			}
+		})
+	}
+}
+
 func TestRepositoryChildResourcesPaginateAndMap(t *testing.T) {
 	ctx := context.Background()
 	var server *httptest.Server
