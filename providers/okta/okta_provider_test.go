@@ -9,6 +9,34 @@ import (
 	oktasdk "github.com/okta/okta-sdk-golang/v9/okta"
 )
 
+func TestOktaImportScope(t *testing.T) {
+	var p OktaProvider
+	scope := func(org, domain, token string) string {
+		t.Helper()
+		t.Setenv("OKTA_ORG_NAME", org)
+		t.Setenv("OKTA_BASE_URL", domain)
+		t.Setenv("OKTA_API_TOKEN", token)
+		if err := p.Init(nil); err != nil {
+			t.Fatal(err)
+		}
+		key, err := p.VerifiedImportScope(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	original := scope("one", "okta.com", "fixture")
+	if original != scope("one", "okta.com", "rotated") ||
+		original == scope("two", "okta.com", "fixture") ||
+		original == scope("one", "oktapreview.com", "fixture") {
+		t.Fatal("ownership must follow organization and domain, not token")
+	}
+	t.Setenv("OKTA_API_TOKEN", "")
+	if err := p.InitPlan([]string{"one", "", "okta.com"}); err != nil || p.apiToken != "" {
+		t.Fatal("offline rendering required or retained credentials")
+	}
+}
+
 func TestOktaProviderInitClearsStateOnMissingAPIToken(t *testing.T) {
 	provider := &OktaProvider{}
 	t.Setenv("OKTA_ORG_NAME", "org")

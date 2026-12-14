@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -15,20 +16,16 @@ type Provider struct {
 	terraformutils.Provider
 	token        string
 	address      string
+	namespace    string
+	renderOnly   bool
 	ownedEngines map[string]bool
 }
 
 func (p *Provider) Init(args []string) error {
-	p.address = ""
-	p.token = ""
-	p.ownedEngines = nil
-
-	if address := os.Getenv("VAULT_ADDR"); address != "" {
-		p.address = address
-	}
-
-	if token := os.Getenv("VAULT_TOKEN"); token != "" {
-		p.token = token
+	*p = Provider{
+		address:   os.Getenv("VAULT_ADDR"),
+		namespace: os.Getenv("VAULT_NAMESPACE"),
+		token:     os.Getenv("VAULT_TOKEN"),
 	}
 
 	if len(args) > 0 && args[0] != "" {
@@ -48,10 +45,21 @@ func (p *Provider) Init(args []string) error {
 	return nil
 }
 
+func (p *Provider) VerifiedImportScope(ctx context.Context) (string, error) {
+	return terraformutils.ImportScopeDigest(ctx, p.GetName(), p.address, "namespace="+p.namespace)
+}
+
+// Neither a saved address nor ambient credentials are needed to render.
+func (p *Provider) InitPlan(_ []string) error {
+	*p = Provider{renderOnly: true}
+	return nil
+}
+
 func (p *Provider) GetConfig() cty.Value {
 	return cty.ObjectVal(map[string]cty.Value{
 		"token":                    cty.StringVal(p.token),
 		"address":                  cty.StringVal(p.address),
+		"namespace":                cty.StringVal(p.namespace),
 		"skip_child_token":         cty.True,
 		"set_namespace_from_token": cty.False,
 	})
@@ -83,11 +91,14 @@ func (p *Provider) ValidateImport(resources []string) error {
 
 func (p *Provider) InitService(serviceName string, verbose bool) error {
 	if terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
+		if p.renderOnly {
+			return nil
+		}
 		g := p.Service.(*ServiceGenerator)
 		if serviceName == "mount" {
 			g.ownedEngines = p.ownedEngines
 		}
-		return g.setVaultClient(p.address, p.token)
+		return g.setVaultClient(p.address, p.token, p.namespace)
 	}
 	return errors.New(p.GetName() + ": " + serviceName + " not supported service")
 }

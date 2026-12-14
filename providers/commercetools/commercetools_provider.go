@@ -3,6 +3,8 @@
 package commercetools
 
 import (
+	"context"
+
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/pkg/errors"
 )
@@ -45,6 +47,10 @@ func (p *CommercetoolsProvider) Init(args []string) error {
 	p.baseURL = args[4]
 	p.tokenURL = args[5]
 	return nil
+}
+
+func (p *CommercetoolsProvider) VerifiedImportScope(ctx context.Context) (string, error) {
+	return terraformutils.ImportScopeDigest(ctx, p.GetName(), p.baseURL, p.projectKey)
 }
 
 func (p *CommercetoolsProvider) GetName() string {

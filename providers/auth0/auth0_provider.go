@@ -3,6 +3,7 @@
 package auth0
 
 import (
+	"context"
 	"errors"
 	"os"
 
@@ -49,6 +50,22 @@ func (p *Auth0Provider) Init(_ []string) error {
 	p.clientSecret = clientSecret
 	p.client = client
 
+	return nil
+}
+
+func (p *Auth0Provider) VerifiedImportScope(ctx context.Context) (string, error) {
+	return terraformutils.ImportScopeDigest(ctx, p.GetName(), p.domain)
+}
+
+// InitPlan renders without constructing a management client.
+func (p *Auth0Provider) InitPlan(args []string) error {
+	*p = Auth0Provider{}
+	if len(args) != 0 {
+		if len(args) != 3 {
+			return errors.New("auth0: unexpected plan arguments")
+		}
+		p.domain = args[0]
+	}
 	return nil
 }
 

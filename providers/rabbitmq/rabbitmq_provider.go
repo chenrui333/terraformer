@@ -3,6 +3,7 @@
 package rabbitmq
 
 import (
+	"context"
 	"errors"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -29,6 +30,10 @@ func (p *RBTProvider) Init(args []string) error {
 	p.username = args[1]
 	p.password = args[2]
 	return nil
+}
+
+func (p *RBTProvider) VerifiedImportScope(ctx context.Context) (string, error) {
+	return terraformutils.ImportScopeDigest(ctx, p.GetName(), p.endpoint)
 }
 
 func (p *RBTProvider) GetName() string {

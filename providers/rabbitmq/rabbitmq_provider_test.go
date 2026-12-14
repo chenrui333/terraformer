@@ -7,6 +7,25 @@ import (
 	"testing"
 )
 
+func TestRabbitMQImportScope(t *testing.T) {
+	var p RBTProvider
+	scope := func(endpoint, user string) string {
+		t.Helper()
+		if err := p.Init([]string{endpoint, user, user + "-fixture"}); err != nil {
+			t.Fatal(err)
+		}
+		key, err := p.VerifiedImportScope(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	original := scope("https://one.example", "first")
+	if original != scope("https://one.example", "second") || original == scope("https://two.example", "first") {
+		t.Fatal("ownership must follow the broker endpoint, not credentials")
+	}
+}
+
 func TestRabbitMQCredentialBoundaries(t *testing.T) {
 	var p RBTProvider
 	for service, reason := range map[string]string{"users": "password", "shovels": "URI"} {

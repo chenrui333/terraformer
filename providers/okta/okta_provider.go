@@ -3,6 +3,7 @@
 package okta
 
 import (
+	"context"
 	"errors"
 	"os"
 
@@ -57,6 +58,21 @@ func (p *OktaProvider) Init(_ []string) error {
 	p.baseURL = baseURL
 	p.apiToken = apiToken
 
+	return nil
+}
+
+func (p *OktaProvider) VerifiedImportScope(ctx context.Context) (string, error) {
+	return terraformutils.ImportScopeDigest(ctx, p.GetName(), p.orgName, p.baseURL)
+}
+
+func (p *OktaProvider) InitPlan(args []string) error {
+	*p = OktaProvider{}
+	if len(args) != 0 {
+		if len(args) != 3 {
+			return errors.New("okta: unexpected plan arguments")
+		}
+		p.orgName, p.baseURL = args[0], args[2]
+	}
 	return nil
 }
 

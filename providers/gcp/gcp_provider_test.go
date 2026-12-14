@@ -12,6 +12,52 @@ import (
 	"google.golang.org/api/compute/v1"
 )
 
+func TestGoogleImportScope(t *testing.T) {
+	var p GCPProvider
+	scope := func() string {
+		t.Helper()
+		key, err := p.VerifiedImportScope(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	t.Setenv("GOOGLE_CLOUD_PROJECT", "first")
+	if err := p.Init([]string{"global"}); err != nil {
+		t.Fatal(err)
+	}
+	original := scope()
+	t.Setenv("GOOGLE_CLOUD_PROJECT", "second")
+	if original != scope() {
+		t.Fatal("environment change retargeted initialized provider")
+	}
+	if err := p.Init([]string{"global"}); err != nil || original == scope() {
+		t.Fatal("implicit projects shared an owner")
+	}
+	if err := p.Init([]string{"global", "first"}); err != nil || original != scope() {
+		t.Fatal("explicit and implicit selection of the same project differ")
+	}
+
+	previous := newComputeService
+	t.Cleanup(func() { newComputeService = previous })
+	newComputeService = func(context.Context) (*compute.Service, error) {
+		t.Fatal("replay contacted the Compute API")
+		return nil, nil
+	}
+	for _, args := range [][]string{{"global", "first", "beta"}, {"us-west1", "first"}} {
+		if err := p.InitPlan(args); err != nil {
+			t.Fatal(err)
+		}
+		block := p.GetProviderData()["provider"].(map[string]any)[p.GetName()].(map[string]any)
+		if block["project"] != "first" || scope() == original {
+			t.Fatal("replay lost the project, variant or region")
+		}
+	}
+	if err := p.InitPlan([]string{"global"}); err == nil {
+		t.Fatal("missing replay project silently resolved from the environment")
+	}
+}
+
 func TestGCPProviderInitRequiresRegion(t *testing.T) {
 	t.Setenv("GOOGLE_CLOUD_PROJECT", "test-project")
 

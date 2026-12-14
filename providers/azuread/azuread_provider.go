@@ -3,8 +3,10 @@
 package azuread
 
 import (
+	"context"
 	"errors"
 	"os"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -45,6 +47,20 @@ func (p *AzureADProvider) Init(_ []string) error {
 		return err
 	}
 
+	return nil
+}
+
+func (p *AzureADProvider) VerifiedImportScope(ctx context.Context) (string, error) {
+	// graphClient always uses Azure Public.
+	return terraformutils.ImportScopeDigest(ctx, p.GetName(), "public", strings.ToLower(p.tenantID))
+}
+
+// InitPlan selects services without loading a Graph credential.
+func (p *AzureADProvider) InitPlan(args []string) error {
+	*p = AzureADProvider{}
+	if len(args) > 1 { // The CLI passes only its resource group option.
+		return errors.New("azuread: unexpected plan arguments")
+	}
 	return nil
 }
 

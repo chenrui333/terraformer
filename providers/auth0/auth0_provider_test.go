@@ -7,6 +7,32 @@ import (
 	"testing"
 )
 
+func TestAuth0ImportScope(t *testing.T) {
+	var p Auth0Provider
+	scope := func(domain, client string) string {
+		t.Helper()
+		t.Setenv("AUTH0_DOMAIN", domain)
+		t.Setenv("AUTH0_CLIENT_ID", client)
+		t.Setenv("AUTH0_CLIENT_SECRET", client+"-fixture")
+		if err := p.Init(nil); err != nil {
+			t.Fatal(err)
+		}
+		key, err := p.VerifiedImportScope(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	original := scope("one.auth0.com", "first")
+	if original != scope("one.auth0.com", "second") || original == scope("two.auth0.com", "first") {
+		t.Fatal("ownership must follow tenant domain, not client credentials")
+	}
+	t.Setenv("AUTH0_CLIENT_SECRET", "")
+	if err := p.InitPlan([]string{"one.auth0.com", "first", ""}); err != nil || p.client != nil || p.clientSecret != "" {
+		t.Fatal("offline rendering required or retained credentials")
+	}
+}
+
 func TestProviderInitRejectsInvalidDomain(t *testing.T) {
 	t.Setenv("AUTH0_DOMAIN", "%zz")
 	t.Setenv("AUTH0_CLIENT_ID", "client-id")

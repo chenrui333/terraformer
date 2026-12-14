@@ -21,12 +21,18 @@ type ServiceGenerator struct {
 	ownedEngines map[string]bool
 }
 
-func (g *ServiceGenerator) setVaultClient(address, token string) error {
+func (g *ServiceGenerator) setVaultClient(address, token, namespace string) error {
 	client, err := vault.NewClient(&vault.Config{Address: address})
 	if err != nil {
 		return err
 	}
 	client.SetToken(token)
+	// NewClient may have read a different VAULT_NAMESPACE after Init.
+	if namespace == "" {
+		client.ClearNamespace()
+	} else {
+		client.SetNamespace(namespace)
+	}
 	g.client = client
 	return nil
 }

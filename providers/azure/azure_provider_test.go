@@ -7,7 +7,87 @@ import (
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/cloud"
 )
+
+func TestAzureImportScope(t *testing.T) {
+	p := &AzureProvider{}
+	t.Setenv("ARM_SUBSCRIPTION_ID", "sub")
+	t.Setenv("ARM_ENVIRONMENT", "AzurePublicCloud")
+	t.Setenv("ARM_METADATA_HOSTNAME", "")
+	t.Setenv("ARM_AUXILIARY_TENANT_IDS", "")
+	t.Setenv("ARM_TENANT_ID", "tenant")
+	t.Setenv("ARM_CLIENT_ID", "client")
+	t.Setenv("ARM_CLIENT_SECRET", "fixture")
+	t.Setenv("ARM_CLIENT_CERTIFICATE_PATH", "")
+	if err := p.Init([]string{"group"}); err != nil {
+		t.Fatal(err)
+	}
+	scope := func() string {
+		t.Helper()
+		key, err := p.VerifiedImportScope(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	original := scope()
+	t.Setenv("ARM_SUBSCRIPTION_ID", "different")
+	if scope() != original {
+		t.Fatal("an environment change retargeted an initialized provider")
+	}
+	for _, tc := range []struct {
+		key, value string
+		same       bool
+	}{
+		{"ARM_SUBSCRIPTION_ID", "different", false},
+		{"ARM_ENVIRONMENT", "china", false},
+		{"ARM_TENANT_ID", "different", false},
+		{"ARM_ENVIRONMENT", "public", true},
+		{"ARM_CLIENT_SECRET", "rotated", true},
+	} {
+		t.Run(tc.key+"="+tc.value, func(t *testing.T) {
+			t.Setenv("ARM_SUBSCRIPTION_ID", "sub")
+			t.Setenv(tc.key, tc.value)
+			if err := p.Init([]string{"group"}); err != nil {
+				t.Fatal(err)
+			}
+			if (scope() == original) != tc.same {
+				t.Fatal("incorrect subscription, tenant or cloud boundary")
+			}
+		})
+	}
+	t.Setenv("ARM_SUBSCRIPTION_ID", "")
+	t.Setenv("ARM_METADATA_HOSTNAME", "not-a-host")
+	t.Setenv("ARM_CLIENT_CERTIFICATE_PATH", "missing.pem")
+	if err := p.InitPlan([]string{"group"}); err != nil {
+		t.Fatalf("offline rendering attempted discovery: %v", err)
+	}
+	if _, err := p.VerifiedImportScope(t.Context()); err == nil || p.credential != nil {
+		t.Fatal("renderer retained the previous subscription or credentials")
+	}
+}
+
+func TestAzureCustomCloudImportScope(t *testing.T) {
+	p := AzureProvider{
+		config:        providerConfig{SubscriptionID: "sub", Environment: "stack", MetadataHost: "metadata.example"},
+		clientOptions: &arm.ClientOptions{},
+	}
+	scope := func(endpoint string) string {
+		t.Helper()
+		p.clientOptions.Cloud.Services = map[cloud.ServiceName]cloud.ServiceConfiguration{
+			cloud.ResourceManager: {Endpoint: endpoint},
+		}
+		key, err := p.VerifiedImportScope(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	if scope("https://arm.one.example") == scope("https://arm.two.example") {
+		t.Fatal("custom cloud deployments sharing a metadata host and subscription must remain isolated")
+	}
+}
 
 func TestAzureProviderInitRequiresResourceGroupArg(t *testing.T) {
 	provider := AzureProvider{
