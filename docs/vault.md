@@ -2,6 +2,10 @@
 
 Use the [HashiCorp Vault provider](https://registry.terraform.io/providers/hashicorp/vault/5.14.0/docs) (target: 5.14.0). Supply `VAULT_ADDR` and a short-lived, read-only `VAULT_TOKEN` in the environment. Set `VAULT_NAMESPACE` explicitly for a non-root namespace. Use a separate output directory per address and namespace. Terraformer uses the supplied token for discovery and refresh, without requesting a child token. Allow token self-lookup, mount or auth listing, and list/read access to the selected paths. Configure the same trusted environment separately when running Terraform.
 
+Generated provider blocks also disable child-token creation and namespace
+inference. The token and address are not copied to the output. Use a
+short-lived, least-privilege token for every plan and do not share plan files.
+
 ```sh
 terraformer import vault --resources=policy --filter=policy=apps:operators
 terraformer import vault --resources=pki_secret_backend,pki_secret_backend_role \

@@ -40,8 +40,9 @@ func TestVaultReadOnlyRefresh(t *testing.T) {
 	if !cfg.GetAttr("skip_child_token").True() || cfg.GetAttr("set_namespace_from_token").True() || cfg.GetAttr("token").AsString() != marker {
 		t.Fatal("refresh could create a token or switch discovery namespace")
 	}
-	if data := p.GetProviderData(); len(data) != 0 {
-		t.Fatal("unexpected generated provider configuration")
+	data := p.GetProviderData()["provider"].(map[string]any)["vault"].(map[string]any)
+	if len(data) != 2 || data["skip_child_token"] != true || data["set_namespace_from_token"] != false {
+		t.Fatal("generated provider must preserve read-only settings without credentials or address")
 	}
 	for _, filter := range []string{
 		"Name=token;Value=" + marker,

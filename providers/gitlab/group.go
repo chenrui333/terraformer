@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	gitlab "gitlab.com/gitlab-org/api/client-go/v3"
 )
 
@@ -47,6 +48,10 @@ func createGroups(ctx context.Context, client *gitlab.Client, groupID string) ([
 		"gitlab",
 		[]string{},
 	)
+
+	// Group reads preserve prior timeouts and deletion defaults. Have the
+	// importer initialize them before the verification read.
+	resource.InstanceState.Meta = map[string]any{tfcompat.MetaKeyImportBeforeRead: true}
 
 	// NOTE: mirror fields from API doesn't match with the ones from terraform provider
 	resource.IgnoreKeys = []string{"mirror_trigger_builds", "only_mirror_protected_branches", "mirror", "mirror_overwrites_diverged_branches"}
