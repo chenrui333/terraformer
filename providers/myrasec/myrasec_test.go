@@ -1,6 +1,8 @@
 package myrasec
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	mgo "github.com/Myra-Security-GmbH/myrasec-go/v2"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -174,7 +177,7 @@ func TestDomainGeneratorInitResourcesUsesPlainBaseURL(t *testing.T) {
 
 func TestCreateDomainResource(t *testing.T) {
 	generator := &DomainGenerator{}
-	err := generator.createDomainResource(nil, mgo.Domain{ID: 42, Name: "example.com"})
+	err := generator.createDomainResource(t.Context(), nil, mgo.Domain{ID: 42, Name: "example.com"})
 	if err != nil {
 		t.Fatalf("createDomainResource() returned error: %v", err)
 	}
@@ -207,11 +210,9 @@ func TestCreateResourcesPerDomainPaginationEmptyAndError(t *testing.T) {
 		}))
 
 		var ids []int
-		err := createResourcesPerDomain(api, []func(*mgo.API, mgo.Domain) error{
-			func(_ *mgo.API, domain mgo.Domain) error {
-				ids = append(ids, domain.ID)
-				return nil
-			},
+		err := createResourcesPerDomain(t.Context(), api, func(_ context.Context, _ *mgo.API, domain mgo.Domain) error {
+			ids = append(ids, domain.ID)
+			return nil
 		})
 		if err != nil {
 			t.Fatalf("createResourcesPerDomain() returned error: %v", err)
@@ -233,11 +234,9 @@ func TestCreateResourcesPerDomainPaginationEmptyAndError(t *testing.T) {
 		}))
 
 		called := false
-		err := createResourcesPerDomain(api, []func(*mgo.API, mgo.Domain) error{
-			func(_ *mgo.API, _ mgo.Domain) error {
-				called = true
-				return nil
-			},
+		err := createResourcesPerDomain(t.Context(), api, func(_ context.Context, _ *mgo.API, _ mgo.Domain) error {
+			called = true
+			return nil
 		})
 		if err != nil {
 			t.Fatalf("createResourcesPerDomain() returned error: %v", err)
@@ -252,11 +251,9 @@ func TestCreateResourcesPerDomainPaginationEmptyAndError(t *testing.T) {
 			writeMyrasecError(t, w, "domain list failed")
 		}))
 
-		err := createResourcesPerDomain(api, []func(*mgo.API, mgo.Domain) error{
-			func(_ *mgo.API, _ mgo.Domain) error {
-				t.Fatal("callback must not be called after API error")
-				return nil
-			},
+		err := createResourcesPerDomain(t.Context(), api, func(_ context.Context, _ *mgo.API, _ mgo.Domain) error {
+			t.Fatal("callback must not be called after API error")
+			return nil
 		})
 		if err == nil || !strings.Contains(err.Error(), "domain list failed") {
 			t.Fatalf("createResourcesPerDomain() error = %v, want domain list failed", err)
@@ -280,13 +277,11 @@ func TestCreateResourcesPerSubDomainIncludesDomainLevelAndSubdomains(t *testing.
 		mu     sync.Mutex
 		labels []string
 	)
-	err := createResourcesPerSubDomain(api, []func(*mgo.API, int, mgo.VHost) error{
-		func(_ *mgo.API, domainID int, vhost mgo.VHost) error {
-			mu.Lock()
-			defer mu.Unlock()
-			labels = append(labels, strconv.Itoa(domainID)+":"+vhost.Label)
-			return nil
-		},
+	err := createResourcesPerSubDomain(t.Context(), api, func(_ context.Context, _ *mgo.API, domainID int, vhost mgo.VHost) error {
+		mu.Lock()
+		defer mu.Unlock()
+		labels = append(labels, strconv.Itoa(domainID)+":"+vhost.Label)
+		return nil
 	}, true)
 	if err != nil {
 		t.Fatalf("createResourcesPerSubDomain() returned error: %v", err)
@@ -296,6 +291,55 @@ func TestCreateResourcesPerSubDomainIncludesDomainLevelAndSubdomains(t *testing.
 	want := []string{"7:ALL-7.", "7:www.example.com"}
 	if !slices.Equal(labels, want) {
 		t.Fatalf("labels = %v, want %v", labels, want)
+	}
+}
+
+func TestMyrasecNestedDiscoveryCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	api := newTestMyrasecAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/domains":
+			writeMyrasecData(t, w, `[{"id":7,"name":"example.com"}]`)
+		case "/domain/7/subdomains":
+			writeMyrasecData(t, w, `[{"id":8,"label":"www.example.com"}]`)
+		case "/domain/7/www.example.com/settings":
+			cancel()
+			select {
+			case <-r.Context().Done():
+			case <-time.After(5 * time.Second):
+				t.Error("settings request was not cancelled")
+			}
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	var g SettingsGenerator
+	err := createResourcesPerSubDomain(ctx, api, g.createSettingResources, false)
+	if !errors.Is(err, context.Canceled) || len(g.Resources) != 0 {
+		t.Fatalf("expected cancellation without resources, got %v and %d resources", err, len(g.Resources))
+	}
+}
+
+func TestMyrasecNestedDiscoveryPreservesFailure(t *testing.T) {
+	api := newTestMyrasecAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/domains":
+			writeMyrasecData(t, w, `[{"id":7,"name":"example.com"}]`)
+		case "/domain/7/subdomains":
+			writeMyrasecData(t, w, `[{"id":8,"label":"www.example.com"}]`)
+		case "/domain/7/www.example.com/cache-settings":
+			writeMyrasecError(t, w, "cache settings denied")
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	var g CacheSettingGenerator
+	err := createResourcesPerSubDomain(t.Context(), api, g.createCacheSettingResources, false)
+	if err == nil || !strings.Contains(err.Error(), "cache settings denied") || !strings.Contains(err.Error(), "www.example.com") {
+		t.Fatalf("expected scoped settings error, got %v", err)
 	}
 }
 
@@ -320,7 +364,7 @@ func TestMyrasecResourceGeneratorsCreateResources(t *testing.T) {
 			},
 			run: func(api *mgo.API) ([]terraformutils.Resource, error) {
 				generator := &DNSGenerator{}
-				err := generator.createDnsResources(api, mgo.Domain{ID: 7, Name: "example.com"})
+				err := generator.createDnsResources(t.Context(), api, mgo.Domain{ID: 7, Name: "example.com"})
 				return generator.GetResources(), err
 			},
 			wantID:   "101",
@@ -339,7 +383,7 @@ func TestMyrasecResourceGeneratorsCreateResources(t *testing.T) {
 			},
 			run: func(api *mgo.API) ([]terraformutils.Resource, error) {
 				generator := &CacheSettingGenerator{}
-				err := generator.createCacheSettingResources(api, 7, mgo.VHost{ID: 8, Label: "www.example.com"})
+				err := generator.createCacheSettingResources(t.Context(), api, 7, mgo.VHost{ID: 8, Label: "www.example.com"})
 				return generator.GetResources(), err
 			},
 			wantID:   "201",
@@ -358,7 +402,7 @@ func TestMyrasecResourceGeneratorsCreateResources(t *testing.T) {
 			},
 			run: func(api *mgo.API) ([]terraformutils.Resource, error) {
 				generator := &RedirectGenerator{}
-				err := generator.createRedirectResources(api, 7, mgo.VHost{ID: 8, Label: "www.example.com"})
+				err := generator.createRedirectResources(t.Context(), api, 7, mgo.VHost{ID: 8, Label: "www.example.com"})
 				return generator.GetResources(), err
 			},
 			wantID:   "301",
@@ -376,7 +420,7 @@ func TestMyrasecResourceGeneratorsCreateResources(t *testing.T) {
 			},
 			run: func(api *mgo.API) ([]terraformutils.Resource, error) {
 				generator := &IPFilterGenerator{}
-				err := generator.createIPFilterResources(api, 7, mgo.VHost{ID: 8, Label: "www.example.com"})
+				err := generator.createIPFilterResources(t.Context(), api, 7, mgo.VHost{ID: 8, Label: "www.example.com"})
 				return generator.GetResources(), err
 			},
 			wantID:   "401",
@@ -394,7 +438,7 @@ func TestMyrasecResourceGeneratorsCreateResources(t *testing.T) {
 			},
 			run: func(api *mgo.API) ([]terraformutils.Resource, error) {
 				generator := &MaintenanceGenerator{}
-				err := generator.createMaintenanceResources(api, 7, mgo.VHost{ID: 8, Label: "www.example.com"})
+				err := generator.createMaintenanceResources(t.Context(), api, 7, mgo.VHost{ID: 8, Label: "www.example.com"})
 				return generator.GetResources(), err
 			},
 			wantID:   "501",
@@ -412,7 +456,7 @@ func TestMyrasecResourceGeneratorsCreateResources(t *testing.T) {
 			},
 			run: func(api *mgo.API) ([]terraformutils.Resource, error) {
 				generator := &ErrorPageGenerator{}
-				err := generator.createErrorPageResources(api, mgo.Domain{ID: 7, Name: "example.com"})
+				err := generator.createErrorPageResources(t.Context(), api, mgo.Domain{ID: 7, Name: "example.com"})
 				return generator.GetResources(), err
 			},
 			wantID:   "601",
@@ -441,7 +485,7 @@ func TestMyrasecResourceGeneratorsCreateResources(t *testing.T) {
 			},
 			run: func(api *mgo.API) ([]terraformutils.Resource, error) {
 				generator := &SettingsGenerator{}
-				err := generator.createSettingResources(api, 7, mgo.VHost{ID: 8, Label: "www.example.com"})
+				err := generator.createSettingResources(t.Context(), api, 7, mgo.VHost{ID: 8, Label: "www.example.com"})
 				return generator.GetResources(), err
 			},
 			wantID:   "8",
@@ -463,7 +507,7 @@ func TestMyrasecResourceGeneratorsCreateResources(t *testing.T) {
 			},
 			run: func(api *mgo.API) ([]terraformutils.Resource, error) {
 				generator := &WafRuleGenerator{}
-				err := generator.createWafRuleResources(api, 7, mgo.VHost{ID: 8, Label: "www.example.com"})
+				err := generator.createWafRuleResources(t.Context(), api, 7, mgo.VHost{ID: 8, Label: "www.example.com"})
 				return generator.GetResources(), err
 			},
 			wantID:   "701",
@@ -530,7 +574,7 @@ func TestSettingsGeneratorOnlyHTTPS(t *testing.T) {
 			}))
 
 			generator := &SettingsGenerator{}
-			err := generator.createSettingResources(api, 7, mgo.VHost{ID: 8, Label: "www.example.com"})
+			err := generator.createSettingResources(t.Context(), api, 7, mgo.VHost{ID: 8, Label: "www.example.com"})
 			if err != nil {
 				t.Fatalf("createSettingResources() error = %v", err)
 			}
@@ -552,7 +596,7 @@ func TestDNSGeneratorPropagatesAPIError(t *testing.T) {
 	}))
 
 	generator := &DNSGenerator{}
-	err := generator.createDnsResources(api, mgo.Domain{ID: 7, Name: "example.com"})
+	err := generator.createDnsResources(t.Context(), api, mgo.Domain{ID: 7, Name: "example.com"})
 	if err == nil || !strings.Contains(err.Error(), "dns list failed") {
 		t.Fatalf("createDnsResources() error = %v, want dns list failed", err)
 	}

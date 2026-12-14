@@ -3,6 +3,7 @@
 package octopusdeploy
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"strconv"
@@ -11,7 +12,9 @@ import (
 	"github.com/OctopusDeploy/go-octopusdeploy/v2/pkg/actions"
 	"github.com/OctopusDeploy/go-octopusdeploy/v2/pkg/actiontemplates"
 	octopusdeploy "github.com/OctopusDeploy/go-octopusdeploy/v2/pkg/client"
+	"github.com/OctopusDeploy/go-octopusdeploy/v2/pkg/environments"
 	"github.com/OctopusDeploy/go-octopusdeploy/v2/pkg/filters"
+	"github.com/OctopusDeploy/go-octopusdeploy/v2/pkg/lifecycles"
 	"github.com/OctopusDeploy/go-octopusdeploy/v2/pkg/projects"
 	"github.com/OctopusDeploy/go-octopusdeploy/v2/pkg/triggers"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -23,7 +26,11 @@ type GenericGenerator struct {
 }
 
 func (g *GenericGenerator) InitResources() error {
-	client, err := g.Client()
+	return g.InitResourcesContext(context.Background())
+}
+
+func (g *GenericGenerator) InitResourcesContext(ctx context.Context) error {
+	client, err := g.Client(ctx)
 	if err != nil {
 		return err
 	}
@@ -31,9 +38,16 @@ func (g *GenericGenerator) InitResources() error {
 }
 
 func (g *GenericGenerator) createResources(client *octopusdeploy.Client) error {
-	switch strings.ToLower(g.APIService) {
+	service := strings.ToLower(g.APIService)
+	spaceID := client.GetSpaceID()
+	// The package-level GetAll methods expand the space literally, without
+	// resolving a default. Never request a collection under /api//.
+	if spaceID == "" && (service == "environments" || service == "lifecycles" || service == "projecttriggers") {
+		return fmt.Errorf("octopusdeploy: no default space for %s", service)
+	}
+	switch service {
 	case "environments":
-		resources, err := client.Environments.GetAll()
+		resources, err := environments.GetAll(client, spaceID)
 		if err != nil {
 			return err
 		}
@@ -59,7 +73,7 @@ func (g *GenericGenerator) createResources(client *octopusdeploy.Client) error {
 			g.addResource(set.ID, set.Name, "octopusdeploy_library_variable_set", map[string]string{"space_id": set.SpaceID})
 		}
 	case "lifecycles":
-		resources, err := client.Lifecycles.GetAll()
+		resources, err := lifecycles.GetAll(client, spaceID)
 		if err != nil {
 			return err
 		}
@@ -96,7 +110,7 @@ func (g *GenericGenerator) createResources(client *octopusdeploy.Client) error {
 			g.addResource(group.ID, group.Name, "octopusdeploy_project_group", nil)
 		}
 	case "projecttriggers":
-		resources, err := client.ProjectTriggers.GetAll()
+		resources, err := triggers.GetAll(client, spaceID)
 		if err != nil {
 			return err
 		}

@@ -2,6 +2,7 @@
 package myrasec
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 
@@ -15,7 +16,7 @@ type DNSGenerator struct {
 }
 
 // createDnsResources
-func (g *DNSGenerator) createDnsResources(api *mgo.API, domain mgo.Domain) error {
+func (g *DNSGenerator) createDnsResources(ctx context.Context, api *mgo.API, domain mgo.Domain) error {
 	page := 1
 	pageSize := 250
 	params := map[string]string{
@@ -26,7 +27,7 @@ func (g *DNSGenerator) createDnsResources(api *mgo.API, domain mgo.Domain) error
 	for {
 		params["page"] = strconv.Itoa(page)
 
-		records, err := api.ListDNSRecords(domain.ID, params)
+		records, err := api.ListDNSRecordsContext(ctx, domain.ID, params)
 		if err != nil {
 			return err
 		}
@@ -58,19 +59,14 @@ func (g *DNSGenerator) createDnsResources(api *mgo.API, domain mgo.Domain) error
 
 // InitResources
 func (g *DNSGenerator) InitResources() error {
+	return g.InitResourcesContext(context.Background())
+}
+
+func (g *DNSGenerator) InitResourcesContext(ctx context.Context) error {
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err
 	}
 
-	funcs := []func(*mgo.API, mgo.Domain) error{
-		g.createDnsResources,
-	}
-
-	err = createResourcesPerDomain(api, funcs)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return createResourcesPerDomain(ctx, api, g.createDnsResources)
 }

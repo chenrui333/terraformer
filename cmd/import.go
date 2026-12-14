@@ -63,6 +63,10 @@ type importPlanValidator interface {
 	ValidateImportPlan(map[string][]terraformutils.Resource) error
 }
 
+type contextResourceInitializer interface {
+	InitResourcesContext(context.Context) error
+}
+
 type importProviderConfigurer interface {
 	ConfigureImportProvider(*providerwrapper.ProviderWrapper) error
 }
@@ -416,21 +420,25 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 		log.Printf("%s error importing %s, err: %s\n", provider.GetName(), service, err)
 		return err
 	}
-	if err := provider.GetService().ParseFilters(options.Filter); err != nil {
+	selected := provider.GetService()
+	if err := selected.ParseFilters(options.Filter); err != nil {
 		log.Printf("%s error parsing filters for %s, err: %s\n", provider.GetName(), service, err)
 		return err
 	}
-	err = provider.GetService().InitResources()
+	if initializer, ok := selected.(contextResourceInitializer); ok {
+		err = initializer.InitResourcesContext(options.context())
+	} else {
+		err = selected.InitResources()
+	}
 	if err != nil {
 		return importreport.ProviderFailure("resource discovery", err)
 	}
-	if configurer, ok := provider.GetService().(importProviderConfigurer); ok {
+	if configurer, ok := selected.(importProviderConfigurer); ok {
 		if err := configurer.ConfigureImportProvider(providerWrapper); err != nil {
 			return importreport.ProviderFailure("provider configuration", err)
 		}
 	}
 
-	selected := provider.GetService()
 	selected.InitialCleanup()
 	if err := terraformutils.PopulateIgnoreKeys(selected.GetResources(), providerWrapper); err != nil {
 		return fmt.Errorf("read %s schema: %w", service, err)
