@@ -8,6 +8,9 @@ import (
 
 	mgo "github.com/Myra-Security-GmbH/myrasec-go/v2"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
+	"github.com/zclconf/go-cty/cty"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -32,6 +35,30 @@ func (g *DomainGenerator) createDomainResource(_ context.Context, _ *mgo.API, do
 	g.appendResource(d)
 
 	return nil
+}
+
+func (g *DomainGenerator) ConfigureImportProvider(wrapper *providerwrapper.ProviderWrapper) error {
+	schema := wrapper.GetSchema()
+	if err := schema.Diagnostics.Err(); err != nil {
+		return err
+	}
+	if block := schema.ResourceTypes["myrasec_domain"].Block; block != nil {
+		g.seedDeprecatedPaused(block.Attributes["paused"])
+	}
+	return nil
+}
+
+// MyraSec 1.87.0 defaults paused to false but no longer reads or writes it.
+// Seed only the state default: older schemas still manage the actual pause flag.
+func (g *DomainGenerator) seedDeprecatedPaused(attr *configschema.Attribute) {
+	if attr == nil || !attr.Deprecated || !attr.Optional || !attr.Type.Equals(cty.Bool) {
+		return
+	}
+	for i := range g.Resources {
+		r := &g.Resources[i]
+		r.InstanceState.Attributes["paused"] = "false"
+		r.IgnoreKeys = append(r.IgnoreKeys, "^paused$")
+	}
 }
 
 // InitResources

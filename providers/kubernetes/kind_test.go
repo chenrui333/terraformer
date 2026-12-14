@@ -3,6 +3,7 @@
 package kubernetes
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -44,6 +45,80 @@ func TestInitTypedResourcesUnsupportedResource(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "typed client resource v1/NotAResource is not supported") {
 		t.Fatalf("initTypedResources() error = %q, want unsupported resource error", err)
+	}
+}
+
+func TestKindPostConvertWaitOptions(t *testing.T) {
+	for _, tc := range []struct{ typ, key string }{
+		{"kubernetes_deployment_v1", "wait_for_rollout"},
+		{"kubernetes_service_v1", "wait_for_load_balancer"},
+		{"kubernetes_secret_v1", "wait_for_service_account_token"},
+	} {
+		t.Run(tc.typ, func(t *testing.T) {
+			kind := &Kind{TerraformType: tc.typ}
+			for _, value := range []string{"null", "false", ""} {
+				r := terraformutils.NewSimpleResource("sample/web", "web", tc.typ, "kubernetes", nil)
+				r.Item = map[string]any{}
+				raw := `{"id":"sample/web","timeouts":null,"generation":9007199254740993`
+				if value != "" {
+					raw += `,"` + tc.key + `":` + value
+				}
+				if value == "false" {
+					r.InstanceState.Attributes[tc.key] = value
+					r.Item[tc.key] = false
+				}
+				r.InstanceState.SetTypedAttributes([]byte(raw + "}"))
+				kind.Resources = append(kind.Resources, r)
+			}
+			if err := kind.PostConvertHook(); err != nil {
+				t.Fatal(err)
+			}
+			for i, want := range []string{"true", "false", ""} {
+				r := kind.Resources[i]
+				var state map[string]json.RawMessage
+				if err := json.Unmarshal(r.InstanceState.TypedAttributes, &state); err != nil {
+					t.Fatal(err)
+				}
+				if !r.InstanceState.HasCurrentTypedAttributes() || string(state[tc.key]) != want || r.InstanceState.Attributes[tc.key] != want {
+					t.Fatalf("wait option %s: flat and typed state must agree on %q", tc.key, want)
+				}
+				if string(state["timeouts"]) != "null" || string(state["generation"]) != "9007199254740993" {
+					t.Fatal("changed unrelated typed state")
+				}
+				v, ok := r.Item[tc.key]
+				if ok != (want != "") || (ok && v != (want == "true")) {
+					t.Fatalf("generated %s = %v, want %q", tc.key, v, want)
+				}
+			}
+		})
+	}
+}
+
+func TestKindPostConvertOptionalIntegers(t *testing.T) {
+	for _, tc := range []struct{ typ, field string }{
+		{"kubernetes_deployment_v1", "active_deadline_seconds"},
+		{"kubernetes_service_v1", "health_check_node_port"},
+	} {
+		t.Run(tc.typ, func(t *testing.T) {
+			for _, value := range []string{"0", "32001"} {
+				r := terraformutils.NewSimpleResource("sample/web", "web", tc.typ, "kubernetes", nil)
+				spec := map[string]any{tc.field: value, "other": "0"}
+				r.Item = map[string]any{"spec": []any{spec}}
+				if tc.typ == "kubernetes_deployment_v1" {
+					template := r.Item
+					r.Item = map[string]any{"spec": []any{map[string]any{"template": []any{template}}}}
+				}
+				kind := &Kind{TerraformType: tc.typ}
+				kind.Resources = []terraformutils.Resource{r}
+				if err := kind.PostConvertHook(); err != nil {
+					t.Fatal(err)
+				}
+				got, present := spec[tc.field]
+				if present != (value != "0") || (present && got != value) || spec["other"] != "0" {
+					t.Fatalf("incorrect configuration for %s = %s: %v", tc.field, value, spec)
+				}
+			}
+		})
 	}
 }
 

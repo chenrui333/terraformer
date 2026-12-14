@@ -108,6 +108,41 @@ func TestWebAppPlanDiscovery(t *testing.T) {
 	}
 }
 
+func TestManagedDiskOmitUnsetLimits(t *testing.T) {
+	g := &DiskGenerator{}
+	g.AppendSimpleResource("empty", "empty", "azurerm_managed_disk")
+	g.AppendSimpleResource("configured", "configured", "azurerm_managed_disk")
+	empty, configured := &g.Resources[0], &g.Resources[1]
+	empty.Item = map[string]any{"disk_size_gb": "0", "public_network_access_enabled": "false"}
+	configured.Item = map[string]any{}
+	limits := map[string]any{
+		"disk_iops_read_only": "200", "disk_iops_read_write": "500",
+		"disk_mbps_read_only": "100", "disk_mbps_read_write": "200",
+		"max_shares": json.Number("2"), "upload_size_bytes": "1073742336",
+	}
+	for key, value := range limits {
+		empty.InstanceState.Attributes[key] = "0"
+		empty.Item[key] = "0"
+		configured.Item[key] = value
+	}
+	empty.Item["max_shares"] = json.Number("0")
+
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range limits {
+		if _, ok := empty.Item[key]; ok || empty.InstanceState.Attributes[key] != "0" {
+			t.Errorf("%s: expected zero only in refreshed state", key)
+		}
+		if got := configured.Item[key]; got != want {
+			t.Errorf("%s: got %v, want %v", key, got, want)
+		}
+	}
+	if empty.Item["disk_size_gb"] != "0" || empty.Item["public_network_access_enabled"] != "false" {
+		t.Errorf("lost valid zero or false value: %v", empty.Item)
+	}
+}
+
 func TestPacketCaptureTargets(t *testing.T) {
 	const root = "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/"
 	p := &armnetwork.PacketCaptureResultProperties{

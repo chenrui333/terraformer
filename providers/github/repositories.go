@@ -183,11 +183,16 @@ func (g *RepositoriesGenerator) createRepositoryDeployKeyResources(ctx context.C
 	return resources, nil
 }
 
-// PostGenerateHook for connect between resources
+// PostConvertHook normalizes repository configuration and links child resources.
 func (g *RepositoriesGenerator) PostConvertHook() error {
 	for _, repo := range g.Resources {
 		if repo.InstanceInfo.Type != "github_repository" {
 			continue
+		}
+		// The provider reads both attributes but rejects configuring both.
+		// Only visibility can represent internal repositories.
+		if visibility, _ := repo.Item["visibility"].(string); visibility != "" {
+			delete(repo.Item, "private")
 		}
 		for i, member := range g.Resources {
 			if member.InstanceInfo.Type != "github_repository_webhook" {

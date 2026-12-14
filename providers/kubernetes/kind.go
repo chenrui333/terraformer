@@ -4,6 +4,7 @@ package kubernetes
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"strings"
@@ -87,13 +88,83 @@ func (k *Kind) initTypedResources(clientset kubernetes.Interface) error {
 			name = item.GetNamespace() + "/" + name
 		}
 		r := terraformutils.NewSimpleResource(name, name, terraformType, "kubernetes", []string{})
-		if terraformType == "kubernetes_namespace_v1" {
-			// The framework provider preserves the prior timeouts block.
-			// Its importer leaves it null; a flatmap seed invents timeouts {}.
+		switch terraformType {
+		case "kubernetes_namespace_v1", "kubernetes_deployment_v1", "kubernetes_service_v1", "kubernetes_secret_v1":
+			// Read preserves the prior timeouts block. Both the framework
+			// and SDKv2 importers leave it null; flatmap invents timeouts {}.
 			r.InstanceState.Meta = map[string]any{tfcompat.MetaKeyImportBeforeRead: true}
 		}
 		k.Resources = append(k.Resources, r)
 	})
+}
+
+func (k *Kind) PostConvertHook() error {
+	typ := k.terraformType()
+	for i := range k.Resources {
+		r := &k.Resources[i]
+		if r.Item == nil {
+			continue // Conversion failed and was already reported.
+		}
+		// SDKv2 flattens absent optional integers in nested blocks to
+		// zero. These fields only accept positive values in configuration.
+		var wait string
+		switch typ {
+		case "kubernetes_deployment_v1":
+			wait = "wait_for_rollout"
+			omitZeroOption(r.Item, "active_deadline_seconds", "spec", "template", "spec")
+		case "kubernetes_service_v1":
+			wait = "wait_for_load_balancer"
+			omitZeroOption(r.Item, "health_check_node_port", "spec")
+		case "kubernetes_secret_v1":
+			wait = "wait_for_service_account_token"
+		default:
+			return nil
+		}
+		if err := defaultWaitOption(r, wait); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func omitZeroOption(item map[string]any, field string, blocks ...string) {
+	for _, key := range blocks {
+		list, _ := item[key].([]any)
+		if len(list) != 1 {
+			return
+		}
+		item, _ = list[0].(map[string]any)
+	}
+	if item[field] == "0" {
+		delete(item, field)
+	}
+}
+
+// The Kubernetes provider's wait_for_* switches are local lifecycle options,
+// not Kubernetes fields. The v3.6.0 schemas default them to true but the
+// namespaced importer and Read leave them null. Preserve explicit values and
+// don't introduce attributes absent from the installed provider schema.
+func defaultWaitOption(r *terraformutils.Resource, key string) error {
+	state := r.InstanceState
+	if _, present := state.Attributes[key]; present || len(state.TypedAttributes) == 0 {
+		return nil
+	}
+	var attrs map[string]json.RawMessage
+	if err := json.Unmarshal(state.TypedAttributes, &attrs); err != nil {
+		return fmt.Errorf("decode Kubernetes state for %s: %w", key, err)
+	}
+	if string(attrs[key]) != "null" {
+		return nil
+	}
+	attrs[key] = json.RawMessage("true")
+	raw, err := json.Marshal(attrs)
+	if err != nil {
+		return fmt.Errorf("encode Kubernetes state for %s: %w", key, err)
+	}
+	state.Attributes[key] = "true"
+	state.SetTypedAttributes(raw)
+	r.Item[key] = true
+	return nil
 }
 
 func (k *Kind) initDynamicResources(client dynamic.Interface) error {
