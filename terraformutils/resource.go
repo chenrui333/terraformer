@@ -171,10 +171,11 @@ func (r *Resource) ConvertTFstate(provider *providerwrapper.ProviderWrapper) err
 // A conversion pass owns one immutable schema generation. Patterns are keyed
 // individually because generators can override them even within a single type.
 type conversion struct {
-	schema   *providerproto.GetProviderSchemaResponse
-	types    map[string]cty.Type
-	patterns map[string]*regexp.Regexp
-	objects  map[string][]string
+	schema     *providerproto.GetProviderSchemaResponse
+	types      map[string]cty.Type
+	patterns   map[string]*regexp.Regexp
+	objects    map[string][]string
+	mapFilters map[string]providerwrapper.MapFieldFilter
 }
 
 func newConversion(schema *providerproto.GetProviderSchemaResponse) *conversion {
@@ -190,6 +191,12 @@ func (c *conversion) impliedType(name string) (cty.Type, error) {
 		return cty.NilType, fmt.Errorf("missing schema for resource type %q", name)
 	}
 	typ := block.ImpliedType()
+	if filter := providerwrapper.ReadOnlyMapFilter(block); len(filter) != 0 {
+		if c.mapFilters == nil {
+			c.mapFilters = make(map[string]providerwrapper.MapFieldFilter)
+		}
+		c.mapFilters[name] = filter
+	}
 	// Object arguments and nested blocks can have identical flat state.
 	// Keep the distinction for HCL generation, including offline replay.
 	objects := objectArgumentPaths(nil, "", block)
@@ -253,9 +260,14 @@ func (c *conversion) convert(r *Resource) error {
 		return err
 	}
 	parser := NewFlatmapParser(r.InstanceState.Attributes, ignoreKeys, allowEmptyValues)
-	err = r.ParseTFstate(parser, impliedType)
-	if err == nil && !needsTypedManifestAttributes(r.InstanceInfo.Type, r.Item) {
-		return nil
+	filter := c.mapFilters[r.InstanceInfo.Type]
+	parsed, err := parser.Parse(impliedType)
+	if err == nil {
+		filter.Apply(parsed)
+		r.setItem(parsed)
+		if !needsTypedManifestAttributes(r.InstanceInfo.Type, r.Item) {
+			return nil
+		}
 	}
 
 	attributes, typedErr := typedAttributesAsMap(r.InstanceState.TypedAttributes, ignoreKeys)
@@ -265,6 +277,7 @@ func (c *conversion) convert(r *Resource) error {
 		}
 		return err
 	}
+	filter.Apply(attributes)
 	attributes = resourceTypeConfigAttributes(r.InstanceInfo.Type, attributes)
 	if err == nil && needsTypedManifestAttributes(r.InstanceInfo.Type, attributes) {
 		return nil

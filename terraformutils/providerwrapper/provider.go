@@ -107,14 +107,14 @@ func (p *ProviderWrapper) GetReadOnlyAttributes(resourceTypes map[string]struct{
 	return readOnlyAttributes, nil
 }
 
-// Match the schema path, not every descendant with the same leaf name.
-// The converter tests containers before descending into their elements.
+// Only emit paths with unambiguous separators. Map keys may contain dots,
+// so their descendants are filtered structurally by ReadOnlyMapFilter.
 func readOnlyPaths(keys []string, prefix string, attrs map[string]*configschema.Attribute, blocks map[string]*configschema.NestedBlock) []string {
 	for name, attr := range attrs {
 		path := prefix + regexp.QuoteMeta(name)
 		if !attr.Optional && !attr.Required {
 			keys = append(keys, "^"+path+"$")
-		} else if nested := attr.NestedType; nested != nil {
+		} else if nested := attr.NestedType; nested != nil && nested.Nesting != configschema.NestingMap {
 			keys = readOnlyPaths(keys, elementPrefix(path, nested.Nesting), nested.Attributes, nil)
 		}
 	}
@@ -124,7 +124,9 @@ func readOnlyPaths(keys []string, prefix string, attrs map[string]*configschema.
 			keys = append(keys, "^"+path+"$")
 			continue
 		}
-		keys = readOnlyPaths(keys, elementPrefix(path, block.Nesting), block.Attributes, block.BlockTypes)
+		if block.Nesting != configschema.NestingMap {
+			keys = readOnlyPaths(keys, elementPrefix(path, block.Nesting), block.Attributes, block.BlockTypes)
+		}
 	}
 	return keys
 }
@@ -145,10 +147,75 @@ func elementPrefix(path string, nesting configschema.NestingMode) string {
 	switch nesting {
 	case configschema.NestingList, configschema.NestingSet:
 		return path + `\.[0-9]+\.`
-	case configschema.NestingMap:
-		return path + `\.(?s:.*)\.`
 	default:
 		return path + `\.`
+	}
+}
+
+// MapFieldFilter follows only branches containing computed fields under maps.
+// A leaf removes the field from the decoded configuration, never the state.
+type MapFieldFilter []mapField
+
+type mapField struct {
+	name     string
+	nesting  configschema.NestingMode
+	children MapFieldFilter
+}
+
+// ReadOnlyMapFilter compiles once per resource type. Unlike a flat path,
+// the decoded object distinguishes a dotted map key from nested fields.
+func ReadOnlyMapFilter(block *configschema.Block) MapFieldFilter {
+	return mapFieldFilter(block.Attributes, block.BlockTypes, false)
+}
+
+func mapFieldFilter(attrs map[string]*configschema.Attribute, blocks map[string]*configschema.NestedBlock, insideMap bool) MapFieldFilter {
+	var filter MapFieldFilter
+	for name, attr := range attrs {
+		if insideMap && !attr.Optional && !attr.Required {
+			filter = append(filter, mapField{name: name})
+		} else if obj := attr.NestedType; obj != nil {
+			nested := mapFieldFilter(obj.Attributes, nil, insideMap || obj.Nesting == configschema.NestingMap)
+			if len(nested) != 0 {
+				filter = append(filter, mapField{name, obj.Nesting, nested})
+			}
+		}
+	}
+	for name, block := range blocks {
+		if insideMap && readOnlyBlock(block) {
+			filter = append(filter, mapField{name: name})
+			continue
+		}
+		nested := mapFieldFilter(block.Attributes, block.BlockTypes, insideMap || block.Nesting == configschema.NestingMap)
+		if len(nested) != 0 {
+			filter = append(filter, mapField{name, block.Nesting, nested})
+		}
+	}
+	return filter
+}
+
+// Apply removes only exact schema fields, not similarly named user map keys.
+func (filter MapFieldFilter) Apply(value any) {
+	fields, _ := value.(map[string]any)
+	for _, field := range filter {
+		if len(field.children) == 0 {
+			delete(fields, field.name)
+			continue
+		}
+		child := fields[field.name]
+		switch field.nesting {
+		case configschema.NestingMap:
+			items, _ := child.(map[string]any)
+			for _, item := range items {
+				field.children.Apply(item)
+			}
+		case configschema.NestingList, configschema.NestingSet:
+			items, _ := child.([]any)
+			for _, item := range items {
+				field.children.Apply(item)
+			}
+		default:
+			field.children.Apply(child)
+		}
 	}
 }
 

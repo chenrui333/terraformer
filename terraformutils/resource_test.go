@@ -309,6 +309,52 @@ func TestNestedObjectArgumentsAndSparseLists(t *testing.T) {
 	}
 }
 
+func TestMapComputedFieldsRespectElementBoundaries(t *testing.T) {
+	block := &configschema.Block{
+		Attributes: map[string]*configschema.Attribute{
+			"dynamic": {Type: cty.DynamicPseudoType, Optional: true},
+			"items": {Optional: true, NestedType: &configschema.Object{
+				Nesting: configschema.NestingMap, Attributes: map[string]*configschema.Attribute{
+					"status": {Type: cty.String, Computed: true},
+					"config": {Type: cty.Map(cty.String), Optional: true},
+				},
+			}},
+		},
+	}
+	pass := newConversion(&providerproto.GetProviderSchemaResponse{ResourceTypes: map[string]configschema.Schema{"demo": {Block: block}}})
+	for _, mode := range []string{"flatmap", "typed"} {
+		t.Run(mode, func(t *testing.T) {
+			values := map[string]cty.Value{}
+			for _, key := range []string{"foo", "foo.bar"} {
+				values[key] = cty.ObjectVal(map[string]cty.Value{
+					"status": cty.StringVal("computed"),
+					"config": cty.MapVal(map[string]cty.Value{"status": cty.StringVal("writable-" + key)}),
+				})
+			}
+			fields := map[string]cty.Value{"items": cty.MapVal(values)}
+			if mode == "typed" {
+				fields["dynamic"] = cty.BoolVal(true) // Trigger typed fallback.
+			}
+			r := NewSimpleResource("one", "one", "demo", "demo", nil)
+			r.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(cty.ObjectVal(fields), 1)
+			if err := pass.convert(&r); err != nil {
+				t.Fatal(err)
+			}
+			items := r.Item["items"].(map[string]any)
+			for key := range values {
+				item := items[key].(map[string]any)
+				config, _ := item["config"].(map[string]any)
+				if _, ok := item["status"]; ok || config["status"] != "writable-"+key {
+					t.Errorf("map field crossed element boundary for %q: %#v", key, item)
+				}
+			}
+			if !bytes.Contains(r.InstanceState.TypedAttributes, []byte(`"status":"computed"`)) {
+				t.Fatal("filter modified the provider snapshot")
+			}
+		})
+	}
+}
+
 func TestTypedFallbackFiltersNestedAttributes(t *testing.T) {
 	r := NewResource("one", "one", "demo", "demo", map[string]string{
 		"dynamic.key": "value", "parts.#": "1", "parts.0.status": "internal", "parts.0.name": "keep",
