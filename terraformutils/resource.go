@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,6 +28,7 @@ type Resource struct {
 	Item              map[string]interface{} // Preserve empty configuration blocks in saved plans.
 	IgnoreKeys        []string               `json:",omitempty"`
 	AllowEmptyValues  []string               `json:",omitempty"`
+	ObjectArguments   []string               `json:",omitempty"`
 	AdditionalFields  map[string]interface{} `json:",omitempty"`
 	SlowQueryRequired bool
 	DataFiles         map[string][]byte
@@ -170,10 +172,11 @@ type conversion struct {
 	schema   *providerproto.GetProviderSchemaResponse
 	types    map[string]cty.Type
 	patterns map[string]*regexp.Regexp
+	objects  map[string][]string
 }
 
 func newConversion(schema *providerproto.GetProviderSchemaResponse) *conversion {
-	return &conversion{schema: schema, types: make(map[string]cty.Type), patterns: make(map[string]*regexp.Regexp)}
+	return &conversion{schema: schema, types: make(map[string]cty.Type), patterns: make(map[string]*regexp.Regexp), objects: make(map[string][]string)}
 }
 
 func (c *conversion) impliedType(name string) (cty.Type, error) {
@@ -185,6 +188,18 @@ func (c *conversion) impliedType(name string) (cty.Type, error) {
 		return cty.NilType, fmt.Errorf("missing schema for resource type %q", name)
 	}
 	typ := block.ImpliedType()
+	// Object arguments and nested blocks can have identical flat state.
+	// Keep the distinction for HCL generation, including offline replay.
+	var objects []string
+	for key, attr := range block.Attributes {
+		if (attr.Required || attr.Optional) && (attr.NestedType != nil || attr.Type.IsObjectType()) {
+			objects = append(objects, key)
+		}
+	}
+	if len(objects) != 0 {
+		slices.Sort(objects)
+		c.objects[name] = objects
+	}
 	c.types[name] = typ
 	return typ, nil
 }
@@ -214,6 +229,7 @@ func (c *conversion) convert(r *Resource) error {
 	if err != nil {
 		return err
 	}
+	r.ObjectArguments = c.objects[r.InstanceInfo.Type]
 	ignoreKeys, err := c.compile(r.IgnoreKeys, false)
 	if err != nil {
 		return err
