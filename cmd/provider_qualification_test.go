@@ -7,6 +7,7 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -81,12 +82,14 @@ func TestProviderQualificationInventory(t *testing.T) {
 		}
 		inventory[name] = versions
 	}
-	if path := os.Getenv("TERRAFORMER_INVENTORY_OUTPUT"); path != "" && !t.Failed() {
-		out, err := json.MarshalIndent(inventory, "", "  ")
+	if os.Getenv("TERRAFORMER_EXPORT_INVENTORY") == "1" && !t.Failed() {
+		file, err := os.OpenFile("../inventory.json", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, out, 0o600); err != nil {
+		encoder := json.NewEncoder(file)
+		encoder.SetIndent("", "  ")
+		if err := errors.Join(encoder.Encode(inventory), file.Close()); err != nil {
 			t.Fatal(err)
 		}
 	}

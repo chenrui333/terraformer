@@ -25,7 +25,7 @@ jobs:
       CGO_ENABLED: '0'
       GOWORK: 'off'
       GOFLAGS: -p=2
-      TERRAFORMER_INVENTORY_OUTPUT: ${{ github.workspace }}/inventory.json
+      TERRAFORMER_EXPORT_INVENTORY: '1'
     steps:
       - name: Free runner disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
