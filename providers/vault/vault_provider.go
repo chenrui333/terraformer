@@ -126,5 +126,14 @@ func (Provider) GetResourceConnections() map[string]map[string][]string {
 }
 
 func (Provider) GetProviderData(_ ...string) map[string]interface{} {
-	return map[string]interface{}{}
+	// Keep plan-time authentication read-only too. The endpoint and token
+	// still come from the operator's trusted environment.
+	return map[string]any{
+		"provider": map[string]any{
+			"vault": map[string]any{
+				"skip_child_token":         true,
+				"set_namespace_from_token": false,
+			},
+		},
+	}
 }

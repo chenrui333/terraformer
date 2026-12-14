@@ -142,7 +142,7 @@ func TestCancelBeforeRetryWithoutDelay(t *testing.T) {
 	defer cancel()
 	p := ProviderWrapper{retryCount: 3, ctx: ctx}
 	calls := 0
-	_, err := p.readPriorState("example", func() providerproto.ReadResourceResponse {
+	_, err := p.readPriorState("example", "trying import fallback", func() providerproto.ReadResourceResponse {
 		calls++
 		cancel()
 		return providerproto.ReadResourceResponse{Diagnostics: providerproto.Diagnostics{{
@@ -162,7 +162,7 @@ func TestCancelDuringProviderBackoff(t *testing.T) {
 		p := ProviderWrapper{retryCount: 4, retrySleepMs: 1000, ctx: ctx}
 		calls := 0
 		time.AfterFunc(50*time.Millisecond, cancel)
-		_, err := p.readPriorState("example", func() providerproto.ReadResourceResponse {
+		_, err := p.readPriorState("example", "trying import fallback", func() providerproto.ReadResourceResponse {
 			calls++
 			return providerproto.ReadResourceResponse{Diagnostics: providerproto.Diagnostics{{
 				Severity: providerproto.DiagnosticError, Summary: "throttled",
@@ -191,7 +191,7 @@ func TestReadResourceRetries(t *testing.T) {
 				start := time.Now()
 				calls := 0
 				p := ProviderWrapper{retryCount: tc.attempts, retrySleepMs: 1000}
-				resp, err := p.readPriorState("example", func() providerproto.ReadResourceResponse {
+				resp, err := p.readPriorState("example", "trying import fallback", func() providerproto.ReadResourceResponse {
 					if calls >= len(tc.results) {
 						t.Fatal("unexpected extra read")
 					}
@@ -227,7 +227,7 @@ func TestRefreshVerboseDiagnostics(t *testing.T) {
 		previous := log.Writer()
 		log.SetOutput(&diagnostics)
 		p := ProviderWrapper{verbose: verbose, retryCount: 2}
-		_, err := p.readPriorState("example", func() providerproto.ReadResourceResponse {
+		_, err := p.readPriorState("example", "trying import fallback", func() providerproto.ReadResourceResponse {
 			return providerproto.ReadResourceResponse{Diagnostics: providerproto.Diagnostics{{
 				Severity: providerproto.DiagnosticError, Summary: "Throttling: sensitive-id", Detail: "sensitive-detail",
 			}}}

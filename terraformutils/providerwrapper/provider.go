@@ -253,7 +253,7 @@ func (p *ProviderWrapper) readDiscoveryState(resourceType string, state *tfcompa
 		req.Private = state.Private
 		req.CurrentIdentity = state.Identity
 	}
-	return p.readPriorState(resourceType, func() providerproto.ReadResourceResponse {
+	return p.readPriorState(resourceType, "trying import fallback", func() providerproto.ReadResourceResponse {
 		return p.Provider.ReadResource(req)
 	})
 }
@@ -271,7 +271,7 @@ func terminalReadError(err error) bool {
 
 // Positive retry counts have historically been total attempts. Even with
 // retries disabled the provider must read the discovery seed once.
-func (p *ProviderWrapper) readPriorState(resourceType string, read func() providerproto.ReadResourceResponse) (providerproto.ReadResourceResponse, error) {
+func (p *ProviderWrapper) readPriorState(resourceType, onFailure string, read func() providerproto.ReadResourceResponse) (providerproto.ReadResourceResponse, error) {
 	attempts := max(1, p.retryCount)
 	delay := time.Duration(max(0, p.retrySleepMs)) * time.Millisecond
 	for attempt := 1; ; attempt++ {
@@ -292,7 +292,7 @@ func (p *ProviderWrapper) readPriorState(resourceType string, read func() provid
 			if retry {
 				log.Printf("provider read %q failed (attempt %d/%d, category=%s); retrying in %s", resourceType, attempt, attempts, category, delay)
 			} else {
-				log.Printf("provider read %q failed (attempt %d/%d, category=%s); trying import fallback", resourceType, attempt, attempts, category)
+				log.Printf("provider read %q failed (attempt %d/%d, category=%s); %s", resourceType, attempt, attempts, category, onFailure)
 			}
 		}
 		if !retry {
@@ -343,15 +343,17 @@ func (p *ProviderWrapper) importResourceState(resourceType string, state *tfcomp
 		return providerproto.ReadResourceResponse{}, errors.New("import returned unknown values")
 	}
 
-	// An importer may only translate the import ID into a read key. Verify
-	// existence once without recursing through Refresh or flattening the seed.
-	verified, err := checkedRead(p.Provider.ReadResource(providerproto.ReadResourceRequest{
+	// Retry reads of the same typed import seed, never the import itself.
+	req := providerproto.ReadResourceRequest{
 		TypeName:        resourceType,
 		PriorState:      seed.State,
 		Private:         seed.Private,
 		CurrentIdentity: seed.Identity,
 		Timeout:         5 * time.Minute,
-	}))
+	}
+	verified, err := p.readPriorState(resourceType, "verification failed", func() providerproto.ReadResourceResponse {
+		return p.Provider.ReadResource(req)
+	})
 	if err != nil {
 		return providerproto.ReadResourceResponse{}, fmt.Errorf("read imported resource: %w", err)
 	}
