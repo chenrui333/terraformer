@@ -448,7 +448,7 @@ require (
 	github.com/ionos-cloud/sdk-go-dns v1.4.0
 	github.com/ionos-cloud/sdk-go-logging v1.3.1
 	github.com/ionos-cloud/sdk-go/v6 v6.3.11
-	github.com/keycloak/terraform-provider-keycloak v0.0.0-20261204170125-bd0e47a6f3bf
+	github.com/keycloak/terraform-provider-keycloak v0.0.0-20261211072932-494e6e6c0f94
 	github.com/labd/commercetools-go-sdk v1.11.0
 	github.com/launchdarkly/api-client-go/v26 v26.2.0
 	github.com/lib/pq v1.12.3
