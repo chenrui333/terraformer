@@ -3,6 +3,7 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ type ImportPlan struct {
 	Version          string
 	Provider         string
 	ProviderSource   string `json:",omitempty"`
+	VerifiedScope    string `json:",omitempty"`
 	Options          ImportOptions
 	Args             []string
 	ImportedResource map[string][]terraformutils.Resource
@@ -186,6 +188,20 @@ func (plan *ImportPlan) checkCompatibility() error {
 	return nil
 }
 
+// Replay is offline. Never obtain new credentials from an editable plan or
+// silently adopt a pre-verification AWS inventory under today's profile.
+func (plan *ImportPlan) checkScope() error {
+	if plan.VerifiedScope == "" && plan.Provider != "aws" {
+		return nil
+	}
+	if len(plan.VerifiedScope) == 64 {
+		if _, err := hex.DecodeString(plan.VerifiedScope); err == nil {
+			return nil
+		}
+	}
+	return errors.New("missing or invalid verified inventory scope; back up previous output and regenerate in a fresh destination")
+}
+
 func ExportPlanFile(inventory *ImportPlan, path, filename string) (result error) {
 	// Stamp the copy only. Re-exporting a saved plan must not silently
 	// upgrade its version, migrate its publisher or resolve a new target.
@@ -201,6 +217,9 @@ func ExportPlanFile(inventory *ImportPlan, path, filename string) (result error)
 		return err
 	}
 	if err := plan.validateResources(); err != nil {
+		return err
+	}
+	if err := plan.checkScope(); err != nil {
 		return err
 	}
 	// Compare the same public targets we will persist for replay.

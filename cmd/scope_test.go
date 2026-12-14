@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -279,6 +280,50 @@ func TestImplicitPublicTargetProvider(t *testing.T) {
 				t.Fatalf("provider mismatch: %v", err)
 			}
 		})
+	}
+}
+
+type verifiedTestProvider struct {
+	*outputTestProvider
+	scope string
+}
+
+func (p verifiedTestProvider) VerifiedImportScope(context.Context) (string, error) {
+	return p.scope, nil
+}
+
+func TestUnboundAWSReplay(t *testing.T) {
+	_, plan, _ := replayFixture(t)
+	plan.Provider, plan.Args = "aws", []string{"us-west-2", ""}
+	plan.ImportedResource["svc"][0].Provider = "aws"
+	for _, value := range []string{"", strings.Repeat("x", 64), "short"} {
+		plan.VerifiedScope = value
+		if err := plan.checkScope(); err == nil || !strings.Contains(err.Error(), "fresh destination") {
+			t.Fatalf("accepted unbound inventory: %v", err)
+		}
+	}
+}
+
+func TestEffectiveAccountReplacement(t *testing.T) {
+	base, plan, _ := replayFixture(t)
+	base.name, plan.Provider = "aws", "aws"
+	plan.Options.Profile = "same"
+	plan.Options.Regions = []string{"us-east-1"}
+	plan.Args = []string{"us-east-1", "same"}
+	plan.ImportedResource["svc"][0].Provider = "aws"
+	account := verifiedTestProvider{base, strings.Repeat("a", 64)}
+	if err := ImportFromPlan(account, plan); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(plan.Options.PathOutput, "aws", "svc", "terraform.tfstate")
+	before := savedFile(t, state)
+	account.scope = strings.Repeat("b", 64)
+	plan.ImportedResource["svc"][0].InstanceState.ID = "other"
+	if err := ImportFromPlan(account, plan); err == nil || !strings.Contains(err.Error(), "different import scope") {
+		t.Fatalf("same profile allowed a different account: %v", err)
+	}
+	if !bytes.Equal(before, savedFile(t, state)) {
+		t.Fatal("account changed existing state")
 	}
 }
 

@@ -4,7 +4,6 @@ package aws
 
 import (
 	"context"
-	"os"
 	"regexp"
 	"strings"
 
@@ -36,54 +35,36 @@ func (s *AWSService) generateConfig() (aws.Config, error) {
 }
 
 func (s *AWSService) resolveConfig() (aws.Config, error) {
-	baseConfig, e := s.buildBaseConfig()
-
-	if e != nil {
-		return baseConfig, e
+	cfg, err := s.buildBaseConfig()
+	if err != nil {
+		return cfg, err
 	}
-	if s.Verbose {
-		baseConfig.ClientLogMode = aws.LogRequestWithBody & aws.LogResponseWithBody
-	}
-
-	creds, e := baseConfig.Credentials.Retrieve(context.TODO())
-
-	if e != nil {
-		return baseConfig, e
-	}
-
-	// terraform cannot ask for MFA token, so we need to pass STS session token, which might contain credentials with MFA requirement
-	accessKey := os.Getenv("AWS_SECRET_ACCESS_KEY")
-	if accessKey == "" {
-		if err := terraformutils.SetEnv("AWS_ACCESS_KEY_ID", creds.AccessKeyID); err != nil {
-			return baseConfig, err
-		}
-		if err := terraformutils.SetEnv("AWS_SECRET_ACCESS_KEY", creds.SecretAccessKey); err != nil {
-			return baseConfig, err
-		}
-
-		if creds.SessionToken != "" {
-			if err := terraformutils.SetEnv("AWS_SESSION_TOKEN", creds.SessionToken); err != nil {
-				return baseConfig, err
-			}
-		}
-	}
-	return baseConfig, nil
+	_, err = cfg.Credentials.Retrieve(context.Background())
+	return cfg, err
 }
 
 func (s *AWSService) buildBaseConfig() (aws.Config, error) {
-	var loadOptions []func(*config.LoadOptions) error
-	if s.GetArgs()["profile"].(string) != "" {
-		loadOptions = append(loadOptions, config.WithSharedConfigProfile(s.GetArgs()["profile"].(string)))
-	}
-	if s.GetArgs()["region"].(string) != "" {
-		if err := terraformutils.SetEnv("AWS_REGION", s.GetArgs()["region"].(string)); err != nil {
+	region := s.GetArgs()["region"].(string)
+	if region != "" {
+		if err := terraformutils.SetEnv("AWS_REGION", region); err != nil {
 			return aws.Config{}, err
 		}
+	}
+	return loadAWSConfig(context.Background(), s.GetArgs()["profile"].(string), region)
+}
+
+func loadAWSConfig(ctx context.Context, profile, region string) (aws.Config, error) {
+	var loadOptions []func(*config.LoadOptions) error
+	if profile != "" {
+		loadOptions = append(loadOptions, config.WithSharedConfigProfile(profile))
+	}
+	if region != "" {
+		loadOptions = append(loadOptions, config.WithRegion(region))
 	}
 	loadOptions = append(loadOptions, config.WithAssumeRoleCredentialOptions(func(options *stscreds.AssumeRoleOptions) {
 		options.TokenProvider = stscreds.StdinTokenProvider
 	}))
-	return config.LoadDefaultConfig(context.TODO(), loadOptions...)
+	return config.LoadDefaultConfig(ctx, loadOptions...)
 }
 
 // for CF interpolation and IAM Policy variables

@@ -121,7 +121,8 @@ func TestAWSPlansReplayWithoutOverwriting(t *testing.T) {
 				t.Fatalf("got %d scopes, want one per routing group", len(scopes))
 			}
 			for _, scope := range scopes {
-				mapping := terraformutils.NewProvidersMapping(newAWSProvider())
+				base := &outputTestProvider{testProvider{name: "aws"}}
+				mapping := terraformutils.NewProvidersMapping(verifiedTestProvider{base, strings.Repeat("a", 64)})
 				mapping.AddService(scope.options.Resources[0], &terraformutils.Service{})
 				if err := importFromPlan(mapping, scope.options, scope.args, importreport.New(), 0); err != nil {
 					t.Fatal(err)
@@ -137,6 +138,9 @@ func TestAWSPlansReplayWithoutOverwriting(t *testing.T) {
 					t.Fatal(err)
 				}
 				assertStringSlice(t, plan.Args, scope.args)
+				if plan.VerifiedScope != strings.Repeat("a", 64) {
+					t.Fatal("lost verified discovery scope")
+				}
 				assertStringSlice(t, plan.Options.Regions, scope.args[:1])
 				assertStringSlice(t, plan.Options.Resources, scope.options.Resources)
 				provider := newAWSProvider()

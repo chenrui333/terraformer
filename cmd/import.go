@@ -280,6 +280,13 @@ func initOptionsAndWrapper(provider terraformutils.ProviderGenerator, options Im
 		return nil, options, err
 	}
 
+	if scoped, ok := provider.(interface {
+		PrepareImport(context.Context, []string) error
+	}); ok {
+		if err := scoped.PrepareImport(options.context(), options.Resources); err != nil {
+			return nil, options, err
+		}
+	}
 	providerWrapper, err := providerwrapper.NewProviderWrapper(provider.GetName(), provider.GetConfig(), options.Verbose, map[string]int{"retryCount": options.RetryCount, "retrySleepMs": options.RetrySleepMs})
 	if err != nil {
 		return nil, options, err
@@ -361,6 +368,9 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 		})
 	}
 
+	if scoped, ok := providerMapping.GetBaseProvider().(interface{ DiscoveryArgs() []string }); ok {
+		args = scoped.DiscoveryArgs()
+	}
 	plan := &ImportPlan{
 		Provider:         providerMapping.GetBaseProvider().GetName(),
 		Options:          options,
@@ -370,7 +380,11 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 
 	var outputErr error
 	if options.Plan {
-		if outputErr = validateImportPlan(providerMapping.GetBaseProvider(), plan); outputErr == nil {
+		outputErr = validateImportPlan(providerMapping.GetBaseProvider(), plan)
+		if outputErr == nil {
+			outputErr = plan.bindScope(providerMapping.GetBaseProvider())
+		}
+		if outputErr == nil {
 			path := Path(options.PathPattern, providerMapping.GetBaseProvider().GetName(), "terraformer", options.PathOutput)
 			outputErr = ExportPlanFile(plan, path, "plan.json")
 		}
@@ -463,6 +477,9 @@ func (plan *ImportPlan) outputOwner() string {
 	fields := []any{plan.Provider, o.Profile, o.Zone, o.Regions, o.Projects, o.ResourceGroup, o.Filter, o.State, bucket.BucketName(), services}
 	if target := plan.scopeTarget(); target != nil {
 		fields = append(fields, target)
+	}
+	if plan.VerifiedScope != "" {
+		fields = append(fields, plan.VerifiedScope)
 	}
 	scope, _ := json.Marshal(fields)
 	return fmt.Sprintf("%x", sha256.Sum256(scope))
@@ -580,9 +597,27 @@ func ImportFromPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan)
 	return publishPlan(provider, plan)
 }
 
+func (plan *ImportPlan) bindScope(provider terraformutils.ProviderGenerator) error {
+	if !plan.isReplay() {
+		if verifier, ok := provider.(interface {
+			VerifiedImportScope(context.Context) (string, error)
+		}); ok {
+			scope, err := verifier.VerifiedImportScope(plan.Options.context())
+			if err != nil {
+				return err
+			}
+			plan.VerifiedScope = scope
+		}
+	}
+	return plan.checkScope()
+}
+
 func publishPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) error {
 	plan, err := plan.withPublicTarget(provider.GetName())
 	if err != nil {
+		return err
+	}
+	if err := plan.bindScope(provider); err != nil {
 		return err
 	}
 	options := plan.Options

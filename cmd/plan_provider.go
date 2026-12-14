@@ -50,6 +50,9 @@ func (plan *ImportPlan) initProvider(factories map[string]func() terraformutils.
 	if err := plan.validateForPublication(provider); err != nil {
 		return nil, err
 	}
+	if err := plan.checkScope(); err != nil {
+		return nil, err
+	}
 	if err := initSavedProvider(provider, args); err != nil {
 		return nil, err
 	}
