@@ -5,7 +5,6 @@ package gcp
 import (
 	"context"
 	"fmt"
-	"log"
 	"strconv"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -37,6 +36,8 @@ func (g *GkeGenerator) initClusters(clusters *container.ListClustersResponse) []
 				"project":  g.GetArgs()["project"].(string),
 				"location": cluster.Location,
 				"zone":     cluster.Zone,
+				// Terraform-only protection is set by Google's importer, not cluster Read.
+				"deletion_protection": "true",
 			},
 			GkeAllowEmptyValues,
 			GkeAdditionalFields,
@@ -83,14 +84,17 @@ func (g *GkeGenerator) InitResources() error {
 	ctx := context.Background()
 	service, err := container.NewService(ctx)
 	if err != nil {
-		log.Print(err)
 		return err
 	}
+	return g.listClusters(service)
+}
+
+func (g *GkeGenerator) listClusters(service *container.Service) error {
 	// GKE support zone and regional cluster, api use location, it's can be region or zone, for all "-"
 	location := fmt.Sprintf("projects/%s/locations/%s", g.GetArgs()["project"].(string), "-")
 	clusters, err := service.Projects.Locations.Clusters.List(location).Do()
 	if err != nil {
-		log.Print(err)
+		// The import reporter classifies the error without logging the API body.
 		return err
 	}
 

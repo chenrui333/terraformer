@@ -49,3 +49,14 @@ func (g *VpcGenerator) InitResources() error {
 	}
 	return nil
 }
+
+func (g *VpcGenerator) PostConvertHook() error {
+	for _, resource := range g.Resources {
+		// Refresh flattens an unset mask to zero. An explicit mask requires
+		// an IPAM pool and conflicts with an explicit IPv6 CIDR.
+		if resource.InstanceState.Attributes["ipv6_netmask_length"] == "0" {
+			delete(resource.Item, "ipv6_netmask_length")
+		}
+	}
+	return nil
+}

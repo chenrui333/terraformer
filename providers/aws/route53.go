@@ -269,6 +269,11 @@ func (g *Route53Generator) PostConvertHook() error {
 		if item == nil {
 			continue
 		}
+		// Even an explicit false requires a set identifier and conflicts
+		// with other routing policies. Only emit the policy when enabled.
+		if resourceType == route53RecordResourceType && resource.InstanceState.Attributes["multivalue_answer_routing_policy"] == "false" {
+			delete(item, "multivalue_answer_routing_policy")
+		}
 		switch resourceType {
 		case route53RecordResourceType, route53QueryLogResourceType:
 			g.replaceHostedZoneReference(i, "zone_id")
