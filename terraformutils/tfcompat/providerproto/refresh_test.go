@@ -42,6 +42,8 @@ func TestRefreshVerifiesImportedState(t *testing.T) {
 		}{
 			{"direct", 1, 0, "provider-id", ""},
 			{"import", 2, 1, "provider-id", ""},
+			{"import first", 1, 1, "provider-id", ""},
+			{"import first deleted", 1, 1, "", "read imported resource: provider read returned null"},
 			{"preserve ID", 2, 1, "discovery-id", ""},
 			{"missing ID", 1, 0, "", "provider read returned no resource ID"},
 			{"deleted", 2, 1, "", "read imported resource: provider read returned null"},
@@ -87,6 +89,7 @@ func TestRefreshVerifiesImportedState(t *testing.T) {
 					ID: "discovery-id",
 					Meta: map[string]any{
 						"import_id":                            "parent:child",
+						tfcompat.MetaKeyImportBeforeRead:       strings.HasPrefix(tc.name, "import first"),
 						tfcompat.MetaKeyPreserveIDAfterRefresh: tc.name != "missing ID",
 					},
 				})
@@ -403,7 +406,7 @@ func (s *refreshScript) read(ctx context.Context, state, private, identity []byt
 			return nil, nil, errors.New("missing importer private data")
 		}
 		switch s.scenario {
-		case "deleted":
+		case "deleted", "import first deleted":
 			return []byte(`null`), nil, nil
 		case "verification error":
 			return nil, nil, errors.New("read denied")

@@ -202,34 +202,26 @@ func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.I
 	}
 
 	var result providerproto.ReadResourceResponse
-	prior, err := state.AttrsAsObjectValue(resourceSchema.Block.ImpliedType())
-	if err != nil {
-		if p.verbose {
-			log.Printf("cannot prepare prior state for %q; trying import fallback", info.Type)
-		}
-		err = fmt.Errorf("prepare prior state: %w", err)
-	} else {
-		req := providerproto.ReadResourceRequest{TypeName: info.Type, PriorState: prior, Timeout: 5 * time.Minute}
-		if state != nil {
-			req.Private = state.Private
-			req.CurrentIdentity = state.Identity
-		}
-		result, err = p.readPriorState(info.Type, func() providerproto.ReadResourceResponse {
-			return p.Provider.ReadResource(req)
-		})
-		if err != nil && terminalReadError(err) {
-			return nil, fmt.Errorf("read %s: %w", info.Type, err)
+	var readErr error
+	importFirst := state != nil && state.Meta[tfcompat.MetaKeyImportBeforeRead] == true
+	if !importFirst {
+		result, readErr = p.readDiscoveryState(info.Type, state, resourceSchema.Block.ImpliedType())
+		if readErr != nil && terminalReadError(readErr) {
+			return nil, fmt.Errorf("read %s: %w", info.Type, readErr)
 		}
 	}
 
-	imported := err != nil
+	imported := importFirst || readErr != nil
 	if imported {
 		if p.ctx != nil && p.ctx.Err() != nil {
 			return nil, p.ctx.Err()
 		}
 		verified, importErr := p.importResourceState(info.Type, state)
 		if importErr != nil {
-			return nil, fmt.Errorf("refresh %s: %w; import fallback failed: %w", info.Type, err, importErr)
+			if importFirst {
+				return nil, fmt.Errorf("import %s: %w", info.Type, importErr)
+			}
+			return nil, fmt.Errorf("refresh %s: %w; import fallback failed: %w", info.Type, readErr, importErr)
 		}
 		result = verified
 	}
@@ -246,6 +238,24 @@ func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.I
 		populateKubernetesManifestFromObject(info.Type, next)
 	}
 	return next, nil
+}
+
+func (p *ProviderWrapper) readDiscoveryState(resourceType string, state *tfcompat.InstanceState, typ cty.Type) (providerproto.ReadResourceResponse, error) {
+	prior, err := state.AttrsAsObjectValue(typ)
+	if err != nil {
+		if p.verbose {
+			log.Printf("cannot prepare prior state for %q; trying import fallback", resourceType)
+		}
+		return providerproto.ReadResourceResponse{}, fmt.Errorf("prepare prior state: %w", err)
+	}
+	req := providerproto.ReadResourceRequest{TypeName: resourceType, PriorState: prior, Timeout: 5 * time.Minute}
+	if state != nil {
+		req.Private = state.Private
+		req.CurrentIdentity = state.Identity
+	}
+	return p.readPriorState(resourceType, func() providerproto.ReadResourceResponse {
+		return p.Provider.ReadResource(req)
+	})
 }
 
 func terminalReadError(err error) bool {

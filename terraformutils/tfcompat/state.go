@@ -15,6 +15,10 @@ const (
 	TerraformVersion     = "1.9.0"
 	UnknownVariableValue = "74D93920-ED26-11E3-AC10-0800200C9A66"
 
+	// MetaKeyImportBeforeRead requests provider initialization of discovery
+	// state when a direct read would succeed but omit importer-only defaults.
+	MetaKeyImportBeforeRead = "import_before_read"
+
 	// MetaKeyPreserveIDAfterRefresh marks state whose import ID is not represented by provider attributes.
 	MetaKeyPreserveIDAfterRefresh = "preserve_id_after_refresh"
 )
