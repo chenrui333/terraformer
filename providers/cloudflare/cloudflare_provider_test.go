@@ -12,6 +12,17 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
+func TestCloudflareRefreshUsesEnvironment(t *testing.T) {
+	t.Setenv("CLOUDFLARE_API_TOKEN", "canary")
+	var provider CloudflareProvider
+	if err := provider.Init(nil); err != nil {
+		t.Fatal(err)
+	}
+	if cfg := provider.GetConfig(); cfg.IsNull() || len(cfg.AsValueMap()) != 0 {
+		t.Fatal("expected a non-null, credential-free provider configuration")
+	}
+}
+
 func TestCloudflareProviderSupportedServices(t *testing.T) {
 	services := (&CloudflareProvider{}).GetSupportedService()
 	got := make([]string, 0, len(services))

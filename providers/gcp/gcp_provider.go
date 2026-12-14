@@ -11,6 +11,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/gcp/migration"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/zclconf/go-cty/cty"
 	"google.golang.org/api/compute/v1"
 )
 
@@ -90,6 +91,7 @@ func (p *GCPProvider) Init(args []string) error {
 		return err
 	}
 	p.projectName = projectName
+	p.Config = cty.ObjectVal(map[string]cty.Value{"project": cty.StringVal(projectName)})
 	p.region = *region
 	p.providerType = variant
 	return nil

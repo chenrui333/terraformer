@@ -13,6 +13,9 @@ type CloudflareProvider struct { //nolint
 }
 
 func (p *CloudflareProvider) Init(_ []string) error {
+	// A null configuration cannot be decoded into the v5 provider model.
+	// Credentials remain in the environment, not the generated provider.
+	p.Config = p.GetBasicConfig()
 	return nil
 }
 

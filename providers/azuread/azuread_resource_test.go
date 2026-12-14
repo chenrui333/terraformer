@@ -88,6 +88,9 @@ func TestAzureADAppendResourceFallsBackToIDName(t *testing.T) {
 				t.Fatalf("resources len = %d, want 1", len(resources))
 			}
 			resource := resources[0]
+			if value, ok := resource.InstanceState.Attributes["writeback_enabled"]; ok != (tt.wantType == "azuread_group") || (ok && value != "false") {
+				t.Fatalf("unexpected writeback seed for %s: %q", tt.wantType, value)
+			}
 			if resource.InstanceState.ID != tt.wantID || resource.InstanceState.Attributes["id"] != tt.wantID {
 				t.Fatalf("resource ID = %q, want %q", resource.InstanceState.ID, tt.wantID)
 			}
