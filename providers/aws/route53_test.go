@@ -174,6 +174,49 @@ func TestNewRoute53KeySigningKeyResource(t *testing.T) {
 	}
 }
 
+func TestRoute53PostConvertHookMultivalueRouting(t *testing.T) {
+	const policy = "multivalue_answer_routing_policy"
+	for _, tc := range []struct {
+		name       string
+		multivalue string
+		identifier string
+	}{
+		{"simple", "false", ""},
+		{"weighted", "false", "blue"},
+		{"multivalue", "true", "east"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			record := terraformutils.NewResource("record", "record", route53RecordResourceType, "aws",
+				map[string]string{policy: tc.multivalue, "set_identifier": tc.identifier}, nil, nil)
+			record.Item = map[string]interface{}{policy: tc.multivalue}
+			if tc.identifier != "" {
+				record.Item["set_identifier"] = tc.identifier
+			}
+			if tc.name == "weighted" {
+				record.Item["weighted_routing_policy"] = []interface{}{map[string]interface{}{"weight": "10"}}
+			}
+			var generator Route53Generator
+			generator.Resources = []terraformutils.Resource{record}
+			if err := generator.PostConvertHook(); err != nil {
+				t.Fatal(err)
+			}
+			got := generator.Resources[0]
+			if value, present := got.Item[policy]; present != (tc.multivalue == "true") || present && value != tc.multivalue {
+				t.Errorf("unexpected routing policy in config: %v", got.Item)
+			}
+			if tc.identifier != "" && got.Item["set_identifier"] != tc.identifier {
+				t.Errorf("lost set identifier: %v", got.Item)
+			}
+			if tc.name == "weighted" && got.Item["weighted_routing_policy"] == nil {
+				t.Errorf("lost weighted policy: %v", got.Item)
+			}
+			if got.InstanceState.Attributes[policy] != tc.multivalue {
+				t.Error("changed provider state")
+			}
+		})
+	}
+}
+
 func TestRoute53PostConvertHookReplacesHostedZoneReferences(t *testing.T) {
 	zone := terraformutils.NewResource(
 		testRoute53ZoneID,
