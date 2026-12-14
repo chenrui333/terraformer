@@ -17,7 +17,6 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 	certificateManager "github.com/ionos-cloud/sdk-go-cert-manager"
 	containerRegistry "github.com/ionos-cloud/sdk-go-container-registry"
-	dbaasMongo "github.com/ionos-cloud/sdk-go-dbaas-mongo"
 	dbaasPgSQL "github.com/ionos-cloud/sdk-go-dbaas-postgres"
 	dns "github.com/ionos-cloud/sdk-go-dns"
 	logging "github.com/ionos-cloud/sdk-go-logging"
@@ -48,7 +47,6 @@ func (s *Service) ParseFilters(raw []string) error {
 type Bundle struct {
 	CloudAPIClient              *ionoscloud.APIClient
 	DBaaSPgSQLApiClient         *dbaasPgSQL.APIClient
-	DBaaSMongoAPIClient         *dbaasMongo.APIClient
 	CertificateManagerAPIClient *certificateManager.APIClient
 	ContainerRegistryAPIClient  *containerRegistry.APIClient
 	DNSAPIClient                *dns.APIClient
@@ -60,7 +58,6 @@ type clientType int
 const (
 	ionosClient clientType = iota
 	dbaasPgSQLClient
-	dbaasMongoClient
 	certificateManagerClient
 	containerRegistryClient
 	dnsClient
@@ -87,7 +84,6 @@ func (s *Service) generateClient() *Bundle {
 	clients := map[clientType]interface{}{
 		ionosClient:              NewClientByType(username, password, token, cleanedURL, ionosClient),
 		dbaasPgSQLClient:         NewClientByType(username, password, token, cleanedURL, dbaasPgSQLClient),
-		dbaasMongoClient:         NewClientByType(username, password, token, cleanedURL, dbaasMongoClient),
 		certificateManagerClient: NewClientByType(username, password, token, cleanedURL, certificateManagerClient),
 		containerRegistryClient:  NewClientByType(username, password, token, cleanedURL, containerRegistryClient),
 		dnsClient:                NewClientByType(username, password, token, cleanedURL, dnsClient),
@@ -97,7 +93,6 @@ func (s *Service) generateClient() *Bundle {
 	return &Bundle{
 		CloudAPIClient:              clients[ionosClient].(*ionoscloud.APIClient),
 		DBaaSPgSQLApiClient:         clients[dbaasPgSQLClient].(*dbaasPgSQL.APIClient),
-		DBaaSMongoAPIClient:         clients[dbaasMongoClient].(*dbaasMongo.APIClient),
 		CertificateManagerAPIClient: clients[certificateManagerClient].(*certificateManager.APIClient),
 		ContainerRegistryAPIClient:  clients[containerRegistryClient].(*containerRegistry.APIClient),
 		DNSAPIClient:                clients[dnsClient].(*dns.APIClient),
@@ -134,20 +129,6 @@ func NewClientByType(username, password, token, url string, clientType clientTyp
 			newConfig.UserAgent = fmt.Sprintf(
 				"terraformer_ionos-cloud-sdk-go-dbaas-postgres/%s_os/%s_arch/%s", dbaasPgSQL.Version, runtime.GOOS, runtime.GOARCH)
 			return dbaasPgSQL.NewAPIClient(newConfig)
-		}
-	case dbaasMongoClient:
-		{
-			newConfig := dbaasMongo.NewConfiguration(username, password, token, url)
-
-			if os.Getenv(helpers.IonosDebug) != "" {
-				newConfig.Debug = true
-			}
-			newConfig.MaxRetries = helpers.MaxRetries
-			newConfig.WaitTime = helpers.MaxWaitTime
-			newConfig.HTTPClient = &http.Client{Transport: CreateTransport()}
-			newConfig.UserAgent = fmt.Sprintf(
-				"terraformer_ionos-cloud-sdk-go-dbaas-mongo/%s_os/%s_arch/%s", dbaasMongo.Version, runtime.GOOS, runtime.GOARCH)
-			return dbaasMongo.NewAPIClient(newConfig)
 		}
 	case certificateManagerClient:
 		{
