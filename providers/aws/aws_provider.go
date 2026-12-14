@@ -23,6 +23,7 @@ type AWSProvider struct { //nolint
 	region     string
 	profile    string
 	loadConfig func() (aws.Config, error)
+	session    *verifiedSession
 }
 
 const GlobalRegion = "aws-global"
@@ -216,16 +217,18 @@ func (p AWSProvider) GetProviderData(_ ...string) map[string]interface{} {
 }
 
 func (p *AWSProvider) GetConfig() cty.Value {
-	if p.region != GlobalRegion {
-		return cty.ObjectVal(map[string]cty.Value{
-			"region":                 cty.StringVal(p.region),
-			"skip_region_validation": cty.True,
-		})
+	region := p.region
+	if region == GlobalRegion {
+		region = MainRegionPublicPartition
 	}
-	return cty.ObjectVal(map[string]cty.Value{
-		"region":                 cty.StringVal(""),
-		"skip_region_validation": cty.True,
-	})
+	fields := map[string]cty.Value{"region": cty.StringVal(region), "skip_region_validation": cty.True}
+	if s := p.session; s != nil {
+		fields["region"] = cty.StringVal(s.cfg.Region)
+		fields["access_key"] = cty.StringVal(s.creds.AccessKeyID)
+		fields["secret_key"] = cty.StringVal(s.creds.SecretAccessKey)
+		fields["token"] = cty.StringVal(s.creds.SessionToken)
+	}
+	return cty.ObjectVal(fields)
 }
 
 func (p *AWSProvider) GetBasicConfig() cty.Value {
@@ -237,6 +240,7 @@ func (p *AWSProvider) Init(args []string) error {
 	p.region = ""
 	p.profile = ""
 	p.loadConfig = nil
+	p.session = nil
 
 	if len(args) < 2 {
 		if err := clearAWSEnvConfig(false); err != nil {

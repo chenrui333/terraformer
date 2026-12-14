@@ -45,6 +45,9 @@ func TestPlanProviderCredentials(t *testing.T) {
 			plan.Provider = tc.provider
 			plan.ImportedResource["svc"][0].Provider = tc.provider
 			plan.Args = slices.Clone(tc.args)
+			if tc.provider == "aws" {
+				plan.VerifiedScope = strings.Repeat("a", 64)
+			}
 			dir := t.TempDir()
 			if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
 				t.Fatal(err)

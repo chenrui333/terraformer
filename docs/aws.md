@@ -16,11 +16,15 @@ AWS configuration including environmental variables, shared credentials file (\~
 terraformer import aws --resources=vpc,subnet --regions=eu-west-1 --profile=prod
 ```
 
+AWS discovery requires successful STS `GetCallerIdentity` before discovery and again before publication. The plugin and discovery use a single credential snapshot. Renew expired credentials and rerun; custom endpoint overrides are not supported for verified imports. Keep separate output directories and bucket prefixes per account, principal and region. A renewed session of the same role can reuse its destination. Changing accounts or recreating a role cannot adopt the old inventory.
+
+Existing manifests and plans cannot prove their AWS owner. Back them up independently, regenerate into a new destination and compare identities and plans before switching. Replay uses the saved ownership digest without contacting STS. Treat saved plans as trusted, sensitive inputs, not signed attestations.
+
 You can also provide no regions when importing resources:
 ```
 terraformer import aws --resources=cloudfront --profile=prod
 ```
-In that case terraformer will not know with which region resources are associated with and will not assume any region. That scenario is useful in case of global resources (e.g. CloudFront distributions or Route 53 records) and when region is passed implicitly through environmental variables or metadata service.
+In that case set a default region through the environment or selected AWS profile. The resolved region participates in ownership checks.
 
 Examples to import other resources-
 
