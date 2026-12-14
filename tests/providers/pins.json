@@ -1,0 +1,287 @@
+{
+  "auth0": {
+    "source": "auth0/auth0",
+    "version": "1.64.0",
+    "protocol": "5.0",
+    "lifecycle": "Confirm Hooks and Rules lifecycle before new imports."
+  },
+  "aws": {
+    "source": "hashicorp/aws",
+    "version": "6.75.0",
+    "protocol": "5.0",
+    "lifecycle": "Retired services are excluded. Check paginators when changing service clients."
+  },
+  "azuread": {
+    "source": "hashicorp/azuread",
+    "version": "3.10.0",
+    "protocol": "5.0",
+    "families": {
+      "azuread_group": "I"
+    },
+    "lifecycle": "Graph path IDs are required."
+  },
+  "azuredevops": {
+    "source": "microsoft/azuredevops",
+    "version": "1.16.0",
+    "protocol": "5.0"
+  },
+  "azurerm": {
+    "source": "hashicorp/azurerm",
+    "version": "5.16.0",
+    "protocol": "5.0",
+    "families": {
+      "azurerm_storage_blob": "I"
+    },
+    "lifecycle": "Use Entra credentials for explicit Blob reads; do not rename legacy ARM types."
+  },
+  "cloudflare": {
+    "source": "cloudflare/cloudflare",
+    "version": "5.30.0",
+    "protocol": "6.0"
+  },
+  "commercetools": {
+    "source": "labd/commercetools",
+    "version": "1.23.2",
+    "protocol": "5.0"
+  },
+  "datadog": {
+    "source": "DataDog/datadog",
+    "version": "4.33.0",
+    "protocol": "6.0"
+  },
+  "digitalocean": {
+    "source": "digitalocean/digitalocean",
+    "version": "2.111.0",
+    "protocol": "5.0"
+  },
+  "fastly": {
+    "source": "fastly/fastly",
+    "version": "10.5.0",
+    "protocol": "5.0"
+  },
+  "github": {
+    "source": "integrations/github",
+    "version": "6.13.0",
+    "protocol": "5.0",
+    "families": {
+      "github_user_ssh_key": "P"
+    }
+  },
+  "gitlab": {
+    "source": "gitlabhq/gitlab",
+    "version": "19.6.0",
+    "protocol": "6.0",
+    "families": {
+      "gitlab_group": "I"
+    },
+    "lifecycle": "No CI variables or runner token export."
+  },
+  "gmailfilter": {
+    "source": "yamamoto-febc/gmailfilter",
+    "version": "1.1.0",
+    "protocol": "5.0"
+  },
+  "google": {
+    "source": "hashicorp/google",
+    "version": "8.12.0",
+    "protocol": "5.0",
+    "families": {
+      "google_compute_region_instance_group_manager": "I"
+    },
+    "lifecycle": "Regional instance groups are data sources, not managed groups."
+  },
+  "google-beta": {
+    "source": "hashicorp/google-beta",
+    "version": "8.12.0",
+    "protocol": "5.0",
+    "families": {
+      "google_compute_region_instance_group_manager": "I"
+    },
+    "lifecycle": "Beta provider must retain its separate plugin and source."
+  },
+  "grafana": {
+    "source": "grafana/grafana",
+    "version": "5.2.0",
+    "protocol": "6.0",
+    "families": {
+      "grafana_folder": "P",
+      "grafana_dashboard": "P"
+    }
+  },
+  "helm": {
+    "source": "hashicorp/helm",
+    "version": "3.3.0",
+    "protocol": "5.0"
+  },
+  "heroku": {
+    "source": "heroku/heroku",
+    "version": "5.4.2",
+    "protocol": "5.0"
+  },
+  "honeycombio": {
+    "source": "honeycombio/honeycombio",
+    "version": "0.58.0",
+    "protocol": "5.0"
+  },
+  "ibm": {
+    "source": "IBM-Cloud/ibm",
+    "version": "2.11.0",
+    "protocol": "5.0",
+    "families": {
+      "ibm_cos_bucket": "I"
+    },
+    "lifecycle": "Archived container clients do not imply retirement of the service."
+  },
+  "ionoscloud": {
+    "source": "ionos-cloud/ionoscloud",
+    "version": "6.7.44",
+    "protocol": "5.0",
+    "families": {
+      "ionoscloud_mongo_cluster": "I"
+    },
+    "lifecycle": "MongoDB v1 cluster only. No Data Platform or required-password users."
+  },
+  "kafka": {
+    "source": "Mongey/kafka",
+    "version": "0.13.2",
+    "protocol": "5.0"
+  },
+  "keycloak": {
+    "source": "keycloak/keycloak",
+    "version": "5.11.0",
+    "protocol": "5.0",
+    "families": {
+      "keycloak_openid_client": "I"
+    }
+  },
+  "kubernetes": {
+    "source": "hashicorp/kubernetes",
+    "version": "3.6.0",
+    "protocol": "5.0"
+  },
+  "launchdarkly": {
+    "source": "launchdarkly/launchdarkly",
+    "version": "3.4.0",
+    "protocol": "6.0"
+  },
+  "linode": {
+    "source": "linode/linode",
+    "version": "4.10.0",
+    "protocol": "5.0"
+  },
+  "logzio": {
+    "source": "logzio/logzio",
+    "version": "1.30.1",
+    "protocol": "5.0"
+  },
+  "mackerel": {
+    "source": "mackerelio-labs/mackerel",
+    "version": "0.15.0",
+    "protocol": "5.0"
+  },
+  "mikrotik": {
+    "source": "ddelnano/mikrotik",
+    "version": "0.16.1",
+    "protocol": "5.0"
+  },
+  "myrasec": {
+    "source": "Myra-Security-GmbH/myrasec",
+    "version": "1.87.0",
+    "protocol": "5.0"
+  },
+  "newrelic": {
+    "source": "newrelic/newrelic",
+    "version": "3.102.4",
+    "protocol": "5.0"
+  },
+  "ns1": {
+    "source": "ns1-terraform/ns1",
+    "version": "2.9.0",
+    "protocol": "5.0"
+  },
+  "octopusdeploy": {
+    "source": "OctopusDeploy/octopusdeploy",
+    "version": "1.22.2",
+    "protocol": "5.0"
+  },
+  "okta": {
+    "source": "okta/okta",
+    "version": "8.0.0",
+    "protocol": "5.0",
+    "families": {
+      "okta_event_hook": "I"
+    },
+    "lifecycle": "Do not alias inline hooks to event hooks."
+  },
+  "opal": {
+    "source": "opalsecurity/opal",
+    "version": "2.0.2",
+    "protocol": "5.0",
+    "lifecycle": "3.x cannot recover owner membership."
+  },
+  "openstack": {
+    "source": "terraform-provider-openstack/openstack",
+    "version": "3.5.1",
+    "protocol": "5.0",
+    "lifecycle": "Cinder v1/v2 require a separate legacy configuration.",
+    "legacy": {
+      "version": "1.54.1",
+      "types": [
+        "openstack_blockstorage_volume_v1",
+        "openstack_blockstorage_volume_v2"
+      ]
+    }
+  },
+  "opsgenie": {
+    "source": "opsgenie/opsgenie",
+    "version": "0.6.40",
+    "protocol": "5.0",
+    "lifecycle": "Migration only; service retirement expected 2027-12-15."
+  },
+  "pagerduty": {
+    "source": "PagerDuty/pagerduty",
+    "version": "3.37.0",
+    "protocol": "5.0"
+  },
+  "panos": {
+    "source": "PaloAltoNetworks/panos",
+    "version": "1.11.1",
+    "protocol": "5.0",
+    "lifecycle": "2.x needs location-aware importer and state conversion."
+  },
+  "rabbitmq": {
+    "source": "cyrilgdn/rabbitmq",
+    "version": "1.10.1",
+    "protocol": "5.0"
+  },
+  "tencentcloud": {
+    "source": "tencentcloudstack/tencentcloud",
+    "version": "1.83.49",
+    "protocol": "5.0"
+  },
+  "vault": {
+    "source": "hashicorp/vault",
+    "version": "5.14.0",
+    "protocol": "5.0",
+    "families": {
+      "vault_mount": "I"
+    },
+    "lifecycle": "Mount-only aliases must not claim credential-bearing configuration."
+  },
+  "vultr": {
+    "source": "vultr/vultr",
+    "version": "2.34.0",
+    "protocol": "5.0"
+  },
+  "xenorchestra": {
+    "source": "vatesfr/xenorchestra",
+    "version": "0.42.0",
+    "protocol": "5.0"
+  },
+  "yandex": {
+    "source": "yandex-cloud/yandex",
+    "version": "0.264.0",
+    "protocol": "5.0",
+    "lifecycle": "Use IAM or service account credentials, not retired OAuth exchange."
+  }
+}

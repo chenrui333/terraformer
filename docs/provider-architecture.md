@@ -229,3 +229,31 @@ the matching provider tags and export only those providers. Check both the
 documented minimum version and the latest compatible release. A matching
 resource name does not prove import support, field compatibility, or coverage
 of undocumented resources.
+
+### Qualify a provider release
+
+`tests/providers/pins.json` records the publisher, release, advertised protocol,
+lifecycle constraints and stronger evidence for individual managed types.
+Resource names come from provider guides. A legacy entry assigns a type to
+another explicit version; it never exempts that resource from the check.
+
+```sh
+# Use a clean checkout. Export refuses to replace an existing inventory.json.
+TERRAFORMER_EXPORT_INVENTORY=1 go test -tags=disable_grpc_modules ./cmd -run '^TestProviderQualificationInventory$' -count=1
+python3 tests/providers/qualify.py inventory.json --provider google-beta
+```
+
+Use the **Provider qualification** workflow for a clean runner. Select a
+registry type and `candidate` version before upgrading a pin. It reports
+removed types, changed attribute types, lost configuration inputs, nested
+shape changes and new requirements. A blank selection checks every pin.
+The monthly run exports the resource/version map and the evidence file.
+The ordinary command suite checks the local registry and metadata offline.
+
+Interpret evidence per resource family, not as a blanket provider guarantee:
+**S** means the advertised managed schema was found at its assigned version;
+**I** adds importer, ID and discovery checks; **P** adds real binary refresh
+and zero-change plans against a local API; **L** requires a separately
+authorized read-only live environment. A pin alone is not evidence of a
+successful run. Recheck affected families before carrying forward stronger
+claims to another version.

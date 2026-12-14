@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Verify Terraform's signed installs; never configure a provider or use live state."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import urllib.request
+
+PINS = Path(__file__).with_name('pins.json')
+
+
+def catalog(source):
+    with urllib.request.urlopen(f'https://registry.terraform.io/v1/providers/{source}/versions', timeout=60) as response:
+        return {entry['version']: entry['protocols'] for entry in json.load(response)['versions']}
+
+
+def exported_schema(terraform, source, version, mirror=None):
+    name = source.split('/')[1]
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        # Neither a user provider cache nor a user CLI configuration belongs in this test.
+        env = dict(HOME=work, PATH='/usr/bin:/bin', CHECKPOINT_DISABLE='1', TF_IN_AUTOMATION='1')
+        config = {'terraform': {'required_providers': {name: {'source': source, 'version': '=' + version}}}}
+        (root / 'main.tf.json').write_text(json.dumps(config))
+
+        def run(*args):
+            return subprocess.run([terraform, *args], check=True, env=env, cwd=root,
+                                  stdout=subprocess.PIPE, timeout=300).stdout
+
+        run('init', '-backend=false', '-input=false', '-no-color')
+        run('validate', '-no-color')
+        schema = json.loads(run('providers', 'schema', '-json'))['provider_schemas']
+        address = 'registry.terraform.io/' + source.lower()
+        if set(schema) != {address}:
+            raise ValueError(f'{source}: wrong registry publisher')
+        if mirror:
+            directory = Path(address) / version
+            shutil.copytree(root / '.terraform/providers' / directory, mirror / directory)
+        return schema[address]
+
+
+def changes(before, after, path):
+    """Detect removals, type changes and new required inputs, including nested fields."""
+    for group in ('attributes', 'block_types'):
+        old, new = before.get(group, {}), after.get(group, {})
+        for key, item in old.items():
+            target = path + '.' + key
+            if key not in new:
+                if item.get('optional') or item.get('required') or group == 'block_types':
+                    yield target + ': removed input'
+                continue
+            other = new[key]
+            if item.get('type') != other.get('type') or item.get('nesting_mode') != other.get('nesting_mode'):
+                yield target + ': changed type or nesting'
+            if (item.get('optional') or item.get('required')) and not (other.get('optional') or other.get('required')):
+                yield target + ': no longer configurable'
+            for child in ('block', 'nested_type'):
+                if child in item or child in other:
+                    left, right = item.get(child, {}), other.get(child, {})
+                    if left.get('nesting_mode') != right.get('nesting_mode'):
+                        yield target + ': changed nested type'
+                    yield from changes(left, right, target)
+        for key, item in new.items():
+            previous = old.get(key, {})
+            if ((item.get('required') and not previous.get('required')) or
+                    item.get('min_items', 0) > previous.get('min_items', 0)):
+                yield path + '.' + key + ': new required input'
+
+
+def verify(schema, types, baseline=None):
+    managed = schema.get('resource_schemas', {})
+    if baseline is not None:
+        yield from changes(baseline['provider']['block'], schema['provider']['block'], 'provider')
+    for kind in sorted(types):
+        block = managed.get(kind, {}).get('block')
+        if not isinstance(block, dict):
+            yield kind + ': missing managed schema'
+        elif baseline is not None:
+            yield from changes(baseline['resource_schemas'][kind]['block'], block, kind)
+
+
+def main():
+    pins = json.loads(PINS.read_text())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('inventory', type=Path)
+    parser.add_argument('--provider', choices=sorted(pins))
+    parser.add_argument('--candidate', help='also compare this exact upstream release with the selected primary pin')
+    parser.add_argument('--mirror', type=Path, help='retain verified primary binaries for offline functional tests')
+    args = parser.parse_args()
+    if args.candidate and not args.provider:
+        parser.error('--candidate requires --provider')
+    inventory = json.loads(args.inventory.read_text())
+    if inventory.keys() != pins.keys():
+        parser.error('regenerate the inventory from the full command registry')
+    terraform = shutil.which('terraform')
+    if not terraform:
+        parser.error('terraform must be installed')
+    failures = []
+    for name in ([args.provider] if args.provider else sorted(pins)):
+        pin, versions = pins[name], inventory[name]
+        source = pin['source']
+        releases = catalog(source)
+        if not versions or set(versions.values()) != {pin['version'], pin.get('legacy', pin)['version']}:
+            raise ValueError(f'{name}: regenerate the inventory after changing pins')
+        for version in sorted(set(versions.values())):
+            if pin['protocol'] not in releases.get(version, []):
+                raise ValueError(f'{source} {version}: missing pinned protocol {pin["protocol"]}')
+            types = {kind for kind, v in versions.items() if version == v}
+            primary = version == pin['version']
+            print(source, version, len(types), 'managed types', flush=True)
+            schema = exported_schema(terraform, source, version, args.mirror if primary else None)
+            errors = list(verify(schema, types))
+            failures.extend(f'{source} {version}: {err}' for err in errors)
+            if args.candidate and primary and not errors:
+                if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', args.candidate) or not set(releases.get(args.candidate, [])) & {'5.0', '6.0'}:
+                    raise ValueError('candidate must be a published stable v5/v6 protocol provider')
+                candidate = exported_schema(terraform, source, args.candidate)
+                failures.extend(f'{source} {args.candidate}: {err}' for err in verify(candidate, types, schema))
+    if failures:
+        raise SystemExit('\n'.join(failures))
+
+
+if __name__ == '__main__':
+    main()
