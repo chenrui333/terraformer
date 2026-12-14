@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -86,15 +87,24 @@ func TestPublicationIndependentBackup(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := captureFiles(t, dir, stateName, manifestName, "before.tf")
-			f, err := os.OpenFile(filepath.Join(dir, stateName), os.O_WRONLY, 0)
-			if err != nil {
-				t.Fatal(err)
+			path := filepath.Join(dir, stateName)
+			var f *os.File
+			if runtime.GOOS == "windows" {
+				// Windows denies replacement while the target is open. Keep a
+				// second name for the same file, then modify it after the rename.
+				alias := filepath.Join(t.TempDir(), stateName)
+				if err := os.Link(path, alias); err != nil {
+					t.Fatal(err)
+				}
+				path = alias
+			} else {
+				f = openOriginal(t, path)
 			}
 			txs, closeWriter := interruptPublication(t, nil, testGeneration(dir, "after"))
-			if _, err := f.WriteString("corrupted through old descriptor"); err != nil {
-				t.Fatal(err)
+			if f == nil {
+				f = openOriginal(t, path)
 			}
-			if err := f.Close(); err != nil {
+			if _, err := f.WriteString("corrupted through old descriptor"); err != nil {
 				t.Fatal(err)
 			}
 			if damage {
@@ -120,6 +130,20 @@ func TestPublicationIndependentBackup(t *testing.T) {
 			assertAbsent(t, dir, "after.tf", journal)
 		})
 	}
+}
+
+func openOriginal(t *testing.T, path string) *os.File {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := f.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return f
 }
 
 func TestRecoverInterruptedPublication(t *testing.T) {
