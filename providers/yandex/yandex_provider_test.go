@@ -3,8 +3,16 @@
 package yandex
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/yandex-cloud/go-sdk/v2/credentials"
 )
 
 func TestYandexProviderInitClearsStateOnMissingFolderID(t *testing.T) {
@@ -87,6 +95,55 @@ func TestYandexProviderCredentials(t *testing.T) {
 				t.Fatal("credentials must not be exported to provider configuration")
 			}
 		})
+	}
+}
+
+func TestServiceAccountKeySources(t *testing.T) {
+	t.Chdir(t.TempDir())
+	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(map[string]string{
+		"id":                 "test-key",
+		"service_account_id": "test-account",
+		"private_key": string(pem.EncodeToMemory(&pem.Block{
+			Type:  "RSA PRIVATE KEY",
+			Bytes: x509.MarshalPKCS1PrivateKey(privateKey),
+		})),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "{key}.json"
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Build performs network discovery; verify actual SDK signing offline.
+	for _, source := range []string{path, " \n" + string(data)} {
+		creds, err := serviceAccountCredentials(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request, err := creds.IAMTokenRequest()
+		if err != nil || request.Identity != credentials.CredentialsIdentityJWT || request.Token == "" {
+			t.Fatal("expected a signed service account request")
+		}
+	}
+}
+
+func TestYandexInitSDKKeyFileErrors(t *testing.T) {
+	dir := t.TempDir()
+	for path, want := range map[string]string{
+		dir + "/do-not-echo.json": "does not exist",
+		dir:                       "regular file",
+	} {
+		var service YandexService
+		service.SetArgs(map[string]interface{}{KeyToken: "", KeySaKeyFileOrContent: path})
+		sdk, err := service.InitSDK()
+		if sdk != nil || err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), path) {
+			t.Fatal("expected an actionable file error without the path")
+		}
 	}
 }
 
