@@ -20,6 +20,7 @@ jobs:
   linter:
     name: golangci-lint
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
     - name: Check out code into the Go module directory
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,77 +28,66 @@ jobs:
         fetch-depth: 0
     - name: Check for lintable changes
       id: changes
-      if: github.event_name != 'workflow_dispatch'
+      if: github.event_name == 'pull_request'
       env:
-        BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
       run: |
         if ! git rev-parse --verify "$BASE_SHA^{commit}" >/dev/null 2>&1; then
           echo "lint=true" >> "$GITHUB_OUTPUT"
           exit 0
         fi
 
-        echo "base_sha=$BASE_SHA" >> "$GITHUB_OUTPUT"
-        lint=false
-        if ! git diff --quiet "$BASE_SHA" HEAD -- '*.go' '.golangci.json' '.github/workflows/linter.yml'; then
-          lint=true
+        # A toolchain, rule or SDK upgrade can break unchanged call sites.
+        if ! git diff --quiet "$BASE_SHA" HEAD -- go.mod go.sum .golangci.json .github/workflows/linter.yml; then
+          echo "lint=true" >> "$GITHUB_OUTPUT"
+        elif ! git diff --quiet "$BASE_SHA" HEAD -- '*.go'; then
+          echo "lint=true" >> "$GITHUB_OUTPUT"
+          echo "base_sha=$BASE_SHA" >> "$GITHUB_OUTPUT"
         fi
-        if git diff --unified=0 "$BASE_SHA" HEAD -- go.mod | grep -E '^[+-](go|toolchain)[[:space:]]' >/dev/null; then
-          lint=true
-        fi
-        echo "lint=$lint" >> "$GITHUB_OUTPUT"
     - name: Prepare Linux runner for lint
-      if: github.event_name == 'workflow_dispatch' || steps.changes.outputs.lint == 'true'
+      if: github.event_name != 'pull_request' || steps.changes.outputs.lint == 'true'
       run: |
         sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
         df -h /
         free -h
     - name: Restore Go build and module caches
-      if: github.event_name == 'workflow_dispatch' || steps.changes.outputs.lint == 'true'
+      if: github.event_name != 'pull_request' || steps.changes.outputs.lint == 'true'
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: go.mod
         cache: true
         cache-dependency-path: go.sum
+    - name: Reuse analysis facts from main
+      if: github.event_name != 'pull_request' || steps.changes.outputs.lint == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/golangci-lint
+        key: lint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', '.golangci.json', '.github/workflows/linter.yml') }}-${{ github.sha }}
+        restore-keys: |
+          lint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', '.golangci.json', '.github/workflows/linter.yml') }}-
     - name: golangci-lint
-      if: github.event_name == 'workflow_dispatch' || steps.changes.outputs.lint == 'true'
+      if: github.event_name != 'pull_request' || steps.changes.outputs.lint == 'true'
       uses: reviewdog/action-golangci-lint@284129a3ac23bc5d8ac1522e0b6511df74a8836d # v2.10.2
       env:
         # Leave headroom for the runner while lint loads the provider SDKs.
         GOFLAGS: -p=1
         GOMAXPROCS: "2"
         GOMEMLIMIT: 5GiB
+        GOLANGCI_LINT_CACHE: ${{ runner.temp }}/golangci-lint
       with:
         cache: false
         golangci_lint_version: v2.15.0
         reviewdog_version: v0.21.0
         go_version_file: go.mod
         github_token: ${{ secrets.GITHUB_TOKEN }}
-        golangci_lint_flags: ${{ steps.changes.outputs.base_sha && format('--new-from-rev={0}', steps.changes.outputs.base_sha) || '' }}
+        golangci_lint_flags: ${{ steps.changes.outputs.base_sha && format('--new-from-rev={0} ./...', steps.changes.outputs.base_sha) || './...' }}
         reporter: ${{ github.event_name == 'pull_request' && 'github-pr-check' || 'github-check' }}
-        filter_mode: added
+        filter_mode: ${{ steps.changes.outputs.base_sha && 'added' || 'nofilter' }}
         fail_level: error
         tool_name: golangci-lint
-
-  golangci-lint-full:
-    name: golangci-lint full
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-    - name: Check out code into the Go module directory
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - name: Save verified analysis facts
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        fetch-depth: 0
-    - name: golangci-lint full
-      uses: reviewdog/action-golangci-lint@284129a3ac23bc5d8ac1522e0b6511df74a8836d # v2.10.2
-      with:
-        cache: true
-        golangci_lint_version: v2.15.0
-        reviewdog_version: v0.21.0
-        go_version_file: go.mod
-        github_token: ${{ secrets.GITHUB_TOKEN }}
-        golangci_lint_flags: ./...
-        reporter: github-check
-        filter_mode: nofilter
-        fail_level: error
-        tool_name: golangci-lint-full
+        path: ${{ runner.temp }}/golangci-lint
+        key: lint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', '.golangci.json', '.github/workflows/linter.yml') }}-${{ github.sha }}
