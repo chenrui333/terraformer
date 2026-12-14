@@ -62,13 +62,7 @@ func checkProviderSchemas(data []byte, sources map[string]string, docs fs.FS) er
 			problems = append(problems, fmt.Errorf("%s is not a registered source in this build", address))
 			continue
 		}
-		doc := map[string]string{
-			"azurerm": "azure", "google": "gcp", "google-beta": "gcp", "ibm": "ibmcloud",
-			"logzio": "logz", "newrelic": "relic", "octopusdeploy": "octopus", "xenorchestra": "xen",
-		}[name]
-		if doc == "" {
-			doc = name
-		}
+		doc := providerGuide(name)
 		markdown, err := fs.ReadFile(docs, doc+".md")
 		if err != nil {
 			problems = append(problems, err)
@@ -96,6 +90,17 @@ var (
 	resourceGroup  = regexp.MustCompile("^[*-] +[A-Za-z ]+: +(`.*)$")
 	resourceList   = regexp.MustCompile("^`[a-z][a-z0-9_]+`(?:,\\s*`[a-z][a-z0-9_]+`)*$")
 )
+
+func providerGuide(name string) string {
+	guide := map[string]string{
+		"azurerm": "azure", "google": "gcp", "google-beta": "gcp", "ibm": "ibmcloud",
+		"logzio": "logz", "newrelic": "relic", "octopusdeploy": "octopus", "xenorchestra": "xen",
+	}[name]
+	if guide == "" {
+		return name
+	}
+	return guide
+}
 
 func documentedProviderResources(name, markdown string) []string {
 	prefix := strings.TrimSuffix(name, "-beta") + "_"

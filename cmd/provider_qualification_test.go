@@ -1,0 +1,93 @@
+//go:build !tfm_select
+
+// SPDX-License-Identifier: Apache-2.0
+
+package cmd
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+type providerPin struct {
+	Source    string            `json:"source"`
+	Version   string            `json:"version"`
+	Protocol  string            `json:"protocol"`
+	Families  map[string]string `json:"families,omitempty"`
+	Lifecycle string            `json:"lifecycle,omitempty"`
+	Legacy    *struct {
+		Version string   `json:"version"`
+		Types   []string `json:"types"`
+	} `json:"legacy,omitempty"`
+}
+
+// Derive the resource inventory from the guide parser rather than maintaining
+// a second hand-edited list of every supported resource.
+func TestProviderQualificationInventory(t *testing.T) {
+	data, err := os.ReadFile("../tests/providers/pins.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pins map[string]providerPin
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&pins); err != nil {
+		t.Fatal(err)
+	}
+	registered := registryAuditProviderSources()
+	if len(pins) != len(registered) {
+		t.Errorf("have %d pins for %d identities", len(pins), len(registered))
+	}
+	release := regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+	inventory := make(map[string]map[string]string, len(registered))
+	for name, source := range registered {
+		pin := pins[name]
+		if !strings.EqualFold(pin.Source, source) || !release.MatchString(pin.Version) || (pin.Protocol != "5.0" && pin.Protocol != "6.0") {
+			t.Errorf("%s: expected %s, an exact release and a supported protocol", name, source)
+		}
+		guide, err := os.ReadFile(filepath.Join("..", "docs", providerGuide(name)+".md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		types := documentedProviderResources(name, string(guide))
+		if len(types) == 0 {
+			t.Errorf("%s: missing managed resource list", name)
+		}
+		versions := make(map[string]string, len(types))
+		for _, kind := range types {
+			versions[kind] = pin.Version
+		}
+		if legacy := pin.Legacy; legacy != nil {
+			if !release.MatchString(legacy.Version) || legacy.Version == pin.Version || pin.Lifecycle == "" || len(legacy.Types) == 0 {
+				t.Errorf("%s: legacy types require a separate pin and lifecycle note", name)
+			}
+			for _, kind := range legacy.Types {
+				if versions[kind] != pin.Version {
+					t.Errorf("%s: duplicate or undocumented legacy resource %s", name, kind)
+				}
+				versions[kind] = legacy.Version
+			}
+		}
+		for kind, level := range pin.Families {
+			if versions[kind] == "" || !slices.Contains([]string{"I", "P", "L"}, level) {
+				t.Errorf("%s: invalid qualification %s=%s", name, kind, level)
+			}
+		}
+		inventory[name] = versions
+	}
+	if path := os.Getenv("TERRAFORMER_INVENTORY_OUTPUT"); path != "" && !t.Failed() {
+		out, err := json.MarshalIndent(inventory, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, out, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
