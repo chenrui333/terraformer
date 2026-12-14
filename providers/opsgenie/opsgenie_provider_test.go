@@ -3,13 +3,17 @@
 package opsgenie
 
 import (
+	"errors"
 	"io"
 	"net/http"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/opsgenie/opsgenie-go-sdk-v2/client"
+
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type opsgenieTransport func(*http.Request) (*http.Response, error)
@@ -69,6 +73,60 @@ func TestOpsgenieRegionalDiscoveryAndRefresh(t *testing.T) {
 				t.Error("no list request")
 			}
 		})
+	}
+}
+
+func TestOpsgenieDiscoveryDenialDoesNotLogResponse(t *testing.T) {
+	t.Setenv("OPSGENIE_API_KEY", "fixture-key")
+	t.Setenv("OPSGENIE_API_URL", "")
+	var provider OpsgenieProvider
+	if err := provider.Init(nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// The SDK creates a stderr logger when constructing each client.
+	output, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr := os.Stderr
+	os.Stderr = output
+	defer func() {
+		os.Stderr = stderr
+		output.Close()
+	}()
+
+	const canary = "private-response-body"
+	for _, service := range []string{"team", "service", "user"} {
+		if err := provider.InitService(service, true); err != nil {
+			t.Fatal(err)
+		}
+		generator := provider.GetService()
+		config := generator.GetArgs()["config"].(*client.Config)
+		config.HttpClient = &http.Client{Transport: opsgenieTransport(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusForbidden,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader(`{"message":"` + canary + `"}`)),
+				Request:    r,
+			}, nil
+		})}
+		err := generator.InitResources()
+		denial, ok := errors.AsType[*client.ApiError](err)
+		if !ok || denial.StatusCode != http.StatusForbidden || denial.Message != canary {
+			t.Fatalf("%s: expected original Opsgenie denial", service)
+		}
+		failure := importreport.ProviderFailure("resource discovery", err)
+		if importreport.ClassifyError(failure) != importreport.CategoryAPI || strings.Contains(failure.Error(), canary) {
+			t.Fatalf("%s: expected a redacted API failure", service)
+		}
+	}
+	logs, err := os.ReadFile(output.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(logs), canary) || strings.Contains(string(logs), "fixture-key") {
+		t.Fatal("Opsgenie SDK logged the denial body or API key")
 	}
 }
 

@@ -2,7 +2,55 @@
 
 package heroku
 
-import "testing"
+import (
+	"encoding/base64"
+	"errors"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	heroku "github.com/heroku/heroku-go/v6"
+)
+
+func TestVerboseHerokuDiscoveryIsolatesCredentialsAndResponses(t *testing.T) {
+	const token = "fixture-first"
+	const denied = "private-denial-body"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, password, ok := r.BasicAuth(); !ok || password != token {
+			t.Error("discovery did not use the original service's credentials")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"id":"forbidden","message":"` + denied + `"}`))
+	}))
+	t.Cleanup(server.Close)
+
+	var output strings.Builder
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&output)
+
+	service := &HerokuService{}
+	service.Verbose = true
+	service.SetArgs(map[string]interface{}{"api_key": token})
+	first := service.generateService()
+	first.URL = server.URL
+	// A second import must not change the first client's authentication.
+	service.SetArgs(map[string]interface{}{"api_key": "fixture-second"})
+	service.generateService()
+	_, err := first.PipelineList(t.Context(), nil)
+	var apiErr heroku.Error
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusForbidden {
+		t.Fatal("expected a forbidden response from pipeline discovery")
+	}
+	basic := base64.StdEncoding.EncodeToString([]byte(":" + token))
+	for _, marker := range []string{token, basic, denied} {
+		if strings.Contains(output.String(), marker) {
+			t.Fatal("verbose discovery logged credentials or the response body")
+		}
+	}
+}
 
 func TestHerokuProviderInitClearsStateWhenArgsOmitted(t *testing.T) {
 	provider := HerokuProvider{
