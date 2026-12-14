@@ -8,6 +8,13 @@ import (
 	"github.com/zclconf/go-cty/cty"
 )
 
+func TestEnvironmentProviderConfig(t *testing.T) {
+	var provider Provider
+	if config := provider.GetConfig(); !config.RawEquals(cty.EmptyObjectVal) {
+		t.Fatal("provider configuration must be an empty object, not null")
+	}
+}
+
 func TestProviderGetConfig(t *testing.T) {
 	want := cty.StringVal("test")
 	p := &Provider{Config: want}

@@ -42,6 +42,11 @@ func (p *Provider) Init(_ []string) error {
 }
 
 func (p *Provider) GetConfig() cty.Value {
+	// An environment-configured provider still expects a configuration
+	// object. A top-level null cannot be decoded into a framework model.
+	if p.Config == cty.NilVal {
+		return cty.EmptyObjectVal
+	}
 	return p.Config
 }
 
