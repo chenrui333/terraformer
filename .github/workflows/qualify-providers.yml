@@ -11,6 +11,10 @@ on:
         description: Optional exact version to compare with the selected pin
         required: false
         type: string
+      functional:
+        description: Run isolated functional fixtures instead of the schema sweep
+        type: boolean
+        default: false
   schedule:
     - cron: '22 5 5 * *'
 
@@ -18,7 +22,7 @@ permissions:
   contents: read
 
 jobs:
-  schemas:
+  qualify:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
@@ -33,12 +37,15 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-preflight-go
+      - name: Verify module cache
+        run: go mod verify
       - name: Export registered resource inventory
+        if: ${{ !inputs.functional }}
         run: |
-          go mod verify
           go test -tags=disable_grpc_modules ./cmd -run '^TestProviderQualificationInventory$' -count=1
           python3 -m unittest discover -s tests/providers -p 'test_*.py'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !inputs.functional }}
         with:
           name: provider-inventory
           path: |
@@ -53,6 +60,7 @@ jobs:
           unzip -q terraform.zip terraform
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Compare signed provider schemas
+        if: ${{ !inputs.functional }}
         env:
           PROVIDER: ${{ inputs.provider }}
           CANDIDATE: ${{ inputs.candidate }}
@@ -61,3 +69,19 @@ jobs:
           if [[ -n "$PROVIDER" ]]; then args+=(--provider "$PROVIDER"); fi
           if [[ -n "$CANDIDATE" ]]; then args+=(--candidate "$CANDIDATE"); fi
           python3 tests/providers/qualify.py inventory.json "${args[@]}"
+      - name: Run local discovery, refresh and no-change plans
+        if: inputs.functional
+        env:
+          PROVIDER: ${{ inputs.provider }}
+          CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          if [[ -n "$CANDIDATE" ]]; then
+            echo "::error::Functional fixtures require the checked-in pins. Use schema mode to compare candidates."
+            exit 1
+          fi
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/opentofu/opentofu/releases/download/v1.11.14/tofu_1.11.14_linux_amd64.zip \
+            -o "$RUNNER_TEMP/tofu.zip"
+          echo "8279a6c6d4044899ae77190fc50c40c147615a76aca13ea605d68320c424c2a6  $RUNNER_TEMP/tofu.zip" | sha256sum --check -
+          unzip -q "$RUNNER_TEMP/tofu.zip" tofu -d "$RUNNER_TEMP"
+          bash tests/providers/functional.sh ${PROVIDER:+"$PROVIDER"}

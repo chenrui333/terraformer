@@ -257,3 +257,13 @@ and zero-change plans against a local API; **L** requires a separately
 authorized read-only live environment. A pin alone is not evidence of a
 successful run. Recheck affected families before carrying forward stronger
 claims to another version.
+
+Select `functional` in the manual workflow to exercise pinned providers
+against synthetic local APIs. Leave `provider` blank for all cases or select
+a single HTTP fixture by registry type. Kubernetes and Helm run together as a
+separate fixture. Terraformer must discover the expected IDs, read them back
+and produce a zero-change plan with both Terraform and OpenTofu. For the HTTP
+cases a denied discovery must leave the previous generation unchanged.
+The runner installs the plugins first, then runs the binaries in a container
+with only loopback networking, synthetic credentials and temporary TLS trust.
+No live account, cluster, Terraform backend or apply is required.
