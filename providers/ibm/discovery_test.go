@@ -4,21 +4,23 @@ package ibm
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/IBM-Cloud/bluemix-go/models"
 	sat "github.com/IBM-Cloud/container-services-go-sdk/kubernetesserviceapiv1"
 	"github.com/IBM/go-sdk-core/v4/core"
-	"github.com/IBM/ibm-cos-sdk-go/aws/defaults"
-	"github.com/IBM/ibm-cos-sdk-go/aws/session"
-	"github.com/IBM/ibm-cos-sdk-go/service/s3"
+	"github.com/IBM/ibm-cos-sdk-go-v2/service/s3"
 	kp "github.com/IBM/keyprotect-go-client"
 	"github.com/IBM/vpc-go-sdk/vpcv1"
+	"github.com/aws/smithy-go"
 )
 
 func TestRoutingTableDiscovery(t *testing.T) {
@@ -70,13 +72,63 @@ func TestRoutingTableDiscovery(t *testing.T) {
 	}
 }
 
-func TestCOSBucketPages(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func newTestCOSClient(t *testing.T, list http.HandlerFunc) *s3.Client {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /identity/token", func(w http.ResponseWriter, r *http.Request) {
+		if r.FormValue("apikey") != "test-key" {
+			t.Error("missing COS API key")
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"access_token":"test-token","token_type":"Bearer","expires_in":3600,"expiration":%d}`, time.Now().Add(time.Hour).Unix())
+	})
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		if !r.URL.Query().Has("extended") || r.Header.Get("Authorization") != "Bearer test-token" || r.Header.Get("ibm-service-instance-id") != "crn:instance::" {
+			t.Error("missing extended listing, IAM authorization or COS instance header")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		w.Header().Set("Content-Type", "application/xml")
+		list(w, r)
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	t.Setenv("IBMCLOUD_IAM_API_ENDPOINT", server.URL)
+	client, err := newCOSClient("test-key", server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
+func TestCOSRejectsUntrustedIAMCertificate(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+		t.Error("sent a request to an untrusted IAM endpoint")
+	}))
+	defer server.Close()
+	t.Setenv("IBMCLOUD_IAM_API_ENDPOINT", server.URL)
+	client, err := newCOSClient("test-key", server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var g COSGenerator
+	err = g.addBuckets(client, "crn:instance::")
+	var certErr *tls.CertificateVerificationError
+	if !errors.As(err, &certErr) {
+		t.Fatalf("expected IAM certificate verification failure, got %v", err)
+	}
+}
+
+func TestCOSBucketPages(t *testing.T) {
+	client := newTestCOSClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("marker") {
 		case "":
-			_, _ = fmt.Fprint(w, `<ListAllMyBucketsResult><IsTruncated>true</IsTruncated><Buckets><Bucket><Name>a</Name><LocationConstraint>us-south-onerate_active</LocationConstraint></Bucket></Buckets></ListAllMyBucketsResult>`)
-		case "a":
+			_, _ = fmt.Fprint(w, `<ListAllMyBucketsResult><IsTruncated>true</IsTruncated><Buckets>
+				<Bucket><Name>a</Name><LocationConstraint>us-south-onerate_active</LocationConstraint></Bucket>
+				<Bucket><Name>aa</Name><LocationConstraint>unsupported</LocationConstraint></Bucket></Buckets></ListAllMyBucketsResult>`)
+		case "aa":
 			_, _ = fmt.Fprint(w, `<ListAllMyBucketsResult><IsTruncated>false</IsTruncated><Buckets>
 				<Bucket><Name>b</Name><LocationConstraint>eu-standard</LocationConstraint></Bucket>
 				<Bucket><Name>c</Name><LocationConstraint>ams03-smart</LocationConstraint></Bucket>
@@ -85,10 +137,7 @@ func TestCOSBucketPages(t *testing.T) {
 		default:
 			w.WriteHeader(http.StatusBadRequest)
 		}
-	}))
-	defer server.Close()
-	config := defaults.Config().WithRegion("us-south").WithEndpoint(server.URL).WithMaxRetries(0)
-	client := s3.New(&session.Session{Config: config, Handlers: defaults.Handlers()})
+	})
 	var g COSGenerator
 	if err := g.addBuckets(client, "crn:instance::"); err != nil {
 		t.Fatal(err)
@@ -105,6 +154,46 @@ func TestCOSBucketPages(t *testing.T) {
 	}
 	if g.Resources[0].InstanceState.Attributes["storage_class"] != "onerate_active" || g.Resources[2].InstanceState.Attributes["single_site_location"] != "ams03" {
 		t.Fatal("missing location or class for bucket not reconstructed by provider read")
+	}
+}
+
+func TestCOSBucketPageErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"empty", http.StatusOK, `<ListAllMyBucketsResult><IsTruncated>true</IsTruncated></ListAllMyBucketsResult>`},
+		{"repeated", http.StatusOK, `<ListAllMyBucketsResult><IsTruncated>true</IsTruncated><Buckets><Bucket><Name>a</Name></Bucket></Buckets></ListAllMyBucketsResult>`},
+		{"denied", http.StatusForbidden, `<Error><Code>AccessDenied</Code><Message>Denied</Message></Error>`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			client := newTestCOSClient(t, func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if calls > 2 {
+					t.Error("retried an invalid page")
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				if r.URL.Query().Get("marker") == "" {
+					_, _ = fmt.Fprint(w, `<ListAllMyBucketsResult><IsTruncated>true</IsTruncated><Buckets><Bucket><Name>a</Name></Bucket></Buckets></ListAllMyBucketsResult>`)
+					return
+				}
+				w.WriteHeader(tc.status)
+				_, _ = fmt.Fprint(w, tc.body)
+			})
+			var g COSGenerator
+			err := g.addBuckets(client, "crn:instance::")
+			if tc.status == http.StatusForbidden {
+				var apiErr smithy.APIError
+				if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "AccessDenied" {
+					t.Fatalf("expected second-page AccessDenied, got %v", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "marker") {
+				t.Fatalf("expected a pagination error, got %v", err)
+			}
+		})
 	}
 }
 
