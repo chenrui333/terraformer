@@ -948,4 +948,4 @@ Due to fact API Gateway generates a lot of resources, it's possible to issue a f
 
 #### SQS queues retrieval
 
-Terraformer uses AWS [ListQueues](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_ListQueues.html) API call to fetch available queues. The API is able to return only up to 1000 queues and an additional name prefix should be passed to filter the list results. It's possible to pass `QueueNamePrefix` parameter by environmental variable `SQS_PREFIX`.
+Terraformer follows all [ListQueues](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_ListQueues.html) pages in each selected region, up to 1,000 queues per page. To limit discovery to queue names starting with a specific prefix, set the optional `SQS_PREFIX` environment variable.

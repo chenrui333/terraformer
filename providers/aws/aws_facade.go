@@ -61,9 +61,10 @@ func (s *AwsFacade) SetResources(resources []terraformutils.Resource) {
 
 func (s *AwsFacade) InitResources() error {
 	err := s.service.InitResources()
-	// EC2 instances are not an optional regional add-on. Attribute failures
-	// after successful enumeration must invalidate the entire result.
-	if _, required := s.service.(*Ec2Generator); required {
+	// Core inventory is not an optional regional add-on. Later pages and
+	// attribute reads can fail even after successful initial enumeration.
+	switch s.service.(type) {
+	case *Ec2Generator, *SqsGenerator:
 		return err
 	}
 	// Only an explicit AWS response establishes service unavailability. DNS,

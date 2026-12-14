@@ -3,13 +3,130 @@
 package aws
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
+	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
+
+func sqsDiscoveryResponse(status int, body string) (*http.Response, error) {
+	return &http.Response{
+		StatusCode: status,
+		Header:     http.Header{"Content-Type": []string{"application/x-amz-json-1.0"}},
+		Body:       io.NopCloser(strings.NewReader(body)),
+	}, nil
+}
+
+func TestSqsDiscoveryPaginatesAndSkipsDeletedQueues(t *testing.T) {
+	t.Setenv("SQS_PREFIX", "team-")
+	const base = "https://sqs.us-east-1.amazonaws.com/123456789012/team-"
+	lists := 0
+	useDiscoveryClient(t, func(r *http.Request) (*http.Response, error) {
+		var input struct {
+			MaxResults      int
+			QueueNamePrefix string
+			NextToken       string
+			QueueURL        string
+		}
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			t.Fatal(err)
+		}
+		switch r.Header.Get("X-Amz-Target") {
+		case "AmazonSQS.ListQueues":
+			lists++
+			if input.MaxResults < 1 || input.MaxResults > 1000 || input.QueueNamePrefix != "team-" {
+				t.Fatalf("invalid ListQueues request: %+v", input)
+			}
+			if lists == 1 && input.NextToken == "" {
+				return sqsDiscoveryResponse(200, `{"QueueUrls":["`+base+`first"],"NextToken":"second"}`)
+			}
+			if lists == 2 && input.NextToken == "second" {
+				return sqsDiscoveryResponse(200, `{"QueueUrls":["`+base+`gone","`+base+`live"]}`)
+			}
+		case "AmazonSQS.GetQueueAttributes":
+			switch input.QueueURL {
+			case base + "first":
+				return sqsDiscoveryResponse(200, `{"Attributes":{}}`)
+			case base + "gone":
+				return sqsDiscoveryResponse(400, `{"__type":"QueueDoesNotExist","message":"deleted"}`)
+			case base + "live":
+				return sqsDiscoveryResponse(200, `{"Attributes":{"RedriveAllowPolicy":"{\"redrivePermission\":\"denyAll\"}"}}`)
+			}
+		}
+		t.Fatalf("unexpected SQS request: %+v", input)
+		return nil, nil
+	})
+	g := &SqsGenerator{}
+	if err := g.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Resources) != 3 || g.Resources[0].InstanceState.ID != base+"first" ||
+		g.Resources[1].InstanceState.ID != base+"live" || g.Resources[1].InstanceInfo.Type != "aws_sqs_queue" ||
+		g.Resources[2].InstanceInfo.Type != "aws_sqs_queue_redrive_allow_policy" || g.Resources[2].InstanceState.Attributes["queue_url"] != base+"live" {
+		t.Fatalf("expected first and live queues plus live redrive allow policy, got %#v", g.Resources)
+	}
+}
+
+func TestSqsDiscoveryRejectsPartialInventory(t *testing.T) {
+	const url = "https://sqs.us-east-1.amazonaws.com/123456789012/orders"
+	for _, tc := range []struct{ name, operation, code, message string }{
+		{"page denied", "ListQueues", "AccessDenied", "not authorized"},
+		{"page unavailable", "ListQueues", "InvalidAction", "Unavailable Operation"},
+		{"attribute denied", "GetQueueAttributes", "AccessDenied", "not authorized"},
+		{"attribute unavailable", "GetQueueAttributes", "InvalidAction", "Unavailable Operation"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			listed := false
+			useDiscoveryClient(t, func(r *http.Request) (*http.Response, error) {
+				target := r.Header.Get("X-Amz-Target")
+				if target == "AmazonSQS.ListQueues" && !listed {
+					listed = true
+					return sqsDiscoveryResponse(200, `{"QueueUrls":["`+url+`"],"NextToken":"next"}`)
+				}
+				if target == "AmazonSQS."+tc.operation {
+					return sqsDiscoveryResponse(400, `{"__type":"`+tc.code+`","message":"`+tc.message+`"}`)
+				}
+				if target == "AmazonSQS.GetQueueAttributes" {
+					return sqsDiscoveryResponse(200, `{"Attributes":{}}`)
+				}
+				t.Fatalf("unexpected request: %s", target)
+				return nil, nil
+			})
+			g := &SqsGenerator{}
+			err := (&AwsFacade{service: g}).InitResources()
+			var apiErr smithy.APIError
+			if !errors.As(err, &apiErr) || apiErr.ErrorCode() != tc.code || !strings.Contains(err.Error(), tc.operation) ||
+				(tc.operation == "GetQueueAttributes" && !strings.Contains(err.Error(), url)) {
+				t.Fatalf("expected %s error from %s, got %v", tc.code, tc.operation, err)
+			}
+			if len(g.Resources) != 0 {
+				t.Fatalf("partial discovery retained resources: %#v", g.Resources)
+			}
+		})
+	}
+}
+
+func TestSqsDiscoveryRejectsTokenCycles(t *testing.T) {
+	tokens := []string{"one", "two", "one"}
+	useDiscoveryClient(t, func(*http.Request) (*http.Response, error) {
+		if len(tokens) == 0 {
+			t.Fatal("continued after repeated token")
+		}
+		token := tokens[0]
+		tokens = tokens[1:]
+		return sqsDiscoveryResponse(200, `{"NextToken":"`+token+`"}`)
+	})
+	err := (&SqsGenerator{}).InitResources()
+	if err == nil || !strings.Contains(err.Error(), "ListQueues: repeated") {
+		t.Fatalf("expected ListQueues cycle error, got %v", err)
+	}
+}
 
 func TestSqsPostConvertHookMovesSplitAttributesOutOfQueue(t *testing.T) {
 	queueURL := "https://sqs.us-east-1.amazonaws.com/123456789012/orders"

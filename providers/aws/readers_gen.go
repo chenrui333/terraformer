@@ -68,6 +68,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/servicecatalog"
 	"github.com/aws/aws-sdk-go-v2/service/ses"
 	"github.com/aws/aws-sdk-go-v2/service/sesv2"
+	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/aws/aws-sdk-go-v2/service/swf"
 	"github.com/aws/aws-sdk-go-v2/service/transcribe"
@@ -2276,6 +2277,16 @@ func (c *sesv2SDKReader) ListDedicatedIpPools(ctx context.Context, in *sesv2.Lis
 
 func (c *sesv2SDKReader) ListEmailIdentities(ctx context.Context, in *sesv2.ListEmailIdentitiesInput, opts ...func(*sesv2.Options)) (*sesv2.ListEmailIdentitiesOutput, error) {
 	return (*sesv2.Client)(c).ListEmailIdentities(ctx, in, opts...)
+}
+
+type sqsSDKReader sqs.Client
+
+func (c *sqsSDKReader) GetQueueAttributes(ctx context.Context, in *sqs.GetQueueAttributesInput, opts ...func(*sqs.Options)) (*sqs.GetQueueAttributesOutput, error) {
+	return (*sqs.Client)(c).GetQueueAttributes(ctx, in, opts...)
+}
+
+func (c *sqsSDKReader) ListQueues(ctx context.Context, in *sqs.ListQueuesInput, opts ...func(*sqs.Options)) (*sqs.ListQueuesOutput, error) {
+	return (*sqs.Client)(c).ListQueues(ctx, in, opts...)
 }
 
 type ssmSDKReader ssm.Client
