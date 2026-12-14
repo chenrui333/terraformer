@@ -84,4 +84,5 @@ jobs:
             -o "$RUNNER_TEMP/tofu.zip"
           echo "8279a6c6d4044899ae77190fc50c40c147615a76aca13ea605d68320c424c2a6  $RUNNER_TEMP/tofu.zip" | sha256sum --check -
           unzip -q "$RUNNER_TEMP/tofu.zip" tofu -d "$RUNNER_TEMP"
-          bash tests/providers/functional.sh ${PROVIDER:+"$PROVIDER"}
+          IFS=, read -ra selectors <<< "$PROVIDER"
+          bash tests/providers/functional.sh "${selectors[@]}"

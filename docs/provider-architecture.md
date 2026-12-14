@@ -260,7 +260,8 @@ claims to another version.
 
 Select `functional` in the manual workflow to exercise pinned providers
 against synthetic local APIs. Leave `provider` blank for all cases or select
-a single HTTP fixture by registry type. Kubernetes and Helm run together as a
+comma-separated registry types or individual `type_family` cases. Each plugin
+is installed once. Kubernetes and Helm run together as a
 separate fixture. Terraformer must discover the expected IDs, read them back
 and produce a zero-change plan with both Terraform and OpenTofu. For the HTTP
 cases a denied discovery must leave the previous generation unchanged.
