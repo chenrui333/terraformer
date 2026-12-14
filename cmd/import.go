@@ -598,15 +598,18 @@ func ImportFromPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan)
 }
 
 func (plan *ImportPlan) bindScope(provider terraformutils.ProviderGenerator) error {
-	if !plan.isReplay() {
-		if verifier, ok := provider.(interface {
-			VerifiedImportScope(context.Context) (string, error)
-		}); ok {
+	if verifier, ok := provider.(interface {
+		VerifiedImportScope(context.Context) (string, error)
+	}); ok {
+		if !plan.isReplay() {
 			scope, err := verifier.VerifiedImportScope(plan.Options.context())
 			if err != nil {
 				return err
 			}
 			plan.VerifiedScope = scope
+		}
+		if plan.VerifiedScope == "" {
+			return fmt.Errorf("%s: no verified inventory scope; regenerate into a fresh destination", provider.GetName())
 		}
 	}
 	return plan.checkScope()

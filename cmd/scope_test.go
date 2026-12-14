@@ -304,6 +304,22 @@ func TestUnboundAWSReplay(t *testing.T) {
 	}
 }
 
+func TestUnboundSelectorReplayRefusesAdoption(t *testing.T) {
+	base, plan, _ := replayFixture(t)
+	provider := verifiedTestProvider{base, strings.Repeat("a", 64)}
+	plan.decoded = true
+	if err := publishPlan(provider, plan); err == nil || !strings.Contains(err.Error(), "fresh destination") {
+		t.Fatalf("unbound plan adopted today's target: %v", err)
+	}
+	plan.VerifiedScope = strings.Repeat("b", 64)
+	if err := publishPlan(provider, plan); err != nil {
+		t.Fatal(err)
+	}
+	if plan.VerifiedScope != strings.Repeat("b", 64) {
+		t.Fatal("replay replaced the saved target")
+	}
+}
+
 func TestEffectiveAccountReplacement(t *testing.T) {
 	base, plan, _ := replayFixture(t)
 	base.name, plan.Provider = "aws", "aws"

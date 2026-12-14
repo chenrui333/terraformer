@@ -4,6 +4,32 @@ package azuread
 
 import "testing"
 
+func TestAzureADImportScope(t *testing.T) {
+	var p AzureADProvider
+	scope := func(tenant, client string) string {
+		t.Helper()
+		t.Setenv("ARM_TENANT_ID", tenant)
+		t.Setenv("ARM_CLIENT_ID", client)
+		t.Setenv("ARM_CLIENT_SECRET", client+"-fixture")
+		if err := p.Init(nil); err != nil {
+			t.Fatal(err)
+		}
+		key, err := p.VerifiedImportScope(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	original := scope("tenant", "first")
+	if original != scope("tenant", "second") || original == scope("other", "first") {
+		t.Fatal("ownership must follow tenant, not client credentials")
+	}
+	t.Setenv("ARM_CLIENT_SECRET", "")
+	if err := p.InitPlan([]string{""}); err != nil || p.clientSecret != "" {
+		t.Fatal("offline rendering required or retained credentials")
+	}
+}
+
 func TestAzureADProviderInitClearsStateOnMissingClientSecret(t *testing.T) {
 	provider := &AzureADProvider{}
 	t.Setenv("ARM_TENANT_ID", "tenant")

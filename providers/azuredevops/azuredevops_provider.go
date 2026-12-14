@@ -3,6 +3,7 @@
 package azuredevops
 
 import (
+	"context"
 	"errors"
 	"os"
 
@@ -36,6 +37,19 @@ func (p *AzureDevOpsProvider) Init(_ []string) error {
 	err := p.setEnvConfig()
 	if err != nil {
 		return err
+	}
+	return nil
+}
+
+func (p *AzureDevOpsProvider) VerifiedImportScope(ctx context.Context) (string, error) {
+	return terraformutils.ImportScopeDigest(ctx, p.GetName(), p.organizationURL)
+}
+
+// InitPlan needs neither a new organization URL nor a personal access token.
+func (p *AzureDevOpsProvider) InitPlan(args []string) error {
+	*p = AzureDevOpsProvider{}
+	if len(args) > 1 {
+		return errors.New("azuredevops: unexpected plan arguments")
 	}
 	return nil
 }

@@ -7,6 +7,28 @@ import (
 	"testing"
 )
 
+func TestCommercetoolsImportScope(t *testing.T) {
+	var p CommercetoolsProvider
+	scope := func(project, api, client string) string {
+		t.Helper()
+		args := []string{client, "scope", client + "-fixture", project, api, "https://auth.example"}
+		if err := p.Init(args); err != nil {
+			t.Fatal(err)
+		}
+		key, err := p.VerifiedImportScope(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	original := scope("one", "https://api.example", "first")
+	if original != scope("one", "https://api.example", "second") ||
+		original == scope("two", "https://api.example", "first") ||
+		original == scope("one", "https://other.example", "first") {
+		t.Fatal("ownership must follow the project and API endpoint, not credentials")
+	}
+}
+
 func TestCommercetoolsProviderInitRequiresArgs(t *testing.T) {
 	provider := CommercetoolsProvider{
 		clientID:     "old-client-id",

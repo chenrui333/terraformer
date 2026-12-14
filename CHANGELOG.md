@@ -20,6 +20,16 @@ edit a saved plan's version to force a migration.
 
 ### Breaking changes and migration
 
+* [AWS](docs/aws.md) discovery verifies the effective STS caller before import
+  and publication. Use one destination per account, role and region. Renew
+  expired credentials and rerun rather than switching identities mid-import.
+  Custom AWS endpoint overrides are not supported for verified discovery.
+* AzureRM, AzureAD, Azure DevOps, Google (including Beta), Auth0, commercetools,
+  Okta, RabbitMQ and Vault now bind output to configured public targets.
+  Regenerate plans that predate target binding. A configured endpoint is not
+  proof of a caller's organization: keep separate destinations for different
+  tenants and clusters even when their service URLs or profile names match.
+
 * Remove the `metal` and `alicloud` commands, their SDKs and their standalone
   downloads. For archived Terraformer plans, keep the matching original
   executable for offline recovery (`terraformer-equinixmetal-*` for `metal`).

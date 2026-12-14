@@ -281,6 +281,9 @@ func (p *AzureProvider) setEnvConfig() error {
 		rawEnvironment = "public"
 	}
 	metadataHost := os.Getenv("ARM_METADATA_HOSTNAME")
+	if strings.ContainsAny(metadataHost, "/\\@?#") {
+		return errors.New("ARM_METADATA_HOSTNAME must be a public hostname without credentials, path, query or fragment")
+	}
 	environment := normalizeEnvironment(rawEnvironment)
 	if environment == "" {
 		if metadataHost == "" {
@@ -529,12 +532,31 @@ func discoverCloudConfig(metadataHost, environment string) (cloud.Configuration,
 	}, nil
 }
 
-func (p *AzureProvider) Init(args []string) error {
-	p.config = providerConfig{}
-	p.credential = nil
-	p.clientOptions = nil
-	p.resourceGroup = ""
+// InitPlan renders the features block without resolving a cloud, opening
+// certificates or initializing credentials against the current environment.
+func (p *AzureProvider) InitPlan(args []string) error {
+	*p = AzureProvider{}
+	if len(args) != 1 {
+		return errors.New("azure: expected 1 init arg (resource group)")
+	}
+	p.resourceGroup = args[0]
+	return nil
+}
 
+func (p *AzureProvider) VerifiedImportScope(ctx context.Context) (string, error) {
+	cfg := &p.config
+	// CLI authentication can omit the tenant. The subscription is mandatory.
+	selectors := []string{cfg.Environment, strings.ToLower(cfg.SubscriptionID), "tenant=" + strings.ToLower(cfg.TenantID), "group=" + p.resourceGroup}
+	if cfg.MetadataHost != "" {
+		// A custom metadata service can return a different ARM deployment
+		// under the same environment name.
+		selectors = append(selectors, cfg.MetadataHost, p.clientOptions.Cloud.Services[cloud.ResourceManager].Endpoint)
+	}
+	return terraformutils.ImportScopeDigest(ctx, p.GetName(), selectors...)
+}
+
+func (p *AzureProvider) Init(args []string) error {
+	*p = AzureProvider{}
 	if len(args) < 1 {
 		return errors.New("azure: expected 1 init arg (resource group)")
 	}

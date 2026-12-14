@@ -3,6 +3,7 @@
 package gcp
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -58,12 +59,26 @@ func getRegion(project, regionName string) (*compute.Region, error) {
 	return region, nil
 }
 
-// check projectName in env params
+func (p *GCPProvider) DiscoveryArgs() []string {
+	return []string{cmp.Or(p.region.Name, "global"), p.projectName, p.providerType}
+}
+
+func (p *GCPProvider) VerifiedImportScope(ctx context.Context) (string, error) {
+	return terraformutils.ImportScopeDigest(ctx, p.GetName(), p.projectName, cmp.Or(p.region.Name, "global"))
+}
+
 func (p *GCPProvider) Init(args []string) error {
-	p.Service = nil
-	p.projectName = ""
-	p.region = compute.Region{}
-	p.providerType = ""
+	return p.initTarget(args, false)
+}
+
+// InitPlan needs the saved project and provider variant, not Compute's zone
+// catalog. Never select a project from the environment during replay.
+func (p *GCPProvider) InitPlan(args []string) error {
+	return p.initTarget(args, true)
+}
+
+func (p *GCPProvider) initTarget(args []string, replay bool) error {
+	*p = GCPProvider{}
 
 	if len(args) == 0 || args[0] == "" {
 		return errors.New("gcp region must be provided")
@@ -79,20 +94,29 @@ func (p *GCPProvider) Init(args []string) error {
 		}
 	}
 
-	projectName := os.Getenv("GOOGLE_CLOUD_PROJECT")
+	var projectName string
 	if len(args) > 1 {
 		projectName = args[1]
+	} else if !replay {
+		projectName = os.Getenv("GOOGLE_CLOUD_PROJECT")
 	}
 	if projectName == "" {
 		return errors.New("google cloud project name must be set")
 	}
-	region, err := getRegion(projectName, args[0])
-	if err != nil {
-		return err
+	if !replay {
+		region, err := getRegion(projectName, args[0])
+		if err != nil {
+			return err
+		}
+		if args[0] != "global" && region.Name != args[0] {
+			return errors.New("gcp: region lookup did not match the selected import region")
+		}
+		p.region = *region
+	} else if args[0] != "global" {
+		p.region.Name = args[0]
 	}
 	p.projectName = projectName
 	p.Config = cty.ObjectVal(map[string]cty.Value{"project": cty.StringVal(projectName)})
-	p.region = *region
 	p.providerType = variant
 	return nil
 }

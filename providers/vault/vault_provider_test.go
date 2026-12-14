@@ -8,6 +8,43 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
+func TestVaultImportScope(t *testing.T) {
+	var p Provider
+	scope := func(address, namespace, token string) string {
+		t.Helper()
+		t.Setenv("VAULT_NAMESPACE", namespace)
+		t.Setenv("VAULT_ADDR", address)
+		t.Setenv("VAULT_TOKEN", token)
+		if err := p.Init(nil); err != nil {
+			t.Fatal(err)
+		}
+		key, err := p.VerifiedImportScope(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	original := scope("https://vault.example", "one", "fixture")
+	if original == scope("https://vault.example", "two", "fixture") ||
+		original == scope("https://other.example", "one", "fixture") ||
+		original != scope("https://vault.example", "one", "rotated") {
+		t.Fatal("ownership must follow Vault address and namespace, not token")
+	}
+	t.Setenv("VAULT_NAMESPACE", "two")
+	if err := p.InitService("policy", false); err != nil {
+		t.Fatal(err)
+	}
+	if p.Service.(*ServiceGenerator).client.Namespace() != "one" || p.GetConfig().GetAttr("namespace").AsString() != "one" {
+		t.Fatal("discovery and refresh must use the captured namespace")
+	}
+	if err := p.InitPlan(nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.InitService("policy", false); err != nil || p.Service.(*ServiceGenerator).client != nil || p.token != "" {
+		t.Fatal("offline rendering initialized a Vault client or retained credentials")
+	}
+}
+
 func TestProviderInitClearsStateWhenArgsAndEnvOmitted(t *testing.T) {
 	t.Setenv("VAULT_ADDR", "")
 	t.Setenv("VAULT_TOKEN", "")
