@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -54,40 +53,45 @@ func (g *SqsGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := sqs.NewFromConfig(config)
+	svc := (*sqsSDKReader)(sqs.NewFromConfig(config))
 
-	listQueuesInput := sqs.ListQueuesInput{}
-
-	sqsPrefix, hasPrefix := os.LookupEnv("SQS_PREFIX")
-	if hasPrefix {
-		listQueuesInput.QueueNamePrefix = aws.String(sqsPrefix)
+	// SQS omits NextToken unless MaxResults is set, even with the SDK paginator.
+	input := &sqs.ListQueuesInput{MaxResults: aws.Int32(1000)}
+	if prefix, ok := os.LookupEnv("SQS_PREFIX"); ok {
+		input.QueueNamePrefix = aws.String(prefix)
 	}
 
-	queuesList, err := svc.ListQueues(context.TODO(), &listQueuesInput)
-
-	if err != nil {
-		return err
-	}
-
-	for _, queueURL := range queuesList.QueueUrls {
-		queueName := arnLastSegment(queueURL, "/")
-		queueResource := newSqsQueueResource(queueURL, queueName)
-
-		if g.shouldAppendQueueResource(queueResource) {
-			g.Resources = append(g.Resources, queueResource)
+	p := sqs.NewListQueuesPaginator(svc, input)
+	seen := awsPageTokens{}
+	var resources []terraformutils.Resource
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			return err
 		}
-
-		if !g.shouldLoadQueueAttributeResources(queueResource) {
-			continue
+		if err := seen.check("ListQueues", page.NextToken, false); err != nil {
+			return err
 		}
-		if err := g.addQueueAttributeResources(svc, queueURL, queueName); err != nil {
-			if sqsQueueMissing(err) {
+		for _, queueURL := range page.QueueUrls {
+			queueName := arnLastSegment(queueURL, "/")
+			queueResource := newSqsQueueResource(queueURL, queueName)
+			start := len(resources)
+			if g.shouldAppendQueueResource(queueResource) {
+				resources = append(resources, queueResource)
+			}
+			if !g.shouldLoadQueueAttributeResources(queueResource) {
 				continue
 			}
-			log.Printf("Skipping SQS queue attribute resources for %s: %v", queueURL, err)
+			if err := g.addQueueAttributeResources(svc, &resources, queueURL, queueName); err != nil {
+				if sqsQueueMissing(err) {
+					resources = resources[:start]
+					continue
+				}
+				return fmt.Errorf("SQS queue %q: %w", queueURL, err)
+			}
 		}
 	}
-
+	g.Resources = resources
 	return nil
 }
 
@@ -116,7 +120,7 @@ func newSqsQueueAttributeResource(queueURL, queueName, value string, resource sq
 	)
 }
 
-func (g *SqsGenerator) addQueueAttributeResources(svc *sqs.Client, queueURL, queueName string) error {
+func (g *SqsGenerator) addQueueAttributeResources(svc *sqsSDKReader, resources *[]terraformutils.Resource, queueURL, queueName string) error {
 	output, err := svc.GetQueueAttributes(context.TODO(), &sqs.GetQueueAttributesInput{
 		AttributeNames: []sqstypes.QueueAttributeName{
 			sqstypes.QueueAttributeNamePolicy,
@@ -141,7 +145,7 @@ func (g *SqsGenerator) addQueueAttributeResources(svc *sqs.Client, queueURL, que
 		if !g.shouldAppendQueueAttributeResource(resource, queueAttributeResource) {
 			continue
 		}
-		g.Resources = append(g.Resources, queueAttributeResource)
+		*resources = append(*resources, queueAttributeResource)
 	}
 
 	return nil
