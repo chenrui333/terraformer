@@ -23,18 +23,14 @@ func (f discoveryHTTPClient) Do(req *http.Request) (*http.Response, error) {
 	return f(req)
 }
 
-// Exercise the service and facade with SDK retries disabled. Do not run in parallel:
-// AWSService caches its configuration across generators.
-func useDiscoveryClient(t *testing.T, client discoveryHTTPClient) {
-	t.Helper()
-	previous := configCache
-	t.Cleanup(func() { configCache = previous })
-	configCache = &aws.Config{
+func discoveryService(client discoveryHTTPClient) AWSService {
+	cfg := aws.Config{
 		Region:           "us-east-1",
 		Credentials:      aws.AnonymousCredentials{},
 		HTTPClient:       client,
 		RetryMaxAttempts: 1,
 	}
+	return AWSService{loadConfig: func() (aws.Config, error) { return cfg, nil }}
 }
 
 func discoveryXML(status int, body string) (*http.Response, error) {
