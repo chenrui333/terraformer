@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -439,15 +440,112 @@ func TestRecoverInterruptedBucketPublication(t *testing.T) {
 	}
 }
 
-func TestBucketRecoveryPinsObservedGeneration(t *testing.T) {
-	for _, complete := range []bool{false, true} {
-		t.Run(fmt.Sprintf("completePending=%v", complete), func(t *testing.T) {
-			testBucketGenerationPin(t, complete)
+func TestBucketRecoveryLosesReservationDuringInspection(t *testing.T) {
+	for _, name := range []string{lockFile, intentFile, pendingFile} {
+		t.Run(name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && name == lockFile {
+				t.Skip("cannot rename an open lock on Windows")
+			}
+			dir := t.TempDir()
+			bucket := &BucketState{Name: "example"}
+			path := filepath.Join(dir, name)
+			var mu sync.Mutex
+			var marker, state string
+			var replaced bool
+			var deletes int
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				switch r.Method {
+				case http.MethodPost:
+					marker, state = readBucketUpload(t, r)
+					if name == pendingFile {
+						fmt.Fprint(w, "lost upload acknowledgement")
+						return
+					}
+					fmt.Fprint(w, `{"generation":"23"}`)
+				case http.MethodGet:
+					if r.Header.Get("x-goog-if-generation-match") == "" {
+						fmt.Fprintf(w, `{"generation":"23","metageneration":"1","metadata":{%q:%q}}`, publicationKey, marker)
+						return
+					}
+					// Replace a reservation between local preflight and remote
+					// undo, preserving even the original record's contents.
+					if !replaced {
+						data, err := os.ReadFile(path)
+						if err == nil {
+							err = os.Rename(path, path+".held")
+						}
+						if err == nil {
+							err = os.WriteFile(path, data, 0o600)
+						}
+						if err != nil {
+							t.Error(err)
+						}
+						replaced = true
+					}
+					w.Header().Set("X-Goog-Generation", "23")
+					fmt.Fprint(w, state)
+				case http.MethodDelete:
+					deletes++
+					if r.URL.Query().Get("ifGenerationMatch") != "23" || r.URL.Query().Get("ifMetagenerationMatch") != "1" {
+						t.Error("unconditional remote undo")
+					}
+					w.WriteHeader(http.StatusNoContent)
+				default:
+					t.Errorf("unexpected method %s", r.Method)
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			defer server.Close()
+			t.Setenv("STORAGE_EMULATOR_HOST", server.URL)
+			txs, stop := interruptPublication(t, bucket, testGeneration(dir, "after"))
+			err := txs[0].Remote.upload(t.Context(), txs[0])
+			if (err != nil) != (name == pendingFile) {
+				t.Fatalf("unexpected upload result: %v", err)
+			}
+			stop()
+			if name == pendingFile {
+				if err := os.WriteFile(path, []byte(`{"batch":`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			live := captureFiles(t, dir, "after.tf", manifestName, intentFile, name)
+			if err := Recover(t.Context(), []string{dir}, bucket); err == nil {
+				t.Error("recovery succeeded after losing its reservation")
+			}
+			mu.Lock()
+			premature := deletes
+			mu.Unlock()
+			if premature != 0 {
+				t.Fatalf("deleted remote state after replacement of %s", name)
+			}
+			live()
+			if err := os.Rename(path+".held", path); err != nil {
+				t.Fatal(err)
+			}
+			if err := Recover(t.Context(), []string{dir}, bucket); err != nil {
+				t.Fatal(err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if deletes != 1 {
+				t.Fatalf("got %d deletes, want one after reservation restored", deletes)
+			}
+			assertAbsent(t, dir, journal, manifestName, "after.tf")
 		})
 	}
 }
 
-func testBucketGenerationPin(t *testing.T, complete bool) {
+func TestBucketRecoveryPinsObservedGeneration(t *testing.T) {
+	for _, progress := range []string{"header", "matching", "matching partial", "conflicting", "conflicting partial"} {
+		t.Run(progress, func(t *testing.T) {
+			testBucketGenerationPin(t, progress)
+		})
+	}
+}
+
+func testBucketGenerationPin(t *testing.T, progress string) {
 	dir := t.TempDir()
 	bucket := &BucketState{Name: "example"}
 	key := dir + "/default.tfstate" // Original spelling from a pre-normalization journal.
@@ -500,16 +598,22 @@ func testBucketGenerationPin(t *testing.T, complete bool) {
 	}
 	pending := []byte(`{"batch":`)
 	wantDeletes := 1
-	if complete {
-		// The previous process learned the generation, synced the record
-		// and died just before renaming it over the old intent.
-		tx.Remote.Written = 31
+	if progress != "header" {
+		// The previous process learned the generation but died before
+		// installing the updated intent, possibly mid-write.
+		tx.Remote.Written = 37
+		if strings.HasPrefix(progress, "conflicting") {
+			tx.Remote.Written = 31
+			wantDeletes = 0
+		}
 		var err error
 		pending, err = json.Marshal(tx.intent)
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantDeletes = 0
+		if strings.HasSuffix(progress, "partial") {
+			pending = pending[:len(pending)-2] // Generation digits, no closing braces.
+		}
 	}
 	if err := os.WriteFile(filepath.Join(dir, pendingFile), pending, 0o600); err != nil {
 		t.Fatal(err)
@@ -531,11 +635,12 @@ func testBucketGenerationPin(t *testing.T, complete bool) {
 }
 
 func TestBucketRecoveryReconcilesUndo(t *testing.T) {
-	for _, tc := range []string{"delete retried", "restore retried", "restore malformed", "restore not applied", "restore corrupted"} {
+	for _, tc := range []string{"delete retried", "restore retried", "restore malformed", "restore not applied", "restore corrupted", "delete inaccessible", "restore inaccessible"} {
 		t.Run(tc, func(t *testing.T) {
 			dir := t.TempDir()
 			bucket := &BucketState{Name: "example"}
-			created := tc == "delete retried"
+			created := strings.HasPrefix(tc, "delete")
+			denyInspection := strings.HasSuffix(tc, "inaccessible")
 			var mu sync.Mutex
 			var generation, attempts int
 			var marker, state string
@@ -545,6 +650,10 @@ func TestBucketRecoveryReconcilesUndo(t *testing.T) {
 				match := r.URL.Query().Get("ifGenerationMatch")
 				switch r.Method {
 				case http.MethodGet:
+					if denyInspection && attempts != 0 {
+						http.Error(w, "cannot inspect undo", http.StatusForbidden)
+						return
+					}
 					if generation == 0 {
 						http.NotFound(w, r)
 						return
@@ -594,6 +703,10 @@ func TestBucketRecoveryReconcilesUndo(t *testing.T) {
 						t.Errorf("wrong delete precondition %q", match)
 					}
 					generation = 0
+					if denyInspection {
+						http.NotFound(w, r) // A replay after the delete committed.
+						return
+					}
 					http.Error(w, "response lost", http.StatusServiceUnavailable)
 				default:
 					t.Errorf("unexpected method %s", r.Method)
@@ -611,9 +724,23 @@ func TestBucketRecoveryReconcilesUndo(t *testing.T) {
 				t.Fatal(err)
 			}
 			closeWriter()
+			live := captureFiles(t, dir, "after.tf", manifestName, intentFile)
 			err := Recover(t.Context(), []string{dir}, bucket)
+			if strings.HasSuffix(tc, "inaccessible") {
+				if err == nil || !strings.Contains(err.Error(), "403") {
+					t.Fatalf("expected denied inspection after ambiguous undo: %v", err)
+				}
+				live()
+				mu.Lock()
+				denyInspection = false
+				mu.Unlock()
+				err = Recover(t.Context(), []string{dir}, bucket)
+			}
 			mu.Lock()
 			defer mu.Unlock()
+			if strings.HasSuffix(tc, "inaccessible") && attempts != 1 {
+				t.Fatalf("recovery attempted undo %d times after a lost response", attempts)
+			}
 			if strings.HasSuffix(tc, "retried") && attempts != 2 {
 				t.Fatalf("expected conditional retry, got %d undo requests", attempts)
 			}

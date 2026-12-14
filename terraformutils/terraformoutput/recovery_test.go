@@ -16,6 +16,17 @@ import (
 // Closing the handles simulates loss of the writer and all in-memory state.
 func interruptPublication(t *testing.T, bucket *BucketState, generations ...Generation) ([]*transaction, func()) {
 	t.Helper()
+	transactions, closeWriter := preparePublication(t, bucket, generations...)
+	for _, tx := range transactions {
+		if err := tx.commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return transactions, closeWriter
+}
+
+func preparePublication(t *testing.T, bucket *BucketState, generations ...Generation) ([]*transaction, func()) {
+	t.Helper()
 	var transactions []*transaction
 	var client io.Closer
 	closed := false
@@ -57,11 +68,6 @@ func interruptPublication(t *testing.T, bucket *BucketState, generations ...Gene
 	}
 	for _, tx := range transactions {
 		if err := tx.prepareJournal(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, tx := range transactions {
-		if err := tx.commit(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 	}

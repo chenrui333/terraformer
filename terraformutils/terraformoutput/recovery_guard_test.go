@@ -5,8 +5,99 @@ package terraformoutput
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
+
+func TestRecoverRefusesUnpublishedReplacement(t *testing.T) {
+	dir := t.TempDir()
+	if err := Publish(t.Context(), []Generation{testGeneration(dir, "before")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	before := captureFiles(t, dir, "before.tf", manifestName, stateName)
+	txs, stop := preparePublication(t, nil, testGeneration(dir, "after"))
+
+	// A competing writer installs the same bytes after backup. The commit
+	// links after.tf but stops before moving its staged state into place.
+	state := filepath.Join(dir, stateName)
+	data, err := os.ReadFile(filepath.Join(dir, staged, stateName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(state, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := txs[0].commit(t.Context()); err == nil || !strings.Contains(err.Error(), "modified file "+stateName) {
+		t.Fatalf("expected commit to stop at competing state: %v", err)
+	}
+	stop() // No in-process rollback.
+	live := captureFiles(t, dir, stateName, "after.tf", manifestName, staged+stateName, backup+stateName, intentFile)
+	if err := Recover(t.Context(), []string{dir}, nil); err == nil {
+		t.Fatal("overwrote a competing writer before the publication rename")
+	}
+	live()
+	// The operator restores the original state; undo only what remains.
+	if err := os.Rename(filepath.Join(dir, backup, stateName), state); err != nil {
+		t.Fatal(err)
+	}
+	if err := Recover(t.Context(), []string{dir}, nil); err != nil {
+		t.Fatal(err)
+	}
+	before()
+	assertAbsent(t, dir, "after.tf", journal)
+}
+
+func TestRecoverRejectsExposedJournal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no POSIX permissions")
+	}
+	for _, name := range []string{journal, intentFile, pendingFile, backup + stateName, committedFile} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := Publish(t.Context(), []Generation{testGeneration(dir, "before")}, nil); err != nil {
+				t.Fatal(err)
+			}
+			before := captureFiles(t, dir, stateName, "before.tf", manifestName)
+			txs, stop := interruptPublication(t, nil, testGeneration(dir, "after"))
+			if name == committedFile {
+				if err := txs[0].decide(committedFile); err != nil {
+					t.Fatal(err)
+				}
+				defer captureFiles(t, dir, stateName, "after.tf", manifestName)()
+			}
+			stop()
+			path := filepath.Join(dir, name)
+			if name == pendingFile {
+				if err := os.WriteFile(path, []byte(`{"batch":`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(path, info.Mode().Perm()|0o044); err != nil {
+				t.Fatal(err)
+			}
+			live := captureFiles(t, dir, stateName, "after.tf", manifestName, intentFile, backup+stateName)
+			if err := Recover(t.Context(), []string{dir}, nil); err == nil || !strings.Contains(err.Error(), "permissions") {
+				t.Fatalf("expected unsafe permissions, got %v", err)
+			}
+			live()
+			if err := os.Chmod(path, info.Mode().Perm()); err != nil {
+				t.Fatal(err)
+			}
+			if err := Recover(t.Context(), []string{dir}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if name != committedFile {
+				before()
+			}
+			assertAbsent(t, dir, journal, committedFile, rolledBackFile)
+		})
+	}
+}
 
 func TestRecoverInterruptedMemberCleanup(t *testing.T) {
 	a, b := t.TempDir(), t.TempDir()
