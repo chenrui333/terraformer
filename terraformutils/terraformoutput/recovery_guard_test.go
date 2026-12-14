@@ -20,12 +20,12 @@ func TestRecoverRefusesUnpublishedReplacement(t *testing.T) {
 
 	// A competing writer installs the same bytes after backup. The commit
 	// links after.tf but stops before moving its staged state into place.
-	state := filepath.Join(dir, stateName)
-	data, err := os.ReadFile(filepath.Join(dir, staged, stateName))
+	root := txs[0].root
+	data, err := root.ReadFile(staged + stateName)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(state, data, 0o600); err != nil {
+	if err := root.WriteFile(stateName, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := txs[0].commit(t.Context()); err == nil || !strings.Contains(err.Error(), "modified file "+stateName) {
@@ -38,7 +38,7 @@ func TestRecoverRefusesUnpublishedReplacement(t *testing.T) {
 	}
 	live()
 	// The operator restores the original state; undo only what remains.
-	if err := os.Rename(filepath.Join(dir, backup, stateName), state); err != nil {
+	if err := os.Rename(filepath.Join(dir, backup, stateName), filepath.Join(dir, stateName)); err != nil {
 		t.Fatal(err)
 	}
 	if err := Recover(t.Context(), []string{dir}, nil); err != nil {

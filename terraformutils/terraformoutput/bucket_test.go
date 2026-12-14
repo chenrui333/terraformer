@@ -448,7 +448,11 @@ func TestBucketRecoveryLosesReservationDuringInspection(t *testing.T) {
 			}
 			dir := t.TempDir()
 			bucket := &BucketState{Name: "example"}
-			path := filepath.Join(dir, name)
+			root, err := os.OpenRoot(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer root.Close()
 			var mu sync.Mutex
 			var marker, state string
 			var replaced bool
@@ -472,12 +476,12 @@ func TestBucketRecoveryLosesReservationDuringInspection(t *testing.T) {
 					// Replace a reservation between local preflight and remote
 					// undo, preserving even the original record's contents.
 					if !replaced {
-						data, err := os.ReadFile(path)
+						data, err := root.ReadFile(name)
 						if err == nil {
-							err = os.Rename(path, path+".held")
+							err = root.Rename(name, name+".held")
 						}
 						if err == nil {
-							err = os.WriteFile(path, data, 0o600)
+							err = root.WriteFile(name, data, 0o600)
 						}
 						if err != nil {
 							t.Error(err)
@@ -500,13 +504,13 @@ func TestBucketRecoveryLosesReservationDuringInspection(t *testing.T) {
 			defer server.Close()
 			t.Setenv("STORAGE_EMULATOR_HOST", server.URL)
 			txs, stop := interruptPublication(t, bucket, testGeneration(dir, "after"))
-			err := txs[0].Remote.upload(t.Context(), txs[0])
+			err = txs[0].Remote.upload(t.Context(), txs[0])
 			if (err != nil) != (name == pendingFile) {
 				t.Fatalf("unexpected upload result: %v", err)
 			}
 			stop()
 			if name == pendingFile {
-				if err := os.WriteFile(path, []byte(`{"batch":`), 0o600); err != nil {
+				if err := root.WriteFile(name, []byte(`{"batch":`), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -521,7 +525,7 @@ func TestBucketRecoveryLosesReservationDuringInspection(t *testing.T) {
 				t.Fatalf("deleted remote state after replacement of %s", name)
 			}
 			live()
-			if err := os.Rename(path+".held", path); err != nil {
+			if err := root.Rename(name+".held", name); err != nil {
 				t.Fatal(err)
 			}
 			if err := Recover(t.Context(), []string{dir}, bucket); err != nil {
