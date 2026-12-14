@@ -294,6 +294,15 @@ func (tx *transaction) findChanges() error {
 		if live != tx.Next.Files[name] {
 			return fmt.Errorf("refusing to replace modified file %s", name)
 		}
+		if live != "" {
+			// A replacement consumes its staged source by rename. If it
+			// still exists, matching bytes came from a different writer.
+			if _, err := tx.root.Lstat(staged + name); err == nil {
+				return fmt.Errorf("refusing to undo unpublished replacement of %s", name)
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		}
 		if err := tx.verify(backup+name, old); err != nil {
 			return err
 		}

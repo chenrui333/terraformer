@@ -216,8 +216,14 @@ func (tx *transaction) guard() error {
 	}
 	if tx.record != nil {
 		current, err := tx.root.Lstat(tx.phase)
-		if err != nil || !os.SameFile(current, tx.record) {
+		if err != nil || !os.SameFile(current, tx.record) || !privateOutputMode(current.Mode()) {
 			return errors.New("publication record changed")
+		}
+	}
+	if tx.pending != nil {
+		current, err := tx.root.Lstat(pendingFile)
+		if err != nil || !os.SameFile(current, tx.pending) || !privateOutputMode(current.Mode()) {
+			return errors.New("pending publication record changed")
 		}
 	}
 	return nil
@@ -230,6 +236,9 @@ func (tx *transaction) pinDir(name string) error {
 	}
 	if previous := tx.dirs[name]; !info.IsDir() || (previous != nil && !os.SameFile(previous, info)) {
 		return fmt.Errorf("unsafe or replaced publication directory %s", name)
+	}
+	if name == journal && runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		return errors.New("unsafe publication journal permissions")
 	}
 	tx.dirs[name] = info
 	return nil
@@ -262,7 +271,9 @@ func (tx *transaction) openRegular(name string) (*os.File, error) {
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("not a regular output file: %s", name)
 	}
-	if (strings.HasPrefix(name, staged) || strings.HasPrefix(name, backup)) && !privateOutputMode(info.Mode()) {
+	// Only live outputs may need their permissions repaired by a republish.
+	private := strings.HasPrefix(name, journal+"/") || name == committedFile || name == rolledBackFile
+	if private && !privateOutputMode(info.Mode()) {
 		return nil, fmt.Errorf("unsafe publication file permissions: %s", name)
 	}
 	f, err := tx.root.Open(name)
@@ -385,6 +396,13 @@ func (tx *transaction) save() error {
 	}
 	err = json.NewEncoder(f).Encode(tx.intent)
 	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	return tx.installPending()
+}
+
+func (tx *transaction) installPending() error {
+	if err := tx.guard(); err != nil {
 		return err
 	}
 	if tx.record == nil {

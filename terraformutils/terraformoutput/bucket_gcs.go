@@ -4,6 +4,7 @@
 package terraformoutput
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -293,26 +294,46 @@ func (remote *remoteState) pinGeneration(tx *transaction, generation int64) erro
 	// A crash in save may leave a partial temporary file, or a complete one
 	// carrying a generation that never reached intent.json. The latter may
 	// veto an undo, but never authorizes one.
-	f, err := tx.openRegular(pendingFile)
-	if err == nil {
-		var pending intent
-		decodeErr := json.NewDecoder(f).Decode(&pending)
-		if err := f.Close(); err != nil {
+	if tx.pending != nil {
+		if err := tx.guard(); err != nil {
 			return err
 		}
-		if decodeErr == nil {
-			if pending.ID != tx.ID || pending.Path != tx.Path || pending.Remote == nil ||
-				pending.Remote.Attempt != remote.Attempt || pending.Remote.Written != generation {
-				return errors.New("conflicting pending GCS publication record")
-			}
-		} else if !errors.Is(decodeErr, io.ErrUnexpectedEOF) && !errors.Is(decodeErr, io.EOF) {
-			return decodeErr
-		}
-		if err := tx.root.Remove(pendingFile); err != nil {
+		// Open for sync as well as reading: the previous writer could
+		// have stopped after the final byte but before flushing the file.
+		f, err := tx.root.OpenFile(pendingFile, os.O_RDWR, 0)
+		if err != nil {
 			return err
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+		if info, err := f.Stat(); err != nil || !os.SameFile(info, tx.pending) {
+			return errors.Join(errors.New("pending publication record changed"), err, f.Close())
+		}
+		pending, err := io.ReadAll(f)
+		if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
+			return err
+		}
+		// A truncated record can already contain contradictory generation
+		// digits. Compare to the exact progress update we would write.
+		candidate := tx.intent
+		progress := *remote
+		progress.Written = generation
+		candidate.Remote = &progress
+		encoded, err := json.Marshal(candidate)
+		if err != nil {
+			return err
+		}
+		if bytes.Equal(encoded, bytes.TrimSuffix(pending, []byte("\n"))) {
+			// Install the complete pin atomically. Never unlink the only
+			// evidence of this generation before its replacement is durable.
+			remote.Written, remote.rejected = generation, false
+			return tx.installPending()
+		}
+		if !bytes.HasPrefix(encoded, pending) {
+			return errors.New("conflicting pending GCS publication record")
+		}
+		if err := tx.removeRecord(pendingFile, tx.pending); err != nil {
+			return err
+		}
+		tx.pending = nil
 	}
 	remote.Written, remote.rejected = generation, false
 	return tx.save()
@@ -330,6 +351,11 @@ func (remote *remoteState) rollback(ctx context.Context, tx *transaction) error 
 		if err := remote.inspect(ctx, tx); err != nil || remote.Attempt == "" {
 			return err
 		}
+	}
+	// Inspection can block on GCS. A generation match does not authorize
+	// undo if the local lock or journal was replaced in the meantime.
+	if err := tx.guard(); err != nil {
+		return err
 	}
 	cond := storage.Conditions{GenerationMatch: remote.Written, MetagenerationMatch: 1}
 	var err error
