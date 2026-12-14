@@ -52,12 +52,11 @@ func (g *RoleGenerator) InitResources() error {
 	auth := g.Args["auth"].(context.Context)
 	api := datadogV2.NewRolesApi(datadogClient)
 
-	pageSize := int64(100)
-	pageNumber := int64(0)
-	remaining := int64(1)
-
+	const pageSize int64 = 100
 	var roles []datadogV2.Role
-	for remaining > int64(0) {
+	var total int64
+	seen := make(map[string]bool)
+	for pageNumber := int64(0); ; pageNumber++ {
 		resp, httpResp, err := api.ListRoles(auth, *datadogV2.NewListRolesOptionalParameters().
 			WithPageSize(pageSize).
 			WithPageNumber(pageNumber))
@@ -67,10 +66,31 @@ func (g *RoleGenerator) InitResources() error {
 		if err != nil {
 			return err
 		}
-		roles = append(roles, resp.GetData()...)
-
-		remaining = resp.Meta.Page.GetTotalCount() - pageSize*(pageNumber+1)
-		pageNumber++
+		if !resp.HasData() || resp.Meta == nil || resp.Meta.Page == nil || !resp.Meta.Page.HasTotalCount() {
+			return fmt.Errorf("incomplete Datadog role response on page %d", pageNumber)
+		}
+		count := resp.Meta.Page.GetTotalCount()
+		if pageNumber == 0 {
+			total = count
+		}
+		if count != total || int64(len(roles)+len(resp.Data)) > total {
+			return fmt.Errorf("inconsistent Datadog role count on page %d", pageNumber)
+		}
+		for i := range resp.Data {
+			id := resp.Data[i].GetId()
+			if id == "" || seen[id] {
+				return fmt.Errorf("missing or duplicate Datadog role ID on page %d", pageNumber)
+			}
+			seen[id] = true
+		}
+		roles = append(roles, resp.Data...)
+		// A short nonempty page is not proof that the inventory is complete.
+		if int64(len(roles)) == total {
+			break
+		}
+		if len(resp.Data) == 0 {
+			return fmt.Errorf("incomplete Datadog role inventory: received %d of %d", len(roles), total)
+		}
 	}
 
 	g.Resources = g.createResources(roles)

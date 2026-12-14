@@ -99,11 +99,9 @@ func (p *DatadogProvider) Init(args []string) error {
 	)
 	if apiURL != "" {
 		parsedAPIURL, parseErr := url.Parse(apiURL)
-		if parseErr != nil {
-			return fmt.Errorf(`invalid API Url : %w`, parseErr)
-		}
-		if parsedAPIURL.Host == "" || parsedAPIURL.Scheme == "" {
-			return fmt.Errorf(`missing protocol or host : %v`, apiURL)
+		if parseErr != nil || parsedAPIURL.Hostname() == "" || (parsedAPIURL.Scheme != "https" && parsedAPIURL.Scheme != "http") ||
+			parsedAPIURL.User != nil || parsedAPIURL.ForceQuery || parsedAPIURL.RawQuery != "" || parsedAPIURL.Fragment != "" {
+			return errors.New("Datadog API URL must be an HTTP(S) endpoint without credentials, query or fragment")
 		}
 		// If api url is passed, set and use the api name and protocol on ServerIndex{1}
 		auth = context.WithValue(auth, datadog.ContextServerIndex, 1)
