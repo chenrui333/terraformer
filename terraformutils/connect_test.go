@@ -167,6 +167,23 @@ func TestConnectServicesNestedListsAndOutputKeys(t *testing.T) {
 	}
 }
 
+func TestConnectServicesReorderedDiscovery(t *testing.T) {
+	a := prepare("a", "first", map[string]string{"name": "shared", "self_link": ""}, nil)
+	b := prepare("b", "second", map[string]string{"name": "shared"}, nil)
+	for _, parents := range [][]Resource{{a, b}, {b, a}} {
+		item := map[string]any{"ids": []string{"a", "", "b"}, "name": "shared"}
+		ConnectServices(map[string][]Resource{"parents": parents, "children": {{Item: item}}}, true,
+			map[string]map[string][]string{"children": {"parents": {"ids", "id", "name", "name"}}})
+		want := []string{
+			"${data.terraform_remote_state.parents.outputs.first_tfer--name-first_id}", "",
+			"${data.terraform_remote_state.parents.outputs.second_tfer--name-second_id}",
+		}
+		if item["name"] != "shared" || !reflect.DeepEqual(item["ids"], want) {
+			t.Errorf("ambiguous or empty target changed dependencies: %v", item)
+		}
+	}
+}
+
 func TestConnectServicesReplacementOrder(t *testing.T) {
 	const (
 		first  = "${data.terraform_remote_state.local.outputs.first_tfer--name-first_id}"
@@ -185,8 +202,9 @@ func TestConnectServicesReplacementOrder(t *testing.T) {
 	ConnectServices(map[string][]Resource{"group": rows}, false, map[string]map[string][]string{
 		"group": {"group": {"refs", "id", "ordered", "uid", "ordered", "id"}},
 	})
-	// The first duplicate wins, then the later target consumes its generated link.
-	want := map[string]interface{}{"refs": []string{last, last, "unmatched"}, "ordered": second}
+	// Only the uid pair is unambiguous for "duplicate"; the id pair still
+	// resolves the separate literal target without cascading replacements.
+	want := map[string]interface{}{"refs": []string{"duplicate", last, "unmatched"}, "ordered": second}
 	if !reflect.DeepEqual(rows[0].Item, want) {
 		t.Fatalf("got %v, want %v", rows[0].Item, want)
 	}
@@ -203,6 +221,19 @@ func TestConnectServicesCompetingServices(t *testing.T) {
 	})
 	if got := item["ref"]; got != "${data.terraform_remote_state.a.outputs.a_tfer--name-a_id}" {
 		t.Fatalf("competing services chose %v, want a", got)
+	}
+}
+
+func TestConnectServicesSkipsUnpublishedAndNullTargets(t *testing.T) {
+	item := map[string]any{"manifest_id": "object", "optional": nil}
+	ConnectServices(map[string][]Resource{
+		"children": {{Item: item}},
+		"parents":  {prepareNoAttrs("object", "kubernetes_manifest"), prepareNoAttrs("<nil>", "other")},
+	}, true, map[string]map[string][]string{
+		"children": {"parents": {"manifest_id", "id", "optional", "id"}},
+	})
+	if item["manifest_id"] != "object" || item["optional"] != nil {
+		t.Fatalf("unexpected reference to missing output or null field: %v", item)
 	}
 }
 

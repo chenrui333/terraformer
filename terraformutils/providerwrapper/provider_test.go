@@ -251,6 +251,80 @@ func TestRefreshVerboseDiagnostics(t *testing.T) {
 	}
 }
 
+func TestReadOnlyAttributePaths(t *testing.T) {
+	fields := map[string]*configschema.Attribute{
+		"status": {Type: cty.String, Computed: true},
+		"name":   {Type: cty.String, Required: true},
+	}
+	block := &configschema.Block{
+		Attributes: map[string]*configschema.Attribute{
+			"history": {Type: cty.List(cty.String), Computed: true},
+			"items": {Optional: true, NestedType: &configschema.Object{
+				Nesting: configschema.NestingMap, Attributes: map[string]*configschema.Attribute{
+					"status": fields["status"],
+					"config": {Optional: true, Type: cty.Map(cty.String)},
+				},
+			}},
+			"rules": {Optional: true, NestedType: &configschema.Object{
+				Nesting: configschema.NestingSet, Attributes: map[string]*configschema.Attribute{
+					"details": {Required: true, NestedType: &configschema.Object{Nesting: configschema.NestingSingle, Attributes: fields}},
+				},
+			}},
+		},
+		BlockTypes: map[string]*configschema.NestedBlock{
+			"owner": {Nesting: configschema.NestingSingle, Block: configschema.Block{Attributes: fields}},
+			"logs": {Nesting: configschema.NestingList, Block: configschema.Block{Attributes: map[string]*configschema.Attribute{
+				"status": fields["status"],
+			}}},
+			"outer": {Nesting: configschema.NestingList, Block: configschema.Block{
+				BlockTypes: map[string]*configschema.NestedBlock{
+					"child": {Nesting: configschema.NestingSet, Block: configschema.Block{Attributes: fields}},
+					"other": {Nesting: configschema.NestingList, Block: configschema.Block{
+						Attributes: map[string]*configschema.Attribute{"status": {Type: cty.String, Optional: true, Computed: true}},
+					}},
+				},
+			}},
+		},
+	}
+	p := ProviderWrapper{schema: &providerproto.GetProviderSchemaResponse{
+		ResourceTypes: map[string]configschema.Schema{"example": {Block: block}},
+	}}
+	keys, err := p.GetReadOnlyAttributes(map[string]struct{}{"example": {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"history", "rules.4.details.status", "owner.status", "logs", "outer.0.child.42.status"} {
+		if !isAttributeIgnored(path, keys["example"]) {
+			t.Errorf("computed path %s escaped filtering", path)
+		}
+	}
+	for _, path := range []string{"logs_enabled", "rules.4.details.name", "owner.name", "outer.0.other.1.status", "items.foo.config.status", "items.foo.bar.config.status"} {
+		if isAttributeIgnored(path, keys["example"]) {
+			t.Errorf("writable path %s was filtered", path)
+		}
+	}
+}
+
+func TestReadOnlyMapBlockInsideSet(t *testing.T) {
+	block := &configschema.Block{BlockTypes: map[string]*configschema.NestedBlock{
+		"groups": {Nesting: configschema.NestingSet, Block: configschema.Block{BlockTypes: map[string]*configschema.NestedBlock{
+			"members": {Nesting: configschema.NestingMap, Block: configschema.Block{
+				Attributes: map[string]*configschema.Attribute{
+					"status": {Computed: true, Type: cty.String},
+					"config": {Optional: true, Computed: true, Type: cty.Map(cty.String)},
+				},
+			}},
+		}}},
+	}}
+	member := map[string]any{"status": "computed", "config": map[string]any{"status": "keep"}}
+	group := map[string]any{"members": map[string]any{"a.b": member}}
+	ReadOnlyMapFilter(block).Apply(map[string]any{"groups": []any{group}})
+	config, _ := member["config"].(map[string]any)
+	if _, ok := member["status"]; ok || config["status"] != "keep" {
+		t.Fatalf("incorrect map block filtering: %v", member)
+	}
+}
+
 func TestIgnoredAttributes(t *testing.T) {
 	attributes := map[string]*configschema.Attribute{
 		"computed_attribute": {
@@ -275,8 +349,8 @@ func TestIgnoredAttributes(t *testing.T) {
 				},
 				Nesting: configschema.NestingSet,
 			},
-		}, []string{"nesting_set.attribute_one.computed_attribute"},
-			[]string{"nesting_set.attribute_one.required_attribute"}},
+		}, []string{"attribute_one.42.computed_attribute"},
+			[]string{"attribute_one.42.required_attribute"}},
 		"nesting_list": {map[string]*configschema.NestedBlock{
 			"attribute_one": {
 				Block: configschema.Block{
@@ -292,14 +366,13 @@ func TestIgnoredAttributes(t *testing.T) {
 				},
 				Nesting: configschema.NestingList,
 			},
-		}, []string{"nesting_list.0.attribute_one.0.attribute_two_nested.computed_attribute"},
-			[]string{"nesting_list.0.attribute_one.0.attribute_two_nested.required_attribute"}},
+		}, []string{"attribute_one.0.attribute_two_nested.1.computed_attribute"},
+			[]string{"attribute_one.0.attribute_two_nested.1.required_attribute"}},
 	}
 
 	for key, tc := range testCases {
 		t.Run(key, func(t *testing.T) {
-			provider := ProviderWrapper{}
-			readOnlyAttributes := provider.readObjBlocks(tc.block, []string{}, key)
+			readOnlyAttributes := readOnlyPaths(nil, "", nil, tc.block)
 			for _, attr := range tc.ignoredAttributes {
 				if ignored := isAttributeIgnored(attr, readOnlyAttributes); !ignored {
 					t.Errorf("attribute \"%s\" was not ignored. Pattern list: %s", attr, readOnlyAttributes)

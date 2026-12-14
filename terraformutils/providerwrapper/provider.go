@@ -10,6 +10,8 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"regexp"
+	"slices"
 	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
@@ -98,60 +100,123 @@ func (p *ProviderWrapper) GetReadOnlyAttributes(resourceTypes map[string]struct{
 		if obj.Block == nil {
 			return nil, fmt.Errorf("missing schema for %s", name)
 		}
-		keys := []string{"^id$"}
-		for k, v := range obj.Block.Attributes {
-			if v.Optional || v.Required {
-				continue
-			}
-			if v.Type.IsListType() || v.Type.IsSetType() {
-				keys = append(keys, "^"+k+"\\.(.*)")
-			} else {
-				keys = append(keys, "^"+k+"$")
-			}
-		}
-		readOnlyAttributes[name] = p.readObjBlocks(obj.Block.BlockTypes, keys, "-1")
+		keys := readOnlyPaths([]string{"^id$"}, "", obj.Block.Attributes, obj.Block.BlockTypes)
+		slices.Sort(keys)
+		readOnlyAttributes[name] = slices.Compact(keys)
 	}
 	return readOnlyAttributes, nil
 }
 
-func (p *ProviderWrapper) readObjBlocks(block map[string]*configschema.NestedBlock, readOnlyAttributes []string, parent string) []string {
-	for k, v := range block {
-		if len(v.BlockTypes) > 0 {
-			if parent == "-1" {
-				readOnlyAttributes = p.readObjBlocks(v.BlockTypes, readOnlyAttributes, k)
-			} else {
-				readOnlyAttributes = p.readObjBlocks(v.BlockTypes, readOnlyAttributes, parent+"\\.[0-9]+\\."+k)
-			}
-		}
-		fieldCount := 0
-		for key, l := range v.Attributes {
-			if !l.Optional && !l.Required {
-				fieldCount++
-				switch v.Nesting {
-				case configschema.NestingList:
-					if parent == "-1" {
-						readOnlyAttributes = append(readOnlyAttributes, "^"+k+"\\.[0-9]+\\."+key+"($|\\.[0-9]+|\\.#)")
-					} else {
-						readOnlyAttributes = append(readOnlyAttributes, "^"+parent+"\\.(.*)\\."+key+"$")
-					}
-				case configschema.NestingSet:
-					if parent == "-1" {
-						readOnlyAttributes = append(readOnlyAttributes, "^"+k+"\\.[0-9]+\\."+key+"$")
-					} else {
-						readOnlyAttributes = append(readOnlyAttributes, "^"+parent+"\\.(.*)\\."+key+"($|\\.(.*))")
-					}
-				case configschema.NestingMap:
-					readOnlyAttributes = append(readOnlyAttributes, parent+"\\."+key)
-				default:
-					readOnlyAttributes = append(readOnlyAttributes, parent+"\\."+key+"$")
-				}
-			}
-		}
-		if fieldCount == len(v.Attributes) && fieldCount > 0 && len(v.BlockTypes) == 0 {
-			readOnlyAttributes = append(readOnlyAttributes, "^"+k)
+// Only emit paths with unambiguous separators. Map keys may contain dots,
+// so their descendants are filtered structurally by ReadOnlyMapFilter.
+func readOnlyPaths(keys []string, prefix string, attrs map[string]*configschema.Attribute, blocks map[string]*configschema.NestedBlock) []string {
+	for name, attr := range attrs {
+		path := prefix + regexp.QuoteMeta(name)
+		if !attr.Optional && !attr.Required {
+			keys = append(keys, "^"+path+"$")
+		} else if nested := attr.NestedType; nested != nil && nested.Nesting != configschema.NestingMap {
+			keys = readOnlyPaths(keys, elementPrefix(path, nested.Nesting), nested.Attributes, nil)
 		}
 	}
-	return readOnlyAttributes
+	for name, block := range blocks {
+		path := prefix + regexp.QuoteMeta(name)
+		if readOnlyBlock(block) {
+			keys = append(keys, "^"+path+"$")
+			continue
+		}
+		if block.Nesting != configschema.NestingMap {
+			keys = readOnlyPaths(keys, elementPrefix(path, block.Nesting), block.Attributes, block.BlockTypes)
+		}
+	}
+	return keys
+}
+
+func readOnlyBlock(block *configschema.NestedBlock) bool {
+	if len(block.BlockTypes) != 0 || len(block.Attributes) == 0 {
+		return false
+	}
+	for _, attr := range block.Attributes {
+		if attr.Optional || attr.Required {
+			return false
+		}
+	}
+	return true
+}
+
+func elementPrefix(path string, nesting configschema.NestingMode) string {
+	switch nesting {
+	case configschema.NestingList, configschema.NestingSet:
+		return path + `\.[0-9]+\.`
+	default:
+		return path + `\.`
+	}
+}
+
+// MapFieldFilter follows only branches containing computed fields under maps.
+// A leaf removes the field from the decoded configuration, never the state.
+type MapFieldFilter []mapField
+
+type mapField struct {
+	name     string
+	nesting  configschema.NestingMode
+	children MapFieldFilter
+}
+
+// ReadOnlyMapFilter compiles once per resource type. Unlike a flat path,
+// the decoded object distinguishes a dotted map key from nested fields.
+func ReadOnlyMapFilter(block *configschema.Block) MapFieldFilter {
+	return mapFieldFilter(block.Attributes, block.BlockTypes, false)
+}
+
+func mapFieldFilter(attrs map[string]*configschema.Attribute, blocks map[string]*configschema.NestedBlock, insideMap bool) MapFieldFilter {
+	var filter MapFieldFilter
+	for name, attr := range attrs {
+		if insideMap && !attr.Optional && !attr.Required {
+			filter = append(filter, mapField{name: name})
+		} else if obj := attr.NestedType; obj != nil {
+			nested := mapFieldFilter(obj.Attributes, nil, insideMap || obj.Nesting == configschema.NestingMap)
+			if len(nested) != 0 {
+				filter = append(filter, mapField{name, obj.Nesting, nested})
+			}
+		}
+	}
+	for name, block := range blocks {
+		if insideMap && readOnlyBlock(block) {
+			filter = append(filter, mapField{name: name})
+			continue
+		}
+		nested := mapFieldFilter(block.Attributes, block.BlockTypes, insideMap || block.Nesting == configschema.NestingMap)
+		if len(nested) != 0 {
+			filter = append(filter, mapField{name, block.Nesting, nested})
+		}
+	}
+	return filter
+}
+
+// Apply removes only exact schema fields, not similarly named user map keys.
+func (filter MapFieldFilter) Apply(value any) {
+	fields, _ := value.(map[string]any)
+	for _, field := range filter {
+		if len(field.children) == 0 {
+			delete(fields, field.name)
+			continue
+		}
+		child := fields[field.name]
+		switch field.nesting {
+		case configschema.NestingMap:
+			items, _ := child.(map[string]any)
+			for _, item := range items {
+				field.children.Apply(item)
+			}
+		case configschema.NestingList, configschema.NestingSet:
+			items, _ := child.([]any)
+			for _, item := range items {
+				field.children.Apply(item)
+			}
+		default:
+			field.children.Apply(child)
+		}
+	}
 }
 
 // ForRefresh shares the configured transport but never transfers plugin

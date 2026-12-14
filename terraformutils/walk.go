@@ -113,6 +113,8 @@ func overrideField(path []string, links map[string]string, value interface{}) (s
 	}
 
 	switch v := value.(type) {
+	case nil:
+		return "", false
 	case []interface{}:
 		for i, elem := range v {
 			s, ok := elem.(string)
