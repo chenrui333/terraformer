@@ -158,12 +158,6 @@ func (g *FirewallNetworkingGenerator) createBGPAggregateSuppressFilterResources(
 	)
 }
 
-// PAN-OS returns "(incorrect)" instead of the real auth secret, so broad import
-// would generate non-reconstructable Terraform for this resource.
-func (g *FirewallNetworkingGenerator) createBGPAuthProfileResources(virtualRouter string) []terraformutils.Resource {
-	return nil
-}
-
 func (g *FirewallNetworkingGenerator) createBGPConditionalAdvertisementResources(virtualRouter string) (resources []terraformutils.Resource) {
 	l, err := g.client.(*pango.Firewall).Network.BgpConditionalAdv.GetList(virtualRouter)
 	if err != nil {
@@ -525,7 +519,7 @@ func (g *FirewallNetworkingGenerator) createVirtualRouterResources() (resources 
 
 		resources = append(resources, g.createBGPResource(virtualRouter))
 		resources = append(resources, g.createBGPAggregateResources(virtualRouter)...)
-		resources = append(resources, g.createBGPAuthProfileResources(virtualRouter)...)
+		// PAN-OS masks BGP authentication secrets; leave profiles unmanaged.
 		resources = append(resources, g.createBGPConditionalAdvertisementResources(virtualRouter)...)
 		resources = append(resources, g.createBGPDampeningProfileResources(virtualRouter)...)
 		resources = append(resources, g.createBGPExportRuleGroupResources(virtualRouter)...)

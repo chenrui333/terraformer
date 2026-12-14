@@ -164,7 +164,7 @@ func TestCreateRepositoryWebhookResourcesReturnsListError(t *testing.T) {
 	g := RepositoriesGenerator{}
 	g.SetArgs(map[string]interface{}{"owner": "test-org"})
 
-	_, err := g.createRepositoryWebhookResources(ctx, client, &githubAPI.Repository{Name: githubAPI.String("test-repo")})
+	_, err := g.createRepositoryWebhookResources(ctx, client, &githubAPI.Repository{Name: new("test-repo")})
 	if err == nil {
 		t.Fatal("expected github repository webhook list error")
 	}
@@ -181,7 +181,7 @@ func TestCreateTeamsResourcesReturnsNestedListError(t *testing.T) {
 	g := TeamsGenerator{}
 	g.SetArgs(map[string]interface{}{"owner": "test-org"})
 
-	_, err := g.createTeamsResources(ctx, []*githubAPI.Team{{Slug: githubAPI.String("test-team")}}, client)
+	_, err := g.createTeamsResources(ctx, []*githubAPI.Team{{Slug: new("test-team")}}, client)
 	if err == nil {
 		t.Fatal("expected github team member list error")
 	}

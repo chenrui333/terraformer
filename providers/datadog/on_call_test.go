@@ -403,13 +403,13 @@ func TestOnCallUserNotificationRuleInitResourcesFiltersByID(t *testing.T) {
 func TestDatadogProviderOnCallConnections(t *testing.T) {
 	connections := DatadogProvider{}.GetResourceConnections()
 
-	assertDatadogConnection(t, connections, "on_call_schedule", "team", "teams", "id")
-	assertDatadogConnection(t, connections, "on_call_schedule", "user", "layer.users", "id")
-	assertDatadogConnection(t, connections, "on_call_team_routing_rules", "team", "id", "id")
-	assertDatadogConnection(t, connections, "on_call_team_routing_rules", "on_call_escalation_policy", "rule.escalation_policy", "id")
-	assertDatadogConnection(t, connections, "on_call_user_notification_channel", "user", "user_id", "id")
-	assertDatadogConnection(t, connections, "on_call_user_notification_rule", "on_call_user_notification_channel", "channel_id", "id")
-	assertDatadogConnection(t, connections, "on_call_user_notification_rule", "user", "user_id", "id")
+	assertDatadogConnection(t, connections, "on_call_schedule", "team", "teams")
+	assertDatadogConnection(t, connections, "on_call_schedule", "user", "layer.users")
+	assertDatadogConnection(t, connections, "on_call_team_routing_rules", "team", "id")
+	assertDatadogConnection(t, connections, "on_call_team_routing_rules", "on_call_escalation_policy", "rule.escalation_policy")
+	assertDatadogConnection(t, connections, "on_call_user_notification_channel", "user", "user_id")
+	assertDatadogConnection(t, connections, "on_call_user_notification_rule", "on_call_user_notification_channel", "channel_id")
+	assertDatadogConnection(t, connections, "on_call_user_notification_rule", "user", "user_id")
 	assertDatadogConnectionPairs(
 		t,
 		connections,
@@ -420,7 +420,7 @@ func TestDatadogProviderOnCallConnections(t *testing.T) {
 			"step.target.team", "id",
 		},
 	)
-	assertDatadogConnection(t, connections, "on_call_escalation_policy", "user", "step.target.user", "id")
+	assertDatadogConnection(t, connections, "on_call_escalation_policy", "user", "step.target.user")
 	assertDatadogConnectionPairs(
 		t,
 		connections,

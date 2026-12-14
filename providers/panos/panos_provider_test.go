@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/PaloAltoNetworks/pango"
+	"github.com/PaloAltoNetworks/pango/vsys"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -118,6 +119,18 @@ func TestPanosWildcardSelection(t *testing.T) {
 	}
 }
 
+func usePanosAPIServer(t *testing.T, server *httptest.Server) {
+	t.Helper()
+	t.Cleanup(server.Close)
+	for _, key := range []string{"USERNAME", "PASSWORD", "TIMEOUT", "TARGET", "HEADERS", "VERIFY_CERTIFICATE", "LOGGING"} {
+		t.Setenv("PANOS_"+key, "")
+	}
+	t.Setenv("PANOS_HOSTNAME", "127.0.0.1")
+	t.Setenv("PANOS_PORT", strconv.Itoa(server.Listener.Addr().(*net.TCPAddr).Port))
+	t.Setenv("PANOS_PROTOCOL", "http")
+	t.Setenv("PANOS_API_KEY", "test")
+}
+
 func TestPanosV1AddressDiscovery(t *testing.T) {
 	for _, tc := range []struct {
 		model, scope, vsys, service string
@@ -145,14 +158,7 @@ func TestPanosV1AddressDiscovery(t *testing.T) {
 					t.Errorf("unexpected PAN-OS request type %q", r.FormValue("type"))
 				}
 			}))
-			defer server.Close()
-			for _, key := range []string{"USERNAME", "PASSWORD", "TIMEOUT", "TARGET", "HEADERS", "VERIFY_CERTIFICATE", "LOGGING"} {
-				t.Setenv("PANOS_"+key, "")
-			}
-			t.Setenv("PANOS_HOSTNAME", "127.0.0.1")
-			t.Setenv("PANOS_PORT", strconv.Itoa(server.Listener.Addr().(*net.TCPAddr).Port))
-			t.Setenv("PANOS_PROTOCOL", "http")
-			t.Setenv("PANOS_API_KEY", "test")
+			usePanosAPIServer(t, server)
 			client, err := Initialize()
 			if err != nil {
 				t.Fatal(err)
@@ -187,12 +193,51 @@ func TestPanosV1AddressDiscovery(t *testing.T) {
 }
 
 func TestPanosBGPAuthProfileResourcesAreSkipped(t *testing.T) {
-	if resources := (&FirewallNetworkingGenerator{}).createBGPAuthProfileResources("virtual-router"); len(resources) != 0 {
-		t.Fatalf("firewall BGP auth profile resources len = %d, want 0", len(resources))
-	}
-
-	if resources := (&PanoramaNetworkingGenerator{}).createBGPAuthProfileResources("template", "template-stack", "virtual-router"); len(resources) != 0 {
-		t.Fatalf("panorama BGP auth profile resources len = %d, want 0", len(resources))
+	for _, model := range []string{"PA-VM", "Panorama"} {
+		t.Run(model, func(t *testing.T) {
+			setPanosPlugin(t, "1.11.1")
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch path := r.FormValue("xpath"); {
+				case r.FormValue("type") == "op":
+					fmt.Fprintf(w, `<response status="success"><result><system><model>%s</model><sw-version>8.1.0</sw-version></system></result></response>`, model)
+				case strings.HasSuffix(path, "/virtual-router/entry/@name"):
+					fmt.Fprint(w, `<response status="success"><result><entry name="virtual-router"/></result></response>`)
+				case strings.Contains(path, "auth-profile"):
+					t.Error("attempted to discover secret-bearing BGP profiles")
+					fmt.Fprint(w, `<response status="success"><result><entry name="masked"/></result></response>`)
+				default:
+					fmt.Fprint(w, `<response status="success"><result></result></response>`)
+				}
+			}))
+			usePanosAPIServer(t, server)
+			client, err := Initialize()
+			if err != nil {
+				t.Fatal(err)
+			}
+			service := PanosService{client: client, vsys: "vsys1"}
+			var resources []terraformutils.Resource
+			if model == "Panorama" {
+				entries := []vsys.Entry{
+					{Name: "unassigned"},
+					{Name: "vsys1", NetworkImports: &vsys.NetworkImports{VirtualRouters: []string{"virtual-router"}}},
+				}
+				resources = (&PanoramaNetworkingGenerator{service}).createVirtualRouterResources("template", "", entries)
+			} else {
+				resources = (&FirewallNetworkingGenerator{service}).createVirtualRouterResources()
+			}
+			var found bool
+			for _, r := range resources {
+				switch r.InstanceInfo.Type {
+				case "panos_bgp_auth_profile", "panos_panorama_bgp_auth_profile":
+					t.Fatal("generated a masked authentication profile")
+				case "panos_virtual_router", "panos_panorama_virtual_router":
+					found = true
+				}
+			}
+			if !found {
+				t.Fatal("virtual router discovery did not run")
+			}
+		})
 	}
 }
 
