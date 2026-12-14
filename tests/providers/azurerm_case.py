@@ -3,23 +3,31 @@
 from azuread_case import ENV, GRAPH_SCOPE, GRAPH_TOKEN, LOGIN, TENANT, access_token, exchange
 
 
-def case(key):
-    arm = 'management.azure.com'
-    subscription = '55555555-5555-4555-8555-555555555555'
-    base = '/subscriptions/' + subscription
-    discovery = base + '/resourcegroups'
-    name = 'fixture-resources'
-    identity = base + '/resourceGroups/' + name
-    group = {'id': identity, 'name': name, 'type': 'Microsoft.Resources/resourceGroups',
-             'location': 'eastus', 'tags': {'environment': 'qualification'},
-             'properties': {'provisioningState': 'Succeeded'}}
+ARM = 'management.azure.com'
+SUBSCRIPTION = '55555555-5555-4555-8555-555555555555'
+BASE = '/subscriptions/' + SUBSCRIPTION
+GROUP = 'fixture-resources'
+GROUP_ID = BASE + '/resourceGroups/' + GROUP
+
+
+def arm_case(args, discovery, read_version, reads, expected):
+    """Each discovery entry supplies the Azure SDK version and one or more list pages."""
+    by_id = {resource['id']: resource for resource in reads}
+    namespaces = sorted({'Microsoft.Resources', *(r['type'].split('/')[0] for r in reads)})
+    pages = {}
+    for path, (version, *batches) in discovery.items():
+        for index, batch in enumerate(batches):
+            page = {'value': batch}
+            if index + 1 < len(batches):
+                page['nextLink'] = f'https://{ARM}{path}?api-version={version}&$skiptoken={index + 1}'
+            pages[path, str(index)] = page
 
     # azcore's discovery audience includes a trailing slash. The provider uses
     # the ARM endpoint instead, after inspecting the caller's Graph token.
     discovery_token = access_token('https://management.core.windows.net/')
-    arm_token = access_token(f'https://{arm}')
+    arm_token = access_token(f'https://{ARM}')
     tokens = {GRAPH_SCOPE: GRAPH_TOKEN, 'https://management.core.windows.net//.default': discovery_token,
-              f'https://{arm}/.default': arm_token}
+              f'https://{ARM}/.default': arm_token}
     authority = f'https://{LOGIN}/{TENANT}'
     openid = f'/{TENANT}/v2.0/.well-known/openid-configuration'
 
@@ -33,29 +41,43 @@ def case(key):
                              'authorization_endpoint': authority + '/oauth2/v2.0/authorize',
                              'jwks_uri': authority + '/discovery/v2.0/keys'}
             return exchange(method, path, body, tokens)
-        if host != arm or method != 'GET':
+        if host != ARM or method != 'GET':
             return None
         version = query.get('api-version')
         if path == '/metadata/endpoints' and version == ['2018-01-01']:
-            return 200, {'cloudEndpoint': {'AzureCloud': {'endpoint': arm, 'locations': ['eastus']}}}
+            return 200, {'cloudEndpoint': {'AzureCloud': {'endpoint': ARM, 'locations': ['eastus']}}}
         auth = headers.get('Authorization')
-        if path == discovery and version == ['2025-04-01'] and auth == 'Bearer ' + discovery_token:
-            return 200, {'value': [group]}
+        if path in discovery and version == [discovery[path][0]] and auth == 'Bearer ' + discovery_token:
+            page = pages.get((path, query.get('$skiptoken', ['0'])[0]))
+            if page is not None:
+                return 200, page
         if auth != 'Bearer ' + arm_token:
             return None
-        if path == base + '/providers' and version == ['2022-09-01']:
-            return 200, {'value': [{'namespace': 'Microsoft.Resources', 'registrationState': 'Registered'}]}
-        if path == identity and version == ['2023-07-01']:
-            return 200, group
+        if path == BASE + '/providers' and version == ['2022-09-01']:
+            return 200, {'value': [{'namespace': ns, 'registrationState': 'Registered'} for ns in namespaces]}
+        if path in by_id and version == [read_version]:
+            return 200, by_id[path]
         return None
 
     return {
-        'args': ['azure', '--resources=resource_group'],
-        'env': {**ENV, 'ARM_SUBSCRIPTION_ID': subscription, 'ARM_RESOURCE_PROVIDER_REGISTRATIONS': 'none'},
-        'hosts': [LOGIN, arm],
+        'args': ['azure', *args],
+        'env': {**ENV, 'ARM_SUBSCRIPTION_ID': SUBSCRIPTION, 'ARM_RESOURCE_PROVIDER_REGISTRATIONS': 'none'},
+        'hosts': [LOGIN, ARM],
         'sensitive': [ENV['ARM_CLIENT_SECRET'], *tokens.values()],
-        'expected': {'azurerm_resource_group': [identity]},
-        'discovery': [discovery],
-        'reads': [identity],
+        'expected': expected,
+        'discovery': list(discovery),
+        'reads': list(by_id),
         'route': route,
     }
+
+
+def case(key):
+    group = {'id': GROUP_ID, 'name': GROUP, 'type': 'Microsoft.Resources/resourceGroups',
+             'location': 'eastus', 'tags': {'environment': 'qualification'},
+             'properties': {'provisioningState': 'Succeeded'}}
+    return arm_case(
+        ['--resources=resource_group'],
+        {BASE + '/resourcegroups': ('2025-04-01', [group])},
+        '2023-07-01', [group],
+        {'azurerm_resource_group': [GROUP_ID]},
+    )

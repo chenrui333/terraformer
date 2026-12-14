@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: Apache-2.0
+
+from aws_api import ACCOUNT, REGION, api_case
+
+
+def case(key):
+    name = "fixture-platform"
+    cluster = f"/clusters/{name}"
+    addons = f"{cluster}/addons"
+    arn = f"arn:aws:eks:{REGION}:{ACCOUNT}"
+    versions = {"coredns": "v1.12.4-eksbuild.1", "vpc-cni": "v1.20.4-eksbuild.1"}
+    responses = {
+        "/clusters": {"clusters": [name]},
+        cluster: {"cluster": {
+            "name": name, "arn": f"{arn}:cluster/{name}", "createdAt": 1750000000,
+            "status": "ACTIVE", "version": "1.34", "platformVersion": "eks.8",
+            "roleArn": f"arn:aws:iam::{ACCOUNT}:role/fixture-control-plane",
+            "endpoint": "https://fixture.eks.example.test",
+            "accessConfig": {"authenticationMode": "API"},
+            "kubernetesNetworkConfig": {"ipFamily": "ipv4", "serviceIpv4Cidr": "172.20.0.0/16"},
+            "resourcesVpcConfig": {
+                "vpcId": "vpc-0123456789abcdef0", "clusterSecurityGroupId": "sg-0123456789abcdef0",
+                "subnetIds": ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"],
+                "securityGroupIds": ["sg-0123456789abcdef1"], "controlPlaneEgressMode": "AWS_MANAGED",
+                "endpointPrivateAccess": True, "endpointPublicAccess": False, "publicAccessCidrs": ["0.0.0.0/0"],
+            },
+            "tags": {"Environment": "fixture"},
+        }},
+        f"{cluster}/node-groups": {"nodegroups": []},
+        f"{cluster}/fargate-profiles": {"fargateProfileNames": []},
+        f"{cluster}/identity-provider-configs": {"identityProviderConfigs": []},
+        f"{cluster}/pod-identity-associations": {"associations": []},
+        f"{cluster}/access-entries": {"accessEntries": []},
+        addons: {"addons": ["coredns"], "nextToken": "addons-2"},
+    }
+    for index, (addon, version) in enumerate(versions.items()):
+        responses[f"{addons}/{addon}"] = {"addon": {
+            "clusterName": name, "addonName": addon, "addonVersion": version, "status": "ACTIVE",
+            "addonArn": f"{arn}:addon/{name}/{addon}/11111111-2222-3333-4444-55555555555{index}",
+            "createdAt": 1750000000, "modifiedAt": 1750001000, "tags": {"Environment": "fixture"},
+        }}
+
+    def handle(method, host, path, query, body):
+        if method != "GET" or body:
+            return None
+        if path == addons and query == {"nextToken": ["addons-2"]}:
+            return 200, {"addons": ["vpc-cni"]}
+        if not query and path in responses:
+            return 200, responses[path]
+        return None
+
+    return api_case(
+        key, "eks", "eks", handle,
+        expected={"aws_eks_cluster": [name], "aws_eks_addon": [f"{name}:{addon}" for addon in versions]},
+        discovery=["/clusters", addons], reads=[cluster, *(f"{addons}/{addon}" for addon in versions)],
+    )

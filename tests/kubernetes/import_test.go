@@ -13,13 +13,16 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -92,34 +95,27 @@ current-context: local
 		cmd.Dir = dir
 		cmd.Env = []string{"HOME=" + root, "KUBECONFIG=" + config, "KUBE_CONFIG_PATH=" + config,
 			"CHECKPOINT_DISABLE=1", "TF_CLI_CONFIG_FILE=" + rc, "GOMAXPROCS=2"}
-		if out, err := cmd.CombinedOutput(); err != nil {
+		out, err := cmd.CombinedOutput()
+		api.checkSafe(t, binary, out)
+		if err != nil {
 			t.Fatalf("%s %v: %v\n%s", binary, args, err, out)
 		}
 	}
-	for _, tc := range []struct{ provider, service, typ, id string }{
-		{"kubernetes", "namespaces", "kubernetes_namespace_v1", "sample"},
-		{"kubernetes", "configmaps", "kubernetes_config_map_v1", "sample/web"},
-		{"helm", "release", "helm_release", "demo"},
-	} {
+	for _, tc := range api.cases {
 		t.Run(tc.service, func(t *testing.T) {
-			run(t, root, "terraformer", "import", tc.provider, "--resources="+tc.service, "--connect=false")
+			report := tc.service + ".json"
+			args := []string{"import", tc.provider, "--resources=" + tc.service, "--connect=false", "--verbose", "--report=" + report}
+			if tc.service == "secrets" {
+				// Exclude Helm storage explicitly. Even when selected, the
+				// controller-owned Secret must not be refreshed or exported.
+				args = append(args, "--filter=Name=id;Value=sample/empty:sample/managed-web")
+			}
+			api.seen.Clear()
+			run(t, root, "terraformer", args...)
+			api.require(t, tc.list, tc.read)
+			api.readSafe(t, filepath.Join(root, report))
 			dir := filepath.Join(root, "generated", tc.provider, tc.service)
-			raw, err := os.ReadFile(filepath.Join(dir, "terraform.tfstate"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var state struct {
-				Resources []struct {
-					Type      string
-					Instances []struct{ Attributes struct{ ID string } }
-				}
-			}
-			if err := json.Unmarshal(raw, &state); err != nil {
-				t.Fatal(err)
-			}
-			if len(state.Resources) != 1 || state.Resources[0].Type != tc.typ || len(state.Resources[0].Instances) != 1 || state.Resources[0].Instances[0].Attributes.ID != tc.id {
-				t.Fatalf("expected one %s with ID %s, got %+v", tc.typ, tc.id, state)
-			}
+			api.checkInventory(t, dir, tc)
 			for _, engine := range []string{"terraform", "tofu"} {
 				t.Run(engine, func(t *testing.T) {
 					work := t.TempDir()
@@ -130,16 +126,12 @@ current-context: local
 						// Only the chart name is stored on the release. Supply the
 						// original chart locally, without editing HCL or state.
 						writeFile(t, filepath.Join(work, "samplechart", "Chart.yaml"), chartMetadata)
-						for _, file := range []string{"release.tf", "terraform.tfstate"} {
-							data, err := os.ReadFile(filepath.Join(work, file))
-							if err != nil || bytes.Contains(data, []byte("omit-this")) {
-								t.Fatalf("missing or unsanitized %s: %v", file, err)
-							}
-						}
 					}
 					run(t, work, engine, "init", "-input=false", "-backend=false", "-no-color")
 					run(t, work, engine, "validate", "-no-color")
+					api.seen.Clear()
 					run(t, work, engine, "plan", "-detailed-exitcode", "-input=false", "-no-color")
+					api.require(t, tc.read)
 				})
 			}
 		})
@@ -158,10 +150,172 @@ func writeFile(t *testing.T, path, data string) {
 
 const chartMetadata = `{"apiVersion":"v2","name":"samplechart","version":"1.0.0","appVersion":"4.0.0"}`
 
-func newFixtureAPI(t *testing.T) *httptest.Server {
+type importCase struct {
+	provider, service, typ, id string
+	list, read                 string
+	want                       []string
+}
+
+type fixtureAPI struct {
+	*httptest.Server
+	cases     []importCase
+	seen      sync.Map
+	forbidden []string
+}
+
+func (api *fixtureAPI) require(t *testing.T, paths ...string) {
 	t.Helper()
-	const namespace = `{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"sample","resourceVersion":"123","uid":"ns-1"},"status":{"phase":"Active"}}`
-	const configMap = `{"apiVersion":"v1","kind":"ConfigMap","metadata":{"namespace":"sample","name":"web","resourceVersion":"124","uid":"cm-1"},"data":{"environment":"dev"}}`
+	if _, listed := api.seen.Load(secretPath); listed && !slices.Contains(paths, secretPath) {
+		t.Fatal("unexpected cluster-wide Secret list")
+	}
+	for _, path := range paths {
+		if _, ok := api.seen.Load(path); !ok {
+			t.Fatalf("missing GET %s", path)
+		}
+	}
+}
+
+func (api *fixtureAPI) checkSafe(t *testing.T, source string, data []byte) {
+	t.Helper()
+	for _, marker := range api.forbidden {
+		if bytes.Contains(data, []byte(marker)) {
+			t.Fatalf("protected fixture data leaked into %s", source)
+		}
+	}
+}
+
+func (api *fixtureAPI) readSafe(t *testing.T, file string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api.checkSafe(t, file, data)
+	return data
+}
+
+func (api *fixtureAPI) checkInventory(t *testing.T, dir string, tc importCase) {
+	t.Helper()
+	var raw, hcl []byte
+	resourceFile := strings.TrimPrefix(tc.typ, tc.provider+"_") + ".tf"
+	err := fs.WalkDir(os.DirFS(dir), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		data := api.readSafe(t, filepath.Join(dir, path))
+		switch path {
+		case "terraform.tfstate":
+			raw = data
+		case resourceFile:
+			hcl = data
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state struct {
+		Resources []struct {
+			Mode, Type string
+			Instances  []struct{ Attributes struct{ ID string } }
+		}
+	}
+	if err := json.Unmarshal(raw, &state); err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Resources) != 1 || state.Resources[0].Mode != "managed" || state.Resources[0].Type != tc.typ || len(state.Resources[0].Instances) != 1 || state.Resources[0].Instances[0].Attributes.ID != tc.id {
+		t.Fatalf("expected one %s with ID %s, got %+v", tc.typ, tc.id, state)
+	}
+	for _, marker := range tc.want {
+		if !bytes.Contains(raw, []byte(marker)) || !bytes.Contains(hcl, []byte(marker)) {
+			t.Fatalf("%s: missing %q in refreshed state or HCL", tc.typ, marker)
+		}
+	}
+}
+
+const secretPath = "/api/v1/secrets"
+
+func newFixtureAPI(t *testing.T) *fixtureAPI {
+	t.Helper()
+	const canary = "omit-this-controller-data"
+	encodedCanary := base64.StdEncoding.EncodeToString([]byte(canary))
+	api := &fixtureAPI{forbidden: []string{"omit-this", encodedCanary}}
+	responses := map[string]string{
+		"/api": `{"kind":"APIVersions","apiVersion":"v1","versions":["v1"]}`,
+		"/apis": `{"kind":"APIGroupList","apiVersion":"v1","groups":[
+			{"name":"apps","versions":[{"groupVersion":"apps/v1","version":"v1"}],"preferredVersion":{"groupVersion":"apps/v1","version":"v1"}},
+			{"name":"rbac.authorization.k8s.io","versions":[{"groupVersion":"rbac.authorization.k8s.io/v1","version":"v1"}],"preferredVersion":{"groupVersion":"rbac.authorization.k8s.io/v1","version":"v1"}}]}`,
+		"/version": `{"major":"1","minor":"36","gitVersion":"v1.36.0"}`,
+	}
+	resources := map[string][]string{}
+	add := func(service, typ, id, object string, want ...string) {
+		t.Helper()
+		var header struct {
+			APIVersion, Kind string
+			Metadata         struct{ Namespace, Name string }
+		}
+		if err := json.Unmarshal([]byte(object), &header); err != nil {
+			t.Fatal(err)
+		}
+		version := header.APIVersion
+		resources[version] = append(resources[version], fmt.Sprintf(`{"kind":%q,"name":%q,"namespaced":%t,"verbs":["get","list"]}`, header.Kind, service, header.Metadata.Namespace != ""))
+		prefix := apiPath(version)
+		list := prefix + "/" + service
+		if header.Metadata.Namespace != "" {
+			prefix += "/namespaces/" + header.Metadata.Namespace
+		}
+		read := prefix + "/" + service + "/" + header.Metadata.Name
+		responses[list] = fmt.Sprintf(`{"apiVersion":%q,"kind":%q,"items":[%s]}`, version, header.Kind+"List", object)
+		responses[read] = object
+		api.cases = append(api.cases, importCase{"kubernetes", service, typ, id, list, read, want})
+	}
+
+	add("namespaces", "kubernetes_namespace_v1", "sample",
+		`{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"sample","resourceVersion":"123","uid":"ns-1"},"status":{"phase":"Active"}}`, "sample")
+	add("configmaps", "kubernetes_config_map_v1", "sample/web",
+		`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"namespace":"sample","name":"web","resourceVersion":"124","uid":"cm-1"},"data":{"environment":"dev"}}`, "environment", "dev")
+	add("deployments", "kubernetes_deployment_v1", "sample/web",
+		`{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"namespace":"sample","name":"web","resourceVersion":"125","uid":"deploy-1","generation":1},
+		"spec":{"replicas":2,"selector":{"matchLabels":{"app":"web"}},"progressDeadlineSeconds":600,"revisionHistoryLimit":10,
+			"strategy":{"type":"RollingUpdate","rollingUpdate":{"maxSurge":"25%","maxUnavailable":"25%"}},
+			"template":{"metadata":{"labels":{"app":"web"}},"spec":{
+				"automountServiceAccountToken":false,"enableServiceLinks":true,"restartPolicy":"Always",
+				"dnsPolicy":"ClusterFirst","schedulerName":"default-scheduler","terminationGracePeriodSeconds":30,
+				"containers":[{"name":"web","image":"example.invalid/web:1.0","imagePullPolicy":"IfNotPresent",
+					"terminationMessagePath":"/dev/termination-log","terminationMessagePolicy":"File",
+					"resources":{"requests":{"cpu":"100m","memory":"64Mi"},"limits":{"cpu":"500m","memory":"128Mi"}},
+					"env":[{"name":"APP_CONFIG","valueFrom":{"secretKeyRef":{"name":"managed-web","key":"config"}}}]}]}}},
+		"status":{"observedGeneration":1,"replicas":2,"readyReplicas":2,"availableReplicas":2,"updatedReplicas":2}}`,
+		"example.invalid/web:1.0", "100m", "APP_CONFIG", "secret_key_ref", "managed-web")
+	add("services", "kubernetes_service_v1", "sample/web",
+		`{"apiVersion":"v1","kind":"Service","metadata":{"namespace":"sample","name":"web","resourceVersion":"126","uid":"svc-1"},
+		"spec":{"type":"LoadBalancer","selector":{"app":"web"},"clusterIP":"10.96.0.42","clusterIPs":["10.96.0.42"],
+			"ipFamilies":["IPv4"],"ipFamilyPolicy":"SingleStack","sessionAffinity":"None","internalTrafficPolicy":"Cluster",
+			"externalTrafficPolicy":"Local","allocateLoadBalancerNodePorts":true,"healthCheckNodePort":32001,
+			"ports":[{"name":"public-http","protocol":"TCP","port":80,"targetPort":8080,"nodePort":32000}]},
+		"status":{"loadBalancer":{"ingress":[{"ip":"192.0.2.10"}]}}}`, "LoadBalancer", "public-http", "8080", "32001")
+	add("roles", "kubernetes_role_v1", "sample/web-reader",
+		`{"apiVersion":"rbac.authorization.k8s.io/v1","kind":"Role","metadata":{"namespace":"sample","name":"web-reader","resourceVersion":"127","uid":"role-1"},
+		"rules":[{"apiGroups":["apps"],"resources":["deployments"],"resourceNames":["web"],"verbs":["get","watch"]}]}`, "deployments", "watch", "resource_names")
+	add("rolebindings", "kubernetes_role_binding_v1", "sample/read-web",
+		`{"apiVersion":"rbac.authorization.k8s.io/v1","kind":"RoleBinding","metadata":{"namespace":"sample","name":"read-web","resourceVersion":"128","uid":"rb-1"},
+		"roleRef":{"apiGroup":"rbac.authorization.k8s.io","kind":"Role","name":"web-reader"},
+		"subjects":[{"kind":"ServiceAccount","namespace":"sample","name":"observer"}]}`, "web-reader", "observer", "ServiceAccount")
+	add("clusterroles", "kubernetes_cluster_role_v1", "inventory-reader",
+		`{"apiVersion":"rbac.authorization.k8s.io/v1","kind":"ClusterRole","metadata":{"name":"inventory-reader","resourceVersion":"129","uid":"cr-1"},
+		"rules":[{"apiGroups":["apps"],"resources":["statefulsets","deployments"],"verbs":["list","watch"]}]}`, "statefulsets", "deployments", "watch")
+	add("clusterrolebindings", "kubernetes_cluster_role_binding_v1", "read-inventory",
+		`{"apiVersion":"rbac.authorization.k8s.io/v1","kind":"ClusterRoleBinding","metadata":{"name":"read-inventory","resourceVersion":"130","uid":"crb-1"},
+		"roleRef":{"apiGroup":"rbac.authorization.k8s.io","kind":"ClusterRole","name":"inventory-reader"},
+		"subjects":[{"kind":"ServiceAccount","namespace":"sample","name":"observer"}]}`, "inventory-reader", "observer", "sample")
+	// Only qualify an empty, user-owned Secret. The provider reads data into
+	// state for populated Secrets; an empty plan would not prove redaction.
+	const emptySecret = `{"apiVersion":"v1","kind":"Secret","type":"Opaque","metadata":{"namespace":"sample","name":"empty","resourceVersion":"131","uid":"empty-1"}}`
+	add("secrets", "kubernetes_secret_v1", "sample/empty", emptySecret, "Opaque")
+	for version, kinds := range resources {
+		responses[apiPath(version)] = fmt.Sprintf(`{"kind":"APIResourceList","apiVersion":"v1","groupVersion":%q,"resources":[%s]}`, version, strings.Join(kinds, ","))
+	}
+
 	const release = `{"name":"demo","namespace":"sample","version":1,"info":{"status":"deployed","description":"omit-this-secret","notes":"omit-this-note"},"chart":{"metadata":` + chartMetadata + `},"config":{"message":"omit-this-value"},"manifest":"# omit-this-manifest"}`
 	var compressed bytes.Buffer
 	w := gzip.NewWriter(&compressed)
@@ -172,29 +326,40 @@ func newFixtureAPI(t *testing.T) *httptest.Server {
 		t.Fatal(err)
 	}
 	encoded := base64.StdEncoding.EncodeToString(compressed.Bytes())
-	secretList := `{"apiVersion":"v1","kind":"SecretList","items":[{"apiVersion":"v1","kind":"Secret","type":"helm.sh/release.v1","metadata":{"namespace":"sample","name":"sh.helm.release.v1.demo.v1","labels":{"owner":"helm","name":"demo","version":"1","status":"deployed"}},"data":{"release":"` + base64.StdEncoding.EncodeToString([]byte(encoded)) + `"}}]}`
-	responses := map[string]string{
-		"/api":                      `{"kind":"APIVersions","apiVersion":"v1","versions":["v1"]}`,
-		"/apis":                     `{"kind":"APIGroupList","apiVersion":"v1","groups":[]}`,
-		"/version":                  `{"major":"1","minor":"36","gitVersion":"v1.36.0"}`,
-		"/api/v1":                   `{"kind":"APIResourceList","apiVersion":"v1","groupVersion":"v1","resources":[{"kind":"Namespace","name":"namespaces","namespaced":false,"verbs":["get","list"]},{"kind":"ConfigMap","name":"configmaps","namespaced":true,"verbs":["get","list"]}]}`,
-		"/api/v1/namespaces":        `{"apiVersion":"v1","kind":"NamespaceList","items":[` + namespace + `]}`,
-		"/api/v1/namespaces/sample": namespace,
-		"/api/v1/configmaps":        `{"apiVersion":"v1","kind":"ConfigMapList","items":[` + configMap + `]}`,
-		"/api/v1/namespaces/sample/configmaps/web": configMap,
-		"/api/v1/secrets":                          secretList,
-		"/api/v1/namespaces/sample/secrets":        secretList,
-	}
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	stored := base64.StdEncoding.EncodeToString([]byte(encoded))
+	api.forbidden = append(api.forbidden, encoded, stored)
+	helmSecret := `{"apiVersion":"v1","kind":"Secret","type":"helm.sh/release.v1","metadata":{"namespace":"sample","name":"sh.helm.release.v1.demo.v1","labels":{"owner":"helm","name":"demo","version":"1","status":"deployed"}},"data":{"release":"` + stored + `"}}`
+	managed := `{"apiVersion":"v1","kind":"Secret","type":"Opaque","metadata":{"namespace":"sample","name":"managed-web",
+		"ownerReferences":[{"apiVersion":"apps/v1","kind":"Deployment","name":"web","uid":"deploy-1","controller":true}]},"data":{"config":"` + encodedCanary + `"}}`
+	// Deliberately provide no individual GET route for either excluded Secret.
+	responses[secretPath] = `{"apiVersion":"v1","kind":"SecretList","items":[` + emptySecret + `,` + managed + `,` + helmSecret + `]}`
+	const helmRead = "/api/v1/namespaces/sample/secrets"
+	helmList := `{"apiVersion":"v1","kind":"SecretList","items":[` + helmSecret + `]}`
+	responses[helmRead] = helmList
+	api.cases = append(api.cases, importCase{"helm", "release", "helm_release", "demo", secretPath, helmRead, []string{"samplechart"}})
+
+	api.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data, ok := responses[r.URL.Path]
+		if r.URL.Path == secretPath && r.URL.Query().Get("labelSelector") == "owner=helm" {
+			data = helmList
+		}
 		if !ok || r.Method != http.MethodGet || strings.TrimSpace(r.Header.Get("Authorization")) != "" {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
 			return
 		}
+		api.seen.Store(r.URL.Path, true)
 		w.Header().Set("Content-Type", "application/json")
 		if _, err := w.Write([]byte(data)); err != nil {
 			t.Error(err)
 		}
 	}))
+	return api
+}
+
+func apiPath(version string) string {
+	if version == "v1" {
+		return "/api/v1"
+	}
+	return "/apis/" + version
 }

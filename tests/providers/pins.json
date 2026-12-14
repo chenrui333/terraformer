@@ -3,14 +3,32 @@
     "source": "auth0/auth0",
     "version": "1.64.0",
     "protocol": "5.0",
-    "lifecycle": "Confirm Hooks and Rules lifecycle before new imports."
+    "lifecycle": "Confirm Hooks and Rules lifecycle before new imports.",
+    "families": {
+      "auth0_role": "P"
+    }
   },
   "aws": {
     "source": "hashicorp/aws",
     "version": "6.75.0",
     "protocol": "5.0",
     "families": {
-      "aws_sqs_queue": "P"
+      "aws_db_parameter_group": "P",
+      "aws_db_subnet_group": "P",
+      "aws_eks_addon": "P",
+      "aws_eks_cluster": "P",
+      "aws_iam_account_alias": "P",
+      "aws_iam_group": "P",
+      "aws_iam_role": "P",
+      "aws_iam_user": "P",
+      "aws_placement_group": "P",
+      "aws_route53_record": "P",
+      "aws_route53_zone": "P",
+      "aws_s3_bucket": "P",
+      "aws_s3_bucket_public_access_block": "P",
+      "aws_s3_bucket_server_side_encryption_configuration": "P",
+      "aws_sqs_queue": "P",
+      "aws_vpc": "P"
     },
     "lifecycle": "Retired services are excluded. Check paginators when changing service clients."
   },
@@ -33,8 +51,16 @@
     "version": "5.16.0",
     "protocol": "5.0",
     "families": {
+      "azurerm_managed_disk": "P",
+      "azurerm_mssql_elasticpool": "P",
+      "azurerm_mssql_firewall_rule": "P",
+      "azurerm_mssql_virtual_network_rule": "P",
+      "azurerm_public_ip": "P",
+      "azurerm_public_ip_prefix": "P",
       "azurerm_resource_group": "P",
-      "azurerm_storage_blob": "I"
+      "azurerm_storage_blob": "I",
+      "azurerm_storage_container": "P",
+      "azurerm_virtual_network": "P"
     },
     "lifecycle": "Use Entra credentials for explicit Blob reads; do not rename legacy ARM types."
   },
@@ -43,8 +69,11 @@
     "version": "5.30.0",
     "protocol": "6.0",
     "families": {
-      "cloudflare_zone": "P",
-      "cloudflare_dns_record": "P"
+      "cloudflare_account_member": "P",
+      "cloudflare_dns_record": "P",
+      "cloudflare_list": "P",
+      "cloudflare_ruleset": "P",
+      "cloudflare_zone": "P"
     }
   },
   "commercetools": {
@@ -57,24 +86,44 @@
     "version": "4.33.0",
     "protocol": "6.0",
     "families": {
-      "datadog_role": "P"
+      "datadog_dashboard": "P",
+      "datadog_integration_ms_teams_tenant_based_handle": "P",
+      "datadog_integration_slack_channel": "P",
+      "datadog_monitor": "P",
+      "datadog_role": "P",
+      "datadog_team_permission_setting": "P"
     }
   },
   "digitalocean": {
     "source": "digitalocean/digitalocean",
     "version": "2.111.0",
-    "protocol": "5.0"
+    "protocol": "5.0",
+    "families": {
+      "digitalocean_tag": "P",
+      "digitalocean_vpc": "P"
+    }
   },
   "fastly": {
     "source": "fastly/fastly",
     "version": "10.5.0",
-    "protocol": "5.0"
+    "protocol": "5.0",
+    "families": {
+      "fastly_user": "P"
+    }
   },
   "github": {
     "source": "integrations/github",
     "version": "6.13.0",
     "protocol": "5.0",
     "families": {
+      "github_branch_protection": "P",
+      "github_membership": "P",
+      "github_repository": "P",
+      "github_repository_collaborator": "P",
+      "github_repository_deploy_key": "P",
+      "github_team": "P",
+      "github_team_membership": "P",
+      "github_team_repository": "P",
       "github_user_ssh_key": "P"
     }
   },
@@ -98,8 +147,15 @@
     "version": "8.12.0",
     "protocol": "5.0",
     "families": {
+      "google_compute_address": "P",
+      "google_compute_instance": "P",
       "google_compute_network": "P",
-      "google_compute_region_instance_group_manager": "I"
+      "google_compute_region_instance_group_manager": "P",
+      "google_compute_subnetwork": "P",
+      "google_container_cluster": "P",
+      "google_container_node_pool": "P",
+      "google_storage_bucket": "P",
+      "google_storage_bucket_iam_member": "P"
     },
     "lifecycle": "Regional instance groups are data sources, not managed groups."
   },
@@ -128,17 +184,24 @@
     "protocol": "5.0",
     "families": {
       "helm_release": "P"
-    }
+    },
+    "lifecycle": "The original local chart must be available for planning."
   },
   "heroku": {
     "source": "heroku/heroku",
     "version": "5.4.2",
-    "protocol": "5.0"
+    "protocol": "5.0",
+    "families": {
+      "heroku_pipeline": "P"
+    }
   },
   "honeycombio": {
     "source": "honeycombio/honeycombio",
     "version": "0.58.0",
-    "protocol": "5.0"
+    "protocol": "5.0",
+    "families": {
+      "honeycombio_dataset": "P"
+    }
   },
   "ibm": {
     "source": "IBM-Cloud/ibm",
@@ -147,13 +210,14 @@
     "families": {
       "ibm_cos_bucket": "I"
     },
-    "lifecycle": "Archived container clients do not imply retirement of the service."
+    "lifecycle": "Satellite discovery uses IBM core. The external IBM plugin still uses the archived Container Services client."
   },
   "ionoscloud": {
     "source": "ionos-cloud/ionoscloud",
     "version": "6.7.44",
     "protocol": "5.0",
     "families": {
+      "ionoscloud_datacenter": "P",
       "ionoscloud_mongo_cluster": "I"
     },
     "lifecycle": "MongoDB v1 cluster only. No Data Platform or required-password users."
@@ -176,29 +240,50 @@
     "version": "3.6.0",
     "protocol": "5.0",
     "families": {
+      "kubernetes_cluster_role_binding_v1": "P",
+      "kubernetes_cluster_role_v1": "P",
+      "kubernetes_config_map_v1": "P",
+      "kubernetes_deployment_v1": "P",
       "kubernetes_namespace_v1": "P",
-      "kubernetes_config_map_v1": "P"
-    }
+      "kubernetes_role_binding_v1": "P",
+      "kubernetes_role_v1": "P",
+      "kubernetes_secret_v1": "P",
+      "kubernetes_service_v1": "P"
+    },
+    "lifecycle": "Secret plans cover empty Opaque Secrets only. Populated Secrets can expose confidential data in state."
   },
   "launchdarkly": {
     "source": "launchdarkly/launchdarkly",
     "version": "3.4.0",
-    "protocol": "6.0"
+    "protocol": "6.0",
+    "families": {
+      "launchdarkly_team": "P"
+    }
   },
   "linode": {
     "source": "linode/linode",
     "version": "4.10.0",
-    "protocol": "5.0"
+    "protocol": "5.0",
+    "families": {
+      "linode_domain": "P",
+      "linode_domain_record": "P"
+    }
   },
   "logzio": {
     "source": "logzio/logzio",
     "version": "1.30.1",
-    "protocol": "5.0"
+    "protocol": "5.0",
+    "families": {
+      "logzio_endpoint": "P"
+    }
   },
   "mackerel": {
     "source": "mackerelio-labs/mackerel",
     "version": "0.15.0",
-    "protocol": "5.0"
+    "protocol": "5.0",
+    "families": {
+      "mackerel_alert_group_setting": "P"
+    }
   },
   "mikrotik": {
     "source": "ddelnano/mikrotik",
@@ -208,30 +293,44 @@
   "myrasec": {
     "source": "Myra-Security-GmbH/myrasec",
     "version": "1.87.0",
-    "protocol": "5.0"
+    "protocol": "5.0",
+    "families": {
+      "myrasec_domain": "P"
+    }
   },
   "newrelic": {
     "source": "newrelic/newrelic",
     "version": "3.102.4",
-    "protocol": "5.0"
+    "protocol": "5.0",
+    "families": {
+      "newrelic_alert_policy": "P"
+    }
   },
   "ns1": {
     "source": "ns1-terraform/ns1",
     "version": "2.9.0",
-    "protocol": "5.0"
+    "protocol": "5.0",
+    "families": {
+      "ns1_team": "P"
+    }
   },
   "octopusdeploy": {
     "source": "OctopusDeploy/octopusdeploy",
     "version": "1.22.2",
-    "protocol": "5.0"
+    "protocol": "5.0",
+    "families": {
+      "octopusdeploy_environment": "P"
+    }
   },
   "okta": {
     "source": "okta/okta",
     "version": "8.0.0",
     "protocol": "5.0",
     "families": {
+      "okta_event_hook": "I",
       "okta_group": "P",
-      "okta_event_hook": "I"
+      "okta_policy_signon": "P",
+      "okta_user_type": "P"
     },
     "lifecycle": "Do not alias inline hooks to event hooks."
   },
@@ -239,7 +338,10 @@
     "source": "opalsecurity/opal",
     "version": "2.0.2",
     "protocol": "5.0",
-    "lifecycle": "3.x cannot recover owner membership."
+    "lifecycle": "3.x cannot recover owner membership.",
+    "families": {
+      "opal_message_channel": "P"
+    }
   },
   "openstack": {
     "source": "terraform-provider-openstack/openstack",
@@ -252,18 +354,27 @@
         "openstack_blockstorage_volume_v1",
         "openstack_blockstorage_volume_v2"
       ]
+    },
+    "families": {
+      "openstack_blockstorage_volume_v3": "P"
     }
   },
   "opsgenie": {
     "source": "opsgenie/opsgenie",
     "version": "0.6.40",
     "protocol": "5.0",
-    "lifecycle": "Migration only; service retirement expected 2027-12-15."
+    "lifecycle": "Migration only; service retirement expected 2027-12-15.",
+    "families": {
+      "opsgenie_team": "P"
+    }
   },
   "pagerduty": {
     "source": "PagerDuty/pagerduty",
     "version": "3.37.0",
-    "protocol": "5.0"
+    "protocol": "5.0",
+    "families": {
+      "pagerduty_team": "P"
+    }
   },
   "panos": {
     "source": "PaloAltoNetworks/panos",
@@ -274,7 +385,10 @@
   "rabbitmq": {
     "source": "cyrilgdn/rabbitmq",
     "version": "1.10.1",
-    "protocol": "5.0"
+    "protocol": "5.0",
+    "families": {
+      "rabbitmq_vhost": "P"
+    }
   },
   "tencentcloud": {
     "source": "tencentcloudstack/tencentcloud",
@@ -286,15 +400,23 @@
     "version": "5.14.0",
     "protocol": "5.0",
     "families": {
-      "vault_policy": "P",
-      "vault_mount": "I"
+      "vault_ldap_auth_backend_group": "P",
+      "vault_ldap_auth_backend_user": "P",
+      "vault_mount": "I",
+      "vault_okta_auth_backend_group": "P",
+      "vault_policy": "P"
     },
     "lifecycle": "Mount-only aliases must not claim credential-bearing configuration."
   },
   "vultr": {
     "source": "vultr/vultr",
     "version": "2.34.0",
-    "protocol": "5.0"
+    "protocol": "5.0",
+    "families": {
+      "vultr_firewall_group": "P",
+      "vultr_firewall_rule": "P",
+      "vultr_vpc": "P"
+    }
   },
   "xenorchestra": {
     "source": "vatesfr/xenorchestra",

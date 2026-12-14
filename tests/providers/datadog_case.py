@@ -1,34 +1,47 @@
 # SPDX-License-Identifier: Apache-2.0
 
 
-def case(key):
+def datadog_case(key, service, ids, discovery, reads, get, *, validate=None, filters=()):
     api = 'd' * 32
     app = 'a' * 40
     endpoint = 'https://api.datadoghq.eu'
+
+    def route(method, host, path, query, headers, body):
+        if host != 'api.datadoghq.eu':
+            return None
+        if headers.get('DD-API-KEY') != api:
+            return 403, {'errors': ['invalid api key']}
+        if method == 'GET' and path == '/api/v1/validate':
+            return 200, {'valid': True}
+        if headers.get('DD-APPLICATION-KEY') != app:
+            return 403, {'errors': ['invalid application key']}
+        if method == 'POST' and validate and not query:
+            return validate(path, body)
+        if method != 'GET':
+            return None
+        result = get(path, query)
+        return (200, result) if result is not None else None
+
+    return dict(args=[key, f'--resources={service}', *filters], hosts=['api.datadoghq.eu'],
+                env={'DATADOG_API_KEY': api, 'DATADOG_APP_KEY': app, 'DATADOG_HOST': endpoint,
+                     'DD_API_KEY': api, 'DD_APP_KEY': app, 'DD_HOST': endpoint},
+                sensitive=[api, app], expected={f'datadog_{service}': ids},
+                route=route, discovery=discovery, reads=reads)
+
+
+def case(key):
     role_id = '1e721350-be8a-11e9-a77a-0705486660d0'
     base = '/api/v2/roles'
     role = {'id': role_id, 'type': 'roles', 'attributes': {'name': 'Qualification', 'user_count': 0},
             'relationships': {'permissions': {'data': []}}}
 
-    def route(method, host, path, query, headers, body):
-        if method != 'GET' or host != 'api.datadoghq.eu':
-            return None
-        if headers.get('DD-API-KEY') != api:
-            return 403, {'errors': ['invalid api key']}
-        if path == '/api/v1/validate':
-            return 200, {'valid': True}
-        if headers.get('DD-APPLICATION-KEY') != app:
-            return 403, {'errors': ['invalid application key']}
+    def get(path, query):
         if path == '/api/v2/permissions':
-            return 200, {'data': []}
+            return {'data': []}
         if path == base:
-            return 200, {'data': [role], 'meta': {'page': {'total_count': 1, 'total_filtered_count': 1}}}
+            return {'data': [role], 'meta': {'page': {'total_count': 1, 'total_filtered_count': 1}}}
         if path == base + '/' + role_id:
-            return 200, {'data': role}
+            return {'data': role}
         return None
 
-    return dict(args=[key, '--resources=role'], hosts=['api.datadoghq.eu'],
-                env={'DATADOG_API_KEY': api, 'DATADOG_APP_KEY': app, 'DATADOG_HOST': endpoint,
-                     'DD_API_KEY': api, 'DD_APP_KEY': app, 'DD_HOST': endpoint},
-                sensitive=[api, app], expected={'datadog_role': [role_id]},
-                route=route, discovery=[base], reads=[base + '/' + role_id])
+    return datadog_case(key, 'role', [role_id], [base], [base + '/' + role_id], get)
