@@ -135,7 +135,9 @@ func TestServiceInitialCleanupFiltersById(t *testing.T) {
 			},
 		},
 	}
-	s.ParseFilters([]string{"aws_vpc=vpc-111"})
+	if err := s.ParseFilters([]string{"aws_vpc=vpc-111"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 	s.InitialCleanup()
 
 	if len(s.Resources) != 1 {

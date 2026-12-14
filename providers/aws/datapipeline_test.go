@@ -110,11 +110,13 @@ func TestDataPipelineResourceNamesPreserveSegmentBoundaries(t *testing.T) {
 
 func TestDataPipelinePipelineIDFilterIncludesDefinitionIDs(t *testing.T) {
 	service := terraformutils.Service{}
-	service.ParseFilters([]string{
+	if err := service.ParseFilters([]string{
 		"datapipeline_pipeline=df-parent",
 		"datapipeline_pipeline_definition=df-child",
 		"Type=datapipeline_pipeline_definition;Name=pipeline_id;Value=df-grandchild",
-	})
+	}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	filter := dataPipelinePipelineIDFilter(service.Filter)
 	for _, pipelineID := range []string{"df-parent", "df-child", "df-grandchild"} {
@@ -129,10 +131,12 @@ func TestDataPipelinePipelineIDFilterIncludesDefinitionIDs(t *testing.T) {
 
 func TestDataPipelinePipelineIDFilterAllowsAllForPipelineAttributeFilters(t *testing.T) {
 	service := terraformutils.Service{}
-	service.ParseFilters([]string{
+	if err := service.ParseFilters([]string{
 		"Type=datapipeline_pipeline;Name=name;Value=daily-import",
 		"Type=datapipeline_pipeline_definition;Name=pipeline_id;Value=df-456",
-	})
+	}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	filter := dataPipelinePipelineIDFilter(service.Filter)
 	if !awsIDFilterAllows(filter, "df-123") {
@@ -142,7 +146,9 @@ func TestDataPipelinePipelineIDFilterAllowsAllForPipelineAttributeFilters(t *tes
 
 func TestDataPipelineShouldEmitPipelineSkipsDefinitionOnlyFilters(t *testing.T) {
 	service := terraformutils.Service{}
-	service.ParseFilters([]string{"Type=datapipeline_pipeline_definition;Name=pipeline_id;Value=df-123"})
+	if err := service.ParseFilters([]string{"Type=datapipeline_pipeline_definition;Name=pipeline_id;Value=df-123"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	if dataPipelineShouldEmitPipeline(service.Filter, "df-123") {
 		t.Fatal("definition-only filter should scan but not emit parent pipeline")
@@ -151,10 +157,12 @@ func TestDataPipelineShouldEmitPipelineSkipsDefinitionOnlyFilters(t *testing.T) 
 
 func TestDataPipelineShouldEmitPipelineHonorsPipelineFilters(t *testing.T) {
 	service := terraformutils.Service{}
-	service.ParseFilters([]string{
+	if err := service.ParseFilters([]string{
 		"datapipeline_pipeline=df-123",
 		"Type=datapipeline_pipeline_definition;Name=pipeline_id;Value=df-456",
-	})
+	}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	if !dataPipelineShouldEmitPipeline(service.Filter, "df-123") {
 		t.Fatal("pipeline filter should emit matching pipeline")
@@ -182,7 +190,9 @@ func TestDataPipelineShouldLoadDefinitionsOnlyWhenRequestedByTypedFilters(t *tes
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			service := terraformutils.Service{}
-			service.ParseFilters(tt.filters)
+			if err := service.ParseFilters(tt.filters); err != nil {
+				t.Fatalf("ParseFilters() error = %v", err)
+			}
 			if got := dataPipelineShouldLoadDefinitions(service.Filter); got != tt.want {
 				t.Fatalf("dataPipelineShouldLoadDefinitions(%v) = %t, want %t", tt.filters, got, tt.want)
 			}
@@ -197,7 +207,9 @@ func TestDataPipelinePostRefreshCleanupKeepsDefinitionForMatchedPipelineName(t *
 	otherDefinition := dataPipelineDefinitionResourceForCleanup("df-456", "hourly-import")
 	generator := &DataPipelineGenerator{}
 	generator.Resources = []terraformutils.Resource{pipeline, definition, otherPipeline, otherDefinition}
-	generator.ParseFilters([]string{"Name=name;Value=daily-import"})
+	if err := generator.ParseFilters([]string{"Name=name;Value=daily-import"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	generator.PostRefreshCleanup()
 
@@ -212,10 +224,12 @@ func TestDataPipelinePostRefreshCleanupKeepsExplicitDefinitionForMatchedGlobalPi
 	definition := dataPipelineDefinitionResourceForCleanup("df-123", "daily-import")
 	generator := &DataPipelineGenerator{}
 	generator.Resources = []terraformutils.Resource{pipeline, definition}
-	generator.ParseFilters([]string{
+	if err := generator.ParseFilters([]string{
 		"Name=name;Value=daily-import",
 		"datapipeline_pipeline_definition=df-123",
-	})
+	}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	generator.PostRefreshCleanup()
 
@@ -232,7 +246,9 @@ func TestDataPipelinePostRefreshCleanupPrunesDefinitionsForTypedPipelineNameFilt
 	otherDefinition := dataPipelineDefinitionResourceForCleanup("df-456", "hourly-import")
 	generator := &DataPipelineGenerator{}
 	generator.Resources = []terraformutils.Resource{pipeline, definition, otherPipeline, otherDefinition}
-	generator.ParseFilters([]string{"Type=datapipeline_pipeline;Name=name;Value=daily-import"})
+	if err := generator.ParseFilters([]string{"Type=datapipeline_pipeline;Name=name;Value=daily-import"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	generator.PostRefreshCleanup()
 
@@ -249,10 +265,12 @@ func TestDataPipelinePostRefreshCleanupPreservesExplicitDefinitionFilters(t *tes
 	otherDefinition := dataPipelineDefinitionResourceForCleanup("df-456", "hourly-import")
 	generator := &DataPipelineGenerator{}
 	generator.Resources = []terraformutils.Resource{pipeline, definition, otherPipeline, otherDefinition}
-	generator.ParseFilters([]string{
+	if err := generator.ParseFilters([]string{
 		"Type=datapipeline_pipeline;Name=name;Value=daily-import",
 		"Type=datapipeline_pipeline_definition;Name=pipeline_id;Value=df-456",
-	})
+	}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	generator.PostRefreshCleanup()
 
@@ -269,7 +287,9 @@ func TestDataPipelinePostRefreshCleanupDoesNotBroadenDefinitionSpecificFilters(t
 	otherDefinition := dataPipelineDefinitionResourceForCleanup("df-456", "hourly-import")
 	generator := &DataPipelineGenerator{}
 	generator.Resources = []terraformutils.Resource{pipeline, definition, otherPipeline, otherDefinition}
-	generator.ParseFilters([]string{"Type=datapipeline_pipeline_definition;Name=pipeline_id;Value=df-123"})
+	if err := generator.ParseFilters([]string{"Type=datapipeline_pipeline_definition;Name=pipeline_id;Value=df-123"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	generator.PostRefreshCleanup()
 

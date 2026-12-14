@@ -411,7 +411,9 @@ func TestTopicInitResourcesIncludesExplicitInternalTopicFilter(t *testing.T) {
 	generator.SetArgs(map[string]interface{}{
 		"config": Config{BootstrapServers: []string{"broker1.example.com:9092"}},
 	})
-	generator.ParseFilters([]string{"topics=__consumer_offsets"})
+	if err := generator.ParseFilters([]string{"topics=__consumer_offsets"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 	generator.newAdmin = func(Config) (adminClient, error) { return admin, nil }
 
 	if err := generator.InitResources(); err != nil {
@@ -448,7 +450,9 @@ func TestTopicInitResourcesAppliesIDFilterBeforeConfigDescribe(t *testing.T) {
 	generator.SetArgs(map[string]interface{}{
 		"config": Config{BootstrapServers: []string{"broker1.example.com:9092"}},
 	})
-	generator.ParseFilters([]string{"topics=orders"})
+	if err := generator.ParseFilters([]string{"topics=orders"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 	generator.newAdmin = func(Config) (adminClient, error) { return admin, nil }
 
 	if err := generator.InitResources(); err != nil {
@@ -601,7 +605,9 @@ func TestTopicConfigUnexpectedErrorFailsImport(t *testing.T) {
 
 func TestTopicIDFilterAliases(t *testing.T) {
 	generator := &TopicGenerator{}
-	generator.ParseFilters([]string{"topics=orders:payments.events"})
+	if err := generator.ParseFilters([]string{"topics=orders:payments.events"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 	wantValues := []string{"orders", "payments.events"}
 	if len(generator.Filter) != 1 {
 		t.Fatalf("filter len = %d, want 1", len(generator.Filter))

@@ -178,7 +178,9 @@ func TestACLInitResourcesAppliesIDFilter(t *testing.T) {
 	generator.SetArgs(map[string]interface{}{
 		"config": Config{BootstrapServers: []string{"broker1.example.com:9092"}},
 	})
-	generator.ParseFilters([]string{"acls=User:producer|*|Write|Allow|Topic|orders|Literal"})
+	if err := generator.ParseFilters([]string{"acls=User:producer|*|Write|Allow|Topic|orders|Literal"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 	generator.newAdmin = func(Config) (adminClient, error) { return admin, nil }
 
 	if err := generator.InitResources(); err != nil {
@@ -210,7 +212,9 @@ func TestACLInitResourcesAppliesIDFilter(t *testing.T) {
 
 func TestACLIDFilterSyntaxKeepsPrincipalColon(t *testing.T) {
 	generator := &ACLGenerator{}
-	generator.ParseFilters([]string{"Type=acl;Name=id;Value=User:producer|*|Write|Allow|Topic|orders|Literal"})
+	if err := generator.ParseFilters([]string{"Type=acl;Name=id;Value=User:producer|*|Write|Allow|Topic|orders|Literal"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 	if len(generator.Filter) != 1 {
 		t.Fatalf("filter len = %d, want 1", len(generator.Filter))
 	}

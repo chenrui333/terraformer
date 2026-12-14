@@ -264,7 +264,9 @@ func TestReleaseImportIDRequiresNamespaceAndName(t *testing.T) {
 
 func TestReleaseExactFilterParsing(t *testing.T) {
 	generator := &ReleaseGenerator{}
-	generator.ParseFilters([]string{"release=default/nginx"})
+	if err := generator.ParseFilters([]string{"release=default/nginx"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	ids, err := generator.releaseIDFilters()
 	if err != nil {
@@ -278,7 +280,9 @@ func TestReleaseExactFilterParsing(t *testing.T) {
 
 func TestReleaseExactFilterParsingMultipleIDs(t *testing.T) {
 	generator := &ReleaseGenerator{}
-	generator.ParseFilters([]string{"release=default/nginx:kube-system/metrics-server"})
+	if err := generator.ParseFilters([]string{"release=default/nginx:kube-system/metrics-server"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	ids, err := generator.releaseIDFilters()
 	if err != nil {
@@ -571,7 +575,9 @@ func TestReleaseGeneratorExactFiltersUseNamespaceNameGets(t *testing.T) {
 		Service:   terraformutils.Service{},
 		discovery: discovery,
 	}
-	generator.ParseFilters([]string{"release=default/nginx:kube-system/metrics-server"})
+	if err := generator.ParseFilters([]string{"release=default/nginx:kube-system/metrics-server"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	if err := generator.InitResources(); err != nil {
 		t.Fatalf("InitResources() error = %v", err)
@@ -607,7 +613,9 @@ func TestReleasePostRefreshCleanupKeepsExactFilterAfterProviderIDNormalization(t
 			Resources: []terraformutils.Resource{resource},
 		},
 	}
-	generator.ParseFilters([]string{"release=default/nginx"})
+	if err := generator.ParseFilters([]string{"release=default/nginx"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	generator.PostRefreshCleanup()
 
@@ -638,7 +646,9 @@ func TestReleasePostRefreshCleanupDropsExactFilterMismatchAfterProviderIDNormali
 			Resources: []terraformutils.Resource{resource},
 		},
 	}
-	generator.ParseFilters([]string{"release=kube-system/nginx"})
+	if err := generator.ParseFilters([]string{"release=kube-system/nginx"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	generator.PostRefreshCleanup()
 
