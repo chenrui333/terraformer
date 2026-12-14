@@ -324,7 +324,7 @@ func (p *AWSProvider) InitService(serviceName string, verbose bool) error {
 	if p.loadConfig == nil {
 		source := &AWSService{}
 		source.SetArgs(args)
-		p.loadConfig = sync.OnceValues(source.resolveConfig)
+		p.loadConfig = cacheDiscoveryConfig(source.resolveConfig)
 	}
 	if service, ok := p.Service.(*AwsFacade); ok {
 		if target, ok := service.service.(interface {
@@ -334,6 +334,23 @@ func (p *AWSProvider) InitService(serviceName string, verbose bool) error {
 		}
 	}
 	return nil
+}
+
+func cacheDiscoveryConfig(resolve func() (aws.Config, error)) func() (aws.Config, error) {
+	var mu sync.Mutex
+	var cached *aws.Config
+	return func() (aws.Config, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if cached != nil {
+			return *cached, nil
+		}
+		cfg, err := resolve()
+		if err == nil {
+			cached = &cfg
+		}
+		return cfg, err
+	}
 }
 
 // GetAWSSupportService return map of support service for AWS

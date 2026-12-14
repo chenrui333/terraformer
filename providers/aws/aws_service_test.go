@@ -4,10 +4,35 @@ package aws
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
 )
+
+func TestDiscoveryConfigRetriesAfterFailure(t *testing.T) {
+	calls := 0
+	load := cacheDiscoveryConfig(func() (aws.Config, error) {
+		calls++
+		if calls == 1 {
+			return aws.Config{}, context.DeadlineExceeded
+		}
+		return aws.Config{Region: "us-west-2"}, nil
+	})
+	if _, err := load(); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("first attempt: %v", err)
+	}
+	for range 2 {
+		if cfg, err := load(); err != nil || cfg.Region != "us-west-2" {
+			t.Fatalf("after timeout: region %q, error %v", cfg.Region, err)
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("resolved configuration %d times; expected one failure and one success", calls)
+	}
+}
 
 func TestDiscoveryConfigBoundToImportScope(t *testing.T) {
 	dir := t.TempDir()
