@@ -57,10 +57,10 @@ func TestRoleDiscoveryPages(t *testing.T) {
 }
 
 func TestDatadogEndpointCredentialRedaction(t *testing.T) {
-	for _, endpoint := range []string{"https://user:canary@host", "https://host?token=canary", "https://host#canary", "https://%canary", "canary"} {
+	for i, endpoint := range []string{"https://user:canary@host", "https://host?token=canary", "https://host#canary", "https://%canary", "canary", "https://host/canary", "https://%zzcanary"} {
 		var p DatadogProvider
 		if err := p.Init([]string{"test", "test", endpoint}); err == nil || strings.Contains(err.Error(), "canary") {
-			t.Fatal("unsafe endpoint accepted or leaked to diagnostics")
+			t.Fatalf("case %d: unsafe endpoint accepted or leaked to diagnostics", i)
 		}
 	}
 }

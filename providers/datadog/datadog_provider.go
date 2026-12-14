@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"unicode/utf8"
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 
@@ -99,9 +100,13 @@ func (p *DatadogProvider) Init(args []string) error {
 	)
 	if apiURL != "" {
 		parsedAPIURL, parseErr := url.Parse(apiURL)
-		if parseErr != nil || parsedAPIURL.Hostname() == "" || (parsedAPIURL.Scheme != "https" && parsedAPIURL.Scheme != "http") ||
-			parsedAPIURL.User != nil || parsedAPIURL.ForceQuery || parsedAPIURL.RawQuery != "" || parsedAPIURL.Fragment != "" {
-			return errors.New("Datadog API URL must be an HTTP(S) endpoint without credentials, query or fragment")
+		// Discovery uses the scheme and host only. Do not send refresh to a
+		// different endpoint or repeat a rejected URL in logs or reports.
+		if parseErr != nil || parsedAPIURL.Hostname() == "" || !utf8.ValidString(parsedAPIURL.Host) ||
+			(parsedAPIURL.Scheme != "https" && parsedAPIURL.Scheme != "http") ||
+			parsedAPIURL.User != nil || parsedAPIURL.ForceQuery || parsedAPIURL.RawQuery != "" || parsedAPIURL.Fragment != "" ||
+			(parsedAPIURL.Path != "" && parsedAPIURL.Path != "/") {
+			return errors.New("datadog API URL must be an HTTP(S) origin without credentials, path, query or fragment")
 		}
 		// If api url is passed, set and use the api name and protocol on ServerIndex{1}
 		auth = context.WithValue(auth, datadog.ContextServerIndex, 1)
