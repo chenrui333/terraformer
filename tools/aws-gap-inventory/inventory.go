@@ -111,10 +111,6 @@ func (s resourceFamilySet) has(resource string, serviceFamily string) bool {
 	return s[resource][serviceFamily]
 }
 
-func (s resourceFamilySet) hasResource(resource string) bool {
-	return len(s[resource]) > 0
-}
-
 func (s resourceFamilySet) records() []resourceRecord {
 	records := []resourceRecord{}
 	for resource, serviceFamilies := range s {
@@ -625,14 +621,14 @@ func writeMarkdown(writer io.Writer, inv inventory, providerSchema string) error
 	buffer.WriteString("# AWS Provider Gap Inventory\n\n")
 	buffer.WriteString("| Source | Count |\n")
 	buffer.WriteString("| --- | ---: |\n")
-	buffer.WriteString(fmt.Sprintf("| Terraformer detected resources | %d |\n", len(inv.TerraformerResources)))
-	buffer.WriteString(fmt.Sprintf("| docs/aws.md resources | %d |\n", len(inv.DocsResources)))
+	fmt.Fprintf(&buffer, "| Terraformer detected resources | %d |\n", len(inv.TerraformerResources))
+	fmt.Fprintf(&buffer, "| docs/aws.md resources | %d |\n", len(inv.DocsResources))
 	if providerSchema == "" {
 		buffer.WriteString("| Terraform AWS provider resources | not supplied |\n")
 	} else {
-		buffer.WriteString(fmt.Sprintf("| Terraform AWS provider resources | %d |\n", len(inv.ProviderResources)))
+		fmt.Fprintf(&buffer, "| Terraform AWS provider resources | %d |\n", len(inv.ProviderResources))
 	}
-	buffer.WriteString(fmt.Sprintf("| Skip-list resources | %d |\n\n", len(inv.SkippedResources)))
+	fmt.Fprintf(&buffer, "| Skip-list resources | %d |\n\n", len(inv.SkippedResources))
 
 	buffer.WriteString("## Docs Audit\n\n")
 	writeRecordList(&buffer, "Documented in docs/aws.md but not detected in AWS provider code", inv.DocsAudit.DocumentedButNotDetected)
@@ -648,18 +644,18 @@ func writeMarkdown(writer io.Writer, inv inventory, providerSchema string) error
 			providerCount = fmt.Sprintf("%d", len(family.ProviderResources))
 			gapCount = fmt.Sprintf("%d", len(family.ProviderGaps))
 		}
-		buffer.WriteString(fmt.Sprintf("| %s | %s | %d | %d | %s |\n",
+		fmt.Fprintf(&buffer, "| %s | %s | %d | %d | %s |\n",
 			family.ServiceFamily,
 			providerCount,
 			len(family.TerraformerResources),
 			len(family.SkippedResources),
 			gapCount,
-		))
+		)
 	}
 	buffer.WriteString("\n")
 
 	for _, family := range inv.Families {
-		buffer.WriteString(fmt.Sprintf("### %s\n\n", family.ServiceFamily))
+		fmt.Fprintf(&buffer, "### %s\n\n", family.ServiceFamily)
 		writeStringList(&buffer, "Terraformer resources", family.TerraformerResources)
 		if providerSchema != "" {
 			writeStringList(&buffer, "Terraform provider gaps", family.ProviderGaps)
@@ -672,25 +668,25 @@ func writeMarkdown(writer io.Writer, inv inventory, providerSchema string) error
 }
 
 func writeRecordList(buffer *bytes.Buffer, title string, records []resourceRecord) {
-	buffer.WriteString(fmt.Sprintf("### %s\n\n", title))
+	fmt.Fprintf(buffer, "### %s\n\n", title)
 	if len(records) == 0 {
 		buffer.WriteString("_None._\n\n")
 		return
 	}
 	for _, record := range records {
-		buffer.WriteString(fmt.Sprintf("- `%s` (%s)\n", record.Resource, record.ServiceFamily))
+		fmt.Fprintf(buffer, "- `%s` (%s)\n", record.Resource, record.ServiceFamily)
 	}
 	buffer.WriteString("\n")
 }
 
 func writeStringList(buffer *bytes.Buffer, title string, values []string) {
-	buffer.WriteString(fmt.Sprintf("#### %s\n\n", title))
+	fmt.Fprintf(buffer, "#### %s\n\n", title)
 	if len(values) == 0 {
 		buffer.WriteString("_None._\n\n")
 		return
 	}
 	for _, value := range values {
-		buffer.WriteString(fmt.Sprintf("- `%s`\n", value))
+		fmt.Fprintf(buffer, "- `%s`\n", value)
 	}
 	buffer.WriteString("\n")
 }
@@ -702,18 +698,9 @@ func writeSkipList(buffer *bytes.Buffer, values []skipListEntry) {
 		return
 	}
 	for _, value := range values {
-		buffer.WriteString(fmt.Sprintf("- `%s` (%s): %s\n", value.Resource, value.Status, value.Reason))
+		fmt.Fprintf(buffer, "- `%s` (%s): %s\n", value.Resource, value.Status, value.Reason)
 	}
 	buffer.WriteString("\n")
-}
-
-func recordsFromMap(resources map[string]string) []resourceRecord {
-	records := make([]resourceRecord, 0, len(resources))
-	for resource, service := range resources {
-		records = append(records, resourceRecord{Resource: resource, ServiceFamily: service})
-	}
-	sortRecords(records)
-	return records
 }
 
 func sortRecords(records []resourceRecord) {

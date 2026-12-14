@@ -165,12 +165,6 @@ func (g *PanoramaNetworkingGenerator) createBGPAggregateSuppressFilterResources(
 	)
 }
 
-// PAN-OS returns "(incorrect)" instead of the real auth secret, so broad import
-// would generate non-reconstructable Terraform for this resource.
-func (g *PanoramaNetworkingGenerator) createBGPAuthProfileResources(tmpl, ts, virtualRouter string) []terraformutils.Resource {
-	return nil
-}
-
 func (g *PanoramaNetworkingGenerator) createBGPConditionalAdvertisementResources(tmpl, ts, virtualRouter string) (resources []terraformutils.Resource) {
 	l, err := g.client.(*pango.Panorama).Network.BgpConditionalAdv.GetList(tmpl, ts, virtualRouter)
 	if err != nil {
@@ -553,7 +547,7 @@ func (g *PanoramaNetworkingGenerator) createVirtualRouterResources(tmpl, ts stri
 
 	for _, vsys := range v {
 		for _, virtualRouter := range l {
-			if !contains(vsys.NetworkImports.VirtualRouters, virtualRouter) {
+			if vsys.NetworkImports == nil || !contains(vsys.NetworkImports.VirtualRouters, virtualRouter) {
 				continue
 			}
 
@@ -574,7 +568,7 @@ func (g *PanoramaNetworkingGenerator) createVirtualRouterResources(tmpl, ts stri
 
 			resources = append(resources, g.createBGPResource(tmpl, ts, virtualRouter))
 			resources = append(resources, g.createBGPAggregateResources(tmpl, ts, virtualRouter)...)
-			resources = append(resources, g.createBGPAuthProfileResources(tmpl, ts, virtualRouter)...)
+			// PAN-OS masks BGP authentication secrets; leave profiles unmanaged.
 			resources = append(resources, g.createBGPConditionalAdvertisementResources(tmpl, ts, virtualRouter)...)
 			resources = append(resources, g.createBGPDampeningProfileResources(tmpl, ts, virtualRouter)...)
 			resources = append(resources, g.createBGPExportRuleGroupResources(tmpl, ts, virtualRouter)...)

@@ -282,7 +282,7 @@ func TestPowerpackInitResourcesSkipsListForSiblingIDFilter(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			requests := 0
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				requests++
 				http.Error(w, "unexpected request", http.StatusInternalServerError)
 			}))
