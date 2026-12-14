@@ -206,7 +206,9 @@ func TestServiceIdCleanupWithFilter(t *testing.T) {
 				ID: "myid",
 			}}},
 	}
-	service.ParseFilters([]string{"type1=:otherId"})
+	if err := service.ParseFilters([]string{"type1=:otherId"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 	service.InitialCleanup()
 
 	if !reflect.DeepEqual(len(service.Resources), 1) {
@@ -234,7 +236,9 @@ func TestServiceAttributeCleanupWithFilter(t *testing.T) {
 				},
 				Item: mapI("tags", mapI("Name", "default"))}},
 	}
-	service.ParseFilters([]string{"Name=tags.Name;Value=default"})
+	if err := service.ParseFilters([]string{"Name=tags.Name;Value=default"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 	service.PostRefreshCleanup()
 
 	if !reflect.DeepEqual(len(service.Resources), 1) {
@@ -262,7 +266,9 @@ func TestServiceAttributeNameOnlyCleanupWithFilter(t *testing.T) {
 				},
 				Item: mapI("tags", mapI("Name", "default"))}},
 	}
-	service.ParseFilters([]string{"Name=tags.Abc"})
+	if err := service.ParseFilters([]string{"Name=tags.Abc"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 	service.PostRefreshCleanup()
 
 	if !reflect.DeepEqual(len(service.Resources), 1) {

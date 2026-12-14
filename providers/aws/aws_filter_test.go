@@ -10,12 +10,14 @@ import (
 
 func TestAWSTypedIDFilterValues(t *testing.T) {
 	service := terraformutils.Service{}
-	service.ParseFilters([]string{
+	if err := service.ParseFilters([]string{
 		"cloud9_environment_ec2=env-123:env-456",
 		"Name=id;Value=global-id",
 		"Type=vpc;Name=id;Value=vpc-a",
 		"Type=vpc;Name=name;Value=ignored",
-	})
+	}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	cloud9IDs := awsTypedIDFilterValues(service.Filter, cloud9EnvironmentEC2ResourceType)
 	if !awsIDFilterAllows(cloud9IDs, "env-123") || !awsIDFilterAllows(cloud9IDs, "env-456") {
@@ -59,12 +61,14 @@ func TestAWSMergeIDFilterValues(t *testing.T) {
 
 func TestAWSTypedFilterValuesAndApplicability(t *testing.T) {
 	service := terraformutils.Service{}
-	service.ParseFilters([]string{
+	if err := service.ParseFilters([]string{
 		"Name=id;Value=global-id",
 		"Name=name;Value=global-name",
 		"Type=datapipeline_pipeline_definition;Name=pipeline_id;Value=df-123",
 		"Type=cloud9_environment_membership;Name=id;Value=env-123#arn:aws:iam::123456789012:user/alice",
-	})
+	}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	pipelineIDs := awsTypedFilterValues(service.Filter, dataPipelinePipelineDefinitionResourceType, "pipeline_id")
 	if !awsIDFilterAllows(pipelineIDs, "df-123") {

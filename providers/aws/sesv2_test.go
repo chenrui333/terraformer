@@ -111,7 +111,7 @@ func TestNewSESV2AccountVDMAttributesResource(t *testing.T) {
 			"dashboard_attributes.0.engagement_metrics":       "ENABLED",
 			"guardian_attributes.#":                           "1",
 			"guardian_attributes.0.optimized_shared_delivery": "DISABLED",
-			"vdm_enabled": "ENABLED",
+			"vdm_enabled":                                     "ENABLED",
 		})
 
 	resource, ok = newSESV2AccountVDMAttributesResource(&sesv2.GetAccountOutput{

@@ -139,12 +139,14 @@ func TestDeviceFarmARNImportID(t *testing.T) {
 
 func TestDeviceFarmProjectIDFilterIncludesProjectScopedChildParents(t *testing.T) {
 	service := terraformutils.Service{}
-	service.ParseFilters([]string{
+	if err := service.ParseFilters([]string{
 		"devicefarm_project='arn:aws:devicefarm:us-west-2:123456789012:project:project-parent'",
 		"devicefarm_device_pool='arn:aws:devicefarm:us-west-2:123456789012:devicepool:project-child/device-pool-id'",
 		"devicefarm_network_profile='arn:aws:devicefarm:us-west-2:123456789012:networkprofile:project-network/profile-id'",
 		"devicefarm_upload='arn:aws:devicefarm:us-west-2:123456789012:upload:project-upload/upload-id'",
-	})
+	}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	filter := deviceFarmProjectIDFilter(service.Filter)
 	for _, projectARN := range []string{
@@ -164,10 +166,12 @@ func TestDeviceFarmProjectIDFilterIncludesProjectScopedChildParents(t *testing.T
 
 func TestDeviceFarmProjectIDFilterAllowsAllForUnparseableChildID(t *testing.T) {
 	service := terraformutils.Service{}
-	service.ParseFilters([]string{
+	if err := service.ParseFilters([]string{
 		"devicefarm_project='arn:aws:devicefarm:us-west-2:123456789012:project:project-parent'",
 		"devicefarm_device_pool=malformed",
-	})
+	}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	filter := deviceFarmProjectIDFilter(service.Filter)
 	if !awsIDFilterAllows(filter, "arn:aws:devicefarm:us-west-2:123456789012:project:project-other") {
@@ -177,10 +181,12 @@ func TestDeviceFarmProjectIDFilterAllowsAllForUnparseableChildID(t *testing.T) {
 
 func TestDeviceFarmProjectIDFilterAllowsAllForChildAttributeFilters(t *testing.T) {
 	service := terraformutils.Service{}
-	service.ParseFilters([]string{
+	if err := service.ParseFilters([]string{
 		"devicefarm_upload='arn:aws:devicefarm:us-west-2:123456789012:upload:project-upload/upload-id'",
 		"Type=devicefarm_device_pool;Name=name;Value=phones",
-	})
+	}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	filter := deviceFarmProjectIDFilter(service.Filter)
 	if !awsIDFilterAllows(filter, "arn:aws:devicefarm:us-west-2:123456789012:project:project-other") {
@@ -193,10 +199,12 @@ func TestDeviceFarmProjectIDFilterAllowsAllForChildAttributeFilters(t *testing.T
 
 func TestDeviceFarmProjectIDFilterAllowsAllForProjectAttributeFilters(t *testing.T) {
 	service := terraformutils.Service{}
-	service.ParseFilters([]string{
+	if err := service.ParseFilters([]string{
 		"Type=devicefarm_project;Name=name;Value=core",
 		"devicefarm_device_pool='arn:aws:devicefarm:us-west-2:123456789012:devicepool:project-child/device-pool-id'",
-	})
+	}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	filter := deviceFarmProjectIDFilter(service.Filter)
 	if !awsIDFilterAllows(filter, "arn:aws:devicefarm:us-west-2:123456789012:project:project-other") {
@@ -206,10 +214,12 @@ func TestDeviceFarmProjectIDFilterAllowsAllForProjectAttributeFilters(t *testing
 
 func TestDeviceFarmProjectIDFilterAllowsAllForGlobalAttributeFilters(t *testing.T) {
 	service := terraformutils.Service{}
-	service.ParseFilters([]string{
+	if err := service.ParseFilters([]string{
 		"Name=name;Value=core",
 		"devicefarm_device_pool='arn:aws:devicefarm:us-west-2:123456789012:devicepool:project-child/device-pool-id'",
-	})
+	}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	filter := deviceFarmProjectIDFilter(service.Filter)
 	if !awsIDFilterAllows(filter, "arn:aws:devicefarm:us-west-2:123456789012:project:project-other") {
@@ -219,9 +229,11 @@ func TestDeviceFarmProjectIDFilterAllowsAllForGlobalAttributeFilters(t *testing.
 
 func TestDeviceFarmTypedFiltersLoadOnlyRequestedFamilies(t *testing.T) {
 	service := terraformutils.Service{}
-	service.ParseFilters([]string{
+	if err := service.ParseFilters([]string{
 		"devicefarm_test_grid_project='arn:aws:devicefarm:us-west-2:123456789012:testgrid-project:grid-id'",
-	})
+	}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	if deviceFarmShouldLoadProjects(service.Filter) {
 		t.Fatal("test-grid-only filter should not load project-scoped Device Farm resources")
@@ -240,13 +252,17 @@ func TestDeviceFarmUploadsAreFilterOnly(t *testing.T) {
 	}
 
 	globalService := terraformutils.Service{}
-	globalService.ParseFilters([]string{"Name=name;Value=app.apk"})
+	if err := globalService.ParseFilters([]string{"Name=name;Value=app.apk"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 	if deviceFarmShouldLoadUploads(globalService.Filter) {
 		t.Fatal("global filters should not load upload artifacts")
 	}
 
 	uploadService := terraformutils.Service{}
-	uploadService.ParseFilters([]string{"devicefarm_upload='arn:aws:devicefarm:us-west-2:123456789012:upload:project-id/upload-id'"})
+	if err := uploadService.ParseFilters([]string{"devicefarm_upload='arn:aws:devicefarm:us-west-2:123456789012:upload:project-id/upload-id'"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 	if !deviceFarmShouldLoadUploads(uploadService.Filter) {
 		t.Fatal("upload-specific filters should load upload artifacts")
 	}
@@ -256,7 +272,9 @@ func TestDeviceFarmTypedFiltersUseParentsOnlyForRequestedChildren(t *testing.T) 
 	projectArn := "arn:aws:devicefarm:us-west-2:123456789012:project:project-child"
 	devicePoolArn := "arn:aws:devicefarm:us-west-2:123456789012:devicepool:project-child/device-pool-id"
 	service := terraformutils.Service{}
-	service.ParseFilters([]string{"devicefarm_device_pool='" + devicePoolArn + "'"})
+	if err := service.ParseFilters([]string{"devicefarm_device_pool='" + devicePoolArn + "'"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	if !deviceFarmShouldLoadProjects(service.Filter) {
 		t.Fatal("device-pool filter should scan parent projects")
@@ -278,7 +296,9 @@ func TestDeviceFarmTypedFiltersUseParentsOnlyForRequestedChildren(t *testing.T) 
 func TestDeviceFarmProjectTypedFilterDoesNotLoadChildren(t *testing.T) {
 	projectArn := "arn:aws:devicefarm:us-west-2:123456789012:project:project-parent"
 	service := terraformutils.Service{}
-	service.ParseFilters([]string{"devicefarm_project='" + projectArn + "'"})
+	if err := service.ParseFilters([]string{"devicefarm_project='" + projectArn + "'"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	if !deviceFarmShouldLoadProjects(service.Filter) {
 		t.Fatal("project filter should load projects")

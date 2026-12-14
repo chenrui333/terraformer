@@ -81,10 +81,12 @@ func TestCloud9EnvironmentNotFound(t *testing.T) {
 
 func TestCloud9EnvironmentIDFilterIncludesMembershipParents(t *testing.T) {
 	service := terraformutils.Service{}
-	service.ParseFilters([]string{
+	if err := service.ParseFilters([]string{
 		"cloud9_environment_ec2=env-parent",
 		"cloud9_environment_membership='env-child#arn:aws:iam::123456789012:user/alice'",
-	})
+	}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	filter := cloud9EnvironmentIDFilter(service.Filter)
 	for _, environmentID := range []string{"env-parent", "env-child"} {
@@ -99,10 +101,12 @@ func TestCloud9EnvironmentIDFilterIncludesMembershipParents(t *testing.T) {
 
 func TestCloud9EnvironmentIDFilterAllowsAllForUnparseableMembershipID(t *testing.T) {
 	service := terraformutils.Service{}
-	service.ParseFilters([]string{
+	if err := service.ParseFilters([]string{
 		"cloud9_environment_ec2=env-parent",
 		"cloud9_environment_membership=missing-separator",
-	})
+	}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	filter := cloud9EnvironmentIDFilter(service.Filter)
 	if !awsIDFilterAllows(filter, "env-other") {
@@ -112,19 +116,23 @@ func TestCloud9EnvironmentIDFilterAllowsAllForUnparseableMembershipID(t *testing
 
 func TestCloud9EnvironmentIDFilterAllowsAllForAttributeFilters(t *testing.T) {
 	environmentService := terraformutils.Service{}
-	environmentService.ParseFilters([]string{
+	if err := environmentService.ParseFilters([]string{
 		"Type=cloud9_environment_ec2;Name=name;Value=dev",
 		"cloud9_environment_membership='env-child#arn:aws:iam::123456789012:user/alice'",
-	})
+	}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 	if filter := cloud9EnvironmentIDFilter(environmentService.Filter); !awsIDFilterAllows(filter, "env-other") {
 		t.Fatalf("Cloud9 environment attribute filter should disable parent prefilter: %#v", filter)
 	}
 
 	membershipService := terraformutils.Service{}
-	membershipService.ParseFilters([]string{
+	if err := membershipService.ParseFilters([]string{
 		"cloud9_environment_ec2=env-parent",
 		"Type=cloud9_environment_membership;Name=permissions;Value=read-write",
-	})
+	}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 	if filter := cloud9EnvironmentIDFilter(membershipService.Filter); !awsIDFilterAllows(filter, "env-other") {
 		t.Fatalf("Cloud9 membership attribute filter should disable parent prefilter: %#v", filter)
 	}
@@ -132,7 +140,9 @@ func TestCloud9EnvironmentIDFilterAllowsAllForAttributeFilters(t *testing.T) {
 
 func TestCloud9ShouldEmitEnvironmentSkipsMembershipOnlyFilters(t *testing.T) {
 	service := terraformutils.Service{}
-	service.ParseFilters([]string{"cloud9_environment_membership='env-child#arn:aws:iam::123456789012:user/alice'"})
+	if err := service.ParseFilters([]string{"cloud9_environment_membership='env-child#arn:aws:iam::123456789012:user/alice'"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	if cloud9ShouldEmitEnvironment(service.Filter, "env-child") {
 		t.Fatal("membership-only filter should scan but not emit parent environment")
@@ -141,10 +151,12 @@ func TestCloud9ShouldEmitEnvironmentSkipsMembershipOnlyFilters(t *testing.T) {
 
 func TestCloud9ShouldEmitEnvironmentHonorsEnvironmentFilters(t *testing.T) {
 	service := terraformutils.Service{}
-	service.ParseFilters([]string{
+	if err := service.ParseFilters([]string{
 		"cloud9_environment_ec2=env-parent",
 		"cloud9_environment_membership='env-child#arn:aws:iam::123456789012:user/alice'",
-	})
+	}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 
 	if !cloud9ShouldEmitEnvironment(service.Filter, "env-parent") {
 		t.Fatal("environment filter should emit matching environment")
@@ -156,13 +168,17 @@ func TestCloud9ShouldEmitEnvironmentHonorsEnvironmentFilters(t *testing.T) {
 
 func TestCloud9ShouldLoadMembershipsOnlyWhenRequested(t *testing.T) {
 	environmentService := terraformutils.Service{}
-	environmentService.ParseFilters([]string{"cloud9_environment_ec2=env-parent"})
+	if err := environmentService.ParseFilters([]string{"cloud9_environment_ec2=env-parent"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 	if cloud9ShouldLoadEnvironmentMemberships(environmentService.Filter) {
 		t.Fatal("environment-only filter should not load membership resources")
 	}
 
 	membershipService := terraformutils.Service{}
-	membershipService.ParseFilters([]string{"cloud9_environment_membership='env-child#arn:aws:iam::123456789012:user/alice'"})
+	if err := membershipService.ParseFilters([]string{"cloud9_environment_membership='env-child#arn:aws:iam::123456789012:user/alice'"}); err != nil {
+		t.Fatalf("ParseFilters() error = %v", err)
+	}
 	if !cloud9ShouldLoadEnvironmentMemberships(membershipService.Filter) {
 		t.Fatal("membership filter should load memberships")
 	}
