@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/manicminer/hamilton/msgraph"
 )
 
 func TestAzureADGraphMigration(t *testing.T) {
@@ -62,7 +61,7 @@ func TestAzureADAssignmentScope(t *testing.T) {
 		t.Fatal("assignment filter did not restrict resource principal discovery")
 	}
 	for _, id := range []string{"one", "two"} {
-		if err := g.appendResource(&msgraph.AppRoleAssignment{PrincipalId: stringPtr("grantee"), ResourceId: stringPtr("target"), Id: stringPtr(id)}); err != nil {
+		if err := g.appendResource(&appRoleAssignment{PrincipalID: "grantee", ResourceID: "target", ID: id}); err != nil {
 			t.Fatal(err)
 		}
 	}

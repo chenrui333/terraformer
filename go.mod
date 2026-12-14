@@ -445,7 +445,6 @@ require (
 	github.com/linode/linodego/v3 v3.0.1
 	github.com/logzio/logzio_terraform_client v1.33.0
 	github.com/mackerelio/mackerel-client-go v0.49.0
-	github.com/manicminer/hamilton v0.72.0
 	github.com/microsoft/azure-devops-go-api/azuredevops v1.0.0-b5
 	github.com/mitchellh/go-homedir v1.1.0
 	github.com/newrelic/newrelic-client-go/v2 v2.101.0

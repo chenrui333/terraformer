@@ -5,11 +5,12 @@ package azuread
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/hashicorp/go-azure-sdk/sdk/auth"
+	"github.com/hashicorp/go-azure-sdk/sdk/client/msgraph"
 	"github.com/hashicorp/go-azure-sdk/sdk/environments"
-	"github.com/manicminer/hamilton/msgraph"
 )
 
 type AzureADService struct { //nolint
@@ -21,9 +22,8 @@ type ServiceGenerator interface {
 	GetResourceConnections() map[string][]string
 }
 
-func (az *AzureADService) getAuthorizer() (auth.Authorizer, error) {
+func (az *AzureADService) graphClient(ctx context.Context) (*msgraph.Client, error) {
 	environment := environments.AzurePublic()
-	ctx := context.Background()
 	tenantID := az.Args["tenant_id"].(string)
 	clientID := az.Args["client_id"].(string)
 	clientSecret := az.Args["client_secret"].(string)
@@ -39,66 +39,12 @@ func (az *AzureADService) getAuthorizer() (auth.Authorizer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return authorizer, nil
-}
-
-func (az *AzureADService) getUserClient() (*msgraph.UsersClient, error) {
-	authorizer, err := az.getAuthorizer()
+	client, err := msgraph.NewClient(environment.MicrosoftGraph, "Terraformer", msgraph.VersionOnePointZero)
 	if err != nil {
 		return nil, err
 	}
-
-	client := msgraph.NewUsersClient()
-	client.BaseClient.Authorizer = authorizer
-
-	return client, nil
-}
-
-func (az *AzureADService) getApplicationsClient() (*msgraph.ApplicationsClient, error) {
-	authorizer, err := az.getAuthorizer()
-	if err != nil {
-		return nil, err
-	}
-
-	client := msgraph.NewApplicationsClient()
-	client.BaseClient.Authorizer = authorizer
-
-	return client, nil
-}
-
-func (az *AzureADService) getGroupsClient() (*msgraph.GroupsClient, error) {
-	authorizer, err := az.getAuthorizer()
-	if err != nil {
-		return nil, err
-	}
-
-	client := msgraph.NewGroupsClient()
-	client.BaseClient.Authorizer = authorizer
-
-	return client, nil
-}
-
-func (az *AzureADService) getServicePrincipalsClient() (*msgraph.ServicePrincipalsClient, error) {
-	authorizer, err := az.getAuthorizer()
-	if err != nil {
-		return nil, err
-	}
-
-	client := msgraph.NewServicePrincipalsClient()
-	client.BaseClient.Authorizer = authorizer
-
-	return client, nil
-}
-
-func (az *AzureADService) getAppRoleAssignmentsClient() (*msgraph.AppRoleAssignedToClient, error) {
-	authorizer, err := az.getAuthorizer()
-	if err != nil {
-		return nil, err
-	}
-
-	client := msgraph.NewAppRoleAssignedToClient()
-	client.BaseClient.Authorizer = authorizer
-
+	client.SetAuthorizer(authorizer)
+	client.DisableRetries = true // Disable eventual consistency retries, not throttling retries.
 	return client, nil
 }
 
@@ -113,31 +59,49 @@ func (az *AzureADService) appendSimpleResource(id string, resourceName string, r
 	az.Resources = append(az.Resources, newResource)
 }
 
-func azureADRequiredString(resourceType, field string, value *string) (string, error) {
-	if value == nil || *value == "" {
-		return "", fmt.Errorf("%s resource is missing %s", resourceType, field)
-	}
-	return *value, nil
+type directoryObject struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
 }
 
-func azureADStringValue(value *string) string {
-	if value == nil {
-		return ""
+func (az *AzureADService) initDirectoryObjects(kind string) error {
+	ctx := context.Background()
+	client, err := az.graphClient(ctx)
+	if err != nil {
+		return err
 	}
-	return *value
+	return az.discoverDirectoryObjects(ctx, client, kind)
 }
 
-func azureADResourceName(displayName *string, fallback string) string {
-	if displayName != nil && *displayName != "" {
-		return *displayName
+func (az *AzureADService) discoverDirectoryObjects(ctx context.Context, client *msgraph.Client, kind string) error {
+	objects, err := listGraph[directoryObject](ctx, client, strings.TrimSuffix(graphPath(kind), "/"), "id,displayName")
+	if err != nil {
+		return err
 	}
-	return fallback
+	start := len(az.Resources)
+	for i := range objects {
+		if err := az.appendDirectoryObject(kind, &objects[i]); err != nil {
+			az.Resources = az.Resources[:start]
+			return err
+		}
+	}
+	return nil
 }
 
-func azureADQualifiedResourceName(displayName *string, id string) string {
-	name := azureADResourceName(displayName, id)
-	if name == id {
+func (az *AzureADService) appendDirectoryObject(kind string, object *directoryObject) error {
+	if object == nil {
+		return fmt.Errorf("azuread_%s resource is nil", kind)
+	}
+	if object.ID == "" {
+		return fmt.Errorf("azuread_%s resource is missing id", kind)
+	}
+	az.appendSimpleResource(graphPath(kind)+object.ID, azureADQualifiedResourceName(object.DisplayName, object.ID), "azuread_"+kind)
+	return nil
+}
+
+func azureADQualifiedResourceName(displayName, id string) string {
+	if displayName == "" || displayName == id {
 		return id
 	}
-	return name + "-" + id
+	return displayName + "-" + id
 }

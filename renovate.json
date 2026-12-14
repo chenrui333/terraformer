@@ -115,7 +115,7 @@
       "matchPackageNames": [
         "/^github\\.com/Azure\\//",
         "/^github\\.com/hashicorp/go-azure-helpers$/",
-        "/^github\\.com/manicminer/hamilton($|\\/)/",
+        "/^github\\.com/hashicorp/go-azure-sdk\\//",
         "/^github\\.com/microsoft/azure-devops-go-api($|\\/)/"
       ],
       "groupName": "azure provider dependencies",
