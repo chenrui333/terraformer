@@ -22,7 +22,7 @@ DENIED = 'fixture-denied-body-not-for-logs'
 
 def fixture(key):
     module = 'google' if key == 'google-beta' else key
-    return importlib.import_module(module + '_case').case(key)
+    return importlib.import_module(module + '_case').case(key.split('_', 1)[0])
 
 
 @contextmanager
@@ -38,10 +38,12 @@ def serve(case):
             # AWS JSON APIs share POST /. Distinguish discovery and read
             # actions from each other and from STS credential validation.
             operation = self.headers.get('X-Amz-Target', path)
-            self.server.requests.append(operation)
             body = self.rfile.read(int(self.headers.get('Content-Length', '0')))
+            if host.endswith('.amazonaws.com') and operation == '/' and body.startswith(b'Action='):
+                operation = parse_qs(body).get(b'Action', [b'/'])[0].decode('ascii')
+            self.server.requests.append(operation)
             if self.server.deny and operation in case['discovery']:
-                response = (403, {'error': DENIED, 'message': DENIED})
+                response = (403, {'error': DENIED, 'message': DENIED, 'errors': [{'reason': DENIED}]})
             else:
                 response = case['route'](self.command, host, path, parse_qs(url.query, keep_blank_values=True),
                                          self.headers, body)

@@ -9,15 +9,50 @@ work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/functional.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/mirror"
 export GOWORK=off CGO_ENABLED=0 PYTHONDONTWRITEBYTECODE=1
-providers=(aws google google-beta azurerm azuread cloudflare datadog gitlab okta vault)
-if (($#)); then providers=("$@"); fi
-for name in "${providers[@]}"; do
-  [[ $name =~ ^[a-z][a-z0-9-]*$ ]] || exit 2
+# One signed installation per plugin, even if several isolated cases use it.
+# Select either a whole publisher type or a single type_family fixture.
+cases=()
+declare -A plugins=()
+cluster=false
+selectors=("$@")
+if ((${#selectors[@]} == 0)); then selectors=(all); fi
+for selector in "${selectors[@]}"; do
+  [[ $selector =~ ^[a-z][a-z0-9_-]*$ ]] || exit 2
+  case "$selector" in
+    all|kubernetes|helm) cluster=true ;;
+  esac
+  matched=false
+  for file in tests/providers/*_case.py; do
+    name=${file##*/}
+    name=${name%_case.py}
+    plugin=${name%%_*}
+    if [[ $selector == all || $selector == "$plugin" || $selector == "$name" ]]; then
+      matched=true
+      cases+=("$name")
+      plugins[$plugin]=1
+    fi
+  done
+  if [[ $selector == all || $selector == google-beta ]]; then
+    cases+=(google-beta)
+    plugins[google-beta]=1
+  elif [[ $selector != kubernetes && $selector != helm && $matched == false ]]; then
+    echo "No functional fixture for $selector" >&2
+    exit 2
+  fi
 done
+if $cluster; then plugins[kubernetes]=1; plugins[helm]=1; fi
 cp "$(command -v terraform)" "$work/terraform"
 cp "$(command -v tofu)" "$work/tofu"
-go build -mod=readonly -tags=disable_grpc_modules -ldflags='-s -w' -o "$work/terraformer" .
-for name in "${providers[@]}" kubernetes helm; do
+tags=disable_grpc_modules,tfm_select
+for plugin in "${!plugins[@]}"; do
+  case "$plugin" in
+    azurerm) tags+=,tfm_azure ;;
+    google-beta) tags+=,tfm_google ;;
+    *) tags+=",tfm_$plugin" ;;
+  esac
+done
+go build -mod=readonly -tags="$tags" -ldflags='-s -w' -o "$work/terraformer" .
+for name in "${!plugins[@]}"; do
   python3 - "$name" "$work/mirror" <<'PY'
 import json
 import shutil
@@ -31,9 +66,12 @@ PY
 done
 # OpenTofu's mirror walk requires a real registry directory, not a symlink.
 cp -al "$work/mirror/registry.terraform.io" "$work/mirror/registry.opentofu.org"
-go test -c -o "$work/kube.test" ./tests/kubernetes
+if $cluster; then go test -c -o "$work/kube.test" ./tests/kubernetes; fi
 
-python3 tests/providers/functional.py --hosts "${providers[@]}" > "$work/hosts"
+touch "$work/hosts"
+if ((${#cases[@]})); then
+  python3 tests/providers/functional.py --hosts "${cases[@]}" > "$work/hosts"
+fi
 hosts=()
 san=DNS:localhost
 while read -r name; do
@@ -52,6 +90,10 @@ run=(docker run --rm --network=none --cap-drop=ALL --security-opt=no-new-privile
   -e TF_BINARY=/tools/terraform -e TOFU_BINARY=/tools/tofu
   python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3)
 status=0
-"${run[@]}" /tools/kube.test -test.v -test.run '^TestKubernetesAndHelmImport$' || status=1
-"${run[@]}" python3 -B /cases/functional.py "${providers[@]}" || status=1
+if $cluster; then
+  "${run[@]}" /tools/kube.test -test.v -test.run '^TestKubernetesAndHelmImport$' || status=1
+fi
+if ((${#cases[@]})); then
+  "${run[@]}" python3 -B /cases/functional.py "${cases[@]}" || status=1
+fi
 exit "$status"
