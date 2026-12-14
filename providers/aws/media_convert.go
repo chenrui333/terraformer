@@ -87,7 +87,7 @@ func (g *MediaConvertGenerator) loadQueues(svc *mediaconvert.Client) error {
 
 func mediaConvertAccountEndpoint(ctx context.Context, svc mediaconvert.DescribeEndpointsAPIClient) (string, error) {
 	p := mediaconvert.NewDescribeEndpointsPaginator(svc, &mediaconvert.DescribeEndpointsInput{
-		Mode: mediaconverttypes.DescribeEndpointsModeGetOnly,
+		Mode: mediaconverttypes.DescribeEndpointsModeGetOnly, //nolint:staticcheck // Omitting Mode would let the legacy fallback create an endpoint.
 	})
 	for p.HasMorePages() {
 		page, err := p.NextPage(ctx)

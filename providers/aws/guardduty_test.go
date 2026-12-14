@@ -90,7 +90,7 @@ func TestGuardDutyDetectorResource(t *testing.T) {
 	resource, ok := newGuardDutyDetectorResource(testGuardDutyDetectorID, &guardduty.GetDetectorOutput{
 		FindingPublishingFrequency: guarddutytypes.FindingPublishingFrequencyFifteenMinutes,
 		Status:                     guarddutytypes.DetectorStatusEnabled,
-		DataSources: &guarddutytypes.DataSourceConfigurationsResult{
+		DataSources: &guarddutytypes.DataSourceConfigurationsResult{ //nolint:staticcheck // Exercise Terraform's legacy detector datasources block, not Features.
 			S3Logs: &guarddutytypes.S3LogsConfigurationResult{Status: guarddutytypes.DataSourceStatusEnabled},
 			Kubernetes: &guarddutytypes.KubernetesConfigurationResult{
 				AuditLogs: &guarddutytypes.KubernetesAuditLogsConfigurationResult{Status: guarddutytypes.DataSourceStatusDisabled},
@@ -412,7 +412,7 @@ func TestGuardDutyOrganizationAdminAccountResource(t *testing.T) {
 func TestGuardDutyOrganizationConfigurationResource(t *testing.T) {
 	resource, ok := newGuardDutyOrganizationConfigurationResource(testGuardDutyDetectorID, &guardduty.DescribeOrganizationConfigurationOutput{
 		AutoEnableOrganizationMembers: guarddutytypes.AutoEnableMembersAll,
-		DataSources: &guarddutytypes.OrganizationDataSourceConfigurationsResult{
+		DataSources: &guarddutytypes.OrganizationDataSourceConfigurationsResult{ //nolint:staticcheck // Exercise Terraform's legacy organization datasources block, not Features.
 			S3Logs: &guarddutytypes.OrganizationS3LogsConfigurationResult{AutoEnable: aws.Bool(true)},
 			Kubernetes: &guarddutytypes.OrganizationKubernetesConfigurationResult{
 				AuditLogs: &guarddutytypes.OrganizationKubernetesAuditLogsConfigurationResult{AutoEnable: aws.Bool(false)},

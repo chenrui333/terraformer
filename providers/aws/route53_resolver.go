@@ -25,7 +25,7 @@ const (
 	route53ResolverFirewallDomainListResourceType           = "aws_route53_resolver_firewall_domain_list"
 	route53ResolverFirewallRuleGroupResourceType            = "aws_route53_resolver_firewall_rule_group"
 	route53ResolverFirewallRuleResourceType                 = "aws_route53_resolver_firewall_rule"
-	route53ResolverFirewallRuleGroupAssociationResourceType = "aws_route53_resolver_firewall_rule_group_association"
+	route53ResolverFirewallRuleGroupAssociationResourceType = "aws_route53_resolver_firewall_rule_group_association" //nolint:gosec // G101: Terraform resource type name, not a credential.
 	route53ResolverConfigResourceType                       = "aws_route53_resolver_config"
 	route53ResolverDNSSECConfigResourceType                 = "aws_route53_resolver_dnssec_config"
 	route53ResolverFirewallConfigResourceType               = "aws_route53_resolver_firewall_config"

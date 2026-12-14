@@ -23,7 +23,7 @@ const (
 	sesv2ConfigurationSetResourceType                 = "aws_sesv2_configuration_set"
 	sesv2ConfigurationSetEventDestinationResourceType = "aws_sesv2_configuration_set_event_destination"
 	sesv2ContactListResourceType                      = "aws_sesv2_contact_list"
-	sesv2DedicatedIPAssignmentResourceType            = "aws_sesv2_dedicated_ip_assignment"
+	sesv2DedicatedIPAssignmentResourceType            = "aws_sesv2_dedicated_ip_assignment" //nolint:gosec // G101: Terraform resource type name, not a credential.
 	sesv2DedicatedIPPoolResourceType                  = "aws_sesv2_dedicated_ip_pool"
 	sesv2EmailIdentityResourceType                    = "aws_sesv2_email_identity"
 	sesv2EmailIdentityFeedbackAttributesResourceType  = "aws_sesv2_email_identity_feedback_attributes"
