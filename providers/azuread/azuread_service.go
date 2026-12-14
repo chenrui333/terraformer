@@ -56,6 +56,11 @@ func (az *AzureADService) appendSimpleResource(id string, resourceName string, r
 	newResource := terraformutils.NewResource(id, resourceName, resourceType, az.ProviderName, map[string]string{
 		"id": id,
 	}, []string{}, map[string]interface{}{})
+	// Graph omits writebackConfiguration for groups without writeback.
+	// AzureAD only updates this attribute on read when the block is present.
+	if resourceType == "azuread_group" {
+		newResource.InstanceState.Attributes["writeback_enabled"] = "false"
+	}
 	az.Resources = append(az.Resources, newResource)
 }
 

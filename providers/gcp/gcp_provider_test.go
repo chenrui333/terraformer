@@ -63,8 +63,11 @@ func TestGCPProviderInitClearsProviderTypeWhenOmitted(t *testing.T) {
 	t.Setenv("GOOGLE_CLOUD_PROJECT", "test-project")
 
 	provider := GCPProvider{}
-	if err := provider.Init([]string{"global", "test-project", "beta"}); err != nil {
+	if err := provider.Init([]string{"global", "explicit-project", "beta"}); err != nil {
 		t.Fatalf("Init with beta provider returned error: %v", err)
+	}
+	if provider.GetConfig().GetAttr("project").AsString() != "explicit-project" {
+		t.Fatal("beta refresh did not use the selected project")
 	}
 	if provider.GetName() != "google-beta" {
 		t.Fatalf("GetName() = %q, want %q", provider.GetName(), "google-beta")
@@ -72,6 +75,9 @@ func TestGCPProviderInitClearsProviderTypeWhenOmitted(t *testing.T) {
 
 	if err := provider.Init([]string{"global"}); err != nil {
 		t.Fatalf("Init without provider type returned error: %v", err)
+	}
+	if provider.GetConfig().GetAttr("project").AsString() != "test-project" {
+		t.Fatal("stable refresh kept the old project")
 	}
 	if provider.GetName() != "google" {
 		t.Fatalf("GetName() = %q, want %q", provider.GetName(), "google")
