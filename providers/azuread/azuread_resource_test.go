@@ -7,12 +7,7 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/manicminer/hamilton/msgraph"
 )
-
-func stringPtr(value string) *string {
-	return &value
-}
 
 func TestAzureADAppendResourceFallsBackToIDName(t *testing.T) {
 	tests := []struct {
@@ -26,9 +21,7 @@ func TestAzureADAppendResourceFallsBackToIDName(t *testing.T) {
 			name: "application",
 			append: func() ([]terraformutils.Resource, error) {
 				generator := &ApplicationServiceGenerator{}
-				err := generator.appendResource(&msgraph.Application{
-					DirectoryObject: msgraph.DirectoryObject{Id: stringPtr("application-id")},
-				})
+				err := generator.appendDirectoryObject("application", &directoryObject{ID: "application-id"})
 				return generator.Resources, err
 			},
 			wantID:   "/applications/application-id",
@@ -39,9 +32,7 @@ func TestAzureADAppendResourceFallsBackToIDName(t *testing.T) {
 			name: "group",
 			append: func() ([]terraformutils.Resource, error) {
 				generator := &GroupServiceGenerator{}
-				err := generator.appendResource(&msgraph.Group{
-					DirectoryObject: msgraph.DirectoryObject{Id: stringPtr("group-id")},
-				})
+				err := generator.appendDirectoryObject("group", &directoryObject{ID: "group-id"})
 				return generator.Resources, err
 			},
 			wantID:   "/groups/group-id",
@@ -52,9 +43,7 @@ func TestAzureADAppendResourceFallsBackToIDName(t *testing.T) {
 			name: "service principal",
 			append: func() ([]terraformutils.Resource, error) {
 				generator := &ServicePrincipalServiceGenerator{}
-				err := generator.appendResource(&msgraph.ServicePrincipal{
-					DirectoryObject: msgraph.DirectoryObject{Id: stringPtr("principal-id")},
-				})
+				err := generator.appendDirectoryObject("service_principal", &directoryObject{ID: "principal-id"})
 				return generator.Resources, err
 			},
 			wantID:   "/servicePrincipals/principal-id",
@@ -65,9 +54,7 @@ func TestAzureADAppendResourceFallsBackToIDName(t *testing.T) {
 			name: "user",
 			append: func() ([]terraformutils.Resource, error) {
 				generator := &UserServiceGenerator{}
-				err := generator.appendResource(&msgraph.User{
-					DirectoryObject: msgraph.DirectoryObject{Id: stringPtr("user-id")},
-				})
+				err := generator.appendDirectoryObject("user", &directoryObject{ID: "user-id"})
 				return generator.Resources, err
 			},
 			wantID:   "/users/user-id",
@@ -78,10 +65,10 @@ func TestAzureADAppendResourceFallsBackToIDName(t *testing.T) {
 			name: "app role assignment",
 			append: func() ([]terraformutils.Resource, error) {
 				generator := &AppRoleAssignmentServiceGenerator{}
-				err := generator.appendResource(&msgraph.AppRoleAssignment{
-					Id:          stringPtr("assignment-id"),
-					PrincipalId: stringPtr("principal-id"),
-					ResourceId:  stringPtr("target-id"),
+				err := generator.appendResource(&appRoleAssignment{
+					ID:          "assignment-id",
+					PrincipalID: "principal-id",
+					ResourceID:  "target-id",
 				})
 				return generator.Resources, err
 			},
@@ -123,50 +110,50 @@ func TestAzureADAppendResourceRequiresImportIDs(t *testing.T) {
 		{
 			name: "application nil resource",
 			append: func() error {
-				return (&ApplicationServiceGenerator{}).appendResource(nil)
+				return (&ApplicationServiceGenerator{}).appendDirectoryObject("application", nil)
 			},
 			wantErr: "resource is nil",
 		},
 		{
 			name: "application id",
 			append: func() error {
-				return (&ApplicationServiceGenerator{}).appendResource(&msgraph.Application{})
+				return (&ApplicationServiceGenerator{}).appendDirectoryObject("application", &directoryObject{})
 			},
 			wantErr: "missing id",
 		},
 		{
 			name: "group id",
 			append: func() error {
-				return (&GroupServiceGenerator{}).appendResource(&msgraph.Group{})
+				return (&GroupServiceGenerator{}).appendDirectoryObject("group", &directoryObject{})
 			},
 			wantErr: "missing id",
 		},
 		{
 			name: "service principal id",
 			append: func() error {
-				return (&ServicePrincipalServiceGenerator{}).appendResource(&msgraph.ServicePrincipal{})
+				return (&ServicePrincipalServiceGenerator{}).appendDirectoryObject("service_principal", &directoryObject{})
 			},
 			wantErr: "missing id",
 		},
 		{
 			name: "user id",
 			append: func() error {
-				return (&UserServiceGenerator{}).appendResource(&msgraph.User{})
+				return (&UserServiceGenerator{}).appendDirectoryObject("user", &directoryObject{})
 			},
 			wantErr: "missing id",
 		},
 		{
 			name: "app role principal id",
 			append: func() error {
-				return (&AppRoleAssignmentServiceGenerator{}).appendResource(&msgraph.AppRoleAssignment{Id: stringPtr("assignment-id")})
+				return (&AppRoleAssignmentServiceGenerator{}).appendResource(&appRoleAssignment{ID: "assignment-id"})
 			},
 			wantErr: "missing principalId",
 		},
 		{
 			name: "app role target id",
 			append: func() error {
-				return (&AppRoleAssignmentServiceGenerator{}).appendResource(&msgraph.AppRoleAssignment{
-					PrincipalId: stringPtr("principal-id"), Id: stringPtr("assignment-id"),
+				return (&AppRoleAssignmentServiceGenerator{}).appendResource(&appRoleAssignment{
+					PrincipalID: "principal-id", ID: "assignment-id",
 				})
 			},
 			wantErr: "missing resourceId",
@@ -174,7 +161,7 @@ func TestAzureADAppendResourceRequiresImportIDs(t *testing.T) {
 		{
 			name: "app role assignment id",
 			append: func() error {
-				return (&AppRoleAssignmentServiceGenerator{}).appendResource(&msgraph.AppRoleAssignment{PrincipalId: stringPtr("principal-id")})
+				return (&AppRoleAssignmentServiceGenerator{}).appendResource(&appRoleAssignment{PrincipalID: "principal-id"})
 			},
 			wantErr: "missing id",
 		},

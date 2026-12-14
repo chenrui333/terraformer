@@ -909,8 +909,6 @@ github.com/logzio/logzio_terraform_client v1.33.0 h1:SqVvVHiCglOTljU2Qv0RpmgezuL
 github.com/logzio/logzio_terraform_client v1.33.0/go.mod h1:uHDfeEUPf4kmzfCBBWITIXxWCOJO94ZPWHHZCZOLk/0=
 github.com/mackerelio/mackerel-client-go v0.49.0 h1:QS1VsisFK3BvI27FrL4mypqCpZn0SZ3R/e5FiERIGes=
 github.com/mackerelio/mackerel-client-go v0.49.0/go.mod h1:zPdPZuuSrKOcWPpsW4aiMi+XubuvQqqPzPuAT/YE+/E=
-github.com/manicminer/hamilton v0.72.0 h1:QWW/FUt2AJtdaHIPiiZgQIVFL9I42HbH11MX972Hlkg=
-github.com/manicminer/hamilton v0.72.0/go.mod h1:u80g9rPtJpCG7EC0iayttt8UfeAp6jknClixgZGE950=
 github.com/markbates/oncer v0.0.0-20181203154359-bf2de49a0be2/go.mod h1:Ld9puTsIW75CHf65OeIOkyKbteujpZVXDpWK6YGZbxE=
 github.com/markbates/safe v1.0.1/go.mod h1:nAqgmRi7cY2nqMc92/bSEeQA+R4OheNU2T1kNSCBdG0=
 github.com/mattermost/xml-roundtrip-validator v0.1.0 h1:RXbVD2UAl7A7nOTR4u7E3ILa4IbtvKBHw64LDsmu9hU=
