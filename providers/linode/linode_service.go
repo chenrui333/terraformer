@@ -25,7 +25,17 @@ func (s *LinodeService) generateClient() (linodego.Client, error) {
 		return linodeClient, err
 	}
 	linodeClient.SetToken(token)
-	linodeClient.SetDebug(s.Verbose)
+	// SDK debug logs response bodies and API error reasons, even when
+	// Terraformer's own verbose diagnostics would withhold those details.
+	linodeClient.SetDebug(false)
+	// linodego accepts non-2xx JSON without an errors array as success.
+	// A gateway denial must not look like an empty inventory.
+	linodeClient.OnAfterResponse(func(resp *http.Response) error {
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return fmt.Errorf("linode: unexpected HTTP status %d", resp.StatusCode)
+		}
+		return nil
+	})
 	return linodeClient, nil
 }
 

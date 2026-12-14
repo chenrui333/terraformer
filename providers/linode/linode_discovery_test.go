@@ -343,6 +343,53 @@ func TestNodeBalancerGeneratorInitResourcesUsesGeneratedClient(t *testing.T) {
 	assertLinodeResource(t, resources[0], "101", terraformutils.TfSanitize("101"), "linode_nodebalancer", map[string]string{})
 }
 
+type discoveryLog struct{ strings.Builder }
+
+func (l *discoveryLog) Debugf(format string, args ...any) { _, _ = fmt.Fprintf(l, format, args...) }
+func (l *discoveryLog) Warnf(format string, args ...any)  { _, _ = fmt.Fprintf(l, format, args...) }
+func (l *discoveryLog) Errorf(format string, args ...any) { _, _ = fmt.Fprintf(l, format, args...) }
+
+func TestVerboseLinodeDiscoveryRejectsDenialsWithoutLoggingBodies(t *testing.T) {
+	const token = "fixture-linode"
+	const denied = "private-denial-body"
+	for _, envelope := range []string{"linode", "gateway"} {
+		t.Run(envelope, func(t *testing.T) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "Bearer "+token {
+					t.Error("discovery did not authenticate")
+				}
+				if envelope == "linode" {
+					writeLinodeError(t, w, http.StatusForbidden, denied)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"message":"` + denied + `"}`))
+			}))
+			t.Cleanup(server.Close)
+			t.Setenv("LINODE_URL", server.URL)
+			t.Setenv("LINODE_CA", writeTestLinodeCA(t, server))
+			t.Setenv("LINODE_API_VERSION", "v4")
+
+			generator := &DomainGenerator{}
+			generator.Verbose = true
+			generator.SetArgs(map[string]interface{}{"token": token})
+			client, err := generator.generateClient()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var output discoveryLog
+			client.SetLogger(&output)
+			if _, err := generator.loadDomains(client); err == nil || !strings.Contains(err.Error(), "403") {
+				t.Fatal("expected a forbidden response from domain discovery")
+			}
+			if strings.Contains(output.String(), token) || strings.Contains(output.String(), denied) {
+				t.Fatal("verbose discovery logged credentials or the response body")
+			}
+		})
+	}
+}
+
 func TestNewLinodeHTTPClientPreservesProxyAwareTransport(t *testing.T) {
 	client := newLinodeHTTPClient()
 	transport, ok := client.Transport.(*http.Transport)

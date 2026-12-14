@@ -3,6 +3,8 @@
 package heroku
 
 import (
+	"net/http"
+
 	"github.com/chenrui333/terraformer/terraformutils"
 	heroku "github.com/heroku/heroku-go/v6"
 )
@@ -12,7 +14,10 @@ type HerokuService struct { //nolint
 }
 
 func (s *HerokuService) generateService() *heroku.Service {
-	heroku.DefaultTransport.Password = s.Args["api_key"].(string)
-	heroku.DefaultTransport.Debug = s.Verbose
-	return heroku.NewService(heroku.DefaultClient)
+	// Keep credentials local to this import. SDK debug dumps entire response
+	// bodies, including error details that Terraformer withholds from logs.
+	return heroku.NewService(&http.Client{Transport: &heroku.Transport{
+		Password:  s.Args["api_key"].(string),
+		Transport: http.DefaultTransport,
+	}})
 }

@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/opsgenie/opsgenie-go-sdk-v2/client"
+	"github.com/sirupsen/logrus"
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -54,7 +55,13 @@ func (p *OpsgenieProvider) InitService(serviceName string, verbose bool) error {
 		return errors.New(p.GetName() + ": " + serviceName + " not supported service")
 	}
 	p.Service.SetArgs(map[string]interface{}{
-		"config": &client.Config{ApiKey: p.APIKey, OpsGenieAPIURL: p.apiURL},
+		"config": &client.Config{
+			ApiKey:         p.APIKey,
+			OpsGenieAPIURL: p.apiURL,
+			// The SDK logs the raw API response before returning the error.
+			// Let the importer classify and report it without exposing the body.
+			LogLevel: logrus.FatalLevel,
+		},
 	})
 	return nil
 }
