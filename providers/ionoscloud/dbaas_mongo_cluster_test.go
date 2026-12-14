@@ -60,6 +60,9 @@ const (
 func TestMongoClusterScopedDiscovery(t *testing.T) {
 	for _, filter := range []string{"mongo_cluster=" + mongoID, "Type=ionoscloud_mongo_cluster;Name=id;Value=" + mongoID} {
 		s := mongoService(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer test" {
+				t.Error("missing token authorization")
+			}
 			if r.Method != http.MethodGet || r.URL.Path != mongoPath+"/"+mongoID {
 				t.Errorf("expected direct cluster read, got %s %s", r.Method, r.URL)
 				http.NotFound(w, r)
@@ -80,6 +83,11 @@ func TestMongoClusterScopedDiscovery(t *testing.T) {
 }
 
 func TestMongoClusterPaginationAndSizing(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("pagination left the configured API origin")
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer other.Close()
 	s := mongoService(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != mongoPath {
 			t.Errorf("unexpected discovery: %s %s", r.Method, r.URL)
@@ -89,7 +97,7 @@ func TestMongoClusterPaginationAndSizing(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Query().Get("offset") {
 		case "0":
-			_, _ = io.WriteString(w, `{"items":[{"id":"failed","metadata":{"state":"FAILED"}},{"id":"busy","metadata":{"state":"BUSY"}}],"_links":{"next":"?offset=2&limit=2"}}`)
+			_, _ = fmt.Fprintf(w, `{"items":[{"id":"failed","metadata":{"state":"FAILED"}},{"id":"busy","metadata":{"state":"BUSY"}}],"_links":{"next":"%s/not-clusters?offset=2&limit=2"}}`, other.URL)
 		case "2":
 			_, _ = fmt.Fprintf(w, `{"items":[%s,%s]}`, mongoJSON, strings.Replace(mongoJSON, mongoID, "other", 1))
 		default:
@@ -109,6 +117,62 @@ func TestMongoClusterPaginationAndSizing(t *testing.T) {
 	rows = s.GetResources()
 	if len(rows) != 1 || rows[0].InstanceState.ID != mongoID {
 		t.Fatalf("location filter did not narrow discovery: %+v", rows)
+	}
+}
+
+func TestMongoClusterEndpointAndRateLimit(t *testing.T) {
+	if got := mongoClustersURL(""); got != "https://api.ionos.com"+mongoPath {
+		t.Fatalf("unexpected default MongoDB endpoint %q", got)
+	}
+	if got := mongoClustersURL("example.org/proxy/"); got != "https://example.org/proxy"+mongoPath {
+		t.Fatalf("unexpected proxy endpoint %q", got)
+	}
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		user, password, ok := r.BasicAuth()
+		if !ok || user != "fixture" || password != "test" || r.URL.RequestURI() != mongoPath+"?offset=0" {
+			t.Error("expected basic auth on the configured cluster list endpoint")
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if calls == 1 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"items":[%s]}`, mongoJSON)
+	}))
+	defer server.Close()
+	p := &IonosCloudProvider{url: server.URL + "/databases/mongodb/", username: "fixture", password: "test"}
+	if err := p.InitService("mongo_cluster", false); err != nil {
+		t.Fatal(err)
+	}
+	s := p.GetService()
+	if err := s.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 || len(s.GetResources()) != 1 || s.GetResources()[0].InstanceState.ID != mongoID {
+		t.Fatalf("unexpected inventory after %d requests: %+v", calls, s.GetResources())
+	}
+}
+
+func TestMongoClusterRefusesRedirectAndErrorBodies(t *testing.T) {
+	for _, status := range []int{http.StatusForbidden, http.StatusTemporaryRedirect} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			s := mongoService(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != mongoPath {
+					t.Error("followed a redirect with cluster credentials")
+				}
+				w.Header().Set("Location", "/other")
+				w.WriteHeader(status)
+				_, _ = io.WriteString(w, "private-error-detail")
+			})
+			err := s.InitResources()
+			if err == nil || !strings.Contains(err.Error(), fmt.Sprint(status)) || strings.Contains(err.Error(), "private-error-detail") {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
 	}
 }
 

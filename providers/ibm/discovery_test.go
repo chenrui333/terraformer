@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/IBM-Cloud/bluemix-go/models"
-	sat "github.com/IBM-Cloud/container-services-go-sdk/kubernetesserviceapiv1"
 	"github.com/IBM/go-sdk-core/v4/core"
 	"github.com/IBM/ibm-cos-sdk-go-v2/service/s3"
 	kp "github.com/IBM/keyprotect-go-client"
@@ -244,23 +243,87 @@ func TestDatabasePlanSelection(t *testing.T) {
 	}
 }
 
-func TestSatelliteUnassignedHosts(t *testing.T) {
+func TestSatelliteControlPlaneDiscovery(t *testing.T) {
+	const prefix = "/global/v2/satellite/"
+	clusterCalls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer test-token" || r.Header.Get("Accept") != "application/json" {
+			t.Error("expected authenticated Satellite GET")
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.RequestURI() {
+		case prefix + "getControllers":
+			jsonResponse(`[{"id":"a","name":"first","deployments":{}},{"id":"b","name":"second","deployments":{}},
+				{"id":"c","name":"skipped","deployments":{"message":"error R0037"}},{"id":"d","name":"missing"}]`)(w, r)
+		case prefix + "hostqueue/getHosts?controller=a":
+			jsonResponse(`[{"id":"unassigned"},{"id":"worker","assignment":{"clusterName":"worker"}},
+				{"id":"host","assignment":{"clusterName":"infrastructure"},"labels":{"zone":"east","arch":"x86","rack":"2"}}]`)(w, r)
+		case prefix + "hostqueue/getHosts?controller=b":
+			jsonResponse(`[]`)(w, r)
+		case prefix + "getClusters":
+			clusterCalls++
+			jsonResponse(`[{"id":"one","location":"first"},{"id":"two","location":"b"},{"id":"excluded","location":"c"}]`)(w, r)
+		default:
+			t.Errorf("unexpected Satellite request %s", r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("IBMCLOUD_SATELLITE_API_ENDPOINT", server.URL+"/global/")
 	var g SatelliteControlPlaneGenerator
-	g.addControlPlaneHosts("location", []sat.MultishiftQueueNode{
-		{ID: core.StringPtr("unassigned")},
-		{ID: core.StringPtr("worker"), Assignment: &sat.Assignment{ClusterName: core.StringPtr("worker")}},
-		{
-			ID:         core.StringPtr("host"),
-			Assignment: &sat.Assignment{ClusterName: core.StringPtr("infrastructure")},
-			Labels:     map[string]string{"zone": "east", "arch": "x86", "rack": "2"},
-		},
-	}, nil)
-	if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != "location/host" {
-		t.Fatalf("unexpected host inventory: %+v", g.Resources)
+	if err := g.discoverSatellite("Bearer test-token"); err != nil {
+		t.Fatal(err)
 	}
-	labels, ok := g.Resources[0].AdditionalFields["labels"].([]string)
+	if clusterCalls != 1 || len(g.Resources) != 5 {
+		t.Fatalf("cluster calls = %d, resources = %d", clusterCalls, len(g.Resources))
+	}
+	for i, id := range []string{"a", "a/host", "b", "one", "two"} {
+		if got := g.Resources[i].InstanceState.ID; got != id {
+			t.Errorf("resource %d: ID = %q, want %q", i, got, id)
+		}
+	}
+	for i, parent := range map[int]int{1: 0, 3: 0, 4: 2} {
+		deps, ok := g.Resources[i].AdditionalFields["depends_on"].([]string)
+		if !ok || !slices.Equal(deps, []string{"ibm_satellite_location." + g.Resources[parent].ResourceName}) {
+			t.Errorf("wrong parent for resource %d: %v", i, deps)
+		}
+	}
+	if g.Resources[3].InstanceState.Attributes["location"] != "a" || g.Resources[4].InstanceState.Attributes["location"] != "b" {
+		t.Fatal("expected cluster locations to resolve to controller IDs")
+	}
+	labels, ok := g.Resources[1].AdditionalFields["labels"].([]string)
 	if !ok || !slices.Equal(labels, []string{"arch=x86", "rack=2", "zone=east"}) {
 		t.Fatalf("expected stable host labels, got %v", labels)
+	}
+}
+
+func TestSatelliteListErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"denied", http.StatusForbidden, `{"error":"forbidden"}`},
+		{"invalid", http.StatusOK, `{"items":[]}`},
+		{"missing", http.StatusOK, `null`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "Bearer test-token" {
+					t.Error("expected bearer authorization for a raw token")
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = fmt.Fprint(w, tc.body)
+			}))
+			defer server.Close()
+			t.Setenv("IBMCLOUD_SATELLITE_API_ENDPOINT", server.URL)
+			var g SatelliteControlPlaneGenerator
+			if err := g.discoverSatellite("test-token"); err == nil {
+				t.Fatal("accepted invalid Satellite inventory")
+			}
+		})
 	}
 }
 

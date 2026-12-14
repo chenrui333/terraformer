@@ -3,17 +3,18 @@
 package ibm
 
 import (
+	"context"
 	"fmt"
+	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
 
 	bluemix "github.com/IBM-Cloud/bluemix-go"
 	"github.com/IBM-Cloud/bluemix-go/session"
-	"github.com/IBM-Cloud/container-services-go-sdk/kubernetesserviceapiv1"
+	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/chenrui333/terraformer/terraformutils"
-
-	"github.com/IBM/go-sdk-core/v3/core"
 )
 
 type SatelliteControlPlaneGenerator struct {
@@ -87,28 +88,57 @@ func (g *SatelliteControlPlaneGenerator) InitResources() error {
 		return err
 	}
 
-	bluemixToken := ""
-	if strings.HasPrefix(sess.Config.IAMAccessToken, "Bearer") {
-		bluemixToken = sess.Config.IAMAccessToken[7:len(sess.Config.IAMAccessToken)]
-	} else {
-		bluemixToken = sess.Config.IAMAccessToken
-	}
+	return g.discoverSatellite(sess.Config.IAMAccessToken)
+}
 
-	containerEndpoint := kubernetesserviceapiv1.DefaultServiceURL
-	kubernetesServiceV1Options := &kubernetesserviceapiv1.KubernetesServiceApiV1Options{
-		URL: envFallBack([]string{"IBMCLOUD_SATELLITE_API_ENDPOINT"}, containerEndpoint),
-		Authenticator: &core.BearerTokenAuthenticator{
-			BearerToken: bluemixToken,
-		},
+// Satellite v2 returns unpaginated arrays. Only the host list is controller-scoped.
+func satelliteList[T any](client *core.BaseService, route string) ([]T, error) {
+	endpoint := strings.TrimRight(client.Options.URL, "/") + "/v2/satellite/" + route
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
 	}
+	req.Header.Set("Accept", "application/json")
+	var items []T
+	if _, err := client.Request(req, &items); err != nil {
+		return nil, err
+	}
+	if items == nil {
+		return nil, fmt.Errorf("missing Satellite list for %s", route)
+	}
+	return items, nil
+}
 
-	satelliteClient, err := kubernetesserviceapiv1.NewKubernetesServiceApiV1(kubernetesServiceV1Options)
+type satelliteLocation struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Deployments *struct {
+		Message string `json:"message"`
+	} `json:"deployments"`
+}
+
+type satelliteHost struct {
+	ID         string `json:"id"`
+	Assignment struct {
+		ClusterName string `json:"clusterName"`
+	} `json:"assignment"`
+	Labels map[string]string `json:"labels"`
+}
+
+type satelliteCluster struct {
+	ID       string `json:"id"`
+	Location string `json:"location"`
+}
+
+func (g *SatelliteControlPlaneGenerator) discoverSatellite(token string) error {
+	client, err := core.NewBaseService(&core.ServiceOptions{
+		URL:           envFallBack([]string{"IBMCLOUD_SATELLITE_API_ENDPOINT"}, "https://containers.cloud.ibm.com/global"),
+		Authenticator: &core.BearerTokenAuthenticator{BearerToken: strings.TrimPrefix(token, "Bearer ")},
+	})
 	if err != nil {
 		return err
 	}
-
-	getSatLocOpts := &kubernetesserviceapiv1.GetSatelliteLocationsOptions{}
-	locations, _, err := satelliteClient.GetSatelliteLocations(getSatLocOpts)
+	locations, err := satelliteList[satelliteLocation](client, "getControllers")
 	if err != nil {
 		return err
 	}
@@ -117,49 +147,47 @@ func (g *SatelliteControlPlaneGenerator) InitResources() error {
 	dependencies := make(map[string][]string)
 	for i := range locations {
 		loc := &locations[i]
-		if loc.ID == nil || loc.Name == nil || loc.Deployments == nil ||
-			(loc.Deployments.Message != nil && strings.Contains(*loc.Deployments.Message, "R0037")) {
+		if loc.ID == "" || loc.Name == "" || loc.Deployments == nil || strings.Contains(loc.Deployments.Message, "R0037") {
 			continue
 		}
-		location := g.loadLocations(*loc.ID, *loc.Name)
+		location := g.loadLocations(loc.ID, loc.Name)
 		g.Resources = append(g.Resources, location)
-		byName[*loc.Name] = *loc.ID
-		dependencies[*loc.ID] = []string{"ibm_satellite_location." + location.ResourceName}
-		hosts, _, err := satelliteClient.GetSatelliteHosts(&kubernetesserviceapiv1.GetSatelliteHostsOptions{Controller: loc.ID})
+		byName[loc.Name] = loc.ID
+		dependencies[loc.ID] = []string{"ibm_satellite_location." + location.ResourceName}
+		hosts, err := satelliteList[satelliteHost](client, "hostqueue/getHosts?controller="+url.QueryEscape(loc.ID))
 		if err != nil {
 			return fmt.Errorf("getting satellite control plane hosts: %w", err)
 		}
-		g.addControlPlaneHosts(*loc.ID, hosts, dependencies[*loc.ID])
+		g.addControlPlaneHosts(loc.ID, hosts, dependencies[loc.ID])
 	}
 	if len(dependencies) == 0 {
 		return nil
 	}
 
-	// GetSatelliteClusters lists the account, not just one location.
-	clusters, _, err := satelliteClient.GetSatelliteClusters(&kubernetesserviceapiv1.GetSatelliteClustersOptions{})
+	clusters, err := satelliteList[satelliteCluster](client, "getClusters")
 	if err != nil {
 		return fmt.Errorf("getting satellite clusters: %w", err)
 	}
 	for i := range clusters {
 		cluster := &clusters[i]
-		if cluster.ID == nil || cluster.Location == nil {
+		if cluster.ID == "" || cluster.Location == "" {
 			continue
 		}
-		id := *cluster.Location
+		id := cluster.Location
 		if _, ok := dependencies[id]; !ok {
 			id = byName[id]
 		}
 		if deps, ok := dependencies[id]; ok {
-			g.Resources = append(g.Resources, g.loadROKSCluster(*cluster.ID, id, deps))
+			g.Resources = append(g.Resources, g.loadROKSCluster(cluster.ID, id, deps))
 		}
 	}
 	return nil
 }
 
-func (g *SatelliteControlPlaneGenerator) addControlPlaneHosts(location string, hosts []kubernetesserviceapiv1.MultishiftQueueNode, dependsOn []string) {
+func (g *SatelliteControlPlaneGenerator) addControlPlaneHosts(location string, hosts []satelliteHost, dependsOn []string) {
 	for i := range hosts {
 		host := &hosts[i]
-		if host.ID == nil || host.Assignment == nil || host.Assignment.ClusterName == nil || *host.Assignment.ClusterName != "infrastructure" {
+		if host.ID == "" || host.Assignment.ClusterName != "infrastructure" {
 			continue
 		}
 		labels := make([]string, 0, len(host.Labels))
@@ -167,6 +195,6 @@ func (g *SatelliteControlPlaneGenerator) addControlPlaneHosts(location string, h
 			labels = append(labels, key+"="+value)
 		}
 		slices.Sort(labels)
-		g.Resources = append(g.Resources, g.loadAssignHostControlPlane(location, *host.ID, labels, dependsOn))
+		g.Resources = append(g.Resources, g.loadAssignHostControlPlane(location, host.ID, labels, dependsOn))
 	}
 }

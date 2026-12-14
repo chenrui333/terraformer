@@ -50,10 +50,11 @@ state without reconciling the addresses.
 - COS discovery uses [COS SDK v2](https://github.com/IBM/ibm-cos-sdk-go-v2)
   with `IC_API_KEY`. It lists buckets across locations for each service instance
   through the public `us-south` endpoint. `--region` does not limit that list.
-- Satellite control-plane discovery still uses the archived
-  [Container Services SDK](https://github.com/IBM-Cloud/container-services-go-sdk)
-  for location, host and cluster listings. This concerns discovery client support,
-  not service retirement.
+- Satellite control-plane discovery lists locations and clusters account-wide
+  and infrastructure hosts per location. `IBMCLOUD_SATELLITE_API_ENDPOINT`
+  overrides the default base URL `https://containers.cloud.ibm.com/global`.
+  The [Container Services SDK](https://github.com/IBM-Cloud/container-services-go-sdk)
+  was archived, not the Satellite service.
 
 #### Supported IBM Cloud resources
 
