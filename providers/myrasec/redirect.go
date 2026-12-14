@@ -2,6 +2,7 @@
 package myrasec
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 
@@ -15,7 +16,7 @@ type RedirectGenerator struct {
 }
 
 // createRedirectResources
-func (g *RedirectGenerator) createRedirectResources(api *mgo.API, domainId int, vhost mgo.VHost) error {
+func (g *RedirectGenerator) createRedirectResources(ctx context.Context, api *mgo.API, domainId int, vhost mgo.VHost) error {
 	page := 1
 	pageSize := 250
 	params := map[string]string{
@@ -26,7 +27,7 @@ func (g *RedirectGenerator) createRedirectResources(api *mgo.API, domainId int, 
 	for {
 		params["page"] = strconv.Itoa(page)
 
-		redirects, err := api.ListRedirects(domainId, vhost.Label, params)
+		redirects, err := api.ListRedirectsContext(ctx, domainId, vhost.Label, params)
 		if err != nil {
 			return err
 		}
@@ -55,18 +56,14 @@ func (g *RedirectGenerator) createRedirectResources(api *mgo.API, domainId int, 
 
 // InitResources
 func (g *RedirectGenerator) InitResources() error {
+	return g.InitResourcesContext(context.Background())
+}
+
+func (g *RedirectGenerator) InitResourcesContext(ctx context.Context) error {
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err
 	}
 
-	funcs := []func(*mgo.API, int, mgo.VHost) error{
-		g.createRedirectResources,
-	}
-	err = createResourcesPerSubDomain(api, funcs, true)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return createResourcesPerSubDomain(ctx, api, g.createRedirectResources, true)
 }

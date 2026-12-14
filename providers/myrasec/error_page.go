@@ -1,6 +1,7 @@
 package myrasec
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 
@@ -14,7 +15,7 @@ type ErrorPageGenerator struct {
 }
 
 // createErrorPageResources
-func (g *ErrorPageGenerator) createErrorPageResources(api *mgo.API, domain mgo.Domain) error {
+func (g *ErrorPageGenerator) createErrorPageResources(ctx context.Context, api *mgo.API, domain mgo.Domain) error {
 	page := 1
 	pageSize := 250
 	params := map[string]string{
@@ -25,7 +26,7 @@ func (g *ErrorPageGenerator) createErrorPageResources(api *mgo.API, domain mgo.D
 	for {
 		params["page"] = strconv.Itoa(page)
 
-		pages, err := api.ListErrorPages(domain.ID, params)
+		pages, err := api.ListErrorPagesContext(ctx, domain.ID, params)
 		if err != nil {
 			return err
 		}
@@ -57,17 +58,14 @@ func (g *ErrorPageGenerator) createErrorPageResources(api *mgo.API, domain mgo.D
 
 // InitResources
 func (g *ErrorPageGenerator) InitResources() error {
+	return g.InitResourcesContext(context.Background())
+}
+
+func (g *ErrorPageGenerator) InitResourcesContext(ctx context.Context) error {
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err
 	}
 
-	funcs := []func(*mgo.API, mgo.Domain) error{
-		g.createErrorPageResources,
-	}
-	err = createResourcesPerDomain(api, funcs)
-	if err != nil {
-		return err
-	}
-	return nil
+	return createResourcesPerDomain(ctx, api, g.createErrorPageResources)
 }

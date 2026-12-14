@@ -1,6 +1,7 @@
 package myrasec
 
 import (
+	"context"
 	"fmt"
 	"runtime"
 	"strconv"
@@ -16,7 +17,7 @@ type DomainGenerator struct {
 }
 
 // createDomainResource
-func (g *DomainGenerator) createDomainResource(_ *mgo.API, domain mgo.Domain) error {
+func (g *DomainGenerator) createDomainResource(_ context.Context, _ *mgo.API, domain mgo.Domain) error {
 	d := terraformutils.NewResource(
 		strconv.Itoa(domain.ID),
 		fmt.Sprintf("%s_%d", domain.Name, domain.ID),
@@ -35,25 +36,18 @@ func (g *DomainGenerator) createDomainResource(_ *mgo.API, domain mgo.Domain) er
 
 // InitResources
 func (g *DomainGenerator) InitResources() error {
+	return g.InitResourcesContext(context.Background())
+}
+
+func (g *DomainGenerator) InitResourcesContext(ctx context.Context) error {
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err
 	}
-
-	funcs := []func(*mgo.API, mgo.Domain) error{
-		g.createDomainResource,
-	}
-
-	err = createResourcesPerDomain(api, funcs)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return createResourcesPerDomain(ctx, api, g.createDomainResource)
 }
 
-// createResourcesPerDomain
-func createResourcesPerDomain(api *mgo.API, funcs []func(*mgo.API, mgo.Domain) error) error {
+func createResourcesPerDomain(ctx context.Context, api *mgo.API, create func(context.Context, *mgo.API, mgo.Domain) error) error {
 	page := 1
 	pageSize := 250
 	params := map[string]string{
@@ -64,16 +58,17 @@ func createResourcesPerDomain(api *mgo.API, funcs []func(*mgo.API, mgo.Domain) e
 	for {
 		params["page"] = strconv.Itoa(page)
 
-		domains, err := api.ListDomains(params)
+		domains, err := api.ListDomainsContext(ctx, params)
 		if err != nil {
 			return err
 		}
 
-		for _, d := range domains {
-			for _, f := range funcs {
-				if err := f(api, d); err != nil {
-					return err
-				}
+		for _, domain := range domains {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := create(ctx, api, domain); err != nil {
+				return err
 			}
 		}
 		if len(domains) < pageSize {
@@ -92,8 +87,9 @@ func maxConcurrentMyrasecRequests() int {
 	return limit
 }
 
-// createResourcesPerSubDomain
-func createResourcesPerSubDomain(api *mgo.API, funcs []func(*mgo.API, int, mgo.VHost) error, onDomainLevel bool) error {
+type vhostLoader func(context.Context, *mgo.API, int, mgo.VHost) error
+
+func createResourcesPerSubDomain(ctx context.Context, api *mgo.API, create vhostLoader, onDomainLevel bool) error {
 	page := 1
 	pageSize := 250
 	params := map[string]string{
@@ -105,36 +101,37 @@ func createResourcesPerSubDomain(api *mgo.API, funcs []func(*mgo.API, int, mgo.V
 	for {
 		params["page"] = strconv.Itoa(page)
 
-		domains, err := api.ListDomains(params)
+		domains, err := api.ListDomainsContext(ctx, params)
 		if err != nil {
 			return err
 		}
 
-		group := errgroup.Group{}
+		group, pageCtx := errgroup.WithContext(ctx)
 		group.SetLimit(limit)
-		for _, d := range domains {
-			domain := d
-
-			// try to load data for ALL-{domainId}.
+		for _, domain := range domains {
+			if pageCtx.Err() != nil {
+				break
+			}
 			if onDomainLevel {
-				for _, f := range funcs {
-					createResource := f
-					group.Go(func() error {
-						if err := createResource(api, domain.ID, mgo.VHost{Label: fmt.Sprintf("ALL-%d.", domain.ID)}); err != nil {
-							return fmt.Errorf("create domain-level resources for domain %d: %w", domain.ID, err)
-						}
-						return nil
-					})
-				}
+				group.Go(func() error {
+					all := mgo.VHost{Label: fmt.Sprintf("ALL-%d.", domain.ID)}
+					if err := create(pageCtx, api, domain.ID, all); err != nil {
+						return fmt.Errorf("create domain-level resources for domain %d: %w", domain.ID, err)
+					}
+					return nil
+				})
 			}
 			group.Go(func() error {
-				if err := createResourcesPerVHost(api, domain, funcs); err != nil {
+				if err := createResourcesPerVHost(pageCtx, api, domain, create); err != nil {
 					return fmt.Errorf("create subdomain resources for domain %d: %w", domain.ID, err)
 				}
 				return nil
 			})
 		}
 		if err := group.Wait(); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if len(domains) < pageSize {
@@ -145,8 +142,7 @@ func createResourcesPerSubDomain(api *mgo.API, funcs []func(*mgo.API, int, mgo.V
 	return nil
 }
 
-// createResourcesPerVHost
-func createResourcesPerVHost(api *mgo.API, domain mgo.Domain, funcs []func(*mgo.API, int, mgo.VHost) error) error {
+func createResourcesPerVHost(ctx context.Context, api *mgo.API, domain mgo.Domain, create vhostLoader) error {
 	page := 1
 	pageSize := 250
 	params := map[string]string{
@@ -158,26 +154,28 @@ func createResourcesPerVHost(api *mgo.API, domain mgo.Domain, funcs []func(*mgo.
 	for {
 		params["page"] = strconv.Itoa(page)
 
-		vhosts, err := api.ListAllSubdomainsForDomain(domain.ID, params)
+		vhosts, err := api.ListAllSubdomainsForDomainContext(ctx, domain.ID, params)
 		if err != nil {
 			return err
 		}
 
-		group := errgroup.Group{}
+		group, pageCtx := errgroup.WithContext(ctx)
 		group.SetLimit(limit)
-		for _, v := range vhosts {
-			vhost := v
-			for _, f := range funcs {
-				createResource := f
-				group.Go(func() error {
-					if err := createResource(api, domain.ID, vhost); err != nil {
-						return fmt.Errorf("create subdomain resources for domain %d subdomain %q: %w", domain.ID, vhost.Label, err)
-					}
-					return nil
-				})
+		for _, vhost := range vhosts {
+			if pageCtx.Err() != nil {
+				break
 			}
+			group.Go(func() error {
+				if err := create(pageCtx, api, domain.ID, vhost); err != nil {
+					return fmt.Errorf("create subdomain resources for domain %d subdomain %q: %w", domain.ID, vhost.Label, err)
+				}
+				return nil
+			})
 		}
 		if err := group.Wait(); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if len(vhosts) < pageSize {

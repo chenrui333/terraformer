@@ -2,6 +2,7 @@
 package myrasec
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 
@@ -15,7 +16,7 @@ type IPFilterGenerator struct {
 }
 
 // createIPFilterResources
-func (g *IPFilterGenerator) createIPFilterResources(api *mgo.API, domainId int, vhost mgo.VHost) error {
+func (g *IPFilterGenerator) createIPFilterResources(ctx context.Context, api *mgo.API, domainId int, vhost mgo.VHost) error {
 	page := 1
 	pageSize := 250
 	params := map[string]string{
@@ -26,7 +27,7 @@ func (g *IPFilterGenerator) createIPFilterResources(api *mgo.API, domainId int, 
 	for {
 		params["page"] = strconv.Itoa(page)
 
-		filters, err := api.ListIPFilters(domainId, vhost.Label, params)
+		filters, err := api.ListIPFiltersContext(ctx, domainId, vhost.Label, params)
 		if err != nil {
 			return err
 		}
@@ -55,19 +56,14 @@ func (g *IPFilterGenerator) createIPFilterResources(api *mgo.API, domainId int, 
 
 // InitResources
 func (g *IPFilterGenerator) InitResources() error {
+	return g.InitResourcesContext(context.Background())
+}
+
+func (g *IPFilterGenerator) InitResourcesContext(ctx context.Context) error {
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err
 	}
 
-	funcs := []func(*mgo.API, int, mgo.VHost) error{
-		g.createIPFilterResources,
-	}
-
-	err = createResourcesPerSubDomain(api, funcs, true)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return createResourcesPerSubDomain(ctx, api, g.createIPFilterResources, true)
 }

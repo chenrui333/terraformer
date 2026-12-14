@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log"
 	"strings"
@@ -17,6 +18,23 @@ type rejectedService struct{ terraformutils.Service }
 
 func (*rejectedService) InitResources() error {
 	return errors.New("ExpiredToken: provider returned canary-private-value")
+}
+
+type cancellableDiscovery struct{ rejectedService }
+
+func (*cancellableDiscovery) InitResourcesContext(ctx context.Context) error {
+	return ctx.Err()
+}
+
+func TestDiscoveryUsesImportContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	provider := &testProvider{name: "sample"}
+	provider.Service = &cancellableDiscovery{}
+	options := ImportOptions{run: &importRun{ctx: ctx}}
+	if err := initServiceResources("service", provider, options, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation from discovery, got %v", err)
+	}
 }
 
 func TestDiscoveryDiagnosticPrivacy(t *testing.T) {

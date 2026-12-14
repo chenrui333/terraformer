@@ -2,6 +2,7 @@
 package myrasec
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 
@@ -15,7 +16,7 @@ type CacheSettingGenerator struct {
 }
 
 // createCacheSettingResources
-func (g *CacheSettingGenerator) createCacheSettingResources(api *mgo.API, domainId int, vhost mgo.VHost) error {
+func (g *CacheSettingGenerator) createCacheSettingResources(ctx context.Context, api *mgo.API, domainId int, vhost mgo.VHost) error {
 	page := 1
 	pageSize := 250
 	params := map[string]string{
@@ -26,7 +27,7 @@ func (g *CacheSettingGenerator) createCacheSettingResources(api *mgo.API, domain
 	for {
 		params["page"] = strconv.Itoa(page)
 
-		settings, err := api.ListCacheSettings(domainId, vhost.Label, params)
+		settings, err := api.ListCacheSettingsContext(ctx, domainId, vhost.Label, params)
 
 		if err != nil {
 			return err
@@ -57,18 +58,14 @@ func (g *CacheSettingGenerator) createCacheSettingResources(api *mgo.API, domain
 
 // InitResources
 func (g *CacheSettingGenerator) InitResources() error {
+	return g.InitResourcesContext(context.Background())
+}
+
+func (g *CacheSettingGenerator) InitResourcesContext(ctx context.Context) error {
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err
 	}
 
-	funcs := []func(*mgo.API, int, mgo.VHost) error{
-		g.createCacheSettingResources,
-	}
-	err = createResourcesPerSubDomain(api, funcs, true)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return createResourcesPerSubDomain(ctx, api, g.createCacheSettingResources, true)
 }

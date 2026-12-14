@@ -2,6 +2,7 @@
 package myrasec
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 
@@ -15,7 +16,7 @@ type WafRuleGenerator struct {
 }
 
 // createWafRuleResources
-func (g *WafRuleGenerator) createWafRuleResources(api *mgo.API, domainId int, vhost mgo.VHost) error {
+func (g *WafRuleGenerator) createWafRuleResources(ctx context.Context, api *mgo.API, domainId int, vhost mgo.VHost) error {
 	page := 1
 	pageSize := 250
 	params := map[string]string{
@@ -29,7 +30,7 @@ func (g *WafRuleGenerator) createWafRuleResources(api *mgo.API, domainId int, vh
 			params["subDomain"] = vhost.Label
 		}
 
-		waf, err := api.ListWAFRules(domainId, params)
+		waf, err := api.ListWAFRulesContext(ctx, domainId, params)
 		if err != nil {
 			return err
 		}
@@ -60,19 +61,14 @@ func (g *WafRuleGenerator) createWafRuleResources(api *mgo.API, domainId int, vh
 
 // InitResources
 func (g *WafRuleGenerator) InitResources() error {
+	return g.InitResourcesContext(context.Background())
+}
+
+func (g *WafRuleGenerator) InitResourcesContext(ctx context.Context) error {
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err
 	}
 
-	funcs := []func(*mgo.API, int, mgo.VHost) error{
-		g.createWafRuleResources,
-	}
-
-	err = createResourcesPerSubDomain(api, funcs, true)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return createResourcesPerSubDomain(ctx, api, g.createWafRuleResources, true)
 }

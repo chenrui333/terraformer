@@ -2,6 +2,7 @@
 package myrasec
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 
@@ -15,7 +16,7 @@ type MaintenanceGenerator struct {
 }
 
 // createMaintenanceResources
-func (g *MaintenanceGenerator) createMaintenanceResources(api *mgo.API, domainId int, vhost mgo.VHost) error {
+func (g *MaintenanceGenerator) createMaintenanceResources(ctx context.Context, api *mgo.API, domainId int, vhost mgo.VHost) error {
 	page := 1
 	pageSize := 250
 	params := map[string]string{
@@ -26,7 +27,7 @@ func (g *MaintenanceGenerator) createMaintenanceResources(api *mgo.API, domainId
 	for {
 		params["page"] = strconv.Itoa(page)
 
-		maintenance, err := api.ListMaintenances(domainId, vhost.Label, params)
+		maintenance, err := api.ListMaintenancesContext(ctx, domainId, vhost.Label, params)
 		if err != nil {
 			return err
 		}
@@ -55,19 +56,14 @@ func (g *MaintenanceGenerator) createMaintenanceResources(api *mgo.API, domainId
 
 // InitResources
 func (g *MaintenanceGenerator) InitResources() error {
+	return g.InitResourcesContext(context.Background())
+}
+
+func (g *MaintenanceGenerator) InitResourcesContext(ctx context.Context) error {
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err
 	}
 
-	funcs := []func(*mgo.API, int, mgo.VHost) error{
-		g.createMaintenanceResources,
-	}
-
-	err = createResourcesPerSubDomain(api, funcs, false)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return createResourcesPerSubDomain(ctx, api, g.createMaintenanceResources, false)
 }

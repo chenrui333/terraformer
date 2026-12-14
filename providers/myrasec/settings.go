@@ -2,6 +2,7 @@
 package myrasec
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 
@@ -15,10 +16,10 @@ type SettingsGenerator struct {
 }
 
 // createSettingResources
-func (g *SettingsGenerator) createSettingResources(api *mgo.API, domainId int, vhost mgo.VHost) error {
+func (g *SettingsGenerator) createSettingResources(ctx context.Context, api *mgo.API, domainId int, vhost mgo.VHost) error {
 	params := map[string]string{}
 
-	s, err := api.ListSettings(domainId, vhost.Label, params)
+	s, err := api.ListSettingsContext(ctx, domainId, vhost.Label, params)
 	if err != nil {
 		return err
 	}
@@ -45,19 +46,14 @@ func (g *SettingsGenerator) createSettingResources(api *mgo.API, domainId int, v
 
 // InitResources
 func (g *SettingsGenerator) InitResources() error {
+	return g.InitResourcesContext(context.Background())
+}
+
+func (g *SettingsGenerator) InitResourcesContext(ctx context.Context) error {
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err
 	}
 
-	funcs := []func(*mgo.API, int, mgo.VHost) error{
-		g.createSettingResources,
-	}
-
-	err = createResourcesPerSubDomain(api, funcs, true)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return createResourcesPerSubDomain(ctx, api, g.createSettingResources, true)
 }
