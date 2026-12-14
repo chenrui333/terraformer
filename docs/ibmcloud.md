@@ -47,10 +47,13 @@ state without reconciling the addresses.
   location formats and sets `force_delete` to false. Satellite clusters use IDs
   instead of names. Database and Cloudant addresses include the instance GUID;
   database discovery resolves the plan before refresh to distinguish Gen 2.
-- The [Container Services SDK](https://github.com/IBM-Cloud/container-services-go-sdk)
-  used for Satellite discovery and [COS SDK v1](https://github.com/IBM/ibm-cos-sdk-go)
-  are archived. IBM recommends [COS SDK v2](https://github.com/IBM/ibm-cos-sdk-go-v2).
-  This concerns discovery client support, not service retirement.
+- COS discovery uses [COS SDK v2](https://github.com/IBM/ibm-cos-sdk-go-v2)
+  with `IC_API_KEY`. It lists buckets across locations for each service instance
+  through the public `us-south` endpoint. `--region` does not limit that list.
+- Satellite control-plane discovery still uses the archived
+  [Container Services SDK](https://github.com/IBM-Cloud/container-services-go-sdk)
+  for location, host and cluster listings. This concerns discovery client support,
+  not service retirement.
 
 #### Supported IBM Cloud resources
 

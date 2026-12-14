@@ -17,6 +17,15 @@ require (
 	github.com/DataDog/zstd v1.5.7 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric v0.63.0 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping v0.63.0 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2/aws/protocol/eventstream v1.6.10 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2/internal/configsources v1.3.35 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2/internal/endpoints/v2 v2.6.35 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2/internal/ini v1.8.3 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2/internal/v4a v1.3.35 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2/service/internal/accept-encoding v1.12.3 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2/service/internal/checksum v1.7.2 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2/service/internal/presigned-url v1.12.16 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2/service/internal/s3shared v1.18.16 // indirect
 	github.com/Masterminds/semver/v3 v3.5.0 // indirect
 	github.com/Myra-Security-GmbH/signature v1.1.0 // indirect
 	github.com/OctopusDeploy/go-octodiff v1.0.0 // indirect
@@ -127,7 +136,6 @@ require (
 	github.com/jcmturner/gofork v1.7.6 // indirect
 	github.com/jcmturner/gokrb5/v8 v8.4.4 // indirect
 	github.com/jcmturner/rpc/v2 v2.0.3 // indirect
-	github.com/jmespath/go-jmespath v0.4.0 // indirect
 	github.com/jonboulle/clockwork v0.5.0 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
 	github.com/kelseyhightower/envconfig v1.4.0 // indirect
@@ -276,7 +284,9 @@ require (
 	github.com/IBM/go-sdk-core/v3 v3.3.1
 	github.com/IBM/go-sdk-core/v4 v4.10.0
 	github.com/IBM/go-sdk-core/v5 v5.25.4
-	github.com/IBM/ibm-cos-sdk-go v1.15.2
+	github.com/IBM/ibm-cos-sdk-go-v2 v1.1.0
+	github.com/IBM/ibm-cos-sdk-go-v2/credentials v1.17.68
+	github.com/IBM/ibm-cos-sdk-go-v2/service/s3 v1.79.4
 	github.com/IBM/keyprotect-go-client v0.17.3
 	github.com/IBM/networking-go-sdk v0.56.3
 	github.com/IBM/platform-services-go-sdk v0.103.6

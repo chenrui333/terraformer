@@ -3,6 +3,7 @@
 package ibm
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"regexp"
@@ -12,12 +13,11 @@ import (
 	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev1/catalog"
 	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev2/controllerv2"
 	"github.com/IBM-Cloud/bluemix-go/session"
-	"github.com/IBM/ibm-cos-sdk-go/aws/credentials/ibmiam"
+	"github.com/IBM/go-sdk-core/v5/core"
+	"github.com/IBM/ibm-cos-sdk-go-v2/aws"
+	"github.com/IBM/ibm-cos-sdk-go-v2/credentials/ibmiam"
+	"github.com/IBM/ibm-cos-sdk-go-v2/service/s3"
 	"github.com/chenrui333/terraformer/terraformutils"
-
-	ibmaws "github.com/IBM/ibm-cos-sdk-go/aws"
-	cossession "github.com/IBM/ibm-cos-sdk-go/aws/session"
-	coss3 "github.com/IBM/ibm-cos-sdk-go/service/s3"
 )
 
 type COSGenerator struct {
@@ -40,13 +40,44 @@ var (
 	crossRegionLocation = regexp.MustCompile(`^[a-z]{2}$`)
 )
 
-func (g *COSGenerator) addBuckets(client *coss3.S3, instanceID string) error {
-	return client.ListBucketsExtendedPages(&coss3.ListBucketsExtendedInput{}, func(page *coss3.ListBucketsExtendedOutput, _ bool) bool {
+func newCOSClient(apiKey, endpoint string) (*s3.Client, error) {
+	// The COS v2 static provider disables IAM certificate verification. Let the
+	// core authenticator verify TLS and manage token refresh for all instances.
+	auth, err := core.NewIamAuthenticatorBuilder().SetApiKey(apiKey).SetURL(GetAuthEndPoint()).Build()
+	if err != nil {
+		return nil, fmt.Errorf("configuring COS IAM authentication: %w", err)
+	}
+	return s3.New(s3.Options{
+		Region:       "us-south",
+		BaseEndpoint: &endpoint,
+		UsePathStyle: true,
+		Credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
+			creds := aws.Credentials{Source: ibmiam.IBMProvider.StaticProviderName}
+			creds.TokenType = "Bearer"
+			token, err := auth.GetToken()
+			if err != nil {
+				return aws.Credentials{}, fmt.Errorf("getting COS IAM token: %w", err)
+			}
+			creds.AccessToken = token
+			return creds, nil
+		}),
+	}), nil
+}
+
+func (g *COSGenerator) addBuckets(client *s3.Client, instanceID string) error {
+	// The v2 paginator expects ContinuationToken, but COS extended listings
+	// use IsTruncated and the last bucket name, even if we skip that bucket.
+	input := &s3.ListBucketsExtendedInput{IBMServiceInstanceId: &instanceID}
+	for {
+		page, err := client.ListBucketsExtended(context.Background(), input)
+		if err != nil {
+			return fmt.Errorf("listing COS buckets for %s: %w", instanceID, err)
+		}
 		for _, b := range page.Buckets {
-			if b.Name == nil || b.LocationConstraint == nil {
+			if aws.ToString(b.Name) == "" {
 				continue
 			}
-			constraint := *b.LocationConstraint
+			constraint := string(b.LocationConstraint)
 			split := strings.LastIndexByte(constraint, '-')
 			if split < 0 {
 				continue
@@ -80,13 +111,25 @@ func (g *COSGenerator) addBuckets(client *coss3.S3, instanceID string) error {
 					field:                  location,
 				}, nil, nil))
 		}
-		return true
-	})
+		if !aws.ToBool(page.IsTruncated) {
+			return nil
+		}
+		if len(page.Buckets) == 0 || aws.ToString(page.Buckets[len(page.Buckets)-1].Name) <= aws.ToString(input.Marker) {
+			return fmt.Errorf("listing COS buckets for %s: truncated page without an advancing marker", instanceID)
+		}
+		input.Marker = page.Buckets[len(page.Buckets)-1].Name
+	}
 }
 
 func (g *COSGenerator) InitResources() error {
 	bmxConfig := &bluemix.Config{
 		BluemixAPIKey: os.Getenv("IC_API_KEY"),
+	}
+	// COS lists all buckets for an instance through one public endpoint;
+	// the bucket's own location comes from the extended listing.
+	client, err := newCOSClient(bmxConfig.BluemixAPIKey, "https://s3.us-south.cloud-object-storage.appdomain.cloud")
+	if err != nil {
+		return err
 	}
 	sess, err := session.New(bmxConfig)
 	if err != nil {
@@ -114,15 +157,9 @@ func (g *COSGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	authEndpoint := GetAuthEndPoint()
 	for _, cs := range cosInstances {
 		g.Resources = append(g.Resources, g.loadCOS(cs.ID, cs.Name))
-		s3Conf := ibmaws.NewConfig().WithCredentials(ibmiam.NewStaticCredentials(ibmaws.NewConfig(), authEndpoint, os.Getenv("IC_API_KEY"), cs.ID)).WithS3ForcePathStyle(true).WithEndpoint("s3.us-south.cloud-object-storage.appdomain.cloud")
-		s3Sess, err := cossession.NewSession()
-		if err != nil {
-			return err
-		}
-		if err := g.addBuckets(coss3.New(s3Sess, s3Conf), cs.ID); err != nil {
+		if err := g.addBuckets(client, cs.ID); err != nil {
 			return err
 		}
 	}
