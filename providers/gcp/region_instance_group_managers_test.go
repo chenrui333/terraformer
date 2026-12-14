@@ -89,6 +89,9 @@ func TestGCPRegionInstanceGroupManagers(t *testing.T) {
 			if len(got) != 1 || got[0].InstanceState.ID != "web" || got[0].Provider != p.GetName() || got[0].InstanceInfo.Type != "google_compute_region_instance_group_manager" {
 				t.Fatalf("%s %s: wrong managers: %v", p.GetName(), raw, got)
 			}
+			if wait := got[0].InstanceState.Attributes["wait_for_instances"]; wait != "false" {
+				t.Errorf("direct refresh would plan a wait_for_instances change: got %q", wait)
+			}
 			if id := got[0].InstanceState.Meta["import_id"]; id != "projects/demo/regions/us-central1/instanceGroupManagers/web" {
 				t.Errorf("wrong fallback import ID: %v", id)
 			}
