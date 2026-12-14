@@ -4,9 +4,8 @@ import json
 from urllib.parse import parse_qs
 
 
-def case(key):
+def case(key, account="123456789012"):
     region = "us-west-2"
-    account = "123456789012"
     sts = f"sts.{region}.amazonaws.com"
     sqs = f"sqs.{region}.amazonaws.com"
     access = "TERRAFORMERTESTKEY01"
@@ -94,6 +93,7 @@ def case(key):
         "sensitive": [access, secret],
         "hosts": [sts, sqs],
         "expected": {"aws_sqs_queue": queues},
+        "other_account": lambda: case(key, "210987654321")["route"],
         "discovery": ["AmazonSQS.ListQueues"],
         "reads": ["AmazonSQS.GetQueueAttributes", "AmazonSQS.ListQueueTags"],
         "route": route,

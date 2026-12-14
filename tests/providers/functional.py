@@ -110,6 +110,7 @@ def qualify(key, case, root, server):
         if (proc.returncode != 0) != expect_failure:
             print(proc.stdout.decode(errors='replace')[-2800:])
             raise RuntimeError(f'{args[0]} {args[1]} exited {proc.returncode}')
+        return proc.stdout
 
     def require(paths):
         missing = set(paths).difference(server.requests)
@@ -141,6 +142,18 @@ def qualify(key, case, root, server):
     if not set(case['discovery']).intersection(server.requests) or files_under(generated) != before:
         raise RuntimeError('denied discovery did not preserve inventory')
     server.deny = False
+    if 'other_account' in case:
+        original = case['route']
+        case['route'] = case['other_account']()
+        server.requests.clear()
+        try:
+            rejected = run(root, *args, '--report=other.json', expect_failure=True)
+            check((root / 'other.json').read_bytes(), 'other account report')
+            require(case['discovery'] + case['reads'])
+            if b'different import scope' not in rejected or files_under(generated) != before:
+                raise RuntimeError('equal-sized cross-account replacement was not safely rejected')
+        finally:
+            case['route'] = original
     for cli in ('terraform', 'tofu'):
         server.requests.clear()
         for state in states:

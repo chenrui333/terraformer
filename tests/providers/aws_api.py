@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Wire formats shared by the AWS service fixtures."""
+
+from urllib.parse import parse_qs
+
+import aws_case
+
+
+REGION = "us-west-2"
+ACCOUNT = "123456789012"
+XML = {"Content-Type": "application/xml"}
+
+
+def api_case(key, resource, service, handle, *, expected, discovery, reads, extra_hosts=(), flags=()):
+    # Keep the original fixture's synthetic signing credentials and STS verifier.
+    base = aws_case.case(key)
+    env = base["env"]
+    del env["SQS_PREFIX"]
+    sts = f"sts.{REGION}.amazonaws.com"
+    args = [key, f"--resources={resource}", "--profile=", *flags]
+    if service in ("iam", "route53"):
+        # Implicit region keeps STS regional even for a global service.
+        env["AWS_REGION"] = REGION
+        hosts = [f"{service}.amazonaws.com"]
+        signing_region = "us-east-1"
+    else:
+        args.append(f"--regions={REGION}")
+        hosts = [f"{service}.{REGION}.amazonaws.com", *extra_hosts]
+        signing_region = REGION
+
+    def route(method, host, path, query, headers, body):
+        if host == sts:
+            return base["route"](method, host, path, query, headers, body)
+        auth = headers.get("Authorization", "")
+        if host not in hosts or not auth.startswith(f"AWS4-HMAC-SHA256 Credential={env['AWS_ACCESS_KEY_ID']}/"):
+            return None
+        if f"/{signing_region}/{service}/aws4_request" not in auth:
+            return None
+        return handle(method, host, path, query, body)
+
+    return {
+        "args": args, "env": env, "sensitive": base["sensitive"], "hosts": [sts, *hosts],
+        "expected": expected, "discovery": discovery, "reads": reads, "route": route,
+    }
+
+
+def query_case(key, resource, service, respond, **options):
+    version = {"ec2": "2016-11-15", "iam": "2010-05-08", "rds": "2014-10-31"}[service]
+    namespace = f"http://{service}.amazonaws.com/doc/{version}/"
+    if service == "iam":
+        namespace = f"https://iam.amazonaws.com/doc/{version}/"
+
+    def handle(method, host, path, query, body):
+        if method != "POST" or path != "/" or query:
+            return None
+        fields = parse_qs(body.decode(), keep_blank_values=True)
+        if any(len(values) != 1 for values in fields.values()):
+            return None
+        if fields.pop("Version", None) != [version] or "Action" not in fields:
+            return None
+        action = fields.pop("Action")[0]
+        result = respond(action, {name: values[0] for name, values in fields.items()})
+        if not isinstance(result, str):
+            return result
+        if service != "ec2":
+            result = f"<{action}Result>{result}</{action}Result>"
+        return 200, f'<{action}Response xmlns="{namespace}">{result}</{action}Response>', XML
+
+    return api_case(key, resource, service, handle, **options)
