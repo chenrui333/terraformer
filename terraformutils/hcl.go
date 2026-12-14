@@ -32,14 +32,16 @@ var (
 func Print(data interface{}, mapsObjects map[string]struct{}, format string, sort bool) ([]byte, error) {
 	switch format {
 	case "hcl":
-		return hclPrint(data, mapsObjects, sort)
+		return hclPrint(data, mapsObjects, nil, sort)
 	case "json":
 		return jsonPrint(data)
 	}
 	return []byte{}, errors.New("error: unknown output format")
 }
 
-func hclPrint(data interface{}, mapsObjects map[string]struct{}, sort bool) ([]byte, error) {
+type resourceArguments map[string]map[string]struct{}
+
+func hclPrint(data interface{}, mapsObjects map[string]struct{}, arguments resourceArguments, sort bool) ([]byte, error) {
 	if root, ok := data.(map[string]any); ok && len(root) == 1 {
 		if flat, ok, err := scalarHCL(root, sort); ok {
 			return flat, err
@@ -55,7 +57,7 @@ func hclPrint(data interface{}, mapsObjects map[string]struct{}, sort bool) ([]b
 	}
 
 	var b strings.Builder
-	if err := hclWriteRoot(&b, root, mapsObjects, sort); err != nil {
+	if err := hclWriteRoot(&b, root, mapsObjects, arguments, sort); err != nil {
 		return nil, fmt.Errorf("error writing HCL: %w", err)
 	}
 	return hclwrite.Format([]byte(b.String())), nil
@@ -158,7 +160,7 @@ func scalarEntries[T any](section map[string]T, sorted bool, write func(string, 
 
 var simpleTraversal = regexp.MustCompile(`^\$\{[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)+\}$`)
 
-func hclWriteRoot(b *strings.Builder, root map[string]interface{}, mapsObjects map[string]struct{}, sortOutput bool) error {
+func hclWriteRoot(b *strings.Builder, root map[string]interface{}, mapsObjects map[string]struct{}, arguments resourceArguments, sortOutput bool) error {
 	for _, key := range orderedHCLKeys(root, sortOutput) {
 		switch key {
 		case "provider", "output":
@@ -171,7 +173,11 @@ func hclWriteRoot(b *strings.Builder, root map[string]interface{}, mapsObjects m
 				return fmt.Errorf("%s section is %T", key, root[key])
 			}
 			for _, typ := range orderedHCLKeys(types, sortOutput) {
-				if err := hclWriteLabeledBlocks(b, key, types[typ], typ, 0, mapsObjects, sortOutput); err != nil {
+				paths := mapsObjects
+				if arguments != nil {
+					paths = arguments[typ]
+				}
+				if err := hclWriteLabeledBlocks(b, key, types[typ], typ, 0, paths, sortOutput); err != nil {
 					return err
 				}
 			}
@@ -599,7 +605,7 @@ func TfSanitize(name string) string {
 // Print hcl file from TerraformResource + provider
 func HclPrintResource(resources []Resource, providerData map[string]interface{}, output string, sort bool) ([]byte, error) {
 	resourcesByType := map[string]map[string]interface{}{}
-	mapsObjects := map[string]struct{}{}
+	arguments := resourceArguments{}
 	manifestResources := make([]Resource, 0)
 	manifestResourceNames := map[string]struct{}{}
 	indexRe := regexp.MustCompile(`\.[0-9]+`)
@@ -626,11 +632,22 @@ func HclPrintResource(resources []Resource, providerData map[string]interface{},
 		}
 
 		r[res.ResourceName] = res.Item
-
+		if output != "hcl" {
+			continue
+		}
+		typ := res.InstanceInfo.Type
+		paths := arguments[typ]
+		if paths == nil {
+			paths = make(map[string]struct{})
+			arguments[typ] = paths
+		}
+		for _, key := range res.ObjectArguments {
+			paths[key] = struct{}{}
+		}
 		for k := range res.InstanceState.Attributes {
 			if strings.HasSuffix(k, ".%") {
 				key := strings.TrimSuffix(k, ".%")
-				mapsObjects[indexRe.ReplaceAllString(key, "")] = struct{}{}
+				paths[indexRe.ReplaceAllString(key, "")] = struct{}{}
 			}
 		}
 	}
@@ -642,12 +659,14 @@ func HclPrintResource(resources []Resource, providerData map[string]interface{},
 	if len(providerData) > 0 {
 		data["provider"] = providerData
 	}
+	if output != "hcl" {
+		return Print(data, nil, output, sort)
+	}
 	var err error
-
 	var hclBytes []byte
-	if output == "hcl" && len(manifestResources) > 0 {
+	if len(manifestResources) > 0 {
 		if len(data) > 0 {
-			hclBytes, err = Print(data, mapsObjects, output, sort)
+			hclBytes, err = hclPrint(data, nil, arguments, sort)
 			if err != nil {
 				return []byte{}, err
 			}
@@ -659,9 +678,5 @@ func HclPrintResource(resources []Resource, providerData map[string]interface{},
 		return appendHCLSection(hclBytes, manifestBytes), nil
 	}
 
-	hclBytes, err = Print(data, mapsObjects, output, sort)
-	if err != nil {
-		return []byte{}, err
-	}
-	return hclBytes, nil
+	return hclPrint(data, nil, arguments, sort)
 }

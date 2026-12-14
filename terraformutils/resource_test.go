@@ -5,6 +5,7 @@ package terraformutils
 import (
 	"encoding/json"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
@@ -192,6 +193,37 @@ func TestTypedAttributesAsMapFiltersIgnoredTopLevelAttributes(t *testing.T) {
 	}
 	if manifest["apiVersion"] != "example.com/v1" {
 		t.Fatalf("manifest.apiVersion = %v, want %q", manifest["apiVersion"], "example.com/v1")
+	}
+}
+
+func TestObjectArgumentSurvivesCompactReplay(t *testing.T) {
+	schema := &providerproto.GetProviderSchemaResponse{ResourceTypes: map[string]configschema.Schema{
+		"cloudflare_zone": {Block: &configschema.Block{Attributes: map[string]*configschema.Attribute{
+			"account": {Required: true, NestedType: &configschema.Object{Nesting: configschema.NestingSingle,
+				Attributes: map[string]*configschema.Attribute{"id": {Required: true, Type: cty.String}}}},
+		}}},
+	}}
+	r := NewSimpleResource("zone", "example", "cloudflare_zone", "cloudflare", nil)
+	r.InstanceState.Attributes["account.id"] = "owner"
+	if err := newConversion(schema).convert(&r); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved Resource
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	other := NewSimpleResource("other", "example", "example_block", "example", nil)
+	other.Item = map[string]any{"account": map[string]any{"id": "other"}}
+	hcl, err := HclPrintResource([]Resource{saved, other}, nil, "hcl", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(hcl), "account = {") || !strings.Contains(string(hcl), "account {") || !strings.Contains(string(hcl), `"owner"`) {
+		t.Fatalf("expected an argument and a distinct block:\n%s", hcl)
 	}
 }
 
