@@ -18,7 +18,7 @@ import (
 
 const (
 	secretDataServiceName       = "secretdata"
-	secretDataTerraformType     = "kubernetes_secret_v1_data"
+	secretDataTerraformType     = "kubernetes_secret_v1_data" // #nosec G101 -- Terraform resource type, not a credential.
 	secretDataAllowEmptyPattern = `^data\.`
 	secretDataListTimeout       = 30 * time.Second
 )

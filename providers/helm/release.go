@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"helm.sh/helm/v4/pkg/cli"
 	helmreleasecommon "helm.sh/helm/v4/pkg/release/common"
 	helmrelease "helm.sh/helm/v4/pkg/release/v1"
@@ -303,7 +304,7 @@ func createReleaseResources(releases []*helmrelease.Release) []terraformutils.Re
 			attributes["description"] = description
 		}
 
-		resources = append(resources, terraformutils.NewResource(
+		resource := terraformutils.NewResource(
 			id,
 			releaseResourceName(id, release.Namespace, release.Name),
 			helmReleaseResourceType,
@@ -311,7 +312,11 @@ func createReleaseResources(releases []*helmrelease.Release) []terraformutils.Re
 			attributes,
 			nil,
 			nil,
-		))
+		)
+		// Read preserves install options from prior state; only the provider's
+		// namespace/name importer initializes their version-specific defaults.
+		resource.InstanceState.Meta = map[string]any{tfcompat.MetaKeyImportBeforeRead: true}
+		resources = append(resources, resource)
 	}
 	return resources
 }
@@ -420,7 +425,7 @@ func scrubHelmReleaseUnsafeState(resource *terraformutils.Resource) {
 
 func scrubHelmReleaseUnsafeFlatAttributes(attributes map[string]string) {
 	for key := range attributes {
-		if isHelmReleaseUnsafeFlatAttribute(key) {
+		if isHelmReleaseUnsafeFlatAttribute(key) || (key == "description" && !isSafeReleaseDescription(attributes[key])) {
 			delete(attributes, key)
 		}
 	}
@@ -451,6 +456,13 @@ func scrubHelmReleaseUnsafeTypedAttributes(resource *terraformutils.Resource) {
 
 func scrubHelmReleaseUnsafeItem(item map[string]interface{}) {
 	for key, value := range item {
+		if key == "description" {
+			description, _ := value.(string)
+			if !isSafeReleaseDescription(description) {
+				delete(item, key)
+			}
+			continue
+		}
 		if isHelmReleaseUnsafeStateField(key) {
 			delete(item, key)
 			continue

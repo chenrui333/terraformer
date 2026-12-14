@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -85,7 +86,13 @@ func (k *Kind) initTypedResources(clientset kubernetes.Interface) error {
 		if k.Namespaced {
 			name = item.GetNamespace() + "/" + name
 		}
-		k.Resources = append(k.Resources, terraformutils.NewSimpleResource(name, name, terraformType, "kubernetes", []string{}))
+		r := terraformutils.NewSimpleResource(name, name, terraformType, "kubernetes", []string{})
+		if terraformType == "kubernetes_namespace_v1" {
+			// The framework provider preserves the prior timeouts block.
+			// Its importer leaves it null; a flatmap seed invents timeouts {}.
+			r.InstanceState.Meta = map[string]any{tfcompat.MetaKeyImportBeforeRead: true}
+		}
+		k.Resources = append(k.Resources, r)
 	})
 }
 
