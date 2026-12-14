@@ -5,6 +5,7 @@ package yandex
 import (
 	"errors"
 	"os"
+	"regexp"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -20,21 +21,26 @@ type YandexProvider struct { //nolint
 	folderID           string
 }
 
+// Recognize the IAM format already used for discovery. Leave verification
+// of the signature and expiry to Yandex Cloud.
+var iamTokenFormat = regexp.MustCompile(`^t1\.[A-Za-z0-9_-]+={0,2}\.[A-Za-z0-9_-]+={0,2}$`)
+
+func validateCredentials(token, key string) error {
+	if token != "" && key != "" {
+		return errors.New("set only one of YC_TOKEN and YC_SERVICE_ACCOUNT_KEY_FILE")
+	}
+	if token != "" && !iamTokenFormat.MatchString(token) {
+		return errors.New("YC_TOKEN must be an IAM token (run `yc iam create-token`); OAuth tokens are no longer supported")
+	}
+	return nil
+}
+
 func (p *YandexProvider) Init(args []string) error {
 	p.token = ""
 	p.saKeyFileOrContent = ""
 	p.folderID = ""
 
-	token := ""
-	saKeyFileOrContent := ""
 	folderID := ""
-	if ycToken, ok := os.LookupEnv("YC_TOKEN"); ok {
-		token = ycToken
-	}
-
-	if envSaKeyFileOrContent, ok := os.LookupEnv("YC_SERVICE_ACCOUNT_KEY_FILE"); ok {
-		saKeyFileOrContent = envSaKeyFileOrContent
-	}
 
 	if len(args) > 0 && args[0] != "" {
 		//  first args is target folder ID
@@ -43,6 +49,12 @@ func (p *YandexProvider) Init(args []string) error {
 		folderID = envFolderID
 	} else {
 		return errors.New("set YC_FOLDER_ID env var")
+	}
+	// Validate before the Terraform provider reads the same environment.
+	token := os.Getenv("YC_TOKEN")
+	saKeyFileOrContent := os.Getenv("YC_SERVICE_ACCOUNT_KEY_FILE")
+	if err := validateCredentials(token, saKeyFileOrContent); err != nil {
+		return err
 	}
 	p.token = token
 	p.saKeyFileOrContent = saKeyFileOrContent

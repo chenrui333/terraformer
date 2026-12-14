@@ -4,8 +4,7 @@ package yandex
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
+	"errors"
 	"net"
 	"os"
 	"strings"
@@ -24,66 +23,72 @@ type YandexService struct { //nolint
 }
 
 func (y *YandexService) InitSDK() (*ycsdk.SDK, error) {
-	if saKeyOrContent := y.Args[KeySaKeyFileOrContent].(string); saKeyOrContent != "" {
-		contents, _, err := pathOrContents(saKeyOrContent)
-		if err != nil {
-			return nil, fmt.Errorf("error loading credentials: %w", err)
-		}
-
-		key, err := iamKeyFromJSONContent(contents)
-		if err != nil {
-			return nil, err
-		}
-		serviceAccountKey, err := credentials.ServiceAccountKey(key)
+	token := y.Args[KeyToken].(string)
+	saKeyOrContent := y.Args[KeySaKeyFileOrContent].(string)
+	if err := validateCredentials(token, saKeyOrContent); err != nil {
+		return nil, err
+	}
+	if saKeyOrContent != "" {
+		serviceAccountKey, err := serviceAccountCredentials(saKeyOrContent)
 		if err != nil {
 			return nil, err
 		}
 		return ycsdk.Build(context.Background(), options.WithCredentials(serviceAccountKey))
 	}
 
-	if cToken := y.Args[KeyToken].(string); cToken != "" {
-		if strings.HasPrefix(cToken, "t1.") && strings.Count(cToken, ".") == 2 {
-			return ycsdk.Build(context.Background(), options.WithCredentials(credentials.IAMToken(cToken)))
-		}
-		return ycsdk.Build(context.Background(), options.WithCredentials(credentials.OAuthToken(cToken)))
+	if token != "" {
+		return ycsdk.Build(context.Background(), options.WithCredentials(credentials.IAMToken(token)))
 	}
 
 	if sa := credentials.InstanceServiceAccount(); checkServiceAccountAvailable(context.Background(), sa) {
 		return ycsdk.Build(context.Background(), options.WithCredentials(sa))
 	}
 
-	return nil, fmt.Errorf("one of 'YC_TOKEN' or 'YC_SERVICE_ACCOUNT_KEY_FILE' env variable should be specified; if you are inside compute instance, you can attach service account to it in order to authenticate via instance service account")
+	return nil, errors.New("set YC_TOKEN to an IAM token, set YC_SERVICE_ACCOUNT_KEY_FILE, or attach a service account to the compute instance")
 }
 
-func pathOrContents(poc string) (string, bool, error) {
-	if len(poc) == 0 {
-		return poc, false, nil
+func serviceAccountCredentials(value string) (credentials.ExchangeableCredentials, error) {
+	// File and protobuf errors may echo the supplied path or key material.
+	contents, err := pathOrContents(value)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil, errors.New("YC_SERVICE_ACCOUNT_KEY_FILE does not exist")
+	case errors.Is(err, os.ErrPermission):
+		return nil, errors.New("permission denied reading YC_SERVICE_ACCOUNT_KEY_FILE")
+	case err != nil:
+		return nil, errors.New("cannot read YC_SERVICE_ACCOUNT_KEY_FILE; check that it is a regular file")
 	}
 
-	path := poc
-	if path[0] == '~' {
-		var err error
-		path, err = homedir.Expand(path)
-		if err != nil {
-			return path, true, err
-		}
-	}
-
-	if _, err := os.Stat(path); err == nil {
-		contents, err := os.ReadFile(path)
-		return string(contents), true, err
-	}
-
-	return poc, false, nil
-}
-
-func iamKeyFromJSONContent(content string) (*iamkey.Key, error) {
-	key := &iamkey.Key{}
-	err := json.Unmarshal([]byte(content), key)
+	key, err := iamkey.ReadFromJSONBytes(contents)
 	if err != nil {
-		return nil, fmt.Errorf("service account JSON key unmarshal fail: %w", err)
+		return nil, errors.New("YC_SERVICE_ACCOUNT_KEY_FILE must contain a JSON key or point to a readable key file")
 	}
-	return key, nil
+	creds, err := credentials.ServiceAccountKey(key)
+	if err != nil {
+		return nil, errors.New("YC_SERVICE_ACCOUNT_KEY_FILE must be an authorized key for a service account")
+	}
+	return creds, nil
+}
+
+func pathOrContents(value string) ([]byte, error) {
+	path, err := homedir.Expand(value)
+	if err != nil {
+		return nil, err
+	}
+	// A valid filename can start with '{'. Prefer existing files, even for
+	// JSON-shaped names. Inline keys often exceed the OS filename limit.
+	info, err := os.Stat(path)
+	if err != nil {
+		trimmed := strings.TrimSpace(value)
+		if !errors.Is(err, os.ErrPermission) && strings.HasPrefix(trimmed, "{") && strings.HasSuffix(trimmed, "}") {
+			return []byte(trimmed), nil
+		}
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("not a regular file")
+	}
+	return os.ReadFile(path)
 }
 
 func checkServiceAccountAvailable(ctx context.Context, sa credentials.NonExchangeableCredentials) bool {
