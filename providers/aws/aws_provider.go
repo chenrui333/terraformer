@@ -5,6 +5,9 @@ package aws
 import (
 	"os"
 	"strconv"
+	"sync"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/pkg/errors"
@@ -17,8 +20,9 @@ import (
 
 type AWSProvider struct { //nolint
 	terraformutils.Provider
-	region  string
-	profile string
+	region     string
+	profile    string
+	loadConfig func() (aws.Config, error)
 }
 
 const GlobalRegion = "aws-global"
@@ -232,6 +236,7 @@ func (p *AWSProvider) GetBasicConfig() cty.Value {
 func (p *AWSProvider) Init(args []string) error {
 	p.region = ""
 	p.profile = ""
+	p.loadConfig = nil
 
 	if len(args) < 2 {
 		if err := clearAWSEnvConfig(false); err != nil {
@@ -309,11 +314,25 @@ func (p *AWSProvider) InitService(serviceName string, verbose bool) error {
 	if !terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
 		return errors.New("aws: " + serviceName + " not supported service")
 	}
-	p.Service.SetArgs(map[string]interface{}{
+	args := map[string]interface{}{
 		"region":                 p.region,
 		"profile":                p.profile,
 		"skip_region_validation": true,
-	})
+	}
+	p.Service.SetArgs(args)
+	// Share credential resolution only within this initialized region/profile.
+	if p.loadConfig == nil {
+		source := &AWSService{}
+		source.SetArgs(args)
+		p.loadConfig = sync.OnceValues(source.resolveConfig)
+	}
+	if service, ok := p.Service.(*AwsFacade); ok {
+		if target, ok := service.service.(interface {
+			bindConfig(func() (aws.Config, error))
+		}); ok {
+			target.bindConfig(p.loadConfig)
+		}
+	}
 	return nil
 }
 

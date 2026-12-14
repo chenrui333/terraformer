@@ -107,7 +107,7 @@ func TestS3DiscoveryPaginatesByRegion(t *testing.T) {
 	} {
 		t.Run(tc.region, func(t *testing.T) {
 			lists, locations, policies := 0, 0, 0
-			useDiscoveryClient(t, func(r *http.Request) (*http.Response, error) {
+			service := discoveryService(func(r *http.Request) (*http.Response, error) {
 				q := r.URL.Query()
 				switch {
 				case strings.HasPrefix(r.URL.Host, "fallback-bucket."), strings.HasPrefix(r.URL.Host, "regional-bucket."):
@@ -143,7 +143,7 @@ func TestS3DiscoveryPaginatesByRegion(t *testing.T) {
 					return nil, nil
 				}
 			})
-			g := &S3Generator{}
+			g := &S3Generator{AWSService: service}
 			g.SetArgs(map[string]interface{}{"region": tc.region})
 			if err := g.InitResources(); err != nil {
 				t.Fatal(err)
@@ -170,7 +170,7 @@ func TestS3DiscoveryReturnsPaginationErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
-			useDiscoveryClient(t, func(*http.Request) (*http.Response, error) {
+			service := discoveryService(func(*http.Request) (*http.Response, error) {
 				if calls >= len(tc.tokens) {
 					t.Fatal("requested another page without making progress")
 				}
@@ -181,7 +181,7 @@ func TestS3DiscoveryReturnsPaginationErrors(t *testing.T) {
 				}
 				return s3DiscoveryPage("", token)
 			})
-			g := &S3Generator{}
+			g := &S3Generator{AWSService: service}
 			g.SetArgs(map[string]interface{}{"region": "us-east-1"})
 			err := (&AwsFacade{service: g}).InitResources()
 			if calls != len(tc.tokens) || err == nil || !strings.Contains(err.Error(), "ListBuckets") || !strings.Contains(err.Error(), tc.want) {
@@ -192,7 +192,7 @@ func TestS3DiscoveryReturnsPaginationErrors(t *testing.T) {
 }
 
 func TestS3DiscoveryDropsDeletedBucketAndItsConfiguration(t *testing.T) {
-	useDiscoveryClient(t, func(r *http.Request) (*http.Response, error) {
+	service := discoveryService(func(r *http.Request) (*http.Response, error) {
 		q := r.URL.Query()
 		switch {
 		case strings.HasPrefix(r.URL.Host, "deleted-bucket."):
@@ -211,7 +211,7 @@ func TestS3DiscoveryDropsDeletedBucketAndItsConfiguration(t *testing.T) {
 		}
 		return discoveryXML(404, "<Error><Code>NoSuchConfiguration</Code></Error>")
 	})
-	g := &S3Generator{}
+	g := &S3Generator{AWSService: service}
 	g.SetArgs(map[string]interface{}{"region": "us-east-1"})
 	if err := g.InitResources(); err != nil {
 		t.Fatal(err)
@@ -224,7 +224,7 @@ func TestS3DiscoveryDropsDeletedBucketAndItsConfiguration(t *testing.T) {
 
 func TestS3DiscoveryRejectsPartialInventoryOnLocationDenial(t *testing.T) {
 	var visitedFirst bool
-	useDiscoveryClient(t, func(r *http.Request) (*http.Response, error) {
+	service := discoveryService(func(r *http.Request) (*http.Response, error) {
 		switch {
 		case strings.HasPrefix(r.URL.Host, "known-bucket."):
 			visitedFirst = true
@@ -238,7 +238,7 @@ func TestS3DiscoveryRejectsPartialInventoryOnLocationDenial(t *testing.T) {
 			return s3DiscoveryPage("<Bucket><Name>known-bucket</Name><BucketRegion>us-east-1</BucketRegion></Bucket><Bucket><Name>unknown-bucket</Name></Bucket>", "")
 		}
 	})
-	facade := AwsFacade{service: &S3Generator{}}
+	facade := AwsFacade{service: &S3Generator{AWSService: service}}
 	facade.SetArgs(map[string]interface{}{"region": "us-east-1"})
 	err := facade.InitResources()
 	var apiErr smithy.APIError
@@ -261,7 +261,7 @@ func TestS3DiscoveryReturnsBucketErrors(t *testing.T) {
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			calls := 0
-			useDiscoveryClient(t, func(r *http.Request) (*http.Response, error) {
+			service := discoveryService(func(r *http.Request) (*http.Response, error) {
 				if !strings.HasPrefix(r.URL.Host, "example-bucket.") {
 					return s3DiscoveryPage("<Bucket><Name>example-bucket</Name></Bucket>", "")
 				}
@@ -287,7 +287,7 @@ func TestS3DiscoveryReturnsBucketErrors(t *testing.T) {
 				}
 				return discoveryXML(404, "<Error><Code>NoSuchConfiguration</Code></Error>")
 			})
-			g := &S3Generator{}
+			g := &S3Generator{AWSService: service}
 			g.SetArgs(map[string]interface{}{"region": "us-east-1"})
 			err := (&AwsFacade{service: g}).InitResources()
 			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "example-bucket") {

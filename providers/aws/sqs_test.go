@@ -27,7 +27,7 @@ func TestSqsDiscoveryPaginatesAndSkipsDeletedQueues(t *testing.T) {
 	t.Setenv("SQS_PREFIX", "team-")
 	const base = "https://sqs.us-east-1.amazonaws.com/123456789012/team-"
 	lists := 0
-	useDiscoveryClient(t, func(r *http.Request) (*http.Response, error) {
+	service := discoveryService(func(r *http.Request) (*http.Response, error) {
 		var input struct {
 			MaxResults      int
 			QueueNamePrefix string
@@ -62,7 +62,7 @@ func TestSqsDiscoveryPaginatesAndSkipsDeletedQueues(t *testing.T) {
 		t.Fatalf("unexpected SQS request: %+v", input)
 		return nil, nil
 	})
-	g := &SqsGenerator{}
+	g := &SqsGenerator{AWSService: service}
 	if err := g.InitResources(); err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestSqsDiscoveryRejectsPartialInventory(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			listed := false
-			useDiscoveryClient(t, func(r *http.Request) (*http.Response, error) {
+			service := discoveryService(func(r *http.Request) (*http.Response, error) {
 				target := r.Header.Get("X-Amz-Target")
 				if target == "AmazonSQS.ListQueues" && !listed {
 					listed = true
@@ -98,7 +98,7 @@ func TestSqsDiscoveryRejectsPartialInventory(t *testing.T) {
 				t.Fatalf("unexpected request: %s", target)
 				return nil, nil
 			})
-			g := &SqsGenerator{}
+			g := &SqsGenerator{AWSService: service}
 			err := (&AwsFacade{service: g}).InitResources()
 			var apiErr smithy.APIError
 			if !errors.As(err, &apiErr) || apiErr.ErrorCode() != tc.code || !strings.Contains(err.Error(), tc.operation) ||
@@ -114,7 +114,7 @@ func TestSqsDiscoveryRejectsPartialInventory(t *testing.T) {
 
 func TestSqsDiscoveryRejectsTokenCycles(t *testing.T) {
 	tokens := []string{"one", "two", "one"}
-	useDiscoveryClient(t, func(*http.Request) (*http.Response, error) {
+	service := discoveryService(func(*http.Request) (*http.Response, error) {
 		if len(tokens) == 0 {
 			t.Fatal("continued after repeated token")
 		}
@@ -122,7 +122,7 @@ func TestSqsDiscoveryRejectsTokenCycles(t *testing.T) {
 		tokens = tokens[1:]
 		return sqsDiscoveryResponse(200, `{"NextToken":"`+token+`"}`)
 	})
-	err := (&SqsGenerator{}).InitResources()
+	err := (&SqsGenerator{AWSService: service}).InitResources()
 	if err == nil || !strings.Contains(err.Error(), "ListQueues: repeated") {
 		t.Fatalf("expected ListQueues cycle error, got %v", err)
 	}

@@ -32,7 +32,7 @@ func TestIamDiscoveryReturnsPageErrors(t *testing.T) {
 		for _, failPage := range []int{1, 2} {
 			t.Run(fmt.Sprintf("%s/page%d", tc.action, failPage), func(t *testing.T) {
 				calls := 0
-				useDiscoveryClient(t, func(r *http.Request) (*http.Response, error) {
+				service := discoveryService(func(r *http.Request) (*http.Response, error) {
 					action := r.FormValue("Action")
 					if action == tc.action {
 						calls++
@@ -52,7 +52,7 @@ func TestIamDiscoveryReturnsPageErrors(t *testing.T) {
 					}
 					return iamDiscoveryResponse(action, "")
 				})
-				facade := AwsFacade{service: &IamGenerator{}}
+				facade := AwsFacade{service: &IamGenerator{AWSService: service}}
 				err := facade.InitResources()
 				var apiErr smithy.APIError
 				if calls != failPage || !errors.As(err, &apiErr) || apiErr.ErrorCode() != "AccessDenied" ||
@@ -66,7 +66,7 @@ func TestIamDiscoveryReturnsPageErrors(t *testing.T) {
 
 func TestIamDiscoverySkipsStaleParent(t *testing.T) {
 	stale := false
-	useDiscoveryClient(t, func(r *http.Request) (*http.Response, error) {
+	service := discoveryService(func(r *http.Request) (*http.Response, error) {
 		action := r.FormValue("Action")
 		switch action {
 		case "ListRoles":
@@ -88,7 +88,7 @@ func TestIamDiscoverySkipsStaleParent(t *testing.T) {
 		}
 		return iamDiscoveryResponse(action, "")
 	})
-	g := &IamGenerator{}
+	g := &IamGenerator{AWSService: service}
 	if err := g.InitResources(); err != nil {
 		t.Fatal(err)
 	}
@@ -101,14 +101,14 @@ func TestIamDiscoveryRejectsInvalidMarkers(t *testing.T) {
 	for _, marker := range []string{"", "repeated"} {
 		t.Run("marker="+marker, func(t *testing.T) {
 			calls := 0
-			useDiscoveryClient(t, func(r *http.Request) (*http.Response, error) {
+			service := discoveryService(func(r *http.Request) (*http.Response, error) {
 				calls++
 				if calls > 2 {
 					t.Fatal("requested another page without making progress")
 				}
 				return iamDiscoveryResponse(r.FormValue("Action"), "<IsTruncated>true</IsTruncated><Marker>"+marker+"</Marker>")
 			})
-			if err := (&IamGenerator{}).InitResources(); err == nil || !strings.Contains(err.Error(), "ListUsers") {
+			if err := (&IamGenerator{AWSService: service}).InitResources(); err == nil || !strings.Contains(err.Error(), "ListUsers") {
 				t.Fatalf("expected ListUsers pagination error, got %v", err)
 			}
 		})

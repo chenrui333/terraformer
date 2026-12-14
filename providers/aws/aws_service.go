@@ -19,17 +19,23 @@ import (
 
 type AWSService struct { //nolint
 	terraformutils.Service
+	loadConfig func() (aws.Config, error)
+}
+
+func (s *AWSService) bindConfig(load func() (aws.Config, error)) {
+	s.loadConfig = load
 }
 
 var awsVariable = regexp.MustCompile(`(\${[0-9A-Za-z:]+})`)
 
-var configCache *aws.Config
-
 func (s *AWSService) generateConfig() (aws.Config, error) {
-	if configCache != nil {
-		return *configCache, nil
+	if s.loadConfig != nil {
+		return s.loadConfig()
 	}
+	return s.resolveConfig()
+}
 
+func (s *AWSService) resolveConfig() (aws.Config, error) {
 	baseConfig, e := s.buildBaseConfig()
 
 	if e != nil {
@@ -61,7 +67,6 @@ func (s *AWSService) generateConfig() (aws.Config, error) {
 			}
 		}
 	}
-	configCache = &baseConfig
 	return baseConfig, nil
 }
 
