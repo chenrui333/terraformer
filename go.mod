@@ -293,7 +293,7 @@ require (
 	github.com/Myra-Security-GmbH/myrasec-go/v2 v2.68.0
 	github.com/OctopusDeploy/go-octopusdeploy/v2 v2.124.2
 	github.com/PaloAltoNetworks/pango v0.10.2
-	github.com/auth0/go-auth0/v3 v3.14.0
+	github.com/auth0/go-auth0/v3 v3.15.0
 	github.com/aws/aws-msk-iam-sasl-signer-go v1.0.4
 	github.com/aws/aws-sdk-go-v2 v1.49.1
 	github.com/aws/aws-sdk-go-v2/config v1.33.30
