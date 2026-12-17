@@ -1,0 +1,16 @@
+tests/providers/pins.json
+  h_9df9c32c3f321d 177-178
+tests/providers/test_qualify.py
+  h_9df9c32c3f321d 3-6,11-12,39-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "784060ba80eaeb9cc5a656f0a670f967c41006c3",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
