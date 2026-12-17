@@ -1,8 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 
+import importlib
+import json
+from pathlib import Path
+import re
 import unittest
 
 from qualify import verify
+
+HERE = Path(__file__).parent
 
 
 def schema(block):
@@ -30,3 +36,22 @@ class DriftTest(unittest.TestCase):
             'test_item.filter: new required input', 'test_item.filter.level: changed type or nesting',
             'test_item.filter.level: new required input'])
         self.assertEqual(list(verify(old, ['test_item'], old)), [])
+
+
+class EvidenceTest(unittest.TestCase):
+    def test_plan_claims_have_fixtures(self):
+        # A P claim must name a family that a checked-in fixture expects, so
+        # every functional run can reproduce it.
+        covered = {}
+        for path in HERE.glob('*_case.py'):
+            plugin = path.stem.removesuffix('_case').split('_')[0]
+            covered.setdefault(plugin, set()).update(importlib.import_module(path.stem).case(plugin)['expected'])
+        covered['google-beta'] = covered.get('google', set())
+        cluster = (HERE.parent / 'kubernetes' / 'import_test.go').read_text()
+        covered['kubernetes'] = set(re.findall(r'add\("[a-z]+", "(kubernetes_[a-z0-9_]+)"', cluster))
+        covered['helm'] = set(re.findall(r'"(helm_[a-z_]+)"', cluster))
+        pins = json.loads((HERE / 'pins.json').read_text())
+        missing = [f'{name}: {kind}' for name, pin in pins.items()
+                   for kind, level in pin.get('families', {}).items()
+                   if level == 'P' and kind not in covered.get(name, ())]
+        self.assertEqual(missing, [])
