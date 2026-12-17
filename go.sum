@@ -149,8 +149,8 @@ github.com/IBM/ibm-cos-sdk-go-v2/service/s3 v1.79.4 h1:3WFBtZIweOVErIf4L7yZZ30AM
 github.com/IBM/ibm-cos-sdk-go-v2/service/s3 v1.79.4/go.mod h1:fJUIUyX4v54FOcru5W9ox9u0qlCQbTP1tI/UwR0XvXU=
 github.com/IBM/keyprotect-go-client v0.17.3 h1:cuA/mnjGTNvW9wS7NHYGLi2nmwqIl4ysMJpG2NlYPiU=
 github.com/IBM/keyprotect-go-client v0.17.3/go.mod h1:4avwSU4VqKeN0KWuzBc49ahCK007kCJ7UM6/i9/RfpU=
-github.com/IBM/networking-go-sdk v0.56.4 h1:ceSZuJ6izf9qpBAeh8Ek2bOzW+5VPTH1DzIWfnBwkgU=
-github.com/IBM/networking-go-sdk v0.56.4/go.mod h1:QKQdqjnCtLHuKJIDHAAsEc0ccBMEInrORyu7AOh2iy0=
+github.com/IBM/networking-go-sdk v0.57.0 h1:f1ny2N7xQiYb0CuDAldIF2HgvvqCkAj7jHOs+cUEiDw=
+github.com/IBM/networking-go-sdk v0.57.0/go.mod h1:7QeVRl2sHX48bzIxlJ7tidx9AZjJ1yO89k8KV0GlmvU=
 github.com/IBM/platform-services-go-sdk v0.103.6 h1:ogWdCTrPwzONcOys3xKdEpUE2g4eSrdNsQXk9lPAGJ4=
 github.com/IBM/platform-services-go-sdk v0.103.6/go.mod h1:wKEk+5xGTkibLfETaoOebEBVv9CazbpuqMzccL6XEDc=
 github.com/IBM/sarama v1.62.0 h1:1kYGkjjPiMksLxF6H2dvt5dtjRU9mKnHEZOkwT4RvTc=

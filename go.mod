@@ -286,7 +286,7 @@ require (
 	github.com/IBM/ibm-cos-sdk-go-v2/credentials v1.17.68
 	github.com/IBM/ibm-cos-sdk-go-v2/service/s3 v1.79.4
 	github.com/IBM/keyprotect-go-client v0.17.3
-	github.com/IBM/networking-go-sdk v0.56.4
+	github.com/IBM/networking-go-sdk v0.57.0
 	github.com/IBM/platform-services-go-sdk v0.103.6
 	github.com/IBM/sarama v1.62.0
 	github.com/IBM/vpc-go-sdk v0.93.0
