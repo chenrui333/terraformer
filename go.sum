@@ -937,8 +937,8 @@ github.com/mozillazg/go-httpheader v0.4.0 h1:aBn6aRXtFzyDLZ4VIRLsZbbJloagQfMnCiY
 github.com/mozillazg/go-httpheader v0.4.0/go.mod h1:PuT8h0pw6efvp8ZeUec1Rs7dwjK08bt6gKSReGMqtdA=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 h1:C3w9PqII01/Oq1c1nUAm88MOHcQC9l5mIlSMApZMrHA=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822/go.mod h1:+n7T8mK8HuQTcFwEeznm/DIxMOiR9yIdICNftLE1DvQ=
-github.com/newrelic/newrelic-client-go/v2 v2.102.1 h1:YFH2vOnfsQERcH2W1u7KanhcW8sJrUT97Wxu9kX0/8o=
-github.com/newrelic/newrelic-client-go/v2 v2.102.1/go.mod h1:Eg/ySjt5TtovB0qp/loC8Bj+rIbBhZWNJcuFeC0jnyQ=
+github.com/newrelic/newrelic-client-go/v2 v2.102.2 h1:LL3ExGe8HeuVhjNyAr0qGTW1S5kghNwSKKy7ZW8XLQU=
+github.com/newrelic/newrelic-client-go/v2 v2.102.2/go.mod h1:Eg/ySjt5TtovB0qp/loC8Bj+rIbBhZWNJcuFeC0jnyQ=
 github.com/ns1/ns1-go/v2 v2.18.0 h1:W8inf9E5fT1NlqKkVe23TzgL9C3z7jjDzV/nnc5f0yE=
 github.com/ns1/ns1-go/v2 v2.18.0/go.mod h1:hDx6jxNZBmEOkpV8buB2eR1rxlgYUgRDT3nRHi8RWWc=
 github.com/nxadm/tail v1.4.4/go.mod h1:kenIhsEOeOJmVchQTgglprH7qJGnHDVpk1VPCcaMI8A=

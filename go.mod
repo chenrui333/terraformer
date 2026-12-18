@@ -454,7 +454,7 @@ require (
 	github.com/mackerelio/mackerel-client-go v0.49.0
 	github.com/microsoft/azure-devops-go-api/azuredevops v1.0.0-b5
 	github.com/mitchellh/go-homedir v1.1.0
-	github.com/newrelic/newrelic-client-go/v2 v2.102.1
+	github.com/newrelic/newrelic-client-go/v2 v2.102.2
 	github.com/okta/okta-sdk-golang/v9 v9.0.0
 	github.com/okta/terraform-provider-okta v0.0.0-20261125054809-9d45979e9d5d
 	github.com/opalsecurity/opal-go v1.5.0
