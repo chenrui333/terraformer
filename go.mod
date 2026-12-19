@@ -250,7 +250,7 @@ require (
 	cloud.google.com/go/iam v1.16.0
 	cloud.google.com/go/logging v1.22.0
 	cloud.google.com/go/monitoring v1.33.0
-	cloud.google.com/go/storage v1.71.1
+	cloud.google.com/go/storage v1.72.0
 	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.24.1
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.15.0
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/analysisservices/armanalysisservices v1.2.0
@@ -493,7 +493,7 @@ require (
 	golang.org/x/text v0.45.0
 	gonum.org/v1/gonum v0.17.0
 	google.golang.org/api v0.319.0
-	google.golang.org/genproto v0.0.0-20261208174415-ec42e8b014cb
+	google.golang.org/genproto v0.0.0-20261214173527-5f09e1c32006
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
 	gopkg.in/ns1/ns1-go.v2 v2.18.0
