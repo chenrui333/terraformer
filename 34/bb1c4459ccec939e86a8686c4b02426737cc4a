@@ -1,0 +1,14 @@
+CHANGELOG.md
+  h_9df9c32c3f321d 3,5,160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "34bb1c4459ccec939e86a8686c4b02426737cc4a",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
