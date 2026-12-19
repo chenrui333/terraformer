@@ -22,7 +22,7 @@ type RumMetricGenerator struct {
 	DatadogService
 }
 
-func (g *RumMetricGenerator) createResources(rumMetrics []datadogV2.RumMetricResponseData) []terraformutils.Resource {
+func (g *RumMetricGenerator) createResources(rumMetrics []datadogV2.RUMMetricResponseData) []terraformutils.Resource {
 	resources := []terraformutils.Resource{}
 	for _, rumMetric := range rumMetrics {
 		resourceName := rumMetric.GetId()
@@ -48,7 +48,7 @@ func (g *RumMetricGenerator) createResource(rumMetricName string) terraformutils
 func (g *RumMetricGenerator) InitResources() error {
 	datadogClient := g.Args["datadogClient"].(*datadog.APIClient)
 	auth := g.Args["auth"].(context.Context)
-	api := datadogV2.NewRumMetricsApi(datadogClient)
+	api := datadogV2.NewRUMMetricsApi(datadogClient)
 
 	resources := []terraformutils.Resource{}
 	hasIDFilter := false
@@ -56,7 +56,7 @@ func (g *RumMetricGenerator) InitResources() error {
 		if filter.FieldPath == "id" && filter.IsApplicable("rum_metric") {
 			hasIDFilter = true
 			for _, value := range filter.AcceptableValues {
-				rumMetric, httpResp, err := api.GetRumMetric(auth, value)
+				rumMetric, httpResp, err := api.GetRUMMetric(auth, value)
 				if httpResp != nil && httpResp.Body != nil {
 					_ = httpResp.Body.Close()
 				}
@@ -74,7 +74,7 @@ func (g *RumMetricGenerator) InitResources() error {
 		return nil
 	}
 
-	rumMetrics, httpResp, err := api.ListRumMetrics(auth)
+	rumMetrics, httpResp, err := api.ListRUMMetrics(auth)
 	if httpResp != nil && httpResp.Body != nil {
 		_ = httpResp.Body.Close()
 	}

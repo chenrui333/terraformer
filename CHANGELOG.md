@@ -48,7 +48,8 @@ edit a saved plan's version to force a migration.
 * Follow the [Fastly](docs/fastly.md) resource and filter names even when
   selecting `service_v1`. For [Datadog](docs/datadog.md), replace legacy AWS
   integration selectors with `integration_aws_account` for role-based access.
-  Application keys are no longer exported. Pin [PAN-OS](docs/panos.md) below
+  Application keys are no longer exported. RUM application and retention
+  filter IDs must be the application's UUID. Pin [PAN-OS](docs/panos.md) below
   v2: the v2 location model and import IDs are incompatible with v1 state.
 * GCS bucket IAM imports now use individual members. Do not manage the same
   grant through both an authoritative policy or binding and a member. Back up
