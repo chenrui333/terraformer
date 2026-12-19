@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.14.0 — 2026-12-19
 
-**Planned version: v0.14.0.** This is a breaking upgrade from v0.13.20.
+`0.14.0` is a breaking upgrade from v0.13.20.
 Back up your state, configuration, plans and remote object generations.
 Use a fresh output directory and bucket prefix for the first import. Do not
 edit a saved plan's version to force a migration.
@@ -157,7 +157,7 @@ confirm no exporter is running and back up the plan before removing that empty
 lock directory. Run `terraform validate` and review `terraform plan` in the
 regenerated workspace before applying anything.
 
-[Compare changes since v0.13.20](https://github.com/chenrui333/terraformer/compare/v0.13.20...main)
+**Full Changelog**: <https://github.com/chenrui333/terraformer/compare/v0.13.20...v0.14.0>
 
 ## 0.13.20 — 2026-12-12
 
