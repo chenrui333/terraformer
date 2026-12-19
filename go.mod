@@ -279,7 +279,7 @@ require (
 	github.com/IBM/sarama v1.62.0
 	github.com/IBM/vpc-go-sdk v0.93.0
 	github.com/Myra-Security-GmbH/myrasec-go/v2 v2.69.0
-	github.com/OctopusDeploy/go-octopusdeploy/v2 v2.124.2
+	github.com/OctopusDeploy/go-octopusdeploy/v2 v2.125.0
 	github.com/PaloAltoNetworks/pango v0.10.2
 	github.com/auth0/go-auth0/v3 v3.15.0
 	github.com/aws/aws-msk-iam-sasl-signer-go v1.0.4
