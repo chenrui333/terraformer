@@ -263,7 +263,7 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/storage/armstorage/v4 v4.3.0
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/synapse/armsynapse v0.8.0
 	github.com/Azure/azure-sdk-for-go/sdk/storage/azblob v1.8.4
-	github.com/DataDog/datadog-api-client-go/v2 v2.68.0
+	github.com/DataDog/datadog-api-client-go/v2 v2.69.0
 	github.com/IBM-Cloud/bluemix-go v0.0.0-20261216061214-38c91c5ed00d
 	github.com/IBM/continuous-delivery-go-sdk/v2 v2.0.21
 	github.com/IBM/go-sdk-core v1.1.0
@@ -425,7 +425,7 @@ require (
 	github.com/hashicorp/vault/api v1.23.0
 	github.com/heimweh/go-pagerduty v0.0.0-20261203180707-a75062e83a4e
 	github.com/heroku/heroku-go/v6 v6.1.0
-	github.com/honeycombio/terraform-provider-honeycombio v0.58.0
+	github.com/honeycombio/terraform-provider-honeycombio v0.59.0
 	github.com/iancoleman/strcase v0.3.0
 	github.com/ionos-cloud/sdk-go-cert-manager v1.3.0
 	github.com/ionos-cloud/sdk-go-container-registry v1.3.1
