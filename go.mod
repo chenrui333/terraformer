@@ -35,10 +35,10 @@ require (
 	github.com/apparentlymart/go-textseg/v15 v15.0.0 // indirect
 	github.com/apparentlymart/go-textseg/v17 v17.0.1 // indirect
 	github.com/avast/retry-go/v5 v5.0.0 // indirect
-	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.8.0 // indirect
+	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.8.1 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.15 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.18 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.18 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.19 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.19 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.18 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.30 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.19 // indirect
@@ -295,7 +295,7 @@ require (
 	github.com/PaloAltoNetworks/pango v0.10.2
 	github.com/auth0/go-auth0/v3 v3.15.0
 	github.com/aws/aws-msk-iam-sasl-signer-go v1.0.4
-	github.com/aws/aws-sdk-go-v2 v1.51.0
+	github.com/aws/aws-sdk-go-v2 v1.51.1
 	github.com/aws/aws-sdk-go-v2/config v1.34.1
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.1
 	github.com/aws/aws-sdk-go-v2/service/accessanalyzer v1.59.1
@@ -317,16 +317,16 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/chatbot v1.26.1
 	github.com/aws/aws-sdk-go-v2/service/chimesdkvoice v1.41.1
 	github.com/aws/aws-sdk-go-v2/service/cloud9 v1.44.1
-	github.com/aws/aws-sdk-go-v2/service/cloudformation v1.89.1
-	github.com/aws/aws-sdk-go-v2/service/cloudfront v1.80.1
+	github.com/aws/aws-sdk-go-v2/service/cloudformation v1.90.0
+	github.com/aws/aws-sdk-go-v2/service/cloudfront v1.81.0
 	github.com/aws/aws-sdk-go-v2/service/cloudhsmv2 v1.47.1
 	github.com/aws/aws-sdk-go-v2/service/cloudtrail v1.67.1
 	github.com/aws/aws-sdk-go-v2/service/cloudwatch v1.79.1
 	github.com/aws/aws-sdk-go-v2/service/cloudwatchevents v1.43.1
-	github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs v1.95.0
+	github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs v1.96.0
 	github.com/aws/aws-sdk-go-v2/service/codebuild v1.82.0
 	github.com/aws/aws-sdk-go-v2/service/codecommit v1.46.1
-	github.com/aws/aws-sdk-go-v2/service/codedeploy v1.49.1
+	github.com/aws/aws-sdk-go-v2/service/codedeploy v1.50.0
 	github.com/aws/aws-sdk-go-v2/service/codepipeline v1.59.1
 	github.com/aws/aws-sdk-go-v2/service/cognitoidentity v1.44.1
 	github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider v1.82.1
@@ -397,7 +397,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.1
 	github.com/aws/aws-sdk-go-v2/service/s3control v1.84.1
 	github.com/aws/aws-sdk-go-v2/service/s3tables v1.31.1
-	github.com/aws/aws-sdk-go-v2/service/sagemaker v1.300.0
+	github.com/aws/aws-sdk-go-v2/service/sagemaker v1.301.0
 	github.com/aws/aws-sdk-go-v2/service/scheduler v1.29.1
 	github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.53.1
 	github.com/aws/aws-sdk-go-v2/service/securityhub v1.91.0
@@ -408,7 +408,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sns v1.50.1
 	github.com/aws/aws-sdk-go-v2/service/sqs v1.55.1
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.86.1
-	github.com/aws/aws-sdk-go-v2/service/ssoadmin v1.55.1
+	github.com/aws/aws-sdk-go-v2/service/ssoadmin v1.56.0
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.1
 	github.com/aws/aws-sdk-go-v2/service/swf v1.46.1
 	github.com/aws/aws-sdk-go-v2/service/transcribe v1.70.1
@@ -416,7 +416,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/wafv2 v1.91.1
 	github.com/aws/aws-sdk-go-v2/service/workspaces v1.90.1
 	github.com/aws/aws-sdk-go-v2/service/xray v1.48.1
-	github.com/aws/smithy-go v1.31.1
+	github.com/aws/smithy-go v1.31.2
 	github.com/bradleyfalzon/ghinstallation/v2 v2.19.0
 	github.com/cloudflare/cloudflare-go/v7 v7.16.0
 	github.com/ddelnano/terraform-provider-mikrotik/client v0.0.0-20260811171324-606dce9e6e21
