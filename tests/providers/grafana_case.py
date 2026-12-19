@@ -20,7 +20,7 @@ def case(key):
             return None
         if headers.get('Authorization') != 'Bearer ' + token:
             return 401, {'message': 'invalid API key'}
-        if headers.get('X-Grafana-Org-Id', '1') != '1':
+        if headers.get('X-Grafana-Org-Id') != '1':
             return 404, {'message': 'organization not found'}
         if path == search:
             if query.get('page') != ['1']:
