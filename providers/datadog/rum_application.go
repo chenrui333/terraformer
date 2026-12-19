@@ -8,6 +8,7 @@ import (
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV2"
+	"github.com/google/uuid"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -25,11 +26,7 @@ type RumApplicationGenerator struct {
 func (g *RumApplicationGenerator) createResources(rumApplications []datadogV2.RUMApplicationList) []terraformutils.Resource {
 	resources := []terraformutils.Resource{}
 	for _, rumApplication := range rumApplications {
-		applicationID := rumApplication.GetId()
-		if applicationID == "" {
-			attributes := rumApplication.GetAttributes()
-			applicationID = attributes.GetApplicationId()
-		}
+		applicationID := rumApplicationID(rumApplication)
 		if applicationID == "" {
 			continue
 		}
@@ -62,7 +59,11 @@ func (g *RumApplicationGenerator) InitResources() error {
 		if filter.FieldPath == "id" && filter.IsApplicable("rum_application") {
 			hasIDFilter = true
 			for _, value := range filter.AcceptableValues {
-				rumApplication, httpResp, err := api.GetRUMApplication(auth, value)
+				requestedID, err := parseRumApplicationID(value)
+				if err != nil {
+					return err
+				}
+				rumApplication, httpResp, err := api.GetRUMApplication(auth, requestedID)
 				if httpResp != nil && httpResp.Body != nil {
 					_ = httpResp.Body.Close()
 				}
@@ -72,10 +73,10 @@ func (g *RumApplicationGenerator) InitResources() error {
 
 				applicationData := rumApplication.GetData()
 				applicationID := applicationData.GetId()
-				if applicationID == "" {
-					applicationID = value
+				if applicationID == uuid.Nil {
+					applicationID = requestedID
 				}
-				resources = append(resources, g.createResource(applicationID))
+				resources = append(resources, g.createResource(applicationID.String()))
 			}
 		}
 	}

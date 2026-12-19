@@ -9,6 +9,7 @@ import (
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV2"
+	"github.com/google/uuid"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -25,7 +26,7 @@ type RumRetentionFilterGenerator struct {
 	DatadogService
 }
 
-func (g *RumRetentionFilterGenerator) createResources(applicationID string, rumRetentionFilters []datadogV2.RumRetentionFilterData) ([]terraformutils.Resource, error) {
+func (g *RumRetentionFilterGenerator) createResources(applicationID string, rumRetentionFilters []datadogV2.RUMRetentionFilterData) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
 	for _, rumRetentionFilter := range rumRetentionFilters {
 		resource, err := g.createResource(applicationID, rumRetentionFilter)
@@ -38,7 +39,7 @@ func (g *RumRetentionFilterGenerator) createResources(applicationID string, rumR
 	return resources, nil
 }
 
-func (g *RumRetentionFilterGenerator) createResource(applicationID string, rumRetentionFilter datadogV2.RumRetentionFilterData) (terraformutils.Resource, error) {
+func (g *RumRetentionFilterGenerator) createResource(applicationID string, rumRetentionFilter datadogV2.RUMRetentionFilterData) (terraformutils.Resource, error) {
 	retentionFilterID := rumRetentionFilter.GetId()
 	if retentionFilterID == "" {
 		return terraformutils.Resource{}, fmt.Errorf("RUM retention filter missing id")
@@ -67,7 +68,7 @@ func (g *RumRetentionFilterGenerator) InitResources() error {
 	datadogClient := g.Args["datadogClient"].(*datadog.APIClient)
 	auth := g.Args["auth"].(context.Context)
 	rumAPI := datadogV2.NewRUMApi(datadogClient)
-	retentionFilterAPI := datadogV2.NewRumRetentionFiltersApi(datadogClient)
+	retentionFilterAPI := datadogV2.NewRUMRetentionFiltersApi(datadogClient)
 
 	resources, filtered, err := g.filteredResources(auth, retentionFilterAPI)
 	if err != nil {
@@ -102,7 +103,7 @@ func (g *RumRetentionFilterGenerator) InitResources() error {
 	return nil
 }
 
-func (g *RumRetentionFilterGenerator) filteredResources(auth context.Context, api *datadogV2.RumRetentionFiltersApi) ([]terraformutils.Resource, bool, error) {
+func (g *RumRetentionFilterGenerator) filteredResources(auth context.Context, api *datadogV2.RUMRetentionFiltersApi) ([]terraformutils.Resource, bool, error) {
 	resources := []terraformutils.Resource{}
 	filtered := false
 
@@ -182,13 +183,17 @@ func parseRumRetentionFilterImportID(importID string) (string, string, error) {
 	return parts[0], parts[1], nil
 }
 
-func getRumRetentionFilter(auth context.Context, api *datadogV2.RumRetentionFiltersApi, applicationID string, retentionFilterID string) (datadogV2.RumRetentionFilterData, error) {
-	rumRetentionFilterResponse, httpResponse, err := api.GetRetentionFilter(auth, applicationID, retentionFilterID)
+func getRumRetentionFilter(auth context.Context, api *datadogV2.RUMRetentionFiltersApi, applicationID string, retentionFilterID string) (datadogV2.RUMRetentionFilterData, error) {
+	parsedID, err := parseRumApplicationID(applicationID)
+	if err != nil {
+		return datadogV2.RUMRetentionFilterData{}, err
+	}
+	rumRetentionFilterResponse, httpResponse, err := api.GetRetentionFilter(auth, parsedID, retentionFilterID)
 	if httpResponse != nil && httpResponse.Body != nil {
 		defer httpResponse.Body.Close()
 	}
 	if err != nil {
-		return datadogV2.RumRetentionFilterData{}, err
+		return datadogV2.RUMRetentionFilterData{}, err
 	}
 
 	rumRetentionFilter := rumRetentionFilterResponse.GetData()
@@ -198,8 +203,12 @@ func getRumRetentionFilter(auth context.Context, api *datadogV2.RumRetentionFilt
 	return rumRetentionFilter, nil
 }
 
-func listRumRetentionFilters(auth context.Context, api *datadogV2.RumRetentionFiltersApi, applicationID string) ([]datadogV2.RumRetentionFilterData, error) {
-	rumRetentionFiltersResponse, httpResponse, err := api.ListRetentionFilters(auth, applicationID)
+func listRumRetentionFilters(auth context.Context, api *datadogV2.RUMRetentionFiltersApi, applicationID string) ([]datadogV2.RUMRetentionFilterData, error) {
+	parsedID, err := parseRumApplicationID(applicationID)
+	if err != nil {
+		return nil, err
+	}
+	rumRetentionFiltersResponse, httpResponse, err := api.ListRetentionFilters(auth, parsedID)
 	if httpResponse != nil && httpResponse.Body != nil {
 		defer httpResponse.Body.Close()
 	}
@@ -220,11 +229,24 @@ func listRumApplications(auth context.Context, api *datadogV2.RUMApi) ([]datadog
 	return rumApplicationsResponse.GetData(), nil
 }
 
+// rumApplicationID returns the application UUID as Terraform stores it, or
+// an empty string when the API response carries no ID.
 func rumApplicationID(application datadogV2.RUMApplicationList) string {
 	applicationID := application.GetId()
-	if applicationID != "" {
-		return applicationID
+	if applicationID == uuid.Nil {
+		attributes := application.GetAttributes()
+		applicationID = attributes.GetApplicationId()
 	}
-	attributes := application.GetAttributes()
-	return attributes.GetApplicationId()
+	if applicationID == uuid.Nil {
+		return ""
+	}
+	return applicationID.String()
+}
+
+func parseRumApplicationID(applicationID string) (uuid.UUID, error) {
+	parsed, err := uuid.Parse(applicationID)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("RUM application ID %q is not a UUID: %w", applicationID, err)
+	}
+	return parsed, nil
 }

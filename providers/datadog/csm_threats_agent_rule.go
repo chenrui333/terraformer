@@ -103,11 +103,24 @@ func (g *CSMThreatsAgentRuleGenerator) InitResources() error {
 	return nil
 }
 
+// csmThreatsAgentRuleBlocking reads the blocking policy list that the API may
+// still return after SDK v2.69.0 dropped the field from the typed model.
+func csmThreatsAgentRuleBlocking(attrs datadogV2.CloudWorkloadSecurityAgentRuleAttributes) []string {
+	values, _ := attrs.AdditionalProperties["blocking"].([]interface{})
+	ids := make([]string, 0, len(values))
+	for _, value := range values {
+		if id, ok := value.(string); ok && id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 func csmThreatsAgentRulePolicies(rule datadogV2.CloudWorkloadSecurityAgentRuleData) []string {
 	attrs := rule.GetAttributes()
 	seen := map[string]struct{}{}
 	var policies []string
-	for _, id := range attrs.GetBlocking() {
+	for _, id := range csmThreatsAgentRuleBlocking(attrs) {
 		if _, ok := seen[id]; !ok {
 			seen[id] = struct{}{}
 			policies = append(policies, id)

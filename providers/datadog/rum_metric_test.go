@@ -24,14 +24,14 @@ func TestRumMetricCreateResource(t *testing.T) {
 }
 
 func TestRumMetricCreateResources(t *testing.T) {
-	firstMetric := datadogV2.NewRumMetricResponseDataWithDefaults()
+	firstMetric := datadogV2.NewRUMMetricResponseDataWithDefaults()
 	firstMetric.SetId("rum.sessions")
 
-	secondMetric := datadogV2.NewRumMetricResponseDataWithDefaults()
+	secondMetric := datadogV2.NewRUMMetricResponseDataWithDefaults()
 	secondMetric.SetId("rum.errors")
 
 	generator := &RumMetricGenerator{}
-	resources := generator.createResources([]datadogV2.RumMetricResponseData{*firstMetric, *secondMetric})
+	resources := generator.createResources([]datadogV2.RUMMetricResponseData{*firstMetric, *secondMetric})
 
 	if len(resources) != 2 {
 		t.Fatalf("expected 2 resources, got %d", len(resources))

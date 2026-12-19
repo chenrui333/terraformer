@@ -23,7 +23,7 @@ type RumRetentionFiltersOrderGenerator struct {
 	DatadogService
 }
 
-func (g *RumRetentionFiltersOrderGenerator) createResource(applicationID string, rumRetentionFilters []datadogV2.RumRetentionFilterData) (terraformutils.Resource, error) {
+func (g *RumRetentionFiltersOrderGenerator) createResource(applicationID string, rumRetentionFilters []datadogV2.RUMRetentionFilterData) (terraformutils.Resource, error) {
 	if applicationID == "" {
 		return terraformutils.Resource{}, fmt.Errorf("RUM retention filters order missing application id")
 	}
@@ -80,7 +80,7 @@ func (g *RumRetentionFiltersOrderGenerator) InitResources() error {
 	datadogClient := g.Args["datadogClient"].(*datadog.APIClient)
 	auth := g.Args["auth"].(context.Context)
 	rumAPI := datadogV2.NewRUMApi(datadogClient)
-	retentionFilterAPI := datadogV2.NewRumRetentionFiltersApi(datadogClient)
+	retentionFilterAPI := datadogV2.NewRUMRetentionFiltersApi(datadogClient)
 
 	resources, filtered, err := g.filteredResources(auth, retentionFilterAPI)
 	if err != nil {
@@ -111,7 +111,7 @@ func (g *RumRetentionFiltersOrderGenerator) InitResources() error {
 	return nil
 }
 
-func (g *RumRetentionFiltersOrderGenerator) filteredResources(auth context.Context, api *datadogV2.RumRetentionFiltersApi) ([]terraformutils.Resource, bool, error) {
+func (g *RumRetentionFiltersOrderGenerator) filteredResources(auth context.Context, api *datadogV2.RUMRetentionFiltersApi) ([]terraformutils.Resource, bool, error) {
 	resources := []terraformutils.Resource{}
 	filtered := false
 
@@ -136,7 +136,7 @@ func (g *RumRetentionFiltersOrderGenerator) filteredResources(auth context.Conte
 	return resources, filtered, nil
 }
 
-func (g *RumRetentionFiltersOrderGenerator) resourceForApplication(auth context.Context, api *datadogV2.RumRetentionFiltersApi, applicationID string) (terraformutils.Resource, error) {
+func (g *RumRetentionFiltersOrderGenerator) resourceForApplication(auth context.Context, api *datadogV2.RUMRetentionFiltersApi, applicationID string) (terraformutils.Resource, error) {
 	rumRetentionFilters, err := listRumRetentionFilters(auth, api, applicationID)
 	if err != nil {
 		return terraformutils.Resource{}, err
@@ -144,7 +144,7 @@ func (g *RumRetentionFiltersOrderGenerator) resourceForApplication(auth context.
 	return g.createResource(applicationID, rumRetentionFilters)
 }
 
-func rumRetentionFilterIDsFromData(applicationID string, rumRetentionFilters []datadogV2.RumRetentionFilterData) ([]string, error) {
+func rumRetentionFilterIDsFromData(applicationID string, rumRetentionFilters []datadogV2.RUMRetentionFilterData) ([]string, error) {
 	retentionFilterIDs := []string{}
 	for _, rumRetentionFilter := range rumRetentionFilters {
 		retentionFilterID := rumRetentionFilter.GetId()
