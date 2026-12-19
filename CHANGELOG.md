@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.14.0 — 2026-12-19
 
-**Planned version: v0.14.0.** This is a breaking upgrade from v0.13.20.
+`0.14.0` is a breaking upgrade from v0.13.20.
 Back up your state, configuration, plans and remote object generations.
 Use a fresh output directory and bucket prefix for the first import. Do not
 edit a saved plan's version to force a migration.
@@ -48,9 +48,10 @@ edit a saved plan's version to force a migration.
 * Follow the [Fastly](docs/fastly.md) resource and filter names even when
   selecting `service_v1`. For [Datadog](docs/datadog.md), replace legacy AWS
   integration selectors with `integration_aws_account` for role-based access.
-  Application keys are no longer exported. RUM application and retention
-  filter IDs must be the application's UUID. Pin [PAN-OS](docs/panos.md) below
-  v2: the v2 location model and import IDs are incompatible with v1 state.
+  Application keys are no longer exported. RUM application IDs in filters,
+  including the `application_id` part of retention filter IDs, must be UUIDs.
+  Pin [PAN-OS](docs/panos.md) below v2: the v2 location model and import IDs
+  are incompatible with v1 state.
 * GCS bucket IAM imports now use individual members. Do not manage the same
   grant through both an authoritative policy or binding and a member. Back up
   state and reconcile ownership before applying. See [Google Cloud](docs/gcp.md).
@@ -157,7 +158,7 @@ confirm no exporter is running and back up the plan before removing that empty
 lock directory. Run `terraform validate` and review `terraform plan` in the
 regenerated workspace before applying anything.
 
-[Compare changes since v0.13.20](https://github.com/chenrui333/terraformer/compare/v0.13.20...main)
+**Full Changelog**: <https://github.com/chenrui333/terraformer/compare/v0.13.20...v0.14.0>
 
 ## 0.13.20 — 2026-12-12
 

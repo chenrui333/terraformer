@@ -299,10 +299,10 @@ Tag filters are order specific. For example, if your monitor has tags (in the or
     * `datadog_rum_metric`
 *   `rum_retention_filter`
     * `datadog_rum_retention_filter`
-        * **_NOTE:_** Importing a single RUM retention filter by ID requires `application_id:retention_filter_id`, for example `--filter="rum_retention_filter='app-id:filter-id'"`
+        * **_NOTE:_** Importing a single RUM retention filter by ID requires `application_id:retention_filter_id`, where the application ID is a UUID, for example `--filter="rum_retention_filter='1d4b9c2e-5f3a-4e8b-9c7d-2a6f8e0b4c31:filter-id'"`
 *   `rum_retention_filters_order`
     * `datadog_rum_retention_filters_order`
-        * **_NOTE:_** Importing a single RUM retention filters order by ID uses the RUM application ID, for example `--filter=rum_retention_filters_order=app-id`
+        * **_NOTE:_** Importing a single RUM retention filters order by ID uses the RUM application UUID, for example `--filter=rum_retention_filters_order=1d4b9c2e-5f3a-4e8b-9c7d-2a6f8e0b4c31`
 *   `role`
     * `datadog_role`
 *   `security_monitoring_default_rule`
