@@ -174,8 +174,8 @@
     "version": "5.2.0",
     "protocol": "6.0",
     "families": {
-      "grafana_folder": "I",
-      "grafana_dashboard": "I"
+      "grafana_folder": "P",
+      "grafana_dashboard": "P"
     }
   },
   "helm": {
