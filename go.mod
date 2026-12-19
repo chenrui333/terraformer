@@ -276,7 +276,7 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/synapse/armsynapse v0.8.0
 	github.com/Azure/azure-sdk-for-go/sdk/storage/azblob v1.8.4
 	github.com/DataDog/datadog-api-client-go/v2 v2.68.0
-	github.com/IBM-Cloud/bluemix-go v0.0.0-20261118105617-97a3d058599c
+	github.com/IBM-Cloud/bluemix-go v0.0.0-20261216061214-38c91c5ed00d
 	github.com/IBM/continuous-delivery-go-sdk/v2 v2.0.21
 	github.com/IBM/go-sdk-core v1.1.0
 	github.com/IBM/go-sdk-core/v3 v3.3.1
