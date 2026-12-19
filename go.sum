@@ -162,8 +162,8 @@ github.com/MakeNowJust/heredoc/v2 v2.0.1 h1:rlCHh70XXXv7toz95ajQWOWQnN4WNLt0TdpZ
 github.com/MakeNowJust/heredoc/v2 v2.0.1/go.mod h1:6/2Abh5s+hc3g9nbWLe9ObDIOhaRrqsyY9MWy+4JdRM=
 github.com/Masterminds/semver/v3 v3.5.0 h1:kQceYJfbupGfZOKZQg0kou0DgAKhzDg2NZPAwZ/2OOE=
 github.com/Masterminds/semver/v3 v3.5.0/go.mod h1:4V+yj/TJE1HU9XfppCwVMZq3I84lprf4nC11bSS5beM=
-github.com/Myra-Security-GmbH/myrasec-go/v2 v2.68.0 h1:5hn0A5dpvf4uUbS2W8tPAaO7dHnVxmuXGShaZwXVp4A=
-github.com/Myra-Security-GmbH/myrasec-go/v2 v2.68.0/go.mod h1:+9r66/N2Qa/Yh27622vO4dVz7EcaL2Nr9CCCgKaCGSc=
+github.com/Myra-Security-GmbH/myrasec-go/v2 v2.69.0 h1:1MsLXydaMtsKbQn7NA5mqz3qEjdlsVIiCFZHP9BVDe8=
+github.com/Myra-Security-GmbH/myrasec-go/v2 v2.69.0/go.mod h1:+9r66/N2Qa/Yh27622vO4dVz7EcaL2Nr9CCCgKaCGSc=
 github.com/Myra-Security-GmbH/signature v1.1.0 h1:/Tv8SilN0P8k5fKArvQHkf9iJWU5H34TSvgEyyZ32f4=
 github.com/Myra-Security-GmbH/signature v1.1.0/go.mod h1:kyX4FQ2XWvJQnvxkWmcyUIqG0jAzGL22fQMf2RTvoj0=
 github.com/OctopusDeploy/go-octodiff v1.0.0 h1:U+ORg6azniwwYo+O44giOw6TiD5USk8S4VDhOQ0Ven0=
