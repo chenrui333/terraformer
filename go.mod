@@ -421,7 +421,7 @@ require (
 	github.com/cloudflare/cloudflare-go/v7 v7.16.0
 	github.com/ddelnano/terraform-provider-mikrotik/client v0.0.0-20260811171324-606dce9e6e21
 	github.com/ddelnano/terraform-provider-xenorchestra/client v0.18.0-alpha1
-	github.com/digitalocean/godo v1.256.0
+	github.com/digitalocean/godo v1.260.0
 	github.com/fastly/go-fastly/v19 v19.5.0
 	github.com/gofrs/flock v0.13.2
 	github.com/gofrs/uuid/v3 v3.1.2
