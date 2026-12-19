@@ -111,8 +111,8 @@ github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/cloudmock v0
 github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/cloudmock v0.63.0/go.mod h1:2YwTTZvg1Nhk8hvfr9RsA80ehY7dU4bJWWem7ailECQ=
 github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping v0.63.0 h1:BvrXkC8g/MqI7lyJt0Jddjuo1hm+NlNx4theSFfhfw8=
 github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping v0.63.0/go.mod h1:O5gqO+rsDs9p6eDe5MNSLfSIcoiw1iGqkyQbiiFCWhU=
-github.com/IBM-Cloud/bluemix-go v0.0.0-20261118105617-97a3d058599c h1:0/83vR8q2kUDxDz8UkFY0a5FXxU8Dhyo/MyGSqq43gY=
-github.com/IBM-Cloud/bluemix-go v0.0.0-20261118105617-97a3d058599c/go.mod h1:zPan3iqKUh60r18AtPwyC5lb553ia7e+RRbGNt3+57I=
+github.com/IBM-Cloud/bluemix-go v0.0.0-20261216061214-38c91c5ed00d h1:d0qfmytqgMCQCbfFej3hxGkaZbzHu8yuk982k5dqwLc=
+github.com/IBM-Cloud/bluemix-go v0.0.0-20261216061214-38c91c5ed00d/go.mod h1:zPan3iqKUh60r18AtPwyC5lb553ia7e+RRbGNt3+57I=
 github.com/IBM/continuous-delivery-go-sdk/v2 v2.0.21 h1:BUa1JZx4YSEQE2euLwRDP3keH8hDi/lLdTGjcDwQ5wo=
 github.com/IBM/continuous-delivery-go-sdk/v2 v2.0.21/go.mod h1:pxP02O9UrAXj4j9vLsPMfcrjC6TWUYjuJr0GsRHnVTM=
 github.com/IBM/go-sdk-core v1.1.0 h1:pV73lZqr9r1xKb3h08c1uNG3AphwoV5KzUzhS+pfEqY=
