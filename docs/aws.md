@@ -511,9 +511,13 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_lambda_function_recursion_config`
     * `aws_lambda_function_url`
     * `aws_lambda_layer_version`
+    * `aws_lambda_layer_version_permission`
     * `aws_lambda_permission`
     * `aws_lambda_provisioned_concurrency_config`
     * `aws_lambda_runtime_management_config`
+    * Lambda typed filters select the requested resource types without importing their parents or siblings. For example, `--filter='Type=lambda_layer_version_permission;Name=layer_name;Value=utils'` imports only permissions for the `utils` layer. Unfiltered imports also need `lambda:GetLayerVersionPolicy`.
+    * Layer permission IDs are `layer_name,version_number`. The AWS provider reads only the first statement, so Terraformer skips multi-statement policies rather than representing them as a single grant. Supported grants allow `lambda:GetLayerVersion` for one AWS account, everyone, or an AWS organization.
+    * Event invoke configurations retain the full function ARN, including any alias or version qualifier. Regenerate existing imports to pick up qualified configurations.
 *   `lexv2models`
     * `aws_lexv2models_bot`
     * `aws_lexv2models_bot_locale`

@@ -4,9 +4,14 @@ package aws
 
 import (
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -327,5 +332,130 @@ func TestLambdaResourceNotFound(t *testing.T) {
 	}
 	if lambdaResourceNotFound(nil) {
 		t.Fatal("lambdaResourceNotFound() = true for nil, want false")
+	}
+}
+
+func lambdaTestReader(t *testing.T, handle func(w http.ResponseWriter, r *http.Request)) *lambdaSDKReader {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		handle(w, r)
+	}))
+	t.Cleanup(server.Close)
+	return (*lambdaSDKReader)(lambda.NewFromConfig(aws.Config{
+		Region:           "us-west-2",
+		Credentials:      credentials.NewStaticCredentialsProvider("test", "test", ""),
+		HTTPClient:       server.Client(),
+		RetryMaxAttempts: 1,
+		BaseEndpoint:     aws.String(server.URL),
+	}))
+}
+
+func TestLambdaDiscoveryRejectsIncompletePages(t *testing.T) {
+	for _, tc := range []struct {
+		name, failure, want string
+		status              int
+	}{
+		{"denied", `{"__type":"AccessDeniedException"}`, "AccessDeniedException", http.StatusForbidden},
+		{"repeated marker", `{"NextMarker":"next"}`, "repeated continuation token", http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			reader := lambdaTestReader(t, func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				switch {
+				case calls == 1 && r.URL.Path == "/2015-03-31/functions":
+					fmt.Fprint(w, `{"Functions":[{"FunctionName":"worker","FunctionArn":"arn:aws:lambda:us-west-2:123456789012:function:worker"}]}`)
+				case calls == 2 && r.URL.Path == "/2015-03-31/functions/worker/aliases":
+					fmt.Fprint(w, `{"Aliases":[{"Name":"prod"}],"NextMarker":"next"}`)
+				case calls == 3 && r.URL.Query().Get("Marker") == "next":
+					w.WriteHeader(tc.status)
+					fmt.Fprint(w, tc.failure)
+				default:
+					t.Errorf("unexpected request: %s", r.URL)
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			})
+			g := &LambdaGenerator{}
+			if err := g.ParseFilters([]string{"Type=aws_lambda_alias;Name=name;Value=prod"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.discoverLambda(reader); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("discovery error = %v; want %q", err, tc.want)
+			}
+			if len(g.Resources) != 0 {
+				t.Fatal("published first page after child discovery failed")
+			}
+		})
+	}
+}
+
+func TestLambdaLayerPermissionDiscovery(t *testing.T) {
+	const layers = "/2018-10-31/layers"
+	const versions = layers + "/utils/versions"
+	const arn = "arn:aws:lambda:us-west-2:123456789012:layer:utils"
+	reader := lambdaTestReader(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.RequestURI() {
+		case layers:
+			fmt.Fprint(w, `{"Layers":[{"LayerName":"unrelated"},{"LayerName":"gone"}],"NextMarker":"layers2"}`)
+		case layers + "/gone/versions":
+			w.Header().Set("x-amzn-ErrorType", "ResourceNotFoundException")
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `{"message":"gone"}`)
+		case layers + "?Marker=layers2":
+			fmt.Fprint(w, `{"Layers":[{"LayerName":"utils"}]}`)
+		case versions:
+			fmt.Fprintf(w, `{"LayerVersions":[{"Version":3,"LayerVersionArn":"%s:3"}],"NextMarker":"versions2"}`, arn)
+		case versions + "?Marker=versions2":
+			fmt.Fprintf(w, `{"LayerVersions":[{"Version":2,"LayerVersionArn":"%s:2"}]}`, arn)
+		case versions + "/2/policy":
+			policy := `{"Statement":[{"Sid":"org","Effect":"Allow","Action":"lambda:GetLayerVersion","Resource":"` + arn + `:2","Principal":"*","Condition":{"StringEquals":{"aws:PrincipalOrgID":"o-abcdefghij"}}}]}`
+			fmt.Fprintf(w, `{"Policy":%q}`, policy)
+		default:
+			t.Errorf("unexpected request: %s", r.URL)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	})
+	g := &LambdaGenerator{}
+	if err := g.ParseFilters([]string{"lambda_layer_version_permission=utils,2:gone,1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.discoverLambda(reader); err != nil {
+		t.Fatal(err)
+	}
+	g.InitialCleanup()
+	if len(g.Resources) != 1 || g.Resources[0].InstanceInfo.Type != "aws_lambda_layer_version_permission" {
+		t.Fatalf("unexpected layer inventory: %#v", g.Resources)
+	}
+	state := g.Resources[0].InstanceState
+	if state.ID != "utils,2" || state.Attributes["statement_id"] != "org" || state.Attributes["organization_id"] != "o-abcdefghij" ||
+		state.Attributes["layer_name"] != "utils" || state.Attributes["version_number"] != "2" || state.Attributes["principal"] != "*" {
+		t.Fatalf("unexpected permission state: %#v", state)
+	}
+}
+
+func TestLambdaLayerPermissionGuard(t *testing.T) {
+	const arn = "arn:aws:lambda:us-west-2:123456789012:layer:utils:1"
+	const statement = `{"Sid":"share","Effect":"Allow","Action":"lambda:GetLayerVersion","Resource":"` + arn + `","Principal":{"AWS":"arn:aws:iam::210987654321:root"}}`
+	for _, tc := range []struct {
+		name, statements, want string
+	}{
+		{"account", statement, "210987654321"},
+		{"multiple", statement + "," + strings.Replace(statement, "share", "second", 1), ""},
+		{"role", strings.Replace(statement, ":root", ":role/worker", 1), ""},
+		{"wrong version", strings.Replace(statement, "utils:1", "utils:2", 1), ""},
+		{"multiple principals", strings.Replace(statement, `"AWS":`, `"Service":"example.com","AWS":`, 1), ""},
+		{"deny", strings.Replace(statement, `"Allow"`, `"Deny"`, 1), ""},
+		{"other condition", strings.Replace(statement, `"Sid":`, `"Condition":{"StringEquals":{"aws:SourceAccount":"210987654321"}},"Sid":`, 1), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			attrs, err := lambdaLayerPermissionAttributes(`{"Statement":[`+tc.statements+`]}`, arn)
+			if err != nil || attrs["principal"] != tc.want || (tc.want == "" && attrs != nil) {
+				t.Fatalf("attributes = %#v, error = %v; want principal %q", attrs, err, tc.want)
+			}
+		})
+	}
+	if _, err := lambdaLayerPermissionAttributes(`{"Statement":`, arn); err == nil {
+		t.Fatal("malformed policy silently skipped")
 	}
 }
