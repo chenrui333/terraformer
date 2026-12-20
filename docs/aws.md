@@ -213,6 +213,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_cloudhsm_v2_hsm`
 *   `cloudtrail`
     * `aws_cloudtrail`
+    * `aws_cloudtrail_event_data_store`
 *   `cloudwatch`
     * `aws_cloudwatch_dashboard`
     * `aws_cloudwatch_event_api_destination`
@@ -221,6 +222,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_cloudwatch_event_bus_policy`
     * `aws_cloudwatch_event_rule`
     * `aws_cloudwatch_event_target`
+    * `aws_cloudwatch_composite_alarm`
     * `aws_cloudwatch_metric_alarm`
 *   `codebuild`
     * `aws_codebuild_project`
@@ -450,6 +452,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_iam_role`
     * `aws_iam_role_policy`
     * `aws_iam_role_policy_attachment`
+    * `aws_iam_service_linked_role`
     * `aws_iam_saml_provider`
     * `aws_iam_user`
     * `aws_iam_user_group_membership`
