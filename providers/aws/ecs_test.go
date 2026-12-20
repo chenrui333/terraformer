@@ -3,13 +3,17 @@
 package aws
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
+	"github.com/chenrui333/terraformer/terraformutils"
 )
 
 func TestArnLastSegment(t *testing.T) {
@@ -38,6 +42,214 @@ func TestArnLastSegment(t *testing.T) {
 	}
 }
 
+const ecsTestARN = "arn:aws:ecs:us-east-1:123456789012:"
+
+func ecsDiscovery(t *testing.T, respond func(string, map[string]any) string, filters ...string) *EcsGenerator {
+	t.Helper()
+	service := discoveryService(func(r *http.Request) (*http.Response, error) {
+		if r.FormValue("Action") == "GetCallerIdentity" {
+			return discoveryXML(200, `<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123456789012</Account></GetCallerIdentityResult></GetCallerIdentityResponse>`)
+		}
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		action := strings.TrimPrefix(r.Header.Get("X-Amz-Target"), "AmazonEC2ContainerServiceV20141113.")
+		body := respond(action, payload)
+		if body == "" {
+			t.Fatalf("unexpected call %s %v", action, payload)
+		}
+		return &http.Response{
+			StatusCode: 200,
+			Header:     http.Header{"Content-Type": []string{"application/x-amz-json-1.1"}},
+			Body:       io.NopCloser(strings.NewReader(body)),
+		}, nil
+	})
+	g := &EcsGenerator{AWSService: service}
+	if err := g.ParseFilters(filters); err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+func TestEcsDaemonDiscovery(t *testing.T) {
+	const id = ecsTestARN + "daemon/team/logs"
+	const cluster = ecsTestARN + "cluster/team"
+	for _, tc := range []struct {
+		name   string
+		filter string
+	}{
+		{"nested pages", "Type=ecs_daemon;Name=name;Value=logs"},
+		{"direct", "Type=aws_ecs_daemon;Name=id;Value='" + id + "'"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := ecsDiscovery(t, func(op string, input map[string]any) string {
+				switch op {
+				case "ListClusters":
+					if tc.name == "direct" {
+						t.Fatal("exact ARN triggered cluster scan")
+					}
+					if input["nextToken"] == nil {
+						return `{"nextToken":"clusters-2"}`
+					}
+					if input["nextToken"] == "clusters-2" {
+						return `{"clusterArns":["` + cluster + `"]}`
+					}
+				case "ListDaemons":
+					if input["clusterArn"] != cluster {
+						t.Fatalf("unexpected cluster: %v", input)
+					}
+					if input["nextToken"] == nil {
+						return `{"daemonSummariesList":[{"daemonArn":"` + id + `-other","status":"ACTIVE"},{"daemonArn":"` + id + `-gone","status":"DELETE_IN_PROGRESS"}],"nextToken":"daemons-2"}`
+					}
+					if input["nextToken"] == "daemons-2" {
+						return `{"daemonSummariesList":[{"daemonArn":"` + id + `","status":"ACTIVE"}]}`
+					}
+				case "DescribeDaemon":
+					if input["daemonArn"] == id {
+						return `{"daemon":{"daemonArn":"` + id + `","clusterArn":"` + cluster + `","status":"ACTIVE","currentRevisions":[{"arn":"rev","capacityProviders":[{"arn":"capacity"}]}]}}`
+					}
+				case "DescribeDaemonRevisions":
+					return `{"daemonRevisions":[{"daemonRevisionArn":"rev","daemonTaskDefinitionArn":"task","enableECSManagedTags":true,"enableExecuteCommand":false,"propagateTags":"DAEMON"}]}`
+				}
+				return ""
+			}, tc.filter)
+			if err := g.InitResources(); err != nil {
+				t.Fatal(err)
+			}
+			g.InitialCleanup()
+			if len(g.Resources) != 1 || g.Resources[0].InstanceInfo.Type != "aws_ecs_daemon" {
+				t.Fatalf("wrong daemon inventory: %+v", g.Resources)
+			}
+			r := g.Resources[0]
+			assertAwsFrameworkResourcePreserveIDAfterRefresh(t, r)
+			a := r.InstanceState.Attributes
+			if r.InstanceState.ID != id || a["arn"] != id || a["enable_execute_command"] != "false" ||
+				a["enable_ecs_managed_tags"] != "true" || a["propagate_tags"] != "DAEMON" {
+				t.Fatalf("lost daemon ID or revision options: %+v", r.InstanceState)
+			}
+		})
+	}
+}
+
+func TestEcsDaemonRolloutAndForeignScope(t *testing.T) {
+	const id = ecsTestARN + "daemon/team/logs"
+	g := ecsDiscovery(t, func(op string, input map[string]any) string {
+		if op == "DescribeDaemon" && input["daemonArn"] == id {
+			return `{"daemon":{"daemonArn":"` + id + `","clusterArn":"` + ecsTestARN + `cluster/team","status":"ACTIVE","currentRevisions":[{"arn":"first"},{"arn":"second"}]}}`
+		}
+		return ""
+	}, "ecs_daemon='"+id+"':'arn:aws:ecs:us-east-1:210987654321:daemon/team/logs'")
+	if err := g.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Resources) != 0 {
+		t.Fatalf("unexpected daemon during rollout: %+v", g.Resources)
+	}
+}
+
+func TestEcsRejectsPartialDiscovery(t *testing.T) {
+	for _, tc := range []struct{ filter, operation, response, want string }{
+		{"ecs_daemon", "ListDaemons", `{"nextToken":"same"}`, "repeated continuation token"},
+		{"ecs_capacity_provider", "DescribeCapacityProviders", `{"failures":[{"reason":"DENIED"}]}`, "DENIED"},
+		{"ecs_cluster_capacity_providers", "DescribeClusters", `{"failures":[{"reason":"DENIED"}]}`, "DENIED"},
+	} {
+		t.Run(tc.operation, func(t *testing.T) {
+			calls := 0
+			g := ecsDiscovery(t, func(op string, _ map[string]any) string {
+				if op == "ListClusters" {
+					return `{"clusterArns":["` + ecsTestARN + `cluster/team"]}`
+				}
+				calls++
+				if op == tc.operation && calls <= 2 {
+					return tc.response
+				}
+				return ""
+			}, "Type="+tc.filter+";Name=name;Value=test")
+			if err := g.InitResources(); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %s", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestEcsTaskSetsRequireStableExternalService(t *testing.T) {
+	g := ecsDiscovery(t, func(op string, input map[string]any) string {
+		switch op {
+		case "ListClusters":
+			return `{"clusterArns":["` + ecsTestARN + `cluster/team"]}`
+		case "ListServices":
+			return `{"serviceArns":["gone","ecs","external"]}`
+		case "DescribeServices":
+			switch input["services"].([]any)[0] {
+			case "gone":
+				return `{"failures":[{"arn":"gone","reason":"MISSING"}]}`
+			case "ecs":
+				return `{"services":[{"status":"ACTIVE","deploymentController":{"type":"ECS"}}]}`
+			case "external":
+				return `{"services":[{"status":"ACTIVE","deploymentController":{"type":"EXTERNAL"}}]}`
+			}
+		case "DescribeTaskSets":
+			if input["service"] == "external" {
+				return `{"taskSets":[{"id":"old","status":"DRAINING","stabilityStatus":"STEADY_STATE"},{"id":"live","status":"PRIMARY","stabilityStatus":"STEADY_STATE"}]}`
+			}
+		}
+		return ""
+	}, "Type=ecs_task_set;Name=service;Value=external")
+	if err := g.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != "live,external,team" {
+		t.Fatalf("wrong task sets: %+v", g.Resources)
+	}
+}
+
+func TestEcsTaskDefinitionDiscoveryUsesLatestRealFamily(t *testing.T) {
+	g := ecsDiscovery(t, func(op string, input map[string]any) string {
+		if op == "ListTaskDefinitions" && input["status"] == "ACTIVE" {
+			return `{"taskDefinitionArns":["` + ecsTestARN + `task-definition/worker:12","` + ecsTestARN + `task-definition/worker:9"]}`
+		}
+		return ""
+	}, "Type=ecs_task_definition;Name=family;Value=worker")
+	if err := g.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Resources) != 1 {
+		t.Fatalf("wrong task definitions: %+v", g.Resources)
+	}
+	attrs := g.Resources[0].InstanceState.Attributes
+	if attrs["family"] != "worker" || attrs["arn"] != ecsTestARN+"task-definition/worker:12" || attrs["container_definitions"] != "" {
+		t.Fatalf("invalid task definition seed: %v", attrs)
+	}
+}
+
+func TestEcsNormalizeTimeouts(t *testing.T) {
+	for _, tc := range []struct{ typ, before, after string }{
+		{"aws_ecs_daemon", `{"create":null,"delete":null}`, `null`},
+		{"aws_ecs_service", `{"create":null,"delete":"45m"}`, `{"create":null,"delete":"45m"}`},
+		{"aws_ecs_service", `null`, `null`},
+	} {
+		r := terraformutils.NewSimpleResource("example", "example", tc.typ, "aws", nil)
+		r.InstanceState.SetTypedAttributes(json.RawMessage(`{"timeouts":` + tc.before + `,"other":9007199254740993}`))
+		r.Item = map[string]any{"tags_all": map[string]string{"owner": "test"}}
+		g := EcsGenerator{}
+		g.Resources = []terraformutils.Resource{r}
+		if err := g.PostConvertHook(); err != nil {
+			t.Fatal(err)
+		}
+		var attrs map[string]json.RawMessage
+		if err := json.Unmarshal(r.InstanceState.TypedAttributes, &attrs); err != nil {
+			t.Fatal(err)
+		}
+		if string(attrs["timeouts"]) != tc.after || string(attrs["other"]) != "9007199254740993" || !r.InstanceState.HasCurrentTypedAttributes() {
+			t.Fatalf("unexpected %s state: %s", tc.typ, r.InstanceState.TypedAttributes)
+		}
+		if _, ok := r.Item["tags_all"]; ok {
+			t.Fatal("computed tags_all must not be configured")
+		}
+	}
+}
+
 func TestEcsTaskSetImportID(t *testing.T) {
 	if got, want := ecsTaskSetImportID("task-set-id", "service", "cluster"), "task-set-id,service,cluster"; got != want {
 		t.Fatalf("ecsTaskSetImportID() = %q, want %q", got, want)
@@ -45,22 +257,15 @@ func TestEcsTaskSetImportID(t *testing.T) {
 }
 
 func TestEcsResourceName(t *testing.T) {
-	tests := []struct {
-		name  string
-		parts []string
-		want  string
-	}{
-		{name: "joins parts", parts: []string{"cluster", "service"}, want: "cluster_service"},
-		{name: "omits empty parts", parts: []string{"", "cluster", "", "service"}, want: "cluster_service"},
-		{name: "empty", parts: []string{"", ""}, want: ""},
+	for _, suffix := range [][]string{nil, {"task-set"}} {
+		left := ecsResourceName(append([]string{"team_a", "web"}, suffix...)...)
+		right := ecsResourceName(append([]string{"team", "a_web"}, suffix...)...)
+		if terraformutils.TfSanitize(left) == terraformutils.TfSanitize(right) {
+			t.Fatal("ambiguous service or task set address")
+		}
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := ecsResourceName(tt.parts...); got != tt.want {
-				t.Fatalf("ecsResourceName() = %q, want %q", got, tt.want)
-			}
-		})
+	if got := ecsResourceName("cluster", "service"); got != "cluster_service" {
+		t.Fatalf("unambiguous service address changed to %s", got)
 	}
 }
 
@@ -134,6 +339,7 @@ func TestEcsCapacityProviderImportable(t *testing.T) {
 		{
 			name: "auto scaling group provider",
 			capacityProvider: ecstypes.CapacityProvider{
+				Status:                   ecstypes.CapacityProviderStatusActive,
 				AutoScalingGroupProvider: &ecstypes.AutoScalingGroupProvider{},
 			},
 			want: true,
@@ -141,13 +347,22 @@ func TestEcsCapacityProviderImportable(t *testing.T) {
 		{
 			name: "managed instances provider",
 			capacityProvider: ecstypes.CapacityProvider{
+				Status:                   ecstypes.CapacityProviderStatusActive,
 				ManagedInstancesProvider: &ecstypes.ManagedInstancesProvider{},
 			},
 			want: true,
 		},
 		{
+			name: "provider being deleted",
+			capacityProvider: ecstypes.CapacityProvider{
+				Status:                   ecstypes.CapacityProviderStatusActive,
+				UpdateStatus:             ecstypes.CapacityProviderUpdateStatusDeleteInProgress,
+				AutoScalingGroupProvider: &ecstypes.AutoScalingGroupProvider{},
+			},
+		},
+		{
 			name:             "built in provider",
-			capacityProvider: ecstypes.CapacityProvider{},
+			capacityProvider: ecstypes.CapacityProvider{Status: ecstypes.CapacityProviderStatusActive},
 			want:             false,
 		},
 	}
@@ -181,14 +396,14 @@ func TestEcsServiceDetailsReturnsFailureReason(t *testing.T) {
 		Failures: []ecstypes.Failure{
 			{
 				Arn:    aws.String("arn:aws:ecs:us-east-1:123456789012:service/example-cluster/example-service"),
-				Reason: aws.String("MISSING"),
+				Reason: aws.String("ACCESS_DENIED"),
 			},
 		},
 	}, "example-service")
 	if err == nil {
 		t.Fatal("expected describe services failure error")
 	}
-	if !strings.Contains(err.Error(), "service example-service was not described: MISSING") {
+	if !strings.Contains(err.Error(), "service example-service was not described: ACCESS_DENIED") {
 		t.Fatalf("error = %q, want failure reason", err)
 	}
 }
@@ -243,8 +458,8 @@ func TestEcsTaskSetUnsupported(t *testing.T) {
 		err  error
 		want bool
 	}{
-		{name: "invalid parameter", err: &ecstypes.InvalidParameterException{}, want: true},
-		{name: "client exception", err: &ecstypes.ClientException{}, want: true},
+		{name: "invalid parameter", err: &ecstypes.InvalidParameterException{}, want: false},
+		{name: "client exception", err: &ecstypes.ClientException{}, want: false},
 		{name: "unsupported feature", err: &ecstypes.UnsupportedFeatureException{}, want: true},
 		{name: "generic error", err: errors.New("boom"), want: false},
 		{name: "nil", want: false},
@@ -266,7 +481,7 @@ func TestEcsTaskSetDiscoverySkipError(t *testing.T) {
 		want bool
 	}{
 		{name: "scope missing", err: &ecstypes.ServiceNotFoundException{}, want: true},
-		{name: "unsupported service", err: &ecstypes.InvalidParameterException{}, want: true},
+		{name: "unsupported service", err: &ecstypes.UnsupportedFeatureException{}, want: true},
 		{name: "generic error", err: errors.New("boom"), want: false},
 		{name: "nil", want: false},
 	}

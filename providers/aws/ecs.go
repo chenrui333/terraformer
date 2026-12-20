@@ -4,9 +4,9 @@ package aws
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"strconv"
 	"strings"
 
@@ -32,139 +32,200 @@ type ecsServiceReference struct {
 	clusterName string
 }
 
-type ecsOptionalResourceLoader struct {
-	name string
-	load func() error
-}
-
-func ecsCapacityProviderImportable(capacityProvider ecstypes.CapacityProvider) bool {
-	return capacityProvider.AutoScalingGroupProvider != nil || capacityProvider.ManagedInstancesProvider != nil
+func ecsCapacityProviderImportable(provider ecstypes.CapacityProvider) bool {
+	if provider.Status != ecstypes.CapacityProviderStatusActive {
+		return false
+	}
+	switch provider.UpdateStatus {
+	case "", ecstypes.CapacityProviderUpdateStatusCreateComplete, ecstypes.CapacityProviderUpdateStatusUpdateComplete:
+		return provider.AutoScalingGroupProvider != nil || provider.ManagedInstancesProvider != nil
+	}
+	return false
 }
 
 func (g *EcsGenerator) InitResources() error {
-	config, e := g.generateConfig()
-	if e != nil {
-		return e
+	config, err := g.generateConfig()
+	if err != nil {
+		return err
 	}
 	svc := (*ecsSDKReader)(ecs.NewFromConfig(config))
 
+	load := func(types ...string) bool {
+		return shouldLoadAWSResourceForTypedFilters(g.Filter, types...)
+	}
+	daemonIDs := awsTypedIDFilterValues(g.Filter, "ecs_daemon")
+	if len(daemonIDs) == 0 {
+		daemonIDs = awsTypedFilterValues(g.Filter, "ecs_daemon", "arn")
+	}
+	daemonNames := awsTypedFilterValues(g.Filter, "ecs_daemon", "name")
+	daemonClusters := awsTypedFilterValues(g.Filter, "ecs_daemon", "cluster_arn")
 	var clusters []ecsClusterReference
-	var services []ecsServiceReference
+	if load("ecs_cluster", "ecs_cluster_capacity_providers", "ecs_capacity_provider", "ecs_service", "ecs_task_set") ||
+		(load("ecs_daemon") && len(daemonIDs) == 0) {
+		clusters, err = g.listECSClusters(svc, load("ecs_cluster"))
+		if err != nil {
+			return err
+		}
+	}
+	if load("ecs_service", "ecs_task_set") {
+		if err := g.addECSServices(svc, clusters, load("ecs_service"), load("ecs_task_set")); err != nil {
+			return err
+		}
+	}
+	if load("ecs_capacity_provider") {
+		if err := g.addCapacityProviders(svc, clusters); err != nil {
+			return fmt.Errorf("describe ECS capacity providers: %w", err)
+		}
+	}
+	if load("ecs_cluster_capacity_providers") {
+		if err := g.addClusterCapacityProviders(svc, clusters); err != nil {
+			return fmt.Errorf("describe ECS cluster capacity providers: %w", err)
+		}
+	}
+	if len(daemonIDs) > 0 {
+		account, err := g.getAccountNumber(config)
+		if err != nil {
+			return err
+		}
+		for id := range daemonIDs {
+			if !awsIDFilterAllows(daemonNames, arnLastSegment(id, "/")) {
+				continue
+			}
+			if err := g.addECSFilteredDaemon(svc, id, config.Region, StringValue(account), daemonClusters); err != nil {
+				return err
+			}
+		}
+	} else if load("ecs_daemon") {
+		for _, cluster := range clusters {
+			if !awsIDFilterAllows(daemonClusters, cluster.arn) {
+				continue
+			}
+			if err := g.addECSDaemons(svc, cluster, daemonNames); err != nil {
+				return fmt.Errorf("discover ECS daemons for cluster %s: %w", cluster.name, err)
+			}
+		}
+	}
+	if load("ecs_task_definition") {
+		return g.addECSTaskDefinitions(svc)
+	}
+	return nil
+}
+
+func (g *EcsGenerator) listECSClusters(svc *ecsSDKReader, emit bool) ([]ecsClusterReference, error) {
+	var clusters []ecsClusterReference
+	seen := awsPageTokens{}
 	p := ecs.NewListClustersPaginator(svc, &ecs.ListClustersInput{})
 	for p.HasMorePages() {
-		page, e := p.NextPage(context.TODO())
-		if e != nil {
-			return e
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			return nil, fmt.Errorf("list ECS clusters: %w", err)
 		}
-		for _, clusterArn := range page.ClusterArns {
-			clusterName := arnLastSegment(clusterArn, "/")
-			clusters = append(clusters, ecsClusterReference{
-				arn:  clusterArn,
-				name: clusterName,
-			})
+		if err := seen.check("ListClusters", page.NextToken, false); err != nil {
+			return nil, err
+		}
+		for _, id := range page.ClusterArns {
+			name := arnLastSegment(id, "/")
+			clusters = append(clusters, ecsClusterReference{arn: id, name: name})
+			if emit {
+				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(id, name, "aws_ecs_cluster", "aws", ecsAllowEmptyValues))
+			}
+		}
+	}
+	return clusters, nil
+}
 
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				clusterArn,
-				clusterName,
-				"aws_ecs_cluster",
-				"aws",
-				ecsAllowEmptyValues,
-			))
-
-			servicePage := ecs.NewListServicesPaginator(svc, &ecs.ListServicesInput{
-				Cluster: &clusterArn,
-			})
-			for servicePage.HasMorePages() {
-				serviceNextPage, err := servicePage.NextPage(context.TODO())
-				if err != nil {
-					return fmt.Errorf("list ecs services for cluster %s: %w", clusterName, err)
+func (g *EcsGenerator) addECSServices(svc *ecsSDKReader, clusters []ecsClusterReference, emit, taskSets bool) error {
+	ids := awsTypedIDFilterValues(g.Filter, "ecs_service")
+	var services []ecsServiceReference
+	for _, cluster := range clusters {
+		seen := awsPageTokens{}
+		p := ecs.NewListServicesPaginator(svc, &ecs.ListServicesInput{Cluster: &cluster.arn})
+		for p.HasMorePages() {
+			page, err := p.NextPage(context.TODO())
+			if ecsClusterNotFound(err) {
+				break
+			}
+			if err != nil {
+				return fmt.Errorf("list ECS services for cluster %s: %w", cluster.name, err)
+			}
+			if err := seen.check("ListServices", page.NextToken, false); err != nil {
+				return err
+			}
+			for _, id := range page.ServiceArns {
+				selected := emit && awsIDFilterAllows(ids, id)
+				if !selected && !taskSets {
+					continue
 				}
-				for _, serviceArn := range serviceNextPage.ServiceArns {
-					serviceName := arnLastSegment(serviceArn, "/")
-					services = append(services, ecsServiceReference{
-						name:        serviceName,
-						clusterARN:  clusterArn,
-						clusterName: clusterName,
-					})
-
-					serResp, err := svc.DescribeServices(context.TODO(), &ecs.DescribeServicesInput{
-						Services: []string{
-							serviceName,
-						},
-						Cluster: &clusterArn,
-					})
-					if err != nil {
-						return fmt.Errorf("describe ecs service %s/%s: %w", clusterName, serviceName, err)
+				name := arnLastSegment(id, "/")
+				output, err := svc.DescribeServices(context.TODO(), &ecs.DescribeServicesInput{
+					Cluster: &cluster.arn, Services: []string{name},
+				})
+				var details ecstypes.Service
+				if err == nil {
+					details, err = ecsServiceDetails(output, name)
+				}
+				if err != nil {
+					if ecsTaskSetScopeNotFound(err) {
+						continue
 					}
-					serviceDetails, err := ecsServiceDetails(serResp, serviceName)
-					if err != nil {
-						return fmt.Errorf("describe ecs service %s/%s: %w", clusterName, serviceName, err)
-					}
-
+					return fmt.Errorf("describe ECS service %s/%s: %w", cluster.name, name, err)
+				}
+				if StringValue(details.Status) != "ACTIVE" {
+					continue
+				}
+				// ECS and CodeDeploy own the task sets of their deployments.
+				if taskSets && details.DeploymentController != nil && details.DeploymentController.Type == ecstypes.DeploymentControllerTypeExternal {
+					services = append(services, ecsServiceReference{name: name, clusterARN: cluster.arn, clusterName: cluster.name})
+				}
+				if selected {
 					g.Resources = append(g.Resources, terraformutils.NewResource(
-						serviceArn,
-						clusterName+"_"+serviceName,
-						"aws_ecs_service",
-						"aws",
+						id, ecsResourceName(cluster.name, name), "aws_ecs_service", "aws",
 						map[string]string{
-							"task_definition": StringValue(serviceDetails.TaskDefinition),
-							"cluster":         clusterName,
-							"name":            serviceName,
-							"id":              serviceArn,
-						},
-						ecsAllowEmptyValues,
-						map[string]interface{}{},
-					))
+							"wait_for_steady_state": "false",
+							"task_definition":       StringValue(details.TaskDefinition),
+							"cluster":               cluster.name,
+							"name":                  name,
+							"id":                    id,
+						}, ecsAllowEmptyValues, nil))
 				}
 			}
 		}
 	}
+	return g.addTaskSets(svc, services)
+}
 
-	g.getOptionalEcsResources(
-		ecsOptionalResourceLoader{name: "capacity providers", load: func() error { return g.addCapacityProviders(svc, clusters) }},
-		ecsOptionalResourceLoader{name: "cluster capacity providers", load: func() error { return g.addClusterCapacityProviders(svc, clusters) }},
-		ecsOptionalResourceLoader{name: "task sets", load: func() error { return g.addTaskSets(svc, services) }},
-	)
-
-	taskDefinitionsMap := map[string]terraformutils.Resource{}
-	taskDefinitionsPage := ecs.NewListTaskDefinitionsPaginator(svc, &ecs.ListTaskDefinitionsInput{})
-	for taskDefinitionsPage.HasMorePages() {
-		taskDefinitionsNextPage, e := taskDefinitionsPage.NextPage(context.TODO())
-		if e != nil {
-			return fmt.Errorf("list ecs task definitions: %w", e)
+func (g *EcsGenerator) addECSTaskDefinitions(svc *ecsSDKReader) error {
+	type definition struct {
+		arn      string
+		revision int
+	}
+	latest := map[string]definition{}
+	seen := awsPageTokens{}
+	p := ecs.NewListTaskDefinitionsPaginator(svc, &ecs.ListTaskDefinitionsInput{Status: ecstypes.TaskDefinitionStatusActive})
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			return fmt.Errorf("list ECS task definitions: %w", err)
 		}
-		for _, taskDefinitionArn := range taskDefinitionsNextPage.TaskDefinitionArns {
-			definitionWithFamily, revision, err := ecsTaskDefinitionRevision(taskDefinitionArn)
+		if err := seen.check("ListTaskDefinitions", page.NextToken, false); err != nil {
+			return err
+		}
+		for _, id := range page.TaskDefinitionArns {
+			key, revision, err := ecsTaskDefinitionRevision(id)
 			if err != nil {
 				return err
 			}
-
-			// fetch only latest revision of task definitions
-			if val, ok := taskDefinitionsMap[definitionWithFamily]; !ok || val.AdditionalFields["revision"].(int) < revision {
-				taskDefinitionsMap[definitionWithFamily] = terraformutils.NewResource(
-					taskDefinitionArn,
-					definitionWithFamily,
-					"aws_ecs_task_definition",
-					"aws",
-					map[string]string{
-						"task_definition":       taskDefinitionArn,
-						"container_definitions": "{}",
-						"family":                "test-task",
-						"arn":                   taskDefinitionArn,
-					},
-					[]string{},
-					map[string]interface{}{
-						"revision": revision,
-					},
-				)
+			if revision > latest[key].revision {
+				latest[key] = definition{id, revision}
 			}
 		}
 	}
-	for _, v := range taskDefinitionsMap {
-		delete(v.AdditionalFields, "revision")
-		g.Resources = append(g.Resources, v)
+	for key, def := range latest {
+		// The provider reads by ARN and sets the state ID to the family.
+		g.Resources = append(g.Resources, terraformutils.NewResource(
+			def.arn, key, "aws_ecs_task_definition", "aws",
+			map[string]string{"arn": def.arn, "family": arnLastSegment(key, "/")}, nil, nil))
 	}
-
 	return nil
 }
 
@@ -200,18 +261,13 @@ func ecsServiceDetails(output *ecs.DescribeServicesOutput, serviceName string) (
 	}
 	for _, failure := range output.Failures {
 		if StringValue(failure.Arn) == serviceName || arnLastSegment(StringValue(failure.Arn), "/") == serviceName {
+			if StringValue(failure.Reason) == "MISSING" {
+				return ecstypes.Service{}, &ecstypes.ServiceNotFoundException{Message: failure.Reason}
+			}
 			return ecstypes.Service{}, fmt.Errorf("service %s was not described: %s", serviceName, StringValue(failure.Reason))
 		}
 	}
 	return ecstypes.Service{}, fmt.Errorf("service %s was not described", serviceName)
-}
-
-func (g *EcsGenerator) getOptionalEcsResources(loaders ...ecsOptionalResourceLoader) {
-	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			log.Printf("skipping ECS %s discovery: %v", loader.name, err)
-		}
-	}
 }
 
 func (g *EcsGenerator) addCapacityProviders(svc *ecsSDKReader, clusters []ecsClusterReference) error {
@@ -235,6 +291,7 @@ func (g *EcsGenerator) addCapacityProviders(svc *ecsSDKReader, clusters []ecsClu
 }
 
 func (g *EcsGenerator) addCapacityProvidersForCluster(svc *ecsSDKReader, cluster *string, seen map[string]struct{}) error {
+	tokens := awsPageTokens{}
 	var nextToken *string
 	for {
 		input := &ecs.DescribeCapacityProvidersInput{
@@ -245,6 +302,12 @@ func (g *EcsGenerator) addCapacityProvidersForCluster(svc *ecsSDKReader, cluster
 		}
 		output, err := svc.DescribeCapacityProviders(context.TODO(), input)
 		if err != nil {
+			return err
+		}
+		if err := tokens.check("DescribeCapacityProviders", output.NextToken, false); err != nil {
+			return err
+		}
+		if err := ecsCheckFailures(output.Failures); err != nil {
 			return err
 		}
 		for _, capacityProvider := range output.CapacityProviders {
@@ -298,7 +361,13 @@ func (g *EcsGenerator) addClusterCapacityProviders(svc *ecsSDKReader, clusters [
 			}
 			return err
 		}
+		if err := ecsCheckFailures(output.Failures); err != nil {
+			return err
+		}
 		for _, describedCluster := range output.Clusters {
+			if StringValue(describedCluster.Status) != "ACTIVE" {
+				continue
+			}
 			clusterName := StringValue(describedCluster.ClusterName)
 			if clusterName == "" {
 				clusterName = cluster.name
@@ -335,9 +404,13 @@ func (g *EcsGenerator) addTaskSets(svc *ecsSDKReader, services []ecsServiceRefer
 			}
 			return err
 		}
+		if err := ecsCheckFailures(output.Failures); err != nil {
+			return err
+		}
 		for _, taskSet := range output.TaskSets {
 			taskSetID := StringValue(taskSet.Id)
-			if taskSetID == "" {
+			status := StringValue(taskSet.Status)
+			if taskSetID == "" || (status != "PRIMARY" && status != "ACTIVE") || taskSet.StabilityStatus != ecstypes.StabilityStatusSteadyState {
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(
@@ -358,16 +431,56 @@ func (g *EcsGenerator) addTaskSets(svc *ecsSDKReader, services []ecsServiceRefer
 }
 
 func (g *EcsGenerator) PostConvertHook() error {
-	for _, r := range g.Resources {
-		if r.InstanceInfo.Type != "aws_ecs_service" {
+	for i := range g.Resources {
+		r := &g.Resources[i]
+		delete(r.Item, "tags_all")
+		switch r.InstanceInfo.Type {
+		case "aws_ecs_service":
+			if r.InstanceState.Attributes["propagate_tags"] == "NONE" {
+				delete(r.Item, "propagate_tags")
+			}
+			delete(r.Item, "iam_role")
+		case "aws_ecs_daemon":
+		default:
 			continue
 		}
-		if r.InstanceState.Attributes["propagate_tags"] == "NONE" {
-			delete(r.Item, "propagate_tags")
+		if err := ecsNormalizeTimeouts(r); err != nil {
+			return fmt.Errorf("normalize %s timeouts: %w", r.InstanceInfo.Type, err)
 		}
-		delete(r.Item, "iam_role")
 	}
+	return nil
+}
 
+// Flatmap seeds single nested objects with all null children. ECS preserves
+// that synthetic timeouts {} on read, but the CLIs plan its removal. Importing
+// first would discard revision flags that the daemon read does not recover.
+func ecsNormalizeTimeouts(r *terraformutils.Resource) error {
+	state := r.InstanceState
+	if len(state.TypedAttributes) == 0 {
+		return nil
+	}
+	var attrs map[string]json.RawMessage
+	if err := json.Unmarshal(state.TypedAttributes, &attrs); err != nil {
+		return err
+	}
+	var timeouts map[string]json.RawMessage
+	if raw := attrs["timeouts"]; len(raw) == 0 || raw[0] != '{' {
+		return nil
+	} else if err := json.Unmarshal(raw, &timeouts); err != nil {
+		return err
+	}
+	for _, value := range timeouts {
+		if string(value) != "null" {
+			return nil
+		}
+	}
+	attrs["timeouts"] = json.RawMessage("null")
+	raw, err := json.Marshal(attrs)
+	if err != nil {
+		return err
+	}
+	state.SetTypedAttributes(raw)
+	delete(r.Item, "timeouts")
 	return nil
 }
 
@@ -376,17 +489,22 @@ func ecsTaskSetImportID(taskSetID, service, cluster string) string {
 }
 
 func ecsResourceName(parts ...string) string {
-	var name string
 	for _, part := range parts {
-		if part == "" {
-			continue
+		if strings.Contains(part, "_") {
+			// Keep existing addresses for unambiguous names.
+			return "__" + awsResourceNameWithLengths(parts...)
 		}
-		if name != "" {
-			name += "_"
-		}
-		name += part
 	}
-	return name
+	return strings.Join(parts, "_")
+}
+
+func ecsCheckFailures(failures []ecstypes.Failure) error {
+	for _, failure := range failures {
+		if StringValue(failure.Reason) != "MISSING" {
+			return fmt.Errorf("ECS could not describe %s: %s", StringValue(failure.Arn), StringValue(failure.Reason))
+		}
+	}
+	return nil
 }
 
 func ecsClusterNotFound(err error) bool {
@@ -408,14 +526,6 @@ func ecsTaskSetScopeNotFound(err error) bool {
 }
 
 func ecsTaskSetUnsupported(err error) bool {
-	var invalidParameter *ecstypes.InvalidParameterException
-	if errors.As(err, &invalidParameter) {
-		return true
-	}
-	var clientException *ecstypes.ClientException
-	if errors.As(err, &clientException) {
-		return true
-	}
 	var unsupportedFeature *ecstypes.UnsupportedFeatureException
 	return errors.As(err, &unsupportedFeature)
 }

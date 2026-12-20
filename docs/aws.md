@@ -361,9 +361,12 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_ecs_capacity_provider`
     * `aws_ecs_cluster`
     * `aws_ecs_cluster_capacity_providers`
+    * `aws_ecs_daemon`
     * `aws_ecs_service`
     * `aws_ecs_task_definition`
     * `aws_ecs_task_set`
+    * Note: Daemons require AWS provider 6.50.0 or later. Terraformer imports active daemons with one current revision and its capacity providers, not deployment history or daemon task definitions. Restore the optional write-only `deployment_configuration` manually. To select a daemon directly, use `--filter="Type=ecs_daemon;Name=id;Value='arn:aws:ecs:us-east-1:123456789012:daemon/my-cluster/my-daemon'"`.
+    * Note: ECS typed filters select only the named resource types. Task definitions use the latest active revision in each family. Only stable task sets of services with an external deployment controller are imported. Service and task set addresses with underscores in their component names now use length prefixes to avoid collisions.
 *   `efs`
     * `aws_efs_access_point`
     * `aws_efs_backup_policy`
