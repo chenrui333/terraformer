@@ -189,9 +189,9 @@ func (plan *ImportPlan) checkCompatibility() error {
 }
 
 // Replay is offline. Never obtain new credentials from an editable plan or
-// silently adopt a pre-verification AWS inventory under today's profile.
+// silently adopt an inventory from before account or cluster verification.
 func (plan *ImportPlan) checkScope() error {
-	if plan.VerifiedScope == "" && plan.Provider != "aws" {
+	if plan.VerifiedScope == "" && plan.Provider != "aws" && plan.Provider != "kubernetes" && plan.Provider != "helm" {
 		return nil
 	}
 	if len(plan.VerifiedScope) == 64 {

@@ -15,8 +15,9 @@ terraformer import helm --resources=release
 Helm provider authentication follows the standard Helm and Kubernetes client
 configuration. Terraformer uses the same current kubeconfig path, `KUBECONFIG`,
 `KUBE_CONFIG_PATH`, or `KUBE_CONFIG_PATHS` setting for discovery and provider
-refresh, and mirrors equivalent `KUBE_*` and `HELM_*` context/server/token
-environment variables when needed. When both provider-style `KUBE_*` variables
+refresh. Choose only one of `KUBE_CONFIG_PATH` and `KUBE_CONFIG_PATHS`.
+Terraformer passes resolved settings to the provider subprocess without
+changing the calling process environment. When both provider-style `KUBE_*` variables
 and Helm/client-go variables are set, the provider-style kubeconfig and context
 settings are used for discovery so discovery and refresh target the same
 cluster. Provider-style host, token, CA data, client certificate, basic auth,
@@ -25,6 +26,14 @@ Helm discovery. Terraformer does not write kubeconfig contents or Kubernetes
 credentials into generated configuration; use the current kubeconfig context,
 `HELM_*` environment variables, or provider configuration supported by the
 HashiCorp `helm` provider.
+
+`import` and `plan` require `get` on the `kube-system` Namespace, including
+when using SQL storage. Terraformer verifies the UID before discovery and
+again before writing. The API server, UID and storage driver distinguish
+output owners. Use a separate destination per cluster and SQL store. Back up
+older output and regenerate unverified plans in a fresh destination.
+`import plan` retains the original scope offline; set the same trusted
+provider environment before running Terraform or OpenTofu.
 
 Release discovery reads Helm storage metadata without initializing chart,
 registry or plugin actions. The default Secret driver and the ConfigMap driver

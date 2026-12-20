@@ -69,37 +69,6 @@ func clearHelmDiscoveryKubeEnv(t *testing.T) {
 	}
 }
 
-func disableDefaultKubeconfig(t *testing.T) {
-	originalDefaultKubeConfigPath := helmDefaultKubeConfigPath
-	missingKubeconfig := filepath.Join(t.TempDir(), "missing-kubeconfig")
-	helmDefaultKubeConfigPath = func() string {
-		return missingKubeconfig
-	}
-	t.Cleanup(func() {
-		helmDefaultKubeConfigPath = originalDefaultKubeConfigPath
-	})
-}
-
-func TestHelmReleaseDiscoveryMirrorsProviderKubeEnv(t *testing.T) {
-	t.Setenv("KUBE_CONFIG_PATH", "/tmp/provider-kubeconfig")
-	t.Setenv("KUBE_CONFIG_PATHS", "")
-	t.Setenv("KUBECONFIG", "")
-	t.Setenv("KUBE_CTX", "provider-context")
-	t.Setenv("HELM_KUBECONTEXT", "")
-
-	discovery := newHelmReleaseDiscovery()
-
-	if got := os.Getenv("KUBECONFIG"); got != "/tmp/provider-kubeconfig" {
-		t.Fatalf("KUBECONFIG = %q, want provider kubeconfig path", got)
-	}
-	if got := os.Getenv("HELM_KUBECONTEXT"); got != "provider-context" {
-		t.Fatalf("HELM_KUBECONTEXT = %q, want provider context", got)
-	}
-	if discovery.settings.KubeContext != "provider-context" {
-		t.Fatalf("discovery kube context = %q, want provider-context", discovery.settings.KubeContext)
-	}
-}
-
 func TestHelmReleaseDiscoverySupportsProviderOnlyKubeAuth(t *testing.T) {
 	for _, testCase := range []struct {
 		name   string
@@ -165,7 +134,7 @@ func TestHelmReleaseDiscoverySupportsProviderOnlyKubeAuth(t *testing.T) {
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			clearHelmDiscoveryKubeEnv(t)
-			disableDefaultKubeconfig(t)
+			t.Setenv("HOME", t.TempDir())
 			t.Setenv("KUBE_HOST", "https://example.test")
 			t.Setenv("KUBE_CTX_AUTH_INFO", "provider-user-context")
 			t.Setenv("KUBE_CTX_CLUSTER", "provider-cluster-context")
@@ -173,11 +142,11 @@ func TestHelmReleaseDiscoverySupportsProviderOnlyKubeAuth(t *testing.T) {
 				t.Setenv(env, value)
 			}
 
-			discovery := newHelmReleaseDiscovery()
-			restConfig, err := discovery.restClientGetter.ToRESTConfig()
+			session, err := resolveCluster()
 			if err != nil {
-				t.Fatalf("ToRESTConfig() error = %v", err)
+				t.Fatal(err)
 			}
+			restConfig := session.Config
 			if restConfig.Host != "https://example.test" {
 				t.Fatalf("REST host = %q, want provider host", restConfig.Host)
 			}
@@ -224,11 +193,11 @@ current-context: base
 	t.Setenv("KUBE_CTX_AUTH_INFO", "override-user")
 	t.Setenv("KUBE_CTX_CLUSTER", "override-cluster")
 
-	discovery := newHelmReleaseDiscovery()
-	restConfig, err := discovery.restClientGetter.ToRESTConfig()
+	session, err := resolveCluster()
 	if err != nil {
-		t.Fatalf("ToRESTConfig() error = %v", err)
+		t.Fatal(err)
 	}
+	restConfig := session.Config
 	if restConfig.Host != "https://override.example.test" {
 		t.Fatalf("REST host = %q, want override cluster host", restConfig.Host)
 	}

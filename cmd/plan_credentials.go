@@ -21,6 +21,10 @@ func savedPlanArgs(provider string, args []string, discovery bool) ([]string, er
 	var count, secret int
 	var endpoints []int
 	switch provider {
+	case "helm", "kubernetes":
+		// Discovery takes at most a verbosity flag. Neither renderer needs
+		// cluster settings, even when re-exporting a hand-edited plan.
+		return nil, nil
 	case "auth0":
 		count, secret, endpoints = 3, 2, []int{0}
 	case "commercetools":

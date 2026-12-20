@@ -3,20 +3,18 @@
 package kubernetes
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
 	"os"
-	"path/filepath"
-	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
-	restclient "k8s.io/client-go/rest"
-	"k8s.io/client-go/tools/clientcmd"
-	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
-
+	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
@@ -24,8 +22,10 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation"
 	k8sclient "k8s.io/client-go/kubernetes"
 	_ "k8s.io/client-go/plugin/pkg/client/auth/gcp" // GKE support
+	"k8s.io/client-go/tools/clientcmd"
 )
 
 type KubernetesProvider struct { //nolint
@@ -33,6 +33,8 @@ type KubernetesProvider struct { //nolint
 	verbose   string
 	catalogMu sync.Mutex
 	catalog   *serviceCatalog
+	session   *cluster.Session
+	replay    bool
 }
 
 type schemaWrapper interface {
@@ -43,6 +45,7 @@ type schemaWrapper interface {
 type serviceCatalog struct {
 	once        sync.Once
 	openWrapper func(bool) (schemaWrapper, error)
+	loadClients func() (*clusterClients, error)
 	clients     *clusterClients
 	services    serviceFactories
 	err         error
@@ -63,10 +66,41 @@ func (p *KubernetesProvider) GetProviderData(_ ...string) map[string]interface{}
 func (p *KubernetesProvider) Init(args []string) error {
 	p.Service = nil
 	p.catalog = nil
+	p.session = nil
+	p.replay = false
 	p.verbose = ""
 	if len(args) > 0 {
 		p.verbose = args[0]
 	}
+	return nil
+}
+
+func (p *KubernetesProvider) PrepareImport(ctx context.Context, _ []string) error {
+	p.session = nil
+	clients, err := p.sessionCatalog().loadClients()
+	if err != nil {
+		return err
+	}
+	if err := clients.session.Verify(ctx, clients.typed.CoreV1(), p.GetName(), "api"); err != nil {
+		return err
+	}
+	p.session = clients.session
+	return nil
+}
+
+func (p *KubernetesProvider) ImportEnvironment() []string {
+	return p.session.Env
+}
+
+func (p *KubernetesProvider) VerifiedImportScope(ctx context.Context) (string, error) {
+	return p.session.Recheck(ctx, p.GetName(), "api")
+}
+
+func (p *KubernetesProvider) InitPlan(args []string) error {
+	if err := p.Init(args); err != nil {
+		return err
+	}
+	p.replay = true
 	return nil
 }
 
@@ -78,8 +112,13 @@ func (p *KubernetesProvider) sessionCatalog() *serviceCatalog {
 	p.catalogMu.Lock()
 	defer p.catalogMu.Unlock()
 	if p.catalog == nil {
-		p.catalog = &serviceCatalog{openWrapper: func(verbose bool) (schemaWrapper, error) {
-			return providerwrapper.NewProviderWrapper("kubernetes", cty.Value{}, verbose)
+		load := sync.OnceValues(newClusterClients)
+		p.catalog = &serviceCatalog{loadClients: load, openWrapper: func(verbose bool) (schemaWrapper, error) {
+			clients, err := load()
+			if err != nil {
+				return nil, err
+			}
+			return providerwrapper.NewProviderWrapperWithEnv("kubernetes", cty.Value{}, verbose, clients.session.Env)
 		}}
 	}
 	return p.catalog
@@ -95,6 +134,17 @@ func (p *KubernetesProvider) loadCatalog() (*serviceCatalog, error) {
 
 func (p *KubernetesProvider) InitService(serviceName string, verbose bool) error {
 	p.Service = nil
+	if p.replay {
+		// Dynamic selectors belong to the saved cluster. Validate their shape
+		// without opening today's kubeconfig, plugin or discovery endpoints.
+		parts := strings.Split(serviceName, "/")
+		if len(parts) > 3 || slices.ContainsFunc(parts, func(part string) bool {
+			return len(validation.IsDNS1123Subdomain(part)) != 0
+		}) {
+			return fmt.Errorf("invalid Kubernetes plan service %q", serviceName)
+		}
+		return nil
+	}
 	catalog, err := p.loadCatalog()
 	if err != nil {
 		return err
@@ -136,7 +186,7 @@ func (p *KubernetesProvider) GetSupportedService() map[string]terraformutils.Ser
 }
 
 func (c *serviceCatalog) discover(verbose bool) error {
-	clients, err := newClusterClients()
+	clients, err := c.loadClients()
 	if err != nil {
 		return fmt.Errorf("kubernetes client setup: %w", err)
 	}
@@ -614,145 +664,33 @@ func isDefaultServiceAccountDuplicate(resource terraformutils.Resource, defaultS
 	return ok
 }
 
-// InitClientAndConfig uses the KUBECONFIG environment variable to create
-// a new rest client and config object based on the existing kubectl config
-// and options passed from the plugin framework via environment variables
-func initClientAndConfig() (*restclient.Config, clientcmd.ClientConfig, error) {
-	// resolve kubeconfig location, prioritizing the --config global flag,
-	// then the value of the KUBECONFIG env var (if any), and defaulting
-	// to ~/.kube/config as a last resort.
-	home := os.Getenv("HOME")
-	if runtime.GOOS == "windows" {
-		home = os.Getenv("HOMEDRIVE") + os.Getenv("HOMEPATH")
-		if home == "" {
-			home = os.Getenv("USERPROFILE")
+func resolveCluster() (*cluster.Session, error) {
+	flag := func(name string) string { return os.Getenv("KUBECTL_PLUGINS_GLOBAL_FLAG_" + name) }
+	var overrides clientcmd.ConfigOverrides
+	overrides.CurrentContext = flag("CONTEXT")
+	overrides.Context.Namespace = flag("NAMESPACE")
+	overrides.ClusterInfo.Server = flag("SERVER")
+	overrides.ClusterInfo.CertificateAuthority = flag("CERTIFICATE_AUTHORITY")
+	overrides.AuthInfo.ClientCertificate = flag("CLIENT_CERTIFICATE")
+	overrides.AuthInfo.ClientKey = flag("CLIENT_KEY")
+	overrides.AuthInfo.Token = flag("TOKEN")
+	overrides.AuthInfo.Username = flag("USERNAME")
+	overrides.AuthInfo.Password = flag("PASSWORD")
+	overrides.AuthInfo.Impersonate = flag("AS")
+	if groups := flag("AS_GROUP"); groups != "" {
+		if err := json.Unmarshal([]byte(groups), &overrides.AuthInfo.ImpersonateGroups); err != nil {
+			return nil, fmt.Errorf("invalid --as-group")
 		}
 	}
-	kubeconfig := filepath.Join(home, ".kube", "config")
-
-	kubeconfigEnv := os.Getenv("KUBECONFIG")
-	if len(kubeconfigEnv) > 0 {
-		kubeconfig = kubeconfigEnv
-	}
-
-	configFile := os.Getenv("KUBECTL_PLUGINS_GLOBAL_FLAG_CONFIG")
-	kubeConfigFile := os.Getenv("KUBECTL_PLUGINS_GLOBAL_FLAG_KUBECONFIG")
-	if len(configFile) > 0 {
-		kubeconfig = configFile
-	} else if len(kubeConfigFile) > 0 {
-		kubeconfig = kubeConfigFile
-	}
-
-	if len(kubeconfig) == 0 {
-		return nil, nil, fmt.Errorf("error initializing config. The KUBECONFIG environment variable must be defined")
-	}
-
-	config, err := configFromPath(kubeconfig)
+	session, err := cluster.Resolve(cmp.Or(flag("CONFIG"), flag("KUBECONFIG")), overrides)
 	if err != nil {
-		return nil, nil, fmt.Errorf("error obtaining kubectl config: %w", err)
+		return nil, err
 	}
-	client, err := config.ClientConfig()
-	if err != nil {
-		return nil, nil, fmt.Errorf("the provided credentials %q could not be used: %w", kubeconfig, err)
-	}
-
-	err = applyGlobalOptionsToConfig(client)
-	if err != nil {
-		return nil, nil, fmt.Errorf("error processing global plugin options: %w", err)
-	}
-
-	return client, config, nil
-}
-
-func configFromPath(path string) (clientcmd.ClientConfig, error) {
-	rules := &clientcmd.ClientConfigLoadingRules{ExplicitPath: path}
-	credentials, err := rules.Load()
-	if err != nil {
-		return nil, fmt.Errorf("the provided credentials %q could not be loaded: %w", path, err)
-	}
-
-	overrides := &clientcmd.ConfigOverrides{
-		Context: clientcmdapi.Context{
-			Namespace: os.Getenv("KUBECTL_PLUGINS_GLOBAL_FLAG_NAMESPACE"),
-		},
-	}
-
-	var cfg clientcmd.ClientConfig
-	context := os.Getenv("KUBECTL_PLUGINS_GLOBAL_FLAG_CONTEXT")
-	if len(context) > 0 {
-		rules := clientcmd.NewDefaultClientConfigLoadingRules()
-		cfg = clientcmd.NewNonInteractiveClientConfig(*credentials, context, overrides, rules)
-	} else {
-		cfg = clientcmd.NewDefaultClientConfig(*credentials, overrides)
-	}
-
-	return cfg, nil
-}
-
-func applyGlobalOptionsToConfig(config *restclient.Config) error {
-	// impersonation config
-	impersonateUser := os.Getenv("KUBECTL_PLUGINS_GLOBAL_FLAG_AS")
-	if len(impersonateUser) > 0 {
-		config.Impersonate.UserName = impersonateUser
-	}
-
-	impersonateGroup := os.Getenv("KUBECTL_PLUGINS_GLOBAL_FLAG_AS_GROUP")
-	if len(impersonateGroup) > 0 {
-		impersonateGroupJSON := []string{}
-		err := json.Unmarshal([]byte(impersonateGroup), &impersonateGroupJSON)
+	if timeout := flag("REQUEST_TIMEOUT"); timeout != "" {
+		session.Config.Timeout, err = time.ParseDuration(timeout)
 		if err != nil {
-			return fmt.Errorf("error parsing global option %q: %w", "--as-group", err)
-		}
-		if len(impersonateGroupJSON) > 0 {
-			config.Impersonate.Groups = impersonateGroupJSON
+			return nil, fmt.Errorf("invalid --request-timeout")
 		}
 	}
-
-	// tls config
-	caFile := os.Getenv("KUBECTL_PLUGINS_GLOBAL_FLAG_CERTIFICATE_AUTHORITY")
-	if len(caFile) > 0 {
-		config.CAFile = caFile
-	}
-
-	clientCertFile := os.Getenv("KUBECTL_PLUGINS_GLOBAL_FLAG_CLIENT_CERTIFICATE")
-	if len(clientCertFile) > 0 {
-		config.CertFile = clientCertFile
-	}
-
-	clientKey := os.Getenv("KUBECTL_PLUGINS_GLOBAL_FLAG_CLIENT_KEY")
-	if len(clientKey) > 0 {
-		config.KeyFile = clientKey
-	}
-
-	// user / misc request config
-	requestTimeout := os.Getenv("KUBECTL_PLUGINS_GLOBAL_FLAG_REQUEST_TIMEOUT")
-	if len(requestTimeout) > 0 {
-		t, err := time.ParseDuration(requestTimeout)
-		if err != nil {
-			return fmt.Errorf("%w", err)
-		}
-		config.Timeout = t
-	}
-
-	server := os.Getenv("KUBECTL_PLUGINS_GLOBAL_FLAG_SERVER")
-	if len(server) > 0 {
-		config.ServerName = server
-	}
-
-	token := os.Getenv("KUBECTL_PLUGINS_GLOBAL_FLAG_TOKEN")
-	if len(token) > 0 {
-		config.BearerToken = token
-	}
-
-	username := os.Getenv("KUBECTL_PLUGINS_GLOBAL_FLAG_USERNAME")
-	if len(username) > 0 {
-		config.Username = username
-	}
-
-	password := os.Getenv("KUBECTL_PLUGINS_GLOBAL_FLAG_PASSWORD")
-	if len(password) > 0 {
-		config.Password = password
-	}
-
-	return nil
+	return session, nil
 }
