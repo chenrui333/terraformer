@@ -15,6 +15,8 @@
     "families": {
       "aws_db_parameter_group": "P",
       "aws_db_subnet_group": "P",
+      "aws_eks_access_entry": "P",
+      "aws_eks_access_policy_association": "P",
       "aws_eks_addon": "P",
       "aws_eks_cluster": "P",
       "aws_iam_account_alias": "P",
