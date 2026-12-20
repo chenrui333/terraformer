@@ -121,8 +121,8 @@ github.com/IBM/go-sdk-core/v3 v3.3.1 h1:DoXjP1+Wm8Yd4XJsvBMRcYLvQwSLFnzKlMjSrg3R
 github.com/IBM/go-sdk-core/v3 v3.3.1/go.mod h1:lk9eOzNbNltPf3CBpcg1Ewkhw4qC3u2QCCKDRsUA2M0=
 github.com/IBM/go-sdk-core/v4 v4.10.0 h1:aLoKusSFVsxMJeKHf8csj9tBWt4Y50kVvfxoKh6scN0=
 github.com/IBM/go-sdk-core/v4 v4.10.0/go.mod h1:0uz2ca0MZ2DwsBRGl9Jp3EaCTqxmKZTdvV/CkCB7JnI=
-github.com/IBM/go-sdk-core/v5 v5.25.4 h1:Xmlv8hvj6PdJQpPcACHoDOqPGWa3jf6UUWCFAMiE1F4=
-github.com/IBM/go-sdk-core/v5 v5.25.4/go.mod h1:83BKM+mYr4eUlkiCJWf36wjF7PSdOOAxeIjTfoSCnTg=
+github.com/IBM/go-sdk-core/v5 v5.25.5 h1:4D/TokEQnQfkB6uqocSnNsFQDVU/KfolWSKI1FnDLOQ=
+github.com/IBM/go-sdk-core/v5 v5.25.5/go.mod h1:83BKM+mYr4eUlkiCJWf36wjF7PSdOOAxeIjTfoSCnTg=
 github.com/IBM/ibm-cos-sdk-go-v2 v1.1.0 h1:fum+binTN5kKAlGHc1ke/5h28ODW6/TBBu5MJ14w4js=
 github.com/IBM/ibm-cos-sdk-go-v2 v1.1.0/go.mod h1:W29aBjVFNgz1ubUHsrJZWBz/AOWFNh18639bVg4jkno=
 github.com/IBM/ibm-cos-sdk-go-v2/aws/protocol/eventstream v1.6.10 h1:LpbH3G/aSZc7BUJShM7qoCs/oT7onjKfb3gdC01YdP0=
