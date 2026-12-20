@@ -360,8 +360,6 @@ github.com/aws/aws-sdk-go-v2/service/lakeformation v1.62.1 h1:vy1Rqu7bEvQtZ1J2US
 github.com/aws/aws-sdk-go-v2/service/lakeformation v1.62.1/go.mod h1:XRm8nxFOQiSpVpfwhPwdo/fr1/prNgJdOFe3Z5zOAos=
 github.com/aws/aws-sdk-go-v2/service/lambda v1.122.0 h1:bnm/upX6zjiBx6VixHmcNkpCrgkWhSxEhs72F+0rU/c=
 github.com/aws/aws-sdk-go-v2/service/lambda v1.122.0/go.mod h1:Dyl/8gFDHjWLpWjfb+tatov6Ou8W9oHlcMBbMDL+81E=
-github.com/aws/aws-sdk-go-v2/service/lexmodelbuildingservice v1.46.1 h1:mDRvfTn2VIAA2kQvfkDWcaWzrBCVcOIgcwi2MOj89+g=
-github.com/aws/aws-sdk-go-v2/service/lexmodelbuildingservice v1.46.1/go.mod h1:lFZX+kcXQ/fzdjQKTEDRFUO2TTxBO8OwJCxTycbC2p0=
 github.com/aws/aws-sdk-go-v2/service/lexmodelsv2 v1.74.1 h1:nI0PgBEvWCxCL5ZVUYfVREttWPXExeqFXwpme3VvqTA=
 github.com/aws/aws-sdk-go-v2/service/lexmodelsv2 v1.74.1/go.mod h1:NpOzuiSAIJe4StcWenCJBnazQ+UlwhBjcfpzUbhWSxc=
 github.com/aws/aws-sdk-go-v2/service/mediaconvert v1.111.1 h1:qheghyfOv5GHwgQ9N8rb6ndcZDdCPxT50tUx6n/u8iA=

@@ -635,10 +635,6 @@ func (c *connectSDKReader) DescribeUserHierarchyStructure(ctx context.Context, i
 	return (*connect.Client)(c).DescribeUserHierarchyStructure(ctx, in, opts...)
 }
 
-func (c *connectSDKReader) ListBots(ctx context.Context, in *connect.ListBotsInput, opts ...func(*connect.Options)) (*connect.ListBotsOutput, error) {
-	return (*connect.Client)(c).ListBots(ctx, in, opts...)
-}
-
 func (c *connectSDKReader) ListHoursOfOperations(ctx context.Context, in *connect.ListHoursOfOperationsInput, opts ...func(*connect.Options)) (*connect.ListHoursOfOperationsOutput, error) {
 	return (*connect.Client)(c).ListHoursOfOperations(ctx, in, opts...)
 }

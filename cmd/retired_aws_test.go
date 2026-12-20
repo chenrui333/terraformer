@@ -13,8 +13,19 @@ import (
 	"github.com/chenrui333/terraformer/version"
 )
 
+func TestRetiredConnectBotFilter(t *testing.T) {
+	plan := ImportPlan{Provider: "aws", Options: ImportOptions{
+		Resources: []string{"connect"},
+		Filter:    []string{"aws_connect_bot_association=private-id"},
+	}}
+	err := plan.checkSelectors()
+	if err == nil || !strings.Contains(err.Error(), "aws_connect_bot_association") || !strings.Contains(err.Error(), "new output directory") || strings.Contains(err.Error(), "private-id") {
+		t.Fatalf("missing safe Connect recovery guidance: %v", err)
+	}
+}
+
 func TestRetiredAWSPlanServices(t *testing.T) {
-	for _, service := range []string{"appmesh", "media_store", "opsworks", "pinpoint", "qldb", "waf", "waf_regional", "wafv2_regional", "pinpointsmsvoicev2"} {
+	for _, service := range []string{"appmesh", "lex", "lexv2models", "media_store", "opsworks", "pinpoint", "qldb", "waf", "waf_regional", "wafv2_regional", "pinpointsmsvoicev2"} {
 		t.Run(service, func(t *testing.T) {
 			for _, plan := range []*ImportPlan{
 				{Provider: "aws", Options: ImportOptions{Resources: []string{"vpc", service}}},
@@ -31,7 +42,7 @@ func TestRetiredAWSPlanServices(t *testing.T) {
 					t.Fatal(err)
 				}
 				_, err = LoadPlanfile(path)
-				if service == "wafv2_regional" || service == "pinpointsmsvoicev2" {
+				if service == "lexv2models" || service == "wafv2_regional" || service == "pinpointsmsvoicev2" {
 					if err != nil {
 						t.Fatal(err)
 					}

@@ -434,7 +434,6 @@ func (p *AWSProvider) GetSupportedService() map[string]terraformutils.ServiceGen
 		"kms":                   &AwsFacade{service: &KmsGenerator{}},
 		"lakeformation":         &AwsFacade{service: &LakeFormationGenerator{}},
 		"lambda":                &AwsFacade{service: &LambdaGenerator{}},
-		"lex":                   &AwsFacade{service: &LexGenerator{}},
 		"lexv2models":           &AwsFacade{service: &LexV2ModelsGenerator{}},
 		"logs":                  &AwsFacade{service: &LogsGenerator{}},
 		"media_convert":         &AwsFacade{service: &MediaConvertGenerator{}},
