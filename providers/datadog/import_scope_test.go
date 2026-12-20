@@ -19,7 +19,7 @@ func TestDatadogVerifiedImportScope(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		key := r.Header.Get("DD-API-KEY")
-		org := "abc123"
+		user, org := "user-one", "abc123"
 		switch key {
 		case "other":
 			org = "def456"
@@ -32,11 +32,13 @@ func TestDatadogVerifiedImportScope(t *testing.T) {
 			w.WriteHeader(http.StatusForbidden)
 			fmt.Fprint(w, `{"errors":["private-response"]}`)
 			return
-		case "first", "rotated":
+		case "rotated":
+			user = "user-two"
+		case "first":
 		default:
 			t.Error("unexpected discovery key")
 		}
-		fmt.Fprintf(w, `{"data":{"type":"users","id":"user-%s","relationships":{"org":{"data":{"type":"orgs","id":"%s"}}}}}`, key, org)
+		fmt.Fprintf(w, `{"data":{"type":"users","id":"%s","relationships":{"org":{"data":{"type":"orgs","id":"%s"}}}}}`, user, org)
 	})
 	first := httptest.NewServer(handler)
 	defer first.Close()
