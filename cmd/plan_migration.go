@@ -122,7 +122,7 @@ func checkAWSPlanResource(name string) error {
 	family, _, _ := strings.Cut(name, "_")
 	switch {
 	case name == "connect_bot_association":
-		family = "lex"
+		return errors.New("aws_connect_bot_association used retired Lex V1 bots; regenerate the Connect plan without that association in a new output directory")
 	case strings.HasPrefix(name, "media_store_"):
 		family = "media_store"
 	case family == "wafregional":
@@ -134,7 +134,7 @@ func checkAWSPlanResource(name string) error {
 func checkAWSPlanService(service string) error {
 	switch service {
 	case "appmesh", "lex", "media_store", "opsworks", "pinpoint", "qldb", "waf", "waf_regional":
-		return fmt.Errorf("AWS shut down %q; regenerate the plan without that service or use the original Terraformer build for offline recovery", service)
+		return fmt.Errorf("AWS shut down %q; regenerate the plan without that service in a new output directory or use the original Terraformer build for offline recovery", service)
 	}
 	return nil
 }
