@@ -100,7 +100,7 @@ func TestEcsDaemonDiscovery(t *testing.T) {
 						t.Fatalf("unexpected cluster: %v", input)
 					}
 					if input["nextToken"] == nil {
-						return `{"daemonSummariesList":[{"daemonArn":"` + id + `-gone","status":"DELETE_IN_PROGRESS"}],"nextToken":"daemons-2"}`
+						return `{"daemonSummariesList":[{"daemonArn":"` + id + `-other","status":"ACTIVE"},{"daemonArn":"` + id + `-gone","status":"DELETE_IN_PROGRESS"}],"nextToken":"daemons-2"}`
 					}
 					if input["nextToken"] == "daemons-2" {
 						return `{"daemonSummariesList":[{"daemonArn":"` + id + `","status":"ACTIVE"}]}`
@@ -220,6 +220,33 @@ func TestEcsTaskDefinitionDiscoveryUsesLatestRealFamily(t *testing.T) {
 	attrs := g.Resources[0].InstanceState.Attributes
 	if attrs["family"] != "worker" || attrs["arn"] != ecsTestARN+"task-definition/worker:12" || attrs["container_definitions"] != "" {
 		t.Fatalf("invalid task definition seed: %v", attrs)
+	}
+}
+
+func TestEcsNormalizeTimeouts(t *testing.T) {
+	for _, tc := range []struct{ typ, before, after string }{
+		{"aws_ecs_daemon", `{"create":null,"delete":null}`, `null`},
+		{"aws_ecs_service", `{"create":null,"delete":"45m"}`, `{"create":null,"delete":"45m"}`},
+		{"aws_ecs_service", `null`, `null`},
+	} {
+		r := terraformutils.NewSimpleResource("example", "example", tc.typ, "aws", nil)
+		r.InstanceState.SetTypedAttributes(json.RawMessage(`{"timeouts":` + tc.before + `,"other":9007199254740993}`))
+		r.Item = map[string]any{"tags_all": map[string]string{"owner": "test"}}
+		g := EcsGenerator{}
+		g.Resources = []terraformutils.Resource{r}
+		if err := g.PostConvertHook(); err != nil {
+			t.Fatal(err)
+		}
+		var attrs map[string]json.RawMessage
+		if err := json.Unmarshal(r.InstanceState.TypedAttributes, &attrs); err != nil {
+			t.Fatal(err)
+		}
+		if string(attrs["timeouts"]) != tc.after || string(attrs["other"]) != "9007199254740993" || !r.InstanceState.HasCurrentTypedAttributes() {
+			t.Fatalf("unexpected %s state: %s", tc.typ, r.InstanceState.TypedAttributes)
+		}
+		if _, ok := r.Item["tags_all"]; ok {
+			t.Fatal("computed tags_all must not be configured")
+		}
 	}
 }
 

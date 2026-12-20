@@ -15,7 +15,7 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
-func (g *EcsGenerator) addECSFilteredDaemon(svc *ecsSDKReader, id, region, account string) error {
+func (g *EcsGenerator) addECSFilteredDaemon(svc *ecsSDKReader, id, region, account string, clusters map[string]bool) error {
 	parsed, err := arn.Parse(id)
 	path, ok := strings.CutPrefix(parsed.Resource, "daemon/")
 	cluster, name, found := strings.Cut(path, "/")
@@ -26,10 +26,14 @@ func (g *EcsGenerator) addECSFilteredDaemon(svc *ecsSDKReader, id, region, accou
 		return nil
 	}
 	parsed.Resource = "cluster/" + cluster
-	return g.addECSDaemon(svc, ecsClusterReference{arn: parsed.String(), name: cluster}, id)
+	clusterARN := parsed.String()
+	if !awsIDFilterAllows(clusters, clusterARN) {
+		return nil
+	}
+	return g.addECSDaemon(svc, ecsClusterReference{arn: clusterARN, name: cluster}, id)
 }
 
-func (g *EcsGenerator) addECSDaemons(svc *ecsSDKReader, cluster ecsClusterReference) error {
+func (g *EcsGenerator) addECSDaemons(svc *ecsSDKReader, cluster ecsClusterReference, names map[string]bool) error {
 	// ListDaemons defaults to the default cluster and has no SDK paginator.
 	input := &ecs.ListDaemonsInput{ClusterArn: &cluster.arn}
 	seen := awsPageTokens{}
@@ -49,7 +53,11 @@ func (g *EcsGenerator) addECSDaemons(svc *ecsSDKReader, cluster ecsClusterRefere
 			if summary.Status != ecstypes.DaemonStatusActive {
 				continue
 			}
-			if err := g.addECSDaemon(svc, cluster, StringValue(summary.DaemonArn)); err != nil {
+			id := StringValue(summary.DaemonArn)
+			if len(names) != 0 && !names[arnLastSegment(id, "/")] {
+				continue
+			}
+			if err := g.addECSDaemon(svc, cluster, id); err != nil {
 				return err
 			}
 		}

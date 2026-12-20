@@ -4,6 +4,7 @@ package aws
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -53,6 +54,11 @@ func (g *EcsGenerator) InitResources() error {
 		return shouldLoadAWSResourceForTypedFilters(g.Filter, types...)
 	}
 	daemonIDs := awsTypedIDFilterValues(g.Filter, "ecs_daemon")
+	if len(daemonIDs) == 0 {
+		daemonIDs = awsTypedFilterValues(g.Filter, "ecs_daemon", "arn")
+	}
+	daemonNames := awsTypedFilterValues(g.Filter, "ecs_daemon", "name")
+	daemonClusters := awsTypedFilterValues(g.Filter, "ecs_daemon", "cluster_arn")
 	var clusters []ecsClusterReference
 	if load("ecs_cluster", "ecs_cluster_capacity_providers", "ecs_capacity_provider", "ecs_service", "ecs_task_set") ||
 		(load("ecs_daemon") && len(daemonIDs) == 0) {
@@ -82,13 +88,19 @@ func (g *EcsGenerator) InitResources() error {
 			return err
 		}
 		for id := range daemonIDs {
-			if err := g.addECSFilteredDaemon(svc, id, config.Region, StringValue(account)); err != nil {
+			if !awsIDFilterAllows(daemonNames, arnLastSegment(id, "/")) {
+				continue
+			}
+			if err := g.addECSFilteredDaemon(svc, id, config.Region, StringValue(account), daemonClusters); err != nil {
 				return err
 			}
 		}
 	} else if load("ecs_daemon") {
 		for _, cluster := range clusters {
-			if err := g.addECSDaemons(svc, cluster); err != nil {
+			if !awsIDFilterAllows(daemonClusters, cluster.arn) {
+				continue
+			}
+			if err := g.addECSDaemons(svc, cluster, daemonNames); err != nil {
 				return fmt.Errorf("discover ECS daemons for cluster %s: %w", cluster.name, err)
 			}
 		}
@@ -169,10 +181,11 @@ func (g *EcsGenerator) addECSServices(svc *ecsSDKReader, clusters []ecsClusterRe
 					g.Resources = append(g.Resources, terraformutils.NewResource(
 						id, ecsResourceName(cluster.name, name), "aws_ecs_service", "aws",
 						map[string]string{
-							"task_definition": StringValue(details.TaskDefinition),
-							"cluster":         cluster.name,
-							"name":            name,
-							"id":              id,
+							"wait_for_steady_state": "false",
+							"task_definition":       StringValue(details.TaskDefinition),
+							"cluster":               cluster.name,
+							"name":                  name,
+							"id":                    id,
 						}, ecsAllowEmptyValues, nil))
 				}
 			}
@@ -418,16 +431,56 @@ func (g *EcsGenerator) addTaskSets(svc *ecsSDKReader, services []ecsServiceRefer
 }
 
 func (g *EcsGenerator) PostConvertHook() error {
-	for _, r := range g.Resources {
-		if r.InstanceInfo.Type != "aws_ecs_service" {
+	for i := range g.Resources {
+		r := &g.Resources[i]
+		delete(r.Item, "tags_all")
+		switch r.InstanceInfo.Type {
+		case "aws_ecs_service":
+			if r.InstanceState.Attributes["propagate_tags"] == "NONE" {
+				delete(r.Item, "propagate_tags")
+			}
+			delete(r.Item, "iam_role")
+		case "aws_ecs_daemon":
+		default:
 			continue
 		}
-		if r.InstanceState.Attributes["propagate_tags"] == "NONE" {
-			delete(r.Item, "propagate_tags")
+		if err := ecsNormalizeTimeouts(r); err != nil {
+			return fmt.Errorf("normalize %s timeouts: %w", r.InstanceInfo.Type, err)
 		}
-		delete(r.Item, "iam_role")
 	}
+	return nil
+}
 
+// Flatmap seeds single nested objects with all null children. ECS preserves
+// that synthetic timeouts {} on read, but the CLIs plan its removal. Importing
+// first would discard revision flags that the daemon read does not recover.
+func ecsNormalizeTimeouts(r *terraformutils.Resource) error {
+	state := r.InstanceState
+	if len(state.TypedAttributes) == 0 {
+		return nil
+	}
+	var attrs map[string]json.RawMessage
+	if err := json.Unmarshal(state.TypedAttributes, &attrs); err != nil {
+		return err
+	}
+	var timeouts map[string]json.RawMessage
+	if raw := attrs["timeouts"]; len(raw) == 0 || raw[0] != '{' {
+		return nil
+	} else if err := json.Unmarshal(raw, &timeouts); err != nil {
+		return err
+	}
+	for _, value := range timeouts {
+		if string(value) != "null" {
+			return nil
+		}
+	}
+	attrs["timeouts"] = json.RawMessage("null")
+	raw, err := json.Marshal(attrs)
+	if err != nil {
+		return err
+	}
+	state.SetTypedAttributes(raw)
+	delete(r.Item, "timeouts")
 	return nil
 }
 
