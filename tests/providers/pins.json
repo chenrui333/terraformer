@@ -69,6 +69,7 @@
     "version": "5.30.0",
     "protocol": "6.0",
     "families": {
+      "cloudflare_web_analytics_site": "P",
       "cloudflare_account_member": "P",
       "cloudflare_dns_record": "P",
       "cloudflare_list": "P",
@@ -148,6 +149,7 @@
     "protocol": "5.0",
     "families": {
       "google_compute_address": "P",
+      "google_compute_global_address": "P",
       "google_compute_instance": "P",
       "google_compute_network": "P",
       "google_compute_region_instance_group_manager": "P",
