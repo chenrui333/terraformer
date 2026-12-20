@@ -301,6 +301,7 @@ func servicesByFile(awsDir string) (map[string][]string, error) {
 		if err != nil {
 			return fmt.Errorf("parse %s: %w", path, err)
 		}
+		var receivers []string
 		for _, declaration := range file.Decls {
 			switch declaration := declaration.(type) {
 			case *ast.GenDecl:
@@ -316,9 +317,23 @@ func servicesByFile(awsDir string) (map[string][]string, error) {
 				}
 			case *ast.FuncDecl:
 				serviceByFile[path] = appendStringsUnique(serviceByFile[path], serviceByGenerator[declaration.Name.Name]...)
+				if declaration.Recv != nil {
+					receiver := declaration.Recv.List[0].Type
+					if ptr, ok := receiver.(*ast.StarExpr); ok {
+						receiver = ptr.X
+					}
+					if id, ok := receiver.(*ast.Ident); ok {
+						receivers = appendStringsUnique(receivers, serviceByGenerator[id.Name]...)
+					}
+				}
 			default:
 				continue
 			}
+		}
+		// A generator can implement child discovery in a separate file.
+		// Prefer explicit registrations over incidental helper receivers.
+		if len(serviceByFile[path]) == 0 && len(receivers) == 1 {
+			serviceByFile[path] = receivers
 		}
 		return nil
 	})

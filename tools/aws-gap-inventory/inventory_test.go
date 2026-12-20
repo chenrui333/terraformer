@@ -316,6 +316,20 @@ func TestReadSkipListRejectsUnknownStatuses(t *testing.T) {
 	}
 }
 
+func TestChildDiscoveryUsesRegisteredService(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "aws_provider.go"), `package aws
+var services = map[string]any{"lambda": &AwsFacade{service: &LambdaGenerator{}}}`)
+	writeFile(t, filepath.Join(dir, "lambda.go"), "package aws\ntype LambdaGenerator struct{}\n")
+	writeFile(t, filepath.Join(dir, "lambda_permissions.go"), `package aws
+func (g *LambdaGenerator) load() { _ = "aws_lambda_layer_version_permission" }`)
+	resources, err := scanTerraformerResources(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertStrings(t, resources.serviceFamilies("aws_lambda_layer_version_permission"), []string{"lambda"})
+}
+
 func TestBuildInventoryPreservesDuplicateDocsResourceFamilies(t *testing.T) {
 	root := t.TempDir()
 	awsDir := filepath.Join(root, "providers", "aws")
