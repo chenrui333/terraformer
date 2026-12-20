@@ -171,6 +171,7 @@ func (g *EksGenerator) getPodIdentityAssociations(clusterName string, svc *eksSD
 }
 
 func (g *EksGenerator) getAccessEntries(clusterName string, svc *eksSDKReader) error {
+	seen := awsPageTokens{}
 	p := eks.NewListAccessEntriesPaginator(svc, &eks.ListAccessEntriesInput{
 		ClusterName: &clusterName,
 	})
@@ -179,9 +180,12 @@ func (g *EksGenerator) getAccessEntries(clusterName string, svc *eksSDKReader) e
 		if err != nil {
 			// CONFIG_MAP authentication clusters reject this API but can still import
 			// clusters, node groups, add-ons, and other EKS resources.
-			if eksAccessEntriesUnsupported(err) {
+			if len(seen) == 0 && eksAccessEntriesUnsupported(err) {
 				return nil
 			}
+			return err
+		}
+		if err := seen.check("ListAccessEntries", page.NextToken, false); err != nil {
 			return err
 		}
 		for _, principalArn := range page.AccessEntries {
@@ -201,6 +205,7 @@ func (g *EksGenerator) getAccessEntries(clusterName string, svc *eksSDKReader) e
 }
 
 func (g *EksGenerator) getAccessPolicyAssociations(clusterName, principalArn string, svc *eksSDKReader) error {
+	seen := awsPageTokens{}
 	var nextToken *string
 	for {
 		page, err := svc.ListAssociatedAccessPolicies(context.TODO(), &eks.ListAssociatedAccessPoliciesInput{
@@ -209,6 +214,9 @@ func (g *EksGenerator) getAccessPolicyAssociations(clusterName, principalArn str
 			NextToken:    nextToken,
 		})
 		if err != nil {
+			return err
+		}
+		if err := seen.check("ListAssociatedAccessPolicies", page.NextToken, false); err != nil {
 			return err
 		}
 		for _, policy := range page.AssociatedAccessPolicies {

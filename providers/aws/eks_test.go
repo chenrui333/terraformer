@@ -4,7 +4,11 @@ package aws
 
 import (
 	"errors"
+	"net/http"
+	"strings"
 	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/service/eks"
 
 	"github.com/aws/aws-sdk-go-v2/service/eks/types"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -116,6 +120,39 @@ func TestEksPostConvertHookLinksClusterScopedResources(t *testing.T) {
 	want := "${aws_eks_cluster.tfer--prod.name}"
 	if got := g.Resources[1].Item["cluster_name"]; got != want {
 		t.Fatalf("cluster_name = %q, want %q", got, want)
+	}
+}
+
+func TestEksAccessIncompletePages(t *testing.T) {
+	for _, operation := range []string{"ListAccessEntries", "ListAssociatedAccessPolicies", "late rejection"} {
+		t.Run(operation, func(t *testing.T) {
+			calls := 0
+			service := discoveryService(func(*http.Request) (*http.Response, error) {
+				calls++
+				if calls > 2 {
+					t.Fatal("continued past duplicate token")
+				}
+				if calls == 2 && operation == "late rejection" {
+					return discoveryXML(400, `{"__type":"InvalidRequestException","message":"rejected"}`)
+				}
+				return discoveryXML(200, `{"nextToken":"again"}`)
+			})
+			cfg, err := service.generateConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			client := (*eksSDKReader)(eks.NewFromConfig(cfg))
+			g := &EksGenerator{}
+			if operation == "ListAssociatedAccessPolicies" {
+				err = g.getAccessPolicyAssociations("demo", "arn:aws:iam::123456789012:role/demo", client)
+			} else {
+				err = g.getAccessEntries("demo", client)
+			}
+			if calls != 2 || err == nil || (operation == "late rejection" && !eksAccessEntriesUnsupported(err)) ||
+				(operation != "late rejection" && !strings.Contains(err.Error(), operation+": repeated")) {
+				t.Fatalf("calls = %d, error = %v", calls, err)
+			}
+		})
 	}
 }
 
