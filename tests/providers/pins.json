@@ -386,6 +386,9 @@
       "protocol": "6.0",
       "fixture": "panos_v2",
       "types": ["panos_address"]
+    },
+    "families": {
+      "panos_address": "P"
     }
   },
   "rabbitmq": {
