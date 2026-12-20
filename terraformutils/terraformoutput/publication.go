@@ -427,7 +427,13 @@ func (tx *transaction) copyBackup(name, hash string) error {
 	if err != nil {
 		return errors.Join(err, src.Close())
 	}
-	_, err = io.Copy(dst, src)
+	if runtime.GOOS == "linux" {
+		// Keep the kernel's copy_file_range fast path when available.
+		_, err = io.Copy(dst, src)
+	} else {
+		// File.WriteTo and ReadFrom fall back to a fresh buffer per file.
+		_, err = io.CopyBuffer(struct{ io.Writer }{dst}, struct{ io.Reader }{src}, tx.scratch)
+	}
 	if err := errors.Join(err, src.Close(), dst.Sync(), dst.Close()); err != nil {
 		return err
 	}
