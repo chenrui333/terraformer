@@ -13,6 +13,9 @@
     "version": "6.75.0",
     "protocol": "5.0",
     "families": {
+      "aws_cloudfront_anycast_ip_list": "P",
+      "aws_cloudfront_connection_group": "P",
+      "aws_cloudfront_key_value_store": "P",
       "aws_db_parameter_group": "P",
       "aws_db_subnet_group": "P",
       "aws_eks_access_entry": "P",

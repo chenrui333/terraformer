@@ -3,9 +3,15 @@
 package aws
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront/types"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -19,36 +25,260 @@ func TestCloudFrontResourceName(t *testing.T) {
 	}
 }
 
-func TestCloudFrontResourceMissing(t *testing.T) {
-	tests := []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{name: "nil", err: nil, want: false},
-		{name: "generic", err: errors.New("boom"), want: false},
-		{name: "entity missing", err: &types.EntityNotFound{}, want: true},
-		{name: "cache policy missing", err: &types.NoSuchCachePolicy{}, want: true},
-		{name: "origin access identity missing", err: &types.NoSuchCloudFrontOriginAccessIdentity{}, want: true},
-		{name: "continuous deployment policy missing", err: &types.NoSuchContinuousDeploymentPolicy{}, want: true},
-		{name: "distribution missing", err: &types.NoSuchDistribution{}, want: true},
-		{name: "field-level encryption config missing", err: &types.NoSuchFieldLevelEncryptionConfig{}, want: true},
-		{name: "field-level encryption profile missing", err: &types.NoSuchFieldLevelEncryptionProfile{}, want: true},
-		{name: "function missing", err: &types.NoSuchFunctionExists{}, want: true},
-		{name: "monitoring subscription missing", err: &types.NoSuchMonitoringSubscription{}, want: true},
-		{name: "origin access control missing", err: &types.NoSuchOriginAccessControl{}, want: true},
-		{name: "origin request policy missing", err: &types.NoSuchOriginRequestPolicy{}, want: true},
-		{name: "public key missing", err: &types.NoSuchPublicKey{}, want: true},
-		{name: "realtime log config missing", err: &types.NoSuchRealtimeLogConfig{}, want: true},
-		{name: "resource missing", err: &types.NoSuchResource{}, want: true},
-		{name: "response headers policy missing", err: &types.NoSuchResponseHeadersPolicy{}, want: true},
+func cloudFrontTestReader(t *testing.T, handler http.HandlerFunc) *cloudfrontSDKReader {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	return (*cloudfrontSDKReader)(cloudfront.NewFromConfig(aws.Config{
+		Region: "us-east-1", Credentials: aws.AnonymousCredentials{}, BaseEndpoint: &server.URL,
+	}))
+}
+
+func TestCloudFrontExactIDsAvoidUnrelatedLists(t *testing.T) {
+	svc := cloudFrontTestReader(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		switch r.URL.Path {
+		case "/2020-05-31/key-value-store/my-store":
+			fmt.Fprint(w, `<KeyValueStore><Name>my-store</Name><Id>different-uuid</Id><Status>READY</Status></KeyValueStore>`)
+		case "/2020-05-31/anycast-ip-list/IP1":
+			fmt.Fprint(w, `<AnycastIpList><Id>IP1</Id><Name>ips</Name><IpCount>21</IpCount><Status>Deployed</Status></AnycastIpList>`)
+		case "/2020-05-31/connection-group/CG1":
+			fmt.Fprint(w, `<ConnectionGroup><Id>CG1</Id><Name>site</Name><Status>Deployed</Status><IsDefault>false</IsDefault></ConnectionGroup>`)
+		case "/2020-05-31/distributions/D1/monitoring-subscription":
+			fmt.Fprint(w, `<MonitoringSubscription><RealtimeMetricsSubscriptionConfig><RealtimeMetricsSubscriptionStatus>Enabled</RealtimeMetricsSubscriptionStatus></RealtimeMetricsSubscriptionConfig></MonitoringSubscription>`)
+		default:
+			t.Errorf("unexpected CloudFront request: %s", r.URL)
+			w.WriteHeader(http.StatusForbidden)
+		}
+	})
+	g := &CloudFrontGenerator{}
+	if err := g.ParseFilters([]string{
+		"Type=cloudfront_monitoring_subscription;Name=id;Value=D1",
+		"Type=aws_cloudfront_connection_group;Name=id;Value=CG1",
+		"Type=cloudfront_anycast_ip_list;Name=id;Value=IP1",
+		"Type=cloudfront_key_value_store;Name=id;Value=my-store",
+	}); err != nil {
+		t.Fatal(err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := cloudFrontResourceMissing(tt.err); got != tt.want {
-				t.Fatalf("cloudFrontResourceMissing() = %v, want %v", got, tt.want)
+	if err := g.loadResources(svc); err != nil {
+		t.Fatal(err)
+	}
+	g.InitialCleanup()
+	want := map[string]string{
+		"aws_cloudfront_monitoring_subscription": "D1",
+		"aws_cloudfront_anycast_ip_list":         "IP1",
+		"aws_cloudfront_connection_group":        "CG1",
+		"aws_cloudfront_key_value_store":         "my-store",
+	}
+	for _, resource := range g.Resources {
+		kind := resource.InstanceInfo.Type
+		if id, ok := want[kind]; !ok || resource.InstanceState.ID != id {
+			t.Fatalf("unexpected %s %s", kind, resource.InstanceState.ID)
+		}
+		if kind == "aws_cloudfront_monitoring_subscription" && resource.InstanceState.Attributes["distribution_id"] != "D1" {
+			t.Error("subscription missing parent ID")
+		}
+		delete(want, kind)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing resources: %v", want)
+	}
+}
+
+func TestCloudFrontFilteredSubscriptionSkipsUnrelatedDistributions(t *testing.T) {
+	svc := cloudFrontTestReader(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/2020-05-31/distributions/D2/monitoring-subscription" {
+			t.Errorf("unrelated request: %s", r.URL)
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		fmt.Fprint(w, `<MonitoringSubscription><RealtimeMetricsSubscriptionConfig><RealtimeMetricsSubscriptionStatus>Enabled</RealtimeMetricsSubscriptionStatus></RealtimeMetricsSubscriptionConfig></MonitoringSubscription>`)
+	})
+	g := &CloudFrontGenerator{}
+	if err := g.ParseFilters([]string{"Type=cloudfront_monitoring_subscription;Name=distribution_id;Value=D2"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.loadResources(svc); err != nil || len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != "D2" {
+		t.Fatalf("expected only D2, got %#v, %v", g.Resources, err)
+	}
+}
+
+func TestCloudFrontOptionalUnavailable(t *testing.T) {
+	g := &CloudFrontGenerator{}
+	for _, err := range []error{&types.AccessDenied{}, &types.UnsupportedOperation{}, &types.EntityNotFound{}} {
+		if !g.optionalUnavailable("cloudfront_function", fmt.Errorf("list: %w", err)) {
+			t.Errorf("expected unavailable optional family: %v", err)
+		}
+	}
+	if g.optionalUnavailable("cloudfront_function", errors.New("malformed XML")) {
+		t.Error("suppressed an unexpected response error")
+	}
+	if err := g.ParseFilters([]string{"Type=cloudfront_function;Name=id;Value=my-function"}); err != nil {
+		t.Fatal(err)
+	}
+	if g.optionalUnavailable("cloudfront_function", &types.AccessDenied{}) {
+		t.Error("suppressed denial of an explicitly selected family")
+	}
+}
+
+func TestCloudFrontSubscriptionDiscovery(t *testing.T) {
+	for _, code := range []string{"NoSuchMonitoringSubscription", "NoSuchDistribution", "AccessDenied"} {
+		t.Run(code, func(t *testing.T) {
+			svc := cloudFrontTestReader(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/xml")
+				switch r.URL.Path {
+				case "/2020-05-31/distribution":
+					fmt.Fprint(w, `<DistributionList><Items>
+						<DistributionSummary><Id>tenant</Id><ConnectionMode>tenant-only</ConnectionMode></DistributionSummary>
+						<DistributionSummary><Id>D1</Id></DistributionSummary>
+						<DistributionSummary><Id>D2</Id></DistributionSummary>
+						</Items><IsTruncated>false</IsTruncated></DistributionList>`)
+				case "/2020-05-31/distributions/D1/monitoring-subscription":
+					status := http.StatusNotFound
+					if code == "AccessDenied" {
+						status = http.StatusForbidden
+					}
+					w.WriteHeader(status)
+					fmt.Fprintf(w, `<ErrorResponse><Error><Code>%s</Code><Message>fixture</Message></Error></ErrorResponse>`, code)
+				case "/2020-05-31/distributions/D2/monitoring-subscription":
+					fmt.Fprint(w, `<MonitoringSubscription><RealtimeMetricsSubscriptionConfig><RealtimeMetricsSubscriptionStatus>Enabled</RealtimeMetricsSubscriptionStatus></RealtimeMetricsSubscriptionConfig></MonitoringSubscription>`)
+				default:
+					t.Errorf("unexpected request: %s", r.URL)
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			})
+			g := &CloudFrontGenerator{}
+			if err := g.ParseFilters([]string{"Type=cloudfront_monitoring_subscription;Name=monitoring_subscription.0.realtime_metrics_subscription_config.0.realtime_metrics_subscription_status;Value=Enabled"}); err != nil {
+				t.Fatal(err)
+			}
+			err := g.loadResources(svc)
+			if code == "AccessDenied" {
+				var denied *types.AccessDenied
+				if !errors.As(err, &denied) {
+					t.Fatalf("expected AccessDenied, got %v", err)
+				}
+				return
+			}
+			if err != nil || len(g.Resources) != 1 || g.Resources[0].InstanceInfo.Type != "aws_cloudfront_monitoring_subscription" ||
+				g.Resources[0].InstanceState.ID != "D2" {
+				t.Fatalf("expected only the surviving subscription: %#v, %v", g.Resources, err)
 			}
 		})
+	}
+}
+
+func TestCloudFrontCustomPolicyPagination(t *testing.T) {
+	svc := cloudFrontTestReader(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/2020-05-31/cache-policy" || r.URL.Query().Get("Type") != "custom" {
+			t.Errorf("unexpected request %s", r.URL)
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		switch r.URL.Query().Get("Marker") {
+		case "":
+			if r.URL.Query().Has("Marker") {
+				t.Error("empty marker restarted pagination")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			fmt.Fprint(w, `<CachePolicyList><Items><CachePolicySummary><Type>managed</Type><CachePolicy><Id>builtin</Id></CachePolicy></CachePolicySummary></Items><NextMarker>second</NextMarker></CachePolicyList>`)
+		case "second":
+			fmt.Fprint(w, `<CachePolicyList><Items><CachePolicySummary><Type>custom</Type><CachePolicy><Id>custom-id</Id></CachePolicy></CachePolicySummary></Items><NextMarker/></CachePolicyList>`)
+		default:
+			t.Errorf("unexpected marker %s", r.URL)
+		}
+	})
+	g := &CloudFrontGenerator{}
+	if err := g.ParseFilters([]string{"Type=cloudfront_cache_policy;Name=id;Value=custom-id"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.loadResources(svc); err != nil || len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != "custom-id" {
+		t.Fatalf("expected second-page custom policy, got %#v, %v", g.Resources, err)
+	}
+}
+
+func TestCloudFrontSkipUnmanageableAllocationsAndGroups(t *testing.T) {
+	g := &CloudFrontGenerator{}
+	for _, list := range []types.AnycastIpListSummary{
+		{Status: aws.String("Deploying"), IpCount: aws.Int32(3)},
+		{Status: aws.String("Failed"), IpCount: aws.Int32(3)},
+		{Status: aws.String("Deployed"), IpCount: aws.Int32(5)},
+		{Status: aws.String("Deployed"), IpCount: aws.Int32(3), IpamConfig: &types.IpamConfig{}},
+		{Status: aws.String("Deployed"), IpCount: aws.Int32(3), IpAddressType: types.IpAddressTypeDualStack},
+	} {
+		list.Id, list.Name = aws.String("IP"), aws.String("my-ips")
+		g.addAnycastIPList(list)
+	}
+	for _, group := range []types.ConnectionGroupSummary{
+		{Status: aws.String("Deployed"), IsDefault: aws.Bool(true)},
+		{Status: aws.String("Deployed")},
+		{Status: aws.String("InProgress"), IsDefault: aws.Bool(false)},
+		{Status: aws.String("Deployed"), IsDefault: aws.Bool(false), ViewerFallback: &types.ViewerFallback{}},
+	} {
+		group.Id, group.Name = aws.String("CG"), aws.String("my-group")
+		g.addConnectionGroup(group)
+	}
+	if len(g.Resources) != 0 {
+		t.Fatalf("unexpected resources: %#v", g.Resources)
+	}
+}
+
+func TestCloudFrontConnectionGroupWaitDefault(t *testing.T) {
+	for _, tc := range []struct {
+		seed string
+		want bool
+	}{
+		{"null", true},
+		{"false", false},
+	} {
+		t.Run(tc.seed, func(t *testing.T) {
+			const wait = "wait_for_deployment"
+			r := terraformutils.NewSimpleResource("CG", "CG", "aws_cloudfront_connection_group", "aws", nil)
+			r.Item = map[string]any{}
+			if tc.seed == "false" {
+				r.InstanceState.Attributes[wait] = "false"
+				r.Item[wait] = false
+			}
+			r.InstanceState.SetTypedAttributes([]byte(`{"id":"CG","timeouts":null,"wait_for_deployment":` + tc.seed + `}`))
+			g := &CloudFrontGenerator{}
+			g.Resources = []terraformutils.Resource{r}
+			if err := g.PostConvertHook(); err != nil {
+				t.Fatal(err)
+			}
+			var attrs map[string]any
+			if err := json.Unmarshal(r.InstanceState.TypedAttributes, &attrs); err != nil {
+				t.Fatal(err)
+			}
+			if !r.InstanceState.HasCurrentTypedAttributes() || attrs[wait] != tc.want ||
+				r.InstanceState.Attributes[wait] != fmt.Sprint(tc.want) || r.Item[wait] != tc.want ||
+				attrs["id"] != "CG" || attrs["timeouts"] != nil {
+				t.Fatalf("inconsistent group: state=%v, attributes=%v, HCL=%v", attrs, r.InstanceState.Attributes, r.Item)
+			}
+		})
+	}
+}
+
+func TestCloudFrontAnycastReferences(t *testing.T) {
+	list := terraformutils.NewSimpleResource("IP1", "friendly-name", "aws_cloudfront_anycast_ip_list", "aws", nil)
+	g := &CloudFrontGenerator{}
+	for _, kind := range []string{"aws_cloudfront_distribution", "aws_cloudfront_connection_group"} {
+		r := terraformutils.NewSimpleResource("D1", "D1", kind, "aws", nil)
+		r.Item = map[string]interface{}{"anycast_ip_list_id": "IP1"}
+		g.Resources = append(g.Resources, r)
+	}
+	external := terraformutils.NewSimpleResource("D2", "D2", "aws_cloudfront_distribution", "aws", nil)
+	external.Item = map[string]interface{}{"anycast_ip_list_id": "external"}
+	g.Resources = append(g.Resources, external, list)
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range g.Resources[:2] {
+		if got := r.Item["anycast_ip_list_id"]; got != "${aws_cloudfront_anycast_ip_list."+list.ResourceName+".id}" {
+			t.Errorf("%s has incorrect reference %v", r.InstanceInfo.Type, got)
+		}
+	}
+	if external.Item["anycast_ip_list_id"] != "external" {
+		t.Error("rewrote an Anycast list outside the selected inventory")
 	}
 }
 

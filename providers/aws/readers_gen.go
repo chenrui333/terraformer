@@ -371,8 +371,24 @@ func (c *cloudformationSDKReader) ListStacks(ctx context.Context, in *cloudforma
 
 type cloudfrontSDKReader cloudfront.Client
 
+func (c *cloudfrontSDKReader) DescribeKeyValueStore(ctx context.Context, in *cloudfront.DescribeKeyValueStoreInput, opts ...func(*cloudfront.Options)) (*cloudfront.DescribeKeyValueStoreOutput, error) {
+	return (*cloudfront.Client)(c).DescribeKeyValueStore(ctx, in, opts...)
+}
+
+func (c *cloudfrontSDKReader) GetAnycastIpList(ctx context.Context, in *cloudfront.GetAnycastIpListInput, opts ...func(*cloudfront.Options)) (*cloudfront.GetAnycastIpListOutput, error) {
+	return (*cloudfront.Client)(c).GetAnycastIpList(ctx, in, opts...)
+}
+
+func (c *cloudfrontSDKReader) GetConnectionGroup(ctx context.Context, in *cloudfront.GetConnectionGroupInput, opts ...func(*cloudfront.Options)) (*cloudfront.GetConnectionGroupOutput, error) {
+	return (*cloudfront.Client)(c).GetConnectionGroup(ctx, in, opts...)
+}
+
 func (c *cloudfrontSDKReader) GetMonitoringSubscription(ctx context.Context, in *cloudfront.GetMonitoringSubscriptionInput, opts ...func(*cloudfront.Options)) (*cloudfront.GetMonitoringSubscriptionOutput, error) {
 	return (*cloudfront.Client)(c).GetMonitoringSubscription(ctx, in, opts...)
+}
+
+func (c *cloudfrontSDKReader) ListAnycastIpLists(ctx context.Context, in *cloudfront.ListAnycastIpListsInput, opts ...func(*cloudfront.Options)) (*cloudfront.ListAnycastIpListsOutput, error) {
+	return (*cloudfront.Client)(c).ListAnycastIpLists(ctx, in, opts...)
 }
 
 func (c *cloudfrontSDKReader) ListCachePolicies(ctx context.Context, in *cloudfront.ListCachePoliciesInput, opts ...func(*cloudfront.Options)) (*cloudfront.ListCachePoliciesOutput, error) {
@@ -381,6 +397,10 @@ func (c *cloudfrontSDKReader) ListCachePolicies(ctx context.Context, in *cloudfr
 
 func (c *cloudfrontSDKReader) ListCloudFrontOriginAccessIdentities(ctx context.Context, in *cloudfront.ListCloudFrontOriginAccessIdentitiesInput, opts ...func(*cloudfront.Options)) (*cloudfront.ListCloudFrontOriginAccessIdentitiesOutput, error) {
 	return (*cloudfront.Client)(c).ListCloudFrontOriginAccessIdentities(ctx, in, opts...)
+}
+
+func (c *cloudfrontSDKReader) ListConnectionGroups(ctx context.Context, in *cloudfront.ListConnectionGroupsInput, opts ...func(*cloudfront.Options)) (*cloudfront.ListConnectionGroupsOutput, error) {
+	return (*cloudfront.Client)(c).ListConnectionGroups(ctx, in, opts...)
 }
 
 func (c *cloudfrontSDKReader) ListContinuousDeploymentPolicies(ctx context.Context, in *cloudfront.ListContinuousDeploymentPoliciesInput, opts ...func(*cloudfront.Options)) (*cloudfront.ListContinuousDeploymentPoliciesOutput, error) {
