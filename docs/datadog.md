@@ -45,6 +45,12 @@ export DATADOG_APP_KEY=Datadog APP key. More information on this at https://docs
 
 You can also specify only certain kinds of resources to import as well, i.e. `--resources=dashboard`.
 
+Terraformer verifies the authenticated organization with `GET /api/v2/current_user`
+before writing output or saving a plan, even when provider validation is disabled.
+Both keys are required. Rotating keys within the same organization is safe.
+Use a separate output directory for each API site and organization. Back up
+older output and regenerate plans without verified ownership in a fresh directory.
+
 ### Migrating older imports to Datadog v4
 
 Regenerate saved plans. Replace `integration_aws`, `integration_aws_lambda_arn` and `integration_aws_log_collection` with `integration_aws_account`. The account owns its log sources, Lambda forwarders and tag filters together. Filter by the **Datadog AWS account configuration ID**, not the AWS account number or the old `account_id:role_name` pair:

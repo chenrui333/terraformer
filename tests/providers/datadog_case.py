@@ -6,7 +6,9 @@ def datadog_case(key, service, ids, discovery, reads, get, *, validate=None, fil
     app = 'a' * 40
     endpoint = 'https://api.datadoghq.eu'
 
-    def route(method, host, path, query, headers, body):
+    current = '/api/v2/current_user'
+
+    def route(method, host, path, query, headers, body, *, org='abc123'):
         if host != 'api.datadoghq.eu':
             return None
         if headers.get('DD-API-KEY') != api:
@@ -15,6 +17,9 @@ def datadog_case(key, service, ids, discovery, reads, get, *, validate=None, fil
             return 200, {'valid': True}
         if headers.get('DD-APPLICATION-KEY') != app:
             return 403, {'errors': ['invalid application key']}
+        if method == 'GET' and path == current and not query:
+            return 200, {'data': {'type': 'users', 'id': 'fixture-user',
+                                  'relationships': {'org': {'data': {'id': org, 'type': 'orgs'}}}}}
         if method == 'POST' and validate and not query:
             return validate(path, body)
         if method != 'GET':
@@ -26,7 +31,8 @@ def datadog_case(key, service, ids, discovery, reads, get, *, validate=None, fil
                 env={'DATADOG_API_KEY': api, 'DATADOG_APP_KEY': app, 'DATADOG_HOST': endpoint,
                      'DD_API_KEY': api, 'DD_APP_KEY': app, 'DD_HOST': endpoint},
                 sensitive=[api, app], expected={f'datadog_{service}': ids},
-                route=route, discovery=discovery, reads=reads)
+                route=route, discovery=[*discovery, current], reads=reads,
+                other_account=lambda: lambda *args: route(*args, org='def456'))
 
 
 def case(key):
