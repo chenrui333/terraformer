@@ -14,7 +14,7 @@ import (
 )
 
 func TestRetiredAWSPlanServices(t *testing.T) {
-	for _, service := range []string{"appmesh", "media_store", "opsworks", "pinpoint", "qldb", "waf", "waf_regional", "wafv2_regional", "pinpointsmsvoicev2"} {
+	for _, service := range []string{"appmesh", "lex", "lexv2models", "media_store", "opsworks", "pinpoint", "qldb", "waf", "waf_regional", "wafv2_regional", "pinpointsmsvoicev2"} {
 		t.Run(service, func(t *testing.T) {
 			for _, plan := range []*ImportPlan{
 				{Provider: "aws", Options: ImportOptions{Resources: []string{"vpc", service}}},
@@ -31,7 +31,7 @@ func TestRetiredAWSPlanServices(t *testing.T) {
 					t.Fatal(err)
 				}
 				_, err = LoadPlanfile(path)
-				if service == "wafv2_regional" || service == "pinpointsmsvoicev2" {
+				if service == "lexv2models" || service == "wafv2_regional" || service == "pinpointsmsvoicev2" {
 					if err != nil {
 						t.Fatal(err)
 					}

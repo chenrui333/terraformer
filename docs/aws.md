@@ -246,7 +246,6 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_comprehend_document_classifier`
     * `aws_comprehend_entity_recognizer`
 *   `connect`
-    * `aws_connect_bot_association`
     * `aws_connect_hours_of_operation`
     * `aws_connect_instance`
     * `aws_connect_instance_storage_config`
@@ -512,11 +511,6 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_lambda_permission`
     * `aws_lambda_provisioned_concurrency_config`
     * `aws_lambda_runtime_management_config`
-*   `lex`
-    * `aws_lex_bot`
-    * `aws_lex_bot_alias`
-    * `aws_lex_intent`
-    * `aws_lex_slot_type`
 *   `lexv2models`
     * `aws_lexv2models_bot`
     * `aws_lexv2models_bot_locale`

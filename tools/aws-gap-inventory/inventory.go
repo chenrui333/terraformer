@@ -27,17 +27,6 @@ var (
 	docsResourceRe           = regexp.MustCompile("^\\s+\\*\\s+`(aws_[^`]+)`")
 	awsResourceRe            = regexp.MustCompile("^aws_[a-z0-9_]+$")
 	resourceServiceOverrides = map[string]map[string][]string{
-		"lex.go": {
-			"aws_lex_bot":                {"lex"},
-			"aws_lex_bot_alias":          {"lex"},
-			"aws_lex_intent":             {"lex"},
-			"aws_lex_slot_type":          {"lex"},
-			"aws_lexv2models_bot":        {"lexv2models"},
-			"aws_lexv2models_bot_locale": {"lexv2models"},
-			"aws_lexv2models_intent":     {"lexv2models"},
-			"aws_lexv2models_slot":       {"lexv2models"},
-			"aws_lexv2models_slot_type":  {"lexv2models"},
-		},
 		"wafv2.go": {
 			"aws_wafv2_web_acl_association": {"wafv2_regional"},
 		},

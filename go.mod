@@ -356,7 +356,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/kms v1.65.1
 	github.com/aws/aws-sdk-go-v2/service/lakeformation v1.62.1
 	github.com/aws/aws-sdk-go-v2/service/lambda v1.122.0
-	github.com/aws/aws-sdk-go-v2/service/lexmodelbuildingservice v1.46.1
 	github.com/aws/aws-sdk-go-v2/service/lexmodelsv2 v1.74.1
 	github.com/aws/aws-sdk-go-v2/service/mediaconvert v1.111.1
 	github.com/aws/aws-sdk-go-v2/service/medialive v1.121.1

@@ -15,7 +15,6 @@ import (
 )
 
 const (
-	connectBotAssociationResourceType            = "aws_connect_bot_association"
 	connectHoursOfOperationResourceType          = "aws_connect_hours_of_operation"
 	connectInstanceResourceType                  = "aws_connect_instance"
 	connectInstanceStorageConfigResourceType     = "aws_connect_instance_storage_config"
@@ -78,9 +77,6 @@ func (g *ConnectGenerator) InitResources() error {
 			}},
 			connectOptionalResourceLoader{name: "lambda function associations", load: func() error {
 				return g.loadLambdaFunctionAssociations(svc, instance.id)
-			}},
-			connectOptionalResourceLoader{name: "bot associations", load: func() error {
-				return g.loadBotAssociations(svc, instance.id)
 			}},
 			connectOptionalResourceLoader{name: "hours of operation", load: func() error {
 				return g.loadHoursOfOperations(svc, instance.id)
@@ -172,25 +168,6 @@ func (g *ConnectGenerator) loadLambdaFunctionAssociations(svc *connectSDKReader,
 		}
 		for _, functionARN := range page.LambdaFunctions {
 			if resource, ok := newConnectLambdaFunctionAssociationResource(instanceID, functionARN); ok {
-				g.Resources = append(g.Resources, resource)
-			}
-		}
-	}
-	return nil
-}
-
-func (g *ConnectGenerator) loadBotAssociations(svc *connectSDKReader, instanceID string) error {
-	p := connect.NewListBotsPaginator(svc, &connect.ListBotsInput{
-		InstanceId: &instanceID,
-		LexVersion: connecttypes.LexVersionV1,
-	})
-	for p.HasMorePages() {
-		page, err := p.NextPage(context.TODO())
-		if err != nil {
-			return err
-		}
-		for _, bot := range page.LexBots {
-			if resource, ok := newConnectBotAssociationResource(instanceID, bot); ok {
 				g.Resources = append(g.Resources, resource)
 			}
 		}
@@ -478,28 +455,6 @@ func newConnectLambdaFunctionAssociationResource(instanceID, functionARN string)
 	), true
 }
 
-func newConnectBotAssociationResource(instanceID string, bot connecttypes.LexBotConfig) (terraformutils.Resource, bool) {
-	if instanceID == "" || bot.LexBot == nil {
-		return terraformutils.Resource{}, false
-	}
-	botName := StringValue(bot.LexBot.Name)
-	lexRegion := StringValue(bot.LexBot.LexRegion)
-	if botName == "" || lexRegion == "" {
-		return terraformutils.Resource{}, false
-	}
-	return terraformutils.NewResource(
-		connectBotAssociationImportID(instanceID, botName, lexRegion),
-		connectResourceName("bot_association", instanceID, lexRegion, botName),
-		connectBotAssociationResourceType,
-		"aws",
-		map[string]string{
-			"instance_id": instanceID,
-		},
-		connectAllowEmptyValues,
-		map[string]interface{}{},
-	), true
-}
-
 func newConnectHoursOfOperationResource(instanceID string, hours connecttypes.HoursOfOperationSummary) (terraformutils.Resource, bool) {
 	resourceID := StringValue(hours.Id)
 	if instanceID == "" || resourceID == "" {
@@ -702,10 +657,6 @@ func connectInstanceStorageConfigImportID(instanceID, associationID, resourceTyp
 
 func connectLambdaFunctionAssociationImportID(instanceID, functionARN string) string {
 	return strings.Join([]string{instanceID, functionARN}, connectLambdaFunctionAssociationIDSeparator)
-}
-
-func connectBotAssociationImportID(instanceID, botName, lexRegion string) string {
-	return strings.Join([]string{instanceID, botName, lexRegion}, connectResourceIDSeparator)
 }
 
 func connectTwoPartImportID(instanceID, resourceID string) string {

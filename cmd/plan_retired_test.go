@@ -76,6 +76,7 @@ func TestStorageContainerPlanMigration(t *testing.T) {
 
 func TestRetiredSelectorAliases(t *testing.T) {
 	for _, tc := range []struct{ provider, selector, retained string }{
+		{"aws", "lex", "aws_lexv2models_bot"},
 		{"google-beta", "regionInstanceGroups", "regionInstanceGroupManagers"},
 		{"okta", "okta_inline_hook", "okta_event_hook"},
 		{"vault", "generic_secret", "ad_secret_backend_role"},

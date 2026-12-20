@@ -20,7 +20,6 @@ func TestConnectImportIDs(t *testing.T) {
 		{name: "instance", got: connectInstanceImportID("instance-123"), want: "instance-123"},
 		{name: "storage config", got: connectInstanceStorageConfigImportID("instance-123", "assoc-456", "CALL_RECORDINGS"), want: "instance-123:assoc-456:CALL_RECORDINGS"},
 		{name: "lambda association", got: connectLambdaFunctionAssociationImportID("instance-123", "arn:aws:lambda:us-east-1:123456789012:function:handler"), want: "instance-123,arn:aws:lambda:us-east-1:123456789012:function:handler"},
-		{name: "bot association", got: connectBotAssociationImportID("instance-123", "support", "us-east-1"), want: "instance-123:support:us-east-1"},
 		{name: "two part", got: connectTwoPartImportID("instance-123", "queue-456"), want: "instance-123:queue-456"},
 		{name: "phone number", got: connectPhoneNumberImportID("phone-123"), want: "phone-123"},
 	}
@@ -155,16 +154,6 @@ func TestNewConnectRelationshipResources(t *testing.T) {
 				"instance_id":  instanceID,
 			},
 		},
-		{
-			name:     "bot association",
-			resource: mustConnectResource(newConnectBotAssociationResource(instanceID, connecttypes.LexBotConfig{LexBot: &connecttypes.LexBot{Name: aws.String("support"), LexRegion: aws.String("us-east-1")}})),
-			ok:       true,
-			wantType: connectBotAssociationResourceType,
-			wantID:   "instance-123:support:us-east-1",
-			wantAttrs: map[string]string{
-				"instance_id": instanceID,
-			},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -176,9 +165,6 @@ func TestNewConnectRelationshipResources(t *testing.T) {
 	}
 	if _, ok := newConnectLambdaFunctionAssociationResource(instanceID, ""); ok {
 		t.Fatal("lambda association with empty function ARN should be skipped")
-	}
-	if _, ok := newConnectBotAssociationResource(instanceID, connecttypes.LexBotConfig{}); ok {
-		t.Fatal("bot association with empty Lex bot should be skipped")
 	}
 }
 

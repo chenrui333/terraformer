@@ -61,6 +61,8 @@ func TestSavedPlanRejectsRetiredInventoryUnderEditedService(t *testing.T) {
 		{"aws", "pinpointsmsvoicev2", "aws_pinpoint_app"},
 		{"aws", "s3", "aws_media_store_container"},
 		{"aws", "s3", "aws_appmesh_mesh"},
+		{"aws", "lexv2models", "aws_lex_bot"},
+		{"aws", "connect", "aws_connect_bot_association"},
 		{"aws", "s3", "aws_opsworks_stack"},
 		{"aws", "s3", "aws_qldb_ledger"},
 		{"octopusdeploy", "projects", "octopusdeploy_certificate"},
