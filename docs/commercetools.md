@@ -20,6 +20,16 @@ export CTP_BASE_URL=base_url # default: https://api.sphere.io
 export CTP_TOKEN_URL=token_url # default: https://auth.sphere.io
 ```
 
+The pinned Terraform provider reads different variable names from Terraformer
+for the API endpoint, OAuth host and scopes. Set both sets in the same shell
+for discovery, refresh and subsequent plans:
+
+```bash
+export CTP_API_URL="${CTP_BASE_URL:-https://api.sphere.io}"
+export CTP_AUTH_URL="${CTP_TOKEN_URL:-https://auth.sphere.io}"
+export CTP_SCOPES="$CTP_CLIENT_SCOPE"
+```
+
 Run terraformer
 
 ```bash

@@ -27,6 +27,11 @@ import, and LDAP mappers use `realm/federation_uuid/mapper_uuid`. Refresh uses
 the mapper UUID and parent attributes. Review built-in authentication flows
 before applying; they are not freely editable like custom flows.
 
+For a single role, use `--targets=myrealm --filter='Name=id;Value=ROLE_UUID'`.
+Terraform imports roles as `realm/role_uuid`; Terraformer filters by the role
+UUID. When a realm, client or composite member is outside the selected role
+inventory, the role keeps that object's ID instead of a Terraform reference.
+
 Resource types emitted by `realms` with `keycloak/keycloak` 5.11.0:
 
 - `realms`

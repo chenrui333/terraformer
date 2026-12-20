@@ -63,7 +63,7 @@ def serve(case):
             if self.command != 'HEAD':
                 self.wfile.write(data)
 
-        do_GET = do_HEAD = do_POST = do_LIST = do_PUT = respond
+        do_GET = do_HEAD = do_POST = do_LIST = do_PUT = do_OPTIONS = respond
 
     with ThreadingHTTPServer(('127.0.0.1', 443), Handler) as server:
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

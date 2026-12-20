@@ -510,7 +510,11 @@ func (g *RealmGenerator) PostConvertHook() error {
 		if _, exist := r.Item["composite_roles"]; exist && r.InstanceInfo.Type == "keycloak_role" {
 			renamedCompositeRoles := make([]string, len(r.Item["composite_roles"].([]interface{})))
 			for k, v := range r.Item["composite_roles"].([]interface{}) {
-				renamedCompositeRoles[k] = mapRoleIDs[r.Item["realm_id"].(string)+"_"+v.(string)]
+				id := v.(string)
+				if ref, ok := mapRoleIDs[r.Item["realm_id"].(string)+"_"+id]; ok {
+					id = ref
+				}
+				renamedCompositeRoles[k] = id
 			}
 			sort.Strings(renamedCompositeRoles)
 			g.Resources[i].Item["composite_roles"] = renamedCompositeRoles
@@ -619,7 +623,9 @@ func (g *RealmGenerator) PostConvertHook() error {
 			r.InstanceInfo.Type == "keycloak_openid_client_default_scopes" ||
 			r.InstanceInfo.Type == "keycloak_openid_client_optional_scopes" ||
 			r.InstanceInfo.Type == "keycloak_role") {
-			g.Resources[i].Item["client_id"] = mapClientIDs[r.Item["realm_id"].(string)+"_"+r.Item["client_id"].(string)]
+			if ref, ok := mapClientIDs[r.Item["realm_id"].(string)+"_"+r.Item["client_id"].(string)]; ok {
+				g.Resources[i].Item["client_id"] = ref
+			}
 		}
 
 		// Map included_client_audience to keycloak_openid_client.foo.client_id Terraform variables for open id audience mapper resources
@@ -638,8 +644,10 @@ func (g *RealmGenerator) PostConvertHook() error {
 		}
 
 		// Map realm_id attributes to keycloak_realm.foo.id Terraform variables for all the resources (almost all resources have this attribute)
-		if _, exist := r.Item["realm_id"]; exist {
-			g.Resources[i].Item["realm_id"] = mapRealmIDs[r.Item["realm_id"].(string)]
+		if realmID, ok := r.Item["realm_id"].(string); ok {
+			if ref, found := mapRealmIDs[realmID]; found {
+				g.Resources[i].Item["realm_id"] = ref
+			}
 		}
 	}
 	return nil
