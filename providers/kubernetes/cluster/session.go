@@ -35,6 +35,10 @@ type Session struct {
 // process environment. Preserve merged kubeconfigs and exec authentication;
 // explicitly pin the resolved server and context for the child process.
 func Resolve(path string, overrides clientcmd.ConfigOverrides) (*Session, error) {
+	return resolve(path, overrides, rest.InClusterConfig)
+}
+
+func resolve(path string, overrides clientcmd.ConfigOverrides, loadInCluster func() (*rest.Config, error)) (*Session, error) {
 	rules := &clientcmd.ClientConfigLoadingRules{}
 	single, multiple := os.Getenv("KUBE_CONFIG_PATH"), os.Getenv("KUBE_CONFIG_PATHS")
 	if single != "" && multiple != "" {
@@ -121,7 +125,13 @@ func Resolve(path string, overrides clientcmd.ConfigOverrides) (*Session, error)
 	var cfg *rest.Config
 	inCluster := len(paths) == 0 && server.Server == ""
 	if inCluster {
-		cfg, err = rest.InClusterConfig()
+		cfg, err = loadInCluster()
+		if err == nil && auth.Token != "" {
+			// Match client-go's deferred in-cluster loader. Leaving the
+			// mounted token file set would let rotation replace the override.
+			cfg.BearerToken = auth.Token
+			cfg.BearerTokenFile = ""
+		}
 	} else {
 		cfg, err = clientcmd.NewNonInteractiveClientConfig(*raw, overrides.CurrentContext, &overrides, rules).ClientConfig()
 	}
