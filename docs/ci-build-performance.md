@@ -35,8 +35,9 @@ dependency validation. It should stay small and only report shard results.
 The Linux core, build, and provider/cmd jobs use the native Go module and
 build caches from a successful `provider dependency preflight (full)` push on
 `main`. The key includes OS, architecture, the installed Go version, `go.mod`
-and `go.sum`. Only that full job saves this key; short jobs and scanners
-cannot seed it with a partial graph. Readers can reuse the last matching
+and `go.sum`. Only that full job opts into saving `native-preflight-` keys.
+The setup action defaults to restore-only, including for provider qualification
+on main pushes. Readers can reuse the last matching
 toolchain's cache after dependency changes. Go still resolves modules and
 validates build inputs. Neither a hit nor a miss changes the commands or
 `-count=1` test policy. The pure-Go matrix stays separate.
@@ -382,6 +383,26 @@ Focused provider-only validation should still run lightweight shared checks and
 must explain in the job summary why focused or full mode was selected.
 
 ## Release Performance Notes
+
+On [v0.14.0](https://github.com/chenrui333/terraformer/actions/runs/50544940150),
+Provider Preflight ran for 1,097 seconds, followed by six parallel producer
+jobs (slowest: Linux amd64, 998 seconds), snapshot verification (162 seconds)
+and draft assembly (313 seconds). Two avoidable costs stood out:
+
+- [Provider qualification](https://github.com/chenrui333/terraformer/actions/runs/50531929783/job/155920238629)
+  saved a 259,095,785-byte partial graph before the [full preflight](https://github.com/chenrui333/terraformer/actions/runs/50531950018/job/155928957962)
+  could populate the same immutable key. Despite exact hits on that archive,
+  the non-fixture build took 575 seconds in the [snapshot](https://github.com/chenrui333/terraformer/actions/runs/50540373474/job/155946628822)
+  and 566 seconds in the [tag preflight](https://github.com/chenrui333/terraformer/actions/runs/50544940150/job/155960928866).
+  The new key starts cold until the first successful full main push preflight.
+  Compare cache bytes and build phase timings, not just hit rates.
+- Removing unused toolchains took 835 runner-seconds across ten jobs, versus
+  921 and 946 across nine jobs in [two](https://github.com/chenrui333/terraformer/actions/runs/50540373474)
+  [snapshots](https://github.com/chenrui333/terraformer/actions/runs/50531987807).
+  Release jobs now skip removal with at least 40 GiB free on the workspace
+  filesystem. This leaves room for a cold build or staging a second copy of
+  the 10.83 GB unpacked matrix if hardlinks fail. These totals overlap across
+  jobs and are not wall-clock savings.
 
 In [v0.13.20 run 49003717328](https://github.com/chenrui333/terraformer/actions/runs/49003717328),
 the four separate all-in-one build steps took 943–1,157 seconds each (4,090

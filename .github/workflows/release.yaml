@@ -52,11 +52,17 @@ jobs:
       run: |
         echo "::error::Native smoke tests require main and an empty release_tag. For tag recovery, disable native_smoke."
         exit 1
-    - name: Free runner disk space
+    # Allow room for a cold build or two copies of the unpacked matrix
+    # when staging cannot hardlink. Keep cleanup for smaller runner images.
+    - &prepare-release-disk
+      name: Check runner disk space
       if: runner.os == 'Linux'
       run: |
-        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
-        df -h
+        available_kib=$(df -Pk . | awk 'NR == 2 {print $4}')
+        if (( available_kib < 40 * 1024 * 1024 )); then
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+        fi
+        df -h .
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
@@ -87,11 +93,7 @@ jobs:
     timeout-minutes: 60
 
     steps:
-    - name: Free runner disk space
-      if: runner.os == 'Linux'
-      run: |
-        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
-        df -h
+    - *prepare-release-disk
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
@@ -178,11 +180,7 @@ jobs:
           goarch: arm64
 
     steps:
-    - name: Free runner disk space
-      if: runner.os == 'Linux'
-      run: |
-        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
-        df -h
+    - *prepare-release-disk
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
@@ -268,11 +266,7 @@ jobs:
     timeout-minutes: 240
 
     steps:
-    - name: Free runner disk space
-      if: runner.os == 'Linux'
-      run: |
-        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
-        df -h
+    - *prepare-release-disk
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
@@ -417,11 +411,7 @@ jobs:
       contents: write
 
     steps:
-    - name: Free runner disk space
-      if: runner.os == 'Linux'
-      run: |
-        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
-        df -h
+    - *prepare-release-disk
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0

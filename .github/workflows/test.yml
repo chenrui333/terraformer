@@ -192,6 +192,8 @@ jobs:
         persist-credentials: false
     - name: Install Go
       uses: ./.github/actions/setup-preflight-go
+      with:
+        save-cache: 'true'
     - name: Run provider dependency preflight
       env:
         MODE: full
