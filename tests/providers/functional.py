@@ -129,7 +129,8 @@ def qualify(key, case, root, server):
         for resource in json.loads(state.read_text())['resources']:
             if resource['mode'] == 'managed':
                 for instance in resource['instances']:
-                    ids[resource['type']].append(instance['attributes']['id'])
+                    attrs = instance['attributes']
+                    ids[resource['type']].append(case['identity'](resource['type'], attrs) if 'identity' in case else attrs['id'])
     observed = {typ: sorted(values) for typ, values in ids.items()}
     if not observed or observed != case['expected']:
         raise RuntimeError(f'wrong identities: {observed}')

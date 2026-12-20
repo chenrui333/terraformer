@@ -1065,6 +1065,14 @@ func (c *ecsSDKReader) DescribeClusters(ctx context.Context, in *ecs.DescribeClu
 	return (*ecs.Client)(c).DescribeClusters(ctx, in, opts...)
 }
 
+func (c *ecsSDKReader) DescribeDaemon(ctx context.Context, in *ecs.DescribeDaemonInput, opts ...func(*ecs.Options)) (*ecs.DescribeDaemonOutput, error) {
+	return (*ecs.Client)(c).DescribeDaemon(ctx, in, opts...)
+}
+
+func (c *ecsSDKReader) DescribeDaemonRevisions(ctx context.Context, in *ecs.DescribeDaemonRevisionsInput, opts ...func(*ecs.Options)) (*ecs.DescribeDaemonRevisionsOutput, error) {
+	return (*ecs.Client)(c).DescribeDaemonRevisions(ctx, in, opts...)
+}
+
 func (c *ecsSDKReader) DescribeServices(ctx context.Context, in *ecs.DescribeServicesInput, opts ...func(*ecs.Options)) (*ecs.DescribeServicesOutput, error) {
 	return (*ecs.Client)(c).DescribeServices(ctx, in, opts...)
 }
@@ -1075,6 +1083,10 @@ func (c *ecsSDKReader) DescribeTaskSets(ctx context.Context, in *ecs.DescribeTas
 
 func (c *ecsSDKReader) ListClusters(ctx context.Context, in *ecs.ListClustersInput, opts ...func(*ecs.Options)) (*ecs.ListClustersOutput, error) {
 	return (*ecs.Client)(c).ListClusters(ctx, in, opts...)
+}
+
+func (c *ecsSDKReader) ListDaemons(ctx context.Context, in *ecs.ListDaemonsInput, opts ...func(*ecs.Options)) (*ecs.ListDaemonsOutput, error) {
+	return (*ecs.Client)(c).ListDaemons(ctx, in, opts...)
 }
 
 func (c *ecsSDKReader) ListServices(ctx context.Context, in *ecs.ListServicesInput, opts ...func(*ecs.Options)) (*ecs.ListServicesOutput, error) {
