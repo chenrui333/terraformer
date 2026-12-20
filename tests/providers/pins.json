@@ -225,7 +225,11 @@
   "kafka": {
     "source": "Mongey/kafka",
     "version": "0.13.2",
-    "protocol": "5.0"
+    "protocol": "5.0",
+    "families": {
+      "kafka_acl": "P",
+      "kafka_topic": "P"
+    }
   },
   "keycloak": {
     "source": "keycloak/keycloak",

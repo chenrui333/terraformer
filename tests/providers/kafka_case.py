@@ -32,8 +32,10 @@ def metadata(deny):
     # One broker, also the controller. No rack, one replica and ISR per partition.
     broker = pack('>i', 1) + string(HOST) + pack('>ih', 443, -1)
     header = pack('>ii', 0, 1) + broker + string('fixture') + pack('>ii', 1, 2)
+
     def partition(index):
         return pack('>hiiiiiii', 0, index, 1, 1, 1, 1, 1, 0)
+
     # Cluster authorization failure is fatal; a topic-only denial can be skipped.
     topic = pack('>h', 31 if deny else 0) + string(TOPIC) + pack('>?i', False, 0 if deny else 2)
     internal = pack('>h', 0) + string('__consumer_offsets') + pack('>?i', True, 1) + partition(0)
