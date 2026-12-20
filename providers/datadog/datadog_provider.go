@@ -9,9 +9,11 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"time"
 	"unicode/utf8"
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
+	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV2"
 
 	"github.com/chenrui333/terraformer/providers/datadog/migration"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -126,6 +128,46 @@ func (p *DatadogProvider) Init(args []string) error {
 	p.datadogClient = datadogClient
 
 	return nil
+}
+
+// VerifiedImportScope binds publication to the discovery site's authenticated
+// organization. ListOrgs may also include children, and user IDs change on rotation.
+func (p *DatadogProvider) VerifiedImportScope(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	unverified := errors.New("datadog: cannot verify the current organization")
+	if p.datadogClient == nil || p.apiKey == "" || p.appKey == "" {
+		return "", unverified
+	}
+
+	// Keep discovery's SDK keys and server overrides, not caller context values.
+	auth, cancel := context.WithTimeout(p.auth, 30*time.Second)
+	defer cancel()
+	stop := context.AfterFunc(ctx, cancel)
+	defer stop()
+	site, err := p.datadogClient.Cfg.ServerURLWithContext(auth, "v2.UsersApi.GetCurrentUser")
+	if err != nil {
+		return "", unverified
+	}
+	current, resp, err := datadogV2.NewUsersApi(p.datadogClient).GetCurrentUser(auth)
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if err != nil || resp == nil || resp.StatusCode != 200 {
+		return "", unverified
+	}
+	user := current.GetData()
+	relationships := user.GetRelationships()
+	org := relationships.GetOrg()
+	data := org.GetData()
+	if user.GetType() != datadogV2.USERSTYPE_USERS || data.GetType() != datadogV2.ORGANIZATIONSTYPE_ORGS {
+		return "", unverified
+	}
+	return terraformutils.ImportScopeDigest(ctx, p.GetName(), site, data.GetId())
 }
 
 func optionalInitArg(args []string, index int) string {
