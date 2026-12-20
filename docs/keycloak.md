@@ -31,6 +31,8 @@ For a single role, use `--targets=myrealm --filter='Name=id;Value=ROLE_UUID'`.
 Terraform imports roles as `realm/role_uuid`; Terraformer filters by the role
 UUID. When a realm, client or composite member is outside the selected role
 inventory, the role keeps that object's ID instead of a Terraform reference.
+When refresh returns both `realm_id` and `realm_internal_id`, generated HCL
+uses `realm_id` only. The provider accepts only one selector at a time.
 
 Resource types emitted by `realms` with `keycloak/keycloak` 5.11.0:
 

@@ -643,6 +643,12 @@ func (g *RealmGenerator) PostConvertHook() error {
 			g.Resources[i].Item["execution_id"] = mapAuthenticationExecutionIDs[r.Item["realm_id"].(string)+"_"+r.Item["execution_id"].(string)]
 		}
 
+		// Keycloak refresh can return both selectors, but configuration accepts only one.
+		// Keep the name-based selector and references in HCL, and both IDs in state.
+		if r.Item["realm_id"] != nil || r.Item["realm"] != nil {
+			delete(r.Item, "realm_internal_id")
+		}
+
 		// Map realm_id attributes to keycloak_realm.foo.id Terraform variables for all the resources (almost all resources have this attribute)
 		if realmID, ok := r.Item["realm_id"].(string); ok {
 			if ref, found := mapRealmIDs[realmID]; found {

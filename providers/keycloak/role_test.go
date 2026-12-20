@@ -20,7 +20,7 @@ func TestFilteredClientRoleReferences(t *testing.T) {
 		t.Fatalf("incorrect role identity: %+v", role.InstanceState)
 	}
 	role.Item = map[string]interface{}{
-		"realm_id": "tenant", "client_id": "external-client", "name": "reviewer",
+		"realm_id": "tenant", "realm_internal_id": "tenant-uuid", "client_id": "external-client", "name": "reviewer",
 		"composite_roles": []interface{}{"external-role", "reader-id"},
 	}
 	g.Resources[1].Item = map[string]interface{}{"realm_id": "tenant", "name": "reader"}
@@ -28,7 +28,7 @@ func TestFilteredClientRoleReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"${keycloak_role." + g.Resources[1].ResourceName + ".id}", "external-role"}
-	if role.Item["realm_id"] != "tenant" || role.Item["client_id"] != "external-client" ||
+	if role.Item["realm_id"] != "tenant" || role.Item["realm_internal_id"] != nil || role.Item["client_id"] != "external-client" ||
 		!slices.Equal(role.Item["composite_roles"].([]string), want) {
 		t.Fatalf("expected only the managed member to become a reference: %v", role.Item)
 	}
