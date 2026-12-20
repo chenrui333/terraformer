@@ -74,7 +74,7 @@ func discoveryServer(t *testing.T) (discoveryCalls, objectCalls *atomic.Int32) {
 func useTestCluster(t *testing.T, url string) {
 	t.Helper()
 	for _, variable := range os.Environ() {
-		if key, _, _ := strings.Cut(variable, "="); strings.HasPrefix(key, "KUBECTL_PLUGINS_GLOBAL_FLAG_") {
+		if key, _, _ := strings.Cut(variable, "="); strings.HasPrefix(key, "KUBECTL_PLUGINS_GLOBAL_FLAG_") || strings.HasPrefix(key, "KUBE_") {
 			t.Setenv(key, "")
 		}
 	}
@@ -95,6 +95,72 @@ current-context: test
 		t.Fatal(err)
 	}
 	t.Setenv("KUBECONFIG", path)
+}
+
+func TestVerifiedClusterSession(t *testing.T) {
+	var replaced atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/namespaces/kube-system" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"kube-system","uid":"cluster-%t"}}`, replaced.Load())
+	}))
+	defer server.Close()
+	useTestCluster(t, server.URL)
+	t.Setenv("KUBE_CTX", "test")
+	t.Setenv("KUBECTL_PLUGINS_GLOBAL_FLAG_CONTEXT", "other")
+	p := &KubernetesProvider{}
+	var previous string
+	for _, token := range []string{"canary-one", "canary-two"} {
+		t.Setenv("KUBE_TOKEN", token)
+		if err := p.Init(nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.VerifiedImportScope(t.Context()); err == nil {
+			t.Fatal("accepted an unverified or stale session")
+		}
+		if err := p.PrepareImport(t.Context(), nil); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(p.ImportEnvironment(), "KUBE_HOST="+server.URL) || !slices.Contains(p.ImportEnvironment(), "KUBE_CTX=test") {
+			t.Fatal("plugin targeting did not follow discovery")
+		}
+		key, err := p.VerifiedImportScope(t.Context())
+		if err != nil || len(key) != 64 || (previous != "" && previous != key) {
+			t.Fatalf("scope changed on credential rotation: %v", err)
+		}
+		previous = key
+	}
+	replaced.Store(true)
+	if _, err := p.VerifiedImportScope(t.Context()); err == nil || !strings.Contains(err.Error(), "identity changed") {
+		t.Fatalf("did not reject cluster replacement: %v", err)
+	}
+}
+
+func TestClusterVerificationFailsClosed(t *testing.T) {
+	for _, response := range []string{
+		`{"metadata":{"name":"kube-system"}}`,
+		`{"metadata":{"name":"other","uid":"other"}}`,
+		`{"metadata":{"name":"kube-system","uid":"old","deletionTimestamp":"2026-01-01T00:00:00Z"}}`,
+		"denied",
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if response == "denied" {
+				http.Error(w, "private-canary", http.StatusForbidden)
+				return
+			}
+			fmt.Fprint(w, response)
+		}))
+		useTestCluster(t, server.URL)
+		p := &KubernetesProvider{}
+		err := p.PrepareImport(t.Context(), nil)
+		server.Close()
+		if err == nil || strings.Contains(err.Error(), "private-canary") || p.session != nil {
+			t.Fatal("published unverifiable cluster or returned API error body")
+		}
+	}
 }
 
 func TestDiscoverySession(t *testing.T) {

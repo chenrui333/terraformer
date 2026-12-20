@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
 	"github.com/chenrui333/terraformer/terraformutils"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -28,16 +29,18 @@ type KubernetesService struct { //nolint
 }
 
 type clusterClients struct {
+	session   *cluster.Session
 	typed     kubernetes.Interface
 	dynamic   dynamic.Interface
 	preferred func() ([]*metav1.APIResourceList, error)
 }
 
 func newClusterClients() (*clusterClients, error) {
-	config, _, err := initClientAndConfig()
+	session, err := resolveCluster()
 	if err != nil {
 		return nil, err
 	}
+	config := session.Config
 	httpClient, err := rest.HTTPClientFor(config)
 	if err != nil {
 		return nil, err
@@ -51,6 +54,7 @@ func newClusterClients() (*clusterClients, error) {
 		return nil, err
 	}
 	return &clusterClients{
+		session: session,
 		typed:   typed,
 		dynamic: dynamicClient,
 		preferred: sync.OnceValues(func() ([]*metav1.APIResourceList, error) {

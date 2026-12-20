@@ -287,7 +287,11 @@ func initOptionsAndWrapper(provider terraformutils.ProviderGenerator, options Im
 			return nil, options, err
 		}
 	}
-	providerWrapper, err := providerwrapper.NewProviderWrapper(provider.GetName(), provider.GetConfig(), options.Verbose, map[string]int{"retryCount": options.RetryCount, "retrySleepMs": options.RetrySleepMs})
+	var env []string
+	if scoped, ok := provider.(interface{ ImportEnvironment() []string }); ok {
+		env = scoped.ImportEnvironment()
+	}
+	providerWrapper, err := providerwrapper.NewProviderWrapperWithEnv(provider.GetName(), provider.GetConfig(), options.Verbose, env, map[string]int{"retryCount": options.RetryCount, "retrySleepMs": options.RetrySleepMs})
 	if err != nil {
 		return nil, options, err
 	}

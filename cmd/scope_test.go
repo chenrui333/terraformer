@@ -292,15 +292,19 @@ func (p verifiedTestProvider) VerifiedImportScope(context.Context) (string, erro
 	return p.scope, nil
 }
 
-func TestUnboundAWSReplay(t *testing.T) {
-	_, plan, _ := replayFixture(t)
-	plan.Provider, plan.Args = "aws", []string{"us-west-2", ""}
-	plan.ImportedResource["svc"][0].Provider = "aws"
-	for _, value := range []string{"", strings.Repeat("x", 64), "short"} {
-		plan.VerifiedScope = value
-		if err := plan.checkScope(); err == nil || !strings.Contains(err.Error(), "fresh destination") {
-			t.Fatalf("accepted unbound inventory: %v", err)
-		}
+func TestUnboundReplay(t *testing.T) {
+	for _, name := range []string{"aws", "kubernetes", "helm"} {
+		t.Run(name, func(t *testing.T) {
+			_, plan, _ := replayFixture(t)
+			plan.Provider = name
+			plan.ImportedResource["svc"][0].Provider = name
+			for _, value := range []string{"", strings.Repeat("x", 64), "short"} {
+				plan.VerifiedScope = value
+				if err := ExportPlanFile(plan, t.TempDir(), "plan.json"); err == nil || !strings.Contains(err.Error(), "fresh destination") {
+					t.Fatalf("accepted unbound inventory: %v", err)
+				}
+			}
+		})
 	}
 }
 

@@ -63,11 +63,11 @@ func (d *helmReleaseDiscovery) read(namespace, name string) ([]*helmrelease.Rele
 		return nil, fmt.Errorf("unknown Helm driver %q", driver)
 	}
 	if d.client == nil {
-		cfg, err := d.restClientGetter.ToRESTConfig()
+		session, err := resolveCluster()
 		if err != nil {
 			return nil, err
 		}
-		client, err := core.NewForConfig(cfg)
+		client, err := core.NewForConfig(session.Config)
 		if err != nil {
 			return nil, err
 		}

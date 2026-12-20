@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -23,6 +24,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -53,18 +55,26 @@ func TestKubernetesAndHelmImport(t *testing.T) {
 	api := newFixtureAPI(t)
 	defer api.Close()
 	config := filepath.Join(root, "kubeconfig")
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: api.Certificate().Raw})
+	api.forbidden = append(api.forbidden, base64.StdEncoding.EncodeToString(ca), api.URL, config)
 	writeFile(t, config, fmt.Sprintf(`apiVersion: v1
 kind: Config
 clusters:
 - name: local
   cluster:
     server: %s
+    certificate-authority-data: %s
+users:
+- name: reader
+  user:
+    token: omit-this-auth-token
 contexts:
 - name: local
   context:
     cluster: local
+    user: reader
 current-context: local
-`, api.URL))
+`, api.URL, base64.StdEncoding.EncodeToString(ca)))
 	rc := filepath.Join(root, "cli.rc")
 	writeFile(t, rc, fmt.Sprintf("provider_installation {\n  filesystem_mirror { path = %q }\n}\n", mirror))
 	for name, variable := range map[string]string{"terraformer": "TFM_BINARY", "terraform": "TF_BINARY", "tofu": "TOFU_BINARY"} {
@@ -77,7 +87,7 @@ current-context: local
 		}
 	}
 	t.Setenv("PATH", root)
-	run := func(t *testing.T, dir, binary string, args ...string) {
+	runCommand := func(t *testing.T, dir, binary, failure string, args ...string) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		defer cancel()
@@ -93,13 +103,29 @@ current-context: local
 			t.Fatalf("unknown CLI %q", binary)
 		}
 		cmd.Dir = dir
-		cmd.Env = []string{"HOME=" + root, "KUBECONFIG=" + config, "KUBE_CONFIG_PATH=" + config,
-			"CHECKPOINT_DISABLE=1", "TF_CLI_CONFIG_FILE=" + rc, "GOMAXPROCS=2"}
+		cmd.Env = []string{"HOME=" + root, "CHECKPOINT_DISABLE=1", "TF_CLI_CONFIG_FILE=" + rc, "GOMAXPROCS=2"}
+		switch {
+		case binary != "terraformer":
+			cmd.Env = append(cmd.Env, "KUBE_CONFIG_PATH="+config)
+		case len(args) >= 2 && args[1] == "plan":
+			cmd.Env = append(cmd.Env, "KUBECONFIG="+filepath.Join(root, "missing"))
+		default:
+			// Terraformer must supply the provider's KUBE_CONFIG_PATH itself.
+			cmd.Env = append(cmd.Env, "KUBECONFIG="+config)
+		}
 		out, err := cmd.CombinedOutput()
 		api.checkSafe(t, binary, out)
-		if err != nil {
+		if failure != "" {
+			if err == nil || !bytes.Contains(out, []byte(failure)) {
+				t.Fatalf("%s %v: expected %q, got %v\n%s", binary, args, failure, err, out)
+			}
+		} else if err != nil {
 			t.Fatalf("%s %v: %v\n%s", binary, args, err, out)
 		}
+	}
+	run := func(t *testing.T, dir, binary string, args ...string) {
+		t.Helper()
+		runCommand(t, dir, binary, "", args...)
 	}
 	for _, tc := range api.cases {
 		t.Run(tc.service, func(t *testing.T) {
@@ -112,10 +138,42 @@ current-context: local
 			}
 			api.seen.Clear()
 			run(t, root, "terraformer", args...)
-			api.require(t, tc.list, tc.read)
+			api.require(t, identityPath, tc.list, tc.read)
 			api.readSafe(t, filepath.Join(root, report))
 			dir := filepath.Join(root, "generated", tc.provider, tc.service)
 			api.checkInventory(t, dir, tc)
+			if tc.service == "namespaces" || tc.service == "release" {
+				t.Run("cluster-isolation", func(t *testing.T) {
+					planArgs := []string{"plan", tc.provider, "--resources=" + tc.service, "--connect=false", "--path-output=replay"}
+					run(t, root, "terraformer", planArgs...)
+					planPath := filepath.Join(root, "replay", tc.provider, "terraformer", "plan.json")
+					original := api.readSafe(t, planPath)
+					var saved struct {
+						VerifiedScope string
+						Args          []string
+					}
+					if err := json.Unmarshal(original, &saved); err != nil || len(saved.VerifiedScope) != 64 || len(saved.Args) != 0 {
+						t.Fatalf("missing credential-free scope: %v", err)
+					}
+					api.replaced.Store(true)
+					defer api.replaced.Store(false)
+					state := filepath.Join(dir, "terraform.tfstate")
+					before := api.readSafe(t, state)
+					runCommand(t, root, "terraformer", "different import scope", args...)
+					runCommand(t, root, "terraformer", "different import scope", planArgs...)
+					if !bytes.Equal(before, api.readSafe(t, state)) || !bytes.Equal(original, api.readSafe(t, planPath)) {
+						t.Fatal("another cluster replaced the original state or plan")
+					}
+					api.seen.Clear()
+					run(t, root, "terraformer", "import", "plan", planPath)
+					api.seen.Range(func(_, _ any) bool {
+						t.Error("offline replay contacted the API")
+						return false
+					})
+					api.checkInventory(t, filepath.Join(root, "replay", tc.provider, tc.service), tc)
+					runCommand(t, root, "terraformer", "different import scope", "import", tc.provider, "--resources="+tc.service, "--connect=false", "--path-output=replay")
+				})
+			}
 			for _, engine := range []string{"terraform", "tofu"} {
 				t.Run(engine, func(t *testing.T) {
 					work := t.TempDir()
@@ -160,6 +218,7 @@ type fixtureAPI struct {
 	*httptest.Server
 	cases     []importCase
 	seen      sync.Map
+	replaced  atomic.Bool
 	forbidden []string
 }
 
@@ -234,6 +293,7 @@ func (api *fixtureAPI) checkInventory(t *testing.T, dir string, tc importCase) {
 }
 
 const secretPath = "/api/v1/secrets"
+const identityPath = "/api/v1/namespaces/kube-system"
 
 func newFixtureAPI(t *testing.T) *fixtureAPI {
 	t.Helper()
@@ -338,12 +398,19 @@ func newFixtureAPI(t *testing.T) *fixtureAPI {
 	responses[helmRead] = helmList
 	api.cases = append(api.cases, importCase{"helm", "release", "helm_release", "demo", secretPath, helmRead, []string{"samplechart"}})
 
-	api.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	api.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data, ok := responses[r.URL.Path]
+		if r.URL.Path == identityPath {
+			uid := "omit-this-cluster-uid"
+			if api.replaced.Load() {
+				uid = "omit-this-replacement-uid"
+			}
+			data, ok = fmt.Sprintf(`{"kind":"Namespace","apiVersion":"v1","metadata":{"name":"kube-system","uid":%q}}`, uid), true
+		}
 		if r.URL.Path == secretPath && r.URL.Query().Get("labelSelector") == "owner=helm" {
 			data = helmList
 		}
-		if !ok || r.Method != http.MethodGet || strings.TrimSpace(r.Header.Get("Authorization")) != "" {
+		if !ok || r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer omit-this-auth-token" {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
 			return

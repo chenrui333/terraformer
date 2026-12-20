@@ -49,6 +49,11 @@ type ProviderWrapper struct {
 }
 
 func NewProviderWrapper(providerName string, providerConfig cty.Value, verbose bool, options ...map[string]int) (*ProviderWrapper, error) {
+	return NewProviderWrapperWithEnv(providerName, providerConfig, verbose, nil, options...)
+}
+
+// NewProviderWrapperWithEnv starts a plugin with child-only KEY=value overrides.
+func NewProviderWrapperWithEnv(providerName string, providerConfig cty.Value, verbose bool, env []string, options ...map[string]int) (*ProviderWrapper, error) {
 	p := &ProviderWrapper{retryCount: 5, retrySleepMs: 300}
 	p.providerName = providerName
 	p.config = providerConfig
@@ -65,7 +70,7 @@ func NewProviderWrapper(providerName string, providerConfig cty.Value, verbose b
 		}
 	}
 
-	if err := p.initProvider(); err != nil {
+	if err := p.initProvider(env...); err != nil {
 		p.Kill()
 		return nil, err
 	}

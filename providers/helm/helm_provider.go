@@ -3,37 +3,83 @@
 package helm
 
 import (
+	"context"
 	"fmt"
 	"os"
-	"path/filepath"
-	"strings"
 
+	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
 	"github.com/chenrui333/terraformer/terraformutils"
-	"github.com/zclconf/go-cty/cty"
+	"helm.sh/helm/v4/pkg/cli"
+	core "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/tools/clientcmd"
 )
 
 type Provider struct {
 	terraformutils.Provider
-}
-
-var helmDefaultKubeConfigPath = func() string {
-	return clientcmd.NewDefaultClientConfigLoadingRules().GetDefaultFilename()
-}
-
-var helmKubeEnvPairs = []struct {
-	providerEnv  string
-	discoveryEnv string
-}{
-	{providerEnv: "KUBE_CTX", discoveryEnv: "HELM_KUBECONTEXT"},
-	{providerEnv: "KUBE_HOST", discoveryEnv: "HELM_KUBEAPISERVER"},
-	{providerEnv: "KUBE_INSECURE", discoveryEnv: "HELM_KUBEINSECURE_SKIP_TLS_VERIFY"},
-	{providerEnv: "KUBE_TLS_SERVER_NAME", discoveryEnv: "HELM_KUBETLS_SERVER_NAME"},
-	{providerEnv: "KUBE_TOKEN", discoveryEnv: "HELM_KUBETOKEN"},
+	session   *cluster.Session
+	discovery releaseDiscovery
 }
 
 func (p *Provider) Init(_ []string) error {
+	*p = Provider{}
 	return nil
+}
+
+func resolveCluster() (*cluster.Session, error) {
+	settings := cli.New()
+	var overrides clientcmd.ConfigOverrides
+	overrides.CurrentContext = settings.KubeContext
+	overrides.ClusterInfo.Server = settings.KubeAPIServer
+	overrides.ClusterInfo.CertificateAuthority = settings.KubeCaFile
+	overrides.ClusterInfo.TLSServerName = settings.KubeTLSServerName
+	overrides.ClusterInfo.InsecureSkipTLSVerify = settings.KubeInsecureSkipTLSVerify
+	overrides.AuthInfo.Token = settings.KubeToken
+	overrides.AuthInfo.Impersonate = settings.KubeAsUser
+	overrides.AuthInfo.ImpersonateGroups = settings.KubeAsGroups
+	session, err := cluster.Resolve("", overrides)
+	if err != nil {
+		return nil, err
+	}
+	session.Config.Burst = settings.BurstLimit
+	session.Config.QPS = settings.QPS
+	return session, nil
+}
+
+func storageDriver() string {
+	switch driver := os.Getenv("HELM_DRIVER"); driver {
+	case "", "secret", "secrets":
+		return "secrets"
+	case "configmap", "configmaps":
+		return "configmaps"
+	default:
+		return driver
+	}
+}
+
+func (p *Provider) PrepareImport(ctx context.Context, _ []string) error {
+	p.session, p.discovery = nil, nil
+	session, err := resolveCluster()
+	if err != nil {
+		return err
+	}
+	client, err := core.NewForConfig(session.Config)
+	if err != nil {
+		return fmt.Errorf("cannot initialize Helm Kubernetes client")
+	}
+	if err := session.Verify(ctx, client, p.GetName(), storageDriver()); err != nil {
+		return err
+	}
+	p.session = session
+	p.discovery = &helmReleaseDiscovery{client: client}
+	return nil
+}
+
+func (p *Provider) ImportEnvironment() []string {
+	return p.session.Env
+}
+
+func (p *Provider) VerifiedImportScope(ctx context.Context) (string, error) {
+	return p.session.Recheck(ctx, p.GetName(), storageDriver())
 }
 
 func (p *Provider) GetName() string {
@@ -48,15 +94,6 @@ func (Provider) GetResourceConnections() map[string]map[string][]string {
 	return map[string]map[string][]string{}
 }
 
-func (p *Provider) GetConfig() cty.Value {
-	configureHelmProviderKubeEnv()
-	return cty.EmptyObjectVal
-}
-
-func (p *Provider) GetBasicConfig() cty.Value {
-	return p.GetConfig()
-}
-
 func (p *Provider) InitService(serviceName string, verbose bool) error {
 	if !terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
 		return fmt.Errorf("helm: %s not supported service", serviceName)
@@ -66,7 +103,7 @@ func (p *Provider) InitService(serviceName string, verbose bool) error {
 
 func (p *Provider) GetSupportedService() map[string]terraformutils.ServiceGenerator {
 	return map[string]terraformutils.ServiceGenerator{
-		"release": &ReleaseGenerator{},
+		"release": &ReleaseGenerator{discovery: p.discovery},
 	}
 }
 
@@ -77,75 +114,4 @@ func (p *Provider) ValidateImport(resources []string) error {
 		}
 	}
 	return nil
-}
-
-func configureHelmProviderKubeEnv() {
-	configureHelmProviderKubeConfigPathEnv()
-	for _, pair := range helmKubeEnvPairs {
-		mirrorHelmKubeEnvPair(pair.providerEnv, pair.discoveryEnv)
-	}
-}
-
-func configureHelmProviderKubeConfigPathEnv() {
-	providerPaths := helmProviderKubeConfigPaths()
-	if len(providerPaths) > 0 {
-		_ = os.Setenv("KUBECONFIG", strings.Join(providerPaths, string(os.PathListSeparator)))
-		return
-	}
-
-	if kubeconfig := os.Getenv("KUBECONFIG"); kubeconfig != "" {
-		paths := splitNonEmptyPathList(kubeconfig)
-		switch len(paths) {
-		case 0:
-			return
-		case 1:
-			_ = os.Setenv("KUBE_CONFIG_PATH", paths[0])
-		default:
-			_ = os.Setenv("KUBE_CONFIG_PATHS", strings.Join(paths, string(os.PathListSeparator)))
-		}
-		return
-	}
-
-	defaultPath := helmDefaultKubeConfigPath()
-	if defaultPath == "" {
-		return
-	}
-	if _, err := os.Stat(defaultPath); err == nil {
-		_ = os.Setenv("KUBE_CONFIG_PATH", defaultPath)
-		if os.Getenv("KUBECONFIG") == "" {
-			_ = os.Setenv("KUBECONFIG", defaultPath)
-		}
-	}
-}
-
-func helmProviderKubeConfigPaths() []string {
-	if value := os.Getenv("KUBE_CONFIG_PATHS"); value != "" {
-		return splitNonEmptyPathList(value)
-	}
-	if value := os.Getenv("KUBE_CONFIG_PATH"); value != "" {
-		return []string{value}
-	}
-	return nil
-}
-
-func mirrorHelmKubeEnvPair(providerEnv, discoveryEnv string) {
-	providerValue := os.Getenv(providerEnv)
-	discoveryValue := os.Getenv(discoveryEnv)
-	switch {
-	case providerValue != "":
-		_ = os.Setenv(discoveryEnv, providerValue)
-	case providerValue == "" && discoveryValue != "":
-		_ = os.Setenv(providerEnv, discoveryValue)
-	}
-}
-
-func splitNonEmptyPathList(value string) []string {
-	parts := filepath.SplitList(value)
-	paths := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if part != "" {
-			paths = append(paths, part)
-		}
-	}
-	return paths
 }

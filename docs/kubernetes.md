@@ -7,6 +7,21 @@ Example:
  terraformer import kubernetes --resources=deployments --filter='Name=id;Value=default/web:default/api'
 ```
 
+`import` and `plan` require `get` on the `kube-system` Namespace. Terraformer
+checks its UID before inventory and again before writing. Output ownership
+includes the API server and UID, so rebuilding a cluster at the same address
+cannot overwrite the previous inventory. Back up older output and regenerate
+unverified plans in a fresh destination. `import plan` uses the saved scope
+offline; it does not check which cluster Terraform will use later.
+
+Set `KUBE_CONFIG_PATH` (one file) or `KUBE_CONFIG_PATHS` (a path list) and
+`KUBE_CTX` to select a cluster for both discovery and refresh. These override
+kubectl plugin settings, then `KUBECONFIG` and the usual `~/.kube/config`.
+Terraformer does not write cluster credentials or kubeconfig into provider
+configuration. Set the same trusted provider environment before running
+Terraform or OpenTofu. Protect plans and state: resource contents, including
+Kubernetes Secrets, can themselves be sensitive.
+
 Terraformer discovers Kubernetes API resources from the active cluster and imports resources that are available through either the typed Kubernetes client or an explicit dynamic-client import path, and the installed Terraform Kubernetes provider schema.
 Each import discovers the cluster's preferred APIs and the installed provider's resource types once. All selected services use the same cluster configuration for that import and follow Kubernetes pagination when listing objects.
 If discovery fails, `list` and `--resources='*'` report the error instead of returning an empty list. If only some API groups are unavailable, Terraformer logs them and continues with the groups it could discover.
