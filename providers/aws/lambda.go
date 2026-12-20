@@ -78,27 +78,28 @@ func (g *LambdaGenerator) discoverLambda(svc *lambdaSDKReader) error {
 }
 
 func (g *LambdaGenerator) loadLambda(svc *lambdaSDKReader) error {
-	if g.wantsLambda("lambda_function", "lambda_permission", "lambda_function_event_invoke_config",
-		"lambda_alias", "lambda_function_url", "lambda_provisioned_concurrency_config",
-		"lambda_function_recursion_config", "lambda_runtime_management_config") {
+	type functionChild struct {
+		name string
+		load func(*lambdaSDKReader, []lambdaFunctionReference) error
+	}
+	children := []functionChild{
+		{"lambda_alias", g.addAliases},
+		{"lambda_function_url", g.addFunctionURLs},
+		{"lambda_provisioned_concurrency_config", g.addProvisionedConcurrencyConfigs},
+		{"lambda_function_recursion_config", g.addFunctionRecursionConfigs},
+		{"lambda_runtime_management_config", g.addRuntimeManagementConfigs},
+	}
+	children = slices.DeleteFunc(children, func(child functionChild) bool {
+		return !g.wantsLambda(child.name)
+	})
+	if len(children) != 0 || g.wantsLambda("lambda_function", "lambda_permission", "lambda_function_event_invoke_config") {
 		functions, err := g.addFunctions(svc)
 		if err != nil {
 			return err
 		}
-		for _, child := range []struct {
-			name string
-			load func(*lambdaSDKReader, []lambdaFunctionReference) error
-		}{
-			{"lambda_alias", g.addAliases},
-			{"lambda_function_url", g.addFunctionURLs},
-			{"lambda_provisioned_concurrency_config", g.addProvisionedConcurrencyConfigs},
-			{"lambda_function_recursion_config", g.addFunctionRecursionConfigs},
-			{"lambda_runtime_management_config", g.addRuntimeManagementConfigs},
-		} {
-			if g.wantsLambda(child.name) {
-				if err := child.load(svc, functions); err != nil {
-					return fmt.Errorf("discovering %s: %w", child.name, err)
-				}
+		for _, child := range children {
+			if err := child.load(svc, functions); err != nil {
+				return fmt.Errorf("discovering %s: %w", child.name, err)
 			}
 		}
 	}
@@ -201,7 +202,7 @@ func (g *LambdaGenerator) addFunctionPermissions(svc *lambdaSDKReader, arn, name
 			continue
 		}
 		g.Resources = append(g.Resources, terraformutils.NewResource(
-			statement.Sid, lambdaResourceNameWithLengths(name, statement.Sid), "aws_lambda_permission", "aws",
+			statement.Sid, statement.Sid, "aws_lambda_permission", "aws",
 			map[string]string{"statement_id": statement.Sid, "function_name": arn}, lambdaAllowEmptyValues, nil,
 		))
 	}
@@ -263,7 +264,7 @@ func (g *LambdaGenerator) addAliases(svc *lambdaSDKReader, functions []lambdaFun
 				}
 				g.Resources = append(g.Resources, terraformutils.NewResource(
 					lambdaAliasImportID(function.name, aliasName),
-					lambdaResourceNameWithLengths(function.name, aliasName),
+					lambdaResourceName(function.name, aliasName),
 					"aws_lambda_alias",
 					"aws",
 					map[string]string{
@@ -664,6 +665,12 @@ func (g *LambdaGenerator) addLayerVersions(svc *lambdaSDKReader) error {
 	emit := g.wantsLambda("lambda_layer_version")
 	permissions := g.wantsLambda("lambda_layer_version_permission")
 	ids := awsTypedIDFilterValues(g.Filter, "lambda_layer_version_permission")
+	names := awsTypedFilterValues(g.Filter, "lambda_layer_version_permission", "layer_name")
+	parents := make(map[string]bool, len(ids))
+	for id := range ids {
+		name, _, _ := strings.Cut(id, ",")
+		parents[name] = true
+	}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
@@ -677,34 +684,44 @@ func (g *LambdaGenerator) addLayerVersions(svc *lambdaSDKReader) error {
 			if name == "" {
 				continue
 			}
-			versions := lambda.NewListLayerVersionsPaginator(svc, &lambda.ListLayerVersionsInput{LayerName: &name})
-			versionMarkers := awsPageTokens{}
-			for versions.HasMorePages() {
-				result, err := versions.NextPage(context.TODO())
-				if err != nil {
-					if lambdaResourceNotFound(err) {
-						break
-					}
+			loadPolicy := permissions && awsIDFilterAllows(names, name) && awsIDFilterAllows(parents, name)
+			if emit || loadPolicy {
+				if err := g.addLayerVersionsForName(svc, name, emit, loadPolicy, ids); err != nil {
 					return err
 				}
-				if err := versionMarkers.check("ListLayerVersions", result.NextMarker, false); err != nil {
+			}
+		}
+	}
+	return nil
+}
+
+func (g *LambdaGenerator) addLayerVersionsForName(svc *lambdaSDKReader, name string, emit, permissions bool, ids map[string]bool) error {
+	p := lambda.NewListLayerVersionsPaginator(svc, &lambda.ListLayerVersionsInput{LayerName: &name})
+	seen := awsPageTokens{}
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			if lambdaResourceNotFound(err) {
+				return nil
+			}
+			return err
+		}
+		if err := seen.check("ListLayerVersions", page.NextMarker, false); err != nil {
+			return err
+		}
+		for _, version := range page.LayerVersions {
+			arn := StringValue(version.LayerVersionArn)
+			if arn == "" || version.Version <= 0 {
+				continue
+			}
+			if emit {
+				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+					arn, arn, "aws_lambda_layer_version", "aws", lambdaAllowEmptyValues,
+				))
+			}
+			if permissions && (len(ids) == 0 || ids[lambdaLayerPermissionID(name, version.Version)]) {
+				if err := g.addLayerPermission(svc, name, version); err != nil {
 					return err
-				}
-				for _, version := range result.LayerVersions {
-					arn := StringValue(version.LayerVersionArn)
-					if arn == "" || version.Version <= 0 {
-						continue
-					}
-					if emit {
-						g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-							arn, arn, "aws_lambda_layer_version", "aws", lambdaAllowEmptyValues,
-						))
-					}
-					if permissions && awsIDFilterAllows(ids, lambdaLayerPermissionID(name, version.Version)) {
-						if err := g.addLayerPermission(svc, name, version); err != nil {
-							return err
-						}
-					}
 				}
 			}
 		}
