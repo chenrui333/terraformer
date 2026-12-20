@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/PaloAltoNetworks/pango"
+	"github.com/PaloAltoNetworks/pango/util"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
@@ -146,32 +148,50 @@ func (g *addressGenerator) matchesName(name string) bool {
 }
 
 func (g *addressGenerator) InitResources() error {
-	client, err := pango.Connect(pango.Client{CheckEnvironment: true, VerifyCertificate: true, Logging: pango.LogQuiet})
-	if err != nil {
+	client := pango.Client{CheckEnvironment: true, VerifyCertificate: true, Logging: pango.LogQuiet}
+	if err := client.Initialize(); err != nil {
 		return err
 	}
-	var addresses getListWithOneArg
-	switch c := client.(type) {
-	case *pango.Firewall:
-		if g.location.kind != "vsys" {
-			return errors.New("panos v2: a firewall requires --vsys")
-		}
-		addresses = c.Objects.Address
-	case *pango.Panorama:
+	var prefix []string
+	model := client.SystemInfo["model"]
+	switch {
+	case model == "":
+		return errors.New("panos v2: missing device model")
+	case model == "Panorama" || strings.HasPrefix(model, "M-"):
 		if g.location.kind != "device_group" {
 			return errors.New("panos v2: Panorama requires --device-group")
 		}
-		addresses = c.Objects.Address
+		prefix = util.DeviceGroupXpathPrefix(g.location.name)
 	default:
-		return errors.New("panos v2: unrecognized device")
+		if g.location.kind != "vsys" {
+			return errors.New("panos v2: a firewall requires --vsys")
+		}
+		prefix = util.VsysXpathPrefix(g.location.name)
 	}
-	// A single XML config GET returns the names at this exact XPath.
-	names, err := addresses.GetList(g.location.name)
-	if err != nil {
+
+	// Pango v0.10.2 GetList slices raw XML delimiters even on a non-XML
+	// denial. Decode the envelope through Client.Get instead so malformed
+	// responses fail discovery and never publish an empty inventory.
+	type entry struct {
+		Name string `xml:"name,attr"`
+	}
+	var response struct {
+		XMLName xml.Name `xml:"response"`
+		Status  string   `xml:"status,attr"`
+		Result  *struct {
+			Entries []entry `xml:"entry"`
+			Wrapped []entry `xml:"address>entry"`
+		} `xml:"result"`
+	}
+	if _, err := client.Get(append(prefix, "address", "entry", "@name"), nil, &response); err != nil {
 		return err
 	}
+	if response.Status != "success" || response.Result == nil {
+		return errors.New("panos v2: invalid address list response")
+	}
 	location := g.location.object()
-	for _, name := range names {
+	for _, item := range append(response.Result.Entries, response.Result.Wrapped...) {
+		name := item.Name
 		if !g.matchesName(name) {
 			continue
 		}

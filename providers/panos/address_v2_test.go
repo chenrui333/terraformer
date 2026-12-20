@@ -40,6 +40,25 @@ func TestPanosV2RequiresExplicitVersionAndLocation(t *testing.T) {
 	}
 }
 
+func TestPanosV2DeniedDiscovery(t *testing.T) {
+	for _, body := range []string{`{"error":"denied"}`, `<response status="error" code="16"/>`, `<response status="success"/>`} {
+		t.Run(body, func(t *testing.T) {
+			usePanosAPIServer(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.FormValue("type") == "op" {
+					fmt.Fprint(w, `<response status="success"><result><system><model>PA-VM</model><sw-version>11.1.0</sw-version></system></result></response>`)
+					return
+				}
+				w.WriteHeader(http.StatusForbidden)
+				fmt.Fprint(w, body)
+			})))
+			g := addressGenerator{location: addressLocation{kind: "vsys", name: "vsys1"}}
+			if err := g.InitResources(); err == nil {
+				t.Error("denial treated as successful empty discovery")
+			}
+		})
+	}
+}
+
 func TestPanosV2AddressDiscovery(t *testing.T) {
 	const devices = "/config/devices/entry[@name='localhost.localdomain']/"
 	labels := map[string]bool{}
