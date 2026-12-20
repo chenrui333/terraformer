@@ -25,8 +25,11 @@
   do not reuse v1 state or saved plans.
 * [AWS](docs/aws.md) now discovers Lambda layer permissions, ECS daemons,
   CloudFront Anycast IP lists and connection groups. Check permissions and
-  compare inventories before adopting new resources. Incomplete RDS child
-  or EKS access discovery now fails rather than publishing partial results.
+  compare inventories before adopting new resources. Repeated cursors and
+  later-page errors now stop discovery of RDS proxy children, cluster
+  parameter groups, custom endpoints and EKS access entries and policies.
+  Unsupported optional APIs can still be skipped on
+  the first page.
 
 ## 0.14.0 — 2026-12-19
 
