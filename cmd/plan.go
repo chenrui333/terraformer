@@ -167,7 +167,7 @@ func decodePlan(input io.Reader) (*ImportPlan, error) {
 func (plan *ImportPlan) checkCompatibility() error {
 	// Older plans need recovery guidance before the generic version check.
 	switch plan.Provider {
-	case "metal", "alicloud":
+	case "metal", "alicloud", "gmailfilter":
 		return fmt.Errorf("the %q provider was removed; use the exact Terraformer build that created this plan (version %q)", plan.Provider, plan.Version)
 	}
 	if err := plan.checkSelectors(); err != nil {

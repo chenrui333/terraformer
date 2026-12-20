@@ -20,6 +20,8 @@ func TestImportPlanRemovedProviders(t *testing.T) {
 	}{
 		{"metal", "0.13.17", "removed"},
 		{"alicloud", "0.13.17", "removed"},
+		{"gmailfilter", "0.14.0", "removed"},
+		{"gmailfilter", terraformerVersion.Version, "removed"},
 		{"metal", terraformerVersion.Version, "removed"},
 		{"alicloud", terraformerVersion.Version, "removed"},
 		{"unknown", terraformerVersion.Version, "unsupported provider"},

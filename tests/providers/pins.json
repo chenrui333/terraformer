@@ -137,11 +137,6 @@
     },
     "lifecycle": "No CI variables or runner token export."
   },
-  "gmailfilter": {
-    "source": "yamamoto-febc/gmailfilter",
-    "version": "1.1.0",
-    "protocol": "5.0"
-  },
   "google": {
     "source": "hashicorp/google",
     "version": "8.12.0",
