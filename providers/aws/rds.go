@@ -4,13 +4,14 @@ package aws
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
+	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -20,17 +21,20 @@ type RDSGenerator struct {
 	AWSService
 }
 
-type rdsOptionalResourceLoader struct {
-	name string
-	load func() error
-}
-
-func (g *RDSGenerator) loadOptionalResources(loaders []rdsOptionalResourceLoader) {
-	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			log.Printf("Skipping RDS %s: %v", loader.name, err)
+// An optional API can be unavailable in a region. Once it has returned
+// a page, even an unavailable response means the inventory is incomplete.
+func rdsOptionalPageError(err error, first bool) error {
+	var apiErr smithy.APIError
+	if first && errors.As(err, &apiErr) {
+		switch apiErr.ErrorCode() {
+		case "InvalidAction", "UnknownOperationException", "UnsupportedOperation", "UnsupportedOperationException":
+			return nil
+		}
+		if apiErr.ErrorMessage() == "Unavailable Operation" {
+			return nil
 		}
 	}
+	return err
 }
 
 func rdsStatusImportable(status string) bool {
@@ -61,9 +65,13 @@ func (g *RDSGenerator) loadDBClusters(svc *rdsSDKReader) error {
 
 func (g *RDSGenerator) loadDBClusterParameterGroups(svc *rdsSDKReader) error {
 	p := rds.NewDescribeDBClusterParameterGroupsPaginator(svc, &rds.DescribeDBClusterParameterGroupsInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return rdsOptionalPageError(err, len(seen) == 0)
+		}
+		if err := seen.check("DescribeDBClusterParameterGroups", page.Marker, false); err != nil {
 			return err
 		}
 		for _, parameterGroup := range page.DBClusterParameterGroups {
@@ -89,9 +97,13 @@ func (g *RDSGenerator) loadDBClusterParameterGroups(svc *rdsSDKReader) error {
 
 func (g *RDSGenerator) loadDBClusterEndpoints(svc *rdsSDKReader) error {
 	p := rds.NewDescribeDBClusterEndpointsPaginator(svc, &rds.DescribeDBClusterEndpointsInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return rdsOptionalPageError(err, len(seen) == 0)
+		}
+		if err := seen.check("DescribeDBClusterEndpoints", page.Marker, false); err != nil {
 			return err
 		}
 		for _, endpoint := range page.DBClusterEndpoints {
@@ -158,10 +170,10 @@ func (g *RDSGenerator) loadDBProxies(svc *rdsSDKReader) error {
 				RDSAllowEmptyValues,
 			))
 			if err := g.loadDBProxyTargetGroups(svc, resourceName); err != nil {
-				log.Printf("Skipping RDS DB proxy target groups for %s: %v", resourceName, err)
+				return fmt.Errorf("describe DB proxy target groups: %w", err)
 			}
 			if err := g.loadDBProxyEndpoints(svc, resourceName); err != nil {
-				log.Printf("Skipping RDS DB proxy endpoints for %s: %v", resourceName, err)
+				return fmt.Errorf("describe DB proxy endpoints: %w", err)
 			}
 		}
 	}
@@ -172,9 +184,13 @@ func (g *RDSGenerator) loadDBProxyTargetGroups(svc *rdsSDKReader, proxyName stri
 	p := rds.NewDescribeDBProxyTargetGroupsPaginator(svc, &rds.DescribeDBProxyTargetGroupsInput{
 		DBProxyName: aws.String(proxyName),
 	})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return rdsOptionalPageError(err, len(seen) == 0)
+		}
+		if err := seen.check("DescribeDBProxyTargetGroups", page.Marker, false); err != nil {
 			return err
 		}
 		for _, targetGroup := range page.TargetGroups {
@@ -196,7 +212,7 @@ func (g *RDSGenerator) loadDBProxyTargetGroups(svc *rdsSDKReader, proxyName stri
 				))
 			}
 			if err := g.loadDBProxyTargets(svc, proxyName, targetGroupName); err != nil {
-				log.Printf("Skipping RDS DB proxy targets for %s/%s: %v", proxyName, targetGroupName, err)
+				return fmt.Errorf("describe DB proxy targets: %w", err)
 			}
 		}
 	}
@@ -208,9 +224,13 @@ func (g *RDSGenerator) loadDBProxyTargets(svc *rdsSDKReader, proxyName, targetGr
 		DBProxyName:     aws.String(proxyName),
 		TargetGroupName: aws.String(targetGroupName),
 	})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return rdsOptionalPageError(err, len(seen) == 0)
+		}
+		if err := seen.check("DescribeDBProxyTargets", page.Marker, false); err != nil {
 			return err
 		}
 		for _, target := range page.Targets {
@@ -246,9 +266,13 @@ func (g *RDSGenerator) loadDBProxyEndpoints(svc *rdsSDKReader, proxyName string)
 	p := rds.NewDescribeDBProxyEndpointsPaginator(svc, &rds.DescribeDBProxyEndpointsInput{
 		DBProxyName: aws.String(proxyName),
 	})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return rdsOptionalPageError(err, len(seen) == 0)
+		}
+		if err := seen.check("DescribeDBProxyEndpoints", page.Marker, false); err != nil {
 			return err
 		}
 		for _, endpoint := range page.DBProxyEndpoints {
@@ -567,12 +591,10 @@ func (g *RDSGenerator) InitResources() error {
 		return err
 	}
 
-	g.loadOptionalResources([]rdsOptionalResourceLoader{
-		{name: "cluster parameter groups", load: func() error { return g.loadDBClusterParameterGroups(svc) }},
-		{name: "custom cluster endpoints", load: func() error { return g.loadDBClusterEndpoints(svc) }},
-	})
-
-	return nil
+	if err := g.loadDBClusterParameterGroups(svc); err != nil {
+		return fmt.Errorf("describe DB cluster parameter groups: %w", err)
+	}
+	return g.loadDBClusterEndpoints(svc)
 }
 
 func rdsDBProxyEndpointImportID(proxyName, endpointName string) string {
