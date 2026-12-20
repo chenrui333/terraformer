@@ -393,7 +393,16 @@
     "source": "PaloAltoNetworks/panos",
     "version": "1.11.1",
     "protocol": "5.0",
-    "lifecycle": "2.x needs location-aware importer and state conversion."
+    "lifecycle": "Default v1; --panos-v2 requires fresh, location-aware address imports.",
+    "opt_in": {
+      "version": "2.0.15",
+      "protocol": "6.0",
+      "fixture": "panos_v2",
+      "types": ["panos_address"]
+    },
+    "families": {
+      "panos_address": "P"
+    }
   },
   "rabbitmq": {
     "source": "cyrilgdn/rabbitmq",

@@ -1,0 +1,65 @@
+//go:build !tfm_select || tfm_panos
+
+// SPDX-License-Identifier: Apache-2.0
+
+package cmd
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/chenrui333/terraformer/providers/panos"
+	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/version"
+)
+
+func TestPanosExplicitV2Command(t *testing.T) {
+	for _, test := range []struct {
+		args []string
+		plan bool
+		want string
+	}{
+		{[]string{"--device-group=branch"}, false, "requires --panos-v2"},
+		{[]string{"--panos-v2"}, false, "select one"},
+		{[]string{"--panos-v2", "--vsys=one,two"}, false, "select one"},
+		{[]string{"--panos-v2", "--vsys=one", "--device-group=shared"}, false, "either"},
+		{[]string{"--panos-v2", "--device-group=../branch"}, false, "invalid import target"},
+		{[]string{"--panos-v2", "--vsys=one"}, true, "fresh import"},
+	} {
+		cmd := newCmdPanosImporter(ImportOptions{Plan: test.plan})
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		cmd.SetArgs(append([]string{"--resources=addresses"}, test.args...))
+		if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%v: want %q before discovery, got %v", test.args, test.want, err)
+		}
+	}
+}
+
+func TestPanosPlanRejectsV2Replay(t *testing.T) {
+	plan := ImportPlan{
+		Version: version.Version, Provider: "panos", Args: []string{"vsys1"},
+		Options: ImportOptions{Resources: []string{"firewall_objects"}, PathPattern: "{output}/{service}", PathOutput: t.TempDir(), Output: "hcl"},
+		ImportedResource: map[string][]terraformutils.Resource{
+			"firewall_objects": {terraformutils.NewSimpleResource("vsys1:Web", "Web", "panos_address_object", "panos", nil)},
+		},
+	}
+	if err := plan.checkCompatibility(); err != nil {
+		t.Fatalf("v1 plan rejected: %v", err)
+	}
+	if err := ImportFromPlan(&panos.PanosProvider{V2: true}, &plan); err == nil || !strings.Contains(err.Error(), "fresh import") {
+		t.Fatalf("expected v2 adapter to reject even v1 inventories: %v", err)
+	}
+	for _, change := range []func(*ImportPlan){
+		func(p *ImportPlan) { p.Args = []string{"vsys", "vsys1"} },
+		func(p *ImportPlan) { p.Args = []string{"v2:target"} },
+		func(p *ImportPlan) { p.Options.Resources = []string{"addresses"} },
+		func(p *ImportPlan) { p.Options.Filter = []string{"Type=panos_address;Name=name;Value=Web"} },
+		func(p *ImportPlan) { p.ImportedResource["firewall_objects"][0].InstanceInfo.Type = "panos_address" },
+	} {
+		edited := plan
+		change(&edited)
+		if _, err := LoadPlanfile(writeReplayPlan(t, edited)); err == nil || !strings.Contains(err.Error(), "fresh import") {
+			t.Fatalf("v2 replay was not rejected with recovery guidance: %v", err)
+		}
+	}
+}

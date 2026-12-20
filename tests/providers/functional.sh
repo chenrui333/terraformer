@@ -53,7 +53,7 @@ for plugin in "${!plugins[@]}"; do
 done
 go build -mod=readonly -tags="$tags" -ldflags='-s -w' -o "$work/terraformer" .
 for name in "${!plugins[@]}"; do
-  python3 - "$name" "$work/mirror" <<'PY'
+  python3 - "$name" "$work/mirror" "${cases[@]}" <<'PY'
 import json
 import shutil
 import sys
@@ -61,7 +61,10 @@ from pathlib import Path
 sys.path.insert(0, 'tests/providers')
 from qualify import exported_schema, PINS
 pin = json.loads(PINS.read_text())[sys.argv[1]]
-exported_schema(shutil.which('terraform'), pin['source'], pin['version'], Path(sys.argv[2]))
+version = pin['version']
+if pin.get('opt_in', {}).get('fixture') in sys.argv[3:]:
+    version = pin['opt_in']['version']
+exported_schema(shutil.which('terraform'), pin['source'], version, Path(sys.argv[2]))
 PY
 done
 # OpenTofu's mirror walk requires a real registry directory, not a symlink.

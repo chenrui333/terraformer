@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"errors"
 	"log"
 	"strings"
 
@@ -19,11 +20,39 @@ func init() {
 
 func newCmdPanosImporter(options ImportOptions) *cobra.Command {
 	vsys := []string{}
+	var deviceGroup string
+	catalog := &panos_terraforming.PanosProvider{}
 	cmd := &cobra.Command{
 		Use:   "panos",
 		Short: "Import current state to Terraform configuration from a PAN-OS",
 		Long:  "Import current state to Terraform configuration from a PAN-OS",
 		RunE: func(_ *cobra.Command, _ []string) error {
+			if catalog.V2 {
+				if options.Plan {
+					return errors.New("panos v2: use a fresh import, not a saved plan")
+				}
+				kind, targets := "vsys", vsys
+				if deviceGroup != "" {
+					if len(vsys) != 0 {
+						return errors.New("panos v2: select either --vsys or --device-group")
+					}
+					kind, targets = "device_group", []string{deviceGroup}
+				}
+				if len(targets) != 1 {
+					return errors.New("panos v2: select one --vsys or --device-group (including shared)")
+				}
+				paths, err := scopePaths(options, "panos", targets, func(v string) string {
+					return strings.ReplaceAll(options.PathPattern, "{provider}", "{provider}/v2/"+kind+"/"+v)
+				})
+				if err != nil {
+					return err
+				}
+				options.PathPattern = paths[0]
+				return Import(catalog, options, []string{kind, targets[0]})
+			}
+			if deviceGroup != "" {
+				return errors.New("panos: --device-group requires --panos-v2")
+			}
 			var client interface{}
 			var err error
 			if len(vsys) == 0 {
@@ -59,7 +88,9 @@ func newCmdPanosImporter(options ImportOptions) *cobra.Command {
 		},
 	}
 
-	cmd.AddCommand(listCmd(newPanosProvider()))
+	cmd.AddCommand(listCmd(catalog))
+	cmd.PersistentFlags().BoolVar(&catalog.V2, "panos-v2", false, "Fresh v2 address import only (requires PaloAltoNetworks/panos 2.0.15)")
+	cmd.PersistentFlags().StringVar(&deviceGroup, "device-group", "", "Panorama device group or shared (v2 only)")
 	baseProviderFlags(cmd.PersistentFlags(), &options, "firewall_device_config,firewall_networking,firewall_objects,firewall_policy", "")
 	cmd.PersistentFlags().StringSliceVarP(&vsys, "vsys", "", []string{}, "")
 

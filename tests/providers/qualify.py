@@ -104,11 +104,15 @@ def main():
         pin, versions = pins[name], inventory[name]
         source = pin['source']
         releases = catalog(source)
-        if not versions or set(versions.values()) != {pin['version'], pin.get('legacy', pin)['version']}:
+        protocols = {pin['version']: pin['protocol']}
+        for key in ('legacy', 'opt_in'):
+            if key in pin:
+                protocols[pin[key]['version']] = pin[key].get('protocol', pin['protocol'])
+        if not versions or set(versions.values()) != set(protocols):
             raise ValueError(f'{name}: regenerate the inventory after changing pins')
         for version in sorted(set(versions.values())):
-            if pin['protocol'] not in releases.get(version, []):
-                raise ValueError(f'{source} {version}: missing pinned protocol {pin["protocol"]}')
+            if protocols[version] not in releases.get(version, []):
+                raise ValueError(f'{source} {version}: missing pinned protocol {protocols[version]}')
             types = {kind for kind, v in versions.items() if version == v}
             primary = version == pin['version']
             print(source, version, len(types), 'managed types', flush=True)
