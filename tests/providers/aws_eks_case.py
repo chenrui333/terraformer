@@ -9,6 +9,10 @@ def case(key):
     addons = f"{cluster}/addons"
     arn = f"arn:aws:eks:{REGION}:{ACCOUNT}"
     versions = {"coredns": "v1.12.4-eksbuild.1", "vpc-cni": "v1.20.4-eksbuild.1"}
+    principal = f"arn:aws:iam::{ACCOUNT}:role/fixture-readers"
+    entry = f"{cluster}/access-entries/{principal}"
+    policy = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSViewPolicy"
+    associations = f"{entry}/access-policies"
     responses = {
         "/clusters": {"clusters": [name]},
         cluster: {"cluster": {
@@ -30,7 +34,15 @@ def case(key):
         f"{cluster}/fargate-profiles": {"fargateProfileNames": []},
         f"{cluster}/identity-provider-configs": {"identityProviderConfigs": []},
         f"{cluster}/pod-identity-associations": {"associations": []},
-        f"{cluster}/access-entries": {"accessEntries": []},
+        f"{cluster}/access-entries": {"accessEntries": [principal]},
+        entry: {"accessEntry": {
+            "principalArn": principal, "clusterName": name, "type": "STANDARD",
+            "username": "fixture-readers", "kubernetesGroups": ["readers"], "tags": {},
+            "accessEntryArn": f"{arn}:access-entry/{name}/role/{ACCOUNT}/fixture-readers/fixture",
+        }},
+        associations: {"associatedAccessPolicies": [
+            {"policyArn": policy, "accessScope": {"type": "namespace", "namespaces": ["apps"]}},
+        ]},
         addons: {"addons": ["coredns"], "nextToken": "addons-2"},
     }
     for index, (addon, version) in enumerate(versions.items()):
@@ -51,6 +63,9 @@ def case(key):
 
     return api_case(
         key, "eks", "eks", handle,
-        expected={"aws_eks_cluster": [name], "aws_eks_addon": [f"{name}:{addon}" for addon in versions]},
-        discovery=["/clusters", addons], reads=[cluster, *(f"{addons}/{addon}" for addon in versions)],
+        expected={"aws_eks_cluster": [name], "aws_eks_addon": [f"{name}:{addon}" for addon in versions],
+                  "aws_eks_access_entry": [f"{name}:{principal}"],
+                  "aws_eks_access_policy_association": [f"{name}#{principal}#{policy}"]},
+        discovery=["/clusters", addons, f"{cluster}/access-entries"],
+        reads=[cluster, entry, associations, *(f"{addons}/{addon}" for addon in versions)],
     )
