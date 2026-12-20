@@ -59,7 +59,6 @@ Documentation is available at [chenrui333.github.io/terraformer](https://chenrui
         * [Commercetools](/docs/commercetools.md)
         * [Mikrotik](/docs/mikrotik.md)
         * [Xen Orchestra](/docs/xen.md)
-        * [GmailFilter](/docs/gmailfilter.md)
         * [Grafana](/docs/grafana.md)
         * [Vault](/docs/vault.md)
     * Identity
@@ -213,7 +212,6 @@ same trusted environment as for discovery:
   `OPSGENIE_API_URL` before discovery. Replay honors the host saved by discovery.
 - Datadog: set `DATADOG_API_KEY` and `DATADOG_APP_KEY`. For a non-default site,
   set `DATADOG_HOST` before replay; the saved `--api-url` is ignored.
-- Gmail: set `GOOGLE_CREDENTIALS` and, for impersonation, `IMPERSONATED_USER_EMAIL`.
   Replay does not use the saved `--email` address.
 - For other inline credentials, use `GITLAB_TOKEN`, `MACKEREL_API_KEY`,
   `NEW_RELIC_API_KEY`, `OCTOPUS_CLI_API_KEY`, `PAGERDUTY_TOKEN` or `VAULT_TOKEN`.
@@ -358,7 +356,6 @@ Links to download Terraform provider plugins:
     * Mikrotik provider >= 0.2.2 - [here](https://github.com/ddelnano/terraform-provider-mikrotik)
     * [Octopus Deploy 1.22.2](docs/octopus.md)
     * [Xen Orchestra 0.42.0](docs/xen.md) — [provider registry](https://registry.terraform.io/providers/vatesfr/xenorchestra/0.42.0/docs)
-    * GmailFilter provider >= 1.0.1 - [here](https://github.com/yamamoto-febc/terraform-provider-gmailfilter)
     * Vault provider - [here](https://github.com/hashicorp/terraform-provider-vault)
     * Auth0 provider - [Auth0 Terraform provider](https://github.com/auth0/terraform-provider-auth0)
     * AzureAD provider - [here](https://github.com/hashicorp/terraform-provider-azuread)

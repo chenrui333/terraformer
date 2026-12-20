@@ -138,13 +138,6 @@ provider/gitlab:
           - "docs/gitlab.md"
           - "cmd/provider_cmd_gitlab.go"
 
-provider/gmailfilter:
-  - changed-files:
-      - any-glob-to-any-file:
-          - "providers/gmailfilter/**"
-          - "docs/gmailfilter.md"
-          - "cmd/provider_cmd_gmailfilter.go"
-
 provider/grafana:
   - changed-files:
       - any-glob-to-any-file:

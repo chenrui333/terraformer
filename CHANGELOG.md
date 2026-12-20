@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes for v0.15.0
+
+* Remove `gmailfilter` and its standalone binaries. Use the Gmail API for
+  mailbox labels and filters. Keep the original Terraformer binary for
+  offline recovery of earlier plans; back up existing state before migrating.
+
 ## 0.14.0 — 2026-12-19
 
 `0.14.0` is a breaking upgrade from v0.13.20.

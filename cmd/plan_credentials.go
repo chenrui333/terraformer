@@ -37,7 +37,7 @@ func savedPlanArgs(provider string, args []string, discovery bool) ([]string, er
 		}
 	case "gitlab":
 		count, secret, endpoints = 3, 1, []int{2}
-	case "gmailfilter", "heroku":
+	case "heroku":
 		count, secret = 2, 0
 	case "kafka":
 		return savedKafkaArgs(args, discovery)
@@ -165,7 +165,7 @@ func initSavedProvider(provider terraformutils.ProviderGenerator, args []string)
 			return errors.New("octopusdeploy: set OCTOPUS_CLI_SERVER to the trusted discovery server before replay")
 		}
 		public = nil
-	case "vault", "gmailfilter":
+	case "vault":
 		public = nil
 	}
 	return provider.Init(public)
