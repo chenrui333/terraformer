@@ -64,7 +64,7 @@ func (s *AwsFacade) InitResources() error {
 	// Core inventory is not an optional regional add-on. Later pages and
 	// attribute reads can fail even after successful initial enumeration.
 	switch s.service.(type) {
-	case *Ec2Generator, *SqsGenerator:
+	case *Ec2Generator, *SqsGenerator, *RDSGenerator:
 		return err
 	}
 	// Only an explicit AWS response establishes service unavailability. DNS,

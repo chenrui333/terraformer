@@ -3,11 +3,49 @@
 package aws
 
 import (
+	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/rds"
 	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 )
+
+func TestRDSOptionalDiscoveryFailures(t *testing.T) {
+	for _, tc := range []struct {
+		code string
+		page int
+		skip bool
+	}{
+		{"UnsupportedOperation", 1, true},
+		{"UnsupportedOperation", 2, false},
+		{"AccessDenied", 1, false},
+		{"Throttling", 2, false},
+		{"repeat", 2, false},
+	} {
+		calls := 0
+		service := discoveryService(func(*http.Request) (*http.Response, error) {
+			calls++
+			if calls > tc.page {
+				t.Fatal("continued after invalid page")
+			}
+			if calls == tc.page && tc.code != "repeat" {
+				return discoveryXML(400, `<ErrorResponse><Error><Code>`+tc.code+`</Code><Message>failed</Message></Error></ErrorResponse>`)
+			}
+			return discoveryXML(200, `<DescribeDBClusterEndpointsResponse><DescribeDBClusterEndpointsResult><Marker>again</Marker></DescribeDBClusterEndpointsResult></DescribeDBClusterEndpointsResponse>`)
+		})
+		cfg, err := service.generateConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := &RDSGenerator{}
+		err = g.loadDBClusterEndpoints((*rdsSDKReader)(rds.NewFromConfig(cfg)))
+		if calls != tc.page || (err == nil) != tc.skip || (err != nil && !strings.Contains(err.Error(), tc.code)) {
+			t.Fatalf("%+v: calls = %d, error = %v", tc, calls, err)
+		}
+	}
+}
 
 func TestRDSDBProxyEndpointImportID(t *testing.T) {
 	got := rdsDBProxyEndpointImportID("proxy", "endpoint")
