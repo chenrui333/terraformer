@@ -5,7 +5,9 @@ package aws
 import (
 	"context"
 	"errors"
-	"log"
+	"fmt"
+	"regexp"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
@@ -15,10 +17,7 @@ import (
 
 var cloudFrontAllowEmptyValues = []string{"tags."}
 
-type cloudFrontOptionalResourceLoader struct {
-	name string
-	load func() error
-}
+var cloudFrontAnycastName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 
 type CloudFrontGenerator struct {
 	AWSService
@@ -29,47 +28,75 @@ func (g *CloudFrontGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := (*cloudfrontSDKReader)(cloudfront.NewFromConfig(config))
+	return g.loadResources((*cloudfrontSDKReader)(cloudfront.NewFromConfig(config)))
+}
 
-	if err := g.loadDistribution(svc); err != nil {
-		return err
+func (g *CloudFrontGenerator) selected(resourceType string) bool {
+	for _, filter := range g.Filter {
+		if strings.HasPrefix(filter.ServiceName, "cloudfront_") {
+			return awsHasApplicableFilter(g.Filter, resourceType)
+		}
+	}
+	return true
+}
+
+func (g *CloudFrontGenerator) loadResources(svc *cloudfrontSDKReader) error {
+	distributions := g.selected("cloudfront_distribution")
+	subscriptions := g.selected("cloudfront_monitoring_subscription")
+	if distributions || subscriptions {
+		if err := g.loadDistributions(svc, distributions, subscriptions); err != nil {
+			return err
+		}
 	}
 
-	if err := g.loadCachePolicy(svc); err != nil {
-		return err
+	for _, loader := range []struct {
+		resourceType string
+		load         func(*cloudfrontSDKReader) error
+	}{
+		{"cloudfront_cache_policy", g.loadCachePolicy},
+		{"cloudfront_origin_access_control", g.loadOriginAccessControls},
+		{"cloudfront_origin_access_identity", g.loadOriginAccessIdentities},
+		{"cloudfront_origin_request_policy", g.loadOriginRequestPolicies},
+		{"cloudfront_response_headers_policy", g.loadResponseHeadersPolicies},
+		{"cloudfront_realtime_log_config", g.loadRealtimeLogConfigs},
+		{"cloudfront_function", g.loadFunctions},
+		{"cloudfront_public_key", g.loadPublicKeys},
+		{"cloudfront_key_group", g.loadKeyGroups},
+		{"cloudfront_field_level_encryption_config", g.loadFieldLevelEncryptionConfigs},
+		{"cloudfront_field_level_encryption_profile", g.loadFieldLevelEncryptionProfiles},
+		{"cloudfront_continuous_deployment_policy", g.loadContinuousDeploymentPolicies},
+		{"cloudfront_vpc_origin", g.loadVpcOrigins},
+		{"cloudfront_key_value_store", g.loadKeyValueStores},
+		{"cloudfront_anycast_ip_list", g.loadAnycastIPLists},
+		{"cloudfront_connection_group", g.loadConnectionGroups},
+	} {
+		if !g.selected(loader.resourceType) {
+			continue
+		}
+		if err := loader.load(svc); err != nil {
+			var unsupported *types.UnsupportedOperation
+			if errors.As(err, &unsupported) && !awsHasTypedFilter(g.Filter, loader.resourceType) {
+				continue
+			}
+			return fmt.Errorf("discovering %s: %w", loader.resourceType, err)
+		}
 	}
-
-	g.loadOptionalResources([]cloudFrontOptionalResourceLoader{
-		{name: "origin access controls", load: func() error { return g.loadOriginAccessControls(svc) }},
-		{name: "origin access identities", load: func() error { return g.loadOriginAccessIdentities(svc) }},
-		{name: "origin request policies", load: func() error { return g.loadOriginRequestPolicies(svc) }},
-		{name: "response headers policies", load: func() error { return g.loadResponseHeadersPolicies(svc) }},
-		{name: "realtime log configs", load: func() error { return g.loadRealtimeLogConfigs(svc) }},
-		{name: "functions", load: func() error { return g.loadFunctions(svc) }},
-		{name: "public keys", load: func() error { return g.loadPublicKeys(svc) }},
-		{name: "key groups", load: func() error { return g.loadKeyGroups(svc) }},
-		{name: "field-level encryption configs", load: func() error { return g.loadFieldLevelEncryptionConfigs(svc) }},
-		{name: "field-level encryption profiles", load: func() error { return g.loadFieldLevelEncryptionProfiles(svc) }},
-		{name: "continuous deployment policies", load: func() error { return g.loadContinuousDeploymentPolicies(svc) }},
-		{name: "VPC origins", load: func() error { return g.loadVpcOrigins(svc) }},
-		{name: "key value stores", load: func() error { return g.loadKeyValueStores(svc) }},
-	})
-
 	return nil
 }
 
-func (g *CloudFrontGenerator) loadOptionalResources(loaders []cloudFrontOptionalResourceLoader) {
-	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if cloudFrontResourceMissing(err) {
-				continue
+func (g *CloudFrontGenerator) loadDistributions(svc *cloudfrontSDKReader, distributions, subscriptions bool) error {
+	subscriptionIDs := awsTypedIDFilterValues(g.Filter, "cloudfront_monitoring_subscription")
+	if subscriptions && len(subscriptionIDs) > 0 {
+		for id := range subscriptionIDs {
+			if err := g.loadMonitoringSubscription(svc, id); err != nil {
+				return err
 			}
-			log.Printf("Skipping CloudFront %s: %v", loader.name, err)
+		}
+		subscriptions = false
+		if !distributions {
+			return nil
 		}
 	}
-}
-
-func (g *CloudFrontGenerator) loadDistribution(svc *cloudfrontSDKReader) error {
 	p := cloudfront.NewListDistributionsPaginator(svc, &cloudfront.ListDistributionsInput{})
 	for p.HasMorePages() {
 		page, e := p.NextPage(context.TODO())
@@ -81,7 +108,15 @@ func (g *CloudFrontGenerator) loadDistribution(svc *cloudfrontSDKReader) error {
 		}
 		for _, distribution := range page.DistributionList.Items {
 			distributionID := StringValue(distribution.Id)
-			if distributionID == "" {
+			if distributionID == "" || distribution.ConnectionMode == types.ConnectionModeTenantOnly {
+				continue
+			}
+			if subscriptions {
+				if err := g.loadMonitoringSubscription(svc, distributionID); err != nil {
+					return err
+				}
+			}
+			if !distributions {
 				continue
 			}
 			r := terraformutils.NewResource(
@@ -97,12 +132,6 @@ func (g *CloudFrontGenerator) loadDistribution(svc *cloudfrontSDKReader) error {
 			)
 			r.IgnoreKeys = append(r.IgnoreKeys, "^active_trusted_signers.(.*)")
 			g.Resources = append(g.Resources, r)
-
-			if err := g.loadMonitoringSubscription(svc, distributionID); err != nil {
-				if !cloudFrontResourceMissing(err) {
-					log.Printf("Skipping CloudFront monitoring subscription for %s: %v", distributionID, err)
-				}
-			}
 		}
 	}
 	return nil
@@ -113,7 +142,12 @@ func (g *CloudFrontGenerator) loadMonitoringSubscription(svc *cloudfrontSDKReade
 		DistributionId: aws.String(distributionID),
 	})
 	if err != nil {
-		return err
+		var missing *types.NoSuchMonitoringSubscription
+		var deleted *types.NoSuchDistribution
+		if errors.As(err, &missing) || errors.As(err, &deleted) {
+			return nil
+		}
+		return fmt.Errorf("reading CloudFront monitoring subscription for %s: %w", distributionID, err)
 	}
 	if out.MonitoringSubscription == nil || out.MonitoringSubscription.RealtimeMetricsSubscriptionConfig == nil {
 		return nil
@@ -150,7 +184,7 @@ func (g *CloudFrontGenerator) loadCachePolicy(svc *cloudfrontSDKReader) error {
 			return nil
 		}
 		for _, cachePolicy := range out.CachePolicyList.Items {
-			if cachePolicy.CachePolicy == nil {
+			if cachePolicy.Type != types.CachePolicyTypeCustom || cachePolicy.CachePolicy == nil {
 				continue
 			}
 			id := StringValue(cachePolicy.CachePolicy.Id)
@@ -166,7 +200,7 @@ func (g *CloudFrontGenerator) loadCachePolicy(svc *cloudfrontSDKReader) error {
 			))
 		}
 		marker = out.CachePolicyList.NextMarker
-		if marker == nil {
+		if StringValue(marker) == "" {
 			break
 		}
 	}
@@ -197,7 +231,7 @@ func (g *CloudFrontGenerator) loadOriginAccessControls(svc *cloudfrontSDKReader)
 			))
 		}
 		marker = out.OriginAccessControlList.NextMarker
-		if marker == nil {
+		if StringValue(marker) == "" {
 			break
 		}
 	}
@@ -245,7 +279,7 @@ func (g *CloudFrontGenerator) loadOriginRequestPolicies(svc *cloudfrontSDKReader
 			return nil
 		}
 		for _, policy := range out.OriginRequestPolicyList.Items {
-			if policy.OriginRequestPolicy == nil {
+			if policy.Type != types.OriginRequestPolicyTypeCustom || policy.OriginRequestPolicy == nil {
 				continue
 			}
 			id := StringValue(policy.OriginRequestPolicy.Id)
@@ -261,7 +295,7 @@ func (g *CloudFrontGenerator) loadOriginRequestPolicies(svc *cloudfrontSDKReader
 			))
 		}
 		marker = out.OriginRequestPolicyList.NextMarker
-		if marker == nil {
+		if StringValue(marker) == "" {
 			break
 		}
 	}
@@ -282,7 +316,7 @@ func (g *CloudFrontGenerator) loadResponseHeadersPolicies(svc *cloudfrontSDKRead
 			return nil
 		}
 		for _, policy := range out.ResponseHeadersPolicyList.Items {
-			if policy.ResponseHeadersPolicy == nil {
+			if policy.Type != types.ResponseHeadersPolicyTypeCustom || policy.ResponseHeadersPolicy == nil {
 				continue
 			}
 			id := StringValue(policy.ResponseHeadersPolicy.Id)
@@ -298,7 +332,7 @@ func (g *CloudFrontGenerator) loadResponseHeadersPolicies(svc *cloudfrontSDKRead
 			))
 		}
 		marker = out.ResponseHeadersPolicyList.NextMarker
-		if marker == nil {
+		if StringValue(marker) == "" {
 			break
 		}
 	}
@@ -329,7 +363,7 @@ func (g *CloudFrontGenerator) loadRealtimeLogConfigs(svc *cloudfrontSDKReader) e
 			))
 		}
 		marker = out.RealtimeLogConfigs.NextMarker
-		if marker == nil {
+		if StringValue(marker) == "" {
 			break
 		}
 	}
@@ -367,7 +401,7 @@ func (g *CloudFrontGenerator) loadFunctions(svc *cloudfrontSDKReader) error {
 			))
 		}
 		marker = out.FunctionList.NextMarker
-		if marker == nil {
+		if StringValue(marker) == "" {
 			break
 		}
 	}
@@ -428,7 +462,7 @@ func (g *CloudFrontGenerator) loadKeyGroups(svc *cloudfrontSDKReader) error {
 			))
 		}
 		marker = out.KeyGroupList.NextMarker
-		if marker == nil {
+		if StringValue(marker) == "" {
 			break
 		}
 	}
@@ -459,7 +493,7 @@ func (g *CloudFrontGenerator) loadFieldLevelEncryptionConfigs(svc *cloudfrontSDK
 			))
 		}
 		marker = out.FieldLevelEncryptionList.NextMarker
-		if marker == nil {
+		if StringValue(marker) == "" {
 			break
 		}
 	}
@@ -490,7 +524,7 @@ func (g *CloudFrontGenerator) loadFieldLevelEncryptionProfiles(svc *cloudfrontSD
 			))
 		}
 		marker = out.FieldLevelEncryptionProfileList.NextMarker
-		if marker == nil {
+		if StringValue(marker) == "" {
 			break
 		}
 	}
@@ -524,7 +558,7 @@ func (g *CloudFrontGenerator) loadContinuousDeploymentPolicies(svc *cloudfrontSD
 			))
 		}
 		marker = out.ContinuousDeploymentPolicyList.NextMarker
-		if marker == nil {
+		if StringValue(marker) == "" {
 			break
 		}
 	}
@@ -543,7 +577,7 @@ func (g *CloudFrontGenerator) loadVpcOrigins(svc *cloudfrontSDKReader) error {
 		}
 		for _, origin := range out.VpcOriginList.Items {
 			id := StringValue(origin.Id)
-			if id == "" {
+			if id == "" || StringValue(origin.Status) != "Deployed" {
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
@@ -555,7 +589,7 @@ func (g *CloudFrontGenerator) loadVpcOrigins(svc *cloudfrontSDKReader) error {
 			))
 		}
 		marker = out.VpcOriginList.NextMarker
-		if marker == nil {
+		if StringValue(marker) == "" {
 			break
 		}
 	}
@@ -574,19 +608,123 @@ func (g *CloudFrontGenerator) loadKeyValueStores(svc *cloudfrontSDKReader) error
 		}
 		for _, store := range page.KeyValueStoreList.Items {
 			name := StringValue(store.Name)
-			if name == "" {
+			if name == "" || StringValue(store.Status) != "READY" {
 				continue
 			}
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				name,
-				name,
-				"aws_cloudfront_key_value_store",
-				"aws",
-				cloudFrontAllowEmptyValues,
+			// Import accepts the name; Read uses the name attribute and returns a UUID.
+			g.Resources = append(g.Resources, terraformutils.NewResource(
+				name, name, "aws_cloudfront_key_value_store", "aws",
+				map[string]string{"name": name}, cloudFrontAllowEmptyValues, nil,
 			))
 		}
 	}
 	return nil
+}
+
+func (g *CloudFrontGenerator) loadAnycastIPLists(svc *cloudfrontSDKReader) error {
+	ids := awsTypedIDFilterValues(g.Filter, "cloudfront_anycast_ip_list")
+	if len(ids) > 0 {
+		for id := range ids {
+			out, err := svc.GetAnycastIpList(context.TODO(), &cloudfront.GetAnycastIpListInput{Id: aws.String(id)})
+			if err != nil {
+				var missing *types.EntityNotFound
+				if errors.As(err, &missing) {
+					continue
+				}
+				return err
+			}
+			if list := out.AnycastIpList; list != nil {
+				g.addAnycastIPList(types.AnycastIpListSummary{
+					Id: list.Id, Name: list.Name, Status: list.Status, IpCount: list.IpCount,
+					IpAddressType: list.IpAddressType, IpamConfig: list.IpamConfig,
+				})
+			}
+		}
+		return nil
+	}
+
+	var marker *string
+	for {
+		out, err := svc.ListAnycastIpLists(context.TODO(), &cloudfront.ListAnycastIpListsInput{Marker: marker})
+		if err != nil {
+			return err
+		}
+		page := out.AnycastIpLists
+		if page == nil {
+			return nil
+		}
+		for _, list := range page.Items {
+			g.addAnycastIPList(list)
+		}
+		if StringValue(page.NextMarker) == "" {
+			if aws.ToBool(page.IsTruncated) {
+				return errors.New("truncated CloudFront Anycast IP list page without a next marker")
+			}
+			return nil
+		}
+		if StringValue(page.NextMarker) == StringValue(marker) {
+			return errors.New("repeated CloudFront Anycast IP list marker")
+		}
+		marker = page.NextMarker
+	}
+}
+
+func (g *CloudFrontGenerator) addAnycastIPList(list types.AnycastIpListSummary) {
+	id, count := StringValue(list.Id), aws.ToInt32(list.IpCount)
+	// The Terraform resource models only standard IPv4 allocations of 3 or 21 IPs.
+	if id == "" || StringValue(list.Status) != "Deployed" || !cloudFrontAnycastName.MatchString(StringValue(list.Name)) ||
+		(count != 3 && count != 21) || list.IpamConfig != nil ||
+		(list.IpAddressType != "" && list.IpAddressType != types.IpAddressTypeIpv4) {
+		return
+	}
+	g.Resources = append(g.Resources, terraformutils.NewSimpleResource(id, id, "aws_cloudfront_anycast_ip_list", "aws", cloudFrontAllowEmptyValues))
+}
+
+func (g *CloudFrontGenerator) loadConnectionGroups(svc *cloudfrontSDKReader) error {
+	ids := awsTypedIDFilterValues(g.Filter, "cloudfront_connection_group")
+	if len(ids) > 0 {
+		for id := range ids {
+			out, err := svc.GetConnectionGroup(context.TODO(), &cloudfront.GetConnectionGroupInput{Identifier: aws.String(id)})
+			if err != nil {
+				var missing *types.EntityNotFound
+				if errors.As(err, &missing) {
+					continue
+				}
+				return err
+			}
+			if group := out.ConnectionGroup; group != nil {
+				g.addConnectionGroup(types.ConnectionGroupSummary{
+					Id: group.Id, Name: group.Name, Status: group.Status, IsDefault: group.IsDefault, ViewerFallback: group.ViewerFallback,
+				})
+			}
+		}
+		return nil
+	}
+
+	p := cloudfront.NewListConnectionGroupsPaginator(svc, &cloudfront.ListConnectionGroupsInput{})
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			return err
+		}
+		for _, group := range page.ConnectionGroups {
+			g.addConnectionGroup(group)
+		}
+	}
+	return nil
+}
+
+func (g *CloudFrontGenerator) addConnectionGroup(group types.ConnectionGroupSummary) {
+	id := StringValue(group.Id)
+	// CloudFront owns the default group. Terraform cannot model viewer fallback.
+	if id == "" || StringValue(group.Name) == "" || StringValue(group.Status) != "Deployed" ||
+		group.IsDefault == nil || *group.IsDefault || group.ViewerFallback != nil {
+		return
+	}
+	g.Resources = append(g.Resources, terraformutils.NewResource(
+		id, id, "aws_cloudfront_connection_group", "aws",
+		map[string]string{"wait_for_deployment": "true"}, cloudFrontAllowEmptyValues, nil,
+	))
 }
 
 func (g *CloudFrontGenerator) PostConvertHook() error {
@@ -678,37 +816,4 @@ func cloudFrontResourceName(id string, name string) string {
 		return name
 	}
 	return id
-}
-
-func cloudFrontResourceMissing(err error) bool {
-	var entityNotFound *types.EntityNotFound
-	var noSuchCachePolicy *types.NoSuchCachePolicy
-	var noSuchOriginAccessIdentity *types.NoSuchCloudFrontOriginAccessIdentity
-	var noSuchContinuousDeploymentPolicy *types.NoSuchContinuousDeploymentPolicy
-	var noSuchDistribution *types.NoSuchDistribution
-	var noSuchFieldLevelEncryptionConfig *types.NoSuchFieldLevelEncryptionConfig
-	var noSuchFieldLevelEncryptionProfile *types.NoSuchFieldLevelEncryptionProfile
-	var noSuchFunction *types.NoSuchFunctionExists
-	var noSuchMonitoringSubscription *types.NoSuchMonitoringSubscription
-	var noSuchOriginAccessControl *types.NoSuchOriginAccessControl
-	var noSuchOriginRequestPolicy *types.NoSuchOriginRequestPolicy
-	var noSuchPublicKey *types.NoSuchPublicKey
-	var noSuchRealtimeLogConfig *types.NoSuchRealtimeLogConfig
-	var noSuchResource *types.NoSuchResource
-	var noSuchResponseHeadersPolicy *types.NoSuchResponseHeadersPolicy
-	return errors.As(err, &entityNotFound) ||
-		errors.As(err, &noSuchCachePolicy) ||
-		errors.As(err, &noSuchOriginAccessIdentity) ||
-		errors.As(err, &noSuchContinuousDeploymentPolicy) ||
-		errors.As(err, &noSuchDistribution) ||
-		errors.As(err, &noSuchFieldLevelEncryptionConfig) ||
-		errors.As(err, &noSuchFieldLevelEncryptionProfile) ||
-		errors.As(err, &noSuchFunction) ||
-		errors.As(err, &noSuchMonitoringSubscription) ||
-		errors.As(err, &noSuchOriginAccessControl) ||
-		errors.As(err, &noSuchOriginRequestPolicy) ||
-		errors.As(err, &noSuchPublicKey) ||
-		errors.As(err, &noSuchRealtimeLogConfig) ||
-		errors.As(err, &noSuchResource) ||
-		errors.As(err, &noSuchResponseHeadersPolicy)
 }

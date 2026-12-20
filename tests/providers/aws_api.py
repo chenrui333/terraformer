@@ -18,7 +18,7 @@ def api_case(key, resource, service, handle, *, expected, discovery, reads, extr
     del env["SQS_PREFIX"]
     sts = f"sts.{REGION}.amazonaws.com"
     args = [key, f"--resources={resource}", "--profile=", *flags]
-    if service in ("iam", "route53"):
+    if service in ("cloudfront", "iam", "route53"):
         # Implicit region keeps STS regional even for a global service.
         env["AWS_REGION"] = REGION
         hosts = [f"{service}.amazonaws.com"]
