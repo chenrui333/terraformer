@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package panos
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/PaloAltoNetworks/pango"
+	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
+)
+
+type addressLocation struct {
+	kind string
+	name string
+}
+
+func (p *PanosProvider) initV2(args []string) error {
+	if len(args) != 2 || (args[0] != "vsys" && args[0] != "device_group") ||
+		strings.TrimSpace(args[1]) == "" || strings.ContainsAny(args[1], "'\r\n") ||
+		(args[0] == "vsys" && args[1] == "shared") {
+		// Pango v0.10.2 interpolates the scope in a single-quoted XPath
+		// and treats both empty names and 'shared' as special locations.
+		return errors.New("panos v2: specify one valid vsys or Panorama device group; use --device-group=shared for shared objects")
+	}
+	if providerwrapper.GetProviderVersion("panos") != "~> 2.0.15" {
+		return errors.New("panos v2: set PaloAltoNetworks/panos to 2.0.15 and run terraform init in a clean directory before a fresh import")
+	}
+	p.location = addressLocation{kind: args[0], name: args[1]}
+	return nil
+}
+
+// DiscoveryArgs binds output ownership to the device as well as the location,
+// even when a custom path removes the default v2 subdirectory.
+func (p *PanosProvider) DiscoveryArgs() []string {
+	if !p.V2 {
+		return []string{p.vsys}
+	}
+	target := strings.Join([]string{os.Getenv("PANOS_HOSTNAME"), os.Getenv("PANOS_PORT"), os.Getenv("PANOS_TARGET"), p.location.kind, p.location.name}, "\x00")
+	return []string{fmt.Sprintf("v2:%x", sha256.Sum256([]byte(target)))}
+}
+
+// The framework calls this for plan export and replay, not fresh imports.
+// Go callers can supply their own initialized adapter on replay.
+func (p *PanosProvider) ValidateImportPlan(resources map[string][]terraformutils.Resource) error {
+	if p.V2 {
+		return errors.New("panos v2: use a fresh import, not a saved plan")
+	}
+	for service, rows := range resources {
+		if service == "addresses" {
+			return errors.New("panos v2: addresses require a fresh import")
+		}
+		for i := range rows {
+			if info := rows[i].InstanceInfo; info != nil && info.Type == "panos_address" {
+				return errors.New("panos v2: panos_address requires a fresh import")
+			}
+		}
+	}
+	return checkProviderVersion()
+}
+
+// AddressImportState in PaloAltoNetworks/panos 2.0.15 takes standard base64
+// JSON. Read consumes the importer's nested location and name, not a flat id.
+type addressIdentity struct {
+	Location map[string]any `json:"location"`
+	Name     string         `json:"name"`
+}
+
+func (l addressLocation) object() map[string]any {
+	if l.name == "shared" {
+		return map[string]any{"shared": map[string]any{}}
+	}
+	device := "ngfw_device"
+	if l.kind == "device_group" {
+		device = "panorama_device"
+	}
+	return map[string]any{l.kind: map[string]any{"name": l.name, device: "localhost.localdomain"}}
+}
+
+func (a addressIdentity) importID() (string, error) {
+	if a.Name == "" {
+		return "", errors.New("panos v2: missing address name")
+	}
+	data, err := json.Marshal(a)
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(data), nil
+}
+
+type addressGenerator struct {
+	terraformutils.Service
+	location addressLocation
+}
+
+func (g *addressGenerator) InitResources() error {
+	for i := range g.Filter {
+		f := &g.Filter[i]
+		f.ServiceName = strings.TrimPrefix(f.ServiceName, "panos_")
+		if f.ServiceName != "" && f.ServiceName != "address" {
+			return errors.New("panos v2: only address filters are supported")
+		}
+	}
+	client, err := pango.Connect(pango.Client{CheckEnvironment: true, VerifyCertificate: true, Logging: pango.LogQuiet})
+	if err != nil {
+		return err
+	}
+	var addresses getListWithOneArg
+	switch c := client.(type) {
+	case *pango.Firewall:
+		if g.location.kind != "vsys" {
+			return errors.New("panos v2: a firewall requires --vsys")
+		}
+		addresses = c.Objects.Address
+	case *pango.Panorama:
+		if g.location.kind != "device_group" {
+			return errors.New("panos v2: Panorama requires --device-group")
+		}
+		addresses = c.Objects.Address
+	default:
+		return errors.New("panos v2: unrecognized device")
+	}
+	// A single XML config GET returns the names at this exact XPath.
+	names, err := addresses.GetList(g.location.name)
+	if err != nil {
+		return err
+	}
+	location := g.location.object()
+	for _, name := range names {
+		id, err := (addressIdentity{Location: location, Name: name}).importID()
+		if err != nil {
+			return err
+		}
+		label := fmt.Sprintf("%s_%x", normalizeResourceName(name), sha256.Sum256([]byte(id)))
+		r := terraformutils.NewSimpleResource(id, label, "panos_address", "panos", nil)
+		r.InstanceState.Meta = map[string]any{
+			tfcompat.MetaKeyImportBeforeRead:       true,
+			tfcompat.MetaKeyPreserveIDAfterRefresh: true,
+		}
+		g.Resources = append(g.Resources, r)
+	}
+	return nil
+}
+
+func (g *addressGenerator) PostConvertHook() error {
+	for i := range g.Resources {
+		r := &g.Resources[i]
+		var state addressIdentity
+		if err := json.Unmarshal(r.InstanceState.TypedAttributes, &state); err != nil {
+			return fmt.Errorf("panos v2: read address identity: %w", err)
+		}
+		// Inactive branches are null. The active shared branch is {}, which
+		// the flatmap cannot distinguish from an absent object.
+		for key, value := range state.Location {
+			if value == nil {
+				delete(state.Location, key)
+			}
+		}
+		if id, err := state.importID(); err != nil || id != r.InstanceState.ID {
+			return errors.New("panos v2: address identity changed during refresh")
+		}
+		values := 0
+		for _, key := range []string{"ip_netmask", "ip_range", "ip_wildcard", "fqdn"} {
+			if value, ok := r.Item[key].(string); ok && value != "" {
+				values++
+			}
+		}
+		if values != 1 || r.Item["name"] != state.Name {
+			return errors.New("panos v2: expected an address name and exactly one address value after refresh")
+		}
+		r.Item["location"] = state.Location
+	}
+	return nil
+}

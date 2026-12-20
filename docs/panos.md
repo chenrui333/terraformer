@@ -1,6 +1,7 @@
 ### Use with PAN-OS
 
-Terraformer requires the **PaloAltoNetworks/panos v1 plugin** (`>= 1.8.3, < 2.0.0`).
+By default Terraformer requires the **PaloAltoNetworks/panos v1 plugin** (`>= 1.8.3, < 2.0.0`).
+For an opt-in v2 address import, see [PAN-OS v2](#pan-os-v2).
 In a clean working directory, save the following as `versions.tf`, run
 `terraform init`, then run Terraformer from the same directory. Keep this
 directory separate from any existing v2 configuration and state.
@@ -193,3 +194,38 @@ supports a standalone `terraform import` command.
     * `panos_panorama_nat_rule_group`
     * `panos_panorama_pbf_rule_group`
     * `panos_panorama_security_rule_group`
+
+#### PAN-OS v2
+
+Use `--panos-v2` with **PaloAltoNetworks/panos 2.0.15** only. In a new
+working directory use the `versions.tf` above with `version = "= 2.0.15"`,
+then run `terraform init`. Set `PANOS_HOSTNAME` and `PANOS_API_KEY` or
+`PANOS_USERNAME` and `PANOS_PASSWORD` in the environment. Use a trusted TLS
+certificate; v2 discovery checks certificates by default. Never put credentials
+in the CLI arguments or generated files.
+
+* `addresses`
+    * `panos_address`
+
+Choose one explicit location per invocation. Use the first command for a
+firewall, or either of the other commands on Panorama:
+
+```sh
+terraformer import panos --panos-v2 --resources=addresses --vsys=vsys1
+terraformer import panos --panos-v2 --resources=addresses --device-group=branch
+terraformer import panos --panos-v2 --resources=addresses --device-group=shared
+```
+
+The v2 wildcard selects only `addresses`; v1 groups and filters do not
+translate. To narrow the result use `--filter='Type=address;Name=name;Value=Web-01'`.
+The [v2 importer](https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/internal/provider/address.go)
+accepts standard base64 of JSON containing `name` and one `location`: `vsys`
+with `name` and `ngfw_device`, `device_group` with `name` and `panorama_device`
+(device `localhost.localdomain`), or `shared = {}`. Terraform state uses
+`location` and `name`, not an `id` attribute.
+
+**Fresh import only.** V2 does not accept Terraformer plans or replay, and
+never converts v1 IDs, configuration or state. Keep the default separate
+`panos/v2/` output tree or use a fresh destination. Back up v1 state and
+reconcile ownership before using the new configuration. For all other
+families, continue using the v1 plugin and groups above.

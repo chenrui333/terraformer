@@ -14,7 +14,9 @@ import (
 
 type PanosProvider struct { //nolint
 	terraformutils.Provider
-	vsys string
+	V2       bool
+	vsys     string
+	location addressLocation
 }
 
 // The v1 resource types and scoped IDs cannot be refreshed by the v2 plugin.
@@ -36,8 +38,12 @@ func checkProviderVersion() error {
 
 func (p *PanosProvider) Init(args []string) error {
 	p.vsys = ""
+	p.location = addressLocation{}
+	if p.V2 {
+		return p.initV2(args)
+	}
 
-	if len(args) < 1 {
+	if len(args) != 1 || args[0] == "" {
 		return errors.New("panos: vsys is required")
 	}
 
@@ -80,6 +86,11 @@ func (p *PanosProvider) InitService(serviceName string, verbose bool) error {
 }
 
 func (p *PanosProvider) GetSupportedService() map[string]terraformutils.ServiceGenerator {
+	if p.V2 {
+		return map[string]terraformutils.ServiceGenerator{
+			"addresses": &addressGenerator{location: p.location},
+		}
+	}
 	return map[string]terraformutils.ServiceGenerator{
 		"firewall_device_config": &FirewallDeviceConfigGenerator{},
 		"firewall_networking":    &FirewallNetworkingGenerator{},

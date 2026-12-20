@@ -26,6 +26,12 @@ type providerPin struct {
 		Version string   `json:"version"`
 		Types   []string `json:"types"`
 	} `json:"legacy,omitempty"`
+	OptIn *struct {
+		Version  string   `json:"version"`
+		Protocol string   `json:"protocol"`
+		Fixture  string   `json:"fixture"`
+		Types    []string `json:"types"`
+	} `json:"opt_in,omitempty"`
 }
 
 // Derive the resource inventory from the guide parser rather than maintaining
@@ -73,6 +79,18 @@ func TestProviderQualificationInventory(t *testing.T) {
 					t.Errorf("%s: duplicate or undocumented legacy resource %s", name, kind)
 				}
 				versions[kind] = legacy.Version
+			}
+		}
+		if opt := pin.OptIn; opt != nil {
+			if !release.MatchString(opt.Version) || opt.Version == pin.Version || pin.Lifecycle == "" || len(opt.Types) == 0 ||
+				(opt.Protocol != "5.0" && opt.Protocol != "6.0") || !strings.HasPrefix(opt.Fixture, name+"_") {
+				t.Errorf("%s: opt-in resources require an independent version, protocol, fixture and lifecycle note", name)
+			}
+			for _, kind := range opt.Types {
+				if versions[kind] != pin.Version {
+					t.Errorf("%s: duplicate or undocumented opt-in resource %s", name, kind)
+				}
+				versions[kind] = opt.Version
 			}
 		}
 		for kind, level := range pin.Families {
