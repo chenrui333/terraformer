@@ -269,7 +269,7 @@ require (
 	github.com/IBM/go-sdk-core v1.1.0
 	github.com/IBM/go-sdk-core/v3 v3.3.1
 	github.com/IBM/go-sdk-core/v4 v4.10.0
-	github.com/IBM/go-sdk-core/v5 v5.25.4
+	github.com/IBM/go-sdk-core/v5 v5.25.5
 	github.com/IBM/ibm-cos-sdk-go-v2 v1.1.0
 	github.com/IBM/ibm-cos-sdk-go-v2/credentials v1.17.68
 	github.com/IBM/ibm-cos-sdk-go-v2/service/s3 v1.79.4
