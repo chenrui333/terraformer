@@ -3,6 +3,7 @@
 package aws
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -219,6 +220,41 @@ func TestCloudFrontSkipUnmanageableAllocationsAndGroups(t *testing.T) {
 	}
 	if len(g.Resources) != 0 {
 		t.Fatalf("unexpected resources: %#v", g.Resources)
+	}
+}
+
+func TestCloudFrontConnectionGroupWaitDefault(t *testing.T) {
+	for _, tc := range []struct {
+		seed string
+		want bool
+	}{
+		{"null", true},
+		{"false", false},
+	} {
+		t.Run(tc.seed, func(t *testing.T) {
+			const wait = "wait_for_deployment"
+			r := terraformutils.NewSimpleResource("CG", "CG", "aws_cloudfront_connection_group", "aws", nil)
+			r.Item = map[string]any{}
+			if tc.seed == "false" {
+				r.InstanceState.Attributes[wait] = "false"
+				r.Item[wait] = false
+			}
+			r.InstanceState.SetTypedAttributes([]byte(`{"id":"CG","timeouts":null,"wait_for_deployment":` + tc.seed + `}`))
+			g := &CloudFrontGenerator{}
+			g.Resources = []terraformutils.Resource{r}
+			if err := g.PostConvertHook(); err != nil {
+				t.Fatal(err)
+			}
+			var attrs map[string]any
+			if err := json.Unmarshal(r.InstanceState.TypedAttributes, &attrs); err != nil {
+				t.Fatal(err)
+			}
+			if !r.InstanceState.HasCurrentTypedAttributes() || attrs[wait] != tc.want ||
+				r.InstanceState.Attributes[wait] != fmt.Sprint(tc.want) || r.Item[wait] != tc.want ||
+				attrs["id"] != "CG" || attrs["timeouts"] != nil {
+				t.Fatalf("inconsistent group: state=%v, attributes=%v, HCL=%v", attrs, r.InstanceState.Attributes, r.Item)
+			}
+		})
 	}
 }
 

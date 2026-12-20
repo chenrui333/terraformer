@@ -4,6 +4,7 @@ package aws
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -771,6 +772,32 @@ func (g *CloudFrontGenerator) addFrameworkResource(id, resourceType string) {
 	g.Resources = append(g.Resources, r)
 }
 
+// AWS provider 6.75 imports wait_for_deployment as null but plans true even
+// when omitted. This is a provider-only wait preference, not remote state.
+func cloudFrontConnectionGroupDefaults(r *terraformutils.Resource) error {
+	state := r.InstanceState
+	if r.Item == nil || len(state.TypedAttributes) == 0 {
+		return nil
+	}
+	var attrs map[string]json.RawMessage
+	if err := json.Unmarshal(state.TypedAttributes, &attrs); err != nil {
+		return err
+	}
+	const wait = "wait_for_deployment"
+	if string(attrs[wait]) != "null" {
+		return nil
+	}
+	attrs[wait] = json.RawMessage("true")
+	raw, err := json.Marshal(attrs)
+	if err != nil {
+		return err
+	}
+	state.Attributes[wait] = "true"
+	state.SetTypedAttributes(raw)
+	r.Item[wait] = true
+	return nil
+}
+
 func (g *CloudFrontGenerator) PostConvertHook() error {
 	anycast := make(map[string]string)
 	for _, r := range g.Resources {
@@ -779,13 +806,18 @@ func (g *CloudFrontGenerator) PostConvertHook() error {
 		}
 	}
 	for i, r := range g.Resources {
-		if r.InstanceInfo.Type == "aws_cloudfront_distribution" {
+		switch r.InstanceInfo.Type {
+		case "aws_cloudfront_distribution":
 			g.linkDistributionReferences(i)
-		}
-		if r.InstanceInfo.Type == "aws_cloudfront_distribution" || r.InstanceInfo.Type == "aws_cloudfront_connection_group" {
-			if id, ok := r.Item["anycast_ip_list_id"].(string); ok && anycast[id] != "" {
-				r.Item["anycast_ip_list_id"] = anycast[id]
+		case "aws_cloudfront_connection_group":
+			if err := cloudFrontConnectionGroupDefaults(&g.Resources[i]); err != nil {
+				return fmt.Errorf("normalizing CloudFront connection group: %w", err)
 			}
+		default:
+			continue
+		}
+		if id, ok := r.Item["anycast_ip_list_id"].(string); ok && anycast[id] != "" {
+			r.Item["anycast_ip_list_id"] = anycast[id]
 		}
 	}
 	return nil
