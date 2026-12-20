@@ -6,7 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
+	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,12 +30,8 @@ type LambdaGenerator struct {
 }
 
 type lambdaFunctionReference struct {
-	name string
-}
-
-type lambdaOptionalResourceLoader struct {
-	name string
-	load func() error
+	name  string
+	image bool
 }
 
 type Statement struct {
@@ -52,26 +49,73 @@ func (g *LambdaGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := (*lambdaSDKReader)(lambda.NewFromConfig(config))
+	return g.discoverLambda((*lambdaSDKReader)(lambda.NewFromConfig(config)))
+}
 
-	functions, err := g.addFunctions(svc)
-	if err != nil {
+// A filter for another AWS service should not restrict this service. Global
+// filters still need the full inventory for post-refresh attribute matching.
+func (g *LambdaGenerator) wantsLambda(types ...string) bool {
+	typed := false
+	for _, filter := range g.Filter {
+		name := normalizeAWSFilterServiceName(filter.ServiceName)
+		if name == "" || slices.Contains(types, name) {
+			return true
+		}
+		typed = typed || strings.HasPrefix(name, "lambda_")
+	}
+	return !typed
+}
+
+func (g *LambdaGenerator) discoverLambda(svc *lambdaSDKReader) error {
+	// Only publish a complete inventory, including the last page of each child.
+	discovery := &LambdaGenerator{}
+	discovery.Filter = g.Filter
+	if err := discovery.loadLambda(svc); err != nil {
 		return err
 	}
-	g.getOptionalLambdaResources(
-		lambdaOptionalResourceLoader{name: "aliases", load: func() error { return g.addAliases(svc, functions) }},
-		lambdaOptionalResourceLoader{name: "function URLs", load: func() error { return g.addFunctionURLs(svc, functions) }},
-		lambdaOptionalResourceLoader{name: "provisioned concurrency configs", load: func() error { return g.addProvisionedConcurrencyConfigs(svc, functions) }},
-		lambdaOptionalResourceLoader{name: "function recursion configs", load: func() error { return g.addFunctionRecursionConfigs(svc, functions) }},
-		lambdaOptionalResourceLoader{name: "runtime management configs", load: func() error { return g.addRuntimeManagementConfigs(svc, functions) }},
-		lambdaOptionalResourceLoader{name: "code signing configs", load: func() error { return g.addCodeSigningConfigs(svc) }},
-	)
-	err = g.addEventSourceMappings(svc)
-	if err != nil {
-		return err
+	g.Resources = discovery.Resources
+	return nil
+}
+
+func (g *LambdaGenerator) loadLambda(svc *lambdaSDKReader) error {
+	if g.wantsLambda("lambda_function", "lambda_permission", "lambda_function_event_invoke_config",
+		"lambda_alias", "lambda_function_url", "lambda_provisioned_concurrency_config",
+		"lambda_function_recursion_config", "lambda_runtime_management_config") {
+		functions, err := g.addFunctions(svc)
+		if err != nil {
+			return err
+		}
+		for _, child := range []struct {
+			name string
+			load func(*lambdaSDKReader, []lambdaFunctionReference) error
+		}{
+			{"lambda_alias", g.addAliases},
+			{"lambda_function_url", g.addFunctionURLs},
+			{"lambda_provisioned_concurrency_config", g.addProvisionedConcurrencyConfigs},
+			{"lambda_function_recursion_config", g.addFunctionRecursionConfigs},
+			{"lambda_runtime_management_config", g.addRuntimeManagementConfigs},
+		} {
+			if g.wantsLambda(child.name) {
+				if err := child.load(svc, functions); err != nil {
+					return fmt.Errorf("discovering %s: %w", child.name, err)
+				}
+			}
+		}
 	}
-	err = g.addLayerVersions(svc)
-	return err
+	if g.wantsLambda("lambda_code_signing_config") {
+		if err := g.addCodeSigningConfigs(svc); err != nil {
+			return err
+		}
+	}
+	if g.wantsLambda("lambda_event_source_mapping") {
+		if err := g.addEventSourceMappings(svc); err != nil {
+			return err
+		}
+	}
+	if g.wantsLambda("lambda_layer_version", "lambda_layer_version_permission") {
+		return g.addLayerVersions(svc)
+	}
+	return nil
 }
 
 func (g *LambdaGenerator) PostConvertHook() error {
@@ -97,101 +141,42 @@ func (g *LambdaGenerator) PostConvertHook() error {
 	return nil
 }
 
-func (g *LambdaGenerator) getOptionalLambdaResources(loaders ...lambdaOptionalResourceLoader) {
-	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			log.Printf("skipping Lambda %s discovery: %v", loader.name, err)
-		}
-	}
-}
-
 func (g *LambdaGenerator) addFunctions(svc *lambdaSDKReader) ([]lambdaFunctionReference, error) {
-	functions := []lambdaFunctionReference{}
+	var functions []lambdaFunctionReference
+	emit := g.wantsLambda("lambda_function")
+	permissions := g.wantsLambda("lambda_permission")
+	invocations := g.wantsLambda("lambda_function_event_invoke_config")
 	p := lambda.NewListFunctionsPaginator(svc, &lambda.ListFunctionsInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return functions, err
+			return nil, err
+		}
+		if err := seen.check("ListFunctions", page.NextMarker, false); err != nil {
+			return nil, err
 		}
 		for _, function := range page.Functions {
-			functionARN := StringValue(function.FunctionArn)
-			functionName := StringValue(function.FunctionName)
-			if functionARN == "" || functionName == "" {
+			arn := StringValue(function.FunctionArn)
+			name := StringValue(function.FunctionName)
+			if arn == "" || name == "" {
 				continue
 			}
-			functions = append(functions, lambdaFunctionReference{
-				name: functionName,
-			})
-			g.Resources = append(g.Resources, terraformutils.NewResource(
-				functionARN,
-				functionName,
-				"aws_lambda_function",
-				"aws",
-				map[string]string{
-					"function_name": functionName,
-				},
-				lambdaAllowEmptyValues,
-				map[string]interface{}{},
-			))
-
-			gp, err := svc.GetPolicy(context.TODO(), &lambda.GetPolicyInput{
-				FunctionName: aws.String(functionARN),
-			})
-
-			if err != nil {
-				// skip ResourceNotFoundException, because there may be only inline policy defined
-				var apiErr smithy.APIError
-				if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "ResourceNotFoundException" {
-					return functions, err
+			functions = append(functions, lambdaFunctionReference{name: name, image: function.PackageType == lambdatypes.PackageTypeImage})
+			if emit {
+				g.Resources = append(g.Resources, terraformutils.NewResource(
+					arn, name, "aws_lambda_function", "aws", map[string]string{"function_name": name},
+					lambdaAllowEmptyValues, nil,
+				))
+			}
+			if permissions {
+				if err := g.addFunctionPermissions(svc, arn, name); err != nil {
+					return nil, err
 				}
 			}
-
-			if gp != nil {
-				outputPolicy := *gp.Policy
-				var policy Policy
-				err = json.Unmarshal([]byte(outputPolicy), &policy)
-
-				if err != nil {
-					return functions, err
-				}
-
-				for _, statement := range policy.Statement {
-					g.Resources = append(g.Resources, terraformutils.NewResource(
-						statement.Sid,
-						statement.Sid,
-						"aws_lambda_permission",
-						"aws",
-						map[string]string{
-							"statement_id":  statement.Sid,
-							"function_name": functionARN,
-						},
-						lambdaAllowEmptyValues,
-						map[string]interface{}{},
-					))
-				}
-			}
-
-			pi := lambda.NewListFunctionEventInvokeConfigsPaginator(svc,
-				&lambda.ListFunctionEventInvokeConfigsInput{
-					FunctionName: &functionName,
-				})
-			for pi.HasMorePages() {
-				piage, err := pi.NextPage(context.TODO())
-				if err != nil {
-					return functions, err
-				}
-				for _, functionEventInvokeConfig := range piage.FunctionEventInvokeConfigs {
-					functionEventInvokeConfigARN := StringValue(functionEventInvokeConfig.FunctionArn)
-					if functionEventInvokeConfigARN == "" {
-						continue
-					}
-					g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-						functionARN,
-						"feic_"+functionEventInvokeConfigARN,
-						"aws_lambda_function_event_invoke_config",
-						"aws",
-						lambdaAllowEmptyValues,
-					))
+			if invocations {
+				if err := g.addEventInvokeConfigs(svc, name); err != nil {
+					return nil, err
 				}
 			}
 		}
@@ -199,8 +184,64 @@ func (g *LambdaGenerator) addFunctions(svc *lambdaSDKReader) ([]lambdaFunctionRe
 	return functions, nil
 }
 
+func (g *LambdaGenerator) addFunctionPermissions(svc *lambdaSDKReader, arn, name string) error {
+	output, err := svc.GetPolicy(context.TODO(), &lambda.GetPolicyInput{FunctionName: &arn})
+	if err != nil {
+		if lambdaResourceNotFound(err) {
+			return nil
+		}
+		return err
+	}
+	var policy Policy
+	if err := json.Unmarshal([]byte(aws.ToString(output.Policy)), &policy); err != nil {
+		return fmt.Errorf("decoding Lambda function policy for %s: %w", name, err)
+	}
+	for _, statement := range policy.Statement {
+		if statement == nil || statement.Sid == "" {
+			continue
+		}
+		g.Resources = append(g.Resources, terraformutils.NewResource(
+			statement.Sid, lambdaResourceNameWithLengths(name, statement.Sid), "aws_lambda_permission", "aws",
+			map[string]string{"statement_id": statement.Sid, "function_name": arn}, lambdaAllowEmptyValues, nil,
+		))
+	}
+	return nil
+}
+
+func (g *LambdaGenerator) addEventInvokeConfigs(svc *lambdaSDKReader, name string) error {
+	p := lambda.NewListFunctionEventInvokeConfigsPaginator(svc, &lambda.ListFunctionEventInvokeConfigsInput{
+		FunctionName: &name,
+	})
+	seen := awsPageTokens{}
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			if lambdaResourceNotFound(err) {
+				return nil
+			}
+			return err
+		}
+		if err := seen.check("ListFunctionEventInvokeConfigs", page.NextMarker, false); err != nil {
+			return err
+		}
+		for _, config := range page.FunctionEventInvokeConfigs {
+			// The provider parses the qualifier from the ID, not from the
+			// parent function. Each alias/version has a separate configuration.
+			id := StringValue(config.FunctionArn)
+			if id == "" {
+				continue
+			}
+			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+				id, "feic_"+id, "aws_lambda_function_event_invoke_config", "aws", lambdaAllowEmptyValues,
+			))
+		}
+	}
+	return nil
+}
+
 func (g *LambdaGenerator) addAliases(svc *lambdaSDKReader, functions []lambdaFunctionReference) error {
 	for _, function := range functions {
+		seen := awsPageTokens{}
 		p := lambda.NewListAliasesPaginator(svc, &lambda.ListAliasesInput{
 			FunctionName: &function.name,
 		})
@@ -212,6 +253,9 @@ func (g *LambdaGenerator) addAliases(svc *lambdaSDKReader, functions []lambdaFun
 				}
 				return err
 			}
+			if err := seen.check("ListAliases", page.NextMarker, false); err != nil {
+				return err
+			}
 			for _, alias := range page.Aliases {
 				aliasName := StringValue(alias.Name)
 				if aliasName == "" {
@@ -219,7 +263,7 @@ func (g *LambdaGenerator) addAliases(svc *lambdaSDKReader, functions []lambdaFun
 				}
 				g.Resources = append(g.Resources, terraformutils.NewResource(
 					lambdaAliasImportID(function.name, aliasName),
-					lambdaResourceName(function.name, aliasName),
+					lambdaResourceNameWithLengths(function.name, aliasName),
 					"aws_lambda_alias",
 					"aws",
 					map[string]string{
@@ -237,6 +281,7 @@ func (g *LambdaGenerator) addAliases(svc *lambdaSDKReader, functions []lambdaFun
 
 func (g *LambdaGenerator) addFunctionURLs(svc *lambdaSDKReader, functions []lambdaFunctionReference) error {
 	for _, function := range functions {
+		seen := awsPageTokens{}
 		p := lambda.NewListFunctionUrlConfigsPaginator(svc, &lambda.ListFunctionUrlConfigsInput{
 			FunctionName: &function.name,
 		})
@@ -246,6 +291,9 @@ func (g *LambdaGenerator) addFunctionURLs(svc *lambdaSDKReader, functions []lamb
 				if lambdaResourceNotFound(err) {
 					break
 				}
+				return err
+			}
+			if err := seen.check("ListFunctionUrlConfigs", page.NextMarker, false); err != nil {
 				return err
 			}
 			for _, functionURL := range page.FunctionUrlConfigs {
@@ -317,10 +365,15 @@ func newLambdaFunctionRecursionConfigResource(functionName string, config *lambd
 
 func (g *LambdaGenerator) addRuntimeManagementConfigs(svc *lambdaSDKReader, functions []lambdaFunctionReference) error {
 	for _, function := range functions {
+		// Image-based functions manage their own runtime.
+		if function.image {
+			continue
+		}
 		if err := g.addRuntimeManagementConfig(svc, function.name, ""); err != nil {
 			return err
 		}
 
+		seen := awsPageTokens{}
 		p := lambda.NewListVersionsByFunctionPaginator(svc, &lambda.ListVersionsByFunctionInput{
 			FunctionName: &function.name,
 		})
@@ -330,6 +383,9 @@ func (g *LambdaGenerator) addRuntimeManagementConfigs(svc *lambdaSDKReader, func
 				if lambdaResourceNotFound(err) {
 					break
 				}
+				return err
+			}
+			if err := seen.check("ListVersionsByFunction", page.NextMarker, false); err != nil {
 				return err
 			}
 			for _, version := range page.Versions {
@@ -406,6 +462,7 @@ func newLambdaRuntimeManagementConfigResource(functionName, qualifier string, co
 
 func (g *LambdaGenerator) addProvisionedConcurrencyConfigs(svc *lambdaSDKReader, functions []lambdaFunctionReference) error {
 	for _, function := range functions {
+		seen := awsPageTokens{}
 		p := lambda.NewListProvisionedConcurrencyConfigsPaginator(svc, &lambda.ListProvisionedConcurrencyConfigsInput{
 			FunctionName: &function.name,
 		})
@@ -415,6 +472,9 @@ func (g *LambdaGenerator) addProvisionedConcurrencyConfigs(svc *lambdaSDKReader,
 				if lambdaResourceNotFound(err) {
 					break
 				}
+				return err
+			}
+			if err := seen.check("ListProvisionedConcurrencyConfigs", page.NextMarker, false); err != nil {
 				return err
 			}
 			for _, config := range page.ProvisionedConcurrencyConfigs {
@@ -443,9 +503,13 @@ func (g *LambdaGenerator) addProvisionedConcurrencyConfigs(svc *lambdaSDKReader,
 
 func (g *LambdaGenerator) addCodeSigningConfigs(svc *lambdaSDKReader) error {
 	p := lambda.NewListCodeSigningConfigsPaginator(svc, &lambda.ListCodeSigningConfigsInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("ListCodeSigningConfigs", page.NextMarker, false); err != nil {
 			return err
 		}
 		for _, config := range page.CodeSigningConfigs {
@@ -471,9 +535,13 @@ func (g *LambdaGenerator) addCodeSigningConfigs(svc *lambdaSDKReader) error {
 
 func (g *LambdaGenerator) addEventSourceMappings(svc *lambdaSDKReader) error {
 	p := lambda.NewListEventSourceMappingsPaginator(svc, &lambda.ListEventSourceMappingsInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("ListEventSourceMappings", page.NextMarker, false); err != nil {
 			return err
 		}
 		for _, mapping := range page.EventSourceMappings {
@@ -586,34 +654,57 @@ func lambdaResourceNameWithLengths(parts ...string) string {
 }
 
 func lambdaResourceNotFound(err error) bool {
-	var notFound *lambdatypes.ResourceNotFoundException
-	return errors.As(err, &notFound)
+	var apiErr smithy.APIError
+	return errors.As(err, &apiErr) && apiErr.ErrorCode() == "ResourceNotFoundException"
 }
 
 func (g *LambdaGenerator) addLayerVersions(svc *lambdaSDKReader) error {
-	pl := lambda.NewListLayersPaginator(svc, &lambda.ListLayersInput{})
-	for pl.HasMorePages() {
-		plage, err := pl.NextPage(context.TODO())
+	p := lambda.NewListLayersPaginator(svc, &lambda.ListLayersInput{})
+	seen := awsPageTokens{}
+	emit := g.wantsLambda("lambda_layer_version")
+	permissions := g.wantsLambda("lambda_layer_version_permission")
+	ids := awsTypedIDFilterValues(g.Filter, "lambda_layer_version_permission")
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
-		for _, layer := range plage.Layers {
-			pv := lambda.NewListLayerVersionsPaginator(svc, &lambda.ListLayerVersionsInput{
-				LayerName: layer.LayerName,
-			})
-			for pv.HasMorePages() {
-				pvage, err := pv.NextPage(context.TODO())
+		if err := seen.check("ListLayers", page.NextMarker, false); err != nil {
+			return err
+		}
+		for _, layer := range page.Layers {
+			name := StringValue(layer.LayerName)
+			if name == "" {
+				continue
+			}
+			versions := lambda.NewListLayerVersionsPaginator(svc, &lambda.ListLayerVersionsInput{LayerName: &name})
+			versionMarkers := awsPageTokens{}
+			for versions.HasMorePages() {
+				result, err := versions.NextPage(context.TODO())
 				if err != nil {
+					if lambdaResourceNotFound(err) {
+						break
+					}
 					return err
 				}
-				for _, layerVersion := range pvage.LayerVersions {
-					g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-						*layerVersion.LayerVersionArn,
-						*layerVersion.LayerVersionArn,
-						"aws_lambda_layer_version",
-						"aws",
-						lambdaAllowEmptyValues,
-					))
+				if err := versionMarkers.check("ListLayerVersions", result.NextMarker, false); err != nil {
+					return err
+				}
+				for _, version := range result.LayerVersions {
+					arn := StringValue(version.LayerVersionArn)
+					if arn == "" || version.Version <= 0 {
+						continue
+					}
+					if emit {
+						g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+							arn, arn, "aws_lambda_layer_version", "aws", lambdaAllowEmptyValues,
+						))
+					}
+					if permissions && awsIDFilterAllows(ids, lambdaLayerPermissionID(name, version.Version)) {
+						if err := g.addLayerPermission(svc, name, version); err != nil {
+							return err
+						}
+					}
 				}
 			}
 		}

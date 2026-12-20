@@ -1505,6 +1505,10 @@ func (c *lambdaSDKReader) GetFunctionRecursionConfig(ctx context.Context, in *la
 	return (*lambda.Client)(c).GetFunctionRecursionConfig(ctx, in, opts...)
 }
 
+func (c *lambdaSDKReader) GetLayerVersionPolicy(ctx context.Context, in *lambda.GetLayerVersionPolicyInput, opts ...func(*lambda.Options)) (*lambda.GetLayerVersionPolicyOutput, error) {
+	return (*lambda.Client)(c).GetLayerVersionPolicy(ctx, in, opts...)
+}
+
 func (c *lambdaSDKReader) GetPolicy(ctx context.Context, in *lambda.GetPolicyInput, opts ...func(*lambda.Options)) (*lambda.GetPolicyOutput, error) {
 	return (*lambda.Client)(c).GetPolicy(ctx, in, opts...)
 }
