@@ -46,7 +46,10 @@
   "azuredevops": {
     "source": "microsoft/azuredevops",
     "version": "1.16.0",
-    "protocol": "5.0"
+    "protocol": "5.0",
+    "families": {
+      "azuredevops_project": "P"
+    }
   },
   "azurerm": {
     "source": "hashicorp/azurerm",
@@ -82,7 +85,10 @@
   "commercetools": {
     "source": "labd/commercetools",
     "version": "1.23.2",
-    "protocol": "5.0"
+    "protocol": "5.0",
+    "families": {
+      "commercetools_channel": "P"
+    }
   },
   "datadog": {
     "source": "DataDog/datadog",
@@ -235,7 +241,8 @@
     "version": "5.11.0",
     "protocol": "5.0",
     "families": {
-      "keycloak_openid_client": "I"
+      "keycloak_openid_client": "I",
+      "keycloak_role": "P"
     }
   },
   "kubernetes": {

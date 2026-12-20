@@ -10,7 +10,7 @@ import (
 func (g RealmGenerator) createRoleResources(roles []*keycloak.Role) []terraformutils.Resource {
 	var resources []terraformutils.Resource
 	for _, role := range roles {
-		resources = append(resources, terraformutils.NewResource(
+		resource := terraformutils.NewResource(
 			role.Id,
 			"role_"+normalizeResourceName(role.RealmId)+normalizeResourceName(role.ContainerId)+"_"+normalizeResourceName(role.Name),
 			"keycloak_role",
@@ -20,7 +20,9 @@ func (g RealmGenerator) createRoleResources(roles []*keycloak.Role) []terraformu
 			},
 			[]string{},
 			map[string]interface{}{},
-		))
+		)
+		resource.InstanceState.Meta = map[string]interface{}{"import_id": role.RealmId + "/" + role.Id}
+		resources = append(resources, resource)
 	}
 	return resources
 }
