@@ -26,7 +26,8 @@ def route(method, host, path, query, headers, body):
     if fields.get('type') == ['op'] and '<system>' in fields['cmd'][0]:
         data = '<system><model>PA-VM</model><sw-version>11.1.0</sw-version></system>'
     elif xpath == PATH + '/@name':
-        data = ''.join(f'<entry name="{name}"/>' for name in ADDRESSES)
+        # There is deliberately no read endpoint for the unselected address.
+        data = ''.join(f'<entry name="{name}"/>' for name in [*ADDRESSES, 'Unselected'])
     else:
         for name, value in ADDRESSES.items():
             if xpath == f"{PATH}[@name='{name}']":
@@ -47,7 +48,8 @@ def identity(kind, attrs):
 def case(provider):
     return {
         'hosts': [HOST], 'env': {'PANOS_HOSTNAME': HOST, 'PANOS_API_KEY': KEY}, 'sensitive': [KEY],
-        'args': [provider, '--panos-v2', '--resources=addresses', '--vsys=vsys2'],
+        'args': [provider, '--panos-v2', '--resources=addresses', '--vsys=vsys2',
+                 '--filter=Type=address;Name=name;Value=Web-01:Web_01'],
         'operation': operation, 'route': route, 'identity': identity,
         'discovery': [PATH + '/@name'], 'reads': [f"{PATH}[@name='{name}']" for name in ADDRESSES],
         'expected': {'panos_address': ['vsys2/Web-01', 'vsys2/Web_01']},

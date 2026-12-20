@@ -72,6 +72,9 @@ func TestPanosV2AddressDiscovery(t *testing.T) {
 				t.Fatal(err)
 			}
 			g := p.GetService()
+			if err := g.ParseFilters([]string{"address=vsys2:Web-01"}); err == nil {
+				t.Fatal("accepted a v1 address ID")
+			}
 			id := base64.StdEncoding.EncodeToString([]byte(`{"location":` + tc.location + `,"name":"Web-01"}`))
 			if err := g.ParseFilters([]string{"panos_address=" + id}); err != nil {
 				t.Fatal(err)
@@ -110,6 +113,19 @@ func TestPanosV2AddressDiscovery(t *testing.T) {
 			r.InstanceState.TypedAttributes = json.RawMessage(`{"name":"Web-01","location":{"vsys":{"name":"vsys3"}}}`)
 			if err := g.PostConvertHook(); err == nil {
 				t.Error("accepted a different location after refresh")
+			}
+
+			// Only identities known to match should ever reach provider refresh.
+			g.SetResources(nil)
+			if err := g.ParseFilters([]string{"Type=address;Name=name;Value=Web_01", "Name=fqdn;Value=web.example.test"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.InitResources(); err != nil {
+				t.Fatal(err)
+			}
+			want := base64.StdEncoding.EncodeToString([]byte(`{"location":` + tc.location + `,"name":"Web_01"}`))
+			if got := g.GetResources(); len(got) != 1 || got[0].InstanceState.ID != want {
+				t.Fatalf("name filter scheduled the wrong reads: %v", got)
 			}
 		})
 	}

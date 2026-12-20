@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/PaloAltoNetworks/pango"
@@ -100,14 +102,47 @@ type addressGenerator struct {
 	location addressLocation
 }
 
-func (g *addressGenerator) InitResources() error {
+func (g *addressGenerator) ParseFilters(raw []string) error {
+	if err := g.Service.ParseFilters(raw); err != nil {
+		return err
+	}
 	for i := range g.Filter {
 		f := &g.Filter[i]
 		f.ServiceName = strings.TrimPrefix(f.ServiceName, "panos_")
 		if f.ServiceName != "" && f.ServiceName != "address" {
 			return errors.New("panos v2: only address filters are supported")
 		}
+		if f.FieldPath != "id" {
+			continue
+		}
+		// Normalize equivalent JSON order/whitespace but never treat a v1
+		// scope:name or an ID from a different location as an empty result.
+		location := g.location.object()
+		for j, id := range f.AcceptableValues {
+			data, err := base64.StdEncoding.DecodeString(id)
+			var identity addressIdentity
+			if err != nil || json.Unmarshal(data, &identity) != nil || !reflect.DeepEqual(identity.Location, location) {
+				return errors.New("panos v2: expected a base64 address ID for the selected location")
+			}
+			f.AcceptableValues[j], err = identity.importID()
+			if err != nil {
+				return err
+			}
+		}
 	}
+	return nil
+}
+
+func (g *addressGenerator) matchesName(name string) bool {
+	for _, f := range g.Filter {
+		if f.FieldPath == "name" && f.AcceptableValues != nil && !slices.Contains(f.AcceptableValues, name) {
+			return false
+		}
+	}
+	return true
+}
+
+func (g *addressGenerator) InitResources() error {
 	client, err := pango.Connect(pango.Client{CheckEnvironment: true, VerifyCertificate: true, Logging: pango.LogQuiet})
 	if err != nil {
 		return err
@@ -134,6 +169,9 @@ func (g *addressGenerator) InitResources() error {
 	}
 	location := g.location.object()
 	for _, name := range names {
+		if !g.matchesName(name) {
+			continue
+		}
 		id, err := (addressIdentity{Location: location, Name: name}).importID()
 		if err != nil {
 			return err
