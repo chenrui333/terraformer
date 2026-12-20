@@ -37,6 +37,8 @@ func TestCloudFrontExactIDsAvoidUnrelatedLists(t *testing.T) {
 	svc := cloudFrontTestReader(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/xml")
 		switch r.URL.Path {
+		case "/2020-05-31/key-value-store/my-store":
+			fmt.Fprint(w, `<KeyValueStore><Name>my-store</Name><Id>different-uuid</Id><Status>READY</Status></KeyValueStore>`)
 		case "/2020-05-31/anycast-ip-list/IP1":
 			fmt.Fprint(w, `<AnycastIpList><Id>IP1</Id><Name>ips</Name><IpCount>21</IpCount><Status>Deployed</Status></AnycastIpList>`)
 		case "/2020-05-31/connection-group/CG1":
@@ -53,6 +55,7 @@ func TestCloudFrontExactIDsAvoidUnrelatedLists(t *testing.T) {
 		"Type=cloudfront_monitoring_subscription;Name=id;Value=D1",
 		"Type=aws_cloudfront_connection_group;Name=id;Value=CG1",
 		"Type=cloudfront_anycast_ip_list;Name=id;Value=IP1",
+		"Type=cloudfront_key_value_store;Name=id;Value=my-store",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -64,6 +67,7 @@ func TestCloudFrontExactIDsAvoidUnrelatedLists(t *testing.T) {
 		"aws_cloudfront_monitoring_subscription": "D1",
 		"aws_cloudfront_anycast_ip_list":         "IP1",
 		"aws_cloudfront_connection_group":        "CG1",
+		"aws_cloudfront_key_value_store":         "my-store",
 	}
 	for _, resource := range g.Resources {
 		kind := resource.InstanceInfo.Type
@@ -77,6 +81,43 @@ func TestCloudFrontExactIDsAvoidUnrelatedLists(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatalf("missing resources: %v", want)
+	}
+}
+
+func TestCloudFrontFilteredSubscriptionSkipsUnrelatedDistributions(t *testing.T) {
+	svc := cloudFrontTestReader(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/2020-05-31/distributions/D2/monitoring-subscription" {
+			t.Errorf("unrelated request: %s", r.URL)
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		fmt.Fprint(w, `<MonitoringSubscription><RealtimeMetricsSubscriptionConfig><RealtimeMetricsSubscriptionStatus>Enabled</RealtimeMetricsSubscriptionStatus></RealtimeMetricsSubscriptionConfig></MonitoringSubscription>`)
+	})
+	g := &CloudFrontGenerator{}
+	if err := g.ParseFilters([]string{"Type=cloudfront_monitoring_subscription;Name=distribution_id;Value=D2"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.loadResources(svc); err != nil || len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != "D2" {
+		t.Fatalf("expected only D2, got %#v, %v", g.Resources, err)
+	}
+}
+
+func TestCloudFrontOptionalUnavailable(t *testing.T) {
+	g := &CloudFrontGenerator{}
+	for _, err := range []error{&types.AccessDenied{}, &types.UnsupportedOperation{}, &types.EntityNotFound{}} {
+		if !g.optionalUnavailable("cloudfront_function", fmt.Errorf("list: %w", err)) {
+			t.Errorf("expected unavailable optional family: %v", err)
+		}
+	}
+	if g.optionalUnavailable("cloudfront_function", errors.New("malformed XML")) {
+		t.Error("suppressed an unexpected response error")
+	}
+	if err := g.ParseFilters([]string{"Type=cloudfront_function;Name=id;Value=my-function"}); err != nil {
+		t.Fatal(err)
+	}
+	if g.optionalUnavailable("cloudfront_function", &types.AccessDenied{}) {
+		t.Error("suppressed denial of an explicitly selected family")
 	}
 }
 
@@ -107,7 +148,7 @@ func TestCloudFrontSubscriptionDiscovery(t *testing.T) {
 				}
 			})
 			g := &CloudFrontGenerator{}
-			if err := g.ParseFilters([]string{"Type=cloudfront_monitoring_subscription;Name=distribution_id;Value=D2"}); err != nil {
+			if err := g.ParseFilters([]string{"Type=cloudfront_monitoring_subscription;Name=monitoring_subscription.0.realtime_metrics_subscription_config.0.realtime_metrics_subscription_status;Value=Enabled"}); err != nil {
 				t.Fatal(err)
 			}
 			err := g.loadResources(svc)
@@ -178,6 +219,30 @@ func TestCloudFrontSkipUnmanageableAllocationsAndGroups(t *testing.T) {
 	}
 	if len(g.Resources) != 0 {
 		t.Fatalf("unexpected resources: %#v", g.Resources)
+	}
+}
+
+func TestCloudFrontAnycastReferences(t *testing.T) {
+	list := terraformutils.NewSimpleResource("IP1", "friendly-name", "aws_cloudfront_anycast_ip_list", "aws", nil)
+	g := &CloudFrontGenerator{}
+	for _, kind := range []string{"aws_cloudfront_distribution", "aws_cloudfront_connection_group"} {
+		r := terraformutils.NewSimpleResource("D1", "D1", kind, "aws", nil)
+		r.Item = map[string]interface{}{"anycast_ip_list_id": "IP1"}
+		g.Resources = append(g.Resources, r)
+	}
+	external := terraformutils.NewSimpleResource("D2", "D2", "aws_cloudfront_distribution", "aws", nil)
+	external.Item = map[string]interface{}{"anycast_ip_list_id": "external"}
+	g.Resources = append(g.Resources, external, list)
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range g.Resources[:2] {
+		if got := r.Item["anycast_ip_list_id"]; got != "${aws_cloudfront_anycast_ip_list."+list.ResourceName+".id}" {
+			t.Errorf("%s has incorrect reference %v", r.InstanceInfo.Type, got)
+		}
+	}
+	if external.Item["anycast_ip_list_id"] != "external" {
+		t.Error("rewrote an Anycast list outside the selected inventory")
 	}
 }
 

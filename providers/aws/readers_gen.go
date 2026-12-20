@@ -371,6 +371,10 @@ func (c *cloudformationSDKReader) ListStacks(ctx context.Context, in *cloudforma
 
 type cloudfrontSDKReader cloudfront.Client
 
+func (c *cloudfrontSDKReader) DescribeKeyValueStore(ctx context.Context, in *cloudfront.DescribeKeyValueStoreInput, opts ...func(*cloudfront.Options)) (*cloudfront.DescribeKeyValueStoreOutput, error) {
+	return (*cloudfront.Client)(c).DescribeKeyValueStore(ctx, in, opts...)
+}
+
 func (c *cloudfrontSDKReader) GetAnycastIpList(ctx context.Context, in *cloudfront.GetAnycastIpListInput, opts ...func(*cloudfront.Options)) (*cloudfront.GetAnycastIpListOutput, error) {
 	return (*cloudfront.Client)(c).GetAnycastIpList(ctx, in, opts...)
 }

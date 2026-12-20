@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"regexp"
 	"strings"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
 var cloudFrontAllowEmptyValues = []string{"tags."}
@@ -73,9 +75,11 @@ func (g *CloudFrontGenerator) loadResources(svc *cloudfrontSDKReader) error {
 		if !g.selected(loader.resourceType) {
 			continue
 		}
+		before := len(g.Resources)
 		if err := loader.load(svc); err != nil {
-			var unsupported *types.UnsupportedOperation
-			if errors.As(err, &unsupported) && !awsHasTypedFilter(g.Filter, loader.resourceType) {
+			// Never discard an explicitly requested family or accept a partial inventory.
+			if loader.resourceType != "cloudfront_cache_policy" && len(g.Resources) == before &&
+				g.optionalUnavailable(loader.resourceType, err) {
 				continue
 			}
 			return fmt.Errorf("discovering %s: %w", loader.resourceType, err)
@@ -84,8 +88,25 @@ func (g *CloudFrontGenerator) loadResources(svc *cloudfrontSDKReader) error {
 	return nil
 }
 
+func (g *CloudFrontGenerator) optionalUnavailable(resourceType string, err error) bool {
+	if awsHasTypedFilter(g.Filter, resourceType) {
+		return false
+	}
+	var unsupported *types.UnsupportedOperation
+	var missing *types.EntityNotFound
+	var denied *types.AccessDenied
+	if errors.As(err, &unsupported) || errors.As(err, &missing) || errors.As(err, &denied) {
+		log.Printf("Skipping unavailable optional CloudFront resource type %s", resourceType)
+		return true
+	}
+	return false
+}
+
 func (g *CloudFrontGenerator) loadDistributions(svc *cloudfrontSDKReader, distributions, subscriptions bool) error {
 	subscriptionIDs := awsTypedIDFilterValues(g.Filter, "cloudfront_monitoring_subscription")
+	if len(subscriptionIDs) == 0 {
+		subscriptionIDs = awsTypedFilterValues(g.Filter, "cloudfront_monitoring_subscription", "distribution_id")
+	}
 	if subscriptions && len(subscriptionIDs) > 0 {
 		for id := range subscriptionIDs {
 			if err := g.loadMonitoringSubscription(svc, id); err != nil {
@@ -144,7 +165,8 @@ func (g *CloudFrontGenerator) loadMonitoringSubscription(svc *cloudfrontSDKReade
 	if err != nil {
 		var missing *types.NoSuchMonitoringSubscription
 		var deleted *types.NoSuchDistribution
-		if errors.As(err, &missing) || errors.As(err, &deleted) {
+		if errors.As(err, &missing) || errors.As(err, &deleted) ||
+			g.optionalUnavailable("cloudfront_monitoring_subscription", err) {
 			return nil
 		}
 		return fmt.Errorf("reading CloudFront monitoring subscription for %s: %w", distributionID, err)
@@ -597,6 +619,22 @@ func (g *CloudFrontGenerator) loadVpcOrigins(svc *cloudfrontSDKReader) error {
 }
 
 func (g *CloudFrontGenerator) loadKeyValueStores(svc *cloudfrontSDKReader) error {
+	if names := awsTypedIDFilterValues(g.Filter, "cloudfront_key_value_store"); len(names) > 0 {
+		for name := range names {
+			out, err := svc.DescribeKeyValueStore(context.TODO(), &cloudfront.DescribeKeyValueStoreInput{Name: aws.String(name)})
+			if err != nil {
+				var missing *types.EntityNotFound
+				if errors.As(err, &missing) {
+					continue
+				}
+				return err
+			}
+			if out.KeyValueStore != nil {
+				g.addKeyValueStore(*out.KeyValueStore)
+			}
+		}
+		return nil
+	}
 	p := cloudfront.NewListKeyValueStoresPaginator(svc, &cloudfront.ListKeyValueStoresInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -607,18 +645,19 @@ func (g *CloudFrontGenerator) loadKeyValueStores(svc *cloudfrontSDKReader) error
 			continue
 		}
 		for _, store := range page.KeyValueStoreList.Items {
-			name := StringValue(store.Name)
-			if name == "" || StringValue(store.Status) != "READY" {
-				continue
-			}
-			// Import accepts the name; Read uses the name attribute and returns a UUID.
-			g.Resources = append(g.Resources, terraformutils.NewResource(
-				name, name, "aws_cloudfront_key_value_store", "aws",
-				map[string]string{"name": name}, cloudFrontAllowEmptyValues, nil,
-			))
+			g.addKeyValueStore(store)
 		}
 	}
 	return nil
+}
+
+func (g *CloudFrontGenerator) addKeyValueStore(store types.KeyValueStore) {
+	name := StringValue(store.Name)
+	if name == "" || StringValue(store.Status) != "READY" {
+		return
+	}
+	// Import seeds the name used by Read, which then returns the store UUID.
+	g.addFrameworkResource(name, "aws_cloudfront_key_value_store")
 }
 
 func (g *CloudFrontGenerator) loadAnycastIPLists(svc *cloudfrontSDKReader) error {
@@ -677,7 +716,7 @@ func (g *CloudFrontGenerator) addAnycastIPList(list types.AnycastIpListSummary) 
 		(list.IpAddressType != "" && list.IpAddressType != types.IpAddressTypeIpv4) {
 		return
 	}
-	g.Resources = append(g.Resources, terraformutils.NewSimpleResource(id, id, "aws_cloudfront_anycast_ip_list", "aws", cloudFrontAllowEmptyValues))
+	g.addFrameworkResource(id, "aws_cloudfront_anycast_ip_list")
 }
 
 func (g *CloudFrontGenerator) loadConnectionGroups(svc *cloudfrontSDKReader) error {
@@ -721,19 +760,33 @@ func (g *CloudFrontGenerator) addConnectionGroup(group types.ConnectionGroupSumm
 		group.IsDefault == nil || *group.IsDefault || group.ViewerFallback != nil {
 		return
 	}
-	g.Resources = append(g.Resources, terraformutils.NewResource(
-		id, id, "aws_cloudfront_connection_group", "aws",
-		map[string]string{"wait_for_deployment": "true"}, cloudFrontAllowEmptyValues, nil,
-	))
+	g.addFrameworkResource(id, "aws_cloudfront_connection_group")
+}
+
+func (g *CloudFrontGenerator) addFrameworkResource(id, resourceType string) {
+	r := terraformutils.NewSimpleResource(id, id, resourceType, "aws", cloudFrontAllowEmptyValues)
+	// Read preserves prior timeouts. Import seeds null instead of a synthetic
+	// empty flatmap object, which would otherwise cause an in-place update.
+	r.InstanceState.Meta = map[string]any{tfcompat.MetaKeyImportBeforeRead: true}
+	g.Resources = append(g.Resources, r)
 }
 
 func (g *CloudFrontGenerator) PostConvertHook() error {
-	for i, r := range g.Resources {
-		if r.InstanceInfo.Type != "aws_cloudfront_distribution" {
-			continue
+	anycast := make(map[string]string)
+	for _, r := range g.Resources {
+		if r.InstanceInfo.Type == "aws_cloudfront_anycast_ip_list" {
+			anycast[cloudFrontResourceID(r)] = cloudFrontReference(r, "id")
 		}
-
-		g.linkDistributionReferences(i)
+	}
+	for i, r := range g.Resources {
+		if r.InstanceInfo.Type == "aws_cloudfront_distribution" {
+			g.linkDistributionReferences(i)
+		}
+		if r.InstanceInfo.Type == "aws_cloudfront_distribution" || r.InstanceInfo.Type == "aws_cloudfront_connection_group" {
+			if id, ok := r.Item["anycast_ip_list_id"].(string); ok && anycast[id] != "" {
+				r.Item["anycast_ip_list_id"] = anycast[id]
+			}
+		}
 	}
 	return nil
 }
