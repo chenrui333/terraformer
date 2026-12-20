@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
@@ -92,6 +93,12 @@ func TestPanosV2AddressDiscovery(t *testing.T) {
 			rows := g.GetResources()
 			if len(rows) != 1 || rows[0].InstanceState.ID != id || rows[0].InstanceInfo.Type != "panos_address" {
 				t.Fatalf("expected one location-specific address, got %v", rows)
+			}
+			if err := p.ValidateImportPlan(map[string][]terraformutils.Resource{"addresses": rows}); err != nil {
+				t.Fatalf("rejected fresh v2 import: %v", err)
+			}
+			if err := p.ValidateImportPlan(map[string][]terraformutils.Resource{"firewall_objects": rows}); err == nil {
+				t.Fatal("v2 accepted v1 service")
 			}
 			r := &rows[0]
 			if r.InstanceState.Meta[tfcompat.MetaKeyImportBeforeRead] != true || r.InstanceState.Meta[tfcompat.MetaKeyPreserveIDAfterRefresh] != true {

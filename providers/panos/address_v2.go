@@ -49,23 +49,26 @@ func (p *PanosProvider) DiscoveryArgs() []string {
 	return []string{fmt.Sprintf("v2:%x", sha256.Sum256([]byte(target)))}
 }
 
-// The framework calls this for plan export and replay, not fresh imports.
-// Go callers can supply their own initialized adapter on replay.
+// Fresh imports also pass through ImportFromPlan. Saved selectors are checked
+// separately; here bind the inventory to the adapter supplied by the caller.
 func (p *PanosProvider) ValidateImportPlan(resources map[string][]terraformutils.Resource) error {
-	if p.V2 {
-		return errors.New("panos v2: use a fresh import, not a saved plan")
+	if p.V2 && p.location.kind == "" {
+		return errors.New("panos v2: use a fresh import with an explicit location")
 	}
 	for service, rows := range resources {
-		if service == "addresses" {
-			return errors.New("panos v2: addresses require a fresh import")
+		if (service == "addresses") != p.V2 {
+			return errors.New("panos: incompatible service; use a fresh import with the matching adapter")
 		}
 		for i := range rows {
-			if info := rows[i].InstanceInfo; info != nil && info.Type == "panos_address" {
-				return errors.New("panos v2: panos_address requires a fresh import")
+			if info := rows[i].InstanceInfo; info != nil && (info.Type == "panos_address") != p.V2 {
+				return errors.New("panos: incompatible address type; use a fresh import with the matching adapter")
 			}
 		}
 	}
-	return checkProviderVersion()
+	if !p.V2 {
+		return checkProviderVersion()
+	}
+	return nil
 }
 
 // AddressImportState in PaloAltoNetworks/panos 2.0.15 takes standard base64
