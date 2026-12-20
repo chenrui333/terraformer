@@ -65,7 +65,8 @@ def serve(case):
 
         do_GET = do_HEAD = do_POST = do_LIST = do_PUT = respond
 
-    with ThreadingHTTPServer(('127.0.0.1', 443), Handler) as server:
+    # Non-HTTP fixtures can speak their own protocol on the same TLS socket.
+    with ThreadingHTTPServer(('127.0.0.1', 443), case.get('handler', Handler)) as server:
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(BIN / 'cert.pem', BIN / 'key.pem')
         server.socket = tls.wrap_socket(server.socket, server_side=True)
