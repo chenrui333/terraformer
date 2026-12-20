@@ -7,6 +7,26 @@
 * Remove `gmailfilter` and its standalone binaries. Use the Gmail API for
   mailbox labels and filters. Keep the original Terraformer binary for
   offline recovery of earlier plans; back up existing state before migrating.
+* AWS Lex V1 (`lex`) and its Amazon Connect bot association are retired.
+  Discover supported Lex V2 resources with `lexv2models`. Do not relabel V1
+  state as V2. Regenerate affected plans in a fresh output directory.
+* [Datadog](docs/datadog.md) now requires both API and application keys and
+  access to the current user’s organization, even with validation disabled.
+  Back up old output and rediscover in a fresh directory per site and
+  organization. Old plans cannot establish the original organization.
+* [Kubernetes](docs/kubernetes.md) and [Helm](docs/helm.md) require permission
+  to get the `kube-system` namespace to verify the cluster UID. Regenerate
+  unverified plans in fresh destinations; keep SQL stores separate.
+
+### Import changes
+
+* [PAN-OS](docs/panos.md) defaults to v1. Use `--panos-v2` only for fresh
+  address imports with provider 2.0.15. Initialize a separate workspace;
+  do not reuse v1 state or saved plans.
+* [AWS](docs/aws.md) now discovers Lambda layer permissions, ECS daemons,
+  CloudFront Anycast IP lists and connection groups. Check permissions and
+  compare inventories before adopting new resources. Incomplete RDS child
+  or EKS access discovery now fails rather than publishing partial results.
 
 ## 0.14.0 — 2026-12-19
 
