@@ -4,6 +4,7 @@ package aws
 
 import (
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -11,6 +12,49 @@ import (
 	secretstypes "github.com/aws/aws-sdk-go-v2/service/secretsmanager/types"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
+
+func TestSecretsManagerMetadataDiscovery(t *testing.T) {
+	const arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:orders-000000"
+	for _, tc := range []struct {
+		name, response string
+		denied         bool
+	}{
+		{"absent policy", `{}`, false},
+		{"denied policy", `{"__type":"AccessDeniedException","message":"forbidden"}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			policies := 0
+			service := discoveryService(func(r *http.Request) (*http.Response, error) {
+				switch op := r.Header.Get("X-Amz-Target"); op {
+				case "secretsmanager.ListSecrets":
+					return securityJSONResponse(200, `{"SecretList":[
+						{"Name":"deleted","ARN":"gone","DeletedDate":1700000000},
+						{"Name":"replica","ARN":"west","PrimaryRegion":"us-west-2"},
+						{"Name":"database","ARN":"db","OwningService":"rds"},
+						{"Name":"orders","ARN":"`+arn+`","PrimaryRegion":"us-east-1"}
+					]}`)
+				case "secretsmanager.GetResourcePolicy":
+					policies++
+					if tc.denied {
+						return securityJSONResponse(403, tc.response)
+					}
+					return securityJSONResponse(200, tc.response)
+				default:
+					t.Fatalf("unexpected non-metadata operation: %s", op)
+					return nil, nil
+				}
+			})
+			g := SecretsManagerGenerator{AWSService: service}
+			err := g.InitResources()
+			if (err != nil) != tc.denied || policies != 1 {
+				t.Fatalf("policy calls = %d, error = %v", policies, err)
+			}
+			if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != arn {
+				t.Fatalf("unexpected secret inventory: %v", g.Resources)
+			}
+		})
+	}
+}
 
 func TestSecretsManagerPostConvertHookMovesSplitPolicyOutOfSecret(t *testing.T) {
 	secretARN := "arn:aws:secretsmanager:us-east-1:123456789012:secret:orders-abc123"

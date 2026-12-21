@@ -4,8 +4,11 @@ package aws
 
 import (
 	"context"
-	"log"
+	"errors"
+	"fmt"
+	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	"github.com/aws/aws-sdk-go-v2/service/kms/types"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -17,85 +20,123 @@ type KmsGenerator struct {
 	AWSService
 }
 
-func (g *KmsGenerator) InitResources() error {
-	config, e := g.generateConfig()
-	if e != nil {
-		return e
-	}
-	client := kms.NewFromConfig(config)
+// Aliases and grants can target customer keys that aws_kms_key cannot own.
+// In particular its Read rejects replicas, and it cannot recreate imported material.
+type kmsTarget struct {
+	customer bool
+	key      bool
+}
 
-	err := g.addKeys(client)
+func (g *KmsGenerator) InitResources() error {
+	config, err := g.generateConfig()
 	if err != nil {
 		return err
 	}
-	err = g.addAliases(client)
-	return err
+	client := kms.NewFromConfig(config)
+	all := !awsHasTypedFilter(g.Filter, "kms_key") && !awsHasTypedFilter(g.Filter, "kms_alias") && !awsHasTypedFilter(g.Filter, "kms_grant")
+	keys := all || awsHasApplicableFilter(g.Filter, "kms_key")
+	aliases := all || awsHasApplicableFilter(g.Filter, "kms_alias")
+	grants := all || awsHasApplicableFilter(g.Filter, "kms_grant")
+	targets := make(map[string]kmsTarget)
+	if keys || grants {
+		if err := g.addKeys(client, targets, keys, grants); err != nil {
+			return err
+		}
+	}
+	if aliases {
+		return g.addAliases(client, targets)
+	}
+	return nil
 }
 
-func (g *KmsGenerator) addKeys(client *kms.Client) error {
+func describeKMSTarget(client *kms.Client, targets map[string]kmsTarget, id string) (kmsTarget, error) {
+	if target, ok := targets[id]; ok {
+		return target, nil
+	}
+	out, err := client.DescribeKey(context.TODO(), &kms.DescribeKeyInput{KeyId: aws.String(id)})
+	if err != nil {
+		var missing *types.NotFoundException
+		if errors.As(err, &missing) {
+			return kmsTarget{}, nil
+		}
+		return kmsTarget{}, fmt.Errorf("describing KMS key %s: %w", id, err)
+	}
+	key := out.KeyMetadata
+	if key == nil || StringValue(key.KeyId) != id {
+		return kmsTarget{}, fmt.Errorf("DescribeKey returned no matching KMS key for %s", id)
+	}
+	customer := key.KeyManager == types.KeyManagerTypeCustomer &&
+		(key.KeyState == types.KeyStateEnabled || key.KeyState == types.KeyStateDisabled)
+	primary := !aws.ToBool(key.MultiRegion) || (key.MultiRegionConfiguration != nil &&
+		key.MultiRegionConfiguration.MultiRegionKeyType == types.MultiRegionKeyTypePrimary)
+	target := kmsTarget{customer: customer, key: customer && primary && key.Origin != types.OriginTypeExternal}
+	targets[id] = target
+	return target, nil
+}
+
+func (g *KmsGenerator) addKeys(client *kms.Client, targets map[string]kmsTarget, keys, grants bool) error {
+	ids := awsTypedIDFilterValues(g.Filter, "kms_key")
+	seen := awsPageTokens{}
 	p := kms.NewListKeysPaginator(client, &kms.ListKeysInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("ListKeys", page.NextMarker, page.Truncated); err != nil {
+			return err
+		}
 		for _, key := range page.Keys {
-			keyDescription, err := client.DescribeKey(context.TODO(), &kms.DescribeKeyInput{
-				KeyId: key.KeyId,
-			})
-			if err != nil {
-				log.Println(err)
+			id := StringValue(key.KeyId)
+			selected := keys && awsIDFilterAllows(ids, id)
+			if id == "" || (!selected && !grants) {
 				continue
 			}
-			if keyDescription.KeyMetadata.KeyManager == types.KeyManagerTypeCustomer {
-				keyID := *key.KeyId
-				resource := terraformutils.NewResource(
-					keyID,
-					keyID,
-					"aws_kms_key",
-					"aws",
-					map[string]string{
-						"key_id": keyID,
-					},
-					kmsAllowEmptyValues,
-					map[string]interface{}{},
-				)
+			target, err := describeKMSTarget(client, targets, id)
+			if err != nil {
+				return err
+			}
+			if selected && target.key {
+				resource := terraformutils.NewResource(id, id, "aws_kms_key", "aws", map[string]string{
+					"key_id": id, "bypass_policy_lockout_safety_check": "false",
+				}, kmsAllowEmptyValues, nil)
 				resource.SlowQueryRequired = true
 				g.Resources = append(g.Resources, resource)
-
-				g.addGrants(key.KeyId, client)
+			}
+			if grants && target.customer {
+				if err := g.addGrants(key.KeyId, client); err != nil {
+					return err
+				}
 			}
 		}
 	}
 	return nil
 }
 
-func (g *KmsGenerator) addAliases(client *kms.Client) error {
+func (g *KmsGenerator) addAliases(client *kms.Client, targets map[string]kmsTarget) error {
+	ids := awsTypedIDFilterValues(g.Filter, "kms_alias")
+	seen := awsPageTokens{}
 	p := kms.NewListAliasesPaginator(client, &kms.ListAliasesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("ListAliases", page.NextMarker, page.Truncated); err != nil {
+			return err
+		}
 		for _, alias := range page.Aliases {
-			if alias.TargetKeyId == nil {
+			name, id := StringValue(alias.AliasName), StringValue(alias.TargetKeyId)
+			if name == "" || id == "" || strings.HasPrefix(name, "alias/aws/") || !awsIDFilterAllows(ids, name) {
 				continue
 			}
-			keyDescription, err := client.DescribeKey(context.TODO(), &kms.DescribeKeyInput{
-				KeyId: alias.TargetKeyId,
-			})
+			target, err := describeKMSTarget(client, targets, id)
 			if err != nil {
-				log.Println(err)
-				continue
+				return err
 			}
-			if keyDescription.KeyMetadata.KeyManager == types.KeyManagerTypeCustomer {
-				resource := terraformutils.NewSimpleResource(
-					*alias.AliasName,
-					*alias.AliasName,
-					"aws_kms_alias",
-					"aws",
-					kmsAllowEmptyValues,
-				)
+			if target.customer {
+				resource := terraformutils.NewSimpleResource(name, name, "aws_kms_alias", "aws", kmsAllowEmptyValues)
+				resource.IgnoreKeys = append(resource.IgnoreKeys, "^name_prefix$")
 				resource.SlowQueryRequired = true
 				g.Resources = append(g.Resources, resource)
 			}
@@ -104,27 +145,36 @@ func (g *KmsGenerator) addAliases(client *kms.Client) error {
 	return nil
 }
 
-func (g *KmsGenerator) addGrants(keyID *string, client *kms.Client) {
-	p := kms.NewListGrantsPaginator(client, &kms.ListGrantsInput{
-		KeyId: keyID,
-	})
+func (g *KmsGenerator) addGrants(keyID *string, client *kms.Client) error {
+	seen := awsPageTokens{}
+	p := kms.NewListGrantsPaginator(client, &kms.ListGrantsInput{KeyId: keyID})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			log.Println(err)
-			return
+			var missing *types.NotFoundException
+			if errors.As(err, &missing) && len(seen) == 0 {
+				return nil
+			}
+			return fmt.Errorf("listing grants for KMS key %s: %w", *keyID, err)
+		}
+		if err := seen.check("ListGrants", page.NextMarker, page.Truncated); err != nil {
+			return err
 		}
 		for _, grant := range page.Grants {
 			grantID := *grant.KeyId + ":" + *grant.GrantId
-			resource := terraformutils.NewSimpleResource(
-				grantID,
-				grantID,
-				"aws_kms_grant",
-				"aws",
-				kmsAllowEmptyValues,
-			)
+			resource := terraformutils.NewSimpleResource(grantID, grantID, "aws_kms_grant", "aws", kmsAllowEmptyValues)
 			resource.SlowQueryRequired = true
 			g.Resources = append(g.Resources, resource)
 		}
 	}
+	return nil
+}
+
+func (g *KmsGenerator) PostConvertHook() error {
+	for _, resource := range g.Resources {
+		if resource.InstanceInfo.Type == "aws_kms_key" {
+			wrapSecretPolicy(resource.Item)
+		}
+	}
+	return nil
 }
