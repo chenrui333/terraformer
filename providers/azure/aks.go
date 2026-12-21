@@ -2,6 +2,10 @@
 
 package azure
 
+import "regexp"
+
+var aksPoolName = regexp.MustCompile(`^[a-z][a-z0-9]{0,11}$`)
+
 type aksGenerator struct {
 	AzureService
 }
@@ -31,7 +35,7 @@ func (g *aksGenerator) InitResources() error {
 			// managed cluster read would additionally fetch kube credentials.
 			p := pool.Properties
 			if p.ProvisioningState == "Succeeded" && p.Mode == "User" && p.Type == "VirtualMachineScaleSets" &&
-				p.VMSize != "" && p.Count != nil && *p.Count >= 0 && *p.Count <= 1000 && g.selectedID(kind, pool.ID) {
+				p.VMSize != "" && p.Count != nil && *p.Count >= 0 && *p.Count <= 1000 && aksPoolName.MatchString(pool.Name) && g.selectedID(kind, pool.ID) {
 				g.appendARM(kind, pool.ID, pool.Name)
 			}
 			return nil

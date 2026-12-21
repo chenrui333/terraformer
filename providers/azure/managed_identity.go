@@ -42,6 +42,9 @@ func (g *managedIdentityGenerator) InitResources() error {
 		if f.FieldPath != "id" || (kind != identityKind && kind != federationKind) {
 			continue
 		}
+		if tenant == "" {
+			return errors.New("set ARM_TENANT_ID to verify managed identity ownership")
+		}
 		for _, id := range f.AcceptableValues {
 			if seen[id] || !g.selectedID(kind, id) {
 				continue
@@ -62,7 +65,7 @@ func (g *managedIdentityGenerator) InitResources() error {
 				}
 				p := identity.Properties
 				if !strings.EqualFold(parent, identity.ID) || !strings.EqualFold(name, identity.Name) || identity.Location == "" ||
-					p.ClientID == "" || p.PrincipalID == "" || p.TenantID == "" || (tenant != "" && !strings.EqualFold(tenant, p.TenantID)) {
+					p.ClientID == "" || p.PrincipalID == "" || !strings.EqualFold(tenant, p.TenantID) {
 					return errors.New("incomplete managed identity or unexpected ARM identity scope")
 				}
 				verified[parent] = true
