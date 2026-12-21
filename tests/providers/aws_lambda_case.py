@@ -26,7 +26,8 @@ def case(key):
         "Principal": {"AWS": "arn:aws:iam::210987654321:root"}, "Resource": f"{layer_arn}:2",
     }]}
     responses = {
-        functions: {"Functions": [{"FunctionName": name, "FunctionArn": arn}]},
+        functions: {"Functions": [{"FunctionName": "other", "FunctionArn": f"{base}:function:other"},
+                                  {"FunctionName": name, "FunctionArn": arn}]},
         aliases: {"Aliases": [alias]},
         f"{aliases}/prod": alias,
         configs: {"FunctionEventInvokeConfigs": [latest], "NextMarker": "more-configs"},
@@ -54,6 +55,7 @@ def case(key):
     return api_case(
         key, "lambda", "lambda", handle,
         flags=[f"--filter=Type=lambda_alias;Name=function_name;Value={name}",
+               f"--filter=Type=lambda_function_event_invoke_config;Name=id;Value='{arn}':'{arn}:prod'",
                "--filter=Type=lambda_function_event_invoke_config;Name=maximum_event_age_in_seconds;Value=600:300",
                f"--filter=Type=lambda_layer_version_permission;Name=layer_name;Value={layer}"],
         expected={"aws_lambda_alias": [alias["AliasArn"]], "aws_lambda_function_event_invoke_config": [arn, f"{arn}:prod"],

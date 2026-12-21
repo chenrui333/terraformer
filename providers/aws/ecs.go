@@ -140,10 +140,44 @@ func (g *EcsGenerator) listECSClusters(svc *ecsSDKReader, emit bool) ([]ecsClust
 	return clusters, nil
 }
 
+func ecsServiceIDClusters(ids map[string]bool) map[string]bool {
+	clusters := make(map[string]bool, len(ids))
+	for id := range ids {
+		_, path, _ := strings.Cut(id, ":service/")
+		cluster, _, ok := strings.Cut(path, "/")
+		if !ok {
+			// Short-format service ARNs don't identify a cluster.
+			return nil
+		}
+		clusters[cluster] = true
+	}
+	return clusters
+}
+
 func (g *EcsGenerator) addECSServices(svc *ecsSDKReader, clusters []ecsClusterReference, emit, taskSets bool) error {
 	ids := awsTypedIDFilterValues(g.Filter, "ecs_service")
+	idClusters := ecsServiceIDClusters(ids)
+	serviceClusters := awsTypedFilterValues(g.Filter, "ecs_service", "cluster")
+	serviceNames := awsTypedFilterValues(g.Filter, "ecs_service", "name")
+	taskClusters := awsTypedFilterValues(g.Filter, "ecs_task_set", "cluster")
+	taskServices := awsTypedFilterValues(g.Filter, "ecs_task_set", "service")
+	// Keep each task set's service and cluster paired across multi-ID filters.
+	taskParents := map[string]map[string]bool{}
+	for id := range awsTypedIDFilterValues(g.Filter, "ecs_task_set") {
+		_, parent, _ := strings.Cut(id, ",")
+		service, cluster, _ := strings.Cut(parent, ",")
+		if taskParents[cluster] == nil {
+			taskParents[cluster] = map[string]bool{}
+		}
+		taskParents[cluster][service] = true
+	}
 	var services []ecsServiceReference
 	for _, cluster := range clusters {
+		listServices := emit && awsIDFilterAllows(serviceClusters, cluster.name) && awsIDFilterAllows(idClusters, cluster.name)
+		listTasks := taskSets && awsIDFilterAllows(taskClusters, cluster.name) && (len(taskParents) == 0 || taskParents[cluster.name] != nil)
+		if !listServices && !listTasks {
+			continue
+		}
 		seen := awsPageTokens{}
 		p := ecs.NewListServicesPaginator(svc, &ecs.ListServicesInput{Cluster: &cluster.arn})
 		for p.HasMorePages() {
@@ -158,11 +192,12 @@ func (g *EcsGenerator) addECSServices(svc *ecsSDKReader, clusters []ecsClusterRe
 				return err
 			}
 			for _, id := range page.ServiceArns {
-				selected := emit && awsIDFilterAllows(ids, id)
-				if !selected && !taskSets {
+				name := arnLastSegment(id, "/")
+				selected := listServices && awsIDFilterAllows(ids, id) && awsIDFilterAllows(serviceNames, name)
+				loadTasks := listTasks && awsIDFilterAllows(taskServices, name) && awsIDFilterAllows(taskParents[cluster.name], name)
+				if !selected && !loadTasks {
 					continue
 				}
-				name := arnLastSegment(id, "/")
 				output, err := svc.DescribeServices(context.TODO(), &ecs.DescribeServicesInput{
 					Cluster: &cluster.arn, Services: []string{name},
 				})
@@ -180,7 +215,7 @@ func (g *EcsGenerator) addECSServices(svc *ecsSDKReader, clusters []ecsClusterRe
 					continue
 				}
 				// ECS and CodeDeploy own the task sets of their deployments.
-				if taskSets && details.DeploymentController != nil && details.DeploymentController.Type == ecstypes.DeploymentControllerTypeExternal {
+				if loadTasks && details.DeploymentController != nil && details.DeploymentController.Type == ecstypes.DeploymentControllerTypeExternal {
 					services = append(services, ecsServiceReference{name: name, clusterARN: cluster.arn, clusterName: cluster.name})
 				}
 				if selected {

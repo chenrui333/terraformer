@@ -76,5 +76,5 @@ def case(key):
         discovery=[anycast, groups, stores], reads=[*reads, tags],
         flags=["--filter=Type=cloudfront_anycast_ip_list;Name=name;Value=fixture-ips",
                "--filter=Type=aws_cloudfront_connection_group;Name=name;Value=fixture-edge",
-               "--filter=Type=cloudfront_key_value_store;Name=name;Value=fixture-store"],
+               "--filter=Type=cloudfront_key_value_store;Name=comment;Value=Edge configuration"],
     )
