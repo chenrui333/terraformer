@@ -10,6 +10,16 @@ def case(key):
     rules = server_id + '/firewallRules'
     networks = server_id + '/virtualNetworkRules'
     pools = server_id + '/elasticPools'
+    groups = server_id + '/failoverGroups'
+    group_id = groups + '/fixture-dr'
+    partner = GROUP_ID + servers + '/fixture-sql-standby'
+    group = {'id': group_id, 'name': 'fixture-dr', 'type': 'Microsoft.Sql/servers/failoverGroups',
+             'location': 'eastus', 'properties': {
+                 'replicationRole': 'Primary', 'replicationState': 'CATCH_UP',
+                 'databases': [server_id + '/databases/orders'],
+                 'partnerServers': [{'id': partner, 'location': 'westus', 'replicationRole': 'Secondary'}],
+                 'readOnlyEndpoint': {'failoverPolicy': 'Enabled'},
+                 'readWriteEndpoint': {'failoverPolicy': 'Automatic', 'failoverWithDataLossGracePeriodMinutes': 120}}}
     firewall_id = rules + '/office'
     vnet_rule_id = networks + '/apps'
     pool_id = pools + '/fixture-pool'
@@ -27,10 +37,12 @@ def case(key):
                            'perDatabaseSettings': {'minCapacity': 1, 'maxCapacity': 2}}}
     return arm_case(
         ['--resources=database', '--filter=mssql_firewall_rule=' + firewall_id,
-         '--filter=mssql_virtual_network_rule=' + vnet_rule_id, '--filter=mssql_elasticpool=' + pool_id],
+         '--filter=mssql_virtual_network_rule=' + vnet_rule_id, '--filter=mssql_elasticpool=' + pool_id,
+         '--filter=mssql_failover_group=' + group_id],
         {BASE + servers: ('2021-02-01-preview', [server]), rules: ('2020-11-01-preview', [firewall]),
-         networks: ('2020-11-01-preview', [vnet_rule]), pools: ('2021-08-01-preview', [pool])},
-        '2025-01-01', [firewall, vnet_rule, pool],
+         networks: ('2020-11-01-preview', [vnet_rule]), pools: ('2021-08-01-preview', [pool]),
+         groups: ('2020-11-01-preview', [group])},
+        '2025-01-01', [firewall, vnet_rule, pool, group],
         {'azurerm_mssql_firewall_rule': [firewall_id], 'azurerm_mssql_virtual_network_rule': [vnet_rule_id],
-         'azurerm_mssql_elasticpool': [pool_id]},
+         'azurerm_mssql_elasticpool': [pool_id], 'azurerm_mssql_failover_group': [group_id]},
     )

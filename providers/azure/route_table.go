@@ -100,6 +100,16 @@ func (az *RouteTableGenerator) appendRouteFilters(resource *armnetwork.RouteFilt
 	az.AppendSimpleResource(*resource.ID, *resource.Name, "azurerm_route_filter")
 }
 
+// Standalone routes own these entries, not the inline route table set.
+func (az *RouteTableGenerator) PostConvertHook() error {
+	for _, r := range az.Resources {
+		if r.InstanceInfo.Type == "azurerm_route_table" {
+			delete(r.Item, "route")
+		}
+	}
+	return nil
+}
+
 func (az *RouteTableGenerator) InitResources() error {
 	resources, err := az.listResources()
 	if err != nil {
