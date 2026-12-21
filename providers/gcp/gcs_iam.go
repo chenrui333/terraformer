@@ -87,7 +87,11 @@ func gcsPrincipal(member string) string {
 // Terraform's import argument is space-separated; provider state uses slashes
 // and the complete condition, not just its title (tpgiamresource.iamMemberImport).
 func gcsMemberID(attrs map[string]string) string {
-	id := "b/" + strings.TrimPrefix(attrs["bucket"], "b/") + "/" + attrs["role"] + "/" + gcsPrincipal(attrs["member"])
+	return iamMemberID("b/"+strings.TrimPrefix(attrs["bucket"], "b/"), attrs)
+}
+
+func iamMemberID(parent string, attrs map[string]string) string {
+	id := parent + "/" + attrs["role"] + "/" + gcsPrincipal(attrs["member"])
 	if attrs["condition.#"] == "1" {
 		id += "/" + attrs["condition.0.title"] + "/" + attrs["condition.0.description"] + "/" + attrs["condition.0.expression"]
 	}
@@ -99,52 +103,78 @@ func (g *GcsGenerator) createBucketIAMResources(ctx context.Context, client *sto
 	if err != nil {
 		return nil, fmt.Errorf("get gcs bucket IAM policy for %s: %w", bucket.Name, err)
 	}
-	var resources []terraformutils.Resource
-	// The importer selects a condition by title. Distinct conditions sharing
-	// that title for the same role and principal cannot be imported safely.
-	type grant struct{ role, member, title string }
-	seen := make(map[grant]string)
+	grants := newIAMGrants(bucket.Name, "bucket", gcsMemberType, g.ProviderName)
 	for _, binding := range policy.Bindings {
 		if strings.HasPrefix(binding.Role, "roles/storage.legacy") {
 			continue
 		}
-		condition := binding.Condition
-		if binding.Role == "" || strings.Contains(binding.Role, "_withcond_") || (condition != nil && (condition.Title == "" || condition.Expression == "")) {
-			return nil, fmt.Errorf("incomplete IAM binding for bucket %s", bucket.Name)
+		var condition iamCondition
+		if c := binding.Condition; c != nil {
+			condition = iamCondition{present: true, title: c.Title, description: c.Description, expression: c.Expression}
 		}
 		for _, member := range binding.Members {
-			if member == "" || strings.HasPrefix(member, "deleted:") {
-				continue
+			if err := grants.add(binding.Role, member, condition); err != nil {
+				return nil, err
 			}
-			attrs := map[string]string{"bucket": bucket.Name, "role": binding.Role, "member": member}
-			if condition != nil {
-				attrs["condition.#"] = "1"
-				attrs["condition.0.title"] = condition.Title
-				attrs["condition.0.description"] = condition.Description
-				attrs["condition.0.expression"] = condition.Expression
-			}
-			id := gcsMemberID(attrs)
-			key := grant{binding.Role, gcsPrincipal(member), attrs["condition.0.title"]}
-			if previous, ok := seen[key]; ok {
-				if previous != id {
-					return nil, fmt.Errorf("ambiguous IAM condition title for bucket %s", bucket.Name)
-				}
-				continue
-			}
-			seen[key] = id
-			// Hash the full state ID before sanitization; a literal -0040- and
-			// an escaped @ would otherwise collide in a Terraform label.
-			label := fmt.Sprintf("%s-%x", bucket.Name, sha256.Sum256([]byte(id)))
-			resource := terraformutils.NewResource(id, label, gcsMemberType, g.ProviderName, attrs, nil, nil)
-			importID := "b/" + bucket.Name + " " + binding.Role + " " + member
-			if condition != nil {
-				importID += " " + condition.Title
-			}
-			resource.InstanceState.Meta = map[string]interface{}{"import_id": importID}
-			resources = append(resources, resource)
 		}
 	}
-	return resources, nil
+	return grants.resources, nil
+}
+
+type iamCondition struct {
+	present                        bool
+	title, description, expression string
+}
+
+type iamGrantKey struct{ role, member, title string }
+
+type iamGrants struct {
+	name, field, kind, provider string
+	seen                        map[iamGrantKey]string
+	resources                   []terraformutils.Resource
+}
+
+func newIAMGrants(name, field, kind, provider string) iamGrants {
+	return iamGrants{name: name, field: field, kind: kind, provider: provider, seen: make(map[iamGrantKey]string)}
+}
+
+func (g *iamGrants) add(role, member string, condition iamCondition) error {
+	if role == "" || strings.Contains(role, "_withcond_") || (condition.present && (condition.title == "" || condition.expression == "")) {
+		return fmt.Errorf("incomplete IAM binding for %s %s", g.field, g.name)
+	}
+	if member == "" || strings.HasPrefix(member, "deleted:") {
+		return nil
+	}
+	parent := g.name
+	if g.field == "bucket" {
+		parent = "b/" + parent
+	}
+	attrs := map[string]string{g.field: g.name, "role": role, "member": member}
+	importID := parent + " " + role + " " + member
+	if condition.present {
+		attrs["condition.#"] = "1"
+		attrs["condition.0.title"] = condition.title
+		attrs["condition.0.description"] = condition.description
+		attrs["condition.0.expression"] = condition.expression
+		importID += " " + condition.title
+	}
+	// The importer selects a condition by title. Distinct conditions sharing
+	// that title for the same role and principal cannot be imported safely.
+	id := iamMemberID(parent, attrs)
+	key := iamGrantKey{role, gcsPrincipal(member), condition.title}
+	if previous, ok := g.seen[key]; ok {
+		if previous != id {
+			return fmt.Errorf("ambiguous IAM condition title for %s %s", g.field, g.name)
+		}
+		return nil
+	}
+	g.seen[key] = id
+	// A literal -0040- and an escaped @ otherwise collide after sanitization.
+	label := fmt.Sprintf("%s-%x", g.name, sha256.Sum256([]byte(id)))
+	resource := terraformutils.NewResource(id, label, g.kind, g.provider, attrs, nil, nil)
+	resource.InstanceState.Meta = map[string]interface{}{"import_id": importID}
+	g.resources = append(g.resources, resource)
+	return nil
 }
 
 // Ordinary resource values are written with quoteRawHCLString, unlike
@@ -152,8 +182,12 @@ func (g *GcsGenerator) createBucketIAMResources(ctx context.Context, client *sto
 var gcsLiteral = strings.NewReplacer("${", "$${", "%{", "%%{")
 
 func (g *GcsGenerator) PostConvertHook() error {
-	for _, r := range g.Resources {
-		if r.InstanceInfo.Type != gcsMemberType {
+	return escapeIAMMembers(g.Resources, gcsMemberType)
+}
+
+func escapeIAMMembers(resources []terraformutils.Resource, kind string) error {
+	for _, r := range resources {
+		if r.InstanceInfo.Type != kind {
 			continue
 		}
 		if member, ok := r.Item["member"].(string); ok {
@@ -218,6 +252,19 @@ func (GCPProvider) ValidateImportPlan(services map[string][]terraformutils.Resou
 			}
 			if retiredGCSResource(r.InstanceInfo.Type) {
 				return errGCSOwnership
+			}
+			if r.InstanceInfo.Type == "google_"+iamMember {
+				if r.InstanceState == nil {
+					return errors.New("iam: missing member state")
+				}
+				attrs := r.InstanceState.Attributes
+				if attrs["project"] == "" || attrs["role"] == "" || attrs["member"] == "" ||
+					r.InstanceState.ID != iamMemberID(attrs["project"], attrs) || r.Item["project"] != attrs["project"] ||
+					r.Item["role"] != attrs["role"] || r.Item["member"] != gcsLiteral.Replace(attrs["member"]) ||
+					!gcsConditionMatches(attrs, r.Item["condition"]) {
+					return errors.New("iam: incompatible project grant; regenerate the import and reconcile existing state (see docs/gcp.md)")
+				}
+				continue
 			}
 			if r.InstanceInfo.Type != gcsMemberType {
 				continue

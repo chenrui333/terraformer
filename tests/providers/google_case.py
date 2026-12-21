@@ -12,6 +12,19 @@ COMPUTE_ROOT = f'/compute/v1/projects/{PROJECT}'
 SELF = f'https://www.googleapis.com{COMPUTE_ROOT}'
 
 
+def pages(field, first, second):
+    token = f'{field}-continuation'
+
+    def page(query):
+        if 'pageToken' not in query:
+            return {field: first, 'nextPageToken': token}
+        if query['pageToken'] == [token]:
+            return {field: second}
+        return None
+
+    return page
+
+
 def adc_case(key, resources, *, discovery, reads, expected, region='global', lookups=None):
     args = ['google', f'--projects={PROJECT}', f'--regions={region}', f'--resources={resources}']
     if key == 'google-beta':
@@ -40,7 +53,12 @@ def adc_case(key, resources, *, discovery, reads, expected, region='global', loo
                 return None
             return 200, {'access_token': token, 'token_type': 'Bearer', 'expires_in': 3600}
 
-        if method != 'GET' or headers.get('Authorization') != f'Bearer {token}':
+        if headers.get('Authorization') != f'Bearer {token}':
+            return None
+        if hostname == 'cloudresourcemanager.googleapis.com' and path == f'/v1/projects/{PROJECT}:getIamPolicy':
+            if method != 'POST' or json.loads(body) != {'options': {'requestedPolicyVersion': 3}}:
+                return None
+        elif method != 'GET':
             return None
         data = routes.get((hostname, path))
         if callable(data):

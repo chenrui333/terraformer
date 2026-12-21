@@ -38,8 +38,8 @@ func TestCreateServiceAccountResourcesSkipsInvalidEmails(t *testing.T) {
 		responses: []fakeServiceAccountResponse{
 			{
 				serviceAccount: &adminpb.ServiceAccount{
-					Email:    "valid@example.iam.gserviceaccount.com",
-					Name:     "projects/test/serviceAccounts/valid@example.iam.gserviceaccount.com",
+					Email:    "worker@example.iam.gserviceaccount.com",
+					Name:     "projects/test/serviceAccounts/worker@example.iam.gserviceaccount.com",
 					UniqueId: "123",
 				},
 			},
@@ -60,7 +60,7 @@ func TestCreateServiceAccountResourcesSkipsInvalidEmails(t *testing.T) {
 		t.Fatalf("len(resources) = %d, want 1", len(resources))
 	}
 	resource := resources[0]
-	if got := resource.InstanceState.ID; got != "projects/test/serviceAccounts/valid@example.iam.gserviceaccount.com" {
+	if got := resource.InstanceState.ID; got != "projects/test/serviceAccounts/worker@example.iam.gserviceaccount.com" {
 		t.Fatalf("resource ID = %q, want service account name", got)
 	}
 	if got := resource.ResourceName; got != "tfer--123" {

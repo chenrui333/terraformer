@@ -6,16 +6,24 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"regexp"
+	"strings"
 
 	admin "cloud.google.com/go/iam/admin/apiv1"
-	adminpb "cloud.google.com/go/iam/admin/apiv1/adminpb"
+	"cloud.google.com/go/iam/admin/apiv1/adminpb"
 	"google.golang.org/api/cloudresourcemanager/v1"
 	"google.golang.org/api/iterator"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 )
+
+const (
+	iamAccount = "service_account"
+	iamRole    = "project_iam_custom_role"
+	iamMember  = "project_iam_member"
+)
+
+var accountEmail = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]@`)
 
 var IamAllowEmptyValues = []string{"tags."}
 
@@ -29,111 +37,158 @@ type serviceAccountIterator interface {
 	Next() (*adminpb.ServiceAccount, error)
 }
 
-func (g IamGenerator) createServiceAccountResources(serviceAccountsIterator serviceAccountIterator) ([]terraformutils.Resource, error) {
-	resources := []terraformutils.Resource{}
-	re := regexp.MustCompile(`^[a-z]`)
+func (g *IamGenerator) appendAccount(resources []terraformutils.Resource, account *adminpb.ServiceAccount) []terraformutils.Resource {
+	if !accountEmail.MatchString(account.Email) {
+		return resources
+	}
+	return append(resources, terraformutils.NewSimpleResource(account.Name, account.UniqueId, "google_"+iamAccount, g.ProviderName, IamAllowEmptyValues))
+}
+
+func (g *IamGenerator) createServiceAccountResources(accounts serviceAccountIterator) ([]terraformutils.Resource, error) {
+	var resources []terraformutils.Resource
 	for {
-		serviceAccount, err := serviceAccountsIterator.Next()
+		account, err := accounts.Next()
 		if errors.Is(err, iterator.Done) {
-			break
+			return resources, nil
 		}
 		if err != nil {
 			return nil, fmt.Errorf("list iam service accounts: %w", err)
 		}
-		if !re.MatchString(serviceAccount.Email) {
-			log.Printf("skipping %s: service account email must start with [a-z]\n", serviceAccount.Name)
-			continue
+		resources = g.appendAccount(resources, account)
+	}
+}
+
+func (g *IamGenerator) loadIAMAdmin(ctx context.Context, project string, accounts, roles bool) ([]terraformutils.Resource, error) {
+	client, err := admin.NewIamClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer client.Close()
+	var resources []terraformutils.Resource
+	parent := "projects/" + project
+	if accounts {
+		prefix := parent + "/serviceAccounts/"
+		if emails := g.exactNames(iamAccount, prefix, "email"); emails != nil {
+			for _, email := range emails {
+				account, err := client.GetServiceAccount(ctx, &adminpb.GetServiceAccountRequest{Name: prefix + email})
+				if err != nil {
+					return nil, fmt.Errorf("get iam service account: %w", err)
+				}
+				if account.Name != prefix+email {
+					return nil, errors.New("iam: unexpected service account identity")
+				}
+				resources = g.appendAccount(resources, account)
+			}
+		} else {
+			resources, err = g.createServiceAccountResources(client.ListServiceAccounts(ctx, &adminpb.ListServiceAccountsRequest{Name: parent}))
+			if err != nil {
+				return nil, err
+			}
 		}
-		resources = append(resources, terraformutils.NewSimpleResource(
-			serviceAccount.Name,
-			serviceAccount.UniqueId,
-			"google_service_account",
-			g.ProviderName,
-			IamAllowEmptyValues,
-		))
+	}
+	if roles {
+		prefix := parent + "/roles/"
+		visit := func(role *adminpb.Role) error {
+			if role.Deleted {
+				return nil
+			}
+			id, ok := strings.CutPrefix(role.Name, prefix)
+			if !ok || !resourceSegment(id) {
+				return errors.New("iam: invalid project role identity")
+			}
+			resources = append(resources, terraformutils.NewResource(role.Name, role.Name, "google_"+iamRole, g.ProviderName,
+				map[string]string{"project": project, "role_id": id}, IamAllowEmptyValues, IamAdditionalFields))
+			return nil
+		}
+		if ids := g.exactNames(iamRole, prefix, "role_id"); ids != nil {
+			for _, id := range ids {
+				role, err := client.GetRole(ctx, &adminpb.GetRoleRequest{Name: prefix + id})
+				if err != nil {
+					return nil, fmt.Errorf("get iam custom role: %w", err)
+				}
+				if role.Name != prefix+id {
+					return nil, errors.New("iam: unexpected project role identity")
+				}
+				if err := visit(role); err != nil {
+					return nil, err
+				}
+			}
+		} else {
+			it := client.ListRolesIter(ctx, &adminpb.ListRolesRequest{Parent: parent})
+			for {
+				role, err := it.Next()
+				if errors.Is(err, iterator.Done) {
+					break
+				}
+				if err != nil {
+					return nil, fmt.Errorf("list iam custom roles: %w", err)
+				}
+				if err := visit(role); err != nil {
+					return nil, err
+				}
+			}
+		}
 	}
 	return resources, nil
 }
 
-func (g *IamGenerator) createIamCustomRoleResources(rolesResponse *adminpb.ListRolesResponse, project string) []terraformutils.Resource {
-	resources := []terraformutils.Resource{}
-	for _, role := range rolesResponse.Roles {
-		if role.Deleted {
-			// Note: no need to log that the resource has been deleted
+func (g *IamGenerator) createIamMemberResources(policy *cloudresourcemanager.Policy, project string) ([]terraformutils.Resource, error) {
+	grants := newIAMGrants(project, "project", "google_"+iamMember, g.ProviderName)
+	roles, members := g.values(iamMember, "role"), g.values(iamMember, "member")
+	for _, binding := range policy.Bindings {
+		if !matchesValue(roles, binding.Role) {
 			continue
 		}
-		resources = append(resources, terraformutils.NewResource(
-			role.Name,
-			role.Name,
-			"google_project_iam_custom_role",
-			g.ProviderName,
-			map[string]string{
-				"role_id": role.Name,
-				"project": project,
-			},
-			IamAllowEmptyValues,
-			map[string]interface{}{
-				"stage": role.Stage.String(),
-			},
-		))
-	}
-
-	return resources
-}
-
-func (g *IamGenerator) createIamMemberResources(policy *cloudresourcemanager.Policy, project string) []terraformutils.Resource {
-	resources := []terraformutils.Resource{}
-	for _, b := range policy.Bindings {
-		for _, m := range b.Members {
-			resources = append(resources, terraformutils.NewResource(
-				b.Role+m,
-				b.Role+m,
-				"google_project_iam_member",
-				g.ProviderName,
-				map[string]string{
-					"role":    b.Role,
-					"project": project,
-					"member":  m,
-				},
-				IamAllowEmptyValues,
-				IamAdditionalFields,
-			))
+		var condition iamCondition
+		if c := binding.Condition; c != nil {
+			condition = iamCondition{present: true, title: c.Title, description: c.Description, expression: c.Expression}
+		}
+		for _, member := range binding.Members {
+			if !matchesValue(members, member) {
+				continue
+			}
+			if err := grants.add(binding.Role, member, condition); err != nil {
+				return nil, err
+			}
 		}
 	}
-
-	return resources
+	return grants.resources, nil
 }
 
 func (g *IamGenerator) InitResources() error {
 	ctx := context.Background()
-
-	projectID := g.GetArgs()["project"].(string)
-	client, err := admin.NewIamClient(ctx)
-	if err != nil {
-		return err
+	project := g.GetArgs()["project"].(string)
+	accounts := g.selects(iamAccount, iamRole, iamMember)
+	roles := g.selects(iamRole, iamAccount, iamMember)
+	var resources []terraformutils.Resource
+	if accounts || roles {
+		adminResources, err := g.loadIAMAdmin(ctx, project, accounts, roles)
+		if err != nil {
+			return err
+		}
+		resources = adminResources
 	}
-	serviceAccountsIterator := client.ListServiceAccounts(ctx, &adminpb.ListServiceAccountsRequest{Name: "projects/" + projectID})
-	rolesResponse, err := client.ListRoles(ctx, &adminpb.ListRolesRequest{Parent: "projects/" + projectID})
-	if err != nil {
-		return err
+	if g.selects(iamMember, iamAccount, iamRole) {
+		cm, err := cloudresourcemanager.NewService(ctx)
+		if err != nil {
+			return err
+		}
+		policy, err := cm.Projects.GetIamPolicy(project, &cloudresourcemanager.GetIamPolicyRequest{
+			Options: &cloudresourcemanager.GetPolicyOptions{RequestedPolicyVersion: 3},
+		}).Context(ctx).Do()
+		if err != nil {
+			return fmt.Errorf("get project IAM policy: %w", err)
+		}
+		members, err := g.createIamMemberResources(policy, project)
+		if err != nil {
+			return err
+		}
+		resources = append(resources, members...)
 	}
-
-	cm, err := cloudresourcemanager.NewService(context.Background())
-	if err != nil {
-		return err
-	}
-	rb := &cloudresourcemanager.GetIamPolicyRequest{}
-	policyResponse, err := cm.Projects.GetIamPolicy(projectID, rb).Context(context.Background()).Do()
-	if err != nil {
-		return err
-	}
-
-	serviceAccountResources, err := g.createServiceAccountResources(serviceAccountsIterator)
-	if err != nil {
-		return err
-	}
-	g.Resources = serviceAccountResources
-	g.Resources = append(g.Resources, g.createIamCustomRoleResources(rolesResponse, projectID)...)
-	g.Resources = append(g.Resources, g.createIamMemberResources(policyResponse, projectID)...)
+	g.Resources = resources
 	return nil
+}
+
+func (g *IamGenerator) PostConvertHook() error {
+	return escapeIAMMembers(g.Resources, "google_"+iamMember)
 }

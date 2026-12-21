@@ -21,7 +21,7 @@ func TestCreateSubscriptionsResourcesReturnsListError(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	pubsubService := newTestPubsubService(ctx, t, server.URL+"/")
-	_, err := (PubsubGenerator{}).createSubscriptionsResources(ctx, pubsubService.Projects.Subscriptions.List("projects/test-project"))
+	err := (&PubsubGenerator{}).loadPubsub(ctx, pubsubService, "test-project")
 	if err == nil {
 		t.Fatal("expected pubsub subscription list error")
 	}
@@ -38,7 +38,11 @@ func TestCreateTopicsListResourcesReturnsListError(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	pubsubService := newTestPubsubService(ctx, t, server.URL+"/")
-	_, err := (PubsubGenerator{}).createTopicsListResources(ctx, pubsubService.Projects.Topics.List("projects/test-project"))
+	g := PubsubGenerator{}
+	if err := g.ParseFilters([]string{"Type=pubsub_topic;Name=project;Value=test-project"}); err != nil {
+		t.Fatal(err)
+	}
+	err := g.loadPubsub(ctx, pubsubService, "test-project")
 	if err == nil {
 		t.Fatal("expected pubsub topic list error")
 	}
