@@ -29,8 +29,17 @@
       "aws_eks_cluster": "P",
       "aws_iam_account_alias": "P",
       "aws_iam_group": "P",
+      "aws_iam_group_policy": "P",
+      "aws_iam_group_policy_attachment": "P",
+      "aws_iam_instance_profile": "P",
+      "aws_iam_policy": "P",
       "aws_iam_role": "P",
+      "aws_iam_role_policy": "P",
+      "aws_iam_role_policy_attachment": "P",
       "aws_iam_user": "P",
+      "aws_iam_user_group_membership": "P",
+      "aws_iam_user_policy": "P",
+      "aws_iam_user_policy_attachment": "P",
       "aws_lambda_alias": "P",
       "aws_lambda_function_event_invoke_config": "P",
       "aws_lambda_layer_version_permission": "P",
@@ -224,7 +233,9 @@
     "version": "2.11.0",
     "protocol": "5.0",
     "families": {
-      "ibm_cos_bucket": "I"
+      "ibm_cos_bucket": "I",
+      "ibm_is_ike_policy": "P",
+      "ibm_is_ipsec_policy": "P"
     },
     "lifecycle": "Satellite discovery uses IBM core. The external IBM plugin still uses the archived Container Services client."
   },
@@ -309,7 +320,10 @@
   "mikrotik": {
     "source": "ddelnano/mikrotik",
     "version": "0.16.1",
-    "protocol": "5.0"
+    "protocol": "5.0",
+    "families": {
+      "mikrotik_dhcp_lease": "P"
+    }
   },
   "myrasec": {
     "source": "Myra-Security-GmbH/myrasec",
@@ -423,7 +437,11 @@
   "tencentcloud": {
     "source": "tencentcloudstack/tencentcloud",
     "version": "1.83.49",
-    "protocol": "5.0"
+    "protocol": "5.0",
+    "families": {
+      "tencentcloud_subnet": "P",
+      "tencentcloud_vpc": "P"
+    }
   },
   "vault": {
     "source": "hashicorp/vault",
@@ -451,12 +469,22 @@
   "xenorchestra": {
     "source": "vatesfr/xenorchestra",
     "version": "0.42.0",
-    "protocol": "5.0"
+    "protocol": "5.0",
+    "families": {
+      "xenorchestra_acl": "P",
+      "xenorchestra_resource_set": "P"
+    }
   },
   "yandex": {
     "source": "yandex-cloud/yandex",
     "version": "0.264.0",
     "protocol": "5.0",
+    "families": {
+      "yandex_compute_disk": "P",
+      "yandex_compute_instance": "P",
+      "yandex_vpc_network": "P",
+      "yandex_vpc_subnet": "P"
+    },
     "lifecycle": "Use IAM or service account credentials, not retired OAuth exchange."
   }
 }
