@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.15.1 — 2026-12-21
+
+This patch fixes incomplete imports and invalid generated configuration.
+Before replacing existing output, import into a fresh directory and compare
+the inventory. In particular, check newly discovered IAM attachments against
+existing state so each attachment has a single owner.
+
+* **AWS:** Scope ECS, Lambda, CloudFront and IAM reads to selected resources.
+  Unrelated denied reads no longer block targeted imports. Include
+  customer-managed IAM group policy attachments and avoid managing role
+  policies both inline and separately.
+* **Yandex:** Follow continuation tokens for disks, instances, networks and
+  subnets. Reject repeated cursors instead of looping or publishing a partial
+  inventory.
+* **IBM Cloud:** Preserve ordered IKE and IPsec policy settings without
+  emitting conflicting deprecated scalar arguments.
+* **Qualification:** Add isolated refresh and no-change plan coverage for
+  nine AWS IAM families and eleven families across IBM Cloud, MikroTik,
+  Tencent Cloud, Xen Orchestra and Yandex.
+
+**Full Changelog**: <https://github.com/chenrui333/terraformer/compare/v0.15.0...v0.15.1>
+
 ## 0.15.0 — 2026-12-20
 
 `0.15.0` adds opt-in PAN-OS v2 address imports and expands AWS discovery.
