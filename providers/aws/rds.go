@@ -678,49 +678,49 @@ func rdsDefaultDBProxyTargetGroup(targetGroup rdstypes.DBProxyTargetGroup) bool 
 }
 
 func (g *RDSGenerator) PostConvertHook() error {
-	for i, r := range g.Resources {
-		if r.InstanceInfo.Type == "aws_db_instance" || r.InstanceInfo.Type == "aws_rds_cluster" {
-			for _, dbInstance := range g.Resources {
-				if dbInstance.InstanceInfo.Type != "aws_db_instance" {
-					continue
-				}
-				if g.Resources[i].Item["replicate_source_db"] != nil {
-					delete(g.Resources[i].Item, "username")
-					delete(g.Resources[i].Item, "engine_version")
-					delete(g.Resources[i].Item, "engine")
-					delete(g.Resources[i].Item, "db_name")
-				}
-			}
-
-			for _, parameterGroup := range g.Resources {
-				if parameterGroup.InstanceInfo.Type != "aws_db_parameter_group" {
-					continue
-				}
-				if parameterGroup.InstanceState.Attributes["name"] == r.InstanceState.Attributes["parameter_group_name"] {
-					g.Resources[i].Item["parameter_group_name"] = "${aws_db_parameter_group." + parameterGroup.ResourceName + ".name}"
-				}
-			}
-
-			for _, subnet := range g.Resources {
-				if subnet.InstanceInfo.Type != "aws_db_subnet_group" {
-					continue
-				}
-				if subnet.InstanceState.Attributes["name"] == r.InstanceState.Attributes["db_subnet_group_name"] {
-					g.Resources[i].Item["db_subnet_group_name"] = "${aws_db_subnet_group." + subnet.ResourceName + ".name}"
-				}
-			}
-
-			for _, optionGroup := range g.Resources {
-				if optionGroup.InstanceInfo.Type != "aws_db_option_group" {
-					continue
-				}
-				if optionGroup.InstanceState.Attributes["name"] == r.InstanceState.Attributes["option_group_name"] {
-					g.Resources[i].Item["option_group_name"] = "${aws_db_option_group." + optionGroup.ResourceName + ".name}"
-				}
-			}
-		} else {
+	type target struct{ kind, name string }
+	refs := make(map[target]string)
+	for _, r := range g.Resources {
+		attr := "name"
+		switch r.InstanceInfo.Type {
+		case "aws_db_parameter_group", "aws_db_subnet_group", "aws_db_option_group", "aws_rds_cluster_parameter_group":
+		case "aws_rds_cluster":
+			attr = "cluster_identifier"
+		default:
 			continue
 		}
+		if name := r.InstanceState.Attributes[attr]; name != "" {
+			refs[target{r.InstanceInfo.Type, name}] = "${" + r.InstanceInfo.Type + "." + r.ResourceName + "." + attr + "}"
+		}
+	}
+
+	for _, r := range g.Resources {
+		link := func(field, kind string) {
+			name, _ := r.Item[field].(string)
+			if ref, ok := refs[target{kind, name}]; ok {
+				r.Item[field] = ref
+			}
+		}
+		switch r.InstanceInfo.Type {
+		case "aws_db_instance":
+			if r.Item["replicate_source_db"] != nil {
+				delete(r.Item, "username")
+				delete(r.Item, "engine_version")
+				delete(r.Item, "engine")
+				delete(r.Item, "db_name")
+			}
+			link("parameter_group_name", "aws_db_parameter_group")
+			link("option_group_name", "aws_db_option_group")
+		case "aws_rds_cluster":
+			link("db_cluster_parameter_group_name", "aws_rds_cluster_parameter_group")
+			link("db_instance_parameter_group_name", "aws_db_parameter_group")
+		case "aws_rds_cluster_instance":
+			link("cluster_identifier", "aws_rds_cluster")
+			link("db_parameter_group_name", "aws_db_parameter_group")
+		default:
+			continue
+		}
+		link("db_subnet_group_name", "aws_db_subnet_group")
 	}
 	return nil
 }

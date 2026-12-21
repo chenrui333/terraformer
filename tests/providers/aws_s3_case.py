@@ -19,7 +19,14 @@ def case(key):
         "logging": "<BucketLoggingStatus/>",
         "notification": "<NotificationConfiguration/>",
         "requestPayment": "<RequestPaymentConfiguration><Payer>BucketOwner</Payer></RequestPaymentConfiguration>",
-        "versioning": "<VersioningConfiguration/>",
+        "versioning": "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>",
+        "lifecycle": f"""<LifecycleConfiguration xmlns="{namespace}"><Rule><ID>expire-logs</ID>
+          <Filter><Prefix>logs/</Prefix></Filter><Status>Enabled</Status>
+          <Expiration><Days>90</Days></Expiration></Rule></LifecycleConfiguration>""",
+        "replication": f"""<ReplicationConfiguration xmlns="{namespace}">
+          <Role>arn:aws:iam::{ACCOUNT}:role/fixture-replication</Role><Rule><ID>archive</ID>
+          <Prefix>archive/</Prefix><Status>Enabled</Status><Destination>
+          <Bucket>arn:aws:s3:::fixture.archive.example.test</Bucket></Destination></Rule></ReplicationConfiguration>""",
         "publicAccessBlock": """<PublicAccessBlockConfiguration><BlockPublicAcls>true</BlockPublicAcls>
           <BlockPublicPolicy>true</BlockPublicPolicy><IgnorePublicAcls>true</IgnorePublicAcls>
           <RestrictPublicBuckets>true</RestrictPublicBuckets></PublicAccessBlockConfiguration>""",
@@ -28,9 +35,8 @@ def case(key):
           <BucketKeyEnabled>false</BucketKeyEnabled></Rule></ServerSideEncryptionConfiguration>""",
     }
     missing = {
-        "cors": "NoSuchCORSConfiguration", "lifecycle": "NoSuchLifecycleConfiguration",
+        "cors": "NoSuchCORSConfiguration",
         "object-lock": "ObjectLockConfigurationNotFoundError", "ownershipControls": "OwnershipControlsNotFoundError",
-        "policy": "NoSuchBucketPolicy", "replication": "ReplicationConfigurationNotFoundError",
         "website": "NoSuchWebsiteConfiguration",
     }
     collections = {
@@ -73,6 +79,13 @@ def case(key):
         param = next(iter(query))
         if query[param] != [""]:
             return None
+        if param == "policy":
+            return 200, {"Version": "2012-10-17", "Statement": [{
+                "Sid": "RequireTLS", "Effect": "Deny", "Principal": "*", "Action": "s3:GetObject",
+                "Resource": f"arn:aws:s3:::{bucket}/*", "Condition": {"Bool": {"aws:SecureTransport": "false"}},
+            }]}
+        if param == "lifecycle":
+            return 200, configs[param], {**XML, "x-amz-transition-default-minimum-object-size": "all_storage_classes_128K"}
         if param in configs:
             return 200, configs[param], XML
         if param in missing:
@@ -82,6 +95,9 @@ def case(key):
     return api_case(
         key, "s3", "s3", handle, extra_hosts=[control],
         expected={"aws_s3_bucket": [bucket], "aws_s3_bucket_public_access_block": [bucket],
+                  "aws_s3_bucket_policy": [bucket], "aws_s3_bucket_versioning": [bucket],
+                  "aws_s3_bucket_lifecycle_configuration": [bucket],
+                  "aws_s3_bucket_replication_configuration": [bucket],
                   "aws_s3_bucket_server_side_encryption_configuration": [bucket]},
         discovery=["/"], reads=[tag_path],
     )
