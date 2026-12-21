@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
@@ -15,8 +16,38 @@ import (
 // Keep broad and mixed package imports backward compatible. Only an explicit
 // Image selector opts in to the stricter source and environment checks.
 func (g *LambdaGenerator) lambdaImagesOnly() bool {
-	packages := awsTypedFilterValues(g.Filter, "lambda_function", "package_type")
-	return len(packages) == 1 && packages[string(lambdatypes.PackageTypeImage)]
+	for _, f := range g.Filter {
+		if f.ServiceName == "lambda_function" && f.FieldPath == "package_type" &&
+			len(f.AcceptableValues) == 1 && f.AcceptableValues[0] == string(lambdatypes.PackageTypeImage) {
+			return true
+		}
+	}
+	return false
+}
+
+func (g *LambdaGenerator) lambdaImageSelected(name, arn string) bool {
+	// Filters are ANDed across clauses, including global selectors. A union
+	// here can make an excluded function's denied GetFunction abort the import.
+	for _, f := range g.Filter {
+		if !f.IsApplicable("lambda_function") || len(f.AcceptableValues) == 0 {
+			continue
+		}
+		var value string
+		switch f.FieldPath {
+		case "id", "arn":
+			value = arn
+		case "function_name":
+			value = name
+		case "package_type":
+			value = string(lambdatypes.PackageTypeImage)
+		default:
+			continue
+		}
+		if !slices.Contains(f.AcceptableValues, value) {
+			return false
+		}
+	}
+	return true
 }
 
 func (g *LambdaGenerator) addLambdaImage(svc *lambdaSDKReader, name, arn string) error {

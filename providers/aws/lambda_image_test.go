@@ -43,6 +43,43 @@ func TestLambdaImageSelectionLeavesChildDiscoveryIndependent(t *testing.T) {
 	}
 }
 
+func TestLambdaImagePreflightIntersectsGlobalAndTypedIdentity(t *testing.T) {
+	const functions = "/2015-03-31/functions"
+	const base = "arn:aws:lambda:us-west-2:123456789012:function:"
+	reader := lambdaTestReader(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case functions:
+			fmt.Fprintf(w, `{"Functions":[{"FunctionName":"other","FunctionArn":"%sother","PackageType":"Image"},
+				{"FunctionName":"worker","FunctionArn":"%sworker","PackageType":"Image"}]}`, base, base)
+		case functions + "/" + base + "worker":
+			fmt.Fprintf(w, `{"Configuration":{"FunctionName":"worker","FunctionArn":"%sworker","PackageType":"Image","State":"Active","LastUpdateStatus":"Successful"},"Code":{"ImageUri":"example.test/worker:v2"}}`, base)
+		case functions + "/" + base + "other":
+			t.Error("read excluded image function")
+			w.WriteHeader(http.StatusForbidden)
+		default:
+			// Global selectors retain independent permission and event scans.
+			if !strings.HasSuffix(r.URL.Path, "/policy") && !strings.HasSuffix(r.URL.Path, "/event-invoke-config/list") {
+				t.Errorf("unexpected read: %s", r.URL)
+			}
+			fmt.Fprint(w, `{"Policy":"{}"}`)
+		}
+	})
+	for _, filter := range []string{"Name=id;Value='" + base + "worker'", "Name=function_name;Value=worker",
+		"Type=lambda_function;Name=arn;Value='" + base + "worker'", "Type=lambda_function;Name=function_name;Value=worker"} {
+		g := &LambdaGenerator{}
+		if err := g.ParseFilters([]string{"Type=lambda_function;Name=package_type;Value=Image",
+			"Type=lambda_function;Name=function_name;Value=worker:other", filter}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := g.addFunctions(reader); err != nil {
+			t.Fatal(err)
+		}
+		if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != base+"worker" {
+			t.Fatalf("wrong image selection for %s: %+v", filter, g.Resources)
+		}
+	}
+}
+
 func TestLambdaImageFailurePreservesPriorInventory(t *testing.T) {
 	const functions = "/2015-03-31/functions"
 	const arn = "arn:aws:lambda:us-west-2:123456789012:function:worker"

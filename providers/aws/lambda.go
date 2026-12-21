@@ -193,8 +193,6 @@ func (g *LambdaGenerator) addFunctions(svc *lambdaSDKReader) ([]lambdaFunctionRe
 	var functions []lambdaFunctionReference
 	emit := g.wantsLambda("lambda_function")
 	imagesOnly := g.lambdaImagesOnly()
-	names := awsTypedFilterValues(g.Filter, "lambda_function", "function_name")
-	ids := awsTypedIDFilterValues(g.Filter, "lambda_function")
 	permissions := g.wantsLambda("lambda_permission")
 	invocations := g.wantsLambda("lambda_function_event_invoke_config")
 	// Permission IDs identify statements, not their parent functions.
@@ -219,7 +217,7 @@ func (g *LambdaGenerator) addFunctions(svc *lambdaSDKReader) ([]lambdaFunctionRe
 			}
 			functions = append(functions, lambdaFunctionReference{name: name, image: function.PackageType == lambdatypes.PackageTypeImage})
 			if imagesOnly {
-				if function.PackageType == lambdatypes.PackageTypeImage && awsIDFilterAllows(names, name) && awsIDFilterAllows(ids, arn) {
+				if function.PackageType == lambdatypes.PackageTypeImage && g.lambdaImageSelected(name, arn) {
 					if err := g.addLambdaImage(svc, name, arn); err != nil {
 						return nil, err
 					}
