@@ -131,11 +131,21 @@ func (g *LambdaGenerator) PostConvertHook() error {
 		case "aws_lambda_permission":
 			// Read derives the conflicting prefix even for an explicit statement ID.
 			delete(r.Item, "statement_id_prefix")
-			fallthrough
-		case "aws_lambda_event_source_mapping", "aws_lambda_function_url", "aws_lambda_provisioned_concurrency_config":
-			if err := normalizeAWSResourceTimeouts(r); err != nil {
-				return fmt.Errorf("normalize %s timeouts: %w", r.InstanceInfo.Type, err)
+		case "aws_lambda_event_source_mapping":
+			// SDK Read flattens absent stream options to zero, but the
+			// schema rejects zero for these two optional/computed fields.
+			for _, key := range []string{"maximum_record_age_in_seconds", "parallelization_factor"} {
+				if r.InstanceState.Attributes[key] == "0" {
+					delete(r.Item, key)
+				}
 			}
+			delete(r.Item, "tags_all")
+		case "aws_lambda_function_url", "aws_lambda_provisioned_concurrency_config":
+		default:
+			continue
+		}
+		if err := normalizeAWSResourceTimeouts(r); err != nil {
+			return fmt.Errorf("normalize %s timeouts: %w", r.InstanceInfo.Type, err)
 		}
 	}
 	return nil

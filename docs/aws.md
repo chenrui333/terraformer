@@ -365,8 +365,9 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_ecs_service`
     * `aws_ecs_task_definition`
     * `aws_ecs_task_set`
+    * Only steady `PRIMARY` or `ACTIVE` task sets of `EXTERNAL` services are imported. ECS and CodeDeploy manage their own task sets. Filter by `--filter='Type=ecs_task_set;Name=id;Value=task-set-id,service,cluster'`. Generated references target only an imported service in the same cluster and an exact matching task definition revision; older deployed revisions stay pinned.
     * Note: Daemons require AWS provider 6.50.0 or later. Terraformer imports active daemons with one current revision and its capacity providers, not deployment history or daemon task definitions. Restore the optional write-only `deployment_configuration` manually. To select a daemon directly, use `--filter="Type=ecs_daemon;Name=id;Value='arn:aws:ecs:us-east-1:123456789012:daemon/my-cluster/my-daemon'"`.
-    * Note: ECS typed filters select only the named resource types. Task definitions use the latest active revision in each family. Only stable task sets of services with an external deployment controller are imported. Service and task set addresses with underscores in their component names now use length prefixes to avoid collisions.
+    * Note: ECS typed filters select only the named resource types. Task definitions use the latest active revision in each family. Service and task set addresses with underscores in their component names now use length prefixes to avoid collisions.
 *   `efs`
     * `aws_efs_access_point`
     * `aws_efs_backup_policy`
@@ -526,6 +527,8 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_lambda_provisioned_concurrency_config`
     * `aws_lambda_runtime_management_config`
     * Lambda typed filters select the requested resource types without importing their parents or siblings. For example, `--filter='Type=lambda_layer_version_permission;Name=layer_name;Value=utils'` imports only permissions for the `utils` layer. Unfiltered imports also need `lambda:GetLayerVersionPolicy`.
+    * Permission IDs remain statement IDs, but generated addresses now include the function and optional qualifier. Regenerate in a separate directory and compare addresses before moving existing state. By default Terraformer reads unqualified policies; add `--filter='Type=lambda_permission;Name=qualifier;Value=prod'` to select an alias or version. Terraformer skips public grants managed by function URLs and grants with unsupported principals or conditions, including event source tokens.
+    * Event source mappings must be enabled or disabled, and provisioned concurrency must be ready. To limit mapping discovery, use `--filter="Type=lambda_event_source_mapping;Name=function_name;Value='arn:aws:lambda:us-east-1:123456789012:function:worker:prod'"`.
     * Layer permission IDs are `layer_name,version_number`. The AWS provider reads only the first statement, so Terraformer skips multi-statement policies rather than representing them as a single grant. Supported grants allow `lambda:GetLayerVersion` for one AWS account, everyone, or an AWS organization.
     * Event invoke configurations retain the full function ARN, including any alias or version qualifier. Regenerate existing imports to pick up qualified configurations.
 *   `lexv2models`

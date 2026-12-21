@@ -511,6 +511,29 @@ func TestLambdaPermissionSkipsLossyGrants(t *testing.T) {
 	}
 }
 
+func TestLambdaMappingOmitsOnlyInvalidStreamDefaults(t *testing.T) {
+	for _, tc := range []struct{ age, factor string }{{"0", "0"}, {"-1", "1"}, {"120", "4"}} {
+		g := &LambdaGenerator{}
+		r := terraformutils.NewResource("uuid", "uuid", "aws_lambda_event_source_mapping", "aws", map[string]string{
+			"maximum_record_age_in_seconds": tc.age, "parallelization_factor": tc.factor,
+		}, nil, nil)
+		r.Item = map[string]any{"maximum_record_age_in_seconds": tc.age, "parallelization_factor": tc.factor,
+			"maximum_retry_attempts": "0", "enabled": "false", "tags_all": map[string]any{"owner": "team"}}
+		g.Resources = []terraformutils.Resource{r}
+		if err := g.PostConvertHook(); err != nil {
+			t.Fatal(err)
+		}
+		if r.Item["enabled"] != "false" || r.Item["maximum_retry_attempts"] != "0" || r.Item["tags_all"] != nil {
+			t.Fatalf("lost delivery options or configured computed tags: %v", r.Item)
+		}
+		for key, value := range r.InstanceState.Attributes {
+			if (value == "0" && r.Item[key] != nil) || (value != "0" && r.Item[key] != value) {
+				t.Fatalf("wrong projection for %s=%s: %v", key, value, r.Item)
+			}
+		}
+	}
+}
+
 func TestLambdaMappingDiscoveryScopeAndState(t *testing.T) {
 	const source = "arn:aws:sqs:us-west-2:123456789012:queue"
 	const target = "arn:aws:lambda:us-west-2:123456789012:function:worker:prod"
