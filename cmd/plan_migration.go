@@ -3,6 +3,8 @@
 package cmd
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -23,18 +25,20 @@ func (plan *ImportPlan) checkSelectors() error {
 	case "panos":
 		// The v2 adapter only accepts fresh imports. Never interpret a saved
 		// v2 location as a v1 vsys, even after a service was renamed.
-		fresh := errors.New("panos: v2 addresses and groups require a fresh import with --panos-v2; saved plans require v1")
+		fresh := errors.New("panos: v2 objects require a fresh import with --panos-v2; saved plans require v1")
 		if plan.isReplay() && (len(plan.Args) != 1 || strings.Contains(plan.Args[0], ":")) {
 			return fresh
 		}
 		service = func(name string) error {
-			if name == "addresses" || name == "address_groups" {
+			switch name {
+			case "addresses", "address_groups", "services", "service_groups", "tags":
 				return fresh
 			}
 			return nil
 		}
 		resource = func(name string) error {
-			if strings.TrimPrefix(name, "panos_") == "address" {
+			switch strings.TrimPrefix(name, "panos_") {
+			case "address", "service":
 				return fresh
 			}
 			return nil
@@ -122,6 +126,20 @@ func (plan *ImportPlan) checkSelectors() error {
 			}
 			if err := resource(filter.ServiceName); err != nil {
 				return err
+			}
+			if plan.Provider == "panos" && filter.FieldPath == "id" {
+				// Even a shared resource type (or an untyped filter) can
+				// identify the v2 adapter by its encoded location.
+				for _, id := range filter.AcceptableValues {
+					var object struct {
+						Location map[string]any `json:"location"`
+						Name     string         `json:"name"`
+					}
+					if data, err := base64.StdEncoding.DecodeString(id); err == nil &&
+						json.Unmarshal(data, &object) == nil && object.Location != nil && object.Name != "" {
+						return errors.New("panos: v2 object IDs require a fresh import with --panos-v2")
+					}
+				}
 			}
 		}
 	}

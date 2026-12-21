@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"encoding/base64"
 	"strings"
 	"testing"
 
@@ -37,6 +38,7 @@ func TestPanosExplicitV2Command(t *testing.T) {
 
 func TestPanosRejectsMixedAdaptersBeforeDiscovery(t *testing.T) {
 	t.Setenv("PANOS_HOSTNAME", "")
+	id := base64.StdEncoding.EncodeToString([]byte(`{"location":{"shared":{}},"name":"private-id"}`))
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -45,12 +47,18 @@ func TestPanosRejectsMixedAdaptersBeforeDiscovery(t *testing.T) {
 		{[]string{"--resources=firewall_objects", "--filter=panos_address=private-id"}, "--panos-v2"},
 		{[]string{"--resources=firewall_objects,addresses"}, "--panos-v2"},
 		{[]string{"--resources=*,address_groups"}, "--panos-v2"},
-		{[]string{"--panos-v2", "--vsys=vsys1", "--resources=*,firewall_objects"}, "only the addresses"},
+		{[]string{"--resources=firewall_objects,services"}, "--panos-v2"},
+		{[]string{"--resources=*,service_groups"}, "--panos-v2"},
+		{[]string{"--resources=tags"}, "--panos-v2"},
+		{[]string{"--resources=*", "--filter=Type=service;Name=name;Value=Web"}, "--panos-v2"},
+		{[]string{"--resources=firewall_objects", "--filter=panos_service_group=" + id}, "--panos-v2"},
+		{[]string{"--resources=*", "--filter=Type=administrative_tag;Name=id;Value=" + id}, "--panos-v2"},
+		{[]string{"--panos-v2", "--vsys=vsys1", "--resources=*,firewall_objects"}, "unsupported service"},
 	} {
 		cmd := newCmdPanosImporter(ImportOptions{})
 		cmd.SilenceUsage, cmd.SilenceErrors = true, true
 		cmd.SetArgs(tc.args)
-		if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private-id") {
+		if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private-id") || strings.Contains(err.Error(), id) {
 			t.Errorf("%v: expected a safe adapter error before discovery, got %v", tc.args, err)
 		}
 	}
@@ -64,6 +72,8 @@ func TestPanosPlanRejectsV2Replay(t *testing.T) {
 			"firewall_objects": {
 				terraformutils.NewSimpleResource("vsys1:Web", "Web", "panos_address_object", "panos", nil),
 				terraformutils.NewSimpleResource("vsys1:Servers", "Servers", "panos_address_group", "panos", nil),
+				terraformutils.NewSimpleResource("vsys1:Web", "Web", "panos_service_group", "panos", nil),
+				terraformutils.NewSimpleResource("vsys1:blue", "blue", "panos_administrative_tag", "panos", nil),
 			},
 		},
 	}
@@ -78,6 +88,23 @@ func TestPanosPlanRejectsV2Replay(t *testing.T) {
 		func(p *ImportPlan) { p.Args = []string{"v2:target"} },
 		func(p *ImportPlan) { p.Options.Resources = []string{"addresses"} },
 		func(p *ImportPlan) { p.Options.Resources = []string{"address_groups"} },
+		func(p *ImportPlan) { p.Options.Resources = []string{"service_groups"} },
+		func(p *ImportPlan) { p.Options.Resources = []string{"tags"} },
+		func(p *ImportPlan) {
+			p.ImportedResource = map[string][]terraformutils.Resource{
+				"firewall_objects": {terraformutils.NewSimpleResource("vsys1:Web", "Web", "panos_service", "panos", nil)},
+			}
+		},
+		func(p *ImportPlan) {
+			p.ImportedResource = map[string][]terraformutils.Resource{
+				"firewall_objects": {terraformutils.NewSimpleResource("eyJuYW1lIjoiV2ViIn0=", "Web", "panos_service_group", "panos", nil)},
+			}
+		},
+		func(p *ImportPlan) {
+			tag := terraformutils.NewSimpleResource("vsys1:blue", "blue", "panos_administrative_tag", "panos", nil)
+			tag.InstanceState.TypedAttributes = []byte(`{"location":{"shared":{}}}`)
+			p.ImportedResource = map[string][]terraformutils.Resource{"firewall_objects": {tag}}
+		},
 		func(p *ImportPlan) {
 			p.ImportedResource = map[string][]terraformutils.Resource{
 				"firewall_objects": {terraformutils.NewSimpleResource("eyJuYW1lIjoiU2VydmVycyJ9", "Servers", "panos_address_group", "panos", nil)},

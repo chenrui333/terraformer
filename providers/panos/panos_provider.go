@@ -16,7 +16,7 @@ type PanosProvider struct { //nolint
 	terraformutils.Provider
 	V2       bool
 	vsys     string
-	location addressLocation
+	location objectLocation
 }
 
 // The v1 resource types and scoped IDs cannot be refreshed by the v2 plugin.
@@ -38,7 +38,7 @@ func checkProviderVersion() error {
 
 func (p *PanosProvider) Init(args []string) error {
 	p.vsys = ""
-	p.location = addressLocation{}
+	p.location = objectLocation{}
 	if p.V2 {
 		return p.initV2(args)
 	}
@@ -87,10 +87,11 @@ func (p *PanosProvider) InitService(serviceName string, verbose bool) error {
 
 func (p *PanosProvider) GetSupportedService() map[string]terraformutils.ServiceGenerator {
 	if p.V2 {
-		return map[string]terraformutils.ServiceGenerator{
-			"addresses":      &addressGenerator{location: p.location},
-			"address_groups": &addressGenerator{location: p.location},
+		services := make(map[string]terraformutils.ServiceGenerator, len(v2Objects))
+		for name := range v2Objects {
+			services[name] = &objectGenerator{location: p.location}
 		}
+		return services
 	}
 	return map[string]terraformutils.ServiceGenerator{
 		"firewall_device_config": &FirewallDeviceConfigGenerator{},

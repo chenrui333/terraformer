@@ -67,10 +67,10 @@ func checkSavedRow(r *terraformutils.Resource) error {
 	kind := r.InstanceInfo.Type
 	var field string
 	switch kind {
-	case "panos_address_group":
-		// A v1 firewall group uses vsys:name and has no v2 location.
+	case "panos_address_group", "panos_service_group", "panos_administrative_tag":
+		// A v1 firewall object uses vsys:name and has no v2 location.
 		if (r.InstanceState != nil && !strings.Contains(r.InstanceState.ID, ":")) || hasSavedValue(r, "location") {
-			return fmt.Errorf("%s: v2 groups require a fresh import with --panos-v2; saved plans require v1", kind)
+			return fmt.Errorf("%s: v2 objects require a fresh import with --panos-v2; saved plans require v1", kind)
 		}
 	case "azurerm_storage_container":
 		if r.InstanceState != nil && strings.HasPrefix(strings.ToLower(r.InstanceState.ID), "https://") {

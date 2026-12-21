@@ -45,7 +45,7 @@ func TestPanosV2EndpointOwnership(t *testing.T) {
 	t.Setenv("PANOS_HOSTNAME", "firewall.example.test")
 	t.Setenv("PANOS_PORT", "")
 	t.Setenv("PANOS_PROTOCOL", "")
-	p := PanosProvider{V2: true, location: addressLocation{kind: "vsys", name: "vsys1"}}
+	p := PanosProvider{V2: true, location: objectLocation{kind: "vsys", name: "vsys1"}}
 	owner := p.DiscoveryArgs()[0]
 	t.Setenv("PANOS_PROTOCOL", "https")
 	if p.DiscoveryArgs()[0] != owner {
@@ -68,7 +68,8 @@ func TestPanosV2DeniedDiscovery(t *testing.T) {
 				w.WriteHeader(http.StatusForbidden)
 				fmt.Fprint(w, body)
 			})))
-			g := addressGenerator{location: addressLocation{kind: "vsys", name: "vsys1"}}
+			g := objectGenerator{location: objectLocation{kind: "vsys", name: "vsys1"}}
+			g.SetName("addresses")
 			if err := g.InitResources(); err == nil {
 				t.Error("denial treated as successful empty discovery")
 			}
@@ -172,8 +173,11 @@ func TestPanosV2TypedFiltersSkipSiblingDiscovery(t *testing.T) {
 	usePanosAPIServer(t, httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("unexpected device call for unselected service")
 	})))
-	p := PanosProvider{V2: true, location: addressLocation{kind: "vsys", name: "vsys1"}}
-	for service, sibling := range map[string]string{"addresses": "panos_address_group", "address_groups": "address"} {
+	p := PanosProvider{V2: true, location: objectLocation{kind: "vsys", name: "vsys1"}}
+	for service, sibling := range map[string]string{
+		"addresses": "panos_address_group", "address_groups": "address",
+		"services": "panos_service_group", "service_groups": "administrative_tag", "tags": "service",
+	} {
 		if err := p.InitService(service, false); err != nil {
 			t.Fatal(err)
 		}

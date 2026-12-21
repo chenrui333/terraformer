@@ -22,7 +22,7 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
-type addressLocation struct {
+type objectLocation struct {
 	kind string
 	name string
 }
@@ -38,7 +38,7 @@ func (p *PanosProvider) initV2(args []string) error {
 	if providerwrapper.GetProviderVersion("panos") != "~> 2.0.15" {
 		return errors.New("panos v2: set PaloAltoNetworks/panos to 2.0.15 and run terraform init in a clean directory before a fresh import")
 	}
-	p.location = addressLocation{kind: args[0], name: args[1]}
+	p.location = objectLocation{kind: args[0], name: args[1]}
 	return nil
 }
 
@@ -54,14 +54,25 @@ func (p *PanosProvider) DiscoveryArgs() []string {
 	return []string{fmt.Sprintf("v2:%x", sha256.Sum256([]byte(target)))}
 }
 
-func v2ResourceType(service string) string {
-	switch service {
-	case "addresses":
-		return "panos_address"
-	case "address_groups":
-		return "panos_address_group"
+// Shared type names also exist in the v1 firewall inventory, with vsys:name IDs.
+var v2Objects = map[string]struct {
+	kind, xpath string
+	shared      bool
+}{
+	"addresses":      {"panos_address", "address", false},
+	"address_groups": {"panos_address_group", "address-group", true},
+	"services":       {"panos_service", "service", false},
+	"service_groups": {"panos_service_group", "service-group", true},
+	"tags":           {"panos_administrative_tag", "tag", true},
+}
+
+func v2Type(kind string) (shared, known bool) {
+	for _, object := range v2Objects {
+		if object.kind == kind {
+			return object.shared, true
+		}
 	}
-	return ""
+	return false, false
 }
 
 // Fresh imports also pass through ImportFromPlan. Saved selectors are checked
@@ -71,8 +82,8 @@ func (p *PanosProvider) ValidateImportPlan(resources map[string][]terraformutils
 		return errors.New("panos v2: use a fresh import with an explicit location")
 	}
 	for service, rows := range resources {
-		kind := v2ResourceType(service)
-		if (kind != "") != p.V2 {
+		object, v2Service := v2Objects[service]
+		if v2Service != p.V2 {
 			return errors.New("panos: incompatible service; use a fresh import with the matching adapter")
 		}
 		for i := range rows {
@@ -80,11 +91,12 @@ func (p *PanosProvider) ValidateImportPlan(resources map[string][]terraformutils
 			if info == nil {
 				continue
 			}
-			// The firewall v1 group shares its type with v2 but not its ID.
-			v2 := info.Type == "panos_address" || (info.Type == "panos_address_group" &&
-				rows[i].InstanceState != nil && !strings.Contains(rows[i].InstanceState.ID, ":"))
-			if v2 != p.V2 || (p.V2 && info.Type != kind) {
-				return errors.New("panos: incompatible address type; use a fresh import with the matching adapter")
+			shared, known := v2Type(info.Type)
+			state := rows[i].InstanceState
+			legacyID := state != nil && strings.Contains(state.ID, ":")
+			if (p.V2 && (info.Type != object.kind || state == nil || legacyID)) ||
+				(!p.V2 && known && (!shared || !legacyID)) {
+				return errors.New("panos: incompatible object type; use a fresh import with the matching adapter")
 			}
 		}
 	}
@@ -94,14 +106,14 @@ func (p *PanosProvider) ValidateImportPlan(resources map[string][]terraformutils
 	return nil
 }
 
-// Address and address group importers in panos 2.0.15 take standard base64
+// The object importers in panos 2.0.15 take standard base64
 // JSON. Read consumes the importer's nested location and name, not a flat id.
-type addressIdentity struct {
+type objectIdentity struct {
 	Location map[string]any `json:"location"`
 	Name     string         `json:"name"`
 }
 
-func (l addressLocation) object() map[string]any {
+func (l objectLocation) object() map[string]any {
 	if l.name == "shared" {
 		return map[string]any{"shared": map[string]any{}}
 	}
@@ -112,9 +124,9 @@ func (l addressLocation) object() map[string]any {
 	return map[string]any{l.kind: map[string]any{"name": l.name, device: "localhost.localdomain"}}
 }
 
-func (a addressIdentity) importID() (string, error) {
-	if a.Name == "" {
-		return "", errors.New("panos v2: missing address name")
+func (a objectIdentity) importID() (string, error) {
+	if strings.TrimSpace(a.Name) == "" {
+		return "", errors.New("panos v2: missing object name")
 	}
 	data, err := json.Marshal(a)
 	if err != nil {
@@ -123,24 +135,24 @@ func (a addressIdentity) importID() (string, error) {
 	return base64.StdEncoding.EncodeToString(data), nil
 }
 
-type addressGenerator struct {
+type objectGenerator struct {
 	terraformutils.Service
-	location addressLocation
+	location objectLocation
 	skip     bool
 }
 
-func (g *addressGenerator) ParseFilters(raw []string) error {
+func (g *objectGenerator) ParseFilters(raw []string) error {
 	if err := g.Service.ParseFilters(raw); err != nil {
 		return err
 	}
-	kind := strings.TrimPrefix(v2ResourceType(g.Name), "panos_")
+	kind := strings.TrimPrefix(v2Objects[g.Name].kind, "panos_")
 	var typed, selected bool
 	for i := range g.Filter {
 		f := &g.Filter[i]
 		f.ServiceName = strings.TrimPrefix(f.ServiceName, "panos_")
 		if f.ServiceName != "" {
-			if f.ServiceName != "address" && f.ServiceName != "address_group" {
-				return errors.New("panos v2: only address and address_group filters are supported")
+			if _, known := v2Type("panos_" + f.ServiceName); !known {
+				return errors.New("panos v2: unsupported object filter; use a v2 Terraform resource type")
 			}
 			typed = true
 			selected = selected || f.ServiceName == kind
@@ -153,9 +165,9 @@ func (g *addressGenerator) ParseFilters(raw []string) error {
 		location := g.location.object()
 		for j, id := range f.AcceptableValues {
 			data, err := base64.StdEncoding.DecodeString(id)
-			var identity addressIdentity
+			var identity objectIdentity
 			if err != nil || json.Unmarshal(data, &identity) != nil || !reflect.DeepEqual(identity.Location, location) {
-				return errors.New("panos v2: expected a base64 address ID for the selected location")
+				return errors.New("panos v2: expected a base64 object ID for the selected location")
 			}
 			f.AcceptableValues[j], err = identity.importID()
 			if err != nil {
@@ -167,8 +179,8 @@ func (g *addressGenerator) ParseFilters(raw []string) error {
 	return nil
 }
 
-func (g *addressGenerator) matchesName(name string) bool {
-	kind := strings.TrimPrefix(v2ResourceType(g.Name), "panos_")
+func (g *objectGenerator) matchesName(name string) bool {
+	kind := strings.TrimPrefix(v2Objects[g.Name].kind, "panos_")
 	for _, f := range g.Filter {
 		if f.IsApplicable(kind) && f.FieldPath == "name" && f.AcceptableValues != nil && !slices.Contains(f.AcceptableValues, name) {
 			return false
@@ -177,14 +189,7 @@ func (g *addressGenerator) matchesName(name string) bool {
 	return true
 }
 
-// The v2 schema requires exactly one of dynamic/static and only accepts
-// disable_override = "no". Empty static membership may refresh as null.
-func importableStaticGroup(members []string, dynamic *struct{}, override *string) bool {
-	return dynamic == nil && (override == nil || *override == "no") &&
-		len(members) > 0 && !slices.Contains(members, "")
-}
-
-func (g *addressGenerator) InitResources() error {
+func (g *objectGenerator) InitResources() error {
 	if g.skip {
 		return nil
 	}
@@ -213,50 +218,57 @@ func (g *addressGenerator) InitResources() error {
 	// denial. Decode the envelope through Client.Get instead so malformed
 	// responses fail discovery and never publish an empty inventory.
 	type entry struct {
-		Name            string    `xml:"name,attr"`
-		Static          []string  `xml:"static>member"`
-		Dynamic         *struct{} `xml:"dynamic"`
-		DisableOverride *string   `xml:"disable-override"`
+		Name string `xml:"name,attr"`
+		objectFields
 	}
 	var response struct {
 		XMLName xml.Name `xml:"response"`
 		Status  string   `xml:"status,attr"`
 		Result  *struct {
-			Entries   []entry `xml:"entry"`
-			Addresses []entry `xml:"address>entry"`
-			Groups    []entry `xml:"address-group>entry"`
+			Entries []entry `xml:"entry"`
+			Wrapped []struct {
+				XMLName xml.Name
+				Entries []entry `xml:"entry"`
+			} `xml:",any"`
 		} `xml:"result"`
 	}
-	// Config GET returns the entire XPath result without pagination. Groups
-	// need full entries, not just names, to distinguish the static variant.
-	groups := g.Name == "address_groups"
-	if groups {
-		path = append(path, "address-group", "entry")
-	} else {
-		path = append(path, "address", "entry", "@name")
+	// Config GET returns the entire XPath result without pagination. Only
+	// addresses can be selected without checking the full entry for variants.
+	object := v2Objects[g.Name]
+	path = append(path, object.xpath, "entry")
+	if g.Name == "addresses" {
+		path = append(path, "@name")
 	}
 	if _, err := client.Get(path, nil, &response); err != nil {
 		return err
 	}
 	if response.Status != "success" || response.Result == nil {
-		return errors.New("panos v2: invalid address list response")
+		return errors.New("panos v2: invalid object list response")
 	}
 	location := g.location.object()
-	wrapped := response.Result.Addresses
-	if groups {
-		wrapped = response.Result.Groups
+	entries := response.Result.Entries
+	for _, wrapper := range response.Result.Wrapped {
+		if wrapper.XMLName.Local != object.xpath {
+			return errors.New("panos v2: unexpected object list container")
+		}
+		if len(entries) == 0 {
+			entries = wrapper.Entries
+		} else {
+			entries = append(entries, wrapper.Entries...)
+		}
 	}
-	for _, item := range append(response.Result.Entries, wrapped...) {
+	for i := range entries {
+		item := &entries[i]
 		name := item.Name
-		if !g.matchesName(name) || (groups && !importableStaticGroup(item.Static, item.Dynamic, item.DisableOverride)) {
+		if !g.matchesName(name) || !item.importable(g.Name, name) {
 			continue
 		}
-		id, err := (addressIdentity{Location: location, Name: name}).importID()
+		id, err := (objectIdentity{Location: location, Name: name}).importID()
 		if err != nil {
 			return err
 		}
 		label := fmt.Sprintf("%s_%x", normalizeResourceName(name), sha256.Sum256([]byte(id)))
-		r := terraformutils.NewSimpleResource(id, label, v2ResourceType(g.Name), "panos", nil)
+		r := terraformutils.NewSimpleResource(id, label, object.kind, "panos", nil)
 		r.InstanceState.Meta = map[string]any{
 			tfcompat.MetaKeyImportBeforeRead:       true,
 			tfcompat.MetaKeyPreserveIDAfterRefresh: true,
@@ -266,17 +278,15 @@ func (g *addressGenerator) InitResources() error {
 	return nil
 }
 
-func (g *addressGenerator) PostConvertHook() error {
+func (g *objectGenerator) PostConvertHook() error {
 	for i := range g.Resources {
 		r := &g.Resources[i]
 		var state struct {
-			addressIdentity
-			Static          []string  `json:"static"`
-			Dynamic         *struct{} `json:"dynamic"`
-			DisableOverride *string   `json:"disable_override"`
+			objectIdentity
+			objectFields
 		}
 		if err := json.Unmarshal(r.InstanceState.TypedAttributes, &state); err != nil {
-			return fmt.Errorf("panos v2: read address identity: %w", err)
+			return fmt.Errorf("panos v2: read object state: %w", err)
 		}
 		// Inactive branches are null. The active shared branch is {}, which
 		// the flatmap cannot distinguish from an absent object.
@@ -286,25 +296,33 @@ func (g *addressGenerator) PostConvertHook() error {
 			}
 		}
 		if id, err := state.importID(); err != nil || id != r.InstanceState.ID || r.Item["name"] != state.Name {
-			return errors.New("panos v2: address identity changed during refresh")
+			return errors.New("panos v2: object identity changed during refresh")
 		}
 		r.Item["location"] = state.Location
-		if g.Name == "address_groups" {
-			if !importableStaticGroup(state.Static, state.Dynamic, state.DisableOverride) {
-				return errors.New("panos v2: expected a non-empty static address group after refresh")
+		if !state.importable(g.Name, state.Name) {
+			return fmt.Errorf("panos v2: unsupported %s configuration after refresh", g.Name)
+		}
+		// Lists are ordered names, not sets or references to v1 resources.
+		switch g.Name {
+		case "addresses":
+			values := 0
+			for _, key := range []string{"ip_netmask", "ip_range", "ip_wildcard", "fqdn"} {
+				if value, ok := r.Item[key].(string); ok && value != "" {
+					values++
+				}
 			}
-			// Preserve the provider's list order, including nested group names.
+			if values != 1 {
+				return errors.New("panos v2: expected exactly one address value after refresh")
+			}
+		case "address_groups":
 			r.Item["static"] = state.Static
-			continue
+		case "service_groups":
+			r.Item["members"] = state.Members
+		case "services":
+			r.Item["protocol"] = state.Protocol
 		}
-		values := 0
-		for _, key := range []string{"ip_netmask", "ip_range", "ip_wildcard", "fqdn"} {
-			if value, ok := r.Item[key].(string); ok && value != "" {
-				values++
-			}
-		}
-		if values != 1 {
-			return errors.New("panos v2: expected exactly one address value after refresh")
+		if state.Tags != nil {
+			r.Item["tags"] = state.Tags
 		}
 	}
 	return nil
