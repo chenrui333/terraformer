@@ -19,7 +19,7 @@ const ruleLocation = `{"vsys":{"name":"vsys2","ngfw_device":"localhost.localdoma
 const ruleAnchor = `{"where":"before","pivot":"end","directly":true}`
 
 func ruleFilter(names, position string) string {
-	return "panos_security_policy_rules=" + base64.StdEncoding.EncodeToString([]byte(`{"location":` + ruleLocation + `,"names":` + names + `,"position":` + position + `}`))
+	return "panos_security_policy_rules=" + base64.StdEncoding.EncodeToString([]byte(`{"location":`+ruleLocation+`,"names":`+names+`,"position":`+position+`}`))
 }
 
 func TestSecurityRuleExplicitSelection(t *testing.T) {
