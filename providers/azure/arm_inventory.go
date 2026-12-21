@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -84,7 +85,24 @@ type armItem[P any] struct {
 	Properties P
 }
 
-func walkARM[P any](a *armInventory, path string, visit func(armItem[P]) error) error {
+// A nil target list means enumerate. A non-nil empty list means that no
+// ID survived the intersection; it must not turn into an unfiltered scan.
+func walkARM[P any](a *armInventory, path string, ids []string, visit func(armItem[P]) error) error {
+	if ids != nil {
+		for _, id := range ids {
+			var item armItem[P]
+			if err := a.get(a.endpoint(id), &item); err != nil {
+				return err
+			}
+			if !strings.EqualFold(item.ID, id) || !strings.EqualFold(item.Name, id[strings.LastIndexByte(id, '/')+1:]) {
+				return fmt.Errorf("unexpected %s read scope", a.provider)
+			}
+			if err := visit(item); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	first, err := url.Parse(a.endpoint(path))
 	if err != nil {
 		return err
@@ -125,23 +143,75 @@ func walkARM[P any](a *armInventory, path string, visit func(armItem[P]) error) 
 	return nil
 }
 
-func (az *AzureService) selectedCollection(kind, path string) bool {
+// Group exact IDs by their verified parent before making any request.
+// A non-ID sibling still needs the ordinary paginated parent scan.
+type armTargets map[string]armParent
+
+type armParent struct {
+	id       string
+	children []string
+}
+
+func (az *AzureService) targets(a *armInventory, kind, collection string, family ...string) (armTargets, error) {
+	if !az.selectedType(kind, family...) {
+		return armTargets{}, nil
+	}
 	for _, f := range az.Filter {
 		if f.FieldPath != "id" || !f.IsApplicable(kind) {
 			continue
 		}
-		match := false
+		targets := make(armTargets)
 		for _, id := range f.AcceptableValues {
-			if strings.HasPrefix(id, path+"/") && az.selectedID(kind, id) {
-				match = true
-				break
+			if !az.selectedID(kind, id) {
+				continue
+			}
+			parts := strings.Split(id, "/")
+			parent, ok := strings.CutSuffix(id, "/"+collection+"/"+parts[len(parts)-1])
+			if !ok || len(parts) != 11 || !armSegment(parts[10]) || !a.ownsParent(parent, parts[8]) {
+				if f.ServiceName == "" {
+					continue // Global IDs may belong to another type.
+				}
+				return nil, fmt.Errorf("%s requires an ARM ID in the selected subscription and resource group", kind)
+			}
+			key := strings.ToLower(parent)
+			target := targets[key]
+			if !slices.Contains(target.children, id) {
+				target.id = parent
+				target.children = append(target.children, id)
+				targets[key] = target
 			}
 		}
-		if !match {
-			return false
+		return targets, nil
+	}
+	return nil, nil
+}
+
+func (t armTargets) children(parent string) []string {
+	if t == nil {
+		return nil
+	}
+	if target, ok := t[strings.ToLower(parent)]; ok {
+		return target.children
+	}
+	return []string{}
+}
+
+func parentIDs(groups ...armTargets) []string {
+	parents := []string{}
+	seen := make(map[string]bool)
+	for _, targets := range groups {
+		if targets == nil {
+			return nil
+		}
+		for key, target := range targets {
+			if !seen[key] {
+				parents = append(parents, target.id)
+				seen[key] = true
+			}
 		}
 	}
-	return true
+	slices.Sort(parents)
+	return parents
 }
 
 func (az *AzureService) appendARM(kind, id, name string) {

@@ -25,17 +25,20 @@ func (g *aksGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	return walkARM(api, api.collection(api.group), func(cluster armItem[clusterProperties]) error {
-		pools := cluster.ID + "/agentPools"
-		if cluster.Properties.ProvisioningState != "Succeeded" || !g.selectedCollection(kind, pools) {
+	targets, err := g.targets(api, kind, "agentPools")
+	if err != nil {
+		return err
+	}
+	return walkARM(api, api.collection(api.group), parentIDs(targets), func(cluster armItem[clusterProperties]) error {
+		if cluster.Properties.ProvisioningState != "Succeeded" {
 			return nil
 		}
-		return walkARM(api, pools, func(pool armItem[poolProperties]) error {
+		return walkARM(api, cluster.ID+"/agentPools", targets.children(cluster.ID), func(pool armItem[poolProperties]) error {
 			// The default system pool is owned inline by the cluster. A
 			// managed cluster read would additionally fetch kube credentials.
 			p := pool.Properties
 			if p.ProvisioningState == "Succeeded" && p.Mode == "User" && p.Type == "VirtualMachineScaleSets" &&
-				p.VMSize != "" && p.Count != nil && *p.Count >= 0 && *p.Count <= 1000 && aksPoolName.MatchString(pool.Name) && g.selectedID(kind, pool.ID) {
+				p.VMSize != "" && p.Count != nil && *p.Count >= 0 && *p.Count <= 1000 && aksPoolName.MatchString(pool.Name) {
 				g.appendARM(kind, pool.ID, pool.Name)
 			}
 			return nil

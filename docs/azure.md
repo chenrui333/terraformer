@@ -236,6 +236,8 @@ Keep old plans and regenerate in a new output directory using current types. The
 
 `-r aks` lists successfully provisioned AKS clusters and imports only successfully provisioned **User** pools backed by virtual machine scale sets. System pools may be the cluster's inline default pool. The cluster itself is not imported and Terraformer does not request Kubernetes credentials. Use `-R` to limit discovery to one resource group.
 
+For AKS pools and PostgreSQL Flexible Server children, an exact typed ARM ID reads the parent and child directly. If another selected type needs broader discovery, Terraformer still lists the parents for that type.
+
 `-r managed_identity` requires an exact typed ARM ID for each identity or federation to import, even with `-r '*'`. This prevents taking ownership of identities created by Azure services. Set `ARM_TENANT_ID` to the identity's tenant GUID. The subscription and optional resource group must match. A child-only filter verifies its parent without importing it. Federation requires an HTTPS issuer without credentials or query parameters, one audience and a subject; claims-expression variants are not imported.
 
 ```sh

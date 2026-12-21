@@ -120,13 +120,32 @@ func TestAKSInventoryScope(t *testing.T) {
 	}
 }
 
+func TestAKSExactPoolScope(t *testing.T) {
+	const parent = clusters + "/apps"
+	const worker = parent + "/agentPools/worker"
+	tr := &inventoryTransport{bodies: map[string]string{
+		parent: `{"id":"` + parent + `","name":"apps","properties":{"provisioningState":"Succeeded"}}`,
+		worker: `{"id":"` + worker + `","name":"worker","properties":{"provisioningState":"Succeeded","mode":"User","type":"VirtualMachineScaleSets","vmSize":"Standard_D4s_v5","count":2}}`,
+	}}
+	p := inventoryProvider(t, "aks", tr, "azurerm_kubernetes_cluster_node_pool="+worker)
+	if err := p.Service.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Service.GetResources(); len(got) != 1 || got[0].InstanceState.ID != worker || len(tr.requests) != 2 {
+		t.Fatalf("wrong scoped pool selection: %v, %v", got, tr.requests)
+	}
+	tr.requests = nil
+	p = inventoryProvider(t, "aks", tr, "kubernetes_cluster_node_pool="+worker, "Name=id;Value="+parent+"/agentPools/other")
+	if err := p.Service.InitResources(); err != nil || len(tr.requests) != 0 || len(p.Service.GetResources()) != 0 {
+		t.Fatalf("contradictory filters must not trigger discovery: %v, %v", tr.requests, err)
+	}
+}
+
 func TestPostgresTypedChildScope(t *testing.T) {
 	const dbs = pgServers + "/apps/databases"
 	tr := &inventoryTransport{bodies: map[string]string{
-		pgServers: `{"value":[{"id":"` + pgServers + `/other","name":"other","properties":{"state":"Ready"}},` +
-			`{"id":"` + pgServers + `/apps","name":"apps","properties":{"state":"Ready","network":{"publicNetworkAccess":"Enabled"}}}]}`,
-		dbs: `{"value":[{"id":"` + dbs + `/payments","name":"payments","properties":{"charset":"UTF8","collation":"C"}},` +
-			`{"id":"` + dbs + `/orders","name":"orders","properties":{"charset":"UTF8","collation":"C"}}]}`,
+		pgServers + "/apps": `{"id":"` + pgServers + `/apps","name":"apps","properties":{"state":"Ready","network":{"publicNetworkAccess":"Enabled"}}}`,
+		dbs + "/orders":     `{"id":"` + dbs + `/orders","name":"orders","properties":{"charset":"UTF8","collation":"C"}}`,
 	}}
 	p := inventoryProvider(t, "postgresql_flexible", tr, "postgresql_flexible_server_database="+dbs+"/orders")
 	if err := p.Service.InitResources(); err != nil {
