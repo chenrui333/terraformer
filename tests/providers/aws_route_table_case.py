@@ -30,7 +30,10 @@ def case(key):
             table = tables[associations.index(params["Filter.1.Value.1"])]
         else:
             return None
+        static = ""
         if table == tables[0]:
+            static = """<item><destinationCidrBlock>0.0.0.0/0</destinationCidrBlock>
+              <gatewayId>igw-0123456789abcdef0</gatewayId><state>active</state><origin>CreateRoute</origin></item>"""
             bindings = (association(table, "rtbassoc-0123456789abcdef2", "")
                         + association(table, associations[0], "<subnetId>subnet-0123456789abcdef0</subnetId>")
                         + association(table, "rtbassoc-0123456789abcdef3",
@@ -40,7 +43,7 @@ def case(key):
         return f"""<routeTableSet><item><routeTableId>{table}</routeTableId>
           <vpcId>vpc-0123456789abcdef0</vpcId><ownerId>{ACCOUNT}</ownerId>
           <routeSet><item><destinationCidrBlock>10.0.0.0/16</destinationCidrBlock>
-          <gatewayId>local</gatewayId><state>active</state><origin>CreateRouteTable</origin></item></routeSet>
+          <gatewayId>local</gatewayId><state>active</state><origin>CreateRouteTable</origin></item>{static}</routeSet>
           <associationSet>{bindings}</associationSet></item></routeTableSet>{token}"""
 
     return query_case(

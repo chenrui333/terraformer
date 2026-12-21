@@ -12,7 +12,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 )
 
-var rtbAllowEmptyValues = []string{"tags."}
+// route is an attribute of complete objects, not a set of nested blocks.
+// Keep unused destination and target strings returned by the provider.
+var rtbAllowEmptyValues = []string{"tags.", `^route\.[0-9]+\.[a-z_0-9]+$`}
 
 type RouteTableGenerator struct {
 	AWSService
