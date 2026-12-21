@@ -72,6 +72,41 @@ func ecsDiscovery(t *testing.T, respond func(string, map[string]any) string, fil
 	return g
 }
 
+func TestEcsDiscoveryWithOtherServiceFilters(t *testing.T) {
+	const task = ecsTestARN + "task-definition/worker:12"
+	for _, tc := range []struct {
+		name    string
+		filters []string
+	}{
+		{"unrelated", []string{"aws_vpc=vpc-123"}},
+		{"global", []string{"aws_vpc=vpc-123", "Name=family;Value=worker"}},
+		{"scoped", []string{"aws_vpc=vpc-123", "Type=aws_ecs_task_definition;Name=family;Value=worker"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := ecsDiscovery(t, func(op string, _ map[string]any) string {
+				switch op {
+				case "ListClusters", "DescribeCapacityProviders":
+					if tc.name == "scoped" {
+						t.Fatalf("task definition filter triggered %s", op)
+					}
+					return `{}`
+				case "ListTaskDefinitions":
+					return `{"taskDefinitionArns":["` + task + `"]}`
+				}
+				return ""
+			}, tc.filters...)
+			if err := g.InitResources(); err != nil {
+				t.Fatal(err)
+			}
+			g.InitialCleanup()
+			g.PostRefreshCleanup()
+			if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != task {
+				t.Fatalf("expected task definition %s, got %+v", task, g.Resources)
+			}
+		})
+	}
+}
+
 func TestEcsDaemonDiscovery(t *testing.T) {
 	const id = ecsTestARN + "daemon/team/logs"
 	const cluster = ecsTestARN + "cluster/team"
