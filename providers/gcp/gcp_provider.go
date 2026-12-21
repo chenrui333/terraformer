@@ -173,6 +173,7 @@ var serviceFactories = func() map[string]func() terraformutils.ServiceGenerator 
 	services := computeServiceFactories()
 	services["bigQuery"] = func() terraformutils.ServiceGenerator { return &BigQueryGenerator{} }
 	services["cloudFunctions"] = func() terraformutils.ServiceGenerator { return &CloudFunctionsGenerator{} }
+	services["cloudRun"] = func() terraformutils.ServiceGenerator { return &CloudRunGenerator{} }
 	services["cloudsql"] = func() terraformutils.ServiceGenerator { return &CloudSQLGenerator{} }
 	services["cloudtasks"] = func() terraformutils.ServiceGenerator { return &CloudTaskGenerator{} }
 	services["dataProc"] = func() terraformutils.ServiceGenerator { return &DataprocGenerator{} }
