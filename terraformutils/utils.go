@@ -3,7 +3,6 @@
 package terraformutils
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -134,14 +133,12 @@ func newTfInstance(resource Resource) TfInstanceV4 {
 }
 
 func PrintTfState(resources []Resource) ([]byte, error) {
-	state := NewTfState(resources)
-	var buf bytes.Buffer
-	encoder := json.NewEncoder(&buf)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(state); err != nil {
+	data, err := json.MarshalIndent(NewTfState(resources), "", "  ")
+	if err != nil {
 		return nil, err
 	}
-	return buf.Bytes(), nil
+	// Preserve the encoder's final newline for byte-stable replay.
+	return append(data, '\n'), nil
 }
 
 func outputType(typeName string, value interface{}) interface{} {
