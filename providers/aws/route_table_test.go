@@ -30,15 +30,20 @@ func TestRouteTableAssociationNilMain(t *testing.T) {
 					RouteTableAssociationId: aws.String("rtbassoc-main"),
 					Main:                    aws.Bool(true),
 				},
+				{
+					RouteTableAssociationId: aws.String("rtbassoc-removing"),
+					SubnetId:                aws.String("subnet-456"),
+					AssociationState:        &types.RouteTableAssociationState{State: types.RouteTableAssociationStateCodeDisassociating},
+				},
 			},
 		},
 	}
 
 	resources := g.createResourcesFromTables(tables)
 
-	// 1 route table + 1 main assoc + 2 subnet assocs = 4
-	if len(resources) != 4 {
-		t.Fatalf("expected 4 resources, got %d", len(resources))
+	// Only the table and its two stable, explicit subnet associations are manageable.
+	if len(resources) != 3 {
+		t.Fatalf("expected 3 resources, got %d", len(resources))
 	}
 	if resources[0].InstanceInfo.Type != "aws_route_table" {
 		t.Errorf("expected aws_route_table, got %s", resources[0].InstanceInfo.Type)
@@ -49,8 +54,8 @@ func TestRouteTableAssociationNilMain(t *testing.T) {
 	if resources[2].InstanceInfo.Type != "aws_route_table_association" {
 		t.Errorf("expected aws_route_table_association for false Main, got %s", resources[2].InstanceInfo.Type)
 	}
-	if resources[3].InstanceInfo.Type != "aws_main_route_table_association" {
-		t.Errorf("expected aws_main_route_table_association, got %s", resources[3].InstanceInfo.Type)
+	if resources[1].InstanceState.ID != "rtbassoc-nil" || resources[2].InstanceState.ID != "rtbassoc-false" {
+		t.Fatal("lost explicit subnet association IDs")
 	}
 }
 

@@ -32,6 +32,7 @@ func TestNetworkTGWUnsupportedResourceEntries(t *testing.T) {
 		"aws_ec2_transit_gateway_multicast_domain_association":        {"transit_gateway", "not-importable"},
 		"aws_ec2_transit_gateway_multicast_group_member":              {"transit_gateway", "not-importable"},
 		"aws_ec2_transit_gateway_vpc_attachment_accepter":             {"transit_gateway", "unsupported"},
+		"aws_main_route_table_association":                            {"route_table", "not-importable"},
 		"aws_networkmanager_attachment_accepter":                      {"networkmanager", "unsupported"},
 		"aws_networkmanager_attachment_routing_policy_label":          {"networkmanager", "deferred"},
 		"aws_networkmanager_connect_attachment":                       {"networkmanager", "deferred"},

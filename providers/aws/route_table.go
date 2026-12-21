@@ -30,20 +30,14 @@ func (g *RouteTableGenerator) createResourcesFromTables(tables []types.RouteTabl
 		))
 
 		for _, assoc := range table.Associations {
-			if assoc.Main != nil && *assoc.Main {
-				resources = append(resources, terraformutils.NewResource(
-					StringValue(assoc.RouteTableAssociationId),
-					StringValue(table.VpcId),
-					"aws_main_route_table_association",
-					"aws",
-					map[string]string{
-						"vpc_id":         StringValue(table.VpcId),
-						"route_table_id": StringValue(table.RouteTableId),
-					},
-					rtbAllowEmptyValues,
-					map[string]interface{}{},
-				))
-			} else if v := assoc.SubnetId; v != nil {
+			// EC2 doesn't expose the original main table needed to undo a replacement.
+			if (assoc.Main != nil && *assoc.Main) || StringValue(assoc.RouteTableAssociationId) == "" {
+				continue
+			}
+			if state := assoc.AssociationState; state != nil && state.State != types.RouteTableAssociationStateCodeAssociated {
+				continue
+			}
+			if v := assoc.SubnetId; StringValue(v) != "" {
 				resources = append(resources, terraformutils.NewResource(
 					StringValue(assoc.RouteTableAssociationId),
 					StringValue(v),
@@ -56,7 +50,7 @@ func (g *RouteTableGenerator) createResourcesFromTables(tables []types.RouteTabl
 					rtbAllowEmptyValues,
 					map[string]interface{}{},
 				))
-			} else if v := assoc.GatewayId; v != nil {
+			} else if v := assoc.GatewayId; StringValue(v) != "" {
 				resources = append(resources, terraformutils.NewResource(
 					StringValue(assoc.RouteTableAssociationId),
 					StringValue(v),

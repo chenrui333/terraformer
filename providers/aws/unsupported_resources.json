@@ -767,6 +767,17 @@
       ]
     },
     {
+      "resource": "aws_main_route_table_association",
+      "service_family": "route_table",
+      "reason": "Replacing a VPC main route table requires the original table ID to undo the replacement safely.",
+      "evidence": "AWS provider v6.75.0 has no importer for this resource. Create records original_route_table_id for Delete; Read only verifies the current association. DescribeRouteTables does not return the original table.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_main_route_table_association.go",
+        "https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_RouteTableAssociation.html"
+      ]
+    },
+    {
       "resource": "aws_memorydb_multi_region_cluster",
       "service_family": "memorydb",
       "reason": "MemoryDB multi-region clusters need cross-region ownership and de-duplication handling before broad regional imports can manage them safely.",
