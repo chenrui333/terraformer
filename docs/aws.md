@@ -506,6 +506,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_kms_key`
     * `aws_kms_alias`
     * `aws_kms_grant`
+    * Terraformer discovers enabled and disabled customer-managed keys. Replicas and keys with imported material are not `aws_kms_key` resources, but their aliases and grants can still be imported. Select specific keys and aliases with `--filter=kms_key=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee --filter=kms_alias=alias/platform/fixture` to avoid listing grants.
 *   `lakeformation`
     * `aws_lakeformation_data_cells_filter`
     * `aws_lakeformation_data_lake_settings`
@@ -783,6 +784,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_secretsmanager_secret`
     * `aws_secretsmanager_secret_policy`
     * `aws_secretsmanager_secret_rotation`
+    * Terraformer reads metadata, resource policies and rotation settings, never secret values or versions. It skips secrets pending deletion, managed by another AWS service, or replicated from another region. Import the primary region to manage replicas.
 *   `securityhub`
     * `aws_securityhub_action_target`
     * `aws_securityhub_account`

@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -36,13 +35,23 @@ func (g *SecretsManagerGenerator) InitResources() error {
 		return e
 	}
 	svc := secretsmanager.NewFromConfig(config)
+	seen := awsPageTokens{}
 	p := secretsmanager.NewListSecretsPaginator(svc, &secretsmanager.ListSecretsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("ListSecrets", page.NextToken, false); err != nil {
+			return err
+		}
 		for _, secret := range page.SecretList {
+			// Replicas belong to the primary's replica block, and service-managed
+			// secrets belong to the provisioning service, not aws_secretsmanager_secret.
+			if secret.DeletedDate != nil || StringValue(secret.OwningService) != "" ||
+				(StringValue(secret.PrimaryRegion) != "" && *secret.PrimaryRegion != config.Region) {
+				continue
+			}
 			secretArn := StringValue(secret.ARN)
 			secretName := StringValue(secret.Name)
 			if secretArn == "" || secretName == "" {
@@ -58,10 +67,8 @@ func (g *SecretsManagerGenerator) InitResources() error {
 			}
 			policyResource := newSecretsManagerSecretPolicyResource(secretArn, secretName, "")
 			if g.shouldLoadSecretChildResource("secretsmanager_secret_policy", policyResource) {
-				if err := g.addSecretPolicy(svc, secretArn, secretName); err != nil {
-					if !secretsManagerResourceMissing(err) {
-						log.Printf("Error adding Secrets Manager policy for %s (%s): %v", secretName, secretArn, err)
-					}
+				if err := g.addSecretPolicy(svc, secretArn, secretName); err != nil && !secretsManagerResourceMissing(err) {
+					return fmt.Errorf("getting Secrets Manager policy for %s: %w", secretArn, err)
 				}
 			}
 			rotationResource := newSecretsManagerSecretRotationResource(secretArn, secretName)
@@ -74,12 +81,13 @@ func (g *SecretsManagerGenerator) InitResources() error {
 }
 
 func newSecretsManagerSecretResource(secretArn, secretName string) terraformutils.Resource {
-	return terraformutils.NewSimpleResource(
-		secretArn,
-		secretName,
-		"aws_secretsmanager_secret",
-		"aws",
-		secretsmanagerAllowEmptyValues)
+	// DescribeSecret cannot return these provider-only deletion/overwrite defaults.
+	resource := terraformutils.NewResource(secretArn, secretName, "aws_secretsmanager_secret", "aws", map[string]string{
+		"recovery_window_in_days":        "30",
+		"force_overwrite_replica_secret": "false",
+	}, secretsmanagerAllowEmptyValues, nil)
+	resource.IgnoreKeys = append(resource.IgnoreKeys, "^name_prefix$")
+	return resource
 }
 
 func newSecretsManagerSecretPolicyResource(secretArn, secretName, policy string) terraformutils.Resource {
@@ -269,21 +277,19 @@ func (g *SecretsManagerGenerator) PostConvertHook() error {
 			if _, ok := policyResourcesBySecretARN[resource.InstanceState.ID]; ok {
 				delete(g.Resources[i].Item, "policy")
 			} else {
-				g.wrapSecretsManagerPolicy(i, "policy")
+				wrapSecretPolicy(resource.Item)
 			}
 		case "aws_secretsmanager_secret_policy":
-			g.wrapSecretsManagerPolicy(i, "policy")
+			wrapSecretPolicy(resource.Item)
 		}
 	}
 	return nil
 }
 
-func (g *SecretsManagerGenerator) wrapSecretsManagerPolicy(resourceIndex int, field string) {
-	policy, ok := g.Resources[resourceIndex].Item[field].(string)
-	if !ok || policy == "" {
-		return
+func wrapSecretPolicy(item map[string]any) {
+	if policy, _ := item["policy"].(string); policy != "" {
+		item["policy"] = fmt.Sprintf("<<POLICY\n%s\nPOLICY", ssoAdminEscapeTerraformTemplateMarkers(policy))
 	}
-	g.Resources[resourceIndex].Item[field] = fmt.Sprintf("<<POLICY\n%s\nPOLICY", g.escapeAwsInterpolation(policy))
 }
 
 func secretsManagerSecretRotationConfigured(secret secretstypes.SecretListEntry) bool {

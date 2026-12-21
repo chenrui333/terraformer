@@ -3,50 +3,119 @@
 package aws
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
 	"testing"
 
-	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/aws/smithy-go"
 )
 
-func TestKmsKeyResourceID(t *testing.T) {
-	keyID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-	resource := terraformutils.NewResource(
-		keyID,
-		keyID,
-		"aws_kms_key",
-		"aws",
-		map[string]string{"key_id": keyID},
-		kmsAllowEmptyValues,
-		map[string]interface{}{},
-	)
+func securityJSONResponse(status int, body string) (*http.Response, error) {
+	return &http.Response{
+		StatusCode: status,
+		Header:     http.Header{"Content-Type": []string{"application/x-amz-json-1.1"}},
+		Body:       io.NopCloser(strings.NewReader(body)),
+	}, nil
+}
 
-	if got := resource.InstanceState.ID; got != keyID {
-		t.Fatalf("resource ID = %q, want %q", got, keyID)
-	}
-	if got := resource.InstanceInfo.Type; got != "aws_kms_key" {
-		t.Fatalf("resource type = %q, want %q", got, "aws_kms_key")
-	}
-	if got := resource.InstanceState.Attributes["key_id"]; got != keyID {
-		t.Fatalf("key_id attribute = %q, want %q", got, keyID)
+func TestKmsDiscoveryOwnership(t *testing.T) {
+	for _, tc := range []struct {
+		name, fields string
+		key, alias   bool
+	}{
+		{"single region", `"KeyState":"Enabled"`, true, true},
+		{"disabled", `"KeyState":"Disabled"`, true, true},
+		{"primary", `"KeyState":"Enabled","MultiRegion":true,"MultiRegionConfiguration":{"MultiRegionKeyType":"PRIMARY"}`, true, true},
+		{"replica", `"KeyState":"Enabled","MultiRegion":true,"MultiRegionConfiguration":{"MultiRegionKeyType":"REPLICA"}`, false, true},
+		{"external", `"KeyState":"Enabled","Origin":"EXTERNAL"`, false, true},
+		{"deleting", `"KeyState":"PendingDeletion"`, false, false},
+		{"creating", `"KeyState":"Creating"`, false, false},
+		{"pending import", `"KeyState":"PendingImport"`, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			describes := 0
+			service := discoveryService(func(r *http.Request) (*http.Response, error) {
+				switch op := r.Header.Get("X-Amz-Target"); op {
+				case "TrentService.ListKeys":
+					return securityJSONResponse(200, `{"Keys":[{"KeyId":"other"},{"KeyId":"chosen"}]}`)
+				case "TrentService.DescribeKey":
+					describes++
+					var request struct{ KeyId string }
+					if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.KeyId != "chosen" {
+						t.Fatalf("unexpected key: %v, %v", request, err)
+					}
+					return securityJSONResponse(200, `{"KeyMetadata":{"KeyId":"chosen","KeyManager":"CUSTOMER",`+tc.fields+`}}`)
+				case "TrentService.ListAliases":
+					return securityJSONResponse(200, `{"Aliases":[{"TargetKeyId":"other","AliasName":"alias/other"},{"TargetKeyId":"chosen","AliasName":"alias/team/fixture"}]}`)
+				default:
+					t.Fatalf("unexpected sibling discovery: %s", op)
+					return nil, nil
+				}
+			})
+			g := KmsGenerator{AWSService: service}
+			if err := g.ParseFilters([]string{"kms_key=chosen", "kms_alias=alias/team/fixture"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.InitResources(); err != nil {
+				t.Fatal(err)
+			}
+			var ids []string
+			for _, resource := range g.Resources {
+				ids = append(ids, resource.InstanceInfo.Type+":"+resource.InstanceState.ID)
+			}
+			if describes != 1 || slices.Contains(ids, "aws_kms_key:chosen") != tc.key || slices.Contains(ids, "aws_kms_alias:alias/team/fixture") != tc.alias {
+				t.Fatalf("DescribeKey calls = %d, resources = %v", describes, ids)
+			}
+		})
 	}
 }
 
-func TestKmsGrantResourceID(t *testing.T) {
-	keyID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-	grantID := "grant-123"
-	compositeID := keyID + ":" + grantID
-	resource := terraformutils.NewSimpleResource(
-		compositeID,
-		compositeID,
-		"aws_kms_grant",
-		"aws",
-		kmsAllowEmptyValues,
-	)
-
-	if got := resource.InstanceState.ID; got != compositeID {
-		t.Fatalf("resource ID = %q, want %q", got, compositeID)
-	}
-	if got := resource.InstanceInfo.Type; got != "aws_kms_grant" {
-		t.Fatalf("resource type = %q, want %q", got, "aws_kms_grant")
+func TestKmsDeniedOrStaleKey(t *testing.T) {
+	for _, failed := range []string{"DescribeKey", "ListGrants", "stale"} {
+		t.Run(failed, func(t *testing.T) {
+			service := discoveryService(func(r *http.Request) (*http.Response, error) {
+				op := strings.TrimPrefix(r.Header.Get("X-Amz-Target"), "TrentService.")
+				if op == failed {
+					return securityJSONResponse(403, `{"__type":"AccessDeniedException","message":"denied"}`)
+				}
+				switch op {
+				case "ListKeys":
+					return securityJSONResponse(200, `{"Keys":[{"KeyId":"gone"},{"KeyId":"active"}]}`)
+				case "DescribeKey":
+					var request struct{ KeyId string }
+					if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+						t.Fatal(err)
+					}
+					if request.KeyId == "gone" {
+						return securityJSONResponse(400, `{"__type":"NotFoundException"}`)
+					}
+					return securityJSONResponse(200, `{"KeyMetadata":{"KeyId":"active","KeyManager":"CUSTOMER","KeyState":"Enabled"}}`)
+				case "ListGrants":
+					return securityJSONResponse(200, `{"Grants":[{"KeyId":"arn:aws:kms:us-east-1:123456789012:key/active","GrantId":"grant"}]}`)
+				case "ListAliases":
+					return securityJSONResponse(200, `{}`)
+				default:
+					return nil, fmt.Errorf("unexpected operation %s", op)
+				}
+			})
+			g := KmsGenerator{AWSService: service}
+			err := g.InitResources()
+			if failed != "stale" {
+				var apiErr smithy.APIError
+				if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "AccessDeniedException" {
+					t.Fatalf("lost discovery denial: %v", err)
+				}
+				return
+			}
+			if err != nil || len(g.Resources) != 2 || g.Resources[0].InstanceState.ID != "active" ||
+				g.Resources[1].InstanceState.ID != "arn:aws:kms:us-east-1:123456789012:key/active:grant" {
+				t.Fatalf("unexpected inventory after stale key: %v, %v", g.Resources, err)
+			}
+		})
 	}
 }
