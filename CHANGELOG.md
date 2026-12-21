@@ -1,8 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.15.0 — 2026-12-20
 
-### Breaking changes for v0.15.0
+`0.15.0` adds opt-in PAN-OS v2 address imports and expands AWS discovery.
+Before upgrading, back up state, plans, configuration and remote object
+generations. Import into a fresh directory and bucket prefix, then compare
+the inventory and review a Terraform or OpenTofu plan. Before applying,
+reconcile old and new state so exactly one state owns each object.
+
+### Breaking changes
 
 * Remove `gmailfilter` and its standalone binaries. Use the Gmail API for
   mailbox labels and filters. Keep the original Terraformer binary for
@@ -28,8 +34,30 @@
   compare inventories before adopting new resources. Repeated cursors and
   later-page errors now stop discovery of RDS proxy children, cluster
   parameter groups, custom endpoints and EKS access entries and policies.
-  Unsupported optional APIs can still be skipped on
-  the first page.
+  Unsupported optional APIs can still be skipped on the first page.
+* Lambda layer permissions require `lambda:GetLayerVersionPolicy`. Missing
+  policies are skipped; other read errors fail discovery. Only a single
+  `Allow` statement with a `Sid`, `lambda:GetLayerVersion`, the matching
+  version ARN and an account-root or `*` principal is supported. The only
+  supported condition is `StringEquals` on `aws:PrincipalOrgID` with `*`.
+  Other policy shapes can be omitted even on successful imports.
+* ECS skips daemons unless they are `ACTIVE` with exactly one current
+  revision and identifiable capacity providers. Restore optional write-only
+  deployment configuration manually. Compare ECS service and task set
+  addresses if names contain underscores.
+* [Keycloak](docs/keycloak.md) preserves role import identities and references
+  across filtered imports. [commercetools](docs/commercetools.md) now pages
+  through channels by ID instead of relying on a total count.
+
+### Verification and performance
+
+* The isolated provider suite now includes Kafka, Keycloak, Azure DevOps,
+  commercetools and PAN-OS v2. Qualification applies to the tested resource
+  families, not every resource in each provider.
+* Non-Linux publication reuses the backup copy buffer without changing file
+  synchronization or checksum verification.
+
+**Full Changelog**: <https://github.com/chenrui333/terraformer/compare/v0.14.0...v0.15.0>
 
 ## 0.14.0 — 2026-12-19
 
