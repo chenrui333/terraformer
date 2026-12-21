@@ -3,10 +3,44 @@
 package aws
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 )
+
+// Direct reads must satisfy every applicable filter, not just one of them.
+// A global filter can narrow a typed lookup, but must not initiate requests
+// for arbitrary IDs across unrelated services. Nil means use list discovery;
+// a non-nil empty set means no request can match.
+func awsLookupValues(filters []terraformutils.ResourceFilter, kind string, fields ...string) map[string]bool {
+	var values map[string]bool
+	typed := false
+	for _, f := range filters {
+		if !f.IsApplicable(kind) || !slices.Contains(fields, f.FieldPath) || f.AcceptableValues == nil {
+			continue
+		}
+		typed = typed || f.ServiceName == kind
+		if values == nil {
+			values = make(map[string]bool, len(f.AcceptableValues))
+			for _, value := range f.AcceptableValues {
+				if value != "" {
+					values[value] = true
+				}
+			}
+			continue
+		}
+		for value := range values {
+			if !slices.Contains(f.AcceptableValues, value) {
+				delete(values, value)
+			}
+		}
+	}
+	if !typed && slices.Contains(fields, "id") {
+		return nil
+	}
+	return values
+}
 
 func awsTypedIDFilterValues(filters []terraformutils.ResourceFilter, serviceName string) map[string]bool {
 	return awsTypedFilterValues(filters, serviceName, "id")

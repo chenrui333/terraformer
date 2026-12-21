@@ -13,5 +13,8 @@ class Selection(unittest.TestCase):
         self.assertEqual(affected(files, {'example.com/cloud/sdk'}, imports, available),
                          ['azurerm', 'github', 'google', 'google-beta', 'kubernetes'])
 
+    def test_yandex_grpc_fixture(self):
+        self.assertEqual(affected(['tests/providers/yandex/main.go'], set(), [], {'aws', 'yandex'}), ['yandex'])
+
     def test_no_supported_target(self):
         self.assertEqual(affected(['providers/unqualified/client.go'], set(), [], {'aws'}), [])

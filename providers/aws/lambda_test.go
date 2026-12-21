@@ -351,6 +351,77 @@ func lambdaTestReader(t *testing.T, handle func(w http.ResponseWriter, r *http.R
 	}))
 }
 
+func TestLambdaChildFiltersScopeFunctionReads(t *testing.T) {
+	const base = "arn:aws:lambda:us-west-2:123456789012:function:"
+	const functions = "/2015-03-31/functions"
+	const events = "/2019-09-25/functions"
+	reader := lambdaTestReader(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.RequestURI() {
+		case functions:
+			fmt.Fprintf(w, `{"Functions":[{"FunctionName":"other","FunctionArn":"%sother"}],"NextMarker":"more"}`, base)
+		case functions + "?Marker=more":
+			fmt.Fprintf(w, `{"Functions":[{"FunctionName":"worker","FunctionArn":"%sworker"},{"FunctionName":"worker2","FunctionArn":"%sworker2"}]}`, base, base)
+		case functions + "/worker/aliases":
+			fmt.Fprint(w, `{"Aliases":[{"Name":"prod"}]}`)
+		case events + "/worker2/event-invoke-config/list":
+			fmt.Fprintf(w, `{"FunctionEventInvokeConfigs":[{"FunctionArn":"%sworker2:prod"},{"FunctionArn":"%sworker2:dev"}]}`, base, base)
+		default:
+			t.Errorf("read outside the selected function: %s", r.URL)
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `{"__type":"AccessDeniedException"}`)
+		}
+	})
+	for _, alias := range []string{"Type=aws_lambda_alias;Name=function_name;Value=worker", "lambda_alias=worker/prod"} {
+		t.Run(alias, func(t *testing.T) {
+			g := &LambdaGenerator{}
+			if err := g.ParseFilters([]string{alias, "lambda_function_event_invoke_config='" + base + "worker2:prod'"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.discoverLambda(reader); err != nil {
+				t.Fatal(err)
+			}
+			g.InitialCleanup()
+			g.PostRefreshCleanup()
+			want := map[string]string{"aws_lambda_alias": "worker/prod", "aws_lambda_function_event_invoke_config": base + "worker2:prod"}
+			for _, r := range g.Resources {
+				if want[r.InstanceInfo.Type] != r.InstanceState.ID {
+					t.Fatalf("unexpected %s %s", r.InstanceInfo.Type, r.InstanceState.ID)
+				}
+				delete(want, r.InstanceInfo.Type)
+			}
+			if len(want) != 0 {
+				t.Fatalf("missing children: %v", want)
+			}
+		})
+	}
+}
+
+func TestLambdaRuntimeFilterSkipsUnselectedVersions(t *testing.T) {
+	reader := lambdaTestReader(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.RequestURI() {
+		case "/2015-03-31/functions":
+			fmt.Fprint(w, `{"Functions":[{"FunctionName":"other","FunctionArn":"arn:aws:lambda:us-west-2:123456789012:function:other"},{"FunctionName":"worker","FunctionArn":"arn:aws:lambda:us-west-2:123456789012:function:worker"}]}`)
+		case "/2021-07-20/functions/worker/runtime-management-config?Qualifier=3":
+			fmt.Fprint(w, `{"UpdateRuntimeOn":"Auto"}`)
+		default:
+			t.Errorf("unexpected read: %s", r.URL)
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `{"__type":"AccessDeniedException"}`)
+		}
+	})
+	g := &LambdaGenerator{}
+	if err := g.ParseFilters([]string{"lambda_runtime_management_config=worker,3"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.discoverLambda(reader); err != nil {
+		t.Fatal(err)
+	}
+	g.InitialCleanup()
+	if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != "worker,3" {
+		t.Fatalf("wrong runtime inventory: %+v", g.Resources)
+	}
+}
+
 func TestLambdaDiscoveryRejectsIncompletePages(t *testing.T) {
 	for _, tc := range []struct {
 		name, failure, want string

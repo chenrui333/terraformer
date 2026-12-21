@@ -15,26 +15,13 @@ type DiskGenerator struct {
 }
 
 func (g *DiskGenerator) loadDisks(sdk *ycsdk.SDK, folderID string) ([]*compute.Disk, error) {
-	disks := []*compute.Disk{}
-	pageToken := ""
-	for {
-		resp, err := compute.NewDiskServiceClient(yandexGRPCClient(sdk)).List(context.Background(), &compute.ListDisksRequest{
-			FolderId:  folderID,
-			PageSize:  defaultPageSize,
-			PageToken: pageToken,
-		})
-
-		if err != nil {
-			return nil, err
-		}
-
-		disks = append(disks, resp.GetDisks()...)
-
-		if resp.GetNextPageToken() == "" {
-			break
-		}
-	}
-	return disks, nil
+	client := compute.NewDiskServiceClient(yandexGRPCClient(sdk))
+	req := &compute.ListDisksRequest{FolderId: folderID, PageSize: defaultPageSize}
+	return listPages(func(token string) ([]*compute.Disk, string, error) {
+		req.PageToken = token
+		resp, err := client.List(context.Background(), req)
+		return resp.GetDisks(), resp.GetNextPageToken(), err
+	})
 }
 
 func (g *DiskGenerator) InitResources() error {

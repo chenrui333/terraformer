@@ -26,6 +26,27 @@ func (g IkeGenerator) createIkeResources(ikeID, ikeName string) terraformutils.R
 	return resources
 }
 
+func (g *IkeGenerator) PostConvertHook() error {
+	preferVPNPolicyLists(g.Resources, "dh_group", "dh_groups")
+	return nil
+}
+
+// IBM reads both the ordered lists and deprecated scalars, but accepts only
+// one form in configuration. Scalars can be sentinels for multiple choices.
+func preferVPNPolicyLists(resources []terraformutils.Resource, group, groups string) {
+	for _, r := range resources {
+		for _, pair := range [][2]string{
+			{"authentication_algorithm", "authentication_algorithms"},
+			{"encryption_algorithm", "encryption_algorithms"},
+			{group, groups},
+		} {
+			if values, _ := r.Item[pair[1]].([]interface{}); len(values) != 0 {
+				delete(r.Item, pair[0])
+			}
+		}
+	}
+}
+
 // InitResources ...
 func (g *IkeGenerator) InitResources() error {
 	region := g.Args["region"].(string)

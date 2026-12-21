@@ -104,11 +104,8 @@ func (g *CloudFrontGenerator) optionalUnavailable(resourceType string, err error
 }
 
 func (g *CloudFrontGenerator) loadDistributions(svc *cloudfrontSDKReader, distributions, subscriptions bool) error {
-	subscriptionIDs := awsTypedIDFilterValues(g.Filter, "cloudfront_monitoring_subscription")
-	if len(subscriptionIDs) == 0 {
-		subscriptionIDs = awsTypedFilterValues(g.Filter, "cloudfront_monitoring_subscription", "distribution_id")
-	}
-	if subscriptions && len(subscriptionIDs) > 0 {
+	subscriptionIDs := awsLookupValues(g.Filter, "cloudfront_monitoring_subscription", "id", "distribution_id")
+	if subscriptions && subscriptionIDs != nil {
 		for id := range subscriptionIDs {
 			if err := g.loadMonitoringSubscription(svc, id); err != nil {
 				return err
@@ -620,7 +617,7 @@ func (g *CloudFrontGenerator) loadVpcOrigins(svc *cloudfrontSDKReader) error {
 }
 
 func (g *CloudFrontGenerator) loadKeyValueStores(svc *cloudfrontSDKReader) error {
-	if names := awsTypedIDFilterValues(g.Filter, "cloudfront_key_value_store"); len(names) > 0 {
+	if names := awsLookupValues(g.Filter, "cloudfront_key_value_store", "id", "name"); names != nil {
 		for name := range names {
 			out, err := svc.DescribeKeyValueStore(context.TODO(), &cloudfront.DescribeKeyValueStoreInput{Name: aws.String(name)})
 			if err != nil {

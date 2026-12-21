@@ -142,11 +142,44 @@ func (g *LambdaGenerator) PostConvertHook() error {
 	return nil
 }
 
+// Match each child independently: a function selected for aliases need not
+// allow reads of its URLs, runtime settings or other children.
+func (g *LambdaGenerator) lambdaFunctionSelector(resourceType string) func(string) bool {
+	names := awsTypedFilterValues(g.Filter, resourceType, "function_name")
+	ids := awsTypedIDFilterValues(g.Filter, resourceType)
+	parents := make(map[string]bool, len(ids))
+	for id := range ids {
+		var parent string
+		switch resourceType {
+		case "lambda_alias", "lambda_function_url":
+			parent, _, _ = strings.Cut(id, "/")
+		case "lambda_provisioned_concurrency_config":
+			parent, _, _ = strings.Cut(id, ",")
+		case "lambda_function_recursion_config":
+			parent = id
+		case "lambda_function_event_invoke_config":
+			// The provider retains the full function ARN minus the qualifier.
+			parent = id
+			_, function, _ := strings.Cut(id, ":function:")
+			if _, qualifier, ok := strings.Cut(function, ":"); ok {
+				parent = strings.TrimSuffix(id, ":"+qualifier)
+			}
+		}
+		parents[parent] = true
+	}
+	return func(function string) bool {
+		return awsIDFilterAllows(names, function) && awsIDFilterAllows(parents, function)
+	}
+}
+
 func (g *LambdaGenerator) addFunctions(svc *lambdaSDKReader) ([]lambdaFunctionReference, error) {
 	var functions []lambdaFunctionReference
 	emit := g.wantsLambda("lambda_function")
 	permissions := g.wantsLambda("lambda_permission")
 	invocations := g.wantsLambda("lambda_function_event_invoke_config")
+	// Permission IDs identify statements, not their parent functions.
+	permissionParents := awsTypedFilterValues(g.Filter, "lambda_permission", "function_name")
+	invocationParent := g.lambdaFunctionSelector("lambda_function_event_invoke_config")
 	p := lambda.NewListFunctionsPaginator(svc, &lambda.ListFunctionsInput{})
 	seen := awsPageTokens{}
 	for p.HasMorePages() {
@@ -170,12 +203,12 @@ func (g *LambdaGenerator) addFunctions(svc *lambdaSDKReader) ([]lambdaFunctionRe
 					lambdaAllowEmptyValues, nil,
 				))
 			}
-			if permissions {
+			if permissions && awsIDFilterAllows(permissionParents, arn) {
 				if err := g.addFunctionPermissions(svc, arn, name); err != nil {
 					return nil, err
 				}
 			}
-			if invocations {
+			if invocations && invocationParent(arn) {
 				if err := g.addEventInvokeConfigs(svc, name); err != nil {
 					return nil, err
 				}
@@ -241,7 +274,11 @@ func (g *LambdaGenerator) addEventInvokeConfigs(svc *lambdaSDKReader, name strin
 }
 
 func (g *LambdaGenerator) addAliases(svc *lambdaSDKReader, functions []lambdaFunctionReference) error {
+	selected := g.lambdaFunctionSelector("lambda_alias")
 	for _, function := range functions {
+		if !selected(function.name) {
+			continue
+		}
 		seen := awsPageTokens{}
 		p := lambda.NewListAliasesPaginator(svc, &lambda.ListAliasesInput{
 			FunctionName: &function.name,
@@ -281,7 +318,11 @@ func (g *LambdaGenerator) addAliases(svc *lambdaSDKReader, functions []lambdaFun
 }
 
 func (g *LambdaGenerator) addFunctionURLs(svc *lambdaSDKReader, functions []lambdaFunctionReference) error {
+	selected := g.lambdaFunctionSelector("lambda_function_url")
 	for _, function := range functions {
+		if !selected(function.name) {
+			continue
+		}
 		seen := awsPageTokens{}
 		p := lambda.NewListFunctionUrlConfigsPaginator(svc, &lambda.ListFunctionUrlConfigsInput{
 			FunctionName: &function.name,
@@ -321,7 +362,11 @@ func (g *LambdaGenerator) addFunctionURLs(svc *lambdaSDKReader, functions []lamb
 }
 
 func (g *LambdaGenerator) addFunctionRecursionConfigs(svc *lambdaSDKReader, functions []lambdaFunctionReference) error {
+	selected := g.lambdaFunctionSelector("lambda_function_recursion_config")
 	for _, function := range functions {
+		if !selected(function.name) {
+			continue
+		}
 		config, err := svc.GetFunctionRecursionConfig(context.TODO(), &lambda.GetFunctionRecursionConfigInput{
 			FunctionName: &function.name,
 		})
@@ -365,13 +410,47 @@ func newLambdaFunctionRecursionConfigResource(functionName string, config *lambd
 }
 
 func (g *LambdaGenerator) addRuntimeManagementConfigs(svc *lambdaSDKReader, functions []lambdaFunctionReference) error {
+	const kind = "lambda_runtime_management_config"
+	names := awsLookupValues(g.Filter, kind, "function_name")
+	ids := awsLookupValues(g.Filter, kind, "id")
+	qualifiers := awsLookupValues(g.Filter, kind, "qualifier")
+	if (names != nil && len(names) == 0) || (qualifiers != nil && len(qualifiers) == 0) {
+		return nil
+	}
+	versions := map[string][]string{}
+	for id := range ids {
+		name, qualifier, ok := strings.Cut(id, ",")
+		if ok && awsIDFilterAllows(qualifiers, qualifier) {
+			versions[name] = append(versions[name], qualifier)
+		}
+	}
 	for _, function := range functions {
 		// Image-based functions manage their own runtime.
-		if function.image {
+		if function.image || !awsIDFilterAllows(names, function.name) {
 			continue
 		}
-		if err := g.addRuntimeManagementConfig(svc, function.name, ""); err != nil {
-			return err
+		// An exact ID already identifies the version. Do not require
+		// ListVersionsByFunction or permission to read $LATEST as well.
+		if ids != nil {
+			for _, qualifier := range versions[function.name] {
+				if qualifier == "$LATEST" {
+					qualifier = ""
+				} else if n, err := strconv.ParseUint(qualifier, 10, 64); err != nil || n == 0 {
+					continue
+				}
+				if err := g.addRuntimeManagementConfig(svc, function.name, qualifier); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if awsIDFilterAllows(qualifiers, "$LATEST") {
+			if err := g.addRuntimeManagementConfig(svc, function.name, ""); err != nil {
+				return err
+			}
+		}
+		if len(qualifiers) == 1 && qualifiers["$LATEST"] {
+			continue
 		}
 
 		seen := awsPageTokens{}
@@ -391,7 +470,7 @@ func (g *LambdaGenerator) addRuntimeManagementConfigs(svc *lambdaSDKReader, func
 			}
 			for _, version := range page.Versions {
 				qualifier, ok := lambdaRuntimeManagementConfigQualifier(version)
-				if !ok {
+				if !ok || !awsIDFilterAllows(qualifiers, qualifier) {
 					continue
 				}
 				if err := g.addRuntimeManagementConfig(svc, function.name, qualifier); err != nil {
@@ -462,7 +541,11 @@ func newLambdaRuntimeManagementConfigResource(functionName, qualifier string, co
 }
 
 func (g *LambdaGenerator) addProvisionedConcurrencyConfigs(svc *lambdaSDKReader, functions []lambdaFunctionReference) error {
+	selected := g.lambdaFunctionSelector("lambda_provisioned_concurrency_config")
 	for _, function := range functions {
+		if !selected(function.name) {
+			continue
+		}
 		seen := awsPageTokens{}
 		p := lambda.NewListProvisionedConcurrencyConfigsPaginator(svc, &lambda.ListProvisionedConcurrencyConfigsInput{
 			FunctionName: &function.name,

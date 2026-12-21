@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -20,7 +21,51 @@ import (
 	kp "github.com/IBM/keyprotect-go-client"
 	"github.com/IBM/vpc-go-sdk/vpcv1"
 	"github.com/aws/smithy-go"
+	"github.com/chenrui333/terraformer/terraformutils"
 )
+
+func TestVPNPolicyConfiguration(t *testing.T) {
+	for _, tc := range []struct {
+		generator terraformutils.ServiceGenerator
+		group     string
+		groups    string
+		sentinel  string
+		first     string
+		second    string
+	}{
+		{&IkeGenerator{}, "dh_group", "dh_groups", "65535", "19", "14"},
+		{&IpsecGenerator{}, "pfs", "pfs_groups", "multiple", "group_19", "group_14"},
+	} {
+		t.Run(tc.group, func(t *testing.T) {
+			tc.generator.SetResources([]terraformutils.Resource{
+				{Item: map[string]interface{}{
+					"authentication_algorithm": "multiple", "authentication_algorithms": []interface{}{"sha384", "sha256"},
+					"encryption_algorithm": "aes256", "encryption_algorithms": []interface{}{"aes256"},
+					tc.group: tc.sentinel, tc.groups: []interface{}{tc.first, tc.second},
+				}},
+				{Item: map[string]interface{}{
+					"authentication_algorithm": "sha256", "encryption_algorithm": "aes256", tc.group: tc.first,
+				}},
+			})
+			if err := tc.generator.PostConvertHook(); err != nil {
+				t.Fatal(err)
+			}
+			resources := tc.generator.GetResources()
+			want := map[string]interface{}{
+				"authentication_algorithms": []interface{}{"sha384", "sha256"},
+				"encryption_algorithms":     []interface{}{"aes256"},
+				tc.groups:                   []interface{}{tc.first, tc.second},
+			}
+			if !reflect.DeepEqual(resources[0].Item, want) {
+				t.Errorf("ordered policy options: got %v, want %v", resources[0].Item, want)
+			}
+			legacy := resources[1].Item
+			if legacy["authentication_algorithm"] != "sha256" || legacy["encryption_algorithm"] != "aes256" || legacy[tc.group] != tc.first {
+				t.Errorf("lost scalar-only policy options: %v", legacy)
+			}
+		})
+	}
+}
 
 func TestRoutingTableDiscovery(t *testing.T) {
 	const tables = "/vpcs/v1/routing_tables"
