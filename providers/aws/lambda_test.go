@@ -409,16 +409,25 @@ func TestLambdaRuntimeFilterSkipsUnselectedVersions(t *testing.T) {
 			fmt.Fprint(w, `{"__type":"AccessDeniedException"}`)
 		}
 	})
-	g := &LambdaGenerator{}
-	if err := g.ParseFilters([]string{"lambda_runtime_management_config=worker,3"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := g.discoverLambda(reader); err != nil {
-		t.Fatal(err)
-	}
-	g.InitialCleanup()
-	if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != "worker,3" {
-		t.Fatalf("wrong runtime inventory: %+v", g.Resources)
+	for _, tc := range []struct {
+		filters []string
+		want    int
+	}{
+		{[]string{"lambda_runtime_management_config=worker,3"}, 1},
+		{[]string{"lambda_runtime_management_config=worker,3:worker,4", "lambda_runtime_management_config=worker,3"}, 1},
+		{[]string{"lambda_runtime_management_config=worker,4", "lambda_runtime_management_config=worker,5"}, 0},
+	} {
+		g := &LambdaGenerator{}
+		if err := g.ParseFilters(tc.filters); err != nil {
+			t.Fatal(err)
+		}
+		if err := g.discoverLambda(reader); err != nil {
+			t.Fatal(err)
+		}
+		g.InitialCleanup()
+		if len(g.Resources) != tc.want || (tc.want != 0 && g.Resources[0].InstanceState.ID != "worker,3") {
+			t.Fatalf("wrong runtime inventory for %v: %+v", tc.filters, g.Resources)
+		}
 	}
 }
 
