@@ -133,7 +133,7 @@ func TestEksAccessIncompletePages(t *testing.T) {
 					t.Fatal("continued past duplicate token")
 				}
 				if calls == 2 && operation == "late rejection" {
-					return discoveryXML(400, `{"__type":"InvalidRequestException","message":"rejected"}`)
+					return discoveryXML(400, `{"__type":"InvalidRequestException","message":"The cluster's authentication mode must be set to one of [API, API_AND_CONFIG_MAP] to perform this operation."}`)
 				}
 				return discoveryXML(200, `{"nextToken":"again"}`)
 			})
@@ -146,7 +146,7 @@ func TestEksAccessIncompletePages(t *testing.T) {
 			if operation == "ListAssociatedAccessPolicies" {
 				err = g.getAccessPolicyAssociations("demo", "arn:aws:iam::123456789012:role/demo", client)
 			} else {
-				err = g.getAccessEntries("demo", client)
+				err = g.getAccessEntries("demo", client, true, true)
 			}
 			if calls != 2 || err == nil || (operation == "late rejection" && !eksAccessEntriesUnsupported(err)) ||
 				(operation != "late rejection" && !strings.Contains(err.Error(), operation+": repeated")) {
@@ -157,11 +157,15 @@ func TestEksAccessIncompletePages(t *testing.T) {
 }
 
 func TestEksAccessEntriesUnsupported(t *testing.T) {
-	err := &types.InvalidRequestException{}
+	message := "The cluster's authentication mode must be set to one of [API, API_AND_CONFIG_MAP] to perform this operation."
+	err := &types.InvalidRequestException{Message: &message}
 	if !eksAccessEntriesUnsupported(err) {
 		t.Fatal("eksAccessEntriesUnsupported() = false, want true")
 	}
 
+	if eksAccessEntriesUnsupported(&types.InvalidRequestException{}) {
+		t.Fatal("unrelated invalid request classified as CONFIG_MAP authentication")
+	}
 	if eksAccessEntriesUnsupported(errors.New("boom")) {
 		t.Fatal("eksAccessEntriesUnsupported() = true for generic error, want false")
 	}

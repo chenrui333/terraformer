@@ -385,6 +385,31 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_eks_identity_provider_config`
     * `aws_eks_node_group`
     * `aws_eks_pod_identity_association`
+
+    EKS imports active managed node groups, Fargate profiles and cluster OIDC
+    configurations. Node group addresses now include the cluster name and its
+    length so two clusters can use the same group name. Review address changes
+    before replacing an earlier import. IAM roles and IAM OIDC providers remain
+    separate IAM resources. Add-on-owned pod identities stay inline on the
+    add-on; matching managed node and Fargate roles are not also imported as
+    independent access entries when those workloads are discovered.
+
+    To import only selected children, quote the entire composite ID inside the
+    filter. The CLI needs CSV quoting for the comma in a pod identity ID:
+
+    ```sh
+    terraformer import aws --resources=eks --regions=us-west-2 \
+      --filter="eks_node_group='prod:workers'" \
+      --filter='"eks_pod_identity_association=prod,a-1v95i5dqqiylbo3ud"'
+    ```
+
+    Use `cluster:config` for OIDC, `cluster:profile` for Fargate,
+    `cluster:principal-arn` for access entries and
+    `cluster#principal-arn#policy-arn` for access policy associations.
+    Principal paths containing `#` cannot be represented in the policy
+    association import ID. Child-only imports retain literal cluster names
+    and principal ARNs when the corresponding parents are absent.
+
 *   `elasticache`
     * `aws_elasticache_cluster`
     * `aws_elasticache_global_replication_group`

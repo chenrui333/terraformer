@@ -13,6 +13,12 @@ def case(key):
     entry = f"{cluster}/access-entries/{principal}"
     policy = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSViewPolicy"
     associations = f"{entry}/access-policies"
+    pod = "a-1abcdefghijklmno1"
+    identities = f"{cluster}/pod-identity-associations"
+    owned = {"clusterName": name, "namespace": "kube-system", "serviceAccount": "aws-node",
+             "associationId": pod, "associationArn": f"{arn}:podidentityassociation/{name}/{pod}",
+             "ownerArn": f"{arn}:addon/{name}/vpc-cni/11111111-2222-3333-4444-555555555551"}
+    role = f"arn:aws:iam::{ACCOUNT}:role/platform/cni"
     responses = {
         "/clusters": {"clusters": [name]},
         cluster: {"cluster": {
@@ -33,7 +39,8 @@ def case(key):
         f"{cluster}/node-groups": {"nodegroups": []},
         f"{cluster}/fargate-profiles": {"fargateProfileNames": []},
         f"{cluster}/identity-provider-configs": {"identityProviderConfigs": []},
-        f"{cluster}/pod-identity-associations": {"associations": []},
+        identities: {"associations": [owned]},
+        f"{identities}/{pod}": {"association": {**owned, "roleArn": role}},
         f"{cluster}/access-entries": {"accessEntries": [principal]},
         entry: {"accessEntry": {
             "principalArn": principal, "clusterName": name, "type": "STANDARD",
@@ -52,6 +59,14 @@ def case(key):
             "createdAt": 1750000000, "modifiedAt": 1750001000, "tags": {"Environment": "fixture"},
         }}
 
+    responses[f"{addons}/vpc-cni"]["addon"]["podIdentityAssociations"] = [owned["associationArn"]]
+
+    def identity(typ, attrs):
+        if typ == "aws_eks_addon" and attrs["addon_name"] == "vpc-cni":
+            if attrs["pod_identity_association"] != [{"role_arn": role, "service_account": "aws-node"}]:
+                raise RuntimeError("lost inline CNI pod identity association")
+        return attrs["id"]
+
     def handle(method, host, path, query, body):
         if method != "GET" or body:
             return None
@@ -61,11 +76,13 @@ def case(key):
             return 200, responses[path]
         return None
 
-    return api_case(
+    fixture = api_case(
         key, "eks", "eks", handle,
         expected={"aws_eks_cluster": [name], "aws_eks_addon": [f"{name}:{addon}" for addon in versions],
                   "aws_eks_access_entry": [f"{name}:{principal}"],
                   "aws_eks_access_policy_association": [f"{name}#{principal}#{policy}"]},
-        discovery=["/clusters", addons, f"{cluster}/access-entries"],
-        reads=[cluster, entry, associations, *(f"{addons}/{addon}" for addon in versions)],
+        discovery=["/clusters", addons, f"{cluster}/access-entries", identities],
+        reads=[cluster, entry, associations, f"{identities}/{pod}", *(f"{addons}/{addon}" for addon in versions)],
     )
+    fixture["identity"] = identity
+    return fixture
