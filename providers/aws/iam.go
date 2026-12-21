@@ -91,7 +91,7 @@ func (g *IamGenerator) InitResources() error {
 		if !loader.selected {
 			continue
 		}
-		if err := loader.load(svc); err != nil && !(loader.optional && iamResourceMissing(err)) {
+		if err := loader.load(svc); err != nil && (!loader.optional || !iamResourceMissing(err)) {
 			return err
 		}
 	}
