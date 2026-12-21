@@ -89,6 +89,10 @@ func (p *PanosProvider) GetSupportedService() map[string]terraformutils.ServiceG
 	if p.V2 {
 		services := make(map[string]terraformutils.ServiceGenerator, len(v2Objects))
 		for name := range v2Objects {
+			// Panorama zones belong to a template or stack, never a device group.
+			if name == "zones" && p.location.kind == "device_group" {
+				continue
+			}
 			services[name] = &objectGenerator{location: p.location}
 		}
 		return services

@@ -16,6 +16,15 @@ ADDRESSES = {'Web-01': '<ip-netmask>192.0.2.1/32</ip-netmask>', 'Web_01': '<fqdn
 SERVICE_PATH = ROOT + '/service/entry'
 SERVICE_GROUP_PATH = ROOT + '/service-group/entry'
 TAG_PATH = ROOT + '/tag/entry'
+ZONE_PATH = ROOT + '/zone/entry'
+ZONES = {
+    'DMZ': ('<network><layer3><member>ethernet1/4</member><member>ethernet1/3</member></layer3>'
+            '<enable-packet-buffer-protection>no</enable-packet-buffer-protection></network>'
+            '<enable-user-identification>yes</enable-user-identification>'
+            '<user-acl><include-list><member>192.0.2.0/24</member></include-list><exclude-list/></user-acl>'),
+    'Transit': '<network><tunnel/></network>',
+    'Unassigned': '<network><layer3/></network><device-acl/>',
+}
 LOCATION = {'vsys': {'ngfw_device': 'localhost.localdomain', 'name': 'vsys2'}}
 TAGS = '<tag><member>blue</member><member>amber</member></tag>'
 OBJECTS = {
@@ -44,6 +53,7 @@ SKIPS = {
 }
 READS = {f"{path}[@name='{name}']": f'<entry name="{name}">{value}</entry>'
          for path, objects in OBJECTS.items() for name, value in objects.items()}
+READS.update({f"{ZONE_PATH}[@name='{name}']": f'<entry name="{name}">{value}</entry>' for name, value in ZONES.items()})
 
 
 def operation(path, body):
@@ -65,6 +75,8 @@ def route(method, host, path, query, headers, body):
     elif xpath == PATH + '/@name':
         # There is deliberately no read endpoint for the unselected address.
         data = ''.join(f'<entry name="{name}"/>' for name in [*ADDRESSES, 'Unselected'])
+    elif xpath == ZONE_PATH + '/@name':
+        data = ''.join(f'<entry name="{name}"/>' for name in [*ZONES, 'Unselected'])
     elif xpath == GROUP_PATH:
         data = GROUP + '<entry name="Dynamic"><dynamic><filter>blue</filter></dynamic></entry>'
     elif xpath == GROUP_PATH + "[@name='Servers']":
@@ -106,6 +118,20 @@ def identity(kind, attrs):
         expected = {'blue': ('color3', 'Web tier'), 'amber': ('color42', None)}
         if (attrs['color'], attrs['comments']) != expected[attrs['name']]:
             raise RuntimeError('incorrect administrative tag configuration')
+    if kind == 'panos_zone':
+        network = {k: v for k, v in attrs['network'].items() if v is not None}
+        expected = {
+            'DMZ': {'layer3': ['ethernet1/4', 'ethernet1/3'], 'enable_packet_buffer_protection': False},
+            'Transit': {'tunnel': {}},
+            'Unassigned': {'layer3': []},
+        }
+        if network != expected[attrs['name']]:
+            raise RuntimeError('incorrect zone network mode or membership')
+        if attrs['name'] == 'DMZ' and (attrs['enable_user_identification'] is not True or
+                                       attrs['user_acl'] != {'include_list': ['192.0.2.0/24'], 'exclude_list': []}):
+            raise RuntimeError('incorrect zone identification or ACL')
+        if attrs['name'] == 'Unassigned' and attrs['device_acl'] is None:
+            raise RuntimeError('lost empty device ACL')
     return 'vsys2/' + attrs['name']
 
 
@@ -115,16 +141,18 @@ def case(provider):
                        for name in ('blue', 'amber', 'Reserved'))
     return {
         'hosts': [HOST], 'env': {'PANOS_HOSTNAME': HOST, 'PANOS_API_KEY': KEY}, 'sensitive': [KEY],
-        'args': [provider, '--panos-v2', '--resources=addresses,address_groups,services,service_groups,tags', '--vsys=vsys2',
+        'args': [provider, '--panos-v2', '--resources=addresses,address_groups,services,service_groups,tags,zones',
+                 '--vsys=vsys2', '--filter=Type=zone;Name=name;Value=DMZ:Transit:Unassigned',
                  '--filter=Type=address;Name=name;Value=Web-01:Web_01',
                  '--filter=Type=address_group;Name=name;Value=Servers:Dynamic',
                  '--filter=Type=service;Name=name;Value=AppHTTPS:RemoteDNS:Mixed:service-https',
                  '--filter=Type=service_group;Name=name;Value=Applications:Empty',
                  '--filter=panos_administrative_tag=' + tag_ids],
         'operation': operation, 'route': route, 'identity': identity,
-        'discovery': [PATH + '/@name', GROUP_PATH, *OBJECTS],
+        'discovery': [PATH + '/@name', GROUP_PATH, ZONE_PATH + '/@name', *OBJECTS],
         'reads': [f"{PATH}[@name='{name}']" for name in ADDRESSES] + [GROUP_PATH + "[@name='Servers']", *READS],
         'expected': {'panos_address': ['vsys2/Web-01', 'vsys2/Web_01'], 'panos_address_group': ['vsys2/Servers'],
                      'panos_service': ['vsys2/AppHTTPS', 'vsys2/RemoteDNS'], 'panos_service_group': ['vsys2/Applications'],
-                     'panos_administrative_tag': ['vsys2/amber', 'vsys2/blue']},
+                     'panos_administrative_tag': ['vsys2/amber', 'vsys2/blue'],
+                     'panos_zone': ['vsys2/DMZ', 'vsys2/Transit', 'vsys2/Unassigned']},
     }

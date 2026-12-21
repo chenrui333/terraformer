@@ -1,7 +1,7 @@
 ### Use with PAN-OS
 
 By default Terraformer requires the **PaloAltoNetworks/panos v1 plugin** (`>= 1.8.3, < 2.0.0`).
-For opt-in v2 addresses, services, groups and tags, see [PAN-OS v2](#pan-os-v2).
+For opt-in v2 addresses, services, groups, tags and firewall zones, see [PAN-OS v2](#pan-os-v2).
 In a clean working directory, save the following as `versions.tf`, run
 `terraform init`, then run Terraformer from the same directory. Keep this
 directory separate from any existing v2 configuration and state.
@@ -214,6 +214,8 @@ in the CLI arguments or generated files.
     * `panos_service_group` (non-empty groups only)
 * `tags`
     * `panos_administrative_tag`
+* `zones`
+    * `panos_zone` (firewall `--vsys` only)
 
 Choose one explicit location per invocation. Use `--vsys` for a firewall
 or `--device-group` on Panorama:
@@ -223,9 +225,11 @@ terraformer import panos --panos-v2 --resources=addresses,address_groups --vsys=
 terraformer import panos --panos-v2 --resources=address_groups --device-group=branch
 terraformer import panos --panos-v2 --resources=addresses --device-group=shared
 terraformer import panos --panos-v2 --resources=services,service_groups,tags --vsys=vsys1
+terraformer import panos --panos-v2 --resources=zones --vsys=vsys2 --filter='Type=zone;Name=name;Value=DMZ'
 ```
 
-The v2 wildcard selects all five groups. Typed filters select only the named
+The v2 wildcard selects all six groups on a firewall and excludes zones
+on Panorama. Typed filters select only the named
 types: use `--filter='Type=address;Name=name;Value=Web-01'`,
 `--filter='Type=address_group;Name=name;Value=Servers'`,
 `--filter='Type=service;Name=name;Value=AppHTTPS'`,
@@ -243,6 +247,18 @@ without an explicit timeout. The pinned provider accepts only `"no"` when
 `disable_override` is set and only `color1` through `color42` except
 `color18` when a tag color is set. Other values are skipped.
 
+[Zones](https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/internal/provider/zone.go)
+use the same v2 `vsys` location and name encoding as addresses. Grant XML API
+access to `show system info` and candidate configuration reads (`action=get`)
+for the selected virtual system. This includes uncommitted changes. Panorama
+templates and template stacks are not selected by `--device-group`. Terraformer
+skips the [factory zone names](https://docs.paloaltonetworks.com/ngfw/getting-started/initial-setup-configuration-ngfws/network-access-for-external-services)
+`trust` and `untrust` unless a typed zone name or ID filter selects them.
+Only select them if you manage those zones. Interface names remain references
+to existing interfaces; no interface or security policy is imported with a zone.
+A zone must have exactly one network mode, including an empty interface list
+or `tunnel = {}`. Missing or conflicting modes fail the import.
+
 The v2 [address](https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/internal/provider/address.go),
 [address group](https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/internal/provider/address_group.go),
 [service](https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/internal/provider/service.go),
@@ -255,7 +271,7 @@ with `name` and `ngfw_device`, `device_group` with `name` and `panorama_device`
 
 **Fresh import only.** V2 does not accept Terraformer plans or replay, and
 never converts v1 IDs, configuration or state. Both versions use
-`panos_address_group`, `panos_service_group` and `panos_administrative_tag`,
+`panos_address_group`, `panos_service_group`, `panos_administrative_tag` and `panos_zone`,
 but v1 firewall objects use `vsys:name`, not a v2 location. V1 groups use
 `static_addresses` or `services`, not the v2 `static` or `members` lists.
 Keep the default separate
