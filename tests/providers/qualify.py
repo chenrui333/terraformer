@@ -71,6 +71,14 @@ def changes(before, after, path):
                 yield path + '.' + key + ': new required input'
 
 
+def types_for_version(pin, versions, version):
+    types = {kind for kind, v in versions.items() if version == v}
+    opt = pin.get('opt_in', {})
+    if version == opt.get('version'):
+        types.update(opt.get('shared_types', []))
+    return types
+
+
 def verify(schema, types, baseline=None):
     managed = schema.get('resource_schemas', {})
     if baseline is not None:
@@ -113,7 +121,7 @@ def main():
         for version in sorted(set(versions.values())):
             if protocols[version] not in releases.get(version, []):
                 raise ValueError(f'{source} {version}: missing pinned protocol {protocols[version]}')
-            types = {kind for kind, v in versions.items() if version == v}
+            types = types_for_version(pin, versions, version)
             primary = version == pin['version']
             print(source, version, len(types), 'managed types', flush=True)
             schema = exported_schema(terraform, source, version, args.mirror if primary else None)

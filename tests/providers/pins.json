@@ -401,12 +401,13 @@
     "source": "PaloAltoNetworks/panos",
     "version": "1.11.1",
     "protocol": "5.0",
-    "lifecycle": "Default v1; --panos-v2 requires fresh, location-aware address imports.",
+    "lifecycle": "Default v1; P evidence is for fresh --panos-v2 address and static address group imports only.",
     "opt_in": {
       "version": "2.0.15",
       "protocol": "6.0",
       "fixture": "panos_v2",
-      "types": ["panos_address"]
+      "types": ["panos_address"],
+      "shared_types": ["panos_address_group"]
     },
     "families": {
       "panos_address": "P"
