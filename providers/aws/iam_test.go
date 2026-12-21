@@ -178,6 +178,41 @@ func TestIamDiscoveryScopesPolicyReads(t *testing.T) {
 	}
 }
 
+func TestIamGroupAttachmentAddressesPreserveDistinctPolicyPaths(t *testing.T) {
+	const arn = "arn:aws:iam::123456789012:policy/"
+	service := discoveryService(func(r *http.Request) (*http.Response, error) {
+		action := r.FormValue("Action")
+		switch action {
+		case "ListGroups":
+			return iamDiscoveryResponse(action, "<Groups><member><GroupName>auditors</GroupName></member></Groups>")
+		case "ListAttachedGroupPolicies":
+			return iamDiscoveryResponse(action, `<AttachedPolicies>
+				<member><PolicyName>ReadOnlyAccess</PolicyName><PolicyArn>arn:aws:iam::aws:policy/ReadOnlyAccess</PolicyArn></member>
+				<member><PolicyName>ReadOnlyAccess</PolicyName><PolicyArn>`+arn+`team/ReadOnlyAccess</PolicyArn></member>
+				<member><PolicyName>team-002F-ReadOnlyAccess</PolicyName><PolicyArn>`+arn+`team-002F-ReadOnlyAccess</PolicyArn></member>
+				</AttachedPolicies>`)
+		default:
+			t.Fatalf("unexpected IAM request: %v", r.Form)
+			return nil, nil
+		}
+	})
+	g := &IamGenerator{AWSService: service}
+	if err := g.ParseFilters([]string{"Type=iam_group_policy_attachment;Name=group;Value=auditors"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	g.PostRefreshCleanup()
+	addresses := map[string]string{}
+	for _, r := range g.Resources {
+		addresses[r.InstanceInfo.Id] = r.InstanceState.ID
+	}
+	if len(addresses) != 3 || addresses["aws_iam_group_policy_attachment.tfer--auditors_ReadOnlyAccess"] != "auditors/arn:aws:iam::aws:policy/ReadOnlyAccess" {
+		t.Fatalf("expected three distinct attachments preserving the AWS-managed address, got %v", addresses)
+	}
+}
+
 func TestIamAccessKeyReferencesOnlyRetainedUsers(t *testing.T) {
 	for _, includeUser := range []bool{false, true} {
 		service := discoveryService(func(r *http.Request) (*http.Response, error) {

@@ -4,6 +4,7 @@ package aws
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"slices"
@@ -545,11 +546,13 @@ func (g *IamGenerator) getAttachedGroupPolicies(svc *iamSDKReader, group types.G
 		}
 		for _, attachedPolicy := range groupAttachedPoliciesNextPage.AttachedPolicies {
 			id := *group.GroupName + "/" + *attachedPolicy.PolicyArn
-			// Preserve existing AWS-managed addresses. Customer policies can
-			// have the same name as AWS policies, so include their full ARN.
-			name := id
+			// Keep existing AWS-managed addresses. Other ARNs can share a
+			// display name or contain literal Terraformer escapes like -002F-.
+			var name string
 			if strings.HasPrefix(*attachedPolicy.PolicyArn, "arn:aws:iam::aws:policy/") {
 				name = *group.GroupName + "_" + *attachedPolicy.PolicyName
+			} else {
+				name = fmt.Sprintf("attachment-%x", sha256.Sum256([]byte(id)))
 			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(
 				id,
