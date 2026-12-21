@@ -24,6 +24,15 @@ def case(key):
     capacity = f"{arn}:capacity-provider/{name}/workers"
     service = f"{arn}:service/{name}/web"
     task = f"{arn}:task-definition/web:12"
+    external = f"{arn}:service/{name}/external"
+    set_id = "ecs-svc/1234567890123456789"
+    task_set = {
+        "id": set_id, "taskSetArn": f"{arn}:task-set/{name}/external/{set_id}",
+        "clusterArn": cluster, "serviceArn": external, "externalId": "green",
+        "taskDefinition": task, "status": "PRIMARY", "stabilityStatus": "STEADY_STATE",
+        "launchType": "EC2", "scale": {"value": 100, "unit": "PERCENT"},
+        "tags": [{"key": "Owner", "value": "fixture"}],
+    }
     tags = [{"key": "Environment", "value": "fixture"}]
 
     def respond(action, request):
@@ -39,10 +48,25 @@ def case(key):
         if action == "DescribeCapacityProviders" and request in ({}, {"cluster": name}):
             return {"capacityProviders": [{"name": "FARGATE", "status": "ACTIVE"}]}
         if action == "ListServices" and request == {"cluster": cluster}:
-            return {"serviceArns": [f"{arn}:service/{name}/gone", service]}
+            return {"serviceArns": [f"{arn}:service/{name}/gone", service], "nextToken": "services-2"}
+        if action == "ListServices" and request == {"cluster": cluster, "nextToken": "services-2"}:
+            return {"serviceArns": [external]}
+        if action == "DescribeTaskSets" and request.get("service") == "external" and request.get("include") == ["TAGS"]:
+            if request.get("cluster") == cluster and "taskSets" not in request:
+                return {"taskSets": [dict(task_set, id="retired", status="DRAINING"),
+                                     dict(task_set, id="starting", stabilityStatus="STABILIZING"), task_set]}
+            if request.get("cluster") == name and request.get("taskSets") == [set_id]:
+                return {"taskSets": [task_set]}
         if action == "DescribeServices" and request.get("cluster") in (cluster, name):
             if request.get("services") == ["gone"]:
                 return {"failures": [{"arn": f"{arn}:service/{name}/gone", "reason": "MISSING"}]}
+            if request.get("services") in (["external"], [external]):
+                return {"services": [{
+                    "clusterArn": cluster, "serviceArn": external, "serviceName": "external", "status": "ACTIVE",
+                    "desiredCount": 2, "schedulingStrategy": "REPLICA", "deploymentController": {"type": "EXTERNAL"},
+                    "deploymentConfiguration": {"maximumPercent": 200, "minimumHealthyPercent": 100},
+                    "enableECSManagedTags": True, "enableExecuteCommand": False, "tags": tags,
+                }]}
             if request.get("services") in (["web"], [service]):
                 return {"services": [{
                     "clusterArn": cluster, "serviceArn": service, "serviceName": "web", "status": "ACTIVE",
@@ -99,6 +123,14 @@ def case(key):
         return None
 
     def identity(resource_type, attrs):
+        if resource_type == "aws_ecs_task_set":
+            if (attrs["service"] != "external" or attrs["cluster"] != name or attrs["task_definition"] != task
+                    or attrs["task_set_id"] != set_id or attrs["scale"][0]["value"] != 100
+                    or attrs["tags"] != {"Owner": "fixture"} or attrs["external_id"] != "green"):
+                raise RuntimeError("task set lost its deployment scope, revision, scale or tags")
+        if resource_type == "aws_ecs_service" and attrs["id"] == external:
+            if attrs.get("task_definition") or attrs["deployment_controller"][0]["type"] != "EXTERNAL":
+                raise RuntimeError("external service claimed task-set configuration")
         if resource_type != "aws_ecs_daemon":
             return attrs["id"]
         if (attrs["daemon_task_definition_arn"] != definition or attrs["capacity_provider_arns"] != [capacity]
@@ -111,8 +143,10 @@ def case(key):
         "args": [key, "--resources=ecs", f"--regions={REGION}", "--profile="],
         "env": env, "sensitive": base["sensitive"], "hosts": [sts, ecs], "route": route, "identity": identity,
         "expected": {"aws_ecs_cluster": [cluster], "aws_ecs_cluster_capacity_providers": [name],
-                     "aws_ecs_daemon": [daemon], "aws_ecs_service": [service], "aws_ecs_task_definition": ["web"]},
+                     "aws_ecs_daemon": [daemon], "aws_ecs_service": [external, service], "aws_ecs_task_definition": ["web"],
+                     "aws_ecs_task_set": [f"{set_id},external,{name}"]},
         "discovery": [TARGET + op for op in ("ListClusters", "ListServices", "ListDaemons", "ListTaskDefinitions")],
         "reads": [TARGET + op for op in ("DescribeClusters", "DescribeServices", "DescribeDaemon",
-                                         "DescribeDaemonRevisions", "ListTagsForResource", "DescribeTaskDefinition")],
+                                         "DescribeDaemonRevisions", "ListTagsForResource", "DescribeTaskDefinition",
+                                         "DescribeTaskSets")],
     }
