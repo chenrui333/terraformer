@@ -144,13 +144,25 @@ def qualify(key, case, root, server):
     before = files_under(generated)
     for name in before:
         check((generated / name).read_bytes(), str(name))
-    server.deny = True
-    server.requests.clear()
-    run(root, *args, '--report=failure.json', expect_failure=True)
-    check((root / 'failure.json').read_bytes(), 'failure report')
-    if not set(case['discovery']).intersection(server.requests) or files_under(generated) != before:
-        raise RuntimeError('denied discovery did not preserve inventory')
+    for denied in case.get('deny_individually', [True]):
+        server.deny = denied
+        server.requests.clear()
+        run(root, *args, '--report=failure.json', expect_failure=True)
+        check((root / 'failure.json').read_bytes(), 'failure report')
+        required = case['discovery'] if denied is True else [denied]
+        if not set(required).intersection(server.requests) or files_under(generated) != before:
+            raise RuntimeError(f'denied discovery did not preserve inventory: {denied}')
     server.deny = False
+    # Rediscovery must recover from a denied read, not reuse prior state as
+    # evidence of success. Check the manifest, state and HCL before CLI init.
+    server.requests.clear()
+    run(root, *args, '--report=retry.json')
+    require(case['discovery'] + case['reads'])
+    check((root / 'retry.json').read_bytes(), 'retry report')
+    after = files_under(generated)
+    if after != before:
+        changed = sorted(name for name in before.keys() | after.keys() if before.get(name) != after.get(name))
+        raise RuntimeError(f'rediscovery changed output: {changed}')
     if 'other_account' in case:
         original = case['route']
         case['route'] = case['other_account']()

@@ -26,7 +26,7 @@ def serve(tools, denied):
                 server.requests.append(operation)
                 if repeated:
                     reply = 'repeated page'
-                elif server.deny and operation.endswith(':next'):
+                elif operation == server.deny:
                     reply = denied  # fail only after a successful first page
                 else:
                     reply = 'ok'
@@ -52,6 +52,7 @@ def case(key):
         'serve': serve,
         'expected': expected,
         'discovery': [f'list:{name}:{page}' for name in services for page in ('first', 'next')],
+        'deny_individually': [f'list:{name}:next' for name in services],
         'reads': [f'get:{item}' for ids in expected.values() for item in ids]
                  + ['subnets:network-1', 'subnets:network-2'],
     }
