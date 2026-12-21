@@ -111,11 +111,6 @@ func lambdaPermissionSupported(s map[string]any, arn string) bool {
 		if principal != "*" {
 			return false
 		}
-		// aws_lambda_function_url creates these two public grants itself.
-		if (s["Sid"] == "FunctionURLAllowPublicAccess" && action == "lambda:InvokeFunctionUrl") ||
-			(s["Sid"] == "FunctionURLAllowInvokeAction" && action == "lambda:InvokeFunction") {
-			return false
-		}
 	case map[string]any:
 		account, _ := principal["AWS"].(string)
 		service, _ := principal["Service"].(string)
@@ -141,10 +136,17 @@ func lambdaPermissionSupported(s map[string]any, arn string) bool {
 			if text, _ := value.(string); text == "" {
 				return false
 			}
+			// Function URLs create two public grants. A matching statement
+			// ID alone does not imply ownership of a standalone permission.
+			public := s["Principal"] == "*" && len(conditions) == 1 && len(fields) == 1
 			switch operator + "/" + key {
-			case "StringEquals/AWS:SourceAccount", "StringEquals/aws:PrincipalOrgID", "StringEquals/lambda:FunctionUrlAuthType", "ArnLike/AWS:SourceArn":
+			case "StringEquals/AWS:SourceAccount", "StringEquals/aws:PrincipalOrgID", "ArnLike/AWS:SourceArn":
+			case "StringEquals/lambda:FunctionUrlAuthType":
+				if public && s["Sid"] == "FunctionURLAllowPublicAccess" && action == "lambda:InvokeFunctionUrl" && value == "NONE" {
+					return false
+				}
 			case "Bool/lambda:InvokedViaFunctionUrl":
-				if value != "true" {
+				if value != "true" || (public && s["Sid"] == "FunctionURLAllowInvokeAction" && action == "lambda:InvokeFunction") {
 					return false
 				}
 			default:

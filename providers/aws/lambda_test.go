@@ -485,6 +485,27 @@ func TestLambdaPermissionIdentityAndOwnership(t *testing.T) {
 	}
 }
 
+func TestLambdaPermissionURLGrantOwnership(t *testing.T) {
+	const arn = "arn:aws:lambda:us-west-2:123456789012:function:consumer"
+	for _, tc := range []struct{ sid, action, operator, key, value string }{
+		{"FunctionURLAllowPublicAccess", "lambda:InvokeFunctionUrl", "StringEquals", "lambda:FunctionUrlAuthType", "NONE"},
+		{"FunctionURLAllowInvokeAction", "lambda:InvokeFunction", "Bool", "lambda:InvokedViaFunctionUrl", "true"},
+	} {
+		s := map[string]any{"Sid": tc.sid, "Principal": "*", "Effect": "Allow", "Action": tc.action, "Resource": arn}
+		if !lambdaPermissionSupported(s, arn) {
+			t.Errorf("standalone %s grant was dropped based on statement ID alone", tc.sid)
+		}
+		s["Condition"] = map[string]any{tc.operator: map[string]any{tc.key: tc.value}}
+		if lambdaPermissionSupported(s, arn) {
+			t.Errorf("URL-owned grant %s would be imported twice", tc.sid)
+		}
+		s["Sid"] = "custom"
+		if !lambdaPermissionSupported(s, arn) {
+			t.Errorf("custom %s grant with URL condition was dropped", tc.action)
+		}
+	}
+}
+
 func TestLambdaPermissionSkipsLossyGrants(t *testing.T) {
 	const arn = "arn:aws:lambda:us-west-2:123456789012:function:consumer"
 	for _, tc := range []struct {
@@ -494,7 +515,6 @@ func TestLambdaPermissionSkipsLossyGrants(t *testing.T) {
 		{"deny", func(s map[string]any) { s["Effect"] = "Deny" }},
 		{"other function", func(s map[string]any) { s["Resource"] = arn + ":prod" }},
 		{"multiple principals", func(s map[string]any) { s["Principal"] = map[string]any{"AWS": []string{"a", "b"}} }},
-		{"public URL", func(s map[string]any) { s["Sid"] = "FunctionURLAllowInvokeAction" }},
 		{"credential", func(s map[string]any) {
 			s["Condition"] = map[string]any{"StringEquals": map[string]any{"lambda:EventSourceToken": "not-exportable"}}
 		}},
