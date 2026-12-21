@@ -35,6 +35,26 @@ func TestPanosExplicitV2Command(t *testing.T) {
 	}
 }
 
+func TestPanosRejectsMixedAdaptersBeforeDiscovery(t *testing.T) {
+	t.Setenv("PANOS_HOSTNAME", "")
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--resources=*", "--filter=Type=address;Name=name;Value=Web"}, "--panos-v2"},
+		{[]string{"--resources=firewall_objects", "--filter=panos_address=private-id"}, "--panos-v2"},
+		{[]string{"--resources=firewall_objects,addresses"}, "--panos-v2"},
+		{[]string{"--panos-v2", "--vsys=vsys1", "--resources=*,firewall_objects"}, "only the addresses"},
+	} {
+		cmd := newCmdPanosImporter(ImportOptions{})
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		cmd.SetArgs(tc.args)
+		if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private-id") {
+			t.Errorf("%v: expected a safe adapter error before discovery, got %v", tc.args, err)
+		}
+	}
+}
+
 func TestPanosPlanRejectsV2Replay(t *testing.T) {
 	plan := ImportPlan{
 		Version: version.Version, Provider: "panos", Args: []string{"vsys1"},

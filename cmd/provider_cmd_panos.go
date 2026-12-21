@@ -31,6 +31,11 @@ func newCmdPanosImporter(options ImportOptions) *cobra.Command {
 				if options.Plan {
 					return errors.New("panos v2: use a fresh import, not a saved plan")
 				}
+				for _, service := range options.Resources {
+					if service != "*" && service != "addresses" {
+						return errors.New("panos v2: only the addresses service is supported")
+					}
+				}
 				kind, targets := "vsys", vsys
 				if deviceGroup != "" {
 					if len(vsys) != 0 {
@@ -52,6 +57,12 @@ func newCmdPanosImporter(options ImportOptions) *cobra.Command {
 			}
 			if deviceGroup != "" {
 				return errors.New("panos: --device-group requires --panos-v2")
+			}
+			// Check before device selection drops unknown groups and a v2
+			// address filter silently lets all v1 objects through.
+			selection := ImportPlan{Provider: "panos", Options: options}
+			if err := selection.checkSelectors(); err != nil {
+				return err
 			}
 			var client interface{}
 			var err error
