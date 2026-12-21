@@ -19,7 +19,7 @@ func TestPanosV2ServiceObjects(t *testing.T) {
 	const devices = "/config/devices/entry[@name='localhost.localdomain']/"
 	for _, tc := range []struct {
 		service, kind, model, scope, target, path, location string
-		entries, state, changed                            string
+		entries, state, changed                             string
 	}{
 		{
 			"services", "panos_service", "PA-VM", "vsys", "vsys2", devices + "vsys/entry[@name='vsys2']/service/entry",
