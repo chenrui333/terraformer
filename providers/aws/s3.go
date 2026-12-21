@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -352,7 +353,7 @@ func (g *S3Generator) addBucketMetricConfigurations(svc *s3.Client, resources *[
 }
 
 func addS3BucketConfigurationResource(resources *[]terraformutils.Resource, bucketName, resourceType string) {
-	*resources = append(*resources, terraformutils.NewResource(
+	resource := terraformutils.NewResource(
 		bucketName,
 		bucketName,
 		resourceType,
@@ -362,7 +363,13 @@ func addS3BucketConfigurationResource(resources *[]terraformutils.Resource, buck
 		},
 		S3AllowEmptyValues,
 		S3AdditionalFields,
-	))
+	)
+	if resourceType == "aws_s3_bucket_lifecycle_configuration" {
+		// Read preserves the synthetic flatmap timeouts {}. Import by bucket
+		// first so the framework seeds null instead of planning its removal.
+		resource.InstanceState.Meta = map[string]any{tfcompat.MetaKeyImportBeforeRead: true}
+	}
+	*resources = append(*resources, resource)
 }
 
 func addS3BucketACLResource(resources *[]terraformutils.Resource, bucketName, acl string) {
