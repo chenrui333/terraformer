@@ -215,7 +215,7 @@ func (g *LambdaGenerator) addFunctions(svc *lambdaSDKReader) ([]lambdaFunctionRe
 			if arn == "" || name == "" {
 				continue
 			}
-			functions = append(functions, lambdaFunctionReference{name: name, image: function.PackageType == lambdatypes.PackageTypeImage})
+			functions = append(functions, lambdaFunctionReference{name: name, arn: arn, image: function.PackageType == lambdatypes.PackageTypeImage})
 			if imagesOnly {
 				if function.PackageType == lambdatypes.PackageTypeImage && g.lambdaImageSelected(name, arn) {
 					if err := g.addLambdaImage(svc, name, arn); err != nil {
