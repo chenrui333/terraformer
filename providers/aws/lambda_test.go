@@ -447,17 +447,18 @@ func TestLambdaPermissionIdentityAndOwnership(t *testing.T) {
 			fmt.Fprintf(w, `{"Functions":[{"FunctionName":"one","FunctionArn":"%sone"},{"FunctionName":"two","FunctionArn":"%stwo"}]}`, base, base)
 			return
 		}
-		parent := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, functions+"/"), "/policy")
-		qualifier := r.URL.Query().Get("Qualifier")
-		if (parent != base+"one" && parent != base+"two") || (qualifier != "prod" && qualifier != "dev") {
-			t.Errorf("unexpected policy read: %s", r.URL)
-			w.WriteHeader(http.StatusBadRequest)
+		for _, target := range []string{"one:prod", "one:dev", "two:prod", "two:dev"} {
+			name, qualifier, _ := strings.Cut(target, ":")
+			if r.URL.Path != functions+"/"+base+name+"/policy" || r.URL.Query().Get("Qualifier") != qualifier {
+				continue
+			}
+			statement := `{"Sid":"grant","Principal":{"Service":"s3.amazonaws.com"},"Effect":"Allow","Action":"lambda:InvokeFunction","Resource":"` + base + target + `"}`
+			policy := `{"Statement":[` + statement + `,` + strings.Replace(statement, `"grant"`, `"other"`, 1) + `]}`
+			fmt.Fprintf(w, `{"Policy":%q}`, policy)
 			return
 		}
-		arn := parent + ":" + qualifier
-		statement := `{"Sid":"grant","Principal":{"Service":"s3.amazonaws.com"},"Effect":"Allow","Action":"lambda:InvokeFunction","Resource":"` + arn + `"}`
-		policy := `{"Statement":[` + statement + `,` + strings.Replace(statement, `"grant"`, `"other"`, 1) + `]}`
-		fmt.Fprintf(w, `{"Policy":%q}`, policy)
+		t.Errorf("unexpected policy read: %s", r.URL)
+		w.WriteHeader(http.StatusBadRequest)
 	})
 	g := &LambdaGenerator{}
 	if err := g.ParseFilters([]string{"lambda_permission=grant", "Type=aws_lambda_permission;Name=qualifier;Value=prod:dev"}); err != nil {
