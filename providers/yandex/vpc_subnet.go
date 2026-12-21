@@ -17,21 +17,11 @@ type SubnetGenerator struct {
 func (g *SubnetGenerator) loadSubnets(sdk *ycsdk.SDK, folderID string) ([]*vpc.Subnet, error) {
 	client := vpc.NewSubnetServiceClient(yandexGRPCClient(sdk))
 	req := &vpc.ListSubnetsRequest{FolderId: folderID, PageSize: defaultPageSize}
-	var subnets []*vpc.Subnet
-	for {
+	return listPages(func(token string) ([]*vpc.Subnet, string, error) {
+		req.PageToken = token
 		resp, err := client.List(context.Background(), req)
-		if err != nil {
-			return nil, err
-		}
-
-		subnets = append(subnets, resp.GetSubnets()...)
-
-		req.PageToken = resp.GetNextPageToken()
-		if req.PageToken == "" {
-			break
-		}
-	}
-	return subnets, nil
+		return resp.GetSubnets(), resp.GetNextPageToken(), err
+	})
 }
 
 func (g *SubnetGenerator) InitResources() error {
