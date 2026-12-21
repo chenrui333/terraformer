@@ -44,6 +44,8 @@ List of supported GCP services:
 *   `cloudFunctions`
     * `google_cloudfunctions_function`
     * `google_cloudfunctions2_function`
+*   `cloudRun` (regional, image-based services)
+    * `google_cloud_run_v2_service`
 *   `cloudbuild`
     * `google_cloudbuild_trigger`
 *   `cloudsql`
@@ -182,6 +184,60 @@ List of supported GCP services:
 Your `tf` and `tfstate` files are written by default to
 `generated/{provider}/{project}/{service}/{region}/`, where `{provider}` is
 `google` or `google-beta`.
+
+#### Cloud SQL, Pub/Sub and project IAM
+
+Use a single `global` pass for these project-wide services. A typed filter
+selects just that resource type within its service. To include related types,
+supply a filter for each or omit the filters. Examples:
+
+```
+terraformer import google --projects=demo --regions=global --resources=cloudsql --filter="sql_database='orders:app'"
+terraformer import google --projects=demo --regions=global --resources=pubsub --filter=pubsub_topic=demo/events --filter=pubsub_subscription=worker
+terraformer import google --projects=demo --regions=global --resources=iam --filter='Type=project_iam_member;Name=role;Value=roles/pubsub.subscriber'
+```
+
+- Cloud SQL instance filters use `INSTANCE`; database filters use
+  `INSTANCE:DATABASE` (quote the value to preserve the colon). Terraformer's
+  ID is distinct from the manual Terraform import path
+  `projects/PROJECT/instances/INSTANCE/databases/DATABASE`. Only runnable
+  managed instances are discovered. Databases are read from active primaries,
+  excluding engine system databases. Database labels now separate the instance
+  and database with an escaped colon to avoid ambiguous hyphenated pairs.
+- Pub/Sub topic IDs are `PROJECT/TOPIC`; subscription IDs are `SUBSCRIPTION`.
+  An imported subscription references a topic only when the matching topic
+  in the same project was retained. Detached, orphaned, Analytics Hub and
+  error-state subscriptions are skipped, as are push endpoints containing
+  user information, query parameters or fragments.
+- Service accounts use `projects/PROJECT/serviceAccounts/EMAIL`, custom roles
+  use `projects/PROJECT/roles/ROLE_ID`, and project grants are non-authoritative
+  members. Member-only discovery reads IAM policy version 3 without listing
+  accounts or roles. Project member IDs now use `PROJECT/ROLE/PRINCIPAL`
+  with `/TITLE/DESCRIPTION/EXPRESSION` for conditions, rather than concatenating
+  the role and principal. Use a field filter for conditions with punctuation.
+  Deleted principals are skipped and ambiguous condition titles fail discovery.
+
+For existing Cloud SQL database or project IAM member output, regenerate into
+a clean directory. Reconcile the changed addresses and member IDs with your
+existing state before applying; do not manage a grant twice or alongside
+authoritative bindings or policies.
+
+#### Cloud Run services
+
+Select a concrete region, not `global`. Use a Google provider with
+`google_cloud_run_v2_service` support (qualification uses v8.12.0):
+
+```
+terraformer import google --projects=demo --regions=us-central1 --resources=cloudRun --filter=cloud_run_v2_service=projects/demo/locations/us-central1/services/orders
+```
+
+Only ready, regional image-based services are imported. Cloud Functions
+backends, managed or source-built services, multi-region services and
+reconciling or deleted revisions are excluded. Services with inline environment
+values, command or argument overrides, annotations, sandboxes or HTTP probes
+with headers or query parameters are skipped to avoid exporting credentials.
+Secret Manager environment references are retained without fetching secret
+values. Review image and service metadata before sharing any output.
 
 #### Regional instance groups
 

@@ -58,12 +58,7 @@ func (g *IamGenerator) createServiceAccountResources(accounts serviceAccountIter
 	}
 }
 
-func (g *IamGenerator) loadIAMAdmin(ctx context.Context, project string, accounts, roles bool) ([]terraformutils.Resource, error) {
-	client, err := admin.NewIamClient(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer client.Close()
+func (g *IamGenerator) loadIAMAdmin(ctx context.Context, client *admin.IamClient, project string, accounts, roles bool) ([]terraformutils.Resource, error) {
 	var resources []terraformutils.Resource
 	parent := "projects/" + project
 	if accounts {
@@ -80,10 +75,11 @@ func (g *IamGenerator) loadIAMAdmin(ctx context.Context, project string, account
 				resources = g.appendAccount(resources, account)
 			}
 		} else {
-			resources, err = g.createServiceAccountResources(client.ListServiceAccounts(ctx, &adminpb.ListServiceAccountsRequest{Name: parent}))
+			listed, err := g.createServiceAccountResources(client.ListServiceAccounts(ctx, &adminpb.ListServiceAccountsRequest{Name: parent}))
 			if err != nil {
 				return nil, err
 			}
+			resources = listed
 		}
 	}
 	if roles {
@@ -162,7 +158,12 @@ func (g *IamGenerator) InitResources() error {
 	roles := g.selects(iamRole, iamAccount, iamMember)
 	var resources []terraformutils.Resource
 	if accounts || roles {
-		adminResources, err := g.loadIAMAdmin(ctx, project, accounts, roles)
+		client, err := admin.NewIamClient(ctx)
+		if err != nil {
+			return err
+		}
+		defer client.Close()
+		adminResources, err := g.loadIAMAdmin(ctx, client, project, accounts, roles)
 		if err != nil {
 			return err
 		}

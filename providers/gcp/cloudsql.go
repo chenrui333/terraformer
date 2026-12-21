@@ -185,6 +185,21 @@ func (g *CloudSQLGenerator) PostConvertHook() error {
 	for _, r := range g.Resources {
 		if r.InstanceInfo.Type == "google_"+sqlInstance {
 			instances[r.InstanceState.Attributes["name"]] = r.ResourceName
+			// Google v8.12 flattens an absent read-pool policy to a disabled
+			// block with zero bounds, but rejects explicit bounds below one.
+			settings, _ := r.Item["settings"].([]interface{})
+			for _, item := range settings {
+				setting, _ := item.(map[string]interface{})
+				pools, _ := setting["read_pool_auto_scale_config"].([]interface{})
+				for _, entry := range pools {
+					pool, _ := entry.(map[string]interface{})
+					for _, field := range []string{"min_node_count", "max_node_count"} {
+						if r.InstanceState.Attributes["settings.0.read_pool_auto_scale_config.0."+field] == "0" {
+							delete(pool, field)
+						}
+					}
+				}
+			}
 		}
 	}
 	for _, r := range g.Resources {
