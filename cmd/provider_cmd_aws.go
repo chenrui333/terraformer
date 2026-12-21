@@ -65,6 +65,12 @@ func planAWSImports(options ImportOptions) ([]awsImportScope, error) {
 	}
 	options.Resources = awsSelection(options.Resources, options.Excludes)
 	options.Excludes = nil
+	// A retired typed filter matches no current type and would otherwise
+	// leave unrelated inventory unfiltered. Reject it before any scope runs.
+	selection := ImportPlan{Provider: "aws", Options: options}
+	if err := selection.checkSelectors(); err != nil {
+		return nil, err
+	}
 	regions := awsSelection(options.Regions, nil)
 
 	var scopes []awsImportScope

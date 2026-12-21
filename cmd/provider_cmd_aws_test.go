@@ -61,6 +61,35 @@ func TestAWSWildcardMatchesExplicitScopes(t *testing.T) {
 	}
 }
 
+func TestAWSRejectsRetiredSelectorsBeforeRouting(t *testing.T) {
+	for _, tc := range []struct {
+		service, filter, want string
+	}{
+		{"connect", "aws_connect_bot_association=private-id", "aws_connect_bot_association"},
+		{"*", "Type=connect_bot_association;Name=id;Value=private-id", "aws_connect_bot_association"},
+		{"lexv2models", "lex_bot=private-id", "lex"},
+		{"lex", "", "lex"},
+	} {
+		options := ImportOptions{
+			Resources: []string{"iam", tc.service}, Regions: []string{"us-west-2"}, PathPattern: DefaultPathPattern,
+		}
+		if tc.filter != "" {
+			options.Filter = []string{tc.filter}
+		}
+		if scopes, err := planAWSImports(options); err == nil || !strings.Contains(err.Error(), tc.want) ||
+			strings.Contains(err.Error(), "private-id") || len(scopes) != 0 {
+			t.Errorf("expected safe retirement error before routing %s, got %d scopes and %v", tc.service, len(scopes), err)
+		}
+	}
+
+	scopes, err := planAWSImports(ImportOptions{
+		Resources: []string{"lex", "lexv2models"}, Excludes: []string{"lex"}, Filter: []string{"aws_lexv2models_bot=bot-id"},
+	})
+	if err != nil || len(scopes) != 1 || !slices.Equal(scopes[0].options.Resources, []string{"lexv2models"}) {
+		t.Fatalf("expected only Lex V2 after exclusions, got %v, %v", scopes, err)
+	}
+}
+
 func TestAWSSingleScopeSelection(t *testing.T) {
 	for _, tt := range []struct {
 		name      string
