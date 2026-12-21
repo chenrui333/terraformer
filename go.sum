@@ -422,8 +422,8 @@ github.com/aws/aws-sdk-go-v2/service/scheduler v1.29.2 h1:gzZjcaCGzIHnusQVKCxRtK
 github.com/aws/aws-sdk-go-v2/service/scheduler v1.29.2/go.mod h1:L2qLxzFTZoSMVG8W0A0mkHaq0o0F8bKGiGrVSkR/XaM=
 github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.53.2 h1:b9yy427O1t0Ah2UVLET7ZkOtkeurZueLyfyFhDSRs6g=
 github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.53.2/go.mod h1:Jnpza2GjHMwaKvT3oeMZSIBaLTCdmcaecuZP6qNivQo=
-github.com/aws/aws-sdk-go-v2/service/securityhub v1.91.1 h1:r8gXYqL/caDMPTW2K2iGkfU1VsmHVpsJl/IFuV7s01Q=
-github.com/aws/aws-sdk-go-v2/service/securityhub v1.91.1/go.mod h1:CjDcDOMmCB4Ee9CsS7I3KM/dtg0q8EkgSid+pjwfRmQ=
+github.com/aws/aws-sdk-go-v2/service/securityhub v1.92.0 h1:AoF0y1ZAPBwzMaUs37Lv2MvTEN8LpUN39jBQ6j6iBYQ=
+github.com/aws/aws-sdk-go-v2/service/securityhub v1.92.0/go.mod h1:CjDcDOMmCB4Ee9CsS7I3KM/dtg0q8EkgSid+pjwfRmQ=
 github.com/aws/aws-sdk-go-v2/service/servicecatalog v1.52.2 h1:DuMqUJGd76qlsOQQ4rbkZhvqD8Z6OcCYzWCpKUPNxlI=
 github.com/aws/aws-sdk-go-v2/service/servicecatalog v1.52.2/go.mod h1:ZSq+huE4oor3rKtmKBEIzEPP9sVRpfDM8wiuJ9UwZ7k=
 github.com/aws/aws-sdk-go-v2/service/ses v1.45.2 h1:C5kL+E5F9eW/EKIc5O7rJpK8Zzmc8fqROH1v8Bvgkv8=
@@ -456,8 +456,8 @@ github.com/aws/aws-sdk-go-v2/service/vpclattice v1.36.2 h1:vkn2ZPfoT7qTZsTyAD7vT
 github.com/aws/aws-sdk-go-v2/service/vpclattice v1.36.2/go.mod h1:GRM9PaL5tpA7MICkC3tkhi0/PoiZ7vGsKtSVDKmcPl4=
 github.com/aws/aws-sdk-go-v2/service/wafv2 v1.91.2 h1:CqBxSk8zVmLAXSe0gJUkDqnlmnoWfy2Muh70gYPvkzE=
 github.com/aws/aws-sdk-go-v2/service/wafv2 v1.91.2/go.mod h1:4E2l2GMTP7W27sgI33/d7b4Pkd25q8UXd+VyfrOE4PM=
-github.com/aws/aws-sdk-go-v2/service/workspaces v1.90.2 h1:B0K0JoGFMpy1ajfx0ya7jsUXPdSkwRRxp5Oc1J4ecbU=
-github.com/aws/aws-sdk-go-v2/service/workspaces v1.90.2/go.mod h1:2w8/NKb9pBVmZ6riRknuK0cvSuUTNhb7HGkE6nqpUHg=
+github.com/aws/aws-sdk-go-v2/service/workspaces v1.91.0 h1:0eZcV7/8/TilZk5RACY6/xbAmeAxbnxJCvhw6dNokHQ=
+github.com/aws/aws-sdk-go-v2/service/workspaces v1.91.0/go.mod h1:2w8/NKb9pBVmZ6riRknuK0cvSuUTNhb7HGkE6nqpUHg=
 github.com/aws/aws-sdk-go-v2/service/xray v1.48.2 h1:NZTTk5wug9WPyF67P6knory36B4A30dw4o8FswjwiyI=
 github.com/aws/aws-sdk-go-v2/service/xray v1.48.2/go.mod h1:sCs+vZyiRdxVbIu/BjKQmTpheupbsLCldsO7yZRT3dk=
 github.com/aws/smithy-go v1.31.2 h1:jJrhCt04FIToGIgaGlXMXSyT1i0UZ5jYTrQ561hCm9Y=
