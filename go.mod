@@ -388,7 +388,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sagemaker v1.301.0
 	github.com/aws/aws-sdk-go-v2/service/scheduler v1.29.2
 	github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.53.2
-	github.com/aws/aws-sdk-go-v2/service/securityhub v1.91.1
+	github.com/aws/aws-sdk-go-v2/service/securityhub v1.92.0
 	github.com/aws/aws-sdk-go-v2/service/servicecatalog v1.52.2
 	github.com/aws/aws-sdk-go-v2/service/ses v1.45.2
 	github.com/aws/aws-sdk-go-v2/service/sesv2 v1.83.1
@@ -402,7 +402,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/transcribe v1.70.2
 	github.com/aws/aws-sdk-go-v2/service/vpclattice v1.36.2
 	github.com/aws/aws-sdk-go-v2/service/wafv2 v1.91.2
-	github.com/aws/aws-sdk-go-v2/service/workspaces v1.90.2
+	github.com/aws/aws-sdk-go-v2/service/workspaces v1.91.0
 	github.com/aws/aws-sdk-go-v2/service/xray v1.48.2
 	github.com/aws/smithy-go v1.31.2
 	github.com/bradleyfalzon/ghinstallation/v2 v2.19.0
