@@ -10,6 +10,7 @@ def case(key):
     user = "fixture-reader"
     group = "fixture-auditors"
     role = "fixture-worker"
+    profile = "fixture-worker-profile"
     alias = "fixture-account"
     policy = "ReadOnlyAccess"
     local = f"arn:aws:iam::{ACCOUNT}:policy/team/{policy}"
@@ -38,13 +39,17 @@ def case(key):
         return (f"<AttachedPolicies><member><PolicyArn>{arn}</PolicyArn>"
                 f"<PolicyName>{policy}</PolicyName></member></AttachedPolicies>")
 
+    profile_xml = f"""<Path>/apps/</Path><InstanceProfileName>{profile}</InstanceProfileName>
+      <InstanceProfileId>AIPAFIXTUREEXAMPLE001</InstanceProfileId>
+      <Arn>arn:aws:iam::{ACCOUNT}:instance-profile/apps/{profile}</Arn>{created}
+      <Roles><member>{role_xml}</member></Roles>"""
     inline_names = f"<PolicyNames><member>{inline}</member></PolicyNames>"
     inventory = {
         "ListUsers": f"<Users><member>{user_xml}</member></Users>",
         "ListGroups": f"<Groups><member>{group_xml}</member></Groups>",
         "ListRoles": f"<Roles><member>{role_xml}</member></Roles>",
         "ListAccountAliases": f"<AccountAliases><member>{alias}</member></AccountAliases>",
-        "ListInstanceProfiles": "<InstanceProfiles/>",
+        "ListInstanceProfiles": f"<InstanceProfiles><member>{profile_xml}</member></InstanceProfiles>",
         "ListOpenIDConnectProviders": "<OpenIDConnectProviderList/>",
         "ListSAMLProviders": "<SAMLProviderList/>",
     }
@@ -59,7 +64,8 @@ def case(key):
         "ListAttachedGroupPolicies": attached(managed) + "<IsTruncated>true</IsTruncated><Marker>local</Marker>",
     }
     role_actions = {
-        "GetRole": f"<Role>{role_xml}{tag}</Role>", "ListRolePolicies": inline_names,
+        "GetRole": f"<Role>{role_xml}{tag}</Role>",
+        "ListRolePolicies": "<PolicyNames/><IsTruncated>true</IsTruncated><Marker>next</Marker>",
         "ListAttachedRolePolicies": attached(local),
     }
 
@@ -71,6 +77,10 @@ def case(key):
             return inventory.get(action)
         if params == {"Scope": "Local"} and action == "ListPolicies":
             return f"<Policies><member>{policy_xml}</member></Policies>"
+        if action == "GetInstanceProfile" and params == {"InstanceProfileName": profile}:
+            return f"<InstanceProfile>{profile_xml}{tag}</InstanceProfile>"
+        if action == "ListRolePolicies" and params == {"RoleName": role, "Marker": "next"}:
+            return inline_names + "<IsTruncated>false</IsTruncated>"
         if action == "GetPolicy" and params == {"PolicyArn": local}:
             return f"<Policy>{policy_xml}{tag}</Policy>"
         if action == "GetPolicyVersion" and params == {"PolicyArn": local, "VersionId": "v3"}:
@@ -97,13 +107,13 @@ def case(key):
         expected={"aws_iam_user": [user], "aws_iam_group": [group], "aws_iam_role": [role],
                   "aws_iam_account_alias": [alias], "aws_iam_policy": [local],
                   "aws_iam_group_policy": [f"{group}:{inline}"], "aws_iam_user_policy": [f"{user}:{inline}"],
-                  "aws_iam_role_policy": [f"{role}:{inline}"],
+                  "aws_iam_instance_profile": [profile], "aws_iam_role_policy": [f"{role}:{inline}"],
                   "aws_iam_group_policy_attachment": [f"{group}/{local}", f"{group}/{managed}"],
                   "aws_iam_user_policy_attachment": [f"{user}/{local}"],
                   "aws_iam_role_policy_attachment": [f"{role}/{local}"]},
         discovery=["ListUsers", "ListGroups", "ListRoles", "ListAccessKeys", "ListPolicies",
-                   "ListGroupPolicies", "ListUserPolicies", "ListRolePolicies"],
+                   "ListGroupPolicies", "ListUserPolicies", "ListRolePolicies", "ListInstanceProfiles"],
         reads=["GetUser", "GetGroup", "GetRole", "ListAccountAliases", "GetPolicy", "GetPolicyVersion",
                "GetGroupPolicy", "GetUserPolicy", "GetRolePolicy", "ListAttachedGroupPolicies",
-               "ListAttachedUserPolicies", "ListAttachedRolePolicies"],
+               "ListAttachedUserPolicies", "ListAttachedRolePolicies", "GetInstanceProfile"],
     )
