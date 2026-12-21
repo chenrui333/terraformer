@@ -88,7 +88,8 @@ func (p *PanosProvider) InitService(serviceName string, verbose bool) error {
 func (p *PanosProvider) GetSupportedService() map[string]terraformutils.ServiceGenerator {
 	if p.V2 {
 		return map[string]terraformutils.ServiceGenerator{
-			"addresses": &addressGenerator{location: p.location},
+			"addresses":      &addressGenerator{location: p.location},
+			"address_groups": &addressGenerator{location: p.location},
 		}
 	}
 	return map[string]terraformutils.ServiceGenerator{

@@ -1,7 +1,7 @@
 ### Use with PAN-OS
 
 By default Terraformer requires the **PaloAltoNetworks/panos v1 plugin** (`>= 1.8.3, < 2.0.0`).
-For an opt-in v2 address import, see [PAN-OS v2](#pan-os-v2).
+For opt-in v2 addresses and static address groups, see [PAN-OS v2](#pan-os-v2).
 In a clean working directory, save the following as `versions.tf`, run
 `terraform init`, then run Terraformer from the same directory. Keep this
 directory separate from any existing v2 configuration and state.
@@ -206,26 +206,37 @@ in the CLI arguments or generated files.
 
 * `addresses`
     * `panos_address`
+* `address_groups`
+    * `panos_address_group` (non-empty static groups only)
 
 Choose one explicit location per invocation. Use the first command for a
 firewall, or either of the other commands on Panorama:
 
 ```sh
-terraformer import panos --panos-v2 --resources=addresses --vsys=vsys1
-terraformer import panos --panos-v2 --resources=addresses --device-group=branch
+terraformer import panos --panos-v2 --resources=addresses,address_groups --vsys=vsys1
+terraformer import panos --panos-v2 --resources=address_groups --device-group=branch
 terraformer import panos --panos-v2 --resources=addresses --device-group=shared
 ```
 
-The v2 wildcard selects only `addresses`; v1 groups and filters do not
-translate. To narrow the result use `--filter='Type=address;Name=name;Value=Web-01'`.
-The [v2 importer](https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/internal/provider/address.go)
-accepts standard base64 of JSON containing `name` and one `location`: `vsys`
+The v2 wildcard selects both services. Typed filters select only the named
+types: use `--filter='Type=address;Name=name;Value=Web-01'` or
+`--filter='Type=address_group;Name=name;Value=Servers'`, or pass both.
+Static members remain names in provider order, including references to other
+groups. Terraformer does not automatically import members. Dynamic groups,
+empty or mixed memberships, and groups with `disable_override` other than
+`"no"` are skipped. The pinned provider cannot validate other override values.
+
+The v2 [address](https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/internal/provider/address.go)
+and [group](https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/internal/provider/address_group.go)
+importers accept standard base64 of JSON containing `name` and one `location`: `vsys`
 with `name` and `ngfw_device`, `device_group` with `name` and `panorama_device`
 (device `localhost.localdomain`), or `shared = {}`. Terraform state uses
 `location` and `name`, not an `id` attribute.
 
 **Fresh import only.** V2 does not accept Terraformer plans or replay, and
-never converts v1 IDs, configuration or state. Keep the default separate
+never converts v1 IDs, configuration or state. Although both versions use
+`panos_address_group`, v1 firewall groups use `vsys:name` and `static_addresses`,
+not a v2 location and `static` list. Keep the default separate
 `panos/v2/` output tree or use a fresh destination. Back up v1 state and
 reconcile ownership before using the new configuration. For all other
 families, continue using the v1 plugin and groups above.

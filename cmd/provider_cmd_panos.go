@@ -32,8 +32,8 @@ func newCmdPanosImporter(options ImportOptions) *cobra.Command {
 					return errors.New("panos v2: use a fresh import, not a saved plan")
 				}
 				for _, service := range options.Resources {
-					if service != "*" && service != "addresses" {
-						return errors.New("panos v2: only the addresses service is supported")
+					if service != "*" && service != "addresses" && service != "address_groups" {
+						return errors.New("panos v2: only the addresses and address_groups services are supported")
 					}
 				}
 				kind, targets := "vsys", vsys
@@ -100,7 +100,7 @@ func newCmdPanosImporter(options ImportOptions) *cobra.Command {
 	}
 
 	cmd.AddCommand(listCmd(catalog))
-	cmd.PersistentFlags().BoolVar(&catalog.V2, "panos-v2", false, "Fresh v2 address import only (requires PaloAltoNetworks/panos 2.0.15)")
+	cmd.PersistentFlags().BoolVar(&catalog.V2, "panos-v2", false, "Fresh v2 address and static address group imports (requires PaloAltoNetworks/panos 2.0.15)")
 	cmd.PersistentFlags().StringVar(&deviceGroup, "device-group", "", "Panorama device group or shared (v2 only)")
 	baseProviderFlags(cmd.PersistentFlags(), &options, "firewall_device_config,firewall_networking,firewall_objects,firewall_policy", "")
 	cmd.PersistentFlags().StringSliceVarP(&vsys, "vsys", "", []string{}, "")

@@ -44,6 +44,7 @@ func TestPanosRejectsMixedAdaptersBeforeDiscovery(t *testing.T) {
 		{[]string{"--resources=*", "--filter=Type=address;Name=name;Value=Web"}, "--panos-v2"},
 		{[]string{"--resources=firewall_objects", "--filter=panos_address=private-id"}, "--panos-v2"},
 		{[]string{"--resources=firewall_objects,addresses"}, "--panos-v2"},
+		{[]string{"--resources=*,address_groups"}, "--panos-v2"},
 		{[]string{"--panos-v2", "--vsys=vsys1", "--resources=*,firewall_objects"}, "only the addresses"},
 	} {
 		cmd := newCmdPanosImporter(ImportOptions{})
@@ -60,7 +61,10 @@ func TestPanosPlanRejectsV2Replay(t *testing.T) {
 		Version: version.Version, Provider: "panos", Args: []string{"vsys1"},
 		Options: ImportOptions{Resources: []string{"firewall_objects"}, PathPattern: "{output}/{service}", PathOutput: t.TempDir(), Output: "hcl"},
 		ImportedResource: map[string][]terraformutils.Resource{
-			"firewall_objects": {terraformutils.NewSimpleResource("vsys1:Web", "Web", "panos_address_object", "panos", nil)},
+			"firewall_objects": {
+				terraformutils.NewSimpleResource("vsys1:Web", "Web", "panos_address_object", "panos", nil),
+				terraformutils.NewSimpleResource("vsys1:Servers", "Servers", "panos_address_group", "panos", nil),
+			},
 		},
 	}
 	if err := plan.checkCompatibility(); err != nil {
@@ -73,6 +77,12 @@ func TestPanosPlanRejectsV2Replay(t *testing.T) {
 		func(p *ImportPlan) { p.Args = []string{"vsys", "vsys1"} },
 		func(p *ImportPlan) { p.Args = []string{"v2:target"} },
 		func(p *ImportPlan) { p.Options.Resources = []string{"addresses"} },
+		func(p *ImportPlan) { p.Options.Resources = []string{"address_groups"} },
+		func(p *ImportPlan) {
+			p.ImportedResource = map[string][]terraformutils.Resource{
+				"firewall_objects": {terraformutils.NewSimpleResource("eyJuYW1lIjoiU2VydmVycyJ9", "Servers", "panos_address_group", "panos", nil)},
+			}
+		},
 		func(p *ImportPlan) { p.Options.Filter = []string{"Type=panos_address;Name=name;Value=Web"} },
 		func(p *ImportPlan) { p.ImportedResource["firewall_objects"][0].InstanceInfo.Type = "panos_address" },
 	} {

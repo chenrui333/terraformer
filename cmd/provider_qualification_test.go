@@ -27,10 +27,12 @@ type providerPin struct {
 		Types   []string `json:"types"`
 	} `json:"legacy,omitempty"`
 	OptIn *struct {
-		Version  string   `json:"version"`
-		Protocol string   `json:"protocol"`
-		Fixture  string   `json:"fixture"`
-		Types    []string `json:"types"`
+		Version     string            `json:"version"`
+		Protocol    string            `json:"protocol"`
+		Fixture     string            `json:"fixture"`
+		Types       []string          `json:"types"`
+		SharedTypes []string          `json:"shared_types,omitempty"`
+		Families    map[string]string `json:"families,omitempty"`
 	} `json:"opt_in,omitempty"`
 }
 
@@ -91,6 +93,18 @@ func TestProviderQualificationInventory(t *testing.T) {
 					t.Errorf("%s: duplicate or undocumented opt-in resource %s", name, kind)
 				}
 				versions[kind] = opt.Version
+			}
+			// Shared names retain their primary version in the inventory.
+			// qualify.py also checks them against the opt-in schema.
+			for i, kind := range opt.SharedTypes {
+				if versions[kind] != pin.Version || slices.Contains(opt.SharedTypes[:i], kind) {
+					t.Errorf("%s: duplicate or non-primary shared resource %s", name, kind)
+				}
+			}
+			for kind, level := range opt.Families {
+				if (!slices.Contains(opt.SharedTypes, kind) && versions[kind] != opt.Version) || !slices.Contains([]string{"I", "P", "L"}, level) {
+					t.Errorf("%s: invalid opt-in qualification %s=%s", name, kind, level)
+				}
 			}
 		}
 		for kind, level := range pin.Families {

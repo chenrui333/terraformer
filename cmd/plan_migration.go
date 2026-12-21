@@ -23,12 +23,12 @@ func (plan *ImportPlan) checkSelectors() error {
 	case "panos":
 		// The v2 adapter only accepts fresh imports. Never interpret a saved
 		// v2 location as a v1 vsys, even after a service was renamed.
-		fresh := errors.New("panos: addresses require a fresh import with --panos-v2; saved plans require v1")
+		fresh := errors.New("panos: v2 addresses and groups require a fresh import with --panos-v2; saved plans require v1")
 		if plan.isReplay() && (len(plan.Args) != 1 || strings.Contains(plan.Args[0], ":")) {
 			return fresh
 		}
 		service = func(name string) error {
-			if name == "addresses" {
+			if name == "addresses" || name == "address_groups" {
 				return fresh
 			}
 			return nil

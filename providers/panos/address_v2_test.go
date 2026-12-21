@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -72,6 +73,117 @@ func TestPanosV2DeniedDiscovery(t *testing.T) {
 				t.Error("denial treated as successful empty discovery")
 			}
 		})
+	}
+}
+
+func TestPanosV2StaticAddressGroups(t *testing.T) {
+	const devices = "/config/devices/entry[@name='localhost.localdomain']/"
+	labels := map[string]bool{}
+	for _, tc := range []struct {
+		model, kind, scope, path, location string
+	}{
+		{"PA-VM", "vsys", "vsys2", devices + "vsys/entry[@name='vsys2']", `{"vsys":{"name":"vsys2","ngfw_device":"localhost.localdomain"}}`},
+		{"Panorama", "device_group", "branch", devices + "device-group/entry[@name='branch']", `{"device_group":{"name":"branch","panorama_device":"localhost.localdomain"}}`},
+		{"Panorama", "device_group", "shared", "/config/shared", `{"shared":{}}`},
+	} {
+		t.Run(tc.scope, func(t *testing.T) {
+			setPanosPlugin(t, "2.0.15")
+			usePanosAPIServer(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.FormValue("type") == "op" {
+					fmt.Fprintf(w, `<response status="success"><result><system><model>%s</model><sw-version>11.1.0</sw-version></system></result></response>`, tc.model)
+					return
+				}
+				if path := r.FormValue("xpath"); path != tc.path+"/address-group/entry" || r.FormValue("action") != "get" {
+					t.Errorf("unexpected group discovery %q", path)
+				}
+				entries := `<entry name="Web-01"><static><member>A</member></static></entry>
+					<entry name="Web_01"><static><member>B</member></static><disable-override>no</disable-override></entry>
+					<entry name="Dynamic"><dynamic><filter>blue</filter></dynamic></entry>
+					<entry name="Empty"><static/></entry>
+					<entry name="Mixed"><static><member>X</member></static><dynamic/></entry>
+					<entry name="Override"><static><member>X</member></static><disable-override>yes</disable-override></entry>`
+				if tc.scope == "shared" {
+					entries = "<address-group>" + entries + "</address-group>"
+				}
+				fmt.Fprintf(w, `<response status="success"><result>%s</result></response>`, entries)
+			})))
+			p := PanosProvider{V2: true}
+			if err := p.Init([]string{tc.kind, tc.scope}); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.InitService("address_groups", false); err != nil {
+				t.Fatal(err)
+			}
+			g := p.GetService()
+			if err := g.ParseFilters([]string{"address_group=vsys2:Web-01"}); err == nil {
+				t.Fatal("accepted v1 group ID")
+			}
+			id := base64.StdEncoding.EncodeToString([]byte(`{"location":` + tc.location + `,"name":"Web-01"}`))
+			if err := g.ParseFilters([]string{"panos_address_group=" + id, "Type=address;Name=name;Value=A"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.InitResources(); err != nil {
+				t.Fatal(err)
+			}
+			if rows := g.GetResources(); len(rows) != 2 {
+				t.Fatalf("expected both static groups before ID cleanup, got %v", rows)
+			}
+			for _, row := range g.GetResources() {
+				if labels[row.ResourceName] {
+					t.Fatalf("group label collision %q", row.ResourceName)
+				}
+				labels[row.ResourceName] = true
+			}
+			g.InitialCleanup()
+			rows := g.GetResources()
+			if len(rows) != 1 || rows[0].InstanceInfo.Type != "panos_address_group" || rows[0].InstanceState.ID != id {
+				t.Fatalf("expected one location-specific group, got %v", rows)
+			}
+			if err := p.ValidateImportPlan(map[string][]terraformutils.Resource{"address_groups": rows}); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.ValidateImportPlan(map[string][]terraformutils.Resource{"addresses": rows}); err == nil {
+				t.Fatal("accepted group under addresses")
+			}
+			r := &rows[0]
+			r.Item = map[string]any{"name": "Web-01"}
+			prefix := `{"name":"Web-01","location":` + tc.location + `,`
+			r.InstanceState.TypedAttributes = json.RawMessage(prefix + `"static":["Nested","A"],"dynamic":null}`)
+			if err := g.PostConvertHook(); err != nil {
+				t.Fatal(err)
+			}
+			if members, ok := r.Item["static"].([]string); !ok || !slices.Equal(members, []string{"Nested", "A"}) {
+				t.Fatalf("lost refreshed membership: %v", r.Item)
+			}
+			if location, err := json.Marshal(r.Item["location"]); err != nil || string(location) != tc.location {
+				t.Fatalf("wrong group location: %s (%v)", location, err)
+			}
+			for _, fields := range []string{`"static":[]`, `"dynamic":{"filter":"tag"}`, `"static":["A"],"dynamic":{}`, `"static":["A"],"disable_override":"yes"`} {
+				r.InstanceState.TypedAttributes = json.RawMessage(prefix + fields + `}`)
+				if err := g.PostConvertHook(); err == nil {
+					t.Errorf("accepted incompatible group after refresh: %s", fields)
+				}
+			}
+		})
+	}
+}
+
+func TestPanosV2TypedFiltersSkipSiblingDiscovery(t *testing.T) {
+	usePanosAPIServer(t, httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("unexpected device call for unselected service")
+	})))
+	p := PanosProvider{V2: true, location: addressLocation{kind: "vsys", name: "vsys1"}}
+	for service, sibling := range map[string]string{"addresses": "panos_address_group", "address_groups": "address"} {
+		if err := p.InitService(service, false); err != nil {
+			t.Fatal(err)
+		}
+		g := p.GetService()
+		if err := g.ParseFilters([]string{"Type=" + sibling + ";Name=name;Value=Web", "Name=description;Value=test"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := g.InitResources(); err != nil || len(g.GetResources()) != 0 {
+			t.Errorf("%s loaded despite sibling filter: %v", service, err)
+		}
 	}
 }
 

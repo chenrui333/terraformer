@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import unittest
 
-from qualify import verify
+from qualify import types_for_version, verify
 
 HERE = Path(__file__).parent
 
@@ -16,6 +16,18 @@ def schema(block):
 
 
 class DriftTest(unittest.TestCase):
+    def test_shared_schema_required_on_both_versions(self):
+        pin = {'opt_in': {'version': '2', 'shared_types': ['test_group']}}
+        inventory = {'test_group': '1', 'test_old': '1', 'test_new': '2'}
+        for version, exclusive in [('1', 'test_old'), ('2', 'test_new')]:
+            with self.subTest(version=version):
+                types = types_for_version(pin, inventory, version)
+                managed = {exclusive: {'block': {}}}
+                published = {'resource_schemas': managed}
+                self.assertEqual(list(verify(published, types)), ['test_group: missing managed schema'])
+                managed['test_group'] = {'block': {}}
+                self.assertEqual(list(verify(published, types)), [])
+
     def test_removed_management(self):
         for block in ({'data_source_schemas': {'test_item': {'block': {}}}},
                       {'resource_schemas': {'test_item': {'block': None}}}):
@@ -54,4 +66,11 @@ class EvidenceTest(unittest.TestCase):
         missing = [f'{name}: {kind}' for name, pin in pins.items()
                    for kind, level in pin.get('families', {}).items()
                    if level == 'P' and kind not in covered.get(name, ())]
+        # Shared type names can have different schemas on the primary pin.
+        # Only the named opt-in fixture proves a plan for that version.
+        for name, pin in pins.items():
+            opt = pin.get('opt_in', {})
+            for kind, level in opt.get('families', {}).items():
+                if level == 'P' and kind not in importlib.import_module(opt['fixture'] + '_case').case(name)['expected']:
+                    missing.append(f"{name} {opt['version']}: {kind}")
         self.assertEqual(missing, [])
