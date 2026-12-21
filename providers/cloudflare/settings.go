@@ -714,16 +714,6 @@ func cloudflareOptionalSettingsMissing(err error) bool {
 	return cloudflareNotFoundError(err) || cloudflareSettingsForbiddenError(err)
 }
 
-func cloudflareForbiddenError(err error) bool {
-	// Legacy cloudflare-go mapped HTTP 403 responses to AuthenticationError; v7 maps them to AuthorizationError.
-	var forbiddenErr *cf.AuthenticationError
-	if errors.As(err, &forbiddenErr) {
-		return true
-	}
-	var authorizationErr *cf.AuthorizationError
-	return errors.As(err, &authorizationErr)
-}
-
 func cloudflareSettingsForbiddenError(err error) bool {
 	var forbiddenErr *cf.AuthenticationError
 	if errors.As(err, &forbiddenErr) {
