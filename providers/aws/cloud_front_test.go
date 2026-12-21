@@ -99,6 +99,7 @@ func TestCloudFrontKeyValueStoreNameAvoidsAccountList(t *testing.T) {
 	for _, filters := range [][]string{
 		{"Type=aws_cloudfront_key_value_store;Name=name;Value=my-store"},
 		{"cloudfront_key_value_store=other:my-store", "Type=cloudfront_key_value_store;Name=name;Value=my-store"},
+		{"cloudfront_key_value_store=my-store:blocked", "cloudfront_key_value_store=my-store"},
 	} {
 		g := &CloudFrontGenerator{}
 		if err := g.ParseFilters(filters); err != nil {
@@ -111,6 +112,27 @@ func TestCloudFrontKeyValueStoreNameAvoidsAccountList(t *testing.T) {
 		if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != "my-store" {
 			t.Fatalf("wrong key value store inventory: %+v", g.Resources)
 		}
+	}
+}
+
+func TestCloudFrontGlobalFilterNarrowsTypedLookup(t *testing.T) {
+	svc := cloudFrontTestReader(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/2020-05-31/key-value-store/allowed" {
+			t.Errorf("excluded store read: %s", r.URL)
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		fmt.Fprint(w, `<KeyValueStore><Name>allowed</Name><Id>uuid</Id><Status>READY</Status></KeyValueStore>`)
+	})
+	g := &CloudFrontGenerator{}
+	if err := g.ParseFilters([]string{"Name=id;Value=allowed", "Type=cloudfront_key_value_store;Name=name;Value=blocked:allowed"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.loadKeyValueStores(svc); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != "allowed" {
+		t.Fatalf("wrong store inventory: %+v", g.Resources)
 	}
 }
 
