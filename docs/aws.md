@@ -465,6 +465,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_iam_user_group_membership`
     * `aws_iam_user_policy`
     * `aws_iam_user_policy_attachment`
+    * Role and user policy attachments keep their existing Terraform addresses unless names collide. When an AWS-managed and customer-managed policy share a name, the AWS-managed policy keeps its address and the other uses a digest of the principal and full policy ARN. For existing state, compare `policy_arn` before migrating: use `terraform state mv` (or `tofu state mv`) only if the old address holds the renamed attachment. Import any missing attachment by `principal-name/policy-arn` and review the plan before applying.
     * IAM type filters select only the requested resource types. For example, `--filter="aws_iam_group_policy_attachment='auditors/arn:aws:iam::123456789012:policy/team/ReadOnly'"` imports the attachment without the group or policy. Keep the inner quotes around IDs containing colons. Global filters still scan all IAM types.
     * Group attachments include both customer-managed and AWS-managed policies. Role policies and attachments are managed by their standalone resources, not also inline on the role.
 *   `identitystore`

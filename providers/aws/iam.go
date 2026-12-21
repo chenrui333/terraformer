@@ -95,6 +95,7 @@ func (g *IamGenerator) InitResources() error {
 			return err
 		}
 	}
+	g.resolveAttachmentNames()
 	return nil
 }
 
@@ -277,6 +278,50 @@ func (g *IamGenerator) getRolePolicies(svc *iamSDKReader, roleName string) error
 	return nil
 }
 
+func newIAMPolicyAttachment(kind, principal string, policy types.AttachedPolicy) terraformutils.Resource {
+	arn := *policy.PolicyArn
+	id := principal + "/" + arn
+	name := principal + "_" + *policy.PolicyName
+	// Customer-managed group attachments already use the complete identity.
+	if kind == "group" && !strings.HasPrefix(arn, "arn:aws:iam::aws:policy/") {
+		name = iamAttachmentName(id)
+	}
+	return terraformutils.NewResource(id, name, "aws_iam_"+kind+"_policy_attachment", "aws",
+		map[string]string{kind: principal, "policy_arn": arn}, IamAllowEmptyValues, IamAdditionalFields)
+}
+
+func iamAttachmentName(id string) string {
+	return fmt.Sprintf("attachment-%x", sha256.Sum256([]byte(id)))
+}
+
+// Resolve after collecting all pages, before filtering. The unique AWS-managed
+// policy keeps the legacy address regardless of discovery order. Hash both
+// identities if the legacy principal_policy join itself is ambiguous.
+func (g *IamGenerator) resolveAttachmentNames() {
+	type count struct{ total, managed int }
+	counts := make(map[string]count)
+	for _, r := range g.Resources {
+		if !strings.HasSuffix(r.InstanceInfo.Type, "_policy_attachment") {
+			continue
+		}
+		c := counts[r.InstanceInfo.Id]
+		c.total++
+		if strings.HasPrefix(r.InstanceState.Attributes["policy_arn"], "arn:aws:iam::aws:policy/") {
+			c.managed++
+		}
+		counts[r.InstanceInfo.Id] = c
+	}
+	for i := range g.Resources {
+		r := &g.Resources[i]
+		c := counts[r.InstanceInfo.Id]
+		if c.total < 2 || (c.managed == 1 && strings.HasPrefix(r.InstanceState.Attributes["policy_arn"], "arn:aws:iam::aws:policy/")) {
+			continue
+		}
+		r.ResourceName = terraformutils.TfSanitize(iamAttachmentName(r.InstanceState.ID))
+		r.InstanceInfo.Id = r.InstanceInfo.Type + "." + r.ResourceName
+	}
+}
+
 func (g *IamGenerator) getAttachedRolePolicies(svc *iamSDKReader, roleName string) error {
 	attached := iam.NewListAttachedRolePoliciesPaginator(svc, &iam.ListAttachedRolePoliciesInput{RoleName: &roleName})
 	attachedTokens := awsPageTokens{}
@@ -289,17 +334,7 @@ func (g *IamGenerator) getAttachedRolePolicies(svc *iamSDKReader, roleName strin
 			return err
 		}
 		for _, attachedPolicy := range page.AttachedPolicies {
-			g.Resources = append(g.Resources, terraformutils.NewResource(
-				roleName+"/"+*attachedPolicy.PolicyArn,
-				roleName+"_"+*attachedPolicy.PolicyName,
-				"aws_iam_role_policy_attachment",
-				"aws",
-				map[string]string{
-					"role":       roleName,
-					"policy_arn": *attachedPolicy.PolicyArn,
-				},
-				IamAllowEmptyValues,
-				map[string]interface{}{}))
+			g.Resources = append(g.Resources, newIAMPolicyAttachment("role", roleName, attachedPolicy))
 		}
 	}
 	return nil
@@ -426,17 +461,7 @@ func (g *IamGenerator) getUserPolicyAttachment(svc *iamSDKReader, userName *stri
 			return err
 		}
 		for _, attachedPolicy := range page.AttachedPolicies {
-			g.Resources = append(g.Resources, terraformutils.NewResource(
-				*userName+"/"+*attachedPolicy.PolicyArn,
-				*userName+"_"+*attachedPolicy.PolicyName,
-				"aws_iam_user_policy_attachment",
-				"aws",
-				map[string]string{
-					"user":       *userName,
-					"policy_arn": *attachedPolicy.PolicyArn,
-				},
-				IamAllowEmptyValues,
-				map[string]interface{}{}))
+			g.Resources = append(g.Resources, newIAMPolicyAttachment("user", *userName, attachedPolicy))
 		}
 	}
 	return nil
@@ -545,26 +570,7 @@ func (g *IamGenerator) getAttachedGroupPolicies(svc *iamSDKReader, group types.G
 			return err
 		}
 		for _, attachedPolicy := range groupAttachedPoliciesNextPage.AttachedPolicies {
-			id := *group.GroupName + "/" + *attachedPolicy.PolicyArn
-			// Keep existing AWS-managed addresses. Other ARNs can share a
-			// display name or contain literal Terraformer escapes like -002F-.
-			var name string
-			if strings.HasPrefix(*attachedPolicy.PolicyArn, "arn:aws:iam::aws:policy/") {
-				name = *group.GroupName + "_" + *attachedPolicy.PolicyName
-			} else {
-				name = fmt.Sprintf("attachment-%x", sha256.Sum256([]byte(id)))
-			}
-			g.Resources = append(g.Resources, terraformutils.NewResource(
-				id,
-				name,
-				"aws_iam_group_policy_attachment",
-				"aws",
-				map[string]string{
-					"group":      *group.GroupName,
-					"policy_arn": *attachedPolicy.PolicyArn,
-				},
-				IamAllowEmptyValues,
-				IamAdditionalFields))
+			g.Resources = append(g.Resources, newIAMPolicyAttachment("group", *group.GroupName, attachedPolicy))
 		}
 	}
 	return nil

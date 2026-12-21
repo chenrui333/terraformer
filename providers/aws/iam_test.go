@@ -178,6 +178,45 @@ func TestIamDiscoveryScopesPolicyReads(t *testing.T) {
 	}
 }
 
+func TestIamAttachmentOwnerCollisions(t *testing.T) {
+	const local = "arn:aws:iam::123456789012:policy/team/ReadOnlyAccess"
+	const managed = "arn:aws:iam::aws:policy/ReadOnlyAccess"
+	for _, principal := range []string{"Role", "User"} {
+		t.Run(principal, func(t *testing.T) {
+			service := discoveryService(func(r *http.Request) (*http.Response, error) {
+				action := r.FormValue("Action")
+				switch action {
+				case "List" + principal + "s":
+					return iamDiscoveryResponse(action, fmt.Sprintf("<%[1]ss><member><%[1]sName>team</%[1]sName></member></%[1]ss>", principal))
+				case "ListAttached" + principal + "Policies":
+					return iamDiscoveryResponse(action, `<AttachedPolicies>
+						<member><PolicyName>ReadOnlyAccess</PolicyName><PolicyArn>`+local+`</PolicyArn></member>
+						<member><PolicyName>ReadOnlyAccess</PolicyName><PolicyArn>`+managed+`</PolicyArn></member>
+						<member><PolicyName>Other</PolicyName><PolicyArn>arn:aws:iam::123456789012:policy/Other</PolicyArn></member>
+					</AttachedPolicies>`)
+				default:
+					t.Fatalf("unexpected action %s", action)
+					return nil, nil
+				}
+			})
+			g := &IamGenerator{AWSService: service}
+			field := strings.ToLower(principal)
+			if err := g.ParseFilters([]string{"Type=iam_" + field + "_policy_attachment;Name=" + field + ";Value=team"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.InitResources(); err != nil {
+				t.Fatal(err)
+			}
+			g.PostRefreshCleanup()
+			if len(g.Resources) != 3 || g.Resources[0].InstanceInfo.Id == g.Resources[1].InstanceInfo.Id ||
+				g.Resources[0].InstanceState.ID != "team/"+local || g.Resources[1].InstanceState.ID != "team/"+managed ||
+				g.Resources[1].ResourceName != "tfer--team_ReadOnlyAccess" || g.Resources[2].ResourceName != "tfer--team_Other" {
+				t.Fatalf("lost distinct attachment owners: %v", g.Resources)
+			}
+		})
+	}
+}
+
 func TestIamGroupAttachmentAddressesPreserveDistinctPolicyPaths(t *testing.T) {
 	const arn = "arn:aws:iam::123456789012:policy/"
 	service := discoveryService(func(r *http.Request) (*http.Response, error) {
