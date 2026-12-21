@@ -45,6 +45,11 @@ export DATADOG_APP_KEY=Datadog APP key. More information on this at https://docs
 
 You can also specify only certain kinds of resources to import as well, i.e. `--resources=dashboard`.
 
+For discovery, refresh and ownership checks, Terraformer uses `--api-url`,
+then `DATADOG_HOST`, then `https://api.datadoghq.com`. Setting `DD_HOST`
+alone does not select a site for Terraformer. When running Terraform separately,
+set its provider environment to the same site.
+
 Terraformer verifies the authenticated organization with `GET /api/v2/current_user`
 before writing output or saving a plan, even when provider validation is disabled.
 Both keys are required. Rotating keys within the same organization is safe.
