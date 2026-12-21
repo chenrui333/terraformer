@@ -277,6 +277,11 @@ SHA-256 manifest before installation. Use a fresh directory.
   sudo install -m 755 "$file" /usr/local/bin/terraformer
 )
 ```
+
+Run `terraformer version` to check the installed version. Starting with
+v0.16.0, `terraformer version --commit` prints the source commit, or
+`unknown` for builds without commit metadata.
+
 **From source**
 1.  Run `git clone <terraformer repo> && cd terraformer/`
 2.  Run `go mod download`
