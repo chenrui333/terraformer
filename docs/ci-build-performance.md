@@ -32,7 +32,7 @@ dependency validation. It should stay small and only report shard results.
 
 ### Native Go cache
 
-The Linux core, build, and provider/cmd jobs use the native Go module and
+The Linux core, build, lint and provider/cmd jobs use the native Go module and
 build caches from a successful `provider dependency preflight (full)` push on
 `main`. The key includes OS, architecture, the installed Go version, `go.mod`
 and `go.sum`. Only that full job opts into saving `native-preflight-` keys.
