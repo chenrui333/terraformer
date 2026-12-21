@@ -465,6 +465,8 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_iam_user_group_membership`
     * `aws_iam_user_policy`
     * `aws_iam_user_policy_attachment`
+    * IAM type filters select only the requested resource types. For example, `--filter="aws_iam_group_policy_attachment='auditors/arn:aws:iam::123456789012:policy/team/ReadOnly'"` imports the attachment without the group or policy. Keep the inner quotes around IDs containing colons. Global filters still scan all IAM types.
+    * Group attachments include both customer-managed and AWS-managed policies. Role policies and attachments are managed by their standalone resources, not also inline on the role.
 *   `identitystore`
     * `aws_identitystore_group`
     * `aws_identitystore_group_membership`
