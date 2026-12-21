@@ -659,6 +659,28 @@ func TestRemoveS3BucketInlineFields(t *testing.T) {
 	}
 }
 
+func TestS3LifecycleExpirationAlternatives(t *testing.T) {
+	resource := terraformutils.NewSimpleResource("logs", "logs", "aws_s3_bucket_lifecycle_configuration", "aws", nil)
+	days := map[string]interface{}{"days": "90", "expired_object_delete_marker": "false"}
+	date := map[string]interface{}{"date": "2030-01-01T00:00:00Z", "days": 0, "expired_object_delete_marker": false}
+	marker := map[string]interface{}{"days": "0", "expired_object_delete_marker": true}
+	resource.Item = map[string]interface{}{"rule": []interface{}{
+		map[string]interface{}{"expiration": []interface{}{days}},
+		map[string]interface{}{"expiration": []interface{}{date}},
+		map[string]interface{}{"expiration": []interface{}{marker}},
+		map[string]interface{}{"id": "transition-only"},
+	}}
+	g := &S3Generator{}
+	g.Resources = []terraformutils.Resource{resource}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	if len(days) != 1 || days["days"] != "90" || len(date) != 1 || date["date"] != "2030-01-01T00:00:00Z" ||
+		len(marker) != 1 || marker["expired_object_delete_marker"] != true {
+		t.Fatalf("conflicting or lost expiration actions: %v", resource.Item)
+	}
+}
+
 func TestS3PostConvertHookRemovesComputedACLPolicyForCannedACL(t *testing.T) {
 	cannedACL := terraformutils.NewResource(
 		"example-bucket,public-read",
