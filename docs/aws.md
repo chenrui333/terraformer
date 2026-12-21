@@ -734,8 +734,8 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_route53_resolver_rule_association`
 *   `route_table`
     * `aws_route_table`
-    * `aws_main_route_table_association`
-    * `aws_route_table_association`
+    * `aws_route_table_association` (explicit subnet or gateway associations only)
+    * New imports omit `aws_main_route_table_association`: AWS does not return the original main route table needed to undo a replacement. Saved plans replay their existing inventory unchanged. Regenerate into a separate directory instead of replaying older plans. Back up existing state and remove any previously generated main association from Terraform management **without destroying it** before adopting the new configuration.
 *   `s3`
     * `aws_s3_bucket`
     * `aws_s3_bucket_accelerate_configuration`
