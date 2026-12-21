@@ -14,9 +14,10 @@ import (
 
 type PanosProvider struct { //nolint
 	terraformutils.Provider
-	V2       bool
-	vsys     string
-	location objectLocation
+	V2                bool
+	ExplicitRuleGroup bool
+	vsys              string
+	location          objectLocation
 }
 
 // The v1 resource types and scoped IDs cannot be refreshed by the v2 plugin.
@@ -93,7 +94,11 @@ func (p *PanosProvider) GetSupportedService() map[string]terraformutils.ServiceG
 			if name == "zones" && p.location.kind == "device_group" {
 				continue
 			}
-			services[name] = &objectGenerator{location: p.location}
+			services[name] = &objectGenerator{location: p.location, allowRuleFilter: p.ExplicitRuleGroup}
+		}
+		// List the service in the CLI catalog but never expand a wildcard to it.
+		if p.location.kind == "" || (p.location.kind == "vsys" && p.ExplicitRuleGroup) {
+			services[ruleService] = &securityRulesGenerator{location: p.location}
 		}
 		return services
 	}
