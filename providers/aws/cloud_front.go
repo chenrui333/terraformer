@@ -104,7 +104,7 @@ func (g *CloudFrontGenerator) optionalUnavailable(resourceType string, err error
 }
 
 func (g *CloudFrontGenerator) loadDistributions(svc *cloudfrontSDKReader, distributions, subscriptions bool) error {
-	subscriptionIDs := g.cloudFrontLookupKeys("cloudfront_monitoring_subscription", "distribution_id")
+	subscriptionIDs := awsLookupValues(g.Filter, "cloudfront_monitoring_subscription", "id", "distribution_id")
 	if subscriptions && subscriptionIDs != nil {
 		for id := range subscriptionIDs {
 			if err := g.loadMonitoringSubscription(svc, id); err != nil {
@@ -616,24 +616,8 @@ func (g *CloudFrontGenerator) loadVpcOrigins(svc *cloudfrontSDKReader) error {
 	return nil
 }
 
-// The import ID and the named field identify the same API lookup key.
-// Intersect both before reading: an empty intersection must not trigger a list.
-func (g *CloudFrontGenerator) cloudFrontLookupKeys(resourceType, field string) map[string]bool {
-	ids := awsTypedIDFilterValues(g.Filter, resourceType)
-	values := awsTypedFilterValues(g.Filter, resourceType, field)
-	if ids == nil {
-		return values
-	}
-	for id := range ids {
-		if !awsIDFilterAllows(values, id) {
-			delete(ids, id)
-		}
-	}
-	return ids
-}
-
 func (g *CloudFrontGenerator) loadKeyValueStores(svc *cloudfrontSDKReader) error {
-	if names := g.cloudFrontLookupKeys("cloudfront_key_value_store", "name"); names != nil {
+	if names := awsLookupValues(g.Filter, "cloudfront_key_value_store", "id", "name"); names != nil {
 		for name := range names {
 			out, err := svc.DescribeKeyValueStore(context.TODO(), &cloudfront.DescribeKeyValueStoreInput{Name: aws.String(name)})
 			if err != nil {
