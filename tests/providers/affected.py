@@ -12,6 +12,8 @@ def affected(files, modules, imports, available):
     for filename in files:
         if filename.startswith('tests/kubernetes/'):
             result.add('kubernetes')  # paired with Helm
+        if filename.startswith('tests/providers/yandex/'):
+            result.add('yandex')
         if filename.endswith('_test.go'):
             continue
         if filename.startswith('tests/providers/') and filename.endswith('_case.py'):

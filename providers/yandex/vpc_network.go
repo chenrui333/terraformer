@@ -15,26 +15,13 @@ type NetworkGenerator struct {
 }
 
 func (g *NetworkGenerator) loadNetworks(sdk *ycsdk.SDK, folderID string) ([]*vpc.Network, error) {
-	networks := []*vpc.Network{}
-	pageToken := ""
-	for {
-		resp, err := vpc.NewNetworkServiceClient(yandexGRPCClient(sdk)).List(context.Background(), &vpc.ListNetworksRequest{
-			FolderId:  folderID,
-			PageSize:  defaultPageSize,
-			PageToken: pageToken,
-		})
-
-		if err != nil {
-			return nil, err
-		}
-
-		networks = append(networks, resp.GetNetworks()...)
-
-		if resp.GetNextPageToken() == "" {
-			break
-		}
-	}
-	return networks, nil
+	client := vpc.NewNetworkServiceClient(yandexGRPCClient(sdk))
+	req := &vpc.ListNetworksRequest{FolderId: folderID, PageSize: defaultPageSize}
+	return listPages(func(token string) ([]*vpc.Network, string, error) {
+		req.PageToken = token
+		resp, err := client.List(context.Background(), req)
+		return resp.GetNetworks(), resp.GetNextPageToken(), err
+	})
 }
 
 func (g *NetworkGenerator) InitResources() error {

@@ -7,6 +7,7 @@ on:
       - 'providers/**/*.go'
       - 'cmd/provider_cmd_*.go'
       - 'tests/providers/*_case.py'
+      - 'tests/providers/yandex/**'
       - 'tests/providers/pins.json'
       - 'tests/kubernetes/**'
       - 'go.mod'

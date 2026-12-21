@@ -70,6 +70,9 @@ done
 # OpenTofu's mirror walk requires a real registry directory, not a symlink.
 cp -al "$work/mirror/registry.terraform.io" "$work/mirror/registry.opentofu.org"
 if $cluster; then go test -c -o "$work/kube.test" ./tests/kubernetes; fi
+if [[ -v plugins[yandex] ]]; then
+  go build -mod=readonly -o "$work/yandex-api" ./tests/providers/yandex
+fi
 
 touch "$work/hosts"
 if ((${#cases[@]})); then
