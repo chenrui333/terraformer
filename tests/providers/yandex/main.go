@@ -120,9 +120,18 @@ var (
 		{Id: "subnet-1", FolderId: folder, CreatedAt: created, Name: "blue-a", NetworkId: "network-1", ZoneId: "ru-central1-a", V4CidrBlocks: []string{"10.1.0.0/24"}},
 		{Id: "subnet-2", FolderId: folder, CreatedAt: created, Name: "green-a", NetworkId: "network-2", ZoneId: "ru-central1-a", V4CidrBlocks: []string{"10.2.0.0/24"}},
 	}
+	// The plugin reads the placement group directly from the policy message.
 	volumes = []*compute.Disk{
-		{Id: "disk-1", FolderId: folder, CreatedAt: created, Name: "blue-boot", ZoneId: "ru-central1-a", TypeId: "network-ssd", Status: compute.Disk_READY, Size: 32 << 30, BlockSize: 4096},
-		{Id: "disk-2", FolderId: folder, CreatedAt: created, Name: "green-boot", ZoneId: "ru-central1-a", TypeId: "network-hdd", Status: compute.Disk_READY, Size: 64 << 30, BlockSize: 4096},
+		{
+			Id: "disk-1", FolderId: folder, CreatedAt: created, Name: "blue-boot", ZoneId: "ru-central1-a",
+			TypeId: "network-ssd", Status: compute.Disk_READY, Size: 32 << 30, BlockSize: 4096,
+			DiskPlacementPolicy: &compute.DiskPlacementPolicy{PlacementGroupId: "placement-1"},
+		},
+		{
+			Id: "disk-2", FolderId: folder, CreatedAt: created, Name: "green-boot", ZoneId: "ru-central1-a",
+			TypeId: "network-hdd", Status: compute.Disk_READY, Size: 64 << 30, BlockSize: 4096,
+			DiskPlacementPolicy: &compute.DiskPlacementPolicy{PlacementGroupId: "placement-2"},
+		},
 	}
 	vms = []*compute.Instance{machine("1"), machine("2")}
 )
