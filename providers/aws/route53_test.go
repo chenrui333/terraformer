@@ -4,6 +4,7 @@ package aws
 
 import (
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -80,6 +81,30 @@ func TestCleanPrefix(t *testing.T) {
 				t.Errorf("cleanPrefix(%q, %q) = %q, want %q", tc.id, tc.prefix, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestRoute53RejectsIncompleteRecordPagination(t *testing.T) {
+	for _, cursor := range []string{"", "<NextRecordName>api.example.</NextRecordName><NextRecordType>A</NextRecordType><NextRecordIdentifier>blue</NextRecordIdentifier>"} {
+		calls := 0
+		service := discoveryService(func(r *http.Request) (*http.Response, error) {
+			calls++
+			if calls > 2 {
+				t.Fatal("repeated a cursor")
+			}
+			if calls == 2 && r.URL.Query().Get("identifier") != "blue" {
+				t.Fatal("did not continue at the next routing identifier")
+			}
+			return discoveryXML(200, `<ListResourceRecordSetsResponse><IsTruncated>true</IsTruncated>`+cursor+`</ListResourceRecordSetsResponse>`)
+		})
+		cfg, err := service.generateConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc := (*route53SDKReader)(route53.NewFromConfig(cfg))
+		if _, err := (Route53Generator{}).createRecordsResources(svc, testRoute53ZoneID); err == nil {
+			t.Fatal("accepted partial Route 53 inventory")
+		}
 	}
 }
 

@@ -79,6 +79,9 @@ func (Route53Generator) createRecordsResources(svc *route53SDKReader, zoneID str
 	var resources []terraformutils.Resource
 	var sets *route53.ListResourceRecordSetsOutput
 	var err error
+	// Several routing policies can share a name and type. All three cursor
+	// fields are significant, including the identifier of the next record.
+	seen := make(map[[3]string]struct{})
 	listParams := &route53.ListResourceRecordSetsInput{
 		HostedZoneId: aws.String(zoneID),
 	}
@@ -107,13 +110,20 @@ func (Route53Generator) createRecordsResources(svc *route53SDKReader, zoneID str
 			))
 		}
 
-		if sets.IsTruncated {
-			listParams.StartRecordName = sets.NextRecordName
-			listParams.StartRecordType = sets.NextRecordType
-			listParams.StartRecordIdentifier = sets.NextRecordIdentifier
-		} else {
+		if !sets.IsTruncated {
 			break
 		}
+		cursor := [3]string{StringValue(sets.NextRecordName), string(sets.NextRecordType), StringValue(sets.NextRecordIdentifier)}
+		if cursor[0] == "" || cursor[1] == "" {
+			return nil, fmt.Errorf("ListResourceRecordSets: incomplete continuation for zone %s", zoneID)
+		}
+		if _, repeated := seen[cursor]; repeated {
+			return nil, fmt.Errorf("ListResourceRecordSets: repeated continuation for zone %s", zoneID)
+		}
+		seen[cursor] = struct{}{}
+		listParams.StartRecordName = sets.NextRecordName
+		listParams.StartRecordType = sets.NextRecordType
+		listParams.StartRecordIdentifier = sets.NextRecordIdentifier
 	}
 	return resources, nil
 }
