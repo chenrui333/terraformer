@@ -69,6 +69,39 @@ func TestEksWorkloadDiscovery(t *testing.T) {
 	}
 }
 
+func TestEksWorkloadSelectorIntersections(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		filters []string
+		want    string
+	}{
+		{"global cluster", []string{"eks_node_group='team:batch':'other:batch'", "Name=cluster_name;Value=team"}, "team:batch"},
+		{"typed and global IDs", []string{"eks_node_group='team:batch':'other:batch'", "Name=id;Value='team:batch'"}, "team:batch"},
+		{"repeated IDs", []string{"eks_node_group='team:batch'", "aws_eks_node_group='other:batch'"}, ""},
+		{"child name", []string{"eks_node_group='other:core'", "Type=eks_node_group;Name=node_group_name;Value=batch"}, ""},
+		{"different cluster", []string{"eks_node_group='other:batch'", "Type=eks_node_group;Name=cluster_name;Value=team"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := EksGenerator{AWSService: discoveryService(func(req *http.Request) (*http.Response, error) {
+				if tc.want == "" || req.URL.Path != "/clusters/team/node-groups" {
+					t.Fatalf("queried excluded cluster: %s", req.URL)
+				}
+				return discoveryXML(200, `{"nodegroups":["batch"]}`)
+			})}
+			if err := g.ParseFilters(tc.filters); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.InitResources(); err != nil {
+				t.Fatal(err)
+			}
+			g.InitialCleanup()
+			if tc.want != "" && (len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != tc.want) {
+				t.Fatalf("missing selected group %s", tc.want)
+			}
+		})
+	}
+}
+
 func TestEksClusterAndEntryFilters(t *testing.T) {
 	const role = "arn:aws:iam::123456789012:role/team/reader"
 	g := EksGenerator{AWSService: discoveryService(func(req *http.Request) (*http.Response, error) {

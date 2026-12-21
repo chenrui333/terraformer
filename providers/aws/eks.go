@@ -18,14 +18,14 @@ import (
 
 var eksAllowEmptyValues = []string{"tags."}
 
-var eksClusterScopedResourceTypes = map[string]struct{}{
-	"aws_eks_access_entry":              {},
-	"aws_eks_access_policy_association": {},
-	"aws_eks_addon":                     {},
-	"aws_eks_fargate_profile":           {},
-	"aws_eks_identity_provider_config":  {},
-	"aws_eks_node_group":                {},
-	"aws_eks_pod_identity_association":  {},
+var eksClusterScopedResourceTypes = map[string]struct{ separator, field string }{
+	"eks_access_entry":              {":", "principal_arn"},
+	"eks_access_policy_association": {"#", "principal_arn"},
+	"eks_addon":                     {":", "addon_name"},
+	"eks_fargate_profile":           {":", "fargate_profile_name"},
+	"eks_identity_provider_config":  {":", "identity_provider_config_name"},
+	"eks_node_group":                {":", "node_group_name"},
+	"eks_pod_identity_association":  {",", "association_id"},
 }
 
 type EksGenerator struct {
@@ -61,45 +61,49 @@ func eksAccessEntriesUnsupported(err error) bool {
 type eksScope map[string]map[string]bool
 
 func eksDiscoveryScope(filters []terraformutils.ResourceFilter) eksScope {
-	scope := eksScope{}
+	var scope eksScope
 	for _, filter := range filters {
 		name := normalizeAWSFilterServiceName(filter.ServiceName)
-		if name == "" {
-			return nil
-		}
-		if _, ok := eksClusterScopedResourceTypes["aws_"+name]; !ok && name != "eks_cluster" {
+		if _, ok := eksClusterScopedResourceTypes[name]; !ok && name != "eks_cluster" {
 			continue
 		}
-		if _, ok := scope[name]; ok && scope[name] == nil {
-			continue
+		if scope == nil {
+			scope = eksScope{}
 		}
-		if filter.FieldPath != "id" && filter.FieldPath != "cluster_name" {
-			scope[name] = nil
-			continue
-		}
-		if scope[name] == nil {
-			scope[name] = map[string]bool{}
-		}
-		for _, value := range filter.AcceptableValues {
-			if filter.FieldPath == "id" && name != "eks_cluster" {
-				separator := ":"
-				switch name {
-				case "eks_access_policy_association":
-					separator = "#"
-				case "eks_pod_identity_association":
-					separator = ","
-				}
-				var ok bool
-				value, _, ok = strings.Cut(value, separator)
-				if !ok {
-					continue
-				}
-			}
-			scope[name][value] = true
-		}
+		scope[name] = nil
 	}
-	if len(scope) == 0 {
-		return nil
+	for name := range scope {
+		if name == "eks_cluster" {
+			scope[name] = awsLookupValues(filters, name, "id", "name")
+			continue
+		}
+		clusters := awsLookupValues(filters, name, "cluster_name")
+		ids := awsLookupValues(filters, name, "id")
+		key := eksClusterScopedResourceTypes[name]
+		children := awsLookupValues(filters, name, key.field)
+		if children != nil && len(children) == 0 {
+			scope[name] = children
+			continue
+		}
+		if ids == nil {
+			scope[name] = clusters
+			continue
+		}
+		// Match every applicable selector before calling a child API. A
+		// composite ID and its cluster/child names aren't equivalent keys.
+		scope[name] = map[string]bool{}
+		for id := range ids {
+			cluster, child, ok := strings.Cut(id, key.separator)
+			if !ok || cluster == "" || clusters != nil && !clusters[cluster] {
+				continue
+			}
+			if name == "eks_access_policy_association" {
+				child, _, _ = strings.Cut(child, "#")
+			}
+			if child != "" && (children == nil || children[child]) {
+				scope[name][cluster] = true
+			}
+		}
 	}
 	return scope
 }
@@ -110,7 +114,7 @@ func (s eksScope) includes(name, cluster string) bool {
 }
 
 func (s eksScope) childClusters() ([]string, bool) {
-	if _, parent := s["eks_cluster"]; s == nil || parent {
+	if names, parent := s["eks_cluster"]; s == nil || parent && (names == nil || len(names) > 0) {
 		return nil, false
 	}
 	clusters := map[string]bool{}
@@ -267,8 +271,8 @@ func (g *EksGenerator) getPodIdentityAssociations(clusterName string, svc *eksSD
 }
 
 func (g *EksGenerator) getAccessEntries(clusterName string, svc *eksSDKReader, entries, policies bool) error {
-	policyIDs := awsTypedIDFilterValues(g.Filter, "eks_access_policy_association")
-	principals := awsTypedFilterValues(g.Filter, "eks_access_policy_association", "principal_arn")
+	policyIDs := awsLookupValues(g.Filter, "eks_access_policy_association", "id")
+	principals := awsLookupValues(g.Filter, "eks_access_policy_association", "principal_arn")
 	seen := awsPageTokens{}
 	p := eks.NewListAccessEntriesPaginator(svc, &eks.ListAccessEntriesInput{
 		ClusterName: &clusterName,
@@ -296,10 +300,10 @@ func (g *EksGenerator) getAccessEntries(clusterName string, svc *eksSDKReader, e
 					eksAllowEmptyValues,
 				))
 			}
-			if !policies || !awsIDFilterAllows(principals, principalArn) || strings.Contains(principalArn, "#") {
+			if !policies || principals != nil && !principals[principalArn] || strings.Contains(principalArn, "#") {
 				continue
 			}
-			if len(policyIDs) != 0 && !eksPolicySelected(policyIDs, clusterName, principalArn) {
+			if policyIDs != nil && !eksPolicySelected(policyIDs, clusterName, principalArn) {
 				continue
 			}
 			if err := g.getAccessPolicyAssociations(clusterName, principalArn, svc); err != nil {
@@ -467,7 +471,7 @@ func (g *EksGenerator) PostConvertHook() error {
 		}
 	}
 	for _, resource := range g.Resources {
-		if _, ok := eksClusterScopedResourceTypes[resource.InstanceInfo.Type]; !ok {
+		if _, ok := eksClusterScopedResourceTypes[normalizeAWSFilterServiceName(resource.InstanceInfo.Type)]; !ok {
 			continue
 		}
 		cluster, _ := resource.Item["cluster_name"].(string)
