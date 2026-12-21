@@ -410,9 +410,13 @@ func newLambdaFunctionRecursionConfigResource(functionName string, config *lambd
 }
 
 func (g *LambdaGenerator) addRuntimeManagementConfigs(svc *lambdaSDKReader, functions []lambdaFunctionReference) error {
-	names := awsTypedFilterValues(g.Filter, "lambda_runtime_management_config", "function_name")
-	ids := awsTypedIDFilterValues(g.Filter, "lambda_runtime_management_config")
-	qualifiers := awsTypedFilterValues(g.Filter, "lambda_runtime_management_config", "qualifier")
+	const kind = "lambda_runtime_management_config"
+	names := awsLookupValues(g.Filter, kind, "function_name")
+	ids := awsLookupValues(g.Filter, kind, "id")
+	qualifiers := awsLookupValues(g.Filter, kind, "qualifier")
+	if (names != nil && len(names) == 0) || (qualifiers != nil && len(qualifiers) == 0) {
+		return nil
+	}
 	versions := map[string][]string{}
 	for id := range ids {
 		name, qualifier, ok := strings.Cut(id, ",")
@@ -427,7 +431,7 @@ func (g *LambdaGenerator) addRuntimeManagementConfigs(svc *lambdaSDKReader, func
 		}
 		// An exact ID already identifies the version. Do not require
 		// ListVersionsByFunction or permission to read $LATEST as well.
-		if len(ids) != 0 {
+		if ids != nil {
 			for _, qualifier := range versions[function.name] {
 				if qualifier == "$LATEST" {
 					qualifier = ""
