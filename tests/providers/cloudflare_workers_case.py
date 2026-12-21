@@ -82,6 +82,7 @@ def case(key):
             raise RuntimeError("unexpected Workers API request")
         if kind == "cloudflare_worker":
             if (attrs["previews_base_config"]["env"] != {"API_KEY": {"type": "secret_text"}}
+                    or attrs["previews_base_config"]["placement"] is not None
                     or not attrs["observability"]["redact_query_string"]
                     or attrs["subdomain"]["previews_enabled"] is not False):
                 raise RuntimeError("incorrect Worker configuration after refresh")

@@ -190,7 +190,7 @@ List of supported Cloudflare services:
   `cloudflare_worker` manages settings such as observability, tags and the
   workers.dev subdomain, not the deployed code. Preview environment entries
   contain binding names and types only. Terraformer reads script names for
-  schedules, not script bodies, version modules, settings or secret values.
+  schedules, not script bodies, version modules, script settings or secret values.
   Keep authored source, assets and secret bindings in your deployment system:
   provider 5.30.0 can read deployed bytes, but cannot recover the original
   source tree or write-only binding values from them.

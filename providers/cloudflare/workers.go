@@ -11,6 +11,7 @@ import (
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
 type WorkersGenerator struct {
@@ -290,6 +291,9 @@ func cloudflareWorkerResource(accountID string, worker cloudflareWorker) (terraf
 		map[string]interface{}{},
 	)
 	setCloudflareImportID(&resource, accountID+"/"+worker.ID)
+	// Read retains the flatmap seed's synthetic previews_base_config.placement
+	// object. Import initializes absent placement as null and sets trace defaults.
+	resource.InstanceState.Meta[tfcompat.MetaKeyImportBeforeRead] = true
 	resource.IgnoreKeys = append(resource.IgnoreKeys, cloudflareWorkerComputedKeys...)
 	return resource, true
 }
