@@ -192,7 +192,7 @@ func (g *addressGenerator) InitResources() error {
 	if err := client.Initialize(); err != nil {
 		return err
 	}
-	var prefix []string
+	var path []string
 	model := client.SystemInfo["model"]
 	switch {
 	case model == "":
@@ -201,12 +201,12 @@ func (g *addressGenerator) InitResources() error {
 		if g.location.kind != "device_group" {
 			return errors.New("panos v2: Panorama requires --device-group")
 		}
-		prefix = util.DeviceGroupXpathPrefix(g.location.name)
+		path = util.DeviceGroupXpathPrefix(g.location.name)
 	default:
 		if g.location.kind != "vsys" {
 			return errors.New("panos v2: a firewall requires --vsys")
 		}
-		prefix = util.VsysXpathPrefix(g.location.name)
+		path = util.VsysXpathPrefix(g.location.name)
 	}
 
 	// Pango v0.10.2 GetList slices raw XML delimiters even on a non-XML
@@ -230,11 +230,10 @@ func (g *addressGenerator) InitResources() error {
 	// Config GET returns the entire XPath result without pagination. Groups
 	// need full entries, not just names, to distinguish the static variant.
 	groups := g.Name == "address_groups"
-	var path []string
 	if groups {
-		path = append(prefix, "address-group", "entry")
+		path = append(path, "address-group", "entry")
 	} else {
-		path = append(prefix, "address", "entry", "@name")
+		path = append(path, "address", "entry", "@name")
 	}
 	if _, err := client.Get(path, nil, &response); err != nil {
 		return err
