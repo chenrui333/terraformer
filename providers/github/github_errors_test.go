@@ -181,7 +181,7 @@ func TestCreateTeamsResourcesReturnsNestedListError(t *testing.T) {
 	g := TeamsGenerator{}
 	g.SetArgs(map[string]interface{}{"owner": "test-org"})
 
-	_, err := g.createTeamsResources(ctx, []*githubAPI.Team{{Slug: new("test-team")}}, client)
+	_, err := g.createTeamsResources(ctx, []*githubAPI.Team{{ID: new(int64(42)), Slug: new("test-team")}}, client)
 	if err == nil {
 		t.Fatal("expected github team member list error")
 	}

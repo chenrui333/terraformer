@@ -64,7 +64,7 @@ func TestTeamsInitResourcesPagination(t *testing.T) {
 					writeGitHubTestPage(w, r, "", 0, `[{"login":"alice"}]`)
 				case fmt.Sprintf("%s/team%d/repos", path, repos+1):
 					repos++
-					writeGitHubTestPage(w, r, "", 0, `[{"name":"api"}]`)
+					writeGitHubTestPage(w, r, "", 0, `[{"name":"api","full_name":"test-org/api"}]`)
 				default:
 					unexpectedGitHubRequest(t, w, r)
 				}
@@ -115,9 +115,9 @@ func TestTeamChildResourcesPaginateAndMap(t *testing.T) {
 		case "/orgs/test-org/teams/platform/repos":
 			switch page {
 			case 1:
-				writeGitHubTestPage(w, r, server.URL, 2, `[{"name":"api"}]`)
+				writeGitHubTestPage(w, r, server.URL, 2, `[{"name":"api","full_name":"test-org/api"},{"name":"worker","full_name":"other/worker"}]`)
 			case 2:
-				writeGitHubTestPage(w, r, server.URL, 0, `[{"name":"worker"}]`)
+				writeGitHubTestPage(w, r, server.URL, 0, `[{"name":"worker","full_name":"TEST-ORG/worker"}]`)
 			default:
 				unexpectedGitHubPage(t, w, r, page)
 			}

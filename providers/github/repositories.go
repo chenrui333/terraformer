@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	githubAPI "github.com/google/go-github/v93/github"
@@ -23,54 +24,74 @@ func (g *RepositoriesGenerator) InitResources() error {
 		return err
 	}
 
-	opt := &githubAPI.RepositoryListByOrgOptions{
-		ListOptions: githubAPI.ListOptions{PerPage: 100},
+	owner := g.Args["owner"].(string)
+	loaders := []struct {
+		name string
+		load func(context.Context, *githubAPI.Client, *githubAPI.Repository) ([]terraformutils.Resource, error)
+	}{
+		{"repository_webhook", g.createRepositoryWebhookResources},
+		{"branch_protection", g.createRepositoryBranchProtectionResources},
+		{"repository_collaborator", g.createRepositoryCollaboratorResources},
+		{"repository_deploy_key", g.createRepositoryDeployKeyResources},
 	}
-	// list all repositories for the authenticated user
-	for {
-		repos, resp, err := client.Repositories.ListByOrg(ctx, g.GetArgs()["owner"].(string), opt)
-		if err != nil {
-			return fmt.Errorf("list github repositories for %s: %w", g.GetArgs()["owner"].(string), err)
+	selected := g.selectInventory("repository", "repository_webhook", "branch_protection", "repository_collaborator", "repository_deploy_key")
+	load := func(repo *githubAPI.Repository) error {
+		if !g.ownsRepository(repo) {
+			return fmt.Errorf("github: repository does not belong to the requested organization")
 		}
-		for _, repo := range repos {
-			resource := terraformutils.NewSimpleResource(
-				repo.GetName(),
-				repo.GetName(),
-				"github_repository",
-				"github",
-				[]string{},
-			)
+		name := repo.GetName()
+		if selected.includes("repository", name) {
+			resource := terraformutils.NewSimpleResource(name, name, "github_repository", "github", nil)
 			resource.SlowQueryRequired = true
 			g.Resources = append(g.Resources, resource)
-			webhookResources, err := g.createRepositoryWebhookResources(ctx, client, repo)
-			if err != nil {
-				return err
-			}
-			g.Resources = append(g.Resources, webhookResources...)
-			branchProtectionResources, err := g.createRepositoryBranchProtectionResources(ctx, client, repo)
-			if err != nil {
-				return err
-			}
-			g.Resources = append(g.Resources, branchProtectionResources...)
-			collaboratorResources, err := g.createRepositoryCollaboratorResources(ctx, client, repo)
-			if err != nil {
-				return err
-			}
-			g.Resources = append(g.Resources, collaboratorResources...)
-			deployKeyResources, err := g.createRepositoryDeployKeyResources(ctx, client, repo)
-			if err != nil {
-				return err
-			}
-			g.Resources = append(g.Resources, deployKeyResources...)
 		}
+		for _, loader := range loaders {
+			if !selected.needsParent(loader.name, name) {
+				continue
+			}
+			children, err := loader.load(ctx, client, repo)
+			if err != nil {
+				return err
+			}
+			g.Resources = append(g.Resources, children...)
+		}
+		return nil
+	}
+	if names := selected.parents("repository"); names != nil {
+		for _, name := range names {
+			if name == "." || name == ".." || strings.ContainsAny(name, `/\?#%`) {
+				return fmt.Errorf("github: expected a repository name, not a path")
+			}
+			repo, _, err := client.Repositories.Get(ctx, owner, name)
+			if err != nil {
+				return fmt.Errorf("get github repository for %s: %w", owner, err)
+			}
+			if repo.GetName() != name {
+				return fmt.Errorf("github: repository does not match requested name")
+			}
+			if err := load(repo); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 
+	opt := &githubAPI.RepositoryListByOrgOptions{ListOptions: githubAPI.ListOptions{PerPage: 100}}
+	for {
+		repos, resp, err := client.Repositories.ListByOrg(ctx, owner, opt)
+		if err != nil {
+			return fmt.Errorf("list github repositories for %s: %w", owner, err)
+		}
+		for _, repo := range repos {
+			if err := load(repo); err != nil {
+				return err
+			}
+		}
 		if resp.NextPage == 0 {
-			break
+			return nil
 		}
 		opt.Page = resp.NextPage
 	}
-
-	return nil
 }
 
 func (g *RepositoriesGenerator) createRepositoryWebhookResources(ctx context.Context, client *githubAPI.Client, repo *githubAPI.Repository) ([]terraformutils.Resource, error) {
@@ -93,35 +114,6 @@ func (g *RepositoriesGenerator) createRepositoryWebhookResources(ctx context.Con
 				[]string{},
 				map[string]interface{}{},
 			))
-		}
-		if resp.NextPage == 0 {
-			break
-		}
-		opt.Page = resp.NextPage
-	}
-	return resources, nil
-}
-
-func (g *RepositoriesGenerator) createRepositoryBranchProtectionResources(ctx context.Context, client *githubAPI.Client, repo *githubAPI.Repository) ([]terraformutils.Resource, error) {
-	resources := []terraformutils.Resource{}
-	opt := &githubAPI.BranchListOptions{
-		ListOptions: githubAPI.ListOptions{PerPage: 100},
-	}
-	for {
-		branches, resp, err := client.Repositories.ListBranches(ctx, g.GetArgs()["owner"].(string), repo.GetName(), opt)
-		if err != nil {
-			return nil, fmt.Errorf("list github repository branches for %s: %w", repo.GetName(), err)
-		}
-		for _, branch := range branches {
-			if branch.GetProtected() {
-				resources = append(resources, terraformutils.NewSimpleResource(
-					repo.GetName()+":"+branch.GetName(),
-					repo.GetName()+"_"+branch.GetName(),
-					"github_branch_protection",
-					"github",
-					[]string{},
-				))
-			}
 		}
 		if resp.NextPage == 0 {
 			break
@@ -206,8 +198,8 @@ func (g *RepositoriesGenerator) PostConvertHook() error {
 			if branch.InstanceInfo.Type != "github_branch_protection" {
 				continue
 			}
-			if branch.InstanceState.Attributes["repository"] == repo.InstanceState.Attributes["name"] {
-				g.Resources[i].Item["repository"] = "${github_repository." + repo.ResourceName + ".name}"
+			if id := repo.InstanceState.Attributes["node_id"]; id != "" && branch.InstanceState.Attributes["repository_id"] == id {
+				g.Resources[i].Item["repository_id"] = "${github_repository." + repo.ResourceName + ".node_id}"
 			}
 		}
 		for i, collaborator := range g.Resources {
