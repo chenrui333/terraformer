@@ -15,6 +15,7 @@ GROUP = ('<entry name="Servers"><static><member>Web_01</member><member>Web-01</m
 ADDRESSES = {'Web-01': '<ip-netmask>192.0.2.1/32</ip-netmask>', 'Web_01': '<fqdn>web.example.test</fqdn>'}
 SERVICE_PATH = ROOT + '/service/entry'
 SERVICE_GROUP_PATH = ROOT + '/service-group/entry'
+APPLICATION_GROUP_PATH = ROOT + '/application-group/entry'
 TAG_PATH = ROOT + '/tag/entry'
 ZONE_PATH = ROOT + '/zone/entry'
 ZONES = {
@@ -53,6 +54,11 @@ OBJECTS = {
                      '<description>Web traffic</description>' + TAGS),
         'RemoteDNS': '<protocol><udp><port>53</port></udp></protocol>',
     },
+    APPLICATION_GROUP_PATH: {
+        'Browser': ('<members><member>web-browsing</member><member>NestedApps</member><member>ssl</member>'
+                    '</members><disable-override>yes</disable-override>'),
+        'NestedApps': '<members><member>dns</member></members>',
+    },
     SERVICE_GROUP_PATH: {
         'Applications': ('<members><member>RemoteDNS</member><member>Nested</member><member>AppHTTPS</member>'
                          '<member>service-https</member></members><disable-override>no</disable-override>' + TAGS),
@@ -67,6 +73,9 @@ SKIPS = {
     SERVICE_PATH: ('<entry name="Mixed"><protocol><tcp><port>80</port></tcp><udp><port>53</port></udp></protocol></entry>'
                    '<entry name="service-https"><protocol><tcp><port>443</port></tcp></protocol></entry>'),
     SERVICE_GROUP_PATH: '<entry name="Empty"><members/></entry>',
+    APPLICATION_GROUP_PATH: ('<entry name="Empty"><members/></entry>'
+                             '<entry name="Invalid"><members><member>ssl</member></members><disable-override>bad</disable-override></entry>'
+                             '<entry name="Unselected"><members><member>dns</member></members></entry>'),
     TAG_PATH: '<entry name="Reserved"><color>color18</color></entry>',
 }
 READS = {f"{path}[@name='{name}']": f'<entry name="{name}">{value}</entry>'
@@ -141,6 +150,10 @@ def identity(kind, attrs):
     if kind == 'panos_service_group' and (attrs['members'] != ['RemoteDNS', 'Nested', 'AppHTTPS', 'service-https']
                                          or attrs['tags'] != ['blue', 'amber'] or attrs['disable_override'] != 'no'):
         raise RuntimeError('incorrect service group configuration')
+    if kind == 'panos_application_group':
+        expected = {'Browser': (['web-browsing', 'NestedApps', 'ssl'], 'yes'), 'NestedApps': (['dns'], None)}
+        if (attrs['members'], attrs['disable_override']) != expected[attrs['name']]:
+            raise RuntimeError('incorrect application group members or override')
     if kind == 'panos_administrative_tag':
         expected = {'blue': ('color3', 'Web tier'), 'amber': ('color42', None)}
         if (attrs['color'], attrs['comments']) != expected[attrs['name']]:
@@ -185,11 +198,13 @@ def case(provider):
     return {
         'hosts': [HOST], 'env': {'PANOS_HOSTNAME': HOST, 'PANOS_API_KEY': KEY}, 'sensitive': [KEY, GUARD_TEXT, 'Suffix'],
         # Make the order check the first discovery denied by the failure pass.
-        'args': [provider, '--panos-v2', '--resources=security_policy_rules,addresses,address_groups,services,service_groups,tags,zones',
+        'args': [provider, '--panos-v2', '--resources=security_policy_rules,addresses,address_groups,application_groups,'
+                 'services,service_groups,tags,zones',
                  '--filter=panos_security_policy_rules=' + rule_id,
                  '--vsys=vsys2', '--filter=Type=zone;Name=name;Value=DMZ:Transit:Unassigned',
                  '--filter=Type=address;Name=name;Value=Web-01:Web_01',
                  '--filter=Type=address_group;Name=name;Value=Servers:Dynamic',
+                 '--filter=Type=application_group;Name=name;Value=Browser:NestedApps:Empty:Invalid',
                  '--filter=Type=service;Name=name;Value=AppHTTPS:RemoteDNS:Mixed:service-https',
                  '--filter=Type=service_group;Name=name;Value=Applications:Empty',
                  '--filter=panos_administrative_tag=' + tag_ids],
@@ -198,6 +213,7 @@ def case(provider):
                       *(f"{RULE_PATH}[@name='{name}']" for name in RULE_NAMES)],
         'reads': [f"{PATH}[@name='{name}']" for name in ADDRESSES] + [GROUP_PATH + "[@name='Servers']", *READS, RULE_PATH],
         'expected': {'panos_address': ['vsys2/Web-01', 'vsys2/Web_01'], 'panos_address_group': ['vsys2/Servers'],
+                     'panos_application_group': ['vsys2/Browser', 'vsys2/NestedApps'],
                      'panos_service': ['vsys2/AppHTTPS', 'vsys2/RemoteDNS'], 'panos_service_group': ['vsys2/Applications'],
                      'panos_administrative_tag': ['vsys2/amber', 'vsys2/blue'],
                      'panos_zone': ['vsys2/DMZ', 'vsys2/Transit', 'vsys2/Unassigned'],

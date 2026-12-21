@@ -50,7 +50,12 @@ func validNames(names []string) bool {
 }
 
 func (o *objectFields) importable(service, name string) bool {
-	// The pinned schemas only allow "no" when disable_override is set.
+	// Unlike service and address groups, the application group schema
+	// accepts both override settings and has no configurable tags.
+	if service == "application_groups" {
+		return (o.DisableOverride == nil || *o.DisableOverride == "no" || *o.DisableOverride == "yes") &&
+			len(o.Tags) == 0 && len(o.Members) > 0 && validNames(o.Members)
+	}
 	if o.DisableOverride != nil && *o.DisableOverride != "no" || !validNames(o.Tags) {
 		return false
 	}
