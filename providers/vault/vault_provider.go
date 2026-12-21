@@ -72,6 +72,11 @@ func (p *Provider) GetName() string {
 // ValidateImport runs after wildcard expansion and exclusions. Reserve selected
 // engines before filtering so a filtered-out backend cannot reappear via mount.
 func (p *Provider) ValidateImport(resources []string) error {
+	// The provider appends this override to the configured namespace even
+	// during ordinary reads. Discovery uses VAULT_NAMESPACE alone.
+	if os.Getenv("TERRAFORM_VAULT_NAMESPACE_IMPORT") != "" {
+		return errors.New("vault: unset TERRAFORM_VAULT_NAMESPACE_IMPORT; use VAULT_NAMESPACE for both discovery and refresh")
+	}
 	services := p.GetSupportedService()
 	p.ownedEngines = make(map[string]bool)
 	for _, name := range resources {

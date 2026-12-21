@@ -150,6 +150,40 @@ func TestVaultMalformedRoleListingFails(t *testing.T) {
 	}
 }
 
+func TestVaultUnsafeDiscoveryPaths(t *testing.T) {
+	for _, tc := range []struct {
+		service, index, result string
+	}{
+		{"policy", "/v1/sys/policies/acl", `{"keys":["../../../auth/token/lookup-self"]}`},
+		{"pki_secret_backend_role", "/v1/sys/mounts", `{"a/../auth/token/":{"type":"pki"}}`},
+		{"approle_auth_backend_role", "/v1/sys/auth", `{"../secret/data/":{"type":"approle"}}`},
+		{"mount", "/v1/sys/mounts", `{"team//secrets/":{"type":"kv"}}`},
+		{"mount", "/v1/sys/mounts", `{"team/%2e%2e/":{"type":"kv"}}`},
+	} {
+		t.Run(tc.service, func(t *testing.T) {
+			p := vaultFixture(t, map[string]string{tc.index: `{"data":` + tc.result + `}`})
+			if err := p.InitService(tc.service, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.Service.InitResources(); err == nil {
+				t.Fatal("accepted a path that can escape the listed collection")
+			}
+		})
+	}
+}
+
+func TestVaultNoProtectedChildRequests(t *testing.T) {
+	p := vaultFixture(t, map[string]string{
+		"/v1/sys/mounts": `{"data":{"sys/":{"type":"aws"},"auth/token/":{"type":"aws"},"team/":{"type":"aws"}}}`,
+		"/v1/sys/auth":   `{"data":{"token/":{"type":"approle"},"extra/":{"type":"token"}}}`,
+	})
+	for _, service := range []string{"token_auth_backend_role", "approle_auth_backend_role", "aws_secret_backend_role"} {
+		if rows := discover(t, p, service, "aws_secret_backend_role=team/roles/app/credentials"); len(rows) != 0 {
+			t.Fatalf("unexpected protected children for %s", service)
+		}
+	}
+}
+
 func TestVaultRoleAddresses(t *testing.T) {
 	p := vaultFixture(t, map[string]string{
 		"/v1/sys/mounts":  `{"data":{"ops/":{"type":"pki"},"ops_a/":{"type":"pki"},"ops/a/":{"type":"pki"},"opsa/":{"type":"pki"}}}`,
@@ -173,7 +207,7 @@ func TestVaultRoleAddresses(t *testing.T) {
 
 func TestVaultUnsupportedAndReservedInventory(t *testing.T) {
 	p := vaultFixture(t, map[string]string{
-		"/v1/sys/policies/acl": `{"data":{"keys":["default","root","control-group","response-wrapping","default-ceiling","team"]}}`,
+		"/v1/sys/policies/acl": `{"data":{"keys":["default","root"," ROOT ","Default","control-group","response-wrapping","default-ceiling","team"]}}`,
 		"/v1/sys/auth":         `{"data":{"team/okta/":{"type":"okta"},"team/alicloud/":{"type":"alicloud"}}}`,
 	})
 	for _, name := range []string{"generic_secret", "cert_auth_backend_role", "okta_auth_backend_user"} {
