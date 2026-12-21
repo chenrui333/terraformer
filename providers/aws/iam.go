@@ -278,7 +278,7 @@ func (g *IamGenerator) getRolePolicies(svc *iamSDKReader, roleName string) error
 	return nil
 }
 
-func newIAMPolicyAttachment(kind, principal string, policy types.AttachedPolicy) terraformutils.Resource {
+func newIAMPolicyAttachment(resourceType, kind, principal string, policy types.AttachedPolicy) terraformutils.Resource {
 	arn := *policy.PolicyArn
 	id := principal + "/" + arn
 	name := principal + "_" + *policy.PolicyName
@@ -286,7 +286,7 @@ func newIAMPolicyAttachment(kind, principal string, policy types.AttachedPolicy)
 	if kind == "group" && !strings.HasPrefix(arn, "arn:aws:iam::aws:policy/") {
 		name = iamAttachmentName(id)
 	}
-	return terraformutils.NewResource(id, name, "aws_iam_"+kind+"_policy_attachment", "aws",
+	return terraformutils.NewResource(id, name, resourceType, "aws",
 		map[string]string{kind: principal, "policy_arn": arn}, IamAllowEmptyValues, IamAdditionalFields)
 }
 
@@ -334,7 +334,7 @@ func (g *IamGenerator) getAttachedRolePolicies(svc *iamSDKReader, roleName strin
 			return err
 		}
 		for _, attachedPolicy := range page.AttachedPolicies {
-			g.Resources = append(g.Resources, newIAMPolicyAttachment("role", roleName, attachedPolicy))
+			g.Resources = append(g.Resources, newIAMPolicyAttachment("aws_iam_role_policy_attachment", "role", roleName, attachedPolicy))
 		}
 	}
 	return nil
@@ -461,7 +461,7 @@ func (g *IamGenerator) getUserPolicyAttachment(svc *iamSDKReader, userName *stri
 			return err
 		}
 		for _, attachedPolicy := range page.AttachedPolicies {
-			g.Resources = append(g.Resources, newIAMPolicyAttachment("user", *userName, attachedPolicy))
+			g.Resources = append(g.Resources, newIAMPolicyAttachment("aws_iam_user_policy_attachment", "user", *userName, attachedPolicy))
 		}
 	}
 	return nil
@@ -570,7 +570,7 @@ func (g *IamGenerator) getAttachedGroupPolicies(svc *iamSDKReader, group types.G
 			return err
 		}
 		for _, attachedPolicy := range groupAttachedPoliciesNextPage.AttachedPolicies {
-			g.Resources = append(g.Resources, newIAMPolicyAttachment("group", *group.GroupName, attachedPolicy))
+			g.Resources = append(g.Resources, newIAMPolicyAttachment("aws_iam_group_policy_attachment", "group", *group.GroupName, attachedPolicy))
 		}
 	}
 	return nil
