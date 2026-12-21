@@ -69,6 +69,34 @@ func TestEksWorkloadDiscovery(t *testing.T) {
 	}
 }
 
+func TestEksClusterAndEntryFilters(t *testing.T) {
+	const role = "arn:aws:iam::123456789012:role/team/reader"
+	g := EksGenerator{AWSService: discoveryService(func(req *http.Request) (*http.Response, error) {
+		switch req.URL.RequestURI() {
+		case "/clusters":
+			return discoveryXML(200, `{"clusters":["unrelated","parent"],"nextToken":"clusters"}`)
+		case "/clusters?nextToken=clusters":
+			return discoveryXML(200, `{"clusters":["child"]}`)
+		case "/clusters/child/access-entries":
+			return discoveryXML(200, `{"accessEntries":["arn:aws:iam::123456789012:role/ignored"],"nextToken":"entries"}`)
+		case "/clusters/child/access-entries?nextToken=entries":
+			return discoveryXML(200, `{"accessEntries":["`+role+`"]}`)
+		}
+		t.Fatalf("access entry filter leaked to another cluster or policy: %s", req.URL)
+		return nil, nil
+	})}
+	if err := g.ParseFilters([]string{"aws_vpc=vpc-abc", "eks_cluster=parent", "aws_eks_access_entry='child:" + role + "'"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	g.InitialCleanup()
+	if len(g.Resources) != 2 || g.Resources[0].InstanceState.ID != "parent" || g.Resources[1].InstanceState.ID != "child:"+role {
+		t.Fatalf("wrong parent or entry: %v", g.Resources)
+	}
+}
+
 func TestEksWorkloadPaginationErrors(t *testing.T) {
 	for _, tc := range []struct{ resource, operation string }{
 		{"eks_cluster", "ListClusters"},
