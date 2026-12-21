@@ -391,6 +391,8 @@ jobs:
                     return subprocess.check_output([str(binary.resolve()), *args], encoding="utf-8", timeout=30).strip()
                 if run("version") != expected:
                     raise SystemExit(f"wrong version: {name}")
+                if run("version", "--commit") != os.environ["GITHUB_SHA"]:
+                    raise SystemExit(f"wrong source commit: {name}")
                 help_text = run("import", "--help")
                 command = name[len("terraformer-"):-len(suffix)]
                 if family == "provider":
