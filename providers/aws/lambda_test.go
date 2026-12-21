@@ -149,42 +149,20 @@ func TestLambdaEventSourceMappingAttributes(t *testing.T) {
 }
 
 func TestLambdaQualifierFromFunctionARN(t *testing.T) {
-	tests := []struct {
-		name         string
-		functionARN  string
-		functionName string
-		want         string
+	const arn = "arn:aws:lambda:us-east-1:123456789012:function:my-function"
+	parent := lambdaFunctionReference{name: "my-function", arn: arn}
+	for _, tc := range []struct {
+		input, want string
+		ok          bool
 	}{
-		{
-			name:         "unqualified arn",
-			functionARN:  "arn:aws:lambda:us-east-1:123456789012:function:my-function",
-			functionName: "my-function",
-		},
-		{
-			name:         "alias qualifier",
-			functionARN:  "arn:aws:lambda:us-east-1:123456789012:function:my-function:prod",
-			functionName: "my-function",
-			want:         "prod",
-		},
-		{
-			name:         "version qualifier",
-			functionARN:  "arn:aws:lambda:us-east-1:123456789012:function:my-function:42",
-			functionName: "my-function",
-			want:         "42",
-		},
-		{
-			name:         "malformed arn",
-			functionARN:  "my-function:prod",
-			functionName: "my-function",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := lambdaQualifierFromFunctionARN(tt.functionARN, tt.functionName); got != tt.want {
-				t.Fatalf("lambdaQualifierFromFunctionARN() = %q, want %q", got, tt.want)
-			}
-		})
+		{arn, "", true}, {arn + ":prod", "prod", true}, {arn + ":42", "42", true},
+		{arn + "-other:prod", "", false}, {arn + ":", "", false},
+		{strings.Replace(arn, "us-east-1", "us-west-2", 1), "", false},
+		{"my-function:prod", "", false},
+	} {
+		if got, ok := parent.qualifier(tc.input); ok != tc.ok || (ok && got != tc.want) {
+			t.Errorf("qualifier(%q) = %q, %t; want %q, %t", tc.input, got, ok, tc.want, tc.ok)
+		}
 	}
 }
 
@@ -467,6 +445,149 @@ func TestLambdaDiscoveryRejectsIncompletePages(t *testing.T) {
 				t.Fatal("published first page after child discovery failed")
 			}
 		})
+	}
+}
+
+func TestLambdaPermissionIdentityAndOwnership(t *testing.T) {
+	const base = "arn:aws:lambda:us-west-2:123456789012:function:"
+	const functions = "/2015-03-31/functions"
+	reader := lambdaTestReader(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == functions {
+			fmt.Fprintf(w, `{"Functions":[{"FunctionName":"one","FunctionArn":"%sone"},{"FunctionName":"two","FunctionArn":"%stwo"}]}`, base, base)
+			return
+		}
+		for _, target := range []string{"one:prod", "one:dev", "two:prod", "two:dev"} {
+			name, qualifier, _ := strings.Cut(target, ":")
+			if r.URL.Path != functions+"/"+base+name+"/policy" || r.URL.Query().Get("Qualifier") != qualifier {
+				continue
+			}
+			statement := `{"Sid":"grant","Principal":{"Service":"s3.amazonaws.com"},"Effect":"Allow","Action":"lambda:InvokeFunction","Resource":"` + base + target + `"}`
+			policy := `{"Statement":[` + statement + `,` + strings.Replace(statement, `"grant"`, `"other"`, 1) + `]}`
+			fmt.Fprintf(w, `{"Policy":%q}`, policy)
+			return
+		}
+		t.Errorf("unexpected policy read: %s", r.URL)
+		w.WriteHeader(http.StatusBadRequest)
+	})
+	g := &LambdaGenerator{}
+	if err := g.ParseFilters([]string{"lambda_permission=grant", "Type=aws_lambda_permission;Name=qualifier;Value=prod:dev"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.discoverLambda(reader); err != nil {
+		t.Fatal(err)
+	}
+	g.InitialCleanup()
+	g.PostRefreshCleanup()
+	want := map[string]bool{"one:prod/grant": true, "one:dev/grant": true, "two:prod/grant": true, "two:dev/grant": true}
+	addresses := map[string]bool{}
+	for _, r := range g.Resources {
+		state := r.InstanceState
+		id := strings.TrimPrefix(state.Attributes["function_name"], base) + ":" + state.Attributes["qualifier"] + "/" + state.ID
+		if !want[id] || state.Meta["import_id"] != id || addresses[r.InstanceInfo.Id] {
+			t.Fatalf("wrong or duplicate grant: %s at %s", id, r.InstanceInfo.Id)
+		}
+		delete(want, id)
+		addresses[r.InstanceInfo.Id] = true
+	}
+	if len(want) > 0 {
+		t.Fatalf("lost function-scoped grants: %v", want)
+	}
+}
+
+func TestLambdaPermissionURLGrantOwnership(t *testing.T) {
+	const arn = "arn:aws:lambda:us-west-2:123456789012:function:consumer"
+	for _, tc := range []struct{ sid, action, operator, key, value string }{
+		{"FunctionURLAllowPublicAccess", "lambda:InvokeFunctionUrl", "StringEquals", "lambda:FunctionUrlAuthType", "NONE"},
+		{"FunctionURLAllowInvokeAction", "lambda:InvokeFunction", "Bool", "lambda:InvokedViaFunctionUrl", "true"},
+	} {
+		s := map[string]any{"Sid": tc.sid, "Principal": "*", "Effect": "Allow", "Action": tc.action, "Resource": arn}
+		if !lambdaPermissionSupported(s, arn) {
+			t.Errorf("standalone %s grant was dropped based on statement ID alone", tc.sid)
+		}
+		s["Condition"] = map[string]any{tc.operator: map[string]any{tc.key: tc.value}}
+		if lambdaPermissionSupported(s, arn) {
+			t.Errorf("URL-owned grant %s would be imported twice", tc.sid)
+		}
+		s["Sid"] = "custom"
+		if !lambdaPermissionSupported(s, arn) {
+			t.Errorf("custom %s grant with URL condition was dropped", tc.action)
+		}
+	}
+}
+
+func TestLambdaPermissionSkipsLossyGrants(t *testing.T) {
+	const arn = "arn:aws:lambda:us-west-2:123456789012:function:consumer"
+	for _, tc := range []struct {
+		name string
+		edit func(map[string]any)
+	}{
+		{"deny", func(s map[string]any) { s["Effect"] = "Deny" }},
+		{"other function", func(s map[string]any) { s["Resource"] = arn + ":prod" }},
+		{"multiple principals", func(s map[string]any) { s["Principal"] = map[string]any{"AWS": []string{"a", "b"}} }},
+		{"credential", func(s map[string]any) {
+			s["Condition"] = map[string]any{"StringEquals": map[string]any{"lambda:EventSourceToken": "not-exportable"}}
+		}},
+		{"unsupported operator", func(s map[string]any) {
+			s["Condition"] = map[string]any{"StringNotEquals": map[string]any{"AWS:SourceAccount": "123456789012"}}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			statement := map[string]any{"Sid": "grant", "Principal": "*", "Effect": "Allow", "Action": "lambda:InvokeFunction", "Resource": arn}
+			tc.edit(statement)
+			if lambdaPermissionSupported(statement, arn) {
+				t.Fatal("grant would be misrepresented as a standalone permission")
+			}
+		})
+	}
+}
+
+func TestLambdaMappingOmitsOnlyInvalidStreamDefaults(t *testing.T) {
+	for _, tc := range []struct{ age, factor string }{{"0", "0"}, {"-1", "1"}, {"120", "4"}} {
+		g := &LambdaGenerator{}
+		r := terraformutils.NewResource("uuid", "uuid", "aws_lambda_event_source_mapping", "aws", map[string]string{
+			"maximum_record_age_in_seconds": tc.age, "parallelization_factor": tc.factor,
+		}, nil, nil)
+		r.Item = map[string]any{"maximum_record_age_in_seconds": tc.age, "parallelization_factor": tc.factor,
+			"maximum_retry_attempts": "0", "enabled": "false", "tags_all": map[string]any{"owner": "team"}}
+		g.Resources = []terraformutils.Resource{r}
+		if err := g.PostConvertHook(); err != nil {
+			t.Fatal(err)
+		}
+		if r.Item["enabled"] != "false" || r.Item["maximum_retry_attempts"] != "0" || r.Item["tags_all"] != nil {
+			t.Fatalf("lost delivery options or configured computed tags: %v", r.Item)
+		}
+		for key, value := range r.InstanceState.Attributes {
+			if (value == "0" && r.Item[key] != nil) || (value != "0" && r.Item[key] != value) {
+				t.Fatalf("wrong projection for %s=%s: %v", key, value, r.Item)
+			}
+		}
+	}
+}
+
+func TestLambdaMappingDiscoveryScopeAndState(t *testing.T) {
+	const source = "arn:aws:sqs:us-west-2:123456789012:queue"
+	const target = "arn:aws:lambda:us-west-2:123456789012:function:worker:prod"
+	reader := lambdaTestReader(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/2015-03-31/event-source-mappings" || r.URL.Query().Get("FunctionName") != target ||
+			r.URL.Query().Get("EventSourceArn") != source {
+			t.Errorf("unexpected mapping scan: %s", r.URL)
+		}
+		fmt.Fprint(w, `{"EventSourceMappings":[`)
+		for _, status := range []string{"Deleting", "Updating", "Enabling", "Disabling", "Enabled", "Disabled"} {
+			fmt.Fprintf(w, `{"UUID":%q,"State":%q,"FunctionArn":%q,"EventSourceArn":%q},`, status, status, target, source)
+		}
+		fmt.Fprintf(w, `{"UUID":"no-source","State":"Enabled","FunctionArn":%q}]}`, target)
+	})
+	g := &LambdaGenerator{}
+	if err := g.ParseFilters([]string{"Type=lambda_event_source_mapping;Name=function_name;Value='" + target + "'",
+		"Type=lambda_event_source_mapping;Name=event_source_arn;Value='" + source + "'"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.discoverLambda(reader); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Resources) != 2 || g.Resources[0].InstanceState.ID != "Enabled" || g.Resources[1].InstanceState.ID != "Disabled" {
+		t.Fatalf("wrong stable mapping inventory: %+v", g.Resources)
 	}
 }
 

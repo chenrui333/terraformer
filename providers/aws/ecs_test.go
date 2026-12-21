@@ -239,7 +239,7 @@ func TestEcsServiceAndTaskSetFiltersScopeReadsIndependently(t *testing.T) {
 					}
 				case "DescribeTaskSets":
 					if input["cluster"] == green && input["service"] == "worker" {
-						return `{"taskSets":[{"id":"live","status":"PRIMARY","stabilityStatus":"STEADY_STATE"}]}`
+						return `{"taskSets":[{"id":"live","status":"PRIMARY","stabilityStatus":"STEADY_STATE","taskDefinition":"` + ecsTestARN + `task-definition/worker:2"}]}`
 					}
 				}
 				return ""
@@ -274,7 +274,11 @@ func TestEcsTaskSetsRequireStableExternalService(t *testing.T) {
 			}
 		case "DescribeTaskSets":
 			if input["service"] == "external" {
-				return `{"taskSets":[{"id":"old","status":"DRAINING","stabilityStatus":"STEADY_STATE"},{"id":"live","status":"PRIMARY","stabilityStatus":"STEADY_STATE"}]}`
+				return `{"taskSets":[
+					{"id":"old","status":"DRAINING","stabilityStatus":"STEADY_STATE","taskDefinition":"worker:1"},
+					{"id":"next","status":"ACTIVE","stabilityStatus":"STABILIZING","taskDefinition":"worker:3"},
+					{"id":"missing","status":"PRIMARY","stabilityStatus":"STEADY_STATE"},
+					{"id":"live","status":"PRIMARY","stabilityStatus":"STEADY_STATE","taskDefinition":"worker:2"}]}`
 			}
 		}
 		return ""
@@ -303,6 +307,66 @@ func TestEcsTaskDefinitionDiscoveryUsesLatestRealFamily(t *testing.T) {
 	attrs := g.Resources[0].InstanceState.Attributes
 	if attrs["family"] != "worker" || attrs["arn"] != ecsTestARN+"task-definition/worker:12" || attrs["container_definitions"] != "" {
 		t.Fatalf("invalid task definition seed: %v", attrs)
+	}
+}
+
+func TestEcsTaskSetScopeFailureKeepsInventory(t *testing.T) {
+	for _, tc := range []struct{ response, want string }{
+		{`{"failures":[{"reason":"ACCESS_DENIED"}]}`, "ACCESS_DENIED"},
+		{`{"taskSets":[{"serviceArn":"different"}]}`, "outside team/web"},
+		{`{"taskSets":[{"clusterArn":"different"}]}`, "outside team/web"},
+	} {
+		g := ecsDiscovery(t, func(op string, _ map[string]any) string {
+			switch op {
+			case "ListClusters":
+				return `{"clusterArns":["` + ecsTestARN + `cluster/team"]}`
+			case "ListServices":
+				return `{"serviceArns":["` + ecsTestARN + `service/team/web"]}`
+			case "DescribeServices":
+				return `{"services":[{"status":"ACTIVE","deploymentController":{"type":"EXTERNAL"}}]}`
+			case "DescribeTaskSets":
+				return tc.response
+			}
+			return ""
+		}, "Type=ecs_service;Name=name;Value=web", "Type=ecs_task_set;Name=service;Value=web")
+		g.Resources = []terraformutils.Resource{terraformutils.NewSimpleResource("old", "old", "aws_ecs_service", "aws", nil)}
+		if err := g.InitResources(); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("discovery error = %v; want %s", err, tc.want)
+		}
+		if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != "old" {
+			t.Fatal("partial discovery replaced the existing inventory")
+		}
+	}
+}
+
+func TestEcsDeploymentReferencesOnlyRetainedParentsAndExactRevisions(t *testing.T) {
+	const revision = ecsTestARN + "task-definition/web:12"
+	const previous = ecsTestARN + "task-definition/web:11"
+	service := terraformutils.NewResource("svc", "team_a/web", "aws_ecs_service", "aws",
+		map[string]string{"name": "web", "cluster": "team_a"}, nil, nil)
+	service.Item = map[string]any{"name": "web"}
+	definition := terraformutils.NewResource("web", "task-definition/web", "aws_ecs_task_definition", "aws",
+		map[string]string{"arn": revision}, nil, nil)
+	task := func(cluster, arn string) terraformutils.Resource {
+		r := terraformutils.NewResource("task", cluster, "aws_ecs_task_set", "aws",
+			map[string]string{"service": "web", "cluster": cluster, "task_definition": arn}, nil, nil)
+		r.Item = map[string]any{"service": "web", "task_definition": arn, "launch_type": "EC2",
+			"capacity_provider_strategy": []any{map[string]any{"capacity_provider": "workers", "weight": 1}}}
+		return r
+	}
+	g := &EcsGenerator{}
+	g.Resources = []terraformutils.Resource{task("team_a", revision), task("other", previous), service, definition}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	linked, unlinked := g.Resources[0], g.Resources[1]
+	if linked.Item["service"] != "${aws_ecs_service."+service.ResourceName+".name}" ||
+		linked.Item["task_definition"] != "${aws_ecs_task_definition."+definition.ResourceName+".arn}" ||
+		linked.InstanceState.Attributes["task_definition"] != revision || linked.Item["launch_type"] != nil {
+		t.Fatalf("incorrect deployment references or conflicting launch type: %+v", linked)
+	}
+	if unlinked.Item["service"] != "web" || unlinked.Item["task_definition"] != previous {
+		t.Fatalf("redirected task set to another deployment: %v", unlinked.Item)
 	}
 }
 

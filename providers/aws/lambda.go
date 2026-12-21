@@ -4,7 +4,6 @@ package aws
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -31,17 +30,8 @@ type LambdaGenerator struct {
 
 type lambdaFunctionReference struct {
 	name  string
+	arn   string
 	image bool
-}
-
-type Statement struct {
-	Sid string `json:"Sid"`
-}
-
-type Policy struct {
-	Version   string       `json:"Version"`
-	ID        string       `json:"Id"`
-	Statement []*Statement `json:"Statement"`
 }
 
 func (g *LambdaGenerator) InitResources() error {
@@ -131,12 +121,31 @@ func (g *LambdaGenerator) PostConvertHook() error {
 			},
 		}
 	}
-	for _, r := range g.Resources {
-		if r.InstanceInfo.Type != "aws_lambda_function_event_invoke_config" {
+	for i := range g.Resources {
+		r := &g.Resources[i]
+		switch r.InstanceInfo.Type {
+		case "aws_lambda_function_event_invoke_config":
+			if r.InstanceState.Attributes["maximum_event_age_in_seconds"] == "0" {
+				delete(r.Item, "maximum_event_age_in_seconds")
+			}
+		case "aws_lambda_permission":
+			// Read derives the conflicting prefix even for an explicit statement ID.
+			delete(r.Item, "statement_id_prefix")
+		case "aws_lambda_event_source_mapping":
+			// SDK Read flattens absent stream options to zero, but the
+			// schema rejects zero for these two optional/computed fields.
+			for _, key := range []string{"maximum_record_age_in_seconds", "parallelization_factor"} {
+				if r.InstanceState.Attributes[key] == "0" {
+					delete(r.Item, key)
+				}
+			}
+			delete(r.Item, "tags_all")
+		case "aws_lambda_function_url", "aws_lambda_provisioned_concurrency_config":
+		default:
 			continue
 		}
-		if r.InstanceState.Attributes["maximum_event_age_in_seconds"] == "0" {
-			delete(r.Item, "maximum_event_age_in_seconds")
+		if err := normalizeAWSResourceTimeouts(r); err != nil {
+			return fmt.Errorf("normalize %s timeouts: %w", r.InstanceInfo.Type, err)
 		}
 	}
 	return nil
@@ -179,6 +188,7 @@ func (g *LambdaGenerator) addFunctions(svc *lambdaSDKReader) ([]lambdaFunctionRe
 	invocations := g.wantsLambda("lambda_function_event_invoke_config")
 	// Permission IDs identify statements, not their parent functions.
 	permissionParents := awsTypedFilterValues(g.Filter, "lambda_permission", "function_name")
+	permissionQualifiers := awsTypedFilterValues(g.Filter, "lambda_permission", "qualifier")
 	invocationParent := g.lambdaFunctionSelector("lambda_function_event_invoke_config")
 	p := lambda.NewListFunctionsPaginator(svc, &lambda.ListFunctionsInput{})
 	seen := awsPageTokens{}
@@ -196,15 +206,15 @@ func (g *LambdaGenerator) addFunctions(svc *lambdaSDKReader) ([]lambdaFunctionRe
 			if arn == "" || name == "" {
 				continue
 			}
-			functions = append(functions, lambdaFunctionReference{name: name, image: function.PackageType == lambdatypes.PackageTypeImage})
+			functions = append(functions, lambdaFunctionReference{name: name, arn: arn, image: function.PackageType == lambdatypes.PackageTypeImage})
 			if emit {
 				g.Resources = append(g.Resources, terraformutils.NewResource(
 					arn, name, "aws_lambda_function", "aws", map[string]string{"function_name": name},
 					lambdaAllowEmptyValues, nil,
 				))
 			}
-			if permissions && awsIDFilterAllows(permissionParents, arn) {
-				if err := g.addFunctionPermissions(svc, arn, name); err != nil {
+			if permissions && (awsIDFilterAllows(permissionParents, arn) || permissionParents[name]) {
+				if err := g.addFunctionPermissions(svc, arn, name, permissionParents[name], permissionQualifiers); err != nil {
 					return nil, err
 				}
 			}
@@ -216,30 +226,6 @@ func (g *LambdaGenerator) addFunctions(svc *lambdaSDKReader) ([]lambdaFunctionRe
 		}
 	}
 	return functions, nil
-}
-
-func (g *LambdaGenerator) addFunctionPermissions(svc *lambdaSDKReader, arn, name string) error {
-	output, err := svc.GetPolicy(context.TODO(), &lambda.GetPolicyInput{FunctionName: &arn})
-	if err != nil {
-		if lambdaResourceNotFound(err) {
-			return nil
-		}
-		return err
-	}
-	var policy Policy
-	if err := json.Unmarshal([]byte(aws.ToString(output.Policy)), &policy); err != nil {
-		return fmt.Errorf("decoding Lambda function policy for %s: %w", name, err)
-	}
-	for _, statement := range policy.Statement {
-		if statement == nil || statement.Sid == "" {
-			continue
-		}
-		g.Resources = append(g.Resources, terraformutils.NewResource(
-			statement.Sid, statement.Sid, "aws_lambda_permission", "aws",
-			map[string]string{"statement_id": statement.Sid, "function_name": arn}, lambdaAllowEmptyValues, nil,
-		))
-	}
-	return nil
 }
 
 func (g *LambdaGenerator) addEventInvokeConfigs(svc *lambdaSDKReader, name string) error {
@@ -339,7 +325,10 @@ func (g *LambdaGenerator) addFunctionURLs(svc *lambdaSDKReader, functions []lamb
 				return err
 			}
 			for _, functionURL := range page.FunctionUrlConfigs {
-				qualifier := lambdaQualifierFromFunctionARN(StringValue(functionURL.FunctionArn), function.name)
+				qualifier, ok := function.qualifier(StringValue(functionURL.FunctionArn))
+				if !ok {
+					continue
+				}
 				attributes := map[string]string{
 					"function_name": function.name,
 				}
@@ -562,8 +551,9 @@ func (g *LambdaGenerator) addProvisionedConcurrencyConfigs(svc *lambdaSDKReader,
 				return err
 			}
 			for _, config := range page.ProvisionedConcurrencyConfigs {
-				qualifier := lambdaQualifierFromFunctionARN(StringValue(config.FunctionArn), function.name)
-				if qualifier == "" {
+				qualifier, ok := function.qualifier(StringValue(config.FunctionArn))
+				if !ok || qualifier == "" || config.Status != lambdatypes.ProvisionedConcurrencyStatusEnumReady ||
+					aws.ToInt32(config.AllocatedProvisionedConcurrentExecutions) <= 0 {
 					continue
 				}
 				g.Resources = append(g.Resources, terraformutils.NewResource(
@@ -618,7 +608,18 @@ func (g *LambdaGenerator) addCodeSigningConfigs(svc *lambdaSDKReader) error {
 }
 
 func (g *LambdaGenerator) addEventSourceMappings(svc *lambdaSDKReader) error {
-	p := lambda.NewListEventSourceMappingsPaginator(svc, &lambda.ListEventSourceMappingsInput{})
+	input := &lambda.ListEventSourceMappingsInput{}
+	if names := awsTypedFilterValues(g.Filter, "lambda_event_source_mapping", "function_name"); len(names) == 1 {
+		for name := range names {
+			input.FunctionName = &name
+		}
+	}
+	if sources := awsTypedFilterValues(g.Filter, "lambda_event_source_mapping", "event_source_arn"); len(sources) == 1 {
+		for source := range sources {
+			input.EventSourceArn = &source
+		}
+	}
+	p := lambda.NewListEventSourceMappingsPaginator(svc, input)
 	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -632,7 +633,9 @@ func (g *LambdaGenerator) addEventSourceMappings(svc *lambdaSDKReader) error {
 			mappingUUID := StringValue(mapping.UUID)
 			eventSourceARN := StringValue(mapping.EventSourceArn)
 			functionARN := StringValue(mapping.FunctionArn)
-			if mappingUUID == "" || functionARN == "" {
+			state := StringValue(mapping.State)
+			if mappingUUID == "" || functionARN == "" || (state != "Enabled" && state != "Disabled") ||
+				(eventSourceARN == "") == (mapping.SelfManagedEventSource == nil) {
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(
@@ -689,22 +692,12 @@ func lambdaRuntimeManagementConfigStateQualifier(qualifier string) string {
 	return qualifier
 }
 
-func lambdaQualifierFromFunctionARN(functionARN, functionName string) string {
-	_, qualifiedName, found := strings.Cut(functionARN, ":function:")
-	if !found || qualifiedName == "" || qualifiedName == functionName {
-		return ""
+func (f lambdaFunctionReference) qualifier(arn string) (string, bool) {
+	if arn == f.arn {
+		return "", true
 	}
-
-	prefix := functionName + ":"
-	if strings.HasPrefix(qualifiedName, prefix) {
-		return strings.TrimPrefix(qualifiedName, prefix)
-	}
-
-	_, qualifier, found := strings.Cut(qualifiedName, ":")
-	if !found {
-		return ""
-	}
-	return qualifier
+	qualifier, ok := strings.CutPrefix(arn, f.arn+":")
+	return qualifier, ok && qualifier != "" && !strings.Contains(qualifier, ":")
 }
 
 func lambdaResourceName(parts ...string) string {

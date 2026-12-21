@@ -4,7 +4,6 @@ package aws
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -29,6 +28,7 @@ type ecsClusterReference struct {
 
 type ecsServiceReference struct {
 	name        string
+	arn         string
 	clusterARN  string
 	clusterName string
 }
@@ -45,6 +45,17 @@ func ecsCapacityProviderImportable(provider ecstypes.CapacityProvider) bool {
 }
 
 func (g *EcsGenerator) InitResources() error {
+	// A failed child read must not expose a partial replacement inventory.
+	discovery := &EcsGenerator{AWSService: g.AWSService}
+	discovery.Resources = nil
+	if err := discovery.loadECS(); err != nil {
+		return err
+	}
+	g.Resources = discovery.Resources
+	return nil
+}
+
+func (g *EcsGenerator) loadECS() error {
 	config, err := g.generateConfig()
 	if err != nil {
 		return err
@@ -211,12 +222,17 @@ func (g *EcsGenerator) addECSServices(svc *ecsSDKReader, clusters []ecsClusterRe
 					}
 					return fmt.Errorf("describe ECS service %s/%s: %w", cluster.name, name, err)
 				}
+				if (details.ClusterArn != nil && *details.ClusterArn != cluster.arn) ||
+					(details.ServiceArn != nil && *details.ServiceArn != id) ||
+					(details.ServiceName != nil && *details.ServiceName != name) {
+					return fmt.Errorf("ECS described a different service for %s/%s", cluster.name, name)
+				}
 				if StringValue(details.Status) != "ACTIVE" {
 					continue
 				}
 				// ECS and CodeDeploy own the task sets of their deployments.
 				if loadTasks && details.DeploymentController != nil && details.DeploymentController.Type == ecstypes.DeploymentControllerTypeExternal {
-					services = append(services, ecsServiceReference{name: name, clusterARN: cluster.arn, clusterName: cluster.name})
+					services = append(services, ecsServiceReference{name: name, arn: id, clusterARN: cluster.arn, clusterName: cluster.name})
 				}
 				if selected {
 					g.Resources = append(g.Resources, terraformutils.NewResource(
@@ -449,9 +465,14 @@ func (g *EcsGenerator) addTaskSets(svc *ecsSDKReader, services []ecsServiceRefer
 			return err
 		}
 		for _, taskSet := range output.TaskSets {
+			if (taskSet.ClusterArn != nil && *taskSet.ClusterArn != service.clusterARN) ||
+				(taskSet.ServiceArn != nil && *taskSet.ServiceArn != service.arn) {
+				return fmt.Errorf("ECS returned a task set outside %s/%s", service.clusterName, service.name)
+			}
 			taskSetID := StringValue(taskSet.Id)
 			status := StringValue(taskSet.Status)
-			if taskSetID == "" || (status != "PRIMARY" && status != "ACTIVE") || taskSet.StabilityStatus != ecstypes.StabilityStatusSteadyState {
+			if taskSetID == "" || StringValue(taskSet.TaskDefinition) == "" ||
+				(status != "PRIMARY" && status != "ACTIVE") || taskSet.StabilityStatus != ecstypes.StabilityStatusSteadyState {
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(
@@ -460,8 +481,11 @@ func (g *EcsGenerator) addTaskSets(svc *ecsSDKReader, services []ecsServiceRefer
 				"aws_ecs_task_set",
 				"aws",
 				map[string]string{
-					"cluster": service.clusterName,
-					"service": service.name,
+					"cluster":                   service.clusterName,
+					"service":                   service.name,
+					"task_definition":           *taskSet.TaskDefinition,
+					"wait_until_stable_timeout": "10m",
+					"wait_until_stable":         "false",
 				},
 				ecsAllowEmptyValues,
 				map[string]interface{}{},
@@ -472,11 +496,42 @@ func (g *EcsGenerator) addTaskSets(svc *ecsSDKReader, services []ecsServiceRefer
 }
 
 func (g *EcsGenerator) PostConvertHook() error {
+	// Resolve only retained parents, and only the exact task definition
+	// revision. A service may deliberately run an older revision of a family.
+	type serviceKey struct{ cluster, name string }
+	services := map[serviceKey]string{}
+	definitions := map[string]string{}
+	for _, r := range g.Resources {
+		attrs := r.InstanceState.Attributes
+		switch r.InstanceInfo.Type {
+		case "aws_ecs_service":
+			services[serviceKey{attrs["cluster"], attrs["name"]}] = r.ResourceName
+		case "aws_ecs_task_definition":
+			if arn := attrs["arn"]; arn != "" {
+				definitions[arn] = r.ResourceName
+			}
+		}
+	}
 	for i := range g.Resources {
 		r := &g.Resources[i]
 		delete(r.Item, "tags_all")
+		attrs := r.InstanceState.Attributes
 		switch r.InstanceInfo.Type {
+		case "aws_ecs_task_set":
+			if name := services[serviceKey{attrs["cluster"], attrs["service"]}]; name != "" {
+				r.Item["service"] = "${aws_ecs_service." + name + ".name}"
+			}
+			fallthrough
 		case "aws_ecs_service":
+			if name := definitions[attrs["task_definition"]]; name != "" {
+				r.Item["task_definition"] = "${aws_ecs_task_definition." + name + ".arn}"
+			}
+			if _, ok := r.Item["capacity_provider_strategy"]; ok {
+				delete(r.Item, "launch_type")
+			}
+			if r.InstanceInfo.Type == "aws_ecs_task_set" {
+				continue
+			}
 			if r.InstanceState.Attributes["propagate_tags"] == "NONE" {
 				delete(r.Item, "propagate_tags")
 			}
@@ -485,43 +540,10 @@ func (g *EcsGenerator) PostConvertHook() error {
 		default:
 			continue
 		}
-		if err := ecsNormalizeTimeouts(r); err != nil {
+		if err := normalizeAWSResourceTimeouts(r); err != nil {
 			return fmt.Errorf("normalize %s timeouts: %w", r.InstanceInfo.Type, err)
 		}
 	}
-	return nil
-}
-
-// Flatmap seeds single nested objects with all null children. ECS preserves
-// that synthetic timeouts {} on read, but the CLIs plan its removal. Importing
-// first would discard revision flags that the daemon read does not recover.
-func ecsNormalizeTimeouts(r *terraformutils.Resource) error {
-	state := r.InstanceState
-	if len(state.TypedAttributes) == 0 {
-		return nil
-	}
-	var attrs map[string]json.RawMessage
-	if err := json.Unmarshal(state.TypedAttributes, &attrs); err != nil {
-		return err
-	}
-	var timeouts map[string]json.RawMessage
-	if raw := attrs["timeouts"]; len(raw) == 0 || raw[0] != '{' {
-		return nil
-	} else if err := json.Unmarshal(raw, &timeouts); err != nil {
-		return err
-	}
-	for _, value := range timeouts {
-		if string(value) != "null" {
-			return nil
-		}
-	}
-	attrs["timeouts"] = json.RawMessage("null")
-	raw, err := json.Marshal(attrs)
-	if err != nil {
-		return err
-	}
-	state.SetTypedAttributes(raw)
-	delete(r.Item, "timeouts")
 	return nil
 }
 
