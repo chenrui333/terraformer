@@ -8,12 +8,54 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/zclconf/go-cty/cty"
 )
+
+func TestReplayStateBytesMatchExistingManifest(t *testing.T) {
+	typed := NewSimpleResource("one", "one", "aws_vpc", "aws", nil)
+	typed.InstanceState.TypedAttributes = json.RawMessage(`{"id":"one","tags":{"name":"<a>&b","other":null}}`)
+	flat := NewSimpleResource("two", "two", "aws_vpc", "aws", nil)
+	for _, rows := range [][]Resource{nil, {flat, typed}} {
+		var previous bytes.Buffer
+		encoder := json.NewEncoder(&previous)
+		encoder.SetIndent("", "  ")
+		if err := encoder.Encode(NewTfState(rows)); err != nil {
+			t.Fatal(err)
+		}
+		got, err := PrintTfState(rows)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, previous.Bytes()) {
+			t.Fatal("unchanged replay would invalidate the published state digest")
+		}
+	}
+}
+
+func BenchmarkPrintTfState(b *testing.B) {
+	for _, n := range []int{1000, 10000, 100000} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			resources := make([]Resource, n)
+			for i := range resources {
+				id := strconv.Itoa(i)
+				r := NewSimpleResource(id, "record_"+id, "cloudflare_dns_record", "cloudflare", nil)
+				r.InstanceState.TypedAttributes = json.RawMessage(`{"id":"` + id + `","name":"item` + id + `.example.org","type":"A","content":"192.0.2.1"}`)
+				resources[i] = r
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := PrintTfState(resources); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
 
 func TestPrintTfStateWritesV4ProviderSourceState(t *testing.T) {
 	stateBytes := testStateBytes(t)
