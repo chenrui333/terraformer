@@ -72,7 +72,8 @@ func (SecurityGenerator) createResources(securityGroups []types.SecurityGroup) [
 			strings.Trim(StringValue(sg.GroupName)+"_"+groupID, " "),
 			"aws_security_group",
 			"aws",
-			map[string]string{},
+			// This provider-only deletion preference is not returned by EC2.
+			map[string]string{"revoke_rules_on_delete": "false"},
 			SgAllowEmptyValues,
 			ruleAttributes))
 	}
@@ -286,6 +287,14 @@ func (g *SecurityGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
+	account, err := g.getAccountNumber(config)
+	if err != nil {
+		return err
+	}
+	accountID := StringValue(account)
+	if accountID == "" {
+		return fmt.Errorf("missing account ID for security group discovery")
+	}
 	svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
 	p := ec2.NewDescribeSecurityGroupsPaginator(svc, &ec2.DescribeSecurityGroupsInput{})
 	var resourcesToFilter []types.SecurityGroup
@@ -294,7 +303,14 @@ func (g *SecurityGenerator) InitResources() error {
 		if err != nil {
 			return err
 		}
-		resourcesToFilter = append(resourcesToFilter, page.SecurityGroups...)
+		// Filter before cycle detection: references to shared or default groups
+		// must not force a managed group to split its inline rules.
+		for _, group := range page.SecurityGroups {
+			if StringValue(group.GroupName) == "default" || StringValue(group.OwnerId) != accountID {
+				continue
+			}
+			resourcesToFilter = append(resourcesToFilter, group)
+		}
 	}
 	sort.Slice(resourcesToFilter, func(i, j int) bool {
 		return StringValue(resourcesToFilter[i].GroupId) < StringValue(resourcesToFilter[j].GroupId)
@@ -311,6 +327,10 @@ func (g *SecurityGenerator) PostConvertHook() error {
 				delete(resource.Item, "source_security_group_id")
 			}
 		} else if resource.InstanceInfo.Type == "aws_security_group" {
+			if err := normalizeAWSResourceTimeouts(&resource); err != nil {
+				return fmt.Errorf("normalize security group timeouts: %w", err)
+			}
+			delete(resource.Item, "tags_all")
 			if resource.Item["clearRules"] == true {
 				delete(resource.Item, "ingress")
 				delete(resource.Item, "egress")
@@ -319,34 +339,38 @@ func (g *SecurityGenerator) PostConvertHook() error {
 			}
 
 			if val, ok := resource.Item["ingress"]; ok {
-				g.sortRules(val.([]interface{}))
+				normalizeSecurityGroupRules(val.([]interface{}))
 			}
 			if val, ok := resource.Item["egress"]; ok {
-				g.sortRules(val.([]interface{}))
+				normalizeSecurityGroupRules(val.([]interface{}))
 			}
 		}
 	}
 	return nil
 }
 
-func (g *SecurityGenerator) sortRules(rules []interface{}) {
+func normalizeSecurityGroupRules(rules []interface{}) {
 	for _, rule := range rules {
 		ruleMap := rule.(map[string]interface{})
-		g.sortIfExist("cidr_blocks", ruleMap)
-		g.sortIfExist("ipv6_cidr_blocks", ruleMap)
-		g.sortIfExist("security_groups", ruleMap)
+		// Ingress and egress are attributes containing complete objects, not
+		// nested blocks. Restore empty fields omitted by flatmap conversion.
+		if _, ok := ruleMap["description"]; !ok {
+			ruleMap["description"] = ""
+		}
+		for _, field := range []string{"cidr_blocks", "ipv6_cidr_blocks", "prefix_list_ids", "security_groups"} {
+			if val, ok := ruleMap[field]; ok {
+				values := val.([]interface{})
+				sort.Slice(values, func(i, j int) bool {
+					return values[i].(string) < values[j].(string)
+				})
+			} else {
+				ruleMap[field] = []interface{}{}
+			}
+		}
 	}
 	sort.Slice(rules, func(i, j int) bool {
 		return fmt.Sprintf("%v", rules[i]) < fmt.Sprintf("%v", rules[j])
 	})
-}
-
-func (g *SecurityGenerator) sortIfExist(attribute string, ruleMap map[string]interface{}) {
-	if val, ok := ruleMap[attribute]; ok {
-		sort.Slice(val.([]interface{}), func(i, j int) bool {
-			return val.([]interface{})[i].(string) < val.([]interface{})[j].(string)
-		})
-	}
 }
 
 func permissionID(sgID, ruleType, groupID string, ip types.IpPermission) string {
