@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Worker configuration and routing, without ownership of deployed code."""
+from contextlib import contextmanager
+
 from cloudflare_case import ACCOUNT_ID, ZONE, ZONES, cloudflare_case, page
+from functional import serve
 
 
 def case(key):
@@ -58,9 +61,11 @@ def case(key):
                    "bindings": [{"type": "secret_text", "name": "API_KEY", "text": secret}]},
                   {"id": "unscheduled"}],
     }
+    remaining = {*lists, routes, empty}
     unexpected = set()
 
     def get(path, query):
+        remaining.discard(path)
         if path in lists:
             return page(query, 50, *lists[path])
         if path == routes:
@@ -78,8 +83,8 @@ def case(key):
         return None
 
     def identity(kind, attrs):
-        if unexpected:
-            raise RuntimeError("unexpected Workers API request")
+        if remaining:
+            raise RuntimeError(f"missing Workers discovery requests: {sorted(remaining)}")
         if kind == "cloudflare_worker":
             if (attrs["previews_base_config"]["env"] != {"API_KEY": {"type": "secret_text"}}
                     or attrs["previews_base_config"]["placement"] is not None
@@ -96,13 +101,22 @@ def case(key):
             raise RuntimeError("missing dispatch namespace name")
         return attrs["id"]
 
+    # Deny the Worker inventory after successful zone and route discovery.
+    # Otherwise a failure listing zones would mask a swallowed Worker 403.
     fixture = cloudflare_case(key, "workers", {
         "cloudflare_worker": [worker["id"]],
         "cloudflare_workers_route": [route["id"], bypass["id"]],
         "cloudflare_workers_custom_domain": [domain["id"]],
         "cloudflare_workers_cron_trigger": [worker["name"]],
         "cloudflare_workers_for_platforms_dispatch_namespace": [namespace["namespace_name"]],
-    }, [*lists, routes, empty], list(details), get, account=True)
+    }, [workers], list(details), get, account=True)
     fixture["sensitive"].extend([source, secret])
-    fixture["identity"] = identity
-    return fixture
+
+    @contextmanager
+    def checked_server(tools, denied):
+        with serve(fixture) as server:
+            yield server
+        if unexpected:
+            raise RuntimeError("unexpected Workers API request during import or planning")
+
+    return {**fixture, "identity": identity, "serve": checked_server}
