@@ -45,7 +45,7 @@ def api_case(key, resource, service, handle, *, expected, discovery, reads, extr
 
 
 def query_case(key, resource, service, respond, **options):
-    version = {"ec2": "2016-11-15", "iam": "2010-05-08", "rds": "2014-10-31"}[service]
+    version = {"ec2": "2016-11-15", "elasticache": "2015-02-02", "iam": "2010-05-08", "rds": "2014-10-31"}[service]
     namespace = f"http://{service}.amazonaws.com/doc/{version}/"
     if service == "iam":
         namespace = f"https://iam.amazonaws.com/doc/{version}/"

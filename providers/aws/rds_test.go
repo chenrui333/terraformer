@@ -10,7 +10,51 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
+	"github.com/chenrui333/terraformer/terraformutils"
 )
+
+func TestRDSGroupReferences(t *testing.T) {
+	group := func(kind, label string) terraformutils.Resource {
+		return terraformutils.NewResource("shared", label, kind, "aws", map[string]string{"name": "shared"}, nil, nil)
+	}
+	cluster := newRDSClusterResource("primary")
+	cluster.InstanceState.Attributes["cluster_identifier"] = "primary"
+	cluster.Item = map[string]interface{}{"db_cluster_parameter_group_name": "shared", "db_subnet_group_name": "shared"}
+	member := newRDSClusterInstanceResource("writer", "primary")
+	member.Item = map[string]interface{}{"cluster_identifier": "primary", "db_parameter_group_name": "shared", "db_subnet_group_name": "external"}
+	replica := terraformutils.NewSimpleResource("replica", "replica", "aws_db_instance", "aws", nil)
+	replica.Item = map[string]interface{}{"replicate_source_db": "source", "engine": "postgres", "parameter_group_name": "shared"}
+
+	g := &RDSGenerator{}
+	g.Resources = []terraformutils.Resource{
+		member, replica, cluster,
+		group("aws_db_parameter_group", "instance-params"),
+		group("aws_rds_cluster_parameter_group", "cluster-params"),
+		group("aws_db_subnet_group", "private"),
+	}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		resource terraformutils.Resource
+		field    string
+		want     string
+	}{
+		{member, "cluster_identifier", "${aws_rds_cluster." + cluster.ResourceName + ".cluster_identifier}"},
+		{member, "db_parameter_group_name", "${aws_db_parameter_group." + g.Resources[3].ResourceName + ".name}"},
+		{member, "db_subnet_group_name", "external"},
+		{replica, "parameter_group_name", "${aws_db_parameter_group." + g.Resources[3].ResourceName + ".name}"},
+		{cluster, "db_cluster_parameter_group_name", "${aws_rds_cluster_parameter_group." + g.Resources[4].ResourceName + ".name}"},
+		{cluster, "db_subnet_group_name", "${aws_db_subnet_group." + g.Resources[5].ResourceName + ".name}"},
+	} {
+		if got := tc.resource.Item[tc.field]; got != tc.want {
+			t.Errorf("%s.%s = %v, want %s", tc.resource.ResourceName, tc.field, got, tc.want)
+		}
+	}
+	if _, ok := replica.Item["engine"]; ok {
+		t.Error("replica retained conflicting engine")
+	}
+}
 
 func TestRDSOptionalDiscoveryFailures(t *testing.T) {
 	for _, tc := range []struct {

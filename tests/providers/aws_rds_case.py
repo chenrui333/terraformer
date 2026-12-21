@@ -22,6 +22,13 @@ def case(key):
       <DBParameterGroupName>{parameter_group}</DBParameterGroupName><DBParameterGroupArn>{parameter_arn}</DBParameterGroupArn>
       <Description>Fixture logging</Description><DBParameterGroupFamily>postgres16</DBParameterGroupFamily>
       </DBParameterGroup></DBParameterGroups>"""
+    cluster_group = "fixture-aurora"
+    cluster_arn = f"{arn}:cluster-pg:{cluster_group}"
+    cluster_xml = f"""<DBClusterParameterGroups><DBClusterParameterGroup>
+      <DBClusterParameterGroupName>{cluster_group}</DBClusterParameterGroupName>
+      <DBClusterParameterGroupArn>{cluster_arn}</DBClusterParameterGroupArn>
+      <Description>Aurora logging</Description><DBParameterGroupFamily>aurora-postgresql16</DBParameterGroupFamily>
+      </DBClusterParameterGroup></DBClusterParameterGroups>"""
     inventory = {
         "DescribeDBClusters": "<DBClusters/>", "DescribeDBClusterSnapshots": "<DBClusterSnapshots/>",
         "DescribeDBInstances": ("<DBInstances><DBInstance><DBInstanceIdentifier>fixture-old</DBInstanceIdentifier>"
@@ -29,7 +36,7 @@ def case(key):
         "DescribeDBSnapshots": "<DBSnapshots/>", "DescribeDBProxies": "<DBProxies/>",
         "DescribeOptionGroups": "<OptionGroupsList/>", "DescribeEventSubscriptions": "<EventSubscriptionsList/>",
         "DescribeGlobalClusters": "<GlobalClusters/>", "DescribeDBClusterEndpoints": "<DBClusterEndpoints/>",
-        "DescribeDBClusterParameterGroups": "<DBClusterParameterGroups/>",
+        "DescribeDBClusterParameterGroups": cluster_xml,
         "DescribeDBSubnetGroups": subnet_xml,
         # The first page contains only a provider-managed default group.
         "DescribeDBParameterGroups": """<DBParameterGroups><DBParameterGroup>
@@ -53,13 +60,24 @@ def case(key):
             return """<Parameters><Parameter><ParameterName>log_min_duration_statement</ParameterName>
               <ParameterValue>1000</ParameterValue><Source>user</Source><ApplyType>dynamic</ApplyType>
               <ApplyMethod>immediate</ApplyMethod><IsModifiable>true</IsModifiable></Parameter></Parameters>"""
-        if action == "ListTagsForResource" and params.get("ResourceName") in (subnet_arn, parameter_arn):
+        if action == "DescribeDBClusterParameterGroups" and params == {"DBClusterParameterGroupName": cluster_group}:
+            return cluster_xml
+        if action == "DescribeDBClusterParameters" and params.get("DBClusterParameterGroupName") == cluster_group:
+            if params.get("Source") == "system":
+                return "<Parameters/>"
+            if params.get("Source") == "user":
+                return """<Parameters><Parameter><ParameterName>log_statement</ParameterName>
+                  <ParameterValue>ddl</ParameterValue><Source>user</Source><ApplyType>dynamic</ApplyType>
+                  <ApplyMethod>immediate</ApplyMethod><IsModifiable>true</IsModifiable></Parameter></Parameters>"""
+        if action == "ListTagsForResource" and params.get("ResourceName") in (subnet_arn, parameter_arn, cluster_arn):
             return "<TagList><Tag><Key>Environment</Key><Value>fixture</Value></Tag></TagList>"
         return None
 
     return query_case(
         key, "rds", "rds", respond,
-        expected={"aws_db_subnet_group": [subnet_group], "aws_db_parameter_group": [parameter_group]},
+        expected={"aws_db_subnet_group": [subnet_group], "aws_db_parameter_group": [parameter_group],
+                  "aws_rds_cluster_parameter_group": [cluster_group]},
         discovery=["DescribeDBClusters", "DescribeDBInstances", "DescribeDBSubnetGroups", "DescribeDBParameterGroups"],
-        reads=["DescribeDBSubnetGroups", "DescribeDBParameterGroups", "DescribeDBParameters", "ListTagsForResource"],
+        reads=["DescribeDBSubnetGroups", "DescribeDBParameterGroups", "DescribeDBParameters",
+               "DescribeDBClusterParameterGroups", "DescribeDBClusterParameters", "ListTagsForResource"],
     )

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -115,8 +116,7 @@ func (g *S3Generator) addBucket(svc *s3.Client, resources *[]terraformutils.Reso
 		}
 	} else if policy.Policy != nil {
 		attributes["policy"] = *policy.Policy
-		*resources = append(*resources, terraformutils.NewResource(
-			name, name, "aws_s3_bucket_policy", "aws", nil, S3AllowEmptyValues, S3AdditionalFields))
+		addS3BucketConfigurationResource(resources, name, "aws_s3_bucket_policy")
 	}
 	*resources = append(*resources, terraformutils.NewResource(
 		name, name, "aws_s3_bucket", "aws", attributes, S3AllowEmptyValues, S3AdditionalFields))
@@ -353,7 +353,7 @@ func (g *S3Generator) addBucketMetricConfigurations(svc *s3.Client, resources *[
 }
 
 func addS3BucketConfigurationResource(resources *[]terraformutils.Resource, bucketName, resourceType string) {
-	*resources = append(*resources, terraformutils.NewResource(
+	resource := terraformutils.NewResource(
 		bucketName,
 		bucketName,
 		resourceType,
@@ -363,7 +363,13 @@ func addS3BucketConfigurationResource(resources *[]terraformutils.Resource, buck
 		},
 		S3AllowEmptyValues,
 		S3AdditionalFields,
-	))
+	)
+	if resourceType == "aws_s3_bucket_lifecycle_configuration" {
+		// Read preserves the synthetic flatmap timeouts {}. Import by bucket
+		// first so the framework seeds null instead of planning its removal.
+		resource.InstanceState.Meta = map[string]any{tfcompat.MetaKeyImportBeforeRead: true}
+	}
+	*resources = append(*resources, resource)
 }
 
 func addS3BucketACLResource(resources *[]terraformutils.Resource, bucketName, acl string) {
@@ -640,11 +646,33 @@ POLICY`, g.escapeAwsInterpolation(val.(string)))
 %s
 POLICY`, g.escapeAwsInterpolation(val.(string)))
 			}
+		case "aws_s3_bucket_lifecycle_configuration":
+			cleanS3LifecycleExpirations(resource.Item)
 		case s3BucketACLResourceType:
 			removeS3BucketACLComputedPolicy(&g.Resources[i])
 		}
 	}
 	return nil
+}
+
+// Provider read supplies legacy zero days and false delete markers even
+// though configuration accepts only one expiration action. Keep state intact.
+func cleanS3LifecycleExpirations(item map[string]interface{}) {
+	rules, _ := item["rule"].([]interface{})
+	for _, raw := range rules {
+		rule, _ := raw.(map[string]interface{})
+		expirations, _ := rule["expiration"].([]interface{})
+		for _, block := range expirations {
+			expiration, _ := block.(map[string]interface{})
+			switch expiration["days"] {
+			case "0", 0, float64(0):
+				delete(expiration, "days")
+			}
+			if expiration["date"] != nil || expiration["days"] != nil {
+				delete(expiration, "expired_object_delete_marker")
+			}
+		}
+	}
 }
 
 func s3BucketInlineFieldsByBucket(resources []terraformutils.Resource) map[string]map[string]struct{} {
