@@ -27,6 +27,11 @@ def fixture(key):
 
 @contextmanager
 def serve(case):
+    if 'serve' in case:
+        with case['serve'](BIN, DENIED) as server:
+            yield server
+        return
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
