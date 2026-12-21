@@ -1533,6 +1533,10 @@ func (c *lakeformationSDKReader) ListLFTags(ctx context.Context, in *lakeformati
 
 type lambdaSDKReader lambda.Client
 
+func (c *lambdaSDKReader) GetFunction(ctx context.Context, in *lambda.GetFunctionInput, opts ...func(*lambda.Options)) (*lambda.GetFunctionOutput, error) {
+	return (*lambda.Client)(c).GetFunction(ctx, in, opts...)
+}
+
 func (c *lambdaSDKReader) GetFunctionRecursionConfig(ctx context.Context, in *lambda.GetFunctionRecursionConfigInput, opts ...func(*lambda.Options)) (*lambda.GetFunctionRecursionConfigOutput, error) {
 	return (*lambda.Client)(c).GetFunctionRecursionConfig(ctx, in, opts...)
 }
