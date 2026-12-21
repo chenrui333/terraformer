@@ -44,6 +44,18 @@ func TestPanosV2ServiceObjects(t *testing.T) {
 			`"members":["Nested","A","service-https"],"tags":["Z","A"]`, `"members":[]`,
 		},
 		{
+			"application_groups", "panos_application_group", "Panorama", "device_group", "branch", devices + "device-group/entry[@name='branch']/application-group/entry",
+			`{"device_group":{"name":"branch","panorama_device":"localhost.localdomain"}}`,
+			`<application-group>
+			<entry name="Web" loc="branch"><members><member>ssl</member></members><disable-override>yes</disable-override></entry>
+			<entry name="Parent" loc="shared"><members><member>dns</member></members></entry>
+			<entry name="Override"><members><member>ssl</member></members><disable-override>invalid</disable-override></entry>
+			<entry name="Empty"><members/></entry>
+			<entry name="Blank"><members><member>ssl</member><member> </member></members></entry>
+			</application-group>`,
+			`"members":["Nested","web-browsing","ssl"],"disable_override":"yes"`, `"members":["ssl"],"disable_override":"invalid"`,
+		},
+		{
 			"tags", "panos_administrative_tag", "Panorama", "device_group", "shared", "/config/shared/tag/entry",
 			`{"shared":{}}`,
 			`<tag><entry name="Web"><color>color17</color></entry>
@@ -103,12 +115,17 @@ func TestPanosV2ServiceObjects(t *testing.T) {
 			if err := g.PostConvertHook(); err != nil {
 				t.Fatal(err)
 			}
-			if tc.service != "tags" {
+			if tc.service == "services" || tc.service == "service_groups" {
 				if tags, ok := r.Item["tags"].([]string); !ok || !slices.Equal(tags, []string{"Z", "A"}) {
 					t.Fatalf("lost tag order: %v", r.Item)
 				}
 			}
 			switch tc.service {
+			case "application_groups":
+				members, err := json.Marshal(r.Item["members"])
+				if err != nil || string(members) != `["Nested","web-browsing","ssl"]` || r.Item["disable_override"] != "yes" {
+					t.Fatalf("lost application order or override: %v (%v)", r.Item, err)
+				}
 			case "service_groups":
 				if members, ok := r.Item["members"].([]string); !ok || !slices.Equal(members, []string{"Nested", "A", "service-https"}) {
 					t.Fatalf("lost member order or used stale discovery: %v", r.Item)

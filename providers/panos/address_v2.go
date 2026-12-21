@@ -59,12 +59,13 @@ var v2Objects = map[string]struct {
 	kind, xpath string
 	shared      bool
 }{
-	"addresses":      {"panos_address", "address", false},
-	"address_groups": {"panos_address_group", "address-group", true},
-	"services":       {"panos_service", "service", false},
-	"service_groups": {"panos_service_group", "service-group", true},
-	"tags":           {"panos_administrative_tag", "tag", true},
-	"zones":          {"panos_zone", "zone", true},
+	"addresses":          {"panos_address", "address", false},
+	"address_groups":     {"panos_address_group", "address-group", true},
+	"application_groups": {"panos_application_group", "application-group", true},
+	"services":           {"panos_service", "service", false},
+	"service_groups":     {"panos_service_group", "service-group", true},
+	"tags":               {"panos_administrative_tag", "tag", true},
+	"zones":              {"panos_zone", "zone", true},
 }
 
 func v2Type(kind string) (shared, known bool) {
@@ -239,7 +240,8 @@ func (g *objectGenerator) InitResources() error {
 	// denial. Decode the envelope through Client.Get instead so malformed
 	// responses fail discovery and never publish an empty inventory.
 	type entry struct {
-		Name string `xml:"name,attr"`
+		Name string  `xml:"name,attr"`
+		Loc  *string `xml:"loc,attr"`
 		objectFields
 	}
 	var response struct {
@@ -282,6 +284,11 @@ func (g *objectGenerator) InitResources() error {
 		item := &entries[i]
 		name := item.Name
 		if !g.matchesName(name) || !item.importable(g.Name, name) {
+			continue
+		}
+		// A device-group response can include inherited application groups.
+		// Match the provider's location filter before scheduling a read.
+		if g.Name == "application_groups" && item.Loc != nil && *item.Loc != g.location.name {
 			continue
 		}
 		if g.Name == "zones" && !includeZone(name, g.Filter) {
@@ -341,6 +348,17 @@ func (g *objectGenerator) PostConvertHook() error {
 			}
 		case "address_groups":
 			r.Item["static"] = state.Static
+		case "application_groups":
+			// Keep built-in applications and nested groups as literal member names.
+			members := make([]any, len(state.Members))
+			for i, member := range state.Members {
+				members[i] = member
+			}
+			r.Item["members"] = members
+			if state.DisableOverride != nil {
+				r.Item["disable_override"] = *state.DisableOverride
+			}
+			terraformutils.EscapeResourceLiterals(g.Resources[i : i+1])
 		case "service_groups":
 			r.Item["members"] = state.Members
 		case "services":

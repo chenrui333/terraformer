@@ -489,7 +489,7 @@
       "protocol": "6.0",
       "fixture": "panos_v2",
       "types": ["panos_address", "panos_service", "panos_security_policy_rules"],
-      "shared_types": ["panos_address_group", "panos_service_group", "panos_administrative_tag", "panos_zone"],
+      "shared_types": ["panos_address_group", "panos_application_group", "panos_service_group", "panos_administrative_tag", "panos_zone"],
       "families": {
         "panos_address_group": "P",
         "panos_service": "P",

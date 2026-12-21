@@ -177,7 +177,7 @@ func TestPanosV2TypedFiltersSkipSiblingDiscovery(t *testing.T) {
 	for service, sibling := range map[string]string{
 		"addresses": "panos_address_group", "address_groups": "address",
 		"services": "panos_service_group", "service_groups": "administrative_tag", "tags": "service",
-		"zones": "address",
+		"zones": "application_group", "application_groups": "panos_service_group",
 	} {
 		if err := p.InitService(service, false); err != nil {
 			t.Fatal(err)

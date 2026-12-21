@@ -208,6 +208,8 @@ in the CLI arguments or generated files.
     * `panos_address`
 * `address_groups`
     * `panos_address_group` (non-empty static groups only)
+* `application_groups`
+    * `panos_application_group` (non-empty groups only)
 * `services`
     * `panos_service` (TCP or UDP)
 * `service_groups`
@@ -230,10 +232,11 @@ terraformer import panos --panos-v2 --resources=services,service_groups,tags --v
 terraformer import panos --panos-v2 --resources=zones --vsys=vsys2 --filter='Type=zone;Name=name;Value=DMZ'
 ```
 
-The v2 wildcard selects the six object and zone groups on a firewall and
+The v2 wildcard selects the seven object and zone groups on a firewall and
 excludes zones on Panorama. It never selects security rules. Typed filters select only the named
 types: use `--filter='Type=address;Name=name;Value=Web-01'`,
 `--filter='Type=address_group;Name=name;Value=Servers'`,
+`--filter='Type=application_group;Name=name;Value=Browser'`,
 `--filter='Type=service;Name=name;Value=AppHTTPS'`,
 `--filter='Type=service_group;Name=name;Value=Applications'` or
 `--filter='Type=administrative_tag;Name=name;Value=blue'`. Combine filters
@@ -245,9 +248,12 @@ Terraformer skips dynamic or mixed address groups, empty groups and blank
 members. It imports services with exactly one TCP or UDP protocol and a
 destination port, preserving source ports, ranges and timeout overrides.
 It skips predefined `service-http` and `service-https` and UDP overrides
-without an explicit timeout. The pinned provider accepts only `"no"` when
-`disable_override` is set and only `color1` through `color42` except
-`color18` when a tag color is set. Other values are skipped.
+without an explicit timeout. Application groups accept `disable_override`
+of `"yes"` or `"no"`; the other groups accept only `"no"` when set.
+Application groups retain ordered application and nested group names.
+Inherited groups from other locations and groups with unsupported tags
+are skipped. The pinned provider accepts only `color1` through `color42`
+except `color18` when a tag color is set. Other values are skipped.
 
 [Zones](https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/internal/provider/zone.go)
 use the same v2 `vsys` location and name encoding as addresses. Grant XML API
@@ -263,6 +269,7 @@ or `tunnel = {}`. Missing or conflicting modes fail the import.
 
 The v2 [address](https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/internal/provider/address.go),
 [address group](https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/internal/provider/address_group.go),
+[application group](https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/internal/provider/application_group.go),
 [service](https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/internal/provider/service.go),
 [service group](https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/internal/provider/service_group.go)
 and [administrative tag](https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/internal/provider/administrative_tag.go)
@@ -273,9 +280,12 @@ with `name` and `ngfw_device`, `device_group` with `name` and `panorama_device`
 
 **Fresh import only.** V2 does not accept Terraformer plans or replay, and
 never converts v1 IDs, configuration or state. Both versions use
-`panos_address_group`, `panos_service_group`, `panos_administrative_tag` and `panos_zone`,
-but v1 firewall objects use `vsys:name`, not a v2 location. V1 groups use
-`static_addresses` or `services`, not the v2 `static` or `members` lists.
+`panos_address_group`, `panos_application_group`, `panos_service_group`,
+`panos_administrative_tag` and `panos_zone`, but v1 firewall objects use
+`vsys:name`, not a v2 location. V1 groups use `static_addresses`,
+`applications` or `services`, not the v2 `static` or `members` lists.
+For Panorama application groups, v2 uses `panos_application_group` with
+a device group or shared location instead of `panos_panorama_application_group`.
 Keep the default separate
 `panos/v2/` output tree or use a fresh destination. Back up v1 state and
 reconcile ownership before using the new configuration. For all other

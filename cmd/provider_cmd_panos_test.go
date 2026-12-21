@@ -47,6 +47,8 @@ func TestPanosRejectsMixedAdaptersBeforeDiscovery(t *testing.T) {
 		{[]string{"--resources=firewall_objects", "--filter=panos_address=private-id"}, "--panos-v2"},
 		{[]string{"--resources=firewall_objects,addresses"}, "--panos-v2"},
 		{[]string{"--resources=*,address_groups"}, "--panos-v2"},
+		{[]string{"--resources=*,application_groups"}, "--panos-v2"},
+		{[]string{"--resources=firewall_objects", "--filter=panos_application_group=" + id}, "--panos-v2"},
 		{[]string{"--resources=firewall_objects,services"}, "--panos-v2"},
 		{[]string{"--resources=*,service_groups"}, "--panos-v2"},
 		{[]string{"--resources=tags"}, "--panos-v2"},
@@ -79,6 +81,7 @@ func TestPanosPlanRejectsV2Replay(t *testing.T) {
 			"firewall_objects": {
 				terraformutils.NewSimpleResource("vsys1:Web", "Web", "panos_address_object", "panos", nil),
 				terraformutils.NewSimpleResource("vsys1:Servers", "Servers", "panos_address_group", "panos", nil),
+				terraformutils.NewSimpleResource("vsys1:Web", "Web", "panos_application_group", "panos", nil),
 				terraformutils.NewSimpleResource("vsys1:Web", "Web", "panos_service_group", "panos", nil),
 				terraformutils.NewSimpleResource("vsys1:blue", "blue", "panos_administrative_tag", "panos", nil),
 			},
@@ -96,6 +99,12 @@ func TestPanosPlanRejectsV2Replay(t *testing.T) {
 		func(p *ImportPlan) { p.Args = []string{"v2:target"} },
 		func(p *ImportPlan) { p.Options.Resources = []string{"addresses"} },
 		func(p *ImportPlan) { p.Options.Resources = []string{"address_groups"} },
+		func(p *ImportPlan) { p.Options.Resources = []string{"application_groups"} },
+		func(p *ImportPlan) {
+			p.ImportedResource = map[string][]terraformutils.Resource{
+				"firewall_objects": {terraformutils.NewSimpleResource("eyJuYW1lIjoiV2ViIn0=", "Web", "panos_application_group", "panos", nil)},
+			}
+		},
 		func(p *ImportPlan) { p.Options.Resources = []string{"service_groups"} },
 		func(p *ImportPlan) { p.Options.Resources = []string{"tags"} },
 		func(p *ImportPlan) { p.Options.Resources = []string{"zones"} },
