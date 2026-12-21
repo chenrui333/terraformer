@@ -42,6 +42,8 @@ type options struct {
 }
 
 type inventory struct {
+	TerraformerTypes     int               `json:"terraformer_types"`
+	DocsTypes            int               `json:"docs_types"`
 	ProviderResources    []string          `json:"provider_resources,omitempty"`
 	TerraformerResources []resourceRecord  `json:"terraformer_resources"`
 	DocsResources        []resourceRecord  `json:"docs_resources"`
@@ -153,6 +155,8 @@ func buildInventory(opts options) (inventory, error) {
 	}
 
 	inv := inventory{
+		TerraformerTypes:     len(terraformerResources),
+		DocsTypes:            len(docsResources),
 		ProviderResources:    providerResources,
 		TerraformerResources: terraformerResources.records(),
 		DocsResources:        docsResources.records(),
@@ -625,8 +629,8 @@ func writeMarkdown(writer io.Writer, inv inventory, providerSchema string) error
 	buffer.WriteString("# AWS Provider Gap Inventory\n\n")
 	buffer.WriteString("| Source | Count |\n")
 	buffer.WriteString("| --- | ---: |\n")
-	fmt.Fprintf(&buffer, "| Terraformer detected resources | %d |\n", len(inv.TerraformerResources))
-	fmt.Fprintf(&buffer, "| docs/aws.md resources | %d |\n", len(inv.DocsResources))
+	fmt.Fprintf(&buffer, "| Terraformer detected resources | %d |\n", inv.TerraformerTypes)
+	fmt.Fprintf(&buffer, "| docs/aws.md resources | %d |\n", inv.DocsTypes)
 	if providerSchema == "" {
 		buffer.WriteString("| Terraform AWS provider resources | not supplied |\n")
 	} else {

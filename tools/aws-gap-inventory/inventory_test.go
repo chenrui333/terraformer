@@ -379,6 +379,15 @@ func TestBuildInventoryPreservesDuplicateDocsResourceFamilies(t *testing.T) {
 	assertRecords(t, inv.DocsAudit.DetectedButNotDocumented, nil)
 	assertStrings(t, familyByName(t, inv, "wafv2_cloudfront").TerraformerResources, []string{"aws_wafv2_web_acl"})
 	assertStrings(t, familyByName(t, inv, "wafv2_regional").TerraformerResources, []string{"aws_wafv2_web_acl", "aws_wafv2_web_acl_association"})
+	var report bytes.Buffer
+	if err := writeMarkdown(&report, inv, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []string{"| Terraformer detected resources | 2 |", "| docs/aws.md resources | 2 |"} {
+		if !strings.Contains(report.String(), row) {
+			t.Fatalf("expected shared WAF types counted once: missing %q in %s", row, report.String())
+		}
+	}
 }
 
 func TestBuildInventoryIgnoresAWSAttributeMapKeys(t *testing.T) {

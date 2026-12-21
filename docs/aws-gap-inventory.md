@@ -41,6 +41,9 @@ go run ./tools/aws-gap-inventory \
 ~~~
 
 Use -format json when another script needs structured output.
+The summary counts unique resource types (`terraformer_types` and `docs_types`
+in JSON). The detailed lists retain each service mapping, so a WAFv2 resource
+available in both regional and CloudFront scopes has two rows but counts once.
 
 If -provider-schema is omitted, the tool still audits docs/aws.md against
 resource types detected in providers/aws/*.go, but it cannot report Terraform
