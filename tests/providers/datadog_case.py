@@ -13,7 +13,7 @@ def datadog_case(key, service, ids, discovery, reads, get, *, validate=None, fil
             return None
         if headers.get('DD-API-KEY') != api:
             return 403, {'errors': ['invalid api key']}
-        if method == 'GET' and path == '/api/v1/validate':
+        if method == 'GET' and path == '/api/v1/validate' and not query:
             return 200, {'valid': True}
         if headers.get('DD-APPLICATION-KEY') != app:
             return 403, {'errors': ['invalid application key']}

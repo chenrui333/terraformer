@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
-	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -30,17 +29,17 @@ func TestMonitorJSONCreateResource(t *testing.T) {
 }
 
 func TestMonitorJSONCreateResourcesSkipsSyntheticsAlerts(t *testing.T) {
-	metricMonitor := datadogV1.NewMonitorWithDefaults()
-	metricMonitor.SetId(1001)
-	metricMonitor.SetType(datadogV1.MONITORTYPE_METRIC_ALERT)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `[{"id":1001,"type":"metric alert","query":"metric query"},{"id":1002,"type":"synthetics alert","query":"synthetics query"}]`)
+	}))
+	defer server.Close()
 
-	syntheticsMonitor := datadogV1.NewMonitorWithDefaults()
-	syntheticsMonitor.SetId(1002)
-	syntheticsMonitor.SetType(datadogV1.MONITORTYPE_SYNTHETICS_ALERT)
-
-	generator := &MonitorJSONGenerator{}
-	resources := generator.createResources([]datadogV1.Monitor{*metricMonitor, *syntheticsMonitor})
-
+	generator := &MonitorJSONGenerator{DatadogService: newDashboardingTestService(server, nil)}
+	if err := generator.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	resources := generator.Resources
 	if len(resources) != 1 {
 		t.Fatalf("expected 1 resource, got %d", len(resources))
 	}

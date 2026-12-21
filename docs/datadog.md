@@ -45,6 +45,22 @@ export DATADOG_APP_KEY=Datadog APP key. More information on this at https://docs
 
 You can also specify only certain kinds of resources to import as well, i.e. `--resources=dashboard`.
 
+`dashboard`, `dashboard_v2` and `dashboard_json` discover the same dashboards;
+`monitor` and `monitor_json` discover the same monitors. `--resources='*'`
+defaults to `dashboard` and `monitor`. To choose another representation,
+name it alongside `*` or give it a typed filter. If you exclude the default,
+the first remaining representation in the order above is used unless you
+explicitly select another. Exclude the entire family to skip it.
+
+A typed filter restricts discovery to the named representation(s) within
+that family. Repeated ID filters intersect; a single filter can list
+alternatives. Synthetics alerts belong to the test, even with an exact monitor
+ID filter. You can import disjoint ID sets in different representations, but
+Terraformer rejects two owners of the same ID, including in saved plans.
+For older wildcard output, back up your states and regenerate in a fresh
+directory. Reconcile existing ownership before applying; Terraformer does
+not migrate or delete previously generated states.
+
 For discovery, refresh and ownership checks, Terraformer uses `--api-url`,
 then `DATADOG_HOST`, then `https://api.datadoghq.com`. Setting `DD_HOST`
 alone does not select a site for Terraformer. When running Terraform separately,
@@ -103,7 +119,8 @@ Filtering based on resource ID:
  ./terraformer import datadog --resources=monitor --filter=monitor=id1:id2:id4
 ```
 
-Tag filters are order specific. For example, if your monitor has tags (in the order) `atag: atagvalue`, `foo:bar` but you filter for `--filter="Name=tags;Value='foo:bar'" --filter="Name=tags;Value='atag: atagvalue'"`, the monitor would not be imported.
+Separate tag filters must all match. Values within one filter are alternatives.
+For example, `--filter="Name=tags;Value='env:production':'env:staging'"` matches either environment.
 
 ## Supported Datadog resources
 
