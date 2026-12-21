@@ -208,6 +208,54 @@ func TestEcsRejectsPartialDiscovery(t *testing.T) {
 	}
 }
 
+func TestEcsServiceAndTaskSetFiltersScopeReadsIndependently(t *testing.T) {
+	const blue = ecsTestARN + "cluster/blue"
+	const green = ecsTestARN + "cluster/green"
+	const web = ecsTestARN + "service/blue/web"
+	for _, tc := range []struct {
+		name    string
+		filters []string
+	}{
+		{"attributes", []string{"Type=ecs_service;Name=cluster;Value=blue", "Type=ecs_service;Name=name;Value=web",
+			"Type=ecs_task_set;Name=cluster;Value=green", "Type=ecs_task_set;Name=service;Value=worker"}},
+		{"ids", []string{"ecs_service='" + web + "'", "aws_ecs_task_set=live,worker,green"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := ecsDiscovery(t, func(op string, input map[string]any) string {
+				switch op {
+				case "ListClusters":
+					return `{"clusterArns":["` + ecsTestARN + `cluster/other","` + blue + `","` + green + `"]}`
+				case "ListServices":
+					switch input["cluster"] {
+					case blue:
+						return `{"serviceArns":["` + web + `","` + ecsTestARN + `service/blue/worker"]}`
+					case green:
+						return `{"serviceArns":["` + ecsTestARN + `service/green/web","` + ecsTestARN + `service/green/worker"]}`
+					}
+				case "DescribeServices":
+					name := input["services"].([]any)[0]
+					if (input["cluster"] == blue && name == "web") || (input["cluster"] == green && name == "worker") {
+						return `{"services":[{"status":"ACTIVE","deploymentController":{"type":"EXTERNAL"}}]}`
+					}
+				case "DescribeTaskSets":
+					if input["cluster"] == green && input["service"] == "worker" {
+						return `{"taskSets":[{"id":"live","status":"PRIMARY","stabilityStatus":"STEADY_STATE"}]}`
+					}
+				}
+				return ""
+			}, tc.filters...)
+			if err := g.InitResources(); err != nil {
+				t.Fatal(err)
+			}
+			g.InitialCleanup()
+			g.PostRefreshCleanup()
+			if len(g.Resources) != 2 || g.Resources[0].InstanceState.ID != web || g.Resources[1].InstanceState.ID != "live,worker,green" {
+				t.Fatalf("wrong service and task set inventory: %+v", g.Resources)
+			}
+		})
+	}
+}
+
 func TestEcsTaskSetsRequireStableExternalService(t *testing.T) {
 	g := ecsDiscovery(t, func(op string, input map[string]any) string {
 		switch op {
@@ -230,7 +278,7 @@ func TestEcsTaskSetsRequireStableExternalService(t *testing.T) {
 			}
 		}
 		return ""
-	}, "Type=ecs_task_set;Name=service;Value=external")
+	}, "Type=ecs_task_set;Name=service;Value=gone:ecs:external")
 	if err := g.InitResources(); err != nil {
 		t.Fatal(err)
 	}
