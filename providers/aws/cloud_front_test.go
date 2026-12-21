@@ -85,6 +85,35 @@ func TestCloudFrontExactIDsAvoidUnrelatedLists(t *testing.T) {
 	}
 }
 
+func TestCloudFrontKeyValueStoreNameAvoidsAccountList(t *testing.T) {
+	svc := cloudFrontTestReader(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		if r.URL.Path != "/2020-05-31/key-value-store/my-store" {
+			t.Errorf("unexpected account or sibling read: %s", r.URL)
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `<ErrorResponse><Error><Code>AccessDenied</Code></Error></ErrorResponse>`)
+			return
+		}
+		fmt.Fprint(w, `<KeyValueStore><Name>my-store</Name><Id>store-uuid</Id><Status>READY</Status></KeyValueStore>`)
+	})
+	for _, filters := range [][]string{
+		{"Type=aws_cloudfront_key_value_store;Name=name;Value=my-store"},
+		{"cloudfront_key_value_store=other:my-store", "Type=cloudfront_key_value_store;Name=name;Value=my-store"},
+	} {
+		g := &CloudFrontGenerator{}
+		if err := g.ParseFilters(filters); err != nil {
+			t.Fatal(err)
+		}
+		if err := g.loadResources(svc); err != nil {
+			t.Fatal(err)
+		}
+		g.InitialCleanup()
+		if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != "my-store" {
+			t.Fatalf("wrong key value store inventory: %+v", g.Resources)
+		}
+	}
+}
+
 func TestCloudFrontFilteredSubscriptionSkipsUnrelatedDistributions(t *testing.T) {
 	svc := cloudFrontTestReader(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/2020-05-31/distributions/D2/monitoring-subscription" {
@@ -95,12 +124,24 @@ func TestCloudFrontFilteredSubscriptionSkipsUnrelatedDistributions(t *testing.T)
 		w.Header().Set("Content-Type", "application/xml")
 		fmt.Fprint(w, `<MonitoringSubscription><RealtimeMetricsSubscriptionConfig><RealtimeMetricsSubscriptionStatus>Enabled</RealtimeMetricsSubscriptionStatus></RealtimeMetricsSubscriptionConfig></MonitoringSubscription>`)
 	})
-	g := &CloudFrontGenerator{}
-	if err := g.ParseFilters([]string{"Type=cloudfront_monitoring_subscription;Name=distribution_id;Value=D2"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := g.loadResources(svc); err != nil || len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != "D2" {
-		t.Fatalf("expected only D2, got %#v, %v", g.Resources, err)
+	for _, tc := range []struct {
+		filters []string
+		want    int
+	}{
+		{[]string{"Type=cloudfront_monitoring_subscription;Name=distribution_id;Value=D2"}, 1},
+		{[]string{"cloudfront_monitoring_subscription=D1:D2", "Type=cloudfront_monitoring_subscription;Name=distribution_id;Value=D2"}, 1},
+		{[]string{"cloudfront_monitoring_subscription=D1", "Type=cloudfront_monitoring_subscription;Name=distribution_id;Value=D2"}, 0},
+	} {
+		g := &CloudFrontGenerator{}
+		if err := g.ParseFilters(tc.filters); err != nil {
+			t.Fatal(err)
+		}
+		if err := g.loadResources(svc); err != nil {
+			t.Fatal(err)
+		}
+		if len(g.Resources) != tc.want || (tc.want != 0 && g.Resources[0].InstanceState.ID != "D2") {
+			t.Fatalf("wrong subscriptions for %v: %#v", tc.filters, g.Resources)
+		}
 	}
 }
 
