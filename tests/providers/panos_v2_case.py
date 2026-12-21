@@ -184,7 +184,8 @@ def case(provider):
     rule_id = b64encode(json.dumps({'location': LOCATION, 'names': RULE_NAMES, 'position': POSITION}).encode()).decode()
     return {
         'hosts': [HOST], 'env': {'PANOS_HOSTNAME': HOST, 'PANOS_API_KEY': KEY}, 'sensitive': [KEY, GUARD_TEXT, 'Suffix'],
-        'args': [provider, '--panos-v2', '--resources=addresses,address_groups,services,service_groups,tags,zones,security_policy_rules',
+        # Make the order check the first discovery denied by the failure pass.
+        'args': [provider, '--panos-v2', '--resources=security_policy_rules,addresses,address_groups,services,service_groups,tags,zones',
                  '--filter=panos_security_policy_rules=' + rule_id,
                  '--vsys=vsys2', '--filter=Type=zone;Name=name;Value=DMZ:Transit:Unassigned',
                  '--filter=Type=address;Name=name;Value=Web-01:Web_01',
