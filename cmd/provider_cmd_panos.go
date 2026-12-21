@@ -33,6 +33,9 @@ func newCmdPanosImporter(options ImportOptions) *cobra.Command {
 				}
 				services := catalog.GetSupportedService()
 				for _, service := range options.Resources {
+					if service == "zones" && deviceGroup != "" {
+						return errors.New("panos v2: zones require a firewall --vsys")
+					}
 					if service != "*" && services[service] == nil {
 						return errors.New("panos v2: unsupported service; use panos list --panos-v2")
 					}

@@ -483,18 +483,19 @@
     "source": "PaloAltoNetworks/panos",
     "version": "1.11.1",
     "protocol": "5.0",
-    "lifecycle": "Default v1; P evidence is for fresh --panos-v2 address, static address group, service, service group and administrative tag imports only.",
+    "lifecycle": "Default v1; P evidence is for fresh --panos-v2 address, static address group, service, service group, administrative tag and firewall zone imports only.",
     "opt_in": {
       "version": "2.0.15",
       "protocol": "6.0",
       "fixture": "panos_v2",
       "types": ["panos_address", "panos_service"],
-      "shared_types": ["panos_address_group", "panos_service_group", "panos_administrative_tag"],
+      "shared_types": ["panos_address_group", "panos_service_group", "panos_administrative_tag", "panos_zone"],
       "families": {
         "panos_address_group": "P",
         "panos_service": "P",
         "panos_service_group": "P",
-        "panos_administrative_tag": "P"
+        "panos_administrative_tag": "P",
+        "panos_zone": "P"
       }
     },
     "families": {

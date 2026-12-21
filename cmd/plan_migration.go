@@ -31,7 +31,7 @@ func (plan *ImportPlan) checkSelectors() error {
 		}
 		service = func(name string) error {
 			switch name {
-			case "addresses", "address_groups", "services", "service_groups", "tags":
+			case "addresses", "address_groups", "services", "service_groups", "tags", "zones":
 				return fresh
 			}
 			return nil
