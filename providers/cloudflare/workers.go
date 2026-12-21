@@ -5,13 +5,13 @@ package cloudflare
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
 type WorkersGenerator struct {
@@ -48,15 +48,10 @@ func (g *WorkersGenerator) InitResources() error {
 			return err
 		}
 		for _, route := range routes {
-			g.Resources = append(g.Resources, terraformutils.NewResource(
-				route.ID,
-				cloudflareResourceName(zone.Name, route.Pattern, route.ID),
-				"cloudflare_workers_route",
-				"cloudflare",
-				map[string]string{"zone_id": zone.ID},
-				[]string{},
-				map[string]interface{}{},
-			))
+			if route.ID == "" {
+				continue
+			}
+			g.Resources = append(g.Resources, workerRouteResource(zone, route))
 		}
 	}
 	accountID := g.accountID()
@@ -77,6 +72,20 @@ func (g *WorkersGenerator) InitResources() error {
 		return err
 	}
 	return nil
+}
+
+func workerRouteResource(zone cf.Zone, route cf.WorkerRoute) terraformutils.Resource {
+	resource := terraformutils.NewResource(
+		route.ID,
+		cloudflareResourceName(zone.Name, route.Pattern, route.ID),
+		"cloudflare_workers_route",
+		"cloudflare",
+		map[string]string{"zone_id": zone.ID},
+		[]string{},
+		map[string]interface{}{},
+	)
+	setCloudflareImportID(&resource, zone.ID+"/"+route.ID)
+	return resource
 }
 
 func listWorkerRoutes(ctx context.Context, api *cf.API, zoneID string) ([]cf.WorkerRoute, error) {
@@ -265,14 +274,6 @@ func workerCronTriggerAttributes(
 	return attributes
 }
 
-func cloudflareWorkersOptionalDiscoveryError(err error) bool {
-	if cloudflareNotFoundError(err) || cloudflareForbiddenError(err) {
-		return true
-	}
-	var authorizationErr *cf.AuthorizationError
-	return errors.As(err, &authorizationErr)
-}
-
 func cloudflareWorkerResource(accountID string, worker cloudflareWorker) (terraformutils.Resource, bool) {
 	if accountID == "" || worker.ID == "" || worker.Name == "" {
 		return terraformutils.Resource{}, false
@@ -290,6 +291,9 @@ func cloudflareWorkerResource(accountID string, worker cloudflareWorker) (terraf
 		map[string]interface{}{},
 	)
 	setCloudflareImportID(&resource, accountID+"/"+worker.ID)
+	// Read retains the flatmap seed's synthetic previews_base_config.placement
+	// object. Import initializes absent placement as null and sets trace defaults.
+	resource.InstanceState.Meta[tfcompat.MetaKeyImportBeforeRead] = true
 	resource.IgnoreKeys = append(resource.IgnoreKeys, cloudflareWorkerComputedKeys...)
 	return resource, true
 }
@@ -297,7 +301,7 @@ func cloudflareWorkerResource(accountID string, worker cloudflareWorker) (terraf
 func (g *WorkersGenerator) appendWorkerResources(ctx context.Context, api *cf.API, accountID string) error {
 	workers, err := listWorkers(ctx, api, accountID)
 	if err != nil {
-		if cloudflareWorkersOptionalDiscoveryError(err) {
+		if cloudflareNotFoundError(err) {
 			return nil
 		}
 		return fmt.Errorf("list Workers for account %q: %w", accountID, err)

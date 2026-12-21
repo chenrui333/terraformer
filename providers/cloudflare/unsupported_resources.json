@@ -702,11 +702,12 @@
       "resource": "cloudflare_worker_version",
       "service_family": "workers",
       "reason": "Worker version resources couple runtime version state to code modules, assets, and bindings that broad discovery cannot safely reconstruct.",
-      "evidence": "The Terraform provider resource includes modules, main_module, assets, bindings, migrations, and sensitive asset or binding values. Terraformer imports Worker metadata, routes, custom domains, cron triggers, and dispatch namespaces, but not script body or version ownership.",
+      "evidence": "Provider v5.30.0 imports deployed modules with include=modules, not authored files. Read preserves assets from prior state and calls UpdateSecretTextsFromState for sensitive bindings. A fresh import lacks that state, and exporting module bytes could also disclose embedded credentials.",
       "status": "deferred",
       "references": [
         "https://github.com/chenrui333/terraformer/issues/335",
-        "https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/resources/worker_version"
+        "https://github.com/cloudflare/terraform-provider-cloudflare/blob/v5.30.0/internal/services/worker_version/resource.go",
+        "https://github.com/cloudflare/terraform-provider-cloudflare/blob/v5.30.0/internal/services/worker_version/custom.go"
       ]
     },
     {
@@ -735,11 +736,12 @@
       "resource": "cloudflare_workers_script",
       "service_family": "workers",
       "reason": "Worker scripts can include source code, assets, modules, and sensitive binding material that should not be reconstructed blindly.",
-      "evidence": "The Terraform provider resource accepts content/content_file, assets, bindings, migrations, and sensitive asset or binding fields. Terraformer imports Worker metadata, routes, custom domains, cron triggers, and dispatch namespaces, but not script body ownership.",
+      "evidence": "Provider v5.30.0 Read fetches service metadata, script settings and deployed content, including multipart file bytes. It calls UpdateSecretTextsFromState and preserves migrations and annotations from prior state. Deployed bytes can contain credentials and cannot identify the authored source tree or restore missing write-only values. Only script IDs are used for schedule discovery.",
       "status": "deferred",
       "references": [
         "https://github.com/chenrui333/terraformer/issues/335",
-        "https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/resources/workers_script"
+        "https://github.com/cloudflare/terraform-provider-cloudflare/blob/v5.30.0/internal/services/workers_script/resource.go",
+        "https://github.com/cloudflare/terraform-provider-cloudflare/blob/v5.30.0/internal/services/workers_script/custom.go"
       ]
     },
     {
