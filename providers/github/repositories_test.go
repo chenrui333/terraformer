@@ -4,6 +4,7 @@ package github
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -60,6 +61,22 @@ func TestRepositoryChildResourcesPaginateAndMap(t *testing.T) {
 	ctx := context.Background()
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/graphql" {
+			var req struct{ Variables struct{ Cursor string } }
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Error(err)
+				return
+			}
+			switch req.Variables.Cursor {
+			case "":
+				_, _ = fmt.Fprint(w, `{"data":{"repository":{"id":"repo","nameWithOwner":"test-org/test-repo","branchProtectionRules":{"nodes":[{"id":"rule1","pattern":"main"}],"pageInfo":{"hasNextPage":true,"endCursor":"next"}}}}}`)
+			case "next":
+				_, _ = fmt.Fprint(w, `{"data":{"repository":{"id":"repo","nameWithOwner":"test-org/test-repo","branchProtectionRules":{"nodes":[{"id":"rule2","pattern":"release/*"}],"pageInfo":{"hasNextPage":false}}}}}`)
+			default:
+				unexpectedGitHubRequest(t, w, r)
+			}
+			return
+		}
 		page, ok := githubTestPage(t, r)
 		if !ok {
 			http.Error(w, "unexpected pagination query", http.StatusBadRequest)
@@ -73,15 +90,6 @@ func TestRepositoryChildResourcesPaginateAndMap(t *testing.T) {
 				writeGitHubTestPage(w, r, server.URL, 2, `[{"id":101}]`)
 			case 2:
 				writeGitHubTestPage(w, r, server.URL, 0, `[{"id":102}]`)
-			default:
-				unexpectedGitHubPage(t, w, r, page)
-			}
-		case "/repos/test-org/test-repo/branches":
-			switch page {
-			case 1:
-				writeGitHubTestPage(w, r, server.URL, 2, `[{"name":"main","protected":true}]`)
-			case 2:
-				writeGitHubTestPage(w, r, server.URL, 0, `[{"name":"dev","protected":false},{"name":"release","protected":true}]`)
 			default:
 				unexpectedGitHubPage(t, w, r, page)
 			}
@@ -113,7 +121,7 @@ func TestRepositoryChildResourcesPaginateAndMap(t *testing.T) {
 	g := RepositoriesGenerator{}
 	g.SetArgs(map[string]interface{}{"owner": "test-org"})
 	repoName := "test-repo"
-	repo := &githubAPI.Repository{Name: &repoName}
+	repo := &githubAPI.Repository{Name: &repoName, NodeID: new("repo"), FullName: new("test-org/test-repo")}
 
 	hooks, err := g.createRepositoryWebhookResources(ctx, client, repo)
 	if err != nil {
@@ -132,9 +140,12 @@ func TestRepositoryChildResourcesPaginateAndMap(t *testing.T) {
 		t.Fatalf("createRepositoryBranchProtectionResources returned error: %v", err)
 	}
 	assertGithubResources(t, branches, []githubResourceWant{
-		{id: "test-repo:main", name: "tfer--test-repo_main", typ: "github_branch_protection"},
-		{id: "test-repo:release", name: "tfer--test-repo_release", typ: "github_branch_protection"},
+		{id: "rule1", name: "tfer--test-repo_main", typ: "github_branch_protection"},
+		{id: "rule2", name: terraformutils.TfSanitize("test-repo_release/*"), typ: "github_branch_protection"},
 	})
+	if attrs := branches[1].InstanceState.Attributes; attrs["repository_id"] != "repo" || attrs["pattern"] != "release/*" {
+		t.Fatalf("incomplete wildcard rule: %v", attrs)
+	}
 
 	collaborators, err := g.createRepositoryCollaboratorResources(ctx, client, repo)
 	if err != nil {

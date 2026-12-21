@@ -67,6 +67,7 @@ func TestGitHubReplayRequiresTrustedEndpoint(t *testing.T) {
 			t.Setenv("GITHUB_BASE_URL", tc.trusted)
 			_, plan, _ := replayFixture(t)
 			plan.Provider, plan.Version = "github", version.Version
+			plan.VerifiedScope = strings.Repeat("b", 64)
 			plan.Args = []string{"acme", "legacy-token", tc.saved}
 			row := replayResource("example", "example", "github_repository")
 			row.Provider = plan.Provider
@@ -87,6 +88,12 @@ func TestGitHubReplayRequiresTrustedEndpoint(t *testing.T) {
 			config := string(savedFile(t, filepath.Join(plan.Options.PathOutput, "github", "repositories", "provider.tf")))
 			if !strings.Contains(config, tc.want) || strings.Contains(config, "discovery-only") || strings.Contains(config, "legacy-token") {
 				t.Error("generated GitHub provider lost the trusted endpoint or included credentials")
+			}
+			plan.VerifiedScope = ""
+			root = NewCmdRoot()
+			root.SetArgs([]string{"import", "plan", writeReplayPlan(t, *plan)})
+			if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "verified inventory scope") {
+				t.Fatalf("accepted a pre-verification GitHub plan: %v", err)
 			}
 		})
 	}

@@ -9,8 +9,31 @@ Example:
   ./terraformer import github --owner=YOUR_ORGANIZATION --resources=repositories --base-url=https://your-enterprise-github-url
 ```
 
-The `repository` filter matches repository names. It does not restrict discovery
-or filter other resource types such as repository webhooks.
+Typed filters alone now select only the named types within `repositories` or
+`teams`. For example, `--filter=repository=repo-one:repo-two` reads those
+repositories directly, without reading their webhooks, collaborators, keys or
+branch protections. To include children, also select their types. A single
+filter lists alternatives; repeated filters for one type intersect. Put single
+quotes around each composite ID so the colon stays part of the ID:
+
+```bash
+terraformer import github --owner=demo --resources=repositories --filter="branch_protection='repo-one:release/*'"
+terraformer import github --owner=demo --resources=teams --filter="team_repository='222:repo-one'"
+```
+
+Team IDs are numeric. Team memberships use `team_id:login`; repository
+collaborators and deploy keys use `repository:login` and `repository:key_id`.
+A child-only selection discovers its parents without exporting them. A
+webhook ID or branch protection node ID alone cannot identify a repository,
+so it still requires repository enumeration. Without typed filters, or when
+you combine a typed filter with a global filter such as
+`Name=repository;Value=repo-one`, Terraformer keeps all types in the selected
+service available for filtering after refresh.
+
+Branch protection discovery needs GitHub GraphQL read access. It enumerates
+classic rule patterns (including wildcards with no matching branch) rather
+than treating each protected branch as a rule. Rulesets are not classic rules.
+Team grants to repositories outside the selected organization are skipped.
 
 Set `GITHUB_TOKEN` in the environment. For GitHub App authentication instead,
 set `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID` and `GITHUB_APP_PEM_FILE`.
@@ -38,6 +61,15 @@ rejects duplicate owners and colliding destinations before discovery. When
 using a custom single-owner path without `{provider}`, use a different output
 directory for each organization.
 
+Terraformer verifies the organization's numeric ID at the selected endpoint
+before discovery and again before publication. `user_ssh_keys` is different:
+it reads the authenticated user's keys and verifies the user ID via `/user`.
+Mixed imports verify both IDs. Rotating a token does not change ownership
+if the relevant IDs stay the same. Saved plans replay offline using the
+verified scope; older plans without that scope must be regenerated. Back
+up older output and use a fresh directory before reconciling Terraform state,
+especially when changing filters or replacing per-branch output with rules.
+
 `--resources='*'` imports memberships, blocks and projects once, under
 `members/`, `organization_blocks/` and `organization_projects/` respectively.
 Use `--excludes=members` with the wildcard to skip membership discovery.
@@ -54,7 +86,7 @@ choose one layout before applying Terraform. Existing files and state are not
 moved or removed. To keep the aggregate layout, select `organization` and any
 other non-overlapping services explicitly instead of using `*`.
 
-Supports only organizational resources. List of supported resources:
+Supported resources:
 
 *   `members`
     * `github_membership`

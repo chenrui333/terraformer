@@ -5,10 +5,12 @@ import json
 from github_case import ORG, REST, github_case
 
 
-def case(key):
+def case(key, *, filtered=False):
     base = REST + '/repos/demo/release-tools'
     repo_id = 'MDEwOlJlcG9zaXRvcnkzMjE='
     rule_id = 'MDIwOkJyYW5jaFByb3RlY3Rpb25SdWxlNjU0'
+    wildcard_id = 'MDIwOkJyYW5jaFByb3RlY3Rpb25SdWxlNjU1'
+    rules = {rule_id: 'main', wildcard_id: 'release/*'}
     repo = dict(id=321, node_id=repo_id, name='release-tools', full_name='demo/release-tools',
                 description='Release automation', default_branch='main', topics=['automation', 'release'],
                 private=True, visibility='private', fork=False, archived=False, has_issues=True,
@@ -19,21 +21,26 @@ def case(key):
     # RFC 8032 §7.1 test 2, public bytes only.
     deploy_key = dict(id=543, title='release-reader', read_only=True,
                       key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAID1AF8PoQ4lakrcKp00bfrycmCzPLsSWjMDNVfEq9GYM')
+    handbook = dict(repo, id=322, node_id='MDEwOlJlcG9zaXRvcnkzMjI=', name='handbook', full_name='demo/handbook')
+    handbook_path = REST + '/repos/demo/handbook'
     discovery = {
-        ORG + '/repos': [repo],
+        ORG + '/repos': [handbook, repo],
+        handbook_path + '/hooks': [],
+        handbook_path + '/collaborators': [],
+        handbook_path + '/keys': [],
         base + '/hooks': [],
-        base + '/branches': [dict(name='work', protected=False), dict(name='main', protected=True)],
         base + '/collaborators': [collaborator],
         base + '/keys': [deploy_key],
     }
     reads = {
         base: repo,
+        handbook_path: handbook,
         base + '/invitations': [],
         base + '/keys/543': deploy_key,
     }
     expected = {
-        'github_repository': ['release-tools'],
-        'github_branch_protection': [rule_id],
+        'github_repository': ['handbook', 'release-tools'],
+        'github_branch_protection': sorted(rules),
         'github_repository_collaborator': ['release-tools:reviewer'],
         'github_repository_deploy_key': ['release-tools:543'],
     }
@@ -44,21 +51,20 @@ def case(key):
         variables = request['variables']
         if not query.startswith('query'):
             return None
-        if 'repository(' in query and variables == {'name': 'release-tools', 'owner': 'demo'}:
-            return 200, {'data': {'repository': {'id': repo_id}}}
-        if 'node(' not in query:
+        if query.startswith('query TerraformerRules(') and 'branchProtectionRules(first:100, after:$cursor)' in query:
+            for parent, cursor, ids, more in (
+                (handbook, None, [], False), (repo, None, [rule_id], True), (repo, 'next', [wildcard_id], False)
+            ):
+                if variables == {'owner': 'demo', 'name': parent['name'], 'cursor': cursor}:
+                    page = dict(nodes=[dict(id=i, pattern=rules[i]) for i in ids],
+                                pageInfo=dict(hasNextPage=more, endCursor='next' if more else None))
+                    return 200, {'data': {'repository': dict(id=parent['node_id'], nameWithOwner=parent['full_name'],
+                                                             branchProtectionRules=page)}}
+        if 'node(' not in query or set(variables) != {'id'}:
             return None
-        node = variables.get('id')
-        # Neither the discovery ID nor the repository name is a GraphQL node ID.
-        # The provider importer resolves the repository and matches the rule pattern.
-        if node in ('release-tools:main', 'release-tools'):
-            message = f"Could not resolve to a node with the global id of '{node}'"
-            return 200, {'data': {'node': None}, 'errors': [{'type': 'NOT_FOUND', 'message': message}]}
-        if node == repo_id and 'branchProtectionRules(' in query:
-            rules = dict(nodes=[dict(id=rule_id, pattern='main')], pageInfo=dict(hasNextPage=False, endCursor=None))
-            return 200, {'data': {'node': dict(id=repo_id, branchProtectionRules=rules)}}
-        if node == rule_id and 'on BranchProtectionRule' in query:
-            rule = dict(id=rule_id, pattern='main', repository=dict(id=repo_id, name='release-tools'),
+        node = variables['id']
+        if node in rules and 'on BranchProtectionRule' in query:
+            rule = dict(id=node, pattern=rules[node], repository=dict(id=repo_id, name='release-tools'),
                         requiresStatusChecks=True, requiresStrictStatusChecks=True,
                         requiredStatusCheckContexts=['build', 'test'], isAdminEnforced=True,
                         requiresApprovingReviews=True, requiredApprovingReviewCount=2,
@@ -69,4 +75,12 @@ def case(key):
             return 200, {'data': {'node': rule}}
         return None
 
+    if filtered:
+        # No organization list, other repository, hook, key, or collaborator
+        # routes. The second-page wildcard is the only matching child.
+        return github_case(key, 'repositories', {}, {base: repo},
+                           {'github_repository': ['release-tools'], 'github_branch_protection': [wildcard_id]},
+                           graphql, filters=['--filter=repository=handbook:release-tools',
+                                             '--filter=repository=release-tools',
+                                             "--filter=branch_protection='release-tools:release/*'"], direct=[base])
     return github_case(key, 'repositories', discovery, reads, expected, graphql)

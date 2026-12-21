@@ -18,26 +18,31 @@ type TeamsGenerator struct {
 
 func (g *TeamsGenerator) createTeamsResources(ctx context.Context, teams []*githubAPI.Team, client *githubAPI.Client) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
+	selected := g.selectInventory("team", "team_membership", "team_repository")
 	for _, team := range teams {
-		resource := terraformutils.NewSimpleResource(
-			strconv.FormatInt(team.GetID(), 10),
-			team.GetName(),
-			"github_team",
-			"github",
-			[]string{},
-		)
-		resource.SlowQueryRequired = true
-		resources = append(resources, resource)
-		memberResources, err := g.createTeamMembersResources(ctx, team, client)
-		if err != nil {
-			return nil, err
+		if team.GetID() <= 0 || team.GetSlug() == "" || !g.matchesOrg(team.GetOrganization()) {
+			return nil, fmt.Errorf("github: invalid or out-of-scope team")
 		}
-		resources = append(resources, memberResources...)
-		repositoryResources, err := g.createTeamRepositoriesResources(ctx, team, client)
-		if err != nil {
-			return nil, err
+		id := strconv.FormatInt(team.GetID(), 10)
+		if selected.includes("team", id) {
+			resource := terraformutils.NewSimpleResource(id, team.GetName(), "github_team", "github", nil)
+			resource.SlowQueryRequired = true
+			resources = append(resources, resource)
 		}
-		resources = append(resources, repositoryResources...)
+		if selected.needsParent("team_membership", id) {
+			members, err := g.createTeamMembersResources(ctx, team, client)
+			if err != nil {
+				return nil, err
+			}
+			resources = append(resources, members...)
+		}
+		if selected.needsParent("team_repository", id) {
+			repos, err := g.createTeamRepositoriesResources(ctx, team, client)
+			if err != nil {
+				return nil, err
+			}
+			resources = append(resources, repos...)
+		}
 	}
 	return resources, nil
 }
@@ -78,6 +83,11 @@ func (g *TeamsGenerator) createTeamRepositoriesResources(ctx context.Context, te
 			return nil, fmt.Errorf("list github team repositories for %s: %w", team.GetSlug(), err)
 		}
 		for _, repo := range repos {
+			// Team grants can point outside the organization. The provider
+			// reconstructs the owner from its configuration, not the ID.
+			if !g.ownsRepository(repo) {
+				continue
+			}
 			resources = append(resources, terraformutils.NewSimpleResource(
 				strconv.FormatInt(team.GetID(), 10)+":"+repo.GetName(),
 				team.GetName()+"_"+repo.GetName(),
@@ -102,6 +112,29 @@ func (g *TeamsGenerator) InitResources() error {
 		return err
 	}
 
+	selected := g.selectInventory("team", "team_membership", "team_repository")
+	if ids := selected.parents("team"); ids != nil {
+		orgID, _ := g.Args["org_id"].(int64)
+		for _, id := range ids {
+			n, err := strconv.ParseInt(id, 10, 64)
+			if err != nil || n <= 0 || orgID <= 0 {
+				return fmt.Errorf("github: expected numeric team ID and verified organization")
+			}
+			team, _, err := client.Teams.GetTeamByID(ctx, orgID, n)
+			if err != nil {
+				return fmt.Errorf("get github team: %w", err)
+			}
+			if team.GetID() != n {
+				return fmt.Errorf("github: team does not match requested ID")
+			}
+			resources, err := g.createTeamsResources(ctx, []*githubAPI.Team{team}, client)
+			if err != nil {
+				return err
+			}
+			g.Resources = append(g.Resources, resources...)
+		}
+		return nil
+	}
 	opt := &githubAPI.ListOptions{PerPage: 100}
 
 	for {

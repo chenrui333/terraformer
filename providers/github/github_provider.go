@@ -22,6 +22,7 @@ type GithubProvider struct { //nolint
 	appID          int64
 	installationID int64
 	pem            string
+	scope          githubScope
 }
 
 func (p GithubProvider) GetResourceConnections() map[string]map[string][]string {
@@ -193,15 +194,20 @@ func (p *GithubProvider) InitService(serviceName string, verbose bool) error {
 	if !terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
 		return errors.New(p.GetName() + ": " + serviceName + " not supported service")
 	}
-	p.Service.SetArgs(map[string]interface{}{
+	p.Service.SetArgs(p.serviceArgs())
+	return nil
+}
+
+func (p *GithubProvider) serviceArgs() map[string]interface{} {
+	return map[string]interface{}{
+		"org_id":          p.scope.orgID,
 		"owner":           p.owner,
 		"token":           p.token,
 		"base_url":        p.baseURL,
 		"app_id":          p.appID,
 		"installation_id": p.installationID,
 		"pem":             p.pem,
-	})
-	return nil
+	}
 }
 
 // GetSupportedService return map of support service for Github
