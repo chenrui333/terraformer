@@ -66,6 +66,16 @@ func (az *NetworkSecurityGroupGenerator) appendRules(parent *armnetwork.Security
 	return nil
 }
 
+// Standalone security rules own these entries, not the inline NSG set.
+func (az *NetworkSecurityGroupGenerator) PostConvertHook() error {
+	for _, r := range az.Resources {
+		if r.InstanceInfo.Type == "azurerm_network_security_group" {
+			delete(r.Item, "security_rule")
+		}
+	}
+	return nil
+}
+
 func (az *NetworkSecurityGroupGenerator) InitResources() error {
 	resources, err := az.listResources()
 	if err != nil {

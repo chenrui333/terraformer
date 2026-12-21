@@ -10,9 +10,10 @@ GROUP = 'fixture-resources'
 GROUP_ID = BASE + '/resourceGroups/' + GROUP
 
 
-def arm_case(args, discovery, read_version, reads, expected):
+def arm_case(args, discovery, read_version, reads, expected, *, lookups=None):
     """Each discovery entry supplies the Azure SDK version and one or more list pages."""
     by_id = {resource['id']: resource for resource in reads}
+    lookups = lookups or {}
     namespaces = sorted({'Microsoft.Resources', *(r['type'].split('/')[0] for r in reads)})
     pages = {}
     for path, (version, *batches) in discovery.items():
@@ -51,6 +52,8 @@ def arm_case(args, discovery, read_version, reads, expected):
             page = pages.get((path, query.get('$skiptoken', ['0'])[0]))
             if page is not None:
                 return 200, page
+        if path in lookups and auth == 'Bearer ' + discovery_token and version == [read_version]:
+            return 200, lookups[path]
         if auth != 'Bearer ' + arm_token:
             return None
         if path == BASE + '/providers' and version == ['2022-09-01']:
@@ -65,7 +68,7 @@ def arm_case(args, discovery, read_version, reads, expected):
         'hosts': [LOGIN, ARM],
         'sensitive': [ENV['ARM_CLIENT_SECRET'], *tokens.values()],
         'expected': expected,
-        'discovery': list(discovery),
+        'discovery': [*discovery, *lookups],
         'reads': list(by_id),
         'route': route,
     }

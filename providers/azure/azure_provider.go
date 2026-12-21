@@ -623,6 +623,9 @@ func azureProviderMajorVersion(version string) int {
 
 func (AzureProvider) GetResourceConnections() map[string]map[string][]string {
 	return map[string]map[string][]string{
+		"aks": {
+			"subnet": []string{"vnet_subnet_id", "id", "pod_subnet_id", "id"},
+		},
 		"analysis": {
 			"resource_group": []string{"resource_group_name", "name"},
 		},
@@ -699,6 +702,10 @@ func (AzureProvider) GetResourceConnections() map[string]map[string][]string {
 		},
 		"load_balancer": {
 			"resource_group": []string{"resource_group_name", "name"},
+		},
+		"managed_identity": {
+			"resource_group":   []string{"resource_group_name", "name"},
+			"managed_identity": []string{"user_assigned_identity_id", "id"},
 		},
 		"network_interface": {
 			"resource_group": []string{
@@ -807,6 +814,7 @@ func (AzureProvider) GetResourceConnections() map[string]map[string][]string {
 
 func (p *AzureProvider) GetSupportedService() map[string]terraformutils.ServiceGenerator {
 	return map[string]terraformutils.ServiceGenerator{
+		"aks":                                  &aksGenerator{},
 		"analysis":                             &AnalysisGenerator{},
 		"app_service":                          &AppServiceGenerator{},
 		"application_gateway":                  &ApplicationGatewayGenerator{},
@@ -820,10 +828,12 @@ func (p *AzureProvider) GetSupportedService() map[string]terraformutils.ServiceG
 		"eventhub":                             &EventHubGenerator{},
 		"keyvault":                             &KeyVaultGenerator{},
 		"load_balancer":                        &LoadBalancerGenerator{},
+		"managed_identity":                     &managedIdentityGenerator{},
 		"management_lock":                      &ManagementLockGenerator{},
 		"network_interface":                    &NetworkInterfaceGenerator{},
 		"network_security_group":               &NetworkSecurityGroupGenerator{},
 		"network_watcher":                      &NetworkWatcherGenerator{},
+		"postgresql_flexible":                  &postgresFlexibleGenerator{},
 		"private_dns":                          &PrivateDNSGenerator{},
 		"private_endpoint":                     &PrivateEndpointGenerator{},
 		"public_ip":                            &PublicIPGenerator{},

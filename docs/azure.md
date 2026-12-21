@@ -51,6 +51,8 @@ export ARM_USE_OIDC=true
 
 The top-level names are `-r` selectors. The indented entries are Terraform types for [AzureRM 5.16.0](https://registry.terraform.io/providers/hashicorp/azurerm/5.16.0/docs). Use a type (with or without `azurerm_`) for typed filters, not a selector that groups multiple types.
 
+*   `aks`
+    * `azurerm_kubernetes_cluster_node_pool`
 *   `analysis`
     * `azurerm_analysis_services_server`
 *   `app_service`
@@ -143,6 +145,9 @@ The top-level names are `-r` selectors. The indented entries are Terraform types
     * `azurerm_lb_backend_address_pool`
     * `azurerm_lb_nat_rule`
     * `azurerm_lb_probe`
+*   `managed_identity`
+    * `azurerm_federated_identity_credential`
+    * `azurerm_user_assigned_identity`
 *   `management_lock`
     * `azurerm_management_lock`
 *   `network_interface`
@@ -155,6 +160,9 @@ The top-level names are `-r` selectors. The indented entries are Terraform types
     * `azurerm_network_watcher_flow_log`
     * `azurerm_virtual_machine_packet_capture`
     * `azurerm_virtual_machine_scale_set_packet_capture`
+*   `postgresql_flexible`
+    * `azurerm_postgresql_flexible_server_database`
+    * `azurerm_postgresql_flexible_server_firewall_rule`
 *   `private_dns`
     * `azurerm_private_dns_a_record`
     * `azurerm_private_dns_aaaa_record`
@@ -224,6 +232,19 @@ Keep old plans and regenerate in a new output directory using current types. The
 - `network_watcher` distinguishes VM and scale set packet captures by target. It omits continuous captures, unsupported or ambiguous targets, incomplete capture limits and unsuccessful provisioning states. Captures require a `.cap` file path or storage account ID that AzureRM can read.
 - `data_factory` already distinguishes managed Azure and Azure-SSIS runtimes. There is no separate managed runtime type to select.
 
+### AKS and managed identities
+
+`-r aks` lists successfully provisioned AKS clusters and imports only successfully provisioned **User** pools backed by virtual machine scale sets. System pools may be the cluster's inline default pool. The cluster itself is not imported and Terraformer does not request Kubernetes credentials. Use `-R` to limit discovery to one resource group.
+
+`-r managed_identity` requires an exact typed ARM ID for each identity or federation to import, even with `-r '*'`. This prevents taking ownership of identities created by Azure services. Set `ARM_TENANT_ID` to the identity's tenant GUID. The subscription and optional resource group must match. A child-only filter verifies its parent without importing it. Federation requires an HTTPS issuer without credentials or query parameters, one audience and a subject; claims-expression variants are not imported.
+
+```sh
+identity="/subscriptions/$ARM_SUBSCRIPTION_ID/resourceGroups/apps/providers/Microsoft.ManagedIdentity/userAssignedIdentities/orders"
+terraformer import azure -R apps -r managed_identity \
+  --filter="user_assigned_identity=$identity" \
+  --filter="federated_identity_credential=$identity/federatedIdentityCredentials/orders-worker"
+```
+
 ### Database discovery
 
 `-r database` discovers Azure SQL servers and their children. After the [AzureRM 4.0 removals](https://github.com/hashicorp/terraform-provider-azurerm/blob/v5.16.0/website/docs/guides/4.0-upgrade-guide.html.markdown), use `mssql_elasticpool`, `mssql_failover_group` and `mssql_virtual_network_rule` filters rather than the old `sql_` names. Only primary failover groups are imported. The system `master` database is excluded. The server owns its Microsoft Entra administrator inline; there is no separate administrator resource. Supply SQL authentication passwords securely before applying if required; Azure does not return them.
@@ -238,9 +259,11 @@ terraformer plan azure -r database --path-output ./fresh-output
 
 If your custom `--path-pattern` omits `{output}`, change the pattern to point to a new directory instead. You can keep `database` for Azure SQL. Regenerating a plan does not migrate databases or convert old resource IDs to Flexible Server IDs.
 
+`-r postgresql_flexible` imports user databases on ready PostgreSQL Flexible Servers and IPv4 firewall rules where public network access is enabled. System databases (`postgres`, `azure_sys`, `azure_maintenance`, `template0`, `template1`), names unsupported by AzureRM and databases without charset or collation are skipped. The server and administrator credentials are not imported. A typed database or firewall rule filter selects only that child type.
+
 ### Virtual networks and subnets
 
-Terraformer will import `azurerm_virtual_network` config with inlined subnet information swipped, in order to avoid any potential circular dependencies. To import the subnet information, please also import `azurerm_subnet`.
+Use `-r virtual_network,subnet,network_security_group,route_table` to import a network, its subnets and associations, security rules and routes. Terraformer generates standalone subnets, security rules and routes rather than managing them a second time inside their parents. Subnet associations use the full subnet ID.
 
 ### Storage containers and blobs
 
