@@ -72,7 +72,8 @@ func (SecurityGenerator) createResources(securityGroups []types.SecurityGroup) [
 			strings.Trim(StringValue(sg.GroupName)+"_"+groupID, " "),
 			"aws_security_group",
 			"aws",
-			map[string]string{},
+			// This provider-only deletion preference is not returned by EC2.
+			map[string]string{"revoke_rules_on_delete": "false"},
 			SgAllowEmptyValues,
 			ruleAttributes))
 	}
@@ -326,6 +327,9 @@ func (g *SecurityGenerator) PostConvertHook() error {
 				delete(resource.Item, "source_security_group_id")
 			}
 		} else if resource.InstanceInfo.Type == "aws_security_group" {
+			if err := ecsNormalizeTimeouts(&resource); err != nil {
+				return fmt.Errorf("normalize security group timeouts: %w", err)
+			}
 			delete(resource.Item, "tags_all")
 			if resource.Item["clearRules"] == true {
 				delete(resource.Item, "ingress")

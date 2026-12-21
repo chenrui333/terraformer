@@ -15,6 +15,21 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
+func TestSecurityGroupReadPreservesConfiguredTimeouts(t *testing.T) {
+	var g SecurityGenerator
+	sg := terraformutils.NewSimpleResource("sg-web", "web", "aws_security_group", "aws", nil)
+	sg.Item = map[string]interface{}{"timeouts": map[string]interface{}{"delete": "8m"}, "revoke_rules_on_delete": "true"}
+	const raw = `{"timeouts":{"delete":"8m","create":null},"revoke_rules_on_delete":true}`
+	sg.InstanceState.SetTypedAttributes([]byte(raw))
+	g.Resources = []terraformutils.Resource{sg}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	if string(sg.InstanceState.TypedAttributes) != raw || sg.Item["timeouts"] == nil || sg.Item["revoke_rules_on_delete"] != "true" {
+		t.Fatalf("lost explicit timeout or deletion preference: %v", sg.Item)
+	}
+}
+
 func TestSecurityGroupInlineRuleObjectShape(t *testing.T) {
 	sg := terraformutils.NewSimpleResource("sg-web", "web", "aws_security_group", "aws", nil)
 	ingress := map[string]interface{}{"security_groups": []interface{}{"210987654321/sg-foreign"}}
