@@ -118,11 +118,17 @@ func (p *DatadogProvider) Init(args []string) error {
 		})
 	}
 	configV1 := datadog.NewConfiguration()
+	// Pin refresh to the discovery origin, including the SDK default. An
+	// empty api_url lets the Terraform provider select an unrelated DD_HOST.
+	site, err := configV1.ServerURLWithContext(auth, "v2.UsersApi.GetCurrentUser")
+	if err != nil {
+		return errors.New("datadog: cannot resolve discovery site")
+	}
 	datadogClient := datadog.NewAPIClient(configV1)
 
 	p.apiKey = apiKey
 	p.appKey = appKey
-	p.apiURL = apiURL
+	p.apiURL = site
 	p.validate = validate
 	p.auth = auth
 	p.datadogClient = datadogClient
@@ -146,10 +152,6 @@ func (p *DatadogProvider) VerifiedImportScope(ctx context.Context) (string, erro
 	defer cancel()
 	stop := context.AfterFunc(ctx, cancel)
 	defer stop()
-	site, err := p.datadogClient.Cfg.ServerURLWithContext(auth, "v2.UsersApi.GetCurrentUser")
-	if err != nil {
-		return "", unverified
-	}
 	current, resp, err := datadogV2.NewUsersApi(p.datadogClient).GetCurrentUser(auth)
 	if resp != nil && resp.Body != nil {
 		_ = resp.Body.Close()
@@ -167,7 +169,7 @@ func (p *DatadogProvider) VerifiedImportScope(ctx context.Context) (string, erro
 	if user.GetType() != datadogV2.USERSTYPE_USERS || data.GetType() != datadogV2.ORGANIZATIONSTYPE_ORGS {
 		return "", unverified
 	}
-	return terraformutils.ImportScopeDigest(ctx, p.GetName(), site, data.GetId())
+	return terraformutils.ImportScopeDigest(ctx, p.GetName(), p.apiURL, data.GetId())
 }
 
 func optionalInitArg(args []string, index int) string {

@@ -43,11 +43,35 @@ func TestDatadogProviderInitClearsStaleOptionalState(t *testing.T) {
 	if provider.appKey != "" {
 		t.Fatalf("appKey = %q, want empty", provider.appKey)
 	}
-	if provider.apiURL != "" {
-		t.Fatalf("apiURL = %q, want empty", provider.apiURL)
+	if provider.apiURL == "https://old.example.com" {
+		t.Fatal("retained stale API site")
 	}
 	if provider.validate {
 		t.Fatal("validate = true, want false")
+	}
+}
+
+func TestDatadogRefreshMatchesDiscovery(t *testing.T) {
+	t.Setenv("DD_HOST", "https://other.example.com")
+	for _, tc := range []struct{ name, flag, env, want string }{
+		{"default", "", "", "https://api.datadoghq.com"},
+		{"environment", "", "https://api.datadoghq.eu/", "https://api.datadoghq.eu"},
+		{"flag", "https://site.example.com:8080/", "https://api.datadoghq.eu", "https://site.example.com:8080"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("DATADOG_HOST", tc.env)
+			var p DatadogProvider
+			if err := p.Init([]string{"fixture-api", "fixture-app", tc.flag, "false"}); err != nil {
+				t.Fatal(err)
+			}
+			site, err := p.datadogClient.Cfg.ServerURLWithContext(p.auth, "v1.MonitorsApi.ListMonitors")
+			if err != nil || site != tc.want {
+				t.Fatalf("discovery site = %q, want %q: %v", site, tc.want, err)
+			}
+			if got := p.GetConfig().GetAttr("api_url").AsString(); got != site {
+				t.Fatalf("refresh site = %q, want discovery site %q", got, site)
+			}
+		})
 	}
 }
 

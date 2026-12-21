@@ -74,9 +74,6 @@ type pagerDutyServicePD struct {
 }
 
 func getPagerDutyIntegration(apiKey, appKey, apiURL string) (*pagerDutyIntegration, error) {
-	if apiURL == "" {
-		apiURL = "https://api.datadoghq.com"
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
