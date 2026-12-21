@@ -171,9 +171,10 @@ func TestCloudFrontSubscriptionDiscovery(t *testing.T) {
 				switch r.URL.Path {
 				case "/2020-05-31/distribution":
 					fmt.Fprint(w, `<DistributionList><Items>
-						<DistributionSummary><Id>tenant</Id><ConnectionMode>tenant-only</ConnectionMode></DistributionSummary>
-						<DistributionSummary><Id>D1</Id></DistributionSummary>
-						<DistributionSummary><Id>D2</Id></DistributionSummary>
+						<DistributionSummary><Id>tenant</Id><Status>Deployed</Status><ConnectionMode>tenant-only</ConnectionMode></DistributionSummary>
+						<DistributionSummary><Id>pending</Id><Status>InProgress</Status></DistributionSummary>
+						<DistributionSummary><Id>D1</Id><Status>Deployed</Status></DistributionSummary>
+						<DistributionSummary><Id>D2</Id><Status>Deployed</Status></DistributionSummary>
 						</Items><IsTruncated>false</IsTruncated></DistributionList>`)
 				case "/2020-05-31/distributions/D1/monitoring-subscription":
 					status := http.StatusNotFound
@@ -204,6 +205,33 @@ func TestCloudFrontSubscriptionDiscovery(t *testing.T) {
 			if err != nil || len(g.Resources) != 1 || g.Resources[0].InstanceInfo.Type != "aws_cloudfront_monitoring_subscription" ||
 				g.Resources[0].InstanceState.ID != "D2" {
 				t.Fatalf("expected only the surviving subscription: %#v, %v", g.Resources, err)
+			}
+		})
+	}
+}
+
+func TestCloudFrontRejectsIncompleteInventory(t *testing.T) {
+	for _, tc := range []struct{ filter, body string }{
+		{"cloudfront_distribution=D1", `<DistributionList><IsTruncated>true</IsTruncated></DistributionList>`},
+		{"cloudfront_cache_policy=C1", `<CachePolicyList><NextMarker>cycle</NextMarker></CachePolicyList>`},
+		{"cloudfront_origin_request_policy=O1", `<OriginRequestPolicyList><NextMarker>cycle</NextMarker></OriginRequestPolicyList>`},
+		{"cloudfront_response_headers_policy=R1", `<ResponseHeadersPolicyList><NextMarker>cycle</NextMarker></ResponseHeadersPolicyList>`},
+		{"cloudfront_origin_access_control=A1", `<OriginAccessControlList><IsTruncated>true</IsTruncated></OriginAccessControlList>`},
+	} {
+		t.Run(tc.filter, func(t *testing.T) {
+			calls := 0
+			g := &CloudFrontGenerator{AWSService: discoveryService(func(*http.Request) (*http.Response, error) {
+				calls++
+				if calls > 2 {
+					t.Fatal("repeated a cursor")
+				}
+				return discoveryXML(200, tc.body)
+			})}
+			if err := g.ParseFilters([]string{tc.filter}); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.InitResources(); err == nil {
+				t.Fatal("accepted partial CloudFront inventory")
 			}
 		})
 	}

@@ -211,7 +211,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_cloudfront_response_headers_policy`
     * `aws_cloudfront_vpc_origin`
     * Use typed filters to limit discovery to selected families, e.g. `--filter='Type=cloudfront_connection_group;Name=id;Value=CGROUP123EXAMPLE'`. Monitoring subscription IDs are distribution IDs; key value store import IDs are names, not refreshed UUIDs.
-    * With AWS provider 6.75.0, Terraformer imports deployed standard IPv4 Anycast lists (3 or 21 addresses, no IPAM) and deployed non-default connection groups without viewer fallback. Tenant-only distributions are not standard distributions. Only custom cache, origin request and response headers policies are imported.
+    * With AWS provider 6.75.0, Terraformer imports deployed standard IPv4 Anycast lists (3 or 21 addresses, no IPAM) and deployed non-default connection groups without viewer fallback. Distribution discovery includes only deployed, non-tenant distributions. Only custom cache, origin request and response headers policies are imported.
     * Unfiltered discovery skips unavailable optional families, including those denied by IAM. Select a type explicitly to require read access to that family. Unexpected discovery failures stop the import.
 *   `cloudhsm`
     * `aws_cloudhsm_v2_cluster`

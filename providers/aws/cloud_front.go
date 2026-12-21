@@ -116,6 +116,7 @@ func (g *CloudFrontGenerator) loadDistributions(svc *cloudfrontSDKReader, distri
 			return nil
 		}
 	}
+	seen := awsPageTokens{}
 	p := cloudfront.NewListDistributionsPaginator(svc, &cloudfront.ListDistributionsInput{})
 	for p.HasMorePages() {
 		page, e := p.NextPage(context.TODO())
@@ -123,11 +124,14 @@ func (g *CloudFrontGenerator) loadDistributions(svc *cloudfrontSDKReader, distri
 			return e
 		}
 		if page.DistributionList == nil {
-			continue
+			return errors.New("ListDistributions returned no distribution list")
+		}
+		if err := seen.check("ListDistributions", page.DistributionList.NextMarker, aws.ToBool(page.DistributionList.IsTruncated)); err != nil {
+			return err
 		}
 		for _, distribution := range page.DistributionList.Items {
 			distributionID := StringValue(distribution.Id)
-			if distributionID == "" || distribution.ConnectionMode == types.ConnectionModeTenantOnly {
+			if distributionID == "" || distribution.ConnectionMode == types.ConnectionModeTenantOnly || StringValue(distribution.Status) != "Deployed" {
 				continue
 			}
 			if subscriptions {
@@ -144,7 +148,8 @@ func (g *CloudFrontGenerator) loadDistributions(svc *cloudfrontSDKReader, distri
 				"aws_cloudfront_distribution",
 				"aws",
 				map[string]string{
-					"retain_on_delete": "false",
+					"retain_on_delete":    "false",
+					"wait_for_deployment": "true",
 				},
 				cloudFrontAllowEmptyValues,
 				map[string]interface{}{},
@@ -191,6 +196,7 @@ func (g *CloudFrontGenerator) loadMonitoringSubscription(svc *cloudfrontSDKReade
 }
 
 func (g *CloudFrontGenerator) loadCachePolicy(svc *cloudfrontSDKReader) error {
+	seen := awsPageTokens{}
 	var marker *string
 	for {
 		out, err := svc.ListCachePolicies(context.TODO(), &cloudfront.ListCachePoliciesInput{
@@ -220,6 +226,9 @@ func (g *CloudFrontGenerator) loadCachePolicy(svc *cloudfrontSDKReader) error {
 			))
 		}
 		marker = out.CachePolicyList.NextMarker
+		if err := seen.check("ListCachePolicies", marker, false); err != nil {
+			return err
+		}
 		if StringValue(marker) == "" {
 			break
 		}
@@ -228,6 +237,7 @@ func (g *CloudFrontGenerator) loadCachePolicy(svc *cloudfrontSDKReader) error {
 }
 
 func (g *CloudFrontGenerator) loadOriginAccessControls(svc *cloudfrontSDKReader) error {
+	seen := awsPageTokens{}
 	var marker *string
 	for {
 		out, err := svc.ListOriginAccessControls(context.TODO(), &cloudfront.ListOriginAccessControlsInput{Marker: marker})
@@ -251,6 +261,9 @@ func (g *CloudFrontGenerator) loadOriginAccessControls(svc *cloudfrontSDKReader)
 			))
 		}
 		marker = out.OriginAccessControlList.NextMarker
+		if err := seen.check("ListOriginAccessControls", marker, aws.ToBool(out.OriginAccessControlList.IsTruncated)); err != nil {
+			return err
+		}
 		if StringValue(marker) == "" {
 			break
 		}
@@ -286,6 +299,7 @@ func (g *CloudFrontGenerator) loadOriginAccessIdentities(svc *cloudfrontSDKReade
 }
 
 func (g *CloudFrontGenerator) loadOriginRequestPolicies(svc *cloudfrontSDKReader) error {
+	seen := awsPageTokens{}
 	var marker *string
 	for {
 		out, err := svc.ListOriginRequestPolicies(context.TODO(), &cloudfront.ListOriginRequestPoliciesInput{
@@ -315,6 +329,9 @@ func (g *CloudFrontGenerator) loadOriginRequestPolicies(svc *cloudfrontSDKReader
 			))
 		}
 		marker = out.OriginRequestPolicyList.NextMarker
+		if err := seen.check("ListOriginRequestPolicies", marker, false); err != nil {
+			return err
+		}
 		if StringValue(marker) == "" {
 			break
 		}
@@ -323,6 +340,7 @@ func (g *CloudFrontGenerator) loadOriginRequestPolicies(svc *cloudfrontSDKReader
 }
 
 func (g *CloudFrontGenerator) loadResponseHeadersPolicies(svc *cloudfrontSDKReader) error {
+	seen := awsPageTokens{}
 	var marker *string
 	for {
 		out, err := svc.ListResponseHeadersPolicies(context.TODO(), &cloudfront.ListResponseHeadersPoliciesInput{
@@ -352,6 +370,9 @@ func (g *CloudFrontGenerator) loadResponseHeadersPolicies(svc *cloudfrontSDKRead
 			))
 		}
 		marker = out.ResponseHeadersPolicyList.NextMarker
+		if err := seen.check("ListResponseHeadersPolicies", marker, false); err != nil {
+			return err
+		}
 		if StringValue(marker) == "" {
 			break
 		}
