@@ -695,6 +695,7 @@
       "evidence": "The provider has no importer. GetGroup lists users but does not recover the required Terraform membership name. Terraformer already manages these relationships through aws_iam_user_group_membership.",
       "status": "not-importable",
       "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
         "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/iam/group_membership.go"
       ]
     },
@@ -705,6 +706,7 @@
       "evidence": "The provider requires private_key on upload. GetServerCertificate returns the certificate body, chain and metadata, not the private key.",
       "status": "secret-required",
       "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
         "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/iam/server_certificate.go",
         "https://docs.aws.amazon.com/IAM/latest/APIReference/API_GetServerCertificate.html"
       ]
@@ -728,6 +730,7 @@
       "evidence": "The provider has no importer and requires plaintext or plaintext_wo. Key discovery cannot reconstruct the input supplied to Encrypt.",
       "status": "not-importable",
       "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
         "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/kms/ciphertext.go"
       ]
     },
@@ -793,6 +796,7 @@
       "evidence": "The provider calls Invoke with required input. ListFunctions cannot reconstruct an invocation payload or establish that Terraform should repeat the operation.",
       "status": "action-style",
       "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
         "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/lambda/invocation.go"
       ]
     },
@@ -1494,6 +1498,7 @@
       "evidence": "The provider reads GetSecretValue and writes secret_string or secret_binary to state. Import only the parent aws_secretsmanager_secret metadata.",
       "status": "unsupported",
       "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
         "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/secretsmanager/secret_version.go"
       ]
     },
