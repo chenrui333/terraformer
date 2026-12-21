@@ -15,22 +15,19 @@ type InstanceGenerator struct {
 }
 
 func (g *InstanceGenerator) loadInstances(sdk *ycsdk.SDK, folderID string) ([]*compute.Instance, error) {
-	instances := []*compute.Instance{}
-	pageToken := ""
+	client := compute.NewInstanceServiceClient(yandexGRPCClient(sdk))
+	req := &compute.ListInstancesRequest{FolderId: folderID, PageSize: defaultPageSize}
+	var instances []*compute.Instance
 	for {
-		resp, err := compute.NewInstanceServiceClient(yandexGRPCClient(sdk)).List(context.Background(), &compute.ListInstancesRequest{
-			FolderId:  folderID,
-			PageSize:  defaultPageSize,
-			PageToken: pageToken,
-		})
-
+		resp, err := client.List(context.Background(), req)
 		if err != nil {
 			return nil, err
 		}
 
 		instances = append(instances, resp.GetInstances()...)
 
-		if resp.GetNextPageToken() == "" {
+		req.PageToken = resp.GetNextPageToken()
+		if req.PageToken == "" {
 			break
 		}
 	}
