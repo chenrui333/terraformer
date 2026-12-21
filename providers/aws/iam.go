@@ -664,6 +664,18 @@ func (g *IamGenerator) getServiceLinkedRoles(svc *iamSDKReader) error {
 	return nil
 }
 
+// AWS policy variables can include paths (e.g. ${aws:PrincipalTag/team}).
+// Escape the raw policy once, including Terraform's directive marker.
+func wrapIAMPolicy(item map[string]any, field string) {
+	policy, _ := item[field].(string)
+	if policy == "" {
+		return
+	}
+	policy = strings.ReplaceAll(policy, "${", "$${")
+	policy = strings.ReplaceAll(policy, "%{", "%%{")
+	item[field] = "<<POLICY\n" + policy + "\nPOLICY"
+}
+
 func (g *IamGenerator) PostConvertHook() error {
 	// Only reference users that survived filtering and refresh.
 	users := make(map[string]string)
@@ -672,26 +684,25 @@ func (g *IamGenerator) PostConvertHook() error {
 			users[resource.InstanceState.ID] = resource.InstanceInfo.Id
 		}
 	}
-	for i, resource := range g.Resources {
+	for _, resource := range g.Resources {
 		switch resource.InstanceInfo.Type {
+		case "aws_iam_openid_connect_provider":
+			// IAM returns the issuer without a scheme, but configuration requires HTTPS.
+			if issuer, _ := resource.Item["url"].(string); issuer != "" && !strings.Contains(issuer, "://") {
+				resource.Item["url"] = "https://" + issuer
+			}
 		case "aws_iam_access_key":
 			if address := users[resource.InstanceState.Attributes["user"]]; address != "" {
 				resource.Item["depends_on"] = []string{address}
 			}
 		case "aws_iam_policy", "aws_iam_user_policy", "aws_iam_group_policy", "aws_iam_role_policy":
-			policy := g.escapeAwsInterpolation(resource.Item["policy"].(string))
-			resource.Item["policy"] = fmt.Sprintf(`<<POLICY
-%s
-POLICY`, policy)
+			wrapIAMPolicy(resource.Item, "policy")
 		case "aws_iam_role":
 			// The provider also reads these deprecated fields on the role.
 			// Policy ownership belongs to the standalone resources.
 			delete(resource.Item, "inline_policy")
 			delete(resource.Item, "managed_policy_arns")
-			policy := g.escapeAwsInterpolation(resource.Item["assume_role_policy"].(string))
-			g.Resources[i].Item["assume_role_policy"] = fmt.Sprintf(`<<POLICY
-%s
-POLICY`, policy)
+			wrapIAMPolicy(resource.Item, "assume_role_policy")
 		case "aws_iam_instance_profile":
 			delete(resource.Item, "roles")
 		}
