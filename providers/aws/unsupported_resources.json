@@ -689,6 +689,27 @@
       ]
     },
     {
+      "resource": "aws_iam_group_membership",
+      "service_family": "iam",
+      "reason": "Authoritative group membership would overlap imported per-user memberships.",
+      "evidence": "The provider has no importer. GetGroup lists users but does not recover the required Terraform membership name. Terraformer already manages these relationships through aws_iam_user_group_membership.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/iam/group_membership.go"
+      ]
+    },
+    {
+      "resource": "aws_iam_server_certificate",
+      "service_family": "iam",
+      "reason": "Imported IAM server certificates cannot recover their required private key.",
+      "evidence": "The provider requires private_key on upload. GetServerCertificate returns the certificate body, chain and metadata, not the private key.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/iam/server_certificate.go",
+        "https://docs.aws.amazon.com/IAM/latest/APIReference/API_GetServerCertificate.html"
+      ]
+    },
+    {
       "resource": "aws_ivs_playback_key_pair",
       "service_family": "ivs",
       "reason": "IVS playback key pairs require public_key, but IVS GetPlaybackKeyPair and ListPlaybackKeyPairs responses do not return the public key material needed to seed an imported resource.",
@@ -698,6 +719,16 @@
         "https://github.com/chenrui333/terraformer/issues/338",
         "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ivs_playback_key_pair",
         "https://docs.aws.amazon.com/ivs/latest/LowLatencyAPIReference/API_GetPlaybackKeyPair.html"
+      ]
+    },
+    {
+      "resource": "aws_kms_ciphertext",
+      "service_family": "kms",
+      "reason": "An encryption operation is not a discoverable KMS object.",
+      "evidence": "The provider has no importer and requires plaintext or plaintext_wo. Key discovery cannot reconstruct the input supplied to Encrypt.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/kms/ciphertext.go"
       ]
     },
     {
@@ -753,6 +784,16 @@
       "references": [
         "https://github.com/chenrui333/terraformer/issues/338",
         "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lakeformation_resource_lf_tags"
+      ]
+    },
+    {
+      "resource": "aws_lambda_invocation",
+      "service_family": "lambda",
+      "reason": "Invocations run user code rather than describe persistent Lambda configuration.",
+      "evidence": "The provider calls Invoke with required input. ListFunctions cannot reconstruct an invocation payload or establish that Terraform should repeat the operation.",
+      "status": "action-style",
+      "references": [
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/lambda/invocation.go"
       ]
     },
     {
@@ -1444,6 +1485,16 @@
       "references": [
         "https://github.com/chenrui333/terraformer/issues/338",
         "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/sagemaker_training_job"
+      ]
+    },
+    {
+      "resource": "aws_secretsmanager_secret_version",
+      "service_family": "secretsmanager",
+      "reason": "Importing a secret version can expose its value in generated files.",
+      "evidence": "The provider reads GetSecretValue and writes secret_string or secret_binary to state. Import only the parent aws_secretsmanager_secret metadata.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/secretsmanager/secret_version.go"
       ]
     },
     {
