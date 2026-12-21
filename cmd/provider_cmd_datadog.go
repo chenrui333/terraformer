@@ -4,6 +4,8 @@
 package cmd
 
 import (
+	"slices"
+
 	datadog_terraforming "github.com/chenrui333/terraformer/providers/datadog"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/spf13/cobra"
@@ -21,6 +23,13 @@ func newCmdDatadogImporter(options ImportOptions) *cobra.Command {
 		Long:  "Import current state to Terraform configuration from Datadog",
 		RunE: func(_ *cobra.Command, _ []string) error {
 			provider := newDataDogProvider()
+			if slices.Contains(options.Resources, "*") {
+				filters, err := terraformutils.ParseFilters(options.Filter)
+				if err != nil {
+					return err
+				}
+				options.Resources = datadog_terraforming.WildcardServices(providerServices(provider), options.Resources, options.Excludes, filters)
+			}
 			err := Import(provider, options, []string{apiKey, appKey, apiURL, validate})
 			if err != nil {
 				return err

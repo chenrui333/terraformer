@@ -4,6 +4,7 @@ package datadog
 
 import (
 	"context"
+	"errors"
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
@@ -21,24 +22,19 @@ func initDashboardResources(
 	auth := service.Args["auth"].(context.Context)
 	api := datadogV1.NewDashboardsApi(datadogClient)
 
-	resources := []terraformutils.Resource{}
-	for _, filter := range service.Filter {
-		if filter.FieldPath != "id" || !filter.IsApplicable(serviceName) {
-			continue
-		}
-
-		for _, value := range filter.AcceptableValues {
-			dashboard, httpResp, err := api.GetDashboard(auth, value)
+	if ids := definitionIDs(service.Filter, serviceName); ids != nil {
+		resources := make([]terraformutils.Resource, 0, len(ids))
+		for _, id := range ids {
+			dashboard, httpResp, err := api.GetDashboard(auth, id)
 			closeDatadogResponseBody(httpResp)
 			if err != nil {
 				return err
 			}
-
-			resources = append(resources, createResource(dashboard.GetId()))
+			if dashboard.GetId() != id {
+				return errors.New("datadog: dashboard ID does not match requested ID")
+			}
+			resources = append(resources, createResource(id))
 		}
-	}
-
-	if len(resources) > 0 {
 		service.Resources = resources
 		return nil
 	}
@@ -60,6 +56,9 @@ func listDatadogDashboards(auth context.Context, api *datadogV1.DashboardsApi) (
 	for item := range items {
 		if item.Error != nil {
 			return nil, item.Error
+		}
+		if item.Item.GetId() == "" {
+			return nil, errors.New("datadog: missing dashboard ID")
 		}
 		dashboards = append(dashboards, item.Item)
 	}

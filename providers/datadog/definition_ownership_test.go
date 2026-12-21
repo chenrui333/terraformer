@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package datadog
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"testing"
+
+	"github.com/chenrui333/terraformer/terraformutils"
+)
+
+func TestDefinitionWildcardOwnership(t *testing.T) {
+	for _, tc := range []struct {
+		name                           string
+		requested, excluded, raw, want []string
+	}{
+		{"defaults", nil, nil, nil, []string{"dashboard", "monitor", "role"}},
+		{"explicit", []string{"dashboard_json"}, nil, nil, []string{"dashboard_json", "monitor", "role"}},
+		{"alternate", nil, []string{"dashboard"}, nil, []string{"dashboard_v2", "monitor", "role"}},
+		{"typed", nil, nil, []string{"datadog_dashboard_json=abc", "monitor_json=1"}, []string{"dashboard_json", "monitor_json", "role"}},
+		{"excluded filter", nil, []string{"monitor_json"}, []string{"monitor_json=1"}, []string{"dashboard", "role"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			filters, err := terraformutils.ParseFilters(tc.raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			catalog := []string{"dashboard", "dashboard_v2", "dashboard_json", "monitor", "monitor_json", "role"}
+			got := WildcardServices(catalog, append(tc.requested, "*"), tc.excluded, filters)
+			got = slices.DeleteFunc(got, func(s string) bool { return slices.Contains(tc.excluded, s) })
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("wildcard selected %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDefinitionPlanOwnership(t *testing.T) {
+	p := &DatadogProvider{}
+	for _, family := range definitionFamilies {
+		for _, name := range family[1:] {
+			row := func(name, id string) terraformutils.Resource {
+				return terraformutils.NewSimpleResource(id, name, "datadog_"+name, "datadog", nil)
+			}
+			plan := map[string][]terraformutils.Resource{family[0]: {row(family[0], "123")}, name: {row(name, "123")}}
+			if err := p.ValidateImportPlan(plan); err == nil {
+				t.Fatalf("accepted duplicate %s ownership", name)
+			}
+			plan[name] = []terraformutils.Resource{row(name, "456")}
+			if err := p.ValidateImportPlan(plan); err != nil {
+				t.Fatal(err)
+			}
+			plan["role"] = plan[name]
+			delete(plan, name)
+			if err := p.ValidateImportPlan(plan); err == nil {
+				t.Fatalf("accepted regrouped %s", name)
+			}
+		}
+	}
+}
+
+func TestDefinitionDiscoveryIntersection(t *testing.T) {
+	calls := 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/monitor/2":
+			_, _ = fmt.Fprint(w, `{"id":2,"type":"synthetics alert","query":"synthetics query"}`)
+		case "/api/v1/dashboard/abc":
+			_, _ = fmt.Fprint(w, `{"id":"different","layout_type":"ordered","title":"Fixture","widgets":[]}`)
+		default:
+			t.Errorf("unexpected request %s", r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	defer s.Close()
+	for _, tc := range []struct {
+		name      string
+		raw       []string
+		wantCalls int
+		wantErr   bool
+	}{
+		{"monitor", []string{"monitor=1:2:2", "Name=id;Value=2:3"}, 1, false},
+		{"monitor_json", []string{"monitor_json=2", "monitor_json=3"}, 0, false},
+		{"dashboard", []string{"dashboard_json=abc"}, 0, false},
+		{"dashboard_v2", []string{"dashboard_v2=a", "dashboard_v2=b"}, 0, false},
+		{"dashboard_json", []string{"datadog_dashboard_json=abc"}, 1, true},
+	} {
+		g := (&DatadogProvider{}).GetSupportedService()[tc.name]
+		g.SetArgs(newDashboardingTestService(s, nil).Args)
+		if err := g.ParseFilters(tc.raw); err != nil {
+			t.Fatal(err)
+		}
+		calls = 0
+		err := g.InitResources()
+		if (err != nil) != tc.wantErr || len(g.GetResources()) != 0 || calls != tc.wantCalls {
+			t.Fatalf("%s: calls=%d resources=%d err=%v", tc.name, calls, len(g.GetResources()), err)
+		}
+	}
+}

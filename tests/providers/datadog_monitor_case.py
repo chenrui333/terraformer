@@ -5,7 +5,7 @@ import json
 from datadog_case import datadog_case
 
 
-def case(key):
+def case(key, *, direct=False):
     base = '/api/v1/monitor'
     monitor = {
         'id': 90123,
@@ -32,10 +32,14 @@ def case(key):
 
     def get(path, query):
         if path == base and query == {'page': ['0'], 'page_size': ['1000']}:
-            return [synthetic, monitor]
+            # The whole first page is owned by Synthetics. Pagination must
+            # count API rows rather than eligible Terraform resources.
+            return [dict(synthetic, id=synthetic['id'] + i) for i in range(1000)]
+        if path == base and query == {'page': ['1'], 'page_size': ['1000']}:
+            return [monitor]
         # Both monitors are readable. A missing detail would let a broken
         # discovery filter pass when the provider drops a 404 from state.
-        if query == {'with_assets': ['true']}:
+        if query == {'with_assets': ['true']} or (direct and not query):
             if path == detail:
                 return monitor
             if path == f"{base}/{synthetic['id']}":

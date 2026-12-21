@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package datadog
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/chenrui333/terraformer/terraformutils"
+)
+
+// Each family uses one API inventory. Order determines the wildcard default.
+var definitionFamilies = [][]string{
+	{"dashboard", "dashboard_v2", "dashboard_json"},
+	{"monitor", "monitor_json"},
+}
+
+func definitionFamily(name string) []string {
+	for _, family := range definitionFamilies {
+		if slices.Contains(family, name) {
+			return family
+		}
+	}
+	return nil
+}
+
+// WildcardServices narrows only wildcard discovery, not the list command or
+// the provider catalog. A typed selection must never expand to an unfiltered
+// copy of the same inventory under an alternative representation.
+func WildcardServices(catalog, requested, excludes []string, filters []terraformutils.ResourceFilter) []string {
+	for _, family := range definitionFamilies {
+		var selected []string
+		for _, f := range filters {
+			name := strings.TrimPrefix(f.ServiceName, "datadog_")
+			if slices.Contains(family, name) {
+				selected = append(selected, name)
+			}
+		}
+		if len(selected) == 0 {
+			for _, name := range family {
+				if slices.Contains(requested, name) && !slices.Contains(excludes, name) {
+					selected = append(selected, name)
+				}
+			}
+		}
+		if len(selected) == 0 {
+			for _, name := range family {
+				if !slices.Contains(excludes, name) {
+					selected = append(selected, name)
+					break
+				}
+			}
+		}
+		catalog = slices.DeleteFunc(catalog, func(name string) bool {
+			return slices.Contains(family, name) && !slices.Contains(selected, name)
+		})
+	}
+	return catalog
+}
+
+// nil means list; a non-nil empty intersection must make no requests.
+func definitionIDs(filters []terraformutils.ResourceFilter, name string) []string {
+	family := definitionFamily(name)
+	var ids []string
+	var typed, selected bool
+	for i := range filters {
+		f := &filters[i]
+		service := strings.TrimPrefix(f.ServiceName, "datadog_")
+		if slices.Contains(family, service) {
+			f.ServiceName = service // use the same selector in both cleanup passes
+			typed = true
+			selected = selected || service == name
+		}
+		if !f.IsApplicable(name) || f.FieldPath != "id" {
+			continue
+		}
+		if ids == nil {
+			ids = make([]string, 0, len(f.AcceptableValues))
+			seen := make(map[string]bool, len(f.AcceptableValues))
+			for _, id := range f.AcceptableValues {
+				if !seen[id] {
+					ids = append(ids, id)
+					seen[id] = true
+				}
+			}
+		} else {
+			ids = slices.DeleteFunc(ids, func(id string) bool { return !slices.Contains(f.AcceptableValues, id) })
+		}
+	}
+	if typed && !selected {
+		return []string{}
+	}
+	return ids
+}
+
+// ValidateImportPlan checks the refreshed identities, including edited plans.
+// Different representations may coexist only for disjoint sets of IDs.
+func (*DatadogProvider) ValidateImportPlan(services map[string][]terraformutils.Resource) error {
+	type identity struct{ family, id string }
+	owners := make(map[identity]string)
+	for service, rows := range services {
+		for i := range rows {
+			r := &rows[i]
+			if r.InstanceInfo == nil || r.InstanceState == nil {
+				continue // common plan validation reports incomplete rows
+			}
+			name := strings.TrimPrefix(r.InstanceInfo.Type, "datadog_")
+			family := definitionFamily(name)
+			if family == nil {
+				continue
+			}
+			if name != service {
+				return fmt.Errorf("datadog: %s must be imported under its own service", name)
+			}
+			key := identity{family[0], r.InstanceState.ID}
+			if old, exists := owners[key]; exists && old != name {
+				return fmt.Errorf("datadog: %s and %s own the same %s; select one representation or filter by disjoint IDs", old, name, key.family)
+			}
+			owners[key] = name
+		}
+	}
+	return nil
+}
