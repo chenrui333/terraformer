@@ -31,14 +31,14 @@ func (plan *ImportPlan) checkSelectors() error {
 		}
 		service = func(name string) error {
 			switch name {
-			case "addresses", "address_groups", "services", "service_groups", "tags", "zones":
+			case "addresses", "address_groups", "services", "service_groups", "tags", "zones", "security_policy_rules":
 				return fresh
 			}
 			return nil
 		}
 		resource = func(name string) error {
 			switch strings.TrimPrefix(name, "panos_") {
-			case "address", "service":
+			case "address", "service", "security_policy_rules":
 				return fresh
 			}
 			return nil
@@ -134,9 +134,10 @@ func (plan *ImportPlan) checkSelectors() error {
 					var object struct {
 						Location map[string]any `json:"location"`
 						Name     string         `json:"name"`
+						Names    []string       `json:"names"`
 					}
 					if data, err := base64.StdEncoding.DecodeString(id); err == nil &&
-						json.Unmarshal(data, &object) == nil && object.Location != nil && object.Name != "" {
+						json.Unmarshal(data, &object) == nil && object.Location != nil && (object.Name != "" || len(object.Names) != 0) {
 						return errors.New("panos: v2 object IDs require a fresh import with --panos-v2")
 					}
 				}

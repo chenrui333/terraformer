@@ -7,6 +7,7 @@ package cmd
 import (
 	"errors"
 	"log"
+	"slices"
 	"strings"
 
 	panos_terraforming "github.com/chenrui333/terraformer/providers/panos"
@@ -30,6 +31,10 @@ func newCmdPanosImporter(options ImportOptions) *cobra.Command {
 			if catalog.V2 {
 				if options.Plan {
 					return errors.New("panos v2: use a fresh import, not a saved plan")
+				}
+				catalog.ExplicitRuleGroup = slices.Contains(options.Resources, "security_policy_rules")
+				if catalog.ExplicitRuleGroup && (deviceGroup != "" || slices.Contains(options.Resources, "*") || slices.Contains(options.Excludes, "security_policy_rules")) {
+					return errors.New("panos v2: security_policy_rules requires explicit firewall --vsys selection without a wildcard or exclusion")
 				}
 				services := catalog.GetSupportedService()
 				for _, service := range options.Resources {

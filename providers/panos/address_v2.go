@@ -68,6 +68,9 @@ var v2Objects = map[string]struct {
 }
 
 func v2Type(kind string) (shared, known bool) {
+	if kind == "panos_security_policy_rules" {
+		return false, true
+	}
 	for _, object := range v2Objects {
 		if object.kind == kind {
 			return object.shared, true
@@ -84,6 +87,12 @@ func (p *PanosProvider) ValidateImportPlan(resources map[string][]terraformutils
 	}
 	for service, rows := range resources {
 		object, v2Service := v2Objects[service]
+		if service == ruleService {
+			if !p.V2 || !p.ExplicitRuleGroup || p.location.kind != "vsys" || len(rows) != 1 {
+				return errors.New("panos v2: expected one explicitly selected firewall security rule group")
+			}
+			object.kind, v2Service = "panos_security_policy_rules", true
+		}
 		if v2Service != p.V2 || (service == "zones" && p.location.kind != "vsys") {
 			return errors.New("panos: incompatible service; use a fresh import with the matching adapter")
 		}
@@ -138,8 +147,9 @@ func (a objectIdentity) importID() (string, error) {
 
 type objectGenerator struct {
 	terraformutils.Service
-	location objectLocation
-	skip     bool
+	location        objectLocation
+	skip            bool
+	allowRuleFilter bool
 }
 
 func (g *objectGenerator) ParseFilters(raw []string) error {
@@ -152,6 +162,13 @@ func (g *objectGenerator) ParseFilters(raw []string) error {
 		f := &g.Filter[i]
 		f.ServiceName = strings.TrimPrefix(f.ServiceName, "panos_")
 		if f.ServiceName != "" {
+			if f.ServiceName == ruleService {
+				if !g.allowRuleFilter {
+					return errors.New("panos v2: explicitly select security_policy_rules before filtering rules")
+				}
+				typed = true
+				continue
+			}
 			if f.ServiceName == "zone" && g.location.kind != "vsys" {
 				return errors.New("panos v2: zone filters require a firewall --vsys")
 			}

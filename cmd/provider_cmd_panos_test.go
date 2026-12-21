@@ -51,6 +51,10 @@ func TestPanosRejectsMixedAdaptersBeforeDiscovery(t *testing.T) {
 		{[]string{"--resources=*,service_groups"}, "--panos-v2"},
 		{[]string{"--resources=tags"}, "--panos-v2"},
 		{[]string{"--resources=*,zones"}, "--panos-v2"},
+		{[]string{"--resources=security_policy_rules"}, "--panos-v2"},
+		{[]string{"--resources=firewall_policy", "--filter=panos_security_policy_rules=private-id"}, "--panos-v2"},
+		{[]string{"--panos-v2", "--vsys=vsys2", "--resources=*,security_policy_rules"}, "explicit firewall"},
+		{[]string{"--panos-v2", "--device-group=branch", "--resources=security_policy_rules"}, "explicit firewall"},
 		{[]string{"--resources=firewall_networking", "--filter=panos_zone=" + id}, "--panos-v2"},
 		{[]string{"--panos-v2", "--device-group=shared", "--resources=*,zones"}, "firewall --vsys"},
 		{[]string{"--resources=*", "--filter=Type=service;Name=name;Value=Web"}, "--panos-v2"},
@@ -95,6 +99,12 @@ func TestPanosPlanRejectsV2Replay(t *testing.T) {
 		func(p *ImportPlan) { p.Options.Resources = []string{"service_groups"} },
 		func(p *ImportPlan) { p.Options.Resources = []string{"tags"} },
 		func(p *ImportPlan) { p.Options.Resources = []string{"zones"} },
+		func(p *ImportPlan) { p.Options.Resources = []string{"security_policy_rules"} },
+		func(p *ImportPlan) {
+			p.ImportedResource = map[string][]terraformutils.Resource{
+				"firewall_policy": {terraformutils.NewSimpleResource("vsys1:Web", "Web", "panos_security_policy_rules", "panos", nil)},
+			}
+		},
 		func(p *ImportPlan) {
 			p.ImportedResource = map[string][]terraformutils.Resource{
 				"firewall_networking": {terraformutils.NewSimpleResource("eyJuYW1lIjoiZG16In0=", "dmz", "panos_zone", "panos", nil)},

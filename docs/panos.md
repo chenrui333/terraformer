@@ -216,6 +216,8 @@ in the CLI arguments or generated files.
     * `panos_administrative_tag`
 * `zones`
     * `panos_zone` (firewall `--vsys` only)
+* `security_policy_rules` (explicit selection only)
+    * `panos_security_policy_rules` (one ordered subset in a firewall `--vsys`)
 
 Choose one explicit location per invocation. Use `--vsys` for a firewall
 or `--device-group` on Panorama:
@@ -228,8 +230,8 @@ terraformer import panos --panos-v2 --resources=services,service_groups,tags --v
 terraformer import panos --panos-v2 --resources=zones --vsys=vsys2 --filter='Type=zone;Name=name;Value=DMZ'
 ```
 
-The v2 wildcard selects all six groups on a firewall and excludes zones
-on Panorama. Typed filters select only the named
+The v2 wildcard selects the six object and zone groups on a firewall and
+excludes zones on Panorama. It never selects security rules. Typed filters select only the named
 types: use `--filter='Type=address;Name=name;Value=Web-01'`,
 `--filter='Type=address_group;Name=name;Value=Servers'`,
 `--filter='Type=service;Name=name;Value=AppHTTPS'`,
@@ -278,3 +280,33 @@ Keep the default separate
 `panos/v2/` output tree or use a fresh destination. Back up v1 state and
 reconcile ownership before using the new configuration. For all other
 families, continue using the v1 plugin and groups above.
+
+##### One explicitly positioned security rule group
+
+Use `--resources=security_policy_rules` with one typed ID in the
+[v2 subset importer format](https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/docs/resources/security_policy_rules.md#import).
+This example selects only `Z-Web` and `A-Deny`, already adjacent in that
+order immediately after `Prefix` and followed by at least one other rule:
+
+```sh
+id=$(printf '%s' '{"location":{"vsys":{"name":"vsys2","ngfw_device":"localhost.localdomain"}},"names":["Z-Web","A-Deny"],"position":{"where":"after","pivot":"Prefix","directly":true}}' | base64 | tr -d '\n')
+terraformer import panos --panos-v2 --vsys=vsys2 --resources=security_policy_rules \
+  --filter="panos_security_policy_rules=$id"
+```
+
+Use a fresh output directory for each group. Confirm no policy or other rule
+group already owns these rules. Use `where = "before"` or `where = "after"`
+to position the group relative to the named pivot, with `directly` set to
+`true`. Both neighboring rules must exist and remain outside the group.
+Missing, reordered or noncontiguous rules, a changed neighbor, or any required
+move fails the import. The provider reads the entire local candidate rule list
+to check placement; only the selected group is exported. Do not combine with
+`*`, global filters or Panorama. No policy writes or commits are needed for
+discovery or refresh.
+
+Only local, UUID-bearing universal rules with explicit action, rule type,
+source/destination zones and addresses, applications and services are accepted.
+Flat user, category, tag, group tag, schedule, log and inspection options are
+preserved. Unmodeled fields, freeform descriptions, profile settings, targets,
+QoS, default rules and write-only audit comments are not imported. Review
+the plan again before applying: later configuration changes can affect order.

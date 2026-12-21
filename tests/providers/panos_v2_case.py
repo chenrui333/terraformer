@@ -26,6 +26,24 @@ ZONES = {
     'Unassigned': '<network><layer3/></network><device-acl/>',
 }
 LOCATION = {'vsys': {'ngfw_device': 'localhost.localdomain', 'name': 'vsys2'}}
+RULE_PATH = ROOT + '/rulebase/security/rules/entry'
+RULE_NAMES = ['Z-Web', 'A-Deny']
+POSITION = {'where': 'after', 'pivot': 'Prefix', 'directly': True}
+GUARD_TEXT = 'unselected-rule-content'
+RULE_MATCH = ('<rule-type>universal</rule-type><from><member>Inside</member></from><to><member>DMZ</member></to>'
+              '<source><member>any</member></source><destination><member>Web_01</member><member>Web-01</member></destination>'
+              '<source-user><member>any</member></source-user><category><member>any</member></category>'
+              '<log-end>yes</log-end><disabled>no</disabled>')
+RULES = {
+    'Prefix': f'<description>{GUARD_TEXT}</description><action>deny</action>',
+    'Z-Web': RULE_MATCH + '<action>allow</action><application><member>ssl</member></application>'
+             '<service><member>AppHTTPS</member></service><tag><member>blue</member><member>amber</member></tag>',
+    'A-Deny': RULE_MATCH + '<action>deny</action><application><member>any</member></application>'
+              '<service><member>any</member></service>',
+    'Suffix': f'<description>{GUARD_TEXT}</description><action>drop</action>',
+}
+RULE_XML = {name: f'<entry name="{name}" uuid="a475c13c-8139-4c2d-8cba-67abe85998c{i}">{value}</entry>'
+            for i, (name, value) in enumerate(RULES.items())}
 TAGS = '<tag><member>blue</member><member>amber</member></tag>'
 OBJECTS = {
     SERVICE_PATH: {
@@ -77,6 +95,15 @@ def route(method, host, path, query, headers, body):
         data = ''.join(f'<entry name="{name}"/>' for name in [*ADDRESSES, 'Unselected'])
     elif xpath == ZONE_PATH + '/@name':
         data = ''.join(f'<entry name="{name}"/>' for name in [*ZONES, 'Unselected'])
+    elif xpath == RULE_PATH + '/@name':
+        data = ''.join(f'<entry name="{name}"/>' for name in RULES)
+    elif xpath == RULE_PATH:
+        # ReadMany on the real plugin reads the full collection, not individual rules.
+        data = ''.join(RULE_XML.values())
+    elif xpath == f"{RULE_PATH}[@name='Z-Web']":
+        data = RULE_XML['Z-Web']
+    elif xpath == f"{RULE_PATH}[@name='A-Deny']":
+        data = RULE_XML['A-Deny']
     elif xpath == GROUP_PATH:
         data = GROUP + '<entry name="Dynamic"><dynamic><filter>blue</filter></dynamic></entry>'
     elif xpath == GROUP_PATH + "[@name='Servers']":
@@ -118,6 +145,21 @@ def identity(kind, attrs):
         expected = {'blue': ('color3', 'Web tier'), 'amber': ('color42', None)}
         if (attrs['color'], attrs['comments']) != expected[attrs['name']]:
             raise RuntimeError('incorrect administrative tag configuration')
+    if kind == 'panos_security_policy_rules':
+        if attrs['position'] != POSITION or [rule['name'] for rule in attrs['rules']] != RULE_NAMES:
+            raise RuntimeError('incorrect security rule ownership, order or placement')
+        for rule in attrs['rules']:
+            actual = {key: value for key, value in rule.items() if value is not None}
+            expected = {'name': rule['name'], 'rule_type': 'universal', 'source_zones': ['Inside'],
+                        'destination_zones': ['DMZ'], 'source_addresses': ['any'], 'destination_addresses': ['Web-01', 'Web_01'],
+                        'category': ['any'], 'source_users': ['any'], 'disabled': False, 'log_end': True}
+            if rule['name'] == 'Z-Web':
+                expected.update(action='allow', applications=['ssl'], services=['AppHTTPS'], tag=['blue', 'amber'])
+            else:
+                expected.update(action='deny', applications=['any'], services=['any'])
+            if actual != expected:
+                raise RuntimeError('incorrect refreshed security rule configuration')
+        return 'vsys2/Z-Web:A-Deny'
     if kind == 'panos_zone':
         network = {k: v for k, v in attrs['network'].items() if v is not None}
         expected = {
@@ -139,9 +181,11 @@ def case(provider):
     # Test canonicalization of external importer JSON, including key order.
     tag_ids = ':'.join(b64encode(json.dumps({'name': name, 'location': LOCATION}).encode()).decode()
                        for name in ('blue', 'amber', 'Reserved'))
+    rule_id = b64encode(json.dumps({'location': LOCATION, 'names': RULE_NAMES, 'position': POSITION}).encode()).decode()
     return {
-        'hosts': [HOST], 'env': {'PANOS_HOSTNAME': HOST, 'PANOS_API_KEY': KEY}, 'sensitive': [KEY],
-        'args': [provider, '--panos-v2', '--resources=addresses,address_groups,services,service_groups,tags,zones',
+        'hosts': [HOST], 'env': {'PANOS_HOSTNAME': HOST, 'PANOS_API_KEY': KEY}, 'sensitive': [KEY, GUARD_TEXT, 'Suffix'],
+        'args': [provider, '--panos-v2', '--resources=addresses,address_groups,services,service_groups,tags,zones,security_policy_rules',
+                 '--filter=panos_security_policy_rules=' + rule_id,
                  '--vsys=vsys2', '--filter=Type=zone;Name=name;Value=DMZ:Transit:Unassigned',
                  '--filter=Type=address;Name=name;Value=Web-01:Web_01',
                  '--filter=Type=address_group;Name=name;Value=Servers:Dynamic',
@@ -149,10 +193,12 @@ def case(provider):
                  '--filter=Type=service_group;Name=name;Value=Applications:Empty',
                  '--filter=panos_administrative_tag=' + tag_ids],
         'operation': operation, 'route': route, 'identity': identity,
-        'discovery': [PATH + '/@name', GROUP_PATH, ZONE_PATH + '/@name', *OBJECTS],
-        'reads': [f"{PATH}[@name='{name}']" for name in ADDRESSES] + [GROUP_PATH + "[@name='Servers']", *READS],
+        'discovery': [PATH + '/@name', GROUP_PATH, ZONE_PATH + '/@name', *OBJECTS, RULE_PATH + '/@name',
+                      *(f"{RULE_PATH}[@name='{name}']" for name in RULE_NAMES)],
+        'reads': [f"{PATH}[@name='{name}']" for name in ADDRESSES] + [GROUP_PATH + "[@name='Servers']", *READS, RULE_PATH],
         'expected': {'panos_address': ['vsys2/Web-01', 'vsys2/Web_01'], 'panos_address_group': ['vsys2/Servers'],
                      'panos_service': ['vsys2/AppHTTPS', 'vsys2/RemoteDNS'], 'panos_service_group': ['vsys2/Applications'],
                      'panos_administrative_tag': ['vsys2/amber', 'vsys2/blue'],
-                     'panos_zone': ['vsys2/DMZ', 'vsys2/Transit', 'vsys2/Unassigned']},
+                     'panos_zone': ['vsys2/DMZ', 'vsys2/Transit', 'vsys2/Unassigned'],
+                     'panos_security_policy_rules': ['vsys2/Z-Web:A-Deny']},
     }
