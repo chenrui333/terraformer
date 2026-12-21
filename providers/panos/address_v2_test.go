@@ -40,6 +40,22 @@ func TestPanosV2RequiresExplicitVersionAndLocation(t *testing.T) {
 	}
 }
 
+func TestPanosV2EndpointOwnership(t *testing.T) {
+	t.Setenv("PANOS_HOSTNAME", "firewall.example.test")
+	t.Setenv("PANOS_PORT", "")
+	t.Setenv("PANOS_PROTOCOL", "")
+	p := PanosProvider{V2: true, location: addressLocation{kind: "vsys", name: "vsys1"}}
+	owner := p.DiscoveryArgs()[0]
+	t.Setenv("PANOS_PROTOCOL", "https")
+	if p.DiscoveryArgs()[0] != owner {
+		t.Fatal("explicit default HTTPS changed the import scope")
+	}
+	t.Setenv("PANOS_PROTOCOL", "http")
+	if p.DiscoveryArgs()[0] == owner {
+		t.Fatal("port 80 inventory could replace port 443 inventory")
+	}
+}
+
 func TestPanosV2DeniedDiscovery(t *testing.T) {
 	for _, body := range []string{`{"error":"denied"}`, `<response status="error" code="16"/>`, `<response status="success"/>`} {
 		t.Run(body, func(t *testing.T) {

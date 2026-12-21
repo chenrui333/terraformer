@@ -3,6 +3,7 @@
 package panos
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -47,7 +48,9 @@ func (p *PanosProvider) DiscoveryArgs() []string {
 	if !p.V2 {
 		return []string{p.vsys}
 	}
-	target := strings.Join([]string{os.Getenv("PANOS_HOSTNAME"), os.Getenv("PANOS_PORT"), os.Getenv("PANOS_TARGET"), p.location.kind, p.location.name}, "\x00")
+	// With no explicit port, HTTP and HTTPS connect to different endpoints.
+	protocol := cmp.Or(os.Getenv("PANOS_PROTOCOL"), "https")
+	target := strings.Join([]string{protocol, os.Getenv("PANOS_HOSTNAME"), os.Getenv("PANOS_PORT"), os.Getenv("PANOS_TARGET"), p.location.kind, p.location.name}, "\x00")
 	return []string{fmt.Sprintf("v2:%x", sha256.Sum256([]byte(target)))}
 }
 
