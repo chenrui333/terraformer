@@ -4,8 +4,10 @@ package aws
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -23,6 +25,46 @@ type IamGenerator struct {
 	AWSService
 }
 
+// A filter for another AWS service must not restrict IAM. Global filters
+// still need the full inventory for post-refresh matching.
+func (g *IamGenerator) wantsIAM(kinds ...string) bool {
+	typed := false
+	for _, filter := range g.Filter {
+		if filter.ServiceName == "" || slices.Contains(kinds, filter.ServiceName) {
+			return true
+		}
+		typed = typed || strings.HasPrefix(filter.ServiceName, "iam_")
+	}
+	return !typed
+}
+
+// Restrict per-principal API calls independently: a filter on the principal
+// itself must not exclude policies selected under a different principal.
+func (g *IamGenerator) wantsIAMChild(kind, field, principal, separator string) bool {
+	if !g.wantsIAM(kind) {
+		return false
+	}
+	for _, filter := range g.Filter {
+		if filter.ServiceName != kind {
+			continue
+		}
+		switch {
+		case filter.FieldPath == field:
+			if !slices.Contains(filter.AcceptableValues, principal) {
+				return false
+			}
+		case filter.FieldPath == "id" && separator != "":
+			if !slices.ContainsFunc(filter.AcceptableValues, func(id string) bool {
+				parent, _, ok := strings.Cut(id, separator)
+				return ok && parent == principal
+			}) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func (g *IamGenerator) InitResources() error {
 	config, err := g.generateConfig()
 	if err != nil {
@@ -30,18 +72,26 @@ func (g *IamGenerator) InitResources() error {
 	}
 	svc := (*iamSDKReader)(iam.NewFromConfig(config))
 	g.Resources = nil
-	for _, load := range []func(*iamSDKReader) error{
-		g.getUsers, g.getGroups, g.getPolicies, g.getRoles, g.getInstanceProfiles,
+	for _, loader := range []struct {
+		selected bool
+		load     func(*iamSDKReader) error
+		optional bool
+	}{
+		{g.wantsIAM("iam_user", "iam_user_policy", "iam_user_policy_attachment", "iam_user_group_membership", "iam_access_key"), g.getUsers, false},
+		{g.wantsIAM("iam_group", "iam_group_policy", "iam_group_policy_attachment"), g.getGroups, false},
+		{g.wantsIAM("iam_policy"), g.getPolicies, false},
+		{g.wantsIAM("iam_role", "iam_role_policy", "iam_role_policy_attachment"), g.getRoles, false},
+		{g.wantsIAM("iam_instance_profile"), g.getInstanceProfiles, false},
+		{g.wantsIAM("iam_account_alias"), g.getAccountAlias, true},
+		{g.wantsIAM("iam_account_password_policy"), g.getAccountPasswordPolicy, true},
+		{g.wantsIAM("iam_openid_connect_provider"), g.getOpenIDConnectProviders, true},
+		{g.wantsIAM("iam_saml_provider"), g.getSAMLProviders, true},
+		{g.wantsIAM("iam_service_linked_role"), g.getServiceLinkedRoles, true},
 	} {
-		if err := load(svc); err != nil {
-			return err
+		if !loader.selected {
+			continue
 		}
-	}
-	for _, load := range []func(*iamSDKReader) error{
-		g.getAccountAlias, g.getAccountPasswordPolicy, g.getOpenIDConnectProviders,
-		g.getSAMLProviders, g.getServiceLinkedRoles,
-	} {
-		if err := load(svc); err != nil && !iamResourceMissing(err) {
+		if err := loader.load(svc); err != nil && (!loader.optional || !iamResourceMissing(err)) {
 			return err
 		}
 	}
@@ -180,13 +230,18 @@ func (g *IamGenerator) getRoles(svc *iamSDKReader) error {
 			}
 			roleName := StringValue(role.RoleName)
 			start := len(g.Resources)
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				roleName,
-				roleName,
-				"aws_iam_role",
-				"aws",
-				IamAllowEmptyValues))
-			if err := g.getRolePolicies(svc, roleName); err != nil {
+			if g.wantsIAM("iam_role") {
+				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+					roleName, roleName, "aws_iam_role", "aws", IamAllowEmptyValues))
+			}
+			var err error
+			if g.wantsIAMChild("iam_role_policy", "role", roleName, ":") {
+				err = g.getRolePolicies(svc, roleName)
+			}
+			if err == nil && g.wantsIAMChild("iam_role_policy_attachment", "role", roleName, "/") {
+				err = g.getAttachedRolePolicies(svc, roleName)
+			}
+			if err != nil {
 				if iamResourceMissing(err) {
 					// The role disappeared after ListRoles; discard its partial inventory.
 					g.Resources = g.Resources[:start]
@@ -219,6 +274,10 @@ func (g *IamGenerator) getRolePolicies(svc *iamSDKReader, roleName string) error
 				IamAllowEmptyValues))
 		}
 	}
+	return nil
+}
+
+func (g *IamGenerator) getAttachedRolePolicies(svc *iamSDKReader, roleName string) error {
 	attached := iam.NewListAttachedRolePoliciesPaginator(svc, &iam.ListAttachedRolePoliciesInput{RoleName: &roleName})
 	attachedTokens := awsPageTokens{}
 	for attached.HasMorePages() {
@@ -260,16 +319,11 @@ func (g *IamGenerator) getUsers(svc *iamSDKReader) error {
 		for _, user := range page.Users {
 			resourceName := StringValue(user.UserName)
 			start := len(g.Resources)
-			g.Resources = append(g.Resources, terraformutils.NewResource(
-				resourceName,
-				StringValue(user.UserId),
-				"aws_iam_user",
-				"aws",
-				map[string]string{
-					"force_destroy": "false",
-				},
-				IamAllowEmptyValues,
-				map[string]interface{}{}))
+			if g.wantsIAM("iam_user") {
+				g.Resources = append(g.Resources, terraformutils.NewResource(
+					resourceName, StringValue(user.UserId), "aws_iam_user", "aws",
+					map[string]string{"force_destroy": "false"}, IamAllowEmptyValues, IamAdditionalFields))
+			}
 			if err := g.getUserResources(svc, user); err != nil {
 				if iamResourceMissing(err) {
 					g.Resources = g.Resources[:start]
@@ -283,16 +337,22 @@ func (g *IamGenerator) getUsers(svc *iamSDKReader) error {
 }
 
 func (g *IamGenerator) getUserResources(svc *iamSDKReader, user types.User) error {
-	if err := g.getUserPolicies(svc, user.UserName); err != nil {
-		return err
+	for _, child := range []struct {
+		kind, separator string
+		load            func(*iamSDKReader, *string) error
+	}{
+		{"iam_user_policy", ":", g.getUserPolicies},
+		{"iam_user_policy_attachment", "/", g.getUserPolicyAttachment},
+		{"iam_user_group_membership", "/", g.getUserGroup},
+		{"iam_access_key", "", g.getUserAccessKey},
+	} {
+		if g.wantsIAMChild(child.kind, "user", StringValue(user.UserName), child.separator) {
+			if err := child.load(svc, user.UserName); err != nil {
+				return err
+			}
+		}
 	}
-	if err := g.getUserPolicyAttachment(svc, user.UserName); err != nil {
-		return err
-	}
-	if err := g.getUserGroup(svc, user.UserName); err != nil {
-		return err
-	}
-	return g.getUserAccessKey(svc, user.UserName, StringValue(user.UserId))
+	return nil
 }
 
 func (g *IamGenerator) getUserGroup(svc *iamSDKReader, userName *string) error {
@@ -422,14 +482,15 @@ func (g *IamGenerator) getGroups(svc *iamSDKReader) error {
 		for _, group := range page.Groups {
 			resourceName := StringValue(group.GroupName)
 			start := len(g.Resources)
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				resourceName,
-				resourceName,
-				"aws_iam_group",
-				"aws",
-				IamAllowEmptyValues))
-			err := g.getGroupPolicies(svc, group)
-			if err == nil {
+			if g.wantsIAM("iam_group") {
+				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+					resourceName, resourceName, "aws_iam_group", "aws", IamAllowEmptyValues))
+			}
+			var err error
+			if g.wantsIAMChild("iam_group_policy", "group", resourceName, ":") {
+				err = g.getGroupPolicies(svc, group)
+			}
+			if err == nil && g.wantsIAMChild("iam_group_policy_attachment", "group", resourceName, "/") {
 				err = g.getAttachedGroupPolicies(svc, group)
 			}
 			if err != nil {
@@ -484,13 +545,18 @@ func (g *IamGenerator) getAttachedGroupPolicies(svc *iamSDKReader, group types.G
 			return err
 		}
 		for _, attachedPolicy := range groupAttachedPoliciesNextPage.AttachedPolicies {
-			if !strings.Contains(*attachedPolicy.PolicyArn, "arn:aws:iam::aws") {
-				continue // map only AWS managed policies since others should be managed by
-			}
 			id := *group.GroupName + "/" + *attachedPolicy.PolicyArn
+			// Keep existing AWS-managed addresses. Other ARNs can share a
+			// display name or contain literal Terraformer escapes like -002F-.
+			var name string
+			if strings.HasPrefix(*attachedPolicy.PolicyArn, "arn:aws:iam::aws:policy/") {
+				name = *group.GroupName + "_" + *attachedPolicy.PolicyName
+			} else {
+				name = fmt.Sprintf("attachment-%x", sha256.Sum256([]byte(id)))
+			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(
 				id,
-				*group.GroupName+"_"+*attachedPolicy.PolicyName,
+				name,
 				"aws_iam_group_policy_attachment",
 				"aws",
 				map[string]string{
@@ -533,7 +599,7 @@ func (g *IamGenerator) getInstanceProfiles(svc *iamSDKReader) error {
 	return nil
 }
 
-func (g *IamGenerator) getUserAccessKey(svc *iamSDKReader, userName *string, userID string) error {
+func (g *IamGenerator) getUserAccessKey(svc *iamSDKReader, userName *string) error {
 	seen := awsPageTokens{}
 	p := iam.NewListAccessKeysPaginator(svc, &iam.ListAccessKeysInput{UserName: userName})
 	for p.HasMorePages() {
@@ -555,9 +621,7 @@ func (g *IamGenerator) getUserAccessKey(svc *iamSDKReader, userName *string, use
 					"user": *userName,
 				},
 				IamAllowEmptyValues,
-				map[string]interface{}{
-					"depends_on": []string{"aws_iam_user.tfer--" + userID},
-				}))
+				IamAdditionalFields))
 		}
 	}
 	return nil
@@ -594,16 +658,30 @@ func (g *IamGenerator) getServiceLinkedRoles(svc *iamSDKReader) error {
 	return nil
 }
 
-// PostGenerateHook for add policy json as heredoc
 func (g *IamGenerator) PostConvertHook() error {
+	// Only reference users that survived filtering and refresh.
+	users := make(map[string]string)
+	for _, resource := range g.Resources {
+		if resource.InstanceInfo.Type == "aws_iam_user" {
+			users[resource.InstanceState.ID] = resource.InstanceInfo.Id
+		}
+	}
 	for i, resource := range g.Resources {
 		switch resource.InstanceInfo.Type {
+		case "aws_iam_access_key":
+			if address := users[resource.InstanceState.Attributes["user"]]; address != "" {
+				resource.Item["depends_on"] = []string{address}
+			}
 		case "aws_iam_policy", "aws_iam_user_policy", "aws_iam_group_policy", "aws_iam_role_policy":
 			policy := g.escapeAwsInterpolation(resource.Item["policy"].(string))
 			resource.Item["policy"] = fmt.Sprintf(`<<POLICY
 %s
 POLICY`, policy)
 		case "aws_iam_role":
+			// The provider also reads these deprecated fields on the role.
+			// Policy ownership belongs to the standalone resources.
+			delete(resource.Item, "inline_policy")
+			delete(resource.Item, "managed_policy_arns")
 			policy := g.escapeAwsInterpolation(resource.Item["assume_role_policy"].(string))
 			g.Resources[i].Item["assume_role_policy"] = fmt.Sprintf(`<<POLICY
 %s

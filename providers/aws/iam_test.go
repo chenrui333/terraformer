@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -112,6 +113,169 @@ func TestIamDiscoveryRejectsInvalidMarkers(t *testing.T) {
 				t.Fatalf("expected ListUsers pagination error, got %v", err)
 			}
 		})
+	}
+}
+
+func TestIamDiscoveryScopesPolicyReads(t *testing.T) {
+	const local = "arn:aws-us-gov:iam::123456789012:policy/team/ReadOnly"
+	for _, tc := range []struct {
+		name    string
+		filters []string
+		want    []string
+	}{
+		{"parent only", []string{"aws_iam_group=other"}, []string{"other"}},
+		{"parent and child", []string{"iam_group=other", "aws_iam_group_policy_attachment='team/" + local + "'"}, []string{"other", "team/" + local}},
+		{"child field", []string{"Type=iam_group_policy;Name=group;Value=team"}, []string{"team:read"}},
+		{"two roles", []string{"iam_role_policy='missing:read':'team:read'"}, []string{"team:read"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := discoveryService(func(r *http.Request) (*http.Response, error) {
+				action := r.FormValue("Action")
+				switch action {
+				case "ListGroups":
+					return iamDiscoveryResponse(action, "<Groups><member><GroupName>other</GroupName></member><member><GroupName>team</GroupName></member></Groups>")
+				case "ListRoles":
+					if r.FormValue("PathPrefix") == "" {
+						return iamDiscoveryResponse(action, "<Roles><member><RoleName>missing</RoleName></member><member><RoleName>team</RoleName></member></Roles>")
+					}
+				case "ListAttachedGroupPolicies":
+					if r.FormValue("GroupName") == "team" && slices.Contains(tc.want, "team/"+local) {
+						return iamDiscoveryResponse(action, "<AttachedPolicies><member><PolicyName>ReadOnly</PolicyName><PolicyArn>"+local+"</PolicyArn></member></AttachedPolicies>")
+					}
+				case "ListRolePolicies", "ListGroupPolicies":
+					if r.FormValue("RoleName") == "missing" {
+						return iamDiscoveryError(404, "NoSuchEntity")
+					}
+					if (r.FormValue("GroupName") == "team" || r.FormValue("RoleName") == "team") && slices.Contains(tc.want, "team:read") {
+						return iamDiscoveryResponse(action, "<PolicyNames><member>read</member></PolicyNames>")
+					}
+				}
+				t.Fatalf("unexpected IAM request: %v", r.Form)
+				return nil, nil
+			})
+			g := &IamGenerator{AWSService: service}
+			if err := g.ParseFilters(tc.filters); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.InitResources(); err != nil {
+				t.Fatal(err)
+			}
+			g.InitialCleanup()
+			for i := range g.Resources {
+				if g.Resources[i].InstanceInfo.Type == "aws_iam_group_policy" {
+					g.Resources[i].InstanceState.Attributes["group"] = "team"
+				}
+			}
+			g.PostRefreshCleanup()
+			var got []string
+			for _, resource := range g.Resources {
+				got = append(got, resource.InstanceState.ID)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("got %v; want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestIamGroupAttachmentAddressesPreserveDistinctPolicyPaths(t *testing.T) {
+	const arn = "arn:aws:iam::123456789012:policy/"
+	service := discoveryService(func(r *http.Request) (*http.Response, error) {
+		action := r.FormValue("Action")
+		switch action {
+		case "ListGroups":
+			return iamDiscoveryResponse(action, "<Groups><member><GroupName>auditors</GroupName></member></Groups>")
+		case "ListAttachedGroupPolicies":
+			return iamDiscoveryResponse(action, `<AttachedPolicies>
+				<member><PolicyName>ReadOnlyAccess</PolicyName><PolicyArn>arn:aws:iam::aws:policy/ReadOnlyAccess</PolicyArn></member>
+				<member><PolicyName>ReadOnlyAccess</PolicyName><PolicyArn>`+arn+`team/ReadOnlyAccess</PolicyArn></member>
+				<member><PolicyName>team-002F-ReadOnlyAccess</PolicyName><PolicyArn>`+arn+`team-002F-ReadOnlyAccess</PolicyArn></member>
+				</AttachedPolicies>`)
+		default:
+			t.Fatalf("unexpected IAM request: %v", r.Form)
+			return nil, nil
+		}
+	})
+	g := &IamGenerator{AWSService: service}
+	if err := g.ParseFilters([]string{"Type=iam_group_policy_attachment;Name=group;Value=auditors"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	g.PostRefreshCleanup()
+	addresses := map[string]string{}
+	for _, r := range g.Resources {
+		addresses[r.InstanceInfo.Id] = r.InstanceState.ID
+	}
+	if len(addresses) != 3 || addresses["aws_iam_group_policy_attachment.tfer--auditors_ReadOnlyAccess"] != "auditors/arn:aws:iam::aws:policy/ReadOnlyAccess" {
+		t.Fatalf("expected three distinct attachments preserving the AWS-managed address, got %v", addresses)
+	}
+}
+
+func TestIamAccessKeyReferencesOnlyRetainedUsers(t *testing.T) {
+	for _, includeUser := range []bool{false, true} {
+		service := discoveryService(func(r *http.Request) (*http.Response, error) {
+			action := r.FormValue("Action")
+			switch action {
+			case "ListUsers":
+				return iamDiscoveryResponse(action, "<Users><member><UserName>reader</UserName><UserId>example</UserId></member></Users>")
+			case "ListAccessKeys":
+				return iamDiscoveryResponse(action, "<AccessKeyMetadata><member><AccessKeyId>key</AccessKeyId></member></AccessKeyMetadata>")
+			default:
+				t.Fatalf("unexpected IAM request: %v", r.Form)
+				return nil, nil
+			}
+		})
+		g := &IamGenerator{AWSService: service}
+		filters := []string{"iam_access_key=key"}
+		if includeUser {
+			filters = append(filters, "iam_user=reader")
+		}
+		if err := g.ParseFilters(filters); err != nil {
+			t.Fatal(err)
+		}
+		if err := g.InitResources(); err != nil {
+			t.Fatal(err)
+		}
+		g.InitialCleanup()
+		key := &g.Resources[len(g.Resources)-1]
+		key.Item = map[string]interface{}{}
+		if err := g.PostConvertHook(); err != nil {
+			t.Fatal(err)
+		}
+		deps, ok := key.Item["depends_on"].([]string)
+		if ok != includeUser || (ok && !slices.Equal(deps, []string{g.Resources[0].InstanceInfo.Id})) {
+			t.Fatalf("includeUser=%t, dependencies = %v", includeUser, key.Item["depends_on"])
+		}
+	}
+}
+
+func TestIamRoleDoesNotOwnStandalonePolicies(t *testing.T) {
+	service := discoveryService(func(r *http.Request) (*http.Response, error) {
+		if r.FormValue("Action") != "ListRoles" || r.FormValue("PathPrefix") != "" {
+			t.Fatalf("unexpected IAM request: %v", r.Form)
+		}
+		return iamDiscoveryResponse("ListRoles", "<Roles><member><RoleName>worker</RoleName></member></Roles>")
+	})
+	g := &IamGenerator{AWSService: service}
+	if err := g.ParseFilters([]string{"iam_role=worker"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	role := &g.Resources[0]
+	role.Item = map[string]interface{}{
+		"assume_role_policy":  `{"Version":"2012-10-17"}`,
+		"inline_policy":       []any{map[string]any{"name": "embedded"}},
+		"managed_policy_arns": []string{"arn:aws:iam::aws:policy/ReadOnlyAccess"},
+	}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	if len(role.Item) != 1 || role.Item["assume_role_policy"] == nil {
+		t.Fatalf("role must own only trust policy: %v", role.Item)
 	}
 }
 
