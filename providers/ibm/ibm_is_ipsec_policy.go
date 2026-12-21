@@ -31,6 +31,11 @@ func (g IpsecGenerator) createIpsecResources() func(ipsecID, ipsecName string) t
 	}
 }
 
+func (g *IpsecGenerator) PostConvertHook() error {
+	preferVPNPolicyLists(g.Resources, "pfs", "pfs_groups")
+	return nil
+}
+
 // InitResources ...
 func (g *IpsecGenerator) InitResources() error {
 	region := g.Args["region"].(string)
