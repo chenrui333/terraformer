@@ -16,12 +16,20 @@ def case(key):
     local = f"arn:aws:iam::{ACCOUNT}:policy/team/{policy}"
     managed = f"arn:aws:iam::aws:policy/{policy}"
     inline = "fixture-home"
+    issuer = "id.example.test/tenant/prod"
+    oidc = f"arn:aws:iam::{ACCOUNT}:oidc-provider/{issuer}"
+    audiences = ["fixture-app", "sts.amazonaws.com"]
+    thumbprint = "0123456789abcdef0123456789abcdef01234567"
     document = quote(json.dumps({"Version": "2012-10-17", "Statement": [{
         "Effect": "Allow", "Action": "s3:GetObject", "Resource": "arn:aws:s3:::fixture-home/${aws:username}/*",
     }]}))
+    web_identity = {
+        "Effect": "Allow", "Principal": {"Federated": oidc}, "Action": "sts:AssumeRoleWithWebIdentity",
+        "Condition": {"StringEquals": {f"{issuer}:aud": "sts.amazonaws.com", f"{issuer}:sub": "workload:fixture"}},
+    }
     trust = quote(json.dumps({"Version": "2012-10-17", "Statement": [{
         "Effect": "Allow", "Principal": {"Service": "ec2.amazonaws.com"}, "Action": "sts:AssumeRole",
-    }]}))
+    }, web_identity]}))
     created = "<CreateDate>2024-01-01T00:00:00Z</CreateDate>"
     tag = "<Tags><member><Key>Environment</Key><Value>fixture</Value></member></Tags>"
     user_xml = f"""<Path>/team/</Path><UserName>{user}</UserName><UserId>AIDAFIXTUREEXAMPLE002</UserId>
@@ -50,12 +58,13 @@ def case(key):
         "ListRoles": f"<Roles><member>{role_xml}</member></Roles>",
         "ListAccountAliases": f"<AccountAliases><member>{alias}</member></AccountAliases>",
         "ListInstanceProfiles": f"<InstanceProfiles><member>{profile_xml}</member></InstanceProfiles>",
-        "ListOpenIDConnectProviders": "<OpenIDConnectProviderList/>",
+        "ListOpenIDConnectProviders": f"<OpenIDConnectProviderList><member><Arn>{oidc}</Arn></member></OpenIDConnectProviderList>",
         "ListSAMLProviders": "<SAMLProviderList/>",
     }
     user_actions = {
         "GetUser": f"<User>{user_xml}{tag}</User>", "ListUserPolicies": inline_names,
-        "ListAttachedUserPolicies": attached(local), "ListGroupsForUser": "<Groups/>",
+        "ListAttachedUserPolicies": attached(managed) + "<IsTruncated>true</IsTruncated><Marker>local</Marker>",
+        "ListGroupsForUser": "<Groups/>",
         "ListAccessKeys": "<AccessKeyMetadata/>",
     }
     group_actions = {
@@ -66,7 +75,7 @@ def case(key):
     role_actions = {
         "GetRole": f"<Role>{role_xml}{tag}</Role>",
         "ListRolePolicies": "<PolicyNames/><IsTruncated>true</IsTruncated><Marker>next</Marker>",
-        "ListAttachedRolePolicies": attached(local),
+        "ListAttachedRolePolicies": attached(local) + "<IsTruncated>true</IsTruncated><Marker>aws</Marker>",
     }
 
     def respond(action, params):
@@ -77,6 +86,12 @@ def case(key):
             return inventory.get(action)
         if params == {"Scope": "Local"} and action == "ListPolicies":
             return f"<Policies><member>{policy_xml}</member></Policies>"
+        if action == "GetOpenIDConnectProvider" and params == {"OpenIDConnectProviderArn": oidc}:
+            clients = "".join(f"<member>{client}</member>" for client in audiences)
+            return (f"<Url>{issuer}</Url><ClientIDList>{clients}</ClientIDList>"
+                    f"<ThumbprintList><member>{thumbprint}</member></ThumbprintList>{created}{tag}")
+        if action == "ListAttachedRolePolicies" and params == {"RoleName": role, "Marker": "aws"}:
+            return attached(managed) + "<IsTruncated>false</IsTruncated>"
         if action == "GetInstanceProfile" and params == {"InstanceProfileName": profile}:
             return f"<InstanceProfile>{profile_xml}{tag}</InstanceProfile>"
         if action == "ListRolePolicies" and params == {"RoleName": role, "Marker": "next"}:
@@ -86,6 +101,8 @@ def case(key):
         if action == "GetPolicyVersion" and params == {"PolicyArn": local, "VersionId": "v3"}:
             return (f"<PolicyVersion><Document>{document}</Document><VersionId>v3</VersionId>"
                     "<IsDefaultVersion>true</IsDefaultVersion></PolicyVersion>")
+        if action == "ListAttachedUserPolicies" and params == {"UserName": user, "Marker": "local"}:
+            return attached(local) + "<IsTruncated>false</IsTruncated>"
         if action == "ListAttachedGroupPolicies" and params == {"GroupName": group, "Marker": "local"}:
             return attached(local) + "<IsTruncated>false</IsTruncated>"
         for kind, name in (("Role", role), ("User", user), ("Group", group)):
@@ -102,18 +119,35 @@ def case(key):
             return role_actions.get(action)
         return None
 
-    return query_case(
+    def identity(kind, attrs):
+        if kind == "aws_iam_openid_connect_provider":
+            if (attrs["url"] != issuer or sorted(attrs["client_id_list"]) != audiences
+                    or attrs["thumbprint_list"] != [thumbprint]):
+                raise RuntimeError("lost issuer path, audience or thumbprint")
+        if kind == "aws_iam_role" and web_identity not in json.loads(attrs["assume_role_policy"])["Statement"]:
+            raise RuntimeError("lost OIDC principal or trust conditions")
+        if kind.endswith("_policy_attachment"):
+            principal = kind.split("_")[2]
+            if attrs["id"] != f"{attrs[principal]}/{attrs['policy_arn']}":
+                raise RuntimeError(f"{kind} lost its policy owner")
+        return attrs["id"]
+
+    result = query_case(
         key, "iam", "iam", respond,
         expected={"aws_iam_user": [user], "aws_iam_group": [group], "aws_iam_role": [role],
                   "aws_iam_account_alias": [alias], "aws_iam_policy": [local],
                   "aws_iam_group_policy": [f"{group}:{inline}"], "aws_iam_user_policy": [f"{user}:{inline}"],
                   "aws_iam_instance_profile": [profile], "aws_iam_role_policy": [f"{role}:{inline}"],
                   "aws_iam_group_policy_attachment": [f"{group}/{local}", f"{group}/{managed}"],
-                  "aws_iam_user_policy_attachment": [f"{user}/{local}"],
-                  "aws_iam_role_policy_attachment": [f"{role}/{local}"]},
+                  "aws_iam_user_policy_attachment": [f"{user}/{local}", f"{user}/{managed}"],
+                  "aws_iam_role_policy_attachment": [f"{role}/{local}", f"{role}/{managed}"],
+                  "aws_iam_openid_connect_provider": [oidc]},
         discovery=["ListUsers", "ListGroups", "ListRoles", "ListAccessKeys", "ListPolicies",
-                   "ListGroupPolicies", "ListUserPolicies", "ListRolePolicies", "ListInstanceProfiles"],
+                   "ListGroupPolicies", "ListUserPolicies", "ListRolePolicies", "ListInstanceProfiles",
+                   "ListOpenIDConnectProviders"],
         reads=["GetUser", "GetGroup", "GetRole", "ListAccountAliases", "GetPolicy", "GetPolicyVersion",
                "GetGroupPolicy", "GetUserPolicy", "GetRolePolicy", "ListAttachedGroupPolicies",
-               "ListAttachedUserPolicies", "ListAttachedRolePolicies", "GetInstanceProfile"],
+               "ListAttachedUserPolicies", "ListAttachedRolePolicies", "GetInstanceProfile", "GetOpenIDConnectProvider"],
     )
+    result["identity"] = identity
+    return result
