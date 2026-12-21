@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -61,6 +62,14 @@ func resolve(path string, overrides clientcmd.ConfigOverrides, loadInCluster fun
 			if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
 				paths = []string{file}
 			}
+		}
+	}
+	if len(paths) != 0 {
+		// Like client-go, skip empty list entries, but never turn an explicit
+		// list into an implicit selection of in-cluster credentials.
+		paths = slices.DeleteFunc(paths, func(path string) bool { return path == "" })
+		if len(paths) == 0 {
+			return nil, errors.New("invalid kubeconfig path")
 		}
 	}
 	for i, file := range paths {
