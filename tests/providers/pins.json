@@ -407,7 +407,10 @@
       "protocol": "6.0",
       "fixture": "panos_v2",
       "types": ["panos_address"],
-      "shared_types": ["panos_address_group"]
+      "shared_types": ["panos_address_group"],
+      "families": {
+        "panos_address_group": "P"
+      }
     },
     "families": {
       "panos_address": "P"
