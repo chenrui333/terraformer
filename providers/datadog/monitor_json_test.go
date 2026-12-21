@@ -30,6 +30,11 @@ func TestMonitorJSONCreateResource(t *testing.T) {
 
 func TestMonitorJSONCreateResourcesSkipsSyntheticsAlerts(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.RequestURI() != "/api/v1/monitor?page=0&page_size=1000" {
+			t.Errorf("unexpected monitor request: %s %s", r.Method, r.URL)
+			http.NotFound(w, r)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprint(w, `[{"id":1001,"type":"metric alert","query":"metric query"},{"id":1002,"type":"synthetics alert","query":"synthetics query"}]`)
 	}))
