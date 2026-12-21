@@ -23,7 +23,16 @@ type ServiceGenerator struct {
 }
 
 func (g *ServiceGenerator) setVaultClient(address, token, namespace string) error {
-	client, err := vault.NewClient(&vault.Config{Address: address})
+	// Use the same transport settings (including VAULT_DISABLE_REDIRECTS)
+	// as the Terraform provider, but never let them substitute another host.
+	config := vault.DefaultConfig()
+	if config.Error != nil {
+		return errors.New("vault: invalid client environment")
+	}
+	config.AgentAddress = ""
+	config.SRVLookup = false
+	config.Address = address
+	client, err := vault.NewClient(config)
 	if err != nil {
 		return err
 	}
@@ -258,6 +267,12 @@ func (g *ServiceGenerator) createPolicyResources() error {
 func (g *ServiceGenerator) PostConvertHook() error {
 	terraformutils.EscapeResourceLiterals(g.Resources)
 	for _, resource := range g.Resources {
+		// Vault returns effective tune defaults, not the authored object.
+		// This optional+computed attribute requires every nested field and
+		// conflicts with top-level token settings. Retain it only in state.
+		if g.resource == "auth_backend" {
+			delete(resource.Item, "tune")
+		}
 		switch resource.InstanceInfo.Type {
 		case "vault_approle_auth_backend_role":
 			// The optional, computed RoleID may itself be a login credential.

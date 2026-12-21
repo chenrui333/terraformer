@@ -31,7 +31,7 @@ def case(key):
         '/v1/auth/sso/groups/readers': {'policies': ['read']},
         '/v1/auth/token/roles/operators': {
             'allowed_policies': ['read'], 'disallowed_policies': ['admin'], 'renewable': False,
-            'orphan': True, 'token_type': 'default-service', 'token_period': 3600,
+            'orphan': True, 'token_type': 'default-service', 'token_period': 3600, 'token_ttl': 0,
         },
         '/v1/auth/team/login/role/deploy': {
             'bind_secret_id': True, 'secret_id_num_uses': 1, 'secret_id_ttl': 900,

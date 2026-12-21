@@ -9,6 +9,9 @@ Unset `TERRAFORM_VAULT_NAMESPACE_IMPORT` for imports and plans: the provider
 would append that namespace to `VAULT_NAMESPACE` during refresh, while
 discovery would still see the original namespace. Terraformer rejects this
 override and saved resources with a separate namespace.
+Set `VAULT_ADDR` directly to the trusted endpoint. Leave `VAULT_AGENT_ADDR`
+unset and `VAULT_SRV_LOOKUP` disabled so the provider cannot substitute a
+different endpoint. Set `VAULT_DISABLE_REDIRECTS=true` to disallow redirects.
 
 ```sh
 terraformer import vault --resources=policy --filter=policy=apps:operators
@@ -31,6 +34,7 @@ terraformer import vault --resources=ad_secret_backend_role \
 #### Read boundaries
 
 - Use `mount` for secret engine metadata. Reads use `sys/mounts` and `sys/mounts/<path>`, not KV data, credential issuance or engine connection configuration. A secret mount at `team` and an auth mount at `auth/team` are independent; two backends cannot own the same auth mount.
+- Auth backends retain effective `tune` settings in state only. Vault does not distinguish inherited defaults from explicit tuning, and the provider disallows overlapping `tune` and top-level token settings. Review any custom tuning before taking ownership.
 - A role selector reads the mount index and lists definitions under matching mounts. An exact role ID narrows the collection requests. The provider also reads `auth/<mount>/role/<name>/role-id` for AppRole. Terraformer omits this login ID from output, but subsequent Terraform or OpenTofu refreshes can put it back in state. Protect that state accordingly.
 - ACL policy documents and IAM role policies preserve literal Terraform template markers. If a policy disappears between listing and refresh, regenerate the import rather than publishing an empty policy. Invalid paths such as `..` segments, doubled slashes and percent-encoded paths are rejected, not normalized into another endpoint.
 

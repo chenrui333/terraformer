@@ -102,8 +102,12 @@ func TestVaultPostConversion(t *testing.T) {
 	r.Item = map[string]interface{}{"role_id": "fixture-login", "role_name": "app"}
 	backend := terraformutils.NewSimpleResource("sso", "sso", "vault_okta_auth_backend", "vault", nil)
 	backend.InstanceState.Attributes["path"] = "sso"
-	backend.Item = map[string]interface{}{"path": "sso", "org_name": "team", "organization": "team", "group": []string{"admin"}, "user": []string{"app"}}
-	g := &ServiceGenerator{}
+	backend.InstanceState.Attributes["tune.0.token_type"] = "default-service"
+	backend.Item = map[string]interface{}{
+		"path": "sso", "org_name": "team", "organization": "team", "group": []string{"admin"}, "user": []string{"app"},
+		"tune": []any{map[string]any{"token_type": "default-service"}}, "token_type": "default",
+	}
+	g := &ServiceGenerator{resource: "auth_backend"}
 	g.Resources = []terraformutils.Resource{r, backend}
 	if err := g.PostConvertHook(); err != nil {
 		t.Fatal(err)
@@ -112,8 +116,9 @@ func TestVaultPostConversion(t *testing.T) {
 	if err != nil || strings.Contains(string(data), "fixture-login") || r.Item["role_name"] != "app" {
 		t.Fatal("RoleID was exposed or role configuration lost")
 	}
-	if len(backend.Item) != 2 || backend.Item["org_name"] != "team" {
-		t.Fatal("competing Okta membership or organization ownership")
+	if len(backend.Item) != 3 || backend.Item["org_name"] != "team" || backend.Item["token_type"] != "default" ||
+		backend.InstanceState.Attributes["tune.0.token_type"] != "default-service" {
+		t.Fatal("competing Okta membership, organization or tune ownership")
 	}
 	if err := p.ValidateImportPlan(map[string][]terraformutils.Resource{"approle_auth_backend_role": {r}, "okta_auth_backend": {backend}}); err != nil {
 		t.Fatal(err)
@@ -159,6 +164,21 @@ func TestVaultPlanRejectsUnsafeState(t *testing.T) {
 				if !strings.Contains(err.Error(), "credential-bearing") {
 					t.Fatalf("wrong rejection reason: %v", err)
 				}
+			}
+		})
+	}
+}
+
+func TestVaultEndpointOverride(t *testing.T) {
+	for key, value := range map[string]string{"VAULT_AGENT_ADDR": "https://other.example.test", "VAULT_SRV_LOOKUP": "true"} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, value)
+			var p Provider
+			if err := p.Init([]string{"https://vault.example.test", "fixture"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.ValidateImport([]string{"policy"}); err == nil || !strings.Contains(err.Error(), key) {
+				t.Fatalf("accepted endpoint outside import scope: %v", err)
 			}
 		})
 	}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -76,6 +77,16 @@ func (p *Provider) ValidateImport(resources []string) error {
 	// during ordinary reads. Discovery uses VAULT_NAMESPACE alone.
 	if os.Getenv("TERRAFORM_VAULT_NAMESPACE_IMPORT") != "" {
 		return errors.New("vault: unset TERRAFORM_VAULT_NAMESPACE_IMPORT; use VAULT_NAMESPACE for both discovery and refresh")
+	}
+	// Refuse ambient endpoint substitution before the Terraform provider
+	// starts and sends the supplied token to lookup-self.
+	if os.Getenv("VAULT_AGENT_ADDR") != "" {
+		return errors.New("vault: unset VAULT_AGENT_ADDR; specify the endpoint with VAULT_ADDR")
+	}
+	if raw := os.Getenv("VAULT_SRV_LOOKUP"); raw != "" {
+		if enabled, err := strconv.ParseBool(raw); err != nil || enabled {
+			return errors.New("vault: disable VAULT_SRV_LOOKUP; specify the endpoint with VAULT_ADDR")
+		}
 	}
 	services := p.GetSupportedService()
 	p.ownedEngines = make(map[string]bool)
