@@ -15,15 +15,15 @@ func TestLambdaImageSelectionLeavesChildDiscoveryIndependent(t *testing.T) {
 	const functions = "/2015-03-31/functions"
 	const base = "arn:aws:lambda:us-west-2:123456789012:function:"
 	reader := lambdaTestReader(t, func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.RequestURI() {
-		case functions:
+		switch {
+		case r.URL.Path == functions && r.URL.RawQuery == "":
 			fmt.Fprintf(w, `{"Functions":[{"FunctionName":"zip","FunctionArn":"%szip","PackageType":"Zip"},
 				{"FunctionName":"other","FunctionArn":"%sother","PackageType":"Image"}],"NextMarker":"more"}`, base, base)
-		case functions + "?Marker=more":
+		case r.URL.Path == functions && r.URL.Query().Get("Marker") == "more":
 			fmt.Fprintf(w, `{"Functions":[{"FunctionName":"worker","FunctionArn":"%sworker","PackageType":"Image"}]}`, base)
-		case functions + "/" + base + "worker":
+		case r.URL.Path == functions+"/"+base+"worker":
 			fmt.Fprintf(w, `{"Configuration":{"FunctionName":"worker","FunctionArn":"%sworker","PackageType":"Image","State":"Active","LastUpdateStatus":"Successful"},"Code":{"ImageUri":"example.test/worker:v2"}}`, base)
-		case functions + "/zip/aliases":
+		case r.URL.Path == functions+"/zip/aliases":
 			fmt.Fprint(w, `{"Aliases":[{"Name":"prod"}]}`)
 		default:
 			t.Errorf("unexpected parent or sibling read: %s", r.URL)

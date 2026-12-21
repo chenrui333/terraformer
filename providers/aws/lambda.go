@@ -116,6 +116,7 @@ func (g *LambdaGenerator) PostConvertHook() error {
 			if err := validateLambdaImageState(r); err != nil {
 				return err
 			}
+			delete(r.Item, "tags_all")
 			continue
 		}
 		if _, exist := r.Item["environment"]; !exist {
