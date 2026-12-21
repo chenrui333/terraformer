@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"regexp"
 	"sort"
@@ -22,7 +23,16 @@ type ServiceGenerator struct {
 }
 
 func (g *ServiceGenerator) setVaultClient(address, token, namespace string) error {
-	client, err := vault.NewClient(&vault.Config{Address: address})
+	// Use the same transport settings (including VAULT_DISABLE_REDIRECTS)
+	// as the Terraform provider, but never let them substitute another host.
+	config := vault.DefaultConfig()
+	if config.Error != nil {
+		return errors.New("vault: invalid client environment")
+	}
+	config.AgentAddress = ""
+	config.SRVLookup = false
+	config.Address = address
+	client, err := vault.NewClient(config)
 	if err != nil {
 		return err
 	}
@@ -93,10 +103,13 @@ func (g *ServiceGenerator) InitResources() error {
 			return discoveryError("sys/mounts", err)
 		}
 		for path, mount := range mounts {
-			if !userMount(mount.Type) || g.ownedEngines[mount.Type] || (g.mountType != "" && g.mountType != mount.Type) {
+			mountPath := strings.TrimSuffix(path, "/")
+			if mount == nil || mount.Type == "" || !validVaultPath(mountPath) {
+				return errors.New("invalid vault mount listing at sys/mounts")
+			}
+			if !userMount(mountPath, mount.Type) || g.ownedEngines[mount.Type] || (g.mountType != "" && g.mountType != mount.Type) {
 				continue
 			}
-			mountPath := strings.TrimSuffix(path, "/")
 			if g.resource == "secret_backend_role" {
 				if err := g.listEntities(mountPath, mountPath+"/roles", typ); err != nil {
 					return err
@@ -113,7 +126,19 @@ func (g *ServiceGenerator) InitResources() error {
 	}
 }
 
-func userMount(engine string) bool {
+// The Vault SDK joins paths before sending them. Never let a listing redirect
+// a subsequent request by cleaning a dot segment or an empty path component.
+func validVaultPath(path string) bool {
+	return path != "." && fs.ValidPath(path) && !strings.ContainsAny(path, "\\?#%\x00\r\n") &&
+		!strings.Contains(path, "${") && !strings.HasPrefix(path, "<<")
+}
+
+func userMount(path, engine string) bool {
+	root, _, _ := strings.Cut(path, "/")
+	switch root {
+	case "sys", "audit", "auth", "identity", "cubbyhole":
+		return false
+	}
 	switch strings.TrimPrefix(engine, "ns_") {
 	case "", "system", "identity", "cubbyhole", "token", "agent_registry":
 		return false
@@ -127,10 +152,13 @@ func (g *ServiceGenerator) createAuthResources(typ string) error {
 		return discoveryError("sys/auth", err)
 	}
 	for path, backend := range backends {
-		if backend.Type != g.mountType {
+		parent := strings.TrimSuffix(path, "/")
+		if backend == nil || backend.Type == "" || !validVaultPath(parent) {
+			return errors.New("invalid vault mount listing at sys/auth")
+		}
+		if backend.Type != g.mountType || (parent == "token") != (g.mountType == "token") {
 			continue
 		}
-		parent := strings.TrimSuffix(path, "/")
 		entity := "role"
 		switch g.resource {
 		case "auth_backend":
@@ -169,7 +197,7 @@ func (g *ServiceGenerator) listEntities(parent, path, typ string) error {
 		}
 		match := false
 		for _, id := range filter.AcceptableValues {
-			if strings.HasPrefix(id, prefix) {
+			if name, ok := strings.CutPrefix(id, prefix); ok && validVaultPath(name) && !strings.Contains(name, "/") {
 				match = true
 				break
 			}
@@ -193,7 +221,7 @@ func (g *ServiceGenerator) listEntities(parent, path, typ string) error {
 	}
 	for _, key := range keys {
 		name, ok := key.(string)
-		if !ok || name == "" || name == "." || name == ".." || strings.Contains(name, "/") {
+		if !ok || !validVaultPath(name) || strings.Contains(name, "/") {
 			return fmt.Errorf("invalid vault entity name at %s", path)
 		}
 		g.addResource(prefix+name, parent, name, typ)
@@ -212,7 +240,7 @@ func (g *ServiceGenerator) addResource(id, parent, name, typ string) {
 }
 
 func reservedPolicy(name string) bool {
-	switch name {
+	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "root", "response-wrapping", "control-group", "default", "default-ceiling":
 		return true
 	}
@@ -228,13 +256,23 @@ func (g *ServiceGenerator) createPolicyResources() error {
 		if reservedPolicy(policy) {
 			continue
 		}
+		if !validVaultPath(policy) || strings.TrimSpace(policy) != policy {
+			return errors.New("invalid vault policy name at sys/policies/acl")
+		}
 		g.addResource(policy, "", policy, "vault_policy")
 	}
 	return nil
 }
 
 func (g *ServiceGenerator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
 	for _, resource := range g.Resources {
+		// Vault returns effective tune defaults, not the authored object.
+		// This optional+computed attribute requires every nested field and
+		// conflicts with top-level token settings. Retain it only in state.
+		if g.resource == "auth_backend" {
+			delete(resource.Item, "tune")
+		}
 		switch resource.InstanceInfo.Type {
 		case "vault_approle_auth_backend_role":
 			// The optional, computed RoleID may itself be a login credential.
@@ -250,14 +288,13 @@ func (g *ServiceGenerator) PostConvertHook() error {
 			if resource.Item["org_name"] != nil {
 				delete(resource.Item, "organization")
 			}
-		case "vault_aws_secret_backend_role":
-			if policyDocument, ok := resource.Item["policy_document"]; ok {
-				// borrowed from providers/aws/aws_service.go
-				sanitizedPolicy := regexp.MustCompile(`(\${[0-9A-Za-z:]+})`).
-					ReplaceAllString(policyDocument.(string), "$$$1")
-				resource.Item["policy_document"] = fmt.Sprintf(`<<POLICY
-%s
-POLICY`, sanitizedPolicy)
+		case "vault_token_auth_backend_role":
+			// The provider declares these mutually exclusive, but zero is
+			// the API's representation for an unused duration.
+			for _, field := range []string{"token_ttl", "token_period"} {
+				if resource.InstanceState.Attributes[field] == "0" {
+					delete(resource.Item, field)
+				}
 			}
 		case "vault_ldap_auth_backend_group":
 			if policies, ok := resource.Item["policies"]; ok {

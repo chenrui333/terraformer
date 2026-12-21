@@ -101,8 +101,13 @@ func TestVaultPostConversion(t *testing.T) {
 	r.InstanceState.SetTypedAttributes([]byte(`{"role_name":"app","role_id":"fixture-login"}`))
 	r.Item = map[string]interface{}{"role_id": "fixture-login", "role_name": "app"}
 	backend := terraformutils.NewSimpleResource("sso", "sso", "vault_okta_auth_backend", "vault", nil)
-	backend.Item = map[string]interface{}{"org_name": "team", "organization": "team", "group": []string{"admin"}, "user": []string{"app"}}
-	g := &ServiceGenerator{}
+	backend.InstanceState.Attributes["path"] = "sso"
+	backend.InstanceState.Attributes["tune.0.token_type"] = "default-service"
+	backend.Item = map[string]interface{}{
+		"path": "sso", "org_name": "team", "organization": "team", "group": []string{"admin"}, "user": []string{"app"},
+		"tune": []any{map[string]any{"token_type": "default-service"}}, "token_type": "default",
+	}
+	g := &ServiceGenerator{resource: "auth_backend"}
 	g.Resources = []terraformutils.Resource{r, backend}
 	if err := g.PostConvertHook(); err != nil {
 		t.Fatal(err)
@@ -111,8 +116,9 @@ func TestVaultPostConversion(t *testing.T) {
 	if err != nil || strings.Contains(string(data), "fixture-login") || r.Item["role_name"] != "app" {
 		t.Fatal("RoleID was exposed or role configuration lost")
 	}
-	if len(backend.Item) != 1 || backend.Item["org_name"] != "team" {
-		t.Fatal("competing Okta membership or organization ownership")
+	if len(backend.Item) != 3 || backend.Item["org_name"] != "team" || backend.Item["token_type"] != "default" ||
+		backend.InstanceState.Attributes["tune.0.token_type"] != "default-service" {
+		t.Fatal("competing Okta membership, organization or tune ownership")
 	}
 	if err := p.ValidateImportPlan(map[string][]terraformutils.Resource{"approle_auth_backend_role": {r}, "okta_auth_backend": {backend}}); err != nil {
 		t.Fatal(err)
@@ -130,7 +136,7 @@ func TestVaultPlanRejectsUnsafeState(t *testing.T) {
 		{"approle_auth_backend_role", "auth/login/role/app", nil, `{"role_id":"fixture-secret"}`, nil},
 		{"nomad_secret_backend", "nomad", map[string]string{"backend": "nomad", "client_key": "fixture-secret"}, "", map[string]interface{}{"backend": "nomad"}},
 		{"aws_secret_backend", "aws", map[string]string{"path": "aws"}, "", map[string]interface{}{"path": "aws", "access_key": "fixture-secret"}},
-		{"okta_auth_backend", "sso", nil, "", map[string]interface{}{"group": []string{"admin"}}},
+		{"okta_auth_backend", "sso", map[string]string{"path": "sso"}, "", map[string]interface{}{"path": "sso", "group": []string{"admin"}}},
 		{"mount", "sys", map[string]string{"type": "system", "path": "sys"}, "", map[string]interface{}{"path": "sys", "type": "system"}},
 		{"okta_auth_backend_group", "auth/sso/groups/team", map[string]string{"path": "sso", "group_name": "team"}, "", nil},
 		{"token_auth_backend_role", "auth/token/role/app", map[string]string{"role_name": "app"}, "", nil},
@@ -160,6 +166,105 @@ func TestVaultPlanRejectsUnsafeState(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestVaultEndpointOverride(t *testing.T) {
+	for key, value := range map[string]string{"VAULT_AGENT_ADDR": "https://other.example.test", "VAULT_SRV_LOOKUP": "true"} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, value)
+			var p Provider
+			if err := p.Init([]string{"https://vault.example.test", "fixture"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.ValidateImport([]string{"policy"}); err == nil || !strings.Contains(err.Error(), key) {
+				t.Fatalf("accepted endpoint outside import scope: %v", err)
+			}
+		})
+	}
+}
+
+func TestVaultNamespaceOverride(t *testing.T) {
+	var p Provider
+	t.Setenv("TERRAFORM_VAULT_NAMESPACE_IMPORT", "unrelated")
+	if err := p.Init([]string{"https://vault.example.test", "fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.ValidateImport([]string{"policy"}); err == nil || !strings.Contains(err.Error(), "TERRAFORM_VAULT_NAMESPACE_IMPORT") {
+		t.Fatalf("accepted a different refresh namespace: %v", err)
+	}
+}
+
+func TestVaultPlanIdentity(t *testing.T) {
+	var p Provider
+	for _, tc := range []struct {
+		name, id, typed string
+	}{
+		{"namespace", "team", `{"namespace":"different"}`},
+		{"wrong path", "team", `{"path":"other"}`},
+		{"wrong id", "team", `{"id":"other"}`},
+		{"wrong type", "team", `{"type":"pki"}`},
+		{"protected", "auth/team", ""},
+		{"aliased", "team/../sys", ""},
+		{"trailing slash", "team/", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := terraformutils.NewResource(tc.id, "team", "vault_mount", "vault", map[string]string{"path": tc.id, "type": "kv"}, nil, nil)
+			r.InstanceState.TypedAttributes = []byte(tc.typed)
+			r.Item = map[string]any{"path": tc.id, "type": "kv"}
+			if p.ValidateImportPlan(map[string][]terraformutils.Resource{"mount": {r}}) == nil {
+				t.Fatal("unsafe mount identity accepted")
+			}
+		})
+	}
+}
+
+func TestVaultPlanAuthOwnership(t *testing.T) {
+	var p Provider
+	mount := func(typ string) terraformutils.Resource {
+		r := terraformutils.NewResource("team", "team", typ, "vault", map[string]string{"path": "team"}, nil, nil)
+		r.Item = map[string]any{"path": "team"}
+		return r
+	}
+	secret := mount("vault_mount")
+	secret.InstanceState.Attributes["type"] = "kv"
+	secret.Item["type"] = "kv"
+	plan := map[string][]terraformutils.Resource{"mount": {secret}, "github_auth_backend": {mount("vault_github_auth_backend")}}
+	if err := p.ValidateImportPlan(plan); err != nil {
+		t.Fatalf("separate secret and auth paths must not conflict: %v", err)
+	}
+	plan["ldap_auth_backend"] = []terraformutils.Resource{mount("vault_ldap_auth_backend")}
+	if p.ValidateImportPlan(plan) == nil {
+		t.Fatal("multiple owners of auth/team accepted")
+	}
+}
+
+func TestVaultPolicyDocuments(t *testing.T) {
+	var p Provider
+	const body = `# ${literal.name} %{literal}`
+	r := terraformutils.NewResource("team", "team", "vault_policy", "vault", map[string]string{"name": "team", "policy": body}, nil, nil)
+	r.Item = map[string]any{"name": "team", "policy": body}
+	g := &ServiceGenerator{}
+	g.Resources = []terraformutils.Resource{r}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	if r.Item["policy"] != `# $${literal.name} %%{literal}` || r.InstanceState.Attributes["policy"] != body {
+		t.Fatal("policy templates must be literal in configuration and unchanged in state")
+	}
+	plan := map[string][]terraformutils.Resource{"policy": g.Resources}
+	if err := p.ValidateImportPlan(plan); err != nil {
+		t.Fatal(err)
+	}
+	r.Item["name"] = "default"
+	if p.ValidateImportPlan(plan) == nil {
+		t.Fatal("accepted reserved policy in configuration")
+	}
+	r.Item["name"] = "team"
+	r.InstanceState.Attributes["policy"] = ""
+	delete(r.Item, "policy")
+	if p.ValidateImportPlan(plan) == nil {
+		t.Fatal("published a missing policy after provider refresh")
 	}
 }
 
