@@ -5,7 +5,6 @@ package cloudflare
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -178,21 +177,32 @@ func TestAppendWorkerResourcesHandlesEmptyAndMalformedResponses(t *testing.T) {
 	}
 }
 
-func TestCloudflareWorkersOptionalDiscoveryError(t *testing.T) {
-	notFoundErr := cf.NewNotFoundError(&cf.Error{ErrorMessages: []string{"not found"}})
-	if !cloudflareWorkersOptionalDiscoveryError(&notFoundErr) {
-		t.Fatal("not found errors should be optional for Workers discovery")
+func TestWorkerRouteReadAndImportIDs(t *testing.T) {
+	zone := cf.Zone{ID: "zone-123", Name: "example.test"}
+	route := cf.WorkerRoute{ID: "route-456", Pattern: "example.test/private/*"}
+	state := workerRouteResource(zone, route).InstanceState
+	if state.ID != route.ID || state.Attributes["zone_id"] != zone.ID {
+		t.Fatal("route read needs the bare route ID and its zone")
 	}
-	authenticationErr := cf.NewAuthenticationError(&cf.Error{ErrorMessages: []string{"forbidden"}})
-	if !cloudflareWorkersOptionalDiscoveryError(&authenticationErr) {
-		t.Fatal("authentication errors should be optional for Workers discovery")
+	if got := state.Meta["import_id"]; got != "zone-123/route-456" {
+		t.Fatalf("route import ID = %v, want zone-123/route-456", got)
 	}
-	authorizationErr := cf.NewAuthorizationError(&cf.Error{ErrorMessages: []string{"missing permission"}})
-	if !cloudflareWorkersOptionalDiscoveryError(&authorizationErr) {
-		t.Fatal("authorization errors should be optional for Workers discovery")
-	}
-	if cloudflareWorkersOptionalDiscoveryError(errors.New("temporary Cloudflare failure")) {
-		t.Fatal("generic errors should not be optional for Workers discovery")
+}
+
+func TestWorkerListDoesNotTreatDeniedAccessAsEmptyInventory(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusInternalServerError} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			api := newCloudflareWorkersTestAPI(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(status)
+				_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":10000,"message":"fixture error"}]}`))
+			}))
+			generator := &WorkersGenerator{}
+			err := generator.appendWorkerResources(context.Background(), api, "account-123")
+			if (err == nil) != (status == http.StatusNotFound) {
+				t.Fatalf("Workers list returned %v for HTTP %d; only a missing endpoint is optional", err, status)
+			}
+		})
 	}
 }
 
