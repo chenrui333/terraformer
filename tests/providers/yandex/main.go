@@ -133,10 +133,13 @@ var (
 			DiskPlacementPolicy: &compute.DiskPlacementPolicy{PlacementGroupId: "placement-2"},
 		},
 	}
-	vms = []*compute.Instance{machine("1"), machine("2")}
+	vms = []*compute.Instance{
+		machine("1", compute.NetworkSettings_STANDARD),
+		machine("2", compute.NetworkSettings_SOFTWARE_ACCELERATED),
+	}
 )
 
-func machine(n string) *compute.Instance {
+func machine(n string, acceleration compute.NetworkSettings_Type) *compute.Instance {
 	return &compute.Instance{
 		Id: "instance-" + n, FolderId: folder, CreatedAt: created, Name: "vm-" + n,
 		ZoneId: "ru-central1-a", PlatformId: "standard-v3", Fqdn: "vm-" + n + ".auto.internal",
@@ -146,6 +149,7 @@ func machine(n string) *compute.Instance {
 		SchedulingPolicy: &compute.SchedulingPolicy{},
 		PlacementPolicy:  &compute.PlacementPolicy{},
 		MetadataOptions:  &compute.MetadataOptions{},
+		NetworkSettings:  &compute.NetworkSettings{Type: acceleration},
 		NetworkInterfaces: []*compute.NetworkInterface{{
 			Index: "0", SubnetId: "subnet-" + n, PrimaryV4Address: &compute.PrimaryAddress{Address: "10." + n + ".0.10"},
 		}},
