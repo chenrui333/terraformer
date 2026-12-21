@@ -110,7 +110,15 @@ func (g *LambdaGenerator) loadLambda(svc *lambdaSDKReader) error {
 }
 
 func (g *LambdaGenerator) PostConvertHook() error {
+	imagesOnly := g.lambdaImagesOnly()
 	for i, r := range g.Resources {
+		if imagesOnly && r.InstanceInfo.Type == "aws_lambda_function" {
+			if err := validateLambdaImageState(r); err != nil {
+				return err
+			}
+			delete(r.Item, "tags_all")
+			continue
+		}
 		if _, exist := r.Item["environment"]; !exist {
 			continue
 		}
@@ -184,6 +192,7 @@ func (g *LambdaGenerator) lambdaFunctionSelector(resourceType string) func(strin
 func (g *LambdaGenerator) addFunctions(svc *lambdaSDKReader) ([]lambdaFunctionReference, error) {
 	var functions []lambdaFunctionReference
 	emit := g.wantsLambda("lambda_function")
+	imagesOnly := g.lambdaImagesOnly()
 	permissions := g.wantsLambda("lambda_permission")
 	invocations := g.wantsLambda("lambda_function_event_invoke_config")
 	// Permission IDs identify statements, not their parent functions.
@@ -207,7 +216,13 @@ func (g *LambdaGenerator) addFunctions(svc *lambdaSDKReader) ([]lambdaFunctionRe
 				continue
 			}
 			functions = append(functions, lambdaFunctionReference{name: name, arn: arn, image: function.PackageType == lambdatypes.PackageTypeImage})
-			if emit {
+			if imagesOnly {
+				if function.PackageType == lambdatypes.PackageTypeImage && g.lambdaImageSelected(name, arn) {
+					if err := g.addLambdaImage(svc, name, arn); err != nil {
+						return nil, err
+					}
+				}
+			} else if emit {
 				g.Resources = append(g.Resources, terraformutils.NewResource(
 					arn, name, "aws_lambda_function", "aws", map[string]string{"function_name": name},
 					lambdaAllowEmptyValues, nil,
