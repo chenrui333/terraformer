@@ -15,6 +15,33 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
+func TestSecurityGroupInlineRuleObjectShape(t *testing.T) {
+	sg := terraformutils.NewSimpleResource("sg-web", "web", "aws_security_group", "aws", nil)
+	ingress := map[string]interface{}{"security_groups": []interface{}{"210987654321/sg-foreign"}}
+	egress := map[string]interface{}{"description": "outbound", "prefix_list_ids": []interface{}{"pl-web"}}
+	sg.Item = map[string]interface{}{"ingress": []interface{}{ingress}, "egress": []interface{}{egress}}
+	var g SecurityGenerator
+	g.Resources = []terraformutils.Resource{sg}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	if ingress["description"] != "" || egress["description"] != "outbound" {
+		t.Fatalf("unexpected descriptions: %v", sg.Item)
+	}
+	for _, field := range []string{"cidr_blocks", "ipv6_cidr_blocks", "prefix_list_ids", "security_groups"} {
+		wantIn, wantOut := []interface{}{}, []interface{}{}
+		if field == "security_groups" {
+			wantIn = []interface{}{"210987654321/sg-foreign"}
+		}
+		if field == "prefix_list_ids" {
+			wantOut = []interface{}{"pl-web"}
+		}
+		if !reflect.DeepEqual(ingress[field], wantIn) || !reflect.DeepEqual(egress[field], wantOut) {
+			t.Errorf("incorrect %s: %v", field, sg.Item)
+		}
+	}
+}
+
 func TestEmptySgs(t *testing.T) {
 	var securityGroups []types.SecurityGroup
 

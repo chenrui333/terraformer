@@ -243,6 +243,11 @@ func (g *AlbGenerator) InitResources() error {
 
 func (g *AlbGenerator) PostConvertHook() error {
 	for _, r := range g.Resources {
+		delete(r.Item, "tags_all")
+		// An unset optional control port reads back as zero, outside 1..65535.
+		if r.InstanceInfo.Type == "aws_lb_target_group" && r.InstanceState.Attributes["target_control_port"] == "0" {
+			delete(r.Item, "target_control_port")
+		}
 		if r.InstanceInfo.Type != "aws_lb_listener" {
 			continue
 		}

@@ -43,6 +43,21 @@ func TestALBPostConvertPreservesSubnetAddressesAndLogBuckets(t *testing.T) {
 	}
 }
 
+func TestALBTargetControlPort(t *testing.T) {
+	for _, port := range []string{"0", "8123"} {
+		group := terraformutils.NewResource("arn", "api", "aws_lb_target_group", "aws", map[string]string{"target_control_port": port}, nil, nil)
+		group.Item = map[string]interface{}{"target_control_port": port}
+		var g AlbGenerator
+		g.Resources = []terraformutils.Resource{group}
+		if err := g.PostConvertHook(); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := group.Item["target_control_port"]; ok != (port != "0") || ok && got != port {
+			t.Errorf("control port %s: got %v", port, group.Item)
+		}
+	}
+}
+
 func TestListenerSupportsCertificates(t *testing.T) {
 	tests := []struct {
 		name     string
