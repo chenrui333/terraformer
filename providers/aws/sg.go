@@ -286,6 +286,14 @@ func (g *SecurityGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
+	account, err := g.getAccountNumber(config)
+	if err != nil {
+		return err
+	}
+	accountID := StringValue(account)
+	if accountID == "" {
+		return fmt.Errorf("missing account ID for security group discovery")
+	}
 	svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
 	p := ec2.NewDescribeSecurityGroupsPaginator(svc, &ec2.DescribeSecurityGroupsInput{})
 	var resourcesToFilter []types.SecurityGroup
@@ -294,7 +302,14 @@ func (g *SecurityGenerator) InitResources() error {
 		if err != nil {
 			return err
 		}
-		resourcesToFilter = append(resourcesToFilter, page.SecurityGroups...)
+		// Filter before cycle detection: references to shared or default groups
+		// must not force a managed group to split its inline rules.
+		for _, group := range page.SecurityGroups {
+			if StringValue(group.GroupName) == "default" || StringValue(group.OwnerId) != accountID {
+				continue
+			}
+			resourcesToFilter = append(resourcesToFilter, group)
+		}
 	}
 	sort.Slice(resourcesToFilter, func(i, j int) bool {
 		return StringValue(resourcesToFilter[i].GroupId) < StringValue(resourcesToFilter[j].GroupId)

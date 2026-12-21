@@ -51,6 +51,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_lb_listener_certificate`
     * `aws_lb_target_group`
     * `aws_lb_target_group_attachment`
+    * Only active load balancers and their listeners are imported. The listener owns the default certificate; additional SNI certificates are imported separately. Network Load Balancer subnet mappings retain their fixed addresses.
 *   `api_gateway`
     * `aws_api_gateway_account`
     * `aws_api_gateway_authorizer`
@@ -853,6 +854,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
 *   `sg`
     * `aws_security_group`
     * `aws_security_group_rule` (if a rule cannot be inlined)
+    * Discovery skips the VPC default group and groups not owned by the caller's account. References to those groups remain external IDs.
 *   `sns`
     * `aws_sns_topic`
     * `aws_sns_topic_data_protection_policy`
@@ -907,6 +909,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_ec2_transit_gateway_route_table_association`
     * `aws_ec2_transit_gateway_route_table_propagation`
     * `aws_ec2_transit_gateway_vpc_attachment`
+    * Only available, account-owned gateways establish local peering ownership. Terraformer imports available VPC attachments from the VPC owner's side, even when the gateway is shared. It skips default association and propagation route tables.
 *   `verifiedaccess`
     * `aws_verifiedaccess_endpoint`
     * `aws_verifiedaccess_group`
@@ -916,6 +919,10 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_vpc`
 *   `vpc_endpoint`
     * `aws_vpc_endpoint`
+    * Only available endpoints not managed by another AWS service are imported.
+*   `vpc_endpoint_service`
+    * `aws_vpc_endpoint_service` (available Network or Gateway Load Balancer services only)
+    * Requires `ec2:DescribeVpcEndpointServiceConfigurations` and `ec2:DescribeVpcEndpointServicePermissions`. Allowed principals are managed inline. Use `--filter=vpc_endpoint_service=vpce-svc-0123456789abcdef0` to narrow discovery.
 *   `vpclattice`
     * `aws_vpclattice_access_log_subscription`
     * `aws_vpclattice_auth_policy`

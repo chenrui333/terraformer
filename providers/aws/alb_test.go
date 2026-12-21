@@ -7,7 +7,41 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
+	"github.com/chenrui333/terraformer/terraformutils"
 )
+
+func TestALBPostConvertPreservesSubnetAddressesAndLogBuckets(t *testing.T) {
+	for _, tt := range []struct{ kind, keep, drop string }{
+		{"application", "subnets", "subnet_mapping"},
+		{"network", "subnet_mapping", "subnets"},
+	} {
+		t.Run(tt.kind, func(t *testing.T) {
+			lb := terraformutils.NewResource("arn", "web", "aws_lb", "aws", map[string]string{
+				"load_balancer_type":          tt.kind,
+				"connection_logs.0.enabled":   "false",
+				"health_check_logs.0.enabled": "false",
+				"access_logs.0.enabled":       "false",
+				"access_logs.0.bucket":        "audit",
+			}, nil, nil)
+			lb.Item = map[string]interface{}{
+				"subnets":           []interface{}{"subnet-a"},
+				"subnet_mapping":    []interface{}{map[string]interface{}{"subnet_id": "subnet-a", "allocation_id": "eipalloc-1"}},
+				"connection_logs":   []interface{}{map[string]interface{}{"enabled": false}},
+				"health_check_logs": []interface{}{map[string]interface{}{"enabled": false}},
+				"access_logs":       []interface{}{map[string]interface{}{"enabled": false, "bucket": "audit"}},
+			}
+			var g AlbGenerator
+			g.Resources = []terraformutils.Resource{lb}
+			if err := g.PostConvertHook(); err != nil {
+				t.Fatal(err)
+			}
+			if lb.Item[tt.keep] == nil || lb.Item[tt.drop] != nil || lb.Item["access_logs"] == nil ||
+				lb.Item["connection_logs"] != nil || lb.Item["health_check_logs"] != nil {
+				t.Fatalf("unexpected load balancer configuration: %v", lb.Item)
+			}
+		})
+	}
+}
 
 func TestListenerSupportsCertificates(t *testing.T) {
 	tests := []struct {

@@ -1,0 +1,104 @@
+# SPDX-License-Identifier: Apache-2.0
+"""An active ALB, HTTPS forwarding listener, paginated SNI list and HTTP target group."""
+
+from aws_api import ACCOUNT, REGION, query_case
+
+
+def case(key):
+    prefix = f"arn:aws:elasticloadbalancing:{REGION}:{ACCOUNT}"
+    path = "app/fixture-web/0123456789abcdef"
+    lb = f"{prefix}:loadbalancer/{path}"
+    listener = f"{prefix}:listener/{path}/1111111111111111"
+    target = f"{prefix}:targetgroup/fixture-app/2222222222222222"
+    default = f"arn:aws:acm:{REGION}:{ACCOUNT}:certificate/11111111-2222-3333-4444-555555555555"
+    extra = f"arn:aws:acm:{REGION}:{ACCOUNT}:certificate/11111111-2222-3333-4444-666666666666"
+    vpc = "vpc-0123456789abcdef0"
+
+    def attributes(values):
+        items = "".join(f"<member><Key>{key}</Key><Value>{value}</Value></member>" for key, value in values.items())
+        return f"<Attributes>{items}</Attributes>"
+
+    def respond(action, params):
+        if action == "DescribeLoadBalancers":
+            if not params:
+                return f"""<LoadBalancers><member><LoadBalancerArn>{lb[:-1]}0</LoadBalancerArn>
+                  <LoadBalancerName>pending</LoadBalancerName><State><Code>provisioning</Code></State></member>
+                  </LoadBalancers><NextMarker>web</NextMarker>"""
+            if params in ({"Marker": "web"}, {"LoadBalancerArns.member.1": lb}):
+                return f"""<LoadBalancers><member><LoadBalancerArn>{lb}</LoadBalancerArn>
+                  <LoadBalancerName>fixture-web</LoadBalancerName><Type>application</Type><Scheme>internal</Scheme>
+                  <IpAddressType>ipv4</IpAddressType><VpcId>{vpc}</VpcId><State><Code>active</Code></State>
+                  <DNSName>internal-fixture-web-1234567890.{REGION}.elb.amazonaws.com</DNSName>
+                  <CanonicalHostedZoneId>Z1H1FL5HABSF5</CanonicalHostedZoneId><AvailabilityZones>
+                  <member><ZoneName>{REGION}a</ZoneName><SubnetId>subnet-0123456789abcdef0</SubnetId></member>
+                  <member><ZoneName>{REGION}b</ZoneName><SubnetId>subnet-0123456789abcdef1</SubnetId></member>
+                  </AvailabilityZones><SecurityGroups><member>sg-0123456789abcdef0</member></SecurityGroups>
+                  </member></LoadBalancers>"""
+        if action == "DescribeLoadBalancerAttributes" and params == {"LoadBalancerArn": lb}:
+            return attributes({
+                "access_logs.s3.enabled": "false", "connection_logs.s3.enabled": "false",
+                "health_check_logs.s3.enabled": "false", "deletion_protection.enabled": "true",
+                "load_balancing.cross_zone.enabled": "true", "idle_timeout.timeout_seconds": "120",
+                "client_keep_alive.seconds": "3600", "routing.http.desync_mitigation_mode": "defensive",
+                "routing.http.drop_invalid_header_fields.enabled": "true", "routing.http2.enabled": "true",
+                "routing.http.xff_header_processing.mode": "append", "routing.http.preserve_host_header.enabled": "false",
+                "routing.http.x_amzn_tls_version_and_cipher_suite.enabled": "false", "waf.fail_open.enabled": "false",
+                "routing.http.xff_client_port.enabled": "false", "ipv6.deny_all_igw_traffic": "true",
+                "zonal_shift.config.enabled": "false",
+            })
+        if action == "DescribeCapacityReservation" and params == {"LoadBalancerArn": lb}:
+            return "<DecreasesRemaining>2</DecreasesRemaining>"
+        if action == "DescribeListeners" and params in ({"LoadBalancerArn": lb}, {"ListenerArns.member.1": listener}):
+            return f"""<Listeners><member><ListenerArn>{listener}</ListenerArn><LoadBalancerArn>{lb}</LoadBalancerArn>
+              <Protocol>HTTPS</Protocol><Port>443</Port><SslPolicy>ELBSecurityPolicy-TLS13-1-2-2021-06</SslPolicy>
+              <Certificates><member><CertificateArn>{default}</CertificateArn></member></Certificates>
+              <DefaultActions><member><Type>forward</Type><Order>1</Order><TargetGroupArn>{target}</TargetGroupArn>
+              <ForwardConfig><TargetGroups><member><TargetGroupArn>{target}</TargetGroupArn><Weight>1</Weight></member>
+              </TargetGroups></ForwardConfig></member></DefaultActions></member></Listeners>"""
+        if action == "DescribeListenerAttributes" and params == {"ListenerArn": listener}:
+            return attributes({"routing.http.response.server.enabled": "true"})
+        if action == "DescribeRules" and params == {"ListenerArn": listener, "PageSize": "400"}:
+            return "<Rules><member><IsDefault>true</IsDefault><Priority>default</Priority></member></Rules>"
+        if action == "DescribeListenerCertificates" and params.get("ListenerArn") == listener:
+            if "Marker" not in params:
+                return f"""<Certificates><member><CertificateArn>{default}</CertificateArn><IsDefault>true</IsDefault></member>
+                  <member><CertificateArn>{default}</CertificateArn><IsDefault>false</IsDefault></member></Certificates>
+                  <NextMarker>sni</NextMarker>"""
+            if params["Marker"] == "sni":
+                return f"<Certificates><member><CertificateArn>{extra}</CertificateArn><IsDefault>false</IsDefault></member></Certificates>"
+        if action == "DescribeTargetGroups" and params in ({}, {"TargetGroupArns.member.1": target}):
+            return f"""<TargetGroups><member><TargetGroupArn>{target}</TargetGroupArn><TargetGroupName>fixture-app</TargetGroupName>
+              <Protocol>HTTP</Protocol><Port>8080</Port><ProtocolVersion>HTTP1</ProtocolVersion><VpcId>{vpc}</VpcId>
+              <TargetType>ip</TargetType><IpAddressType>ipv4</IpAddressType><LoadBalancerArns><member>{lb}</member></LoadBalancerArns>
+              <HealthCheckEnabled>true</HealthCheckEnabled><HealthCheckProtocol>HTTP</HealthCheckProtocol>
+              <HealthCheckIntervalSeconds>30</HealthCheckIntervalSeconds><HealthCheckTimeoutSeconds>5</HealthCheckTimeoutSeconds>
+              <HealthCheckPort>traffic-port</HealthCheckPort><HealthCheckPath>/health</HealthCheckPath>
+              <HealthyThresholdCount>5</HealthyThresholdCount><UnhealthyThresholdCount>2</UnhealthyThresholdCount>
+              <Matcher><HttpCode>200</HttpCode></Matcher></member></TargetGroups>"""
+        if action == "DescribeTargetGroupAttributes" and params == {"TargetGroupArn": target}:
+            return attributes({
+                "deregistration_delay.timeout_seconds": "120", "stickiness.enabled": "false", "stickiness.type": "lb_cookie",
+                "stickiness.lb_cookie.duration_seconds": "86400", "slow_start.duration_seconds": "0",
+                "load_balancing.cross_zone.enabled": "use_load_balancer_configuration",
+                "load_balancing.algorithm.type": "round_robin", "load_balancing.algorithm.anomaly_mitigation": "off",
+                "target_group_health.dns_failover.minimum_healthy_targets.count": "1",
+                "target_group_health.dns_failover.minimum_healthy_targets.percentage": "off",
+                "target_group_health.unhealthy_state_routing.minimum_healthy_targets.count": "1",
+                "target_group_health.unhealthy_state_routing.minimum_healthy_targets.percentage": "off",
+            })
+        if action == "DescribeTargetHealth" and params == {"TargetGroupArn": target}:
+            return "<TargetHealthDescriptions/>"
+        if action == "DescribeTags" and params.get("ResourceArns.member.1") in (lb, listener, target):
+            return f"""<TagDescriptions><member><ResourceArn>{params['ResourceArns.member.1']}</ResourceArn>
+              <Tags><member><Key>Environment</Key><Value>fixture</Value></member></Tags></member></TagDescriptions>"""
+        return None
+
+    return query_case(
+        key, "alb", "elasticloadbalancing", respond,
+        expected={"aws_lb": [lb], "aws_lb_listener": [listener], "aws_lb_listener_certificate": [f"{listener}_{extra}"],
+                  "aws_lb_target_group": [target]},
+        discovery=["DescribeLoadBalancers", "DescribeTargetGroups", "DescribeRules", "DescribeTargetHealth"],
+        reads=["DescribeLoadBalancers", "DescribeLoadBalancerAttributes", "DescribeCapacityReservation", "DescribeListeners",
+               "DescribeListenerAttributes", "DescribeListenerCertificates", "DescribeTargetGroups", "DescribeTargetGroupAttributes",
+               "DescribeTags"],
+    )

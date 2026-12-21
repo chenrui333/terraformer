@@ -489,6 +489,7 @@ func (p *AWSProvider) GetSupportedService() map[string]terraformutils.ServiceGen
 		"verifiedaccess":        &AwsFacade{service: &VerifiedAccessGenerator{}},
 		"vpc":                   &AwsFacade{service: &VpcGenerator{}},
 		"vpc_endpoint":          &AwsFacade{service: &VpcEndpointGenerator{}},
+		"vpc_endpoint_service":  &AwsFacade{service: &VpcEndpointServiceGenerator{}},
 		"vpclattice":            &AwsFacade{service: &VPCLatticeGenerator{}},
 		"vpc_peering":           &AwsFacade{service: &VpcPeeringConnectionGenerator{}},
 		"vpn_connection":        &AwsFacade{service: &VpnConnectionGenerator{}},

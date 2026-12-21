@@ -4,6 +4,7 @@ package aws
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -46,8 +47,8 @@ type transitGatewayMeteringPolicyAPIClient interface {
 	GetTransitGatewayMeteringPolicyEntries(context.Context, *ec2.GetTransitGatewayMeteringPolicyEntriesInput, ...func(*ec2.Options)) (*ec2.GetTransitGatewayMeteringPolicyEntriesOutput, error)
 }
 
-func (g *TransitGatewayGenerator) addTransitGatewayResource(tgw types.TransitGateway, localTGWs map[string]struct{}, addResource bool) {
-	if tgw.State == types.TransitGatewayStateDeleted || tgw.State == types.TransitGatewayStateDeleting {
+func (g *TransitGatewayGenerator) addTransitGatewayResource(tgw types.TransitGateway, accountID string, localTGWs map[string]struct{}, addResource bool) {
+	if tgw.State != types.TransitGatewayStateAvailable || StringValue(tgw.OwnerId) != accountID {
 		return
 	}
 	transitGatewayID := StringValue(tgw.TransitGatewayId)
@@ -67,7 +68,7 @@ func (g *TransitGatewayGenerator) addTransitGatewayResource(tgw types.TransitGat
 	))
 }
 
-func (g *TransitGatewayGenerator) getTransitGateways(svc *ec2SDKReader, addResources bool) (map[string]struct{}, error) {
+func (g *TransitGatewayGenerator) getTransitGateways(svc *ec2SDKReader, accountID string, addResources bool) (map[string]struct{}, error) {
 	localTGWs := make(map[string]struct{})
 	p := ec2.NewDescribeTransitGatewaysPaginator(svc, &ec2.DescribeTransitGatewaysInput{})
 	for p.HasMorePages() {
@@ -76,13 +77,13 @@ func (g *TransitGatewayGenerator) getTransitGateways(svc *ec2SDKReader, addResou
 			return nil, err
 		}
 		for _, tgw := range page.TransitGateways {
-			g.addTransitGatewayResource(tgw, localTGWs, addResources)
+			g.addTransitGatewayResource(tgw, accountID, localTGWs, addResources)
 		}
 	}
 	return localTGWs, nil
 }
 
-func (g *TransitGatewayGenerator) getTransitGatewayRouteTables(svc *ec2SDKReader) error {
+func (g *TransitGatewayGenerator) getTransitGatewayRouteTables(svc ec2.DescribeTransitGatewayRouteTablesAPIClient) error {
 	p := ec2.NewDescribeTransitGatewayRouteTablesPaginator(svc, &ec2.DescribeTransitGatewayRouteTablesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -90,7 +91,8 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTables(svc *ec2SDKReader
 			return err
 		}
 		for _, tgwrt := range page.TransitGatewayRouteTables {
-			if tgwrt.DefaultAssociationRouteTable != nil && *tgwrt.DefaultAssociationRouteTable {
+			if tgwrt.State != types.TransitGatewayRouteTableStateAvailable || aws.ToBool(tgwrt.DefaultAssociationRouteTable) ||
+				aws.ToBool(tgwrt.DefaultPropagationRouteTable) || StringValue(tgwrt.TransitGatewayRouteTableId) == "" {
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
@@ -105,7 +107,7 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTables(svc *ec2SDKReader
 	return nil
 }
 
-func (g *TransitGatewayGenerator) getTransitGatewayVpcAttachments(svc *ec2SDKReader) error {
+func (g *TransitGatewayGenerator) getTransitGatewayVpcAttachments(svc *ec2SDKReader, accountID string) error {
 	p := ec2.NewDescribeTransitGatewayVpcAttachmentsPaginator(svc, &ec2.DescribeTransitGatewayVpcAttachmentsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -113,7 +115,10 @@ func (g *TransitGatewayGenerator) getTransitGatewayVpcAttachments(svc *ec2SDKRea
 			return err
 		}
 		for _, tgwa := range page.TransitGatewayVpcAttachments {
-			if !transitGatewayAttachmentImportable(tgwa.State) {
+			// A RAM participant can own the VPC attachment without owning the
+			// gateway; the gateway owner sees the same attachment as an accepter.
+			if tgwa.State != types.TransitGatewayAttachmentStateAvailable ||
+				StringValue(tgwa.VpcOwnerId) != accountID || StringValue(tgwa.TransitGatewayAttachmentId) == "" {
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
@@ -841,10 +846,22 @@ func (g *TransitGatewayGenerator) InitResources() error {
 	loadPeeringAttachments := g.shouldLoadTransitGatewayResource(transitGatewayPeeringAttachmentResourceType)
 	loadPeeringAttachmentAccepters := g.shouldLoadTransitGatewayResource(transitGatewayPeeringAttachmentAccepterType)
 	loadPeeringResources := loadPeeringAttachments || loadPeeringAttachmentAccepters
+	loadVpcAttachments := g.shouldLoadTransitGatewayResource(transitGatewayVpcAttachmentResourceType)
+	var accountID string
+	if loadTransitGateways || loadPeeringResources || loadVpcAttachments {
+		account, err := g.getAccountNumber(config)
+		if err != nil {
+			return err
+		}
+		accountID = StringValue(account)
+		if accountID == "" {
+			return fmt.Errorf("missing account ID for transit gateway discovery")
+		}
+	}
 	localTGWs := map[string]struct{}{}
 	if loadTransitGateways || loadPeeringResources {
 		var err error
-		localTGWs, err = g.getTransitGateways(svc, loadTransitGateways)
+		localTGWs, err = g.getTransitGateways(svc, accountID, loadTransitGateways)
 		if err != nil {
 			return err
 		}
@@ -854,8 +871,8 @@ func (g *TransitGatewayGenerator) InitResources() error {
 			return err
 		}
 	}
-	if g.shouldLoadTransitGatewayResource(transitGatewayVpcAttachmentResourceType) {
-		if err := g.getTransitGatewayVpcAttachments(svc); err != nil {
+	if loadVpcAttachments {
+		if err := g.getTransitGatewayVpcAttachments(svc, accountID); err != nil {
 			return err
 		}
 	}

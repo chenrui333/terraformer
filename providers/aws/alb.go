@@ -28,6 +28,9 @@ func (g *AlbGenerator) loadLB(svc *elasticloadbalancingv2SDKReader) error {
 			return err
 		}
 		for _, lb := range page.LoadBalancers {
+			if lb.State == nil || lb.State.Code != types.LoadBalancerStateEnumActive || StringValue(lb.LoadBalancerArn) == "" {
+				continue
+			}
 			resourceName := StringValue(lb.LoadBalancerName)
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 				*lb.LoadBalancerArn,
@@ -105,37 +108,39 @@ func (g *AlbGenerator) loadLBListenerRule(svc *elasticloadbalancingv2SDKReader, 
 	return nil
 }
 
-func (g *AlbGenerator) loadLBListenerCertificate(svc *elasticloadbalancingv2SDKReader, loadBalancer *types.Listener) error {
-	if !listenerSupportsCertificates(loadBalancer.Protocol) {
+func (g *AlbGenerator) loadLBListenerCertificate(svc elasticloadbalancingv2.DescribeListenerCertificatesAPIClient, listener *types.Listener) error {
+	if !listenerSupportsCertificates(listener.Protocol) {
 		return nil
 	}
 
-	lcs, err := svc.DescribeListenerCertificates(context.TODO(), &elasticloadbalancingv2.DescribeListenerCertificatesInput{
-		ListenerArn: loadBalancer.ListenerArn,
+	// The listener owns its default certificate, which can also appear in
+	// the SNI list with IsDefault=false.
+	var defaultARN string
+	if len(listener.Certificates) != 0 {
+		defaultARN = StringValue(listener.Certificates[0].CertificateArn)
+	}
+	pages := elasticloadbalancingv2.NewDescribeListenerCertificatesPaginator(svc, &elasticloadbalancingv2.DescribeListenerCertificatesInput{
+		ListenerArn: listener.ListenerArn,
 	})
-	if err != nil {
-		return err
-	}
-	for _, lc := range lcs.Certificates {
-		certificateArn := *lc.CertificateArn
-		listenerCertificateID := *loadBalancer.ListenerArn + "_" + certificateArn
-		if certificateArn == *loadBalancer.Certificates[0].CertificateArn { // discard default certificate
-			continue
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(context.TODO())
+		if err != nil {
+			return err
 		}
-		g.Resources = append(g.Resources, terraformutils.NewResource(
-			listenerCertificateID,
-			listenerCertificateID,
-			"aws_lb_listener_certificate",
-			"aws",
-			map[string]string{
-				"listener_arn":    *loadBalancer.ListenerArn,
-				"certificate_arn": certificateArn,
-			},
-			AlbAllowEmptyValues,
-			map[string]interface{}{},
-		))
+		for _, certificate := range page.Certificates {
+			arn := StringValue(certificate.CertificateArn)
+			if aws.ToBool(certificate.IsDefault) || arn == "" || arn == defaultARN {
+				continue
+			}
+			id := *listener.ListenerArn + "_" + arn
+			g.Resources = append(g.Resources, terraformutils.NewResource(
+				id, id, "aws_lb_listener_certificate", "aws",
+				map[string]string{"listener_arn": *listener.ListenerArn, "certificate_arn": arn},
+				AlbAllowEmptyValues, map[string]interface{}{},
+			))
+		}
 	}
-	return err
+	return nil
 }
 
 func listenerSupportsCertificates(protocol types.ProtocolEnum) bool {
@@ -267,8 +272,19 @@ func (g *AlbGenerator) PostConvertHook() error {
 		if r.InstanceInfo.Type != "aws_lb" {
 			continue
 		}
-		if val, ok := r.InstanceState.Attributes["access_logs.0.enabled"]; ok && val == "false" {
-			delete(r.Item, "access_logs")
+		// Read returns both representations, but configuration requires one.
+		// Keep the mappings for NLBs so fixed addresses are not discarded.
+		if r.Item["subnet_mapping"] != nil && r.Item["subnets"] != nil {
+			if r.InstanceState.Attributes["load_balancer_type"] == "network" {
+				delete(r.Item, "subnets")
+			} else {
+				delete(r.Item, "subnet_mapping")
+			}
+		}
+		for _, block := range []string{"access_logs", "connection_logs", "health_check_logs"} {
+			if r.InstanceState.Attributes[block+".0.enabled"] == "false" && r.InstanceState.Attributes[block+".0.bucket"] == "" {
+				delete(r.Item, block)
+			}
 		}
 	}
 	return nil

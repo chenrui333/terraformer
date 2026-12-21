@@ -12,40 +12,24 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
+type transitGatewayTableReader struct{}
+
+func (transitGatewayTableReader) DescribeTransitGatewayRouteTables(context.Context, *ec2.DescribeTransitGatewayRouteTablesInput, ...func(*ec2.Options)) (*ec2.DescribeTransitGatewayRouteTablesOutput, error) {
+	return &ec2.DescribeTransitGatewayRouteTablesOutput{TransitGatewayRouteTables: []types.TransitGatewayRouteTable{
+		{TransitGatewayRouteTableId: aws.String("tgw-rtb-default"), State: types.TransitGatewayRouteTableStateAvailable, DefaultAssociationRouteTable: aws.Bool(true)},
+		{TransitGatewayRouteTableId: aws.String("tgw-rtb-propagation"), State: types.TransitGatewayRouteTableStateAvailable, DefaultPropagationRouteTable: aws.Bool(true)},
+		{TransitGatewayRouteTableId: aws.String("tgw-rtb-deleting"), State: types.TransitGatewayRouteTableStateDeleting},
+		{TransitGatewayRouteTableId: aws.String("tgw-rtb-custom"), State: types.TransitGatewayRouteTableStateAvailable},
+	}}, nil
+}
+
 func TestTransitGatewaySkipsDefaultRouteTable(t *testing.T) {
 	g := TransitGatewayGenerator{}
-	g.Resources = []terraformutils.Resource{}
-
-	routeTables := []types.TransitGatewayRouteTable{
-		{
-			TransitGatewayRouteTableId:   aws.String("tgw-rtb-default"),
-			DefaultAssociationRouteTable: aws.Bool(true),
-			DefaultPropagationRouteTable: aws.Bool(true),
-			TransitGatewayId:             aws.String("tgw-123"),
-		},
-		{
-			TransitGatewayRouteTableId:   aws.String("tgw-rtb-custom"),
-			DefaultAssociationRouteTable: aws.Bool(false),
-			DefaultPropagationRouteTable: aws.Bool(false),
-			TransitGatewayId:             aws.String("tgw-123"),
-		},
+	if err := g.getTransitGatewayRouteTables(transitGatewayTableReader{}); err != nil {
+		t.Fatal(err)
 	}
-
-	for _, tgwrt := range routeTables {
-		if *tgwrt.DefaultAssociationRouteTable {
-			continue
-		}
-		g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-			StringValue(tgwrt.TransitGatewayRouteTableId),
-			StringValue(tgwrt.TransitGatewayRouteTableId),
-			transitGatewayRouteTableResourceType,
-			"aws",
-			tgwAllowEmptyValues,
-		))
-	}
-
 	if len(g.Resources) != 1 {
-		t.Fatalf("expected 1 resource (skipping default), got %d", len(g.Resources))
+		t.Fatalf("expected only the available custom table, got %d resources", len(g.Resources))
 	}
 	if g.Resources[0].InstanceState.ID != "tgw-rtb-custom" {
 		t.Errorf("expected tgw-rtb-custom, got %s", g.Resources[0].InstanceState.ID)
@@ -178,10 +162,22 @@ func TestTransitGatewayShouldLoadResourceForTypedFilters(t *testing.T) {
 func TestTransitGatewayCanCollectLocalIDsWithoutAppendingResources(t *testing.T) {
 	g := TransitGatewayGenerator{}
 	localTGWs := map[string]struct{}{}
+	const account = "123456789012"
+	for _, gateway := range []types.TransitGateway{
+		{TransitGatewayId: aws.String("tgw-foreign"), OwnerId: aws.String("210987654321"), State: types.TransitGatewayStateAvailable},
+		{TransitGatewayId: aws.String("tgw-unknown"), State: types.TransitGatewayStateAvailable},
+		{TransitGatewayId: aws.String("tgw-pending"), OwnerId: aws.String(account), State: types.TransitGatewayStatePending},
+	} {
+		g.addTransitGatewayResource(gateway, account, localTGWs, true)
+	}
+	if len(localTGWs) != 0 || len(g.Resources) != 0 {
+		t.Fatal("foreign, ownerless or pending gateways must not establish local peering ownership")
+	}
 	g.addTransitGatewayResource(types.TransitGateway{
 		TransitGatewayId: aws.String("tgw-123"),
+		OwnerId:          aws.String(account),
 		State:            types.TransitGatewayStateAvailable,
-	}, localTGWs, false)
+	}, account, localTGWs, false)
 
 	if _, ok := localTGWs["tgw-123"]; !ok {
 		t.Fatal("local TGW ID was not collected")
@@ -192,8 +188,9 @@ func TestTransitGatewayCanCollectLocalIDsWithoutAppendingResources(t *testing.T)
 
 	g.addTransitGatewayResource(types.TransitGateway{
 		TransitGatewayId: aws.String("tgw-456"),
+		OwnerId:          aws.String(account),
 		State:            types.TransitGatewayStateAvailable,
-	}, localTGWs, true)
+	}, account, localTGWs, true)
 	if len(g.Resources) != 1 {
 		t.Fatalf("transit gateway resources len = %d, want 1", len(g.Resources))
 	}

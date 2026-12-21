@@ -4,6 +4,7 @@ package aws
 
 import (
 	"context"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 
@@ -20,7 +21,10 @@ type VpcEndpointGenerator struct {
 func (g *VpcEndpointGenerator) createResources(vpceps *ec2.DescribeVpcEndpointsOutput) []terraformutils.Resource {
 	var resources []terraformutils.Resource
 	for _, vpcEndpoint := range vpceps.VpcEndpoints {
-		if vpcEndpoint.State == types.StateDeleted || vpcEndpoint.State == types.StateDeleting {
+		// EC2 also returns lower-case states. Service-managed endpoints belong
+		// to the requesting service, not to an independent aws_vpc_endpoint.
+		if !strings.EqualFold(string(vpcEndpoint.State), string(types.StateAvailable)) ||
+			(vpcEndpoint.RequesterManaged != nil && *vpcEndpoint.RequesterManaged) || StringValue(vpcEndpoint.VpcEndpointId) == "" {
 			continue
 		}
 		resources = append(resources, terraformutils.NewSimpleResource(

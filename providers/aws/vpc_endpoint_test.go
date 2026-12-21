@@ -41,7 +41,11 @@ func TestVpcEndpointFilterDeletedState(t *testing.T) {
 	g := VpcEndpointGenerator{}
 	output := &ec2.DescribeVpcEndpointsOutput{
 		VpcEndpoints: []types.VpcEndpoint{
-			{VpcEndpointId: aws.String("vpce-alive"), State: types.StateAvailable},
+			{VpcEndpointId: aws.String("vpce-alive"), State: "available"},
+			{VpcEndpointId: aws.String("vpce-managed"), State: types.StateAvailable, RequesterManaged: aws.Bool(true)},
+			{VpcEndpointId: aws.String("vpce-pending"), State: "pendingAcceptance"},
+			{VpcEndpointId: aws.String("vpce-failed"), State: "failed"},
+			{State: types.StateAvailable},
 			{VpcEndpointId: aws.String("vpce-dead"), State: types.StateDeleted},
 			{VpcEndpointId: aws.String("vpce-dying"), State: types.StateDeleting},
 		},
