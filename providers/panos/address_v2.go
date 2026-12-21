@@ -64,6 +64,7 @@ var v2Objects = map[string]struct {
 	"services":       {"panos_service", "service", false},
 	"service_groups": {"panos_service_group", "service-group", true},
 	"tags":           {"panos_administrative_tag", "tag", true},
+	"zones":          {"panos_zone", "zone", true},
 }
 
 func v2Type(kind string) (shared, known bool) {
@@ -83,7 +84,7 @@ func (p *PanosProvider) ValidateImportPlan(resources map[string][]terraformutils
 	}
 	for service, rows := range resources {
 		object, v2Service := v2Objects[service]
-		if v2Service != p.V2 {
+		if v2Service != p.V2 || (service == "zones" && p.location.kind != "vsys") {
 			return errors.New("panos: incompatible service; use a fresh import with the matching adapter")
 		}
 		for i := range rows {
@@ -151,6 +152,9 @@ func (g *objectGenerator) ParseFilters(raw []string) error {
 		f := &g.Filter[i]
 		f.ServiceName = strings.TrimPrefix(f.ServiceName, "panos_")
 		if f.ServiceName != "" {
+			if f.ServiceName == "zone" && g.location.kind != "vsys" {
+				return errors.New("panos v2: zone filters require a firewall --vsys")
+			}
 			if _, known := v2Type("panos_" + f.ServiceName); !known {
 				return errors.New("panos v2: unsupported object filter; use a v2 Terraform resource type")
 			}
@@ -232,11 +236,11 @@ func (g *objectGenerator) InitResources() error {
 			} `xml:",any"`
 		} `xml:"result"`
 	}
-	// Config GET returns the entire XPath result without pagination. Only
-	// addresses can be selected without checking the full entry for variants.
+	// Config GET returns the entire XPath result without pagination.
+	// Addresses and zones can be selected by name alone.
 	object := v2Objects[g.Name]
 	path = append(path, object.xpath, "entry")
-	if g.Name == "addresses" {
+	if g.Name == "addresses" || g.Name == "zones" {
 		path = append(path, "@name")
 	}
 	if _, err := client.Get(path, nil, &response); err != nil {
@@ -263,6 +267,9 @@ func (g *objectGenerator) InitResources() error {
 		if !g.matchesName(name) || !item.importable(g.Name, name) {
 			continue
 		}
+		if g.Name == "zones" && !includeZone(name, g.Filter) {
+			continue
+		}
 		id, err := (objectIdentity{Location: location, Name: name}).importID()
 		if err != nil {
 			return err
@@ -284,6 +291,7 @@ func (g *objectGenerator) PostConvertHook() error {
 		var state struct {
 			objectIdentity
 			objectFields
+			zoneFields
 		}
 		if err := json.Unmarshal(r.InstanceState.TypedAttributes, &state); err != nil {
 			return fmt.Errorf("panos v2: read object state: %w", err)
@@ -320,6 +328,11 @@ func (g *objectGenerator) PostConvertHook() error {
 			r.Item["members"] = state.Members
 		case "services":
 			r.Item["protocol"] = state.Protocol
+		case "zones":
+			if err := state.restoreZone(r.Item); err != nil {
+				return err
+			}
+			terraformutils.EscapeResourceLiterals(g.Resources[i : i+1])
 		}
 		if state.Tags != nil {
 			r.Item["tags"] = state.Tags
