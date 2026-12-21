@@ -327,7 +327,7 @@ func (g *SecurityGenerator) PostConvertHook() error {
 				delete(resource.Item, "source_security_group_id")
 			}
 		} else if resource.InstanceInfo.Type == "aws_security_group" {
-			if err := ecsNormalizeTimeouts(&resource); err != nil {
+			if err := normalizeAWSResourceTimeouts(&resource); err != nil {
 				return fmt.Errorf("normalize security group timeouts: %w", err)
 			}
 			delete(resource.Item, "tags_all")
