@@ -89,13 +89,16 @@ func TestProviderClusterSession(t *testing.T) {
 	first, second := filepath.Join(root, "first"), filepath.Join(root, "second")
 	write(first, header+contexts)
 	write(second, header+clusters)
-	merged := first + string(os.PathListSeparator) + second
+	sep := string(os.PathListSeparator)
+	merged := first + sep + second
 	for _, tc := range []struct {
 		name, config, single, multiple, want string
 	}{
 		{"default", "", "", "", "KUBE_CONFIG_PATH=" + path},
 		{"standard", path, "", "", "KUBE_CONFIG_PATH=" + path},
 		{"merged", merged, "", "", "KUBE_CONFIG_PATHS=" + merged},
+		{"empty outer entries", sep + path + sep, "", "", "KUBE_CONFIG_PATH=" + path},
+		{"empty provider entry", "missing", "", first + sep + sep + second, "KUBE_CONFIG_PATHS=" + merged},
 		{"provider single", "missing", path, "", "KUBE_CONFIG_PATH=" + path},
 		{"provider merged", "missing", "", merged, "KUBE_CONFIG_PATHS=" + merged},
 	} {

@@ -12,6 +12,19 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 )
 
+func TestEmptyKubeconfigListRejectsFallback(t *testing.T) {
+	t.Setenv("KUBE_CONFIG_PATH", "")
+	t.Setenv("KUBE_CONFIG_PATHS", string(os.PathListSeparator))
+	t.Setenv("KUBE_HOST", "")
+	_, err := resolve("", clientcmd.ConfigOverrides{}, func() (*rest.Config, error) {
+		t.Fatal("empty path list selected in-cluster credentials")
+		return nil, nil
+	})
+	if err == nil {
+		t.Fatal("accepted an explicit kubeconfig list without a path")
+	}
+}
+
 func TestInClusterCredentials(t *testing.T) {
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
