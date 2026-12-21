@@ -45,8 +45,8 @@ func TestKmsDiscoveryOwnership(t *testing.T) {
 					return securityJSONResponse(200, `{"Keys":[{"KeyId":"other"},{"KeyId":"chosen"}]}`)
 				case "TrentService.DescribeKey":
 					describes++
-					var request struct{ KeyId string }
-					if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.KeyId != "chosen" {
+					var request struct{ KeyID string }
+					if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.KeyID != "chosen" {
 						t.Fatalf("unexpected key: %v, %v", request, err)
 					}
 					return securityJSONResponse(200, `{"KeyMetadata":{"KeyId":"chosen","KeyManager":"CUSTOMER",`+tc.fields+`}}`)
@@ -87,11 +87,11 @@ func TestKmsDeniedOrStaleKey(t *testing.T) {
 				case "ListKeys":
 					return securityJSONResponse(200, `{"Keys":[{"KeyId":"gone"},{"KeyId":"active"}]}`)
 				case "DescribeKey":
-					var request struct{ KeyId string }
+					var request struct{ KeyID string }
 					if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 						t.Fatal(err)
 					}
-					if request.KeyId == "gone" {
+					if request.KeyID == "gone" {
 						return securityJSONResponse(400, `{"__type":"NotFoundException"}`)
 					}
 					return securityJSONResponse(200, `{"KeyMetadata":{"KeyId":"active","KeyManager":"CUSTOMER","KeyState":"Enabled"}}`)
