@@ -20,7 +20,7 @@ func listPages[T any](list func(string) ([]T, string, error)) ([]T, error) {
 			return append(items, page...), nil
 		}
 		if _, repeated := seen[next]; repeated {
-			return nil, errors.New("Yandex Cloud returned a repeated page token")
+			return nil, errors.New("repeated page token from Yandex Cloud")
 		}
 		seen[next] = struct{}{}
 		items = append(items, page...)

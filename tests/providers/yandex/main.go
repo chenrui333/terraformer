@@ -47,7 +47,9 @@ func main() {
 	}
 }
 
-type catalog struct{ endpoint.UnimplementedApiEndpointServiceServer }
+type catalog struct {
+	endpoint.UnimplementedApiEndpointServiceServer
+}
 
 func (*catalog) List(context.Context, *endpoint.ListApiEndpointsRequest) (*endpoint.ListApiEndpointsResponse, error) {
 	return &endpoint.ListApiEndpointsResponse{Endpoints: []*endpoint.ApiEndpoint{
@@ -156,7 +158,9 @@ func machine(n string, acceleration compute.NetworkSettings_Type) *compute.Insta
 	}
 }
 
-type networks struct{ vpc.UnimplementedNetworkServiceServer }
+type networks struct {
+	vpc.UnimplementedNetworkServiceServer
+}
 
 func (*networks) List(ctx context.Context, req *vpc.ListNetworksRequest) (*vpc.ListNetworksResponse, error) {
 	items, token, err := page(ctx, req, "network", nets)
@@ -176,7 +180,9 @@ func (*networks) ListSubnets(ctx context.Context, req *vpc.ListNetworkSubnetsReq
 	return nil, status.Error(codes.NotFound, "unknown network")
 }
 
-type subnets struct{ vpc.UnimplementedSubnetServiceServer }
+type subnets struct {
+	vpc.UnimplementedSubnetServiceServer
+}
 
 func (*subnets) List(ctx context.Context, req *vpc.ListSubnetsRequest) (*vpc.ListSubnetsResponse, error) {
 	items, token, err := page(ctx, req, "subnet", subs)
@@ -187,7 +193,9 @@ func (*subnets) Get(ctx context.Context, req *vpc.GetSubnetRequest) (*vpc.Subnet
 	return get(ctx, req.SubnetId, subs)
 }
 
-type disks struct{ compute.UnimplementedDiskServiceServer }
+type disks struct {
+	compute.UnimplementedDiskServiceServer
+}
 
 func (*disks) List(ctx context.Context, req *compute.ListDisksRequest) (*compute.ListDisksResponse, error) {
 	items, token, err := page(ctx, req, "disk", volumes)
@@ -198,7 +206,9 @@ func (*disks) Get(ctx context.Context, req *compute.GetDiskRequest) (*compute.Di
 	return get(ctx, req.DiskId, volumes)
 }
 
-type instances struct{ compute.UnimplementedInstanceServiceServer }
+type instances struct {
+	compute.UnimplementedInstanceServiceServer
+}
 
 func (*instances) List(ctx context.Context, req *compute.ListInstancesRequest) (*compute.ListInstancesResponse, error) {
 	items, token, err := page(ctx, req, "instance", vms)
