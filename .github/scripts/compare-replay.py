@@ -33,11 +33,11 @@ def write_plan(path, count, changed):
         stream.write(']}}')
 
 
-def sample(root, plan):
+def sample(root, *args):
     env = dict(HOME=str(root), TF_DATA_DIR=str(root / 'tfdata'), CHECKPOINT_DISABLE='1', PATH='/usr/bin:/bin')
     start = time.monotonic_ns()
     with (root / 'stderr').open('wb') as log:
-        with subprocess.Popen([sys.argv[1], 'import', 'plan', plan], cwd=root, env=env,
+        with subprocess.Popen([sys.argv[1], *args], cwd=root, env=env,
                               stdout=subprocess.DEVNULL, stderr=log) as proc:
             _, status, usage = os.wait4(proc.pid, 0)
             proc.returncode = os.waitstatus_to_exitcode(status)
@@ -67,7 +67,7 @@ def compare(root, count):
     reference = {}
     for _ in range(5):
         for mode, plan in [('fresh', base), ('unchanged', base), ('changed', changed)]:
-            results[mode].append(sample(root, plan))
+            results[mode].append(sample(root, 'import', 'plan', plan))
             current = fingerprint(root, count)
             if current != reference.setdefault(mode, current):
                 raise ValueError(f'non-deterministic {mode} output')
@@ -82,6 +82,13 @@ def compare(root, count):
         print(f'{sys.argv[2]} {count} {mode}: {ms:.2f} ms, {rss:.2f} MiB; samples={pairs}')
 
 
-with tempfile.TemporaryDirectory() as work:
-    for size in (1000, 100000):
-        compare(Path(work), size)
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        for args in [('version',), ('import', '--help')]:
+            sample(root, *args)  # Prime the filesystem cache for both revisions.
+            samples = [sample(root, *args) for _ in range(9)]
+            ms, rss = map(statistics.median, zip(*samples))
+            print(f'{sys.argv[2]} startup {" ".join(args)}: {ms:.2f} ms, {rss:.2f} MiB')
+        for size in (1000, 10000, 100000):
+            compare(root, size)
