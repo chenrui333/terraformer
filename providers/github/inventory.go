@@ -13,8 +13,13 @@ type inventorySelection map[string][]string
 
 func (g *GithubService) selectInventory(types ...string) inventorySelection {
 	selected := make(inventorySelection, len(types))
+	global := false
 	for i := range g.Filter {
 		f := &g.Filter[i]
+		if f.ServiceName == "" {
+			global = true
+			continue
+		}
 		name := strings.TrimPrefix(f.ServiceName, "github_")
 		if !slices.Contains(types, name) {
 			continue
@@ -30,9 +35,13 @@ func (g *GithubService) selectInventory(types ...string) inventorySelection {
 		}
 		selected[name] = ids
 	}
-	if len(selected) == 0 {
+	// Global filters can also match unmentioned siblings. Keep those loaders
+	// available for cleanup without widening the typed ID intersections.
+	if global || len(selected) == 0 {
 		for _, name := range types {
-			selected[name] = nil
+			if _, ok := selected[name]; !ok {
+				selected[name] = nil
+			}
 		}
 	}
 	return selected

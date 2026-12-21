@@ -9,7 +9,7 @@ Example:
   ./terraformer import github --owner=YOUR_ORGANIZATION --resources=repositories --base-url=https://your-enterprise-github-url
 ```
 
-Typed filters now select only the named types within `repositories` or
+Typed filters alone now select only the named types within `repositories` or
 `teams`. For example, `--filter=repository=repo-one:repo-two` reads those
 repositories directly, without reading their webhooks, collaborators, keys or
 branch protections. To include children, also select their types. A single
@@ -25,8 +25,10 @@ Team IDs are numeric. Team memberships use `team_id:login`; repository
 collaborators and deploy keys use `repository:login` and `repository:key_id`.
 A child-only selection discovers its parents without exporting them. A
 webhook ID or branch protection node ID alone cannot identify a repository,
-so it still requires repository enumeration. Without typed filters Terraformer
-continues to discover all types in the selected service.
+so it still requires repository enumeration. Without typed filters, or when
+you combine a typed filter with a global filter such as
+`Name=repository;Value=repo-one`, Terraformer keeps all types in the selected
+service available for filtering after refresh.
 
 Branch protection discovery needs GitHub GraphQL read access. It enumerates
 classic rule patterns (including wildcards with no matching branch) rather

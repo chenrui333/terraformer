@@ -73,6 +73,41 @@ func TestGitHubTypedTeamChildOnly(t *testing.T) {
 	assertGithubResources(t, g.Resources, []githubResourceWant{{id: "222:keep", name: "tfer--Core_keep", typ: "github_team_repository"}})
 }
 
+func TestGitHubGlobalFilterKeepsMatchingTeamSiblings(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.RequestURI() {
+		case "/api/v3/orgs/demo/teams?per_page=100":
+			_, _ = fmt.Fprint(w, `[{"id":222,"name":"Core","slug":"core"}]`)
+		case "/api/v3/orgs/demo/teams/core/repos?per_page=100":
+			_, _ = fmt.Fprint(w, `[{"name":"api","full_name":"demo/api"}]`)
+		case "/api/v3/orgs/demo/teams/core/members?per_page=100":
+			_, _ = fmt.Fprint(w, `[{"login":"alice"},{"login":"bob"}]`)
+		default:
+			unexpectedGitHubRequest(t, w, r)
+		}
+	}))
+	defer server.Close()
+	g := TeamsGenerator{}
+	g.SetArgs(map[string]any{"owner": "demo", "org_id": int64(111), "base_url": server.URL, "app_id": int64(0), "token": "fixture"})
+	if err := g.ParseFilters([]string{"team_membership='222:alice'", "Name=team_id;Value=222"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	g.InitialCleanup()
+	for _, r := range g.Resources {
+		if r.InstanceInfo.Type != "github_team" {
+			r.InstanceState.Attributes["team_id"] = "222"
+		}
+	}
+	g.PostRefreshCleanup()
+	assertGithubResources(t, g.Resources, []githubResourceWant{
+		{id: "222:alice", name: "tfer--Core_alice", typ: "github_team_membership"},
+		{id: "222:api", name: "tfer--Core_api", typ: "github_team_repository"},
+	})
+}
+
 func TestGitHubRejectsUnverifiedRules(t *testing.T) {
 	for _, tc := range []struct {
 		name, fullName, payload string
