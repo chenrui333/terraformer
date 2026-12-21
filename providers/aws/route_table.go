@@ -20,6 +20,27 @@ type RouteTableGenerator struct {
 	AWSService
 }
 
+func (g *RouteTableGenerator) PostConvertHook() error {
+	for _, resource := range g.Resources {
+		if resource.InstanceInfo.Type != "aws_route_table" {
+			continue
+		}
+		delete(resource.Item, "tags_all")
+		// Object keys must be present, but an empty CIDR fails validation.
+		// Null means absent in configuration; leave refreshed state alone.
+		routes, _ := resource.Item["route"].([]interface{})
+		for _, item := range routes {
+			route := item.(map[string]interface{})
+			for field, value := range route {
+				if value == "" {
+					route[field] = nil
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func (g *RouteTableGenerator) createResourcesFromTables(tables []types.RouteTable) []terraformutils.Resource {
 	var resources []terraformutils.Resource
 	for _, table := range tables {

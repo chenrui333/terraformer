@@ -7,7 +7,27 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/chenrui333/terraformer/terraformutils"
 )
+
+func TestRouteTableInlineTargets(t *testing.T) {
+	table := terraformutils.NewSimpleResource("rtb-1", "private", "aws_route_table", "aws", nil)
+	route := map[string]interface{}{"cidr_block": "", "ipv6_cidr_block": "::/0", "gateway_id": "", "egress_only_gateway_id": "eigw-1"}
+	table.Item = map[string]interface{}{"route": []interface{}{route}}
+	var g RouteTableGenerator
+	g.Resources = []terraformutils.Resource{table}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"cidr_block", "gateway_id"} {
+		if value, ok := route[field]; !ok || value != nil {
+			t.Errorf("expected explicit null for %s: %v", field, route)
+		}
+	}
+	if route["ipv6_cidr_block"] != "::/0" || route["egress_only_gateway_id"] != "eigw-1" {
+		t.Fatalf("lost IPv6 route: %v", route)
+	}
+}
 
 func TestRouteTableAssociationNilMain(t *testing.T) {
 	g := RouteTableGenerator{}
