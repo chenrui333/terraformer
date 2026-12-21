@@ -483,7 +483,7 @@
     "source": "PaloAltoNetworks/panos",
     "version": "1.11.1",
     "protocol": "5.0",
-    "lifecycle": "Default v1; P evidence is for fresh --panos-v2 address, static address group, service, service group, administrative tag, firewall zone and explicitly anchored firewall security rule subset imports only.",
+    "lifecycle": "Default v1; P evidence is for fresh --panos-v2 address, static address group, application group, service, service group, administrative tag, firewall zone and explicitly anchored firewall security rule subset imports only.",
     "opt_in": {
       "version": "2.0.15",
       "protocol": "6.0",
@@ -492,6 +492,7 @@
       "shared_types": ["panos_address_group", "panos_application_group", "panos_service_group", "panos_administrative_tag", "panos_zone"],
       "families": {
         "panos_address_group": "P",
+        "panos_application_group": "P",
         "panos_service": "P",
         "panos_service_group": "P",
         "panos_administrative_tag": "P",
