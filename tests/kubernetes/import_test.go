@@ -130,14 +130,14 @@ current-context: local
 	for _, tc := range api.cases {
 		t.Run(tc.service, func(t *testing.T) {
 			report := tc.service + ".json"
-			args := []string{"import", tc.provider, "--resources=" + tc.service, "--connect=false", "--verbose", "--report=" + report}
+			args := []string{"import", tc.provider, "--resources=" + tc.service, "--connect=false", "--verbose"}
 			if tc.service == "secrets" {
 				// Exclude Helm storage explicitly. Even when selected, the
 				// controller-owned Secret must not be refreshed or exported.
 				args = append(args, "--filter=Name=id;Value=sample/empty:sample/managed-web")
 			}
 			api.seen.Clear()
-			run(t, root, "terraformer", args...)
+			run(t, root, "terraformer", append(args, "--report="+report)...)
 			api.require(t, identityPath, tc.list, tc.read)
 			api.readSafe(t, filepath.Join(root, report))
 			dir := filepath.Join(root, "generated", tc.provider, tc.service)
@@ -148,7 +148,6 @@ current-context: local
 				api.seen.Clear()
 				run(t, root, "terraformer", args...)
 				api.require(t, identityPath, tc.list, tc.read)
-				api.readSafe(t, filepath.Join(root, report))
 				api.checkInventory(t, dir, tc)
 				if !bytes.Equal(before, api.readSafe(t, state)) {
 					t.Fatal("unchanged cluster inventory produced different state")

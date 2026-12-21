@@ -144,11 +144,12 @@ def qualify(key, case, root, server):
     before = files_under(generated)
     for name in before:
         check((generated / name).read_bytes(), str(name))
-    for denied in case.get('deny_individually', [True]):
+    for index, denied in enumerate(case.get('deny_individually', [True])):
         server.deny = denied
         server.requests.clear()
-        run(root, *args, '--report=failure.json', expect_failure=True)
-        check((root / 'failure.json').read_bytes(), 'failure report')
+        report = f'failure-{index}.json'
+        run(root, *args, '--report=' + report, expect_failure=True)
+        check((root / report).read_bytes(), 'failure report')
         required = case['discovery'] if denied is True else [denied]
         if not set(required).intersection(server.requests) or files_under(generated) != before:
             raise RuntimeError(f'denied discovery did not preserve inventory: {denied}')
