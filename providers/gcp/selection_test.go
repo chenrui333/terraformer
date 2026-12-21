@@ -11,7 +11,7 @@ import (
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"google.golang.org/api/option"
-	"google.golang.org/api/sqladmin/v1beta4"
+	sqladmin "google.golang.org/api/sqladmin/v1beta4"
 )
 
 func TestCloudSQLTargetedDiscovery(t *testing.T) {
