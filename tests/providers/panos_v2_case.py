@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """PAN-OS XML config discovery and independent v2 provider reads."""
+from base64 import b64encode
+import json
 from urllib.parse import parse_qs
 
 
@@ -11,6 +13,37 @@ GROUP_PATH = ROOT + '/address-group/entry'
 GROUP = ('<entry name="Servers"><static><member>Web_01</member><member>Web-01</member></static>'
          '<description>Web tier</description><tag><member>blue</member></tag></entry>')
 ADDRESSES = {'Web-01': '<ip-netmask>192.0.2.1/32</ip-netmask>', 'Web_01': '<fqdn>web.example.test</fqdn>'}
+SERVICE_PATH = ROOT + '/service/entry'
+SERVICE_GROUP_PATH = ROOT + '/service-group/entry'
+TAG_PATH = ROOT + '/tag/entry'
+LOCATION = {'vsys': {'ngfw_device': 'localhost.localdomain', 'name': 'vsys2'}}
+TAGS = '<tag><member>blue</member><member>amber</member></tag>'
+OBJECTS = {
+    SERVICE_PATH: {
+        'AppHTTPS': ('<protocol><tcp><port>443,8443-8445</port><source-port>1024-65535</source-port>'
+                     '<override><yes><timeout>90</timeout><halfclose-timeout>20</halfclose-timeout>'
+                     '<timewait-timeout>10</timewait-timeout></yes></override></tcp></protocol>'
+                     '<description>Web traffic</description>' + TAGS),
+        'RemoteDNS': '<protocol><udp><port>53</port></udp></protocol>',
+    },
+    SERVICE_GROUP_PATH: {
+        'Applications': ('<members><member>RemoteDNS</member><member>Nested</member><member>AppHTTPS</member>'
+                         '<member>service-https</member></members><disable-override>no</disable-override>' + TAGS),
+    },
+    TAG_PATH: {
+        'blue': '<color>color3</color><comments>Web tier</comments>',
+        'amber': '<color>color42</color>',
+    },
+}
+# Selected but unsupported variants deliberately have no provider read route.
+SKIPS = {
+    SERVICE_PATH: ('<entry name="Mixed"><protocol><tcp><port>80</port></tcp><udp><port>53</port></udp></protocol></entry>'
+                   '<entry name="service-https"><protocol><tcp><port>443</port></tcp></protocol></entry>'),
+    SERVICE_GROUP_PATH: '<entry name="Empty"><members/></entry>',
+    TAG_PATH: '<entry name="Reserved"><color>color18</color></entry>',
+}
+READS = {f"{path}[@name='{name}']": f'<entry name="{name}">{value}</entry>'
+         for path, objects in OBJECTS.items() for name, value in objects.items()}
 
 
 def operation(path, body):
@@ -36,6 +69,10 @@ def route(method, host, path, query, headers, body):
         data = GROUP + '<entry name="Dynamic"><dynamic><filter>blue</filter></dynamic></entry>'
     elif xpath == GROUP_PATH + "[@name='Servers']":
         data = GROUP
+    elif xpath in OBJECTS:
+        data = ''.join(READS[f"{xpath}[@name='{name}']"] for name in OBJECTS[xpath]) + SKIPS[xpath]
+    elif xpath in READS:
+        data = READS[xpath]
     else:
         for name, value in ADDRESSES.items():
             if xpath == f"{PATH}[@name='{name}']":
@@ -48,22 +85,46 @@ def route(method, host, path, query, headers, body):
 
 def identity(kind, attrs):
     location = {k: v for k, v in attrs['location'].items() if v is not None}
-    if 'id' in attrs or location != {'vsys': {'ngfw_device': 'localhost.localdomain', 'name': 'vsys2'}}:
+    if 'id' in attrs or location != LOCATION:
         raise RuntimeError(f'unexpected {kind} location or synthetic id')
     if kind == 'panos_address_group' and (attrs['static'] != ['Web_01', 'Web-01'] or attrs.get('dynamic') is not None
                                          or attrs['tag'] != ['blue'] or attrs['description'] != 'Web tier'):
         raise RuntimeError('incorrect static address group configuration')
+    if kind == 'panos_service':
+        tcp, udp = attrs['protocol']['tcp'], attrs['protocol']['udp']
+        if attrs['name'] == 'AppHTTPS':
+            if (udp is not None or attrs['tags'] != ['blue', 'amber'] or attrs['description'] != 'Web traffic'
+                    or tcp != {'destination_port': '443,8443-8445', 'source_port': '1024-65535',
+                               'override': {'timeout': 90, 'halfclose_timeout': 20, 'timewait_timeout': 10}}):
+                raise RuntimeError('incorrect TCP service configuration')
+        elif tcp is not None or udp['destination_port'] != '53' or udp['override'] is not None:
+            raise RuntimeError('incorrect UDP service configuration')
+    if kind == 'panos_service_group' and (attrs['members'] != ['RemoteDNS', 'Nested', 'AppHTTPS', 'service-https']
+                                         or attrs['tags'] != ['blue', 'amber'] or attrs['disable_override'] != 'no'):
+        raise RuntimeError('incorrect service group configuration')
+    if kind == 'panos_administrative_tag':
+        expected = {'blue': ('color3', 'Web tier'), 'amber': ('color42', None)}
+        if (attrs['color'], attrs['comments']) != expected[attrs['name']]:
+            raise RuntimeError('incorrect administrative tag configuration')
     return 'vsys2/' + attrs['name']
 
 
 def case(provider):
+    # Test canonicalization of external importer JSON, including key order.
+    tag_ids = ':'.join(b64encode(json.dumps({'name': name, 'location': LOCATION}).encode()).decode()
+                       for name in ('blue', 'amber', 'Reserved'))
     return {
         'hosts': [HOST], 'env': {'PANOS_HOSTNAME': HOST, 'PANOS_API_KEY': KEY}, 'sensitive': [KEY],
-        'args': [provider, '--panos-v2', '--resources=addresses,address_groups', '--vsys=vsys2',
+        'args': [provider, '--panos-v2', '--resources=addresses,address_groups,services,service_groups,tags', '--vsys=vsys2',
                  '--filter=Type=address;Name=name;Value=Web-01:Web_01',
-                 '--filter=Type=address_group;Name=name;Value=Servers:Dynamic'],
+                 '--filter=Type=address_group;Name=name;Value=Servers:Dynamic',
+                 '--filter=Type=service;Name=name;Value=AppHTTPS:RemoteDNS:Mixed:service-https',
+                 '--filter=Type=service_group;Name=name;Value=Applications:Empty',
+                 '--filter=panos_administrative_tag=' + tag_ids],
         'operation': operation, 'route': route, 'identity': identity,
-        'discovery': [PATH + '/@name', GROUP_PATH],
-        'reads': [f"{PATH}[@name='{name}']" for name in ADDRESSES] + [GROUP_PATH + "[@name='Servers']"],
-        'expected': {'panos_address': ['vsys2/Web-01', 'vsys2/Web_01'], 'panos_address_group': ['vsys2/Servers']},
+        'discovery': [PATH + '/@name', GROUP_PATH, *OBJECTS],
+        'reads': [f"{PATH}[@name='{name}']" for name in ADDRESSES] + [GROUP_PATH + "[@name='Servers']", *READS],
+        'expected': {'panos_address': ['vsys2/Web-01', 'vsys2/Web_01'], 'panos_address_group': ['vsys2/Servers'],
+                     'panos_service': ['vsys2/AppHTTPS', 'vsys2/RemoteDNS'], 'panos_service_group': ['vsys2/Applications'],
+                     'panos_administrative_tag': ['vsys2/amber', 'vsys2/blue']},
     }
