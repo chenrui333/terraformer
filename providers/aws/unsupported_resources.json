@@ -773,6 +773,7 @@
       "evidence": "AWS provider v6.75.0 has no importer for this resource. Create records original_route_table_id for Delete; Read only verifies the current association. DescribeRouteTables does not return the original table.",
       "status": "not-importable",
       "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
         "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_main_route_table_association.go",
         "https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_RouteTableAssociation.html"
       ]
