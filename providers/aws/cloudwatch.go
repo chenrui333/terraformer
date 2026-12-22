@@ -4,23 +4,23 @@ package aws
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
+	"slices"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	cloudwatchtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchevents"
+	eventtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatchevents/types"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
 var cloudwatchAllowEmptyValues = []string{"tags."}
 
 const defaultEventBusName = "default"
-
-type cloudwatchOptionalResourceLoader struct {
-	name string
-	load func() error
-}
 
 type CloudWatchGenerator struct {
 	AWSService
@@ -46,30 +46,36 @@ func (g *CloudWatchGenerator) InitResources() error {
 		return err
 	}
 
-	eventsSvc := cloudwatchevents.NewFromConfig(config)
+	return g.createEventResources(cloudwatchevents.NewFromConfig(config))
+}
+
+func (g *CloudWatchGenerator) createEventResources(eventsSvc *cloudwatchevents.Client) error {
 	eventBusNames, err := g.createEventBuses(eventsSvc)
-	if err != nil {
-		log.Printf("skipping EventBridge event bus discovery: %v", err)
-		eventBusNames = []string{defaultEventBusName}
-	}
-	err = g.createRules(eventsSvc, eventBusNames)
 	if err != nil {
 		return err
 	}
-	g.getOptionalCloudWatchResources(
-		cloudwatchOptionalResourceLoader{name: "EventBridge archives", load: func() error { return g.createArchives(eventsSvc) }},
-		cloudwatchOptionalResourceLoader{name: "EventBridge API destinations", load: func() error { return g.createAPIDestinations(eventsSvc) }},
-	)
-
-	return nil
+	if err := g.createRules(eventsSvc, eventBusNames); err != nil {
+		return err
+	}
+	if err := g.createArchives(eventsSvc); err != nil {
+		return err
+	}
+	return g.createAPIDestinations(eventsSvc)
 }
 
-func (g *CloudWatchGenerator) getOptionalCloudWatchResources(loaders ...cloudwatchOptionalResourceLoader) {
-	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			log.Printf("skipping %s discovery: %v", loader.name, err)
+func (g *CloudWatchGenerator) PostConvertHook() error {
+	return g.convertEventResources()
+}
+
+// Event patterns, target inputs and policies are opaque bodies that can
+// contain template markers.
+func (g *CloudWatchGenerator) convertEventResources() error {
+	for i, resource := range g.Resources {
+		if strings.HasPrefix(resource.InstanceInfo.Type, "aws_cloudwatch_event_") {
+			terraformutils.EscapeResourceLiterals(g.Resources[i : i+1])
 		}
 	}
+	return nil
 }
 
 func (g *CloudWatchGenerator) createMetricAlarms(cloudwatchSvc *cloudwatch.Client) error {
@@ -155,12 +161,16 @@ func (g *CloudWatchGenerator) createDashboards(cloudwatchSvc *cloudwatch.Client)
 func (g *CloudWatchGenerator) createEventBuses(eventsSvc *cloudwatchevents.Client) ([]string, error) {
 	var eventBusNames []string
 	var nextToken *string
+	seen := awsPageTokens{}
 	for {
 		output, err := eventsSvc.ListEventBuses(context.TODO(), &cloudwatchevents.ListEventBusesInput{
 			NextToken: nextToken,
 		})
 		if err != nil {
-			return eventBusNames, err
+			return nil, err
+		}
+		if err := seen.check("ListEventBuses", output.NextToken, false); err != nil {
+			return nil, err
 		}
 		for _, eventBus := range output.EventBuses {
 			eventBusName := StringValue(eventBus.Name)
@@ -197,88 +207,163 @@ func (g *CloudWatchGenerator) createEventBuses(eventsSvc *cloudwatchevents.Clien
 }
 
 func (g *CloudWatchGenerator) createRules(eventsSvc *cloudwatchevents.Client, eventBusNames []string) error {
+	busIDs := awsTypedIDFilterValues(g.Filter, "cloudwatch_event_bus")
 	for _, eventBusName := range eventBusNames {
-		if err := g.createRulesForEventBus(eventsSvc, eventBusName); err != nil {
-			if eventBusName != defaultEventBusName {
-				log.Printf("skipping EventBridge rules for event bus %s: %v", eventBusName, err)
-				continue
-			}
-			return err
+		if !awsIDFilterAllows(busIDs, eventBusName) {
+			continue
 		}
+		resources, err := g.rulesForEventBus(eventsSvc, eventBusName)
+		if err != nil {
+			if eventNotFound(err) {
+				continue // The bus was deleted since it was listed.
+			}
+			return fmt.Errorf("EventBridge rules for event bus %q: %w", eventBusName, err)
+		}
+		g.Resources = append(g.Resources, resources...)
 	}
 	return nil
 }
 
-func (g *CloudWatchGenerator) createRulesForEventBus(eventsSvc *cloudwatchevents.Client, eventBusName string) error {
-	var listRulesNextToken *string
+func eventNotFound(err error) bool {
+	var notFound *eventtypes.ResourceNotFoundException
+	return errors.As(err, &notFound)
+}
+
+func (g *CloudWatchGenerator) rulesForEventBus(eventsSvc *cloudwatchevents.Client, eventBusName string) ([]terraformutils.Resource, error) {
+	var resources []terraformutils.Resource
+	var nextToken *string
+	seen := awsPageTokens{}
 	for {
-		input := &cloudwatchevents.ListRulesInput{
+		output, err := eventsSvc.ListRules(context.TODO(), &cloudwatchevents.ListRulesInput{
 			EventBusName: aws.String(eventBusName),
-			NextToken:    listRulesNextToken,
-		}
-		output, err := eventsSvc.ListRules(context.TODO(), input)
+			NextToken:    nextToken,
+		})
 		if err != nil {
-			return err
+			return nil, err
+		}
+		if err := seen.check("ListRules", output.NextToken, false); err != nil {
+			return nil, err
 		}
 		for _, rule := range output.Rules {
-			ruleName := StringValue(rule.Name)
-			if ruleName == "" {
+			resource, ok := newCloudwatchEventRuleResource(eventBusName, rule)
+			ruleID := cloudwatchEventRuleImportID(eventBusName, StringValue(rule.Name))
+			if !ok || !awsParentIDAllowed(g.Filter, "cloudwatch_event_rule", ruleID, "/") {
 				continue
 			}
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				cloudwatchEventRuleImportID(eventBusName, ruleName),
-				cloudwatchEventResourceName(eventBusName, ruleName),
-				"aws_cloudwatch_event_rule",
-				"aws",
-				cloudwatchAllowEmptyValues))
-
-			var listTargetsNextToken *string
-			for {
-				targetResponse, err := eventsSvc.ListTargetsByRule(context.TODO(), &cloudwatchevents.ListTargetsByRuleInput{
-					EventBusName: aws.String(eventBusName),
-					Rule:         aws.String(ruleName),
-					NextToken:    listTargetsNextToken,
-				})
-				if err != nil {
-					return err
-				}
-				for _, target := range targetResponse.Targets {
-					targetID := StringValue(target.Id)
-					if targetID == "" {
-						continue
+			var targets []terraformutils.Resource
+			if g.wantsTargetsOf(ruleID) {
+				if targets, err = targetsForRule(eventsSvc, eventBusName, StringValue(rule.Name)); err != nil {
+					if eventNotFound(err) {
+						continue // The rule was deleted since it was listed.
 					}
-					targetRef := cloudwatchEventTargetImportID(eventBusName, ruleName, targetID)
-					attributes := map[string]string{
-						"event_bus_name": eventBusName,
-						"rule":           ruleName,
-						"target_id":      targetID,
-					}
-					g.Resources = append(g.Resources, terraformutils.NewResource(
-						targetRef,
-						cloudwatchEventResourceName(eventBusName, ruleName, targetID),
-						"aws_cloudwatch_event_target",
-						"aws",
-						attributes,
-						cloudwatchAllowEmptyValues,
-						map[string]interface{}{}))
-				}
-				listTargetsNextToken = targetResponse.NextToken
-				if !awsHasMorePages(listTargetsNextToken) {
-					break
+					return nil, fmt.Errorf("targets of rule %q: %w", ruleID, err)
 				}
 			}
+			resources = append(append(resources, resource), targets...)
 		}
-		listRulesNextToken = output.NextToken
-		if !awsHasMorePages(listRulesNextToken) {
-			break
+		nextToken = output.NextToken
+		if !awsHasMorePages(nextToken) {
+			return resources, nil
 		}
 	}
+}
 
-	return nil
+func newCloudwatchEventRuleResource(eventBusName string, rule eventtypes.Rule) (terraformutils.Resource, bool) {
+	ruleName := StringValue(rule.Name)
+	// AWS services own managed rules and their targets, for example the rule
+	// that feeds an archive. Changing them needs a forced API call.
+	if ruleName == "" || StringValue(rule.ManagedBy) != "" {
+		return terraformutils.Resource{}, false
+	}
+	resource := terraformutils.NewSimpleResource(
+		cloudwatchEventRuleImportID(eventBusName, ruleName),
+		cloudwatchEventResourceName(eventBusName, ruleName),
+		"aws_cloudwatch_event_rule",
+		"aws",
+		cloudwatchAllowEmptyValues)
+	// Provider read also populates the deprecated or derived argument that
+	// conflicts with each of state and name.
+	resource.IgnoreKeys = append(resource.IgnoreKeys, "^is_enabled$", "^name_prefix$")
+	return resource, true
+}
+
+// wantsTargetsOf avoids a request per rule when target ID filters name others.
+func (g *CloudWatchGenerator) wantsTargetsOf(ruleID string) bool {
+	targetIDs := awsTypedIDFilterValues(g.Filter, "cloudwatch_event_target")
+	if len(targetIDs) == 0 {
+		return true
+	}
+	for id := range targetIDs {
+		if strings.HasPrefix(id, ruleID+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func targetsForRule(eventsSvc *cloudwatchevents.Client, eventBusName, ruleName string) ([]terraformutils.Resource, error) {
+	var resources []terraformutils.Resource
+	var nextToken *string
+	seen := awsPageTokens{}
+	for {
+		output, err := eventsSvc.ListTargetsByRule(context.TODO(), &cloudwatchevents.ListTargetsByRuleInput{
+			EventBusName: aws.String(eventBusName),
+			Rule:         aws.String(ruleName),
+			NextToken:    nextToken,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if err := seen.check("ListTargetsByRule", output.NextToken, false); err != nil {
+			return nil, err
+		}
+		for _, target := range output.Targets {
+			targetID := StringValue(target.Id)
+			if targetID == "" {
+				continue
+			}
+			importID := cloudwatchEventTargetImportID(eventBusName, ruleName, targetID)
+			if cloudwatchEventTargetMayContainSecret(target) {
+				log.Printf("skipping EventBridge target %s: HTTP parameters may contain a credential", importID)
+				continue
+			}
+			resources = append(resources, terraformutils.NewResource(
+				importID,
+				cloudwatchEventResourceName(eventBusName, ruleName, targetID),
+				"aws_cloudwatch_event_target",
+				"aws",
+				map[string]string{
+					"event_bus_name": eventBusName,
+					"rule":           ruleName,
+					"target_id":      targetID,
+				},
+				cloudwatchAllowEmptyValues,
+				map[string]interface{}{}))
+		}
+		nextToken = output.NextToken
+		if !awsHasMorePages(nextToken) {
+			return resources, nil
+		}
+	}
+}
+
+func cloudwatchEventTargetMayContainSecret(target eventtypes.Target) bool {
+	if target.HttpParameters == nil {
+		return false
+	}
+	for _, parameters := range []map[string]string{target.HttpParameters.HeaderParameters, target.HttpParameters.QueryStringParameters} {
+		for name := range parameters {
+			if httpParameterMayBeSecret(name) {
+				return true
+			}
+		}
+	}
+	return slices.ContainsFunc(target.HttpParameters.PathParameterValues, opaquePathSegment)
 }
 
 func (g *CloudWatchGenerator) createArchives(eventsSvc *cloudwatchevents.Client) error {
 	var nextToken *string
+	seen := awsPageTokens{}
 	for {
 		output, err := eventsSvc.ListArchives(context.TODO(), &cloudwatchevents.ListArchivesInput{
 			NextToken: nextToken,
@@ -286,9 +371,12 @@ func (g *CloudWatchGenerator) createArchives(eventsSvc *cloudwatchevents.Client)
 		if err != nil {
 			return err
 		}
+		if err := seen.check("ListArchives", output.NextToken, false); err != nil {
+			return err
+		}
 		for _, archive := range output.Archives {
 			archiveName := StringValue(archive.ArchiveName)
-			if archiveName == "" {
+			if archiveName == "" || archive.State == eventtypes.ArchiveStateCreating || archive.State == eventtypes.ArchiveStateCreateFailed {
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
@@ -308,6 +396,7 @@ func (g *CloudWatchGenerator) createArchives(eventsSvc *cloudwatchevents.Client)
 
 func (g *CloudWatchGenerator) createAPIDestinations(eventsSvc *cloudwatchevents.Client) error {
 	var nextToken *string
+	seen := awsPageTokens{}
 	for {
 		output, err := eventsSvc.ListApiDestinations(context.TODO(), &cloudwatchevents.ListApiDestinationsInput{
 			NextToken: nextToken,
@@ -315,9 +404,16 @@ func (g *CloudWatchGenerator) createAPIDestinations(eventsSvc *cloudwatchevents.
 		if err != nil {
 			return err
 		}
+		if err := seen.check("ListApiDestinations", output.NextToken, false); err != nil {
+			return err
+		}
 		for _, destination := range output.ApiDestinations {
 			destinationName := StringValue(destination.Name)
 			if destinationName == "" {
+				continue
+			}
+			if endpointMayContainSecret(StringValue(destination.InvocationEndpoint)) {
+				log.Printf("skipping EventBridge API destination %s: endpoint may contain a credential", destinationName)
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(

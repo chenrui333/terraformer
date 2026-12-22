@@ -3,8 +3,13 @@
 package aws
 
 import (
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/service/cloudwatchevents"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -85,5 +90,93 @@ func TestCloudWatchCompositeAlarmResourceType(t *testing.T) {
 	}
 	if got := resource.InstanceInfo.Type; got != "aws_cloudwatch_composite_alarm" {
 		t.Fatalf("resource type = %q, want %q", got, "aws_cloudwatch_composite_alarm")
+	}
+}
+
+type eventRequest struct {
+	EventBusName, Rule, NextToken string
+}
+
+func eventsDiscovery(t *testing.T, respond func(operation string, request eventRequest) (int, string)) *cloudwatchevents.Client {
+	t.Helper()
+	service := discoveryService(func(r *http.Request) (*http.Response, error) {
+		var request eventRequest
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Fatal(err)
+		}
+		status, body := respond(strings.TrimPrefix(r.Header.Get("X-Amz-Target"), "AWSEvents."), request)
+		return sqsDiscoveryResponse(status, body)
+	})
+	config, err := service.generateConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cloudwatchevents.NewFromConfig(config)
+}
+
+func TestEventBridgeDiscoveryRejectsPartialInventory(t *testing.T) {
+	responses := map[string]string{
+		"ListEventBuses":      `{"EventBuses":[{"Name":"default"},{"Name":"orders"}]}`,
+		"ListRules":           `{"Rules":[{"Name":"daily"}]}`,
+		"ListTargetsByRule":   `{"Targets":[{"Id":"queue"}]}`,
+		"ListArchives":        `{"Archives":[{"ArchiveName":"orders","State":"ENABLED"},{"ArchiveName":"new","State":"CREATING"}]}`,
+		"ListApiDestinations": `{"ApiDestinations":[]}`,
+	}
+	for denied := range responses {
+		for _, body := range []string{`{"__type":"AccessDeniedException","message":"denied"}`, `{"NextToken":"again"}`} {
+			svc := eventsDiscovery(t, func(operation string, request eventRequest) (int, string) {
+				// Only the custom bus fails, which discovery used to ignore.
+				if operation == denied && (request.EventBusName == "" || request.EventBusName == "orders") {
+					if strings.Contains(body, "NextToken") {
+						return 200, body
+					}
+					return 400, body
+				}
+				return 200, responses[operation]
+			})
+			if err := (&CloudWatchGenerator{}).createEventResources(svc); err == nil {
+				t.Errorf("%s returning %s was ignored", denied, body)
+			}
+		}
+	}
+	g := &CloudWatchGenerator{}
+	if err := g.createEventResources(eventsDiscovery(t, func(operation string, _ eventRequest) (int, string) {
+		return 200, responses[operation]
+	})); err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, resource := range g.Resources {
+		ids = append(ids, resource.InstanceState.ID)
+	}
+	if want := []string{"orders", "daily", "daily/queue", "orders/daily", "orders/daily/queue", "orders"}; !slices.Equal(ids, want) {
+		t.Fatalf("IDs = %v, want %v", ids, want)
+	}
+}
+
+func TestEventBridgeRulesSkipManagedAndSecretTargets(t *testing.T) {
+	svc := eventsDiscovery(t, func(operation string, request eventRequest) (int, string) {
+		switch {
+		case operation == "ListRules" && request.EventBusName == "gone":
+			return 400, `{"__type":"ResourceNotFoundException","message":"Event bus gone does not exist."}`
+		case operation == "ListRules":
+			return 200, `{"Rules":[{"Name":"Events-Archive-orders","ManagedBy":"prod.vhs.events.aws.internal"},{"Name":"webhook"},{"Name":"other"}]}`
+		case operation == "ListTargetsByRule" && request.Rule == "webhook":
+			return 200, `{"Targets":[{"Id":"secret","HttpParameters":{"HeaderParameters":{"X-Api-Key":"value"}}},{"Id":"plain","HttpParameters":{"HeaderParameters":{"X-Source":"orders"}}}]}`
+		}
+		t.Errorf("unexpected %s for rule %q", operation, request.Rule)
+		return 400, `{}`
+	})
+	g := &CloudWatchGenerator{}
+	g.Filter = []terraformutils.ResourceFilter{{ServiceName: "cloudwatch_event_rule", FieldPath: "id", AcceptableValues: []string{"orders/webhook"}}}
+	if err := g.createRules(svc, []string{"gone", "orders"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Resources) != 2 || g.Resources[0].InstanceState.ID != "orders/webhook" || g.Resources[1].InstanceState.ID != "orders/webhook/plain" {
+		t.Fatalf("unexpected inventory: %#v", g.Resources)
+	}
+	// Both arguments conflict with ones the provider read also returns.
+	if !slices.Equal(g.Resources[0].IgnoreKeys, []string{"^is_enabled$", "^name_prefix$"}) {
+		t.Fatalf("conflicting rule arguments kept: %v", g.Resources[0].IgnoreKeys)
 	}
 }

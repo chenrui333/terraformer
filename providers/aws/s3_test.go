@@ -122,7 +122,7 @@ func TestS3DiscoveryPaginatesByRegion(t *testing.T) {
 						policies++
 						return discoveryXML(404, "<Error><Code>NoSuchBucketPolicy</Code></Error>")
 					}
-					return discoveryXML(403, "<Error><Code>AccessDenied</Code></Error>")
+					return discoveryXML(404, "<Error><Code>NoSuchConfiguration</Code></Error>")
 				case strings.HasPrefix(r.URL.Host, "elsewhere-bucket."):
 					t.Fatalf("probed off-region bucket: %s", r.URL)
 				}
@@ -546,25 +546,105 @@ func TestS3BucketConfigurationMissing(t *testing.T) {
 	}
 }
 
-func TestS3BucketAccessDenied(t *testing.T) {
-	tests := []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{name: "access denied", err: &smithy.GenericAPIError{Code: "AccessDenied"}, want: true},
-		{name: "access denied exception", err: &smithy.GenericAPIError{Code: "AccessDeniedException"}, want: true},
-		{name: "missing config", err: &smithy.GenericAPIError{Code: "NoSuchLifecycleConfiguration"}, want: false},
-		{name: "generic error", err: errors.New("boom"), want: false},
-		{name: "nil", want: false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := s3BucketAccessDenied(tt.err); got != tt.want {
-				t.Fatalf("s3BucketAccessDenied() = %t, want %t", got, tt.want)
+func TestS3DiscoveryRejectsDeniedConfiguration(t *testing.T) {
+	for _, probe := range []string{
+		"policy", "acl", "accelerate", "cors", "lifecycle", "logging", "notification", "object-lock", "ownershipControls",
+		"publicAccessBlock", "replication", "requestPayment", "encryption", "versioning", "website",
+		"analytics", "intelligent-tiering", "inventory", "metrics",
+	} {
+		t.Run(probe, func(t *testing.T) {
+			service := discoveryService(func(r *http.Request) (*http.Response, error) {
+				if !strings.HasPrefix(r.URL.Host, "example-bucket.") {
+					return s3DiscoveryPage("<Bucket><Name>example-bucket</Name><BucketRegion>us-east-1</BucketRegion></Bucket>", "")
+				}
+				if r.URL.Query().Has(probe) {
+					return discoveryXML(403, "<Error><Code>AccessDenied</Code></Error>")
+				}
+				return discoveryXML(404, "<Error><Code>NoSuchConfiguration</Code></Error>")
+			})
+			g := &S3Generator{AWSService: service}
+			g.SetArgs(map[string]interface{}{"region": "us-east-1"})
+			err := g.InitResources()
+			var apiErr smithy.APIError
+			if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "AccessDenied" || len(g.Resources) != 0 {
+				t.Fatalf("denied %s produced %d resources and error %v", probe, len(g.Resources), err)
 			}
 		})
+	}
+}
+
+func TestS3BucketIDFilterPrecedesConfigurationReads(t *testing.T) {
+	for _, filter := range []terraformutils.ResourceFilter{
+		{ServiceName: "s3_bucket", FieldPath: "id", AcceptableValues: []string{"wanted"}},
+		{FieldPath: "id", AcceptableValues: []string{"wanted:EntireBucket"}},
+	} {
+		service := discoveryService(func(r *http.Request) (*http.Response, error) {
+			switch {
+			case strings.HasPrefix(r.URL.Host, "locked."):
+				t.Fatalf("read a filtered-out bucket: %s", r.URL)
+			case !strings.HasPrefix(r.URL.Host, "wanted."):
+				return s3DiscoveryPage("<Bucket><Name>locked</Name></Bucket><Bucket><Name>wanted</Name><BucketRegion>us-east-1</BucketRegion></Bucket>", "")
+			}
+			return discoveryXML(404, "<Error><Code>NoSuchConfiguration</Code></Error>")
+		})
+		g := &S3Generator{AWSService: service}
+		g.SetArgs(map[string]interface{}{"region": "us-east-1"})
+		g.Filter = []terraformutils.ResourceFilter{filter}
+		if err := g.InitResources(); err != nil {
+			t.Fatal(err)
+		}
+		if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != "wanted" {
+			t.Fatalf("unexpected inventory: %#v", g.Resources)
+		}
+	}
+}
+
+func TestS3PostConvertHookKeepsOneRoutingRuleForm(t *testing.T) {
+	for rules, want := range map[string]string{
+		`[{"Redirect":{"ReplaceKeyPrefixWith":"new/"}}]`: "routing_rule",
+		`[{"Redirect":{"ReplaceKeyPrefixWith":""}}]`:     "routing_rules",
+	} {
+		website := terraformutils.NewSimpleResource("site", "site", "aws_s3_bucket_website_configuration", "aws", nil)
+		website.Item = map[string]interface{}{"routing_rules": rules, "routing_rule": []interface{}{map[string]interface{}{}}}
+		g := &S3Generator{}
+		g.Resources = []terraformutils.Resource{website}
+		if err := g.PostConvertHook(); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := website.Item[want]; !ok || len(website.Item) != 1 {
+			t.Fatalf("rules %s converted to %v, want only %s", rules, website.Item, want)
+		}
+	}
+}
+
+func TestS3PostConvertHookRestoresSimpleLogPrefix(t *testing.T) {
+	logging := terraformutils.NewResource("logs", "logs", s3BucketLoggingResourceType, "aws",
+		map[string]string{"target_object_key_format.0.simple_prefix.#": "1"}, nil, nil)
+	logging.Item = map[string]interface{}{"bucket": "logs"}
+	g := &S3Generator{}
+	g.Resources = []terraformutils.Resource{logging}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	formats, _ := logging.Item["target_object_key_format"].([]interface{})
+	if len(formats) != 1 {
+		t.Fatalf("lost simple prefix format: %v", logging.Item)
+	}
+	if format, _ := formats[0].(map[string]interface{}); format["simple_prefix"] == nil {
+		t.Fatalf("lost simple prefix block: %v", formats)
+	}
+}
+
+func TestS3PostConvertHookEscapesPolicyVariables(t *testing.T) {
+	policy := terraformutils.NewSimpleResource("team", "team", "aws_s3_bucket_policy", "aws", nil)
+	policy.Item = map[string]interface{}{"policy": `{"Condition":"${aws:PrincipalTag/team}"}`}
+	g := &S3Generator{}
+	g.Resources = []terraformutils.Resource{policy}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := policy.Item["policy"].(string); !strings.Contains(got, `"$${aws:PrincipalTag/team}"`) {
+		t.Fatalf("policy variable was not escaped once: %q", got)
 	}
 }
 

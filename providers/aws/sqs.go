@@ -96,13 +96,16 @@ func (g *SqsGenerator) InitResources() error {
 }
 
 func newSqsQueueResource(queueURL, queueName string) terraformutils.Resource {
-	return terraformutils.NewSimpleResource(
+	resource := terraformutils.NewSimpleResource(
 		queueURL,
 		queueName,
 		"aws_sqs_queue",
 		"aws",
 		sqsAllowEmptyValues,
 	)
+	// Provider read derives a prefix from generated names, but accepts only name.
+	resource.IgnoreKeys = append(resource.IgnoreKeys, "^name_prefix$")
+	return resource
 }
 
 func newSqsQueueAttributeResource(queueURL, queueName, value string, resource sqsQueueAttributeResource) terraformutils.Resource {
@@ -264,6 +267,7 @@ func (g *SqsGenerator) hasUntypedIDFilter() bool {
 
 // PostConvertHook for add policy json as heredoc
 func (g *SqsGenerator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
 	splitAttributesByQueueURL := g.sqsSplitAttributesByQueueURL()
 
 	for i, resource := range g.Resources {
@@ -316,7 +320,7 @@ func (g *SqsGenerator) wrapSqsJSONField(resourceIndex int, field string) {
 	if !ok || value == "" {
 		return
 	}
-	g.Resources[resourceIndex].Item[field] = fmt.Sprintf("<<POLICY\n%s\nPOLICY", g.escapeAwsInterpolation(value))
+	g.Resources[resourceIndex].Item[field] = fmt.Sprintf("<<POLICY\n%s\nPOLICY", value)
 }
 
 func sqsQueueAttributeConfigured(value string) bool {

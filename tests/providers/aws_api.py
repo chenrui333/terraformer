@@ -51,6 +51,7 @@ def query_case(key, resource, service, respond, **options):
         "elasticloadbalancing": "2015-12-01",
         "iam": "2010-05-08",
         "rds": "2014-10-31",
+        "sns": "2010-03-31",
     }[service]
     namespace = f"http://{service}.amazonaws.com/doc/{version}/"
     if service == "iam":

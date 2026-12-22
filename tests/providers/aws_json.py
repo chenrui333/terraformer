@@ -28,9 +28,10 @@ def json_case(key, service, target, respond, *, expected, discovery, reads, flag
         if prefix != target:
             return None
         result = respond(operation, json.loads(body))
-        if result is not None:
-            return 200, result, {"Content-Type": "application/x-amz-json-1.1"}
-        return None
+        if result is None:
+            return None
+        status, result = result if isinstance(result, tuple) else (200, result)
+        return status, result, {"Content-Type": "application/x-amz-json-1.1"}
 
     return {
         "args": [key, f"--resources={service}", f"--regions={REGION}", "--profile=", *flags],
