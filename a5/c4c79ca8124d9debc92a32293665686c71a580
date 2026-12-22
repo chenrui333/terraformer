@@ -1,0 +1,16 @@
+tests/providers/azurerm_keyvault_case.py
+  h_9df9c32c3f321d 59-60
+tests/providers/azurerm_lb_case.py
+  h_9df9c32c3f321d 33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a5c4c79ca8124d9debc92a32293665686c71a580",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
