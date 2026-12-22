@@ -1,5 +1,217 @@
 # Changelog
 
+## 0.16.0 — 2026-12-22
+
+`0.16.0` checks far more imports against real provider plans, and fixes many
+cases where an import left something out or claimed something it did not own.
+Because of those fixes, new output can contain more or fewer resources than
+earlier output. Do not apply it over existing state without comparing them.
+
+### Before you upgrade
+
+1. Back up state, saved plans, generated configuration and remote object
+   generations. Keep your current Terraformer binary: plans saved by another
+   version are not replayed.
+2. Import into a fresh directory or bucket prefix, and compare the resource
+   inventory with your existing state.
+3. The fresh import has its own state, so every object is now in two states.
+   Keep one state for each object, including unchanged ones, and never apply
+   from both. Use `terraform state mv` (or `tofu state mv`) only when the
+   address changed but the object and its ID did not.
+4. To stop managing a resource **without destroying it**, remove it from state
+   first, then delete its configuration. Do both before the next plan or
+   apply: deleting only the configuration plans to destroy the object, and
+   removing it only from state plans to create it again.
+5. Apply only after Terraform or OpenTofu shows the plan you expect.
+
+### Breaking changes
+
+* **AWS main route tables:** `aws_main_route_table_association` is no longer
+  imported, and saved plans that contain it are rejected. AWS does not report
+  the original main route table, so destroying this resource cannot restore
+  it. Remove existing ones from state without destroying them, for example
+  `terraform state rm 'aws_main_route_table_association.example'`, then delete
+  their configuration before the next apply. Ordinary
+  `aws_route_table_association` resources are unaffected.
+* **PAN-OS v1:** output and saved plans are now bound to one device. Output
+  from v0.15.1 or earlier has no such binding, so importing into it is
+  refused. Back it up, import into a fresh directory, and compare
+  configuration and state before you replace it. A `--vsys` that the firewall
+  does not list is now an error.
+* **PAN-OS v2:** remains opt-in with `--panos-v2`, and still requires a fresh
+  import into its own workspace. Do not reuse v1 state or saved plans, and do
+  not manage one object from both. `--resources='*'` now selects every
+  supported group at the chosen location, not only addresses. A name or ID
+  filter that matches nothing importable now fails. See
+  [PAN-OS](docs/panos.md).
+* **GitHub:** output and saved plans are now bound to the verified organization
+  or user ID. Importing into output from v0.15.1 or earlier is refused, and
+  older saved plans must be regenerated. Import into a fresh directory and
+  reconcile state. `--owner` must be an organization, except when importing
+  only `user_ssh_keys`.
+* **Failed reads stop the import.** Many importers treated a denied or
+  incomplete read as "nothing there" and silently dropped resources. These
+  reads now fail and leave existing output unchanged. Credentials that worked
+  before may need more read permissions:
+  * AWS: `dynamodb` needs `application-autoscaling:DescribeScalableTargets` for
+    provisioned tables. `alb` needs `ecs:ListClusters`, `ecs:ListServices`,
+    `ecs:DescribeServices` and `autoscaling:DescribeAutoScalingGroups` when it
+    imports target attachments. `eip` needs `ec2:DescribeNetworkInterfaces`.
+    `msk` needs `kafka:ListScramSecrets`. See [AWS](docs/aws.md) for the rest.
+  * Others: Azure resource groups, Cloudflare, Heroku log drains, Kafka
+    (`Describe` and `DescribeConfigs` on every imported topic), PAN-OS v1,
+    GitHub (GraphQL reads, and admin access to confirm that a repository has no
+    branch protection) and LaunchDarkly access tokens (an Admin token, unless
+    you select your own tokens by ID).
+
+  Grant the permission, or leave the service out of `--resources`. Features
+  that an account or plan does not have are still skipped; selecting one with
+  a filter usually makes the import fail instead.
+* **Vault:** imports refuse `VAULT_AGENT_ADDR`, `VAULT_SRV_LOOKUP` and
+  `TERRAFORM_VAULT_NAMESPACE_IMPORT`. Unset them, and use `VAULT_ADDR` and
+  `VAULT_NAMESPACE`.
+* **Cloudflare:** with `CLOUDFLARE_ACCOUNT_ID` set, `access` and `workers` read
+  only that account's zones.
+* **Datadog:** `--resources='*'` imports `dashboard`, `monitor` and
+  `downtime_schedule`, not their JSON, v2 or legacy alternatives. Selecting
+  both `downtime` and `downtime_schedule` is rejected.
+
+### Ownership changes to check
+
+These objects no longer appear in new output, because something else owns them
+or because Terraform cannot manage them safely. If your state contains any,
+follow step 4 above.
+
+* **AWS load balancing and network:** targets registered by ECS or Auto
+  Scaling, service-managed Elastic IPs and VPC endpoints, and network objects
+  owned by another account.
+* **AWS data:** ElastiCache replication group members, auto-registered RDS
+  proxy targets, automated and AWS Backup snapshots, members of Multi-AZ DB
+  clusters, and option groups with a masked setting. `rds` no longer returns
+  most DocumentDB and Neptune objects; use `docdb` and `neptune`. `es` no
+  longer returns OpenSearch domains; use `opensearch`.
+* **AWS security:** imported ACM certificates; replica KMS keys, keys with
+  imported material and keys pending deletion; replica, service-managed and
+  deleted Secrets Manager secrets; EKS add-on pod identities and the access
+  entries of managed node and Fargate roles; and WAFv2 web ACLs managed by
+  Firewall Manager.
+* **AWS messaging and APIs:** target-tracking alarms, AWS-managed event rules,
+  default SNS topic policies, API Gateway v2 automatic deployments, and SNS
+  HTTP subscriptions, EventBridge targets, API destinations and pipes, and API
+  Gateway stages and integrations that appear to contain a credential.
+* **GitHub:** organization owners and team-derived access are no longer
+  imported as direct collaborators, nor child-team members as direct members.
+  Webhooks with a secret are skipped, because GitHub returns only a mask, and
+  so are webhooks whose URL may contain a credential. **Older output can
+  contain `********` as the secret: do not apply changes to those webhooks**,
+  or the mask becomes the real secret.
+* **Google:** roles that Google grants to its own service agents, default App
+  Engine and Compute Engine service accounts, self-managed and regional SSL
+  certificates, SOA and apex NS records, failed or suspended Cloud SQL
+  instances, Cloud SQL system databases and databases of stopped instances,
+  the KMS `autokey` ring, and Pub/Sub subscriptions that are detached,
+  orphaned, owned by Analytics Hub or push to a URL that may contain a
+  credential.
+* **Azure:** everything in a resource group that another Azure resource
+  manages, private endpoint network interfaces, scale set NAT rules, apex NS
+  and auto-registered DNS records, `$Default` consumer groups, and registry
+  webhooks that may contain a credential. Use `-R` or an exact ID to import
+  from a managed group; role assignments need `-R`. Security rules and routes
+  are no longer repeated inside their network security group or route table.
+* **Kubernetes:** Helm-owned objects, Helm release records, and objects that
+  the control plane creates, such as default RBAC roles, system namespaces and
+  `kube-root-ca.crt`. Select an exact ID to import any of these except release
+  records.
+* **Keycloak:** built-in clients, client scopes, roles and authentication
+  flows, unless selected by exact ID, and empty default groups.
+* **Datadog:** each dashboard or monitor has one resource type. Ended and
+  canceled `downtime_schedule` entries are skipped unless selected by ID.
+
+Cloud SQL, Cloud Run, AKS and PostgreSQL Flexible Server objects that are still
+changing state stop the import instead of vanishing from it.
+
+### Address and ID changes
+
+* **AWS:** Lambda permissions now include the function and qualifier. EKS node
+  groups include the cluster. RDS event subscriptions use their own name; they
+  previously shared one ID. EKS child resources, Lambda aliases and IAM inline
+  policies gain a digest when their names collide, and so do IAM policy
+  attachments. API Gateway usage plans, API keys and VPC links that share a
+  name gain their ID.
+* **Google:** Cloud SQL database addresses now separate the instance and
+  database with an escaped colon; their IDs are unchanged. Project IAM member
+  IDs use `PROJECT/ROLE/PRINCIPAL`, and saved plans with the old form are
+  rejected. KMS key ring IDs are full resource paths. Update saved filters.
+* **Google KMS locations:** `kms` now reads the regions you select. Earlier
+  releases always read only `global`. Use `--regions=global,us-central1` for
+  both. `global` also covers multi-regions.
+* **Azure:** resource ID casing now matches the provider. Labels gain a digest
+  only when names collide.
+* **GitHub:** branch protections now represent rules, not branches. The ID is
+  the rule's node ID, the address uses its pattern, and branches protected
+  only by a ruleset no longer appear. `repository:pattern` still works as a
+  filter.
+* **Keycloak:** service account role IDs are now `USER_ID/ROLE_ID`. Groups that
+  share a name in one realm gain their ID in the address.
+* **AWS filters:** a type filter for CloudWatch, EventBridge, Logs, WAFv2, KMS,
+  EKS, API Gateway or DynamoDB now selects only the named types. For example,
+  a rule filter no longer adds its targets. A REST API filter still includes
+  that API's children. An S3 bucket or SNS topic ID filter also limits child
+  resources to that parent, unless another filter names them.
+
+### Import changes
+
+* [AWS](docs/aws.md) adds Application Auto Scaling, PrivateLink endpoint
+  services and explicitly selected Lambda image functions. ZIP functions still
+  need their source restored by hand. Fixes include missing ACM certificates
+  with other key types and detached internet gateways, and invalid output for
+  alarms, event rules, schedules, DynamoDB tables and WAF rules.
+* [PAN-OS](docs/panos.md) v2 now covers address, service and application
+  groups, tags, zones, security profiles, interfaces, virtual routers, static
+  routes, and ordered security and NAT rule subsets. Select rules with one
+  import ID that lists their names in order and an adjacent pivot rule. Rules
+  are imported only from a firewall vsys, never by the wildcard or as a whole
+  rulebase.
+* [Google](docs/gcp.md) adds Cloud Run, Cloud NAT, Secret Manager metadata and
+  Artifact Registry. [Azure](docs/azure.md) adds AKS user node pools, managed
+  identities selected by exact ID, PostgreSQL Flexible Server databases and
+  firewall rules, load balancer and outbound rules, Log Analytics and role
+  assignments. [GitHub](docs/github.md) adds rulesets, environments, Actions
+  variables and labels. [Vault](docs/vault.md) adds identity entities and
+  groups.
+* Policy variables, templates and scripts that contain `${...}` or `%{...}` are
+  now kept as literal text across AWS and PAN-OS v2. They previously produced
+  invalid configuration, or could be evaluated by Terraform.
+* API Gateway key values, Azure account keys and Keycloak client secrets are no
+  longer written to generated state or HCL. A later Terraform refresh can still
+  read them into state, and other output, such as Lambda environment variables,
+  can contain secrets. Protect state and review output before sharing it.
+* KMS keys whose external or CloudHSM key store is disconnected are imported
+  with `is_enabled = false`. Check this before applying, because it would
+  disable the key once the store reconnects.
+* `terraformer recover` can clear an import that was killed before it began
+  publishing. Pass every original output directory.
+* When Terraformer itself knows why discovery failed, the error now says so.
+  Provider error text is still withheld.
+* `terraformer version --commit` prints the source commit, or `unknown` for
+  builds without commit metadata.
+
+### Verification and performance
+
+* 415 resource types across 44 providers now have isolated discovery, refresh
+  and no-change plan checks with both Terraform and OpenTofu, up from 141
+  in 0.15.1. The checks use simulated APIs, not live accounts. They also deny
+  discovery requests one at a time and reject unexpected API calls.
+* Single-provider binaries are about 24% smaller at the median, and the AWS
+  binary about 29%. The all-in-one binary is about the same size.
+* Replaying 100,000 resources takes about 20% less time.
+* Build all providers from source with
+  `CGO_ENABLED=0 go build -tags=disable_grpc_modules,grpcnotrace`. On Apple
+  silicon, omitting `CGO_ENABLED=0` can stop the Go linker with
+  `machorelocsect: size mismatch`.
+
+**Full Changelog**: <https://github.com/chenrui333/terraformer/compare/v0.15.1...v0.16.0>
+
 ## 0.15.1 — 2026-12-21
 
 This patch fixes incomplete imports and invalid generated configuration.
