@@ -9,6 +9,12 @@ import (
 	"unicode"
 
 	"github.com/PaloAltoNetworks/pango"
+	"github.com/PaloAltoNetworks/pango/dev"
+	"github.com/PaloAltoNetworks/pango/netw"
+	"github.com/PaloAltoNetworks/pango/pnrm"
+	"github.com/PaloAltoNetworks/pango/poli"
+	"github.com/PaloAltoNetworks/pango/vsys"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"golang.org/x/text/secure/precis"
 	"golang.org/x/text/transform"
 	"golang.org/x/text/unicode/norm"
@@ -23,27 +29,68 @@ func Initialize() (interface{}, error) {
 }
 
 func connect() (interface{}, error) {
-	return pango.Connect(pango.Client{
+	client, err := pango.Connect(pango.Client{
 		CheckEnvironment: true,
 	})
+	if err != nil {
+		return nil, err
+	}
+	// Give the namespaces that discovery reads a client that checks replies.
+	switch c := client.(type) {
+	case *pango.Firewall:
+		api := checkedClient{c}
+		c.Network = netw.FirewallNamespace(api)
+		c.Device = dev.FirewallNamespace(api)
+		c.Policies = poli.FirewallNamespace(api)
+		c.Objects.Initialize(api)
+		c.Vsys = vsys.FirewallNamespace(api)
+	case *pango.Panorama:
+		api := checkedClient{c}
+		c.Network = netw.PanoramaNamespace(api)
+		c.Device = dev.PanoramaNamespace(api)
+		c.Policies = poli.PanoramaNamespace(api)
+		c.Objects.Initialize(api)
+		c.Vsys = vsys.PanoramaNamespace(api)
+		c.Panorama = pnrm.PanoramaNamespace(api)
+	}
+	return client, nil
 }
 
-func GetVsysList() ([]string, interface{}, error) {
+// SelectVsys connects to the device and returns the virtual systems to import.
+// A device reports no objects for a vsys that does not exist, so a firewall
+// must list each requested name. Panorama ignores the names.
+func SelectVsys(names []string) ([]string, interface{}, error) {
 	client, err := Initialize()
 	if err != nil {
-		return []string{}, nil, err
+		return nil, nil, err
 	}
 
 	switch c := client.(type) {
 	case *pango.Panorama:
-		return []string{"shared"}, c, nil
+		if len(names) == 0 {
+			names = []string{"shared"}
+		}
+		return names, c, nil
 	case *pango.Firewall:
-		var vsysList []string
-		vsysList, err = c.Vsys.GetList()
-		return vsysList, c, err
+		existing, err := c.Vsys.GetList()
+		if err != nil {
+			return nil, nil, importreport.Guidance("panos: cannot list virtual systems; check that the device is reachable and the account can read its configuration")
+		}
+		if len(existing) == 0 {
+			return nil, nil, importreport.Guidance("panos: the device returned no virtual systems")
+		}
+		if len(names) == 0 {
+			return existing, c, nil
+		}
+		for _, name := range names {
+			if name != "shared" && !slices.Contains(existing, name) {
+				return nil, nil, importreport.Guidance(fmt.Sprintf("panos: the selected vsys %q does not exist", name))
+			}
+		}
+		return names, c, nil
 	}
 
-	return []string{}, nil, fmt.Errorf("client type not supported")
+	return nil, nil, fmt.Errorf("client type not supported")
 }
 
 func FilterCallableResources(client interface{}, resources []string) []string {
@@ -156,6 +203,24 @@ type getListWithFiveArgs interface {
 type getGeneric struct {
 	i      interface{}
 	params []string
+}
+
+func (o getGeneric) getList() ([]string, error) {
+	switch f := o.i.(type) {
+	case getListWithoutArg:
+		return f.GetList()
+	case getListWithOneArg:
+		return f.GetList(o.params[0])
+	case getListWithTwoArgs:
+		return f.GetList(o.params[0], o.params[1])
+	case getListWithThreeArgs:
+		return f.GetList(o.params[0], o.params[1], o.params[2])
+	case getListWithFourArgs:
+		return f.GetList(o.params[0], o.params[1], o.params[2], o.params[3])
+	case getListWithFiveArgs:
+		return f.GetList(o.params[0], o.params[1], o.params[2], o.params[3], o.params[4])
+	}
+	return nil, fmt.Errorf("unsupported list function %T", o.i)
 }
 
 func contains(s []string, e string) bool {

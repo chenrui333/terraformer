@@ -3,8 +3,6 @@
 package panos
 
 import (
-	"fmt"
-
 	"github.com/PaloAltoNetworks/pango"
 	"github.com/PaloAltoNetworks/pango/netw/interface/eth"
 	"github.com/PaloAltoNetworks/pango/netw/interface/subinterface/layer2"
@@ -24,28 +22,7 @@ func (g *PanoramaNetworkingGenerator) createResourcesFromList(
 	useIDForResourceName bool,
 	terraformResourceName string,
 ) (resources []terraformutils.Resource) {
-	var l []string
-	var err error
-
-	switch f := o.i.(type) {
-	case getListWithoutArg:
-		l, err = f.GetList()
-	case getListWithOneArg:
-		l, err = f.GetList(o.params[0])
-	case getListWithTwoArgs:
-		l, err = f.GetList(o.params[0], o.params[1])
-	case getListWithThreeArgs:
-		l, err = f.GetList(o.params[0], o.params[1], o.params[2])
-	case getListWithFourArgs:
-		l, err = f.GetList(o.params[0], o.params[1], o.params[2], o.params[3])
-	case getListWithFiveArgs:
-		l, err = f.GetList(o.params[0], o.params[1], o.params[2], o.params[3], o.params[4])
-	default:
-		err = fmt.Errorf("not supported")
-	}
-	if err != nil || len(l) == 0 {
-		return []terraformutils.Resource{}
-	}
+	l := g.list(terraformResourceName, o)
 
 	for _, r := range l {
 		id := idPrefix + r
@@ -68,19 +45,20 @@ func (g *PanoramaNetworkingGenerator) createResourcesFromList(
 }
 
 func (g *PanoramaNetworkingGenerator) createAggregateInterfaceResources(tmpl, ts string, v []vsys.Entry) (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Panorama).Network.AggregateInterface.GetList(tmpl, ts)
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_panorama_aggregate_interface", getGeneric{g.client.(*pango.Panorama).Network.AggregateInterface, []string{tmpl, ts}})
 
 	for _, vsys := range v {
 		for _, aggregateInterface := range l {
-			if !contains(vsys.NetworkImports.Interfaces, aggregateInterface) {
+			if vsys.NetworkImports == nil || !contains(vsys.NetworkImports.Interfaces, aggregateInterface) {
 				continue
 			}
 
-			rv, err := g.client.(*pango.Panorama).IsImported(util.InterfaceImport, tmpl, ts, vsys.Name, aggregateInterface)
-			if err != nil || !rv {
+			if !g.imported(util.InterfaceImport, tmpl, ts, vsys.Name, aggregateInterface) {
+				continue
+			}
+
+			e, err := g.client.(*pango.Panorama).Network.AggregateInterface.Get(tmpl, ts, aggregateInterface)
+			if g.unreadable("panos_panorama_aggregate_interface", aggregateInterface, err) {
 				continue
 			}
 
@@ -92,11 +70,6 @@ func (g *PanoramaNetworkingGenerator) createAggregateInterfaceResources(tmpl, ts
 				"panos",
 				[]string{},
 			))
-
-			e, err := g.client.(*pango.Panorama).Network.AggregateInterface.Get(tmpl, ts, aggregateInterface)
-			if err != nil {
-				continue
-			}
 
 			if e.Mode == eth.ModeLayer2 || e.Mode == eth.ModeVirtualWire {
 				g.Resources = append(g.Resources, g.createLayer2SubInterfaceResources(tmpl, ts, vsys.Name, layer2.EthernetInterface, aggregateInterface, e.Mode)...)
@@ -129,10 +102,7 @@ func (g *PanoramaNetworkingGenerator) createBGPResource(tmpl, ts, virtualRouter 
 }
 
 func (g *PanoramaNetworkingGenerator) createBGPAggregateResources(tmpl, ts, virtualRouter string) (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Panorama).Network.BgpAggregate.GetList(tmpl, ts, virtualRouter)
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_panorama_bgp_aggregate", getGeneric{g.client.(*pango.Panorama).Network.BgpAggregate, []string{tmpl, ts, virtualRouter}})
 
 	for _, bgpAggregate := range l {
 		id := tmpl + ":" + ts + ":" + virtualRouter + ":" + bgpAggregate
@@ -166,10 +136,7 @@ func (g *PanoramaNetworkingGenerator) createBGPAggregateSuppressFilterResources(
 }
 
 func (g *PanoramaNetworkingGenerator) createBGPConditionalAdvertisementResources(tmpl, ts, virtualRouter string) (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Panorama).Network.BgpConditionalAdv.GetList(tmpl, ts, virtualRouter)
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_panorama_bgp_conditional_adv", getGeneric{g.client.(*pango.Panorama).Network.BgpConditionalAdv, []string{tmpl, ts, virtualRouter}})
 
 	for _, bgpConditionalAdv := range l {
 		id := tmpl + ":" + ts + ":" + virtualRouter + ":" + bgpConditionalAdv
@@ -224,10 +191,7 @@ func (g *PanoramaNetworkingGenerator) createBGPImportRuleGroupResources(tmpl, ts
 }
 
 func (g *PanoramaNetworkingGenerator) createBGPPeerGroupResources(tmpl, ts, virtualRouter string) (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Panorama).Network.BgpPeerGroup.GetList(tmpl, ts, virtualRouter)
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_panorama_bgp_peer_group", getGeneric{g.client.(*pango.Panorama).Network.BgpPeerGroup, []string{tmpl, ts, virtualRouter}})
 
 	for _, bgpPeerGroup := range l {
 		id := tmpl + ":" + ts + ":" + virtualRouter + ":" + bgpPeerGroup
@@ -260,19 +224,20 @@ func (g *PanoramaNetworkingGenerator) createBGPRedistResources(tmpl, ts, virtual
 }
 
 func (g *PanoramaNetworkingGenerator) createEthernetInterfaceResources(tmpl, ts string, v []vsys.Entry) (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Panorama).Network.EthernetInterface.GetList(tmpl, ts)
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_panorama_ethernet_interface", getGeneric{g.client.(*pango.Panorama).Network.EthernetInterface, []string{tmpl, ts}})
 
 	for _, vsys := range v {
 		for _, ethernetInterface := range l {
-			if !contains(vsys.NetworkImports.Interfaces, ethernetInterface) {
+			if vsys.NetworkImports == nil || !contains(vsys.NetworkImports.Interfaces, ethernetInterface) {
 				continue
 			}
 
-			rv, err := g.client.(*pango.Panorama).IsImported(util.InterfaceImport, tmpl, ts, vsys.Name, ethernetInterface)
-			if err != nil || !rv {
+			if !g.imported(util.InterfaceImport, tmpl, ts, vsys.Name, ethernetInterface) {
+				continue
+			}
+
+			e, err := g.client.(*pango.Panorama).Network.EthernetInterface.Get(tmpl, ts, ethernetInterface)
+			if g.unreadable("panos_panorama_ethernet_interface", ethernetInterface, err) {
 				continue
 			}
 
@@ -284,11 +249,6 @@ func (g *PanoramaNetworkingGenerator) createEthernetInterfaceResources(tmpl, ts 
 				"panos",
 				[]string{},
 			))
-
-			e, err := g.client.(*pango.Panorama).Network.EthernetInterface.Get(tmpl, ts, ethernetInterface)
-			if err != nil {
-				continue
-			}
 
 			if e.Mode == eth.ModeLayer2 || e.Mode == eth.ModeVirtualWire {
 				g.Resources = append(g.Resources, g.createLayer2SubInterfaceResources(tmpl, ts, vsys.Name, layer2.EthernetInterface, ethernetInterface, e.Mode)...)
@@ -311,10 +271,7 @@ func (g *PanoramaNetworkingGenerator) createGRETunnelResources(tmpl, ts string) 
 }
 
 func (g *PanoramaNetworkingGenerator) createIKECryptoProfileResources(tmpl, ts string) (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Panorama).Network.IkeCryptoProfile.GetList(tmpl, ts)
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_panorama_ike_crypto_profile", getGeneric{g.client.(*pango.Panorama).Network.IkeCryptoProfile, []string{tmpl, ts}})
 
 	idPrefix := tmpl + ":" + ts + ":"
 	for _, ikeCryptoProfile := range l {
@@ -336,10 +293,7 @@ func (g *PanoramaNetworkingGenerator) createIKECryptoProfileResources(tmpl, ts s
 }
 
 func (g *PanoramaNetworkingGenerator) createIKEGatewayResources(tmpl, ts string) (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Panorama).Network.IkeGateway.GetList(tmpl, ts)
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_panorama_ike_gateway", getGeneric{g.client.(*pango.Panorama).Network.IkeGateway, []string{tmpl, ts}})
 
 	idPrefix := tmpl + ":" + ts + ":"
 	for _, ikeGateway := range l {
@@ -361,10 +315,7 @@ func (g *PanoramaNetworkingGenerator) createIKEGatewayResources(tmpl, ts string)
 }
 
 func (g *PanoramaNetworkingGenerator) createIPSECCryptoProfileResources(tmpl, ts string) (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Panorama).Network.IpsecCryptoProfile.GetList(tmpl, ts)
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_panorama_ipsec_crypto_profile", getGeneric{g.client.(*pango.Panorama).Network.IpsecCryptoProfile, []string{tmpl, ts}})
 
 	idPrefix := tmpl + ":" + ts + ":"
 	for _, ipsecCryptoProfile := range l {
@@ -393,10 +344,7 @@ func (g *PanoramaNetworkingGenerator) createIPSECTunnelProxyIDIPv4Resources(tmpl
 }
 
 func (g *PanoramaNetworkingGenerator) createIPSECTunnelResources(tmpl, ts string) (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Panorama).Network.IpsecTunnel.GetList(tmpl, ts)
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_panorama_ipsec_tunnel", getGeneric{g.client.(*pango.Panorama).Network.IpsecTunnel, []string{tmpl, ts}})
 
 	idPrefix := tmpl + "::"
 	for _, ipsecTunnel := range l {
@@ -432,19 +380,15 @@ func (g *PanoramaNetworkingGenerator) createLayer3SubInterfaceResources(tmpl, ts
 }
 
 func (g *PanoramaNetworkingGenerator) createLoopbackInterfaceResources(tmpl, ts string, v []vsys.Entry) (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Panorama).Network.LoopbackInterface.GetList(tmpl, ts)
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_panorama_loopback_interface", getGeneric{g.client.(*pango.Panorama).Network.LoopbackInterface, []string{tmpl, ts}})
 
 	for _, vsys := range v {
 		for _, loopbackInterface := range l {
-			if !contains(vsys.NetworkImports.Interfaces, loopbackInterface) {
+			if vsys.NetworkImports == nil || !contains(vsys.NetworkImports.Interfaces, loopbackInterface) {
 				continue
 			}
 
-			rv, err := g.client.(*pango.Panorama).IsImported(util.InterfaceImport, tmpl, ts, vsys.Name, loopbackInterface)
-			if err != nil || !rv {
+			if !g.imported(util.InterfaceImport, tmpl, ts, vsys.Name, loopbackInterface) {
 				continue
 			}
 
@@ -463,10 +407,7 @@ func (g *PanoramaNetworkingGenerator) createLoopbackInterfaceResources(tmpl, ts 
 }
 
 func (g *PanoramaNetworkingGenerator) createManagementProfileResources(tmpl, ts string) (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Panorama).Network.ManagementProfile.GetList(tmpl, ts)
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_panorama_management_profile", getGeneric{g.client.(*pango.Panorama).Network.ManagementProfile, []string{tmpl, ts}})
 
 	idPrefix := tmpl + ":" + ts + ":"
 	for _, managementProfile := range l {
@@ -509,19 +450,15 @@ func (g *PanoramaNetworkingGenerator) createStaticRouteIpv4Resources(tmpl, ts, v
 }
 
 func (g *PanoramaNetworkingGenerator) createTunnelInterfaceResources(tmpl, ts string, v []vsys.Entry) (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Panorama).Network.TunnelInterface.GetList(tmpl, ts)
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_panorama_tunnel_interface", getGeneric{g.client.(*pango.Panorama).Network.TunnelInterface, []string{tmpl, ts}})
 
 	for _, vsys := range v {
 		for _, tunnelInterface := range l {
-			if !contains(vsys.NetworkImports.Interfaces, tunnelInterface) {
+			if vsys.NetworkImports == nil || !contains(vsys.NetworkImports.Interfaces, tunnelInterface) {
 				continue
 			}
 
-			rv, err := g.client.(*pango.Panorama).IsImported(util.InterfaceImport, tmpl, ts, vsys.Name, tunnelInterface)
-			if err != nil || !rv {
+			if !g.imported(util.InterfaceImport, tmpl, ts, vsys.Name, tunnelInterface) {
 				continue
 			}
 
@@ -540,10 +477,7 @@ func (g *PanoramaNetworkingGenerator) createTunnelInterfaceResources(tmpl, ts st
 }
 
 func (g *PanoramaNetworkingGenerator) createVirtualRouterResources(tmpl, ts string, v []vsys.Entry) (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Panorama).Network.VirtualRouter.GetList(tmpl, ts)
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_panorama_virtual_router", getGeneric{g.client.(*pango.Panorama).Network.VirtualRouter, []string{tmpl, ts}})
 
 	for _, vsys := range v {
 		for _, virtualRouter := range l {
@@ -585,19 +519,15 @@ func (g *PanoramaNetworkingGenerator) createVirtualRouterResources(tmpl, ts stri
 
 // FIX: get VLANs in Vsys = None
 func (g *PanoramaNetworkingGenerator) createVlanResources(tmpl, ts string, v []vsys.Entry) (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Panorama).Network.Vlan.GetList(tmpl, ts)
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_panorama_vlan", getGeneric{g.client.(*pango.Panorama).Network.Vlan, []string{tmpl, ts}})
 
 	for _, vsys := range v {
 		for _, vlan := range l {
-			if !contains(vsys.NetworkImports.Vlans, vlan) {
+			if vsys.NetworkImports == nil || !contains(vsys.NetworkImports.Vlans, vlan) {
 				continue
 			}
 
-			rv, err := g.client.(*pango.Panorama).IsImported(util.VlanImport, tmpl, ts, vsys.Name, vlan)
-			if err != nil || !rv {
+			if !g.imported(util.VlanImport, tmpl, ts, vsys.Name, vlan) {
 				continue
 			}
 
@@ -616,19 +546,15 @@ func (g *PanoramaNetworkingGenerator) createVlanResources(tmpl, ts string, v []v
 }
 
 func (g *PanoramaNetworkingGenerator) createVlanInterfaceResources(tmpl, ts string, v []vsys.Entry) (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Panorama).Network.VlanInterface.GetList(tmpl, ts)
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_panorama_vlan_interface", getGeneric{g.client.(*pango.Panorama).Network.VlanInterface, []string{tmpl, ts}})
 
 	for _, vsys := range v {
 		for _, vlanInterface := range l {
-			if !contains(vsys.NetworkImports.Interfaces, vlanInterface) {
+			if vsys.NetworkImports == nil || !contains(vsys.NetworkImports.Interfaces, vlanInterface) {
 				continue
 			}
 
-			rv, err := g.client.(*pango.Panorama).IsImported(util.InterfaceImport, tmpl, ts, vsys.Name, vlanInterface)
-			if err != nil || !rv {
+			if !g.imported(util.InterfaceImport, tmpl, ts, vsys.Name, vlanInterface) {
 				continue
 			}
 
@@ -648,10 +574,7 @@ func (g *PanoramaNetworkingGenerator) createVlanInterfaceResources(tmpl, ts stri
 
 func (g *PanoramaNetworkingGenerator) createZoneResources(tmpl, ts string, v []vsys.Entry) (resources []terraformutils.Resource) {
 	for _, vsys := range v {
-		l, err := g.client.(*pango.Panorama).Network.Zone.GetList(tmpl, ts, vsys.Name)
-		if err != nil {
-			return []terraformutils.Resource{}
-		}
+		l := g.list("panos_panorama_zone", getGeneric{g.client.(*pango.Panorama).Network.Zone, []string{tmpl, ts, vsys.Name}})
 
 		for _, zone := range l {
 			id := tmpl + ":" + ts + ":" + vsys.Name + ":" + zone
@@ -673,11 +596,7 @@ func (g *PanoramaNetworkingGenerator) InitResources() error {
 		return err
 	}
 
-	ts, err := g.client.(*pango.Panorama).Panorama.TemplateStack.GetList()
-	if err != nil {
-		return err
-	}
-
+	ts := g.list("template stack", getGeneric{g.client.(*pango.Panorama).Panorama.TemplateStack, nil})
 	for _, v := range ts {
 		g.Resources = append(g.Resources, g.createBFDProfileResources("", v)...)
 		g.Resources = append(g.Resources, g.createIKECryptoProfileResources("", v)...)
@@ -687,15 +606,15 @@ func (g *PanoramaNetworkingGenerator) InitResources() error {
 		g.Resources = append(g.Resources, g.createMonitorProfileResources("", v)...)
 	}
 
-	tmpl, err := g.client.(*pango.Panorama).Panorama.Template.GetList()
-	if err != nil {
-		return err
-	}
-
+	tmpl := g.list("template", getGeneric{g.client.(*pango.Panorama).Panorama.Template, nil})
 	for _, v := range tmpl {
+		if g.err != nil {
+			break
+		}
 		vsysAll, err := g.client.(*pango.Panorama).Vsys.GetAll(v, "")
 		if err != nil {
-			return err
+			g.fail("vsys", err)
+			break
 		}
 
 		g.Resources = append(g.Resources, g.createAggregateInterfaceResources(v, "", vsysAll)...)
@@ -716,7 +635,7 @@ func (g *PanoramaNetworkingGenerator) InitResources() error {
 		g.Resources = append(g.Resources, g.createZoneResources(v, "", vsysAll)...)
 	}
 
-	return nil
+	return g.err
 }
 
 func (g *PanoramaNetworkingGenerator) PostConvertHook() error {

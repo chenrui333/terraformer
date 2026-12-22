@@ -16,10 +16,7 @@ type PanoramaPolicyGenerator struct {
 }
 
 func (g *PanoramaPolicyGenerator) createResourcesFromList(o getGeneric, terraformResourceName string) (resources []terraformutils.Resource) {
-	l, err := o.i.(getListWithTwoArgs).GetList(o.params[0], o.params[1])
-	if err != nil || len(l) == 0 {
-		return []terraformutils.Resource{}
-	}
+	l := g.list(terraformResourceName, o)
 
 	var positionReference string
 	id := o.params[0] + ":" + o.params[1] + ":" + strconv.Itoa(util.MoveTop) + "::"
@@ -44,49 +41,39 @@ func (g *PanoramaPolicyGenerator) createResourcesFromList(o getGeneric, terrafor
 	return resources
 }
 
+// Only the shared location has a rulebase besides the pre and post rules. The
+// SDK rejects it for any other device group.
+func panoramaRulebases(dg string) []string {
+	if dg == "shared" {
+		return []string{util.PreRulebase, util.Rulebase, util.PostRulebase}
+	}
+	return []string{util.PreRulebase, util.PostRulebase}
+}
+
 func (g *PanoramaPolicyGenerator) createNATRuleGroupResources(dg string) (resources []terraformutils.Resource) {
-	resources = append(resources, g.createResourcesFromList(
-		getGeneric{g.client.(*pango.Panorama).Policies.Nat, []string{dg, util.PreRulebase}},
-		"panos_panorama_nat_rule_group")...,
-	)
-
-	resources = append(resources, g.createResourcesFromList(
-		getGeneric{g.client.(*pango.Panorama).Policies.Nat, []string{dg, util.Rulebase}},
-		"panos_panorama_nat_rule_group")...,
-	)
-
-	resources = append(resources, g.createResourcesFromList(
-		getGeneric{g.client.(*pango.Panorama).Policies.Nat, []string{dg, util.PostRulebase}},
-		"panos_panorama_nat_rule_group")...,
-	)
+	for _, rulebase := range panoramaRulebases(dg) {
+		resources = append(resources, g.createResourcesFromList(
+			getGeneric{g.client.(*pango.Panorama).Policies.Nat, []string{dg, rulebase}},
+			"panos_panorama_nat_rule_group")...,
+		)
+	}
 
 	return resources
 }
 
 func (g *PanoramaPolicyGenerator) createPBFRuleGroupResources(dg string) (resources []terraformutils.Resource) {
-	resources = append(resources, g.createResourcesFromList(
-		getGeneric{g.client.(*pango.Panorama).Policies.PolicyBasedForwarding, []string{dg, util.PreRulebase}},
-		"panos_panorama_pbf_rule_group")...,
-	)
-
-	resources = append(resources, g.createResourcesFromList(
-		getGeneric{g.client.(*pango.Panorama).Policies.PolicyBasedForwarding, []string{dg, util.Rulebase}},
-		"panos_panorama_pbf_rule_group")...,
-	)
-
-	resources = append(resources, g.createResourcesFromList(
-		getGeneric{g.client.(*pango.Panorama).Policies.PolicyBasedForwarding, []string{dg, util.PostRulebase}},
-		"panos_panorama_pbf_rule_group")...,
-	)
+	for _, rulebase := range panoramaRulebases(dg) {
+		resources = append(resources, g.createResourcesFromList(
+			getGeneric{g.client.(*pango.Panorama).Policies.PolicyBasedForwarding, []string{dg, rulebase}},
+			"panos_panorama_pbf_rule_group")...,
+		)
+	}
 
 	return resources
 }
 
 func (g *PanoramaPolicyGenerator) createSecurityRuleGroupRulebaseResources(dg, rulebase string) (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Panorama).Policies.Security.GetList(dg, rulebase)
-	if err != nil || len(l) == 0 {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_panorama_security_rule_group", getGeneric{g.client.(*pango.Panorama).Policies.Security, []string{dg, rulebase}})
 
 	var positionReference string
 	id := dg + ":" + rulebase + ":" + strconv.Itoa(util.MoveTop) + "::"
@@ -120,9 +107,9 @@ func (g *PanoramaPolicyGenerator) createSecurityRuleGroupRulebaseResources(dg, r
 }
 
 func (g *PanoramaPolicyGenerator) createSecurityRuleGroupResources(dg string) (resources []terraformutils.Resource) {
-	resources = append(resources, g.createSecurityRuleGroupRulebaseResources(dg, util.PreRulebase)...)
-	resources = append(resources, g.createSecurityRuleGroupRulebaseResources(dg, util.Rulebase)...)
-	resources = append(resources, g.createSecurityRuleGroupRulebaseResources(dg, util.PostRulebase)...)
+	for _, rulebase := range panoramaRulebases(dg) {
+		resources = append(resources, g.createSecurityRuleGroupRulebaseResources(dg, rulebase)...)
+	}
 
 	return resources
 }
@@ -132,18 +119,14 @@ func (g *PanoramaPolicyGenerator) InitResources() error {
 		return err
 	}
 
-	dg, err := g.client.(*pango.Panorama).Panorama.DeviceGroup.GetList()
-	if err != nil {
-		return err
-	}
-
+	dg := g.list("device group", getGeneric{g.client.(*pango.Panorama).Panorama.DeviceGroup, nil})
 	for _, v := range dg {
 		g.Resources = append(g.Resources, g.createNATRuleGroupResources(v)...)
 		g.Resources = append(g.Resources, g.createPBFRuleGroupResources(v)...)
 		g.Resources = append(g.Resources, g.createSecurityRuleGroupResources(v)...)
 	}
 
-	return nil
+	return g.err
 }
 
 func (g *PanoramaPolicyGenerator) PostConvertHook() error {

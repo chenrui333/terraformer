@@ -12,10 +12,7 @@ type FirewallDeviceConfigGenerator struct {
 }
 
 func (g *FirewallDeviceConfigGenerator) createResourcesFromList(o getGeneric, idPrefix, terraformResourceName string) (resources []terraformutils.Resource) {
-	l, err := o.i.(getListWithOneArg).GetList(o.params[0])
-	if err != nil || len(l) == 0 {
-		return []terraformutils.Resource{}
-	}
+	l := g.list(terraformResourceName, o)
 
 	for _, r := range l {
 		id := idPrefix + r
@@ -86,7 +83,8 @@ func (g *FirewallDeviceConfigGenerator) InitResources() error {
 
 	generalConfig, err := g.client.(*pango.Firewall).Device.GeneralSettings.Get()
 	if err != nil {
-		return err
+		g.fail("panos_general_settings", err)
+		return g.err
 	}
 
 	g.Resources = append(g.Resources, g.createGeneralSettingsResource(generalConfig.Hostname))
@@ -96,5 +94,5 @@ func (g *FirewallDeviceConfigGenerator) InitResources() error {
 	g.Resources = append(g.Resources, g.createSNMPTrapServerProfileResources()...)
 	g.Resources = append(g.Resources, g.createSyslogServerProfileResources()...)
 
-	return nil
+	return g.err
 }

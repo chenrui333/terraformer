@@ -4,7 +4,6 @@ package panos
 
 import (
 	"encoding/base64"
-	"fmt"
 	"strconv"
 
 	"github.com/PaloAltoNetworks/pango"
@@ -20,29 +19,11 @@ type FirewallNetworkingGenerator struct {
 }
 
 func (g *FirewallNetworkingGenerator) createResourcesFromList(o getGeneric, idPrefix string, useIDForResourceName bool, terraformResourceName string, checkIfIsVsys bool, checkType string) (resources []terraformutils.Resource) {
-	var l []string
-	var err error
-
-	switch f := o.i.(type) {
-	case getListWithoutArg:
-		l, err = f.GetList()
-	case getListWithOneArg:
-		l, err = f.GetList(o.params[0])
-	case getListWithTwoArgs:
-		l, err = f.GetList(o.params[0], o.params[1])
-	case getListWithThreeArgs:
-		l, err = f.GetList(o.params[0], o.params[1], o.params[2])
-	default:
-		err = fmt.Errorf("not supported")
-	}
-	if err != nil || len(l) == 0 {
-		return []terraformutils.Resource{}
-	}
+	l := g.list(terraformResourceName, o)
 
 	for _, r := range l {
 		if checkIfIsVsys {
-			rv, err := g.client.(*pango.Firewall).IsImported(checkType, "", "", g.vsys, r)
-			if err != nil || !rv {
+			if !g.imported(checkType, "", "", g.vsys, r) {
 				continue
 			}
 		}
@@ -67,14 +48,15 @@ func (g *FirewallNetworkingGenerator) createResourcesFromList(o getGeneric, idPr
 }
 
 func (g *FirewallNetworkingGenerator) createAggregateInterfaceResources() (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Firewall).Network.AggregateInterface.GetList()
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_aggregate_interface", getGeneric{g.client.(*pango.Firewall).Network.AggregateInterface, nil})
 
 	for _, aggregateInterface := range l {
-		rv, err := g.client.(*pango.Firewall).IsImported(util.InterfaceImport, "", "", g.vsys, aggregateInterface)
-		if err != nil || !rv {
+		if !g.imported(util.InterfaceImport, "", "", g.vsys, aggregateInterface) {
+			continue
+		}
+
+		e, err := g.client.(*pango.Firewall).Network.AggregateInterface.Get(aggregateInterface)
+		if g.unreadable("panos_aggregate_interface", aggregateInterface, err) {
 			continue
 		}
 
@@ -86,11 +68,6 @@ func (g *FirewallNetworkingGenerator) createAggregateInterfaceResources() (resou
 			"panos",
 			[]string{},
 		))
-
-		e, err := g.client.(*pango.Firewall).Network.AggregateInterface.Get(aggregateInterface)
-		if err != nil {
-			continue
-		}
 
 		if e.Mode == eth.ModeLayer2 || e.Mode == eth.ModeVirtualWire {
 			g.Resources = append(g.Resources, g.createLayer2SubInterfaceResources(layer2.AggregateInterface, aggregateInterface, e.Mode)...)
@@ -122,10 +99,7 @@ func (g *FirewallNetworkingGenerator) createBGPResource(virtualRouter string) te
 }
 
 func (g *FirewallNetworkingGenerator) createBGPAggregateResources(virtualRouter string) (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Firewall).Network.BgpAggregate.GetList(virtualRouter)
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_bgp_aggregate", getGeneric{g.client.(*pango.Firewall).Network.BgpAggregate, []string{virtualRouter}})
 
 	for _, bgpAggregate := range l {
 		id := virtualRouter + ":" + bgpAggregate
@@ -159,10 +133,7 @@ func (g *FirewallNetworkingGenerator) createBGPAggregateSuppressFilterResources(
 }
 
 func (g *FirewallNetworkingGenerator) createBGPConditionalAdvertisementResources(virtualRouter string) (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Firewall).Network.BgpConditionalAdv.GetList(virtualRouter)
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_bgp_conditional_adv", getGeneric{g.client.(*pango.Firewall).Network.BgpConditionalAdv, []string{virtualRouter}})
 
 	for _, bgpConditionalAdv := range l {
 		id := virtualRouter + ":" + bgpConditionalAdv
@@ -203,10 +174,7 @@ func (g *FirewallNetworkingGenerator) createBGPDampeningProfileResources(virtual
 }
 
 func (g *FirewallNetworkingGenerator) createBGPRuleGroupResourcesFromList(o getGeneric, terraformResourceName string) (resources []terraformutils.Resource) {
-	l, err := o.i.(getListWithOneArg).GetList(o.params[0])
-	if err != nil || len(l) == 0 {
-		return []terraformutils.Resource{}
-	}
+	l := g.list(terraformResourceName, o)
 
 	var positionReference string
 	id := o.params[0] + ":" + strconv.Itoa(util.MoveTop) + "::"
@@ -246,10 +214,7 @@ func (g *FirewallNetworkingGenerator) createBGPImportRuleGroupResources(virtualR
 }
 
 func (g *FirewallNetworkingGenerator) createBGPPeerGroupResources(virtualRouter string) (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Firewall).Network.BgpPeerGroup.GetList(virtualRouter)
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_bgp_peer_group", getGeneric{g.client.(*pango.Firewall).Network.BgpPeerGroup, []string{virtualRouter}})
 
 	for _, bgpPeerGroup := range l {
 		id := virtualRouter + ":" + bgpPeerGroup
@@ -282,14 +247,15 @@ func (g *FirewallNetworkingGenerator) createBGPRedistResources(virtualRouter str
 }
 
 func (g *FirewallNetworkingGenerator) createEthernetInterfaceResources() (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Firewall).Network.EthernetInterface.GetList()
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_ethernet_interface", getGeneric{g.client.(*pango.Firewall).Network.EthernetInterface, nil})
 
 	for _, ethernetInterface := range l {
-		rv, err := g.client.(*pango.Firewall).IsImported(util.InterfaceImport, "", "", g.vsys, ethernetInterface)
-		if err != nil || !rv {
+		if !g.imported(util.InterfaceImport, "", "", g.vsys, ethernetInterface) {
+			continue
+		}
+
+		e, err := g.client.(*pango.Firewall).Network.EthernetInterface.Get(ethernetInterface)
+		if g.unreadable("panos_ethernet_interface", ethernetInterface, err) {
 			continue
 		}
 
@@ -301,11 +267,6 @@ func (g *FirewallNetworkingGenerator) createEthernetInterfaceResources() (resour
 			"panos",
 			[]string{},
 		))
-
-		e, err := g.client.(*pango.Firewall).Network.EthernetInterface.Get(ethernetInterface)
-		if err != nil {
-			continue
-		}
 
 		if e.Mode == eth.ModeLayer2 || e.Mode == eth.ModeVirtualWire {
 			g.Resources = append(g.Resources, g.createLayer2SubInterfaceResources(layer2.EthernetInterface, ethernetInterface, e.Mode)...)
@@ -327,10 +288,7 @@ func (g *FirewallNetworkingGenerator) createGRETunnelResources() []terraformutil
 }
 
 func (g *FirewallNetworkingGenerator) createIKECryptoProfileResources() (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Firewall).Network.IkeCryptoProfile.GetList()
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_ike_crypto_profile", getGeneric{g.client.(*pango.Firewall).Network.IkeCryptoProfile, nil})
 
 	for _, ikeCryptoProfile := range l {
 		resources = append(resources, terraformutils.NewResource(
@@ -350,10 +308,7 @@ func (g *FirewallNetworkingGenerator) createIKECryptoProfileResources() (resourc
 }
 
 func (g *FirewallNetworkingGenerator) createIKEGatewayResources() (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Firewall).Network.IkeGateway.GetList()
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_ike_gateway", getGeneric{g.client.(*pango.Firewall).Network.IkeGateway, nil})
 
 	for _, ikeGateway := range l {
 		resources = append(resources, terraformutils.NewResource(
@@ -373,10 +328,7 @@ func (g *FirewallNetworkingGenerator) createIKEGatewayResources() (resources []t
 }
 
 func (g *FirewallNetworkingGenerator) createIPSECCryptoProfileResources() (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Firewall).Network.IpsecCryptoProfile.GetList()
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_ipsec_crypto_profile", getGeneric{g.client.(*pango.Firewall).Network.IpsecCryptoProfile, nil})
 
 	for _, ipsecCryptoProfile := range l {
 		resources = append(resources, terraformutils.NewResource(
@@ -403,10 +355,7 @@ func (g *FirewallNetworkingGenerator) createIPSECTunnelProxyIDIPv4Resources(ipse
 }
 
 func (g *FirewallNetworkingGenerator) createIPSECTunnelResources() (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Firewall).Network.IpsecTunnel.GetList()
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_ipsec_tunnel", getGeneric{g.client.(*pango.Firewall).Network.IpsecTunnel, nil})
 
 	for _, ipsecTunnel := range l {
 		resources = append(resources, terraformutils.NewSimpleResource(
@@ -445,10 +394,7 @@ func (g *FirewallNetworkingGenerator) createLoopbackInterfaceResources() []terra
 }
 
 func (g *FirewallNetworkingGenerator) createManagementProfileResources() (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Firewall).Network.ManagementProfile.GetList()
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_management_profile", getGeneric{g.client.(*pango.Firewall).Network.ManagementProfile, nil})
 
 	for _, managementProfile := range l {
 		resources = append(resources, terraformutils.NewResource(
@@ -496,10 +442,7 @@ func (g *FirewallNetworkingGenerator) createTunnelInterfaceResources() []terrafo
 }
 
 func (g *FirewallNetworkingGenerator) createVirtualRouterResources() (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Firewall).Network.VirtualRouter.GetList()
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_virtual_router", getGeneric{g.client.(*pango.Firewall).Network.VirtualRouter, nil})
 
 	for _, virtualRouter := range l {
 		// TODO: doesn't work!!?
@@ -577,7 +520,7 @@ func (g *FirewallNetworkingGenerator) InitResources() error {
 	g.Resources = append(g.Resources, g.createVlanInterfaceResources()...)
 	g.Resources = append(g.Resources, g.createZoneResources()...)
 
-	return nil
+	return g.err
 }
 
 func (g *FirewallNetworkingGenerator) PostConvertHook() error {

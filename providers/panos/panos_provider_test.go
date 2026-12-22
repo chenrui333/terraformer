@@ -163,9 +163,9 @@ func TestPanosV1AddressDiscovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			vsys, discovered, err := GetVsysList()
+			vsys, discovered, err := SelectVsys(nil)
 			if err != nil || !slices.Equal(vsys, []string{tc.vsys}) {
-				t.Fatalf("GetVsysList = %v, %v; want %s", vsys, err, tc.vsys)
+				t.Fatalf("SelectVsys = %v, %v; want %s", vsys, err, tc.vsys)
 			}
 			for mode, c := range map[string]interface{}{"explicit": client, "automatic": discovered} {
 				services := FilterCallableResources(c, []string{"firewall_objects", "panorama_objects"})

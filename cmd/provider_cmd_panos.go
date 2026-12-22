@@ -89,13 +89,7 @@ func newCmdPanosImporter(options ImportOptions) *cobra.Command {
 			if err := selection.checkSelectors(); err != nil {
 				return err
 			}
-			var client interface{}
-			var err error
-			if len(vsys) == 0 {
-				vsys, client, err = panos_terraforming.GetVsysList()
-			} else {
-				client, err = panos_terraforming.Initialize()
-			}
+			vsys, client, err := panos_terraforming.SelectVsys(vsys)
 			if err != nil {
 				return err
 			}
