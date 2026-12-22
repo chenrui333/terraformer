@@ -144,7 +144,11 @@ The top-level names are `-r` selectors. The indented entries are Terraform types
     * `azurerm_lb`
     * `azurerm_lb_backend_address_pool`
     * `azurerm_lb_nat_rule`
+    * `azurerm_lb_outbound_rule`
     * `azurerm_lb_probe`
+    * `azurerm_lb_rule`
+*   `log_analytics`
+    * `azurerm_log_analytics_workspace`
 *   `managed_identity`
     * `azurerm_federated_identity_credential`
     * `azurerm_user_assigned_identity`
@@ -185,6 +189,8 @@ The top-level names are `-r` selectors. The indented entries are Terraform types
     * `azurerm_redis_cache`
 *   `resource_group`
     * `azurerm_resource_group`
+*   `role_assignment`
+    * `azurerm_role_assignment`
 *   `route_table`
     * `azurerm_route`
     * `azurerm_route_filter`
@@ -231,6 +237,27 @@ Keep old plans and regenerate in a new output directory using current types. The
 - `app_service` discovers Web Apps using the operating system of their App Service plan. Grant read access to that plan, including when it is in another resource group. Function Apps, workflow apps and unrecognized site kinds are not imported. Restore application settings, legacy auth settings, backups, connections, logging, storage mounts and private registry credentials from a trusted source **before applying**: Terraformer omits these potentially secret-bearing settings and publishing credentials.
 - `network_watcher` distinguishes VM and scale set packet captures by target. It omits continuous captures, unsupported or ambiguous targets, incomplete capture limits and unsuccessful provisioning states. Captures require a `.cap` file path or storage account ID that AzureRM can read.
 - `data_factory` already distinguishes managed Azure and Azure-SSIS runtimes. There is no separate managed runtime type to select.
+
+### Access keys and passwords
+
+AzureRM reads account keys, connection strings and the container registry admin password together with a resource. Terraformer removes these computed values from its state. Terraform fetches them again on its next refresh, so protect your own state as usual. This covers Container Registry, Cosmos DB, Event Hubs, Log Analytics, Purview, Redis, Storage and self-hosted integration runtimes.
+
+Container registry webhooks with custom headers, or with credentials or a query string in their callback URL, are skipped because AzureRM would store those values in plain text.
+
+### Resources that Azure manages
+
+Without `-R`, `load_balancer`, `network_interface`, `private_dns` and `role_assignment` skip resource groups that another resource manages, such as the `MC_` group of an AKS cluster. Use `-R`, or an exact ID filter for anything but a role assignment, to import from such a group. These objects are skipped as well:
+
+- network interfaces that belong to a private endpoint or private link service
+- load balancer NAT rules that a scale set's NAT pool creates
+- DNS records that a virtual network link registers automatically, and the name server records at the top of a public zone
+- the `$Default` consumer group of each event hub
+- `DefaultWorkspace-<subscription>-<region>` Log Analytics workspaces, unless you select the exact ID
+- role assignments inherited from a management group or, with `-R`, from the subscription; selecting one of these by ID is an error
+
+### Resource names
+
+Two objects of one type can share a name, such as `www` in two DNS zones or one probe name on two load balancers. Terraformer then adds a hash of the resource ID to both labels. Earlier releases stopped with a conflicting address. Labels that are unique within the import are unchanged, so keep the same `-R` and filters when you regenerate output that you already use.
 
 ### AKS and managed identities
 
