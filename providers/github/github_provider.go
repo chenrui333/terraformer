@@ -160,6 +160,15 @@ func (p *GithubProvider) ValidateImportPlan(services map[string][]terraformutils
 			return err
 		}
 	}
+	for _, rows := range services {
+		for i := range rows {
+			if info := rows[i].InstanceInfo; info != nil && (info.Type == "github_repository_webhook" || info.Type == "github_organization_webhook") {
+				if err := checkWebhook(&rows[i]); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	// An edited plan can rename both the aggregate and its selection. Its
 	// rows still belong only to the aggregate or the matching split service.
 	for service, rows := range services {

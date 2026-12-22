@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -17,7 +16,7 @@ import (
 // rule. Only GraphQL exposes the actual github_branch_protection inventory.
 const protectionQuery = `query TerraformerRules($owner:String!, $name:String!, $cursor:String) {
   repository(owner:$owner, name:$name) {
-    id nameWithOwner
+    id nameWithOwner viewerCanAdminister
     branchProtectionRules(first:100, after:$cursor) {
       nodes { id pattern }
       pageInfo { hasNextPage endCursor }
@@ -30,6 +29,7 @@ type protectionPage struct {
 	Data   struct {
 		Repository struct {
 			ID, NameWithOwner     string
+			ViewerCanAdminister   bool
 			BranchProtectionRules struct {
 				Nodes    []struct{ ID, Pattern string }
 				PageInfo struct {
@@ -42,19 +42,12 @@ type protectionPage struct {
 }
 
 func (g *RepositoriesGenerator) createRepositoryBranchProtectionResources(ctx context.Context, client *githubAPI.Client, repo *githubAPI.Repository) ([]terraformutils.Resource, error) {
-	// Use the normalized REST origin and deployment prefix for both GitHub
-	// App and token auth. GHES /api/v3/ maps to /api/graphql.
-	endpoint := strings.TrimSuffix(client.BaseURL(), "v3/") + "graphql"
 	variables := map[string]any{"owner": g.Args["owner"], "name": repo.GetName(), "cursor": nil}
 	seen := make(map[string]bool)
 	var resources []terraformutils.Resource
 	for {
-		req, err := client.NewRequest(ctx, http.MethodPost, endpoint, map[string]any{"query": protectionQuery, "variables": variables})
-		if err != nil {
-			return nil, err
-		}
 		var page protectionPage
-		if _, err := client.Do(req, &page); err != nil {
+		if err := queryGraphQL(ctx, client, protectionQuery, variables, &page); err != nil {
 			return nil, fmt.Errorf("list github branch protections for %s: %w", repo.GetName(), err)
 		}
 		got := page.Data.Repository
@@ -82,6 +75,11 @@ func (g *RepositoriesGenerator) createRepositoryBranchProtectionResources(ctx co
 				"github_branch_protection", "github", map[string]string{"repository_id": got.ID, "pattern": rule.Pattern}, nil, nil))
 		}
 		if !*rules.PageInfo.HasNextPage {
+			// For a user without access to the rules, GitHub omits them
+			// without an error. Apps get a FORBIDDEN error instead.
+			if len(resources) == 0 && !got.ViewerCanAdminister && !g.usesInstallationToken() {
+				return nil, fmt.Errorf("github: cannot tell whether %s has branch protection rules; use a token with admin access to it or filter by other resource types", repo.GetFullName())
+			}
 			return resources, nil
 		}
 		cursor := rules.PageInfo.EndCursor
