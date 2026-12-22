@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -38,23 +39,10 @@ func (g *WorkersGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	zones, err := cloudflareZones(ctx, api)
-	if err != nil {
+	accountID := g.accountID()
+	if err := g.appendWorkerRouteResources(ctx, api, accountID); err != nil {
 		return err
 	}
-	for _, zone := range zones {
-		routes, err := listWorkerRoutes(ctx, api, zone.ID)
-		if err != nil {
-			return err
-		}
-		for _, route := range routes {
-			if route.ID == "" {
-				continue
-			}
-			g.Resources = append(g.Resources, workerRouteResource(zone, route))
-		}
-	}
-	accountID := g.accountID()
 	if accountID == "" {
 		return nil
 	}
@@ -70,6 +58,31 @@ func (g *WorkersGenerator) InitResources() error {
 	}
 	if err := g.appendWorkersForPlatformsDispatchNamespaceResources(ctx, api, accountID); err != nil {
 		return err
+	}
+	return nil
+}
+
+// A token can read zones in several accounts. Keep routes in the same account
+// as the Workers they invoke; without an account ID, import every route.
+func (g *WorkersGenerator) appendWorkerRouteResources(ctx context.Context, api *cf.API, accountID string) error {
+	zones, err := cloudflareZones(ctx, api)
+	if err != nil {
+		return err
+	}
+	for _, zone := range zones {
+		if accountID != "" && !strings.EqualFold(zone.Account.ID, accountID) {
+			continue
+		}
+		routes, err := listWorkerRoutes(ctx, api, zone.ID)
+		if err != nil {
+			return err
+		}
+		for _, route := range routes {
+			if route.ID == "" {
+				continue
+			}
+			g.Resources = append(g.Resources, workerRouteResource(zone, route))
+		}
 	}
 	return nil
 }
