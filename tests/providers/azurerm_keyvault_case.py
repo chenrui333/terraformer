@@ -56,4 +56,6 @@ def case(key):
     fixture['hosts'] += hosts
     fixture['sensitive'].append(token)
     fixture['reads'].append('/certificates/contacts')
+    # AzureRM asks without a token first and takes the tenant from the challenge.
+    fixture['optional_probes'] = {f'GET {host} /certificates/contacts': 'Key Vault authentication challenge' for host in hosts}
     return fixture

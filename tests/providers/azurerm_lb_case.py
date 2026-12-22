@@ -30,7 +30,7 @@ def case(key):
         owned = {
             'backendAddressPools': [child('backendAddressPools', 'web', loadBalancingRules=[{'id': root + '/loadBalancingRules/https'}])],
             'probes': [child('probes', 'ready', protocol='Https', port=8443, requestPath='/ready', intervalInSeconds=5,
-                             numberOfProbes=2, noHealthyBackendsBehavior='AllProbedDown')],
+                             numberOfProbes=2, probeThreshold=1, noHealthyBackendsBehavior='AllProbedDown')],
             'loadBalancingRules': [child('loadBalancingRules', 'https', **rule, frontendPort=443, backendPort=8443, backendAddressPool=pool,
                                          probe=probe, enableFloatingIP=False, disableOutboundSnat=True, loadDistribution='SourceIP')],
             'inboundNatRules': [child('inboundNatRules', 'ssh', **rule, frontendPort=2222, backendPort=22, enableFloatingIP=False),
