@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -103,6 +104,16 @@ func TestAWSSkipOptional(t *testing.T) {
 		(&AWSService{}).skipOptional("test resources", awsAnswer(400, "AccessDeniedException", privateDenial)))
 	if strings.Contains(err.Error(), "private") || !strings.Contains(err.Error(), "AWS denied access to test resources") {
 		t.Errorf("reported denial = %q", err)
+	}
+}
+
+func TestSkipOptionalStopsWhenCredentialsCannotRefresh(t *testing.T) {
+	for _, code := range []string{"ExpiredTokenException", "InvalidIdentityToken", "ValidationError", "InvalidGrantException", "ResourceNotFoundException"} {
+		refresh := fmt.Errorf("get identity: get credentials: %w", awsAnswer(400, code, "private response"))
+		err := &smithy.OperationError{ServiceID: "Glue", OperationName: "GetClassifiers", Err: refresh}
+		if got := (&AWSService{}).skipOptional("test resources", err); !errors.Is(got, err) {
+			t.Errorf("%s: skipped a failed refresh: %v", code, got)
+		}
 	}
 }
 

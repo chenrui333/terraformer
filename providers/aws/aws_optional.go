@@ -125,6 +125,18 @@ func awsRejected(err error) bool {
 	}, func(part string) bool { return strings.Contains(code, part) })
 }
 
+// awsCredentialRefreshFailed reports that STS or SSO rejected the refresh a
+// request needed. The SDK nests that answer in the request's own error, where
+// its code and status would otherwise look like an answer from the service.
+func awsCredentialRefreshFailed(err error) bool {
+	outer, ok := errors.AsType[*smithy.OperationError](err)
+	if !ok {
+		return false
+	}
+	_, nested := errors.AsType[*smithy.OperationError](outer.Err)
+	return nested
+}
+
 var awsLookupHost = net.DefaultResolver.LookupHost
 
 // awsNoRegionalEndpoint reports that a service has no endpoint in the region.
@@ -152,6 +164,9 @@ func awsNoRegionalEndpoint(err error) bool {
 // failure says nothing about what exists, so it stops the import. Call it for
 // the first request of a scan only; loadOptional checks that.
 func (s *AWSService) skipOptional(name string, err error, types ...string) error {
+	if awsCredentialRefreshFailed(err) {
+		return awsDiscoveryError(name, err)
+	}
 	if err == nil || awsMissing(err) {
 		return nil
 	}
