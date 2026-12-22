@@ -42,7 +42,7 @@ plugin: nil
       export GOPATH=$PWD
       cd src/github.com/chenrui333/terraformer
       env CGO_ENABLED=0 GOOS=linux \
-      go build --ldflags "-s -w \
+      go build -tags=disable_grpc_modules,grpcnotrace --ldflags "-s -w \
         -X 'github.com/chenrui333/terraformer/version.GitCommit=$(git rev-list -1 HEAD)' \
         -X 'github.com/chenrui333/terraformer/version.Version=$(git describe --tags --abbrev=0)'" \
         -a -installsuffix cgo -o $SNAPCRAFT_PART_INSTALL/bin/terraformer
