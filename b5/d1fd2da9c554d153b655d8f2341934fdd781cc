@@ -1,0 +1,14 @@
+terraformutils/terraformoutput/validation.go
+  h_9df9c32c3f321d 11-12,14,19-20,44,46,48,73,75,97-103,108-148,151-161,163-167,169-179,182-188,192
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b5d1fd2da9c554d153b655d8f2341934fdd781cc",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
