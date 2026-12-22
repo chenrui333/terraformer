@@ -171,6 +171,7 @@ func (GCPProvider) ValidateFilters(raw, services []string) error {
 // Share constructors only. Generators retain per-import args, filters and inventory.
 var serviceFactories = func() map[string]func() terraformutils.ServiceGenerator {
 	services := computeServiceFactories()
+	services["artifactRegistry"] = func() terraformutils.ServiceGenerator { return &ArtifactRegistryGenerator{} }
 	services["bigQuery"] = func() terraformutils.ServiceGenerator { return &BigQueryGenerator{} }
 	services["cloudFunctions"] = func() terraformutils.ServiceGenerator { return &CloudFunctionsGenerator{} }
 	services["cloudRun"] = func() terraformutils.ServiceGenerator { return &CloudRunGenerator{} }
@@ -191,6 +192,10 @@ var serviceFactories = func() map[string]func() terraformutils.ServiceGenerator 
 	services["regionSslCertificates"] = func() terraformutils.ServiceGenerator { return &RegionSslCertificatesGenerator{} }
 	services["schedulerJobs"] = func() terraformutils.ServiceGenerator { return &SchedulerJobsGenerator{} }
 	services["cloudbuild"] = func() terraformutils.ServiceGenerator { return &CloudBuildGenerator{} }
+	services["routers"] = func() terraformutils.ServiceGenerator { return &RoutersGenerator{} }
+	services["routes"] = func() terraformutils.ServiceGenerator { return &RoutesGenerator{} }
+	services["secretManager"] = func() terraformutils.ServiceGenerator { return &SecretManagerGenerator{} }
+	services["sslCertificates"] = func() terraformutils.ServiceGenerator { return &SslCertificatesGenerator{} }
 	return services
 }()
 
@@ -216,6 +221,7 @@ func (GCPProvider) GetResourceConnections() map[string]map[string][]string {
 		},
 		"regionInstanceGroupManagers": {"instanceTemplates": []string{"version.instance_template", "self_link"}},
 		"instanceGroupManagers":       {"instanceTemplates": []string{"version.instance_template", "self_link"}},
+		"routers":                     {"networks": []string{"network", "self_link"}},
 		"routes":                      {"networks": []string{"network", "self_link"}},
 		"subnetworks":                 {"networks": []string{"network", "self_link"}},
 		"forwardingRules": {

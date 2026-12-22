@@ -1,6 +1,8 @@
 package gcp
 
 import (
+	"strings"
+
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -65,6 +67,15 @@ func (s *GCPFacade) InitResources() error {
 func (s *GCPFacade) PostConvertHook() error {
 	if s.service.GetProviderName() != "google" {
 		s.service.SetResources(s.applyCustomProviderType(s.service.GetResources(), s.service.GetProviderName()))
+	}
+	// Descriptions and filters can contain ${...}, which HCL would evaluate.
+	// Escape them before a service adds its own references. IAM grants check
+	// and escape their own fields.
+	resources := s.service.GetResources()
+	for i := range resources {
+		if !strings.HasSuffix(resources[i].InstanceInfo.Type, "_iam_member") {
+			terraformutils.EscapeResourceLiterals(resources[i : i+1])
+		}
 	}
 	return s.service.PostConvertHook()
 }
