@@ -1,0 +1,58 @@
+docs/aws.md
+  h_9df9c32c3f321d 233-235,673,767,820,872-873
+providers/aws/cloudwatch.go
+  h_9df9c32c3f321d 7-8,10-11,17,49-52,55,57-60,63-64,66-67,70-75,78,164,170-173,210,212-218,220,222,227-235,237,239-240,242-245,248-250,253-257,259,262,264-266,269,271-361,366,374-376,379,399,407-409,415-418
+providers/aws/cloudwatch_test.go
+  h_9df9c32c3f321d 6-9,12,95-182
+providers/aws/messaging_helpers.go
+  h_9df9c32c3f321d 6-8,11-18,21-64
+providers/aws/messaging_helpers_test.go
+  h_9df9c32c3f321d 68-86
+providers/aws/pipes.go
+  h_9df9c32c3f321d 7-9,32,39-41,55,60-88
+providers/aws/pipes_test.go
+  h_9df9c32c3f321d 5-9,39-52
+providers/aws/s3.go
+  h_9df9c32c3f321d 29,69-71,117,140,147,154,161,168,175,182,189,196,203,210,217,224,242,262,289,316,343,370-374,572-574,601-604,625,637,643,647-650,678-699
+providers/aws/s3_test.go
+  h_9df9c32c3f321d 125,549-572,574,576-586,588,590-647
+providers/aws/scheduler.go
+  h_9df9c32c3f321d 11,61-62,65,68-71,76-79,82-85,91,94-95,102-104,106-108,121,124-137,145,148
+providers/aws/scheduler_test.go
+  h_9df9c32c3f321d 6-7,123-146
+providers/aws/sns.go
+  h_9df9c32c3f321d 7,11-12,46-47,53-55,58-66,69-74,76-86,88-100,104-142,145-148,150-153,158,160,162,166,172-173,175,178,180,188,261-262,266,273-314,321,329-330,348
+providers/aws/sns_test.go
+  h_9df9c32c3f321d 6,101-102,109,166-246
+providers/aws/sqs.go
+  h_9df9c32c3f321d 99,106-108,270,323
+providers/aws/sqs_test.go
+  h_9df9c32c3f321d 406-418
+tests/providers/aws_api.py
+  h_9df9c32c3f321d 54
+tests/providers/aws_eventbridge_case.py
+  h_9df9c32c3f321d 1-155
+tests/providers/aws_json.py
+  h_9df9c32c3f321d 31-34
+tests/providers/aws_s3_controls_case.py
+  h_9df9c32c3f321d 1-189
+tests/providers/aws_scheduler_case.py
+  h_9df9c32c3f321d 1-93
+tests/providers/aws_sns_case.py
+  h_9df9c32c3f321d 1-138
+tests/providers/aws_sqs_case.py
+  h_9df9c32c3f321d 1-77
+tests/providers/functional.py
+  h_9df9c32c3f321d 51-53,55-56,58-59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d817364e888368c5f9775de457c820d544a1f455",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
