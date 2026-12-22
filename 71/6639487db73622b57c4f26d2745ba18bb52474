@@ -1,0 +1,24 @@
+docs/panos.md
+  h_9df9c32c3f321d 65,68-73
+providers/panos/firewall_networking.go
+  h_9df9c32c3f321d 495-497
+providers/panos/firewall_policy.go
+  h_9df9c32c3f321d 45-47,52-54,59-61
+providers/panos/helpers.go
+  h_9df9c32c3f321d 6,8,15,64,79-83,88-90
+providers/panos/panos_service.go
+  h_9df9c32c3f321d 110-119
+providers/panos/panos_service_test.go
+  h_9df9c32c3f321d 63-67,71,201-204,213-214,216-218,228-266
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "716639487db73622b57c4f26d2745ba18bb52474",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
