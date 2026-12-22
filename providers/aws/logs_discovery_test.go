@@ -77,6 +77,26 @@ func TestLogsDiscoveryFailsOnChildErrors(t *testing.T) {
 	}
 }
 
+func TestLogsDeliveryPolicyReadsFollowTypeFilter(t *testing.T) {
+	const destinations, policies = "cloudwatch_log_delivery_destination", "cloudwatch_log_delivery_destination_policy"
+	svc := logsTestReader(t, func(operation string, _ map[string]any) (any, string) {
+		if operation == "DescribeDeliveryDestinations" {
+			return map[string]any{"deliveryDestinations": []any{map[string]any{"name": "archive"}}}, ""
+		}
+		return nil, "AccessDeniedException"
+	})
+	for kind, wantErr := range map[string]bool{destinations: false, policies: true} {
+		g := &LogsGenerator{}
+		g.Filter = []terraformutils.ResourceFilter{{ServiceName: kind}}
+		if err := g.loadLogs(svc); (err != nil) != wantErr {
+			t.Errorf("%s: loadLogs() error = %v, want error %t", kind, err, wantErr)
+		}
+		if got := len(awsResourceIDs(g.Resources, "aws_"+destinations)); (got == 1) != (kind == destinations) {
+			t.Errorf("%s: imported %d delivery destinations", kind, got)
+		}
+	}
+}
+
 func TestLogsCleanupKeepsEqualFilterNamesOfDifferentGroups(t *testing.T) {
 	g := &LogsGenerator{}
 	for _, group := range []string{"app", "worker", "app"} {

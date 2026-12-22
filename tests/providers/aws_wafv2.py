@@ -97,9 +97,6 @@ def waf_case(key, scope):
             return {"LoggingConfiguration": logging}
         if regional and action == "ListResourcesForWebACL" and request.get("WebACLArn") == acl["ARN"]:
             kind = request.get("ResourceType")
-            if kind == "APP_RUNNER_SERVICE":
-                return 400, {"__type": "WAFInvalidParameterException", "Field": "RESOURCE_TYPE",
-                             "message": "App Runner is not available in this Region"}
             # Amplify applications accept only global web ACLs.
             return None if not kind or kind.startswith("AMPLIFY") else {"ResourceArns": associations.get(kind, [])}
         if regional and action == "GetWebACLForResource" and request.get("ResourceArn") in protected:
@@ -149,5 +146,15 @@ def waf_case(key, scope):
     # Global web ACLs live in us-east-1 whatever region was requested.
     result["args"] = [arg.replace(f"--regions={region}", f"--regions={REGION}") for arg in result["args"]]
     result["identity"] = identity
-    result["deny_individually"] = result["discovery"]
+
+    def check_hcl(files):
+        text = "\n".join(files.values())
+        # Empty blocks and literal markers do not show up in refreshed state.
+        for fragment in ("allow {", "none {", "uri_path {", '"$${jndi:"', '"%%{2,}"'):
+            if fragment not in text:
+                raise RuntimeError(f"generated configuration lost {fragment}")
+        if "name_prefix" in text or shield in text:
+            raise RuntimeError("generated configuration owns provider or Shield data")
+
+    result["check_hcl"] = check_hcl
     return result

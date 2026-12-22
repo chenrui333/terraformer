@@ -282,13 +282,15 @@ func (g *LogsGenerator) addDestinations(svc *cloudwatchlogsSDKReader) error {
 			if destinationName == "" {
 				continue
 			}
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				destinationName,
-				destinationName,
-				"aws_cloudwatch_log_destination",
-				"aws",
-				logsAllowEmptyValues))
-			if resource, ok := newLogsDestinationPolicyResource(destination); ok {
+			if g.wantsLogs("cloudwatch_log_destination") {
+				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+					destinationName,
+					destinationName,
+					"aws_cloudwatch_log_destination",
+					"aws",
+					logsAllowEmptyValues))
+			}
+			if resource, ok := newLogsDestinationPolicyResource(destination); ok && g.wantsLogs("cloudwatch_log_destination_policy") {
 				g.Resources = append(g.Resources, resource)
 			}
 		}
@@ -349,10 +351,11 @@ func (g *LogsGenerator) addDeliveryDestinations(svc *cloudwatchlogsSDKReader) er
 		}
 		for _, destination := range page.DeliveryDestinations {
 			destinationName := StringValue(destination.Name)
-			if resource, ok := newLogsDeliveryDestinationResource(destination); ok {
+			if resource, ok := newLogsDeliveryDestinationResource(destination); ok && g.wantsLogs("cloudwatch_log_delivery_destination") {
 				g.Resources = append(g.Resources, resource)
 			}
-			if destinationName == "" {
+			// Reading policies needs its own permission.
+			if destinationName == "" || !g.wantsLogs("cloudwatch_log_delivery_destination_policy") {
 				continue
 			}
 			policy, err := svc.GetDeliveryDestinationPolicy(context.TODO(), &cloudwatchlogs.GetDeliveryDestinationPolicyInput{

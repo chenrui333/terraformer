@@ -50,5 +50,11 @@ def case(key):
 
     result = query_case(key, "subnet", "ec2", respond, expected={"aws_subnet": [public, dual]},
                         discovery=["DescribeSubnets"], reads=["DescribeSubnets"])
+    def check_hcl(files):
+        text = "\n".join(files.values())
+        if text.count(f'"{REGION}a"') != 2 or "availability_zone_id" in text:
+            raise RuntimeError("subnet placement is missing or configured twice")
+
     result["identity"] = identity
+    result["check_hcl"] = check_hcl
     return result
