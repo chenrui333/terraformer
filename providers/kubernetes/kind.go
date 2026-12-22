@@ -80,16 +80,20 @@ func (k *Kind) initTypedResources(clientset kubernetes.Interface) error {
 	terraformType := k.terraformType()
 	return listItems(context.Background(), &k.KubernetesService, listPage, func(obj runtime.Object) {
 		item := obj.(metav1.Object)
-		if len(item.GetOwnerReferences()) > 0 {
-			return
-		}
 		name := item.GetName()
 		if k.Namespaced {
 			name = item.GetNamespace() + "/" + name
 		}
+		if k.skipObject(item, terraformType, name, builtinObject(item, terraformType)) {
+			return
+		}
 		r := terraformutils.NewSimpleResource(name, name, terraformType, "kubernetes", []string{})
 		switch terraformType {
-		case "kubernetes_namespace_v1", "kubernetes_deployment_v1", "kubernetes_service_v1", "kubernetes_secret_v1":
+		case "kubernetes_cron_job_v1", "kubernetes_daemon_set_v1", "kubernetes_deployment_v1",
+			"kubernetes_ingress_v1", "kubernetes_job_v1", "kubernetes_namespace_v1",
+			"kubernetes_persistent_volume_claim_v1", "kubernetes_persistent_volume_v1",
+			"kubernetes_resource_quota_v1", "kubernetes_secret_v1", "kubernetes_service_account_v1",
+			"kubernetes_service_v1", "kubernetes_stateful_set_v1":
 			// Read preserves the prior timeouts block. Both the framework
 			// and SDKv2 importers leave it null; flatmap invents timeouts {}.
 			r.InstanceState.Meta = map[string]any{tfcompat.MetaKeyImportBeforeRead: true}
@@ -105,11 +109,16 @@ func (k *Kind) PostConvertHook() error {
 		if r.Item == nil {
 			continue // Conversion failed and was already reported.
 		}
+		if typ != manifestTerraformResourceName {
+			if err := restoreEmptyBlocks(r); err != nil {
+				return err
+			}
+		}
 		// SDKv2 flattens absent optional integers in nested blocks to
 		// zero. These fields only accept positive values in configuration.
 		var wait string
 		switch typ {
-		case "kubernetes_deployment_v1":
+		case "kubernetes_daemon_set_v1", "kubernetes_deployment_v1", "kubernetes_stateful_set_v1":
 			wait = "wait_for_rollout"
 			omitZeroOption(r.Item, "active_deadline_seconds", "spec", "template", "spec")
 		case "kubernetes_service_v1":
@@ -117,8 +126,14 @@ func (k *Kind) PostConvertHook() error {
 			omitZeroOption(r.Item, "health_check_node_port", "spec")
 		case "kubernetes_secret_v1":
 			wait = "wait_for_service_account_token"
+		case "kubernetes_job_v1":
+			wait = "wait_for_completion"
+			omitJobZeroOptions(r.Item, "spec")
+		case "kubernetes_cron_job_v1":
+			omitJobZeroOptions(r.Item, "spec", "job_template", "spec")
+			continue
 		default:
-			return nil
+			continue
 		}
 		if err := defaultWaitOption(r, wait); err != nil {
 			return err
@@ -128,16 +143,115 @@ func (k *Kind) PostConvertHook() error {
 }
 
 func omitZeroOption(item map[string]any, field string, blocks ...string) {
+	if item = nestedBlock(item, blocks...); item[field] == "0" {
+		delete(item, field)
+	}
+}
+
+func nestedBlock(item map[string]any, blocks ...string) map[string]any {
 	for _, key := range blocks {
 		list, _ := item[key].([]any)
 		if len(list) != 1 {
-			return
+			return nil
 		}
 		item, _ = list[0].(map[string]any)
 	}
-	if item[field] == "0" {
-		delete(item, field)
+	return item
+}
+
+// Per-index limits are only valid for Indexed jobs, where zero is meaningful.
+func omitJobZeroOptions(item map[string]any, blocks ...string) {
+	spec := nestedBlock(item, blocks...)
+	omitZeroOption(spec, "active_deadline_seconds")
+	omitZeroOption(spec, "active_deadline_seconds", "template", "spec")
+	if spec["completion_mode"] != "Indexed" {
+		omitZeroOption(spec, "backoff_limit_per_index")
+		omitZeroOption(spec, "max_failed_indexes")
 	}
+}
+
+// An empty selector matches everything, an empty rule allows everything and
+// an empty emptyDir is a volume source. The flatmap conversion drops blocks
+// without values, which would change or invalidate such configurations.
+var meaningfulEmptyBlocks = map[string]bool{
+	"egress": true, "empty_dir": true, "ingress": true, "label_selector": true,
+	"namespace_selector": true, "pod_selector": true, "selector": true,
+}
+
+func restoreEmptyBlocks(r *terraformutils.Resource) error {
+	if len(r.InstanceState.TypedAttributes) == 0 {
+		return nil
+	}
+	var typed map[string]any
+	if err := json.Unmarshal(r.InstanceState.TypedAttributes, &typed); err != nil {
+		return fmt.Errorf("decode Kubernetes state for %s: %w", r.InstanceInfo.Type, err)
+	}
+	// Status is computed, so only the desired state can need a block.
+	spec, ok := typed["spec"]
+	if ok {
+		restoreBlocks(r.Item, map[string]any{"spec": spec})
+	}
+	return nil
+}
+
+func restoreBlocks(item, typed map[string]any) {
+	for key, value := range typed {
+		blocks, _ := value.([]any)
+		current, _ := item[key].([]any)
+		out := make([]any, 0, len(blocks))
+		kept := 0
+		for _, block := range blocks {
+			fields, ok := block.(map[string]any)
+			if !ok {
+				break
+			}
+			child := map[string]any{}
+			if emptyValue(fields) {
+				restoreBlocks(child, fields)
+				if len(child) == 0 && !meaningfulEmptyBlocks[key] {
+					continue
+				}
+			} else {
+				if kept < len(current) {
+					child, ok = current[kept].(map[string]any)
+				}
+				kept++
+				if !ok {
+					break
+				}
+				restoreBlocks(child, fields)
+			}
+			out = append(out, child)
+		}
+		// Leave the converted list alone unless every retained block lined up.
+		if len(out) != 0 && kept == len(current) {
+			item[key] = out
+		}
+	}
+}
+
+func emptyValue(value any) bool {
+	switch value := value.(type) {
+	case nil:
+		return true
+	case string:
+		return value == ""
+	case map[string]any:
+		for _, field := range value {
+			if !emptyValue(field) {
+				return false
+			}
+		}
+		return true
+	case []any:
+		for _, elem := range value {
+			if block, ok := elem.(map[string]any); !ok || !emptyValue(block) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // The Kubernetes provider's wait_for_* switches are local lifecycle options,
@@ -186,12 +300,11 @@ func (k *Kind) initDynamicResources(client dynamic.Interface) error {
 	terraformType := k.terraformType()
 	return listItems(context.Background(), &k.KubernetesService, listClient.List, func(obj runtime.Object) {
 		item := *obj.(*unstructured.Unstructured)
-		if len(item.GetOwnerReferences()) > 0 {
-			return
-		}
-
 		name := k.resourceName(item)
 		importID := k.importID(item)
+		if k.skipObject(&item, terraformType, importID, false) {
+			return
+		}
 		k.Resources = append(k.Resources, terraformutils.NewSimpleResource(
 			importID,
 			name,

@@ -4,11 +4,14 @@ package kubernetes
 
 import (
 	"encoding/json"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -53,6 +56,9 @@ func TestKindPostConvertWaitOptions(t *testing.T) {
 		{"kubernetes_deployment_v1", "wait_for_rollout"},
 		{"kubernetes_service_v1", "wait_for_load_balancer"},
 		{"kubernetes_secret_v1", "wait_for_service_account_token"},
+		{"kubernetes_daemon_set_v1", "wait_for_rollout"},
+		{"kubernetes_stateful_set_v1", "wait_for_rollout"},
+		{"kubernetes_job_v1", "wait_for_completion"},
 	} {
 		t.Run(tc.typ, func(t *testing.T) {
 			kind := &Kind{TerraformType: tc.typ}
@@ -119,6 +125,124 @@ func TestKindPostConvertOptionalIntegers(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestKindPostConvertEmptyBlocks(t *testing.T) {
+	// The flatmap conversion has already dropped every block without values.
+	r := terraformutils.NewSimpleResource("sample/isolate", "isolate", "kubernetes_network_policy_v1", "kubernetes", nil)
+	r.Item = map[string]any{"spec": []any{map[string]any{
+		"policy_types": []any{"Ingress", "Egress"},
+		"ingress": []any{map[string]any{"from": []any{
+			map[string]any{"ip_block": []any{map[string]any{"cidr": "10.0.0.0/8"}}},
+		}}},
+	}}}
+	r.InstanceState.SetTypedAttributes([]byte(`{"id":"sample/isolate","spec":[{
+		"policy_types":["Ingress","Egress"],
+		"pod_selector":[{"match_expressions":[],"match_labels":{}}],
+		"egress":[{"ports":[],"to":[]}],
+		"ingress":[{"ports":[],"from":[
+			{"ip_block":[],"namespace_selector":[{"match_expressions":[],"match_labels":null}],"pod_selector":[]},
+			{"ip_block":[{"cidr":"10.0.0.0/8","except":[]}],"namespace_selector":[],"pod_selector":[]}]}]}]}`))
+	kind := &Kind{TerraformType: "kubernetes_network_policy_v1"}
+	kind.Resources = []terraformutils.Resource{r}
+	if err := kind.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	empty := []any{map[string]any{}}
+	want := map[string]any{"spec": []any{map[string]any{
+		"policy_types": []any{"Ingress", "Egress"},
+		"pod_selector": empty,
+		"egress":       empty,
+		"ingress": []any{map[string]any{"from": []any{
+			map[string]any{"namespace_selector": empty},
+			map[string]any{"ip_block": []any{map[string]any{"cidr": "10.0.0.0/8"}}},
+		}}},
+	}}}
+	if !reflect.DeepEqual(kind.Resources[0].Item, want) {
+		t.Fatalf("lost a selector that matches everything: %v", kind.Resources[0].Item)
+	}
+}
+
+func TestKindSkipsForeignObjects(t *testing.T) {
+	helm := metav1.ObjectMeta{
+		Namespace: "sample", Name: "chart", Labels: map[string]string{"app.kubernetes.io/managed-by": "Helm"},
+		Annotations: map[string]string{"meta.helm.sh/release-name": "demo", "meta.helm.sh/release-namespace": "sample"},
+	}
+	labelOnly := metav1.ObjectMeta{Namespace: "sample", Name: "rendered", Labels: helm.Labels}
+	client := fake.NewClientset(
+		&corev1.ConfigMap{ObjectMeta: helm},
+		&corev1.ConfigMap{ObjectMeta: labelOnly},
+		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "sample", Name: "kube-root-ca.crt"}},
+		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "sample", Name: "sh.helm.release.v1.demo.v1", Labels: map[string]string{"owner": "helm"}}},
+	)
+	for _, tc := range []struct {
+		service string
+		ids     []string
+		want    []string
+	}{
+		{want: []string{"sample/rendered"}},
+		{service: "deployment_v1", ids: []string{"sample/chart"}, want: []string{"sample/rendered"}},
+		{service: "config_map_v1", ids: []string{"sample/chart", "sample/sh.helm.release.v1.demo.v1"}, want: []string{"sample/chart", "sample/rendered"}},
+	} {
+		kind := &Kind{Version: "v1", Name: "ConfigMap", Namespaced: true, TerraformType: "kubernetes_config_map_v1"}
+		if tc.ids != nil {
+			kind.Filter = []terraformutils.ResourceFilter{{ServiceName: tc.service, FieldPath: "id", AcceptableValues: tc.ids}}
+		}
+		if err := kind.initTypedResources(client); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, r := range kind.Resources {
+			got = append(got, r.InstanceState.ID)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("filter %s=%v selected %v, want %v", tc.service, tc.ids, got, tc.want)
+		}
+	}
+}
+
+func TestBuiltinObjects(t *testing.T) {
+	bootstrap := map[string]string{"kubernetes.io/bootstrapping": "rbac-defaults"}
+	for _, tc := range []struct {
+		typ  string
+		meta metav1.ObjectMeta
+		want bool
+	}{
+		{"kubernetes_cluster_role_v1", metav1.ObjectMeta{Name: "view", Labels: bootstrap}, true},
+		{"kubernetes_cluster_role_v1", metav1.ObjectMeta{Name: "view"}, false},
+		{"kubernetes_namespace_v1", metav1.ObjectMeta{Name: "kube-system"}, true},
+		{"kubernetes_namespace_v1", metav1.ObjectMeta{Name: "kube-tools"}, false},
+		{"kubernetes_priority_class_v1", metav1.ObjectMeta{Name: "system-node-critical"}, true},
+		{"kubernetes_service_v1", metav1.ObjectMeta{Namespace: "default", Name: "kubernetes"}, true},
+		{"kubernetes_service_v1", metav1.ObjectMeta{Namespace: "sample", Name: "kubernetes"}, false},
+	} {
+		if got := builtinObject(&tc.meta, tc.typ); got != tc.want {
+			t.Errorf("%s %s/%s: built-in = %t", tc.typ, tc.meta.Namespace, tc.meta.Name, got)
+		}
+	}
+}
+
+func TestJobOptionalIntegers(t *testing.T) {
+	for mode, kept := range map[string]bool{"NonIndexed": false, "Indexed": true} {
+		pod := map[string]any{"active_deadline_seconds": "0"}
+		spec := map[string]any{
+			"active_deadline_seconds": "0", "backoff_limit": "0", "backoff_limit_per_index": "0", "max_failed_indexes": "0",
+			"completion_mode": mode, "template": []any{map[string]any{"spec": []any{pod}}},
+		}
+		r := terraformutils.NewSimpleResource("sample/report", "report", "kubernetes_cron_job_v1", "kubernetes", nil)
+		r.Item = map[string]any{"spec": []any{map[string]any{"job_template": []any{map[string]any{"spec": []any{spec}}}}}}
+		kind := &Kind{TerraformType: "kubernetes_cron_job_v1"}
+		kind.Resources = []terraformutils.Resource{r}
+		if err := kind.PostConvertHook(); err != nil {
+			t.Fatal(err)
+		}
+		_, perIndex := spec["backoff_limit_per_index"]
+		_, failed := spec["max_failed_indexes"]
+		if len(pod) != 0 || spec["active_deadline_seconds"] != nil || spec["backoff_limit"] != "0" || perIndex != kept || failed != kept {
+			t.Errorf("%s job options: %v", mode, spec)
+		}
 	}
 }
 

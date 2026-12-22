@@ -86,7 +86,8 @@ func (m *MetadataPatch) initResourceList(client dynamic.Interface, gv schema.Gro
 	terraformType := m.terraformType()
 	return m.listPatchItems(client, gv, resource, func(obj runtime.Object) {
 		item := *obj.(*unstructured.Unstructured)
-		if len(item.GetOwnerReferences()) > 0 {
+		importID := metadataPatchID(apiVersion, resource.Kind, item.GetNamespace(), item.GetName(), resource.Namespaced)
+		if m.skipObject(&item, terraformType, importID, false) {
 			return
 		}
 		values := metadataPatchValues(item, m.AttributeName)
@@ -94,7 +95,6 @@ func (m *MetadataPatch) initResourceList(client dynamic.Interface, gv schema.Gro
 			return
 		}
 
-		importID := metadataPatchID(apiVersion, resource.Kind, item.GetNamespace(), item.GetName(), resource.Namespaced)
 		resourceName := metadataPatchResourceName(m.AttributeName, apiVersion, resource.Kind, item.GetNamespace(), item.GetName(), resource.Namespaced)
 		m.Resources = append(m.Resources, terraformutils.NewResource(
 			importID,

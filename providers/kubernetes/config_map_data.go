@@ -47,11 +47,11 @@ func (c *ConfigMapData) initResources(clientset kubernetes.Interface) error {
 	list := clientset.CoreV1().ConfigMaps(metav1.NamespaceAll).List
 	return listItems(ctx, &c.KubernetesService, list, func(obj runtime.Object) {
 		configMap := obj.(*corev1.ConfigMap)
-		if len(configMap.Data) == 0 || len(configMap.OwnerReferences) > 0 {
+		name := configMap.Namespace + "/" + configMap.Name
+		if len(configMap.Data) == 0 || c.skipObject(configMap, terraformType, name, builtinObject(configMap, terraformType)) {
 			return
 		}
 
-		name := configMap.Namespace + "/" + configMap.Name
 		c.Resources = append(c.Resources, terraformutils.NewResource(
 			name,
 			name,
