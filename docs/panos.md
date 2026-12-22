@@ -1,7 +1,7 @@
 ### Use with PAN-OS
 
 By default Terraformer requires the **PaloAltoNetworks/panos v1 plugin** (`>= 1.8.3, < 2.0.0`).
-For opt-in v2 addresses, services, groups, tags and firewall zones, see [PAN-OS v2](#pan-os-v2).
+For opt-in v2 objects, security profiles, network configuration and rule subsets, see [PAN-OS v2](#pan-os-v2).
 In a clean working directory, save the following as `versions.tf`, run
 `terraform init`, then run Terraformer from the same directory. Keep this
 directory separate from any existing v2 configuration and state.
@@ -212,25 +212,88 @@ then run `terraform init`. Set `PANOS_HOSTNAME` and `PANOS_API_KEY` or
 certificate; v2 discovery checks certificates by default. Never put credentials
 in the CLI arguments or generated files.
 
+Choose one location per invocation. Each location has its own services:
+
+| Location | Services |
+| --- | --- |
+| `--vsys=NAME` on a firewall | Policy objects, `zones`, `security_policy_rules`, `nat_policy_rules` |
+| `--device-group=NAME` or `shared` on Panorama | Policy objects, Panorama profiles |
+| `--ngfw` on a firewall | Network configuration |
+| `--template=NAME` or `--template-stack=NAME` on Panorama | Network configuration |
+
+Policy objects:
+
 * `addresses`
     * `panos_address`
 * `address_groups`
     * `panos_address_group` (non-empty static groups only)
+* `anti_spyware_profiles`
+    * `panos_anti_spyware_security_profile`
+* `antivirus_profiles`
+    * `panos_antivirus_security_profile`
 * `application_groups`
     * `panos_application_group` (non-empty groups only)
+* `applications`
+    * `panos_application`
+* `custom_url_categories`
+    * `panos_custom_url_category`
+* `dynamic_user_groups`
+    * `panos_dynamic_user_group`
+* `external_dynamic_lists`
+    * `panos_external_dynamic_list` (sources without credentials only)
+* `file_blocking_profiles`
+    * `panos_file_blocking_security_profile`
+* `schedules`
+    * `panos_schedule`
 * `services`
     * `panos_service` (TCP or UDP)
 * `service_groups`
     * `panos_service_group` (non-empty groups only)
 * `tags`
     * `panos_administrative_tag`
-* `zones`
-    * `panos_zone` (firewall `--vsys` only)
-* `security_policy_rules` (explicit selection only)
-    * `panos_security_policy_rules` (one ordered subset in a firewall `--vsys`)
 
-Choose one explicit location per invocation. Use `--vsys` for a firewall
-or `--device-group` on Panorama:
+Panorama profiles. Provider 2.0.15 has no `vsys` location for these types:
+
+* `log_forwarding_profiles`
+    * `panos_log_forwarding_profile`
+* `security_profile_groups`
+    * `panos_security_profile_group`
+* `url_filtering_profiles`
+    * `panos_url_filtering_security_profile` (without HTTP header insertion)
+* `vulnerability_profiles`
+    * `panos_vulnerability_security_profile`
+* `wildfire_profiles`
+    * `panos_wildfire_analysis_security_profile`
+
+Network configuration:
+
+* `aggregate_interfaces`
+    * `panos_aggregate_interface`
+* `ethernet_interfaces`
+    * `panos_ethernet_interface`
+* `loopback_interfaces`
+    * `panos_loopback_interface`
+* `static_routes_ipv4`
+    * `panos_virtual_router_static_route_ipv4`
+* `static_routes_ipv6`
+    * `panos_virtual_router_static_route_ipv6`
+* `tunnel_interfaces`
+    * `panos_tunnel_interface`
+* `virtual_routers`
+    * `panos_virtual_router`
+* `vlan_interfaces`
+    * `panos_vlan_interface`
+* `vlans`
+    * `panos_vlan`
+
+Firewall `--vsys` only:
+
+* `nat_policy_rules` (explicit selection only)
+    * `panos_nat_policy_rules` (one ordered subset)
+* `security_policy_rules` (explicit selection only)
+    * `panos_security_policy_rules` (one ordered subset)
+* `zones`
+    * `panos_zone`
 
 ```sh
 terraformer import panos --panos-v2 --resources=addresses,address_groups --vsys=vsys1
@@ -238,10 +301,12 @@ terraformer import panos --panos-v2 --resources=address_groups --device-group=br
 terraformer import panos --panos-v2 --resources=addresses --device-group=shared
 terraformer import panos --panos-v2 --resources=services,service_groups,tags --vsys=vsys1
 terraformer import panos --panos-v2 --resources=zones --vsys=vsys2 --filter='Type=zone;Name=name;Value=DMZ'
+terraformer import panos --panos-v2 --resources=ethernet_interfaces,virtual_routers,static_routes_ipv4 --ngfw
+terraformer import panos --panos-v2 --resources='*' --template=edge
 ```
 
-The v2 wildcard selects the seven object and zone groups on a firewall and
-excludes zones on Panorama. It never selects security rules. Typed filters select only the named
+The v2 wildcard selects every service of the location except security and NAT
+rules. Typed filters select only the named
 types: use `--filter='Type=address;Name=name;Value=Web-01'`,
 `--filter='Type=address_group;Name=name;Value=Servers'`,
 `--filter='Type=application_group;Name=name;Value=Browser'`,
@@ -306,10 +371,49 @@ Keep the default separate
 reconcile ownership before using the new configuration. For all other
 families, continue using the v1 plugin and groups above.
 
-##### One explicitly positioned security rule group
+##### Values that the provider changes
 
-Use `--resources=security_policy_rules` with one typed ID in the
-[v2 subset importer format](https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/docs/resources/security_policy_rules.md#import).
+Some v2 attributes have a schema default, such as `link_speed = "auto"` on an
+Ethernet interface. If the device has no value for one, provider 2.0.15 plans
+to add the default, and configuration cannot prevent it. Terraformer skips the
+object and logs the attribute, or fails if a filter names the object. Set the
+value on the device and import again.
+
+##### Credentials and other owners
+
+Terraformer skips objects with values that it cannot export safely:
+
+- External dynamic lists with authentication, or with a user name, query or
+  fragment in the source URL.
+- Ethernet interfaces with a PPPoE password, and interfaces with DDNS vendor
+  settings.
+- Virtual routers with OSPF, OSPFv3, BGP or RIP authentication profiles.
+- URL filtering profiles with HTTP header insertion.
+- Predefined and inherited objects, and entries with values from a Panorama
+  template. Import those from their own location.
+
+##### Network configuration
+
+The `default` virtual router is skipped while it has no interface or route,
+unless a typed filter names it. Interface lists and next hops remain names.
+
+- Static routes are separate resources. Their ID also contains
+  `virtual_router`. `panos_virtual_router` does not include the routes.
+- Subinterfaces are not imported. Destroying their parent interface also
+  removes them from the device.
+- In a template, the location of interfaces and virtual routers includes the
+  importing `vsys`, or an empty string if no vsys imports the object. An ID
+  filter needs the same value.
+- With `--ngfw` or `--template-stack`, the provider does not manage which vsys
+  imports an interface or virtual router. Check that membership before you
+  recreate an object.
+
+##### One explicitly positioned rule group
+
+Use `--resources=security_policy_rules` or `--resources=nat_policy_rules` with
+one typed ID per service in the v2 subset importer format for
+[security rules](https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/docs/resources/security_policy_rules.md#import) or
+[NAT rules](https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/docs/resources/nat_policy_rules.md#import).
 This example selects only `Z-Web` and `A-Deny`, already adjacent in that
 order immediately after `Prefix` and followed by at least one other rule:
 
@@ -329,7 +433,14 @@ to check placement; only the selected group is exported. Do not combine with
 `*`, global filters or Panorama. No policy writes or commits are needed for
 discovery or refresh.
 
-Only local, UUID-bearing universal rules with explicit action, rule type,
+NAT groups follow the same steps with `panos_nat_policy_rules`. Each NAT rule
+must set the NAT type, service and destination interface, and any
+`bi-directional`, `distribution` or DNS rewrite `direction` that applies,
+because the provider would otherwise add its default. Source and destination
+translation, tags, group tags, the disabled flag and the active/active device
+binding are preserved. Descriptions and targets are rejected.
+
+Only local, UUID-bearing universal security rules with explicit action, rule type,
 source/destination zones and addresses, applications and services are accepted.
 Flat user, category, tag, group tag, schedule, log and inspection options are
 preserved. Unmodeled fields, freeform descriptions, profile settings, targets,
