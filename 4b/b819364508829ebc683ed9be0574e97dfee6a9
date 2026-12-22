@@ -1,0 +1,26 @@
+tests/providers/functional.py
+  h_9df9c32c3f321d 52
+tests/providers/google_artifactregistry_case.py
+  h_9df9c32c3f321d 1-38
+tests/providers/google_dns_case.py
+  h_9df9c32c3f321d 1-58
+tests/providers/google_kms_case.py
+  h_9df9c32c3f321d 1-53
+tests/providers/google_lb_case.py
+  h_9df9c32c3f321d 1-68
+tests/providers/google_network_case.py
+  h_9df9c32c3f321d 1-68
+tests/providers/google_secretmanager_case.py
+  h_9df9c32c3f321d 1-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4bb819364508829ebc683ed9be0574e97dfee6a9",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
