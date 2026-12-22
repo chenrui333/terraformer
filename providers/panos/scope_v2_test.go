@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 )
@@ -250,5 +252,60 @@ func TestPanosV2LiteralText(t *testing.T) {
 				t.Fatalf("%s: checked %d of %d fields\n%s", service, found, want, out)
 			}
 		}
+	}
+}
+
+// The CLI prints ProviderFailure, which withholds everything but guidance.
+func TestPanosV2VisibleFailures(t *testing.T) {
+	const systems = testDevice + "/vsys/entry"
+	const tags = systems + "[@name='vsys2']/tag/entry"
+	const blue = "Type=administrative_tag;Name=name;Value=blue"
+	id := "panos_administrative_tag=" + base64.StdEncoding.EncodeToString([]byte(`{"location":{"vsys":{"name":"vsys2","ngfw_device":"localhost.localdomain"}},"name":"blue"}`))
+	for _, tc := range []struct{ name, filter, tags, systems, want string }{
+		{"missing name", blue, `<entry name="red"/>`, "", `"blue" does not exist`},
+		{"missing ID", id, `<entry name="red"/>`, "", `"blue" does not exist`},
+		{"unsupported", blue, `<entry name="blue"><color>color18</color></entry>`, "", `"blue" is inherited or`},
+		{"mistyped vsys", "Name=name;Value=blue", notFoundReply, `<entry name="vsys1"/>`, `vsys "vsys2" does not exist`},
+		{"incomplete list", blue, `<response status="success"><result total-count="2" count="1"/></response>`, "", "incomplete object list"},
+		{"denied", blue, `<response status="error" code="16"><msg><line>private-canary</line></msg></response>`, "", "details withheld"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			servePanosConfig(t, "PA-VM", map[string]string{tags: tc.tags, systems + "/@name": tc.systems})
+			_, err := discover(t, "vsys", "vsys2", "tags", tc.filter)
+			if err == nil {
+				t.Fatal("expected a failure")
+			}
+			if got := importreport.ProviderFailure("resource discovery", err).Error(); !strings.Contains(got, tc.want) || strings.Contains(got, "private-canary") {
+				t.Errorf("want %q without the device response, got %q", tc.want, got)
+			}
+		})
+	}
+	// An inherited object does not hide the local one of the same name.
+	servePanosConfig(t, "PA-VM", map[string]string{tags: `<entry name="blue"/><entry name="blue" loc="shared"/>`})
+	if g, err := discover(t, "vsys", "vsys2", "tags", blue); err != nil || len(g.GetResources()) != 1 {
+		t.Errorf("local object refused: %v", err)
+	}
+}
+
+func TestPanosV1ReplayKeepsDevice(t *testing.T) {
+	setPanosPlugin(t, "1.11.1")
+	t.Setenv("PANOS_HOSTNAME", "fw-a.example.test")
+	p := PanosProvider{}
+	if err := p.Init([]string{"vsys1"}); err != nil {
+		t.Fatal(err)
+	}
+	saved := p.DiscoveryArgs()
+	t.Setenv("PANOS_HOSTNAME", "fw-b.example.test")
+	if err := p.Init(saved); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.DiscoveryArgs(); p.vsys != "vsys1" || !slices.Equal(got, saved) {
+		t.Errorf("replay changed the device or vsys: %q instead of %q", got, saved)
+	}
+	if err := p.Init([]string{"vsys2"}); err != nil || slices.Equal(p.DiscoveryArgs(), saved) {
+		t.Errorf("fresh import kept the saved device: %v", err)
+	}
+	if err := p.Init(append(saved, "extra")); err == nil {
+		t.Error("accepted unexpected plan arguments")
 	}
 }

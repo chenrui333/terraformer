@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -20,6 +21,7 @@ import (
 	panoserrors "github.com/PaloAltoNetworks/pango/errors"
 	"github.com/PaloAltoNetworks/pango/util"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
@@ -228,9 +230,16 @@ func (g *objectGenerator) checkFound(found map[string]bool) error {
 			continue
 		}
 		for _, value := range f.AcceptableValues {
-			if !found[value] {
-				return fmt.Errorf("panos v2: %s with the requested %s %q does not exist in the selected location", object.kind, f.FieldPath, value)
+			if found[value] {
+				continue
 			}
+			if f.FieldPath == "id" {
+				var identity objectIdentity
+				if data, err := base64.StdEncoding.DecodeString(value); err == nil && json.Unmarshal(data, &identity) == nil {
+					value = identity.Name
+				}
+			}
+			return guidance("%s %q does not exist in the selected location", object.kind, value)
 		}
 	}
 	return nil
@@ -244,6 +253,12 @@ func (g *objectGenerator) matchesName(name string) bool {
 		}
 	}
 	return true
+}
+
+// guidance is shown to the user, unlike a device error. Pass only text written
+// here and names that the user selected or that identify a configured object.
+func guidance(format string, args ...any) error {
+	return importreport.Guidance("panos v2: " + fmt.Sprintf(format, args...))
 }
 
 type objectEntry struct {
@@ -274,15 +289,15 @@ func listEntries(client *pango.Client, path []string, container string) ([]objec
 		return nil, err
 	}
 	if response.Status != "success" || response.Result == nil {
-		return nil, errors.New("panos v2: invalid object list response")
+		return nil, guidance("invalid object list response")
 	}
 	if response.Result.Total != "" && response.Result.Count != "" && response.Result.Total != response.Result.Count {
-		return nil, errors.New("panos v2: truncated object list response")
+		return nil, guidance("the device returned an incomplete object list")
 	}
 	entries := response.Result.Entries
 	for _, wrapper := range response.Result.Wrapped {
 		if wrapper.XMLName.Local != container {
-			return nil, errors.New("panos v2: unexpected object list container")
+			return nil, guidance("unexpected object list container")
 		}
 		entries = append(entries, wrapper.Entries...)
 	}
@@ -313,7 +328,7 @@ func (l objectLocation) verify(client *pango.Client) error {
 			return nil
 		}
 	}
-	return errors.New("panos v2: the selected vsys or device group does not exist")
+	return guidance("the selected %s %q does not exist", strings.ReplaceAll(l.kind, "_", " "), l.name)
 }
 
 func (g *objectGenerator) InitResources() error {
@@ -329,15 +344,15 @@ func (g *objectGenerator) InitResources() error {
 	model := client.SystemInfo["model"]
 	switch {
 	case model == "":
-		return errors.New("panos v2: missing device model")
+		return guidance("missing device model")
 	case model == "Panorama" || strings.HasPrefix(model, "M-"):
 		if g.location.kind != "device_group" {
-			return errors.New("panos v2: Panorama requires --device-group")
+			return guidance("Panorama requires --device-group")
 		}
 		path = util.DeviceGroupXpathPrefix(g.location.name)
 	default:
 		if g.location.kind != "vsys" {
-			return errors.New("panos v2: a firewall requires --vsys")
+			return guidance("a firewall requires --vsys")
 		}
 		path = util.VsysXpathPrefix(g.location.name)
 	}
@@ -359,6 +374,7 @@ func (g *objectGenerator) InitResources() error {
 	found := make(map[string]bool, 2*len(entries))
 	location := g.location.object()
 	var inherited, unsupported, factory int
+	imported, refused := map[string]bool{}, map[string]string{}
 	for i := range entries {
 		item := &entries[i]
 		name := item.Name
@@ -385,7 +401,7 @@ func (g *objectGenerator) InitResources() error {
 		}
 		if skipped != nil {
 			if g.names(name, id) {
-				return fmt.Errorf("panos v2: %s %q is inherited or has a configuration that cannot be imported", object.kind, name)
+				refused[id] = name
 			}
 			*skipped++
 			continue
@@ -397,6 +413,13 @@ func (g *objectGenerator) InitResources() error {
 			tfcompat.MetaKeyPreserveIDAfterRefresh: true,
 		}
 		g.Resources = append(g.Resources, r)
+		imported[id] = true
+	}
+	// A list can contain a local object and an inherited one of the same name.
+	for _, id := range slices.Sorted(maps.Keys(refused)) {
+		if !imported[id] {
+			return guidance("%s %q is inherited or has a configuration that cannot be imported", object.kind, refused[id])
+		}
 	}
 	if err := g.checkFound(found); err != nil {
 		return err
