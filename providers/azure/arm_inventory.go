@@ -159,15 +159,13 @@ func walkARM[P any](a *armInventory, path string, ids []string, visit func(armIt
 			return fmt.Errorf("missing %s inventory", a.provider)
 		}
 		for _, item := range page.Value {
-			if parents {
-				if !a.ownsParent(item.ID, item.Name) {
-					return fmt.Errorf("unexpected %s parent scope", a.provider)
-				}
+			switch {
+			case parents && a.ownsParent(item.ID, item.Name):
 				item.ID = a.canonical(item.ID, "")
-			} else if !armSegment(item.Name) || !strings.EqualFold(item.ID, path+"/"+item.Name) {
-				return fmt.Errorf("unexpected %s child scope", a.provider)
-			} else {
+			case !parents && armSegment(item.Name) && strings.EqualFold(item.ID, path+"/"+item.Name):
 				item.ID = path + "/" + item.Name
+			default:
+				return fmt.Errorf("unexpected %s inventory scope", a.provider)
 			}
 			if err := visit(item); err != nil {
 				return err
