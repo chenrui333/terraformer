@@ -1,0 +1,24 @@
+providers/aws/api_gateway.go
+  h_9df9c32c3f321d 131
+providers/aws/api_gatewayv2.go
+  h_9df9c32c3f321d 99
+providers/aws/appautoscaling.go
+  h_9df9c32c3f321d 156
+providers/aws/aws_state.go
+  h_9df9c32c3f321d 20-27
+providers/aws/dynamodb.go
+  h_9df9c32c3f321d 423-424,426,429-434
+providers/aws/dynamodb_test.go
+  h_9df9c32c3f321d 202,214
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "094de2c995f41081f633a3cce2abcb4c0753d4c9",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
