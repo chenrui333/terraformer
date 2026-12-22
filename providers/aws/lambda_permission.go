@@ -15,7 +15,10 @@ import (
 
 func (g *LambdaGenerator) InitialCleanup() { g.filterLambda(true) }
 
-func (g *LambdaGenerator) PostRefreshCleanup() { g.filterLambda(false) }
+func (g *LambdaGenerator) PostRefreshCleanup() {
+	g.filterLambda(false)
+	resolveAWSAddressCollisions(g.Resources)
+}
 
 // The provider keeps only the Sid as the permission ID. Generic deduplication
 // by type and ID would discard grants on other functions and aliases.
