@@ -1,0 +1,38 @@
+docs/panos.md
+  h_9df9c32c3f321d 62-67
+providers/panos/firewall_device_config.go
+  h_9df9c32c3f321d 15,86-87,97
+providers/panos/firewall_networking.go
+  h_9df9c32c3f321d 22,26,51,54-59,102,136,177,217,250,253-258,291,311,331,358,397,445,523
+providers/panos/firewall_objects.go
+  h_9df9c32c3f321d 15,32,75,232
+providers/panos/firewall_policy.go
+  h_9df9c32c3f321d 19,65
+providers/panos/helpers.go
+  h_9df9c32c3f321d 12-16,31,34-55,188-205
+providers/panos/panorama_device_config.go
+  h_9df9c32c3f321d 16,45-47,50-51,109-112,114-117,119-120,126,132,138,171,175,186,190,201,211
+providers/panos/panorama_networking.go
+  h_9df9c32c3f321d 25,48,56-61,105,139,194,227,235-240,274,296,318,347,383,391,410,453,461,480,522,530,549,557,577,599,609,611-613,616-617,638
+providers/panos/panorama_objects.go
+  h_9df9c32c3f321d 15,57,185,208
+providers/panos/panorama_plugins.go
+  h_9df9c32c3f321d 6-8,10-11,20,36,53,75-86,90
+providers/panos/panorama_policy.go
+  h_9df9c32c3f321d 19,44-51,53-59,65-70,76,110-112,122,129
+providers/panos/panos_service.go
+  h_9df9c32c3f321d 6,8-9,11,13,20-22,41-149
+providers/panos/panos_service_test.go
+  h_9df9c32c3f321d 1-178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "509c250c301c70ec3b256ae2727fcb416b9f777d",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
