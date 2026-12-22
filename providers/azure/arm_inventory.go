@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"slices"
@@ -55,6 +56,35 @@ func (a *armInventory) ownsParent(id, name string) bool {
 		strings.EqualFold(id, a.collection(parts[4])+"/"+name)
 }
 
+// ARM echoes IDs in whatever casing a service stored (AKS lists node pools
+// under "resourcegroups"), but AzureRM parses the static segments exactly.
+// An empty collection means an ID of the inventoried type itself.
+func (a *armInventory) canonical(id, collection string) string {
+	parts := strings.Split(id, "/")
+	if len(parts) < 9 {
+		return id
+	}
+	out := "/subscriptions/" + parts[2] + "/resourceGroups/" + parts[4] + "/providers/" + a.provider + "/" + parts[8]
+	if collection != "" && len(parts) == 11 {
+		out += "/" + collection + "/" + parts[10]
+	}
+	if strings.EqualFold(out, id) {
+		return out
+	}
+	return id
+}
+
+// Filters are compared with state IDs verbatim, so rewrite them alike.
+func (az *AzureService) canonicalFilters(a *armInventory, kind, collection string) {
+	for _, f := range az.Filter {
+		if f.FieldPath == "id" && f.IsApplicable(kind) {
+			for i, id := range f.AcceptableValues {
+				f.AcceptableValues[i] = a.canonical(id, collection)
+			}
+		}
+	}
+}
+
 func (a *armInventory) endpoint(path string) string {
 	return strings.TrimRight(a.client.Endpoint(), "/") + path + "?api-version=" + a.version
 }
@@ -97,6 +127,7 @@ func walkARM[P any](a *armInventory, path string, ids []string, visit func(armIt
 			if !strings.EqualFold(item.ID, id) || !strings.EqualFold(item.Name, id[strings.LastIndexByte(id, '/')+1:]) {
 				return fmt.Errorf("unexpected %s read scope", a.provider)
 			}
+			item.ID = id
 			if err := visit(item); err != nil {
 				return err
 			}
@@ -112,7 +143,7 @@ func walkARM[P any](a *armInventory, path string, ids []string, visit func(armIt
 	for next := first.String(); next != ""; {
 		u, err := url.Parse(next)
 		if err != nil || u.Scheme != first.Scheme || !strings.EqualFold(u.Host, first.Host) || u.User != nil ||
-			!strings.EqualFold(u.EscapedPath(), first.EscapedPath()) || u.Fragment != "" || u.Query().Get("api-version") != a.version || seen[next] {
+			!samePath(u, first) || u.Fragment != "" || u.Query().Get("api-version") != a.version || seen[next] {
 			return fmt.Errorf("invalid or repeated %s continuation", a.provider)
 		}
 		seen[next] = true
@@ -131,8 +162,11 @@ func walkARM[P any](a *armInventory, path string, ids []string, visit func(armIt
 				if !a.ownsParent(item.ID, item.Name) {
 					return fmt.Errorf("unexpected %s parent scope", a.provider)
 				}
+				item.ID = a.canonical(item.ID, "")
 			} else if !armSegment(item.Name) || !strings.EqualFold(item.ID, path+"/"+item.Name) {
 				return fmt.Errorf("unexpected %s child scope", a.provider)
+			} else {
+				item.ID = path + "/" + item.Name
 			}
 			if err := visit(item); err != nil {
 				return err
@@ -141,6 +175,12 @@ func walkARM[P any](a *armInventory, path string, ids []string, visit func(armIt
 		next = page.NextLink
 	}
 	return nil
+}
+
+// ARM may escape characters that are valid in a resource group name, such as
+// parentheses. An escaped slash must not pass for a path separator.
+func samePath(a, b *url.URL) bool {
+	return strings.EqualFold(a.Path, b.Path) && strings.Count(a.EscapedPath(), "/") == strings.Count(b.EscapedPath(), "/")
 }
 
 // Group exact IDs by their verified parent before making any request.
@@ -156,6 +196,7 @@ func (az *AzureService) targets(a *armInventory, kind, collection string, family
 	if !az.selectedType(kind, family...) {
 		return armTargets{}, nil
 	}
+	az.canonicalFilters(a, kind, collection)
 	for _, f := range az.Filter {
 		if f.FieldPath != "id" || !f.IsApplicable(kind) {
 			continue
@@ -175,7 +216,7 @@ func (az *AzureService) targets(a *armInventory, kind, collection string, family
 			}
 			key := strings.ToLower(parent)
 			target := targets[key]
-			if !slices.Contains(target.children, id) {
+			if !slices.ContainsFunc(target.children, func(child string) bool { return strings.EqualFold(child, id) }) {
 				target.id = parent
 				target.children = append(target.children, id)
 				targets[key] = target
@@ -196,6 +237,12 @@ func (t armTargets) children(parent string) []string {
 	return []string{}
 }
 
+// explicit reports whether exact IDs select children of this parent.
+func (t armTargets) explicit(parent string) bool {
+	_, ok := t[strings.ToLower(parent)]
+	return ok
+}
+
 func parentIDs(groups ...armTargets) []string {
 	parents := []string{}
 	seen := make(map[string]bool)
@@ -212,6 +259,30 @@ func parentIDs(groups ...armTargets) []string {
 	}
 	slices.Sort(parents)
 	return parents
+}
+
+// The log names what follows the subscription and resource group. Returned
+// errors are redacted by the caller, so the log carries the reason too.
+func armLabel(id string) string {
+	return id[strings.LastIndex(id, "/providers/")+1:]
+}
+
+// ineligibleARM logs an object that Terraform cannot own, and fails if an
+// exact ID asked for it.
+func ineligibleARM(id, reason string, explicit bool) error {
+	log.Printf("Skipping %s: %s", armLabel(id), reason)
+	if explicit {
+		return fmt.Errorf("selected %s cannot be imported: %s", armLabel(id), reason)
+	}
+	return nil
+}
+
+// unsettledARM fails the import. Omitting an object that is only changing
+// state would make Terraform plan to destroy it.
+func unsettledARM(id, state string) error {
+	err := fmt.Errorf("%s is not settled (state %q); retry the import later", armLabel(id), state)
+	log.Print(err)
+	return err
 }
 
 func (az *AzureService) appendARM(kind, id, name string) {

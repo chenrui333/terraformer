@@ -81,13 +81,13 @@ func (e *Env) initResourceList(client dynamic.Interface, gv schema.GroupVersion,
 	terraformType := e.terraformType()
 	return e.listPatchItems(client, gv, resource, func(obj runtime.Object) {
 		item := *obj.(*unstructured.Unstructured)
-		if len(item.GetOwnerReferences()) > 0 {
+		importID := metadataPatchID(apiVersion, resource.Kind, item.GetNamespace(), item.GetName(), resource.Namespaced)
+		if e.skipObject(&item, terraformType, importID, false) {
 			return
 		}
 		for _, container := range envContainers(item, resource.Kind) {
 			for _, env := range container.Envs {
 				envName, _ := env["name"].(string)
-				importID := metadataPatchID(apiVersion, resource.Kind, item.GetNamespace(), item.GetName(), resource.Namespaced)
 				resourceName := envResourceName(apiVersion, resource.Kind, item.GetNamespace(), item.GetName(), container, envName, resource.Namespaced)
 				e.Resources = append(e.Resources, terraformutils.NewResource(
 					importID,

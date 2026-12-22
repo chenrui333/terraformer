@@ -4,6 +4,7 @@ package github
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,35 @@ import (
 
 	githubAPI "github.com/google/go-github/v93/github"
 )
+
+// writeTeamMembers mimics GraphQL. Without membership:IMMEDIATE it also lists
+// child-team members, like the REST endpoint does.
+func writeTeamMembers(t *testing.T, w http.ResponseWriter, r *http.Request, id int, pages map[string]string) {
+	t.Helper()
+	var req struct {
+		Query     string
+		Variables struct{ Owner, Slug, Cursor string }
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		t.Error(err)
+		return
+	}
+	login, ok := pages[req.Variables.Cursor]
+	if !ok || r.Method != http.MethodPost {
+		unexpectedGitHubRequest(t, w, r)
+		return
+	}
+	nodes := fmt.Sprintf(`{"login":%q}`, login)
+	if !strings.Contains(req.Query, "membership:IMMEDIATE") {
+		nodes += `,{"login":"child-member"}`
+	}
+	next := `"hasNextPage":false`
+	if _, more := pages["next"]; more && req.Variables.Cursor == "" {
+		next = `"hasNextPage":true,"endCursor":"next"`
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = fmt.Fprintf(w, `{"data":{"organization":{"team":{"databaseId":%d,"members":{"nodes":[%s],"pageInfo":{%s}}}}}}`, id, nodes, next)
+}
 
 func TestTeamsInitResourcesPagination(t *testing.T) {
 	const path = "/api/v3/orgs/test-org/teams"
@@ -39,6 +69,11 @@ func TestTeamsInitResourcesPagination(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var parents, members, repos int
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/graphql" {
+					members++
+					writeTeamMembers(t, w, r, members, map[string]string{"": "alice"})
+					return
+				}
 				page, ok := githubTestPage(t, r)
 				if !ok {
 					http.Error(w, "unexpected pagination query", http.StatusBadRequest)
@@ -59,9 +94,6 @@ func TestTeamsInitResourcesPagination(t *testing.T) {
 					default:
 						unexpectedGitHubPage(t, w, r, page)
 					}
-				case fmt.Sprintf("%s/team%d/members", path, members+1):
-					members++
-					writeGitHubTestPage(w, r, "", 0, `[{"login":"alice"}]`)
 				case fmt.Sprintf("%s/team%d/repos", path, repos+1):
 					repos++
 					writeGitHubTestPage(w, r, "", 0, `[{"name":"api","full_name":"test-org/api"}]`)
@@ -96,6 +128,10 @@ func TestTeamChildResourcesPaginateAndMap(t *testing.T) {
 	ctx := context.Background()
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/graphql" {
+			writeTeamMembers(t, w, r, 42, map[string]string{"": "alice", "next": "bob"})
+			return
+		}
 		page, ok := githubTestPage(t, r)
 		if !ok {
 			http.Error(w, "unexpected pagination query", http.StatusBadRequest)
@@ -103,15 +139,6 @@ func TestTeamChildResourcesPaginateAndMap(t *testing.T) {
 		}
 
 		switch r.URL.Path {
-		case "/orgs/test-org/teams/platform/members":
-			switch page {
-			case 1:
-				writeGitHubTestPage(w, r, server.URL, 2, `[{"login":"alice"}]`)
-			case 2:
-				writeGitHubTestPage(w, r, server.URL, 0, `[{"login":"bob"}]`)
-			default:
-				unexpectedGitHubPage(t, w, r, page)
-			}
 		case "/orgs/test-org/teams/platform/repos":
 			switch page {
 			case 1:

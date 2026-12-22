@@ -116,7 +116,7 @@ func (p *Provider) ValidateImportPlan(services map[string][]terraformutils.Resou
 				return err
 			}
 			id, attrs := r.InstanceState.ID, r.InstanceState.Attributes
-			if !validVaultPath(id) || !matchesTyped(typed, "id", id) || attrs["namespace"] != "" ||
+			if !validResourcePath(typ, id) || !matchesTyped(typed, "id", id) || attrs["namespace"] != "" ||
 				!matchesTyped(typed, "namespace", "") || (r.Item["namespace"] != nil && r.Item["namespace"] != "") {
 				return errors.New("vault: invalid resource path or namespace override; regenerate the plan")
 			}

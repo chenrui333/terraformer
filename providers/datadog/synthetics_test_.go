@@ -72,13 +72,16 @@ func (g *SyntheticsTestGenerator) InitResources() error {
 		return nil
 	}
 
-	syntheticsTests, httpResp, err := api.ListTests(auth)
-	if httpResp != nil && httpResp.Body != nil {
-		_ = httpResp.Body.Close()
+	// A single request returns at most 100 tests.
+	items, cancel := api.ListTestsWithPagination(auth)
+	defer cancel()
+	var tests []datadogV1.SyntheticsTestDetailsWithoutSteps
+	for item := range items {
+		if item.Error != nil {
+			return item.Error
+		}
+		tests = append(tests, item.Item)
 	}
-	if err != nil {
-		return err
-	}
-	g.Resources = g.createResources(syntheticsTests.GetTests())
+	g.Resources = g.createResources(tests)
 	return nil
 }

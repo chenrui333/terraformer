@@ -41,8 +41,8 @@ func TestPublicationPreservesEmptyJournal(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := Publish(t.Context(), []Generation{testGeneration(dir, "next")}, nil)
-	if err == nil || !strings.Contains(err.Error(), "inspect the journal manually") {
-		t.Fatalf("expected manual inspection guidance, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "run terraformer recover") {
+		t.Fatalf("expected recovery guidance, got %v", err)
 	}
 	if entries, err := os.ReadDir(path); err != nil || len(entries) != 0 {
 		t.Fatalf("changed existing journal: %v, %v", entries, err)

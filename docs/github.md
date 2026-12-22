@@ -30,9 +30,25 @@ you combine a typed filter with a global filter such as
 `Name=repository;Value=repo-one`, Terraformer keeps all types in the selected
 service available for filtering after refresh.
 
-Branch protection discovery needs GitHub GraphQL read access. It enumerates
-classic rule patterns (including wildcards with no matching branch) rather
-than treating each protected branch as a rule. Rulesets are not classic rules.
+With several owners, each filter applies to every owner. Terraformer logs a
+warning and continues when an organization has no repository or team that
+matches. GitHub reports a private repository the token cannot read in the same
+way. Other errors, such as denied access, still stop the import.
+
+`github_repository_collaborator` covers direct grants only, not access from
+organization ownership, teams or the base permission. `github_team_membership`
+covers a team's immediate members, not members of its child teams. Listing
+team members needs GitHub GraphQL read access. Earlier versions also exported
+the inherited entries. Remove those from existing configuration and state
+without destroying them: applying them creates direct grants.
+
+Branch protection discovery needs GitHub GraphQL read access. For users
+without admin access, GitHub can return an empty list instead of an error. If
+the list is empty and the user is not a repository admin, the import fails.
+
+Terraformer enumerates classic rule patterns (including wildcards with no
+matching branch) rather than treating each protected branch as a rule.
+Rulesets are not classic rules.
 Team grants to repositories outside the selected organization are skipped.
 
 Set `GITHUB_TOKEN` in the environment. For GitHub App authentication instead,
@@ -110,5 +126,14 @@ Supported resources:
     * `github_user_ssh_key`
 
 Notes:
-* Terraformer can't get webhook secrets from the GitHub API. If you use a secret token in any of your webhooks, running `terraform plan` will result in a change being detected:
-=> `configuration.#: "1" => "0"` in tfstate only.
+* Webhooks with a secret are skipped with a warning. GitHub returns only a mask
+  instead of the secret, and updating a webhook without its secret removes it.
+  To manage such a webhook, write its configuration yourself with the real
+  secret from a variable, then run `terraform import`.
+* Webhooks whose delivery URL may contain a credential are also skipped: URLs
+  with user information, a query string, a token-like path segment, or a known
+  service such as Slack or Discord. This check cannot recognize every token, so
+  review the remaining URLs before sharing the output.
+* Older plans and state can contain the `********` mask as the secret. Do not
+  apply changes to those webhooks: that would set the mask as the secret.
+  Terraformer rejects saved plans that contain it.

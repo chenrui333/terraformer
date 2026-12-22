@@ -703,6 +703,9 @@ func (AzureProvider) GetResourceConnections() map[string]map[string][]string {
 		"load_balancer": {
 			"resource_group": []string{"resource_group_name", "name"},
 		},
+		"log_analytics": {
+			"resource_group": []string{"resource_group_name", "name"},
+		},
 		"managed_identity": {
 			"resource_group":   []string{"resource_group_name", "name"},
 			"managed_identity": []string{"user_assigned_identity_id", "id"},
@@ -733,8 +736,7 @@ func (AzureProvider) GetResourceConnections() map[string]map[string][]string {
 			"resource_group":  []string{"resource_group_name", "name"},
 			"virtual_network": []string{"virtual_network_id", "id"},
 			"private_dns": []string{
-				"zone_name", "name",
-				"private_dns_zone_name", "name",
+				"private_dns_zone_id", "id",
 			},
 		},
 		"private_endpoint": {
@@ -755,6 +757,9 @@ func (AzureProvider) GetResourceConnections() map[string]map[string][]string {
 		},
 		"redis": {
 			"resource_group": []string{"resource_group_name", "name"},
+		},
+		"role_assignment": {
+			"resource_group": []string{"scope", "id"},
 		},
 		"route_table": {
 			"resource_group": []string{
@@ -828,6 +833,7 @@ func (p *AzureProvider) GetSupportedService() map[string]terraformutils.ServiceG
 		"eventhub":                             &EventHubGenerator{},
 		"keyvault":                             &KeyVaultGenerator{},
 		"load_balancer":                        &LoadBalancerGenerator{},
+		"log_analytics":                        &LogAnalyticsGenerator{},
 		"managed_identity":                     &managedIdentityGenerator{},
 		"management_lock":                      &ManagementLockGenerator{},
 		"network_interface":                    &NetworkInterfaceGenerator{},
@@ -840,6 +846,7 @@ func (p *AzureProvider) GetSupportedService() map[string]terraformutils.ServiceG
 		"purview":                              &PurviewGenerator{},
 		"redis":                                &RedisGenerator{},
 		"resource_group":                       &ResourceGroupGenerator{},
+		"role_assignment":                      &RoleAssignmentGenerator{},
 		"route_table":                          &RouteTableGenerator{},
 		"scaleset":                             &ScaleSetGenerator{},
 		"security_center_contact":              &SecurityCenterContactGenerator{},

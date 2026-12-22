@@ -65,17 +65,54 @@ func describeKMSTarget(client *kms.Client, targets map[string]kmsTarget, id stri
 	if key == nil || StringValue(key.KeyId) != id {
 		return kmsTarget{}, fmt.Errorf("DescribeKey returned no matching KMS key for %s", id)
 	}
-	customer := key.KeyManager == types.KeyManagerTypeCustomer &&
-		(key.KeyState == types.KeyStateEnabled || key.KeyState == types.KeyStateDisabled)
+	// Keys without usable material still have manageable aliases and grants.
+	// Unavailable only means that a custom key store is disconnected.
+	customer := false
+	if key.KeyManager == types.KeyManagerTypeCustomer {
+		switch key.KeyState {
+		case types.KeyStateEnabled, types.KeyStateDisabled, types.KeyStateUnavailable,
+			types.KeyStatePendingImport, types.KeyStateUpdating:
+			customer = true
+		}
+	}
 	primary := !aws.ToBool(key.MultiRegion) || (key.MultiRegionConfiguration != nil &&
 		key.MultiRegionConfiguration.MultiRegionKeyType == types.MultiRegionKeyTypePrimary)
-	target := kmsTarget{customer: customer, key: customer && primary && key.Origin != types.OriginTypeExternal}
+	// Updating means that the primary Region is changing.
+	target := kmsTarget{customer: customer, key: customer && primary &&
+		key.Origin != types.OriginTypeExternal && key.KeyState != types.KeyStateUpdating}
 	targets[id] = target
 	return target, nil
 }
 
+// Return the bare IDs of keys that can own a selected grant, or nil for all.
+// Grant IDs contain the key as ListGrants returns it, usually as an ARN.
+func (g *KmsGenerator) grantKeys() map[string]bool {
+	grants := awsLookupValues(g.Filter, "kms_grant", "id")
+	keys := awsLookupValues(g.Filter, "kms_grant", "key_id")
+	if grants == nil && keys == nil {
+		return nil
+	}
+	selected := map[string]bool{}
+	for key := range keys {
+		selected[arnLastSegment(key, "/")] = true
+	}
+	if grants == nil {
+		return selected
+	}
+	owners := map[string]bool{}
+	for grant := range grants {
+		if i := strings.LastIndexByte(grant, ':'); i > 0 {
+			if key := arnLastSegment(grant[:i], "/"); keys == nil || selected[key] {
+				owners[key] = true
+			}
+		}
+	}
+	return owners
+}
+
 func (g *KmsGenerator) addKeys(client *kms.Client, targets map[string]kmsTarget, keys, grants bool) error {
 	ids := awsTypedIDFilterValues(g.Filter, "kms_key")
+	owners := g.grantKeys()
 	seen := awsPageTokens{}
 	p := kms.NewListKeysPaginator(client, &kms.ListKeysInput{})
 	for p.HasMorePages() {
@@ -89,7 +126,8 @@ func (g *KmsGenerator) addKeys(client *kms.Client, targets map[string]kmsTarget,
 		for _, key := range page.Keys {
 			id := StringValue(key.KeyId)
 			selected := keys && awsIDFilterAllows(ids, id)
-			if id == "" || (!selected && !grants) {
+			withGrants := grants && (owners == nil || owners[id])
+			if id == "" || (!selected && !withGrants) {
 				continue
 			}
 			target, err := describeKMSTarget(client, targets, id)
@@ -97,13 +135,15 @@ func (g *KmsGenerator) addKeys(client *kms.Client, targets map[string]kmsTarget,
 				return err
 			}
 			if selected && target.key {
+				// The provider reads rotation only for AWS_KMS keys; without its
+				// default, keys in custom stores would plan an update.
 				resource := terraformutils.NewResource(id, id, "aws_kms_key", "aws", map[string]string{
-					"key_id": id, "bypass_policy_lockout_safety_check": "false",
+					"key_id": id, "bypass_policy_lockout_safety_check": "false", "enable_key_rotation": "false",
 				}, kmsAllowEmptyValues, nil)
 				resource.SlowQueryRequired = true
 				g.Resources = append(g.Resources, resource)
 			}
-			if grants && target.customer {
+			if withGrants && target.customer {
 				if err := g.addGrants(key.KeyId, client); err != nil {
 					return err
 				}
@@ -162,7 +202,10 @@ func (g *KmsGenerator) addGrants(keyID *string, client *kms.Client) error {
 		}
 		for _, grant := range page.Grants {
 			grantID := *grant.KeyId + ":" + *grant.GrantId
-			resource := terraformutils.NewSimpleResource(grantID, grantID, "aws_kms_grant", "aws", kmsAllowEmptyValues)
+			// The API doesn't return this delete-time option. A missing default
+			// would replace the grant.
+			resource := terraformutils.NewResource(grantID, grantID, "aws_kms_grant", "aws",
+				map[string]string{"retire_on_delete": "false"}, kmsAllowEmptyValues, nil)
 			resource.SlowQueryRequired = true
 			g.Resources = append(g.Resources, resource)
 		}
@@ -174,6 +217,10 @@ func (g *KmsGenerator) PostConvertHook() error {
 	for _, resource := range g.Resources {
 		if resource.InstanceInfo.Type == "aws_kms_key" {
 			wrapSecretPolicy(resource.Item)
+			// Read flattens an absent period to zero, which the schema rejects.
+			if resource.InstanceState.Attributes["rotation_period_in_days"] == "0" {
+				delete(resource.Item, "rotation_period_in_days")
+			}
 		}
 	}
 	return nil

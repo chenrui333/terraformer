@@ -4,7 +4,9 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
 	"strconv"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -14,6 +16,38 @@ import (
 
 type TeamsGenerator struct {
 	GithubService
+}
+
+// REST includes members of child teams. Only newer servers mark them there,
+// but every GraphQL endpoint can select immediate members.
+const teamMembersQuery = `query TerraformerTeamMembers($owner:String!, $slug:String!, $cursor:String) {
+  organization(login:$owner) {
+    team(slug:$slug) {
+      databaseId
+      members(first:100, after:$cursor, membership:IMMEDIATE) {
+        nodes { login }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+}`
+
+type teamMembersPage struct {
+	Errors []struct{}
+	Data   struct {
+		Organization struct {
+			Team struct {
+				DatabaseID int64
+				Members    struct {
+					Nodes    []struct{ Login string }
+					PageInfo struct {
+						HasNextPage *bool
+						EndCursor   string
+					}
+				}
+			}
+		}
+	}
 }
 
 func (g *TeamsGenerator) createTeamsResources(ctx context.Context, teams []*githubAPI.Team, client *githubAPI.Client) ([]terraformutils.Resource, error) {
@@ -49,29 +83,40 @@ func (g *TeamsGenerator) createTeamsResources(ctx context.Context, teams []*gith
 
 func (g *TeamsGenerator) createTeamMembersResources(ctx context.Context, team *githubAPI.Team, client *githubAPI.Client) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
-	opt := &githubAPI.TeamListTeamMembersOptions{
-		ListOptions: githubAPI.ListOptions{PerPage: 100},
-	}
+	variables := map[string]any{"owner": g.Args["owner"], "slug": team.GetSlug(), "cursor": nil}
+	seen := make(map[string]bool)
 	for {
-		members, resp, err := client.Teams.ListTeamMembersBySlug(ctx, g.Args["owner"].(string), team.GetSlug(), opt)
-		if err != nil {
+		var page teamMembersPage
+		if err := queryGraphQL(ctx, client, teamMembersQuery, variables, &page); err != nil {
 			return nil, fmt.Errorf("list github team members for %s: %w", team.GetSlug(), err)
 		}
-		for _, member := range members {
+		got := page.Data.Organization.Team
+		members := got.Members
+		if len(page.Errors) != 0 || got.DatabaseID != team.GetID() || members.Nodes == nil || members.PageInfo.HasNextPage == nil {
+			return nil, errors.New("github: incomplete or mismatched team member inventory")
+		}
+		for _, member := range members.Nodes {
+			if member.Login == "" {
+				return nil, errors.New("github: team member lacks a login")
+			}
 			resources = append(resources, terraformutils.NewSimpleResource(
-				strconv.FormatInt(team.GetID(), 10)+":"+member.GetLogin(),
-				team.GetName()+"_"+member.GetLogin(),
+				strconv.FormatInt(team.GetID(), 10)+":"+member.Login,
+				team.GetName()+"_"+member.Login,
 				"github_team_membership",
 				"github",
 				[]string{},
 			))
 		}
-		if resp.NextPage == 0 {
-			break
+		if !*members.PageInfo.HasNextPage {
+			return resources, nil
 		}
-		opt.Page = resp.NextPage
+		cursor := members.PageInfo.EndCursor
+		if cursor == "" || seen[cursor] {
+			return nil, errors.New("github: missing or repeated team member cursor")
+		}
+		seen[cursor] = true
+		variables["cursor"] = cursor
 	}
-	return resources, nil
 }
 
 func (g *TeamsGenerator) createTeamRepositoriesResources(ctx context.Context, team *githubAPI.Team, client *githubAPI.Client) ([]terraformutils.Resource, error) {
@@ -121,6 +166,11 @@ func (g *TeamsGenerator) InitResources() error {
 				return fmt.Errorf("github: expected numeric team ID and verified organization")
 			}
 			team, _, err := client.Teams.GetTeamByID(ctx, orgID, n)
+			if isNotFound(err) {
+				// Filters apply to every --owner, but a team has only one.
+				log.Printf("[WARN] github: no visible team %d in %s", n, g.Args["owner"])
+				continue
+			}
 			if err != nil {
 				return fmt.Errorf("get github team: %w", err)
 			}

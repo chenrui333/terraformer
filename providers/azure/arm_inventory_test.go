@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -153,5 +155,185 @@ func TestPostgresTypedChildScope(t *testing.T) {
 	}
 	if got := p.Service.GetResources(); len(got) != 1 || got[0].InstanceState.ID != dbs+"/orders" {
 		t.Fatalf("wrong PostgreSQL child selection: %v", got)
+	}
+}
+
+func lowerGroups(s string) string {
+	return strings.ReplaceAll(s, "/resourceGroups/", "/resourcegroups/")
+}
+
+func aksWorker(id, state string) string {
+	return `{"id":"` + id + `","name":"worker","properties":{"provisioningState":"` + state + `","mode":"User","type":"VirtualMachineScaleSets","vmSize":"Standard_D4s_v5","count":2}}`
+}
+
+func aksCluster(state string) string {
+	return `{"id":"` + clusters + `/apps","name":"apps","properties":{"provisioningState":"` + state + `"}}`
+}
+
+// checkService also applies the ID cleanup that the import command runs.
+func checkService(t *testing.T, p *AzureProvider, want []string, wantErr string) {
+	t.Helper()
+	err := p.Service.InitResources()
+	if wantErr != "" {
+		if err == nil || !strings.Contains(err.Error(), wantErr) {
+			t.Fatalf("want error %q, got %v", wantErr, err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Service.InitialCleanup()
+	got := []string{}
+	for _, r := range p.Service.GetResources() {
+		got = append(got, r.InstanceState.ID)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("want %v, got %v", want, got)
+	}
+}
+
+func TestInventoryCanonicalIDs(t *testing.T) {
+	const parent = clusters + "/apps"
+	const worker = parent + "/agentPools/worker"
+	bodies := map[string]string{
+		clusters:               `{"value":[` + lowerGroups(aksCluster("Succeeded")) + `]}`,
+		parent:                 aksCluster("Succeeded"),
+		parent + "/agentPools": `{"value":[` + aksWorker(lowerGroups(worker), "Succeeded") + `]}`,
+		worker:                 aksWorker(lowerGroups(worker), "Succeeded"),
+		identityID:             `{"id":"` + lowerGroups(identityID) + `","name":"orders","location":"eastus","properties":{"tenantId":"tenant","principalId":"p","clientId":"c"}}`,
+		federationID:           `{"id":"` + lowerGroups(federationID) + `","name":"worker","properties":{"issuer":"https://example.org/","subject":"worker","audiences":["a"]}}`,
+	}
+	for _, tt := range []struct{ name, selector, filter, want string }{
+		{"listed pool", "aks", "", worker},
+		{"selected pool", "aks", "kubernetes_cluster_node_pool=" + lowerGroups(worker), worker},
+		{"untyped pool ID", "aks", "Name=id;Value=" + strings.ToLower(worker[:len(inventoryRoot)]) + worker[len(inventoryRoot):], worker},
+		{"identity", "managed_identity", "user_assigned_identity=" + lowerGroups(identityID), identityID},
+		{"federation", "managed_identity", "federated_identity_credential=" + strings.Replace(lowerGroups(federationID), "federatedIdentityCredentials", "federatedidentitycredentials", 1), federationID},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var filters []string
+			if tt.filter != "" {
+				filters = []string{tt.filter}
+			}
+			checkService(t, inventoryProvider(t, tt.selector, &inventoryTransport{bodies: bodies}, filters...), []string{tt.want}, "")
+		})
+	}
+}
+
+func TestInventoryStates(t *testing.T) {
+	const pools = clusters + "/apps/agentPools"
+	for _, tt := range []struct {
+		name, cluster, pool string
+		exact               bool
+		want                []string
+		wantErr             string
+	}{
+		{"cluster upgrading", "Upgrading", "Succeeded", false, nil, "retry the import"},
+		{"pool scaling", "Succeeded", "Scaling", false, nil, "retry the import"},
+		{"failed cluster", "Failed", "Succeeded", false, []string{}, ""},
+		{"failed pool", "Succeeded", "Failed", false, []string{}, ""},
+		{"selected pool of failed cluster", "Failed", "Succeeded", true, nil, "cannot be imported"},
+		{"selected failed pool", "Succeeded", "Failed", true, nil, "cannot be imported"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tr := &inventoryTransport{bodies: map[string]string{
+				clusters:           `{"value":[` + aksCluster(tt.cluster) + `]}`,
+				clusters + "/apps": aksCluster(tt.cluster),
+				pools:              `{"value":[` + aksWorker(pools+"/worker", tt.pool) + `]}`,
+				pools + "/worker":  aksWorker(pools+"/worker", tt.pool),
+			}}
+			var filters []string
+			if tt.exact {
+				filters = []string{"kubernetes_cluster_node_pool=" + pools + "/worker"}
+			}
+			checkService(t, inventoryProvider(t, "aks", tr, filters...), tt.want, tt.wantErr)
+		})
+	}
+	const db = pgServers + "/apps/databases/orders"
+	const rule = pgServers + "/apps/firewallRules/office"
+	for _, tt := range []struct{ name, state, filter, wantErr string }{
+		{"server updating", "Updating", "", "retry the import"},
+		{"server stopped", "Stopped", "", ""},
+		{"selected database on stopped server", "Stopped", "postgresql_flexible_server_database=" + db, "cannot be imported"},
+		{"selected rule on private server", "Ready", "postgresql_flexible_server_firewall_rule=" + rule, "public network access"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := `{"id":"` + pgServers + `/apps","name":"apps","properties":{"state":"` + tt.state + `","network":{"publicNetworkAccess":"Disabled"}}}`
+			tr := &inventoryTransport{bodies: map[string]string{pgServers: `{"value":[` + server + `]}`, pgServers + "/apps": server}}
+			var filters []string
+			if tt.filter != "" {
+				filters = []string{tt.filter}
+			}
+			checkService(t, inventoryProvider(t, "postgresql_flexible", tr, filters...), []string{}, tt.wantErr)
+		})
+	}
+}
+
+func TestContinuationPathEscaping(t *testing.T) {
+	first, err := url.Parse("https://management.azure.com/subscriptions/sub/resourceGroups/rg(prod)/providers/x?api-version=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]bool{
+		"/subscriptions/sub/resourcegroups/rg%28prod%29/providers/x": true,
+		"/subscriptions/sub/resourceGroups/rg(prod)/providers%2Fx":   false,
+		"/subscriptions/sub/resourceGroups/rg%28dev%29/providers/x":  false,
+	} {
+		next, err := url.Parse("https://management.azure.com" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := samePath(next, first); got != want {
+			t.Errorf("continuation %s accepted: %v", path, got)
+		}
+	}
+}
+
+func TestNetworkSkipsManagedGroups(t *testing.T) {
+	const root = "/subscriptions/sub"
+	for _, tt := range []struct{ selector, kind, collection, child string }{
+		{"network_security_group", "network_security_group", "networkSecurityGroups", "securityRules"},
+		{"route_table", "route_table", "routeTables", "routes"},
+	} {
+		id := func(group string) string {
+			return root + "/resourceGroups/" + group + "/providers/Microsoft.Network/" + tt.collection + "/main"
+		}
+		item := func(group string) string { return `{"id":"` + id(group) + `","name":"main"}` }
+		const aks, custom = "mc_apps_eastus", "nodes"
+		bodies := map[string]string{
+			root + "/resourcegroups":                               `{"value":[{"name":"MC_apps_eastus","managedBy":"/cluster"},{"name":"nodes","managedBy":"/cluster"},{"name":"rg"}]}`,
+			root + "/providers/Microsoft.Network/" + tt.collection: `{"value":[` + item(aks) + `,` + item(custom) + `,` + item("rg") + `]}`,
+			root + "/providers/Microsoft.Network/routeFilters":     `{"value":[]}`,
+		}
+		for _, group := range []string{aks, custom, "rg"} {
+			bodies[id(group)+"/"+tt.child] = `{"value":[]}`
+		}
+		for _, sel := range []struct {
+			filters []string
+			group   string
+			want    []string
+		}{
+			{nil, "", []string{id("rg")}},
+			{[]string{tt.kind + "=" + id(custom)}, "", []string{id(custom)}},
+			{nil, aks, []string{id(aks)}},
+		} {
+			tr := &inventoryTransport{bodies: bodies}
+			p := inventoryProvider(t, tt.selector, tr)
+			p.resourceGroup = sel.group
+			if sel.group != "" {
+				scoped := root + "/resourceGroups/" + sel.group + "/providers/Microsoft.Network/"
+				tr.bodies = map[string]string{scoped + tt.collection: `{"value":[` + item(sel.group) + `]}`,
+					scoped + "routeFilters": `{"value":[]}`, id(sel.group) + "/" + tt.child: `{"value":[]}`}
+			}
+			if err := p.InitService(tt.selector, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.Service.ParseFilters(sel.filters); err != nil {
+				t.Fatal(err)
+			}
+			checkService(t, p, sel.want, "")
+		}
 	}
 }

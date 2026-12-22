@@ -4,11 +4,13 @@ package aws
 
 import (
 	"context"
-	"log"
+	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/elasticache"
 	elasticachetypes "github.com/aws/aws-sdk-go-v2/service/elasticache/types"
 )
@@ -19,61 +21,31 @@ type ElastiCacheGenerator struct {
 	AWSService
 }
 
-type elastiCacheOptionalResourceLoader struct {
-	name string
-	load func() error
-}
-
-func (g *ElastiCacheGenerator) loadOptionalResources(loaders []elastiCacheOptionalResourceLoader) {
-	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			log.Printf("Skipping ElastiCache %s: %v", loader.name, err)
-		}
-	}
-}
-
 func (g *ElastiCacheGenerator) loadCacheClusters(svc *elasticacheSDKReader) error {
 	p := elasticache.NewDescribeCacheClustersPaginator(svc, &elasticache.DescribeCacheClustersInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("DescribeCacheClusters", page.Marker, false); err != nil {
+			return err
+		}
 		for _, cluster := range page.CacheClusters {
 			resourceName := StringValue(cluster.CacheClusterId)
-			resource := terraformutils.NewSimpleResource(
+			// The replication group creates, counts and configures its members.
+			if resourceName == "" || StringValue(cluster.ReplicationGroupId) != "" ||
+				!elastiCacheStatusImportable(StringValue(cluster.CacheClusterStatus)) {
+				continue
+			}
+			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 				resourceName,
 				resourceName,
 				"aws_elasticache_cluster",
 				"aws",
 				elastiCacheAllowEmptyValues,
-			)
-			// redis only - if cluster has Replication Group not need next attributes.
-			// terraform-aws provider has ConflictsWith on ReplicationGroupId with all next attributes,
-			// but return all attributes on refresh :(
-			// https://github.com/terraform-providers/terraform-provider-aws/blob/master/aws/resource_aws_elasticache_cluster.go#L167
-			if StringValue(cluster.ReplicationGroupId) != "" {
-				resource.IgnoreKeys = append(resource.IgnoreKeys,
-					"^availability_zones$",
-					"^az_mode$",
-					"^engine_version$",
-					"^engine$",
-					"^maintenance_window$",
-					"^node_type$",
-					"^notification_topic_arn$",
-					"^num_cache_nodes$",
-					"^parameter_group_name$",
-					"^port$",
-					"^security_group_ids.(.*)",
-					"^security_group_names$",
-					"^snapshot_arns$",
-					"^snapshot_name$",
-					"^snapshot_retention_limit$",
-					"^snapshot_window$",
-					"^subnet_group_name$",
-				)
-			}
-			g.Resources = append(g.Resources, resource)
+			))
 		}
 	}
 	return nil
@@ -81,9 +53,13 @@ func (g *ElastiCacheGenerator) loadCacheClusters(svc *elasticacheSDKReader) erro
 
 func (g *ElastiCacheGenerator) loadParameterGroups(svc *elasticacheSDKReader) error {
 	p := elasticache.NewDescribeCacheParameterGroupsPaginator(svc, &elasticache.DescribeCacheParameterGroupsInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeCacheParameterGroups", page.Marker, false); err != nil {
 			return err
 		}
 		for _, parameterGroup := range page.CacheParameterGroups {
@@ -105,9 +81,13 @@ func (g *ElastiCacheGenerator) loadParameterGroups(svc *elasticacheSDKReader) er
 
 func (g *ElastiCacheGenerator) loadSubnetGroups(svc *elasticacheSDKReader) error {
 	p := elasticache.NewDescribeCacheSubnetGroupsPaginator(svc, &elasticache.DescribeCacheSubnetGroupsInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeCacheSubnetGroups", page.Marker, false); err != nil {
 			return err
 		}
 		for _, subnet := range page.CacheSubnetGroups {
@@ -126,30 +106,69 @@ func (g *ElastiCacheGenerator) loadSubnetGroups(svc *elasticacheSDKReader) error
 
 func (g *ElastiCacheGenerator) loadReplicationGroups(svc *elasticacheSDKReader) error {
 	p := elasticache.NewDescribeReplicationGroupsPaginator(svc, &elasticache.DescribeReplicationGroupsInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("DescribeReplicationGroups", page.Marker, false); err != nil {
+			return err
+		}
 		for _, replicationGroup := range page.ReplicationGroups {
-			resourceName := StringValue(replicationGroup.ReplicationGroupId)
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				resourceName,
-				resourceName,
-				"aws_elasticache_replication_group",
-				"aws",
-				elastiCacheAllowEmptyValues,
-			))
+			if StringValue(replicationGroup.ReplicationGroupId) == "" || !elastiCacheStatusImportable(StringValue(replicationGroup.Status)) {
+				continue
+			}
+			g.Resources = append(g.Resources, newElastiCacheReplicationGroupResource(replicationGroup))
 		}
 	}
 	return nil
 }
 
+// Provider read reports every way to describe the topology, but accepts only one.
+func newElastiCacheReplicationGroupResource(group elasticachetypes.ReplicationGroup) terraformutils.Resource {
+	name := StringValue(group.ReplicationGroupId)
+	r := terraformutils.NewSimpleResource(name, name, "aws_elasticache_replication_group", "aws", elastiCacheAllowEmptyValues)
+
+	uniform := true
+	for _, shard := range group.NodeGroups {
+		uniform = uniform && len(shard.NodeGroupMembers) == len(group.NodeGroups[0].NodeGroupMembers)
+	}
+	switch {
+	case !uniform:
+		// Only per-shard blocks can represent different replica counts.
+		r.IgnoreKeys = append(r.IgnoreKeys, "^num_cache_clusters$", "^num_node_groups$", "^replicas_per_node_group$")
+	case aws.ToBool(group.ClusterEnabled):
+		// Per-shard blocks would replace the group when the counts change.
+		r.IgnoreKeys = append(r.IgnoreKeys, "^num_cache_clusters$", "^node_group_configuration$")
+	default:
+		r.IgnoreKeys = append(r.IgnoreKeys, "^num_node_groups$", "^replicas_per_node_group$", "^node_group_configuration$")
+	}
+
+	if info := group.GlobalReplicationGroupInfo; info != nil && StringValue(info.GlobalReplicationGroupId) != "" {
+		if strings.EqualFold(StringValue(info.GlobalReplicationGroupMemberRole), "primary") {
+			// The global datastore refers to its primary, not the reverse.
+			r.IgnoreKeys = append(r.IgnoreKeys, "^global_replication_group_id$")
+		} else {
+			// Secondaries inherit these from the global datastore.
+			r.IgnoreKeys = append(r.IgnoreKeys,
+				"^at_rest_encryption_enabled$", "^engine$", "^engine_version$", "^node_type$", "^num_node_groups$",
+				"^parameter_group_name$", "^security_group_names$", "^transit_encryption_enabled$", "^transit_encryption_mode$",
+			)
+		}
+	}
+	return r
+}
+
 func (g *ElastiCacheGenerator) loadGlobalReplicationGroups(svc *elasticacheSDKReader) error {
 	p := elasticache.NewDescribeGlobalReplicationGroupsPaginator(svc, &elasticache.DescribeGlobalReplicationGroupsInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return awsOptionalPageError(err, len(seen) == 0)
+		}
+		if err := seen.check("DescribeGlobalReplicationGroups", page.Marker, false); err != nil {
 			return err
 		}
 		for _, globalReplicationGroup := range page.GlobalReplicationGroups {
@@ -175,9 +194,13 @@ func (g *ElastiCacheGenerator) loadGlobalReplicationGroups(svc *elasticacheSDKRe
 
 func (g *ElastiCacheGenerator) loadServerlessCaches(svc *elasticacheSDKReader) error {
 	p := elasticache.NewDescribeServerlessCachesPaginator(svc, &elasticache.DescribeServerlessCachesInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return awsOptionalPageError(err, len(seen) == 0)
+		}
+		if err := seen.check("DescribeServerlessCaches", page.NextToken, false); err != nil {
 			return err
 		}
 		for _, serverlessCache := range page.ServerlessCaches {
@@ -199,23 +222,20 @@ func (g *ElastiCacheGenerator) loadServerlessCaches(svc *elasticacheSDKReader) e
 
 func (g *ElastiCacheGenerator) loadUsers(svc *elasticacheSDKReader) error {
 	p := elasticache.NewDescribeUsersPaginator(svc, &elasticache.DescribeUsersInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return awsOptionalPageError(err, len(seen) == 0)
+		}
+		if err := seen.check("DescribeUsers", page.Marker, false); err != nil {
 			return err
 		}
 		for _, user := range page.Users {
-			resourceName := StringValue(user.UserId)
-			if resourceName == "" || !elastiCacheUserImportable(user) {
+			if !elastiCacheUserImportable(user) {
 				continue
 			}
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				resourceName,
-				resourceName,
-				"aws_elasticache_user",
-				"aws",
-				elastiCacheAllowEmptyValues,
-			))
+			g.Resources = append(g.Resources, newElastiCacheUserResource(user))
 		}
 	}
 	return nil
@@ -223,9 +243,13 @@ func (g *ElastiCacheGenerator) loadUsers(svc *elasticacheSDKReader) error {
 
 func (g *ElastiCacheGenerator) loadUserGroups(svc *elasticacheSDKReader) error {
 	p := elasticache.NewDescribeUserGroupsPaginator(svc, &elasticache.DescribeUserGroupsInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return awsOptionalPageError(err, len(seen) == 0)
+		}
+		if err := seen.check("DescribeUserGroups", page.Marker, false); err != nil {
 			return err
 		}
 		for _, userGroup := range page.UserGroups {
@@ -257,8 +281,25 @@ func elastiCacheGlobalReplicationGroupIDSuffix(id string) string {
 	return id
 }
 
+// ElastiCache creates a user with the reserved ID "default" in every account.
+// It cannot be modified or deleted.
 func elastiCacheUserImportable(user elasticachetypes.User) bool {
-	return elastiCacheStatusImportable(StringValue(user.Status))
+	id := StringValue(user.UserId)
+	return id != "" && id != "default" && elastiCacheStatusImportable(StringValue(user.Status))
+}
+
+// Provider read never sets no_password_required. It also copies the API's
+// "no-password" type, which the authentication_mode argument rejects.
+func newElastiCacheUserResource(user elasticachetypes.User) terraformutils.Resource {
+	id := StringValue(user.UserId)
+	noPassword := user.Authentication != nil && user.Authentication.Type == elasticachetypes.AuthenticationTypeNoPassword
+	r := terraformutils.NewResource(id, id, "aws_elasticache_user", "aws", map[string]string{
+		"no_password_required": strconv.FormatBool(noPassword),
+	}, elastiCacheAllowEmptyValues, map[string]interface{}{})
+	if noPassword {
+		r.IgnoreKeys = append(r.IgnoreKeys, "^authentication_mode$")
+	}
+	return r
 }
 
 // Generate TerraformResources from AWS API,
@@ -284,13 +325,18 @@ func (g *ElastiCacheGenerator) InitResources() error {
 	if err := g.loadSubnetGroups(svc); err != nil {
 		return err
 	}
-	g.loadOptionalResources([]elastiCacheOptionalResourceLoader{
-		{name: "global replication groups", load: func() error { return g.loadGlobalReplicationGroups(svc) }},
-		{name: "serverless caches", load: func() error { return g.loadServerlessCaches(svc) }},
-		{name: "users", load: func() error { return g.loadUsers(svc) }},
-		{name: "user groups", load: func() error { return g.loadUserGroups(svc) }},
-	})
-
+	if err := g.loadGlobalReplicationGroups(svc); err != nil {
+		return fmt.Errorf("describe ElastiCache global replication groups: %w", err)
+	}
+	if err := g.loadServerlessCaches(svc); err != nil {
+		return fmt.Errorf("describe ElastiCache serverless caches: %w", err)
+	}
+	if err := g.loadUsers(svc); err != nil {
+		return fmt.Errorf("describe ElastiCache users: %w", err)
+	}
+	if err := g.loadUserGroups(svc); err != nil {
+		return fmt.Errorf("describe ElastiCache user groups: %w", err)
+	}
 	return nil
 }
 
@@ -298,6 +344,10 @@ func (g *ElastiCacheGenerator) PostConvertHook() error {
 	for i, r := range g.Resources {
 		if r.InstanceInfo.Type != "aws_elasticache_cluster" {
 			continue
+		}
+		// Reported for cross-AZ clusters, but not a zone that can be requested.
+		if r.Item["availability_zone"] == "Multiple" {
+			delete(r.Item, "availability_zone")
 		}
 		for _, parameterGroup := range g.Resources {
 			if parameterGroup.InstanceInfo.Type != "aws_elasticache_parameter_group" {
@@ -316,15 +366,6 @@ func (g *ElastiCacheGenerator) PostConvertHook() error {
 			}
 			if subnet.InstanceState.Attributes["name"] == r.Item["subnet_group_name"] {
 				g.Resources[i].Item["subnet_group_name"] = "${aws_elasticache_subnet_group." + subnet.ResourceName + ".name}"
-			}
-		}
-
-		for _, replicationGroup := range g.Resources {
-			if replicationGroup.InstanceInfo.Type != "aws_elasticache_replication_group" {
-				continue
-			}
-			if replicationGroup.InstanceState.Attributes["replication_group_id"] == r.InstanceState.Attributes["replication_group_id"] {
-				g.Resources[i].Item["replication_group_id"] = "${aws_elasticache_replication_group." + replicationGroup.ResourceName + ".replication_group_id}"
 			}
 		}
 	}
