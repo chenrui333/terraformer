@@ -3,6 +3,7 @@
 package cmd
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -65,13 +66,20 @@ func (plan *ImportPlan) checkRetiredName(name string) error {
 
 func checkSavedRow(r *terraformutils.Resource) error {
 	kind := r.InstanceInfo.Type
-	var field string
-	switch kind {
-	case "panos_address_group", "panos_application_group", "panos_service_group", "panos_administrative_tag", "panos_zone":
-		// A v1 firewall object uses vsys:name and has no v2 location.
-		if (r.InstanceState != nil && !strings.Contains(r.InstanceState.ID, ":")) || hasSavedValue(r, "location") {
+	if strings.HasPrefix(kind, "panos_") {
+		// V1 has no location. Its IDs are names, not an encoded JSON object.
+		var identity map[string]any
+		if r.InstanceState != nil {
+			if data, err := base64.StdEncoding.DecodeString(r.InstanceState.ID); err == nil {
+				_ = json.Unmarshal(data, &identity)
+			}
+		}
+		if identity != nil || hasSavedValue(r, "location") {
 			return fmt.Errorf("%s: v2 objects require a fresh import with --panos-v2; saved plans require v1", kind)
 		}
+	}
+	var field string
+	switch kind {
 	case "azurerm_storage_container":
 		if r.InstanceState != nil && strings.HasPrefix(strings.ToLower(r.InstanceState.ID), "https://") {
 			return fmt.Errorf("%s now uses an ARM resource ID; regenerate the plan instead of renaming state", kind)

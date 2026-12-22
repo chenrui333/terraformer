@@ -264,7 +264,7 @@ func TestPanosV2VisibleFailures(t *testing.T) {
 	for _, tc := range []struct{ name, filter, tags, systems, want string }{
 		{"missing name", blue, `<entry name="red"/>`, "", `"blue" does not exist`},
 		{"missing ID", id, `<entry name="red"/>`, "", `"blue" does not exist`},
-		{"unsupported", blue, `<entry name="blue"><color>color18</color></entry>`, "", `"blue" is inherited or`},
+		{"unsupported", blue, `<entry name="blue"><color>color18</color></entry>`, "", `cannot import panos_administrative_tag "blue"`},
 		{"mistyped vsys", "Name=name;Value=blue", notFoundReply, `<entry name="vsys1"/>`, `vsys "vsys2" does not exist`},
 		{"incomplete list", blue, `<response status="success"><result total-count="2" count="1"/></response>`, "", "incomplete object list"},
 		{"denied", blue, `<response status="error" code="16"><msg><line>private-canary</line></msg></response>`, "", "details withheld"},

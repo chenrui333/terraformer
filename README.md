@@ -347,7 +347,7 @@ Links to download Terraform provider plugins:
     * Cloudflare provider >=5.19.1 - [Cloudflare provider releases](https://github.com/cloudflare/terraform-provider-cloudflare/releases)
     * [Fastly 10.5.0](docs/fastly.md) — [provider releases](https://github.com/fastly/terraform-provider-fastly/releases)
     * NS1 provider >1.8.3 - [here](https://releases.hashicorp.com/terraform-provider-ns1/)
-    * [PAN-OS >= 1.8.3, < 2.0.0 (default); 2.0.15 (opt-in addresses and static address groups)](docs/panos.md)
+    * [PAN-OS >= 1.8.3, < 2.0.0 (default); 2.0.15 (opt-in objects, security profiles, network configuration and rule subsets)](docs/panos.md)
 * VCS
     * GitHub provider >=2.2.1 - [here](https://releases.hashicorp.com/terraform-provider-github/)
 * Monitoring & System Management

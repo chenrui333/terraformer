@@ -12,6 +12,16 @@
       ]
     },
     {
+      "resource": "panos_nat_policy",
+      "service_family": "policy",
+      "reason": "The v2 resource owns every NAT rule at a location, including rules managed elsewhere.",
+      "evidence": "Provider 2.0.15 reads panos_nat_policy in exhaustive mode, so applying it removes rules that the configuration does not list. Terraformer imports an explicitly positioned subset as panos_nat_policy_rules instead.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/docs/resources/nat_policy.md"
+      ]
+    },
+    {
       "resource": "panos_panorama_bgp_auth_profile",
       "service_family": "networking",
       "reason": "Panorama BGP auth profiles require the real shared secret, but PAN-OS discovery returns the placeholder \"(incorrect)\" instead of the secret value.",
@@ -19,6 +29,56 @@
       "status": "secret-required",
       "references": [
         "https://registry.terraform.io/providers/PaloAltoNetworks/panos/latest/docs/resources/panorama_bgp_auth_profile"
+      ]
+    },
+    {
+      "resource": "panos_security_policy",
+      "service_family": "policy",
+      "reason": "The v2 resource owns every security rule at a location, including rules managed elsewhere.",
+      "evidence": "Provider 2.0.15 reads panos_security_policy in exhaustive mode, so applying it removes rules that the configuration does not list. Terraformer imports an explicitly positioned subset as panos_security_policy_rules instead.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/docs/resources/security_policy.md"
+      ]
+    },
+    {
+      "resource": "panos_virtual_router_interface",
+      "service_family": "networking",
+      "reason": "The v2 resource manages one member of a list that the virtual router already owns.",
+      "evidence": "panos_virtual_router stores the same members in its interfaces attribute, so both resources would own the membership.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/docs/resources/virtual_router_interface.md"
+      ]
+    },
+    {
+      "resource": "panos_virtual_router_static_routes_ipv4",
+      "service_family": "networking",
+      "reason": "The v2 resource manages the same routes as the resource for a single route.",
+      "evidence": "Terraformer imports each route as panos_virtual_router_static_route_ipv4. Importing the list resource as well would give each route two owners.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/docs/resources/virtual_router_static_routes_ipv4.md"
+      ]
+    },
+    {
+      "resource": "panos_virtual_router_static_routes_ipv6",
+      "service_family": "networking",
+      "reason": "The v2 resource manages the same routes as the resource for a single route.",
+      "evidence": "Terraformer imports each route as panos_virtual_router_static_route_ipv6. Importing the list resource as well would give each route two owners.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/docs/resources/virtual_router_static_routes_ipv6.md"
+      ]
+    },
+    {
+      "resource": "panos_vlan_entry",
+      "service_family": "networking",
+      "reason": "The v2 resource manages one member of a list that the VLAN already owns.",
+      "evidence": "panos_vlan stores the same members in its interfaces attribute, so both resources would own the membership.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/docs/resources/vlan_entry.md"
       ]
     }
   ]
