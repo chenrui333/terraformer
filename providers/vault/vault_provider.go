@@ -144,6 +144,8 @@ func getSupportedMountServices() map[string]terraformutils.ServiceGenerator {
 func (p *Provider) GetSupportedService() map[string]terraformutils.ServiceGenerator {
 	generators := getSupportedMountServices()
 	generators["policy"] = &ServiceGenerator{resource: "policy"}
+	generators["identity_entity"] = &ServiceGenerator{resource: "identity_entity"}
+	generators["identity_group"] = &ServiceGenerator{resource: "identity_group"}
 	generators["mount"] = &ServiceGenerator{resource: "mount"}
 	return generators
 }

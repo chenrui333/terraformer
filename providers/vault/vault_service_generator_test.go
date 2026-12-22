@@ -125,6 +125,44 @@ func TestVaultRoleDiscovery(t *testing.T) {
 	}
 }
 
+func TestVaultIdentityDiscovery(t *testing.T) {
+	const human, login = "11111111-0000-4000-8000-000000000001", "11111111-0000-4000-8000-000000000002"
+	p := vaultFixture(t, map[string]string{
+		"/v1/identity/entity/id": `{"data":{"keys":["` + human + `","` + login + `"],"key_info":{"` + human + `":{"name":"deployer"},"` + login + `":{"name":"entity_0a1b2c3d"}}}}`,
+		"/v1/identity/group/id":  `{"data":{"keys":["` + login + `"],"key_info":{"` + login + `":{"name":"entity_0a1b2c3d"}}}}`,
+	})
+	for _, tc := range []struct{ service, filter, want string }{
+		{"identity_entity", "", human},
+		{"identity_entity", "identity_entity=" + login, login},
+		{"identity_group", "", login},
+	} {
+		var filters []string
+		if tc.filter != "" {
+			filters = append(filters, tc.filter)
+		}
+		rows := discover(t, p, tc.service, filters...)
+		if len(rows) != 1 || rows[0].InstanceState.ID != tc.want || rows[0].InstanceInfo.Type != "vault_"+tc.service {
+			t.Errorf("%s %q: got %v, want %s", tc.service, tc.filter, rows, tc.want)
+		}
+	}
+}
+
+func TestVaultExternalGroupMembers(t *testing.T) {
+	for typ, kept := range map[string]bool{"internal": true, "external": false} {
+		r := terraformutils.NewSimpleResource("group", "group", "vault_identity_group", "vault", nil)
+		r.InstanceState.Attributes["type"] = typ
+		r.Item = map[string]any{"type": typ, "policies": []any{"read"}, "member_entity_ids": []any{"entity"}}
+		g := &ServiceGenerator{resource: "identity_group"}
+		g.Resources = []terraformutils.Resource{r}
+		if err := g.PostConvertHook(); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := r.Item["member_entity_ids"]; ok != kept || r.Item["policies"] == nil {
+			t.Errorf("%s group: %v", typ, r.Item)
+		}
+	}
+}
+
 func TestVaultEmptyRoleListingPreservesOtherMounts(t *testing.T) {
 	p := vaultFixture(t, map[string]string{
 		"/v1/sys/mounts":   `{"data":{"empty/":{"type":"pki"},"issuer/":{"type":"pki"}}}`,

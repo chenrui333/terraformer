@@ -15,7 +15,22 @@ Example:
 
 Use `--targets` to limit discovery to specific realms. A resource filter does
 not constrain the realm API calls. Protect generated plans, configuration and
-state as sensitive, including client secrets and authentication settings.
+state as sensitive, including authentication settings. Terraformer leaves
+`client_secret` out of its output. The argument is optional and computed, so
+omitting it keeps the existing secret, but a later Terraform refresh reads it
+into state again.
+
+Objects that Keycloak creates with every realm are skipped unless you select
+them by exact ID: the `account`, `account-console`, `admin-cli`, `broker`,
+`realm-management` and `security-admin-console` clients (and `*-realm` clients
+in `master`), the default client scopes, the `offline_access`,
+`uma_authorization` and `default-roles-*` roles, and built-in authentication
+flows. For example, use `--filter=openid_client=CLIENT_UUID`. Select objects
+that an existing state already manages before replacing that state. Default
+groups are imported only when the realm has some.
+
+Subgroups require Keycloak's group search, which Terraformer uses to read whole
+group trees. Users are read in pages of 100.
 
 Terraformer skips legacy script-based OIDC mappers: `keycloak/keycloak` 5.11.0
 has no `keycloak_openid_script_protocol_mapper` resource. Regenerate old plans
