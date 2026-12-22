@@ -1,0 +1,16 @@
+providers/aws/cloudwatch.go
+  h_9df9c32c3f321d 45-52,54-57,59-60,62,87-88,108,116,138-147,162-167,196-198,204,206
+providers/aws/cloudwatch_test.go
+  h_9df9c32c3f321d 152,171-174,178,180-181,185-191,193,195-196,199-210,212-214,216-222,224-226,228-236,240,242-245,247,250,253-258
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8d0182741f300a5d99152db331559060277a4729",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
