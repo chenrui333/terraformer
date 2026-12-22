@@ -17,6 +17,7 @@ type PanosProvider struct { //nolint
 	V2                bool
 	ExplicitRuleGroup bool
 	vsys              string
+	endpoint          string
 	location          objectLocation
 }
 
@@ -38,13 +39,21 @@ func checkProviderVersion() error {
 }
 
 func (p *PanosProvider) Init(args []string) error {
-	p.vsys = ""
+	p.vsys, p.endpoint = "", ""
 	p.location = objectLocation{}
 	if p.V2 {
 		return p.initV2(args)
 	}
 
-	if len(args) != 1 || args[0] == "" {
+	// Saved plans also carry the hashed device endpoint for output ownership.
+	var vsys, endpoint string
+	switch len(args) {
+	case 1:
+		vsys = args[0]
+	case 2:
+		vsys, endpoint = args[0], args[1]
+	}
+	if vsys == "" {
 		return errors.New("panos: vsys is required")
 	}
 
@@ -53,7 +62,7 @@ func (p *PanosProvider) Init(args []string) error {
 		return err
 	}
 
-	p.vsys = args[0]
+	p.vsys, p.endpoint = vsys, endpoint
 
 	return nil
 }

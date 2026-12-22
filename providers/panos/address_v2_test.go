@@ -153,7 +153,7 @@ func TestPanosV2StaticAddressGroups(t *testing.T) {
 			if err := g.PostConvertHook(); err != nil {
 				t.Fatal(err)
 			}
-			if members, ok := r.Item["static"].([]string); !ok || !slices.Equal(members, []string{"Nested", "A"}) {
+			if members, ok := r.Item["static"].([]any); !ok || !slices.Equal(members, []any{"Nested", "A"}) {
 				t.Fatalf("lost refreshed membership: %v", r.Item)
 			}
 			if location, err := json.Marshal(r.Item["location"]); err != nil || string(location) != tc.location {

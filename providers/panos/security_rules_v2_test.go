@@ -72,6 +72,7 @@ func TestSecurityRuleReadBoundaries(t *testing.T) {
 		wantDiscoveryError, wantRefreshError       bool
 	}{
 		{"valid", order, fields, both, ruleAnchor, order, false, false},
+		{"incomplete list", order, fields, both, ruleAnchor, order, true, false},
 		{"missing prefix", "Z A end", fields, both, ruleAnchor, order, true, false},
 		{"missing suffix", "start Z A", fields, both, ruleAnchor, order, true, false},
 		{"noncontiguous", "start Z extra A end", fields, both, ruleAnchor, order, true, false},
@@ -98,7 +99,11 @@ func TestSecurityRuleReadBoundaries(t *testing.T) {
 				if r.FormValue("type") != "config" || r.FormValue("action") != "get" {
 					t.Error("unexpected PAN-OS operation")
 				}
-				fmt.Fprint(w, `<response status="success"><result>`)
+				if tc.name == "incomplete list" {
+					fmt.Fprint(w, `<response status="success"><result total-count="9" count="4">`)
+				} else {
+					fmt.Fprint(w, `<response status="success"><result>`)
+				}
 				switch r.FormValue("xpath") {
 				case path + "/@name":
 					seq := tc.initial
