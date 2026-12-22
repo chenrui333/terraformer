@@ -1,0 +1,16 @@
+providers/github/repository_settings.go
+  h_9df9c32c3f321d 96-101,159-162,211-213
+providers/github/repository_settings_test.go
+  h_9df9c32c3f321d 10,25-27,96-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a40163fb60e4b07d024a9f09b5d5a8dde1981b9c",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
