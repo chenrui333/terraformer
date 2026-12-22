@@ -96,9 +96,6 @@ var terraformResources = map[string]gcpResourceRenderable{
 		terraformName:    "google_compute_region_instance_group_manager",
 		allowEmptyValues: []string{"name", "health_check"},
 	},
-	"regionSslCertificates": basicGCPResource{
-		terraformName: "google_compute_region_ssl_certificate",
-	},
 	"regionTargetHttpProxies": basicGCPResource{
 		terraformName: "google_compute_region_target_http_proxy",
 	},

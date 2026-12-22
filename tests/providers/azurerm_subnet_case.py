@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """A routed application subnet with a NAT gateway, NSG, and split child resources."""
+import re
+
 from azurerm_case import GROUP, GROUP_ID, arm_case
 
 
@@ -55,5 +57,18 @@ def case(key):
                 raise RuntimeError('incorrect subnet association')
         return attrs['id']
 
+    def check_hcl(files):
+        # Inline children are computed when omitted. Writing them as well as
+        # the split resources would give one route or rule two owners.
+        for name, block in (('route_table', 'route'), ('network_security_group', 'security_rule')):
+            for path, text in files.items():
+                if path.endswith(f'/{name}.tf') and re.search(rf'^\s+{block}\s*(=\s*\[|\{{)', text, re.M):
+                    raise RuntimeError(f'{name} duplicates split {block} resources')
+        text = ''.join(files.values())
+        for value in ('10.60.0.0/16', '10.48.0.4', '443'):
+            if f'"{value}"' not in text:
+                raise RuntimeError(f'lost route or rule configuration: {value}')
+
     result['identity'] = verify
+    result['check_hcl'] = check_hcl
     return result

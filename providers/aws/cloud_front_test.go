@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -232,6 +233,28 @@ func TestCloudFrontSubscriptionDiscovery(t *testing.T) {
 	}
 }
 
+func TestCloudFrontReportsUndeployedDistributions(t *testing.T) {
+	svc := cloudFrontTestReader(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		fmt.Fprint(w, `<DistributionList><Items>
+			<DistributionSummary><Id>D1</Id><Status>InProgress</Status></DistributionSummary>
+			<DistributionSummary><Id>D2</Id><Status>InProgress</Status></DistributionSummary>
+			</Items><IsTruncated>false</IsTruncated></DistributionList>`)
+	})
+	output := captureDiscoveryLog(t)
+	g := &CloudFrontGenerator{}
+	if err := g.ParseFilters([]string{"cloudfront_distribution=D1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.loadResources(svc); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Resources) != 0 || !strings.Contains(output.String(), "Skipping CloudFront distribution D1") ||
+		strings.Contains(output.String(), "D2") {
+		t.Fatalf("expected a diagnostic for the selected distribution only: %v, %s", g.Resources, output)
+	}
+}
+
 func TestCloudFrontRejectsIncompleteInventory(t *testing.T) {
 	for _, tc := range []struct{ filter, body string }{
 		{"cloudfront_distribution=D1", `<DistributionList><IsTruncated>true</IsTruncated></DistributionList>`},
@@ -239,6 +262,18 @@ func TestCloudFrontRejectsIncompleteInventory(t *testing.T) {
 		{"cloudfront_origin_request_policy=O1", `<OriginRequestPolicyList><NextMarker>cycle</NextMarker></OriginRequestPolicyList>`},
 		{"cloudfront_response_headers_policy=R1", `<ResponseHeadersPolicyList><NextMarker>cycle</NextMarker></ResponseHeadersPolicyList>`},
 		{"cloudfront_origin_access_control=A1", `<OriginAccessControlList><IsTruncated>true</IsTruncated></OriginAccessControlList>`},
+		{"cloudfront_origin_access_identity=I1", `<CloudFrontOriginAccessIdentityList><IsTruncated>true</IsTruncated><NextMarker>cycle</NextMarker></CloudFrontOriginAccessIdentityList>`},
+		{"cloudfront_realtime_log_config=L1", `<RealtimeLogConfigs><NextMarker>cycle</NextMarker></RealtimeLogConfigs>`},
+		{"cloudfront_function=F1", `<FunctionList><NextMarker>cycle</NextMarker></FunctionList>`},
+		{"cloudfront_public_key=K1", `<PublicKeyList><NextMarker>cycle</NextMarker></PublicKeyList>`},
+		{"cloudfront_key_group=G1", `<KeyGroupList><NextMarker>cycle</NextMarker></KeyGroupList>`},
+		{"cloudfront_field_level_encryption_config=E1", `<FieldLevelEncryptionList><NextMarker>cycle</NextMarker></FieldLevelEncryptionList>`},
+		{"cloudfront_field_level_encryption_profile=P1", `<FieldLevelEncryptionProfileList><NextMarker>cycle</NextMarker></FieldLevelEncryptionProfileList>`},
+		{"cloudfront_continuous_deployment_policy=C1", `<ContinuousDeploymentPolicyList><NextMarker>cycle</NextMarker></ContinuousDeploymentPolicyList>`},
+		{"cloudfront_vpc_origin=V1", `<VpcOriginList><NextMarker>cycle</NextMarker></VpcOriginList>`},
+		{"Type=cloudfront_key_value_store;Name=status;Value=READY", `<KeyValueStoreList><NextMarker>cycle</NextMarker></KeyValueStoreList>`},
+		{"Type=cloudfront_anycast_ip_list;Name=name;Value=ips", `<AnycastIpListCollection><NextMarker>cycle</NextMarker></AnycastIpListCollection>`},
+		{"Type=cloudfront_connection_group;Name=name;Value=site", `<ListConnectionGroupsResult><NextMarker>cycle</NextMarker></ListConnectionGroupsResult>`},
 	} {
 		t.Run(tc.filter, func(t *testing.T) {
 			calls := 0

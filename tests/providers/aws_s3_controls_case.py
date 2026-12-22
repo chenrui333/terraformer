@@ -182,8 +182,6 @@ def case(key):
                   "aws_s3_bucket_request_payment_configuration": [site], "aws_s3_bucket_website_configuration": both},
         discovery=denied, reads=[*tag_paths, f"{docs}?website", f"{docs}?logging"],
     )
-    result["deny_individually"] = denied
     result["request_name"] = request_name
-    result["denied"] = lambda message: (403, f"<Error><Code>AccessDenied</Code><Message>{message}</Message></Error>", XML)
     result["identity"] = identity
     return result

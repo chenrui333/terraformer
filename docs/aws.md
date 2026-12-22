@@ -52,7 +52,8 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_lb_listener_certificate`
     * `aws_lb_target_group`
     * `aws_lb_target_group_attachment`
-    * Only active load balancers and their listeners are imported. The listener owns the default certificate; additional SNI certificates are imported separately. Network Load Balancer subnet mappings retain their fixed addresses.
+    * Only active load balancers, including those AWS reports as `active_impaired`, and their listeners are imported. The listener owns the default certificate; additional SNI certificates are imported separately. Network Load Balancer subnet mappings retain their fixed addresses.
+    * Targets registered by Amazon ECS services or EC2 Auto Scaling groups are skipped, because those services replace them. When a target group has IP or instance targets, discovery also requires `ecs:ListClusters`, `ecs:ListServices` and `ecs:DescribeServices`; instance targets outside ECS also require `autoscaling:DescribeAutoScalingGroups`. A filter for another load balancer type, such as `--filter="aws_lb='<arn>'"`, skips target attachments and these reads.
 *   `api_gateway`
     * `aws_api_gateway_account`
     * `aws_api_gateway_authorizer`
@@ -74,6 +75,10 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_api_gateway_usage_plan`
     * `aws_api_gateway_usage_plan_key`
     * `aws_api_gateway_vpc_link`
+    * Any failed read stops the import. Use typed filters to read only the selected types; a REST API filter also limits the methods, stages and other children to that API. For example, `--filter='Type=api_gateway_stage;Name=rest_api_id;Value=abc123'` needs no access to usage plans, API keys or domain names.
+    * API key values are not written to configuration, state or saved plans. Terraform and OpenTofu read them again on refresh, so protect any state you save afterwards.
+    * Stages and integrations are skipped, with a log message, when a stage variable or literal request parameter looks like a credential. Mapping templates are not inspected; review them before sharing output.
+    * Usage plans, API keys and VPC links that share a name include their ID in the Terraform address.
 *   `api_gatewayv2`
     * `aws_apigatewayv2_api`
     * `aws_apigatewayv2_api_mapping`
@@ -87,6 +92,12 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_apigatewayv2_route_response`
     * `aws_apigatewayv2_stage`
     * `aws_apigatewayv2_vpc_link`
+    * Any failed read stops the import. Typed filters limit discovery to the selected types and, by `api_id`, to one API.
+    * Routes, integrations and stages created by quick create belong to API Gateway and cannot be imported. Auto-deploy stages omit `deployment_id`, and their automatic deployments are not imported. The credential rule for `api_gateway` stages and integrations also applies here.
+*   `appautoscaling`
+    * `aws_appautoscaling_policy`
+    * `aws_appautoscaling_target`
+    * Filter targets by `service_namespace/resource_id/scalable_dimension`, and policies by the same ID followed by `/policy_name`. To read a single service, use `--filter='Type=appautoscaling_target;Name=service_namespace;Value=ecs'`. Service-linked roles are left for AWS to assign. The alarms of target tracking policies belong to Application Auto Scaling.
 *   `appconfig`
     * `aws_appconfig_application`
     * `aws_appconfig_configuration_profile`
@@ -212,6 +223,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_cloudfront_realtime_log_config`
     * `aws_cloudfront_response_headers_policy`
     * `aws_cloudfront_vpc_origin`
+    * Distributions that are still deploying are skipped with a message, along with their monitoring subscriptions in unfiltered scans. Rerun after the deployment completes.
     * Use typed filters to limit discovery to selected families, e.g. `--filter='Type=cloudfront_connection_group;Name=id;Value=CGROUP123EXAMPLE'`. Monitoring subscription IDs are distribution IDs; key value store import IDs are names, not refreshed UUIDs.
     * With AWS provider 6.75.0, Terraformer imports deployed standard IPv4 Anycast lists (3 or 21 addresses, no IPAM) and deployed non-default connection groups without viewer fallback. Distribution discovery includes only deployed, non-tenant distributions. Only custom cache, origin request and response headers policies are imported.
     * Unfiltered discovery skips unavailable optional families, including those denied by IAM. Select a type explicitly to require read access to that family. Unexpected discovery failures stop the import.
@@ -333,6 +345,10 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_dynamodb_resource_policy`
     * `aws_dynamodb_table`
     * `aws_dynamodb_table_export`
+    * Any failed read stops the import. Typed filters limit discovery to the selected types.
+    * Table import also needs `application-autoscaling:DescribeScalableTargets` when a table has provisioned capacity. Generated tables omit read or write capacity that Application Auto Scaling changes; import the scaling itself with `appautoscaling`. Index capacity cannot be omitted, so add `global_secondary_index` to `ignore_changes` for tables with autoscaled indexes.
+    * Warm throughput is omitted because DynamoDB raises it with traffic. Set `warm_throughput` manually to keep a pre-warmed minimum.
+    * Every replica of a global table is a table in its own Region and lists the others. Import a global table from only one Region so that a single configuration owns its replicas.
 *   `ebs`
     * `aws_ebs_default_kms_key`
     * `aws_ebs_encryption_by_default`
@@ -749,6 +765,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_route53_delegation_set`
     * `aws_route53_key_signing_key`
     * `aws_route53_hosted_zone_dnssec`
+    * Requires `route53:GetDNSSEC`, `route53:ListQueryLoggingConfigs` and `route53:ListReusableDelegationSets`. A denied or failed read stops the import instead of omitting those resources. DNSSEC is not read for private zones, which cannot be signed.
 *   `route53_resolver`
     * `aws_route53_resolver_config`
     * `aws_route53_resolver_dnssec_config`
@@ -765,6 +782,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
 *   `route_table`
     * `aws_route_table`
     * `aws_route_table_association` (explicit subnet or gateway associations only)
+    * Only route tables owned by the current account are imported. A participant in a shared VPC cannot manage the VPC owner's tables.
     * New imports omit `aws_main_route_table_association`: AWS does not return the original main route table needed to undo a replacement. Saved plans containing it are rejected. Regenerate into a separate directory. Back up existing state and remove any previously generated main association from Terraform management **without destroying it** before adopting the new configuration.
 *   `s3`
     * `aws_s3_bucket`
@@ -944,7 +962,8 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_ec2_transit_gateway_route_table_association`
     * `aws_ec2_transit_gateway_route_table_propagation`
     * `aws_ec2_transit_gateway_vpc_attachment`
-    * Only available, account-owned gateways establish local peering ownership. Terraformer imports available VPC attachments from the VPC owner's side, even when the gateway is shared. It skips default association and propagation route tables.
+    * Only account-owned gateways that are available or being modified are imported. Any account-owned gateway establishes local peering ownership. Terraformer imports available VPC attachments from the VPC owner's side, even when the gateway is shared.
+    * A gateway's default association route table is skipped with a message; its static routes and prefix list references are still imported with the literal table ID. A table that is only the default for propagation is imported. AWS does not report who created it, so if AWS created it with the gateway, remove it from the generated configuration and state.
 *   `verifiedaccess`
     * `aws_verifiedaccess_endpoint`
     * `aws_verifiedaccess_group`
@@ -954,7 +973,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_vpc`
 *   `vpc_endpoint`
     * `aws_vpc_endpoint`
-    * Only available endpoints not managed by another AWS service are imported.
+    * Only available endpoints not managed by another AWS service are imported. Endpoints in other states, such as `pendingAcceptance`, are skipped with a message.
 *   `vpc_endpoint_service`
     * `aws_vpc_endpoint_service` (available Network or Gateway Load Balancer services only)
     * Requires `ec2:DescribeVpcEndpointServiceConfigurations` and `ec2:DescribeVpcEndpointServicePermissions`. Allowed principals are managed inline. Use `--filter=vpc_endpoint_service=vpce-svc-0123456789abcdef0` to narrow discovery.

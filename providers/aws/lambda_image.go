@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
@@ -60,6 +61,10 @@ func lambdaStateSettled(state lambdatypes.State) bool {
 	return false
 }
 
+func lambdaImageGuidance(name, reason string) error {
+	return importreport.Guidance(fmt.Sprintf("Lambda image function %q: %s", name, reason))
+}
+
 func (g *LambdaGenerator) addLambdaImage(svc *lambdaSDKReader, name, arn string) error {
 	// ListFunctions does not include the authored image URI or lifecycle
 	// status. GetFunction can also return a successful but incomplete result.
@@ -70,20 +75,20 @@ func (g *LambdaGenerator) addLambdaImage(svc *lambdaSDKReader, name, arn string)
 	config := output.Configuration
 	switch {
 	case config == nil || StringValue(config.FunctionArn) != arn || StringValue(config.FunctionName) != name:
-		return fmt.Errorf("importing Lambda image function %s: missing or mismatched function identity", name)
+		return lambdaImageGuidance(name, "missing or mismatched function identity")
 	case config.PackageType != lambdatypes.PackageTypeImage || output.Code == nil || StringValue(output.Code.ImageUri) == "":
-		return fmt.Errorf("importing Lambda image function %s: cannot recover image_uri", name)
+		return lambdaImageGuidance(name, "cannot recover image_uri")
 	case config.State == lambdatypes.StateFailed:
-		return fmt.Errorf("importing Lambda image function %s: its creation failed; recreate it or select a different function_name", name)
+		return lambdaImageGuidance(name, "its creation failed; recreate it or select a different function_name")
 	case config.LastUpdateStatus == lambdatypes.LastUpdateStatusFailed:
 		// Lambda still runs the previous code, so this may not describe it.
-		return fmt.Errorf("importing Lambda image function %s: its last update failed; update it successfully or select a different function_name", name)
+		return lambdaImageGuidance(name, "its last update failed; update it successfully or select a different function_name")
 	case !lambdaStateSettled(config.State) || config.LastUpdateStatus != lambdatypes.LastUpdateStatusSuccessful:
-		return fmt.Errorf("importing Lambda image function %s: retry after the function and its last update are stable", name)
+		return lambdaImageGuidance(name, "retry after the function and its last update are stable")
 	case config.Environment != nil && (len(config.Environment.Variables) != 0 || config.Environment.Error != nil):
-		return fmt.Errorf("importing Lambda image function %s: refusing to export environment variables; select a different function_name", name)
+		return lambdaImageGuidance(name, "refusing to export environment variables; select a different function_name")
 	case output.TagsError != nil || (config.ImageConfigResponse != nil && config.ImageConfigResponse.Error != nil):
-		return fmt.Errorf("importing Lambda image function %s: incomplete tags or image configuration", name)
+		return lambdaImageGuidance(name, "incomplete tags or image configuration")
 	}
 	// ARN is the existing Terraformer selector. Import by function name so
 	// the AWS provider initializes its native ID and null timeouts on read.

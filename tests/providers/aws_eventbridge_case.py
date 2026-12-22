@@ -152,7 +152,7 @@ def case(key):
             "aws_cloudwatch_event_rule": [nightly, f"{bus}/{generated}"],
             "aws_cloudwatch_event_target": [f"{nightly}/batch", f"{nightly}/queue", f"{bus}/{generated}/audit", f"{bus}/{generated}/queue"],
         },
-        "discovery": discovery, "deny_individually": discovery,
+        "discovery": discovery,
         "reads": [f"AWSEvents.{operation}" for operation in (
             "DescribeEventBus", "DescribeRule", "ListTargetsByRule", "DescribeArchive", "DescribeApiDestination")],
         "identity": identity,

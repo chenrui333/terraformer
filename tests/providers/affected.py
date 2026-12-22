@@ -7,17 +7,27 @@ import subprocess
 import sys
 
 
+SHARED = {f'tests/providers/{name}' for name in ('functional.py', 'functional.sh', 'qualify.py')}
+
+
 def affected(files, modules, imports, available):
     result = set()
     for filename in files:
+        # Every case uses the harness and the shared import and output paths.
+        if (filename in SHARED or re.fullmatch(r'(terraformutils/.*|cmd/(?!provider_cmd_)[^/]+|main)\.go', filename)
+                and not filename.endswith('_test.go')):
+            return ['all']
         if filename.startswith('tests/kubernetes/'):
             result.add('kubernetes')  # paired with Helm
         if filename.startswith('tests/providers/yandex/'):
             result.add('yandex')
         if filename.endswith('_test.go'):
             continue
-        if filename.startswith('tests/providers/') and filename.endswith('_case.py'):
+        # Helpers such as aws_api.py carry their provider's prefix too.
+        if re.fullmatch(r'tests/providers/(?!test_)[^/]+\.py', filename):
             result.add(Path(filename).stem.split('_')[0])
+        if filename == 'tests/providers/azuread_case.py':
+            result.add('azurerm')  # shares the Entra login fixture
         match = re.fullmatch(r'providers/([^/]+)/.*\.go|cmd/provider_cmd_([a-z0-9]+)\.go', filename)
         if match:
             result.add(match[1] or match[2])

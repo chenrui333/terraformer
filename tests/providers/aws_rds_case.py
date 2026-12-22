@@ -77,7 +77,10 @@ def case(key):
         key, "rds", "rds", respond,
         expected={"aws_db_subnet_group": [subnet_group], "aws_db_parameter_group": [parameter_group],
                   "aws_rds_cluster_parameter_group": [cluster_group]},
-        discovery=["DescribeDBClusters", "DescribeDBInstances", "DescribeDBSubnetGroups", "DescribeDBParameterGroups"],
+        discovery=["DescribeDBClusters", "DescribeDBInstances", "DescribeDBSubnetGroups", "DescribeDBParameterGroups",
+                   "DescribeDBClusterParameterGroups", "DescribeDBClusterEndpoints", "DescribeDBClusterSnapshots",
+                   "DescribeDBProxies", "DescribeDBSnapshots", "DescribeOptionGroups", "DescribeEventSubscriptions",
+                   "DescribeGlobalClusters"],
         reads=["DescribeDBSubnetGroups", "DescribeDBParameterGroups", "DescribeDBParameters",
                "DescribeDBClusterParameterGroups", "DescribeDBClusterParameters", "ListTagsForResource"],
     )

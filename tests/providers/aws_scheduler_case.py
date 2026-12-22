@@ -88,6 +88,5 @@ def case(key):
                   "aws_scheduler_schedule_group": [reports]},
         discovery=discovery, reads=[f"/schedules/{daily}", f"/schedules/{generated}", f"/schedule-groups/{reports}"],
     )
-    result["deny_individually"] = discovery
     result["identity"] = identity
     return result

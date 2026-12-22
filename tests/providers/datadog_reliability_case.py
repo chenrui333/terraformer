@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Objectives, downtimes, log indexes and log metrics, without finished downtimes."""
 from datadog_case import datadog_case
-from strict import strict
 
 
 def case(key):
@@ -110,4 +109,4 @@ def case(key):
             'datadog_logs_index': ['audit', 'main'],
             'datadog_logs_metric': ['checkout.duration', 'checkout.errors'],
         })
-    return strict(config, individually=discovery)
+    return config

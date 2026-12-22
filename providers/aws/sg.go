@@ -296,11 +296,15 @@ func (g *SecurityGenerator) InitResources() error {
 		return fmt.Errorf("missing account ID for security group discovery")
 	}
 	svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
+	seen := awsPageTokens{}
 	p := ec2.NewDescribeSecurityGroupsPaginator(svc, &ec2.DescribeSecurityGroupsInput{})
 	var resourcesToFilter []types.SecurityGroup
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeSecurityGroups", page.NextToken, false); err != nil {
 			return err
 		}
 		// Filter before cycle detection: references to shared or default groups

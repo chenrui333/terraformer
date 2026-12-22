@@ -77,6 +77,5 @@ def case(key):
                   "aws_sqs_queue_redrive_allow_policy": [base + letters]},
         discovery=discovery, reads=["GetQueueAttributes", "ListQueueTags"],
     )
-    result["deny_individually"] = result["discovery"]
     result["identity"] = identity
     return result

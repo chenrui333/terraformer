@@ -222,6 +222,8 @@ github.com/aws/aws-sdk-go-v2/service/appconfig v1.56.2 h1:fnz3y5y8cnSbmO/t3IadtQ
 github.com/aws/aws-sdk-go-v2/service/appconfig v1.56.2/go.mod h1:jxm/bHNANIJyuVKdQtxQxOASbq2ySE7vNg7zToh/c5g=
 github.com/aws/aws-sdk-go-v2/service/appintegrations v1.55.2 h1:4lkynODXrORY29xn9kDV29D1yCcjU71HzXpzOnBS4Sc=
 github.com/aws/aws-sdk-go-v2/service/appintegrations v1.55.2/go.mod h1:lFdeEtYPPwlgkEyVcJPKjuU3+l103wclgernNOwwH7Q=
+github.com/aws/aws-sdk-go-v2/service/applicationautoscaling v1.53.2 h1:lMAqj9Fovyqr08+QQl4F5S4U3uSpne5UPZlvSmtUjnA=
+github.com/aws/aws-sdk-go-v2/service/applicationautoscaling v1.53.2/go.mod h1:+UzVlB0dPGLAoht6SluQtVP9MN9N+VAHRY/Whc0TdtM=
 github.com/aws/aws-sdk-go-v2/service/apprunner v1.50.2 h1:zWb7h60bT+dblKcq65Aoyp0dRB8OC/O6fPTANeYYlnk=
 github.com/aws/aws-sdk-go-v2/service/apprunner v1.50.2/go.mod h1:dY1v4mzf1ZGAA3Zo435h8kVPSEXjoiqc3S85vp6d5c0=
 github.com/aws/aws-sdk-go-v2/service/appstream v1.79.1 h1:dh1sXF/RvrCfu1y7jRe+MMT0Dxqa77iefp7YObRF3d8=

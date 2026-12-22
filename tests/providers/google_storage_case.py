@@ -44,7 +44,7 @@ def case(key):
         }
 
     grant = f'b/{name}/roles/storage.objectViewer'
-    return adc_case(
+    fixture = adc_case(
         key, 'gcs',
         discovery={(host, collection): buckets,
                    (host, f'{bucket_path}/notificationConfigs'): {'kind': 'storage#notifications', 'items': []}},
@@ -57,3 +57,6 @@ def case(key):
             f'{grant}/user:auditor@example.org/review/Audit ${{archive}}/request.time < timestamp("2030-01-01T00:00:00Z")',
         ]},
     )
+    # The importer reads the policy itself, before the provider refresh.
+    fixture['deny_individually'] = [policy_path]
+    return fixture

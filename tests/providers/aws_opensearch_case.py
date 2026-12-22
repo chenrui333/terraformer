@@ -44,4 +44,5 @@ def case(key):
         return None
 
     return api_case(key, 'opensearch', 'es', handle, expected={'aws_opensearch_vpc_endpoint': [active]},
-                    discovery=[domains, endpoints], reads=[describe])
+                    discovery=[domains, endpoints, describe, f'{base}/cc/inboundConnection/search',
+                               f'{base}/cc/outboundConnection/search'], reads=[describe])

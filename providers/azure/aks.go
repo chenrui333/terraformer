@@ -62,5 +62,5 @@ func provisioned(id, state string, explicit bool) (bool, error) {
 	case "Failed", "Canceled":
 		return false, ineligibleARM(id, "its last operation ended as "+state, explicit)
 	}
-	return false, unsettledARM(id, state)
+	return false, unsettledARM(id)
 }

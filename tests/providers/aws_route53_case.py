@@ -106,7 +106,8 @@ def case(key):
         key, "route53", "route53", handle,
         expected={"aws_route53_zone": [zone_id],
                   "aws_route53_record": sorted(f"{zone_id}_{name}_{kind}_{identifier}" for name, kind, identifier, _ in rrsets)},
-        discovery=[zones, records], reads=[zone, records, tags],
+        discovery=[zones, records, f"{zone}/dnssec", f"{api}/healthcheck", f"{api}/queryloggingconfig", f"{api}/delegationset"],
+        reads=[zone, records, tags],
     )
     result["identity"] = identity
     return result

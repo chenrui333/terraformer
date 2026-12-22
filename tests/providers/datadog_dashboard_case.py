@@ -30,10 +30,10 @@ def case(key):
         payload = json.loads(body)
         widgets = payload.get('widgets', [])
         if len(widgets) != 1 or payload.get('layout_type') != summary['layout_type']:
-            return 400, {'errors': ['unexpected dashboard layout']}
+            return None
         definition = widgets[0].get('definition', {})
         if any(definition.get(field) != value for field, value in note.items()):
-            return 400, {'errors': ['unexpected note widget']}
+            return None
         return 200, {'results': [{'is_valid': True, 'widget_type': 'note'}]}
 
     return datadog_case(key, 'dashboard', [summary['id']], [base], [detail], get, validate=validate)

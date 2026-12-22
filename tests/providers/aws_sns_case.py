@@ -131,7 +131,6 @@ def case(key):
         discovery=discovery, reads=["GetTopicAttributes", "ListTagsForResource", "GetSubscriptionAttributes"],
     )
     result["sensitive"] = [*result["sensitive"], password + "@alerts", token]
-    result["deny_individually"] = discovery
     result["denied"] = lambda message: (403, ("<ErrorResponse><Error><Type>Sender</Type><Code>AuthorizationError</Code>"
                                               f"<Message>{message}</Message></Error></ErrorResponse>"), XML)
     result["identity"] = identity

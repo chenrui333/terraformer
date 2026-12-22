@@ -36,17 +36,18 @@ def metadata(deny):
     def partition(index):
         return pack('>hiiiiiii', 0, index, 1, 1, 1, 1, 1, 0)
 
-    # Cluster authorization failure is fatal; a topic-only denial can be skipped.
-    topic = pack('>h', 31 if deny else 0) + string(TOPIC) + pack('>?i', False, 0 if deny else 2)
+    topic = pack('>h', 29 if deny else 0) + string(TOPIC) + pack('>?i', False, 0 if deny else 2)
     internal = pack('>h', 0) + string('__consumer_offsets') + pack('>?i', True, 1) + partition(0)
     return header + topic + (b'' if deny else partition(0) + partition(1)) + internal
 
 
-def describe_configs():
+def describe_configs(deny):
     # Dynamic topic override and a broker default; only the former is managed.
     def entry(key, value, source):
         return string(key) + string(value) + pack('>?b?i', False, source, False, 0)
 
+    if deny:
+        return pack('>iihhb', 0, 1, 29, -1, 2) + string(TOPIC) + pack('>i', 0)
     return (pack('>iihhb', 0, 1, 0, -1, 2) + string(TOPIC) + pack('>i', 2)
             + entry('retention.ms', '3600000', 1) + entry('cleanup.policy', 'delete', 5))
 
@@ -73,21 +74,21 @@ class KafkaHandler(StreamRequestHandler):
             response = self.response(key, version, client, body)
             self.wfile.write(pack('>ii', len(response) + 4, correlation) + response)
 
+    def denied(self, operation):
+        self.server.requests.append(operation)
+        return self.server.denies(operation)
+
     def response(self, key, version, client, body):
         if key == API_VERSIONS:
             return api_versions(version)
         if version != VERSIONS.get(key):
             raise ValueError(f'unexpected Kafka API {key} v{version}')
         if key == METADATA:
-            self.server.requests.append(f'{client}:Metadata')
-            return metadata(self.server.deny)
+            return metadata(self.denied(f'{client}:Metadata'))
         if key == DESCRIBE_CONFIGS and body.startswith(pack('>ib', 1, 2) + string(TOPIC)):
-            self.server.requests.append(f'{client}:DescribeConfigs:{TOPIC}')
-            return describe_configs()
+            return describe_configs(self.denied(f'{client}:DescribeConfigs:{TOPIC}'))
         if key == DESCRIBE_ACLS:
-            if body[0] == 2:
-                self.server.requests.append(f'{client}:DescribeAcls:Topic')
-            return describe_acls(body[0], self.server.deny)
+            return describe_acls(body[0], body[0] == 2 and self.denied(f'{client}:DescribeAcls:Topic'))
         raise ValueError(f'unexpected request for Kafka API {key}')
 
 

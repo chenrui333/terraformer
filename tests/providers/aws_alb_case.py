@@ -1,7 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-"""An active ALB, HTTPS forwarding listener, paginated SNI list and HTTP target group."""
+"""An impaired but serving ALB, SNI pages, and static beside ECS-managed targets."""
+
+import json
 
 from aws_api import ACCOUNT, REGION, query_case
+
+
+ECS = "AmazonEC2ContainerServiceV20141113."
 
 
 def case(key):
@@ -10,6 +15,12 @@ def case(key):
     lb = f"{prefix}:loadbalancer/{path}"
     listener = f"{prefix}:listener/{path}/1111111111111111"
     target = f"{prefix}:targetgroup/fixture-app/2222222222222222"
+    task_target = f"{prefix}:targetgroup/fixture-ecs/3333333333333333"
+    names = {target: "fixture-app", task_target: "fixture-ecs"}
+    addresses = {target: "10.0.0.9", task_target: "10.0.1.20"}
+    cluster = f"arn:aws:ecs:{REGION}:{ACCOUNT}:cluster/web"
+    service = f"arn:aws:ecs:{REGION}:{ACCOUNT}:service/web/api"
+    ecs_host = f"ecs.{REGION}.amazonaws.com"
     default = f"arn:aws:acm:{REGION}:{ACCOUNT}:certificate/11111111-2222-3333-4444-555555555555"
     extra = f"arn:aws:acm:{REGION}:{ACCOUNT}:certificate/11111111-2222-3333-4444-666666666666"
     vpc = "vpc-0123456789abcdef0"
@@ -27,7 +38,7 @@ def case(key):
             if params in ({"Marker": "web"}, {"LoadBalancerArns.member.1": lb}):
                 return f"""<LoadBalancers><member><LoadBalancerArn>{lb}</LoadBalancerArn>
                   <LoadBalancerName>fixture-web</LoadBalancerName><Type>application</Type><Scheme>internal</Scheme>
-                  <IpAddressType>ipv4</IpAddressType><VpcId>{vpc}</VpcId><State><Code>active</Code></State>
+                  <IpAddressType>ipv4</IpAddressType><VpcId>{vpc}</VpcId><State><Code>active_impaired</Code></State>
                   <DNSName>internal-fixture-web-1234567890.{REGION}.elb.amazonaws.com</DNSName>
                   <CanonicalHostedZoneId>Z1H1FL5HABSF5</CanonicalHostedZoneId><AvailabilityZones>
                   <member><ZoneName>{REGION}a</ZoneName><SubnetId>subnet-0123456789abcdef0</SubnetId></member>
@@ -66,16 +77,20 @@ def case(key):
                   <NextMarker>sni</NextMarker>"""
             if params["Marker"] == "sni":
                 return f"<Certificates><member><CertificateArn>{extra}</CertificateArn><IsDefault>false</IsDefault></member></Certificates>"
-        if action == "DescribeTargetGroups" and params in ({}, {"TargetGroupArns.member.1": target}):
-            return f"""<TargetGroups><member><TargetGroupArn>{target}</TargetGroupArn><TargetGroupName>fixture-app</TargetGroupName>
+        if action == "DescribeTargetGroups" and (not params or set(params) == {"TargetGroupArns.member.1"}):
+            selected = [params["TargetGroupArns.member.1"]] if params else list(names)
+            if not set(selected) <= set(names):
+                return None
+            groups = "".join(f"""<member><TargetGroupArn>{arn}</TargetGroupArn><TargetGroupName>{names[arn]}</TargetGroupName>
               <Protocol>HTTP</Protocol><Port>8080</Port><ProtocolVersion>HTTP1</ProtocolVersion><VpcId>{vpc}</VpcId>
               <TargetType>ip</TargetType><IpAddressType>ipv4</IpAddressType><LoadBalancerArns><member>{lb}</member></LoadBalancerArns>
               <HealthCheckEnabled>true</HealthCheckEnabled><HealthCheckProtocol>HTTP</HealthCheckProtocol>
               <HealthCheckIntervalSeconds>30</HealthCheckIntervalSeconds><HealthCheckTimeoutSeconds>5</HealthCheckTimeoutSeconds>
               <HealthCheckPort>traffic-port</HealthCheckPort><HealthCheckPath>/health</HealthCheckPath>
               <HealthyThresholdCount>5</HealthyThresholdCount><UnhealthyThresholdCount>2</UnhealthyThresholdCount>
-              <Matcher><HttpCode>200</HttpCode></Matcher></member></TargetGroups>"""
-        if action == "DescribeTargetGroupAttributes" and params == {"TargetGroupArn": target}:
+              <Matcher><HttpCode>200</HttpCode></Matcher></member>""" for arn in selected)
+            return f"<TargetGroups>{groups}</TargetGroups>"
+        if action == "DescribeTargetGroupAttributes" and params.get("TargetGroupArn") in names:
             return attributes({
                 "deregistration_delay.timeout_seconds": "120", "stickiness.enabled": "false", "stickiness.type": "lb_cookie",
                 "stickiness.lb_cookie.duration_seconds": "86400", "slow_start.duration_seconds": "0",
@@ -86,19 +101,48 @@ def case(key):
                 "target_group_health.unhealthy_state_routing.minimum_healthy_targets.count": "1",
                 "target_group_health.unhealthy_state_routing.minimum_healthy_targets.percentage": "off",
             })
-        if action == "DescribeTargetHealth" and params == {"TargetGroupArn": target}:
-            return "<TargetHealthDescriptions/>"
-        if action == "DescribeTags" and params.get("ResourceArns.member.1") in (lb, listener, target):
+        if action == "DescribeTargetHealth" and params.get("TargetGroupArn") in names:
+            address = addresses[params["TargetGroupArn"]]
+            if params.get("Targets.member.1.Id", address) != address:
+                return None
+            return f"""<TargetHealthDescriptions><member><Target><Id>{address}</Id><Port>8080</Port></Target>
+              <TargetHealth><State>healthy</State></TargetHealth></member></TargetHealthDescriptions>"""
+        if action == "DescribeTags" and params.get("ResourceArns.member.1") in (lb, listener, *names):
             return f"""<TagDescriptions><member><ResourceArn>{params['ResourceArns.member.1']}</ResourceArn>
               <Tags><member><Key>Environment</Key><Value>fixture</Value></member></Tags></member></TagDescriptions>"""
         return None
 
-    return query_case(
-        key, "alb", "elasticloadbalancing", respond,
+    def ecs(headers, body):
+        action, request = headers.get("X-Amz-Target", ""), json.loads(body)
+        if action == ECS + "ListClusters" and not request:
+            return {"clusterArns": [cluster]}
+        if action == ECS + "ListServices" and request == {"cluster": cluster}:
+            return {"serviceArns": [service]}
+        if action == ECS + "DescribeServices" and request == {"cluster": cluster, "services": [service]}:
+            return {"services": [{"serviceArn": service, "clusterArn": cluster, "status": "ACTIVE", "loadBalancers": [
+                {"targetGroupArn": task_target, "containerName": "api", "containerPort": 8080}]}]}
+        return None
+
+    result = query_case(
+        key, "alb", "elasticloadbalancing", respond, extra_hosts=[ecs_host],
         expected={"aws_lb": [lb], "aws_lb_listener": [listener], "aws_lb_listener_certificate": [f"{listener}_{extra}"],
-                  "aws_lb_target_group": [target]},
-        discovery=["DescribeLoadBalancers", "DescribeTargetGroups", "DescribeRules", "DescribeTargetHealth"],
+                  "aws_lb_target_group": [target, task_target],
+                  "aws_lb_target_group_attachment": [f"{target},{addresses[target]},8080"]},
+        discovery=["DescribeLoadBalancers", "DescribeTargetGroups", "DescribeRules", "DescribeTargetHealth",
+                   ECS + "ListClusters", ECS + "ListServices", ECS + "DescribeServices"],
         reads=["DescribeLoadBalancers", "DescribeLoadBalancerAttributes", "DescribeCapacityReservation", "DescribeListeners",
                "DescribeListenerAttributes", "DescribeListenerCertificates", "DescribeTargetGroups", "DescribeTargetGroupAttributes",
-               "DescribeTags"],
+               "DescribeTargetHealth", "DescribeTags"],
     )
+    load_balancing = result["route"]
+
+    def route(method, host, path, query, headers, body):
+        if host != ecs_host:
+            return load_balancing(method, host, path, query, headers, body)
+        if method != "POST" or path != "/" or f"/{REGION}/ecs/aws4_request" not in headers.get("Authorization", ""):
+            return None
+        data = ecs(headers, body)
+        return None if data is None else (200, data, {"Content-Type": "application/x-amz-json-1.1"})
+
+    result["route"] = route
+    return result
