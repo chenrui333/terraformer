@@ -1,0 +1,38 @@
+tests/providers/aws_acm_case.py
+  h_9df9c32c3f321d 1-81
+tests/providers/aws_cbor.py
+  h_9df9c32c3f321d 1-81
+tests/providers/aws_cloudwatch_case.py
+  h_9df9c32c3f321d 1-152
+tests/providers/aws_iam_federation_case.py
+  h_9df9c32c3f321d 1-71
+tests/providers/aws_json.py
+  h_9df9c32c3f321d 10,14-15,19-22,28,34-37,40
+tests/providers/aws_logs_case.py
+  h_9df9c32c3f321d 1-119
+tests/providers/aws_network_acl_case.py
+  h_9df9c32c3f321d 1-58
+tests/providers/aws_network_gateway_case.py
+  h_9df9c32c3f321d 1-117
+tests/providers/aws_network_subnet_case.py
+  h_9df9c32c3f321d 1-54
+tests/providers/aws_wafv2.py
+  h_9df9c32c3f321d 1-153
+tests/providers/aws_wafv2_cloudfront_case.py
+  h_9df9c32c3f321d 1-7
+tests/providers/aws_wafv2_regional_case.py
+  h_9df9c32c3f321d 1-7
+tests/providers/functional.py
+  h_9df9c32c3f321d 52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "927c1f62767d26a50c82ccdd6305f6ffad65bfb4",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
