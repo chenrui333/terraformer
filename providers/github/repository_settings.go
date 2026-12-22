@@ -93,6 +93,12 @@ func (g *RepositorySettingsGenerator) eachRepository(ctx context.Context, client
 				return errors.New("github: expected a repository name, not a path")
 			}
 			repo, _, err := client.Repositories.Get(ctx, owner, name)
+			if isNotFound(err) {
+				// Filters apply to every --owner. GitHub also returns 404
+				// when the token cannot see a private repository.
+				log.Printf("[WARN] github: no visible repository %q in %s", name, owner)
+				continue
+			}
 			if err != nil {
 				return fmt.Errorf("get github repository for %s: %w", owner, err)
 			}
@@ -150,6 +156,10 @@ func (g *RepositorySettingsGenerator) loadOrganizationRulesets(ctx context.Conte
 	owner := g.Args["owner"].(string)
 	return eachPage("rulesets for "+owner, func(page githubAPI.ListOptions) (*githubAPI.Response, error) {
 		rulesets, resp, err := client.Organizations.ListAllRepositoryRulesets(ctx, owner, &page)
+		if missingPlanFeature(err) {
+			log.Printf("github: skipping rulesets for %s: not available on the organization's plan", owner)
+			return &githubAPI.Response{}, nil
+		}
 		if err != nil {
 			return resp, err
 		}
@@ -198,8 +208,9 @@ func (g *RepositorySettingsGenerator) addRuleset(ruleset *githubAPI.RepositoryRu
 	g.add(id, prefix+id, typ, prefix+id)
 }
 
-// Private repositories on a free plan reject the request itself. No ruleset
-// can be in force there, so this is not a permission failure.
+// Organizations and private repositories on a plan without rulesets reject the
+// request itself. No ruleset can be in force there, so this is not a permission
+// failure.
 func missingPlanFeature(err error) bool {
 	var response *githubAPI.ErrorResponse
 	return errors.As(err, &response) && response.Response != nil && response.Response.StatusCode == http.StatusForbidden &&

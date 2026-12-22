@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -21,8 +22,9 @@ func repositorySettings(t *testing.T, service string, routes map[string]string, 
 			unexpectedGitHubRequest(t, w, r)
 			return
 		}
-		if status, message, denied := strings.Cut(body, " "); denied && status == "403" {
-			w.WriteHeader(http.StatusForbidden)
+		if status, message, denied := strings.Cut(body, " "); denied && (status == "403" || status == "404") {
+			code, _ := strconv.Atoi(status)
+			w.WriteHeader(code)
 			body = fmt.Sprintf(`{"message":%q}`, message)
 		}
 		if strings.HasPrefix(body, "loop ") {
@@ -90,6 +92,28 @@ func TestRepositorySettingsScope(t *testing.T) {
 			name: "denied rulesets", service: "repository_rulesets",
 			routes:  map[string]string{repos: "[" + api + "]", "/repos/demo/api" + rulesets: "403 Resource not accessible by integration"},
 			failure: "rulesets for api",
+		},
+		{
+			name: "organization plan without rulesets", service: "organization_rulesets",
+			routes: map[string]string{"/orgs/demo/rulesets?per_page=100": "403 Upgrade to GitHub Enterprise to enable this feature."},
+		},
+		{
+			name: "denied organization rulesets", service: "organization_rulesets",
+			routes:  map[string]string{"/orgs/demo/rulesets?per_page=100": "403 Resource not accessible by integration"},
+			failure: "rulesets for demo",
+		},
+		{
+			name: "repository of another owner", service: "issue_labels", filter: "issue_label='gone:bug':'api:bug'",
+			routes: map[string]string{
+				"/repos/demo/gone": "404 Not Found", "/repos/demo/api": api,
+				"/repos/demo/api/labels?per_page=100": `[{"name":"bug"}]`,
+			},
+			want: []string{"github_issue_label api:bug"},
+		},
+		{
+			name: "denied repository", service: "issue_labels", filter: "issue_label='api:bug'",
+			routes:  map[string]string{"/repos/demo/api": "403 Resource not accessible by integration"},
+			failure: "get github repository",
 		},
 		{
 			name: "repeated page", service: "organization_rulesets",
