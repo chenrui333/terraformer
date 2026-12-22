@@ -5,6 +5,7 @@ package gcp
 import (
 	"errors"
 	"regexp"
+	"strings"
 
 	"google.golang.org/api/compute/v1"
 )
@@ -26,6 +27,19 @@ func (s *GCPService) locations(list func(visit func(id string)) error) ([]string
 		}
 	})
 	return locations, err
+}
+
+// locationID splits an exact ID that belongs to this pass. IDs of another
+// project or region are left to the pass that selects it.
+func (s *GCPService) locationID(root, collection, id string) (location, name string, ok bool) {
+	rest, ok := strings.CutPrefix(id, root+"/locations/")
+	if !ok {
+		return "", "", false
+	}
+	location, name, ok = strings.Cut(rest, "/"+collection+"/")
+	region := s.GetArgs()["region"].(compute.Region).Name
+	return location, name, ok && resourceSegment(location) && resourceSegment(name) &&
+		(location == region || (region == "" && !computeRegion.MatchString(location)))
 }
 
 // pageTokens stops a list whose server repeats a continuation token.

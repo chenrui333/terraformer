@@ -86,7 +86,7 @@ func TestKMSLocations(t *testing.T) {
 			"/v1/" + root + "/global/keyRings": ring("global", "autokey"),
 			"/v1/" + root + "/nam4/keyRings":   ring("nam4", "dual"),
 		}, root + "/nam4/keyRings/dual"},
-		{"key in another ring", "us-east1", []string{"kms_crypto_key=" + root + "/us-east1/keyRings/other/cryptoKeys/data"}, map[string]string{
+		{"key in another ring", "us-east1", []string{"Type=kms_crypto_key;Name=key_ring;Value=" + root + "/us-east1/keyRings/other"}, map[string]string{
 			"/v1/" + root + "/us-east1/keyRings": ring("us-east1", "apps"),
 		}, ""},
 	} {

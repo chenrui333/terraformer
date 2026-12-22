@@ -26,6 +26,10 @@ type KmsGenerator struct {
 
 func (g *KmsGenerator) loadKeyRings(ctx context.Context, client *cloudkms.Service, project string) error {
 	root := "projects/" + project
+	rings, keys := g.selects(kmsRing, kmsKey), g.selects(kmsKey, kmsRing)
+	if (!rings || g.typed(kmsRing, "id")) && (!keys || g.typed(kmsKey, "id")) {
+		return g.loadExact(ctx, client, project, rings, keys)
+	}
 	locations, err := g.locations(func(visit func(string)) error {
 		seen := pageTokens{}
 		return client.Projects.Locations.List(root).Pages(ctx, func(page *cloudkms.ListLocationsResponse) error {
@@ -38,7 +42,6 @@ func (g *KmsGenerator) loadKeyRings(ctx context.Context, client *cloudkms.Servic
 	if err != nil {
 		return fmt.Errorf("list kms locations: %w", err)
 	}
-	rings, keys := g.selects(kmsRing, kmsKey), g.selects(kmsKey, kmsRing)
 	var resources []terraformutils.Resource
 	for _, location := range locations {
 		prefix := root + "/locations/" + location + "/keyRings/"
@@ -55,8 +58,7 @@ func (g *KmsGenerator) loadKeyRings(ctx context.Context, client *cloudkms.Servic
 					continue
 				}
 				if rings {
-					resources = append(resources, terraformutils.NewResource(ring.Name, location+"_"+name, "google_"+kmsRing, g.ProviderName,
-						map[string]string{"project": project, "location": location, "name": name}, nil, nil))
+					resources = append(resources, g.ringResource(project, location, ring.Name))
 				}
 				if !keys || !g.ringSelected(ring.Name) {
 					continue
@@ -76,6 +78,60 @@ func (g *KmsGenerator) loadKeyRings(ctx context.Context, client *cloudkms.Servic
 	return nil
 }
 
+// Exact IDs need read access to those objects only, not to any list.
+func (g *KmsGenerator) loadExact(ctx context.Context, client *cloudkms.Service, project string, rings, keys bool) error {
+	root := "projects/" + project
+	var resources []terraformutils.Resource
+	if rings {
+		for _, id := range g.values(kmsRing, "id") {
+			location, _, ok := g.locationID(root, "keyRings", id)
+			if !ok {
+				continue
+			}
+			ring, err := client.Projects.Locations.KeyRings.Get(id).Context(ctx).Do()
+			if err != nil {
+				return fmt.Errorf("get kms key ring: %w", err)
+			}
+			if ring.Name != id {
+				return errors.New("kms: unexpected key ring identity")
+			}
+			resources = append(resources, g.ringResource(project, location, id))
+		}
+	}
+	if keys {
+		for _, id := range g.values(kmsKey, "id") {
+			ring, name, _ := strings.Cut(id, "/cryptoKeys/")
+			location, _, ok := g.locationID(root, "keyRings", ring)
+			if !ok || !resourceSegment(name) {
+				continue
+			}
+			key, err := client.Projects.Locations.KeyRings.CryptoKeys.Get(id).Context(ctx).Do()
+			if err != nil {
+				return fmt.Errorf("get kms crypto key: %w", err)
+			}
+			if key.Name != id {
+				return errors.New("kms: unexpected crypto key identity")
+			}
+			resources = append(resources, g.keyResource(project, location, ring, name, key.Labels))
+		}
+	}
+	g.Resources = resources
+	return nil
+}
+
+func (g *KmsGenerator) ringResource(project, location, ring string) terraformutils.Resource {
+	name := ring[strings.LastIndexByte(ring, '/')+1:]
+	return terraformutils.NewResource(ring, location+"_"+name, "google_"+kmsRing, g.ProviderName,
+		map[string]string{"project": project, "location": location, "name": name}, nil, nil)
+}
+
+// Like Google's importer, seed both halves of the read URL.
+func (g *KmsGenerator) keyResource(project, location, ring, name string, labels map[string]string) terraformutils.Resource {
+	return terraformutils.NewResource(ring+"/cryptoKeys/"+name,
+		project+"_"+location+"_"+ring[strings.LastIndexByte(ring, '/')+1:]+"_"+name, "google_"+kmsKey, g.ProviderName,
+		seedLabels(map[string]string{"key_ring": ring, "name": name}, labels), labelValues, nil)
+}
+
 func (g *KmsGenerator) ringSelected(ring string) bool {
 	ids := g.values(kmsKey, "id")
 	return matchesValue(g.values(kmsKey, "key_ring"), ring) &&
@@ -91,10 +147,7 @@ func (g *KmsGenerator) loadKeys(ctx context.Context, client *cloudkms.Service, p
 			if !ok || !resourceSegment(name) {
 				return errors.New("kms: unexpected crypto key scope")
 			}
-			// Like Google's importer, seed both halves of the read URL.
-			resources = append(resources, terraformutils.NewResource(key.Name,
-				project+"_"+location+"_"+ring[strings.LastIndexByte(ring, '/')+1:]+"_"+name, "google_"+kmsKey, g.ProviderName,
-				seedLabels(map[string]string{"key_ring": ring, "name": name}, key.Labels), labelValues, nil))
+			resources = append(resources, g.keyResource(project, location, ring, name, key.Labels))
 		}
 		return seen.next(page.NextPageToken)
 	})

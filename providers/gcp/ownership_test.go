@@ -106,6 +106,46 @@ func TestSecretMetadataOnly(t *testing.T) {
 	}
 }
 
+// Exact IDs must work without list permission. jsonServer rejects any request
+// that the test does not name.
+func TestExactLocationIDs(t *testing.T) {
+	ctx := context.Background()
+	const root = "projects/demo/locations/"
+	const ring, repository = root + "us-east1/keyRings/apps", root + "us-east1/repositories/images"
+	foreign := ":" + root + "europe-west1/keyRings/apps/cryptoKeys/data:projects/other/locations/us-east1/keyRings/apps/cryptoKeys/data"
+	g, err := loadTestKeyRings(t, "us-east1", []string{"kms_crypto_key=" + ring + "/cryptoKeys/data" + foreign, "kms_key_ring=" + ring}, map[string]string{
+		"/v1/" + ring: `{"name":"` + ring + `"}`, "/v1/" + ring + "/cryptoKeys/data": `{"name":"` + ring + `/cryptoKeys/data"}`,
+	})
+	if err != nil || idList(g) != ring+" "+ring+"/cryptoKeys/data" {
+		t.Errorf("unexpected keys %v: %v", g.ids(), err)
+	}
+	for region, want := range map[string]string{"us-east1": repository, "": ""} {
+		client, err := artifactregistry.NewService(ctx, jsonServer(t, map[string]string{"/v1/" + repository: `{"name":"` + repository + `"}`})...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := ArtifactRegistryGenerator{}
+		globalArgs(&r, region)
+		if err := r.ParseFilters([]string{"artifact_registry_repository=" + repository}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.loadRepositories(ctx, client, "demo"); err != nil || idList(&r) != want {
+			t.Errorf("region %q: unexpected repositories %v: %v", region, r.ids(), err)
+		}
+	}
+	client, err := secretmanager.NewService(ctx, jsonServer(t, map[string]string{"/v1/projects/demo/secrets/db": `{"name":"projects/42/secrets/db"}`})...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := SecretManagerGenerator{}
+	if err := s.ParseFilters([]string{"secret_manager_secret=projects/demo/secrets/db:projects/other/secrets/db"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.loadSecrets(ctx, client, "demo"); err != nil || idList(&s) != "projects/demo/secrets/db" {
+		t.Errorf("unexpected secrets %v: %v", s.ids(), err)
+	}
+}
+
 func TestArtifactRegistryLocations(t *testing.T) {
 	ctx := context.Background()
 	const root = "projects/demo/locations"
