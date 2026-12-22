@@ -68,7 +68,8 @@ and logged.
 A `--vsys` that the firewall does not list is an error. If the firewall refuses
 to list its virtual systems, for example to an account limited to one of them,
 Terraformer logs that it could not verify the name and continues. Check the
-name in that case: a mistyped one gives an empty import. `--vsys=shared` skips
+name in that case: a mistyped one imports only objects that belong to the whole
+device, such as IKE gateways, and nothing from a vsys. `--vsys=shared` skips
 zones and all policy rules, which exist only in a vsys.
 
 The following are Terraformer resource groups and the v1 resource types they

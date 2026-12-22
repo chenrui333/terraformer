@@ -200,6 +200,7 @@ func TestPanosSelectVsys(t *testing.T) {
 		{"none", "PA-VM", nil, notFoundReply, nil, "no virtual systems"},
 		{"existing, none listed", "PA-VM", []string{"x1"}, notFoundReply, nil, `vsys "x1" does not exist`},
 		{"unverified", "PA-VM", []string{"x1"}, failedReplies["denied"], []string{"x1"}, ""},
+		{"device error", "PA-VM", []string{"x1"}, `<response status="error" code="22"><msg><line>private-canary</line></msg></response>`, nil, "cannot list virtual systems"},
 		{"all, denied", "PA-VM", nil, failedReplies["denied"], nil, "cannot list virtual systems"},
 		{"proxy page", "PA-VM", []string{"x1"}, failedReplies["proxy page"], nil, "cannot list virtual systems"},
 		{"Panorama label", "Panorama", []string{"any"}, "", []string{"any"}, ""},

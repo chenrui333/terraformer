@@ -76,7 +76,9 @@ func SelectVsys(names []string) ([]string, interface{}, error) {
 		return names, c, nil
 	case *pango.Firewall:
 		existing, err := c.Vsys.GetList()
-		if _, refused := errors.AsType[panoserrors.Panos](err); refused && len(names) > 0 {
+		// Operation denied, unauthorized request, and forbidden.
+		refusal, ok := errors.AsType[panoserrors.Panos](err)
+		if ok && slices.Contains([]int{15, 16, 403}, refusal.Code) && len(names) > 0 {
 			// An account limited to one vsys may not be able to list them.
 			log.Printf("panos: the device refused to list virtual systems; cannot verify that %q exist", names)
 			return names, c, nil
