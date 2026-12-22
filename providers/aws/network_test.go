@@ -56,9 +56,12 @@ func TestNetworkACLOwnershipAndRuleObjects(t *testing.T) {
 	}
 }
 
-func TestDetachedInternetGatewayIsImported(t *testing.T) {
-	resources := (&IgwGenerator{}).createResources(&ec2.DescribeInternetGatewaysOutput{
-		InternetGateways: []types.InternetGateway{{InternetGatewayId: aws.String("igw-detached")}}})
+func TestInternetGatewaysIncludeDetachedAndExcludeShared(t *testing.T) {
+	resources := (&IgwGenerator{}).createResources(&ec2.DescribeInternetGatewaysOutput{InternetGateways: []types.InternetGateway{
+		{InternetGatewayId: aws.String("igw-shared"), OwnerId: aws.String("210987654321"),
+			Attachments: []types.InternetGatewayAttachment{{VpcId: aws.String("vpc-shared")}}},
+		{InternetGatewayId: aws.String("igw-detached"), OwnerId: aws.String(networkTestAccount)},
+	}}, networkTestAccount)
 	if got := awsResourceIDs(resources, "aws_internet_gateway"); !slices.Equal(got, []string{"igw-detached"}) {
 		t.Fatalf("internet gateways = %v", got)
 	}

@@ -115,5 +115,4 @@ def case(key):
         reads=["ListTagsForResource"],
     )
     result["identity"] = identity
-    result["deny_individually"] = result["discovery"]
     return result

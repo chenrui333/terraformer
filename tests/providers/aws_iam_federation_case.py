@@ -67,5 +67,4 @@ def case(key):
         discovery=["ListSAMLProviders", "ListRoles"], reads=["GetSAMLProvider", "GetRole"],
     )
     result["identity"] = identity
-    result["deny_individually"] = result["discovery"]
     return result

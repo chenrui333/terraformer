@@ -13,11 +13,11 @@ def case(key):
     node = "i-0123456789abcdef0"
     tags = "<tagSet><item><key>Name</key><value>fixture</value></item></tagSet>"
 
-    def igw(identity):
+    def igw(identity, owner=ACCOUNT):
         attached = ""
         if identity == gateways[1]:  # A detached gateway is still user-owned.
             attached = "<item><vpcId>vpc-0123456789abcdef0</vpcId><state>available</state></item>"
-        return f"""<item><internetGatewayId>{identity}</internetGatewayId><ownerId>{ACCOUNT}</ownerId>
+        return f"""<item><internetGatewayId>{identity}</internetGatewayId><ownerId>{owner}</ownerId>
           <attachmentSet>{attached}</attachmentSet>{tags}</item>"""
 
     def natgw(identity):
@@ -63,7 +63,9 @@ def case(key):
                 return f'<internetGatewaySet>{igw(params["InternetGatewayId.1"])}</internetGatewaySet>'
             if params in ({}, {"NextToken": "gateways-2"}):
                 more = "" if params else "<nextToken>gateways-2</nextToken>"
-                return f"<internetGatewaySet>{igw(gateways[1 if params else 0])}</internetGatewaySet>{more}"
+                # Participants also see the gateway of a VPC shared by its owner.
+                foreign = "" if params else igw("igw-0123456789abcdef9", "210987654321")
+                return f"<internetGatewaySet>{foreign}{igw(gateways[1 if params else 0])}</internetGatewaySet>{more}"
         if action == "DescribeNatGateways":
             if params == {"NatGatewayId.1": params.get("NatGatewayId.1")} and params["NatGatewayId.1"] in (public, private, regional):
                 return f'<natGatewaySet>{natgw(params["NatGatewayId.1"])}</natGatewaySet>'
@@ -112,6 +114,14 @@ def case(key):
         discovery=["DescribeInternetGateways", "DescribeNatGateways", "DescribeAddresses", "DescribeNetworkInterfaces"],
         reads=["DescribeAddressesAttribute"],
     )
+    def check_hcl(files):
+        text = "\n".join(files.values())
+        # Only the user's own interface binding belongs to an address.
+        if text.count("network_interface ") != 1 or enis[interface] not in text:
+            raise RuntimeError("an address claims a binding owned by a gateway or instance")
+        if "secondary_private_ip_address_count" in text:
+            raise RuntimeError("NAT gateway configures a conflicting address count")
+
     result["identity"] = identity
-    result["deny_individually"] = result["discovery"]
+    result["check_hcl"] = check_hcl
     return result

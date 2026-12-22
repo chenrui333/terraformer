@@ -148,5 +148,4 @@ def case(key):
     )
     result["identity"] = identity
     result["operation"] = lambda path, body: path.removeprefix(service)
-    result["deny_individually"] = result["discovery"]
     return result

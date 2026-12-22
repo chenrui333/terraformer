@@ -506,6 +506,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_identitystore_user`
 *   `igw`
     * `aws_internet_gateway`
+    * Attached and detached gateways are imported. The gateway of a VPC shared by another account is skipped.
 *   `ipam`
     * `aws_vpc_ipam`
     * `aws_vpc_ipam_pool`
