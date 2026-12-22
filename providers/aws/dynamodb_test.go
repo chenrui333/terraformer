@@ -199,7 +199,7 @@ func TestDynamoDBResourcePolicyMissing(t *testing.T) {
 	}
 }
 
-func TestDynamoDBPostConvertHookWrapsResourcePolicy(t *testing.T) {
+func TestDynamoDBPostConvertHookKeepsPolicyBytes(t *testing.T) {
 	g := &DynamoDbGenerator{}
 	g.Resources = append(g.Resources, terraformutilsNewResourceForTest(
 		"arn:aws:dynamodb:us-east-1:123456789012:table/events",
@@ -211,7 +211,7 @@ func TestDynamoDBPostConvertHookWrapsResourcePolicy(t *testing.T) {
 		t.Fatalf("PostConvertHook() error = %v", err)
 	}
 	got := g.Resources[0].Item["policy"]
-	want := "<<POLICY\n{\"Resource\":\"$${aws:PrincipalTag/team}\"}\nPOLICY"
+	want := "{\"Resource\":\"$${aws:PrincipalTag/team}\"}"
 	if got != want {
 		t.Fatalf("policy = %q, want %q", got, want)
 	}

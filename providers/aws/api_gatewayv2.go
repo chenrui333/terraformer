@@ -96,6 +96,7 @@ func (g *APIGatewayV2Generator) PostConvertHook() error {
 	}
 	// Selection expressions and URIs use ${...} for their own variables.
 	terraformutils.EscapeResourceLiterals(g.Resources)
+	removeComputedTags(g.Resources)
 	return nil
 }
 

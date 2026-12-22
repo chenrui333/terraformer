@@ -128,6 +128,7 @@ func (g *APIGatewayGenerator) PostConvertHook() error {
 	}
 	// Mapping templates, URIs and policies use ${...} for their own variables.
 	terraformutils.EscapeResourceLiterals(g.Resources)
+	removeComputedTags(g.Resources)
 	return nil
 }
 

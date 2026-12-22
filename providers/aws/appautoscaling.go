@@ -153,5 +153,6 @@ func (g *AppAutoscalingGenerator) PostConvertHook() error {
 		}
 	}
 	terraformutils.EscapeResourceLiterals(g.Resources)
+	removeComputedTags(g.Resources)
 	return nil
 }

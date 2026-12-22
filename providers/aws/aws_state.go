@@ -17,6 +17,14 @@ func awsImportFirst(r terraformutils.Resource, importID string) terraformutils.R
 	return r
 }
 
+// The provider derives tags_all from tags and its default tags. It still
+// accepts a configured value, but warns that a later version will not.
+func removeComputedTags(resources []terraformutils.Resource) {
+	for i := range resources {
+		delete(resources[i].Item, "tags_all")
+	}
+}
+
 // removeStateAttribute clears a top-level attribute in every representation
 // of the resource, for values which must not reach configuration or state.
 func removeStateAttribute(r *terraformutils.Resource, key string) error {

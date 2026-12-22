@@ -420,19 +420,18 @@ func (g *DynamoDbGenerator) loadTableExports(svc *dynamodbSDKReader) error {
 
 func (g *DynamoDbGenerator) PostConvertHook() error {
 	// Policy variables such as ${aws:PrincipalTag/team} are not expressions.
+	// Keep the policy a plain string: this provider resource plans an update
+	// for any difference in whitespace, which a heredoc would introduce.
 	terraformutils.EscapeResourceLiterals(g.Resources)
+	removeComputedTags(g.Resources)
 	for i := range g.Resources {
 		r := &g.Resources[i]
-		switch r.InstanceInfo.Type {
-		case "aws_dynamodb_table":
-			g.normalizeTable(r)
-			if err := normalizeAWSResourceTimeouts(r); err != nil {
-				return err
-			}
-		case "aws_dynamodb_resource_policy":
-			if val, ok := r.Item["policy"]; ok {
-				r.Item["policy"] = fmt.Sprintf("<<POLICY\n%s\nPOLICY", val)
-			}
+		if r.InstanceInfo.Type != "aws_dynamodb_table" {
+			continue
+		}
+		g.normalizeTable(r)
+		if err := normalizeAWSResourceTimeouts(r); err != nil {
+			return err
 		}
 	}
 	return nil
