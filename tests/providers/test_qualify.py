@@ -67,10 +67,14 @@ class EvidenceTest(unittest.TestCase):
                    for kind, level in pin.get('families', {}).items()
                    if level == 'P' and kind not in covered.get(name, ())]
         # Shared type names can have different schemas on the primary pin.
-        # Only the named opt-in fixture proves a plan for that version.
+        # Only the named opt-in fixture and its <fixture>_* siblings, which
+        # functional.sh runs with that version, prove a plan for it.
         for name, pin in pins.items():
             opt = pin.get('opt_in', {})
+            proven = set()
+            for path in HERE.glob(opt['fixture'] + '_*case.py') if opt else ():
+                proven.update(importlib.import_module(path.stem).case(name)['expected'])
             for kind, level in opt.get('families', {}).items():
-                if level == 'P' and kind not in importlib.import_module(opt['fixture'] + '_case').case(name)['expected']:
+                if level == 'P' and kind not in proven:
                     missing.append(f"{name} {opt['version']}: {kind}")
         self.assertEqual(missing, [])
