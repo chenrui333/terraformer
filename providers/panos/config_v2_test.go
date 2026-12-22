@@ -145,6 +145,16 @@ func TestPanosV2RoutersAndRoutes(t *testing.T) {
 	if len(rows) != 2 || rows[0].ResourceName == rows[1].ResourceName || !strings.Contains(objectID(t, rows[1]), `"virtual_router":"B"`) {
 		t.Fatalf("routes with the same name are not distinct: %v", rows)
 	}
+	// A route belongs to the template that provides its router or its table.
+	for _, pushed := range []string{
+		`<entry name="C" ptpl="edge" src="tpl">` + route + `</entry>`,
+		`<entry name="C">` + strings.Replace(route, "<ip>", `<ip src="tpl">`, 1) + `</entry>`,
+	} {
+		servePanosConfig(t, "PA-VM", map[string]string{testRouters: pushed + `<entry name="A">` + route + `</entry>`})
+		if g, err = discover(t, "ngfw", localDevice, "static_routes_ipv4"); err != nil || len(g.GetResources()) != 1 || !strings.Contains(objectID(t, g.GetResources()[0]), `"virtual_router":"A"`) {
+			t.Fatalf("imported a route from a template: %v", err)
+		}
+	}
 	servePanosConfig(t, "PA-VM", map[string]string{testRouters: `<entry name="default">` + route + `</entry>`})
 	if g, err = discover(t, "ngfw", localDevice, "virtual_routers"); err != nil || len(g.GetResources()) != 1 {
 		t.Fatalf("default router with a route is user-owned: %v", err)

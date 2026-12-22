@@ -119,6 +119,8 @@ def network(base):
         (ethernet, entry('ethernet1/8', LINK + '<comment ptpl="edge" src="tpl">Pushed</comment><tap/>')),
         # Every device has this unused router.
         (routers, entry('default', '<protocol><bgp><enable>no</enable></bgp></protocol>')),
+        # Neither the router nor its routes are local.
+        (routers, entry('Pushed', ROUTES, ' ptpl="edge" src="tpl"')),
         (routers, entry('Private', members('interface', 'tunnel.5') + '<protocol><bgp><auth-profile>'
                         + entry('Peer', f'<secret>{SECRET}</secret>') + '</auth-profile></bgp></protocol>')),
     ]

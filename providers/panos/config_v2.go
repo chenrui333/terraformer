@@ -36,22 +36,28 @@ func (n *configNode) attribute(name string) string {
 	return ""
 }
 
-// entries returns the named entries at a path below the node.
+// entries returns the named entries at a path below the node. An entry has the
+// Panorama template of the nearest element that a template provides.
 func (n *configNode) entries(path string) []configNode {
-	for _, name := range append(strings.Split(path, "/"), "entry") {
-		var next []configNode
-		for i := range n.Children {
-			if n.Children[i].XMLName.Local == name {
-				if name == "entry" {
-					next = append(next, n.Children[i])
-				} else {
-					next = n.Children[i].Children
-				}
-			}
-		}
-		n = &configNode{Children: next}
+	name, rest, _ := strings.Cut(path, "/")
+	if path == "" {
+		name = "entry"
 	}
-	return n.Children
+	var found []configNode
+	for _, child := range n.Children {
+		if child.XMLName.Local != name {
+			continue
+		}
+		if n.isInherited() && !child.isInherited() {
+			child.Attributes = append(slices.Clone(child.Attributes), xml.Attr{Name: xml.Name{Local: "src"}, Value: "tpl"})
+		}
+		if path == "" {
+			found = append(found, child)
+		} else {
+			found = append(found, child.entries(rest)...)
+		}
+	}
+	return found
 }
 
 func (n *configNode) find(match func(*configNode) bool) bool {
