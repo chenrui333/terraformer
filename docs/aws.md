@@ -423,6 +423,8 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_elasticache_subnet_group`
     * `aws_elasticache_user`
     * `aws_elasticache_user_group`
+    * Replication group members are managed by their group and are not imported as clusters. The account's built-in `default` user is skipped. Passwords and auth tokens are never returned by AWS: add them to password-authenticated users and token-protected groups before recreating them.
+    * Requires permission to list global replication groups, serverless caches, users and user groups. Denied discovery stops the import.
 *   `elastic_beanstalk`
     * `aws_elastic_beanstalk_application`
     * `aws_elastic_beanstalk_environment`
@@ -656,6 +658,8 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_opensearch_outbound_connection`
     * `aws_opensearch_package_association`
     * `aws_opensearch_vpc_endpoint`
+    * Access policies are imported as `aws_opensearch_domain_policy`. If a filter excludes that resource, the domain keeps its policy inline. Restore the write-only `master_user_options` manually before recreating a domain with fine-grained access control.
+    * Requires permission to describe each selected domain and to list VPC endpoints, package associations and connections. Denied discovery stops the import.
 *   `opensearchserverless`
     * `aws_opensearchserverless_access_policy`
     * `aws_opensearchserverless_collection`
@@ -695,6 +699,10 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_rds_cluster_parameter_group`
     * `aws_rds_cluster_role_association`
     * `aws_rds_global_cluster`
+    * Aurora members are imported as `aws_rds_cluster_instance`. Members of Multi-AZ DB clusters belong to the cluster and are skipped, as are DocumentDB and Neptune objects, which the RDS API also lists; use `docdb` and `neptune` for those.
+    * Generated instances and clusters keep `skip_final_snapshot = false`, so set `final_snapshot_identifier` before destroying them. Master passwords are never exported; RDS-managed passwords set `manage_master_user_password`.
+    * Proxy targets include registered instances and clusters, not the members RDS adds for a tracked cluster.
+    * Event subscriptions are identified by name. Earlier releases used the account number, so regenerate them and compare addresses before replacing existing output.
 *   `redshift`
     * `aws_redshift_cluster`
     * `aws_redshift_event_subscription`
@@ -742,7 +750,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_route_table`
     * `aws_route_table_association` (explicit subnet or gateway associations only)
     * Only route tables owned by the current account are imported. A participant in a shared VPC cannot manage the VPC owner's tables.
-    * New imports omit `aws_main_route_table_association`: AWS does not return the original main route table needed to undo a replacement. Saved plans replay their existing inventory unchanged. Regenerate into a separate directory instead of replaying older plans. Back up existing state and remove any previously generated main association from Terraform management **without destroying it** before adopting the new configuration.
+    * New imports omit `aws_main_route_table_association`: AWS does not return the original main route table needed to undo a replacement. Saved plans containing it are rejected. Regenerate into a separate directory. Back up existing state and remove any previously generated main association from Terraform management **without destroying it** before adopting the new configuration.
 *   `s3`
     * `aws_s3_bucket`
     * `aws_s3_bucket_accelerate_configuration`

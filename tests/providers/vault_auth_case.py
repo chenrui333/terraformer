@@ -17,8 +17,8 @@ def case(key):
         'team/github/': {'type': 'github', 'description': 'Team access', 'accessor': 'auth_github_1234'},
     }
     collections = {
-        '/v1/auth/directory/staff/groups': ['readers', 'editors'],
-        '/v1/auth/directory/staff/users': ['operator'],
+        '/v1/auth/directory/staff/groups': ['readers', 'editors', 'DOMAIN\\ops', 'C# 100%'],
+        '/v1/auth/directory/staff/users': ['operator', 'DOMAIN\\operator'],
         '/v1/auth/sso/groups': ['readers'],
         '/v1/auth/token/roles': ['operators'],
         '/v1/auth/team/login/role': ['deploy', 'unselected'],
@@ -26,6 +26,9 @@ def case(key):
     }
     details = {
         '/v1/auth/directory/staff/groups/readers': {'policies': ['read']},
+        '/v1/auth/directory/staff/groups/DOMAIN\\ops': {'policies': ['read']},
+        '/v1/auth/directory/staff/groups/C# 100%': {'policies': ['read']},
+        '/v1/auth/directory/staff/users/DOMAIN\\operator': {'groups': 'DOMAIN\\ops', 'policies': ['audit']},
         '/v1/auth/directory/staff/groups/editors': {'policies': ['write', 'read']},
         '/v1/auth/directory/staff/users/operator': {'groups': 'readers,editors', 'policies': ['audit']},
         '/v1/auth/sso/groups/readers': {'policies': ['read']},
@@ -50,9 +53,12 @@ def case(key):
         },
     }
     expected = {
-        'vault_ldap_auth_backend_group': ['auth/directory/staff/groups/editors',
+        'vault_ldap_auth_backend_group': ['auth/directory/staff/groups/C# 100%',
+                                          'auth/directory/staff/groups/DOMAIN\\ops',
+                                          'auth/directory/staff/groups/editors',
                                           'auth/directory/staff/groups/readers'],
-        'vault_ldap_auth_backend_user': ['auth/directory/staff/users/operator'],
+        'vault_ldap_auth_backend_user': ['auth/directory/staff/users/DOMAIN\\operator',
+                                         'auth/directory/staff/users/operator'],
         'vault_okta_auth_backend_group': ['sso/readers'],
         'vault_token_auth_backend_role': ['auth/token/roles/operators'],
         'vault_approle_auth_backend_role': ['auth/team/login/role/deploy'],
