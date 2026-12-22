@@ -72,7 +72,7 @@ def case(key):
         f'{base}/roles-by-id/{role_id}': role,
         f'{base}/groups/{parent_id}': parent,
         f'{base}/groups/{child_id}': child,
-        f'{base}/group-by-path/platform': parent,
+        f'{base}/group-by-path/platform/': parent,
         f'{base}/groups/{child_id}/role-mappings': {'realmMappings': [role]},
         f'{base}/users/{user_id}': user,
     }
