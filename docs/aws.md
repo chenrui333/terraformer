@@ -52,7 +52,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_lb_target_group`
     * `aws_lb_target_group_attachment`
     * Only active load balancers, including those AWS reports as `active_impaired`, and their listeners are imported. The listener owns the default certificate; additional SNI certificates are imported separately. Network Load Balancer subnet mappings retain their fixed addresses.
-    * Targets registered by Amazon ECS services or EC2 Auto Scaling groups are skipped, because those services replace them. When a target group has IP or instance targets, discovery also requires `ecs:ListClusters`, `ecs:ListServices` and `ecs:DescribeServices`; instance targets outside ECS also require `autoscaling:DescribeAutoScalingGroups`.
+    * Targets registered by Amazon ECS services or EC2 Auto Scaling groups are skipped, because those services replace them. When a target group has IP or instance targets, discovery also requires `ecs:ListClusters`, `ecs:ListServices` and `ecs:DescribeServices`; instance targets outside ECS also require `autoscaling:DescribeAutoScalingGroups`. A filter for another load balancer type, such as `--filter="aws_lb='<arn>'"`, skips target attachments and these reads.
 *   `api_gateway`
     * `aws_api_gateway_account`
     * `aws_api_gateway_authorizer`

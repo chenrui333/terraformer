@@ -81,10 +81,10 @@ func TestALBSkipsServiceManagedTargets(t *testing.T) {
 			output := captureDiscoveryLog(t)
 			g := AlbGenerator{AWSService: discoveryService(func(r *http.Request) (*http.Response, error) {
 				service, _, _ := strings.Cut(r.URL.Host, ".")
-				if service == denied && service == "ecs" {
-					return discoveryXML(403, `{"__type":"AccessDeniedException","message":"denied"}`)
-				}
 				if service == denied {
+					if service == "ecs" {
+						return discoveryXML(403, `{"__type":"AccessDeniedException","message":"denied"}`)
+					}
 					return discoveryXML(403, `<ErrorResponse><Error><Code>AccessDenied</Code><Message>denied</Message></Error></ErrorResponse>`)
 				}
 				if service == "ecs" {
@@ -148,6 +148,53 @@ func TestALBSkipsServiceManagedTargets(t *testing.T) {
 			}
 			if !strings.Contains(output.String(), "tg/blue") || strings.Contains(output.String(), "tg/static") {
 				t.Errorf("wrong managed target diagnostic: %s", output)
+			}
+		})
+	}
+}
+
+func TestALBTypedFiltersLimitTargetReads(t *testing.T) {
+	for _, tc := range []struct {
+		filter string
+		reads  bool
+	}{
+		{"aws_lb=lb/web", false},
+		{"aws_lb_target_group_attachment='tg/web,i-web'", true},
+		{"aws_instance=i-web", true},
+		{"Name=tags.Environment;Value=prod", true},
+	} {
+		t.Run(tc.filter, func(t *testing.T) {
+			g := AlbGenerator{AWSService: discoveryService(func(r *http.Request) (*http.Response, error) {
+				switch service, _, _ := strings.Cut(r.URL.Host, "."); service {
+				case "ecs":
+					return discoveryXML(403, `{"__type":"AccessDeniedException","message":"denied"}`)
+				case "autoscaling":
+					return discoveryXML(403, `<ErrorResponse><Error><Code>AccessDenied</Code><Message>denied</Message></Error></ErrorResponse>`)
+				}
+				action, _ := queryAction(t, r)
+				body := ""
+				switch action {
+				case "DescribeLoadBalancers":
+					body = "<LoadBalancers><member><LoadBalancerArn>lb/web</LoadBalancerArn><LoadBalancerName>web</LoadBalancerName><State><Code>active</Code></State></member></LoadBalancers>"
+				case "DescribeTargetGroups":
+					body = "<TargetGroups><member><TargetGroupArn>tg/web</TargetGroupArn><TargetGroupName>web</TargetGroupName><TargetType>instance</TargetType></member></TargetGroups>"
+				case "DescribeTargetHealth":
+					body = "<TargetHealthDescriptions><member><Target><Id>i-web</Id></Target></member></TargetHealthDescriptions>"
+				}
+				return discoveryXML(200, fmt.Sprintf("<%[1]sResponse><%[1]sResult>%[2]s</%[1]sResult></%[1]sResponse>", action, body))
+			})}
+			if err := g.ParseFilters([]string{tc.filter}); err != nil {
+				t.Fatal(err)
+			}
+			err := g.InitResources()
+			if tc.reads {
+				if err == nil || !strings.Contains(err.Error(), "AccessDenied") {
+					t.Fatalf("selected attachments skipped the ownership read: %v", err)
+				}
+				return
+			}
+			if err != nil || len(resourcesOfType(g.Resources, "aws_lb")) != 1 {
+				t.Fatalf("a load balancer selection needed target ownership: %v, %v", g.Resources, err)
 			}
 		})
 	}

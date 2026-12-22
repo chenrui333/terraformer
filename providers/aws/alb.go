@@ -184,8 +184,20 @@ type albGroupTargets struct {
 	targets []types.TargetHealthDescription
 }
 
+// targetAttachmentsSelected limits the target and ownership reads to imports
+// that want attachments. Typed filters of other services don't count.
+func (g *AlbGenerator) targetAttachmentsSelected() bool {
+	for _, filter := range g.Filter {
+		if filter.ServiceName == "lb" || strings.HasPrefix(filter.ServiceName, "lb_") {
+			return awsHasApplicableFilter(g.Filter, "lb_target_group_attachment")
+		}
+	}
+	return true
+}
+
 func (g *AlbGenerator) loadLBTargetGroup(svc *elasticloadbalancingv2SDKReader) ([]albGroupTargets, error) {
 	var groups []albGroupTargets
+	attachments := g.targetAttachmentsSelected()
 	seen := awsPageTokens{}
 	p := elasticloadbalancingv2.NewDescribeTargetGroupsPaginator(svc, &elasticloadbalancingv2.DescribeTargetGroupsInput{})
 	for p.HasMorePages() {
@@ -205,6 +217,9 @@ func (g *AlbGenerator) loadLBTargetGroup(svc *elasticloadbalancingv2SDKReader) (
 				"aws",
 				AlbAllowEmptyValues,
 			))
+			if !attachments {
+				continue
+			}
 			health, err := svc.DescribeTargetHealth(context.TODO(), &elasticloadbalancingv2.DescribeTargetHealthInput{
 				TargetGroupArn: tg.TargetGroupArn,
 			})
