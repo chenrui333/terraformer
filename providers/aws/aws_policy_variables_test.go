@@ -135,8 +135,9 @@ func TestTemplateLiteralsSurviveConfiguration(t *testing.T) {
 	block := func(f fields) []any { return []any{f} }
 	resource := func(kind, id string, item fields, attrs ...string) terraformutils.Resource {
 		state := map[string]string{"id": id}
-		for i := 0; i < len(attrs); i += 2 {
-			state[attrs[i]] = attrs[i+1]
+		for _, attr := range attrs {
+			key, value, _ := strings.Cut(attr, "=")
+			state[key] = value
 		}
 		r := terraformutils.NewResource(id, kind, kind, "aws", state, nil, nil)
 		r.Item = item
@@ -152,7 +153,7 @@ func TestTemplateLiteralsSurviveConfiguration(t *testing.T) {
 		{"ssm", &SsmGenerator{}, []terraformutils.Resource{
 			resource("aws_ssm_document", "doc", fields{"content": text}),
 			resource("aws_ssm_maintenance_window", "mw-1", fields{"name": "patch"}),
-			resource("aws_ssm_maintenance_window_task", "task", fields{"window_id": "mw-1", "description": text}, "window_id", "mw-1"),
+			resource("aws_ssm_maintenance_window_task", "task", fields{"window_id": "mw-1", "description": text}, "window_id=mw-1"),
 		}, map[string]string{"aws_ssm_maintenance_window_task.window_id": "mw-1"}},
 		{"iot", &IotGenerator{}, []terraformutils.Resource{
 			resource("aws_iot_topic_rule", "rule", fields{"sql": text, "s3": block(fields{"key": text})}),
@@ -165,11 +166,11 @@ func TestTemplateLiteralsSurviveConfiguration(t *testing.T) {
 			resource("aws_appsync_function", "function", fields{"request_mapping_template": text}),
 		}, nil},
 		{"ecs", &EcsGenerator{}, []terraformutils.Resource{
-			resource("aws_ecs_task_definition", "web", fields{"container_definitions": text}, "arn", taskARN),
+			resource("aws_ecs_task_definition", "web", fields{"container_definitions": text}, "arn="+taskARN),
 			resource("aws_ecs_service", "service", fields{"task_definition": taskARN, "name": "web", "cluster": text},
-				"task_definition", taskARN, "name", "web", "cluster", "main"),
+				"task_definition="+taskARN, "name=web", "cluster=main"),
 			resource("aws_ecs_task_set", "set", fields{"task_definition": taskARN, "service": "web", "external_id": text},
-				"task_definition", taskARN, "service", "web", "cluster", "main"),
+				"task_definition="+taskARN, "service=web", "cluster=main"),
 		}, map[string]string{
 			"aws_ecs_service.task_definition": taskARN, "aws_ecs_task_set.task_definition": taskARN, "aws_ecs_task_set.service": "web",
 		}},
