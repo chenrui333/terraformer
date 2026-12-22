@@ -322,7 +322,7 @@ func (g *objectGenerator) InitResources() error {
 	}
 	g.skipped, g.found, g.refused = map[string]int{}, map[string]bool{}, map[string]error{}
 	initObjects := g.initObjects
-	if v2Objects[g.Name].config != nil {
+	if v2Objects[g.Name].config != nil || g.Name == "zones" {
 		initObjects = g.initConfig
 	}
 	if err := initObjects(&client); err != nil {
@@ -338,10 +338,10 @@ func (g *objectGenerator) InitResources() error {
 }
 
 func (g *objectGenerator) initObjects(client *pango.Client) error {
-	// Addresses and zones can be selected by name alone.
+	// Addresses can be selected by name alone.
 	object := v2Objects[g.Name]
 	path := append(g.location.path(), object.xpath, "entry")
-	if g.Name == "addresses" || g.Name == "zones" {
+	if g.Name == "addresses" {
 		path = append(path, "@name")
 	}
 	entries, err := listEntries[objectEntry](client, path, object.xpath)
@@ -370,9 +370,6 @@ func (g *objectGenerator) initObjects(client *pango.Client) error {
 			reason = "inherited from another location"
 		case !item.importable(g.Name, name):
 			reason = "an unsupported configuration"
-		case g.Name == "zones" && !includeZone(name, g.Filter):
-			g.skipped["a factory default"]++
-			continue
 		default:
 			g.add(name, id)
 			continue

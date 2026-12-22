@@ -112,8 +112,29 @@ func (g *objectGenerator) skipReason(node *configNode) string {
 		if node.find(func(n *configNode) bool { return n.XMLName.Local == "disable-override" && n.Value != "no" }) {
 			return "an unsupported configuration"
 		}
+	case "ethernet_interfaces", "aggregate_interfaces":
+		// A device accepts an interface without a mode. The provider does not.
+		modes := 0
+		for i := range node.Children {
+			if slices.Contains(interfaceModes, node.Children[i].XMLName.Local) {
+				modes++
+			}
+		}
+		if modes != 1 {
+			return "an interface without exactly one mode"
+		}
 	}
 	return ""
+}
+
+var interfaceModes = []string{"aggregate-group", "decrypt-mirror", "ha", "layer2", "layer3", "log-card", "tap", "virtual-wire"}
+
+func subinterfaces(node *configNode) int {
+	count := 0
+	for _, mode := range []string{"layer2", "layer3", "virtual-wire"} {
+		count += len(node.entries(mode + "/units"))
+	}
+	return count
 }
 
 // Every device has an unused router with this name. It becomes user-owned
@@ -134,7 +155,7 @@ func (g *objectGenerator) initConfig(client *pango.Client) error {
 	if err != nil {
 		return err
 	}
-	if object.config.child == "" {
+	if object.config == nil || object.config.child == "" {
 		return g.addNodes(client, nodes, "")
 	}
 	for i := range nodes {
@@ -159,7 +180,7 @@ func (g *objectGenerator) addNodes(client *pango.Client, nodes []configNode, par
 			continue
 		}
 		identity := objectIdentity{Location: g.location.object(), Name: name, VirtualRouter: parent}
-		if g.location.kind == "template" && object.config.imports != "" {
+		if g.location.kind == "template" && object.config != nil && object.config.imports != "" {
 			if members == nil {
 				var err error
 				if members, err = g.location.vsysMembers(client, object.config.imports); err != nil {
@@ -174,13 +195,16 @@ func (g *objectGenerator) addNodes(client *pango.Client, nodes []configNode, par
 		}
 		g.found[name], g.found[id] = true, true
 		reason := g.skipReason(node)
-		if reason == "" && g.Name == "virtual_routers" && factoryRouter(node) && !g.names(name, id) {
-			g.skipped["a factory default"]++
-			continue
-		}
 		if reason != "" {
 			g.skipObject(name, id, reason)
 			continue
+		}
+		if g.Name == "zones" && !includeZone(name, g.Filter) || g.Name == "virtual_routers" && factoryRouter(node) && !g.names(name, id) {
+			g.skipped["a factory default"]++
+			continue
+		}
+		if count := subinterfaces(node); count != 0 {
+			log.Printf("panos v2: %s %q has subinterfaces that are not imported: %d", object.kind, name, count)
 		}
 		g.add(name, id)
 	}

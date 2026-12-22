@@ -246,3 +246,47 @@ func TestNATRuleConfiguration(t *testing.T) {
 		}
 	}
 }
+
+func TestPanosV2TemplateZones(t *testing.T) {
+	const zones = testDevice + "/vsys/entry[@name='vsys2']/zone/entry"
+	for _, pushed := range []string{
+		`<entry name="DMZ" ptpl="edge" src="tpl"><network><layer3/></network></entry>`,
+		`<entry name="DMZ"><network><layer3><member src="tpl">ethernet1/1</member></layer3></network></entry>`,
+	} {
+		servePanosConfig(t, "PA-VM", map[string]string{zones: pushed + `<entry name="Local"><network><layer3/></network></entry>`})
+		g, err := discover(t, "vsys", "vsys2", "zones")
+		if err != nil || len(g.GetResources()) != 1 || !strings.Contains(objectID(t, g.GetResources()[0]), `"Local"`) {
+			t.Errorf("expected only the local zone: %v", err)
+		}
+		if skipped := g.(*objectGenerator).skipped["values from a Panorama template"]; skipped != 1 {
+			t.Errorf("counted %d skipped zones", skipped)
+		}
+		if _, err := discover(t, "vsys", "vsys2", "zones", "Type=zone;Name=name;Value=DMZ"); err == nil || !strings.Contains(err.Error(), "Panorama template") {
+			t.Errorf("named template zone: %v", err)
+		}
+	}
+}
+
+func TestPanosV2InterfaceModes(t *testing.T) {
+	const link = `<link-speed>auto</link-speed><link-duplex>auto</link-duplex><link-state>auto</link-state>`
+	for service, path := range map[string]string{"ethernet_interfaces": "ethernet", "aggregate_interfaces": "aggregate-ethernet"} {
+		path = testDevice + "/network/interface/" + path + "/entry"
+		for body, valid := range map[string]bool{
+			`<comment>Spare</comment>`: false, link: false, `<layer2/><layer3/>`: false,
+			`<layer2/>`: true, link + `<layer3><units><entry name="x.1"/></units></layer3>`: true,
+		} {
+			servePanosConfig(t, "PA-VM", map[string]string{path: `<entry name="X">` + body + `</entry>`})
+			if g, err := discover(t, "ngfw", localDevice, service); err != nil || (len(g.GetResources()) == 1) != valid {
+				t.Errorf("%s %s: want imported=%v (%v)", service, body, valid, err)
+			}
+			filter := "Type=" + strings.TrimPrefix(v2Objects[service].kind, "panos_") + ";Name=name;Value=X"
+			if _, err := discover(t, "ngfw", localDevice, service, filter); (err == nil) != valid {
+				t.Errorf("%s %s: named interface: %v", service, body, err)
+			}
+		}
+	}
+	node := configNode{}
+	if err := xml.Unmarshal([]byte(`<entry><layer3><units><entry name="x.1"/><entry name="x.2"/></units></layer3></entry>`), &node); err != nil || subinterfaces(&node) != 2 {
+		t.Errorf("wrong subinterface count: %v", err)
+	}
+}

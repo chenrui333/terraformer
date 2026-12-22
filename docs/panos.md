@@ -384,7 +384,8 @@ value on the device and import again.
 Terraformer skips objects with values that it cannot export safely:
 
 - External dynamic lists with authentication, or with a user name, query or
-  fragment in the source URL.
+  fragment in the source URL. **Terraformer cannot recognize a token in the
+  URL path. Review source URLs before you share the output.**
 - Ethernet interfaces with a PPPoE password, and interfaces with DDNS vendor
   settings.
 - Virtual routers with OSPF, OSPFv3, BGP or RIP authentication profiles.
@@ -399,8 +400,10 @@ unless a typed filter names it. Interface lists and next hops remain names.
 
 - Static routes are separate resources. Their ID also contains
   `virtual_router`. `panos_virtual_router` does not include the routes.
-- Subinterfaces are not imported. Destroying their parent interface also
-  removes them from the device.
+- Subinterfaces are not imported; the log shows how many each parent has.
+  Destroying the parent interface also removes them from the device.
+- Ethernet and aggregate interfaces without exactly one mode are skipped. An
+  empty mode, such as Layer 2 without settings, is valid.
 - In a template, the location of interfaces and virtual routers includes the
   importing `vsys`, or an empty string if no vsys imports the object. An ID
   filter needs the same value.

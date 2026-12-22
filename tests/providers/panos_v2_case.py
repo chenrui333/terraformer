@@ -131,8 +131,8 @@ def route(method, host, path, query, headers, body):
     elif xpath == PATH + '/@name':
         # There is deliberately no read endpoint for the unselected address.
         data = ''.join(f'<entry name="{name}"/>' for name in [*ADDRESSES, 'Unselected'])
-    elif xpath == ZONE_PATH + '/@name':
-        data = ''.join(f'<entry name="{name}"/>' for name in [*ZONES, 'Unselected'])
+    elif xpath == ZONE_PATH:
+        data = ''.join(READS[f"{ZONE_PATH}[@name='{name}']"] for name in ZONES) + '<entry name="Edge" ptpl="edge" src="tpl"/>'
     elif xpath == RULE_PATH + '/@name':
         data = ''.join(f'<entry name="{name}"/>' for name in RULES)
     elif xpath == NAT_PATH + '/@name':
@@ -250,7 +250,7 @@ def case(provider):
                  '--filter=Type=service_group;Name=disable_override;Value=no',
                  '--filter=panos_administrative_tag=' + tag_ids],
         'operation': operation, 'route': route, 'identity': identity,
-        'discovery': [PATH + '/@name', GROUP_PATH, ZONE_PATH + '/@name', *OBJECTS, RULE_PATH + '/@name',
+        'discovery': [PATH + '/@name', GROUP_PATH, ZONE_PATH, *OBJECTS, RULE_PATH + '/@name',
                       *(f"{RULE_PATH}[@name='{name}']" for name in RULE_NAMES), NAT_PATH + '/@name',
                       *(f"{NAT_PATH}[@name='{name}']" for name in NAT_NAMES)],
         'reads': [f"{PATH}[@name='{name}']" for name in ADDRESSES] + [GROUP_PATH + "[@name='Servers']", *READS, RULE_PATH, NAT_PATH],

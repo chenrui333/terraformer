@@ -117,6 +117,9 @@ def network(base):
                          + '</ddns-vendor-config></ddns-config></layer3>')),
         (ethernet, entry('ethernet1/7', LINK + '<tap/>', ' ptpl="edge" src="tpl"')),
         (ethernet, entry('ethernet1/8', LINK + '<comment ptpl="edge" src="tpl">Pushed</comment><tap/>')),
+        # The provider requires exactly one interface mode.
+        (ethernet, entry('ethernet1/10', LINK)),
+        (path + 'interface/aggregate-ethernet/entry', entry('ae2', '<comment>Spare</comment>')),
         # Every device has this unused router.
         (routers, entry('default', '<protocol><bgp><enable>no</enable></bgp></protocol>')),
         # Neither the router nor its routes are local.

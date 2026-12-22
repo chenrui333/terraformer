@@ -5,7 +5,7 @@ from panos_v2_objects_case import policy_objects
 
 
 VSYS = "/config/devices/entry[@name='localhost.localdomain']/vsys/entry/@name"
-EMPTY = [base.GROUP_PATH, base.ZONE_PATH + '/@name', *(path for path in base.OBJECTS if path != base.TAG_PATH),
+EMPTY = [base.GROUP_PATH, base.ZONE_PATH, *(path for path in base.OBJECTS if path != base.TAG_PATH),
          *sorted({path for _, path, _ in policy_objects(base.ROOT)[0]})]
 
 

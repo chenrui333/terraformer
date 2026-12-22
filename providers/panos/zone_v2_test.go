@@ -34,7 +34,7 @@ func TestPanosV2ZoneDiscovery(t *testing.T) {
 	if err := p.Init([]string{"vsys", "vsys2"}); err != nil {
 		t.Fatal(err)
 	}
-	const path = "/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys2']/zone/entry/@name"
+	const path = "/config/devices/entry[@name='localhost.localdomain']/vsys/entry[@name='vsys2']/zone/entry"
 	usePanosAPIServer(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.FormValue("type") {
 		case "op":
