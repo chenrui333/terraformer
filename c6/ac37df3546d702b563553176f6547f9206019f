@@ -1,0 +1,14 @@
+terraformutils/utils.go
+  h_9df9c32c3f321d 6,137-140,144-166,168-169
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c6ac37df3546d702b563553176f6547f9206019f",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
