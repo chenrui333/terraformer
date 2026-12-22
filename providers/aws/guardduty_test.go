@@ -757,7 +757,7 @@ func TestGuardDutyMalwareProtectionPlansUnavailable(t *testing.T) {
 		{
 			name: "access denied",
 			err:  &guarddutytypes.AccessDeniedException{Message: aws.String("User is not authorized to perform guardduty:ListMalwareProtectionPlans.")},
-			want: true,
+			want: false,
 		},
 		{
 			name: "bad request missing malware feature",
@@ -794,7 +794,7 @@ func TestGuardDutyMemberListingUnavailable(t *testing.T) {
 		{
 			name: "access denied",
 			err:  &guarddutytypes.AccessDeniedException{Message: aws.String("User is not authorized to perform guardduty:ListMembers.")},
-			want: true,
+			want: false,
 		},
 		{
 			name: "not administrator",
@@ -851,7 +851,7 @@ func TestGuardDutyOrganizationResourceUnavailable(t *testing.T) {
 		{
 			name: "access denied",
 			err:  &guarddutytypes.AccessDeniedException{Message: aws.String("User is not authorized to perform guardduty:ListOrganizationAdminAccounts.")},
-			want: true,
+			want: false,
 		},
 		{
 			name: "not management account",

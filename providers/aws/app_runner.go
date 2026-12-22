@@ -5,7 +5,7 @@ package aws
 import (
 	"context"
 	"errors"
-	"log"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -38,8 +38,9 @@ type appRunnerServiceReference struct {
 }
 
 type appRunnerOptionalResourceLoader struct {
-	name string
-	load func() error
+	name  string
+	load  func() error
+	types []string
 }
 
 func (g *AppRunnerGenerator) InitResources() error {
@@ -69,13 +70,11 @@ func (g *AppRunnerGenerator) InitResources() error {
 		return err
 	}
 
-	g.getOptionalAppRunnerResources(
-		appRunnerOptionalResourceLoader{name: "custom domain associations", load: func() error {
+	return g.getOptionalAppRunnerResources(
+		appRunnerOptionalResourceLoader{name: "custom domain associations", types: []string{"aws_apprunner_custom_domain_association"}, load: func() error {
 			return g.loadCustomDomainAssociations(svc, services)
 		}},
 	)
-
-	return nil
 }
 
 func (g *AppRunnerGenerator) loadAutoScalingConfigurations(svc *apprunner.Client) error {
@@ -222,33 +221,36 @@ func (g *AppRunnerGenerator) loadCustomDomainAssociations(svc *apprunner.Client,
 		if service.arn == "" {
 			continue
 		}
-		p := apprunner.NewDescribeCustomDomainsPaginator(svc, &apprunner.DescribeCustomDomainsInput{
-			ServiceArn: &service.arn,
-		})
-		for p.HasMorePages() {
-			page, err := p.NextPage(context.TODO())
-			if err != nil {
-				if appRunnerNotFound(err) {
-					break
+		if err := g.loadOptional(fmt.Sprintf("App Runner custom domains of %q", service.arn), func() error {
+			p := apprunner.NewDescribeCustomDomainsPaginator(svc, &apprunner.DescribeCustomDomainsInput{
+				ServiceArn: &service.arn,
+			})
+			for p.HasMorePages() {
+				page, err := p.NextPage(context.TODO())
+				if err != nil {
+					return err
 				}
-				return err
-			}
-			for _, domain := range page.CustomDomains {
-				if resource, ok := newAppRunnerCustomDomainAssociationResource(service, domain); ok {
-					g.Resources = append(g.Resources, resource)
+				for _, domain := range page.CustomDomains {
+					if resource, ok := newAppRunnerCustomDomainAssociationResource(service, domain); ok {
+						g.Resources = append(g.Resources, resource)
+					}
 				}
 			}
+			return nil
+		}, "aws_apprunner_custom_domain_association"); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func (g *AppRunnerGenerator) getOptionalAppRunnerResources(loaders ...appRunnerOptionalResourceLoader) {
+func (g *AppRunnerGenerator) getOptionalAppRunnerResources(loaders ...appRunnerOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			log.Printf("skipping App Runner %s discovery: %v", loader.name, err)
+		if err := g.loadOptional("App Runner "+loader.name, loader.load, loader.types...); err != nil {
+			return err
 		}
 	}
+	return nil
 }
 
 func newAppRunnerAutoScalingConfigurationVersionResource(configuration apprunnertypes.AutoScalingConfigurationSummary) (terraformutils.Resource, bool) {

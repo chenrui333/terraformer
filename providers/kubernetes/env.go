@@ -79,7 +79,7 @@ func (e *Env) initResources(client dynamic.Interface, lists []*metav1.APIResourc
 func (e *Env) initResourceList(client dynamic.Interface, gv schema.GroupVersion, resource metav1.APIResource) error {
 	apiVersion := metadataPatchAPIVersion(gv)
 	terraformType := e.terraformType()
-	return e.listPatchItems(client, gv, resource, func(obj runtime.Object) {
+	return e.listPatchItems(client, gv, resource, terraformType, func(obj runtime.Object) {
 		item := *obj.(*unstructured.Unstructured)
 		importID := metadataPatchID(apiVersion, resource.Kind, item.GetNamespace(), item.GetName(), resource.Namespaced)
 		if e.skipObject(&item, terraformType, importID, false) {

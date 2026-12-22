@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strconv"
 	"strings"
 
@@ -270,7 +269,7 @@ func (g *BackupGenerator) addBackupVaultPolicy(svc *backupSDKReader, vaultName s
 		BackupVaultName: aws.String(vaultName),
 	})
 	if err != nil {
-		return g.handleOptionalResourceError(backupVaultPolicyResourceType, fmt.Sprintf("vault policy for %s", vaultName), err)
+		return g.handleOptionalResourceError(backupVaultPolicyResourceType, fmt.Sprintf("vault policy for %s", vaultName), true, err)
 	}
 	if output == nil {
 		return nil
@@ -302,7 +301,7 @@ func (g *BackupGenerator) addBackupVaultNotifications(svc *backupSDKReader, vaul
 		BackupVaultName: aws.String(vaultName),
 	})
 	if err != nil {
-		return g.handleOptionalResourceError(backupVaultNotificationsResourceType, fmt.Sprintf("vault notifications for %s", vaultName), err)
+		return g.handleOptionalResourceError(backupVaultNotificationsResourceType, fmt.Sprintf("vault notifications for %s", vaultName), true, err)
 	}
 	if output == nil {
 		return nil
@@ -400,11 +399,13 @@ func (g *BackupGenerator) loadBackupSelections(svc *backupSDKReader, planID stri
 	p := backup.NewListBackupSelectionsPaginator(svc, &backup.ListBackupSelectionsInput{
 		BackupPlanId: aws.String(planID),
 	})
+	first := true
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return g.handleOptionalResourceError(backupSelectionResourceType, fmt.Sprintf("selections for plan %s", planID), err)
+			return g.handleOptionalResourceError(backupSelectionResourceType, fmt.Sprintf("selections for plan %s", planID), first, err)
 		}
+		first = false
 		for _, selection := range page.BackupSelectionsList {
 			selectionID := StringValue(selection.SelectionId)
 			if selectionID == "" {
@@ -547,11 +548,13 @@ func (g *BackupGenerator) loadBackupRestoreTestingSelections(svc *backupSDKReade
 	p := backup.NewListRestoreTestingSelectionsPaginator(svc, &backup.ListRestoreTestingSelectionsInput{
 		RestoreTestingPlanName: aws.String(planName),
 	})
+	first := true
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return g.handleOptionalResourceError(backupRestoreTestingSelectionResourceType, fmt.Sprintf("restore testing selections for plan %s", planName), err)
+			return g.handleOptionalResourceError(backupRestoreTestingSelectionResourceType, fmt.Sprintf("restore testing selections for plan %s", planName), first, err)
 		}
+		first = false
 		for _, selection := range page.RestoreTestingSelections {
 			selectionName := StringValue(selection.RestoreTestingSelectionName)
 			if selectionName == "" {
@@ -652,25 +655,31 @@ func (g *BackupGenerator) addBackupGlobalSettings(svc *backupSDKReader, config a
 
 func (g *BackupGenerator) loadOptionalResources(loaders []backupOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if g.hasTypedFilterForAny(loader.serviceNames...) {
-				return fmt.Errorf("loading Backup %s: %w", loader.name, err)
+		if g.hasTypedFilterForAny(loader.serviceNames...) {
+			if err := loader.load(); err != nil {
+				return awsDiscoveryError("Backup "+loader.name, err)
 			}
-			log.Printf("Skipping Backup %s: %v", loader.name, err)
+			continue
+		}
+		if err := g.loadOptional("Backup "+loader.name, loader.load, loader.serviceNames...); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func (g *BackupGenerator) handleOptionalResourceError(serviceName, name string, err error) error {
+// Only the first request of a scan can show that a resource type is unavailable.
+func (g *BackupGenerator) handleOptionalResourceError(serviceName, name string, first bool, err error) error {
+	if !first {
+		return awsDiscoveryError("Backup "+name, err)
+	}
 	if backupResourceMissing(err) {
 		return nil
 	}
 	if g.hasTypedFilterFor(serviceName) {
 		return fmt.Errorf("loading Backup %s: %w", name, err)
 	}
-	log.Printf("Skipping Backup %s: %v", name, err)
-	return nil
+	return g.skipOptional("Backup "+name, err, serviceName)
 }
 
 func (g *BackupGenerator) shouldLoadBackupVaultChildResource(serviceName, vaultName string) bool {

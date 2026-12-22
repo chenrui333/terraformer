@@ -4,7 +4,6 @@ package aws
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"strconv"
@@ -13,7 +12,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
-	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -26,15 +24,8 @@ type RDSGenerator struct {
 // An optional API can be unavailable in a region. Once it has returned
 // a page, even an unavailable response means the inventory is incomplete.
 func awsOptionalPageError(err error, first bool) error {
-	var apiErr smithy.APIError
-	if first && errors.As(err, &apiErr) {
-		switch apiErr.ErrorCode() {
-		case "DisabledOperationException", "InvalidAction", "UnknownOperationException", "UnsupportedOperation", "UnsupportedOperationException":
-			return nil
-		}
-		if apiErr.ErrorMessage() == "Unavailable Operation" {
-			return nil
-		}
+	if first && awsUnsupported(err) {
+		return nil
 	}
 	return err
 }

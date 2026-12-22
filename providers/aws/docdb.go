@@ -4,66 +4,32 @@ package aws
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"log"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/docdb"
 	docdbtypes "github.com/aws/aws-sdk-go-v2/service/docdb/types"
-	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
 var docDBAllowEmptyValues = []string{"tags."}
-
-var errDocDBOptionalResourceUnavailable = errors.New("docdb optional resource unavailable")
 
 type DocDBGenerator struct {
 	AWSService
 }
 
 type docDBOptionalResourceLoader struct {
-	name string
-	load func() error
+	name  string
+	load  func() error
+	types []string
 }
 
 func (g *DocDBGenerator) loadOptionalResources(loaders []docDBOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if docDBOptionalResourceUnavailable(err) {
-				log.Printf("Skipping DocDB %s: %v", loader.name, err)
-				continue
-			}
-			return fmt.Errorf("load docdb %s: %w", loader.name, err)
+		if err := g.loadOptional("DocDB "+loader.name, loader.load, loader.types...); err != nil {
+			return err
 		}
 	}
 	return nil
-}
-
-func docDBOptionalResourceUnavailable(err error) bool {
-	if errors.Is(err, errDocDBOptionalResourceUnavailable) {
-		return true
-	}
-	var subscriptionNotFound *docdbtypes.SubscriptionNotFoundFault
-	if errors.As(err, &subscriptionNotFound) {
-		return true
-	}
-	var apiErr smithy.APIError
-	if !errors.As(err, &apiErr) {
-		return false
-	}
-	switch strings.ToLower(apiErr.ErrorCode()) {
-	case "accessdenied", "accessdeniedexception",
-		"authorizationerror", "authorizationerrorexception",
-		"invalidaction",
-		"subscriptionnotfound",
-		"unauthorizedoperation", "unauthorizedexception",
-		"unknownoperationexception",
-		"unsupportedoperation", "unsupportedoperationexception":
-		return true
-	}
-	return false
 }
 
 func (g *DocDBGenerator) InitResources() error {
@@ -86,7 +52,7 @@ func (g *DocDBGenerator) InitResources() error {
 	}
 
 	if err := g.loadOptionalResources([]docDBOptionalResourceLoader{
-		{name: "event subscriptions", load: func() error { return g.getEventSubscriptions(svc) }},
+		{name: "event subscriptions", types: []string{"aws_docdb_event_subscription"}, load: func() error { return g.getEventSubscriptions(svc) }},
 	}); err != nil {
 		return err
 	}

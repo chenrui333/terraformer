@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/kinesis"
@@ -22,19 +22,18 @@ type KinesisGenerator struct {
 }
 
 type kinesisOptionalResourceLoader struct {
-	name string
-	load func() error
+	name  string
+	load  func() error
+	types []string
 }
 
-func (g *KinesisGenerator) loadOptionalResources(loaders []kinesisOptionalResourceLoader) {
+func (g *KinesisGenerator) loadOptionalResources(loaders []kinesisOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if kinesisResourceMissing(err) {
-				continue
-			}
-			log.Printf("Skipping Kinesis %s: %v", loader.name, err)
+		if err := g.loadOptional("Kinesis "+loader.name, loader.load, loader.types...); err != nil {
+			return err
 		}
 	}
+	return nil
 }
 
 func (g *KinesisGenerator) createResources(streamNames []string) []terraformutils.Resource {
@@ -63,10 +62,38 @@ func (g *KinesisGenerator) shouldLoadStreamChildren(streamName string) bool {
 	if g.hasUntypedIDFilters() && !g.hasUntypedChildIDFilters() {
 		return false
 	}
-	return g.streamAllowsChildDiscovery(streamName) ||
-		g.hasTypedFilterFor("kinesis_stream_consumer") ||
-		g.hasTypedFilterFor("kinesis_resource_policy") ||
-		g.hasUntypedChildIDFilters()
+	if g.hasUntypedChildIDFilters() || g.hasTypedFilterFor("kinesis_stream_consumer") || g.hasTypedFilterFor("kinesis_resource_policy") {
+		return g.childIDFiltersAllowStream("kinesis_stream_consumer", streamName) ||
+			g.childIDFiltersAllowStream("kinesis_resource_policy", streamName)
+	}
+	return g.streamAllowsChildDiscovery(streamName)
+}
+
+// Child IDs are ARNs that name their stream, so other streams need no read.
+func (g *KinesisGenerator) childIDFiltersAllowStream(childType, streamName string) bool {
+	if !g.hasUntypedChildIDFilters() && !g.hasTypedFilterFor(childType) {
+		return false
+	}
+	for _, filter := range g.Filter {
+		if filter.FieldPath != "id" || !filter.IsApplicable(childType) {
+			continue
+		}
+		if !slices.ContainsFunc(filter.AcceptableValues, func(arn string) bool {
+			_, path, _ := strings.Cut(arn, ":stream/")
+			name, _, _ := strings.Cut(path, "/")
+			return name == streamName
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+func (g *KinesisGenerator) idFiltersAllowPolicy(resourceARN string) bool {
+	return !slices.ContainsFunc(g.Filter, func(filter terraformutils.ResourceFilter) bool {
+		return filter.FieldPath == "id" && filter.IsApplicable("kinesis_resource_policy") &&
+			!slices.Contains(filter.AcceptableValues, resourceARN)
+	})
 }
 
 func (g *KinesisGenerator) shouldLoadStreamConsumers(streamName string) bool {
@@ -177,30 +204,31 @@ func (g *KinesisGenerator) hasUntypedChildIDFilters() bool {
 	return false
 }
 
-func (g *KinesisGenerator) loadStreamChildren(svc *kinesisSDKReader, streamName string) {
+func (g *KinesisGenerator) loadStreamChildren(svc *kinesisSDKReader, streamName string) error {
 	output, err := svc.DescribeStreamSummary(context.TODO(), &kinesis.DescribeStreamSummaryInput{
 		StreamName: &streamName,
 	})
 	if err != nil {
-		if !kinesisResourceMissing(err) {
-			log.Printf("Skipping Kinesis stream child resources for %s: %v", streamName, err)
+		if kinesisResourceMissing(err) {
+			return nil
 		}
-		return
+		return g.skipOptional(fmt.Sprintf("Kinesis stream child resources for %q", streamName), err, "aws_kinesis_stream_consumer", "aws_kinesis_resource_policy")
 	}
 	if output.StreamDescriptionSummary == nil {
-		return
+		return nil
 	}
 	streamARN := StringValue(output.StreamDescriptionSummary.StreamARN)
 	if streamARN == "" {
-		return
+		return nil
 	}
 
 	loadPolicies := g.shouldLoadResourcePolicies(streamName)
 	appendConsumers := g.shouldAppendStreamConsumers(streamName)
 	loaders := []kinesisOptionalResourceLoader{}
-	if loadPolicies {
+	if loadPolicies && g.idFiltersAllowPolicy(streamARN) {
 		loaders = append(loaders, kinesisOptionalResourceLoader{
-			name: fmt.Sprintf("resource policy for stream %s", streamName),
+			types: []string{"aws_kinesis_resource_policy"},
+			name:  fmt.Sprintf("resource policy for stream %s", streamName),
 			load: func() error {
 				return g.loadResourcePolicy(svc, streamARN, kinesisResourceName(streamName, "policy"))
 			},
@@ -208,13 +236,14 @@ func (g *KinesisGenerator) loadStreamChildren(svc *kinesisSDKReader, streamName 
 	}
 	if g.shouldLoadStreamConsumers(streamName) {
 		loaders = append(loaders, kinesisOptionalResourceLoader{
-			name: fmt.Sprintf("stream consumers for %s", streamName),
+			types: []string{"aws_kinesis_stream_consumer"},
+			name:  fmt.Sprintf("stream consumers for %s", streamName),
 			load: func() error {
 				return g.loadStreamConsumers(svc, streamName, streamARN, loadPolicies, appendConsumers)
 			},
 		})
 	}
-	g.loadOptionalResources(loaders)
+	return g.loadOptionalResources(loaders)
 }
 
 func (g *KinesisGenerator) loadStreamConsumers(svc *kinesisSDKReader, streamName string, streamARN string, loadPolicies bool, appendConsumers bool) error {
@@ -244,14 +273,16 @@ func (g *KinesisGenerator) loadStreamConsumers(svc *kinesisSDKReader, streamName
 					map[string]interface{}{},
 				))
 			}
-			if !loadPolicies {
+			if !loadPolicies || !g.idFiltersAllowPolicy(consumerARN) {
 				continue
 			}
-			g.loadOptionalResources([]kinesisOptionalResourceLoader{
-				{name: fmt.Sprintf("resource policy for consumer %s", consumerName), load: func() error {
+			if err := g.loadOptionalResources([]kinesisOptionalResourceLoader{
+				{types: []string{"aws_kinesis_resource_policy"}, name: fmt.Sprintf("resource policy for consumer %s", consumerName), load: func() error {
 					return g.loadResourcePolicy(svc, consumerARN, kinesisResourceName(streamName, consumerName, "policy"))
 				}},
-			})
+			}); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -329,7 +360,9 @@ func (g *KinesisGenerator) InitResources() error {
 			if streamName == "" || !g.shouldLoadStreamChildren(streamName) {
 				continue
 			}
-			g.loadStreamChildren(svc, streamName)
+			if err := g.loadStreamChildren(svc, streamName); err != nil {
+				return err
+			}
 		}
 
 		if len(results.StreamNames) > 0 {

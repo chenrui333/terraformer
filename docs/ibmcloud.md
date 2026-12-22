@@ -80,6 +80,7 @@ resource types, not additional selectors.
     * `ibm_cis_range_app`
     * `ibm_cis_rate_limit`
     * `ibm_cis_routing`
+        * CIS answers the same way when the plan lacks range applications, rate limits or smart routing and when the API key lacks permission. Terraformer logs and skips those three types. Select one with a filter to make a refusal stop the import.
     * `ibm_cis_tls_settings`
     * `ibm_cis_waf_group`
     * `ibm_cis_waf_package`

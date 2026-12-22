@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -65,8 +64,9 @@ type AppSyncGenerator struct {
 }
 
 type appSyncOptionalResourceLoader struct {
-	name string
-	load func() error
+	name  string
+	load  func() error
+	types []string
 }
 
 func (g *AppSyncGenerator) InitResources() error {
@@ -87,9 +87,11 @@ func (g *AppSyncGenerator) InitResources() error {
 				return err
 			}
 		} else {
-			g.loadOptionalResources([]appSyncOptionalResourceLoader{
-				{name: "domain names", load: func() error { return g.loadDomainNames(svc) }},
-			})
+			if err := g.loadOptionalResources([]appSyncOptionalResourceLoader{
+				{name: "domain names", types: []string{"aws_appsync_domain_name", "aws_appsync_domain_name_api_association"}, load: func() error { return g.loadDomainNames(svc) }},
+			}); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -115,7 +117,9 @@ func (g *AppSyncGenerator) loadGraphQLAPIs(svc *appsyncSDKReader) error {
 			if !g.shouldLoadGraphQLAPIChildren(apiResource) {
 				continue
 			}
-			g.loadOptionalResources(g.graphQLAPIChildLoaders(svc, apiID))
+			if err := g.loadOptionalResources(g.graphQLAPIChildLoaders(svc, apiID)); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -124,47 +128,45 @@ func (g *AppSyncGenerator) loadGraphQLAPIs(svc *appsyncSDKReader) error {
 func (g *AppSyncGenerator) graphQLAPIChildLoaders(svc *appsyncSDKReader, apiID string) []appSyncOptionalResourceLoader {
 	loaders := []appSyncOptionalResourceLoader{}
 	if g.shouldLoadAPIChildResourceType(appSyncAPICacheResourceType, apiID) {
-		loaders = append(loaders, appSyncOptionalResourceLoader{name: fmt.Sprintf("API cache for %s", apiID), load: func() error {
+		loaders = append(loaders, appSyncOptionalResourceLoader{types: []string{"aws_appsync_api_cache"}, name: fmt.Sprintf("API cache for %s", apiID), load: func() error {
 			return g.addAPICache(svc, apiID)
 		}})
 	}
 	if g.shouldLoadAPIChildResourceType(appSyncAPIKeyResourceType, apiID) {
-		loaders = append(loaders, appSyncOptionalResourceLoader{name: fmt.Sprintf("API keys for %s", apiID), load: func() error {
+		loaders = append(loaders, appSyncOptionalResourceLoader{types: []string{"aws_appsync_api_key"}, name: fmt.Sprintf("API keys for %s", apiID), load: func() error {
 			return g.addAPIKeys(svc, apiID)
 		}})
 	}
 	if g.shouldLoadAPIChildResourceType(appSyncDataSourceResourceType, apiID) {
-		loaders = append(loaders, appSyncOptionalResourceLoader{name: fmt.Sprintf("data sources for %s", apiID), load: func() error {
+		loaders = append(loaders, appSyncOptionalResourceLoader{types: []string{"aws_appsync_datasource"}, name: fmt.Sprintf("data sources for %s", apiID), load: func() error {
 			return g.addDataSources(svc, apiID)
 		}})
 	}
 	if g.shouldLoadAPIChildResourceType(appSyncFunctionResourceType, apiID) {
-		loaders = append(loaders, appSyncOptionalResourceLoader{name: fmt.Sprintf("functions for %s", apiID), load: func() error {
+		loaders = append(loaders, appSyncOptionalResourceLoader{types: []string{"aws_appsync_function"}, name: fmt.Sprintf("functions for %s", apiID), load: func() error {
 			return g.addFunctions(svc, apiID)
 		}})
 	}
 	if g.shouldLoadAPIChildResourceType(appSyncTypeResourceType, apiID) || g.shouldLoadAPIChildResourceType(appSyncResolverResourceType, apiID) {
-		loaders = append(loaders, appSyncOptionalResourceLoader{name: fmt.Sprintf("types and resolvers for %s", apiID), load: func() error {
+		loaders = append(loaders, appSyncOptionalResourceLoader{types: []string{"aws_appsync_type", "aws_appsync_resolver"}, name: fmt.Sprintf("types and resolvers for %s", apiID), load: func() error {
 			return g.addTypesAndResolvers(svc, apiID)
 		}})
 	}
 	if g.shouldLoadAPIChildResourceType(appSyncSourceAPIAssociationResourceType, apiID) {
-		loaders = append(loaders, appSyncOptionalResourceLoader{name: fmt.Sprintf("source API associations for %s", apiID), load: func() error {
+		loaders = append(loaders, appSyncOptionalResourceLoader{types: []string{"aws_appsync_source_api_association"}, name: fmt.Sprintf("source API associations for %s", apiID), load: func() error {
 			return g.addSourceAPIAssociations(svc, apiID)
 		}})
 	}
 	return loaders
 }
 
-func (g *AppSyncGenerator) loadOptionalResources(loaders []appSyncOptionalResourceLoader) {
+func (g *AppSyncGenerator) loadOptionalResources(loaders []appSyncOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if appSyncResourceMissing(err) {
-				continue
-			}
-			log.Printf("Skipping AppSync %s: %v", loader.name, err)
+		if err := g.loadOptional("AppSync "+loader.name, loader.load, loader.types...); err != nil {
+			return err
 		}
 	}
+	return nil
 }
 
 func (g *AppSyncGenerator) addAPICache(svc *appsyncSDKReader, apiID string) error {
@@ -282,10 +284,9 @@ func (g *AppSyncGenerator) addTypesAndResolvers(svc *appsyncSDKReader, apiID str
 					continue
 				}
 				seenResolverTypes[typeName] = struct{}{}
-				if err := g.addResolvers(svc, apiID, typeName); err != nil {
-					if appSyncResourceMissing(err) {
-						continue
-					}
+				if err := g.loadOptional(fmt.Sprintf("AppSync resolvers of type %q in API %q", typeName, apiID), func() error {
+					return g.addResolvers(svc, apiID, typeName)
+				}, "aws_appsync_resolver"); err != nil {
 					return err
 				}
 			}
@@ -362,7 +363,9 @@ func (g *AppSyncGenerator) loadDomainNames(svc *appsyncSDKReader) error {
 				if appSyncResourceMissing(err) {
 					continue
 				}
-				log.Printf("Skipping AppSync domain name API association for %s: %v", domainName, err)
+				if err := g.skipOptional(fmt.Sprintf("AppSync domain name API association for %q", domainName), err, "aws_appsync_domain_name_api_association"); err != nil {
+					return err
+				}
 			}
 		}
 	}

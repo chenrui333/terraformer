@@ -5,7 +5,6 @@ package aws
 import (
 	"context"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/datapipeline"
@@ -57,7 +56,9 @@ func (g *DataPipelineGenerator) InitResources() error {
 			}
 			resource, ok, err := getDataPipelinePipelineDefinitionResource(svc, pipelineID, pipelineName)
 			if err != nil {
-				log.Printf("[WARN] Skipping Data Pipeline definition for %s: %v", pipelineID, err)
+				if err := g.skipOptional(fmt.Sprintf("Data Pipeline definition for %q", pipelineID), err, "aws_datapipeline_pipeline_definition"); err != nil {
+					return err
+				}
 				continue
 			}
 			if ok {

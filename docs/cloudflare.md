@@ -16,6 +16,10 @@ export CLOUDFLARE_ACCOUNT_ID=[CLOUDFLARE_ACCOUNT_ID]
 ./terraformer import cloudflare --resources=dns,firewall,ruleset,access,storage,settings
 ```
 
+The token needs read permission for every resource type of the services you
+import. A missing permission stops the import. Types that your plan does not
+include, or that are not enabled for the account, are logged and skipped.
+
 List of supported Cloudflare services:
 
 * `access`

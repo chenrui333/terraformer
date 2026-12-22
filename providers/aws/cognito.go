@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -140,11 +139,14 @@ func (g *CognitoGenerator) InitResources() error {
 
 func (g *CognitoGenerator) loadOptionalResources(loaders []cognitoOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if loader.required || g.hasTypedFilterForAny(loader.serviceNames...) {
-				return fmt.Errorf("loading Cognito %s: %w", loader.name, err)
+		if loader.required || g.hasTypedFilterForAny(loader.serviceNames...) {
+			if err := loader.load(); err != nil {
+				return awsDiscoveryError("Cognito "+loader.name, err)
 			}
-			log.Printf("Skipping Cognito %s: %v", loader.name, err)
+			continue
+		}
+		if err := g.loadOptional("Cognito "+loader.name, loader.load, loader.serviceNames...); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -189,10 +191,10 @@ func (g *CognitoGenerator) loadIdentityPoolRolesAttachments(svc *cognitoidentity
 			IdentityPoolId: aws.String(identityPool.id),
 		})
 		if err != nil {
-			if cognitoIdentityResourceMissing(err) {
-				continue
+			if err := g.skipOptional(fmt.Sprintf("roles of Cognito identity pool %q", identityPool.id), err, cognitoIdentityPoolRolesAttachmentResourceType); err != nil {
+				return err
 			}
-			return err
+			continue
 		}
 		if !cognitoIdentityPoolRolesAttachmentConfigured(output) {
 			continue
@@ -288,28 +290,30 @@ func (g *CognitoGenerator) loadUserGroups(svc *cognitoidentityproviderSDKReader,
 		if !g.shouldLoadUserPoolChildResourceType(cognitoUserGroupResourceType, userPool.id) {
 			continue
 		}
-		p := cognitoidentityprovider.NewListGroupsPaginator(svc, &cognitoidentityprovider.ListGroupsInput{
-			UserPoolId: aws.String(userPool.id),
-		})
+		if err := g.loadOptional(fmt.Sprintf("groups of Cognito user pool %q", userPool.id), func() error {
+			p := cognitoidentityprovider.NewListGroupsPaginator(svc, &cognitoidentityprovider.ListGroupsInput{
+				UserPoolId: aws.String(userPool.id),
+			})
 
-		for p.HasMorePages() {
-			page, err := p.NextPage(context.TODO())
-			if err != nil {
-				if cognitoIDPResourceMissing(err) {
-					break
+			for p.HasMorePages() {
+				page, err := p.NextPage(context.TODO())
+				if err != nil {
+					return err
 				}
-				return err
-			}
-			for _, group := range page.Groups {
-				groupName := StringValue(group.GroupName)
-				if groupName == "" {
-					continue
-				}
-				resource := newCognitoUserGroupResource(userPool.id, groupName)
-				if g.shouldAppendCognitoResource(cognitoUserGroupResourceType, resource) {
-					g.Resources = append(g.Resources, resource)
+				for _, group := range page.Groups {
+					groupName := StringValue(group.GroupName)
+					if groupName == "" {
+						continue
+					}
+					resource := newCognitoUserGroupResource(userPool.id, groupName)
+					if g.shouldAppendCognitoResource(cognitoUserGroupResourceType, resource) {
+						g.Resources = append(g.Resources, resource)
+					}
 				}
 			}
+			return nil
+		}, "aws_cognito_user_group"); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -320,28 +324,30 @@ func (g *CognitoGenerator) loadIdentityProviders(svc *cognitoidentityproviderSDK
 		if !g.shouldLoadUserPoolChildResourceType(cognitoIdentityProviderResourceType, userPool.id) {
 			continue
 		}
-		p := cognitoidentityprovider.NewListIdentityProvidersPaginator(svc, &cognitoidentityprovider.ListIdentityProvidersInput{
-			UserPoolId: aws.String(userPool.id),
-		})
+		if err := g.loadOptional(fmt.Sprintf("identity providers of Cognito user pool %q", userPool.id), func() error {
+			p := cognitoidentityprovider.NewListIdentityProvidersPaginator(svc, &cognitoidentityprovider.ListIdentityProvidersInput{
+				UserPoolId: aws.String(userPool.id),
+			})
 
-		for p.HasMorePages() {
-			page, err := p.NextPage(context.TODO())
-			if err != nil {
-				if cognitoIDPResourceMissing(err) {
-					break
+			for p.HasMorePages() {
+				page, err := p.NextPage(context.TODO())
+				if err != nil {
+					return err
 				}
-				return err
-			}
-			for _, provider := range page.Providers {
-				providerName := StringValue(provider.ProviderName)
-				if providerName == "" {
-					continue
-				}
-				resource := newCognitoIdentityProviderResource(userPool.id, providerName)
-				if g.shouldAppendCognitoResource(cognitoIdentityProviderResourceType, resource) {
-					g.Resources = append(g.Resources, resource)
+				for _, provider := range page.Providers {
+					providerName := StringValue(provider.ProviderName)
+					if providerName == "" {
+						continue
+					}
+					resource := newCognitoIdentityProviderResource(userPool.id, providerName)
+					if g.shouldAppendCognitoResource(cognitoIdentityProviderResourceType, resource) {
+						g.Resources = append(g.Resources, resource)
+					}
 				}
 			}
+			return nil
+		}, "aws_cognito_identity_provider"); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -352,28 +358,30 @@ func (g *CognitoGenerator) loadResourceServers(svc *cognitoidentityproviderSDKRe
 		if !g.shouldLoadUserPoolChildResourceType(cognitoResourceServerResourceType, userPool.id) {
 			continue
 		}
-		p := cognitoidentityprovider.NewListResourceServersPaginator(svc, &cognitoidentityprovider.ListResourceServersInput{
-			UserPoolId: aws.String(userPool.id),
-		})
+		if err := g.loadOptional(fmt.Sprintf("resource servers of Cognito user pool %q", userPool.id), func() error {
+			p := cognitoidentityprovider.NewListResourceServersPaginator(svc, &cognitoidentityprovider.ListResourceServersInput{
+				UserPoolId: aws.String(userPool.id),
+			})
 
-		for p.HasMorePages() {
-			page, err := p.NextPage(context.TODO())
-			if err != nil {
-				if cognitoIDPResourceMissing(err) {
-					break
+			for p.HasMorePages() {
+				page, err := p.NextPage(context.TODO())
+				if err != nil {
+					return err
 				}
-				return err
-			}
-			for _, server := range page.ResourceServers {
-				identifier := StringValue(server.Identifier)
-				if identifier == "" {
-					continue
-				}
-				resource := newCognitoResourceServerResource(userPool.id, identifier)
-				if g.shouldAppendCognitoResource(cognitoResourceServerResourceType, resource) {
-					g.Resources = append(g.Resources, resource)
+				for _, server := range page.ResourceServers {
+					identifier := StringValue(server.Identifier)
+					if identifier == "" {
+						continue
+					}
+					resource := newCognitoResourceServerResource(userPool.id, identifier)
+					if g.shouldAppendCognitoResource(cognitoResourceServerResourceType, resource) {
+						g.Resources = append(g.Resources, resource)
+					}
 				}
 			}
+			return nil
+		}, "aws_cognito_resource_server"); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -404,8 +412,7 @@ func (g *CognitoGenerator) handleUserPoolDomainMetadataError(userPoolID string, 
 	if g.hasTypedFilterFor(cognitoUserPoolDomainResourceType) {
 		return fmt.Errorf("loading Cognito user pool domain metadata for %s: %w", userPoolID, err)
 	}
-	log.Printf("Skipping Cognito user pool domain metadata for %s: %v", userPoolID, err)
-	return nil
+	return g.skipOptional(fmt.Sprintf("Cognito user pool domain metadata for %q", userPoolID), err, "aws_cognito_user_pool_domain")
 }
 
 func newCognitoIdentityPoolResource(identityPool cognitoIdentityPoolRef) terraformutils.Resource {

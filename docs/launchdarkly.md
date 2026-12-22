@@ -24,6 +24,7 @@ List of supported LaunchDarkly resources:
 
 *   `accessToken`
     * `launchdarkly_access_token`
+        * Listing every member's tokens requires an Admin token. With any other token, select your own tokens by ID or exclude `accessToken`.
 *   `aiConfig`
     * `launchdarkly_ai_config`
 *   `aiConfigVariation`

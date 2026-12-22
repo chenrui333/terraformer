@@ -5,7 +5,6 @@ package cloudflare
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -711,44 +710,7 @@ func cloudflareReadRawSetting(ctx context.Context, api *cf.API, path string, tar
 }
 
 func cloudflareOptionalSettingsMissing(err error) bool {
-	return cloudflareNotFoundError(err) || cloudflareSettingsForbiddenError(err)
-}
-
-func cloudflareSettingsForbiddenError(err error) bool {
-	var forbiddenErr *cf.AuthenticationError
-	if errors.As(err, &forbiddenErr) {
-		return cloudflareSettingsOptionalErrorMessage(forbiddenErr.Error(), forbiddenErr.ErrorMessages())
-	}
-	var authorizationErr *cf.AuthorizationError
-	if errors.As(err, &authorizationErr) {
-		return cloudflareSettingsOptionalErrorMessage(authorizationErr.Error(), authorizationErr.ErrorMessages())
-	}
-	return false
-}
-
-func cloudflareSettingsOptionalErrorMessage(message string, errorMessages []string) bool {
-	messages := append([]string{message}, errorMessages...)
-	for _, msg := range messages {
-		normalized := strings.ToLower(msg)
-		for _, marker := range []string{
-			"access denied",
-			"feature is not available",
-			"missing permission",
-			"not authorized",
-			"not configured",
-			"not enabled",
-			"not entitled",
-			"permission denied",
-			"requires a paid plan",
-			"unauthorized to access requested resource",
-			"upgrade your plan",
-		} {
-			if strings.Contains(normalized, marker) {
-				return true
-			}
-		}
-	}
-	return false
+	return cloudflareNotFoundError(err) || cloudflareFeatureUnavailable(err)
 }
 
 func cloudflareSettingIsOn(value string) bool {

@@ -57,6 +57,7 @@ Heroku Terraformer resources with the terraform-provider-heroku resources they i
     * `heroku_app_webhook`
     * `heroku_domain`
     * `heroku_drain`
+        * Requires permission to list the app's log drains. A refusal stops the import.
     * `heroku_formation`
     * `heroku_ssl`
 *   `pipeline`

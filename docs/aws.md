@@ -37,6 +37,22 @@ terraformer import aws --resources=sg --regions=us-east-1
 
 #### Supported services
 
+Importing a service requires permission to list and describe every resource type
+it covers. The import stops if AWS denies a request, throttles it, times out or
+fails partway through a list, instead of leaving resources out.
+
+Some types or objects cannot be read in every account or region, such as Glue
+development endpoints or prepared statements of an Athena Spark workgroup. If AWS
+rejects such a read for another reason than permissions, Terraformer omits only
+that type or object and logs its name, the operation and the error code. The
+import fails instead when a filter selects that type, for example
+`--filter="glue_dev_endpoint=my-endpoint"`.
+
+AWS reports Security Hub organization settings in a member account and a missing
+permission the same way. Terraformer skips those settings unless you select
+`aws_securityhub_organization_admin_account` or
+`aws_securityhub_organization_configuration`.
+
 For AWS provider gap audits and unsupported-resource skip-list maintenance, see [aws-gap-inventory.md](aws-gap-inventory.md).
 
 *   `accessanalyzer`
@@ -228,7 +244,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * Distributions that are still deploying are skipped with a message, along with their monitoring subscriptions in unfiltered scans. Rerun after the deployment completes.
     * Use typed filters to limit discovery to selected families, e.g. `--filter='Type=cloudfront_connection_group;Name=id;Value=CGROUP123EXAMPLE'`. Monitoring subscription IDs are distribution IDs; key value store import IDs are names, not refreshed UUIDs.
     * With AWS provider 6.75.0, Terraformer imports deployed standard IPv4 Anycast lists (3 or 21 addresses, no IPAM) and deployed non-default connection groups without viewer fallback. Distribution discovery includes only deployed, non-tenant distributions. Only custom cache, origin request and response headers policies are imported.
-    * Unfiltered discovery skips unavailable optional families, including those denied by IAM. Select a type explicitly to require read access to that family. Unexpected discovery failures stop the import.
+    * Unfiltered discovery skips families that CloudFront does not offer to the account. Selecting a type explicitly requires it. Missing IAM permissions and other discovery failures stop the import.
 *   `cloudhsm`
     * `aws_cloudhsm_v2_cluster`
     * `aws_cloudhsm_v2_hsm`

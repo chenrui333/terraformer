@@ -439,7 +439,7 @@ func TestRunCloudflareSecurityDiscoveriesSkipsOptionalErrors(t *testing.T) {
 			scope: "zone-123",
 			discover: func() error {
 				calls = append(calls, "optional")
-				return testCloudflareRequestError("access denied: missing permission Page Shield Read")
+				return testCloudflareRequestError("upgrade your plan")
 			},
 		},
 		{
@@ -478,28 +478,6 @@ func TestRunCloudflareSecurityDiscoveriesPropagatesUnexpectedErrors(t *testing.T
 		if !strings.Contains(err.Error(), expected) {
 			t.Fatalf("runCloudflareSecurityDiscoveries() error = %q, want to contain %q", err, expected)
 		}
-	}
-}
-
-func TestCloudflareSecurityOptionalDiscoveryError(t *testing.T) {
-	tests := []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{name: "generic not found propagates", err: testCloudflareNotFoundError("not found"), want: false},
-		{name: "feature unavailable is optional", err: testCloudflareNotFoundError("feature is not available for this zone"), want: true},
-		{name: "access denied is optional", err: testCloudflareRequestError("access denied: missing permission Domain Page Shield Read"), want: true},
-		{name: "forbidden is optional", err: testCloudflareRequestError("forbidden: API Gateway is not enabled on this zone"), want: true},
-		{name: "server error propagates", err: testCloudflareRequestError("internal server error"), want: false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := cloudflareSecurityOptionalDiscoveryError(tt.err); got != tt.want {
-				t.Fatalf("cloudflareSecurityOptionalDiscoveryError() = %t, want %t", got, tt.want)
-			}
-		})
 	}
 }
 

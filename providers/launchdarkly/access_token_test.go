@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	ldapi "github.com/launchdarkly/api-client-go/v26"
 )
 
@@ -34,7 +35,7 @@ func TestGetAccessTokensPagesAndRequestsShowAll(t *testing.T) {
 	config.Servers = ldapi.ServerConfigurations{{URL: server.URL}}
 	client := ldapi.NewAPIClient(config)
 
-	tokens, err := getAccessTokens(context.Background(), client)
+	tokens, err := getAccessTokens(context.Background(), client, nil)
 	if err != nil {
 		t.Fatalf("getAccessTokens() error = %v", err)
 	}
@@ -72,48 +73,38 @@ func writeTokenPage(t *testing.T, w http.ResponseWriter, firstID, count, totalCo
 	}
 }
 
-func TestGetAccessTokensFallsBackWhenShowAllForbidden(t *testing.T) {
-	requests := make([]string, 0, 2)
+func TestGetAccessTokensWithoutAdminRole(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r.URL.RawQuery)
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Query().Get("showAll") == "true" {
 			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte("{}"))
+			_, _ = w.Write([]byte(`{"message":"private"}`))
 			return
 		}
-		_, _ = w.Write([]byte("{\"items\":[{\"_id\":\"token-1\",\"ownerId\":\"owner\",\"memberId\":\"member\",\"creationDate\":1,\"lastModified\":1,\"_links\":{}}],\"totalCount\":1}"))
+		writeTokenPage(t, w, 1, 2, 2)
 	}))
 	defer server.Close()
-
 	config := ldapi.NewConfiguration()
 	config.Servers = ldapi.ServerConfigurations{{URL: server.URL}}
 	client := ldapi.NewAPIClient(config)
 
-	tokens, err := getAccessTokens(context.Background(), client)
-	if err != nil {
-		t.Fatalf("getAccessTokens() error = %v", err)
-	}
-	if len(tokens) != 1 {
-		t.Fatalf("getAccessTokens() returned %d tokens, want 1", len(tokens))
-	}
-	if len(requests) != 2 {
-		t.Fatalf("requests = %v, want showAll attempt and fallback", requests)
-	}
-
-	first, err := url.ParseQuery(requests[0])
-	if err != nil {
-		t.Fatalf("failed to parse query %q: %v", requests[0], err)
-	}
-	second, err := url.ParseQuery(requests[1])
-	if err != nil {
-		t.Fatalf("failed to parse query %q: %v", requests[1], err)
-	}
-	if first.Get("showAll") != "true" {
-		t.Fatalf("first query %q missing showAll=true", requests[0])
-	}
-	if second.Get("showAll") != "" {
-		t.Fatalf("fallback query %q should omit showAll", requests[1])
+	for _, tc := range []struct {
+		selected []string
+		want     int
+	}{
+		{nil, 0},
+		{[]string{"token-1"}, 2},
+		{[]string{"token-1", "someone-elses"}, 0},
+	} {
+		tokens, err := getAccessTokens(context.Background(), client, tc.selected)
+		if len(tokens) != tc.want || (err == nil) != (tc.want > 0) {
+			t.Errorf("selected %v: %d tokens, error %v", tc.selected, len(tokens), err)
+		}
+		if tc.want == 0 {
+			if message := importreport.ProviderFailure("discovery", err).Error(); !strings.Contains(message, "Admin token") || strings.Contains(message, "private") {
+				t.Errorf("reported failure = %q", message)
+			}
+		}
 	}
 }
 

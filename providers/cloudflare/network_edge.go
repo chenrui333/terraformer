@@ -5,9 +5,7 @@ package cloudflare
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"strings"
 
@@ -38,55 +36,6 @@ func cloudflareNetworkEdgeString(resource cloudflareNetworkEdgeRawResource, keys
 	return ""
 }
 
-func cloudflareNetworkEdgeOptionalDiscoveryError(err error) bool {
-	var notFoundErr *cf.NotFoundError
-	if errors.As(err, &notFoundErr) {
-		return cloudflareNetworkEdgeOptionalErrorMessage(notFoundErr.Error(), notFoundErr.ErrorMessages())
-	}
-
-	var requestErr *cf.RequestError
-	if errors.As(err, &requestErr) {
-		return cloudflareNetworkEdgeOptionalErrorMessage(requestErr.Error(), requestErr.ErrorMessages())
-	}
-
-	var authenticationErr *cf.AuthenticationError
-	if errors.As(err, &authenticationErr) {
-		return cloudflareNetworkEdgeOptionalErrorMessage(authenticationErr.Error(), authenticationErr.ErrorMessages())
-	}
-
-	var authorizationErr *cf.AuthorizationError
-	if errors.As(err, &authorizationErr) {
-		return cloudflareNetworkEdgeOptionalErrorMessage(authorizationErr.Error(), authorizationErr.ErrorMessages())
-	}
-
-	return false
-}
-
-func cloudflareNetworkEdgeOptionalErrorMessage(message string, errorMessages []string) bool {
-	messages := append([]string{message}, errorMessages...)
-	for _, msg := range messages {
-		normalized := strings.ToLower(msg)
-		for _, marker := range []string{
-			"access denied",
-			"feature is not available",
-			"missing permission",
-			"not authorized",
-			"not configured",
-			"not enabled",
-			"not entitled",
-			"permission denied",
-			"requires a paid plan",
-			"unauthorized",
-			"upgrade your plan",
-		} {
-			if strings.Contains(normalized, marker) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func runCloudflareNetworkEdgeDiscoveries(discoveries []cloudflareNetworkEdgeDiscovery) error {
 	for _, discovery := range discoveries {
 		if discovery.discover == nil {
@@ -100,8 +49,8 @@ func runCloudflareNetworkEdgeDiscoveries(discoveries []cloudflareNetworkEdgeDisc
 			if discovery.resources != nil && resourceCount <= len(*discovery.resources) {
 				*discovery.resources = (*discovery.resources)[:resourceCount]
 			}
-			if cloudflareNetworkEdgeOptionalDiscoveryError(err) {
-				log.Printf("Skipping Cloudflare network edge %s discovery for %s: %v", discovery.name, discovery.scope, err)
+			if cloudflareFeatureUnavailable(err) {
+				logCloudflareFeatureUnavailable("network edge "+discovery.name, discovery.scope)
 				continue
 			}
 			return fmt.Errorf("discover Cloudflare network edge %s for %s: %w", discovery.name, discovery.scope, err)
@@ -555,15 +504,11 @@ func (g *NetworkEdgeGenerator) appendNetworkEdgeResources(
 	accountID string,
 ) error {
 	if zonesErr != nil {
-		if accountID == "" || !cloudflareNetworkEdgeOptionalDiscoveryError(zonesErr) {
-			return fmt.Errorf("discover Cloudflare network edge zones: %w", zonesErr)
-		}
-		log.Printf("Skipping Cloudflare network edge zone discovery: %v", zonesErr)
-	} else {
-		for _, zone := range zones {
-			if err := g.appendZoneNetworkEdgeResources(ctx, api, zone); err != nil {
-				return err
-			}
+		return fmt.Errorf("discover Cloudflare network edge zones: %w", zonesErr)
+	}
+	for _, zone := range zones {
+		if err := g.appendZoneNetworkEdgeResources(ctx, api, zone); err != nil {
+			return err
 		}
 	}
 

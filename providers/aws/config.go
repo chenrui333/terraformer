@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/service/configservice"
@@ -23,8 +22,9 @@ type ConfigGenerator struct {
 }
 
 type configOptionalResourceLoader struct {
-	name string
-	load func() error
+	name  string
+	load  func() error
+	types []string
 }
 
 func (g *ConfigGenerator) InitResources() error {
@@ -50,15 +50,13 @@ func (g *ConfigGenerator) InitResources() error {
 		return err
 	}
 
-	g.loadOptionalResources([]configOptionalResourceLoader{
-		{name: "configuration aggregators", load: func() error { return g.addConfigurationAggregators(client) }},
-		{name: "aggregate authorizations", load: func() error { return g.addAggregateAuthorizations(client) }},
-		{name: "organization config rules", load: func() error { return g.addOrganizationConfigRules(client) }},
-		{name: "remediation configurations", load: func() error { return g.addRemediationConfigurations(client, configRuleNames) }},
-		{name: "retention configurations", load: func() error { return g.addRetentionConfigurations(client) }},
+	return g.loadOptionalResources([]configOptionalResourceLoader{
+		{name: "configuration aggregators", types: []string{"aws_config_configuration_aggregator"}, load: func() error { return g.addConfigurationAggregators(client) }},
+		{name: "aggregate authorizations", types: []string{"aws_config_aggregate_authorization"}, load: func() error { return g.addAggregateAuthorizations(client) }},
+		{name: "organization config rules", types: []string{"aws_config_organization_custom_policy_rule", "aws_config_organization_custom_rule", "aws_config_organization_managed_rule"}, load: func() error { return g.addOrganizationConfigRules(client) }},
+		{name: "remediation configurations", types: []string{"aws_config_remediation_configuration"}, load: func() error { return g.addRemediationConfigurations(client, configRuleNames) }},
+		{name: "retention configurations", types: []string{"aws_config_retention_configuration"}, load: func() error { return g.addRetentionConfigurations(client) }},
 	})
-
-	return nil
 }
 
 func (g *ConfigGenerator) addConfigurationRecorders(svc *configserviceSDKReader) ([]string, error) {
@@ -259,7 +257,10 @@ func (g *ConfigGenerator) addOrganizationConfigRules(svc *configserviceSDKReader
 			if name == "" || resourceType == "" {
 				continue
 			}
-			attributes, ok := g.organizationConfigRuleAttributes(svc, name, rule)
+			attributes, ok, err := g.organizationConfigRuleAttributes(svc, name, rule)
+			if err != nil {
+				return err
+			}
 			if !ok {
 				continue
 			}
@@ -281,12 +282,12 @@ func (g *ConfigGenerator) organizationConfigRuleAttributes(
 	svc *configserviceSDKReader,
 	name string,
 	rule configtypes.OrganizationConfigRule,
-) (map[string]string, bool) {
+) (map[string]string, bool, error) {
 	attributes := map[string]string{
 		"name": name,
 	}
 	if rule.OrganizationCustomPolicyRuleMetadata == nil {
-		return attributes, true
+		return attributes, true, nil
 	}
 
 	output, err := svc.GetOrganizationCustomRulePolicy(context.TODO(),
@@ -294,20 +295,21 @@ func (g *ConfigGenerator) organizationConfigRuleAttributes(
 			OrganizationConfigRuleName: &name,
 		})
 	if err != nil {
-		log.Printf("Skipping AWS Config organization custom policy rule %s: %v", name, err)
-		return nil, false
+		return nil, false, g.skipOptional("AWS Config organization custom policy rule "+name, err, "aws_config_organization_custom_policy_rule")
 	}
 	policyText := StringValue(output.PolicyText)
 	if policyText == "" {
-		return nil, false
+		return nil, false, nil
 	}
 	attributes["policy_text"] = policyText
-	return attributes, true
+	return attributes, true, nil
 }
 
 func (g *ConfigGenerator) addRemediationConfigurations(svc *configserviceSDKReader, configRuleNames []string) error {
 	for _, configRuleNamesBatch := range chunkStrings(configRuleNames, configRemediationBatchSize) {
-		if err := g.addRemediationConfigurationsBatch(svc, configRuleNamesBatch); err != nil {
+		if err := g.loadOptional("AWS Config remediation configurations", func() error {
+			return g.addRemediationConfigurationsBatch(svc, configRuleNamesBatch)
+		}, "aws_config_remediation_configuration"); err != nil {
 			return err
 		}
 	}
@@ -383,12 +385,13 @@ func (g *ConfigGenerator) addRetentionConfigurations(svc *configserviceSDKReader
 	return nil
 }
 
-func (g *ConfigGenerator) loadOptionalResources(loaders []configOptionalResourceLoader) {
+func (g *ConfigGenerator) loadOptionalResources(loaders []configOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			log.Printf("Skipping AWS Config %s: %v", loader.name, err)
+		if err := g.loadOptional("AWS Config "+loader.name, loader.load, loader.types...); err != nil {
+			return err
 		}
 	}
+	return nil
 }
 
 func configAggregateAuthorizationID(accountID, region string) string {

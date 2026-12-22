@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	"github.com/aws/aws-sdk-go-v2/service/ecr/types"
@@ -23,8 +22,9 @@ var ecrAccountSettingNames = []string{
 }
 
 type ecrOptionalResourceLoader struct {
-	name string
-	load func() error
+	name  string
+	load  func() error
+	types []string
 }
 
 type EcrGenerator struct {
@@ -39,15 +39,16 @@ func (g *EcrGenerator) InitResources() error {
 
 	svc := (*ecrSDKReader)(ecr.NewFromConfig(config))
 
-	// Registry-level resources use separate IAM actions; keep repository import best-effort when those are denied.
-	g.getOptionalRegistryResources(
-		ecrOptionalResourceLoader{name: "account settings", load: func() error { return g.getAccountSettings(svc) }},
-		ecrOptionalResourceLoader{name: "registry policy", load: func() error { return g.getRegistryPolicy(svc) }},
-		ecrOptionalResourceLoader{name: "registry scanning configuration", load: func() error { return g.getRegistryScanningConfiguration(svc) }},
-		ecrOptionalResourceLoader{name: "replication configuration", load: func() error { return g.getReplicationConfiguration(svc) }},
-		ecrOptionalResourceLoader{name: "pull-through cache rules", load: func() error { return g.getPullThroughCacheRules(svc) }},
-		ecrOptionalResourceLoader{name: "repository creation templates", load: func() error { return g.getRepositoryCreationTemplates(svc) }},
-	)
+	if err := g.getOptionalRegistryResources(
+		ecrOptionalResourceLoader{name: "account settings", types: []string{"aws_ecr_account_setting"}, load: func() error { return g.getAccountSettings(svc) }},
+		ecrOptionalResourceLoader{name: "registry policy", types: []string{"aws_ecr_registry_policy"}, load: func() error { return g.getRegistryPolicy(svc) }},
+		ecrOptionalResourceLoader{name: "registry scanning configuration", types: []string{"aws_ecr_registry_scanning_configuration"}, load: func() error { return g.getRegistryScanningConfiguration(svc) }},
+		ecrOptionalResourceLoader{name: "replication configuration", types: []string{"aws_ecr_replication_configuration"}, load: func() error { return g.getReplicationConfiguration(svc) }},
+		ecrOptionalResourceLoader{name: "pull-through cache rules", types: []string{"aws_ecr_pull_through_cache_rule"}, load: func() error { return g.getPullThroughCacheRules(svc) }},
+		ecrOptionalResourceLoader{name: "repository creation templates", types: []string{"aws_ecr_repository_creation_template"}, load: func() error { return g.getRepositoryCreationTemplates(svc) }},
+	); err != nil {
+		return err
+	}
 
 	p := ecr.NewDescribeRepositoriesPaginator(svc, &ecr.DescribeRepositoriesInput{})
 	for p.HasMorePages() {
@@ -56,6 +57,7 @@ func (g *EcrGenerator) InitResources() error {
 			return e
 		}
 		for _, repository := range page.Repositories {
+			start := len(g.Resources)
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 				*repository.RepositoryName,
 				*repository.RepositoryName,
@@ -67,6 +69,18 @@ func (g *EcrGenerator) InitResources() error {
 				RepositoryName: repository.RepositoryName,
 				RegistryId:     repository.RegistryId,
 			})
+			// The repository can be deleted after it was listed.
+			var deleted *types.RepositoryNotFoundException
+			if errors.As(err, &deleted) {
+				g.Resources = g.Resources[:start]
+				continue
+			}
+			var noPolicy *types.RepositoryPolicyNotFoundException
+			if err != nil && !errors.As(err, &noPolicy) {
+				if err := g.skipOptional(fmt.Sprintf("ECR policy of repository %q", *repository.RepositoryName), err, "aws_ecr_repository_policy"); err != nil {
+					return err
+				}
+			}
 			if err == nil && StringValue(repositoryPolicy.PolicyText) != "" {
 				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 					*repository.RepositoryName,
@@ -80,6 +94,16 @@ func (g *EcrGenerator) InitResources() error {
 				RepositoryName: repository.RepositoryName,
 				RegistryId:     repository.RegistryId,
 			})
+			if errors.As(err, &deleted) {
+				g.Resources = g.Resources[:start]
+				continue
+			}
+			var noLifecycle *types.LifecyclePolicyNotFoundException
+			if err != nil && !errors.As(err, &noLifecycle) {
+				if err := g.skipOptional(fmt.Sprintf("ECR lifecycle policy of repository %q", *repository.RepositoryName), err, "aws_ecr_lifecycle_policy"); err != nil {
+					return err
+				}
+			}
 			if err == nil && StringValue(lifecyclePolicy.LifecyclePolicyText) != "" {
 				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 					*repository.RepositoryName,
@@ -93,12 +117,13 @@ func (g *EcrGenerator) InitResources() error {
 	return nil
 }
 
-func (g *EcrGenerator) getOptionalRegistryResources(loaders ...ecrOptionalResourceLoader) {
+func (g *EcrGenerator) getOptionalRegistryResources(loaders ...ecrOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			log.Printf("failed to discover optional ECR %s: %s", loader.name, err)
+		if err := g.loadOptional("ECR "+loader.name, loader.load, loader.types...); err != nil {
+			return err
 		}
 	}
+	return nil
 }
 
 func (g *EcrGenerator) getAccountSettings(svc *ecrSDKReader) error {
@@ -110,7 +135,10 @@ func (g *EcrGenerator) getAccountSettings(svc *ecrSDKReader) error {
 			continue
 		}
 		if err != nil {
-			return err
+			if err := g.skipOptional(fmt.Sprintf("ECR account setting %q", settingName), err, "aws_ecr_account_setting"); err != nil {
+				return err
+			}
+			continue
 		}
 		value := StringValue(setting.Value)
 		if value == "" {

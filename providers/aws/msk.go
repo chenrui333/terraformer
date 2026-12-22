@@ -5,13 +5,16 @@ package aws
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/kafka"
 	"github.com/aws/aws-sdk-go-v2/service/kafka/types"
 	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var mskAllowEmptyValues = []string{"tags."}
@@ -204,6 +207,13 @@ func (g *MskGenerator) loadMskClusterPolicies(svc *kafkaSDKReader) error {
 	return nil
 }
 
+// mskScramEnabled reports whether a cluster can have SCRAM secrets. MSK rejects
+// the listing for clusters without SCRAM authentication.
+func mskScramEnabled(cluster types.ClusterInfo) bool {
+	auth := cluster.ClientAuthentication
+	return auth != nil && auth.Sasl != nil && auth.Sasl.Scram != nil && aws.ToBool(auth.Sasl.Scram.Enabled)
+}
+
 func (g *MskGenerator) loadMskScramSecretAssociations(svc *kafkaSDKReader) error {
 	p := kafka.NewListClustersPaginator(svc, &kafka.ListClustersInput{})
 	for p.HasMorePages() {
@@ -219,17 +229,20 @@ func (g *MskGenerator) loadMskScramSecretAssociations(svc *kafkaSDKReader) error
 			sp := kafka.NewListScramSecretsPaginator(svc, &kafka.ListScramSecretsInput{
 				ClusterArn: &clusterArn,
 			})
-			var scramErr error
-			for sp.HasMorePages() {
+			for first := true; sp.HasMorePages(); first = false {
 				secretPage, err := sp.NextPage(context.TODO())
-				if err != nil {
-					scramErr = err
+				if _, missing := errors.AsType[*types.NotFoundException](err); missing {
+					secretArns = nil // The cluster was deleted.
 					break
 				}
+				if _, rejected := errors.AsType[*types.BadRequestException](err); rejected && first && !mskScramEnabled(cluster) {
+					break
+				}
+				if err != nil {
+					return fmt.Errorf("%w: %w", importreport.Guidance(fmt.Sprintf(
+						"cannot list the SCRAM secrets of MSK cluster %q; check the kafka:ListScramSecrets permission and retry, or exclude msk", clusterName)), err)
+				}
 				secretArns = append(secretArns, secretPage.SecretArnList...)
-			}
-			if scramErr != nil {
-				continue
 			}
 
 			if len(secretArns) == 0 {

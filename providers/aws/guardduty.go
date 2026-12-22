@@ -1011,10 +1011,6 @@ func guardDutyMalwareProtectionPlansUnavailable(err error) bool {
 	if err == nil {
 		return false
 	}
-	var accessDenied *guarddutytypes.AccessDeniedException
-	if errors.As(err, &accessDenied) {
-		return true
-	}
 	var badRequest *guarddutytypes.BadRequestException
 	if !errors.As(err, &badRequest) {
 		return false
@@ -1022,8 +1018,6 @@ func guardDutyMalwareProtectionPlansUnavailable(err error) bool {
 	message := strings.ToLower(badRequest.ErrorMessage())
 	return strings.Contains(message, "malware") ||
 		strings.Contains(message, "protection plan") ||
-		strings.Contains(message, "permission") ||
-		strings.Contains(message, "not authorized") ||
 		strings.Contains(message, "not supported") ||
 		strings.Contains(message, "not enabled") ||
 		strings.Contains(message, "not available")
@@ -1032,10 +1026,6 @@ func guardDutyMalwareProtectionPlansUnavailable(err error) bool {
 func guardDutyMemberListingUnavailable(err error) bool {
 	if err == nil {
 		return false
-	}
-	var accessDenied *guarddutytypes.AccessDeniedException
-	if errors.As(err, &accessDenied) {
-		return true
 	}
 	var badRequest *guarddutytypes.BadRequestException
 	if !errors.As(err, &badRequest) {
@@ -1085,10 +1075,6 @@ func guardDutyPublishingDestinationNotFound(err error) bool {
 func guardDutyOrganizationResourceUnavailable(err error) bool {
 	if err == nil {
 		return false
-	}
-	var accessDenied *guarddutytypes.AccessDeniedException
-	if errors.As(err, &accessDenied) {
-		return true
 	}
 	var badRequest *guarddutytypes.BadRequestException
 	if !errors.As(err, &badRequest) {

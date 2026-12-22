@@ -3,7 +3,6 @@ package ibm
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"slices"
 	"strings"
@@ -22,6 +21,7 @@ import (
 
 type ToolchainGenerator struct {
 	IBMService
+	toolErr error // first failure of a HandleTool goroutine, under resourceMutex
 }
 
 var workerIDMutex sync.RWMutex // Used in PostConvertHook
@@ -134,6 +134,14 @@ func (g ToolchainGenerator) loadPLTrigProp(resourceType string, pID string, pNam
 	return resource
 }
 
+func (g *ToolchainGenerator) failTool(err error) {
+	resourceMutex.Lock()
+	defer resourceMutex.Unlock()
+	if g.toolErr == nil {
+		g.toolErr = err
+	}
+}
+
 // Goroutine helper to handle different tool types
 func (g *ToolchainGenerator) HandleTool(t cdtoolchainv2.ToolModel, toolType string, tID string, tName string, _ string, tcIDref string, waitGroup *sync.WaitGroup) {
 	defer waitGroup.Done()
@@ -203,14 +211,16 @@ func (g *ToolchainGenerator) HandleTool(t cdtoolchainv2.ToolModel, toolType stri
 
 			cdTektonPipelineService, err := cdtektonpipelinev2.NewCdTektonPipelineV2UsingExternalConfig(cdTektonPipelineServiceOptions)
 			if err != nil {
-				log.Print("......! Error getting pipeline information: ", err)
+				g.failTool(fmt.Errorf("read Tekton pipeline %q: %w", plID, err))
+				return
 			}
 
 			getTektonPipelineOptions := cdTektonPipelineService.NewGetTektonPipelineOptions(plID)
 
 			tektonPipeline, _, err := cdTektonPipelineService.GetTektonPipeline(getTektonPipelineOptions)
 			if err != nil {
-				log.Print("......! Error getting pipeline information: ", err)
+				g.failTool(fmt.Errorf("read Tekton pipeline %q: %w", plID, err))
+				return
 			}
 
 			// Definitions
@@ -467,7 +477,7 @@ func (g *ToolchainGenerator) InitResources() error {
 		}
 	}
 	toolWG.Wait()
-	return nil
+	return g.toolErr
 }
 
 // Goroutine helper to collect worker IDs for TektonPipelinePostProcess

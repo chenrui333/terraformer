@@ -70,7 +70,7 @@ func TestDMSOptionalResourceLoaderErrors(t *testing.T) {
 		}
 	})
 
-	t.Run("skips access denied", func(t *testing.T) {
+	t.Run("fails when access is denied", func(t *testing.T) {
 		g := DmsGenerator{}
 		calledNext := false
 		err := g.loadOptionalResources([]dmsOptionalResourceLoader{
@@ -88,11 +88,9 @@ func TestDMSOptionalResourceLoaderErrors(t *testing.T) {
 				},
 			},
 		})
-		if err != nil {
-			t.Fatalf("loadOptionalResources() error = %v, want nil", err)
-		}
-		if !calledNext {
-			t.Fatal("loadOptionalResources() should continue after access denied")
+		var denied *dmstypes.AccessDeniedFault
+		if !errors.As(err, &denied) || calledNext {
+			t.Fatalf("loadOptionalResources() error = %v, continued = %t; want denial", err, calledNext)
 		}
 	})
 
@@ -131,9 +129,9 @@ func TestDMSOptionalResourceErrorSkippable(t *testing.T) {
 		want bool
 	}{
 		{name: "resource not found", err: &dmstypes.ResourceNotFoundFault{}, want: true},
-		{name: "typed access denied", err: &dmstypes.AccessDeniedFault{}, want: true},
-		{name: "generic access denied", err: &smithy.GenericAPIError{Code: "AccessDeniedException"}, want: true},
-		{name: "generic access denied fault", err: &smithy.GenericAPIError{Code: "AccessDeniedFault"}, want: true},
+		{name: "typed access denied", err: &dmstypes.AccessDeniedFault{}, want: false},
+		{name: "generic access denied", err: &smithy.GenericAPIError{Code: "AccessDeniedException"}, want: false},
+		{name: "generic access denied fault", err: &smithy.GenericAPIError{Code: "AccessDeniedFault"}, want: false},
 		{name: "unexpected generic error", err: &smithy.GenericAPIError{Code: "ThrottlingException"}, want: false},
 		{name: "plain error", err: errors.New("boom"), want: false},
 	}

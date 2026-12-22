@@ -5,7 +5,6 @@ package aws
 import (
 	"context"
 	"errors"
-	"log"
 	"net"
 	"strconv"
 	"strings"
@@ -32,8 +31,9 @@ type ChimeGenerator struct {
 }
 
 type chimeOptionalResourceLoader struct {
-	name string
-	load func() error
+	name  string
+	load  func() error
+	types []string
 }
 
 func (g *ChimeGenerator) InitResources() error {
@@ -63,20 +63,22 @@ func (g *ChimeGenerator) loadVoiceConnectors(svc *chimesdkvoice.Client) error {
 			if connectorID == "" {
 				continue
 			}
-			g.getOptionalChimeResources(
-				chimeOptionalResourceLoader{name: "voice connector logging", load: func() error {
+			if err := g.getOptionalChimeResources(
+				chimeOptionalResourceLoader{name: "voice connector logging", types: []string{"aws_chime_voice_connector_logging"}, load: func() error {
 					return g.loadVoiceConnectorLogging(svc, connectorID)
 				}},
-				chimeOptionalResourceLoader{name: "voice connector origination", load: func() error {
+				chimeOptionalResourceLoader{name: "voice connector origination", types: []string{"aws_chime_voice_connector_origination"}, load: func() error {
 					return g.loadVoiceConnectorOrigination(svc, connectorID)
 				}},
-				chimeOptionalResourceLoader{name: "voice connector streaming", load: func() error {
+				chimeOptionalResourceLoader{name: "voice connector streaming", types: []string{"aws_chime_voice_connector_streaming"}, load: func() error {
 					return g.loadVoiceConnectorStreaming(svc, connectorID)
 				}},
-				chimeOptionalResourceLoader{name: "voice connector termination", load: func() error {
+				chimeOptionalResourceLoader{name: "voice connector termination", types: []string{"aws_chime_voice_connector_termination"}, load: func() error {
 					return g.loadVoiceConnectorTermination(svc, connectorID)
 				}},
-			)
+			); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -162,12 +164,13 @@ func (g *ChimeGenerator) loadVoiceConnectorTermination(svc *chimesdkvoice.Client
 	return nil
 }
 
-func (g *ChimeGenerator) getOptionalChimeResources(loaders ...chimeOptionalResourceLoader) {
+func (g *ChimeGenerator) getOptionalChimeResources(loaders ...chimeOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			log.Printf("skipping Chime %s discovery: %v", loader.name, err)
+		if err := g.loadOptional("Chime "+loader.name, loader.load, loader.types...); err != nil {
+			return err
 		}
 	}
+	return nil
 }
 
 func newChimeVoiceConnectorResource(connector chimetypes.VoiceConnector) (terraformutils.Resource, bool) {

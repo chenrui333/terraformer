@@ -95,7 +95,7 @@ func (g *QuickSightGenerator) InitResources() error {
 		namespaces, err := listQuickSightNamespaces(svc, StringValue(accountID))
 		if err != nil {
 			if quickSightServiceUnavailable(err) {
-				log.Printf("[WARN] skipping QuickSight discovery: %s", err)
+				log.Printf("[WARN] skipping QuickSight namespaces, groups and memberships: this account or region has no matching subscription")
 			} else {
 				return err
 			}
@@ -115,7 +115,7 @@ func (g *QuickSightGenerator) InitResources() error {
 		folders, err := listQuickSightFolders(svc, StringValue(accountID))
 		if err != nil {
 			if quickSightServiceUnavailable(err) {
-				log.Printf("[WARN] skipping QuickSight folders: %s", err)
+				log.Printf("[WARN] skipping QuickSight folders: this account or region has no matching subscription")
 			} else {
 				return err
 			}
@@ -134,7 +134,7 @@ func (g *QuickSightGenerator) InitResources() error {
 	if loadVPCConnections {
 		if err := g.loadVPCConnections(svc, StringValue(accountID)); err != nil {
 			if quickSightServiceUnavailable(err) {
-				log.Printf("[WARN] skipping QuickSight VPC connections: %s", err)
+				log.Printf("[WARN] skipping QuickSight VPC connections: this account or region has no matching subscription")
 				return nil
 			}
 			return err
