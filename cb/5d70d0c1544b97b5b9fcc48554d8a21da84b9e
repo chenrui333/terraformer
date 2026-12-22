@@ -1,0 +1,30 @@
+README.md
+  h_9df9c32c3f321d 346
+docs/panos.md
+  h_9df9c32c3f321d 387-388,403-406
+providers/panos/address_v2.go
+  h_9df9c32c3f321d 325,341,344
+providers/panos/config_v2.go
+  h_9df9c32c3f321d 115-125,130-139,158,183,202-208
+providers/panos/config_v2_test.go
+  h_9df9c32c3f321d 249-292
+providers/panos/zone_v2_test.go
+  h_9df9c32c3f321d 37
+tests/providers/panos_v2_case.py
+  h_9df9c32c3f321d 134-135,253
+tests/providers/panos_v2_empty_case.py
+  h_9df9c32c3f321d 8
+tests/providers/panos_v2_network_case.py
+  h_9df9c32c3f321d 120-122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cb5d70d0c1544b97b5b9fcc48554d8a21da84b9e",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
