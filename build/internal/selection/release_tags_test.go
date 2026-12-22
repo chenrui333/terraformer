@@ -35,7 +35,7 @@ func TestReleaseTagsAgree(t *testing.T) {
 		}
 	}
 	for _, dir := range []string{".github", "docs", "snap", "tests/providers"} {
-		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry fs.DirEntry, err error) error {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, _ fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
