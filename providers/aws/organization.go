@@ -189,3 +189,9 @@ func (g *OrganizationGenerator) addPolicyAttachments(svc organizationClient, pol
 	}
 	return nil
 }
+
+func (g *OrganizationGenerator) PostConvertHook() error {
+	// Policies use ${...} for their own variables.
+	terraformutils.EscapeResourceLiterals(g.Resources)
+	return nil
+}
