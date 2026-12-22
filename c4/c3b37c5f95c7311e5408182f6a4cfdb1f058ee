@@ -1,0 +1,94 @@
+docs/aws.md
+  h_9df9c32c3f321d 47,234-236,388,595-596,630,633,911,970-971,979
+providers/aws/acm.go
+  h_9df9c32c3f321d 8,26-30,36-38,40-43,57-58,96-106
+providers/aws/acm_test.go
+  h_9df9c32c3f321d 6,10,12,66-100
+providers/aws/aws_blocks.go
+  h_9df9c32c3f321d 1-61
+providers/aws/aws_json_api_test.go
+  h_9df9c32c3f321d 1-57
+providers/aws/cloudwatch.go
+  h_9df9c32c3f321d 35,38,41-43,64-66,134-135,145-147,153-176,200-204,216-221
+providers/aws/cloudwatch_alarms.go
+  h_9df9c32c3f321d 1-125
+providers/aws/cloudwatch_alarms_test.go
+  h_9df9c32c3f321d 1-93
+providers/aws/cloudwatch_test.go
+  h_9df9c32c3f321d 183-231
+providers/aws/eip.go
+  h_9df9c32c3f321d 8,12,14,31-38,40-42,48-83
+providers/aws/filter.go
+  h_9df9c32c3f321d 6,59-75
+providers/aws/igw.go
+  h_9df9c32c3f321d 42,49-51
+providers/aws/logs.go
+  h_9df9c32c3f321d 16,22-27,47-50,72,79-82,93-94,96-129,133-150,154,156-158,160-166,169,172-186,188-198,206,212-214,218-220,227,244,365,412,432-445,447-457,461-463,466,478-479,481,556-592,595-598,602-603,862
+providers/aws/logs_discovery_test.go
+  h_9df9c32c3f321d 1-110
+providers/aws/logs_test.go
+  h_9df9c32c3f321d 776,778-779,782-783,785-786
+providers/aws/messaging_helpers.go
+  h_9df9c32c3f321d 68-78,80,83-89,92-104
+providers/aws/messaging_helpers_test.go
+  h_9df9c32c3f321d 6,88-98
+providers/aws/nacl.go
+  h_9df9c32c3f321d 7,19,22-27,30-31,33-34,47-53,55,62-90
+providers/aws/nat_gateway.go
+  h_9df9c32c3f321d 7,25-27,30,36-48,62,67,76-78,83-91
+providers/aws/nat_gateway_test.go
+  h_9df9c32c3f321d 42-43
+providers/aws/network_test.go
+  h_9df9c32c3f321d 1-109
+providers/aws/s3.go
+  h_9df9c32c3f321d 69-71,83-85
+providers/aws/s3_test.go
+  h_9df9c32c3f321d 602-632
+providers/aws/sns.go
+  h_9df9c32c3f321d 58-59,70-72
+providers/aws/sns_test.go
+  h_9df9c32c3f321d 251-292
+providers/aws/subnet.go
+  h_9df9c32c3f321d 7-8,20,23-26,34-35,49-55,57,64-85
+providers/aws/wafv2.go
+  h_9df9c32c3f321d 7-10,12,20-21,35-38,44-45,47-62,64-81,83,85-105,109-122,124-140,143-144,148-152,155-157,159,163,169,179-184,186-196,200-210,214-224,228-259,261-262
+providers/aws/wafv2_test.go
+  h_9df9c32c3f321d 1-108
+tests/providers/aws_acm_case.py
+  h_9df9c32c3f321d 1-81
+tests/providers/aws_cbor.py
+  h_9df9c32c3f321d 1-81
+tests/providers/aws_cloudwatch_case.py
+  h_9df9c32c3f321d 1-152
+tests/providers/aws_iam_federation_case.py
+  h_9df9c32c3f321d 1-71
+tests/providers/aws_json.py
+  h_9df9c32c3f321d 10,14-15,19-22,28,40
+tests/providers/aws_logs_case.py
+  h_9df9c32c3f321d 1-119
+tests/providers/aws_network_acl_case.py
+  h_9df9c32c3f321d 1-58
+tests/providers/aws_network_gateway_case.py
+  h_9df9c32c3f321d 1-117
+tests/providers/aws_network_subnet_case.py
+  h_9df9c32c3f321d 1-54
+tests/providers/aws_wafv2.py
+  h_9df9c32c3f321d 1-153
+tests/providers/aws_wafv2_cloudfront_case.py
+  h_9df9c32c3f321d 1-7
+tests/providers/aws_wafv2_regional_case.py
+  h_9df9c32c3f321d 1-7
+tests/providers/functional.py
+  h_9df9c32c3f321d 55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c4c3b37c5f95c7311e5408182f6a4cfdb1f058ee",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
