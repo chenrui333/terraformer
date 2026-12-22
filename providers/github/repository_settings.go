@@ -9,6 +9,7 @@ import (
 	"log"
 	"maps"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -21,6 +22,10 @@ const (
 	organizationRuleset  = "organization_ruleset"
 	organizationVariable = "actions_organization_variable"
 )
+
+// TfSanitize encodes punctuation as -HEX-. Escape a literal introduction first
+// so e.g. release/next and release-002F-next get different addresses.
+var escapePrefix = regexp.MustCompile(`-([0-9A-F]{4})`)
 
 // RepositorySettingsGenerator imports one family of settings that GitHub
 // stores beside repositories, plus its organization-wide counterpart.
@@ -143,7 +148,11 @@ func eachPage(what string, list func(githubAPI.ListOptions) (*githubAPI.Response
 }
 
 func (g *RepositorySettingsGenerator) add(id, name, typ, importID string) {
-	resource := terraformutils.NewSimpleResource(id, name, "github_"+typ, "github", nil)
+	var allowEmpty []string
+	if strings.HasSuffix(typ, "variable") {
+		allowEmpty = []string{"^value$"} // required, and may be empty
+	}
+	resource := terraformutils.NewSimpleResource(id, escapePrefix.ReplaceAllString(name, "-002D-$1"), "github_"+typ, "github", allowEmpty)
 	// These importers resolve the parent repository and seed every key that
 	// the following read needs.
 	resource.InstanceState.Meta = map[string]any{tfcompat.MetaKeyImportBeforeRead: true, "import_id": importID}

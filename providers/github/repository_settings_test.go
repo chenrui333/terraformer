@@ -161,3 +161,13 @@ func TestRulesetKeepsRequiredEmptyLists(t *testing.T) {
 		t.Fatalf("incomplete ref condition: %v", refs)
 	}
 }
+
+func TestSettingsWithSimilarNamesKeepSeparateAddresses(t *testing.T) {
+	g := RepositorySettingsGenerator{}
+	for _, id := range []string{"api:release/next", "api:release-002F-next"} {
+		g.add(id, id, "issue_label", id)
+	}
+	if a, b := g.Resources[0].ResourceName, g.Resources[1].ResourceName; a == b {
+		t.Fatalf("both labels are named %s", a)
+	}
+}

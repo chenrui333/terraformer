@@ -31,7 +31,7 @@ def case(key):
     inherited = dict(org_ruleset, name='inherited by the repository')
     literal = '${literal.region} %{ if true }'
     variables = [dict(name=name, value=value, created_at=moment, updated_at=moment)
-                 for name, value in (('DEPLOY_REGION', literal), ('RETRIES', '3'))]
+                 for name, value in (('DEPLOY_REGION', literal), ('EMPTY', ''))]
     org_variable = dict(name='SHARED_REGISTRY', value='registry.example.test', visibility='selected',
                         created_at=moment, updated_at=moment)
     open_variable = dict(name='LOG_LEVEL', value='info', visibility='all', created_at=moment, updated_at=moment)
@@ -46,7 +46,8 @@ def case(key):
     policies = [dict(id=81, name='release/*', type='branch'), dict(id=82, name='v*', type='tag')]
     labels = [dict(id=1, name='bug', color='d73a4a', description="Something isn't working", default=True),
               dict(id=2, name='type: docs', color='0e8a16', description='', default=False, url='https://github.example.test/l/2'),
-              dict(id=3, name='urgent', color='b60205', description='Handle today', default=False)]
+              dict(id=3, name='urgent', color='b60205', description='Handle today', default=False),
+              dict(id=4, name='type-003A--0020-docs', color='0e8a16', description='Same escaped name', default=False)]
     pages = {
         ORG + '/repos': (None, [repo]),
         ORG + '/rulesets': (None, [enterprise, unsupported, org_ruleset]),
@@ -70,15 +71,16 @@ def case(key):
         base + '/environments/production/deployment-branch-policies/82': policies[1],
         base + '/labels/type: docs': labels[1],
         base + '/labels/urgent': labels[2],
+        base + '/labels/type-003A--0020-docs': labels[3],
     }
     expected = {
         'github_repository_ruleset': ['9001'],
         'github_organization_ruleset': ['9101'],
-        'github_actions_variable': ['release-tools:DEPLOY_REGION', 'release-tools:RETRIES'],
+        'github_actions_variable': ['release-tools:DEPLOY_REGION', 'release-tools:EMPTY'],
         'github_actions_organization_variable': ['LOG_LEVEL', 'SHARED_REGISTRY'],
         'github_repository_environment': ['release-tools:preview', 'release-tools:production'],
         'github_repository_environment_deployment_policy': ['release-tools:production:81', 'release-tools:production:82'],
-        'github_issue_label': ['release-tools:type: docs', 'release-tools:urgent'],
+        'github_issue_label': ['release-tools:type-003A--0020-docs', 'release-tools:type: docs', 'release-tools:urgent'],
     }
     config = github_case(
         key, 'repository_rulesets,organization_rulesets,actions_variables,repository_environments,issue_labels',
@@ -125,7 +127,7 @@ def case(key):
                 attrs['enforcement'], attrs['conditions'][0]['repository_name'][0]['exclude'],
                 attrs['rules'][0]['required_signatures']) == ('evaluate', ['sandbox-*'], True),
             'github_actions_variable': lambda: (
-                attrs['repository_id'], attrs['value']) == (321, literal if attrs['variable_name'] == 'DEPLOY_REGION' else '3'),
+                attrs['repository_id'], attrs['value']) == (321, literal if attrs['variable_name'] == 'DEPLOY_REGION' else ''),
             'github_actions_organization_variable': lambda: (attrs['selected_repository_ids'] or []) == (
                 [321] if attrs['visibility'] == 'selected' else []),
             'github_repository_environment': lambda: attrs['environment'] == 'preview' or (
