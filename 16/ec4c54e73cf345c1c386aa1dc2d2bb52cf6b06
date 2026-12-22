@@ -1,0 +1,38 @@
+docs/gcp.md
+  h_9df9c32c3f321d 139,260-267
+providers/aws/lambda_image.go
+  h_9df9c32c3f321d 13,54-57,68,70,72,74,76
+providers/azure/aks.go
+  h_9df9c32c3f321d 65
+providers/azure/arm_inventory.go
+  h_9df9c32c3f321d 17-18,32,216,265,271,274,276,282-283
+providers/azure/arm_inventory_test.go
+  h_9df9c32c3f321d 17-18,180
+providers/azure/managed_identity.go
+  h_9df9c32c3f321d 9-10,50,61,90
+providers/azure/postgresql_flexible.go
+  h_9df9c32c3f321d 57
+providers/gcp/cloudrun.go
+  h_9df9c32c3f321d 54
+providers/gcp/cloudsql.go
+  h_9df9c32c3f321d 92
+providers/gcp/gcp_provider.go
+  h_9df9c32c3f321d 191
+providers/gcp/regionSslCertificates.go
+  h_9df9c32c3f321d 12,18-34,38,40,45,49-50
+providers/gcp/scope_test.go
+  h_9df9c32c3f321d 16,23,52-54,249-270
+providers/gcp/selection.go
+  h_9df9c32c3f321d 14,96,99,101,107-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "16ec4c54e73cf345c1c386aa1dc2d2bb52cf6b06",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
