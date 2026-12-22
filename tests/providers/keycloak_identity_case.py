@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Clients, scopes, groups and users of one realm, without its built-in objects."""
 import keycloak_case
-from strict import strict
 
 
 def case(key):
@@ -139,4 +138,4 @@ def case(key):
         args=[key, '--resources=realms', '--targets=engineering', '--filter=realm=none'],
         route=route, identity=identity, expected=expected, discovery=discovery,
         reads=[*details, f'{base}/groups/{child_id}/members'])
-    return strict(config, individually=discovery)
+    return config

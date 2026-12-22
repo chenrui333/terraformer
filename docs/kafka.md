@@ -66,6 +66,10 @@ If the endpoint requires a query, do not save a plan or put secrets in the URL.
 Replay uses saved broker settings, not your local environment; regenerate an
 incomplete plan rather than trying to override it with discovery flags.
 
+Discovery needs `Describe` and `DescribeConfigs` permission on every imported
+topic. Terraformer fails if either is denied, rather than omitting the topic or
+its configuration overrides.
+
 Kafka ACL import IDs are pipe-delimited to match the upstream Mongey/kafka provider. ACL tuple fields containing literal `|` characters are skipped because the upstream importer does not provide an escaping mechanism for those values.
 
 List of supported Kafka services:

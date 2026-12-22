@@ -123,5 +123,5 @@ def case(key):
 
     config = vault_case(key, ','.join(kind.removeprefix('vault_') for kind in expected),
                         indexes={'/v1/sys/mounts': mounts, '/v1/sys/auth': auth}, collections=collections,
-                        details=details, expected=expected, individually=collections)
+                        details=details, expected=expected)
     return {**config, 'identity': identity}

@@ -16,30 +16,15 @@ declare -A plugins=()
 cluster=false
 selectors=("$@")
 if ((${#selectors[@]} == 0)); then selectors=(all); fi
-for selector in "${selectors[@]}"; do
-  [[ $selector =~ ^[a-z][a-z0-9_-]*$ ]] || exit 2
-  case "$selector" in
-    all|kubernetes|helm) cluster=true ;;
-  esac
-  matched=false
-  for file in tests/providers/*_case.py; do
-    name=${file##*/}
-    name=${name%_case.py}
-    plugin=${name%%_*}
-    if [[ $selector == all || $selector == "$plugin" || $selector == "$name" ]]; then
-      matched=true
-      cases+=("$name")
-      plugins[$plugin]=1
-    fi
-  done
-  if [[ $selector == all || $selector == google-beta ]]; then
-    cases+=(google-beta)
-    plugins[google-beta]=1
-  elif [[ $selector != kubernetes && $selector != helm && $matched == false ]]; then
-    echo "No functional fixture for $selector" >&2
-    exit 2
+selection=$(python3 tests/providers/functional.py --select "${selectors[@]}")
+while read -r name; do
+  if [[ $name == kubernetes ]]; then
+    cluster=true
+  else
+    cases+=("$name")
+    plugins[${name%%_*}]=1
   fi
-done
+done <<< "$selection"
 if $cluster; then plugins[kubernetes]=1; plugins[helm]=1; fi
 cp "$(command -v terraform)" "$work/terraform"
 cp "$(command -v tofu)" "$work/tofu"
@@ -59,14 +44,14 @@ import shutil
 import sys
 from pathlib import Path
 sys.path.insert(0, 'tests/providers')
-from qualify import exported_schema, PINS
+from qualify import exported_schema, version_for_case, PINS
 pin = json.loads(PINS.read_text())[sys.argv[1]]
-version = pin['version']
-opt_in = pin.get('opt_in', {}).get('fixture')
-# Sibling cases such as <fixture>_empty use the same opt-in version.
-if opt_in and any((case + '_').startswith(opt_in + '_') for case in sys.argv[3:]):
-    version = pin['opt_in']['version']
-exported_schema(shutil.which('terraform'), pin['source'], version, Path(sys.argv[2]))
+own = [case for case in sys.argv[3:] if case.split('_')[0] == sys.argv[1]]
+# One mirror cannot make a case choose between two versions of a plugin.
+versions = {version_for_case(pin, case) for case in own} or {pin['version']}
+if len(versions) != 1:
+    raise SystemExit(f'{sys.argv[1]} cases need separate runs for versions {sorted(versions)}')
+exported_schema(shutil.which('terraform'), pin['source'], versions.pop(), Path(sys.argv[2]))
 PY
 done
 # OpenTofu's mirror walk requires a real registry directory, not a symlink.

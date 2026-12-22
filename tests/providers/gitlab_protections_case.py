@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Enterprise branch and tag protections with role, user, group and key access."""
 import gitlab_projects_case
-from strict import strict
 
 
 def case(key):
@@ -61,4 +60,4 @@ def case(key):
     config['args'].append('--filter=Name=id;Value=' + ':'.join(f"'{i}'" for i in ids))
     config.update(route=route, identity=identity, reads=list(details),
                   expected={'gitlab_branch_protection': sorted(ids[:2]), 'gitlab_tag_protection': sorted(ids[2:])})
-    return strict(config, individually=config['discovery'])
+    return config

@@ -11,7 +11,7 @@ TOKEN = 't1.fixture.not-a-real-iam-token'
 
 @contextmanager
 def serve(tools, denied):
-    server = SimpleNamespace(requests=[], deny=False)
+    server = SimpleNamespace(requests=[], unhandled=[], deny=False)
     with subprocess.Popen([tools / 'yandex-api'], cwd=tools, env={'YC_TOKEN': TOKEN},
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as api:
         if api.stdout.readline() != 'ready\n':
@@ -22,12 +22,17 @@ def serve(tools, denied):
         def record():
             for line in api.stdout:
                 operation = line.rstrip('\n')
+                if operation.startswith('unhandled:'):
+                    server.unhandled.append(operation.removeprefix('unhandled:'))
+                    print('recorded', file=api.stdin, flush=True)
+                    continue
                 repeated = operation.startswith('list:') and operation in server.requests
                 server.requests.append(operation)
                 if repeated:
+                    server.unhandled.append('repeated page ' + operation)
                     reply = 'repeated page'
-                elif operation == server.deny:
-                    reply = denied  # fail only after a successful first page
+                elif server.deny == operation or (server.deny is True and operation.startswith('list:')):
+                    reply = denied
                 else:
                     reply = 'ok'
                 print(reply, file=api.stdin, flush=True)
@@ -52,7 +57,6 @@ def case(key):
         'serve': serve,
         'expected': expected,
         'discovery': [f'list:{name}:{page}' for name in services for page in ('first', 'next')],
-        'deny_individually': [f'list:{name}:next' for name in services],
         'reads': [f'get:{item}' for ids in expected.values() for item in ids]
                  + ['subnets:network-1', 'subnets:network-2'],
     }

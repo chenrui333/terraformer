@@ -20,7 +20,14 @@ def case(key):
         'addressType': 'INTERNAL', 'address': '10.32.0.42', 'subnetwork': subnet['selfLink'],
         'purpose': 'GCE_ENDPOINT', 'ipVersion': 'IPV4',
     }
-    return adc_case(
+    def check_hcl(files):
+        # The provider computes these when omitted, so the plan cannot show the loss.
+        text = ''.join(files.values())
+        for value in ('10.32.0.42', '10.40.0.0/16', 'pods'):
+            if f'"{value}"' not in text:
+                raise RuntimeError(f'lost regional configuration: {value}')
+
+    fixture = adc_case(
         key, 'addresses,subnetworks', region=REGION,
         discovery={
             (COMPUTE, f'{root}/addresses'): {'kind': 'compute#addressList', 'items': [address]},
@@ -30,3 +37,5 @@ def case(key):
                (COMPUTE, f'{root}/subnetworks/fixture-apps'): subnet},
         expected={'google_compute_address': ['fixture-reserved'], 'google_compute_subnetwork': ['fixture-apps']},
     )
+    fixture['check_hcl'] = check_hcl
+    return fixture

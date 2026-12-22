@@ -32,10 +32,14 @@ func (g *VpcEndpointServiceGenerator) loadEndpointServices(svc ec2.DescribeVpcEn
 	if len(ids) > 0 && len(ids) <= 200 {
 		input.Filters = []types.Filter{{Name: aws.String("service-id"), Values: slices.Sorted(maps.Keys(ids))}}
 	}
+	seen := awsPageTokens{}
 	pages := ec2.NewDescribeVpcEndpointServiceConfigurationsPaginator(svc, input)
 	for pages.HasMorePages() {
 		page, err := pages.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeVpcEndpointServiceConfigurations", page.NextToken, false); err != nil {
 			return err
 		}
 		for _, service := range page.ServiceConfigurations {

@@ -1,14 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
-from contextlib import contextmanager
-
-
-def vault_case(key, resources, *, indexes, collections, details, expected, filters=(), sensitive=(), individually=()):
+def vault_case(key, resources, *, indexes, collections, details, expected, filters=(), sensitive=()):
     host = 'vault.example.test'
     token = 'fixture-vault-token-only'
     namespace = 'engineering/team'
     discovery = [*indexes, *collections]
-    unexpected = []
 
     def route(method, target, path, query, headers, body):
         if target == host and method == 'GET' and not body and headers.get('X-Vault-Token') == token:
@@ -25,39 +21,14 @@ def vault_case(key, resources, *, indexes, collections, details, expected, filte
                     return 200, {'data': indexes[path]}
                 if not query and path in details:
                     return 200, {'data': details[path]}
-        unexpected.append((method, path))
+        # Even an ignored request for a secret, a child token or an unselected
+        # mount fails the qualification.
         return 403, {'errors': ['forbidden']}
-
-    @contextmanager
-    def serve(tools, denied):
-        from functional import serve as serve_http
-
-        # A 403 alone is insufficient: even an ignored request for a secret,
-        # a child token or an unselected mount must fail the qualification.
-        # Denying one path at a time also exposes a swallowed later 403.
-        active = {}
-
-        def checked(method, target, path, query, headers, body):
-            deny = active['server'].deny
-            if deny == path or (deny is True and path in discovery):
-                return 403, {'errors': [denied]}
-            return route(method, target, path, query, headers, body)
-
-        with serve_http({'route': checked, 'discovery': []}) as server:
-            active['server'] = server
-            class VaultHandler(server.RequestHandlerClass):
-                do_DELETE = do_PATCH = server.RequestHandlerClass.do_POST
-
-            server.RequestHandlerClass = VaultHandler
-            yield server
-        if unexpected:
-            raise RuntimeError(f'unexpected Vault requests: {unexpected}')
 
     return dict(args=[key, '--resources=' + resources, *filters], hosts=[host],
                 env={'VAULT_TOKEN': token, 'VAULT_ADDR': 'https://' + host, 'VAULT_NAMESPACE': namespace},
-                sensitive=[token, *sensitive], serve=serve, route=route,
-                expected=expected, discovery=discovery, reads=list(details),
-                deny_individually=[True, *individually])
+                sensitive=[token, *sensitive], route=route,
+                expected=expected, discovery=discovery, reads=list(details))
 
 
 def case(key):

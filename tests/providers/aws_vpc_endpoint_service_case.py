@@ -39,8 +39,16 @@ def case(key):
               <principal>arn:aws:iam::210987654321:root</principal></item></allowedPrincipals>"""
         return None
 
-    return query_case(
+    def check_hcl(files):
+        # allowed_principals is optional and computed: omitting it still plans clean.
+        hcl = " ".join(" ".join(files.values()).split())
+        if hcl.count('allowed_principals = [ "arn:aws:iam::210987654321:root"') != len(services):
+            raise RuntimeError("allowed_principals is missing from the generated configuration")
+
+    result = query_case(
         key, "vpc_endpoint_service", "ec2", respond, expected={"aws_vpc_endpoint_service": services},
         discovery=["DescribeVpcEndpointServiceConfigurations"],
         reads=["DescribeVpcEndpointServiceConfigurations", "DescribeVpcEndpointServicePermissions"],
     )
+    result["check_hcl"] = check_hcl
+    return result

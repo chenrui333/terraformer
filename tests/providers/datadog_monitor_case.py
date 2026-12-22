@@ -51,9 +51,9 @@ def case(key, *, direct=False):
             return None
         payload = json.loads(body)
         if any(payload.get(field) != monitor[field] for field in ('name', 'type', 'query', 'message')):
-            return 400, {'errors': ['unexpected monitor definition']}
+            return None
         if payload.get('options', {}).get('thresholds') != monitor['options']['thresholds']:
-            return 400, {'errors': ['unexpected monitor thresholds']}
+            return None
         return 200, {}
 
     return datadog_case(key, 'monitor', [str(monitor['id'])], [base], [detail], get, validate=validate)

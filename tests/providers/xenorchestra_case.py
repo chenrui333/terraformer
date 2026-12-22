@@ -37,8 +37,7 @@ class XenHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path != '/api/' or self.headers.get('Upgrade', '').lower() != 'websocket':
-            self.send_error(400)
-            return
+            raise ValueError('unexpected Xen Orchestra HTTP request')
         key = self.headers['Sec-WebSocket-Key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
         self.send_response(101)
         self.send_header('Upgrade', 'websocket')
@@ -72,7 +71,7 @@ class XenHandler(BaseHTTPRequestHandler):
                 reply['result'] = TOKEN
             elif role and method in INVENTORY:
                 self.server.requests.append(f'{role}:{method}')
-                if self.server.deny:
+                if self.server.denies(f'{role}:{method}'):
                     reply['error'] = {'code': 2, 'message': 'permission denied', 'data': {'reason': DENIED}}
                 else:
                     reply['result'] = INVENTORY[method]
