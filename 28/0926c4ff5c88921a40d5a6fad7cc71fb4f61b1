@@ -1,0 +1,40 @@
+docs/azure.md
+  h_9df9c32c3f321d 147,149-151,192-193,241-261
+providers/azure/arm_id.go
+  h_9df9c32c3f321d 1-165
+providers/azure/azure_provider.go
+  h_9df9c32c3f321d 706-708,739,761-763,836,849
+providers/azure/container.go
+  h_9df9c32c3f321d 7-11,147-173
+providers/azure/dns.go
+  h_9df9c32c3f321d 16,18-21,24,26-27,29-33,36-39,41-43,45-51,53,55,57-63,65,67-69,73-83,87-98
+providers/azure/eventhub.go
+  h_9df9c32c3f321d 86-90
+providers/azure/load_balancer.go
+  h_9df9c32c3f321d 7-8,18,20-26,29-32,34,36-45,48,50-60,62,64-66,68-69,71-79,81-87,89,91-97,99-105,107-113,115-129,132-133,135-142,145-150,152-153,155-171
+providers/azure/log_analytics.go
+  h_9df9c32c3f321d 1-37
+providers/azure/network_interface.go
+  h_9df9c32c3f321d 15-16,19-20,25-28,30-32,34-56
+providers/azure/ownership_test.go
+  h_9df9c32c3f321d 1-218
+providers/azure/private_dns.go
+  h_9df9c32c3f321d 15-18,20-23,26,28-29,31,33-35,37,39,42-45,47-49,51-63,65,67,69-71,73-74,76,80-109
+providers/azure/role_assignment.go
+  h_9df9c32c3f321d 1-103
+providers/azure/secrets.go
+  h_9df9c32c3f321d 1-75
+providers/azure/synapse.go
+  h_9df9c32c3f321d 246-250
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "280926c4ff5c88921a40d5a6fad7cc71fb4f61b1",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
