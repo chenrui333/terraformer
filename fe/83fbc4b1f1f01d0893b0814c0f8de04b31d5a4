@@ -1,0 +1,20 @@
+providers/azure/arm_inventory_test.go
+  h_9df9c32c3f321d 165-166,169-170,201-204,242-245
+providers/gcp/iam.go
+  h_9df9c32c3f321d 39-40,42-44
+providers/gcp/scope_test.go
+  h_9df9c32c3f321d 204,210,213-214
+tests/providers/google_iam_case.py
+  h_9df9c32c3f321d 13,16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fe83fbc4b1f1f01d0893b0814c0f8de04b31d5a4",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
