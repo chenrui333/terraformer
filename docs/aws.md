@@ -44,6 +44,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_accessanalyzer_archive_rule`
 *   `acm`
     * `aws_acm_certificate`
+    * Terraformer imports requested certificates of every key type, including those from a private CA. It skips imported certificates, whose private keys ACM does not return, and certificates managed by CloudFront.
 *   `alb` (supports ALB and NLB)
     * `aws_lb`
     * `aws_lb_listener`
@@ -242,6 +243,9 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_cloudwatch_event_target`
     * `aws_cloudwatch_composite_alarm`
     * `aws_cloudwatch_metric_alarm`
+    * Metric alarms that a target-tracking scaling policy creates and rewrites are skipped.
+    * Dashboards are global. When you import several regions, select `aws_cloudwatch_dashboard` in only one of them to avoid duplicate ownership.
+    * CloudWatch type filters select only the requested resource types. For example, `--filter=aws_cloudwatch_dashboard=operations` does not read alarms or EventBridge.
 *   `codebuild`
     * `aws_codebuild_project`
 *   `codecommit`
@@ -394,6 +398,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_efs_replication_configuration`
 *   `eip`
     * `aws_eip`
+    * Addresses managed by an AWS service are skipped. A NAT gateway or load balancer owns the association of its addresses.
 *   `eks`
     * `aws_eks_access_entry`
     * `aws_eks_access_policy_association`
@@ -523,6 +528,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_identitystore_user`
 *   `igw`
     * `aws_internet_gateway`
+    * Attached and detached gateways are imported. The gateway of a VPC shared by another account is skipped.
 *   `ipam`
     * `aws_vpc_ipam`
     * `aws_vpc_ipam_pool`
@@ -607,6 +613,8 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_cloudwatch_log_subscription_filter`
     * `aws_cloudwatch_log_transformer`
     * `aws_cloudwatch_query_definition`
+    * Discovery errors stop the import. Use type filters to select only the types you can read, for example `--filter=aws_cloudwatch_log_group='/aws/lambda/worker'`.
+    * Resource policies include those attached to individual log groups. `AWSLogDeliveryWrite20150319`, which AWS creates and extends for vended logs, is skipped.
 *   `media_convert`
     * `aws_media_convert_queue`
 *   `media_package`
@@ -640,8 +648,10 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
 *   `nacl`
     * `aws_default_network_acl`
     * `aws_network_acl`
+    * Rules and subnet associations are imported inline. Network ACLs of shared VPCs belong to the owner account and are skipped.
 *   `nat`
     * `aws_nat_gateway`
+    * Failed gateways are skipped because EC2 deletes them.
 *   `neptune`
     * `aws_neptune_cluster`
     * `aws_neptune_cluster_endpoint`
@@ -922,6 +932,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_ssm_service_setting`
 *   `subnet`
     * `aws_subnet`
+    * Subnets shared by another account are skipped.
 *   `swf`
     * `aws_swf_domain`
 *   `transcribe`
@@ -981,6 +992,8 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_wafv2_rule_group`
     * `aws_wafv2_web_acl`
     * `aws_wafv2_web_acl_logging_configuration`
+    * Web ACLs and logging configurations created by Firewall Manager are skipped. For customer web ACLs, the rule that Shield Advanced adds for automatic mitigation is not imported.
+    * These resources are always read from `us-east-1` when `--regions` is set.
 *   `wafv2_regional`
     * `aws_wafv2_ip_set`
     * `aws_wafv2_regex_pattern_set`
@@ -988,6 +1001,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_wafv2_web_acl`
     * `aws_wafv2_web_acl_association`
     * `aws_wafv2_web_acl_logging_configuration`
+    * Web ACLs and logging configurations created by Firewall Manager are skipped. For customer web ACLs, the rule that Shield Advanced adds for automatic mitigation is not imported.
 *   `workspaces`
     * `aws_workspaces_directory`
     * `aws_workspaces_ip_group`
