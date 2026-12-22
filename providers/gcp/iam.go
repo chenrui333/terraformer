@@ -36,8 +36,12 @@ var (
 )
 
 // managedGrant matches only the role that Google itself grants to an agent.
-// Any other role, such as access to a KMS key, was granted by the user.
+// Any other role, such as access to a KMS key, was granted by the user. So was
+// a custom role (projects/... or organizations/...), whatever its name.
 func managedGrant(role, member string) bool {
+	if !strings.HasPrefix(role, "roles/") {
+		return false
+	}
 	switch {
 	case serviceAgent.MatchString(member):
 		return strings.HasSuffix(strings.ToLower(role), "serviceagent") || role == "roles/firebaserules.system"

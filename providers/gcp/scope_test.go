@@ -201,15 +201,17 @@ func TestCloudRunSelectionScope(t *testing.T) {
 func TestIAMExcludesGoogleManagedIdentities(t *testing.T) {
 	const agent = "serviceAccount:service-123@container-engine-robot.iam.gserviceaccount.com"
 	const agentGrant = "demo/roles/container.serviceAgent/" + agent
+	const customGrant = "demo/projects/demo/roles/ourServiceAgent/" + agent
 	const keyGrant = "demo/roles/cloudkms.cryptoKeyEncrypterDecrypter/" + agent
 	policy := &cloudresourcemanager.Policy{Version: 3, Bindings: []*cloudresourcemanager.Binding{
 		{Role: "roles/container.serviceAgent", Members: []string{agent}},
 		{Role: "roles/editor", Members: []string{"serviceAccount:123@cloudservices.gserviceaccount.com"}},
 		{Role: "roles/cloudkms.cryptoKeyEncrypterDecrypter", Members: []string{agent}},
+		{Role: "projects/demo/roles/ourServiceAgent", Members: []string{agent}},
 	}}
 	for filter, want := range map[string][]string{
-		"": {keyGrant},
-		"Type=project_iam_member;Name=member;Value='" + agent + "'": {keyGrant, agentGrant},
+		"": {customGrant, keyGrant},
+		"Type=project_iam_member;Name=member;Value='" + agent + "'": {customGrant, keyGrant, agentGrant},
 	} {
 		g := IamGenerator{}
 		if filter != "" {
