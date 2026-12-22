@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/scheduler"
+	schedulertypes "github.com/aws/aws-sdk-go-v2/service/scheduler/types"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -57,40 +58,54 @@ func (g *SchedulerGenerator) InitResources() error {
 	}
 	svc := scheduler.NewFromConfig(config)
 
-	if err := g.loadScheduleGroups(svc); err != nil {
+	deleting, err := g.loadScheduleGroups(svc)
+	if err != nil {
 		return err
 	}
-	if err := g.loadSchedules(svc); err != nil {
-		return err
-	}
-
-	return nil
+	return g.loadSchedules(svc, deleting)
 }
 
-func (g *SchedulerGenerator) loadScheduleGroups(svc *scheduler.Client) error {
+// Deleting a group also deletes its schedules, which stay listed meanwhile.
+func (g *SchedulerGenerator) loadScheduleGroups(svc *scheduler.Client) (map[string]bool, error) {
+	deleting := map[string]bool{}
+	seen := awsPageTokens{}
 	p := scheduler.NewListScheduleGroupsPaginator(svc, &scheduler.ListScheduleGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return err
+			return nil, err
+		}
+		if err := seen.check("ListScheduleGroups", page.NextToken, false); err != nil {
+			return nil, err
 		}
 		for _, group := range page.ScheduleGroups {
+			if group.State == schedulertypes.ScheduleGroupStateDeleting {
+				deleting[StringValue(group.Name)] = true
+				continue
+			}
 			if resource, ok := newSchedulerScheduleGroupResource(StringValue(group.Name)); ok {
 				g.Resources = append(g.Resources, resource)
 			}
 		}
 	}
-	return nil
+	return deleting, nil
 }
 
-func (g *SchedulerGenerator) loadSchedules(svc *scheduler.Client) error {
+func (g *SchedulerGenerator) loadSchedules(svc *scheduler.Client, deletingGroups map[string]bool) error {
+	seen := awsPageTokens{}
 	p := scheduler.NewListSchedulesPaginator(svc, &scheduler.ListSchedulesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("ListSchedules", page.NextToken, false); err != nil {
+			return err
+		}
 		for _, schedule := range page.Schedules {
+			if deletingGroups[StringValue(schedule.GroupName)] {
+				continue
+			}
 			if resource, ok := newSchedulerScheduleResource(StringValue(schedule.GroupName), StringValue(schedule.Name)); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -103,12 +118,28 @@ func newSchedulerScheduleGroupResource(groupName string) (terraformutils.Resourc
 	if groupName == "" || groupName == defaultSchedulerScheduleGroupName {
 		return terraformutils.Resource{}, false
 	}
-	return terraformutils.NewSimpleResource(
+	return newSchedulerResource(
 		groupName,
 		groupName,
-		"aws_scheduler_schedule_group",
-		"aws",
-		schedulerAllowEmptyValues), true
+		"aws_scheduler_schedule_group"), true
+}
+
+func newSchedulerResource(id, name, resourceType string) terraformutils.Resource {
+	resource := terraformutils.NewSimpleResource(id, name, resourceType, "aws", schedulerAllowEmptyValues)
+	// Provider read derives a prefix from generated names, but accepts only name.
+	resource.IgnoreKeys = append(resource.IgnoreKeys, "^name_prefix$")
+	return resource
+}
+
+// Target input is an opaque body that can contain template markers.
+func (g *SchedulerGenerator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
+	for _, resource := range g.Resources {
+		for _, window := range nestedBlocks(resource.Item, "flexible_time_window") {
+			deleteZeroArguments(window, "maximum_window_in_minutes")
+		}
+	}
+	return nil
 }
 
 func newSchedulerScheduleResource(groupName, scheduleName string) (terraformutils.Resource, bool) {
@@ -116,12 +147,10 @@ func newSchedulerScheduleResource(groupName, scheduleName string) (terraformutil
 		return terraformutils.Resource{}, false
 	}
 	resourceID := schedulerScheduleImportID(groupName, scheduleName)
-	return terraformutils.NewSimpleResource(
+	return newSchedulerResource(
 		resourceID,
 		schedulerScheduleResourceName(groupName, scheduleName),
-		"aws_scheduler_schedule",
-		"aws",
-		schedulerAllowEmptyValues), true
+		"aws_scheduler_schedule"), true
 }
 
 func schedulerScheduleImportID(groupName, scheduleName string) string {

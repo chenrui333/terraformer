@@ -97,10 +97,6 @@ func targetTrackingAlarm(alarm types.MetricAlarm) bool {
 		})
 }
 
-func (g *CloudWatchGenerator) PostConvertHook() error {
-	return g.convertAlarmResources()
-}
-
 // Refresh flattens unset numbers to zero. The provider rejects those zeros, or
 // treats them as a conflicting alarm kind. A zero threshold is otherwise valid.
 func omitUnsetAlarmFields(r terraformutils.Resource) {

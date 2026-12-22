@@ -3,6 +3,7 @@
 package aws
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -63,5 +64,35 @@ func assertMessagingResource(t *testing.T, resource terraformutils.Resource, ok 
 		if got := resource.InstanceState.Attributes[key]; got != want {
 			t.Fatalf("attribute %s = %q, want %q", key, got, want)
 		}
+	}
+}
+
+func TestEndpointMayContainSecret(t *testing.T) {
+	for endpoint, want := range map[string]bool{
+		"https://alerts.example.com/hooks/sns":                                             false,
+		"https://abc123def4.execute-api.us-east-1.amazonaws.com/prod/alarm-notifications":  false,
+		"https://api.example.com/v1/customers/*":                                           false,
+		"https://user:****@alerts.example.com/sns":                                         true,
+		"https://alerts.example.com/sns?apiKey=value":                                      true,
+		"https://alerts.example.com/sns#value":                                             true,
+		"https://events.example.com/integration/0123456789abcdef0123456789abcdef/enqueue":  true,
+		"https://alerts.example.com/hooks/11111111-2222-3333-4444-555555555555":            true,
+		"https://hooks.example.com/services/T00000000/B00000000/aB3dE6gH9jK2mN5pQ8sT1vW4x": true,
+		"https://alerts.example.com/%zz":                                                   true,
+	} {
+		if got := endpointMayContainSecret(endpoint); got != want {
+			t.Errorf("endpointMayContainSecret(%q) = %t, want %t", endpoint, got, want)
+		}
+	}
+}
+
+func assertResourceIDs(t *testing.T, resources []terraformutils.Resource, want ...string) {
+	t.Helper()
+	var got []string
+	for _, resource := range resources {
+		got = append(got, resource.InstanceInfo.Type+" "+resource.InstanceState.ID)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("resources = %q, want %q", got, want)
 	}
 }

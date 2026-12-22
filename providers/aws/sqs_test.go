@@ -403,3 +403,16 @@ func assertSqsHeredoc(t *testing.T, value interface{}) {
 		t.Fatalf("value %q is not wrapped as a POLICY heredoc", policy)
 	}
 }
+
+func TestSqsPostConvertHookEscapesPolicyVariables(t *testing.T) {
+	policy := newSqsQueueAttributeResource("https://sqs.us-east-1.amazonaws.com/123456789012/orders", "orders", "", sqsQueueAttributeResources[0])
+	policy.Item = map[string]interface{}{"policy": `{"Condition":"${aws:PrincipalTag/team}"}`}
+	g := SqsGenerator{}
+	g.Resources = []terraformutils.Resource{policy}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := policy.Item["policy"].(string); !strings.Contains(got, `"$${aws:PrincipalTag/team}"`) {
+		t.Fatalf("policy variable was not escaped once: %q", got)
+	}
+}
