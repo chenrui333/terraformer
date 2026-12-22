@@ -47,7 +47,7 @@ func (g *SesV2Generator) InitResources() error {
 	}
 	svc := (*sesv2SDKReader)(sesv2.NewFromConfig(config))
 
-	if err := g.loadOptional("SESv2 account settings", func() error { return g.loadAccountSettings(svc, config) }); err != nil {
+	if err := g.loadOptional("SESv2 account settings", func() error { return g.loadAccountSettings(svc, config) }, "aws_sesv2_account_suppression_attributes", "aws_sesv2_account_vdm_attributes"); err != nil {
 		return err
 	}
 	if err := g.loadConfigurationSets(svc); err != nil {

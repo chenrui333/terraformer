@@ -8,13 +8,16 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/aws/retry"
 	"github.com/aws/smithy-go"
 	"github.com/aws/smithy-go/middleware"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
@@ -45,23 +48,11 @@ func awsDiscoveryError(name string, err error) error {
 	if _, explained := errors.AsType[importreport.Guidance](err); explained {
 		return err
 	}
-	if awsDenied(err) {
+	if awsDenied(err) && !awsOperationDisabled(err) {
 		return fmt.Errorf("%w: %w", importreport.Guidance("AWS denied access to "+name+
 			"; grant permission to read it, or exclude the service"), err)
 	}
 	return fmt.Errorf("loading %s: %w", name, err)
-}
-
-// awsUnavailableCodes lists codes by which one API says that the account cannot
-// have a resource type. The same codes mean something else on other APIs.
-var awsUnavailableCodes = map[string][]string{
-	// "For all OrganizationConfigRule and OrganizationConformancePack APIs,
-	// Config throws an exception if APIs are called from member accounts."
-	"AWS Config organization config rules": {"OrganizationAccessDeniedException"},
-	// DescribeGlobalSettings "returns an error if the account is not a member of
-	// an Organizations organization". This is its only documented client error
-	// apart from a missing or invalid parameter, and it takes no parameters.
-	"Backup global settings": {"InvalidRequestException"},
 }
 
 // awsUnsupported reports that the account or region does not offer an operation.
@@ -72,7 +63,10 @@ func awsUnsupported(err error) bool {
 	}
 	switch apiErr.ErrorCode() {
 	case "DisabledOperationException", "InvalidAction", "UnknownOperationException", "UnsupportedOperation",
-		"UnsupportedOperationException", "OptInRequired", "SubscriptionRequiredException":
+		"UnsupportedOperationException", "OptInRequired", "SubscriptionRequiredException",
+		// AWS Config: "All APIs must be called from organization management
+		// account." Despite its name, no permission changes this.
+		"OrganizationAccessDeniedException":
 		return true
 	}
 	return apiErr.ErrorMessage() == "Unavailable Operation"
@@ -85,7 +79,9 @@ func awsMissing(err error) bool {
 		return false
 	}
 	switch code := apiErr.ErrorCode(); code {
-	case "PipelineDeletedException":
+	case "PipelineDeletedException",
+		// An account without S3 Access Grants, or an instance without a policy.
+		"AccessGrantsInstanceNotExistsError", "AccessGrantsInstanceResourcePolicyNotExists":
 		return true
 	default:
 		return strings.HasPrefix(code, "NoSuch") || strings.HasSuffix(code, "NotFound") ||
@@ -93,12 +89,40 @@ func awsMissing(err error) bool {
 	}
 }
 
-// awsUnknownValue reports that the API in this region predates a value that the
-// SDK knows, such as a new operating system.
-func awsUnknownValue(err error) bool {
+// awsOperationDisabled reports that AWS turned an operation off, as Glue does
+// for development endpoints. No permission changes the answer, although it has
+// the code of a denial.
+func awsOperationDisabled(err error) bool {
 	var apiErr smithy.APIError
-	return errors.As(err, &apiErr) && (apiErr.ErrorCode() == "ValidationException" || apiErr.ErrorCode() == "ValidationError") &&
-		strings.Contains(apiErr.ErrorMessage(), "Member must satisfy enum value set")
+	operationErr, ok := errors.AsType[*smithy.OperationError](err)
+	return ok && errors.As(err, &apiErr) && apiErr.ErrorMessage() == operationErr.Operation()+" operation is currently disabled."
+}
+
+// awsRejected reports that the service understood the caller and answered that
+// it cannot serve this request. Denials, throttling, timeouts and credential
+// errors can also have a 4xx status, but say nothing about what exists.
+func awsRejected(err error) bool {
+	var apiErr smithy.APIError
+	var response *smithyhttp.ResponseError
+	if !errors.As(err, &apiErr) || !errors.As(err, &response) || awsDenied(err) || apiErr.ErrorFault() == smithy.FaultServer {
+		return false
+	}
+	switch status := response.HTTPStatusCode(); status {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusProxyAuthRequired, http.StatusRequestTimeout, http.StatusTooManyRequests:
+		return false
+	default:
+		if status < 400 || status > 499 {
+			return false
+		}
+	}
+	if _, throttled := retry.DefaultThrottleErrorCodes[apiErr.ErrorCode()]; throttled {
+		return false
+	}
+	code := strings.ToLower(apiErr.ErrorCode())
+	return !slices.ContainsFunc([]string{
+		"accessdenied", "accesskey", "authentication", "clienttoken", "credential", "expired", "internal", "invalidtoken",
+		"requesttimetooskewed", "signature", "throttl", "timeout", "toomanyrequests", "unavailable", "unrecognizedclient",
+	}, func(part string) bool { return strings.Contains(code, part) })
 }
 
 var awsLookupHost = net.DefaultResolver.LookupHost
@@ -122,40 +146,46 @@ func awsNoRegionalEndpoint(err error) bool {
 	return err == nil && len(addresses) > 0
 }
 
-// awsSkipOptional omits a resource type only when AWS says that this account or
-// region cannot have it, or that the object is missing. Any other failure says
-// nothing about what exists, so it stops the import. Call it for the first
-// request of a scan only; loadOptional checks that.
-func awsSkipOptional(name string, err error) error {
-	if err == nil {
+// skipOptional decides what a failed optional read means. An absent object is
+// not worth a message. If the service rejects the request, only this read is
+// omitted, with a message, unless a filter selects one of its types. Any other
+// failure says nothing about what exists, so it stops the import. Call it for
+// the first request of a scan only; loadOptional checks that.
+func (s *AWSService) skipOptional(name string, err error, types ...string) error {
+	if err == nil || awsMissing(err) {
 		return nil
 	}
-	var reason string
-	var apiErr smithy.APIError
+	if slices.ContainsFunc(types, func(resourceType string) bool { return awsHasTypedFilter(s.Filter, resourceType) }) {
+		return awsDiscoveryError(name, err)
+	}
 	switch {
-	case awsUnsupported(err), awsMissing(err), awsUnknownValue(err),
-		errors.As(err, &apiErr) && slices.Contains(awsUnavailableCodes[name], apiErr.ErrorCode()):
+	case awsUnsupported(err), awsOperationDisabled(err), awsRejected(err):
+		var apiErr smithy.APIError
 		errors.As(err, &apiErr)
-		reason = "AWS returned " + apiErr.ErrorCode()
+		operation := "the request"
+		if operationErr, ok := errors.AsType[*smithy.OperationError](err); ok {
+			operation = operationErr.Operation()
+		}
+		log.Printf("Skipping %s: AWS rejected %s with %s", name, operation, apiErr.ErrorCode())
 	case awsNoRegionalEndpoint(err):
-		reason = "the service has no endpoint in this region"
+		log.Printf("Skipping %s: the service has no endpoint in this region", name)
 	default:
 		return awsDiscoveryError(name, err)
 	}
-	log.Printf("Skipping %s: %s", name, reason)
 	return nil
 }
 
-// loadOptional runs a loader whose resource type may be unavailable. Once a
-// request has succeeded or a resource was added, a failure means that the
-// inventory is incomplete, whatever its code.
-func (s *AWSService) loadOptional(name string, load func() error) error {
+// loadOptional runs a loader for types that may be unavailable. A failure after
+// a successful request or an added resource means that the inventory is
+// incomplete, whatever its code. A loader that reads several parents or objects
+// must therefore wrap each of them.
+func (s *AWSService) loadOptional(name string, load func() error, types ...string) error {
 	requests, resources := s.succeeded.Load(), len(s.Resources)
 	err := load()
 	if err != nil && (s.succeeded.Load() != requests || len(s.Resources) != resources) {
 		return awsDiscoveryError(name, err)
 	}
-	return awsSkipOptional(name, err)
+	return s.skipOptional(name, err, types...)
 }
 
 // countSuccesses counts completed operations of every client made from cfg.

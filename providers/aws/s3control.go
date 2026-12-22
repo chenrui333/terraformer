@@ -60,15 +60,15 @@ func (g *S3ControlGenerator) InitResources() error {
 			return err
 		}
 	}
-	if err := g.loadOptional(fmt.Sprintf("S3 Control Access Grants for %q", *accountID), func() error { return g.loadAccessGrants(svc, *accountID) }); err != nil {
+	if err := g.loadAccessGrants(svc, *accountID); err != nil {
 		return err
 	}
 	if loadAccountGlobalResources {
-		if err := g.loadOptional(fmt.Sprintf("S3 Control Multi-Region Access Point for %q", *accountID), func() error { return g.loadMultiRegionAccessPoints(svc, *accountID) }); err != nil {
+		if err := g.loadOptional(fmt.Sprintf("S3 Control Multi-Region Access Point for %q", *accountID), func() error { return g.loadMultiRegionAccessPoints(svc, *accountID) }, "aws_s3control_multi_region_access_point"); err != nil {
 			return err
 		}
 	}
-	if err := g.loadOptional(fmt.Sprintf("S3 Control Storage Lens for %q", *accountID), func() error { return g.loadStorageLensConfigurations(svc, *accountID) }); err != nil {
+	if err := g.loadOptional(fmt.Sprintf("S3 Control Storage Lens for %q", *accountID), func() error { return g.loadStorageLensConfigurations(svc, *accountID) }, "aws_s3control_storage_lens_configuration"); err != nil {
 		return err
 	}
 	if err := g.loadAccessPoints(svc, *accountID); err != nil {
@@ -114,7 +114,7 @@ func (g *S3ControlGenerator) addAccountPublicAccessBlock(svc *s3controlSDKReader
 		return nil
 	}
 	if err != nil {
-		return awsSkipOptional(fmt.Sprintf("S3 account public access block for %q", accountID), err)
+		return g.skipOptional(fmt.Sprintf("S3 account public access block for %q", accountID), err, "aws_s3_account_public_access_block")
 	}
 	if output == nil || output.PublicAccessBlockConfiguration == nil {
 		return nil
@@ -129,13 +129,19 @@ func (g *S3ControlGenerator) loadAccessGrants(svc *s3controlSDKReader, accountID
 	if accountID == "" {
 		return nil
 	}
-	if err := g.loadAccessGrantsInstances(svc, accountID); err != nil {
-		return err
+	for _, loader := range []struct {
+		name, resourceType string
+		load               func(*s3controlSDKReader, string) error
+	}{
+		{"instances", "aws_s3control_access_grants_instance", g.loadAccessGrantsInstances},
+		{"locations", "aws_s3control_access_grants_location", g.loadAccessGrantsLocations},
+		{"grants", "aws_s3control_access_grant", g.loadAccessGrantResources},
+	} {
+		if err := g.loadOptional("S3 Access Grants "+loader.name, func() error { return loader.load(svc, accountID) }, loader.resourceType); err != nil {
+			return err
+		}
 	}
-	if err := g.loadAccessGrantsLocations(svc, accountID); err != nil {
-		return err
-	}
-	return g.loadAccessGrantResources(svc, accountID)
+	return nil
 }
 
 func (g *S3ControlGenerator) loadAccessGrantsInstances(svc *s3controlSDKReader, accountID string) error {
@@ -144,9 +150,6 @@ func (g *S3ControlGenerator) loadAccessGrantsInstances(svc *s3controlSDKReader, 
 	})
 	for paginator.HasMorePages() {
 		page, err := paginator.NextPage(context.TODO())
-		if s3ControlResourceNotFound(err) {
-			return nil
-		}
 		if err != nil {
 			return err
 		}
@@ -160,7 +163,7 @@ func (g *S3ControlGenerator) loadAccessGrantsInstances(svc *s3controlSDKReader, 
 }
 
 func (g *S3ControlGenerator) addAccessGrantsInstanceResourcePolicy(svc *s3controlSDKReader, accountID string) error {
-	policy, ok, err := getS3ControlAccessGrantsInstanceResourcePolicy(svc, accountID)
+	policy, ok, err := g.getAccessGrantsInstanceResourcePolicy(svc, accountID)
 	if err != nil || !ok {
 		return err
 	}
@@ -176,9 +179,6 @@ func (g *S3ControlGenerator) loadAccessGrantsLocations(svc *s3controlSDKReader, 
 	})
 	for paginator.HasMorePages() {
 		page, err := paginator.NextPage(context.TODO())
-		if s3ControlResourceNotFound(err) {
-			return nil
-		}
 		if err != nil {
 			return err
 		}
@@ -197,9 +197,6 @@ func (g *S3ControlGenerator) loadAccessGrantResources(svc *s3controlSDKReader, a
 	})
 	for paginator.HasMorePages() {
 		page, err := paginator.NextPage(context.TODO())
-		if s3ControlResourceNotFound(err) {
-			return nil
-		}
 		if err != nil {
 			return err
 		}
@@ -218,9 +215,6 @@ func (g *S3ControlGenerator) loadMultiRegionAccessPoints(svc *s3controlSDKReader
 	})
 	for paginator.HasMorePages() {
 		page, err := paginator.NextPage(context.TODO(), s3ControlMultiRegionAccessPointOperationOption)
-		if s3ControlResourceNotFound(err) {
-			return nil
-		}
 		if err != nil {
 			return err
 		}
@@ -239,9 +233,6 @@ func (g *S3ControlGenerator) loadStorageLensConfigurations(svc *s3controlSDKRead
 	})
 	for paginator.HasMorePages() {
 		page, err := paginator.NextPage(context.TODO())
-		if s3ControlResourceNotFound(err) {
-			return nil
-		}
 		if err != nil {
 			return err
 		}
@@ -301,7 +292,7 @@ func (g *S3ControlGenerator) addAccessPointPolicy(svc *s3controlSDKReader, accou
 	}
 	accessPointName := StringValue(accessPoint.Name)
 	accessPointARN := StringValue(accessPoint.AccessPointArn)
-	policy, ok, err := getS3ControlAccessPointPolicy(svc, accountID, apiName)
+	policy, ok, err := g.getAccessPointPolicy(svc, accountID, apiName)
 	if err != nil || !ok {
 		return err
 	}
@@ -366,7 +357,7 @@ func (g *S3ControlGenerator) loadObjectLambdaAccessPoints(svc *s3controlSDKReade
 }
 
 func (g *S3ControlGenerator) addObjectLambdaAccessPointPolicy(svc *s3controlSDKReader, accountID, name string) error {
-	policy, ok, err := getS3ControlObjectLambdaAccessPointPolicy(svc, accountID, name)
+	policy, ok, err := g.getObjectLambdaAccessPointPolicy(svc, accountID, name)
 	if err != nil || !ok {
 		return err
 	}
@@ -608,7 +599,7 @@ func newS3ControlObjectLambdaAccessPointPolicyResource(accountID, name, policy s
 	), true
 }
 
-func getS3ControlAccessPointPolicy(svc *s3controlSDKReader, accountID, apiName string) (string, bool, error) {
+func (g *S3ControlGenerator) getAccessPointPolicy(svc *s3controlSDKReader, accountID, apiName string) (string, bool, error) {
 	if accountID == "" || apiName == "" {
 		return "", false, nil
 	}
@@ -620,7 +611,7 @@ func getS3ControlAccessPointPolicy(svc *s3controlSDKReader, accountID, apiName s
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, awsSkipOptional(fmt.Sprintf("S3 Control access point policy for %q", apiName), err)
+		return "", false, g.skipOptional(fmt.Sprintf("S3 Control access point policy for %q", apiName), err, "aws_s3control_access_point_policy")
 	}
 	if policyOutput == nil {
 		return "", false, nil
@@ -629,13 +620,13 @@ func getS3ControlAccessPointPolicy(svc *s3controlSDKReader, accountID, apiName s
 	if policy == "" {
 		return "", false, nil
 	}
-	if _, ok, err := getS3ControlAccessPointPolicyStatus(svc, accountID, apiName); err != nil || !ok {
+	if _, ok, err := g.getAccessPointPolicyStatus(svc, accountID, apiName); err != nil || !ok {
 		return "", false, err
 	}
 	return policy, true, nil
 }
 
-func getS3ControlAccessPointPolicyStatus(svc *s3controlSDKReader, accountID, apiName string) (*s3controltypes.PolicyStatus, bool, error) {
+func (g *S3ControlGenerator) getAccessPointPolicyStatus(svc *s3controlSDKReader, accountID, apiName string) (*s3controltypes.PolicyStatus, bool, error) {
 	statusOutput, err := svc.GetAccessPointPolicyStatus(context.TODO(), &s3control.GetAccessPointPolicyStatusInput{
 		AccountId: aws.String(accountID),
 		Name:      aws.String(apiName),
@@ -647,7 +638,7 @@ func getS3ControlAccessPointPolicyStatus(svc *s3controlSDKReader, accountID, api
 		return &s3controltypes.PolicyStatus{IsPublic: false}, true, nil
 	}
 	if err != nil {
-		return nil, false, awsDiscoveryError(fmt.Sprintf("S3 Control access point policy status for %q", apiName), err)
+		return nil, false, g.skipOptional(fmt.Sprintf("S3 Control access point policy status for %q", apiName), err, "aws_s3control_access_point_policy")
 	}
 	if statusOutput == nil || statusOutput.PolicyStatus == nil {
 		return nil, false, nil
@@ -655,7 +646,7 @@ func getS3ControlAccessPointPolicyStatus(svc *s3controlSDKReader, accountID, api
 	return statusOutput.PolicyStatus, true, nil
 }
 
-func getS3ControlObjectLambdaAccessPointPolicy(svc *s3controlSDKReader, accountID, name string) (string, bool, error) {
+func (g *S3ControlGenerator) getObjectLambdaAccessPointPolicy(svc *s3controlSDKReader, accountID, name string) (string, bool, error) {
 	if accountID == "" || name == "" {
 		return "", false, nil
 	}
@@ -667,7 +658,7 @@ func getS3ControlObjectLambdaAccessPointPolicy(svc *s3controlSDKReader, accountI
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, awsSkipOptional("S3 Control Object Lambda access point policy for "+name, err)
+		return "", false, g.skipOptional("S3 Control Object Lambda access point policy for "+name, err, "aws_s3control_object_lambda_access_point_policy")
 	}
 	if policyOutput == nil {
 		return "", false, nil
@@ -684,7 +675,7 @@ func getS3ControlObjectLambdaAccessPointPolicy(svc *s3controlSDKReader, accountI
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, awsDiscoveryError("S3 Control Object Lambda access point policy status for "+name, err)
+		return "", false, g.skipOptional("S3 Control Object Lambda access point policy status for "+name, err, "aws_s3control_object_lambda_access_point_policy")
 	}
 	if statusOutput == nil || statusOutput.PolicyStatus == nil {
 		return "", false, nil
@@ -692,7 +683,7 @@ func getS3ControlObjectLambdaAccessPointPolicy(svc *s3controlSDKReader, accountI
 	return policy, true, nil
 }
 
-func getS3ControlAccessGrantsInstanceResourcePolicy(svc *s3controlSDKReader, accountID string) (string, bool, error) {
+func (g *S3ControlGenerator) getAccessGrantsInstanceResourcePolicy(svc *s3controlSDKReader, accountID string) (string, bool, error) {
 	if accountID == "" {
 		return "", false, nil
 	}
@@ -703,7 +694,7 @@ func getS3ControlAccessGrantsInstanceResourcePolicy(svc *s3controlSDKReader, acc
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, awsSkipOptional(fmt.Sprintf("S3 Control Access Grants instance resource policy for %q", accountID), err)
+		return "", false, g.skipOptional(fmt.Sprintf("S3 Control Access Grants instance resource policy for %q", accountID), err, "aws_s3control_access_grants_instance_resource_policy")
 	}
 	if policyOutput == nil {
 		return "", false, nil
@@ -830,6 +821,8 @@ func s3ControlResourceNotFound(err error) bool {
 	case "NoSuchAccessGrant",
 		"NoSuchAccessGrantsInstance",
 		"NoSuchAccessGrantsLocation",
+		"AccessGrantsInstanceResourcePolicyNotExists",
+		"AccessGrantsInstanceNotExistsError",
 		"NoSuchAccessPoint",
 		"NoSuchAccessPointPolicy",
 		"NoSuchBucket",

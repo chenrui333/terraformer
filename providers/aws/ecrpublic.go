@@ -52,7 +52,7 @@ func (g *EcrPublicGenerator) InitResources() error {
 				continue
 			}
 			if err != nil {
-				if err := awsSkipOptional(fmt.Sprintf("ECR Public repository policy for %q", StringValue(repository.RepositoryName)), err); err != nil {
+				if err := g.skipOptional(fmt.Sprintf("ECR Public repository policy for %q", StringValue(repository.RepositoryName)), err, "aws_ecrpublic_repository_policy"); err != nil {
 					return err
 				}
 				continue

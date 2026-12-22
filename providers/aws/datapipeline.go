@@ -56,7 +56,7 @@ func (g *DataPipelineGenerator) InitResources() error {
 			}
 			resource, ok, err := getDataPipelinePipelineDefinitionResource(svc, pipelineID, pipelineName)
 			if err != nil {
-				if err := awsSkipOptional(fmt.Sprintf("Data Pipeline definition for %q", pipelineID), err); err != nil {
+				if err := g.skipOptional(fmt.Sprintf("Data Pipeline definition for %q", pipelineID), err, "aws_datapipeline_pipeline_definition"); err != nil {
 					return err
 				}
 				continue

@@ -22,8 +22,9 @@ var ecrAccountSettingNames = []string{
 }
 
 type ecrOptionalResourceLoader struct {
-	name string
-	load func() error
+	name  string
+	load  func() error
+	types []string
 }
 
 type EcrGenerator struct {
@@ -39,12 +40,12 @@ func (g *EcrGenerator) InitResources() error {
 	svc := (*ecrSDKReader)(ecr.NewFromConfig(config))
 
 	if err := g.getOptionalRegistryResources(
-		ecrOptionalResourceLoader{name: "account settings", load: func() error { return g.getAccountSettings(svc) }},
-		ecrOptionalResourceLoader{name: "registry policy", load: func() error { return g.getRegistryPolicy(svc) }},
-		ecrOptionalResourceLoader{name: "registry scanning configuration", load: func() error { return g.getRegistryScanningConfiguration(svc) }},
-		ecrOptionalResourceLoader{name: "replication configuration", load: func() error { return g.getReplicationConfiguration(svc) }},
-		ecrOptionalResourceLoader{name: "pull-through cache rules", load: func() error { return g.getPullThroughCacheRules(svc) }},
-		ecrOptionalResourceLoader{name: "repository creation templates", load: func() error { return g.getRepositoryCreationTemplates(svc) }},
+		ecrOptionalResourceLoader{name: "account settings", types: []string{"aws_ecr_account_setting"}, load: func() error { return g.getAccountSettings(svc) }},
+		ecrOptionalResourceLoader{name: "registry policy", types: []string{"aws_ecr_registry_policy"}, load: func() error { return g.getRegistryPolicy(svc) }},
+		ecrOptionalResourceLoader{name: "registry scanning configuration", types: []string{"aws_ecr_registry_scanning_configuration"}, load: func() error { return g.getRegistryScanningConfiguration(svc) }},
+		ecrOptionalResourceLoader{name: "replication configuration", types: []string{"aws_ecr_replication_configuration"}, load: func() error { return g.getReplicationConfiguration(svc) }},
+		ecrOptionalResourceLoader{name: "pull-through cache rules", types: []string{"aws_ecr_pull_through_cache_rule"}, load: func() error { return g.getPullThroughCacheRules(svc) }},
+		ecrOptionalResourceLoader{name: "repository creation templates", types: []string{"aws_ecr_repository_creation_template"}, load: func() error { return g.getRepositoryCreationTemplates(svc) }},
 	); err != nil {
 		return err
 	}
@@ -76,7 +77,9 @@ func (g *EcrGenerator) InitResources() error {
 			}
 			var noPolicy *types.RepositoryPolicyNotFoundException
 			if err != nil && !errors.As(err, &noPolicy) {
-				return awsDiscoveryError(fmt.Sprintf("ECR policy of repository %q", *repository.RepositoryName), err)
+				if err := g.skipOptional(fmt.Sprintf("ECR policy of repository %q", *repository.RepositoryName), err, "aws_ecr_repository_policy"); err != nil {
+					return err
+				}
 			}
 			if err == nil && StringValue(repositoryPolicy.PolicyText) != "" {
 				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
@@ -97,7 +100,9 @@ func (g *EcrGenerator) InitResources() error {
 			}
 			var noLifecycle *types.LifecyclePolicyNotFoundException
 			if err != nil && !errors.As(err, &noLifecycle) {
-				return awsDiscoveryError(fmt.Sprintf("ECR lifecycle policy of repository %q", *repository.RepositoryName), err)
+				if err := g.skipOptional(fmt.Sprintf("ECR lifecycle policy of repository %q", *repository.RepositoryName), err, "aws_ecr_lifecycle_policy"); err != nil {
+					return err
+				}
 			}
 			if err == nil && StringValue(lifecyclePolicy.LifecyclePolicyText) != "" {
 				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
@@ -114,7 +119,7 @@ func (g *EcrGenerator) InitResources() error {
 
 func (g *EcrGenerator) getOptionalRegistryResources(loaders ...ecrOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := g.loadOptional("ECR "+loader.name, loader.load); err != nil {
+		if err := g.loadOptional("ECR "+loader.name, loader.load, loader.types...); err != nil {
 			return err
 		}
 	}
@@ -130,7 +135,10 @@ func (g *EcrGenerator) getAccountSettings(svc *ecrSDKReader) error {
 			continue
 		}
 		if err != nil {
-			return err
+			if err := g.skipOptional(fmt.Sprintf("ECR account setting %q", settingName), err, "aws_ecr_account_setting"); err != nil {
+				return err
+			}
+			continue
 		}
 		value := StringValue(setting.Value)
 		if value == "" {

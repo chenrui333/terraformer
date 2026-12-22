@@ -48,7 +48,7 @@ func (g *MediaLiveGenerator) InitResources() error {
 	}
 
 	// Keep multiplex discovery optional so follow-up coverage does not block existing MediaLive imports.
-	return g.loadOptional("MediaLive multiplexes", func() error { return g.GetMultiplexes(svc) })
+	return g.loadOptional("MediaLive multiplexes", func() error { return g.GetMultiplexes(svc) }, "aws_medialive_multiplex", "aws_medialive_multiplex_program")
 }
 
 func (g *MediaLiveGenerator) GetChannels(svc *medialiveSDKReader) error {
@@ -127,7 +127,7 @@ func (g *MediaLiveGenerator) GetMultiplexes(svc *medialiveSDKReader) error {
 				g.Resources = append(g.Resources, resource)
 				if err := g.loadOptional(fmt.Sprintf("programs of MediaLive multiplex %q", multiplexID), func() error {
 					return g.GetMultiplexPrograms(svc, multiplexID)
-				}); err != nil {
+				}, "aws_medialive_multiplex_program"); err != nil {
 					return err
 				}
 			}

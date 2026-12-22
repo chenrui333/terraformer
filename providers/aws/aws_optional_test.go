@@ -10,59 +10,97 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
 	securityhubtypes "github.com/aws/aws-sdk-go-v2/service/securityhub/types"
 	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const privateDenial = "User: arn:aws:iam::123456789012:user/private is not authorized to perform: example:List"
 
+func awsAnswer(status int, code, message string) error {
+	return &smithy.OperationError{ServiceID: "Example", OperationName: "ListExamples", Err: &smithyhttp.ResponseError{
+		Response: &smithyhttp.Response{Response: &http.Response{StatusCode: status}},
+		Err:      &smithy.GenericAPIError{Code: code, Message: message},
+	}}
+}
+
 func TestAWSSkipOptional(t *testing.T) {
 	var logs bytes.Buffer
 	log.SetOutput(&logs)
 	t.Cleanup(func() { log.SetOutput(io.Discard) })
+	const absent, skipped, fatal = "absent", "skipped", "fatal"
 	for _, tc := range []struct {
 		name string
 		err  error
-		skip bool
+		want string
 	}{
-		{"success", nil, true},
-		{"unsupported in region", &smithy.GenericAPIError{Code: "UnsupportedOperationException", Message: privateDenial}, true},
-		{"not found", &smithy.GenericAPIError{Code: "ResourceNotFoundException"}, true},
-		{"rejected parameter", &smithy.GenericAPIError{Code: "ValidationException", Fault: smithy.FaultClient}, false},
-		{"unknown value", &smithy.GenericAPIError{Code: "ValidationException", Message: "1 validation error detected: Value 'NEW_OS' at 'operatingSystem' failed to satisfy constraint: Member must satisfy enum value set: [WINDOWS]"}, true},
-		{"no subscription", &smithy.GenericAPIError{Code: "SubscriptionRequiredException"}, true},
-		{"deleted pipeline", &smithy.GenericAPIError{Code: "PipelineDeletedException"}, true},
-		{"missing policy", &smithy.GenericAPIError{Code: "NoSuchAccessPointPolicy"}, true},
-		{"unknown code", &smithy.GenericAPIError{Code: "SomethingNewException"}, false},
-		{"operation timeout", &smithy.GenericAPIError{Code: "OperationTimeoutException"}, false},
-		{"request timeout", &smithy.GenericAPIError{Code: "RequestTimeoutException"}, false},
-		{"S3 throttling", &smithy.GenericAPIError{Code: "SlowDown"}, false},
-		{"table throttling", &smithy.GenericAPIError{Code: "ProvisionedThroughputExceededException"}, false},
-		{"expired request", &smithy.GenericAPIError{Code: "RequestExpired"}, false},
-		{"bad signature", &smithy.GenericAPIError{Code: "InvalidSignatureException"}, false},
-		{"KMS denial", &smithy.GenericAPIError{Code: "KMSAccessDeniedException"}, false},
-		{"organization denial elsewhere", &smithy.GenericAPIError{Code: "OrganizationAccessDeniedException"}, false},
-		{"IAM denial", &smithy.GenericAPIError{Code: "AccessDeniedException", Message: privateDenial}, false},
-		{"EC2 denial", &smithy.GenericAPIError{Code: "UnauthorizedOperation"}, false},
-		{"Query API denial", &smithy.GenericAPIError{Code: "AuthorizationError"}, false},
-		{"throttled", &smithy.GenericAPIError{Code: "ThrottlingException"}, false},
-		{"server fault", &smithy.GenericAPIError{Code: "InternalFailure", Fault: smithy.FaultServer}, false},
-		{"connection", errors.New("dial tcp: i/o timeout"), false},
+		{"success", nil, absent},
+		{"not found", awsAnswer(400, "ResourceNotFoundException", ""), absent},
+		{"deleted pipeline", awsAnswer(400, "PipelineDeletedException", ""), absent},
+		{"missing policy", awsAnswer(404, "NoSuchAccessPointPolicy", ""), absent},
+		{"no Access Grants", awsAnswer(404, "AccessGrantsInstanceNotExistsError", ""), absent},
+		{"no Access Grants policy", awsAnswer(404, "AccessGrantsInstanceResourcePolicyNotExists", ""), absent},
+		{"unsupported in region", awsAnswer(400, "UnsupportedOperationException", privateDenial), skipped},
+		{"no subscription", awsAnswer(403, "SubscriptionRequiredException", ""), skipped},
+		{"member account", awsAnswer(400, "OrganizationAccessDeniedException", ""), skipped},
+		{"rejected parameter", awsAnswer(400, "ValidationException", ""), skipped},
+		{"unknown rejection", awsAnswer(400, "SomethingNewException", ""), skipped},
+		{"disabled operation", awsAnswer(400, "AccessDeniedException", "ListExamples operation is currently disabled."), skipped},
+		{"another disabled operation", awsAnswer(400, "AccessDeniedException", "GetOther operation is currently disabled."), fatal},
+		{"IAM denial", awsAnswer(400, "AccessDeniedException", privateDenial), fatal},
+		{"EC2 denial", awsAnswer(403, "UnauthorizedOperation", ""), fatal},
+		{"Query API denial", awsAnswer(403, "AuthorizationError", ""), fatal},
+		{"unnamed denial", awsAnswer(403, "SomethingNewException", ""), fatal},
+		{"KMS denial", awsAnswer(400, "KMSAccessDeniedException", ""), fatal},
+		{"throttled", awsAnswer(400, "ThrottlingException", ""), fatal},
+		{"throttled by status", awsAnswer(429, "SomethingNewException", ""), fatal},
+		{"S3 throttling", awsAnswer(400, "SlowDown", ""), fatal},
+		{"table throttling", awsAnswer(400, "ProvisionedThroughputExceededException", ""), fatal},
+		{"operation timeout", awsAnswer(400, "OperationTimeoutException", ""), fatal},
+		{"request timeout", awsAnswer(400, "RequestTimeout", ""), fatal},
+		{"expired request", awsAnswer(400, "RequestExpired", ""), fatal},
+		{"expired token", awsAnswer(400, "ExpiredTokenException", ""), fatal},
+		{"bad signature", awsAnswer(400, "InvalidSignatureException", ""), fatal},
+		{"unknown client", awsAnswer(400, "UnrecognizedClientException", ""), fatal},
+		{"clock", awsAnswer(400, "RequestTimeTooSkewed", ""), fatal},
+		{"server fault", awsAnswer(500, "SomethingNewException", ""), fatal},
+		{"no response", &smithy.GenericAPIError{Code: "SomethingNewException"}, fatal},
+		{"canceled", context.Canceled, fatal},
+		{"connection", errors.New("dial tcp: i/o timeout"), fatal},
 	} {
-		if err := awsSkipOptional("test resources", tc.err); (err == nil) != tc.skip || (err != nil && !errors.Is(err, tc.err)) {
-			t.Errorf("%s: error = %v, want skip %t", tc.name, err, tc.skip)
+		logs.Reset()
+		err := (&AWSService{}).skipOptional("test resources", tc.err, "aws_example")
+		got := absent
+		if err != nil {
+			got = fatal
+		} else if logs.Len() != 0 {
+			got = skipped
+		}
+		if got != tc.want || err != nil && !errors.Is(err, tc.err) {
+			t.Errorf("%s: %s, %v; want %s", tc.name, got, err, tc.want)
+		}
+		if strings.Contains(logs.String(), "private") ||
+			got == skipped && !strings.Contains(logs.String(), "Skipping test resources: AWS rejected ListExamples with ") {
+			t.Errorf("%s: log = %q", tc.name, logs.String())
+		}
+		// Selecting the type makes every answer except absence an error.
+		selected := &AWSService{}
+		selected.Filter = []terraformutils.ResourceFilter{{ServiceName: "example", FieldPath: "id", AcceptableValues: []string{"x"}}}
+		if err := selected.skipOptional("test resources", tc.err, "aws_example"); (err == nil) != (tc.want == absent) {
+			t.Errorf("%s: selected type returned %v", tc.name, err)
+		}
+		if err := selected.skipOptional("test resources", tc.err, "aws_other"); (err == nil) != (tc.want != fatal) {
+			t.Errorf("%s: another selected type returned %v", tc.name, err)
 		}
 	}
-	if strings.Contains(logs.String(), privateDenial) || !strings.Contains(logs.String(), "UnsupportedOperationException") {
-		t.Errorf("skip log leaked the response or lost its code: %q", logs.String())
-	}
-	err := importreport.ProviderFailure("resource discovery", awsSkipOptional("test resources",
-		&smithy.GenericAPIError{Code: "AccessDeniedException", Message: privateDenial}))
+	err := importreport.ProviderFailure("resource discovery",
+		(&AWSService{}).skipOptional("test resources", awsAnswer(400, "AccessDeniedException", privateDenial)))
 	if strings.Contains(err.Error(), "private") || !strings.Contains(err.Error(), "AWS denied access to test resources") {
 		t.Errorf("reported denial = %q", err)
 	}
@@ -76,19 +114,19 @@ func TestOptionalLoadersStopOnDenial(t *testing.T) {
 		"app_runner": func(s AWSService) (*AWSService, func(func() error) error) {
 			g := &AppRunnerGenerator{AWSService: s}
 			return &g.AWSService, func(f func() error) error {
-				return g.getOptionalAppRunnerResources(appRunnerOptionalResourceLoader{"x", f})
+				return g.getOptionalAppRunnerResources(appRunnerOptionalResourceLoader{name: "x", load: f})
 			}
 		},
 		"appsync": func(s AWSService) (*AWSService, func(func() error) error) {
 			g := &AppSyncGenerator{AWSService: s}
 			return &g.AWSService, func(f func() error) error {
-				return g.loadOptionalResources([]appSyncOptionalResourceLoader{{"x", f}})
+				return g.loadOptionalResources([]appSyncOptionalResourceLoader{{name: "x", load: f}})
 			}
 		},
 		"athena": func(s AWSService) (*AWSService, func(func() error) error) {
 			g := &AthenaGenerator{AWSService: s}
 			return &g.AWSService, func(f func() error) error {
-				return g.loadOptionalResources([]athenaOptionalResourceLoader{{"x", f}})
+				return g.loadOptionalResources([]athenaOptionalResourceLoader{{name: "x", load: f}})
 			}
 		},
 		"backup": func(s AWSService) (*AWSService, func(func() error) error) {
@@ -100,7 +138,7 @@ func TestOptionalLoadersStopOnDenial(t *testing.T) {
 		"chime": func(s AWSService) (*AWSService, func(func() error) error) {
 			g := &ChimeGenerator{AWSService: s}
 			return &g.AWSService, func(f func() error) error {
-				return g.getOptionalChimeResources(chimeOptionalResourceLoader{"x", f})
+				return g.getOptionalChimeResources(chimeOptionalResourceLoader{name: "x", load: f})
 			}
 		},
 		"cognito": func(s AWSService) (*AWSService, func(func() error) error) {
@@ -112,61 +150,61 @@ func TestOptionalLoadersStopOnDenial(t *testing.T) {
 		"config": func(s AWSService) (*AWSService, func(func() error) error) {
 			g := &ConfigGenerator{AWSService: s}
 			return &g.AWSService, func(f func() error) error {
-				return g.loadOptionalResources([]configOptionalResourceLoader{{"x", f}})
+				return g.loadOptionalResources([]configOptionalResourceLoader{{name: "x", load: f}})
 			}
 		},
 		"connect": func(s AWSService) (*AWSService, func(func() error) error) {
 			g := &ConnectGenerator{AWSService: s}
 			return &g.AWSService, func(f func() error) error {
-				return g.getOptionalConnectResources(connectOptionalResourceLoader{"x", f})
+				return g.getOptionalConnectResources(connectOptionalResourceLoader{name: "x", load: f})
 			}
 		},
 		"docdb": func(s AWSService) (*AWSService, func(func() error) error) {
 			g := &DocDBGenerator{AWSService: s}
 			return &g.AWSService, func(f func() error) error {
-				return g.loadOptionalResources([]docDBOptionalResourceLoader{{"x", f}})
+				return g.loadOptionalResources([]docDBOptionalResourceLoader{{name: "x", load: f}})
 			}
 		},
 		"ecr": func(s AWSService) (*AWSService, func(func() error) error) {
 			g := &EcrGenerator{AWSService: s}
 			return &g.AWSService, func(f func() error) error {
-				return g.getOptionalRegistryResources(ecrOptionalResourceLoader{"x", f})
+				return g.getOptionalRegistryResources(ecrOptionalResourceLoader{name: "x", load: f})
 			}
 		},
 		"globalaccelerator": func(s AWSService) (*AWSService, func(func() error) error) {
 			g := &GlobalAcceleratorGenerator{AWSService: s}
 			return &g.AWSService, func(f func() error) error {
-				return g.loadOptionalResources([]globalAcceleratorOptionalResourceLoader{{"x", f}})
+				return g.loadOptionalResources([]globalAcceleratorOptionalResourceLoader{{name: "x", load: f}})
 			}
 		},
 		"glue": func(s AWSService) (*AWSService, func(func() error) error) {
 			g := &GlueGenerator{AWSService: s}
 			return &g.AWSService, func(f func() error) error {
-				return g.loadOptionalResources([]glueOptionalResourceLoader{{"x", f}})
+				return g.loadOptionalResources([]glueOptionalResourceLoader{{name: "x", load: f}})
 			}
 		},
 		"kinesis": func(s AWSService) (*AWSService, func(func() error) error) {
 			g := &KinesisGenerator{AWSService: s}
 			return &g.AWSService, func(f func() error) error {
-				return g.loadOptionalResources([]kinesisOptionalResourceLoader{{"x", f}})
+				return g.loadOptionalResources([]kinesisOptionalResourceLoader{{name: "x", load: f}})
 			}
 		},
 		"lakeformation": func(s AWSService) (*AWSService, func(func() error) error) {
 			g := &LakeFormationGenerator{AWSService: s}
 			return &g.AWSService, func(f func() error) error {
-				return g.loadOptionalResources([]lakeFormationOptionalResourceLoader{{"x", f}})
+				return g.loadOptionalResources([]lakeFormationOptionalResourceLoader{{name: "x", load: f}})
 			}
 		},
 		"notifications": func(s AWSService) (*AWSService, func(func() error) error) {
 			g := &NotificationsGenerator{AWSService: s}
 			return &g.AWSService, func(f func() error) error {
-				return g.getOptionalNotificationsResources(notificationsOptionalResourceLoader{"x", f})
+				return g.getOptionalNotificationsResources(notificationsOptionalResourceLoader{name: "x", load: f})
 			}
 		},
 		"ssm": func(s AWSService) (*AWSService, func(func() error) error) {
 			g := &SsmGenerator{AWSService: s}
 			return &g.AWSService, func(f func() error) error {
-				return g.loadOptionalResources([]ssmOptionalResourceLoader{{"x", f}})
+				return g.loadOptionalResources([]ssmOptionalResourceLoader{{name: "x", load: f}})
 			}
 		},
 	} {
@@ -252,31 +290,6 @@ func TestSecurityHubOrganizationDenial(t *testing.T) {
 
 const discoveryIdentity = `<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123456789012</Account></GetCallerIdentityResult></GetCallerIdentityResponse>`
 
-func TestAWSUnavailableCodesBelongToOneAPI(t *testing.T) {
-	for name, codes := range awsUnavailableCodes {
-		for _, code := range codes {
-			err := &smithy.GenericAPIError{Code: code}
-			if awsSkipOptional(name, err) != nil || awsSkipOptional("another API", err) == nil {
-				t.Errorf("%s must be unavailable for %s only", code, name)
-			}
-		}
-	}
-	// The names must be the ones the services pass.
-	unavailable := func(code string) func() error {
-		return func() error { return &smithy.GenericAPIError{Code: code} }
-	}
-	if err := (&ConfigGenerator{}).loadOptionalResources([]configOptionalResourceLoader{
-		{"organization config rules", unavailable("OrganizationAccessDeniedException")},
-	}); err != nil {
-		t.Error(err)
-	}
-	if err := (&BackupGenerator{}).loadOptionalResources([]backupOptionalResourceLoader{
-		{name: "global settings", load: unavailable("InvalidRequestException")},
-	}); err != nil {
-		t.Error(err)
-	}
-}
-
 func TestAWSNoRegionalEndpoint(t *testing.T) {
 	lookup := awsLookupHost
 	t.Cleanup(func() { awsLookupHost = lookup })
@@ -303,7 +316,7 @@ func TestAWSNoRegionalEndpoint(t *testing.T) {
 			}
 			return []string{"192.0.2.1"}, nil
 		}
-		if err := awsSkipOptional("test resources", tc.err); (err == nil) != tc.skip {
+		if err := (&AWSService{}).skipOptional("test resources", tc.err); (err == nil) != tc.skip {
 			t.Errorf("%s: error = %v, want skip %t", tc.name, err, tc.skip)
 		}
 	}
@@ -416,11 +429,9 @@ func TestOptionalScansStopAfterFirstPage(t *testing.T) {
 			})
 			service.Args = args
 			err := tc.build(service).InitResources()
-			// The instance is read before its grants, so even their first page
-			// comes after a success.
-			if tc.scan == "/v20180820/accessgrantsinstance/grants" {
-				if !awsUnsupported(err) || pages == 0 {
-					t.Errorf("%s: failed page returned %v after %d requests", tc.scan, err, pages)
+			if tc.scan == "ListUploads" && failFirst {
+				if err == nil {
+					t.Error("uploads are read only when selected, so a rejection must fail")
 				}
 				continue
 			}
@@ -514,6 +525,194 @@ func TestKinesisReadsSelectedStreamsOnly(t *testing.T) {
 		g.Filter = []terraformutils.ResourceFilter{{ServiceName: tc.filter, FieldPath: "id", AcceptableValues: []string{tc.id}}}
 		if err := g.InitResources(); err != nil || strings.Join(reads, ", ") != tc.reads {
 			t.Errorf("%s=%s read %q, %v; want %q", tc.filter, tc.id, reads, err, tc.reads)
+		}
+	}
+}
+
+// discoveryAnswers serves one service. The operation is the last part of
+// X-Amz-Target, or the path for REST services. An empty answer is an empty list.
+func discoveryAnswers(answer func(operation, request string) (int, string)) AWSService {
+	service := discoveryService(func(r *http.Request) (*http.Response, error) {
+		if strings.HasPrefix(r.URL.Host, "sts.") {
+			return discoveryXML(200, discoveryIdentity)
+		}
+		var body []byte
+		if r.Body != nil {
+			body, _ = io.ReadAll(r.Body)
+		}
+		operation := arnLastSegment(r.Header.Get("X-Amz-Target"), ".")
+		if operation == "" {
+			operation = r.URL.Path
+		}
+		status, text := answer(operation, r.URL.RawQuery+string(body))
+		xml := strings.HasPrefix(r.URL.Path, "/v20180820/")
+		if text == "" {
+			text = "{}"
+			if xml {
+				text = "<Result/>"
+			}
+		}
+		resp, err := discoveryXML(status, text)
+		if !xml {
+			resp.Header.Set("Content-Type", "application/x-amz-json-1.1")
+		}
+		return resp, err
+	})
+	service.Args = map[string]interface{}{"region": "us-east-1"}
+	return service
+}
+
+// Error bodies are from recordings in aws/aws-emulator-evaluation-suite.
+func TestS3ControlWithoutAccessGrants(t *testing.T) {
+	const noInstance = `<ErrorResponse><Error><Code>AccessGrantsInstanceNotExistsError</Code><Message>Access Grants Instance does not exist</Message></Error></ErrorResponse>`
+	const noPolicy = `<ErrorResponse><Error><Code>AccessGrantsInstanceResourcePolicyNotExists</Code></Error></ErrorResponse>`
+	const instance = `<ListAccessGrantsInstancesResult><AccessGrantsInstancesList><AccessGrantsInstance><AccessGrantsInstanceId>default</AccessGrantsInstanceId>` +
+		`<AccessGrantsInstanceArn>arn:aws:s3:us-east-1:123456789012:access-grants/default</AccessGrantsInstanceArn></AccessGrantsInstance></AccessGrantsInstancesList></ListAccessGrantsInstancesResult>`
+	for _, exists := range []bool{false, true} {
+		g := &S3ControlGenerator{AWSService: discoveryAnswers(func(operation, _ string) (int, string) {
+			switch {
+			case strings.HasSuffix(operation, "/accessgrantsinstances") && exists:
+				return 200, instance
+			case strings.HasSuffix(operation, "/accessgrantsinstance/resourcepolicy") && exists:
+				return 404, noPolicy
+			case strings.Contains(operation, "/accessgrantsinstance/") && !exists:
+				return 404, noInstance
+			}
+			return 200, ""
+		})}
+		want := 1 // the public access block
+		if exists {
+			want = 2
+		}
+		if err := g.InitResources(); err != nil || len(g.Resources) != want {
+			t.Errorf("instance %t: resources = %d, error = %v", exists, len(g.Resources), err)
+		}
+	}
+}
+
+func TestGlueOptionalAnswers(t *testing.T) {
+	const denied = `{"__type":"AccessDeniedException","Message":"User: arn:aws:iam::123456789012:user/private is not authorized to perform: glue:GetDevEndpoints"}`
+	const unsupportedTable = `{"__type":"InvalidInputException","Message":"Request Validation Failed: Unsupported Table type (Service: glue; Status Code: 400; Error Code: InvalidInputException; Request ID: 000068f5-23c7-5f62-c9c4-b6e97f44317f; Proxy: null)"}`
+	for _, tc := range []struct {
+		name, operation, answer, filter string
+		fails                           bool
+	}{
+		{"plain table", "GetTableOptimizer", unsupportedTable, "", false},
+		{"plain table, optimizers selected", "GetTableOptimizer", unsupportedTable, "glue_catalog_table_optimizer", false},
+		{"dev endpoints disabled", "GetDevEndpoints", `{"__type":"AccessDeniedException","Message":"GetDevEndpoints operation is currently disabled."}`, "", false},
+		{"dev endpoints disabled, selected", "GetDevEndpoints", `{"__type":"AccessDeniedException","Message":"GetDevEndpoints operation is currently disabled."}`, "glue_dev_endpoint", true},
+		{"dev endpoints denied", "GetDevEndpoints", denied, "", true},
+		{"resource link", "GetPartitionIndexes", `{"__type":"InvalidInputException","Message":"private"}`, "", false},
+		{"resource link, indexes selected", "GetPartitionIndexes", `{"__type":"InvalidInputException","Message":"private"}`, "glue_partition_index", true},
+	} {
+		g := &GlueGenerator{AWSService: discoveryAnswers(func(operation, _ string) (int, string) {
+			switch operation {
+			case tc.operation:
+				return 400, tc.answer
+			case "GetDatabases":
+				return 200, `{"DatabaseList":[{"Name":"db"}]}`
+			case "GetTables":
+				return 200, `{"TableList":[{"Name":"one"},{"Name":"two"}]}`
+			}
+			return 200, ""
+		})}
+		if tc.filter != "" {
+			g.Filter = []terraformutils.ResourceFilter{{ServiceName: tc.filter, FieldPath: "id", AcceptableValues: []string{"x"}}}
+		}
+		err := g.InitResources()
+		tables := 0
+		for _, resource := range g.Resources {
+			if resource.InstanceInfo.Type == "aws_glue_catalog_table" {
+				tables++
+			}
+		}
+		if (err != nil) != tc.fails || !tc.fails && tables != 2 {
+			t.Errorf("%s: %d tables, error = %v, want failure %t", tc.name, tables, err, tc.fails)
+		}
+	}
+}
+
+// One rejected object or type must not stop or hide the others.
+func TestRejectedObjectsDoNotHideOthers(t *testing.T) {
+	const rejected = `{"__type":"InvalidRequestException","message":"private"}`
+	for _, tc := range []struct {
+		name  string
+		build func(AWSService) terraformutils.ServiceGenerator
+		// answer returns ok false to reject the request.
+		answer func(operation, request string) (string, bool)
+		want   []string
+	}{
+		{"Connect storage type", func(s AWSService) terraformutils.ServiceGenerator { return &ConnectGenerator{AWSService: s} },
+			func(operation, request string) (string, bool) {
+				switch {
+				case operation == "/instance":
+					return `{"InstanceSummaryList":[{"Id":"one","InstanceAlias":"one","InstanceStatus":"ACTIVE"}]}`, true
+				case strings.HasSuffix(operation, "/storage-configs"):
+					return `{"StorageConfigs":[{"AssociationId":"a","StorageType":"S3","S3Config":{"BucketName":"b","BucketPrefix":"p"}}]}`, strings.Contains(request, "CALL_RECORDINGS")
+				}
+				return "", true
+			}, []string{"aws_connect_instance_storage_config"}},
+		{"Connect traffic distribution group", func(s AWSService) terraformutils.ServiceGenerator { return &ConnectGenerator{AWSService: s} },
+			func(operation, request string) (string, bool) {
+				switch operation {
+				case "/instance":
+					return `{"InstanceSummaryList":[{"Id":"one","InstanceAlias":"one","InstanceStatus":"ACTIVE"}]}`, true
+				case "/traffic-distribution-groups":
+					return `{"TrafficDistributionGroupSummaryList":[{"Id":"g","Arn":"arn:aws:connect:us-east-1:123456789012:traffic-distribution-group/g","Status":"ACTIVE"}]}`, true
+				case "/phone-number/list":
+					return "", !strings.Contains(request, "traffic-distribution-group/g")
+				}
+				return "", true
+			}, nil},
+		{"Athena Spark workgroup and capacity", func(s AWSService) terraformutils.ServiceGenerator { return &AthenaGenerator{AWSService: s} },
+			func(operation, _ string) (string, bool) {
+				switch operation {
+				case "/workgroups":
+					return `{"WorkGroups":[{"Name":"spark","State":"ENABLED"},{"Name":"sql","State":"ENABLED"}]}`, true
+				case "/workgroups/sql/prepared-statements":
+					return `{"PreparedStatements":[{"StatementName":"s"}]}`, true
+				case "/workgroups/spark/prepared-statements", "/capacity-reservations":
+					return "", false
+				}
+				return "", true
+			}, []string{"aws_athena_prepared_statement", "aws_athena_workgroup", "aws_athena_workgroup"}},
+		{"SSM operating system", func(s AWSService) terraformutils.ServiceGenerator { return &SsmGenerator{AWSService: s} },
+			func(operation, request string) (string, bool) {
+				if operation == "GetDefaultPatchBaseline" {
+					return `{"BaselineId":"pb-1","OperatingSystem":"UBUNTU"}`, strings.Contains(request, "UBUNTU")
+				}
+				return "", true
+			}, []string{"aws_ssm_default_patch_baseline"}},
+		{"ECR repository policy", func(s AWSService) terraformutils.ServiceGenerator { return &EcrGenerator{AWSService: s} },
+			func(operation, request string) (string, bool) {
+				switch operation {
+				case "DescribeRepositories":
+					return `{"repositories":[{"repositoryName":"one","registryId":"1"},{"repositoryName":"two","registryId":"1"}]}`, true
+				case "GetRepositoryPolicy":
+					return `{"policyText":"{}"}`, strings.Contains(request, "two")
+				}
+				return "", true
+			}, []string{"aws_ecr_repository", "aws_ecr_repository", "aws_ecr_repository_policy"}},
+	} {
+		rejections := 0
+		g := tc.build(discoveryAnswers(func(operation, request string) (int, string) {
+			answer, ok := tc.answer(operation, request)
+			if !ok {
+				rejections++
+				return 400, rejected
+			}
+			return 200, answer
+		}))
+		err := g.InitResources()
+		var got []string
+		for _, resource := range g.GetResources() {
+			if tc.want != nil && resource.InstanceInfo.Type != "aws_connect_instance" {
+				got = append(got, resource.InstanceInfo.Type)
+			}
+		}
+		slices.Sort(got)
+		if err != nil || rejections == 0 || !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %v after %d rejections, error = %v; want %v", tc.name, got, rejections, err, tc.want)
 		}
 	}
 }

@@ -661,7 +661,7 @@ func (g *BackupGenerator) loadOptionalResources(loaders []backupOptionalResource
 			}
 			continue
 		}
-		if err := g.loadOptional("Backup "+loader.name, loader.load); err != nil {
+		if err := g.loadOptional("Backup "+loader.name, loader.load, loader.serviceNames...); err != nil {
 			return err
 		}
 	}
@@ -679,7 +679,7 @@ func (g *BackupGenerator) handleOptionalResourceError(serviceName, name string, 
 	if g.hasTypedFilterFor(serviceName) {
 		return fmt.Errorf("loading Backup %s: %w", name, err)
 	}
-	return awsSkipOptional("Backup "+name, err)
+	return g.skipOptional("Backup "+name, err, serviceName)
 }
 
 func (g *BackupGenerator) shouldLoadBackupVaultChildResource(serviceName, vaultName string) bool {

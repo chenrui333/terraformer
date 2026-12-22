@@ -96,7 +96,7 @@ func (g *S3TablesGenerator) loadTableBuckets(svc *s3tablesSDKReader) error {
 }
 
 func (g *S3TablesGenerator) addTableBucketPolicy(svc *s3tablesSDKReader, tableBucketARN string) error {
-	policy, ok, err := getS3TablesTableBucketPolicy(svc, tableBucketARN)
+	policy, ok, err := g.getTableBucketPolicy(svc, tableBucketARN)
 	if err != nil || !ok {
 		return err
 	}
@@ -313,7 +313,7 @@ func newS3TablesTablePolicyResource(tableBucketARN, namespace, name, policy stri
 }
 
 func (g *S3TablesGenerator) addTablePolicy(svc *s3tablesSDKReader, tableBucketARN, namespace, name string) error {
-	policy, ok, err := getS3TablesTablePolicy(svc, tableBucketARN, namespace, name)
+	policy, ok, err := g.getTablePolicy(svc, tableBucketARN, namespace, name)
 	if err != nil || !ok {
 		return err
 	}
@@ -323,7 +323,7 @@ func (g *S3TablesGenerator) addTablePolicy(svc *s3tablesSDKReader, tableBucketAR
 	return nil
 }
 
-func getS3TablesTableBucketPolicy(svc *s3tablesSDKReader, tableBucketARN string) (string, bool, error) {
+func (g *S3TablesGenerator) getTableBucketPolicy(svc *s3tablesSDKReader, tableBucketARN string) (string, bool, error) {
 	if tableBucketARN == "" {
 		return "", false, nil
 	}
@@ -334,7 +334,7 @@ func getS3TablesTableBucketPolicy(svc *s3tablesSDKReader, tableBucketARN string)
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, awsSkipOptional(fmt.Sprintf("S3 Tables table bucket policy for %q", tableBucketARN), err)
+		return "", false, g.skipOptional(fmt.Sprintf("S3 Tables table bucket policy for %q", tableBucketARN), err, "aws_s3tables_table_bucket_policy")
 	}
 	if policyOutput == nil {
 		return "", false, nil
@@ -346,7 +346,7 @@ func getS3TablesTableBucketPolicy(svc *s3tablesSDKReader, tableBucketARN string)
 	return policy, true, nil
 }
 
-func getS3TablesTablePolicy(svc *s3tablesSDKReader, tableBucketARN, namespace, name string) (string, bool, error) {
+func (g *S3TablesGenerator) getTablePolicy(svc *s3tablesSDKReader, tableBucketARN, namespace, name string) (string, bool, error) {
 	if tableBucketARN == "" || namespace == "" || name == "" {
 		return "", false, nil
 	}
@@ -359,7 +359,7 @@ func getS3TablesTablePolicy(svc *s3tablesSDKReader, tableBucketARN, namespace, n
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, awsSkipOptional(fmt.Sprintf("S3 Tables table policy for %q", s3TablesTableImportID(tableBucketARN, namespace, name)), err)
+		return "", false, g.skipOptional(fmt.Sprintf("S3 Tables table policy for %q", s3TablesTableImportID(tableBucketARN, namespace, name)), err, "aws_s3tables_table_policy")
 	}
 	if policyOutput == nil {
 		return "", false, nil

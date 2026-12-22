@@ -4,7 +4,6 @@ package aws
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -33,8 +32,9 @@ type notificationsConfigurationReference struct {
 }
 
 type notificationsOptionalResourceLoader struct {
-	name string
-	load func() error
+	name  string
+	load  func() error
+	types []string
 }
 
 func (g *NotificationsGenerator) InitResources() error {
@@ -53,10 +53,10 @@ func (g *NotificationsGenerator) InitResources() error {
 	}
 	for _, configuration := range configurations {
 		if err := g.getOptionalNotificationsResources(
-			notificationsOptionalResourceLoader{name: "event rules", load: func() error {
+			notificationsOptionalResourceLoader{name: "event rules", types: []string{"aws_notifications_event_rule"}, load: func() error {
 				return g.loadEventRules(svc, configuration)
 			}},
-			notificationsOptionalResourceLoader{name: "channel associations", load: func() error {
+			notificationsOptionalResourceLoader{name: "channel associations", types: []string{"aws_notifications_channel_association"}, load: func() error {
 				return g.loadChannelAssociations(svc, configuration)
 			}},
 		); err != nil {
@@ -99,9 +99,6 @@ func (g *NotificationsGenerator) loadEventRules(svc *notifications.Client, confi
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			if notificationsNotFound(err) {
-				return nil
-			}
 			return err
 		}
 		for _, eventRule := range page.EventRules {
@@ -123,9 +120,6 @@ func (g *NotificationsGenerator) loadChannelAssociations(svc *notifications.Clie
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			if notificationsNotFound(err) {
-				return nil
-			}
 			return err
 		}
 		for _, channelARN := range page.Channels {
@@ -155,7 +149,7 @@ func (g *NotificationsGenerator) loadNotificationHubs(svc *notifications.Client)
 
 func (g *NotificationsGenerator) getOptionalNotificationsResources(loaders ...notificationsOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := g.loadOptional("User Notifications "+loader.name, loader.load); err != nil {
+		if err := g.loadOptional("User Notifications "+loader.name, loader.load, loader.types...); err != nil {
 			return err
 		}
 	}
@@ -288,11 +282,6 @@ func notificationsNotificationHubImportID(region string) string {
 
 func notificationsResourceName(parts ...string) string {
 	return resourceNameWithLengthPrefixes(parts...)
-}
-
-func notificationsNotFound(err error) bool {
-	var notFound *notificationstypes.ResourceNotFoundException
-	return errors.As(err, &notFound)
 }
 
 func (g *NotificationsGenerator) PostConvertHook() error {

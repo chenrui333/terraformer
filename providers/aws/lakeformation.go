@@ -34,8 +34,9 @@ type LakeFormationGenerator struct {
 }
 
 type lakeFormationOptionalResourceLoader struct {
-	name string
-	load func() error
+	name  string
+	load  func() error
+	types []string
 }
 
 func (g *LakeFormationGenerator) InitResources() error {
@@ -52,11 +53,11 @@ func (g *LakeFormationGenerator) InitResources() error {
 	catalogID := StringValue(account)
 
 	return g.loadOptionalResources([]lakeFormationOptionalResourceLoader{
-		{name: "data lake settings", load: func() error { return g.loadDataLakeSettings(svc, catalogID) }},
-		{name: "LF tags", load: func() error { return g.loadLFTags(svc, catalogID) }},
-		{name: "LF tag expressions", load: func() error { return g.loadLFTagExpressions(svc, catalogID) }},
-		{name: "data cells filters", load: func() error { return g.loadDataCellsFilters(svc) }},
-		{name: "Identity Center configuration", load: func() error { return g.loadIdentityCenterConfiguration(svc, catalogID) }},
+		{name: "data lake settings", types: []string{"aws_lakeformation_data_lake_settings"}, load: func() error { return g.loadDataLakeSettings(svc, catalogID) }},
+		{name: "LF tags", types: []string{"aws_lakeformation_lf_tag"}, load: func() error { return g.loadLFTags(svc, catalogID) }},
+		{name: "LF tag expressions", types: []string{"aws_lakeformation_lf_tag_expression"}, load: func() error { return g.loadLFTagExpressions(svc, catalogID) }},
+		{name: "data cells filters", types: []string{"aws_lakeformation_data_cells_filter"}, load: func() error { return g.loadDataCellsFilters(svc) }},
+		{name: "Identity Center configuration", types: []string{"aws_lakeformation_identity_center_configuration"}, load: func() error { return g.loadIdentityCenterConfiguration(svc, catalogID) }},
 	})
 }
 
@@ -72,7 +73,7 @@ func (g *LakeFormationGenerator) PostConvertHook() error {
 
 func (g *LakeFormationGenerator) loadOptionalResources(loaders []lakeFormationOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := g.loadOptional("Lake Formation "+loader.name, loader.load); err != nil {
+		if err := g.loadOptional("Lake Formation "+loader.name, loader.load, loader.types...); err != nil {
 			return err
 		}
 	}

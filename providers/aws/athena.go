@@ -38,8 +38,9 @@ type AthenaGenerator struct {
 }
 
 type athenaOptionalResourceLoader struct {
-	name string
-	load func() error
+	name  string
+	load  func() error
+	types []string
 }
 
 func (g *AthenaGenerator) InitResources() error {
@@ -51,14 +52,14 @@ func (g *AthenaGenerator) InitResources() error {
 	svc := (*athenaSDKReader)(athena.NewFromConfig(config))
 	var workGroupNames []string
 	return g.loadOptionalResources([]athenaOptionalResourceLoader{
-		{name: "workgroups", load: func() error {
+		{name: "workgroups", types: []string{"aws_athena_workgroup"}, load: func() error {
 			var err error
 			workGroupNames, err = g.loadWorkGroups(svc)
 			return err
 		}},
-		{name: "data catalogs", load: func() error { return g.loadDataCatalogs(svc) }},
-		{name: "named queries", load: func() error { return g.loadNamedQueries(svc, workGroupNames) }},
-		{name: "capacity reservations", load: func() error { return g.loadCapacityReservations(svc) }},
+		{name: "data catalogs", types: []string{"aws_athena_data_catalog"}, load: func() error { return g.loadDataCatalogs(svc) }},
+		{name: "named queries", types: []string{"aws_athena_named_query"}, load: func() error { return g.loadNamedQueries(svc, workGroupNames) }},
+		{name: "capacity reservations", types: []string{"aws_athena_capacity_reservation"}, load: func() error { return g.loadCapacityReservations(svc) }},
 	})
 }
 
@@ -79,7 +80,7 @@ func (g *AthenaGenerator) PostConvertHook() error {
 
 func (g *AthenaGenerator) loadOptionalResources(loaders []athenaOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := g.loadOptional("Athena "+loader.name, loader.load); err != nil {
+		if err := g.loadOptional("Athena "+loader.name, loader.load, loader.types...); err != nil {
 			return err
 		}
 	}
@@ -107,7 +108,7 @@ func (g *AthenaGenerator) loadWorkGroups(svc *athenaSDKReader) ([]string, error)
 				"aws",
 				athenaAllowEmptyValues,
 			))
-			if err := g.loadOptional(fmt.Sprintf("Athena prepared statements for workgroup %q", workGroupName), func() error { return g.loadPreparedStatements(svc, workGroupName) }); err != nil {
+			if err := g.loadOptional(fmt.Sprintf("Athena prepared statements for workgroup %q", workGroupName), func() error { return g.loadPreparedStatements(svc, workGroupName) }, "aws_athena_prepared_statement"); err != nil {
 				return workGroupNames, err
 			}
 		}
@@ -134,7 +135,10 @@ func (g *AthenaGenerator) loadDataCatalogs(svc *athenaSDKReader) error {
 				continue
 			}
 			if err != nil {
-				return err
+				if err := g.skipOptional(fmt.Sprintf("Athena data catalog %q", catalogName), err, "aws_athena_data_catalog"); err != nil {
+					return err
+				}
+				continue
 			}
 			if resource, ok := newAthenaDataCatalogResource(output.DataCatalog); ok {
 				g.Resources = append(g.Resources, resource)
@@ -149,7 +153,7 @@ func (g *AthenaGenerator) loadNamedQueries(svc *athenaSDKReader, workGroupNames 
 		workGroupNames = []string{athenaDefaultWorkGroupName}
 	}
 	for _, workGroupName := range workGroupNames {
-		if err := g.loadOptional(fmt.Sprintf("Athena named queries for workgroup %q", workGroupName), func() error { return g.loadNamedQueriesForWorkGroup(svc, workGroupName) }); err != nil {
+		if err := g.loadOptional(fmt.Sprintf("Athena named queries for workgroup %q", workGroupName), func() error { return g.loadNamedQueriesForWorkGroup(svc, workGroupName) }, "aws_athena_named_query"); err != nil {
 			return err
 		}
 	}

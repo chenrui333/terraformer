@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -31,8 +32,9 @@ const (
 var globalAcceleratorAllowEmptyValues = []string{"tags."}
 
 type globalAcceleratorOptionalResourceLoader struct {
-	name string
-	load func() error
+	name  string
+	load  func() error
+	types []string
 }
 
 type GlobalAcceleratorGenerator struct {
@@ -51,14 +53,14 @@ func (g *GlobalAcceleratorGenerator) InitResources() error {
 	}
 
 	return g.loadOptionalResources([]globalAcceleratorOptionalResourceLoader{
-		{name: "custom routing accelerators", load: func() error { return g.loadCustomRoutingAccelerators(svc) }},
-		{name: "cross-account attachments", load: func() error { return g.loadCrossAccountAttachments(svc) }},
+		{name: "custom routing accelerators", types: []string{"aws_globalaccelerator_custom_routing_accelerator", "aws_globalaccelerator_custom_routing_listener", "aws_globalaccelerator_custom_routing_endpoint_group"}, load: func() error { return g.loadCustomRoutingAccelerators(svc) }},
+		{name: "cross-account attachments", types: []string{"aws_globalaccelerator_cross_account_attachment"}, load: func() error { return g.loadCrossAccountAttachments(svc) }},
 	})
 }
 
 func (g *GlobalAcceleratorGenerator) loadOptionalResources(loaders []globalAcceleratorOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := g.loadOptional("Global Accelerator "+loader.name, loader.load); err != nil {
+		if err := g.loadOptional("Global Accelerator "+loader.name, loader.load, loader.types...); err != nil {
 			return err
 		}
 	}
@@ -191,17 +193,17 @@ func (g *GlobalAcceleratorGenerator) loadCustomRoutingAccelerators(svc *globalac
 				continue
 			}
 			accelerator, err := getGlobalAcceleratorCustomRoutingAccelerator(svc, acceleratorARN)
-			if globalAcceleratorResourceNotFound(err) {
-				continue
-			}
 			if err != nil {
-				return err
+				if err := g.skipOptional(fmt.Sprintf("Global Accelerator object %q", acceleratorARN), err, "aws_globalaccelerator_custom_routing_accelerator"); err != nil {
+					return err
+				}
+				continue
 			}
 			if resource, ok := newGlobalAcceleratorCustomRoutingAcceleratorResource(accelerator); ok {
 				g.Resources = append(g.Resources, resource)
 			}
 			if globalAcceleratorCustomRoutingAcceleratorImportable(accelerator) {
-				if err := g.loadCustomRoutingListeners(svc, acceleratorARN); err != nil {
+				if err := g.loadOptional(fmt.Sprintf("Global Accelerator children of %q", acceleratorARN), func() error { return g.loadCustomRoutingListeners(svc, acceleratorARN) }, "aws_globalaccelerator_custom_routing_listener", "aws_globalaccelerator_custom_routing_endpoint_group"); err != nil {
 					return err
 				}
 			}
@@ -219,9 +221,6 @@ func (g *GlobalAcceleratorGenerator) loadCustomRoutingListeners(svc *globalaccel
 	})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
-		if globalAcceleratorResourceNotFound(err) {
-			return nil
-		}
 		if err != nil {
 			return err
 		}
@@ -231,17 +230,17 @@ func (g *GlobalAcceleratorGenerator) loadCustomRoutingListeners(svc *globalaccel
 				continue
 			}
 			listener, err := getGlobalAcceleratorCustomRoutingListener(svc, listenerARN)
-			if globalAcceleratorResourceNotFound(err) {
-				continue
-			}
 			if err != nil {
-				return err
+				if err := g.skipOptional(fmt.Sprintf("Global Accelerator object %q", listenerARN), err, "aws_globalaccelerator_custom_routing_listener"); err != nil {
+					return err
+				}
+				continue
 			}
 			if resource, ok := newGlobalAcceleratorCustomRoutingListenerResource(listener); ok {
 				g.Resources = append(g.Resources, resource)
 			}
 			if globalAcceleratorCustomRoutingListenerImportable(listener) {
-				if err := g.loadCustomRoutingEndpointGroups(svc, listenerARN); err != nil {
+				if err := g.loadOptional(fmt.Sprintf("Global Accelerator children of %q", listenerARN), func() error { return g.loadCustomRoutingEndpointGroups(svc, listenerARN) }, "aws_globalaccelerator_custom_routing_endpoint_group"); err != nil {
 					return err
 				}
 			}
@@ -259,9 +258,6 @@ func (g *GlobalAcceleratorGenerator) loadCustomRoutingEndpointGroups(svc *global
 	})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
-		if globalAcceleratorResourceNotFound(err) {
-			return nil
-		}
 		if err != nil {
 			return err
 		}
@@ -271,11 +267,11 @@ func (g *GlobalAcceleratorGenerator) loadCustomRoutingEndpointGroups(svc *global
 				continue
 			}
 			endpointGroup, err := getGlobalAcceleratorCustomRoutingEndpointGroup(svc, endpointGroupARN)
-			if globalAcceleratorResourceNotFound(err) {
-				continue
-			}
 			if err != nil {
-				return err
+				if err := g.skipOptional(fmt.Sprintf("Global Accelerator object %q", endpointGroupARN), err, "aws_globalaccelerator_custom_routing_endpoint_group"); err != nil {
+					return err
+				}
+				continue
 			}
 			if resource, ok := newGlobalAcceleratorCustomRoutingEndpointGroupResource(endpointGroup); ok {
 				g.Resources = append(g.Resources, resource)
@@ -298,11 +294,11 @@ func (g *GlobalAcceleratorGenerator) loadCrossAccountAttachments(svc *globalacce
 				continue
 			}
 			attachment, err := getGlobalAcceleratorCrossAccountAttachment(svc, attachmentARN)
-			if globalAcceleratorResourceNotFound(err) {
-				continue
-			}
 			if err != nil {
-				return err
+				if err := g.skipOptional(fmt.Sprintf("Global Accelerator object %q", attachmentARN), err, "aws_globalaccelerator_cross_account_attachment"); err != nil {
+					return err
+				}
+				continue
 			}
 			if resource, ok := newGlobalAcceleratorCrossAccountAttachmentResource(attachment); ok {
 				g.Resources = append(g.Resources, resource)

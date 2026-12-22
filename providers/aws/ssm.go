@@ -34,8 +34,9 @@ type SsmGenerator struct {
 }
 
 type ssmOptionalResourceLoader struct {
-	name string
-	load func() error
+	name  string
+	load  func() error
+	types []string
 }
 
 func (g *SsmGenerator) InitialCleanup() {
@@ -70,15 +71,15 @@ func (g *SsmGenerator) InitResources() error {
 	}
 
 	return g.loadOptionalResources([]ssmOptionalResourceLoader{
-		{name: "documents", load: func() error { return g.addDocuments(svc) }},
-		{name: "associations", load: func() error { return g.addAssociations(svc) }},
-		{name: "maintenance windows", load: func() error { return g.addMaintenanceWindows(svc) }},
-		{name: "patch baselines", load: func() error { return g.addPatchBaselines(svc) }},
-		{name: "default patch baselines", load: func() error { return g.addDefaultPatchBaselines(svc) }},
-		{name: "patch groups", load: func() error { return g.addPatchGroups(svc) }},
-		{name: "resource data syncs", load: func() error { return g.addResourceDataSyncs(svc) }},
-		{name: "activations", load: func() error { return g.addActivations(svc) }},
-		{name: "service settings", load: func() error { return g.addServiceSettings(svc) }},
+		{name: "documents", types: []string{"aws_ssm_document"}, load: func() error { return g.addDocuments(svc) }},
+		{name: "associations", types: []string{"aws_ssm_association"}, load: func() error { return g.addAssociations(svc) }},
+		{name: "maintenance windows", types: []string{"aws_ssm_maintenance_window", "aws_ssm_maintenance_window_target", "aws_ssm_maintenance_window_task"}, load: func() error { return g.addMaintenanceWindows(svc) }},
+		{name: "patch baselines", types: []string{"aws_ssm_patch_baseline"}, load: func() error { return g.addPatchBaselines(svc) }},
+		{name: "default patch baselines", types: []string{"aws_ssm_default_patch_baseline"}, load: func() error { return g.addDefaultPatchBaselines(svc) }},
+		{name: "patch groups", types: []string{"aws_ssm_patch_group"}, load: func() error { return g.addPatchGroups(svc) }},
+		{name: "resource data syncs", types: []string{"aws_ssm_resource_data_sync"}, load: func() error { return g.addResourceDataSyncs(svc) }},
+		{name: "activations", types: []string{"aws_ssm_activation"}, load: func() error { return g.addActivations(svc) }},
+		{name: "service settings", types: []string{"aws_ssm_service_setting"}, load: func() error { return g.addServiceSettings(svc) }},
 	})
 }
 
@@ -194,10 +195,10 @@ func (g *SsmGenerator) addMaintenanceWindows(svc *ssmSDKReader) error {
 				ssmAllowEmptyValues,
 				map[string]interface{}{},
 			))
-			if err := g.loadOptional(fmt.Sprintf("AWS SSM maintenance window targets for %q", windowID), func() error { return g.addMaintenanceWindowTargets(svc, windowID) }); err != nil {
+			if err := g.loadOptional(fmt.Sprintf("AWS SSM maintenance window targets for %q", windowID), func() error { return g.addMaintenanceWindowTargets(svc, windowID) }, "aws_ssm_maintenance_window_target"); err != nil {
 				return err
 			}
-			if err := g.loadOptional(fmt.Sprintf("AWS SSM maintenance window tasks for %q", windowID), func() error { return g.addMaintenanceWindowTasks(svc, windowID) }); err != nil {
+			if err := g.loadOptional(fmt.Sprintf("AWS SSM maintenance window tasks for %q", windowID), func() error { return g.addMaintenanceWindowTasks(svc, windowID) }, "aws_ssm_maintenance_window_task"); err != nil {
 				return err
 			}
 		}
@@ -326,7 +327,7 @@ func (g *SsmGenerator) addDefaultPatchBaselines(svc *ssmSDKReader) error {
 			OperatingSystem: operatingSystem,
 		})
 		if err != nil {
-			if err := awsSkipOptional(fmt.Sprintf("AWS SSM default patch baseline for %q", operatingSystem), err); err != nil {
+			if err := g.skipOptional(fmt.Sprintf("AWS SSM default patch baseline for %q", operatingSystem), err, "aws_ssm_default_patch_baseline"); err != nil {
 				return err
 			}
 			continue
@@ -447,7 +448,7 @@ func (g *SsmGenerator) addServiceSettings(svc *ssmSDKReader) error {
 			if ssmServiceSettingMissing(err) {
 				continue
 			}
-			if err := awsSkipOptional(fmt.Sprintf("AWS SSM service setting %q", settingID), err); err != nil {
+			if err := g.skipOptional(fmt.Sprintf("AWS SSM service setting %q", settingID), err, "aws_ssm_service_setting"); err != nil {
 				return err
 			}
 			continue
@@ -474,7 +475,7 @@ func (g *SsmGenerator) addServiceSettings(svc *ssmSDKReader) error {
 
 func (g *SsmGenerator) loadOptionalResources(loaders []ssmOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := g.loadOptional("AWS SSM "+loader.name, loader.load); err != nil {
+		if err := g.loadOptional("AWS SSM "+loader.name, loader.load, loader.types...); err != nil {
 			return err
 		}
 	}

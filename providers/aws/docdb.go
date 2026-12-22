@@ -18,13 +18,14 @@ type DocDBGenerator struct {
 }
 
 type docDBOptionalResourceLoader struct {
-	name string
-	load func() error
+	name  string
+	load  func() error
+	types []string
 }
 
 func (g *DocDBGenerator) loadOptionalResources(loaders []docDBOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := g.loadOptional("DocDB "+loader.name, loader.load); err != nil {
+		if err := g.loadOptional("DocDB "+loader.name, loader.load, loader.types...); err != nil {
 			return err
 		}
 	}
@@ -51,7 +52,7 @@ func (g *DocDBGenerator) InitResources() error {
 	}
 
 	if err := g.loadOptionalResources([]docDBOptionalResourceLoader{
-		{name: "event subscriptions", load: func() error { return g.getEventSubscriptions(svc) }},
+		{name: "event subscriptions", types: []string{"aws_docdb_event_subscription"}, load: func() error { return g.getEventSubscriptions(svc) }},
 	}); err != nil {
 		return err
 	}

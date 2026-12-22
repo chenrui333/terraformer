@@ -38,14 +38,20 @@ terraformer import aws --resources=sg --regions=us-east-1
 #### Supported services
 
 Importing a service requires permission to list and describe every resource type
-it covers. If AWS denies a request, the import stops instead of leaving that type
-out. Types that the account or region does not support are skipped, and the log
-names them. Any other failure, including one partway through a list, also stops
-the import. The exception is Security Hub organization settings: AWS reports a
-member account and a missing permission the same way, so Terraformer skips those
-settings unless you select `aws_securityhub_organization_admin_account` or
-`aws_securityhub_organization_configuration`. S3 bucket settings, EventBridge and SNS data
-protection policies are not covered by this rule yet.
+it covers. The import stops if AWS denies a request, throttles it, times out or
+fails partway through a list, instead of leaving resources out.
+
+Some types or objects cannot be read in every account or region, such as Glue
+development endpoints or prepared statements of an Athena Spark workgroup. If AWS
+rejects such a read for another reason than permissions, Terraformer omits only
+that type or object and logs its name, the operation and the error code. The
+import fails instead when a filter selects that type, for example
+`--filter="glue_dev_endpoint=my-endpoint"`.
+
+AWS reports Security Hub organization settings in a member account and a missing
+permission the same way. Terraformer skips those settings unless you select
+`aws_securityhub_organization_admin_account` or
+`aws_securityhub_organization_configuration`.
 
 For AWS provider gap audits and unsupported-resource skip-list maintenance, see [aws-gap-inventory.md](aws-gap-inventory.md).
 
