@@ -32,6 +32,8 @@ List of supported GCP services:
 
 *   `addresses`
     * `google_compute_address`
+*   `artifactRegistry` (see [location-scoped services](#location-scoped-services))
+    * `google_artifact_registry_repository`
 *   `autoscalers`
     * `google_compute_autoscaler`
 *   `backendBuckets`
@@ -99,7 +101,7 @@ List of supported GCP services:
     * `google_compute_instance`
 *   `interconnectAttachments`
     * `google_compute_interconnect_attachment`
-*   `kms`
+*   `kms` (see [location-scoped services](#location-scoped-services))
     * `google_kms_crypto_key`
     * `google_kms_key_ring`
 *   `logging`
@@ -150,13 +152,16 @@ List of supported GCP services:
     * `google_compute_resource_policy`
 *   `routers`
     * `google_compute_router`
-*   `routes`
+    * `google_compute_router_nat`
+*   `routes` (static routes)
     * `google_compute_route`
 *   `schedulerJobs`
     * `google_cloud_scheduler_job`
+*   `secretManager` (metadata only)
+    * `google_secret_manager_secret`
 *   `securityPolicies`
     * `google_compute_security_policy`
-*   `sslCertificates`
+*   `sslCertificates` (Google-managed certificates)
     * `google_compute_managed_ssl_certificate`
 *   `sslPolicies`
     * `google_compute_ssl_policy`
@@ -184,6 +189,40 @@ List of supported GCP services:
 Your `tf` and `tfstate` files are written by default to
 `generated/{provider}/{project}/{service}/{region}/`, where `{provider}` is
 `google` or `google-beta`.
+
+#### Networks, DNS and load balancers
+
+- `routers` imports each router and its Cloud NAT gateways. NAT IDs use
+  `PROJECT/REGION/ROUTER/NAT`. A typed filter for one type skips the other.
+- `routes` imports static routes. Subnet, peering and Network Connectivity
+  Center routes are created by those resources and have no Terraform resource
+  of their own.
+- `dns` leaves the SOA and zone-apex NS records to Cloud DNS, which creates them
+  with the zone. NS records that delegate a subdomain are imported.
+- `sslCertificates` skips self-managed certificates because Google does not
+  return their private keys.
+
+#### Location-scoped services
+
+`kms` and `artifactRegistry` import the location of each selected region. Use
+`--regions=global` for the locations no region covers: `global`,
+multi-regions such as `us` and dual-regions such as `nam4`. For example, import
+regional and multi-region key rings together:
+
+```
+terraformer import google --projects=demo --regions=global,us-central1 --resources=kms
+```
+
+Earlier releases listed only the `global` key rings, whichever regions were
+selected. Key ring IDs are now
+`projects/PROJECT/locations/LOCATION/keyRings/NAME`, matching `key_ring` on the
+keys; update saved filters that use the shorter form. The `autokey` ring belongs
+to Cloud KMS Autokey and is imported only when its ID is selected.
+Repositories that Cloud Functions manages are skipped.
+
+`secretManager` reads secret settings such as replication, rotation and labels.
+It never lists or reads secret versions. Import a secret version separately only
+if you accept that Terraform stores its payload in state.
 
 #### Cloud SQL, Pub/Sub and project IAM
 

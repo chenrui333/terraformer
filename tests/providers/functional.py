@@ -49,7 +49,7 @@ def serve(case):
             if 'operation' in case:
                 operation = case['operation'](path, body)
             self.server.requests.append(operation)
-            if operation in case['discovery'] and self.server.deny in (True, operation):
+            if self.server.deny and operation in case['discovery']:
                 response = (403, {'error': DENIED, 'message': DENIED, 'errors': [{'reason': DENIED}]})
             else:
                 response = case['route'](self.command, host, path, parse_qs(url.query, keep_blank_values=True),

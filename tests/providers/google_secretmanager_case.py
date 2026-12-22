@@ -13,7 +13,7 @@ def case(key):
                 'etag': '"162aaaaaaaaaaa"', 'replication': {'automatic': {}}, **fields}
 
     secrets = [
-        secret('orders-password', labels={'team': 'orders'}, versionDestroyTtl='86400s',
+        secret('orders-password', labels={'team': 'orders', 'on-call': '', 'goog-terraform-provisioned': 'true'}, versionDestroyTtl='86400s',
                topics=[{'name': f'projects/{PROJECT}/topics/rotate'}],
                rotation={'nextRotationTime': '2030-01-01T00:00:00Z', 'rotationPeriod': '2592000s'}),
         secret('signing-key', replication={'userManaged': {'replicas': [{'location': REGION}, {'location': 'us-east1'}]}}),
