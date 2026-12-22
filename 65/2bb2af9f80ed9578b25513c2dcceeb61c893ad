@@ -1,0 +1,16 @@
+providers/aws/dynamodb.go
+  h_9df9c32c3f321d 422-423,434
+providers/aws/dynamodb_test.go
+  h_9df9c32c3f321d 208,214
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "652bb2af9f80ed9578b25513c2dcceeb61c893ad",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
