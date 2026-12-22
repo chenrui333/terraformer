@@ -102,14 +102,44 @@ choose one layout before applying Terraform. Existing files and state are not
 moved or removed. To keep the aggregate layout, select `organization` and any
 other non-overlapping services explicitly instead of using `*`.
 
+The services below cover settings that live beside a repository. Filters take
+the ID shown and, like the others, read only the named repository when the ID
+contains one:
+
+| Service | Resource | ID |
+|---|---|---|
+| `repository_rulesets` | `github_repository_ruleset` | ruleset number |
+| `organization_rulesets` | `github_organization_ruleset` | ruleset number |
+| `repository_environments` | `github_repository_environment` | `repository:environment` |
+| `repository_environments` | `github_repository_environment_deployment_policy` | `repository:environment:policy` |
+| `actions_variables` | `github_actions_variable` | `repository:NAME` |
+| `actions_variables` | `github_actions_organization_variable` | `NAME` |
+| `issue_labels` | `github_issue_label` | `repository:label` |
+
+A repository import leaves out rulesets it inherits, and an organization import
+leaves out enterprise rulesets. Rulesets with the `repository` target are
+logged and skipped because provider 6.13.0 does not support them. Private
+repositories whose plan has no rulesets are logged and skipped; any other
+denied request stops the import. The labels GitHub creates with a repository
+are skipped unless you select them by ID. Actions variables are plain text:
+their values are written to configuration and state. Terraformer never reads
+Actions secrets.
+
 Supported resources:
 
+*   `actions_variables`
+    * `github_actions_organization_variable`
+    * `github_actions_variable`
+*   `issue_labels`
+    * `github_issue_label`
 *   `members`
     * `github_membership`
 *   `organization_blocks`
     * `github_organization_block`
 *   `organization_projects`
     * `github_organization_project`
+*   `organization_rulesets`
+    * `github_organization_ruleset`
 *   `organization_webhooks`
     * `github_organization_webhook`
 *   `repositories`
@@ -118,6 +148,11 @@ Supported resources:
     * `github_repository_collaborator`
     * `github_repository_deploy_key`
     * `github_repository_webhook`
+*   `repository_environments`
+    * `github_repository_environment`
+    * `github_repository_environment_deployment_policy`
+*   `repository_rulesets`
+    * `github_repository_ruleset`
 *   `teams`
     * `github_team`
     * `github_team_membership`
