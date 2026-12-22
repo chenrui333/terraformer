@@ -26,13 +26,13 @@ def github_case(key, resources, discovery, reads, expected, graphql=None, *, fil
         if user_keys and path == REST + '/user' and not query:
             return 200, dict(id=888 if other else 333, login='alice', type='User')
         inherited_items = []
-        if path in (inherited or {}):
+        if path.endswith('/collaborators'):
             # Provider refresh lists every collaborator, but only direct
             # grants may become resources.
             if query.get('affiliation') == ['direct']:
                 query = {name: value for name, value in query.items() if name != 'affiliation'}
             else:
-                inherited_items = inherited[path]
+                inherited_items = (inherited or {}).get(path, [])
         if path in discovery and query in ({'per_page': ['100']}, {'per_page': ['100'], 'page': ['2']}):
             items = discovery[path] + inherited_items
             # A short first page is not the end of the collection when Link is present.

@@ -71,7 +71,7 @@ func checkWebhook(r *terraformutils.Resource) error {
 	configs := []configuration{{attrs["configuration.0.url"], attrs["configuration.0.secret"]}}
 	documents := []any{r.Item}
 	if raw := r.InstanceState.TypedAttributes; len(raw) != 0 {
-		documents = append(documents, json.RawMessage(raw))
+		documents = append(documents, raw)
 	}
 	for _, document := range documents {
 		var decoded struct{ Configuration []configuration }
