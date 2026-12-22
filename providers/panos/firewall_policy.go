@@ -16,10 +16,7 @@ type FirewallPolicyGenerator struct {
 }
 
 func (g *FirewallPolicyGenerator) createResourcesFromList(o getGeneric, terraformResourceName string) (resources []terraformutils.Resource) {
-	l, err := o.i.(getListWithOneArg).GetList(o.params[0])
-	if err != nil || len(l) == 0 {
-		return []terraformutils.Resource{}
-	}
+	l := g.list(terraformResourceName, o)
 
 	var positionReference string
 	id := g.vsys + ":" + strconv.Itoa(util.MoveTop) + "::"
@@ -65,7 +62,7 @@ func (g *FirewallPolicyGenerator) InitResources() error {
 	g.Resources = append(g.Resources, g.createPBFRuleGroupResources()...)
 	g.Resources = append(g.Resources, g.createSecurityRuleGroupResources()...)
 
-	return nil
+	return g.err
 }
 
 func (g *FirewallPolicyGenerator) PostConvertHook() error {

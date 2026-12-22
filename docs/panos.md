@@ -59,6 +59,12 @@ Use `--resources='*'` to select all groups for the connected device: `firewall_*
 for a firewall or `panorama_*` for Panorama. You can omit unwanted groups with
 `--excludes`.
 
+If the device refuses a read or does not answer, the import stops and names the
+objects it could not read. Give the account read access to them, or omit the
+group. Unused categories, and Google Cloud objects on a Panorama without the
+GCP plugin, are not errors. An interface deleted during discovery is skipped
+and logged.
+
 The following are Terraformer resource groups and the v1 resource types they
 discover. Terraformer seeds state for provider reads; not every listed type
 supports a standalone `terraform import` command.

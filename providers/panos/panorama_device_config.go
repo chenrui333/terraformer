@@ -3,8 +3,6 @@
 package panos
 
 import (
-	"fmt"
-
 	"github.com/PaloAltoNetworks/pango"
 	"github.com/PaloAltoNetworks/pango/util"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -15,20 +13,7 @@ type PanoramaDeviceConfigGenerator struct {
 }
 
 func (g *PanoramaDeviceConfigGenerator) createResourcesFromList(o getGeneric, idPrefix string, useIDForResourceName bool, terraformResourceName string) (resources []terraformutils.Resource) {
-	var l []string
-	var err error
-
-	switch f := o.i.(type) {
-	case getListWithoutArg:
-		l, err = f.GetList()
-	case getListWithTwoArgs:
-		l, err = f.GetList(o.params[0], o.params[1])
-	default:
-		err = fmt.Errorf("not supported")
-	}
-	if err != nil || len(l) == 0 {
-		return []terraformutils.Resource{}
-	}
+	l := g.list(terraformResourceName, o)
 
 	for _, r := range l {
 		id := idPrefix + r
@@ -57,9 +42,13 @@ func (g *PanoramaDeviceConfigGenerator) createDeviceGroupResources() []terraform
 }
 
 func (g *PanoramaDeviceConfigGenerator) createDeviceGroupParentResources() (resources []terraformutils.Resource) {
+	if g.err != nil {
+		return nil
+	}
 	p, err := g.client.(*pango.Panorama).Panorama.DeviceGroup.GetParents()
 	if err != nil {
-		return resources
+		g.fail("panos_device_group_parent", err)
+		return nil
 	}
 
 	for dg, parent := range p {
@@ -117,86 +106,36 @@ func createServerProfileResources(tmpl, ts, vsys, dg, terraformResourceName stri
 	return resources
 }
 
+// The SDK has no device-group location for these profiles.
+func (g *PanoramaDeviceConfigGenerator) listServerProfiles(kind, node string, template getGeneric, dg string) []string {
+	if dg == "" {
+		return g.list(kind, template)
+	}
+	client := g.client.(util.XapiClient)
+	path := append(util.DeviceGroupXpathPrefix(dg), "log-settings", node)
+	return g.listNames(kind, func() ([]string, error) { return client.EntryListUsing(checkedClient{client}.Get, path) })
+}
+
 func (g *PanoramaDeviceConfigGenerator) createEmailServerProfileResources(tmpl, ts, vsys, dg string) (resources []terraformutils.Resource) {
-	l := make([]string, 0)
-	var err error
-
-	if tmpl != "" || ts != "" {
-		l, err = g.client.(*pango.Panorama).Device.EmailServerProfile.GetList(tmpl, ts, vsys)
-	}
-	if dg != "" {
-		ans := make([]string, 0, 7)
-		ans = append(ans, util.DeviceGroupXpathPrefix(dg)...)
-		ans = append(ans, []string{"log-settings", "email"}...)
-		l, err = g.client.(util.XapiClient).EntryListUsing(g.client.(util.XapiClient).Get, ans)
-	}
-
-	if err != nil || len(l) == 0 {
-		return resources
-	}
+	l := g.listServerProfiles("panos_panorama_email_server_profile", "email", getGeneric{g.client.(*pango.Panorama).Device.EmailServerProfile, []string{tmpl, ts, vsys}}, dg)
 
 	return createServerProfileResources(tmpl, ts, vsys, dg, "panos_panorama_email_server_profile", l)
 }
 
 func (g *PanoramaDeviceConfigGenerator) createHTTPServerProfileResources(tmpl, ts, vsys, dg string) (resources []terraformutils.Resource) {
-	l := make([]string, 0)
-	var err error
-
-	if tmpl != "" || ts != "" {
-		l, err = g.client.(*pango.Panorama).Device.HttpServerProfile.GetList(tmpl, ts, vsys)
-	}
-	if dg != "" {
-		ans := make([]string, 0, 7)
-		ans = append(ans, util.DeviceGroupXpathPrefix(dg)...)
-		ans = append(ans, []string{"log-settings", "http"}...)
-		l, err = g.client.(util.XapiClient).EntryListUsing(g.client.(util.XapiClient).Get, ans)
-	}
-
-	if err != nil || len(l) == 0 {
-		return resources
-	}
+	l := g.listServerProfiles("panos_panorama_http_server_profile", "http", getGeneric{g.client.(*pango.Panorama).Device.HttpServerProfile, []string{tmpl, ts, vsys}}, dg)
 
 	return createServerProfileResources(tmpl, ts, vsys, dg, "panos_panorama_http_server_profile", l)
 }
 
 func (g *PanoramaDeviceConfigGenerator) createSNMPTrapServerProfileResources(tmpl, ts, vsys, dg string) (resources []terraformutils.Resource) {
-	l := make([]string, 0)
-	var err error
-
-	if tmpl != "" || ts != "" {
-		l, err = g.client.(*pango.Panorama).Device.SnmpServerProfile.GetList(tmpl, ts, vsys)
-	}
-	if dg != "" {
-		ans := make([]string, 0, 7)
-		ans = append(ans, util.DeviceGroupXpathPrefix(dg)...)
-		ans = append(ans, []string{"log-settings", "snmptrap"}...)
-		l, err = g.client.(util.XapiClient).EntryListUsing(g.client.(util.XapiClient).Get, ans)
-	}
-
-	if err != nil || len(l) == 0 {
-		return resources
-	}
+	l := g.listServerProfiles("panos_panorama_snmptrap_server_profile", "snmptrap", getGeneric{g.client.(*pango.Panorama).Device.SnmpServerProfile, []string{tmpl, ts, vsys}}, dg)
 
 	return createServerProfileResources(tmpl, ts, vsys, dg, "panos_panorama_snmptrap_server_profile", l)
 }
 
 func (g *PanoramaDeviceConfigGenerator) createSyslogServerProfileResources(tmpl, ts, vsys, dg string) (resources []terraformutils.Resource) {
-	l := make([]string, 0)
-	var err error
-
-	if tmpl != "" || ts != "" {
-		l, err = g.client.(*pango.Panorama).Device.SyslogServerProfile.GetList(tmpl, ts, vsys)
-	}
-	if dg != "" {
-		ans := make([]string, 0, 7)
-		ans = append(ans, util.DeviceGroupXpathPrefix(dg)...)
-		ans = append(ans, []string{"log-settings", "syslog"}...)
-		l, err = g.client.(util.XapiClient).EntryListUsing(g.client.(util.XapiClient).Get, ans)
-	}
-
-	if err != nil || len(l) == 0 {
-		return resources
-	}
+	l := g.listServerProfiles("panos_panorama_syslog_server_profile", "syslog", getGeneric{g.client.(*pango.Panorama).Device.SyslogServerProfile, []string{tmpl, ts, vsys}}, dg)
 
 	return createServerProfileResources(tmpl, ts, vsys, dg, "panos_panorama_syslog_server_profile", l)
 }
@@ -229,19 +168,11 @@ func (g *PanoramaDeviceConfigGenerator) InitResources() error {
 	g.Resources = append(g.Resources, g.createDeviceGroupResources()...)
 	g.Resources = append(g.Resources, g.createDeviceGroupParentResources()...)
 
-	ts, err := g.client.(*pango.Panorama).Panorama.TemplateStack.GetList()
-	if err != nil {
-		return err
-	}
-
+	ts := g.list("template stack", getGeneric{g.client.(*pango.Panorama).Panorama.TemplateStack, nil})
 	for _, v := range ts {
 		g.Resources = append(g.Resources, g.createTemplateVariableResources("", v)...)
 
-		vsysList, err := g.client.(*pango.Panorama).Vsys.GetList("", v)
-		if err != nil {
-			continue
-		}
-
+		vsysList := g.list("vsys", getGeneric{g.client.(*pango.Panorama).Vsys, []string{"", v}})
 		vsysList = append(vsysList, "shared")
 
 		for _, vsys := range vsysList {
@@ -252,22 +183,11 @@ func (g *PanoramaDeviceConfigGenerator) InitResources() error {
 		}
 	}
 
-	tmpl, err := g.client.(*pango.Panorama).Panorama.Template.GetList()
-	if err != nil {
-		return err
-	}
-
+	tmpl := g.list("template", getGeneric{g.client.(*pango.Panorama).Panorama.Template, nil})
 	for _, v := range tmpl {
 		g.Resources = append(g.Resources, g.createTemplateVariableResources(v, "")...)
 
-		vsysList, err := g.client.(*pango.Panorama).Vsys.GetList(v, "")
-		if err != nil {
-			continue
-		}
-		if err != nil {
-			continue
-		}
-
+		vsysList := g.list("vsys", getGeneric{g.client.(*pango.Panorama).Vsys, []string{v, ""}})
 		vsysList = append(vsysList, "shared")
 
 		for _, vsys := range vsysList {
@@ -278,11 +198,7 @@ func (g *PanoramaDeviceConfigGenerator) InitResources() error {
 		}
 	}
 
-	dg, err := g.client.(*pango.Panorama).Panorama.DeviceGroup.GetList()
-	if err != nil {
-		return err
-	}
-
+	dg := g.list("device group", getGeneric{g.client.(*pango.Panorama).Panorama.DeviceGroup, nil})
 	for _, v := range dg {
 		g.Resources = append(g.Resources, g.createEmailServerProfileResources("", "", "", v)...)
 		g.Resources = append(g.Resources, g.createHTTPServerProfileResources("", "", "", v)...)
@@ -292,5 +208,5 @@ func (g *PanoramaDeviceConfigGenerator) InitResources() error {
 
 	// TODO: Panorama's own profiles are not yet supported by the Terraform provider
 
-	return nil
+	return g.err
 }

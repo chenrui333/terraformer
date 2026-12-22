@@ -12,10 +12,7 @@ type FirewallObjectsGenerator struct {
 }
 
 func (g *FirewallObjectsGenerator) createResourcesFromList(o getGeneric, idPrefix string, terraformResourceName string) (resources []terraformutils.Resource) {
-	l, err := o.i.(getListWithOneArg).GetList(o.params[0])
-	if err != nil || len(l) == 0 {
-		return []terraformutils.Resource{}
-	}
+	l := g.list(terraformResourceName, o)
 
 	for _, r := range l {
 		id := idPrefix + r
@@ -32,10 +29,7 @@ func (g *FirewallObjectsGenerator) createResourcesFromList(o getGeneric, idPrefi
 }
 
 func (g *FirewallObjectsGenerator) createResourcesFromListWithVsys(o getGeneric, idPrefix string, terraformResourceName string) (resources []terraformutils.Resource) {
-	l, err := o.i.(getListWithOneArg).GetList(o.params[0])
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list(terraformResourceName, o)
 
 	for _, r := range l {
 		id := idPrefix + r
@@ -78,10 +72,7 @@ func (g *FirewallObjectsGenerator) createApplicationGroupResources() []terraform
 }
 
 func (g *FirewallObjectsGenerator) createApplicationObjectResources() (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Firewall).Objects.Application.GetList(g.vsys)
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_application_object", getGeneric{g.client.(*pango.Firewall).Objects.Application, []string{g.vsys}})
 
 	for _, r := range l {
 		id := g.vsys + ":" + r
@@ -238,7 +229,7 @@ func (g *FirewallObjectsGenerator) InitResources() error {
 	g.Resources = append(g.Resources, g.createVulnerabilitySecurityProfileResources()...)
 	g.Resources = append(g.Resources, g.createWildfireAnalysisSecurityProfileResources()...)
 
-	return nil
+	return g.err
 }
 
 func (g *FirewallObjectsGenerator) PostConvertHook() error {

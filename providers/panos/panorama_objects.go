@@ -12,10 +12,7 @@ type PanoramaObjectsGenerator struct {
 }
 
 func (g *PanoramaObjectsGenerator) createResourcesFromList(o getGeneric, dg string, terraformResourceName string) (resources []terraformutils.Resource) {
-	l, err := o.i.(getListWithOneArg).GetList(o.params[0])
-	if err != nil || len(l) == 0 {
-		return []terraformutils.Resource{}
-	}
+	l := g.list(terraformResourceName, o)
 
 	for _, r := range l {
 		id := dg + ":" + r
@@ -57,10 +54,7 @@ func (g *PanoramaObjectsGenerator) createApplicationGroupResources(dg string) []
 }
 
 func (g *PanoramaObjectsGenerator) createApplicationObjectResources(dg string) (resources []terraformutils.Resource) {
-	l, err := g.client.(*pango.Panorama).Objects.Application.GetList(dg)
-	if err != nil {
-		return []terraformutils.Resource{}
-	}
+	l := g.list("panos_panorama_application_object", getGeneric{g.client.(*pango.Panorama).Objects.Application, []string{dg}})
 
 	for _, r := range l {
 		id := dg + ":" + r
@@ -188,11 +182,7 @@ func (g *PanoramaObjectsGenerator) InitResources() error {
 		return err
 	}
 
-	dg, err := g.client.(*pango.Panorama).Panorama.DeviceGroup.GetList()
-	if err != nil {
-		return err
-	}
-
+	dg := g.list("device group", getGeneric{g.client.(*pango.Panorama).Panorama.DeviceGroup, nil})
 	for _, v := range dg {
 		g.Resources = append(g.Resources, g.createAddressGroupResources(v)...)
 		g.Resources = append(g.Resources, g.createAdministrativeTagResources(v)...)
@@ -215,7 +205,7 @@ func (g *PanoramaObjectsGenerator) InitResources() error {
 		g.Resources = append(g.Resources, g.createWildfireAnalysisSecurityProfileResources(v)...)
 	}
 
-	return nil
+	return g.err
 }
 
 func (g *PanoramaObjectsGenerator) PostConvertHook() error {
