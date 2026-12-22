@@ -1,0 +1,46 @@
+docs/aws.md
+  h_9df9c32c3f321d 424-425,438,660-661,701-702,703-704,705-706
+providers/aws/aws_filter.go
+  h_9df9c32c3f321d 108-119
+providers/aws/elasticache.go
+  h_9df9c32c3f321d 7-8,13,26,32-34,37-42,48,56,62-64,84,90-92,109,115-117,119-122,128-162,165,169-171,197,201-203,225,229-231,235,238,246,250-252,284-285,287-302,328-339,348-351
+providers/aws/elasticache_test.go
+  h_9df9c32c3f321d 6-9,13,17-52,53-59,60-66,67,68,69-74,75-140,199,210,221,232,242,245-249
+providers/aws/opensearch.go
+  h_9df9c32c3f321d 15,41-42,44,58-70,74-79,81-82,85,87-92,94,100-110,121,128,131,154,158-160,180-184,200,204,207-212,227,231-233,247,251-253,270,278-281,667
+providers/aws/opensearch_test.go
+  h_9df9c32c3f321d 9,11,16,102-153,155,286-323,324-328,330-337,339-347,354
+providers/aws/rds.go
+  h_9df9c32c3f321d 9,10,28,32,50-57,58-67,70,76-78,80-81,84,96,103,128,158,164-166,169,170-171,186,192-194,197,219-224,232,255-257,275,286-290,315-317,325,354,360-362,365,369-373,376,383-395,396-403,404-411,414,420-422,425-427,472,477-478,482-502,505-506,508,545,551-553,556,573,579-581,598,604-606,612-615,616,622-636,637-659,662,668-670,672-677,683-685,693,699-701,704-706,875-876,881-885,893-896
+providers/aws/rds_test.go
+  h_9df9c32c3f321d 20,24,26-28,36,57-61,62-64,65-103,104-108,109-118,119,120-128,129-133,134-205,206-247,248-268,392,404,406,426,428
+tests/providers/aws_elasticache_groups_case.py
+  h_9df9c32c3f321d 1-128,129,130-139,140,141-143,144-146,147-150
+tests/providers/aws_opensearch_domain_case.py
+  h_9df9c32c3f321d 1-95,96-101,102-104
+tests/providers/aws_rds_aurora_case.py
+  h_9df9c32c3f321d 1-134
+tests/providers/aws_rds_instances_case.py
+  h_9df9c32c3f321d 1-80,81-87,88-125,126,127-156,157,158-170
+tests/providers/aws_rds_proxy_case.py
+  h_9df9c32c3f321d 1-90,91,92-95
+tests/providers/aws_xml.py
+  h_9df9c32c3f321d 1-23
+tests/providers/aws_elasticache_case.py
+  h_9df9c32c3f321d 49-51
+providers/aws/es.go
+  h_9df9c32c3f321d 9,26-27
+tests/providers/aws_rds_snapshots_case.py
+  h_9df9c32c3f321d 1-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "087dc194541ba3fa3a392dea1328e2e9e3997226",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
