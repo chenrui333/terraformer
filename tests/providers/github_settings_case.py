@@ -94,6 +94,8 @@ def case(key):
             return None
         if path in pages:
             field, items = pages[path]
+            if path == ORG + '/repos' and other:
+                items = [dict(repo, owner=dict(repo['owner'], id=777))]
             expected_query = {'per_page': ['100']}
             if path == base + '/rulesets':
                 expected_query['includes_parents'] = ['false']

@@ -29,7 +29,9 @@ def case(key):
     pages = {branches: [[inherited, branch], [escaped]], tags: [[tag], [plain]]}
 
     def route(method, host, path, query, headers, body):
-        if method == 'GET' and headers.get('PRIVATE-TOKEN') == config['env']['GITLAB_TOKEN']:
+        token = config['env']['GITLAB_TOKEN']
+        # The importer and the provider authenticate differently.
+        if method == 'GET' and token in (headers.get('PRIVATE-TOKEN'), headers.get('Authorization', '').removeprefix('Bearer ')):
             if path in ('/api/v4/version', '/api/v4/metadata'):
                 return 200, {'version': '19.6.0', 'revision': 'abcde', 'enterprise': True}
             if path in pages:
