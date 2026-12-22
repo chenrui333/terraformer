@@ -1,0 +1,38 @@
+docs/keycloak.md
+  h_9df9c32c3f321d 18-33
+docs/vault.md
+  h_9df9c32c3f321d 39,80-83
+providers/keycloak/generator.go
+  h_9df9c32c3f321d 10,90-92,220,225-231,234,245-247,251,255-261,265,303,318-321,333,335,337,496-497,505-507,529,534,539,545,554,566,571,576,581,586,591-592,618,623,628
+providers/keycloak/inventory.go
+  h_9df9c32c3f321d 1-176
+providers/keycloak/inventory_test.go
+  h_9df9c32c3f321d 1-171
+providers/vault/vault_provider.go
+  h_9df9c32c3f321d 147-148
+providers/vault/vault_service_generator.go
+  h_9df9c32c3f321d 10,123-124,235-277,281-282,285-290,336-341
+providers/vault/vault_service_generator_test.go
+  h_9df9c32c3f321d 128-165
+tests/providers/keycloak_case.py
+  h_9df9c32c3f321d 24
+tests/providers/keycloak_identity_case.py
+  h_9df9c32c3f321d 1-141
+tests/providers/strict.py
+  h_9df9c32c3f321d 1-38
+tests/providers/vault_case.py
+  h_9df9c32c3f321d 6,22-23,37-47,59-60
+tests/providers/vault_roles_case.py
+  h_9df9c32c3f321d 1-127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d48b1662765239fe291b1de70b55b5a4b4540025",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
