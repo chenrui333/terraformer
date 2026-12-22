@@ -169,3 +169,22 @@ func TestUnselectedReferencesStayLiteral(t *testing.T) {
 		t.Errorf("lost an unselected reference: %v", items)
 	}
 }
+
+func TestGroupsSharingANameKeepSeparateAddresses(t *testing.T) {
+	groups := []*keycloak.Group{
+		{Id: "1", RealmId: "demo", Name: "platform"},
+		{Id: "2", RealmId: "demo", Name: "release"},
+		{Id: "3", RealmId: "demo", Name: "release"},
+	}
+	names := groupNames(groups)
+	if names["1"] != "demo_platform" || names["2"] == names["3"] {
+		t.Fatalf("group addresses = %v", names)
+	}
+}
+
+func TestGroupRolesReadEveryRole(t *testing.T) {
+	r := RealmGenerator{}.createGroupRolesResource("demo", "1", "demo_platform")
+	if r.InstanceState.Attributes["exhaustive"] != "true" {
+		t.Fatalf("the provider would drop every role: %v", r.InstanceState.Attributes)
+	}
+}

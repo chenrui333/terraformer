@@ -109,7 +109,7 @@ def case(key):
                 attrs['client_id'], attrs['included_custom_audience']) == (client_id, 'https://orders.example.test'),
             'keycloak_group': lambda: (attrs['parent_id'] or None) == (parent_id if attrs['name'] == 'release' else None),
             'keycloak_group_memberships': lambda: attrs['members'] == ['alex'],
-            'keycloak_group_roles': lambda: attrs['role_ids'] == [role_id],
+            'keycloak_group_roles': lambda: (attrs['role_ids'], attrs['exhaustive']) == ([role_id], True),
             'keycloak_default_groups': lambda: attrs['group_ids'] == [parent_id],
             'keycloak_role': lambda: attrs['name'] == 'deployer',
             'keycloak_user': lambda: (attrs['email'], attrs['attributes']) == ('alex@example.test', {'team': 'platform'}),

@@ -340,7 +340,8 @@ func (g *RealmGenerator) InitResources() error {
 	// Parse the groups trees, and get all the groups
 	// Get groups resources
 	groups := g.flattenGroups(realmsGroups, "")
-	g.Resources = append(g.Resources, g.createGroupResources(groups)...)
+	names := groupNames(groups)
+	g.Resources = append(g.Resources, g.createGroupResources(groups, names)...)
 
 	// For each group, get group memberships and roles resources
 	for _, group := range groups {
@@ -354,7 +355,7 @@ func (g *RealmGenerator) InitResources() error {
 			for k, member := range members {
 				groupMembers[k] = member.Username
 			}
-			g.Resources = append(g.Resources, g.createGroupMembershipsResource(group.RealmId, group.Id, group.Name, groupMembers))
+			g.Resources = append(g.Resources, g.createGroupMembershipsResource(group.RealmId, group.Id, names[group.Id], groupMembers))
 		}
 
 		// Get group roles resources
@@ -363,17 +364,12 @@ func (g *RealmGenerator) InitResources() error {
 		if err != nil {
 			return errors.New("keycloak: could not get details about group " + group.Name + " in Keycloak")
 		}
-		groupRoles := []string{}
-		if len(groupDetails.RealmRoles) > 0 {
-			groupRoles = append(groupRoles, groupDetails.RealmRoles...)
+		hasRoles := len(groupDetails.RealmRoles) > 0
+		for _, clientRoles := range groupDetails.ClientRoles {
+			hasRoles = hasRoles || len(clientRoles) > 0
 		}
-		if len(groupDetails.ClientRoles) > 0 {
-			for _, clientRoles := range groupDetails.ClientRoles {
-				groupRoles = append(groupRoles, clientRoles...)
-			}
-		}
-		if len(groupRoles) > 0 {
-			g.Resources = append(g.Resources, g.createGroupRolesResource(group.RealmId, group.Id, group.Name, groupRoles))
+		if hasRoles {
+			g.Resources = append(g.Resources, g.createGroupRolesResource(group.RealmId, group.Id, names[group.Id]))
 		}
 	}
 
