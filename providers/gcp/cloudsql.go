@@ -89,7 +89,7 @@ func (g *CloudSQLGenerator) loadDBInstances(ctx context.Context, svc *sqladmin.S
 		case "FAILED", "SUSPENDED":
 			return ineligible(sqlInstance, name, "its state is "+instance.State, explicit)
 		default: // Creation, deletion, maintenance, repair or an unknown state.
-			return unsettled(sqlInstance, name, instance.State)
+			return unsettled(sqlInstance, name)
 		}
 		if instance.Settings == nil || instance.Settings.Tier == "" || instance.DatabaseVersion == "" {
 			return errors.New("cloudsql: incomplete instance settings")

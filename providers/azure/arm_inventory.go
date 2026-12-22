@@ -5,7 +5,6 @@ package azure
 import (
 	"context"
 	"crypto/sha256"
-	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -15,6 +14,8 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
+
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 // The pinned SDK has no service clients for Managed Identity, AKS or
@@ -28,7 +29,7 @@ type armInventory struct {
 func (az *AzureService) inventory(provider, version string) (*armInventory, error) {
 	sub, group, credential, opts := az.getClientArgs()
 	if !armSegment(sub) || (group != "" && !armSegment(group)) {
-		return nil, errors.New("invalid ARM subscription or resource group")
+		return nil, importreport.Guidance("invalid ARM subscription or resource group")
 	}
 	client, err := arm.NewClient("github.com/chenrui333/terraformer/providers/azure", "v1.0.0", credential, opts)
 	if err != nil {
@@ -212,7 +213,7 @@ func (az *AzureService) targets(a *armInventory, kind, collection string, family
 				if f.ServiceName == "" {
 					continue // Global IDs may belong to another type.
 				}
-				return nil, fmt.Errorf("%s requires an ARM ID in the selected subscription and resource group", kind)
+				return nil, importreport.Guidance(kind + " requires an ARM ID in the selected subscription and resource group")
 			}
 			key := strings.ToLower(parent)
 			target := targets[key]
@@ -261,28 +262,25 @@ func parentIDs(groups ...armTargets) []string {
 	return parents
 }
 
-// The log names what follows the subscription and resource group. Returned
-// errors are redacted by the caller, so the log carries the reason too.
+// Messages name only what follows the subscription and resource group.
 func armLabel(id string) string {
 	return id[strings.LastIndex(id, "/providers/")+1:]
 }
 
 // ineligibleARM logs an object that Terraform cannot own, and fails if an
-// exact ID asked for it.
+// exact ID asked for it. The reason must not contain text from a response.
 func ineligibleARM(id, reason string, explicit bool) error {
-	log.Printf("Skipping %s: %s", armLabel(id), reason)
 	if explicit {
-		return fmt.Errorf("selected %s cannot be imported: %s", armLabel(id), reason)
+		return importreport.Guidance(fmt.Sprintf("selected %q cannot be imported: %s", armLabel(id), reason))
 	}
+	log.Printf("Skipping %q: %s", armLabel(id), reason)
 	return nil
 }
 
 // unsettledARM fails the import. Omitting an object that is only changing
 // state would make Terraform plan to destroy it.
-func unsettledARM(id, state string) error {
-	err := fmt.Errorf("%s is not settled (state %q); retry the import later", armLabel(id), state)
-	log.Print(err)
-	return err
+func unsettledARM(id string) error {
+	return importreport.Guidance(fmt.Sprintf("%q is still changing state; retry the import later", armLabel(id)))
 }
 
 func (az *AzureService) appendARM(kind, id, name string) {
