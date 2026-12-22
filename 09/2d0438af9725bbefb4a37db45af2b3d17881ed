@@ -1,0 +1,35 @@
+tests/providers/tencentcloud_case.py
+  h_9df9c32c3f321d 47-50
+tests/providers/vault_case.py
+  h_9df9c32c3f321d 23-24,29
+tests/providers/yandex_case.py
+  h_9df9c32c3f321d 14,25-28,32,34-35
+tests/providers/xenorchestra_case.py
+  h_9df9c32c3f321d 40,74
+tests/providers/functional.py
+  h_9df9c32c3f321d 12,15,22,31-69,81-85,90-93,99-101,103-104,106-111,128,141-145,151-170,172-174,209,225-226,229-234,238-243,245-251,282-287,308-309
+  h_9df9c32c3f321d 227-228
+tests/providers/test_functional.py
+  h_9df9c32c3f321d 1-130
+tests/providers/kafka_case.py
+  h_9df9c32c3f321d 45,50-51,78-81,88,90,92
+tests/providers/yandex/main.go
+  h_9df9c32c3f321d 38,69-92,98-99,102
+tests/providers/mikrotik_case.py
+  h_9df9c32c3f321d 41
+tests/providers/cloudflare_workers_case.py
+  h_9df9c32c3f321d 99,102-103
+tests/providers/grafana_case.py
+  h_9df9c32c3f321d 24,41-44,49-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "092d0438af9725bbefb4a37db45af2b3d17881ed",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
