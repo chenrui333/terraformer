@@ -87,15 +87,20 @@ func TestRepositoryChildResourcesPaginateAndMap(t *testing.T) {
 		case "/repos/test-org/test-repo/hooks":
 			switch page {
 			case 1:
-				writeGitHubTestPage(w, r, server.URL, 2, `[{"id":101}]`)
+				writeGitHubTestPage(w, r, server.URL, 2, `[{"id":101,"config":{"url":"https://ci.example.test/hook"}}]`)
 			case 2:
-				writeGitHubTestPage(w, r, server.URL, 0, `[{"id":102}]`)
+				writeGitHubTestPage(w, r, server.URL, 0, `[{"id":102,"config":{"url":"https://ci.example.test/hook"}}]`)
 			default:
 				unexpectedGitHubPage(t, w, r, page)
 			}
 		case "/repos/test-org/test-repo/collaborators":
 			switch page {
 			case 1:
+				if r.URL.Query().Get("affiliation") != "direct" {
+					// Owners and team members have no grant of their own.
+					writeGitHubTestPage(w, r, server.URL, 2, `[{"login":"alice"},{"login":"org-owner"}]`)
+					return
+				}
 				writeGitHubTestPage(w, r, server.URL, 2, `[{"login":"alice"}]`)
 			case 2:
 				writeGitHubTestPage(w, r, server.URL, 0, `[{"login":"bob"}]`)

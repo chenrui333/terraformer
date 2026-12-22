@@ -188,6 +188,26 @@ func TestVaultMalformedRoleListingFails(t *testing.T) {
 	}
 }
 
+func TestVaultLDAPDirectoryNames(t *testing.T) {
+	for _, entity := range []string{"group", "user"} {
+		service, list := "ldap_auth_backend_"+entity, "auth/ldap/"+entity+"s"
+		p := vaultFixture(t, map[string]string{
+			"/v1/sys/auth": `{"data":{"ldap/":{"type":"ldap"}}}`,
+			"/v1/" + list:  `{"data":{"keys":["DOMAIN\\ops","C# 100%","readers"]}}`,
+		})
+		rows := discover(t, p, service)
+		if len(rows) != 3 || rows[0].InstanceState.ID != list+`/DOMAIN\ops` || rows[1].InstanceState.ID != list+"/C# 100%" {
+			t.Fatalf("lost %s names: %v", entity, rows)
+		}
+		if err := p.ValidateImportPlan(map[string][]terraformutils.Resource{service: rows}); err != nil {
+			t.Fatal(err)
+		}
+		if rows := discover(t, p, service, service+"="+list+`/DOMAIN\ops`); len(rows) != 1 {
+			t.Fatalf("filter lost %s name: %v", entity, rows)
+		}
+	}
+}
+
 func TestVaultUnsafeDiscoveryPaths(t *testing.T) {
 	for _, tc := range []struct {
 		service, index, result string
@@ -197,6 +217,7 @@ func TestVaultUnsafeDiscoveryPaths(t *testing.T) {
 		{"approle_auth_backend_role", "/v1/sys/auth", `{"../secret/data/":{"type":"approle"}}`},
 		{"mount", "/v1/sys/mounts", `{"team//secrets/":{"type":"kv"}}`},
 		{"mount", "/v1/sys/mounts", `{"team/%2e%2e/":{"type":"kv"}}`},
+		{"ldap_auth_backend_group", "/v1/sys/auth", `{"team/%2e%2e/":{"type":"ldap"}}`},
 	} {
 		t.Run(tc.service, func(t *testing.T) {
 			p := vaultFixture(t, map[string]string{tc.index: `{"data":` + tc.result + `}`})

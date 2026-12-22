@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"testing"
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
@@ -186,6 +187,38 @@ func TestWorkerRouteReadAndImportIDs(t *testing.T) {
 	}
 	if got := state.Meta["import_id"]; got != "zone-123/route-456" {
 		t.Fatalf("route import ID = %v, want zone-123/route-456", got)
+	}
+}
+
+func TestWorkerRoutesStayInTheSelectedAccount(t *testing.T) {
+	for accountID, want := range map[string][]string{"account-a": {"route-a"}, "": {"route-a", "route-b"}} {
+		t.Run("account "+accountID, func(t *testing.T) {
+			api := newCloudflareWorkersTestAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/zones":
+					writeCloudflareWorkersTestResponse(t, w, []map[string]any{
+						{"id": "a", "name": "a.test", "account": map[string]string{"id": "account-a"}},
+						{"id": "b", "name": "b.test", "account": map[string]string{"id": "account-b"}},
+					}, nil)
+				case "/zones/a/workers/routes", "/zones/b/workers/routes":
+					id := "route-" + r.URL.Path[len("/zones/"):len("/zones/a")]
+					writeCloudflareWorkersTestResponse(t, w, []map[string]string{{"id": id, "pattern": "*.test/*"}}, nil)
+				default:
+					t.Errorf("unexpected path %q", r.URL.Path)
+				}
+			}))
+			g := &WorkersGenerator{}
+			if err := g.appendWorkerRouteResources(t.Context(), api, accountID); err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, r := range g.Resources {
+				got = append(got, r.InstanceState.ID)
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("routes = %v, want %v", got, want)
+			}
+		})
 	}
 }
 
