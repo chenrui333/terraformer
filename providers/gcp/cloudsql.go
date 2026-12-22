@@ -33,18 +33,23 @@ func (g *CloudSQLGenerator) InitResources() error {
 
 func (g *CloudSQLGenerator) loadDBInstances(ctx context.Context, svc *sqladmin.Service, project string) error {
 	var instances, parents []string
-	if g.selects(sqlInstance, sqlDatabase) {
+	wantInstances, wantDatabases := g.selects(sqlInstance, sqlDatabase), g.selects(sqlDatabase, sqlInstance)
+	if wantInstances {
 		instances = g.exactNames(sqlInstance, "", "name")
 	} else {
 		instances = []string{}
 	}
 	var children map[string][]string
-	if g.selects(sqlDatabase, sqlInstance) {
-		parents = slices.DeleteFunc(g.values(sqlDatabase, "instance"), func(name string) bool { return !resourceSegment(name) })
-		if ids := g.values(sqlDatabase, "id"); ids != nil {
+	parentNames, databaseIDs := g.values(sqlDatabase, "instance"), g.values(sqlDatabase, "id")
+	explicitDatabases := g.typed(sqlDatabase, "id", "instance")
+	if !wantDatabases {
+		parents = []string{}
+	} else if explicitDatabases {
+		parents = slices.DeleteFunc(slices.Clone(parentNames), func(name string) bool { return !resourceSegment(name) })
+		if databaseIDs != nil {
 			children = make(map[string][]string)
 			names := g.values(sqlDatabase, "name")
-			for _, id := range ids {
+			for _, id := range databaseIDs {
 				parent, name, _ := strings.Cut(id, ":")
 				if resourceSegment(parent) && resourceSegment(name) && matchesValue(parents, parent) && matchesValue(names, name) {
 					children[parent] = append(children[parent], name)
@@ -56,8 +61,13 @@ func (g *CloudSQLGenerator) loadDBInstances(ctx context.Context, svc *sqladmin.S
 			}
 			slices.Sort(parents)
 		}
-	} else {
-		parents = []string{}
+	}
+	selectsParent := func(name string) bool {
+		if parents != nil {
+			return slices.Contains(parents, name)
+		}
+		return matchesValue(parentNames, name) && (databaseIDs == nil ||
+			slices.ContainsFunc(databaseIDs, func(id string) bool { return strings.HasPrefix(id, name+":") }))
 	}
 
 	var resources []terraformutils.Resource
@@ -65,21 +75,37 @@ func (g *CloudSQLGenerator) loadDBInstances(ctx context.Context, svc *sqladmin.S
 		if instance.Project != project || !resourceSegment(instance.Name) {
 			return errors.New("cloudsql: invalid instance identity")
 		}
-		if instance.State != "RUNNABLE" || instance.OnPremisesConfiguration != nil || instance.InstanceType == "ON_PREMISES_INSTANCE" {
+		name := instance.Name
+		wanted, wantedParent := wantInstances && g.selected(sqlInstance, name, "name", name), selectsParent(name)
+		if !wanted && !wantedParent {
 			return nil
+		}
+		explicit := (wanted && g.typed(sqlInstance, "id", "name")) || (wantedParent && explicitDatabases)
+		if instance.OnPremisesConfiguration != nil || instance.InstanceType == "ON_PREMISES_INSTANCE" {
+			return ineligible(sqlInstance, name, "it represents an external server", explicit)
+		}
+		switch instance.State {
+		case "RUNNABLE":
+		case "FAILED", "SUSPENDED":
+			return ineligible(sqlInstance, name, "its state is "+instance.State, explicit)
+		default: // Creation, deletion, maintenance, repair or an unknown state.
+			return unsettled(sqlInstance, name, instance.State)
 		}
 		if instance.Settings == nil || instance.Settings.Tier == "" || instance.DatabaseVersion == "" {
 			return errors.New("cloudsql: incomplete instance settings")
 		}
-		name := instance.Name
-		if matchesValue(instances, name) {
+		if wanted {
 			resources = append(resources, terraformutils.NewResource(name, name, "google_"+sqlInstance, g.ProviderName,
 				map[string]string{"project": project, "name": name, "deletion_protection": "true"}, nil, nil))
 		}
-		// Replicas share the primary's databases. The provider cannot read
-		// database settings on a stopped instance (activation policy NEVER).
-		if !matchesValue(parents, name) || instance.MasterInstanceName != "" || instance.InstanceType != "CLOUD_SQL_INSTANCE" || instance.Settings.ActivationPolicy != "ALWAYS" {
+		if !wantedParent {
 			return nil
+		}
+		if instance.MasterInstanceName != "" || instance.InstanceType != "CLOUD_SQL_INSTANCE" {
+			return ineligible(sqlDatabase, name+":*", "a replica shares the databases of its primary", explicitDatabases)
+		}
+		if instance.Settings.ActivationPolicy != "ALWAYS" {
+			return ineligible(sqlDatabase, name+":*", "the provider cannot read databases of a stopped instance", explicitDatabases)
 		}
 		dbs, err := g.loadDBs(ctx, svc, instance, children[name])
 		if err != nil {
@@ -113,6 +139,9 @@ func (g *CloudSQLGenerator) loadDBInstances(ctx context.Context, svc *sqladmin.S
 		for _, name := range targets {
 			instance, err := svc.Instances.Get(project, name).Context(ctx).Do()
 			if err != nil {
+				if g.absent(sqlInstance, "", name, err) {
+					continue
+				}
 				return fmt.Errorf("get cloudsql instance: %w", err)
 			}
 			if instance.Name != name {
@@ -141,6 +170,9 @@ func (g *CloudSQLGenerator) loadDBs(ctx context.Context, svc *sqladmin.Service, 
 		for _, name := range names {
 			db, err := svc.Databases.Get(project, parent, name).Context(ctx).Do()
 			if err != nil {
+				if g.absent(sqlDatabase, "", parent+":"+name, err) {
+					continue
+				}
 				return nil, err
 			}
 			if db.Name != name {
@@ -154,10 +186,13 @@ func (g *CloudSQLGenerator) loadDBs(ctx context.Context, svc *sqladmin.Service, 
 		if db.Instance != parent || db.Project != project || !resourceSegment(db.Name) {
 			return nil, errors.New("invalid database identity")
 		}
+		id := parent + ":" + db.Name
 		if sqlSystemDatabase(instance.DatabaseVersion, db.Name) {
+			if err := ineligible(sqlDatabase, id, "it is an engine system database", names != nil); err != nil {
+				return nil, err
+			}
 			continue
 		}
-		id := parent + ":" + db.Name
 		r := terraformutils.NewResource(id, id, "google_"+sqlDatabase, g.ProviderName,
 			map[string]string{"project": project, "instance": parent, "name": db.Name}, nil, nil)
 		// Preserve Terraformer's instance:database filter and read identity;

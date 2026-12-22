@@ -47,7 +47,7 @@ def case(key):
     for index, group in enumerate(("batch", "core")):
         update = {"maxUnavailable": 1} if index else {"maxUnavailablePercentage": 25}
         responses[f"{nodes}/{group}"] = {"nodegroup": {
-            "clusterName": name, "nodegroupName": group, "status": "ACTIVE", "version": "1.34",
+            "clusterName": name, "nodegroupName": group, "status": ("DEGRADED", "UPDATING")[index], "version": "1.34",
             "nodegroupArn": f"{arn}:nodegroup/{name}/{group}/11111111-2222-3333-4444-55555555555{index}",
             "nodeRole": f"{role}/nodes", "subnets": subnets, "instanceTypes": ["m6i.large"],
             "amiType": "AL2023_x86_64_STANDARD", "capacityType": "ON_DEMAND", "labels": {"pool": group},
@@ -57,6 +57,8 @@ def case(key):
     responses[f"{nodes}/batch"]["nodegroup"]["launchTemplate"] = {
         "id": "lt-0123456789abcdef0", "name": "fixture-batch", "version": "2",
     }
+    responses[f"{nodes}/batch"]["nodegroup"]["health"] = {"issues": [
+        {"code": "AsgInstanceLaunchFailures", "message": "fixture", "resourceIds": ["i-0123456789abcdef0"]}]}
     responses[f"{nodes}/core"]["nodegroup"]["diskSize"] = 20
 
     def handle(method, host, path, query, body):
@@ -78,6 +80,9 @@ def case(key):
                 return 200, {"associations": [association]}
         if not query and path in responses:
             return 200, responses[path]
+        if path == "/clusters/fixture-elsewhere/node-groups" and not query:
+            # The filter also names a cluster that lives in another region.
+            return 404, {"message": "No cluster found"}, {"x-amzn-ErrorType": "ResourceNotFoundException"}
         return None
 
     def identity(typ, attrs):
@@ -104,7 +109,7 @@ def case(key):
     policy_id = f"{name}#{readers}#{policy}"
     fixture = api_case(
         key, "eks", "eks", handle,
-        flags=[f"--filter=aws_eks_node_group='{name}:batch':'{name}:core'",
+        flags=[f"--filter=aws_eks_node_group='{name}:batch':'{name}:core':'fixture-elsewhere:batch'",
                f"--filter=eks_fargate_profile='{name}:serverless'",
                f"--filter=eks_identity_provider_config='{name}:workforce'",
                f'--filter="aws_eks_pod_identity_association={name},{pod}"',
@@ -114,7 +119,7 @@ def case(key):
                   "aws_eks_identity_provider_config": [f"{name}:workforce"],
                   "aws_eks_pod_identity_association": [pod],
                   "aws_eks_access_policy_association": [policy_id]},
-        discovery=[nodes, profiles, providers, identities, access],
+        discovery=[nodes, "/clusters/fixture-elsewhere/node-groups", profiles, providers, identities, access],
         reads=[f"{nodes}/batch", f"{nodes}/core", f"{profiles}/serverless", f"{providers}/describe",
                f"{identities}/{pod}", policies],
     )

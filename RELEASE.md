@@ -42,8 +42,14 @@ Use this checklist when cutting a new Terraformer release.
   mode. Set `GOVULNCHECK_SCAN_LEVEL=symbol` when a deeper local symbol scan is
   needed and the runtime cost is acceptable. Set `RUN_GORELEASER_SNAPSHOT=1`
   only when a local monolithic snapshot is practical.
-4. Run the `release` workflow manually with an empty `release_tag` to exercise
-   the fanout/fanin snapshot path in GitHub Actions.
+4. Run the `release` workflow manually on `main` with an empty `release_tag`
+   and `native_smoke` enabled. Every `Execute snapshot` job must succeed on its
+   hosted platform; a local run does not replace one.
+   - A job cancelled with no steps and the annotation "not acquired by Runner"
+     never ran. Within three days, retry only that job against the same
+     verified artifacts: `gh run rerun <run> --job <job>`.
+   - A job with a failed step is an execution failure. Fix it, then repeat the
+     whole snapshot on the new commit.
 5. Confirm the GitHub release body, tag, and artifact list are final.
 6. Create and push the release tag from the intended `main` commit:
    ```sh

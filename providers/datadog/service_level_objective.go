@@ -50,16 +50,39 @@ func (g *ServiceLevelObjectiveGenerator) InitResources() error {
 	auth := g.Args["auth"].(context.Context)
 	api := datadogV1.NewServiceLevelObjectivesApi(datadogClient)
 
+	// A single request returns at most 1000 objectives.
+	items, cancel := api.ListSLOsWithPagination(auth)
+	defer cancel()
 	var slos []datadogV1.ServiceLevelObjective
-	resp, httpResp, err := api.ListSLOs(auth)
-	if httpResp != nil && httpResp.Body != nil {
-		_ = httpResp.Body.Close()
+	for item := range items {
+		if item.Error != nil {
+			return item.Error
+		}
+		slos = append(slos, item.Item)
 	}
-	if err != nil {
-		return err
-	}
-
-	slos = append(slos, resp.GetData()...)
 	g.Resources = g.createResources(slos)
 	return nil
+}
+
+// PostConvertHook drops warnings that were never set. The provider reads them
+// as zero, which would be a warning below the target.
+func (g *ServiceLevelObjectiveGenerator) PostConvertHook() error {
+	for _, r := range g.Resources {
+		omitZeros(r.Item, "warning_threshold", "target_threshold")
+		thresholds, _ := r.Item["thresholds"].([]interface{})
+		for _, threshold := range thresholds {
+			if fields, ok := threshold.(map[string]interface{}); ok {
+				omitZeros(fields, "warning")
+			}
+		}
+	}
+	return nil
+}
+
+func omitZeros(item map[string]interface{}, fields ...string) {
+	for _, field := range fields {
+		if item[field] == "0" {
+			delete(item, field)
+		}
+	}
 }

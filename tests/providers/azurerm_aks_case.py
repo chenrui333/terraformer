@@ -14,7 +14,7 @@ def case(key):
                    'provisioningState': 'Succeeded', 'oidcIssuerProfile': {'enabled': True, 'issuerURL': ISSUER},
                    'securityProfile': {'workloadIdentity': {'enabled': True}},
                    'networkProfile': {'networkPlugin': 'azure', 'networkPluginMode': 'overlay'}}}
-    creating = dict(cluster, id=cluster_id + '-new', name='fixture-aks-new', properties={'provisioningState': 'Creating'})
+    failed = dict(cluster, id=cluster_id + '-bad', name='fixture-aks-bad', properties={'provisioningState': 'Failed'})
     pools = cluster_id + '/agentPools'
     pool_id = pools + '/orders'
     props = {'provisioningState': 'Succeeded', 'mode': 'User', 'type': 'VirtualMachineScaleSets',
@@ -25,10 +25,12 @@ def case(key):
              'upgradeSettings': {'maxSurge': '33%', 'drainTimeoutInMinutes': 30, 'nodeSoakDurationInMinutes': 5}}
     pool = {'id': pool_id, 'name': 'orders', 'type': cluster['type'] + '/agentPools', 'properties': props}
     system = dict(pool, id=pools + '/system', name='system', properties=dict(props, mode='System'))
-    deleting = dict(pool, id=pools + '/old', name='old', properties=dict(props, provisioningState='Deleting'))
+    canceled = dict(pool, id=pools + '/old', name='old', properties=dict(props, provisioningState='Canceled'))
+    # AKS can list pools under lowercase segments that AzureRM cannot parse.
+    listed = dict(pool, id=pool_id.replace('/resourceGroups/', '/resourcegroups/'))
     result = arm_case(
         ['--resources=aks'],
-        {BASE + collection: (version, [creating], [cluster]), pools: (version, [system, deleting], [pool])},
+        {BASE + collection: (version, [failed], [cluster]), pools: (version, [system, canceled], [listed])},
         version, [pool], {'azurerm_kubernetes_cluster_node_pool': [pool_id]},
     )
 

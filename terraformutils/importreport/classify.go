@@ -41,6 +41,13 @@ var rateLimitPatterns = []string{
 	"ProvisionedThroughputExceededException",
 }
 
+// Guidance is an explanation written by Terraformer that ProviderFailure may
+// print. Its text must never include a remote error, response, credential or
+// URL. Quote object names with %q. Any error it is joined to stays withheld.
+type Guidance string
+
+func (g Guidance) Error() string { return string(g) }
+
 // ProviderFailure keeps the cause available for cancellation and error
 // classification, but never prints a remote response, credential or URL.
 func ProviderFailure(operation string, cause error) error {
@@ -53,7 +60,11 @@ type providerFailure struct {
 }
 
 func (e *providerFailure) Error() string {
-	return e.operation + " failed (" + string(ClassifyError(e.cause)) + "; provider details withheld)"
+	category := string(ClassifyError(e.cause))
+	if guidance, ok := errors.AsType[Guidance](e.cause); ok {
+		return e.operation + " failed (" + category + "): " + string(guidance)
+	}
+	return e.operation + " failed (" + category + "; provider details withheld)"
 }
 
 func (e *providerFailure) Unwrap() error { return e.cause }

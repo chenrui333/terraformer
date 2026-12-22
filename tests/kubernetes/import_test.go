@@ -132,9 +132,9 @@ current-context: local
 			report := tc.service + ".json"
 			args := []string{"import", tc.provider, "--resources=" + tc.service, "--connect=false", "--verbose"}
 			if tc.service == "secrets" {
-				// Exclude Helm storage explicitly. Even when selected, the
-				// controller-owned Secret must not be refreshed or exported.
-				args = append(args, "--filter=Name=id;Value=sample/empty:sample/managed-web")
+				// Even when selected, neither a controller-owned Secret nor a
+				// Helm release record may be refreshed or exported.
+				args = append(args, "--filter=Name=id;Value=sample/empty:sample/managed-web:sample/sh.helm.release.v1.demo.v1")
 			}
 			api.seen.Clear()
 			run(t, root, "terraformer", append(args, "--report="+report)...)
@@ -151,6 +151,19 @@ current-context: local
 				api.checkInventory(t, dir, tc)
 				if !bytes.Equal(before, api.readSafe(t, state)) {
 					t.Fatal("unchanged cluster inventory produced different state")
+				}
+			})
+			t.Run("denied", func(t *testing.T) {
+				state := filepath.Join(dir, "terraform.tfstate")
+				before := api.readSafe(t, state)
+				api.denied.Store(tc.list)
+				defer api.denied.Store("")
+				api.seen.Clear()
+				runCommand(t, root, "terraformer", tc.provider, args...)
+				api.require(t, identityPath, tc.list)
+				api.checkInventory(t, dir, tc)
+				if !bytes.Equal(before, api.readSafe(t, state)) {
+					t.Fatal("denied discovery replaced the previous state")
 				}
 			})
 			if tc.service == "namespaces" || tc.service == "release" {
@@ -230,6 +243,7 @@ type fixtureAPI struct {
 	cases     []importCase
 	seen      sync.Map
 	replaced  atomic.Bool
+	denied    atomic.Value
 	forbidden []string
 }
 
@@ -311,12 +325,22 @@ func newFixtureAPI(t *testing.T) *fixtureAPI {
 	const canary = "omit-this-controller-data"
 	encodedCanary := base64.StdEncoding.EncodeToString([]byte(canary))
 	api := &fixtureAPI{forbidden: []string{"omit-this", encodedCanary}}
+	api.denied.Store("")
 	responses := map[string]string{
-		"/api": `{"kind":"APIVersions","apiVersion":"v1","versions":["v1"]}`,
-		"/apis": `{"kind":"APIGroupList","apiVersion":"v1","groups":[
-			{"name":"apps","versions":[{"groupVersion":"apps/v1","version":"v1"}],"preferredVersion":{"groupVersion":"apps/v1","version":"v1"}},
-			{"name":"rbac.authorization.k8s.io","versions":[{"groupVersion":"rbac.authorization.k8s.io/v1","version":"v1"}],"preferredVersion":{"groupVersion":"rbac.authorization.k8s.io/v1","version":"v1"}}]}`,
+		"/api":     `{"kind":"APIVersions","apiVersion":"v1","versions":["v1"]}`,
 		"/version": `{"major":"1","minor":"36","gitVersion":"v1.36.0"}`,
+	}
+	// Objects created by the control plane. Like the chart's copy of every
+	// kind below, they have no individual GET route and must never be read.
+	builtin := map[string]string{
+		"namespaces":          `{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"kube-public"}}`,
+		"configmaps":          `{"apiVersion":"v1","kind":"ConfigMap","metadata":{"namespace":"sample","name":"kube-root-ca.crt"},"data":{"ca.crt":"omit-this-ca"}}`,
+		"services":            `{"apiVersion":"v1","kind":"Service","metadata":{"namespace":"default","name":"kubernetes"},"spec":{"clusterIP":"10.96.0.1"}}`,
+		"roles":               `{"metadata":{"namespace":"kube-public","name":"omit-this-role","labels":{"kubernetes.io/bootstrapping":"rbac-defaults"}}}`,
+		"rolebindings":        `{"metadata":{"namespace":"kube-public","name":"omit-this-binding","labels":{"kubernetes.io/bootstrapping":"rbac-defaults"}}}`,
+		"clusterroles":        `{"metadata":{"name":"omit-this-role","labels":{"kubernetes.io/bootstrapping":"rbac-defaults"}}}`,
+		"clusterrolebindings": `{"metadata":{"name":"omit-this-binding","labels":{"kubernetes.io/bootstrapping":"rbac-defaults"}}}`,
+		"priorityclasses":     `{"metadata":{"name":"system-omit-this-critical"},"value":2000000000}`,
 	}
 	resources := map[string][]string{}
 	add := func(service, typ, id, object string, want ...string) {
@@ -336,7 +360,14 @@ func newFixtureAPI(t *testing.T) *fixtureAPI {
 			prefix += "/namespaces/" + header.Metadata.Namespace
 		}
 		read := prefix + "/" + service + "/" + header.Metadata.Name
-		responses[list] = fmt.Sprintf(`{"apiVersion":%q,"kind":%q,"items":[%s]}`, version, header.Kind+"List", object)
+		// The first page holds only objects that Terraform must not own.
+		excluded := fmt.Sprintf(`{"metadata":{"namespace":%q,"name":"omit-this-chart-object","labels":{"app.kubernetes.io/managed-by":"Helm"},
+			"annotations":{"meta.helm.sh/release-name":"demo","meta.helm.sh/release-namespace":"sample"}}}`, header.Metadata.Namespace)
+		if object := builtin[service]; object != "" {
+			excluded += "," + object
+		}
+		responses[list] = fmt.Sprintf(`{"apiVersion":%q,"kind":%q,"metadata":{"continue":"page-2"},"items":[%s]}`, version, header.Kind+"List", excluded)
+		responses[list+"?page-2"] = fmt.Sprintf(`{"apiVersion":%q,"kind":%q,"items":[%s]}`, version, header.Kind+"List", object)
 		responses[read] = object
 		api.cases = append(api.cases, importCase{"kubernetes", service, typ, id, list, read, want})
 	}
@@ -379,13 +410,87 @@ func newFixtureAPI(t *testing.T) *fixtureAPI {
 		`{"apiVersion":"rbac.authorization.k8s.io/v1","kind":"ClusterRoleBinding","metadata":{"name":"read-inventory","resourceVersion":"130","uid":"crb-1"},
 		"roleRef":{"apiGroup":"rbac.authorization.k8s.io","kind":"ClusterRole","name":"inventory-reader"},
 		"subjects":[{"kind":"ServiceAccount","namespace":"sample","name":"observer"}]}`, "inventory-reader", "observer", "sample")
+	add("serviceaccounts", "kubernetes_service_account_v1", "sample/observer",
+		`{"apiVersion":"v1","kind":"ServiceAccount","metadata":{"namespace":"sample","name":"observer","resourceVersion":"140","uid":"sa-1"},
+		"automountServiceAccountToken":false,"imagePullSecrets":[{"name":"registry-pull"}]}`, "registry-pull", "automount_service_account_token")
+	add("limitranges", "kubernetes_limit_range_v1", "sample/container-defaults",
+		`{"apiVersion":"v1","kind":"LimitRange","metadata":{"namespace":"sample","name":"container-defaults","resourceVersion":"141","uid":"lr-1"},
+		"spec":{"limits":[{"type":"Container","default":{"cpu":"500m"},"defaultRequest":{"cpu":"50m"},"max":{"memory":"2Gi"}}]}}`, "Container", "500m", "50m", "2Gi")
+	add("resourcequotas", "kubernetes_resource_quota_v1", "sample/compute",
+		`{"apiVersion":"v1","kind":"ResourceQuota","metadata":{"namespace":"sample","name":"compute","resourceVersion":"142","uid":"rq-1"},
+		"spec":{"hard":{"requests.cpu":"4","limits.memory":"16Gi","pods":"20"},"scopes":["NotTerminating"]},"status":{"used":{"pods":"2"}}}`, "requests.cpu", "limits.memory", "16Gi", "NotTerminating")
+	add("persistentvolumeclaims", "kubernetes_persistent_volume_claim_v1", "sample/data",
+		`{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"namespace":"sample","name":"data","resourceVersion":"143","uid":"pvc-1",
+			"annotations":{"pv.kubernetes.io/bind-completed":"yes"},"finalizers":["kubernetes.io/pvc-protection"]},
+		"spec":{"accessModes":["ReadWriteOnce"],"resources":{"requests":{"storage":"10Gi"}},"storageClassName":"fast","volumeMode":"Filesystem","volumeName":"pvc-volume-1"},
+		"status":{"phase":"Bound"}}`, "ReadWriteOnce", "10Gi", "fast", "pvc-volume-1", "wait_until_bound")
+	// Empty selectors and an empty egress rule all mean "everything".
+	add("networkpolicies", "kubernetes_network_policy_v1", "sample/isolate",
+		`{"apiVersion":"networking.k8s.io/v1","kind":"NetworkPolicy","metadata":{"namespace":"sample","name":"isolate","resourceVersion":"144","uid":"np-1"},
+		"spec":{"podSelector":{},"policyTypes":["Ingress","Egress"],"egress":[{}],"ingress":[
+			{"from":[{"namespaceSelector":{}},{"ipBlock":{"cidr":"10.0.0.0/8","except":["10.1.0.0/16"]}}],"ports":[{"port":"http","protocol":"TCP"},{"port":8000,"endPort":8010,"protocol":"TCP"}]},
+			{"from":[{"namespaceSelector":{"matchLabels":{"team":"platform"}},"podSelector":{}}]}]}}`,
+		"pod_selector", "namespace_selector", "egress", "10.1.0.0/16", "8010", "platform")
+	add("ingresses", "kubernetes_ingress_v1", "sample/web",
+		`{"apiVersion":"networking.k8s.io/v1","kind":"Ingress","metadata":{"namespace":"sample","name":"web","resourceVersion":"145","uid":"ing-1"},
+		"spec":{"ingressClassName":"public","tls":[{"hosts":["web.example.test"],"secretName":"web-tls"}],
+			"rules":[{"host":"web.example.test","http":{"paths":[{"path":"/api","pathType":"Prefix","backend":{"service":{"name":"web","port":{"number":80}}}}]}}]},
+		"status":{"loadBalancer":{"ingress":[{"ip":"192.0.2.20"}]}}}`, "public", "web.example.test", "web-tls", "Prefix")
+	add("ingressclasses", "kubernetes_ingress_class_v1", "public",
+		`{"apiVersion":"networking.k8s.io/v1","kind":"IngressClass","metadata":{"name":"public","resourceVersion":"146","uid":"ic-1"},
+		"spec":{"controller":"example.test/ingress","parameters":{"apiGroup":"example.test","kind":"IngressParameters","name":"public","scope":"Cluster"}}}`, "example.test/ingress", "IngressParameters")
+	add("horizontalpodautoscalers", "kubernetes_horizontal_pod_autoscaler_v2", "sample/web",
+		`{"apiVersion":"autoscaling/v2","kind":"HorizontalPodAutoscaler","metadata":{"namespace":"sample","name":"web","resourceVersion":"147","uid":"hpa-1"},
+		"spec":{"minReplicas":2,"maxReplicas":9,"scaleTargetRef":{"apiVersion":"apps/v1","kind":"Deployment","name":"web"},
+			"metrics":[{"type":"Resource","resource":{"name":"cpu","target":{"type":"Utilization","averageUtilization":65}}}],
+			"behavior":{"scaleDown":{"stabilizationWindowSeconds":240,"selectPolicy":"Min","policies":[{"type":"Percent","value":25,"periodSeconds":45}]},
+				"scaleUp":{"stabilizationWindowSeconds":0,"selectPolicy":"Max","policies":[{"type":"Pods","value":4,"periodSeconds":15}]}}},
+		"status":{"currentReplicas":2,"desiredReplicas":2}}`, "Utilization", "65", "240", "Percent", "Pods")
+	add("poddisruptionbudgets", "kubernetes_pod_disruption_budget_v1", "sample/web",
+		`{"apiVersion":"policy/v1","kind":"PodDisruptionBudget","metadata":{"namespace":"sample","name":"web","resourceVersion":"148","uid":"pdb-1","generation":1},
+		"spec":{"minAvailable":"50%","selector":{"matchLabels":{"app":"web"}}},"status":{"disruptionsAllowed":1}}`, "min_available", "50%", "web")
+	add("storageclasses", "kubernetes_storage_class_v1", "fast",
+		`{"apiVersion":"storage.k8s.io/v1","kind":"StorageClass","metadata":{"name":"fast","resourceVersion":"149","uid":"sc-1"},
+		"provisioner":"ebs.csi.aws.com","parameters":{"type":"gp3","csi.storage.k8s.io/fstype":"ext4"},"reclaimPolicy":"Retain","allowVolumeExpansion":false,
+		"volumeBindingMode":"WaitForFirstConsumer","mountOptions":["noatime"],
+		"allowedTopologies":[{"matchLabelExpressions":[{"key":"topology.kubernetes.io/zone","values":["zone-a","zone-b"]}]}]}`,
+		"ebs.csi.aws.com", "csi.storage.k8s.io/fstype", "Retain", "WaitForFirstConsumer", "noatime", "zone-b")
+	add("priorityclasses", "kubernetes_priority_class_v1", "batch-low",
+		`{"apiVersion":"scheduling.k8s.io/v1","kind":"PriorityClass","metadata":{"name":"batch-low","resourceVersion":"150","uid":"pc-1","generation":1},
+		"value":1200,"description":"Interruptible batch work","preemptionPolicy":"Never"}`, "1200", "Interruptible batch work", "Never")
+	const podDefaults = `"automountServiceAccountToken":false,"enableServiceLinks":true,"dnsPolicy":"ClusterFirst","schedulerName":"default-scheduler",
+				"terminationGracePeriodSeconds":30,"volumes":[{"name":"scratch","emptyDir":{}}],
+				"containers":[{"name":"agent","image":"example.invalid/agent:2.0","imagePullPolicy":"IfNotPresent",
+					"terminationMessagePath":"/dev/termination-log","terminationMessagePolicy":"File",
+					"resources":{"requests":{"cpu":"20m"}},"volumeMounts":[{"name":"scratch","mountPath":"/scratch"}]}]`
+	add("daemonsets", "kubernetes_daemon_set_v1", "sample/agent",
+		`{"apiVersion":"apps/v1","kind":"DaemonSet","metadata":{"namespace":"sample","name":"agent","resourceVersion":"151","uid":"ds-1","generation":1,
+			"annotations":{"deprecated.daemonset.template.generation":"1"}},
+		"spec":{"selector":{"matchLabels":{"app":"agent"}},"revisionHistoryLimit":10,"updateStrategy":{"type":"RollingUpdate","rollingUpdate":{"maxSurge":0,"maxUnavailable":"10%"}},
+			"template":{"metadata":{"labels":{"app":"agent"}},"spec":{"restartPolicy":"Always","tolerations":[{"key":"dedicated","operator":"Exists","effect":"NoSchedule"}],`+podDefaults+`}}},
+		"status":{"observedGeneration":1,"desiredNumberScheduled":2,"numberReady":2}}`, "example.invalid/agent:2.0", "10%", "dedicated", "empty_dir", "wait_for_rollout")
+	// The provider writes completions and parallelism explicitly. It cannot
+	// represent a job template that leaves them unset.
+	add("cronjobs", "kubernetes_cron_job_v1", "sample/report",
+		`{"apiVersion":"batch/v1","kind":"CronJob","metadata":{"namespace":"sample","name":"report","resourceVersion":"152","uid":"cj-1","generation":1},
+		"spec":{"schedule":"15 3 * * *","timeZone":"Etc/UTC","concurrencyPolicy":"Forbid","suspend":false,"successfulJobsHistoryLimit":2,"failedJobsHistoryLimit":1,
+			"jobTemplate":{"metadata":{},"spec":{"backoffLimit":4,"completions":1,"parallelism":1,"manualSelector":false,
+				"template":{"metadata":{"labels":{"app":"report"}},"spec":{"restartPolicy":"OnFailure",`+podDefaults+`}}}}},
+		"status":{"lastScheduleTime":"2026-12-20T03:15:00Z"}}`, "15 3 * * *", "Etc/UTC", "Forbid", "OnFailure", "empty_dir")
 	// Only qualify an empty, user-owned Secret. The provider reads data into
 	// state for populated Secrets; an empty plan would not prove redaction.
 	const emptySecret = `{"apiVersion":"v1","kind":"Secret","type":"Opaque","metadata":{"namespace":"sample","name":"empty","resourceVersion":"131","uid":"empty-1"}}`
 	add("secrets", "kubernetes_secret_v1", "sample/empty", emptySecret, "Opaque")
+	var groups []string
 	for version, kinds := range resources {
+		if name, v, ok := strings.Cut(version, "/"); ok {
+			served := fmt.Sprintf(`{"groupVersion":%q,"version":%q}`, version, v)
+			groups = append(groups, fmt.Sprintf(`{"name":%q,"versions":[%s],"preferredVersion":%s}`, name, served, served))
+		}
 		responses[apiPath(version)] = fmt.Sprintf(`{"kind":"APIResourceList","apiVersion":"v1","groupVersion":%q,"resources":[%s]}`, version, strings.Join(kinds, ","))
 	}
+	slices.Sort(groups)
+	responses["/apis"] = `{"kind":"APIGroupList","apiVersion":"v1","groups":[` + strings.Join(groups, ",") + `]}`
 
 	const release = `{"name":"demo","namespace":"sample","version":1,"info":{"status":"deployed","description":"omit-this-secret","notes":"omit-this-note"},"chart":{"metadata":` + chartMetadata + `},"config":{"message":"omit-this-value"},"manifest":"# omit-this-manifest"}`
 	var compressed bytes.Buffer
@@ -403,7 +508,7 @@ func newFixtureAPI(t *testing.T) *fixtureAPI {
 	managed := `{"apiVersion":"v1","kind":"Secret","type":"Opaque","metadata":{"namespace":"sample","name":"managed-web",
 		"ownerReferences":[{"apiVersion":"apps/v1","kind":"Deployment","name":"web","uid":"deploy-1","controller":true}]},"data":{"config":"` + encodedCanary + `"}}`
 	// Deliberately provide no individual GET route for either excluded Secret.
-	responses[secretPath] = `{"apiVersion":"v1","kind":"SecretList","items":[` + emptySecret + `,` + managed + `,` + helmSecret + `]}`
+	responses[secretPath] = strings.Replace(responses[secretPath], `"items":[`, `"items":[`+managed+`,`+helmSecret+`,`, 1)
 	const helmRead = "/api/v1/namespaces/sample/secrets"
 	helmList := `{"apiVersion":"v1","kind":"SecretList","items":[` + helmSecret + `]}`
 	responses[helmRead] = helmList
@@ -418,7 +523,11 @@ func newFixtureAPI(t *testing.T) *fixtureAPI {
 			}
 			data, ok = fmt.Sprintf(`{"kind":"Namespace","apiVersion":"v1","metadata":{"name":"kube-system","uid":%q}}`, uid), true
 		}
-		if r.URL.Path == secretPath && r.URL.Query().Get("labelSelector") == "owner=helm" {
+		query := r.URL.Query()
+		if token := query.Get("continue"); token != "" {
+			data, ok = responses[r.URL.Path+"?"+token]
+		}
+		if r.URL.Path == secretPath && query.Get("labelSelector") == "owner=helm" {
 			data = helmList
 		}
 		if !ok || r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer omit-this-auth-token" {
@@ -428,6 +537,10 @@ func newFixtureAPI(t *testing.T) *fixtureAPI {
 		}
 		api.seen.Store(r.URL.Path, true)
 		w.Header().Set("Content-Type", "application/json")
+		if api.denied.Load() == r.URL.Path {
+			w.WriteHeader(http.StatusForbidden)
+			data = `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Forbidden","code":403,"message":"list is forbidden"}`
+		}
 		if _, err := w.Write([]byte(data)); err != nil {
 			t.Error(err)
 		}

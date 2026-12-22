@@ -20,7 +20,7 @@ def case(key):
     result = arm_case(
         ['--resources=managed_identity', '--resource-group=' + GROUP,
          '--filter=azurerm_federated_identity_credential=' + federation_id,
-         '--filter=user_assigned_identity=' + identity_id], {}, '2024-11-30', [identity, federation],
+         '--filter=user_assigned_identity=' + identity_id.replace('/resourceGroups/', '/resourcegroups/')], {}, '2024-11-30', [identity, federation],
         {'azurerm_user_assigned_identity': [identity_id], 'azurerm_federated_identity_credential': [federation_id]},
         lookups={identity_id: identity, federation_id: federation},
     )

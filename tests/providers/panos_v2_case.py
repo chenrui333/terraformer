@@ -68,7 +68,7 @@ OBJECTS = {
         'amber': '<color>color42</color>',
     },
 }
-# Selected but unsupported variants deliberately have no provider read route.
+# Unsupported or unselected variants deliberately have no provider read route.
 SKIPS = {
     SERVICE_PATH: ('<entry name="Mixed"><protocol><tcp><port>80</port></tcp><udp><port>53</port></udp></protocol></entry>'
                    '<entry name="service-https"><protocol><tcp><port>443</port></tcp></protocol></entry>'),
@@ -193,7 +193,7 @@ def identity(kind, attrs):
 def case(provider):
     # Test canonicalization of external importer JSON, including key order.
     tag_ids = ':'.join(b64encode(json.dumps({'name': name, 'location': LOCATION}).encode()).decode()
-                       for name in ('blue', 'amber', 'Reserved'))
+                       for name in ('blue', 'amber'))
     rule_id = b64encode(json.dumps({'location': LOCATION, 'names': RULE_NAMES, 'position': POSITION}).encode()).decode()
     return {
         'hosts': [HOST], 'env': {'PANOS_HOSTNAME': HOST, 'PANOS_API_KEY': KEY}, 'sensitive': [KEY, GUARD_TEXT, 'Suffix'],
@@ -203,10 +203,11 @@ def case(provider):
                  '--filter=panos_security_policy_rules=' + rule_id,
                  '--vsys=vsys2', '--filter=Type=zone;Name=name;Value=DMZ:Transit:Unassigned',
                  '--filter=Type=address;Name=name;Value=Web-01:Web_01',
-                 '--filter=Type=address_group;Name=name;Value=Servers:Dynamic',
-                 '--filter=Type=application_group;Name=name;Value=Browser:NestedApps:Empty:Invalid',
-                 '--filter=Type=service;Name=name;Value=AppHTTPS:RemoteDNS:Mixed:service-https',
-                 '--filter=Type=service_group;Name=name;Value=Applications:Empty',
+                 '--filter=Type=address_group;Name=name;Value=Servers',
+                 '--filter=Type=application_group;Name=name;Value=Browser:NestedApps',
+                 '--filter=Type=service;Name=name;Value=AppHTTPS:RemoteDNS',
+                 # No name is requested, so the empty group is skipped and not an error.
+                 '--filter=Type=service_group;Name=disable_override;Value=no',
                  '--filter=panos_administrative_tag=' + tag_ids],
         'operation': operation, 'route': route, 'identity': identity,
         'discovery': [PATH + '/@name', GROUP_PATH, ZONE_PATH + '/@name', *OBJECTS, RULE_PATH + '/@name',

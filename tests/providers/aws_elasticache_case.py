@@ -46,6 +46,8 @@ def case(key):
     return query_case(
         key, 'elasticache', 'elasticache', respond,
         expected={'aws_elasticache_parameter_group': [group], 'aws_elasticache_subnet_group': [subnet]},
-        discovery=['DescribeCacheClusters', 'DescribeCacheParameterGroups', 'DescribeCacheSubnetGroups'],
+        discovery=['DescribeCacheClusters', 'DescribeCacheParameterGroups', 'DescribeCacheSubnetGroups',
+                   'DescribeReplicationGroups', 'DescribeGlobalReplicationGroups', 'DescribeServerlessCaches',
+                   'DescribeUsers', 'DescribeUserGroups'],
         reads=['DescribeCacheParameterGroups', 'DescribeCacheParameters', 'DescribeCacheSubnetGroups', 'ListTagsForResource'],
     )

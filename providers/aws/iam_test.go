@@ -179,10 +179,13 @@ func TestIamDiscoveryScopesPolicyReads(t *testing.T) {
 }
 
 func TestIamAttachmentOwnerCollisions(t *testing.T) {
-	const local = "arn:aws:iam::123456789012:policy/team/ReadOnlyAccess"
-	const managed = "arn:aws:iam::aws:policy/ReadOnlyAccess"
-	for _, principal := range []string{"Role", "User"} {
-		t.Run(principal, func(t *testing.T) {
+	for _, tc := range []struct{ principal, partition string }{
+		{"Role", "aws"}, {"User", "aws"}, {"Role", "aws-us-gov"}, {"User", "aws-cn"},
+	} {
+		t.Run(tc.principal+" "+tc.partition, func(t *testing.T) {
+			principal := tc.principal
+			local := "arn:" + tc.partition + ":iam::123456789012:policy/team/ReadOnlyAccess"
+			managed := "arn:" + tc.partition + ":iam::aws:policy/ReadOnlyAccess"
 			service := discoveryService(func(r *http.Request) (*http.Response, error) {
 				action := r.FormValue("Action")
 				switch action {

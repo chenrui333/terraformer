@@ -5,6 +5,7 @@ package github
 import (
 	"context"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 
@@ -63,6 +64,12 @@ func (g *RepositoriesGenerator) InitResources() error {
 				return fmt.Errorf("github: expected a repository name, not a path")
 			}
 			repo, _, err := client.Repositories.Get(ctx, owner, name)
+			if isNotFound(err) {
+				// Filters apply to every --owner. GitHub also returns 404
+				// when the token cannot see a private repository.
+				log.Printf("[WARN] github: no visible repository %q in %s", name, owner)
+				continue
+			}
 			if err != nil {
 				return fmt.Errorf("get github repository for %s: %w", owner, err)
 			}
@@ -103,6 +110,9 @@ func (g *RepositoriesGenerator) createRepositoryWebhookResources(ctx context.Con
 			return nil, fmt.Errorf("list github repository webhooks for %s: %w", repo.GetName(), err)
 		}
 		for _, hook := range hooks {
+			if !importableWebhook(repo.GetName(), hook) {
+				continue
+			}
 			resources = append(resources, terraformutils.NewResource(
 				strconv.FormatInt(hook.GetID(), 10),
 				repo.GetName()+"_"+strconv.FormatInt(hook.GetID(), 10),
@@ -126,6 +136,9 @@ func (g *RepositoriesGenerator) createRepositoryWebhookResources(ctx context.Con
 func (g *RepositoriesGenerator) createRepositoryCollaboratorResources(ctx context.Context, client *githubAPI.Client, repo *githubAPI.Repository) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
 	opt := &githubAPI.ListCollaboratorsOptions{
+		// The default also lists organization owners and access inherited
+		// from teams or the organization's base permission.
+		Affiliation: "direct",
 		ListOptions: githubAPI.ListOptions{PerPage: 100},
 	}
 	for {

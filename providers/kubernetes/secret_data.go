@@ -48,7 +48,8 @@ func (s *SecretData) initResources(clientset kubernetes.Interface) error {
 	list := clientset.CoreV1().Secrets(metav1.NamespaceAll).List
 	return listItems(ctx, &s.KubernetesService, list, func(obj runtime.Object) {
 		secret := obj.(*corev1.Secret)
-		if len(secret.Data) == 0 || len(secret.OwnerReferences) > 0 {
+		name := secret.Namespace + "/" + secret.Name
+		if len(secret.Data) == 0 || s.skipObject(secret, terraformType, name, false) {
 			return
 		}
 
@@ -57,7 +58,6 @@ func (s *SecretData) initResources(clientset kubernetes.Interface) error {
 			return
 		}
 
-		name := secret.Namespace + "/" + secret.Name
 		s.Resources = append(s.Resources, terraformutils.NewResource(
 			name,
 			name,

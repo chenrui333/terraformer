@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,8 +27,15 @@ func (plan *ImportPlan) checkSelectors() error {
 		// The v2 adapter only accepts fresh imports. Never interpret a saved
 		// v2 location as a v1 vsys, even after a service was renamed.
 		fresh := errors.New("panos: v2 objects require a fresh import with --panos-v2; saved plans require v1")
-		if plan.isReplay() && (len(plan.Args) != 1 || strings.Contains(plan.Args[0], ":")) {
-			return fresh
+		if plan.isReplay() {
+			if len(plan.Args) == 0 || strings.Contains(plan.Args[0], ":") {
+				return fresh
+			}
+			// The same vsys name exists on other devices. A v2 location also
+			// has two arguments, but never a hash in the second.
+			if endpoint, err := hex.DecodeString(plan.Args[len(plan.Args)-1]); err != nil || len(plan.Args) != 2 || len(endpoint) != 32 {
+				return errors.New("panos: plan has no device endpoint; it needs a fresh import (v1 or --panos-v2) in a separate destination")
+			}
 		}
 		service = func(name string) error {
 			switch name {
@@ -161,6 +169,8 @@ func checkAWSPlanResource(name string) error {
 	switch {
 	case name == "connect_bot_association":
 		return errors.New("aws_connect_bot_association used retired Lex V1 bots; regenerate the Connect plan without that association in a new output directory")
+	case name == "main_route_table_association":
+		return errors.New("aws_main_route_table_association cannot recover the original main route table; back up state, stop managing the association without destroying it, then regenerate the plan in a new output directory")
 	case strings.HasPrefix(name, "media_store_"):
 		family = "media_store"
 	case family == "wafregional":

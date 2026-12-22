@@ -396,8 +396,11 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_eks_node_group`
     * `aws_eks_pod_identity_association`
 
-    EKS imports active managed node groups, Fargate profiles and cluster OIDC
-    configurations. Node group addresses now include the cluster name and its
+    EKS imports active Fargate profiles and cluster OIDC configurations, and
+    managed node groups that are active, updating or degraded. A filter for a
+    cluster that doesn't exist in one of the requested regions selects nothing
+    there. If Fargate profiles, add-ons or other children of two clusters would
+    share an address, each address gains a digest of its ID. Node group addresses now include the cluster name and its
     length so two clusters can use the same group name. Review address changes
     before replacing an earlier import. IAM roles and IAM OIDC providers remain
     separate IAM resources. Add-on-owned pod identities stay inline on the
@@ -429,6 +432,8 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_elasticache_subnet_group`
     * `aws_elasticache_user`
     * `aws_elasticache_user_group`
+    * Replication group members are managed by their group and are not imported as clusters. The account's built-in `default` user is skipped. Passwords and auth tokens are never returned by AWS: add them to password-authenticated users and token-protected groups before recreating them.
+    * Requires permission to list global replication groups, serverless caches, users and user groups. Denied discovery stops the import.
 *   `elastic_beanstalk`
     * `aws_elastic_beanstalk_application`
     * `aws_elastic_beanstalk_environment`
@@ -502,6 +507,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_iam_user_policy_attachment`
     * Role and user policy attachments keep their existing Terraform addresses unless names collide. When an AWS-managed and customer-managed policy share a name, the AWS-managed policy keeps its address and the other uses a digest of the principal and full policy ARN. For existing state, compare `policy_arn` before migrating: use `terraform state mv` (or `tofu state mv`) only if the old address holds the renamed attachment. Import any missing attachment by `principal-name/policy-arn` and review the plan before applying.
     * IAM type filters select only the requested resource types. For example, `--filter="aws_iam_group_policy_attachment='auditors/arn:aws:iam::123456789012:policy/team/ReadOnly'"` imports the attachment without the group or policy. Keep the inner quotes around IDs containing colons. Global filters still scan all IAM types.
+    * Inline policy addresses join the principal and policy names. If two of them would share an address, each gains a digest of its ID; other addresses don't change.
     * Group attachments include both customer-managed and AWS-managed policies. Role policies and attachments are managed by their standalone resources, not also inline on the role.
 *   `identitystore`
     * `aws_identitystore_group`
@@ -543,7 +549,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_kms_key`
     * `aws_kms_alias`
     * `aws_kms_grant`
-    * Terraformer discovers enabled and disabled customer-managed keys. Replicas and keys with imported material are not `aws_kms_key` resources, but their aliases and grants can still be imported. Select specific keys and aliases with `--filter=kms_key=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee --filter=kms_alias=alias/platform/fixture` to avoid listing grants.
+    * Terraformer discovers enabled and disabled customer-managed keys, and unavailable keys in disconnected custom key stores. KMS reports unavailable keys as not enabled, so review `is_enabled` before applying after the store reconnects. Replicas, keys with imported or pending material, and multi-Region keys that are changing their primary Region are not `aws_kms_key` resources, but their aliases and grants can still be imported. Select specific keys and aliases with `--filter=kms_key=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee --filter=kms_alias=alias/platform/fixture` to avoid listing grants. A grant filter, such as `--filter="kms_grant='arn:aws:kms:us-east-1:123456789012:key/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee:GRANT_ID'"`, reads only that key. Use the key ARN, as returned by `aws kms list-grants`.
 *   `lakeformation`
     * `aws_lakeformation_data_cells_filter`
     * `aws_lakeformation_data_lake_settings`
@@ -564,10 +570,11 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_lambda_provisioned_concurrency_config`
     * `aws_lambda_runtime_management_config`
     * Lambda typed filters select the requested resource types without importing their parents or siblings. For example, `--filter='Type=lambda_layer_version_permission;Name=layer_name;Value=utils'` imports only permissions for the `utils` layer. Unfiltered imports also need `lambda:GetLayerVersionPolicy`.
+    * Alias addresses join the function and alias names. If two of them would share an address, each gains a digest of its ID; other addresses don't change.
     * Permission IDs remain statement IDs, but generated addresses now include the function and optional qualifier. Regenerate in a separate directory and compare addresses before moving existing state. By default Terraformer reads unqualified policies; add `--filter='Type=lambda_permission;Name=qualifier;Value=prod'` to select an alias or version. Terraformer skips public grants managed by function URLs and grants with unsupported principals or conditions, including event source tokens.
     * Event source mappings must be enabled or disabled, and provisioned concurrency must be ready. To limit mapping discovery, use `--filter="Type=lambda_event_source_mapping;Name=function_name;Value='arn:aws:lambda:us-east-1:123456789012:function:worker:prod'"`.
     * Layer permission IDs are `layer_name,version_number`. The AWS provider reads only the first statement, so Terraformer skips multi-statement policies rather than representing them as a single grant. Supported grants allow `lambda:GetLayerVersion` for one AWS account, everyone, or an AWS organization.
-    * To import only reconstructible container functions, use `--filter='Type=lambda_function;Name=package_type;Value=Image'`. Add `--filter='Type=lambda_function;Name=function_name;Value=worker'` to narrow the selection. This mode needs `lambda:ListFunctions`, `lambda:GetFunction` and `lambda:ListVersionsByFunction`. It checks the authored image URI, skips ZIP parents before refresh, and stops without publishing if a selected image is unstable, has environment variables or cannot be read completely. Child selectors still work independently.
+    * To import only reconstructible container functions, use `--filter='Type=lambda_function;Name=package_type;Value=Image'`. Add `--filter='Type=lambda_function;Name=function_name;Value=worker'` to narrow the selection. This mode needs `lambda:ListFunctions`, `lambda:GetFunction` and `lambda:ListVersionsByFunction`. It checks the authored image URI, skips ZIP parents before refresh, and stops without publishing if a selected image is being created or updated, its creation or last update failed, it has environment variables or it cannot be read completely. Idle functions are imported. Child selectors still work independently.
     * When switching from a broad Lambda import, use a new output directory and compare state before migrating. The image selector keeps function addresses and ARN filters, but uses the provider's function name as its state ID. Broad imports are unchanged: review environment values before sharing output, and restore ZIP `filename` or S3 source arguments manually. Lambda's temporary ZIP download URL is not a deployable source.
     * Event invoke configurations retain the full function ARN, including any alias or version qualifier. Regenerate existing imports to pick up qualified configurations.
 *   `lexv2models`
@@ -667,6 +674,8 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_opensearch_outbound_connection`
     * `aws_opensearch_package_association`
     * `aws_opensearch_vpc_endpoint`
+    * Access policies are imported as `aws_opensearch_domain_policy`. If a filter excludes that resource, the domain keeps its policy inline. Restore the write-only `master_user_options` manually before recreating a domain with fine-grained access control.
+    * Requires permission to describe each selected domain and to list VPC endpoints, package associations and connections. Denied discovery stops the import.
 *   `opensearchserverless`
     * `aws_opensearchserverless_access_policy`
     * `aws_opensearchserverless_collection`
@@ -707,6 +716,10 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_rds_cluster_parameter_group`
     * `aws_rds_cluster_role_association`
     * `aws_rds_global_cluster`
+    * Aurora members are imported as `aws_rds_cluster_instance`. Members of Multi-AZ DB clusters belong to the cluster and are skipped, as are DocumentDB and Neptune objects, which the RDS API also lists; use `docdb` and `neptune` for those.
+    * Generated instances and clusters keep `skip_final_snapshot = false`, so set `final_snapshot_identifier` before destroying them. Master passwords are never exported; RDS-managed passwords set `manage_master_user_password`.
+    * Proxy targets include registered instances and clusters, not the members RDS adds for a tracked cluster.
+    * Event subscriptions are identified by name. Earlier releases used the account number, so regenerate them and compare addresses before replacing existing output.
 *   `redshift`
     * `aws_redshift_cluster`
     * `aws_redshift_event_subscription`
@@ -752,7 +765,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
 *   `route_table`
     * `aws_route_table`
     * `aws_route_table_association` (explicit subnet or gateway associations only)
-    * New imports omit `aws_main_route_table_association`: AWS does not return the original main route table needed to undo a replacement. Saved plans replay their existing inventory unchanged. Regenerate into a separate directory instead of replaying older plans. Back up existing state and remove any previously generated main association from Terraform management **without destroying it** before adopting the new configuration.
+    * New imports omit `aws_main_route_table_association`: AWS does not return the original main route table needed to undo a replacement. Saved plans containing it are rejected. Regenerate into a separate directory. Back up existing state and remove any previously generated main association from Terraform management **without destroying it** before adopting the new configuration.
 *   `s3`
     * `aws_s3_bucket`
     * `aws_s3_bucket_accelerate_configuration`

@@ -10,10 +10,18 @@ GROUP = 'fixture-resources'
 GROUP_ID = BASE + '/resourceGroups/' + GROUP
 
 
-def arm_case(args, discovery, read_version, reads, expected, *, lookups=None):
-    """Each discovery entry supplies the Azure SDK version and one or more list pages."""
+def arm_case(args, discovery, read_version, reads, expected, *, lookups=None, actions=None):
+    """Each discovery entry supplies the Azure SDK version and one or more list pages.
+
+    read_version is one API version, or a mapping from the last segment of the
+    resource type. Actions are read-only POSTs with their version and result.
+    """
     by_id = {resource['id']: resource for resource in reads}
     lookups = lookups or {}
+    actions = actions or {}
+
+    def current(resource):
+        return read_version if isinstance(read_version, str) else read_version[resource['type'].rsplit('/', 1)[1]]
     namespaces = sorted({'Microsoft.Resources', *(r['type'].split('/')[0] for r in reads)})
     pages = {}
     for path, (version, *batches) in discovery.items():
@@ -42,9 +50,11 @@ def arm_case(args, discovery, read_version, reads, expected, *, lookups=None):
                              'authorization_endpoint': authority + '/oauth2/v2.0/authorize',
                              'jwks_uri': authority + '/discovery/v2.0/keys'}
             return exchange(method, path, body, tokens)
+        version = query.get('api-version')
+        if (host, method) == (ARM, 'POST') and path in actions and headers.get('Authorization') == 'Bearer ' + arm_token:
+            return (200, actions[path][1]) if version == [actions[path][0]] else None
         if host != ARM or method != 'GET':
             return None
-        version = query.get('api-version')
         if path == '/metadata/endpoints' and version == ['2018-01-01']:
             return 200, {'cloudEndpoint': {'AzureCloud': {'endpoint': ARM, 'locations': ['eastus']}}}
         auth = headers.get('Authorization')
@@ -58,7 +68,7 @@ def arm_case(args, discovery, read_version, reads, expected, *, lookups=None):
             return None
         if path == BASE + '/providers' and version == ['2022-09-01']:
             return 200, {'value': [{'namespace': ns, 'registrationState': 'Registered'} for ns in namespaces]}
-        if path in by_id and version == [read_version]:
+        if path in by_id and version == [current(by_id[path])]:
             return 200, by_id[path]
         return None
 
@@ -69,7 +79,7 @@ def arm_case(args, discovery, read_version, reads, expected, *, lookups=None):
         'sensitive': [ENV['ARM_CLIENT_SECRET'], *tokens.values()],
         'expected': expected,
         'discovery': [*discovery, *lookups],
-        'reads': list(by_id),
+        'reads': [*by_id, *actions],
         'route': route,
     }
 

@@ -12,6 +12,20 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+func TestProviderFailureShowsOnlyGuidance(t *testing.T) {
+	remote := errors.New("ExpiredToken: token=private-value https://api.example/private-path")
+	err := ProviderFailure("resource discovery", fmt.Errorf("list tags: %w", errors.Join(Guidance(`no tag named "blue"`), remote)))
+	if got, want := err.Error(), `resource discovery failed (auth): no tag named "blue"`; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if !errors.Is(err, remote) {
+		t.Error("lost the cause used for classification")
+	}
+	if got := ProviderFailure("resource discovery", remote).Error(); strings.Contains(got, "private") {
+		t.Errorf("printed a remote error: %q", got)
+	}
+}
+
 func TestProviderFailurePreservesCategory(t *testing.T) {
 	for _, message := range []string{"Throttling", "ExpiredToken", "response"} {
 		cause := errors.New(message + ": canary-private-value")

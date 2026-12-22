@@ -129,8 +129,21 @@ func (g *ServiceGenerator) InitResources() error {
 // The Vault SDK joins paths before sending them. Never let a listing redirect
 // a subsequent request by cleaning a dot segment or an empty path component.
 func validVaultPath(path string) bool {
-	return path != "." && fs.ValidPath(path) && !strings.ContainsAny(path, "\\?#%\x00\r\n") &&
+	return validDirectoryPath(path) && !strings.ContainsAny(path, `\?#%`)
+}
+
+// LDAP users and groups keep their directory names, such as DOMAIN\ops or
+// "C# 100%". The SDK and provider escape these characters in request paths.
+func validDirectoryPath(path string) bool {
+	return path != "." && fs.ValidPath(path) && !strings.ContainsAny(path, "\x00\r\n") &&
 		!strings.Contains(path, "${") && !strings.HasPrefix(path, "<<")
+}
+
+func validResourcePath(typ, path string) bool {
+	if typ == "vault_ldap_auth_backend_group" || typ == "vault_ldap_auth_backend_user" {
+		return validDirectoryPath(path)
+	}
+	return validVaultPath(path)
 }
 
 func userMount(path, engine string) bool {
@@ -197,7 +210,7 @@ func (g *ServiceGenerator) listEntities(parent, path, typ string) error {
 		}
 		match := false
 		for _, id := range filter.AcceptableValues {
-			if name, ok := strings.CutPrefix(id, prefix); ok && validVaultPath(name) && !strings.Contains(name, "/") {
+			if name, ok := strings.CutPrefix(id, prefix); ok && validResourcePath(typ, name) && !strings.Contains(name, "/") {
 				match = true
 				break
 			}
@@ -221,7 +234,7 @@ func (g *ServiceGenerator) listEntities(parent, path, typ string) error {
 	}
 	for _, key := range keys {
 		name, ok := key.(string)
-		if !ok || !validVaultPath(name) || strings.Contains(name, "/") {
+		if !ok || !validResourcePath(typ, name) || strings.Contains(name, "/") {
 			return fmt.Errorf("invalid vault entity name at %s", path)
 		}
 		g.addResource(prefix+name, parent, name, typ)
