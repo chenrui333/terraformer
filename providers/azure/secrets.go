@@ -5,6 +5,7 @@ package azure
 import (
 	"encoding/json"
 
+	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/typedjson"
 )
 
@@ -38,10 +39,11 @@ var computedSecrets = map[string][]string{
 	},
 }
 
-// PostRefreshCleanup runs for every service, including those with their own
-// PostConvertHook.
+// PostRefreshCleanup runs once for every service, before any PostConvertHook
+// adds an expression. Azure text can contain ${...}, which HCL would evaluate.
 func (az *AzureService) PostRefreshCleanup() {
 	az.Service.PostRefreshCleanup()
+	terraformutils.EscapeResourceLiterals(az.Resources)
 	for _, r := range az.Resources {
 		secrets := computedSecrets[r.InstanceInfo.Type]
 		if len(secrets) == 0 {

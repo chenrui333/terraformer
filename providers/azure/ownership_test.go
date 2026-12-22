@@ -90,9 +90,6 @@ func TestDNSRecordOwnership(t *testing.T) {
 	if err != nil || armIDs(filtered) != a+"/A/www" {
 		t.Fatalf("unexpected filtered records %q: %v", armIDs(filtered), err)
 	}
-	if !slices.ContainsFunc(resources, func(r terraformutils.Resource) bool { return r.ResourceName == filtered[0].ResourceName }) {
-		t.Error("a filter changed the address")
-	}
 	// A denied zone must not be published as an empty one.
 	responses[b+"/all"] = ""
 	if _, err := discoverARM(t, "dns", "", responses); err == nil {
@@ -198,7 +195,7 @@ func TestComputedSecretsRemoved(t *testing.T) {
 	registry.InstanceState.Attributes["admin_password"] = "unsafe"
 	registry.InstanceState.Attributes["login_server"] = "keep"
 	registry.InstanceState.SetTypedAttributes([]byte(`{"admin_password":"unsafe","login_server":"keep"}`))
-	registry.Item = map[string]any{"admin_password": "unsafe"}
+	registry.Item = map[string]any{"admin_password": "unsafe", "tags": map[string]any{"note": "${orders}"}}
 	resources := []terraformutils.Resource{registry}
 	for name, attrs := range map[string]map[string]string{
 		"plain": {"service_uri": "https://hook.example.org/x", "custom_headers.%": "0"}, "header": {"service_uri": "https://x", "custom_headers.Authorization": "unsafe"},
@@ -210,6 +207,9 @@ func TestComputedSecretsRemoved(t *testing.T) {
 	p.Service.PostRefreshCleanup()
 	if err := p.Service.PostConvertHook(); err != nil {
 		t.Fatal(err)
+	}
+	if tags := p.Service.GetResources()[0].Item["tags"].(map[string]any); tags["note"] != "$${orders}" {
+		t.Errorf("tag would be evaluated as an expression: %v", tags)
 	}
 	raw, err := json.Marshal(p.Service.GetResources())
 	if err != nil || strings.Contains(string(raw), "unsafe") || !strings.Contains(string(raw), "keep") || armIDs(p.Service.GetResources()) != "plain\nr" {

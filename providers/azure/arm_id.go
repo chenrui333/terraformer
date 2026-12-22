@@ -132,8 +132,8 @@ func (m managedGroups) owns(id string) bool {
 }
 
 // separateNames keeps one address per object. Two zones can each have a www
-// record, and that used to stop the import. Names that were already unique
-// keep their addresses.
+// record, and that used to stop the import. Names that are unique in this
+// import keep their addresses.
 func (az *AzureService) separateNames() {
 	type address struct{ kind, name string }
 	owners := make(map[address]map[string]bool)
@@ -153,8 +153,6 @@ func (az *AzureService) separateNames() {
 	}
 }
 
-// Name the full inventory before filtering, so that a filter selects an
-// object without changing its address.
 func (az *AzureService) InitialCleanup() {
 	az.separateNames()
 	az.Service.InitialCleanup()

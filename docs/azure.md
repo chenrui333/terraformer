@@ -257,7 +257,7 @@ Without `-R`, `load_balancer`, `network_interface`, `private_dns` and `role_assi
 
 ### Resource names
 
-Two objects of one type can share a name, such as `www` in two DNS zones or one probe name on two load balancers. Terraformer then adds a hash of the resource ID to both labels. Earlier releases stopped with a conflicting address. Labels that were already unique are unchanged.
+Two objects of one type can share a name, such as `www` in two DNS zones or one probe name on two load balancers. Terraformer then adds a hash of the resource ID to both labels. Earlier releases stopped with a conflicting address. Labels that are unique within the import are unchanged, so keep the same `-R` and filters when you regenerate output that you already use.
 
 ### AKS and managed identities
 

@@ -51,7 +51,10 @@ func (g *LoadBalancerGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	family := append([]string{"lb"}, recordKinds(loadBalancerChildren)...)
+	family := []string{"lb"}
+	for kind := range loadBalancerChildren {
+		family = append(family, kind)
+	}
 	g.shapeFilters(loadBalancerShape, "lb")
 	for kind, collection := range loadBalancerChildren {
 		g.shapeFilters(loadBalancerShape+"/"+collection+"/*", kind)
