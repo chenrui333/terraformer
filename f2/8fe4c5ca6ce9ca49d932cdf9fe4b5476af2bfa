@@ -1,0 +1,32 @@
+docs/github.md
+  h_9df9c32c3f321d 89-111,114-118,125-126,135-139
+providers/github/github_provider.go
+  h_9df9c32c3f321d 216-217,222,225-230
+providers/github/github_provider_test.go
+  h_9df9c32c3f321d 30-31,36,39-40
+providers/github/repository_settings.go
+  h_9df9c32c3f321d 1-327
+providers/github/repository_settings_test.go
+  h_9df9c32c3f321d 1-139
+providers/gitlab/discovery_test.go
+  h_9df9c32c3f321d 115-129
+providers/gitlab/gitlab_service.go
+  h_9df9c32c3f321d 32-35,64-75
+tests/providers/github_settings_case.py
+  h_9df9c32c3f321d 1-145
+tests/providers/gitlab_protections_case.py
+  h_9df9c32c3f321d 1-62
+tests/providers/strict.py
+  h_9df9c32c3f321d 1-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f28fe4c5ca6ce9ca49d932cdf9fe4b5476af2bfa",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
