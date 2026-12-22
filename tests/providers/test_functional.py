@@ -1,0 +1,156 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Prove that the harness itself rejects lossy imports, using fake binaries."""
+import contextlib
+import io
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+import functional
+
+# One script acts as Terraformer, Terraform and OpenTofu. MODE selects a bug.
+CLI = r'''
+import json, os, sys, urllib.request
+from pathlib import Path
+
+def get(path, method='GET'):
+    request = urllib.request.Request(os.environ['API'] + path, method=method)
+    with urllib.request.urlopen(request) as response:
+        return json.load(response)
+
+mode = os.environ['MODE']
+if Path(sys.argv[0]).name != 'terraformer':
+    if sys.argv[1] == 'plan':
+        get('/read')
+        if mode == 'plan-probe':
+            try: get('/optional')
+            except OSError: pass
+    sys.exit()
+report = next(Path(a.removeprefix('--report=')) for a in sys.argv if a.startswith('--report='))
+report.write_text('{"events": []}')
+try:
+    names = get('/alpha')
+except OSError:
+    if mode == 'signal':
+        os.kill(os.getpid(), 11)
+    if mode == 'panic-exit':
+        sys.exit(2)
+    if mode != 'unreported':
+        report.write_text(json.dumps({'events': [{'status': 'panic' if mode == 'panic' else 'failed'}]}))
+    raise
+try:
+    names += get('/beta')
+except OSError:
+    if mode != 'swallow':
+        report.write_text('{"events": [{"status": "failed"}]}')
+        raise
+get('/read')
+if mode in ('probe', 'delete', 'crash', 'reject'):
+    try: get('/' + mode, 'DELETE' if mode == 'delete' else 'GET')
+    except OSError: pass
+parent = next((a.removeprefix('--path-output=') for a in sys.argv if a.startswith('--path-output=')), 'generated')
+out = Path(parent) / 'fake'
+old = out / 'terraform.tfstate'
+if old.exists() and len(json.loads(old.read_text())['resources']) > len(names):
+    # Like Terraformer, refuse to replace a larger inventory.
+    report.write_text('{"events": [{"status": "failed"}]}')
+    sys.exit(1)
+out.mkdir(parents=True, exist_ok=True)
+state = {'resources': [{'mode': 'managed', 'type': 'fake', 'instances': [{'attributes': {'id': n}}]} for n in names]}
+(out / 'terraform.tfstate').write_text(json.dumps(state))
+(out / 'main.tf').write_text('' if mode == 'lossy' else 'route = "kept"\n')
+'''
+
+
+def route(method, host, path, query, headers, body):
+    if path == '/crash':
+        raise KeyError('fixture bug')
+    if path == '/reject':
+        return 403, {'message': 'wrong credential'}
+    data = {'/alpha': ['a'], '/beta': ['b'], '/read': {}}.get(path)
+    return (200, data) if data is not None else None
+
+
+def check_hcl(files):
+    if 'route = "kept"' not in files['fake/main.tf']:
+        raise RuntimeError('lost route')
+
+
+class PlainText:
+    """Stand in for the container's certificate: the harness logic is above TLS."""
+
+    def __init__(self, protocol):
+        pass
+
+    def load_cert_chain(self, *args):
+        pass
+
+    def wrap_socket(self, sock, server_side):
+        return sock
+
+
+class HarnessTest(unittest.TestCase):
+    def qualify(self, mode='good', **overrides):
+        case = {'args': ['fake'], 'env': {'MODE': mode}, 'expected': {'fake': ['a', 'b']}, 'route': route,
+                'discovery': ['/alpha', '/beta'], 'reads': ['/read'], 'check_hcl': check_hcl, **overrides}
+        with (tempfile.TemporaryDirectory() as tools, tempfile.TemporaryDirectory() as work,
+              mock.patch.multiple(functional, BIN=Path(tools), PORT=0),
+              mock.patch.object(functional.ssl, 'SSLContext', PlainText),
+              contextlib.redirect_stdout(io.StringIO())):
+            for name in ('terraformer', 'terraform', 'tofu'):
+                (Path(tools) / name).write_text(f'#!{sys.executable}\n{CLI}')
+                (Path(tools) / name).chmod(0o755)
+            with functional.serve(case) as server:
+                case['env']['API'] = f'http://127.0.0.1:{server.server_address[1]}'
+                functional.qualify('fake', case, Path(work), server)
+
+    def rejects(self, message, *args, **overrides):
+        with self.assertRaisesRegex(RuntimeError, message):
+            self.qualify(*args, **overrides)
+
+    def test_complete_import_passes(self):
+        self.qualify()
+
+    def test_lost_configuration(self):
+        self.rejects('lost route', 'lossy')
+
+    def test_swallowed_denial(self):
+        # The all-denied pass stops at /alpha. Over existing output, the guard
+        # against smaller inventories would make this look like a clean denial.
+        self.rejects('^denied /beta: terraformer import exited 0; denied /beta: published 2 files$', 'swallow')
+        self.rejects('^denied /beta: terraformer import exited 0', 'swallow',
+                     discovery=['/beta'])
+        self.qualify('swallow', deny_exempt={'/beta': 'synthetic optional feature'})
+
+    def test_narrowed_denials_do_not_hide_a_swallowed_one(self):
+        self.rejects('denied /beta', 'swallow', deny_individually=['/alpha'])
+
+    def test_crash_is_not_a_denial(self):
+        for mode, message in {'signal': 'exited -11', 'panic-exit': 'exited 2', 'panic': 'handled failure',
+                              'unreported': 'handled failure'}.items():
+            with self.subTest(mode=mode):
+                self.rejects('denied all discovery: .*' + message, mode)
+
+    def test_denial_of_unused_operation(self):
+        self.rejects('denied /gamma: .*never requested', deny_individually=['/gamma'])
+
+    def test_unhandled_requests(self):
+        for mode, observed in {'probe': 'GET 127.0.0.1 /probe', 'plan-probe': 'GET 127.0.0.1 /optional',
+                               'delete': 'DELETE /delete', 'reject': 'GET 127.0.0.1 /reject',
+                               'crash': 'KeyError'}.items():
+            with self.subTest(mode=mode):
+                self.rejects('unhandled requests: .*' + observed, mode)
+        self.qualify('probe', optional_probes={'GET 127.0.0.1 /probe': 'synthetic optional feature'})
+
+    def test_opt_outs_need_reasons(self):
+        for key, name in {'deny_exempt': '/beta', 'optional_probes': 'GET 127.0.0.1 /probe'}.items():
+            for value in ({name: ''}, {name: None}, [name]):
+                with self.subTest(key=key, value=value):
+                    self.rejects(f'{key} must give a reason', **{key: value})
+        self.rejects('undeclared discovery', deny_exempt={'/other': 'not discovery'})
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -38,7 +38,7 @@ class RouterOSHandler(StreamRequestHandler):
         while request := self.read_sentence():
             if request == [PRINT]:
                 self.server.requests.append(PRINT)
-                if self.server.deny:
+                if self.server.denies(PRINT):
                     self.wfile.write(sentence('!trap', '=message=' + DENIAL) + sentence('!done'))
                     continue
                 ids = LEASES

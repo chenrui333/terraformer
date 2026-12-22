@@ -35,7 +35,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := grpc.NewServer(grpc.Creds(creds))
+	server := grpc.NewServer(grpc.Creds(creds), grpc.UnaryInterceptor(audit), grpc.UnknownServiceHandler(unknown))
 	endpoint.RegisterApiEndpointServiceServer(server, &catalog{})
 	vpc.RegisterNetworkServiceServer(server, &networks{})
 	vpc.RegisterSubnetServiceServer(server, &subnets{})
@@ -66,18 +66,40 @@ var (
 	replies = bufio.NewScanner(os.Stdin)
 )
 
+func report(operation string) (string, bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	fmt.Println(operation)
+	ok := replies.Scan()
+	return replies.Text(), ok
+}
+
+// audit reports every call that the catalog rejects. Only the harness denies
+// permission, so any other failure is a request the fixture does not model.
+func audit(ctx context.Context, req any, info *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+	response, err := next(ctx, req)
+	if code := status.Code(err); code != codes.OK && code != codes.PermissionDenied {
+		report("unhandled:" + info.FullMethod + " " + code.String())
+	}
+	return response, err
+}
+
+func unknown(_ any, stream grpc.ServerStream) error {
+	method, _ := grpc.MethodFromServerStream(stream)
+	report("unhandled:" + method)
+	return status.Error(codes.Unimplemented, "unknown service")
+}
+
 func record(ctx context.Context, operation string) error {
 	auth := metadata.ValueFromIncomingContext(ctx, "authorization")
 	if len(auth) != 1 || auth[0] != "Bearer "+os.Getenv("YC_TOKEN") {
 		return status.Error(codes.Unauthenticated, "expected fixture IAM token")
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	fmt.Println(operation)
-	if !replies.Scan() {
+	reply, ok := report(operation)
+	if !ok {
 		return status.Error(codes.Internal, "fixture disconnected")
 	}
-	if reply := replies.Text(); reply != "ok" {
+	if reply != "ok" {
 		return status.Error(codes.PermissionDenied, reply)
 	}
 	return nil

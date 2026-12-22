@@ -5,10 +5,10 @@ on:
     branches: [main]
     paths:
       - 'providers/**/*.go'
-      - 'cmd/provider_cmd_*.go'
-      - 'tests/providers/*_case.py'
-      - 'tests/providers/yandex/**'
-      - 'tests/providers/pins.json'
+      - 'cmd/*.go'
+      - 'main.go'
+      - 'terraformutils/**/*.go'
+      - 'tests/providers/**'
       - 'tests/kubernetes/**'
       - 'go.mod'
   workflow_dispatch:

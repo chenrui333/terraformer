@@ -41,6 +41,8 @@ jobs:
       run: git diff --exit-code -- go.mod go.sum
     - name: Test core packages
       run: bash .github/scripts/pr-core-test.sh
+    - name: Test the qualification harness and its evidence claims
+      run: python3 -m unittest discover -s tests/providers -p 'test_*.py'
     - name: Exercise release-profile storage and provider transport
       run: go test -tags=disable_grpc_modules ./terraformutils/terraformoutput ./terraformutils/providerwrapper ./terraformutils/tfcompat/providerproto -count=1
 
