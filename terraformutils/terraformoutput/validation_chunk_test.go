@@ -52,3 +52,31 @@ func TestChunkedValidation(t *testing.T) {
 		}
 	}
 }
+
+// Parts parse concurrently, but callers must see file order and real lines.
+func TestChunkedValidationKeepsFileOrder(t *testing.T) {
+	var b strings.Builder
+	const count = 5000
+	for i := range count {
+		fmt.Fprintf(&b, "output \"o%d\" {\n  value = \"%s\"\n}\n", i, strings.Repeat("x", 80))
+	}
+	valid := b.String()
+	next := 0
+	visit := func(block *hcl.Block) error {
+		if want := fmt.Sprintf("o%d", next); block.Labels[0] != want || block.DefRange.Start.Line != 3*next+1 {
+			return fmt.Errorf("visited %s at line %d, want %s", block.Labels[0], block.DefRange.Start.Line, want)
+		}
+		next++
+		return nil
+	}
+	if err := validateBlocks("out.tf", []byte(valid), visit); err != nil || next != count {
+		t.Fatalf("visited %d of %d blocks: %v", next, count, err)
+	}
+	broken := strings.Replace(valid, "\"o3000\" {", "\"o3000\" = {", 1)
+	broken = strings.Replace(broken, "\"o4000\" {", "\"o4000\" = {", 1)
+	next = 0
+	err := validateBlocks("out.tf", []byte(broken), visit)
+	if err == nil || !strings.Contains(err.Error(), "out.tf:9001,") || next > 3000 {
+		t.Fatalf("expected the first syntax error at line 9001 after %d blocks, got %v", next, err)
+	}
+}
