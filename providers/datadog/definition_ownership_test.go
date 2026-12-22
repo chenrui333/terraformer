@@ -42,6 +42,9 @@ func TestDefinitionWildcardOwnership(t *testing.T) {
 func TestDefinitionPlanOwnership(t *testing.T) {
 	p := &DatadogProvider{}
 	for _, family := range definitionFamilies {
+		if family[0] == "downtime_schedule" {
+			continue // never coexist, see TestDowntimeServicesAreExclusive
+		}
 		for _, name := range family[1:] {
 			row := func(name, id string) terraformutils.Resource {
 				return terraformutils.NewSimpleResource(id, name, "datadog_"+name, "datadog", nil)
@@ -101,5 +104,29 @@ func TestDefinitionDiscoveryIntersection(t *testing.T) {
 		if (err != nil) != tc.wantErr || len(g.GetResources()) != 0 || calls != tc.wantCalls {
 			t.Fatalf("%s: calls=%d resources=%d err=%v", tc.name, calls, len(g.GetResources()), err)
 		}
+	}
+}
+
+func TestDowntimeServicesAreExclusive(t *testing.T) {
+	p := &DatadogProvider{}
+	if err := p.ValidateImport([]string{"downtime", "monitor", "downtime_schedule"}); err == nil {
+		t.Error("accepted both downtime services")
+	}
+	for _, name := range []string{"downtime", "downtime_schedule"} {
+		if err := p.ValidateImport([]string{name, "monitor"}); err != nil {
+			t.Error(err)
+		}
+	}
+	// The same downtime has a different ID in each API.
+	plan := map[string][]terraformutils.Resource{
+		"downtime":          {terraformutils.NewSimpleResource("123", "a", "datadog_downtime", "datadog", nil)},
+		"downtime_schedule": {terraformutils.NewSimpleResource("00000000-0000-4000-8000-000000000123", "b", "datadog_downtime_schedule", "datadog", nil)},
+	}
+	if err := p.ValidateImportPlan(plan); err == nil {
+		t.Error("accepted both downtime representations")
+	}
+	delete(plan, "downtime")
+	if err := p.ValidateImportPlan(plan); err != nil {
+		t.Error(err)
 	}
 }

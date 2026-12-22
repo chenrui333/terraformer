@@ -196,7 +196,7 @@ For example, `--filter="Name=tags;Value='env:production':'env:staging'"` matches
         * **_NOTE:_** Requires DataDog/datadog provider 4.9.0 or newer.
 *   `downtime`
     * `datadog_downtime`
-        * **_NOTE:_** A wildcard import uses `downtime_schedule` instead. Both read the same downtimes, so do not import a downtime through both.
+        * **_NOTE:_** A wildcard import uses `downtime_schedule` instead. Both read the same downtimes, so selecting both is rejected.
 *   `downtime_schedule`
     * `datadog_downtime_schedule`
         * **_NOTE:_** Requires DataDog/datadog provider 4.9.0 or newer.
