@@ -38,3 +38,6 @@ func (p pageTokens) next(token string) error {
 	p[token] = true
 	return nil
 }
+
+// A label can have an empty value, which conversion otherwise drops.
+var labelValues = []string{"labels."}

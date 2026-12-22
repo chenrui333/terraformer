@@ -39,6 +39,3 @@ const attributionLabel = "goog-terraform-provisioned"
 func managedByGoogle(labels map[string]string) bool {
 	return labels["goog-managed-by"] != ""
 }
-
-// A label can have an empty value, which conversion otherwise drops.
-var labelValues = []string{"labels."}
