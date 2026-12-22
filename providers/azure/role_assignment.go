@@ -3,9 +3,13 @@
 package azure
 
 import (
+	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
+
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources/v4"
 )
 
 type RoleAssignmentGenerator struct {
@@ -23,12 +27,15 @@ func (g *RoleAssignmentGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
+	path := api.collection(api.group)
+	owned := strings.TrimSuffix(path, "/providers/"+api.provider)
+	if ids := g.exactIDs("role_assignment"); ids != nil {
+		return g.loadExact(api, owned, ids)
+	}
 	managed, err := g.managedGroups()
 	if err != nil {
 		return err
 	}
-	path := api.collection(api.group)
-	owned := strings.TrimSuffix(path, "/providers/"+api.provider)
 	first, err := url.Parse(api.endpoint(path))
 	if err != nil {
 		return err
@@ -37,7 +44,7 @@ func (g *RoleAssignmentGenerator) InitResources() error {
 	for next := first.String(); next != ""; {
 		u, err := url.Parse(next)
 		if err != nil || u.Scheme != first.Scheme || !strings.EqualFold(u.Host, first.Host) || u.User != nil ||
-			!strings.EqualFold(u.Path, first.Path) || u.Query().Get("api-version") != api.version || seen[next] {
+			!samePath(u, first) || u.Query().Get("api-version") != api.version || seen[next] {
 			return errors.New("invalid or repeated role assignment continuation")
 		}
 		seen[next] = true
@@ -52,49 +59,129 @@ func (g *RoleAssignmentGenerator) InitResources() error {
 			return errors.New("missing role assignment inventory")
 		}
 		for _, item := range page.Value {
-			scope := item.Properties.Scope
-			if !armSegment(item.Name) || !strings.EqualFold(item.ID, strings.TrimSuffix(scope, "/")+roleAssignmentPath+item.Name) {
-				return errors.New("unexpected role assignment scope")
+			if err := g.appendAssignment(item, owned, managed, false); err != nil {
+				return err
 			}
-			id := canonicalScope(scope) + roleAssignmentPath + item.Name
-			// The list includes grants inherited from management groups and,
-			// for a resource group, from its subscription.
-			reason := ""
-			if !strings.EqualFold(scope, owned) && (len(scope) <= len(owned) || !strings.EqualFold(scope[:len(owned)+1], owned+"/")) {
-				reason = "it is inherited from outside the selected subscription or resource group"
-			} else if parts := strings.Split(scope, "/"); len(parts) > 4 && managed[strings.ToLower(parts[4])] {
-				reason = "another Azure resource manages its resource group; select the group with -R"
-			}
-			explicit := g.selectsFold("role_assignment", id)
-			if reason != "" {
-				if err := ineligibleARM(id, reason, explicit); err != nil {
-					return err
-				}
-				continue
-			}
-			g.appendARM("role_assignment", id, item.Name)
 		}
 		next = page.NextLink
 	}
 	return nil
 }
 
-// selectsFold reports whether a typed filter names this ID in any casing, and
-// rewrites the filter to match the ID in state.
-func (az *AzureService) selectsFold(kind, id string) bool {
-	selected := false
+func (g *RoleAssignmentGenerator) appendAssignment(item armItem[roleAssignmentProperties], owned string, managed map[string]bool, explicit bool) error {
+	scope := item.Properties.Scope
+	if !armSegment(item.Name) || !strings.EqualFold(item.ID, strings.TrimSuffix(scope, "/")+roleAssignmentPath+item.Name) {
+		return errors.New("unexpected role assignment scope")
+	}
+	id := canonicalScope(scope) + roleAssignmentPath + item.Name
+	// Lists include grants inherited from management groups and, for a
+	// resource group, from its subscription.
+	if !withinScope(scope, owned) {
+		return ineligibleARM(id, "it is granted outside the selected subscription or resource group", explicit)
+	}
+	if managed[strings.ToLower(scopeGroup(scope))] {
+		return ineligibleARM(id, "another Azure resource manages its resource group; select the group with -R", explicit)
+	}
+	g.matchState("role_assignment", id)
+	g.appendARM("role_assignment", id, item.Name)
+	return nil
+}
+
+// loadExact reads each selected assignment and its own resource group. It
+// needs no permission to list either.
+func (g *RoleAssignmentGenerator) loadExact(api *armInventory, owned string, ids []string) error {
+	for _, id := range ids {
+		scope, name, ok := cutFold(id, roleAssignmentPath)
+		if !ok || !armSegment(name) || strings.ContainsAny(id, `\?#%`) || slices.Contains(strings.Split(id, "/"), "..") {
+			return errors.New("role_assignment requires a full ARM role assignment ID")
+		}
+		if !withinScope(scope, owned) {
+			return ineligibleARM(id, "it is granted outside the selected subscription or resource group", true)
+		}
+		var item armItem[roleAssignmentProperties]
+		if err := api.get(api.endpoint(id), &item); err != nil {
+			return err
+		}
+		if !strings.EqualFold(item.ID, id) {
+			return errors.New("unexpected role assignment identity")
+		}
+		managed := make(map[string]bool)
+		if group := scopeGroup(scope); group != "" && api.group == "" {
+			subscription, _, credential, options := g.getClientArgs()
+			client, err := armresources.NewResourceGroupsClient(subscription, credential, options)
+			if err != nil {
+				return err
+			}
+			owner, err := client.Get(context.Background(), group, nil)
+			if err != nil {
+				return err
+			}
+			managed[strings.ToLower(group)] = owner.ManagedBy != nil && *owner.ManagedBy != ""
+		}
+		if err := g.appendAssignment(item, owned, managed, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// exactIDs returns the IDs that every ID filter accepts, or nil if no typed
+// filter names one.
+func (az *AzureService) exactIDs(kind string) []string {
+	var ids []string
+	typed := false
 	for _, f := range az.Filter {
-		if f.FieldPath != "id" || f.ServiceName != kind {
+		if f.FieldPath != "id" || !f.IsApplicable(kind) {
+			continue
+		}
+		typed = typed || f.ServiceName == kind
+		if ids == nil {
+			ids = append([]string{}, f.AcceptableValues...)
+			continue
+		}
+		ids = slices.DeleteFunc(ids, func(id string) bool {
+			return !slices.ContainsFunc(f.AcceptableValues, func(value string) bool { return strings.EqualFold(value, id) })
+		})
+	}
+	if !typed {
+		return nil
+	}
+	slices.SortFunc(ids, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	return slices.CompactFunc(ids, strings.EqualFold)
+}
+
+func withinScope(scope, owned string) bool {
+	return strings.EqualFold(scope, owned) || (len(scope) > len(owned) && strings.EqualFold(scope[:len(owned)+1], owned+"/"))
+}
+
+func scopeGroup(scope string) string {
+	if parts := strings.Split(scope, "/"); len(parts) > 4 && strings.EqualFold(parts[3], "resourceGroups") {
+		return parts[4]
+	}
+	return ""
+}
+
+func cutFold(s, separator string) (before, after string, ok bool) {
+	i := strings.LastIndex(strings.ToLower(s), strings.ToLower(separator))
+	if i < 0 {
+		return s, "", false
+	}
+	return s[:i], s[i+len(separator):], true
+}
+
+// matchState rewrites a filter for this ID in any casing to the ID in state,
+// because filters compare the two exactly.
+func (az *AzureService) matchState(kind, id string) {
+	for _, f := range az.Filter {
+		if f.FieldPath != "id" || !f.IsApplicable(kind) {
 			continue
 		}
 		for i, value := range f.AcceptableValues {
 			if strings.EqualFold(value, id) {
 				f.AcceptableValues[i] = id
-				selected = true
 			}
 		}
 	}
-	return selected
 }
 
 // AzureRM looks up these two keys in the ID by exact case.

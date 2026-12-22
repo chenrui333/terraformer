@@ -168,7 +168,12 @@ func TestRoleAssignmentScope(t *testing.T) {
 		{rg + suffix + "/g", ""},
 		{"/providers/Microsoft.Management/managementGroups/m" + suffix + "/mg", ""},
 	} {
-		resources, err = discoverARM(t, "role_assignment", "", managed, "role_assignment="+tt.id)
+		// No list is available here: exact IDs read only what they name.
+		exact := armResponses{tt.id: grant(rg+"2", "sibling"), sub + "/resourcegroups/rg2": `{"name":"rg2"}`}
+		if tt.want == "" {
+			exact = armResponses{tt.id: grant(rg, "g"), sub + "/resourcegroups/rg": `{"name":"rg","managedBy":"cluster"}`}
+		}
+		resources, err = discoverARM(t, "role_assignment", "", exact, "role_assignment="+tt.id)
 		if (err == nil) != (tt.want != "") || (err == nil && armIDs(resources) != tt.want) {
 			t.Errorf("selected %s: got %q, %v", tt.id, armIDs(resources), err)
 		}
