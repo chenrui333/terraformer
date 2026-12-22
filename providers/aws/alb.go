@@ -5,10 +5,15 @@ package aws
 import (
 	"context"
 	"fmt"
+	"log"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
+	"github.com/aws/aws-sdk-go-v2/service/ecs"
+	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -21,14 +26,28 @@ type AlbGenerator struct {
 }
 
 func (g *AlbGenerator) loadLB(svc *elasticloadbalancingv2SDKReader) error {
+	seen := awsPageTokens{}
 	p := elasticloadbalancingv2.NewDescribeLoadBalancersPaginator(svc, &elasticloadbalancingv2.DescribeLoadBalancersInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("DescribeLoadBalancers", page.NextMarker, false); err != nil {
+			return err
+		}
 		for _, lb := range page.LoadBalancers {
-			if lb.State == nil || lb.State.Code != types.LoadBalancerStateEnumActive || StringValue(lb.LoadBalancerArn) == "" {
+			if StringValue(lb.LoadBalancerArn) == "" {
+				continue
+			}
+			var state types.LoadBalancerStateEnum
+			if lb.State != nil {
+				state = lb.State.Code
+			}
+			// An impaired load balancer still routes traffic; it only lacks
+			// the resources to scale.
+			if state != types.LoadBalancerStateEnumActive && state != types.LoadBalancerStateEnumActiveImpaired {
+				log.Printf("Skipping load balancer %s and its listeners: its state is %q, not active", *lb.LoadBalancerArn, state)
 				continue
 			}
 			resourceName := StringValue(lb.LoadBalancerName)
@@ -49,10 +68,14 @@ func (g *AlbGenerator) loadLB(svc *elasticloadbalancingv2SDKReader) error {
 }
 
 func (g *AlbGenerator) loadLBListener(svc *elasticloadbalancingv2SDKReader, loadBalancerArn *string) error {
+	seen := awsPageTokens{}
 	p := elasticloadbalancingv2.NewDescribeListenersPaginator(svc, &elasticloadbalancingv2.DescribeListenersInput{LoadBalancerArn: loadBalancerArn})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeListeners", page.NextMarker, false); err != nil {
 			return err
 		}
 		for _, ls := range page.Listeners {
@@ -78,6 +101,7 @@ func (g *AlbGenerator) loadLBListener(svc *elasticloadbalancingv2SDKReader, load
 }
 
 func (g *AlbGenerator) loadLBListenerRule(svc *elasticloadbalancingv2SDKReader, listenerArn *string) error {
+	seen := awsPageTokens{}
 	var marker *string
 	for {
 		lsrs, err := svc.DescribeRules(context.TODO(), &elasticloadbalancingv2.DescribeRulesInput{
@@ -86,6 +110,9 @@ func (g *AlbGenerator) loadLBListenerRule(svc *elasticloadbalancingv2SDKReader, 
 			PageSize:    aws.Int32(400)},
 		)
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeRules", lsrs.NextMarker, false); err != nil {
 			return err
 		}
 		for _, lsr := range lsrs.Rules {
@@ -101,7 +128,7 @@ func (g *AlbGenerator) loadLBListenerRule(svc *elasticloadbalancingv2SDKReader, 
 			}
 		}
 		marker = lsrs.NextMarker
-		if marker == nil {
+		if !awsHasMorePages(marker) {
 			break
 		}
 	}
@@ -119,12 +146,16 @@ func (g *AlbGenerator) loadLBListenerCertificate(svc elasticloadbalancingv2.Desc
 	if len(listener.Certificates) != 0 {
 		defaultARN = StringValue(listener.Certificates[0].CertificateArn)
 	}
+	seen := awsPageTokens{}
 	pages := elasticloadbalancingv2.NewDescribeListenerCertificatesPaginator(svc, &elasticloadbalancingv2.DescribeListenerCertificatesInput{
 		ListenerArn: listener.ListenerArn,
 	})
 	for pages.HasMorePages() {
 		page, err := pages.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeListenerCertificates", page.NextMarker, false); err != nil {
 			return err
 		}
 		for _, certificate := range page.Certificates {
@@ -147,12 +178,35 @@ func listenerSupportsCertificates(protocol types.ProtocolEnum) bool {
 	return protocol == types.ProtocolEnumHttps || protocol == types.ProtocolEnumTls
 }
 
-func (g *AlbGenerator) loadLBTargetGroup(svc *elasticloadbalancingv2SDKReader) error {
+type albGroupTargets struct {
+	arn     string
+	kind    types.TargetTypeEnum
+	targets []types.TargetHealthDescription
+}
+
+// targetAttachmentsSelected limits the target and ownership reads to imports
+// that want attachments. Typed filters of other services don't count.
+func (g *AlbGenerator) targetAttachmentsSelected() bool {
+	for _, filter := range g.Filter {
+		if filter.ServiceName == "lb" || strings.HasPrefix(filter.ServiceName, "lb_") {
+			return awsHasApplicableFilter(g.Filter, "lb_target_group_attachment")
+		}
+	}
+	return true
+}
+
+func (g *AlbGenerator) loadLBTargetGroup(svc *elasticloadbalancingv2SDKReader) ([]albGroupTargets, error) {
+	var groups []albGroupTargets
+	attachments := g.targetAttachmentsSelected()
+	seen := awsPageTokens{}
 	p := elasticloadbalancingv2.NewDescribeTargetGroupsPaginator(svc, &elasticloadbalancingv2.DescribeTargetGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return err
+			return nil, err
+		}
+		if err := seen.check("DescribeTargetGroups", page.NextMarker, false); err != nil {
+			return nil, err
 		}
 		for _, tg := range page.TargetGroups {
 			resourceName := StringValue(tg.TargetGroupName)
@@ -163,29 +217,152 @@ func (g *AlbGenerator) loadLBTargetGroup(svc *elasticloadbalancingv2SDKReader) e
 				"aws",
 				AlbAllowEmptyValues,
 			))
-			err := g.loadTargetGroupTargets(svc, tg.TargetGroupArn)
-			if err != nil {
-				return fmt.Errorf("load target group targets for %s: %w", StringValue(tg.TargetGroupArn), err)
+			if !attachments {
+				continue
 			}
+			health, err := svc.DescribeTargetHealth(context.TODO(), &elasticloadbalancingv2.DescribeTargetHealthInput{
+				TargetGroupArn: tg.TargetGroupArn,
+			})
+			if err != nil {
+				return nil, fmt.Errorf("load target group targets for %s: %w", StringValue(tg.TargetGroupArn), err)
+			}
+			if len(health.TargetHealthDescriptions) > 0 {
+				groups = append(groups, albGroupTargets{*tg.TargetGroupArn, tg.TargetType, health.TargetHealthDescriptions})
+			}
+		}
+	}
+	return groups, nil
+}
+
+// addTargetAttachments keeps static registrations only. ECS and Auto Scaling
+// replace their targets, which already belong to the service or group.
+func (g *AlbGenerator) addTargetAttachments(config aws.Config, groups []albGroupTargets) error {
+	var ecsGroups map[string]bool
+	var scalingInstances map[string]map[string]bool
+	var err error
+	if slices.ContainsFunc(groups, func(group albGroupTargets) bool {
+		return group.kind == types.TargetTypeEnumIp || group.kind == types.TargetTypeEnumInstance
+	}) {
+		if ecsGroups, err = ecsTargetGroups((*ecsSDKReader)(ecs.NewFromConfig(config))); err != nil {
+			return fmt.Errorf("identify ECS-managed targets: %w", err)
+		}
+	}
+	if slices.ContainsFunc(groups, func(group albGroupTargets) bool {
+		return group.kind == types.TargetTypeEnumInstance && !ecsGroups[group.arn]
+	}) {
+		if scalingInstances, err = autoScalingTargets((*autoscalingSDKReader)(autoscaling.NewFromConfig(config))); err != nil {
+			return fmt.Errorf("identify Auto Scaling-managed targets: %w", err)
+		}
+	}
+	for _, group := range groups {
+		managed := 0
+		for _, target := range group.targets {
+			if target.Target == nil {
+				continue
+			}
+			// The provider treats a deregistering target as already gone.
+			if target.TargetHealth != nil && target.TargetHealth.Reason == types.TargetHealthReasonEnumDeregistrationInProgress {
+				continue
+			}
+			if ecsGroups[group.arn] || scalingInstances[group.arn][StringValue(target.Target.Id)] {
+				managed++
+				continue
+			}
+			if resource, ok := newALBTargetGroupAttachmentResource(group.arn, target.Target); ok {
+				g.Resources = append(g.Resources, resource)
+			}
+		}
+		if managed > 0 {
+			log.Printf("Skipping %d targets of %s registered by Amazon ECS or EC2 Auto Scaling", managed, group.arn)
 		}
 	}
 	return nil
 }
 
-func (g *AlbGenerator) loadTargetGroupTargets(svc *elasticloadbalancingv2SDKReader, targetGroupArn *string) error {
-	targetHealths, err := svc.DescribeTargetHealth(context.TODO(), &elasticloadbalancingv2.DescribeTargetHealthInput{
-		TargetGroupArn: targetGroupArn,
-	})
+// ecsTargetGroups returns the target groups whose registrations ECS manages,
+// including the replacement groups of blue/green deployments.
+func ecsTargetGroups(svc *ecsSDKReader) (map[string]bool, error) {
+	clusters, err := (&EcsGenerator{}).listECSClusters(svc, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	for _, tgh := range targetHealths.TargetHealthDescriptions {
-		resource, ok := newALBTargetGroupAttachmentResource(StringValue(targetGroupArn), tgh.Target)
-		if ok {
-			g.Resources = append(g.Resources, resource)
+	groups := map[string]bool{}
+	add := func(loadBalancers []ecstypes.LoadBalancer) {
+		for _, lb := range loadBalancers {
+			groups[StringValue(lb.TargetGroupArn)] = true
+			if lb.AdvancedConfiguration != nil {
+				groups[StringValue(lb.AdvancedConfiguration.AlternateTargetGroupArn)] = true
+			}
 		}
 	}
-	return nil
+	for _, cluster := range clusters {
+		seen := awsPageTokens{}
+		p := ecs.NewListServicesPaginator(svc, &ecs.ListServicesInput{Cluster: &cluster.arn})
+		for p.HasMorePages() {
+			page, err := p.NextPage(context.TODO())
+			if ecsClusterNotFound(err) {
+				break
+			}
+			if err != nil {
+				return nil, fmt.Errorf("list ECS services for cluster %s: %w", cluster.name, err)
+			}
+			if err := seen.check("ListServices", page.NextToken, false); err != nil {
+				return nil, err
+			}
+			// DescribeServices accepts at most ten services.
+			for services := range slices.Chunk(page.ServiceArns, 10) {
+				output, err := svc.DescribeServices(context.TODO(), &ecs.DescribeServicesInput{Cluster: &cluster.arn, Services: services})
+				if ecsClusterNotFound(err) {
+					break
+				}
+				if err != nil {
+					return nil, fmt.Errorf("describe ECS services for cluster %s: %w", cluster.name, err)
+				}
+				if err := ecsCheckFailures(output.Failures); err != nil {
+					return nil, err
+				}
+				for _, service := range output.Services {
+					add(service.LoadBalancers)
+					for _, taskSet := range service.TaskSets {
+						add(taskSet.LoadBalancers)
+					}
+				}
+			}
+		}
+	}
+	return groups, nil
+}
+
+// autoScalingTargets maps each target group to the instances that an attached
+// Auto Scaling group registers. Other instances in the group stay static.
+func autoScalingTargets(svc *autoscalingSDKReader) (map[string]map[string]bool, error) {
+	targets := map[string]map[string]bool{}
+	seen := awsPageTokens{}
+	p := autoscaling.NewDescribeAutoScalingGroupsPaginator(svc, &autoscaling.DescribeAutoScalingGroupsInput{})
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			return nil, err
+		}
+		if err := seen.check("DescribeAutoScalingGroups", page.NextToken, false); err != nil {
+			return nil, err
+		}
+		for _, asg := range page.AutoScalingGroups {
+			arns := slices.Clone(asg.TargetGroupARNs)
+			for _, source := range asg.TrafficSources {
+				arns = append(arns, StringValue(source.Identifier))
+			}
+			for _, arn := range arns {
+				if targets[arn] == nil {
+					targets[arn] = map[string]bool{}
+				}
+				for _, instance := range asg.Instances {
+					targets[arn][StringValue(instance.InstanceId)] = true
+				}
+			}
+		}
+	}
+	return targets, nil
 }
 
 func newALBTargetGroupAttachmentResource(targetGroupArn string, target *types.TargetDescription) (terraformutils.Resource, bool) {
@@ -235,10 +412,11 @@ func (g *AlbGenerator) InitResources() error {
 	if err := g.loadLB(svc); err != nil {
 		return err
 	}
-	if err := g.loadLBTargetGroup(svc); err != nil {
+	groups, err := g.loadLBTargetGroup(svc)
+	if err != nil {
 		return err
 	}
-	return nil
+	return g.addTargetAttachments(config, groups)
 }
 
 func (g *AlbGenerator) PostConvertHook() error {

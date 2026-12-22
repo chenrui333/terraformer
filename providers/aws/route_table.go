@@ -41,9 +41,13 @@ func (g *RouteTableGenerator) PostConvertHook() error {
 	return nil
 }
 
-func (g *RouteTableGenerator) createResourcesFromTables(tables []types.RouteTable) []terraformutils.Resource {
+func (g *RouteTableGenerator) createResourcesFromTables(tables []types.RouteTable, accountID string) []terraformutils.Resource {
 	var resources []terraformutils.Resource
 	for _, table := range tables {
+		// Participants in a shared VPC can see, but not manage, its owner's tables.
+		if StringValue(table.OwnerId) != accountID {
+			continue
+		}
 		resources = append(resources, terraformutils.NewSimpleResource(
 			StringValue(table.RouteTableId),
 			StringValue(table.RouteTableId),
@@ -92,15 +96,19 @@ func (g *RouteTableGenerator) createResourcesFromTables(tables []types.RouteTabl
 	return resources
 }
 
-func (g *RouteTableGenerator) createRouteTablesResources(svc *ec2SDKReader) ([]terraformutils.Resource, error) {
+func (g *RouteTableGenerator) createRouteTablesResources(svc *ec2SDKReader, accountID string) ([]terraformutils.Resource, error) {
 	var resources []terraformutils.Resource
+	seen := awsPageTokens{}
 	p := ec2.NewDescribeRouteTablesPaginator(svc, &ec2.DescribeRouteTablesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return nil, fmt.Errorf("describe route tables: %w", err)
 		}
-		resources = append(resources, g.createResourcesFromTables(page.RouteTables)...)
+		if err := seen.check("DescribeRouteTables", page.NextToken, false); err != nil {
+			return nil, err
+		}
+		resources = append(resources, g.createResourcesFromTables(page.RouteTables, accountID)...)
 	}
 	return resources, nil
 }
@@ -112,9 +120,17 @@ func (g *RouteTableGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
+	account, err := g.getAccountNumber(config)
+	if err != nil {
+		return err
+	}
+	accountID := StringValue(account)
+	if accountID == "" {
+		return fmt.Errorf("missing account ID for route table discovery")
+	}
 	svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
 
-	resources, err := g.createRouteTablesResources(svc)
+	resources, err := g.createRouteTablesResources(svc, accountID)
 	if err != nil {
 		return err
 	}

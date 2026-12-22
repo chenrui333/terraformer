@@ -4,6 +4,9 @@ package aws
 
 import (
 	"context"
+	"net/http"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -23,16 +26,113 @@ func (transitGatewayTableReader) DescribeTransitGatewayRouteTables(context.Conte
 	}}, nil
 }
 
-func TestTransitGatewaySkipsDefaultRouteTable(t *testing.T) {
+func TestTransitGatewayDefaultRouteTables(t *testing.T) {
+	output := captureDiscoveryLog(t)
 	g := TransitGatewayGenerator{}
 	if err := g.getTransitGatewayRouteTables(transitGatewayTableReader{}); err != nil {
 		t.Fatal(err)
 	}
-	if len(g.Resources) != 1 {
-		t.Fatalf("expected only the available custom table, got %d resources", len(g.Resources))
+	var got []string
+	for _, resource := range g.Resources {
+		got = append(got, resource.InstanceState.ID)
 	}
-	if g.Resources[0].InstanceState.ID != "tgw-rtb-custom" {
-		t.Errorf("expected tgw-rtb-custom, got %s", g.Resources[0].InstanceState.ID)
+	// Associations and routes of a propagation-only default are imported, so
+	// the table must be too.
+	if want := []string{"tgw-rtb-propagation", "tgw-rtb-custom"}; !slices.Equal(got, want) {
+		t.Fatalf("route tables = %v, want %v", got, want)
+	}
+	for _, diagnostic := range []string{"Skipping transit gateway route table tgw-rtb-default:", "Importing transit gateway route table tgw-rtb-propagation,"} {
+		if !strings.Contains(output.String(), diagnostic) {
+			t.Errorf("missing %q: %s", diagnostic, output)
+		}
+	}
+}
+
+func transitGatewayTestReader(t *testing.T, client discoveryHTTPClient) *ec2SDKReader {
+	t.Helper()
+	service := discoveryService(client)
+	config, err := service.generateConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return (*ec2SDKReader)(ec2.NewFromConfig(config))
+}
+
+func TestTransitGatewayModifyingRequesterOwnsPeering(t *testing.T) {
+	const account = "123456789012"
+	svc := transitGatewayTestReader(t, func(r *http.Request) (*http.Response, error) {
+		if action, _ := queryAction(t, r); action == "DescribeTransitGateways" {
+			return discoveryXML(200, `<DescribeTransitGatewaysResponse><transitGatewaySet>
+				<item><transitGatewayId>tgw-requester</transitGatewayId><ownerId>`+account+`</ownerId><state>modifying</state></item>
+				<item><transitGatewayId>tgw-accepter</transitGatewayId><ownerId>`+account+`</ownerId><state>available</state></item>
+				</transitGatewaySet></DescribeTransitGatewaysResponse>`)
+		}
+		return discoveryXML(200, `<DescribeTransitGatewayPeeringAttachmentsResponse><transitGatewayPeeringAttachments><item>
+			<transitGatewayAttachmentId>tgw-attach-peer</transitGatewayAttachmentId><state>available</state>
+			<requesterTgwInfo><transitGatewayId>tgw-requester</transitGatewayId></requesterTgwInfo>
+			<accepterTgwInfo><transitGatewayId>tgw-accepter</transitGatewayId></accepterTgwInfo>
+			</item></transitGatewayPeeringAttachments></DescribeTransitGatewayPeeringAttachmentsResponse>`)
+	})
+	var g TransitGatewayGenerator
+	local, err := g.getTransitGateways(svc, account, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.getTransitGatewayPeeringAttachments(svc, local, true, true); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, resource := range g.Resources {
+		got = append(got, resource.InstanceInfo.Type+"/"+resource.InstanceState.ID)
+	}
+	want := []string{"aws_ec2_transit_gateway/tgw-requester", "aws_ec2_transit_gateway/tgw-accepter", "aws_ec2_transit_gateway_peering_attachment/tgw-attach-peer"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("resources = %v, want %v", got, want)
+	}
+}
+
+func TestEC2NetworkDiscoveryRejectsRepeatedTokens(t *testing.T) {
+	var tgw TransitGatewayGenerator
+	for name, load := range map[string]func(*ec2SDKReader) error{
+		"gateways":            func(svc *ec2SDKReader) error { _, err := tgw.getTransitGateways(svc, "", true); return err },
+		"route tables":        func(svc *ec2SDKReader) error { return tgw.getTransitGatewayRouteTables(svc) },
+		"VPC attachments":     func(svc *ec2SDKReader) error { return tgw.getTransitGatewayVpcAttachments(svc, "") },
+		"peering attachments": func(svc *ec2SDKReader) error { return tgw.getTransitGatewayPeeringAttachments(svc, nil, true, true) },
+		"associations":        func(svc *ec2SDKReader) error { return tgw.getTransitGatewayRouteTableAssociations(svc, true, true) },
+		"connects":            func(svc *ec2SDKReader) error { return tgw.getTransitGatewayConnects(svc) },
+		"connect peers":       func(svc *ec2SDKReader) error { return tgw.getTransitGatewayConnectPeers(svc) },
+		"multicast domains":   func(svc *ec2SDKReader) error { return tgw.getTransitGatewayMulticastDomains(svc) },
+		"policy tables":       func(svc *ec2SDKReader) error { return tgw.getTransitGatewayPolicyTables(svc, true, true) },
+		"policy associations": func(svc *ec2SDKReader) error { return tgw.getTransitGatewayPolicyTableAssociations(svc, "table") },
+		"route table children": func(svc *ec2SDKReader) error {
+			return tgw.getTransitGatewayRouteTableAddOns(svc, true, true)
+		},
+		"prefix list references": func(svc *ec2SDKReader) error { return tgw.getTransitGatewayPrefixListReferences(svc, "table") },
+		"static routes":          func(svc *ec2SDKReader) error { return tgw.getTransitGatewayStaticRoutes(svc, "table") },
+		"metering policies":      func(svc *ec2SDKReader) error { return tgw.getTransitGatewayMeteringPolicies(svc, true, true) },
+		"metering entries": func(svc *ec2SDKReader) error {
+			_, err := listTransitGatewayMeteringPolicyEntries(svc, "policy")
+			return err
+		},
+		"VPC route tables": func(svc *ec2SDKReader) error {
+			_, err := (&RouteTableGenerator{}).createRouteTablesResources(svc, "")
+			return err
+		},
+		"endpoint services": func(svc *ec2SDKReader) error { return (&VpcEndpointServiceGenerator{}).loadEndpointServices(svc) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			svc := transitGatewayTestReader(t, func(r *http.Request) (*http.Response, error) {
+				if calls++; calls > 2 {
+					t.Fatal("repeated a token")
+				}
+				action, _ := queryAction(t, r)
+				return discoveryXML(200, "<"+action+"Response><nextToken>cycle</nextToken></"+action+"Response>")
+			})
+			if err := load(svc); err == nil || !strings.Contains(err.Error(), "repeated continuation token") {
+				t.Fatalf("accepted a repeated token: %v", err)
+			}
+		})
 	}
 }
 
@@ -166,12 +266,17 @@ func TestTransitGatewayCanCollectLocalIDsWithoutAppendingResources(t *testing.T)
 	for _, gateway := range []types.TransitGateway{
 		{TransitGatewayId: aws.String("tgw-foreign"), OwnerId: aws.String("210987654321"), State: types.TransitGatewayStateAvailable},
 		{TransitGatewayId: aws.String("tgw-unknown"), State: types.TransitGatewayStateAvailable},
-		{TransitGatewayId: aws.String("tgw-pending"), OwnerId: aws.String(account), State: types.TransitGatewayStatePending},
 	} {
 		g.addTransitGatewayResource(gateway, account, localTGWs, true)
 	}
 	if len(localTGWs) != 0 || len(g.Resources) != 0 {
-		t.Fatal("foreign, ownerless or pending gateways must not establish local peering ownership")
+		t.Fatal("foreign or ownerless gateways must not establish local peering ownership")
+	}
+	g.addTransitGatewayResource(types.TransitGateway{
+		TransitGatewayId: aws.String("tgw-pending"), OwnerId: aws.String(account), State: types.TransitGatewayStatePending,
+	}, account, localTGWs, true)
+	if _, ok := localTGWs["tgw-pending"]; !ok || len(g.Resources) != 0 {
+		t.Fatal("a pending gateway is owned but not importable")
 	}
 	g.addTransitGatewayResource(types.TransitGateway{
 		TransitGatewayId: aws.String("tgw-123"),
