@@ -1,0 +1,14 @@
+tests/providers/test_qualify.py
+  h_9df9c32c3f321d 103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e7db275786f371cf5be6c332ed9b889f24f8457c",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
