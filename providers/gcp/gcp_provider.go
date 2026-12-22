@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/chenrui333/terraformer/providers/gcp/migration"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/zclconf/go-cty/cty"
 	"google.golang.org/api/compute/v1"
 )
@@ -27,34 +29,32 @@ var newComputeService = func(ctx context.Context) (*compute.Service, error) {
 	return compute.NewService(ctx)
 }
 
-func GetRegions(project string) []string {
-	computeService, err := newComputeService(context.Background())
-	if err != nil {
-		return []string{}
-	}
-	regionsList, err := computeService.Regions.List(project).Do()
-	if err != nil {
-		return []string{}
-	}
-	regions := []string{}
-	for _, region := range regionsList.Items {
-		regions = append(regions, region.Name)
-	}
-	return regions
-}
-
+// getRegion verifies the region and reads the zones that zonal services scan.
+// Without them those services would import nothing and still succeed.
 func getRegion(project, regionName string) (*compute.Region, error) {
 	if regionName == "global" {
 		return &compute.Region{}, nil
 	}
+	target := fmt.Sprintf("region %q of project %q", regionName, project)
+	failed := func(err error) error {
+		return importreport.ProviderFailure("region lookup", fmt.Errorf("%w: %w", importreport.Guidance(
+			"cannot read "+target+"; check both names and the compute.regions.get permission, or use --regions=global for global resources"), err))
+	}
 	computeService, err := newComputeService(context.Background())
 	if err != nil {
-		return nil, fmt.Errorf("initialize GCP compute service: %w", err)
+		return nil, failed(err)
 	}
-	regionsGetCall := computeService.Regions.Get(project, regionName).Fields("name", "zones")
-	region, err := regionsGetCall.Do()
+	region, err := computeService.Regions.Get(project, regionName).Fields("name", "zones").Do()
 	if err != nil {
-		return nil, fmt.Errorf("get GCP region %q for project %q: %w", regionName, project, err)
+		return nil, failed(err)
+	}
+	if region.Name != regionName {
+		return nil, importreport.Guidance("the Compute API returned another region for " + target)
+	}
+	if len(region.Zones) == 0 || slices.ContainsFunc(region.Zones, func(link string) bool {
+		return !strings.HasPrefix(link[strings.LastIndexByte(link, '/')+1:], regionName+"-")
+	}) {
+		return nil, importreport.Guidance("the Compute API returned no usable zone list for " + target + "; retry the import")
 	}
 	return region, nil
 }
@@ -107,9 +107,6 @@ func (p *GCPProvider) initTarget(args []string, replay bool) error {
 		region, err := getRegion(projectName, args[0])
 		if err != nil {
 			return err
-		}
-		if args[0] != "global" && region.Name != args[0] {
-			return errors.New("gcp: region lookup did not match the selected import region")
 		}
 		p.region = *region
 	} else if args[0] != "global" {

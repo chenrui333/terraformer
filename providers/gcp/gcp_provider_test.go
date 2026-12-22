@@ -133,7 +133,7 @@ func TestGCPProviderInitClearsProviderTypeWhenOmitted(t *testing.T) {
 func TestGCPProviderInitReturnsNonGlobalRegionLookupError(t *testing.T) {
 	t.Setenv("GOOGLE_CLOUD_PROJECT", "test-project")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "{\"error\":{\"message\":\"region lookup failed\"}}", http.StatusServiceUnavailable)
+		http.Error(w, "{\"error\":{\"message\":\"private remote text\"}}", http.StatusServiceUnavailable)
 	}))
 	t.Cleanup(server.Close)
 
@@ -154,9 +154,9 @@ func TestGCPProviderInitReturnsNonGlobalRegionLookupError(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected region lookup error")
 	}
-	want := `get GCP region "us-west1" for project "test-project"`
-	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("Init error = %q, want it to contain %q", err, want)
+	want := `cannot read region "us-west1" of project "test-project"`
+	if !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "private") {
+		t.Fatalf("Init error = %q, want only the guidance %q", err, want)
 	}
 	if provider.projectName != "" {
 		t.Fatalf("projectName = %q, want empty after failed region lookup", provider.projectName)
@@ -166,5 +166,28 @@ func TestGCPProviderInitReturnsNonGlobalRegionLookupError(t *testing.T) {
 	}
 	if provider.providerType != "" {
 		t.Fatalf("providerType = %q, want empty after failed region lookup", provider.providerType)
+	}
+}
+
+func TestGCPProviderInitRequiresZones(t *testing.T) {
+	const zones = "https://www.googleapis.com/compute/v1/projects/demo/zones/"
+	for body, wantErr := range map[string]string{
+		`{"name":"us-west1","zones":["` + zones + `us-west1-a"]}`: "",
+		`{"name":"us-west1"}`: "no usable zone list",
+		`{"name":"us-west1","zones":["` + zones + `us-west1-a","` + zones + `"]}`:           "no usable zone list",
+		`{"name":"us-west1","zones":["` + zones + `us-west1-a","` + zones + `us-east1-b"]}`: "no usable zone list",
+		`{"name":"us-east1","zones":["` + zones + `us-east1-b"]}`:                           "another region",
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
+		t.Cleanup(server.Close)
+		previous := newComputeService
+		t.Cleanup(func() { newComputeService = previous })
+		newComputeService = func(ctx context.Context) (*compute.Service, error) {
+			return newTestComputeService(ctx, t, server.URL+"/"), nil
+		}
+		err := (&GCPProvider{}).Init([]string{"us-west1", "demo"})
+		if (err == nil) != (wantErr == "") || (err != nil && !strings.Contains(err.Error(), wantErr)) {
+			t.Errorf("%s: want error %q, got %v", body, wantErr, err)
+		}
 	}
 }
