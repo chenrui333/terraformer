@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
@@ -292,6 +293,15 @@ func (g *DowntimeScheduleGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
+	// Finished downtimes stay in the listing as history and cannot be changed.
+	downtimes = slices.DeleteFunc(downtimes, func(downtime datadogV2.DowntimeResponseData) bool {
+		attributes := downtime.GetAttributes()
+		switch attributes.GetStatus() {
+		case datadogV2.DOWNTIMESTATUS_CANCELED, datadogV2.DOWNTIMESTATUS_ENDED:
+			return true
+		}
+		return false
+	})
 	resources, err = g.createResources(downtimes)
 	if err != nil {
 		return err

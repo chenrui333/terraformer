@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -23,11 +24,11 @@ type RDSGenerator struct {
 
 // An optional API can be unavailable in a region. Once it has returned
 // a page, even an unavailable response means the inventory is incomplete.
-func rdsOptionalPageError(err error, first bool) error {
+func awsOptionalPageError(err error, first bool) error {
 	var apiErr smithy.APIError
 	if first && errors.As(err, &apiErr) {
 		switch apiErr.ErrorCode() {
-		case "InvalidAction", "UnknownOperationException", "UnsupportedOperation", "UnsupportedOperationException":
+		case "DisabledOperationException", "InvalidAction", "UnknownOperationException", "UnsupportedOperation", "UnsupportedOperationException":
 			return nil
 		}
 		if apiErr.ErrorMessage() == "Unavailable Operation" {
@@ -45,19 +46,31 @@ func rdsStatusImportable(status string) bool {
 	return status != ""
 }
 
+// The RDS API also lists DocumentDB and Neptune objects. Their engines are
+// rejected by the RDS resources, and the docdb and neptune services own them.
+// Parameter group families carry the engine name as a prefix.
+func rdsForeignEngine(engine *string) bool {
+	name := StringValue(engine)
+	return strings.HasPrefix(name, "docdb") || strings.HasPrefix(name, "neptune")
+}
+
 func (g *RDSGenerator) loadDBClusters(svc *rdsSDKReader) error {
 	p := rds.NewDescribeDBClustersPaginator(svc, &rds.DescribeDBClustersInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("DescribeDBClusters", page.Marker, false); err != nil {
+			return err
+		}
 		for _, cluster := range page.DBClusters {
-			resourceName := StringValue(cluster.DBClusterIdentifier)
-			if resourceName == "" || !rdsStatusImportable(StringValue(cluster.Status)) {
+			if StringValue(cluster.DBClusterIdentifier) == "" || rdsForeignEngine(cluster.Engine) ||
+				!rdsStatusImportable(StringValue(cluster.Status)) {
 				continue
 			}
-			g.addRDSCluster(resourceName, cluster.AssociatedRoles)
+			g.addRDSCluster(cluster)
 		}
 	}
 	return nil
@@ -69,14 +82,14 @@ func (g *RDSGenerator) loadDBClusterParameterGroups(svc *rdsSDKReader) error {
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return rdsOptionalPageError(err, len(seen) == 0)
+			return awsOptionalPageError(err, len(seen) == 0)
 		}
 		if err := seen.check("DescribeDBClusterParameterGroups", page.Marker, false); err != nil {
 			return err
 		}
 		for _, parameterGroup := range page.DBClusterParameterGroups {
 			resourceName := StringValue(parameterGroup.DBClusterParameterGroupName)
-			if resourceName == "" || strings.Contains(resourceName, ".") {
+			if resourceName == "" || strings.Contains(resourceName, ".") || rdsForeignEngine(parameterGroup.DBParameterGroupFamily) {
 				continue // skip default parameter groups like default.aurora-mysql8.0
 			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(
@@ -101,7 +114,7 @@ func (g *RDSGenerator) loadDBClusterEndpoints(svc *rdsSDKReader) error {
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return rdsOptionalPageError(err, len(seen) == 0)
+			return awsOptionalPageError(err, len(seen) == 0)
 		}
 		if err := seen.check("DescribeDBClusterEndpoints", page.Marker, false); err != nil {
 			return err
@@ -131,13 +144,20 @@ func (g *RDSGenerator) loadDBClusterEndpoints(svc *rdsSDKReader) error {
 
 func (g *RDSGenerator) loadDBClusterSnapshots(svc *rdsSDKReader) error {
 	p := rds.NewDescribeDBClusterSnapshotsPaginator(svc, &rds.DescribeDBClusterSnapshotsInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("DescribeDBClusterSnapshots", page.Marker, false); err != nil {
+			return err
+		}
 		for _, snapshot := range page.DBClusterSnapshots {
 			resourceName := StringValue(snapshot.DBClusterSnapshotIdentifier)
+			if rdsForeignEngine(snapshot.Engine) {
+				continue
+			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 				resourceName,
 				resourceName,
@@ -152,14 +172,18 @@ func (g *RDSGenerator) loadDBClusterSnapshots(svc *rdsSDKReader) error {
 
 func (g *RDSGenerator) loadDBProxies(svc *rdsSDKReader) error {
 	p := rds.NewDescribeDBProxiesPaginator(svc, &rds.DescribeDBProxiesInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("DescribeDBProxies", page.Marker, false); err != nil {
+			return err
+		}
 		for _, db := range page.DBProxies {
 			resourceName := StringValue(db.DBProxyName)
-			if resourceName == "" {
+			if resourceName == "" || !rdsStatusImportable(string(db.Status)) {
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
@@ -181,6 +205,12 @@ func (g *RDSGenerator) loadDBProxies(svc *rdsSDKReader) error {
 }
 
 func (g *RDSGenerator) loadDBProxyTargetGroups(svc *rdsSDKReader, proxyName string) error {
+	wantTargets := awsIDFiltersMatch(g.Filter, "db_proxy_target", func(id string) bool {
+		return strings.HasPrefix(id, proxyName+"/")
+	})
+	if !wantTargets && !awsIDFiltersMatch(g.Filter, "db_proxy_default_target_group", func(id string) bool { return id == proxyName }) {
+		return nil
+	}
 	p := rds.NewDescribeDBProxyTargetGroupsPaginator(svc, &rds.DescribeDBProxyTargetGroupsInput{
 		DBProxyName: aws.String(proxyName),
 	})
@@ -188,7 +218,7 @@ func (g *RDSGenerator) loadDBProxyTargetGroups(svc *rdsSDKReader, proxyName stri
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return rdsOptionalPageError(err, len(seen) == 0)
+			return awsOptionalPageError(err, len(seen) == 0)
 		}
 		if err := seen.check("DescribeDBProxyTargetGroups", page.Marker, false); err != nil {
 			return err
@@ -211,6 +241,9 @@ func (g *RDSGenerator) loadDBProxyTargetGroups(svc *rdsSDKReader, proxyName stri
 					map[string]interface{}{},
 				))
 			}
+			if !wantTargets {
+				continue
+			}
 			if err := g.loadDBProxyTargets(svc, proxyName, targetGroupName); err != nil {
 				return fmt.Errorf("describe DB proxy targets: %w", err)
 			}
@@ -228,7 +261,7 @@ func (g *RDSGenerator) loadDBProxyTargets(svc *rdsSDKReader, proxyName, targetGr
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return rdsOptionalPageError(err, len(seen) == 0)
+			return awsOptionalPageError(err, len(seen) == 0)
 		}
 		if err := seen.check("DescribeDBProxyTargets", page.Marker, false); err != nil {
 			return err
@@ -237,6 +270,11 @@ func (g *RDSGenerator) loadDBProxyTargets(svc *rdsSDKReader, proxyName, targetGr
 			rdsResourceID := StringValue(target.RdsResourceId)
 			targetType := string(target.Type)
 			if rdsResourceID == "" || targetType == "" {
+				continue
+			}
+			// Registering a cluster makes RDS list its members as instance
+			// targets. Only the tracked cluster itself was registered.
+			if target.Type == rdstypes.TargetTypeRdsInstance && StringValue(target.TrackedClusterId) != "" {
 				continue
 			}
 			attributes := map[string]string{
@@ -263,6 +301,9 @@ func (g *RDSGenerator) loadDBProxyTargets(svc *rdsSDKReader, proxyName, targetGr
 }
 
 func (g *RDSGenerator) loadDBProxyEndpoints(svc *rdsSDKReader, proxyName string) error {
+	if !awsIDFiltersMatch(g.Filter, "db_proxy_endpoint", func(id string) bool { return strings.HasPrefix(id, proxyName+"/") }) {
+		return nil
+	}
 	p := rds.NewDescribeDBProxyEndpointsPaginator(svc, &rds.DescribeDBProxyEndpointsInput{
 		DBProxyName: aws.String(proxyName),
 	})
@@ -270,7 +311,7 @@ func (g *RDSGenerator) loadDBProxyEndpoints(svc *rdsSDKReader, proxyName string)
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return rdsOptionalPageError(err, len(seen) == 0)
+			return awsOptionalPageError(err, len(seen) == 0)
 		}
 		if err := seen.check("DescribeDBProxyEndpoints", page.Marker, false); err != nil {
 			return err
@@ -299,40 +340,73 @@ func (g *RDSGenerator) loadDBProxyEndpoints(svc *rdsSDKReader, proxyName string)
 
 func (g *RDSGenerator) loadDBInstances(svc *rdsSDKReader) error {
 	p := rds.NewDescribeDBInstancesPaginator(svc, &rds.DescribeDBInstancesInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("DescribeDBInstances", page.Marker, false); err != nil {
+			return err
+		}
 		for _, db := range page.DBInstances {
 			resourceName := StringValue(db.DBInstanceIdentifier)
-			if resourceName == "" || !rdsStatusImportable(StringValue(db.DBInstanceStatus)) {
+			if resourceName == "" || rdsForeignEngine(db.Engine) || !rdsStatusImportable(StringValue(db.DBInstanceStatus)) {
 				continue
 			}
 			if clusterID := StringValue(db.DBClusterIdentifier); clusterID != "" {
-				g.Resources = append(g.Resources, newRDSClusterInstanceResource(resourceName, clusterID))
+				// Multi-AZ DB clusters create and replace their own members;
+				// only Aurora members are individually managed.
+				if strings.HasPrefix(StringValue(db.Engine), "aurora") {
+					g.Resources = append(g.Resources, newRDSClusterInstanceResource(resourceName, clusterID))
+				}
 				continue
 			}
-			r := terraformutils.NewSimpleResource(
-				resourceName,
-				resourceName,
-				"aws_db_instance",
-				"aws",
-				RDSAllowEmptyValues,
-			)
-			r.IgnoreKeys = append(r.IgnoreKeys, "^name$")
-			g.Resources = append(g.Resources, r)
+			g.Resources = append(g.Resources, newRDSInstanceResource(db))
 			g.addDBInstanceRoleAssociations(resourceName, db.AssociatedRoles)
 		}
 	}
 	return nil
 }
 
+// Provider read never sets the deletion settings, the RDS-managed password flag
+// or a cluster replication source, so discovery records them. Final snapshots
+// stay enabled, unlike the provider importer, which turns them off.
+func newRDSInstanceResource(db rdstypes.DBInstance) terraformutils.Resource {
+	name := StringValue(db.DBInstanceIdentifier)
+	attributes := map[string]string{
+		"apply_immediately":        "false",
+		"delete_automated_backups": "true",
+		"skip_final_snapshot":      "false",
+	}
+	if db.MasterUserSecret != nil {
+		attributes["manage_master_user_password"] = "true"
+	}
+	// A same-region source is reported by name, but a replica with a subnet
+	// group must configure the ARN. Provider read retains a seeded ARN.
+	if source := StringValue(db.ReadReplicaSourceDBInstanceIdentifier); source != "" {
+		if !strings.HasPrefix(source, "arn:") {
+			source = strings.TrimSuffix(StringValue(db.DBInstanceArn), name) + source
+		}
+		attributes["replicate_source_db"] = source
+	}
+	if source := StringValue(db.ReadReplicaSourceDBClusterIdentifier); source != "" {
+		attributes["replicate_source_db_cluster"] = source
+	}
+	r := terraformutils.NewResource(name, name, "aws_db_instance", "aws", attributes, RDSAllowEmptyValues, map[string]interface{}{})
+	r.IgnoreKeys = append(r.IgnoreKeys, "^identifier_prefix$")
+	return r
+}
+
 func (g *RDSGenerator) loadDBInstanceSnapshots(svc *rdsSDKReader) error {
 	p := rds.NewDescribeDBSnapshotsPaginator(svc, &rds.DescribeDBSnapshotsInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeDBSnapshots", page.Marker, false); err != nil {
 			return err
 		}
 		for _, snapshot := range page.DBSnapshots {
@@ -381,27 +455,43 @@ func newRDSClusterInstanceResource(instanceID, clusterID string) terraformutils.
 		map[string]string{
 			"cluster_identifier": clusterID,
 			"identifier":         instanceID,
+			"force_destroy":      "false",
 		},
 		RDSAllowEmptyValues,
 		map[string]interface{}{},
 	)
-	resource.IgnoreKeys = append(resource.IgnoreKeys, "^identifier_prefix$")
+	// The cluster owns the engine version and the backup window of its members.
+	resource.IgnoreKeys = append(resource.IgnoreKeys, "^identifier_prefix$", "^engine_version$", "^preferred_backup_window$")
 	return resource
 }
 
-func newRDSClusterResource(clusterID string) terraformutils.Resource {
-	return terraformutils.NewSimpleResource(
-		clusterID,
-		clusterID,
-		"aws_rds_cluster",
-		"aws",
-		RDSAllowEmptyValues,
-	)
+// Like instances, clusters have settings that provider read never reconstructs.
+func newRDSClusterResource(cluster rdstypes.DBCluster) terraformutils.Resource {
+	clusterID := StringValue(cluster.DBClusterIdentifier)
+	localForwarding := false
+	switch cluster.LocalWriteForwardingStatus {
+	case rdstypes.LocalWriteForwardingStatusEnabled, rdstypes.LocalWriteForwardingStatusEnabling, rdstypes.LocalWriteForwardingStatusRequested:
+		localForwarding = true
+	}
+	attributes := map[string]string{
+		"delete_automated_backups":       "true",
+		"enable_global_write_forwarding": strconv.FormatBool(aws.ToBool(cluster.GlobalWriteForwardingRequested)),
+		"enable_local_write_forwarding":  strconv.FormatBool(localForwarding),
+		"skip_final_snapshot":            "false",
+	}
+	if cluster.MasterUserSecret != nil {
+		attributes["manage_master_user_password"] = "true"
+	}
+	resource := terraformutils.NewResource(clusterID, clusterID, "aws_rds_cluster", "aws", attributes, RDSAllowEmptyValues, map[string]interface{}{})
+	// Membership belongs to the instance resources; the provider warns if it is configured.
+	resource.IgnoreKeys = append(resource.IgnoreKeys, "^cluster_identifier_prefix$", "^cluster_members$")
+	return resource
 }
 
-func (g *RDSGenerator) addRDSCluster(clusterID string, roles []rdstypes.DBClusterRole) {
+func (g *RDSGenerator) addRDSCluster(cluster rdstypes.DBCluster) {
+	clusterID, roles := StringValue(cluster.DBClusterIdentifier), cluster.AssociatedRoles
 	clusterResourceIndex := len(g.Resources)
-	g.Resources = append(g.Resources, newRDSClusterResource(clusterID))
+	g.Resources = append(g.Resources, newRDSClusterResource(cluster))
 	if rdsClusterRoleAssociationsSplitSafe(roles) && g.addRDSClusterRoleAssociations(clusterID, roles) {
 		g.Resources[clusterResourceIndex].IgnoreKeys = append(g.Resources[clusterResourceIndex].IgnoreKeys, "^iam_roles$")
 	}
@@ -438,14 +528,18 @@ func (g *RDSGenerator) addRDSClusterRoleAssociations(clusterID string, roles []r
 
 func (g *RDSGenerator) loadDBParameterGroups(svc *rdsSDKReader) error {
 	p := rds.NewDescribeDBParameterGroupsPaginator(svc, &rds.DescribeDBParameterGroupsInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("DescribeDBParameterGroups", page.Marker, false); err != nil {
+			return err
+		}
 		for _, parameterGroup := range page.DBParameterGroups {
 			resourceName := StringValue(parameterGroup.DBParameterGroupName)
-			if strings.Contains(resourceName, ".") {
+			if strings.Contains(resourceName, ".") || rdsForeignEngine(parameterGroup.DBParameterGroupFamily) {
 				continue // skip default Default ParameterGroups like default.mysql5.6
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
@@ -462,9 +556,13 @@ func (g *RDSGenerator) loadDBParameterGroups(svc *rdsSDKReader) error {
 
 func (g *RDSGenerator) loadDBSubnetGroups(svc *rdsSDKReader) error {
 	p := rds.NewDescribeDBSubnetGroupsPaginator(svc, &rds.DescribeDBSubnetGroupsInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeDBSubnetGroups", page.Marker, false); err != nil {
 			return err
 		}
 		for _, subnet := range page.DBSubnetGroups {
@@ -483,9 +581,13 @@ func (g *RDSGenerator) loadDBSubnetGroups(svc *rdsSDKReader) error {
 
 func (g *RDSGenerator) loadOptionGroups(svc *rdsSDKReader) error {
 	p := rds.NewDescribeOptionGroupsPaginator(svc, &rds.DescribeOptionGroupsInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeOptionGroups", page.Marker, false); err != nil {
 			return err
 		}
 		for _, optionGroup := range page.OptionGroupsList {
@@ -493,34 +595,61 @@ func (g *RDSGenerator) loadOptionGroups(svc *rdsSDKReader) error {
 			if strings.Contains(resourceName, ".") || strings.Contains(resourceName, ":") {
 				continue // skip default Default OptionGroups like default.mysql5.6
 			}
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				resourceName,
-				resourceName,
-				"aws_db_option_group",
-				"aws",
-				RDSAllowEmptyValues,
-			))
+			g.Resources = append(g.Resources, newRDSOptionGroupResource(optionGroup))
 		}
 	}
 	return nil
 }
 
+// Provider read reports an option's port and version only when the prior state
+// has them, so discovery seeds both. Settings are always read.
+func newRDSOptionGroupResource(group rdstypes.OptionGroup) terraformutils.Resource {
+	name := StringValue(group.OptionGroupName)
+	attributes := map[string]string{"option.#": strconv.Itoa(len(group.Options))}
+	for i, option := range group.Options {
+		prefix := "option." + strconv.Itoa(i) + "."
+		attributes[prefix+"option_name"] = StringValue(option.OptionName)
+		attributes[prefix+"db_security_group_memberships.#"] = "0"
+		attributes[prefix+"option_settings.#"] = "0"
+		attributes[prefix+"vpc_security_group_memberships.#"] = "0"
+		if option.Port != nil {
+			attributes[prefix+"port"] = strconv.Itoa(int(*option.Port))
+		}
+		if version := StringValue(option.OptionVersion); version != "" {
+			attributes[prefix+"version"] = version
+		}
+	}
+	resource := terraformutils.NewResource(name, name, "aws_db_option_group", "aws", attributes, RDSAllowEmptyValues, map[string]interface{}{})
+	resource.IgnoreKeys = append(resource.IgnoreKeys, "^name_prefix$")
+	return resource
+}
+
 func (g *RDSGenerator) loadEventSubscription(svc *rdsSDKReader) error {
 	p := rds.NewDescribeEventSubscriptionsPaginator(svc, &rds.DescribeEventSubscriptionsInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("DescribeEventSubscriptions", page.Marker, false); err != nil {
+			return err
+		}
 		for _, eventSubscription := range page.EventSubscriptionsList {
-			resourceName := StringValue(eventSubscription.CustomerAwsId)
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+			// CustomerAwsId is the account number shared by every subscription.
+			resourceName := StringValue(eventSubscription.CustSubscriptionId)
+			if resourceName == "" || !rdsStatusImportable(StringValue(eventSubscription.Status)) {
+				continue
+			}
+			resource := terraformutils.NewSimpleResource(
 				resourceName,
 				resourceName,
 				"aws_db_event_subscription",
 				"aws",
 				RDSAllowEmptyValues,
-			))
+			)
+			resource.IgnoreKeys = append(resource.IgnoreKeys, "^name_prefix$")
+			g.Resources = append(g.Resources, resource)
 		}
 	}
 	return nil
@@ -528,13 +657,20 @@ func (g *RDSGenerator) loadEventSubscription(svc *rdsSDKReader) error {
 
 func (g *RDSGenerator) loadRDSGlobalClusters(svc *rdsSDKReader) error {
 	p := rds.NewDescribeGlobalClustersPaginator(svc, &rds.DescribeGlobalClustersInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("DescribeGlobalClusters", page.Marker, false); err != nil {
+			return err
+		}
 		for _, cluster := range page.GlobalClusters {
 			resourceName := StringValue(cluster.GlobalClusterIdentifier)
+			if rdsForeignEngine(cluster.Engine) {
+				continue
+			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 				resourceName,
 				resourceName,
@@ -703,11 +839,17 @@ func (g *RDSGenerator) PostConvertHook() error {
 		}
 		switch r.InstanceInfo.Type {
 		case "aws_db_instance":
-			if r.Item["replicate_source_db"] != nil {
+			// A replica inherits these; most conflict with a replication source.
+			if r.Item["replicate_source_db"] != nil || r.Item["replicate_source_db_cluster"] != nil {
 				delete(r.Item, "username")
 				delete(r.Item, "engine_version")
 				delete(r.Item, "engine")
 				delete(r.Item, "db_name")
+				delete(r.Item, "character_set_name")
+			}
+			// The FQDN is derived for a directory ID and conflicts with it.
+			if r.Item["domain"] != nil {
+				delete(r.Item, "domain_fqdn")
 			}
 			link("parameter_group_name", "aws_db_parameter_group")
 			link("option_group_name", "aws_db_option_group")
@@ -715,6 +857,10 @@ func (g *RDSGenerator) PostConvertHook() error {
 			link("db_cluster_parameter_group_name", "aws_rds_cluster_parameter_group")
 			link("db_instance_parameter_group_name", "aws_db_parameter_group")
 		case "aws_rds_cluster_instance":
+			// Read as zero while Performance Insights is off, but not a valid argument.
+			if r.Item["performance_insights_retention_period"] == "0" {
+				delete(r.Item, "performance_insights_retention_period")
+			}
 			link("cluster_identifier", "aws_rds_cluster")
 			link("db_parameter_group_name", "aws_db_parameter_group")
 		default:

@@ -133,9 +133,11 @@ jobs:
         go-version-file: go.mod
         cache: true
         cache-dependency-path: go.sum
-    - name: Test build metrics and AWS linker checks
+    - name: Test build metrics, replay comparison, lint gate and AWS linker checks
       run: |
         bash .github/scripts/test-build-metrics.sh
+        python3 .github/scripts/test-compare-replay.py
+        bash .github/scripts/test-lint-gate.sh
         bash .github/scripts/test-aws-readers.sh
     - name: Check provider command test shards
       env:

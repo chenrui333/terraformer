@@ -17,18 +17,19 @@ func TestDefinitionWildcardOwnership(t *testing.T) {
 		name                           string
 		requested, excluded, raw, want []string
 	}{
-		{"defaults", nil, nil, nil, []string{"dashboard", "monitor", "role"}},
-		{"explicit", []string{"dashboard_json"}, nil, nil, []string{"dashboard_json", "monitor", "role"}},
-		{"alternate", nil, []string{"dashboard"}, nil, []string{"dashboard_v2", "monitor", "role"}},
-		{"typed", nil, nil, []string{"datadog_dashboard_json=abc", "monitor_json=1"}, []string{"dashboard_json", "monitor_json", "role"}},
-		{"excluded filter", nil, []string{"monitor_json"}, []string{"monitor_json=1"}, []string{"dashboard", "role"}},
+		{"defaults", nil, nil, nil, []string{"dashboard", "monitor", "role", "downtime_schedule"}},
+		{"explicit", []string{"dashboard_json"}, nil, nil, []string{"dashboard_json", "monitor", "role", "downtime_schedule"}},
+		{"alternate", nil, []string{"dashboard"}, nil, []string{"dashboard_v2", "monitor", "role", "downtime_schedule"}},
+		{"typed", nil, nil, []string{"datadog_dashboard_json=abc", "monitor_json=1"}, []string{"dashboard_json", "monitor_json", "role", "downtime_schedule"}},
+		{"excluded filter", nil, []string{"monitor_json"}, []string{"monitor_json=1"}, []string{"dashboard", "role", "downtime_schedule"}},
+		{"legacy downtime", []string{"downtime"}, nil, nil, []string{"dashboard", "monitor", "role", "downtime"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			filters, err := terraformutils.ParseFilters(tc.raw)
 			if err != nil {
 				t.Fatal(err)
 			}
-			catalog := []string{"dashboard", "dashboard_v2", "dashboard_json", "monitor", "monitor_json", "role"}
+			catalog := []string{"dashboard", "dashboard_v2", "dashboard_json", "monitor", "monitor_json", "role", "downtime", "downtime_schedule"}
 			got := WildcardServices(catalog, append(tc.requested, "*"), tc.excluded, filters)
 			got = slices.DeleteFunc(got, func(s string) bool { return slices.Contains(tc.excluded, s) })
 			if !slices.Equal(got, tc.want) {
@@ -41,6 +42,9 @@ func TestDefinitionWildcardOwnership(t *testing.T) {
 func TestDefinitionPlanOwnership(t *testing.T) {
 	p := &DatadogProvider{}
 	for _, family := range definitionFamilies {
+		if family[0] == "downtime_schedule" {
+			continue // never coexist, see TestDowntimeServicesAreExclusive
+		}
 		for _, name := range family[1:] {
 			row := func(name, id string) terraformutils.Resource {
 				return terraformutils.NewSimpleResource(id, name, "datadog_"+name, "datadog", nil)
@@ -100,5 +104,29 @@ func TestDefinitionDiscoveryIntersection(t *testing.T) {
 		if (err != nil) != tc.wantErr || len(g.GetResources()) != 0 || calls != tc.wantCalls {
 			t.Fatalf("%s: calls=%d resources=%d err=%v", tc.name, calls, len(g.GetResources()), err)
 		}
+	}
+}
+
+func TestDowntimeServicesAreExclusive(t *testing.T) {
+	p := &DatadogProvider{}
+	if err := p.ValidateImport([]string{"downtime", "monitor", "downtime_schedule"}); err == nil {
+		t.Error("accepted both downtime services")
+	}
+	for _, name := range []string{"downtime", "downtime_schedule"} {
+		if err := p.ValidateImport([]string{name, "monitor"}); err != nil {
+			t.Error(err)
+		}
+	}
+	// The same downtime has a different ID in each API.
+	plan := map[string][]terraformutils.Resource{
+		"downtime":          {terraformutils.NewSimpleResource("123", "a", "datadog_downtime", "datadog", nil)},
+		"downtime_schedule": {terraformutils.NewSimpleResource("00000000-0000-4000-8000-000000000123", "b", "datadog_downtime_schedule", "datadog", nil)},
+	}
+	if err := p.ValidateImportPlan(plan); err == nil {
+		t.Error("accepted both downtime representations")
+	}
+	delete(plan, "downtime")
+	if err := p.ValidateImportPlan(plan); err != nil {
+		t.Error(err)
 	}
 }
