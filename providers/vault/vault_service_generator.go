@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -119,6 +120,8 @@ func (g *ServiceGenerator) InitResources() error {
 			}
 		}
 		return nil
+	case "identity_entity", "identity_group":
+		return g.createIdentityResources(typ)
 	case "auth_backend", "auth_backend_role", "auth_backend_user", "auth_backend_group":
 		return g.createAuthResources(typ)
 	default:
@@ -242,12 +245,62 @@ func (g *ServiceGenerator) listEntities(parent, path, typ string) error {
 	return nil
 }
 
+// Vault names an entity it creates during login after the accessor's hash.
+var loginEntity = regexp.MustCompile(`^entity_[0-9a-f]{8}$`)
+
+// Identity objects are addressed by their immutable ID, since both kinds can
+// be renamed. The policies and members stay with the entity or group itself.
+func (g *ServiceGenerator) createIdentityResources(typ string) error {
+	path := "identity/" + strings.TrimPrefix(g.resource, "identity_") + "/id"
+	s, err := g.client.Logical().List(path)
+	if err != nil {
+		return discoveryError(path, err)
+	}
+	if s == nil || len(s.Data) == 0 {
+		return nil
+	}
+	keys, ok := s.Data["keys"].([]any)
+	if !ok {
+		return fmt.Errorf("invalid vault listing at %s: expected keys", path)
+	}
+	details, _ := s.Data["key_info"].(map[string]any)
+	for _, key := range keys {
+		id, ok := key.(string)
+		if !ok || !validVaultPath(id) || strings.Contains(id, "/") {
+			return fmt.Errorf("invalid vault identity ID at %s", path)
+		}
+		info, _ := details[id].(map[string]any)
+		name, _ := info["name"].(string)
+		if g.resource == "identity_entity" && loginEntity.MatchString(name) && !g.selectedID(typ, id) {
+			continue
+		}
+		g.addResource(id, "", id, typ)
+	}
+	return nil
+}
+
+func (g *ServiceGenerator) selectedID(typ, id string) bool {
+	for _, filter := range g.Filter {
+		if filter.FieldPath == "id" && filter.IsApplicable(strings.TrimPrefix(typ, "vault_")) && slices.Contains(filter.AcceptableValues, id) {
+			return true
+		}
+	}
+	return false
+}
+
 func (g *ServiceGenerator) addResource(id, parent, name, typ string) {
 	r := terraformutils.NewSimpleResource(id, resourceLabel(id, parent, name), typ, g.ProviderName, nil)
 	// Azure reads the full path but does not parse the backend and role.
-	if typ == "vault_azure_secret_backend_role" {
+	switch typ {
+	case "vault_azure_secret_backend_role":
 		r.InstanceState.Attributes["backend"] = parent
 		r.InstanceState.Attributes["role"] = name
+	case "vault_ssh_secret_backend_role":
+		// An extension such as permit-pty has an empty value.
+		r.AllowEmptyValues = []string{`^default_(extensions|critical_options)\.`}
+	case "vault_rabbitmq_secret_backend_role":
+		// An empty pattern grants nothing, but the provider requires all three.
+		r.AllowEmptyValues = []string{`^vhost(_topic)?\.`}
 	}
 	g.Resources = append(g.Resources, r)
 }
@@ -293,6 +346,12 @@ func (g *ServiceGenerator) PostConvertHook() error {
 			delete(resource.Item, "role_id")
 			delete(resource.InstanceState.Attributes, "role_id")
 			resource.InstanceState.TypedAttributes = nil
+		case "vault_identity_group":
+			// Logins maintain the members of an external group.
+			if resource.InstanceState.Attributes["type"] == "external" {
+				delete(resource.Item, "member_entity_ids")
+				delete(resource.Item, "member_group_ids")
+			}
 		case "vault_okta_auth_backend":
 			// Both are optional+computed. Leave membership out of configuration
 			// so the parent cannot also manage standalone group mappings.

@@ -15,7 +15,8 @@ def vault_case(key, resources, *, indexes, collections, details, expected, filte
                 return 200, {'data': {'policies': ['default'], 'id': token, 'ttl': 3600, 'renewable': False}}
             if headers.get('X-Vault-Namespace') == namespace:
                 if path in collections and query == {'list': ['true']}:
-                    return 200, {'data': {'keys': collections[path]}}
+                    keys = collections[path]
+                    return 200, {'data': keys if isinstance(keys, dict) else {'keys': keys}}
                 if not query and path in indexes:
                     return 200, {'data': indexes[path]}
                 if not query and path in details:
