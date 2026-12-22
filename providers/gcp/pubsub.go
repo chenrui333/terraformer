@@ -34,35 +34,51 @@ func (g *PubsubGenerator) InitResources() error {
 func (g *PubsubGenerator) loadPubsub(ctx context.Context, svc *pubsub.Service, project string) error {
 	var resources []terraformutils.Resource
 	root := "projects/" + project
-	add := func(kind, collection, path string) error {
+	resourceName := func(collection, path string) (string, error) {
 		name, ok := strings.CutPrefix(path, root+"/"+collection+"/")
 		if !ok || !resourceSegment(name) {
-			return errors.New("pubsub: invalid resource identity")
+			return "", errors.New("pubsub: invalid resource identity")
 		}
-		id := name
-		if kind == pubsubTopic {
-			id = project + "/" + name
-		}
-		resources = append(resources, terraformutils.NewResource(id, path, "google_"+kind, g.ProviderName,
-			map[string]string{"name": name, "project": project}, nil, nil))
-		return nil
+		return name, nil
 	}
+	add := func(kind, id, name, path string, labels map[string]string) {
+		resources = append(resources, terraformutils.NewResource(id, path, "google_"+kind, g.ProviderName,
+			seedLabels(map[string]string{"name": name, "project": project}, labels), []string{"labels."}, nil))
+	}
+	// A delivery or ingestion error does not alter the configuration that the
+	// provider reads, so error states are imported like active ones.
 	if g.selects(pubsubSubscription, pubsubTopic) {
 		subscriptions := svc.Projects.Subscriptions
 		visit := func(sub *pubsub.Subscription) error {
-			if sub.Detached || sub.Topic == "_deleted-topic_" || sub.State == "RESOURCE_ERROR" || sub.AnalyticsHubSubscriptionInfo != nil {
-				return nil
+			name, err := resourceName("subscriptions", sub.Name)
+			if err != nil || !g.selected(pubsubSubscription, name, "name", name) {
+				return err
 			}
-			if sub.PushConfig != nil && !safePushEndpoint(sub.PushConfig.PushEndpoint) {
-				return nil
+			reason := ""
+			switch {
+			case sub.AnalyticsHubSubscriptionInfo != nil:
+				reason = "owned by Analytics Hub"
+			case sub.Detached:
+				reason = "detached from its topic"
+			case sub.Topic == "_deleted-topic_":
+				reason = "its topic was deleted"
+			case sub.PushConfig != nil && !safePushEndpoint(sub.PushConfig.PushEndpoint):
+				reason = "its push endpoint may contain credentials"
 			}
-			return add(pubsubSubscription, "subscriptions", sub.Name)
+			if reason != "" {
+				return ineligible(pubsubSubscription, name, reason, g.typed(pubsubSubscription, "id", "name"))
+			}
+			add(pubsubSubscription, name, name, sub.Name, sub.Labels)
+			return nil
 		}
 		if names := g.exactNames(pubsubSubscription, "", "name"); names != nil {
 			for _, name := range names {
 				path := root + "/subscriptions/" + name
 				sub, err := subscriptions.Get(path).Context(ctx).Do()
 				if err != nil {
+					if g.absent(pubsubSubscription, "", name, err) {
+						continue
+					}
 					return fmt.Errorf("get pubsub subscription: %w", err)
 				}
 				if sub.Name != path {
@@ -86,16 +102,23 @@ func (g *PubsubGenerator) loadPubsub(ctx context.Context, svc *pubsub.Service, p
 	if g.selects(pubsubTopic, pubsubSubscription) {
 		topics := svc.Projects.Topics
 		visit := func(topic *pubsub.Topic) error {
-			if topic.State == "INGESTION_RESOURCE_ERROR" {
-				return nil
+			name, err := resourceName("topics", topic.Name)
+			if err != nil {
+				return err
 			}
-			return add(pubsubTopic, "topics", topic.Name)
+			if id := project + "/" + name; g.selected(pubsubTopic, id, "name", name) {
+				add(pubsubTopic, id, name, topic.Name, topic.Labels)
+			}
+			return nil
 		}
 		if names := g.exactNames(pubsubTopic, project+"/", "name"); names != nil {
 			for _, name := range names {
 				path := root + "/topics/" + name
 				topic, err := topics.Get(path).Context(ctx).Do()
 				if err != nil {
+					if g.absent(pubsubTopic, project+"/", name, err) {
+						continue
+					}
 					return fmt.Errorf("get pubsub topic: %w", err)
 				}
 				if topic.Name != path {

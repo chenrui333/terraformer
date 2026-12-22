@@ -240,14 +240,16 @@ terraformer import google --projects=demo --regions=global --resources=iam --fil
   `INSTANCE:DATABASE` (quote the value to preserve the colon). Terraformer's
   ID is distinct from the manual Terraform import path
   `projects/PROJECT/instances/INSTANCE/databases/DATABASE`. Only runnable
-  managed instances are discovered. Databases are read from active primaries,
-  excluding engine system databases. Database labels now separate the instance
+  managed instances are imported: failed, suspended and external instances are
+  skipped. Databases are read from active primaries, excluding engine system
+  databases. Database labels now separate the instance
   and database with an escaped colon to avoid ambiguous hyphenated pairs.
 - Pub/Sub topic IDs are `PROJECT/TOPIC`; subscription IDs are `SUBSCRIPTION`.
   An imported subscription references a topic only when the matching topic
-  in the same project was retained. Detached, orphaned, Analytics Hub and
-  error-state subscriptions are skipped, as are push endpoints containing
-  user information, query parameters or fragments.
+  in the same project was retained. Detached, orphaned and Analytics Hub
+  subscriptions are skipped, as are push endpoints containing user
+  information, query parameters or fragments. Topics and subscriptions with a
+  delivery or ingestion error are imported.
 - Service accounts use `projects/PROJECT/serviceAccounts/EMAIL`, custom roles
   use `projects/PROJECT/roles/ROLE_ID`, and project grants are non-authoritative
   members. Member-only discovery reads IAM policy version 3 without listing
@@ -255,6 +257,15 @@ terraformer import google --projects=demo --regions=global --resources=iam --fil
   with `/TITLE/DESCRIPTION/EXPRESSION` for conditions, rather than concatenating
   the role and principal. Use a field filter for conditions with punctuation.
   Deleted principals are skipped and ambiguous condition titles fail discovery.
+  Only accounts under `iam.gserviceaccount.com` are imported, not the App Engine
+  and Compute Engine defaults. The roles that Google grants to its own service
+  agents are skipped unless a typed filter selects the member; other roles
+  granted to those agents are imported.
+
+A name in a typed filter without a project, such as `pubsub_subscription=worker`,
+is looked up in every project of `--projects` and may be missing from some of
+them. An ID containing the project must exist. An untyped filter lists the
+collection instead, since the name can belong to another type.
 
 For existing Cloud SQL database or project IAM member output, regenerate into
 a clean directory. Reconcile the changed addresses and member IDs with your
@@ -271,12 +282,20 @@ terraformer import google --projects=demo --regions=us-central1 --resources=clou
 ```
 
 Only ready, regional image-based services are imported. Cloud Functions
-backends, managed or source-built services, multi-region services and
-reconciling or deleted revisions are excluded. Services with inline environment
+backends, managed or source-built services, multi-region services and services
+whose latest deployment failed are excluded. Services with inline environment
 values, command or argument overrides, annotations, sandboxes or HTTP probes
 with headers or query parameters are skipped to avoid exporting credentials.
 Secret Manager environment references are retained without fetching secret
 values. Review image and service metadata before sharing any output.
+
+#### Skipped and changing objects
+
+For Cloud SQL, Pub/Sub, IAM and Cloud Run, each object that cannot be imported
+is logged with the reason. Selecting one by ID or name in a typed filter fails
+the import instead. The import also fails while a selected Cloud SQL instance or
+Cloud Run service is being created, updated, maintained or deleted. Retry it
+later: output without that object would make Terraform plan to destroy it.
 
 #### Regional instance groups
 
