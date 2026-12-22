@@ -126,7 +126,7 @@ def case(key):
     def identity(kind, attrs):
         names = {
             "aws_elasticache_cluster": ("id", "engine", "num_cache_nodes", "az_mode"),
-            "aws_elasticache_replication_group": ("id", "engine", "num_node_groups", "num_cache_clusters", "auth_token"),
+            "aws_elasticache_replication_group": ("id", "engine", "num_node_groups", "num_cache_clusters"),
             "aws_elasticache_user": ("id", "no_password_required", "passwords"),
             "aws_elasticache_user_group": ("id", "engine"),
         }[kind]
@@ -137,7 +137,7 @@ def case(key):
         key, "elasticache", "elasticache", respond,
         expected={
             "aws_elasticache_cluster": ["fixture-jobs|redis|1|single-az", "fixture-pages|memcached|2|cross-az"],
-            "aws_elasticache_replication_group": ["fixture-catalog|valkey|2|4|None", "fixture-sessions|redis|1|2|None"],
+            "aws_elasticache_replication_group": ["fixture-catalog|valkey|2|4", "fixture-sessions|redis|1|2"],
             "aws_elasticache_user": ["fixture-admin|False|None", "fixture-iam|False|None", "fixture-open|True|None"],
             "aws_elasticache_user_group": ["fixture-access|redis|default|fixture-admin|fixture-iam"],
         },

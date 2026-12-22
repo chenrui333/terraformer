@@ -382,6 +382,14 @@ func newRDSInstanceResource(db rdstypes.DBInstance) terraformutils.Resource {
 	if db.MasterUserSecret != nil {
 		attributes["manage_master_user_password"] = "true"
 	}
+	// A same-region source is reported by name, but a replica with a subnet
+	// group must configure the ARN. Provider read retains a seeded ARN.
+	if source := StringValue(db.ReadReplicaSourceDBInstanceIdentifier); source != "" {
+		if !strings.HasPrefix(source, "arn:") {
+			source = strings.TrimSuffix(StringValue(db.DBInstanceArn), name) + source
+		}
+		attributes["replicate_source_db"] = source
+	}
 	if source := StringValue(db.ReadReplicaSourceDBClusterIdentifier); source != "" {
 		attributes["replicate_source_db_cluster"] = source
 	}
@@ -849,6 +857,10 @@ func (g *RDSGenerator) PostConvertHook() error {
 			link("db_cluster_parameter_group_name", "aws_rds_cluster_parameter_group")
 			link("db_instance_parameter_group_name", "aws_db_parameter_group")
 		case "aws_rds_cluster_instance":
+			// Read as zero while Performance Insights is off, but not a valid argument.
+			if r.Item["performance_insights_retention_period"] == "0" {
+				delete(r.Item, "performance_insights_retention_period")
+			}
 			link("cluster_identifier", "aws_rds_cluster")
 			link("db_parameter_group_name", "aws_db_parameter_group")
 		default:

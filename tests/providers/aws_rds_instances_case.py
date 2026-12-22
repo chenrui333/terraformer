@@ -147,7 +147,7 @@ def case(key):
             "aws_db_instance": [
                 "fixture-directory|db-DIRECTORY00000000000000001||None|None|False|None|d-1234567890",
                 f"{orders}|db-ORDERS0000000000000000001||None|True|False|None|",
-                f"fixture-orders-replica|db-REPLICA000000000000000001|{orders}|None|None|False|None|",
+                f"fixture-orders-replica|db-REPLICA000000000000000001|{arn}:db:{orders}|None|None|False|None|",
                 "fixture-reports|db-REPORTS000000000000000001||fixture-multi-az|None|False|None|",
             ],
             "aws_db_option_group": [f"{group}|OEM_AGENT:3872:13.5.0.0.v1:2|Timezone:0::1"],

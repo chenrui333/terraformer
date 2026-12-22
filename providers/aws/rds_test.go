@@ -21,7 +21,7 @@ func TestRDSGroupReferences(t *testing.T) {
 	cluster.InstanceState.Attributes["cluster_identifier"] = "primary"
 	cluster.Item = map[string]interface{}{"db_cluster_parameter_group_name": "shared", "db_subnet_group_name": "shared"}
 	member := newRDSClusterInstanceResource("writer", "primary")
-	member.Item = map[string]interface{}{"cluster_identifier": "primary", "db_parameter_group_name": "shared", "db_subnet_group_name": "external"}
+	member.Item = map[string]interface{}{"cluster_identifier": "primary", "db_parameter_group_name": "shared", "db_subnet_group_name": "external", "performance_insights_retention_period": "0"}
 	replica := terraformutils.NewSimpleResource("replica", "replica", "aws_db_instance", "aws", nil)
 	replica.Item = map[string]interface{}{"replicate_source_db": "source", "engine": "postgres", "character_set_name": "AL32UTF8", "parameter_group_name": "shared"}
 	directory := terraformutils.NewSimpleResource("joined", "joined", "aws_db_instance", "aws", nil)
@@ -58,6 +58,9 @@ func TestRDSGroupReferences(t *testing.T) {
 		if _, ok := replica.Item[field]; ok {
 			t.Errorf("replica retained conflicting %s", field)
 		}
+	}
+	if _, ok := member.Item["performance_insights_retention_period"]; ok {
+		t.Error("cluster member retained an invalid zero retention period")
 	}
 	if _, ok := directory.Item["domain_fqdn"]; ok || directory.Item["engine"] != "sqlserver-se" {
 		t.Errorf("directory member = %v, want engine without domain_fqdn", directory.Item)
@@ -98,6 +101,11 @@ func TestRDSInstanceOwnership(t *testing.T) {
 			<MasterUserSecret><SecretStatus>active</SecretStatus></MasterUserSecret></DBInstance>
 		<DBInstance><DBInstanceIdentifier>reports</DBInstanceIdentifier><Engine>postgres</Engine><DBInstanceStatus>available</DBInstanceStatus>
 			<ReadReplicaSourceDBClusterIdentifier>multi-az</ReadReplicaSourceDBClusterIdentifier></DBInstance>
+		<DBInstance><DBInstanceIdentifier>orders-replica</DBInstanceIdentifier><Engine>postgres</Engine><DBInstanceStatus>available</DBInstanceStatus>
+			<DBInstanceArn>arn:aws:rds:us-east-1:123456789012:db:orders-replica</DBInstanceArn>
+			<ReadReplicaSourceDBInstanceIdentifier>orders</ReadReplicaSourceDBInstanceIdentifier></DBInstance>
+		<DBInstance><DBInstanceIdentifier>remote-replica</DBInstanceIdentifier><Engine>postgres</Engine><DBInstanceStatus>available</DBInstanceStatus>
+			<ReadReplicaSourceDBInstanceIdentifier>arn:aws:rds:eu-west-1:123456789012:db:orders</ReadReplicaSourceDBInstanceIdentifier></DBInstance>
 		<DBInstance><DBInstanceIdentifier>writer</DBInstanceIdentifier><Engine>aurora-mysql</Engine><DBInstanceStatus>available</DBInstanceStatus>
 			<DBClusterIdentifier>aurora</DBClusterIdentifier></DBInstance>
 		<DBInstance><DBInstanceIdentifier>multi-az-instance-1</DBInstanceIdentifier><Engine>postgres</Engine><DBInstanceStatus>available</DBInstanceStatus>
@@ -108,7 +116,7 @@ func TestRDSInstanceOwnership(t *testing.T) {
 	if err := g.loadDBInstances(svc); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := rdsTestIdentities(g.Resources), "aws_db_instance=orders aws_db_instance=reports aws_rds_cluster_instance=writer"; got != want {
+	if got, want := rdsTestIdentities(g.Resources), "aws_db_instance=orders aws_db_instance=reports aws_db_instance=orders-replica aws_db_instance=remote-replica aws_rds_cluster_instance=writer"; got != want {
 		t.Fatalf("resources = %s, want %s", got, want)
 	}
 	orders, reports := g.Resources[0].InstanceState.Attributes, g.Resources[1].InstanceState.Attributes
@@ -117,6 +125,11 @@ func TestRDSInstanceOwnership(t *testing.T) {
 	}
 	if _, ok := reports["manage_master_user_password"]; ok || reports["replicate_source_db_cluster"] != "multi-az" {
 		t.Errorf("reports = %v, want only a cluster replication source", reports)
+	}
+	for i, want := range map[int]string{2: "arn:aws:rds:us-east-1:123456789012:db:orders", 3: "arn:aws:rds:eu-west-1:123456789012:db:orders"} {
+		if got := g.Resources[i].InstanceState.Attributes["replicate_source_db"]; got != want {
+			t.Errorf("%s source = %q, want %q", g.Resources[i].InstanceState.ID, got, want)
+		}
 	}
 }
 
