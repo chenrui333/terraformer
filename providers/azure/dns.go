@@ -6,131 +6,93 @@ import (
 	"context"
 	"strings"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/dns/armdns"
-	"github.com/chenrui333/terraformer/terraformutils"
 )
 
 type DNSGenerator struct {
 	AzureService
 }
 
-func (g *DNSGenerator) listRecordSets(resourceGroupName string, zoneName string) ([]terraformutils.Resource, error) {
-	var resources []terraformutils.Resource
-	ctx := context.Background()
-	subscriptionID := g.Args["config"].(providerConfig).SubscriptionID
-	credential := g.Args["credential"].(azcore.TokenCredential)
-	clientOptions := g.Args["clientOptions"].(*arm.ClientOptions)
+const dnsZoneShape = "Microsoft.Network/dnsZones/*"
 
-	recordSetsClient, err := armdns.NewRecordSetsClient(subscriptionID, credential, clientOptions)
-	if err != nil {
-		return nil, err
-	}
-
-	pager := recordSetsClient.NewListAllByDNSZonePager(resourceGroupName, zoneName, nil)
-	for pager.More() {
-		page, err := pager.NextPage(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for _, recordSet := range page.Value {
-			// NOTE:
-			// Format example: "Microsoft.Network/dnszones/AAAA"
-			recordTypeSplitted := strings.Split(*recordSet.Type, "/")
-			recordType := recordTypeSplitted[len(recordTypeSplitted)-1]
-			typeResourceNameMap := map[string]string{
-				"A":     "azurerm_dns_a_record",
-				"AAAA":  "azurerm_dns_aaaa_record",
-				"CAA":   "azurerm_dns_caa_record",
-				"CNAME": "azurerm_dns_cname_record",
-				"MX":    "azurerm_dns_mx_record",
-				"NS":    "azurerm_dns_ns_record",
-				"PTR":   "azurerm_dns_ptr_record",
-				"SRV":   "azurerm_dns_srv_record",
-				"TXT":   "azurerm_dns_txt_record",
-			}
-			if resName, exist := typeResourceNameMap[recordType]; exist {
-				resources = append(resources, terraformutils.NewSimpleResource(
-					*recordSet.ID,
-					*recordSet.Name,
-					resName,
-					g.ProviderName,
-					[]string{}))
-			}
-		}
-	}
-	return resources, nil
-}
-
-func (g *DNSGenerator) listAndAddForDNSZone() ([]terraformutils.Resource, error) {
-	var resources []terraformutils.Resource
-	ctx := context.Background()
-	subscriptionID := g.Args["config"].(providerConfig).SubscriptionID
-	credential := g.Args["credential"].(azcore.TokenCredential)
-	clientOptions := g.Args["clientOptions"].(*arm.ClientOptions)
-
-	zonesClient, err := armdns.NewZonesClient(subscriptionID, credential, clientOptions)
-	if err != nil {
-		return nil, err
-	}
-
-	var zones []*armdns.Zone
-	if rg := g.Args["resource_group"].(string); rg != "" {
-		pager := zonesClient.NewListByResourceGroupPager(rg, nil)
-		for pager.More() {
-			page, err := pager.NextPage(ctx)
-			if err != nil {
-				return nil, err
-			}
-			zones = append(zones, page.Value...)
-		}
-	} else {
-		pager := zonesClient.NewListPager(nil)
-		for pager.More() {
-			page, err := pager.NextPage(ctx)
-			if err != nil {
-				return nil, err
-			}
-			zones = append(zones, page.Value...)
-		}
-	}
-
-	for _, zone := range zones {
-		resources = append(resources, terraformutils.NewSimpleResource(
-			*zone.ID,
-			*zone.Name,
-			"azurerm_dns_zone",
-			g.ProviderName,
-			[]string{}))
-
-		id, err := ParseAzureResourceID(*zone.ID)
-		if err != nil {
-			return nil, err
-		}
-
-		records, err := g.listRecordSets(id.ResourceGroup, *zone.Name)
-		if err != nil {
-			return nil, err
-		}
-		resources = append(resources, records...)
-	}
-
-	return resources, nil
+// The zone owns its SOA record inline.
+var dnsRecordKinds = map[string]string{
+	"A": "dns_a_record", "AAAA": "dns_aaaa_record", "CAA": "dns_caa_record", "CNAME": "dns_cname_record", "MX": "dns_mx_record",
+	"NS": "dns_ns_record", "PTR": "dns_ptr_record", "SRV": "dns_srv_record", "TXT": "dns_txt_record",
 }
 
 func (g *DNSGenerator) InitResources() error {
-	functions := []func() ([]terraformutils.Resource, error){
-		g.listAndAddForDNSZone,
+	ctx := context.Background()
+	subscription, group, credential, options := g.getClientArgs()
+	client, err := armdns.NewZonesClient(subscription, credential, options)
+	if err != nil {
+		return err
 	}
-
-	for _, f := range functions {
-		resources, err := f()
+	records, err := armdns.NewRecordSetsClient(subscription, credential, options)
+	if err != nil {
+		return err
+	}
+	var zones []*armdns.Zone
+	if group != "" {
+		zones, err = collect(ctx, client.NewListByResourceGroupPager(group, nil), func(r armdns.ZonesClientListByResourceGroupResponse) ([]*armdns.Zone, *string) {
+			return r.Value, r.NextLink
+		})
+	} else {
+		zones, err = collect(ctx, client.NewListPager(nil), func(r armdns.ZonesClientListResponse) ([]*armdns.Zone, *string) {
+			return r.Value, r.NextLink
+		})
+	}
+	if err != nil {
+		return err
+	}
+	kinds := recordKinds(dnsRecordKinds)
+	family := append([]string{"dns_zone"}, kinds...)
+	g.shapeFilters(dnsZoneShape, "dns_zone")
+	g.shapeFilters(dnsZoneShape+"/*/*", kinds...)
+	for _, zone := range zones {
+		id, err := armShape(*zone.ID, dnsZoneShape)
 		if err != nil {
 			return err
 		}
-		g.Resources = append(g.Resources, resources...)
+		if g.selectedType("dns_zone", family...) {
+			g.AppendSimpleResource(id, *zone.Name, "azurerm_dns_zone")
+		}
+		if !g.wantsChildren(id, family, kinds...) {
+			continue
+		}
+		scope, err := ParseAzureResourceID(id)
+		if err != nil {
+			return err
+		}
+		sets, err := collect(ctx, records.NewListAllByDNSZonePager(scope.ResourceGroup, *zone.Name, nil), func(r armdns.RecordSetsClientListAllByDNSZoneResponse) ([]*armdns.RecordSet, *string) {
+			return r.Value, r.NextLink
+		})
+		if err != nil {
+			return err
+		}
+		for _, set := range sets {
+			recordType := lastSegment(*set.Type)
+			// Azure creates the apex NS set with the zone and only deletes it
+			// with the zone.
+			if recordType == "NS" && *set.Name == "@" {
+				continue
+			}
+			if kind := dnsRecordKinds[recordType]; kind != "" && g.selectedType(kind, family...) {
+				g.AppendSimpleResource(id+"/"+recordType+"/"+*set.Name, *set.Name, "azurerm_"+kind)
+			}
+		}
 	}
-
 	return nil
+}
+
+func recordKinds(byType map[string]string) []string {
+	kinds := make([]string, 0, len(byType))
+	for _, kind := range byType {
+		kinds = append(kinds, kind)
+	}
+	return kinds
+}
+
+func lastSegment(path string) string {
+	return path[strings.LastIndexByte(path, '/')+1:]
 }

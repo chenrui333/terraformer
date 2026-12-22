@@ -32,8 +32,8 @@ def case(key):
               'charset': 'UTF8', 'collation': 'en_US.UTF8', 'selfLink': f'https://{host}{db_path}/orders'}
         discovery[host, db_path] = {'kind': 'sql#databasesList', 'items': [{**db, 'name': 'postgres'}, db]}
         reads[host, f'{db_path}/orders'] = db
-    pending = {**instances[0], 'name': 'provisioning', 'state': 'PENDING_CREATE'}
-    discovery[host, path] = pages('items', [instances[0], pending], [instances[1]])
+    suspended = {**instances[0], 'name': 'suspended', 'state': 'SUSPENDED'}
+    discovery[host, path] = pages('items', [instances[0], suspended], [instances[1]])
     return adc_case(key, 'cloudsql', discovery=discovery, reads=reads, expected={
         'google_sql_database_instance': ['orders-east', 'orders-west'],
         'google_sql_database': ['orders-east:orders', 'orders-west:orders'],

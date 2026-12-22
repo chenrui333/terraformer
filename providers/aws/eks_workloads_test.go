@@ -158,6 +158,65 @@ func TestEksWorkloadPaginationErrors(t *testing.T) {
 	}
 }
 
+func TestEksNamedClusterInAnotherRegion(t *testing.T) {
+	missing := func() (*http.Response, error) {
+		resp, err := discoveryXML(404, `{"message":"No cluster found for name: team."}`)
+		resp.Header.Set("X-Amzn-ErrorType", "ResourceNotFoundException")
+		return resp, err
+	}
+	for _, kind := range []string{"node_group", "addon", "fargate_profile", "identity_provider_config",
+		"pod_identity_association", "access_entry", "access_policy_association"} {
+		t.Run(kind, func(t *testing.T) {
+			g := EksGenerator{AWSService: discoveryService(func(*http.Request) (*http.Response, error) { return missing() })}
+			if err := g.ParseFilters([]string{"Type=eks_" + kind + ";Name=cluster_name;Value=team"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.InitResources(); err != nil || len(g.Resources) != 0 {
+				t.Fatalf("cluster in another region stopped the import: %v, %v", g.Resources, err)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name    string
+		filters []string
+		respond func(*http.Request) (*http.Response, error)
+	}{
+		{"denied", nil, func(*http.Request) (*http.Response, error) {
+			resp, err := discoveryXML(403, `{"message":"denied"}`)
+			resp.Header.Set("X-Amzn-ErrorType", "AccessDeniedException")
+			return resp, err
+		}},
+		{"second page", nil, func(r *http.Request) (*http.Response, error) {
+			if r.URL.RawQuery != "" {
+				return missing()
+			}
+			return discoveryXML(200, `{"nodegroups":[],"nextToken":"more"}`)
+		}},
+		{"second type", []string{"Type=eks_addon;Name=cluster_name;Value=team"}, func(r *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(r.URL.Path, "/addons") {
+				return missing()
+			}
+			return discoveryXML(200, `{"nodegroups":["batch"]}`)
+		}},
+		{"listed cluster", []string{"eks_cluster=team"}, func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path != "/clusters" {
+				return missing()
+			}
+			return discoveryXML(200, `{"clusters":["team"]}`)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := EksGenerator{AWSService: discoveryService(tc.respond)}
+			if err := g.ParseFilters(append(tc.filters, "Type=eks_node_group;Name=cluster_name;Value=team")); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.InitResources(); err == nil {
+				t.Fatal("published an incomplete inventory")
+			}
+		})
+	}
+}
+
 func TestEksWorkloadOwnership(t *testing.T) {
 	g := EksGenerator{}
 	add := func(typ, id string, attrs map[string]string) {
@@ -169,6 +228,10 @@ func TestEksWorkloadOwnership(t *testing.T) {
 	add("access_entry", "other:role/nodes", map[string]string{"cluster_name": "other", "principal_arn": "role/nodes", "type": "EC2_LINUX"})
 	add("access_entry", "team:role/apps", map[string]string{"cluster_name": "team", "principal_arn": "role/apps", "type": "FARGATE_LINUX"})
 	add("access_entry", "team:role/readers", map[string]string{"cluster_name": "team", "principal_arn": "role/readers", "type": "STANDARD"})
+	add("node_group", "team:degraded", map[string]string{"status": "DEGRADED", "cluster_name": "team", "node_role_arn": "role/degraded"})
+	add("access_entry", "team:role/degraded", map[string]string{"cluster_name": "team", "principal_arn": "role/degraded", "type": "EC2_LINUX"})
+	add("node_group", "team:rolling", map[string]string{"status": "UPDATING"})
+	add("node_group", "team:new", map[string]string{"status": "CREATING"})
 	add("node_group", "team:old", map[string]string{"status": "DELETING"})
 	add("identity_provider_config", "team:new", map[string]string{"status": "CREATING"})
 	add("fargate_profile", "team:broken", map[string]string{"status": "CREATE_FAILED"})
@@ -177,7 +240,7 @@ func TestEksWorkloadOwnership(t *testing.T) {
 	for _, resource := range g.Resources {
 		ids = append(ids, resource.InstanceState.ID)
 	}
-	want := []string{"team:nodes", "team:apps", "other:role/nodes", "team:role/readers"}
+	want := []string{"team:nodes", "team:apps", "other:role/nodes", "team:role/readers", "team:degraded", "team:rolling"}
 	if !slices.Equal(ids, want) {
 		t.Fatalf("retained %q, want %q", ids, want)
 	}

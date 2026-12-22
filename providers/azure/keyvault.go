@@ -15,6 +15,16 @@ type KeyVaultGenerator struct {
 	AzureService
 }
 
+func (g *KeyVaultGenerator) PostConvertHook() error {
+	for _, r := range g.Resources {
+		completeObjects(r.Item["access_policy"], map[string]any{
+			"application_id": "", "certificate_permissions": []any{}, "key_permissions": []any{},
+			"secret_permissions": []any{}, "storage_permissions": []any{},
+		})
+	}
+	return nil
+}
+
 func (g *KeyVaultGenerator) InitResources() error {
 	ctx := context.Background()
 	subscriptionID := g.Args["config"].(providerConfig).SubscriptionID

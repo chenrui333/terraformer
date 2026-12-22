@@ -293,6 +293,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/apigatewayv2 v1.48.2
 	github.com/aws/aws-sdk-go-v2/service/appconfig v1.56.2
 	github.com/aws/aws-sdk-go-v2/service/appintegrations v1.55.2
+	github.com/aws/aws-sdk-go-v2/service/applicationautoscaling v1.53.2
 	github.com/aws/aws-sdk-go-v2/service/apprunner v1.50.2
 	github.com/aws/aws-sdk-go-v2/service/appstream v1.79.1
 	github.com/aws/aws-sdk-go-v2/service/appsync v1.64.2

@@ -144,7 +144,11 @@ The top-level names are `-r` selectors. The indented entries are Terraform types
     * `azurerm_lb`
     * `azurerm_lb_backend_address_pool`
     * `azurerm_lb_nat_rule`
+    * `azurerm_lb_outbound_rule`
     * `azurerm_lb_probe`
+    * `azurerm_lb_rule`
+*   `log_analytics`
+    * `azurerm_log_analytics_workspace`
 *   `managed_identity`
     * `azurerm_federated_identity_credential`
     * `azurerm_user_assigned_identity`
@@ -185,6 +189,8 @@ The top-level names are `-r` selectors. The indented entries are Terraform types
     * `azurerm_redis_cache`
 *   `resource_group`
     * `azurerm_resource_group`
+*   `role_assignment`
+    * `azurerm_role_assignment`
 *   `route_table`
     * `azurerm_route`
     * `azurerm_route_filter`
@@ -232,11 +238,34 @@ Keep old plans and regenerate in a new output directory using current types. The
 - `network_watcher` distinguishes VM and scale set packet captures by target. It omits continuous captures, unsupported or ambiguous targets, incomplete capture limits and unsuccessful provisioning states. Captures require a `.cap` file path or storage account ID that AzureRM can read.
 - `data_factory` already distinguishes managed Azure and Azure-SSIS runtimes. There is no separate managed runtime type to select.
 
+### Access keys and passwords
+
+AzureRM reads account keys, connection strings and the container registry admin password together with a resource. Terraformer removes these computed values from its state. Terraform fetches them again on its next refresh, so protect your own state as usual. This covers Container Registry, Cosmos DB, Event Hubs, Log Analytics, Purview, Redis, Storage and self-hosted integration runtimes.
+
+Container registry webhooks with custom headers, or with credentials or a query string in their callback URL, are skipped because AzureRM would store those values in plain text.
+
+### Resources that Azure manages
+
+Without `-R`, `load_balancer`, `network_interface`, `private_dns` and `role_assignment` skip resource groups that another resource manages, such as the `MC_` group of an AKS cluster. Use `-R`, or an exact ID filter for anything but a role assignment, to import from such a group. These objects are skipped as well:
+
+- network interfaces that belong to a private endpoint or private link service
+- load balancer NAT rules that a scale set's NAT pool creates
+- DNS records that a virtual network link registers automatically, and the name server records at the top of a public zone
+- the `$Default` consumer group of each event hub
+- `DefaultWorkspace-<subscription>-<region>` Log Analytics workspaces, unless you select the exact ID
+- role assignments inherited from a management group or, with `-R`, from the subscription; selecting one of these by ID is an error
+
+### Resource names
+
+Two objects of one type can share a name, such as `www` in two DNS zones or one probe name on two load balancers. Terraformer then adds a hash of the resource ID to both labels. Earlier releases stopped with a conflicting address. Labels that are unique within the import are unchanged, so keep the same `-R` and filters when you regenerate output that you already use.
+
 ### AKS and managed identities
 
-`-r aks` lists successfully provisioned AKS clusters and imports only successfully provisioned **User** pools backed by virtual machine scale sets. System pools may be the cluster's inline default pool. The cluster itself is not imported and Terraformer does not request Kubernetes credentials. Use `-R` to limit discovery to one resource group.
+`-r aks` lists successfully provisioned AKS clusters and imports only successfully provisioned **User** pools backed by virtual machine scale sets. System pools may be the cluster's inline default pool. Clusters and pools whose last operation failed or was canceled are skipped. The cluster itself is not imported and Terraformer does not request Kubernetes credentials. Use `-R` to limit discovery to one resource group.
 
 For AKS pools and PostgreSQL Flexible Server children, an exact typed ARM ID reads the parent and child directly. If another selected type needs broader discovery, Terraformer still lists the parents for that type.
+
+For both selectors, each object that cannot be imported is logged with the reason, and selecting it by exact ID fails the import. The import also fails while a cluster, pool or server is being created, updated, started, stopped or deleted. Retry it later: output without that object would make Terraform plan to destroy it.
 
 `-r managed_identity` requires an exact typed ARM ID for each identity or federation to import, even with `-r '*'`. This prevents taking ownership of identities created by Azure services. Set `ARM_TENANT_ID` to the identity's tenant GUID. The subscription and optional resource group must match. A child-only filter verifies its parent without importing it. Federation requires an HTTPS issuer without credentials or query parameters, one audience and a subject; claims-expression variants are not imported.
 
@@ -261,11 +290,13 @@ terraformer plan azure -r database --path-output ./fresh-output
 
 If your custom `--path-pattern` omits `{output}`, change the pattern to point to a new directory instead. You can keep `database` for Azure SQL. Regenerating a plan does not migrate databases or convert old resource IDs to Flexible Server IDs.
 
-`-r postgresql_flexible` imports user databases on ready PostgreSQL Flexible Servers and IPv4 firewall rules where public network access is enabled. System databases (`postgres`, `azure_sys`, `azure_maintenance`, `template0`, `template1`), names unsupported by AzureRM and databases without charset or collation are skipped. The server and administrator credentials are not imported. A typed database or firewall rule filter selects only that child type.
+`-r postgresql_flexible` imports user databases on ready PostgreSQL Flexible Servers and IPv4 firewall rules where public network access is enabled. System databases (`postgres`, `azure_sys`, `azure_maintenance`, `template0`, `template1`), names unsupported by AzureRM and databases without charset or collation are skipped, as are stopped, disabled and inaccessible servers. The server and administrator credentials are not imported. A typed database or firewall rule filter selects only that child type.
 
 ### Virtual networks and subnets
 
 Use `-r virtual_network,subnet,network_security_group,route_table` to import a network, its subnets and associations, security rules and routes. Terraformer generates standalone subnets, security rules and routes rather than managing them a second time inside their parents. Subnet associations use the full subnet ID.
+
+Without `-R`, `network_security_group` and `route_table` skip resource groups managed by another Azure resource, such as the `MC_*` node group of an AKS cluster. This needs permission to list resource groups. Use `-R` or an exact ID filter to import from a managed group.
 
 ### Storage containers and blobs
 

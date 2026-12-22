@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,8 +27,15 @@ func (plan *ImportPlan) checkSelectors() error {
 		// The v2 adapter only accepts fresh imports. Never interpret a saved
 		// v2 location as a v1 vsys, even after a service was renamed.
 		fresh := errors.New("panos: v2 objects require a fresh import with --panos-v2; saved plans require v1")
-		if plan.isReplay() && (len(plan.Args) != 1 || strings.Contains(plan.Args[0], ":")) {
-			return fresh
+		if plan.isReplay() {
+			if len(plan.Args) == 0 || strings.Contains(plan.Args[0], ":") {
+				return fresh
+			}
+			// The same vsys name exists on other devices. A v2 location also
+			// has two arguments, but never a hash in the second.
+			if endpoint, err := hex.DecodeString(plan.Args[len(plan.Args)-1]); err != nil || len(plan.Args) != 2 || len(endpoint) != 32 {
+				return errors.New("panos: plan has no device endpoint; it needs a fresh import (v1 or --panos-v2) in a separate destination")
+			}
 		}
 		service = func(name string) error {
 			switch name {
