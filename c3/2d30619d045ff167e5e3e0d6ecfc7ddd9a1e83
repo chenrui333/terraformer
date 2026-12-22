@@ -1,0 +1,14 @@
+CHANGELOG.md
+  h_9df9c32c3f321d 17-25,33-34,39-40,43-51,55-77,81-101,104-131,137-147,150-160,166-168,171-181,192-193,196-197,201-203,208-211
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c32d30619d045ff167e5e3e0d6ecfc7ddd9a1e83",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
