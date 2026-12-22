@@ -39,7 +39,7 @@ func (az *DatabricksGenerator) listWorkspaces() ([]*armdatabricks.Workspace, err
 			resources = append(resources, page.Value...)
 		}
 	}
-	return resources, nil
+	return unmanaged(&az.AzureService, resources, func(r *armdatabricks.Workspace) *string { return r.ID })
 }
 
 func (az *DatabricksGenerator) AppendWorkspace(workspace *armdatabricks.Workspace) {

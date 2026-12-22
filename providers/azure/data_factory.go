@@ -119,7 +119,7 @@ func (az *DataFactoryGenerator) listFactories() ([]*armdatafactory.Factory, erro
 			resources = append(resources, page.Value...)
 		}
 	}
-	return resources, nil
+	return unmanaged(&az.AzureService, resources, func(r *armdatafactory.Factory) *string { return r.ID })
 }
 
 func (az *DataFactoryGenerator) createDataFactoryResources(dataFactories []*armdatafactory.Factory) ([]terraformutils.Resource, error) {

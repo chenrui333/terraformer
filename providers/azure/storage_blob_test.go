@@ -35,7 +35,9 @@ func (tr blobTransport) Do(req *http.Request) (*http.Response, error) {
 	contentType := "application/json"
 	var body string
 	switch req.URL.Path {
-	case strings.TrimSuffix(testAccountID, "/demo"):
+	case "/subscriptions/sub/resourcegroups":
+		body = `{"value":[{"name":"rg","managedBy":"/cluster"}]}`
+	case strings.TrimSuffix(testAccountID, "/demo"), "/subscriptions/sub/providers/Microsoft.Storage/storageAccounts":
 		if tr.mixedAccounts {
 			body = `{"value":[{"id":"` + testAccountID + `","name":"demo","properties":{"primaryEndpoints":{"blob":"` + testBlobEndpoint + `"}}},{"id":"` + strings.TrimSuffix(testAccountID, "/demo") + `/other","name":"other","properties":{"primaryEndpoints":{"blob":"https://other.z13.blob.storage.azure.net/"}}}]}`
 			break
@@ -262,5 +264,30 @@ func TestStorageBlobScope(t *testing.T) {
 	blobs.InitialCleanup()
 	if got := blobs.GetResources(); len(got) != 1 || got[0].InstanceState.ID != testBlobEndpoint+"docs/later.txt" {
 		t.Fatalf("unexpected filtered inventory: %+v", got)
+	}
+}
+
+func TestStorageManagedGroups(t *testing.T) {
+	t.Setenv("ARM_STORAGE_USE_AZUREAD", "true")
+	for _, tc := range []struct{ selector, exact string }{
+		{"storage_account", testAccountID},
+		{"storage_container", testContainerPath + "/assets"},
+		{"storage_blob", testBlobEndpoint + "docs/later.txt"},
+	} {
+		for _, exact := range []bool{false, true} {
+			provider := testStorageProvider(t, tc.selector, blobTransport{filtered: exact, mixedAccounts: true})
+			provider.resourceGroup = ""
+			if err := provider.InitService(tc.selector, false); err != nil {
+				t.Fatal(err)
+			}
+			want := []string{}
+			if exact {
+				want = append(want, tc.exact)
+				if err := provider.Service.ParseFilters([]string{tc.selector + "='" + tc.exact + "'"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			checkService(t, provider, want, "")
+		}
 	}
 }

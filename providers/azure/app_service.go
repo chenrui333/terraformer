@@ -43,6 +43,11 @@ func (g *AppServiceGenerator) InitResources() error {
 			if !wantLinux && !wantWindows {
 				continue
 			}
+			if skip, err := g.skipManaged(*site.ID); err != nil {
+				return err
+			} else if skip {
+				continue
+			}
 			if site.Properties == nil || site.Properties.ServerFarmID == nil {
 				return fmt.Errorf("web app %q has no service plan ID", *site.Name)
 			}

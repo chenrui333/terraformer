@@ -49,6 +49,10 @@ func (g *DiskGenerator) InitResources() error {
 		}
 	}
 
+	disks, err = unmanaged(&g.AzureService, disks, func(r *armcompute.Disk) *string { return r.ID })
+	if err != nil {
+		return err
+	}
 	var resources []terraformutils.Resource
 	for _, disk := range disks {
 		resources = append(resources, terraformutils.NewSimpleResource(

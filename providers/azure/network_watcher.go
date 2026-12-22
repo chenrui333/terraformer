@@ -41,7 +41,7 @@ func (az *NetworkWatcherGenerator) listResources() ([]*armnetwork.Watcher, error
 			resources = append(resources, page.Value...)
 		}
 	}
-	return resources, nil
+	return unmanaged(&az.AzureService, resources, func(r *armnetwork.Watcher) *string { return r.ID })
 }
 
 func (az *NetworkWatcherGenerator) appendResource(resource *armnetwork.Watcher) {

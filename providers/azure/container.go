@@ -50,6 +50,10 @@ func (g *ContainerGenerator) listAndAddForContainerGroup() ([]terraformutils.Res
 		}
 	}
 
+	groups, err = unmanaged(&g.AzureService, groups, func(r *armcontainerinstance.ContainerGroup) *string { return r.ID })
+	if err != nil {
+		return nil, err
+	}
 	for _, containerGroup := range groups {
 		resources = append(resources, terraformutils.NewSimpleResource(
 			*containerGroup.ID,
@@ -128,6 +132,10 @@ func (g *ContainerGenerator) listAndAddForContainerRegistry() ([]terraformutils.
 		}
 	}
 
+	registries, err = unmanaged(&g.AzureService, registries, func(r *armcontainerregistry.Registry) *string { return r.ID })
+	if err != nil {
+		return nil, err
+	}
 	for _, containerRegistry := range registries {
 		resources = append(resources, terraformutils.NewSimpleResource(
 			*containerRegistry.ID,

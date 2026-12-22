@@ -47,6 +47,10 @@ func (g *ScaleSetGenerator) InitResources() error {
 		}
 	}
 
+	scaleSets, err = unmanaged(&g.AzureService, scaleSets, func(r *armcompute.VirtualMachineScaleSet) *string { return r.ID })
+	if err != nil {
+		return err
+	}
 	var resources []terraformutils.Resource
 	for _, scaleSet := range scaleSets {
 		resources = append(resources, terraformutils.NewSimpleResource(

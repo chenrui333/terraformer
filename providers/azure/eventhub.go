@@ -39,7 +39,7 @@ func (az *EventHubGenerator) listNamespaces() ([]*armeventhub.EHNamespace, error
 			resources = append(resources, page.Value...)
 		}
 	}
-	return resources, nil
+	return unmanaged(&az.AzureService, resources, func(r *armeventhub.EHNamespace) *string { return r.ID })
 }
 
 func (az *EventHubGenerator) AppendNamespace(namespace *armeventhub.EHNamespace) {

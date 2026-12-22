@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """ARM container discovery must follow both account and container nextLinks."""
-from azurerm_case import GROUP, GROUP_ID, arm_case
+from azurerm_case import BASE, GROUP_ID, GROUP_LIST, arm_case, managed
 
 
 def case(key):
@@ -23,8 +23,9 @@ def case(key):
     # AzureRM also reads the account to derive the container URL, but its
     # resource identity is the ARM path and no data-plane request is needed.
     return arm_case(
-        ['--resources=storage_container', '--resource-group=' + GROUP],
-        {accounts: ('2026-09-01', [files], [account]), containers: ('2026-09-01', reserved, [container])},
+        ['--resources=storage_container'],
+        {BASE + '/providers/Microsoft.Storage/storageAccounts': ('2026-09-01', [files], [managed(account), account]), **GROUP_LIST,
+         containers: ('2026-09-01', reserved, [container])},
         '2025-08-01', [container, account],
         {'azurerm_storage_container': [container_id]},
     )

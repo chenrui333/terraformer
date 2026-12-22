@@ -65,7 +65,7 @@ const testNetwork = "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Ne
 func TestDNSRecordOwnership(t *testing.T) {
 	responses := armResponses{"/subscriptions/sub/providers/Microsoft.Network/dnszones": `{"value":[
 		{"id":"/subscriptions/sub/resourcegroups/rg/providers/Microsoft.Network/dnszones/a.org","name":"a.org"},
-		{"id":"/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Network/dnszones/b.org","name":"b.org"}]}`}
+		{"id":"/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Network/dnszones/b.org","name":"b.org"}]}`, "/subscriptions/sub/resourcegroups": `{"value":[{"name":"rg"}]}`}
 	records := `{"value":[{"name":"@","type":"Microsoft.Network/dnszones/SOA"},{"name":"@","type":"Microsoft.Network/dnszones/NS"},
 		{"name":"dev","type":"Microsoft.Network/dnszones/NS"},{"name":"www","type":"Microsoft.Network/dnszones/A"}]}`
 	a, b := testNetwork+"dnsZones/a.org", testNetwork+"dnsZones/b.org"

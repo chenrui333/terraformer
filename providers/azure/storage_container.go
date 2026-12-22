@@ -18,6 +18,8 @@ import (
 
 type StorageContainerGenerator struct {
 	AzureService
+	// Set when exact blob URLs already select the accounts to read.
+	exactAccounts bool
 }
 
 func NewStorageContainerGenerator(subscriptionID string, credential azcore.TokenCredential, clientOptions *arm.ClientOptions, rg string) *StorageContainerGenerator {
@@ -188,7 +190,10 @@ func (g *StorageContainerGenerator) getStorageAccounts() ([]*armstorage.Account,
 		}
 	}
 
-	return accounts, nil
+	if g.exactAccounts {
+		return accounts, nil
+	}
+	return unmanaged(&g.AzureService, accounts, func(r *armstorage.Account) *string { return r.ID })
 }
 
 func (g *StorageContainerGenerator) InitResources() error {

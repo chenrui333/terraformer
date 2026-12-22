@@ -44,7 +44,7 @@ func (g *DatabasesGenerator) getSQLServers() ([]*armsql.Server, error) {
 		}
 	}
 
-	return servers, nil
+	return unmanaged(&g.AzureService, servers, func(r *armsql.Server) *string { return r.ID })
 }
 
 func (g *DatabasesGenerator) createSQLServerResources(servers []*armsql.Server) ([]terraformutils.Resource, error) {

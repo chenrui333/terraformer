@@ -1,11 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Private zones and links, without auto-registered records or the zone that a private AKS cluster owns."""
-from azurerm_case import BASE, GROUP, GROUP_ID, arm_case
-
-GROUPS = [{'id': GROUP_ID, 'name': GROUP, 'type': 'Microsoft.Resources/resourceGroups', 'location': 'eastus'},
-          {'id': BASE + '/resourceGroups/MC_apps_prod_eastus', 'name': 'MC_apps_prod_eastus', 'location': 'eastus',
-           'type': 'Microsoft.Resources/resourceGroups',
-           'managedBy': GROUP_ID + '/providers/Microsoft.ContainerService/managedClusters/prod'}]
+from azurerm_case import BASE, GROUP_ID, GROUPS, arm_case
 
 
 def case(key):

@@ -47,6 +47,10 @@ func (g *StorageAccountGenerator) InitResources() error {
 		}
 	}
 
+	accounts, err = unmanaged(&g.AzureService, accounts, func(r *armstorage.Account) *string { return r.ID })
+	if err != nil {
+		return err
+	}
 	var resources []terraformutils.Resource
 	for _, account := range accounts {
 		resources = append(resources, terraformutils.NewSimpleResource(

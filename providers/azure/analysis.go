@@ -53,7 +53,11 @@ func (g *AnalysisGenerator) listServiceServers() ([]terraformutils.Resource, err
 			if err != nil {
 				return nil, err
 			}
-			for _, svr := range page.Value {
+			items, err := unmanaged(&g.AzureService, page.Value, func(r *armanalysisservices.Server) *string { return r.ID })
+			if err != nil {
+				return nil, err
+			}
+			for _, svr := range items {
 				resources = append(resources, terraformutils.NewSimpleResource(
 					*svr.ID,
 					*svr.Name,

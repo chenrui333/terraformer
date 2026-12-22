@@ -39,7 +39,7 @@ func (az *ManagementLockGenerator) listResources() ([]*armlocks.ManagementLockOb
 			resources = append(resources, page.Value...)
 		}
 	}
-	return resources, nil
+	return unmanaged(&az.AzureService, resources, func(r *armlocks.ManagementLockObject) *string { return r.ID })
 }
 
 func (az *ManagementLockGenerator) appendResource(resource *armlocks.ManagementLockObject) {

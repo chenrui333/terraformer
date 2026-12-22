@@ -51,7 +51,11 @@ func (g *RedisGenerator) listRedisServers() ([]terraformutils.Resource, error) {
 			if err != nil {
 				return nil, err
 			}
-			for _, redisServer := range page.Value {
+			items, err := unmanaged(&g.AzureService, page.Value, func(r *armredis.ResourceInfo) *string { return r.ID })
+			if err != nil {
+				return nil, err
+			}
+			for _, redisServer := range items {
 				resources = append(resources, terraformutils.NewSimpleResource(
 					*redisServer.ID,
 					*redisServer.Name,

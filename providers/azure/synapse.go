@@ -44,7 +44,7 @@ func (az *SynapseGenerator) listWorkspaces() ([]*armsynapse.Workspace, error) {
 			resources = append(resources, page.Value...)
 		}
 	}
-	return resources, nil
+	return unmanaged(&az.AzureService, resources, func(r *armsynapse.Workspace) *string { return r.ID })
 }
 
 func (az *SynapseGenerator) appendWorkspace(workspace *armsynapse.Workspace) {
@@ -206,7 +206,7 @@ func (az *SynapseGenerator) listPrivateLinkHubs() ([]*armsynapse.PrivateLinkHub,
 			resources = append(resources, page.Value...)
 		}
 	}
-	return resources, nil
+	return unmanaged(&az.AzureService, resources, func(r *armsynapse.PrivateLinkHub) *string { return r.ID })
 }
 
 func (az *SynapseGenerator) appendPrivateLinkHub(hub *armsynapse.PrivateLinkHub) {

@@ -48,6 +48,10 @@ func (g *VirtualMachineGenerator) InitResources() error {
 		}
 	}
 
+	vms, err = unmanaged(&g.AzureService, vms, func(r *armcompute.VirtualMachine) *string { return r.ID })
+	if err != nil {
+		return err
+	}
 	var resources []terraformutils.Resource
 	for _, vm := range vms {
 		isWindows := false

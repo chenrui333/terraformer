@@ -4,6 +4,7 @@ package azure
 
 import (
 	"context"
+	"log"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -50,6 +51,10 @@ func (g *ResourceGroupGenerator) InitResources() error {
 			return err
 		}
 		for _, group := range page.Value {
+			if group.ManagedBy != nil && *group.ManagedBy != "" && !g.selectsManagedGroup(*group.ID) {
+				log.Printf("Skipping resource group %s: another Azure resource manages it; select it with -R or an exact ID", *group.Name)
+				continue
+			}
 			resources = append(resources, terraformutils.NewSimpleResource(
 				*group.ID,
 				*group.Name,

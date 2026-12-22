@@ -39,7 +39,7 @@ func (az *SSHPublicKeyGenerator) listResources() ([]*armcompute.SSHPublicKeyReso
 			resources = append(resources, page.Value...)
 		}
 	}
-	return resources, nil
+	return unmanaged(&az.AzureService, resources, func(r *armcompute.SSHPublicKeyResource) *string { return r.ID })
 }
 
 func (az *SSHPublicKeyGenerator) appendResource(resource *armcompute.SSHPublicKeyResource) {
