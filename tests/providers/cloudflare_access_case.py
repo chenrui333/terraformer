@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Reusable Access groups and policies, including selectors without arguments."""
 from cloudflare_case import ACCOUNT_ID, ZONE, ZONES, cloudflare_case, page
-from strict import strict
 
 
 def case(key):
@@ -76,10 +75,12 @@ def case(key):
             raise RuntimeError(f"incorrect {kind} after refresh: {attrs}")
         return attrs["id"]
 
-    # Accounts without the infrastructure add-on legitimately refuse its list.
-    required = [path for path in lists if not path.endswith("/infrastructure/targets")]
     config = cloudflare_case(key, "access", {
         "cloudflare_zero_trust_access_group": [staff["id"], services["id"], zoned["id"]],
         "cloudflare_zero_trust_access_policy": [allow["id"], block["id"]],
-    }, required, list(details), get, account=True)
-    return strict({**config, "identity": identity}, individually=required)
+    }, list(lists), list(details), get, account=True)
+    config["identity"] = identity
+    config["deny_exempt"] = {
+        f"{account}/infrastructure/targets": "Accounts without the infrastructure add-on refuse this list with a 403.",
+    }
+    return config

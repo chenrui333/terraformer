@@ -21,7 +21,7 @@ def case(key):
         if headers.get('Authorization') != 'Bearer ' + token:
             return 401, {'message': 'invalid API key'}
         if headers.get('X-Grafana-Org-Id') != '1':
-            return 404, {'message': 'organization not found'}
+            return None
         if path == search:
             if query.get('page') != ['1']:
                 return 200, []
@@ -38,8 +38,13 @@ def case(key):
             return 200, {'dashboard': dashboard, 'meta': meta}
         return None
 
+    def request_name(host, path, query):
+        # Folders and dashboards share one search endpoint.
+        return f"{path}?type={query.get('type', [''])[0]}" if path == search else path
+
     return dict(args=[key, '--resources=grafana_folder,grafana_dashboard'], hosts=[api],
                 env={'GRAFANA_AUTH': token, 'GRAFANA_URL': 'https://' + api},
                 sensitive=[token], route=route,
                 expected={'grafana_dashboard': ['1:requests'], 'grafana_folder': ['1:platform']},
-                discovery=[search], reads=[folder_path, dashboard_path])
+                request_name=request_name, discovery=[f'{search}?type={kind}' for kind in ('dash-folder', 'dash-db')],
+                reads=[folder_path, dashboard_path])

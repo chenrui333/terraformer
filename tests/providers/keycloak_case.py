@@ -46,6 +46,9 @@ def case(key):
         'env': {'KEYCLOAK_URL': f'https://{host_name}', 'KEYCLOAK_REALM': 'master',
                 'KEYCLOAK_CLIENT_ID': client, 'KEYCLOAK_CLIENT_SECRET': secret},
         'hosts': [host_name], 'sensitive': [secret, token],
-        'discovery': [base + '/roles'], 'reads': [detail, detail + '/composites'],
+        'discovery': [f'{base}/{name}' for name in (
+            'roles', 'authentication/required-actions', 'authentication/flows', 'components', 'groups', 'users',
+            'client-scopes', 'clients')],
+        'reads': [detail, detail + '/composites'],
         'expected': {'keycloak_role': [role['id']]}, 'route': route,
     }

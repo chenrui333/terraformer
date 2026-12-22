@@ -272,7 +272,7 @@ func TestTopicInitResourcesEmptyList(t *testing.T) {
 	}
 }
 
-func TestTopicInitResourcesDoesNotRequireConfigsForMetadataListing(t *testing.T) {
+func TestTopicInitResourcesListsAllTopicsOnce(t *testing.T) {
 	admin := &mockAdmin{
 		metadata: map[string]*sarama.TopicMetadata{
 			"orders": {
@@ -283,7 +283,6 @@ func TestTopicInitResourcesDoesNotRequireConfigsForMetadataListing(t *testing.T)
 				},
 			},
 		},
-		configErrors: map[string]error{"orders": sarama.ErrTopicAuthorizationFailed},
 	}
 	generator := &TopicGenerator{}
 	generator.SetArgs(map[string]interface{}{
@@ -310,46 +309,36 @@ func TestTopicInitResourcesDoesNotRequireConfigsForMetadataListing(t *testing.T)
 	if got := resource.InstanceState.Attributes["replication_factor"]; got != "2" {
 		t.Fatalf("replication_factor = %q, want 2", got)
 	}
-	if _, ok := resource.InstanceState.Attributes["config.%"]; ok {
-		t.Fatal("topic config was exported after authorization failure")
-	}
 }
 
-func TestTopicInitResourcesSkipsUnauthorizedMetadataEntries(t *testing.T) {
-	admin := &mockAdmin{
-		metadata: map[string]*sarama.TopicMetadata{
-			"orders": {
-				Name: "orders",
-				Partitions: []*sarama.PartitionMetadata{
-					{ID: 0, Replicas: []int32{1, 2}},
-					{ID: 1, Replicas: []int32{1, 2}},
-				},
-			},
-			"private": {
-				Name: "private",
-				Err:  sarama.ErrTopicAuthorizationFailed,
-			},
+// Omitting a denied topic or its overrides would let a later import replace
+// complete output with a smaller or less specific configuration.
+func TestTopicInitResourcesFailsOnDeniedReads(t *testing.T) {
+	partitions := []*sarama.PartitionMetadata{{ID: 0, Replicas: []int32{1}}}
+	for name, admin := range map[string]*mockAdmin{
+		"metadata": {metadata: map[string]*sarama.TopicMetadata{
+			"orders":  {Name: "orders", Partitions: partitions},
+			"private": {Name: "private", Err: sarama.ErrTopicAuthorizationFailed},
+		}},
+		"config": {
+			metadata:     map[string]*sarama.TopicMetadata{"orders": {Name: "orders", Partitions: partitions}},
+			configErrors: map[string]error{"orders": sarama.ErrTopicAuthorizationFailed},
 		},
-		configs:      map[string][]sarama.ConfigEntry{"orders": nil},
-		configErrors: map[string]error{"private": errors.New("unauthorized topic config should not be described")},
-	}
-	generator := &TopicGenerator{}
-	generator.SetArgs(map[string]interface{}{
-		"config": Config{BootstrapServers: []string{"broker1.example.com:9092"}},
-	})
-	generator.newAdmin = func(Config) (adminClient, error) { return admin, nil }
+	} {
+		t.Run(name, func(t *testing.T) {
+			generator := &TopicGenerator{}
+			generator.SetArgs(map[string]interface{}{
+				"config": Config{BootstrapServers: []string{"broker1.example.com:9092"}},
+			})
+			generator.newAdmin = func(Config) (adminClient, error) { return admin, nil }
 
-	if err := generator.InitResources(); err != nil {
-		t.Fatalf("InitResources() error = %v", err)
-	}
-	if len(generator.Resources) != 1 {
-		t.Fatalf("resources len = %d, want 1", len(generator.Resources))
-	}
-	if generator.Resources[0].InstanceState.ID != "orders" {
-		t.Fatalf("resource ID = %q, want orders", generator.Resources[0].InstanceState.ID)
-	}
-	if len(admin.describeConfigs) != 1 || admin.describeConfigs[0].Name != "orders" {
-		t.Fatalf("DescribeConfig calls = %#v, want only orders", admin.describeConfigs)
+			if err := generator.InitResources(); !errors.Is(err, sarama.ErrTopicAuthorizationFailed) {
+				t.Fatalf("InitResources() error = %v, want topic authorization failure", err)
+			}
+			if len(generator.Resources) != 0 {
+				t.Fatalf("resources = %d after a denied read, want none", len(generator.Resources))
+			}
+		})
 	}
 }
 
@@ -503,42 +492,6 @@ func TestTopicFallsBackToMetadataShape(t *testing.T) {
 	}
 	if topic.ReplicationFactor != 2 {
 		t.Fatalf("replication factor = %d, want 2", topic.ReplicationFactor)
-	}
-}
-
-func TestTopicConfigAuthorizationErrorIsSkippable(t *testing.T) {
-	admin := &mockAdmin{
-		topics: map[string]sarama.TopicDetail{
-			"orders": {
-				NumPartitions:     3,
-				ReplicationFactor: 2,
-			},
-		},
-		configErrors: map[string]error{"orders": sarama.ErrTopicAuthorizationFailed},
-	}
-	generator := &TopicGenerator{}
-	generator.SetArgs(map[string]interface{}{
-		"config": Config{BootstrapServers: []string{"broker1.example.com:9092"}},
-	})
-	generator.newAdmin = func(Config) (adminClient, error) { return admin, nil }
-
-	if err := generator.InitResources(); err != nil {
-		t.Fatalf("InitResources() error = %v", err)
-	}
-	if len(generator.Resources) != 1 {
-		t.Fatalf("resources len = %d, want 1", len(generator.Resources))
-	}
-	if _, ok := generator.Resources[0].InstanceState.Attributes["config.%"]; ok {
-		t.Fatal("topic config was exported after authorization failure")
-	}
-	for key, want := range map[string]interface{}{
-		"name":               "orders",
-		"partitions":         3,
-		"replication_factor": 2,
-	} {
-		if got := generator.Resources[0].AdditionalFields[key]; got != want {
-			t.Fatalf("AdditionalFields[%q] = %#v, want %#v", key, got, want)
-		}
 	}
 }
 

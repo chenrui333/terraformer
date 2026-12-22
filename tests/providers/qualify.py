@@ -71,6 +71,14 @@ def changes(before, after, path):
                 yield path + '.' + key + ': new required input'
 
 
+def version_for_case(pin, case):
+    # Sibling cases such as <fixture>_empty use the same opt-in version.
+    opt = pin.get('opt_in', {})
+    if 'fixture' in opt and (case + '_').startswith(opt['fixture'] + '_'):
+        return opt['version']
+    return pin['version']
+
+
 def types_for_version(pin, versions, version):
     types = {kind for kind, v in versions.items() if version == v}
     opt = pin.get('opt_in', {})

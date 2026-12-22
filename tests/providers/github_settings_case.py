@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Rulesets, Actions variables, environments and labels beside a repository."""
 from github_case import ORG, REST, github_case
-from strict import strict
 
 
 def case(key):
@@ -146,4 +145,4 @@ def case(key):
     config.update(route=route, identity=identity, discovery=list(pages),
                   reads=[ORG, *(path for path in details if path != base), selected],
                   other_account=lambda: lambda *args: route(*args, other=True))
-    return strict(config, individually=list(pages))
+    return config

@@ -5,7 +5,6 @@ package kafka
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"log"
 	"sort"
@@ -109,10 +108,6 @@ func (g *TopicGenerator) listTopics(admin adminClient, config Config) ([]Topic, 
 			continue
 		}
 		if topicMetadata.Err != sarama.ErrNoError {
-			if isSkippableTopicMetadataError(topicMetadata.Err) {
-				log.Printf("kafka: skipping topic metadata for %q: %v", name, topicMetadata.Err)
-				continue
-			}
 			return nil, fmt.Errorf("kafka topic %q: describe metadata: %w", name, topicMetadata.Err)
 		}
 		topic, err := g.topicFromMetadata(admin, topicMetadata, config)
@@ -164,11 +159,7 @@ func (g *TopicGenerator) topicFromMetadata(admin adminClient, metadata *sarama.T
 	}
 	config, err := topicConfig(admin, name, providerConfig)
 	if err != nil {
-		if !isSkippableTopicConfigError(err) {
-			return Topic{}, fmt.Errorf("kafka topic %q: describe config: %w", name, err)
-		}
-		log.Printf("kafka: skipping topic config for %q: %v", name, err)
-		config = map[string]string{}
+		return Topic{}, fmt.Errorf("kafka topic %q: describe config: %w", name, err)
 	}
 	return Topic{
 		Name:              name,
@@ -195,11 +186,7 @@ func (g *TopicGenerator) topicFromDetail(admin adminClient, name string, detail 
 	}
 	config, err := topicConfig(admin, name, providerConfig)
 	if err != nil {
-		if !isSkippableTopicConfigError(err) {
-			return Topic{}, fmt.Errorf("kafka topic %q: describe config: %w", name, err)
-		}
-		log.Printf("kafka: skipping topic config for %q: %v", name, err)
-		config = map[string]string{}
+		return Topic{}, fmt.Errorf("kafka topic %q: describe config: %w", name, err)
 	}
 	return Topic{
 		Name:              name,
@@ -304,27 +291,6 @@ func safeReplicationFactor(value int) (int16, error) {
 	}
 	converted := int16(value) //nolint:gosec // value is bounds checked above.
 	return converted, nil
-}
-
-func isSkippableTopicConfigError(err error) bool {
-	if errors.Is(err, sarama.ErrTopicAuthorizationFailed) ||
-		errors.Is(err, sarama.ErrClusterAuthorizationFailed) ||
-		errors.Is(err, sarama.ErrUnsupportedVersion) {
-		return true
-	}
-	lower := strings.ToLower(err.Error())
-	return strings.Contains(lower, "authorization failed") ||
-		strings.Contains(lower, "not authorized") ||
-		strings.Contains(lower, "unsupported version")
-}
-
-func isSkippableTopicMetadataError(err error) bool {
-	if errors.Is(err, sarama.ErrTopicAuthorizationFailed) {
-		return true
-	}
-	lower := strings.ToLower(err.Error())
-	return strings.Contains(lower, "topic authorization failed") ||
-		strings.Contains(lower, "not authorized")
 }
 
 func topicConfig(admin adminClient, name string, providerConfig Config) (map[string]string, error) {
