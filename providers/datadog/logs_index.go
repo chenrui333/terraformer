@@ -83,3 +83,12 @@ func (g *LogsIndexGenerator) InitResources() error {
 	g.Resources = g.createResources(logsIndex)
 	return nil
 }
+
+// PostConvertHook drops zero limits. The provider reads them for an index
+// without a daily limit but does not accept them in configuration.
+func (g *LogsIndexGenerator) PostConvertHook() error {
+	for _, r := range g.Resources {
+		omitZeros(r.Item, "daily_limit", "daily_limit_warning_threshold_percentage", "flex_retention_days", "retention_days")
+	}
+	return nil
+}

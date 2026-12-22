@@ -83,6 +83,11 @@ func (az *EventHubGenerator) appendConsumerGroups(namespace *armeventhub.EHNames
 			return err
 		}
 		for _, item := range page.Value {
+			// Azure adds this group to every event hub, and AzureRM rejects its
+			// name in a configuration.
+			if *item.Name == "$Default" {
+				continue
+			}
 			az.AppendSimpleResource(*item.ID, *item.Name, "azurerm_eventhub_consumer_group")
 		}
 	}

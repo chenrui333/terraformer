@@ -283,6 +283,7 @@ func newIAMPolicyAttachment(resourceType, kind, principal string, policy types.A
 	id := principal + "/" + arn
 	name := principal + "_" + *policy.PolicyName
 	// Customer-managed group attachments already use the complete identity.
+	// So do AWS-managed ones in other partitions; keep those addresses stable.
 	if kind == "group" && !strings.HasPrefix(arn, "arn:aws:iam::aws:policy/") {
 		name = iamAttachmentName(id)
 	}
@@ -292,6 +293,12 @@ func newIAMPolicyAttachment(resourceType, kind, principal string, policy types.A
 
 func iamAttachmentName(id string) string {
 	return fmt.Sprintf("attachment-%x", sha256.Sum256([]byte(id)))
+}
+
+// AWS-managed policies have "aws" as their account in every partition.
+func iamAWSManagedPolicy(arn string) bool {
+	parts := strings.SplitN(arn, ":", 6)
+	return len(parts) == 6 && parts[0] == "arn" && parts[2] == "iam" && parts[4] == "aws" && strings.HasPrefix(parts[5], "policy/")
 }
 
 // Resolve after collecting all pages, before filtering. The unique AWS-managed
@@ -306,7 +313,7 @@ func (g *IamGenerator) resolveAttachmentNames() {
 		}
 		c := counts[r.InstanceInfo.Id]
 		c.total++
-		if strings.HasPrefix(r.InstanceState.Attributes["policy_arn"], "arn:aws:iam::aws:policy/") {
+		if iamAWSManagedPolicy(r.InstanceState.Attributes["policy_arn"]) {
 			c.managed++
 		}
 		counts[r.InstanceInfo.Id] = c
@@ -314,7 +321,7 @@ func (g *IamGenerator) resolveAttachmentNames() {
 	for i := range g.Resources {
 		r := &g.Resources[i]
 		c := counts[r.InstanceInfo.Id]
-		if c.total < 2 || (c.managed == 1 && strings.HasPrefix(r.InstanceState.Attributes["policy_arn"], "arn:aws:iam::aws:policy/")) {
+		if c.total < 2 || (c.managed == 1 && iamAWSManagedPolicy(r.InstanceState.Attributes["policy_arn"])) {
 			continue
 		}
 		r.ResourceName = terraformutils.TfSanitize(iamAttachmentName(r.InstanceState.ID))
@@ -674,6 +681,11 @@ func wrapIAMPolicy(item map[string]any, field string) {
 	policy = strings.ReplaceAll(policy, "${", "$${")
 	policy = strings.ReplaceAll(policy, "%{", "%%{")
 	item[field] = "<<POLICY\n" + policy + "\nPOLICY"
+}
+
+func (g *IamGenerator) PostRefreshCleanup() {
+	g.Service.PostRefreshCleanup()
+	resolveAWSAddressCollisions(g.Resources)
 }
 
 func (g *IamGenerator) PostConvertHook() error {

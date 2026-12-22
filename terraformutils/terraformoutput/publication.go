@@ -48,6 +48,14 @@ type manifest struct {
 	Remote  string            `json:"remote_state_sha256,omitempty"`
 }
 
+// Remote state is staged and backed up, but it is not a local manifest entry.
+func (m *manifest) hash(name string) string {
+	if name == stateName && m.Remote != "" {
+		return m.Remote
+	}
+	return m.Files[name]
+}
+
 // CheckReplacement refuses a smaller service even when growth in another
 // service hides the loss in the overall resource count.
 func CheckReplacement(oldOwner, owner string, old, next map[string]int) error {
@@ -87,6 +95,8 @@ type transaction struct {
 	replay     bool
 	phase      string
 	recovering bool
+	unrecorded bool // The journal has contents, but no intent or decision.
+	payload    []journalEntry
 }
 
 // Publish validates every destination before changing any of them. Each file
@@ -112,7 +122,7 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 	}
 	var transactions []*transaction
 	var client io.Closer
-	prepared, committed := false, false
+	committed := false
 	defer func() {
 		var finishErr error
 		if !committed {
@@ -121,7 +131,9 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 					finishErr = errors.Join(finishErr, fmt.Errorf("rolling back %s: %w", tx.root.Name(), rollbackErr))
 				}
 			}
-			if prepared && finishErr == nil {
+			// The leader's intent can be installed even if syncing it failed.
+			// Record the decision before cleanup removes a peer's intent.
+			if finishErr == nil && len(transactions) > 0 && transactions[0].phase == intentFile {
 				finishErr = transactions[0].decide(rolledBackFile)
 			}
 		}
@@ -185,7 +197,6 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 			return err
 		}
 	}
-	prepared = true
 	for _, tx := range transactions {
 		if tx.replay {
 			if err := tx.checkReplayState(); err != nil {
@@ -307,18 +318,8 @@ func (tx *transaction) prepare(g Generation, remote bool) error {
 			return err
 		}
 	}
-	if info, err := root.Lstat(manifestName); err == nil {
-		if !info.Mode().IsRegular() {
-			return errors.New("not a regular output manifest")
-		}
-		data, err := root.ReadFile(manifestName)
-		if err != nil {
-			return err
-		}
-		if json.Unmarshal(data, &tx.Old) != nil || len(tx.Old.Files) == 0 {
-			return errors.New("invalid output manifest")
-		}
-		tx.Old.Files[manifestName] = digest(data)
+	if old, err := tx.readManifest(manifestName); err == nil {
+		tx.Old = old
 		if err := tx.Old.checkRecord(remote); err != nil {
 			return err
 		}
@@ -356,6 +357,8 @@ func (tx *transaction) prepare(g Generation, remote bool) error {
 	if err := writeStaged(files, stateName, state); err != nil {
 		return err
 	}
+	// Hash first so the state can be collected while the configuration parses.
+	stateDigest := digest(state)
 	tx.Next = manifest{Version: 1, Owner: g.Owner, Counts: maps.Clone(g.Counts), Files: make(map[string]string)}
 	if err := tx.Next.validate(files.FS(), state); err != nil {
 		return err
@@ -364,9 +367,9 @@ func (tx *transaction) prepare(g Generation, remote bool) error {
 		if _, err := root.Lstat(stateName); !errors.Is(err, fs.ErrNotExist) {
 			return errors.New("cannot publish remote state over an existing local state")
 		}
-		tx.Next.Remote = digest(state)
+		tx.Next.Remote = stateDigest
 	} else {
-		tx.Next.Files[stateName] = digest(state)
+		tx.Next.Files[stateName] = stateDigest
 	}
 	data, err := json.MarshalIndent(tx.Next, "", "  ")
 	if err != nil {
@@ -393,6 +396,22 @@ func (tx *transaction) prepare(g Generation, remote bool) error {
 		}
 	}
 	return nil
+}
+
+func (tx *transaction) readManifest(name string) (m manifest, err error) {
+	f, err := tx.openRegular(name)
+	if err != nil {
+		return m, err
+	}
+	data, err := io.ReadAll(f)
+	if err := errors.Join(err, f.Close()); err != nil {
+		return m, err
+	}
+	if json.Unmarshal(data, &m) != nil || len(m.Files) == 0 {
+		return m, errors.New("invalid output manifest")
+	}
+	m.Files[manifestName] = digest(data)
+	return m, nil
 }
 
 // State and the manifest must stay under the reserved root even if a parent

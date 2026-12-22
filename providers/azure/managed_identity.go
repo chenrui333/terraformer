@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type managedIdentityGenerator struct {
@@ -35,6 +37,8 @@ func (g *managedIdentityGenerator) InitResources() error {
 		return err
 	}
 	tenant := g.Args["config"].(providerConfig).TenantID
+	g.canonicalFilters(api, identityKind, "")
+	g.canonicalFilters(api, federationKind, strings.Trim(federationPath, "/"))
 	verified := make(map[string]bool)
 	seen := make(map[string]bool)
 	for _, f := range g.Filter {
@@ -43,17 +47,18 @@ func (g *managedIdentityGenerator) InitResources() error {
 			continue
 		}
 		if tenant == "" {
-			return errors.New("set ARM_TENANT_ID to verify managed identity ownership")
+			return importreport.Guidance("set ARM_TENANT_ID to verify managed identity ownership")
 		}
 		for _, id := range f.AcceptableValues {
-			if seen[id] || !g.selectedID(kind, id) {
+			key := strings.ToLower(id)
+			if seen[key] || !g.selectedID(kind, id) {
 				continue
 			}
-			seen[id] = true
+			seen[key] = true
 			parent, child, federated := strings.Cut(id, federationPath)
 			name := parent[strings.LastIndexByte(parent, '/')+1:]
 			if !api.ownsParent(parent, name) || federated != (kind == federationKind) || (federated && !armSegment(child)) {
-				return errors.New("managed_identity requires a full ARM ID in the configured subscription and resource group")
+				return importreport.Guidance("managed_identity requires a full ARM ID in the configured subscription and resource group")
 			}
 			if !verified[parent] {
 				var identity struct {
@@ -82,7 +87,7 @@ func (g *managedIdentityGenerator) InitResources() error {
 				issuer, err := url.Parse(p.Issuer)
 				if err != nil || issuer.Scheme != "https" || issuer.Hostname() == "" || issuer.User != nil || issuer.RawQuery != "" || issuer.Fragment != "" ||
 					p.Subject == "" || len(p.Audiences) != 1 || p.Audiences[0] == "" {
-					return errors.New("federated identity requires a public HTTPS issuer, subject and one audience")
+					return importreport.Guidance("federated identity requires a public HTTPS issuer, subject and one audience")
 				}
 				name = child
 			}

@@ -3,8 +3,18 @@
 package gcp
 
 import (
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
 	"slices"
 	"strings"
+
+	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
+	"google.golang.org/api/googleapi"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // A typed filter selects only its own siblings within this service. Filters
@@ -54,9 +64,57 @@ func resourceSegment(value string) bool {
 	return value != "" && value != "." && value != ".." && !strings.ContainsAny(value, `/\`)
 }
 
+// typed reports whether a filter for this exact kind restricts any field.
+// An untyped value can belong to a sibling, so it never identifies an object.
+func (s *GCPService) typed(kind string, fields ...string) bool {
+	return slices.ContainsFunc(s.Filter, func(f terraformutils.ResourceFilter) bool {
+		return strings.TrimPrefix(f.ServiceName, "google_") == kind && f.AcceptableValues != nil && slices.Contains(fields, f.FieldPath)
+	})
+}
+
+// selected applies the filters known before refresh, typed or not, so that
+// an object which would be dropped later cannot fail the import first.
+func (s *GCPService) selected(kind, id, field, value string) bool {
+	return matchesValue(s.values(kind, "id"), id) && matchesValue(s.values(kind, field), value)
+}
+
+// absent reports whether a failed GET means that the selected name is not in
+// this scope. An ID containing the scope (prefix) must exist there.
+func (s *GCPService) absent(kind, prefix, name string, err error) bool {
+	if prefix != "" && s.values(kind, "id") != nil {
+		return false
+	}
+	apiErr, ok := errors.AsType[*googleapi.Error](err)
+	if status.Code(err) != codes.NotFound && (!ok || apiErr.Code != http.StatusNotFound) {
+		return false
+	}
+	log.Printf("No google_%s %q in this project or region", kind, name)
+	return true
+}
+
+// ineligible logs an object that Terraform cannot own, and fails if a typed
+// filter asked for it. The reason must not contain text from an API response.
+func ineligible(kind, name, reason string, explicit bool) error {
+	if explicit {
+		return importreport.Guidance(fmt.Sprintf("selected google_%s %q cannot be imported: %s", kind, name, reason))
+	}
+	log.Printf("Skipping google_%s %q: %s", kind, name, reason)
+	return nil
+}
+
+// unsettled fails the import. Omitting an object that is only changing state
+// would make Terraform plan to destroy it.
+func unsettled(kind, name string) error {
+	return importreport.Guidance(fmt.Sprintf("google_%s %q is still changing state; retry the import later", kind, name))
+}
+
 // Strip only the current scope. A foreign ID must never trigger a GET in
-// either project, or a fallback to scanning the whole collection.
+// either project, or a fallback to scanning the whole collection. nil means
+// that no typed filter names the objects, so the collection must be listed.
 func (s *GCPService) exactNames(kind, prefix, field string) []string {
+	if !s.typed(kind, "id", field) {
+		return nil
+	}
 	ids, names := s.values(kind, "id"), s.values(kind, field)
 	if ids == nil {
 		return slices.DeleteFunc(names, func(name string) bool { return !resourceSegment(name) })

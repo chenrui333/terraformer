@@ -43,11 +43,18 @@ func (g *CloudRunGenerator) loadRunServices(ctx context.Context, client *run.Ser
 		if !ok || !resourceSegment(name) {
 			return errors.New("cloudRun: unexpected service scope")
 		}
-		if !importableRunService(service) {
+		if !g.selected(cloudRunService, service.Name, "name", name) {
 			return nil
 		}
+		if reason := unimportableRunService(service); reason != "" {
+			return ineligible(cloudRunService, name, reason, g.typed(cloudRunService, "id", "name"))
+		}
+		// A terminal failure is excluded above. Everything else still changes.
+		if service.DeleteTime != "" || service.Reconciling || service.TerminalCondition == nil || service.TerminalCondition.State != "CONDITION_SUCCEEDED" {
+			return unsettled(cloudRunService, name)
+		}
 		resources = append(resources, terraformutils.NewResource(service.Name, region+"/"+name, "google_"+cloudRunService, g.ProviderName,
-			map[string]string{"project": project, "location": region, "name": name, "deletion_protection": "true"}, nil, nil))
+			seedLabels(map[string]string{"project": project, "location": region, "name": name, "deletion_protection": "true"}, service.Labels), []string{"labels."}, nil))
 		return nil
 	}
 	services := client.Projects.Locations.Services
@@ -55,6 +62,9 @@ func (g *CloudRunGenerator) loadRunServices(ctx context.Context, client *run.Ser
 		for _, name := range names {
 			service, err := services.Get(prefix + name).Context(ctx).Do()
 			if err != nil {
+				if g.absent(cloudRunService, prefix, name, err) {
+					continue
+				}
 				return fmt.Errorf("get cloud run service: %w", err)
 			}
 			if service.Name != prefix+name {
@@ -84,31 +94,43 @@ func (g *CloudRunGenerator) loadRunServices(ctx context.Context, client *run.Ser
 // Cloud Functions owns its backing services. Never export source builds or
 // inline runtime inputs, which can carry credentials even in non-sensitive
 // provider fields. Secret Manager references do not disclose the secret.
-func importableRunService(service *run.GoogleCloudRunV2Service) bool {
-	if service.DeleteTime != "" || service.Reconciling || service.TerminalCondition == nil || service.TerminalCondition.State != "CONDITION_SUCCEEDED" ||
-		service.BuildConfig != nil || service.MultiRegionSettings != nil || service.Labels["goog-managed-by"] != "" || len(service.Annotations) != 0 {
-		return false
-	}
+// The returned reason must not repeat any of those inputs.
+func unimportableRunService(service *run.GoogleCloudRunV2Service) string {
 	template := service.Template
-	if template == nil || len(template.Containers) == 0 || template.Sandboxes != nil || len(template.Annotations) != 0 {
-		return false
+	switch {
+	case managedByGoogle(service.Labels):
+		return "managed by another Google service"
+	case service.BuildConfig != nil:
+		return "built from source"
+	case service.MultiRegionSettings != nil:
+		return "multi-region service"
+	case len(service.Annotations) != 0 || (template != nil && len(template.Annotations) != 0):
+		return "annotations may contain credentials"
+	case template == nil || len(template.Containers) == 0 || template.Sandboxes != nil:
+		return "unsupported service template"
 	}
 	for _, container := range template.Containers {
-		if container.Image == "" || container.SourceCode != nil || container.BuildConfig != nil || len(container.Command) != 0 || len(container.Args) != 0 {
-			return false
+		if container.Image == "" || container.SourceCode != nil || container.BuildConfig != nil {
+			return "built from source"
+		}
+		if len(container.Command) != 0 || len(container.Args) != 0 {
+			return "command or arguments may contain credentials"
 		}
 		for _, env := range container.Env {
 			if env.Value != "" || env.ValueSource == nil || env.ValueSource.SecretKeyRef == nil || env.ValueSource.SecretKeyRef.Secret == "" {
-				return false
+				return "inline environment values may contain credentials"
 			}
 		}
 		for _, probe := range []*run.GoogleCloudRunV2Probe{container.StartupProbe, container.LivenessProbe, container.ReadinessProbe} {
 			if probe != nil && probe.HttpGet != nil && (len(probe.HttpGet.HttpHeaders) != 0 || strings.Contains(probe.HttpGet.Path, "?")) {
-				return false
+				return "probe headers or query parameters may contain credentials"
 			}
 		}
 	}
-	return true
+	if !service.Reconciling && service.DeleteTime == "" && service.TerminalCondition != nil && service.TerminalCondition.State == "CONDITION_FAILED" {
+		return "its latest deployment failed"
+	}
+	return ""
 }
 
 func (g *CloudRunGenerator) PostConvertHook() error {

@@ -13,6 +13,10 @@ def case(key):
     functions = "/2015-03-31/functions"
     aliases = f"{functions}/{name}/aliases"
     alias = {"AliasArn": f"{arn}:prod", "Name": "prod", "FunctionVersion": "3", "Description": "Production"}
+    # These function and alias names join to the same generated address.
+    other_aliases = f"{functions}/{name}_blue/aliases"
+    blue = {"AliasArn": f"{arn}:blue_prod", "Name": "blue_prod", "FunctionVersion": "2"}
+    other_blue = {"AliasArn": f"{arn}_blue:prod", "Name": "prod", "FunctionVersion": "1"}
     events = "/2019-09-25/functions"
     configs = f"{events}/{name}/event-invoke-config/list"
     read_config = f"{events}/{arn}/event-invoke-config"
@@ -27,8 +31,12 @@ def case(key):
     }]}
     responses = {
         functions: {"Functions": [{"FunctionName": "other", "FunctionArn": f"{base}:function:other"},
-                                  {"FunctionName": name, "FunctionArn": arn}]},
-        aliases: {"Aliases": [alias]},
+                                  {"FunctionName": name, "FunctionArn": arn},
+                                  {"FunctionName": f"{name}_blue", "FunctionArn": f"{arn}_blue"}]},
+        aliases: {"Aliases": [alias, blue]},
+        other_aliases: {"Aliases": [other_blue]},
+        f"{aliases}/blue_prod": blue,
+        f"{other_aliases}/prod": other_blue,
         f"{aliases}/prod": alias,
         configs: {"FunctionEventInvokeConfigs": [latest], "NextMarker": "more-configs"},
         read_config: latest,
@@ -54,12 +62,12 @@ def case(key):
 
     return api_case(
         key, "lambda", "lambda", handle,
-        flags=[f"--filter=Type=lambda_alias;Name=function_name;Value={name}",
+        flags=[f"--filter=Type=lambda_alias;Name=function_name;Value={name}:{name}_blue",
                f"--filter=Type=lambda_function_event_invoke_config;Name=id;Value='{arn}':'{arn}:prod'",
                "--filter=Type=lambda_function_event_invoke_config;Name=maximum_event_age_in_seconds;Value=600:300",
                f"--filter=Type=lambda_layer_version_permission;Name=layer_name;Value={layer}"],
-        expected={"aws_lambda_alias": [alias["AliasArn"]], "aws_lambda_function_event_invoke_config": [arn, f"{arn}:prod"],
+        expected={"aws_lambda_alias": [blue["AliasArn"], alias["AliasArn"], other_blue["AliasArn"]], "aws_lambda_function_event_invoke_config": [arn, f"{arn}:prod"],
                   "aws_lambda_layer_version_permission": [f"{layer},2"]},
-        discovery=[functions, aliases, configs, layers, versions, f"{versions}/3/policy"],
-        reads=[f"{aliases}/prod", read_config, f"{versions}/2/policy"],
+        discovery=[functions, aliases, other_aliases, configs, layers, versions, f"{versions}/3/policy"],
+        reads=[f"{aliases}/prod", f"{aliases}/blue_prod", f"{other_aliases}/prod", read_config, f"{versions}/2/policy"],
     )

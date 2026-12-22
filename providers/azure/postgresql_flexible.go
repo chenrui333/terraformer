@@ -48,31 +48,41 @@ func (g *postgresFlexibleGenerator) InitResources() error {
 		return err
 	}
 	return walkARM(api, api.collection(api.group), parentIDs(databases, rules), func(server armItem[postgresServerProperties]) error {
-		if server.Properties.State != "Ready" {
-			return nil
+		explicitDatabase, explicitRule := databases.explicit(server.ID), rules.explicit(server.ID)
+		switch state := server.Properties.State; state {
+		case "Ready":
+		case "Stopped", "Disabled", "Inaccessible":
+			return ineligibleARM(server.ID, "its state is "+state, explicitDatabase || explicitRule)
+		default: // Provisioning, starting, stopping, updating, dropping...
+			return unsettledARM(server.ID)
 		}
 		err := walkARM(api, server.ID+"/databases", databases.children(server.ID), func(db armItem[postgresDatabaseProperties]) error {
 			switch strings.ToLower(db.Name) {
 			case "postgres", "azure_maintenance", "azure_sys", "template0", "template1":
-				return nil
+				return ineligibleARM(db.ID, "system database", explicitDatabase)
 			}
-			if postgresDatabaseName.MatchString(db.Name) && db.Properties.Charset != "" && db.Properties.Collation != "" {
-				g.appendARM(database, db.ID, db.Name)
+			if !postgresDatabaseName.MatchString(db.Name) || db.Properties.Charset == "" || db.Properties.Collation == "" {
+				return ineligibleARM(db.ID, "unsupported name or missing charset or collation", explicitDatabase)
 			}
+			g.appendARM(database, db.ID, db.Name)
 			return nil
 		})
 		if err != nil {
 			return err
 		}
-		if server.Properties.Network.PublicNetworkAccess != "Enabled" {
+		if rules != nil && !explicitRule {
 			return nil
+		}
+		if server.Properties.Network.PublicNetworkAccess != "Enabled" {
+			return ineligibleARM(server.ID+"/firewallRules", "public network access is disabled", explicitRule)
 		}
 		return walkARM(api, server.ID+"/firewallRules", rules.children(server.ID), func(rule armItem[postgresFirewallProperties]) error {
 			start, startErr := netip.ParseAddr(rule.Properties.StartIPAddress)
 			end, endErr := netip.ParseAddr(rule.Properties.EndIPAddress)
-			if startErr == nil && endErr == nil && start.Is4() && end.Is4() && !end.Less(start) && postgresRuleName.MatchString(rule.Name) {
-				g.appendARM(firewall, rule.ID, rule.Name)
+			if startErr != nil || endErr != nil || !start.Is4() || !end.Is4() || end.Less(start) || !postgresRuleName.MatchString(rule.Name) {
+				return ineligibleARM(rule.ID, "unsupported name or IPv4 range", explicitRule)
 			}
+			g.appendARM(firewall, rule.ID, rule.Name)
 			return nil
 		})
 	})

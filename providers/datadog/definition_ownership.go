@@ -3,6 +3,7 @@
 package datadog
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,9 +12,12 @@ import (
 )
 
 // Each family uses one API inventory. Order determines the wildcard default.
+// The two downtime APIs number the same downtimes differently, so those
+// services never coexist.
 var definitionFamilies = [][]string{
 	{"dashboard", "dashboard_v2", "dashboard_json"},
 	{"monitor", "monitor_json"},
+	{"downtime_schedule", "downtime"},
 }
 
 func definitionFamily(name string) []string {
@@ -94,11 +98,23 @@ func definitionIDs(filters []terraformutils.ResourceFilter, name string) []strin
 	return ids
 }
 
+var errDowntimeOwners = errors.New("datadog: downtime and downtime_schedule import the same downtimes; select one of them")
+
+// ValidateImport rejects both downtime services. Their IDs differ for the same
+// downtime, so a duplicate cannot be recognized after discovery.
+func (*DatadogProvider) ValidateImport(resources []string) error {
+	if slices.Contains(resources, "downtime") && slices.Contains(resources, "downtime_schedule") {
+		return errDowntimeOwners
+	}
+	return nil
+}
+
 // ValidateImportPlan checks the refreshed identities, including edited plans.
 // Different representations may coexist only for disjoint sets of IDs.
 func (*DatadogProvider) ValidateImportPlan(services map[string][]terraformutils.Resource) error {
 	type identity struct{ family, id string }
 	owners := make(map[identity]string)
+	downtimes := ""
 	for service, rows := range services {
 		for i := range rows {
 			r := &rows[i]
@@ -112,6 +128,12 @@ func (*DatadogProvider) ValidateImportPlan(services map[string][]terraformutils.
 			}
 			if name != service {
 				return fmt.Errorf("datadog: %s must be imported under its own service", name)
+			}
+			if family[0] == "downtime_schedule" {
+				if downtimes != "" && downtimes != name {
+					return errDowntimeOwners
+				}
+				downtimes = name
 			}
 			key := identity{family[0], r.InstanceState.ID}
 			if old, exists := owners[key]; exists && old != name {

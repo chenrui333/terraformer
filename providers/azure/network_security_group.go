@@ -81,12 +81,21 @@ func (az *NetworkSecurityGroupGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
+	var managed map[string]bool
+	if len(resources) != 0 {
+		if managed, err = az.managedGroups(); err != nil {
+			return err
+		}
+	}
 	for _, resource := range resources {
-		az.appendResource(resource)
 		resourceGroupID, err := ParseAzureResourceID(*resource.ID)
 		if err != nil {
 			return err
 		}
+		if az.skipManaged(managed, *resource.ID, resourceGroupID.ResourceGroup) {
+			continue
+		}
+		az.appendResource(resource)
 		err = az.appendRules(resource, resourceGroupID)
 		if err != nil {
 			return err
