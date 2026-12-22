@@ -35,7 +35,10 @@ func TestKmsDiscoveryOwnership(t *testing.T) {
 		{"external", `"KeyState":"Enabled","Origin":"EXTERNAL"`, false, true},
 		{"deleting", `"KeyState":"PendingDeletion"`, false, false},
 		{"creating", `"KeyState":"Creating"`, false, false},
-		{"pending import", `"KeyState":"PendingImport"`, false, false},
+		{"pending import", `"KeyState":"PendingImport","Origin":"EXTERNAL"`, false, true},
+		{"disconnected CloudHSM store", `"KeyState":"Unavailable","Origin":"AWS_CLOUDHSM"`, true, true},
+		{"disconnected external store", `"KeyState":"Unavailable","Origin":"EXTERNAL_KEY_STORE"`, true, true},
+		{"changing primary", `"KeyState":"Updating","MultiRegion":true,"MultiRegionConfiguration":{"MultiRegionKeyType":"PRIMARY"}`, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			describes := 0
@@ -70,6 +73,49 @@ func TestKmsDiscoveryOwnership(t *testing.T) {
 			}
 			if describes != 1 || slices.Contains(ids, "aws_kms_key:chosen") != tc.key || slices.Contains(ids, "aws_kms_alias:alias/team/fixture") != tc.alias {
 				t.Fatalf("DescribeKey calls = %d, resources = %v", describes, ids)
+			}
+		})
+	}
+}
+
+func TestKmsGrantFilterReadsOnlyItsKey(t *testing.T) {
+	const arn = "arn:aws:kms:us-east-1:123456789012:key/"
+	for _, tc := range []struct{ name, state, prefix, filter string }{
+		{"bare", "Enabled", "", "kms_grant='K1:G1'"},
+		{"ARN", "Enabled", arn, "kms_grant='" + arn + "K1:G1'"},
+		{"key", "Enabled", arn, "Type=kms_grant;Name=key_id;Value='" + arn + "K1'"},
+		{"disconnected", "Unavailable", arn, "kms_grant='" + arn + "K1:G1'"},
+		{"pending import", "PendingImport", arn, "kms_grant='" + arn + "K1:G1'"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := discoveryService(func(r *http.Request) (*http.Response, error) {
+				op := strings.TrimPrefix(r.Header.Get("X-Amz-Target"), "TrentService.")
+				if op == "ListKeys" {
+					return securityJSONResponse(200, `{"Keys":[{"KeyId":"K2"},{"KeyId":"K1"}]}`)
+				}
+				var request struct{ KeyID string }
+				if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.KeyID != "K1" {
+					t.Errorf("%s read an unrelated key: %v, %v", op, request, err)
+					return securityJSONResponse(403, `{"__type":"AccessDeniedException"}`)
+				}
+				switch op {
+				case "DescribeKey":
+					return securityJSONResponse(200, `{"KeyMetadata":{"KeyId":"K1","KeyManager":"CUSTOMER","KeyState":"`+tc.state+`"}}`)
+				case "ListGrants":
+					return securityJSONResponse(200, `{"Grants":[{"KeyId":"`+tc.prefix+`K1","GrantId":"G1"}]}`)
+				}
+				return nil, fmt.Errorf("unexpected operation %s", op)
+			})
+			g := KmsGenerator{AWSService: service}
+			if err := g.ParseFilters([]string{tc.filter}); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.InitResources(); err != nil {
+				t.Fatal(err)
+			}
+			g.InitialCleanup()
+			if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != tc.prefix+"K1:G1" {
+				t.Fatalf("wrong grants: %v", g.Resources)
 			}
 		})
 	}

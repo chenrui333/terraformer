@@ -50,6 +50,16 @@ func (g *LambdaGenerator) lambdaImageSelected(name, arn string) bool {
 	return true
 }
 
+// Idle and deactivated functions keep their configuration, and waiting does not
+// make them active again.
+func lambdaStateSettled(state lambdatypes.State) bool {
+	switch state {
+	case lambdatypes.StateActive, lambdatypes.StateActiveNonInvocable, lambdatypes.StateInactive, lambdatypes.StateDeactivated:
+		return true
+	}
+	return false
+}
+
 func (g *LambdaGenerator) addLambdaImage(svc *lambdaSDKReader, name, arn string) error {
 	// ListFunctions does not include the authored image URI or lifecycle
 	// status. GetFunction can also return a successful but incomplete result.
@@ -63,7 +73,12 @@ func (g *LambdaGenerator) addLambdaImage(svc *lambdaSDKReader, name, arn string)
 		return fmt.Errorf("importing Lambda image function %s: missing or mismatched function identity", name)
 	case config.PackageType != lambdatypes.PackageTypeImage || output.Code == nil || StringValue(output.Code.ImageUri) == "":
 		return fmt.Errorf("importing Lambda image function %s: cannot recover image_uri", name)
-	case config.State != lambdatypes.StateActive || config.LastUpdateStatus != lambdatypes.LastUpdateStatusSuccessful:
+	case config.State == lambdatypes.StateFailed:
+		return fmt.Errorf("importing Lambda image function %s: its creation failed; recreate it or select a different function_name", name)
+	case config.LastUpdateStatus == lambdatypes.LastUpdateStatusFailed:
+		// Lambda still runs the previous code, so this may not describe it.
+		return fmt.Errorf("importing Lambda image function %s: its last update failed; update it successfully or select a different function_name", name)
+	case !lambdaStateSettled(config.State) || config.LastUpdateStatus != lambdatypes.LastUpdateStatusSuccessful:
 		return fmt.Errorf("importing Lambda image function %s: retry after the function and its last update are stable", name)
 	case config.Environment != nil && (len(config.Environment.Variables) != 0 || config.Environment.Error != nil):
 		return fmt.Errorf("importing Lambda image function %s: refusing to export environment variables; select a different function_name", name)

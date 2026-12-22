@@ -80,6 +80,22 @@ func TestLambdaImagePreflightIntersectsGlobalAndTypedIdentity(t *testing.T) {
 	}
 }
 
+func TestLambdaImageKeepsIdleFunctions(t *testing.T) {
+	const arn = "arn:aws:lambda:us-west-2:123456789012:function:worker"
+	for _, state := range []string{"Inactive", "Deactivated", "ActiveNonInvocable"} {
+		t.Run(state, func(t *testing.T) {
+			reader := lambdaTestReader(t, func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprintf(w, `{"Configuration":{"FunctionName":"worker","FunctionArn":"%s","PackageType":"Image","State":"%s",
+					"LastUpdateStatus":"Successful"},"Code":{"ImageUri":"example.test/worker:v2"}}`, arn, state)
+			})
+			g := &LambdaGenerator{}
+			if err := g.addLambdaImage(reader, "worker", arn); err != nil || len(g.Resources) != 1 {
+				t.Fatalf("dropped a settled function: %v, %v", g.Resources, err)
+			}
+		})
+	}
+}
+
 func TestLambdaImageFailurePreservesPriorInventory(t *testing.T) {
 	const functions = "/2015-03-31/functions"
 	const arn = "arn:aws:lambda:us-west-2:123456789012:function:worker"
@@ -88,6 +104,9 @@ func TestLambdaImageFailurePreservesPriorInventory(t *testing.T) {
 	for _, tc := range []struct{ name, response, reason string }{
 		{"resolved only", strings.Replace(detail, "ImageUri", "ResolvedImageUri", 1), "image_uri"},
 		{"in flight", strings.Replace(detail, "Successful", "InProgress", 1), "stable"},
+		{"pending", strings.Replace(detail, `"Active"`, `"Pending"`, 1), "stable"},
+		{"failed update", strings.Replace(detail, "Successful", "Failed", 1), "last update failed"},
+		{"failed creation", strings.Replace(detail, `"Active"`, `"Failed"`, 1), "creation failed"},
 		{"different parent", strings.Replace(detail, arn, arn+"-other", 1), "identity"},
 		{"tags unavailable", strings.Replace(detail, `"Code":`, `"TagsError":{"Message":"not-for-logs"},"Code":`, 1), "incomplete"},
 		{"variables", strings.Replace(detail, `"State":`, `"Environment":{"Variables":{"API_KEY":"not-for-logs"}},"State":`, 1), "environment"},
