@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"regexp"
 	"strings"
 
@@ -23,7 +24,30 @@ const (
 	iamMember  = "project_iam_member"
 )
 
-var accountEmail = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]@`)
+// google_service_account can only create accounts in this domain. Google
+// creates the App Engine and Compute Engine defaults under other domains.
+var accountEmail = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z0-9.-]+\.iam\.gserviceaccount\.com$`)
+
+// Service agents belong to Google. Their numeric account names are reserved.
+var (
+	serviceAgent     = regexp.MustCompile(`^serviceAccount:service-[0-9]+@[a-z0-9.-]+\.iam\.gserviceaccount\.com$`)
+	apisServiceAgent = regexp.MustCompile(`^serviceAccount:[0-9]+@cloudservices\.gserviceaccount\.com$`)
+	cloudBuildAgent  = regexp.MustCompile(`^serviceAccount:[0-9]+@cloudbuild\.gserviceaccount\.com$`)
+)
+
+// managedGrant matches only the role that Google itself grants to an agent.
+// Any other role, such as access to a KMS key, was granted by the user.
+func managedGrant(role, member string) bool {
+	switch {
+	case serviceAgent.MatchString(member):
+		return strings.HasSuffix(strings.ToLower(role), "serviceagent") || role == "roles/firebaserules.system"
+	case apisServiceAgent.MatchString(member):
+		return role == "roles/editor"
+	case cloudBuildAgent.MatchString(member):
+		return role == "roles/cloudbuild.builds.builder"
+	}
+	return false
+}
 
 var IamAllowEmptyValues = []string{"tags."}
 
@@ -37,11 +61,14 @@ type serviceAccountIterator interface {
 	Next() (*adminpb.ServiceAccount, error)
 }
 
-func (g *IamGenerator) appendAccount(resources []terraformutils.Resource, account *adminpb.ServiceAccount) []terraformutils.Resource {
-	if !accountEmail.MatchString(account.Email) {
-		return resources
+func (g *IamGenerator) appendAccount(resources []terraformutils.Resource, account *adminpb.ServiceAccount) ([]terraformutils.Resource, error) {
+	if !g.selected(iamAccount, account.Name, "email", account.Email) {
+		return resources, nil
 	}
-	return append(resources, terraformutils.NewSimpleResource(account.Name, account.UniqueId, "google_"+iamAccount, g.ProviderName, IamAllowEmptyValues))
+	if !accountEmail.MatchString(account.Email) {
+		return resources, ineligible(iamAccount, account.Email, "not a user-created service account", g.typed(iamAccount, "id", "email"))
+	}
+	return append(resources, terraformutils.NewSimpleResource(account.Name, account.UniqueId, "google_"+iamAccount, g.ProviderName, IamAllowEmptyValues)), nil
 }
 
 func (g *IamGenerator) createServiceAccountResources(accounts serviceAccountIterator) ([]terraformutils.Resource, error) {
@@ -54,7 +81,9 @@ func (g *IamGenerator) createServiceAccountResources(accounts serviceAccountIter
 		if err != nil {
 			return nil, fmt.Errorf("list iam service accounts: %w", err)
 		}
-		resources = g.appendAccount(resources, account)
+		if resources, err = g.appendAccount(resources, account); err != nil {
+			return nil, err
+		}
 	}
 }
 
@@ -67,12 +96,17 @@ func (g *IamGenerator) loadIAMAdmin(ctx context.Context, client *admin.IamClient
 			for _, email := range emails {
 				account, err := client.GetServiceAccount(ctx, &adminpb.GetServiceAccountRequest{Name: prefix + email})
 				if err != nil {
+					if g.absent(iamAccount, prefix, email, err) {
+						continue
+					}
 					return nil, fmt.Errorf("get iam service account: %w", err)
 				}
 				if account.Name != prefix+email {
 					return nil, errors.New("iam: unexpected service account identity")
 				}
-				resources = g.appendAccount(resources, account)
+				if resources, err = g.appendAccount(resources, account); err != nil {
+					return nil, err
+				}
 			}
 		} else {
 			listed, err := g.createServiceAccountResources(client.ListServiceAccounts(ctx, &adminpb.ListServiceAccountsRequest{Name: parent}))
@@ -85,12 +119,15 @@ func (g *IamGenerator) loadIAMAdmin(ctx context.Context, client *admin.IamClient
 	if roles {
 		prefix := parent + "/roles/"
 		visit := func(role *adminpb.Role) error {
-			if role.Deleted {
-				return nil
-			}
 			id, ok := strings.CutPrefix(role.Name, prefix)
 			if !ok || !resourceSegment(id) {
 				return errors.New("iam: invalid project role identity")
+			}
+			if !g.selected(iamRole, role.Name, "role_id", id) {
+				return nil
+			}
+			if role.Deleted {
+				return ineligible(iamRole, id, "the role is deleted", g.typed(iamRole, "id", "role_id"))
 			}
 			resources = append(resources, terraformutils.NewResource(role.Name, role.Name, "google_"+iamRole, g.ProviderName,
 				map[string]string{"project": project, "role_id": id}, IamAllowEmptyValues, IamAdditionalFields))
@@ -100,6 +137,9 @@ func (g *IamGenerator) loadIAMAdmin(ctx context.Context, client *admin.IamClient
 			for _, id := range ids {
 				role, err := client.GetRole(ctx, &adminpb.GetRoleRequest{Name: prefix + id})
 				if err != nil {
+					if g.absent(iamRole, prefix, id, err) {
+						continue
+					}
 					return nil, fmt.Errorf("get iam custom role: %w", err)
 				}
 				if role.Name != prefix+id {
@@ -141,6 +181,10 @@ func (g *IamGenerator) createIamMemberResources(policy *cloudresourcemanager.Pol
 		}
 		for _, member := range binding.Members {
 			if !matchesValue(members, member) {
+				continue
+			}
+			if managedGrant(binding.Role, member) && !g.typed(iamMember, "id", "member") {
+				log.Printf("Skipping google_%s %s for %s: granted by Google; select the member to import it", iamMember, binding.Role, member)
 				continue
 			}
 			if err := grants.add(binding.Role, member, condition); err != nil {
