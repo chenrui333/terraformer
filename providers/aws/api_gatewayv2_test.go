@@ -4,9 +4,11 @@ package aws
 
 import (
 	"errors"
+	"maps"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/apigatewayv2"
 	"github.com/aws/aws-sdk-go-v2/service/apigatewayv2/types"
 )
 
@@ -67,14 +69,18 @@ func TestAPIGatewayV2SkipsManagedQuickCreateResources(t *testing.T) {
 		ApiGatewayManaged: aws.Bool(true),
 		StageName:         aws.String("$default"),
 	}}, "api-123")
-	g.processRoutes(nil, []types.Route{{
+	if err := g.processRoutes(nil, []types.Route{{
 		ApiGatewayManaged: aws.Bool(true),
 		RouteId:           aws.String("route-1"),
-	}}, "api-123")
-	g.processIntegrations(nil, []types.Integration{{
+	}}, "api-123", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.processIntegrations(nil, []types.Integration{{
 		ApiGatewayManaged: aws.Bool(true),
 		IntegrationId:     aws.String("integration-1"),
-	}}, "api-123")
+	}}, "api-123", false); err != nil {
+		t.Fatal(err)
+	}
 
 	if len(g.Resources) != 0 {
 		t.Fatalf("len(Resources) = %d, want 0", len(g.Resources))
@@ -99,6 +105,9 @@ func TestAPIGatewayV2ProcessChildResources(t *testing.T) {
 	}}, "api-123", "integration-1")
 	g.processDeployments([]types.Deployment{{
 		DeploymentId: aws.String("deployment-1"),
+	}, {
+		DeploymentId: aws.String("managed"),
+		AutoDeployed: aws.Bool(true),
 	}}, "api-123")
 	g.processAPIMappings([]types.ApiMapping{{
 		ApiId:         aws.String("api-123"),
@@ -137,5 +146,78 @@ func TestAPIGatewayV2ResourceMissing(t *testing.T) {
 	}
 	if apiGatewayV2ResourceMissing(nil) {
 		t.Fatal("apiGatewayV2ResourceMissing() = true, want false for nil error")
+	}
+}
+
+func TestAPIGatewayV2KeepsEqualStageNames(t *testing.T) {
+	g := &APIGatewayV2Generator{}
+	if err := g.ParseFilters([]string{"Name=tags.team;Value=api"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, api := range []string{"first", "second"} {
+		g.processStages([]types.Stage{{StageName: aws.String("prod")}}, api)
+	}
+	g.InitialCleanup()
+	for _, r := range g.Resources {
+		// The provider's importer strips the API from the ID.
+		r.InstanceState.ID = "prod"
+		r.InstanceState.Attributes["tags.team"] = "api"
+	}
+	g.PostRefreshCleanup()
+	if len(g.Resources) != 2 {
+		t.Fatalf("kept %d of 2 stages named prod", len(g.Resources))
+	}
+}
+
+func TestAPIGatewayV2DiscoveryErrors(t *testing.T) {
+	routes := map[string]string{
+		"/v2/apis":                    `{"items":[{"apiId":"http1","name":"pets","protocolType":"HTTP"}]}`,
+		"/v2/apis/http1/stages":       `{"items":[]}`,
+		"/v2/apis/http1/routes":       `{"items":[{"routeId":"r1","routeKey":"GET /pets"}]}`,
+		"/v2/apis/http1/integrations": `{"items":[{"integrationId":"i1","integrationType":"HTTP_PROXY"}]}`,
+		"/v2/apis/http1/deployments":  `{"items":[]}`,
+		"/v2/apis/http1/authorizers":  `{"items":[]}`,
+		"/v2/vpclinks":                `{"items":[]}`,
+		"/v2/domainnames":             `{"items":[]}`,
+	}
+	// The fixture rejects anything else, including the WebSocket-only model,
+	// route response and integration response operations.
+	if err := discoverAPIGatewayV2(t, routes, new(APIGatewayV2Generator)); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/v2/apis/http1/routes", "/v2/domainnames"} {
+		denied := maps.Clone(routes)
+		delete(denied, path)
+		if err := discoverAPIGatewayV2(t, denied, new(APIGatewayV2Generator)); err == nil {
+			t.Errorf("denied %s did not fail discovery", path)
+		}
+	}
+	repeated := maps.Clone(routes)
+	repeated["/v2/apis/http1/routes"] = `{"items":[],"nextToken":"again"}`
+	if err := discoverAPIGatewayV2(t, repeated, new(APIGatewayV2Generator)); err == nil {
+		t.Error("repeated continuation token did not fail discovery")
+	}
+}
+
+func discoverAPIGatewayV2(t *testing.T, routes map[string]string, g *APIGatewayV2Generator) error {
+	t.Helper()
+	return g.discover(apigatewayv2.NewFromConfig(apiGatewayTestConfig(t, routes)))
+}
+
+func TestAPIGatewayV2AutoDeployOwnsDeployment(t *testing.T) {
+	g := &APIGatewayV2Generator{}
+	g.processStages([]types.Stage{{StageName: aws.String("auto")}, {StageName: aws.String("manual")}}, "api")
+	for i, auto := range []string{"true", "false"} {
+		g.Resources[i].InstanceState.Attributes["auto_deploy"] = auto
+		g.Resources[i].Item = map[string]any{"deployment_id": "d1", "description": "${stageVariables.x}"}
+	}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := g.Resources[0].Item["deployment_id"]; ok {
+		t.Error("auto-deploy stage claims its managed deployment")
+	}
+	if g.Resources[1].Item["deployment_id"] != "d1" || g.Resources[1].Item["description"] != "$${stageVariables.x}" {
+		t.Errorf("wrong manual stage: %v", g.Resources[1].Item)
 	}
 }

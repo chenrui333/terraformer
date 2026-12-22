@@ -14,6 +14,8 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
+
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const (
@@ -175,7 +177,7 @@ func checkService(t *testing.T, p *AzureProvider, want []string, wantErr string)
 	t.Helper()
 	err := p.Service.InitResources()
 	if wantErr != "" {
-		if err == nil || !strings.Contains(err.Error(), wantErr) {
+		if err == nil || !strings.Contains(importreport.ProviderFailure("discovery", err).Error(), wantErr) {
 			t.Fatalf("want error %q, got %v", wantErr, err)
 		}
 		return
