@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -135,23 +136,28 @@ func captureLive(t *testing.T, paths []string) func() {
 	snapshot := func() map[string]string {
 		files := make(map[string]string)
 		for _, path := range paths {
-			err := filepath.WalkDir(path, func(name string, entry os.DirEntry, err error) error {
+			root, err := os.OpenRoot(path)
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 				if err != nil {
-					if name == path && os.IsNotExist(err) {
-						return nil
-					}
 					return err
 				}
 				if entry.Name() == journal {
-					return filepath.SkipDir
+					return fs.SkipDir
 				}
 				if entry.IsDir() || entry.Name() == lockFile {
 					return nil
 				}
-				data, err := os.ReadFile(name)
-				files[name] = string(data)
+				data, err := root.ReadFile(name)
+				files[filepath.Join(path, name)] = string(data)
 				return err
 			})
+			err = errors.Join(err, root.Close())
 			if err != nil {
 				t.Fatal(err)
 			}
