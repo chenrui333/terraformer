@@ -11,9 +11,12 @@ import (
 )
 
 // Each family uses one API inventory. Order determines the wildcard default.
+// The two downtime APIs number the same downtimes differently, so only the
+// wildcard default can keep them apart.
 var definitionFamilies = [][]string{
 	{"dashboard", "dashboard_v2", "dashboard_json"},
 	{"monitor", "monitor_json"},
+	{"downtime_schedule", "downtime"},
 }
 
 func definitionFamily(name string) []string {

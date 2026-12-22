@@ -29,6 +29,8 @@ List of supported Cloudflare services:
   * `cloudflare_zero_trust_access_service_token`
   * `cloudflare_zero_trust_access_short_lived_certificate`
   * `cloudflare_zero_trust_access_tag`
+
+  With `CLOUDFLARE_ACCOUNT_ID` set, `access` reads only the zones of that account.
 * `account_member`
   * `cloudflare_account_member`
 * `certificates`
