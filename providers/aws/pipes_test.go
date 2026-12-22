@@ -2,11 +2,7 @@
 
 package aws
 
-import (
-	"testing"
-
-	"github.com/chenrui333/terraformer/terraformutils"
-)
+import "testing"
 
 func TestNewPipesPipeResource(t *testing.T) {
 	tests := []struct {
@@ -47,6 +43,6 @@ func TestPipesPostRefreshCleanupDropsHTTPCredentials(t *testing.T) {
 	}
 	g.PostRefreshCleanup()
 	if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != "safe" {
-		t.Fatalf("unexpected pipes after cleanup: %#v", []terraformutils.Resource(g.Resources))
+		t.Fatalf("unexpected pipes after cleanup: %#v", g.Resources)
 	}
 }
