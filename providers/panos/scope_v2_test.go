@@ -138,6 +138,25 @@ func TestPanosV2NamedUnsupportedObject(t *testing.T) {
 	}
 }
 
+func TestPanosV2NamedMissingObject(t *testing.T) {
+	const vsys = testDevice + "/vsys/entry"
+	id := base64.StdEncoding.EncodeToString([]byte(`{"location":{"vsys":{"name":"vsys2","ngfw_device":"localhost.localdomain"}},"name":"blue"}`))
+	for name, tags := range map[string]string{"unused category": notFoundReply, "other object": `<entry name="amber"/>`} {
+		t.Run(name, func(t *testing.T) {
+			servePanosConfig(t, "PA-VM", map[string]string{vsys + "[@name='vsys2']/tag/entry": tags, vsys + "/@name": `<entry name="vsys2"/>`})
+			for _, filter := range []string{"Type=administrative_tag;Name=name;Value=blue", "panos_administrative_tag=" + id} {
+				if _, err := discover(t, "vsys", "vsys2", "tags", filter); err == nil || !strings.Contains(err.Error(), "does not exist") {
+					t.Errorf("%s: missing object reported as success: %v", filter, err)
+				}
+			}
+			// The same name can exist for another kind of object.
+			if g, err := discover(t, "vsys", "vsys2", "tags", "Name=name;Value=blue"); err != nil || len(g.GetResources()) != 0 {
+				t.Errorf("untyped name: %v", err)
+			}
+		})
+	}
+}
+
 func TestPanosV2DisableOverride(t *testing.T) {
 	const identity = `"location":{"device_group":{"name":"branch","panorama_device":"localhost.localdomain"}},"name":"Web"`
 	setPanosPlugin(t, "2.0.15")

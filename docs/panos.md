@@ -253,7 +253,8 @@ including nested groups and built-in services. Terraformer does not
 automatically import the objects they reference.
 
 Terraformer skips the objects below and logs how many it skipped. If a name or
-ID filter requests one of them, the import fails instead. A category without
+ID filter requests one of them, the import fails instead. It also fails if a
+typed name or ID does not exist. A category without
 objects is empty only if the selected vsys or device group exists; a mistyped
 location is an error.
 

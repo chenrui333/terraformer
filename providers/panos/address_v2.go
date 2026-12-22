@@ -219,6 +219,23 @@ func (g *objectGenerator) names(name, id string) bool {
 	return false
 }
 
+// A typed name or ID selects one object of this kind. If the device does not
+// have it, the selection is wrong. An untyped name can belong to any kind.
+func (g *objectGenerator) checkFound(found map[string]bool) error {
+	object := v2Objects[g.Name]
+	for _, f := range g.Filter {
+		if f.ServiceName != strings.TrimPrefix(object.kind, "panos_") || f.FieldPath != "name" && f.FieldPath != "id" {
+			continue
+		}
+		for _, value := range f.AcceptableValues {
+			if !found[value] {
+				return fmt.Errorf("panos v2: %s with the requested %s %q does not exist in the selected location", object.kind, f.FieldPath, value)
+			}
+		}
+	}
+	return nil
+}
+
 func (g *objectGenerator) matchesName(name string) bool {
 	kind := strings.TrimPrefix(v2Objects[g.Name].kind, "panos_")
 	for _, f := range g.Filter {
@@ -333,22 +350,25 @@ func (g *objectGenerator) InitResources() error {
 	}
 	entries, err := listEntries(&client, path, object.xpath)
 	if notFound(err) {
-		return g.location.verify(&client)
-	}
-	if err != nil {
+		if err := g.location.verify(&client); err != nil {
+			return err
+		}
+	} else if err != nil {
 		return err
 	}
+	found := make(map[string]bool, 2*len(entries))
 	location := g.location.object()
 	var inherited, unsupported, factory int
 	for i := range entries {
 		item := &entries[i]
 		name := item.Name
-		if !g.matchesName(name) {
-			continue
-		}
 		id, err := (objectIdentity{Location: location, Name: name}).importID()
 		if err != nil {
 			return err
+		}
+		found[name], found[id] = true, true
+		if !g.matchesName(name) {
+			continue
 		}
 		// A device-group response can include inherited objects. Match the
 		// provider's location filter before scheduling a read.
@@ -377,6 +397,9 @@ func (g *objectGenerator) InitResources() error {
 			tfcompat.MetaKeyPreserveIDAfterRefresh: true,
 		}
 		g.Resources = append(g.Resources, r)
+	}
+	if err := g.checkFound(found); err != nil {
+		return err
 	}
 	if inherited+unsupported+factory != 0 {
 		log.Printf("panos v2: skipped %s: %d inherited from another location, %d with an unsupported configuration, %d factory defaults", g.Name, inherited, unsupported, factory)
