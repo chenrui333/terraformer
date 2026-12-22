@@ -5,7 +5,6 @@ package aws
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"strings"
 
@@ -32,10 +31,10 @@ func (g *DocDBGenerator) loadOptionalResources(loaders []docDBOptionalResourceLo
 	for _, loader := range loaders {
 		if err := loader.load(); err != nil {
 			if docDBOptionalResourceUnavailable(err) {
-				log.Printf("Skipping DocDB %s: %v", loader.name, err)
+				log.Printf("Skipping DocDB %s: not available in this account or region", loader.name)
 				continue
 			}
-			return fmt.Errorf("load docdb %s: %w", loader.name, err)
+			return awsDiscoveryError("DocDB "+loader.name, err)
 		}
 	}
 	return nil
@@ -54,11 +53,8 @@ func docDBOptionalResourceUnavailable(err error) bool {
 		return false
 	}
 	switch strings.ToLower(apiErr.ErrorCode()) {
-	case "accessdenied", "accessdeniedexception",
-		"authorizationerror", "authorizationerrorexception",
-		"invalidaction",
+	case "invalidaction",
 		"subscriptionnotfound",
-		"unauthorizedoperation", "unauthorizedexception",
 		"unknownoperationexception",
 		"unsupportedoperation", "unsupportedoperationexception":
 		return true

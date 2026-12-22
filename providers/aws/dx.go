@@ -4,6 +4,7 @@ package aws
 
 import (
 	"context"
+	"fmt"
 	"log"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -393,7 +394,7 @@ func (g *DirectConnectGenerator) InitResources() error {
 	svc := directconnect.NewFromConfig(config)
 	currentAccountID := ""
 	if account, err := g.getAccountNumber(config); err != nil {
-		log.Printf("Skipping Direct Connect hosted transit VIF owner filtering: unable to get account ID: %v", err)
+		return fmt.Errorf("identifying the account that owns Direct Connect interfaces: %w", err)
 	} else {
 		currentAccountID = StringValue(account)
 	}

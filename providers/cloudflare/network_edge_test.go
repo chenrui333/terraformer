@@ -173,12 +173,12 @@ func TestRunCloudflareNetworkEdgeDiscoveriesContinuesAfterOptionalError(t *testi
 	resources := []terraformutils.Resource{}
 	err := runCloudflareNetworkEdgeDiscoveries([]cloudflareNetworkEdgeDiscovery{
 		{
-			name:      "permission gated",
+			name:      "plan gated",
 			scope:     "account-123",
 			resources: &resources,
 			discover: func() error {
 				resources = append(resources, terraformutils.NewResource("partial", "partial", "cloudflare_address_map", "cloudflare", nil, nil, nil))
-				requestErr := cf.NewRequestError(&cf.Error{ErrorMessages: []string{"access denied"}})
+				requestErr := cf.NewRequestError(&cf.Error{ErrorMessages: []string{"upgrade your plan"}})
 				return &requestErr
 			},
 		},
@@ -200,76 +200,12 @@ func TestRunCloudflareNetworkEdgeDiscoveriesContinuesAfterOptionalError(t *testi
 	}
 }
 
-func TestAppendNetworkEdgeResourcesContinuesToAccountResourcesAfterOptionalZoneListingError(t *testing.T) {
-	api := newCloudflareNetworkEdgeTestAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/accounts/account-123/addressing/address_maps":
-			writeCloudflareNetworkEdgeTestResponse(t, w, []map[string]string{
-				{"id": "map-123", "description": "production"},
-			}, nil)
-		case "/accounts/account-123/mnm/rules", "/accounts/account-123/magic/sites":
-			writeCloudflareNetworkEdgeTestResponse(t, w, []map[string]string{}, nil)
-		default:
-			t.Fatalf("unexpected account discovery path %q", r.URL.Path)
-		}
-	}))
-	g := &NetworkEdgeGenerator{}
-	zoneErr := cf.NewAuthorizationError(&cf.Error{ErrorMessages: []string{"Unauthorized to access requested resource"}})
-
-	err := g.appendNetworkEdgeResources(context.Background(), api, nil, &zoneErr, "account-123")
-	if err != nil {
-		t.Fatalf("appendNetworkEdgeResources() error = %v, want nil", err)
-	}
-	if len(g.Resources) != 1 {
-		t.Fatalf("resource count = %d, want 1", len(g.Resources))
-	}
-	if got := g.Resources[0].InstanceInfo.Type; got != "cloudflare_address_map" {
-		t.Fatalf("resource type = %q, want cloudflare_address_map", got)
-	}
-	if got := g.Resources[0].InstanceState.Meta["import_id"]; got != "account-123/map-123" {
-		t.Fatalf("import_id = %q, want account-123/map-123", got)
-	}
-}
-
 func TestAppendNetworkEdgeResourcesReturnsNonOptionalZoneListingErrorWithAccountID(t *testing.T) {
 	g := &NetworkEdgeGenerator{}
 	zoneErr := errors.New("temporary Cloudflare failure")
 	err := g.appendNetworkEdgeResources(context.Background(), nil, nil, zoneErr, "account-123")
 	if !errors.Is(err, zoneErr) {
 		t.Fatalf("appendNetworkEdgeResources() error = %v, want wrapped zone error", err)
-	}
-}
-
-func TestAppendNetworkEdgeResourcesReturnsZoneListingErrorWithoutAccountID(t *testing.T) {
-	g := &NetworkEdgeGenerator{}
-	zoneErr := errors.New("zone read denied")
-	err := g.appendNetworkEdgeResources(context.Background(), nil, nil, zoneErr, "")
-	if !errors.Is(err, zoneErr) {
-		t.Fatal("expected zone listing error without account ID")
-	}
-}
-
-func TestCloudflareNetworkEdgeOptionalErrorMessageDoesNotHideGenericNotFound(t *testing.T) {
-	if cloudflareNetworkEdgeOptionalErrorMessage("not found", nil) {
-		t.Fatal("generic not found should not be treated as optional")
-	}
-	if !cloudflareNetworkEdgeOptionalErrorMessage("", []string{"feature is not available on this plan"}) {
-		t.Fatal("feature-gated errors should be treated as optional")
-	}
-	if !cloudflareNetworkEdgeOptionalErrorMessage("", []string{"Unauthorized to access requested resource"}) {
-		t.Fatal("unauthorized permission errors should be treated as optional")
-	}
-}
-
-func TestCloudflareNetworkEdgeOptionalDiscoveryErrorHandlesAuthErrors(t *testing.T) {
-	authenticationErr := cf.NewAuthenticationError(&cf.Error{ErrorMessages: []string{"not authorized"}})
-	if !cloudflareNetworkEdgeOptionalDiscoveryError(&authenticationErr) {
-		t.Fatal("authentication errors should be treated as optional when they match optional markers")
-	}
-
-	authorizationErr := cf.NewAuthorizationError(&cf.Error{ErrorMessages: []string{"missing permission"}})
-	if !cloudflareNetworkEdgeOptionalDiscoveryError(&authorizationErr) {
-		t.Fatal("authorization errors should be treated as optional when they match optional markers")
 	}
 }
 

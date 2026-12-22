@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/kinesis"
@@ -26,15 +25,18 @@ type kinesisOptionalResourceLoader struct {
 	load func() error
 }
 
-func (g *KinesisGenerator) loadOptionalResources(loaders []kinesisOptionalResourceLoader) {
+func (g *KinesisGenerator) loadOptionalResources(loaders []kinesisOptionalResourceLoader) error {
 	for _, loader := range loaders {
 		if err := loader.load(); err != nil {
 			if kinesisResourceMissing(err) {
 				continue
 			}
-			log.Printf("Skipping Kinesis %s: %v", loader.name, err)
+			if err := awsSkipOptional("Kinesis "+loader.name, err); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 func (g *KinesisGenerator) createResources(streamNames []string) []terraformutils.Resource {
@@ -177,22 +179,22 @@ func (g *KinesisGenerator) hasUntypedChildIDFilters() bool {
 	return false
 }
 
-func (g *KinesisGenerator) loadStreamChildren(svc *kinesisSDKReader, streamName string) {
+func (g *KinesisGenerator) loadStreamChildren(svc *kinesisSDKReader, streamName string) error {
 	output, err := svc.DescribeStreamSummary(context.TODO(), &kinesis.DescribeStreamSummaryInput{
 		StreamName: &streamName,
 	})
 	if err != nil {
-		if !kinesisResourceMissing(err) {
-			log.Printf("Skipping Kinesis stream child resources for %s: %v", streamName, err)
+		if kinesisResourceMissing(err) {
+			return nil
 		}
-		return
+		return awsSkipOptional(fmt.Sprintf("Kinesis stream child resources for %q", streamName), err)
 	}
 	if output.StreamDescriptionSummary == nil {
-		return
+		return nil
 	}
 	streamARN := StringValue(output.StreamDescriptionSummary.StreamARN)
 	if streamARN == "" {
-		return
+		return nil
 	}
 
 	loadPolicies := g.shouldLoadResourcePolicies(streamName)
@@ -214,7 +216,7 @@ func (g *KinesisGenerator) loadStreamChildren(svc *kinesisSDKReader, streamName 
 			},
 		})
 	}
-	g.loadOptionalResources(loaders)
+	return g.loadOptionalResources(loaders)
 }
 
 func (g *KinesisGenerator) loadStreamConsumers(svc *kinesisSDKReader, streamName string, streamARN string, loadPolicies bool, appendConsumers bool) error {
@@ -247,11 +249,13 @@ func (g *KinesisGenerator) loadStreamConsumers(svc *kinesisSDKReader, streamName
 			if !loadPolicies {
 				continue
 			}
-			g.loadOptionalResources([]kinesisOptionalResourceLoader{
+			if err := g.loadOptionalResources([]kinesisOptionalResourceLoader{
 				{name: fmt.Sprintf("resource policy for consumer %s", consumerName), load: func() error {
 					return g.loadResourcePolicy(svc, consumerARN, kinesisResourceName(streamName, consumerName, "policy"))
 				}},
-			})
+			}); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -329,7 +333,9 @@ func (g *KinesisGenerator) InitResources() error {
 			if streamName == "" || !g.shouldLoadStreamChildren(streamName) {
 				continue
 			}
-			g.loadStreamChildren(svc, streamName)
+			if err := g.loadStreamChildren(svc, streamName); err != nil {
+				return err
+			}
 		}
 
 		if len(results.StreamNames) > 0 {

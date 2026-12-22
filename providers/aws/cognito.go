@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -144,7 +143,9 @@ func (g *CognitoGenerator) loadOptionalResources(loaders []cognitoOptionalResour
 			if loader.required || g.hasTypedFilterForAny(loader.serviceNames...) {
 				return fmt.Errorf("loading Cognito %s: %w", loader.name, err)
 			}
-			log.Printf("Skipping Cognito %s: %v", loader.name, err)
+			if err := awsSkipOptional("Cognito "+loader.name, err); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -404,7 +405,9 @@ func (g *CognitoGenerator) handleUserPoolDomainMetadataError(userPoolID string, 
 	if g.hasTypedFilterFor(cognitoUserPoolDomainResourceType) {
 		return fmt.Errorf("loading Cognito user pool domain metadata for %s: %w", userPoolID, err)
 	}
-	log.Printf("Skipping Cognito user pool domain metadata for %s: %v", userPoolID, err)
+	if err := awsSkipOptional(fmt.Sprintf("Cognito user pool domain metadata for %q", userPoolID), err); err != nil {
+		return err
+	}
 	return nil
 }
 

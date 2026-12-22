@@ -5,7 +5,6 @@ package aws
 import (
 	"context"
 	"errors"
-	"log"
 	"strconv"
 	"strings"
 
@@ -69,13 +68,11 @@ func (g *AppRunnerGenerator) InitResources() error {
 		return err
 	}
 
-	g.getOptionalAppRunnerResources(
+	return g.getOptionalAppRunnerResources(
 		appRunnerOptionalResourceLoader{name: "custom domain associations", load: func() error {
 			return g.loadCustomDomainAssociations(svc, services)
 		}},
 	)
-
-	return nil
 }
 
 func (g *AppRunnerGenerator) loadAutoScalingConfigurations(svc *apprunner.Client) error {
@@ -243,12 +240,15 @@ func (g *AppRunnerGenerator) loadCustomDomainAssociations(svc *apprunner.Client,
 	return nil
 }
 
-func (g *AppRunnerGenerator) getOptionalAppRunnerResources(loaders ...appRunnerOptionalResourceLoader) {
+func (g *AppRunnerGenerator) getOptionalAppRunnerResources(loaders ...appRunnerOptionalResourceLoader) error {
 	for _, loader := range loaders {
 		if err := loader.load(); err != nil {
-			log.Printf("skipping App Runner %s discovery: %v", loader.name, err)
+			if err := awsSkipOptional("App Runner "+loader.name, err); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 func newAppRunnerAutoScalingConfigurationVersionResource(configuration apprunnertypes.AutoScalingConfigurationSummary) (terraformutils.Resource, bool) {

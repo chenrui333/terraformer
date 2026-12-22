@@ -5,7 +5,6 @@ package aws
 import (
 	"context"
 	"errors"
-	"log"
 	"net"
 	"strconv"
 	"strings"
@@ -63,7 +62,7 @@ func (g *ChimeGenerator) loadVoiceConnectors(svc *chimesdkvoice.Client) error {
 			if connectorID == "" {
 				continue
 			}
-			g.getOptionalChimeResources(
+			if err := g.getOptionalChimeResources(
 				chimeOptionalResourceLoader{name: "voice connector logging", load: func() error {
 					return g.loadVoiceConnectorLogging(svc, connectorID)
 				}},
@@ -76,7 +75,9 @@ func (g *ChimeGenerator) loadVoiceConnectors(svc *chimesdkvoice.Client) error {
 				chimeOptionalResourceLoader{name: "voice connector termination", load: func() error {
 					return g.loadVoiceConnectorTermination(svc, connectorID)
 				}},
-			)
+			); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -162,12 +163,15 @@ func (g *ChimeGenerator) loadVoiceConnectorTermination(svc *chimesdkvoice.Client
 	return nil
 }
 
-func (g *ChimeGenerator) getOptionalChimeResources(loaders ...chimeOptionalResourceLoader) {
+func (g *ChimeGenerator) getOptionalChimeResources(loaders ...chimeOptionalResourceLoader) error {
 	for _, loader := range loaders {
 		if err := loader.load(); err != nil {
-			log.Printf("skipping Chime %s discovery: %v", loader.name, err)
+			if err := awsSkipOptional("Chime "+loader.name, err); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 func newChimeVoiceConnectorResource(connector chimetypes.VoiceConnector) (terraformutils.Resource, bool) {

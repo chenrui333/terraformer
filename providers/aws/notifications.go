@@ -5,7 +5,6 @@ package aws
 import (
 	"context"
 	"errors"
-	"log"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -53,14 +52,16 @@ func (g *NotificationsGenerator) InitResources() error {
 		return err
 	}
 	for _, configuration := range configurations {
-		g.getOptionalNotificationsResources(
+		if err := g.getOptionalNotificationsResources(
 			notificationsOptionalResourceLoader{name: "event rules", load: func() error {
 				return g.loadEventRules(svc, configuration)
 			}},
 			notificationsOptionalResourceLoader{name: "channel associations", load: func() error {
 				return g.loadChannelAssociations(svc, configuration)
 			}},
-		)
+		); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -152,12 +153,15 @@ func (g *NotificationsGenerator) loadNotificationHubs(svc *notifications.Client)
 	return nil
 }
 
-func (g *NotificationsGenerator) getOptionalNotificationsResources(loaders ...notificationsOptionalResourceLoader) {
+func (g *NotificationsGenerator) getOptionalNotificationsResources(loaders ...notificationsOptionalResourceLoader) error {
 	for _, loader := range loaders {
 		if err := loader.load(); err != nil {
-			log.Printf("skipping User Notifications %s discovery: %v", loader.name, err)
+			if err := awsSkipOptional("User Notifications "+loader.name, err); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 func newNotificationsNotificationConfigurationResource(configuration notificationstypes.NotificationConfigurationStructure) (terraformutils.Resource, bool) {

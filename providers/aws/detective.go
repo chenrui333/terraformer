@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"errors"
+	"log"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/detective"
@@ -40,6 +41,7 @@ func (g *DetectiveGenerator) InitResources() error {
 		if !detectiveOptionalResourceUnavailable(err) {
 			return err
 		}
+		log.Print("Skipping Detective organization administrators: this account does not administer an organization")
 	}
 	return nil
 }
@@ -59,6 +61,7 @@ func (g *DetectiveGenerator) addGraphs(svc *detective.Client) error {
 			g.Resources = append(g.Resources, newDetectiveGraphResource(graphARN))
 			if err := g.addMembers(svc, graphARN); err != nil {
 				if detectiveOptionalResourceUnavailable(err) {
+					log.Printf("Skipping Detective members of graph %q: this account does not administer it", graphARN)
 					continue
 				}
 				return err

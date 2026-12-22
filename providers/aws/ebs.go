@@ -216,7 +216,7 @@ func (g *EbsGenerator) loadAccountSettings(svc *ec2SDKReader, kmsSvc *kms.Client
 			if ebsDefaultKMSKeyDescribeSkippable(err) {
 				return nil
 			}
-			return err
+			return awsDiscoveryError("the EBS default KMS key", err)
 		}
 		if key.KeyMetadata == nil {
 			return nil
@@ -336,7 +336,7 @@ func ebsDefaultKMSKeyDescribeSkippable(err error) bool {
 	var apiErr smithy.APIError
 	if errors.As(err, &apiErr) {
 		switch apiErr.ErrorCode() {
-		case "AccessDenied", "AccessDeniedException", "NotFoundException":
+		case "NotFoundException":
 			return true
 		}
 	}

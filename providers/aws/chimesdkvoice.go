@@ -4,7 +4,7 @@ package aws
 
 import (
 	"context"
-	"log"
+	"fmt"
 	"strconv"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -14,13 +14,12 @@ import (
 )
 
 const (
-	chimeSDKVoiceGlobalSettingsResourceType        = "aws_chimesdkvoice_global_settings"
-	chimeSDKVoiceSIPMediaApplicationResourceType   = "aws_chimesdkvoice_sip_media_application"
-	chimeSDKVoiceSIPRuleResourceType               = "aws_chimesdkvoice_sip_rule"
-	chimeSDKVoiceVoiceProfileDomainResourceType    = "aws_chimesdkvoice_voice_profile_domain"
-	chimeSDKVoiceAWSRegionAttribute                = "aws" + "_region"
-	chimeSDKVoiceGlobalSettingsResourceName        = "global_settings"
-	chimeSDKVoiceGlobalSettingsMissingAccountIDLog = "Skipping Chime SDK Voice global settings: unable to get account ID: %v"
+	chimeSDKVoiceGlobalSettingsResourceType      = "aws_chimesdkvoice_global_settings"
+	chimeSDKVoiceSIPMediaApplicationResourceType = "aws_chimesdkvoice_sip_media_application"
+	chimeSDKVoiceSIPRuleResourceType             = "aws_chimesdkvoice_sip_rule"
+	chimeSDKVoiceVoiceProfileDomainResourceType  = "aws_chimesdkvoice_voice_profile_domain"
+	chimeSDKVoiceAWSRegionAttribute              = "aws" + "_region"
+	chimeSDKVoiceGlobalSettingsResourceName      = "global_settings"
 )
 
 var chimeSDKVoiceAllowEmptyValues = []string{"tags."}
@@ -59,8 +58,7 @@ func (g *ChimeSDKVoiceGenerator) loadGlobalSettings(svc *chimesdkvoice.Client, c
 	}
 	accountID, err := g.getAccountNumber(config)
 	if err != nil {
-		log.Printf(chimeSDKVoiceGlobalSettingsMissingAccountIDLog, err)
-		return nil
+		return fmt.Errorf("identifying the account for Chime SDK Voice settings: %w", err)
 	}
 	if resource, ok := newChimeSDKVoiceGlobalSettingsResource(StringValue(accountID), output); ok {
 		g.Resources = append(g.Resources, resource)

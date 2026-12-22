@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strconv"
 	"strings"
 
@@ -85,7 +84,9 @@ func (g *S3TablesGenerator) loadTableBuckets(svc *s3tablesSDKReader) error {
 			if resource, ok := newS3TablesTableBucketResource(tableBucket); ok {
 				g.Resources = append(g.Resources, resource)
 			}
-			g.addTableBucketPolicy(svc, tableBucketARN)
+			if err := g.addTableBucketPolicy(svc, tableBucketARN); err != nil {
+				return err
+			}
 			if err := g.loadNamespaces(svc, tableBucketARN); err != nil {
 				return err
 			}
@@ -94,14 +95,15 @@ func (g *S3TablesGenerator) loadTableBuckets(svc *s3tablesSDKReader) error {
 	return nil
 }
 
-func (g *S3TablesGenerator) addTableBucketPolicy(svc *s3tablesSDKReader, tableBucketARN string) {
-	policy, ok := getS3TablesTableBucketPolicy(svc, tableBucketARN)
-	if !ok {
-		return
+func (g *S3TablesGenerator) addTableBucketPolicy(svc *s3tablesSDKReader, tableBucketARN string) error {
+	policy, ok, err := getS3TablesTableBucketPolicy(svc, tableBucketARN)
+	if err != nil || !ok {
+		return err
 	}
 	if resource, ok := newS3TablesTableBucketPolicyResource(tableBucketARN, policy); ok {
 		g.Resources = append(g.Resources, resource)
 	}
+	return nil
 }
 
 func (g *S3TablesGenerator) loadNamespaces(svc *s3tablesSDKReader, tableBucketARN string) error {
@@ -179,7 +181,9 @@ func (g *S3TablesGenerator) loadTables(svc *s3tablesSDKReader, tableBucketARN, n
 			}
 			if resource, ok := newS3TablesTableResource(tableBucketARN, table); ok {
 				g.Resources = append(g.Resources, resource)
-				g.addTablePolicy(svc, tableBucketARN, namespace, tableName)
+				if err := g.addTablePolicy(svc, tableBucketARN, namespace, tableName); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -308,43 +312,43 @@ func newS3TablesTablePolicyResource(tableBucketARN, namespace, name, policy stri
 	return resource, true
 }
 
-func (g *S3TablesGenerator) addTablePolicy(svc *s3tablesSDKReader, tableBucketARN, namespace, name string) {
-	policy, ok := getS3TablesTablePolicy(svc, tableBucketARN, namespace, name)
-	if !ok {
-		return
+func (g *S3TablesGenerator) addTablePolicy(svc *s3tablesSDKReader, tableBucketARN, namespace, name string) error {
+	policy, ok, err := getS3TablesTablePolicy(svc, tableBucketARN, namespace, name)
+	if err != nil || !ok {
+		return err
 	}
 	if resource, ok := newS3TablesTablePolicyResource(tableBucketARN, namespace, name, policy); ok {
 		g.Resources = append(g.Resources, resource)
 	}
+	return nil
 }
 
-func getS3TablesTableBucketPolicy(svc *s3tablesSDKReader, tableBucketARN string) (string, bool) {
+func getS3TablesTableBucketPolicy(svc *s3tablesSDKReader, tableBucketARN string) (string, bool, error) {
 	if tableBucketARN == "" {
-		return "", false
+		return "", false, nil
 	}
 	policyOutput, err := svc.GetTableBucketPolicy(context.TODO(), &s3tables.GetTableBucketPolicyInput{
 		TableBucketARN: aws.String(tableBucketARN),
 	})
 	if s3TablesResourceNotFound(err) {
-		return "", false
+		return "", false, nil
 	}
 	if err != nil {
-		log.Printf("skipping S3 Tables table bucket policy discovery for %s: %v", tableBucketARN, err)
-		return "", false
+		return "", false, awsSkipOptional(fmt.Sprintf("S3 Tables table bucket policy for %q", tableBucketARN), err)
 	}
 	if policyOutput == nil {
-		return "", false
+		return "", false, nil
 	}
 	policy := StringValue(policyOutput.ResourcePolicy)
 	if policy == "" {
-		return "", false
+		return "", false, nil
 	}
-	return policy, true
+	return policy, true, nil
 }
 
-func getS3TablesTablePolicy(svc *s3tablesSDKReader, tableBucketARN, namespace, name string) (string, bool) {
+func getS3TablesTablePolicy(svc *s3tablesSDKReader, tableBucketARN, namespace, name string) (string, bool, error) {
 	if tableBucketARN == "" || namespace == "" || name == "" {
-		return "", false
+		return "", false, nil
 	}
 	policyOutput, err := svc.GetTablePolicy(context.TODO(), &s3tables.GetTablePolicyInput{
 		Name:           aws.String(name),
@@ -352,20 +356,19 @@ func getS3TablesTablePolicy(svc *s3tablesSDKReader, tableBucketARN, namespace, n
 		TableBucketARN: aws.String(tableBucketARN),
 	})
 	if s3TablesResourceNotFound(err) {
-		return "", false
+		return "", false, nil
 	}
 	if err != nil {
-		log.Printf("skipping S3 Tables table policy discovery for %s: %v", s3TablesTableImportID(tableBucketARN, namespace, name), err)
-		return "", false
+		return "", false, awsSkipOptional(fmt.Sprintf("S3 Tables table policy for %q", s3TablesTableImportID(tableBucketARN, namespace, name)), err)
 	}
 	if policyOutput == nil {
-		return "", false
+		return "", false, nil
 	}
 	policy := StringValue(policyOutput.ResourcePolicy)
 	if policy == "" {
-		return "", false
+		return "", false, nil
 	}
-	return policy, true
+	return policy, true, nil
 }
 
 func s3TablesNamespaceImportID(tableBucketARN, namespace string) string {

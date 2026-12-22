@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/glue"
@@ -40,15 +39,18 @@ type glueOptionalResourceLoader struct {
 	load func() error
 }
 
-func (g *GlueGenerator) loadOptionalResources(loaders []glueOptionalResourceLoader) {
+func (g *GlueGenerator) loadOptionalResources(loaders []glueOptionalResourceLoader) error {
 	for _, loader := range loaders {
 		if err := loader.load(); err != nil {
 			if glueResourceMissing(err) {
 				continue
 			}
-			log.Printf("Skipping Glue %s: %v", loader.name, err)
+			if err := awsSkipOptional("Glue "+loader.name, err); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 func (g *GlueGenerator) loadGlueCrawlers(svc *glueSDKReader) error {
@@ -123,10 +125,14 @@ func (g *GlueGenerator) loadGlueCatalogTable(svc *glueSDKReader, account *string
 				glueAllowEmptyValues)
 			g.Resources = append(g.Resources, resource)
 			if err := g.loadGluePartitionIndexes(svc, account, databaseName, catalogTable.Name); err != nil {
-				log.Printf("Skipping Glue partition indexes for %s: %v", databaseTable, err)
+				if err := awsSkipOptional(fmt.Sprintf("Glue partition indexes for %q", databaseTable), err); err != nil {
+					return err
+				}
 			}
 			if err := g.loadGlueCatalogTableOptimizers(svc, account, databaseName, catalogTable.Name); err != nil {
-				log.Printf("Skipping Glue catalog table optimizers for %s: %v", databaseTable, err)
+				if err := awsSkipOptional(fmt.Sprintf("Glue catalog table optimizers for %q", databaseTable), err); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -756,7 +762,7 @@ func (g *GlueGenerator) InitResources() error {
 		return err
 	}
 
-	g.loadOptionalResources([]glueOptionalResourceLoader{
+	if err := g.loadOptionalResources([]glueOptionalResourceLoader{
 		{name: "classifiers", load: func() error { return g.loadGlueClassifiers(svc) }},
 		{name: "connections", load: func() error { return g.loadGlueConnections(svc, account) }},
 		{name: "workflows", load: func() error { return g.loadGlueWorkflows(svc) }},
@@ -768,15 +774,19 @@ func (g *GlueGenerator) InitResources() error {
 		{name: "data quality rulesets", load: func() error { return g.loadGlueDataQualityRulesets(svc) }},
 		{name: "data catalog encryption settings", load: func() error { return g.loadGlueDataCatalogEncryptionSettings(svc, account) }},
 		{name: "resource policy", load: func() error { return g.loadGlueResourcePolicy(svc, config.Region) }},
-	})
+	}); err != nil {
+		return err
+	}
 
 	for _, databaseName := range DatabaseNames {
-		g.loadOptionalResources([]glueOptionalResourceLoader{
+		if err := g.loadOptionalResources([]glueOptionalResourceLoader{
 			{
 				name: fmt.Sprintf("user-defined functions for %s", StringValue(databaseName)),
 				load: func() error { return g.loadGlueUserDefinedFunctions(svc, account, databaseName) },
 			},
-		})
+		}); err != nil {
+			return err
+		}
 	}
 
 	return nil

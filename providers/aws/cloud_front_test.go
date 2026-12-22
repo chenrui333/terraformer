@@ -175,6 +175,10 @@ func TestCloudFrontOptionalUnavailable(t *testing.T) {
 			t.Errorf("expected unavailable optional family: %v", err)
 		}
 	}
+	message := "User: arn:aws:iam::123456789012:user/fixture is not authorized to perform: cloudfront:ListFunctions"
+	if g.optionalUnavailable("cloudfront_function", &types.AccessDenied{Message: &message}) {
+		t.Error("suppressed a missing IAM permission")
+	}
 	if g.optionalUnavailable("cloudfront_function", errors.New("malformed XML")) {
 		t.Error("suppressed an unexpected response error")
 	}

@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strconv"
 	"strings"
 
@@ -656,7 +655,9 @@ func (g *BackupGenerator) loadOptionalResources(loaders []backupOptionalResource
 			if g.hasTypedFilterForAny(loader.serviceNames...) {
 				return fmt.Errorf("loading Backup %s: %w", loader.name, err)
 			}
-			log.Printf("Skipping Backup %s: %v", loader.name, err)
+			if err := awsSkipOptional("Backup "+loader.name, err); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -669,7 +670,9 @@ func (g *BackupGenerator) handleOptionalResourceError(serviceName, name string, 
 	if g.hasTypedFilterFor(serviceName) {
 		return fmt.Errorf("loading Backup %s: %w", name, err)
 	}
-	log.Printf("Skipping Backup %s: %v", name, err)
+	if err := awsSkipOptional("Backup "+name, err); err != nil {
+		return err
+	}
 	return nil
 }
 

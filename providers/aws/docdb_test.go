@@ -60,7 +60,7 @@ func TestDocDBLoadOptionalResourcesContinuesAfterError(t *testing.T) {
 	g := &DocDBGenerator{}
 	client := &fakeDocDBDescribeEventSubscriptionsClient{
 		t:   t,
-		err: &smithy.GenericAPIError{Code: "AccessDeniedException"},
+		err: &smithy.GenericAPIError{Code: "UnsupportedOperationException"},
 	}
 	called := false
 
@@ -159,7 +159,7 @@ func TestDocDBOptionalResourceUnavailable(t *testing.T) {
 	}{
 		{name: "sentinel", err: errDocDBOptionalResourceUnavailable, want: true},
 		{name: "typed subscription not found", err: &docdbtypes.SubscriptionNotFoundFault{}, want: true},
-		{name: "generic access denied", err: &smithy.GenericAPIError{Code: "AccessDeniedException"}, want: true},
+		{name: "generic access denied", err: &smithy.GenericAPIError{Code: "AccessDeniedException"}, want: false},
 		{name: "generic unsupported", err: &smithy.GenericAPIError{Code: "UnsupportedOperationException"}, want: true},
 		{name: "generic unexpected", err: &smithy.GenericAPIError{Code: "InternalFailure"}, want: false},
 		{name: "plain unexpected", err: errors.New("boom"), want: false},

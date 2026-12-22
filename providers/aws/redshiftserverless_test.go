@@ -489,20 +489,6 @@ func TestRedshiftServerlessOptionalResourceLoaderErrors(t *testing.T) {
 		t.Fatal("loadOptionalResources() should continue after not found")
 	}
 
-	called = false
-	if err := g.loadOptionalResources([]redshiftServerlessOptionalResourceLoader{
-		{name: "denied", load: func() error { return &redshiftserverlesstypes.AccessDeniedException{} }},
-		{name: "next", load: func() error {
-			called = true
-			return nil
-		}},
-	}); err != nil {
-		t.Fatalf("loadOptionalResources() error = %v, want nil", err)
-	}
-	if !called {
-		t.Fatal("loadOptionalResources() should continue after access denied")
-	}
-
 	boom := errors.New("boom")
 	called = false
 	err := g.loadOptionalResources([]redshiftServerlessOptionalResourceLoader{
@@ -527,8 +513,8 @@ func TestRedshiftServerlessOptionalResourceErrorSkippable(t *testing.T) {
 		want bool
 	}{
 		{name: "typed resource not found", err: &redshiftserverlesstypes.ResourceNotFoundException{}, want: true},
-		{name: "typed access denied", err: &redshiftserverlesstypes.AccessDeniedException{}, want: true},
-		{name: "generic access denied", err: &smithy.GenericAPIError{Code: "AccessDeniedException"}, want: true},
+		{name: "typed access denied", err: &redshiftserverlesstypes.AccessDeniedException{}, want: false},
+		{name: "generic access denied", err: &smithy.GenericAPIError{Code: "AccessDeniedException"}, want: false},
 		{name: "unexpected generic error", err: &smithy.GenericAPIError{Code: "ThrottlingException"}, want: false},
 		{name: "nil error", err: nil, want: false},
 	}

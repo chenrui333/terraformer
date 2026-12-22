@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,7 +48,9 @@ func (g *SesV2Generator) InitResources() error {
 	svc := (*sesv2SDKReader)(sesv2.NewFromConfig(config))
 
 	if err := g.loadAccountSettings(svc, config); err != nil {
-		log.Printf("Skipping SESv2 account settings: %v", err)
+		if err := awsSkipOptional("SESv2 account settings", err); err != nil {
+			return err
+		}
 	}
 	if err := g.loadConfigurationSets(svc); err != nil {
 		return err
@@ -98,7 +99,7 @@ func (g *SesV2Generator) loadAccountSettings(svc *sesv2SDKReader, config aws.Con
 	if output.SuppressionAttributes != nil && len(output.SuppressionAttributes.SuppressedReasons) > 0 {
 		accountID := ""
 		if account, err := g.getAccountNumber(config); err != nil {
-			log.Printf("Skipping SESv2 account suppression attributes: unable to get account ID: %v", err)
+			return fmt.Errorf("identifying the account for SESv2 suppression attributes: %w", err)
 		} else {
 			accountID = StringValue(account)
 		}

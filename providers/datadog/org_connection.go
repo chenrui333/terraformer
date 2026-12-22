@@ -5,11 +5,15 @@ package datadog
 import (
 	"context"
 	"fmt"
+	"log"
+	"net/http"
+	"slices"
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV2"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var (
@@ -73,8 +77,16 @@ func (g *OrgConnectionGenerator) InitResources() error {
 			_ = httpResp.Body.Close()
 		}
 		if err != nil {
-			if httpResp != nil && (httpResp.StatusCode == 403 || httpResp.StatusCode == 404) {
-				break
+			// Datadog returns the same 403 for an organization without this
+			// feature and for keys without org_connections_read.
+			if httpResp != nil && (httpResp.StatusCode == http.StatusForbidden || httpResp.StatusCode == http.StatusNotFound) {
+				if broad, _ := g.Args["broad"].(bool); broad && offset == 0 && !slices.ContainsFunc(g.Filter, func(f terraformutils.ResourceFilter) bool {
+					return f.ServiceName == "org_connection"
+				}) {
+					log.Print("Skipping Datadog org connections: not available to this organization, or the application key lacks org_connections_read. Select org_connection to require it")
+					break
+				}
+				return fmt.Errorf("%w: %w", importreport.Guidance("Datadog refused to list org connections; grant org_connections_read, or exclude org_connection if this organization does not have the feature"), err)
 			}
 			return err
 		}

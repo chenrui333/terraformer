@@ -96,7 +96,7 @@ func (g *CloudFrontGenerator) optionalUnavailable(resourceType string, err error
 	var unsupported *types.UnsupportedOperation
 	var missing *types.EntityNotFound
 	var denied *types.AccessDenied
-	if errors.As(err, &unsupported) || errors.As(err, &missing) || errors.As(err, &denied) {
+	if errors.As(err, &unsupported) || errors.As(err, &missing) || errors.As(err, &denied) && !awsIAMDenied(err) {
 		log.Printf("Skipping unavailable optional CloudFront resource type %s", resourceType)
 		return true
 	}

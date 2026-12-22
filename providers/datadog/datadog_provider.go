@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"time"
 	"unicode/utf8"
@@ -28,6 +29,7 @@ type DatadogProvider struct { //nolint
 	validate      bool
 	auth          context.Context
 	datadogClient *datadog.APIClient
+	requested     []string
 }
 
 // Init check env params and initialize API Client
@@ -194,6 +196,12 @@ func (p *DatadogProvider) GetConfig() cty.Value {
 	})
 }
 
+// SetRequestedResources records the selection before a wildcard is expanded.
+// Services use it to tell what the user asked for by name.
+func (p *DatadogProvider) SetRequestedResources(resources []string) {
+	p.requested = slices.Clone(resources)
+}
+
 // InitService ...
 func (p *DatadogProvider) InitService(serviceName string, verbose bool) error {
 	if !terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
@@ -209,6 +217,7 @@ func (p *DatadogProvider) InitService(serviceName string, verbose bool) error {
 		"validate":      p.validate,
 		"auth":          p.auth,
 		"datadogClient": p.datadogClient,
+		"broad":         slices.Contains(p.requested, "*") && !slices.Contains(p.requested, serviceName),
 	})
 	return nil
 }

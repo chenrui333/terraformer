@@ -5,6 +5,7 @@ package kubernetes
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/url"
 	"slices"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -87,11 +89,28 @@ func (s *KubernetesService) listPatchItems(client dynamic.Interface, gv schema.G
 		defer cancel()
 		page, err := listClient.List(ctx, opts)
 		if opts.Continue == "" && (apierrors.IsForbidden(err) || apierrors.IsNotFound(err)) {
-			log.Printf("kubernetes: skipping unavailable %s/%s: %v", gv, resource.Name, err)
+			if s.selectsKind(metadataPatchAPIVersion(gv), resource.Kind) {
+				return nil, fmt.Errorf("%w: %w", importreport.Guidance(fmt.Sprintf("cannot list the selected %s %s; grant list permission or remove the selection", gv, resource.Name)), err)
+			}
+			reason := "RBAC denies list"
+			if apierrors.IsNotFound(err) {
+				reason = "the API is no longer served"
+			}
+			log.Printf("kubernetes: skipping %s/%s: %s", gv, resource.Name, reason)
 			return &unstructured.UnstructuredList{}, nil
 		}
 		return page, err
 	}, visit)
+}
+
+// Patch import IDs start with the API version and kind of their object.
+func (s *KubernetesService) selectsKind(apiVersion, kind string) bool {
+	prefix := "apiVersion=" + apiVersion + ",kind=" + kind + ","
+	return slices.ContainsFunc(s.Filter, func(filter terraformutils.ResourceFilter) bool {
+		return filter.FieldPath == "id" && slices.ContainsFunc(filter.AcceptableValues, func(id string) bool {
+			return strings.HasPrefix(id, prefix)
+		})
+	})
 }
 
 // Stream pages without retaining a cluster's worth of objects. A failed list

@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strconv"
 	"strings"
 
@@ -51,7 +50,7 @@ func (g *AthenaGenerator) InitResources() error {
 
 	svc := (*athenaSDKReader)(athena.NewFromConfig(config))
 	var workGroupNames []string
-	g.loadOptionalResources([]athenaOptionalResourceLoader{
+	return g.loadOptionalResources([]athenaOptionalResourceLoader{
 		{name: "workgroups", load: func() error {
 			var err error
 			workGroupNames, err = g.loadWorkGroups(svc)
@@ -61,8 +60,6 @@ func (g *AthenaGenerator) InitResources() error {
 		{name: "named queries", load: func() error { return g.loadNamedQueries(svc, workGroupNames) }},
 		{name: "capacity reservations", load: func() error { return g.loadCapacityReservations(svc) }},
 	})
-
-	return nil
 }
 
 func (g *AthenaGenerator) PostConvertHook() error {
@@ -80,12 +77,15 @@ func (g *AthenaGenerator) PostConvertHook() error {
 	return nil
 }
 
-func (g *AthenaGenerator) loadOptionalResources(loaders []athenaOptionalResourceLoader) {
+func (g *AthenaGenerator) loadOptionalResources(loaders []athenaOptionalResourceLoader) error {
 	for _, loader := range loaders {
 		if err := loader.load(); err != nil {
-			log.Printf("Skipping Athena %s: %v", loader.name, err)
+			if err := awsSkipOptional("Athena "+loader.name, err); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 func (g *AthenaGenerator) loadWorkGroups(svc *athenaSDKReader) ([]string, error) {
@@ -110,7 +110,9 @@ func (g *AthenaGenerator) loadWorkGroups(svc *athenaSDKReader) ([]string, error)
 				athenaAllowEmptyValues,
 			))
 			if err := g.loadPreparedStatements(svc, workGroupName); err != nil {
-				log.Printf("Skipping Athena prepared statements for workgroup %s: %v", workGroupName, err)
+				if err := awsSkipOptional(fmt.Sprintf("Athena prepared statements for workgroup %q", workGroupName), err); err != nil {
+					return workGroupNames, err
+				}
 			}
 		}
 	}
@@ -152,7 +154,9 @@ func (g *AthenaGenerator) loadNamedQueries(svc *athenaSDKReader, workGroupNames 
 	}
 	for _, workGroupName := range workGroupNames {
 		if err := g.loadNamedQueriesForWorkGroup(svc, workGroupName); err != nil {
-			log.Printf("Skipping Athena named queries for workgroup %s: %v", workGroupName, err)
+			if err := awsSkipOptional(fmt.Sprintf("Athena named queries for workgroup %q", workGroupName), err); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

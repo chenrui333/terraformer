@@ -22,7 +22,8 @@ func newCmdDatadogImporter(options ImportOptions) *cobra.Command {
 		Short: "Import current state to Terraform configuration from Datadog",
 		Long:  "Import current state to Terraform configuration from Datadog",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			provider := newDataDogProvider()
+			provider := &datadog_terraforming.DatadogProvider{}
+			provider.SetRequestedResources(options.Resources)
 			if slices.Contains(options.Resources, "*") {
 				filters, err := terraformutils.ParseFilters(options.Filter)
 				if err != nil {

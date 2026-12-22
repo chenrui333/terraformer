@@ -126,8 +126,8 @@ func TestCloudflareOptionalSettingsMissing(t *testing.T) {
 		want bool
 	}{
 		{name: "not found", err: testCloudflareNotFoundError("not found"), want: true},
-		{name: "legacy forbidden", err: testCloudflareForbiddenError("permission denied"), want: true},
-		{name: "authorization forbidden", err: testCloudflareAuthorizationError("permission denied"), want: true},
+		{name: "legacy forbidden", err: testCloudflareForbiddenError("permission denied"), want: false},
+		{name: "authorization forbidden", err: testCloudflareAuthorizationError("permission denied"), want: false},
 		{name: "authorization entitlement", err: testCloudflareAuthorizationError("upgrade your plan to use this setting"), want: true},
 		{name: "legacy credential error", err: testCloudflareForbiddenError("invalid token"), want: false},
 		{name: "authorization credential error", err: testCloudflareAuthorizationError("invalid token"), want: false},

@@ -124,9 +124,9 @@ func TestCloudflareAccessShortLivedCertificateOptionalError(t *testing.T) {
 	if !cloudflareAccessShortLivedCertificateOptionalError(&notFoundErr) {
 		t.Fatal("per-application CA not found should be optional")
 	}
-	requestErr := cf.NewRequestError(&cf.Error{ErrorMessages: []string{"missing permission"}})
-	if !cloudflareAccessShortLivedCertificateOptionalError(&requestErr) {
-		t.Fatal("permission-gated CA lookup should be optional")
+	denied := cf.NewAuthorizationError(&cf.Error{ErrorMessages: []string{"missing permission"}})
+	if cloudflareAccessShortLivedCertificateOptionalError(&denied) {
+		t.Fatal("a denied CA lookup must stop the import")
 	}
 }
 

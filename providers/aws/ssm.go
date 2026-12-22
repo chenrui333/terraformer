@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -70,7 +69,7 @@ func (g *SsmGenerator) InitResources() error {
 		return err
 	}
 
-	g.loadOptionalResources([]ssmOptionalResourceLoader{
+	return g.loadOptionalResources([]ssmOptionalResourceLoader{
 		{name: "documents", load: func() error { return g.addDocuments(svc) }},
 		{name: "associations", load: func() error { return g.addAssociations(svc) }},
 		{name: "maintenance windows", load: func() error { return g.addMaintenanceWindows(svc) }},
@@ -81,8 +80,6 @@ func (g *SsmGenerator) InitResources() error {
 		{name: "activations", load: func() error { return g.addActivations(svc) }},
 		{name: "service settings", load: func() error { return g.addServiceSettings(svc) }},
 	})
-
-	return nil
 }
 
 func (g *SsmGenerator) addParameters(svc *ssmSDKReader) error {
@@ -198,10 +195,14 @@ func (g *SsmGenerator) addMaintenanceWindows(svc *ssmSDKReader) error {
 				map[string]interface{}{},
 			))
 			if err := g.addMaintenanceWindowTargets(svc, windowID); err != nil {
-				log.Printf("Skipping AWS SSM maintenance window targets for %s: %v", windowID, err)
+				if err := awsSkipOptional(fmt.Sprintf("AWS SSM maintenance window targets for %q", windowID), err); err != nil {
+					return err
+				}
 			}
 			if err := g.addMaintenanceWindowTasks(svc, windowID); err != nil {
-				log.Printf("Skipping AWS SSM maintenance window tasks for %s: %v", windowID, err)
+				if err := awsSkipOptional(fmt.Sprintf("AWS SSM maintenance window tasks for %q", windowID), err); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -329,7 +330,9 @@ func (g *SsmGenerator) addDefaultPatchBaselines(svc *ssmSDKReader) error {
 			OperatingSystem: operatingSystem,
 		})
 		if err != nil {
-			log.Printf("Skipping AWS SSM default patch baseline for %s: %v", operatingSystem, err)
+			if err := awsSkipOptional(fmt.Sprintf("AWS SSM default patch baseline for %q", operatingSystem), err); err != nil {
+				return err
+			}
 			continue
 		}
 		baselineID := StringValue(output.BaselineId)
@@ -448,7 +451,9 @@ func (g *SsmGenerator) addServiceSettings(svc *ssmSDKReader) error {
 			if ssmServiceSettingMissing(err) {
 				continue
 			}
-			log.Printf("Skipping AWS SSM service setting %s: %v", settingID, err)
+			if err := awsSkipOptional(fmt.Sprintf("AWS SSM service setting %q", settingID), err); err != nil {
+				return err
+			}
 			continue
 		}
 		setting := output.ServiceSetting
@@ -471,12 +476,15 @@ func (g *SsmGenerator) addServiceSettings(svc *ssmSDKReader) error {
 	return nil
 }
 
-func (g *SsmGenerator) loadOptionalResources(loaders []ssmOptionalResourceLoader) {
+func (g *SsmGenerator) loadOptionalResources(loaders []ssmOptionalResourceLoader) error {
 	for _, loader := range loaders {
 		if err := loader.load(); err != nil {
-			log.Printf("Skipping AWS SSM %s: %v", loader.name, err)
+			if err := awsSkipOptional("AWS SSM "+loader.name, err); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 func (g *SsmGenerator) PostConvertHook() error {

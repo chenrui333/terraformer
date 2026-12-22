@@ -5,9 +5,7 @@ package cloudflare
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -115,57 +113,6 @@ func cloudflareCertificateDeletedStatus(status string) bool {
 	}
 }
 
-func cloudflareCertificateOptionalDiscoveryError(err error) bool {
-	var notFoundErr *cf.NotFoundError
-	if errors.As(err, &notFoundErr) {
-		return cloudflareCertificateOptionalErrorMessage(notFoundErr.Error(), notFoundErr.ErrorMessages())
-	}
-
-	var requestErr *cf.RequestError
-	if errors.As(err, &requestErr) {
-		return cloudflareCertificateOptionalErrorMessage(requestErr.Error(), requestErr.ErrorMessages())
-	}
-
-	// cloudflare-go can surface permission-gated 403 responses as AuthenticationError.
-	// Only marker-matching non-admin/feature-gated responses are optional; credential failures still propagate.
-	var authenticationErr *cf.AuthenticationError
-	if errors.As(err, &authenticationErr) {
-		return cloudflareCertificateOptionalErrorMessage(authenticationErr.Error(), authenticationErr.ErrorMessages())
-	}
-
-	var authorizationErr *cf.AuthorizationError
-	if errors.As(err, &authorizationErr) {
-		return cloudflareCertificateOptionalErrorMessage(authorizationErr.Error(), authorizationErr.ErrorMessages())
-	}
-
-	return false
-}
-
-func cloudflareCertificateOptionalErrorMessage(message string, errorMessages []string) bool {
-	messages := append([]string{message}, errorMessages...)
-	for _, msg := range messages {
-		normalized := strings.ToLower(msg)
-		for _, marker := range []string{
-			"access denied",
-			"feature is not available",
-			"missing permission",
-			"not authorized",
-			"not configured",
-			"not enabled",
-			"not entitled",
-			"permission denied",
-			"requires a paid plan",
-			"unauthorized",
-			"upgrade your plan",
-		} {
-			if strings.Contains(normalized, marker) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func runCloudflareCertificateDiscoveries(discoveries []cloudflareCertificateDiscovery) error {
 	for _, discovery := range discoveries {
 		if discovery.discover == nil {
@@ -179,8 +126,8 @@ func runCloudflareCertificateDiscoveries(discoveries []cloudflareCertificateDisc
 			if discovery.resources != nil && resourceCount <= len(*discovery.resources) {
 				*discovery.resources = (*discovery.resources)[:resourceCount]
 			}
-			if cloudflareCertificateOptionalDiscoveryError(err) {
-				log.Printf("Skipping Cloudflare certificate %s discovery for %s: %v", discovery.name, discovery.scope, err)
+			if cloudflareFeatureUnavailable(err) {
+				logCloudflareFeatureUnavailable("certificate "+discovery.name, discovery.scope)
 				continue
 			}
 			return fmt.Errorf("discover Cloudflare certificate %s for %s: %w", discovery.name, discovery.scope, err)

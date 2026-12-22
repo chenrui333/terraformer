@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"sort"
 	"strconv"
@@ -52,55 +51,6 @@ func cloudflareMediaPlatformString(resource cloudflareMediaPlatformRawResource, 
 	return ""
 }
 
-func cloudflareMediaPlatformOptionalDiscoveryError(err error) bool {
-	var notFoundErr *cf.NotFoundError
-	if errors.As(err, &notFoundErr) {
-		return cloudflareMediaPlatformOptionalErrorMessage(notFoundErr.Error(), notFoundErr.ErrorMessages())
-	}
-
-	var requestErr *cf.RequestError
-	if errors.As(err, &requestErr) {
-		return cloudflareMediaPlatformOptionalErrorMessage(requestErr.Error(), requestErr.ErrorMessages())
-	}
-
-	var authenticationErr *cf.AuthenticationError
-	if errors.As(err, &authenticationErr) {
-		return cloudflareMediaPlatformOptionalErrorMessage(authenticationErr.Error(), authenticationErr.ErrorMessages())
-	}
-
-	var authorizationErr *cf.AuthorizationError
-	if errors.As(err, &authorizationErr) {
-		return cloudflareMediaPlatformOptionalErrorMessage(authorizationErr.Error(), authorizationErr.ErrorMessages())
-	}
-
-	return false
-}
-
-func cloudflareMediaPlatformOptionalErrorMessage(message string, errorMessages []string) bool {
-	messages := append([]string{message}, errorMessages...)
-	for _, msg := range messages {
-		normalized := strings.ToLower(msg)
-		for _, marker := range []string{
-			"access denied",
-			"feature is not available",
-			"missing permission",
-			"not authorized",
-			"not configured",
-			"not enabled",
-			"not entitled",
-			"permission denied",
-			"requires a paid plan",
-			"unauthorized",
-			"upgrade your plan",
-		} {
-			if strings.Contains(normalized, marker) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func runCloudflareMediaPlatformDiscoveries(discoveries []cloudflareMediaPlatformDiscovery) error {
 	for _, discovery := range discoveries {
 		if discovery.discover == nil {
@@ -114,8 +64,8 @@ func runCloudflareMediaPlatformDiscoveries(discoveries []cloudflareMediaPlatform
 			if discovery.resources != nil && resourceCount <= len(*discovery.resources) {
 				*discovery.resources = (*discovery.resources)[:resourceCount]
 			}
-			if cloudflareMediaPlatformOptionalDiscoveryError(err) {
-				log.Printf("Skipping Cloudflare media platform %s discovery for %s: %v", discovery.name, discovery.scope, err)
+			if cloudflareFeatureUnavailable(err) {
+				logCloudflareFeatureUnavailable("media platform "+discovery.name, discovery.scope)
 				continue
 			}
 			return fmt.Errorf("discover Cloudflare media platform %s for %s: %w", discovery.name, discovery.scope, err)

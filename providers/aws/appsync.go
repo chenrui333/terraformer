@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -87,9 +86,11 @@ func (g *AppSyncGenerator) InitResources() error {
 				return err
 			}
 		} else {
-			g.loadOptionalResources([]appSyncOptionalResourceLoader{
+			if err := g.loadOptionalResources([]appSyncOptionalResourceLoader{
 				{name: "domain names", load: func() error { return g.loadDomainNames(svc) }},
-			})
+			}); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -115,7 +116,9 @@ func (g *AppSyncGenerator) loadGraphQLAPIs(svc *appsyncSDKReader) error {
 			if !g.shouldLoadGraphQLAPIChildren(apiResource) {
 				continue
 			}
-			g.loadOptionalResources(g.graphQLAPIChildLoaders(svc, apiID))
+			if err := g.loadOptionalResources(g.graphQLAPIChildLoaders(svc, apiID)); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -156,15 +159,18 @@ func (g *AppSyncGenerator) graphQLAPIChildLoaders(svc *appsyncSDKReader, apiID s
 	return loaders
 }
 
-func (g *AppSyncGenerator) loadOptionalResources(loaders []appSyncOptionalResourceLoader) {
+func (g *AppSyncGenerator) loadOptionalResources(loaders []appSyncOptionalResourceLoader) error {
 	for _, loader := range loaders {
 		if err := loader.load(); err != nil {
 			if appSyncResourceMissing(err) {
 				continue
 			}
-			log.Printf("Skipping AppSync %s: %v", loader.name, err)
+			if err := awsSkipOptional("AppSync "+loader.name, err); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 func (g *AppSyncGenerator) addAPICache(svc *appsyncSDKReader, apiID string) error {
@@ -362,7 +368,9 @@ func (g *AppSyncGenerator) loadDomainNames(svc *appsyncSDKReader) error {
 				if appSyncResourceMissing(err) {
 					continue
 				}
-				log.Printf("Skipping AppSync domain name API association for %s: %v", domainName, err)
+				if err := awsSkipOptional(fmt.Sprintf("AppSync domain name API association for %q", domainName), err); err != nil {
+					return err
+				}
 			}
 		}
 	}

@@ -5,7 +5,6 @@ package aws
 import (
 	"context"
 	"errors"
-	"log"
 	"strconv"
 	"strings"
 
@@ -51,23 +50,24 @@ func (g *GlobalAcceleratorGenerator) InitResources() error {
 		return err
 	}
 
-	g.loadOptionalResources([]globalAcceleratorOptionalResourceLoader{
+	return g.loadOptionalResources([]globalAcceleratorOptionalResourceLoader{
 		{name: "custom routing accelerators", load: func() error { return g.loadCustomRoutingAccelerators(svc) }},
 		{name: "cross-account attachments", load: func() error { return g.loadCrossAccountAttachments(svc) }},
 	})
-
-	return nil
 }
 
-func (g *GlobalAcceleratorGenerator) loadOptionalResources(loaders []globalAcceleratorOptionalResourceLoader) {
+func (g *GlobalAcceleratorGenerator) loadOptionalResources(loaders []globalAcceleratorOptionalResourceLoader) error {
 	for _, loader := range loaders {
 		if err := loader.load(); err != nil {
 			if globalAcceleratorResourceNotFound(err) {
 				continue
 			}
-			log.Printf("Skipping Global Accelerator %s: %v", loader.name, err)
+			if err := awsSkipOptional("Global Accelerator "+loader.name, err); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 func globalAcceleratorClientConfig(config aws.Config) aws.Config {

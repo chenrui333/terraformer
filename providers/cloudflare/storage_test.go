@@ -11,98 +11,43 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
-func TestRunCloudflareStorageChildDiscoveriesContinuesAfterError(t *testing.T) {
-	calls := []string{}
-	runCloudflareStorageChildDiscoveries([]cloudflareStorageChildDiscovery{
-		{
-			name:   "fails",
-			parent: "parent",
-			discover: func() error {
-				calls = append(calls, "fails")
-				return errors.New("permission denied")
-			},
-		},
-		{
-			name:   "succeeds",
-			parent: "parent",
-			discover: func() error {
-				calls = append(calls, "succeeds")
-				return nil
-			},
-		},
-		{name: "nil discoverer", parent: "parent"},
-	})
-
-	if len(calls) != 2 || calls[0] != "fails" || calls[1] != "succeeds" {
-		t.Fatalf("discoveries called in order = %#v, want [fails succeeds]", calls)
-	}
-}
-
-func TestRunCloudflareStorageFamilyDiscoveriesContinuesAfterError(t *testing.T) {
-	calls := []string{}
-	resources := []terraformutils.Resource{}
-	err := runCloudflareStorageFamilyDiscoveries([]cloudflareStorageFamilyDiscovery{
-		{
-			name:      "queues",
-			account:   "account-id",
-			resources: &resources,
-			discover: func() error {
-				calls = append(calls, "queues")
-				resources = append(resources, terraformutils.NewResource("partial-queue", "partial_queue", "cloudflare_queue", "cloudflare", nil, nil, nil))
-				return errors.New("permission denied")
-			},
-		},
-		{
-			name:      "R2 buckets",
-			account:   "account-id",
-			resources: &resources,
-			discover: func() error {
-				calls = append(calls, "r2")
-				resources = append(resources, terraformutils.NewResource("complete-r2", "complete_r2", "cloudflare_r2_bucket", "cloudflare", nil, nil, nil))
-				return nil
-			},
-		},
-		{name: "nil discoverer", account: "account-id"},
-	})
-	if err != nil {
-		t.Fatalf("runCloudflareStorageFamilyDiscoveries() error = %v, want nil", err)
-	}
-	if len(calls) != 2 || calls[0] != "queues" || calls[1] != "r2" {
-		t.Fatalf("discoveries called in order = %#v, want [queues r2]", calls)
-	}
-	if len(resources) != 1 || resources[0].InstanceState.ID != "complete-r2" {
-		t.Fatalf("resources after rollback = %#v, want only complete-r2", resources)
-	}
-}
-
-func TestRunCloudflareStorageFamilyDiscoveriesReturnsErrorWhenAllFail(t *testing.T) {
-	wantErr := errors.New("permission denied")
-	resources := []terraformutils.Resource{}
-	err := runCloudflareStorageFamilyDiscoveries([]cloudflareStorageFamilyDiscovery{
-		{
-			name:      "queues",
-			account:   "account-id",
-			resources: &resources,
-			discover: func() error {
-				resources = append(resources, terraformutils.NewResource("partial-queue", "partial_queue", "cloudflare_queue", "cloudflare", nil, nil, nil))
-				return wantErr
-			},
-		},
-		{
-			name:      "R2 buckets",
-			account:   "account-id",
-			resources: &resources,
-			discover: func() error {
-				resources = append(resources, terraformutils.NewResource("partial-r2", "partial_r2", "cloudflare_r2_bucket", "cloudflare", nil, nil, nil))
-				return errors.New("forbidden")
-			},
-		},
-	})
-	if !errors.Is(err, wantErr) {
-		t.Fatalf("runCloudflareStorageFamilyDiscoveries() error = %v, want %v", err, wantErr)
-	}
-	if len(resources) != 0 {
-		t.Fatalf("resources after all failed discoveries = %#v, want none", resources)
+func TestCloudflareStorageDiscoveries(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		skip bool
+	}{
+		{"R2 not enabled", testCloudflareAuthorizationError("Please enable R2 through the Cloudflare Dashboard."), true},
+		{"plan", testCloudflareAuthorizationError("This feature is only available on the Workers Paid plan"), true},
+		{"denied", testCloudflareAuthorizationError("Authentication error"), false},
+		{"other failure", errors.New("connection reset"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var resources []terraformutils.Resource
+			next := false
+			fail := func() error {
+				resources = append(resources, terraformutils.NewResource("partial", "partial", "cloudflare_queue", "cloudflare", nil, nil, nil))
+				return tc.err
+			}
+			succeed := func() error { next = true; return nil }
+			err := runCloudflareStorageFamilyDiscoveries([]cloudflareStorageFamilyDiscovery{
+				{name: "queues", account: "account", resources: &resources, discover: fail},
+				{name: "nil discoverer"},
+				{name: "buckets", account: "account", resources: &resources, discover: succeed},
+			})
+			if (err == nil) != tc.skip || next != tc.skip || len(resources) != 0 || (err != nil && !errors.Is(err, tc.err)) {
+				t.Errorf("family error = %v, continued = %t, resources = %d", err, next, len(resources))
+			}
+			next = false
+			err = runCloudflareStorageChildDiscoveries([]cloudflareStorageChildDiscovery{
+				{name: "consumers", parent: "queue", discover: fail},
+				{name: "nil discoverer"},
+				{name: "lifecycle", parent: "bucket", discover: succeed},
+			})
+			if (err == nil) != tc.skip || next != tc.skip {
+				t.Errorf("child error = %v, continued = %t", err, next)
+			}
+		})
 	}
 }
 

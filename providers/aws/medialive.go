@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/medialive"
@@ -53,7 +52,9 @@ func (g *MediaLiveGenerator) InitResources() error {
 		if mediaLiveResourceNotFound(err) {
 			return nil
 		}
-		log.Printf("skipping optional MediaLive multiplex discovery: %v", err)
+		if err := awsSkipOptional("MediaLive multiplex", err); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -156,7 +157,9 @@ func (g *MediaLiveGenerator) GetMultiplexPrograms(svc *medialiveSDKReader, multi
 			return nil
 		}
 		if err != nil {
-			log.Printf("skipping optional MediaLive multiplex program discovery for %s: %v", multiplexID, err)
+			if err := awsSkipOptional(fmt.Sprintf("MediaLive multiplex program for %q", multiplexID), err); err != nil {
+				return err
+			}
 			return nil
 		}
 		for _, program := range page.MultiplexPrograms {

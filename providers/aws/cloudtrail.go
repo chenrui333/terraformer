@@ -4,7 +4,7 @@ package aws
 
 import (
 	"context"
-	"log"
+	"fmt"
 
 	"github.com/aws/aws-sdk-go-v2/service/cloudtrail"
 	"github.com/aws/aws-sdk-go-v2/service/cloudtrail/types"
@@ -28,7 +28,9 @@ func (g *CloudTrailGenerator) InitResources() error {
 		return err
 	}
 	if err := g.addEventDataStores(svc); err != nil {
-		log.Printf("Skipping CloudTrail event data stores: %v", err)
+		if err := awsSkipOptional("CloudTrail event data stores", err); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -79,7 +81,9 @@ func (g *CloudTrailGenerator) addEventDataStores(svc *cloudtrailSDKReader) error
 				EventDataStore: &edsARN,
 			})
 			if err != nil {
-				log.Printf("Skipping event data store %s: %v", edsARN, err)
+				if err := awsSkipOptional(fmt.Sprintf("event data store %q", edsARN), err); err != nil {
+					return err
+				}
 				continue
 			}
 			if detail.Status == types.EventDataStoreStatusPendingDeletion {

@@ -630,7 +630,7 @@ func TestOpenSearchServerlessOptionalResourceErrorSkippable(t *testing.T) {
 		want bool
 	}{
 		{name: "resource not found", err: &opensearchserverlesstypes.ResourceNotFoundException{}, want: true},
-		{name: "generic access denied", err: &smithy.GenericAPIError{Code: "AccessDeniedException"}, want: true},
+		{name: "generic access denied", err: &smithy.GenericAPIError{Code: "AccessDeniedException"}, want: false},
 		{name: "unexpected generic error", err: &smithy.GenericAPIError{Code: "ThrottlingException"}, want: false},
 		{name: "plain error", err: errors.New("boom"), want: false},
 	}
@@ -638,27 +638,6 @@ func TestOpenSearchServerlessOptionalResourceErrorSkippable(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := openSearchServerlessOptionalResourceErrorSkippable(tt.err); got != tt.want {
 				t.Fatalf("openSearchServerlessOptionalResourceErrorSkippable() = %t, want %t", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestOpenSearchServerlessEC2ErrorSkippable(t *testing.T) {
-	tests := []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{name: "access denied", err: &smithy.GenericAPIError{Code: "AccessDeniedException"}, want: true},
-		{name: "unauthorized operation", err: &smithy.GenericAPIError{Code: "UnauthorizedOperation"}, want: true},
-		{name: "not found", err: &smithy.GenericAPIError{Code: "InvalidVpcEndpointId.NotFound"}, want: false},
-		{name: "throttling", err: &smithy.GenericAPIError{Code: "ThrottlingException"}, want: false},
-		{name: "plain error", err: errors.New("boom"), want: false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := openSearchServerlessEC2ErrorSkippable(tt.err); got != tt.want {
-				t.Fatalf("openSearchServerlessEC2ErrorSkippable() = %v, want %v", got, tt.want)
 			}
 		})
 	}

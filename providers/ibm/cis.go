@@ -4,7 +4,10 @@ package ibm
 
 import (
 	"fmt"
+	"log"
+	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -13,6 +16,7 @@ import (
 	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev2/controllerv2"
 	"github.com/IBM-Cloud/bluemix-go/session"
 	"github.com/IBM/go-sdk-core/v3/core"
+	corev5 "github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/networking-go-sdk/custompagesv1"
 	"github.com/IBM/networking-go-sdk/dnsrecordsv1"
 	"github.com/IBM/networking-go-sdk/edgefunctionsapiv1"
@@ -156,6 +160,21 @@ func (g CISGenerator) loadGlobalBalancerMonitor(crn, gblmID, port string, depend
 			"depends_on": dependsOn,
 		})
 	return resource
+}
+
+// skipUnavailable tolerates features that need a higher CIS plan. CIS answers
+// those with 403, exactly like a missing permission, so a type that was
+// selected explicitly must stop the import.
+func (g CISGenerator) skipUnavailable(resourceType string, response *corev5.DetailedResponse, err error) error {
+	if err == nil {
+		return nil
+	}
+	if response == nil || response.StatusCode != http.StatusForbidden && response.StatusCode != http.StatusNotFound ||
+		slices.ContainsFunc(g.Filter, func(f terraformutils.ResourceFilter) bool { return f.ServiceName == resourceType }) {
+		return fmt.Errorf("list ibm_%s: %w", resourceType, err)
+	}
+	log.Printf("Skipping ibm_%s: not included in the CIS plan, or the API key lacks permission to read it", resourceType)
+	return nil
 }
 
 func (g CISGenerator) loadRateLimit(crn, dID, rID string, dependsOn []string) terraformutils.Resource {
@@ -577,9 +596,9 @@ func (g *CISGenerator) InitResources() error {
 			if err != nil {
 				return err
 			}
-			rateLimitList, _, err := rateLimitService.ListAllZoneRateLimits(&zoneratelimitsv1.ListAllZoneRateLimitsOptions{})
-			if err != nil {
-				fmt.Printf("Error in getting rate limit.")
+			rateLimitList, response, err := rateLimitService.ListAllZoneRateLimits(&zoneratelimitsv1.ListAllZoneRateLimitsOptions{})
+			if err := g.skipUnavailable("cis_rate_limit", response, err); err != nil {
+				return err
 			}
 
 			if rateLimitList != nil {
@@ -712,9 +731,9 @@ func (g *CISGenerator) InitResources() error {
 			if err != nil {
 				return err
 			}
-			ranegAppList, _, err := rangeAppClient.ListRangeApps(&rangeapplicationsv1.ListRangeAppsOptions{})
-			if err != nil {
-				fmt.Printf("Error in getting range app list.")
+			ranegAppList, response, err := rangeAppClient.ListRangeApps(&rangeapplicationsv1.ListRangeAppsOptions{})
+			if err := g.skipUnavailable("cis_range_app", response, err); err != nil {
+				return err
 			}
 
 			if ranegAppList != nil {
@@ -807,9 +826,9 @@ func (g *CISGenerator) InitResources() error {
 				return err
 			}
 
-			routingList, _, err := routingClient.GetSmartRouting(&routingv1.GetSmartRoutingOptions{})
-			if err != nil {
-				fmt.Printf("Error in getting routing list.")
+			routingList, response, err := routingClient.GetSmartRouting(&routingv1.GetSmartRoutingOptions{})
+			if err := g.skipUnavailable("cis_routing", response, err); err != nil {
+				return err
 			}
 
 			if routingList != nil {

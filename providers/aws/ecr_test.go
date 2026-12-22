@@ -68,23 +68,6 @@ func TestEcrOptionalErrorHelpers(t *testing.T) {
 	}
 }
 
-func TestEcrOptionalRegistryResourcesContinueAfterError(t *testing.T) {
-	g := EcrGenerator{}
-	calledSecondLoader := false
-
-	g.getOptionalRegistryResources(
-		ecrOptionalResourceLoader{name: "denied", load: func() error { return errors.New("access denied") }},
-		ecrOptionalResourceLoader{name: "next", load: func() error {
-			calledSecondLoader = true
-			return nil
-		}},
-	)
-
-	if !calledSecondLoader {
-		t.Fatal("getOptionalRegistryResources() stopped after optional loader error")
-	}
-}
-
 func TestNewEcrAccountSettingResource(t *testing.T) {
 	resource, ok := newEcrAccountSettingResource("BASIC_SCAN_TYPE_VERSION", "AWS_NATIVE")
 	if !ok {

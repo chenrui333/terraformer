@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"errors"
+	"log"
 	"strings"
 
 	awsarn "github.com/aws/aws-sdk-go-v2/aws/arn"
@@ -76,12 +77,25 @@ func (g *SecurityhubGenerator) InitResources() error {
 		(*SecurityhubGenerator).addAutomationRules,
 	} {
 		if err := loader(g, client, accountNumber); err != nil {
-			if securityHubOptionalResourceUnavailable(err) {
-				continue
+			if err := g.skipOrganizationSettings(err); err != nil {
+				return err
 			}
-			return err
 		}
 	}
+	return nil
+}
+
+// Member accounts get the same message as a missing IAM permission, so only a
+// type that was not selected can be omitted.
+func (g *SecurityhubGenerator) skipOrganizationSettings(err error) error {
+	if !securityHubOptionalResourceUnavailable(err) {
+		return err
+	}
+	if awsIAMDenied(err) && (awsHasTypedFilter(g.Filter, securityHubOrganizationAdminAccountResourceType) ||
+		awsHasTypedFilter(g.Filter, securityHubOrganizationConfigurationResourceType)) {
+		return awsDiscoveryError("Security Hub organization settings", err)
+	}
+	log.Print("Skipping Security Hub settings that this account does not administer or has not enabled")
 	return nil
 }
 

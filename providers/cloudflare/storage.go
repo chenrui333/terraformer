@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -90,20 +89,22 @@ type cloudflareStorageFamilyDiscovery struct {
 	discover  func() error
 }
 
-func runCloudflareStorageChildDiscoveries(discoveries []cloudflareStorageChildDiscovery) {
+func runCloudflareStorageChildDiscoveries(discoveries []cloudflareStorageChildDiscovery) error {
 	for _, discovery := range discoveries {
 		if discovery.discover == nil {
 			continue
 		}
 		if err := discovery.discover(); err != nil {
-			log.Printf("Skipping Cloudflare storage %s discovery for %s: %v", discovery.name, discovery.parent, err)
+			if !cloudflareFeatureUnavailable(err) {
+				return fmt.Errorf("discover Cloudflare storage %s for %s: %w", discovery.name, discovery.parent, err)
+			}
+			logCloudflareFeatureUnavailable("storage "+discovery.name, discovery.parent)
 		}
 	}
+	return nil
 }
 
 func runCloudflareStorageFamilyDiscoveries(discoveries []cloudflareStorageFamilyDiscovery) error {
-	successes := 0
-	var firstErr error
 	for _, discovery := range discoveries {
 		if discovery.discover == nil {
 			continue
@@ -116,16 +117,11 @@ func runCloudflareStorageFamilyDiscoveries(discoveries []cloudflareStorageFamily
 			if discovery.resources != nil && resourceCount <= len(*discovery.resources) {
 				*discovery.resources = (*discovery.resources)[:resourceCount]
 			}
-			if firstErr == nil {
-				firstErr = err
+			if !cloudflareFeatureUnavailable(err) {
+				return fmt.Errorf("discover Cloudflare storage %s for %s: %w", discovery.name, discovery.account, err)
 			}
-			log.Printf("Skipping Cloudflare storage %s discovery for %s: %v", discovery.name, discovery.account, err)
-			continue
+			logCloudflareFeatureUnavailable("storage "+discovery.name, discovery.account)
 		}
-		successes++
-	}
-	if successes == 0 && firstErr != nil {
-		return firstErr
 	}
 	return nil
 }
@@ -507,13 +503,15 @@ func (g *StorageGenerator) appendQueueResources(ctx context.Context, api *cf.API
 			)
 			setCloudflareImportID(&resource, accountID+"/"+queue.ID)
 			g.Resources = append(g.Resources, resource)
-			runCloudflareStorageChildDiscoveries([]cloudflareStorageChildDiscovery{{
+			if err := runCloudflareStorageChildDiscoveries([]cloudflareStorageChildDiscovery{{
 				name:   "queue consumers",
 				parent: cloudflareResourceName(accountID, queue.ID),
 				discover: func() error {
 					return g.appendQueueConsumerResources(ctx, api, accountID, queue)
 				},
-			}})
+			}}); err != nil {
+				return err
+			}
 		}
 		if info == nil || !info.HasMorePages() {
 			break
@@ -644,7 +642,7 @@ func (g *StorageGenerator) appendR2BucketChildResources(
 	bucketName string,
 	jurisdiction string,
 	includeDataCatalog bool,
-) {
+) error {
 	parent := cloudflareResourceName(accountID, bucketName, jurisdiction)
 	discoveries := []cloudflareStorageChildDiscovery{
 		{
@@ -692,7 +690,7 @@ func (g *StorageGenerator) appendR2BucketChildResources(
 			},
 		})
 	}
-	runCloudflareStorageChildDiscoveries(discoveries)
+	return runCloudflareStorageChildDiscoveries(discoveries)
 }
 
 func (g *StorageGenerator) appendR2BucketResources(ctx context.Context, api *cf.API, accountID string) error {
@@ -721,7 +719,9 @@ func (g *StorageGenerator) appendR2BucketResources(ctx context.Context, api *cf.
 
 			includeDataCatalog := !seenDataCatalogBuckets[bucket.Name]
 			seenDataCatalogBuckets[bucket.Name] = true
-			g.appendR2BucketChildResources(ctx, api, accountID, bucket.Name, jurisdiction, includeDataCatalog)
+			if err := g.appendR2BucketChildResources(ctx, api, accountID, bucket.Name, jurisdiction, includeDataCatalog); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

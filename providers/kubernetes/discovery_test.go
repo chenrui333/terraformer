@@ -376,6 +376,33 @@ func TestPatchListDeadlineStillStopsSlowPage(t *testing.T) {
 	})
 }
 
+func TestDeniedPatchKind(t *testing.T) {
+	client := dynamic.NewForConfigOrDie(&rest.Config{
+		Host: "https://cluster.invalid",
+		Transport: patchPageTransport(func(*http.Request) (*http.Response, error) {
+			w := httptest.NewRecorder()
+			http.Error(w, "private-canary", http.StatusForbidden)
+			return w.Result(), nil
+		}),
+	})
+	for filter, fails := range map[string]bool{
+		"": false,
+		"labels='apiVersion=v1,kind=Secret,namespace=team,name=one'":    false,
+		"labels='apiVersion=v1,kind=ConfigMap,namespace=team,name=one'": true,
+	} {
+		service := &MetadataPatch{AttributeName: "labels"}
+		if filter != "" {
+			if err := service.ParseFilters([]string{filter}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		err := service.initResourceList(client, schema.GroupVersion{Version: "v1"}, metav1.APIResource{Name: "configmaps", Kind: "ConfigMap", Namespaced: true})
+		if (err != nil) != fails {
+			t.Errorf("filter %q: error = %v, want failure %t", filter, err, fails)
+		}
+	}
+}
+
 func TestPatchServicesRejectIncompleteLists(t *testing.T) {
 	lists := []*metav1.APIResourceList{{
 		GroupVersion: "apps/v1",

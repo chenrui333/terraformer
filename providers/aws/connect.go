@@ -5,7 +5,6 @@ package aws
 import (
 	"context"
 	"errors"
-	"log"
 	"strconv"
 	"strings"
 
@@ -71,7 +70,7 @@ func (g *ConnectGenerator) InitResources() error {
 		return err
 	}
 	for _, instance := range instances {
-		g.getOptionalConnectResources(
+		if err := g.getOptionalConnectResources(
 			connectOptionalResourceLoader{name: "instance storage configs", load: func() error {
 				return g.loadInstanceStorageConfigs(svc, instance.id)
 			}},
@@ -105,7 +104,9 @@ func (g *ConnectGenerator) InitResources() error {
 			connectOptionalResourceLoader{name: "phone numbers", load: func() error {
 				return g.loadPhoneNumbers(svc, instance.id)
 			}},
-		)
+		); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -381,12 +382,15 @@ func (g *ConnectGenerator) loadPhoneNumbersForInput(svc *connectSDKReader, input
 	return nil
 }
 
-func (g *ConnectGenerator) getOptionalConnectResources(loaders ...connectOptionalResourceLoader) {
+func (g *ConnectGenerator) getOptionalConnectResources(loaders ...connectOptionalResourceLoader) error {
 	for _, loader := range loaders {
 		if err := loader.load(); err != nil {
-			log.Printf("skipping Connect %s discovery: %v", loader.name, err)
+			if err := awsSkipOptional("Connect "+loader.name, err); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 func newConnectInstanceResource(instance connecttypes.InstanceSummary) (terraformutils.Resource, bool) {

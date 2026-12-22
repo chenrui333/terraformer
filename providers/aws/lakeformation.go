@@ -5,7 +5,6 @@ package aws
 import (
 	"context"
 	"errors"
-	"log"
 	"strconv"
 	"strings"
 
@@ -52,15 +51,13 @@ func (g *LakeFormationGenerator) InitResources() error {
 	}
 	catalogID := StringValue(account)
 
-	g.loadOptionalResources([]lakeFormationOptionalResourceLoader{
+	return g.loadOptionalResources([]lakeFormationOptionalResourceLoader{
 		{name: "data lake settings", load: func() error { return g.loadDataLakeSettings(svc, catalogID) }},
 		{name: "LF tags", load: func() error { return g.loadLFTags(svc, catalogID) }},
 		{name: "LF tag expressions", load: func() error { return g.loadLFTagExpressions(svc, catalogID) }},
 		{name: "data cells filters", load: func() error { return g.loadDataCellsFilters(svc) }},
 		{name: "Identity Center configuration", load: func() error { return g.loadIdentityCenterConfiguration(svc, catalogID) }},
 	})
-
-	return nil
 }
 
 func (g *LakeFormationGenerator) PostConvertHook() error {
@@ -73,12 +70,15 @@ func (g *LakeFormationGenerator) PostConvertHook() error {
 	return nil
 }
 
-func (g *LakeFormationGenerator) loadOptionalResources(loaders []lakeFormationOptionalResourceLoader) {
+func (g *LakeFormationGenerator) loadOptionalResources(loaders []lakeFormationOptionalResourceLoader) error {
 	for _, loader := range loaders {
 		if err := loader.load(); err != nil {
-			log.Printf("Skipping Lake Formation %s: %v", loader.name, err)
+			if err := awsSkipOptional("Lake Formation "+loader.name, err); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 func (g *LakeFormationGenerator) loadDataLakeSettings(svc *lakeformationSDKReader, catalogID string) error {
