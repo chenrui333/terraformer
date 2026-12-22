@@ -57,6 +57,10 @@ jobs:
         key: lint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', '.golangci.json', '.github/workflows/linter.yml') }}-${{ github.sha }}
         restore-keys: |
           lint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', '.golangci.json', '.github/workflows/linter.yml') }}-
+    # setup-go's matcher would annotate every issue in the log, new line or not.
+    - name: Leave annotations to reviewdog
+      if: github.event_name != 'pull_request' || steps.changes.outputs.lint == 'true'
+      run: echo '::remove-matcher owner=go::'
     # --new-from-rev only filters results after the same full analysis, so
     # leave it out: annotate new lines here, then gate on the whole report.
     - name: golangci-lint
