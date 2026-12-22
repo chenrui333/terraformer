@@ -1,0 +1,22 @@
+docs/azure.md
+  h_9df9c32c3f321d 260
+providers/azure/arm_id.go
+  h_9df9c32c3f321d 135-136
+providers/azure/load_balancer.go
+  h_9df9c32c3f321d 54-57
+providers/azure/ownership_test.go
+  h_9df9c32c3f321d 198,211-213
+providers/azure/secrets.go
+  h_9df9c32c3f321d 8,42-43,46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2bad024841c35bebcd4799b140a0e2f504ad259e",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
