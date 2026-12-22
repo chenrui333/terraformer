@@ -241,7 +241,8 @@ jobs:
         name: provider-binaries-${{ matrix.goos }}-${{ matrix.goarch }}
         path: .goreleaser-extra/provider-binaries/
         if-no-files-found: error
-        retention-days: 1
+        # Leave time to retry a native job when hosted capacity is scarce.
+        retention-days: 3
     - name: Upload all-in-one binary
       if: matrix.goos != 'windows'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -249,7 +250,7 @@ jobs:
         name: all-binaries-${{ matrix.goos }}-${{ matrix.goarch }}
         path: .goreleaser-extra/all-binaries/
         if-no-files-found: error
-        retention-days: 1
+        retention-days: 3
 
   snapshot:
     name: Snapshot Release
