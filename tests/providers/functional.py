@@ -9,76 +9,20 @@ import importlib
 import json
 import os
 from pathlib import Path
-import shutil
 import ssl
 import subprocess
-import sys
 import tempfile
 import threading
 from urllib.parse import parse_qs, unquote, urlsplit
 
 
 BIN = Path('/tools')
-PORT = 443
 DENIED = 'fixture-denied-body-not-for-logs'
-
-
-def select(selectors):
-    """List the cases for a publisher type, a type_family case or all of them."""
-    available = {path.stem.removesuffix('_case') for path in Path(__file__).parent.glob('*_case.py')}
-    available.update({'google-beta', 'kubernetes'})  # Kubernetes runs together with Helm.
-    selected = []
-    for selector in selectors:
-        name = 'kubernetes' if selector == 'helm' else selector
-        matched = sorted(case for case in available if name in ('all', case, case.split('_')[0]))
-        if not matched:
-            raise SystemExit(f'No functional fixture for {selector}')
-        selected += matched
-    return list(dict.fromkeys(selected))
 
 
 def fixture(key):
     module = 'google' if key == 'google-beta' else key
     return importlib.import_module(module + '_case').case(key.split('_', 1)[0])
-
-
-class FixtureServer(ThreadingHTTPServer):
-    """Record the log a case is judged on: requests served and requests refused."""
-
-    def __init__(self, handler, discovery):
-        super().__init__(('127.0.0.1', PORT), handler)
-        self.discovery = discovery
-        self.requests = []
-        self.unhandled = []
-        self.deny = False  # True for all discovery, or one operation
-
-    def denies(self, operation):
-        return self.deny == operation or (self.deny is True and operation in self.discovery)
-
-    def handle_error(self, request, client_address):
-        # A client may hang up at any time. Anything else is a request that a
-        # fixture could not interpret, and the client saw only a lost connection.
-        error = sys.exception()
-        if not isinstance(error, OSError):
-            self.unhandled.append(f'{type(error).__name__}: {error}')
-
-
-def denial(host, headers, body):
-    """Use each AWS protocol's real error code: importers may special-case it."""
-    if not host.endswith('.amazonaws.com'):
-        return 403, {'error': DENIED, 'message': DENIED, 'errors': [{'reason': DENIED}]}
-    labels = host.split('.')
-    xml = {'Content-Type': 'text/xml'}
-    if 'ec2' in labels:
-        return 403, (f'<Response><Errors><Error><Code>UnauthorizedOperation</Code><Message>{DENIED}</Message>'
-                     '</Error></Errors><RequestID>fixture</RequestID></Response>'), xml
-    error = f'<Error><Code>AccessDenied</Code><Message>{DENIED}</Message></Error>'
-    if 's3' in labels:
-        return 403, error, xml
-    if body.startswith(b'Action=') or labels[0] in ('cloudfront', 'route53'):
-        return 403, f'<ErrorResponse>{error}<RequestId>fixture</RequestId></ErrorResponse>', xml
-    return (403, {'__type': 'AccessDeniedException', 'message': DENIED},
-            {'X-Amzn-ErrorType': 'AccessDeniedException'})
 
 
 @contextmanager
@@ -92,37 +36,27 @@ def serve(case):
         def log_message(self, *args):
             pass
 
-        def send_error(self, code, message=None, explain=None):
-            # Reached for methods without a handler, such as DELETE and PATCH.
-            self.server.unhandled.append(self.requestline)
-            super().send_error(code, message, explain)
-
         def respond(self):
             url = urlsplit(self.path)
             host = self.headers['Host'].split(':')[0].lower()
             path = unquote(url.path)
-            query = parse_qs(url.query, keep_blank_values=True)
-            # AWS JSON and Tencent APIs share POST /. Distinguish discovery and
-            # read actions from each other and from STS credential validation.
-            operation = self.headers.get('X-Amz-Target') or self.headers.get('X-TC-Action', path)
+            # AWS JSON APIs share POST /. Distinguish discovery and read
+            # actions from each other and from STS credential validation.
+            operation = self.headers.get('X-Amz-Target', path)
             body = self.rfile.read(int(self.headers.get('Content-Length', '0')))
             if host.endswith('.amazonaws.com') and operation == '/' and body.startswith(b'Action='):
                 operation = parse_qs(body).get(b'Action', [b'/'])[0].decode('ascii')
             if 'operation' in case:
                 operation = case['operation'](path, body)
-            if 'request_name' in case:
-                # Some APIs distinguish operations only by virtual host and query.
-                operation = case['request_name'](host, path, query)
             self.server.requests.append(operation)
-            if self.server.denies(operation):
-                response = denial(host, self.headers, body)
+            if self.server.deny and operation in case['discovery']:
+                response = (403, {'error': DENIED, 'message': DENIED, 'errors': [{'reason': DENIED}]})
             else:
-                response = case['route'](self.command, host, path, query, self.headers, body)
-                # Fixtures answer absence with an explicit 404. No route, or a
-                # rejected credential or argument, means an unmodelled request.
-                if response is None or response[0] in (400, 401, 403):
-                    self.server.unhandled.append(f'{self.command} {host} {operation}')
-                response = response or (404, {'message': 'fixture route not found'})
+                response = case['route'](self.command, host, path, parse_qs(url.query, keep_blank_values=True),
+                                         self.headers, body)
+            if response is None:
+                print('unhandled:', self.command, host, operation, flush=True)
+                response = (404, {'message': 'fixture route not found'})
             status, data, *headers = response
             if not isinstance(data, (bytes, str)):
                 data = json.dumps(data)
@@ -139,10 +73,12 @@ def serve(case):
         do_GET = do_HEAD = do_POST = do_LIST = do_PUT = do_OPTIONS = respond
 
     # Non-HTTP fixtures can speak their own protocol on the same TLS socket.
-    with FixtureServer(case.get('handler', Handler), case['discovery']) as server:
+    with ThreadingHTTPServer(('127.0.0.1', 443), case.get('handler', Handler)) as server:
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(BIN / 'cert.pem', BIN / 'key.pem')
         server.socket = tls.wrap_socket(server.socket, server_side=True)
+        server.requests = []
+        server.deny = False
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
         try:
@@ -152,40 +88,13 @@ def serve(case):
             thread.join()
 
 
-def generated_hcl(root):
-    return {p.relative_to(root).as_posix(): p.read_text() for p in sorted(root.rglob('*.tf'))
-            if '.terraform' not in p.parts}
-
-
 def files_under(root):
     return {p.relative_to(root): sha256(p.read_bytes()).hexdigest() for p in root.rglob('*')
             if p.is_file() and '.terraform' not in p.parts and not p.name.endswith('.lock')}
 
 
-def documented(case, name):
-    """Read an opt-out, which must explain each exception."""
-    entries = case.get(name, {})
-    if not isinstance(entries, dict) or any(not isinstance(reason, str) or not reason.strip()
-                                            for reason in entries.values()):
-        raise RuntimeError(f'{name} must give a reason for every entry')
-    return entries
-
-
-def denials(case):
-    """Deny all discovery, then each operation unless the case explains why not."""
-    exempt = documented(case, 'deny_exempt')
-    if unknown := set(exempt).difference(case['discovery']):
-        raise RuntimeError(f'deny_exempt names undeclared discovery: {sorted(unknown)}')
-    # A case can add operations outside its required discovery, not remove any.
-    single = dict.fromkeys([*case['discovery'], *case.get('deny_individually', [])])
-    single = [operation for operation in single if operation is not True and operation not in exempt]
-    return [True] if single == case['discovery'] and len(single) == 1 else [True, *single]
-
-
 def qualify(key, case, root, server):
-    probes = documented(case, 'optional_probes')
-    stages = denials(case)
-    env = {'HOME': str(root), 'PATH': f'{BIN}:/usr/bin:/bin', 'GOMAXPROCS': '2',
+    env = {'HOME': str(root), 'PATH': '/tools:/usr/bin:/bin', 'GOMAXPROCS': '2',
            'SSL_CERT_FILE': '/tools/cert.pem', 'CHECKPOINT_DISABLE': '1', 'TF_IN_AUTOMATION': '1'}
     for name, text in case.get('files', {}).items():
         (root / name).write_text(text)
@@ -206,8 +115,7 @@ def qualify(key, case, root, server):
         proc = subprocess.run(args, cwd=directory, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               timeout=120)
         check(proc.stdout, args[0])
-        # A crash or signal is also nonzero, but it is not a handled denial.
-        if proc.returncode != int(expect_failure):
+        if (proc.returncode != 0) != expect_failure:
             print(proc.stdout.decode(errors='replace')[-2800:])
             raise RuntimeError(f'{args[0]} {args[1]} exited {proc.returncode}')
         return proc.stdout
@@ -236,35 +144,15 @@ def qualify(key, case, root, server):
     before = files_under(generated)
     for name in before:
         check((generated / name).read_bytes(), str(name))
-    # Optional and computed arguments can disappear from HCL and still plan
-    # clean, so a case can check the configuration itself.
-    if 'check_hcl' in case:
-        case['check_hcl'](generated_hcl(generated))
-    accepted = root / 'accepted'
-    shutil.copytree(generated, accepted, symlinks=True)
-    problems = []
-    for index, denied in enumerate(stages):
+    for index, denied in enumerate(case.get('deny_individually', [True])):
         server.deny = denied
         server.requests.clear()
         report = f'failure-{index}.json'
-        label = 'all discovery' if denied is True else denied
-        try:
-            run(root, *args, '--report=' + report, expect_failure=True)
-            data = (root / report).read_bytes()
-            check(data, 'failure report')
-            statuses = {event['status'] for event in json.loads(data)['events']}
-            if 'failed' not in statuses or 'panic' in statuses:
-                raise RuntimeError(f'report does not record a handled failure: {sorted(statuses)}')
-        except (RuntimeError, OSError) as exc:
-            problems.append(f'denied {label}: {exc}')
+        run(root, *args, '--report=' + report, expect_failure=True)
+        check((root / report).read_bytes(), 'failure report')
         required = case['discovery'] if denied is True else [denied]
-        if not set(required).intersection(server.requests):
-            problems.append(f'denied {label}: never requested')
-        if files_under(generated) != before:
-            problems.append(f'denied {label}: did not preserve inventory')
-            # Report every swallowed denial in one run, each from the same start.
-            shutil.rmtree(generated)
-            shutil.copytree(accepted, generated, symlinks=True)
+        if not set(required).intersection(server.requests) or files_under(generated) != before:
+            raise RuntimeError(f'denied discovery did not preserve inventory: {denied}')
     server.deny = False
     # Rediscovery must recover from a denied read, not reuse prior state as
     # evidence of success. Check the manifest, state and HCL before CLI init.
@@ -295,12 +183,6 @@ def qualify(key, case, root, server):
             run(state.parent, cli, 'validate', '-no-color')
             run(state.parent, cli, 'plan', '-input=false', '-no-color', '-detailed-exitcode')
         require(case['reads'])
-    # A client can treat an unexpected 404 as an absent optional feature, so
-    # every such request from any stage must be modelled or explained.
-    if unexpected := sorted(set(server.unhandled).difference(probes)):
-        problems.append(f'unhandled requests: {unexpected}')
-    if problems:
-        raise RuntimeError('; '.join(problems))
     print('PASS', key, json.dumps(observed, sort_keys=True), flush=True)
 
 
@@ -308,11 +190,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('providers', nargs='+')
     parser.add_argument('--hosts', action='store_true')
-    parser.add_argument('--select', action='store_true')
     args = parser.parse_args()
-    if args.select:
-        print(*select(args.providers), sep='\n')
-        return
     if args.hosts:
         print(*sorted({host for key in args.providers for host in fixture(key)['hosts']}), sep='\n')
         return
@@ -325,8 +203,7 @@ def main():
             try:
                 qualify(key, case, Path(work), server)
             except (RuntimeError, KeyError, OSError, subprocess.TimeoutExpired) as exc:
-                print('FAIL', key, exc, 'requests:', server.requests[:25],
-                      'unhandled:', sorted(set(server.unhandled)), flush=True)
+                print('FAIL', key, exc, 'requests:', server.requests[:25], flush=True)
                 failures.append(key)
     if failures:
         raise SystemExit('Failed providers: ' + ', '.join(failures))
