@@ -1,0 +1,18 @@
+providers/azure/managed_group.go
+  h_9df9c32c3f321d 70-74,92-93,97-100
+providers/azure/managed_group_test.go
+  h_9df9c32c3f321d 185-199
+tests/providers/azurerm_sql_case.py
+  h_9df9c32c3f321d 3,38,43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "09547dc6939a03ec1fa00ce02eb2d80554e05881",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
