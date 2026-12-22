@@ -6,11 +6,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"slices"
 	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/service/applicationautoscaling"
+	scalingtypes "github.com/aws/aws-sdk-go-v2/service/applicationautoscaling/types"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	dynamodbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -18,25 +21,15 @@ var dynamodbAllowEmptyValues = []string{"tags."}
 
 type DynamoDbGenerator struct {
 	AWSService
-}
-
-type dynamodbOptionalResourceLoader struct {
-	name string
-	load func() error
+	// Capacity fields that Application Auto Scaling changes, by table name.
+	autoscaled map[string][]string
 }
 
 type dynamodbTableReference struct {
-	name      string
-	tableARN  string
-	streamARN string
-}
-
-func (g *DynamoDbGenerator) loadOptionalResources(loaders []dynamodbOptionalResourceLoader) {
-	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			log.Printf("Skipping DynamoDB %s: %v", loader.name, err)
-		}
-	}
+	name        string
+	tableARN    string
+	streamARN   string
+	provisioned bool
 }
 
 func (g *DynamoDbGenerator) InitResources() error {
@@ -50,61 +43,171 @@ func (g *DynamoDbGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-
-	loaders := []dynamodbOptionalResourceLoader{
-		{name: "global tables", load: func() error { return g.loadGlobalTables(svc) }},
-		{name: "Kinesis streaming destinations", load: func() error { return g.loadKinesisStreamingDestinations(svc, tables) }},
-		{name: "resource policies", load: func() error { return g.loadResourcePolicies(svc, tables) }},
-		{name: "table exports", load: func() error { return g.loadTableExports(svc) }},
+	if g.wants("dynamodb_table") {
+		if err := g.loadAutoscaledCapacity((*applicationautoscalingSDKReader)(applicationautoscaling.NewFromConfig(config)), tables); err != nil {
+			return fmt.Errorf("reading scalable targets of DynamoDB tables: %w", err)
+		}
 	}
-	if account, err := g.getAccountNumber(config); err != nil {
-		log.Printf("Skipping DynamoDB contributor insights: unable to get account ID: %v", err)
-	} else if accountID := StringValue(account); accountID != "" {
-		loaders = append(loaders, dynamodbOptionalResourceLoader{
-			name: "contributor insights",
-			load: func() error { return g.loadContributorInsights(svc, accountID) },
-		})
+	for _, loader := range []struct {
+		kind string
+		load func() error
+	}{
+		{"dynamodb_global_table", func() error { return g.loadGlobalTables(svc) }},
+		{"dynamodb_kinesis_streaming_destination", func() error { return g.loadKinesisStreamingDestinations(svc, tables) }},
+		{"dynamodb_resource_policy", func() error { return g.loadResourcePolicies(svc, tables) }},
+		{"dynamodb_table_export", func() error { return g.loadTableExports(svc) }},
+		{"dynamodb_contributor_insights", func() error {
+			account, err := g.getAccountNumber(config)
+			if err != nil {
+				return err
+			}
+			return g.loadContributorInsights(svc, StringValue(account))
+		}},
+	} {
+		if !g.wants(loader.kind) {
+			continue
+		}
+		// Some partitions and regions do not offer every DynamoDB feature.
+		if err := loader.load(); err != nil && !dynamodbOperationUnknown(err) {
+			return fmt.Errorf("discovering %s: %w", loader.kind, err)
+		}
 	}
-	g.loadOptionalResources(loaders)
-
 	return nil
 }
 
+func (g *DynamoDbGenerator) wants(types ...string) bool {
+	return awsWantsTypes(g.Filter, "dynamodb_", types...)
+}
+
 func (g *DynamoDbGenerator) loadTables(svc *dynamodbSDKReader) ([]dynamodbTableReference, error) {
+	emit := g.wants("dynamodb_table")
+	policies := g.wants("dynamodb_resource_policy")
+	if !emit && !policies && !g.wants("dynamodb_kinesis_streaming_destination") {
+		return nil, nil
+	}
+	ids := awsTypedIDFilterValues(g.Filter, "dynamodb_table")
 	var tables []dynamodbTableReference
+	seen := awsPageTokens{}
 	p := dynamodb.NewListTablesPaginator(svc, &dynamodb.ListTablesInput{})
 	for p.HasMorePages() {
-		page, e := p.NextPage(context.TODO())
-		if e != nil {
-			return tables, e
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			return nil, err
+		}
+		if err := seen.check("ListTables", page.LastEvaluatedTableName, false); err != nil {
+			return nil, err
 		}
 		for _, tableName := range page.TableNames {
 			if tableName == "" {
 				continue
 			}
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				tableName,
-				tableName,
-				"aws_dynamodb_table",
-				"aws",
-				dynamodbAllowEmptyValues,
-			))
-			tables = append(tables, g.tableReference(svc, tableName))
+			selected := emit && awsIDFilterAllows(ids, tableName)
+			table := dynamodbTableReference{name: tableName}
+			if selected || (policies && g.selectsPolicyTable(tableName)) {
+				described, exists, err := describeDynamoDBTable(svc, tableName)
+				if err != nil {
+					return nil, err
+				}
+				if !exists {
+					continue
+				}
+				table = described
+			}
+			table.provisioned = table.provisioned && selected
+			tables = append(tables, table)
+			if selected {
+				g.Resources = append(g.Resources, awsImportFirst(terraformutils.NewSimpleResource(
+					tableName,
+					tableName,
+					"aws_dynamodb_table",
+					"aws",
+					dynamodbAllowEmptyValues,
+				), tableName))
+			}
 		}
 	}
 	return tables, nil
 }
 
+// Policy ARNs name their table: arn:...:table/name[/stream/label].
+func (g *DynamoDbGenerator) selectsPolicyTable(name string) bool {
+	for _, field := range []string{"id", "resource_arn"} {
+		arns := awsTypedFilterValues(g.Filter, "dynamodb_resource_policy", field)
+		selected := len(arns) == 0
+		for arn := range arns {
+			_, table, _ := strings.Cut(arn, ":table/")
+			table, _, _ = strings.Cut(table, "/")
+			selected = selected || table == name
+		}
+		if !selected {
+			return false
+		}
+	}
+	return true
+}
+
+// A table can be deleted between listing and describing it.
+func describeDynamoDBTable(svc *dynamodbSDKReader, name string) (dynamodbTableReference, bool, error) {
+	table := dynamodbTableReference{name: name}
+	output, err := svc.DescribeTable(context.TODO(), &dynamodb.DescribeTableInput{TableName: &name})
+	if err != nil {
+		var missing *dynamodbtypes.ResourceNotFoundException
+		if errors.As(err, &missing) {
+			return table, false, nil
+		}
+		return table, false, err
+	}
+	if output == nil || output.Table == nil {
+		return table, false, fmt.Errorf("DescribeTable returned no description of %s", name)
+	}
+	if output.Table.TableStatus == dynamodbtypes.TableStatusDeleting {
+		return table, false, nil
+	}
+	table.tableARN = StringValue(output.Table.TableArn)
+	table.streamARN = StringValue(output.Table.LatestStreamArn)
+	billing := output.Table.BillingModeSummary
+	table.provisioned = billing == nil || billing.BillingMode != dynamodbtypes.BillingModePayPerRequest
+	return table, true, nil
+}
+
+func (g *DynamoDbGenerator) loadAutoscaledCapacity(svc applicationautoscaling.DescribeScalableTargetsAPIClient, tables []dynamodbTableReference) error {
+	g.autoscaled = map[string][]string{}
+	if !slices.ContainsFunc(tables, func(t dynamodbTableReference) bool { return t.provisioned }) {
+		return nil
+	}
+	fields := map[scalingtypes.ScalableDimension]string{
+		scalingtypes.ScalableDimensionDynamoDBTableReadCapacityUnits:  "read_capacity",
+		scalingtypes.ScalableDimensionDynamoDBTableWriteCapacityUnits: "write_capacity",
+	}
+	return eachScalableTarget(svc, scalingtypes.ServiceNamespaceDynamodb, func(target scalingtypes.ScalableTarget) {
+		name, ok := strings.CutPrefix(StringValue(target.ResourceId), "table/")
+		if field := fields[target.ScalableDimension]; ok && field != "" {
+			g.autoscaled[name] = append(g.autoscaled[name], field)
+		}
+	})
+}
+
 func (g *DynamoDbGenerator) loadGlobalTables(svc *dynamodbSDKReader) error {
 	input := &dynamodb.ListGlobalTablesInput{}
+	seen := awsPageTokens{}
 	for {
 		output, err := svc.ListGlobalTables(context.TODO(), input)
 		if err != nil {
 			return err
 		}
+		if err := seen.check("ListGlobalTables", output.LastEvaluatedGlobalTableName, false); err != nil {
+			return err
+		}
 		for _, table := range output.GlobalTables {
 			tableName := StringValue(table.GlobalTableName)
-			if tableName == "" || !g.dynamodbGlobalTableImportable(svc, tableName) {
+			if tableName == "" {
+				continue
+			}
+			importable, err := dynamodbGlobalTableImportable(svc, tableName)
+			if err != nil {
+				return err
+			}
+			if !importable {
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
@@ -123,38 +226,30 @@ func (g *DynamoDbGenerator) loadGlobalTables(svc *dynamodbSDKReader) error {
 	return nil
 }
 
-func (g *DynamoDbGenerator) dynamodbGlobalTableImportable(svc *dynamodbSDKReader, tableName string) bool {
+func dynamodbGlobalTableImportable(svc *dynamodbSDKReader, tableName string) (bool, error) {
 	output, err := svc.DescribeGlobalTable(context.TODO(), &dynamodb.DescribeGlobalTableInput{GlobalTableName: &tableName})
 	if err != nil {
-		log.Printf("Skipping DynamoDB global table %s: %v", tableName, err)
-		return false
+		var missing *dynamodbtypes.GlobalTableNotFoundException
+		if errors.As(err, &missing) {
+			return false, nil
+		}
+		return false, err
 	}
 	if output == nil || output.GlobalTableDescription == nil {
-		return false
+		return false, fmt.Errorf("DescribeGlobalTable returned no description of %s", tableName)
 	}
-	return dynamodbGlobalTableStatusImportable(output.GlobalTableDescription.GlobalTableStatus)
-}
-
-func (g *DynamoDbGenerator) tableReference(svc *dynamodbSDKReader, tableName string) dynamodbTableReference {
-	table := dynamodbTableReference{name: tableName}
-	output, err := svc.DescribeTable(context.TODO(), &dynamodb.DescribeTableInput{TableName: &tableName})
-	if err != nil {
-		log.Printf("Skipping DynamoDB table metadata for %s: %v", tableName, err)
-		return table
-	}
-	if output == nil || output.Table == nil {
-		return table
-	}
-	table.tableARN = StringValue(output.Table.TableArn)
-	table.streamARN = StringValue(output.Table.LatestStreamArn)
-	return table
+	return dynamodbGlobalTableStatusImportable(output.GlobalTableDescription.GlobalTableStatus), nil
 }
 
 func (g *DynamoDbGenerator) loadContributorInsights(svc *dynamodbSDKReader, accountID string) error {
 	p := dynamodb.NewListContributorInsightsPaginator(svc, &dynamodb.ListContributorInsightsInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("ListContributorInsights", page.NextToken, false); err != nil {
 			return err
 		}
 		for _, summary := range page.ContributorInsightsSummaries {
@@ -181,14 +276,33 @@ func (g *DynamoDbGenerator) loadContributorInsights(svc *dynamodbSDKReader, acco
 	return nil
 }
 
+func (g *DynamoDbGenerator) wantsTableChild(kind, table string) bool {
+	if !awsIDFilterAllows(awsTypedFilterValues(g.Filter, kind, "table_name"), table) {
+		return false
+	}
+	ids := awsTypedIDFilterValues(g.Filter, kind)
+	for id := range ids {
+		if name, _, _ := strings.Cut(id, ","); name == table {
+			return true
+		}
+	}
+	return len(ids) == 0
+}
+
 func (g *DynamoDbGenerator) loadKinesisStreamingDestinations(svc *dynamodbSDKReader, tables []dynamodbTableReference) error {
 	for _, table := range tables {
+		if !g.wantsTableChild("dynamodb_kinesis_streaming_destination", table.name) {
+			continue
+		}
 		output, err := svc.DescribeKinesisStreamingDestination(context.TODO(), &dynamodb.DescribeKinesisStreamingDestinationInput{
 			TableName: &table.name,
 		})
 		if err != nil {
-			log.Printf("Skipping DynamoDB Kinesis streaming destinations for %s: %v", table.name, err)
-			continue
+			var missing *dynamodbtypes.ResourceNotFoundException
+			if errors.As(err, &missing) {
+				continue
+			}
+			return err
 		}
 		if output == nil {
 			continue
@@ -220,15 +334,19 @@ func (g *DynamoDbGenerator) loadKinesisStreamingDestinations(svc *dynamodbSDKRea
 }
 
 func (g *DynamoDbGenerator) loadResourcePolicies(svc *dynamodbSDKReader, tables []dynamodbTableReference) error {
+	ids := awsTypedIDFilterValues(g.Filter, "dynamodb_resource_policy")
+	arns := awsTypedFilterValues(g.Filter, "dynamodb_resource_policy", "resource_arn")
 	for _, table := range tables {
 		for _, resource := range table.resourcePolicyTargets() {
+			if !awsIDFilterAllows(ids, resource.arn) || !awsIDFilterAllows(arns, resource.arn) {
+				continue
+			}
 			output, err := svc.GetResourcePolicy(context.TODO(), &dynamodb.GetResourcePolicyInput{ResourceArn: &resource.arn})
 			if err != nil {
 				if dynamodbResourcePolicyMissing(err) {
 					continue
 				}
-				log.Printf("Skipping DynamoDB resource policy for %s: %v", resource.name, err)
-				continue
+				return err
 			}
 			if output == nil {
 				continue
@@ -245,6 +363,8 @@ func (g *DynamoDbGenerator) loadResourcePolicies(svc *dynamodbSDKReader, tables 
 				map[string]string{
 					"policy":       policy,
 					"resource_arn": resource.arn,
+					// Not readable; seed the provider's default.
+					"confirm_remove_self_resource_access": "false",
 				},
 				dynamodbAllowEmptyValues,
 				map[string]interface{}{},
@@ -272,9 +392,13 @@ func (table dynamodbTableReference) resourcePolicyTargets() []dynamodbResourcePo
 
 func (g *DynamoDbGenerator) loadTableExports(svc *dynamodbSDKReader) error {
 	p := dynamodb.NewListExportsPaginator(svc, &dynamodb.ListExportsInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("ListExports", page.NextToken, false); err != nil {
 			return err
 		}
 		for _, export := range page.ExportSummaries {
@@ -295,22 +419,67 @@ func (g *DynamoDbGenerator) loadTableExports(svc *dynamodbSDKReader) error {
 }
 
 func (g *DynamoDbGenerator) PostConvertHook() error {
-	for _, r := range g.Resources {
-		switch r.InstanceInfo.Type {
-		case "aws_dynamodb_table":
-			if val, ok := r.InstanceState.Attributes["ttl.0.enabled"]; ok && val == "false" {
-				delete(r.Item, "ttl")
-			}
-		case "aws_dynamodb_resource_policy":
-			if val, ok := r.Item["policy"]; ok {
-				policy := g.escapeAwsInterpolation(val.(string))
-				r.Item["policy"] = fmt.Sprintf("<<POLICY\n%s\nPOLICY", policy)
-			}
-		default:
+	// Policy variables such as ${aws:PrincipalTag/team} are not expressions.
+	// Keep the policy a plain string: this provider resource plans an update
+	// for any difference in whitespace, which a heredoc would introduce.
+	terraformutils.EscapeResourceLiterals(g.Resources)
+	removeComputedTags(g.Resources)
+	for i := range g.Resources {
+		r := &g.Resources[i]
+		if r.InstanceInfo.Type != "aws_dynamodb_table" {
 			continue
+		}
+		g.normalizeTable(r)
+		if err := normalizeAWSResourceTimeouts(r); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// Refresh reports values that the provider computes but does not accept as
+// input, or that another owner changes. All of these are optional.
+func (g *DynamoDbGenerator) normalizeTable(r *terraformutils.Resource) {
+	attributes := r.InstanceState.Attributes
+	if attributes["ttl.0.enabled"] == "false" {
+		delete(r.Item, "ttl")
+	}
+	// The recovery period is zero, and invalid, while recovery is disabled.
+	if attributes["point_in_time_recovery.0.enabled"] == "false" {
+		for _, recovery := range dynamodbBlocks(r.Item["point_in_time_recovery"]) {
+			delete(recovery, "recovery_period_in_days")
+		}
+	}
+	// DynamoDB raises warm throughput with traffic and the provider rejects
+	// a configured value below the current one.
+	delete(r.Item, "warm_throughput")
+	for _, index := range dynamodbBlocks(r.Item["global_secondary_index"]) {
+		delete(index, "warm_throughput")
+		if len(dynamodbBlocks(index["key_schema"])) != 0 {
+			// Deprecated equivalents; the provider accepts only one form.
+			delete(index, "hash_key")
+			delete(index, "range_key")
+		}
+	}
+	if attributes["billing_mode"] == string(dynamodbtypes.BillingModePayPerRequest) {
+		// Zero capacity still conflicts with on_demand_throughput.
+		delete(r.Item, "read_capacity")
+		delete(r.Item, "write_capacity")
+	}
+	for _, field := range g.autoscaled[r.InstanceState.ID] {
+		delete(r.Item, field)
+	}
+}
+
+func dynamodbBlocks(value any) []map[string]any {
+	list, _ := value.([]any)
+	blocks := make([]map[string]any, 0, len(list))
+	for _, item := range list {
+		if block, ok := item.(map[string]any); ok {
+			blocks = append(blocks, block)
+		}
+	}
+	return blocks
 }
 
 func dynamodbContributorInsightsImportID(tableName, indexName, accountID string) string {
@@ -354,4 +523,9 @@ func dynamodbResourcePolicyMissing(err error) bool {
 	var policyNotFound *dynamodbtypes.PolicyNotFoundException
 	var resourceNotFound *dynamodbtypes.ResourceNotFoundException
 	return errors.As(err, &policyNotFound) || errors.As(err, &resourceNotFound)
+}
+
+func dynamodbOperationUnknown(err error) bool {
+	var apiErr smithy.APIError
+	return errors.As(err, &apiErr) && apiErr.ErrorCode() == "UnknownOperationException"
 }

@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strconv"
 	"strings"
 
@@ -39,11 +38,15 @@ type Route53Generator struct {
 
 func (g *Route53Generator) createZonesResources(svc *route53SDKReader) ([]terraformutils.Resource, error) {
 	var resources []terraformutils.Resource
+	seen := awsPageTokens{}
 	p := route53.NewListHostedZonesPaginator(svc, &route53.ListHostedZonesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return nil, fmt.Errorf("list Route53 hosted zones: %w", err)
+		}
+		if err := seen.check("ListHostedZones", page.NextMarker, page.IsTruncated); err != nil {
+			return nil, err
 		}
 		for _, zone := range page.HostedZones {
 			zoneID := cleanZoneID(StringValue(zone.Id))
@@ -64,12 +67,15 @@ func (g *Route53Generator) createZonesResources(svc *route53SDKReader) ([]terraf
 				return nil, err
 			}
 			resources = append(resources, records...)
+			// GetDNSSEC rejects private zones, which cannot be signed.
+			if zone.Config != nil && zone.Config.PrivateZone {
+				continue
+			}
 			dnssecResources, err := g.createDNSSECResources(svc, zoneID)
 			if err != nil {
-				log.Printf("skipping Route 53 DNSSEC discovery for hosted zone %s: %v", zoneID, err)
-			} else {
-				resources = append(resources, dnssecResources...)
+				return nil, fmt.Errorf("get Route53 DNSSEC for zone %s: %w", zoneID, err)
 			}
+			resources = append(resources, dnssecResources...)
 		}
 	}
 	return resources, nil
@@ -131,11 +137,15 @@ func (Route53Generator) createRecordsResources(svc *route53SDKReader, zoneID str
 func (Route53Generator) createHealthChecksResources(svc *route53SDKReader) ([]terraformutils.Resource, error) {
 	var resources []terraformutils.Resource
 
+	seen := awsPageTokens{}
 	p := route53.NewListHealthChecksPaginator(svc, &route53.ListHealthChecksInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return nil, fmt.Errorf("list Route53 health checks: %w", err)
+		}
+		if err := seen.check("ListHealthChecks", page.NextMarker, page.IsTruncated); err != nil {
+			return nil, err
 		}
 		for _, healthCheck := range page.HealthChecks {
 			healthCheckStringType := string(healthCheck.HealthCheckConfig.Type)
@@ -154,6 +164,7 @@ func (Route53Generator) createHealthChecksResources(svc *route53SDKReader) ([]te
 
 func (Route53Generator) createQueryLogResources(svc *route53SDKReader) ([]terraformutils.Resource, error) {
 	var resources []terraformutils.Resource
+	seen := awsPageTokens{}
 	p := route53.NewListQueryLoggingConfigsPaginator(svc, &route53.ListQueryLoggingConfigsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -161,6 +172,9 @@ func (Route53Generator) createQueryLogResources(svc *route53SDKReader) ([]terraf
 			return resources, nil
 		}
 		if err != nil {
+			return nil, fmt.Errorf("list Route53 query logging configurations: %w", err)
+		}
+		if err := seen.check("ListQueryLoggingConfigs", page.NextToken, false); err != nil {
 			return nil, err
 		}
 		for _, queryLogConfig := range page.QueryLoggingConfigs {
@@ -174,6 +188,7 @@ func (Route53Generator) createQueryLogResources(svc *route53SDKReader) ([]terraf
 
 func (Route53Generator) createDelegationSetResources(svc *route53SDKReader) ([]terraformutils.Resource, error) {
 	var resources []terraformutils.Resource
+	seen := awsPageTokens{}
 	input := &route53.ListReusableDelegationSetsInput{}
 	for {
 		page, err := svc.ListReusableDelegationSets(context.TODO(), input)
@@ -181,6 +196,9 @@ func (Route53Generator) createDelegationSetResources(svc *route53SDKReader) ([]t
 			return resources, nil
 		}
 		if err != nil {
+			return nil, fmt.Errorf("list Route53 reusable delegation sets: %w", err)
+		}
+		if err := seen.check("ListReusableDelegationSets", page.NextMarker, page.IsTruncated); err != nil {
 			return nil, err
 		}
 		for _, delegationSet := range page.DelegationSets {
@@ -245,16 +263,14 @@ func (g *Route53Generator) InitResources() error {
 	g.Resources = append(g.Resources, healthCheckResources...)
 	queryLogResources, err := g.createQueryLogResources(svc)
 	if err != nil {
-		log.Printf("skipping Route 53 query log discovery: %v", err)
-	} else {
-		g.Resources = append(g.Resources, queryLogResources...)
+		return err
 	}
+	g.Resources = append(g.Resources, queryLogResources...)
 	delegationSetResources, err := g.createDelegationSetResources(svc)
 	if err != nil {
-		log.Printf("skipping Route 53 delegation set discovery: %v", err)
-	} else {
-		g.Resources = append(g.Resources, delegationSetResources...)
+		return err
 	}
+	g.Resources = append(g.Resources, delegationSetResources...)
 
 	return nil
 }

@@ -3,6 +3,7 @@
 package aws
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -58,6 +59,24 @@ func TestVpcEndpointFilterDeletedState(t *testing.T) {
 	}
 	if resources[0].InstanceState.ID != "vpce-alive" {
 		t.Errorf("expected vpce-alive, got %s", resources[0].InstanceState.ID)
+	}
+}
+
+func TestVpcEndpointReportsUnavailableSelection(t *testing.T) {
+	output := captureDiscoveryLog(t)
+	g := VpcEndpointGenerator{}
+	if err := g.ParseFilters([]string{"vpc_endpoint=vpce-pending:vpce-dead"}); err != nil {
+		t.Fatal(err)
+	}
+	resources := g.createResources(&ec2.DescribeVpcEndpointsOutput{VpcEndpoints: []types.VpcEndpoint{
+		{VpcEndpointId: aws.String("vpce-pending"), State: "pendingAcceptance"},
+		{VpcEndpointId: aws.String("vpce-dead"), State: "deleted"},
+		{VpcEndpointId: aws.String("vpce-unselected"), State: "pendingAcceptance"},
+	}})
+	got := output.String()
+	if len(resources) != 0 || !strings.Contains(got, "vpce-pending: its state is pendingAcceptance") ||
+		strings.Contains(got, "vpce-dead") || strings.Contains(got, "vpce-unselected") {
+		t.Fatalf("expected a diagnostic for the live selected endpoint only: %v, %s", resources, got)
 	}
 }
 

@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
-import importlib
 import json
 from pathlib import Path
 import re
 import unittest
 
-from qualify import types_for_version, verify
+import functional
+from qualify import types_for_version, verify, version_for_case
 
 HERE = Path(__file__).parent
 
@@ -50,31 +50,59 @@ class DriftTest(unittest.TestCase):
         self.assertEqual(list(verify(old, ['test_item'], old)), [])
 
 
+def fixture_evidence(pins):
+    """Map each provider version to the types its selected cases plan."""
+    covered = {}
+    for name in functional.select(['all']):
+        if name == 'kubernetes':
+            cluster = (HERE.parent / 'kubernetes' / 'import_test.go').read_text()
+            covered['kubernetes', pins['kubernetes']['version']] = set(
+                re.findall(r'add\("[a-z]+", "(kubernetes_[a-z0-9_]+)"', cluster))
+            covered['helm', pins['helm']['version']] = set(re.findall(r'"(helm_[a-z_]+)"', cluster))
+            continue
+        plugin = name.split('_')[0]
+        covered.setdefault((plugin, version_for_case(pins[plugin], name)), set()).update(functional.fixture(name)['expected'])
+    return covered
+
+
+def unproven(pins, covered):
+    # Shared type names can have different schemas in the opt-in version, so
+    # each claim needs a fixture that ran against that exact version.
+    missing = []
+    for name, pin in pins.items():
+        opt = pin.get('opt_in', {})
+        for claims in (pin, opt):
+            for kind, level in claims.get('families', {}).items():
+                # The primary version has no schema for an exclusive opt-in type.
+                version = opt['version'] if kind in opt.get('types', ()) else claims['version']
+                if level == 'P' and kind not in covered.get((name, version), ()):
+                    missing.append(f'{name} {version}: {kind}')
+    return missing
+
+
 class EvidenceTest(unittest.TestCase):
+    def setUp(self):
+        self.pins = json.loads((HERE / 'pins.json').read_text())
+        self.covered = fixture_evidence(self.pins)
+
     def test_plan_claims_have_fixtures(self):
-        # A P claim must name a family that a checked-in fixture expects, so
-        # every functional run can reproduce it.
-        covered = {}
-        for path in HERE.glob('*_case.py'):
-            plugin = path.stem.removesuffix('_case').split('_')[0]
-            covered.setdefault(plugin, set()).update(importlib.import_module(path.stem).case(plugin)['expected'])
-        covered['google-beta'] = covered.get('google', set())
-        cluster = (HERE.parent / 'kubernetes' / 'import_test.go').read_text()
-        covered['kubernetes'] = set(re.findall(r'add\("[a-z]+", "(kubernetes_[a-z0-9_]+)"', cluster))
-        covered['helm'] = set(re.findall(r'"(helm_[a-z_]+)"', cluster))
-        pins = json.loads((HERE / 'pins.json').read_text())
-        missing = [f'{name}: {kind}' for name, pin in pins.items()
-                   for kind, level in pin.get('families', {}).items()
-                   if level == 'P' and kind not in covered.get(name, ())]
-        # Shared type names can have different schemas on the primary pin.
-        # Only the named opt-in fixture and its <fixture>_* siblings, which
-        # functional.sh runs with that version, prove a plan for it.
-        for name, pin in pins.items():
-            opt = pin.get('opt_in', {})
-            proven = set()
-            for path in HERE.glob(opt['fixture'] + '_*case.py') if opt else ():
-                proven.update(importlib.import_module(path.stem).case(name)['expected'])
-            for kind, level in opt.get('families', {}).items():
-                if level == 'P' and kind not in proven:
-                    missing.append(f"{name} {opt['version']}: {kind}")
-        self.assertEqual(missing, [])
+        self.assertEqual(unproven(self.pins, self.covered), [])
+
+    def test_claims_cannot_borrow_another_plugin_or_version(self):
+        self.pins['google-beta']['families']['google_sql_database_instance'] = 'P'
+        self.pins['panos'].setdefault('families', {})['panos_address_group'] = 'P'
+        self.assertEqual(unproven(self.pins, self.covered), [
+            f"google-beta {self.pins['google-beta']['version']}: google_sql_database_instance",
+            f"panos {self.pins['panos']['version']}: panos_address_group"])
+
+
+class SelectionTest(unittest.TestCase):
+    def test_selectors(self):
+        everything = functional.select(['all'])
+        self.assertLessEqual({'google-beta', 'kubernetes', 'vault', 'vault_auth'}, set(everything))
+        self.assertEqual(functional.select(['vault_auth', 'vault']), ['vault_auth', 'vault', 'vault_mount'])
+        self.assertEqual(functional.select(['google-beta']), ['google-beta'])
+        self.assertEqual(functional.select(['helm', 'kubernetes']), ['kubernetes'])
+        self.assertNotIn('google-beta', functional.select(['google']))
+        with self.assertRaises(SystemExit):
+            functional.select(['unknown'])
