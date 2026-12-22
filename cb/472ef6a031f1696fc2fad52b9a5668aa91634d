@@ -1,0 +1,16 @@
+tools/aws-gap-inventory/classify_test.go
+  h_9df9c32c3f321d 6-8,224-251
+tools/aws-gap-inventory/source.go
+  h_9df9c32c3f321d 486-487,489-494,496-526,530-541
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cb472ef6a031f1696fc2fad52b9a5668aa91634d",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
