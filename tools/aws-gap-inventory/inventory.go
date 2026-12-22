@@ -26,7 +26,7 @@ const awsProviderAddress = "registry.terraform.io/hashicorp/aws"
 var (
 	docsServiceRe            = regexp.MustCompile("^\\*\\s+`([^`]+)`")
 	docsResourceRe           = regexp.MustCompile("^\\s+\\*\\s+`(aws_[^`]+)`")
-	awsResourceRe            = regexp.MustCompile("^aws_[a-z0-9_]+$")
+	awsResourceRe            = regexp.MustCompile("^aws_[a-z0-9_]*[a-z0-9]$")
 	resourceServiceOverrides = map[string]map[string][]string{
 		"wafv2.go": {
 			"aws_wafv2_web_acl_association": {"wafv2_regional"},
