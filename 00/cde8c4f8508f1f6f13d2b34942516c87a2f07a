@@ -1,0 +1,14 @@
+providers/cloudflare/access.go
+  h_9df9c32c3f321d 18,311,319-326
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "00cde8c4f8508f1f6f13d2b34942516c87a2f07a",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
