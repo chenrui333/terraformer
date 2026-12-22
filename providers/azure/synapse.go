@@ -243,10 +243,11 @@ func (az *SynapseGenerator) InitResources() error {
 	}
 
 	hubs, err := az.listPrivateLinkHubs()
-	if err == nil {
-		for _, hub := range hubs {
-			az.appendPrivateLinkHub(hub)
-		}
+	if err != nil {
+		return err
+	}
+	for _, hub := range hubs {
+		az.appendPrivateLinkHub(hub)
 	}
 	return nil
 }

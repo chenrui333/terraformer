@@ -4,6 +4,11 @@ package azure
 
 import (
 	"context"
+	"fmt"
+	"log"
+	"net/url"
+	"slices"
+	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/containerinstance/armcontainerinstance/v3"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/containerregistry/armcontainerregistry/v3"
@@ -137,6 +142,33 @@ func (g *ContainerGenerator) listAndAddForContainerRegistry() ([]terraformutils.
 	}
 
 	return resources, nil
+}
+
+// Webhook headers and callback URLs often carry credentials, and AzureRM does
+// not mark either as sensitive. Only a refresh returns them.
+func (g *ContainerGenerator) PostConvertHook() error {
+	var err error
+	g.Resources = slices.DeleteFunc(g.Resources, func(r terraformutils.Resource) bool {
+		if r.InstanceInfo.Type != "azurerm_container_registry_webhook" || !credentialWebhook(r.InstanceState.Attributes) {
+			return false
+		}
+		log.Printf("Skipping %s: its callback URL or headers may contain credentials", r.InstanceInfo.Id)
+		if g.selectsExactly("container_registry_webhook", r.InstanceState.ID) {
+			err = fmt.Errorf("selected %s cannot be imported without its callback credentials", r.InstanceInfo.Id)
+		}
+		return true
+	})
+	return err
+}
+
+func credentialWebhook(attributes map[string]string) bool {
+	for key := range attributes {
+		if strings.HasPrefix(key, "custom_headers.") && key != "custom_headers.%" {
+			return true
+		}
+	}
+	callback, err := url.Parse(attributes["service_uri"])
+	return err != nil || callback.User != nil || callback.RawQuery != "" || callback.Fragment != ""
 }
 
 func (g *ContainerGenerator) InitResources() error {

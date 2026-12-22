@@ -4,168 +4,109 @@ package azure
 
 import (
 	"context"
-	"strings"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/privatedns/armprivatedns/v2"
-	"github.com/chenrui333/terraformer/terraformutils"
 )
 
 type PrivateDNSGenerator struct {
 	AzureService
 }
 
-func (g *PrivateDNSGenerator) listRecordSets(resourceGroupName string, privateZoneName string) ([]terraformutils.Resource, error) {
-	var resources []terraformutils.Resource
-	ctx := context.Background()
-	subscriptionID := g.Args["config"].(providerConfig).SubscriptionID
-	credential := g.Args["credential"].(azcore.TokenCredential)
-	clientOptions := g.Args["clientOptions"].(*arm.ClientOptions)
+const (
+	privateZoneShape = "Microsoft.Network/privateDnsZones/*"
+	privateZoneLink  = "private_dns_zone_virtual_network_link"
+)
 
-	recordSetsClient, err := armprivatedns.NewRecordSetsClient(subscriptionID, credential, clientOptions)
-	if err != nil {
-		return nil, err
-	}
-
-	pager := recordSetsClient.NewListPager(resourceGroupName, privateZoneName, nil)
-	for pager.More() {
-		page, err := pager.NextPage(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for _, recordSet := range page.Value {
-			// NOTE:
-			// Format example: "Microsoft.Network/privateDnsZones/CNAME"
-			recordTypeSplitted := strings.Split(*recordSet.Type, "/")
-			recordType := recordTypeSplitted[len(recordTypeSplitted)-1]
-			typeResourceNameMap := map[string]string{
-				"A":     "azurerm_private_dns_a_record",
-				"AAAA":  "azurerm_private_dns_aaaa_record",
-				"CNAME": "azurerm_private_dns_cname_record",
-				"MX":    "azurerm_private_dns_mx_record",
-				"PTR":   "azurerm_private_dns_ptr_record",
-				"SRV":   "azurerm_private_dns_srv_record",
-				"TXT":   "azurerm_private_dns_txt_record",
-			}
-			if resName, exist := typeResourceNameMap[recordType]; exist {
-				resources = append(resources, terraformutils.NewSimpleResource(
-					*recordSet.ID,
-					*recordSet.Name,
-					resName,
-					g.ProviderName,
-					[]string{}))
-			}
-		}
-	}
-	return resources, nil
-}
-
-func (g *PrivateDNSGenerator) listVirtualNetworkLinks(resourceGroupName string, privateZoneName string) ([]terraformutils.Resource, error) {
-	var resources []terraformutils.Resource
-	ctx := context.Background()
-	subscriptionID := g.Args["config"].(providerConfig).SubscriptionID
-	credential := g.Args["credential"].(azcore.TokenCredential)
-	clientOptions := g.Args["clientOptions"].(*arm.ClientOptions)
-
-	virtualNetworkLinksClient, err := armprivatedns.NewVirtualNetworkLinksClient(subscriptionID, credential, clientOptions)
-	if err != nil {
-		return nil, err
-	}
-
-	pager := virtualNetworkLinksClient.NewListPager(resourceGroupName, privateZoneName, nil)
-	for pager.More() {
-		page, err := pager.NextPage(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for _, virtualNetworkLink := range page.Value {
-			resources = append(resources, terraformutils.NewSimpleResource(
-				*virtualNetworkLink.ID,
-				*virtualNetworkLink.Name,
-				"azurerm_private_dns_zone_virtual_network_link",
-				g.ProviderName,
-				[]string{}))
-		}
-	}
-
-	return resources, nil
-}
-
-func (g *PrivateDNSGenerator) listAndAddForPrivateDNSZone() ([]terraformutils.Resource, error) {
-	var resources []terraformutils.Resource
-	ctx := context.Background()
-	subscriptionID := g.Args["config"].(providerConfig).SubscriptionID
-	credential := g.Args["credential"].(azcore.TokenCredential)
-	clientOptions := g.Args["clientOptions"].(*arm.ClientOptions)
-
-	privateZonesClient, err := armprivatedns.NewPrivateZonesClient(subscriptionID, credential, clientOptions)
-	if err != nil {
-		return nil, err
-	}
-
-	var zones []*armprivatedns.PrivateZone
-	if rg := g.Args["resource_group"].(string); rg != "" {
-		pager := privateZonesClient.NewListByResourceGroupPager(rg, nil)
-		for pager.More() {
-			page, err := pager.NextPage(ctx)
-			if err != nil {
-				return nil, err
-			}
-			zones = append(zones, page.Value...)
-		}
-	} else {
-		pager := privateZonesClient.NewListPager(nil)
-		for pager.More() {
-			page, err := pager.NextPage(ctx)
-			if err != nil {
-				return nil, err
-			}
-			zones = append(zones, page.Value...)
-		}
-	}
-
-	for _, zone := range zones {
-		resources = append(resources, terraformutils.NewSimpleResource(
-			*zone.ID,
-			*zone.Name,
-			"azurerm_private_dns_zone",
-			g.ProviderName,
-			[]string{}))
-
-		id, err := ParseAzureResourceID(*zone.ID)
-		if err != nil {
-			return nil, err
-		}
-
-		records, err := g.listRecordSets(id.ResourceGroup, *zone.Name)
-		if err != nil {
-			return nil, err
-		}
-		resources = append(resources, records...)
-
-		networkLinks, err := g.listVirtualNetworkLinks(id.ResourceGroup, *zone.Name)
-		if err != nil {
-			return nil, err
-		}
-		resources = append(resources, networkLinks...)
-	}
-
-	return resources, nil
+// The zone owns its SOA record inline.
+var privateRecordKinds = map[string]string{
+	"A": "private_dns_a_record", "AAAA": "private_dns_aaaa_record", "CNAME": "private_dns_cname_record", "MX": "private_dns_mx_record",
+	"PTR": "private_dns_ptr_record", "SRV": "private_dns_srv_record", "TXT": "private_dns_txt_record",
 }
 
 func (g *PrivateDNSGenerator) InitResources() error {
-	functions := []func() ([]terraformutils.Resource, error){
-		g.listAndAddForPrivateDNSZone,
+	ctx := context.Background()
+	subscription, group, credential, options := g.getClientArgs()
+	client, err := armprivatedns.NewPrivateZonesClient(subscription, credential, options)
+	if err != nil {
+		return err
 	}
-
-	for _, f := range functions {
-		resources, err := f()
+	records, err := armprivatedns.NewRecordSetsClient(subscription, credential, options)
+	if err != nil {
+		return err
+	}
+	links, err := armprivatedns.NewVirtualNetworkLinksClient(subscription, credential, options)
+	if err != nil {
+		return err
+	}
+	var zones []*armprivatedns.PrivateZone
+	if group != "" {
+		zones, err = collect(ctx, client.NewListByResourceGroupPager(group, nil), func(r armprivatedns.PrivateZonesClientListByResourceGroupResponse) ([]*armprivatedns.PrivateZone, *string) {
+			return r.Value, r.NextLink
+		})
+	} else {
+		zones, err = collect(ctx, client.NewListPager(nil), func(r armprivatedns.PrivateZonesClientListResponse) ([]*armprivatedns.PrivateZone, *string) {
+			return r.Value, r.NextLink
+		})
+	}
+	if err != nil {
+		return err
+	}
+	// A private AKS cluster keeps its API server zone in the node group.
+	managed, err := g.managedGroups(ctx)
+	if err != nil {
+		return err
+	}
+	kinds := recordKinds(privateRecordKinds)
+	family := append([]string{"private_dns_zone", privateZoneLink}, kinds...)
+	g.shapeFilters(privateZoneShape, "private_dns_zone")
+	g.shapeFilters(privateZoneShape+"/virtualNetworkLinks/*", privateZoneLink)
+	g.shapeFilters(privateZoneShape+"/*/*", kinds...)
+	for _, zone := range zones {
+		id, err := armShape(*zone.ID, privateZoneShape)
 		if err != nil {
 			return err
 		}
-		g.Resources = append(g.Resources, resources...)
+		if managed.owns(id) && !g.selectsExactly("private_dns_zone", id) {
+			logManagedGroup(id)
+			continue
+		}
+		if g.selectedType("private_dns_zone", family...) {
+			g.AppendSimpleResource(id, *zone.Name, "azurerm_private_dns_zone")
+		}
+		scope, err := ParseAzureResourceID(id)
+		if err != nil {
+			return err
+		}
+		if g.wantsChildren(id, family, kinds...) {
+			sets, err := collect(ctx, records.NewListPager(scope.ResourceGroup, *zone.Name, nil), func(r armprivatedns.RecordSetsClientListResponse) ([]*armprivatedns.RecordSet, *string) {
+				return r.Value, r.NextLink
+			})
+			if err != nil {
+				return err
+			}
+			for _, set := range sets {
+				// A network link with registration writes and removes these as
+				// virtual machines come and go. Users cannot edit them.
+				if set.Properties != nil && set.Properties.IsAutoRegistered != nil && *set.Properties.IsAutoRegistered {
+					continue
+				}
+				recordType := lastSegment(*set.Type)
+				if kind := privateRecordKinds[recordType]; kind != "" && g.selectedType(kind, family...) {
+					g.AppendSimpleResource(id+"/"+recordType+"/"+*set.Name, *set.Name, "azurerm_"+kind)
+				}
+			}
+		}
+		if g.wantsChildren(id, family, privateZoneLink) {
+			found, err := collect(ctx, links.NewListPager(scope.ResourceGroup, *zone.Name, nil), func(r armprivatedns.VirtualNetworkLinksClientListResponse) ([]*armprivatedns.VirtualNetworkLink, *string) {
+				return r.Value, r.NextLink
+			})
+			if err != nil {
+				return err
+			}
+			for _, link := range found {
+				g.AppendSimpleResource(id+"/virtualNetworkLinks/"+*link.Name, *link.Name, "azurerm_"+privateZoneLink)
+			}
+		}
 	}
-
 	return nil
 }
