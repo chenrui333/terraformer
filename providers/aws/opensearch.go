@@ -12,7 +12,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/opensearch"
 	opensearchtypes "github.com/aws/aws-sdk-go-v2/service/opensearch/types"
-	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -48,10 +47,9 @@ func (g *OpenSearchGenerator) loadOptionalResources(loaders []openSearchOptional
 	for _, loader := range loaders {
 		if err := loader.load(); err != nil {
 			if openSearchOptionalResourceErrorSkippable(err) {
-				log.Printf("Skipping OpenSearch %s: %v", loader.name, err)
+				log.Printf("Skipping OpenSearch %s: not found", loader.name)
 				continue
 			}
-			log.Printf("Failed OpenSearch %s discovery: %v", loader.name, err)
 			return fmt.Errorf("loading OpenSearch %s: %w", loader.name, err)
 		}
 	}
@@ -60,11 +58,7 @@ func (g *OpenSearchGenerator) loadOptionalResources(loaders []openSearchOptional
 
 func openSearchOptionalResourceErrorSkippable(err error) bool {
 	var notFound *opensearchtypes.ResourceNotFoundException
-	if errors.As(err, &notFound) {
-		return true
-	}
-	var apiErr smithy.APIError
-	return errors.As(err, &apiErr) && strings.Contains(strings.ToLower(apiErr.ErrorCode()), "accessdenied")
+	return errors.As(err, &notFound)
 }
 
 func (g *OpenSearchGenerator) InitResources() error {

@@ -245,7 +245,7 @@ func TestOpenSearchOptionalResourceErrorSkippable(t *testing.T) {
 		want bool
 	}{
 		{name: "resource not found", err: &opensearchtypes.ResourceNotFoundException{}, want: true},
-		{name: "generic access denied", err: &smithy.GenericAPIError{Code: "AccessDeniedException"}, want: true},
+		{name: "generic access denied", err: &smithy.GenericAPIError{Code: "AccessDeniedException"}, want: false},
 		{name: "unexpected generic error", err: &smithy.GenericAPIError{Code: "ThrottlingException"}, want: false},
 		{name: "plain error", err: errors.New("boom"), want: false},
 	}
