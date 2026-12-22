@@ -3,7 +3,6 @@
 package azure
 
 import (
-	"context"
 	"errors"
 	"net/url"
 	"strings"
@@ -24,7 +23,7 @@ func (g *RoleAssignmentGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	managed, err := g.managedGroups(context.Background())
+	managed, err := g.managedGroups()
 	if err != nil {
 		return err
 	}
@@ -57,16 +56,22 @@ func (g *RoleAssignmentGenerator) InitResources() error {
 			if !armSegment(item.Name) || !strings.EqualFold(item.ID, strings.TrimSuffix(scope, "/")+roleAssignmentPath+item.Name) {
 				return errors.New("unexpected role assignment scope")
 			}
+			id := canonicalScope(scope) + roleAssignmentPath + item.Name
 			// The list includes grants inherited from management groups and,
 			// for a resource group, from its subscription.
+			reason := ""
 			if !strings.EqualFold(scope, owned) && (len(scope) <= len(owned) || !strings.EqualFold(scope[:len(owned)+1], owned+"/")) {
+				reason = "it is inherited from outside the selected subscription or resource group"
+			} else if parts := strings.Split(scope, "/"); len(parts) > 4 && managed[strings.ToLower(parts[4])] {
+				reason = "another Azure resource manages its resource group; select the group with -R"
+			}
+			explicit := g.selectsFold("role_assignment", id)
+			if reason != "" {
+				if err := ineligibleARM(id, reason, explicit); err != nil {
+					return err
+				}
 				continue
 			}
-			if managed.owns(scope) {
-				logManagedGroup(scope)
-				continue
-			}
-			id := canonicalScope(scope) + roleAssignmentPath + item.Name
 			g.appendARM("role_assignment", id, item.Name)
 		}
 		next = page.NextLink
@@ -74,10 +79,28 @@ func (g *RoleAssignmentGenerator) InitResources() error {
 	return nil
 }
 
+// selectsFold reports whether a typed filter names this ID in any casing, and
+// rewrites the filter to match the ID in state.
+func (az *AzureService) selectsFold(kind, id string) bool {
+	selected := false
+	for _, f := range az.Filter {
+		if f.FieldPath != "id" || f.ServiceName != kind {
+			continue
+		}
+		for i, value := range f.AcceptableValues {
+			if strings.EqualFold(value, id) {
+				f.AcceptableValues[i] = id
+				selected = true
+			}
+		}
+	}
+	return selected
+}
+
 // AzureRM looks up these two keys in the ID by exact case.
 func canonicalScope(scope string) string {
 	parts := strings.Split(scope, "/")
-	if len(parts) > 2 {
+	if len(parts) > 2 && strings.EqualFold(parts[1], "subscriptions") {
 		parts[1] = "subscriptions"
 	}
 	if len(parts) > 4 && strings.EqualFold(parts[3], "resourceGroups") {

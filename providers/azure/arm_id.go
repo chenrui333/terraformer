@@ -7,12 +7,10 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"log"
 	"slices"
 	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
-	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources/v4"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -97,40 +95,6 @@ func (az *AzureService) selectsExactly(kind, id string) bool {
 	})
 }
 
-// managedGroups finds resource groups whose contents belong to another Azure
-// resource, such as the MC_ node group of an AKS cluster. Selecting a group
-// with -R is an explicit decision to import from it.
-type managedGroups map[string]bool
-
-func (az *AzureService) managedGroups(ctx context.Context) (managedGroups, error) {
-	subscription, group, credential, options := az.getClientArgs()
-	if group != "" {
-		return nil, nil
-	}
-	client, err := armresources.NewResourceGroupsClient(subscription, credential, options)
-	if err != nil {
-		return nil, err
-	}
-	groups, err := collect(ctx, client.NewListPager(nil), func(r armresources.ResourceGroupsClientListResponse) ([]*armresources.ResourceGroup, *string) {
-		return r.Value, r.NextLink
-	})
-	if err != nil {
-		return nil, err
-	}
-	managed := managedGroups{}
-	for _, g := range groups {
-		if g.ManagedBy != nil && *g.ManagedBy != "" {
-			managed[strings.ToLower(*g.Name)] = true
-		}
-	}
-	return managed, nil
-}
-
-func (m managedGroups) owns(id string) bool {
-	parts := strings.SplitN(id, "/", 6)
-	return len(parts) > 4 && strings.EqualFold(parts[3], "resourceGroups") && m[strings.ToLower(parts[4])]
-}
-
 // separateNames keeps one address per object. Two zones can each have a www
 // record, and that used to stop the import. Names that are unique in this
 // import keep their addresses.
@@ -172,8 +136,4 @@ func completeObjects(value any, defaults map[string]any) {
 func (az *AzureService) InitialCleanup() {
 	az.separateNames()
 	az.Service.InitialCleanup()
-}
-
-func logManagedGroup(id string) {
-	log.Printf("Skipping %s: another Azure resource manages its resource group; use -R to import from it", id[strings.Index(id, "/resourceGroups/")+1:])
 }

@@ -110,6 +110,12 @@ func TestPrivateDNSSystemRecords(t *testing.T) {
 	if want := strings.Join([]string{zone, zone + "/A/api", zone + "/virtualNetworkLinks/hub"}, "\n"); err != nil || armIDs(resources) != want {
 		t.Fatalf("got\n%s\nwant\n%s\n%v", armIDs(resources), want, err)
 	}
+	// An exact child also selects its zone in a managed group.
+	responses[managed+"/aLL"] = `{"value":[{"name":"api","type":"Microsoft.Network/privateDnsZones/A"}]}`
+	resources, err = discoverARM(t, "private_dns", "", responses, "private_dns_a_record="+managed+"/A/api")
+	if err != nil || armIDs(resources) != managed+"/A/api" {
+		t.Fatalf("exact record in a managed group was not selected: %q, %v", armIDs(resources), err)
+	}
 	responses[groups] = ""
 	if _, err := discoverARM(t, "private_dns", "", responses); err == nil {
 		t.Error("ignored a denied resource group listing")
@@ -152,6 +158,20 @@ func TestRoleAssignmentScope(t *testing.T) {
 	resources, err = discoverARM(t, "role_assignment", "", armResponses{sub + suffix: body, sub + "/resourcegroups": `{"value":[]}`})
 	if err != nil || len(resources) != 4 {
 		t.Fatalf("unexpected subscription grants\n%s\n%v", armIDs(resources), err)
+	}
+	managed := armResponses{sub + suffix: body, sub + "/resourcegroups": `{"value":[{"name":"rg","managedBy":"cluster"}]}`}
+	if resources, err = discoverARM(t, "role_assignment", "", managed); err != nil || armIDs(resources) != sub+suffix+"/s\n"+rg+"2"+suffix+"/sibling" {
+		t.Fatalf("unexpected unmanaged grants\n%s\n%v", armIDs(resources), err)
+	}
+	for _, tt := range []struct{ id, want string }{
+		{strings.ToLower(rg + "2" + suffix + "/sibling"), rg + "2" + suffix + "/sibling"},
+		{rg + suffix + "/g", ""},
+		{"/providers/Microsoft.Management/managementGroups/m" + suffix + "/mg", ""},
+	} {
+		resources, err = discoverARM(t, "role_assignment", "", managed, "role_assignment="+tt.id)
+		if (err == nil) != (tt.want != "") || (err == nil && armIDs(resources) != tt.want) {
+			t.Errorf("selected %s: got %q, %v", tt.id, armIDs(resources), err)
+		}
 	}
 }
 

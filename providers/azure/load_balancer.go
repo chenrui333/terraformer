@@ -47,9 +47,11 @@ func (g *LoadBalancerGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	managed, err := g.managedGroups(ctx)
-	if err != nil {
-		return err
+	var managed map[string]bool
+	if len(balancers) != 0 {
+		if managed, err = g.managedGroups(); err != nil {
+			return err
+		}
 	}
 	family := []string{"lb"}
 	for kind := range loadBalancerChildren {
@@ -64,16 +66,15 @@ func (g *LoadBalancerGenerator) InitResources() error {
 		if err != nil {
 			return err
 		}
-		if managed.owns(id) && !g.selectsExactly("lb", id) {
-			logManagedGroup(id)
+		scope, err := ParseAzureResourceID(id)
+		if err != nil {
+			return err
+		}
+		if g.skipManaged(managed, id, scope.ResourceGroup) {
 			continue
 		}
 		if g.selectedType("lb", family...) {
 			g.AppendSimpleResource(id, *balancer.Name, "azurerm_lb")
-		}
-		scope, err := ParseAzureResourceID(id)
-		if err != nil {
-			return err
 		}
 		list := func(kind string, names func(group, balancer string) ([]string, error)) error {
 			if !g.wantsChildren(id, family, kind) {

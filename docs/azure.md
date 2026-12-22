@@ -246,14 +246,14 @@ Container registry webhooks with custom headers, or with credentials or a query 
 
 ### Resources that Azure manages
 
-Without `-R`, `load_balancer`, `network_interface`, `private_dns` and `role_assignment` skip resource groups that another resource manages, such as the `MC_` group of an AKS cluster. Select the group with `-R` to import from it. These objects are skipped as well:
+Without `-R`, `load_balancer`, `network_interface`, `private_dns` and `role_assignment` skip resource groups that another resource manages, such as the `MC_` group of an AKS cluster. Use `-R`, or an exact ID filter for anything but a role assignment, to import from such a group. These objects are skipped as well:
 
 - network interfaces that belong to a private endpoint or private link service
 - load balancer NAT rules that a scale set's NAT pool creates
 - DNS records that a virtual network link registers automatically, and the name server records at the top of a public zone
 - the `$Default` consumer group of each event hub
 - `DefaultWorkspace-<subscription>-<region>` Log Analytics workspaces, unless you select the exact ID
-- role assignments inherited from a management group or, with `-R`, from the subscription
+- role assignments inherited from a management group or, with `-R`, from the subscription; selecting one of these by ID is an error
 
 ### Resource names
 

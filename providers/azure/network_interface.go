@@ -34,9 +34,11 @@ func (g *NetworkInterfaceGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	managed, err := g.managedGroups(ctx)
-	if err != nil {
-		return err
+	var managed map[string]bool
+	if len(interfaces) != 0 {
+		if managed, err = g.managedGroups(); err != nil {
+			return err
+		}
 	}
 	g.shapeFilters(interfaceShape, "network_interface")
 	for _, item := range interfaces {
@@ -49,8 +51,11 @@ func (g *NetworkInterfaceGenerator) InitResources() error {
 		if p := item.Properties; p != nil && (p.PrivateEndpoint != nil || p.PrivateLinkService != nil) {
 			continue
 		}
-		if managed.owns(id) && !g.selectsExactly("network_interface", id) {
-			logManagedGroup(id)
+		scope, err := ParseAzureResourceID(id)
+		if err != nil {
+			return err
+		}
+		if g.skipManaged(managed, id, scope.ResourceGroup) {
 			continue
 		}
 		g.AppendSimpleResource(id, *item.Name, "azurerm_network_interface")
