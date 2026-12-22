@@ -356,6 +356,8 @@ func (tx *transaction) prepare(g Generation, remote bool) error {
 	if err := writeStaged(files, stateName, state); err != nil {
 		return err
 	}
+	// Hash first so the state can be collected while the configuration parses.
+	stateDigest := digest(state)
 	tx.Next = manifest{Version: 1, Owner: g.Owner, Counts: maps.Clone(g.Counts), Files: make(map[string]string)}
 	if err := tx.Next.validate(files.FS(), state); err != nil {
 		return err
@@ -364,9 +366,9 @@ func (tx *transaction) prepare(g Generation, remote bool) error {
 		if _, err := root.Lstat(stateName); !errors.Is(err, fs.ErrNotExist) {
 			return errors.New("cannot publish remote state over an existing local state")
 		}
-		tx.Next.Remote = digest(state)
+		tx.Next.Remote = stateDigest
 	} else {
-		tx.Next.Files[stateName] = digest(state)
+		tx.Next.Files[stateName] = stateDigest
 	}
 	data, err := json.MarshalIndent(tx.Next, "", "  ")
 	if err != nil {
