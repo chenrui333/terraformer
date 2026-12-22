@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 
@@ -48,15 +49,13 @@ type transitGatewayMeteringPolicyAPIClient interface {
 }
 
 func (g *TransitGatewayGenerator) addTransitGatewayResource(tgw types.TransitGateway, accountID string, localTGWs map[string]struct{}, addResource bool) {
-	if tgw.State != types.TransitGatewayStateAvailable || StringValue(tgw.OwnerId) != accountID {
-		return
-	}
 	transitGatewayID := StringValue(tgw.TransitGatewayId)
-	if transitGatewayID == "" {
+	if transitGatewayID == "" || StringValue(tgw.OwnerId) != accountID {
 		return
 	}
+	// Ownership decides which side of a peering we manage, whatever the state.
 	localTGWs[transitGatewayID] = struct{}{}
-	if !addResource {
+	if !addResource || (tgw.State != types.TransitGatewayStateAvailable && tgw.State != types.TransitGatewayStateModifying) {
 		return
 	}
 	g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
@@ -70,10 +69,14 @@ func (g *TransitGatewayGenerator) addTransitGatewayResource(tgw types.TransitGat
 
 func (g *TransitGatewayGenerator) getTransitGateways(svc *ec2SDKReader, accountID string, addResources bool) (map[string]struct{}, error) {
 	localTGWs := make(map[string]struct{})
+	seen := awsPageTokens{}
 	p := ec2.NewDescribeTransitGatewaysPaginator(svc, &ec2.DescribeTransitGatewaysInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return nil, err
+		}
+		if err := seen.check("DescribeTransitGateways", page.NextToken, false); err != nil {
 			return nil, err
 		}
 		for _, tgw := range page.TransitGateways {
@@ -84,20 +87,34 @@ func (g *TransitGatewayGenerator) getTransitGateways(svc *ec2SDKReader, accountI
 }
 
 func (g *TransitGatewayGenerator) getTransitGatewayRouteTables(svc ec2.DescribeTransitGatewayRouteTablesAPIClient) error {
+	seen := awsPageTokens{}
 	p := ec2.NewDescribeTransitGatewayRouteTablesPaginator(svc, &ec2.DescribeTransitGatewayRouteTablesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("DescribeTransitGatewayRouteTables", page.NextToken, false); err != nil {
+			return err
+		}
 		for _, tgwrt := range page.TransitGatewayRouteTables {
-			if tgwrt.State != types.TransitGatewayRouteTableStateAvailable || aws.ToBool(tgwrt.DefaultAssociationRouteTable) ||
-				aws.ToBool(tgwrt.DefaultPropagationRouteTable) || StringValue(tgwrt.TransitGatewayRouteTableId) == "" {
+			id := StringValue(tgwrt.TransitGatewayRouteTableId)
+			if tgwrt.State != types.TransitGatewayRouteTableStateAvailable || id == "" {
 				continue
 			}
+			// EC2 doesn't say whether AWS or a user created a default table.
+			// Its explicit routes are imported either way, so never omit a
+			// table without saying that they refer to it by a literal ID.
+			if aws.ToBool(tgwrt.DefaultAssociationRouteTable) {
+				log.Printf("Skipping transit gateway route table %s: it is the default association table of %s. Its static routes and prefix list references keep the literal table ID", id, StringValue(tgwrt.TransitGatewayId))
+				continue
+			}
+			if aws.ToBool(tgwrt.DefaultPropagationRouteTable) {
+				log.Printf("Importing transit gateway route table %s, the default propagation table of %s. If AWS created it with the gateway, remove it from the generated configuration and state", id, StringValue(tgwrt.TransitGatewayId))
+			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				StringValue(tgwrt.TransitGatewayRouteTableId),
-				StringValue(tgwrt.TransitGatewayRouteTableId),
+				id,
+				id,
 				transitGatewayRouteTableResourceType,
 				"aws",
 				tgwAllowEmptyValues,
@@ -108,10 +125,14 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTables(svc ec2.DescribeT
 }
 
 func (g *TransitGatewayGenerator) getTransitGatewayVpcAttachments(svc *ec2SDKReader, accountID string) error {
+	seen := awsPageTokens{}
 	p := ec2.NewDescribeTransitGatewayVpcAttachmentsPaginator(svc, &ec2.DescribeTransitGatewayVpcAttachmentsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeTransitGatewayVpcAttachments", page.NextToken, false); err != nil {
 			return err
 		}
 		for _, tgwa := range page.TransitGatewayVpcAttachments {
@@ -134,10 +155,14 @@ func (g *TransitGatewayGenerator) getTransitGatewayVpcAttachments(svc *ec2SDKRea
 }
 
 func (g *TransitGatewayGenerator) getTransitGatewayPeeringAttachments(svc *ec2SDKReader, localTGWs map[string]struct{}, loadAttachments, loadAccepters bool) error {
+	seen := awsPageTokens{}
 	p := ec2.NewDescribeTransitGatewayPeeringAttachmentsPaginator(svc, &ec2.DescribeTransitGatewayPeeringAttachmentsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeTransitGatewayPeeringAttachments", page.NextToken, false); err != nil {
 			return err
 		}
 		for _, att := range page.TransitGatewayPeeringAttachments {
@@ -191,10 +216,14 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTableAssociations(svc *e
 	if !loadAssociations && !loadPropagations {
 		return nil
 	}
+	seen := awsPageTokens{}
 	rtPages := ec2.NewDescribeTransitGatewayRouteTablesPaginator(svc, &ec2.DescribeTransitGatewayRouteTablesInput{})
 	for rtPages.HasMorePages() {
 		rtPage, err := rtPages.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeTransitGatewayRouteTables", rtPage.NextToken, false); err != nil {
 			return err
 		}
 		for _, rt := range rtPage.TransitGatewayRouteTables {
@@ -205,12 +234,16 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTableAssociations(svc *e
 			isDefaultPropagation := rt.DefaultPropagationRouteTable != nil && *rt.DefaultPropagationRouteTable
 
 			if loadAssociations && !isDefaultAssociation {
+				tokens := awsPageTokens{}
 				assocPages := ec2.NewGetTransitGatewayRouteTableAssociationsPaginator(svc, &ec2.GetTransitGatewayRouteTableAssociationsInput{
 					TransitGatewayRouteTableId: rt.TransitGatewayRouteTableId,
 				})
 				for assocPages.HasMorePages() {
 					assocPage, err := assocPages.NextPage(context.TODO())
 					if err != nil {
+						return err
+					}
+					if err := tokens.check("GetTransitGatewayRouteTableAssociations", assocPage.NextToken, false); err != nil {
 						return err
 					}
 					for _, assoc := range assocPage.Associations {
@@ -235,12 +268,16 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTableAssociations(svc *e
 			}
 
 			if loadPropagations && !isDefaultPropagation {
+				tokens := awsPageTokens{}
 				propPages := ec2.NewGetTransitGatewayRouteTablePropagationsPaginator(svc, &ec2.GetTransitGatewayRouteTablePropagationsInput{
 					TransitGatewayRouteTableId: rt.TransitGatewayRouteTableId,
 				})
 				for propPages.HasMorePages() {
 					propPage, err := propPages.NextPage(context.TODO())
 					if err != nil {
+						return err
+					}
+					if err := tokens.check("GetTransitGatewayRouteTablePropagations", propPage.NextToken, false); err != nil {
 						return err
 					}
 					for _, prop := range propPage.TransitGatewayRouteTablePropagations {
@@ -269,10 +306,14 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTableAssociations(svc *e
 }
 
 func (g *TransitGatewayGenerator) getTransitGatewayConnects(svc ec2.DescribeTransitGatewayConnectsAPIClient) error {
+	seen := awsPageTokens{}
 	p := ec2.NewDescribeTransitGatewayConnectsPaginator(svc, &ec2.DescribeTransitGatewayConnectsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeTransitGatewayConnects", page.NextToken, false); err != nil {
 			return err
 		}
 		for _, connect := range page.TransitGatewayConnects {
@@ -285,10 +326,14 @@ func (g *TransitGatewayGenerator) getTransitGatewayConnects(svc ec2.DescribeTran
 }
 
 func (g *TransitGatewayGenerator) getTransitGatewayConnectPeers(svc ec2.DescribeTransitGatewayConnectPeersAPIClient) error {
+	seen := awsPageTokens{}
 	p := ec2.NewDescribeTransitGatewayConnectPeersPaginator(svc, &ec2.DescribeTransitGatewayConnectPeersInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeTransitGatewayConnectPeers", page.NextToken, false); err != nil {
 			return err
 		}
 		for _, peer := range page.TransitGatewayConnectPeers {
@@ -301,10 +346,14 @@ func (g *TransitGatewayGenerator) getTransitGatewayConnectPeers(svc ec2.Describe
 }
 
 func (g *TransitGatewayGenerator) getTransitGatewayMulticastDomains(svc ec2.DescribeTransitGatewayMulticastDomainsAPIClient) error {
+	seen := awsPageTokens{}
 	p := ec2.NewDescribeTransitGatewayMulticastDomainsPaginator(svc, &ec2.DescribeTransitGatewayMulticastDomainsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeTransitGatewayMulticastDomains", page.NextToken, false); err != nil {
 			return err
 		}
 		for _, domain := range page.TransitGatewayMulticastDomains {
@@ -349,10 +398,14 @@ func (g *TransitGatewayGenerator) getTransitGatewayPolicyTables(svc *ec2SDKReade
 	if !loadTables && !loadAssociations {
 		return nil
 	}
+	seen := awsPageTokens{}
 	p := ec2.NewDescribeTransitGatewayPolicyTablesPaginator(svc, &ec2.DescribeTransitGatewayPolicyTablesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeTransitGatewayPolicyTables", page.NextToken, false); err != nil {
 			return err
 		}
 		for _, table := range page.TransitGatewayPolicyTables {
@@ -375,12 +428,16 @@ func (g *TransitGatewayGenerator) getTransitGatewayPolicyTableAssociations(svc *
 	if policyTableID == "" {
 		return nil
 	}
+	seen := awsPageTokens{}
 	p := ec2.NewGetTransitGatewayPolicyTableAssociationsPaginator(svc, &ec2.GetTransitGatewayPolicyTableAssociationsInput{
 		TransitGatewayPolicyTableId: aws.String(policyTableID),
 	})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("GetTransitGatewayPolicyTableAssociations", page.NextToken, false); err != nil {
 			return err
 		}
 		for _, association := range page.Associations {
@@ -396,10 +453,14 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTableAddOns(svc *ec2SDKR
 	if !loadPrefixListReferences && !loadRoutes {
 		return nil
 	}
+	seen := awsPageTokens{}
 	rtPages := ec2.NewDescribeTransitGatewayRouteTablesPaginator(svc, &ec2.DescribeTransitGatewayRouteTablesInput{})
 	for rtPages.HasMorePages() {
 		rtPage, err := rtPages.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeTransitGatewayRouteTables", rtPage.NextToken, false); err != nil {
 			return err
 		}
 		for _, rt := range rtPage.TransitGatewayRouteTables {
@@ -426,12 +487,16 @@ func (g *TransitGatewayGenerator) getTransitGatewayPrefixListReferences(svc *ec2
 	if routeTableID == "" {
 		return nil
 	}
+	seen := awsPageTokens{}
 	p := ec2.NewGetTransitGatewayPrefixListReferencesPaginator(svc, &ec2.GetTransitGatewayPrefixListReferencesInput{
 		TransitGatewayRouteTableId: aws.String(routeTableID),
 	})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("GetTransitGatewayPrefixListReferences", page.NextToken, false); err != nil {
 			return err
 		}
 		for _, reference := range page.TransitGatewayPrefixListReferences {
@@ -447,6 +512,7 @@ func (g *TransitGatewayGenerator) getTransitGatewayStaticRoutes(svc ec2.SearchTr
 	if routeTableID == "" {
 		return nil
 	}
+	seen := awsPageTokens{}
 	p := ec2.NewSearchTransitGatewayRoutesPaginator(svc, &ec2.SearchTransitGatewayRoutesInput{
 		TransitGatewayRouteTableId: aws.String(routeTableID),
 		Filters: []types.Filter{
@@ -457,6 +523,9 @@ func (g *TransitGatewayGenerator) getTransitGatewayStaticRoutes(svc ec2.SearchTr
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("SearchTransitGatewayRoutes", page.NextToken, false); err != nil {
 			return err
 		}
 		for _, route := range page.Routes {
@@ -777,11 +846,15 @@ func putTransitGatewayStringListAttributes(attributes map[string]string, key str
 }
 
 func listTransitGatewayMeteringPolicies(svc transitGatewayMeteringPolicyAPIClient) ([]types.TransitGatewayMeteringPolicy, error) {
+	seen := awsPageTokens{}
 	input := &ec2.DescribeTransitGatewayMeteringPoliciesInput{}
 	var policies []types.TransitGatewayMeteringPolicy
 	for {
 		page, err := svc.DescribeTransitGatewayMeteringPolicies(context.TODO(), input)
 		if err != nil {
+			return nil, err
+		}
+		if err := seen.check("DescribeTransitGatewayMeteringPolicies", page.NextToken, false); err != nil {
 			return nil, err
 		}
 		policies = append(policies, page.TransitGatewayMeteringPolicies...)
@@ -796,6 +869,7 @@ func listTransitGatewayMeteringPolicyEntries(svc transitGatewayMeteringPolicyAPI
 	if policyID == "" {
 		return nil, nil
 	}
+	seen := awsPageTokens{}
 	input := &ec2.GetTransitGatewayMeteringPolicyEntriesInput{
 		TransitGatewayMeteringPolicyId: aws.String(policyID),
 	}
@@ -803,6 +877,9 @@ func listTransitGatewayMeteringPolicyEntries(svc transitGatewayMeteringPolicyAPI
 	for {
 		page, err := svc.GetTransitGatewayMeteringPolicyEntries(context.TODO(), input)
 		if err != nil {
+			return nil, err
+		}
+		if err := seen.check("GetTransitGatewayMeteringPolicyEntries", page.NextToken, false); err != nil {
 			return nil, err
 		}
 		entries = append(entries, page.TransitGatewayMeteringPolicyEntries...)

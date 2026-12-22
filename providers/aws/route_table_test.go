@@ -3,12 +3,15 @@
 package aws
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
+
+const testRouteTableAccount = "123456789012"
 
 func TestRouteTableInlineTargets(t *testing.T) {
 	table := terraformutils.NewSimpleResource("rtb-1", "private", "aws_route_table", "aws", nil)
@@ -29,10 +32,31 @@ func TestRouteTableInlineTargets(t *testing.T) {
 	}
 }
 
+func TestRouteTableSkipsSharedVPCOwner(t *testing.T) {
+	table := func(id, owner string) types.RouteTable {
+		return types.RouteTable{
+			RouteTableId: aws.String("rtb-" + id), OwnerId: aws.String(owner),
+			Associations: []types.RouteTableAssociation{{
+				RouteTableAssociationId: aws.String("rtbassoc-" + id), SubnetId: aws.String("subnet-" + id),
+			}},
+		}
+	}
+	var got []string
+	for _, resource := range (&RouteTableGenerator{}).createResourcesFromTables([]types.RouteTable{
+		table("shared", "210987654321"), table("local", testRouteTableAccount),
+	}, testRouteTableAccount) {
+		got = append(got, resource.InstanceState.ID)
+	}
+	if want := []string{"rtb-local", "rtbassoc-local"}; !slices.Equal(got, want) {
+		t.Fatalf("resources = %v, want %v", got, want)
+	}
+}
+
 func TestRouteTableAssociationNilMain(t *testing.T) {
 	g := RouteTableGenerator{}
 	tables := []types.RouteTable{
 		{
+			OwnerId:      aws.String(testRouteTableAccount),
 			RouteTableId: aws.String("rtb-456"),
 			VpcId:        aws.String("vpc-abc"),
 			Associations: []types.RouteTableAssociation{
@@ -59,7 +83,7 @@ func TestRouteTableAssociationNilMain(t *testing.T) {
 		},
 	}
 
-	resources := g.createResourcesFromTables(tables)
+	resources := g.createResourcesFromTables(tables, testRouteTableAccount)
 
 	// Only the table and its two stable, explicit subnet associations are manageable.
 	if len(resources) != 3 {
@@ -83,6 +107,7 @@ func TestRouteTableGatewayAssociation(t *testing.T) {
 	g := RouteTableGenerator{}
 	tables := []types.RouteTable{
 		{
+			OwnerId:      aws.String(testRouteTableAccount),
 			RouteTableId: aws.String("rtb-100"),
 			Associations: []types.RouteTableAssociation{
 				{
@@ -94,7 +119,7 @@ func TestRouteTableGatewayAssociation(t *testing.T) {
 		},
 	}
 
-	resources := g.createResourcesFromTables(tables)
+	resources := g.createResourcesFromTables(tables, testRouteTableAccount)
 
 	// 1 route table + 1 gateway assoc
 	if len(resources) != 2 {

@@ -5,6 +5,8 @@ package aws
 import (
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -105,6 +107,97 @@ func TestRoute53RejectsIncompleteRecordPagination(t *testing.T) {
 		if _, err := (Route53Generator{}).createRecordsResources(svc, testRoute53ZoneID); err == nil {
 			t.Fatal("accepted partial Route 53 inventory")
 		}
+	}
+}
+
+func TestRoute53DiscoveryErrorsAreFatal(t *testing.T) {
+	const zones = "/2013-04-01/hostedzone"
+	const dnssec = zones + "/" + testRoute53ZoneID + "/dnssec"
+	for _, tc := range []struct {
+		path, code string
+		fatal      bool
+	}{
+		{"", "", false},
+		{dnssec, "AccessDenied", true},
+		{dnssec, "DNSSECNotFound", false},
+		{"/2013-04-01/queryloggingconfig", "AccessDenied", true},
+		{"/2013-04-01/queryloggingconfig", "NoSuchQueryLoggingConfig", false},
+		{"/2013-04-01/delegationset", "AccessDenied", true},
+		{"/2013-04-01/delegationset", "NoSuchDelegationSet", false},
+	} {
+		t.Run(tc.path+"="+tc.code, func(t *testing.T) {
+			g := Route53Generator{AWSService: discoveryService(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Path == tc.path {
+					return discoveryXML(403, "<ErrorResponse><Error><Code>"+tc.code+"</Code><Message>fixture</Message></Error></ErrorResponse>")
+				}
+				switch r.URL.Path {
+				case zones:
+					return discoveryXML(200, `<ListHostedZonesResponse><HostedZones>
+						<HostedZone><Id>/hostedzone/ZPRIVATE</Id><Name>internal.</Name><Config><PrivateZone>true</PrivateZone></Config></HostedZone>
+						<HostedZone><Id>/hostedzone/`+testRoute53ZoneID+`</Id><Name>example.</Name></HostedZone>
+						</HostedZones><IsTruncated>false</IsTruncated></ListHostedZonesResponse>`)
+				case zones + "/ZPRIVATE/dnssec":
+					t.Error("AWS rejects GetDNSSEC for private zones")
+				}
+				return discoveryXML(200, "<Response><IsTruncated>false</IsTruncated></Response>")
+			})}
+			err := g.InitResources()
+			if tc.fatal {
+				var apiErr smithy.APIError
+				if !errors.As(err, &apiErr) || apiErr.ErrorCode() != tc.code {
+					t.Fatalf("expected %s, got %v", tc.code, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, resource := range g.Resources {
+				got = append(got, resource.InstanceState.ID)
+			}
+			if want := []string{"ZPRIVATE", testRoute53ZoneID}; !slices.Equal(got, want) {
+				t.Fatalf("zones = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestRoute53RejectsRepeatedMarkers(t *testing.T) {
+	for name, load := range map[string]func(*route53SDKReader) error{
+		"zones": func(svc *route53SDKReader) error {
+			_, err := (&Route53Generator{}).createZonesResources(svc)
+			return err
+		},
+		"health checks": func(svc *route53SDKReader) error {
+			_, err := (Route53Generator{}).createHealthChecksResources(svc)
+			return err
+		},
+		"query logs": func(svc *route53SDKReader) error {
+			_, err := (Route53Generator{}).createQueryLogResources(svc)
+			return err
+		},
+		"delegation sets": func(svc *route53SDKReader) error {
+			_, err := (Route53Generator{}).createDelegationSetResources(svc)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			service := discoveryService(func(*http.Request) (*http.Response, error) {
+				if calls++; calls > 2 {
+					t.Fatal("repeated a marker")
+				}
+				return discoveryXML(200, "<Response><IsTruncated>true</IsTruncated><NextMarker>cycle</NextMarker><NextToken>cycle</NextToken></Response>")
+			})
+			cfg, err := service.generateConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := load((*route53SDKReader)(route53.NewFromConfig(cfg))); err == nil || !strings.Contains(err.Error(), "repeated continuation token") {
+				t.Fatalf("accepted a repeated marker: %v", err)
+			}
+		})
 	}
 }
 

@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Default and foreign groups are external even when used by a local rule."""
 
+import re
+
 from aws_api import ACCOUNT, query_case
 
 
@@ -28,7 +30,19 @@ def case(key):
             return f'<securityGroupInfo>{item(group, ACCOUNT, "fixture-web", rules)}</securityGroupInfo>'
         return None
 
-    return query_case(
+    def check_hcl(files):
+        # Inline rules are optional and computed: omitting them still plans clean.
+        hcl = " ".join(" ".join(files.values()).split())
+        for direction, rule in (
+            ("ingress", rf'\bfrom_port = "?443"?[^}}]*\bsecurity_groups = \[ "{foreign}/{shared}"'),
+            ("egress", r'\bcidr_blocks = \[ "0\.0\.0\.0/0"[^}]*\bprotocol = "-1"'),
+        ):
+            if not re.search(rf"\b{direction} (= \[ )?\{{[^}}]*{rule}", hcl):
+                raise RuntimeError(f"the {direction} rule is missing from the generated configuration")
+
+    result = query_case(
         key, "sg", "ec2", respond, expected={"aws_security_group": [group]},
         discovery=["DescribeSecurityGroups"], reads=["DescribeSecurityGroups"],
     )
+    result["check_hcl"] = check_hcl
+    return result
