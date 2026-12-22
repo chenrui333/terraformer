@@ -1,0 +1,216 @@
+.github/workflows/qualify-providers.yml
+  h_9df9c32c3f321d 8-11
+.github/workflows/test.yml
+  h_9df9c32c3f321d 44-45
+cmd/provider_cmd_github_test.go
+  h_9df9c32c3f321d 147,154,161,192-193
+docs/aws.md
+  h_9df9c32c3f321d 55-56,78-81,95-100,226,348-351,768,785,965-966,976
+docs/gcp.md
+  h_9df9c32c3f321d 139,260-267
+docs/github.md
+  h_9df9c32c3f321d 105-127,130-134,141-142,151-155
+docs/kafka.md
+  h_9df9c32c3f321d 69-72
+docs/provider-architecture.md
+  h_9df9c32c3f321d 266-288,293-298
+go.mod
+  h_9df9c32c3f321d 296
+go.sum
+  h_9df9c32c3f321d 225-226
+providers/aws/alb.go
+  h_9df9c32c3f321d 8-9,14-16,29,36-38,40-50,71,78-80,104,115-117,131,149,158-160,181-201,206-209,220-225,227-272,275-277,282-285,287,289-295,298-365,415-416,419
+providers/aws/alb_test.go
+  h_9df9c32c3f321d 6-13,21-216
+providers/aws/api_gateway.go
+  h_9df9c32c3f321d 8,10-12,36-37,39-49,61-85,87-91,93-95,97-99,101,103-105,108-125,129-132,136-150,157-159,173-179,181-187,279-284,290,296-297,300-301,303,309-311,313-316,318,328,334-336,358-365,367-376,378-379,381-383,390,399-401,422,431,440-442,454,463,472-474,481,490,499-501,503-510,513-514,517,526,535-537,544,552,554,560-562,564,567,571-595,597,599,605-607,609-623,637,643-645,656,658,664-666,668,671-672,678,684-686,698,704-706,712-713,728,734-736,869,882,911-957
+providers/aws/api_gateway_test.go
+  h_9df9c32c3f321d 6,8-12,16,401-542
+providers/aws/api_gatewayv2.go
+  h_9df9c32c3f321d 8-9,18-19,21-27,38-39,41-54,60-93,97-100,104-107,111-120,124-136,142-159,161,164-166,169-170,174-176,178-181,195,206,210-212,215-216,220-222,224-227,237,250,254-256,259-260,264-273,277-280,289-308,311,315-316,320-321,325-327,329-332,342,354,358-360,363-364,368-377,381-383,392-412,415,419-420,424-425,429-431,433-436,446,458,462-464,467-468,472-474,476-479,486-487,490,500,504-506,509-510,514-516,518-521,531,543,548-551,555-557,559-562,583-586,590-599,603-604,610-627,630,634-635,638-639,643-645,647-650,660,673
+providers/aws/api_gatewayv2_test.go
+  h_9df9c32c3f321d 7,11,72,75-78,81-83,108-110,151-223
+providers/aws/appautoscaling.go
+  h_9df9c32c3f321d 1-158
+providers/aws/appautoscaling_test.go
+  h_9df9c32c3f321d 1-129
+providers/aws/aws_filter.go
+  h_9df9c32c3f321d 45-88
+providers/aws/aws_provider.go
+  h_9df9c32c3f321d 368
+providers/aws/aws_state.go
+  h_9df9c32c3f321d 1-55
+providers/aws/cloud_front.go
+  h_9df9c32c3f321d 134-140,281,291-293,394,418-420,429,460-462,471,481-483,502,529-531,540,564-566,575,599-601,610,637-639,648,672-674,699,709-711,750,764-766,768-769,806,813-815
+providers/aws/cloud_front_test.go
+  h_9df9c32c3f321d 11,236-257,265-276
+providers/aws/dynamodb.go
+  h_9df9c32c3f321d 9,12-13,16,24-25,29-32,46-49,51-73,78-81,83-88,90,93-98,104-126,132-189,192,198-200,203-210,229,232-236,239,241,246,252-254,279-291,294-296,301-305,337-338,341-343,349,366-367,395,401-403,422-429,432-435,440-484,527-531
+providers/aws/dynamodb_test.go
+  h_9df9c32c3f321d 7-11,14-17,202,208,214,250-347
+providers/aws/lambda_image.go
+  h_9df9c32c3f321d 13,64-67,78,80,82,85,87,89,91
+providers/aws/readers_gen.go
+  h_9df9c32c3f321d 12,129-138
+providers/aws/route53.go
+  h_9df9c32c3f321d 41,48-50,70-73,76,78,140,147-149,167,175-177,191,199-201,266,268,271,273
+providers/aws/route53_test.go
+  h_9df9c32c3f321d 8-9,113-203
+providers/aws/route_table.go
+  h_9df9c32c3f321d 44,47-50,99,101,108-111,123-130,133
+providers/aws/route_table_test.go
+  h_9df9c32c3f321d 6,14-15,35-54,59,86,110,122
+providers/aws/sg.go
+  h_9df9c32c3f321d 299,307-309
+providers/aws/transit_gateway.go
+  h_9df9c32c3f321d 8,53,56,58,72,79-81,90,97-99,101-109,112-114,116-117,128,135-137,158,165-167,219,226-228,237,246-248,271,280-282,309,316-318,329,336-338,349,356-358,401,408-410,431,440-442,456,463-465,490,499-501,515,528-530,849,857-859,872,882-884
+providers/aws/transit_gateway_test.go
+  h_9df9c32c3f321d 7-9,29-30,35-37,39-135,273-279
+providers/aws/vpc_endpoint.go
+  h_9df9c32c3f321d 7,24,26-36,40-41,59,66-68
+providers/aws/vpc_endpoint_service.go
+  h_9df9c32c3f321d 35,42-44
+providers/aws/vpc_endpoint_test.go
+  h_9df9c32c3f321d 6,65-82
+providers/azure/aks.go
+  h_9df9c32c3f321d 65
+providers/azure/arm_inventory.go
+  h_9df9c32c3f321d 17-18,32,162-163,165,167-168,214,263,269,272,274,280-281
+providers/azure/arm_inventory_test.go
+  h_9df9c32c3f321d 17-18,180
+providers/azure/managed_identity.go
+  h_9df9c32c3f321d 9-10,50,61,90
+providers/azure/postgresql_flexible.go
+  h_9df9c32c3f321d 57
+providers/gcp/cloudrun.go
+  h_9df9c32c3f321d 54
+providers/gcp/cloudsql.go
+  h_9df9c32c3f321d 92
+providers/gcp/gcp_provider.go
+  h_9df9c32c3f321d 191
+providers/gcp/regionSslCertificates.go
+  h_9df9c32c3f321d 12,18-34,38,40,45,49-50
+providers/gcp/scope_test.go
+  h_9df9c32c3f321d 16,23,52-54,249-270
+providers/gcp/selection.go
+  h_9df9c32c3f321d 14,96,99,101,107-108
+providers/github/github_provider.go
+  h_9df9c32c3f321d 225-226,231,234-239
+providers/github/github_provider_test.go
+  h_9df9c32c3f321d 30-31,36,39-40
+providers/github/repository_settings.go
+  h_9df9c32c3f321d 1-347
+providers/github/repository_settings_test.go
+  h_9df9c32c3f321d 1-173
+providers/gitlab/discovery_test.go
+  h_9df9c32c3f321d 115-129
+providers/gitlab/gitlab_service.go
+  h_9df9c32c3f321d 32-35,64-75
+providers/kafka/topic.go
+  h_9df9c32c3f321d 162,189
+providers/kafka/topic_test.go
+  h_9df9c32c3f321d 275,314-325,327-333,335-341
+terraformutils/terraformoutput/publication.go
+  h_9df9c32c3f321d 360-361,370,372
+terraformutils/terraformoutput/validation.go
+  h_9df9c32c3f321d 11-12,14,19-20,44,46,48,73,75,97-103,108-148,151-161,163-167,169-179,182-188,192
+terraformutils/terraformoutput/validation_chunk_test.go
+  h_9df9c32c3f321d 55-82
+tests/providers/affected.py
+  h_9df9c32c3f321d 10-12,16-19,26-27,29-30
+tests/providers/aws_alb_case.py
+  h_9df9c32c3f321d 2-4,9-11,18-23,41,80-84,91-93,104-110,115-127,129-132,135,137-148
+tests/providers/aws_apigateway_case.py
+  h_9df9c32c3f321d 1-193
+tests/providers/aws_apigatewayv2_case.py
+  h_9df9c32c3f321d 1-166
+tests/providers/aws_appautoscaling_case.py
+  h_9df9c32c3f321d 1-105
+tests/providers/aws_dynamodb_case.py
+  h_9df9c32c3f321d 1-197
+tests/providers/aws_ecs_case.py
+  h_9df9c32c3f321d 148-152
+tests/providers/aws_eventbridge_case.py
+  h_9df9c32c3f321d 155
+tests/providers/aws_opensearch_case.py
+  h_9df9c32c3f321d 47-48
+tests/providers/aws_rds_case.py
+  h_9df9c32c3f321d 80-83
+tests/providers/aws_route53_case.py
+  h_9df9c32c3f321d 109-110
+tests/providers/aws_route_table_case.py
+  h_9df9c32c3f321d 4-5,22,26-30,50,56-62,67-68
+tests/providers/aws_secretsmanager_case.py
+  h_9df9c32c3f321d 49
+tests/providers/aws_sg_case.py
+  h_9df9c32c3f321d 4-5,33-43,47-48
+tests/providers/aws_transit_gateway_case.py
+  h_9df9c32c3f321d 10-11,19-20,27-29,31,51-57,73
+tests/providers/aws_vpc_endpoint_case.py
+  h_9df9c32c3f321d 32-37,41-42
+tests/providers/aws_vpc_endpoint_service_case.py
+  h_9df9c32c3f321d 42-48,53-54
+tests/providers/azurerm_subnet_case.py
+  h_9df9c32c3f321d 3-4,60-71,73
+tests/providers/cloudflare_access_case.py
+  h_9df9c32c3f321d 81-86
+tests/providers/cloudflare_workers_case.py
+  h_9df9c32c3f321d 102,105-106
+tests/providers/datadog_dashboard_case.py
+  h_9df9c32c3f321d 33,36
+tests/providers/datadog_monitor_case.py
+  h_9df9c32c3f321d 54,56
+tests/providers/datadog_reliability_case.py
+  h_9df9c32c3f321d 112
+tests/providers/functional.py
+  h_9df9c32c3f321d 14,21,25-38,44-82,94-98,103-106,114,116-117,119-124,141,154-158,164-182,184-186,207-208,237-243,246-268,299-304,312,314-316,329-330
+tests/providers/functional.sh
+  h_9df9c32c3f321d 19-25,27,47,49-54
+tests/providers/github_settings_case.py
+  h_9df9c32c3f321d 1-148
+tests/providers/gitlab_protections_case.py
+  h_9df9c32c3f321d 2-62
+tests/providers/google_address_case.py
+  h_9df9c32c3f321d 11-21
+tests/providers/google_regional_case.py
+  h_9df9c32c3f321d 23-30,40-41
+tests/providers/google_storage_case.py
+  h_9df9c32c3f321d 47,60-62
+tests/providers/grafana_case.py
+  h_9df9c32c3f321d 24,41-44,49-50
+tests/providers/kafka_case.py
+  h_9df9c32c3f321d 39,44,49-50,77-80,87,89,91
+tests/providers/keycloak_case.py
+  h_9df9c32c3f321d 49-52
+tests/providers/mikrotik_case.py
+  h_9df9c32c3f321d 41
+tests/providers/qualify.py
+  h_9df9c32c3f321d 74-81
+tests/providers/tencentcloud_case.py
+  h_9df9c32c3f321d 47-50
+tests/providers/test_affected.py
+  h_9df9c32c3f321d 19-32
+tests/providers/test_functional.py
+  h_9df9c32c3f321d 1-156
+tests/providers/test_qualify.py
+  h_9df9c32c3f321d 8-9,53-82,84-87,89-108
+tests/providers/vault_case.py
+  h_9df9c32c3f321d 23-24,29
+tests/providers/xenorchestra_case.py
+  h_9df9c32c3f321d 40,74
+tests/providers/yandex/main.go
+  h_9df9c32c3f321d 38,69-92,98-99,102
+tests/providers/yandex_case.py
+  h_9df9c32c3f321d 14,25-28,32,34-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b02be4e665c79f7fe4f8174721926eab49060f8a",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
