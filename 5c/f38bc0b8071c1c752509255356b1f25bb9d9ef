@@ -1,0 +1,30 @@
+providers/aws/aws_optional_test.go
+  h_9df9c32c3f321d 242
+providers/aws/securityhub.go
+  h_9df9c32c3f321d 94-98
+providers/cloudflare/feature.go
+  h_9df9c32c3f321d 11-14,21-23
+providers/cloudflare/storage.go
+  h_9df9c32c3f321d 117-118,121,214-216
+providers/cloudflare/storage_test.go
+  h_9df9c32c3f321d 10,38,45-49,114-145
+providers/kubernetes/discovery_test.go
+  h_9df9c32c3f321d 390-392
+providers/kubernetes/env.go
+  h_9df9c32c3f321d 82
+providers/kubernetes/kubernetes_service.go
+  h_9df9c32c3f321d 81,92,107-108,111
+providers/kubernetes/metadata_patch.go
+  h_9df9c32c3f321d 87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5cf38bc0b8071c1c752509255356b1f25bb9d9ef",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
