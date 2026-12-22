@@ -1,0 +1,14 @@
+cmd/provider_cmd_github_test.go
+  h_9df9c32c3f321d 147,154,161,192-193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "94544c3bf5bb8827d687b343bbe25b7b96b000ba",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
