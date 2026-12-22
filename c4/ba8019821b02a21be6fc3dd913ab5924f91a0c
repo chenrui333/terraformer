@@ -1,0 +1,62 @@
+docs/cloudflare.md
+  h_9df9c32c3f321d 188-189
+docs/github.md
+  h_9df9c32c3f321d 33-51,129-139
+docs/vault.md
+  h_9df9c32c3f321d 40
+providers/cloudflare/internal/cloudflarev7/cloudflarev7.go
+  h_9df9c32c3f321d 566-570
+providers/cloudflare/workers.go
+  h_9df9c32c3f321d 11,42-43,65-89
+providers/cloudflare/workers_test.go
+  h_9df9c32c3f321d 12,193-224
+providers/github/branch_protection.go
+  h_9df9c32c3f321d 19,32,50,78-82
+providers/github/github_provider.go
+  h_9df9c32c3f321d 163-171
+providers/github/github_service.go
+  h_9df9c32c3f321d 21-34
+providers/github/graphql.go
+  h_9df9c32c3f321d 1-24
+providers/github/inventory_test.go
+  h_9df9c32c3f321d 11-13,86-87,114-159,168
+providers/github/organizationWebhooks.go
+  h_9df9c32c3f321d 37-39
+providers/github/repositories.go
+  h_9df9c32c3f321d 8,67-72,113-115,139-141
+providers/github/repositories_test.go
+  h_9df9c32c3f321d 90,92,99-103
+providers/github/teams.go
+  h_9df9c32c3f321d 7,9,21-52,86-87,89-90,93-101,103-104,110-111,113-118,169-173
+providers/github/teams_test.go
+  h_9df9c32c3f321d 7,18-46,72-76,131-134
+providers/github/webhooks.go
+  h_9df9c32c3f321d 1-93
+providers/github/webhooks_test.go
+  h_9df9c32c3f321d 1-114
+providers/vault/plan.go
+  h_9df9c32c3f321d 119
+providers/vault/vault_service_generator.go
+  h_9df9c32c3f321d 135-141,145-151,216,240
+providers/vault/vault_service_generator_test.go
+  h_9df9c32c3f321d 191-210,220
+tests/providers/cloudflare_workers_case.py
+  h_9df9c32c3f321d 20-22,62
+tests/providers/github_case.py
+  h_9df9c32c3f321d 3,10-11,28-35,37,52,54-55,95-109,117
+tests/providers/github_repositories_case.py
+  h_9df9c32c3f321d 2,5,26-36,42-43,52-53,60-61,78,102-106
+tests/providers/vault_auth_case.py
+  h_9df9c32c3f321d 20-21,29-31,56-58,60-61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c4ba8019821b02a21be6fc3dd913ab5924f91a0c",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
