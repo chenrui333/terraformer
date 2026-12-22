@@ -52,7 +52,7 @@ def case(key):
             'google_compute_managed_ssl_certificate': ['shop-managed|MANAGED'],
             'google_compute_target_https_proxy': [f'web-https|{urls["selfLink"]}'],
             'google_compute_target_http_proxy': [f'web-http|{redirect["selfLink"]}'],
-            'google_compute_global_forwarding_rule': [f'web-http|{http["selfLink"]}|80-80', f'web-https|{https["selfLink"]}|443-443'],
+            'google_compute_global_forwarding_rule': [f'web-https|{https["selfLink"]}|443-443', f'web-http|{http["selfLink"]}|80-80'],
         })
     fixture['sensitive'].append('fixture-uploaded-certificate')
 

@@ -59,7 +59,7 @@ def case(key):
         reads={(COMPUTE, f'{COMPUTE_ROOT}/{c}/{item["name"]}'): item for c, items in collections.items() for item in items},
         expected={
             'google_compute_firewall': ['allow-https|INGRESS|900', 'deny-smtp|EGRESS|1000'],
-            'google_compute_router': [f'batch|batch|{region}', f'edge|edge|{region}'],
+            'google_compute_router': [f'batch|batch|{REGION}', f'edge|edge|{REGION}'],
             'google_compute_router_nat': [f'terraformer-fixture/{REGION}/batch/egress|batch|AUTO_ONLY|0',
                                           f'terraformer-fixture/{REGION}/edge/egress|edge|MANUAL_ONLY|128'],
             'google_compute_route': ['egress-direct|0.0.0.0/0||1000', 'via-appliance|172.16.0.0/12|10.32.0.9|800'],
