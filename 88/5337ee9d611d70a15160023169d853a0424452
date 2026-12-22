@@ -1,0 +1,16 @@
+providers/aws/aws_optional.go
+  h_9df9c32c3f321d 128-139,167-169
+providers/aws/aws_optional_test.go
+  h_9df9c32c3f321d 9,110-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "885337ee9d611d70a15160023169d853a0424452",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
