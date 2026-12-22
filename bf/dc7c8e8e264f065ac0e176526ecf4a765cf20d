@@ -1,0 +1,132 @@
+docs/azure.md
+  h_9df9c32c3f321d 249
+providers/azure/aks.go
+  h_9df9c32c3f321d 33-35
+providers/azure/analysis.go
+  h_9df9c32c3f321d 56-60
+providers/azure/app_service.go
+  h_9df9c32c3f321d 46-50
+providers/azure/application_gateway.go
+  h_9df9c32c3f321d 51-54
+providers/azure/azure_service.go
+  h_9df9c32c3f321d 15
+providers/azure/compatibility_test.go
+  h_9df9c32c3f321d 35-36
+providers/azure/container.go
+  h_9df9c32c3f321d 53-56,135-138
+providers/azure/cosmosdb.go
+  h_9df9c32c3f321d 135-138
+providers/azure/data_factory.go
+  h_9df9c32c3f321d 122
+providers/azure/database.go
+  h_9df9c32c3f321d 47
+providers/azure/database_test.go
+  h_9df9c32c3f321d 26-27
+providers/azure/databricks.go
+  h_9df9c32c3f321d 42
+providers/azure/disk.go
+  h_9df9c32c3f321d 52-55
+providers/azure/dns.go
+  h_9df9c32c3f321d 48-51
+providers/azure/eventhub.go
+  h_9df9c32c3f321d 42
+providers/azure/keyvault.go
+  h_9df9c32c3f321d 64-68
+providers/azure/load_balancer.go
+  h_9df9c32c3f321d 50-52
+providers/azure/log_analytics.go
+  h_9df9c32c3f321d 34-36
+providers/azure/managed_group.go
+  h_9df9c32c3f321d 8,12,21-22,41,45-51,59,63-94
+providers/azure/managed_group_test.go
+  h_9df9c32c3f321d 1-148
+providers/azure/management_lock.go
+  h_9df9c32c3f321d 42
+providers/azure/network_interface.go
+  h_9df9c32c3f321d 37-39
+providers/azure/network_security_group.go
+  h_9df9c32c3f321d 42
+providers/azure/network_watcher.go
+  h_9df9c32c3f321d 44
+providers/azure/ownership_test.go
+  h_9df9c32c3f321d 68
+providers/azure/postgresql_flexible.go
+  h_9df9c32c3f321d 51-53
+providers/azure/private_dns.go
+  h_9df9c32c3f321d 55-57
+providers/azure/private_endpoint.go
+  h_9df9c32c3f321d 42,76
+providers/azure/public_ip.go
+  h_9df9c32c3f321d 51-54,101-104
+providers/azure/purview.go
+  h_9df9c32c3f321d 42
+providers/azure/redis.go
+  h_9df9c32c3f321d 54-58
+providers/azure/resource_group.go
+  h_9df9c32c3f321d 7,54-57
+providers/azure/route_table.go
+  h_9df9c32c3f321d 42,96
+providers/azure/scaleset.go
+  h_9df9c32c3f321d 50-53
+providers/azure/ssh_public_key.go
+  h_9df9c32c3f321d 42
+providers/azure/storage_account.go
+  h_9df9c32c3f321d 50-53
+providers/azure/storage_blob.go
+  h_9df9c32c3f321d 12,89-91
+providers/azure/storage_blob_test.go
+  h_9df9c32c3f321d 38-40,269-293
+providers/azure/storage_container.go
+  h_9df9c32c3f321d 21-22,193-196
+providers/azure/subnet.go
+  h_9df9c32c3f321d 49-52,143-147
+providers/azure/synapse.go
+  h_9df9c32c3f321d 47,209
+providers/azure/virtual_machine.go
+  h_9df9c32c3f321d 51-54
+providers/azure/virtual_network.go
+  h_9df9c32c3f321d 51-54
+tests/providers/azurerm_aks_case.py
+  h_9df9c32c3f321d 3,33
+tests/providers/azurerm_case.py
+  h_9df9c32c3f321d 11-21,104
+tests/providers/azurerm_compute_case.py
+  h_9df9c32c3f321d 3,17
+tests/providers/azurerm_dns_case.py
+  h_9df9c32c3f321d 3,42-44
+tests/providers/azurerm_keyvault_case.py
+  h_9df9c32c3f321d 4,28
+tests/providers/azurerm_lb_case.py
+  h_9df9c32c3f321d 3
+tests/providers/azurerm_loganalytics_case.py
+  h_9df9c32c3f321d 3,23
+tests/providers/azurerm_network_case.py
+  h_9df9c32c3f321d 3,8,36-39
+tests/providers/azurerm_nic_case.py
+  h_9df9c32c3f321d 3
+tests/providers/azurerm_postgresql_case.py
+  h_9df9c32c3f321d 3,22-24
+tests/providers/azurerm_privatedns_case.py
+  h_9df9c32c3f321d 3
+tests/providers/azurerm_registry_case.py
+  h_9df9c32c3f321d 3,36,38-40
+tests/providers/azurerm_roleassignment_case.py
+  h_9df9c32c3f321d 3
+tests/providers/azurerm_sql_case.py
+  h_9df9c32c3f321d 3,42-43
+tests/providers/azurerm_storage_case.py
+  h_9df9c32c3f321d 3,26-28
+tests/providers/azurerm_subnet_case.py
+  h_9df9c32c3f321d 3,8,38-41,46-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bfdc7c8e8e264f065ac0e176526ecf4a765cf20d",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
