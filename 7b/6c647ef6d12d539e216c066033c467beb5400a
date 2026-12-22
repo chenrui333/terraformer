@@ -1,0 +1,42 @@
+docs/gcp.md
+  h_9df9c32c3f321d 35-36,104,155-156,160-161,164,193-226
+providers/gcp/artifactRegistry.go
+  h_9df9c32c3f321d 1-68
+providers/gcp/clouddns.go
+  h_9df9c32c3f321d 15-18,25-38,42,44,52-61,63-67,69,72,85,94-101,104-115
+providers/gcp/gcp_provider.go
+  h_9df9c32c3f321d 174,194-197,223
+providers/gcp/kms.go
+  h_9df9c32c3f321d 7,9-10,18-21,27-68,70-72,75-76,79-88,90-97,99-102,109,113,117-120,122-125
+providers/gcp/kms_test.go
+  h_9df9c32c3f321d 7,10,15,19-33,36-37,39-43,45-49,51,54,56-63,65-68,70-107,111-128
+providers/gcp/labels.go
+  h_9df9c32c3f321d 1-44
+providers/gcp/locations.go
+  h_9df9c32c3f321d 1-40
+providers/gcp/ownership_test.go
+  h_9df9c32c3f321d 1-121
+providers/gcp/routers.go
+  h_9df9c32c3f321d 13-16,22-42,44,53,57,63,65-77
+providers/gcp/routes.go
+  h_9df9c32c3f321d 17-26,28,35-41,44,48
+providers/gcp/secretManager.go
+  h_9df9c32c3f321d 1-67
+providers/gcp/sslCertificates.go
+  h_9df9c32c3f321d 8,18-30,32,41,45
+tests/providers/functional.py
+  h_9df9c32c3f321d 52
+tests/providers/google_secretmanager_case.py
+  h_9df9c32c3f321d 16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7b6c647ef6d12d539e216c066033c467beb5400a",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
