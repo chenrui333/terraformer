@@ -87,8 +87,9 @@ def case(key):
             if path == base + '/users':
                 paged = query.get('first') == ['0'] and query.get('max') == ['100']
                 return (200, [user]) if paged else None
-            if path in members and query == {'max': ['50'], 'first': ['0']}:
-                return 200, members[path]
+            # The provider asks for pages until one is empty.
+            if path in members and query in ({'max': ['50'], 'first': ['0']}, {'max': ['50'], 'first': ['50']}):
+                return 200, members[path] if query['first'] == ['0'] else []
             if path in {**lists, **details} and not query:
                 return 200, lists.get(path, details.get(path))
         return common(method, host, path, query, headers, body)
