@@ -492,6 +492,9 @@ func (g *FirewallNetworkingGenerator) createVlanInterfaceResources() []terraform
 }
 
 func (g *FirewallNetworkingGenerator) createZoneResources() []terraformutils.Resource {
+	if !g.perVsys("panos_zone") {
+		return nil
+	}
 	return g.createResourcesFromList(
 		getGeneric{g.client.(*pango.Firewall).Network.Zone, []string{g.vsys}},
 		g.vsys+":", false, "panos_zone", false, "",

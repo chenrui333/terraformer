@@ -62,9 +62,15 @@ for a firewall or `panorama_*` for Panorama. You can omit unwanted groups with
 If the device refuses a read or does not answer, the import stops and names the
 objects it could not read. Give the account read access to them, or omit the
 group. Unused categories, and Google Cloud objects on a Panorama without the
-GCP plugin, are not errors. A `--vsys` that the firewall does not list is an
-error. An interface deleted during discovery is skipped
+GCP plugin, are not errors. An interface deleted during discovery is skipped
 and logged.
+
+A `--vsys` that the firewall does not list is an error. If the firewall refuses
+to list its virtual systems, for example to an account limited to one of them,
+Terraformer logs that it could not verify the name and continues. Check the
+name in that case: a mistyped one imports only objects that belong to the whole
+device, such as IKE gateways, and nothing from a vsys. `--vsys=shared` skips
+zones and all policy rules, which exist only in a vsys.
 
 The following are Terraformer resource groups and the v1 resource types they
 discover. Terraformer seeds state for provider reads; not every listed type

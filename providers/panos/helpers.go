@@ -3,13 +3,16 @@
 package panos
 
 import (
+	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 	"unicode"
 
 	"github.com/PaloAltoNetworks/pango"
 	"github.com/PaloAltoNetworks/pango/dev"
+	panoserrors "github.com/PaloAltoNetworks/pango/errors"
 	"github.com/PaloAltoNetworks/pango/netw"
 	"github.com/PaloAltoNetworks/pango/pnrm"
 	"github.com/PaloAltoNetworks/pango/poli"
@@ -58,7 +61,7 @@ func connect() (interface{}, error) {
 
 // SelectVsys connects to the device and returns the virtual systems to import.
 // A device reports no objects for a vsys that does not exist, so a firewall
-// must list each requested name. Panorama ignores the names.
+// must list each requested name unless it refuses the list. Panorama ignores the names.
 func SelectVsys(names []string) ([]string, interface{}, error) {
 	client, err := Initialize()
 	if err != nil {
@@ -73,13 +76,20 @@ func SelectVsys(names []string) ([]string, interface{}, error) {
 		return names, c, nil
 	case *pango.Firewall:
 		existing, err := c.Vsys.GetList()
+		// Operation denied, unauthorized request, and forbidden.
+		refusal, ok := errors.AsType[panoserrors.Panos](err)
+		if ok && slices.Contains([]int{15, 16, 403}, refusal.Code) && len(names) > 0 {
+			// An account limited to one vsys may not be able to list them.
+			log.Printf("panos: the device refused to list virtual systems; cannot verify that %q exist", names)
+			return names, c, nil
+		}
 		if err != nil {
 			return nil, nil, importreport.Guidance("panos: cannot list virtual systems; check that the device is reachable and the account can read its configuration")
 		}
-		if len(existing) == 0 {
-			return nil, nil, importreport.Guidance("panos: the device returned no virtual systems")
-		}
 		if len(names) == 0 {
+			if len(existing) == 0 {
+				return nil, nil, importreport.Guidance("panos: the device returned no virtual systems")
+			}
 			return existing, c, nil
 		}
 		for _, name := range names {
