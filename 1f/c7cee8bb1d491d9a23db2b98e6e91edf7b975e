@@ -1,0 +1,24 @@
+providers/azure/arm_id.go
+  h_9df9c32c3f321d 156-171
+providers/azure/container.go
+  h_9df9c32c3f321d 65-67,85-88,90,157-161,187
+providers/azure/keyvault.go
+  h_9df9c32c3f321d 18-27
+providers/azure/ownership_test.go
+  h_9df9c32c3f321d 189-210
+tests/providers/azurerm_nic_case.py
+  h_9df9c32c3f321d 28
+tests/providers/azurerm_registry_case.py
+  h_9df9c32c3f321d 24,27,32-33,40,42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1fc7cee8bb1d491d9a23db2b98e6e91edf7b975e",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
