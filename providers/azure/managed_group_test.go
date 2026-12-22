@@ -182,6 +182,21 @@ func TestManagedGroupItself(t *testing.T) {
 	}
 }
 
+// Exact child IDs must neither list the groups nor read any other parent.
+func TestExactChildrenReadOneParent(t *testing.T) {
+	const servers = "/providers/Microsoft.Sql/servers/"
+	const rule = "/subscriptions/sub/resourceGroups/nodes" + servers + "main/firewallRules/office"
+	tr := armResponses{
+		"/subscriptions/sub/providers/Microsoft.Sql/servers": `{"value":[{"id":"/subscriptions/sub/resourceGroups/nodes` + servers + `main","name":"main"},
+			{"id":"/subscriptions/sub/resourceGroups/rg` + servers + `other","name":"other"}]}`,
+		strings.TrimSuffix(rule, "/office"): `{"value":[{"id":"` + rule + `","name":"office"}]}`,
+	}
+	resources, err := discoverARM(t, "database", "", tr, "mssql_firewall_rule="+rule)
+	if err != nil || armIDs(resources) != rule {
+		t.Fatalf("got %q, %v", armIDs(resources), err)
+	}
+}
+
 // Parents without a resource of their own must not have their children read.
 func TestManagedParentsAreNotRead(t *testing.T) {
 	for _, tt := range []struct{ selector, collection, properties string }{

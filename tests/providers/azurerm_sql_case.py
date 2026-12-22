@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Typed Azure SQL child discovery without taking ownership of server credentials."""
-from azurerm_case import BASE, GROUP_ID, GROUP_LIST, arm_case, managed
+from azurerm_case import BASE, GROUP_ID, arm_case, managed
 
 
 def case(key):
@@ -35,11 +35,12 @@ def case(key):
             'properties': {'state': 'Ready', 'licenseType': 'LicenseIncluded', 'zoneRedundant': False,
                            'maintenanceConfigurationId': maintenance, 'maxSizeBytes': 256 * 1024**3,
                            'perDatabaseSettings': {'minCapacity': 1, 'maxCapacity': 2}}}
+    # Exact IDs need neither the resource groups nor the children of another server.
     return arm_case(
         ['--resources=database', '--filter=mssql_firewall_rule=' + firewall_id,
          '--filter=mssql_virtual_network_rule=' + vnet_rule_id, '--filter=mssql_elasticpool=' + pool_id,
          '--filter=mssql_failover_group=' + group_id],
-        {BASE + servers: ('2021-02-01-preview', [managed(server), server]), **GROUP_LIST,
+        {BASE + servers: ('2021-02-01-preview', [managed(server), server]),
          rules: ('2020-11-01-preview', [firewall]),
          networks: ('2020-11-01-preview', [vnet_rule]), pools: ('2021-08-01-preview', [pool]),
          groups: ('2020-11-01-preview', [group])},

@@ -67,10 +67,11 @@ func inManagedGroup(managed map[string]bool, group string) (bool, error) {
 	return owned, nil
 }
 
-// skipManaged reports whether an object is in a managed group, unless its
-// exact ID, or that of one of its children, is selected. kinds are the types
-// that the object and its children produce. The groups are listed only for an
-// object that the ID filters can retain.
+// skipManaged reports whether to leave out an object and its children. It
+// keeps an object if its exact ID, or that of a child, is selected. Otherwise
+// it skips one that the ID filters exclude, without listing the groups, and one
+// in a managed group. kinds are the types that the object and its children
+// produce.
 func (az *AzureService) skipManaged(id string, kinds ...string) (bool, error) {
 	parts := strings.Split(id, "/")
 	if len(parts) < 5 || !strings.EqualFold(parts[3], "resourceGroups") {
@@ -88,12 +89,15 @@ func (az *AzureService) skipManaged(id string, kinds ...string) (bool, error) {
 			}
 		}
 	}
-	// No filter names this object, so the cleanup after discovery drops each
-	// of its types that has an ID filter.
+	// No filter names this object, so the cleanup after discovery would drop
+	// each of its types that has an ID filter.
 	if !slices.ContainsFunc(kinds, func(kind string) bool {
 		return !slices.ContainsFunc(filters, func(f terraformutils.ResourceFilter) bool { return f.IsApplicable(kind) })
 	}) {
-		return false, nil
+		// A child can have a data plane URL, which does not show its parent.
+		return !slices.ContainsFunc(filters, func(f terraformutils.ResourceFilter) bool {
+			return slices.ContainsFunc(f.AcceptableValues, func(value string) bool { return !strings.HasPrefix(value, "/") })
+		}), nil
 	}
 	managed, err := az.managedGroups()
 	if err != nil {
