@@ -203,6 +203,48 @@ func TestRDSProxyTargetsExcludeClusterMembers(t *testing.T) {
 	}
 }
 
+func TestRDSSnapshotsExcludeServiceOwned(t *testing.T) {
+	g, svc := rdsTestDiscovery(t, map[string]string{
+		"DescribeDBSnapshots": `<DBSnapshots>
+			<DBSnapshot><DBSnapshotIdentifier>rds:orders-2024-01-02-03-04</DBSnapshotIdentifier><SnapshotType>automated</SnapshotType></DBSnapshot>
+			<DBSnapshot><DBSnapshotIdentifier>awsbackup:job-1</DBSnapshotIdentifier><SnapshotType>awsbackup</SnapshotType></DBSnapshot>
+			<DBSnapshot><DBSnapshotIdentifier>orders-release</DBSnapshotIdentifier><SnapshotType>manual</SnapshotType></DBSnapshot>
+		</DBSnapshots>`,
+		"DescribeDBClusterSnapshots": `<DBClusterSnapshots>
+			<DBClusterSnapshot><DBClusterSnapshotIdentifier>rds:aurora-2024-01-02-03-04</DBClusterSnapshotIdentifier><SnapshotType>automated</SnapshotType></DBClusterSnapshot>
+			<DBClusterSnapshot><DBClusterSnapshotIdentifier>awsbackup:job-2</DBClusterSnapshotIdentifier><SnapshotType>manual</SnapshotType></DBClusterSnapshot>
+			<DBClusterSnapshot><DBClusterSnapshotIdentifier>aurora-release</DBClusterSnapshotIdentifier><SnapshotType>manual</SnapshotType></DBClusterSnapshot>
+		</DBClusterSnapshots>`,
+	})
+	if err := g.loadDBInstanceSnapshots(svc); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.loadDBClusterSnapshots(svc); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := rdsTestIdentities(g.Resources), "aws_db_snapshot=orders-release aws_db_cluster_snapshot=aurora-release"; got != want {
+		t.Fatalf("resources = %s, want %s", got, want)
+	}
+}
+
+func TestRDSOptionGroupsSkipMaskedSettings(t *testing.T) {
+	group := func(name, value, fallback string) string {
+		return `<OptionGroup><OptionGroupName>` + name + `</OptionGroupName><Options><Option><OptionName>OEM_AGENT</OptionName><OptionSettings>
+			<OptionSetting><Name>OMS_HOST</Name><Value>oms.example.test</Value></OptionSetting>
+			<OptionSetting><Name>AGENT_REGISTRATION_PASSWORD</Name><Value>` + value + `</Value>` + fallback + `</OptionSetting>
+		</OptionSettings></Option></Options></OptionGroup>`
+	}
+	g, svc := rdsTestDiscovery(t, map[string]string{"DescribeOptionGroups": `<OptionGroupsList>` +
+		group("masked", "****", "") + group("unset", "****", "<DefaultValue>****</DefaultValue>") + group("plain", "visible", "") +
+		`</OptionGroupsList>`})
+	if err := g.loadOptionGroups(svc); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := rdsTestIdentities(g.Resources), "aws_db_option_group=unset aws_db_option_group=plain"; got != want {
+		t.Fatalf("resources = %s, want %s", got, want)
+	}
+}
+
 func TestRDSOptionGroupSeedsPortAndVersion(t *testing.T) {
 	r := newRDSOptionGroupResource(rdstypes.OptionGroup{
 		OptionGroupName: aws.String("oracle"),

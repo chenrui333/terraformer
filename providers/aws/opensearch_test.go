@@ -283,6 +283,44 @@ func TestNewOpenSearchConnections(t *testing.T) {
 	assertOpenSearchAttribute(t, inbound, "connection_id", "conn-123")
 }
 
+func TestElasticsearchAndOpenSearchDomainsHaveOneOwner(t *testing.T) {
+	engines := map[string]string{"legacy": "Elasticsearch", "search": "OpenSearch"}
+	service := discoveryService(func(req *http.Request) (*http.Response, error) {
+		body := `{"DomainStatus":{"DomainName":"search","Created":true}}`
+		if strings.HasSuffix(req.URL.Path, "/domain") {
+			// Like AWS, list every engine unless the request selects one.
+			var names []string
+			for name, engine := range engines {
+				if want := req.URL.Query().Get("engineType"); want == "" || want == engine {
+					names = append(names, `{"DomainName":"`+name+`","EngineType":"`+engine+`"}`)
+				}
+			}
+			body = `{"DomainNames":[` + strings.Join(names, ",") + `]}`
+		}
+		resp, err := discoveryXML(200, body)
+		resp.Header.Set("Content-Type", "application/json")
+		return resp, err
+	})
+	legacy := &EsGenerator{AWSService: service}
+	if err := legacy.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	if got := rdsTestIdentities(legacy.Resources); got != "aws_elasticsearch_domain=legacy" {
+		t.Errorf("es resources = %s", got)
+	}
+	cfg, err := service.generateConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := &OpenSearchGenerator{}
+	if _, err := current.loadDomains((*opensearchSDKReader)(opensearch.NewFromConfig(cfg))); err != nil {
+		t.Fatal(err)
+	}
+	if got := rdsTestIdentities(current.Resources); got != "aws_opensearch_domain=search" {
+		t.Errorf("opensearch resources = %s", got)
+	}
+}
+
 func TestOpenSearchDiscoveryFailures(t *testing.T) {
 	const denied = `{"__type":"AccessDeniedException","message":"failed"}`
 	for _, tc := range []struct {
