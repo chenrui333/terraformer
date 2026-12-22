@@ -22,5 +22,14 @@ func (BucketState) prepareRecovery(context.Context, []*transaction) (io.Closer, 
 	return nil, errLocalOnly
 }
 
+func (remote *remoteState) started() bool {
+	var progress struct {
+		Attempt *string `json:"attempt"`
+		Written *int64  `json:"written_generation"`
+	}
+	err := json.Unmarshal(remote.RawMessage, &progress)
+	return err != nil || progress.Attempt == nil || *progress.Attempt != "" || progress.Written == nil || *progress.Written != 0
+}
+
 func (*remoteState) upload(context.Context, *transaction) error   { return errLocalOnly }
 func (*remoteState) rollback(context.Context, *transaction) error { return errLocalOnly }

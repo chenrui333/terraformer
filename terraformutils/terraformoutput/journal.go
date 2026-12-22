@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/gofrs/flock"
 )
@@ -92,7 +93,7 @@ func begin(path string) (*transaction, error) {
 	if err := checkDestination(path); err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Clean(path), 0o700); err != nil {
+	if err := MkdirAll(path); err != nil {
 		return nil, err
 	}
 	tx, err := reserve(path, true)
@@ -117,6 +118,56 @@ func begin(path string) (*transaction, error) {
 		return nil, errors.Join(err, tx.close())
 	}
 	return tx, nil
+}
+
+// MkdirAll creates private directories. Syncing the contents of a new directory
+// does not preserve its name after power loss; that needs a sync of its parent.
+func MkdirAll(path string) error {
+	path = filepath.Clean(path)
+	parent := filepath.Dir(path)
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) || parent == path {
+		return os.MkdirAll(path, 0o700)
+	}
+	if err := MkdirAll(parent); err != nil {
+		return err
+	}
+	if runtime.GOOS == "windows" {
+		return os.MkdirAll(path, 0o700)
+	}
+	dir, err := os.Open(parent)
+	if errors.Is(err, fs.ErrPermission) {
+		// A directory can allow new entries without allowing the read access
+		// needed to sync it. That must not prevent an import.
+		return os.MkdirAll(path, 0o700)
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		return errors.Join(err, dir.Close())
+	}
+	return syncHandle(dir)
+}
+
+// SyncDir makes completed creations and renames in a directory durable.
+func SyncDir(path string) error {
+	if runtime.GOOS == "windows" { // Windows cannot FlushFileBuffers on a directory.
+		return nil
+	}
+	dir, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	return syncHandle(dir)
+}
+
+func syncHandle(dir *os.File) error {
+	err := dir.Sync()
+	// Some network and user-space filesystems cannot sync a directory.
+	if errors.Is(err, errors.ErrUnsupported) || errors.Is(err, syscall.EINVAL) {
+		err = nil
+	}
+	return errors.Join(err, dir.Close())
 }
 
 func checkDestination(path string) error {
@@ -493,10 +544,7 @@ func (tx *transaction) removePayload(dir string, m manifest) error {
 			name := prefix + entry.Name()
 			// Before the first intent the renderer may have failed partway
 			// through writing a file, without producing a complete manifest.
-			hash := m.Files[name]
-			if name == stateName && m.Remote != "" {
-				hash = m.Remote
-			}
+			hash := m.hash(name)
 			owned := hash != ""
 			if dir == staged && m.Files[manifestName] == "" && tx.phase == "" {
 				owned = generatedName(name) || name == manifestName

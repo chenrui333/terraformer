@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
+	"github.com/chenrui333/terraformer/terraformutils"
 )
 
 func TestAppendAccountAccessInfrastructureTargetResources(t *testing.T) {
@@ -176,5 +177,27 @@ func TestAppendScopedAccessResourcesListsApplicationsOnce(t *testing.T) {
 	}
 	if shortLivedCertificates != 1 {
 		t.Fatalf("short-lived certificate resources = %d, want 1", shortLivedCertificates)
+	}
+}
+
+func TestAccessRulesKeepSelectorsWithoutArguments(t *testing.T) {
+	r := terraformutils.NewSimpleResource("policy", "policy", "cloudflare_zero_trust_access_policy", "cloudflare", nil)
+	// The flatmap conversion already lost the first rule.
+	r.Item = map[string]interface{}{"name": "Visitors", "include": []interface{}{
+		map[string]interface{}{"email_domain": map[string]interface{}{"domain": "example.test"}},
+	}}
+	r.InstanceState.SetTypedAttributes([]byte(`{"id":"policy","exclude":null,"require":[],"include":[
+		{"everyone":{},"email_domain":null},{"everyone":null,"email_domain":{"domain":"example.test"}}]}`))
+	g := &AccessGenerator{}
+	g.Resources = []terraformutils.Resource{r}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]interface{}{"name": "Visitors", "include": []interface{}{
+		map[string]interface{}{"everyone": map[string]interface{}{}},
+		map[string]interface{}{"email_domain": map[string]interface{}{"domain": "example.test"}},
+	}}
+	if !reflect.DeepEqual(r.Item, want) {
+		t.Fatalf("access rules = %v", r.Item)
 	}
 }

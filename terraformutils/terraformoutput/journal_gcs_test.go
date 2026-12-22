@@ -7,6 +7,7 @@ package terraformoutput
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -58,5 +59,78 @@ func TestRecoverPendingProgress(t *testing.T) {
 			}
 			assertAbsent(t, dir, journal, "live.tf", manifestName)
 		})
+	}
+}
+
+func TestRecoverStagedBucketCrash(t *testing.T) {
+	for _, tc := range []string{"first publication", "downloaded", "partial download", "peer recorded"} {
+		for _, passBucket := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/bucket=%v", tc, passBucket), func(t *testing.T) {
+				recovering := false
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					switch {
+					case recovering:
+						t.Errorf("recovery of staged output contacted GCS: %s", r.Method)
+						w.WriteHeader(http.StatusBadRequest)
+					case r.Method == http.MethodPost:
+						fmt.Fprint(w, `{"generation":"17"}`)
+					default:
+						w.Header().Set("X-Goog-Generation", "17")
+						fmt.Fprint(w, `{"version":4,"resources":[{"type":"test_item","name":"before"}]}`)
+					}
+				}))
+				defer server.Close()
+				t.Setenv("STORAGE_EMULATOR_HOST", server.URL)
+				bucket := &BucketState{Name: "example"}
+				paths := []string{t.TempDir(), t.TempDir()}
+				if tc != "first publication" {
+					if err := Publish(t.Context(), []Generation{testGeneration(paths[0], "before"), testGeneration(paths[1], "before")}, bucket); err != nil {
+						t.Fatal(err)
+					}
+				}
+				live := captureLive(t, paths)
+				var transactions []*transaction
+				for _, path := range paths {
+					tx, err := begin(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					transactions = append(transactions, tx)
+					tx.ID, tx.Leader, tx.Path = "batch", paths[0], path
+					if err := tx.prepare(testGeneration(path, "after"), true); err != nil {
+						t.Fatal(err)
+					}
+				}
+				client, err := bucket.prepare(t.Context(), transactions)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := client.Close(); err != nil {
+					t.Fatal(err)
+				}
+				switch tc {
+				case "partial download":
+					writeJournal(t, transactions[1], backup+stateName, `{"version":4`)
+				case "peer recorded":
+					if err := transactions[1].prepareJournal(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := closeTransactions(transactions); err != nil {
+					t.Fatal(err)
+				}
+				recovering = true
+				if !passBucket {
+					bucket = nil
+				}
+				if err := Recover(t.Context(), paths, bucket); err != nil {
+					t.Fatal(err)
+				}
+				live()
+				for _, path := range paths {
+					assertAbsent(t, path, journal)
+				}
+			})
+		}
 	}
 }

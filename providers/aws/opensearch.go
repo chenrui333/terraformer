@@ -6,14 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strconv"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/opensearch"
 	opensearchtypes "github.com/aws/aws-sdk-go-v2/service/opensearch/types"
-	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
 const (
@@ -39,32 +38,10 @@ type OpenSearchGenerator struct {
 	AWSService
 }
 
-type openSearchOptionalResourceLoader struct {
-	name string
-	load func() error
-}
-
-func (g *OpenSearchGenerator) loadOptionalResources(loaders []openSearchOptionalResourceLoader) error {
-	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if openSearchOptionalResourceErrorSkippable(err) {
-				log.Printf("Skipping OpenSearch %s: %v", loader.name, err)
-				continue
-			}
-			log.Printf("Failed OpenSearch %s discovery: %v", loader.name, err)
-			return fmt.Errorf("loading OpenSearch %s: %w", loader.name, err)
-		}
-	}
-	return nil
-}
-
-func openSearchOptionalResourceErrorSkippable(err error) bool {
+// A domain can be deleted between listing and describing it.
+func openSearchNotFound(err error) bool {
 	var notFound *opensearchtypes.ResourceNotFoundException
-	if errors.As(err, &notFound) {
-		return true
-	}
-	var apiErr smithy.APIError
-	return errors.As(err, &apiErr) && strings.Contains(strings.ToLower(apiErr.ErrorCode()), "accessdenied")
+	return errors.As(err, &notFound)
 }
 
 func (g *OpenSearchGenerator) InitResources() error {
@@ -78,27 +55,57 @@ func (g *OpenSearchGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	return g.loadOptionalResources([]openSearchOptionalResourceLoader{
-		{name: "VPC endpoints", load: func() error { return g.loadVPCEndpoints(svc) }},
-		{name: "package associations", load: func() error { return g.loadPackageAssociations(svc, domains) }},
-		{name: "outbound connections", load: func() error { return g.loadOutboundConnections(svc) }},
-		{name: "inbound connection accepters", load: func() error { return g.loadInboundConnectionAccepters(svc) }},
-	})
+	if err := g.loadVPCEndpoints(svc); err != nil {
+		return fmt.Errorf("loading OpenSearch VPC endpoints: %w", err)
+	}
+	if err := g.loadPackageAssociations(svc, domains); err != nil {
+		return fmt.Errorf("loading OpenSearch package associations: %w", err)
+	}
+	if err := g.loadOutboundConnections(svc); err != nil {
+		return fmt.Errorf("loading OpenSearch outbound connections: %w", err)
+	}
+	if err := g.loadInboundConnectionAccepters(svc); err != nil {
+		return fmt.Errorf("loading OpenSearch inbound connection accepters: %w", err)
+	}
+	return nil
 }
 
 func (g *OpenSearchGenerator) PostConvertHook() error {
+	policies := map[string]bool{}
+	for _, r := range g.Resources {
+		if r.InstanceInfo != nil && r.InstanceInfo.Type == openSearchDomainPolicyResourceType {
+			policies[r.InstanceState.Attributes["domain_name"]] = true
+		}
+	}
 	for i := range g.Resources {
-		if g.Resources[i].InstanceInfo == nil {
+		r := &g.Resources[i]
+		if r.InstanceInfo == nil {
 			continue
 		}
-		switch g.Resources[i].InstanceInfo.Type {
+		switch r.InstanceInfo.Type {
 		case openSearchDomainResourceType:
-			cleanOpenSearchDomainItem(&g.Resources[i])
+			// Filters can leave the domain as the only owner of its policy.
+			if policies[r.InstanceState.Attributes["domain_name"]] {
+				delete(r.Item, "access_policies")
+			}
+			wrapOpenSearchPolicyHeredoc(g, r)
+			cleanOpenSearchDomainItem(r)
 		case openSearchDomainPolicyResourceType:
-			wrapOpenSearchDomainPolicyHeredoc(g, &g.Resources[i])
+			wrapOpenSearchPolicyHeredoc(g, r)
 		}
 	}
 	return nil
+}
+
+// A description serves the domain and every resource derived from it.
+func (g *OpenSearchGenerator) wantsDomain(name string) bool {
+	is := func(want string) func(string) bool {
+		return func(id string) bool { return id == want }
+	}
+	return awsIDFiltersMatch(g.Filter, "opensearch_domain", is(name)) ||
+		awsIDFiltersMatch(g.Filter, "opensearch_domain_policy", is(openSearchDomainPolicyIDPrefix+name)) ||
+		awsIDFiltersMatch(g.Filter, "opensearch_domain_saml_options", is(name)) ||
+		awsIDFiltersMatch(g.Filter, "opensearch_package_association", func(id string) bool { return strings.HasPrefix(id, name+"-") })
 }
 
 func (g *OpenSearchGenerator) loadDomains(svc *opensearchSDKReader) ([]opensearchtypes.DomainStatus, error) {
@@ -111,17 +118,17 @@ func (g *OpenSearchGenerator) loadDomains(svc *opensearchSDKReader) ([]opensearc
 	var domains []opensearchtypes.DomainStatus
 	for _, domainInfo := range output.DomainNames {
 		name := StringValue(domainInfo.DomainName)
-		if name == "" {
+		if name == "" || !g.wantsDomain(name) {
 			continue
 		}
 		domainOutput, err := svc.DescribeDomain(context.TODO(), &opensearch.DescribeDomainInput{
 			DomainName: &name,
 		})
 		if err != nil {
-			if openSearchOptionalResourceErrorSkippable(err) {
+			if openSearchNotFound(err) {
 				continue
 			}
-			return nil, err
+			return nil, fmt.Errorf("describing OpenSearch domain: %w", err)
 		}
 		if domainOutput.DomainStatus == nil {
 			continue
@@ -144,9 +151,13 @@ func (g *OpenSearchGenerator) loadDomains(svc *opensearchSDKReader) ([]opensearc
 func (g *OpenSearchGenerator) loadVPCEndpoints(svc *opensearchSDKReader) error {
 	var ids []string
 	input := &opensearch.ListVpcEndpointsInput{}
+	seen := awsPageTokens{}
 	for {
 		output, err := svc.ListVpcEndpoints(context.TODO(), input)
 		if err != nil {
+			return awsOptionalPageError(err, len(seen) == 0)
+		}
+		if err := seen.check("ListVpcEndpoints", output.NextToken, false); err != nil {
 			return err
 		}
 		for _, summary := range output.VpcEndpointSummaryList {
@@ -164,10 +175,12 @@ func (g *OpenSearchGenerator) loadVPCEndpoints(svc *opensearchSDKReader) error {
 			VpcEndpointIds: chunk,
 		})
 		if err != nil {
-			if openSearchOptionalResourceErrorSkippable(err) {
-				continue
-			}
 			return err
+		}
+		for _, failure := range output.VpcEndpointErrors {
+			if failure.ErrorCode != opensearchtypes.VpcEndpointErrorCodeEndpointNotFound {
+				return fmt.Errorf("DescribeVpcEndpoints: incomplete response: %s", failure.ErrorCode)
+			}
 		}
 		for _, endpoint := range output.VpcEndpoints {
 			if resource, ok := newOpenSearchVPCEndpointResource(endpoint); ok {
@@ -184,12 +197,19 @@ func (g *OpenSearchGenerator) loadPackageAssociations(svc *opensearchSDKReader, 
 		p := opensearch.NewListPackagesForDomainPaginator(svc, &opensearch.ListPackagesForDomainInput{
 			DomainName: &domainName,
 		})
+		seen := awsPageTokens{}
 		for p.HasMorePages() {
 			page, err := p.NextPage(context.TODO())
 			if err != nil {
-				if openSearchOptionalResourceErrorSkippable(err) {
+				if openSearchNotFound(err) {
 					break
 				}
+				if err := awsOptionalPageError(err, len(seen) == 0); err != nil {
+					return err
+				}
+				break
+			}
+			if err := seen.check("ListPackagesForDomain", page.NextToken, false); err != nil {
 				return err
 			}
 			for _, association := range page.DomainPackageDetailsList {
@@ -204,9 +224,13 @@ func (g *OpenSearchGenerator) loadPackageAssociations(svc *opensearchSDKReader, 
 
 func (g *OpenSearchGenerator) loadOutboundConnections(svc *opensearchSDKReader) error {
 	p := opensearch.NewDescribeOutboundConnectionsPaginator(svc, &opensearch.DescribeOutboundConnectionsInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return awsOptionalPageError(err, len(seen) == 0)
+		}
+		if err := seen.check("DescribeOutboundConnections", page.NextToken, false); err != nil {
 			return err
 		}
 		for _, connection := range page.Connections {
@@ -220,9 +244,13 @@ func (g *OpenSearchGenerator) loadOutboundConnections(svc *opensearchSDKReader) 
 
 func (g *OpenSearchGenerator) loadInboundConnectionAccepters(svc *opensearchSDKReader) error {
 	p := opensearch.NewDescribeInboundConnectionsPaginator(svc, &opensearch.DescribeInboundConnectionsInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return awsOptionalPageError(err, len(seen) == 0)
+		}
+		if err := seen.check("DescribeInboundConnections", page.NextToken, false); err != nil {
 			return err
 		}
 		for _, connection := range page.Connections {
@@ -239,7 +267,7 @@ func newOpenSearchDomainResource(domain opensearchtypes.DomainStatus) (terraform
 	if importID == "" || !openSearchDomainImportable(domain) {
 		return terraformutils.Resource{}, false
 	}
-	return terraformutils.NewResource(
+	resource := terraformutils.NewResource(
 		importID,
 		openSearchResourceName("domain", importID),
 		openSearchDomainResourceType,
@@ -247,7 +275,10 @@ func newOpenSearchDomainResource(domain opensearchtypes.DomainStatus) (terraform
 		map[string]string{"domain_name": importID},
 		openSearchAllowEmptyValues,
 		map[string]interface{}{},
-	), true
+	)
+	// The importer turns the name into the ARN that provider read uses for tags.
+	resource.InstanceState.Meta = map[string]any{tfcompat.MetaKeyImportBeforeRead: true}
+	return resource, true
 }
 
 func newOpenSearchDomainPolicyResource(domain opensearchtypes.DomainStatus) (terraformutils.Resource, bool) {
@@ -617,10 +648,6 @@ func cleanOpenSearchDomainItem(resource *terraformutils.Resource) {
 	if resource.Item == nil {
 		return
 	}
-	delete(resource.Item, "access_policies")
-	if resource.InstanceState != nil {
-		delete(resource.InstanceState.Attributes, "access_policies")
-	}
 	if resource.InstanceState.Attributes["cognito_options.0.enabled"] == "false" {
 		delete(resource.Item, "cognito_options")
 	}
@@ -637,7 +664,7 @@ func cleanOpenSearchDomainItem(resource *terraformutils.Resource) {
 	}
 }
 
-func wrapOpenSearchDomainPolicyHeredoc(g *OpenSearchGenerator, resource *terraformutils.Resource) {
+func wrapOpenSearchPolicyHeredoc(g *OpenSearchGenerator, resource *terraformutils.Resource) {
 	if resource.Item == nil {
 		return
 	}

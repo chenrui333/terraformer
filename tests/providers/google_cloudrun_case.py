@@ -23,17 +23,24 @@ def case(key):
         'terminalCondition': {'type': 'Ready', 'state': 'CONDITION_SUCCEEDED'},
         'traffic': [{'type': 'TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST', 'percent': 100}],
         'ingress': 'INGRESS_TRAFFIC_INTERNAL_ONLY', 'launchStage': 'GA',
-        'uri': 'https://orders-fixture-uc.a.run.app',
+        'uri': 'https://orders-fixture-uc.a.run.app', 'labels': {'team': 'orders'},
     }
     secret = 'fixture-cloud-run-plaintext'
     unsafe = {**service, 'name': f'{parent}/inline', 'template': {
         **template, 'containers': [{**container, 'env': [{'name': 'PASSWORD', 'value': secret}]}],
     }}
     managed = {**service, 'name': f'{parent}/function', 'labels': {'goog-managed-by': 'cloudfunctions'}}
-    pending = {**service, 'name': f'{parent}/pending', 'reconciling': True}
+    failed = {**service, 'name': f'{parent}/failed', 'terminalCondition': {'type': 'Ready', 'state': 'CONDITION_FAILED'}}
     fixture = adc_case(key, 'cloudRun', region=REGION,
-                       discovery={(host, path): pages('services', [unsafe, managed], [pending, service])},
+                       discovery={(host, path): pages('services', [unsafe, managed], [failed, service])},
                        reads={(host, f'{path}/orders'): service},
                        expected={'google_cloud_run_v2_service': [f'{parent}/orders']})
     fixture['sensitive'].append(secret)
+
+    def verify(kind, attrs):
+        if attrs['labels'] != service['labels']:
+            raise RuntimeError('Cloud Run labels are missing from the configuration')
+        return attrs['id']
+
+    fixture['identity'] = verify
     return fixture

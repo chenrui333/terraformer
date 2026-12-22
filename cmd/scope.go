@@ -86,7 +86,14 @@ func (plan *ImportPlan) scopeTarget() []string {
 		return []string{arg(0), arg(1)} // endpoint and organization
 	case "google", "google-beta":
 		return []string{arg(0), arg(1)} // region and project
-	case "panos", "yandex", "openstack", "tencentcloud":
+	case "panos":
+		// A vsys name repeats on every firewall, so v1 adds a hashed endpoint.
+		// V2 combines the endpoint and location in a single argument.
+		if endpoint := arg(1); endpoint != "" {
+			return []string{arg(0), endpoint}
+		}
+		return []string{arg(0)}
+	case "yandex", "openstack", "tencentcloud":
 		return []string{arg(0)}
 	case "ibm":
 		vpc := 2

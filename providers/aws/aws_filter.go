@@ -42,6 +42,50 @@ func awsLookupValues(filters []terraformutils.ResourceFilter, kind string, field
 	return values
 }
 
+// A typed filter for one resource of a service narrows discovery to that type.
+// Global filters still need the full inventory for post-refresh matching.
+func awsWantsTypes(filters []terraformutils.ResourceFilter, prefix string, types ...string) bool {
+	typed := false
+	for _, f := range filters {
+		name := normalizeAWSFilterServiceName(f.ServiceName)
+		if name == "" || slices.Contains(types, name) {
+			return true
+		}
+		typed = typed || strings.HasPrefix(name, prefix)
+	}
+	return !typed
+}
+
+// Skip reads below a parent that no selected child can belong to. Children
+// are selected by the parent field or by an import ID that starts with it.
+func awsParentFilterAllows(filters []terraformutils.ResourceFilter, kind, field, parent string) bool {
+	for _, f := range filters {
+		if !f.IsApplicable(kind) || f.AcceptableValues == nil {
+			continue
+		}
+		if f.FieldPath != field && (f.FieldPath != "id" || f.ServiceName != kind) {
+			continue
+		}
+		if !slices.ContainsFunc(f.AcceptableValues, func(value string) bool {
+			id, _, composite := strings.Cut(value, "/")
+			return f.FieldPath == field && value == parent || f.FieldPath == "id" && (!composite || id == parent)
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+// Unlike the default cleanup this never removes duplicates by provider ID.
+// Use it where that ID is only unique below a parent, such as a stage name.
+func awsFilterResources(filters []terraformutils.ResourceFilter, resources []terraformutils.Resource, initial bool) []terraformutils.Resource {
+	return slices.DeleteFunc(resources, func(r terraformutils.Resource) bool {
+		return slices.ContainsFunc(filters, func(f terraformutils.ResourceFilter) bool {
+			return (f.FieldPath == "id") == initial && !f.Filter(r)
+		})
+	})
+}
+
 func awsTypedIDFilterValues(filters []terraformutils.ResourceFilter, serviceName string) map[string]bool {
 	return awsTypedFilterValues(filters, serviceName, "id")
 }
@@ -103,6 +147,18 @@ func awsHasApplicableFilter(filters []terraformutils.ResourceFilter, serviceName
 		}
 	}
 	return false
+}
+
+// awsIDFiltersMatch reports whether every ID filter applicable to kind accepts
+// an ID for which match is true. Child reads use it when a parent already
+// determines the only IDs its children can have.
+func awsIDFiltersMatch(filters []terraformutils.ResourceFilter, kind string, match func(string) bool) bool {
+	for _, f := range filters {
+		if f.FieldPath == "id" && f.IsApplicable(kind) && !slices.ContainsFunc(f.AcceptableValues, match) {
+			return false
+		}
+	}
+	return true
 }
 
 func awsIDFilterAllows(values map[string]bool, value string) bool {

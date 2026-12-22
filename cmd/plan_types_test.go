@@ -13,6 +13,35 @@ import (
 	"github.com/chenrui333/terraformer/version"
 )
 
+func TestSavedMainRouteAssociationRejected(t *testing.T) {
+	load := func(kind, filter string) error {
+		row := terraformutils.NewSimpleResource("rtbassoc-1", "example", kind, "aws", nil)
+		data, err := json.Marshal(ImportPlan{
+			Provider: "aws", Version: version.Version, ProviderSource: terraformutils.ProviderSource("aws"),
+			Options:          ImportOptions{Resources: []string{"route_table"}, Filter: []string{filter}},
+			ImportedResource: map[string][]terraformutils.Resource{"route_table": {row}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "plan.json")
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = LoadPlanfile(path)
+		return err
+	}
+	const legacy, current = "aws_main_route_table_association", "aws_route_table_association"
+	for _, tc := range [][2]string{{legacy, current + "=rtbassoc-1"}, {current, legacy + "=rtbassoc-1"}} {
+		if err := load(tc[0], tc[1]); err == nil || !strings.Contains(err.Error(), legacy) || !strings.Contains(err.Error(), "without destroying") {
+			t.Errorf("%v: expected migration guidance, got %v", tc, err)
+		}
+	}
+	if err := load(current, current+"=rtbassoc-1"); err != nil {
+		t.Errorf("explicit association: %v", err)
+	}
+}
+
 func TestRetiredPlanTypes(t *testing.T) {
 	for _, tc := range []struct{ provider, service, legacy, current string }{
 		{"logzio", "alerts", "logzio_alert", "logzio_alert_v2"},

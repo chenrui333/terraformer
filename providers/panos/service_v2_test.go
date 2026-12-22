@@ -116,7 +116,7 @@ func TestPanosV2ServiceObjects(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.service == "services" || tc.service == "service_groups" {
-				if tags, ok := r.Item["tags"].([]string); !ok || !slices.Equal(tags, []string{"Z", "A"}) {
+				if tags, ok := r.Item["tags"].([]any); !ok || !slices.Equal(tags, []any{"Z", "A"}) {
 					t.Fatalf("lost tag order: %v", r.Item)
 				}
 			}
@@ -127,7 +127,7 @@ func TestPanosV2ServiceObjects(t *testing.T) {
 					t.Fatalf("lost application order or override: %v (%v)", r.Item, err)
 				}
 			case "service_groups":
-				if members, ok := r.Item["members"].([]string); !ok || !slices.Equal(members, []string{"Nested", "A", "service-https"}) {
+				if members, ok := r.Item["members"].([]any); !ok || !slices.Equal(members, []any{"Nested", "A", "service-https"}) {
 					t.Fatalf("lost member order or used stale discovery: %v", r.Item)
 				}
 			case "services":

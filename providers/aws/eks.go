@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"slices"
 	"strings"
@@ -127,15 +128,27 @@ func (s eksScope) childClusters() ([]string, bool) {
 	return slices.Sorted(maps.Keys(clusters)), true
 }
 
+// Naming a cluster doesn't prove that it exists in this region. Only the first
+// request can answer that; a later not-found means the inventory changed.
+var errEksClusterMissing = errors.New("EKS cluster not found")
+
+func eksPageError(seen awsPageTokens, err error) error {
+	var missing *types.ResourceNotFoundException
+	if len(seen) == 0 && errors.As(err, &missing) {
+		return fmt.Errorf("%w: %w", errEksClusterMissing, err)
+	}
+	return err
+}
+
 func (g *EksGenerator) getNodeGroups(clusterName string, svc *eksSDKReader) error {
 	seen := awsPageTokens{}
 	p := eks.NewListNodegroupsPaginator(svc, &eks.ListNodegroupsInput{
 		ClusterName: &clusterName,
 	})
 	for p.HasMorePages() {
-		page, e := p.NextPage(context.TODO())
-		if e != nil {
-			return e
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			return eksPageError(seen, err)
 		}
 		if err := seen.check("ListNodegroups", page.NextToken, false); err != nil {
 			return err
@@ -161,7 +174,7 @@ func (g *EksGenerator) getAddons(clusterName string, svc *eksSDKReader) error {
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return err
+			return eksPageError(seen, err)
 		}
 		if err := seen.check("ListAddons", page.NextToken, false); err != nil {
 			return err
@@ -187,7 +200,7 @@ func (g *EksGenerator) getFargateProfiles(clusterName string, svc *eksSDKReader)
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return err
+			return eksPageError(seen, err)
 		}
 		if err := seen.check("ListFargateProfiles", page.NextToken, false); err != nil {
 			return err
@@ -213,7 +226,7 @@ func (g *EksGenerator) getIdentityProviderConfigs(clusterName string, svc *eksSD
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return err
+			return eksPageError(seen, err)
 		}
 		if err := seen.check("ListIdentityProviderConfigs", page.NextToken, false); err != nil {
 			return err
@@ -243,7 +256,7 @@ func (g *EksGenerator) getPodIdentityAssociations(clusterName string, svc *eksSD
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return err
+			return eksPageError(seen, err)
 		}
 		if err := seen.check("ListPodIdentityAssociations", page.NextToken, false); err != nil {
 			return err
@@ -285,7 +298,7 @@ func (g *EksGenerator) getAccessEntries(clusterName string, svc *eksSDKReader, e
 			if len(seen) == 0 && eksAccessEntriesUnsupported(err) {
 				return nil
 			}
-			return err
+			return eksPageError(seen, err)
 		}
 		if err := seen.check("ListAccessEntries", page.NextToken, false); err != nil {
 			return err
@@ -368,7 +381,14 @@ func (g *EksGenerator) InitResources() error {
 	svc := (*eksSDKReader)(eks.NewFromConfig(config))
 	scope := eksDiscoveryScope(g.Filter)
 	if clusters, scoped := scope.childClusters(); scoped {
-		return g.loadClusters(svc, scope, clusters)
+		for _, cluster := range clusters {
+			// A multi-region import repeats the filter in regions without
+			// this cluster. Skip it as ListClusters would have.
+			if err := g.loadCluster(svc, scope, cluster, false); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	seen := awsPageTokens{}
 	p := eks.NewListClustersPaginator(svc, &eks.ListClustersInput{})
@@ -380,15 +400,18 @@ func (g *EksGenerator) InitResources() error {
 		if err := seen.check("ListClusters", page.NextToken, false); err != nil {
 			return err
 		}
-		if err := g.loadClusters(svc, scope, page.Clusters); err != nil {
-			return err
+		for _, cluster := range page.Clusters {
+			if err := g.loadCluster(svc, scope, cluster, true); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-func (g *EksGenerator) loadClusters(svc *eksSDKReader, scope eksScope, clusters []string) error {
-	loaders := []struct {
+func (g *EksGenerator) loadCluster(svc *eksSDKReader, scope eksScope, cluster string, listed bool) error {
+	var loaders []func(string, *eksSDKReader) error
+	for _, loader := range []struct {
 		name string
 		load func(string, *eksSDKReader) error
 	}{
@@ -397,27 +420,31 @@ func (g *EksGenerator) loadClusters(svc *eksSDKReader, scope eksScope, clusters 
 		{"eks_fargate_profile", g.getFargateProfiles},
 		{"eks_identity_provider_config", g.getIdentityProviderConfigs},
 		{"eks_pod_identity_association", g.getPodIdentityAssociations},
+	} {
+		if scope.includes(loader.name, cluster) {
+			loaders = append(loaders, loader.load)
+		}
 	}
-	for _, cluster := range clusters {
-		for _, loader := range loaders {
-			if scope.includes(loader.name, cluster) {
-				if err := loader.load(cluster, svc); err != nil {
-					return err
-				}
+	entries := scope.includes("eks_access_entry", cluster)
+	policies := scope.includes("eks_access_policy_association", cluster)
+	if entries || policies {
+		loaders = append(loaders, func(cluster string, svc *eksSDKReader) error {
+			return g.getAccessEntries(cluster, svc, entries, policies)
+		})
+	}
+	for i, load := range loaders {
+		if err := load(cluster, svc); err != nil {
+			if i == 0 && !listed && errors.Is(err, errEksClusterMissing) {
+				log.Printf("EKS cluster %s not found in this region, skipping its selected resources", cluster)
+				return nil
 			}
+			return err
 		}
-		entries := scope.includes("eks_access_entry", cluster)
-		policies := scope.includes("eks_access_policy_association", cluster)
-		if entries || policies {
-			if err := g.getAccessEntries(cluster, svc, entries, policies); err != nil {
-				return err
-			}
-		}
-		if scope.includes("eks_cluster", cluster) {
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				cluster, cluster, "aws_eks_cluster", "aws", eksAllowEmptyValues,
-			))
-		}
+	}
+	if scope.includes("eks_cluster", cluster) {
+		g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+			cluster, cluster, "aws_eks_cluster", "aws", eksAllowEmptyValues,
+		))
 	}
 	return nil
 }
@@ -443,7 +470,15 @@ func (g *EksGenerator) PostRefreshCleanup() {
 	g.Resources = slices.DeleteFunc(g.Resources, func(resource terraformutils.Resource) bool {
 		attrs := resource.InstanceState.Attributes
 		switch resource.InstanceInfo.Type {
-		case "aws_eks_node_group", "aws_eks_fargate_profile", "aws_eks_identity_provider_config":
+		case "aws_eks_node_group":
+			// Degraded groups persist until repaired, and updating ones keep
+			// serving workloads. Neither state means that the group is gone.
+			switch types.NodegroupStatus(attrs["status"]) {
+			case types.NodegroupStatusActive, types.NodegroupStatusDegraded, types.NodegroupStatusUpdating:
+				return false
+			}
+			return true
+		case "aws_eks_fargate_profile", "aws_eks_identity_provider_config":
 			return attrs["status"] != "ACTIVE"
 		case "aws_eks_access_entry":
 			switch attrs["type"] {
@@ -454,6 +489,7 @@ func (g *EksGenerator) PostRefreshCleanup() {
 		return false
 	})
 	g.Service.PostRefreshCleanup()
+	resolveAWSAddressCollisions(g.Resources)
 }
 
 func (g *EksGenerator) PostConvertHook() error {

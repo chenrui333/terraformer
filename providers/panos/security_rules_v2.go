@@ -98,21 +98,28 @@ func (g *securityRulesGenerator) readGuards() ([2]string, error) {
 	var response struct {
 		XMLName xml.Name `xml:"response"`
 		Status  string   `xml:"status,attr"`
-		Entries []struct {
-			Name string `xml:"name,attr"`
-		} `xml:"result>entry"`
+		Result  struct {
+			Total   string `xml:"total-count,attr"`
+			Count   string `xml:"count,attr"`
+			Entries []struct {
+				Name string `xml:"name,attr"`
+			} `xml:"entry"`
+		} `xml:"result"`
 	}
 	var guards [2]string
 	path := append(util.VsysXpathPrefix(g.location.name), "rulebase", "security", "rules", "entry", "@name")
 	if _, err := g.client.Get(path, nil, &response); err != nil || response.Status != "success" {
-		return guards, errors.New("panos v2: cannot read security rule order")
+		return guards, guidance("cannot read security rule order")
+	}
+	if result := response.Result; result.Total != "" && result.Count != "" && result.Total != result.Count {
+		return guards, guidance("the device returned an incomplete security rule list")
 	}
 	names := g.selected.Names
 	start := -1
-	seen := make(map[string]bool, len(response.Entries))
-	for i, entry := range response.Entries {
+	seen := make(map[string]bool, len(response.Result.Entries))
+	for i, entry := range response.Result.Entries {
 		if strings.TrimSpace(entry.Name) == "" || seen[entry.Name] {
-			return guards, errors.New("panos v2: ambiguous security rule order")
+			return guards, guidance("ambiguous security rule order")
 		}
 		seen[entry.Name] = true
 		if entry.Name == names[0] {
@@ -120,25 +127,25 @@ func (g *securityRulesGenerator) readGuards() ([2]string, error) {
 		}
 	}
 	end := start + len(names)
-	if start < 1 || end >= len(response.Entries) {
-		return guards, errors.New("panos v2: selected rules need an unselected rule on each side")
+	if start < 1 || end >= len(response.Result.Entries) {
+		return guards, guidance("selected rules need an unselected rule on each side")
 	}
 	for i, name := range names {
-		if response.Entries[start+i].Name != name {
-			return guards, errors.New("panos v2: security rules must be present, contiguous and in the requested order")
+		if response.Result.Entries[start+i].Name != name {
+			return guards, guidance("security rules must be present, contiguous and in the requested order")
 		}
 	}
-	guards = [2]string{response.Entries[start-1].Name, response.Entries[end].Name}
+	guards = [2]string{response.Result.Entries[start-1].Name, response.Result.Entries[end].Name}
 	pos := g.selected.Position
 	if pos.Where == "after" && guards[0] != pos.Pivot || pos.Where == "before" && guards[1] != pos.Pivot {
-		return guards, errors.New("panos v2: security rule position would require a move")
+		return guards, guidance("security rule position would require a move")
 	}
 	return guards, nil
 }
 
 func (g *securityRulesGenerator) InitResources() error {
 	if len(g.selected.Names) == 0 {
-		return errors.New("panos v2: explicit security rule selection required")
+		return guidance("explicit security rule selection required")
 	}
 	g.client = &pango.Client{CheckEnvironment: true, VerifyCertificate: true, Logging: pango.LogQuiet}
 	if err := g.client.Initialize(); err != nil {
@@ -146,7 +153,7 @@ func (g *securityRulesGenerator) InitResources() error {
 	}
 	model := g.client.SystemInfo["model"]
 	if model == "" || model == "Panorama" || strings.HasPrefix(model, "M-") {
-		return errors.New("panos v2: security rules require a firewall")
+		return guidance("security rules require a firewall")
 	}
 	guards, err := g.readGuards()
 	if err != nil {
@@ -162,11 +169,11 @@ func (g *securityRulesGenerator) InitResources() error {
 			Entries []securityEntry `xml:"result>entry"`
 		}
 		if _, err := g.client.Get(path, nil, &response); err != nil || response.Status != "success" || len(response.Entries) != 1 || response.Entries[0].Name != name {
-			return errors.New("panos v2: cannot read selected security rule")
+			return guidance("cannot read selected security rule")
 		}
 		g.expected[i], err = response.Entries[0].configuration()
 		if err != nil {
-			return fmt.Errorf("panos v2: rule %d: %w", i+1, err)
+			return guidance("rule %d: %s", i+1, err)
 		}
 	}
 	id := g.Filter[0].AcceptableValues[0]

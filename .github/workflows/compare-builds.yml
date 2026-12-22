@@ -7,6 +7,10 @@ on:
         description: Full commit SHA of an earlier main revision with the release build profile
         required: true
         type: string
+      accept_output_change:
+        description: Accept replay output that intentionally differs from the baseline
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -40,6 +44,7 @@ jobs:
       shell: bash
       env:
         BASELINE: ${{ inputs.baseline }}
+        ACCEPT_OUTPUT_CHANGE: ${{ inputs.accept_output_change }}
         GOTOOLCHAIN: local
       run: |
         set -euo pipefail
@@ -69,7 +74,9 @@ jobs:
             done
             cmp "$work/cold" "$work/warm"
             wc -c "$work/warm"
-            python3 "$GITHUB_WORKSPACE/.github/scripts/compare-replay.py" "$work/warm" "snapshot-${revision::8}"
+            python3 "$GITHUB_WORKSPACE/.github/scripts/compare-replay.py" measure \
+              "$work/warm" "snapshot-${revision::8}" "$work/$revision.json"
           )
           rm -rf "$work/src" "$work/cache" "$work/cold" "$work/warm"
         done
+        python3 .github/scripts/compare-replay.py diff "$work/$BASELINE.json" "$work/$GITHUB_SHA.json"
