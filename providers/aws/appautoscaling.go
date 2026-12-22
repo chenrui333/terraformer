@@ -118,12 +118,11 @@ func (g *AppAutoscalingGenerator) addPolicy(policy types.ScalingPolicy) {
 		resource = awsImportFirst(resource, id)
 	default:
 		if strings.Contains(name, "/") {
-			// The importer would split this name. Read needs only the seeded
-			// fields; the policy name is the provider's native ID.
-			resource.InstanceState.ID = name
-		} else {
-			resource = awsImportFirst(resource, id)
+			// The importer would split this name, but Read needs only the
+			// seeded fields. InitialCleanup assigns the native ID.
+			break
 		}
+		resource = awsImportFirst(resource, id)
 	}
 	g.Resources = append(g.Resources, resource)
 }
@@ -135,6 +134,11 @@ func appAutoscalingImportID(namespace types.ServiceNamespace, resourceID string,
 // Native IDs repeat: a table's read and write targets share its resource ID.
 func (g *AppAutoscalingGenerator) InitialCleanup() {
 	g.Resources = awsFilterResources(g.Filter, g.Resources, true)
+	for i := range g.Resources {
+		if state := g.Resources[i].InstanceState; state.Meta == nil {
+			state.ID = state.Attributes["name"]
+		}
+	}
 }
 
 func (g *AppAutoscalingGenerator) PostRefreshCleanup() {

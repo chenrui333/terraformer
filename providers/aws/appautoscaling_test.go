@@ -70,7 +70,7 @@ func TestAppAutoscalingImportIDs(t *testing.T) {
 		"dynamodb/table/events/dynamodb:table:WriteCapacityUnits":                  true,
 		"dynamodb/table/events/dynamodb:table:ReadCapacityUnits/read:table/events": true,
 		"ecs/service/web/api/ecs:service:DesiredCount/cpu":                         true,
-		"team/memory": false,
+		"ecs/service/web/api/ecs:service:DesiredCount/team/memory":                 false,
 	}
 	if len(g.Resources) != len(want) {
 		t.Fatalf("found %d resources, want %d", len(g.Resources), len(want))
@@ -80,6 +80,20 @@ func TestAppAutoscalingImportIDs(t *testing.T) {
 		if first := r.InstanceState.Meta[tfcompat.MetaKeyImportBeforeRead] == true; !ok || first != importable {
 			t.Errorf("%s: import first = %t", r.InstanceState.ID, first)
 		}
+	}
+
+	// The complete ID selects the policy. It then needs its native ID for
+	// the read, because the importer cannot parse the name.
+	selected := &AppAutoscalingGenerator{}
+	if err := selected.ParseFilters([]string{"Type=appautoscaling_policy;Name=id;Value='ecs/service/web/api/ecs:service:DesiredCount/team/memory'"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := selected.discover(reader); err != nil {
+		t.Fatal(err)
+	}
+	selected.InitialCleanup()
+	if len(selected.Resources) != 1 || selected.Resources[0].InstanceState.ID != "team/memory" {
+		t.Fatalf("wrong policy selection: %v", selected.Resources)
 	}
 
 	// Both capacity targets become "table/events" after refresh.

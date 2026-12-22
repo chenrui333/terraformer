@@ -17,6 +17,8 @@ def case(key):
     sts = f"sts.{REGION}.amazonaws.com"
     services = {  # host to signing scope, target prefix and content type
         f"dynamodb.{REGION}.amazonaws.com": (REGION, "dynamodb", DYNAMODB, "1.0"),
+        # Requests which name an ARN use the endpoint of its account.
+        f"{ACCOUNT}.ddb.{REGION}.amazonaws.com": (REGION, "dynamodb", DYNAMODB, "1.0"),
         f"dynamodb.{REPLICA}.amazonaws.com": (REPLICA, "dynamodb", DYNAMODB, "1.0"),
         f"application-autoscaling.{REGION}.amazonaws.com": (REGION, "application-autoscaling", SCALING, "1.1"),
         f"kms.{REGION}.amazonaws.com": (REGION, "kms", KMS, "1.1"),

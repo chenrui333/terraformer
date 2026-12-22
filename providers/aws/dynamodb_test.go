@@ -292,6 +292,24 @@ func TestDynamoDBTableNormalization(t *testing.T) {
 	}
 }
 
+func TestDynamoDBPolicyFilterSelectsParentTable(t *testing.T) {
+	const arn = "arn:aws:dynamodb:us-west-2:123456789012:table/events"
+	for filter, want := range map[string]bool{
+		"Type=dynamodb_resource_policy;Name=id;Value='" + arn + "'":                          true,
+		"Type=dynamodb_resource_policy;Name=resource_arn;Value='" + arn + "/stream/2024-01'": true,
+		"Type=dynamodb_resource_policy;Name=id;Value='" + arn + "-archive'":                  false,
+		"Type=dynamodb_table;Name=id;Value=other":                                            true,
+	} {
+		g := &DynamoDbGenerator{}
+		if err := g.ParseFilters([]string{filter}); err != nil {
+			t.Fatal(err)
+		}
+		if got := g.selectsPolicyTable("events"); got != want {
+			t.Errorf("%s: selected = %t", filter, got)
+		}
+	}
+}
+
 func TestDynamoDBTableMetadataErrors(t *testing.T) {
 	for _, tt := range []struct {
 		name, body string

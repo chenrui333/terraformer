@@ -103,7 +103,7 @@ func (g *DynamoDbGenerator) loadTables(svc *dynamodbSDKReader) ([]dynamodbTableR
 			}
 			selected := emit && awsIDFilterAllows(ids, tableName)
 			table := dynamodbTableReference{name: tableName}
-			if selected || policies {
+			if selected || (policies && g.selectsPolicyTable(tableName)) {
 				described, exists, err := describeDynamoDBTable(svc, tableName)
 				if err != nil {
 					return nil, err
@@ -127,6 +127,23 @@ func (g *DynamoDbGenerator) loadTables(svc *dynamodbSDKReader) ([]dynamodbTableR
 		}
 	}
 	return tables, nil
+}
+
+// Policy ARNs name their table: arn:...:table/name[/stream/label].
+func (g *DynamoDbGenerator) selectsPolicyTable(name string) bool {
+	for _, field := range []string{"id", "resource_arn"} {
+		arns := awsTypedFilterValues(g.Filter, "dynamodb_resource_policy", field)
+		selected := len(arns) == 0
+		for arn := range arns {
+			_, table, _ := strings.Cut(arn, ":table/")
+			table, _, _ = strings.Cut(table, "/")
+			selected = selected || table == name
+		}
+		if !selected {
+			return false
+		}
+	}
+	return true
 }
 
 // A table can be deleted between listing and describing it.
