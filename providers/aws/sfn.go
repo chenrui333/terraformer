@@ -56,3 +56,9 @@ func (g *SfnGenerator) InitResources() error {
 
 	return nil
 }
+
+func (g *SfnGenerator) PostConvertHook() error {
+	// Definitions can embed scripts and queries that use ${...}.
+	terraformutils.EscapeResourceLiterals(g.Resources)
+	return nil
+}

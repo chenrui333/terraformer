@@ -110,6 +110,7 @@ func (g *LambdaGenerator) loadLambda(svc *lambdaSDKReader) error {
 }
 
 func (g *LambdaGenerator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
 	imagesOnly := g.lambdaImagesOnly()
 	for i, r := range g.Resources {
 		if imagesOnly && r.InstanceInfo.Type == "aws_lambda_function" {

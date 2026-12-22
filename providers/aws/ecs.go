@@ -496,6 +496,7 @@ func (g *EcsGenerator) addTaskSets(svc *ecsSDKReader, services []ecsServiceRefer
 }
 
 func (g *EcsGenerator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
 	// Resolve only retained parents, and only the exact task definition
 	// revision. A service may deliberately run an older revision of a family.
 	type serviceKey struct{ cluster, name string }

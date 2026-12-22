@@ -74,6 +74,7 @@ func (g *CodeCommitGenerator) InitResources() error {
 }
 
 func (g *CodeCommitGenerator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
 	for i, resource := range g.Resources {
 		if resource.InstanceInfo.Type == "aws_codecommit_approval_rule_template" {
 			if content, ok := g.Resources[i].Item["content"]; ok {

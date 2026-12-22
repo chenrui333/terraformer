@@ -163,3 +163,9 @@ func (g *BatchGenerator) loadJobQueues(batchClient *batchSDKReader) error {
 	}
 	return nil
 }
+
+func (g *BatchGenerator) PostConvertHook() error {
+	// Container commands and variables can contain shell ${...}.
+	terraformutils.EscapeResourceLiterals(g.Resources)
+	return nil
+}

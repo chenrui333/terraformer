@@ -102,7 +102,9 @@ def case(key):
             return {"taskDefinition": {
                 "family": "web", "revision": 12, "taskDefinitionArn": task, "status": "ACTIVE",
                 "networkMode": "bridge", "requiresCompatibilities": ["EC2"], "cpu": "256", "memory": "512",
-                "containerDefinitions": [{"name": "web", "image": "example.test/web:1", "essential": True}],
+                "containerDefinitions": [{"name": "web", "image": "example.test/web:1", "essential": True,
+                                          # Shell syntax, not a Terraform expression.
+                                          "command": ["sh", "-c", "exec web --port=${PORT:-8080}"]}],
             }, "tags": tags}
         return None
 
@@ -128,6 +130,8 @@ def case(key):
                     or attrs["task_set_id"] != set_id or attrs["scale"][0]["value"] != 100
                     or attrs["tags"] != {"Owner": "fixture"} or attrs["external_id"] != "green"):
                 raise RuntimeError("task set lost its deployment scope, revision, scale or tags")
+        if resource_type == "aws_ecs_task_definition" and "${PORT:-8080}" not in attrs["container_definitions"]:
+            raise RuntimeError("task definition lost the shell variable in its command")
         if resource_type == "aws_ecs_service" and attrs["id"] == external:
             if attrs.get("task_definition") or attrs["deployment_controller"][0]["type"] != "EXTERNAL":
                 raise RuntimeError("external service claimed task-set configuration")
