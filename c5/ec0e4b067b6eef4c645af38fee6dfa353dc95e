@@ -1,0 +1,32 @@
+docs/kubernetes.md
+  h_9df9c32c3f321d 37-38,263-264
+providers/kubernetes/config_map_data.go
+  h_9df9c32c3f321d 50-51
+providers/kubernetes/default_service_account.go
+  h_9df9c32c3f321d 43-44
+providers/kubernetes/env.go
+  h_9df9c32c3f321d 84-85
+providers/kubernetes/kind.go
+  h_9df9c32c3f321d 87-89,92-96,112-116,121,129-134,136,146-151,155,159-169,173-256,305-307
+providers/kubernetes/kind_test.go
+  h_9df9c32c3f321d 7-8,14,59-61,131-248
+providers/kubernetes/kubernetes_service.go
+  h_9df9c32c3f321d 10-11,31,106,133-134,138-192
+providers/kubernetes/metadata_patch.go
+  h_9df9c32c3f321d 89-90
+providers/kubernetes/secret_data.go
+  h_9df9c32c3f321d 51-52
+tests/kubernetes/import_test.go
+  h_9df9c32c3f321d 135-137,156-168,246,328,330,333-344,363-370,413-479,484,486-489,492-493,511,526-530,540-543
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c5ec0e4b067b6eef4c645af38fee6dfa353dc95e",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
