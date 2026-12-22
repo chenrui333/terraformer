@@ -1,0 +1,14 @@
+terraformutils/terraformoutput/publication.go
+  h_9df9c32c3f321d 359-360,369,371
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a27b1dbb47e3c76f623ad59bc52e4af5d1571d2b",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
