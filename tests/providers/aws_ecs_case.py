@@ -145,7 +145,11 @@ def case(key):
         "expected": {"aws_ecs_cluster": [cluster], "aws_ecs_cluster_capacity_providers": [name],
                      "aws_ecs_daemon": [daemon], "aws_ecs_service": [external, service], "aws_ecs_task_definition": ["web"],
                      "aws_ecs_task_set": [f"{set_id},external,{name}"]},
-        "discovery": [TARGET + op for op in ("ListClusters", "ListServices", "ListDaemons", "ListTaskDefinitions")],
+        "discovery": [TARGET + op for op in ("ListClusters", "ListServices", "ListDaemons", "ListTaskDefinitions",
+                                             "DescribeCapacityProviders")],
+        # The importer describes these itself, before the provider refresh.
+        "deny_individually": [TARGET + op for op in ("DescribeClusters", "DescribeServices", "DescribeDaemon",
+                                                     "DescribeDaemonRevisions", "DescribeTaskSets")],
         "reads": [TARGET + op for op in ("DescribeClusters", "DescribeServices", "DescribeDaemon",
                                          "DescribeDaemonRevisions", "ListTagsForResource", "DescribeTaskDefinition",
                                          "DescribeTaskSets")],

@@ -46,6 +46,6 @@ def case(key):
 
     result = json_case(key, "secretsmanager", "secretsmanager", respond,
                        expected={"aws_secretsmanager_secret": [arn], "aws_secretsmanager_secret_policy": [arn]},
-                       discovery=["ListSecrets"], reads=["DescribeSecret", "GetResourcePolicy"])
+                       discovery=["ListSecrets", "GetResourcePolicy"], reads=["DescribeSecret", "GetResourcePolicy"])
     result["identity"] = identity
     return result
