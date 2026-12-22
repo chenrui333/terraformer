@@ -1,0 +1,18 @@
+docs/kafka.md
+  h_9df9c32c3f321d 69-72
+providers/kafka/topic.go
+  h_9df9c32c3f321d 162,189
+providers/kafka/topic_test.go
+  h_9df9c32c3f321d 275,314-325,327-333,335-341
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "11ab16bd404c7ad2180d878c90caf4ecfadb6847",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
