@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -38,6 +39,7 @@ type options struct {
 	docsPath       string
 	format         string
 	providerSchema string
+	providerSource string
 	skipListPath   string
 }
 
@@ -50,6 +52,10 @@ type inventory struct {
 	SkippedResources     []skipListEntry   `json:"skipped_resources"`
 	Families             []familyInventory `json:"families"`
 	DocsAudit            docsAudit         `json:"docs_audit"`
+	// Classes counts the classified gaps; it is only present with provider source.
+	Classes     map[string]int   `json:"classes,omitempty"`
+	GapClasses  []classification `json:"gap_classes,omitempty"`
+	ImportAudit []classification `json:"import_audit,omitempty"`
 }
 
 type resourceRecord struct {
@@ -164,7 +170,36 @@ func buildInventory(opts options) (inventory, error) {
 		DocsAudit:            compareDocs(terraformerResources, docsResources),
 	}
 	inv.Families = groupFamilies(providerResources, terraformerResources, docsResources, skippedResources)
+	if opts.providerSource != "" {
+		if opts.providerSchema == "" {
+			return inventory{}, errors.New("classifying gaps requires a provider schema")
+		}
+		if err := classifyGaps(&inv, opts, terraformerResources.resourceSet()); err != nil {
+			return inventory{}, err
+		}
+	}
 	return inv, nil
+}
+
+func classifyGaps(inv *inventory, opts options, implemented map[string]bool) error {
+	classifier, err := newClassifier(opts.providerSource, opts.providerSchema, implemented)
+	if err != nil {
+		return err
+	}
+	inv.Classes = map[string]int{}
+	for _, family := range inv.Families {
+		for _, resource := range family.ProviderGaps {
+			result, err := classifier.classify(resource)
+			if err != nil {
+				return err
+			}
+			inv.GapClasses = append(inv.GapClasses, result)
+			inv.Classes[result.Class]++
+		}
+	}
+	sort.Slice(inv.GapClasses, func(i, j int) bool { return inv.GapClasses[i].Resource < inv.GapClasses[j].Resource })
+	inv.ImportAudit, err = classifier.audit(inv.SkippedResources)
+	return err
 }
 
 func parseDocsResources(path string) (resourceFamilySet, error) {
@@ -221,16 +256,20 @@ func scanTerraformerResources(awsDir string) (resourceFamilySet, error) {
 		if len(serviceFamilies) == 0 {
 			serviceFamilies = []string{fallbackServiceFamily(path)}
 		}
-		mapKeyLiteralPositions := stringMapKeyLiteralPositions(file)
+		references := referenceLiteralPositions(file)
+		prefixedKinds := prefixedKindPositions(file)
 		ast.Inspect(file, func(node ast.Node) bool {
 			literal, ok := node.(*ast.BasicLit)
 			if !ok || literal.Kind != token.STRING {
 				return true
 			}
-			if mapKeyLiteralPositions[literal.Pos()] {
+			if references[literal.Pos()] {
 				return true
 			}
 			value, err := unquote(literal.Value)
+			if prefixedKinds[literal.Pos()] {
+				value = "aws_" + value
+			}
 			if err != nil || !awsResourceRe.MatchString(value) {
 				return true
 			}
@@ -247,9 +286,58 @@ func scanTerraformerResources(awsDir string) (resourceFamilySet, error) {
 	return resources, nil
 }
 
-func stringMapKeyLiteralPositions(file *ast.File) map[token.Pos]bool {
+// prefixedKindPositions finds the kind argument in calls to a local helper that
+// builds the type as "aws_"+kind.
+func prefixedKindPositions(file *ast.File) map[token.Pos]bool {
+	helpers := map[string]bool{}
+	ast.Inspect(file, func(node ast.Node) bool {
+		assignment, ok := node.(*ast.AssignStmt)
+		if !ok || len(assignment.Lhs) != 1 || len(assignment.Rhs) != 1 {
+			return true
+		}
+		name, named := assignment.Lhs[0].(*ast.Ident)
+		helper, ok := assignment.Rhs[0].(*ast.FuncLit)
+		if !named || !ok || len(helper.Type.Params.List) == 0 || len(helper.Type.Params.List[0].Names) == 0 {
+			return true
+		}
+		kind := helper.Type.Params.List[0].Names[0].Name
+		ast.Inspect(helper.Body, func(node ast.Node) bool {
+			if sum, ok := node.(*ast.BinaryExpr); ok && sum.Op == token.ADD {
+				prefix, _ := stringLiteral(sum.X)
+				if operand, ok := sum.Y.(*ast.Ident); ok && prefix == "aws_" && operand.Name == kind {
+					helpers[name.Name] = true
+				}
+			}
+			return true
+		})
+		return true
+	})
 	positions := map[token.Pos]bool{}
 	ast.Inspect(file, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if !ok || len(call.Args) == 0 {
+			return true
+		}
+		if name, ok := call.Fun.(*ast.Ident); ok && helpers[name.Name] {
+			positions[call.Args[0].Pos()] = true
+		}
+		return true
+	})
+	return positions
+}
+
+func referenceLiteralPositions(file *ast.File) map[token.Pos]bool {
+	positions := map[token.Pos]bool{}
+	ast.Inspect(file, func(node ast.Node) bool {
+		// A case compares a type that another file can own.
+		if clause, ok := node.(*ast.CaseClause); ok {
+			for _, value := range clause.List {
+				if literal, ok := value.(*ast.BasicLit); ok && literal.Kind == token.STRING {
+					positions[literal.Pos()] = true
+				}
+			}
+			return true
+		}
 		kv, ok := node.(*ast.KeyValueExpr)
 		if !ok {
 			return true
@@ -423,7 +511,7 @@ func parseProviderSchema(path string) ([]string, error) {
 			}
 		}
 	}
-	resources := keys(resourceSet)
+	resources := sortedKeys(resourceSet)
 	if len(resources) == 0 {
 		return nil, fmt.Errorf("provider schema %s did not contain AWS resource schemas", path)
 	}
@@ -662,6 +750,16 @@ func writeMarkdown(writer io.Writer, inv inventory, providerSchema string) error
 	}
 	buffer.WriteString("\n")
 
+	if inv.Classes != nil {
+		buffer.WriteString("## Gap Classes\n\n| Class | Count |\n| --- | ---: |\n")
+		for _, class := range resourceClasses {
+			fmt.Fprintf(&buffer, "| %s | %d |\n", class, inv.Classes[class])
+		}
+		fmt.Fprintf(&buffer, "| Total | %d |\n\n", len(inv.GapClasses))
+		writeClassifications(&buffer, "Import audit", inv.ImportAudit)
+		writeClassifications(&buffer, "Classified gaps", inv.GapClasses)
+	}
+
 	for _, family := range inv.Families {
 		fmt.Fprintf(&buffer, "### %s\n\n", family.ServiceFamily)
 		writeStringList(&buffer, "Terraformer resources", family.TerraformerResources)
@@ -685,6 +783,28 @@ func writeRecordList(buffer *bytes.Buffer, title string, records []resourceRecor
 		fmt.Fprintf(buffer, "- `%s` (%s)\n", record.Resource, record.ServiceFamily)
 	}
 	buffer.WriteString("\n")
+}
+
+func writeClassifications(buffer *bytes.Buffer, title string, values []classification) {
+	fmt.Fprintf(buffer, "### %s\n\n", title)
+	if len(values) == 0 {
+		buffer.WriteString("_None._\n\n")
+		return
+	}
+	for _, value := range values {
+		fmt.Fprintf(buffer, "- `%s` (%s, %s): %s\n", value.Resource, value.Class, value.Confidence, value.Evidence)
+	}
+	buffer.WriteString("\n")
+}
+
+func writeTSV(writer io.Writer, inv inventory) error {
+	var buffer bytes.Buffer
+	buffer.WriteString("resource\tclass\tevidence\tconfidence\n")
+	for _, value := range inv.GapClasses {
+		fmt.Fprintf(&buffer, "%s\t%s\t%s\t%s\n", value.Resource, value.Class, value.Evidence, value.Confidence)
+	}
+	_, err := writer.Write(buffer.Bytes())
+	return err
 }
 
 func writeStringList(buffer *bytes.Buffer, title string, values []string) {
@@ -718,15 +838,6 @@ func sortRecords(records []resourceRecord) {
 		}
 		return records[i].ServiceFamily < records[j].ServiceFamily
 	})
-}
-
-func keys(values map[string]bool) []string {
-	keys := make([]string, 0, len(values))
-	for key := range values {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 func unquote(value string) (string, error) {
