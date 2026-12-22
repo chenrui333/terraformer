@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"path"
 	"strings"
 	"testing"
 
@@ -286,7 +287,7 @@ func TestNewOpenSearchConnections(t *testing.T) {
 func TestElasticsearchAndOpenSearchDomainsHaveOneOwner(t *testing.T) {
 	engines := map[string]string{"legacy": "Elasticsearch", "search": "OpenSearch"}
 	service := discoveryService(func(req *http.Request) (*http.Response, error) {
-		body := `{"DomainStatus":{"DomainName":"search","Created":true}}`
+		body := `{"DomainStatus":{"DomainName":"` + path.Base(req.URL.Path) + `","Created":true}}`
 		if strings.HasSuffix(req.URL.Path, "/domain") {
 			// Like AWS, list every engine unless the request selects one.
 			var names []string
