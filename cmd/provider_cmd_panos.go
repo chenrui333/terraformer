@@ -6,6 +6,7 @@ package cmd
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"slices"
 	"strings"
@@ -21,7 +22,8 @@ func init() {
 
 func newCmdPanosImporter(options ImportOptions) *cobra.Command {
 	vsys := []string{}
-	var deviceGroup string
+	var deviceGroup, template, templateStack string
+	var ngfw bool
 	catalog := &panos_terraforming.PanosProvider{}
 	cmd := &cobra.Command{
 		Use:   "panos",
@@ -32,28 +34,42 @@ func newCmdPanosImporter(options ImportOptions) *cobra.Command {
 				if options.Plan {
 					return errors.New("panos v2: use a fresh import, not a saved plan")
 				}
-				catalog.ExplicitRuleGroup = slices.Contains(options.Resources, "security_policy_rules")
-				if catalog.ExplicitRuleGroup && (deviceGroup != "" || slices.Contains(options.Resources, "*") || slices.Contains(options.Excludes, "security_policy_rules")) {
-					return errors.New("panos v2: security_policy_rules requires explicit firewall --vsys selection without a wildcard or exclusion")
-				}
-				services := catalog.GetSupportedService()
-				for _, service := range options.Resources {
-					if service == "zones" && deviceGroup != "" {
-						return errors.New("panos v2: zones require a firewall --vsys")
-					}
-					if service != "*" && services[service] == nil {
-						return errors.New("panos v2: unsupported service; use panos list --panos-v2")
+				var kinds, targets []string
+				add := func(kind, name string) {
+					if name != "" {
+						kinds, targets = append(kinds, kind), append(targets, name)
 					}
 				}
-				kind, targets := "vsys", vsys
-				if deviceGroup != "" {
-					if len(vsys) != 0 {
-						return errors.New("panos v2: select either --vsys or --device-group")
-					}
-					kind, targets = "device_group", []string{deviceGroup}
+				for _, name := range vsys {
+					add("vsys", name)
+				}
+				add("device_group", deviceGroup)
+				add("template", template)
+				add("template_stack", templateStack)
+				if ngfw {
+					add("ngfw", "localhost.localdomain")
+				}
+				if kinds = slices.Compact(kinds); len(kinds) > 1 {
+					return errors.New("panos v2: select either --vsys, --device-group, --ngfw, --template or --template-stack")
 				}
 				if len(targets) != 1 {
-					return errors.New("panos v2: select one --vsys or --device-group (including shared)")
+					return errors.New("panos v2: select one --vsys, --device-group (including shared), --ngfw, --template or --template-stack")
+				}
+				kind := kinds[0]
+				catalog.RuleGroups = nil
+				for _, service := range options.Resources {
+					if service == "*" {
+						continue
+					}
+					if err := panos_terraforming.CheckLocation(service, kind); err != nil {
+						return err
+					}
+					if strings.HasSuffix(service, "_policy_rules") {
+						if slices.Contains(options.Resources, "*") || slices.Contains(options.Excludes, service) {
+							return fmt.Errorf("panos v2: %s requires explicit firewall --vsys selection without a wildcard or exclusion", service)
+						}
+						catalog.RuleGroups = append(catalog.RuleGroups, service)
+					}
 				}
 				paths, err := scopePaths(options, "panos", targets, func(v string) string {
 					return strings.ReplaceAll(options.PathPattern, "{provider}", "{provider}/v2/"+kind+"/"+v)
@@ -64,8 +80,8 @@ func newCmdPanosImporter(options ImportOptions) *cobra.Command {
 				options.PathPattern = paths[0]
 				return Import(catalog, options, []string{kind, targets[0]})
 			}
-			if deviceGroup != "" {
-				return errors.New("panos: --device-group requires --panos-v2")
+			if deviceGroup != "" || template != "" || templateStack != "" || ngfw {
+				return errors.New("panos: selecting --device-group, --ngfw, --template or --template-stack requires --panos-v2")
 			}
 			// Check before device selection drops unknown groups and a v2
 			// filter silently lets all v1 objects through.
@@ -111,6 +127,9 @@ func newCmdPanosImporter(options ImportOptions) *cobra.Command {
 	cmd.AddCommand(listCmd(catalog))
 	cmd.PersistentFlags().BoolVar(&catalog.V2, "panos-v2", false, "Fresh v2 object imports (requires PaloAltoNetworks/panos 2.0.15)")
 	cmd.PersistentFlags().StringVar(&deviceGroup, "device-group", "", "Panorama device group or shared (v2 only)")
+	cmd.PersistentFlags().BoolVar(&ngfw, "ngfw", false, "Network configuration of the connected firewall (v2 only)")
+	cmd.PersistentFlags().StringVar(&template, "template", "", "Panorama template with network configuration (v2 only)")
+	cmd.PersistentFlags().StringVar(&templateStack, "template-stack", "", "Panorama template stack with network configuration (v2 only)")
 	baseProviderFlags(cmd.PersistentFlags(), &options, "firewall_device_config,firewall_networking,firewall_objects,firewall_policy", "")
 	cmd.PersistentFlags().StringSliceVarP(&vsys, "vsys", "", []string{}, "")
 

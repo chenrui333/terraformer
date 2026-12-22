@@ -19,25 +19,19 @@ import (
 
 	"github.com/PaloAltoNetworks/pango"
 	panoserrors "github.com/PaloAltoNetworks/pango/errors"
-	"github.com/PaloAltoNetworks/pango/util"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
-type objectLocation struct {
-	kind string
-	name string
-}
-
 func (p *PanosProvider) initV2(args []string) error {
-	if len(args) != 2 || (args[0] != "vsys" && args[0] != "device_group") ||
+	if len(args) != 2 || (objectLocation{kind: args[0]}).scope() == 0 ||
 		strings.TrimSpace(args[1]) == "" || strings.ContainsAny(args[1], "'\r\n") ||
-		(args[0] == "vsys" && args[1] == "shared") {
+		(args[0] == "vsys" && args[1] == "shared") || (args[0] == "ngfw" && args[1] != localDevice) {
 		// Pango v0.10.2 interpolates the scope in a single-quoted XPath
 		// and treats both empty names and 'shared' as special locations.
-		return errors.New("panos v2: specify one valid vsys or Panorama device group; use --device-group=shared for shared objects")
+		return errors.New("panos v2: specify one valid vsys, Panorama device group, template, template stack or the firewall; use --device-group=shared for shared objects")
 	}
 	if providerwrapper.GetProviderVersion("panos") != "~> 2.0.15" {
 		return errors.New("panos v2: set PaloAltoNetworks/panos to 2.0.15 and run terraform init in a clean directory before a fresh import")
@@ -62,32 +56,6 @@ func hashTarget(fields []string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(fields, "\x00"))))
 }
 
-// Shared type names also exist in the v1 firewall inventory, with vsys:name IDs.
-var v2Objects = map[string]struct {
-	kind, xpath string
-	shared      bool
-}{
-	"addresses":          {"panos_address", "address", false},
-	"address_groups":     {"panos_address_group", "address-group", true},
-	"application_groups": {"panos_application_group", "application-group", true},
-	"services":           {"panos_service", "service", false},
-	"service_groups":     {"panos_service_group", "service-group", true},
-	"tags":               {"panos_administrative_tag", "tag", true},
-	"zones":              {"panos_zone", "zone", true},
-}
-
-func v2Type(kind string) (shared, known bool) {
-	if kind == "panos_security_policy_rules" {
-		return false, true
-	}
-	for _, object := range v2Objects {
-		if object.kind == kind {
-			return object.shared, true
-		}
-	}
-	return false, false
-}
-
 // Fresh imports also pass through ImportFromPlan. Saved selectors are checked
 // separately; here bind the inventory to the adapter supplied by the caller.
 func (p *PanosProvider) ValidateImportPlan(resources map[string][]terraformutils.Resource) error {
@@ -96,13 +64,13 @@ func (p *PanosProvider) ValidateImportPlan(resources map[string][]terraformutils
 	}
 	for service, rows := range resources {
 		object, v2Service := v2Objects[service]
-		if service == ruleService {
-			if !p.V2 || !p.ExplicitRuleGroup || p.location.kind != "vsys" || len(rows) != 1 {
-				return errors.New("panos v2: expected one explicitly selected firewall security rule group")
+		if ruleFamilies[service] != nil {
+			if !p.V2 || !slices.Contains(p.RuleGroups, service) || len(rows) != 1 {
+				return errors.New("panos v2: expected one explicitly selected firewall policy rule group")
 			}
-			object.kind, v2Service = "panos_security_policy_rules", true
+			object, v2Service = v2Type("panos_" + service)
 		}
-		if v2Service != p.V2 || (service == "zones" && p.location.kind != "vsys") {
+		if v2Service != p.V2 || p.V2 && object.scope&p.location.scope() == 0 {
 			return errors.New("panos: incompatible service; use a fresh import with the matching adapter")
 		}
 		for i := range rows {
@@ -110,11 +78,11 @@ func (p *PanosProvider) ValidateImportPlan(resources map[string][]terraformutils
 			if info == nil {
 				continue
 			}
-			shared, known := v2Type(info.Type)
+			v2, known := v2Type(info.Type)
 			state := rows[i].InstanceState
 			legacyID := state != nil && strings.Contains(state.ID, ":")
 			if (p.V2 && (info.Type != object.kind || state == nil || legacyID)) ||
-				(!p.V2 && known && (!shared || !legacyID)) {
+				(!p.V2 && known && (!v2.shared || !legacyID)) {
 				return errors.New("panos: incompatible object type; use a fresh import with the matching adapter")
 			}
 		}
@@ -128,19 +96,9 @@ func (p *PanosProvider) ValidateImportPlan(resources map[string][]terraformutils
 // The object importers in panos 2.0.15 take standard base64
 // JSON. Read consumes the importer's nested location and name, not a flat id.
 type objectIdentity struct {
-	Location map[string]any `json:"location"`
-	Name     string         `json:"name"`
-}
-
-func (l objectLocation) object() map[string]any {
-	if l.name == "shared" {
-		return map[string]any{"shared": map[string]any{}}
-	}
-	device := "ngfw_device"
-	if l.kind == "device_group" {
-		device = "panorama_device"
-	}
-	return map[string]any{l.kind: map[string]any{"name": l.name, device: "localhost.localdomain"}}
+	Location      map[string]any `json:"location"`
+	Name          string         `json:"name"`
+	VirtualRouter string         `json:"virtual_router,omitempty"`
 }
 
 func (a objectIdentity) importID() (string, error) {
@@ -156,9 +114,12 @@ func (a objectIdentity) importID() (string, error) {
 
 type objectGenerator struct {
 	terraformutils.Service
-	location        objectLocation
-	skip            bool
-	allowRuleFilter bool
+	location   objectLocation
+	skip       bool
+	ruleGroups []string
+	skipped    map[string]int
+	found      map[string]bool  // names and IDs at the location
+	refused    map[string]error // by ID
 }
 
 func (g *objectGenerator) ParseFilters(raw []string) error {
@@ -171,18 +132,19 @@ func (g *objectGenerator) ParseFilters(raw []string) error {
 		f := &g.Filter[i]
 		f.ServiceName = strings.TrimPrefix(f.ServiceName, "panos_")
 		if f.ServiceName != "" {
-			if f.ServiceName == ruleService {
-				if !g.allowRuleFilter {
-					return errors.New("panos v2: explicitly select security_policy_rules before filtering rules")
+			if ruleFamilies[f.ServiceName] != nil {
+				if !slices.Contains(g.ruleGroups, f.ServiceName) {
+					return fmt.Errorf("panos v2: explicitly select %s before filtering rules", f.ServiceName)
 				}
 				typed = true
 				continue
 			}
-			if f.ServiceName == "zone" && g.location.kind != "vsys" {
-				return errors.New("panos v2: zone filters require a firewall --vsys")
-			}
-			if _, known := v2Type("panos_" + f.ServiceName); !known {
+			object, known := v2Type("panos_" + f.ServiceName)
+			if !known {
 				return errors.New("panos v2: unsupported object filter; use a v2 Terraform resource type")
+			}
+			if object.scope&g.location.scope() == 0 {
+				return fmt.Errorf("panos v2: %s filters require %s", f.ServiceName, object.scope.flags())
 			}
 			typed = true
 			selected = selected || f.ServiceName == kind
@@ -196,8 +158,16 @@ func (g *objectGenerator) ParseFilters(raw []string) error {
 		for j, id := range f.AcceptableValues {
 			data, err := base64.StdEncoding.DecodeString(id)
 			var identity objectIdentity
-			if err != nil || json.Unmarshal(data, &identity) != nil || !reflect.DeepEqual(identity.Location, location) {
+			valid := err == nil && json.Unmarshal(data, &identity) == nil
+			// The vsys that imports an interface is part of a template ID.
+			template, _ := identity.Location["template"].(map[string]any)
+			vsys := template["vsys"]
+			delete(template, "vsys")
+			if !valid || !reflect.DeepEqual(identity.Location, location) {
 				return errors.New("panos v2: expected a base64 object ID for the selected location")
+			}
+			if vsys != nil {
+				template["vsys"] = vsys
 			}
 			f.AcceptableValues[j], err = identity.importID()
 			if err != nil {
@@ -223,14 +193,14 @@ func (g *objectGenerator) names(name, id string) bool {
 
 // A typed name or ID selects one object of this kind. If the device does not
 // have it, the selection is wrong. An untyped name can belong to any kind.
-func (g *objectGenerator) checkFound(found map[string]bool) error {
+func (g *objectGenerator) checkFound() error {
 	object := v2Objects[g.Name]
 	for _, f := range g.Filter {
 		if f.ServiceName != strings.TrimPrefix(object.kind, "panos_") || f.FieldPath != "name" && f.FieldPath != "id" {
 			continue
 		}
 		for _, value := range f.AcceptableValues {
-			if found[value] {
+			if g.found[value] {
 				continue
 			}
 			if f.FieldPath == "id" {
@@ -270,17 +240,17 @@ type objectEntry struct {
 // Pango v0.10.2 GetList slices raw XML delimiters even on a non-XML
 // denial. Decode the envelope through Client.Get instead so malformed
 // responses fail discovery and never publish an empty inventory.
-func listEntries(client *pango.Client, path []string, container string) ([]objectEntry, error) {
+func listEntries[T objectEntry | configNode](client *pango.Client, path []string, container string) ([]T, error) {
 	var response struct {
 		XMLName xml.Name `xml:"response"`
 		Status  string   `xml:"status,attr"`
 		Result  *struct {
-			Total   string        `xml:"total-count,attr"`
-			Count   string        `xml:"count,attr"`
-			Entries []objectEntry `xml:"entry"`
+			Total   string `xml:"total-count,attr"`
+			Count   string `xml:"count,attr"`
+			Entries []T    `xml:"entry"`
 			Wrapped []struct {
 				XMLName xml.Name
-				Entries []objectEntry `xml:"entry"`
+				Entries []T `xml:"entry"`
 			} `xml:",any"`
 		} `xml:"result"`
 	}
@@ -309,26 +279,33 @@ func notFound(err error) bool {
 	return ok && e.ObjectNotFound()
 }
 
-// A device returns code 7 both for a category without objects and for a scope
-// that does not exist. Only the former is an empty inventory.
-func (l objectLocation) verify(client *pango.Client) error {
-	if l.kind == "device_group" && l.name == "shared" {
+func (g *objectGenerator) skipObject(name, id, reason string) {
+	g.skipped[reason]++
+	if g.names(name, id) {
+		g.refused[id] = guidance("cannot import %s %q: %s", v2Objects[g.Name].kind, name, reason)
+	}
+}
+
+// An object the user asked for by name must not disappear from the result. A
+// list can contain a local object and an inherited one of the same name.
+func (g *objectGenerator) checkRefused() error {
+	for _, r := range g.Resources {
+		delete(g.refused, r.InstanceState.ID)
+	}
+	if len(g.refused) == 0 {
 		return nil
 	}
-	path, container := util.VsysXpathPrefix(l.name), "vsys"
-	if l.kind == "device_group" {
-		path, container = util.DeviceGroupXpathPrefix(l.name), "device-group"
+	return g.refused[slices.Min(slices.Collect(maps.Keys(g.refused)))]
+}
+
+func (g *objectGenerator) add(name, id string) {
+	label := fmt.Sprintf("%s_%x", normalizeResourceName(name), sha256.Sum256([]byte(id)))
+	r := terraformutils.NewSimpleResource(id, label, v2Objects[g.Name].kind, "panos", nil)
+	r.InstanceState.Meta = map[string]any{
+		tfcompat.MetaKeyImportBeforeRead:       true,
+		tfcompat.MetaKeyPreserveIDAfterRefresh: true,
 	}
-	entries, err := listEntries(client, append(path[:len(path)-1:len(path)-1], "entry", "@name"), container)
-	if err != nil && !notFound(err) {
-		return err
-	}
-	for i := range entries {
-		if entries[i].Name == l.name {
-			return nil
-		}
-	}
-	return guidance("the selected %s %q does not exist", strings.ReplaceAll(l.kind, "_", " "), l.name)
+	g.Resources = append(g.Resources, r)
 }
 
 func (g *objectGenerator) InitResources() error {
@@ -340,97 +317,75 @@ func (g *objectGenerator) InitResources() error {
 	if err := client.Initialize(); err != nil {
 		return err
 	}
-	var path []string
-	model := client.SystemInfo["model"]
-	switch {
-	case model == "":
-		return guidance("missing device model")
-	case model == "Panorama" || strings.HasPrefix(model, "M-"):
-		if g.location.kind != "device_group" {
-			return guidance("Panorama requires --device-group")
-		}
-		path = util.DeviceGroupXpathPrefix(g.location.name)
-	default:
-		if g.location.kind != "vsys" {
-			return guidance("a firewall requires --vsys")
-		}
-		path = util.VsysXpathPrefix(g.location.name)
+	if err := g.location.checkModel(client.SystemInfo["model"]); err != nil {
+		return err
 	}
+	g.skipped, g.found, g.refused = map[string]int{}, map[string]bool{}, map[string]error{}
+	initObjects := g.initObjects
+	if v2Objects[g.Name].config != nil {
+		initObjects = g.initConfig
+	}
+	if err := initObjects(&client); err != nil {
+		return err
+	}
+	if err := errors.Join(g.checkRefused(), g.checkFound()); err != nil {
+		return err
+	}
+	for _, reason := range slices.Sorted(maps.Keys(g.skipped)) {
+		log.Printf("panos v2: skipped %d of %s: %s", g.skipped[reason], g.Name, reason)
+	}
+	return nil
+}
 
+func (g *objectGenerator) initObjects(client *pango.Client) error {
 	// Addresses and zones can be selected by name alone.
 	object := v2Objects[g.Name]
-	path = append(path, object.xpath, "entry")
+	path := append(g.location.path(), object.xpath, "entry")
 	if g.Name == "addresses" || g.Name == "zones" {
 		path = append(path, "@name")
 	}
-	entries, err := listEntries(&client, path, object.xpath)
+	entries, err := listEntries[objectEntry](client, path, object.xpath)
 	if notFound(err) {
-		if err := g.location.verify(&client); err != nil {
-			return err
-		}
-	} else if err != nil {
+		return g.location.verify(client)
+	}
+	if err != nil {
 		return err
 	}
-	found := make(map[string]bool, 2*len(entries))
-	location := g.location.object()
-	var inherited, unsupported, factory int
-	imported, refused := map[string]bool{}, map[string]string{}
 	for i := range entries {
 		item := &entries[i]
 		name := item.Name
-		id, err := (objectIdentity{Location: location, Name: name}).importID()
+		id, err := (objectIdentity{Location: g.location.object(), Name: name}).importID()
 		if err != nil {
 			return err
 		}
-		found[name], found[id] = true, true
+		g.found[name], g.found[id] = true, true
 		if !g.matchesName(name) {
 			continue
 		}
 		// A device-group response can include inherited objects. Match the
 		// provider's location filter before scheduling a read.
-		skipped := &inherited
+		var reason string
 		switch {
 		case item.Loc != nil && *item.Loc != g.location.name:
+			reason = "inherited from another location"
 		case !item.importable(g.Name, name):
-			skipped = &unsupported
+			reason = "an unsupported configuration"
 		case g.Name == "zones" && !includeZone(name, g.Filter):
-			factory++
+			g.skipped["a factory default"]++
 			continue
 		default:
-			skipped = nil
-		}
-		if skipped != nil {
-			if g.names(name, id) {
-				refused[id] = name
-			}
-			*skipped++
+			g.add(name, id)
 			continue
 		}
-		label := fmt.Sprintf("%s_%x", normalizeResourceName(name), sha256.Sum256([]byte(id)))
-		r := terraformutils.NewSimpleResource(id, label, object.kind, "panos", nil)
-		r.InstanceState.Meta = map[string]any{
-			tfcompat.MetaKeyImportBeforeRead:       true,
-			tfcompat.MetaKeyPreserveIDAfterRefresh: true,
-		}
-		g.Resources = append(g.Resources, r)
-		imported[id] = true
-	}
-	// A list can contain a local object and an inherited one of the same name.
-	for _, id := range slices.Sorted(maps.Keys(refused)) {
-		if !imported[id] {
-			return guidance("%s %q is inherited or has a configuration that cannot be imported", object.kind, refused[id])
-		}
-	}
-	if err := g.checkFound(found); err != nil {
-		return err
-	}
-	if inherited+unsupported+factory != 0 {
-		log.Printf("panos v2: skipped %s: %d inherited from another location, %d with an unsupported configuration, %d factory defaults", g.Name, inherited, unsupported, factory)
+		g.skipObject(name, id, reason)
 	}
 	return nil
 }
 
 func (g *objectGenerator) PostConvertHook() error {
+	if v2Objects[g.Name].config != nil {
+		return g.convertConfig()
+	}
 	for i := range g.Resources {
 		r := &g.Resources[i]
 		var state struct {

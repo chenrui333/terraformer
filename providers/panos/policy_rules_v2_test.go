@@ -15,6 +15,7 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
+const ruleService = "security_policy_rules"
 const ruleLocation = `{"vsys":{"name":"vsys2","ngfw_device":"localhost.localdomain"}}`
 const ruleAnchor = `{"where":"before","pivot":"end","directly":true}`
 
@@ -34,7 +35,7 @@ func TestSecurityRuleExplicitSelection(t *testing.T) {
 	if err := p.GetService().ParseFilters([]string{valid}); err == nil {
 		t.Fatal("rule selection silently ignored by object wildcard")
 	}
-	p.ExplicitRuleGroup = true
+	p.RuleGroups = []string{ruleService}
 	if err := p.InitService(ruleService, false); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +123,7 @@ func TestSecurityRuleReadBoundaries(t *testing.T) {
 				}
 				fmt.Fprint(w, `</result></response>`)
 			})))
-			p := PanosProvider{V2: true, ExplicitRuleGroup: true, location: objectLocation{kind: "vsys", name: "vsys2"}}
+			p := PanosProvider{V2: true, RuleGroups: []string{ruleService}, location: objectLocation{kind: "vsys", name: "vsys2"}}
 			if err := p.InitService(ruleService, false); err != nil {
 				t.Fatal(err)
 			}

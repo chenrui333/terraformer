@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """PAN-OS v2 wildcard on a firewall that uses only one object category."""
 import panos_v2_case as base
+from panos_v2_objects_case import policy_objects
 
 
 VSYS = "/config/devices/entry[@name='localhost.localdomain']/vsys/entry/@name"
-EMPTY = [base.GROUP_PATH, base.ZONE_PATH + '/@name', *(path for path in base.OBJECTS if path != base.TAG_PATH)]
+EMPTY = [base.GROUP_PATH, base.ZONE_PATH + '/@name', *(path for path in base.OBJECTS if path != base.TAG_PATH),
+         *sorted({path for _, path, _ in policy_objects(base.ROOT)[0]})]
 
 
 def route(method, host, path, query, headers, body):

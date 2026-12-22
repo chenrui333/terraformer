@@ -38,15 +38,16 @@ func (plan *ImportPlan) checkSelectors() error {
 			}
 		}
 		service = func(name string) error {
-			switch name {
-			case "addresses", "address_groups", "application_groups", "services", "service_groups", "tags", "zones", "security_policy_rules":
+			// V1 groups are named for the device type that provides them.
+			if !strings.HasPrefix(name, "firewall_") && !strings.HasPrefix(name, "panorama_") && name != "*" {
 				return fresh
 			}
 			return nil
 		}
 		resource = func(name string) error {
 			switch strings.TrimPrefix(name, "panos_") {
-			case "address", "service", "security_policy_rules":
+			case "address", "application", "external_dynamic_list", "nat_policy_rules", "schedule", "security_policy_rules", "service",
+				"virtual_router_static_route_ipv4", "virtual_router_static_route_ipv6":
 				return fresh
 			}
 			return nil

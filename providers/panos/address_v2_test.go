@@ -28,7 +28,7 @@ func TestPanosV2RequiresExplicitVersionAndLocation(t *testing.T) {
 	}
 	setPanosPlugin(t, "2.0.15")
 	p := PanosProvider{V2: true}
-	for _, args := range [][]string{nil, {"vsys1"}, {"vsys", ""}, {"vsys", "shared"}, {"template", "foo"}, {"device_group", "can't"}} {
+	for _, args := range [][]string{nil, {"vsys1"}, {"vsys", ""}, {"vsys", "shared"}, {"folder", "foo"}, {"ngfw", "fw"}, {"device_group", "can't"}} {
 		if err := p.Init(args); err == nil {
 			t.Errorf("accepted ambiguous scope %q", args)
 		}

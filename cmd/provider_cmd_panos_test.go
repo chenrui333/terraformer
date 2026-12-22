@@ -27,6 +27,8 @@ func TestPanosExplicitV2Command(t *testing.T) {
 		{[]string{"--panos-v2", "--vsys=one,two"}, false, "select one"},
 		{[]string{"--panos-v2", "--vsys=one", "--device-group=shared"}, false, "either"},
 		{[]string{"--panos-v2", "--device-group=../branch"}, false, "invalid import target"},
+		{[]string{"--panos-v2", "--ngfw", "--template=edge"}, false, "either"},
+		{[]string{"--template-stack=edge"}, false, "requires --panos-v2"},
 		{[]string{"--panos-v2", "--vsys=one"}, true, "fresh import"},
 	} {
 		cmd := newCmdPanosImporter(ImportOptions{Plan: test.plan})
@@ -58,7 +60,11 @@ func TestPanosRejectsMixedAdaptersBeforeDiscovery(t *testing.T) {
 		{[]string{"--resources=security_policy_rules"}, "--panos-v2"},
 		{[]string{"--resources=firewall_policy", "--filter=panos_security_policy_rules=private-id"}, "--panos-v2"},
 		{[]string{"--panos-v2", "--vsys=vsys2", "--resources=*,security_policy_rules"}, "explicit firewall"},
-		{[]string{"--panos-v2", "--device-group=branch", "--resources=security_policy_rules"}, "explicit firewall"},
+		{[]string{"--panos-v2", "--device-group=branch", "--resources=security_policy_rules"}, "firewall --vsys"},
+		{[]string{"--panos-v2", "--vsys=vsys2", "--resources=*,nat_policy_rules"}, "explicit firewall"},
+		{[]string{"--panos-v2", "--vsys=vsys2", "--resources=log_forwarding_profiles"}, "Panorama --device-group"},
+		{[]string{"--panos-v2", "--vsys=vsys2", "--resources=ethernet_interfaces"}, "--ngfw"},
+		{[]string{"--panos-v2", "--template=edge", "--resources=antivirus_profiles"}, "--device-group"},
 		{[]string{"--resources=firewall_networking", "--filter=panos_zone=" + id}, "--panos-v2"},
 		{[]string{"--panos-v2", "--device-group=shared", "--resources=*,zones"}, "firewall --vsys"},
 		{[]string{"--resources=*", "--filter=Type=service;Name=name;Value=Web"}, "--panos-v2"},
@@ -195,5 +201,27 @@ func TestPanosOutputIsBoundToDevice(t *testing.T) {
 	}
 	if saved.outputOwner() != first.outputOwner() {
 		t.Fatal("replay lost the device endpoint")
+	}
+}
+
+func TestPanosPlanRejectsEveryV2Service(t *testing.T) {
+	id := base64.StdEncoding.EncodeToString([]byte(`{"location":{"shared":{}},"name":"Web"}`))
+	for service := range (&panos.PanosProvider{V2: true}).GetSupportedService() {
+		plan := ImportPlan{Provider: "panos", Options: ImportOptions{Resources: []string{service}}}
+		if err := plan.checkSelectors(); err == nil || !strings.Contains(err.Error(), "--panos-v2") {
+			t.Errorf("v1 accepted the v2 service %s: %v", service, err)
+		}
+	}
+	for _, kind := range []string{"panos_virtual_router", "panos_vlan", "panos_schedule", "panos_nat_policy_rules"} {
+		row := terraformutils.NewSimpleResource(id, "Web", kind, "panos", nil)
+		if err := checkSavedRow(&row); err == nil || !strings.Contains(err.Error(), "fresh import") {
+			t.Errorf("v1 plan accepted a v2 %s: %v", kind, err)
+		}
+	}
+	for _, id := range []string{"vsys1:default", "default"} {
+		row := terraformutils.NewSimpleResource(id, "default", "panos_virtual_router", "panos", nil)
+		if err := checkSavedRow(&row); err != nil {
+			t.Errorf("rejected a v1 row: %v", err)
+		}
 	}
 }

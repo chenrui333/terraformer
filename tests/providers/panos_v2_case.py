@@ -4,6 +4,8 @@ from base64 import b64encode
 import json
 from urllib.parse import parse_qs
 
+from panos_xml import present
+
 
 HOST = 'firewall.example.test'
 KEY = 'panos-local-fixture-key'
@@ -45,6 +47,33 @@ RULES = {
 }
 RULE_XML = {name: f'<entry name="{name}" uuid="a475c13c-8139-4c2d-8cba-67abe85998c{i}">{value}</entry>'
             for i, (name, value) in enumerate(RULES.items())}
+NAT_PATH = ROOT + '/rulebase/nat/rules/entry'
+NAT_NAMES = ['Z-Out', 'A-Static', 'M-Web']
+NAT_MATCH = ('<nat-type>ipv4</nat-type><service>any</service><to-interface>any</to-interface>'
+             '<from><member>Inside</member></from><to><member>DMZ</member></to>'
+             '<source><member>Web_01</member><member>Web-01</member></source><destination><member>any</member></destination>')
+NAT = {
+    'Prefix': f'<description>{GUARD_TEXT}</description>',
+    'Z-Out': NAT_MATCH + '<source-translation><dynamic-ip-and-port><interface-address><interface>ethernet1/1</interface>'
+             '<ip>192.0.2.1/24</ip></interface-address></dynamic-ip-and-port></source-translation>'
+             '<tag><member>blue</member><member>amber</member></tag>',
+    'A-Static': NAT_MATCH + '<source-translation><static-ip><translated-address>Web-01</translated-address>'
+                '<bi-directional>yes</bi-directional></static-ip></source-translation><disabled>yes</disabled>',
+    'M-Web': NAT_MATCH + '<destination-translation><translated-address>Web_01</translated-address>'
+             '<translated-port>8443</translated-port></destination-translation>',
+    'Suffix': f'<description>{GUARD_TEXT}</description>',
+}
+NAT_XML = {name: f'<entry name="{name}" uuid="b475c13c-8139-4c2d-8cba-67abe85998c{i}" admin="ops" dirtyId="4">{value}</entry>'
+           for i, (name, value) in enumerate(NAT.items())}
+NAT_RULE = {'nat_type': 'ipv4', 'service': 'any', 'to_interface': 'any', 'source_zones': ['Inside'], 'destination_zone': ['DMZ'],
+            'source_addresses': ['Web_01', 'Web-01'], 'destination_addresses': ['any']}
+NAT_RULES = [
+    {'name': 'Z-Out', **NAT_RULE, 'tag': ['blue', 'amber'], 'source_translation': {'dynamic_ip_and_port': {
+        'interface_address': {'interface': 'ethernet1/1', 'ip': '192.0.2.1/24'}}}},
+    {'name': 'A-Static', **NAT_RULE, 'disabled': True, 'source_translation': {'static_ip': {
+        'translated_address': 'Web-01', 'bi_directional': 'yes'}}},
+    {'name': 'M-Web', **NAT_RULE, 'destination_translation': {'translated_address': 'Web_01', 'translated_port': 8443}},
+]
 TAGS = '<tag><member>blue</member><member>amber</member></tag>'
 OBJECTS = {
     SERVICE_PATH: {
@@ -106,6 +135,12 @@ def route(method, host, path, query, headers, body):
         data = ''.join(f'<entry name="{name}"/>' for name in [*ZONES, 'Unselected'])
     elif xpath == RULE_PATH + '/@name':
         data = ''.join(f'<entry name="{name}"/>' for name in RULES)
+    elif xpath == NAT_PATH + '/@name':
+        data = ''.join(f'<entry name="{name}"/>' for name in NAT)
+    elif xpath == NAT_PATH:
+        data = ''.join(NAT_XML.values())
+    elif xpath in [f"{NAT_PATH}[@name='{name}']" for name in NAT_NAMES]:
+        data = NAT_XML[xpath.split("'")[-2]]
     elif xpath == RULE_PATH:
         # ReadMany on the real plugin reads the full collection, not individual rules.
         data = ''.join(RULE_XML.values())
@@ -173,6 +208,10 @@ def identity(kind, attrs):
             if actual != expected:
                 raise RuntimeError('incorrect refreshed security rule configuration')
         return 'vsys2/Z-Web:A-Deny'
+    if kind == 'panos_nat_policy_rules':
+        if attrs['position'] != POSITION or present(attrs['rules']) != NAT_RULES:
+            raise RuntimeError('incorrect NAT rule ownership, order, placement or translation')
+        return 'vsys2/' + ':'.join(NAT_NAMES)
     if kind == 'panos_zone':
         network = {k: v for k, v in attrs['network'].items() if v is not None}
         expected = {
@@ -194,13 +233,14 @@ def case(provider):
     # Test canonicalization of external importer JSON, including key order.
     tag_ids = ':'.join(b64encode(json.dumps({'name': name, 'location': LOCATION}).encode()).decode()
                        for name in ('blue', 'amber'))
-    rule_id = b64encode(json.dumps({'location': LOCATION, 'names': RULE_NAMES, 'position': POSITION}).encode()).decode()
+    rule_id, nat_id = (b64encode(json.dumps({'location': LOCATION, 'names': names, 'position': POSITION}).encode()).decode()
+                       for names in (RULE_NAMES, NAT_NAMES))
     return {
         'hosts': [HOST], 'env': {'PANOS_HOSTNAME': HOST, 'PANOS_API_KEY': KEY}, 'sensitive': [KEY, GUARD_TEXT, 'Suffix'],
         # Make the order check the first discovery denied by the failure pass.
-        'args': [provider, '--panos-v2', '--resources=security_policy_rules,addresses,address_groups,application_groups,'
+        'args': [provider, '--panos-v2', '--resources=security_policy_rules,nat_policy_rules,addresses,address_groups,application_groups,'
                  'services,service_groups,tags,zones',
-                 '--filter=panos_security_policy_rules=' + rule_id,
+                 '--filter=panos_security_policy_rules=' + rule_id, '--filter=panos_nat_policy_rules=' + nat_id,
                  '--vsys=vsys2', '--filter=Type=zone;Name=name;Value=DMZ:Transit:Unassigned',
                  '--filter=Type=address;Name=name;Value=Web-01:Web_01',
                  '--filter=Type=address_group;Name=name;Value=Servers',
@@ -211,12 +251,14 @@ def case(provider):
                  '--filter=panos_administrative_tag=' + tag_ids],
         'operation': operation, 'route': route, 'identity': identity,
         'discovery': [PATH + '/@name', GROUP_PATH, ZONE_PATH + '/@name', *OBJECTS, RULE_PATH + '/@name',
-                      *(f"{RULE_PATH}[@name='{name}']" for name in RULE_NAMES)],
-        'reads': [f"{PATH}[@name='{name}']" for name in ADDRESSES] + [GROUP_PATH + "[@name='Servers']", *READS, RULE_PATH],
+                      *(f"{RULE_PATH}[@name='{name}']" for name in RULE_NAMES), NAT_PATH + '/@name',
+                      *(f"{NAT_PATH}[@name='{name}']" for name in NAT_NAMES)],
+        'reads': [f"{PATH}[@name='{name}']" for name in ADDRESSES] + [GROUP_PATH + "[@name='Servers']", *READS, RULE_PATH, NAT_PATH],
         'expected': {'panos_address': ['vsys2/Web-01', 'vsys2/Web_01'], 'panos_address_group': ['vsys2/Servers'],
                      'panos_application_group': ['vsys2/Browser', 'vsys2/NestedApps'],
                      'panos_service': ['vsys2/AppHTTPS', 'vsys2/RemoteDNS'], 'panos_service_group': ['vsys2/Applications'],
                      'panos_administrative_tag': ['vsys2/amber', 'vsys2/blue'],
                      'panos_zone': ['vsys2/DMZ', 'vsys2/Transit', 'vsys2/Unassigned'],
-                     'panos_security_policy_rules': ['vsys2/Z-Web:A-Deny']},
+                     'panos_security_policy_rules': ['vsys2/Z-Web:A-Deny'],
+                     'panos_nat_policy_rules': ['vsys2/Z-Out:A-Static:M-Web']},
     }

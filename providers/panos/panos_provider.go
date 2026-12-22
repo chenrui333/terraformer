@@ -5,6 +5,7 @@ package panos
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -14,11 +15,12 @@ import (
 
 type PanosProvider struct { //nolint
 	terraformutils.Provider
-	V2                bool
-	ExplicitRuleGroup bool
-	vsys              string
-	endpoint          string
-	location          objectLocation
+	V2 bool
+	// RuleGroups lists the rule services selected by name, never by wildcard.
+	RuleGroups []string
+	vsys       string
+	endpoint   string
+	location   objectLocation
 }
 
 // The v1 resource types and scoped IDs cannot be refreshed by the v2 plugin.
@@ -98,16 +100,16 @@ func (p *PanosProvider) InitService(serviceName string, verbose bool) error {
 func (p *PanosProvider) GetSupportedService() map[string]terraformutils.ServiceGenerator {
 	if p.V2 {
 		services := make(map[string]terraformutils.ServiceGenerator, len(v2Objects))
-		for name := range v2Objects {
-			// Panorama zones belong to a template or stack, never a device group.
-			if name == "zones" && p.location.kind == "device_group" {
-				continue
+		for name, object := range v2Objects {
+			if p.location.kind == "" || object.scope&p.location.scope() != 0 {
+				services[name] = &objectGenerator{location: p.location, ruleGroups: p.RuleGroups}
 			}
-			services[name] = &objectGenerator{location: p.location, allowRuleFilter: p.ExplicitRuleGroup}
 		}
-		// List the service in the CLI catalog but never expand a wildcard to it.
-		if p.location.kind == "" || (p.location.kind == "vsys" && p.ExplicitRuleGroup) {
-			services[ruleService] = &securityRulesGenerator{location: p.location}
+		// List the services in the CLI catalog but never expand a wildcard to them.
+		for name := range ruleFamilies {
+			if p.location.kind == "" || (p.location.kind == "vsys" && slices.Contains(p.RuleGroups, name)) {
+				services[name] = &ruleGenerator{location: p.location, ruleGroups: p.RuleGroups}
+			}
 		}
 		return services
 	}
