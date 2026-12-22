@@ -1,0 +1,16 @@
+docs/panos.md
+  h_9df9c32c3f321d 4,215-225,230-233,236-247,255-296,304-305,308-309,374,376-416,436-443
+providers/panos/unsupported_resources.json
+  h_9df9c32c3f321d 14-23,33-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e6444686d35c7121379cfb3562f9278669b0273f",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}

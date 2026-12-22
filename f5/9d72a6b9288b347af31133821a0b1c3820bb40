@@ -1,0 +1,14 @@
+tests/providers/panos_xml.py
+  h_9df9c32c3f321d 48,60,76-77,105-106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f59d72a6b9288b347af31133821a0b1c3820bb40",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
