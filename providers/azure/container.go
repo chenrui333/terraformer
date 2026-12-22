@@ -62,6 +62,9 @@ func (g *ContainerGenerator) listAndAddForContainerGroup() ([]terraformutils.Res
 	return resources, nil
 }
 
+// The registry service returns "webhooks" here, which AzureRM cannot parse.
+const registryWebhookShape = "Microsoft.ContainerRegistry/registries/*/webHooks/*"
+
 func (g *ContainerGenerator) listRegistryWebhooks(resourceGroupName string, registryName string) ([]terraformutils.Resource, error) {
 	var resources []terraformutils.Resource
 	ctx := context.Background()
@@ -79,8 +82,12 @@ func (g *ContainerGenerator) listRegistryWebhooks(resourceGroupName string, regi
 			return nil, err
 		}
 		for _, webhook := range page.Value {
+			id, err := armShape(*webhook.ID, registryWebhookShape)
+			if err != nil {
+				return nil, err
+			}
 			resources = append(resources, terraformutils.NewSimpleResource(
-				*webhook.ID,
+				id,
 				*webhook.Name,
 				"azurerm_container_registry_webhook",
 				g.ProviderName,
@@ -147,6 +154,11 @@ func (g *ContainerGenerator) listAndAddForContainerRegistry() ([]terraformutils.
 // Webhook headers and callback URLs often carry credentials, and AzureRM does
 // not mark either as sensitive. Only a refresh returns them.
 func (g *ContainerGenerator) PostConvertHook() error {
+	for _, r := range g.Resources {
+		if r.InstanceInfo.Type == "azurerm_container_registry" {
+			completeObjects(r.Item["network_rule_set"], map[string]any{"ip_rule": []any{}})
+		}
+	}
 	var err error
 	g.Resources = slices.DeleteFunc(g.Resources, func(r terraformutils.Resource) bool {
 		if r.InstanceInfo.Type != "azurerm_container_registry_webhook" || !credentialWebhook(r.InstanceState.Attributes) {
@@ -172,6 +184,7 @@ func credentialWebhook(attributes map[string]string) bool {
 }
 
 func (g *ContainerGenerator) InitResources() error {
+	g.shapeFilters(registryWebhookShape, "container_registry_webhook")
 	functions := []func() ([]terraformutils.Resource, error){
 		g.listAndAddForContainerGroup,
 		g.listAndAddForContainerRegistry,

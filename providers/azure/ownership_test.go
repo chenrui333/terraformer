@@ -186,6 +186,28 @@ func TestSynapseHubError(t *testing.T) {
 	}
 }
 
+func TestAttributeBlocksComplete(t *testing.T) {
+	for selector, tt := range map[string]struct{ kind, field, empty string }{
+		"keyvault":  {"azurerm_key_vault", "access_policy", "storage_permissions"},
+		"container": {"azurerm_container_registry", "network_rule_set", "ip_rule"},
+	} {
+		p := &AzureProvider{}
+		if err := p.InitService(selector, false); err != nil {
+			t.Fatal(err)
+		}
+		r := terraformutils.NewSimpleResource("r", "r", tt.kind, "azurerm", nil)
+		object := map[string]any{"key_permissions": []any{"Get"}}
+		r.Item = map[string]any{tt.field: []any{object}}
+		p.Service.SetResources([]terraformutils.Resource{r})
+		if err := p.Service.PostConvertHook(); err != nil {
+			t.Fatal(err)
+		}
+		if empty, ok := object[tt.empty].([]any); !ok || len(empty) != 0 || len(object["key_permissions"].([]any)) != 1 {
+			t.Errorf("%s object is incomplete: %v", tt.field, object)
+		}
+	}
+}
+
 func TestComputedSecretsRemoved(t *testing.T) {
 	p := &AzureProvider{}
 	if err := p.InitService("container", false); err != nil {

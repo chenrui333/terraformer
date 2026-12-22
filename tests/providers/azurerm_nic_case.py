@@ -25,7 +25,7 @@ def case(key):
         ['--resources=network_interface'],
         {f'{BASE}{network}networkInterfaces': ('2025-05-01', [endpoint, first], [node, second]),
          BASE + '/resourcegroups': ('2025-04-01', GROUPS)},
-        '2023-09-01', [first, second],
+        '2025-07-01', [first, second],
         {'azurerm_network_interface': [f'{first["id"]}|{subnet}|10.48.1.10|Static|True', f'{second["id"]}|{subnet}|10.48.1.11|Static|True']})
 
     def identity(kind, attrs):

@@ -21,23 +21,25 @@ def case(key):
 
     images = registry('fixtureimages', 'Premium', networkRuleSet={
         'defaultAction': 'Deny', 'ipRules': [{'action': 'Allow', 'value': '203.0.113.0/24'}]})
-    admin = registry('fixtureadmin', 'Basic', adminUserEnabled=True)
+    admin = registry('fixtureadmin', 'Premium', adminUserEnabled=True, networkRuleSet={'defaultAction': 'Allow', 'ipRules': []})
 
     def webhook(name):
-        return {'id': f'{images["id"]}/webhooks/{name}', 'name': name, 'location': 'eastus',
+        return {'id': f'{images["id"]}/webHooks/{name}', 'name': name, 'location': 'eastus',
                 'type': 'Microsoft.ContainerRegistry/registries/webhooks', 'tags': {}, 'properties': {
                     'status': 'enabled', 'scope': 'orders:*', 'actions': ['push', 'delete'], 'provisioningState': 'Succeeded'}}
 
     deploy, chat = webhook('deploy'), webhook('chat')
+    # The registry service lists "webhooks", but AzureRM parses "webHooks".
+    listed = [{**hook, 'id': hook['id'].replace('/webHooks/', '/webhooks/')} for hook in (deploy, chat)]
     secrets = ['fixture-registry-admin-password', 'fixture-webhook-token']
     replicas = [{'id': r['id'] + '/replications', 'type': 'Microsoft.ContainerRegistry/registries/replications', 'value': []} for r in (images, admin)]
     fixture = arm_case(
         ['--resources=container', '--resource-group=' + GROUP],
         {GROUP_ID + '/providers/Microsoft.ContainerInstance/containerGroups': ('2026-07-01', []),
          provider: (listing, [images], [admin]),
-         images['id'] + '/webhooks': (listing, [deploy], [chat]), admin['id'] + '/webhooks': (listing, [])},
+         images['id'] + '/webhooks': (listing, listed[:1], listed[1:]), admin['id'] + '/webhooks': (listing, [])},
         version, [images, admin, *replicas, deploy, chat],
-        {'azurerm_container_registry': [f'{admin["id"]}|Basic|True|None', f'{images["id"]}|Premium|False|None'],
+        {'azurerm_container_registry': [f'{admin["id"]}|Premium|True|None', f'{images["id"]}|Premium|False|None'],
          'azurerm_container_registry_webhook': [f'{deploy["id"]}|fixtureimages|https://deploy.example.org/registry']},
         actions={admin['id'] + '/listCredentials': (version, {'username': 'fixtureadmin', 'passwords': [
                      {'name': 'password', 'value': secrets[0]}, {'name': 'password2', 'value': secrets[0]}]}),

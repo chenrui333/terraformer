@@ -153,6 +153,22 @@ func (az *AzureService) separateNames() {
 	}
 }
 
+// completeObjects restores empty attributes that conversion dropped. AzureRM
+// declares some blocks as attributes, and Terraform then requires each object
+// to set every field.
+func completeObjects(value any, defaults map[string]any) {
+	objects, _ := value.([]any)
+	for _, object := range objects {
+		if fields, ok := object.(map[string]any); ok {
+			for key, empty := range defaults {
+				if fields[key] == nil {
+					fields[key] = empty
+				}
+			}
+		}
+	}
+}
+
 func (az *AzureService) InitialCleanup() {
 	az.separateNames()
 	az.Service.InitialCleanup()
