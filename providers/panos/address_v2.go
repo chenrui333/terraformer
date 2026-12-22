@@ -10,12 +10,14 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/PaloAltoNetworks/pango"
+	panoserrors "github.com/PaloAltoNetworks/pango/errors"
 	"github.com/PaloAltoNetworks/pango/util"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
@@ -45,13 +47,17 @@ func (p *PanosProvider) initV2(args []string) error {
 // DiscoveryArgs binds output ownership to the device as well as the location,
 // even when a custom path removes the default v2 subdirectory.
 func (p *PanosProvider) DiscoveryArgs() []string {
-	if !p.V2 {
-		return []string{p.vsys}
-	}
 	// With no explicit port, HTTP and HTTPS connect to different endpoints.
-	protocol := cmp.Or(os.Getenv("PANOS_PROTOCOL"), "https")
-	target := strings.Join([]string{protocol, os.Getenv("PANOS_HOSTNAME"), os.Getenv("PANOS_PORT"), os.Getenv("PANOS_TARGET"), p.location.kind, p.location.name}, "\x00")
-	return []string{fmt.Sprintf("v2:%x", sha256.Sum256([]byte(target)))}
+	target := []string{cmp.Or(os.Getenv("PANOS_PROTOCOL"), "https"), os.Getenv("PANOS_HOSTNAME"), os.Getenv("PANOS_PORT"), os.Getenv("PANOS_TARGET")}
+	if !p.V2 {
+		// Replay has no device settings. Retain the endpoint saved in the plan.
+		return []string{p.vsys, cmp.Or(p.endpoint, hashTarget(target))}
+	}
+	return []string{"v2:" + hashTarget(append(target, p.location.kind, p.location.name))}
+}
+
+func hashTarget(fields []string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(fields, "\x00"))))
 }
 
 // Shared type names also exist in the v1 firewall inventory, with vsys:name IDs.
@@ -201,6 +207,18 @@ func (g *objectGenerator) ParseFilters(raw []string) error {
 	return nil
 }
 
+// Selecting an object by name or ID is explicit: do not report success
+// without it. Fields such as a tag only narrow the inventory.
+func (g *objectGenerator) names(name, id string) bool {
+	kind := strings.TrimPrefix(v2Objects[g.Name].kind, "panos_")
+	for _, f := range g.Filter {
+		if f.IsApplicable(kind) && (f.FieldPath == "name" && slices.Contains(f.AcceptableValues, name) || f.FieldPath == "id" && slices.Contains(f.AcceptableValues, id)) {
+			return true
+		}
+	}
+	return false
+}
+
 func (g *objectGenerator) matchesName(name string) bool {
 	kind := strings.TrimPrefix(v2Objects[g.Name].kind, "panos_")
 	for _, f := range g.Filter {
@@ -211,8 +229,79 @@ func (g *objectGenerator) matchesName(name string) bool {
 	return true
 }
 
+type objectEntry struct {
+	Name string  `xml:"name,attr"`
+	Loc  *string `xml:"loc,attr"`
+	objectFields
+}
+
+// Pango v0.10.2 GetList slices raw XML delimiters even on a non-XML
+// denial. Decode the envelope through Client.Get instead so malformed
+// responses fail discovery and never publish an empty inventory.
+func listEntries(client *pango.Client, path []string, container string) ([]objectEntry, error) {
+	var response struct {
+		XMLName xml.Name `xml:"response"`
+		Status  string   `xml:"status,attr"`
+		Result  *struct {
+			Total   string        `xml:"total-count,attr"`
+			Count   string        `xml:"count,attr"`
+			Entries []objectEntry `xml:"entry"`
+			Wrapped []struct {
+				XMLName xml.Name
+				Entries []objectEntry `xml:"entry"`
+			} `xml:",any"`
+		} `xml:"result"`
+	}
+	// Config GET returns the entire XPath result without pagination.
+	if _, err := client.Get(path, nil, &response); err != nil {
+		return nil, err
+	}
+	if response.Status != "success" || response.Result == nil {
+		return nil, errors.New("panos v2: invalid object list response")
+	}
+	if response.Result.Total != "" && response.Result.Count != "" && response.Result.Total != response.Result.Count {
+		return nil, errors.New("panos v2: truncated object list response")
+	}
+	entries := response.Result.Entries
+	for _, wrapper := range response.Result.Wrapped {
+		if wrapper.XMLName.Local != container {
+			return nil, errors.New("panos v2: unexpected object list container")
+		}
+		entries = append(entries, wrapper.Entries...)
+	}
+	return entries, nil
+}
+
+func notFound(err error) bool {
+	e, ok := errors.AsType[panoserrors.Panos](err)
+	return ok && e.ObjectNotFound()
+}
+
+// A device returns code 7 both for a category without objects and for a scope
+// that does not exist. Only the former is an empty inventory.
+func (l objectLocation) verify(client *pango.Client) error {
+	if l.kind == "device_group" && l.name == "shared" {
+		return nil
+	}
+	path, container := util.VsysXpathPrefix(l.name), "vsys"
+	if l.kind == "device_group" {
+		path, container = util.DeviceGroupXpathPrefix(l.name), "device-group"
+	}
+	entries, err := listEntries(client, append(path[:len(path)-1:len(path)-1], "entry", "@name"), container)
+	if err != nil && !notFound(err) {
+		return err
+	}
+	for i := range entries {
+		if entries[i].Name == l.name {
+			return nil
+		}
+	}
+	return errors.New("panos v2: the selected vsys or device group does not exist")
+}
+
 func (g *objectGenerator) InitResources() error {
 	if g.skip {
+		log.Printf("panos v2: skipping %s: the typed filters select other resource types", g.Name)
 		return nil
 	}
 	client := pango.Client{CheckEnvironment: true, VerifyCertificate: true, Logging: pango.LogQuiet}
@@ -236,67 +325,50 @@ func (g *objectGenerator) InitResources() error {
 		path = util.VsysXpathPrefix(g.location.name)
 	}
 
-	// Pango v0.10.2 GetList slices raw XML delimiters even on a non-XML
-	// denial. Decode the envelope through Client.Get instead so malformed
-	// responses fail discovery and never publish an empty inventory.
-	type entry struct {
-		Name string  `xml:"name,attr"`
-		Loc  *string `xml:"loc,attr"`
-		objectFields
-	}
-	var response struct {
-		XMLName xml.Name `xml:"response"`
-		Status  string   `xml:"status,attr"`
-		Result  *struct {
-			Entries []entry `xml:"entry"`
-			Wrapped []struct {
-				XMLName xml.Name
-				Entries []entry `xml:"entry"`
-			} `xml:",any"`
-		} `xml:"result"`
-	}
-	// Config GET returns the entire XPath result without pagination.
 	// Addresses and zones can be selected by name alone.
 	object := v2Objects[g.Name]
 	path = append(path, object.xpath, "entry")
 	if g.Name == "addresses" || g.Name == "zones" {
 		path = append(path, "@name")
 	}
-	if _, err := client.Get(path, nil, &response); err != nil {
+	entries, err := listEntries(&client, path, object.xpath)
+	if notFound(err) {
+		return g.location.verify(&client)
+	}
+	if err != nil {
 		return err
 	}
-	if response.Status != "success" || response.Result == nil {
-		return errors.New("panos v2: invalid object list response")
-	}
 	location := g.location.object()
-	entries := response.Result.Entries
-	for _, wrapper := range response.Result.Wrapped {
-		if wrapper.XMLName.Local != object.xpath {
-			return errors.New("panos v2: unexpected object list container")
-		}
-		if len(entries) == 0 {
-			entries = wrapper.Entries
-		} else {
-			entries = append(entries, wrapper.Entries...)
-		}
-	}
+	var inherited, unsupported, factory int
 	for i := range entries {
 		item := &entries[i]
 		name := item.Name
-		if !g.matchesName(name) || !item.importable(g.Name, name) {
-			continue
-		}
-		// A device-group response can include inherited application groups.
-		// Match the provider's location filter before scheduling a read.
-		if g.Name == "application_groups" && item.Loc != nil && *item.Loc != g.location.name {
-			continue
-		}
-		if g.Name == "zones" && !includeZone(name, g.Filter) {
+		if !g.matchesName(name) {
 			continue
 		}
 		id, err := (objectIdentity{Location: location, Name: name}).importID()
 		if err != nil {
 			return err
+		}
+		// A device-group response can include inherited objects. Match the
+		// provider's location filter before scheduling a read.
+		skipped := &inherited
+		switch {
+		case item.Loc != nil && *item.Loc != g.location.name:
+		case !item.importable(g.Name, name):
+			skipped = &unsupported
+		case g.Name == "zones" && !includeZone(name, g.Filter):
+			factory++
+			continue
+		default:
+			skipped = nil
+		}
+		if skipped != nil {
+			if g.names(name, id) {
+				return fmt.Errorf("panos v2: %s %q is inherited or has a configuration that cannot be imported", object.kind, name)
+			}
+			*skipped++
+			continue
 		}
 		label := fmt.Sprintf("%s_%x", normalizeResourceName(name), sha256.Sum256([]byte(id)))
 		r := terraformutils.NewSimpleResource(id, label, object.kind, "panos", nil)
@@ -305,6 +377,9 @@ func (g *objectGenerator) InitResources() error {
 			tfcompat.MetaKeyPreserveIDAfterRefresh: true,
 		}
 		g.Resources = append(g.Resources, r)
+	}
+	if inherited+unsupported+factory != 0 {
+		log.Printf("panos v2: skipped %s: %d inherited from another location, %d with an unsupported configuration, %d factory defaults", g.Name, inherited, unsupported, factory)
 	}
 	return nil
 }
@@ -332,7 +407,7 @@ func (g *objectGenerator) PostConvertHook() error {
 		}
 		r.Item["location"] = state.Location
 		if !state.importable(g.Name, state.Name) {
-			return fmt.Errorf("panos v2: unsupported %s configuration after refresh", g.Name)
+			return fmt.Errorf("panos v2: unsupported %s configuration after refresh: %q", v2Objects[g.Name].kind, state.Name)
 		}
 		// Lists are ordered names, not sets or references to v1 resources.
 		switch g.Name {
@@ -347,31 +422,35 @@ func (g *objectGenerator) PostConvertHook() error {
 				return errors.New("panos v2: expected exactly one address value after refresh")
 			}
 		case "address_groups":
-			r.Item["static"] = state.Static
+			r.Item["static"] = anyList(state.Static)
 		case "application_groups":
 			// Keep built-in applications and nested groups as literal member names.
-			members := make([]any, len(state.Members))
-			for i, member := range state.Members {
-				members[i] = member
-			}
-			r.Item["members"] = members
+			r.Item["members"] = anyList(state.Members)
 			if state.DisableOverride != nil {
 				r.Item["disable_override"] = *state.DisableOverride
 			}
-			terraformutils.EscapeResourceLiterals(g.Resources[i : i+1])
 		case "service_groups":
-			r.Item["members"] = state.Members
+			r.Item["members"] = anyList(state.Members)
 		case "services":
 			r.Item["protocol"] = state.Protocol
 		case "zones":
 			if err := state.restoreZone(r.Item); err != nil {
 				return err
 			}
-			terraformutils.EscapeResourceLiterals(g.Resources[i : i+1])
 		}
 		if state.Tags != nil {
-			r.Item["tags"] = state.Tags
+			r.Item["tags"] = anyList(state.Tags)
 		}
 	}
+	// Names, members and descriptions are data for every kind, not templates.
+	terraformutils.EscapeResourceLiterals(g.Resources)
 	return nil
+}
+
+func anyList(values []string) []any {
+	list := make([]any, len(values))
+	for i, value := range values {
+		list[i] = value
+	}
+	return list
 }

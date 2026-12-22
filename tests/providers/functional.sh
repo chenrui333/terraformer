@@ -62,7 +62,9 @@ sys.path.insert(0, 'tests/providers')
 from qualify import exported_schema, PINS
 pin = json.loads(PINS.read_text())[sys.argv[1]]
 version = pin['version']
-if pin.get('opt_in', {}).get('fixture') in sys.argv[3:]:
+opt_in = pin.get('opt_in', {}).get('fixture')
+# Sibling cases such as <fixture>_empty use the same opt-in version.
+if opt_in and any((case + '_').startswith(opt_in + '_') for case in sys.argv[3:]):
     version = pin['opt_in']['version']
 exported_schema(shutil.which('terraform'), pin['source'], version, Path(sys.argv[2]))
 PY

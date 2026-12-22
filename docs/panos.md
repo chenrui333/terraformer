@@ -45,6 +45,14 @@ The list of usable environment variables is the same as the [pango go-client](ht
 *  `PANOS_VERIFY_CERTIFICATE`
 *  `PANOS_LOGGING`
 
+V1 output and saved plans belong to one device: the hostname, protocol, port
+and `PANOS_TARGET` as well as the vsys. Importing the same vsys from another
+firewall into existing output is refused. **V1 output written by v0.15.1 or
+earlier is not bound to a device. Back it up, import into a fresh directory,
+and compare configuration and state before you replace it.** Regenerate saved
+v1 plans too. Reaching the same device by a different hostname also needs a
+separate directory.
+
 Unsupported PAN-OS resources are tracked in [providers/panos/unsupported_resources.json](../providers/panos/unsupported_resources.json). BGP auth profile resources are not imported because PAN-OS returns `"(incorrect)"` instead of the real auth secret.
 
 Use `--resources='*'` to select all groups for the connected device: `firewall_*`
@@ -244,15 +252,21 @@ to select multiple types. Members and tags remain names in provider order,
 including nested groups and built-in services. Terraformer does not
 automatically import the objects they reference.
 
+Terraformer skips the objects below and logs how many it skipped. If a name or
+ID filter requests one of them, the import fails instead. A category without
+objects is empty only if the selected vsys or device group exists; a mistyped
+location is an error.
+
 Terraformer skips dynamic or mixed address groups, empty groups and blank
 members. It imports services with exactly one TCP or UDP protocol and a
 destination port, preserving source ports, ranges and timeout overrides.
 It skips predefined `service-http` and `service-https` and UDP overrides
-without an explicit timeout. Application groups accept `disable_override`
-of `"yes"` or `"no"`; the other groups accept only `"no"` when set.
+without an explicit timeout. Addresses and application groups accept
+`disable_override` of `"yes"` or `"no"`; address groups, services, service
+groups and tags accept only `"no"` when set.
 Application groups retain ordered application and nested group names.
-Inherited groups from other locations and groups with unsupported tags
-are skipped. The pinned provider accepts only `color1` through `color42`
+Objects that a device group inherits from another location and application
+groups with tags are skipped. The pinned provider accepts only `color1` through `color42`
 except `color18` when a tag color is set. Other values are skipped.
 
 [Zones](https://github.com/PaloAltoNetworks/terraform-provider-panos/blob/v2.0.15/internal/provider/zone.go)

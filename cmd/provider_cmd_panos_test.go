@@ -6,11 +6,13 @@ package cmd
 
 import (
 	"encoding/base64"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/providers/panos"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/chenrui333/terraformer/version"
 )
 
@@ -75,7 +77,7 @@ func TestPanosRejectsMixedAdaptersBeforeDiscovery(t *testing.T) {
 
 func TestPanosPlanRejectsV2Replay(t *testing.T) {
 	plan := ImportPlan{
-		Version: version.Version, Provider: "panos", Args: []string{"vsys1"},
+		Version: version.Version, Provider: "panos", Args: []string{"vsys1", strings.Repeat("a", 64)},
 		Options: ImportOptions{Resources: []string{"firewall_objects"}, PathPattern: "{output}/{service}", PathOutput: t.TempDir(), Output: "hcl"},
 		ImportedResource: map[string][]terraformutils.Resource{
 			"firewall_objects": {
@@ -95,6 +97,7 @@ func TestPanosPlanRejectsV2Replay(t *testing.T) {
 		t.Fatalf("expected v2 adapter to reject even v1 inventories: %v", err)
 	}
 	for _, change := range []func(*ImportPlan){
+		func(p *ImportPlan) { p.Args = []string{"vsys1"} },
 		func(p *ImportPlan) { p.Args = []string{"vsys", "vsys1"} },
 		func(p *ImportPlan) { p.Args = []string{"v2:target"} },
 		func(p *ImportPlan) { p.Options.Resources = []string{"addresses"} },
@@ -147,5 +150,50 @@ func TestPanosPlanRejectsV2Replay(t *testing.T) {
 		if _, err := LoadPlanfile(writeReplayPlan(t, edited)); err == nil || !strings.Contains(err.Error(), "fresh import") {
 			t.Fatalf("v2 replay was not rejected with recovery guidance: %v", err)
 		}
+	}
+}
+
+func TestPanosOutputIsBoundToDevice(t *testing.T) {
+	inventory := func(host string) *ImportPlan {
+		t.Setenv("PANOS_HOSTNAME", host)
+		provider := &panos.PanosProvider{}
+		return &ImportPlan{
+			Provider: "panos", Args: provider.DiscoveryArgs(),
+			Options: ImportOptions{Resources: []string{"firewall_objects"}},
+			ImportedResource: map[string][]terraformutils.Resource{
+				"firewall_objects": {{
+					InstanceInfo:  &tfcompat.InstanceInfo{Type: "panos_address_object", Id: "panos_address_object.Web"},
+					ResourceName:  "Web",
+					InstanceState: &tfcompat.InstanceState{ID: "vsys1:Web"},
+					Item:          map[string]any{"name": "Web"},
+					Provider:      "panos",
+				}},
+			},
+		}
+	}
+	first, second := inventory("fw-a.example.test"), inventory("fw-b.example.test")
+	if first.outputOwner() == second.outputOwner() {
+		t.Fatal("two firewalls with the same vsys own the same output")
+	}
+	if strings.Contains(strings.Join(first.Args, " "), "fw-a") {
+		t.Fatal("plan arguments expose the device address")
+	}
+	dir := t.TempDir()
+	if err := ExportPlanFile(first, dir, "plan.json"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ExportPlanFile(second, dir, "plan.json"); err == nil || !strings.Contains(err.Error(), "different import scope") {
+		t.Fatalf("replaced the plan of another device: %v", err)
+	}
+	if err := ExportPlanFile(first, dir, "plan.json"); err != nil {
+		t.Fatalf("refused the same device: %v", err)
+	}
+	// Replay has no device settings, but keeps the owner recorded at discovery.
+	saved, err := LoadPlanfile(filepath.Join(dir, "plan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.outputOwner() != first.outputOwner() {
+		t.Fatal("replay lost the device endpoint")
 	}
 }
