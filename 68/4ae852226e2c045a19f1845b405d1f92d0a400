@@ -1,0 +1,42 @@
+docs/cloudflare.md
+  h_9df9c32c3f321d 32-33
+docs/datadog.md
+  h_9df9c32c3f321d 199,203
+providers/cloudflare/access.go
+  h_9df9c32c3f321d 14,525-528,535-584
+providers/cloudflare/access_test.go
+  h_9df9c32c3f321d 12,182-203
+providers/cloudflare/internal/cloudflarev7/cloudflarev7.go
+  h_9df9c32c3f321d 566-570
+providers/datadog/definition_ownership.go
+  h_9df9c32c3f321d 14-15,19
+providers/datadog/definition_ownership_test.go
+  h_9df9c32c3f321d 20-25,32
+providers/datadog/downtime_schedule.go
+  h_9df9c32c3f321d 10,296-304
+providers/datadog/logs_index.go
+  h_9df9c32c3f321d 86-94
+providers/datadog/reliability_test.go
+  h_9df9c32c3f321d 1-113
+providers/datadog/service_level_objective.go
+  h_9df9c32c3f321d 53-55,57-61,66-88
+providers/datadog/synthetics_test_.go
+  h_9df9c32c3f321d 75-83,85
+tests/providers/cloudflare_access_case.py
+  h_9df9c32c3f321d 1-85
+tests/providers/datadog_reliability_case.py
+  h_9df9c32c3f321d 1-113
+tests/providers/strict.py
+  h_9df9c32c3f321d 1-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "684ae852226e2c045a19f1845b405d1f92d0a400",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
