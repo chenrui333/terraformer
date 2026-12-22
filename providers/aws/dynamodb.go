@@ -419,6 +419,8 @@ func (g *DynamoDbGenerator) loadTableExports(svc *dynamodbSDKReader) error {
 }
 
 func (g *DynamoDbGenerator) PostConvertHook() error {
+	// Policy variables such as ${aws:PrincipalTag/team} are not expressions.
+	terraformutils.EscapeResourceLiterals(g.Resources)
 	for i := range g.Resources {
 		r := &g.Resources[i]
 		switch r.InstanceInfo.Type {
@@ -429,8 +431,7 @@ func (g *DynamoDbGenerator) PostConvertHook() error {
 			}
 		case "aws_dynamodb_resource_policy":
 			if val, ok := r.Item["policy"]; ok {
-				policy := g.escapeAwsInterpolation(val.(string))
-				r.Item["policy"] = fmt.Sprintf("<<POLICY\n%s\nPOLICY", policy)
+				r.Item["policy"] = fmt.Sprintf("<<POLICY\n%s\nPOLICY", val)
 			}
 		}
 	}

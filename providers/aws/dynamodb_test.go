@@ -205,13 +205,13 @@ func TestDynamoDBPostConvertHookWrapsResourcePolicy(t *testing.T) {
 		"arn:aws:dynamodb:us-east-1:123456789012:table/events",
 		"events_policy",
 		"aws_dynamodb_resource_policy",
-		map[string]interface{}{"policy": "{\"Version\":\"2012-10-17\"}"},
+		map[string]interface{}{"policy": "{\"Resource\":\"${aws:PrincipalTag/team}\"}"},
 	))
 	if err := g.PostConvertHook(); err != nil {
 		t.Fatalf("PostConvertHook() error = %v", err)
 	}
 	got := g.Resources[0].Item["policy"]
-	want := "<<POLICY\n{\"Version\":\"2012-10-17\"}\nPOLICY"
+	want := "<<POLICY\n{\"Resource\":\"$${aws:PrincipalTag/team}\"}\nPOLICY"
 	if got != want {
 		t.Fatalf("policy = %q, want %q", got, want)
 	}
