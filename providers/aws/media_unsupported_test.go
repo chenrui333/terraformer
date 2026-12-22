@@ -24,11 +24,14 @@ func TestMediaUnsupportedResourceEntries(t *testing.T) {
 		t.Fatal("unsupported resources file is missing resources list")
 	}
 
-	wantEntries := map[string]string{
-		"aws_elastic_beanstalk_application_version":    "elastic_beanstalk",
-		"aws_elastic_beanstalk_configuration_template": "elastic_beanstalk",
-		"aws_ivs_playback_key_pair":                    "ivs",
-		"aws_mq_broker":                                "mq",
+	wantEntries := map[string]struct {
+		serviceFamily string
+		status        string
+	}{
+		"aws_elastic_beanstalk_application_version":    {"elastic_beanstalk", "not-importable"},
+		"aws_elastic_beanstalk_configuration_template": {"elastic_beanstalk", "not-importable"},
+		"aws_ivs_playback_key_pair":                    {"ivs", "unsupported"},
+		"aws_mq_broker":                                {"mq", "unsupported"},
 	}
 	foundEntries := map[string]bool{}
 	resources := make([]string, 0, len(entries))
@@ -39,13 +42,13 @@ func TestMediaUnsupportedResourceEntries(t *testing.T) {
 		}
 		resource, _ := entry["resource"].(string)
 		resources = append(resources, resource)
-		if wantServiceFamily, ok := wantEntries[resource]; ok {
+		if want, ok := wantEntries[resource]; ok {
 			foundEntries[resource] = true
-			if serviceFamily, _ := entry["service_family"].(string); serviceFamily != wantServiceFamily {
-				t.Fatalf("%s service family = %q, want %s", resource, serviceFamily, wantServiceFamily)
+			if serviceFamily, _ := entry["service_family"].(string); serviceFamily != want.serviceFamily {
+				t.Fatalf("%s service family = %q, want %s", resource, serviceFamily, want.serviceFamily)
 			}
-			if status, _ := entry["status"].(string); status != "unsupported" {
-				t.Fatalf("%s status = %q, want unsupported", resource, status)
+			if status, _ := entry["status"].(string); status != want.status {
+				t.Fatalf("%s status = %q, want %s", resource, status, want.status)
 			}
 			references, _ := entry["references"].([]interface{})
 			reason, _ := entry["reason"].(string)

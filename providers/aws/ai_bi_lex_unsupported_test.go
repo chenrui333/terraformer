@@ -84,7 +84,6 @@ func TestAIBiLexUnsupportedResourceEntries(t *testing.T) {
 		"aws_quicksight_user":                              {"quicksight", "not-importable"},
 		"aws_quicksight_user_custom_permission":            {"quicksight", "deferred"},
 		"aws_sagemaker_device":                             {"sagemaker", "deferred"},
-		"aws_sagemaker_hub":                                {"sagemaker", "deferred"},
 		"aws_sagemaker_hyper_parameter_tuning_job":         {"sagemaker", "runtime-data"},
 		"aws_sagemaker_labeling_job":                       {"sagemaker", "runtime-data"},
 		"aws_sagemaker_model_card_export_job":              {"sagemaker", "runtime-data"},

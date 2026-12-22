@@ -49,6 +49,46 @@ If -provider-schema is omitted, the tool still audits docs/aws.md against
 resource types detected in providers/aws/*.go, but it cannot report Terraform
 AWS provider gaps.
 
+## Classify The Gaps
+
+Add -provider-source to explain every remaining gap. Check out the provider
+version that produced the schema; the tool stops when the two do not match.
+
+~~~bash
+git clone --depth 1 --branch v6.75.0 \
+  https://github.com/hashicorp/terraform-provider-aws /tmp/terraform-provider-aws
+go run ./tools/aws-gap-inventory \
+  -provider-schema aws-provider-schema.json \
+  -provider-source /tmp/terraform-provider-aws \
+  -format tsv
+~~~
+
+Each gap gets the first class that applies, in this order:
+
+| Class | Meaning |
+| --- | --- |
+| `no-importer` | The provider defines no importer. |
+| `service-retired-or-closed` | The provider deprecates the type, or AWS closed the service to new customers. |
+| `import-format-mismatch` | The documented import ID differs from the one the importer parses. |
+| `required-secret-or-write-only` | A required secret cannot be recovered from AWS. |
+| `required-config-not-returned-by-read` | Another required argument cannot be recovered from AWS. |
+| `action-or-runtime-data` | The type is an operation, output or running instance. |
+| `account-or-organization-singleton` | The object exists by default or applies to a whole account, Region or organization. Import needs evidence that a user configured it. |
+| `duplicate-owner` | An implemented type already manages the same object. |
+| `safe-candidate-high-value` | No blocker found, and the type is widely used. |
+| `safe-candidate-long-tail` | No blocker found. |
+
+A `high` confidence result follows from the provider source, schema or tests
+alone. A `medium` result relies on a judgment in
+`tools/aws-gap-inventory/review.go`, or is a candidate whose import an upstream
+acceptance test verifies. A `low` result has no such test. A safe class is a
+starting point: the checks at the end of this page still apply.
+
+The JSON and markdown formats also contain an import audit. It lists implemented
+types with an import limitation, whose generator must seed the missing arguments
+or document them, and `not-importable` skip-list records whose provider type has
+gained an importer.
+
 ## Skip-List Format
 
 Resources that cannot be imported safely should be recorded in
@@ -75,6 +115,9 @@ AWS workflow does not define a separate status list.
   ]
 }
 ~~~
+
+Use the `not-importable` status when the provider has no importer, so that the
+import audit can report the record once an importer exists.
 
 Missing Terraformer support alone does not justify an unsupported-resource
 record. Every record needs concrete evidence of the import limitation.

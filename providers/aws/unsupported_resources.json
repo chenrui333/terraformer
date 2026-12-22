@@ -2,6 +2,78 @@
   "version": 1,
   "resources": [
     {
+      "resource": "aws_acm_certificate_validation",
+      "service_family": "acm",
+      "reason": "The resource waits for certificate validation and creates no object.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/acm/certificate_validation.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/acm_certificate_validation",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/acm/certificate_validation.go"
+      ]
+    },
+    {
+      "resource": "aws_acmpca_permission",
+      "service_family": "acmpca",
+      "reason": "Private CA permissions cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/acmpca/permission.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/acmpca_permission",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/acmpca/permission.go"
+      ]
+    },
+    {
+      "resource": "aws_ami_copy",
+      "service_family": "ami",
+      "reason": "An AMI copy is a request; the resulting image is an ordinary AMI.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/ec2/ec2_ami_copy.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ami_copy",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/ec2_ami_copy.go"
+      ]
+    },
+    {
+      "resource": "aws_ami_from_instance",
+      "service_family": "ami",
+      "reason": "Creating an AMI from an instance is a request; the resulting image is an ordinary AMI.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/ec2/ec2_ami_from_instance.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ami_from_instance",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/ec2_ami_from_instance.go"
+      ]
+    },
+    {
+      "resource": "aws_appautoscaling_scheduled_action",
+      "service_family": "appautoscaling",
+      "reason": "Application Auto Scaling scheduled actions cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/appautoscaling/scheduled_action.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/appautoscaling_scheduled_action",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/appautoscaling/scheduled_action.go"
+      ]
+    },
+    {
+      "resource": "aws_appfabric_app_authorization_connection",
+      "service_family": "appfabric",
+      "reason": "The resource completes an authorization handshake.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/appfabric/app_authorization_connection.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/appfabric_app_authorization_connection",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/appfabric/app_authorization_connection.go"
+      ]
+    },
+    {
       "resource": "aws_appflow_connector_profile",
       "service_family": "appflow",
       "reason": "AppFlow connector profiles require connector credentials or OAuth/token material that broad discovery cannot safely reconstruct.",
@@ -10,6 +82,102 @@
       "references": [
         "https://github.com/chenrui333/terraformer/issues/338",
         "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/appflow_connector_profile"
+      ]
+    },
+    {
+      "resource": "aws_appmesh_gateway_route",
+      "service_family": "appmesh",
+      "reason": "AWS App Mesh is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS App Mesh in full shutdown with support ended on September 30, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/appmesh_gateway_route",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_appmesh_mesh",
+      "service_family": "appmesh",
+      "reason": "AWS App Mesh is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS App Mesh in full shutdown with support ended on September 30, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/appmesh_mesh",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_appmesh_route",
+      "service_family": "appmesh",
+      "reason": "AWS App Mesh is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS App Mesh in full shutdown with support ended on September 30, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/appmesh_route",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_appmesh_virtual_gateway",
+      "service_family": "appmesh",
+      "reason": "AWS App Mesh is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS App Mesh in full shutdown with support ended on September 30, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/appmesh_virtual_gateway",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_appmesh_virtual_node",
+      "service_family": "appmesh",
+      "reason": "AWS App Mesh is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS App Mesh in full shutdown with support ended on September 30, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/appmesh_virtual_node",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_appmesh_virtual_router",
+      "service_family": "appmesh",
+      "reason": "AWS App Mesh is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS App Mesh in full shutdown with support ended on September 30, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/appmesh_virtual_router",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_appmesh_virtual_service",
+      "service_family": "appmesh",
+      "reason": "AWS App Mesh is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS App Mesh in full shutdown with support ended on September 30, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/appmesh_virtual_service",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_apprunner_deployment",
+      "service_family": "apprunner",
+      "reason": "The resource starts a deployment.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/apprunner/deployment.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/apprunner_deployment",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/apprunner/deployment.go"
       ]
     },
     {
@@ -37,6 +205,30 @@
       ]
     },
     {
+      "resource": "aws_autoscaling_attachment",
+      "service_family": "auto_scaling",
+      "reason": "Load balancer attachments cannot be imported, and aws_autoscaling_group can own them.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/autoscaling/attachment.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/autoscaling_attachment",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/autoscaling/attachment.go"
+      ]
+    },
+    {
+      "resource": "aws_autoscaling_notification",
+      "service_family": "auto_scaling",
+      "reason": "Auto Scaling notifications cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/autoscaling/notification.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/autoscaling_notification",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/autoscaling/notification.go"
+      ]
+    },
+    {
       "resource": "aws_bedrock_custom_model",
       "service_family": "bedrock",
       "reason": "Bedrock custom models are training/output artifacts whose original training data and job inputs are not safely reconstructable for broad inventory import.",
@@ -45,6 +237,30 @@
       "references": [
         "https://github.com/chenrui333/terraformer/issues/338",
         "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/bedrock_custom_model"
+      ]
+    },
+    {
+      "resource": "aws_bedrock_evaluation_job",
+      "service_family": "bedrock",
+      "reason": "A Bedrock evaluation job is a single run, not durable configuration.",
+      "evidence": "The provider starts it with CreateEvaluationJob. Discovery would turn finished runs into Terraform-managed resources that replacement repeats.",
+      "status": "action-style",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/bedrock_evaluation_job",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/bedrock/evaluation_job.go"
+      ]
+    },
+    {
+      "resource": "aws_bedrock_model_invocation_job",
+      "service_family": "bedrock",
+      "reason": "A Bedrock batch inference job is a single run, not durable configuration.",
+      "evidence": "The provider starts it with CreateModelInvocationJob. Discovery would turn finished runs into Terraform-managed resources that replacement repeats.",
+      "status": "action-style",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/bedrock_model_invocation_job",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/bedrock/model_invocation_job.go"
       ]
     },
     {
@@ -158,6 +374,18 @@
       ]
     },
     {
+      "resource": "aws_bedrockagentcore_registry",
+      "service_family": "bedrockagentcore",
+      "reason": "The preview registry moved to the agent-registry namespace, managed by aws_agentregistry_registry.",
+      "evidence": "AWS provider v6.75.0 deprecates this type in internal/service/bedrockagentcore/registry.go because its API works only until September 17, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/bedrockagentcore_registry",
+        "https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-faq.html"
+      ]
+    },
+    {
       "resource": "aws_bedrockagentcore_token_vault_cmk",
       "service_family": "bedrockagentcore",
       "reason": "AgentCore token vault CMK is a singleton-style security setting that needs explicit ownership detection before broad import.",
@@ -203,6 +431,54 @@
       ]
     },
     {
+      "resource": "aws_cloudcontrolapi_resource",
+      "service_family": "cloudcontrol",
+      "reason": "Generic Cloud Control resources cannot be imported and would duplicate typed resources.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/cloudcontrol/resource.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudcontrolapi_resource",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/cloudcontrol/resource.go"
+      ]
+    },
+    {
+      "resource": "aws_cloudformation_type",
+      "service_family": "cloudformation",
+      "reason": "CloudFormation type registrations cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/cloudformation/type.go. Its documentation shows an import command that the provider rejects.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudformation_type",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/cloudformation/type.go"
+      ]
+    },
+    {
+      "resource": "aws_cloudfrontkeyvaluestore_key",
+      "service_family": "cloudfront",
+      "reason": "Key value store entries are application data with unbounded cardinality.",
+      "evidence": "The provider imports one entry by store ARN and key. Discovery would write every stored value to generated files.",
+      "status": "runtime-data",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudfrontkeyvaluestore_key",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/cloudfrontkeyvaluestore/key.go"
+      ]
+    },
+    {
+      "resource": "aws_cloudfrontkeyvaluestore_keys_exclusive",
+      "service_family": "cloudfront",
+      "reason": "Exclusive ownership of key value store entries deletes entries written by other clients.",
+      "evidence": "The provider resource removes every key missing from its configuration, so an import of a changing store would plan deletions.",
+      "status": "runtime-data",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudfrontkeyvaluestore_keys_exclusive",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/cloudfrontkeyvaluestore/keys_exclusive.go"
+      ]
+    },
+    {
       "resource": "aws_cloudwatch_event_connection",
       "service_family": "cloudwatch",
       "reason": "EventBridge connection credentials are write-only secrets; Terraformer cannot discover the required auth_parameters values from EventBridge APIs.",
@@ -211,6 +487,66 @@
       "references": [
         "https://github.com/chenrui333/terraformer/issues/338",
         "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_event_connection"
+      ]
+    },
+    {
+      "resource": "aws_cloudwatch_log_stream",
+      "service_family": "logs",
+      "reason": "Log streams are created by the workloads that write logs.",
+      "evidence": "DescribeLogStreams returns every stream in a group without its creator. Agents and AWS services create one per instance, task or function environment.",
+      "status": "runtime-data",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_stream",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/logs/stream.go"
+      ]
+    },
+    {
+      "resource": "aws_codebuild_source_credential",
+      "service_family": "codebuild",
+      "reason": "Imported configuration cannot recover the required token.",
+      "evidence": "AWS provider v6.75.0 requires token, Read in internal/service/codebuild/source_credential.go does not recover it from AWS, and the provider import test ignores it.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/codebuild_source_credential",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/codebuild/source_credential.go"
+      ]
+    },
+    {
+      "resource": "aws_codecommit_trigger",
+      "service_family": "codecommit",
+      "reason": "Repository triggers cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/codecommit/trigger.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/codecommit_trigger",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/codecommit/trigger.go"
+      ]
+    },
+    {
+      "resource": "aws_cognito_user",
+      "service_family": "cognito",
+      "reason": "User pool users are personal data with unbounded cardinality.",
+      "evidence": "ListUsers returns end users and their attributes, which are application data. The provider import test also ignores password and temporary_password.",
+      "status": "runtime-data",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cognito_user",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/cognitoidp/user.go"
+      ]
+    },
+    {
+      "resource": "aws_cognito_user_in_group",
+      "service_family": "cognito",
+      "reason": "User pool group memberships are application data with unbounded cardinality.",
+      "evidence": "Discovery would have to enumerate end users of every group through ListUsersInGroup.",
+      "status": "runtime-data",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cognito_user_in_group",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/cognitoidp/user_in_group.go"
       ]
     },
     {
@@ -246,6 +582,42 @@
       "references": [
         "https://github.com/chenrui333/terraformer/issues/338",
         "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/customerprofiles_profile"
+      ]
+    },
+    {
+      "resource": "aws_dataexchange_revision_assets",
+      "service_family": "dataexchange",
+      "reason": "Revision assets cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/dataexchange/revision_assets.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/dataexchange_revision_assets",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/dataexchange/revision_assets.go"
+      ]
+    },
+    {
+      "resource": "aws_datasync_location_fsx_windows_file_system",
+      "service_family": "datasync",
+      "reason": "Imported configuration cannot recover the required password.",
+      "evidence": "AWS provider v6.75.0 requires password, Read in internal/service/datasync/location_fsx_windows_file_system.go does not recover it from AWS, and the provider import test ignores it.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/datasync_location_fsx_windows_file_system",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/datasync/location_fsx_windows_file_system.go"
+      ]
+    },
+    {
+      "resource": "aws_datasync_location_smb",
+      "service_family": "datasync",
+      "reason": "Imported configuration cannot recover the required password.",
+      "evidence": "AWS provider v6.75.0 requires password, Read in internal/service/datasync/location_smb.go does not recover it from AWS, and the provider import test ignores it.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/datasync_location_smb",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/datasync/location_smb.go"
       ]
     },
     {
@@ -286,6 +658,66 @@
       ]
     },
     {
+      "resource": "aws_directory_service_directory",
+      "service_family": "directory_service",
+      "reason": "Imported configuration cannot recover the required password.",
+      "evidence": "AWS provider v6.75.0 requires password, Read in internal/service/ds/directory.go does not recover it from AWS, and the provider import test ignores it.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/directory_service_directory",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ds/directory.go"
+      ]
+    },
+    {
+      "resource": "aws_directory_service_shared_directory_accepter",
+      "service_family": "directory_service",
+      "reason": "Accepting a shared directory is a handshake whose ownership cannot be inferred from the existing relationship.",
+      "evidence": "The provider calls AcceptSharedDirectory on create. DescribeSharedDirectories shows the accepted relationship, not that Terraform should own the acceptance.",
+      "status": "request-style",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/directory_service_shared_directory_accepter",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ds/shared_directory_accepter.go"
+      ]
+    },
+    {
+      "resource": "aws_directory_service_trust",
+      "service_family": "directory_service",
+      "reason": "Imported configuration cannot recover the required trust_password.",
+      "evidence": "AWS provider v6.75.0 requires trust_password, Read in internal/service/ds/trust.go does not recover it from AWS, and the provider import test ignores it.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/directory_service_trust",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ds/trust.go"
+      ]
+    },
+    {
+      "resource": "aws_directoryservicedata_group",
+      "service_family": "directory_service",
+      "reason": "Directory groups are identity data managed inside the directory.",
+      "evidence": "Discovery would enumerate directory objects through ListGroups, including the built-in groups AWS creates.",
+      "status": "runtime-data",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/directoryservicedata_group",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/directoryservicedata/group.go"
+      ]
+    },
+    {
+      "resource": "aws_directoryservicedata_user",
+      "service_family": "directory_service",
+      "reason": "Directory users are identity data managed inside the directory.",
+      "evidence": "Discovery would enumerate directory objects through ListUsers, including the built-in accounts AWS creates.",
+      "status": "runtime-data",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/directoryservicedata_user",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/directoryservicedata/user.go"
+      ]
+    },
+    {
       "resource": "aws_docdb_cluster_snapshot",
       "service_family": "docdb",
       "reason": "DocumentDB cluster snapshots are point-in-time captured database data and are not safe broad runtime inventory for this lane.",
@@ -307,6 +739,18 @@
         "https://github.com/chenrui333/terraformer/issues/338",
         "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/docdb_global_cluster",
         "https://docs.aws.amazon.com/documentdb/latest/developerguide/API_DescribeGlobalClusters.html"
+      ]
+    },
+    {
+      "resource": "aws_docdbelastic_cluster",
+      "service_family": "docdbelastic",
+      "reason": "Imported configuration cannot recover the required admin_user_password.",
+      "evidence": "AWS provider v6.75.0 requires admin_user_password, Read in internal/service/docdbelastic/cluster.go does not recover it from AWS, and the provider import test ignores it.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/docdbelastic_cluster",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/docdbelastic/cluster.go"
       ]
     },
     {
@@ -372,7 +816,7 @@
       "resource": "aws_dx_hosted_private_virtual_interface",
       "service_family": "dx",
       "reason": "Hosted private virtual interfaces are cross-account proposal resources and duplicate the accepted virtual interface inventory path.",
-      "evidence": "Terraform AWS provider models the hosted request separately from the accepted aws_dx_private_virtual_interface_accepter flow. Direct Connect DescribeVirtualInterfaces returns accepted interface state, not a safe Terraform owner for the hosted request.",
+      "evidence": "Terraform AWS provider models the hosted request separately from the accepted aws_dx_hosted_private_virtual_interface_accepter flow. Direct Connect DescribeVirtualInterfaces returns accepted interface state, not a safe Terraform owner for the hosted request.",
       "status": "unsupported",
       "references": [
         "https://github.com/chenrui333/terraformer/issues/338",
@@ -395,7 +839,7 @@
       "resource": "aws_dx_hosted_public_virtual_interface",
       "service_family": "dx",
       "reason": "Hosted public virtual interfaces are cross-account proposal resources and duplicate the accepted virtual interface inventory path.",
-      "evidence": "Terraform AWS provider models the hosted request separately from the accepted aws_dx_public_virtual_interface_accepter flow. Direct Connect DescribeVirtualInterfaces returns accepted interface state, not a safe Terraform owner for the hosted request.",
+      "evidence": "Terraform AWS provider models the hosted request separately from the accepted aws_dx_hosted_public_virtual_interface_accepter flow. Direct Connect DescribeVirtualInterfaces returns accepted interface state, not a safe Terraform owner for the hosted request.",
       "status": "unsupported",
       "references": [
         "https://github.com/chenrui333/terraformer/issues/338",
@@ -450,15 +894,15 @@
       ]
     },
     {
-      "resource": "aws_ebs_snapshot_block_public_access",
-      "service_family": "ebs",
-      "reason": "The current Terraform AWS provider resource does not expose an import path for this regional singleton setting, so Terraformer cannot seed it through provider import/refresh.",
-      "evidence": "Terraform AWS provider v6.44.0 defines aws_ebs_snapshot_block_public_access without ResourceImporter support; broad discovery through GetSnapshotBlockPublicAccessState would produce a resource the provider cannot import.",
-      "status": "unsupported",
+      "resource": "aws_dynamodb_table_item",
+      "service_family": "dynamodb",
+      "reason": "Table items are application data with unbounded cardinality.",
+      "evidence": "The provider imports one item by table and key. Enumerating items requires scanning table contents and would write them to generated files.",
+      "status": "runtime-data",
       "references": [
         "https://github.com/chenrui333/terraformer/issues/338",
-        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ebs_snapshot_block_public_access",
-        "https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_GetSnapshotBlockPublicAccessState.html"
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/dynamodb_table_item",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/dynamodb/table_item.go"
       ]
     },
     {
@@ -498,6 +942,42 @@
       ]
     },
     {
+      "resource": "aws_ec2_capacity_block_reservation",
+      "service_family": "ec2",
+      "reason": "A capacity block reservation is a billing commitment, not rediscoverable configuration.",
+      "evidence": "The provider creates it with PurchaseCapacityBlock. Importing an existing commitment would let replacement purchase another one.",
+      "status": "action-style",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ec2_capacity_block_reservation",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/ec2_capacity_block_reservation.go"
+      ]
+    },
+    {
+      "resource": "aws_ec2_image_block_public_access",
+      "service_family": "ec2",
+      "reason": "The Region setting cannot be imported by ID.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/ec2/ec2_image_block_public_access.go. Its source is annotated @NoImport although the documentation shows import by identity.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ec2_image_block_public_access",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/ec2_image_block_public_access.go"
+      ]
+    },
+    {
+      "resource": "aws_ec2_instance_metadata_defaults",
+      "service_family": "ec2",
+      "reason": "The Region setting cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/ec2/ec2_instance_metadata_defaults.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ec2_instance_metadata_defaults",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/ec2_instance_metadata_defaults.go"
+      ]
+    },
+    {
       "resource": "aws_ec2_instance_state",
       "service_family": "ec2",
       "reason": "Instance state is a mutating control resource for start/stop behavior rather than durable infrastructure inventory; importing it from every EC2 instance would create side-effect-prone management.",
@@ -510,15 +990,15 @@
       ]
     },
     {
-      "resource": "aws_ec2_serial_console_access",
+      "resource": "aws_ec2_network_insights_analysis",
       "service_family": "ec2",
-      "reason": "The current Terraform AWS provider resource does not expose an import path for this account-level setting, so Terraformer cannot seed it through provider import/refresh.",
-      "evidence": "Terraform AWS provider v6.44.0 defines aws_ec2_serial_console_access without ResourceImporter support; GetSerialConsoleAccessStatus can read the setting, but provider import is unavailable.",
-      "status": "unsupported",
+      "reason": "A Network Insights analysis is a single run, not durable configuration.",
+      "evidence": "The provider starts it with StartNetworkInsightsAnalysis. Discovery would turn finished runs into Terraform-managed resources that replacement repeats.",
+      "status": "action-style",
       "references": [
         "https://github.com/chenrui333/terraformer/issues/338",
-        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ec2_serial_console_access",
-        "https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_GetSerialConsoleAccessStatus.html"
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ec2_network_insights_analysis",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_network_insights_analysis.go"
       ]
     },
     {
@@ -622,7 +1102,7 @@
       "service_family": "elastic_beanstalk",
       "reason": "Elastic Beanstalk application versions are not importable by the Terraform AWS provider in the audited v6.44.0 source.",
       "evidence": "The provider resource has no ResourceImporter and the read path depends on application and source bundle state that is not represented by an import ID.",
-      "status": "unsupported",
+      "status": "not-importable",
       "references": [
         "https://github.com/chenrui333/terraformer/issues/338",
         "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/elastic_beanstalk_application_version"
@@ -633,10 +1113,226 @@
       "service_family": "elastic_beanstalk",
       "reason": "Elastic Beanstalk configuration templates are not importable by the Terraform AWS provider in the audited v6.44.0 source.",
       "evidence": "The provider resource has no ResourceImporter and its read path requires application and template-name state rather than a standalone import ID.",
-      "status": "unsupported",
+      "status": "not-importable",
       "references": [
         "https://github.com/chenrui333/terraformer/issues/338",
         "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/elastic_beanstalk_configuration_template"
+      ]
+    },
+    {
+      "resource": "aws_elasticache_reserved_cache_node",
+      "service_family": "elasticache",
+      "reason": "A reserved cache node is a billing commitment, not rediscoverable configuration.",
+      "evidence": "The provider creates it with PurchaseReservedCacheNodesOffering. Importing an existing commitment would let replacement purchase another one.",
+      "status": "action-style",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/elasticache_reserved_cache_node",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/elasticache/reserved_cache_node.go"
+      ]
+    },
+    {
+      "resource": "aws_elasticsearch_domain_policy",
+      "service_family": "es",
+      "reason": "Standalone domain policies cannot be imported, and aws_elasticsearch_domain can own the policy.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/elasticsearch/domain_policy.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/elasticsearch_domain_policy",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/elasticsearch/domain_policy.go"
+      ]
+    },
+    {
+      "resource": "aws_elastictranscoder_pipeline",
+      "service_family": "elastictranscoder",
+      "reason": "Amazon Elastic Transcoder is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists Amazon Elastic Transcoder in full shutdown with support ended on November 13, 2025.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/elastictranscoder_pipeline",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_elastictranscoder_preset",
+      "service_family": "elastictranscoder",
+      "reason": "Amazon Elastic Transcoder is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists Amazon Elastic Transcoder in full shutdown with support ended on November 13, 2025.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/elastictranscoder_preset",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_elb_attachment",
+      "service_family": "elb",
+      "reason": "Classic Load Balancer attachments cannot be imported, and aws_elb can own them.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/elb/attachment.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/elb_attachment",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/elb/attachment.go"
+      ]
+    },
+    {
+      "resource": "aws_evidently_feature",
+      "service_family": "evidently",
+      "reason": "Amazon CloudWatch Evidently is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists Amazon CloudWatch Evidently in full shutdown with support ended on October 17, 2025.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/evidently_feature",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_evidently_launch",
+      "service_family": "evidently",
+      "reason": "Amazon CloudWatch Evidently is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists Amazon CloudWatch Evidently in full shutdown with support ended on October 17, 2025.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/evidently_launch",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_evidently_project",
+      "service_family": "evidently",
+      "reason": "Amazon CloudWatch Evidently is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists Amazon CloudWatch Evidently in full shutdown with support ended on October 17, 2025.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/evidently_project",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_evidently_segment",
+      "service_family": "evidently",
+      "reason": "Amazon CloudWatch Evidently is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists Amazon CloudWatch Evidently in full shutdown with support ended on October 17, 2025.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/evidently_segment",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_finspace_kx_cluster",
+      "service_family": "finspace",
+      "reason": "Amazon FinSpace is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists Amazon FinSpace in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/finspace_kx_cluster",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_finspace_kx_database",
+      "service_family": "finspace",
+      "reason": "Amazon FinSpace is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists Amazon FinSpace in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/finspace_kx_database",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_finspace_kx_dataview",
+      "service_family": "finspace",
+      "reason": "Amazon FinSpace is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists Amazon FinSpace in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/finspace_kx_dataview",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_finspace_kx_environment",
+      "service_family": "finspace",
+      "reason": "Amazon FinSpace is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists Amazon FinSpace in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/finspace_kx_environment",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_finspace_kx_scaling_group",
+      "service_family": "finspace",
+      "reason": "Amazon FinSpace is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists Amazon FinSpace in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/finspace_kx_scaling_group",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_finspace_kx_user",
+      "service_family": "finspace",
+      "reason": "Amazon FinSpace is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists Amazon FinSpace in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/finspace_kx_user",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_finspace_kx_volume",
+      "service_family": "finspace",
+      "reason": "Amazon FinSpace is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists Amazon FinSpace in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/finspace_kx_volume",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_fsx_backup",
+      "service_family": "fsx",
+      "reason": "An FSx backup is point-in-time data, and discovery cannot tell a managed one from a retained copy.",
+      "evidence": "The provider creates it with CreateBackup from an existing source. The API lists every manual copy without recording which configuration owns its lifecycle.",
+      "status": "runtime-data",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/fsx_backup",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/fsx/backup.go"
+      ]
+    },
+    {
+      "resource": "aws_fsx_openzfs_snapshot",
+      "service_family": "fsx",
+      "reason": "An FSx for OpenZFS snapshot is point-in-time data, and discovery cannot tell a managed one from a retained copy.",
+      "evidence": "The provider creates it with CreateSnapshot from an existing source. The API lists every manual copy without recording which configuration owns its lifecycle.",
+      "status": "runtime-data",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/fsx_openzfs_snapshot",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/fsx/openzfs_snapshot.go"
       ]
     },
     {
@@ -652,11 +1348,47 @@
       ]
     },
     {
+      "resource": "aws_grafana_role_association",
+      "service_family": "grafana",
+      "reason": "Workspace role associations cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/grafana/role_association.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/grafana_role_association",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/grafana/role_association.go"
+      ]
+    },
+    {
+      "resource": "aws_grafana_workspace_api_key",
+      "service_family": "grafana",
+      "reason": "Workspace API keys cannot be imported, and AWS returns the key only once.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/grafana/workspace_api_key.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/grafana_workspace_api_key",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/grafana/workspace_api_key.go"
+      ]
+    },
+    {
+      "resource": "aws_grafana_workspace_service_account_token",
+      "service_family": "grafana",
+      "reason": "Service account tokens cannot be imported, and AWS returns the token only once.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/grafana/workspace_service_account_token.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/grafana_workspace_service_account_token",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/grafana/workspace_service_account_token.go"
+      ]
+    },
+    {
       "resource": "aws_guardduty_detector_feature",
       "service_family": "guardduty",
       "reason": "Terraform AWS provider does not support importing this resource, so Terraformer cannot seed a provider-recognized import state.",
       "evidence": "The Terraform AWS provider aws_guardduty_detector_feature resource source has no ResourceImporter and the provider documentation has no Import section; its detector_id/name ID is only assigned during create.",
-      "status": "unsupported",
+      "status": "not-importable",
       "references": [
         "https://github.com/chenrui333/terraformer/issues/338",
         "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/guardduty_detector_feature",
@@ -677,11 +1409,23 @@
       ]
     },
     {
+      "resource": "aws_guardduty_member_detector_feature",
+      "service_family": "guardduty",
+      "reason": "Member detector features cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/guardduty/member_detector_feature.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/guardduty_member_detector_feature",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/guardduty/member_detector_feature.go"
+      ]
+    },
+    {
       "resource": "aws_guardduty_organization_configuration_feature",
       "service_family": "guardduty",
       "reason": "Terraform AWS provider does not support importing this resource, so Terraformer cannot seed a provider-recognized import state.",
       "evidence": "The Terraform AWS provider aws_guardduty_organization_configuration_feature resource source has no ResourceImporter and the provider documentation has no Import section; its detector_id/name ID is only assigned during update/create.",
-      "status": "unsupported",
+      "status": "not-importable",
       "references": [
         "https://github.com/chenrui333/terraformer/issues/338",
         "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/guardduty_organization_configuration_feature",
@@ -700,6 +1444,30 @@
       ]
     },
     {
+      "resource": "aws_iam_policy_attachment",
+      "service_family": "iam",
+      "reason": "Exclusive policy attachments cannot be imported and would conflict with the per-principal attachments Terraformer imports.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/iam/policy_attachment.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_policy_attachment",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/iam/policy_attachment.go"
+      ]
+    },
+    {
+      "resource": "aws_iam_security_token_service_preferences",
+      "service_family": "iam",
+      "reason": "The account setting cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/iam/security_token_service_preferences.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_security_token_service_preferences",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/iam/security_token_service_preferences.go"
+      ]
+    },
+    {
       "resource": "aws_iam_server_certificate",
       "service_family": "iam",
       "reason": "Imported IAM server certificates cannot recover their required private key.",
@@ -712,6 +1480,102 @@
       ]
     },
     {
+      "resource": "aws_inspector2_organization_configuration",
+      "service_family": "inspector2",
+      "reason": "The organization setting cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/inspector2/organization_configuration.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/inspector2_organization_configuration",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/inspector2/organization_configuration.go"
+      ]
+    },
+    {
+      "resource": "aws_inspector_assessment_target",
+      "service_family": "inspector",
+      "reason": "Amazon Inspector Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists Amazon Inspector Classic in full shutdown with support ended on May 20, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/inspector_assessment_target",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_inspector_assessment_template",
+      "service_family": "inspector",
+      "reason": "Amazon Inspector Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists Amazon Inspector Classic in full shutdown with support ended on May 20, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/inspector_assessment_template",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_inspector_resource_group",
+      "service_family": "inspector",
+      "reason": "Amazon Inspector Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists Amazon Inspector Classic in full shutdown with support ended on May 20, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/inspector_resource_group",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_iot_ca_certificate",
+      "service_family": "iot",
+      "reason": "IoT CA certificates cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/iot/ca_certificate.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iot_ca_certificate",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/iot/ca_certificate.go"
+      ]
+    },
+    {
+      "resource": "aws_iot_certificate",
+      "service_family": "iot",
+      "reason": "IoT certificates cannot be imported, and AWS returns a generated private key only once.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/iot/certificate.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iot_certificate",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/iot/certificate.go"
+      ]
+    },
+    {
+      "resource": "aws_iot_logging_options",
+      "service_family": "iot",
+      "reason": "The Region setting cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/iot/logging_options.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iot_logging_options",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/iot/logging_options.go"
+      ]
+    },
+    {
+      "resource": "aws_iot_policy_attachment",
+      "service_family": "iot",
+      "reason": "IoT policy attachments cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/iot/policy_attachment.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iot_policy_attachment",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/iot/policy_attachment.go"
+      ]
+    },
+    {
       "resource": "aws_ivs_playback_key_pair",
       "service_family": "ivs",
       "reason": "IVS playback key pairs require public_key, but IVS GetPlaybackKeyPair and ListPlaybackKeyPairs responses do not return the public key material needed to seed an imported resource.",
@@ -721,6 +1585,30 @@
         "https://github.com/chenrui333/terraformer/issues/338",
         "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ivs_playback_key_pair",
         "https://docs.aws.amazon.com/ivs/latest/LowLatencyAPIReference/API_GetPlaybackKeyPair.html"
+      ]
+    },
+    {
+      "resource": "aws_kinesis_analytics_application",
+      "service_family": "kinesisanalytics",
+      "reason": "Amazon Kinesis Data Analytics for SQL is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists Amazon Kinesis Data Analytics for SQL in full shutdown with support ended on January 27, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/kinesis_analytics_application",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_kinesisanalyticsv2_application_snapshot",
+      "service_family": "kinesisanalyticsv2",
+      "reason": "An application snapshot is point-in-time data, and discovery cannot tell a managed one from a retained copy.",
+      "evidence": "The provider creates it with CreateApplicationSnapshot from an existing source. The API lists every manual copy without recording which configuration owns its lifecycle.",
+      "status": "runtime-data",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/kinesisanalyticsv2_application_snapshot",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/kinesisanalyticsv2/application_snapshot.go"
       ]
     },
     {
@@ -801,6 +1689,78 @@
       ]
     },
     {
+      "resource": "aws_lb_cookie_stickiness_policy",
+      "service_family": "elb",
+      "reason": "Classic Load Balancer policies cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/elb/lb_cookie_stickiness_policy.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lb_cookie_stickiness_policy",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/elb/lb_cookie_stickiness_policy.go"
+      ]
+    },
+    {
+      "resource": "aws_lb_ssl_negotiation_policy",
+      "service_family": "elb",
+      "reason": "Classic Load Balancer policies cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/elb/lb_ssl_negotiation_policy.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lb_ssl_negotiation_policy",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/elb/lb_ssl_negotiation_policy.go"
+      ]
+    },
+    {
+      "resource": "aws_lex_bot",
+      "service_family": "lex",
+      "reason": "Amazon Lex V1 is no longer available, so there is nothing to discover or refresh. Terraformer imports Lex V2 bots as aws_lexv2models_* types.",
+      "evidence": "The Amazon Lex V1 documentation states that V1 resources are inaccessible after September 15, 2025.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lex_bot",
+        "https://docs.aws.amazon.com/lex/latest/dg/API_StartMigration.html"
+      ]
+    },
+    {
+      "resource": "aws_lex_bot_alias",
+      "service_family": "lex",
+      "reason": "Amazon Lex V1 is no longer available, so there is nothing to discover or refresh. Terraformer imports Lex V2 bots as aws_lexv2models_* types.",
+      "evidence": "The Amazon Lex V1 documentation states that V1 resources are inaccessible after September 15, 2025.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lex_bot_alias",
+        "https://docs.aws.amazon.com/lex/latest/dg/API_StartMigration.html"
+      ]
+    },
+    {
+      "resource": "aws_lex_intent",
+      "service_family": "lex",
+      "reason": "Amazon Lex V1 is no longer available, so there is nothing to discover or refresh. Terraformer imports Lex V2 bots as aws_lexv2models_* types.",
+      "evidence": "The Amazon Lex V1 documentation states that V1 resources are inaccessible after September 15, 2025.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lex_intent",
+        "https://docs.aws.amazon.com/lex/latest/dg/API_StartMigration.html"
+      ]
+    },
+    {
+      "resource": "aws_lex_slot_type",
+      "service_family": "lex",
+      "reason": "Amazon Lex V1 is no longer available, so there is nothing to discover or refresh. Terraformer imports Lex V2 bots as aws_lexv2models_* types.",
+      "evidence": "The Amazon Lex V1 documentation states that V1 resources are inaccessible after September 15, 2025.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lex_slot_type",
+        "https://docs.aws.amazon.com/lex/latest/dg/API_StartMigration.html"
+      ]
+    },
+    {
       "resource": "aws_lexv2models_bot_version",
       "service_family": "lexv2models",
       "reason": "Lex v2 bot versions require locale specification state that provider import/read does not reconstruct.",
@@ -809,6 +1769,138 @@
       "references": [
         "https://github.com/chenrui333/terraformer/issues/338",
         "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lexv2models_bot_version"
+      ]
+    },
+    {
+      "resource": "aws_licensemanager_grant_accepter",
+      "service_family": "licensemanager",
+      "reason": "Accepting a license grant is a handshake whose ownership cannot be inferred from the existing relationship.",
+      "evidence": "The provider calls AcceptGrant on create. ListReceivedGrants shows the accepted relationship, not that Terraform should own the acceptance.",
+      "status": "request-style",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/licensemanager_grant_accepter",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/licensemanager/grant_accepter.go"
+      ]
+    },
+    {
+      "resource": "aws_lightsail_database",
+      "service_family": "lightsail",
+      "reason": "Imported configuration cannot recover the required master_password.",
+      "evidence": "AWS provider v6.75.0 requires master_password, Read in internal/service/lightsail/database.go does not recover it from AWS, and the provider import test ignores it.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lightsail_database",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/lightsail/database.go"
+      ]
+    },
+    {
+      "resource": "aws_lightsail_domain",
+      "service_family": "lightsail",
+      "reason": "Lightsail domains cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/lightsail/domain.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lightsail_domain",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/lightsail/domain.go"
+      ]
+    },
+    {
+      "resource": "aws_lightsail_instance_public_ports",
+      "service_family": "lightsail",
+      "reason": "Lightsail instance ports cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/lightsail/instance_public_ports.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lightsail_instance_public_ports",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/lightsail/instance_public_ports.go"
+      ]
+    },
+    {
+      "resource": "aws_lightsail_key_pair",
+      "service_family": "lightsail",
+      "reason": "Lightsail key pairs cannot be imported, and AWS returns a generated private key only once.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/lightsail/key_pair.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lightsail_key_pair",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/lightsail/key_pair.go"
+      ]
+    },
+    {
+      "resource": "aws_load_balancer_backend_server_policy",
+      "service_family": "elb",
+      "reason": "Classic Load Balancer policies cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/elb/backend_server_policy.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/load_balancer_backend_server_policy",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/elb/backend_server_policy.go"
+      ]
+    },
+    {
+      "resource": "aws_load_balancer_listener_policy",
+      "service_family": "elb",
+      "reason": "Classic Load Balancer policies cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/elb/listener_policy.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/load_balancer_listener_policy",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/elb/listener_policy.go"
+      ]
+    },
+    {
+      "resource": "aws_load_balancer_policy",
+      "service_family": "elb",
+      "reason": "Classic Load Balancer policies cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/elb/policy.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/load_balancer_policy",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/elb/policy.go"
+      ]
+    },
+    {
+      "resource": "aws_macie2_classification_job",
+      "service_family": "macie2",
+      "reason": "A Macie classification job is a single run, not durable configuration.",
+      "evidence": "The provider starts it with CreateClassificationJob. Discovery would turn finished runs into Terraform-managed resources that replacement repeats.",
+      "status": "action-style",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/macie2_classification_job",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/macie2/classification_job.go"
+      ]
+    },
+    {
+      "resource": "aws_macie2_invitation_accepter",
+      "service_family": "macie2",
+      "reason": "Accepting a Macie administrator invitation is a handshake whose ownership cannot be inferred from the existing relationship.",
+      "evidence": "The provider calls AcceptInvitation on create. GetAdministratorAccount shows the accepted relationship, not that Terraform should own the acceptance.",
+      "status": "request-style",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/macie2_invitation_accepter",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/macie2/invitation_accepter.go"
+      ]
+    },
+    {
+      "resource": "aws_macie2_organization_configuration",
+      "service_family": "macie2",
+      "reason": "The organization setting cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/macie2/organization_configuration.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/macie2_organization_configuration",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/macie2/organization_configuration.go"
       ]
     },
     {
@@ -821,6 +1913,30 @@
         "https://github.com/chenrui333/terraformer/issues/338",
         "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_main_route_table_association.go",
         "https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_RouteTableAssociation.html"
+      ]
+    },
+    {
+      "resource": "aws_media_store_container",
+      "service_family": "mediastore",
+      "reason": "AWS Elemental MediaStore is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS Elemental MediaStore in full shutdown with support ended on November 12, 2025.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/media_store_container",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_media_store_container_policy",
+      "service_family": "mediastore",
+      "reason": "AWS Elemental MediaStore is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS Elemental MediaStore in full shutdown with support ended on November 12, 2025.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/media_store_container_policy",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
       ]
     },
     {
@@ -894,6 +2010,18 @@
         "https://github.com/chenrui333/terraformer/issues/338",
         "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/neptune_global_cluster",
         "https://docs.aws.amazon.com/neptune/latest/userguide/global-databases.html"
+      ]
+    },
+    {
+      "resource": "aws_networkfirewall_firewall_transit_gateway_attachment_accepter",
+      "service_family": "networkfirewall",
+      "reason": "Accepting a firewall transit gateway attachment is a handshake whose ownership cannot be inferred from the existing relationship.",
+      "evidence": "The provider calls AcceptNetworkFirewallTransitGatewayAttachment on create. DescribeTransitGatewayAttachments shows the accepted relationship, not that Terraform should own the acceptance.",
+      "status": "request-style",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/networkfirewall_firewall_transit_gateway_attachment_accepter",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/networkfirewall/firewall_transit_gateway_attachment_accepter.go"
       ]
     },
     {
@@ -1073,6 +2201,18 @@
       ]
     },
     {
+      "resource": "aws_notifications_organizations_access",
+      "service_family": "notifications",
+      "reason": "The organization setting cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/notifications/organizations_access.go. Its documentation shows an import command that the provider rejects.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/notifications_organizations_access",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/notifications/organizations_access.go"
+      ]
+    },
+    {
       "resource": "aws_opensearch_package",
       "service_family": "opensearch",
       "reason": "OpenSearch packages require package_source.s3_bucket_name and package_source.s3_key, but DescribePackages does not return the source S3 location needed to seed valid Terraform configuration.",
@@ -1082,6 +2222,138 @@
         "https://github.com/chenrui333/terraformer/issues/338",
         "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/opensearch_package",
         "https://docs.aws.amazon.com/opensearch-service/latest/APIReference/API_DescribePackages.html"
+      ]
+    },
+    {
+      "resource": "aws_outposts_capacity_task",
+      "service_family": "outposts",
+      "reason": "An Outposts capacity task is a single run, not durable configuration.",
+      "evidence": "The provider starts it with StartCapacityTask. Discovery would turn finished runs into Terraform-managed resources that replacement repeats.",
+      "status": "action-style",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/outposts_capacity_task",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/outposts/capacity_task.go"
+      ]
+    },
+    {
+      "resource": "aws_pinpoint_adm_channel",
+      "service_family": "pinpoint",
+      "reason": "Imported configuration cannot recover the required client_id and client_secret.",
+      "evidence": "AWS provider v6.75.0 requires client_id and client_secret, Read in internal/service/pinpoint/adm_channel.go does not recover it from AWS, and the provider import test ignores it.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/pinpoint_adm_channel",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/pinpoint/adm_channel.go"
+      ]
+    },
+    {
+      "resource": "aws_pinpoint_apns_channel",
+      "service_family": "pinpoint",
+      "reason": "Imported configuration cannot recover the required push credentials.",
+      "evidence": "AWS provider v6.75.0 rejects a configuration without certificate and private_key, or bundle_id, team_id, token_key and token_key_id. Read in internal/service/pinpoint/apns_channel.go does not return any of them.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/pinpoint_apns_channel",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/pinpoint/apns_channel.go"
+      ]
+    },
+    {
+      "resource": "aws_pinpoint_apns_sandbox_channel",
+      "service_family": "pinpoint",
+      "reason": "Imported configuration cannot recover the required push credentials.",
+      "evidence": "AWS provider v6.75.0 rejects a configuration without certificate and private_key, or bundle_id, team_id, token_key and token_key_id. Read in internal/service/pinpoint/apns_sandbox_channel.go does not return any of them.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/pinpoint_apns_sandbox_channel",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/pinpoint/apns_sandbox_channel.go"
+      ]
+    },
+    {
+      "resource": "aws_pinpoint_apns_voip_channel",
+      "service_family": "pinpoint",
+      "reason": "Imported configuration cannot recover the required push credentials.",
+      "evidence": "AWS provider v6.75.0 rejects a configuration without certificate and private_key, or bundle_id, team_id, token_key and token_key_id. Read in internal/service/pinpoint/apns_voip_channel.go does not return any of them.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/pinpoint_apns_voip_channel",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/pinpoint/apns_voip_channel.go"
+      ]
+    },
+    {
+      "resource": "aws_pinpoint_apns_voip_sandbox_channel",
+      "service_family": "pinpoint",
+      "reason": "Imported configuration cannot recover the required push credentials.",
+      "evidence": "AWS provider v6.75.0 rejects a configuration without certificate and private_key, or bundle_id, team_id, token_key and token_key_id. Read in internal/service/pinpoint/apns_voip_sandbox_channel.go does not return any of them.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/pinpoint_apns_voip_sandbox_channel",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/pinpoint/apns_voip_sandbox_channel.go"
+      ]
+    },
+    {
+      "resource": "aws_pinpoint_baidu_channel",
+      "service_family": "pinpoint",
+      "reason": "Imported configuration cannot recover the required api_key and secret_key.",
+      "evidence": "AWS provider v6.75.0 requires api_key and secret_key, Read in internal/service/pinpoint/baidu_channel.go does not recover it from AWS, and the provider import test ignores it.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/pinpoint_baidu_channel",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/pinpoint/baidu_channel.go"
+      ]
+    },
+    {
+      "resource": "aws_pinpoint_gcm_channel",
+      "service_family": "pinpoint",
+      "reason": "Imported configuration cannot recover the required push credentials.",
+      "evidence": "AWS provider v6.75.0 requires exactly one of api_key and service_json. Read in internal/service/pinpoint/gcm_channel.go does not return either.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/pinpoint_gcm_channel",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/pinpoint/gcm_channel.go"
+      ]
+    },
+    {
+      "resource": "aws_proxy_protocol_policy",
+      "service_family": "elb",
+      "reason": "Classic Load Balancer policies cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/elb/proxy_protocol_policy.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/proxy_protocol_policy",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/elb/proxy_protocol_policy.go"
+      ]
+    },
+    {
+      "resource": "aws_qldb_ledger",
+      "service_family": "qldb",
+      "reason": "Amazon Quantum Ledger Database (Amazon QLDB) is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists Amazon Quantum Ledger Database (Amazon QLDB) in full shutdown with support ended on July 31, 2025.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/qldb_ledger",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_qldb_stream",
+      "service_family": "qldb",
+      "reason": "Amazon Quantum Ledger Database (Amazon QLDB) is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists Amazon Quantum Ledger Database (Amazon QLDB) in full shutdown with support ended on July 31, 2025.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/qldb_stream",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
       ]
     },
     {
@@ -1294,6 +2566,18 @@
       ]
     },
     {
+      "resource": "aws_ram_resource_share_accepter",
+      "service_family": "ram",
+      "reason": "Accepting a resource share invitation is a handshake whose ownership cannot be inferred from the existing relationship.",
+      "evidence": "The provider calls AcceptResourceShareInvitation on create. GetResourceShareInvitations shows the accepted relationship, not that Terraform should own the acceptance.",
+      "status": "request-style",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ram_resource_share_accepter",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ram/resource_share_accepter.go"
+      ]
+    },
+    {
       "resource": "aws_rds_cluster_activity_stream",
       "service_family": "rds",
       "reason": "RDS cluster activity streams can include engine-native audit fields that Terraform provider read state does not restore, so broad discovery can emit lossy HCL.",
@@ -1351,6 +2635,42 @@
         "https://github.com/chenrui333/terraformer/issues/338",
         "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/rds_reserved_instance",
         "https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_PurchaseReservedDBInstancesOffering.html"
+      ]
+    },
+    {
+      "resource": "aws_redshift_cluster_snapshot",
+      "service_family": "redshift",
+      "reason": "A Redshift cluster snapshot is point-in-time data, and discovery cannot tell a managed one from a retained copy.",
+      "evidence": "The provider creates it with CreateClusterSnapshot from an existing source. The API lists every manual copy without recording which configuration owns its lifecycle.",
+      "status": "runtime-data",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/redshift_cluster_snapshot",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/redshift/cluster_snapshot.go"
+      ]
+    },
+    {
+      "resource": "aws_redshift_hsm_configuration",
+      "service_family": "redshift",
+      "reason": "Imported configuration cannot recover the required hsm_partition_password.",
+      "evidence": "AWS provider v6.75.0 requires hsm_partition_password, Read in internal/service/redshift/hsm_configuration.go does not recover it from AWS, and the provider import test ignores it.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/redshift_hsm_configuration",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/redshift/hsm_configuration.go"
+      ]
+    },
+    {
+      "resource": "aws_redshiftdata_statement",
+      "service_family": "redshift",
+      "reason": "A Redshift Data API statement is a single run, not durable configuration.",
+      "evidence": "The provider starts it with ExecuteStatement. Discovery would turn finished runs into Terraform-managed resources that replacement repeats.",
+      "status": "action-style",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/redshiftdata_statement",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/redshiftdata/statement.go"
       ]
     },
     {
@@ -1437,17 +2757,6 @@
       ]
     },
     {
-      "resource": "aws_sagemaker_hub",
-      "service_family": "sagemaker",
-      "reason": "The current SageMaker SDK version in Terraformer does not expose paginator support needed for broad hub discovery.",
-      "evidence": "The audited Terraformer AWS SDK module exposes SageMaker hub types but not ListHubs paginator support. This resource needs an SDK/discovery follow-up before high-confidence import coverage can be added.",
-      "status": "deferred",
-      "references": [
-        "https://github.com/chenrui333/terraformer/issues/338",
-        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/sagemaker_hub"
-      ]
-    },
-    {
       "resource": "aws_sagemaker_human_task_ui",
       "service_family": "sagemaker",
       "reason": "SageMaker Human Task UI imports cannot reconstruct the required ui_template.content field from SageMaker APIs.",
@@ -1504,6 +2813,18 @@
       ]
     },
     {
+      "resource": "aws_savingsplans_savings_plan",
+      "service_family": "savingsplans",
+      "reason": "A Savings Plan is a billing commitment, not rediscoverable configuration.",
+      "evidence": "The provider creates it with CreateSavingsPlan. Importing an existing commitment would let replacement purchase another one.",
+      "status": "action-style",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/savingsplans_savings_plan",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/savingsplans/savings_plan.go"
+      ]
+    },
+    {
       "resource": "aws_secretsmanager_secret_version",
       "service_family": "secretsmanager",
       "reason": "Importing a secret version can expose its value in generated files.",
@@ -1528,6 +2849,66 @@
       ]
     },
     {
+      "resource": "aws_servicecatalog_organizations_access",
+      "service_family": "servicecatalog",
+      "reason": "The organization setting cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/servicecatalog/organizations_access.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/servicecatalog_organizations_access",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/servicecatalog/organizations_access.go"
+      ]
+    },
+    {
+      "resource": "aws_ses_domain_identity_verification",
+      "service_family": "ses",
+      "reason": "The resource waits for domain verification and creates no object.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/ses/domain_identity_verification.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ses_domain_identity_verification",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ses/domain_identity_verification.go"
+      ]
+    },
+    {
+      "resource": "aws_sesv2_multi_region_endpoint",
+      "service_family": "sesv2",
+      "reason": "Multi-Region endpoints cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/sesv2/multi_region_endpoint.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/sesv2_multi_region_endpoint",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/sesv2/multi_region_endpoint.go"
+      ]
+    },
+    {
+      "resource": "aws_signer_signing_job",
+      "service_family": "signer",
+      "reason": "A signing job is a single run, not durable configuration.",
+      "evidence": "The provider starts it with StartSigningJob. Discovery would turn finished runs into Terraform-managed resources that replacement repeats.",
+      "status": "action-style",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/signer_signing_job",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/signer/signing_job.go"
+      ]
+    },
+    {
+      "resource": "aws_snapshot_create_volume_permission",
+      "service_family": "ebs",
+      "reason": "Snapshot permissions cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/ec2/ebs_snapshot_create_volume_permission.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/snapshot_create_volume_permission",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/ebs_snapshot_create_volume_permission.go"
+      ]
+    },
+    {
       "resource": "aws_sns_platform_application",
       "service_family": "sns",
       "reason": "SNS platform applications require platform credentials that SNS list/read APIs do not return.",
@@ -1548,6 +2929,42 @@
         "https://github.com/chenrui333/terraformer/issues/338",
         "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/sns_sms_preferences",
         "https://docs.aws.amazon.com/sns/latest/api/API_GetSMSAttributes.html"
+      ]
+    },
+    {
+      "resource": "aws_storagegateway_file_system_association",
+      "service_family": "storagegateway",
+      "reason": "Imported configuration cannot recover the required password.",
+      "evidence": "AWS provider v6.75.0 requires password, Read in internal/service/storagegateway/file_system_association.go does not recover it from AWS, and the provider import test ignores it.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/storagegateway_file_system_association",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/storagegateway/file_system_association.go"
+      ]
+    },
+    {
+      "resource": "aws_timestreaminfluxdb_db_backup",
+      "service_family": "timestreaminfluxdb",
+      "reason": "An InfluxDB backup is point-in-time data, and discovery cannot tell a managed one from a retained copy.",
+      "evidence": "The provider creates it with CreateDbBackup from an existing source. The API lists every manual copy without recording which configuration owns its lifecycle.",
+      "status": "runtime-data",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/timestreaminfluxdb_db_backup",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/timestreaminfluxdb/db_backup.go"
+      ]
+    },
+    {
+      "resource": "aws_timestreaminfluxdb_db_instance",
+      "service_family": "timestreaminfluxdb",
+      "reason": "Imported configuration cannot recover the required password.",
+      "evidence": "AWS provider v6.75.0 requires password unless the instance is restored from a backup. GetDbInstance does not return it, and the provider import test ignores it.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/timestreaminfluxdb_db_instance",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/timestreaminfluxdb/db_instance.go"
       ]
     },
     {
@@ -1584,6 +3001,438 @@
         "https://github.com/chenrui333/terraformer/issues/338",
         "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/transcribe_vocabulary_filter",
         "https://docs.aws.amazon.com/transcribe/latest/APIReference/API_GetVocabularyFilter.html"
+      ]
+    },
+    {
+      "resource": "aws_transfer_host_key",
+      "service_family": "transfer",
+      "reason": "Imported configuration cannot recover the required private host key.",
+      "evidence": "AWS provider v6.75.0 requires exactly one of host_key_body and host_key_body_wo in internal/service/transfer/host_key.go. DescribeHostKey returns only the fingerprint and metadata.",
+      "status": "secret-required",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/transfer_host_key",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/transfer/host_key.go"
+      ]
+    },
+    {
+      "resource": "aws_vpc_endpoint_connection_accepter",
+      "service_family": "vpc_endpoint",
+      "reason": "Accepting a VPC endpoint connection is a handshake whose ownership cannot be inferred from the existing relationship.",
+      "evidence": "The provider calls AcceptVpcEndpointConnections on create. DescribeVpcEndpointConnections shows the accepted relationship, not that Terraform should own the acceptance.",
+      "status": "request-style",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_endpoint_connection_accepter",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_endpoint_connection_accepter.go"
+      ]
+    },
+    {
+      "resource": "aws_vpc_endpoint_service_allowed_principal",
+      "service_family": "vpc_endpoint",
+      "reason": "Allowed principals cannot be imported, and aws_vpc_endpoint_service can own them.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/ec2/vpc_endpoint_service_allowed_principal.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_endpoint_service_allowed_principal",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_endpoint_service_allowed_principal.go"
+      ]
+    },
+    {
+      "resource": "aws_vpc_endpoint_service_private_dns_verification",
+      "service_family": "vpc_endpoint",
+      "reason": "The resource starts a domain verification.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/ec2/vpc_endpoint_service_private_dns_verification.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_endpoint_service_private_dns_verification",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_endpoint_service_private_dns_verification.go"
+      ]
+    },
+    {
+      "resource": "aws_vpc_ipam_preview_next_cidr",
+      "service_family": "ipam",
+      "reason": "The resource previews a free CIDR and allocates nothing.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/ec2/vpc_ipam_preview_next_cidr.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_ipam_preview_next_cidr",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_ipam_preview_next_cidr.go"
+      ]
+    },
+    {
+      "resource": "aws_vpc_network_performance_metric_subscription",
+      "service_family": "vpc",
+      "reason": "Metric subscriptions cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/ec2/vpc_network_performance_metric_subscription.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_network_performance_metric_subscription",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_network_performance_metric_subscription.go"
+      ]
+    },
+    {
+      "resource": "aws_vpc_peering_connection_accepter",
+      "service_family": "vpc_peering",
+      "reason": "Accepting a VPC peering connection is a handshake whose ownership cannot be inferred from the existing relationship.",
+      "evidence": "The provider calls AcceptVpcPeeringConnection on create. DescribeVpcPeeringConnections shows the accepted relationship, not that Terraform should own the acceptance.",
+      "status": "request-style",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_peering_connection_accepter",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_peering_connection_accepter.go"
+      ]
+    },
+    {
+      "resource": "aws_vpclattice_target_group_attachment",
+      "service_family": "vpclattice",
+      "reason": "Target attachments cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/vpclattice/target_group_attachment.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpclattice_target_group_attachment",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/vpclattice/target_group_attachment.go"
+      ]
+    },
+    {
+      "resource": "aws_vpn_connection_route",
+      "service_family": "vpn_connection",
+      "reason": "VPN connection routes cannot be imported.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/ec2/vpnsite_connection_route.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpn_connection_route",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpnsite_connection_route.go"
+      ]
+    },
+    {
+      "resource": "aws_vpn_gateway_attachment",
+      "service_family": "vpn_gateway",
+      "reason": "VPN gateway attachments cannot be imported, and aws_vpn_gateway can own the VPC attachment.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/ec2/vpnsite_gateway_attachment.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpn_gateway_attachment",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpnsite_gateway_attachment.go"
+      ]
+    },
+    {
+      "resource": "aws_vpn_gateway_route_propagation",
+      "service_family": "vpn_gateway",
+      "reason": "Route propagation cannot be imported, and aws_route_table can own it.",
+      "evidence": "AWS provider v6.75.0 defines no importer for this type in internal/service/ec2/vpnsite_gateway_route_propagation.go.",
+      "status": "not-importable",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpn_gateway_route_propagation",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpnsite_gateway_route_propagation.go"
+      ]
+    },
+    {
+      "resource": "aws_waf_byte_match_set",
+      "service_family": "waf",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/waf_byte_match_set",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_waf_geo_match_set",
+      "service_family": "waf",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/waf_geo_match_set",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_waf_ipset",
+      "service_family": "waf",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/waf_ipset",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_waf_rate_based_rule",
+      "service_family": "waf",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/waf_rate_based_rule",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_waf_regex_match_set",
+      "service_family": "waf",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/waf_regex_match_set",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_waf_regex_pattern_set",
+      "service_family": "waf",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/waf_regex_pattern_set",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_waf_rule",
+      "service_family": "waf",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/waf_rule",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_waf_rule_group",
+      "service_family": "waf",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/waf_rule_group",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_waf_size_constraint_set",
+      "service_family": "waf",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/waf_size_constraint_set",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_waf_sql_injection_match_set",
+      "service_family": "waf",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/waf_sql_injection_match_set",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_waf_web_acl",
+      "service_family": "waf",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/waf_web_acl",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_waf_xss_match_set",
+      "service_family": "waf",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/waf_xss_match_set",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_wafregional_byte_match_set",
+      "service_family": "wafregional",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/wafregional_byte_match_set",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_wafregional_geo_match_set",
+      "service_family": "wafregional",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/wafregional_geo_match_set",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_wafregional_ipset",
+      "service_family": "wafregional",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/wafregional_ipset",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_wafregional_rate_based_rule",
+      "service_family": "wafregional",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/wafregional_rate_based_rule",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_wafregional_regex_match_set",
+      "service_family": "wafregional",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/wafregional_regex_match_set",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_wafregional_regex_pattern_set",
+      "service_family": "wafregional",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/wafregional_regex_pattern_set",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_wafregional_rule",
+      "service_family": "wafregional",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/wafregional_rule",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_wafregional_rule_group",
+      "service_family": "wafregional",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/wafregional_rule_group",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_wafregional_size_constraint_set",
+      "service_family": "wafregional",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/wafregional_size_constraint_set",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_wafregional_sql_injection_match_set",
+      "service_family": "wafregional",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/wafregional_sql_injection_match_set",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_wafregional_web_acl",
+      "service_family": "wafregional",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/wafregional_web_acl",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_wafregional_web_acl_association",
+      "service_family": "wafregional",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/wafregional_web_acl_association",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
+      ]
+    },
+    {
+      "resource": "aws_wafregional_xss_match_set",
+      "service_family": "wafregional",
+      "reason": "AWS WAF Classic is no longer available, so there is nothing to discover or refresh.",
+      "evidence": "AWS lists AWS WAF Classic in full shutdown with support ended on October 7, 2026.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/wafregional_xss_match_set",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html"
       ]
     }
   ]
