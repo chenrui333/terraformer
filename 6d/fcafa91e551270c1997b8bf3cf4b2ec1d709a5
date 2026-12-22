@@ -1,0 +1,28 @@
+providers/aws/cloudwatch.go
+  h_9df9c32c3f321d 76-78
+providers/aws/messaging_helpers.go
+  h_9df9c32c3f321d 47-67
+providers/aws/scheduler.go
+  h_9df9c32c3f321d 137-141
+providers/aws/scheduler_test.go
+  h_9df9c32c3f321d 147-160
+providers/aws/sns.go
+  h_9df9c32c3f321d 329
+providers/aws/sns_test.go
+  h_9df9c32c3f321d 138-140,156-158
+tests/providers/aws_eventbridge_case.py
+  h_9df9c32c3f321d 46-50,153
+tests/providers/aws_sqs_case.py
+  h_9df9c32c3f321d 24-28,30-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6dfcafa91e551270c1997b8bf3cf4b2ec1d709a5",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
