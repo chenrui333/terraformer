@@ -1,0 +1,30 @@
+tests/providers/azurerm_case.py
+  h_9df9c32c3f321d 13-18,21-24,53-55,71,82
+tests/providers/azurerm_dns_case.py
+  h_9df9c32c3f321d 1-54
+tests/providers/azurerm_keyvault_case.py
+  h_9df9c32c3f321d 1-59
+tests/providers/azurerm_lb_case.py
+  h_9df9c32c3f321d 1-74
+tests/providers/azurerm_loganalytics_case.py
+  h_9df9c32c3f321d 1-33
+tests/providers/azurerm_nic_case.py
+  h_9df9c32c3f321d 1-37
+tests/providers/azurerm_privatedns_case.py
+  h_9df9c32c3f321d 1-59
+tests/providers/azurerm_registry_case.py
+  h_9df9c32c3f321d 1-57
+tests/providers/azurerm_roleassignment_case.py
+  h_9df9c32c3f321d 1-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b4580a4f4d13f3cd844d21fc106606ba5db3858d",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
