@@ -1,0 +1,18 @@
+providers/panos/config_v2.go
+  h_9df9c32c3f321d 39-40,42-57,60
+providers/panos/config_v2_test.go
+  h_9df9c32c3f321d 148-157
+tests/providers/panos_v2_network_case.py
+  h_9df9c32c3f321d 122-123
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1d9d286265876763cae854ba71a91274f32b406b",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
