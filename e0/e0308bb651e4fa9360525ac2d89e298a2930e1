@@ -1,0 +1,22 @@
+docs/gcp.md
+  h_9df9c32c3f321d 223-226
+providers/gcp/kms_test.go
+  h_9df9c32c3f321d 54,98
+providers/gcp/ownership_test.go
+  h_9df9c32c3f321d 35,38,42,67,90,96,100-102,121
+providers/gcp/secretManager.go
+  h_9df9c32c3f321d 10,38-45,47
+tests/providers/google_secretmanager_case.py
+  h_9df9c32c3f321d 16,27-29,34-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e0e0308bb651e4fa9360525ac2d89e298a2930e1",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
