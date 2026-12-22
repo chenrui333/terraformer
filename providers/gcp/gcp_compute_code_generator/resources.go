@@ -111,12 +111,6 @@ var terraformResources = map[string]gcpResourceRenderable{
 	"resourcePolicies": basicGCPResource{
 		terraformName: "google_compute_resource_policy",
 	},
-	"routers": basicGCPResource{
-		terraformName: "google_compute_router",
-	},
-	"routes": basicGCPResource{
-		terraformName: "google_compute_route",
-	},
 	"securityPolicies": basicGCPResource{
 		terraformName: "google_compute_security_policy",
 	},
@@ -128,9 +122,6 @@ var terraformResources = map[string]gcpResourceRenderable{
 			"source_disk_link",
 		},
 	},*/
-	"sslCertificates": basicGCPResource{
-		terraformName: "google_compute_managed_ssl_certificate",
-	},
 	"sslPolicies": basicGCPResource{
 		terraformName: "google_compute_ssl_policy",
 	},

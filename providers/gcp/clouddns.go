@@ -12,38 +12,36 @@ import (
 	"google.golang.org/api/dns/v1"
 )
 
-var cloudDNSAllowEmptyValues = []string{}
-
-var cloudDNSAdditionalFields = map[string]interface{}{}
+const (
+	dnsZone   = "dns_managed_zone"
+	dnsRecord = "dns_record_set"
+)
 
 type CloudDNSGenerator struct {
 	GCPService
 }
 
 func (g CloudDNSGenerator) createZonesResources(ctx context.Context, svc *dns.Service, project string) ([]terraformutils.Resource, error) {
-	resources := []terraformutils.Resource{}
-	managedZonesListCall := svc.ManagedZones.List(project)
-	err := managedZonesListCall.Pages(ctx, func(listDNS *dns.ManagedZonesListResponse) error {
-		for _, zone := range listDNS.ManagedZones {
-			resources = append(resources, terraformutils.NewResource(
-				zone.Name,
-				zone.Name,
-				"google_dns_managed_zone",
-				g.ProviderName,
-				map[string]string{
-					"name":    zone.Name,
-					"project": project,
-				},
-				cloudDNSAllowEmptyValues,
-				cloudDNSAdditionalFields,
-			))
-			records, err := g.createRecordsResources(ctx, svc, project, zone.Name)
+	var resources []terraformutils.Resource
+	zones, records := g.selects(dnsZone, dnsRecord), g.selects(dnsRecord, dnsZone)
+	owners := g.values(dnsRecord, "managed_zone")
+	seen := pageTokens{}
+	err := svc.ManagedZones.List(project).Pages(ctx, func(page *dns.ManagedZonesListResponse) error {
+		for _, zone := range page.ManagedZones {
+			if zones {
+				resources = append(resources, terraformutils.NewResource(zone.Name, zone.Name, "google_"+dnsZone, g.ProviderName,
+					seedLabels(map[string]string{"name": zone.Name, "project": project}, zone.Labels), labelValues, nil))
+			}
+			if !records || !matchesValue(owners, zone.Name) {
+				continue
+			}
+			owned, err := g.createRecordsResources(ctx, svc, project, zone)
 			if err != nil {
 				return err
 			}
-			resources = append(resources, records...)
+			resources = append(resources, owned...)
 		}
-		return nil
+		return seen.next(page.NextPageToken)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list dns managed zones: %w", err)
@@ -51,30 +49,27 @@ func (g CloudDNSGenerator) createZonesResources(ctx context.Context, svc *dns.Se
 	return resources, nil
 }
 
-func (g CloudDNSGenerator) createRecordsResources(ctx context.Context, svc *dns.Service, project, zoneName string) ([]terraformutils.Resource, error) {
-	resources := []terraformutils.Resource{}
-	managedRecordsListCall := svc.ResourceRecordSets.List(project, zoneName)
-	err := managedRecordsListCall.Pages(ctx, func(listDNS *dns.ResourceRecordSetsListResponse) error {
-		for _, record := range listDNS.Rrsets {
+func (g CloudDNSGenerator) createRecordsResources(ctx context.Context, svc *dns.Service, project string, zone *dns.ManagedZone) ([]terraformutils.Resource, error) {
+	var resources []terraformutils.Resource
+	seen := pageTokens{}
+	err := svc.ResourceRecordSets.List(project, zone.Name).Pages(ctx, func(page *dns.ResourceRecordSetsListResponse) error {
+		for _, record := range page.Rrsets {
+			// Cloud DNS creates the SOA and apex NS records with the zone and
+			// refuses to delete either while the zone exists.
+			if record.Type == "SOA" || (record.Type == "NS" && record.Name == zone.DnsName) {
+				continue
+			}
 			resources = append(resources, terraformutils.NewResource(
-				fmt.Sprintf("%s/%s/%s", zoneName, record.Name, record.Type),
-				zoneName+"_"+strings.TrimSuffix(record.Name+"-"+record.Type, "."),
-				"google_dns_record_set",
-				g.ProviderName,
-				map[string]string{
-					"name":         record.Name,
-					"managed_zone": zoneName,
-					"type":         record.Type,
-					"project":      project,
-				},
-				cloudDNSAllowEmptyValues,
-				cloudDNSAdditionalFields,
-			))
+				fmt.Sprintf("%s/%s/%s", zone.Name, record.Name, record.Type),
+				zone.Name+"_"+record.Name+"-"+record.Type,
+				"google_"+dnsRecord, g.ProviderName,
+				map[string]string{"name": record.Name, "managed_zone": zone.Name, "type": record.Type, "project": project},
+				nil, nil))
 		}
-		return nil
+		return seen.next(page.NextPageToken)
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list dns records for %s: %w", zoneName, err)
+		return nil, fmt.Errorf("list dns records for %s: %w", zone.Name, err)
 	}
 	return resources, nil
 }
@@ -82,14 +77,12 @@ func (g CloudDNSGenerator) createRecordsResources(ctx context.Context, svc *dns.
 // Generate TerraformResources from GCP API,
 // create terraform resource for each zone + each record
 func (g *CloudDNSGenerator) InitResources() error {
-	project := g.GetArgs()["project"].(string)
 	ctx := context.Background()
 	svc, err := dns.NewService(ctx)
 	if err != nil {
 		return err
 	}
-
-	resources, err := g.createZonesResources(ctx, svc, project)
+	resources, err := g.createZonesResources(ctx, svc, g.GetArgs()["project"].(string))
 	if err != nil {
 		return err
 	}
@@ -98,22 +91,28 @@ func (g *CloudDNSGenerator) InitResources() error {
 }
 
 func (g *CloudDNSGenerator) PostConvertHook() error {
-	for i, resourceRecord := range g.Resources {
-		if resourceRecord.InstanceInfo.Type == "google_dns_managed_zone" {
+	zones := make(map[string]terraformutils.Resource)
+	for _, r := range g.Resources {
+		if r.InstanceInfo.Type == "google_"+dnsZone {
+			zones[r.InstanceState.ID] = r
+		}
+	}
+	for _, r := range g.Resources {
+		if r.InstanceInfo.Type != "google_"+dnsRecord {
 			continue
 		}
-		item := resourceRecord.Item
-		zoneID := item["managed_zone"].(string)
-		for _, resourceZone := range g.Resources {
-			if resourceZone.InstanceInfo.Type != "google_dns_managed_zone" {
-				continue
-			}
-			if zoneID == resourceZone.InstanceState.ID {
-				g.Resources[i].Item["managed_zone"] = "${google_dns_managed_zone." + resourceZone.ResourceName + ".name}"
-				name := g.Resources[i].Item["name"].(string)
-				name = strings.ReplaceAll(name, resourceZone.Item["dns_name"].(string), "")
-				g.Resources[i].Item["name"] = name + "${google_dns_managed_zone." + resourceZone.ResourceName + ".dns_name}"
-			}
+		id, _ := r.Item["managed_zone"].(string)
+		zone, ok := zones[id]
+		if !ok {
+			continue
+		}
+		reference := "${google_dns_managed_zone." + zone.ResourceName
+		r.Item["managed_zone"] = reference + ".name}"
+		// Replace only the zone suffix. The same text can also occur earlier.
+		name, _ := r.Item["name"].(string)
+		suffix, _ := zone.Item["dns_name"].(string)
+		if host, ok := strings.CutSuffix(name, suffix); ok && suffix != "" {
+			r.Item["name"] = host + reference + ".dns_name}"
 		}
 	}
 	return nil

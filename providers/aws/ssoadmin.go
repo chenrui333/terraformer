@@ -689,32 +689,16 @@ func ssoAdminEscapeAccessControlAttributeSourceValues(valueMap map[string]interf
 			if !ok || sourceString == "" {
 				continue
 			}
-			sources[i] = ssoAdminEscapeTerraformTemplateMarkers(sourceString)
+			sources[i] = escapeHCLTemplate(sourceString)
 		}
 	case []string:
 		for i, source := range sources {
 			if source == "" {
 				continue
 			}
-			sources[i] = ssoAdminEscapeTerraformTemplateMarkers(source)
+			sources[i] = escapeHCLTemplate(source)
 		}
 	}
-}
-
-func ssoAdminEscapeTerraformTemplateMarkers(value string) string {
-	value = ssoAdminEscapeTerraformTemplateMarker(value, "${", '$')
-	return ssoAdminEscapeTerraformTemplateMarker(value, "%{", '%')
-}
-
-func ssoAdminEscapeTerraformTemplateMarker(value, marker string, escape byte) string {
-	var escaped strings.Builder
-	for i := 0; i < len(value); i++ {
-		if strings.HasPrefix(value[i:], marker) && (i == 0 || value[i-1] != escape) {
-			escaped.WriteByte(escape)
-		}
-		escaped.WriteByte(value[i])
-	}
-	return escaped.String()
 }
 
 func ssoAdminCustomerManagedPolicyPath(path *string) string {

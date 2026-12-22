@@ -49,7 +49,7 @@ provider and all-in-one binaries. `go build -p=2 ./cmd` warms the provider
 graph without linking an executable. `.github/scripts/build-full.sh`
 builds the `./...` package set with serial links. macOS uses `-s -w`
 throughout. Linux builds every buildable non-root package with `-s -w`, then links
-the root CLI once with `disable_grpc_modules` and `-w` so the reader check
+the root CLI once with the release tags and `-w` so the reader check
 can inspect its symbols before cleanup. Linux Build metrics include this
 inspection. Keep
 `GOFLAGS=-p=1` for this step, tests and vet: two concurrent all-provider links
@@ -65,8 +65,17 @@ out the full build under the same key.
 These settings retain the complete `go build ./...`, `go test ./...`, and
 `go vet ./...` package sets. They avoid testing an unshipped cgo-enabled macOS
 binary through Apple's external linker, which rejected the large command test
-binary with `invalid r_symbolnum`. Cgo-specific/race checks, when used, remain
-separate from this release-flavor matrix.
+binary with `invalid r_symbolnum`. Go 1.27.5 can also panic with
+`machorelocsect: size mismatch` when it links all providers with cgo for
+macOS ARM64. External linking splits code above 124 MiB into sections that
+start on 16-byte boundaries. Moving a section to fit a 64-byte-aligned
+function, such as those in `pierrec/lz4`, invalidates its relocations.
+Object size, disk space, `-s -w` and build tags are not the cause
+([evidence](https://github.com/chenrui333/terraformer/actions/runs/50940660737)).
+[Go CL 854585](https://go.dev/cl/854585) fixes it. Until a release includes
+that change, build with `CGO_ENABLED=0`, as published binaries do.
+Cgo-specific/race checks, when used, remain separate from this
+release-flavor matrix.
 
 The native full preflight runs both compatibility scripts as required phases.
 The Linux full-suite job records five 250 ms samples of the `terraformutils`,
@@ -93,9 +102,29 @@ budgeted metric, include comparable before/after measurements and the
 reason in the PR; update the limit and its boundary fixtures together.
 Do not raise a ceiling just because a job failed.
 
+**Method pruning.** Published binaries use the tags in
+`build/internal/selection.ReleaseTags`. gRPC's default build registers debug
+trace pages that use `html/template`. Template execution looks up methods by
+name, so the linker keeps every exported method of every reachable type.
+`grpcnotrace` removes the pages; Terraformer never served them.
+
+The AWS probe runs the linker with `-dumpdep` and fails on any function marked
+`<ReflectMethod>`. If it fails, follow the reported caller to its importer.
+Look for a build tag or a narrower import before accepting it. The
+probe covers AWS and shared packages only. The per-target size
+budgets below cover dependencies of other providers. `TestReleaseTagsAgree`
+rejects a build, qualification or documentation command with other tags.
+
+Four profiles still keep all methods: `ibm` and `octopusdeploy`
+(`go-playground/validator`), `newrelic` (`robertkrimen/otto`) and
+`kubernetes` (typed client lookup). `all` includes them, so its size does
+not change. Without these four causes it would be about 204 MB, not
+355 MB, on linux/amd64
+([measurements](https://github.com/chenrui333/terraformer/actions/runs/50949167713)).
+
 **AWS readers.** Passing a full SDK client through an interface such as a
 paginator can retain hundreds of unrelated methods when reflection is
-reachable elsewhere in the CLI. Use the defined `*<service>SDKReader` type
+reachable elsewhere in the CLI, as in `all`. Use the defined `*<service>SDKReader` type
 at that boundary; do not embed the full client. After changing SDK operation
 inputs, run `go generate ./providers/aws` and commit `readers_gen.go`.
 `go test ./providers/aws/internal/genreaders -count=1` regenerates in memory
@@ -133,21 +162,22 @@ rounded up for small allocation counts.
 
 **Installed bytes.** Snapshot and tag builds check the verified raw
 executables before the draft job can start. Limits are per target, in MiB
-(1,048,576 bytes), compared before rounding. The table shows
-[baseline 49145744237](https://github.com/chenrui333/terraformer/actions/runs/49145744237)
-and ceiling. Each non-AWS single-provider binary is also capped at 70 MiB
-(largest baseline 60.67 MiB). Medians include AWS but exclude `all`.
+(1,048,576 bytes), compared before rounding. The table shows the
+baseline and ceiling: [49145744237](https://github.com/chenrui333/terraformer/actions/runs/49145744237)
+for `all`, [50949580354](https://github.com/chenrui333/terraformer/actions/runs/50949580354)
+for the others. Each non-AWS single-provider binary is also capped at 70 MiB
+(largest baseline 61.34 MiB). Medians include AWS but exclude `all`.
 Manual recovery of a tag predating the check retains the original matrix
 and checksum gates without applying today's ceilings retroactively.
 
 | Target | all | AWS | Median single-provider |
 | --- | ---: | ---: | ---: |
-| darwin/amd64 | 344.56 / 365 | 117.53 / 125 | 28.68 / 31 |
-| darwin/arm64 | 324.72 / 345 | 110.07 / 117 | 27.02 / 30 |
-| linux/amd64 | 331.83 / 350 | 112.57 / 120 | 27.69 / 30 |
-| linux/arm64 | 309.50 / 330 | 104.31 / 111 | 25.91 / 28 |
-| windows/amd64 | — | 115.83 / 123 | 28.51 / 31 |
-| windows/arm64 | — | 106.14 / 113 | 26.31 / 29 |
+| darwin/amd64 | 344.56 / 365 | 82.73 / 89 | 22.58 / 24 |
+| darwin/arm64 | 324.72 / 345 | 78.19 / 84 | 21.25 / 23 |
+| linux/amd64 | 331.83 / 350 | 79.20 / 85 | 21.80 / 24 |
+| linux/arm64 | 309.50 / 330 | 74.13 / 80 | 20.31 / 22 |
+| windows/amd64 | — | 81.55 / 88 | 22.46 / 24 |
+| windows/arm64 | — | 75.45 / 81 | 20.67 / 22 |
 
 To replay downloaded artifacts without rebuilding, set `BENCHMARK_DIR`
 to the extracted `linux-benchmarks-<attempt>` directory containing

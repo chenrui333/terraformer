@@ -401,6 +401,7 @@ func TestSSOAdminPostConvertHookWrapsInlinePolicy(t *testing.T) {
 func TestSSOAdminPostConvertHookEscapesInstanceAccessControlAttributeSources(t *testing.T) {
 	rawGivenNameSource := "$" + "{path:name.givenName}"
 	escapedGivenNameSource := "$" + "$" + "{path:name.givenName}"
+	rawFamilyNameSource := "$" + "{path:name.familyName}"
 	escapedFamilyNameSource := "$" + "$" + "{path:name.familyName}"
 	rawDirectiveSource := "%" + "{if true}"
 	escapedDirectiveSource := "%" + "%" + "{if true}"
@@ -425,7 +426,7 @@ func TestSSOAdminPostConvertHookEscapesInstanceAccessControlAttributeSources(t *
 					map[string]interface{}{
 						"source": []interface{}{
 							rawGivenNameSource,
-							escapedFamilyNameSource,
+							rawFamilyNameSource,
 							rawDirectiveSource,
 						},
 					},

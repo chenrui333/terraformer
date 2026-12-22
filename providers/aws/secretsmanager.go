@@ -288,7 +288,7 @@ func (g *SecretsManagerGenerator) PostConvertHook() error {
 
 func wrapSecretPolicy(item map[string]any) {
 	if policy, _ := item["policy"].(string); policy != "" {
-		item["policy"] = fmt.Sprintf("<<POLICY\n%s\nPOLICY", ssoAdminEscapeTerraformTemplateMarkers(policy))
+		item["policy"] = fmt.Sprintf("<<POLICY\n%s\nPOLICY", escapeHCLTemplate(policy))
 	}
 }
 

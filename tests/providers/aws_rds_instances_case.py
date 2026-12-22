@@ -78,6 +78,13 @@ def case(key):
         ),
     }))
 
+    # AWS hides this password, so the group's settings cannot be reproduced.
+    masked = {
+        "OptionGroupName": "fixture-masked", "EngineName": "oracle-ee", "MajorEngineVersion": "19",
+        "Options": items("Option", {"OptionName": "OEM_AGENT", "OptionSettings": items(
+            "OptionSetting", {"Name": "AGENT_REGISTRATION_PASSWORD", "Value": "****"})}),
+    }
+
     def subscription(name, status="active", **extra):
         return {
             "CustSubscriptionId": name, "CustomerAwsId": ACCOUNT, "EventSubscriptionArn": f"{arn}:es:{name}",
@@ -116,7 +123,7 @@ def case(key):
                     return xml(DBInstances=items("DBInstance", db))
         if action == "DescribeOptionGroups":
             if not params:
-                return xml(OptionGroupsList=items("OptionGroup", {"OptionGroupName": "default:oracle-ee-19"}), Marker="options-2")
+                return xml(OptionGroupsList=items("OptionGroup", {"OptionGroupName": "default:oracle-ee-19"}, masked), Marker="options-2")
             if params in ({"Marker": "options-2"}, {"OptionGroupName": group}):
                 return option_group
         if action == "DescribeEventSubscriptions":

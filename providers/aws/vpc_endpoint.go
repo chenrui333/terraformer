@@ -70,3 +70,9 @@ func (g *VpcEndpointGenerator) InitResources() error {
 	}
 	return nil
 }
+
+func (g *VpcEndpointGenerator) PostConvertHook() error {
+	// Policies use ${...} for their own variables.
+	terraformutils.EscapeResourceLiterals(g.Resources)
+	return nil
+}

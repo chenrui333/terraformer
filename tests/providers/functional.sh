@@ -28,7 +28,7 @@ done <<< "$selection"
 if $cluster; then plugins[kubernetes]=1; plugins[helm]=1; fi
 cp "$(command -v terraform)" "$work/terraform"
 cp "$(command -v tofu)" "$work/tofu"
-tags=disable_grpc_modules,tfm_select
+tags=disable_grpc_modules,grpcnotrace,tfm_select
 for plugin in "${!plugins[@]}"; do
   case "$plugin" in
     azurerm) tags+=,tfm_azure ;;
