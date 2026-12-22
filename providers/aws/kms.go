@@ -217,6 +217,10 @@ func (g *KmsGenerator) PostConvertHook() error {
 	for _, resource := range g.Resources {
 		if resource.InstanceInfo.Type == "aws_kms_key" {
 			wrapSecretPolicy(resource.Item)
+			// Read flattens an absent period to zero, which the schema rejects.
+			if resource.InstanceState.Attributes["rotation_period_in_days"] == "0" {
+				delete(resource.Item, "rotation_period_in_days")
+			}
 		}
 	}
 	return nil

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/aws/smithy-go"
+	"github.com/chenrui333/terraformer/terraformutils"
 )
 
 func securityJSONResponse(status int, body string) (*http.Response, error) {
@@ -75,6 +76,21 @@ func TestKmsDiscoveryOwnership(t *testing.T) {
 				t.Fatalf("DescribeKey calls = %d, resources = %v", describes, ids)
 			}
 		})
+	}
+}
+
+func TestKmsKeyWithoutRotationPeriod(t *testing.T) {
+	for _, period := range []string{"0", "180"} {
+		r := terraformutils.NewResource("key", "key", "aws_kms_key", "aws", map[string]string{"rotation_period_in_days": period}, nil, nil)
+		r.Item = map[string]any{"rotation_period_in_days": period}
+		g := KmsGenerator{}
+		g.Resources = []terraformutils.Resource{r}
+		if err := g.PostConvertHook(); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := r.Item["rotation_period_in_days"]; ok != (period != "0") {
+			t.Errorf("period %s: invalid or lost rotation configuration: %v", period, r.Item)
+		}
 	}
 }
 
