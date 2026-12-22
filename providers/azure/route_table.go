@@ -39,7 +39,7 @@ func (az *RouteTableGenerator) listResources() ([]*armnetwork.RouteTable, error)
 			resources = append(resources, page.Value...)
 		}
 	}
-	return unmanaged(&az.AzureService, resources, func(r *armnetwork.RouteTable) *string { return r.ID })
+	return unmanaged(&az.AzureService, resources, func(r *armnetwork.RouteTable) *string { return r.ID }, "route_table", "route")
 }
 
 func (az *RouteTableGenerator) appendResource(resource *armnetwork.RouteTable) {
@@ -93,7 +93,7 @@ func (az *RouteTableGenerator) listRouteFilters() ([]*armnetwork.RouteFilter, er
 			resources = append(resources, page.Value...)
 		}
 	}
-	return unmanaged(&az.AzureService, resources, func(r *armnetwork.RouteFilter) *string { return r.ID })
+	return unmanaged(&az.AzureService, resources, func(r *armnetwork.RouteFilter) *string { return r.ID }, "route_filter")
 }
 
 func (az *RouteTableGenerator) appendRouteFilters(resource *armnetwork.RouteFilter) {

@@ -155,11 +155,14 @@ func TestRoleAssignmentScope(t *testing.T) {
 	if want := rg + suffix + "/g\n" + rg + "/providers/P/t/n" + suffix + "/r"; err != nil || armIDs(resources) != want {
 		t.Fatalf("got\n%s\nwant\n%s\n%v", armIDs(resources), want, err)
 	}
-	resources, err = discoverARM(t, "role_assignment", "", armResponses{sub + suffix: body, sub + "/resourcegroups": `{"value":[]}`})
+	resources, err = discoverARM(t, "role_assignment", "", armResponses{sub + suffix: body, sub + "/resourcegroups": `{"value":[{"name":"rg"},{"name":"rg2","managedBy":"team"}]}`})
 	if err != nil || len(resources) != 4 {
 		t.Fatalf("unexpected subscription grants\n%s\n%v", armIDs(resources), err)
 	}
-	managed := armResponses{sub + suffix: body, sub + "/resourcegroups": `{"value":[{"name":"rg","managedBy":"cluster"}]}`}
+	if _, err = discoverARM(t, "role_assignment", "", armResponses{sub + suffix: body, sub + "/resourcegroups": `{"value":[{"name":"rg"}]}`}); err == nil {
+		t.Fatal("accepted a grant in a group that the listing omitted")
+	}
+	managed := armResponses{sub + suffix: body, sub + "/resourcegroups": `{"value":[{"name":"rg2"},{"name":"rg","managedBy":"/subscriptions/sub/resourceGroups/rg/providers/Microsoft.ContainerService/managedClusters/c"}]}`}
 	if resources, err = discoverARM(t, "role_assignment", "", managed); err != nil || armIDs(resources) != sub+suffix+"/s\n"+rg+"2"+suffix+"/sibling" {
 		t.Fatalf("unexpected unmanaged grants\n%s\n%v", armIDs(resources), err)
 	}
@@ -171,7 +174,7 @@ func TestRoleAssignmentScope(t *testing.T) {
 		// No list is available here: exact IDs read only what they name.
 		exact := armResponses{tt.id: grant(rg+"2", "sibling"), sub + "/resourcegroups/rg2": `{"name":"rg2"}`}
 		if tt.want == "" {
-			exact = armResponses{tt.id: grant(rg, "g"), sub + "/resourcegroups/rg": `{"name":"rg","managedBy":"cluster"}`}
+			exact = armResponses{tt.id: grant(rg, "g"), sub + "/resourcegroups/rg": `{"name":"rg","managedBy":"/subscriptions/sub/resourceGroups/rg/providers/Microsoft.ContainerService/managedClusters/c"}`}
 		}
 		resources, err = discoverARM(t, "role_assignment", "", exact, "role_assignment="+tt.id)
 		if (err == nil) != (tt.want != "") || (err == nil && armIDs(resources) != tt.want) {

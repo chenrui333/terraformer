@@ -34,7 +34,7 @@ func (g *NetworkInterfaceGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	interfaces, err = unmanaged(&g.AzureService, interfaces, func(r *armnetwork.Interface) *string { return r.ID })
+	interfaces, err = unmanaged(&g.AzureService, interfaces, func(r *armnetwork.Interface) *string { return r.ID }, "network_interface")
 	if err != nil {
 		return err
 	}

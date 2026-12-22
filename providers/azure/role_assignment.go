@@ -79,7 +79,11 @@ func (g *RoleAssignmentGenerator) appendAssignment(item armItem[roleAssignmentPr
 	if !withinScope(scope, owned) {
 		return ineligibleARM(id, "it is granted outside the selected subscription or resource group", explicit)
 	}
-	if managed[strings.ToLower(scopeGroup(scope))] {
+	skip, err := inManagedGroup(managed, scopeGroup(scope))
+	if err != nil {
+		return err
+	}
+	if skip {
 		return ineligibleARM(id, "another Azure resource manages its resource group; select the group with -R", explicit)
 	}
 	g.matchState("role_assignment", id)
@@ -105,7 +109,7 @@ func (g *RoleAssignmentGenerator) loadExact(api *armInventory, owned string, ids
 		if !strings.EqualFold(item.ID, id) {
 			return errors.New("unexpected role assignment identity")
 		}
-		managed := make(map[string]bool)
+		var managed map[string]bool // Not checked with -R.
 		if group := scopeGroup(scope); group != "" && api.group == "" {
 			subscription, _, credential, options := g.getClientArgs()
 			client, err := armresources.NewResourceGroupsClient(subscription, credential, options)
@@ -116,7 +120,7 @@ func (g *RoleAssignmentGenerator) loadExact(api *armInventory, owned string, ids
 			if err != nil {
 				return err
 			}
-			managed[strings.ToLower(group)] = owner.ManagedBy != nil && *owner.ManagedBy != ""
+			managed = map[string]bool{strings.ToLower(group): managedByAzure(owner.ManagedBy)}
 		}
 		if err := g.appendAssignment(item, owned, managed, true); err != nil {
 			return err

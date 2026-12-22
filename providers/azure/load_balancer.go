@@ -47,13 +47,13 @@ func (g *LoadBalancerGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	balancers, err = unmanaged(&g.AzureService, balancers, func(r *armnetwork.LoadBalancer) *string { return r.ID })
-	if err != nil {
-		return err
-	}
 	family := []string{"lb"}
 	for kind := range loadBalancerChildren {
 		family = append(family, kind)
+	}
+	balancers, err = unmanaged(&g.AzureService, balancers, func(r *armnetwork.LoadBalancer) *string { return r.ID }, g.selectedKinds(family...)...)
+	if err != nil {
+		return err
 	}
 	g.shapeFilters(loadBalancerShape, "lb")
 	for kind, collection := range loadBalancerChildren {

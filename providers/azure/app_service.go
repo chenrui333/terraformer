@@ -43,7 +43,7 @@ func (g *AppServiceGenerator) InitResources() error {
 			if !wantLinux && !wantWindows {
 				continue
 			}
-			if skip, err := g.skipManaged(*site.ID); err != nil {
+			if skip, err := g.skipManaged(*site.ID, g.selectedKinds("linux_web_app", "windows_web_app")...); err != nil {
 				return err
 			} else if skip {
 				continue

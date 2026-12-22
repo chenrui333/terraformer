@@ -48,7 +48,7 @@ func (g *ApplicationGatewayGenerator) InitResources() error {
 		}
 	}
 
-	gateways, err = unmanaged(&g.AzureService, gateways, func(r *armnetwork.ApplicationGateway) *string { return r.ID })
+	gateways, err = unmanaged(&g.AzureService, gateways, func(r *armnetwork.ApplicationGateway) *string { return r.ID }, "application_gateway")
 	if err != nil {
 		return err
 	}

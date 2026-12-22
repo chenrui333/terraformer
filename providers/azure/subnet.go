@@ -46,7 +46,7 @@ func (az *SubnetGenerator) lisSubnets() ([]*armnetwork.Subnet, error) {
 		}
 	}
 
-	vnets, err = unmanaged(&az.AzureService, vnets, func(r *armnetwork.VirtualNetwork) *string { return r.ID })
+	vnets, err = unmanaged(&az.AzureService, vnets, func(r *armnetwork.VirtualNetwork) *string { return r.ID }, "subnet", "subnet_nat_gateway_association", "subnet_network_security_group_association", "subnet_route_table_association")
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +140,7 @@ func (az *SubnetGenerator) appendServiceEndpointPolicies() error {
 			if err != nil {
 				return err
 			}
-			items, err := unmanaged(&az.AzureService, page.Value, func(r *armnetwork.ServiceEndpointPolicy) *string { return r.ID })
+			items, err := unmanaged(&az.AzureService, page.Value, func(r *armnetwork.ServiceEndpointPolicy) *string { return r.ID }, "subnet_service_endpoint_storage_policy")
 			if err != nil {
 				return err
 			}

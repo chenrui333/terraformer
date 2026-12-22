@@ -49,7 +49,7 @@ func (g *DiskGenerator) InitResources() error {
 		}
 	}
 
-	disks, err = unmanaged(&g.AzureService, disks, func(r *armcompute.Disk) *string { return r.ID })
+	disks, err = unmanaged(&g.AzureService, disks, func(r *armcompute.Disk) *string { return r.ID }, "managed_disk")
 	if err != nil {
 		return err
 	}

@@ -14,6 +14,8 @@ type DatabasesGenerator struct {
 	AzureService
 }
 
+var sqlKinds = []string{"mssql_server", "mssql_database", "mssql_elasticpool", "mssql_failover_group", "mssql_firewall_rule", "mssql_virtual_network_rule"}
+
 func (g *DatabasesGenerator) getSQLServers() ([]*armsql.Server, error) {
 	ctx := context.Background()
 	subscriptionID, resourceGroup, credential, clientOptions := g.getClientArgs()
@@ -44,7 +46,7 @@ func (g *DatabasesGenerator) getSQLServers() ([]*armsql.Server, error) {
 		}
 	}
 
-	return unmanaged(&g.AzureService, servers, func(r *armsql.Server) *string { return r.ID })
+	return unmanaged(&g.AzureService, servers, func(r *armsql.Server) *string { return r.ID }, g.selectedKinds(sqlKinds...)...)
 }
 
 func (g *DatabasesGenerator) createSQLServerResources(servers []*armsql.Server) ([]terraformutils.Resource, error) {
@@ -260,12 +262,8 @@ func (g *DatabasesGenerator) InitResources() error {
 		{"mssql_firewall_rule", g.createSQLFirewallRuleResources},
 		{"mssql_virtual_network_rule", g.createSQLVirtualNetworkRuleResources},
 	}
-	var family [len(loaders)]string
-	for i, loader := range loaders {
-		family[i] = loader.kind
-	}
 	for _, loader := range loaders {
-		if !g.selectedType(loader.kind, family[:]...) {
+		if !g.selectedType(loader.kind, sqlKinds...) {
 			continue
 		}
 		resources, err := loader.load(sqlServers)

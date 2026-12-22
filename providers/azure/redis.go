@@ -51,7 +51,7 @@ func (g *RedisGenerator) listRedisServers() ([]terraformutils.Resource, error) {
 			if err != nil {
 				return nil, err
 			}
-			items, err := unmanaged(&g.AzureService, page.Value, func(r *armredis.ResourceInfo) *string { return r.ID })
+			items, err := unmanaged(&g.AzureService, page.Value, func(r *armredis.ResourceInfo) *string { return r.ID }, "redis_cache")
 			if err != nil {
 				return nil, err
 			}

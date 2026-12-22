@@ -47,7 +47,7 @@ func (g *ScaleSetGenerator) InitResources() error {
 		}
 	}
 
-	scaleSets, err = unmanaged(&g.AzureService, scaleSets, func(r *armcompute.VirtualMachineScaleSet) *string { return r.ID })
+	scaleSets, err = unmanaged(&g.AzureService, scaleSets, func(r *armcompute.VirtualMachineScaleSet) *string { return r.ID }, "virtual_machine_scale_set")
 	if err != nil {
 		return err
 	}

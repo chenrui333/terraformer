@@ -246,7 +246,7 @@ Container registry webhooks with custom headers, or with credentials or a query 
 
 ### Resources that Azure manages
 
-Without `-R`, Terraformer skips resource groups that another Azure resource manages, such as the `MC_` group of an AKS cluster, and everything in them. This needs permission to list resource groups. Use `-R`, or an exact ID filter for anything but a role assignment, to import from such a group. These objects are skipped as well:
+Without `-R`, Terraformer skips resource groups that another Azure resource manages, such as the `MC_` group of an AKS cluster, and everything in them. A group counts as managed when its `managedBy` value is an Azure resource ID. Groups where you set `managed_by` to other text, such as a team name, are imported. This needs permission to list resource groups, and the import fails if an object's group is missing from that list. Use `-R`, or an exact ID filter for anything but a role assignment, to import from such a group. These objects are skipped as well:
 
 - network interfaces that belong to a private endpoint or private link service
 - load balancer NAT rules that a scale set's NAT pool creates

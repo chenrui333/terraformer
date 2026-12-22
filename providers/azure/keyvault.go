@@ -61,7 +61,7 @@ func (g *KeyVaultGenerator) InitResources() error {
 			if err != nil {
 				return err
 			}
-			items, err := unmanaged(&g.AzureService, page.Value, func(r *armkeyvault.TrackedResource) *string { return r.ID })
+			items, err := unmanaged(&g.AzureService, page.Value, func(r *armkeyvault.TrackedResource) *string { return r.ID }, "key_vault")
 			if err != nil {
 				return err
 			}

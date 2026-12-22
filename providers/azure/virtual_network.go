@@ -48,7 +48,7 @@ func (g *VirtualNetworkGenerator) InitResources() error {
 		}
 	}
 
-	vnets, err = unmanaged(&g.AzureService, vnets, func(r *armnetwork.VirtualNetwork) *string { return r.ID })
+	vnets, err = unmanaged(&g.AzureService, vnets, func(r *armnetwork.VirtualNetwork) *string { return r.ID }, "virtual_network")
 	if err != nil {
 		return err
 	}

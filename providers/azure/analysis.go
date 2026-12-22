@@ -53,7 +53,7 @@ func (g *AnalysisGenerator) listServiceServers() ([]terraformutils.Resource, err
 			if err != nil {
 				return nil, err
 			}
-			items, err := unmanaged(&g.AzureService, page.Value, func(r *armanalysisservices.Server) *string { return r.ID })
+			items, err := unmanaged(&g.AzureService, page.Value, func(r *armanalysisservices.Server) *string { return r.ID }, "analysis_services_server")
 			if err != nil {
 				return nil, err
 			}

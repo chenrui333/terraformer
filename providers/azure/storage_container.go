@@ -193,7 +193,7 @@ func (g *StorageContainerGenerator) getStorageAccounts() ([]*armstorage.Account,
 	if g.exactAccounts {
 		return accounts, nil
 	}
-	return unmanaged(&g.AzureService, accounts, func(r *armstorage.Account) *string { return r.ID })
+	return unmanaged(&g.AzureService, accounts, func(r *armstorage.Account) *string { return r.ID }, "storage_container")
 }
 
 func (g *StorageContainerGenerator) InitResources() error {

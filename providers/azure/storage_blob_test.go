@@ -36,7 +36,7 @@ func (tr blobTransport) Do(req *http.Request) (*http.Response, error) {
 	var body string
 	switch req.URL.Path {
 	case "/subscriptions/sub/resourcegroups":
-		body = `{"value":[{"name":"rg","managedBy":"/cluster"}]}`
+		body = `{"value":[{"name":"rg","managedBy":"/subscriptions/sub/resourceGroups/rg/providers/Microsoft.ContainerService/managedClusters/c"}]}`
 	case strings.TrimSuffix(testAccountID, "/demo"), "/subscriptions/sub/providers/Microsoft.Storage/storageAccounts":
 		if tr.mixedAccounts {
 			body = `{"value":[{"id":"` + testAccountID + `","name":"demo","properties":{"primaryEndpoints":{"blob":"` + testBlobEndpoint + `"}}},{"id":"` + strings.TrimSuffix(testAccountID, "/demo") + `/other","name":"other","properties":{"primaryEndpoints":{"blob":"https://other.z13.blob.storage.azure.net/"}}}]}`

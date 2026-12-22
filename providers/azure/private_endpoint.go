@@ -39,7 +39,7 @@ func (az *PrivateEndpointGenerator) listServices() ([]*armnetwork.PrivateLinkSer
 			resources = append(resources, page.Value...)
 		}
 	}
-	return unmanaged(&az.AzureService, resources, func(r *armnetwork.PrivateLinkService) *string { return r.ID })
+	return unmanaged(&az.AzureService, resources, func(r *armnetwork.PrivateLinkService) *string { return r.ID }, "private_link_service")
 }
 
 func (az *PrivateEndpointGenerator) AppendServices(link *armnetwork.PrivateLinkService) {
@@ -73,7 +73,7 @@ func (az *PrivateEndpointGenerator) listEndpoints() ([]*armnetwork.PrivateEndpoi
 			resources = append(resources, page.Value...)
 		}
 	}
-	return unmanaged(&az.AzureService, resources, func(r *armnetwork.PrivateEndpoint) *string { return r.ID })
+	return unmanaged(&az.AzureService, resources, func(r *armnetwork.PrivateEndpoint) *string { return r.ID }, "private_endpoint")
 }
 
 func (az *PrivateEndpointGenerator) AppendEndpoint(link *armnetwork.PrivateEndpoint) {

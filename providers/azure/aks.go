@@ -30,7 +30,7 @@ func (g *aksGenerator) InitResources() error {
 		return err
 	}
 	return walkARM(api, api.collection(api.group), parentIDs(targets), func(cluster armItem[clusterProperties]) error {
-		if skip, err := g.skipManaged(cluster.ID); skip || err != nil {
+		if skip, err := g.skipManaged(cluster.ID, kind); skip || err != nil {
 			return err
 		}
 		explicit := targets.explicit(cluster.ID)

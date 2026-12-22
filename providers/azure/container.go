@@ -50,7 +50,7 @@ func (g *ContainerGenerator) listAndAddForContainerGroup() ([]terraformutils.Res
 		}
 	}
 
-	groups, err = unmanaged(&g.AzureService, groups, func(r *armcontainerinstance.ContainerGroup) *string { return r.ID })
+	groups, err = unmanaged(&g.AzureService, groups, func(r *armcontainerinstance.ContainerGroup) *string { return r.ID }, "container_group")
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +132,7 @@ func (g *ContainerGenerator) listAndAddForContainerRegistry() ([]terraformutils.
 		}
 	}
 
-	registries, err = unmanaged(&g.AzureService, registries, func(r *armcontainerregistry.Registry) *string { return r.ID })
+	registries, err = unmanaged(&g.AzureService, registries, func(r *armcontainerregistry.Registry) *string { return r.ID }, "container_registry", "container_registry_webhook")
 	if err != nil {
 		return nil, err
 	}

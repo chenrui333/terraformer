@@ -39,7 +39,7 @@ func (az *NetworkSecurityGroupGenerator) listResources() ([]*armnetwork.Security
 			resources = append(resources, page.Value...)
 		}
 	}
-	return unmanaged(&az.AzureService, resources, func(r *armnetwork.SecurityGroup) *string { return r.ID })
+	return unmanaged(&az.AzureService, resources, func(r *armnetwork.SecurityGroup) *string { return r.ID }, "network_security_group", "network_security_rule")
 }
 
 func (az *NetworkSecurityGroupGenerator) appendResource(resource *armnetwork.SecurityGroup) {

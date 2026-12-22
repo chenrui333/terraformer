@@ -47,7 +47,7 @@ func (g *StorageAccountGenerator) InitResources() error {
 		}
 	}
 
-	accounts, err = unmanaged(&g.AzureService, accounts, func(r *armstorage.Account) *string { return r.ID })
+	accounts, err = unmanaged(&g.AzureService, accounts, func(r *armstorage.Account) *string { return r.ID }, "storage_account")
 	if err != nil {
 		return err
 	}

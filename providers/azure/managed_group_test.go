@@ -3,6 +3,7 @@
 package azure
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,19 +21,31 @@ const groupsPath = "/subscriptions/sub/resourcegroups"
 // rejects reads below a managed group unless one was selected.
 type managedTransport struct {
 	path, listing string
+	groups        string // replaces the group list; "none" rejects reading it
 	allowManaged  bool
 }
+
+const clusterID = "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.ContainerService/managedClusters/c"
+
+const groupList = `{"value":[{"id":"/subscriptions/sub/resourceGroups/rg","name":"rg"},
+	{"id":"/subscriptions/sub/resourceGroups/owned","name":"owned","managedBy":"platform-team"},
+	{"id":"/subscriptions/sub/resourceGroups/MC_apps","name":"MC_apps","managedBy":"` + clusterID + `"},
+	{"id":"/subscriptions/sub/resourceGroups/nodes","name":"nodes","managedBy":"/SUBSCRIPTIONS/sub/resourcegroups/rg/providers/x/y/z"}]}`
 
 func (tr managedTransport) Do(req *http.Request) (*http.Response, error) {
 	body := `{"value":[]}`
 	switch path := req.URL.Path; {
 	case path == groupsPath:
-		body = `{"value":[{"id":"/subscriptions/sub/resourceGroups/rg","name":"rg"},
-			{"id":"/subscriptions/sub/resourceGroups/MC_apps","name":"MC_apps","managedBy":"/cluster"},
-			{"id":"/subscriptions/sub/resourceGroups/nodes","name":"nodes","managedBy":"/cluster"}]}`
+		if body = tr.groups; body == "" {
+			body = groupList
+		} else if body == "none" {
+			return nil, errors.New("listed the resource groups")
+		}
+	case path == groupsPath+"/nodes":
+		body = `{"id":"/subscriptions/sub/resourceGroups/nodes","name":"nodes","managedBy":"` + clusterID + `"}`
 	case strings.EqualFold(path, tr.path):
 		body = tr.listing
-	case !tr.allowManaged && !strings.Contains(path, "/resourceGroups/rg/"):
+	case !tr.allowManaged && !strings.Contains(path, "/resourceGroups/rg/") && !strings.Contains(path, "/resourceGroups/owned/"):
 		// Empty sibling collections of the same selector.
 		if strings.Contains(strings.ToLower(path), "/resourcegroups/") {
 			return nil, fmt.Errorf("read a managed object: %s", path)
@@ -42,48 +55,51 @@ func (tr managedTransport) Do(req *http.Request) (*http.Response, error) {
 }
 
 func TestManagedGroupsAreSkipped(t *testing.T) {
-	for _, tt := range []struct{ selector, kind, collection string }{
-		{"analysis", "analysis_services_server", "Microsoft.AnalysisServices/servers"},
-		{"application_gateway", "application_gateway", "Microsoft.Network/applicationGateways"},
-		{"container", "container_group", "Microsoft.ContainerInstance/containerGroups"},
-		{"container", "container_registry", "Microsoft.ContainerRegistry/registries"},
-		{"cosmosdb", "cosmosdb_account", "Microsoft.DocumentDB/databaseAccounts"},
-		{"data_factory", "data_factory", "Microsoft.DataFactory/factories"},
-		{"database", "mssql_server", "Microsoft.Sql/servers"},
-		{"databricks", "databricks_workspace", "Microsoft.Databricks/workspaces"},
-		{"disk", "managed_disk", "Microsoft.Compute/disks"},
-		{"dns", "dns_zone", "Microsoft.Network/dnsZones"},
-		{"eventhub", "eventhub_namespace", "Microsoft.EventHub/namespaces"},
-		{"keyvault", "key_vault", "Microsoft.KeyVault/vaults"},
-		{"load_balancer", "lb", "Microsoft.Network/loadBalancers"},
-		{"log_analytics", "log_analytics_workspace", "Microsoft.OperationalInsights/workspaces"},
-		{"management_lock", "management_lock", "Microsoft.Authorization/locks"},
-		{"network_interface", "network_interface", "Microsoft.Network/networkInterfaces"},
-		{"network_security_group", "network_security_group", "Microsoft.Network/networkSecurityGroups"},
-		{"network_watcher", "network_watcher", "Microsoft.Network/networkWatchers"},
-		{"private_dns", "private_dns_zone", "Microsoft.Network/privateDnsZones"},
-		{"private_endpoint", "private_endpoint", "Microsoft.Network/privateEndpoints"},
-		{"private_endpoint", "private_link_service", "Microsoft.Network/privateLinkServices"},
-		{"public_ip", "public_ip", "Microsoft.Network/publicIPAddresses"},
-		{"public_ip", "public_ip_prefix", "Microsoft.Network/publicIPPrefixes"},
-		{"purview", "purview_account", "Microsoft.Purview/accounts"},
-		{"redis", "redis_cache", "Microsoft.Cache/redis"},
-		{"route_table", "route_table", "Microsoft.Network/routeTables"},
-		{"route_table", "route_filter", "Microsoft.Network/routeFilters"},
-		{"scaleset", "virtual_machine_scale_set", "Microsoft.Compute/virtualMachineScaleSets"},
-		{"ssh_public_key", "ssh_public_key", "Microsoft.Compute/sshPublicKeys"},
-		{"subnet", "subnet_service_endpoint_storage_policy", "Microsoft.Network/serviceEndpointPolicies"},
-		{"synapse", "synapse_private_link_hub", "Microsoft.Synapse/privateLinkHubs"},
-		{"virtual_machine", "linux_virtual_machine", "Microsoft.Compute/virtualMachines"},
-		{"virtual_network", "virtual_network", "Microsoft.Network/virtualNetworks"},
+	for _, tt := range []struct {
+		selector, kind, collection string
+		children                   bool
+	}{
+		{"analysis", "analysis_services_server", "Microsoft.AnalysisServices/servers", false},
+		{"application_gateway", "application_gateway", "Microsoft.Network/applicationGateways", false},
+		{"container", "container_group", "Microsoft.ContainerInstance/containerGroups", false},
+		{"container", "container_registry", "Microsoft.ContainerRegistry/registries", true},
+		{"cosmosdb", "cosmosdb_account", "Microsoft.DocumentDB/databaseAccounts", true},
+		{"data_factory", "data_factory", "Microsoft.DataFactory/factories", true},
+		{"database", "mssql_server", "Microsoft.Sql/servers", false},
+		{"databricks", "databricks_workspace", "Microsoft.Databricks/workspaces", false},
+		{"disk", "managed_disk", "Microsoft.Compute/disks", false},
+		{"dns", "dns_zone", "Microsoft.Network/dnsZones", false},
+		{"eventhub", "eventhub_namespace", "Microsoft.EventHub/namespaces", true},
+		{"keyvault", "key_vault", "Microsoft.KeyVault/vaults", false},
+		{"load_balancer", "lb", "Microsoft.Network/loadBalancers", false},
+		{"log_analytics", "log_analytics_workspace", "Microsoft.OperationalInsights/workspaces", false},
+		{"management_lock", "management_lock", "Microsoft.Authorization/locks", false},
+		{"network_interface", "network_interface", "Microsoft.Network/networkInterfaces", false},
+		{"network_security_group", "network_security_group", "Microsoft.Network/networkSecurityGroups", true},
+		{"network_watcher", "network_watcher", "Microsoft.Network/networkWatchers", false},
+		{"private_dns", "private_dns_zone", "Microsoft.Network/privateDnsZones", false},
+		{"private_endpoint", "private_endpoint", "Microsoft.Network/privateEndpoints", false},
+		{"private_endpoint", "private_link_service", "Microsoft.Network/privateLinkServices", false},
+		{"public_ip", "public_ip", "Microsoft.Network/publicIPAddresses", false},
+		{"public_ip", "public_ip_prefix", "Microsoft.Network/publicIPPrefixes", false},
+		{"purview", "purview_account", "Microsoft.Purview/accounts", false},
+		{"redis", "redis_cache", "Microsoft.Cache/redis", false},
+		{"route_table", "route_table", "Microsoft.Network/routeTables", true},
+		{"route_table", "route_filter", "Microsoft.Network/routeFilters", false},
+		{"scaleset", "virtual_machine_scale_set", "Microsoft.Compute/virtualMachineScaleSets", false},
+		{"ssh_public_key", "ssh_public_key", "Microsoft.Compute/sshPublicKeys", false},
+		{"subnet", "subnet_service_endpoint_storage_policy", "Microsoft.Network/serviceEndpointPolicies", false},
+		{"synapse", "synapse_private_link_hub", "Microsoft.Synapse/privateLinkHubs", false},
+		{"virtual_machine", "linux_virtual_machine", "Microsoft.Compute/virtualMachines", false},
+		{"virtual_network", "virtual_network", "Microsoft.Network/virtualNetworks", false},
 	} {
 		t.Run(tt.kind, func(t *testing.T) {
 			id := func(group string) string {
 				return "/subscriptions/sub/resourceGroups/" + group + "/providers/" + tt.collection + "/main"
 			}
 			// Group names differ in case between ARM responses.
-			items := make([]string, 0, 3)
-			for _, group := range []string{"mc_apps", "nodes", "rg"} {
+			items := make([]string, 0, 4)
+			for _, group := range []string{"mc_apps", "nodes", "owned", "rg"} {
 				items = append(items, `{"id":"`+id(group)+`","name":"main"}`)
 			}
 			path := "/subscriptions/sub/providers/" + tt.collection
@@ -91,9 +107,28 @@ func TestManagedGroupsAreSkipped(t *testing.T) {
 				path = "/subscriptions/sub/resources"
 			}
 			tr := managedTransport{path: path, listing: `{"value":[` + strings.Join(items, ",") + `]}`}
-			checkService(t, managedProvider(t, tt.selector, tr), []string{id("rg")}, "")
-			tr.allowManaged = true
-			checkService(t, managedProvider(t, tt.selector, tr, tt.kind+"="+id("nodes")), []string{id("nodes")}, "")
+			checkService(t, managedProvider(t, tt.selector, tr), []string{id("owned"), id("rg")}, "")
+			// An omitted group must not pass for one that the user owns.
+			tr.groups = `{"value":[{"name":"rg"},{"name":"owned"},{"name":"nodes"}]}`
+			checkService(t, managedProvider(t, tt.selector, tr), nil, "missing from the resource group list")
+			tr.groups, tr.allowManaged = "", true
+			exact := tt.kind + "=" + id("nodes")
+			checkService(t, managedProvider(t, tt.selector, tr, exact), []string{id("nodes")}, "")
+			// The groups matter only for objects that the filters can retain. A
+			// typed filter does not restrict children of the other parents.
+			tr.groups = "none"
+			checkService(t, managedProvider(t, tt.selector, tr, "Name=id;Value="+id("nodes")), []string{id("nodes")}, "")
+			if !tt.children {
+				checkService(t, managedProvider(t, tt.selector, tr, exact), []string{id("nodes")}, "")
+			}
+			// -R selects a managed group deliberately.
+			scoped := managedProvider(t, tt.selector, managedTransport{groups: "none", allowManaged: true,
+				path: "/subscriptions/sub/resourceGroups/nodes/providers/" + tt.collection, listing: `{"value":[` + items[1] + `]}`})
+			scoped.resourceGroup = "nodes"
+			if err := scoped.InitService(tt.selector, false); err != nil {
+				t.Fatal(err)
+			}
+			checkService(t, scoped, []string{id("nodes")}, "")
 		})
 	}
 }
@@ -117,16 +152,33 @@ func managedProvider(t *testing.T, selector string, tr managedTransport, filters
 func TestManagedGroupItself(t *testing.T) {
 	const groups = "/subscriptions/sub/resourceGroups/"
 	for filter, want := range map[string]string{
-		"":                                   groups + "rg",
+		"":                                   groups + "owned",
 		"resource_group=" + groups + "nodes": groups + "nodes",
 		// An object inside a managed group does not select the group.
-		"managed_disk=" + groups + "nodes/providers/Microsoft.Compute/disks/main": groups + "rg",
+		"managed_disk=" + groups + "nodes/providers/Microsoft.Compute/disks/main": groups + "owned",
 	} {
 		var filters []string
 		if filter != "" {
 			filters = append(filters, filter)
 		}
-		checkService(t, managedProvider(t, "resource_group", managedTransport{}, filters...), []string{want}, "")
+		ids := []string{want}
+		if want == groups+"owned" {
+			ids = append(ids, groups+"rg")
+		}
+		checkService(t, managedProvider(t, "resource_group", managedTransport{}, filters...), ids, "")
+	}
+	scoped := managedProvider(t, "resource_group", managedTransport{groups: "none"})
+	scoped.resourceGroup = "nodes"
+	if err := scoped.InitService("resource_group", false); err != nil {
+		t.Fatal(err)
+	}
+	checkService(t, scoped, []string{groups + "nodes"}, "")
+	repeated := managedTransport{groups: `{"value":[],"nextLink":"https://management.azure.com` + groupsPath + `?api-version=2025-04-01"}`,
+		path: "/subscriptions/sub/providers/Microsoft.Compute/disks", listing: `{"value":[{"id":"` + groups + `rg/providers/Microsoft.Compute/disks/main","name":"main"}]}`}
+	for _, selector := range []string{"resource_group", "disk"} {
+		if err := managedProvider(t, selector, repeated).Service.InitResources(); err == nil || !strings.Contains(err.Error(), "repeated ARM continuation") {
+			t.Errorf("%s followed a repeated group listing: %v", selector, err)
+		}
 	}
 }
 

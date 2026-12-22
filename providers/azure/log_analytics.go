@@ -31,7 +31,7 @@ func (g *LogAnalyticsGenerator) InitResources() error {
 			log.Printf("Skipping Azure default workspace %s; select its ID to import it", item.Name)
 			return nil
 		}
-		if skip, err := g.skipManaged(id); skip || err != nil {
+		if skip, err := g.skipManaged(id, "log_analytics_workspace"); skip || err != nil {
 			return err
 		}
 		g.appendARM("log_analytics_workspace", id, item.Name)
