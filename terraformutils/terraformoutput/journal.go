@@ -134,9 +134,12 @@ func MkdirAll(path string) error {
 	if runtime.GOOS == "windows" {
 		return os.MkdirAll(path, 0o700)
 	}
-	// Open first, so that a parent we cannot sync is reported consistently
-	// rather than only until the new directory exists.
 	dir, err := os.Open(parent)
+	if errors.Is(err, fs.ErrPermission) {
+		// A directory can allow new entries without allowing the read access
+		// needed to sync it. That must not prevent an import.
+		return os.MkdirAll(path, 0o700)
+	}
 	if err != nil {
 		return err
 	}

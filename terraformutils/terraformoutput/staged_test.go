@@ -425,6 +425,36 @@ func TestRecoverStagedRequiresLeaderAndReservation(t *testing.T) {
 	checkStagedRecovery(t, paths, live)
 }
 
+// Omitting one peer can leave it with an intent after its leader is clean.
+func TestRecoverStagedOmittedPeer(t *testing.T) {
+	paths := stagedPaths(t, 2, true)
+	live := captureLive(t, paths)
+	crashStaging(t, paths, "peer recorded")
+	for _, request := range [][]string{paths[:1], paths} {
+		if err := Recover(t.Context(), request, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkStagedRecovery(t, paths, live)
+}
+
+func TestMkdirAllUnreadableParent(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("requires enforced POSIX permissions")
+	}
+	parent := t.TempDir()
+	if err := os.Chmod(parent, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	err := MkdirAll(filepath.Join(parent, "a", "b"))
+	if chmodErr := os.Chmod(parent, 0o700); chmodErr != nil {
+		t.Fatal(chmodErr)
+	}
+	if err != nil {
+		t.Fatalf("refused a writable parent: %v", err)
+	}
+}
+
 func TestMkdirAll(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "a", "b", "c")

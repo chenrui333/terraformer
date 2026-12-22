@@ -68,6 +68,9 @@ func recoverStaged(ctx context.Context, transactions []*transaction, unstarted [
 		}
 		// Keep the leader reserved until its peers are clean.
 		leader := transactions[i]
+		if leader.dirs[journal] == nil {
+			log.Printf("batch leader %s has no journal although a peer still does; check that its output is complete", member.Leader)
+		}
 		transactions = append(slices.Delete(slices.Clone(transactions), i, i+1), leader)
 	}
 	if !found {
@@ -85,12 +88,28 @@ func recoverStaged(ctx context.Context, transactions []*transaction, unstarted [
 	for _, path := range unstarted {
 		log.Printf("nothing was staged at %s", path)
 	}
-	for _, tx := range transactions {
-		if err := ctx.Err(); err != nil {
-			return err
+	for i, tx := range transactions {
+		err := ctx.Err()
+		if err == nil {
+			err = tx.discardStaged()
 		}
-		if err := tx.discardStaged(); err != nil {
-			return fmt.Errorf("discarding staged output at %s: %w", tx.root.Name(), err)
+		if err != nil {
+			var remaining []string
+			for _, tx := range transactions[i:] {
+				if tx.dirs[journal] != nil {
+					remaining = append(remaining, tx.root.Name())
+				}
+			}
+			return fmt.Errorf("discarding staged output; journals may remain at %q: %w", remaining, err)
+		}
+	}
+	// Only the leader's record lists the batch, and it may not have been
+	// written. Name any destination it shows was left out of this request.
+	for _, tx := range transactions {
+		for _, path := range tx.Paths {
+			if !slices.Contains(unstarted, path) && !slices.ContainsFunc(transactions, func(tx *transaction) bool { return tx.root.Name() == path }) {
+				log.Printf("a journal from the same import may remain at %s; run terraformer recover for it too", path)
+			}
 		}
 	}
 	return nil
@@ -295,6 +314,7 @@ func (tx *transaction) loadUnrecordedPending() error {
 		if err == nil && record.Path == tx.root.Name() {
 			canonical, err := json.Marshal(record)
 			valid = err == nil && bytes.Equal(canonical, bytes.TrimSuffix(data, []byte("\n")))
+			tx.Paths = record.Paths // Used only to name destinations.
 		} else {
 			valid = errors.Is(err, io.ErrUnexpectedEOF)
 		}
