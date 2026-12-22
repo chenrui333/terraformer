@@ -141,8 +141,9 @@ def case(key):
             "aws_elasticache_user": ["fixture-admin|False|None", "fixture-iam|False|None", "fixture-open|True|None"],
             "aws_elasticache_user_group": ["fixture-access|redis|default|fixture-admin|fixture-iam"],
         },
-        # Denied user discovery used to be logged and published as an incomplete import.
-        discovery=["DescribeUsers"],
+        # The last four used to be logged and published as an incomplete import.
+        discovery=["DescribeCacheClusters", "DescribeReplicationGroups", "DescribeGlobalReplicationGroups",
+                   "DescribeServerlessCaches", "DescribeUsers", "DescribeUserGroups"],
         reads=["DescribeCacheClusters", "DescribeReplicationGroups", "DescribeUsers", "DescribeUserGroups", "ListTagsForResource"],
     )
     result["identity"] = identity

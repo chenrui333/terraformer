@@ -93,8 +93,12 @@ def case(key):
             ],
             "aws_opensearch_domain_policy": ["esd-policy-fixture-search|${aws:username}"],
         },
-        # A listed domain that cannot be described used to be dropped silently.
-        discovery=describe, reads=[*describe, *(path + "/config" for path in describe)],
+        # Denials after the domain list used to be skipped as optional features.
+        discovery=[
+            f"{api}/domain", *describe, f"{base}/vpcEndpoints", f"{api}/domain/fixture-search/packages",
+            f"{base}/cc/outboundConnection/search", f"{base}/cc/inboundConnection/search",
+        ],
+        reads=[*describe, *(path + "/config" for path in describe)],
     )
     result["identity"] = identity
     return result

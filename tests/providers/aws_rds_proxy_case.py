@@ -88,8 +88,7 @@ def case(key):
                 "fixture-orders/default/RDS_INSTANCE/fixture-orders-db|None|fixture-orders-db",
             ],
         },
-        # Fail after the proxies themselves were listed: a partial inventory must not be published.
-        discovery=["DescribeDBProxyTargets"],
+        discovery=["DescribeDBProxies", "DescribeDBProxyTargetGroups", "DescribeDBProxyTargets", "DescribeDBProxyEndpoints"],
         reads=["DescribeDBProxies", "DescribeDBProxyTargetGroups", "DescribeDBProxyTargets", "ListTagsForResource"],
     )
     result["identity"] = identity

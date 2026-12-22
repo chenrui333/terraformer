@@ -50,7 +50,13 @@ func TestElastiCacheClustersExcludeReplicationGroupMembers(t *testing.T) {
 	}
 }
 
-func TestElastiCacheUserDiscoveryFailures(t *testing.T) {
+func TestElastiCacheOptionalDiscoveryFailures(t *testing.T) {
+	loaders := map[string]func(*ElastiCacheGenerator, *elasticacheSDKReader) error{
+		"GlobalReplicationGroups": (*ElastiCacheGenerator).loadGlobalReplicationGroups,
+		"ServerlessCaches":        (*ElastiCacheGenerator).loadServerlessCaches,
+		"UserGroups":              (*ElastiCacheGenerator).loadUserGroups,
+		"Users":                   (*ElastiCacheGenerator).loadUsers,
+	}
 	for _, tc := range []struct {
 		status int
 		body   string
@@ -58,12 +64,14 @@ func TestElastiCacheUserDiscoveryFailures(t *testing.T) {
 	}{
 		{400, `<ErrorResponse><Error><Code>UnsupportedOperation</Code><Message>failed</Message></Error></ErrorResponse>`, ""},
 		{403, `<ErrorResponse><Error><Code>AccessDenied</Code><Message>failed</Message></Error></ErrorResponse>`, "AccessDenied"},
-		{200, `<Users/><Marker>again</Marker>`, "repeat"},
+		{200, `<Marker>again</Marker><NextToken>again</NextToken>`, "repeat"},
 	} {
-		g, svc := elastiCacheTestDiscovery(t, func(string) (int, string) { return tc.status, tc.body })
-		err := g.loadUsers(svc)
-		if (err == nil) != (tc.want == "") || (err != nil && !strings.Contains(err.Error(), tc.want)) {
-			t.Errorf("status %d: error = %v, want %q", tc.status, err, tc.want)
+		for name, load := range loaders {
+			g, svc := elastiCacheTestDiscovery(t, func(string) (int, string) { return tc.status, tc.body })
+			err := load(g, svc)
+			if (err == nil) != (tc.want == "") || (err != nil && !strings.Contains(err.Error(), tc.want)) {
+				t.Errorf("%s status %d: error = %v, want %q", name, tc.status, err, tc.want)
+			}
 		}
 	}
 }
