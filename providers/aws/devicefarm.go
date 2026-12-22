@@ -5,7 +5,6 @@ package aws
 import (
 	"context"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -43,13 +42,13 @@ func (g *DeviceFarmGenerator) InitResources() error {
 		}
 	}
 	if deviceFarmShouldLoadTestGridProjects(g.Filter) {
-		if err := g.loadTestGridProjects(svc); err != nil {
-			log.Printf("[WARN] Skipping Device Farm test grid projects: %v", err)
+		if err := g.loadOptional("Device Farm test grid projects", func() error { return g.loadTestGridProjects(svc) }, "aws_devicefarm_test_grid_project"); err != nil {
+			return err
 		}
 	}
 	if deviceFarmShouldLoadInstanceProfiles(g.Filter) {
-		if err := g.loadInstanceProfiles(svc); err != nil {
-			log.Printf("[WARN] Skipping Device Farm instance profiles: %v", err)
+		if err := g.loadOptional("Device Farm instance profiles", func() error { return g.loadInstanceProfiles(svc) }, "aws_devicefarm_instance_profile"); err != nil {
+			return err
 		}
 	}
 
@@ -75,18 +74,18 @@ func (g *DeviceFarmGenerator) loadProjects(svc *devicefarmSDKReader, projectIDFi
 				continue
 			}
 			if deviceFarmShouldLoadDevicePools(g.Filter) {
-				if err := g.loadDevicePools(svc, projectArn); err != nil {
-					log.Printf("[WARN] Skipping Device Farm device pools for project %s: %v", projectArn, err)
+				if err := g.loadOptional(fmt.Sprintf("Device Farm device pools for project %q", projectArn), func() error { return g.loadDevicePools(svc, projectArn) }, "aws_devicefarm_device_pool"); err != nil {
+					return err
 				}
 			}
 			if deviceFarmShouldLoadNetworkProfiles(g.Filter) {
-				if err := g.loadNetworkProfiles(svc, projectArn); err != nil {
-					log.Printf("[WARN] Skipping Device Farm network profiles for project %s: %v", projectArn, err)
+				if err := g.loadOptional(fmt.Sprintf("Device Farm network profiles for project %q", projectArn), func() error { return g.loadNetworkProfiles(svc, projectArn) }, "aws_devicefarm_network_profile"); err != nil {
+					return err
 				}
 			}
 			if deviceFarmShouldLoadUploads(g.Filter) {
-				if err := g.loadUploads(svc, projectArn); err != nil {
-					log.Printf("[WARN] Skipping Device Farm uploads for project %s: %v", projectArn, err)
+				if err := g.loadOptional(fmt.Sprintf("Device Farm uploads for project %q", projectArn), func() error { return g.loadUploads(svc, projectArn) }, "aws_devicefarm_upload"); err != nil {
+					return err
 				}
 			}
 		}

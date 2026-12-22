@@ -210,7 +210,7 @@ func TestEBSDefaultKMSKeyDescribeSkippable(t *testing.T) {
 		want bool
 	}{
 		{name: "typed not found", err: &kmstypes.NotFoundException{}, want: true},
-		{name: "generic access denied", err: &smithy.GenericAPIError{Code: "AccessDeniedException"}, want: true},
+		{name: "generic access denied", err: &smithy.GenericAPIError{Code: "AccessDeniedException"}, want: false},
 		{name: "generic not found", err: &smithy.GenericAPIError{Code: "NotFoundException"}, want: true},
 		{name: "generic internal", err: &smithy.GenericAPIError{Code: "InternalError"}, want: false},
 	}

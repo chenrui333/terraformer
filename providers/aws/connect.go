@@ -5,7 +5,7 @@ package aws
 import (
 	"context"
 	"errors"
-	"log"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -44,8 +44,9 @@ type connectInstanceReference struct {
 }
 
 type connectOptionalResourceLoader struct {
-	name string
-	load func() error
+	name  string
+	load  func() error
+	types []string
 }
 
 func newConnectInstanceReference(instance connecttypes.InstanceSummary) (connectInstanceReference, bool) {
@@ -71,41 +72,43 @@ func (g *ConnectGenerator) InitResources() error {
 		return err
 	}
 	for _, instance := range instances {
-		g.getOptionalConnectResources(
-			connectOptionalResourceLoader{name: "instance storage configs", load: func() error {
+		if err := g.getOptionalConnectResources(
+			connectOptionalResourceLoader{name: "instance storage configs", types: []string{"aws_connect_instance_storage_config"}, load: func() error {
 				return g.loadInstanceStorageConfigs(svc, instance.id)
 			}},
-			connectOptionalResourceLoader{name: "lambda function associations", load: func() error {
+			connectOptionalResourceLoader{name: "lambda function associations", types: []string{"aws_connect_lambda_function_association"}, load: func() error {
 				return g.loadLambdaFunctionAssociations(svc, instance.id)
 			}},
-			connectOptionalResourceLoader{name: "hours of operation", load: func() error {
+			connectOptionalResourceLoader{name: "hours of operation", types: []string{"aws_connect_hours_of_operation"}, load: func() error {
 				return g.loadHoursOfOperations(svc, instance.id)
 			}},
-			connectOptionalResourceLoader{name: "queues", load: func() error {
+			connectOptionalResourceLoader{name: "queues", types: []string{"aws_connect_queue"}, load: func() error {
 				return g.loadQueues(svc, instance.id)
 			}},
-			connectOptionalResourceLoader{name: "quick connects", load: func() error {
+			connectOptionalResourceLoader{name: "quick connects", types: []string{"aws_connect_quick_connect"}, load: func() error {
 				return g.loadQuickConnects(svc, instance.id)
 			}},
-			connectOptionalResourceLoader{name: "routing profiles", load: func() error {
+			connectOptionalResourceLoader{name: "routing profiles", types: []string{"aws_connect_routing_profile"}, load: func() error {
 				return g.loadRoutingProfiles(svc, instance.id)
 			}},
-			connectOptionalResourceLoader{name: "security profiles", load: func() error {
+			connectOptionalResourceLoader{name: "security profiles", types: []string{"aws_connect_security_profile"}, load: func() error {
 				return g.loadSecurityProfiles(svc, instance.id)
 			}},
-			connectOptionalResourceLoader{name: "users", load: func() error {
+			connectOptionalResourceLoader{name: "users", types: []string{"aws_connect_user"}, load: func() error {
 				return g.loadUsers(svc, instance.id, instance.identityManagementType)
 			}},
-			connectOptionalResourceLoader{name: "user hierarchy groups", load: func() error {
+			connectOptionalResourceLoader{name: "user hierarchy groups", types: []string{"aws_connect_user_hierarchy_group"}, load: func() error {
 				return g.loadUserHierarchyGroups(svc, instance.id)
 			}},
-			connectOptionalResourceLoader{name: "user hierarchy structure", load: func() error {
+			connectOptionalResourceLoader{name: "user hierarchy structure", types: []string{"aws_connect_user_hierarchy_structure"}, load: func() error {
 				return g.loadUserHierarchyStructure(svc, instance.id)
 			}},
-			connectOptionalResourceLoader{name: "phone numbers", load: func() error {
+			connectOptionalResourceLoader{name: "phone numbers", types: []string{"aws_connect_phone_number"}, load: func() error {
 				return g.loadPhoneNumbers(svc, instance.id)
 			}},
-		)
+		); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -137,22 +140,29 @@ func (g *ConnectGenerator) loadInstanceStorageConfigs(svc *connectSDKReader, ins
 		if resourceType == "" {
 			continue
 		}
-		p := connect.NewListInstanceStorageConfigsPaginator(svc, &connect.ListInstanceStorageConfigsInput{
-			InstanceId:   &instanceID,
-			ResourceType: resourceType,
-		})
-		for p.HasMorePages() {
-			page, err := p.NextPage(context.TODO())
-			if err != nil {
-				if connectNotFound(err) {
-					break
-				}
-				return err
-			}
-			for _, config := range page.StorageConfigs {
-				if resource, ok := newConnectInstanceStorageConfigResource(instanceID, resourceType, config); ok {
-					g.Resources = append(g.Resources, resource)
-				}
+		// A region can lack one storage type and still have the others.
+		if err := g.loadOptional(fmt.Sprintf("Connect %s storage of instance %q", resourceType, instanceID), func() error {
+			return g.loadInstanceStorageConfigsOfType(svc, instanceID, resourceType)
+		}, "aws_connect_instance_storage_config"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (g *ConnectGenerator) loadInstanceStorageConfigsOfType(svc *connectSDKReader, instanceID string, resourceType connecttypes.InstanceStorageResourceType) error {
+	p := connect.NewListInstanceStorageConfigsPaginator(svc, &connect.ListInstanceStorageConfigsInput{
+		InstanceId:   &instanceID,
+		ResourceType: resourceType,
+	})
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			return err
+		}
+		for _, config := range page.StorageConfigs {
+			if resource, ok := newConnectInstanceStorageConfigResource(instanceID, resourceType, config); ok {
+				g.Resources = append(g.Resources, resource)
 			}
 		}
 	}
@@ -291,10 +301,10 @@ func (g *ConnectGenerator) loadUserHierarchyGroups(svc *connectSDKReader, instan
 				InstanceId:       &instanceID,
 			})
 			if err != nil {
-				if connectNotFound(err) {
-					continue
+				if err := g.skipOptional(fmt.Sprintf("Connect user hierarchy group %q", groupID), err, "aws_connect_user_hierarchy_group"); err != nil {
+					return err
 				}
-				return err
+				continue
 			}
 			if output == nil || output.HierarchyGroup == nil {
 				continue
@@ -325,10 +335,14 @@ func (g *ConnectGenerator) loadUserHierarchyStructure(svc *connectSDKReader, ins
 }
 
 func (g *ConnectGenerator) loadPhoneNumbers(svc *connectSDKReader, instanceID string) error {
-	if err := g.loadPhoneNumbersForInput(svc, &connect.ListPhoneNumbersV2Input{InstanceId: &instanceID}); err != nil {
+	if err := g.loadOptional(fmt.Sprintf("Connect phone numbers of instance %q", instanceID), func() error {
+		return g.loadPhoneNumbersForInput(svc, &connect.ListPhoneNumbersV2Input{InstanceId: &instanceID})
+	}, "aws_connect_phone_number"); err != nil {
 		return err
 	}
-	return g.loadTrafficDistributionGroupPhoneNumbers(svc, instanceID)
+	return g.loadOptional(fmt.Sprintf("Connect traffic distribution groups of instance %q", instanceID), func() error {
+		return g.loadTrafficDistributionGroupPhoneNumbers(svc, instanceID)
+	}, "aws_connect_phone_number")
 }
 
 func (g *ConnectGenerator) loadTrafficDistributionGroupPhoneNumbers(svc *connectSDKReader, instanceID string) error {
@@ -343,7 +357,9 @@ func (g *ConnectGenerator) loadTrafficDistributionGroupPhoneNumbers(svc *connect
 			if targetARN == "" {
 				continue
 			}
-			if err := g.loadPhoneNumbersForInput(svc, &connect.ListPhoneNumbersV2Input{TargetArn: &targetARN}); err != nil {
+			if err := g.loadOptional(fmt.Sprintf("Connect phone numbers of %q", targetARN), func() error {
+				return g.loadPhoneNumbersForInput(svc, &connect.ListPhoneNumbersV2Input{TargetArn: &targetARN})
+			}, "aws_connect_phone_number"); err != nil {
 				return err
 			}
 		}
@@ -365,10 +381,10 @@ func (g *ConnectGenerator) loadPhoneNumbersForInput(svc *connectSDKReader, input
 			}
 			output, err := svc.DescribePhoneNumber(context.TODO(), &connect.DescribePhoneNumberInput{PhoneNumberId: &phoneNumberID})
 			if err != nil {
-				if connectNotFound(err) {
-					continue
+				if err := g.skipOptional(fmt.Sprintf("Connect phone number %q", phoneNumberID), err, "aws_connect_phone_number"); err != nil {
+					return err
 				}
-				return err
+				continue
 			}
 			if output == nil || output.ClaimedPhoneNumberSummary == nil {
 				continue
@@ -381,12 +397,13 @@ func (g *ConnectGenerator) loadPhoneNumbersForInput(svc *connectSDKReader, input
 	return nil
 }
 
-func (g *ConnectGenerator) getOptionalConnectResources(loaders ...connectOptionalResourceLoader) {
+func (g *ConnectGenerator) getOptionalConnectResources(loaders ...connectOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			log.Printf("skipping Connect %s discovery: %v", loader.name, err)
+		if err := g.loadOptional("Connect "+loader.name, loader.load, loader.types...); err != nil {
+			return err
 		}
 	}
+	return nil
 }
 
 func newConnectInstanceResource(instance connecttypes.InstanceSummary) (terraformutils.Resource, bool) {

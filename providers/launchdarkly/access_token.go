@@ -4,9 +4,12 @@ package launchdarkly
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	ldapi "github.com/launchdarkly/api-client-go/v26"
 )
 
@@ -14,16 +17,30 @@ type AccessTokenGenerator struct {
 	LaunchDarklyService
 }
 
-func getAccessTokens(ctx context.Context, client *ldapi.APIClient) ([]ldapi.Token, error) {
-	tokens, err := getAccessTokensWithShowAll(ctx, client, true)
-	if err != nil {
-		return nil, err
+// Only an Admin token can list the personal tokens of every member. Any other
+// token sees its own member's tokens, which is enough when all of the IDs
+// selected are among them.
+func getAccessTokens(ctx context.Context, client *ldapi.APIClient, selected []string) ([]ldapi.Token, error) {
+	tokens, forbidden, err := listAccessTokens(ctx, client, true)
+	if !forbidden {
+		return tokens, err
 	}
-	return tokens, nil
+	if len(selected) > 0 {
+		own, _, err := listAccessTokens(ctx, client, false)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(selected, func(id string) bool {
+			return !slices.ContainsFunc(own, func(token ldapi.Token) bool { return token.GetId() == id })
+		}) {
+			return own, nil
+		}
+	}
+	return nil, fmt.Errorf("%w: %w", importreport.Guidance(
+		"listing every access token requires a LaunchDarkly Admin token; use one, select your own tokens by ID, or exclude accessToken"), err)
 }
 
-func getAccessTokensWithShowAll(ctx context.Context, client *ldapi.APIClient, showAll bool) ([]ldapi.Token, error) {
-	var allTokens []ldapi.Token
+func listAccessTokens(ctx context.Context, client *ldapi.APIClient, showAll bool) (tokens []ldapi.Token, forbidden bool, err error) {
 	for offset := int64(0); ; offset += pageSize {
 		request := client.AccessTokensApi.GetTokens(ctx).
 			Limit(pageSize).
@@ -31,24 +48,21 @@ func getAccessTokensWithShowAll(ctx context.Context, client *ldapi.APIClient, sh
 		if showAll {
 			request = request.ShowAll(true)
 		}
-		tokens, resp, err := request.Execute()
+		page, resp, err := request.Execute()
 		closeResponseBody(resp)
 		if err != nil {
-			if showAll && offset == 0 && resp != nil && resp.StatusCode == http.StatusForbidden {
-				return getAccessTokensWithShowAll(ctx, client, false)
-			}
-			return nil, err
+			return nil, showAll && offset == 0 && resp != nil && resp.StatusCode == http.StatusForbidden, err
 		}
-		if tokens == nil {
+		if page == nil {
 			break
 		}
-		items := tokens.GetItems()
-		allTokens = append(allTokens, items...)
+		items := page.GetItems()
+		tokens = append(tokens, items...)
 		if len(items) < pageSize {
 			break
 		}
 	}
-	return allTokens, nil
+	return tokens, false, nil
 }
 
 func accessTokenResourceName(name, id string) string {
@@ -56,7 +70,13 @@ func accessTokenResourceName(name, id string) string {
 }
 
 func (g *AccessTokenGenerator) loadAccessTokens(ctx context.Context, client *ldapi.APIClient) error {
-	tokens, err := getAccessTokens(ctx, client)
+	var selected []string
+	for _, filter := range g.Filter {
+		if filter.FieldPath == "id" && filter.IsApplicable("access_token") {
+			selected = append(selected, filter.AcceptableValues...)
+		}
+	}
+	tokens, err := getAccessTokens(ctx, client, selected)
 	if err != nil {
 		return err
 	}

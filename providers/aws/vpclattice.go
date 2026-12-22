@@ -655,10 +655,6 @@ func vpclatticeOptionalResourceUnavailable(err error) bool {
 	if errors.As(err, &resourceNotFound) {
 		return true
 	}
-	var accessDenied *vpclatticetypes.AccessDeniedException
-	if errors.As(err, &accessDenied) {
-		return true
-	}
 	var validation *vpclatticetypes.ValidationException
 	if errors.As(err, &validation) {
 		return true
@@ -669,7 +665,7 @@ func vpclatticeOptionalResourceUnavailable(err error) bool {
 		return false
 	}
 	switch apiErr.ErrorCode() {
-	case "ResourceNotFoundException", "AccessDeniedException", "ValidationException":
+	case "ResourceNotFoundException", "ValidationException":
 		return true
 	default:
 		return false

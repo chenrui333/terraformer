@@ -68,3 +68,17 @@ func TestHerokuProviderInitClearsStateWhenArgsOmitted(t *testing.T) {
 		t.Fatalf("team = %q, want empty", provider.team)
 	}
 }
+
+func TestDeniedLogDrainsStopDiscovery(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"id":"forbidden","message":"denied"}`))
+	}))
+	defer server.Close()
+	service := heroku.NewService(server.Client())
+	service.URL = server.URL
+	if drains, err := (AppGenerator{}).createDrainResources(t.Context(), service, heroku.App{ID: "app"}); err == nil || drains != nil {
+		t.Fatalf("createDrainResources() = %v, %v; want the denial", drains, err)
+	}
+}

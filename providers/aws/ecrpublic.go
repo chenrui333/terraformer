@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 
 	"github.com/aws/aws-sdk-go-v2/service/ecrpublic"
 	"github.com/aws/aws-sdk-go-v2/service/ecrpublic/types"
@@ -53,7 +52,9 @@ func (g *EcrPublicGenerator) InitResources() error {
 				continue
 			}
 			if err != nil {
-				log.Printf("failed to discover optional ECR Public repository policy for %s: %s", StringValue(repository.RepositoryName), err)
+				if err := g.skipOptional(fmt.Sprintf("ECR Public repository policy for %q", StringValue(repository.RepositoryName)), err, "aws_ecrpublic_repository_policy"); err != nil {
+					return err
+				}
 				continue
 			}
 			if StringValue(repositoryPolicy.PolicyText) == "" {

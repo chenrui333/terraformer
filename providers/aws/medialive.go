@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/medialive"
@@ -49,14 +48,7 @@ func (g *MediaLiveGenerator) InitResources() error {
 	}
 
 	// Keep multiplex discovery optional so follow-up coverage does not block existing MediaLive imports.
-	if err := g.GetMultiplexes(svc); err != nil {
-		if mediaLiveResourceNotFound(err) {
-			return nil
-		}
-		log.Printf("skipping optional MediaLive multiplex discovery: %v", err)
-	}
-
-	return nil
+	return g.loadOptional("MediaLive multiplexes", func() error { return g.GetMultiplexes(svc) }, "aws_medialive_multiplex", "aws_medialive_multiplex_program")
 }
 
 func (g *MediaLiveGenerator) GetChannels(svc *medialiveSDKReader) error {
@@ -133,7 +125,9 @@ func (g *MediaLiveGenerator) GetMultiplexes(svc *medialiveSDKReader) error {
 			multiplexID := StringValue(multiplex.Id)
 			if resource, ok := newMediaLiveMultiplexResource(multiplex); ok {
 				g.Resources = append(g.Resources, resource)
-				if err := g.GetMultiplexPrograms(svc, multiplexID); err != nil {
+				if err := g.loadOptional(fmt.Sprintf("programs of MediaLive multiplex %q", multiplexID), func() error {
+					return g.GetMultiplexPrograms(svc, multiplexID)
+				}, "aws_medialive_multiplex_program"); err != nil {
 					return err
 				}
 			}
@@ -152,12 +146,8 @@ func (g *MediaLiveGenerator) GetMultiplexPrograms(svc *medialiveSDKReader, multi
 	})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
-		if mediaLiveResourceNotFound(err) {
-			return nil
-		}
 		if err != nil {
-			log.Printf("skipping optional MediaLive multiplex program discovery for %s: %v", multiplexID, err)
-			return nil
+			return err
 		}
 		for _, program := range page.MultiplexPrograms {
 			if resource, ok := newMediaLiveMultiplexProgramResource(multiplexID, program); ok {

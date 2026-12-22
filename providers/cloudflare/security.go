@@ -5,9 +5,7 @@ package cloudflare
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -58,52 +56,14 @@ func cloudflareSecurityIDString(resource cloudflareSecurityRawResource, keys ...
 	return ""
 }
 
-func cloudflareSecurityOptionalDiscoveryError(err error) bool {
-	var notFoundErr *cf.NotFoundError
-	if errors.As(err, &notFoundErr) {
-		return cloudflareSecurityOptionalErrorMessage(notFoundErr.Error(), notFoundErr.ErrorMessages())
-	}
-
-	var requestErr *cf.RequestError
-	if errors.As(err, &requestErr) {
-		return cloudflareSecurityOptionalErrorMessage(requestErr.Error(), requestErr.ErrorMessages())
-	}
-
-	return false
-}
-
-func cloudflareSecurityOptionalErrorMessage(message string, errorMessages []string) bool {
-	messages := append([]string{message}, errorMessages...)
-	for _, msg := range messages {
-		normalized := strings.ToLower(msg)
-		for _, marker := range []string{
-			"access denied",
-			"feature is not available",
-			"missing permission",
-			"not authorized",
-			"not configured",
-			"not enabled",
-			"not entitled",
-			"permission denied",
-			"requires a paid plan",
-			"upgrade your plan",
-		} {
-			if strings.Contains(normalized, marker) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func runCloudflareSecurityDiscoveries(discoveries []cloudflareSecurityDiscovery) error {
 	for _, discovery := range discoveries {
 		if discovery.discover == nil {
 			continue
 		}
 		if err := discovery.discover(); err != nil {
-			if cloudflareSecurityOptionalDiscoveryError(err) {
-				log.Printf("Skipping Cloudflare security %s discovery for %s: %v", discovery.name, discovery.scope, err)
+			if cloudflareFeatureUnavailable(err) {
+				logCloudflareFeatureUnavailable("security "+discovery.name, discovery.scope)
 				continue
 			}
 			return fmt.Errorf("discover Cloudflare security %s for %s: %w", discovery.name, discovery.scope, err)

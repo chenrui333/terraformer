@@ -80,7 +80,4 @@ def case(key):
         "cloudflare_zero_trust_access_policy": [allow["id"], block["id"]],
     }, list(lists), list(details), get, account=True)
     config["identity"] = identity
-    config["deny_exempt"] = {
-        f"{account}/infrastructure/targets": "Accounts without the infrastructure add-on refuse this list with a 403.",
-    }
     return config

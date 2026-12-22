@@ -51,11 +51,10 @@ func (g *OpenSearchServerlessGenerator) loadOptionalResources(loaders []openSear
 	for _, loader := range loaders {
 		if err := loader.load(); err != nil {
 			if openSearchServerlessOptionalResourceErrorSkippable(err) {
-				log.Printf("Skipping OpenSearch Serverless %s: %v", loader.name, err)
+				log.Printf("Skipping OpenSearch Serverless %s: not found", loader.name)
 				continue
 			}
-			log.Printf("Failed OpenSearch Serverless %s discovery: %v", loader.name, err)
-			return fmt.Errorf("loading OpenSearch Serverless %s: %w", loader.name, err)
+			return awsDiscoveryError("OpenSearch Serverless "+loader.name, err)
 		}
 	}
 	return nil
@@ -63,11 +62,7 @@ func (g *OpenSearchServerlessGenerator) loadOptionalResources(loaders []openSear
 
 func openSearchServerlessOptionalResourceErrorSkippable(err error) bool {
 	var notFound *opensearchserverlesstypes.ResourceNotFoundException
-	if errors.As(err, &notFound) {
-		return true
-	}
-	var apiErr smithy.APIError
-	return errors.As(err, &apiErr) && strings.Contains(strings.ToLower(apiErr.ErrorCode()), "accessdenied")
+	return errors.As(err, &notFound)
 }
 
 func (g *OpenSearchServerlessGenerator) InitResources() error {
@@ -285,10 +280,6 @@ func (g *OpenSearchServerlessGenerator) loadVPCEndpoints(svc *opensearchserverle
 		for _, chunk := range openSearchServerlessStringChunks(ids, 100) {
 			securityGroupIDs, err := openSearchServerlessEC2VPCEndpointSecurityGroups(context.TODO(), ec2Svc, chunk)
 			if err != nil {
-				if openSearchServerlessEC2ErrorSkippable(err) {
-					log.Printf("Skipping OpenSearch Serverless VPC endpoint discovery: %v", err)
-					continue
-				}
 				return err
 			}
 			output, err := svc.BatchGetVpcEndpoint(context.TODO(), &opensearchserverless.BatchGetVpcEndpointInput{
@@ -653,20 +644,6 @@ func openSearchServerlessEC2SecurityGroupIDs(groups []ec2types.SecurityGroupIden
 		}
 	}
 	return ids
-}
-
-func openSearchServerlessEC2ErrorSkippable(err error) bool {
-	return openSearchServerlessEC2AccessDenied(err)
-}
-
-func openSearchServerlessEC2AccessDenied(err error) bool {
-	var apiErr smithy.APIError
-	if !errors.As(err, &apiErr) {
-		return false
-	}
-	code := strings.ToLower(apiErr.ErrorCode())
-	return strings.Contains(code, "accessdenied") ||
-		strings.Contains(code, "unauthorized")
 }
 
 func openSearchServerlessEC2NotFound(err error) bool {

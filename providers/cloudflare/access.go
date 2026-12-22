@@ -32,7 +32,7 @@ func cloudflareAccessShortLivedCertificateOptionalError(err error) bool {
 	if errors.As(err, &notFoundErr) {
 		return true
 	}
-	return cloudflareCertificateOptionalDiscoveryError(err)
+	return cloudflareFeatureUnavailable(err)
 }
 
 type accessInfrastructureTarget struct {
@@ -241,7 +241,7 @@ func (g *AccessGenerator) appendAccessShortLivedCertificateResources(
 		}
 		if _, err := getAccessShortLivedCertificate(ctx, api, rc, app.ID); err != nil {
 			if cloudflareAccessShortLivedCertificateOptionalError(err) {
-				log.Printf("Skipping Cloudflare Access short-lived certificate discovery for %s/%s app %s: %v", scopeType, rc.Identifier, app.ID, err)
+				log.Printf("Skipping Cloudflare Access short-lived certificate for %s/%s app %s: none configured", scopeType, rc.Identifier, app.ID)
 				continue
 			}
 			return err
@@ -426,8 +426,8 @@ func listAccessTags(ctx context.Context, api *cf.API, rc *cf.ResourceContainer) 
 func (g *AccessGenerator) appendAccountAccessInfrastructureTargetResources(ctx context.Context, api *cf.API, accountID string) error {
 	targets, err := listAccessInfrastructureTargets(ctx, api, accountID)
 	if err != nil {
-		if cloudflareNotFoundError(err) || cloudflareSecurityOptionalDiscoveryError(err) {
-			log.Printf("Skipping Cloudflare Access infrastructure target discovery for account %s: %v", accountID, err)
+		if cloudflareNotFoundError(err) || cloudflareFeatureUnavailable(err) {
+			logCloudflareFeatureUnavailable("Access infrastructure targets", "account "+accountID)
 			return nil
 		}
 		return err

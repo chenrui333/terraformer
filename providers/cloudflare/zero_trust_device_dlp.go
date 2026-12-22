@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"strings"
 
@@ -94,7 +93,7 @@ func runZeroTrustDeviceDLPDiscoveries(discoveries []zeroTrustDeviceDLPDiscovery,
 				*discovery.resources = (*discovery.resources)[:resourceCount]
 			}
 			if zeroTrustDeviceDLPOptionalDiscoveryError(err) {
-				log.Printf("Skipping Cloudflare Zero Trust device/DLP %s discovery for %s: %v", discovery.name, discovery.account, err)
+				logCloudflareFeatureUnavailable("Zero Trust device/DLP "+discovery.name, discovery.account)
 				continue
 			}
 			return fmt.Errorf("discover Cloudflare Zero Trust device/DLP %s for %s: %w", discovery.name, discovery.account, err)
@@ -148,7 +147,7 @@ func zeroTrustDeviceDLPResourceTypeMatchesFilters(resourceType string, filters [
 }
 
 func zeroTrustDeviceDLPOptionalDiscoveryError(err error) bool {
-	return zeroTrustGatewayOptionalUnavailableError(err) || cloudflareMediaPlatformOptionalDiscoveryError(err)
+	return zeroTrustGatewayOptionalUnavailableError(err) || cloudflareFeatureUnavailable(err)
 }
 
 func zeroTrustDeviceDLPPagedPath(path string, page int, cursor string) string {

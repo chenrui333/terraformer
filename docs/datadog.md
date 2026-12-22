@@ -299,6 +299,7 @@ For example, `--filter="Name=tags;Value='env:production':'env:staging'"` matches
         * **_NOTE:_** The DataDog/datadog provider marks this resource as deprecated.
 *   `org_connection`
     * `datadog_org_connection`
+        * **_NOTE:_** Requires `org_connections_read`. Datadog also refuses this list for organizations without the feature, so `--resources=*` logs and skips it. Naming the resource makes a refusal stop the import.
 *   `org_group`
     * `datadog_org_group`
         * **_NOTE:_** Requires DataDog/datadog provider 4.8.0 or newer.

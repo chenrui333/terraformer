@@ -12,7 +12,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/redshiftserverless"
 	redshiftserverlesstypes "github.com/aws/aws-sdk-go-v2/service/redshiftserverless/types"
-	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -48,11 +47,10 @@ func (g *RedshiftServerlessGenerator) loadOptionalResources(loaders []redshiftSe
 	for _, loader := range loaders {
 		if err := loader.load(); err != nil {
 			if redshiftServerlessOptionalResourceErrorSkippable(err) {
-				log.Printf("Skipping Redshift Serverless %s: %v", loader.name, err)
+				log.Printf("Skipping Redshift Serverless %s: not found", loader.name)
 				continue
 			}
-			log.Printf("Failed Redshift Serverless %s discovery: %v", loader.name, err)
-			return fmt.Errorf("loading Redshift Serverless %s: %w", loader.name, err)
+			return awsDiscoveryError("Redshift Serverless "+loader.name, err)
 		}
 	}
 	return nil
@@ -60,15 +58,7 @@ func (g *RedshiftServerlessGenerator) loadOptionalResources(loaders []redshiftSe
 
 func redshiftServerlessOptionalResourceErrorSkippable(err error) bool {
 	var notFound *redshiftserverlesstypes.ResourceNotFoundException
-	if errors.As(err, &notFound) {
-		return true
-	}
-	var accessDenied *redshiftserverlesstypes.AccessDeniedException
-	if errors.As(err, &accessDenied) {
-		return true
-	}
-	var apiErr smithy.APIError
-	return errors.As(err, &apiErr) && strings.Contains(strings.ToLower(apiErr.ErrorCode()), "accessdenied")
+	return errors.As(err, &notFound)
 }
 
 func (g *RedshiftServerlessGenerator) InitResources() error {

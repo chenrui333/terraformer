@@ -216,7 +216,7 @@ func (g *EbsGenerator) loadAccountSettings(svc *ec2SDKReader, kmsSvc *kms.Client
 			if ebsDefaultKMSKeyDescribeSkippable(err) {
 				return nil
 			}
-			return err
+			return awsDiscoveryError("the EBS default KMS key", err)
 		}
 		if key.KeyMetadata == nil {
 			return nil
@@ -334,13 +334,7 @@ func ebsDefaultKMSKeyDescribeSkippable(err error) bool {
 		return true
 	}
 	var apiErr smithy.APIError
-	if errors.As(err, &apiErr) {
-		switch apiErr.ErrorCode() {
-		case "AccessDenied", "AccessDeniedException", "NotFoundException":
-			return true
-		}
-	}
-	return false
+	return errors.As(err, &apiErr) && apiErr.ErrorCode() == "NotFoundException"
 }
 
 func ebsFastSnapshotRestoreImportID(availabilityZone, snapshotID string) string {

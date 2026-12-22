@@ -9,6 +9,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentity"
 	identitytypes "github.com/aws/aws-sdk-go-v2/service/cognitoidentity/types"
 	idptypes "github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider/types"
+	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -134,8 +135,8 @@ func TestCognitoUserPoolDomainMetadataError(t *testing.T) {
 		wantErr bool
 	}{
 		{
-			name: "broad discovery logs domain metadata error",
-			err:  boom,
+			name: "broad discovery skips an unsupported operation",
+			err:  &smithy.GenericAPIError{Code: "UnsupportedOperationException"},
 		},
 		{
 			name: "typed domain filter returns domain metadata error",
@@ -179,11 +180,13 @@ func TestCognitoOptionalResourceLoaderErrors(t *testing.T) {
 		filters      []terraformutils.ResourceFilter
 		serviceNames []string
 		required     bool
+		err          error
 		wantErr      bool
 	}{
 		{
-			name:         "optional loader error is logged for broad discovery",
+			name:         "optional loader skips an unsupported operation",
 			serviceNames: []string{cognitoUserGroupResourceType},
+			err:          &smithy.GenericAPIError{Code: "UnsupportedOperationException"},
 		},
 		{
 			name: "typed child filter returns loader error",
@@ -191,12 +194,14 @@ func TestCognitoOptionalResourceLoaderErrors(t *testing.T) {
 				{ServiceName: cognitoUserGroupResourceType, FieldPath: "id", AcceptableValues: []string{"us-east-1_abc/admins"}},
 			},
 			serviceNames: []string{cognitoUserGroupResourceType},
+			err:          boom,
 			wantErr:      true,
 		},
 		{
 			name:         "required loader returns error without typed filter",
 			serviceNames: []string{cognitoUserPoolClientResourceType},
 			required:     true,
+			err:          boom,
 			wantErr:      true,
 		},
 	}
@@ -213,7 +218,7 @@ func TestCognitoOptionalResourceLoaderErrors(t *testing.T) {
 					required:     tt.required,
 					load: func() error {
 						called = true
-						return boom
+						return tt.err
 					},
 				},
 			})

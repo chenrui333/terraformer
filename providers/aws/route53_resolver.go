@@ -5,7 +5,7 @@ package aws
 import (
 	"context"
 	"errors"
-	"log"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -306,8 +306,8 @@ func (g *Route53ResolverGenerator) loadFirewallRuleGroups(svc *route53resolver.C
 			}
 			if resource, ok := newRoute53ResolverFirewallRuleGroupResource(ruleGroup); ok {
 				g.Resources = append(g.Resources, resource)
-				if err := g.loadFirewallRules(svc, ruleGroupID); err != nil {
-					log.Printf("skipping Route 53 Resolver firewall rules for rule group %s: %v", ruleGroupID, err)
+				if err := g.loadOptional(fmt.Sprintf("Route 53 Resolver firewall rules for rule group %q", ruleGroupID), func() error { return g.loadFirewallRules(svc, ruleGroupID) }, "aws_route53_resolver_firewall_rule"); err != nil {
+					return err
 				}
 			}
 		}

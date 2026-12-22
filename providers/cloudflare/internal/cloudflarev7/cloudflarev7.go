@@ -216,6 +216,14 @@ func (e *RequestError) Messages() []string {
 	return e.error.messages()
 }
 
+func (e *RequestError) ErrorCodes() []int {
+	codes := make([]int, 0, len(e.error.Errors))
+	for _, info := range e.error.Errors {
+		codes = append(codes, info.Code)
+	}
+	return codes
+}
+
 func (e *RequestError) ErrorMessages() []string {
 	return e.error.messages()
 }

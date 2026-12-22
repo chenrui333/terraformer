@@ -6,7 +6,6 @@ package heroku
 import (
 	"context"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -121,7 +120,10 @@ func (g *AppGenerator) InitResources() error {
 		}
 		g.Resources = append(g.Resources, domains...)
 
-		drains := g.createDrainResources(ctx, svc, app)
+		drains, err := g.createDrainResources(ctx, svc, app)
+		if err != nil {
+			return fmt.Errorf("Error creating drain resources: %w", err)
+		}
 		g.Resources = append(g.Resources, drains...)
 
 		formations, err := g.createFormationResources(ctx, svc, app)
@@ -328,11 +330,10 @@ func (g AppGenerator) createDomainResources(ctx context.Context, svc *heroku.Ser
 	return resources, nil
 }
 
-func (g AppGenerator) createDrainResources(ctx context.Context, svc *heroku.Service, app heroku.App) []terraformutils.Resource {
+func (g AppGenerator) createDrainResources(ctx context.Context, svc *heroku.Service, app heroku.App) ([]terraformutils.Resource, error) {
 	drains, err := svc.LogDrainList(ctx, app.ID, &heroku.ListRange{Field: "id", Max: 1000})
 	if err != nil {
-		log.Printf("skipping App Drains due to error: '%s': %s", app.ID, err)
-		return []terraformutils.Resource{}
+		return nil, fmt.Errorf("Error listing log drains by app '%s': %w", app.ID, err)
 	}
 	var resources []terraformutils.Resource
 	for _, drain := range drains {
@@ -347,7 +348,7 @@ func (g AppGenerator) createDrainResources(ctx context.Context, svc *heroku.Serv
 				"app_id": fmt.Sprintf("${heroku_app.tfer--%s.id}", app.Name),
 			}))
 	}
-	return resources
+	return resources, nil
 }
 
 func (g AppGenerator) createFormationResources(ctx context.Context, svc *heroku.Service, app heroku.App) ([]terraformutils.Resource, error) {

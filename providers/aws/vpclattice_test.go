@@ -341,7 +341,7 @@ func TestVPCLatticeOptionalResourceUnavailable(t *testing.T) {
 		want bool
 	}{
 		{name: "typed resource not found", err: &vpclatticetypes.ResourceNotFoundException{}, want: true},
-		{name: "typed access denied", err: &vpclatticetypes.AccessDeniedException{}, want: true},
+		{name: "typed access denied", err: &vpclatticetypes.AccessDeniedException{}, want: false},
 		{name: "typed validation", err: &vpclatticetypes.ValidationException{}, want: true},
 		{name: "api error resource not found", err: &smithy.GenericAPIError{Code: "ResourceNotFoundException"}, want: true},
 		{name: "api error throttling", err: &smithy.GenericAPIError{Code: "ThrottlingException"}, want: false},

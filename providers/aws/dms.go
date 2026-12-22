@@ -5,14 +5,12 @@ package aws
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"strconv"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/databasemigrationservice"
 	dmstypes "github.com/aws/aws-sdk-go-v2/service/databasemigrationservice/types"
-	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -55,11 +53,10 @@ func (g *DmsGenerator) loadOptionalResources(loaders []dmsOptionalResourceLoader
 	for _, loader := range loaders {
 		if err := loader.load(); err != nil {
 			if dmsOptionalResourceErrorSkippable(err) {
-				log.Printf("Skipping DMS %s: %v", loader.name, err)
+				log.Printf("Skipping DMS %s: not found", loader.name)
 				continue
 			}
-			log.Printf("Failed DMS %s discovery: %v", loader.name, err)
-			return fmt.Errorf("loading DMS %s: %w", loader.name, err)
+			return awsDiscoveryError("DMS "+loader.name, err)
 		}
 	}
 	return nil
@@ -67,15 +64,7 @@ func (g *DmsGenerator) loadOptionalResources(loaders []dmsOptionalResourceLoader
 
 func dmsOptionalResourceErrorSkippable(err error) bool {
 	var notFound *dmstypes.ResourceNotFoundFault
-	if errors.As(err, &notFound) {
-		return true
-	}
-	var accessDenied *dmstypes.AccessDeniedFault
-	if errors.As(err, &accessDenied) {
-		return true
-	}
-	var apiErr smithy.APIError
-	return errors.As(err, &apiErr) && strings.Contains(strings.ToLower(apiErr.ErrorCode()), "accessdenied")
+	return errors.As(err, &notFound)
 }
 
 func (g *DmsGenerator) InitResources() error {

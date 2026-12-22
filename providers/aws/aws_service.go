@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 
@@ -18,7 +19,14 @@ import (
 type AWSService struct { //nolint
 	terraformutils.Service
 	loadConfig func() (aws.Config, error)
+	succeeded  atomicCount // completed SDK operations, see loadOptional
 }
+
+// atomicCount can be copied with an unused generator, unlike atomic.Int64.
+type atomicCount struct{ n int64 }
+
+func (c *atomicCount) Add(n int64) { atomic.AddInt64(&c.n, n) }
+func (c *atomicCount) Load() int64 { return atomic.LoadInt64(&c.n) }
 
 func (s *AWSService) bindConfig(load func() (aws.Config, error)) {
 	s.loadConfig = load
@@ -30,10 +38,15 @@ func (s *AWSService) bindConfig(load func() (aws.Config, error)) {
 var hclTemplateMarkers = strings.NewReplacer("${", "$${", "%{", "%%{")
 
 func (s *AWSService) generateConfig() (aws.Config, error) {
-	if s.loadConfig != nil {
-		return s.loadConfig()
+	load := s.loadConfig
+	if load == nil {
+		load = s.resolveConfig
 	}
-	return s.resolveConfig()
+	cfg, err := load()
+	if err != nil {
+		return cfg, err
+	}
+	return s.countSuccesses(cfg), nil
 }
 
 func (s *AWSService) resolveConfig() (aws.Config, error) {
