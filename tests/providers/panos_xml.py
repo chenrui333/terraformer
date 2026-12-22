@@ -45,7 +45,7 @@ def build(provider, args, model, location, objects, skipped=(), incomplete=(), l
     have one, because only the refreshed state shows a missing default.
     Routes are listed by their virtual router and have only a read of their own.
     """
-    listed, reads, expected, wanted = {}, {}, {}, {}
+    listed, reads, checked, expected, wanted = {}, {}, {}, {}, {}
     for (kind, path, name), (xml, attributes) in objects.items():
         parent = attributes.get('virtual_router')
         if not parent:
@@ -57,7 +57,7 @@ def build(provider, args, model, location, objects, skipped=(), incomplete=(), l
         wanted[kind, label] = {'name': name, **attributes}
     for path, name, xml in incomplete:
         listed.setdefault(path, []).append(entry(name, xml))
-        reads[named(path, name)] = entry(name, xml)
+        checked[named(path, name)] = entry(name, xml)
     for path, xml in skipped:
         listed.setdefault(path, []).append(xml)
     listed = {path: ''.join(entries) for path, entries in listed.items()} | dict(lists)
@@ -73,6 +73,8 @@ def build(provider, args, model, location, objects, skipped=(), incomplete=(), l
             data = f'<system><model>{model}</model><sw-version>11.1.0</sw-version></system>'
         elif xpath in reads:
             data = reads[xpath]
+        elif xpath in checked:
+            data = checked[xpath]
         elif xpath in listed:
             data = listed[xpath]
         else:
@@ -100,6 +102,7 @@ def build(provider, args, model, location, objects, skipped=(), incomplete=(), l
         'hosts': [HOST], 'env': {'PANOS_HOSTNAME': HOST, 'PANOS_API_KEY': KEY}, 'sensitive': [KEY, SECRET],
         'args': [provider, '--panos-v2', *args],
         'operation': operation, 'route': route, 'identity': identity,
-        'discovery': list(listed), 'reads': list(reads),
+        # Only an import reads the incomplete entries. No plan contains them.
+        'discovery': [*listed, *checked], 'reads': list(reads),
         'expected': {kind: sorted(names) for kind, names in expected.items()},
     }
