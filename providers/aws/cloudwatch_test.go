@@ -149,7 +149,7 @@ func TestEventBridgeDiscoveryRejectsPartialInventory(t *testing.T) {
 	for _, resource := range g.Resources {
 		ids = append(ids, resource.InstanceState.ID)
 	}
-	if want := []string{"orders", "daily", "daily/queue", "orders/daily", "orders/daily/queue", "orders"}; !slices.Equal(ids, want) {
+	if want := []string{"orders", "daily/queue", "daily", "orders/daily/queue", "orders/daily", "orders"}; !slices.Equal(ids, want) {
 		t.Fatalf("IDs = %v, want %v", ids, want)
 	}
 }
@@ -168,61 +168,93 @@ func TestEventBridgeRulesSkipManagedAndSecretTargets(t *testing.T) {
 		return 400, `{}`
 	})
 	g := &CloudWatchGenerator{}
-	g.Filter = []terraformutils.ResourceFilter{{ServiceName: "cloudwatch_event_rule", FieldPath: "id", AcceptableValues: []string{"orders/webhook"}}}
+	g.Filter = []terraformutils.ResourceFilter{
+		{ServiceName: "cloudwatch_event_rule", FieldPath: "id", AcceptableValues: []string{"orders/webhook"}},
+		{ServiceName: "cloudwatch_event_target", FieldPath: "id", AcceptableValues: []string{"gone/webhook/plain", "orders/webhook/plain"}},
+	}
 	if err := g.createRules(svc, []string{"gone", "orders"}); err != nil {
 		t.Fatal(err)
 	}
-	if len(g.Resources) != 2 || g.Resources[0].InstanceState.ID != "orders/webhook" || g.Resources[1].InstanceState.ID != "orders/webhook/plain" {
-		t.Fatalf("unexpected inventory: %#v", g.Resources)
-	}
+	assertResourceIDs(t, g.Resources, "aws_cloudwatch_event_target orders/webhook/plain", "aws_cloudwatch_event_rule orders/webhook")
 	// Both arguments conflict with ones the provider read also returns.
-	if !slices.Equal(g.Resources[0].IgnoreKeys, []string{"^is_enabled$", "^name_prefix$"}) {
-		t.Fatalf("conflicting rule arguments kept: %v", g.Resources[0].IgnoreKeys)
+	if !slices.Equal(g.Resources[1].IgnoreKeys, []string{"^is_enabled$", "^name_prefix$"}) {
+		t.Fatalf("conflicting rule arguments kept: %v", g.Resources[1].IgnoreKeys)
 	}
 }
 
-func TestEventBridgeParentFiltersKeepSelectedChildrenOfOtherParents(t *testing.T) {
-	filter := func(kind, id string) terraformutils.ResourceFilter {
-		return terraformutils.ResourceFilter{ServiceName: "cloudwatch_event_" + kind, FieldPath: "id", AcceptableValues: []string{id}}
+func TestEventBridgeTypedFiltersReadOnlySelectedTypes(t *testing.T) {
+	responses := map[string]string{
+		"ListEventBuses":      `{"EventBuses":[{"Name":"default","Policy":"{}"},{"Name":"orders","Policy":"{}"}]}`,
+		"ListRules":           `{"Rules":[{"Name":"a"},{"Name":"b"}]}`,
+		"ListTargetsByRule":   `{"Targets":[{"Id":"t"}]}`,
+		"ListArchives":        `{"Archives":[{"ArchiveName":"replay","State":"ENABLED"}]}`,
+		"ListApiDestinations": `{"ApiDestinations":[{"Name":"audit","InvocationEndpoint":"https://example.test/events"}]}`,
 	}
+	const buses, rules, targets = "ListEventBuses", "ListRules", "ListTargetsByRule"
 	for name, tc := range map[string]struct {
-		filters []terraformutils.ResourceFilter
+		filters []string
+		reads   []string
 		want    []string
 	}{
-		"rule and target of another rule": {
-			[]terraformutils.ResourceFilter{filter("rule", "orders/a"), filter("target", "orders/b/t")},
-			[]string{"aws_cloudwatch_event_rule orders/a", "aws_cloudwatch_event_target orders/b/t"},
-		},
-		"bus and rule of the default bus": {
-			[]terraformutils.ResourceFilter{filter("bus", "orders"), filter("rule", "a")},
+		"rule": {
+			[]string{"aws_cloudwatch_event_rule=a"}, []string{buses, rules + " default"},
 			[]string{"aws_cloudwatch_event_rule a"},
 		},
-		"bus and target of the default bus": {
-			[]terraformutils.ResourceFilter{filter("bus", "orders"), filter("target", "b/t")},
-			[]string{"aws_cloudwatch_event_target b/t", "aws_cloudwatch_event_rule orders/a", "aws_cloudwatch_event_rule orders/b"},
+		"rule by field": {
+			[]string{"Type=cloudwatch_event_rule;Name=state;Value=ENABLED"}, []string{buses, rules + " default", rules + " orders"},
+			[]string{"aws_cloudwatch_event_rule a", "aws_cloudwatch_event_rule b", "aws_cloudwatch_event_rule orders/a", "aws_cloudwatch_event_rule orders/b"},
 		},
-		"bus alone": {
-			[]terraformutils.ResourceFilter{filter("bus", "orders")},
-			[]string{
-				"aws_cloudwatch_event_rule orders/a", "aws_cloudwatch_event_target orders/a/t",
-				"aws_cloudwatch_event_rule orders/b", "aws_cloudwatch_event_target orders/b/t",
-			},
+		"target": {
+			[]string{"cloudwatch_event_target=orders/b/t"}, []string{buses, rules + " orders", targets + " orders b"},
+			[]string{"aws_cloudwatch_event_target orders/b/t"},
+		},
+		"rule and target of another rule": {
+			[]string{"cloudwatch_event_rule=a", "cloudwatch_event_target=orders/b/t"},
+			[]string{buses, rules + " default", rules + " orders", targets + " orders b"},
+			[]string{"aws_cloudwatch_event_rule a", "aws_cloudwatch_event_target orders/b/t"},
+		},
+		"bus and rule of another bus": {
+			[]string{"cloudwatch_event_bus=orders", "cloudwatch_event_rule=a"}, []string{buses, rules + " default"},
+			[]string{"aws_cloudwatch_event_bus orders", "aws_cloudwatch_event_rule a"},
+		},
+		"bus policy": {
+			[]string{"cloudwatch_event_bus_policy=orders"}, []string{buses},
+			[]string{"aws_cloudwatch_event_bus_policy orders"},
+		},
+		"archive": {
+			[]string{"cloudwatch_event_archive=replay"}, []string{"ListArchives"},
+			[]string{"aws_cloudwatch_event_archive replay"},
+		},
+		"API destination": {
+			[]string{"cloudwatch_event_api_destination=audit"}, []string{"ListApiDestinations"},
+			[]string{"aws_cloudwatch_event_api_destination audit"},
+		},
+		"alarm": {[]string{"cloudwatch_metric_alarm=cpu"}, nil, nil},
+		"any type by ID": {
+			[]string{"Name=id;Value=orders/b/t"},
+			[]string{buses, rules + " orders", targets + " orders b", "ListArchives", "ListApiDestinations"},
+			[]string{"aws_cloudwatch_event_target orders/b/t"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			var reads []string
 			svc := eventsDiscovery(t, func(operation string, request eventRequest) (int, string) {
-				if request.EventBusName == "unrelated" && tc.filters[0].ServiceName == "cloudwatch_event_bus" {
-					t.Errorf("%s read a bus no filter names", operation)
+				read := strings.TrimSpace(strings.Join([]string{operation, request.EventBusName, request.Rule}, " "))
+				reads = append(reads, read)
+				if !slices.Contains(tc.reads, read) {
+					return 400, `{"__type":"AccessDeniedException","message":"denied"}`
 				}
-				if operation == "ListRules" {
-					return 200, `{"Rules":[{"Name":"a"},{"Name":"b"}]}`
-				}
-				return 200, `{"Targets":[{"Id":"t"}]}`
+				return 200, responses[operation]
 			})
 			g := &CloudWatchGenerator{}
-			g.Filter = tc.filters
-			if err := g.createRules(svc, []string{"default", "orders", "unrelated"}); err != nil {
+			if err := g.ParseFilters(tc.filters); err != nil {
 				t.Fatal(err)
+			}
+			if err := g.createEventResources(svc); err != nil {
+				t.Fatalf("read a type no filter selects: %v", err)
+			}
+			if !slices.Equal(reads, tc.reads) {
+				t.Fatalf("reads = %q, want %q", reads, tc.reads)
 			}
 			g.InitialCleanup()
 			assertResourceIDs(t, g.Resources, tc.want...)

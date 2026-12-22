@@ -38,26 +38,28 @@ func (g *CloudWatchGenerator) InitResources() error {
 	if err := g.loadDashboards(cloudwatchSvc); err != nil {
 		return err
 	}
-	if !g.wantsCloudWatch("cloudwatch_event_api_destination", "cloudwatch_event_archive", "cloudwatch_event_bus",
-		"cloudwatch_event_bus_policy", "cloudwatch_event_rule", "cloudwatch_event_target") {
-		return nil
-	}
-
 	return g.createEventResources(cloudwatchevents.NewFromConfig(config))
 }
 
 func (g *CloudWatchGenerator) createEventResources(eventsSvc *cloudwatchevents.Client) error {
-	eventBusNames, err := g.createEventBuses(eventsSvc)
-	if err != nil {
-		return err
+	if g.wantsCloudWatch("cloudwatch_event_bus", "cloudwatch_event_bus_policy", "cloudwatch_event_rule", "cloudwatch_event_target") {
+		eventBusNames, err := g.createEventBuses(eventsSvc)
+		if err != nil {
+			return err
+		}
+		if err := g.createRules(eventsSvc, eventBusNames); err != nil {
+			return err
+		}
 	}
-	if err := g.createRules(eventsSvc, eventBusNames); err != nil {
-		return err
+	if g.wantsCloudWatch("cloudwatch_event_archive") {
+		if err := g.createArchives(eventsSvc); err != nil {
+			return err
+		}
 	}
-	if err := g.createArchives(eventsSvc); err != nil {
-		return err
+	if g.wantsCloudWatch("cloudwatch_event_api_destination") {
+		return g.createAPIDestinations(eventsSvc)
 	}
-	return g.createAPIDestinations(eventsSvc)
+	return nil
 }
 
 func (g *CloudWatchGenerator) PostConvertHook() error {
@@ -82,6 +84,8 @@ func (g *CloudWatchGenerator) convertEventResources() error {
 }
 
 func (g *CloudWatchGenerator) createEventBuses(eventsSvc *cloudwatchevents.Client) ([]string, error) {
+	wantsBuses := g.wantsCloudWatch("cloudwatch_event_bus")
+	wantsPolicies := g.wantsCloudWatch("cloudwatch_event_bus_policy")
 	var eventBusNames []string
 	var nextToken *string
 	seen := awsPageTokens{}
@@ -101,7 +105,7 @@ func (g *CloudWatchGenerator) createEventBuses(eventsSvc *cloudwatchevents.Clien
 				continue
 			}
 			eventBusNames = append(eventBusNames, eventBusName)
-			if eventBusName != defaultEventBusName {
+			if wantsBuses && eventBusName != defaultEventBusName {
 				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 					eventBusName,
 					eventBusName,
@@ -109,7 +113,7 @@ func (g *CloudWatchGenerator) createEventBuses(eventsSvc *cloudwatchevents.Clien
 					"aws",
 					cloudwatchAllowEmptyValues))
 			}
-			if StringValue(eventBus.Policy) != "" {
+			if wantsPolicies && StringValue(eventBus.Policy) != "" {
 				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 					eventBusName,
 					cloudwatchEventResourceName(eventBusName, "policy"),
@@ -131,8 +135,16 @@ func (g *CloudWatchGenerator) createEventBuses(eventsSvc *cloudwatchevents.Clien
 
 func (g *CloudWatchGenerator) createRules(eventsSvc *cloudwatchevents.Client, eventBusNames []string) error {
 	for _, eventBusName := range eventBusNames {
-		load, self := g.selectEventBus(eventBusName)
-		if !load {
+		// IDs of rules and targets on the default bus omit its name.
+		onBus := func(separators int) func(string) bool {
+			return func(id string) bool {
+				if eventBusName == defaultEventBusName {
+					return strings.Count(id, "/") == separators
+				}
+				return strings.HasPrefix(id, eventBusName+"/")
+			}
+		}
+		if !g.selectsEvent("cloudwatch_event_rule", onBus(0)) && !g.selectsEvent("cloudwatch_event_target", onBus(1)) {
 			continue
 		}
 		resources, err := g.rulesForEventBus(eventsSvc, eventBusName)
@@ -142,36 +154,17 @@ func (g *CloudWatchGenerator) createRules(eventsSvc *cloudwatchevents.Client, ev
 			}
 			return fmt.Errorf("EventBridge rules for event bus %q: %w", eventBusName, err)
 		}
-		if !self {
-			resources = keepAWSFilteredTypes(g.Filter, resources)
-		}
 		g.Resources = append(g.Resources, resources...)
 	}
 	return nil
 }
 
-// selectEventBus is selectAWSParent for IDs that omit the default bus. Rule and
-// target filters can therefore reach a bus that a bus filter leaves out.
-func (g *CloudWatchGenerator) selectEventBus(name string) (load, self bool) {
-	if awsIDFilterAllows(awsTypedIDFilterValues(g.Filter, "cloudwatch_event_bus"), name) {
-		return true, true
-	}
-	return slices.ContainsFunc(g.Filter, func(filter terraformutils.ResourceFilter) bool {
-		depth := 0 // Separators in the ID of a child on the default bus.
-		switch filter.ServiceName {
-		case "cloudwatch_event_rule":
-		case "cloudwatch_event_target":
-			depth = 1
-		default:
-			return false
-		}
-		return filter.FieldPath != "id" || slices.ContainsFunc(filter.AcceptableValues, func(id string) bool {
-			if name == defaultEventBusName {
-				return strings.Count(id, "/") == depth
-			}
-			return strings.HasPrefix(id, name+"/")
-		})
-	}), false
+// selectsEvent reports whether a type is wanted and every ID filter that
+// applies to it accepts an ID that matches.
+func (g *CloudWatchGenerator) selectsEvent(kind string, matches func(id string) bool) bool {
+	return g.wantsCloudWatch(kind) && !slices.ContainsFunc(g.Filter, func(filter terraformutils.ResourceFilter) bool {
+		return filter.FieldPath == "id" && filter.IsApplicable(kind) && !slices.ContainsFunc(filter.AcceptableValues, matches)
+	})
 }
 
 func eventNotFound(err error) bool {
@@ -200,25 +193,19 @@ func (g *CloudWatchGenerator) rulesForEventBus(eventsSvc *cloudwatchevents.Clien
 			if !ok {
 				continue
 			}
-			load, self := selectAWSParent(g.Filter, "cloudwatch_event_rule", "cloudwatch_event_target", ruleID, "/")
-			if !load {
-				continue
-			}
-			var targets []terraformutils.Resource
-			if g.wantsTargetsOf(ruleID) {
-				if targets, err = targetsForRule(eventsSvc, eventBusName, StringValue(rule.Name)); err != nil {
+			if g.selectsEvent("cloudwatch_event_target", func(id string) bool { return strings.HasPrefix(id, ruleID+"/") }) {
+				targets, err := targetsForRule(eventsSvc, eventBusName, StringValue(rule.Name))
+				if err != nil {
 					if eventNotFound(err) {
 						continue // The rule was deleted since it was listed.
 					}
 					return nil, fmt.Errorf("targets of rule %q: %w", ruleID, err)
 				}
+				resources = append(resources, targets...)
 			}
-			if self {
+			if g.selectsEvent("cloudwatch_event_rule", func(id string) bool { return id == ruleID }) {
 				resources = append(resources, resource)
-			} else {
-				targets = keepAWSFilteredTypes(g.Filter, targets)
 			}
-			resources = append(resources, targets...)
 		}
 		nextToken = output.NextToken
 		if !awsHasMorePages(nextToken) {
@@ -244,20 +231,6 @@ func newCloudwatchEventRuleResource(eventBusName string, rule eventtypes.Rule) (
 	// conflicts with each of state and name.
 	resource.IgnoreKeys = append(resource.IgnoreKeys, "^is_enabled$", "^name_prefix$")
 	return resource, true
-}
-
-// wantsTargetsOf avoids a request per rule when target ID filters name others.
-func (g *CloudWatchGenerator) wantsTargetsOf(ruleID string) bool {
-	targetIDs := awsTypedIDFilterValues(g.Filter, "cloudwatch_event_target")
-	if len(targetIDs) == 0 {
-		return true
-	}
-	for id := range targetIDs {
-		if strings.HasPrefix(id, ruleID+"/") {
-			return true
-		}
-	}
-	return false
 }
 
 func targetsForRule(eventsSvc *cloudwatchevents.Client, eventBusName, ruleName string) ([]terraformutils.Resource, error) {
