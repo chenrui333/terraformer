@@ -18,6 +18,20 @@ import (
 
 const githubDefaultURL = "https://api.github.com/"
 
+func isNotFound(err error) bool {
+	var response *github.ErrorResponse
+	return errors.As(err, &response) && response.Response != nil && response.Response.StatusCode == http.StatusNotFound
+}
+
+// Installation tokens act as an app, not as a user with a repository role.
+func (g *GithubService) usesInstallationToken() bool {
+	appID, _ := g.Args["app_id"].(int64)
+	installationID, _ := g.Args["installation_id"].(int64)
+	pem, _ := g.Args["pem"].(string)
+	token, _ := g.Args["token"].(string)
+	return (appID != 0 && installationID != 0 && pem != "") || strings.HasPrefix(token, "ghs_")
+}
+
 type GithubService struct { //nolint
 	terraformutils.Service
 }

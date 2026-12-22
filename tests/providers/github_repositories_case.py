@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""REST repository discovery and GraphQL branch protection import and refresh."""
+"""Repositories, their direct access, webhooks without secrets, and branch protection."""
 import json
 
-from github_case import ORG, REST, github_case
+from github_case import HOST, ORG, REST, github_case
 
 
 def case(key, *, filtered=False):
@@ -23,12 +23,24 @@ def case(key, *, filtered=False):
                       key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAID1AF8PoQ4lakrcKp00bfrycmCzPLsSWjMDNVfEq9GYM')
     handbook = dict(repo, id=322, node_id='MDEwOlJlcG9zaXRvcnkzMjI=', name='handbook', full_name='demo/handbook')
     handbook_path = REST + '/repos/demo/handbook'
+    url_token = 'fixture-webhook-token-not-for-output'
+
+    def hook(number, url='https://ci.example.test/github-webhook/', active=True, **config):
+        return dict(id=number, type='Repository', name='web', active=active, events=['push', 'release'],
+                    url=f'https://{HOST}{base}/hooks/{number}',
+                    config=dict(url=url, content_type='json', insecure_ssl='0', **config))
+
+    # An omitted "active" would enable the hook, because it defaults to true.
+    paused, org_hook = hook(901, active=False), hook(904)
+    # GitHub masks secrets. The provider cannot update such a hook safely.
+    unsafe = [hook(902, secret='********'), hook(903, url='https://ci.example.test/hook?token=' + url_token)]
     discovery = {
         ORG + '/repos': [handbook, repo],
         handbook_path + '/hooks': [],
         handbook_path + '/collaborators': [],
         handbook_path + '/keys': [],
-        base + '/hooks': [],
+        base + '/hooks': [paused, *unsafe],
+        ORG + '/hooks': [org_hook, *unsafe],
         base + '/collaborators': [collaborator],
         base + '/keys': [deploy_key],
     }
@@ -37,12 +49,16 @@ def case(key, *, filtered=False):
         handbook_path: handbook,
         base + '/invitations': [],
         base + '/keys/543': deploy_key,
+        base + '/hooks/901': paused,
+        ORG + '/hooks/904': org_hook,
     }
     expected = {
         'github_repository': ['handbook', 'release-tools'],
         'github_branch_protection': sorted(rules),
         'github_repository_collaborator': ['release-tools:reviewer'],
         'github_repository_deploy_key': ['release-tools:543'],
+        'github_repository_webhook': ['901'],
+        'github_organization_webhook': ['904'],
     }
 
     def graphql(body):
@@ -59,7 +75,7 @@ def case(key, *, filtered=False):
                     page = dict(nodes=[dict(id=i, pattern=rules[i]) for i in ids],
                                 pageInfo=dict(hasNextPage=more, endCursor='next' if more else None))
                     return 200, {'data': {'repository': dict(id=parent['node_id'], nameWithOwner=parent['full_name'],
-                                                             branchProtectionRules=page)}}
+                                                             viewerCanAdminister=True, branchProtectionRules=page)}}
         if 'node(' not in query or set(variables) != {'id'}:
             return None
         node = variables['id']
@@ -83,4 +99,8 @@ def case(key, *, filtered=False):
                            graphql, filters=['--filter=repository=handbook:release-tools',
                                              '--filter=repository=release-tools',
                                              "--filter=branch_protection='release-tools:release/*'"], direct=[base])
-    return github_case(key, 'repositories', discovery, reads, expected, graphql)
+    # An organization owner has access without a grant on the repository.
+    result = github_case(key, 'repositories,organization_webhooks', discovery, reads, expected, graphql,
+                         inherited={base + '/collaborators': [dict(id=433, login='org-owner', role_name='admin')]})
+    result['sensitive'].extend([url_token, '********'])
+    return result

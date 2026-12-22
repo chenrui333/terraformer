@@ -563,8 +563,11 @@ func unmarshalRaw(raw json.RawMessage, result interface{}) error {
 }
 
 type Zone struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Account struct {
+		ID string `json:"id"`
+	} `json:"account"`
 }
 
 const listZonesDefaultPageSize = 50
