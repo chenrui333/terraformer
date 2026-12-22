@@ -234,9 +234,11 @@ Keep old plans and regenerate in a new output directory using current types. The
 
 ### AKS and managed identities
 
-`-r aks` lists successfully provisioned AKS clusters and imports only successfully provisioned **User** pools backed by virtual machine scale sets. System pools may be the cluster's inline default pool. The cluster itself is not imported and Terraformer does not request Kubernetes credentials. Use `-R` to limit discovery to one resource group.
+`-r aks` lists successfully provisioned AKS clusters and imports only successfully provisioned **User** pools backed by virtual machine scale sets. System pools may be the cluster's inline default pool. Clusters and pools whose last operation failed or was canceled are skipped. The cluster itself is not imported and Terraformer does not request Kubernetes credentials. Use `-R` to limit discovery to one resource group.
 
 For AKS pools and PostgreSQL Flexible Server children, an exact typed ARM ID reads the parent and child directly. If another selected type needs broader discovery, Terraformer still lists the parents for that type.
+
+For both selectors, each object that cannot be imported is logged with the reason, and selecting it by exact ID fails the import. The import also fails while a cluster, pool or server is being created, updated, started, stopped or deleted. Retry it later: output without that object would make Terraform plan to destroy it.
 
 `-r managed_identity` requires an exact typed ARM ID for each identity or federation to import, even with `-r '*'`. This prevents taking ownership of identities created by Azure services. Set `ARM_TENANT_ID` to the identity's tenant GUID. The subscription and optional resource group must match. A child-only filter verifies its parent without importing it. Federation requires an HTTPS issuer without credentials or query parameters, one audience and a subject; claims-expression variants are not imported.
 
@@ -261,11 +263,13 @@ terraformer plan azure -r database --path-output ./fresh-output
 
 If your custom `--path-pattern` omits `{output}`, change the pattern to point to a new directory instead. You can keep `database` for Azure SQL. Regenerating a plan does not migrate databases or convert old resource IDs to Flexible Server IDs.
 
-`-r postgresql_flexible` imports user databases on ready PostgreSQL Flexible Servers and IPv4 firewall rules where public network access is enabled. System databases (`postgres`, `azure_sys`, `azure_maintenance`, `template0`, `template1`), names unsupported by AzureRM and databases without charset or collation are skipped. The server and administrator credentials are not imported. A typed database or firewall rule filter selects only that child type.
+`-r postgresql_flexible` imports user databases on ready PostgreSQL Flexible Servers and IPv4 firewall rules where public network access is enabled. System databases (`postgres`, `azure_sys`, `azure_maintenance`, `template0`, `template1`), names unsupported by AzureRM and databases without charset or collation are skipped, as are stopped, disabled and inaccessible servers. The server and administrator credentials are not imported. A typed database or firewall rule filter selects only that child type.
 
 ### Virtual networks and subnets
 
 Use `-r virtual_network,subnet,network_security_group,route_table` to import a network, its subnets and associations, security rules and routes. Terraformer generates standalone subnets, security rules and routes rather than managing them a second time inside their parents. Subnet associations use the full subnet ID.
+
+Without `-R`, `network_security_group` and `route_table` skip resource groups managed by another Azure resource, such as the `MC_*` node group of an AKS cluster. This needs permission to list resource groups. Use `-R` or an exact ID filter to import from a managed group.
 
 ### Storage containers and blobs
 
