@@ -215,8 +215,8 @@ func (r *Report) Print() {
 				label = f.Service + "/" + f.ResourceType
 			}
 			errMsg := f.Error
-			if len(errMsg) > 80 {
-				errMsg = errMsg[:80] + "..."
+			if len(errMsg) > 300 {
+				errMsg = errMsg[:300] + "..."
 			}
 			fmt.Fprintf(w, "   %s: %s (%s)\n", label, strings.ToUpper(string(f.Category)), errMsg)
 		}
