@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package github
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/chenrui333/terraformer/terraformutils"
+)
+
+func repositorySettings(t *testing.T, service string, routes map[string]string, filters ...string) ([]string, error) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := routes[strings.TrimPrefix(r.URL.RequestURI(), "/api/v3")]
+		if !ok {
+			unexpectedGitHubRequest(t, w, r)
+			return
+		}
+		if status, message, denied := strings.Cut(body, " "); denied && status == "403" {
+			w.WriteHeader(http.StatusForbidden)
+			body = fmt.Sprintf(`{"message":%q}`, message)
+		}
+		if strings.HasPrefix(body, "loop ") {
+			w.Header().Set("Link", fmt.Sprintf(`<http://%s%s?per_page=100&page=2>; rel="next"`, r.Host, r.URL.Path))
+			body = body[len("loop "):]
+		}
+		_, _ = fmt.Fprint(w, body)
+	}))
+	defer server.Close()
+	g := (&GithubProvider{}).GetSupportedService()[service].(*RepositorySettingsGenerator)
+	g.SetArgs(map[string]any{"owner": "demo", "org_id": int64(111), "base_url": server.URL, "app_id": int64(0), "token": "fixture"})
+	if err := g.ParseFilters(filters); err != nil {
+		t.Fatal(err)
+	}
+	err := g.InitResources()
+	var ids []string
+	for _, r := range g.Resources {
+		ids = append(ids, r.InstanceInfo.Type+" "+r.InstanceState.ID)
+	}
+	slices.Sort(ids)
+	return ids, err
+}
+
+func TestRepositorySettingsScope(t *testing.T) {
+	const repos = "/orgs/demo/repos?per_page=100"
+	api := `{"name":"api","full_name":"demo/api"}`
+	web := `{"name":"web","full_name":"demo/web"}`
+	const rulesets = "/rulesets?includes_parents=false&per_page=100"
+	for _, tc := range []struct {
+		name, service, filter string
+		routes                map[string]string
+		want                  []string
+		failure               string
+	}{
+		{
+			name: "exact label reads one repository", service: "issue_labels", filter: "issue_label='api:bug'",
+			routes: map[string]string{"/repos/demo/api": api, "/repos/demo/api/labels?per_page=100": `[{"name":"bug","default":true},{"name":"area: x"}]`},
+			want:   []string{"github_issue_label api:bug"},
+		},
+		{
+			name: "organization variable reads no repository", service: "actions_variables", filter: "actions_organization_variable=REGION",
+			routes: map[string]string{"/orgs/demo/actions/variables?per_page=100": `{"variables":[{"name":"REGION"}]}`},
+			want:   []string{"github_actions_organization_variable REGION"},
+		},
+		{
+			name: "deployment policy omits its environment", service: "repository_environments",
+			filter: "repository_environment_deployment_policy='api:blue??green:8'",
+			routes: map[string]string{
+				"/repos/demo/api": api,
+				"/repos/demo/api/environments?per_page=100":                                       `{"environments":[{"name":"blue:green","deployment_branch_policy":{"custom_branch_policies":true}}]}`,
+				"/repos/demo/api/environments/blue:green/deployment-branch-policies?per_page=100": `{"branch_policies":[{"id":7,"name":"a"},{"id":8,"name":"b"}]}`,
+			},
+			want: []string{"github_repository_environment_deployment_policy api:blue??green:8"},
+		},
+		{
+			name: "plan without rulesets", service: "repository_rulesets",
+			routes: map[string]string{
+				repos:                        "[" + api + "," + web + "]",
+				"/repos/demo/api" + rulesets: "403 Upgrade to GitHub Pro or make this repository public to enable this feature.",
+				"/repos/demo/web" + rulesets: `[{"id":5,"target":"branch","source_type":"Repository"},{"id":6,"target":"branch","source_type":"Organization"}]`,
+			},
+			want: []string{"github_repository_ruleset 5"},
+		},
+		{
+			name: "denied rulesets", service: "repository_rulesets",
+			routes:  map[string]string{repos: "[" + api + "]", "/repos/demo/api" + rulesets: "403 Resource not accessible by integration"},
+			failure: "rulesets for api",
+		},
+		{
+			name: "repeated page", service: "organization_rulesets",
+			routes: map[string]string{
+				"/orgs/demo/rulesets?per_page=100":        `loop []`,
+				"/orgs/demo/rulesets?page=2&per_page=100": `loop []`,
+			},
+			failure: "repeated page",
+		},
+		{
+			name: "foreign repository", service: "issue_labels",
+			routes:  map[string]string{repos: `[{"name":"api","full_name":"other/api"}]`},
+			failure: "does not belong",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var filters []string
+			if tc.filter != "" {
+				filters = append(filters, tc.filter)
+			}
+			got, err := repositorySettings(t, tc.service, tc.routes, filters...)
+			if tc.failure != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.failure) {
+					t.Fatalf("error = %v, want %q", err, tc.failure)
+				}
+				return
+			}
+			if err != nil || !slices.Equal(got, tc.want) {
+				t.Fatalf("got %v, %v; want %v", got, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRulesetKeepsRequiredEmptyLists(t *testing.T) {
+	refs := map[string]any{"include": []any{"~ALL"}}
+	r := terraformutils.NewSimpleResource("5", "api_5", "github_repository_ruleset", "github", nil)
+	r.Item = map[string]any{"conditions": []any{map[string]any{"ref_name": []any{refs}}}}
+	g := RepositorySettingsGenerator{}
+	g.Resources = []terraformutils.Resource{r}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	if exclude, ok := refs["exclude"].([]any); !ok || len(exclude) != 0 || len(refs["include"].([]any)) != 1 {
+		t.Fatalf("incomplete ref condition: %v", refs)
+	}
+}

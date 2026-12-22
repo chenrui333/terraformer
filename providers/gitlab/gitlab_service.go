@@ -29,6 +29,10 @@ func childResourceName(parent, name string) string {
 func (g *GitLabService) PostConvertHook() error {
 	for i := range g.Resources {
 		r := &g.Resources[i]
+		if r.InstanceInfo.Type == "gitlab_tag_protection" {
+			keepOneTagGrantee(r.Item)
+			continue
+		}
 		if r.InstanceInfo.Type != "gitlab_group" && r.InstanceInfo.Type != "gitlab_project" {
 			continue
 		}
@@ -55,6 +59,18 @@ func (g *GitLabService) PostConvertHook() error {
 		}
 	}
 	return nil
+}
+
+// The API reports a role beside the user, group or deploy key of every entry,
+// but the provider accepts exactly one of them in configuration.
+func keepOneTagGrantee(item map[string]any) {
+	entries, _ := item["allowed_to_create"].([]any)
+	for _, entry := range entries {
+		grantee, _ := entry.(map[string]any)
+		if grantee["user_id"] != nil || grantee["group_id"] != nil || grantee["deploy_key_id"] != nil {
+			delete(grantee, "access_level")
+		}
+	}
 }
 
 func (g *GitLabService) createClient() (*gitlab.Client, error) {
