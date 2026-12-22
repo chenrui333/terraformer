@@ -1,0 +1,20 @@
+providers/aws/msk.go
+  h_9df9c32c3f321d 8,12,17,210-216,232,234-238,241-244
+providers/aws/msk_test.go
+  h_9df9c32c3f321d 6-9,11-14,137-205
+providers/gcp/gcp_provider.go
+  h_9df9c32c3f321d 12,16,32-33,38-42,45,47,49-57
+providers/gcp/gcp_provider_test.go
+  h_9df9c32c3f321d 136,157-159,171-193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "60752fa4059609e339f26e29c0b415fda67601b4",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
