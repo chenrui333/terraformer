@@ -39,7 +39,7 @@ func (az *RouteTableGenerator) listResources() ([]*armnetwork.RouteTable, error)
 			resources = append(resources, page.Value...)
 		}
 	}
-	return resources, nil
+	return unmanaged(&az.AzureService, resources, func(r *armnetwork.RouteTable) *string { return r.ID }, "route_table", "route")
 }
 
 func (az *RouteTableGenerator) appendResource(resource *armnetwork.RouteTable) {
@@ -93,7 +93,7 @@ func (az *RouteTableGenerator) listRouteFilters() ([]*armnetwork.RouteFilter, er
 			resources = append(resources, page.Value...)
 		}
 	}
-	return resources, nil
+	return unmanaged(&az.AzureService, resources, func(r *armnetwork.RouteFilter) *string { return r.ID }, "route_filter")
 }
 
 func (az *RouteTableGenerator) appendRouteFilters(resource *armnetwork.RouteFilter) {
@@ -115,19 +115,10 @@ func (az *RouteTableGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	var managed map[string]bool
-	if len(resources) != 0 {
-		if managed, err = az.managedGroups(); err != nil {
-			return err
-		}
-	}
 	for _, resource := range resources {
 		resourceGroupID, err := ParseAzureResourceID(*resource.ID)
 		if err != nil {
 			return err
-		}
-		if az.skipManaged(managed, *resource.ID, resourceGroupID.ResourceGroup) {
-			continue
 		}
 		az.appendResource(resource)
 		err = az.appendRoutes(resource, resourceGroupID)

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Registries without the admin password that AzureRM reads, and webhooks without callback credentials."""
-from azurerm_case import GROUP, GROUP_ID, arm_case
+from azurerm_case import BASE, GROUP_ID, GROUP_LIST, arm_case, managed
 
 
 def case(key):
@@ -33,10 +33,11 @@ def case(key):
     listed = [{**hook, 'id': hook['id'].replace('/webHooks/', '/webhooks/')} for hook in (deploy, chat)]
     secrets = ['fixture-registry-admin-password', 'fixture-webhook-token']
     replicas = [{'id': r['id'] + '/replications', 'type': 'Microsoft.ContainerRegistry/registries/replications', 'value': []} for r in (images, admin)]
+    virtual_node = managed({'id': GROUP_ID + '/providers/Microsoft.ContainerInstance/containerGroups/pod', 'name': 'pod'})
     fixture = arm_case(
-        ['--resources=container', '--resource-group=' + GROUP],
-        {GROUP_ID + '/providers/Microsoft.ContainerInstance/containerGroups': ('2026-07-01', []),
-         provider: (listing, [images], [admin]),
+        ['--resources=container'],
+        {BASE + '/providers/Microsoft.ContainerInstance/containerGroups': ('2026-07-01', [virtual_node]), **GROUP_LIST,
+         BASE + '/providers/Microsoft.ContainerRegistry/registries': (listing, [images], [managed(images), admin]),
          images['id'] + '/webhooks': (listing, listed[:1], listed[1:]), admin['id'] + '/webhooks': (listing, [])},
         version, [images, admin, *replicas, deploy, chat],
         {'azurerm_container_registry': [f'{admin["id"]}|Premium|True|None', f'{images["id"]}|Premium|False|None'],

@@ -8,6 +8,18 @@ SUBSCRIPTION = '55555555-5555-4555-8555-555555555555'
 BASE = '/subscriptions/' + SUBSCRIPTION
 GROUP = 'fixture-resources'
 GROUP_ID = BASE + '/resourceGroups/' + GROUP
+# The second group belongs to an AKS cluster. Any text in managedBy is not an owner.
+GROUPS = [{'id': GROUP_ID, 'name': GROUP, 'type': 'Microsoft.Resources/resourceGroups', 'location': 'eastus',
+           'managedBy': 'platform-team'},
+          {'id': BASE + '/resourceGroups/MC_apps_prod_eastus', 'name': 'MC_apps_prod_eastus', 'location': 'eastus',
+           'type': 'Microsoft.Resources/resourceGroups',
+           'managedBy': GROUP_ID + '/providers/Microsoft.ContainerService/managedClusters/prod'}]
+GROUP_LIST = {BASE + '/resourcegroups': ('2025-04-01', GROUPS)}
+
+
+def managed(resource):
+    """The listed object again, in the resource group that the cluster owns."""
+    return {**resource, 'id': GROUPS[1]['id'] + resource['id'].removeprefix(GROUP_ID)}
 
 
 def arm_case(args, discovery, read_version, reads, expected, *, lookups=None, actions=None):
@@ -86,11 +98,11 @@ def arm_case(args, discovery, read_version, reads, expected, *, lookups=None, ac
 
 def case(key):
     group = {'id': GROUP_ID, 'name': GROUP, 'type': 'Microsoft.Resources/resourceGroups',
-             'location': 'eastus', 'tags': {'environment': 'qualification'},
+             'location': 'eastus', 'tags': {'environment': 'qualification'}, 'managedBy': 'platform-team',
              'properties': {'provisioningState': 'Succeeded'}}
     return arm_case(
         ['--resources=resource_group'],
-        {BASE + '/resourcegroups': ('2025-04-01', [group])},
+        {BASE + '/resourcegroups': ('2025-04-01', [GROUPS[1]], [group])},
         '2023-07-01', [group],
         {'azurerm_resource_group': [GROUP_ID]},
     )

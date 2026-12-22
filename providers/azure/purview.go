@@ -39,7 +39,7 @@ func (az *PurviewGenerator) listAccounts() ([]*armpurview.Account, error) {
 			resources = append(resources, page.Value...)
 		}
 	}
-	return resources, nil
+	return unmanaged(&az.AzureService, resources, func(r *armpurview.Account) *string { return r.ID }, "purview_account")
 }
 
 func (az *PurviewGenerator) AppendAccount(account *armpurview.Account) {

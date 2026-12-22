@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Grants at or below the subscription, without inherited ones or those of an AKS node group."""
-from azurerm_case import BASE, GROUP_ID, arm_case
-from azurerm_privatedns_case import GROUPS
+from azurerm_case import BASE, GROUP_ID, GROUPS, arm_case
 
 
 def case(key):

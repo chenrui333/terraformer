@@ -12,6 +12,7 @@ import (
 
 type AzureService struct { //nolint
 	terraformutils.Service
+	managed map[string]bool // Cache of managedGroups for this service.
 }
 
 func (az *AzureService) getClientArgs() (subscriptionID string, resourceGroup string, credential azcore.TokenCredential, clientOptions *arm.ClientOptions) {

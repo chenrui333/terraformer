@@ -34,11 +34,9 @@ func (g *NetworkInterfaceGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	var managed map[string]bool
-	if len(interfaces) != 0 {
-		if managed, err = g.managedGroups(); err != nil {
-			return err
-		}
+	interfaces, err = unmanaged(&g.AzureService, interfaces, func(r *armnetwork.Interface) *string { return r.ID }, "network_interface")
+	if err != nil {
+		return err
 	}
 	g.shapeFilters(interfaceShape, "network_interface")
 	for _, item := range interfaces {
@@ -49,13 +47,6 @@ func (g *NetworkInterfaceGenerator) InitResources() error {
 		// A private endpoint or private link service creates this interface,
 		// blocks changes to it and deletes it.
 		if p := item.Properties; p != nil && (p.PrivateEndpoint != nil || p.PrivateLinkService != nil) {
-			continue
-		}
-		scope, err := ParseAzureResourceID(id)
-		if err != nil {
-			return err
-		}
-		if g.skipManaged(managed, id, scope.ResourceGroup) {
 			continue
 		}
 		g.AppendSimpleResource(id, *item.Name, "azurerm_network_interface")

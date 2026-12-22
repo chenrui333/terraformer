@@ -47,15 +47,13 @@ func (g *LoadBalancerGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	var managed map[string]bool
-	if len(balancers) != 0 {
-		if managed, err = g.managedGroups(); err != nil {
-			return err
-		}
-	}
 	family := []string{"lb"}
 	for kind := range loadBalancerChildren {
 		family = append(family, kind)
+	}
+	balancers, err = unmanaged(&g.AzureService, balancers, func(r *armnetwork.LoadBalancer) *string { return r.ID }, g.selectedKinds(family...)...)
+	if err != nil {
+		return err
 	}
 	g.shapeFilters(loadBalancerShape, "lb")
 	for kind, collection := range loadBalancerChildren {
@@ -69,9 +67,6 @@ func (g *LoadBalancerGenerator) InitResources() error {
 		scope, err := ParseAzureResourceID(id)
 		if err != nil {
 			return err
-		}
-		if g.skipManaged(managed, id, scope.ResourceGroup) {
-			continue
 		}
 		if g.selectedType("lb", family...) {
 			g.AppendSimpleResource(id, *balancer.Name, "azurerm_lb")
