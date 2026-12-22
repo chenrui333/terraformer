@@ -51,7 +51,7 @@ func loadTestKeyRings(t *testing.T, region string, filters []string, responses m
 	return g, g.loadKeyRings(context.Background(), client, "demo")
 }
 
-func resourceIDs(g interface{ ids() []string }) string { return strings.Join(g.ids(), " ") }
+func idList(g interface{ ids() []string }) string { return strings.Join(g.ids(), " ") }
 
 func (s *GCPService) ids() []string {
 	ids := make([]string, 0, len(s.Resources))
@@ -95,7 +95,7 @@ func TestKMSLocations(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := resourceIDs(g); got != tt.want {
+			if got := idList(g); got != tt.want {
 				t.Fatalf("got %q, want %q", got, tt.want)
 			}
 			for _, r := range g.Resources {

@@ -32,14 +32,14 @@ func TestComputeOwnership(t *testing.T) {
 	globalArgs(&routes, "")
 	globalArgs(&certificates, "")
 	globalArgs(&routers, "us-central1")
-	if routes.Resources, err = routes.createResources(ctx, client.Routes.List("demo")); err != nil || resourceIDs(&routes) != "internet tunnel" {
+	if routes.Resources, err = routes.createResources(ctx, client.Routes.List("demo")); err != nil || idList(&routes) != "internet tunnel" {
 		t.Errorf("unexpected static routes %v: %v", routes.ids(), err)
 	}
-	if certificates.Resources, err = certificates.createResources(ctx, client.SslCertificates.List("demo")); err != nil || resourceIDs(&certificates) != "shop" {
+	if certificates.Resources, err = certificates.createResources(ctx, client.SslCertificates.List("demo")); err != nil || idList(&certificates) != "shop" {
 		t.Errorf("unexpected managed certificates %v: %v", certificates.ids(), err)
 	}
 	if routers.Resources, err = routers.createResources(ctx, client.Routers.List("demo", "us-central1")); err != nil ||
-		resourceIDs(&routers) != "a b demo/us-central1/a/egress demo/us-central1/b/egress" {
+		idList(&routers) != "a b demo/us-central1/a/egress demo/us-central1/b/egress" {
 		t.Errorf("unexpected routers %v: %v", routers.ids(), err)
 	}
 	if routers.Resources[1].ResourceName == routers.Resources[3].ResourceName {
@@ -64,7 +64,7 @@ func TestDNSZoneOwnedRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := CloudDNSGenerator{}
-	if g.Resources, err = g.createZonesResources(ctx, client, "demo"); err != nil || resourceIDs(&g) != "z z/org./A z/org.org./NS" {
+	if g.Resources, err = g.createZonesResources(ctx, client, "demo"); err != nil || idList(&g) != "z z/org./A z/org.org./NS" {
 		t.Fatalf("unexpected records %v: %v", g.ids(), err)
 	}
 	attrs := g.Resources[0].InstanceState.Attributes
@@ -87,16 +87,19 @@ func TestDNSZoneOwnedRecords(t *testing.T) {
 func TestSecretMetadataOnly(t *testing.T) {
 	ctx := context.Background()
 	client, err := secretmanager.NewService(ctx, jsonServer(t, map[string]string{
-		"/v1/projects/demo/secrets": `{"secrets":[{"name":"projects/42/secrets/db"},{"name":"projects/42/secrets/svc","labels":{"goog-managed-by":"x"}}]}`,
+		"/v1/projects/demo/secrets": `{"secrets":[{"name":"projects/42/secrets/db","annotations":{"note":"x"}},{"name":"projects/42/secrets/svc","labels":{"goog-managed-by":"x"}}]}`,
 	})...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	g := SecretManagerGenerator{}
-	if err := g.loadSecrets(ctx, client, "demo"); err != nil || resourceIDs(&g) != "projects/demo/secrets/db" {
+	if err := g.loadSecrets(ctx, client, "demo"); err != nil || idList(&g) != "projects/demo/secrets/db" {
 		t.Fatalf("unexpected secrets %v: %v", g.ids(), err)
 	}
 	r := &g.Resources[0]
+	if attrs := r.InstanceState.Attributes; attrs["annotations.%"] != "1" || attrs["annotations.note"] != "x" {
+		t.Errorf("annotations were not seeded: %v", attrs)
+	}
 	r.InstanceState.Attributes["replication.0.auto.#"], r.Item = "1", map[string]interface{}{}
 	if err := g.PostConvertHook(); err != nil || r.Item["replication"] == nil {
 		t.Fatalf("automatic replication was dropped: %v", err)
@@ -115,7 +118,7 @@ func TestArtifactRegistryLocations(t *testing.T) {
 	}
 	g := ArtifactRegistryGenerator{}
 	globalArgs(&g, "")
-	if err := g.loadRepositories(ctx, client, "demo"); err != nil || resourceIDs(&g) != root+"/us/repositories/images" {
+	if err := g.loadRepositories(ctx, client, "demo"); err != nil || idList(&g) != root+"/us/repositories/images" {
 		t.Fatalf("unexpected repositories %v: %v", g.ids(), err)
 	}
 }

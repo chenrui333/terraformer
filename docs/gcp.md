@@ -220,8 +220,10 @@ keys; update saved filters that use the shorter form. The `autokey` ring belongs
 to Cloud KMS Autokey and is imported only when its ID is selected.
 Repositories that Cloud Functions manages are skipped.
 
-`secretManager` reads secret settings such as replication, rotation and labels.
-It never lists or reads secret versions. Import a secret version separately only
+`secretManager` reads secret settings such as replication, rotation, labels and
+annotations. It never lists or reads secret versions. Regional secrets
+(`google_secret_manager_regional_secret`) use separate endpoints and are not
+listed. Import a secret version separately only
 if you accept that Terraform stores its payload in state.
 
 #### Cloud SQL, Pub/Sub and project IAM

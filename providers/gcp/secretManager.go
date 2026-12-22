@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strconv"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -34,9 +35,16 @@ func (g *SecretManagerGenerator) loadSecrets(ctx context.Context, client *secret
 				log.Printf("secretManager: skipping service-managed secret %s", name)
 				continue
 			}
+			// Like labels, annotations are only read for keys already in state.
+			attributes := map[string]string{"project": project, "secret_id": name}
+			for key, value := range secret.Annotations {
+				attributes["annotations."+key] = value
+			}
+			if n := len(secret.Annotations); n != 0 {
+				attributes["annotations.%"] = strconv.Itoa(n)
+			}
 			resources = append(resources, terraformutils.NewResource("projects/"+project+"/secrets/"+name, name,
-				"google_secret_manager_secret", g.ProviderName,
-				seedLabels(map[string]string{"project": project, "secret_id": name}, secret.Labels), labelValues, nil))
+				"google_secret_manager_secret", g.ProviderName, seedLabels(attributes, secret.Labels), []string{"labels.", "annotations."}, nil))
 		}
 		return seen.next(page.NextPageToken)
 	}); err != nil {
