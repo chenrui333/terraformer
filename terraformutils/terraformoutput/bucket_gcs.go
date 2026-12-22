@@ -40,6 +40,9 @@ type remoteState struct {
 	rejected  bool
 }
 
+// The attempt marker is saved before a request can be sent.
+func (remote *remoteState) started() bool { return remote.Attempt != "" || remote.Written != 0 }
+
 func newBucketClient(ctx context.Context) (*storage.Client, error) {
 	client, err := storage.NewClient(ctx)
 	if err != nil {
