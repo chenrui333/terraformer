@@ -3,6 +3,9 @@
 package main
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -215,6 +218,34 @@ func TestClassifyReportsUntestedImporterWithLowConfidence(t *testing.T) {
 	}
 	if got.Class != classLongTail || got.Confidence != confidenceLow {
 		t.Fatalf("classify() = %#v, want a low-confidence candidate", got)
+	}
+}
+
+func TestCommaPartsCountsImportIDComponents(t *testing.T) {
+	tests := map[string]struct {
+		body string
+		want int
+	}{
+		"single cut":  {`a, b, found := strings.Cut(id, ",")`, 2},
+		"chained cut": {`a, rest, _ := strings.Cut(id, ","); b, c, _ := strings.Cut(rest, ",")`, 3},
+		"reused remainder": {
+			`a, rest, _ := strings.Cut(id, ","); b, rest, _ := strings.Cut(rest, ","); c, d, _ := strings.Cut(rest, ",")`, 4,
+		},
+		"alternative branches": {`if x { a, b, _ = strings.Cut(id, ",") } else { c, d, _ = strings.Cut(id, ",") }`, 2},
+		"other separator":      {`a, b, _ := strings.Cut(id, "/")`, 0},
+		"loop":                 {`for rest != "" { a, rest, _ = strings.Cut(id, ",") }`, 0},
+		"mixed split":          {`a, rest, _ := strings.Cut(id, ","); parts := strings.Split(rest, ",")`, 0},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			file, err := parser.ParseFile(token.NewFileSet(), "id.go", "package p\nfunc Parse(id string) { "+test.body+" }", 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := (&sourcePackage{}).commaParts(file.Decls[0].(*ast.FuncDecl)); got != test.want {
+				t.Fatalf("commaParts() = %d, want %d", got, test.want)
+			}
+		})
 	}
 }
 

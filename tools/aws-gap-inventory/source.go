@@ -483,29 +483,62 @@ func (p *sourcePackage) scanSingletonID(root ast.Node, resource *sourceResource)
 	ast.Inspect(root, visit)
 }
 
-// commaParts returns how many components a Parse method splits an ID into when it
-// uses the comma separator and a fixed count.
+// commaParts returns how many comma-separated components a Parse method cuts an
+// ID into. It returns zero when loops or other splitting make the count unknown.
 func (p *sourcePackage) commaParts(parse *ast.FuncDecl) int {
-	parts := 0
+	// uncut holds the ID and the pieces of it that no call has cut yet, so
+	// chained cuts add up while alternative cuts of one value count once.
+	uncut := map[string]bool{}
+	for _, parameter := range parse.Type.Params.List {
+		for _, name := range parameter.Names {
+			uncut[name.Name] = true
+		}
+	}
+	cuts, known := 0, true
 	ast.Inspect(parse, func(node ast.Node) bool {
-		call, ok := node.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		selector, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || len(call.Args) < 2 {
-			return true
-		}
-		separator, literal := p.stringValue(call.Args[1])
-		if name, ok := call.Args[1].(*ast.SelectorExpr); !literal && ok && name.Sel.Name == "ResourceIdSeparator" {
-			separator = ","
-		}
-		if selector.Sel.Name == "Cut" && separator == "," {
-			parts = 2
+		switch node := node.(type) {
+		case *ast.ForStmt, *ast.RangeStmt:
+			known = false
+		case *ast.CallExpr:
+			if selector, ok := node.Fun.(*ast.SelectorExpr); ok && strings.HasPrefix(selector.Sel.Name, "Split") {
+				known = false
+			}
+		case *ast.AssignStmt:
+			if len(node.Rhs) != 1 {
+				return true
+			}
+			call, ok := node.Rhs[0].(*ast.CallExpr)
+			if !ok || !isSelector(call.Fun, "strings", "Cut") || len(call.Args) != 2 {
+				return true
+			}
+			input, ok := call.Args[0].(*ast.Ident)
+			if !ok || !uncut[input.Name] {
+				return true
+			}
+			delete(uncut, input.Name)
+			for _, target := range node.Lhs[:2] {
+				if name, ok := target.(*ast.Ident); ok {
+					uncut[name.Name] = true
+				}
+			}
+			if p.isComma(call.Args[1]) {
+				cuts++
+			}
 		}
 		return true
 	})
-	return parts
+	if !known || cuts == 0 {
+		return 0
+	}
+	return cuts + 1
+}
+
+func (p *sourcePackage) isComma(separator ast.Expr) bool {
+	if name, ok := separator.(*ast.SelectorExpr); ok && name.Sel.Name == "ResourceIdSeparator" {
+		return true
+	}
+	value, ok := p.stringValue(separator)
+	return ok && value == ","
 }
 
 // walk visits a node and the same-package functions it references.
