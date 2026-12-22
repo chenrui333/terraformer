@@ -1,0 +1,40 @@
+docs/aws.md
+  h_9df9c32c3f321d 424-425,659-660,700-703
+providers/aws/aws_filter.go
+  h_9df9c32c3f321d 108-119
+providers/aws/elasticache.go
+  h_9df9c32c3f321d 7-8,13,26,32-34,37-42,48,56,62-64,84,90-92,109,115-117,119-122,128-162,165,169-171,197,201-203,225,229-231,235,238,246,250-252,284-285,287-302,328-339,348-351
+providers/aws/elasticache_test.go
+  h_9df9c32c3f321d 6-9,13,17-132,191,202,213,224,234,237-241
+providers/aws/opensearch.go
+  h_9df9c32c3f321d 15,41-42,44,58-70,74-79,81-82,85,87-92,94,100-110,121,128,131,154,158-160,180-184,200,204,207-212,227,231-233,247,251-253,270,278-281,667
+providers/aws/opensearch_test.go
+  h_9df9c32c3f321d 9,11,16,102-153,155,286-290,292-299,301-309,316
+providers/aws/rds.go
+  h_9df9c32c3f321d 9,27,31,49-56,59,65-67,69-70,73,85,92,117,147,153-155,158-160,175,181-183,186,208-213,221,244-246,264,275-279,304-306,314,343,349-351,354,358-362,365,372-392,395,401-403,450,455-456,460-480,483-484,486,523,529-531,534,551,557-559,576,582-584,590,596-618,621,627-629,631-636,642-644,652,658-660,663-665,834-835,840-844
+providers/aws/rds_test.go
+  h_9df9c32c3f321d 20,26-28,36,57-213,337,349,351,371,373
+tests/providers/aws_elasticache_groups_case.py
+  h_9df9c32c3f321d 1-149
+tests/providers/aws_opensearch_domain_case.py
+  h_9df9c32c3f321d 1-100
+tests/providers/aws_rds_aurora_case.py
+  h_9df9c32c3f321d 1-134
+tests/providers/aws_rds_instances_case.py
+  h_9df9c32c3f321d 1-163
+tests/providers/aws_rds_proxy_case.py
+  h_9df9c32c3f321d 1-96
+tests/providers/aws_xml.py
+  h_9df9c32c3f321d 1-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b899d90e5860b549801a35306c8adb4b948e71c1",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
