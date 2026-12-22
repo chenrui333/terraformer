@@ -1,0 +1,56 @@
+docs/azure.md
+  h_9df9c32c3f321d 237,241-242,266,272-273
+docs/gcp.md
+  h_9df9c32c3f321d 243-245,249-252,260-268,285-286,292-299
+providers/azure/aks.go
+  h_9df9c32c3f321d 33-35,41-48,50,55-66
+providers/azure/arm_inventory.go
+  h_9df9c32c3f321d 10,59-87,130,146,165,168-169,180-185,199,219,240-245,264-287
+providers/azure/arm_inventory_test.go
+  h_9df9c32c3f321d 9-10,160-339
+providers/azure/managed_group.go
+  h_9df9c32c3f321d 1-60
+providers/azure/managed_identity.go
+  h_9df9c32c3f321d 38-39,51-52,55
+providers/azure/network_security_group.go
+  h_9df9c32c3f321d 84-89,95-98
+providers/azure/postgresql_flexible.go
+  h_9df9c32c3f321d 51-57,62,64-65,67,73,76-78,82-83,85
+providers/azure/route_table.go
+  h_9df9c32c3f321d 118-123,129-132
+providers/gcp/cloudrun.go
+  h_9df9c32c3f321d 46,49-55,57,65-67,97-98,100-110,113-117,121,126,130-133
+providers/gcp/cloudsql.go
+  h_9df9c32c3f321d 36-37,43-49,52,64-70,78-80,83-93,97,101,104-109,142-144,173-175,189,191-193
+providers/gcp/iam.go
+  h_9df9c32c3f321d 9,27-50,64-67,69,71,84-86,99-101,107-109,126-131,140-142,186-189
+providers/gcp/pubsub.go
+  h_9df9c32c3f321d 37,40,42-44,46,48-49,53-66,68-69,71-72,79-81,105-110,112,119-121
+providers/gcp/scope_test.go
+  h_9df9c32c3f321d 1-242
+providers/gcp/selection.go
+  h_9df9c32c3f321d 6-9,12-16,66-111,113-114,116-118
+tests/providers/azurerm_aks_case.py
+  h_9df9c32c3f321d 17,28-30,33
+tests/providers/azurerm_identity_case.py
+  h_9df9c32c3f321d 23
+tests/providers/google_cloudrun_case.py
+  h_9df9c32c3f321d 26,33,35,39-45
+tests/providers/google_cloudsql_case.py
+  h_9df9c32c3f321d 35-36
+tests/providers/google_iam_case.py
+  h_9df9c32c3f321d 9-10,16-18,25,27
+tests/providers/google_pubsub_case.py
+  h_9df9c32c3f321d 9-10,15-16,20-21,34-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6e436443b42f9e1c61afd92af591aa901e4a4520",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
