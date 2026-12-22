@@ -1,0 +1,22 @@
+providers/aws/elasticache_test.go
+  h_9df9c32c3f321d 53-59,67,69-74
+tests/providers/aws_elasticache_case.py
+  h_9df9c32c3f321d 49-51
+tests/providers/aws_elasticache_groups_case.py
+  h_9df9c32c3f321d 144-146
+tests/providers/aws_opensearch_domain_case.py
+  h_9df9c32c3f321d 96-101
+tests/providers/aws_rds_proxy_case.py
+  h_9df9c32c3f321d 91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "df3444eafb249be67db479820715e033459833e3",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
