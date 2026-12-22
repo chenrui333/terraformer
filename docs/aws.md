@@ -213,9 +213,11 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_chimesdkvoice_sip_media_application`
     * `aws_chimesdkvoice_sip_rule`
     * `aws_chimesdkvoice_voice_profile_domain`
+    * AWS shut down Chime SDK voice analytics, which owns voice profile domains, on December 15, 2026.
 *   `cloud9`
     * `aws_cloud9_environment_ec2`
     * `aws_cloud9_environment_membership`
+    * AWS does not return the required `image_id` and `instance_type` of an `aws_cloud9_environment_ec2`. Add both to the generated configuration before planning; each forces replacement if it differs from the original.
 *   `cloudformation`
     * `aws_cloudformation_stack`
     * `aws_cloudformation_stack_set`
