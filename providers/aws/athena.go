@@ -52,7 +52,8 @@ func (g *AthenaGenerator) InitResources() error {
 	svc := (*athenaSDKReader)(athena.NewFromConfig(config))
 	var workGroupNames []string
 	return g.loadOptionalResources([]athenaOptionalResourceLoader{
-		{name: "workgroups", types: []string{"aws_athena_workgroup"}, load: func() error {
+		// Prepared statements and named queries are found through their workgroup.
+		{name: "workgroups", types: []string{"aws_athena_workgroup", "aws_athena_prepared_statement", "aws_athena_named_query"}, load: func() error {
 			var err error
 			workGroupNames, err = g.loadWorkGroups(svc)
 			return err

@@ -130,14 +130,15 @@ func (g *S3ControlGenerator) loadAccessGrants(svc *s3controlSDKReader, accountID
 		return nil
 	}
 	for _, loader := range []struct {
-		name, resourceType string
-		load               func(*s3controlSDKReader, string) error
+		name  string
+		types []string
+		load  func(*s3controlSDKReader, string) error
 	}{
-		{"instances", "aws_s3control_access_grants_instance", g.loadAccessGrantsInstances},
-		{"locations", "aws_s3control_access_grants_location", g.loadAccessGrantsLocations},
-		{"grants", "aws_s3control_access_grant", g.loadAccessGrantResources},
+		{"instances", []string{"aws_s3control_access_grants_instance", "aws_s3control_access_grants_instance_resource_policy"}, g.loadAccessGrantsInstances},
+		{"locations", []string{"aws_s3control_access_grants_location"}, g.loadAccessGrantsLocations},
+		{"grants", []string{"aws_s3control_access_grant"}, g.loadAccessGrantResources},
 	} {
-		if err := g.loadOptional("S3 Access Grants "+loader.name, func() error { return loader.load(svc, accountID) }, loader.resourceType); err != nil {
+		if err := g.loadOptional("S3 Access Grants "+loader.name, func() error { return loader.load(svc, accountID) }, loader.types...); err != nil {
 			return err
 		}
 	}

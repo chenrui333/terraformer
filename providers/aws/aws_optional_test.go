@@ -716,3 +716,37 @@ func TestRejectedObjectsDoNotHideOthers(t *testing.T) {
 		}
 	}
 }
+
+// Children cannot be found without their parent, so selecting a child makes a
+// rejected parent list an error.
+func TestSelectedChildNeedsItsParent(t *testing.T) {
+	for _, tc := range []struct {
+		parent, child string
+		build         func(AWSService) terraformutils.ServiceGenerator
+	}{
+		{"/workgroups", "athena_prepared_statement", func(s AWSService) terraformutils.ServiceGenerator { return &AthenaGenerator{AWSService: s} }},
+		{"/workgroups", "athena_named_query", func(s AWSService) terraformutils.ServiceGenerator { return &AthenaGenerator{AWSService: s} }},
+		{"/accessgrantsinstances", "s3control_access_grants_instance_resource_policy", func(s AWSService) terraformutils.ServiceGenerator { return &S3ControlGenerator{AWSService: s} }},
+		{"/prod/multiplexes", "medialive_multiplex_program", func(s AWSService) terraformutils.ServiceGenerator { return &MediaLiveGenerator{AWSService: s} }},
+		{"DescribeMaintenanceWindows", "ssm_maintenance_window_task", func(s AWSService) terraformutils.ServiceGenerator { return &SsmGenerator{AWSService: s} }},
+	} {
+		for _, selected := range []bool{false, true} {
+			service := discoveryAnswers(func(operation, _ string) (int, string) {
+				switch {
+				case !strings.HasSuffix(operation, tc.parent):
+					return 200, ""
+				case strings.HasPrefix(operation, "/v20180820/"):
+					return 400, "<ErrorResponse><Error><Code>InvalidRequest</Code></Error></ErrorResponse>"
+				default:
+					return 400, `{"__type":"InvalidRequestException"}`
+				}
+			})
+			if selected {
+				service.Filter = []terraformutils.ResourceFilter{{ServiceName: tc.child, FieldPath: "id", AcceptableValues: []string{"x"}}}
+			}
+			if err := tc.build(service).InitResources(); (err != nil) != selected {
+				t.Errorf("%s rejected, %s selected %t: error = %v", tc.parent, tc.child, selected, err)
+			}
+		}
+	}
+}
