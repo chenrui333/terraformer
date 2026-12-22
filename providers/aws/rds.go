@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 
@@ -52,6 +53,16 @@ func rdsStatusImportable(status string) bool {
 func rdsForeignEngine(engine *string) bool {
 	name := StringValue(engine)
 	return strings.HasPrefix(name, "docdb") || strings.HasPrefix(name, "neptune")
+}
+
+// RDS and AWS Backup create, retain and delete their own snapshots. Colons are
+// reserved for service names such as rds:orders-2024-01-02 and awsbackup:job-1.
+func rdsSnapshotUserOwned(id string, snapshotType *string) bool {
+	switch StringValue(snapshotType) {
+	case "automated", "awsbackup":
+		return false
+	}
+	return id != "" && !strings.Contains(id, ":")
 }
 
 func (g *RDSGenerator) loadDBClusters(svc *rdsSDKReader) error {
@@ -155,7 +166,7 @@ func (g *RDSGenerator) loadDBClusterSnapshots(svc *rdsSDKReader) error {
 		}
 		for _, snapshot := range page.DBClusterSnapshots {
 			resourceName := StringValue(snapshot.DBClusterSnapshotIdentifier)
-			if rdsForeignEngine(snapshot.Engine) {
+			if rdsForeignEngine(snapshot.Engine) || !rdsSnapshotUserOwned(resourceName, snapshot.SnapshotType) {
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
@@ -411,6 +422,9 @@ func (g *RDSGenerator) loadDBInstanceSnapshots(svc *rdsSDKReader) error {
 		}
 		for _, snapshot := range page.DBSnapshots {
 			resourceName := StringValue(snapshot.DBSnapshotIdentifier)
+			if !rdsSnapshotUserOwned(resourceName, snapshot.SnapshotType) {
+				continue
+			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 				resourceName,
 				resourceName,
@@ -595,10 +609,29 @@ func (g *RDSGenerator) loadOptionGroups(svc *rdsSDKReader) error {
 			if strings.Contains(resourceName, ".") || strings.Contains(resourceName, ":") {
 				continue // skip default Default OptionGroups like default.mysql5.6
 			}
+			if option, setting, masked := rdsMaskedOptionSetting(optionGroup); masked {
+				log.Printf("Skipping RDS option group %s: AWS masks the value of setting %s in option %s, so its configuration cannot be exported", resourceName, setting, option)
+				continue
+			}
 			g.Resources = append(g.Resources, newRDSOptionGroupResource(optionGroup))
 		}
 	}
 	return nil
+}
+
+// AWS returns passwords in option settings as "****". Provider read copies the
+// mask into state unless it equals the setting's default, so exporting it would
+// set the literal value and omitting it would plan to remove the setting.
+func rdsMaskedOptionSetting(group rdstypes.OptionGroup) (option, setting string, masked bool) {
+	const mask = "****"
+	for _, o := range group.Options {
+		for _, s := range o.OptionSettings {
+			if StringValue(s.Value) == mask && StringValue(s.DefaultValue) != mask {
+				return StringValue(o.OptionName), StringValue(s.Name), true
+			}
+		}
+	}
+	return "", "", false
 }
 
 // Provider read reports an option's port and version only when the prior state

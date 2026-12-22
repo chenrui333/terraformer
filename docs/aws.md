@@ -459,6 +459,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_network_interface`
 *   `es`
     * `aws_elasticsearch_domain`
+    * Only domains running an Elasticsearch engine are imported. Use `opensearch` for OpenSearch engines.
 *   `firehose`
     * `aws_kinesis_firehose_delivery_stream`
 *   `globalaccelerator`
@@ -730,6 +731,8 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_rds_global_cluster`
     * Aurora members are imported as `aws_rds_cluster_instance`. Members of Multi-AZ DB clusters belong to the cluster and are skipped, as are DocumentDB and Neptune objects, which the RDS API also lists; use `docdb` and `neptune` for those.
     * Generated instances and clusters keep `skip_final_snapshot = false`, so set `final_snapshot_identifier` before destroying them. Master passwords are never exported; RDS-managed passwords set `manage_master_user_password`.
+    * Only snapshots you created are imported. RDS and AWS Backup manage the lifecycle of their own snapshots.
+    * Option groups with a masked setting, such as an agent registration password, are skipped with a log message because AWS does not return the value.
     * Proxy targets include registered instances and clusters, not the members RDS adds for a tracked cluster.
     * Event subscriptions are identified by name. Earlier releases used the account number, so regenerate them and compare addresses before replacing existing output.
 *   `redshift`
