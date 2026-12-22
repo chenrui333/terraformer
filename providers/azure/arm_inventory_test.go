@@ -162,12 +162,12 @@ func lowerGroups(s string) string {
 	return strings.ReplaceAll(s, "/resourceGroups/", "/resourcegroups/")
 }
 
-func aksPool(id, name, state string) string {
-	return `{"id":"` + id + `","name":"` + name + `","properties":{"provisioningState":"` + state + `","mode":"User","type":"VirtualMachineScaleSets","vmSize":"Standard_D4s_v5","count":2}}`
+func aksWorker(id, state string) string {
+	return `{"id":"` + id + `","name":"worker","properties":{"provisioningState":"` + state + `","mode":"User","type":"VirtualMachineScaleSets","vmSize":"Standard_D4s_v5","count":2}}`
 }
 
-func aksCluster(name, state string) string {
-	return `{"id":"` + clusters + `/` + name + `","name":"` + name + `","properties":{"provisioningState":"` + state + `"}}`
+func aksCluster(state string) string {
+	return `{"id":"` + clusters + `/apps","name":"apps","properties":{"provisioningState":"` + state + `"}}`
 }
 
 // checkService also applies the ID cleanup that the import command runs.
@@ -198,10 +198,10 @@ func TestInventoryCanonicalIDs(t *testing.T) {
 	const parent = clusters + "/apps"
 	const worker = parent + "/agentPools/worker"
 	bodies := map[string]string{
-		clusters:               `{"value":[` + lowerGroups(aksCluster("apps", "Succeeded")) + `]}`,
-		parent:                 aksCluster("apps", "Succeeded"),
-		parent + "/agentPools": `{"value":[` + aksPool(lowerGroups(worker), "worker", "Succeeded") + `]}`,
-		worker:                 aksPool(lowerGroups(worker), "worker", "Succeeded"),
+		clusters:               `{"value":[` + lowerGroups(aksCluster("Succeeded")) + `]}`,
+		parent:                 aksCluster("Succeeded"),
+		parent + "/agentPools": `{"value":[` + aksWorker(lowerGroups(worker), "Succeeded") + `]}`,
+		worker:                 aksWorker(lowerGroups(worker), "Succeeded"),
 		identityID:             `{"id":"` + lowerGroups(identityID) + `","name":"orders","location":"eastus","properties":{"tenantId":"tenant","principalId":"p","clientId":"c"}}`,
 		federationID:           `{"id":"` + lowerGroups(federationID) + `","name":"worker","properties":{"issuer":"https://example.org/","subject":"worker","audiences":["a"]}}`,
 	}
@@ -239,10 +239,10 @@ func TestInventoryStates(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			tr := &inventoryTransport{bodies: map[string]string{
-				clusters:           `{"value":[` + aksCluster("apps", tt.cluster) + `]}`,
-				clusters + "/apps": aksCluster("apps", tt.cluster),
-				pools:              `{"value":[` + aksPool(pools+"/worker", "worker", tt.pool) + `]}`,
-				pools + "/worker":  aksPool(pools+"/worker", "worker", tt.pool),
+				clusters:           `{"value":[` + aksCluster(tt.cluster) + `]}`,
+				clusters + "/apps": aksCluster(tt.cluster),
+				pools:              `{"value":[` + aksWorker(pools+"/worker", tt.pool) + `]}`,
+				pools + "/worker":  aksWorker(pools+"/worker", tt.pool),
 			}}
 			var filters []string
 			if tt.exact {
