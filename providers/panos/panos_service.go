@@ -107,6 +107,16 @@ func (p *PanosService) unreadable(kind, name string, err error) bool {
 	return true
 }
 
+// perVsys reports whether kind can exist in the selected vsys. The SDK rejects
+// some kinds in the shared location.
+func (p *PanosService) perVsys(kind string) bool {
+	if p.vsys == "shared" {
+		log.Printf("panos: skipping %s: the shared location does not have any", kind)
+		return false
+	}
+	return true
+}
+
 // checkedClient validates each reply before pango v0.10.2 parses it. The SDK
 // ignores the HTTP status and strips XML tags by position, so a denial page
 // from a proxy would otherwise be an empty list.

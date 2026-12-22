@@ -61,9 +61,14 @@ func (d *legacyDevice) reply(r *http.Request) string {
 
 func (d *legacyDevice) discover(t *testing.T, service string) ([]terraformutils.Resource, error) {
 	t.Helper()
+	return d.discoverVsys(t, "vsys1", service)
+}
+
+func (d *legacyDevice) discoverVsys(t *testing.T, vsys, service string) ([]terraformutils.Resource, error) {
+	t.Helper()
 	d.reads = nil
 	p := PanosProvider{}
-	if err := p.Init([]string{"vsys1"}); err != nil {
+	if err := p.Init([]string{vsys}); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.InitService(service, false); err != nil {
@@ -193,8 +198,11 @@ func TestPanosSelectVsys(t *testing.T) {
 		{"existing and shared", "PA-VM", []string{"x1", "shared"}, "", []string{"x1", "shared"}, ""},
 		{"mistyped", "PA-VM", []string{"x1", "x2"}, "", nil, `vsys "x2" does not exist`},
 		{"none", "PA-VM", nil, notFoundReply, nil, "no virtual systems"},
-		{"denied", "PA-VM", []string{"x1"}, failedReplies["denied"], nil, "cannot list virtual systems"},
-		{"proxy page", "PA-VM", nil, failedReplies["proxy page"], nil, "cannot list virtual systems"},
+		{"existing, none listed", "PA-VM", []string{"x1"}, notFoundReply, nil, `vsys "x1" does not exist`},
+		{"unverified", "PA-VM", []string{"x1"}, failedReplies["denied"], []string{"x1"}, ""},
+		{"device error", "PA-VM", []string{"x1"}, `<response status="error" code="22"><msg><line>private-canary</line></msg></response>`, nil, "cannot list virtual systems"},
+		{"all, denied", "PA-VM", nil, failedReplies["denied"], nil, "cannot list virtual systems"},
+		{"proxy page", "PA-VM", []string{"x1"}, failedReplies["proxy page"], nil, "cannot list virtual systems"},
 		{"Panorama label", "Panorama", []string{"any"}, "", []string{"any"}, ""},
 		{"Panorama default", "Panorama", nil, "", []string{"shared"}, ""},
 	} {
@@ -203,12 +211,56 @@ func TestPanosSelectVsys(t *testing.T) {
 			if tc.reply != "" {
 				d.replies = map[string]string{list: tc.reply}
 			}
+			var output bytes.Buffer
+			log.SetOutput(&output)
 			got, _, err := SelectVsys(tc.vsys)
+			if logged := strings.Contains(output.String(), "cannot verify"); logged != (tc.name == "unverified") || strings.Contains(output.String(), "private-canary") {
+				t.Errorf("unexpected log: %s", &output)
+			}
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 			if (err == nil) != (tc.err == "") || err != nil && (!strings.Contains(err.Error(), tc.err) || strings.Contains(err.Error(), "private-canary")) {
 				t.Errorf("want error %q, got %v", tc.err, err)
+			}
+		})
+	}
+}
+
+func TestPanosV1SharedLocation(t *testing.T) {
+	for service, tc := range map[string]struct {
+		id      string
+		skipped []string
+	}{
+		"firewall_device_config": {"panos_email_server_profile shared:x1", nil},
+		"firewall_networking":    {"panos_vlan shared:x1", []string{"panos_zone"}},
+		"firewall_objects":       {"panos_address_object shared:x1", nil},
+		"firewall_policy":        {"", []string{"panos_nat_rule_group", "panos_pbf_rule_group", "panos_security_rule_group"}},
+	} {
+		t.Run(service, func(t *testing.T) {
+			d := serveLegacyDevice(t, "PA-VM")
+			// Only a vsys imports interfaces.
+			d.replies = map[string]string{"/member[text()='x1']": notFoundReply}
+			var output bytes.Buffer
+			log.SetOutput(&output)
+			rows, err := d.discoverVsys(t, "shared", service)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var ids []string
+			for _, r := range rows {
+				ids = append(ids, r.InstanceInfo.Type+" "+r.InstanceState.ID)
+				if slices.Contains(tc.skipped, r.InstanceInfo.Type) {
+					t.Errorf("imported %s from shared", r.InstanceInfo.Type)
+				}
+			}
+			if tc.id != "" && !slices.Contains(ids, tc.id) {
+				t.Errorf("missing %s in %q", tc.id, ids)
+			}
+			for _, kind := range tc.skipped {
+				if strings.Count(output.String(), "skipping "+kind+":") != 1 {
+					t.Errorf("want one line for %s, got %s", kind, &output)
+				}
 			}
 		})
 	}
