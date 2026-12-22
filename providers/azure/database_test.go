@@ -23,6 +23,8 @@ func (sqlDiscoveryTransport) Do(req *http.Request) (*http.Response, error) {
 	switch req.URL.Path {
 	case "/subscriptions/sub/providers/Microsoft.Sql/servers", "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Sql/servers":
 		body = `{"value":[{"id":"` + sqlServerID + `","name":"example"}]}`
+	case "/subscriptions/sub/resourcegroups":
+		body = `{"value":[{"name":"rg"}]}`
 	case sqlServerID + "/databases":
 		body = `{"value":[{"name":"master"},{"id":"` + sqlServerID + `/databases/orders","name":"orders"}]}`
 	case sqlServerID + "/elasticPools":

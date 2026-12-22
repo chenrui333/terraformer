@@ -61,7 +61,11 @@ func (g *KeyVaultGenerator) InitResources() error {
 			if err != nil {
 				return err
 			}
-			for _, vault := range page.Value {
+			items, err := unmanaged(&g.AzureService, page.Value, func(r *armkeyvault.TrackedResource) *string { return r.ID }, "key_vault")
+			if err != nil {
+				return err
+			}
+			for _, vault := range items {
 				resources = append(resources, terraformutils.NewSimpleResource(
 					*vault.ID,
 					*vault.Name,

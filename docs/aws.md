@@ -248,6 +248,9 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * Metric alarms that a target-tracking scaling policy creates and rewrites are skipped.
     * Dashboards are global. When you import several regions, select `aws_cloudwatch_dashboard` in only one of them to avoid duplicate ownership.
     * CloudWatch type filters select only the requested resource types. For example, `--filter=aws_cloudwatch_dashboard=operations` does not read alarms or EventBridge.
+    * EventBridge discovery stops the import if any bus, rule, target, archive or API destination cannot be read. Rules managed by AWS services, and their targets, are skipped.
+    * Targets whose HTTP headers, query or path parameters look like credentials are skipped and logged by ID, as are API destinations with a possible credential in the endpoint. Other target input is imported as is: review it before sharing output.
+    * Rule IDs are `rule` on the default bus and `bus/rule` elsewhere. Target IDs append `/target_id`, e.g. `--filter='Type=cloudwatch_event_target;Name=id;Value=orders/daily/queue'`.
 *   `codebuild`
     * `aws_codebuild_project`
 *   `codecommit`
@@ -705,6 +708,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_pinpointsmsvoicev2_phone_number`
 *   `pipes`
     * `aws_pipes_pipe`
+    * Pipes whose HTTP headers or query parameters look like credentials are skipped and logged by name.
 *   `quicksight`
     * `aws_quicksight_folder`
     * `aws_quicksight_folder_membership`
@@ -806,6 +810,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_s3_bucket_server_side_encryption_configuration`
     * `aws_s3_bucket_versioning`
     * `aws_s3_bucket_website_configuration`
+    * Bucket ID filters apply before configuration reads, so `--filter='Type=s3_bucket;Name=id;Value=my-bucket'` needs access to that bucket only. A denied configuration read stops the import instead of omitting the setting.
 *   `s3control`
     * `aws_s3_account_public_access_block`
     * `aws_s3_access_point`
@@ -858,6 +863,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
 *   `scheduler`
     * `aws_scheduler_schedule`
     * `aws_scheduler_schedule_group`
+    * Groups being deleted are skipped with their schedules. Target input is imported as is: review it before sharing output.
 *   `secretsmanager`
     * `aws_secretsmanager_secret`
     * `aws_secretsmanager_secret_policy`
@@ -909,6 +915,8 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_sns_topic_data_protection_policy`
     * `aws_sns_topic_policy`
     * `aws_sns_topic_subscription`
+    * The policy AWS assigns to a new topic is not imported. Customized policies belong to `aws_sns_topic_policy`, not to the topic.
+    * Subscriptions that are unconfirmed, use email, or belong to another account are skipped. HTTP and HTTPS subscriptions are also skipped, and logged by ARN, if the endpoint may carry a credential: userinfo, a query, or a path segment that looks like a key. This account's subscriptions to topics in other accounts are not discovered.
 *   `ssoadmin`
     * `aws_ssoadmin_account_assignment`
     * `aws_ssoadmin_customer_managed_policy_attachment`

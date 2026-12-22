@@ -21,6 +21,7 @@ def case(key):
         base + '/authentication/flows': [],
         base + '/components': [],
         base + '/groups': [],
+        base + '/default-groups': [],
         base + '/users': [],
         base + '/client-scopes': [],
         base + '/clients': [],
@@ -47,7 +48,8 @@ def case(key):
                 'KEYCLOAK_CLIENT_ID': client, 'KEYCLOAK_CLIENT_SECRET': secret},
         'hosts': [host_name], 'sensitive': [secret, token],
         'discovery': [f'{base}/{name}' for name in (
-            'roles', 'authentication/required-actions', 'authentication/flows', 'components', 'groups', 'users',
+            'roles', 'authentication/required-actions', 'authentication/flows', 'components', 'groups', 'default-groups',
+            'users',
             'client-scopes', 'clients')],
         'reads': [detail, detail + '/composites'],
         'expected': {'keycloak_role': [role['id']]}, 'route': route,

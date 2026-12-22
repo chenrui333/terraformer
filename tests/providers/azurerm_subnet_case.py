@@ -2,11 +2,12 @@
 """A routed application subnet with a NAT gateway, NSG, and split child resources."""
 import re
 
-from azurerm_case import GROUP, GROUP_ID, arm_case
+from azurerm_case import BASE, GROUP_ID, GROUP_LIST, arm_case, managed
 
 
 def case(key):
     network = GROUP_ID + '/providers/Microsoft.Network/'
+    listing = BASE + '/providers/Microsoft.Network/'
     vnets = network + 'virtualNetworks'
     vnet = {'name': 'fixture-vnet', 'id': vnets + '/fixture-vnet', 'type': 'Microsoft.Network/virtualNetworks'}
     subnets = vnet['id'] + '/subnets'
@@ -36,14 +37,20 @@ def case(key):
     group = {'id': group_id, 'name': 'apps-nsg', 'type': 'Microsoft.Network/networkSecurityGroups', 'location': 'eastus',
              'properties': {'provisioningState': 'Succeeded', 'securityRules': [rule], 'subnets': [{'id': subnet_id}]}}
     version = '2025-05-01'
+
+    def node(collection):
+        return managed({'id': f'{network}{collection}/nodes', 'name': 'nodes'})
+
     links = {'azurerm_subnet_network_security_group_association': ('network_security_group_id', group_id),
              'azurerm_subnet_route_table_association': ('route_table_id', table_id),
              'azurerm_subnet_nat_gateway_association': ('nat_gateway_id', nat_id)}
     result = arm_case(
-        ['--resources=subnet,network_security_group,route_table', '--resource-group=' + GROUP],
-        {vnets: (version, [vnet]), subnets: (version, [subnet]), network + 'serviceEndpointPolicies': (version, []),
-         tables: (version, [table]), routes: (version, [route]), network + 'routeFilters': (version, []),
-         groups: (version, [group]), rules: (version, [rule])},
+        ['--resources=subnet,network_security_group,route_table'],
+        {listing + 'virtualNetworks': (version, [managed(vnet), vnet]), subnets: (version, [subnet]), **GROUP_LIST,
+         listing + 'ServiceEndpointPolicies': (version, [node('serviceEndpointPolicies')]),
+         listing + 'routeTables': (version, [managed(table), table]), routes: (version, [route]),
+         listing + 'routeFilters': (version, [node('routeFilters')]),
+         listing + 'networkSecurityGroups': (version, [managed(group), group]), rules: (version, [rule])},
         '2025-07-01', [subnet, table, route, group, rule],
         {'azurerm_subnet': [subnet_id], 'azurerm_network_security_group': [group_id],
          'azurerm_network_security_rule': [rule['id']], 'azurerm_route_table': [table_id],

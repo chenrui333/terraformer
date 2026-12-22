@@ -9,12 +9,33 @@ import (
 	"github.com/keycloak/terraform-provider-keycloak/keycloak"
 )
 
-func (g RealmGenerator) createGroupResources(groups []*keycloak.Group) []terraformutils.Resource {
+// groupNames returns the address of each group by ID. Groups under different
+// parents can share a name, so those also carry their ID.
+func groupNames(groups []*keycloak.Group) map[string]string {
+	key := func(group *keycloak.Group) string {
+		return normalizeResourceName(group.RealmId) + "_" + normalizeResourceName(group.Name)
+	}
+	count := make(map[string]int, len(groups))
+	for _, group := range groups {
+		count[key(group)]++
+	}
+	names := make(map[string]string, len(groups))
+	for _, group := range groups {
+		name := key(group)
+		if count[name] > 1 {
+			name += "_" + group.Id
+		}
+		names[group.Id] = name
+	}
+	return names
+}
+
+func (g RealmGenerator) createGroupResources(groups []*keycloak.Group, names map[string]string) []terraformutils.Resource {
 	var resources []terraformutils.Resource
 	for _, group := range groups {
 		resources = append(resources, terraformutils.NewResource(
 			group.Id,
-			"group_"+normalizeResourceName(group.RealmId)+"_"+normalizeResourceName(group.Name),
+			"group_"+names[group.Id],
 			"keycloak_group",
 			"keycloak",
 			map[string]string{
@@ -41,10 +62,10 @@ func (g RealmGenerator) createDefaultGroupResource(realmID string) terraformutil
 	)
 }
 
-func (g RealmGenerator) createGroupMembershipsResource(realmID, groupID, groupName string, members []string) terraformutils.Resource {
+func (g RealmGenerator) createGroupMembershipsResource(realmID, groupID, name string, members []string) terraformutils.Resource {
 	return terraformutils.NewResource(
 		realmID+"/group-memberships/"+groupID,
-		"group_memberships_"+normalizeResourceName(realmID)+"_"+normalizeResourceName(groupName),
+		"group_memberships_"+name,
 		"keycloak_group_memberships",
 		"keycloak",
 		map[string]string{
@@ -57,16 +78,17 @@ func (g RealmGenerator) createGroupMembershipsResource(realmID, groupID, groupNa
 	)
 }
 
-func (g RealmGenerator) createGroupRolesResource(realmID, groupID, groupName string, roles []string) terraformutils.Resource {
+func (g RealmGenerator) createGroupRolesResource(realmID, groupID, name string) terraformutils.Resource {
 	return terraformutils.NewResource(
 		realmID+"/"+groupID,
-		"group_roles_"+normalizeResourceName(realmID)+"_"+normalizeResourceName(groupName),
+		"group_roles_"+name,
 		"keycloak_group_roles",
 		"keycloak",
 		map[string]string{
-			"realm_id":  realmID,
-			"group_id":  groupID,
-			"roles_ids": strings.Join(roles, ","),
+			"realm_id": realmID,
+			"group_id": groupID,
+			// Without this the provider reads only roles already in state.
+			"exhaustive": "true",
 		},
 		[]string{},
 		map[string]interface{}{},

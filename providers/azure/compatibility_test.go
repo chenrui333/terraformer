@@ -32,6 +32,8 @@ func (tr *webTransport) Do(req *http.Request) (*http.Response, error) {
 	switch req.URL.Path {
 	case siteRoot, "/subscriptions/sub/providers/Microsoft.Web/sites":
 		body = `{"value":[{"kind":"app","name":"first","id":"` + siteRoot + `/first","properties":{"serverFarmId":"` + planRoot + `/shared"}},{"kind":"functionapp,linux"},{"kind":"app,workflowapp"}],"nextLink":"https://management.azure.com/next"}`
+	case "/subscriptions/sub/resourcegroups":
+		body = `{"value":[{"name":"rg"}]}`
 	case "/next":
 		body = `{"value":[{"kind":"app,linux,container","name":"next","id":"` + siteRoot + `/next","properties":{"serverFarmId":"` + planRoot + `/shared"}},{"kind":"app","name":"win","id":"` + siteRoot + `/win","properties":{"serverFarmId":"` + planRoot + `/other"}}]}`
 	case planRoot + "/shared":

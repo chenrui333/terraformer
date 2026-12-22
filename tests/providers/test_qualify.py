@@ -100,7 +100,7 @@ class SelectionTest(unittest.TestCase):
     def test_selectors(self):
         everything = functional.select(['all'])
         self.assertLessEqual({'google-beta', 'kubernetes', 'vault', 'vault_auth'}, set(everything))
-        self.assertEqual(functional.select(['vault_auth', 'vault']), ['vault_auth', 'vault', 'vault_mount'])
+        self.assertEqual(functional.select(['vault_auth', 'vault']), ['vault_auth', 'vault', 'vault_mount', 'vault_roles'])
         self.assertEqual(functional.select(['google-beta']), ['google-beta'])
         self.assertEqual(functional.select(['helm', 'kubernetes']), ['kubernetes'])
         self.assertNotIn('google-beta', functional.select(['google']))

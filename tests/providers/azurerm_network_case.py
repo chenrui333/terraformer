@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """Azure virtual network and a static public address allocated from a prefix."""
-from azurerm_case import GROUP, GROUP_ID, arm_case
+from azurerm_case import BASE, GROUP_ID, GROUP_LIST, arm_case, managed
 
 
 def case(key):
     network = GROUP_ID + '/providers/Microsoft.Network/'
+    listing = BASE + '/providers/Microsoft.Network/'
     vnets = network + 'virtualNetworks'
     prefixes = network + 'publicIPPrefixes'
     addresses = network + 'publicIPAddresses'
@@ -32,8 +33,10 @@ def case(key):
               'publicIPAllocationMethod': 'Static', 'publicIPPrefix': {'id': prefix_id},
               'ipAddress': '192.0.2.7', 'idleTimeoutInMinutes': 10}}
     return arm_case(
-        ['--resources=virtual_network,public_ip', '--resource-group=' + GROUP],
-        {vnets: ('2025-05-01', [vnet]), prefixes: ('2025-05-01', [prefix]), addresses: ('2025-05-01', [ip])},
+        ['--resources=virtual_network,public_ip'],
+        {listing + 'virtualNetworks': ('2025-05-01', [managed(vnet), vnet]), **GROUP_LIST,
+         listing + 'publicIPPrefixes': ('2025-05-01', [managed(prefix), prefix]),
+         listing + 'publicIPAddresses': ('2025-05-01', [managed(ip), ip])},
         '2025-07-01', [vnet, prefix, ip],
         {'azurerm_virtual_network': [vnet_id], 'azurerm_public_ip_prefix': [prefix_id],
          'azurerm_public_ip': [ip_id]},

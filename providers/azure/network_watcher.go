@@ -14,6 +14,8 @@ type NetworkWatcherGenerator struct {
 	AzureService
 }
 
+var watcherKinds = []string{"network_watcher", "network_watcher_flow_log", "virtual_machine_packet_capture", "virtual_machine_scale_set_packet_capture"}
+
 func (az *NetworkWatcherGenerator) listResources() ([]*armnetwork.Watcher, error) {
 	subscriptionID, resourceGroup, credential, clientOptions := az.getClientArgs()
 	client, err := armnetwork.NewWatchersClient(subscriptionID, credential, clientOptions)
@@ -41,7 +43,7 @@ func (az *NetworkWatcherGenerator) listResources() ([]*armnetwork.Watcher, error
 			resources = append(resources, page.Value...)
 		}
 	}
-	return resources, nil
+	return unmanaged(&az.AzureService, resources, func(r *armnetwork.Watcher) *string { return r.ID }, az.selectedKinds(watcherKinds...)...)
 }
 
 func (az *NetworkWatcherGenerator) appendResource(resource *armnetwork.Watcher) {
@@ -135,7 +137,7 @@ func validCaptureStorage(location *armnetwork.PacketCaptureStorageLocation) bool
 }
 
 func (az *NetworkWatcherGenerator) selectedWatcherType(kind string) bool {
-	return az.selectedType(kind, "network_watcher", "network_watcher_flow_log", "virtual_machine_packet_capture", "virtual_machine_scale_set_packet_capture")
+	return az.selectedType(kind, watcherKinds...)
 }
 
 func (az *NetworkWatcherGenerator) InitResources() error {

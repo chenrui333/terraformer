@@ -3,6 +3,8 @@
 package aws
 
 import (
+	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -116,5 +118,43 @@ func TestSchedulerInitialCleanupHonorsTypedFilters(t *testing.T) {
 	}
 	if got := g.Resources[0].InstanceInfo.Type; got != "aws_scheduler_schedule" {
 		t.Fatalf("InitialCleanup() kept resource type = %q, want aws_scheduler_schedule", got)
+	}
+}
+
+func TestSchedulerDiscoverySkipsDeletingGroupsAndRejectsTokenCycles(t *testing.T) {
+	repeat := false
+	service := discoveryService(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/schedule-groups" {
+			return sqsDiscoveryResponse(200, `{"ScheduleGroups":[{"Name":"old","State":"DELETING"},{"Name":"live","State":"ACTIVE"}]}`)
+		}
+		if repeat {
+			return sqsDiscoveryResponse(200, `{"Schedules":[],"NextToken":"again"}`)
+		}
+		return sqsDiscoveryResponse(200, `{"Schedules":[{"GroupName":"old","Name":"a"},{"GroupName":"live","Name":"b"}]}`)
+	})
+	g := &SchedulerGenerator{AWSService: service}
+	if err := g.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Resources) != 2 || g.Resources[0].InstanceState.ID != "live" || g.Resources[1].InstanceState.ID != "live/b" {
+		t.Fatalf("unexpected inventory: %#v", g.Resources)
+	}
+	repeat = true
+	if err := g.InitResources(); err == nil || !strings.Contains(err.Error(), "ListSchedules: repeated") {
+		t.Fatalf("expected ListSchedules cycle error, got %v", err)
+	}
+}
+
+func TestSchedulerPostConvertHookDropsUnsetWindow(t *testing.T) {
+	schedule, _ := newSchedulerScheduleResource("default", "daily")
+	window := map[string]interface{}{"mode": "OFF", "maximum_window_in_minutes": "0"}
+	schedule.Item = map[string]interface{}{"flexible_time_window": []interface{}{window}}
+	g := &SchedulerGenerator{}
+	g.Resources = []terraformutils.Resource{schedule}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	if len(window) != 1 || window["mode"] != "OFF" {
+		t.Fatalf("invalid flexible window: %v", window)
 	}
 }

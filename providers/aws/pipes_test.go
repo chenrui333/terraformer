@@ -32,3 +32,17 @@ func TestNewPipesPipeResource(t *testing.T) {
 		})
 	}
 }
+
+func TestPipesPostRefreshCleanupDropsHTTPCredentials(t *testing.T) {
+	g := &PipesGenerator{}
+	for name, header := range map[string]string{"safe": "X-Source", "secret": "X-Api-Key"} {
+		pipe, _ := newPipesPipeResource(name)
+		pipe.InstanceState.Attributes["target_parameters.0.http_parameters.0.header_parameters."+header] = "value"
+		pipe.InstanceState.Attributes["target_parameters.0.http_parameters.0.header_parameters.%"] = "1"
+		g.Resources = append(g.Resources, pipe)
+	}
+	g.PostRefreshCleanup()
+	if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != "safe" {
+		t.Fatalf("unexpected pipes after cleanup: %#v", g.Resources)
+	}
+}

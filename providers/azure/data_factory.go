@@ -66,6 +66,15 @@ var (
 	}
 )
 
+// dataFactoryKinds returns every type that a factory listing can produce.
+func dataFactoryKinds() []string {
+	kinds := []string{"data_factory", "data_factory_pipeline", "data_factory_data_flow"}
+	for _, kind := range SupportedResources {
+		kinds = append(kinds, strings.TrimPrefix(kind, "azurerm_"))
+	}
+	return kinds
+}
+
 func getResourceTypeFrom(azureResourceName string) string {
 	return SupportedResources[azureResourceName]
 }
@@ -119,7 +128,7 @@ func (az *DataFactoryGenerator) listFactories() ([]*armdatafactory.Factory, erro
 			resources = append(resources, page.Value...)
 		}
 	}
-	return resources, nil
+	return unmanaged(&az.AzureService, resources, func(r *armdatafactory.Factory) *string { return r.ID }, dataFactoryKinds()...)
 }
 
 func (az *DataFactoryGenerator) createDataFactoryResources(dataFactories []*armdatafactory.Factory) ([]terraformutils.Resource, error) {

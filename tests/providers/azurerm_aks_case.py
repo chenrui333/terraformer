@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """AKS VMSS user pool with subnet, autoscaler, zones and rolling upgrade policy."""
-from azurerm_case import BASE, GROUP_ID, arm_case
+from azurerm_case import BASE, GROUP_ID, GROUP_LIST, arm_case, managed
 from azurerm_identity_case import ISSUER
 
 
@@ -30,7 +30,7 @@ def case(key):
     listed = dict(pool, id=pool_id.replace('/resourceGroups/', '/resourcegroups/'))
     result = arm_case(
         ['--resources=aks'],
-        {BASE + collection: (version, [failed], [cluster]), pools: (version, [system, canceled], [listed])},
+        {BASE + collection: (version, [failed], [managed(cluster), cluster]), **GROUP_LIST, pools: (version, [system, canceled], [listed])},
         version, [pool], {'azurerm_kubernetes_cluster_node_pool': [pool_id]},
     )
 

@@ -246,7 +246,7 @@ Container registry webhooks with custom headers, or with credentials or a query 
 
 ### Resources that Azure manages
 
-Without `-R`, `load_balancer`, `network_interface`, `private_dns` and `role_assignment` skip resource groups that another resource manages, such as the `MC_` group of an AKS cluster. Use `-R`, or an exact ID filter for anything but a role assignment, to import from such a group. These objects are skipped as well:
+Without `-R`, Terraformer skips resource groups that another Azure resource manages, such as the `MC_` group of an AKS cluster, and everything in them. A group counts as managed when its `managedBy` value is an Azure resource ID. Groups where you set `managed_by` to other text, such as a team name, are imported. This needs permission to list resource groups, and the import fails if an object's group is missing from that list. Use `-R`, or an exact ID filter for anything but a role assignment, to import from such a group. These objects are skipped as well:
 
 - network interfaces that belong to a private endpoint or private link service
 - load balancer NAT rules that a scale set's NAT pool creates
@@ -295,8 +295,6 @@ If your custom `--path-pattern` omits `{output}`, change the pattern to point to
 ### Virtual networks and subnets
 
 Use `-r virtual_network,subnet,network_security_group,route_table` to import a network, its subnets and associations, security rules and routes. Terraformer generates standalone subnets, security rules and routes rather than managing them a second time inside their parents. Subnet associations use the full subnet ID.
-
-Without `-R`, `network_security_group` and `route_table` skip resource groups managed by another Azure resource, such as the `MC_*` node group of an AKS cluster. This needs permission to list resource groups. Use `-R` or an exact ID filter to import from a managed group.
 
 ### Storage containers and blobs
 

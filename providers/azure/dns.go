@@ -47,6 +47,10 @@ func (g *DNSGenerator) InitResources() error {
 	}
 	kinds := recordKinds(dnsRecordKinds)
 	family := append([]string{"dns_zone"}, kinds...)
+	zones, err = unmanaged(&g.AzureService, zones, func(r *armdns.Zone) *string { return r.ID }, g.selectedKinds(family...)...)
+	if err != nil {
+		return err
+	}
 	g.shapeFilters(dnsZoneShape, "dns_zone")
 	g.shapeFilters(dnsZoneShape+"/*/*", kinds...)
 	for _, zone := range zones {

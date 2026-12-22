@@ -4,6 +4,7 @@ package azure
 
 import (
 	"context"
+	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -67,6 +68,11 @@ func (g *VirtualMachineGenerator) InitResources() error {
 		resourceType := "azurerm_linux_virtual_machine"
 		if isWindows {
 			resourceType = "azurerm_windows_virtual_machine"
+		}
+		if skip, err := g.skipManaged(*vm.ID, strings.TrimPrefix(resourceType, "azurerm_")); err != nil {
+			return err
+		} else if skip {
+			continue
 		}
 		resources = append(resources, terraformutils.NewSimpleResource(
 			*vm.ID, *vm.Name, resourceType, "azurerm", []string{}))

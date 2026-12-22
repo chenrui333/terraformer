@@ -40,6 +40,7 @@ func (g *CodeBuildGenerator) InitResources() error {
 }
 
 func (g *CodeBuildGenerator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
 	for _, r := range g.Resources {
 		if r.InstanceInfo.Type != "aws_codebuild_project" {
 			continue
