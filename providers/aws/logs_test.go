@@ -773,17 +773,17 @@ func TestLogsTransformerConfigAttributes(t *testing.T) {
 	}
 }
 
-func TestLogsTransformerLogGroupARN(t *testing.T) {
+func TestLogsLogGroupARN(t *testing.T) {
 	logGroupARN := "arn:aws:logs:us-east-1:123456789012:log-group:/aws/lambda/example"
-	if got := logsTransformerLogGroupARN(types.LogGroup{LogGroupArn: &logGroupARN}); got != logGroupARN {
-		t.Fatalf("logsTransformerLogGroupARN() = %q, want %q", got, logGroupARN)
+	if got := logsLogGroupARN(types.LogGroup{LogGroupArn: &logGroupARN}); got != logGroupARN {
+		t.Fatalf("logsLogGroupARN() = %q, want %q", got, logGroupARN)
 	}
 	arnWithWildcard := logGroupARN + ":*"
-	if got := logsTransformerLogGroupARN(types.LogGroup{Arn: &arnWithWildcard}); got != logGroupARN {
-		t.Fatalf("logsTransformerLogGroupARN() = %q, want %q", got, logGroupARN)
+	if got := logsLogGroupARN(types.LogGroup{Arn: &arnWithWildcard}); got != logGroupARN {
+		t.Fatalf("logsLogGroupARN() = %q, want %q", got, logGroupARN)
 	}
-	if got := logsTransformerLogGroupARN(types.LogGroup{}); got != "" {
-		t.Fatalf("logsTransformerLogGroupARN() = %q, want empty", got)
+	if got := logsLogGroupARN(types.LogGroup{}); got != "" {
+		t.Fatalf("logsLogGroupARN() = %q, want empty", got)
 	}
 }
 

@@ -39,14 +39,13 @@ func TestNatGatewayFilterDeletedState(t *testing.T) {
 
 	resources := g.createResources(output)
 
-	if len(resources) != 3 {
-		t.Fatalf("expected 3 resources, got %d", len(resources))
+	if len(resources) != 2 {
+		t.Fatalf("expected 2 resources, got %d", len(resources))
 	}
 
 	expectedIDs := map[string]bool{
 		"nat-available": false,
 		"nat-pending":   false,
-		"nat-failed":    false,
 	}
 	for _, r := range resources {
 		expectedIDs[r.InstanceState.ID] = true
