@@ -1,0 +1,52 @@
+tests/providers/test_functional.py
+  h_9df9c32c3f321d 1-33,44-46,48-119,126-147
+  h_9df9c32c3f321d 34-43,47,120-125
+tests/providers/kafka_case.py
+  h_9df9c32c3f321d 45,50-51,78-81,88,90,92
+tests/providers/vault_case.py
+  h_9df9c32c3f321d 23-24,29
+tests/providers/xenorchestra_case.py
+  h_9df9c32c3f321d 40,74
+tests/providers/functional.py
+  h_9df9c32c3f321d 12,15,22,45-83,95-99,104-107,113-115,117-118,120-125,142,155-159,165-184,186-188,239-246,250-254,257-259,261-267,298-303,328-329
+  h_9df9c32c3f321d 26-39,209-210,255-256,311,313-315
+tests/providers/cloudflare_workers_case.py
+  h_9df9c32c3f321d 99,102-103
+tests/providers/yandex/main.go
+  h_9df9c32c3f321d 38,69-92,98-99,102
+tests/providers/grafana_case.py
+  h_9df9c32c3f321d 24,41-44,49-50
+tests/providers/mikrotik_case.py
+  h_9df9c32c3f321d 41
+tests/providers/yandex_case.py
+  h_9df9c32c3f321d 14,25-28,32,34-35
+tests/providers/tencentcloud_case.py
+  h_9df9c32c3f321d 47-50
+.github/workflows/qualify-providers.yml
+  h_9df9c32c3f321d 8-11
+.github/workflows/test.yml
+  h_9df9c32c3f321d 44-45
+docs/provider-architecture.md
+  h_9df9c32c3f321d 266-284,289-294
+tests/providers/affected.py
+  h_9df9c32c3f321d 10-12,16-19,26-27,29-30
+tests/providers/functional.sh
+  h_9df9c32c3f321d 19-25,27,47,49-54
+tests/providers/qualify.py
+  h_9df9c32c3f321d 74-81
+tests/providers/test_affected.py
+  h_9df9c32c3f321d 19-32
+tests/providers/test_qualify.py
+  h_9df9c32c3f321d 8-9,53-82,84-87,89-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "350e9d34008821d20a6a0f34c7e6308028957278",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
