@@ -1,0 +1,14 @@
+providers/azure/arm_inventory.go
+  h_9df9c32c3f321d 162-163,165,167-168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "29992f0b0fcccba19b91df0745d5a12660dd8b90",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
