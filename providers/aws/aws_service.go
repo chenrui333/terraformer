@@ -4,7 +4,6 @@ package aws
 
 import (
 	"context"
-	"regexp"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/sts"
@@ -25,7 +24,10 @@ func (s *AWSService) bindConfig(load func() (aws.Config, error)) {
 	s.loadConfig = load
 }
 
-var awsVariable = regexp.MustCompile(`(\${[0-9A-Za-z:]+})`)
+// Policies, templates and queries use both markers for their own variables:
+// ${aws:PrincipalTag/team}, ${aws:username, 'none'} or a literal ${*}. HCL
+// has no use for either in a value that AWS returned.
+var hclTemplateMarkers = strings.NewReplacer("${", "$${", "%{", "%%{")
 
 func (s *AWSService) generateConfig() (aws.Config, error) {
 	if s.loadConfig != nil {
@@ -67,9 +69,14 @@ func loadAWSConfig(ctx context.Context, profile, region string) (aws.Config, err
 	return config.LoadDefaultConfig(ctx, loadOptions...)
 }
 
-// for CF interpolation and IAM Policy variables
+// escapeAwsInterpolation escapes a value exactly as AWS returned it. Call it
+// once, before adding Terraform references.
 func (*AWSService) escapeAwsInterpolation(str string) string {
-	return awsVariable.ReplaceAllString(str, "$$$1")
+	return escapeHCLTemplate(str)
+}
+
+func escapeHCLTemplate(str string) string {
+	return hclTemplateMarkers.Replace(str)
 }
 
 // arnLastSegment returns the substring after the last occurrence of sep in s.

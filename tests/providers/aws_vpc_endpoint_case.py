@@ -7,7 +7,8 @@ from aws_api import ACCOUNT, REGION, query_case
 def case(key):
     endpoint = "vpce-0123456789abcdef0"
     service = f"com.amazonaws.{REGION}.s3"
-    policy = '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"*"}]}'
+    policy = ('{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"*",'
+              '"Condition":{"StringEquals":{"s3:ExistingObjectTag/team":"${aws:PrincipalTag/team}"}}}]}')
 
     def respond(action, params):
         if action == "DescribeVpcEndpoints":

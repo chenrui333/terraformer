@@ -296,6 +296,7 @@ func (g *MskGenerator) InitResources() error {
 }
 
 func (g *MskGenerator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
 	for _, r := range g.Resources {
 		if r.InstanceInfo.Type != "aws_msk_cluster" {
 			continue

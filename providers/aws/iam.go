@@ -671,16 +671,12 @@ func (g *IamGenerator) getServiceLinkedRoles(svc *iamSDKReader) error {
 	return nil
 }
 
-// AWS policy variables can include paths (e.g. ${aws:PrincipalTag/team}).
-// Escape the raw policy once, including Terraform's directive marker.
 func wrapIAMPolicy(item map[string]any, field string) {
 	policy, _ := item[field].(string)
 	if policy == "" {
 		return
 	}
-	policy = strings.ReplaceAll(policy, "${", "$${")
-	policy = strings.ReplaceAll(policy, "%{", "%%{")
-	item[field] = "<<POLICY\n" + policy + "\nPOLICY"
+	item[field] = "<<POLICY\n" + escapeHCLTemplate(policy) + "\nPOLICY"
 }
 
 func (g *IamGenerator) PostRefreshCleanup() {

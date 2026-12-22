@@ -47,6 +47,7 @@ func (g *EsGenerator) InitResources() error {
 }
 
 func (g *EsGenerator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
 	for _, r := range g.Resources {
 		if r.InstanceInfo.Type != "aws_elasticsearch_domain" {
 			continue
