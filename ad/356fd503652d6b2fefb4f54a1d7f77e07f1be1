@@ -1,0 +1,26 @@
+docs/aws.md
+  h_9df9c32c3f321d 438,703-704
+providers/aws/es.go
+  h_9df9c32c3f321d 9,26-27
+providers/aws/opensearch_test.go
+  h_9df9c32c3f321d 286-323
+providers/aws/rds.go
+  h_9df9c32c3f321d 9,58-67,169,425-427,612-615,622-636
+providers/aws/rds_test.go
+  h_9df9c32c3f321d 206-247
+tests/providers/aws_rds_instances_case.py
+  h_9df9c32c3f321d 81-87,126
+tests/providers/aws_rds_snapshots_case.py
+  h_9df9c32c3f321d 1-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ad356fd503652d6b2fefb4f54a1d7f77e07f1be1",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
