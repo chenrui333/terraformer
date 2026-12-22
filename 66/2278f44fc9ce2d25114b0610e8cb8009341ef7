@@ -1,0 +1,56 @@
+docs/aws.md
+  h_9df9c32c3f321d 54-55,215,727,744,919-920,930
+providers/aws/alb.go
+  h_9df9c32c3f321d 8-9,14-16,29,36-38,40-50,71,78-80,104,115-117,131,149,158-160,181-189,194-197,208-210,212-250,252-261,267-270,272,274-280,283-350,400-401,404
+providers/aws/alb_test.go
+  h_9df9c32c3f321d 6-13,21-169
+providers/aws/cloud_front.go
+  h_9df9c32c3f321d 134-140,281,291-293,394,418-420,429,460-462,471,481-483,502,529-531,540,564-566,575,599-601,610,637-639,648,672-674,699,709-711,750,764-766,768-769,806,813-815
+providers/aws/cloud_front_test.go
+  h_9df9c32c3f321d 11,236-257,265-276
+providers/aws/route53.go
+  h_9df9c32c3f321d 41,48-50,70-73,76,78,140,147-149,167,175-177,191,199-201,266,268,271,273
+providers/aws/route53_test.go
+  h_9df9c32c3f321d 8-9,113-203
+providers/aws/route_table.go
+  h_9df9c32c3f321d 44,47-50,99,101,108-111,123-130,133
+providers/aws/route_table_test.go
+  h_9df9c32c3f321d 6,14-15,35-54,59,86,110,122
+providers/aws/sg.go
+  h_9df9c32c3f321d 299,307-309
+providers/aws/transit_gateway.go
+  h_9df9c32c3f321d 8,53,56,58,72,79-81,90,97-99,101-109,112-114,116-117,128,135-137,158,165-167,219,226-228,237,246-248,271,280-282,309,316-318,329,336-338,349,356-358,401,408-410,431,440-442,456,463-465,490,499-501,515,528-530,849,857-859,872,882-884
+providers/aws/transit_gateway_test.go
+  h_9df9c32c3f321d 7-9,29-30,35-37,39-135,273-279
+providers/aws/vpc_endpoint.go
+  h_9df9c32c3f321d 7,24,26-36,40-41,59,66-68
+providers/aws/vpc_endpoint_service.go
+  h_9df9c32c3f321d 35,42-44
+providers/aws/vpc_endpoint_test.go
+  h_9df9c32c3f321d 6,65-82
+tests/providers/aws_alb_case.py
+  h_9df9c32c3f321d 2-4,9-11,18-23,41,80-84,91-93,104-110,115-127,129-132,135,137-148
+tests/providers/aws_route53_case.py
+  h_9df9c32c3f321d 109-110
+tests/providers/aws_route_table_case.py
+  h_9df9c32c3f321d 4-5,22,26-30,50,56-62,67-68
+tests/providers/aws_sg_case.py
+  h_9df9c32c3f321d 4-5,33-43,47-48
+tests/providers/aws_transit_gateway_case.py
+  h_9df9c32c3f321d 10-11,19-20,27-29,31,51-57,73
+tests/providers/aws_vpc_endpoint_case.py
+  h_9df9c32c3f321d 32-37,41-42
+tests/providers/aws_vpc_endpoint_service_case.py
+  h_9df9c32c3f321d 42-48,53-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "662278f44fc9ce2d25114b0610e8cb8009341ef7",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
