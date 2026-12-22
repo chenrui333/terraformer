@@ -232,7 +232,7 @@ func ExportPlanFile(inventory *ImportPlan, path, filename string) (result error)
 	planfilePath := filepath.Join(path, filename)
 	log.Println("Saving planfile to", planfilePath)
 
-	if err := os.MkdirAll(path, 0o700); err != nil {
+	if err := terraformoutput.MkdirAll(path); err != nil {
 		return err
 	}
 	if !filepath.IsLocal(filename) || filepath.Base(filename) != filename || filename == "." {
@@ -287,7 +287,10 @@ func ExportPlanFile(inventory *ImportPlan, path, filename string) (result error)
 		return err
 	}
 	if previous == nil {
-		return os.Link(f.Name(), planfilePath)
+		if err := os.Link(f.Name(), planfilePath); err != nil {
+			return err
+		}
+		return syncPlan(path, planfilePath)
 	}
 	current, err := os.Lstat(planfilePath)
 	if err != nil {
@@ -296,5 +299,16 @@ func ExportPlanFile(inventory *ImportPlan, path, filename string) (result error)
 	if !os.SameFile(previous, current) {
 		return fmt.Errorf("plan changed while writing %s", planfilePath)
 	}
-	return os.Rename(f.Name(), planfilePath)
+	if err := os.Rename(f.Name(), planfilePath); err != nil {
+		return err
+	}
+	return syncPlan(path, planfilePath)
+}
+
+// The file was synced before it was installed; its new name was not.
+func syncPlan(dir, planfilePath string) error {
+	if err := terraformoutput.SyncDir(dir); err != nil {
+		return fmt.Errorf("plan saved to %s but may not survive power loss: %w", planfilePath, err)
+	}
+	return nil
 }
