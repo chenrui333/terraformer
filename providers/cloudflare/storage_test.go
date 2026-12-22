@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
@@ -34,12 +35,17 @@ func TestCloudflareStorageDiscoveries(t *testing.T) {
 			}
 			succeed := func() error { next = true; return nil }
 			err := runCloudflareStorageFamilyDiscoveries([]cloudflareStorageFamilyDiscovery{
-				{name: "queues", account: "account", resources: &resources, discover: fail},
+				{name: "queues", account: "account", resources: &resources, discover: func() error { return tc.err }},
 				{name: "nil discoverer"},
 				{name: "buckets", account: "account", resources: &resources, discover: succeed},
 			})
 			if (err == nil) != tc.skip || next != tc.skip || len(resources) != 0 || (err != nil && !errors.Is(err, tc.err)) {
 				t.Errorf("family error = %v, continued = %t, resources = %d", err, next, len(resources))
+			}
+			if err := runCloudflareStorageFamilyDiscoveries([]cloudflareStorageFamilyDiscovery{
+				{name: "queues", account: "account", resources: &resources, discover: fail},
+			}); !errors.Is(err, tc.err) || len(resources) != 0 {
+				t.Errorf("failure after adding a resource = %v, resources = %d", err, len(resources))
 			}
 			next = false
 			err = runCloudflareStorageChildDiscoveries([]cloudflareStorageChildDiscovery{
@@ -102,6 +108,38 @@ func TestR2JurisdictionRefusals(t *testing.T) {
 			t.Errorf("%s %s: error = %v, want skip %t", tc.jurisdiction, tc.body, err, tc.skip)
 		}
 		server.Close()
+	}
+}
+
+// The default jurisdiction answers, then the second EU page is refused with
+// words that would excuse a first request.
+func TestR2LaterPageFailureStopsImport(t *testing.T) {
+	bucket := `{"name":"one"}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Query().Get("cursor") != "":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":1,"message":"jurisdiction not enabled"}]}`))
+		case r.Header.Get("cf-r2-jurisdiction") == "eu":
+			_, _ = fmt.Fprintf(w, `{"success":true,"result":{"buckets":[%s]},"result_info":{"cursor":"next"}}`,
+				strings.TrimSuffix(strings.Repeat(bucket+",", cloudflarePageSize), ","))
+		default:
+			_, _ = w.Write([]byte(`{"success":true,"result":{"buckets":[]}}`))
+		}
+	}))
+	defer server.Close()
+	api, err := cf.NewWithAPIToken("test-token", cf.BaseURL(server.URL), cf.UsingRetryPolicy(0, 0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &StorageGenerator{}
+	err = runCloudflareStorageFamilyDiscoveries([]cloudflareStorageFamilyDiscovery{{
+		name: "R2 buckets", account: "account", resources: &g.Resources,
+		discover: func() error { return g.appendR2BucketResources(t.Context(), api, "account") },
+	}})
+	if !errors.Is(err, errCloudflareIncomplete) {
+		t.Errorf("error = %v, want an incomplete list", err)
 	}
 }
 

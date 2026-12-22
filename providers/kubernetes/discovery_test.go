@@ -387,8 +387,9 @@ func TestDeniedPatchKind(t *testing.T) {
 	})
 	for filter, fails := range map[string]bool{
 		"": false,
-		"labels='apiVersion=v1,kind=Secret,namespace=team,name=one'":    false,
-		"labels='apiVersion=v1,kind=ConfigMap,namespace=team,name=one'": true,
+		"labels='apiVersion=v1,kind=Secret,namespace=team,name=one'":         false,
+		"labels='apiVersion=v1,kind=ConfigMap,namespace=team,name=one'":      true,
+		"annotations='apiVersion=v1,kind=ConfigMap,namespace=team,name=one'": false,
 	} {
 		service := &MetadataPatch{AttributeName: "labels"}
 		if filter != "" {

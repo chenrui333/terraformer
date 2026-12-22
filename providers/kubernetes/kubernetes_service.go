@@ -78,7 +78,7 @@ func (s *KubernetesService) cluster() (*clusterClients, error) {
 
 // Patch services probe many kinds. RBAC or a vanished API can prevent a
 // kind from being listed, but once a snapshot starts every page is required.
-func (s *KubernetesService) listPatchItems(client dynamic.Interface, gv schema.GroupVersion, resource metav1.APIResource, visit func(runtime.Object)) error {
+func (s *KubernetesService) listPatchItems(client dynamic.Interface, gv schema.GroupVersion, resource metav1.APIResource, terraformType string, visit func(runtime.Object)) error {
 	rc := client.Resource(gv.WithResource(resource.Name))
 	listClient := dynamic.ResourceInterface(rc)
 	if resource.Namespaced {
@@ -89,7 +89,7 @@ func (s *KubernetesService) listPatchItems(client dynamic.Interface, gv schema.G
 		defer cancel()
 		page, err := listClient.List(ctx, opts)
 		if opts.Continue == "" && (apierrors.IsForbidden(err) || apierrors.IsNotFound(err)) {
-			if s.selectsKind(metadataPatchAPIVersion(gv), resource.Kind) {
+			if s.selectsKind(terraformType, metadataPatchAPIVersion(gv), resource.Kind) {
 				return nil, fmt.Errorf("%w: %w", importreport.Guidance(fmt.Sprintf("cannot list the selected %s %s; grant list permission or remove the selection", gv, resource.Name)), err)
 			}
 			reason := "RBAC denies list"
@@ -104,10 +104,11 @@ func (s *KubernetesService) listPatchItems(client dynamic.Interface, gv schema.G
 }
 
 // Patch import IDs start with the API version and kind of their object.
-func (s *KubernetesService) selectsKind(apiVersion, kind string) bool {
+func (s *KubernetesService) selectsKind(terraformType, apiVersion, kind string) bool {
+	service := strings.TrimPrefix(terraformType, "kubernetes_")
 	prefix := "apiVersion=" + apiVersion + ",kind=" + kind + ","
 	return slices.ContainsFunc(s.Filter, func(filter terraformutils.ResourceFilter) bool {
-		return filter.FieldPath == "id" && slices.ContainsFunc(filter.AcceptableValues, func(id string) bool {
+		return filter.FieldPath == "id" && filter.IsApplicable(service) && slices.ContainsFunc(filter.AcceptableValues, func(id string) bool {
 			return strings.HasPrefix(id, prefix)
 		})
 	})

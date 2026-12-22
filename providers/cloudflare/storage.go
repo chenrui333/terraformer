@@ -114,10 +114,11 @@ func runCloudflareStorageFamilyDiscoveries(discoveries []cloudflareStorageFamily
 			resourceCount = len(*discovery.resources)
 		}
 		if err := discovery.discover(); err != nil {
-			if discovery.resources != nil && resourceCount <= len(*discovery.resources) {
+			partial := discovery.resources != nil && resourceCount < len(*discovery.resources)
+			if partial {
 				*discovery.resources = (*discovery.resources)[:resourceCount]
 			}
-			if !cloudflareFeatureUnavailable(err) {
+			if partial || !cloudflareFeatureUnavailable(err) {
 				return fmt.Errorf("discover Cloudflare storage %s for %s: %w", discovery.name, discovery.account, err)
 			}
 			logCloudflareFeatureUnavailable("storage "+discovery.name, discovery.account)
@@ -209,6 +210,9 @@ func listR2BucketsInJurisdiction(
 				(cloudflareUnsupportedJurisdictionError(err) || cloudflareFeatureUnavailable(err)) {
 				logCloudflareFeatureUnavailable("R2 jurisdiction "+jurisdiction, accountID)
 				return nil, nil
+			}
+			if cursor != "" {
+				return nil, fmt.Errorf("%w: %w", errCloudflareIncomplete, err)
 			}
 			return nil, err
 		}

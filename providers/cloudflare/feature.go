@@ -8,12 +8,19 @@ import (
 	"strings"
 )
 
+// errCloudflareIncomplete marks a list that failed after its first page. The
+// feature is evidently available, so no answer can justify a skip.
+var errCloudflareIncomplete = errors.New("incomplete list")
+
 // cloudflareFeatureUnavailable reports that the plan lacks a feature or the
 // account never enabled it. Cloudflare returns these with several statuses,
 // including 403. A token without permission gets a different message, such as
 // "Authentication error" or "Unauthorized to access requested resource", and
 // must stop the import instead. Prefer a documented code over more wording.
 func cloudflareFeatureUnavailable(err error) bool {
+	if errors.Is(err, errCloudflareIncomplete) {
+		return false
+	}
 	var apiErr interface {
 		error
 		ErrorMessages() []string

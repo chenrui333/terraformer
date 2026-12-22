@@ -91,8 +91,11 @@ func (g *SecurityhubGenerator) skipOrganizationSettings(err error) error {
 	if !securityHubOptionalResourceUnavailable(err) {
 		return err
 	}
-	if awsIAMDenied(err) && (awsHasTypedFilter(g.Filter, securityHubOrganizationAdminAccountResourceType) ||
-		awsHasTypedFilter(g.Filter, securityHubOrganizationConfigurationResourceType)) {
+	denied := securityHubOrganizationConfigurationResourceType
+	if strings.Contains(err.Error(), "securityhub:ListOrganizationAdminAccounts") {
+		denied = securityHubOrganizationAdminAccountResourceType
+	}
+	if awsIAMDenied(err) && awsHasTypedFilter(g.Filter, denied) {
 		return awsDiscoveryError("Security Hub organization settings", err)
 	}
 	log.Print("Skipping Security Hub settings that this account does not administer or has not enabled")

@@ -239,7 +239,7 @@ func TestSecurityHubOrganizationDenial(t *testing.T) {
 	if !awsIAMDenied(denied) || awsIAMDenied(&smithy.GenericAPIError{Code: "AccessDeniedException", Message: "not subscribed"}) {
 		t.Fatal("cannot tell a policy denial from a service refusal")
 	}
-	for filter, fails := range map[string]bool{"": false, "securityhub_insight": false, "securityhub_organization_admin_account": true} {
+	for filter, fails := range map[string]bool{"": false, "securityhub_insight": false, "securityhub_organization_configuration": false, "securityhub_organization_admin_account": true} {
 		g := &SecurityhubGenerator{}
 		if filter != "" {
 			g.Filter = []terraformutils.ResourceFilter{{ServiceName: filter, FieldPath: "id", AcceptableValues: []string{"x"}}}
