@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/kinesis"
@@ -60,10 +61,38 @@ func (g *KinesisGenerator) shouldLoadStreamChildren(streamName string) bool {
 	if g.hasUntypedIDFilters() && !g.hasUntypedChildIDFilters() {
 		return false
 	}
-	return g.streamAllowsChildDiscovery(streamName) ||
-		g.hasTypedFilterFor("kinesis_stream_consumer") ||
-		g.hasTypedFilterFor("kinesis_resource_policy") ||
-		g.hasUntypedChildIDFilters()
+	if g.hasUntypedChildIDFilters() || g.hasTypedFilterFor("kinesis_stream_consumer") || g.hasTypedFilterFor("kinesis_resource_policy") {
+		return g.childIDFiltersAllowStream("kinesis_stream_consumer", streamName) ||
+			g.childIDFiltersAllowStream("kinesis_resource_policy", streamName)
+	}
+	return g.streamAllowsChildDiscovery(streamName)
+}
+
+// Child IDs are ARNs that name their stream, so other streams need no read.
+func (g *KinesisGenerator) childIDFiltersAllowStream(childType, streamName string) bool {
+	if !g.hasUntypedChildIDFilters() && !g.hasTypedFilterFor(childType) {
+		return false
+	}
+	for _, filter := range g.Filter {
+		if filter.FieldPath != "id" || !filter.IsApplicable(childType) {
+			continue
+		}
+		if !slices.ContainsFunc(filter.AcceptableValues, func(arn string) bool {
+			_, path, _ := strings.Cut(arn, ":stream/")
+			name, _, _ := strings.Cut(path, "/")
+			return name == streamName
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+func (g *KinesisGenerator) idFiltersAllowPolicy(resourceARN string) bool {
+	return !slices.ContainsFunc(g.Filter, func(filter terraformutils.ResourceFilter) bool {
+		return filter.FieldPath == "id" && filter.IsApplicable("kinesis_resource_policy") &&
+			!slices.Contains(filter.AcceptableValues, resourceARN)
+	})
 }
 
 func (g *KinesisGenerator) shouldLoadStreamConsumers(streamName string) bool {
@@ -195,7 +224,7 @@ func (g *KinesisGenerator) loadStreamChildren(svc *kinesisSDKReader, streamName 
 	loadPolicies := g.shouldLoadResourcePolicies(streamName)
 	appendConsumers := g.shouldAppendStreamConsumers(streamName)
 	loaders := []kinesisOptionalResourceLoader{}
-	if loadPolicies {
+	if loadPolicies && g.idFiltersAllowPolicy(streamARN) {
 		loaders = append(loaders, kinesisOptionalResourceLoader{
 			name: fmt.Sprintf("resource policy for stream %s", streamName),
 			load: func() error {
@@ -241,7 +270,7 @@ func (g *KinesisGenerator) loadStreamConsumers(svc *kinesisSDKReader, streamName
 					map[string]interface{}{},
 				))
 			}
-			if !loadPolicies {
+			if !loadPolicies || !g.idFiltersAllowPolicy(consumerARN) {
 				continue
 			}
 			if err := g.loadOptionalResources([]kinesisOptionalResourceLoader{

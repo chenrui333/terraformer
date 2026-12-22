@@ -471,3 +471,49 @@ func TestEcrDeletedRepository(t *testing.T) {
 		}
 	}
 }
+
+// A denial for an object outside the selected ARNs says nothing about them.
+func TestKinesisReadsSelectedStreamsOnly(t *testing.T) {
+	const prefix = "arn:aws:kinesis:us-east-1:123456789012:stream/"
+	for _, tc := range []struct {
+		filter, id string
+		reads      string
+	}{
+		{"kinesis_stream_consumer", prefix + "payments/consumer/app:1", "payments summary"},
+		{"kinesis_resource_policy", prefix + "payments", "payments summary, payments policy"},
+		{"kinesis_resource_policy", prefix + "payments/consumer/app:1", "payments summary, app policy"},
+		{"", prefix + "payments", "payments summary, payments policy"},
+	} {
+		var reads []string
+		g := &KinesisGenerator{AWSService: discoveryService(func(r *http.Request) (*http.Response, error) {
+			body, _ := io.ReadAll(r.Body)
+			request, answer := string(body), "{}"
+			switch arnLastSegment(r.Header.Get("X-Amz-Target"), ".") {
+			case "ListStreams":
+				answer = `{"StreamNames":["orders","payments"],"HasMoreStreams":false}`
+			case "DescribeStreamSummary":
+				name := "orders"
+				if strings.Contains(request, "payments") {
+					name = "payments"
+				}
+				reads = append(reads, name+" summary")
+				answer = `{"StreamDescriptionSummary":{"StreamARN":"` + prefix + name + `"}}`
+			case "ListStreamConsumers":
+				answer = `{"Consumers":[{"ConsumerARN":"` + prefix + `payments/consumer/app:1","ConsumerName":"app","ConsumerStatus":"ACTIVE"}]}`
+			case "GetResourcePolicy":
+				name := "payments"
+				if strings.Contains(request, "consumer/app") {
+					name = "app"
+				}
+				reads = append(reads, name+" policy")
+			}
+			resp, err := discoveryXML(200, answer)
+			resp.Header.Set("Content-Type", "application/x-amz-json-1.1")
+			return resp, err
+		})}
+		g.Filter = []terraformutils.ResourceFilter{{ServiceName: tc.filter, FieldPath: "id", AcceptableValues: []string{tc.id}}}
+		if err := g.InitResources(); err != nil || strings.Join(reads, ", ") != tc.reads {
+			t.Errorf("%s=%s read %q, %v; want %q", tc.filter, tc.id, reads, err, tc.reads)
+		}
+	}
+}
