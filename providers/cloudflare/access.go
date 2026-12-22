@@ -15,6 +15,7 @@ import (
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
 type AccessGenerator struct {
@@ -307,7 +308,7 @@ func (g *AccessGenerator) appendAccountAccessPolicyResources(ctx context.Context
 			return err
 		}
 		for _, policy := range policies {
-			g.Resources = append(g.Resources, terraformutils.NewResource(
+			resource := terraformutils.NewResource(
 				policy.ID,
 				cloudflareResourceName("accounts", accountID, policy.Name, policy.ID),
 				"cloudflare_zero_trust_access_policy",
@@ -315,7 +316,14 @@ func (g *AccessGenerator) appendAccountAccessPolicyResources(ctx context.Context
 				map[string]string{"account_id": accountID},
 				[]string{},
 				map[string]interface{}{},
-			))
+			)
+			// A read from a discovery seed turns every unset nested object
+			// into an empty one, which then plans an update.
+			resource.InstanceState.Meta = map[string]interface{}{
+				tfcompat.MetaKeyImportBeforeRead: true,
+				"import_id":                      accountID + "/" + policy.ID,
+			}
+			g.Resources = append(g.Resources, resource)
 		}
 		if info == nil || !info.HasMorePages() {
 			break
