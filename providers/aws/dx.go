@@ -392,12 +392,11 @@ func (g *DirectConnectGenerator) InitResources() error {
 		return err
 	}
 	svc := directconnect.NewFromConfig(config)
-	currentAccountID := ""
-	if account, err := g.getAccountNumber(config); err != nil {
+	account, err := g.getAccountNumber(config)
+	if err != nil {
 		return fmt.Errorf("identifying the account that owns Direct Connect interfaces: %w", err)
-	} else {
-		currentAccountID = StringValue(account)
 	}
+	currentAccountID := StringValue(account)
 	if err := g.getDirectConnectGateways(svc); err != nil {
 		return err
 	}

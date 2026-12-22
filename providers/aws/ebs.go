@@ -334,13 +334,7 @@ func ebsDefaultKMSKeyDescribeSkippable(err error) bool {
 		return true
 	}
 	var apiErr smithy.APIError
-	if errors.As(err, &apiErr) {
-		switch apiErr.ErrorCode() {
-		case "NotFoundException":
-			return true
-		}
-	}
-	return false
+	return errors.As(err, &apiErr) && apiErr.ErrorCode() == "NotFoundException"
 }
 
 func ebsFastSnapshotRestoreImportID(availabilityZone, snapshotID string) string {

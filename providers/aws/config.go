@@ -384,10 +384,8 @@ func (g *ConfigGenerator) addRetentionConfigurations(svc *configserviceSDKReader
 
 func (g *ConfigGenerator) loadOptionalResources(loaders []configOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if err := awsSkipOptional("AWS Config "+loader.name, err); err != nil {
-				return err
-			}
+		if err := g.loadOptional("AWS Config "+loader.name, loader.load); err != nil {
+			return err
 		}
 	}
 	return nil

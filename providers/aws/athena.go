@@ -79,10 +79,8 @@ func (g *AthenaGenerator) PostConvertHook() error {
 
 func (g *AthenaGenerator) loadOptionalResources(loaders []athenaOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if err := awsSkipOptional("Athena "+loader.name, err); err != nil {
-				return err
-			}
+		if err := g.loadOptional("Athena "+loader.name, loader.load); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -109,10 +107,8 @@ func (g *AthenaGenerator) loadWorkGroups(svc *athenaSDKReader) ([]string, error)
 				"aws",
 				athenaAllowEmptyValues,
 			))
-			if err := g.loadPreparedStatements(svc, workGroupName); err != nil {
-				if err := awsSkipOptional(fmt.Sprintf("Athena prepared statements for workgroup %q", workGroupName), err); err != nil {
-					return workGroupNames, err
-				}
+			if err := g.loadOptional(fmt.Sprintf("Athena prepared statements for workgroup %q", workGroupName), func() error { return g.loadPreparedStatements(svc, workGroupName) }); err != nil {
+				return workGroupNames, err
 			}
 		}
 	}
@@ -153,10 +149,8 @@ func (g *AthenaGenerator) loadNamedQueries(svc *athenaSDKReader, workGroupNames 
 		workGroupNames = []string{athenaDefaultWorkGroupName}
 	}
 	for _, workGroupName := range workGroupNames {
-		if err := g.loadNamedQueriesForWorkGroup(svc, workGroupName); err != nil {
-			if err := awsSkipOptional(fmt.Sprintf("Athena named queries for workgroup %q", workGroupName), err); err != nil {
-				return err
-			}
+		if err := g.loadOptional(fmt.Sprintf("Athena named queries for workgroup %q", workGroupName), func() error { return g.loadNamedQueriesForWorkGroup(svc, workGroupName) }); err != nil {
+			return err
 		}
 	}
 	return nil

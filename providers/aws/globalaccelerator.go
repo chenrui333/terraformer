@@ -58,13 +58,8 @@ func (g *GlobalAcceleratorGenerator) InitResources() error {
 
 func (g *GlobalAcceleratorGenerator) loadOptionalResources(loaders []globalAcceleratorOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if globalAcceleratorResourceNotFound(err) {
-				continue
-			}
-			if err := awsSkipOptional("Global Accelerator "+loader.name, err); err != nil {
-				return err
-			}
+		if err := g.loadOptional("Global Accelerator "+loader.name, loader.load); err != nil {
+			return err
 		}
 	}
 	return nil

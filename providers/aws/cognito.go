@@ -139,13 +139,14 @@ func (g *CognitoGenerator) InitResources() error {
 
 func (g *CognitoGenerator) loadOptionalResources(loaders []cognitoOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if loader.required || g.hasTypedFilterForAny(loader.serviceNames...) {
-				return fmt.Errorf("loading Cognito %s: %w", loader.name, err)
+		if loader.required || g.hasTypedFilterForAny(loader.serviceNames...) {
+			if err := loader.load(); err != nil {
+				return awsDiscoveryError("Cognito "+loader.name, err)
 			}
-			if err := awsSkipOptional("Cognito "+loader.name, err); err != nil {
-				return err
-			}
+			continue
+		}
+		if err := g.loadOptional("Cognito "+loader.name, loader.load); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -405,10 +406,7 @@ func (g *CognitoGenerator) handleUserPoolDomainMetadataError(userPoolID string, 
 	if g.hasTypedFilterFor(cognitoUserPoolDomainResourceType) {
 		return fmt.Errorf("loading Cognito user pool domain metadata for %s: %w", userPoolID, err)
 	}
-	if err := awsSkipOptional(fmt.Sprintf("Cognito user pool domain metadata for %q", userPoolID), err); err != nil {
-		return err
-	}
-	return nil
+	return awsSkipOptional(fmt.Sprintf("Cognito user pool domain metadata for %q", userPoolID), err)
 }
 
 func newCognitoIdentityPoolResource(identityPool cognitoIdentityPoolRef) terraformutils.Resource {

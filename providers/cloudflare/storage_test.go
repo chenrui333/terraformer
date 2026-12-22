@@ -4,6 +4,9 @@ package cloudflare
 
 import (
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
@@ -17,8 +20,8 @@ func TestCloudflareStorageDiscoveries(t *testing.T) {
 		err  error
 		skip bool
 	}{
-		{"R2 not enabled", testCloudflareAuthorizationError("Please enable R2 through the Cloudflare Dashboard."), true},
-		{"plan", testCloudflareAuthorizationError("This feature is only available on the Workers Paid plan"), true},
+		{"R2 not enabled", testCloudflareCodeError(10042), true},
+		{"plan", testCloudflareCodeError(100129), true},
 		{"denied", testCloudflareAuthorizationError("Authentication error"), false},
 		{"other failure", errors.New("connection reset"), false},
 	} {
@@ -48,6 +51,57 @@ func TestCloudflareStorageDiscoveries(t *testing.T) {
 				t.Errorf("child error = %v, continued = %t", err, next)
 			}
 		})
+	}
+}
+
+func testCloudflareCodeError(code int) error {
+	err := cf.NewAuthorizationError(&cf.Error{Errors: []cf.ResponseInfo{{Code: code, Message: "refused"}}})
+	return &err
+}
+
+func TestCloudflareUnsupportedJurisdictionError(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want bool
+	}{
+		{testCloudflareAuthorizationError("The FedRAMP jurisdiction is not enabled for this account"), true},
+		{testCloudflareForbiddenError("jurisdiction not supported"), true},
+		{testCloudflareRequestError("invalid jurisdiction"), true},
+		{testCloudflareNotFoundError("jurisdiction not found"), true},
+		{testCloudflareAuthorizationError("Authentication error"), false},
+		{testCloudflareAuthorizationError("permission not enabled"), false},
+		{errors.New("jurisdiction not supported"), false},
+	} {
+		if got := cloudflareUnsupportedJurisdictionError(fmt.Errorf("list: %w", tc.err)); got != tc.want {
+			t.Errorf("cloudflareUnsupportedJurisdictionError(%v) = %t, want %t", tc.err, got, tc.want)
+		}
+	}
+}
+
+// An account without one jurisdiction must keep the buckets of the others.
+func TestR2JurisdictionRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		jurisdiction, body string
+		skip               bool
+	}{
+		{"fedramp", `{"success":false,"errors":[{"code":10042,"message":"refused"}]}`, true},
+		{"fedramp", `{"success":false,"errors":[{"code":1,"message":"jurisdiction not supported"}]}`, true},
+		{"fedramp", `{"success":false,"errors":[{"code":10000,"message":"Authentication error"}]}`, false},
+		{"default", `{"success":false,"errors":[{"code":10042,"message":"refused"}]}`, false},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(tc.body))
+		}))
+		api, err := cf.NewWithAPIToken("test-token", cf.BaseURL(server.URL), cf.UsingRetryPolicy(0, 0, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := listR2BucketsInJurisdiction(t.Context(), api, "account", tc.jurisdiction); (err == nil) != tc.skip {
+			t.Errorf("%s %s: error = %v, want skip %t", tc.jurisdiction, tc.body, err, tc.skip)
+		}
+		server.Close()
 	}
 }
 

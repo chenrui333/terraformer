@@ -60,22 +60,16 @@ func (g *S3ControlGenerator) InitResources() error {
 			return err
 		}
 	}
-	if err := g.loadAccessGrants(svc, *accountID); err != nil {
-		if err := awsSkipOptional(fmt.Sprintf("S3 Control Access Grants for %q", *accountID), err); err != nil {
-			return err
-		}
+	if err := g.loadOptional(fmt.Sprintf("S3 Control Access Grants for %q", *accountID), func() error { return g.loadAccessGrants(svc, *accountID) }); err != nil {
+		return err
 	}
 	if loadAccountGlobalResources {
-		if err := g.loadMultiRegionAccessPoints(svc, *accountID); err != nil {
-			if err := awsSkipOptional(fmt.Sprintf("S3 Control Multi-Region Access Point for %q", *accountID), err); err != nil {
-				return err
-			}
-		}
-	}
-	if err := g.loadStorageLensConfigurations(svc, *accountID); err != nil {
-		if err := awsSkipOptional(fmt.Sprintf("S3 Control Storage Lens for %q", *accountID), err); err != nil {
+		if err := g.loadOptional(fmt.Sprintf("S3 Control Multi-Region Access Point for %q", *accountID), func() error { return g.loadMultiRegionAccessPoints(svc, *accountID) }); err != nil {
 			return err
 		}
+	}
+	if err := g.loadOptional(fmt.Sprintf("S3 Control Storage Lens for %q", *accountID), func() error { return g.loadStorageLensConfigurations(svc, *accountID) }); err != nil {
+		return err
 	}
 	if err := g.loadAccessPoints(svc, *accountID); err != nil {
 		return err
@@ -653,7 +647,7 @@ func getS3ControlAccessPointPolicyStatus(svc *s3controlSDKReader, accountID, api
 		return &s3controltypes.PolicyStatus{IsPublic: false}, true, nil
 	}
 	if err != nil {
-		return nil, false, awsSkipOptional(fmt.Sprintf("S3 Control access point policy status for %q", apiName), err)
+		return nil, false, awsDiscoveryError(fmt.Sprintf("S3 Control access point policy status for %q", apiName), err)
 	}
 	if statusOutput == nil || statusOutput.PolicyStatus == nil {
 		return nil, false, nil
@@ -690,7 +684,7 @@ func getS3ControlObjectLambdaAccessPointPolicy(svc *s3controlSDKReader, accountI
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, awsSkipOptional("S3 Control Object Lambda access point policy status for "+name, err)
+		return "", false, awsDiscoveryError("S3 Control Object Lambda access point policy status for "+name, err)
 	}
 	if statusOutput == nil || statusOutput.PolicyStatus == nil {
 		return "", false, nil

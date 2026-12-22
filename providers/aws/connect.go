@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -138,22 +139,29 @@ func (g *ConnectGenerator) loadInstanceStorageConfigs(svc *connectSDKReader, ins
 		if resourceType == "" {
 			continue
 		}
-		p := connect.NewListInstanceStorageConfigsPaginator(svc, &connect.ListInstanceStorageConfigsInput{
-			InstanceId:   &instanceID,
-			ResourceType: resourceType,
-		})
-		for p.HasMorePages() {
-			page, err := p.NextPage(context.TODO())
-			if err != nil {
-				if connectNotFound(err) {
-					break
-				}
-				return err
-			}
-			for _, config := range page.StorageConfigs {
-				if resource, ok := newConnectInstanceStorageConfigResource(instanceID, resourceType, config); ok {
-					g.Resources = append(g.Resources, resource)
-				}
+		// A region can lack one storage type and still have the others.
+		if err := g.loadOptional(fmt.Sprintf("Connect %s storage of instance %q", resourceType, instanceID), func() error {
+			return g.loadInstanceStorageConfigsOfType(svc, instanceID, resourceType)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (g *ConnectGenerator) loadInstanceStorageConfigsOfType(svc *connectSDKReader, instanceID string, resourceType connecttypes.InstanceStorageResourceType) error {
+	p := connect.NewListInstanceStorageConfigsPaginator(svc, &connect.ListInstanceStorageConfigsInput{
+		InstanceId:   &instanceID,
+		ResourceType: resourceType,
+	})
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			return err
+		}
+		for _, config := range page.StorageConfigs {
+			if resource, ok := newConnectInstanceStorageConfigResource(instanceID, resourceType, config); ok {
+				g.Resources = append(g.Resources, resource)
 			}
 		}
 	}
@@ -384,10 +392,8 @@ func (g *ConnectGenerator) loadPhoneNumbersForInput(svc *connectSDKReader, input
 
 func (g *ConnectGenerator) getOptionalConnectResources(loaders ...connectOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if err := awsSkipOptional("Connect "+loader.name, err); err != nil {
-				return err
-			}
+		if err := g.loadOptional("Connect "+loader.name, loader.load); err != nil {
+			return err
 		}
 	}
 	return nil

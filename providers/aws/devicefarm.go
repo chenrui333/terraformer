@@ -42,17 +42,13 @@ func (g *DeviceFarmGenerator) InitResources() error {
 		}
 	}
 	if deviceFarmShouldLoadTestGridProjects(g.Filter) {
-		if err := g.loadTestGridProjects(svc); err != nil {
-			if err := awsSkipOptional("Device Farm test grid projects", err); err != nil {
-				return err
-			}
+		if err := g.loadOptional("Device Farm test grid projects", func() error { return g.loadTestGridProjects(svc) }); err != nil {
+			return err
 		}
 	}
 	if deviceFarmShouldLoadInstanceProfiles(g.Filter) {
-		if err := g.loadInstanceProfiles(svc); err != nil {
-			if err := awsSkipOptional("Device Farm instance profiles", err); err != nil {
-				return err
-			}
+		if err := g.loadOptional("Device Farm instance profiles", func() error { return g.loadInstanceProfiles(svc) }); err != nil {
+			return err
 		}
 	}
 
@@ -78,24 +74,18 @@ func (g *DeviceFarmGenerator) loadProjects(svc *devicefarmSDKReader, projectIDFi
 				continue
 			}
 			if deviceFarmShouldLoadDevicePools(g.Filter) {
-				if err := g.loadDevicePools(svc, projectArn); err != nil {
-					if err := awsSkipOptional(fmt.Sprintf("Device Farm device pools for project %q", projectArn), err); err != nil {
-						return err
-					}
+				if err := g.loadOptional(fmt.Sprintf("Device Farm device pools for project %q", projectArn), func() error { return g.loadDevicePools(svc, projectArn) }); err != nil {
+					return err
 				}
 			}
 			if deviceFarmShouldLoadNetworkProfiles(g.Filter) {
-				if err := g.loadNetworkProfiles(svc, projectArn); err != nil {
-					if err := awsSkipOptional(fmt.Sprintf("Device Farm network profiles for project %q", projectArn), err); err != nil {
-						return err
-					}
+				if err := g.loadOptional(fmt.Sprintf("Device Farm network profiles for project %q", projectArn), func() error { return g.loadNetworkProfiles(svc, projectArn) }); err != nil {
+					return err
 				}
 			}
 			if deviceFarmShouldLoadUploads(g.Filter) {
-				if err := g.loadUploads(svc, projectArn); err != nil {
-					if err := awsSkipOptional(fmt.Sprintf("Device Farm uploads for project %q", projectArn), err); err != nil {
-						return err
-					}
+				if err := g.loadOptional(fmt.Sprintf("Device Farm uploads for project %q", projectArn), func() error { return g.loadUploads(svc, projectArn) }); err != nil {
+					return err
 				}
 			}
 		}

@@ -47,10 +47,8 @@ func (g *SesV2Generator) InitResources() error {
 	}
 	svc := (*sesv2SDKReader)(sesv2.NewFromConfig(config))
 
-	if err := g.loadAccountSettings(svc, config); err != nil {
-		if err := awsSkipOptional("SESv2 account settings", err); err != nil {
-			return err
-		}
+	if err := g.loadOptional("SESv2 account settings", func() error { return g.loadAccountSettings(svc, config) }); err != nil {
+		return err
 	}
 	if err := g.loadConfigurationSets(svc); err != nil {
 		return err
@@ -97,13 +95,11 @@ func (g *SesV2Generator) loadAccountSettings(svc *sesv2SDKReader, config aws.Con
 		return nil
 	}
 	if output.SuppressionAttributes != nil && len(output.SuppressionAttributes.SuppressedReasons) > 0 {
-		accountID := ""
-		if account, err := g.getAccountNumber(config); err != nil {
+		account, err := g.getAccountNumber(config)
+		if err != nil {
 			return fmt.Errorf("identifying the account for SESv2 suppression attributes: %w", err)
-		} else {
-			accountID = StringValue(account)
 		}
-		if resource, ok := newSESV2AccountSuppressionAttributesResource(accountID, output); ok {
+		if resource, ok := newSESV2AccountSuppressionAttributesResource(StringValue(account), output); ok {
 			g.Resources = append(g.Resources, resource)
 		}
 	}

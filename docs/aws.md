@@ -40,7 +40,8 @@ terraformer import aws --resources=sg --regions=us-east-1
 Importing a service requires permission to list and describe every resource type
 it covers. If AWS denies a request, the import stops instead of leaving that type
 out. Types that the account or region does not support are skipped, and the log
-names them. The exception is Security Hub organization settings: AWS reports a
+names them. Any other failure, including one partway through a list, also stops
+the import. The exception is Security Hub organization settings: AWS reports a
 member account and a missing permission the same way, so Terraformer skips those
 settings unless you select `aws_securityhub_organization_admin_account` or
 `aws_securityhub_organization_configuration`. S3 bucket settings, EventBridge and SNS data

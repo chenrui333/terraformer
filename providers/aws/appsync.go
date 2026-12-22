@@ -161,13 +161,8 @@ func (g *AppSyncGenerator) graphQLAPIChildLoaders(svc *appsyncSDKReader, apiID s
 
 func (g *AppSyncGenerator) loadOptionalResources(loaders []appSyncOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if appSyncResourceMissing(err) {
-				continue
-			}
-			if err := awsSkipOptional("AppSync "+loader.name, err); err != nil {
-				return err
-			}
+		if err := g.loadOptional("AppSync "+loader.name, loader.load); err != nil {
+			return err
 		}
 	}
 	return nil

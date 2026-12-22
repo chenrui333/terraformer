@@ -155,10 +155,8 @@ func (g *NotificationsGenerator) loadNotificationHubs(svc *notifications.Client)
 
 func (g *NotificationsGenerator) getOptionalNotificationsResources(loaders ...notificationsOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if err := awsSkipOptional("User Notifications "+loader.name, err); err != nil {
-				return err
-			}
+		if err := g.loadOptional("User Notifications "+loader.name, loader.load); err != nil {
+			return err
 		}
 	}
 	return nil

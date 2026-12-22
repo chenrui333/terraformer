@@ -165,10 +165,8 @@ func (g *ChimeGenerator) loadVoiceConnectorTermination(svc *chimesdkvoice.Client
 
 func (g *ChimeGenerator) getOptionalChimeResources(loaders ...chimeOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if err := awsSkipOptional("Chime "+loader.name, err); err != nil {
-				return err
-			}
+		if err := g.loadOptional("Chime "+loader.name, loader.load); err != nil {
+			return err
 		}
 	}
 	return nil

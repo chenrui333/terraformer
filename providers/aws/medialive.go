@@ -48,16 +48,7 @@ func (g *MediaLiveGenerator) InitResources() error {
 	}
 
 	// Keep multiplex discovery optional so follow-up coverage does not block existing MediaLive imports.
-	if err := g.GetMultiplexes(svc); err != nil {
-		if mediaLiveResourceNotFound(err) {
-			return nil
-		}
-		if err := awsSkipOptional("MediaLive multiplex", err); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return g.loadOptional("MediaLive multiplexes", func() error { return g.GetMultiplexes(svc) })
 }
 
 func (g *MediaLiveGenerator) GetChannels(svc *medialiveSDKReader) error {
@@ -134,7 +125,9 @@ func (g *MediaLiveGenerator) GetMultiplexes(svc *medialiveSDKReader) error {
 			multiplexID := StringValue(multiplex.Id)
 			if resource, ok := newMediaLiveMultiplexResource(multiplex); ok {
 				g.Resources = append(g.Resources, resource)
-				if err := g.GetMultiplexPrograms(svc, multiplexID); err != nil {
+				if err := g.loadOptional(fmt.Sprintf("programs of MediaLive multiplex %q", multiplexID), func() error {
+					return g.GetMultiplexPrograms(svc, multiplexID)
+				}); err != nil {
 					return err
 				}
 			}
@@ -153,14 +146,8 @@ func (g *MediaLiveGenerator) GetMultiplexPrograms(svc *medialiveSDKReader, multi
 	})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
-		if mediaLiveResourceNotFound(err) {
-			return nil
-		}
 		if err != nil {
-			if err := awsSkipOptional(fmt.Sprintf("MediaLive multiplex program for %q", multiplexID), err); err != nil {
-				return err
-			}
-			return nil
+			return err
 		}
 		for _, program := range page.MultiplexPrograms {
 			if resource, ok := newMediaLiveMultiplexProgramResource(multiplexID, program); ok {

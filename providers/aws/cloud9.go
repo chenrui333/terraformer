@@ -63,10 +63,8 @@ func (g *Cloud9Generator) addEnvironment(svc *cloud9.Client, environmentID strin
 		g.Resources = append(g.Resources, newCloud9EnvironmentEC2Resource(environmentID))
 	}
 	if cloud9ShouldLoadEnvironmentMemberships(g.Filter) {
-		if err := g.loadEnvironmentMemberships(svc, environmentID); err != nil {
-			if err := awsSkipOptional(fmt.Sprintf("Cloud9 environment memberships for %q", environmentID), err); err != nil {
-				return err
-			}
+		if err := g.loadOptional(fmt.Sprintf("Cloud9 environment memberships for %q", environmentID), func() error { return g.loadEnvironmentMemberships(svc, environmentID) }); err != nil {
+			return err
 		}
 	}
 

@@ -242,10 +242,8 @@ func (g *AppRunnerGenerator) loadCustomDomainAssociations(svc *apprunner.Client,
 
 func (g *AppRunnerGenerator) getOptionalAppRunnerResources(loaders ...appRunnerOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if err := awsSkipOptional("App Runner "+loader.name, err); err != nil {
-				return err
-			}
+		if err := g.loadOptional("App Runner "+loader.name, loader.load); err != nil {
+			return err
 		}
 	}
 	return nil

@@ -127,15 +127,13 @@ func runCloudflareStorageFamilyDiscoveries(discoveries []cloudflareStorageFamily
 }
 
 func cloudflareUnsupportedJurisdictionError(err error) bool {
-	var notFoundErr *cf.NotFoundError
-	if errors.As(err, &notFoundErr) {
-		return cloudflareErrorIndicatesUnsupportedJurisdiction(notFoundErr.Error(), notFoundErr.ErrorMessages())
+	// Accounts without a jurisdiction can get this with any client status,
+	// including 403. The message must still name the jurisdiction.
+	var apiErr interface {
+		error
+		ErrorMessages() []string
 	}
-	var requestErr *cf.RequestError
-	if errors.As(err, &requestErr) {
-		return cloudflareErrorIndicatesUnsupportedJurisdiction(requestErr.Error(), requestErr.ErrorMessages())
-	}
-	return false
+	return errors.As(err, &apiErr) && cloudflareErrorIndicatesUnsupportedJurisdiction(apiErr.Error(), apiErr.ErrorMessages())
 }
 
 func cloudflareErrorIndicatesUnsupportedJurisdiction(message string, errorMessages []string) bool {
@@ -205,8 +203,12 @@ func listR2BucketsInJurisdiction(
 			headers,
 		)
 		if err != nil {
-			if jurisdiction != "default" && cloudflareUnsupportedJurisdictionError(err) {
-				return buckets, nil
+			// The default jurisdiction has already answered, so a refusal here is
+			// about this jurisdiction and must not drop the buckets it listed.
+			if jurisdiction != "default" && cursor == "" &&
+				(cloudflareUnsupportedJurisdictionError(err) || cloudflareFeatureUnavailable(err)) {
+				logCloudflareFeatureUnavailable("R2 jurisdiction "+jurisdiction, accountID)
+				return nil, nil
 			}
 			return nil, err
 		}

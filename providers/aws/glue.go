@@ -41,13 +41,8 @@ type glueOptionalResourceLoader struct {
 
 func (g *GlueGenerator) loadOptionalResources(loaders []glueOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if glueResourceMissing(err) {
-				continue
-			}
-			if err := awsSkipOptional("Glue "+loader.name, err); err != nil {
-				return err
-			}
+		if err := g.loadOptional("Glue "+loader.name, loader.load); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -124,15 +119,11 @@ func (g *GlueGenerator) loadGlueCatalogTable(svc *glueSDKReader, account *string
 				"aws",
 				glueAllowEmptyValues)
 			g.Resources = append(g.Resources, resource)
-			if err := g.loadGluePartitionIndexes(svc, account, databaseName, catalogTable.Name); err != nil {
-				if err := awsSkipOptional(fmt.Sprintf("Glue partition indexes for %q", databaseTable), err); err != nil {
-					return err
-				}
+			if err := g.loadOptional(fmt.Sprintf("Glue partition indexes for %q", databaseTable), func() error { return g.loadGluePartitionIndexes(svc, account, databaseName, catalogTable.Name) }); err != nil {
+				return err
 			}
-			if err := g.loadGlueCatalogTableOptimizers(svc, account, databaseName, catalogTable.Name); err != nil {
-				if err := awsSkipOptional(fmt.Sprintf("Glue catalog table optimizers for %q", databaseTable), err); err != nil {
-					return err
-				}
+			if err := g.loadOptional(fmt.Sprintf("Glue catalog table optimizers for %q", databaseTable), func() error { return g.loadGlueCatalogTableOptimizers(svc, account, databaseName, catalogTable.Name) }); err != nil {
+				return err
 			}
 		}
 	}

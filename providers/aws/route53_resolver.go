@@ -306,10 +306,8 @@ func (g *Route53ResolverGenerator) loadFirewallRuleGroups(svc *route53resolver.C
 			}
 			if resource, ok := newRoute53ResolverFirewallRuleGroupResource(ruleGroup); ok {
 				g.Resources = append(g.Resources, resource)
-				if err := g.loadFirewallRules(svc, ruleGroupID); err != nil {
-					if err := awsSkipOptional(fmt.Sprintf("Route 53 Resolver firewall rules for rule group %q", ruleGroupID), err); err != nil {
-						return err
-					}
+				if err := g.loadOptional(fmt.Sprintf("Route 53 Resolver firewall rules for rule group %q", ruleGroupID), func() error { return g.loadFirewallRules(svc, ruleGroupID) }); err != nil {
+					return err
 				}
 			}
 		}

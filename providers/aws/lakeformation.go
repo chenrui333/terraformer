@@ -72,10 +72,8 @@ func (g *LakeFormationGenerator) PostConvertHook() error {
 
 func (g *LakeFormationGenerator) loadOptionalResources(loaders []lakeFormationOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if err := awsSkipOptional("Lake Formation "+loader.name, err); err != nil {
-				return err
-			}
+		if err := g.loadOptional("Lake Formation "+loader.name, loader.load); err != nil {
+			return err
 		}
 	}
 	return nil

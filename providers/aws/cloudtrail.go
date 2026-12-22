@@ -27,10 +27,8 @@ func (g *CloudTrailGenerator) InitResources() error {
 	if err := g.addTrails(svc); err != nil {
 		return err
 	}
-	if err := g.addEventDataStores(svc); err != nil {
-		if err := awsSkipOptional("CloudTrail event data stores", err); err != nil {
-			return err
-		}
+	if err := g.loadOptional("CloudTrail event data stores", func() error { return g.addEventDataStores(svc) }); err != nil {
+		return err
 	}
 	return nil
 }

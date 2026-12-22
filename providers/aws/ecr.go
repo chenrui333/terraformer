@@ -56,6 +56,7 @@ func (g *EcrGenerator) InitResources() error {
 			return e
 		}
 		for _, repository := range page.Repositories {
+			start := len(g.Resources)
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 				*repository.RepositoryName,
 				*repository.RepositoryName,
@@ -67,6 +68,12 @@ func (g *EcrGenerator) InitResources() error {
 				RepositoryName: repository.RepositoryName,
 				RegistryId:     repository.RegistryId,
 			})
+			// The repository can be deleted after it was listed.
+			var deleted *types.RepositoryNotFoundException
+			if errors.As(err, &deleted) {
+				g.Resources = g.Resources[:start]
+				continue
+			}
 			var noPolicy *types.RepositoryPolicyNotFoundException
 			if err != nil && !errors.As(err, &noPolicy) {
 				return awsDiscoveryError(fmt.Sprintf("ECR policy of repository %q", *repository.RepositoryName), err)
@@ -84,6 +91,10 @@ func (g *EcrGenerator) InitResources() error {
 				RepositoryName: repository.RepositoryName,
 				RegistryId:     repository.RegistryId,
 			})
+			if errors.As(err, &deleted) {
+				g.Resources = g.Resources[:start]
+				continue
+			}
 			var noLifecycle *types.LifecyclePolicyNotFoundException
 			if err != nil && !errors.As(err, &noLifecycle) {
 				return awsDiscoveryError(fmt.Sprintf("ECR lifecycle policy of repository %q", *repository.RepositoryName), err)
@@ -103,10 +114,8 @@ func (g *EcrGenerator) InitResources() error {
 
 func (g *EcrGenerator) getOptionalRegistryResources(loaders ...ecrOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if err := awsSkipOptional("ECR "+loader.name, err); err != nil {
-				return err
-			}
+		if err := g.loadOptional("ECR "+loader.name, loader.load); err != nil {
+			return err
 		}
 	}
 	return nil

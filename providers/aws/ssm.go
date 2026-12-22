@@ -194,15 +194,11 @@ func (g *SsmGenerator) addMaintenanceWindows(svc *ssmSDKReader) error {
 				ssmAllowEmptyValues,
 				map[string]interface{}{},
 			))
-			if err := g.addMaintenanceWindowTargets(svc, windowID); err != nil {
-				if err := awsSkipOptional(fmt.Sprintf("AWS SSM maintenance window targets for %q", windowID), err); err != nil {
-					return err
-				}
+			if err := g.loadOptional(fmt.Sprintf("AWS SSM maintenance window targets for %q", windowID), func() error { return g.addMaintenanceWindowTargets(svc, windowID) }); err != nil {
+				return err
 			}
-			if err := g.addMaintenanceWindowTasks(svc, windowID); err != nil {
-				if err := awsSkipOptional(fmt.Sprintf("AWS SSM maintenance window tasks for %q", windowID), err); err != nil {
-					return err
-				}
+			if err := g.loadOptional(fmt.Sprintf("AWS SSM maintenance window tasks for %q", windowID), func() error { return g.addMaintenanceWindowTasks(svc, windowID) }); err != nil {
+				return err
 			}
 		}
 	}
@@ -478,10 +474,8 @@ func (g *SsmGenerator) addServiceSettings(svc *ssmSDKReader) error {
 
 func (g *SsmGenerator) loadOptionalResources(loaders []ssmOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if err := awsSkipOptional("AWS SSM "+loader.name, err); err != nil {
-				return err
-			}
+		if err := g.loadOptional("AWS SSM "+loader.name, loader.load); err != nil {
+			return err
 		}
 	}
 	return nil

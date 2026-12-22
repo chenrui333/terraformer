@@ -27,13 +27,8 @@ type kinesisOptionalResourceLoader struct {
 
 func (g *KinesisGenerator) loadOptionalResources(loaders []kinesisOptionalResourceLoader) error {
 	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if kinesisResourceMissing(err) {
-				continue
-			}
-			if err := awsSkipOptional("Kinesis "+loader.name, err); err != nil {
-				return err
-			}
+		if err := g.loadOptional("Kinesis "+loader.name, loader.load); err != nil {
+			return err
 		}
 	}
 	return nil

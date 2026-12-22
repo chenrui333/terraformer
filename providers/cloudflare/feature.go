@@ -12,14 +12,22 @@ import (
 // account never enabled it. Cloudflare returns these with several statuses,
 // including 403. A token without permission gets a different message, such as
 // "Authentication error" or "Unauthorized to access requested resource", and
-// must stop the import instead.
+// must stop the import instead. Prefer a documented code over more wording.
 func cloudflareFeatureUnavailable(err error) bool {
 	var apiErr interface {
 		error
 		ErrorMessages() []string
+		ErrorCodes() []int
 	}
 	if !errors.As(err, &apiErr) {
 		return false
+	}
+	for _, code := range apiErr.ErrorCodes() {
+		switch code {
+		case 10042, // NotEntitled: https://developers.cloudflare.com/r2/api/error-codes/
+			100129: // Queues on a free plan: https://github.com/cloudflare/workers-sdk/issues/11210
+			return true
+		}
 	}
 	for _, message := range append(apiErr.ErrorMessages(), apiErr.Error()) {
 		message = strings.ToLower(message)
@@ -28,8 +36,6 @@ func cloudflareFeatureUnavailable(err error) bool {
 			"not configured",
 			"not enabled",
 			"not entitled",
-			"only available on",
-			"please enable r2",
 			"requires a paid plan",
 			"upgrade your plan",
 		} {
