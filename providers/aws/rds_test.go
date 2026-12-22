@@ -17,13 +17,15 @@ func TestRDSGroupReferences(t *testing.T) {
 	group := func(kind, label string) terraformutils.Resource {
 		return terraformutils.NewResource("shared", label, kind, "aws", map[string]string{"name": "shared"}, nil, nil)
 	}
-	cluster := newRDSClusterResource("primary")
+	cluster := newRDSClusterResource(rdstypes.DBCluster{DBClusterIdentifier: aws.String("primary")})
 	cluster.InstanceState.Attributes["cluster_identifier"] = "primary"
 	cluster.Item = map[string]interface{}{"db_cluster_parameter_group_name": "shared", "db_subnet_group_name": "shared"}
 	member := newRDSClusterInstanceResource("writer", "primary")
 	member.Item = map[string]interface{}{"cluster_identifier": "primary", "db_parameter_group_name": "shared", "db_subnet_group_name": "external"}
 	replica := terraformutils.NewSimpleResource("replica", "replica", "aws_db_instance", "aws", nil)
-	replica.Item = map[string]interface{}{"replicate_source_db": "source", "engine": "postgres", "parameter_group_name": "shared"}
+	replica.Item = map[string]interface{}{"replicate_source_db": "source", "engine": "postgres", "character_set_name": "AL32UTF8", "parameter_group_name": "shared"}
+	directory := terraformutils.NewSimpleResource("joined", "joined", "aws_db_instance", "aws", nil)
+	directory.Item = map[string]interface{}{"domain": "d-1234567890", "domain_fqdn": "corp.example.test", "engine": "sqlserver-se"}
 
 	g := &RDSGenerator{}
 	g.Resources = []terraformutils.Resource{
@@ -31,6 +33,7 @@ func TestRDSGroupReferences(t *testing.T) {
 		group("aws_db_parameter_group", "instance-params"),
 		group("aws_rds_cluster_parameter_group", "cluster-params"),
 		group("aws_db_subnet_group", "private"),
+		directory,
 	}
 	if err := g.PostConvertHook(); err != nil {
 		t.Fatal(err)
@@ -51,8 +54,163 @@ func TestRDSGroupReferences(t *testing.T) {
 			t.Errorf("%s.%s = %v, want %s", tc.resource.ResourceName, tc.field, got, tc.want)
 		}
 	}
-	if _, ok := replica.Item["engine"]; ok {
-		t.Error("replica retained conflicting engine")
+	for _, field := range []string{"engine", "character_set_name"} {
+		if _, ok := replica.Item[field]; ok {
+			t.Errorf("replica retained conflicting %s", field)
+		}
+	}
+	if _, ok := directory.Item["domain_fqdn"]; ok || directory.Item["engine"] != "sqlserver-se" {
+		t.Errorf("directory member = %v, want engine without domain_fqdn", directory.Item)
+	}
+}
+
+func rdsTestDiscovery(t *testing.T, pages map[string]string) (*RDSGenerator, *rdsSDKReader) {
+	t.Helper()
+	service := discoveryService(func(req *http.Request) (*http.Response, error) {
+		if err := req.ParseForm(); err != nil {
+			return nil, err
+		}
+		action := req.PostForm.Get("Action")
+		body, ok := pages[action]
+		if !ok {
+			t.Errorf("unexpected %s request", action)
+		}
+		return discoveryXML(200, "<"+action+"Response><"+action+"Result>"+body+"</"+action+"Result></"+action+"Response>")
+	})
+	cfg, err := service.generateConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &RDSGenerator{}, (*rdsSDKReader)(rds.NewFromConfig(cfg))
+}
+
+func rdsTestIdentities(resources []terraformutils.Resource) string {
+	ids := make([]string, 0, len(resources))
+	for _, r := range resources {
+		ids = append(ids, r.InstanceInfo.Type+"="+r.InstanceState.ID)
+	}
+	return strings.Join(ids, " ")
+}
+
+func TestRDSInstanceOwnership(t *testing.T) {
+	g, svc := rdsTestDiscovery(t, map[string]string{"DescribeDBInstances": `<DBInstances>
+		<DBInstance><DBInstanceIdentifier>orders</DBInstanceIdentifier><Engine>postgres</Engine><DBInstanceStatus>available</DBInstanceStatus>
+			<MasterUserSecret><SecretStatus>active</SecretStatus></MasterUserSecret></DBInstance>
+		<DBInstance><DBInstanceIdentifier>reports</DBInstanceIdentifier><Engine>postgres</Engine><DBInstanceStatus>available</DBInstanceStatus>
+			<ReadReplicaSourceDBClusterIdentifier>multi-az</ReadReplicaSourceDBClusterIdentifier></DBInstance>
+		<DBInstance><DBInstanceIdentifier>writer</DBInstanceIdentifier><Engine>aurora-mysql</Engine><DBInstanceStatus>available</DBInstanceStatus>
+			<DBClusterIdentifier>aurora</DBClusterIdentifier></DBInstance>
+		<DBInstance><DBInstanceIdentifier>multi-az-instance-1</DBInstanceIdentifier><Engine>postgres</Engine><DBInstanceStatus>available</DBInstanceStatus>
+			<DBClusterIdentifier>multi-az</DBClusterIdentifier></DBInstance>
+		<DBInstance><DBInstanceIdentifier>graph</DBInstanceIdentifier><Engine>neptune</Engine><DBInstanceStatus>available</DBInstanceStatus>
+			<DBClusterIdentifier>graphs</DBClusterIdentifier></DBInstance>
+	</DBInstances>`})
+	if err := g.loadDBInstances(svc); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := rdsTestIdentities(g.Resources), "aws_db_instance=orders aws_db_instance=reports aws_rds_cluster_instance=writer"; got != want {
+		t.Fatalf("resources = %s, want %s", got, want)
+	}
+	orders, reports := g.Resources[0].InstanceState.Attributes, g.Resources[1].InstanceState.Attributes
+	if orders["skip_final_snapshot"] != "false" || orders["manage_master_user_password"] != "true" {
+		t.Errorf("orders = %v, want final snapshots and an RDS-managed password", orders)
+	}
+	if _, ok := reports["manage_master_user_password"]; ok || reports["replicate_source_db_cluster"] != "multi-az" {
+		t.Errorf("reports = %v, want only a cluster replication source", reports)
+	}
+}
+
+func TestRDSClusterForwardingSettings(t *testing.T) {
+	g, svc := rdsTestDiscovery(t, map[string]string{"DescribeDBClusters": `<DBClusters>
+		<DBCluster><DBClusterIdentifier>aurora</DBClusterIdentifier><Engine>aurora-mysql</Engine><Status>available</Status>
+			<LocalWriteForwardingStatus>enabled</LocalWriteForwardingStatus></DBCluster>
+		<DBCluster><DBClusterIdentifier>secondary</DBClusterIdentifier><Engine>aurora-mysql</Engine><Status>available</Status>
+			<GlobalWriteForwardingRequested>true</GlobalWriteForwardingRequested></DBCluster>
+		<DBCluster><DBClusterIdentifier>documents</DBClusterIdentifier><Engine>docdb</Engine><Status>available</Status></DBCluster>
+	</DBClusters>`})
+	if err := g.loadDBClusters(svc); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := rdsTestIdentities(g.Resources), "aws_rds_cluster=aurora aws_rds_cluster=secondary"; got != want {
+		t.Fatalf("resources = %s, want %s", got, want)
+	}
+	for i, want := range [][2]string{{"false", "true"}, {"true", "false"}} {
+		attrs := g.Resources[i].InstanceState.Attributes
+		if got := [2]string{attrs["enable_global_write_forwarding"], attrs["enable_local_write_forwarding"]}; got != want {
+			t.Errorf("%s forwarding = %v, want %v", g.Resources[i].InstanceState.ID, got, want)
+		}
+	}
+}
+
+func TestRDSEventSubscriptionsUseTheirNames(t *testing.T) {
+	g, svc := rdsTestDiscovery(t, map[string]string{"DescribeEventSubscriptions": `<EventSubscriptionsList>
+		<EventSubscription><CustomerAwsId>123456789012</CustomerAwsId><CustSubscriptionId>failover</CustSubscriptionId><Status>active</Status></EventSubscription>
+		<EventSubscription><CustomerAwsId>123456789012</CustomerAwsId><CustSubscriptionId>backup</CustSubscriptionId><Status>topic-not-exist</Status></EventSubscription>
+		<EventSubscription><CustomerAwsId>123456789012</CustomerAwsId><CustSubscriptionId>old</CustSubscriptionId><Status>deleting</Status></EventSubscription>
+	</EventSubscriptionsList>`})
+	if err := g.loadEventSubscription(svc); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := rdsTestIdentities(g.Resources), "aws_db_event_subscription=failover aws_db_event_subscription=backup"; got != want {
+		t.Fatalf("resources = %s, want %s", got, want)
+	}
+}
+
+func TestRDSProxyTargetsExcludeClusterMembers(t *testing.T) {
+	pages := map[string]string{
+		"DescribeDBProxies": `<DBProxies>
+			<member><DBProxyName>old</DBProxyName><Status>deleting</Status></member>
+			<member><DBProxyName>app</DBProxyName><Status>available</Status></member></DBProxies>`,
+		"DescribeDBProxyTargetGroups": `<TargetGroups><member><TargetGroupName>default</TargetGroupName><IsDefault>true</IsDefault></member></TargetGroups>`,
+		"DescribeDBProxyTargets": `<Targets>
+			<member><Type>RDS_INSTANCE</Type><RdsResourceId>writer</RdsResourceId><TrackedClusterId>aurora</TrackedClusterId></member>
+			<member><Type>TRACKED_CLUSTER</Type><RdsResourceId>aurora</RdsResourceId></member></Targets>`,
+		"DescribeDBProxyEndpoints": `<DBProxyEndpoints/>`,
+	}
+	g, svc := rdsTestDiscovery(t, pages)
+	if err := g.loadDBProxies(svc); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := rdsTestIdentities(g.Resources), "aws_db_proxy=app aws_db_proxy_default_target_group=app aws_db_proxy_target=app/default/TRACKED_CLUSTER/aurora"; got != want {
+		t.Fatalf("resources = %s, want %s", got, want)
+	}
+
+	// Child filters that cannot match this proxy must not read its children.
+	g, svc = rdsTestDiscovery(t, map[string]string{"DescribeDBProxies": pages["DescribeDBProxies"]})
+	if err := g.ParseFilters([]string{
+		"db_proxy_target=other/default/TRACKED_CLUSTER/aurora", "db_proxy_default_target_group=other", "db_proxy_endpoint=other/reader",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.loadDBProxies(svc); err != nil {
+		t.Fatal(err)
+	}
+	if got := rdsTestIdentities(g.Resources); got != "aws_db_proxy=app" {
+		t.Fatalf("filtered resources = %s", got)
+	}
+}
+
+func TestRDSOptionGroupSeedsPortAndVersion(t *testing.T) {
+	r := newRDSOptionGroupResource(rdstypes.OptionGroup{
+		OptionGroupName: aws.String("oracle"),
+		Options: []rdstypes.Option{
+			{OptionName: aws.String("STATSPACK")},
+			{OptionName: aws.String("OEM_AGENT"), Port: aws.Int32(3872), OptionVersion: aws.String("13.5.0.0.v1")},
+		},
+	})
+	attrs := r.InstanceState.Attributes
+	if attrs["option.#"] != "2" || attrs["option.1.port"] != "3872" || attrs["option.1.version"] != "13.5.0.0.v1" {
+		t.Fatalf("attributes = %v", attrs)
+	}
+	if _, ok := attrs["option.0.port"]; ok {
+		t.Fatalf("attributes = %v, want no port for STATSPACK", attrs)
+	}
+}
+
+func TestRDSCorePagesRejectRepeatedMarker(t *testing.T) {
+	g, svc := rdsTestDiscovery(t, map[string]string{"DescribeDBInstances": `<DBInstances/><Marker>again</Marker>`})
+	if err := g.loadDBInstances(svc); err == nil || !strings.Contains(err.Error(), "repeat") {
+		t.Fatalf("error = %v, want a repeated marker failure", err)
 	}
 }
 
@@ -176,7 +334,7 @@ func TestRDSClusterInstanceResource(t *testing.T) {
 }
 
 func TestRDSClusterResourceKeepsIAMRolesByDefault(t *testing.T) {
-	resource := newRDSClusterResource("cluster-1")
+	resource := newRDSClusterResource(rdstypes.DBCluster{DBClusterIdentifier: aws.String("cluster-1")})
 	if got, want := resource.InstanceInfo.Type, "aws_rds_cluster"; got != want {
 		t.Fatalf("resource type = %q, want %q", got, want)
 	}
@@ -188,9 +346,9 @@ func TestRDSClusterResourceKeepsIAMRolesByDefault(t *testing.T) {
 func TestRDSAddClusterStripsIAMRolesWhenAssociationsOwnRoles(t *testing.T) {
 	roleARN := "arn:aws:iam::123456789012:role/service-role/rds-cluster-role"
 	g := &RDSGenerator{}
-	g.addRDSCluster("cluster-1", []rdstypes.DBClusterRole{
+	g.addRDSCluster(rdstypes.DBCluster{DBClusterIdentifier: aws.String("cluster-1"), AssociatedRoles: []rdstypes.DBClusterRole{
 		{FeatureName: aws.String("s3Import"), RoleArn: aws.String(roleARN), Status: aws.String("ACTIVE")},
-	})
+	}})
 
 	if len(g.Resources) != 2 {
 		t.Fatalf("len(Resources) = %d, want 2", len(g.Resources))
@@ -210,9 +368,9 @@ func TestRDSAddClusterStripsIAMRolesWhenAssociationsOwnRoles(t *testing.T) {
 func TestRDSAddClusterKeepsIAMRolesWhenAssociationsCannotOwnAllRoles(t *testing.T) {
 	commaRoleARN := "arn:aws:iam::123456789012:role/service-role/rds,cluster-role"
 	g := &RDSGenerator{}
-	g.addRDSCluster("cluster-1", []rdstypes.DBClusterRole{
+	g.addRDSCluster(rdstypes.DBCluster{DBClusterIdentifier: aws.String("cluster-1"), AssociatedRoles: []rdstypes.DBClusterRole{
 		{FeatureName: aws.String("s3Import"), RoleArn: aws.String(commaRoleARN), Status: aws.String("ACTIVE")},
-	})
+	}})
 
 	if len(g.Resources) != 1 {
 		t.Fatalf("len(Resources) = %d, want 1", len(g.Resources))

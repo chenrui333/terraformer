@@ -105,6 +105,18 @@ func awsHasApplicableFilter(filters []terraformutils.ResourceFilter, serviceName
 	return false
 }
 
+// awsIDFiltersMatch reports whether every ID filter applicable to kind accepts
+// an ID for which match is true. Child reads use it when a parent already
+// determines the only IDs its children can have.
+func awsIDFiltersMatch(filters []terraformutils.ResourceFilter, kind string, match func(string) bool) bool {
+	for _, f := range filters {
+		if f.FieldPath == "id" && f.IsApplicable(kind) && !slices.ContainsFunc(f.AcceptableValues, match) {
+			return false
+		}
+	}
+	return true
+}
+
 func awsIDFilterAllows(values map[string]bool, value string) bool {
 	return len(values) == 0 || values[value]
 }

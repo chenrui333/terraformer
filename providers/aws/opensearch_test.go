@@ -6,11 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/aws/aws-sdk-go-v2/service/opensearch"
 	opensearchtypes "github.com/aws/aws-sdk-go-v2/service/opensearch/types"
 	"github.com/aws/aws-sdk-go-v2/service/opensearchserverless/document"
 	opensearchserverlesstypes "github.com/aws/aws-sdk-go-v2/service/opensearchserverless/types"
@@ -96,31 +99,73 @@ func TestNewOpenSearchDomainPolicyResource(t *testing.T) {
 	}
 }
 
-func TestCleanOpenSearchDomainItemRemovesPolicyOwnership(t *testing.T) {
+func TestOpenSearchDomainPolicyHasOneOwner(t *testing.T) {
+	const document = "{\"Version\":\"2012-10-17\"}"
+	status := opensearchtypes.DomainStatus{AccessPolicies: openSearchTestString(document), DomainName: openSearchTestString("search")}
+	for _, separate := range []bool{true, false} {
+		domain, _ := newOpenSearchDomainResource(status)
+		domain.Item = map[string]interface{}{"access_policies": document}
+		g := &OpenSearchGenerator{}
+		g.Resources = []terraformutils.Resource{domain}
+		if separate {
+			policy, _ := newOpenSearchDomainPolicyResource(status)
+			policy.Item = map[string]interface{}{"access_policies": document}
+			g.Resources = append(g.Resources, policy)
+		}
+		if err := g.PostConvertHook(); err != nil {
+			t.Fatal(err)
+		}
+		owners := 0
+		for _, r := range g.Resources {
+			if r.Item["access_policies"] == "<<POLICY\n"+document+"\nPOLICY" {
+				owners++
+			}
+		}
+		if owners != 1 {
+			t.Errorf("separate policy %v: %d owners, want 1", separate, owners)
+		}
+	}
+}
+
+func TestOpenSearchWantsDomain(t *testing.T) {
+	children := []string{"opensearch_domain_policy=esd-policy-logs", "opensearch_domain_saml_options=logs", "opensearch_package_association=logs-F1"}
+	for _, tc := range []struct {
+		filter string
+		search bool
+	}{
+		{"opensearch_domain=logs", false},
+		{"opensearch_domain=search", true},
+		{"opensearch_vpc_endpoint=vpce-1", true},
+	} {
+		g := &OpenSearchGenerator{}
+		if err := g.ParseFilters(append([]string{tc.filter}, children...)); err != nil {
+			t.Fatal(err)
+		}
+		if !g.wantsDomain("logs") {
+			t.Errorf("%s: logs was not described", tc.filter)
+		}
+		if got := g.wantsDomain("search"); got != tc.search {
+			t.Errorf("%s: describe search = %v, want %v", tc.filter, got, tc.search)
+		}
+	}
+}
+
+func TestCleanOpenSearchDomainItem(t *testing.T) {
 	resource, ok := newOpenSearchDomainResource(opensearchtypes.DomainStatus{
-		AccessPolicies: openSearchTestString("{\"Version\":\"2012-10-17\"}"),
-		DomainName:     openSearchTestString("search"),
+		DomainName: openSearchTestString("search"),
 	})
 	assertOpenSearchResource(t, resource, ok, "search", openSearchResourceName("domain", "search"), openSearchDomainResourceType)
 	resource.Item = map[string]interface{}{
-		"access_policies": "{\"Version\":\"2012-10-17\"}",
 		"cognito_options": []interface{}{map[string]interface{}{"enabled": false}},
 		"cluster_config":  []interface{}{map[string]interface{}{"warm_count": 0}},
 		"engine_version":  "OpenSearch_2.11",
 		"domain_name":     "search",
 	}
-	resource.InstanceState.Attributes["access_policies"] = "{\"Version\":\"2012-10-17\"}"
 	resource.InstanceState.Attributes["cognito_options.0.enabled"] = "false"
 	resource.InstanceState.Attributes["cluster_config.0.warm_count"] = "0"
 
 	cleanOpenSearchDomainItem(&resource)
 
-	if _, exists := resource.Item["access_policies"]; exists {
-		t.Fatal("domain access_policies should be removed when aws_opensearch_domain_policy owns it")
-	}
-	if _, exists := resource.InstanceState.Attributes["access_policies"]; exists {
-		t.Fatal("domain access_policies state should be removed when aws_opensearch_domain_policy owns it")
-	}
 	if _, exists := resource.Item["cognito_options"]; exists {
 		t.Fatal("disabled cognito_options should still be removed")
 	}
@@ -238,63 +283,37 @@ func TestNewOpenSearchConnections(t *testing.T) {
 	assertOpenSearchAttribute(t, inbound, "connection_id", "conn-123")
 }
 
-func TestOpenSearchOptionalResourceErrorSkippable(t *testing.T) {
-	tests := []struct {
-		name string
-		err  error
-		want bool
+func TestOpenSearchDiscoveryFailures(t *testing.T) {
+	const denied = `{"__type":"AccessDeniedException","message":"failed"}`
+	for _, tc := range []struct {
+		name, body, want string
+		status           int
 	}{
-		{name: "resource not found", err: &opensearchtypes.ResourceNotFoundException{}, want: true},
-		{name: "generic access denied", err: &smithy.GenericAPIError{Code: "AccessDeniedException"}, want: true},
-		{name: "unexpected generic error", err: &smithy.GenericAPIError{Code: "ThrottlingException"}, want: false},
-		{name: "plain error", err: errors.New("boom"), want: false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := openSearchOptionalResourceErrorSkippable(tt.err); got != tt.want {
-				t.Fatalf("openSearchOptionalResourceErrorSkippable() = %t, want %t", got, tt.want)
-			}
+		{"denied", denied, "AccessDenied", 403},
+		{"unsupported", `{"__type":"DisabledOperationException","message":"failed"}`, "", 409},
+		{"repeated token", `{"VpcEndpointSummaryList":[],"NextToken":"again"}`, "repeat", 200},
+	} {
+		service := discoveryService(func(*http.Request) (*http.Response, error) {
+			resp, err := discoveryXML(tc.status, tc.body)
+			resp.Header.Set("Content-Type", "application/json")
+			return resp, err
 		})
-	}
-}
-
-func TestOpenSearchOptionalResourceLoaderErrors(t *testing.T) {
-	g := OpenSearchGenerator{}
-	calledNext := false
-	err := g.loadOptionalResources([]openSearchOptionalResourceLoader{
-		{name: "VPC endpoints", load: func() error { return &opensearchtypes.ResourceNotFoundException{} }},
-		{name: "outbound connections", load: func() error {
-			calledNext = true
-			return nil
-		}},
-	})
-	if err != nil {
-		t.Fatalf("loadOptionalResources() error = %v, want nil", err)
-	}
-	if !calledNext {
-		t.Fatal("loadOptionalResources() should continue after skippable error")
-	}
-	boom := errors.New("boom")
-	calledNext = false
-	err = g.loadOptionalResources([]openSearchOptionalResourceLoader{
-		{name: "VPC endpoints", load: func() error { return boom }},
-		{name: "outbound connections", load: func() error {
-			calledNext = true
-			return nil
-		}},
-	})
-	if !errors.Is(err, boom) {
-		t.Fatalf("loadOptionalResources() error = %v, want %v", err, boom)
-	}
-	if calledNext {
-		t.Fatal("loadOptionalResources() should stop after unexpected error")
+		cfg, err := service.generateConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := &OpenSearchGenerator{}
+		err = g.loadVPCEndpoints((*opensearchSDKReader)(opensearch.NewFromConfig(cfg)))
+		if (err == nil) != (tc.want == "") || (err != nil && !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("%s: error = %v, want %q", tc.name, err, tc.want)
+		}
 	}
 }
 
 func TestOpenSearchDomainPolicyHeredoc(t *testing.T) {
 	g := &OpenSearchGenerator{}
 	resource := terraformutils.Resource{Item: map[string]interface{}{"access_policies": "{\"Version\":\"2012-10-17\"}"}}
-	wrapOpenSearchDomainPolicyHeredoc(g, &resource)
+	wrapOpenSearchPolicyHeredoc(g, &resource)
 	if got := resource.Item["access_policies"]; got != "<<POLICY\n{\"Version\":\"2012-10-17\"}\nPOLICY" {
 		t.Fatalf("access_policies heredoc = %q", got)
 	}
