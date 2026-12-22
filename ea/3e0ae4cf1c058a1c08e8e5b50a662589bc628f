@@ -1,0 +1,44 @@
+providers/aws/appconfig.go
+  h_9df9c32c3f321d 713-718
+providers/aws/appsync.go
+  h_9df9c32c3f321d 821-826
+providers/aws/aws_policy_variables_test.go
+  h_9df9c32c3f321d 129-283
+providers/aws/batch.go
+  h_9df9c32c3f321d 166-171
+providers/aws/cloud_front.go
+  h_9df9c32c3f321d 868
+providers/aws/codebuild.go
+  h_9df9c32c3f321d 43
+providers/aws/codecommit.go
+  h_9df9c32c3f321d 77
+providers/aws/config.go
+  h_9df9c32c3f321d 444-449
+providers/aws/ecs.go
+  h_9df9c32c3f321d 499
+providers/aws/glue.go
+  h_9df9c32c3f321d 786,795
+providers/aws/iot.go
+  h_9df9c32c3f321d 114-119
+providers/aws/lambda.go
+  h_9df9c32c3f321d 113
+providers/aws/notifications.go
+  h_9df9c32c3f321d 295-300
+providers/aws/sfn.go
+  h_9df9c32c3f321d 59-64
+providers/aws/ssm.go
+  h_9df9c32c3f321d 483
+tests/providers/aws_ecs_case.py
+  h_9df9c32c3f321d 105-107,133-134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ea3e0ae4cf1c058a1c08e8e5b50a662589bc628f",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
