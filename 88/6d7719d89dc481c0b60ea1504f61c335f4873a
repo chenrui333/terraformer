@@ -1,0 +1,14 @@
+providers/aws/opensearch_test.go
+  h_9df9c32c3f321d 11,290
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "886d7719d89dc481c0b60ea1504f61c335f4873a",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
