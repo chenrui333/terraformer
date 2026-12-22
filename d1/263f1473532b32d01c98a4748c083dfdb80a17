@@ -1,0 +1,18 @@
+docs/panos.md
+  h_9df9c32c3f321d 71-72
+providers/panos/helpers.go
+  h_9df9c32c3f321d 79-81
+providers/panos/panos_service_test.go
+  h_9df9c32c3f321d 203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d1263f1473532b32d01c98a4748c083dfdb80a17",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
