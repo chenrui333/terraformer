@@ -1,0 +1,140 @@
+.github/scripts/compare-replay.py
+  h_9df9c32c3f321d 2-6,20,22,40,44,54,59-63,66,68-69,74-75,86-87,90-91,95-96,98-130
+.github/scripts/lint-gate.sh
+  h_9df9c32c3f321d 1-18
+.github/scripts/test-compare-replay.py
+  h_9df9c32c3f321d 1-94
+.github/scripts/test-lint-gate.sh
+  h_9df9c32c3f321d 1-30
+.github/workflows/compare-builds.yml
+  h_9df9c32c3f321d 10-13,47,77-78,82
+.github/workflows/linter.yml
+  h_9df9c32c3f321d 40,60-65,67,82,84,87-89
+.github/workflows/release.yaml
+  h_9df9c32c3f321d 244-245,253
+.github/workflows/test.yml
+  h_9df9c32c3f321d 134,137-138
+RELEASE.md
+  h_9df9c32c3f321d 45-52
+cmd/plan_migration.go
+  h_9df9c32c3f321d 164-165
+cmd/plan_types_test.go
+  h_9df9c32c3f321d 16-44
+docs/aws.md
+  h_9df9c32c3f321d 426-427,661-662,702-705,753
+docs/cloudflare.md
+  h_9df9c32c3f321d 188-189
+docs/github.md
+  h_9df9c32c3f321d 33-51,129-139
+docs/kubernetes.md
+  h_9df9c32c3f321d 37-38,263-264
+docs/vault.md
+  h_9df9c32c3f321d 39
+providers/aws/aws_filter.go
+  h_9df9c32c3f321d 108-119
+providers/aws/elasticache.go
+  h_9df9c32c3f321d 7-8,13,26,32-34,37-42,48,56,62-64,84,90-92,109,115-117,119-122,128-162,165,169-171,197,201-203,225,229-231,235,238,246,250-252,284-285,287-302,328-339,348-351
+providers/aws/elasticache_test.go
+  h_9df9c32c3f321d 6-9,13,17-140,199,210,221,232,242,245-249
+providers/aws/opensearch.go
+  h_9df9c32c3f321d 15,41-42,44,58-70,74-79,81-82,85,87-92,94,100-110,121,128,131,154,158-160,180-184,200,204,207-212,227,231-233,247,251-253,270,278-281,667
+providers/aws/opensearch_test.go
+  h_9df9c32c3f321d 9,11,16,102-153,155,286-290,292-299,301-309,316
+providers/aws/rds.go
+  h_9df9c32c3f321d 9,27,31,49-56,59,65-67,69-70,73,85,92,117,147,153-155,158-160,175,181-183,186,208-213,221,244-246,264,275-279,304-306,314,343,349-351,354,358-362,365,372-400,403,409-411,458,463-464,468-488,491-492,494,531,537-539,542,559,565-567,584,590-592,598,604-626,629,635-637,639-644,650-652,660,666-668,671-673,842-843,848-852,860-863
+providers/aws/rds_test.go
+  h_9df9c32c3f321d 20,24,26-28,36,57-226,350,362,364,384,386
+providers/cloudflare/internal/cloudflarev7/cloudflarev7.go
+  h_9df9c32c3f321d 566-570
+providers/cloudflare/workers.go
+  h_9df9c32c3f321d 11,42-43,65-89
+providers/cloudflare/workers_test.go
+  h_9df9c32c3f321d 12,193-224
+providers/github/branch_protection.go
+  h_9df9c32c3f321d 19,32,50,78-82
+providers/github/github_provider.go
+  h_9df9c32c3f321d 163-171
+providers/github/github_service.go
+  h_9df9c32c3f321d 21-34
+providers/github/graphql.go
+  h_9df9c32c3f321d 1-24
+providers/github/inventory_test.go
+  h_9df9c32c3f321d 11-13,86-87,114-159,168
+providers/github/organizationWebhooks.go
+  h_9df9c32c3f321d 37-39
+providers/github/repositories.go
+  h_9df9c32c3f321d 8,67-72,113-115,139-141
+providers/github/repositories_test.go
+  h_9df9c32c3f321d 90,92,99-103
+providers/github/teams.go
+  h_9df9c32c3f321d 7,9,21-52,86-87,89-90,93-101,103-104,110-111,113-118,169-173
+providers/github/teams_test.go
+  h_9df9c32c3f321d 7,18-46,72-76,131-134
+providers/github/webhooks.go
+  h_9df9c32c3f321d 1-93
+providers/github/webhooks_test.go
+  h_9df9c32c3f321d 1-114
+providers/kubernetes/config_map_data.go
+  h_9df9c32c3f321d 50-51
+providers/kubernetes/default_service_account.go
+  h_9df9c32c3f321d 43-44
+providers/kubernetes/env.go
+  h_9df9c32c3f321d 84-85
+providers/kubernetes/kind.go
+  h_9df9c32c3f321d 87-89,92-96,112-116,121,129-134,136,146-151,155,159-190,192-268,319-321
+providers/kubernetes/kind_test.go
+  h_9df9c32c3f321d 7-8,14,59-61,131-267
+providers/kubernetes/kubernetes_service.go
+  h_9df9c32c3f321d 10-11,31,106,133-134,138-192
+providers/kubernetes/metadata_patch.go
+  h_9df9c32c3f321d 89-90
+providers/kubernetes/secret_data.go
+  h_9df9c32c3f321d 51-52
+providers/vault/plan.go
+  h_9df9c32c3f321d 119
+providers/vault/vault_service_generator.go
+  h_9df9c32c3f321d 132-138,142-148,213,237
+providers/vault/vault_service_generator_test.go
+  h_9df9c32c3f321d 153-172,182
+terraformutils/importreport/classify.go
+  h_9df9c32c3f321d 44-50,63-67
+terraformutils/importreport/classify_test.go
+  h_9df9c32c3f321d 15-28
+terraformutils/importreport/report.go
+  h_9df9c32c3f321d 218-219
+tests/kubernetes/import_test.go
+  h_9df9c32c3f321d 135-137,156-168,246,328,330,333-344,363-370,413-479,484,486-489,492-493,511,526-530,540-543
+tests/providers/aws_elasticache_case.py
+  h_9df9c32c3f321d 49-51
+tests/providers/aws_elasticache_groups_case.py
+  h_9df9c32c3f321d 1-150
+tests/providers/aws_opensearch_domain_case.py
+  h_9df9c32c3f321d 1-104
+tests/providers/aws_rds_aurora_case.py
+  h_9df9c32c3f321d 1-134
+tests/providers/aws_rds_instances_case.py
+  h_9df9c32c3f321d 1-163
+tests/providers/aws_rds_proxy_case.py
+  h_9df9c32c3f321d 1-95
+tests/providers/aws_xml.py
+  h_9df9c32c3f321d 1-23
+tests/providers/cloudflare_workers_case.py
+  h_9df9c32c3f321d 20-22,62
+tests/providers/github_case.py
+  h_9df9c32c3f321d 3,10-11,28-35,37,52,54-55,95-109,117
+tests/providers/github_repositories_case.py
+  h_9df9c32c3f321d 2,5,26-36,42-43,52-53,60-61,78,102-106
+tests/providers/vault_auth_case.py
+  h_9df9c32c3f321d 20-21,29-31,56-58,60-61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "46fff3b47141e2647af3d99a9015a8d516d5703a",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
