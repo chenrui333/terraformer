@@ -46,11 +46,14 @@ func (p *PanosProvider) Init(args []string) error {
 	}
 
 	// Saved plans also carry the hashed device endpoint for output ownership.
-	if len(args) == 2 {
-		p.endpoint = args[1]
-		args = args[:1]
+	var vsys, endpoint string
+	switch len(args) {
+	case 1:
+		vsys = args[0]
+	case 2:
+		vsys, endpoint = args[0], args[1]
 	}
-	if len(args) != 1 || args[0] == "" {
+	if vsys == "" {
 		return errors.New("panos: vsys is required")
 	}
 
@@ -59,7 +62,7 @@ func (p *PanosProvider) Init(args []string) error {
 		return err
 	}
 
-	p.vsys = args[0]
+	p.vsys, p.endpoint = vsys, endpoint
 
 	return nil
 }
