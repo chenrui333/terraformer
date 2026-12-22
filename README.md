@@ -285,13 +285,14 @@ v0.16.0, `terraformer version --commit` prints the source commit, or
 **From source**
 1.  Run `git clone <terraformer repo> && cd terraformer/`
 2.  Run `go mod download`
-3.  Run `go build -tags=disable_grpc_modules` for all providers, `go run build/main.go github` for
+3.  Run `go build -tags=disable_grpc_modules,grpcnotrace` for all providers, `go run build/main.go github` for
     one, or `go run build/main.go aws,google` for a comma-separated subset.
     The last example writes `terraformer-aws-google`. Both builders select
     commands at compile time and leave the source unchanged.
 
 The release profile omits optional Google Cloud Storage gRPC DirectPath
-registrations. It retains HTTP bucket operations and Terraform plugin RPCs.
+registrations and gRPC's debug trace pages. It retains HTTP bucket operations
+and Terraform plugin RPCs.
 For the smallest build when you don't need bucket output or recovery,
 use `tfm_local` with a selected provider.
 

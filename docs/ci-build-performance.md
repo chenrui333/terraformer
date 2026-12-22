@@ -49,7 +49,7 @@ provider and all-in-one binaries. `go build -p=2 ./cmd` warms the provider
 graph without linking an executable. `.github/scripts/build-full.sh`
 builds the `./...` package set with serial links. macOS uses `-s -w`
 throughout. Linux builds every buildable non-root package with `-s -w`, then links
-the root CLI once with `disable_grpc_modules` and `-w` so the reader check
+the root CLI once with the release tags and `-w` so the reader check
 can inspect its symbols before cleanup. Linux Build metrics include this
 inspection. Keep
 `GOFLAGS=-p=1` for this step, tests and vet: two concurrent all-provider links

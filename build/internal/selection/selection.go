@@ -12,6 +12,15 @@ import (
 	"strings"
 )
 
+// ReleaseTags is the profile of every published binary. Package builders must
+// pass the same list; TestReleaseTagsAgree checks the copies outside Go.
+//
+// The GCS backend uses storage.NewClient (HTTP), not NewGRPCClient, so
+// disable_grpc_modules drops only optional DirectPath and RLS registrations.
+// grpcnotrace drops gRPC's debug pages, which are off by default. Their
+// html/template use makes the linker keep every exported SDK method.
+const ReleaseTags = "disable_grpc_modules,grpcnotrace"
+
 var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
 
 // Profile derives compile tags and the local filename from validated keys.
@@ -33,10 +42,7 @@ func Profile(root string, names []string) (string, string, error) {
 			available[key] = key
 		}
 	}
-	// The GCS backend uses storage.NewClient (HTTP), not NewGRPCClient.
-	// Exclude the optional DirectPath and RLS registrations, not GCS or
-	// the Terraform plugin RPC transport.
-	tags := []string{"tfm_select", "disable_grpc_modules"}
+	tags := []string{"tfm_select", ReleaseTags}
 	var selected []string
 	for _, name := range names {
 		key, ok := available[name]

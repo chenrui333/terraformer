@@ -59,8 +59,11 @@ jobs:
             export GOCACHE="$work/cache"
             for phase in cold warm; do
               version_pkg=github.com/chenrui333/terraformer/version
+              # Build each revision with the tags it ships.
+              tags=$(sed -n 's/.*go build -tags=\([a-z_,]*\) .*/\1/p' .github/workflows/release.yaml)
+              test -n "$tags"
               python3 "$GITHUB_WORKSPACE/.github/scripts/build-metrics.py" "$phase" \
-                go build -mod=readonly -buildvcs=false -tags=disable_grpc_modules \
+                go build -mod=readonly -buildvcs=false -tags="$tags" \
                   -ldflags="-s -w -X $version_pkg.Version=snapshot-${revision::8} -X $version_pkg.GitCommit=$revision" \
                   -o "$work/$phase" .
               tail -1 "$RUNNER_TEMP/build-phases.jsonl" |

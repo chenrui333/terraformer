@@ -239,7 +239,7 @@ another explicit version; it never exempts that resource from the check.
 
 ```sh
 # Use a clean checkout. Export refuses to replace an existing inventory.json.
-TERRAFORMER_EXPORT_INVENTORY=1 go test -tags=disable_grpc_modules ./cmd -run '^TestProviderQualificationInventory$' -count=1
+TERRAFORMER_EXPORT_INVENTORY=1 go test -tags=disable_grpc_modules,grpcnotrace ./cmd -run '^TestProviderQualificationInventory$' -count=1
 python3 tests/providers/qualify.py inventory.json --provider google-beta
 ```
 

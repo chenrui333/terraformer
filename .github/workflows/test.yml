@@ -42,7 +42,7 @@ jobs:
     - name: Test core packages
       run: bash .github/scripts/pr-core-test.sh
     - name: Exercise release-profile storage and provider transport
-      run: go test -tags=disable_grpc_modules ./terraformutils/terraformoutput ./terraformutils/providerwrapper ./terraformutils/tfcompat/providerproto -count=1
+      run: go test -tags=disable_grpc_modules,grpcnotrace ./terraformutils/terraformoutput ./terraformutils/providerwrapper ./terraformutils/tfcompat/providerproto -count=1
 
   preflight_build:
     name: preflight build packages
@@ -269,7 +269,7 @@ jobs:
 
     - name: Exercise release-profile storage and provider transport
       if: runner.os == 'Linux'
-      run: go test -tags=disable_grpc_modules ./terraformutils/terraformoutput ./terraformutils/providerwrapper ./terraformutils/tfcompat/providerproto -count=1
+      run: go test -tags=disable_grpc_modules,grpcnotrace ./terraformutils/terraformoutput ./terraformutils/providerwrapper ./terraformutils/tfcompat/providerproto -count=1
 
     - name: Record fixture benchmarks
       if: runner.os == 'Linux'
