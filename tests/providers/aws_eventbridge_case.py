@@ -43,7 +43,11 @@ def case(key):
                "ManagedBy": "prod.vhs.events.aws.internal"}
     destination = f"{arn}api-destination/fixture-audit/11111111-2222-3333-4444-555555555555"
     targets = {
-        ("default", nightly): ([{"Id": "queue", "Arn": queue, "Input": message}],),
+        ("default", nightly): ([
+            {"Id": "queue", "Arn": queue, "Input": message},
+            {"Id": "batch", "Arn": f"arn:aws:batch:{REGION}:{ACCOUNT}:job-queue/fixture", "RoleArn": role,
+             "BatchParameters": {"JobDefinition": "fixture:1", "JobName": "nightly"}},
+        ],),
         (bus, generated): (
             [{"Id": "credential", "Arn": destination, "RoleArn": role,
               "HttpParameters": {"HeaderParameters": {"Authorization": header}}},
@@ -146,7 +150,7 @@ def case(key):
             "aws_cloudwatch_event_api_destination": ["fixture-audit"], "aws_cloudwatch_event_archive": ["fixture-orders"],
             "aws_cloudwatch_event_bus": [bus], "aws_cloudwatch_event_bus_policy": [bus],
             "aws_cloudwatch_event_rule": [nightly, f"{bus}/{generated}"],
-            "aws_cloudwatch_event_target": [f"{nightly}/queue", f"{bus}/{generated}/audit", f"{bus}/{generated}/queue"],
+            "aws_cloudwatch_event_target": [f"{nightly}/batch", f"{nightly}/queue", f"{bus}/{generated}/audit", f"{bus}/{generated}/queue"],
         },
         "discovery": discovery, "deny_individually": discovery,
         "reads": [f"AWSEvents.{operation}" for operation in (

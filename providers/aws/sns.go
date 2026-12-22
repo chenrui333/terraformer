@@ -326,6 +326,7 @@ func (g *SnsGenerator) PostConvertHook() error {
 		}
 		switch resource.InstanceInfo.Type {
 		case snsTopicResourceType:
+			deleteZeroArguments(resource.Item, "maximum_message_size", "signature_version")
 			if resource.InstanceState != nil && (splitPolicyTopicARNs[resource.InstanceState.ID] ||
 				snsDefaultTopicPolicy(resource.InstanceState.ID, resource.InstanceState.Attributes["policy"])) {
 				delete(g.Resources[i].Item, "policy")

@@ -134,6 +134,11 @@ func newSchedulerResource(id, name, resourceType string) terraformutils.Resource
 // Target input is an opaque body that can contain template markers.
 func (g *SchedulerGenerator) PostConvertHook() error {
 	terraformutils.EscapeResourceLiterals(g.Resources)
+	for _, resource := range g.Resources {
+		for _, window := range nestedBlocks(resource.Item, "flexible_time_window") {
+			deleteZeroArguments(window, "maximum_window_in_minutes")
+		}
+	}
 	return nil
 }
 

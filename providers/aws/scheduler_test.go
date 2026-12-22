@@ -144,3 +144,17 @@ func TestSchedulerDiscoverySkipsDeletingGroupsAndRejectsTokenCycles(t *testing.T
 		t.Fatalf("expected ListSchedules cycle error, got %v", err)
 	}
 }
+
+func TestSchedulerPostConvertHookDropsUnsetWindow(t *testing.T) {
+	schedule, _ := newSchedulerScheduleResource("default", "daily")
+	window := map[string]interface{}{"mode": "OFF", "maximum_window_in_minutes": "0"}
+	schedule.Item = map[string]interface{}{"flexible_time_window": []interface{}{window}}
+	g := &SchedulerGenerator{}
+	g.Resources = []terraformutils.Resource{schedule}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	if len(window) != 1 || window["mode"] != "OFF" {
+		t.Fatalf("invalid flexible window: %v", window)
+	}
+}

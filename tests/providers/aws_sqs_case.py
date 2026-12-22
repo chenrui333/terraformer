@@ -21,9 +21,14 @@ def case(key):
     }]}
     redrive = {"deadLetterTargetArn": arn + letters, "maxReceiveCount": 5}
     allow = {"redrivePermission": "byQueue", "sourceQueueArns": [arn + orders]}
+
+    def compact(document):
+        # SQS returns redrive settings without whitespace.
+        return json.dumps(document, separators=(",", ":"))
+
     settings = {
-        orders: {"Policy": json.dumps(policy), "RedrivePolicy": json.dumps(redrive), "VisibilityTimeout": "45"},
-        letters: {"RedriveAllowPolicy": json.dumps(allow), "MessageRetentionPeriod": "1209600"},
+        orders: {"Policy": json.dumps(policy), "RedrivePolicy": compact(redrive), "VisibilityTimeout": "45"},
+        letters: {"RedriveAllowPolicy": compact(allow), "MessageRetentionPeriod": "1209600"},
         generated: {},
     }
     pages = {None: {"QueueUrls": [base + gone, base + orders], "NextToken": "page-2"},

@@ -73,6 +73,9 @@ func (g *CloudWatchGenerator) convertEventResources() error {
 	for i, resource := range g.Resources {
 		if strings.HasPrefix(resource.InstanceInfo.Type, "aws_cloudwatch_event_") {
 			terraformutils.EscapeResourceLiterals(g.Resources[i : i+1])
+			for _, batch := range nestedBlocks(resource.Item, "batch_target") {
+				deleteZeroArguments(batch, "array_size", "job_attempts")
+			}
 		}
 	}
 	return nil

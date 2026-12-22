@@ -135,8 +135,9 @@ func TestSNSPostConvertHookRemovesInlinePolicyWhenSplitPolicyExists(t *testing.T
 	arn := "arn:aws:sns:us-east-1:123456789012:topic-a"
 	topic := terraformutils.NewSimpleResource(arn, "topic-a", snsTopicResourceType, "aws", snsAllowEmptyValues)
 	topic.Item = map[string]interface{}{
-		"name":   "topic-a",
-		"policy": `{"Condition":"${aws:username}"}`,
+		"name":              "topic-a",
+		"policy":            `{"Condition":"${aws:username}"}`,
+		"signature_version": "0",
 	}
 	policy := terraformutils.NewSimpleResource(arn, "topic-policy-a", snsTopicPolicyResourceType, "aws", snsAllowEmptyValues)
 	policy.Item = map[string]interface{}{
@@ -151,6 +152,9 @@ func TestSNSPostConvertHookRemovesInlinePolicyWhenSplitPolicyExists(t *testing.T
 	}
 	if _, ok := g.Resources[0].Item["policy"]; ok {
 		t.Fatal("topic inline policy was not removed when split topic policy exists")
+	}
+	if _, ok := g.Resources[0].Item["signature_version"]; ok {
+		t.Fatal("unset signature version was kept as zero, which the provider rejects")
 	}
 	policyValue, ok := g.Resources[1].Item["policy"].(string)
 	if !ok {
