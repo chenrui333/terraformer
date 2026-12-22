@@ -141,6 +141,7 @@ func TestPanosV1EmptyAndDeletedObjects(t *testing.T) {
 		}
 		return ids
 	}
+	withoutImports := map[string]string{"/vsys": `<response status="success"><result><vsys><entry name="x1"/></vsys></result></response>`}
 	for _, tc := range []struct {
 		name, model, service, kind string
 		replies                    map[string]string
@@ -156,6 +157,7 @@ func TestPanosV1EmptyAndDeletedObjects(t *testing.T) {
 			ethernet + "[@name='x1']": notFoundReply,
 		}, []string{"vsys1:x2"}, `"x1": deleted during discovery`},
 		{"deleted from template", "Panorama", "panorama_networking", "panos_panorama_ethernet_interface", map[string]string{ethernet + "[@name='x1']": notFoundReply}, nil, `"x1": deleted during discovery`},
+		{"template vsys without imports", "Panorama", "panorama_networking", "panos_panorama_zone", withoutImports, []string{"x1::x1:x1"}, ""},
 		{"plugin not installed", "Panorama", "panorama_plugins", "panos_panorama_gcp_account", map[string]string{"plugins": `<response status="success"><result><plugins/></result></response>`}, nil, "GCP plugin is not installed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -172,6 +174,41 @@ func TestPanosV1EmptyAndDeletedObjects(t *testing.T) {
 			}
 			if !strings.Contains(output.String(), tc.log) || tc.log == "" && strings.Contains(output.String(), "skipping") {
 				t.Errorf("want log %q, got %s", tc.log, &output)
+			}
+		})
+	}
+}
+
+// The device answers "object not found" for every category of a missing vsys.
+func TestPanosSelectVsys(t *testing.T) {
+	const list = "/vsys/entry/@name"
+	for _, tc := range []struct {
+		name, model string
+		vsys        []string
+		reply       string
+		want        []string
+		err         string
+	}{
+		{"all", "PA-VM", nil, "", []string{"x1"}, ""},
+		{"existing and shared", "PA-VM", []string{"x1", "shared"}, "", []string{"x1", "shared"}, ""},
+		{"mistyped", "PA-VM", []string{"x1", "x2"}, "", nil, `vsys "x2" does not exist`},
+		{"none", "PA-VM", nil, notFoundReply, nil, "no virtual systems"},
+		{"denied", "PA-VM", []string{"x1"}, failedReplies["denied"], nil, "cannot list virtual systems"},
+		{"proxy page", "PA-VM", nil, failedReplies["proxy page"], nil, "cannot list virtual systems"},
+		{"Panorama label", "Panorama", []string{"any"}, "", []string{"any"}, ""},
+		{"Panorama default", "Panorama", nil, "", []string{"shared"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := serveLegacyDevice(t, tc.model)
+			if tc.reply != "" {
+				d.replies = map[string]string{list: tc.reply}
+			}
+			got, _, err := SelectVsys(tc.vsys)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+			if (err == nil) != (tc.err == "") || err != nil && (!strings.Contains(err.Error(), tc.err) || strings.Contains(err.Error(), "private-canary")) {
+				t.Errorf("want error %q, got %v", tc.err, err)
 			}
 		})
 	}

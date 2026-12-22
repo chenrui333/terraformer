@@ -49,7 +49,7 @@ func (g *PanoramaNetworkingGenerator) createAggregateInterfaceResources(tmpl, ts
 
 	for _, vsys := range v {
 		for _, aggregateInterface := range l {
-			if !contains(vsys.NetworkImports.Interfaces, aggregateInterface) {
+			if vsys.NetworkImports == nil || !contains(vsys.NetworkImports.Interfaces, aggregateInterface) {
 				continue
 			}
 
@@ -228,7 +228,7 @@ func (g *PanoramaNetworkingGenerator) createEthernetInterfaceResources(tmpl, ts 
 
 	for _, vsys := range v {
 		for _, ethernetInterface := range l {
-			if !contains(vsys.NetworkImports.Interfaces, ethernetInterface) {
+			if vsys.NetworkImports == nil || !contains(vsys.NetworkImports.Interfaces, ethernetInterface) {
 				continue
 			}
 
@@ -384,7 +384,7 @@ func (g *PanoramaNetworkingGenerator) createLoopbackInterfaceResources(tmpl, ts 
 
 	for _, vsys := range v {
 		for _, loopbackInterface := range l {
-			if !contains(vsys.NetworkImports.Interfaces, loopbackInterface) {
+			if vsys.NetworkImports == nil || !contains(vsys.NetworkImports.Interfaces, loopbackInterface) {
 				continue
 			}
 
@@ -454,7 +454,7 @@ func (g *PanoramaNetworkingGenerator) createTunnelInterfaceResources(tmpl, ts st
 
 	for _, vsys := range v {
 		for _, tunnelInterface := range l {
-			if !contains(vsys.NetworkImports.Interfaces, tunnelInterface) {
+			if vsys.NetworkImports == nil || !contains(vsys.NetworkImports.Interfaces, tunnelInterface) {
 				continue
 			}
 
@@ -523,7 +523,7 @@ func (g *PanoramaNetworkingGenerator) createVlanResources(tmpl, ts string, v []v
 
 	for _, vsys := range v {
 		for _, vlan := range l {
-			if !contains(vsys.NetworkImports.Vlans, vlan) {
+			if vsys.NetworkImports == nil || !contains(vsys.NetworkImports.Vlans, vlan) {
 				continue
 			}
 
@@ -550,7 +550,7 @@ func (g *PanoramaNetworkingGenerator) createVlanInterfaceResources(tmpl, ts stri
 
 	for _, vsys := range v {
 		for _, vlanInterface := range l {
-			if !contains(vsys.NetworkImports.Interfaces, vlanInterface) {
+			if vsys.NetworkImports == nil || !contains(vsys.NetworkImports.Interfaces, vlanInterface) {
 				continue
 			}
 
