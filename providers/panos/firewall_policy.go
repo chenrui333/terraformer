@@ -42,14 +42,23 @@ func (g *FirewallPolicyGenerator) createResourcesFromList(o getGeneric, terrafor
 }
 
 func (g *FirewallPolicyGenerator) createNATRuleGroupResources() []terraformutils.Resource {
+	if !g.perVsys("panos_nat_rule_group") {
+		return nil
+	}
 	return g.createResourcesFromList(getGeneric{g.client.(*pango.Firewall).Policies.Nat, []string{g.vsys}}, "panos_nat_rule_group")
 }
 
 func (g *FirewallPolicyGenerator) createPBFRuleGroupResources() []terraformutils.Resource {
+	if !g.perVsys("panos_pbf_rule_group") {
+		return nil
+	}
 	return g.createResourcesFromList(getGeneric{g.client.(*pango.Firewall).Policies.PolicyBasedForwarding, []string{g.vsys}}, "panos_pbf_rule_group")
 }
 
 func (g *FirewallPolicyGenerator) createSecurityRuleGroupResources() []terraformutils.Resource {
+	if !g.perVsys("panos_security_rule_group") {
+		return nil
+	}
 	return g.createResourcesFromList(getGeneric{g.client.(*pango.Firewall).Policies.Security, []string{g.vsys}}, "panos_security_rule_group")
 }
 
