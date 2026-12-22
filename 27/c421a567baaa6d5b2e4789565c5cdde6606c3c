@@ -1,0 +1,52 @@
+cmd/plan_migration.go
+  h_9df9c32c3f321d 41-42,49-50
+cmd/plan_retired.go
+  h_9df9c32c3f321d 6,69-77,80-82
+cmd/provider_cmd_panos.go
+  h_9df9c32c3f321d 9,25-26,37-50,52-59,61-62,64-65,67-71,83-84,130-132
+cmd/provider_cmd_panos_test.go
+  h_9df9c32c3f321d 30-31,63-67,206-227
+providers/panos/address_v2.go
+  h_9df9c32c3f321d 14,28,30,33,66-68,70,72,80,84,98-100,116-120,133-135,140-141,144-146,159-164,167-169,194,201,228,233-235,238,267-270,272-283,295-301,303-313,315,318,322,324-326,332,336,342,345,347,349,352,355-356,363-365
+providers/panos/address_v2_test.go
+  h_9df9c32c3f321d 31
+providers/panos/catalog_v2.go
+  h_9df9c32c3f321d 1-233
+providers/panos/config_v2.go
+  h_9df9c32c3f321d 1-340
+providers/panos/config_v2_test.go
+  h_9df9c32c3f321d 1-238
+providers/panos/panos_provider.go
+  h_9df9c32c3f321d 8,18-23,100-102,105-109
+providers/panos/policy_rules_v2.go
+  h_9df9c32c3f321d 17,26-37,51,53-58,61,69-71,76,86,90,96,102,108,117,119,126,139,145,150,152,160,169,171-173,176,178,188,197,199,208,210,214,218,226,239-243,246-251,254,256,261,288-289,318-449
+providers/panos/policy_rules_v2_test.go
+  h_9df9c32c3f321d 18,38,121
+tests/providers/panos_v2_case.py
+  h_9df9c32c3f321d 7-8,50-76,138-143,211-214,236-237,241,243,254-256,262-263
+tests/providers/panos_v2_empty_case.py
+  h_9df9c32c3f321d 4,8-9
+tests/providers/panos_v2_network_case.py
+  h_9df9c32c3f321d 1-131
+tests/providers/panos_v2_objects_case.py
+  h_9df9c32c3f321d 1-100
+tests/providers/panos_v2_panorama_case.py
+  h_9df9c32c3f321d 1-71
+tests/providers/panos_v2_stack_case.py
+  h_9df9c32c3f321d 1-14
+tests/providers/panos_v2_template_case.py
+  h_9df9c32c3f321d 1-35
+tests/providers/panos_xml.py
+  h_9df9c32c3f321d 1-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "27c421a567baaa6d5b2e4789565c5cdde6606c3c",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
