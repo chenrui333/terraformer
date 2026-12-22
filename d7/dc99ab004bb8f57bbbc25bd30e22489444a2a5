@@ -1,0 +1,70 @@
+docs/aws.md
+  h_9df9c32c3f321d 41-54
+providers/aws/app_runner.go
+  h_9df9c32c3f321d 8,41-43,74,224-231,233-236,239-241,249
+providers/aws/appsync.go
+  h_9df9c32c3f321d 67-69,91,131,136,141,146,151,156,165,287-289,366
+providers/aws/athena.go
+  h_9df9c32c3f321d 41-43,55,60-62,83,111,138-141,156
+providers/aws/aws_optional.go
+  h_9df9c32c3f321d 11,17,20,51,66-69,82-84,92-95,97-125,149-155,158-160,162-163,165-169,171,178-182,188
+providers/aws/aws_optional_test.go
+  h_9df9c32c3f321d 13,19,26-32,37,41,43-75,77-99,102-103,117,123,129,141,153,159,165,171,177,183,189,195,201,207,319,432-434,531-718
+providers/aws/backup.go
+  h_9df9c32c3f321d 664,682
+providers/aws/chime.go
+  h_9df9c32c3f321d 34-36,67,70,73,76,169
+providers/aws/cloud9.go
+  h_9df9c32c3f321d 66
+providers/aws/cloudtrail.go
+  h_9df9c32c3f321d 30,82
+providers/aws/cognito.go
+  h_9df9c32c3f321d 148,194-195,197,293-301,303-311,314-316,327-335,337-345,348-350,361-369,371-379,382-384,415
+providers/aws/config.go
+  h_9df9c32c3f321d 25-27,54-58,298,310-312,390
+providers/aws/connect.go
+  h_9df9c32c3f321d 47-49,76,79,82,85,88,91,94,97,100,103,106,146,304-305,307,338-340,343-345,360-362,384-385,387,402
+providers/aws/datapipeline.go
+  h_9df9c32c3f321d 59
+providers/aws/devicefarm.go
+  h_9df9c32c3f321d 45,50,77,82,87
+providers/aws/docdb.go
+  h_9df9c32c3f321d 21-23,28,55
+providers/aws/ecr.go
+  h_9df9c32c3f321d 25-27,43-48,80-82,103-105,122,138-141
+providers/aws/ecrpublic.go
+  h_9df9c32c3f321d 55
+providers/aws/globalaccelerator.go
+  h_9df9c32c3f321d 8,35-37,56-57,63,197-200,206,234-237,243,271-274,298-301
+providers/aws/glue.go
+  h_9df9c32c3f321d 38-40,45,123,126,439,443-446,710-715,767-777,785-787
+providers/aws/kinesis.go
+  h_9df9c32c3f321d 25-27,32,215,230-231,239-240,280
+providers/aws/lakeformation.go
+  h_9df9c32c3f321d 37-39,56-60,76
+providers/aws/medialive.go
+  h_9df9c32c3f321d 51,130
+providers/aws/notifications.go
+  h_9df9c32c3f321d 35-37,56,59,152
+providers/aws/route53_resolver.go
+  h_9df9c32c3f321d 309
+providers/aws/s3control.go
+  h_9df9c32c3f321d 63,67,71,117,132-142,144,166,295,360,602,614,623,629,641,649,661,678,686,697,824-825
+providers/aws/s3tables.go
+  h_9df9c32c3f321d 99,316,326,337,349,362
+providers/aws/sesv2.go
+  h_9df9c32c3f321d 50
+providers/aws/ssm.go
+  h_9df9c32c3f321d 37-39,74-82,198,201,330,451,478
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d7dc99ab004bb8f57bbbc25bd30e22489444a2a5",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
