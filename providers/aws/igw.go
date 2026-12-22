@@ -22,9 +22,6 @@ type IgwGenerator struct {
 func (g *IgwGenerator) createResources(igws *ec2.DescribeInternetGatewaysOutput) []terraformutils.Resource {
 	var resources []terraformutils.Resource
 	for _, internetGateway := range igws.InternetGateways {
-		if len(internetGateway.Attachments) == 0 {
-			continue
-		}
 		resources = append(resources, terraformutils.NewSimpleResource(
 			StringValue(internetGateway.InternetGatewayId),
 			StringValue(internetGateway.InternetGatewayId),
@@ -42,10 +39,14 @@ func (g *IgwGenerator) InitResources() error {
 		return e
 	}
 	svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
+	seen := awsPageTokens{}
 	p := ec2.NewDescribeInternetGatewaysPaginator(svc, &ec2.DescribeInternetGatewaysInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeInternetGateways", page.NextToken, false); err != nil {
 			return err
 		}
 		g.Resources = append(g.Resources, g.createResources(page)...)

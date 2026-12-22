@@ -180,3 +180,52 @@ func TestEventBridgeRulesSkipManagedAndSecretTargets(t *testing.T) {
 		t.Fatalf("conflicting rule arguments kept: %v", g.Resources[0].IgnoreKeys)
 	}
 }
+
+func TestEventBridgeParentFiltersKeepSelectedChildrenOfOtherParents(t *testing.T) {
+	filter := func(kind, id string) terraformutils.ResourceFilter {
+		return terraformutils.ResourceFilter{ServiceName: "cloudwatch_event_" + kind, FieldPath: "id", AcceptableValues: []string{id}}
+	}
+	for name, tc := range map[string]struct {
+		filters []terraformutils.ResourceFilter
+		want    []string
+	}{
+		"rule and target of another rule": {
+			[]terraformutils.ResourceFilter{filter("rule", "orders/a"), filter("target", "orders/b/t")},
+			[]string{"aws_cloudwatch_event_rule orders/a", "aws_cloudwatch_event_target orders/b/t"},
+		},
+		"bus and rule of the default bus": {
+			[]terraformutils.ResourceFilter{filter("bus", "orders"), filter("rule", "a")},
+			[]string{"aws_cloudwatch_event_rule a"},
+		},
+		"bus and target of the default bus": {
+			[]terraformutils.ResourceFilter{filter("bus", "orders"), filter("target", "b/t")},
+			[]string{"aws_cloudwatch_event_target b/t", "aws_cloudwatch_event_rule orders/a", "aws_cloudwatch_event_rule orders/b"},
+		},
+		"bus alone": {
+			[]terraformutils.ResourceFilter{filter("bus", "orders")},
+			[]string{
+				"aws_cloudwatch_event_rule orders/a", "aws_cloudwatch_event_target orders/a/t",
+				"aws_cloudwatch_event_rule orders/b", "aws_cloudwatch_event_target orders/b/t",
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc := eventsDiscovery(t, func(operation string, request eventRequest) (int, string) {
+				if request.EventBusName == "unrelated" && tc.filters[0].ServiceName == "cloudwatch_event_bus" {
+					t.Errorf("%s read a bus no filter names", operation)
+				}
+				if operation == "ListRules" {
+					return 200, `{"Rules":[{"Name":"a"},{"Name":"b"}]}`
+				}
+				return 200, `{"Targets":[{"Id":"t"}]}`
+			})
+			g := &CloudWatchGenerator{}
+			g.Filter = tc.filters
+			if err := g.createRules(svc, []string{"default", "orders", "unrelated"}); err != nil {
+				t.Fatal(err)
+			}
+			g.InitialCleanup()
+			assertResourceIDs(t, g.Resources, tc.want...)
+		})
+	}
+}

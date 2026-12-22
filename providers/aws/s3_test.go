@@ -599,6 +599,37 @@ func TestS3BucketIDFilterPrecedesConfigurationReads(t *testing.T) {
 	}
 }
 
+func TestS3BucketFilterKeepsSelectedConfigurationOfOtherBuckets(t *testing.T) {
+	service := discoveryService(func(r *http.Request) (*http.Response, error) {
+		q := r.URL.Query()
+		switch {
+		case strings.HasPrefix(r.URL.Host, "unrelated."):
+			t.Fatalf("read a bucket no filter names: %s", r.URL)
+		case !strings.HasPrefix(r.URL.Host, "first.") && !strings.HasPrefix(r.URL.Host, "second."):
+			var buckets string
+			for _, name := range []string{"first", "second", "unrelated"} {
+				buckets += "<Bucket><Name>" + name + "</Name><BucketRegion>us-east-1</BucketRegion></Bucket>"
+			}
+			return s3DiscoveryPage(buckets, "")
+		case q.Has("policy"):
+			return discoveryXML(200, `{"Version":"2012-10-17","Statement":[]}`)
+		case q.Has("versioning"):
+			return discoveryXML(200, "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>")
+		}
+		return discoveryXML(404, "<Error><Code>NoSuchConfiguration</Code></Error>")
+	})
+	g := &S3Generator{AWSService: service}
+	g.SetArgs(map[string]interface{}{"region": "us-east-1"})
+	if err := g.ParseFilters([]string{"s3_bucket=first", "s3_bucket_policy=second"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	g.InitialCleanup()
+	assertResourceIDs(t, g.Resources, "aws_s3_bucket_versioning first", "aws_s3_bucket first", "aws_s3_bucket_policy second")
+}
+
 func TestS3PostConvertHookKeepsOneRoutingRuleForm(t *testing.T) {
 	for rules, want := range map[string]string{
 		`[{"Redirect":{"ReplaceKeyPrefixWith":"new/"}}]`: "routing_rule",

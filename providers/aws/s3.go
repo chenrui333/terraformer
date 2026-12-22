@@ -66,7 +66,9 @@ func (g *S3Generator) createResources(svc *s3.Client, region string) ([]terrafor
 			return nil, err
 		}
 		for _, bucket := range page.Buckets {
-			if !awsParentIDAllowed(g.Filter, "s3_bucket", StringValue(bucket.Name), s3BucketNamedConfigurationIDSeparator, s3BucketACLIDSeparator) {
+			load, self := selectAWSParent(g.Filter, "s3_bucket", "s3_bucket_", StringValue(bucket.Name),
+				s3BucketNamedConfigurationIDSeparator, s3BucketACLIDSeparator)
+			if !load {
 				continue
 			}
 			start := len(resources)
@@ -77,6 +79,9 @@ func (g *S3Generator) createResources(svc *s3.Client, region string) ([]terrafor
 					continue
 				}
 				return nil, fmt.Errorf("S3 bucket %q: %w", StringValue(bucket.Name), err)
+			}
+			if !self {
+				resources = append(resources[:start], keepAWSFilteredTypes(g.Filter, resources[start:])...)
 			}
 		}
 	}

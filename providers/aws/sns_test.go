@@ -248,3 +248,45 @@ func TestSNSDefaultTopicPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestSNSTopicFilterKeepsSelectedChildrenOfOtherTopics(t *testing.T) {
+	const prefix = "arn:aws:sns:us-east-1:123456789012:"
+	service := discoveryService(func(r *http.Request) (*http.Response, error) {
+		if err := r.ParseForm(); err != nil {
+			t.Fatal(err)
+		}
+		topic := r.PostForm.Get("TopicArn") + r.PostForm.Get("ResourceArn")
+		if topic == prefix+"unrelated" {
+			t.Fatal("read a topic no filter names")
+		}
+		switch action := r.PostForm.Get("Action"); action {
+		case "ListTopics":
+			var topics string
+			for _, name := range []string{"first", "second", "unrelated"} {
+				topics += "<member><TopicArn>" + prefix + name + "</TopicArn></member>"
+			}
+			return snsQueryResponse(action, "<Topics>"+topics+"</Topics>")
+		case "GetTopicAttributes":
+			return snsQueryResponse(action, "<Attributes><entry><key>Policy</key><value>{}</value></entry></Attributes>")
+		case "GetDataProtectionPolicy":
+			return snsQueryResponse(action, "<DataProtectionPolicy/>")
+		default:
+			var members string
+			for _, id := range []string{"a", "b"} {
+				members += "<member><SubscriptionArn>" + topic + ":" + id + "</SubscriptionArn><Protocol>sqs</Protocol></member>"
+			}
+			return snsQueryResponse(action, "<Subscriptions>"+members+"</Subscriptions>")
+		}
+	})
+	g := &SnsGenerator{AWSService: service}
+	g.Filter = []terraformutils.ResourceFilter{
+		{ServiceName: "sns_topic", FieldPath: "id", AcceptableValues: []string{prefix + "first"}},
+		{ServiceName: "sns_topic_subscription", FieldPath: "id", AcceptableValues: []string{prefix + "second:b"}},
+	}
+	if err := g.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	g.InitialCleanup()
+	assertResourceIDs(t, g.Resources, "aws_sns_topic "+prefix+"first", "aws_sns_topic_policy "+prefix+"first",
+		"aws_sns_topic_subscription "+prefix+"second:b")
+}

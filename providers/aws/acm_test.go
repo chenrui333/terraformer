@@ -3,10 +3,13 @@
 package aws
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/acm"
 	acmtypes "github.com/aws/aws-sdk-go-v2/service/acm/types"
+	"github.com/chenrui333/terraformer/terraformutils"
 )
 
 func TestACMCertificateStatusImportable(t *testing.T) {
@@ -58,5 +61,40 @@ func TestNewACMCertificateResourceUsesSummaryStatus(t *testing.T) {
 	})
 	if ok {
 		t.Fatal("newACMCertificateResource() ok = true for VALIDATION_TIMED_OUT, want false")
+	}
+}
+
+func TestACMDiscoveryRequestsEveryKeyTypeAndSkipsForeignKeys(t *testing.T) {
+	config := awsJSONConfig(t, func(_ string, request map[string]any) (any, string) {
+		includes, _ := request["Includes"].(map[string]any)
+		if keyTypes, _ := includes["keyTypes"].([]any); !slices.Contains(keyTypes, any("EC_prime256v1")) {
+			t.Errorf("Includes = %v", request["Includes"])
+		}
+		certificate := func(arn string, fields map[string]any) map[string]any {
+			fields["CertificateArn"], fields["DomainName"], fields["Status"] = arn, "example.test", "ISSUED"
+			return fields
+		}
+		return map[string]any{"CertificateSummaryList": []any{
+			certificate("imported", map[string]any{"Type": "IMPORTED"}),
+			certificate("cloudfront", map[string]any{"Type": "AMAZON_ISSUED", "ManagedBy": "CLOUDFRONT"}),
+			certificate("owned", map[string]any{"Type": "AMAZON_ISSUED"}),
+		}}, ""
+	})
+	resources, err := (&ACMGenerator{}).createCertificatesResources((*acmSDKReader)(acm.NewFromConfig(config)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := awsResourceIDs(resources, "aws_acm_certificate"); !slices.Equal(got, []string{"owned"}) {
+		t.Fatalf("certificates = %v", got)
+	}
+}
+
+func TestACMPrivateCertificateOmitsValidationMethod(t *testing.T) {
+	g := &ACMGenerator{}
+	r := terraformutils.NewSimpleResource("arn", "private", "aws_acm_certificate", "aws", nil)
+	r.Item = map[string]any{"validation_method": "NONE"}
+	g.Resources = []terraformutils.Resource{r}
+	if err := g.PostConvertHook(); err != nil || len(g.Resources[0].Item) != 0 {
+		t.Fatalf("Item = %v, error = %v", g.Resources[0].Item, err)
 	}
 }

@@ -52,8 +52,7 @@ def serve(case):
                 # Some APIs distinguish operations only by virtual host and query.
                 operation = case['request_name'](host, path, parse_qs(url.query, keep_blank_values=True))
             self.server.requests.append(operation)
-            deny = self.server.deny
-            if operation == deny if isinstance(deny, str) else deny and operation in case['discovery']:
+            if self.server.deny in (True, operation) and operation in case['discovery']:
                 response = (403, {'error': DENIED, 'message': DENIED, 'errors': [{'reason': DENIED}]})
                 if 'denied' in case:
                     response = case['denied'](DENIED)

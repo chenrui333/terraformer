@@ -55,7 +55,8 @@ func (g *SnsGenerator) InitResources() error {
 		}
 		for _, topic := range page.Topics {
 			topicARN := StringValue(topic.TopicArn)
-			if topicARN == "" || !awsParentIDAllowed(g.Filter, "sns_topic", topicARN, ":") {
+			load, self := selectAWSParent(g.Filter, "sns_topic", "sns_topic_", topicARN, ":")
+			if topicARN == "" || !load {
 				continue
 			}
 			topicResources, err := g.loadTopic(svc, topicARN)
@@ -65,6 +66,9 @@ func (g *SnsGenerator) InitResources() error {
 					continue // Deleted since it was listed.
 				}
 				return err
+			}
+			if !self {
+				topicResources = keepAWSFilteredTypes(g.Filter, topicResources)
 			}
 			resources = append(resources, topicResources...)
 		}

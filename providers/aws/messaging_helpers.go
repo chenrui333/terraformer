@@ -65,22 +65,43 @@ func nestedBlocks(item map[string]interface{}, name string) []map[string]interfa
 	return blocks
 }
 
-// awsParentIDAllowed applies ID filters before reading a parent's children.
-// An untyped filter may instead name a child, whose ID extends the parent's.
-func awsParentIDAllowed(filters []terraformutils.ResourceFilter, kind, id string, separators ...string) bool {
+// selectAWSParent applies ID filters before reading a parent's children. Load
+// is false when no filter can match the parent or a child. Self is false when
+// only a typed child filter reaches the parent: its other children are not
+// selected. Child IDs equal the parent's or extend it with a separator.
+func selectAWSParent(filters []terraformutils.ResourceFilter, kind, childPrefix, id string, separators ...string) (load, self bool) {
+	names := func(value string) bool {
+		return value == id || slices.ContainsFunc(separators, func(separator string) bool {
+			return strings.HasPrefix(value, id+separator)
+		})
+	}
+	self = true
 	for _, filter := range filters {
-		if filter.FieldPath != "id" || filter.AcceptableValues == nil || !filter.IsApplicable(kind) {
+		if filter.FieldPath != "id" || filter.AcceptableValues == nil {
 			continue
 		}
-		if !slices.ContainsFunc(filter.AcceptableValues, func(value string) bool {
-			return value == id || filter.ServiceName == "" && slices.ContainsFunc(separators, func(separator string) bool {
-				return strings.HasPrefix(value, id+separator)
-			})
-		}) {
-			return false
+		switch filter.ServiceName {
+		case "": // Applies to every resource, including children.
+			if !slices.ContainsFunc(filter.AcceptableValues, names) {
+				return false, false
+			}
+		case kind:
+			self = self && slices.Contains(filter.AcceptableValues, id)
 		}
 	}
-	return true
+	return self || slices.ContainsFunc(filters, func(filter terraformutils.ResourceFilter) bool {
+		// Only the child can answer a filter on another field.
+		return strings.HasPrefix(filter.ServiceName, childPrefix) &&
+			(filter.FieldPath != "id" || slices.ContainsFunc(filter.AcceptableValues, names))
+	}), self
+}
+
+// keepAWSFilteredTypes drops children that no typed filter selects from a
+// parent that was read only for another child.
+func keepAWSFilteredTypes(filters []terraformutils.ResourceFilter, resources []terraformutils.Resource) []terraformutils.Resource {
+	return slices.DeleteFunc(resources, func(r terraformutils.Resource) bool {
+		return !awsHasTypedFilter(filters, r.InstanceInfo.Type)
+	})
 }
 
 func resourceNameWithLengthPrefixes(parts ...string) string {

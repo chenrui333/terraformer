@@ -3,6 +3,7 @@
 package aws
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -82,5 +83,16 @@ func TestEndpointMayContainSecret(t *testing.T) {
 		if got := endpointMayContainSecret(endpoint); got != want {
 			t.Errorf("endpointMayContainSecret(%q) = %t, want %t", endpoint, got, want)
 		}
+	}
+}
+
+func assertResourceIDs(t *testing.T, resources []terraformutils.Resource, want ...string) {
+	t.Helper()
+	var got []string
+	for _, resource := range resources {
+		got = append(got, resource.InstanceInfo.Type+" "+resource.InstanceState.ID)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("resources = %q, want %q", got, want)
 	}
 }

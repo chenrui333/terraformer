@@ -12,7 +12,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
-	cloudwatchtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchevents"
 	eventtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatchevents/types"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -33,17 +32,15 @@ func (g *CloudWatchGenerator) InitResources() error {
 	}
 
 	cloudwatchSvc := cloudwatch.NewFromConfig(config)
-	err := g.createMetricAlarms(cloudwatchSvc)
-	if err != nil {
+	if err := g.loadAlarms(cloudwatchSvc); err != nil {
 		return err
 	}
-	err = g.createCompositeAlarms(cloudwatchSvc)
-	if err != nil {
+	if err := g.loadDashboards(cloudwatchSvc); err != nil {
 		return err
 	}
-	err = g.createDashboards(cloudwatchSvc)
-	if err != nil {
-		return err
+	if !g.wantsCloudWatch("cloudwatch_event_api_destination", "cloudwatch_event_archive", "cloudwatch_event_bus",
+		"cloudwatch_event_bus_policy", "cloudwatch_event_rule", "cloudwatch_event_target") {
+		return nil
 	}
 
 	return g.createEventResources(cloudwatchevents.NewFromConfig(config))
@@ -64,6 +61,9 @@ func (g *CloudWatchGenerator) createEventResources(eventsSvc *cloudwatchevents.C
 }
 
 func (g *CloudWatchGenerator) PostConvertHook() error {
+	if err := g.convertAlarmResources(); err != nil {
+		return err
+	}
 	return g.convertEventResources()
 }
 
@@ -76,86 +76,6 @@ func (g *CloudWatchGenerator) convertEventResources() error {
 			for _, batch := range nestedBlocks(resource.Item, "batch_target") {
 				deleteZeroArguments(batch, "array_size", "job_attempts")
 			}
-		}
-	}
-	return nil
-}
-
-func (g *CloudWatchGenerator) createMetricAlarms(cloudwatchSvc *cloudwatch.Client) error {
-	var nextToken *string
-	for {
-		output, err := cloudwatchSvc.DescribeAlarms(context.TODO(), &cloudwatch.DescribeAlarmsInput{
-			NextToken: nextToken,
-		})
-		if err != nil {
-			return err
-		}
-		for _, metricAlarm := range output.MetricAlarms {
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				*metricAlarm.AlarmName,
-				*metricAlarm.AlarmName,
-				"aws_cloudwatch_metric_alarm",
-				"aws",
-				cloudwatchAllowEmptyValues))
-		}
-		nextToken = output.NextToken
-		if !awsHasMorePages(nextToken) {
-			break
-		}
-	}
-	return nil
-}
-
-func (g *CloudWatchGenerator) createCompositeAlarms(cloudwatchSvc *cloudwatch.Client) error {
-	var nextToken *string
-	for {
-		output, err := cloudwatchSvc.DescribeAlarms(context.TODO(), &cloudwatch.DescribeAlarmsInput{
-			AlarmTypes: []cloudwatchtypes.AlarmType{cloudwatchtypes.AlarmTypeCompositeAlarm},
-			NextToken:  nextToken,
-		})
-		if err != nil {
-			return err
-		}
-		for _, alarm := range output.CompositeAlarms {
-			alarmName := StringValue(alarm.AlarmName)
-			if alarmName == "" {
-				continue
-			}
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				alarmName,
-				alarmName,
-				"aws_cloudwatch_composite_alarm",
-				"aws",
-				cloudwatchAllowEmptyValues))
-		}
-		nextToken = output.NextToken
-		if !awsHasMorePages(nextToken) {
-			break
-		}
-	}
-	return nil
-}
-
-func (g *CloudWatchGenerator) createDashboards(cloudwatchSvc *cloudwatch.Client) error {
-	var nextToken *string
-	for {
-		output, err := cloudwatchSvc.ListDashboards(context.TODO(), &cloudwatch.ListDashboardsInput{
-			NextToken: nextToken,
-		})
-		if err != nil {
-			return err
-		}
-		for _, dashboardEntry := range output.DashboardEntries {
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				*dashboardEntry.DashboardName,
-				*dashboardEntry.DashboardName,
-				"aws_cloudwatch_dashboard",
-				"aws",
-				cloudwatchAllowEmptyValues))
-		}
-		nextToken = output.NextToken
-		if !awsHasMorePages(nextToken) {
-			break
 		}
 	}
 	return nil
@@ -210,9 +130,9 @@ func (g *CloudWatchGenerator) createEventBuses(eventsSvc *cloudwatchevents.Clien
 }
 
 func (g *CloudWatchGenerator) createRules(eventsSvc *cloudwatchevents.Client, eventBusNames []string) error {
-	busIDs := awsTypedIDFilterValues(g.Filter, "cloudwatch_event_bus")
 	for _, eventBusName := range eventBusNames {
-		if !awsIDFilterAllows(busIDs, eventBusName) {
+		load, self := g.selectEventBus(eventBusName)
+		if !load {
 			continue
 		}
 		resources, err := g.rulesForEventBus(eventsSvc, eventBusName)
@@ -222,9 +142,36 @@ func (g *CloudWatchGenerator) createRules(eventsSvc *cloudwatchevents.Client, ev
 			}
 			return fmt.Errorf("EventBridge rules for event bus %q: %w", eventBusName, err)
 		}
+		if !self {
+			resources = keepAWSFilteredTypes(g.Filter, resources)
+		}
 		g.Resources = append(g.Resources, resources...)
 	}
 	return nil
+}
+
+// selectEventBus is selectAWSParent for IDs that omit the default bus. Rule and
+// target filters can therefore reach a bus that a bus filter leaves out.
+func (g *CloudWatchGenerator) selectEventBus(name string) (load, self bool) {
+	if awsIDFilterAllows(awsTypedIDFilterValues(g.Filter, "cloudwatch_event_bus"), name) {
+		return true, true
+	}
+	return slices.ContainsFunc(g.Filter, func(filter terraformutils.ResourceFilter) bool {
+		depth := 0 // Separators in the ID of a child on the default bus.
+		switch filter.ServiceName {
+		case "cloudwatch_event_rule":
+		case "cloudwatch_event_target":
+			depth = 1
+		default:
+			return false
+		}
+		return filter.FieldPath != "id" || slices.ContainsFunc(filter.AcceptableValues, func(id string) bool {
+			if name == defaultEventBusName {
+				return strings.Count(id, "/") == depth
+			}
+			return strings.HasPrefix(id, name+"/")
+		})
+	}), false
 }
 
 func eventNotFound(err error) bool {
@@ -250,7 +197,11 @@ func (g *CloudWatchGenerator) rulesForEventBus(eventsSvc *cloudwatchevents.Clien
 		for _, rule := range output.Rules {
 			resource, ok := newCloudwatchEventRuleResource(eventBusName, rule)
 			ruleID := cloudwatchEventRuleImportID(eventBusName, StringValue(rule.Name))
-			if !ok || !awsParentIDAllowed(g.Filter, "cloudwatch_event_rule", ruleID, "/") {
+			if !ok {
+				continue
+			}
+			load, self := selectAWSParent(g.Filter, "cloudwatch_event_rule", "cloudwatch_event_target", ruleID, "/")
+			if !load {
 				continue
 			}
 			var targets []terraformutils.Resource
@@ -262,7 +213,12 @@ func (g *CloudWatchGenerator) rulesForEventBus(eventsSvc *cloudwatchevents.Clien
 					return nil, fmt.Errorf("targets of rule %q: %w", ruleID, err)
 				}
 			}
-			resources = append(append(resources, resource), targets...)
+			if self {
+				resources = append(resources, resource)
+			} else {
+				targets = keepAWSFilteredTypes(g.Filter, targets)
+			}
+			resources = append(resources, targets...)
 		}
 		nextToken = output.NextToken
 		if !awsHasMorePages(nextToken) {
