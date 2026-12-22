@@ -1,0 +1,20 @@
+providers/keycloak/generator.go
+  h_9df9c32c3f321d 343-344,358,367-369,371-372
+providers/keycloak/group.go
+  h_9df9c32c3f321d 12-33,38,65,68,81,84,88-91
+providers/keycloak/inventory_test.go
+  h_9df9c32c3f321d 172-190
+tests/providers/keycloak_identity_case.py
+  h_9df9c32c3f321d 112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "59ae8b1c562182cdf59874c37432e7b4610ad946",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
