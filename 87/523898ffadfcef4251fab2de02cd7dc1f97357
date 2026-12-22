@@ -1,0 +1,38 @@
+.github/scripts/check-aws-readers.sh
+  h_9df9c32c3f321d 5-6,15-28
+.github/workflows/compare-builds.yml
+  h_9df9c32c3f321d 62-64,66
+.github/workflows/qualify-providers.yml
+  h_9df9c32c3f321d 98
+.github/workflows/release.yaml
+  h_9df9c32c3f321d 232
+.github/workflows/test.yml
+  h_9df9c32c3f321d 45,272
+.goreleaser.yaml
+  h_9df9c32c3f321d 23
+README.md
+  h_9df9c32c3f321d 288,294-295
+build/internal/selection/release_tags_test.go
+  h_9df9c32c3f321d 1-66
+build/internal/selection/selection.go
+  h_9df9c32c3f321d 15-23,45
+docs/ci-build-performance.md
+  h_9df9c32c3f321d 52
+docs/provider-architecture.md
+  h_9df9c32c3f321d 242
+snap/snapcraft.yaml
+  h_9df9c32c3f321d 45
+tests/providers/functional.sh
+  h_9df9c32c3f321d 46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "87523898ffadfcef4251fab2de02cd7dc1f97357",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
