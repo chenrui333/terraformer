@@ -21,6 +21,7 @@ def case(key):
         base + '/authentication/flows': [],
         base + '/components': [],
         base + '/groups': [],
+        base + '/default-groups': [],
         base + '/users': [],
         base + '/client-scopes': [],
         base + '/clients': [],

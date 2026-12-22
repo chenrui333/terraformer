@@ -26,39 +26,6 @@ func (g RealmGenerator) createOpenIDClientResources(openIDClients []*keycloak.Op
 	return resources
 }
 
-func (g RealmGenerator) createServiceAccountClientRolesResources(realmID string, clientRoles []*keycloak.Role, usersInRole []keycloak.UsersInRole, mapServiceAccountIds map[string]map[string]string, mapClientIDs map[string]string) []terraformutils.Resource {
-	var resources []terraformutils.Resource
-	for _, role := range clientRoles {
-		for _, users := range usersInRole {
-			if len(*users.Users) == 0 || role.Id != users.Role.Id {
-				continue
-			}
-			for _, user := range *users.Users {
-				// Test if role is mapped to a User, and not a ServiceAccountUser
-				if mapServiceAccountIds[user.Id] == nil {
-					continue
-				}
-				resources = append(resources, terraformutils.NewResource(
-					realmID+"/"+user.Id+"/"+role.ClientId+"/"+role.Name,
-					"openid_client_service_account_role_"+normalizeResourceName(realmID)+"_"+normalizeResourceName(mapServiceAccountIds[user.Id]["ClientId"])+"_"+normalizeResourceName(mapClientIDs[role.ClientId])+"_"+normalizeResourceName(role.Name),
-					"keycloak_openid_client_service_account_role",
-					"keycloak",
-					map[string]string{
-						"realm_id":                realmID,
-						"service_account_user_id": user.Id,
-						"client_id":               role.ClientId,
-						"role":                    role.Name,
-					},
-					[]string{},
-					map[string]interface{}{},
-				))
-			}
-		}
-	}
-
-	return resources
-}
-
 func (g RealmGenerator) createOpenIDGenericProtocolMapperResource(protocolMapperType, protocolMapperID, protocolMapperName, realmID, clientID, clientName string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		protocolMapperID,

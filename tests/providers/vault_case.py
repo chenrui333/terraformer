@@ -3,7 +3,7 @@
 from contextlib import contextmanager
 
 
-def vault_case(key, resources, *, indexes, collections, details, expected, filters=(), sensitive=()):
+def vault_case(key, resources, *, indexes, collections, details, expected, filters=(), sensitive=(), individually=()):
     host = 'vault.example.test'
     token = 'fixture-vault-token-only'
     namespace = 'engineering/team'
@@ -19,7 +19,8 @@ def vault_case(key, resources, *, indexes, collections, details, expected, filte
                 return 200, {'data': {'policies': ['default'], 'id': token, 'ttl': 3600, 'renewable': False}}
             if headers.get('X-Vault-Namespace') == namespace:
                 if path in collections and query == {'list': ['true']}:
-                    return 200, {'data': {'keys': collections[path]}}
+                    keys = collections[path]
+                    return 200, {'data': keys if isinstance(keys, dict) else {'keys': keys}}
                 if not query and path in indexes:
                     return 200, {'data': indexes[path]}
                 if not query and path in details:
@@ -33,7 +34,17 @@ def vault_case(key, resources, *, indexes, collections, details, expected, filte
 
         # A 403 alone is insufficient: even an ignored request for a secret,
         # a child token or an unselected mount must fail the qualification.
-        with serve_http({'route': route, 'discovery': discovery}) as server:
+        # Denying one path at a time also exposes a swallowed later 403.
+        active = {}
+
+        def checked(method, target, path, query, headers, body):
+            deny = active['server'].deny
+            if deny == path or (deny is True and path in discovery):
+                return 403, {'errors': [denied]}
+            return route(method, target, path, query, headers, body)
+
+        with serve_http({'route': checked, 'discovery': []}) as server:
+            active['server'] = server
             class VaultHandler(server.RequestHandlerClass):
                 do_DELETE = do_PATCH = server.RequestHandlerClass.do_POST
 
@@ -45,7 +56,8 @@ def vault_case(key, resources, *, indexes, collections, details, expected, filte
     return dict(args=[key, '--resources=' + resources, *filters], hosts=[host],
                 env={'VAULT_TOKEN': token, 'VAULT_ADDR': 'https://' + host, 'VAULT_NAMESPACE': namespace},
                 sensitive=[token, *sensitive], serve=serve, route=route,
-                expected=expected, discovery=discovery, reads=list(details))
+                expected=expected, discovery=discovery, reads=list(details),
+                deny_individually=[True, *individually])
 
 
 def case(key):

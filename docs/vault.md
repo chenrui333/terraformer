@@ -36,6 +36,7 @@ terraformer import vault --resources=ad_secret_backend_role \
 - Use `mount` for secret engine metadata. Reads use `sys/mounts` and `sys/mounts/<path>`, not KV data, credential issuance or engine connection configuration. A secret mount at `team` and an auth mount at `auth/team` are independent; two backends cannot own the same auth mount.
 - Auth backends retain effective `tune` settings in state only. Vault does not distinguish inherited defaults from explicit tuning, and the provider disallows overlapping `tune` and top-level token settings. Review any custom tuning before taking ownership.
 - A role selector reads the mount index and lists definitions under matching mounts. An exact role ID narrows the collection requests. The provider also reads `auth/<mount>/role/<name>/role-id` for AppRole. Terraformer omits this login ID from output, but subsequent Terraform or OpenTofu refreshes can put it back in state. Protect that state accordingly.
+- `identity_entity` and `identity_group` use the object's ID. Each keeps its own policies and members, so do not also create the separate `vault_identity_*_policies` or `*_member_*` resources for it. Entities that Vault named during a login (`entity_` plus eight hex digits) are skipped unless selected by ID. Logins maintain the members of external groups, so those members are left out of configuration. Aliases, OIDC clients and MFA methods are not imported.
 - ACL policy documents and IAM role policies preserve literal Terraform template markers. If a policy disappears between listing and refresh, regenerate the import rather than publishing an empty policy. Invalid paths such as `..` segments, doubled slashes and percent-encoded paths are rejected, not normalized into another endpoint.
 
 #### Supported selectors
@@ -76,6 +77,10 @@ Nested entries show the managed type without the `vault_` prefix.
     * `gcp_secret_backend`
 * `github_auth_backend`
     * `github_auth_backend`
+* `identity_entity`
+    * `identity_entity`
+* `identity_group`
+    * `identity_group`
 * `jwt_auth_backend`
     * `jwt_auth_backend`
 * `jwt_auth_backend_role`
