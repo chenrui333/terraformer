@@ -30,18 +30,37 @@ func (g *aksGenerator) InitResources() error {
 		return err
 	}
 	return walkARM(api, api.collection(api.group), parentIDs(targets), func(cluster armItem[clusterProperties]) error {
-		if cluster.Properties.ProvisioningState != "Succeeded" {
-			return nil
+		explicit := targets.explicit(cluster.ID)
+		if settled, err := provisioned(cluster.ID, cluster.Properties.ProvisioningState, explicit); !settled {
+			return err
 		}
 		return walkARM(api, cluster.ID+"/agentPools", targets.children(cluster.ID), func(pool armItem[poolProperties]) error {
 			// The default system pool is owned inline by the cluster. A
 			// managed cluster read would additionally fetch kube credentials.
 			p := pool.Properties
-			if p.ProvisioningState == "Succeeded" && p.Mode == "User" && p.Type == "VirtualMachineScaleSets" &&
-				p.VMSize != "" && p.Count != nil && *p.Count >= 0 && *p.Count <= 1000 && aksPoolName.MatchString(pool.Name) {
-				g.appendARM(kind, pool.ID, pool.Name)
+			if p.Mode != "User" || p.Type != "VirtualMachineScaleSets" || !aksPoolName.MatchString(pool.Name) {
+				return ineligibleARM(pool.ID, "not a user pool backed by a virtual machine scale set", explicit)
 			}
+			if settled, err := provisioned(pool.ID, p.ProvisioningState, explicit); !settled {
+				return err
+			}
+			if p.VMSize == "" || p.Count == nil || *p.Count < 0 || *p.Count > 1000 {
+				return ineligibleARM(pool.ID, "incomplete size or node count", explicit)
+			}
+			g.appendARM(kind, pool.ID, pool.Name)
 			return nil
 		})
 	})
+}
+
+// provisioned separates the terminal ARM states from every other one, which
+// AKS leaves by itself (creating, scaling, upgrading, stopping, deleting...).
+func provisioned(id, state string, explicit bool) (bool, error) {
+	switch state {
+	case "Succeeded":
+		return true, nil
+	case "Failed", "Canceled":
+		return false, ineligibleARM(id, "its last operation ended as "+state, explicit)
+	}
+	return false, unsettledARM(id, state)
 }
