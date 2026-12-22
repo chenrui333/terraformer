@@ -1,0 +1,30 @@
+tests/providers/aws_ecs_case.py
+  h_9df9c32c3f321d 148-152
+tests/providers/aws_opensearch_case.py
+  h_9df9c32c3f321d 47-48
+tests/providers/aws_rds_case.py
+  h_9df9c32c3f321d 80-83
+tests/providers/aws_secretsmanager_case.py
+  h_9df9c32c3f321d 49
+tests/providers/azurerm_subnet_case.py
+  h_9df9c32c3f321d 3-4,60-71,73
+tests/providers/google_address_case.py
+  h_9df9c32c3f321d 11-21
+tests/providers/google_regional_case.py
+  h_9df9c32c3f321d 23-30,40-41
+tests/providers/google_storage_case.py
+  h_9df9c32c3f321d 47,60-62
+tests/providers/keycloak_case.py
+  h_9df9c32c3f321d 49-52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "753ffb420e6634f7592e2ecbec8c9e224329cc4c",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
