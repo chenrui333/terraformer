@@ -5,7 +5,8 @@ package aws
 import (
 	"context"
 	"errors"
-	"log"
+	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -14,12 +15,16 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
-var apiGatewayV2AllowEmptyValues = []string{"tags."}
+var (
+	apiGatewayV2AllowEmptyValues = []string{"tags."}
 
-type apiGatewayV2OptionalResourceLoader struct {
-	name string
-	load func() error
-}
+	apiGatewayV2APITypes = []string{
+		"apigatewayv2_api", "apigatewayv2_stage", "apigatewayv2_model",
+		"apigatewayv2_route", "apigatewayv2_route_response",
+		"apigatewayv2_integration", "apigatewayv2_integration_response",
+		"apigatewayv2_deployment", "apigatewayv2_authorizer",
+	}
+)
 
 type APIGatewayV2Generator struct {
 	AWSService
@@ -30,102 +35,150 @@ func (g *APIGatewayV2Generator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	svc := apigatewayv2.NewFromConfig(config)
+	return g.discover(apigatewayv2.NewFromConfig(config))
+}
 
-	if err := g.loadRestApis(svc); err != nil {
-		return err
-	}
-	if err := g.loadVpcLinks(svc); err != nil {
-		return err
-	}
-	// Domain names are account-level and often require separate permissions from API listing.
-	// Keep this best-effort so users who can enumerate APIs still get baseline API imports.
-	if err := g.loadDomainNames(svc); err != nil {
-		if !apiGatewayV2ResourceMissing(err) {
-			log.Printf("Skipping API Gateway V2 domain names: %v", err)
+func (g *APIGatewayV2Generator) discover(svc *apigatewayv2.Client) error {
+	for _, loader := range []struct {
+		types []string
+		load  func(*apigatewayv2.Client) error
+	}{
+		{apiGatewayV2APITypes, g.loadRestApis},
+		{[]string{"apigatewayv2_vpc_link"}, g.loadVpcLinks},
+		{[]string{"apigatewayv2_domain_name", "apigatewayv2_api_mapping"}, g.loadDomainNames},
+	} {
+		if !g.wants(loader.types...) {
+			continue
+		}
+		if err := loader.load(svc); err != nil {
+			return fmt.Errorf("discovering %s: %w", loader.types[0], err)
 		}
 	}
 	return nil
 }
 
-func (g *APIGatewayV2Generator) loadOptionalResources(loaders []apiGatewayV2OptionalResourceLoader) {
-	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if apiGatewayV2ResourceMissing(err) {
-				continue
+func (g *APIGatewayV2Generator) wants(types ...string) bool {
+	return awsWantsTypes(g.Filter, "apigatewayv2_", types...)
+}
+
+func (g *APIGatewayV2Generator) wantsChild(apiID string, types ...string) bool {
+	return slices.ContainsFunc(types, func(kind string) bool {
+		return g.wants(kind) && awsParentFilterAllows(g.Filter, kind, "api_id", apiID)
+	})
+}
+
+// After refresh a stage is identified by its name alone, so "prod" in two
+// APIs must not be treated as one resource.
+func (g *APIGatewayV2Generator) InitialCleanup() {
+	g.Resources = awsFilterResources(g.Filter, g.Resources, true)
+}
+
+func (g *APIGatewayV2Generator) PostRefreshCleanup() {
+	g.Resources = awsFilterResources(g.Filter, g.Resources, false)
+}
+
+func (g *APIGatewayV2Generator) PostConvertHook() error {
+	g.Resources = slices.DeleteFunc(g.Resources, apiGatewayExposesCredential)
+	for i := range g.Resources {
+		r := &g.Resources[i]
+		switch r.InstanceInfo.Type {
+		case "aws_apigatewayv2_stage":
+			// API Gateway replaces the deployment of these stages on every
+			// change and rejects an explicit one.
+			if r.InstanceState.Attributes["auto_deploy"] == "true" {
+				delete(r.Item, "deployment_id")
 			}
-			log.Printf("Skipping API Gateway V2 %s: %v", loader.name, err)
+		case "aws_apigatewayv2_authorizer", "aws_apigatewayv2_domain_name":
+			if err := normalizeAWSResourceTimeouts(r); err != nil {
+				return err
+			}
 		}
 	}
+	// Selection expressions and URIs use ${...} for their own variables.
+	terraformutils.EscapeResourceLiterals(g.Resources)
+	return nil
 }
 
 func (g *APIGatewayV2Generator) loadRestApis(svc *apigatewayv2.Client) error {
-	output, err := svc.GetApis(context.TODO(), &apigatewayv2.GetApisInput{})
-	if err != nil {
-		return err
-	}
-	g.processRestApis(svc, output.Items)
-
-	for awsHasMorePages(output.NextToken) {
-		output, err = svc.GetApis(context.TODO(), &apigatewayv2.GetApisInput{
-			NextToken: output.NextToken,
-		})
+	seen := awsPageTokens{}
+	input := &apigatewayv2.GetApisInput{}
+	for {
+		output, err := svc.GetApis(context.TODO(), input)
 		if err != nil {
 			return err
 		}
-		g.processRestApis(svc, output.Items)
+		if err := seen.check("GetApis", output.NextToken, false); err != nil {
+			return err
+		}
+		if err := g.processRestApis(svc, output.Items); err != nil {
+			return err
+		}
+		if !awsHasMorePages(output.NextToken) {
+			return nil
+		}
+		input.NextToken = output.NextToken
 	}
-
-	return nil
 }
 
-func (g *APIGatewayV2Generator) processRestApis(svc *apigatewayv2.Client, output []types.Api) {
+func (g *APIGatewayV2Generator) processRestApis(svc *apigatewayv2.Client, output []types.Api) error {
+	children := []struct {
+		types     []string
+		load      func(*apigatewayv2.Client, string, bool) error
+		websocket bool // the API type supports these children
+	}{
+		{types: []string{"apigatewayv2_stage"}, load: g.loadStages},
+		{types: []string{"apigatewayv2_model"}, load: g.loadModels, websocket: true},
+		{types: []string{"apigatewayv2_route", "apigatewayv2_route_response"}, load: g.loadRoutes},
+		{types: []string{"apigatewayv2_integration", "apigatewayv2_integration_response"}, load: g.loadIntegrations},
+		{types: []string{"apigatewayv2_deployment"}, load: g.loadDeployments},
+		{types: []string{"apigatewayv2_authorizer"}, load: g.loadAuthorizers},
+	}
 	for _, restAPI := range output {
 		apiID := StringValue(restAPI.ApiId)
 		if apiID == "" {
 			continue
 		}
-
-		g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-			apiID,
-			apiGatewayV2ResourceName(apiID, StringValue(restAPI.Name)),
-			"aws_apigatewayv2_api",
-			"aws",
-			apiGatewayV2AllowEmptyValues,
-		))
-
-		g.loadOptionalResources([]apiGatewayV2OptionalResourceLoader{
-			{name: "stages", load: func() error { return g.loadStages(svc, apiID) }},
-			{name: "models", load: func() error { return g.loadModels(svc, apiID) }},
-			{name: "routes", load: func() error { return g.loadRoutes(svc, apiID) }},
-			{name: "integrations", load: func() error { return g.loadIntegrations(svc, apiID) }},
-			{name: "deployments", load: func() error { return g.loadDeployments(svc, apiID) }},
-			{name: "authorizers", load: func() error { return g.loadAuthorizers(svc, apiID) }},
-		})
+		if g.wants("apigatewayv2_api") {
+			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+				apiID,
+				apiGatewayV2ResourceName(apiID, StringValue(restAPI.Name)),
+				"aws_apigatewayv2_api",
+				"aws",
+				apiGatewayV2AllowEmptyValues,
+			))
+		}
+		websocket := restAPI.ProtocolType == types.ProtocolTypeWebsocket
+		for _, child := range children {
+			if (child.websocket && !websocket) || !g.wantsChild(apiID, child.types...) {
+				continue
+			}
+			if err := child.load(svc, apiID, websocket); err != nil && !apiGatewayV2ResourceMissing(err) {
+				return err
+			}
+		}
 	}
+	return nil
 }
 
-func (g *APIGatewayV2Generator) loadStages(svc *apigatewayv2.Client, apiID string) error {
-	output, err := svc.GetStages(context.TODO(), &apigatewayv2.GetStagesInput{
+func (g *APIGatewayV2Generator) loadStages(svc *apigatewayv2.Client, apiID string, _ bool) error {
+	seen := awsPageTokens{}
+	input := &apigatewayv2.GetStagesInput{
 		ApiId: aws.String(apiID),
-	})
-	if err != nil {
-		return err
 	}
-	g.processStages(output.Items, apiID)
-
-	for awsHasMorePages(output.NextToken) {
-		output, err = svc.GetStages(context.TODO(), &apigatewayv2.GetStagesInput{
-			ApiId:     aws.String(apiID),
-			NextToken: output.NextToken,
-		})
+	for {
+		output, err := svc.GetStages(context.TODO(), input)
 		if err != nil {
 			return err
 		}
+		if err := seen.check("GetStages", output.NextToken, false); err != nil {
+			return err
+		}
 		g.processStages(output.Items, apiID)
+		if !awsHasMorePages(output.NextToken) {
+			return nil
+		}
+		input.NextToken = output.NextToken
 	}
-
-	return nil
 }
 
 func (g *APIGatewayV2Generator) processStages(output []types.Stage, apiID string) {
@@ -138,7 +191,7 @@ func (g *APIGatewayV2Generator) processStages(output []types.Stage, apiID string
 			continue
 		}
 		stageID := apiGatewayV2ImportID(apiID, stageName)
-		g.Resources = append(g.Resources, terraformutils.NewResource(
+		g.Resources = append(g.Resources, awsImportFirst(terraformutils.NewResource(
 			stageID,
 			stageID,
 			"aws_apigatewayv2_stage",
@@ -149,31 +202,29 @@ func (g *APIGatewayV2Generator) processStages(output []types.Stage, apiID string
 			},
 			apiGatewayV2AllowEmptyValues,
 			map[string]interface{}{},
-		))
+		), stageID))
 	}
 }
 
-func (g *APIGatewayV2Generator) loadModels(svc *apigatewayv2.Client, apiID string) error {
-	output, err := svc.GetModels(context.TODO(), &apigatewayv2.GetModelsInput{
+func (g *APIGatewayV2Generator) loadModels(svc *apigatewayv2.Client, apiID string, _ bool) error {
+	seen := awsPageTokens{}
+	input := &apigatewayv2.GetModelsInput{
 		ApiId: aws.String(apiID),
-	})
-	if err != nil {
-		return err
 	}
-	g.processModels(output.Items, apiID)
-
-	for awsHasMorePages(output.NextToken) {
-		output, err = svc.GetModels(context.TODO(), &apigatewayv2.GetModelsInput{
-			ApiId:     aws.String(apiID),
-			NextToken: output.NextToken,
-		})
+	for {
+		output, err := svc.GetModels(context.TODO(), input)
 		if err != nil {
 			return err
 		}
+		if err := seen.check("GetModels", output.NextToken, false); err != nil {
+			return err
+		}
 		g.processModels(output.Items, apiID)
+		if !awsHasMorePages(output.NextToken) {
+			return nil
+		}
+		input.NextToken = output.NextToken
 	}
-
-	return nil
 }
 
 func (g *APIGatewayV2Generator) processModels(output []types.Model, apiID string) {
@@ -182,7 +233,7 @@ func (g *APIGatewayV2Generator) processModels(output []types.Model, apiID string
 		if modelID == "" {
 			continue
 		}
-		g.Resources = append(g.Resources, terraformutils.NewResource(
+		g.Resources = append(g.Resources, awsImportFirst(terraformutils.NewResource(
 			apiGatewayV2ImportID(apiID, modelID),
 			apiGatewayV2ResourceName(apiID, modelID),
 			"aws_apigatewayv2_model",
@@ -195,34 +246,37 @@ func (g *APIGatewayV2Generator) processModels(output []types.Model, apiID string
 			},
 			apiGatewayV2AllowEmptyValues,
 			map[string]interface{}{},
-		))
+		), apiGatewayV2ImportID(apiID, modelID)))
 	}
 }
 
-func (g *APIGatewayV2Generator) loadRoutes(svc *apigatewayv2.Client, apiID string) error {
-	output, err := svc.GetRoutes(context.TODO(), &apigatewayv2.GetRoutesInput{
+func (g *APIGatewayV2Generator) loadRoutes(svc *apigatewayv2.Client, apiID string, websocket bool) error {
+	seen := awsPageTokens{}
+	input := &apigatewayv2.GetRoutesInput{
 		ApiId: aws.String(apiID),
-	})
-	if err != nil {
-		return err
 	}
-	g.processRoutes(svc, output.Items, apiID)
-
-	for awsHasMorePages(output.NextToken) {
-		output, err = svc.GetRoutes(context.TODO(), &apigatewayv2.GetRoutesInput{
-			ApiId:     aws.String(apiID),
-			NextToken: output.NextToken,
-		})
+	for {
+		output, err := svc.GetRoutes(context.TODO(), input)
 		if err != nil {
 			return err
 		}
-		g.processRoutes(svc, output.Items, apiID)
+		if err := seen.check("GetRoutes", output.NextToken, false); err != nil {
+			return err
+		}
+		if err := g.processRoutes(svc, output.Items, apiID, websocket); err != nil {
+			return err
+		}
+		if !awsHasMorePages(output.NextToken) {
+			return nil
+		}
+		input.NextToken = output.NextToken
 	}
-
-	return nil
 }
 
-func (g *APIGatewayV2Generator) processRoutes(svc *apigatewayv2.Client, output []types.Route, apiID string) {
+func (g *APIGatewayV2Generator) processRoutes(svc *apigatewayv2.Client, output []types.Route, apiID string, websocket bool) error {
+	emit := g.wantsChild(apiID, "apigatewayv2_route")
+	// HTTP APIs have no route or integration responses.
+	responses := websocket && g.wantsChild(apiID, "apigatewayv2_route_response")
 	for _, route := range output {
 		if apiGatewayV2Managed(route.ApiGatewayManaged) {
 			continue
@@ -231,50 +285,51 @@ func (g *APIGatewayV2Generator) processRoutes(svc *apigatewayv2.Client, output [
 		if routeID == "" {
 			continue
 		}
-		g.Resources = append(g.Resources, terraformutils.NewResource(
-			apiGatewayV2ImportID(apiID, routeID),
-			apiGatewayV2ResourceName(apiID, routeID),
-			"aws_apigatewayv2_route",
-			"aws",
-			map[string]string{
-				"api_id":    apiID,
-				"route_key": StringValue(route.RouteKey),
-				"target":    StringValue(route.Target),
-			},
-			apiGatewayV2AllowEmptyValues,
-			map[string]interface{}{},
-		))
-		if err := g.loadRouteResponses(svc, apiID, routeID); err != nil {
-			if !apiGatewayV2ResourceMissing(err) {
-				log.Printf("Skipping API Gateway V2 route responses for %s/%s: %v", apiID, routeID, err)
-			}
+		if emit {
+			g.Resources = append(g.Resources, awsImportFirst(terraformutils.NewResource(
+				apiGatewayV2ImportID(apiID, routeID),
+				apiGatewayV2ResourceName(apiID, routeID),
+				"aws_apigatewayv2_route",
+				"aws",
+				map[string]string{
+					"api_id":    apiID,
+					"route_key": StringValue(route.RouteKey),
+					"target":    StringValue(route.Target),
+				},
+				apiGatewayV2AllowEmptyValues,
+				map[string]interface{}{},
+			), apiGatewayV2ImportID(apiID, routeID)))
+		}
+		if !responses {
+			continue
+		}
+		if err := g.loadRouteResponses(svc, apiID, routeID); err != nil && !apiGatewayV2ResourceMissing(err) {
+			return err
 		}
 	}
+	return nil
 }
 
 func (g *APIGatewayV2Generator) loadRouteResponses(svc *apigatewayv2.Client, apiID string, routeID string) error {
-	output, err := svc.GetRouteResponses(context.TODO(), &apigatewayv2.GetRouteResponsesInput{
+	seen := awsPageTokens{}
+	input := &apigatewayv2.GetRouteResponsesInput{
 		ApiId:   aws.String(apiID),
 		RouteId: aws.String(routeID),
-	})
-	if err != nil {
-		return err
 	}
-	g.processRouteResponses(output.Items, apiID, routeID)
-
-	for awsHasMorePages(output.NextToken) {
-		output, err = svc.GetRouteResponses(context.TODO(), &apigatewayv2.GetRouteResponsesInput{
-			ApiId:     aws.String(apiID),
-			RouteId:   aws.String(routeID),
-			NextToken: output.NextToken,
-		})
+	for {
+		output, err := svc.GetRouteResponses(context.TODO(), input)
 		if err != nil {
 			return err
 		}
+		if err := seen.check("GetRouteResponses", output.NextToken, false); err != nil {
+			return err
+		}
 		g.processRouteResponses(output.Items, apiID, routeID)
+		if !awsHasMorePages(output.NextToken) {
+			return nil
+		}
+		input.NextToken = output.NextToken
 	}
-
-	return nil
 }
 
 func (g *APIGatewayV2Generator) processRouteResponses(output []types.RouteResponse, apiID string, routeID string) {
@@ -283,7 +338,7 @@ func (g *APIGatewayV2Generator) processRouteResponses(output []types.RouteRespon
 		if responseID == "" {
 			continue
 		}
-		g.Resources = append(g.Resources, terraformutils.NewResource(
+		g.Resources = append(g.Resources, awsImportFirst(terraformutils.NewResource(
 			apiGatewayV2ImportID(apiID, routeID, responseID),
 			apiGatewayV2ResourceName(apiID, routeID, responseID),
 			"aws_apigatewayv2_route_response",
@@ -295,34 +350,36 @@ func (g *APIGatewayV2Generator) processRouteResponses(output []types.RouteRespon
 			},
 			apiGatewayV2AllowEmptyValues,
 			map[string]interface{}{},
-		))
+		), apiGatewayV2ImportID(apiID, routeID, responseID)))
 	}
 }
 
-func (g *APIGatewayV2Generator) loadIntegrations(svc *apigatewayv2.Client, apiID string) error {
-	output, err := svc.GetIntegrations(context.TODO(), &apigatewayv2.GetIntegrationsInput{
+func (g *APIGatewayV2Generator) loadIntegrations(svc *apigatewayv2.Client, apiID string, websocket bool) error {
+	seen := awsPageTokens{}
+	input := &apigatewayv2.GetIntegrationsInput{
 		ApiId: aws.String(apiID),
-	})
-	if err != nil {
-		return err
 	}
-	g.processIntegrations(svc, output.Items, apiID)
-
-	for awsHasMorePages(output.NextToken) {
-		output, err = svc.GetIntegrations(context.TODO(), &apigatewayv2.GetIntegrationsInput{
-			ApiId:     aws.String(apiID),
-			NextToken: output.NextToken,
-		})
+	for {
+		output, err := svc.GetIntegrations(context.TODO(), input)
 		if err != nil {
 			return err
 		}
-		g.processIntegrations(svc, output.Items, apiID)
+		if err := seen.check("GetIntegrations", output.NextToken, false); err != nil {
+			return err
+		}
+		if err := g.processIntegrations(svc, output.Items, apiID, websocket); err != nil {
+			return err
+		}
+		if !awsHasMorePages(output.NextToken) {
+			return nil
+		}
+		input.NextToken = output.NextToken
 	}
-
-	return nil
 }
 
-func (g *APIGatewayV2Generator) processIntegrations(svc *apigatewayv2.Client, output []types.Integration, apiID string) {
+func (g *APIGatewayV2Generator) processIntegrations(svc *apigatewayv2.Client, output []types.Integration, apiID string, websocket bool) error {
+	emit := g.wantsChild(apiID, "apigatewayv2_integration")
+	responses := websocket && g.wantsChild(apiID, "apigatewayv2_integration_response")
 	for _, integration := range output {
 		if apiGatewayV2Managed(integration.ApiGatewayManaged) {
 			continue
@@ -331,51 +388,52 @@ func (g *APIGatewayV2Generator) processIntegrations(svc *apigatewayv2.Client, ou
 		if integrationID == "" {
 			continue
 		}
-		g.Resources = append(g.Resources, terraformutils.NewResource(
-			apiGatewayV2ImportID(apiID, integrationID),
-			apiGatewayV2ResourceName(apiID, integrationID),
-			"aws_apigatewayv2_integration",
-			"aws",
-			map[string]string{
-				"api_id":             apiID,
-				"integration_method": StringValue(integration.IntegrationMethod),
-				"integration_type":   string(integration.IntegrationType),
-				"integration_uri":    StringValue(integration.IntegrationUri),
-			},
-			apiGatewayV2AllowEmptyValues,
-			map[string]interface{}{},
-		))
-		if err := g.loadIntegrationResponses(svc, apiID, integrationID); err != nil {
-			if !apiGatewayV2ResourceMissing(err) {
-				log.Printf("Skipping API Gateway V2 integration responses for %s/%s: %v", apiID, integrationID, err)
-			}
+		if emit {
+			g.Resources = append(g.Resources, awsImportFirst(terraformutils.NewResource(
+				apiGatewayV2ImportID(apiID, integrationID),
+				apiGatewayV2ResourceName(apiID, integrationID),
+				"aws_apigatewayv2_integration",
+				"aws",
+				map[string]string{
+					"api_id":             apiID,
+					"integration_method": StringValue(integration.IntegrationMethod),
+					"integration_type":   string(integration.IntegrationType),
+					"integration_uri":    StringValue(integration.IntegrationUri),
+				},
+				apiGatewayV2AllowEmptyValues,
+				map[string]interface{}{},
+			), apiGatewayV2ImportID(apiID, integrationID)))
+		}
+		if !responses {
+			continue
+		}
+		if err := g.loadIntegrationResponses(svc, apiID, integrationID); err != nil && !apiGatewayV2ResourceMissing(err) {
+			return err
 		}
 	}
+	return nil
 }
 
 func (g *APIGatewayV2Generator) loadIntegrationResponses(svc *apigatewayv2.Client, apiID string, integrationID string) error {
-	output, err := svc.GetIntegrationResponses(context.TODO(), &apigatewayv2.GetIntegrationResponsesInput{
+	seen := awsPageTokens{}
+	input := &apigatewayv2.GetIntegrationResponsesInput{
 		ApiId:         aws.String(apiID),
 		IntegrationId: aws.String(integrationID),
-	})
-	if err != nil {
-		return err
 	}
-	g.processIntegrationResponses(output.Items, apiID, integrationID)
-
-	for awsHasMorePages(output.NextToken) {
-		output, err = svc.GetIntegrationResponses(context.TODO(), &apigatewayv2.GetIntegrationResponsesInput{
-			ApiId:         aws.String(apiID),
-			IntegrationId: aws.String(integrationID),
-			NextToken:     output.NextToken,
-		})
+	for {
+		output, err := svc.GetIntegrationResponses(context.TODO(), input)
 		if err != nil {
 			return err
 		}
+		if err := seen.check("GetIntegrationResponses", output.NextToken, false); err != nil {
+			return err
+		}
 		g.processIntegrationResponses(output.Items, apiID, integrationID)
+		if !awsHasMorePages(output.NextToken) {
+			return nil
+		}
+		input.NextToken = output.NextToken
 	}
-
-	return nil
 }
 
 func (g *APIGatewayV2Generator) processIntegrationResponses(output []types.IntegrationResponse, apiID string, integrationID string) {
@@ -384,7 +442,7 @@ func (g *APIGatewayV2Generator) processIntegrationResponses(output []types.Integ
 		if responseID == "" {
 			continue
 		}
-		g.Resources = append(g.Resources, terraformutils.NewResource(
+		g.Resources = append(g.Resources, awsImportFirst(terraformutils.NewResource(
 			apiGatewayV2ImportID(apiID, integrationID, responseID),
 			apiGatewayV2ResourceName(apiID, integrationID, responseID),
 			"aws_apigatewayv2_integration_response",
@@ -396,40 +454,39 @@ func (g *APIGatewayV2Generator) processIntegrationResponses(output []types.Integ
 			},
 			apiGatewayV2AllowEmptyValues,
 			map[string]interface{}{},
-		))
+		), apiGatewayV2ImportID(apiID, integrationID, responseID)))
 	}
 }
 
-func (g *APIGatewayV2Generator) loadDeployments(svc *apigatewayv2.Client, apiID string) error {
-	output, err := svc.GetDeployments(context.TODO(), &apigatewayv2.GetDeploymentsInput{
+func (g *APIGatewayV2Generator) loadDeployments(svc *apigatewayv2.Client, apiID string, _ bool) error {
+	seen := awsPageTokens{}
+	input := &apigatewayv2.GetDeploymentsInput{
 		ApiId: aws.String(apiID),
-	})
-	if err != nil {
-		return err
 	}
-	g.processDeployments(output.Items, apiID)
-
-	for awsHasMorePages(output.NextToken) {
-		output, err = svc.GetDeployments(context.TODO(), &apigatewayv2.GetDeploymentsInput{
-			ApiId:     aws.String(apiID),
-			NextToken: output.NextToken,
-		})
+	for {
+		output, err := svc.GetDeployments(context.TODO(), input)
 		if err != nil {
 			return err
 		}
+		if err := seen.check("GetDeployments", output.NextToken, false); err != nil {
+			return err
+		}
 		g.processDeployments(output.Items, apiID)
+		if !awsHasMorePages(output.NextToken) {
+			return nil
+		}
+		input.NextToken = output.NextToken
 	}
-
-	return nil
 }
 
 func (g *APIGatewayV2Generator) processDeployments(output []types.Deployment, apiID string) {
 	for _, deployment := range output {
 		deploymentID := StringValue(deployment.DeploymentId)
-		if deploymentID == "" {
+		// API Gateway creates and retires the deployments of auto-deploy stages.
+		if deploymentID == "" || aws.ToBool(deployment.AutoDeployed) {
 			continue
 		}
-		g.Resources = append(g.Resources, terraformutils.NewResource(
+		g.Resources = append(g.Resources, awsImportFirst(terraformutils.NewResource(
 			apiGatewayV2ImportID(apiID, deploymentID),
 			apiGatewayV2ResourceName(apiID, deploymentID),
 			"aws_apigatewayv2_deployment",
@@ -439,31 +496,29 @@ func (g *APIGatewayV2Generator) processDeployments(output []types.Deployment, ap
 			},
 			apiGatewayV2AllowEmptyValues,
 			map[string]interface{}{},
-		))
+		), apiGatewayV2ImportID(apiID, deploymentID)))
 	}
 }
 
-func (g *APIGatewayV2Generator) loadAuthorizers(svc *apigatewayv2.Client, apiID string) error {
-	output, err := svc.GetAuthorizers(context.TODO(), &apigatewayv2.GetAuthorizersInput{
+func (g *APIGatewayV2Generator) loadAuthorizers(svc *apigatewayv2.Client, apiID string, _ bool) error {
+	seen := awsPageTokens{}
+	input := &apigatewayv2.GetAuthorizersInput{
 		ApiId: aws.String(apiID),
-	})
-	if err != nil {
-		return err
 	}
-	g.processAuthorizers(output.Items, apiID)
-
-	for awsHasMorePages(output.NextToken) {
-		output, err = svc.GetAuthorizers(context.TODO(), &apigatewayv2.GetAuthorizersInput{
-			ApiId:     aws.String(apiID),
-			NextToken: output.NextToken,
-		})
+	for {
+		output, err := svc.GetAuthorizers(context.TODO(), input)
 		if err != nil {
 			return err
 		}
+		if err := seen.check("GetAuthorizers", output.NextToken, false); err != nil {
+			return err
+		}
 		g.processAuthorizers(output.Items, apiID)
+		if !awsHasMorePages(output.NextToken) {
+			return nil
+		}
+		input.NextToken = output.NextToken
 	}
-
-	return nil
 }
 
 func (g *APIGatewayV2Generator) processAuthorizers(output []types.Authorizer, apiID string) {
@@ -472,7 +527,7 @@ func (g *APIGatewayV2Generator) processAuthorizers(output []types.Authorizer, ap
 		if authorizerID == "" {
 			continue
 		}
-		g.Resources = append(g.Resources, terraformutils.NewResource(
+		g.Resources = append(g.Resources, awsImportFirst(terraformutils.NewResource(
 			apiGatewayV2ImportID(apiID, authorizerID),
 			apiGatewayV2ResourceName(apiID, authorizerID),
 			"aws_apigatewayv2_authorizer",
@@ -484,28 +539,27 @@ func (g *APIGatewayV2Generator) processAuthorizers(output []types.Authorizer, ap
 			},
 			apiGatewayV2AllowEmptyValues,
 			map[string]interface{}{},
-		))
+		), apiGatewayV2ImportID(apiID, authorizerID)))
 	}
 }
 
 func (g *APIGatewayV2Generator) loadVpcLinks(svc *apigatewayv2.Client) error {
-	output, err := svc.GetVpcLinks(context.TODO(), &apigatewayv2.GetVpcLinksInput{})
-	if err != nil {
-		return err
-	}
-	g.processVpcLinks(output.Items)
-
-	for awsHasMorePages(output.NextToken) {
-		output, err = svc.GetVpcLinks(context.TODO(), &apigatewayv2.GetVpcLinksInput{
-			NextToken: output.NextToken,
-		})
+	seen := awsPageTokens{}
+	input := &apigatewayv2.GetVpcLinksInput{}
+	for {
+		output, err := svc.GetVpcLinks(context.TODO(), input)
 		if err != nil {
 			return err
 		}
+		if err := seen.check("GetVpcLinks", output.NextToken, false); err != nil {
+			return err
+		}
 		g.processVpcLinks(output.Items)
+		if !awsHasMorePages(output.NextToken) {
+			return nil
+		}
+		input.NextToken = output.NextToken
 	}
-
-	return nil
 }
 
 func (g *APIGatewayV2Generator) processVpcLinks(output []types.VpcLink) {
@@ -525,71 +579,75 @@ func (g *APIGatewayV2Generator) processVpcLinks(output []types.VpcLink) {
 }
 
 func (g *APIGatewayV2Generator) loadDomainNames(svc *apigatewayv2.Client) error {
-	output, err := svc.GetDomainNames(context.TODO(), &apigatewayv2.GetDomainNamesInput{})
-	if err != nil {
-		return err
-	}
-	g.processDomainNames(svc, output.Items)
-
-	for awsHasMorePages(output.NextToken) {
-		output, err = svc.GetDomainNames(context.TODO(), &apigatewayv2.GetDomainNamesInput{
-			NextToken: output.NextToken,
-		})
+	seen := awsPageTokens{}
+	input := &apigatewayv2.GetDomainNamesInput{}
+	for {
+		output, err := svc.GetDomainNames(context.TODO(), input)
 		if err != nil {
 			return err
 		}
-		g.processDomainNames(svc, output.Items)
+		if err := seen.check("GetDomainNames", output.NextToken, false); err != nil {
+			return err
+		}
+		if err := g.processDomainNames(svc, output.Items); err != nil {
+			return err
+		}
+		if !awsHasMorePages(output.NextToken) {
+			return nil
+		}
+		input.NextToken = output.NextToken
 	}
-
-	return nil
 }
 
-func (g *APIGatewayV2Generator) processDomainNames(svc *apigatewayv2.Client, output []types.DomainName) {
+func (g *APIGatewayV2Generator) processDomainNames(svc *apigatewayv2.Client, output []types.DomainName) error {
+	emit, mappings := g.wants("apigatewayv2_domain_name"), g.wants("apigatewayv2_api_mapping")
 	for _, domainName := range output {
 		domain := StringValue(domainName.DomainName)
 		if domain == "" {
 			continue
 		}
-		g.Resources = append(g.Resources, terraformutils.NewResource(
-			domain,
-			domain,
-			"aws_apigatewayv2_domain_name",
-			"aws",
-			map[string]string{
-				"domain_name": domain,
-			},
-			apiGatewayV2AllowEmptyValues,
-			map[string]interface{}{},
-		))
-		if err := g.loadAPIMappings(svc, domain); err != nil {
-			if !apiGatewayV2ResourceMissing(err) {
-				log.Printf("Skipping API Gateway V2 API mappings for %s: %v", domain, err)
-			}
+		if emit {
+			g.Resources = append(g.Resources, terraformutils.NewResource(
+				domain,
+				domain,
+				"aws_apigatewayv2_domain_name",
+				"aws",
+				map[string]string{
+					"domain_name": domain,
+				},
+				apiGatewayV2AllowEmptyValues,
+				map[string]interface{}{},
+			))
+		}
+		if !mappings {
+			continue
+		}
+		if err := g.loadAPIMappings(svc, domain); err != nil && !apiGatewayV2ResourceMissing(err) {
+			return err
 		}
 	}
+	return nil
 }
 
 func (g *APIGatewayV2Generator) loadAPIMappings(svc *apigatewayv2.Client, domainName string) error {
-	output, err := svc.GetApiMappings(context.TODO(), &apigatewayv2.GetApiMappingsInput{
+	seen := awsPageTokens{}
+	input := &apigatewayv2.GetApiMappingsInput{
 		DomainName: aws.String(domainName),
-	})
-	if err != nil {
-		return err
 	}
-	g.processAPIMappings(output.Items, domainName)
-
-	for awsHasMorePages(output.NextToken) {
-		output, err = svc.GetApiMappings(context.TODO(), &apigatewayv2.GetApiMappingsInput{
-			DomainName: aws.String(domainName),
-			NextToken:  output.NextToken,
-		})
+	for {
+		output, err := svc.GetApiMappings(context.TODO(), input)
 		if err != nil {
 			return err
 		}
+		if err := seen.check("GetApiMappings", output.NextToken, false); err != nil {
+			return err
+		}
 		g.processAPIMappings(output.Items, domainName)
+		if !awsHasMorePages(output.NextToken) {
+			return nil
+		}
+		input.NextToken = output.NextToken
 	}
-
-	return nil
 }
 
 func (g *APIGatewayV2Generator) processAPIMappings(output []types.ApiMapping, domainName string) {
@@ -598,7 +656,7 @@ func (g *APIGatewayV2Generator) processAPIMappings(output []types.ApiMapping, do
 		if mappingID == "" {
 			continue
 		}
-		g.Resources = append(g.Resources, terraformutils.NewResource(
+		g.Resources = append(g.Resources, awsImportFirst(terraformutils.NewResource(
 			apiGatewayV2ImportID(mappingID, domainName),
 			apiGatewayV2ResourceName(domainName, mappingID),
 			"aws_apigatewayv2_api_mapping",
@@ -611,7 +669,7 @@ func (g *APIGatewayV2Generator) processAPIMappings(output []types.ApiMapping, do
 			},
 			apiGatewayV2AllowEmptyValues,
 			map[string]interface{}{},
-		))
+		), apiGatewayV2ImportID(mappingID, domainName)))
 	}
 }
 

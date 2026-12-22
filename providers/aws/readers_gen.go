@@ -9,6 +9,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/accessanalyzer"
 	"github.com/aws/aws-sdk-go-v2/service/acm"
 	"github.com/aws/aws-sdk-go-v2/service/appconfig"
+	"github.com/aws/aws-sdk-go-v2/service/applicationautoscaling"
 	"github.com/aws/aws-sdk-go-v2/service/appsync"
 	"github.com/aws/aws-sdk-go-v2/service/athena"
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
@@ -123,6 +124,16 @@ func (c *appconfigSDKReader) ListExtensions(ctx context.Context, in *appconfig.L
 
 func (c *appconfigSDKReader) ListHostedConfigurationVersions(ctx context.Context, in *appconfig.ListHostedConfigurationVersionsInput, opts ...func(*appconfig.Options)) (*appconfig.ListHostedConfigurationVersionsOutput, error) {
 	return (*appconfig.Client)(c).ListHostedConfigurationVersions(ctx, in, opts...)
+}
+
+type applicationautoscalingSDKReader applicationautoscaling.Client
+
+func (c *applicationautoscalingSDKReader) DescribeScalableTargets(ctx context.Context, in *applicationautoscaling.DescribeScalableTargetsInput, opts ...func(*applicationautoscaling.Options)) (*applicationautoscaling.DescribeScalableTargetsOutput, error) {
+	return (*applicationautoscaling.Client)(c).DescribeScalableTargets(ctx, in, opts...)
+}
+
+func (c *applicationautoscalingSDKReader) DescribeScalingPolicies(ctx context.Context, in *applicationautoscaling.DescribeScalingPoliciesInput, opts ...func(*applicationautoscaling.Options)) (*applicationautoscaling.DescribeScalingPoliciesOutput, error) {
+	return (*applicationautoscaling.Client)(c).DescribeScalingPolicies(ctx, in, opts...)
 }
 
 type appsyncSDKReader appsync.Client

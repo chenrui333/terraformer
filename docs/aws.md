@@ -73,6 +73,10 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_api_gateway_usage_plan`
     * `aws_api_gateway_usage_plan_key`
     * `aws_api_gateway_vpc_link`
+    * Any failed read stops the import. Use typed filters to read only the selected types; a REST API filter also limits the methods, stages and other children to that API. For example, `--filter='Type=api_gateway_stage;Name=rest_api_id;Value=abc123'` needs no access to usage plans, API keys or domain names.
+    * API key values are not written to configuration, state or saved plans. Terraform and OpenTofu read them again on refresh, so protect any state you save afterwards.
+    * Stages and integrations are skipped, with a log message, when a stage variable or literal request parameter looks like a credential. Mapping templates are not inspected; review them before sharing output.
+    * Usage plans, API keys and VPC links that share a name include their ID in the Terraform address.
 *   `api_gatewayv2`
     * `aws_apigatewayv2_api`
     * `aws_apigatewayv2_api_mapping`
@@ -86,6 +90,12 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_apigatewayv2_route_response`
     * `aws_apigatewayv2_stage`
     * `aws_apigatewayv2_vpc_link`
+    * Any failed read stops the import. Typed filters limit discovery to the selected types and, by `api_id`, to one API.
+    * Routes, integrations and stages created by quick create belong to API Gateway and cannot be imported. Auto-deploy stages omit `deployment_id`, and their automatic deployments are not imported. The credential rule for `api_gateway` stages and integrations also applies here.
+*   `appautoscaling`
+    * `aws_appautoscaling_policy`
+    * `aws_appautoscaling_target`
+    * Filter targets by `service_namespace/resource_id/scalable_dimension`, and policies by the same ID followed by `/policy_name`. To read a single service, use `--filter='Type=appautoscaling_target;Name=service_namespace;Value=ecs'`. Service-linked roles are left for AWS to assign. The alarms of target tracking policies belong to Application Auto Scaling.
 *   `appconfig`
     * `aws_appconfig_application`
     * `aws_appconfig_configuration_profile`
@@ -326,6 +336,10 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_dynamodb_resource_policy`
     * `aws_dynamodb_table`
     * `aws_dynamodb_table_export`
+    * Any failed read stops the import. Typed filters limit discovery to the selected types.
+    * Table import also needs `application-autoscaling:DescribeScalableTargets` when a table has provisioned capacity. Generated tables omit read or write capacity that Application Auto Scaling changes; import the scaling itself with `appautoscaling`. Index capacity cannot be omitted, so add `global_secondary_index` to `ignore_changes` for tables with autoscaled indexes.
+    * Warm throughput is omitted because DynamoDB raises it with traffic. Set `warm_throughput` manually to keep a pre-warmed minimum.
+    * Every replica of a global table is a table in its own Region and lists the others. Import a global table from only one Region so that a single configuration owns its replicas.
 *   `ebs`
     * `aws_ebs_default_kms_key`
     * `aws_ebs_encryption_by_default`

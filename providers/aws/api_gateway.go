@@ -5,7 +5,11 @@ package aws
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
+	"maps"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,12 +33,20 @@ const (
 	apiGatewayResourceIDSeparator              = "/"
 )
 
-var apiGatewayAllowEmptyValues = []string{"tags.", "base_path", "parent_id", "path_part"}
+var (
+	apiGatewayAllowEmptyValues = []string{"tags.", "base_path", "parent_id", "path_part"}
 
-type apiGatewayOptionalResourceLoader struct {
-	name string
-	load func() error
-}
+	// All of these come from the same GetResources pages.
+	apiGatewayMethodTypes = []string{
+		"api_gateway_resource", "api_gateway_method", "api_gateway_method_response",
+		"api_gateway_integration", "api_gateway_integration_response",
+	}
+	apiGatewayRestAPIChildTypes = []string{
+		"api_gateway_stage", "api_gateway_model", "api_gateway_gateway_response",
+		"api_gateway_documentation_part", "api_gateway_documentation_version",
+		"api_gateway_authorizer", "api_gateway_request_validator",
+	}
+)
 
 type APIGatewayGenerator struct {
 	AWSService
@@ -46,48 +58,102 @@ func (g *APIGatewayGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := apigateway.NewFromConfig(config)
+	return g.discover(apigateway.NewFromConfig(config))
+}
 
-	g.loadOptionalResources([]apiGatewayOptionalResourceLoader{
-		{name: "account", load: func() error { return g.loadAccount(svc) }},
-		{name: "client certificates", load: func() error { return g.loadClientCertificates(svc) }},
-	})
-
-	if err := g.loadRestApis(svc); err != nil {
-		return err
+func (g *APIGatewayGenerator) discover(svc *apigateway.Client) error {
+	for _, loader := range []struct {
+		types []string
+		load  func(*apigateway.Client) error
+	}{
+		{[]string{"api_gateway_account"}, g.loadAccount},
+		{[]string{"api_gateway_client_certificate"}, g.loadClientCertificates},
+		{slices.Concat([]string{"api_gateway_rest_api"}, apiGatewayMethodTypes, apiGatewayRestAPIChildTypes), g.loadRestApis},
+		{[]string{"api_gateway_base_path_mapping"}, g.loadDomainBasePathMappings},
+		{[]string{"api_gateway_vpc_link"}, g.loadVpcLinks},
+		{[]string{"api_gateway_usage_plan", "api_gateway_usage_plan_key"}, g.loadUsagePlans},
+		{[]string{"api_gateway_api_key"}, g.loadAPIKeys},
+	} {
+		if !g.wants(loader.types...) {
+			continue
+		}
+		if err := loader.load(svc); err != nil {
+			return fmt.Errorf("discovering %s: %w", loader.types[0], err)
+		}
 	}
-	g.loadOptionalResources([]apiGatewayOptionalResourceLoader{
-		{name: "base path mappings", load: func() error { return g.loadDomainBasePathMappings(svc) }},
-	})
-	if err := g.loadVpcLinks(svc); err != nil {
-		return err
-	}
-	if err := g.loadUsagePlans(svc); err != nil {
-		return err
-	}
-	if err := g.loadAPIKeys(svc); err != nil {
-		return err
-	}
-
 	return nil
 }
 
-func (g *APIGatewayGenerator) loadOptionalResources(loaders []apiGatewayOptionalResourceLoader) {
-	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			if apiGatewayResourceMissing(err) {
-				continue
+// A REST API filter scopes the children of the API and is not a request for
+// that type alone. Every other typed filter narrows discovery to its type.
+func (g *APIGatewayGenerator) wants(types ...string) bool {
+	narrowing := slices.DeleteFunc(slices.Clone(g.Filter), func(f terraformutils.ResourceFilter) bool {
+		return normalizeAWSFilterServiceName(f.ServiceName) == "api_gateway_rest_api"
+	})
+	return awsWantsTypes(narrowing, "api_gateway_", types...) ||
+		(len(narrowing) != len(g.Filter) && slices.Contains(types, "api_gateway_rest_api"))
+}
+
+func (g *APIGatewayGenerator) wantsChild(restAPIID string, types ...string) bool {
+	return slices.ContainsFunc(types, func(kind string) bool {
+		return g.wants(kind) && awsParentFilterAllows(g.Filter, kind, "rest_api_id", restAPIID)
+	})
+}
+
+// Provider IDs omit the parent: one API key can join several usage plans.
+func (g *APIGatewayGenerator) InitialCleanup() {
+	g.Resources = awsFilterResources(g.Filter, g.Resources, true)
+}
+
+func (g *APIGatewayGenerator) PostRefreshCleanup() {
+	g.Resources = awsFilterResources(g.Filter, g.Resources, false)
+}
+
+func (g *APIGatewayGenerator) PostConvertHook() error {
+	g.Resources = slices.DeleteFunc(g.Resources, apiGatewayExposesCredential)
+	for i := range g.Resources {
+		r := &g.Resources[i]
+		switch r.InstanceInfo.Type {
+		case "aws_api_gateway_api_key", apiGatewayUsagePlanKeyResourceType:
+			// Refresh reads the key material. It is optional or computed, so
+			// a null value still plans no change.
+			if err := removeStateAttribute(r, "value"); err != nil {
+				return err
 			}
-			log.Printf("Skipping API Gateway %s: %v", loader.name, err)
+		case "aws_api_gateway_rest_api":
+			if err := normalizeAWSResourceTimeouts(r); err != nil {
+				return err
+			}
 		}
 	}
+	// Mapping templates, URIs and policies use ${...} for their own variables.
+	terraformutils.EscapeResourceLiterals(g.Resources)
+	return nil
 }
 
 func (g *APIGatewayGenerator) loadRestApis(svc *apigateway.Client) error {
+	children := []struct {
+		types []string
+		load  func(*apigateway.Client, *string) error
+	}{
+		{[]string{"api_gateway_stage"}, g.loadStages},
+		{apiGatewayMethodTypes, g.loadResources},
+		{[]string{"api_gateway_model"}, g.loadModels},
+		{[]string{"api_gateway_gateway_response"}, g.loadResponses},
+		{[]string{"api_gateway_documentation_part"}, g.loadDocumentationParts},
+		{[]string{"api_gateway_documentation_version"}, g.loadDocumentationVersions},
+		{[]string{"api_gateway_authorizer"}, g.loadAuthorizers},
+		{[]string{"api_gateway_request_validator"}, g.loadRequestValidators},
+	}
+	emit := g.wants("api_gateway_rest_api")
+	seen := awsPageTokens{}
 	p := apigateway.NewGetRestApisPaginator(svc, &apigateway.GetRestApisInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("GetRestApis", page.Position, false); err != nil {
 			return err
 		}
 		for _, restAPI := range page.Items {
@@ -103,35 +169,21 @@ func (g *APIGatewayGenerator) loadRestApis(svc *apigateway.Client) error {
 				restAPIName = restAPIID
 			}
 			g.rememberAcceptedRestAPIID(restAPIID)
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				restAPIID,
-				restAPIID+"_"+restAPIName,
-				"aws_api_gateway_rest_api",
-				"aws",
-				apiGatewayAllowEmptyValues))
-			if err := g.loadStages(svc, restAPI.Id); err != nil {
-				return err
+			if emit {
+				g.Resources = append(g.Resources, awsImportFirst(terraformutils.NewSimpleResource(
+					restAPIID,
+					restAPIID+"_"+restAPIName,
+					"aws_api_gateway_rest_api",
+					"aws",
+					apiGatewayAllowEmptyValues), restAPIID))
 			}
-			if err := g.loadResources(svc, restAPI.Id); err != nil {
-				return err
-			}
-			if err := g.loadModels(svc, restAPI.Id); err != nil {
-				return err
-			}
-			if err := g.loadResponses(svc, restAPI.Id); err != nil {
-				return err
-			}
-			if err := g.loadDocumentationParts(svc, restAPI.Id); err != nil {
-				return err
-			}
-			if err := g.loadDocumentationVersions(svc, restAPI.Id); err != nil {
-				return err
-			}
-			if err := g.loadAuthorizers(svc, restAPI.Id); err != nil {
-				return err
-			}
-			if err := g.loadRequestValidators(svc, restAPI.Id); err != nil {
-				return err
+			for _, child := range children {
+				if !g.wantsChild(restAPIID, child.types...) {
+					continue
+				}
+				if err := child.load(svc, restAPI.Id); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -223,40 +275,46 @@ func (g *APIGatewayGenerator) loadStages(svc *apigateway.Client, restAPIID *stri
 		return err
 	}
 	for _, stage := range output.Item {
-		stageID := *restAPIID + "/" + StringValue(stage.StageName)
-		g.Resources = append(g.Resources, terraformutils.NewResource(
+		stageName := StringValue(stage.StageName)
+		if stageName == "" {
+			continue
+		}
+		stageID := *restAPIID + "/" + stageName
+		g.Resources = append(g.Resources, awsImportFirst(terraformutils.NewSimpleResource(
 			stageID,
 			stageID,
 			"aws_api_gateway_stage",
 			"aws",
-			map[string]string{
-				"rest_api_id": *restAPIID,
-				"stage_name":  *stage.StageName,
-			},
 			apiGatewayAllowEmptyValues,
-			map[string]interface{}{},
-		))
+		), stageID))
 	}
 	return nil
 }
 
 func (g *APIGatewayGenerator) loadResources(svc *apigateway.Client, restAPIID *string) error {
+	// Embedded methods include their integrations and responses. Without
+	// them every method costs two more calls against the control plane quota.
 	p := apigateway.NewGetResourcesPaginator(svc, &apigateway.GetResourcesInput{
 		RestApiId: restAPIID,
+		Embed:     []string{"methods"},
+		Limit:     aws.Int32(500),
 	})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("GetResources", page.Position, false); err != nil {
+			return err
+		}
 		for _, resource := range page.Items {
-			if tfResource, ok := newAPIGatewayResourceResource(StringValue(restAPIID), resource); ok {
-				g.Resources = append(g.Resources, tfResource)
+			if g.wantsChild(StringValue(restAPIID), "api_gateway_resource") {
+				if tfResource, ok := newAPIGatewayResourceResource(StringValue(restAPIID), resource); ok {
+					g.Resources = append(g.Resources, tfResource)
+				}
 			}
-			err := g.loadResourceMethods(svc, restAPIID, resource)
-			if err != nil {
-				return err
-			}
+			g.addResourceMethods(StringValue(restAPIID), resource)
 		}
 	}
 	return nil
@@ -266,9 +324,13 @@ func (g *APIGatewayGenerator) loadModels(svc *apigateway.Client, restAPIID *stri
 	p := apigateway.NewGetModelsPaginator(svc, &apigateway.GetModelsInput{
 		RestApiId: restAPIID,
 	})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("GetModels", page.Position, false); err != nil {
 			return err
 		}
 		for _, model := range page.Items {
@@ -292,111 +354,48 @@ func (g *APIGatewayGenerator) loadModels(svc *apigateway.Client, restAPIID *stri
 	return nil
 }
 
-func (g *APIGatewayGenerator) loadResourceMethods(svc *apigateway.Client, restAPIID *string, resource types.Resource) error {
-	for httpMethod, method := range resource.ResourceMethods {
-		methodID := *restAPIID + "/" + *resource.Id + "/" + httpMethod
-		authorizationType := "NONE"
-		if method.AuthorizationType != nil {
-			authorizationType = *method.AuthorizationType
+func (g *APIGatewayGenerator) addResourceMethods(restAPIID string, resource types.Resource) {
+	resourceID := StringValue(resource.Id)
+	if resourceID == "" {
+		return
+	}
+	add := func(kind string, parts ...string) {
+		if !g.wantsChild(restAPIID, kind) {
+			return
 		}
-
-		g.Resources = append(g.Resources, terraformutils.NewResource(
-			methodID,
-			methodID,
-			"aws_api_gateway_method",
-			"aws",
-			map[string]string{
-				"rest_api_id":   *restAPIID,
-				"resource_id":   *resource.Id,
-				"http_method":   httpMethod,
-				"authorization": authorizationType,
-			},
-			apiGatewayAllowEmptyValues,
-			map[string]interface{}{},
-		))
-
-		methodDetails, err := svc.GetMethod(context.TODO(), &apigateway.GetMethodInput{
-			HttpMethod: &httpMethod,
-			ResourceId: resource.Id,
-			RestApiId:  restAPIID,
-		})
-		if err != nil {
-			return err
+		id := strings.Join(append([]string{restAPIID, resourceID}, parts...), apiGatewayResourceIDSeparator)
+		g.Resources = append(g.Resources, awsImportFirst(terraformutils.NewSimpleResource(
+			id, id, "aws_"+kind, "aws", apiGatewayAllowEmptyValues,
+		), id))
+	}
+	for _, httpMethod := range slices.Sorted(maps.Keys(resource.ResourceMethods)) {
+		method := resource.ResourceMethods[httpMethod]
+		add("api_gateway_method", httpMethod)
+		for _, status := range slices.Sorted(maps.Keys(method.MethodResponses)) {
+			add("api_gateway_method_response", httpMethod, status)
 		}
-
-		if methodDetails.MethodIntegration != nil {
-			typeString := string(methodDetails.MethodIntegration.Type)
-			g.Resources = append(g.Resources, terraformutils.NewResource(
-				methodID,
-				methodID,
-				"aws_api_gateway_integration",
-				"aws",
-				map[string]string{
-					"rest_api_id": *restAPIID,
-					"resource_id": *resource.Id,
-					"http_method": httpMethod,
-					"type":        typeString,
-				},
-				apiGatewayAllowEmptyValues,
-				map[string]interface{}{},
-			))
-			integrationDetails, err := svc.GetIntegration(context.TODO(), &apigateway.GetIntegrationInput{
-				HttpMethod: &httpMethod,
-				ResourceId: resource.Id,
-				RestApiId:  restAPIID,
-			})
-			if err != nil {
-				return err
-			}
-
-			for responseCode := range integrationDetails.IntegrationResponses {
-				integrationResponseID := *restAPIID + "/" + *resource.Id + "/" + httpMethod + "/" + responseCode
-				g.Resources = append(g.Resources, terraformutils.NewResource(
-					integrationResponseID,
-					integrationResponseID,
-					"aws_api_gateway_integration_response",
-					"aws",
-					map[string]string{
-						"rest_api_id": *restAPIID,
-						"resource_id": *resource.Id,
-						"http_method": httpMethod,
-						"status_code": responseCode,
-					},
-					apiGatewayAllowEmptyValues,
-					map[string]interface{}{},
-				))
-			}
+		if method.MethodIntegration == nil {
+			continue
 		}
-		for responseCode := range methodDetails.MethodResponses {
-			responseID := *restAPIID + "/" + *resource.Id + "/" + httpMethod + "/" + responseCode
-
-			g.Resources = append(g.Resources, terraformutils.NewResource(
-				responseID,
-				responseID,
-				"aws_api_gateway_method_response",
-				"aws",
-				map[string]string{
-					"rest_api_id": *restAPIID,
-					"resource_id": *resource.Id,
-					"http_method": httpMethod,
-					"status_code": responseCode,
-				},
-				apiGatewayAllowEmptyValues,
-				map[string]interface{}{},
-			))
+		add("api_gateway_integration", httpMethod)
+		for _, status := range slices.Sorted(maps.Keys(method.MethodIntegration.IntegrationResponses)) {
+			add("api_gateway_integration_response", httpMethod, status)
 		}
 	}
-	return nil
 }
 
 func (g *APIGatewayGenerator) loadResponses(svc *apigateway.Client, restAPIID *string) error {
 	var position *string
+	seen := awsPageTokens{}
 	for {
 		response, err := svc.GetGatewayResponses(context.TODO(), &apigateway.GetGatewayResponsesInput{
 			RestApiId: restAPIID,
 			Position:  position,
 		})
 		if err != nil {
+			return err
+		}
+		if err := seen.check("GetGatewayResponses", response.Position, false); err != nil {
 			return err
 		}
 		for _, response := range response.Items {
@@ -419,7 +418,7 @@ func (g *APIGatewayGenerator) loadResponses(svc *apigateway.Client, restAPIID *s
 			))
 		}
 		position = response.Position
-		if position == nil {
+		if !awsHasMorePages(position) {
 			break
 		}
 	}
@@ -428,12 +427,16 @@ func (g *APIGatewayGenerator) loadResponses(svc *apigateway.Client, restAPIID *s
 
 func (g *APIGatewayGenerator) loadDocumentationParts(svc *apigateway.Client, restAPIID *string) error {
 	var position *string
+	seen := awsPageTokens{}
 	for {
 		response, err := svc.GetDocumentationParts(context.TODO(), &apigateway.GetDocumentationPartsInput{
 			RestApiId: restAPIID,
 			Position:  position,
 		})
 		if err != nil {
+			return err
+		}
+		if err := seen.check("GetDocumentationParts", response.Position, false); err != nil {
 			return err
 		}
 		for _, documentationPart := range response.Items {
@@ -447,7 +450,7 @@ func (g *APIGatewayGenerator) loadDocumentationParts(svc *apigateway.Client, res
 			))
 		}
 		position = response.Position
-		if position == nil {
+		if !awsHasMorePages(position) {
 			break
 		}
 	}
@@ -456,6 +459,7 @@ func (g *APIGatewayGenerator) loadDocumentationParts(svc *apigateway.Client, res
 
 func (g *APIGatewayGenerator) loadDocumentationVersions(svc *apigateway.Client, restAPIID *string) error {
 	var position *string
+	seen := awsPageTokens{}
 	for {
 		response, err := svc.GetDocumentationVersions(context.TODO(), &apigateway.GetDocumentationVersionsInput{
 			RestApiId: restAPIID,
@@ -464,13 +468,16 @@ func (g *APIGatewayGenerator) loadDocumentationVersions(svc *apigateway.Client, 
 		if err != nil {
 			return err
 		}
+		if err := seen.check("GetDocumentationVersions", response.Position, false); err != nil {
+			return err
+		}
 		for _, documentationVersion := range response.Items {
 			if resource, ok := newAPIGatewayDocumentationVersionResource(StringValue(restAPIID), documentationVersion); ok {
 				g.Resources = append(g.Resources, resource)
 			}
 		}
 		position = response.Position
-		if position == nil {
+		if !awsHasMorePages(position) {
 			break
 		}
 	}
@@ -479,6 +486,7 @@ func (g *APIGatewayGenerator) loadDocumentationVersions(svc *apigateway.Client, 
 
 func (g *APIGatewayGenerator) loadAuthorizers(svc *apigateway.Client, restAPIID *string) error {
 	var position *string
+	seen := awsPageTokens{}
 	for {
 		response, err := svc.GetAuthorizers(context.TODO(), &apigateway.GetAuthorizersInput{
 			RestApiId: restAPIID,
@@ -487,22 +495,25 @@ func (g *APIGatewayGenerator) loadAuthorizers(svc *apigateway.Client, restAPIID 
 		if err != nil {
 			return err
 		}
+		if err := seen.check("GetAuthorizers", response.Position, false); err != nil {
+			return err
+		}
 		for _, authorizer := range response.Items {
-			g.Resources = append(g.Resources, terraformutils.NewResource(
-				*authorizer.Id,
-				*authorizer.Id,
+			authorizerID := StringValue(authorizer.Id)
+			if authorizerID == "" {
+				continue
+			}
+			// An unset identity source must override the provider's default.
+			g.Resources = append(g.Resources, awsImportFirst(terraformutils.NewSimpleResource(
+				authorizerID,
+				authorizerID,
 				"aws_api_gateway_authorizer",
 				"aws",
-				map[string]string{
-					"rest_api_id": *restAPIID,
-					"name":        StringValue(authorizer.Name),
-				},
-				apiGatewayAllowEmptyValues,
-				map[string]interface{}{},
-			))
+				append(slices.Clone(apiGatewayAllowEmptyValues), "^identity_source$"),
+			), *restAPIID+apiGatewayResourceIDSeparator+authorizerID))
 		}
 		position = response.Position
-		if position == nil {
+		if !awsHasMorePages(position) {
 			break
 		}
 	}
@@ -511,6 +522,7 @@ func (g *APIGatewayGenerator) loadAuthorizers(svc *apigateway.Client, restAPIID 
 
 func (g *APIGatewayGenerator) loadRequestValidators(svc *apigateway.Client, restAPIID *string) error {
 	var position *string
+	seen := awsPageTokens{}
 	for {
 		response, err := svc.GetRequestValidators(context.TODO(), &apigateway.GetRequestValidatorsInput{
 			RestApiId: restAPIID,
@@ -519,13 +531,16 @@ func (g *APIGatewayGenerator) loadRequestValidators(svc *apigateway.Client, rest
 		if err != nil {
 			return err
 		}
+		if err := seen.check("GetRequestValidators", response.Position, false); err != nil {
+			return err
+		}
 		for _, validator := range response.Items {
 			if resource, ok := newAPIGatewayRequestValidatorResource(StringValue(restAPIID), validator); ok {
 				g.Resources = append(g.Resources, resource)
 			}
 		}
 		position = response.Position
-		if position == nil {
+		if !awsHasMorePages(position) {
 			break
 		}
 	}
@@ -533,51 +548,78 @@ func (g *APIGatewayGenerator) loadRequestValidators(svc *apigateway.Client, rest
 }
 
 func (g *APIGatewayGenerator) loadVpcLinks(svc *apigateway.Client) error {
+	var links []apiGatewayNamed
 	p := apigateway.NewGetVpcLinksPaginator(svc, &apigateway.GetVpcLinksInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("GetVpcLinks", page.Position, false); err != nil {
 			return err
 		}
 		for _, vpcLink := range page.Items {
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				*vpcLink.Id,
-				*vpcLink.Name,
-				"aws_api_gateway_vpc_link",
-				"aws",
-				apiGatewayAllowEmptyValues))
+			links = append(links, apiGatewayNamed{StringValue(vpcLink.Id), StringValue(vpcLink.Name)})
 		}
 	}
+	g.addNamed("aws_api_gateway_vpc_link", links, apiGatewayAllowEmptyValues)
 	return nil
 }
 
+type apiGatewayNamed struct{ id, name string }
+
+// Display names are optional and need not be unique. Keep the established
+// address when they are; otherwise every resource sharing one needs its ID.
+func (g *APIGatewayGenerator) addNamed(kind string, items []apiGatewayNamed, allowEmpty []string) {
+	uses := make(map[string]int, len(items))
+	for _, item := range items {
+		uses[item.name]++
+	}
+	for _, item := range items {
+		if item.id == "" {
+			continue
+		}
+		name := item.name
+		if name == "" {
+			name = item.id
+		} else if uses[name] > 1 {
+			name += "_" + item.id
+		}
+		g.Resources = append(g.Resources, awsImportFirst(terraformutils.NewSimpleResource(
+			item.id, name, kind, "aws", allowEmpty,
+		), item.id))
+	}
+}
+
 func (g *APIGatewayGenerator) loadUsagePlans(svc *apigateway.Client) error {
+	var plans []apiGatewayNamed
 	p := apigateway.NewGetUsagePlansPaginator(svc, &apigateway.GetUsagePlansInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("GetUsagePlans", page.Position, false); err != nil {
+			return err
+		}
 		for _, usagePlan := range page.Items {
-			usagePlanID := StringValue(usagePlan.Id)
-			if usagePlanID == "" {
-				continue
-			}
-			usagePlanName := StringValue(usagePlan.Name)
-			if usagePlanName == "" {
-				usagePlanName = usagePlanID
-			}
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				usagePlanID,
-				usagePlanName,
-				"aws_api_gateway_usage_plan",
-				"aws",
-				apiGatewayAllowEmptyValues))
-			if err := g.loadUsagePlanKeys(svc, aws.String(usagePlanID)); err != nil {
-				if !apiGatewayResourceMissing(err) {
-					log.Printf("Skipping API Gateway usage plan keys for %s: %v", usagePlanID, err)
-				}
-			}
+			plans = append(plans, apiGatewayNamed{StringValue(usagePlan.Id), StringValue(usagePlan.Name)})
+		}
+	}
+	if g.wants("api_gateway_usage_plan") {
+		g.addNamed("aws_api_gateway_usage_plan", plans, apiGatewayAllowEmptyValues)
+	}
+	if !g.wants("api_gateway_usage_plan_key") {
+		return nil
+	}
+	for _, plan := range plans {
+		if !awsParentFilterAllows(g.Filter, "api_gateway_usage_plan_key", "usage_plan_id", plan.id) {
+			continue
+		}
+		if err := g.loadUsagePlanKeys(svc, aws.String(plan.id)); err != nil && !apiGatewayResourceMissing(err) {
+			return err
 		}
 	}
 	return nil
@@ -591,9 +633,13 @@ func (g *APIGatewayGenerator) loadUsagePlanKeys(svc *apigateway.Client, usagePla
 	p := apigateway.NewGetUsagePlanKeysPaginator(svc, &apigateway.GetUsagePlanKeysInput{
 		UsagePlanId: aws.String(usagePlanIDValue),
 	})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("GetUsagePlanKeys", page.Position, false); err != nil {
 			return err
 		}
 		for _, usagePlanKey := range page.Items {
@@ -606,30 +652,35 @@ func (g *APIGatewayGenerator) loadUsagePlanKeys(svc *apigateway.Client, usagePla
 }
 
 func (g *APIGatewayGenerator) loadAPIKeys(svc *apigateway.Client) error {
+	var keys []apiGatewayNamed
 	p := apigateway.NewGetApiKeysPaginator(svc, &apigateway.GetApiKeysInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("GetApiKeys", page.Position, false); err != nil {
+			return err
+		}
 		for _, apiKey := range page.Items {
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				*apiKey.Id,
-				*apiKey.Name,
-				"aws_api_gateway_api_key",
-				"aws",
-				apiGatewayAllowEmptyValues))
+			keys = append(keys, apiGatewayNamed{StringValue(apiKey.Id), StringValue(apiKey.Name)})
 		}
 	}
-
+	// An empty description must override the provider's default text.
+	g.addNamed("aws_api_gateway_api_key", keys, append(slices.Clone(apiGatewayAllowEmptyValues), "^description$"))
 	return nil
 }
 
 func (g *APIGatewayGenerator) loadClientCertificates(svc *apigateway.Client) error {
 	p := apigateway.NewGetClientCertificatesPaginator(svc, &apigateway.GetClientCertificatesInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("GetClientCertificates", page.Position, false); err != nil {
 			return err
 		}
 		for _, certificate := range page.Items {
@@ -643,9 +694,13 @@ func (g *APIGatewayGenerator) loadClientCertificates(svc *apigateway.Client) err
 
 func (g *APIGatewayGenerator) loadDomainBasePathMappings(svc *apigateway.Client) error {
 	p := apigateway.NewGetDomainNamesPaginator(svc, &apigateway.GetDomainNamesInput{})
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("GetDomainNames", page.Position, false); err != nil {
 			return err
 		}
 		for _, domainName := range page.Items {
@@ -653,10 +708,8 @@ func (g *APIGatewayGenerator) loadDomainBasePathMappings(svc *apigateway.Client)
 			if domainNameValue == "" {
 				continue
 			}
-			if err := g.loadBasePathMappings(svc, domainNameValue, StringValue(domainName.DomainNameId)); err != nil {
-				if !apiGatewayResourceMissing(err) {
-					log.Printf("Skipping API Gateway base path mappings for %s: %v", domainNameValue, err)
-				}
+			if err := g.loadBasePathMappings(svc, domainNameValue, StringValue(domainName.DomainNameId)); err != nil && !apiGatewayResourceMissing(err) {
+				return err
 			}
 		}
 	}
@@ -671,9 +724,13 @@ func (g *APIGatewayGenerator) loadBasePathMappings(svc *apigateway.Client, domai
 		input.DomainNameId = aws.String(domainNameID)
 	}
 	p := apigateway.NewGetBasePathMappingsPaginator(svc, input)
+	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("GetBasePathMappings", page.Position, false); err != nil {
 			return err
 		}
 		for _, mapping := range page.Items {
@@ -808,7 +865,7 @@ func newAPIGatewayResourceResource(restAPIID string, resource types.Resource) (t
 	if restAPIID == "" || resourceID == "" || parentID == "" || pathPart == "" {
 		return terraformutils.Resource{}, false
 	}
-	return terraformutils.NewResource(
+	return awsImportFirst(terraformutils.NewResource(
 		apiGatewayResourceStateID(resourceID),
 		apiGatewayResourceName("resource", restAPIID, resourceID),
 		apiGatewayResourceResourceType,
@@ -821,7 +878,7 @@ func newAPIGatewayResourceResource(restAPIID string, resource types.Resource) (t
 		},
 		apiGatewayAllowEmptyValues,
 		map[string]interface{}{},
-	), true
+	), restAPIID+apiGatewayResourceIDSeparator+resourceID), true
 }
 
 func newAPIGatewayUsagePlanKeyResource(usagePlanID string, usagePlanKey types.UsagePlanKey) (terraformutils.Resource, bool) {
@@ -848,6 +905,53 @@ func newAPIGatewayUsagePlanKeyResource(usagePlanID string, usagePlanKey types.Us
 func apiGatewayResourceMissing(err error) bool {
 	var notFound *types.NotFoundException
 	return errors.As(err, &notFound)
+}
+
+// API Gateway returns variables and mapped parameters in plain text, and the
+// provider stores them unmarked. Leave out resources holding a credential
+// instead of publishing it, and name the field so the owner can move it.
+func apiGatewayExposesCredential(r terraformutils.Resource) bool {
+	var prefixes []string
+	static := func(string) bool { return true }
+	switch r.InstanceInfo.Type {
+	case "aws_api_gateway_stage":
+		prefixes = []string{"variables.", "canary_settings.0.stage_variable_overrides."}
+	case "aws_apigatewayv2_stage":
+		prefixes = []string{"stage_variables."}
+	case "aws_api_gateway_integration":
+		// REST mappings quote literals; anything else is an expression.
+		prefixes, static = []string{"request_parameters."}, func(v string) bool { return strings.HasPrefix(v, "'") }
+	case "aws_apigatewayv2_integration":
+		prefixes, static = []string{"request_parameters."}, func(v string) bool { return !strings.Contains(v, "$") }
+	default:
+		return false
+	}
+	for key, value := range r.InstanceState.Attributes {
+		for _, prefix := range prefixes {
+			name, ok := strings.CutPrefix(key, prefix)
+			if ok && name != "%" && static(value) && apiGatewayCredential(name, strings.Trim(value, "'")) {
+				log.Printf("Skipping %s: %s%s looks like a credential", r.InstanceInfo.Id, prefix, name)
+				return true
+			}
+		}
+	}
+	return false
+}
+
+var (
+	apiGatewayCredentialName  = regexp.MustCompile(`password|passwd|secret|token|credential|privatekey|accesskey|apikey|authorization`)
+	apiGatewayReferenceName   = regexp.MustCompile(`(arn|name|url|uri|id|ttl)$`)
+	apiGatewayCredentialValue = regexp.MustCompile(`^(AKIA|ASIA)[A-Z0-9]{16}$|^(?i:basic|bearer) \S|://[^/\s:@]+:[^/\s@]+@|-----BEGIN [A-Z ]*PRIVATE KEY`)
+	apiGatewayNameSeparators  = strings.NewReplacer("_", "", "-", "", ".", "")
+)
+
+func apiGatewayCredential(name, value string) bool {
+	if apiGatewayCredentialValue.MatchString(value) {
+		return true
+	}
+	name = apiGatewayNameSeparators.Replace(strings.ToLower(name))
+	return value != "" && !strings.HasPrefix(value, "arn:") &&
+		apiGatewayCredentialName.MatchString(name) && !apiGatewayReferenceName.MatchString(name)
 }
 
 func apiGatewayAccountImportID(accountID string) string {

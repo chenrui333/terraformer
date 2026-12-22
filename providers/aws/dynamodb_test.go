@@ -4,8 +4,17 @@ package aws
 
 import (
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	scalingtypes "github.com/aws/aws-sdk-go-v2/service/applicationautoscaling/types"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	dynamodbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -237,4 +246,84 @@ func terraformutilsNewResourceForTest(id, name, resourceType string, item map[st
 	resource := terraformutils.NewSimpleResource(id, name, resourceType, "aws", dynamodbAllowEmptyValues)
 	resource.Item = item
 	return resource
+}
+
+func TestDynamoDBTableNormalization(t *testing.T) {
+	g := &DynamoDbGenerator{}
+	reader := &scalingReader{targets: []scalingtypes.ScalableTarget{
+		tableTarget("table/events", scalingtypes.ScalableDimensionDynamoDBTableReadCapacityUnits),
+		tableTarget("table/events/index/by-user", scalingtypes.ScalableDimensionDynamoDBIndexWriteCapacityUnits),
+	}}
+	if err := g.loadAutoscaledCapacity(reader, []dynamodbTableReference{{name: "on-demand"}}); err != nil || len(reader.calls) != 0 {
+		t.Fatalf("on-demand tables need no scalable targets: %v, %v", reader.calls, err)
+	}
+	if err := g.loadAutoscaledCapacity(reader, []dynamodbTableReference{{name: "events", provisioned: true}}); err != nil {
+		t.Fatal(err)
+	}
+	table := func(name, billing string) terraformutils.Resource {
+		r := terraformutilsNewResourceForTest(name, name, "aws_dynamodb_table", map[string]interface{}{
+			"read_capacity": "0", "write_capacity": "3",
+			"warm_throughput":        []any{map[string]any{"read_units_per_second": "13000"}},
+			"point_in_time_recovery": []any{map[string]any{"enabled": "false", "recovery_period_in_days": "0"}},
+			"global_secondary_index": []any{map[string]any{
+				"name": "by-user", "hash_key": "user", "range_key": "at", "write_capacity": "4",
+				"key_schema": []any{map[string]any{"attribute_name": "user", "key_type": "HASH"}},
+			}},
+		})
+		r.InstanceState.Attributes = map[string]string{"billing_mode": billing, "point_in_time_recovery.0.enabled": "false"}
+		return r
+	}
+	g.Resources = []terraformutils.Resource{table("events", "PROVISIONED"), table("on-demand", "PAY_PER_REQUEST")}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	shared := func(extra map[string]any) map[string]any {
+		extra["point_in_time_recovery"] = []any{map[string]any{"enabled": "false"}}
+		extra["global_secondary_index"] = []any{map[string]any{
+			"name": "by-user", "write_capacity": "4",
+			"key_schema": []any{map[string]any{"attribute_name": "user", "key_type": "HASH"}},
+		}}
+		return extra
+	}
+	for i, want := range []map[string]any{shared(map[string]any{"write_capacity": "3"}), shared(map[string]any{})} {
+		if got := g.Resources[i].Item; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %v, want %v", g.Resources[i].InstanceState.ID, got, want)
+		}
+	}
+}
+
+func TestDynamoDBTableMetadataErrors(t *testing.T) {
+	for _, tt := range []struct {
+		name, body string
+		status     int
+		wantErr    bool
+		tables     int
+	}{
+		{"denied", `{"__type":"AccessDeniedException"}`, 400, true, 0},
+		{"deleted", `{"__type":"ResourceNotFoundException"}`, 400, false, 0},
+		{"deleting", `{"Table":{"TableStatus":"DELETING"}}`, 200, false, 0},
+		{"active", `{"Table":{"TableStatus":"ACTIVE"}}`, 200, false, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/x-amz-json-1.0")
+				if strings.HasSuffix(r.Header.Get("X-Amz-Target"), ".ListTables") {
+					_, _ = io.WriteString(w, `{"TableNames":["events"]}`)
+					return
+				}
+				w.WriteHeader(tt.status)
+				_, _ = io.WriteString(w, tt.body)
+			}))
+			defer server.Close()
+			svc := (*dynamodbSDKReader)(dynamodb.NewFromConfig(aws.Config{
+				Region: "us-west-2", BaseEndpoint: aws.String(server.URL),
+				Credentials: credentials.NewStaticCredentialsProvider("test", "test", ""),
+			}))
+			g := &DynamoDbGenerator{}
+			tables, err := g.loadTables(svc)
+			if (err != nil) != tt.wantErr || len(tables) != tt.tables || len(g.Resources) != tt.tables {
+				t.Fatalf("tables %v, resources %d, error %v", tables, len(g.Resources), err)
+			}
+		})
+	}
 }
