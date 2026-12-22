@@ -1,0 +1,32 @@
+cmd/plan.go
+  h_9df9c32c3f321d 235,290-293,302-313
+terraformutils/terraformoutput/bucket_gcs.go
+  h_9df9c32c3f321d 43-45
+terraformutils/terraformoutput/bucket_local.go
+  h_9df9c32c3f321d 25-33
+terraformutils/terraformoutput/journal.go
+  h_9df9c32c3f321d 15,96,123-169,544
+terraformutils/terraformoutput/journal_gcs_test.go
+  h_9df9c32c3f321d 10,64-136
+terraformutils/terraformoutput/journal_test.go
+  h_9df9c32c3f321d 44-45
+terraformutils/terraformoutput/publication.go
+  h_9df9c32c3f321d 51-58,98-99,125,134-136,321-322,399-414
+terraformutils/terraformoutput/recovery.go
+  h_9df9c32c3f321d 20-24,30,40-43,58-62,68,171-175,177
+terraformutils/terraformoutput/staged.go
+  h_9df9c32c3f321d 1-324
+terraformutils/terraformoutput/staged_test.go
+  h_9df9c32c3f321d 1-454
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f6b56e863206b19f5f75a78a9712fe9c5c129fd9",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
