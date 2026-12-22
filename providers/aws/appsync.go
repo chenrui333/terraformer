@@ -821,3 +821,9 @@ func (g *AppSyncGenerator) hasUntypedIDFilter() bool {
 	}
 	return false
 }
+
+func (g *AppSyncGenerator) PostConvertHook() error {
+	// Resolver code and mapping templates use ${...} themselves.
+	terraformutils.EscapeResourceLiterals(g.Resources)
+	return nil
+}

@@ -48,6 +48,9 @@ func (g *postgresFlexibleGenerator) InitResources() error {
 		return err
 	}
 	return walkARM(api, api.collection(api.group), parentIDs(databases, rules), func(server armItem[postgresServerProperties]) error {
+		if skip, err := g.skipManaged(server.ID, g.selectedKinds(database, firewall)...); skip || err != nil {
+			return err
+		}
 		explicitDatabase, explicitRule := databases.explicit(server.ID), rules.explicit(server.ID)
 		switch state := server.Properties.State; state {
 		case "Ready":

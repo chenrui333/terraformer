@@ -48,6 +48,10 @@ func (g *ApplicationGatewayGenerator) InitResources() error {
 		}
 	}
 
+	gateways, err = unmanaged(&g.AzureService, gateways, func(r *armnetwork.ApplicationGateway) *string { return r.ID }, "application_gateway")
+	if err != nil {
+		return err
+	}
 	var resources []terraformutils.Resource
 	for _, gw := range gateways {
 		resources = append(resources, terraformutils.NewSimpleResource(

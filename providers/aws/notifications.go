@@ -294,3 +294,9 @@ func notificationsNotFound(err error) bool {
 	var notFound *notificationstypes.ResourceNotFoundException
 	return errors.As(err, &notFound)
 }
+
+func (g *NotificationsGenerator) PostConvertHook() error {
+	// Event patterns are arbitrary JSON.
+	terraformutils.EscapeResourceLiterals(g.Resources)
+	return nil
+}

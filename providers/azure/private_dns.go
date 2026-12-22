@@ -51,15 +51,13 @@ func (g *PrivateDNSGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	// A private AKS cluster keeps its API server zone in the node group.
-	var managed map[string]bool
-	if len(zones) != 0 {
-		if managed, err = g.managedGroups(); err != nil {
-			return err
-		}
-	}
 	kinds := recordKinds(privateRecordKinds)
 	family := append([]string{"private_dns_zone", privateZoneLink}, kinds...)
+	// A private AKS cluster keeps its API server zone in the node group.
+	zones, err = unmanaged(&g.AzureService, zones, func(r *armprivatedns.PrivateZone) *string { return r.ID }, g.selectedKinds(family...)...)
+	if err != nil {
+		return err
+	}
 	g.shapeFilters(privateZoneShape, "private_dns_zone")
 	g.shapeFilters(privateZoneShape+"/virtualNetworkLinks/*", privateZoneLink)
 	g.shapeFilters(privateZoneShape+"/*/*", kinds...)
@@ -71,9 +69,6 @@ func (g *PrivateDNSGenerator) InitResources() error {
 		scope, err := ParseAzureResourceID(id)
 		if err != nil {
 			return err
-		}
-		if g.skipManaged(managed, id, scope.ResourceGroup) {
-			continue
 		}
 		if g.selectedType("private_dns_zone", family...) {
 			g.AppendSimpleResource(id, *zone.Name, "azurerm_private_dns_zone")

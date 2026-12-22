@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Vault settings only. AzureRM also asks the data plane for certificate contacts, but never for a secret."""
 from azuread_case import LOGIN, TENANT, access_token, exchange
-from azurerm_case import BASE, GROUP_ID, arm_case
+from azurerm_case import BASE, GROUP_ID, GROUP_LIST, arm_case, managed
 
 VAULT_API = 'https://vault.azure.net'
 
@@ -25,7 +25,7 @@ def case(key):
     fixture = arm_case(
         ['--resources=keyvault'],
         {f'{BASE}/resources': ('2015-11-01', [{k: v[k] for k in ('id', 'name', 'type', 'location')} for v in vaults[:1]],
-                               [{k: v[k] for k in ('id', 'name', 'type', 'location')} for v in vaults[1:]])},
+                               [{k: v[k] for k in ('id', 'name', 'type', 'location')} for v in [*vaults[1:], managed(legacy)]]), **GROUP_LIST},
         '2026-02-01', vaults,
         {'azurerm_key_vault': [f'{legacy["id"]}|False|30|Allow|66666666-6666-4666-8666-666666666666:Get,List',
                                f'{rbac["id"]}|True|30|Deny|']})

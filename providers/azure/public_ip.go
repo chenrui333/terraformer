@@ -48,6 +48,10 @@ func (g *PublicIPGenerator) listAndAddForPublicIPAddress() ([]terraformutils.Res
 		}
 	}
 
+	publicIPs, err = unmanaged(&g.AzureService, publicIPs, func(r *armnetwork.PublicIPAddress) *string { return r.ID }, "public_ip")
+	if err != nil {
+		return nil, err
+	}
 	var resources []terraformutils.Resource
 	for _, ip := range publicIPs {
 		resources = append(resources, terraformutils.NewSimpleResource(
@@ -94,6 +98,10 @@ func (g *PublicIPGenerator) listAndAddForPublicIPPrefix() ([]terraformutils.Reso
 		}
 	}
 
+	prefixes, err = unmanaged(&g.AzureService, prefixes, func(r *armnetwork.PublicIPPrefix) *string { return r.ID }, "public_ip_prefix")
+	if err != nil {
+		return nil, err
+	}
 	var resources []terraformutils.Resource
 	for _, prefix := range prefixes {
 		resources = append(resources, terraformutils.NewSimpleResource(

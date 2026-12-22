@@ -710,3 +710,9 @@ func (g *AppConfigGenerator) hasUntypedIDFilter() bool {
 	}
 	return false
 }
+
+func (g *AppConfigGenerator) PostConvertHook() error {
+	// Hosted configuration is arbitrary text.
+	terraformutils.EscapeResourceLiterals(g.Resources)
+	return nil
+}

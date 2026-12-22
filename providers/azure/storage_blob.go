@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -85,6 +86,9 @@ func (g *StorageBlobGenerator) InitResources() error {
 	}
 	subscription, group, credential, options := g.getClientArgs()
 	containers := NewStorageContainerGenerator(subscription, credential, options, group)
+	containers.exactAccounts = slices.ContainsFunc(g.Filter, func(f terraformutils.ResourceFilter) bool {
+		return f.FieldPath == "id" && f.IsApplicable("storage_blob")
+	})
 	var client *azblob.Client
 	var previous *armstorage.Account
 	var endpoint url.URL

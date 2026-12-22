@@ -48,6 +48,10 @@ func (g *VirtualNetworkGenerator) InitResources() error {
 		}
 	}
 
+	vnets, err = unmanaged(&g.AzureService, vnets, func(r *armnetwork.VirtualNetwork) *string { return r.ID }, "virtual_network")
+	if err != nil {
+		return err
+	}
 	var resources []terraformutils.Resource
 	for _, vnet := range vnets {
 		tferName := terraformutils.TfSanitize(*vnet.Name)

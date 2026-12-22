@@ -111,3 +111,9 @@ func (g *IotGenerator) loadRoleAliases(svc *iot.Client) error {
 	}
 	return nil
 }
+
+func (g *IotGenerator) PostConvertHook() error {
+	// Rule SQL substitutes ${topic()} and other functions.
+	terraformutils.EscapeResourceLiterals(g.Resources)
+	return nil
+}

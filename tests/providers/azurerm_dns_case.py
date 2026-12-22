@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Public zones with equal record names. ARM lists them under "dnszones", which AzureRM cannot parse."""
-from azurerm_case import BASE, arm_case
+from azurerm_case import BASE, GROUPS, arm_case
 
 
 def case(key):
@@ -39,7 +39,10 @@ def case(key):
         add('dns_cname_record', f'{zone_id}/CNAME/shop|{name}|600|www.{name}')
         add('dns_txt_record', f'{zone_id}/TXT/@|{name}|900|v=spf1 -all')
         add('dns_ns_record', f'{zone_id}/NS/dev|{name}|3600|ns1.example.com.,ns2.example.com.')
-    discovery[f'{BASE}/providers/Microsoft.Network/dnszones'] = (version, zones[:1], zones[1:])
+    node = {**zones[0], 'id': GROUPS[1]['id'] + '/providers/Microsoft.Network/dnszones/example.org'}
+    discovery[f'{BASE}/providers/Microsoft.Network/dnszones'] = (version, zones[:1], [*zones[1:], node])
+    owned = [{**GROUPS[0], 'id': f'{BASE}/resourceGroups/{name}', 'name': name} for name in ('apps', 'shared')]
+    discovery[BASE + '/resourcegroups'] = ('2025-04-01', [GROUPS[1]], owned)
     fixture = arm_case(['--resources=dns'], discovery, version, reads, expected)
 
     def identity(kind, attrs):

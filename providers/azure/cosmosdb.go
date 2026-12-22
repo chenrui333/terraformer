@@ -132,6 +132,10 @@ func (g *CosmosDBGenerator) listAndAddForDatabaseAccounts() ([]terraformutils.Re
 		}
 	}
 
+	accounts, err = unmanaged(&g.AzureService, accounts, func(r *armcosmos.DatabaseAccountGetResults) *string { return r.ID }, "cosmosdb_account", "cosmosdb_sql_database", "cosmosdb_sql_container", "cosmosdb_table")
+	if err != nil {
+		return nil, err
+	}
 	for _, account := range accounts {
 		resources = append(resources, terraformutils.NewSimpleResource(
 			*account.ID,

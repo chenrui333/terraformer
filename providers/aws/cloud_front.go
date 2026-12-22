@@ -865,6 +865,7 @@ func cloudFrontConnectionGroupDefaults(r *terraformutils.Resource) error {
 }
 
 func (g *CloudFrontGenerator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
 	anycast := make(map[string]string)
 	for _, r := range g.Resources {
 		if r.InstanceInfo.Type == "aws_cloudfront_anycast_ip_list" {

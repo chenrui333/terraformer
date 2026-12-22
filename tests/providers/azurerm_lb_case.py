@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Two load balancers with equal child names, one scale set NAT rule and one AKS load balancer."""
-from azurerm_case import BASE, GROUP_ID, arm_case
-from azurerm_privatedns_case import GROUPS
+from azurerm_case import BASE, GROUP_ID, GROUPS, arm_case
 
 
 def case(key):

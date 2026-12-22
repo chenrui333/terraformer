@@ -441,3 +441,9 @@ func chunkStrings(values []string, size int) [][]string {
 	}
 	return chunks
 }
+
+func (g *ConfigGenerator) PostConvertHook() error {
+	// Guard policies and rule parameters are arbitrary text.
+	terraformutils.EscapeResourceLiterals(g.Resources)
+	return nil
+}

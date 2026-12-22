@@ -784,6 +784,7 @@ func (g *GlueGenerator) InitResources() error {
 }
 
 func (g *GlueGenerator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
 	for i, resource := range g.Resources {
 		if resource.InstanceInfo.Type != "aws_glue_resource_policy" {
 			continue
@@ -792,7 +793,7 @@ func (g *GlueGenerator) PostConvertHook() error {
 		if !ok || policy == "" {
 			continue
 		}
-		g.Resources[i].Item["policy"] = fmt.Sprintf("<<POLICY\n%s\nPOLICY", g.escapeAwsInterpolation(policy))
+		g.Resources[i].Item["policy"] = fmt.Sprintf("<<POLICY\n%s\nPOLICY", policy)
 	}
 	return nil
 }

@@ -482,6 +482,7 @@ func (g *SsmGenerator) loadOptionalResources(loaders []ssmOptionalResourceLoader
 }
 
 func (g *SsmGenerator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
 	for i, resource := range g.Resources {
 		switch resource.InstanceInfo.Type {
 		case "aws_ssm_maintenance_window_target", "aws_ssm_maintenance_window_task":
