@@ -1,0 +1,20 @@
+providers/panos/address_v2.go
+  h_9df9c32c3f321d 14,24,233-240,242,258-263,292,295,300,331,347,350,355,377,404,416-422
+providers/panos/scope_v2_test.go
+  h_9df9c32c3f321d 11,16,257-311
+providers/panos/security_rules_v2.go
+  h_9df9c32c3f321d 101-107,112-115,119-120,122,130-131,134-135,138,141,148,156,172,176
+providers/panos/security_rules_v2_test.go
+  h_9df9c32c3f321d 75,102-106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f63108f162be955cda0350f9302d2f9c14748a19",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
