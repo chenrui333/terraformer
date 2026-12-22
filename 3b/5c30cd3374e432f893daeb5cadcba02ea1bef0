@@ -1,0 +1,30 @@
+docs/aws.md
+  h_9df9c32c3f321d 512
+providers/aws/igw.go
+  h_9df9c32c3f321d 7,23,26-29,46-52,64
+providers/aws/logs.go
+  h_9df9c32c3f321d 285-293,354,357-358
+providers/aws/logs_discovery_test.go
+  h_9df9c32c3f321d 80-99
+providers/aws/network_test.go
+  h_9df9c32c3f321d 59-64
+tests/providers/aws_network_gateway_case.py
+  h_9df9c32c3f321d 16,20,66-68,117-124,126
+tests/providers/aws_network_subnet_case.py
+  h_9df9c32c3f321d 53-57,59
+tests/providers/aws_wafv2.py
+  h_9df9c32c3f321d 149-159
+tests/providers/functional.py
+  h_9df9c32c3f321d 55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3b5c30cd3374e432f893daeb5cadcba02ea1bef0",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
