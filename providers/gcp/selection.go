@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -92,21 +93,19 @@ func (s *GCPService) absent(kind, prefix, name string, err error) bool {
 }
 
 // ineligible logs an object that Terraform cannot own, and fails if a typed
-// filter asked for it. Errors are redacted by the caller, hence the log.
+// filter asked for it. The reason must not contain text from an API response.
 func ineligible(kind, name, reason string, explicit bool) error {
-	log.Printf("Skipping google_%s %q: %s", kind, name, reason)
 	if explicit {
-		return fmt.Errorf("selected google_%s %q cannot be imported: %s", kind, name, reason)
+		return importreport.Guidance(fmt.Sprintf("selected google_%s %q cannot be imported: %s", kind, name, reason))
 	}
+	log.Printf("Skipping google_%s %q: %s", kind, name, reason)
 	return nil
 }
 
 // unsettled fails the import. Omitting an object that is only changing state
 // would make Terraform plan to destroy it.
-func unsettled(kind, name, state string) error {
-	err := fmt.Errorf("google_%s %q is not settled (%s); retry the import later", kind, name, state)
-	log.Print(err)
-	return err
+func unsettled(kind, name string) error {
+	return importreport.Guidance(fmt.Sprintf("google_%s %q is still changing state; retry the import later", kind, name))
 }
 
 // Strip only the current scope. A foreign ID must never trigger a GET in

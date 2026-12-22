@@ -13,12 +13,18 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs/types"
+	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/iancoleman/strcase"
 )
 
-var logsAllowEmptyValues = []string{"tags."}
+// An empty pattern matches every event and is a required argument.
+var logsAllowEmptyValues = []string{"tags.", "^filter_pattern$", "^pattern$"}
+
+// CloudWatch creates this account policy for vended logs and extends it whenever
+// another log group receives them.
+const logsVendedDeliveryPolicy = "AWSLogDeliveryWrite20150319"
 
 const (
 	logsAnomalyDetectorResourceType           = "aws_cloudwatch_log_anomaly_detector"
@@ -38,9 +44,10 @@ var logsAccountPolicyTypes = []types.PolicyType{
 	types.PolicyTypeTransformerPolicy,
 }
 
-type logsOptionalResourceLoader struct {
-	name string
-	load func() error
+type logsResourceLoader struct {
+	name  string
+	kinds []string
+	load  func() error
 }
 
 type LogsGenerator struct {
@@ -62,14 +69,17 @@ func (g *LogsGenerator) createResources(logGroups *cloudwatchlogs.DescribeLogGro
 			attributes["kms_key_id"] = *logGroup.KmsKeyId
 		}
 
-		resources = append(resources, terraformutils.NewResource(
+		resource := terraformutils.NewResource(
 			resourceName,
 			resourceName,
 			"aws_cloudwatch_log_group",
 			"aws",
 			attributes,
 			logsAllowEmptyValues,
-			map[string]interface{}{}))
+			map[string]interface{}{})
+		// The provider derives a prefix from generated names, but it conflicts with name.
+		resource.IgnoreKeys = append(resource.IgnoreKeys, "^name_prefix$")
+		resources = append(resources, resource)
 	}
 	return resources
 }
@@ -80,78 +90,112 @@ func (g *LogsGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	svc := (*cloudwatchlogsSDKReader)(cloudwatchlogs.NewFromConfig(config))
+	return g.loadLogs((*cloudwatchlogsSDKReader)(cloudwatchlogs.NewFromConfig(config)))
+}
 
-	var logGroupNames []string
-	var logGroups []types.LogGroup
-	p := cloudwatchlogs.NewDescribeLogGroupsPaginator(svc, &cloudwatchlogs.DescribeLogGroupsInput{})
+func (g *LogsGenerator) wantsLogs(kinds ...string) bool {
+	return selectsAWSResource(g.Filter, []string{"cloudwatch_log_", "cloudwatch_query_definition"}, kinds...)
+}
+
+func (g *LogsGenerator) loadLogs(svc *cloudwatchlogsSDKReader) error {
+	var logGroups, standard []types.LogGroup
+	perGroup := []string{
+		"cloudwatch_log_group", "cloudwatch_log_subscription_filter", "cloudwatch_log_data_protection_policy",
+		"cloudwatch_log_index_policy", "cloudwatch_log_transformer", "cloudwatch_log_resource_policy",
+	}
+	if g.wantsLogs(perGroup...) {
+		seen := awsPageTokens{}
+		p := cloudwatchlogs.NewDescribeLogGroupsPaginator(svc, &cloudwatchlogs.DescribeLogGroupsInput{})
+		for p.HasMorePages() {
+			page, err := p.NextPage(context.TODO())
+			if err != nil {
+				return fmt.Errorf("describe CloudWatch log groups: %w", err)
+			}
+			if err := seen.check("DescribeLogGroups", page.NextToken, false); err != nil {
+				return err
+			}
+			if g.wantsLogs("cloudwatch_log_group") {
+				g.Resources = append(g.Resources, g.createResources(page)...)
+			}
+			for _, logGroup := range page.LogGroups {
+				if StringValue(logGroup.LogGroupName) == "" {
+					continue
+				}
+				logGroups = append(logGroups, logGroup)
+				// Only the Standard class supports subscriptions, data
+				// protection, field indexes and transformers.
+				if logGroup.LogGroupClass == "" || logGroup.LogGroupClass == types.LogGroupClassStandard {
+					standard = append(standard, logGroup)
+				}
+			}
+		}
+	}
+	standardNames := make([]string, len(standard))
+	for i, logGroup := range standard {
+		standardNames[i] = StringValue(logGroup.LogGroupName)
+	}
+	return g.loadLogResources(
+		logsResourceLoader{"metric filters", []string{"cloudwatch_log_metric_filter"}, func() error { return g.addMetricFilters(svc) }},
+		logsResourceLoader{"subscription filters", []string{"cloudwatch_log_subscription_filter"}, func() error { return g.addSubscriptionFilters(svc, standardNames) }},
+		logsResourceLoader{"data protection policies", []string{"cloudwatch_log_data_protection_policy"}, func() error { return g.addDataProtectionPolicies(svc, standardNames) }},
+		logsResourceLoader{"destinations", []string{"cloudwatch_log_destination", "cloudwatch_log_destination_policy"}, func() error { return g.addDestinations(svc) }},
+		logsResourceLoader{"index policies", []string{"cloudwatch_log_index_policy"}, func() error { return g.addIndexPolicies(svc, standardNames) }},
+		logsResourceLoader{"delivery sources", []string{"cloudwatch_log_delivery_source"}, func() error { return g.addDeliverySources(svc) }},
+		logsResourceLoader{"delivery destinations", []string{"cloudwatch_log_delivery_destination", "cloudwatch_log_delivery_destination_policy"}, func() error { return g.addDeliveryDestinations(svc) }},
+		logsResourceLoader{"deliveries", []string{"cloudwatch_log_delivery"}, func() error { return g.addDeliveries(svc) }},
+		logsResourceLoader{"anomaly detectors", []string{"cloudwatch_log_anomaly_detector"}, func() error { return g.addAnomalyDetectors(svc) }},
+		logsResourceLoader{"transformers", []string{"cloudwatch_log_transformer"}, func() error { return g.addTransformers(svc, standard) }},
+		logsResourceLoader{"resource policies", []string{"cloudwatch_log_resource_policy"}, func() error { return g.addResourcePolicies(svc, logGroups) }},
+		logsResourceLoader{"account policies", []string{"cloudwatch_log_account_policy"}, func() error { return g.addAccountPolicies(svc) }},
+		logsResourceLoader{"query definitions", []string{"cloudwatch_query_definition"}, func() error { return g.addQueryDefinitions(svc) }},
+	)
+}
+
+func (g *LogsGenerator) loadLogResources(loaders ...logsResourceLoader) error {
+	for _, loader := range loaders {
+		if !g.wantsLogs(loader.kinds...) {
+			continue
+		}
+		if err := loader.load(); err != nil {
+			var apiErr smithy.APIError
+			// The regional service itself reports that it lacks this API.
+			if errors.As(err, &apiErr) && apiErr.ErrorCode() == "UnknownOperationException" {
+				log.Printf("skipping CloudWatch Logs %s: not available in this region", loader.name)
+				continue
+			}
+			return fmt.Errorf("discover CloudWatch Logs %s: %w", loader.name, err)
+		}
+	}
+	return nil
+}
+
+func (g *LogsGenerator) addMetricFilters(svc *cloudwatchlogsSDKReader) error {
+	seen := awsPageTokens{}
+	p := cloudwatchlogs.NewDescribeMetricFiltersPaginator(svc, &cloudwatchlogs.DescribeMetricFiltersInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
-		g.Resources = append(g.Resources, g.createResources(page)...)
-		logGroups = append(logGroups, page.LogGroups...)
-		for _, logGroup := range page.LogGroups {
-			logGroupName := StringValue(logGroup.LogGroupName)
-			if logGroupName != "" {
-				logGroupNames = append(logGroupNames, logGroupName)
-			}
+		if err := seen.check("DescribeMetricFilters", page.NextToken, false); err != nil {
+			return err
 		}
-	}
-	g.getOptionalLogResources(
-		logsOptionalResourceLoader{name: "metric filters", load: func() error { return g.addMetricFilters(svc, logGroupNames) }},
-		logsOptionalResourceLoader{name: "subscription filters", load: func() error { return g.addSubscriptionFilters(svc, logGroupNames) }},
-		logsOptionalResourceLoader{name: "data protection policies", load: func() error { return g.addDataProtectionPolicies(svc, logGroupNames) }},
-		logsOptionalResourceLoader{name: "destinations", load: func() error { return g.addDestinations(svc) }},
-		logsOptionalResourceLoader{name: "index policies", load: func() error { return g.addIndexPolicies(svc, logGroupNames) }},
-		logsOptionalResourceLoader{name: "delivery sources", load: func() error { return g.addDeliverySources(svc) }},
-		logsOptionalResourceLoader{name: "delivery destinations", load: func() error { return g.addDeliveryDestinations(svc) }},
-		logsOptionalResourceLoader{name: "deliveries", load: func() error { return g.addDeliveries(svc) }},
-		logsOptionalResourceLoader{name: "anomaly detectors", load: func() error { return g.addAnomalyDetectors(svc) }},
-		logsOptionalResourceLoader{name: "transformers", load: func() error { return g.addTransformers(svc, logGroups) }},
-		logsOptionalResourceLoader{name: "resource policies", load: func() error { return g.addResourcePolicies(svc) }},
-		logsOptionalResourceLoader{name: "account policies", load: func() error { return g.addAccountPolicies(svc) }},
-		logsOptionalResourceLoader{name: "query definitions", load: func() error { return g.addQueryDefinitions(svc) }},
-	)
-	return nil
-}
-
-func (g *LogsGenerator) getOptionalLogResources(loaders ...logsOptionalResourceLoader) {
-	for _, loader := range loaders {
-		if err := loader.load(); err != nil {
-			log.Printf("skipping CloudWatch Logs %s discovery: %v", loader.name, err)
-		}
-	}
-}
-
-func (g *LogsGenerator) addMetricFilters(svc *cloudwatchlogsSDKReader, logGroupNames []string) error {
-	for _, logGroupName := range logGroupNames {
-		p := cloudwatchlogs.NewDescribeMetricFiltersPaginator(svc, &cloudwatchlogs.DescribeMetricFiltersInput{
-			LogGroupName: &logGroupName,
-		})
-		for p.HasMorePages() {
-			page, err := p.NextPage(context.TODO())
-			if err != nil {
-				return err
+		for _, filter := range page.MetricFilters {
+			filterName, logGroupName := StringValue(filter.FilterName), StringValue(filter.LogGroupName)
+			if filterName == "" || logGroupName == "" {
+				continue
 			}
-			for _, filter := range page.MetricFilters {
-				filterName := StringValue(filter.FilterName)
-				if filterName == "" {
-					continue
-				}
-				g.Resources = append(g.Resources, terraformutils.NewResource(
-					filterName,
-					logsResourceName(logGroupName, filterName),
-					"aws_cloudwatch_log_metric_filter",
-					"aws",
-					map[string]string{
-						"log_group_name": logGroupName,
-						"name":           filterName,
-					},
-					logsAllowEmptyValues,
-					map[string]interface{}{}))
-			}
+			g.Resources = append(g.Resources, terraformutils.NewResource(
+				filterName,
+				logsResourceName(logGroupName, filterName),
+				"aws_cloudwatch_log_metric_filter",
+				"aws",
+				map[string]string{
+					"log_group_name": logGroupName,
+					"name":           filterName,
+				},
+				logsAllowEmptyValues,
+				map[string]interface{}{}))
 		}
 	}
 	return nil
@@ -159,12 +203,19 @@ func (g *LogsGenerator) addMetricFilters(svc *cloudwatchlogsSDKReader, logGroupN
 
 func (g *LogsGenerator) addSubscriptionFilters(svc *cloudwatchlogsSDKReader, logGroupNames []string) error {
 	for _, logGroupName := range logGroupNames {
+		seen := awsPageTokens{}
 		p := cloudwatchlogs.NewDescribeSubscriptionFiltersPaginator(svc, &cloudwatchlogs.DescribeSubscriptionFiltersInput{
 			LogGroupName: &logGroupName,
 		})
 		for p.HasMorePages() {
 			page, err := p.NextPage(context.TODO())
+			if logsResourceNotFound(err) {
+				break // The group disappeared after it was listed.
+			}
 			if err != nil {
+				return err
+			}
+			if err := seen.check("DescribeSubscriptionFilters", page.NextToken, false); err != nil {
 				return err
 			}
 			for _, filter := range page.SubscriptionFilters {
@@ -172,9 +223,8 @@ func (g *LogsGenerator) addSubscriptionFilters(svc *cloudwatchlogsSDKReader, log
 				if filterName == "" {
 					continue
 				}
-				id := fmt.Sprintf("%s|%s", logGroupName, filterName)
 				g.Resources = append(g.Resources, terraformutils.NewResource(
-					id,
+					fmt.Sprintf("%s|%s", logGroupName, filterName),
 					logsResourceName(logGroupName, filterName),
 					"aws_cloudwatch_log_subscription_filter",
 					"aws",
@@ -191,7 +241,7 @@ func (g *LogsGenerator) addSubscriptionFilters(svc *cloudwatchlogsSDKReader, log
 }
 
 // AWS does not provide a list API for log group data protection policies, so
-// this optional loader probes each imported log group.
+// this loader probes each log group that supports one.
 func (g *LogsGenerator) addDataProtectionPolicies(svc *cloudwatchlogsSDKReader, logGroupNames []string) error {
 	for _, logGroupName := range logGroupNames {
 		output, err := svc.GetDataProtectionPolicy(context.TODO(), &cloudwatchlogs.GetDataProtectionPolicyInput{
@@ -232,13 +282,15 @@ func (g *LogsGenerator) addDestinations(svc *cloudwatchlogsSDKReader) error {
 			if destinationName == "" {
 				continue
 			}
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				destinationName,
-				destinationName,
-				"aws_cloudwatch_log_destination",
-				"aws",
-				logsAllowEmptyValues))
-			if resource, ok := newLogsDestinationPolicyResource(destination); ok {
+			if g.wantsLogs("cloudwatch_log_destination") {
+				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+					destinationName,
+					destinationName,
+					"aws_cloudwatch_log_destination",
+					"aws",
+					logsAllowEmptyValues))
+			}
+			if resource, ok := newLogsDestinationPolicyResource(destination); ok && g.wantsLogs("cloudwatch_log_destination_policy") {
 				g.Resources = append(g.Resources, resource)
 			}
 		}
@@ -299,10 +351,11 @@ func (g *LogsGenerator) addDeliveryDestinations(svc *cloudwatchlogsSDKReader) er
 		}
 		for _, destination := range page.DeliveryDestinations {
 			destinationName := StringValue(destination.Name)
-			if resource, ok := newLogsDeliveryDestinationResource(destination); ok {
+			if resource, ok := newLogsDeliveryDestinationResource(destination); ok && g.wantsLogs("cloudwatch_log_delivery_destination") {
 				g.Resources = append(g.Resources, resource)
 			}
-			if destinationName == "" {
+			// Reading policies needs its own permission.
+			if destinationName == "" || !g.wantsLogs("cloudwatch_log_delivery_destination_policy") {
 				continue
 			}
 			policy, err := svc.GetDeliveryDestinationPolicy(context.TODO(), &cloudwatchlogs.GetDeliveryDestinationPolicyInput{
@@ -312,8 +365,7 @@ func (g *LogsGenerator) addDeliveryDestinations(svc *cloudwatchlogsSDKReader) er
 				if logsResourceNotFound(err) {
 					continue
 				}
-				log.Printf("skipping CloudWatch Logs delivery destination policy discovery for %s: %v", destinationName, err)
-				continue
+				return fmt.Errorf("policy of delivery destination %q: %w", destinationName, err)
 			}
 			if policy == nil || policy.Policy == nil {
 				continue
@@ -360,7 +412,7 @@ func (g *LogsGenerator) addAnomalyDetectors(svc *cloudwatchlogsSDKReader) error 
 
 func (g *LogsGenerator) addTransformers(svc *cloudwatchlogsSDKReader, logGroups []types.LogGroup) error {
 	for _, logGroup := range logGroups {
-		logGroupARN := logsTransformerLogGroupARN(logGroup)
+		logGroupARN := logsLogGroupARN(logGroup)
 		if logGroupARN == "" {
 			continue
 		}
@@ -380,18 +432,41 @@ func (g *LogsGenerator) addTransformers(svc *cloudwatchlogsSDKReader, logGroups 
 	return nil
 }
 
-func (g *LogsGenerator) addResourcePolicies(svc *cloudwatchlogsSDKReader) error {
-	var nextToken *string
-	for {
-		output, err := svc.DescribeResourcePolicies(context.TODO(), &cloudwatchlogs.DescribeResourcePoliciesInput{
-			NextToken: nextToken,
+// The default scope lists account policies only. Policies attached to a log
+// group are returned when that group is queried.
+func (g *LogsGenerator) addResourcePolicies(svc *cloudwatchlogsSDKReader, logGroups []types.LogGroup) error {
+	if err := g.addResourcePolicyPages(svc, cloudwatchlogs.DescribeResourcePoliciesInput{}); err != nil {
+		return err
+	}
+	for _, logGroup := range logGroups {
+		logGroupARN := logsLogGroupARN(logGroup)
+		if logGroupARN == "" {
+			continue
+		}
+		err := g.addResourcePolicyPages(svc, cloudwatchlogs.DescribeResourcePoliciesInput{
+			PolicyScope: types.PolicyScopeResource,
+			ResourceArn: &logGroupARN,
 		})
+		if err != nil && !logsResourceNotFound(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+func (g *LogsGenerator) addResourcePolicyPages(svc *cloudwatchlogsSDKReader, input cloudwatchlogs.DescribeResourcePoliciesInput) error {
+	seen := awsPageTokens{}
+	for {
+		output, err := svc.DescribeResourcePolicies(context.TODO(), &input)
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeResourcePolicies", output.NextToken, false); err != nil {
 			return err
 		}
 		for _, policy := range output.ResourcePolicies {
 			policyID, resourceName, attributes := logsResourcePolicyResource(policy)
-			if policyID == "" || StringValue(policy.PolicyDocument) == "" {
+			if policyID == "" || StringValue(policy.PolicyDocument) == "" || policyID == logsVendedDeliveryPolicy {
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(
@@ -403,12 +478,11 @@ func (g *LogsGenerator) addResourcePolicies(svc *cloudwatchlogsSDKReader) error 
 				logsAllowEmptyValues,
 				map[string]interface{}{}))
 		}
-		nextToken = output.NextToken
-		if !awsHasMorePages(nextToken) {
-			break
+		if !awsHasMorePages(output.NextToken) {
+			return nil
 		}
+		input.NextToken = output.NextToken
 	}
-	return nil
 }
 
 func (g *LogsGenerator) addAccountPolicies(svc *cloudwatchlogsSDKReader) error {
@@ -482,13 +556,54 @@ func (g *LogsGenerator) addQueryDefinitions(svc *cloudwatchlogsSDKReader) error 
 	return nil
 }
 
-// remove retention_in_days if it is 0 (it gets added by the "refresh" stage)
+func (g *LogsGenerator) InitialCleanup() {
+	g.cleanupLogs(true)
+}
+
+func (g *LogsGenerator) PostRefreshCleanup() {
+	g.cleanupLogs(false)
+}
+
+// The provider identifies a metric filter by its name, which is unique only
+// within a log group. Cleanup drops repeated IDs, so clean each group apart.
+func (g *LogsGenerator) cleanupLogs(initial bool) {
+	if len(g.Filter) == 0 {
+		return
+	}
+	scopes := map[string]int{}
+	var parts [][]terraformutils.Resource
+	for _, resource := range g.Resources {
+		scope := ""
+		if resource.InstanceInfo.Type == "aws_cloudwatch_log_metric_filter" && resource.InstanceState != nil {
+			scope = resource.InstanceState.Attributes["log_group_name"]
+		}
+		index, ok := scopes[scope]
+		if !ok {
+			index = len(parts)
+			scopes[scope] = index
+			parts = append(parts, nil)
+		}
+		parts[index] = append(parts[index], resource)
+	}
+	g.Resources = nil
+	for _, part := range parts {
+		service := terraformutils.Service{Filter: g.Filter, Resources: part}
+		terraformutils.FilterCleanup(&service, initial)
+		g.Resources = append(g.Resources, service.Resources...)
+	}
+}
+
 func (g *LogsGenerator) PostConvertHook() error {
 	for _, resource := range g.Resources {
-		if resource.Item["retention_in_days"] == "0" {
+		// Refresh reports zero for unlimited retention. The Delivery class has a
+		// fixed retention, which the provider ignores and rejects if configured.
+		if resource.Item["retention_in_days"] == "0" ||
+			resource.InstanceState.Attributes["log_group_class"] == string(types.LogGroupClassDelivery) {
 			delete(resource.Item, "retention_in_days")
 		}
 	}
+	// Grok patterns and policy variables look like Terraform templates.
+	terraformutils.EscapeResourceLiterals(g.Resources)
 	return nil
 }
 
@@ -747,7 +862,7 @@ func newLogsTransformerResource(logGroupName, logGroupARN string, transformer *c
 	return resource, true
 }
 
-func logsTransformerLogGroupARN(logGroup types.LogGroup) string {
+func logsLogGroupARN(logGroup types.LogGroup) string {
 	if logGroupARN := StringValue(logGroup.LogGroupArn); logGroupARN != "" {
 		return logGroupARN
 	}

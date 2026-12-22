@@ -365,6 +365,7 @@ func (p *AWSProvider) GetSupportedService() map[string]terraformutils.ServiceGen
 		"alb":                   &AwsFacade{service: &AlbGenerator{}},
 		"api_gateway":           &AwsFacade{service: &APIGatewayGenerator{}},
 		"api_gatewayv2":         &AwsFacade{service: &APIGatewayV2Generator{}},
+		"appautoscaling":        &AwsFacade{service: &AppAutoscalingGenerator{}},
 		"appconfig":             &AwsFacade{service: &AppConfigGenerator{}},
 		"appintegrations":       &AwsFacade{service: &AppIntegrationsGenerator{}},
 		"apprunner":             &AwsFacade{service: &AppRunnerGenerator{}},

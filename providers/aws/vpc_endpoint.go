@@ -4,6 +4,7 @@ package aws
 
 import (
 	"context"
+	"log"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -20,16 +21,24 @@ type VpcEndpointGenerator struct {
 
 func (g *VpcEndpointGenerator) createResources(vpceps *ec2.DescribeVpcEndpointsOutput) []terraformutils.Resource {
 	var resources []terraformutils.Resource
+	selected := awsTypedIDFilterValues(g.Filter, "vpc_endpoint")
 	for _, vpcEndpoint := range vpceps.VpcEndpoints {
-		// EC2 also returns lower-case states. Service-managed endpoints belong
-		// to the requesting service, not to an independent aws_vpc_endpoint.
-		if !strings.EqualFold(string(vpcEndpoint.State), string(types.StateAvailable)) ||
-			(vpcEndpoint.RequesterManaged != nil && *vpcEndpoint.RequesterManaged) || StringValue(vpcEndpoint.VpcEndpointId) == "" {
+		id, state := StringValue(vpcEndpoint.VpcEndpointId), string(vpcEndpoint.State)
+		// Service-managed endpoints belong to the requesting service, not to
+		// an independent aws_vpc_endpoint.
+		if id == "" || (vpcEndpoint.RequesterManaged != nil && *vpcEndpoint.RequesterManaged) {
+			continue
+		}
+		// EC2 also returns lower-case states.
+		if !strings.EqualFold(state, string(types.StateAvailable)) {
+			if awsIDFilterAllows(selected, id) && !strings.EqualFold(state, string(types.StateDeleting)) && !strings.EqualFold(state, string(types.StateDeleted)) {
+				log.Printf("Skipping VPC endpoint %s: its state is %s, not available", id, state)
+			}
 			continue
 		}
 		resources = append(resources, terraformutils.NewSimpleResource(
-			StringValue(vpcEndpoint.VpcEndpointId),
-			StringValue(vpcEndpoint.VpcEndpointId),
+			id,
+			id,
 			"aws_vpc_endpoint",
 			"aws",
 			VpcEndpointAllowEmptyValues,
@@ -47,10 +56,14 @@ func (g *VpcEndpointGenerator) InitResources() error {
 		return e
 	}
 	svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
+	seen := awsPageTokens{}
 	p := ec2.NewDescribeVpcEndpointsPaginator(svc, &ec2.DescribeVpcEndpointsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeVpcEndpoints", page.NextToken, false); err != nil {
 			return err
 		}
 		g.Resources = append(g.Resources, g.createResources(page)...)

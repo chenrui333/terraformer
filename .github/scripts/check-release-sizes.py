@@ -6,14 +6,14 @@ import statistics
 import sys
 
 
-# MiB: all-in-one, AWS, median single-provider. Snapshot 49145744237.
+# MiB: all-in-one, AWS, median single-provider. Runs 49145744237 (all), 50949580354.
 LIMITS = {
-    "darwin-amd64": (365, 125, 31),
-    "darwin-arm64": (345, 117, 30),
-    "linux-amd64": (350, 120, 30),
-    "linux-arm64": (330, 111, 28),
-    "windows-amd64": (None, 123, 31),
-    "windows-arm64": (None, 113, 29),
+    "darwin-amd64": (365, 89, 24),
+    "darwin-arm64": (345, 84, 23),
+    "linux-amd64": (350, 85, 24),
+    "linux-arm64": (330, 80, 22),
+    "windows-amd64": (None, 88, 24),
+    "windows-arm64": (None, 81, 22),
 }
 MIB = 1024 * 1024
 

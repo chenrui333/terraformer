@@ -30,7 +30,14 @@ def case(key):
               <prefixListName>{service}</prefixListName><cidrSet><item>192.0.2.0/24</item></cidrSet></item></prefixListSet>"""
         return None
 
-    return query_case(
+    def check_hcl(files):
+        # route_table_ids is optional and computed: omitting it still plans clean.
+        if 'route_table_ids = [ "rtb-0123456789abcdef0"' not in " ".join(" ".join(files.values()).split()):
+            raise RuntimeError("route_table_ids is missing from the generated configuration")
+
+    result = query_case(
         key, "vpc_endpoint", "ec2", respond, expected={"aws_vpc_endpoint": [endpoint]},
         discovery=["DescribeVpcEndpoints"], reads=["DescribeVpcEndpoints", "DescribePrefixLists"],
     )
+    result["check_hcl"] = check_hcl
+    return result

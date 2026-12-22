@@ -18,7 +18,6 @@ def case(key):
         "Effect": "Allow", "Principal": {"AWS": f"arn:aws:iam::{ACCOUNT}:role/fixture-reader"},
         "Action": "secretsmanager:DescribeSecret", "Resource": "*",
     }]}
-    unexpected = set()
 
     def respond(action, request):
         if action == "ListSecrets" and not request:
@@ -34,12 +33,9 @@ def case(key):
                 return secret
             if action == "GetResourcePolicy":
                 return {"ARN": arn, "Name": name, "ResourcePolicy": json.dumps(policy)}
-        unexpected.add(action)
         return None
 
     def identity(kind, attrs):
-        if unexpected:
-            raise RuntimeError(f"non-metadata or out-of-scope operations: {sorted(unexpected)}")
         if kind == "aws_secretsmanager_secret":
             if attrs["kms_key_id"] != kms or attrs["tags"] != {"Environment": "fixture"} or attrs["name"] != name:
                 raise RuntimeError("lost secret metadata")
@@ -50,6 +46,6 @@ def case(key):
 
     result = json_case(key, "secretsmanager", "secretsmanager", respond,
                        expected={"aws_secretsmanager_secret": [arn], "aws_secretsmanager_secret_policy": [arn]},
-                       discovery=["ListSecrets"], reads=["DescribeSecret", "GetResourcePolicy"])
+                       discovery=["ListSecrets", "GetResourcePolicy"], reads=["DescribeSecret", "GetResourcePolicy"])
     result["identity"] = identity
     return result

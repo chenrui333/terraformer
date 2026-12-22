@@ -16,5 +16,19 @@ class Selection(unittest.TestCase):
     def test_yandex_grpc_fixture(self):
         self.assertEqual(affected(['tests/providers/yandex/main.go'], set(), [], {'aws', 'yandex'}), ['yandex'])
 
+    def test_shared_helpers(self):
+        available = {'aws', 'azuread', 'azurerm', 'vault'}
+        for file, expected in {'aws_api.py': ['aws'], 'aws_json.py': ['aws'], 'azuread_case.py': ['azuread', 'azurerm'],
+                               'test_functional.py': [], 'affected.py': []}.items():
+            with self.subTest(file=file):
+                self.assertEqual(affected(['tests/providers/' + file], set(), [], available), expected)
+
+    def test_shared_paths_select_every_case(self):
+        for file in ('tests/providers/functional.py', 'tests/providers/functional.sh', 'tests/providers/qualify.py',
+                     'terraformutils/hcl.go', 'terraformutils/terraformoutput/journal.go', 'cmd/import.go', 'main.go'):
+            with self.subTest(file=file):
+                self.assertEqual(affected([file], set(), [], {'aws'}), ['all'])
+        self.assertEqual(affected(['terraformutils/hcl_test.go', 'cmd/import_test.go'], set(), [], {'aws'}), [])
+
     def test_no_supported_target(self):
         self.assertEqual(affected(['providers/unqualified/client.go'], set(), [], {'aws'}), [])

@@ -3,6 +3,7 @@
 package aws
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -54,4 +55,21 @@ func normalizeAWSFilterServiceName(serviceName string) string {
 		return "ec2_transit_gateway"
 	}
 	return serviceName
+}
+
+// selectsAWSResource reports whether a service should discover any of kinds.
+// Untyped filters need the full inventory, and typed filters for resources
+// outside the service's family must not restrict it.
+func selectsAWSResource(filters []terraformutils.ResourceFilter, family []string, kinds ...string) bool {
+	restricted := false
+	for _, filter := range filters {
+		name := normalizeAWSFilterServiceName(filter.ServiceName)
+		if name == "" || slices.Contains(kinds, name) {
+			return true
+		}
+		restricted = restricted || slices.ContainsFunc(family, func(prefix string) bool {
+			return strings.HasPrefix(name, prefix)
+		})
+	}
+	return !restricted
 }

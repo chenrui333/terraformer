@@ -5,10 +5,10 @@ on:
     branches: [main]
     paths:
       - 'providers/**/*.go'
-      - 'cmd/provider_cmd_*.go'
-      - 'tests/providers/*_case.py'
-      - 'tests/providers/yandex/**'
-      - 'tests/providers/pins.json'
+      - 'cmd/*.go'
+      - 'main.go'
+      - 'terraformutils/**/*.go'
+      - 'tests/providers/**'
       - 'tests/kubernetes/**'
       - 'go.mod'
   workflow_dispatch:
@@ -95,7 +95,7 @@ jobs:
       - name: Export registered resource inventory
         if: github.event_name != 'push' && !inputs.functional
         run: |
-          go test -tags=disable_grpc_modules ./cmd -run '^TestProviderQualificationInventory$' -count=1
+          go test -tags=disable_grpc_modules,grpcnotrace ./cmd -run '^TestProviderQualificationInventory$' -count=1
           python3 -m unittest discover -s tests/providers -p 'test_*.py'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name != 'push' && !inputs.functional

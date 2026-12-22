@@ -239,7 +239,7 @@ another explicit version; it never exempts that resource from the check.
 
 ```sh
 # Use a clean checkout. Export refuses to replace an existing inventory.json.
-TERRAFORMER_EXPORT_INVENTORY=1 go test -tags=disable_grpc_modules ./cmd -run '^TestProviderQualificationInventory$' -count=1
+TERRAFORMER_EXPORT_INVENTORY=1 go test -tags=disable_grpc_modules,grpcnotrace ./cmd -run '^TestProviderQualificationInventory$' -count=1
 python3 tests/providers/qualify.py inventory.json --provider google-beta
 ```
 
@@ -263,15 +263,39 @@ against synthetic local APIs. Leave `provider` blank for all cases or select
 comma-separated registry types or individual `type_family` cases. Each plugin
 is installed once. Kubernetes and Helm run together as a
 separate fixture. Terraformer must discover the expected IDs, read them back
-and produce a zero-change plan with both Terraform and OpenTofu. For the HTTP
-cases a denied discovery must leave the previous generation unchanged.
+and produce a zero-change plan with both Terraform and OpenTofu.
+
+Each case then loses permission to all of its `discovery` operations, which
+must leave the previous generation unchanged. Next it loses each one alone,
+with a fresh output path so that the guard against smaller inventories cannot
+hide an ignored error. Every import must exit with the ordinary error status,
+record the failure in its report and publish nothing. A crash does not count.
+List every operation Terraformer uses to find resources, not only
+the first. A request the fixture does not model fails the case at any stage,
+even if the client ignores the response. Cases can add:
+
+- `check_hcl`: a function given the generated `.tf` files as
+  `{relative path: text}`. Raise `RuntimeError` if configuration was lost. Use
+  it for arguments that are both optional and computed, because omitting them
+  still produces a clean plan.
+- `deny_individually`: more operations to deny alone, in addition to `discovery`.
+- `deny_exempt`: `{operation: reason}` for a discovery operation whose denial
+  is deliberately tolerated.
+- `denied`: a function that builds the denial for services with their own error
+  format.
+- `optional_probes`: `{"METHOD host operation": reason}` for a request that is
+  expected to have no answer.
+
 The runner installs the plugins first, then runs the binaries in a container
 with only loopback networking, synthetic credentials and temporary TLS trust.
 No live account, cluster, Terraform backend or apply is required.
 
-On main, provider and case changes select affected plugins. A `go.mod`
-change selects adapters importing the changed module directly. Shared or
-transitive changes still need a manual complete run before a release.
+On main, provider and case changes select affected plugins. Changes to the
+harness or to shared import and output code select every case. A `go.mod`
+change selects adapters importing the changed module directly. Transitive
+module changes still need a manual complete run before a release.
+Pull requests run only the harness tests, which also reject a **P** claim
+without a fixture for that exact provider and version.
 The complete schema job also exercises local publication and recovery on
 Linux, macOS and Windows, with Linux race detection. These jobs do not
 expand the ordinary pull-request matrix.

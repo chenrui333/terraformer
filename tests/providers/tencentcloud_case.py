@@ -19,16 +19,6 @@ def case(key):
                   CreatedTime=created, IsDefault=False, EnableBroadcast=False)
     table = dict(VpcId=vpc_id, RouteTableId=table_id, RouteTableName='default', Main=True, CreatedTime=created)
 
-    def operation(path, body):
-        # Both SDKs POST to /. Provider reads filter by the discovered ID.
-        request = json.loads(body)
-        filters = request.get('Filters') or []
-        if not filters:
-            return 'tags' if 'ResourceIds' in request else 'inventory'
-        if len(filters) == 1:
-            return filters[0]['Name']
-        return 'route-table'
-
     def route(method, host, path, query, headers, body):
         if method != 'POST' or path != '/' or 'Credential=' + secret_id + '/' not in headers.get('Authorization', ''):
             return None
@@ -54,6 +44,8 @@ def case(key):
 
     return dict(args=[key, '--regions=' + region, '--resources=vpc,subnet'], hosts=[network, tags],
                 env={'TENCENTCLOUD_SECRET_ID': secret_id, 'TENCENTCLOUD_SECRET_KEY': secret_key},
-                sensitive=[secret_id, secret_key], operation=operation, route=route, discovery=['inventory'],
-                reads=['vpc-id', 'subnet-id', 'route-table', 'tags'],
+                sensitive=[secret_id, secret_key], route=route,
+                discovery=['DescribeVpcs', 'DescribeSubnets'],
+                # Plans run after discovery, so these must be the provider's own reads.
+                reads=['DescribeVpcs', 'DescribeSubnets', 'DescribeRouteTables', 'DescribeResourceTagsByResourceIds'],
                 expected={'tencentcloud_vpc': [vpc_id], 'tencentcloud_subnet': [subnet_id]})

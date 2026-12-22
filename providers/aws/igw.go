@@ -4,6 +4,7 @@ package aws
 
 import (
 	"context"
+	"errors"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 
@@ -19,10 +20,11 @@ type IgwGenerator struct {
 // Generate TerraformResources from AWS API,
 // from each Internet gateway create 1 TerraformResource.
 // Need InternetGatewayId as ID for terraform resource
-func (g *IgwGenerator) createResources(igws *ec2.DescribeInternetGatewaysOutput) []terraformutils.Resource {
+func (g *IgwGenerator) createResources(igws *ec2.DescribeInternetGatewaysOutput, account string) []terraformutils.Resource {
 	var resources []terraformutils.Resource
 	for _, internetGateway := range igws.InternetGateways {
-		if len(internetGateway.Attachments) == 0 {
+		// Participants of a shared VPC also see the gateway of its owner.
+		if StringValue(internetGateway.OwnerId) != account {
 			continue
 		}
 		resources = append(resources, terraformutils.NewSimpleResource(
@@ -41,14 +43,25 @@ func (g *IgwGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
+	account, err := g.getAccountNumber(config)
+	if err != nil {
+		return err
+	}
+	if StringValue(account) == "" {
+		return errors.New("missing account ID for internet gateway discovery")
+	}
 	svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
+	seen := awsPageTokens{}
 	p := ec2.NewDescribeInternetGatewaysPaginator(svc, &ec2.DescribeInternetGatewaysInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
-		g.Resources = append(g.Resources, g.createResources(page)...)
+		if err := seen.check("DescribeInternetGateways", page.NextToken, false); err != nil {
+			return err
+		}
+		g.Resources = append(g.Resources, g.createResources(page, *account)...)
 	}
 	return nil
 }

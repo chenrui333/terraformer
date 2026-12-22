@@ -144,21 +144,21 @@ func TestGitHubOrganizationOwnership(t *testing.T) {
 		{
 			name:      "wildcard",
 			resources: []string{"*"},
-			calls:     []string{"members", "blocks", "projectsV2", "hooks", "repos", "teams", "user/keys"},
+			calls:     []string{"actions/variables", "repos", "repos", "members", "blocks", "projectsV2", "rulesets", "hooks", "repos", "repos", "repos", "teams", "user/keys"},
 			addresses: []string{base + "members/" + member, base + "organization_blocks/" + block, base + "organization_projects/" + project},
 		},
 		{
 			name:      "wildcard without memberships",
 			resources: []string{"*"},
 			excludes:  []string{"members"},
-			calls:     []string{"blocks", "projectsV2", "hooks", "repos", "teams", "user/keys"},
+			calls:     []string{"actions/variables", "repos", "repos", "blocks", "projectsV2", "rulesets", "hooks", "repos", "repos", "repos", "teams", "user/keys"},
 			addresses: []string{base + "organization_blocks/" + block, base + "organization_projects/" + project},
 		},
 		{
 			name:      "wildcard with explicit aggregate and individual services excluded",
 			resources: []string{"*", "organization"},
 			excludes:  []string{"members", "organization_blocks", "organization_projects"},
-			calls:     []string{"members", "blocks", "projectsV2", "hooks", "repos", "teams", "user/keys"},
+			calls:     []string{"actions/variables", "repos", "repos", "members", "blocks", "projectsV2", "rulesets", "hooks", "repos", "repos", "repos", "teams", "user/keys"},
 			addresses: []string{base + "organization/" + member, base + "organization/" + block, base + "organization/" + project},
 		},
 		{
@@ -189,6 +189,8 @@ func TestGitHubOrganizationOwnership(t *testing.T) {
 					_, _ = w.Write([]byte(`[{"login":"bob"}]`))
 				case "projectsV2":
 					_, _ = w.Write([]byte(`[{"id":42}]`))
+				case "actions/variables":
+					_, _ = w.Write([]byte(`{"total_count":0,"variables":[]}`))
 				default:
 					_, _ = w.Write([]byte(`[]`))
 				}

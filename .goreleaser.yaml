@@ -20,6 +20,7 @@ builds:
     binary: "terraformer-all-{{ .Os }}-{{ .Arch }}"
     tags:
       - disable_grpc_modules
+      - grpcnotrace
     env:
       - CGO_ENABLED=0
     ldflags:
