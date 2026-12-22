@@ -1,0 +1,16 @@
+providers/aws/logs.go
+  h_9df9c32c3f321d 285-293,354,357-358
+providers/aws/logs_discovery_test.go
+  h_9df9c32c3f321d 80-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f778802d6c342f059be34ed28ea9d456eac9fe25",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
