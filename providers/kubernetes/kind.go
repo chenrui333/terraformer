@@ -170,12 +170,26 @@ func omitJobZeroOptions(item map[string]any, blocks ...string) {
 	}
 }
 
-// An empty selector matches everything, an empty rule allows everything and
-// an empty emptyDir is a volume source. The flatmap conversion drops blocks
-// without values, which would change or invalidate such configurations.
+// An empty selector matches everything, an empty rule allows everything, an
+// empty emptyDir is a volume source and templates require their metadata. The
+// flatmap conversion drops blocks without values, which would change or
+// invalidate such configurations.
 var meaningfulEmptyBlocks = map[string]bool{
-	"egress": true, "empty_dir": true, "ingress": true, "label_selector": true,
+	"egress": true, "empty_dir": true, "ingress": true, "label_selector": true, "metadata": true,
 	"namespace_selector": true, "pod_selector": true, "selector": true,
+}
+
+func emptyBlock(key string, fields map[string]any) bool {
+	if key != "metadata" {
+		return emptyValue(fields)
+	}
+	// The remaining metadata is assigned by the server.
+	for _, field := range []string{"annotations", "generate_name", "labels", "name", "namespace"} {
+		if !emptyValue(fields[field]) {
+			return false
+		}
+	}
+	return true
 }
 
 func restoreEmptyBlocks(r *terraformutils.Resource) error {
@@ -206,7 +220,7 @@ func restoreBlocks(item, typed map[string]any) {
 				break
 			}
 			child := map[string]any{}
-			if emptyValue(fields) {
+			if emptyBlock(key, fields) {
 				restoreBlocks(child, fields)
 				if len(child) == 0 && !meaningfulEmptyBlocks[key] {
 					continue

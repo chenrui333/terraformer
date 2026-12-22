@@ -164,6 +164,25 @@ func TestKindPostConvertEmptyBlocks(t *testing.T) {
 	}
 }
 
+func TestKindPostConvertTemplateMetadata(t *testing.T) {
+	template := map[string]any{"spec": []any{map[string]any{"backoff_limit": "4"}}}
+	r := terraformutils.NewSimpleResource("sample/report", "report", "kubernetes_cron_job_v1", "kubernetes", nil)
+	r.Item = map[string]any{"spec": []any{map[string]any{"job_template": []any{template}}}}
+	r.InstanceState.SetTypedAttributes([]byte(`{"id":"sample/report","spec":[{"job_template":[{
+		"metadata":[{"annotations":{},"generate_name":"","generation":0,"labels":null,"name":"","namespace":"","resource_version":"","uid":""}],
+		"spec":[{"backoff_limit":4}]}]}]}`))
+	kind := &Kind{TerraformType: "kubernetes_cron_job_v1"}
+	kind.Resources = []terraformutils.Resource{r}
+	if err := kind.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	spec := kind.Resources[0].Item["spec"].([]any)[0].(map[string]any)
+	got := spec["job_template"].([]any)[0].(map[string]any)
+	if !reflect.DeepEqual(got["metadata"], []any{map[string]any{}}) || !reflect.DeepEqual(got["spec"], template["spec"]) {
+		t.Fatalf("job template lost its required metadata: %v", got)
+	}
+}
+
 func TestKindSkipsForeignObjects(t *testing.T) {
 	helm := metav1.ObjectMeta{
 		Namespace: "sample", Name: "chart", Labels: map[string]string{"app.kubernetes.io/managed-by": "Helm"},
