@@ -160,6 +160,15 @@ func (p *GithubProvider) ValidateImportPlan(services map[string][]terraformutils
 			return err
 		}
 	}
+	for _, rows := range services {
+		for i := range rows {
+			if info := rows[i].InstanceInfo; info != nil && (info.Type == "github_repository_webhook" || info.Type == "github_organization_webhook") {
+				if err := checkWebhook(&rows[i]); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	// An edited plan can rename both the aggregate and its selection. Its
 	// rows still belong only to the aggregate or the matching split service.
 	for service, rows := range services {
@@ -213,13 +222,20 @@ func (p *GithubProvider) serviceArgs() map[string]interface{} {
 // GetSupportedService return map of support service for Github
 func (p *GithubProvider) GetSupportedService() map[string]terraformutils.ServiceGenerator {
 	return map[string]terraformutils.ServiceGenerator{
+		"actions_variables":     &RepositorySettingsGenerator{types: []string{organizationVariable, "actions_variable"}},
+		"issue_labels":          &RepositorySettingsGenerator{types: []string{"issue_label"}},
 		"members":               &MembersGenerator{},
 		"organization":          &OrganizationGenerator{},
 		"organization_blocks":   &OrganizationBlockGenerator{},
 		"organization_projects": &OrganizationProjectGenerator{},
+		"organization_rulesets": &RepositorySettingsGenerator{types: []string{organizationRuleset}},
 		"organization_webhooks": &OrganizationWebhooksGenerator{},
 		"repositories":          &RepositoriesGenerator{},
-		"teams":                 &TeamsGenerator{},
-		"user_ssh_keys":         &UserSSHKeyGenerator{},
+		"repository_environments": &RepositorySettingsGenerator{types: []string{
+			"repository_environment", "repository_environment_deployment_policy",
+		}},
+		"repository_rulesets": &RepositorySettingsGenerator{types: []string{"repository_ruleset"}},
+		"teams":               &TeamsGenerator{},
+		"user_ssh_keys":       &UserSSHKeyGenerator{},
 	}
 }

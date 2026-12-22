@@ -40,11 +40,11 @@ func (d *DefaultServiceAccount) initResources(clientset kubernetes.Interface) er
 	list := clientset.CoreV1().ServiceAccounts(metav1.NamespaceAll).List
 	return listItems(context.Background(), &d.KubernetesService, list, func(obj runtime.Object) {
 		account := obj.(metav1.Object)
-		if account.GetName() != defaultServiceAccountName || len(account.GetOwnerReferences()) > 0 {
+		name := account.GetNamespace() + "/" + account.GetName()
+		if account.GetName() != defaultServiceAccountName || d.skipObject(account, terraformType, name, false) {
 			return
 		}
 
-		name := account.GetNamespace() + "/" + account.GetName()
 		d.Resources = append(d.Resources, terraformutils.NewSimpleResource(
 			name,
 			name,

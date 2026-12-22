@@ -7,6 +7,8 @@ import (
 	"errors"
 	"log"
 	"net/url"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,6 +28,7 @@ import (
 type KubernetesService struct { //nolint
 	terraformutils.Service
 	clients *clusterClients
+	skipped int
 }
 
 type clusterClients struct {
@@ -100,6 +103,7 @@ func listItems[T runtime.Object](
 	visit func(runtime.Object),
 ) error {
 	start := len(s.Resources)
+	s.skipped = 0
 	seen := make(map[string]struct{})
 	p := pager.New(func(ctx context.Context, opts metav1.ListOptions) (runtime.Object, error) {
 		if token := opts.Continue; token != "" {
@@ -126,6 +130,63 @@ func listItems[T runtime.Object](
 	if err != nil {
 		clear(s.Resources[start:])
 		s.Resources = s.Resources[:start]
+	} else if s.skipped != 0 {
+		log.Printf("kubernetes: %s: skipped %d Helm-managed or built-in objects; select an exact ID to import one", s.GetName(), s.skipped)
 	}
 	return err
+}
+
+// skipObject keeps one owner per object: controllers own objects with owner
+// references and Helm owns its release records. Objects installed by a chart
+// or by Kubernetes itself are imported only when selected by exact ID.
+func (s *KubernetesService) skipObject(item metav1.Object, terraformType, id string, builtin bool) bool {
+	if len(item.GetOwnerReferences()) > 0 || helmStorage(item) {
+		return true
+	}
+	if !builtin && !helmManaged(item) {
+		return false
+	}
+	name := strings.TrimPrefix(terraformType, "kubernetes_")
+	for _, filter := range s.Filter {
+		if filter.FieldPath == "id" && filter.IsApplicable(name) && slices.Contains(filter.AcceptableValues, id) {
+			return false
+		}
+	}
+	s.skipped++
+	return true
+}
+
+// Helm requires this label and both annotations before it treats an existing
+// object as part of a release. The label alone is also set by other tools.
+func helmManaged(item metav1.Object) bool {
+	annotations := item.GetAnnotations()
+	return item.GetLabels()["app.kubernetes.io/managed-by"] == "Helm" &&
+		annotations["meta.helm.sh/release-name"] != "" && annotations["meta.helm.sh/release-namespace"] != ""
+}
+
+// Release records embed the chart values, which can contain credentials.
+func helmStorage(item metav1.Object) bool {
+	return item.GetLabels()["owner"] == "helm" && strings.HasPrefix(item.GetName(), "sh.helm.release.v1.")
+}
+
+// builtinObject identifies objects that the control plane creates and restores.
+func builtinObject(item metav1.Object, terraformType string) bool {
+	namespace, name := item.GetNamespace(), item.GetName()
+	switch strings.TrimSuffix(terraformType, "_v1") {
+	case "kubernetes_cluster_role", "kubernetes_cluster_role_binding", "kubernetes_role", "kubernetes_role_binding":
+		return item.GetLabels()["kubernetes.io/bootstrapping"] == "rbac-defaults"
+	case "kubernetes_config_map", "kubernetes_config_map_v1_data":
+		return name == "kube-root-ca.crt"
+	case "kubernetes_namespace":
+		switch name {
+		case "default", "kube-node-lease", "kube-public", "kube-system":
+			return true
+		}
+	case "kubernetes_priority_class":
+		// The API server reserves this prefix.
+		return strings.HasPrefix(name, "system-")
+	case "kubernetes_service":
+		return namespace == "default" && name == "kubernetes"
+	}
+	return false
 }

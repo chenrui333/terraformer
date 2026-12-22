@@ -11,9 +11,11 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
 type AccessGenerator struct {
@@ -306,7 +308,7 @@ func (g *AccessGenerator) appendAccountAccessPolicyResources(ctx context.Context
 			return err
 		}
 		for _, policy := range policies {
-			g.Resources = append(g.Resources, terraformutils.NewResource(
+			resource := terraformutils.NewResource(
 				policy.ID,
 				cloudflareResourceName("accounts", accountID, policy.Name, policy.ID),
 				"cloudflare_zero_trust_access_policy",
@@ -314,7 +316,14 @@ func (g *AccessGenerator) appendAccountAccessPolicyResources(ctx context.Context
 				map[string]string{"account_id": accountID},
 				[]string{},
 				map[string]interface{}{},
-			))
+			)
+			// A read from a discovery seed turns every unset nested object
+			// into an empty one, which then plans an update.
+			resource.InstanceState.Meta = map[string]interface{}{
+				tfcompat.MetaKeyImportBeforeRead: true,
+				"import_id":                      accountID + "/" + policy.ID,
+			}
+			g.Resources = append(g.Resources, resource)
 		}
 		if info == nil || !info.HasMorePages() {
 			break
@@ -521,9 +530,63 @@ func (g *AccessGenerator) InitResources() error {
 		return err
 	}
 	for _, zone := range zones {
+		// A token can read zones in several accounts.
+		if accountID != "" && !strings.EqualFold(zone.Account.ID, accountID) {
+			continue
+		}
 		if err := g.appendScopedAccessResources(ctx, api, cf.ZoneIdentifier(zone.ID), "zones"); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// PostConvertHook restores selectors without arguments. Rules such as
+// everyone = {} have no values, so the flatmap conversion drops them and
+// leaves a rule that matches nobody.
+func (g *AccessGenerator) PostConvertHook() error {
+	for _, r := range g.Resources {
+		switch r.InstanceInfo.Type {
+		case "cloudflare_zero_trust_access_group", "cloudflare_zero_trust_access_policy":
+		default:
+			continue
+		}
+		if len(r.InstanceState.TypedAttributes) == 0 {
+			continue
+		}
+		var typed map[string]json.RawMessage
+		if err := json.Unmarshal(r.InstanceState.TypedAttributes, &typed); err != nil {
+			return fmt.Errorf("decode %s: %w", r.InstanceInfo.Type, err)
+		}
+		for _, key := range []string{"include", "exclude", "require"} {
+			var rules []map[string]interface{}
+			if len(typed[key]) == 0 {
+				continue
+			}
+			if err := json.Unmarshal(typed[key], &rules); err != nil {
+				return fmt.Errorf("decode %s %s: %w", r.InstanceInfo.Type, key, err)
+			}
+			if len(rules) == 0 {
+				continue
+			}
+			list := make([]interface{}, len(rules))
+			for i, rule := range rules {
+				omitNulls(rule)
+				list[i] = rule
+			}
+			r.Item[key] = list
+		}
+	}
+	terraformutils.EscapeResourceLiterals(g.Resources)
+	return nil
+}
+
+func omitNulls(fields map[string]interface{}) {
+	for key, value := range fields {
+		if value == nil {
+			delete(fields, key)
+		} else if nested, ok := value.(map[string]interface{}); ok {
+			omitNulls(nested)
+		}
+	}
 }

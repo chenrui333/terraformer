@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type managedIdentityGenerator struct {
@@ -45,7 +47,7 @@ func (g *managedIdentityGenerator) InitResources() error {
 			continue
 		}
 		if tenant == "" {
-			return errors.New("set ARM_TENANT_ID to verify managed identity ownership")
+			return importreport.Guidance("set ARM_TENANT_ID to verify managed identity ownership")
 		}
 		for _, id := range f.AcceptableValues {
 			key := strings.ToLower(id)
@@ -56,7 +58,7 @@ func (g *managedIdentityGenerator) InitResources() error {
 			parent, child, federated := strings.Cut(id, federationPath)
 			name := parent[strings.LastIndexByte(parent, '/')+1:]
 			if !api.ownsParent(parent, name) || federated != (kind == federationKind) || (federated && !armSegment(child)) {
-				return errors.New("managed_identity requires a full ARM ID in the configured subscription and resource group")
+				return importreport.Guidance("managed_identity requires a full ARM ID in the configured subscription and resource group")
 			}
 			if !verified[parent] {
 				var identity struct {
@@ -85,7 +87,7 @@ func (g *managedIdentityGenerator) InitResources() error {
 				issuer, err := url.Parse(p.Issuer)
 				if err != nil || issuer.Scheme != "https" || issuer.Hostname() == "" || issuer.User != nil || issuer.RawQuery != "" || issuer.Fragment != "" ||
 					p.Subject == "" || len(p.Audiences) != 1 || p.Audiences[0] == "" {
-					return errors.New("federated identity requires a public HTTPS issuer, subject and one audience")
+					return importreport.Guidance("federated identity requires a public HTTPS issuer, subject and one audience")
 				}
 				name = child
 			}

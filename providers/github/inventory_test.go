@@ -8,6 +8,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/chenrui333/terraformer/terraformutils"
+	githubAPI "github.com/google/go-github/v93/github"
 )
 
 func TestGitHubScopeChecksOnlySelectedOwners(t *testing.T) {
@@ -80,8 +83,8 @@ func TestGitHubGlobalFilterKeepsMatchingTeamSiblings(t *testing.T) {
 			_, _ = fmt.Fprint(w, `[{"id":222,"name":"Core","slug":"core"}]`)
 		case "/api/v3/orgs/demo/teams/core/repos?per_page=100":
 			_, _ = fmt.Fprint(w, `[{"name":"api","full_name":"demo/api"}]`)
-		case "/api/v3/orgs/demo/teams/core/members?per_page=100":
-			_, _ = fmt.Fprint(w, `[{"login":"alice"},{"login":"bob"}]`)
+		case "/api/graphql":
+			writeTeamMembers(t, w, r, 222, map[string]string{"": "alice", "next": "bob"})
 		default:
 			unexpectedGitHubRequest(t, w, r)
 		}
@@ -108,6 +111,52 @@ func TestGitHubGlobalFilterKeepsMatchingTeamSiblings(t *testing.T) {
 	})
 }
 
+func TestGitHubFiltersSkipOwnersWithoutTheParent(t *testing.T) {
+	for _, tc := range []struct {
+		status  int
+		wantErr bool
+	}{{http.StatusNotFound, false}, {http.StatusForbidden, true}} {
+		for _, filter := range []string{"repository=repo-one", "repository_collaborator='repo-one:alice'", "team=222", "team_membership='222:alice'"} {
+			t.Run(fmt.Sprintf("%d_%s", tc.status, filter), func(t *testing.T) {
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					switch r.URL.RequestURI() {
+					case "/api/v3/repos/demo/repo-one", "/api/v3/organizations/111/team/222":
+						http.Error(w, `{"message":"fixture"}`, tc.status)
+					default:
+						unexpectedGitHubRequest(t, w, r)
+					}
+				}))
+				defer server.Close()
+				var g terraformutils.ServiceGenerator = &RepositoriesGenerator{}
+				if strings.HasPrefix(filter, "team") {
+					g = &TeamsGenerator{}
+				}
+				g.SetArgs(map[string]any{"owner": "demo", "org_id": int64(111), "base_url": server.URL, "app_id": int64(0), "token": "fixture"})
+				if err := g.ParseFilters([]string{filter}); err != nil {
+					t.Fatal(err)
+				}
+				if err := g.InitResources(); (err != nil) != tc.wantErr || len(g.GetResources()) != 0 {
+					t.Fatalf("got %d resources and error %v", len(g.GetResources()), err)
+				}
+			})
+		}
+	}
+}
+
+func TestGitHubEmptyRulesNeedNoRepositoryRoleForApps(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"data":{"repository":{"id":"repo","nameWithOwner":"org/demo","viewerCanAdminister":false,"branchProtectionRules":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}`)
+	}))
+	defer server.Close()
+	g := RepositoriesGenerator{}
+	g.SetArgs(map[string]any{"owner": "org", "token": "ghs_fixture"})
+	repo := &githubAPI.Repository{Name: new("demo"), NodeID: new("repo"), FullName: new("org/demo")}
+	rules, err := g.createRepositoryBranchProtectionResources(t.Context(), newTestGitHubClient(t, server), repo)
+	if err != nil || len(rules) != 0 {
+		t.Fatalf("got %d rules and error %v", len(rules), err)
+	}
+}
+
 func TestGitHubRejectsUnverifiedRules(t *testing.T) {
 	for _, tc := range []struct {
 		name, fullName, payload string
@@ -116,6 +165,7 @@ func TestGitHubRejectsUnverifiedRules(t *testing.T) {
 		{"wrong owner", "other/demo", "", 0},
 		{"partial data", "org/demo", `{"errors":[{"message":"not for logs"}],"data":{"repository":{"id":"repo","nameWithOwner":"org/demo","branchProtectionRules":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}`, 1},
 		{"wrong repository", "org/demo", `{"data":{"repository":{"id":"other","nameWithOwner":"org/demo","branchProtectionRules":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}`, 1},
+		{"invisible rules", "org/demo", `{"data":{"repository":{"id":"repo","nameWithOwner":"org/demo","viewerCanAdminister":false,"branchProtectionRules":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}`, 1},
 		{"repeated cursor", "org/demo", `{"data":{"repository":{"id":"repo","nameWithOwner":"org/demo","branchProtectionRules":{"nodes":[],"pageInfo":{"hasNextPage":true,"endCursor":"again"}}}}}`, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

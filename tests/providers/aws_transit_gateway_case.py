@@ -7,7 +7,8 @@ from aws_api import ACCOUNT, REGION, query_case
 def case(key):
     local, shared = "tgw-0123456789abcdef0", "tgw-0123456789abcdef1"
     foreign = "210987654321"
-    table = "tgw-rtb-0123456789abcdef0"
+    # A custom table and one designated as the propagation default.
+    tables = ["tgw-rtb-0123456789abcdef0", "tgw-rtb-0123456789abcdef1"]
     attachments = ["tgw-attach-0123456789abcdef0", "tgw-attach-0123456789abcdef1"]
     tags = "<tagSet><item><key>Environment</key><value>fixture</value></item></tagSet>"
 
@@ -15,16 +16,19 @@ def case(key):
         owner = ACCOUNT if identity == local else foreign
         return f"""<item><transitGatewayId>{identity}</transitGatewayId><ownerId>{owner}</ownerId>
           <transitGatewayArn>arn:aws:ec2:{REGION}:{owner}:transit-gateway/{identity}</transitGatewayArn>
-          <state>available</state><description>fixture</description><options><amazonSideAsn>64512</amazonSideAsn>
+          <state>{"modifying" if identity == local else "available"}</state>
+          <description>fixture</description><options><amazonSideAsn>64512</amazonSideAsn>
           <autoAcceptSharedAttachments>disable</autoAcceptSharedAttachments><dnsSupport>enable</dnsSupport>
           <defaultRouteTableAssociation>disable</defaultRouteTableAssociation>
           <defaultRouteTablePropagation>disable</defaultRouteTablePropagation><vpnEcmpSupport>enable</vpnEcmpSupport>
           <securityGroupReferencingSupport>disable</securityGroupReferencingSupport>
           <multicastSupport>disable</multicastSupport></options>{tags}</item>"""
 
-    def route_table(identity, propagation):
+    def route_table(identity):
+        association = str(identity not in tables).lower()
+        propagation = str(identity == tables[1]).lower()
         return f"""<item><transitGatewayId>{local}</transitGatewayId><transitGatewayRouteTableId>{identity}</transitGatewayRouteTableId>
-          <state>available</state><defaultAssociationRouteTable>false</defaultAssociationRouteTable>
+          <state>available</state><defaultAssociationRouteTable>{association}</defaultAssociationRouteTable>
           <defaultPropagationRouteTable>{propagation}</defaultPropagationRouteTable>{tags}</item>"""
 
     def attachment(identity, owner=ACCOUNT, state="available"):
@@ -44,9 +48,13 @@ def case(key):
             if identity in (local, shared):
                 return f"<transitGatewaySet>{gateway(identity)}</transitGatewaySet>"
         if action == "DescribeTransitGatewayRouteTables":
-            if not params or params == {"TransitGatewayRouteTableIds.1": table}:
-                default = "" if params else route_table("tgw-rtb-0123456789abcdef1", "true")
-                return f'<transitGatewayRouteTables>{default}{route_table(table, "false")}</transitGatewayRouteTables>'
+            if not params:
+                data = "".join(route_table(identity) for identity in ["tgw-rtb-0123456789abcdef2", *tables])
+            elif set(params) == {"TransitGatewayRouteTableIds.1"} and params["TransitGatewayRouteTableIds.1"] in tables:
+                data = route_table(params["TransitGatewayRouteTableIds.1"])
+            else:
+                return None
+            return f"<transitGatewayRouteTables>{data}</transitGatewayRouteTables>"
         if action == "DescribeTransitGatewayVpcAttachments":
             token = ""
             if not params:
@@ -62,7 +70,7 @@ def case(key):
             return f"<transitGatewayVpcAttachments>{data}</transitGatewayVpcAttachments>{token}"
         return None
 
-    expected = {"aws_ec2_transit_gateway": [local], "aws_ec2_transit_gateway_route_table": [table],
+    expected = {"aws_ec2_transit_gateway": [local], "aws_ec2_transit_gateway_route_table": tables,
                 "aws_ec2_transit_gateway_vpc_attachment": attachments}
     actions = ["DescribeTransitGateways", "DescribeTransitGatewayRouteTables", "DescribeTransitGatewayVpcAttachments"]
     return query_case(

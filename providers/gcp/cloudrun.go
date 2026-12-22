@@ -51,7 +51,7 @@ func (g *CloudRunGenerator) loadRunServices(ctx context.Context, client *run.Ser
 		}
 		// A terminal failure is excluded above. Everything else still changes.
 		if service.DeleteTime != "" || service.Reconciling || service.TerminalCondition == nil || service.TerminalCondition.State != "CONDITION_SUCCEEDED" {
-			return unsettled(cloudRunService, name, "reconciling or being deleted")
+			return unsettled(cloudRunService, name)
 		}
 		resources = append(resources, terraformutils.NewResource(service.Name, region+"/"+name, "google_"+cloudRunService, g.ProviderName,
 			seedLabels(map[string]string{"project": project, "location": region, "name": name, "deletion_protection": "true"}, service.Labels), []string{"labels."}, nil))

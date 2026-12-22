@@ -17,6 +17,9 @@ def case(key):
     source = "synthetic-worker-source-not-for-export"
     secret = "synthetic-binding-value-not-for-export"
     worker = {"id": "1" * 32, "name": "edge-api"}
+    # The token can read this zone, but it is not in CLOUDFLARE_ACCOUNT_ID.
+    # Reading its routes counts as an unexpected request.
+    foreign = {**ZONE, "id": "9" * 32, "name": "foreign.test", "account": {"id": "8" * 32, "name": "Other account"}}
     route = {"id": "2" * 32, "pattern": "example.test/*", "script": worker["name"]}
     bypass = {"id": "3" * 32, "pattern": "example.test/static/*"}
     domain = {
@@ -56,7 +59,7 @@ def case(key):
                                   for cron in crons]},
     }
     lists = {
-        ZONES: [ZONE], workers: [worker], domains: [domain], namespaces: [namespace],
+        ZONES: [ZONE, foreign], workers: [worker], domains: [domain], namespaces: [namespace],
         scripts: [{"id": worker["name"], "content": source,
                    "bindings": [{"type": "secret_text", "name": "API_KEY", "text": secret}]},
                   {"id": "unscheduled"}],

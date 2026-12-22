@@ -54,7 +54,7 @@ func (g *postgresFlexibleGenerator) InitResources() error {
 		case "Stopped", "Disabled", "Inaccessible":
 			return ineligibleARM(server.ID, "its state is "+state, explicitDatabase || explicitRule)
 		default: // Provisioning, starting, stopping, updating, dropping...
-			return unsettledARM(server.ID, state)
+			return unsettledARM(server.ID)
 		}
 		err := walkARM(api, server.ID+"/databases", databases.children(server.ID), func(db armItem[postgresDatabaseProperties]) error {
 			switch strings.ToLower(db.Name) {

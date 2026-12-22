@@ -131,7 +131,13 @@ func (g *CloudFrontGenerator) loadDistributions(svc *cloudfrontSDKReader, distri
 		}
 		for _, distribution := range page.DistributionList.Items {
 			distributionID := StringValue(distribution.Id)
-			if distributionID == "" || distribution.ConnectionMode == types.ConnectionModeTenantOnly || StringValue(distribution.Status) != "Deployed" {
+			if distributionID == "" || distribution.ConnectionMode == types.ConnectionModeTenantOnly {
+				continue
+			}
+			if status := StringValue(distribution.Status); status != "Deployed" {
+				if subscriptions || awsIDFilterAllows(awsTypedIDFilterValues(g.Filter, "cloudfront_distribution"), distributionID) {
+					log.Printf("Skipping CloudFront distribution %s and its monitoring subscription: its status is %s, not Deployed. Rerun after the deployment completes", distributionID, status)
+				}
 				continue
 			}
 			if subscriptions {
@@ -272,6 +278,7 @@ func (g *CloudFrontGenerator) loadOriginAccessControls(svc *cloudfrontSDKReader)
 }
 
 func (g *CloudFrontGenerator) loadOriginAccessIdentities(svc *cloudfrontSDKReader) error {
+	seen := awsPageTokens{}
 	p := cloudfront.NewListCloudFrontOriginAccessIdentitiesPaginator(svc, &cloudfront.ListCloudFrontOriginAccessIdentitiesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -280,6 +287,9 @@ func (g *CloudFrontGenerator) loadOriginAccessIdentities(svc *cloudfrontSDKReade
 		}
 		if page.CloudFrontOriginAccessIdentityList == nil {
 			continue
+		}
+		if err := seen.check("ListCloudFrontOriginAccessIdentities", page.CloudFrontOriginAccessIdentityList.NextMarker, aws.ToBool(page.CloudFrontOriginAccessIdentityList.IsTruncated)); err != nil {
+			return err
 		}
 		for _, identity := range page.CloudFrontOriginAccessIdentityList.Items {
 			id := StringValue(identity.Id)
@@ -381,6 +391,7 @@ func (g *CloudFrontGenerator) loadResponseHeadersPolicies(svc *cloudfrontSDKRead
 }
 
 func (g *CloudFrontGenerator) loadRealtimeLogConfigs(svc *cloudfrontSDKReader) error {
+	seen := awsPageTokens{}
 	var marker *string
 	for {
 		out, err := svc.ListRealtimeLogConfigs(context.TODO(), &cloudfront.ListRealtimeLogConfigsInput{Marker: marker})
@@ -404,6 +415,9 @@ func (g *CloudFrontGenerator) loadRealtimeLogConfigs(svc *cloudfrontSDKReader) e
 			))
 		}
 		marker = out.RealtimeLogConfigs.NextMarker
+		if err := seen.check("ListRealtimeLogConfigs", marker, aws.ToBool(out.RealtimeLogConfigs.IsTruncated)); err != nil {
+			return err
+		}
 		if StringValue(marker) == "" {
 			break
 		}
@@ -412,6 +426,7 @@ func (g *CloudFrontGenerator) loadRealtimeLogConfigs(svc *cloudfrontSDKReader) e
 }
 
 func (g *CloudFrontGenerator) loadFunctions(svc *cloudfrontSDKReader) error {
+	tokens := awsPageTokens{}
 	var marker *string
 	// Function names are the Terraform import ID, and list results can include multiple
 	// stages of the same function. Emit one resource per function name.
@@ -442,6 +457,9 @@ func (g *CloudFrontGenerator) loadFunctions(svc *cloudfrontSDKReader) error {
 			))
 		}
 		marker = out.FunctionList.NextMarker
+		if err := tokens.check("ListFunctions", marker, false); err != nil {
+			return err
+		}
 		if StringValue(marker) == "" {
 			break
 		}
@@ -450,6 +468,7 @@ func (g *CloudFrontGenerator) loadFunctions(svc *cloudfrontSDKReader) error {
 }
 
 func (g *CloudFrontGenerator) loadPublicKeys(svc *cloudfrontSDKReader) error {
+	seen := awsPageTokens{}
 	p := cloudfront.NewListPublicKeysPaginator(svc, &cloudfront.ListPublicKeysInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -458,6 +477,9 @@ func (g *CloudFrontGenerator) loadPublicKeys(svc *cloudfrontSDKReader) error {
 		}
 		if page.PublicKeyList == nil {
 			continue
+		}
+		if err := seen.check("ListPublicKeys", page.PublicKeyList.NextMarker, false); err != nil {
+			return err
 		}
 		for _, publicKey := range page.PublicKeyList.Items {
 			id := StringValue(publicKey.Id)
@@ -477,6 +499,7 @@ func (g *CloudFrontGenerator) loadPublicKeys(svc *cloudfrontSDKReader) error {
 }
 
 func (g *CloudFrontGenerator) loadKeyGroups(svc *cloudfrontSDKReader) error {
+	seen := awsPageTokens{}
 	var marker *string
 	for {
 		out, err := svc.ListKeyGroups(context.TODO(), &cloudfront.ListKeyGroupsInput{Marker: marker})
@@ -503,6 +526,9 @@ func (g *CloudFrontGenerator) loadKeyGroups(svc *cloudfrontSDKReader) error {
 			))
 		}
 		marker = out.KeyGroupList.NextMarker
+		if err := seen.check("ListKeyGroups", marker, false); err != nil {
+			return err
+		}
 		if StringValue(marker) == "" {
 			break
 		}
@@ -511,6 +537,7 @@ func (g *CloudFrontGenerator) loadKeyGroups(svc *cloudfrontSDKReader) error {
 }
 
 func (g *CloudFrontGenerator) loadFieldLevelEncryptionConfigs(svc *cloudfrontSDKReader) error {
+	seen := awsPageTokens{}
 	var marker *string
 	for {
 		out, err := svc.ListFieldLevelEncryptionConfigs(context.TODO(), &cloudfront.ListFieldLevelEncryptionConfigsInput{Marker: marker})
@@ -534,6 +561,9 @@ func (g *CloudFrontGenerator) loadFieldLevelEncryptionConfigs(svc *cloudfrontSDK
 			))
 		}
 		marker = out.FieldLevelEncryptionList.NextMarker
+		if err := seen.check("ListFieldLevelEncryptionConfigs", marker, false); err != nil {
+			return err
+		}
 		if StringValue(marker) == "" {
 			break
 		}
@@ -542,6 +572,7 @@ func (g *CloudFrontGenerator) loadFieldLevelEncryptionConfigs(svc *cloudfrontSDK
 }
 
 func (g *CloudFrontGenerator) loadFieldLevelEncryptionProfiles(svc *cloudfrontSDKReader) error {
+	seen := awsPageTokens{}
 	var marker *string
 	for {
 		out, err := svc.ListFieldLevelEncryptionProfiles(context.TODO(), &cloudfront.ListFieldLevelEncryptionProfilesInput{Marker: marker})
@@ -565,6 +596,9 @@ func (g *CloudFrontGenerator) loadFieldLevelEncryptionProfiles(svc *cloudfrontSD
 			))
 		}
 		marker = out.FieldLevelEncryptionProfileList.NextMarker
+		if err := seen.check("ListFieldLevelEncryptionProfiles", marker, false); err != nil {
+			return err
+		}
 		if StringValue(marker) == "" {
 			break
 		}
@@ -573,6 +607,7 @@ func (g *CloudFrontGenerator) loadFieldLevelEncryptionProfiles(svc *cloudfrontSD
 }
 
 func (g *CloudFrontGenerator) loadContinuousDeploymentPolicies(svc *cloudfrontSDKReader) error {
+	seen := awsPageTokens{}
 	var marker *string
 	for {
 		out, err := svc.ListContinuousDeploymentPolicies(context.TODO(), &cloudfront.ListContinuousDeploymentPoliciesInput{Marker: marker})
@@ -599,6 +634,9 @@ func (g *CloudFrontGenerator) loadContinuousDeploymentPolicies(svc *cloudfrontSD
 			))
 		}
 		marker = out.ContinuousDeploymentPolicyList.NextMarker
+		if err := seen.check("ListContinuousDeploymentPolicies", marker, false); err != nil {
+			return err
+		}
 		if StringValue(marker) == "" {
 			break
 		}
@@ -607,6 +645,7 @@ func (g *CloudFrontGenerator) loadContinuousDeploymentPolicies(svc *cloudfrontSD
 }
 
 func (g *CloudFrontGenerator) loadVpcOrigins(svc *cloudfrontSDKReader) error {
+	seen := awsPageTokens{}
 	var marker *string
 	for {
 		out, err := svc.ListVpcOrigins(context.TODO(), &cloudfront.ListVpcOriginsInput{Marker: marker})
@@ -630,6 +669,9 @@ func (g *CloudFrontGenerator) loadVpcOrigins(svc *cloudfrontSDKReader) error {
 			))
 		}
 		marker = out.VpcOriginList.NextMarker
+		if err := seen.check("ListVpcOrigins", marker, aws.ToBool(out.VpcOriginList.IsTruncated)); err != nil {
+			return err
+		}
 		if StringValue(marker) == "" {
 			break
 		}
@@ -654,6 +696,7 @@ func (g *CloudFrontGenerator) loadKeyValueStores(svc *cloudfrontSDKReader) error
 		}
 		return nil
 	}
+	seen := awsPageTokens{}
 	p := cloudfront.NewListKeyValueStoresPaginator(svc, &cloudfront.ListKeyValueStoresInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -662,6 +705,9 @@ func (g *CloudFrontGenerator) loadKeyValueStores(svc *cloudfrontSDKReader) error
 		}
 		if page.KeyValueStoreList == nil {
 			continue
+		}
+		if err := seen.check("ListKeyValueStores", page.KeyValueStoreList.NextMarker, false); err != nil {
+			return err
 		}
 		for _, store := range page.KeyValueStoreList.Items {
 			g.addKeyValueStore(store)
@@ -701,6 +747,7 @@ func (g *CloudFrontGenerator) loadAnycastIPLists(svc *cloudfrontSDKReader) error
 		return nil
 	}
 
+	seen := awsPageTokens{}
 	var marker *string
 	for {
 		out, err := svc.ListAnycastIpLists(context.TODO(), &cloudfront.ListAnycastIpListsInput{Marker: marker})
@@ -714,16 +761,13 @@ func (g *CloudFrontGenerator) loadAnycastIPLists(svc *cloudfrontSDKReader) error
 		for _, list := range page.Items {
 			g.addAnycastIPList(list)
 		}
-		if StringValue(page.NextMarker) == "" {
-			if aws.ToBool(page.IsTruncated) {
-				return errors.New("truncated CloudFront Anycast IP list page without a next marker")
-			}
+		marker = page.NextMarker
+		if err := seen.check("ListAnycastIpLists", marker, aws.ToBool(page.IsTruncated)); err != nil {
+			return err
+		}
+		if !awsHasMorePages(marker) {
 			return nil
 		}
-		if StringValue(page.NextMarker) == StringValue(marker) {
-			return errors.New("repeated CloudFront Anycast IP list marker")
-		}
-		marker = page.NextMarker
 	}
 }
 
@@ -759,10 +803,14 @@ func (g *CloudFrontGenerator) loadConnectionGroups(svc *cloudfrontSDKReader) err
 		return nil
 	}
 
+	seen := awsPageTokens{}
 	p := cloudfront.NewListConnectionGroupsPaginator(svc, &cloudfront.ListConnectionGroupsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("ListConnectionGroups", page.NextMarker, false); err != nil {
 			return err
 		}
 		for _, group := range page.ConnectionGroups {

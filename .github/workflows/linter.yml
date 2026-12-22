@@ -37,12 +37,8 @@ jobs:
           exit 0
         fi
 
-        # A toolchain, rule or SDK upgrade can break unchanged call sites.
-        if ! git diff --quiet "$BASE_SHA" HEAD -- go.mod go.sum .golangci.json .github/workflows/linter.yml .github/actions/setup-preflight-go; then
+        if ! git diff --quiet "$BASE_SHA" HEAD -- '*.go' go.mod go.sum .golangci.json .github/workflows/linter.yml .github/scripts/lint-gate.sh .github/actions/setup-preflight-go; then
           echo "lint=true" >> "$GITHUB_OUTPUT"
-        elif ! git diff --quiet "$BASE_SHA" HEAD -- '*.go'; then
-          echo "lint=true" >> "$GITHUB_OUTPUT"
-          echo "base_sha=$BASE_SHA" >> "$GITHUB_OUTPUT"
         fi
     - name: Prepare Linux runner for lint
       if: github.event_name != 'pull_request' || steps.changes.outputs.lint == 'true'
@@ -61,7 +57,14 @@ jobs:
         key: lint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', '.golangci.json', '.github/workflows/linter.yml') }}-${{ github.sha }}
         restore-keys: |
           lint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', '.golangci.json', '.github/workflows/linter.yml') }}-
+    # setup-go's matcher would annotate every issue in the log, new line or not.
+    - name: Leave annotations to reviewdog
+      if: github.event_name != 'pull_request' || steps.changes.outputs.lint == 'true'
+      run: echo '::remove-matcher owner=go::'
+    # --new-from-rev only filters results after the same full analysis, so
+    # leave it out: annotate new lines here, then gate on the whole report.
     - name: golangci-lint
+      id: lint
       if: github.event_name != 'pull_request' || steps.changes.outputs.lint == 'true'
       uses: reviewdog/action-golangci-lint@284129a3ac23bc5d8ac1522e0b6511df74a8836d # v2.10.2
       env:
@@ -76,11 +79,14 @@ jobs:
         reviewdog_version: v0.21.0
         go_version_file: go.mod
         github_token: ${{ secrets.GITHUB_TOKEN }}
-        golangci_lint_flags: ${{ steps.changes.outputs.base_sha && format('--new-from-rev={0} ./...', steps.changes.outputs.base_sha) || './...' }}
+        golangci_lint_flags: --output.json.path=${{ runner.temp }}/lint.json ./...
         reporter: ${{ github.event_name == 'pull_request' && 'github-pr-check' || 'github-check' }}
-        filter_mode: ${{ steps.changes.outputs.base_sha && 'added' || 'nofilter' }}
+        filter_mode: ${{ github.event_name == 'pull_request' && 'added' || 'nofilter' }}
         fail_level: error
         tool_name: golangci-lint
+    - name: Reject issues on any line
+      if: ${{ !cancelled() && steps.lint.outcome != 'skipped' }}
+      run: bash .github/scripts/lint-gate.sh "$RUNNER_TEMP/lint.json"
     - name: Save verified analysis facts
       if: github.event_name == 'push' && github.ref == 'refs/heads/main'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

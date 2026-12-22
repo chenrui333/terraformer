@@ -29,6 +29,8 @@ List of supported Cloudflare services:
   * `cloudflare_zero_trust_access_service_token`
   * `cloudflare_zero_trust_access_short_lived_certificate`
   * `cloudflare_zero_trust_access_tag`
+
+  With `CLOUDFLARE_ACCOUNT_ID` set, `access` reads only the zones of that account.
 * `account_member`
   * `cloudflare_account_member`
 * `certificates`
@@ -185,7 +187,8 @@ List of supported Cloudflare services:
   Set `CLOUDFLARE_ACCOUNT_ID` to also import Worker configuration, custom
   domains, non-empty cron schedules and dispatch namespaces. Denied access to
   the account's Workers inventory fails the import rather than treating the
-  account as empty. Omit the account ID for routes only.
+  account as empty. With the account ID set, routes come only from zones in that
+  account. Omit it to import only routes, from every zone the token can read.
 
   `cloudflare_worker` manages settings such as observability, tags and the
   workers.dev subdomain, not the deployed code. Preview environment entries

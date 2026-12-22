@@ -17,15 +17,17 @@ import (
 	"slices"
 )
 
-// Recover explicitly unwinds an interrupted publication, or finishes cleanup
-// after a recorded decision. Pass all original destination paths and, for a
-// pending GCS import, the original bucket. Never trust paths from a journal to
-// select files or objects outside the operator-supplied destinations.
+// Recover explicitly unwinds an interrupted publication, discards one that
+// stopped before changing any output, or finishes cleanup after a recorded
+// decision. Pass all original destination paths and, for a pending GCS import,
+// the original bucket. Never trust paths from a journal to select files or
+// objects outside the operator-supplied destinations.
 func Recover(ctx context.Context, paths []string, bucket *BucketState) (err error) {
 	if bucket != nil && !bucketEnabled {
 		return errLocalOnly
 	}
 	var held []*transaction
+	var unstarted []string
 	scratch := make([]byte, 32<<10)
 	defer func() { err = errors.Join(err, closeTransactions(held)) }()
 	byPath := make(map[string]*transaction, len(paths))
@@ -35,6 +37,10 @@ func Recover(ctx context.Context, paths []string, bucket *BucketState) (err erro
 			return err
 		}
 		tx, err := reserve(path, false)
+		if errors.Is(err, fs.ErrNotExist) && neverReserved(path) {
+			unstarted = append(unstarted, path)
+			continue
+		}
 		if err != nil {
 			return err
 		}
@@ -49,14 +55,17 @@ func Recover(ctx context.Context, paths []string, bucket *BucketState) (err erro
 			leader = tx
 		}
 	}
-	if leader == nil || len(leader.Paths) != len(paths) || leader.Paths[0] != leader.Path {
-		return errors.New("recovery requires the complete set of original output paths including the batch leader")
+	if leader == nil {
+		return recoverStaged(ctx, held, unstarted)
+	}
+	if len(leader.Paths) != len(paths) || leader.Paths[0] != leader.Path {
+		return errIncompleteBatch
 	}
 	transactions := make([]*transaction, 0, len(paths))
 	for _, path := range leader.Paths {
 		tx := byPath[path]
 		delete(byPath, path)
-		if tx != nil && tx.phase == "" && leader.phase != intentFile {
+		if tx != nil && tx.phase == "" && !tx.unrecorded && leader.phase != intentFile {
 			if tx.dirs[journal] != nil {
 				transactions = append(transactions, tx) // Only the empty directory remains.
 			}
@@ -159,9 +168,13 @@ func (tx *transaction) load() error {
 	if record == nil {
 		if journalErr == nil {
 			entries, err := fs.ReadDir(tx.root.FS(), journal)
-			if !tx.recovering || err != nil || len(entries) != 0 {
-				return errors.New("no durable publication record; inspect the journal manually")
+			if err != nil {
+				return err
 			}
+			if !tx.recovering {
+				return errors.New("interrupted before a publication record; run terraformer recover with the original output paths")
+			}
+			tx.unrecorded = len(entries) != 0
 		}
 		return nil
 	}

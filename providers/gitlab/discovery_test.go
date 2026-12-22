@@ -112,3 +112,18 @@ func TestGitLabRejectsUnsafeFilters(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestTagProtectionKeepsOneGrantee(t *testing.T) {
+	role := map[string]any{"access_level": "developer"}
+	user := map[string]any{"access_level": "maintainer", "user_id": "789"}
+	r := terraformutils.NewSimpleResource("91:v*", "v", "gitlab_tag_protection", "gitlab", nil)
+	r.Item = map[string]any{"create_access_level": "maintainer", "allowed_to_create": []any{role, user}}
+	g := ProjectGenerator{}
+	g.Resources = []terraformutils.Resource{r}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	if role["access_level"] != "developer" || user["access_level"] != nil || user["user_id"] != "789" || r.Item["create_access_level"] != "maintainer" {
+		t.Fatalf("ambiguous tag grantee: %v", r.Item)
+	}
+}

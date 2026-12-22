@@ -138,8 +138,7 @@ List of supported GCP services:
     * `google_compute_region_health_check`
 *   `regionInstanceGroupManagers` (see [regional instance groups](#regional-instance-groups))
     * `google_compute_region_instance_group_manager`
-*   `regionSslCertificates`
-    * `google_compute_region_ssl_certificate`
+*   `regionSslCertificates` ([reported, not imported](#regional-ssl-certificates))
 *   `regionTargetHttpProxies`
     * `google_compute_region_target_http_proxy`
 *   `regionTargetHttpsProxies`
@@ -298,6 +297,14 @@ is logged with the reason. Selecting one by ID or name in a typed filter fails
 the import instead. The import also fails while a selected Cloud SQL instance or
 Cloud Run service is being created, updated, maintained or deleted. Retry it
 later: output without that object would make Terraform plan to destroy it.
+
+#### Regional SSL certificates
+
+`regionSslCertificates` logs regional certificates but does not import them.
+`google_compute_region_ssl_certificate` requires the private key, which Google
+does not return, and the provider has no resource for Google-managed regional
+certificates. Selecting a certificate by name in a typed filter fails. Earlier
+releases generated configuration that Terraform rejects.
 
 #### Regional instance groups
 

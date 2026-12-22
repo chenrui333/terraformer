@@ -13,12 +13,14 @@ import (
 
 	"cloud.google.com/go/iam/admin/apiv1/adminpb"
 	"google.golang.org/api/cloudresourcemanager/v1"
+	"google.golang.org/api/compute/v1"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 	"google.golang.org/api/run/v2"
 	sqladmin "google.golang.org/api/sqladmin/v1beta4"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 // fakeGoogle serves fixed bodies and answers anything else with one status.
@@ -47,7 +49,9 @@ func resourceIDs(resources []terraformutils.Resource) []string {
 func checkInventory(t *testing.T, resources []terraformutils.Resource, err error, want []string, wantErr string) {
 	t.Helper()
 	if wantErr != "" {
-		if err == nil || !strings.Contains(err.Error(), wantErr) || len(resources) != 0 {
+		// Remote errors stay redacted; the rest must reach the user.
+		shown := strings.HasPrefix(wantErr, "get ") || strings.Contains(importreport.ProviderFailure("discovery", err).Error(), wantErr)
+		if err == nil || !strings.Contains(err.Error(), wantErr) || !shown || len(resources) != 0 {
 			t.Fatalf("want error %q, got %v with %v", wantErr, err, resourceIDs(resources))
 		}
 		return
@@ -240,5 +244,27 @@ func TestIAMExcludesGoogleManagedIdentities(t *testing.T) {
 		accounts.responses = append(accounts.responses, fakeServiceAccountResponse{err: iterator.Done})
 		got, err := g.createServiceAccountResources(accounts)
 		checkInventory(t, got, err, []string{worker}, wantErr)
+	}
+}
+
+func TestRegionSslCertificatesAreNotImported(t *testing.T) {
+	client, err := compute.NewService(t.Context(), option.WithoutAuthentication(), option.WithEndpoint(fakeGoogle(t, 404, map[string]string{
+		"/projects/demo/regions/us-central1/sslCertificates": `{"items":[{"name":"uploaded","type":"SELF_MANAGED"},{"name":"shop","type":"MANAGED"}]}`,
+	})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for filter, wantErr := range map[string]string{
+		"Name=name;Value=uploaded":                "",
+		"compute_region_ssl_certificate=other":    "",
+		"compute_region_ssl_certificate=uploaded": "private key",
+		"compute_region_ssl_certificate=shop":     "Google-managed",
+	} {
+		g := RegionSslCertificatesGenerator{}
+		if err := g.ParseFilters([]string{filter}); err != nil {
+			t.Fatal(err)
+		}
+		err := g.skipCertificates(t.Context(), client.RegionSslCertificates.List("demo", "us-central1"))
+		checkInventory(t, g.Resources, err, []string{}, wantErr)
 	}
 }

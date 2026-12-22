@@ -189,6 +189,7 @@ var serviceFactories = func() map[string]func() terraformutils.ServiceGenerator 
 	services["project"] = func() terraformutils.ServiceGenerator { return &ProjectGenerator{} }
 	services["instances"] = func() terraformutils.ServiceGenerator { return &InstancesGenerator{} }
 	services["pubsub"] = func() terraformutils.ServiceGenerator { return &PubsubGenerator{} }
+	services["regionSslCertificates"] = func() terraformutils.ServiceGenerator { return &RegionSslCertificatesGenerator{} }
 	services["schedulerJobs"] = func() terraformutils.ServiceGenerator { return &SchedulerJobsGenerator{} }
 	services["cloudbuild"] = func() terraformutils.ServiceGenerator { return &CloudBuildGenerator{} }
 	services["routers"] = func() terraformutils.ServiceGenerator { return &RoutersGenerator{} }
