@@ -99,14 +99,14 @@ type GetProviderSchemaResponse struct {
 
 // ResourceType shares the immutable cty shape across conversion, direct reads
 // and imported-state verification. Uncached or hand-built schemas remain local.
-func (s GetProviderSchemaResponse) ResourceType(block *configschema.Block) cty.Type {
-	if s.impliedTypes == nil {
+func (r GetProviderSchemaResponse) ResourceType(block *configschema.Block) cty.Type {
+	if r.impliedTypes == nil {
 		return block.ImpliedType()
 	}
-	if typ, ok := s.impliedTypes.Load(block); ok {
+	if typ, ok := r.impliedTypes.Load(block); ok {
 		return typ.(cty.Type)
 	}
-	typ, _ := s.impliedTypes.LoadOrStore(block, block.ImpliedType())
+	typ, _ := r.impliedTypes.LoadOrStore(block, block.ImpliedType())
 	return typ.(cty.Type)
 }
 

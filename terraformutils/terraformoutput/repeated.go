@@ -65,7 +65,9 @@ func validateRepeated(ctx context.Context, name string, data []byte, visit func(
 		body = rest
 	}
 	part := parsePart(name, configPart{first, 1})
-	if part.err != nil || len(part.blocks) != 1 {
+	// A failed parse produces no blocks. Let the regular parser diagnose
+	// the complete file rather than reporting an error from a tentative split.
+	if len(part.blocks) != 1 {
 		return false, nil
 	}
 	block := part.blocks[0]
