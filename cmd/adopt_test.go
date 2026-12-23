@@ -137,6 +137,25 @@ func TestAdoptRejectsAmbiguity(t *testing.T) {
 	}
 }
 
+func TestAdoptMixedStateAndProviderInstances(t *testing.T) {
+	state := adoptFile(t, `{"version":4,"resources":[
+ {"mode":"managed","type":"aws_vpc","name":"network","instances":[{"provider":"provider[\"registry.opentofu.org/hashicorp/aws\"].by_region[\"east\"]","attributes":{"id":"vpc-12345678","arn":"arn:aws:ec2:us-east-1:123456789012:vpc/vpc-12345678"}}]},
+ {"mode":"managed","type":"aws_iam_role","name":"svc","provider":"provider[\"registry.opentofu.org/hashicorp/aws\"]","instances":[{"attributes":{"id":"Role","arn":"arn:aws:iam::123456789012:role/Role"}}]},
+ {"mode":"managed","type":"newrelic_alert_policy","name":"policy","instances":[{"attributes":{"account_id":12345}}]},
+ {"mode":"data","type":"other","name":"foreign","instances":[{"attributes":{"region":12}}]}
+ ]}`)
+	regional := adoptFile(t, `{"version":1,"provider":"aws","account":"123456789012","region":"us-east-1","collections":[{"type":"aws_vpc","status":"complete","resources":[{"id":"vpc-12345678","ownership":"account"}]},{"type":"aws_rds_cluster","status":"complete","resources":[{"id":"multi-az","ownership":"account","config":{"engine":"postgres"}}]}]}`)
+	global := adoptFile(t, `{"version":1,"provider":"aws","account":"123456789012","region":"global","collections":[{"type":"aws_iam_role","status":"complete","resources":[{"id":"Role","ownership":"account"}]}]}`)
+	r := readAdoption(t, "--inventory", regional, "--state", state, "--target", "1:aws_rds_cluster.database=multi-az")
+	if r.Unsupported != 1 || r.OutOfScope != 1 || len(r.Findings) != 2 || !strings.Contains(r.Findings[0].Block, `id = "multi-az"`) || r.Findings[1].Status != "managed" || !strings.HasSuffix(r.Findings[1].Owners[0].Provider, `.by_region["east"]`) {
+		t.Fatalf("unexpected regional results: %+v", r)
+	}
+	r = readAdoption(t, "--inventory", global, "--state", state)
+	if r.OutOfScope != 1 || len(r.Findings) != 1 || r.Findings[0].Status != "managed" {
+		t.Fatalf("unexpected global results: %+v", r)
+	}
+}
+
 func TestAdoptGlobalRoleAndUnprovenOwnership(t *testing.T) {
 	inv := adoptFile(t, `{"version":1,"provider":"aws","account":"123456789012","region":"global","collections":[{"type":"aws_iam_role","status":"complete","resources":[{"id":"App","ownership":"account"},{"id":"Service","ownership":"account","config":{"path":"/aws-service-role/service/"}},{"id":"Writer","ownership":"account"}]}]}`)
 	state := adoptFile(t, `{"version":4,"resources":[{"mode":"managed","type":"aws_iam_role","name":"app","provider":"provider[\"registry.terraform.io/hashicorp/aws\"]","instances":[{"attributes":{"id":"App","arn":"arn:aws:iam::123456789012:role/team/App"}}]}]}`)

@@ -4,6 +4,7 @@
 package adoption
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -19,16 +20,17 @@ import (
 type rawState struct {
 	Version   int `json:"version"`
 	Resources []struct {
-		Module    string     `json:"module"`
-		Mode      string     `json:"mode"`
-		Type      string     `json:"type"`
-		Name      string     `json:"name"`
-		Provider  string     `json:"provider"`
-		Instances []instance `json:"instances"`
+		Module    string            `json:"module"`
+		Mode      string            `json:"mode"`
+		Type      string            `json:"type"`
+		Name      string            `json:"name"`
+		Provider  string            `json:"provider"`
+		Instances []json.RawMessage `json:"instances"`
 	} `json:"resources"`
 }
 
 type instance struct {
+	Provider   string `json:"provider"`
 	Index      any    `json:"index_key"`
 	Deposed    string `json:"deposed"`
 	Status     string `json:"status"`
@@ -50,7 +52,7 @@ const (
 )
 
 var (
-	provider       = regexp.MustCompile(`^` + modules + `provider\["registry\.(?:terraform\.io|opentofu\.org)/hashicorp/aws"\](?:\.` + label + `)?$`)
+	provider       = regexp.MustCompile(`^` + modules + `provider\["registry\.(?:terraform\.io|opentofu\.org)/hashicorp/aws"\](?:\.` + label + index + `)?$`)
 	address        = regexp.MustCompile(`^(` + modules + `(aws_[a-z_]+)\.` + label + `)(` + index + `)$`)
 	regionPattern  = regexp.MustCompile(`^(?:global|[a-z]{2}(?:-[a-z]+)+-[1-9][0-9]?)$`)
 	accountPattern = regexp.MustCompile(`^[0-9]{12}$`)
@@ -159,14 +161,29 @@ func (c *comparison) addState(data []byte, n int, bound bool) error {
 			c.report.Unsupported += len(r.Instances)
 			continue
 		}
-		if !provider.MatchString(r.Provider) {
-			return errors.New("unverified AWS provider source")
+		if (typ == "aws_iam_role") != (c.snapshot.Region == "global") {
+			c.report.OutOfScope += len(r.Instances)
+			continue
 		}
 		base := r.Type + "." + r.Name
 		if r.Module != "" {
 			base = r.Module + "." + base
 		}
-		for _, i := range r.Instances {
+		for _, raw := range r.Instances {
+			var i instance
+			problems, err := strict.UnmarshalStrict(raw, &i, strict.DisallowDuplicateFields)
+			if err != nil || len(problems) > 0 {
+				return errors.New("invalid state instance")
+			}
+			// OpenTofu records provider for_each addresses per instance instead.
+			if i.Provider == "" {
+				i.Provider = r.Provider
+			} else if r.Provider != "" && i.Provider != r.Provider {
+				return errors.New("conflicting AWS provider sources")
+			}
+			if !provider.MatchString(i.Provider) {
+				return errors.New("unverified AWS provider source")
+			}
 			if !i.matches(&c.snapshot, typ, bound) {
 				return errors.New("missing or conflicting identity or scope; verify state and --bind")
 			}
@@ -175,7 +192,7 @@ func (c *comparison) addState(data []byte, n int, bound bool) error {
 			if err != nil || !address.MatchString(base+suffix) || !address.MatchString(base) || strings.HasSuffix(base, "]") {
 				return errors.New("unsupported state address")
 			}
-			owner := Owner{State: n, Address: base + suffix, Provider: r.Provider, Deposed: i.Deposed != "", Tainted: i.Status == "tainted"}
+			owner := Owner{State: n, Address: base + suffix, Provider: i.Provider, Deposed: i.Deposed != "", Tainted: i.Status == "tainted"}
 			if i.Status != "" && !owner.Tainted {
 				return errors.New("unknown state instance status")
 			}

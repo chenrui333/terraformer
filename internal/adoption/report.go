@@ -40,11 +40,12 @@ type Report struct {
 	Version     int       `json:"version"`
 	Findings    []Finding `json:"findings"`
 	Unsupported int       `json:"unsupported_instances"`
+	OutOfScope  int       `json:"out_of_scope_instances"`
 }
 
 func (r Report) Human(w io.Writer) error {
 	var out strings.Builder
-	fmt.Fprintf(&out, "Review only. Unsupported instances: %d\n", r.Unsupported)
+	fmt.Fprintf(&out, "Review only. Unsupported instances: %d. Out of scope: %d.\n", r.Unsupported, r.OutOfScope)
 	for _, f := range r.Findings {
 		fmt.Fprint(&out, f.Type)
 		if f.Item != 0 {
@@ -232,13 +233,9 @@ func ownership(typ string, r inventory.Resource) string {
 		if r.Name == "default" {
 			return "external"
 		}
-	case "aws_db_instance":
+	case "aws_db_instance", "aws_rds_cluster":
 		engine := r.Config["engine"]
-		if len(r.Dependencies) > 0 || strings.HasPrefix(engine, "docdb") || engine == "neptune" {
-			return "external"
-		}
-	case "aws_rds_cluster":
-		if engine := r.Config["engine"]; engine != "" && !strings.HasPrefix(engine, "aurora") {
+		if typ == "aws_db_instance" && len(r.Dependencies) > 0 || strings.HasPrefix(engine, "docdb") || strings.HasPrefix(engine, "neptune") {
 			return "external"
 		}
 	}
