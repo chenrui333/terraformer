@@ -11,6 +11,9 @@ def case(key):
     firewall = prefix + "firewall/edge"
     policy = prefix + "firewall-policy/edge-policy"
     group = prefix + "stateful-rulegroup/domains"
+    signatures = prefix + "stateful-rulegroup/signatures"
+    catchall = prefix + "stateless-rulegroup/catchall"
+    literal = 'alert tcp any any -> any any (content:"${marker}%{literal}"; sid:1234567;)'
     tags = [{"Key": "Environment", "Value": "fixture"}]
     enc = {"Type": "AWS_OWNED_KMS_KEY"}
     lists = {
@@ -26,7 +29,10 @@ def case(key):
                 other = {k: v.replace(ACCOUNT, "210987654321") for k, v in item.items()}
                 return {field: [other], "NextToken": "customer"}
             if request == {**params, "NextToken": "customer"}:
-                return {field: [item]}
+                items = [item]
+                if op == "ListRuleGroups":
+                    items.extend([{"Arn": signatures, "Name": "signatures"}, {"Arn": catchall, "Name": "catchall"}])
+                return {field: items}
         if op == "DescribeFirewall" and request == {"FirewallArn": firewall}:
             return {"Firewall": {"FirewallArn": firewall, "FirewallName": "edge", "FirewallPolicyArn": policy,
                                  "VpcId": "vpc-0123456789abcdef0", "DeleteProtection": True,
@@ -41,13 +47,21 @@ def case(key):
                     "FirewallPolicy": {"StatelessDefaultActions": ["aws:forward_to_sfe"],
                                        "StatelessFragmentDefaultActions": ["aws:drop"],
                                        "StatefulRuleGroupReferences": [{"ResourceArn": group}]}, "UpdateToken": "policy-rev"}
-        if op == "DescribeRuleGroup" and request == {"RuleGroupArn": group}:
-            return {"RuleGroupResponse": {"RuleGroupArn": group, "RuleGroupName": "domains", "Type": "STATEFUL",
-                                          "RuleGroupId": "11111111-2222-3333-4444-666666666666", "Capacity": 100,
+        if op == "DescribeRuleGroup" and request.get("RuleGroupArn") in (group, signatures, catchall):
+            arn = request["RuleGroupArn"]
+            sources = {
+                group: {"RulesSourceList": {"GeneratedRulesType": "DENYLIST", "TargetTypes": ["TLS_SNI"],
+                                            "Targets": [".example.org"]}},
+                signatures: {"RulesString": literal},
+                catchall: {"StatelessRulesAndCustomActions": {"StatelessRules": [
+                    {"Priority": 1, "RuleDefinition": {"Actions": ["aws:drop"], "MatchAttributes": {}}}]}},
+            }
+            index = list(sources).index(arn)
+            return {"RuleGroupResponse": {"RuleGroupArn": arn, "RuleGroupName": arn.split("/")[-1],
+                                          "Type": "STATELESS" if arn == catchall else "STATEFUL",
+                                          "RuleGroupId": f"11111111-2222-3333-4444-66666666666{index}", "Capacity": 100,
                                           "EncryptionConfiguration": enc, "Tags": tags, "RuleGroupStatus": "ACTIVE"},
-                    "RuleGroup": {"RulesSource": {"RulesSourceList": {"GeneratedRulesType": "DENYLIST",
-                                                                   "TargetTypes": ["TLS_SNI"], "Targets": [".example.org"]}}},
-                    "UpdateToken": "rules-rev"}
+                    "RuleGroup": {"RulesSource": sources[arn]}, "UpdateToken": "rules-rev"}
         return None
 
     def handle(method, host, path, query, body):
@@ -58,9 +72,17 @@ def case(key):
             return 200, aws_cbor.dumps(result), {"Content-Type": "application/cbor", "Smithy-Protocol": "rpc-v2-cbor"}
         return None
 
+    def check_hcl(files):
+        hcl = "\n".join(files.values())
+        for value in ("$${marker}%%{literal}", "match_attributes", ".example.org"):
+            if value not in hcl:
+                raise RuntimeError(f"missing Network Firewall rule content: {value}")
+
     reads = ["DescribeFirewall", "DescribeFirewallPolicy", "DescribeRuleGroup"]
     result = api_case(key, "networkfirewall", "network-firewall", handle,
                       expected={"aws_networkfirewall_firewall": [firewall], "aws_networkfirewall_firewall_policy": [policy],
-                                "aws_networkfirewall_rule_group": [group]}, discovery=[*lists, *reads], reads=reads)
+                                "aws_networkfirewall_rule_group": [group, signatures, catchall]},
+                      discovery=[*lists, *reads], reads=reads)
+    result["check_hcl"] = check_hcl
     result["operation"] = lambda path, body: path.removeprefix(service)
     return result

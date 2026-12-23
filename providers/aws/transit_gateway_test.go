@@ -19,10 +19,10 @@ type transitGatewayTableReader struct{}
 
 func (transitGatewayTableReader) DescribeTransitGatewayRouteTables(context.Context, *ec2.DescribeTransitGatewayRouteTablesInput, ...func(*ec2.Options)) (*ec2.DescribeTransitGatewayRouteTablesOutput, error) {
 	return &ec2.DescribeTransitGatewayRouteTablesOutput{TransitGatewayRouteTables: []types.TransitGatewayRouteTable{
-		{TransitGatewayRouteTableId: aws.String("tgw-rtb-default"), State: types.TransitGatewayRouteTableStateAvailable, DefaultAssociationRouteTable: aws.Bool(true)},
-		{TransitGatewayRouteTableId: aws.String("tgw-rtb-propagation"), State: types.TransitGatewayRouteTableStateAvailable, DefaultPropagationRouteTable: aws.Bool(true)},
-		{TransitGatewayRouteTableId: aws.String("tgw-rtb-deleting"), State: types.TransitGatewayRouteTableStateDeleting},
-		{TransitGatewayRouteTableId: aws.String("tgw-rtb-custom"), State: types.TransitGatewayRouteTableStateAvailable},
+		{TransitGatewayId: aws.String("tgw-local"), TransitGatewayRouteTableId: aws.String("tgw-rtb-default"), State: types.TransitGatewayRouteTableStateAvailable, DefaultAssociationRouteTable: aws.Bool(true)},
+		{TransitGatewayId: aws.String("tgw-local"), TransitGatewayRouteTableId: aws.String("tgw-rtb-propagation"), State: types.TransitGatewayRouteTableStateAvailable, DefaultPropagationRouteTable: aws.Bool(true)},
+		{TransitGatewayId: aws.String("tgw-local"), TransitGatewayRouteTableId: aws.String("tgw-rtb-deleting"), State: types.TransitGatewayRouteTableStateDeleting},
+		{TransitGatewayId: aws.String("tgw-local"), TransitGatewayRouteTableId: aws.String("tgw-rtb-custom"), State: types.TransitGatewayRouteTableStateAvailable},
 		{TransitGatewayId: aws.String("tgw-foreign"), TransitGatewayRouteTableId: aws.String("tgw-rtb-foreign"), State: types.TransitGatewayRouteTableStateAvailable},
 	}}, nil
 }
@@ -30,7 +30,7 @@ func (transitGatewayTableReader) DescribeTransitGatewayRouteTables(context.Conte
 func TestTransitGatewayDefaultRouteTables(t *testing.T) {
 	output := captureDiscoveryLog(t)
 	g := TransitGatewayGenerator{}
-	if err := g.getTransitGatewayRouteTables(transitGatewayTableReader{}, map[string]struct{}{"": {}}, nil); err != nil {
+	if err := g.getTransitGatewayRouteTables(transitGatewayTableReader{}, map[string]struct{}{"tgw-local": {}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	var got []string

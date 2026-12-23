@@ -491,6 +491,7 @@ func (g *AlbGenerator) InitResources() error {
 }
 
 func (g *AlbGenerator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
 	for _, r := range g.Resources {
 		delete(r.Item, "tags_all")
 		// An unset optional control port reads back as zero, outside 1..65535.

@@ -177,8 +177,27 @@ func describeNetworkFirewall(svc *networkfirewallSDKReader, kind, id string) (bo
 }
 
 func (g *NetworkFirewallGenerator) PostConvertHook() error {
-	for _, r := range g.Resources {
+	for i := range g.Resources {
+		r := &g.Resources[i]
 		delete(r.Item, "tags_all")
+		switch r.InstanceInfo.Type {
+		case "aws_networkfirewall_rule_group":
+			// A stateless catch-all still requires an empty match_attributes block.
+			if err := restoreAWSBlocks(r); err != nil {
+				return err
+			}
+		case "aws_networkfirewall_firewall_policy":
+			// Default action ordering has no priority. The SDK flattens the
+			// omitted integer to zero, which is not a valid explicit priority.
+			for _, policy := range nestedBlocks(r.Item, "firewall_policy") {
+				for _, reference := range nestedBlocks(policy, "stateful_rule_group_reference") {
+					if fmt.Sprint(reference["priority"]) == "0" {
+						delete(reference, "priority")
+					}
+				}
+			}
+		}
 	}
+	terraformutils.EscapeResourceLiterals(g.Resources)
 	return nil
 }
