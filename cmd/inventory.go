@@ -32,7 +32,7 @@ func newInventoryCmd(read inventoryReader) *cobra.Command {
 					return errors.New("AWS flags are not supported for Kubernetes inventory")
 				}
 				if file == "" {
-					return errors.New("Kubernetes inventory requires --file with a kubectl JSON list")
+					return errors.New("provide --file with a kubectl JSON list for Kubernetes inventory")
 				}
 				return kubernetesInventory(cmd.OutOrStdout(), file)
 			}

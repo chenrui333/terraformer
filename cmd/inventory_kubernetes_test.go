@@ -6,6 +6,7 @@ package cmd
 
 import (
 	"bytes"
+	_ "embed"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -28,14 +29,13 @@ func runClusterInventory(t *testing.T, args ...string) (string, error) {
 	return out.String(), err
 }
 
+//go:embed testdata/inventory/kubernetes.json
+var clusterInventoryFixture []byte
+
 func TestOfflineClusterInventory(t *testing.T) {
-	input, err := os.ReadFile("testdata/inventory/kubernetes.json")
-	if err != nil {
-		t.Fatal(err)
-	}
 	t.Chdir(t.TempDir())
 	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "missing"))
-	if err := os.WriteFile("list.json", input, 0o600); err != nil {
+	if err := os.WriteFile("list.json", clusterInventoryFixture, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	got, err := runClusterInventory(t, "--file=list.json")
@@ -61,7 +61,7 @@ func TestOfflineClusterInventory(t *testing.T) {
 		Kind       string            `json:"kind"`
 		Items      []json.RawMessage `json:"items"`
 	}
-	if err := json.Unmarshal(input, &list); err != nil {
+	if err := json.Unmarshal(clusterInventoryFixture, &list); err != nil {
 		t.Fatal(err)
 	}
 	slices.Reverse(list.Items)
