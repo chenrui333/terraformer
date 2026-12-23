@@ -45,6 +45,7 @@ func TestAWSWildcardMatchesExplicitScopes(t *testing.T) {
 			byService[service] = append(byService[service], scope.args[0])
 		}
 	}
+	_, restricted := newAWSProvider().(serviceSelectionValidator)
 	for service, regions := range map[string][]string{
 		"iam":            {"aws-global"},
 		"notifications":  {"us-east-1"},
@@ -55,6 +56,9 @@ func TestAWSWildcardMatchesExplicitScopes(t *testing.T) {
 		"sqs":            nil,
 		"*":              nil,
 	} {
+		if restricted && (service == "notifications" || service == "chatbot" || service == "networkmanager") {
+			regions = nil
+		}
 		if !slices.Equal(byService[service], regions) {
 			t.Errorf("%s routed to %q, want %q", service, byService[service], regions)
 		}
@@ -175,6 +179,12 @@ func TestAWSPlansReplayWithoutOverwriting(t *testing.T) {
 				provider := newAWSProvider()
 				if err := provider.Init(plan.Args); err != nil {
 					t.Fatal(err)
+				}
+				if validator, ok := provider.(serviceSelectionValidator); ok && validator.ValidateServiceSelection(plan.Options.Resources[0]) != nil {
+					if err := ImportFromPlan(provider, plan); err == nil || !strings.Contains(err.Error(), "-aws-core") {
+						t.Fatalf("expected unsupported saved service refusal, got %v", err)
+					}
+					continue
 				}
 				if err := ImportFromPlan(provider, plan); err != nil {
 					t.Fatal(err)

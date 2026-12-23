@@ -364,12 +364,54 @@ func cacheDiscoveryConfig(resolve func() (aws.Config, error)) func() (aws.Config
 	}
 }
 
-// GetAWSSupportService return map of support service for AWS
+// GetSupportedService returns fresh generators for each import scope. Keep the
+// extended constructors behind a compile-time branch, not a runtime filter.
 func (p *AWSProvider) GetSupportedService() map[string]terraformutils.ServiceGenerator {
-	services := map[string]terraformutils.ServiceGenerator{
+	var services map[string]terraformutils.ServiceGenerator
+	if coreOnly {
+		services = make(map[string]terraformutils.ServiceGenerator)
+	} else {
+		services = extendedServices()
+	}
+	services["alb"] = &AwsFacade{service: &AlbGenerator{}}
+	services["auto_scaling"] = &AwsFacade{service: &AutoScalingGenerator{}}
+	services["cloudfront"] = &AwsFacade{service: &CloudFrontGenerator{}}
+	services["customer_gateway"] = &AwsFacade{service: &CustomerGatewayGenerator{}}
+	services["ebs"] = &AwsFacade{service: &EbsGenerator{}}
+	services["ec2"] = &AwsFacade{service: &EC2CoreGenerator{}}
+	services["ec2_instance"] = &AwsFacade{service: &Ec2Generator{}}
+	services["ecr"] = &AwsFacade{service: &EcrGenerator{}}
+	services["eip"] = &AwsFacade{service: &ElasticIPGenerator{}}
+	services["eks"] = &AwsFacade{service: &EksGenerator{}}
+	services["elasticache"] = &AwsFacade{service: &ElastiCacheGenerator{}}
+	services["eni"] = &AwsFacade{service: &EniGenerator{}}
+	services["iam"] = &AwsFacade{service: &IamGenerator{}}
+	services["igw"] = &AwsFacade{service: &IgwGenerator{}}
+	services["kms"] = &AwsFacade{service: &KmsGenerator{}}
+	services["nacl"] = &AwsFacade{service: &NaclGenerator{}}
+	services["nat"] = &AwsFacade{service: &NatGatewayGenerator{}}
+	services["rds"] = &AwsFacade{service: &RDSGenerator{}}
+	services["route53"] = &AwsFacade{service: &Route53Generator{}}
+	services["route_table"] = &AwsFacade{service: &RouteTableGenerator{}}
+	services["s3"] = &AwsFacade{service: &S3Generator{}}
+	services["sg"] = &AwsFacade{service: &SecurityGenerator{}}
+	services["sns"] = &AwsFacade{service: &SnsGenerator{}}
+	services["sqs"] = &AwsFacade{service: &SqsGenerator{}}
+	services["subnet"] = &AwsFacade{service: &SubnetGenerator{}}
+	services["transit_gateway"] = &AwsFacade{service: &TransitGatewayGenerator{}}
+	services["vpc"] = &AwsFacade{service: &VpcGenerator{}}
+	services["vpc_endpoint"] = &AwsFacade{service: &VpcEndpointGenerator{}}
+	services["vpc_endpoint_service"] = &AwsFacade{service: &VpcEndpointServiceGenerator{}}
+	services["vpc_peering"] = &AwsFacade{service: &VpcPeeringConnectionGenerator{}}
+	services["vpn_connection"] = &AwsFacade{service: &VpnConnectionGenerator{}}
+	services["vpn_gateway"] = &AwsFacade{service: &VpnGatewayGenerator{}}
+	return services
+}
+
+func extendedServices() map[string]terraformutils.ServiceGenerator {
+	return map[string]terraformutils.ServiceGenerator{
 		"accessanalyzer":        &AwsFacade{service: &AccessAnalyzerGenerator{}},
 		"acm":                   &AwsFacade{service: &ACMGenerator{}},
-		"alb":                   &AwsFacade{service: &AlbGenerator{}},
 		"api_gateway":           &AwsFacade{service: &APIGatewayGenerator{}},
 		"api_gatewayv2":         &AwsFacade{service: &APIGatewayV2Generator{}},
 		"appautoscaling":        &AwsFacade{service: &AppAutoscalingGenerator{}},
@@ -379,7 +421,6 @@ func (p *AWSProvider) GetSupportedService() map[string]terraformutils.ServiceGen
 		"appstream":             &AwsFacade{service: &AppStreamGenerator{}},
 		"appsync":               &AwsFacade{service: &AppSyncGenerator{}},
 		"athena":                &AwsFacade{service: &AthenaGenerator{}},
-		"auto_scaling":          &AwsFacade{service: &AutoScalingGenerator{}},
 		"backup":                &AwsFacade{service: &BackupGenerator{}},
 		"batch":                 &AwsFacade{service: &BatchGenerator{}},
 		"bedrock":               &AwsFacade{service: &BedrockGenerator{}},
@@ -390,7 +431,6 @@ func (p *AWSProvider) GetSupportedService() map[string]terraformutils.ServiceGen
 		"chime":                 &AwsFacade{service: &ChimeGenerator{}},
 		"chimesdkvoice":         &AwsFacade{service: &ChimeSDKVoiceGenerator{}},
 		"cloudformation":        &AwsFacade{service: &CloudFormationGenerator{}},
-		"cloudfront":            &AwsFacade{service: &CloudFrontGenerator{}},
 		"cloudhsm":              &AwsFacade{service: &CloudHsmGenerator{}},
 		"cloudtrail":            &AwsFacade{service: &CloudTrailGenerator{}},
 		"cloudwatch":            &AwsFacade{service: &CloudWatchGenerator{}},
@@ -402,7 +442,6 @@ func (p *AWSProvider) GetSupportedService() map[string]terraformutils.ServiceGen
 		"comprehend":            &AwsFacade{service: &ComprehendGenerator{}},
 		"connect":               &AwsFacade{service: &ConnectGenerator{}},
 		"config":                &AwsFacade{service: &ConfigGenerator{}},
-		"customer_gateway":      &AwsFacade{service: &CustomerGatewayGenerator{}},
 		"customerprofiles":      &AwsFacade{service: &CustomerProfilesGenerator{}},
 		"datapipeline":          &AwsFacade{service: &DataPipelineGenerator{}},
 		"devicefarm":            &AwsFacade{service: &DeviceFarmGenerator{}},
@@ -411,35 +450,24 @@ func (p *AWSProvider) GetSupportedService() map[string]terraformutils.ServiceGen
 		"docdb":                 &AwsFacade{service: &DocDBGenerator{}},
 		"dx":                    &AwsFacade{service: &DirectConnectGenerator{}},
 		"dynamodb":              &AwsFacade{service: &DynamoDbGenerator{}},
-		"ebs":                   &AwsFacade{service: &EbsGenerator{}},
-		"ec2":                   &AwsFacade{service: &EC2CoreGenerator{}},
-		"ec2_instance":          &AwsFacade{service: &Ec2Generator{}},
-		"ecr":                   &AwsFacade{service: &EcrGenerator{}},
 		"ecrpublic":             &AwsFacade{service: &EcrPublicGenerator{}},
 		"ecs":                   &AwsFacade{service: &EcsGenerator{}},
 		"efs":                   &AwsFacade{service: &EfsGenerator{}},
-		"eks":                   &AwsFacade{service: &EksGenerator{}},
-		"eip":                   &AwsFacade{service: &ElasticIPGenerator{}},
-		"elasticache":           &AwsFacade{service: &ElastiCacheGenerator{}},
 		"elastic_beanstalk":     &AwsFacade{service: &BeanstalkGenerator{}},
 		"elb":                   &AwsFacade{service: &ElbGenerator{}},
 		"emr":                   &AwsFacade{service: &EmrGenerator{}},
-		"eni":                   &AwsFacade{service: &EniGenerator{}},
 		"es":                    &AwsFacade{service: &EsGenerator{}},
 		"firehose":              &AwsFacade{service: &FirehoseGenerator{}},
 		"globalaccelerator":     &AwsFacade{service: &GlobalAcceleratorGenerator{}},
 		"glue":                  &AwsFacade{service: &GlueGenerator{}},
 		"guardduty":             &AwsFacade{service: &GuardDutyGenerator{}},
-		"iam":                   &AwsFacade{service: &IamGenerator{}},
 		"identitystore":         &AwsFacade{service: &IdentityStoreGenerator{}},
-		"igw":                   &AwsFacade{service: &IgwGenerator{}},
 		"ipam":                  &AwsFacade{service: &IPAMGenerator{}},
 		"iot":                   &AwsFacade{service: &IotGenerator{}},
 		"ivs":                   &AwsFacade{service: &IvsGenerator{}},
 		"ivschat":               &AwsFacade{service: &IvsChatGenerator{}},
 		"kendra":                &AwsFacade{service: &KendraGenerator{}},
 		"kinesis":               &AwsFacade{service: &KinesisGenerator{}},
-		"kms":                   &AwsFacade{service: &KmsGenerator{}},
 		"lakeformation":         &AwsFacade{service: &LakeFormationGenerator{}},
 		"lambda":                &AwsFacade{service: &LambdaGenerator{}},
 		"lexv2models":           &AwsFacade{service: &LexV2ModelsGenerator{}},
@@ -452,8 +480,6 @@ func (p *AWSProvider) GetSupportedService() map[string]terraformutils.ServiceGen
 		"mq":                    &AwsFacade{service: &MQGenerator{}},
 		"msk":                   &AwsFacade{service: &MskGenerator{}},
 		"mwaa":                  &AwsFacade{service: &MwaaGenerator{}},
-		"nacl":                  &AwsFacade{service: &NaclGenerator{}},
-		"nat":                   &AwsFacade{service: &NatGatewayGenerator{}},
 		"neptune":               &AwsFacade{service: &NeptuneGenerator{}},
 		"networkfirewall":       &AwsFacade{service: &NetworkFirewallGenerator{}},
 		"networkmanager":        &AwsFacade{service: &NetworkManagerGenerator{}},
@@ -471,10 +497,7 @@ func (p *AWSProvider) GetSupportedService() map[string]terraformutils.ServiceGen
 		"redshiftserverless":    &AwsFacade{service: &RedshiftServerlessGenerator{}},
 		"rekognition":           &AwsFacade{service: &RekognitionGenerator{}},
 		"resourcegroups":        &AwsFacade{service: &ResourceGroupsGenerator{}},
-		"route53":               &AwsFacade{service: &Route53Generator{}},
 		"route53_resolver":      &AwsFacade{service: &Route53ResolverGenerator{}},
-		"route_table":           &AwsFacade{service: &RouteTableGenerator{}},
-		"s3":                    &AwsFacade{service: &S3Generator{}},
 		"s3control":             &AwsFacade{service: &S3ControlGenerator{}},
 		"s3tables":              &AwsFacade{service: &S3TablesGenerator{}},
 		"sagemaker":             &AwsFacade{service: &SageMakerGenerator{}},
@@ -485,21 +508,13 @@ func (p *AWSProvider) GetSupportedService() map[string]terraformutils.ServiceGen
 		"ses":                   &AwsFacade{service: &SesGenerator{}},
 		"sesv2":                 &AwsFacade{service: &SesV2Generator{}},
 		"sfn":                   &AwsFacade{service: &SfnGenerator{}},
-		"sg":                    &AwsFacade{service: &SecurityGenerator{}},
-		"sqs":                   &AwsFacade{service: &SqsGenerator{}},
-		"sns":                   &AwsFacade{service: &SnsGenerator{}},
 		"ssoadmin":              &AwsFacade{service: &SSOAdminGenerator{}},
 		"ssm":                   &AwsFacade{service: &SsmGenerator{}},
-		"subnet":                &AwsFacade{service: &SubnetGenerator{}},
 		"swf":                   &AwsFacade{service: &SWFGenerator{}},
-		"transit_gateway":       &AwsFacade{service: &TransitGatewayGenerator{}},
 		"transcribe":            &AwsFacade{service: &TranscribeGenerator{}},
 		"wafv2_cloudfront":      &AwsFacade{service: NewWafv2CloudfrontGenerator()},
 		"wafv2_regional":        &AwsFacade{service: NewWafv2RegionalGenerator()},
 		"verifiedaccess":        &AwsFacade{service: &VerifiedAccessGenerator{}},
-		"vpc":                   &AwsFacade{service: &VpcGenerator{}},
-		"vpc_endpoint":          &AwsFacade{service: &VpcEndpointGenerator{}},
-		"vpc_endpoint_service":  &AwsFacade{service: &VpcEndpointServiceGenerator{}},
 		"vpclattice":            &AwsFacade{service: &VPCLatticeGenerator{}},
 		"vpc_network":           &AwsFacade{service: &vpcNetworkGenerator{}},
 		"vpc_peering":           &AwsFacade{service: &VpcPeeringConnectionGenerator{}},
@@ -508,7 +523,6 @@ func (p *AWSProvider) GetSupportedService() map[string]terraformutils.ServiceGen
 		"workspaces":            &AwsFacade{service: &WorkspacesGenerator{}},
 		"xray":                  &AwsFacade{service: &XrayGenerator{}},
 	}
-	return services
 }
 
 func StringValue(value *string) string {
