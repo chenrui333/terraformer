@@ -48,7 +48,7 @@ func TestConfigMapDataInitResources(t *testing.T) {
 	)
 
 	service := &ConfigMapData{}
-	if err := service.initResources(clientset); err != nil {
+	if err := service.initResources(clientset.CoreV1()); err != nil {
 		t.Fatalf("initResources() error = %v", err)
 	}
 
@@ -98,7 +98,7 @@ func TestConfigMapDataInitResourcesUsesConfiguredTerraformType(t *testing.T) {
 	})
 	service := &ConfigMapData{TerraformType: "custom_config_map_data"}
 
-	if err := service.initResources(clientset); err != nil {
+	if err := service.initResources(clientset.CoreV1()); err != nil {
 		t.Fatalf("initResources() error = %v", err)
 	}
 

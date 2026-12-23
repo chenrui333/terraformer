@@ -11,7 +11,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/client-go/kubernetes"
+	core "k8s.io/client-go/kubernetes/typed/core/v1"
 )
 
 const (
@@ -30,16 +30,16 @@ func (n *NodeTaint) InitResources() error {
 	if err != nil {
 		return err
 	}
-	return n.initResources(clients.typed)
+	return n.initResources(clients.core)
 }
 
-func (n *NodeTaint) initResources(clientset kubernetes.Interface) error {
+func (n *NodeTaint) initResources(client core.CoreV1Interface) error {
 	terraformType := n.TerraformType
 	if terraformType == "" {
 		terraformType = nodeTaintTerraformType
 	}
 
-	return listItems(context.Background(), &n.KubernetesService, clientset.CoreV1().Nodes().List, func(obj runtime.Object) {
+	return listItems(context.Background(), &n.KubernetesService, client.Nodes().List, func(obj runtime.Object) {
 		node := obj.(*corev1.Node)
 		if len(node.Spec.Taints) == 0 || n.skipObject(node, "", "Node", terraformType, node.Name, false) {
 			return

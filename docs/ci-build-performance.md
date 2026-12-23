@@ -110,11 +110,11 @@ with cgo disabled, trimmed paths and `-s -w`:
 | `cluster` | 59,531,424 | 56.77 |
 | `cluster -with vault,okta` | 87,351,456 | 83.30 |
 
-These measurements exclude GCS publication and recovery, not SDKs used
-by the providers themselves. The `infra` profile still includes all AWS
-services: the AWS service map references their constructors, so choosing
-`--resources` at runtime cannot prune them. The `cluster` profile includes
-both dynamic and typed Kubernetes clients. Its typed method lookup affects
+These historical measurements predate the Kubernetes metadata reader and
+exclude GCS publication and recovery, not SDKs used by the providers.
+The `infra` profile includes all AWS services by default: choosing
+`--resources` at runtime cannot prune them. The old `cluster` profile used
+reflective typed-client lookups. That form of method discovery affects
 linker pruning across the entire executable, including optional providers.
 
 ### Regression budgets
@@ -139,12 +139,20 @@ probe covers AWS and shared packages only. The per-target size
 budgets below cover dependencies of other providers. `TestReleaseTagsAgree`
 rejects a build, qualification or documentation command with other tags.
 
-Four profiles still keep all methods: `ibm` and `octopusdeploy`
-(`go-playground/validator`), `newrelic` (`robertkrimen/otto`) and
-`kubernetes` (typed client lookup). `all` includes them, so its size does
-not change. Without these four causes it would be about 204 MB, not
-355 MB, on linux/amd64
-([measurements](https://github.com/chenrui333/terraformer/actions/runs/50949167713)).
+Kubernetes now uses client-go's versioned scheme and metadata lists for
+native resource identity. Dedicated data, taint, default account and
+cluster identity readers still use typed core clients. Dynamic manifest
+and patch readers are unchanged.
+
+`bash .github/scripts/check-cluster-readers.sh --compare` measures native
+cluster binaries against v0.16.0 from a full checkout. The probe rejects
+reflective lookup and linked Kubernetes typed-client mutators in the current
+cluster profile. Its symbol table is not part of the installed byte count.
+
+The all-provider binary still includes `ibm` and `octopusdeploy`
+(`go-playground/validator`) and `newrelic` (`robertkrimen/otto`). Those
+imports can still keep exported methods reachable across the binary
+([earlier measurements](https://github.com/chenrui333/terraformer/actions/runs/50949167713)).
 
 **AWS readers.** Passing a full SDK client through an interface such as a
 paginator can retain hundreds of unrelated methods when reflection is

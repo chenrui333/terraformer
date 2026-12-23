@@ -13,7 +13,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/client-go/kubernetes"
+	core "k8s.io/client-go/kubernetes/typed/core/v1"
 )
 
 const (
@@ -33,10 +33,10 @@ func (s *SecretData) InitResources() error {
 	if err != nil {
 		return err
 	}
-	return s.initResources(clients.typed)
+	return s.initResources(clients.core)
 }
 
-func (s *SecretData) initResources(clientset kubernetes.Interface) error {
+func (s *SecretData) initResources(client core.CoreV1Interface) error {
 	ctx, cancel := context.WithTimeout(context.Background(), secretDataListTimeout)
 	defer cancel()
 
@@ -45,7 +45,7 @@ func (s *SecretData) initResources(clientset kubernetes.Interface) error {
 		terraformType = secretDataTerraformType
 	}
 
-	list := clientset.CoreV1().Secrets(metav1.NamespaceAll).List
+	list := client.Secrets(metav1.NamespaceAll).List
 	return listItems(ctx, &s.KubernetesService, list, func(obj runtime.Object) {
 		secret := obj.(*corev1.Secret)
 		name := secret.Namespace + "/" + secret.Name

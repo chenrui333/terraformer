@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/kubernetes/fake"
 )
 
 func TestTerraformResourceNameCandidates(t *testing.T) {
@@ -426,7 +425,6 @@ func TestSelectTerraformResourceName(t *testing.T) {
 }
 
 func TestSelectImportResourceName(t *testing.T) {
-	clientset := fake.NewSimpleClientset()
 	manageableVerbs := []string{"create", "delete", "get", "list", "patch", "update"}
 	tests := []struct {
 		name           string
@@ -967,7 +965,7 @@ func TestSelectImportResourceName(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, dynamic, ok := selectImportResourceName(clientset, tt.group, tt.version, tt.resource, func(name string) bool {
+			got, dynamic, ok := selectImportResourceName(tt.group, tt.version, tt.resource, func(name string) bool {
 				_, exists := tt.supportedTypes[name]
 				return exists
 			})
@@ -1140,7 +1138,6 @@ func TestIsNativeAPIGroup(t *testing.T) {
 }
 
 func TestImportSkipPolicyReason(t *testing.T) {
-	clientset := fake.NewSimpleClientset()
 	manageableVerbs := []string{"create", "delete", "get", "list", "patch", "update"}
 	hasManifestType := func(name string) bool {
 		return name == manifestTerraformResourceName
@@ -1214,7 +1211,7 @@ func TestImportSkipPolicyReason(t *testing.T) {
 			if tt.name == "native resource without manifest type" {
 				hasResourceType = func(string) bool { return false }
 			}
-			got := importSkipPolicyReason(clientset, tt.group, tt.version, tt.resource, hasResourceType)
+			got := importSkipPolicyReason(tt.group, tt.version, tt.resource, hasResourceType)
 			if got != tt.want {
 				t.Fatalf("importSkipPolicyReason() = %q, want %q", got, tt.want)
 			}
@@ -1290,7 +1287,6 @@ func TestSupportsNativeManifestResource(t *testing.T) {
 // classifies every relevant Kubernetes 1.35-1.37 API resource into exactly one
 // behavior class. This test is the definition of done for the native API policy.
 func TestKubernetes135To137APIDiscoveryMatrix(t *testing.T) {
-	clientset := fake.NewSimpleClientset()
 	manageableVerbs := []string{"create", "delete", "get", "list", "patch", "update"}
 
 	// allProviderTypes simulates a provider that has both first-class and
@@ -1837,8 +1833,8 @@ func TestKubernetes135To137APIDiscoveryMatrix(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tfName, _, ok := selectImportResourceName(clientset, tt.group, tt.version, tt.resource, hasType)
-			reason := importSkipPolicyReason(clientset, tt.group, tt.version, tt.resource, hasType)
+			tfName, _, ok := selectImportResourceName(tt.group, tt.version, tt.resource, hasType)
+			reason := importSkipPolicyReason(tt.group, tt.version, tt.resource, hasType)
 
 			var got behaviorClass
 			switch {
@@ -1869,7 +1865,6 @@ func TestKubernetes135To137APIDiscoveryMatrix(t *testing.T) {
 // returns the expected reason strings for the two skip categories, enabling
 // --verbose logging to explain why native APIs are not imported.
 func TestVerboseSkipLoggingForNativeAPIs(t *testing.T) {
-	clientset := fake.NewSimpleClientset()
 	manageableVerbs := []string{"create", "delete", "get", "list", "patch", "update"}
 	hasManifestType := func(name string) bool {
 		return name == manifestTerraformResourceName
@@ -1942,7 +1937,7 @@ func TestVerboseSkipLoggingForNativeAPIs(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := importSkipPolicyReason(clientset, tt.group, tt.version, tt.resource, hasManifestType)
+			got := importSkipPolicyReason(tt.group, tt.version, tt.resource, hasManifestType)
 			if got != tt.wantReason {
 				t.Fatalf("importSkipPolicyReason() = %q, want %q", got, tt.wantReason)
 			}
@@ -1954,7 +1949,6 @@ func TestVerboseSkipLoggingForNativeAPIs(t *testing.T) {
 // continue to use the generic manifest fallback path regardless of the native
 // API policy.
 func TestCRDManifestFallbackNotBroken(t *testing.T) {
-	clientset := fake.NewSimpleClientset()
 	manageableVerbs := []string{"create", "delete", "get", "list", "patch", "update"}
 	hasManifestType := func(name string) bool {
 		return name == manifestTerraformResourceName
@@ -1983,7 +1977,7 @@ func TestCRDManifestFallbackNotBroken(t *testing.T) {
 				Namespaced: true,
 				Verbs:      manageableVerbs,
 			}
-			tfName, dynamic, ok := selectImportResourceName(clientset, tt.group, tt.version, resource, hasManifestType)
+			tfName, dynamic, ok := selectImportResourceName(tt.group, tt.version, resource, hasManifestType)
 			if !ok {
 				t.Fatalf("CRD %s/%s/%s was not imported, want manifest fallback", tt.group, tt.version, tt.kind)
 			}
@@ -1994,7 +1988,7 @@ func TestCRDManifestFallbackNotBroken(t *testing.T) {
 				t.Fatal("CRD dynamic = false, want true")
 			}
 
-			reason := importSkipPolicyReason(clientset, tt.group, tt.version, resource, hasManifestType)
+			reason := importSkipPolicyReason(tt.group, tt.version, resource, hasManifestType)
 			if reason != "" {
 				t.Fatalf("CRD should have no skip reason, got %q", reason)
 			}
@@ -2082,8 +2076,6 @@ func TestSupportsManifestResource(t *testing.T) {
 }
 
 func TestSupportsTypedClientResource(t *testing.T) {
-	clientset := fake.NewSimpleClientset()
-
 	tests := []struct {
 		name    string
 		group   string
@@ -2091,6 +2083,7 @@ func TestSupportsTypedClientResource(t *testing.T) {
 		kind    string
 		want    bool
 	}{
+		{name: "discovery document", version: "v1", kind: "APIGroup", want: false},
 		{name: "core service", version: "v1", kind: "Service", want: true},
 		{name: "core endpoints", version: "v1", kind: "Endpoints", want: true},
 		{name: "apps daemon set", group: "apps", version: "v1", kind: "DaemonSet", want: true},
@@ -2121,7 +2114,7 @@ func TestSupportsTypedClientResource(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := supportsTypedClientResource(clientset, tt.group, tt.version, tt.kind)
+			got := supportsTypedClientResource(tt.group, tt.version, tt.kind)
 			if got != tt.want {
 				t.Fatalf("supportsTypedClientResource(%q, %q, %q) = %t, want %t", tt.group, tt.version, tt.kind, got, tt.want)
 			}

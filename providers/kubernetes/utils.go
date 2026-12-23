@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//nolint:staticcheck // lint triage: legacy provider/API/security baseline is tracked in #175.
 package kubernetes
 
 import (
@@ -10,8 +9,9 @@ import (
 	"github.com/chenrui333/terraformer/providers/kubernetes/ownership"
 	"github.com/iancoleman/strcase"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/kubernetes/scheme"
 )
 
 const manifestTerraformResourceName = "kubernetes_manifest"
@@ -187,10 +187,8 @@ var skippedImportResources = map[kubernetesResourceID]struct{}{
 	{group: "storage.k8s.io", version: "v1alpha1", kind: "VolumeAttachment"}:           {},
 }
 
-// client-go group accessor names collapse DNS groups to their first label
-// (for example, rbac.authorization.k8s.io -> RbacV1), so require exact API
-// groups before reflection to avoid treating CRDs like apps.example.com as
-// native apps resources.
+// Require exact groups so a CRD such as apps.example.com cannot be
+// mistaken for a native apps resource.
 var typedClientSetAPIGroups = map[string]struct{}{
 	"":                             {},
 	"admissionregistration.k8s.io": {},
@@ -222,19 +220,7 @@ func isNativeAPIGroup(group string) bool {
 	return ok
 }
 
-func extractClientSetFuncGroupName(group, version string) string {
-	if !isNativeAPIGroup(group) {
-		return ""
-	}
-
-	v := strings.Title(version)
-	if len(group) > 0 {
-		return strings.Title(strings.Split(group, ".")[0]) + v
-	}
-	return "Core" + v
-}
-
-func extractClientSetFuncTypeName(kind string) string {
+func nativeCollection(kind string) string {
 	if kind == "Endpoints" {
 		return kind
 	}
@@ -273,7 +259,6 @@ func selectTerraformResourceName(group, version, kind string, hasResourceType fu
 }
 
 func selectImportResourceName(
-	clientset kubernetes.Interface,
 	group string,
 	version string,
 	resource metav1.APIResource,
@@ -285,7 +270,7 @@ func selectImportResourceName(
 
 	terraformResourceName, ok := selectTerraformResourceName(group, version, resource.Kind, hasResourceType)
 	if ok {
-		if supportsTypedClientResource(clientset, group, version, resource.Kind) {
+		if supportsTypedClientResource(group, version, resource.Kind) {
 			return terraformResourceName, false, true
 		}
 		if supportsDynamicClientResource(group, version, resource.Kind) {
@@ -304,7 +289,7 @@ func selectImportResourceName(
 	if supportsNativeManifestResource(group, version, resource.Kind) && supportsManifestResource(resource, hasResourceType) {
 		return manifestTerraformResourceName, true, true
 	}
-	if supportsTypedClientResource(clientset, group, version, resource.Kind) {
+	if supportsTypedClientResource(group, version, resource.Kind) {
 		return "", false, false
 	}
 	if isNativeAPIGroup(group) {
@@ -317,7 +302,6 @@ func selectImportResourceName(
 }
 
 func importSkipPolicyReason(
-	clientset kubernetes.Interface,
 	group string,
 	version string,
 	resource metav1.APIResource,
@@ -333,7 +317,7 @@ func importSkipPolicyReason(
 		return ""
 	}
 	if supportsNativeManifestResource(group, version, resource.Kind) ||
-		supportsTypedClientResource(clientset, group, version, resource.Kind) ||
+		supportsTypedClientResource(group, version, resource.Kind) ||
 		supportsDynamicClientResource(group, version, resource.Kind) {
 		return ""
 	}
@@ -377,23 +361,17 @@ func supportsManifestResource(resource metav1.APIResource, hasResourceType func(
 	return verbs.HasAll("create", "delete", "get", "list", "patch")
 }
 
-func supportsTypedClientResource(clientset kubernetes.Interface, group, version, kind string) (ok bool) {
-	defer func() {
-		if recover() != nil {
-			ok = false
-		}
-	}()
-
-	groupMethod := reflect.ValueOf(clientset).MethodByName(extractClientSetFuncGroupName(group, version))
-	if !groupMethod.IsValid() {
+func supportsTypedClientResource(group, version, kind string) bool {
+	// The generated clientset registers the same versioned list types in
+	// its scheme. Checking them avoids reflective lookup of group getters,
+	// which forces the linker to retain unrelated exported SDK methods.
+	if !isNativeAPIGroup(group) {
 		return false
 	}
-
-	groupValues := groupMethod.Call([]reflect.Value{})
-	if len(groupValues) == 0 || !groupValues[0].IsValid() {
-		return false
-	}
-
-	resourceMethod := groupValues[0].MethodByName(extractClientSetFuncTypeName(kind))
-	return resourceMethod.IsValid()
+	gv := schema.GroupVersion{Group: group, Version: version}
+	// Discovery documents such as APIGroupList also have registered pairs,
+	// but their items have no ObjectMeta and are not resource collections.
+	item := scheme.Scheme.AllKnownTypes()[gv.WithKind(kind)]
+	return item != nil && scheme.Scheme.Recognizes(gv.WithKind(kind+"List")) &&
+		reflect.PointerTo(item).Implements(reflect.TypeFor[metav1.Object]())
 }

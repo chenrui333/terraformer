@@ -75,6 +75,13 @@ jobs:
         BASE_REF: ${{ github.event.pull_request.base.sha }}
         ONLY_VET_DEPENDENCY_PACKAGES: "1"
       run: bash .github/scripts/provider-dependency-preflight.sh
+    - name: Compare Kubernetes client retention with v0.16.0
+      env:
+        BASE_REF: ${{ github.event.pull_request.base.sha }}
+      run: |
+        if ! git diff --quiet "$BASE_REF" HEAD -- providers/kubernetes .github/scripts/check-cluster-readers.sh; then
+          bash .github/scripts/check-cluster-readers.sh --compare
+        fi
     - name: Check operations profiles when selection or backend support changes
       env:
         BASE_REF: ${{ github.event.pull_request.base.sha }}
