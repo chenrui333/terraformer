@@ -5,10 +5,11 @@ package inventory
 
 import (
 	"cmp"
-	"encoding/json"
 	"errors"
 	"io"
 	"slices"
+
+	strict "sigs.k8s.io/json"
 )
 
 const (
@@ -83,11 +84,22 @@ func (s *Snapshot) Normalize() error {
 	return nil
 }
 
+// Decode rejects duplicate and case-folded fields in both evidence and
+// mappings. A second status must never turn a denied read into absence.
+func Decode(input io.Reader, dst any) error {
+	data, err := io.ReadAll(input)
+	if err != nil {
+		return errors.New("cannot read inventory input")
+	}
+	if problems, err := strict.UnmarshalStrict(data, dst); err != nil || len(problems) != 0 {
+		return errors.New("invalid or ambiguous inventory input")
+	}
+	return nil
+}
+
 func Read(input io.Reader) (Snapshot, error) {
 	var s Snapshot
-	d := json.NewDecoder(input)
-	d.DisallowUnknownFields()
-	if d.Decode(&s) != nil || d.Decode(new(any)) != io.EOF {
+	if Decode(input, &s) != nil {
 		return Snapshot{}, errors.New("invalid inventory JSON")
 	}
 	return s, s.Normalize()

@@ -3,7 +3,6 @@
 package comparison
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"regexp"
@@ -50,9 +49,7 @@ func readMapping(input io.Reader, l, r inventory.Snapshot) (mapping, error) {
 		Right scope  `json:"right"`
 		Pairs []pair `json:"pairs"`
 	}
-	d := json.NewDecoder(input)
-	d.DisallowUnknownFields()
-	if d.Decode(&doc) != nil || d.Decode(new(any)) != io.EOF || len(doc.Pairs) == 0 {
+	if inventory.Decode(input, &doc) != nil || len(doc.Pairs) == 0 {
 		return mapping{}, errors.New("invalid mapping JSON: expected a non-empty pairs list")
 	}
 	if doc.Left != (scope{l.Account, l.Region}) || doc.Right != (scope{r.Account, r.Region}) {
