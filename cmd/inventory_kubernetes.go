@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/providers/kubernetes/ownership"
+	"k8s.io/apimachinery/pkg/api/validate/content"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 )
@@ -32,7 +33,10 @@ type clusterObservation struct {
 
 var apiVersionPattern = regexp.MustCompile(`^([a-z0-9][a-z0-9.-]*/)?[a-z][a-z0-9]*$`)
 var kindPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*$`)
-var identityPattern = regexp.MustCompile(`^[a-zA-Z0-9_.:-]+$`)
+
+func validObjectName(name string) bool {
+	return name != "" && len(content.IsPathSegmentName(name)) == 0
+}
 
 func writeKubernetesInventory(out io.Writer, path string) error {
 	f, err := os.Open(path)
@@ -100,6 +104,7 @@ func inspectListItem(raw json.RawMessage, version, kind string) (clusterObservat
 		metav1.TypeMeta
 		Metadata metav1.ObjectMeta `json:"metadata"`
 		Spec     json.RawMessage   `json:"spec"`
+		Items    json.RawMessage   `json:"items"`
 	}
 	invalid := errors.New("invalid Kubernetes list item or missing object identity")
 	if json.Unmarshal(raw, &item) != nil {
@@ -114,12 +119,12 @@ func inspectListItem(raw json.RawMessage, version, kind string) (clusterObservat
 		item.Kind, item.APIVersion = kind, version
 	}
 	meta := &item.Metadata
-	if !apiVersionPattern.MatchString(item.APIVersion) || !kindPattern.MatchString(item.Kind) || strings.HasSuffix(item.Kind, "List") ||
-		!identityPattern.MatchString(meta.Name) || (meta.Namespace != "" && !identityPattern.MatchString(meta.Namespace)) {
+	if !apiVersionPattern.MatchString(item.APIVersion) || !kindPattern.MatchString(item.Kind) || item.Items != nil ||
+		!validObjectName(meta.Name) || (meta.Namespace != "" && !validObjectName(meta.Namespace)) {
 		return clusterObservation{}, invalid
 	}
 	for _, ref := range meta.OwnerReferences {
-		if !apiVersionPattern.MatchString(ref.APIVersion) || !kindPattern.MatchString(ref.Kind) || !identityPattern.MatchString(ref.Name) {
+		if !apiVersionPattern.MatchString(ref.APIVersion) || !kindPattern.MatchString(ref.Kind) || !validObjectName(ref.Name) {
 			return clusterObservation{}, invalid
 		}
 	}

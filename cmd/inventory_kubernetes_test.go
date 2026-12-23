@@ -97,12 +97,28 @@ func TestOfflineClusterTypedLists(t *testing.T) {
 	}
 }
 
+func TestOfflineClusterPathSegmentNames(t *testing.T) {
+	t.Chdir(t.TempDir())
+	const list = `{"apiVersion":"v1","kind":"List","items":[
+		{"apiVersion":"rbac.authorization.k8s.io/v1","kind":"RoleBinding","metadata":{"namespace":"team","name":"alice+ci@example.com","ownerReferences":[{"apiVersion":"rbac.authorization.k8s.io/v1","kind":"Role","name":"team=alice@example.com"}]}},
+		{"apiVersion":"policy.example.org/v1","kind":"AllowList","metadata":{"name":"office"}}]}`
+	if err := os.WriteFile("rbac.json", []byte(list), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runClusterInventory(t, "--file=rbac.json")
+	if err != nil || !strings.Contains(out, `"name":"alice+ci@example.com"`) || !strings.Contains(out, `Role/team=alice@example.com`) || !strings.Contains(out, `"kind":"AllowList"`) {
+		t.Fatalf("lost legal resource identity: %s, %v", out, err)
+	}
+}
+
 func TestOfflineClusterRejectsPartialOrAmbiguousInput(t *testing.T) {
 	t.Chdir(t.TempDir())
 	for _, input := range []string{
 		`{"apiVersion":"v1","kind":"List","items":[]} {"fixture-canary":true}`,
 		`{"apiVersion":"v1","kind":"List","metadata":{"continue":"fixture-canary"},"items":[]}`,
 		`{"apiVersion":"v1","kind":"List","items":null}`,
+		`{"apiVersion":"v1","kind":"List","items":[{"apiVersion":"v1","kind":"List","metadata":{"name":"nested"},"items":[]}]}`,
+		`{"apiVersion":"v1","kind":"ConfigMapList","items":[{"metadata":{"name":"invalid/name"}}]}`,
 		`{"apiVersion":"v1","kind":"Secret","metadata":{"name":"fixture-canary"}}`,
 		`{"apiVersion":"v1","kind":"List","items":[{"metadata":{"name":"api"}}]}`,
 		`{"apiVersion":"v1","kind":"ServiceList","items":[{"kind":"Secret","metadata":{"name":"api"}}]}`,
