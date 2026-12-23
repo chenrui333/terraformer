@@ -134,7 +134,7 @@ current-context: local
 			if tc.service == "secrets" {
 				// Even when selected, neither a controller-owned Secret nor a
 				// Helm release record may be refreshed or exported.
-				args = append(args, "--filter=Name=id;Value=sample/empty:sample/managed-web:sample/sh.helm.release.v1.demo.v1")
+				args = append(args, "--filter=Name=id;Value=sample/empty:sample/managed-web:sample/sh.helm.release.v1.demo.v1:sample/omit-this-chart-object:sample/omit-this-argo:sample/omit-this-eso")
 			}
 			api.seen.Clear()
 			run(t, root, "terraformer", append(args, "--report="+report)...)
@@ -363,6 +363,10 @@ func newFixtureAPI(t *testing.T) *fixtureAPI {
 		// The first page holds only objects that Terraform must not own.
 		excluded := fmt.Sprintf(`{"metadata":{"namespace":%q,"name":"omit-this-chart-object","labels":{"app.kubernetes.io/managed-by":"Helm"},
 			"annotations":{"meta.helm.sh/release-name":"demo","meta.helm.sh/release-namespace":"sample"}}}`, header.Metadata.Namespace)
+		if service == "secrets" {
+			excluded += `,{"metadata":{"namespace":"sample","name":"omit-this-argo","annotations":{"argocd.argoproj.io/tracking-id":"demo:/Secret:sample/omit-this-argo"}}},
+				{"metadata":{"namespace":"sample","name":"omit-this-eso","managedFields":[{"manager":"external-secrets","operation":"Update","fieldsType":"FieldsV1","fieldsV1":{"f:data":{}}}]},"data":{"config":"` + encodedCanary + `"}}`
+		}
 		if object := builtin[service]; object != "" {
 			excluded += "," + object
 		}

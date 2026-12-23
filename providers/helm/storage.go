@@ -15,6 +15,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/chenrui333/terraformer/providers/kubernetes/ownership"
 	_ "github.com/lib/pq" // Register the PostgreSQL driver for Helm's SQL storage.
 	chart "helm.sh/helm/v4/pkg/chart/v2"
 	chartutil "helm.sh/helm/v4/pkg/chart/v2/util"
@@ -81,10 +82,15 @@ func (d *helmReleaseDiscovery) read(namespace, name string) ([]*helmrelease.Rele
 	var out []*helmrelease.Release
 	seen := make(map[string]bool)
 	for {
-		next, err := d.page(driver, namespace, opts, func(ns string, data []byte) error {
-			r, err := decodeReleaseMetadata(data, ns, name)
+		next, err := d.page(driver, namespace, opts, func(item metav1.Object, kind string, data []byte) error {
+			r, err := decodeReleaseMetadata(data, item.GetNamespace(), name)
 			if err != nil {
 				return err
+			}
+			// Retain the revision as a tombstone. Dropping it here could
+			// make a previous deployed revision look safe to adopt.
+			if ownership.ForeignRelease(item, kind) {
+				r.Info = nil
 			}
 			out = append(out, r)
 			return nil
@@ -103,7 +109,7 @@ func (d *helmReleaseDiscovery) read(namespace, name string) ([]*helmrelease.Rele
 	}
 }
 
-func (d *helmReleaseDiscovery) page(driver, namespace string, opts metav1.ListOptions, visit func(string, []byte) error) (string, error) {
+func (d *helmReleaseDiscovery) page(driver, namespace string, opts metav1.ListOptions, visit func(metav1.Object, string, []byte) error) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	if driver == "configmap" || driver == "configmaps" {
@@ -113,7 +119,7 @@ func (d *helmReleaseDiscovery) page(driver, namespace string, opts metav1.ListOp
 		}
 		for i := range page.Items {
 			v := &page.Items[i]
-			if err := visit(v.Namespace, []byte(v.Data["release"])); err != nil {
+			if err := visit(v, "ConfigMap", []byte(v.Data["release"])); err != nil {
 				return "", fmt.Errorf("reading ConfigMap %s/%s: %w", v.Namespace, v.Name, err)
 			}
 		}
@@ -125,7 +131,7 @@ func (d *helmReleaseDiscovery) page(driver, namespace string, opts metav1.ListOp
 	}
 	for i := range page.Items {
 		v := &page.Items[i]
-		if err := visit(v.Namespace, v.Data["release"]); err != nil {
+		if err := visit(v, "Secret", v.Data["release"]); err != nil {
 			return "", fmt.Errorf("reading Secret %s/%s: %w", v.Namespace, v.Name, err)
 		}
 	}

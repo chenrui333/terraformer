@@ -49,7 +49,7 @@ func (s *SecretData) initResources(clientset kubernetes.Interface) error {
 	return listItems(ctx, &s.KubernetesService, list, func(obj runtime.Object) {
 		secret := obj.(*corev1.Secret)
 		name := secret.Namespace + "/" + secret.Name
-		if len(secret.Data) == 0 || s.skipObject(secret, terraformType, name, false) {
+		if len(secret.Data) == 0 || s.skipObject(secret, "", "Secret", terraformType, name, false) {
 			return
 		}
 

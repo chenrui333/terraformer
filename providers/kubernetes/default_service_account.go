@@ -41,7 +41,7 @@ func (d *DefaultServiceAccount) initResources(clientset kubernetes.Interface) er
 	return listItems(context.Background(), &d.KubernetesService, list, func(obj runtime.Object) {
 		account := obj.(metav1.Object)
 		name := account.GetNamespace() + "/" + account.GetName()
-		if account.GetName() != defaultServiceAccountName || d.skipObject(account, terraformType, name, false) {
+		if account.GetName() != defaultServiceAccountName || d.skipObject(account, "", "ServiceAccount", terraformType, name, false) {
 			return
 		}
 

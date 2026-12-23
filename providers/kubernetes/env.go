@@ -82,7 +82,7 @@ func (e *Env) initResourceList(client dynamic.Interface, gv schema.GroupVersion,
 	return e.listPatchItems(client, gv, resource, terraformType, func(obj runtime.Object) {
 		item := *obj.(*unstructured.Unstructured)
 		importID := metadataPatchID(apiVersion, resource.Kind, item.GetNamespace(), item.GetName(), resource.Namespaced)
-		if e.skipObject(&item, terraformType, importID, false) {
+		if e.skipObject(&item, gv.Group, resource.Kind, terraformType, importID, false) {
 			return
 		}
 		for _, container := range envContainers(item, resource.Kind) {

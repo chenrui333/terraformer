@@ -202,7 +202,7 @@ func TestKindSkipsForeignObjects(t *testing.T) {
 	}{
 		{want: []string{"sample/rendered"}},
 		{service: "deployment_v1", ids: []string{"sample/chart"}, want: []string{"sample/rendered"}},
-		{service: "config_map_v1", ids: []string{"sample/chart", "sample/sh.helm.release.v1.demo.v1"}, want: []string{"sample/chart", "sample/rendered"}},
+		{service: "config_map_v1", ids: []string{"sample/chart", "sample/sh.helm.release.v1.demo.v1"}, want: []string{"sample/rendered"}},
 	} {
 		kind := &Kind{Version: "v1", Name: "ConfigMap", Namespaced: true, TerraformType: "kubernetes_config_map_v1"}
 		if tc.ids != nil {
@@ -219,6 +219,47 @@ func TestKindSkipsForeignObjects(t *testing.T) {
 		if !slices.Equal(got, tc.want) {
 			t.Errorf("filter %s=%v selected %v, want %v", tc.service, tc.ids, got, tc.want)
 		}
+	}
+}
+
+func TestManifestDesiredMetadata(t *testing.T) {
+	const object = `{"apiVersion":"karpenter.k8s.aws/v1","kind":"EC2NodeClass","metadata":{"name":"worker",
+		"finalizers":["karpenter.k8s.aws/termination","example.org/keep"],
+		"annotations":{"karpenter.k8s.aws/ec2nodeclass-hash":"123","karpenter.k8s.aws/ec2nodeclass-hash-version":"v3","kubectl.kubernetes.io/last-applied-configuration":"old","example.org/keep":"yes"}},
+		"spec":{"role":"worker","associatePublicIPAddress":false}}`
+	var manifest map[string]any
+	if err := json.Unmarshal([]byte(object), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	r := terraformutils.NewSimpleResource("worker", "worker", manifestTerraformResourceName, "kubernetes", nil)
+	r.InstanceState.SetTypedAttributes([]byte(`{"manifest":` + object + `,"object":` + object + `}`))
+	r.Item = map[string]any{"manifest": manifest}
+	k := &Kind{Group: "karpenter.k8s.aws", Name: "EC2NodeClass", TerraformType: manifestTerraformResourceName}
+	k.Resources = []terraformutils.Resource{r}
+	if err := k.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	var attrs map[string]map[string]any
+	if err := json.Unmarshal(k.Resources[0].InstanceState.TypedAttributes, &attrs); err != nil {
+		t.Fatal(err)
+	}
+	meta := manifest["metadata"].(map[string]any)
+	if !reflect.DeepEqual(attrs["manifest"], manifest) || !reflect.DeepEqual(meta["annotations"], map[string]any{"example.org/keep": "yes"}) ||
+		!reflect.DeepEqual(meta["finalizers"], []any{"example.org/keep"}) || manifest["spec"].(map[string]any)["associatePublicIPAddress"] != false ||
+		len(attrs["object"]["metadata"].(map[string]any)["annotations"].(map[string]any)) != 4 {
+		t.Fatalf("desired and observed metadata diverged incorrectly: %v", attrs)
+	}
+}
+
+func TestExternalSecretsExcludedBeforeDiscovery(t *testing.T) {
+	resource := metav1.APIResource{Name: "externalsecrets", Kind: "ExternalSecret", Verbs: metav1.Verbs{"create", "delete", "get", "list", "patch"}}
+	if _, _, ok := selectImportResourceName(nil, "external-secrets.io", "v1", resource, func(string) bool { return true }); ok {
+		t.Fatal("ExternalSecret exposed as a manifest")
+	}
+	client := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
+	patch := &MetadataPatch{AttributeName: "annotations"}
+	if err := patch.initResources(client, []*metav1.APIResourceList{{GroupVersion: "external-secrets.io/v1", APIResources: []metav1.APIResource{resource}}}); err != nil || len(client.Actions()) != 0 {
+		t.Fatalf("metadata patch attempted to read sensitive objects: %v", err)
 	}
 }
 

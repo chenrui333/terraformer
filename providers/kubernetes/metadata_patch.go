@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/chenrui333/terraformer/providers/kubernetes/ownership"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/iancoleman/strcase"
 
@@ -70,7 +71,7 @@ func (m *MetadataPatch) initResources(client dynamic.Interface, lists []*metav1.
 			return fmt.Errorf("kubernetes: metadata patch discovery: %w", err)
 		}
 		for _, resource := range list.APIResources {
-			if !metadataPatchSupportsResource(resource) {
+			if ownership.SensitiveGroup(gv.Group) || !metadataPatchSupportsResource(resource) {
 				continue
 			}
 			if err := m.initResourceList(client, gv, resource); err != nil {
@@ -87,7 +88,7 @@ func (m *MetadataPatch) initResourceList(client dynamic.Interface, gv schema.Gro
 	return m.listPatchItems(client, gv, resource, terraformType, func(obj runtime.Object) {
 		item := *obj.(*unstructured.Unstructured)
 		importID := metadataPatchID(apiVersion, resource.Kind, item.GetNamespace(), item.GetName(), resource.Namespaced)
-		if m.skipObject(&item, terraformType, importID, false) {
+		if m.skipObject(&item, gv.Group, resource.Kind, terraformType, importID, false) {
 			return
 		}
 		values := metadataPatchValues(item, m.AttributeName)
