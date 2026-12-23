@@ -123,7 +123,7 @@ func ForeignRelease(item metav1.Object, kind string) bool {
 }
 
 func hasStackLabels(labels map[string]string) bool {
-	for _, prefix := range []string{"ingress.k8s.aws/", "service.k8s.aws/", "gateway.k8s.aws/"} {
+	for _, prefix := range []string{"ingress.k8s.aws/", "service.k8s.aws/", "gateway.k8s.aws.alb/", "gateway.k8s.aws.nlb/"} {
 		if labels[prefix+"stack"] != "" || (labels[prefix+"stack-namespace"] != "" && labels[prefix+"stack-name"] != "") {
 			return true
 		}

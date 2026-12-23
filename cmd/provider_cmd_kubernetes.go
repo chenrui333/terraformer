@@ -13,6 +13,7 @@ import (
 
 func init() {
 	registerProvider("kubernetes", newCmdKubernetesImporter, newKubernetesProvider)
+	kubernetesInventory = writeKubernetesInventory
 }
 
 func newCmdKubernetesImporter(options ImportOptions) *cobra.Command {

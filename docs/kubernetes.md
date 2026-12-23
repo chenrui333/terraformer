@@ -35,6 +35,34 @@ Terraformer intentionally skips `PodCertificateRequest` (`podcertificaterequests
 Terraformer also skips native runtime or controller-generated APIs such as `ResourceSlice`, `PodScheduling`/`PodSchedulingContext`, `IPAddress`, `PodGroup`, `CompositePodGroup`, `Eviction`, `EvictionRequest`, `ControllerRevision`, `LeaseCandidate`, `CSINode`, `CSIStorageCapacity`, and `VolumeAttachment`, even when an older served version is not recognized by the pinned typed client.
 Structured unsupported-resource metadata for these Kubernetes import-policy skips is tracked in `providers/kubernetes/unsupported_resources.json`.
 
+#### Offline ownership inventory
+
+```sh
+kubectl get deployments,services,serviceaccounts,ingresses -A -o json --show-managed-fields > objects.json
+terraformer inventory kubernetes --file objects.json
+```
+
+Only the first command contacts a cluster. The second reads a local `v1/List`
+or typed list such as `apps/v1 DeploymentList` (JSON, at most 64 MiB) and
+writes a versioned report to stdout. It needs no kubeconfig, cloud credentials
+or provider plugin. Use a build that includes Kubernetes. Protect the input:
+even annotations and embedded manifests can contain credentials.
+
+The `resources` array is sorted by API group, kind, namespace and name.
+`ownership` is `external` for identified writers, `hint` for heuristic evidence
+only, or `unknown` when neither is available. `blocked` indicates that the
+ownership guard would withhold the object; `false` does not mean adoption is
+safe. `metadata_only` marks sensitive objects including Secrets and External
+Secrets. Reports never copy payloads, raw labels, annotations or specs. The
+`relationships` array lists selected references, such as IAM roles and route
+backends, not ownership claims. Treat identifiers in the report as private.
+
+Use one snapshot per cluster. Duplicate identities, incomplete pages and
+invalid lists fail without a partial report. `scope: snapshot` describes
+only the objects supplied, not the completeness or identity of a cluster.
+Missing objects do not prove deletion. Omitting `--show-managed-fields` can
+hide writers. This report is not input to AWS comparison or adoption.
+
 #### Controller ownership
 
 An exact ID no longer overrides Helm ownership. Detach the object from its previous manager before adoption. Back up existing state and review removed addresses before replacing generated output: a skipped resource is **not** a request to delete it.

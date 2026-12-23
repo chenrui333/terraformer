@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"strings"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
 	"github.com/spf13/cobra"
@@ -13,17 +15,32 @@ import (
 type inventoryReader func(context.Context, string, string, []string) (inventory.Snapshot, error)
 
 var inventorySource inventoryReader
+var kubernetesInventory func(io.Writer, string) error
 
 func newInventoryCmd(read inventoryReader) *cobra.Command {
-	var region, profile string
-	var kinds []string
-	cmd := &cobra.Command{Use: "inventory aws", Short: "Read selected AWS resource identities as JSON without generating configuration or state", Args: cobra.ExactArgs(1), SilenceErrors: false,
+	var region, profile, file string
+	var kinds, sources []string
+	cmd := &cobra.Command{
+		Short: "Read inventory as JSON without generating configuration or state",
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if args[0] != "aws" {
-				return errors.New("inventory supports aws only")
-			}
 			if cmd.Flags().Changed("report") {
 				return errors.New("inventory writes JSON only to stdout; --report is not supported")
+			}
+			if args[0] == "kubernetes" && kubernetesInventory != nil {
+				if cmd.Flags().Changed("profile") || cmd.Flags().Changed("region") || cmd.Flags().Changed("types") {
+					return errors.New("AWS flags are not supported for Kubernetes inventory")
+				}
+				if file == "" {
+					return errors.New("provide --file with a kubectl JSON list for Kubernetes inventory")
+				}
+				return kubernetesInventory(cmd.OutOrStdout(), file)
+			}
+			if args[0] != "aws" || read == nil {
+				return errors.New("unsupported inventory source for this build")
+			}
+			if cmd.Flags().Changed("file") {
+				return errors.New("--file is only supported for Kubernetes inventory")
 			}
 			snapshot, err := read(cmd.Context(), profile, region, kinds)
 			if err != nil {
@@ -42,8 +59,17 @@ func newInventoryCmd(read inventoryReader) *cobra.Command {
 			}
 			return nil
 		}}
-	cmd.Flags().StringVar(&profile, "profile", "", "AWS shared config profile")
-	cmd.Flags().StringVar(&region, "region", "", "one AWS region, or global for IAM")
-	cmd.Flags().StringSliceVar(&kinds, "types", nil, "comma-separated AWS types: aws_vpc, aws_subnet, aws_security_group, aws_db_instance, aws_rds_cluster or aws_iam_role")
+	if read != nil {
+		sources = append(sources, "aws")
+		cmd.Flags().StringVar(&profile, "profile", "", "AWS shared config profile")
+		cmd.Flags().StringVar(&region, "region", "", "one AWS region, or global for IAM")
+		cmd.Flags().StringSliceVar(&kinds, "types", nil, "comma-separated AWS types: aws_vpc, aws_subnet, aws_security_group, aws_db_instance, aws_rds_cluster or aws_iam_role")
+	}
+	if kubernetesInventory != nil {
+		sources = append(sources, "kubernetes")
+		cmd.Flags().StringVar(&file, "file", "", "offline Kubernetes JSON list from kubectl get -o json --show-managed-fields")
+	}
+	cmd.Use = "inventory " + strings.Join(sources, "|")
+	cmd.ValidArgs = sources
 	return cmd
 }

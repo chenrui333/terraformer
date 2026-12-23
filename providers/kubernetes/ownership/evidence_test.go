@@ -61,6 +61,8 @@ func TestClusterScopedAndStackWriters(t *testing.T) {
 		{`{"ingress.k8s.aws/stack":"frontend"}`, `{"f:spec":{}}`, true, true},
 		{`{"service.k8s.aws/stack-namespace":"team","service.k8s.aws/stack-name":"web"}`, `{"f:metadata":{}}`, true, false},
 		{`{"service.k8s.aws/stack-name":"web"}`, `{"f:spec":{}}`, false, false},
+		{`{"gateway.k8s.aws.alb/stack-namespace":"edge","gateway.k8s.aws.alb/stack-name":"shared"}`, `{"f:spec":{}}`, true, true},
+		{`{"gateway.k8s.aws.nlb/stack-namespace":"edge","gateway.k8s.aws.nlb/stack-name":"private"}`, `{"f:spec":{}}`, true, true},
 	} {
 		e := inspectJSON(t, `{"apiVersion":"elbv2.k8s.aws/v1beta1","kind":"TargetGroupBinding","metadata":{"labels":`+tc.labels+`,"managedFields":[{"manager":"controller","fieldsV1":`+tc.fields+`}]}}`)
 		if e.Blocked != tc.blocked || (len(e.Owners) != 0) != tc.owned {
