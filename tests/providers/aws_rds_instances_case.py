@@ -144,6 +144,11 @@ def case(key):
                 "identifier", "id", "replicate_source_db", "replicate_source_db_cluster", "manage_master_user_password",
                 "skip_final_snapshot", "password", "domain"))
         if kind == "aws_db_option_group":
+            settings = {o["option_name"]: {s["name"]: s["value"] for s in o["option_settings"]} for o in attrs["option"]}
+            agent = next(o for o in attrs["option"] if o["option_name"] == "OEM_AGENT")
+            if (settings != {"OEM_AGENT": {"OMS_HOST": "oms.example.test", "OMS_PORT": "4903"}, "Timezone": {"TIME_ZONE": "UTC"}}
+                    or agent["vpc_security_group_memberships"] != ["sg-0123456789abcdef0"]):
+                raise RuntimeError("option group lost explicit settings or network ownership")
             options = sorted(f"{o['option_name']}:{o['port']}:{o['version']}:{len(o['option_settings'])}" for o in attrs["option"])
             return "|".join([attrs["id"], *options])
         return "|".join(str(attrs[name]) for name in ("id", "customer_aws_id", "enabled", "source_type"))

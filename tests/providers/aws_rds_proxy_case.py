@@ -22,6 +22,15 @@ def case(key):
         }
 
     proxies = {name: proxy(name) for name in ("fixture-aurora", "fixture-orders")}
+    endpoint = {
+        "DBProxyName": "fixture-aurora", "DBProxyEndpointName": "fixture-reader",
+        "DBProxyEndpointArn": f"{arn}:db-proxy-endpoint:prx-endpoint-reader",
+        "Endpoint": "fixture-reader.proxy.example.test", "TargetRole": "READ_ONLY",
+        "Status": "available", "IsDefault": False, "VpcId": "vpc-0123456789abcdef0",
+        "VpcSecurityGroupIds": items("member", "sg-0123456789abcdef1"),
+        "VpcSubnetIds": items("member", "subnet-0123456789abcdef2", "subnet-0123456789abcdef3"),
+    }
+    tagged = {endpoint["DBProxyEndpointArn"], *(p["DBProxyArn"] for p in proxies.values())}
     cluster = {"Type": "TRACKED_CLUSTER", "RdsResourceId": "fixture-cluster", "Port": 3306}
     # RDS adds the members of a tracked cluster; nobody registered them.
     members = [{"Type": "RDS_INSTANCE", "RdsResourceId": f"fixture-cluster-{n}", "TrackedClusterId": "fixture-cluster",
@@ -55,9 +64,16 @@ def case(key):
                 "TargetGroupArn": f"{arn}:target-group:prx-tg-{name}", "ConnectionPoolConfig": {
                     "ConnectionBorrowTimeout": 0, "MaxConnectionsPercent": 80, "MaxIdleConnectionsPercent": 0,
                     "SessionPinningFilters": items("member", "EXCLUDE_VARIABLE_SETS")}}))
-        if name in proxies and action == "DescribeDBProxyEndpoints" and params == {"DBProxyName": name}:
-            return xml(DBProxyEndpoints=items("member", {
-                "DBProxyName": name, "DBProxyEndpointName": "default", "IsDefault": True, "Status": "available"}))
+        if name in proxies and action == "DescribeDBProxyEndpoints":
+            if params == {"DBProxyName": name}:
+                return xml(DBProxyEndpoints=items("member", {
+                    "DBProxyName": name, "DBProxyEndpointName": "default", "IsDefault": True, "Status": "available"}),
+                    Marker="endpoints-2" if name == "fixture-aurora" else None)
+            if params == {"DBProxyName": "fixture-aurora", "Marker": "endpoints-2"}:
+                return xml(DBProxyEndpoints=items("member", endpoint,
+                           {**endpoint, "DBProxyEndpointName": "old-reader", "Status": "deleting"}))
+            if params == {"DBProxyName": "fixture-aurora", "DBProxyEndpointName": "fixture-reader"}:
+                return xml(DBProxyEndpoints=items("member", endpoint))
         if action == "DescribeDBProxyTargets":
             query = {"DBProxyName": name, "TargetGroupName": "default"}
             if name == "fixture-orders" and params == query:
@@ -66,11 +82,16 @@ def case(key):
                 return xml(Targets=items("member", *members), Marker="targets-2")
             if name == "fixture-aurora" and params == {**query, "Marker": "targets-2"}:
                 return xml(Targets=items("member", cluster))
-        if action == "ListTagsForResource" and params.get("ResourceName") in {p["DBProxyArn"] for p in proxies.values()}:
+        if action == "ListTagsForResource" and params.get("ResourceName") in tagged:
             return xml(TagList=items("Tag", {"Key": "Environment", "Value": "fixture"}))
         return None
 
     def identity(kind, attrs):
+        if kind == "aws_db_proxy_endpoint":
+            if (attrs["db_proxy_name"] != "fixture-aurora" or attrs["db_proxy_endpoint_name"] != "fixture-reader"
+                    or attrs["is_default"] or attrs["vpc_security_group_ids"] != ["sg-0123456789abcdef1"]):
+                raise RuntimeError("incorrect proxy endpoint owner or network")
+            return f"{attrs['id']}|{attrs['target_role']}"
         if kind == "aws_db_proxy_default_target_group":
             pool = attrs["connection_pool_config"][0]
             return f"{attrs['id']}|{pool['connection_borrow_timeout']}|{pool['max_idle_connections_percent']}"
@@ -82,6 +103,7 @@ def case(key):
         key, "rds", "rds", respond,
         expected={
             "aws_db_proxy": [f"{name}|True|REQUIRED" for name in sorted(proxies)],
+            "aws_db_proxy_endpoint": ["fixture-aurora/fixture-reader|READ_ONLY"],
             "aws_db_proxy_default_target_group": [f"{name}|0|0" for name in sorted(proxies)],
             "aws_db_proxy_target": [
                 "fixture-aurora/default/TRACKED_CLUSTER/fixture-cluster|fixture-cluster|None",
@@ -89,7 +111,8 @@ def case(key):
             ],
         },
         discovery=["DescribeDBProxies", "DescribeDBProxyTargetGroups", "DescribeDBProxyTargets", "DescribeDBProxyEndpoints"],
-        reads=["DescribeDBProxies", "DescribeDBProxyTargetGroups", "DescribeDBProxyTargets", "ListTagsForResource"],
+        reads=["DescribeDBProxies", "DescribeDBProxyTargetGroups", "DescribeDBProxyTargets",
+               "DescribeDBProxyEndpoints", "ListTagsForResource"],
     )
     result["identity"] = identity
     return result

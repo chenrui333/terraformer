@@ -342,6 +342,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_dms_replication_subnet_group`
     * `aws_dms_replication_task`
     * `aws_dms_s3_endpoint`
+    * DMS instances, endpoints and tasks use their identifiers, not their ARNs, as import IDs. Tasks retain references to the instance and endpoint ARNs. DMS-managed read-only endpoints and subnet groups are skipped. Prefer Secrets Manager references or IAM roles: DMS does not return connection passwords.
 *   `docdb`
     * `aws_docdb_cluster`
     * `aws_docdb_cluster_instance`
@@ -739,6 +740,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_db_proxy_default_target_group`
     * `aws_db_proxy_endpoint`
     * `aws_db_proxy_target`
+    * Proxy targets represent registrations, not individual members of a tracked cluster. Custom proxy endpoints use `proxy-name/endpoint-name`; Terraformer skips default endpoints and endpoints being created or deleted.
     * `aws_db_cluster_snapshot`
     * `aws_db_parameter_group`
     * `aws_db_snapshot`

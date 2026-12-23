@@ -75,16 +75,16 @@ func (g *DmsGenerator) InitResources() error {
 	svc := (*databasemigrationserviceSDKReader)(databasemigrationservice.NewFromConfig(config))
 
 	if err := g.loadReplicationInstances(svc); err != nil {
-		return err
+		return awsDiscoveryError("DMS replication instances", err)
 	}
 	if err := g.loadReplicationSubnetGroups(svc); err != nil {
-		return err
+		return awsDiscoveryError("DMS replication subnet groups", err)
 	}
 	if err := g.loadEndpoints(svc); err != nil {
-		return err
+		return awsDiscoveryError("DMS endpoints", err)
 	}
 	if err := g.loadReplicationTasks(svc); err != nil {
-		return err
+		return awsDiscoveryError("DMS replication tasks", err)
 	}
 	if err := g.loadOptionalResources([]dmsOptionalResourceLoader{
 		{name: "certificates", load: func() error { return g.loadCertificates(svc) }},
@@ -283,7 +283,7 @@ func newDMSReplicationInstanceResource(instance dmstypes.ReplicationInstance) (t
 
 func newDMSReplicationSubnetGroupResource(group dmstypes.ReplicationSubnetGroup) (terraformutils.Resource, bool) {
 	identifier := StringValue(group.ReplicationSubnetGroupIdentifier)
-	if identifier == "" || !dmsStableStatusImportable(StringValue(group.SubnetGroupStatus)) {
+	if identifier == "" || (group.IsReadOnly != nil && *group.IsReadOnly) || !dmsStableStatusImportable(StringValue(group.SubnetGroupStatus)) {
 		return terraformutils.Resource{}, false
 	}
 	return terraformutils.NewSimpleResource(
@@ -465,7 +465,7 @@ func dmsReplicationInstanceImportable(instance dmstypes.ReplicationInstance) boo
 }
 
 func dmsEndpointImportable(endpoint dmstypes.Endpoint) bool {
-	if strings.EqualFold(StringValue(endpoint.EngineName), dmsEndpointEngineS3) {
+	if (endpoint.IsReadOnly != nil && *endpoint.IsReadOnly) || strings.EqualFold(StringValue(endpoint.EngineName), dmsEndpointEngineS3) {
 		return false
 	}
 	return dmsStableStatusImportable(StringValue(endpoint.Status))

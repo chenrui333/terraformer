@@ -320,7 +320,8 @@ func (g *RDSGenerator) loadDBProxyEndpoints(svc *rdsSDKReader, proxyName string)
 		}
 		for _, endpoint := range page.DBProxyEndpoints {
 			endpointName := StringValue(endpoint.DBProxyEndpointName)
-			if endpointName == "" || rdsDefaultDBProxyEndpoint(endpoint) {
+			if endpointName == "" || StringValue(endpoint.DBProxyName) != proxyName ||
+				rdsDefaultDBProxyEndpoint(endpoint) || !rdsStatusImportable(string(endpoint.Status)) {
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(

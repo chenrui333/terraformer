@@ -110,7 +110,8 @@ func newSecretsManagerSecretRotationResource(secretArn, secretName string) terra
 		secretName,
 		"aws_secretsmanager_secret_rotation",
 		"aws",
-		map[string]string{"secret_id": secretArn},
+		// DescribeSecret does not return this provider-only default.
+		map[string]string{"secret_id": secretArn, "rotate_immediately": "true"},
 		secretsmanagerAllowEmptyValues,
 		map[string]interface{}{})
 }
