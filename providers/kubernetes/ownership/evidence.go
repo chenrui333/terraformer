@@ -51,8 +51,14 @@ func SensitiveGroup(group string) bool {
 // Metadata is the discovery guard. Typed list items commonly have no TypeMeta;
 // use the requested group and kind rather than guessing from the object.
 func Metadata(item metav1.Object, group, kind string) Evidence {
-	e := writers(item, group, kind)
 	labels, annotations := item.GetLabels(), item.GetAnnotations()
+	stack := group == "elbv2.k8s.aws" && kind == "TargetGroupBinding" && hasStackLabels(labels)
+	e := writers(item, group, kind, stack)
+	if stack {
+		// A generated binding may have lost its managed fields. Withhold
+		// ambiguous candidates without asserting ownership from labels.
+		e.Hints = append(e.Hints, "aws-load-balancer-controller:stack-labels")
+	}
 	if labels["app.kubernetes.io/managed-by"] == "Helm" {
 		name, namespace := annotations["meta.helm.sh/release-name"], annotations["meta.helm.sh/release-namespace"]
 		if resourceName.MatchString(name) && resourceName.MatchString(namespace) {
@@ -106,24 +112,61 @@ func Metadata(item metav1.Object, group, kind string) Evidence {
 		}
 	}
 	e.Owners, e.Hints = sorted(e.Owners), sorted(e.Hints)
-	e.Blocked = e.MetadataOnly || len(e.Owners) != 0
+	e.Blocked = stack || e.MetadataOnly || len(e.Owners) != 0
 	return e
 }
 
 // ForeignRelease checks writers of the release record itself. Helm is expected
 // to write its own storage, but a GitOps reconciler must not be displaced.
 func ForeignRelease(item metav1.Object, kind string) bool {
-	return len(writers(item, "", kind).Owners) != 0
+	return len(writers(item, "", kind, false).Owners) != 0
 }
 
-func writers(item metav1.Object, group, kind string) Evidence {
+func hasStackLabels(labels map[string]string) bool {
+	for _, prefix := range []string{"ingress.k8s.aws/", "service.k8s.aws/", "gateway.k8s.aws/"} {
+		if labels[prefix+"stack"] != "" || (labels[prefix+"stack-namespace"] != "" && labels[prefix+"stack-name"] != "") {
+			return true
+		}
+	}
+	return false
+}
+
+func selfTracked(target, group, kind string, item metav1.Object) bool {
+	gk, id, ok := strings.Cut(target, ":")
+	if !ok || gk != group+"/"+kind {
+		return false
+	}
+	ns, name, ok := strings.Cut(id, "/")
+	// Argo can record the application's destination namespace even for a
+	// cluster-scoped resource. A namespaced resource must still match exactly.
+	return ok && name != "" && name == item.GetName() && (item.GetNamespace() == "" || ns == item.GetNamespace())
+}
+
+func ownsDesiredFields(entry metav1.ManagedFieldsEntry) bool {
+	var fields map[string]json.RawMessage
+	if entry.FieldsV1 == nil || json.NewDecoder(entry.FieldsV1.GetRawReader()).Decode(&fields) != nil {
+		return false
+	}
+	for key := range fields {
+		switch key {
+		case "f:metadata", "f:status", "f:apiVersion", "f:kind":
+			continue
+		}
+		if strings.HasPrefix(key, "f:") {
+			return true
+		}
+	}
+	return false
+}
+
+func writers(item metav1.Object, group, kind string, stack bool) Evidence {
 	var e Evidence
 	for _, ref := range item.GetOwnerReferences() {
 		e.Owners = append(e.Owners, "ownerReference:"+ref.APIVersion+":"+ref.Kind+"/"+ref.Name)
 	}
 	if tracking := item.GetAnnotations()["argocd.argoproj.io/tracking-id"]; tracking != "" {
 		app, target, ok := strings.Cut(tracking, ":")
-		if ok && resourceName.MatchString(app) && item.GetName() != "" && target == group+"/"+kind+":"+item.GetNamespace()+"/"+item.GetName() {
+		if ok && resourceName.MatchString(app) && selfTracked(target, group, kind, item) {
 			e.Owners = append(e.Owners, "argocd:"+app)
 		} else {
 			e.Hints = append(e.Hints, "argocd:non-self-tracking")
@@ -133,7 +176,11 @@ func writers(item metav1.Object, group, kind string) Evidence {
 		if entry.Subresource != "" || entry.Manager == "" {
 			continue
 		}
-		switch entry.Manager {
+		manager := entry.Manager
+		if stack && manager == "controller" {
+			manager = "aws-load-balancer-controller"
+		}
+		switch manager {
 		case "argocd-controller", "argocd-application-controller", "argocd-server", "helm-controller", "kustomize-controller", "external-secrets", "external-secrets-operator", "aws-load-balancer-controller", "karpenter", "helm", "Helm":
 		default:
 			e.Hints = append(e.Hints, "managedFields:other")
@@ -141,15 +188,13 @@ func writers(item metav1.Object, group, kind string) Evidence {
 		}
 		// Controller-maintained finalizers, annotations and status do not
 		// imply ownership of a user-authored NodePool, Ingress or Gateway.
-		var fields map[string]json.RawMessage
-		if entry.FieldsV1 != nil && json.NewDecoder(entry.FieldsV1.GetRawReader()).Decode(&fields) == nil &&
-			(fields["f:spec"] != nil || fields["f:data"] != nil || fields["f:binaryData"] != nil || fields["f:rules"] != nil || fields["f:subjects"] != nil) {
-			if (entry.Manager == "helm" || entry.Manager == "Helm") && strings.HasPrefix(item.GetName(), "sh.helm.release.v1.") {
+		if ownsDesiredFields(entry) {
+			if (manager == "helm" || manager == "Helm") && strings.HasPrefix(item.GetName(), "sh.helm.release.v1.") {
 				continue
 			}
-			e.Owners = append(e.Owners, "managedFields:"+entry.Manager)
+			e.Owners = append(e.Owners, "managedFields:"+manager)
 		} else {
-			e.Hints = append(e.Hints, "managedFields:"+entry.Manager)
+			e.Hints = append(e.Hints, "managedFields:"+manager)
 		}
 	}
 	return e

@@ -45,6 +45,30 @@ func TestWriters(t *testing.T) {
 	}
 }
 
+func TestClusterScopedAndStackWriters(t *testing.T) {
+	storage := inspectJSON(t, `{"apiVersion":"storage.k8s.io/v1","kind":"StorageClass","metadata":{"name":"fast",
+		"annotations":{"argocd.argoproj.io/tracking-id":"app:storage.k8s.io/StorageClass:prod/fast"},
+		"managedFields":[{"manager":"kustomize-controller","fieldsV1":{"f:provisioner":{}}}]}}`)
+	if !storage.Blocked || !slices.Equal(storage.Owners, []string{"argocd:app", "managedFields:kustomize-controller"}) {
+		t.Fatalf("lost cluster-scoped writers: %+v", storage)
+	}
+	for _, tc := range []struct {
+		labels  string
+		fields  string
+		blocked bool
+		owned   bool
+	}{
+		{`{"ingress.k8s.aws/stack":"frontend"}`, `{"f:spec":{}}`, true, true},
+		{`{"service.k8s.aws/stack-namespace":"team","service.k8s.aws/stack-name":"web"}`, `{"f:metadata":{}}`, true, false},
+		{`{"service.k8s.aws/stack-name":"web"}`, `{"f:spec":{}}`, false, false},
+	} {
+		e := inspectJSON(t, `{"apiVersion":"elbv2.k8s.aws/v1beta1","kind":"TargetGroupBinding","metadata":{"labels":`+tc.labels+`,"managedFields":[{"manager":"controller","fieldsV1":`+tc.fields+`}]}}`)
+		if e.Blocked != tc.blocked || (len(e.Owners) != 0) != tc.owned {
+			t.Errorf("unexpected stack ownership for %s: %+v", tc.labels, e)
+		}
+	}
+}
+
 func TestSensitiveInventory(t *testing.T) {
 	for _, input := range []string{
 		`{"apiVersion":"external-secrets.io/v1","kind":"ExternalSecret","metadata":{"annotations":{"kubectl.kubernetes.io/last-applied-configuration":"canary"}},"spec":{"target":{"template":{"data":{"config":"canary"}}}}}`,
