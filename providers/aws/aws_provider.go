@@ -390,6 +390,8 @@ func (p *AWSProvider) GetSupportedService() map[string]terraformutils.ServiceGen
 	services["kms"] = &AwsFacade{service: &KmsGenerator{}}
 	services["nacl"] = &AwsFacade{service: &NaclGenerator{}}
 	services["nat"] = &AwsFacade{service: &NatGatewayGenerator{}}
+	services["networkfirewall"] = &AwsFacade{service: &NetworkFirewallGenerator{}}
+	services["ram"] = &AwsFacade{service: &ramGenerator{}}
 	services["rds"] = &AwsFacade{service: &RDSGenerator{}}
 	services["route53"] = &AwsFacade{service: &Route53Generator{}}
 	services["route_table"] = &AwsFacade{service: &RouteTableGenerator{}}
@@ -402,6 +404,7 @@ func (p *AWSProvider) GetSupportedService() map[string]terraformutils.ServiceGen
 	services["vpc"] = &AwsFacade{service: &VpcGenerator{}}
 	services["vpc_endpoint"] = &AwsFacade{service: &VpcEndpointGenerator{}}
 	services["vpc_endpoint_service"] = &AwsFacade{service: &VpcEndpointServiceGenerator{}}
+	services["vpc_network"] = &AwsFacade{service: &vpcNetworkGenerator{}}
 	services["vpc_peering"] = &AwsFacade{service: &VpcPeeringConnectionGenerator{}}
 	services["vpn_connection"] = &AwsFacade{service: &VpnConnectionGenerator{}}
 	services["vpn_gateway"] = &AwsFacade{service: &VpnGatewayGenerator{}}
@@ -481,7 +484,6 @@ func extendedServices() map[string]terraformutils.ServiceGenerator {
 		"msk":                   &AwsFacade{service: &MskGenerator{}},
 		"mwaa":                  &AwsFacade{service: &MwaaGenerator{}},
 		"neptune":               &AwsFacade{service: &NeptuneGenerator{}},
-		"networkfirewall":       &AwsFacade{service: &NetworkFirewallGenerator{}},
 		"networkmanager":        &AwsFacade{service: &NetworkManagerGenerator{}},
 		"notifications":         &AwsFacade{service: &NotificationsGenerator{}},
 		"notificationscontacts": &AwsFacade{service: &NotificationsContactsGenerator{}},
@@ -491,8 +493,6 @@ func extendedServices() map[string]terraformutils.ServiceGenerator {
 		"pinpointsmsvoicev2":    &AwsFacade{service: &PinpointSMSVoiceV2Generator{}},
 		"pipes":                 &AwsFacade{service: &PipesGenerator{}},
 		"quicksight":            &AwsFacade{service: &QuickSightGenerator{}},
-		"ram":                   &AwsFacade{service: &ramGenerator{}},
-		"rds":                   &AwsFacade{service: &RDSGenerator{}},
 		"redshift":              &AwsFacade{service: &RedshiftGenerator{}},
 		"redshiftserverless":    &AwsFacade{service: &RedshiftServerlessGenerator{}},
 		"rekognition":           &AwsFacade{service: &RekognitionGenerator{}},
@@ -516,10 +516,6 @@ func extendedServices() map[string]terraformutils.ServiceGenerator {
 		"wafv2_regional":        &AwsFacade{service: NewWafv2RegionalGenerator()},
 		"verifiedaccess":        &AwsFacade{service: &VerifiedAccessGenerator{}},
 		"vpclattice":            &AwsFacade{service: &VPCLatticeGenerator{}},
-		"vpc_network":           &AwsFacade{service: &vpcNetworkGenerator{}},
-		"vpc_peering":           &AwsFacade{service: &VpcPeeringConnectionGenerator{}},
-		"vpn_connection":        &AwsFacade{service: &VpnConnectionGenerator{}},
-		"vpn_gateway":           &AwsFacade{service: &VpnGatewayGenerator{}},
 		"workspaces":            &AwsFacade{service: &WorkspacesGenerator{}},
 		"xray":                  &AwsFacade{service: &XrayGenerator{}},
 	}

@@ -18,8 +18,8 @@ import (
 
 func TestAWSCoreCatalog(t *testing.T) {
 	want := strings.Fields(`alb auto_scaling cloudfront customer_gateway ebs ec2 ec2_instance ecr eip eks
-		elasticache eni iam igw kms nacl nat rds route53 route_table s3 sg sns sqs subnet transit_gateway
-		vpc vpc_endpoint vpc_endpoint_service vpc_peering vpn_connection vpn_gateway`)
+		elasticache eni iam igw kms nacl nat networkfirewall ram rds route53 route_table s3 sg sns sqs subnet transit_gateway
+		vpc vpc_endpoint vpc_endpoint_service vpc_network vpc_peering vpn_connection vpn_gateway`)
 	provider := newAWSProvider()
 	if got := providerServices(provider); !slices.Equal(got, want) {
 		t.Fatalf("AWS core services = %v, want %v", got, want)
