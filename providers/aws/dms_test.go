@@ -3,13 +3,76 @@
 package aws
 
 import (
+	"encoding/json"
 	"errors"
+	"net/http"
+	"slices"
 	"testing"
 
 	dmstypes "github.com/aws/aws-sdk-go-v2/service/databasemigrationservice/types"
 	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
+
+func TestDMSFilteredEndpointDiscovery(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		filters []string
+		ids     []string
+	}{
+		{"only database", []string{"aws_dms_endpoint=orders"}, []string{"orders"}},
+		{"shared scan", []string{"dms_endpoint=orders", "dms_s3_endpoint=archive"}, []string{"archive", "orders"}},
+		{"non-ID sibling", []string{"dms_endpoint=orders", "Type=dms_s3_endpoint;Name=endpoint_type;Value=target"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := discoveryService(func(r *http.Request) (*http.Response, error) {
+				if op := r.Header.Get("X-Amz-Target"); op != "AmazonDMSv20160101.DescribeEndpoints" {
+					t.Fatalf("unexpected sibling discovery: %s", op)
+				}
+				var request struct{ Filters []dmstypes.Filter }
+				if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+					t.Fatal(err)
+				}
+				if tc.ids == nil {
+					if len(request.Filters) != 0 {
+						t.Fatal("typed non-ID selection must keep shared inventory open")
+					}
+				} else if len(request.Filters) != 1 || StringValue(request.Filters[0].Name) != "endpoint-id" ||
+					!slices.Equal(request.Filters[0].Values, tc.ids) {
+					t.Fatalf("wrong endpoint selection: %v", request.Filters)
+				}
+				return securityJSONResponse(200, `{"Endpoints":[{"EndpointIdentifier":"orders","Status":"active","EngineName":"mysql"}]}`)
+			})
+			g := DmsGenerator{AWSService: service}
+			if err := g.ParseFilters(tc.filters); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.InitResources(); err != nil {
+				t.Fatal(err)
+			}
+			if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != "orders" {
+				t.Fatal("lost selected endpoint")
+			}
+		})
+	}
+}
+
+func TestDMSRepeatedMarker(t *testing.T) {
+	calls := 0
+	g := DmsGenerator{AWSService: discoveryService(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if calls > 2 || r.Header.Get("X-Amz-Target") != "AmazonDMSv20160101.DescribeReplicationTasks" {
+			t.Fatal("task discovery continued past a cyclic marker or listed a sibling")
+		}
+		return securityJSONResponse(200, `{"ReplicationTasks":[],"Marker":"cycle"}`)
+	})}
+	if err := g.ParseFilters([]string{"dms_replication_task=orders"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.InitResources(); err == nil || calls != 2 {
+		t.Fatalf("expected pagination failure, got %v after %d requests", err, calls)
+	}
+}
 
 func TestDMSResourceName(t *testing.T) {
 	tests := []struct {
@@ -392,6 +455,13 @@ func TestNewDMSReplicationSubnetGroupResource(t *testing.T) {
 		SubnetGroupStatus:                dmsString("deleting"),
 	}); ok {
 		t.Fatal("deleting replication subnet group should be skipped")
+	}
+	if _, ok := newDMSReplicationSubnetGroupResource(dmstypes.ReplicationSubnetGroup{
+		ReplicationSubnetGroupIdentifier: dmsString("managed"),
+		SubnetGroupStatus:                dmsString("Complete"),
+		IsReadOnly:                       dmsBool(true),
+	}); ok {
+		t.Fatal("zero-ETL subnet group should be skipped")
 	}
 }
 

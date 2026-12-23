@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -45,12 +47,16 @@ type DmsGenerator struct {
 }
 
 type dmsOptionalResourceLoader struct {
+	kind string
 	name string
 	load func() error
 }
 
 func (g *DmsGenerator) loadOptionalResources(loaders []dmsOptionalResourceLoader) error {
 	for _, loader := range loaders {
+		if !awsWantsTypes(g.Filter, "dms_", loader.kind) {
+			continue
+		}
 		if err := loader.load(); err != nil {
 			if dmsOptionalResourceErrorSkippable(err) {
 				log.Printf("Skipping DMS %s: not found", loader.name)
@@ -75,21 +81,21 @@ func (g *DmsGenerator) InitResources() error {
 	svc := (*databasemigrationserviceSDKReader)(databasemigrationservice.NewFromConfig(config))
 
 	if err := g.loadReplicationInstances(svc); err != nil {
-		return err
+		return awsDiscoveryError("DMS replication instances", err)
 	}
 	if err := g.loadReplicationSubnetGroups(svc); err != nil {
-		return err
+		return awsDiscoveryError("DMS replication subnet groups", err)
 	}
 	if err := g.loadEndpoints(svc); err != nil {
-		return err
+		return awsDiscoveryError("DMS endpoints", err)
 	}
 	if err := g.loadReplicationTasks(svc); err != nil {
-		return err
+		return awsDiscoveryError("DMS replication tasks", err)
 	}
 	if err := g.loadOptionalResources([]dmsOptionalResourceLoader{
-		{name: "certificates", load: func() error { return g.loadCertificates(svc) }},
-		{name: "event subscriptions", load: func() error { return g.loadEventSubscriptions(svc) }},
-		{name: "replication configs", load: func() error { return g.loadReplicationConfigs(svc) }},
+		{kind: "dms_certificate", name: "certificates", load: func() error { return g.loadCertificates(svc) }},
+		{kind: "dms_event_subscription", name: "event subscriptions", load: func() error { return g.loadEventSubscriptions(svc) }},
+		{kind: "dms_replication_config", name: "replication configs", load: func() error { return g.loadReplicationConfigs(svc) }},
 	}); err != nil {
 		return err
 	}
@@ -97,11 +103,43 @@ func (g *DmsGenerator) InitResources() error {
 	return nil
 }
 
+// A single DescribeEndpoints scan covers both regular and S3 endpoints. Only
+// narrow it when every selected kind has an exact identifier filter.
+func (g *DmsGenerator) describeFilters(name string, kinds ...string) ([]dmstypes.Filter, bool) {
+	var ids map[string]bool
+	for _, kind := range kinds {
+		if !awsWantsTypes(g.Filter, "dms_", kind) {
+			continue
+		}
+		values := awsLookupValues(g.Filter, kind, "id")
+		if values == nil {
+			return nil, true
+		}
+		if ids == nil {
+			ids = values
+		} else {
+			maps.Copy(ids, values)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, false
+	}
+	return []dmstypes.Filter{{Name: &name, Values: slices.Sorted(maps.Keys(ids))}}, true
+}
+
 func (g *DmsGenerator) loadReplicationInstances(svc *databasemigrationserviceSDKReader) error {
-	p := databasemigrationservice.NewDescribeReplicationInstancesPaginator(svc, &databasemigrationservice.DescribeReplicationInstancesInput{})
+	filters, wanted := g.describeFilters("replication-instance-id", "dms_replication_instance")
+	if !wanted {
+		return nil
+	}
+	seen := awsPageTokens{}
+	p := databasemigrationservice.NewDescribeReplicationInstancesPaginator(svc, &databasemigrationservice.DescribeReplicationInstancesInput{Filters: filters})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeReplicationInstances", page.Marker, false); err != nil {
 			return err
 		}
 		for _, instance := range page.ReplicationInstances {
@@ -114,10 +152,18 @@ func (g *DmsGenerator) loadReplicationInstances(svc *databasemigrationserviceSDK
 }
 
 func (g *DmsGenerator) loadReplicationSubnetGroups(svc *databasemigrationserviceSDKReader) error {
-	p := databasemigrationservice.NewDescribeReplicationSubnetGroupsPaginator(svc, &databasemigrationservice.DescribeReplicationSubnetGroupsInput{})
+	filters, wanted := g.describeFilters("replication-subnet-group-id", "dms_replication_subnet_group")
+	if !wanted {
+		return nil
+	}
+	seen := awsPageTokens{}
+	p := databasemigrationservice.NewDescribeReplicationSubnetGroupsPaginator(svc, &databasemigrationservice.DescribeReplicationSubnetGroupsInput{Filters: filters})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeReplicationSubnetGroups", page.Marker, false); err != nil {
 			return err
 		}
 		for _, group := range page.ReplicationSubnetGroups {
@@ -130,18 +176,32 @@ func (g *DmsGenerator) loadReplicationSubnetGroups(svc *databasemigrationservice
 }
 
 func (g *DmsGenerator) loadEndpoints(svc *databasemigrationserviceSDKReader) error {
-	p := databasemigrationservice.NewDescribeEndpointsPaginator(svc, &databasemigrationservice.DescribeEndpointsInput{})
+	filters, wanted := g.describeFilters("endpoint-id", "dms_endpoint", "dms_s3_endpoint")
+	if !wanted {
+		return nil
+	}
+	regular := awsWantsTypes(g.Filter, "dms_", "dms_endpoint")
+	s3 := awsWantsTypes(g.Filter, "dms_", "dms_s3_endpoint")
+	seen := awsPageTokens{}
+	p := databasemigrationservice.NewDescribeEndpointsPaginator(svc, &databasemigrationservice.DescribeEndpointsInput{Filters: filters})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("DescribeEndpoints", page.Marker, false); err != nil {
+			return err
+		}
 		for _, endpoint := range page.Endpoints {
-			if resource, ok := newDMSEndpointResource(endpoint); ok {
-				g.Resources = append(g.Resources, resource)
+			if regular {
+				if resource, ok := newDMSEndpointResource(endpoint); ok {
+					g.Resources = append(g.Resources, resource)
+				}
 			}
-			if resource, ok := newDMSS3EndpointResource(endpoint); ok {
-				g.Resources = append(g.Resources, resource)
+			if s3 {
+				if resource, ok := newDMSS3EndpointResource(endpoint); ok {
+					g.Resources = append(g.Resources, resource)
+				}
 			}
 		}
 	}
@@ -149,10 +209,18 @@ func (g *DmsGenerator) loadEndpoints(svc *databasemigrationserviceSDKReader) err
 }
 
 func (g *DmsGenerator) loadReplicationTasks(svc *databasemigrationserviceSDKReader) error {
-	p := databasemigrationservice.NewDescribeReplicationTasksPaginator(svc, &databasemigrationservice.DescribeReplicationTasksInput{})
+	filters, wanted := g.describeFilters("replication-task-id", "dms_replication_task")
+	if !wanted {
+		return nil
+	}
+	seen := awsPageTokens{}
+	p := databasemigrationservice.NewDescribeReplicationTasksPaginator(svc, &databasemigrationservice.DescribeReplicationTasksInput{Filters: filters})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeReplicationTasks", page.Marker, false); err != nil {
 			return err
 		}
 		for _, task := range page.ReplicationTasks {
@@ -165,10 +233,14 @@ func (g *DmsGenerator) loadReplicationTasks(svc *databasemigrationserviceSDKRead
 }
 
 func (g *DmsGenerator) loadCertificates(svc *databasemigrationserviceSDKReader) error {
+	seen := awsPageTokens{}
 	p := databasemigrationservice.NewDescribeCertificatesPaginator(svc, &databasemigrationservice.DescribeCertificatesInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeCertificates", page.Marker, false); err != nil {
 			return err
 		}
 		for _, certificate := range page.Certificates {
@@ -181,10 +253,14 @@ func (g *DmsGenerator) loadCertificates(svc *databasemigrationserviceSDKReader) 
 }
 
 func (g *DmsGenerator) loadEventSubscriptions(svc *databasemigrationserviceSDKReader) error {
+	seen := awsPageTokens{}
 	p := databasemigrationservice.NewDescribeEventSubscriptionsPaginator(svc, &databasemigrationservice.DescribeEventSubscriptionsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeEventSubscriptions", page.Marker, false); err != nil {
 			return err
 		}
 		for _, subscription := range page.EventSubscriptionsList {
@@ -197,10 +273,14 @@ func (g *DmsGenerator) loadEventSubscriptions(svc *databasemigrationserviceSDKRe
 }
 
 func (g *DmsGenerator) loadReplicationConfigs(svc *databasemigrationserviceSDKReader) error {
+	seen := awsPageTokens{}
 	p := databasemigrationservice.NewDescribeReplicationConfigsPaginator(svc, &databasemigrationservice.DescribeReplicationConfigsInput{})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeReplicationConfigs", page.Marker, false); err != nil {
 			return err
 		}
 		for _, config := range page.ReplicationConfigs {
@@ -283,7 +363,7 @@ func newDMSReplicationInstanceResource(instance dmstypes.ReplicationInstance) (t
 
 func newDMSReplicationSubnetGroupResource(group dmstypes.ReplicationSubnetGroup) (terraformutils.Resource, bool) {
 	identifier := StringValue(group.ReplicationSubnetGroupIdentifier)
-	if identifier == "" || !dmsStableStatusImportable(StringValue(group.SubnetGroupStatus)) {
+	if identifier == "" || (group.IsReadOnly != nil && *group.IsReadOnly) || !dmsStableStatusImportable(StringValue(group.SubnetGroupStatus)) {
 		return terraformutils.Resource{}, false
 	}
 	return terraformutils.NewSimpleResource(
@@ -330,13 +410,34 @@ func newDMSReplicationTaskResource(task dmstypes.ReplicationTask) (terraformutil
 	if identifier == "" || !dmsReplicationTaskImportable(task) {
 		return terraformutils.Resource{}, false
 	}
-	return terraformutils.NewSimpleResource(
+	// Current task status does not imply permission to start it on apply.
+	return terraformutils.NewResource(
 		identifier,
 		dmsResourceName("replication-task", identifier),
 		dmsReplicationTaskResourceType,
 		"aws",
+		map[string]string{"start_replication_task": "false"},
 		dmsAllowEmptyValues,
+		nil,
 	), true
+}
+
+func (g *DmsGenerator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
+	for _, r := range g.Resources {
+		if r.InstanceInfo.Type != dmsEndpointResourceType {
+			continue
+		}
+		// The provider flattens a missing port as zero. A Secrets Manager
+		// endpoint cannot also specify any direct connection credentials.
+		if arn, _ := r.Item["secrets_manager_arn"].(string); arn != "" {
+			delete(r.Item, "port")
+			delete(r.Item, "server_name")
+			delete(r.Item, "username")
+			delete(r.Item, "password")
+		}
+	}
+	return nil
 }
 
 func dmsResourceName(parts ...string) string {
@@ -465,7 +566,7 @@ func dmsReplicationInstanceImportable(instance dmstypes.ReplicationInstance) boo
 }
 
 func dmsEndpointImportable(endpoint dmstypes.Endpoint) bool {
-	if strings.EqualFold(StringValue(endpoint.EngineName), dmsEndpointEngineS3) {
+	if (endpoint.IsReadOnly != nil && *endpoint.IsReadOnly) || strings.EqualFold(StringValue(endpoint.EngineName), dmsEndpointEngineS3) {
 		return false
 	}
 	return dmsStableStatusImportable(StringValue(endpoint.Status))

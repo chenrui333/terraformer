@@ -32,11 +32,13 @@ def case(key):
                                  ConfigurationEndpoint={"Address": "fixture-pages.cfg.example.test", "Port": 11211}),
     }
 
-    def group(name, engine, shards, **extra):
-        members = [f"{name}-{shard:04d}-{n:03d}" if shards > 1 else f"{name}-{n:03d}"
-                   for shard in range(1, shards + 1) for n in (1, 2)]
+    def group(name, engine, sizes, **extra):
+        members = []
         node_groups = []
-        for shard in range(shards):
+        shards = len(sizes)
+        for shard, size in enumerate(sizes):
+            nodes = [f"{name}-{shard + 1:04d}-{n:03d}" if shards > 1 else f"{name}-{n:03d}" for n in range(1, size + 1)]
+            members.extend(nodes)
             first, last = 16384 * shard // shards, 16384 * (shard + 1) // shards - 1
             node_groups.append({
                 "NodeGroupId": f"{shard + 1:04d}", "Status": "available", "Slots": f"{first}-{last}",
@@ -44,7 +46,7 @@ def case(key):
                 "ReaderEndpoint": None if shards > 1 else {"Address": f"{name}-ro.example.test", "Port": 6379},
                 "NodeGroupMembers": items("NodeGroupMember", *(
                     {"CacheClusterId": member, "CacheNodeId": "0001", "PreferredAvailabilityZone": REGION + zone}
-                    for member, zone in zip(members[2 * shard:2 * shard + 2], "ab"))),
+                    for member, zone in zip(nodes, "abc"))),
             })
         return {
             "ReplicationGroupId": name, "ARN": f"{arn}:replicationgroup:{name}", "Description": f"{name} cache",
@@ -58,9 +60,10 @@ def case(key):
             "AuthTokenEnabled": False, "AutoMinorVersionUpgrade": True, **extra,
         }, members
 
-    sessions, session_members = group("fixture-sessions", "redis", 1, UserGroupIds=items("member", "fixture-access"))
-    catalog, catalog_members = group("fixture-catalog", "valkey", 2)
-    groups = {"fixture-sessions": sessions, "fixture-catalog": catalog}
+    sessions, session_members = group("fixture-sessions", "redis", [2], UserGroupIds=items("member", "fixture-access"))
+    catalog, catalog_members = group("fixture-catalog", "valkey", [2, 2])
+    uneven, uneven_members = group("fixture-uneven", "valkey", [2, 3])
+    groups = {"fixture-sessions": sessions, "fixture-catalog": catalog, "fixture-uneven": uneven}
 
     def member(name, parent):
         engine, version, family = ("redis", "7.1.0", "redis7") if parent == "fixture-sessions" else ("valkey", "8.0.1", "valkey8.cluster.on")
@@ -68,7 +71,7 @@ def case(key):
                        TransitEncryptionEnabled=True, TransitEncryptionMode="required")
 
     members = {name: member(name, parent) for parent, names in (
-        ("fixture-sessions", session_members), ("fixture-catalog", catalog_members)) for name in names}
+        ("fixture-sessions", session_members), ("fixture-catalog", catalog_members), ("fixture-uneven", uneven_members)) for name in names}
 
     def user(name, kind, passwords=0):
         return {"UserId": name, "UserName": name, "ARN": f"{arn}:user:{name}", "Status": "active", "Engine": "redis",
@@ -95,10 +98,10 @@ def case(key):
                 return xml(CacheClusters=items("CacheCluster", {**members, **standalone}[name]))
         if action == "DescribeReplicationGroups":
             if not params:
-                old, _ = group("fixture-old", "redis", 1, Status="deleting")
+                old, _ = group("fixture-old", "redis", [2], Status="deleting")
                 return xml(ReplicationGroups=items("ReplicationGroup", old, sessions), Marker="groups-2")
             if params == {"Marker": "groups-2"}:
-                return xml(ReplicationGroups=items("ReplicationGroup", catalog))
+                return xml(ReplicationGroups=items("ReplicationGroup", catalog, uneven))
             name = params.get("ReplicationGroupId")
             if params == {"ReplicationGroupId": name} and name in groups:
                 return xml(ReplicationGroups=items("ReplicationGroup", groups[name]))
@@ -124,6 +127,10 @@ def case(key):
         return None
 
     def identity(kind, attrs):
+        if kind == "aws_elasticache_replication_group" and attrs["id"] == "fixture-uneven":
+            shards = sorted((g["slots"], g["replica_count"]) for g in attrs["node_group_configuration"])
+            if shards != [("0-8191", 1), ("8192-16383", 2)]:
+                raise RuntimeError("asymmetric shard topology was flattened")
         names = {
             "aws_elasticache_cluster": ("id", "engine", "num_cache_nodes", "az_mode"),
             "aws_elasticache_replication_group": ("id", "engine", "num_node_groups", "num_cache_clusters"),
@@ -137,7 +144,7 @@ def case(key):
         key, "elasticache", "elasticache", respond,
         expected={
             "aws_elasticache_cluster": ["fixture-jobs|redis|1|single-az", "fixture-pages|memcached|2|cross-az"],
-            "aws_elasticache_replication_group": ["fixture-catalog|valkey|2|4", "fixture-sessions|redis|1|2"],
+            "aws_elasticache_replication_group": ["fixture-catalog|valkey|2|4", "fixture-sessions|redis|1|2", "fixture-uneven|valkey|2|5"],
             "aws_elasticache_user": ["fixture-admin|False|None", "fixture-iam|False|None", "fixture-open|True|None"],
             "aws_elasticache_user_group": ["fixture-access|redis|default|fixture-admin|fixture-iam"],
         },
@@ -146,5 +153,11 @@ def case(key):
                    "DescribeServerlessCaches", "DescribeUsers", "DescribeUserGroups"],
         reads=["DescribeCacheClusters", "DescribeReplicationGroups", "DescribeUsers", "DescribeUserGroups", "ListTagsForResource"],
     )
+    def check_hcl(files):
+        text = "\n".join(files.values())
+        if text.count("node_group_configuration {") != 2 or "0-8191" not in text or "8192-16383" not in text:
+            raise RuntimeError("expected per-shard configuration only on the asymmetric group")
+
+    result["check_hcl"] = check_hcl
     result["identity"] = identity
     return result

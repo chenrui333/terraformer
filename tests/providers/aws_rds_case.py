@@ -59,7 +59,10 @@ def case(key):
         ):
             return """<Parameters><Parameter><ParameterName>log_min_duration_statement</ParameterName>
               <ParameterValue>1000</ParameterValue><Source>user</Source><ApplyType>dynamic</ApplyType>
-              <ApplyMethod>immediate</ApplyMethod><IsModifiable>true</IsModifiable></Parameter></Parameters>"""
+              <ApplyMethod>immediate</ApplyMethod><IsModifiable>true</IsModifiable></Parameter>
+              <Parameter><ParameterName>max_connections</ParameterName><ParameterValue>200</ParameterValue>
+              <Source>user</Source><ApplyType>static</ApplyType><ApplyMethod>pending-reboot</ApplyMethod>
+              <IsModifiable>true</IsModifiable></Parameter></Parameters>"""
         if action == "DescribeDBClusterParameterGroups" and params == {"DBClusterParameterGroupName": cluster_group}:
             return cluster_xml
         if action == "DescribeDBClusterParameters" and params.get("DBClusterParameterGroupName") == cluster_group:
@@ -68,12 +71,25 @@ def case(key):
             if params.get("Source") == "user":
                 return """<Parameters><Parameter><ParameterName>log_statement</ParameterName>
                   <ParameterValue>ddl</ParameterValue><Source>user</Source><ApplyType>dynamic</ApplyType>
-                  <ApplyMethod>immediate</ApplyMethod><IsModifiable>true</IsModifiable></Parameter></Parameters>"""
+                  <ApplyMethod>immediate</ApplyMethod><IsModifiable>true</IsModifiable></Parameter>
+                  <Parameter><ParameterName>rds.logical_replication</ParameterName><ParameterValue>1</ParameterValue>
+                  <Source>user</Source><ApplyType>static</ApplyType><ApplyMethod>pending-reboot</ApplyMethod>
+                  <IsModifiable>true</IsModifiable></Parameter></Parameters>"""
         if action == "ListTagsForResource" and params.get("ResourceName") in (subnet_arn, parameter_arn, cluster_arn):
             return "<TagList><Tag><Key>Environment</Key><Value>fixture</Value></Tag></TagList>"
         return None
 
-    return query_case(
+    def identity(kind, attrs):
+        if kind != "aws_db_subnet_group":
+            wanted = {
+                parameter_group: [("log_min_duration_statement", "1000", "immediate"), ("max_connections", "200", "pending-reboot")],
+                cluster_group: [("log_statement", "ddl", "immediate"), ("rds.logical_replication", "1", "pending-reboot")],
+            }
+            if sorted((p["name"], p["value"], p["apply_method"]) for p in attrs["parameter"]) != wanted[attrs["id"]]:
+                raise RuntimeError("lost parameter override or reboot semantics")
+        return attrs["id"]
+
+    result = query_case(
         key, "rds", "rds", respond,
         expected={"aws_db_subnet_group": [subnet_group], "aws_db_parameter_group": [parameter_group],
                   "aws_rds_cluster_parameter_group": [cluster_group]},
@@ -84,3 +100,5 @@ def case(key):
         reads=["DescribeDBSubnetGroups", "DescribeDBParameterGroups", "DescribeDBParameters",
                "DescribeDBClusterParameterGroups", "DescribeDBClusterParameters", "ListTagsForResource"],
     )
+    result["identity"] = identity
+    return result
