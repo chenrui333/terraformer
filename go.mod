@@ -376,6 +376,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/pinpointsmsvoicev2 v1.45.1
 	github.com/aws/aws-sdk-go-v2/service/pipes v1.34.2
 	github.com/aws/aws-sdk-go-v2/service/quicksight v1.144.2
+	github.com/aws/aws-sdk-go-v2/service/ram v1.48.2
 	github.com/aws/aws-sdk-go-v2/service/rds v1.139.1
 	github.com/aws/aws-sdk-go-v2/service/redshift v1.75.2
 	github.com/aws/aws-sdk-go-v2/service/redshiftserverless v1.50.2

@@ -57,6 +57,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/organizations"
 	"github.com/aws/aws-sdk-go-v2/service/pinpointsmsvoicev2"
 	"github.com/aws/aws-sdk-go-v2/service/quicksight"
+	"github.com/aws/aws-sdk-go-v2/service/ram"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	"github.com/aws/aws-sdk-go-v2/service/redshift"
 	"github.com/aws/aws-sdk-go-v2/service/redshiftserverless"
@@ -836,8 +837,20 @@ func (c *ec2SDKReader) DescribeCustomerGateways(ctx context.Context, in *ec2.Des
 	return (*ec2.Client)(c).DescribeCustomerGateways(ctx, in, opts...)
 }
 
+func (c *ec2SDKReader) DescribeDhcpOptions(ctx context.Context, in *ec2.DescribeDhcpOptionsInput, opts ...func(*ec2.Options)) (*ec2.DescribeDhcpOptionsOutput, error) {
+	return (*ec2.Client)(c).DescribeDhcpOptions(ctx, in, opts...)
+}
+
+func (c *ec2SDKReader) DescribeEgressOnlyInternetGateways(ctx context.Context, in *ec2.DescribeEgressOnlyInternetGatewaysInput, opts ...func(*ec2.Options)) (*ec2.DescribeEgressOnlyInternetGatewaysOutput, error) {
+	return (*ec2.Client)(c).DescribeEgressOnlyInternetGateways(ctx, in, opts...)
+}
+
 func (c *ec2SDKReader) DescribeFastSnapshotRestores(ctx context.Context, in *ec2.DescribeFastSnapshotRestoresInput, opts ...func(*ec2.Options)) (*ec2.DescribeFastSnapshotRestoresOutput, error) {
 	return (*ec2.Client)(c).DescribeFastSnapshotRestores(ctx, in, opts...)
+}
+
+func (c *ec2SDKReader) DescribeFlowLogs(ctx context.Context, in *ec2.DescribeFlowLogsInput, opts ...func(*ec2.Options)) (*ec2.DescribeFlowLogsOutput, error) {
+	return (*ec2.Client)(c).DescribeFlowLogs(ctx, in, opts...)
 }
 
 func (c *ec2SDKReader) DescribeHosts(ctx context.Context, in *ec2.DescribeHostsInput, opts ...func(*ec2.Options)) (*ec2.DescribeHostsOutput, error) {
@@ -882,6 +895,10 @@ func (c *ec2SDKReader) DescribeIpams(ctx context.Context, in *ec2.DescribeIpamsI
 
 func (c *ec2SDKReader) DescribeLaunchTemplates(ctx context.Context, in *ec2.DescribeLaunchTemplatesInput, opts ...func(*ec2.Options)) (*ec2.DescribeLaunchTemplatesOutput, error) {
 	return (*ec2.Client)(c).DescribeLaunchTemplates(ctx, in, opts...)
+}
+
+func (c *ec2SDKReader) DescribeManagedPrefixLists(ctx context.Context, in *ec2.DescribeManagedPrefixListsInput, opts ...func(*ec2.Options)) (*ec2.DescribeManagedPrefixListsOutput, error) {
+	return (*ec2.Client)(c).DescribeManagedPrefixLists(ctx, in, opts...)
 }
 
 func (c *ec2SDKReader) DescribeNatGateways(ctx context.Context, in *ec2.DescribeNatGatewaysInput, opts ...func(*ec2.Options)) (*ec2.DescribeNatGatewaysOutput, error) {
@@ -1812,6 +1829,16 @@ func (c *quicksightSDKReader) ListNamespaces(ctx context.Context, in *quicksight
 
 func (c *quicksightSDKReader) ListVPCConnections(ctx context.Context, in *quicksight.ListVPCConnectionsInput, opts ...func(*quicksight.Options)) (*quicksight.ListVPCConnectionsOutput, error) {
 	return (*quicksight.Client)(c).ListVPCConnections(ctx, in, opts...)
+}
+
+type ramSDKReader ram.Client
+
+func (c *ramSDKReader) GetResourceShareAssociations(ctx context.Context, in *ram.GetResourceShareAssociationsInput, opts ...func(*ram.Options)) (*ram.GetResourceShareAssociationsOutput, error) {
+	return (*ram.Client)(c).GetResourceShareAssociations(ctx, in, opts...)
+}
+
+func (c *ramSDKReader) GetResourceShares(ctx context.Context, in *ram.GetResourceSharesInput, opts ...func(*ram.Options)) (*ram.GetResourceSharesOutput, error) {
+	return (*ram.Client)(c).GetResourceShares(ctx, in, opts...)
 }
 
 type rdsSDKReader rds.Client
