@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	vault "github.com/hashicorp/vault/api"
 )
 
@@ -295,6 +296,10 @@ func (g *ServiceGenerator) addResource(id, parent, name, typ string) {
 	case "vault_azure_secret_backend_role":
 		r.InstanceState.Attributes["backend"] = parent
 		r.InstanceState.Attributes["role"] = name
+	case "vault_gcp_auth_backend_role":
+		// Read leaves absent computed GCE constraints untouched on IAM
+		// roles. Let the importer initialize those sets instead of flatmap.
+		r.InstanceState.Meta = map[string]any{tfcompat.MetaKeyImportBeforeRead: true, "import_id": id}
 	case "vault_ssh_secret_backend_role":
 		// An extension such as permit-pty has an empty value.
 		r.AllowEmptyValues = []string{`^default_(extensions|critical_options)\.`}

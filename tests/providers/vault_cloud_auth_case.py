@@ -31,6 +31,7 @@ def case(key):
         },
         '/v1/auth/build/gcp/role/publisher': {
             **token, 'type': 'iam', 'bound_projects': ['fixture-build'], 'max_jwt_exp': 900,
+            'add_group_aliases': False, 'allow_gce_inference': False,
             'bound_service_accounts': ['publisher@fixture-build.iam.gserviceaccount.com'],
         },
     }
