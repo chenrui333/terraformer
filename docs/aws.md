@@ -999,7 +999,9 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_ec2_transit_gateway_route_table_propagation`
     * `aws_ec2_transit_gateway_vpc_attachment`
     * Routing discovery requires `ec2:DescribeTransitGateways` to establish ownership. Static routes (including blackholes) use `table-id_destination-cidr`; propagated routes are not separate resources. Associations and enabled propagations use `table-id_attachment-id` and exclude the respective default table. For example, `--filter=aws_ec2_transit_gateway_route=tgw-rtb-0123456789abcdef0_10.20.0.0/16` limits route searches to that table.
-    * Only account-owned gateways that are available or being modified are imported. Any account-owned gateway establishes local peering ownership. Terraformer imports available VPC attachments from the VPC owner's side, even when the gateway is shared.
+    * Only account-owned gateways that are available or being modified are imported. Terraformer imports available VPC attachments from the VPC owner's side, even when the gateway is shared.
+    * Available gateway-to-gateway peerings are imported from the requester's side. To manage an already accepted peering from the other side, explicitly select `--filter=ec2_transit_gateway_peering_attachment_accepter=tgw-attach-0123456789abcdef0`. Discovery never accepts a request.
+    * Only available policy tables on owned gateways and their associated attachments are imported. The association ID is `policy-table-id_attachment-id`. A prefix list reference uses `route-table-id_prefix-list-id`, including blackholes. Owning a reference to a shared prefix list does not imply owning its entries. Import customer-owned lists with `vpc_network`.
     * A gateway's default association route table is skipped with a message; its static routes and prefix list references are still imported with the literal table ID. A table that is only the default for propagation is imported. AWS does not report who created it, so if AWS created it with the gateway, remove it from the generated configuration and state.
 *   `verifiedaccess`
     * `aws_verifiedaccess_endpoint`
@@ -1034,6 +1036,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * Only available, account-owned VPCs qualify for attachments and logs. EC2 does not label the default DHCP set, so default-shaped sets and their bindings are skipped. Association state IDs are `dopt-…-vpc-…`; use the VPC ID for `terraform import`. Use a typed filter such as `--filter=ec2_managed_prefix_list=pl-0123456789abcdef0` to limit discovery.
 *   `vpc_peering`
     * `aws_vpc_peering_connection`
+    * Only active connections in the requester's account and region are imported. Cross-region or cross-account accepter DNS options remain under the peer's control. Use `--filter=vpc_peering_connection=pcx-0123456789abcdef0` to narrow discovery.
 *   `vpn_connection`
     * `aws_vpn_connection`
 *   `vpn_gateway`

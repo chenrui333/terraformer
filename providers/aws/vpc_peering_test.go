@@ -3,83 +3,49 @@
 package aws
 
 import (
+	"net/http"
+	"strings"
 	"testing"
-
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/ec2"
-	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 )
 
-func TestVpcPeeringFilterDeletedStates(t *testing.T) {
-	g := VpcPeeringConnectionGenerator{}
-	output := &ec2.DescribeVpcPeeringConnectionsOutput{
-		VpcPeeringConnections: []types.VpcPeeringConnection{
-			{
-				VpcPeeringConnectionId: aws.String("pcx-active"),
-				Status:                 &types.VpcPeeringConnectionStateReason{Code: types.VpcPeeringConnectionStateReasonCodeActive},
-			},
-			{
-				VpcPeeringConnectionId: aws.String("pcx-deleted"),
-				Status:                 &types.VpcPeeringConnectionStateReason{Code: types.VpcPeeringConnectionStateReasonCodeDeleted},
-			},
-			{
-				VpcPeeringConnectionId: aws.String("pcx-rejected"),
-				Status:                 &types.VpcPeeringConnectionStateReason{Code: types.VpcPeeringConnectionStateReasonCodeRejected},
-			},
-			{
-				VpcPeeringConnectionId: aws.String("pcx-expired"),
-				Status:                 &types.VpcPeeringConnectionStateReason{Code: types.VpcPeeringConnectionStateReasonCodeExpired},
-			},
-			{
-				VpcPeeringConnectionId: aws.String("pcx-failed"),
-				Status:                 &types.VpcPeeringConnectionStateReason{Code: types.VpcPeeringConnectionStateReasonCodeFailed},
-			},
-			{
-				VpcPeeringConnectionId: aws.String("pcx-pending"),
-				Status:                 &types.VpcPeeringConnectionStateReason{Code: types.VpcPeeringConnectionStateReasonCodePendingAcceptance},
-			},
-			{
-				VpcPeeringConnectionId: aws.String("pcx-provisioning"),
-				Status:                 &types.VpcPeeringConnectionStateReason{Code: types.VpcPeeringConnectionStateReasonCodeProvisioning},
-			},
-		},
+func TestVpcPeeringScopedPagination(t *testing.T) {
+	var g VpcPeeringConnectionGenerator
+	if err := g.ParseFilters([]string{"aws_vpc_peering_connection=pcx-active"}); err != nil {
+		t.Fatal(err)
 	}
-
-	resources := g.createResources(output)
-
-	if len(resources) != 3 {
-		t.Fatalf("expected 3 resources (active+pending+provisioning), got %d", len(resources))
-	}
-
-	expectedIDs := map[string]bool{
-		"pcx-active":       false,
-		"pcx-pending":      false,
-		"pcx-provisioning": false,
-	}
-	for _, r := range resources {
-		expectedIDs[r.InstanceState.ID] = true
-	}
-	for id, found := range expectedIDs {
-		if !found {
-			t.Errorf("expected resource %s not found", id)
+	calls := 0
+	svc := transitGatewayTestReader(t, func(r *http.Request) (*http.Response, error) {
+		calls++
+		action, fields := queryAction(t, r)
+		if calls > 2 || action != "DescribeVpcPeeringConnections" || fields.Get("VpcPeeringConnectionId.1") != "pcx-active" {
+			t.Fatalf("unexpected request %d: %v", calls, fields)
 		}
+		return discoveryXML(200, `<DescribeVpcPeeringConnectionsResponse><nextToken>cycle</nextToken></DescribeVpcPeeringConnectionsResponse>`)
+	})
+	if err := g.loadPeerings(svc, "123456789012", "us-east-1"); err == nil || !strings.Contains(err.Error(), "repeated continuation token") {
+		t.Fatalf("did not reject repeated token: %v", err)
 	}
 }
 
-func TestVpcPeeringNilStatus(t *testing.T) {
-	g := VpcPeeringConnectionGenerator{}
-	output := &ec2.DescribeVpcPeeringConnectionsOutput{
-		VpcPeeringConnections: []types.VpcPeeringConnection{
-			{
-				VpcPeeringConnectionId: aws.String("pcx-nostatus"),
-				Status:                 nil,
-			},
-		},
+func TestVpcPeeringRequiresActiveStatus(t *testing.T) {
+	var g VpcPeeringConnectionGenerator
+	svc := transitGatewayTestReader(t, func(r *http.Request) (*http.Response, error) {
+		body := `<DescribeVpcPeeringConnectionsResponse><vpcPeeringConnectionSet>`
+		for _, status := range []string{"", "active", "pending-acceptance", "provisioning", "rejected", "expired", "failed", "deleted", "deleting"} {
+			body += `<item><vpcPeeringConnectionId>pcx-` + status + `</vpcPeeringConnectionId>
+				<requesterVpcInfo><region>us-east-1</region><ownerId>123456789012</ownerId><vpcId>vpc-local</vpcId></requesterVpcInfo>
+				<accepterVpcInfo><region>us-west-2</region><ownerId>210987654321</ownerId><vpcId>vpc-remote</vpcId></accepterVpcInfo>`
+			if status != "" {
+				body += `<status><code>` + status + `</code></status>`
+			}
+			body += `</item>`
+		}
+		return discoveryXML(200, body+`</vpcPeeringConnectionSet></DescribeVpcPeeringConnectionsResponse>`)
+	})
+	if err := g.loadPeerings(svc, "123456789012", "us-east-1"); err != nil {
+		t.Fatal(err)
 	}
-
-	resources := g.createResources(output)
-
-	if len(resources) != 1 {
-		t.Fatalf("expected 1 resource (nil status should pass), got %d", len(resources))
+	if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != "pcx-active" {
+		t.Fatalf("unexpected peering inventory: %v", g.Resources)
 	}
 }

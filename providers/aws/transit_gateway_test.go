@@ -71,7 +71,7 @@ func TestTransitGatewayModifyingRequesterOwnsPeering(t *testing.T) {
 		return discoveryXML(200, `<DescribeTransitGatewayPeeringAttachmentsResponse><transitGatewayPeeringAttachments><item>
 			<transitGatewayAttachmentId>tgw-attach-peer</transitGatewayAttachmentId><state>available</state>
 			<requesterTgwInfo><transitGatewayId>tgw-requester</transitGatewayId></requesterTgwInfo>
-			<accepterTgwInfo><transitGatewayId>tgw-accepter</transitGatewayId></accepterTgwInfo>
+			<accepterTgwInfo><transitGatewayId>tgw-accepter</transitGatewayId><region>us-east-1</region><ownerId>`+account+`</ownerId></accepterTgwInfo>
 			</item></transitGatewayPeeringAttachments></DescribeTransitGatewayPeeringAttachmentsResponse>`)
 	})
 	var g TransitGatewayGenerator
@@ -105,7 +105,7 @@ func TestEC2NetworkDiscoveryRejectsRepeatedTokens(t *testing.T) {
 		"connects":            func(svc *ec2SDKReader) error { return tgw.getTransitGatewayConnects(svc) },
 		"connect peers":       func(svc *ec2SDKReader) error { return tgw.getTransitGatewayConnectPeers(svc) },
 		"multicast domains":   func(svc *ec2SDKReader) error { return tgw.getTransitGatewayMulticastDomains(svc) },
-		"policy tables":       func(svc *ec2SDKReader) error { return tgw.getTransitGatewayPolicyTables(svc, true, true) },
+		"policy tables":       func(svc *ec2SDKReader) error { return tgw.getTransitGatewayPolicyTables(svc, nil, true, true) },
 		"policy associations": func(svc *ec2SDKReader) error { return tgw.getTransitGatewayPolicyTableAssociations(svc, "table") },
 		"propagations": func(svc *ec2SDKReader) error {
 			return tgw.getTransitGatewayRouteTableChildren(svc, types.TransitGatewayRouteTable{TransitGatewayRouteTableId: aws.String("table"), DefaultAssociationRouteTable: aws.Bool(true)})
@@ -140,32 +140,35 @@ func TestEC2NetworkDiscoveryRejectsRepeatedTokens(t *testing.T) {
 }
 
 func TestTransitGatewayPeeringAttachments(t *testing.T) {
-	output := &ec2.DescribeTransitGatewayPeeringAttachmentsOutput{
-		TransitGatewayPeeringAttachments: []types.TransitGatewayPeeringAttachment{
-			{TransitGatewayAttachmentId: aws.String("tgw-attach-peer-1")},
-			{TransitGatewayAttachmentId: aws.String("tgw-attach-peer-2")},
-		},
-	}
-
-	var resources []terraformutils.Resource
-	for _, att := range output.TransitGatewayPeeringAttachments {
-		resources = append(resources, terraformutils.NewSimpleResource(
-			StringValue(att.TransitGatewayAttachmentId),
-			StringValue(att.TransitGatewayAttachmentId),
-			transitGatewayPeeringAttachmentResourceType,
-			"aws",
-			tgwAllowEmptyValues,
-		))
-	}
-
-	if len(resources) != 2 {
-		t.Fatalf("expected 2 peering attachments, got %d", len(resources))
-	}
-	if resources[0].InstanceInfo.Type != transitGatewayPeeringAttachmentResourceType {
-		t.Errorf("wrong resource type: %s", resources[0].InstanceInfo.Type)
-	}
-	if resources[0].InstanceState.ID != "tgw-attach-peer-1" {
-		t.Errorf("expected tgw-attach-peer-1, got %s", resources[0].InstanceState.ID)
+	const accepter = "tgw-attach-selected"
+	for _, filtered := range []bool{false, true} {
+		var g TransitGatewayGenerator
+		if filtered {
+			if err := g.ParseFilters([]string{transitGatewayPeeringAttachmentAccepterType + "=" + accepter}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		svc := transitGatewayTestReader(t, func(r *http.Request) (*http.Response, error) {
+			_, fields := queryAction(t, r)
+			if filtered && fields.Get("TransitGatewayAttachmentIds.1") != accepter {
+				t.Fatalf("unscoped accepter lookup: %v", fields)
+			}
+			return discoveryXML(200, `<DescribeTransitGatewayPeeringAttachmentsResponse><transitGatewayPeeringAttachments><item>
+				<transitGatewayAttachmentId>`+accepter+`</transitGatewayAttachmentId><state>available</state>
+				<requesterTgwInfo><transitGatewayId>tgw-remote</transitGatewayId></requesterTgwInfo>
+				<accepterTgwInfo><transitGatewayId>tgw-local</transitGatewayId><ownerId>123456789012</ownerId><region>us-east-1</region></accepterTgwInfo>
+			</item></transitGatewayPeeringAttachments></DescribeTransitGatewayPeeringAttachmentsResponse>`)
+		})
+		if err := g.getTransitGatewayPeeringAttachments(svc, map[string]struct{}{"tgw-local": {}}, !filtered, true); err != nil {
+			t.Fatal(err)
+		}
+		if filtered {
+			if len(g.Resources) != 1 || g.Resources[0].InstanceState.ID != accepter || g.Resources[0].InstanceInfo.Type != transitGatewayPeeringAttachmentAccepterType {
+				t.Fatalf("explicit accepter missing: %v", g.Resources)
+			}
+		} else if len(g.Resources) != 0 {
+			t.Fatal("inferred acceptance from a local peer")
+		}
 	}
 }
 
@@ -316,6 +319,7 @@ func TestNewTransitGatewayPeeringAttachmentResourceHonorsRequestedTypes(t *testi
 		TransitGatewayAttachmentId: aws.String("tgw-attach-requester"),
 		State:                      types.TransitGatewayAttachmentStateAvailable,
 		RequesterTgwInfo:           &types.PeeringTgwInfo{TransitGatewayId: aws.String("tgw-local")},
+		AccepterTgwInfo:            &types.PeeringTgwInfo{TransitGatewayId: aws.String("tgw-remote"), Region: aws.String("us-west-2"), OwnerId: aws.String("210987654321")},
 	}, localTGWs, true, false)
 	assertTransitGatewayResource(t, requesterResource, ok, transitGatewayPeeringAttachmentResourceType, "tgw-attach-requester", nil)
 
@@ -323,6 +327,7 @@ func TestNewTransitGatewayPeeringAttachmentResourceHonorsRequestedTypes(t *testi
 		TransitGatewayAttachmentId: aws.String("tgw-attach-requester"),
 		State:                      types.TransitGatewayAttachmentStateAvailable,
 		RequesterTgwInfo:           &types.PeeringTgwInfo{TransitGatewayId: aws.String("tgw-local")},
+		AccepterTgwInfo:            &types.PeeringTgwInfo{TransitGatewayId: aws.String("tgw-remote"), Region: aws.String("us-west-2"), OwnerId: aws.String("210987654321")},
 	}, localTGWs, false, true); ok {
 		t.Fatal("requester-side peering attachment should not be emitted when only accepter resources are requested")
 	}
@@ -330,14 +335,16 @@ func TestNewTransitGatewayPeeringAttachmentResourceHonorsRequestedTypes(t *testi
 	accepterResource, ok := newTransitGatewayPeeringAttachmentResource(types.TransitGatewayPeeringAttachment{
 		TransitGatewayAttachmentId: aws.String("tgw-attach-accepter"),
 		State:                      types.TransitGatewayAttachmentStateAvailable,
-		AccepterTgwInfo:            &types.PeeringTgwInfo{TransitGatewayId: aws.String("tgw-local")},
+		RequesterTgwInfo:           &types.PeeringTgwInfo{TransitGatewayId: aws.String("tgw-remote")},
+		AccepterTgwInfo:            &types.PeeringTgwInfo{TransitGatewayId: aws.String("tgw-local"), Region: aws.String("us-east-1"), OwnerId: aws.String("123456789012")},
 	}, localTGWs, false, true)
 	assertTransitGatewayResource(t, accepterResource, ok, transitGatewayPeeringAttachmentAccepterType, "tgw-attach-accepter", nil)
 
 	if _, ok := newTransitGatewayPeeringAttachmentResource(types.TransitGatewayPeeringAttachment{
 		TransitGatewayAttachmentId: aws.String("tgw-attach-accepter"),
 		State:                      types.TransitGatewayAttachmentStateAvailable,
-		AccepterTgwInfo:            &types.PeeringTgwInfo{TransitGatewayId: aws.String("tgw-local")},
+		RequesterTgwInfo:           &types.PeeringTgwInfo{TransitGatewayId: aws.String("tgw-remote")},
+		AccepterTgwInfo:            &types.PeeringTgwInfo{TransitGatewayId: aws.String("tgw-local"), Region: aws.String("us-east-1"), OwnerId: aws.String("123456789012")},
 	}, localTGWs, true, false); ok {
 		t.Fatal("accepter-side peering attachment should not be emitted when only requester resources are requested")
 	}

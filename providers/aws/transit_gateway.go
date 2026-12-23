@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -165,9 +167,20 @@ func (g *TransitGatewayGenerator) getTransitGatewayVpcAttachments(svc *ec2SDKRea
 	return nil
 }
 
+func (g *TransitGatewayGenerator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
+	return nil
+}
+
 func (g *TransitGatewayGenerator) getTransitGatewayPeeringAttachments(svc *ec2SDKReader, localTGWs map[string]struct{}, loadAttachments, loadAccepters bool) error {
 	seen := awsPageTokens{}
-	p := ec2.NewDescribeTransitGatewayPeeringAttachmentsPaginator(svc, &ec2.DescribeTransitGatewayPeeringAttachmentsInput{})
+	requested := awsTypedIDFilterValues(g.Filter, transitGatewayPeeringAttachmentResourceType)
+	accepters := awsTypedIDFilterValues(g.Filter, transitGatewayPeeringAttachmentAccepterType)
+	input := &ec2.DescribeTransitGatewayPeeringAttachmentsInput{}
+	if !loadAttachments || len(requested) != 0 {
+		input.TransitGatewayAttachmentIds = slices.Sorted(maps.Keys(awsMergeIDFilterValues(requested, accepters)))
+	}
+	p := ec2.NewDescribeTransitGatewayPeeringAttachmentsPaginator(svc, input)
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
@@ -177,7 +190,9 @@ func (g *TransitGatewayGenerator) getTransitGatewayPeeringAttachments(svc *ec2SD
 			return err
 		}
 		for _, att := range page.TransitGatewayPeeringAttachments {
-			resource, ok := newTransitGatewayPeeringAttachmentResource(att, localTGWs, loadAttachments, loadAccepters)
+			id := StringValue(att.TransitGatewayAttachmentId)
+			resource, ok := newTransitGatewayPeeringAttachmentResource(att, localTGWs,
+				loadAttachments && awsIDFilterAllows(requested, id), loadAccepters && accepters[id])
 			if !ok {
 				continue
 			}
@@ -188,7 +203,7 @@ func (g *TransitGatewayGenerator) getTransitGatewayPeeringAttachments(svc *ec2SD
 }
 
 func newTransitGatewayPeeringAttachmentResource(att types.TransitGatewayPeeringAttachment, localTGWs map[string]struct{}, loadAttachments, loadAccepters bool) (terraformutils.Resource, bool) {
-	if !transitGatewayAttachmentImportable(att.State) {
+	if att.State != types.TransitGatewayAttachmentStateAvailable || att.RequesterTgwInfo == nil || att.AccepterTgwInfo == nil {
 		return terraformutils.Resource{}, false
 	}
 	attachmentID := StringValue(att.TransitGatewayAttachmentId)
@@ -196,13 +211,11 @@ func newTransitGatewayPeeringAttachmentResource(att types.TransitGatewayPeeringA
 		return terraformutils.Resource{}, false
 	}
 
-	requesterTGW := ""
-	if att.RequesterTgwInfo != nil && att.RequesterTgwInfo.TransitGatewayId != nil {
-		requesterTGW = *att.RequesterTgwInfo.TransitGatewayId
-	}
-	accepterTGW := ""
-	if att.AccepterTgwInfo != nil && att.AccepterTgwInfo.TransitGatewayId != nil {
-		accepterTGW = *att.AccepterTgwInfo.TransitGatewayId
+	requesterTGW := StringValue(att.RequesterTgwInfo.TransitGatewayId)
+	accepterTGW := StringValue(att.AccepterTgwInfo.TransitGatewayId)
+	// Cloud WAN peerings can have a core network instead of a peer gateway.
+	if requesterTGW == "" || accepterTGW == "" || StringValue(att.AccepterTgwInfo.Region) == "" || StringValue(att.AccepterTgwInfo.OwnerId) == "" {
+		return terraformutils.Resource{}, false
 	}
 
 	resourceType := ""
@@ -401,12 +414,28 @@ func (g *TransitGatewayGenerator) getTransitGatewayMeteringPolicies(svc transitG
 	return nil
 }
 
-func (g *TransitGatewayGenerator) getTransitGatewayPolicyTables(svc *ec2SDKReader, loadTables, loadAssociations bool) error {
+func (g *TransitGatewayGenerator) getTransitGatewayPolicyTables(svc *ec2SDKReader, localTGWs map[string]struct{}, loadTables, loadAssociations bool) error {
 	if !loadTables && !loadAssociations {
 		return nil
 	}
 	seen := awsPageTokens{}
-	p := ec2.NewDescribeTransitGatewayPolicyTablesPaginator(svc, &ec2.DescribeTransitGatewayPolicyTablesInput{})
+	tables := awsTypedIDFilterValues(g.Filter, transitGatewayPolicyTableResourceType)
+	links := awsTypedIDFilterValues(g.Filter, transitGatewayPolicyTableAssociationType)
+	input := &ec2.DescribeTransitGatewayPolicyTablesInput{}
+	if (!loadTables || len(tables) > 0) && (!loadAssociations || len(links) > 0) {
+		ids := slices.Collect(maps.Keys(tables))
+		for link := range links {
+			if parent, _, ok := strings.Cut(link, transitGatewayResourceIDSeparator); ok && parent != "" {
+				ids = append(ids, parent)
+			}
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		slices.Sort(ids)
+		input.TransitGatewayPolicyTableIds = slices.Compact(ids)
+	}
+	p := ec2.NewDescribeTransitGatewayPolicyTablesPaginator(svc, input)
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
@@ -416,14 +445,18 @@ func (g *TransitGatewayGenerator) getTransitGatewayPolicyTables(svc *ec2SDKReade
 			return err
 		}
 		for _, table := range page.TransitGatewayPolicyTables {
-			if resource, ok := newTransitGatewayPolicyTableResource(table); ok {
-				if loadTables {
+			if _, owned := localTGWs[StringValue(table.TransitGatewayId)]; !owned || table.State != types.TransitGatewayPolicyTableStateAvailable {
+				continue
+			}
+			id := StringValue(table.TransitGatewayPolicyTableId)
+			if loadTables && awsIDFilterAllows(tables, id) {
+				if resource, ok := newTransitGatewayPolicyTableResource(table); ok {
 					g.Resources = append(g.Resources, resource)
 				}
-				if loadAssociations {
-					if err := g.getTransitGatewayPolicyTableAssociations(svc, StringValue(table.TransitGatewayPolicyTableId)); err != nil {
-						return err
-					}
+			}
+			if loadAssociations && g.selectsRoutingChild(transitGatewayPolicyTableAssociationType, id) {
+				if err := g.getTransitGatewayPolicyTableAssociations(svc, id); err != nil {
+					return err
 				}
 			}
 		}
@@ -448,6 +481,9 @@ func (g *TransitGatewayGenerator) getTransitGatewayPolicyTableAssociations(svc *
 			return err
 		}
 		for _, association := range page.Associations {
+			if StringValue(association.TransitGatewayPolicyTableId) != policyTableID {
+				continue
+			}
 			if resource, ok := newTransitGatewayPolicyTableAssociationResource(association); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -473,6 +509,9 @@ func (g *TransitGatewayGenerator) getTransitGatewayPrefixListReferences(svc *ec2
 			return err
 		}
 		for _, reference := range page.TransitGatewayPrefixListReferences {
+			if StringValue(reference.TransitGatewayRouteTableId) != routeTableID {
+				continue
+			}
 			if resource, ok := newTransitGatewayPrefixListReferenceResource(reference); ok {
 				g.Resources = append(g.Resources, resource)
 			}
@@ -629,7 +668,7 @@ func newTransitGatewayMeteringPolicyEntryResource(policyID string, entry types.T
 
 func newTransitGatewayPolicyTableResource(table types.TransitGatewayPolicyTable) (terraformutils.Resource, bool) {
 	id := StringValue(table.TransitGatewayPolicyTableId)
-	if id == "" || !transitGatewayPolicyTableImportable(table.State) {
+	if id == "" || table.State != types.TransitGatewayPolicyTableStateAvailable {
 		return terraformutils.Resource{}, false
 	}
 	return terraformutils.NewResource(
@@ -671,7 +710,7 @@ func newTransitGatewayPolicyTableAssociationResource(association types.TransitGa
 func newTransitGatewayPrefixListReferenceResource(reference types.TransitGatewayPrefixListReference) (terraformutils.Resource, bool) {
 	routeTableID := StringValue(reference.TransitGatewayRouteTableId)
 	prefixListID := StringValue(reference.PrefixListId)
-	if routeTableID == "" || prefixListID == "" || !transitGatewayPrefixListReferenceImportable(reference.State) {
+	if routeTableID == "" || prefixListID == "" || reference.State != types.TransitGatewayPrefixListReferenceStateAvailable {
 		return terraformutils.Resource{}, false
 	}
 	id := transitGatewayCompositeID(routeTableID, prefixListID)
@@ -680,7 +719,10 @@ func newTransitGatewayPrefixListReferenceResource(reference types.TransitGateway
 		"prefix_list_owner_id":           StringValue(reference.PrefixListOwnerId),
 		"transit_gateway_route_table_id": routeTableID,
 	}
-	if reference.TransitGatewayAttachment != nil {
+	if !aws.ToBool(reference.Blackhole) {
+		if reference.TransitGatewayAttachment == nil || StringValue(reference.TransitGatewayAttachment.TransitGatewayAttachmentId) == "" {
+			return terraformutils.Resource{}, false
+		}
 		attributes["transit_gateway_attachment_id"] = StringValue(reference.TransitGatewayAttachment.TransitGatewayAttachmentId)
 	}
 	return terraformutils.NewResource(
@@ -754,20 +796,6 @@ func transitGatewayMulticastDomainImportable(state types.TransitGatewayMulticast
 
 func transitGatewayMeteringPolicyImportable(state types.TransitGatewayMeteringPolicyState) bool {
 	return state == types.TransitGatewayMeteringPolicyStateAvailable
-}
-
-func transitGatewayPolicyTableImportable(state types.TransitGatewayPolicyTableState) bool {
-	switch state {
-	case types.TransitGatewayPolicyTableStateDeleting,
-		types.TransitGatewayPolicyTableStateDeleted:
-		return false
-	default:
-		return true
-	}
-}
-
-func transitGatewayPrefixListReferenceImportable(state types.TransitGatewayPrefixListReferenceState) bool {
-	return state != types.TransitGatewayPrefixListReferenceStateDeleting
 }
 
 func transitGatewayRouteImportable(route types.TransitGatewayRoute) bool {
@@ -894,13 +922,17 @@ func (g *TransitGatewayGenerator) InitResources() error {
 
 	loadTransitGateways := g.shouldLoadTransitGatewayResource(transitGatewayResourceType)
 	loadPeeringAttachments := g.shouldLoadTransitGatewayResource(transitGatewayPeeringAttachmentResourceType)
-	loadPeeringAttachmentAccepters := g.shouldLoadTransitGatewayResource(transitGatewayPeeringAttachmentAccepterType)
+	// Seeing the remote side does not establish ownership of its acceptance.
+	loadPeeringAttachmentAccepters := len(awsTypedIDFilterValues(g.Filter, transitGatewayPeeringAttachmentAccepterType)) > 0
 	loadPeeringResources := loadPeeringAttachments || loadPeeringAttachmentAccepters
 	loadVpcAttachments := g.shouldLoadTransitGatewayResource(transitGatewayVpcAttachmentResourceType)
 	var accountID string
 	loadRouting := g.shouldLoadTransitGatewayResource(transitGatewayRouteTableResourceType, transitGatewayRouteTableAssociationResourceType,
 		transitGatewayRouteTablePropagationResourceType, transitGatewayPrefixListReferenceResourceType, transitGatewayRouteResourceType)
-	if loadTransitGateways || loadPeeringResources || loadVpcAttachments || loadRouting {
+	loadPolicyTables := g.shouldLoadTransitGatewayResource(transitGatewayPolicyTableResourceType)
+	loadPolicyTableAssociations := g.shouldLoadTransitGatewayResource(transitGatewayPolicyTableAssociationType)
+	loadGateways := loadTransitGateways || loadPeeringResources || loadRouting || loadPolicyTables || loadPolicyTableAssociations
+	if loadGateways || loadVpcAttachments {
 		account, err := g.getAccountNumber(config)
 		if err != nil {
 			return err
@@ -911,7 +943,7 @@ func (g *TransitGatewayGenerator) InitResources() error {
 		}
 	}
 	localTGWs := map[string]struct{}{}
-	if loadTransitGateways || loadPeeringResources || loadRouting {
+	if loadGateways {
 		var err error
 		localTGWs, err = g.getTransitGateways(svc, accountID, loadTransitGateways)
 		if err != nil {
@@ -957,10 +989,8 @@ func (g *TransitGatewayGenerator) InitResources() error {
 			return err
 		}
 	}
-	loadPolicyTables := g.shouldLoadTransitGatewayResource(transitGatewayPolicyTableResourceType)
-	loadPolicyTableAssociations := g.shouldLoadTransitGatewayResource(transitGatewayPolicyTableAssociationType)
 	if loadPolicyTables || loadPolicyTableAssociations {
-		if err := g.getTransitGatewayPolicyTables(svc, loadPolicyTables, loadPolicyTableAssociations); err != nil {
+		if err := g.getTransitGatewayPolicyTables(svc, localTGWs, loadPolicyTables, loadPolicyTableAssociations); err != nil {
 			return err
 		}
 	}
