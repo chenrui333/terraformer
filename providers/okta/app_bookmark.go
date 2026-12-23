@@ -3,6 +3,7 @@
 package okta
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -18,17 +19,54 @@ func (g *AppBookmarkGenerator) createResources(appList []okta.ListApplications20
 	for _, app := range appList {
 		if app.BookmarkApplication != nil {
 			if id, label := app.BookmarkApplication.Id, app.BookmarkApplication.Label; id != nil && label != "" {
-				resources = append(resources, terraformutils.NewSimpleResource(
+				// Read consults this provider-only default, but never sets it.
+				resources = append(resources, terraformutils.NewResource(
 					*id,
 					normalizeResourceName(*id+"_"+label),
 					"okta_app_bookmark",
 					"okta",
-					[]string{},
+					map[string]string{"skip_authentication_policy": "false"},
+					nil,
+					nil,
 				))
 			}
 		}
 	}
 	return resources
+}
+
+// Flatmap discovery seeds an all-null SDK timeout object. Both CLIs
+// otherwise plan to delete that block after every import.
+func (g *AppBookmarkGenerator) PostConvertHook() error {
+	for _, r := range g.Resources {
+		state := r.InstanceState
+		if len(state.TypedAttributes) == 0 {
+			continue
+		}
+		var attrs map[string]json.RawMessage
+		if err := json.Unmarshal(state.TypedAttributes, &attrs); err != nil {
+			return err
+		}
+		raw := attrs["timeouts"]
+		if len(raw) == 0 || string(raw) == "null" {
+			continue
+		}
+		var timeouts map[string]*string
+		if err := json.Unmarshal(raw, &timeouts); err != nil {
+			return err
+		}
+		if timeouts["create"] != nil || timeouts["read"] != nil || timeouts["update"] != nil || timeouts["delete"] != nil {
+			continue
+		}
+		attrs["timeouts"] = json.RawMessage("null")
+		data, err := json.Marshal(attrs)
+		if err != nil {
+			return err
+		}
+		state.SetTypedAttributes(data)
+		delete(r.Item, "timeouts")
+	}
+	return nil
 }
 
 func (g *AppBookmarkGenerator) InitResources() error {

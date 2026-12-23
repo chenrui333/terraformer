@@ -45,6 +45,8 @@ def case(key):
     def route(method, host, path, query, headers, body):
         if method != 'GET' or host not in fixture['hosts']:
             return None
+        if path == '/.well-known/okta-organization':
+            return 200, {'id': '00ofixture0000000001', 'pipeline': 'v1'}
         if headers.get('Authorization') != 'SSWS ' + fixture['env']['OKTA_API_TOKEN']:
             return None
         if path in collections:
