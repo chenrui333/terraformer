@@ -16,11 +16,11 @@ import (
 )
 
 const (
-	flowKind    = "flow_log"
-	prefixKind  = "ec2_managed_prefix_list"
-	dhcpKind    = "vpc_dhcp_options"
-	bindingKind = "vpc_dhcp_options_association"
-	egressKind  = "egress_only_internet_gateway"
+	flowKind    = "aws_flow_log"
+	prefixKind  = "aws_ec2_managed_prefix_list"
+	dhcpKind    = "aws_vpc_dhcp_options"
+	bindingKind = "aws_vpc_dhcp_options_association"
+	egressKind  = "aws_egress_only_internet_gateway"
 )
 
 type vpcNetworkGenerator struct{ AWSService }
@@ -48,14 +48,21 @@ func (g *vpcNetworkGenerator) PostConvertHook() error {
 
 func (g *vpcNetworkGenerator) add(kind, id string) {
 	if id != "" {
-		g.Resources = append(g.Resources, terraformutils.NewSimpleResource(id, id, "aws_"+kind, "aws", IgwAllowEmptyValues))
+		g.Resources = append(g.Resources, terraformutils.NewSimpleResource(id, id, kind, "aws", IgwAllowEmptyValues))
 	}
 }
 
 func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string) error {
 	family := []string{flowKind, prefixKind, dhcpKind, bindingKind, egressKind}
-	want := func(kind string) bool { return selectsAWSResource(g.Filter, family, kind) }
-	ids := func(kind string) []string { return slices.Sorted(maps.Keys(awsLookupValues(g.Filter, kind, "id"))) }
+	for i, kind := range family {
+		family[i] = normalizeAWSFilterServiceName(kind)
+	}
+	want := func(kind string) bool {
+		return selectsAWSResource(g.Filter, family, normalizeAWSFilterServiceName(kind))
+	}
+	ids := func(kind string) []string {
+		return slices.Sorted(maps.Keys(awsLookupValues(g.Filter, normalizeAWSFilterServiceName(kind), "id")))
+	}
 	if want(prefixKind) {
 		p := ec2.NewDescribeManagedPrefixListsPaginator(svc, &ec2.DescribeManagedPrefixListsInput{PrefixListIds: ids(prefixKind)})
 		seen := awsPageTokens{}
@@ -84,7 +91,7 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 	if want(flowKind) || want(egressKind) || want(bindingKind) {
 		input := &ec2.DescribeVpcsInput{Filters: []types.Filter{{Name: aws.String("owner-id"), Values: []string{account}}}}
 		if !want(flowKind) && !want(egressKind) {
-			input.VpcIds = slices.Sorted(maps.Keys(awsLookupValues(g.Filter, bindingKind, "vpc_id")))
+			input.VpcIds = slices.Sorted(maps.Keys(awsLookupValues(g.Filter, normalizeAWSFilterServiceName(bindingKind), "vpc_id")))
 			if bindings := ids(bindingKind); len(bindings) > 0 {
 				input.VpcIds = nil
 				for _, id := range bindings {
@@ -115,7 +122,7 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 		}
 	}
 	if want(dhcpKind) || want(bindingKind) {
-		options := awsLookupValues(g.Filter, dhcpKind, "id")
+		options := awsLookupValues(g.Filter, normalizeAWSFilterServiceName(dhcpKind), "id")
 		if want(bindingKind) && (!want(dhcpKind) || options != nil) {
 			if options == nil {
 				options = map[string]bool{}

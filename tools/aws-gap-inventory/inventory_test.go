@@ -18,6 +18,8 @@ func TestBuildInventoryReportsProviderGapsAndDocsDrift(t *testing.T) {
 	if err := os.MkdirAll(awsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	writeFile(t, filepath.Join(awsDir, "inventory.go"),
+		"package aws\nvar inventoryReads = map[string]string{\"aws_example_missing\": \"example:List\"}\n")
 
 	writeFile(t, filepath.Join(awsDir, "aws_provider.go"),
 		"package aws\n\n"+
@@ -316,18 +318,48 @@ func TestReadSkipListRejectsUnknownStatuses(t *testing.T) {
 	}
 }
 
+func TestInventoryUsesRealAWSServiceKeys(t *testing.T) {
+	resources, err := scanTerraformerResources(filepath.Join("..", "..", "providers", "aws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for resource, service := range map[string]string{
+		"aws_autoscaling_group":        "auto_scaling",
+		"aws_cloudfront_distribution":  "cloudfront",
+		"aws_ec2_capacity_reservation": "ec2",
+		"aws_instance":                 "ec2_instance",
+		"aws_nat_gateway":              "nat",
+		"aws_vpn_gateway":              "vpn_gateway",
+		"aws_quicksight_folder":        "quicksight",
+		"aws_flow_log":                 "vpc_network",
+		"aws_networkfirewall_firewall": "networkfirewall",
+		"aws_ram_resource_share":       "ram",
+	} {
+		t.Run(resource, func(t *testing.T) {
+			assertStrings(t, resources.serviceFamilies(resource), []string{service})
+		})
+	}
+}
+
 func TestChildDiscoveryUsesRegisteredService(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "aws_provider.go"), `package aws
-var services = map[string]any{"lambda": &AwsFacade{service: &LambdaGenerator{}}}`)
+var services = map[string]any{"lambda": &AwsFacade{service: &LambdaGenerator{}}}
+func register() {
+	services["iam"] = &AwsFacade{service: &IAMGenerator{}}
+}`)
 	writeFile(t, filepath.Join(dir, "lambda.go"), "package aws\ntype LambdaGenerator struct{}\n")
 	writeFile(t, filepath.Join(dir, "lambda_permissions.go"), `package aws
 func (g *LambdaGenerator) load() { _ = "aws_lambda_layer_version_permission" }`)
+	writeFile(t, filepath.Join(dir, "iam.go"), "package aws\ntype IAMGenerator struct{}\n")
+	writeFile(t, filepath.Join(dir, "policy_links.go"), `package aws
+func (g *IAMGenerator) load() { _ = "aws_iam_role_policy_attachment" }`)
 	resources, err := scanTerraformerResources(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertStrings(t, resources.serviceFamilies("aws_lambda_layer_version_permission"), []string{"lambda"})
+	assertStrings(t, resources.serviceFamilies("aws_iam_role_policy_attachment"), []string{"iam"})
 }
 
 func TestBuildInventoryPreservesDuplicateDocsResourceFamilies(t *testing.T) {

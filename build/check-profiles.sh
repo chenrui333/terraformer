@@ -7,8 +7,9 @@ work=$(mktemp -d)
 trap 'rm -f "$work/cli" "$work/again"; rmdir "$work"' EXIT
 go version
 measure() {
-  local profile=$1 expected=$2 extras=${3:-} tags size
-  local args=(-profile "$profile" -with "$extras")
+  local profile=$1 expected=$2 tags size
+  shift 2
+  local args=("$@")
   go run ./build "${args[@]}" -o "$work/cli"
   size=$(wc -c < "$work/cli")
   printf '%s providers=%s bytes=%d sha256=' "$profile" "$expected" "$size"
@@ -19,9 +20,22 @@ measure() {
   "$work/cli" version
   tags=$(go version -m "$work/cli" | sed -n 's/^[[:space:]]*build[[:space:]]*-tags=//p')
   [[ ,$tags, == *,tfm_local,* && ,$tags, == *,tfm_select,* ]]
+  if [[ $profile == infra-core ]]; then
+    [[ ,$tags, == *,tfm_aws_core,* ]]
+    "$work/cli" import aws list
+  else
+    [[ ,$tags, != *,tfm_aws_core,* ]]
+  fi
   TERRAFORMER_TEST_PROVIDERS="$expected" go test -trimpath -tags="$tags" -count=1 \
-    -run '^(TestOperationsProfile|TestLocalOnly.*|TestPlanOwnershipAndReservation)$' ./cmd ./terraformutils/terraformoutput
+    -run '^(TestOperationsProfile|TestLocalOnly.*|TestPlanOwnershipAndReservation|TestAWS.*)$' ./cmd ./terraformutils/terraformoutput
+  if [[ ${PROFILE_LINK_REPORT:-} == 1 ]]; then
+    bash build/profile-linkage.sh "$profile" "$tags"
+    if [[ $profile == cluster ]]; then
+      bash build/profile-linkage.sh helm-only "${tags/,tfm_kubernetes/}"
+    fi
+  fi
 }
-measure infra aws,cloudflare,datadog,github
-measure cluster helm,kubernetes
-measure cluster helm,kubernetes,okta,vault vault,okta
+measure infra aws,cloudflare,datadog,github -profile infra
+measure infra-core aws,cloudflare,datadog,github -profile infra -aws-core
+measure cluster helm,kubernetes -profile cluster
+measure cluster-identity helm,kubernetes,okta,vault -profile cluster -with vault,okta

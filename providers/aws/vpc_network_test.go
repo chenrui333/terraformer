@@ -79,10 +79,10 @@ func TestRAMRelationshipScope(t *testing.T) {
 	if err := g.ParseFilters([]string{"Type=aws_ram_resource_association;Name=resource_share_arn;Value='" + share + "'"}); err != nil {
 		t.Fatal(err)
 	}
-	if scope := g.scope("ram_resource_association"); len(scope) != 1 || !scope[share] {
+	if scope := g.scope(ramResource); len(scope) != 1 || !scope[share] {
 		t.Fatalf("share scope: %v", scope)
 	}
-	for _, kind := range []string{ramShare, "ram_principal_association"} {
+	for _, kind := range []string{ramShare, ramPrincipal} {
 		if scope := g.scope(kind); scope == nil || len(scope) > 0 {
 			t.Fatalf("selected sibling %s: %v", kind, scope)
 		}

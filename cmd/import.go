@@ -55,6 +55,32 @@ type importResourcesPostProcessor interface {
 	PostProcessImportResources(map[string][]terraformutils.Resource) map[string][]terraformutils.Resource
 }
 
+// A partial build must reject incompatible selectors before wildcard expansion,
+// exclusion or splitting the request into independently published scopes.
+type serviceSelectionValidator interface {
+	ValidateServiceSelection(string) error
+}
+
+func (options *ImportOptions) validateServiceSelection(provider terraformutils.ProviderGenerator, inventory map[string][]terraformutils.Resource) error {
+	validator, ok := provider.(serviceSelectionValidator)
+	if !ok {
+		return nil
+	}
+	for _, names := range [][]string{options.Resources, options.Excludes} {
+		for _, name := range names {
+			if err := validator.ValidateServiceSelection(name); err != nil {
+				return err
+			}
+		}
+	}
+	for name := range inventory {
+		if err := validator.ValidateServiceSelection(name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 type importValidator interface {
 	ValidateImport(resources []string) error
 }
@@ -141,6 +167,9 @@ func (options ImportOptions) startReport() *importreport.Report {
 }
 
 func Import(provider terraformutils.ProviderGenerator, options ImportOptions, args []string) error {
+	if err := options.validateServiceSelection(provider, nil); err != nil {
+		return err
+	}
 	processReport := options.startReport()
 	ctx := options.context()
 	if err := ctx.Err(); err != nil {
@@ -467,6 +496,9 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 }
 
 func validateImportPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) error {
+	if err := plan.Options.validateServiceSelection(provider, plan.ImportedResource); err != nil {
+		return err
+	}
 	if validator, ok := provider.(importPlanValidator); ok {
 		return validator.ValidateImportPlan(plan.ImportedResource)
 	}

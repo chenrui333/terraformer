@@ -27,6 +27,9 @@ func newCmdAwsImporter(options ImportOptions) *cobra.Command {
 		Short: "Import current state to Terraform configuration from AWS",
 		Long:  "Import current state to Terraform configuration from AWS",
 		RunE: func(_ *cobra.Command, _ []string) error {
+			if err := options.validateServiceSelection(newAWSProvider(), nil); err != nil {
+				return err
+			}
 			scopes, err := planAWSImports(options)
 			if err != nil {
 				return err

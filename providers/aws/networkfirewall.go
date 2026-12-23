@@ -21,9 +21,9 @@ type NetworkFirewallGenerator struct {
 }
 
 const (
-	nfwFirewall = "networkfirewall_firewall"
-	nfwPolicy   = "networkfirewall_firewall_policy"
-	nfwGroup    = "networkfirewall_rule_group"
+	nfwFirewall = "aws_networkfirewall_firewall"
+	nfwPolicy   = "aws_networkfirewall_firewall_policy"
+	nfwGroup    = "aws_networkfirewall_rule_group"
 )
 
 func (g *NetworkFirewallGenerator) InitResources() error {
@@ -40,7 +40,7 @@ func (g *NetworkFirewallGenerator) InitResources() error {
 	}
 	svc := (*networkfirewallSDKReader)(networkfirewall.NewFromConfig(config))
 	for _, kind := range []string{nfwFirewall, nfwPolicy, nfwGroup} {
-		if !selectsAWSResource(g.Filter, []string{"networkfirewall_"}, kind) {
+		if !selectsAWSResource(g.Filter, []string{"networkfirewall_"}, normalizeAWSFilterServiceName(kind)) {
 			continue
 		}
 		visit := func(id string) error {
@@ -52,7 +52,7 @@ func (g *NetworkFirewallGenerator) InitResources() error {
 				return fmt.Errorf("describe %s %s: %w", kind, id, err)
 			}
 			if ok {
-				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(id, id, "aws_"+kind, "aws", []string{"tags."}))
+				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(id, id, kind, "aws", []string{"tags."}))
 			}
 			return nil
 		}
@@ -181,12 +181,12 @@ func (g *NetworkFirewallGenerator) PostConvertHook() error {
 		r := &g.Resources[i]
 		delete(r.Item, "tags_all")
 		switch r.InstanceInfo.Type {
-		case "aws_networkfirewall_rule_group":
+		case nfwGroup:
 			// A stateless catch-all still requires an empty match_attributes block.
 			if err := restoreAWSBlocks(r); err != nil {
 				return err
 			}
-		case "aws_networkfirewall_firewall_policy":
+		case nfwPolicy:
 			// Default action ordering has no priority. The SDK flattens the
 			// omitted integer to zero, which is not a valid explicit priority.
 			for _, policy := range nestedBlocks(r.Item, "firewall_policy") {
