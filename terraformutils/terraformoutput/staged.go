@@ -138,6 +138,9 @@ func (tx *transaction) checkStaged() error {
 		// The manifest is staged last and names every other file. Without a
 		// complete one, only the kind of each file name can be checked.
 		if m, err := tx.readManifest(staged + manifestName); err == nil && m.checkRecord(m.Remote != "") == nil {
+			if m.Remote != "" && !bucketEnabled {
+				return errLocalOnly
+			}
 			tx.Next = m
 		}
 	}
@@ -250,6 +253,9 @@ func (tx *transaction) checkBackup(name string) error {
 		if err := old.checkRecord(old.Remote != ""); err != nil {
 			return fmt.Errorf("checking previous output: %w", err)
 		}
+		if old.Remote != "" && !bucketEnabled {
+			return errLocalOnly
+		}
 		tx.Old = old
 	}
 	hash := tx.Old.hash(name)
@@ -312,6 +318,9 @@ func (tx *transaction) loadUnrecordedPending() error {
 		var record intent
 		err := json.NewDecoder(bytes.NewReader(data)).Decode(&record)
 		if err == nil && record.Path == tx.root.Name() {
+			if record.Remote != nil && !bucketEnabled {
+				return errLocalOnly
+			}
 			canonical, err := json.Marshal(record)
 			valid = err == nil && bytes.Equal(canonical, bytes.TrimSuffix(data, []byte("\n")))
 			tx.Paths = record.Paths // Used only to name destinations.

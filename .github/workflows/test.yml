@@ -75,6 +75,14 @@ jobs:
         BASE_REF: ${{ github.event.pull_request.base.sha }}
         ONLY_VET_DEPENDENCY_PACKAGES: "1"
       run: bash .github/scripts/provider-dependency-preflight.sh
+    - name: Check operations profiles when selection or backend support changes
+      env:
+        BASE_REF: ${{ github.event.pull_request.base.sha }}
+      run: |
+        if ! git diff --quiet "$BASE_REF" HEAD -- build cmd/root.go cmd/operations_profile_test.go \
+          'cmd/provider_cmd_*.go' 'terraformutils/terraformoutput/bucket*.go'; then
+          bash build/check-profiles.sh
+        fi
 
   provider_dependency_tests:
     name: provider dependency tests (${{ matrix.shard }})

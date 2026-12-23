@@ -16,6 +16,7 @@ import (
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
+	"github.com/chenrui333/terraformer/terraformutils/terraformoutput"
 )
 
 func replayResource(id, name, typ string) terraformutils.Resource {
@@ -182,18 +183,29 @@ func TestPlanOwnershipAndReservation(t *testing.T) {
 	_, plan, dir := replayFixture(t)
 	plan.Options.State = "bucket"
 	plan.Options.Bucket = "gs://example"
+	if unsupported := terraformoutput.CheckBucketSupport(); unsupported != nil {
+		if err := ExportPlanFile(plan, dir, "plan.json"); !errors.Is(err, unsupported) {
+			t.Fatalf("bucket plan export: %v", err)
+		}
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Fatalf("created output before rejecting bucket plan: %v", err)
+		}
+		plan.Options.State, plan.Options.Bucket = "local", ""
+	}
 	if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
 		t.Fatal(err)
 	}
-	plan.Options.Bucket = "example"
-	if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
-		t.Fatalf("bucket spelling changed ownership: %v", err)
+	if plan.Options.State == "bucket" {
+		plan.Options.Bucket = "example"
+		if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
+			t.Fatalf("bucket spelling changed ownership: %v", err)
+		}
+		plan.Options.Bucket = "different"
+		if err := ExportPlanFile(plan, dir, "plan.json"); err == nil {
+			t.Fatal("different bucket replaced the plan")
+		}
+		plan.Options.Bucket = "example"
 	}
-	plan.Options.Bucket = "different"
-	if err := ExportPlanFile(plan, dir, "plan.json"); err == nil {
-		t.Fatal("different bucket replaced the plan")
-	}
-	plan.Options.Bucket = "example"
 	path := filepath.Join(dir, "plan.json")
 	before := savedFile(t, path)
 	if err := os.Mkdir(path+".lock", 0o700); err != nil {

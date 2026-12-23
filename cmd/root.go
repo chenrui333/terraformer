@@ -26,7 +26,15 @@ func newCmdRoot(run *importRun) *cobra.Command {
 		Version:       terraformerVersion.Version,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
 			run.ctx = cmd.Context()
-			return run.ctx.Err()
+			if err := run.ctx.Err(); err != nil {
+				return err
+			}
+			// Reject even a lone --bucket rather than silently writing locally.
+			state := cmd.Flags().Lookup("state")
+			if cmd.Flags().Changed("bucket") || (state != nil && state.Value.String() == "bucket") {
+				return terraformoutput.CheckBucketSupport()
+			}
+			return nil
 		},
 	}
 	cmd.PersistentFlags().StringVar(&run.path, "report", "", "new file for the JSON import report (must not exist)")

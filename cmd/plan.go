@@ -73,6 +73,12 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 		Long:  "Import planned state to Terraform configuration",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) (err error) {
+			plan, err := LoadPlanfile(args[0])
+			if err == nil && plan.Options.State == "bucket" {
+				if supportErr := terraformoutput.CheckBucketSupport(); supportErr != nil {
+					return supportErr
+				}
+			}
 			report := options.startReport()
 			service := "plan"
 			defer func() {
@@ -84,7 +90,6 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 					})
 				}
 			}()
-			plan, err := LoadPlanfile(args[0])
 			if err != nil {
 				return err
 			}
@@ -203,6 +208,11 @@ func (plan *ImportPlan) checkScope() error {
 }
 
 func ExportPlanFile(inventory *ImportPlan, path, filename string) (result error) {
+	if inventory.Options.State == "bucket" {
+		if err := terraformoutput.CheckBucketSupport(); err != nil {
+			return err
+		}
+	}
 	// Stamp the copy only. Re-exporting a saved plan must not silently
 	// upgrade its version, migrate its publisher or resolve a new target.
 	plan := *inventory
