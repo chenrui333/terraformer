@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -446,6 +445,9 @@ func (g *AccessGenerator) appendAccountAccessInfrastructureTargetResources(ctx c
 			map[string]interface{}{},
 		)
 		setCloudflareImportID(&resource, fmt.Sprintf("%s/%s", accountID, target.ID))
+		// A seeded read retains an empty object for the absent IP family.
+		// Import keeps it null on IPv4-only and IPv6-only targets.
+		resource.InstanceState.Meta[tfcompat.MetaKeyImportBeforeRead] = true
 		g.Resources = append(g.Resources, resource)
 	}
 	return nil
@@ -525,15 +527,11 @@ func (g *AccessGenerator) InitResources() error {
 		}
 	}
 
-	zones, err := cloudflareZones(ctx, api)
+	zones, err := scopedZones(ctx, api, accountID)
 	if err != nil {
 		return err
 	}
 	for _, zone := range zones {
-		// A token can read zones in several accounts.
-		if accountID != "" && !strings.EqualFold(zone.Account.ID, accountID) {
-			continue
-		}
 		if err := g.appendScopedAccessResources(ctx, api, cf.ZoneIdentifier(zone.ID), "zones"); err != nil {
 			return err
 		}

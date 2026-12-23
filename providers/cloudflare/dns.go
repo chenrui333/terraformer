@@ -5,6 +5,7 @@ package cloudflare
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -60,7 +61,8 @@ func (g *DNSGenerator) InitResources() error {
 }
 
 func (g *DNSGenerator) loadDNS(ctx context.Context, api *cf.API) error {
-	zones, err := api.ListZones(ctx)
+	accountID := g.accountID()
+	zones, err := scopedZones(ctx, api, accountID)
 	if err != nil {
 		return fmt.Errorf("list Cloudflare zones: %w", err)
 	}
@@ -83,7 +85,7 @@ func (g *DNSGenerator) loadDNS(ctx context.Context, api *cf.API) error {
 			if err != nil {
 				return fmt.Errorf("get Cloudflare zone %s: %w", zone.ID, err)
 			}
-			if details.ID != zone.ID || details.Name == "" {
+			if details.ID != zone.ID || details.Name == "" || (accountID != "" && !strings.EqualFold(details.Account.ID, accountID)) {
 				return fmt.Errorf("invalid Cloudflare zone details for %s", zone.ID)
 			}
 			zone = details
