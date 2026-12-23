@@ -296,6 +296,26 @@ func TestConcurrentRefreshSharesSchema(t *testing.T) {
 	}
 }
 
+func TestCanceledRefreshLeavesQueuedDiscoveryUntouched(t *testing.T) {
+	script := &refreshScript{scenario: "direct"}
+	owner := newRefreshFixture(t, 6, script)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	batch, finish := owner.ForRefresh(ctx)
+	defer finish()
+	regular := terraformutils.NewSimpleResource("discovery-id", "one", "example", "demo", nil)
+	slow := terraformutils.NewSimpleResource("discovery-id", "two", "example", "demo", nil)
+	slow.SlowQueryRequired = true
+	got, err := terraformutils.RefreshResources([]*terraformutils.Resource{&regular}, batch,
+		[][]*terraformutils.Resource{{&slow}}, &sync.Map{}, &atomic.Bool{})
+	if !errors.Is(err, context.Canceled) || len(got) != 0 || regular.InstanceState == nil || slow.InstanceState == nil {
+		t.Fatalf("canceled batch consumed the discovery queue: %v, %v", got, err)
+	}
+	if script.schemas.Load() != 0 || script.reads.Load() != 0 || script.imports.Load() != 0 {
+		t.Fatal("started provider work after cancellation")
+	}
+}
+
 func TestAuthFailureStopsRefreshBatch(t *testing.T) {
 	for _, prior := range []bool{true, false} {
 		t.Run(fmt.Sprintf("prior=%t", prior), func(t *testing.T) {

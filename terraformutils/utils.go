@@ -3,10 +3,14 @@
 package terraformutils
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -141,6 +145,87 @@ func PrintTfState(resources []Resource) ([]byte, error) {
 	return append(data, '\n'), nil
 }
 
+// WriteTfState preserves the V4 JSON encoder's ordering, indentation and final
+// newline. Only the sort indexes and one encoded entry need to be resident.
+func WriteTfState(ctx context.Context, dst io.Writer, resources []Resource) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	rows := make([]*Resource, len(resources))
+	outputs := make(map[string]TfOutputV4)
+	for i := range resources {
+		r := &resources[i]
+		rows[i] = r
+		for k, v := range r.Outputs {
+			outputs[k] = TfOutputV4{Value: v.Value, Type: outputType(v.Type, v.Value), Sensitive: v.Sensitive}
+		}
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].InstanceInfo.Type != rows[j].InstanceInfo.Type {
+			return rows[i].InstanceInfo.Type < rows[j].InstanceInfo.Type
+		}
+		return rows[i].ResourceName < rows[j].ResourceName
+	})
+
+	// bufio retains the first write error through Flush. Use a single encoder
+	// for both sections and replace its trailing newline with the delimiter.
+	out := bufio.NewWriterSize(dst, 32<<10)
+	var entry bytes.Buffer
+	encoder := json.NewEncoder(&entry)
+	encoder.SetIndent("    ", "  ")
+	writeEntry := func(i int, key []byte, value any) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		entry.Reset()
+		if err := encoder.Encode(value); err != nil {
+			return err
+		}
+		if i != 0 {
+			_ = out.WriteByte(',')
+		}
+		_, _ = out.WriteString("\n    ")
+		if key != nil {
+			_, _ = out.Write(key)
+			_, _ = out.WriteString(": ")
+		}
+		_, err := out.Write(entry.Bytes()[:entry.Len()-1])
+		return err
+	}
+	_, _ = out.WriteString("{\n  \"version\": 4,\n  \"terraform_version\": \"" + tfStateTerraformVersion + "\",\n  \"serial\": 1,\n  \"lineage\": \"\",\n  \"outputs\": {")
+	for i, k := range slices.Sorted(maps.Keys(outputs)) {
+		key, err := json.Marshal(k)
+		if err != nil {
+			return err
+		}
+		if err := writeEntry(i, key, outputs[k]); err != nil {
+			return err
+		}
+	}
+	if len(outputs) != 0 {
+		_, _ = out.WriteString("\n  ")
+	}
+	_, _ = out.WriteString("},\n  \"resources\": [")
+	row := TfResourceV4{Mode: "managed", Instances: make([]TfInstanceV4, 1)}
+	var provider string
+	for i, r := range rows {
+		if i == 0 || provider != r.Provider {
+			provider = r.Provider
+			row.Provider = ProviderConfigAddress(provider)
+		}
+		row.Type, row.Name = r.InstanceInfo.Type, r.ResourceName
+		row.Instances[0] = newTfInstance(*r)
+		if err := writeEntry(i, nil, &row); err != nil {
+			return err
+		}
+	}
+	if len(rows) != 0 {
+		_, _ = out.WriteString("\n  ")
+	}
+	_, _ = out.WriteString("]\n}\n")
+	return out.Flush()
+}
+
 func outputType(typeName string, value interface{}) interface{} {
 	if typeName != "" {
 		return typeName
@@ -194,12 +279,25 @@ func RefreshResources(resources []*Resource, provider *providerwrapper.ProviderW
 	// single job to keep related reads ordered under the same global budget.
 	const maxWorkers = 15
 	workers := min(maxWorkers, len(resources)+len(slowProcessingResources))
+	// A canceled command must not drain a large discovery backlog. Auth
+	// aborts are different: account for every skipped resource in the report.
+	interrupted := func() error {
+		if !authAbort.Load() && provider != nil {
+			if err := provider.Wait(0); err != nil && !authAbort.Load() {
+				return err
+			}
+		}
+		return nil
+	}
 	jobs := make(chan []*Resource, workers)
 	var wg sync.WaitGroup
 	for range workers {
 		wg.Go(func() {
 			for group := range jobs {
 				for _, r := range group {
+					if interrupted() != nil {
+						break
+					}
 					refreshOne(r, provider, panickedIDs, authAbort)
 				}
 			}
@@ -208,6 +306,9 @@ func RefreshResources(resources []*Resource, provider *providerwrapper.ProviderW
 	// Interleave lanes so regular reads can start even when the slow
 	// groups alone would fill every worker.
 	for i := range max(len(resources), len(slowProcessingResources)) {
+		if interrupted() != nil {
+			break
+		}
 		if i < len(resources) {
 			jobs <- resources[i : i+1]
 		}
@@ -217,6 +318,9 @@ func RefreshResources(resources []*Resource, provider *providerwrapper.ProviderW
 	}
 	close(jobs)
 	wg.Wait()
+	if err := interrupted(); err != nil {
+		return nil, err
+	}
 
 	refreshedResources := make([]*Resource, 0, len(resources))
 	for _, r := range resources {

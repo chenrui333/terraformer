@@ -137,11 +137,19 @@ jobs:
         fetch-depth: 0
         persist-credentials: false
     - name: Install Go
+      id: go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: go.mod
-        cache: true
-        cache-dependency-path: go.sum
+        cache: false
+    # Reuse main's verified module downloads. Don't upload another partial
+    # SDK cache for every PR or transfer compiled objects to this script job.
+    - name: Restore Go modules
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.go.outputs.GOMODCACHE }}
+        key: full-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
+    - run: go mod verify
     - name: Test build metrics, replay comparison, lint gate and AWS linker checks
       run: |
         bash .github/scripts/test-build-metrics.sh

@@ -55,6 +55,52 @@ func assertAbsent(t *testing.T, dir string, names ...string) {
 	}
 }
 
+func TestStateStreamRejectsInvalidTail(t *testing.T) {
+	for _, tail := range []string{`,`, `} {}`, `,"RESOURCES":[]}`, `,"outputs":false}`} {
+		dir := t.TempDir()
+		if err := Publish(t.Context(), []Generation{testGeneration(dir, "old")}, nil); err != nil {
+			t.Fatal(err)
+		}
+		check := captureFiles(t, dir, "old.tf", stateName, manifestName)
+		next := testGeneration(dir, "next")
+		render := next.Render
+		next.Render = func(stage string) ([]byte, error) {
+			state, err := render(stage)
+			return append(state[:len(state)-1], tail...), err
+		}
+		if err := Publish(t.Context(), []Generation{next}, nil); err == nil {
+			t.Errorf("published invalid state tail %q", tail)
+		}
+		check()
+		assertAbsent(t, dir, "next.tf", journal)
+	}
+}
+
+func TestReplayRejectsMetadataInLaterInstance(t *testing.T) {
+	for _, field := range []string{`"private":"YWJj"`, `"identity":{}`, `"identity_schema_version":0`} {
+		dir := t.TempDir()
+		g := Generation{Path: dir, Owner: "scope", Counts: map[string]int{"items": 2}}
+		g.Render = func(stage string) ([]byte, error) {
+			config := "resource \"item\" \"first\" {}\nresource \"item\" \"last\" {}\n"
+			state := `{"version":4,"resources":[
+				{"type":"item","name":"first","instances":[{"attributes":{"private":"ordinary"}}]},
+				{"type":"item","name":"last","instances":[{},{` + field + `}]}]}`
+			return []byte(state), PrintFile(filepath.Join(stage, "items.tf"), []byte(config))
+		}
+		if err := Publish(t.Context(), []Generation{g}, nil); err != nil {
+			t.Fatal(err)
+		}
+		check := captureFiles(t, dir, "items.tf", stateName, manifestName)
+		field = `"attributes":{}`
+		g.Replay = true
+		if err := Publish(t.Context(), []Generation{g}, nil); err == nil || !strings.Contains(err.Error(), "direct import") {
+			t.Fatalf("did not refuse provider metadata loss: %v", err)
+		}
+		check()
+		assertAbsent(t, dir, journal)
+	}
+}
+
 func TestReplayStatePreservesMetadataDecodeFailure(t *testing.T) {
 	dir := t.TempDir()
 	before := testGeneration(dir, "before")

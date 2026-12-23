@@ -4,7 +4,10 @@ package terraformutils
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,8 +22,16 @@ import (
 func TestReplayStateBytesMatchExistingManifest(t *testing.T) {
 	typed := NewSimpleResource("one", "one", "aws_vpc", "aws", nil)
 	typed.InstanceState.TypedAttributes = json.RawMessage(`{"id":"one","tags":{"name":"<a>&b","other":null}}`)
+	typed.InstanceState.Private = []byte("opaque")
+	typed.InstanceState.Identity = &tfcompat.ResourceIdentity{Version: 2}
+	typed.InstanceState.Identity.Data.Value = cty.ObjectVal(map[string]cty.Value{"name": cty.StringVal("primary")})
+	typed.Outputs = map[string]*tfcompat.OutputState{
+		"z<&>": {Value: map[string]any{"list": []string{"a", "b"}}, Type: "object", Sensitive: true},
+		"a":    {Value: json.Number("9007199254740993")},
+	}
 	flat := NewSimpleResource("two", "two", "aws_vpc", "aws", nil)
-	for _, rows := range [][]Resource{nil, {flat, typed}} {
+	other := NewSimpleResource("other", "other", "cloudflare_zone", "cloudflare", nil)
+	for _, rows := range [][]Resource{nil, {flat}, {other, flat, typed}} {
 		var previous bytes.Buffer
 		encoder := json.NewEncoder(&previous)
 		encoder.SetIndent("", "  ")
@@ -31,9 +42,36 @@ func TestReplayStateBytesMatchExistingManifest(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !bytes.Equal(got, previous.Bytes()) {
+		var streamed bytes.Buffer
+		if err := WriteTfState(t.Context(), &streamed, rows); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, previous.Bytes()) || !bytes.Equal(streamed.Bytes(), got) {
 			t.Fatal("unchanged replay would invalidate the published state digest")
 		}
+	}
+}
+
+func TestWriteTfStateErrors(t *testing.T) {
+	r := NewSimpleResource("one", "one", "aws_vpc", "aws", nil)
+	rows := []Resource{r}
+	reader, writer := io.Pipe()
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	if err := WriteTfState(t.Context(), writer, rows); !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("flush error: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var dst bytes.Buffer
+	if err := WriteTfState(ctx, &dst, rows); !errors.Is(err, context.Canceled) || dst.Len() != 0 {
+		t.Fatalf("canceled write produced %d bytes, err=%v", dst.Len(), err)
+	}
+	r.InstanceState.TypedAttributes = json.RawMessage(`{"incomplete":`)
+	if err := WriteTfState(t.Context(), io.Discard, rows); err == nil {
+		t.Fatal("streamed malformed typed attributes")
 	}
 }
 

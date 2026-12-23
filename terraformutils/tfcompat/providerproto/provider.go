@@ -94,6 +94,20 @@ type GetProviderSchemaResponse struct {
 	DataSources   map[string]configschema.Schema
 	Diagnostics   Diagnostics
 	identities    map[string]identitySchema
+	impliedTypes  *sync.Map // *configschema.Block -> cty.Type, scoped to this plugin's schema
+}
+
+// ResourceType shares the immutable cty shape across conversion, direct reads
+// and imported-state verification. Uncached or hand-built schemas remain local.
+func (r GetProviderSchemaResponse) ResourceType(block *configschema.Block) cty.Type {
+	if r.impliedTypes == nil {
+		return block.ImpliedType()
+	}
+	if typ, ok := r.impliedTypes.Load(block); ok {
+		return typ.(cty.Type)
+	}
+	typ, _ := r.impliedTypes.LoadOrStore(block, block.ImpliedType())
+	return typ.(cty.Type)
 }
 
 type ConfigureProviderRequest struct {
@@ -215,6 +229,7 @@ func (p *GRPCProvider) GetProviderSchema() GetProviderSchemaResponse {
 	defer cancel()
 	resp, cache := p.client.GetProviderSchema(ctx)
 	if cache {
+		resp.impliedTypes = new(sync.Map)
 		p.schema = &resp
 	}
 	return resp
@@ -316,7 +331,7 @@ func (p provider5Client) ReadResource(ctx context.Context, r ReadResourceRequest
 	if !ok {
 		return ReadResourceResponse{Diagnostics: diagnosticsFromError(fmt.Errorf("missing schema for resource type %q", r.TypeName))}
 	}
-	stateType := resourceSchema.Block.ImpliedType()
+	stateType := schema.ResourceType(resourceSchema.Block)
 	mp, err := msgpack.Marshal(r.PriorState, stateType)
 	if err != nil {
 		return ReadResourceResponse{Diagnostics: diagnosticsFromError(err)}
@@ -376,7 +391,7 @@ func (p provider5Client) ImportResourceState(ctx context.Context, r ImportResour
 			resp.Diagnostics = append(resp.Diagnostics, diagnosticsFromError(fmt.Errorf("missing schema for resource type %q", imported.TypeName))...)
 			continue
 		}
-		state, err := decodeDynamicValue(imported.State, resourceSchema.Block.ImpliedType())
+		state, err := decodeDynamicValue(imported.State, schema.ResourceType(resourceSchema.Block))
 		if err != nil {
 			resp.Diagnostics = append(resp.Diagnostics, diagnosticsFromError(err)...)
 			continue

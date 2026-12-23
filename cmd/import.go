@@ -642,14 +642,14 @@ func publishPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) er
 		path := Path(options.PathPattern, provider.GetName(), service, options.PathOutput)
 		generations = append(generations, terraformoutput.Generation{
 			Path: path, Owner: owner, Counts: counts, Replay: plan.isReplay(),
-			Render: func(stage string) ([]byte, error) {
+			RenderResources: func(stage string) ([]terraformutils.Resource, error) {
 				if err := terraformoutput.StageHclFiles(resources, provider, stage, service, options.Compact, options.Output, !options.NoSort); err != nil {
 					return nil, err
 				}
 				if err := writeConnectionFiles(provider, service, options, importedResource, path, stage); err != nil {
 					return nil, err
 				}
-				return terraformutils.PrintTfState(resources)
+				return resources, nil
 			},
 		})
 	}

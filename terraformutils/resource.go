@@ -190,7 +190,7 @@ func (c *conversion) impliedType(name string) (cty.Type, error) {
 	if block == nil {
 		return cty.NilType, fmt.Errorf("missing schema for resource type %q", name)
 	}
-	typ := block.ImpliedType()
+	typ := c.schema.ResourceType(block)
 	if filter := providerwrapper.ReadOnlyMapFilter(block); len(filter) != 0 {
 		if c.mapFilters == nil {
 			c.mapFilters = make(map[string]providerwrapper.MapFieldFilter)

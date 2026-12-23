@@ -38,7 +38,7 @@ func TestLocalOnlyPreservesRemoteJournalWithoutBucketFlag(t *testing.T) {
 				t.Fatal(err)
 			}
 			tx.ID, tx.Path, tx.Leader, tx.Paths = "batch", dir, dir, []string{dir}
-			if err := tx.prepare(testGeneration(dir, "next"), true); err != nil {
+			if err := tx.prepare(t.Context(), testGeneration(dir, "next"), true); err != nil {
 				t.Fatal(err)
 			}
 			files := []string{staged + manifestName, staged + stateName}

@@ -112,7 +112,7 @@ func crashStaging(t *testing.T, paths []string, crash string) {
 		transactions = append(transactions, tx)
 		tx.ID, tx.Leader, tx.Path = id, paths[0], path
 		if i < step.prepared {
-			if err := tx.prepare(stagedGeneration(path, "after"), false); err != nil {
+			if err := tx.prepare(t.Context(), stagedGeneration(path, "after"), false); err != nil {
 				t.Fatal(err)
 			}
 		}

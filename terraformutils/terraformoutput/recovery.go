@@ -102,7 +102,7 @@ func Recover(ctx context.Context, paths []string, bucket *BucketState) (err erro
 		if (bucket != nil) != (tx.Remote != nil) {
 			return errors.New("recovery must use the original backend and --bucket for GCS")
 		}
-		if err := tx.findChanges(); err != nil {
+		if err := tx.findChanges(ctx); err != nil {
 			return fmt.Errorf("checking %s: %w", tx.Path, err)
 		}
 	}
@@ -294,13 +294,16 @@ func validDigest(value string) bool {
 	return err == nil
 }
 
-func (tx *transaction) findChanges() error {
+func (tx *transaction) findChanges(ctx context.Context) error {
 	if err := tx.pinData(); err != nil {
 		return err
 	}
 	// Both a partial commit and a partial rollback can leave a mixture of the
 	// two generations. Accept only a known before/after state for each path.
 	for name, old := range tx.Old.Files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		live, err := tx.fileDigest(name)
 		if err == nil && live == old {
 			continue
@@ -326,13 +329,20 @@ func (tx *transaction) findChanges() error {
 		tx.applied = append(tx.applied, name)
 	}
 	for name, next := range tx.Next.Files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if _, tracked := tx.Old.Files[name]; tracked {
 			continue
 		}
-		if _, err := tx.root.Lstat(name); errors.Is(err, fs.ErrNotExist) {
+		live, err := tx.root.Lstat(name)
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		if err := tx.checkNewFile(name); err != nil {
+		if err != nil {
+			return err
+		}
+		if err := tx.checkStagedLink(name, live); err != nil {
 			return err
 		}
 		if err := tx.verify(name, next); err != nil {
@@ -350,6 +360,10 @@ func (tx *transaction) checkNewFile(name string) error {
 	if err != nil {
 		return err
 	}
+	return tx.checkStagedLink(name, live)
+}
+
+func (tx *transaction) checkStagedLink(name string, live os.FileInfo) error {
 	original, err := tx.root.Lstat(staged + name)
 	if err != nil || !live.Mode().IsRegular() || !original.Mode().IsRegular() || !os.SameFile(live, original) {
 		return fmt.Errorf("refusing to remove unrelated file %s", name)

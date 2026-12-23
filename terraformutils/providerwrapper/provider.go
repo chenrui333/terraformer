@@ -275,7 +275,7 @@ func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.I
 	var readErr error
 	importFirst := state != nil && state.Meta[tfcompat.MetaKeyImportBeforeRead] == true
 	if !importFirst {
-		result, readErr = p.readDiscoveryState(info.Type, state, resourceSchema.Block.ImpliedType())
+		result, readErr = p.readDiscoveryState(info.Type, state, schema.ResourceType(resourceSchema.Block))
 		if readErr != nil && terminalReadError(readErr) {
 			return nil, fmt.Errorf("read %s: %w", info.Type, readErr)
 		}
