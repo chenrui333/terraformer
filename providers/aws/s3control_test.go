@@ -185,8 +185,70 @@ func TestNewS3ControlObjectLambdaAccessPointPolicyResource(t *testing.T) {
 	}
 }
 
+func TestS3AccountPublicAccessRejectsAmbiguousSettings(t *testing.T) {
+	for _, value := range []bool{true, false} {
+		config := &s3controltypes.PublicAccessBlockConfiguration{
+			BlockPublicAcls: &value, BlockPublicPolicy: &value, IgnorePublicAcls: &value, RestrictPublicBuckets: &value,
+		}
+		if _, ok := newS3AccountPublicAccessBlockResource(testS3ControlAccountID, config); ok {
+			t.Fatalf("organization-level setting %t claimed as local", value)
+		}
+		config.BlockPublicPolicy = aws.Bool(!value)
+		config.BlockPublicAcls = nil
+		if _, ok := newS3AccountPublicAccessBlockResource(testS3ControlAccountID, config); ok {
+			t.Fatal("incomplete settings claimed as local")
+		}
+	}
+}
+
+func TestS3AccessPointRejectsIncompleteDiscovery(t *testing.T) {
+	const path = "/v20180820/accesspoint"
+	for _, failure := range []string{"denied", "cycle"} {
+		calls := 0
+		g := &S3ControlGenerator{AWSService: discoveryAnswers(func(operation, query string) (int, string) {
+			calls++
+			if operation != path || calls > 2 {
+				t.Fatalf("unexpected request %s %s", operation, query)
+			}
+			if calls == 2 {
+				if query != "nextToken=again" {
+					t.Fatalf("missing continuation token: %s", query)
+				}
+				if failure == "denied" {
+					return 403, "<ErrorResponse><Error><Code>AccessDenied</Code></Error></ErrorResponse>"
+				}
+			}
+			return 200, "<ListAccessPointsResult><NextToken>again</NextToken></ListAccessPointsResult>"
+		})}
+		if err := g.ParseFilters([]string{"Type=s3_access_point;Name=account_id;Value=" + testS3ControlAccountID}); err != nil {
+			t.Fatal(err)
+		}
+		if err := g.InitResources(); err == nil || calls != 2 {
+			t.Errorf("%s: %d calls, error %v", failure, calls, err)
+		}
+	}
+}
+
+func TestS3AccessPointIDSkipsSharedBucketAndPolicy(t *testing.T) {
+	g := &S3ControlGenerator{AWSService: discoveryAnswers(func(operation, _ string) (int, string) {
+		if operation != "/v20180820/accesspoint/core-ap" {
+			t.Fatalf("unexpected request %s", operation)
+		}
+		return 200, `<GetAccessPointResult><Name>core-ap</Name><AccessPointArn>` + testS3ControlAccessPointARN + `</AccessPointArn>
+			<Bucket>shared</Bucket><BucketAccountId>210987654321</BucketAccountId></GetAccessPointResult>`
+	})}
+	if err := g.ParseFilters([]string{"Type=s3_access_point;Name=id;Value='123456789012:core-ap'"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.InitResources(); err != nil || len(g.Resources) != 0 {
+		t.Fatalf("foreign bucket: %v, %v", g.Resources, err)
+	}
+}
+
 func TestNewS3ControlStorageReleaseResources(t *testing.T) {
-	accountPublicAccessBlock, ok := newS3AccountPublicAccessBlockResource(testS3ControlAccountID, &s3controltypes.PublicAccessBlockConfiguration{})
+	accountPublicAccessBlock, ok := newS3AccountPublicAccessBlockResource(testS3ControlAccountID, &s3controltypes.PublicAccessBlockConfiguration{
+		BlockPublicAcls: aws.Bool(true), BlockPublicPolicy: aws.Bool(false), IgnorePublicAcls: aws.Bool(true), RestrictPublicBuckets: aws.Bool(false),
+	})
 	assertS3ControlResourceAttributes(t, accountPublicAccessBlock, ok, s3AccountPublicAccessBlockResourceType, testS3ControlAccountID,
 		[]string{"account_public_access_block", testS3ControlAccountID},
 		map[string]string{"account_id": testS3ControlAccountID})

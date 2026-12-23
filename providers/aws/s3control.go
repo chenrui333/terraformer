@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -40,6 +42,10 @@ type S3ControlGenerator struct {
 	AWSService
 }
 
+func (g *S3ControlGenerator) wants(kinds ...string) bool {
+	return selectsAWSResource(g.Filter, []string{"s3control_", "s3_access_point", "s3_account_public_access_block"}, kinds...)
+}
+
 func (g *S3ControlGenerator) InitResources() error {
 	config, e := g.generateConfig()
 	if e != nil {
@@ -50,31 +56,40 @@ func (g *S3ControlGenerator) InitResources() error {
 		return err
 	}
 	if accountID == nil || *accountID == "" {
-		return nil
+		return errors.New("missing account ID for S3 Control discovery")
 	}
 
 	svc := (*s3controlSDKReader)(s3control.NewFromConfig(config))
 	loadAccountGlobalResources := s3ControlShouldLoadAccountGlobalResources(g.GetArgs()["region"].(string))
-	if loadAccountGlobalResources {
+	if loadAccountGlobalResources && g.wants("s3_account_public_access_block") && awsIDFiltersMatch(g.Filter, "s3_account_public_access_block", func(id string) bool { return id == *accountID }) {
 		if err := g.addAccountPublicAccessBlock(svc, *accountID); err != nil {
 			return err
 		}
 	}
-	if err := g.loadAccessGrants(svc, *accountID); err != nil {
-		return err
+	if g.wants("s3control_access_grant", "s3control_access_grants_instance", "s3control_access_grants_instance_resource_policy", "s3control_access_grants_location") {
+		if err := g.loadAccessGrants(svc, *accountID); err != nil {
+			return err
+		}
 	}
-	if loadAccountGlobalResources {
+	if loadAccountGlobalResources && g.wants("s3control_multi_region_access_point") {
 		if err := g.loadOptional(fmt.Sprintf("S3 Control Multi-Region Access Point for %q", *accountID), func() error { return g.loadMultiRegionAccessPoints(svc, *accountID) }, "aws_s3control_multi_region_access_point"); err != nil {
 			return err
 		}
 	}
-	if err := g.loadOptional(fmt.Sprintf("S3 Control Storage Lens for %q", *accountID), func() error { return g.loadStorageLensConfigurations(svc, *accountID) }, "aws_s3control_storage_lens_configuration"); err != nil {
-		return err
+	if g.wants("s3control_storage_lens_configuration") {
+		if err := g.loadOptional(fmt.Sprintf("S3 Control Storage Lens for %q", *accountID), func() error { return g.loadStorageLensConfigurations(svc, *accountID) }, "aws_s3control_storage_lens_configuration"); err != nil {
+			return err
+		}
 	}
-	if err := g.loadAccessPoints(svc, *accountID); err != nil {
-		return err
+	if g.wants("s3_access_point", "s3control_access_point_policy") {
+		if err := g.loadAccessPoints(svc, *accountID); err != nil {
+			return err
+		}
 	}
-	return g.loadObjectLambdaAccessPoints(svc, *accountID)
+	if g.wants("s3control_object_lambda_access_point", "s3control_object_lambda_access_point_policy") {
+		return g.loadObjectLambdaAccessPoints(svc, *accountID)
+	}
+	return nil
 }
 
 func (g *S3ControlGenerator) PostConvertHook() error {
@@ -114,7 +129,7 @@ func (g *S3ControlGenerator) addAccountPublicAccessBlock(svc *s3controlSDKReader
 		return nil
 	}
 	if err != nil {
-		return g.skipOptional(fmt.Sprintf("S3 account public access block for %q", accountID), err, "aws_s3_account_public_access_block")
+		return err
 	}
 	if output == nil || output.PublicAccessBlockConfiguration == nil {
 		return nil
@@ -247,58 +262,99 @@ func (g *S3ControlGenerator) loadStorageLensConfigurations(svc *s3controlSDKRead
 }
 
 func (g *S3ControlGenerator) loadAccessPoints(svc *s3controlSDKReader, accountID string) error {
-	if accountID == "" {
-		return nil
-	}
-	p := s3control.NewListAccessPointsPaginator(svc, &s3control.ListAccessPointsInput{
-		AccountId: aws.String(accountID),
-	})
-	for p.HasMorePages() {
-		page, err := p.NextPage(context.TODO())
+	points := g.wants("s3_access_point")
+	policies := g.wants("s3control_access_point_policy")
+	ids := awsLookupValues(g.Filter, "s3_access_point", "id")
+	policyIDs := awsLookupValues(g.Filter, "s3control_access_point_policy", "id")
+	load := func(apiName string) error {
+		if apiName == "" {
+			return nil
+		}
+		point, err := svc.GetAccessPoint(context.TODO(), &s3control.GetAccessPointInput{AccountId: &accountID, Name: &apiName})
 		if s3ControlResourceNotFound(err) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		for _, listedAccessPoint := range page.AccessPointList {
-			apiName := s3ControlAccessPointAPIName(StringValue(listedAccessPoint.Name), StringValue(listedAccessPoint.AccessPointArn))
-			if apiName == "" {
-				continue
+		resource, ok := newS3ControlAccessPointResource(accountID, point)
+		if !ok {
+			return nil
+		}
+		name, pointARN := StringValue(point.Name), StringValue(point.AccessPointArn)
+		if s3ControlAccessPointAPIName(name, pointARN) != apiName {
+			return errors.New("GetAccessPoint returned a different access point")
+		}
+		parent := points && (ids == nil || ids[resource.InstanceState.ID])
+		child := policies && (policyIDs == nil || policyIDs[pointARN])
+		if !parent && !child {
+			return nil
+		}
+		// The provider also reads the policy inline and can mistake a denied
+		// read for absence. Check it even when no standalone policy is wanted.
+		policy, configured, err := g.getAccessPointPolicy(svc, accountID, apiName)
+		if err != nil {
+			return err
+		}
+		if parent {
+			g.Resources = append(g.Resources, resource)
+		}
+		if child && configured {
+			if r, ok := newS3ControlAccessPointPolicyResource(accountID, name, pointARN, policy); ok {
+				g.Resources = append(g.Resources, r)
 			}
-			accessPoint, err := svc.GetAccessPoint(context.TODO(), &s3control.GetAccessPointInput{
-				AccountId: aws.String(accountID),
-				Name:      aws.String(apiName),
-			})
-			if s3ControlResourceNotFound(err) {
-				continue
+		}
+		return nil
+	}
+
+	if (!points || ids != nil) && (!policies || policyIDs != nil) {
+		names := map[string]bool{}
+		for id := range ids {
+			if name, ok := strings.CutPrefix(id, accountID+":"); ok {
+				names[name] = true
+			} else if a, err := arn.Parse(id); err == nil && a.Service == "s3-outposts" && a.AccountID == accountID {
+				names[id] = true
 			}
-			if err != nil {
-				return err
+		}
+		for id := range policyIDs {
+			if a, err := arn.Parse(id); err == nil && a.AccountID == accountID {
+				if _, ok := s3ControlAccessPointImportIDFromARN(id); ok {
+					names[s3ControlAccessPointAPIName(strings.TrimPrefix(a.Resource, "accesspoint/"), id)] = true
+				}
 			}
-			if resource, ok := newS3ControlAccessPointResource(accountID, accessPoint); ok {
-				g.Resources = append(g.Resources, resource)
-			}
-			if err := g.addAccessPointPolicy(svc, accountID, apiName, accessPoint); err != nil {
+		}
+		for _, name := range slices.Sorted(maps.Keys(names)) {
+			if err := load(name); err != nil {
 				return err
 			}
 		}
-	}
-	return nil
-}
-
-func (g *S3ControlGenerator) addAccessPointPolicy(svc *s3controlSDKReader, accountID, apiName string, accessPoint *s3control.GetAccessPointOutput) error {
-	if accessPoint == nil {
 		return nil
 	}
-	accessPointName := StringValue(accessPoint.Name)
-	accessPointARN := StringValue(accessPoint.AccessPointArn)
-	policy, ok, err := g.getAccessPointPolicy(svc, accountID, apiName)
-	if err != nil || !ok {
-		return err
-	}
-	if resource, ok := newS3ControlAccessPointPolicyResource(accountID, accessPointName, accessPointARN, policy); ok {
-		g.Resources = append(g.Resources, resource)
+
+	p := s3control.NewListAccessPointsPaginator(svc, &s3control.ListAccessPointsInput{AccountId: &accountID})
+	seen := awsPageTokens{}
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			return err
+		}
+		if err := seen.check("ListAccessPoints", page.NextToken, false); err != nil {
+			return err
+		}
+		for _, point := range page.AccessPointList {
+			pointARN := StringValue(point.AccessPointArn)
+			if pointARN != "" {
+				if a, err := arn.Parse(pointARN); err != nil || a.AccountID != accountID {
+					continue
+				}
+			}
+			if owner := StringValue(point.BucketAccountId); owner != "" && owner != accountID {
+				continue
+			}
+			if err := load(s3ControlAccessPointAPIName(StringValue(point.Name), pointARN)); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -369,7 +425,14 @@ func (g *S3ControlGenerator) addObjectLambdaAccessPointPolicy(svc *s3controlSDKR
 }
 
 func newS3AccountPublicAccessBlockResource(accountID string, configuration *s3controltypes.PublicAccessBlockConfiguration) (terraformutils.Resource, bool) {
-	if accountID == "" || configuration == nil {
+	// GetPublicAccessBlock returns effective settings. Organizations can
+	// enforce all four flags or none; only mixed values prove local ownership.
+	if accountID == "" || configuration == nil || configuration.BlockPublicAcls == nil ||
+		configuration.BlockPublicPolicy == nil || configuration.IgnorePublicAcls == nil || configuration.RestrictPublicBuckets == nil {
+		return terraformutils.Resource{}, false
+	}
+	first := *configuration.BlockPublicAcls
+	if first == *configuration.BlockPublicPolicy && first == *configuration.IgnorePublicAcls && first == *configuration.RestrictPublicBuckets {
 		return terraformutils.Resource{}, false
 	}
 	return terraformutils.NewResource(
@@ -522,7 +585,26 @@ func newS3ControlAccessPointResource(accountID string, accessPoint *s3control.Ge
 	name := StringValue(accessPoint.Name)
 	bucket := StringValue(accessPoint.Bucket)
 	accessPointARN := StringValue(accessPoint.AccessPointArn)
-	if accountID == "" || name == "" || bucket == "" {
+	pointARN, err := arn.Parse(accessPointARN)
+	if err != nil || accountID == "" || pointARN.AccountID != accountID || name == "" || bucket == "" {
+		return terraformutils.Resource{}, false
+	}
+	if owner := StringValue(accessPoint.BucketAccountId); owner != "" && owner != accountID {
+		return terraformutils.Resource{}, false
+	}
+	switch pointARN.Service {
+	case "s3", "s3express":
+		if pointARN.Resource != "accesspoint/"+name || StringValue(accessPoint.BucketAccountId) != accountID {
+			return terraformutils.Resource{}, false
+		}
+	case "s3-outposts":
+		if !strings.HasSuffix(pointARN.Resource, "/accesspoint/"+name) {
+			return terraformutils.Resource{}, false
+		}
+	default:
+		return terraformutils.Resource{}, false
+	}
+	if accessPoint.NetworkOrigin == s3controltypes.NetworkOriginVpc && (accessPoint.VpcConfiguration == nil || StringValue(accessPoint.VpcConfiguration.VpcId) == "") {
 		return terraformutils.Resource{}, false
 	}
 	attributes := map[string]string{
@@ -539,7 +621,7 @@ func newS3ControlAccessPointResource(accountID string, accessPoint *s3control.Ge
 		s3ControlAccessPointResourceType,
 		"aws",
 		attributes,
-		s3ControlAllowEmptyValues,
+		[]string{"tags.", `^public_access_block_configuration\.0\.(block_public_acls|block_public_policy|ignore_public_acls|restrict_public_buckets)$`},
 		map[string]interface{}{},
 	), true
 }
@@ -612,7 +694,7 @@ func (g *S3ControlGenerator) getAccessPointPolicy(svc *s3controlSDKReader, accou
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, g.skipOptional(fmt.Sprintf("S3 Control access point policy for %q", apiName), err, "aws_s3control_access_point_policy")
+		return "", false, err
 	}
 	if policyOutput == nil {
 		return "", false, nil
@@ -639,7 +721,7 @@ func (g *S3ControlGenerator) getAccessPointPolicyStatus(svc *s3controlSDKReader,
 		return &s3controltypes.PolicyStatus{IsPublic: false}, true, nil
 	}
 	if err != nil {
-		return nil, false, g.skipOptional(fmt.Sprintf("S3 Control access point policy status for %q", apiName), err, "aws_s3control_access_point_policy")
+		return nil, false, err
 	}
 	if statusOutput == nil || statusOutput.PolicyStatus == nil {
 		return nil, false, nil

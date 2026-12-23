@@ -842,9 +842,10 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_s3_bucket_versioning`
     * `aws_s3_bucket_website_configuration`
     * Bucket ID filters apply before configuration reads, so `--filter='Type=s3_bucket;Name=id;Value=my-bucket'` needs access to that bucket only. A denied configuration read stops the import instead of omitting the setting.
+    * To read only analytics, Intelligent-Tiering, inventory, metrics or Object Lock settings, filter their types by `bucket` or `id`. Quote named IDs to preserve the colon, for example `--filter="Type=s3_bucket_inventory;Name=id;Value='my-bucket:weekly'"`. Object Lock uses the bucket name. This imports configuration, not report contents or object retention records.
 *   `s3control`
-    * `aws_s3_account_public_access_block`
-    * `aws_s3_access_point`
+    * `aws_s3_account_public_access_block` (in `us-east-1` or without an explicit region). S3 returns effective settings. Only mixed flag values prove account-level configuration; all-on and all-off can come from [Organizations policies](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_s3_syntax.html). Do not destroy previously imported blocks when reconciling skipped settings.
+    * `aws_s3_access_point` (account-owned points on local buckets; use `account-id:name` or the Outposts ARN). Denied policy reads stop discovery.
     * `aws_s3control_access_grant`
     * `aws_s3control_access_grants_instance`
     * `aws_s3control_access_grants_instance_resource_policy`
