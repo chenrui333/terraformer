@@ -295,6 +295,12 @@ func (g *ServiceGenerator) addResource(id, parent, name, typ string) {
 	case "vault_azure_secret_backend_role":
 		r.InstanceState.Attributes["backend"] = parent
 		r.InstanceState.Attributes["role"] = name
+	case "vault_gcp_auth_backend_role":
+		// Vault omits empty constraints. Read leaves the prior sets in
+		// place, so null would plan unknown values on every refresh.
+		for _, field := range []string{"bound_instance_groups", "bound_labels", "bound_regions", "bound_zones", "bound_service_accounts"} {
+			r.InstanceState.Attributes[field+".#"] = "0"
+		}
 	case "vault_ssh_secret_backend_role":
 		// An extension such as permit-pty has an empty value.
 		r.AllowEmptyValues = []string{`^default_(extensions|critical_options)\.`}
