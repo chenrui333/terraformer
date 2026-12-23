@@ -112,7 +112,8 @@ def case(key):
                 foreign = {**global_cluster, "GlobalClusterIdentifier": "fixture-remote",
                            "GlobalClusterMembers": items("GlobalClusterMember", {"DBClusterArn": secondary, "IsWriter": True})}
                 deleting = {**global_cluster, "GlobalClusterIdentifier": "fixture-old", "Status": "deleting"}
-                return xml(GlobalClusters=items("GlobalClusterMember", foreign, deleting), Marker="global-2")
+                switching = {**global_cluster, "GlobalClusterIdentifier": "fixture-switch", "FailoverState": {"Status": "pending"}}
+                return xml(GlobalClusters=items("GlobalClusterMember", foreign, deleting, switching), Marker="global-2")
             if params in ({"Marker": "global-2"}, {"GlobalClusterIdentifier": global_id}):
                 return xml(GlobalClusters=items("GlobalClusterMember", global_cluster))
             for name, db in clusters.items():

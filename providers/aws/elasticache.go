@@ -367,26 +367,18 @@ func (g *ElastiCacheGenerator) InitResources() error {
 
 func (g *ElastiCacheGenerator) PostConvertHook() error {
 	primaryRefs := make(map[string]string)
-	for _, r := range g.Resources {
-		if r.InstanceInfo.Type == "aws_elasticache_replication_group" {
-			primaryRefs[r.InstanceState.ID] = r.ResourceName
-		}
-	}
-	for _, r := range g.Resources {
-		if r.InstanceInfo.Type != "aws_elasticache_global_replication_group" {
-			continue
-		}
-		// Unsharded datastores report no global node groups. Zero is not
-		// a valid shard count in configuration.
-		if r.InstanceState.Attributes["num_node_groups"] == "0" {
-			delete(r.Item, "num_node_groups")
-		}
-		if ref := primaryRefs[r.InstanceState.Attributes["primary_replication_group_id"]]; ref != "" {
-			r.Item["primary_replication_group_id"] = "${aws_elasticache_replication_group." + ref + ".replication_group_id}"
-		}
-	}
 	for i, r := range g.Resources {
-		if r.InstanceInfo.Type != "aws_elasticache_cluster" {
+		switch r.InstanceInfo.Type {
+		case "aws_elasticache_serverless_cache":
+			if err := normalizeAWSResourceTimeouts(&g.Resources[i]); err != nil {
+				return fmt.Errorf("normalizing serverless cache %s timeouts: %w", r.InstanceState.ID, err)
+			}
+			continue
+		case "aws_elasticache_replication_group":
+			primaryRefs[r.InstanceState.ID] = r.ResourceName
+			continue
+		case "aws_elasticache_cluster":
+		default:
 			continue
 		}
 		// Reported for cross-AZ clusters, but not a zone that can be requested.
@@ -414,7 +406,19 @@ func (g *ElastiCacheGenerator) PostConvertHook() error {
 		}
 	}
 	for i, r := range g.Resources {
-		if r.InstanceInfo.Type != "aws_elasticache_replication_group" {
+		switch r.InstanceInfo.Type {
+		case "aws_elasticache_global_replication_group":
+			// Unsharded datastores report no global node groups. Zero is not
+			// a valid shard count in configuration.
+			if r.InstanceState.Attributes["num_node_groups"] == "0" {
+				delete(r.Item, "num_node_groups")
+			}
+			if ref := primaryRefs[r.InstanceState.Attributes["primary_replication_group_id"]]; ref != "" {
+				r.Item["primary_replication_group_id"] = "${aws_elasticache_replication_group." + ref + ".replication_group_id}"
+			}
+			continue
+		case "aws_elasticache_replication_group":
+		default:
 			continue
 		}
 		for _, subnet := range g.Resources {

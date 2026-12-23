@@ -684,7 +684,8 @@ func (g *RDSGenerator) loadEventSubscription(svc *rdsSDKReader) error {
 // Global clusters are visible outside their writer's region. A secondary
 // cluster owns its regional resources, not another copy of the global cluster.
 func rdsLocalGlobalCluster(cluster rdstypes.GlobalCluster, region string) bool {
-	if StringValue(cluster.Status) != "available" || cluster.FailoverState != nil || rdsForeignEngine(cluster.Engine) {
+	if StringValue(cluster.Status) != "available" || rdsForeignEngine(cluster.Engine) ||
+		(cluster.FailoverState != nil && cluster.FailoverState.Status != "") {
 		return false
 	}
 	local := false

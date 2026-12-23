@@ -88,5 +88,11 @@ def case(key):
         reads=['DescribeCacheParameterGroups', 'DescribeCacheParameters', 'DescribeCacheSubnetGroups',
                'DescribeServerlessCaches', 'ListTagsForResource'],
     )
+    def check_hcl(files):
+        text = '\n'.join(files.values())
+        if not all(value in text for value in (key_arn, 'fixture-app', 'ecpu_per_second', 'data_storage', '03:00')):
+            raise RuntimeError('serverless cache configuration lost encryption, access, limits or snapshots')
+
+    result['check_hcl'] = check_hcl
     result['identity'] = identity
     return result
