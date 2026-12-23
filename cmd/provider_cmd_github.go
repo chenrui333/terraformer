@@ -90,11 +90,12 @@ func githubImportScopes(options ImportOptions, owners []string) ([]ImportOptions
 
 func githubImportOptions(options ImportOptions, organization string) ImportOptions {
 	options.PathPattern = strings.ReplaceAll(options.PathPattern, "{provider}", "{provider}/"+organization)
-	// When organization is explicit, let normal wildcard expansion include it
-	// so ValidateImport can check for overlap after exclusions.
-	if slices.Contains(options.Resources, "*") && !slices.Contains(options.Resources, "organization") {
+	if slices.Contains(options.Resources, "*") {
+		// Expand even when organization is explicit: delegating to the
+		// generic wildcard would also read plain-text environment values.
+		aggregate := slices.Contains(options.Resources, "organization")
 		options.Resources = slices.DeleteFunc(providerServices(newGitHubProvider()), func(name string) bool {
-			return name == "organization"
+			return name == "environment_variables" || (name == "organization" && !aggregate)
 		})
 	}
 	return options

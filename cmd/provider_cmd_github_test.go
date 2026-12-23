@@ -124,6 +124,29 @@ func TestGitHubOwnerDestinations(t *testing.T) {
 	}
 }
 
+func TestGitHubEnvironmentVariablesRequireExplicitSelection(t *testing.T) {
+	for _, tc := range []struct {
+		resources []string
+		want      bool
+	}{
+		{[]string{"*"}, false},
+		{[]string{"organization", "*"}, false},
+		{[]string{"*", "actions_variables", "repository_environments"}, false},
+		{[]string{"*", "environment_variables"}, false},
+		{[]string{"actions_variables", "repository_environments"}, false},
+		{[]string{"environment_variables"}, true},
+	} {
+		opts := githubImportOptions(ImportOptions{Resources: tc.resources}, "acme")
+		selected, err := filterValidationResources(newGitHubProvider(), opts.Resources, opts.Excludes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(selected, "environment_variables") != tc.want {
+			t.Errorf("resources %v: environment variable discovery = %v, want %v", tc.resources, !tc.want, tc.want)
+		}
+	}
+}
+
 func TestGitHubOrganizationOwnership(t *testing.T) {
 	t.Setenv("GITHUB_APP_ID", "")
 	t.Setenv("GITHUB_APP_INSTALLATION_ID", "")
@@ -144,21 +167,21 @@ func TestGitHubOrganizationOwnership(t *testing.T) {
 		{
 			name:      "wildcard",
 			resources: []string{"*"},
-			calls:     []string{"actions/runner-groups", "actions/variables", "repos", "repos", "repos", "members", "blocks", "projectsV2", "rulesets", "hooks", "repos", "repos", "repos", "teams", "user/keys"},
+			calls:     []string{"actions/runner-groups", "actions/variables", "repos", "repos", "members", "blocks", "projectsV2", "rulesets", "hooks", "repos", "repos", "repos", "teams", "user/keys"},
 			addresses: []string{base + "members/" + member, base + "organization_blocks/" + block, base + "organization_projects/" + project},
 		},
 		{
 			name:      "wildcard without memberships",
 			resources: []string{"*"},
 			excludes:  []string{"members"},
-			calls:     []string{"actions/runner-groups", "actions/variables", "repos", "repos", "repos", "blocks", "projectsV2", "rulesets", "hooks", "repos", "repos", "repos", "teams", "user/keys"},
+			calls:     []string{"actions/runner-groups", "actions/variables", "repos", "repos", "blocks", "projectsV2", "rulesets", "hooks", "repos", "repos", "repos", "teams", "user/keys"},
 			addresses: []string{base + "organization_blocks/" + block, base + "organization_projects/" + project},
 		},
 		{
 			name:      "wildcard with explicit aggregate and individual services excluded",
 			resources: []string{"*", "organization"},
 			excludes:  []string{"members", "organization_blocks", "organization_projects"},
-			calls:     []string{"actions/runner-groups", "actions/variables", "repos", "repos", "repos", "members", "blocks", "projectsV2", "rulesets", "hooks", "repos", "repos", "repos", "teams", "user/keys"},
+			calls:     []string{"actions/runner-groups", "actions/variables", "repos", "repos", "members", "blocks", "projectsV2", "rulesets", "hooks", "repos", "repos", "repos", "teams", "user/keys"},
 			addresses: []string{base + "organization/" + member, base + "organization/" + block, base + "organization/" + project},
 		},
 		{

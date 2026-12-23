@@ -145,8 +145,11 @@ import stops: provider 6.13.0 omits the block required for later updates.
 read access to group repository selections as well as the groups themselves.
 For `environment_variables`, encode a colon in the environment as `??` in
 the ID. Names that cannot round-trip through that encoding are rejected.
-Exclude `environment_variables` from wildcard imports to avoid exporting
-plain-text environment values.
+Environment variable values are exported only when you explicitly select
+`--resources=environment_variables` or include that service in a list without
+`*`. A wildcard never lists environment variables, even if combined with
+other selectors. Repository and organization variables remain part of
+`actions_variables`.
 
 Supported resources:
 
