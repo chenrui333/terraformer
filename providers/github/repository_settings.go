@@ -41,6 +41,7 @@ func (g *RepositorySettingsGenerator) loaders() map[string]repositorySettingsLoa
 		"repository_ruleset":     g.loadRepositoryRulesets,
 		"repository_environment": g.loadEnvironments,
 		"actions_variable":       g.loadRepositoryVariables,
+		environmentVariable:      g.loadEnvironmentVariables,
 		"issue_label":            g.loadLabels,
 	}
 }
@@ -56,12 +57,18 @@ func (g *RepositorySettingsGenerator) InitResources() error {
 	for name, load := range map[string]func(context.Context, *githubAPI.Client) error{
 		organizationRuleset:  g.loadOrganizationRulesets,
 		organizationVariable: g.loadOrganizationVariables,
+		actionsPermissions:   g.loadActionsPermissions,
+		workflowPermissions:  g.loadWorkflowPermissions,
+		runnerGroup:          g.loadRunnerGroups,
 	} {
-		if _, ok := selected[name]; ok {
+		if ids, ok := selected[name]; ok {
+			delete(children, name)
+			if (name == actionsPermissions || name == workflowPermissions) && (ids == nil || !selected.includes(name, g.Args["owner"].(string))) {
+				continue
+			}
 			if err := load(ctx, client); err != nil {
 				return err
 			}
-			delete(children, name)
 		}
 	}
 	if len(children) == 0 {
@@ -151,6 +158,8 @@ func (g *RepositorySettingsGenerator) add(id, name, typ, importID string) {
 	var allowEmpty []string
 	if strings.HasSuffix(typ, "variable") {
 		allowEmpty = []string{"^value$"} // required, and may be empty
+	} else if typ == actionsPermissions {
+		allowEmpty = []string{`^allowed_actions_config\.0\.github_owned_allowed$`}
 	}
 	resource := terraformutils.NewSimpleResource(id, escapePrefix.ReplaceAllString(name, "-002D-$1"), "github_"+typ, "github", allowEmpty)
 	// These importers resolve the parent repository and seed every key that
@@ -317,6 +326,22 @@ func (g *RepositorySettingsGenerator) PostConvertHook() error {
 	terraformutils.EscapeResourceLiterals(g.Resources)
 	for i := range g.Resources {
 		r := &g.Resources[i]
+		// With no enabled repositories the provider reads no configuration
+		// block but requires one on update. Inventing a block causes drift.
+		if r.InstanceInfo.Type == "github_actions_organization_permissions" && r.InstanceState.Attributes["enabled_repositories"] == "selected" {
+			config := blocks(r.Item["enabled_repositories_config"])
+			if len(config) != 1 || config[0]["repository_ids"] == nil {
+				return errors.New("github: cannot import selected Actions permissions without enabled repositories")
+			}
+		}
+		// The pinned provider can treat a denied runner group GET like a
+		// cache hit. Never publish an incomplete or inherited group.
+		if r.InstanceInfo.Type == "github_actions_runner_group" {
+			attrs := r.InstanceState.Attributes
+			if attrs["name"] == "" || attrs["visibility"] == "" || attrs["default"] == "true" || attrs["inherited"] == "true" {
+				return errors.New("github: cannot verify refreshed runner group")
+			}
+		}
 		if !strings.HasSuffix(r.InstanceInfo.Type, "_ruleset") {
 			continue
 		}

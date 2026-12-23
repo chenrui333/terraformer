@@ -65,6 +65,35 @@ func TestRepositorySettingsScope(t *testing.T) {
 			want:   []string{"github_issue_label api:bug"},
 		},
 		{
+			name: "permissions require explicit organization", service: "actions_permissions",
+		},
+		{
+			name: "other owner is not read", service: "actions_permissions", filter: "actions_organization_permissions=other",
+		},
+		{
+			name: "direct group ID skips broad listing", service: "actions_runner_groups", filter: "actions_runner_group=42",
+			routes: map[string]string{"/orgs/demo/actions/runner-groups/42": `{"id":42,"default":false,"inherited":false}`},
+			want:   []string{"github_actions_runner_group 42"},
+		},
+		{
+			name: "direct lookup cannot adopt inherited group", service: "actions_runner_groups", filter: "actions_runner_group=42",
+			routes: map[string]string{"/orgs/demo/actions/runner-groups/42": `{"id":42,"default":false,"inherited":true}`},
+		},
+		{
+			name: "only requested environment", service: "environment_variables", filter: "actions_environment_variable='api:blue??green:REGION'",
+			routes: map[string]string{
+				"/repos/demo/api": api,
+				"/repos/demo/api/environments?per_page=100":                      `{"environments":[{"name":"preview"},{"name":"blue:green"}]}`,
+				"/repos/demo/api/environments/blue:green/variables?per_page=100": `{"variables":[{"name":"REGION"},{"name":"OTHER"}]}`,
+			},
+			want: []string{"github_actions_environment_variable api:blue??green:REGION"},
+		},
+		{
+			name: "ambiguous environment", service: "environment_variables",
+			routes:  map[string]string{repos: "[" + api + "]", "/repos/demo/api/environments?per_page=100": `{"environments":[{"name":"blue??green"}]}`},
+			failure: "cannot round-trip",
+		},
+		{
 			name: "organization variable reads no repository", service: "actions_variables", filter: "actions_organization_variable=REGION",
 			routes: map[string]string{"/orgs/demo/actions/variables?per_page=100": `{"variables":[{"name":"REGION"}]}`},
 			want:   []string{"github_actions_organization_variable REGION"},
@@ -145,6 +174,17 @@ func TestRepositorySettingsScope(t *testing.T) {
 				t.Fatalf("got %v, %v; want %v", got, err, tc.want)
 			}
 		})
+	}
+}
+
+func TestActionsPermissionsRejectMissingSelection(t *testing.T) {
+	r := terraformutils.NewSimpleResource("demo", "demo", "github_actions_organization_permissions", "github", nil)
+	r.InstanceState.Attributes["enabled_repositories"] = "selected"
+	r.Item = map[string]any{"enabled_repositories": "selected"}
+	g := RepositorySettingsGenerator{}
+	g.Resources = []terraformutils.Resource{r}
+	if err := g.PostConvertHook(); err == nil || !strings.Contains(err.Error(), "without enabled repositories") {
+		t.Fatalf("expected an unrepresentable repository selection error, got %v", err)
 	}
 }
 
