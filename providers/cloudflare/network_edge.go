@@ -525,6 +525,7 @@ func (g *NetworkEdgeGenerator) InitResources() error {
 		return err
 	}
 
-	zones, zonesErr := cloudflareZones(ctx, api)
-	return g.appendNetworkEdgeResources(ctx, api, zones, zonesErr, g.accountID())
+	accountID := g.accountID()
+	zones, zonesErr := scopedZones(ctx, api, accountID)
+	return g.appendNetworkEdgeResources(ctx, api, zones, zonesErr, accountID)
 }

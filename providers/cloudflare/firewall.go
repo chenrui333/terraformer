@@ -42,9 +42,8 @@ func (*FirewallGenerator) createZoneLockdownsResources(api *cf.API, zoneID, zone
 	return resources, nil
 }
 
-func (g *FirewallGenerator) createAccountAccessRuleResources(api *cf.API) ([]terraformutils.Resource, error) {
+func (g *FirewallGenerator) createAccountAccessRuleResources(api *cf.API, accountID string) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
-	accountID := g.accountID()
 	rules, err := api.ListAccountAccessRules(context.Background(), accountID, cf.AccessRule{}, 1)
 	if err != nil {
 		return resources, err
@@ -223,15 +222,16 @@ func (g *FirewallGenerator) InitResources() error {
 		return err
 	}
 
-	if g.accountID() != "" {
-		resources, err := g.createAccountAccessRuleResources(api)
+	accountID := g.accountID()
+	if accountID != "" {
+		resources, err := g.createAccountAccessRuleResources(api, accountID)
 		if err != nil {
 			return err
 		}
 		g.Resources = append(g.Resources, resources...)
 	}
 
-	zones, err := api.ListZones(context.Background())
+	zones, err := scopedZones(context.Background(), api, accountID)
 	if err != nil {
 		return err
 	}

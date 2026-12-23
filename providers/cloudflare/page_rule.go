@@ -43,7 +43,7 @@ func (g *PageRulesGenerator) InitResources() error {
 		return err
 	}
 
-	zones, err := api.ListZones(context.Background())
+	zones, err := scopedZones(context.Background(), api, g.accountID())
 	if err != nil {
 		return err
 	}

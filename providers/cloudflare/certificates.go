@@ -620,13 +620,14 @@ func (g *CertificatesGenerator) InitResources() error {
 		return err
 	}
 	var mtlsCertificates []cf.MTLSCertificate
-	if g.accountID() != "" {
-		mtlsCertificates, err = g.appendMTLSCertificateResources(ctx, api, g.accountID())
+	accountID := g.accountID()
+	if accountID != "" {
+		mtlsCertificates, err = g.appendMTLSCertificateResources(ctx, api, accountID)
 		if err != nil {
 			return err
 		}
 	}
-	zones, err := cloudflareZones(ctx, api)
+	zones, err := scopedZones(ctx, api, accountID)
 	if err != nil {
 		return err
 	}

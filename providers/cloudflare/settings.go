@@ -125,13 +125,14 @@ func (g *SettingsGenerator) InitResources() error {
 		return err
 	}
 
-	if accountID := g.accountID(); accountID != "" {
+	accountID := g.accountID()
+	if accountID != "" {
 		if err := g.appendAccountSettingsResources(ctx, api, accountID); err != nil {
 			return err
 		}
 	}
 
-	zones, err := cloudflareZones(ctx, api)
+	zones, err := scopedZones(ctx, api, accountID)
 	if err != nil {
 		return err
 	}

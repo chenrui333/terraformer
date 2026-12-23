@@ -20,9 +20,10 @@ The token needs read permission for every resource type of the services you
 import. A missing permission stops the import. Types that your plan does not
 include, or that are not enabled for the account, are logged and skipped.
 
-With `CLOUDFLARE_ACCOUNT_ID` set, `dns`, `ruleset` and `access` read zone
-configuration only for zones listed under that account. Without it, these
-services inspect all visible zones and omit account-level resources.
+With `CLOUDFLARE_ACCOUNT_ID` set, Terraformer reads zone configuration only
+for zones listed under that account. Zones owned by other accounts or with
+no account ID are skipped before any zone-specific requests. Without the
+variable, zone discovery includes every zone the token can see.
 
 List of supported Cloudflare services:
 
