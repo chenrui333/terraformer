@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -680,7 +681,28 @@ func (g *RDSGenerator) loadEventSubscription(svc *rdsSDKReader) error {
 	return nil
 }
 
-func (g *RDSGenerator) loadRDSGlobalClusters(svc *rdsSDKReader) error {
+// Global clusters are visible outside their writer's region. A secondary
+// cluster owns its regional resources, not another copy of the global cluster.
+func rdsLocalGlobalCluster(cluster rdstypes.GlobalCluster, region string) bool {
+	if StringValue(cluster.Status) != "available" || rdsForeignEngine(cluster.Engine) ||
+		(cluster.FailoverState != nil && cluster.FailoverState.Status != "") {
+		return false
+	}
+	local := false
+	for _, member := range cluster.GlobalClusterMembers {
+		if !aws.ToBool(member.IsWriter) {
+			continue
+		}
+		writer, err := arn.Parse(StringValue(member.DBClusterArn))
+		if local || err != nil || writer.Service != "rds" || writer.Region == "" || writer.Region != region {
+			return false
+		}
+		local = true
+	}
+	return local
+}
+
+func (g *RDSGenerator) loadRDSGlobalClusters(svc *rdsSDKReader, region string) error {
 	p := rds.NewDescribeGlobalClustersPaginator(svc, &rds.DescribeGlobalClustersInput{})
 	seen := awsPageTokens{}
 	for p.HasMorePages() {
@@ -693,7 +715,7 @@ func (g *RDSGenerator) loadRDSGlobalClusters(svc *rdsSDKReader) error {
 		}
 		for _, cluster := range page.GlobalClusters {
 			resourceName := StringValue(cluster.GlobalClusterIdentifier)
-			if rdsForeignEngine(cluster.Engine) {
+			if resourceName == "" || !rdsLocalGlobalCluster(cluster, region) {
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
@@ -748,7 +770,7 @@ func (g *RDSGenerator) InitResources() error {
 		return err
 	}
 
-	if err := g.loadRDSGlobalClusters(svc); err != nil {
+	if err := g.loadRDSGlobalClusters(svc, config.Region); err != nil {
 		return err
 	}
 
@@ -827,7 +849,9 @@ func rdsIAMRoleResourceName(roleARN string) string {
 }
 
 func rdsCustomClusterEndpoint(endpoint rdstypes.DBClusterEndpoint) bool {
-	return StringValue(endpoint.EndpointType) == "CUSTOM"
+	kind := StringValue(endpoint.CustomEndpointType)
+	return StringValue(endpoint.EndpointType) == "CUSTOM" && StringValue(endpoint.Status) == "available" &&
+		(kind == "READER" || kind == "ANY") && (len(endpoint.StaticMembers) == 0 || len(endpoint.ExcludedMembers) == 0)
 }
 
 func rdsDefaultDBProxyEndpoint(endpoint rdstypes.DBProxyEndpoint) bool {
@@ -847,6 +871,10 @@ func (g *RDSGenerator) PostConvertHook() error {
 		case "aws_db_parameter_group", "aws_db_subnet_group", "aws_db_option_group", "aws_rds_cluster_parameter_group":
 		case "aws_rds_cluster":
 			attr = "cluster_identifier"
+		case "aws_db_instance":
+			attr = "identifier"
+		case "aws_rds_global_cluster":
+			attr = "global_cluster_identifier"
 		default:
 			continue
 		}
@@ -878,7 +906,14 @@ func (g *RDSGenerator) PostConvertHook() error {
 			}
 			link("parameter_group_name", "aws_db_parameter_group")
 			link("option_group_name", "aws_db_option_group")
+		case "aws_db_instance_role_association":
+			link("db_instance_identifier", "aws_db_instance")
+		case "aws_rds_cluster_role_association":
+			link("db_cluster_identifier", "aws_rds_cluster")
+		case "aws_rds_cluster_endpoint":
+			link("cluster_identifier", "aws_rds_cluster")
 		case "aws_rds_cluster":
+			link("global_cluster_identifier", "aws_rds_global_cluster")
 			link("db_cluster_parameter_group_name", "aws_rds_cluster_parameter_group")
 			link("db_instance_parameter_group_name", "aws_db_parameter_group")
 		case "aws_rds_cluster_instance":

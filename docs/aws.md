@@ -486,6 +486,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_elasticache_user_group`
     * Replication group members are managed by their group and are not imported as clusters. The account's built-in `default` user is skipped. Passwords and auth tokens are never returned by AWS: add them to password-authenticated users and token-protected groups before recreating them.
     * Requires permission to list global replication groups, serverless caches, users and user groups. Denied discovery stops the import.
+    * Import the primary region to manage a global datastore. Terraformer uses the full global replication group ID for state and the suffix for configuration. Only available serverless caches are imported.
 *   `elastic_beanstalk`
     * `aws_elastic_beanstalk_application`
     * `aws_elastic_beanstalk_environment`
@@ -783,6 +784,8 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_rds_global_cluster`
     * Aurora members are imported as `aws_rds_cluster_instance`. Members of Multi-AZ DB clusters belong to the cluster and are skipped, as are DocumentDB and Neptune objects, which the RDS API also lists; use `docdb` and `neptune` for those.
     * Generated instances and clusters keep `skip_final_snapshot = false`, so set `final_snapshot_identifier` before destroying them. Master passwords are never exported; RDS-managed passwords set `manage_master_user_password`.
+    * Import a global database from its writer region. Terraformer skips clusters without a clear writer or undergoing failover. Available custom `READER` and `ANY` endpoints retain their static or excluded members.
+    * Role associations use `database-identifier,role-arn`. An instance role requires a feature name. Cluster roles stay inline when any association is pending or a role ARN contains a comma that the cluster importer cannot parse.
     * Only snapshots you created are imported. RDS and AWS Backup manage the lifecycle of their own snapshots.
     * Option groups with a masked setting, such as an agent registration password, are skipped with a log message because AWS does not return the value.
     * Proxy targets include registered instances and clusters, not the members RDS adds for a tracked cluster.
