@@ -298,8 +298,8 @@ func TestEksNodeGroupAlternatives(t *testing.T) {
 		if item["node_group_name_prefix"] != nil || scaling["min_size"] != "0" || scaling["desired_size"] != "0" || len(update) != 1 || len(template) != 2 {
 			t.Fatalf("invalid node group: %v", item)
 		}
-		if percentage && (template["name"] != "workers" || update["max_unavailable_percentage"] != "25") {
-			t.Fatalf("lost percentage or template name: %v", item)
+		if percentage && (template["id"] != "lt-0123456789abcdef0" || update["max_unavailable_percentage"] != "25") {
+			t.Fatalf("lost percentage or template ID: %v", item)
 		}
 		if !percentage && (template["id"] != "lt-0123456789abcdef0" || update["max_unavailable"] != "1") {
 			t.Fatalf("lost count or template ID: %v", item)

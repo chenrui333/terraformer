@@ -46,6 +46,7 @@ def api_case(key, resource, service, handle, *, expected, discovery, reads, extr
 
 def query_case(key, resource, service, respond, **options):
     version = {
+        "autoscaling": "2011-01-01",
         "ec2": "2016-11-15",
         "elasticache": "2015-02-02",
         "elasticloadbalancing": "2015-12-01",

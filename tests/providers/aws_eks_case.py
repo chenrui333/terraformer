@@ -65,6 +65,10 @@ def case(key):
         if typ == "aws_eks_addon" and attrs["addon_name"] == "vpc-cni":
             if attrs["pod_identity_association"] != [{"role_arn": role, "service_account": "aws-node"}]:
                 raise RuntimeError("lost inline CNI pod identity association")
+        if typ == "aws_eks_access_policy_association":
+            if (attrs["principal_arn"], attrs["policy_arn"], attrs["access_scope"]) != (
+                    principal, policy, [{"type": "namespace", "namespaces": ["apps"]}]):
+                raise RuntimeError("lost access entry binding or namespace restriction")
         return attrs["id"]
 
     def handle(method, host, path, query, body):
@@ -81,7 +85,7 @@ def case(key):
         expected={"aws_eks_cluster": [name], "aws_eks_addon": [f"{name}:{addon}" for addon in versions],
                   "aws_eks_access_entry": [f"{name}:{principal}"],
                   "aws_eks_access_policy_association": [f"{name}#{principal}#{policy}"]},
-        discovery=["/clusters", addons, f"{cluster}/access-entries", identities],
+        discovery=["/clusters", addons, f"{cluster}/access-entries", identities, associations],
         reads=[cluster, entry, associations, f"{identities}/{pod}", *(f"{addons}/{addon}" for addon in versions)],
     )
     fixture["identity"] = identity

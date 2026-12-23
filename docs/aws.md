@@ -160,8 +160,12 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_athena_workgroup`
 *   `auto_scaling`
     * `aws_autoscaling_group`
+    * `aws_autoscaling_lifecycle_hook`
+    * `aws_autoscaling_policy`
+    * `aws_autoscaling_schedule`
     * `aws_launch_configuration`
     * `aws_launch_template`
+    * Filter hooks, policies and schedules by `group/name`, for example `--filter=autoscaling_schedule=workers/open`. The provider stores the child name as its ID. Groups and children whose names contain `/` cannot form unambiguous child import IDs. Hooks are standalone, not initial hooks on the group. EKS managed node groups own their backing groups, and ECS owns its managed scaling policies.
 *   `backup`
     * `aws_backup_framework`
     * `aws_backup_global_settings`
@@ -396,6 +400,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_ecr_repository`
     * `aws_ecr_repository_creation_template`
     * `aws_ecr_repository_policy`
+    * Use the full repository name, including the path, for all three repository resources. For example, `--filter=ecr_lifecycle_policy=team/worker` reads only that repository and its lifecycle policy. To import the repository and its access policy as well, add `--filter=ecr_repository=team/worker --filter=ecr_repository_policy=team/worker`. The policies reference the repository when imported together.
 *   `ecrpublic`
     * `aws_ecrpublic_repository`
     * `aws_ecrpublic_repository_policy`
@@ -440,6 +445,13 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     separate IAM resources. Add-on-owned pod identities stay inline on the
     add-on; matching managed node and Fargate roles are not also imported as
     independent access entries when those workloads are discovered.
+
+    With connections enabled, node groups can reference imported subnets,
+    remote-access security groups and launch templates by ID. Role and
+    principal ARNs link to IAM resources in the same import scope. Omit
+    `--regions` to use the SDK region and keep IAM and EKS together; explicit
+    regions put global IAM in a separate scope and leave ARNs literal.
+    Access policies reference the matching entry for that cluster and principal.
 
     To import only selected children, quote the entire composite ID inside the
     filter. The CLI needs CSV quoting for the comma in a pod identity ID:
@@ -530,6 +542,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_iam_group_policy_attachment`
     * `aws_iam_instance_profile`
     * `aws_iam_openid_connect_provider`
+    * IAM roles for service accounts (IRSA) retain their issuer, audience and subject conditions. Roles depend on imported OIDC providers named as federated principals in their trust policy.
     * `aws_iam_policy`
     * `aws_iam_role`
     * `aws_iam_role_policy`

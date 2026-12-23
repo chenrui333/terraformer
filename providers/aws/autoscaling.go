@@ -4,10 +4,14 @@ package aws
 
 import (
 	"context"
+	"maps"
+	"slices"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
+	"github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -19,15 +23,88 @@ type AutoScalingGenerator struct {
 	AWSService
 }
 
+// Each selected type has either an explicit set of parent groups or nil
+// (all groups). Launch resources are independent of group discovery.
+func (g *AutoScalingGenerator) groupScope() map[string]map[string]bool {
+	scope := map[string]map[string]bool{}
+	for _, kind := range []string{"autoscaling_group", "autoscaling_lifecycle_hook", "autoscaling_schedule", "autoscaling_policy"} {
+		if !g.wantsScaling(kind) {
+			continue
+		}
+		if kind == "autoscaling_group" {
+			scope[kind] = awsLookupValues(g.Filter, kind, "id", "name")
+			continue
+		}
+		groups := awsLookupValues(g.Filter, kind, "autoscaling_group_name")
+		if ids := awsLookupValues(g.Filter, kind, "id"); ids != nil {
+			selected := map[string]bool{}
+			for id := range ids {
+				group, name, _ := strings.Cut(id, "/")
+				if group != "" && name != "" && (groups == nil || groups[group]) {
+					selected[group] = true
+				}
+			}
+			groups = selected
+		}
+		scope[kind] = groups
+	}
+	return scope
+}
+
+func (g *AutoScalingGenerator) wantsScaling(kind string) bool {
+	return selectsAWSResource(g.Filter, []string{"autoscaling_", "launch_configuration", "launch_template"}, kind)
+}
+
 func (g *AutoScalingGenerator) loadAutoScalingGroups(svc *autoscalingSDKReader) error {
-	p := autoscaling.NewDescribeAutoScalingGroupsPaginator(svc, &autoscaling.DescribeAutoScalingGroupsInput{})
+	scope := g.groupScope()
+	names := map[string]bool{}
+	for _, groups := range scope {
+		if groups == nil {
+			return g.loadGroups(svc, scope, nil)
+		}
+		maps.Copy(names, groups)
+	}
+	for batch := range slices.Chunk(slices.Sorted(maps.Keys(names)), 50) {
+		if err := g.loadGroups(svc, scope, batch); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (g *AutoScalingGenerator) loadGroups(svc *autoscalingSDKReader, scope map[string]map[string]bool, names []string) error {
+	seen := awsPageTokens{}
+	p := autoscaling.NewDescribeAutoScalingGroupsPaginator(svc, &autoscaling.DescribeAutoScalingGroupsInput{AutoScalingGroupNames: names})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
+		if err := seen.check("DescribeAutoScalingGroups", page.NextToken, false); err != nil {
+			return err
+		}
 		for _, asg := range page.AutoScalingGroups {
 			resourceName := StringValue(asg.AutoScalingGroupName)
+			if resourceName == "" || StringValue(asg.Status) != "" || managedNodeGroup(asg.Tags) {
+				continue
+			}
+			for _, loader := range []struct {
+				kind string
+				load func(*autoscalingSDKReader, string) error
+			}{
+				{"autoscaling_lifecycle_hook", g.loadHooks},
+				{"autoscaling_schedule", g.loadSchedules},
+				{"autoscaling_policy", g.loadPolicies},
+			} {
+				if groups, ok := scope[loader.kind]; ok && (groups == nil || groups[resourceName]) {
+					if err := loader.load(svc, resourceName); err != nil {
+						return err
+					}
+				}
+			}
+			if groups, ok := scope["autoscaling_group"]; !ok || groups != nil && !groups[resourceName] {
+				continue
+			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(
 				resourceName,
 				resourceName,
@@ -41,6 +118,73 @@ func (g *AutoScalingGenerator) loadAutoScalingGroups(svc *autoscalingSDKReader) 
 				AsgAllowEmptyValues,
 				map[string]interface{}{},
 			))
+		}
+	}
+	return nil
+}
+
+func managedNodeGroup(tags []types.TagDescription) bool {
+	return slices.ContainsFunc(tags, func(tag types.TagDescription) bool {
+		return StringValue(tag.Key) == "eks:nodegroup-name" && StringValue(tag.Value) != ""
+	})
+}
+
+func (g *AutoScalingGenerator) addChild(kind, group, name string) {
+	// The provider importer demands exactly two slash-separated parts.
+	if name == "" || strings.Contains(group, "/") || strings.Contains(name, "/") {
+		return
+	}
+	id := group + "/" + name
+	r := terraformutils.NewSimpleResource(id, awsResourceNameWithLengths(group, name), "aws_autoscaling_"+kind, "aws", nil)
+	g.Resources = append(g.Resources, awsImportFirst(r, id))
+}
+
+func (g *AutoScalingGenerator) loadHooks(svc *autoscalingSDKReader, group string) error {
+	// DescribeLifecycleHooks has no continuation token.
+	out, err := svc.DescribeLifecycleHooks(context.TODO(), &autoscaling.DescribeLifecycleHooksInput{AutoScalingGroupName: &group})
+	if err != nil {
+		return err
+	}
+	for _, hook := range out.LifecycleHooks {
+		g.addChild("lifecycle_hook", group, StringValue(hook.LifecycleHookName))
+	}
+	return nil
+}
+
+func (g *AutoScalingGenerator) loadSchedules(svc *autoscalingSDKReader, group string) error {
+	seen := awsPageTokens{}
+	p := autoscaling.NewDescribeScheduledActionsPaginator(svc, &autoscaling.DescribeScheduledActionsInput{AutoScalingGroupName: &group})
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeScheduledActions", page.NextToken, false); err != nil {
+			return err
+		}
+		for _, action := range page.ScheduledUpdateGroupActions {
+			g.addChild("schedule", group, StringValue(action.ScheduledActionName))
+		}
+	}
+	return nil
+}
+
+func (g *AutoScalingGenerator) loadPolicies(svc *autoscalingSDKReader, group string) error {
+	seen := awsPageTokens{}
+	p := autoscaling.NewDescribePoliciesPaginator(svc, &autoscaling.DescribePoliciesInput{AutoScalingGroupName: &group})
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribePolicies", page.NextToken, false); err != nil {
+			return err
+		}
+		for _, policy := range page.ScalingPolicies {
+			name := StringValue(policy.PolicyName)
+			if !strings.HasPrefix(name, "ECSManagedAutoScalingPolicy-") {
+				g.addChild("policy", group, name)
+			}
 		}
 	}
 	return nil
@@ -96,10 +240,6 @@ func (g *AutoScalingGenerator) loadLaunchTemplates(config aws.Config) error {
 	return nil
 }
 
-// Generate TerraformResources from AWS API,
-// from each ASG create 1 TerraformResource.
-// Need only ASG name as ID for terraform resource
-// AWS api support paging
 func (g *AutoScalingGenerator) InitResources() error {
 	config, e := g.generateConfig()
 	if e != nil {
@@ -109,21 +249,49 @@ func (g *AutoScalingGenerator) InitResources() error {
 	if err := g.loadAutoScalingGroups(svc); err != nil {
 		return err
 	}
-	if err := g.loadLaunchConfigurations(svc); err != nil {
-		return err
+	if g.wantsScaling("launch_configuration") {
+		if err := g.loadLaunchConfigurations(svc); err != nil {
+			return err
+		}
 	}
-	if err := g.loadLaunchTemplates(config); err != nil {
-		return err
+	if g.wantsScaling("launch_template") {
+		return g.loadLaunchTemplates(config)
 	}
 	return nil
 }
 
+// Child IDs become local names after import and may repeat across groups.
+func (g *AutoScalingGenerator) PostRefreshCleanup() {
+	g.Resources = awsFilterResources(g.Filter, g.Resources, false)
+	resolveAWSAddressCollisions(g.Resources)
+}
+
 func (g *AutoScalingGenerator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
+	removeComputedTags(g.Resources)
+	groups := map[string]string{}
+	for _, r := range g.Resources {
+		if r.InstanceInfo != nil && r.InstanceState != nil && r.InstanceInfo.Type == "aws_autoscaling_group" {
+			groups[r.InstanceState.ID] = "${aws_autoscaling_group." + r.ResourceName + ".name}"
+		}
+	}
 	for i := range g.Resources {
 		resource := &g.Resources[i]
-		if resource.InstanceInfo == nil || resource.InstanceInfo.Type != "aws_autoscaling_group" || resource.InstanceState == nil {
+		if resource.InstanceInfo == nil || resource.InstanceState == nil {
 			continue
 		}
+		if resource.InstanceInfo.Type != "aws_autoscaling_group" {
+			if group, _ := resource.Item["autoscaling_group_name"].(string); groups[group] != "" {
+				resource.Item["autoscaling_group_name"] = groups[group]
+			}
+			if resource.InstanceInfo.Type == "aws_autoscaling_policy" && resource.Item["policy_type"] != "SimpleScaling" {
+				delete(resource.Item, "scaling_adjustment")
+				delete(resource.Item, "cooldown")
+			}
+			continue
+		}
+		delete(resource.Item, "initial_lifecycle_hook")
+		delete(resource.Item, "name_prefix")
 		if lcName, exist := resource.InstanceState.Attributes["launch_configuration"]; exist {
 			if reference, ok := g.launchConfigurationReference(lcName); ok {
 				if resource.Item == nil {
@@ -132,46 +300,7 @@ func (g *AutoScalingGenerator) PostConvertHook() error {
 				resource.Item["launch_configuration"] = reference
 			}
 		}
-		// TODO add LaunchTemplate and mix policy connection naming
 	}
-	// TODO fix tfVar value
-	/*
-		templateFiles := []terraformutils.Resource{}
-		for i, r := range g.Resources {
-			if r.InstanceInfo.Type != "aws_launch_configuration" {
-				continue
-			}
-			if userDataBase64, exist := r.InstanceState.Attributes["user_data_base64"]; exist {
-				userData, err := base64.StdEncoding.DecodeString(userDataBase64)
-				if err != nil {
-					continue
-				}
-				fileName := "userdata-" + r.ServiceName + ".txt"
-				err = ioutil.WriteFile(fileName, userData, os.ModePerm) // TODO write files in tf file path
-				if err != nil {
-					continue
-				}
-				userDataFile := terraformutils.NewResource(
-					r.ServiceName+"_userdata",
-					r.ServiceName+"_userdata",
-					"template_file",
-					"",
-					map[string]string{},
-					[]string{},
-					map[string]string{},
-				)
-				tfVar := strings.Replace(fmt.Sprintf("${base64decode(file(\"%s\"))}", fileName), "\\\"", "\"", -1)
-				userDataFile.Item = map[string]interface{}{
-					"template": tfVar,
-				}
-
-				delete(g.Resources[i].Item, "user_data_base64")
-				g.Resources[i].Item["user_data"] = "${template_file." + userDataFile.ServiceName + ".rendered}"
-				templateFiles = append(templateFiles, userDataFile)
-			}
-		}
-		g.Resources = append(g.Resources, templateFiles...)
-	*/
 	return nil
 }
 

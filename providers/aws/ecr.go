@@ -6,6 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	"github.com/aws/aws-sdk-go-v2/service/ecr/types"
@@ -50,75 +53,107 @@ func (g *EcrGenerator) InitResources() error {
 		return err
 	}
 
-	p := ecr.NewDescribeRepositoriesPaginator(svc, &ecr.DescribeRepositoriesInput{})
-	for p.HasMorePages() {
-		page, e := p.NextPage(context.TODO())
-		if e != nil {
-			return e
+	scope := map[string]map[string]bool{}
+	names := map[string]bool{}
+	list := false
+	for _, kind := range []string{"ecr_repository", "ecr_repository_policy", "ecr_lifecycle_policy"} {
+		if !awsWantsTypes(g.Filter, "ecr_", kind) {
+			continue
 		}
-		for _, repository := range page.Repositories {
+		field := "repository"
+		if kind == "ecr_repository" {
+			field = "name"
+		}
+		scope[kind] = awsLookupValues(g.Filter, kind, "id", field)
+		list = list || scope[kind] == nil
+		maps.Copy(names, scope[kind])
+	}
+	if list {
+		return g.loadRepositories(svc, scope, nil)
+	}
+	// A missing name fails the entire request; look up each separately.
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		if err := g.loadRepositories(svc, scope, []string{name}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (g *EcrGenerator) loadRepositories(svc *ecrSDKReader, scope map[string]map[string]bool, names []string) error {
+	seen := awsPageTokens{}
+	p := ecr.NewDescribeRepositoriesPaginator(svc, &ecr.DescribeRepositoriesInput{RepositoryNames: names})
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
+		var deleted *types.RepositoryNotFoundException
+		if names != nil && len(seen) == 0 && errors.As(err, &deleted) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeRepositories", page.NextToken, false); err != nil {
+			return err
+		}
+		for _, repo := range page.Repositories {
+			name := StringValue(repo.RepositoryName)
+			if name == "" {
+				continue
+			}
 			start := len(g.Resources)
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				*repository.RepositoryName,
-				*repository.RepositoryName,
-				"aws_ecr_repository",
-				"aws",
-				ecrAllowEmptyValues))
-
-			repositoryPolicy, err := svc.GetRepositoryPolicy(context.TODO(), &ecr.GetRepositoryPolicyInput{
-				RepositoryName: repository.RepositoryName,
-				RegistryId:     repository.RegistryId,
-			})
-			// The repository can be deleted after it was listed.
-			var deleted *types.RepositoryNotFoundException
-			if errors.As(err, &deleted) {
-				g.Resources = g.Resources[:start]
-				continue
-			}
-			var noPolicy *types.RepositoryPolicyNotFoundException
-			if err != nil && !errors.As(err, &noPolicy) {
-				if err := g.skipOptional(fmt.Sprintf("ECR policy of repository %q", *repository.RepositoryName), err, "aws_ecr_repository_policy"); err != nil {
-					return err
+			for _, kind := range []string{"ecr_repository", "ecr_repository_policy", "ecr_lifecycle_policy"} {
+				if selected, ok := scope[kind]; !ok || selected != nil && !selected[name] {
+					continue
 				}
-			}
-			if err == nil && StringValue(repositoryPolicy.PolicyText) != "" {
-				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-					*repository.RepositoryName,
-					*repository.RepositoryName,
-					"aws_ecr_repository_policy",
-					"aws",
-					ecrAllowEmptyValues))
-			}
-
-			lifecyclePolicy, err := svc.GetLifecyclePolicy(context.TODO(), &ecr.GetLifecyclePolicyInput{
-				RepositoryName: repository.RepositoryName,
-				RegistryId:     repository.RegistryId,
-			})
-			if errors.As(err, &deleted) {
-				g.Resources = g.Resources[:start]
-				continue
-			}
-			var noLifecycle *types.LifecyclePolicyNotFoundException
-			if err != nil && !errors.As(err, &noLifecycle) {
-				if err := g.skipOptional(fmt.Sprintf("ECR lifecycle policy of repository %q", *repository.RepositoryName), err, "aws_ecr_lifecycle_policy"); err != nil {
-					return err
+				exists, err := ecrRepositoryResource(svc, repo, kind)
+				if errors.As(err, &deleted) {
+					g.Resources = g.Resources[:start]
+					break
 				}
-			}
-			if err == nil && StringValue(lifecyclePolicy.LifecyclePolicyText) != "" {
-				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-					*repository.RepositoryName,
-					*repository.RepositoryName,
-					"aws_ecr_lifecycle_policy",
-					"aws",
-					ecrAllowEmptyValues))
+				if err != nil {
+					if err := g.skipOptional(fmt.Sprintf("%s for %q", kind, name), err, "aws_"+kind); err != nil {
+						return err
+					}
+					continue
+				}
+				if exists {
+					g.Resources = append(g.Resources, terraformutils.NewSimpleResource(name, name, "aws_"+kind, "aws", ecrAllowEmptyValues))
+				}
 			}
 		}
 	}
 	return nil
 }
 
+func ecrRepositoryResource(svc *ecrSDKReader, repo types.Repository, kind string) (bool, error) {
+	switch kind {
+	case "ecr_repository_policy":
+		out, err := svc.GetRepositoryPolicy(context.TODO(), &ecr.GetRepositoryPolicyInput{
+			RepositoryName: repo.RepositoryName, RegistryId: repo.RegistryId,
+		})
+		var absent *types.RepositoryPolicyNotFoundException
+		if errors.As(err, &absent) {
+			return false, nil
+		}
+		return err == nil && StringValue(out.PolicyText) != "", err
+	case "ecr_lifecycle_policy":
+		out, err := svc.GetLifecyclePolicy(context.TODO(), &ecr.GetLifecyclePolicyInput{
+			RepositoryName: repo.RepositoryName, RegistryId: repo.RegistryId,
+		})
+		var absent *types.LifecyclePolicyNotFoundException
+		if errors.As(err, &absent) {
+			return false, nil
+		}
+		return err == nil && StringValue(out.LifecyclePolicyText) != "", err
+	}
+	return true, nil
+}
+
 func (g *EcrGenerator) getOptionalRegistryResources(loaders ...ecrOptionalResourceLoader) error {
 	for _, loader := range loaders {
+		if len(loader.types) > 0 && !awsWantsTypes(g.Filter, "ecr_", strings.TrimPrefix(loader.types[0], "aws_")) {
+			continue
+		}
 		if err := g.loadOptional("ECR "+loader.name, loader.load, loader.types...); err != nil {
 			return err
 		}
@@ -291,10 +326,27 @@ func (g *EcrGenerator) getRepositoryCreationTemplates(svc *ecrSDKReader) error {
 	return nil
 }
 
+func (g *EcrGenerator) PostRefreshCleanup() {
+	g.Service.PostRefreshCleanup()
+	resolveAWSAddressCollisions(g.Resources)
+}
+
 func (g *EcrGenerator) PostConvertHook() error {
+	repos := map[string]string{}
+	for _, resource := range g.Resources {
+		if resource.InstanceInfo.Type == "aws_ecr_repository" {
+			repos[resource.InstanceState.ID] = "${aws_ecr_repository." + resource.ResourceName + ".name}"
+		}
+	}
+	removeComputedTags(g.Resources)
 	for i, resource := range g.Resources {
 		switch resource.InstanceInfo.Type {
-		case "aws_ecr_repository_policy", "aws_ecr_lifecycle_policy", "aws_ecr_registry_policy":
+		case "aws_ecr_repository_policy", "aws_ecr_lifecycle_policy":
+			if name, _ := resource.Item["repository"].(string); repos[name] != "" {
+				resource.Item["repository"] = repos[name]
+			}
+			g.wrapEcrPolicy(i, "policy")
+		case "aws_ecr_registry_policy":
 			g.wrapEcrPolicy(i, "policy")
 		case "aws_ecr_repository_creation_template":
 			g.wrapEcrPolicy(i, "repository_policy")
@@ -309,7 +361,7 @@ func (g *EcrGenerator) wrapEcrPolicy(resourceIndex int, field string) {
 	if !ok || policy == "" {
 		return
 	}
-	g.Resources[resourceIndex].Item[field] = fmt.Sprintf("<<POLICY\n%s\nPOLICY", g.escapeAwsInterpolation(policy))
+	g.Resources[resourceIndex].Item[field] = fmt.Sprintf("<<POLICY\n%s\nPOLICY", escapeHCLTemplate(policy))
 }
 
 func ecrInvalidParameter(err error) bool {

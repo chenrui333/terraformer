@@ -91,6 +91,12 @@ def case(key):
         checks = {"cluster_name": name}
         if typ == "aws_eks_node_group":
             checks["node_role_arn"] = f"{role}/nodes"
+            if sorted(attrs["subnet_ids"]) != subnets:
+                raise RuntimeError("lost node subnets")
+            if attrs["node_group_name"] == "batch":
+                template = attrs["launch_template"][0]
+                if (template["id"], template["version"]) != ("lt-0123456789abcdef0", "2"):
+                    raise RuntimeError("lost node launch template ID or version")
         elif typ == "aws_eks_fargate_profile":
             checks["pod_execution_role_arn"] = f"{role}/fargate"
         elif typ == "aws_eks_pod_identity_association":
@@ -98,6 +104,9 @@ def case(key):
                           target_role_arn="arn:aws:iam::210987654321:role/apps/reader", disable_session_tags=True)
         elif typ == "aws_eks_access_policy_association":
             checks.update(principal_arn=readers, policy_arn=policy)
+            scope = attrs["access_scope"][0]
+            if scope["type"] != "namespace" or sorted(scope["namespaces"]) != ["apps", "jobs"]:
+                raise RuntimeError("lost namespace restrictions")
         elif typ == "aws_eks_identity_provider_config":
             if attrs["oidc"][0]["required_claims"] != {"tenant": "platform"}:
                 raise RuntimeError("EKS OIDC required claims missing")
@@ -119,7 +128,7 @@ def case(key):
                   "aws_eks_identity_provider_config": [f"{name}:workforce"],
                   "aws_eks_pod_identity_association": [pod],
                   "aws_eks_access_policy_association": [policy_id]},
-        discovery=[nodes, "/clusters/fixture-elsewhere/node-groups", profiles, providers, identities, access],
+        discovery=[nodes, "/clusters/fixture-elsewhere/node-groups", profiles, providers, identities, access, policies],
         reads=[f"{nodes}/batch", f"{nodes}/core", f"{profiles}/serverless", f"{providers}/describe",
                f"{identities}/{pod}", policies],
     )
