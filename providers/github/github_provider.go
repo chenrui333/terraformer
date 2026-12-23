@@ -222,6 +222,9 @@ func (p *GithubProvider) serviceArgs() map[string]interface{} {
 // GetSupportedService return map of support service for Github
 func (p *GithubProvider) GetSupportedService() map[string]terraformutils.ServiceGenerator {
 	return map[string]terraformutils.ServiceGenerator{
+		"actions_permissions":   &RepositorySettingsGenerator{types: []string{actionsPermissions, workflowPermissions}},
+		"actions_runner_groups": &RepositorySettingsGenerator{types: []string{runnerGroup}},
+		"environment_variables": &RepositorySettingsGenerator{types: []string{environmentVariable}},
 		"actions_variables":     &RepositorySettingsGenerator{types: []string{organizationVariable, "actions_variable"}},
 		"issue_labels":          &RepositorySettingsGenerator{types: []string{"issue_label"}},
 		"members":               &MembersGenerator{},

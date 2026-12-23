@@ -27,7 +27,10 @@ func TestGithubProviderServiceRegistration(t *testing.T) {
 
 	services := provider.GetSupportedService()
 	for _, name := range []string{
+		"actions_permissions",
+		"actions_runner_groups",
 		"actions_variables",
+		"environment_variables",
 		"issue_labels",
 		"members",
 		"organization",

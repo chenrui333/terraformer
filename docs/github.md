@@ -112,6 +112,10 @@ contains one:
 | `organization_rulesets` | `github_organization_ruleset` | ruleset number |
 | `repository_environments` | `github_repository_environment` | `repository:environment` |
 | `repository_environments` | `github_repository_environment_deployment_policy` | `repository:environment:policy` |
+| `actions_permissions` | `github_actions_organization_permissions` | organization login (explicit filter required) |
+| `actions_permissions` | `github_actions_organization_workflow_permissions` | organization login (explicit filter required) |
+| `actions_runner_groups` | `github_actions_runner_group` | group number |
+| `environment_variables` | `github_actions_environment_variable` | `repository:environment:NAME` |
 | `actions_variables` | `github_actions_variable` | `repository:NAME` |
 | `actions_variables` | `github_actions_organization_variable` | `NAME` |
 | `issue_labels` | `github_issue_label` | `repository:label` |
@@ -125,11 +129,34 @@ are skipped unless you select them by ID. Actions variables are plain text:
 their values are written to configuration and state. Terraformer never reads
 Actions secrets.
 
+GitHub returns effective organization permissions even for unconfigured
+defaults. To take ownership, explicitly select each policy by organization:
+
+```sh
+terraformer import github --owner=demo --resources=actions_permissions \
+  --filter=actions_organization_permissions=demo \
+  --filter=actions_organization_workflow_permissions=demo
+```
+
+`actions_runner_groups` skips default and enterprise-inherited groups. Allow
+read access to group repository selections as well as the groups themselves.
+For `environment_variables`, encode a colon in the environment as `??` in
+the ID. Names that cannot round-trip through that encoding are rejected.
+Exclude `environment_variables` from wildcard imports to avoid exporting
+plain-text environment values.
+
 Supported resources:
 
+*   `actions_permissions`
+    * `github_actions_organization_permissions`
+    * `github_actions_organization_workflow_permissions`
+*   `actions_runner_groups`
+    * `github_actions_runner_group`
 *   `actions_variables`
     * `github_actions_organization_variable`
     * `github_actions_variable`
+*   `environment_variables`
+    * `github_actions_environment_variable`
 *   `issue_labels`
     * `github_issue_label`
 *   `members`
