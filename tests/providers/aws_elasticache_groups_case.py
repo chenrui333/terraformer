@@ -61,7 +61,22 @@ def case(key):
         }, members
 
     sessions, session_members = group("fixture-sessions", "redis", [2], UserGroupIds=items("member", "fixture-access"))
-    catalog, catalog_members = group("fixture-catalog", "valkey", [2, 2])
+    global_id = "sgjxe-catalog"
+    catalog, catalog_members = group("fixture-catalog", "valkey", [2, 2], GlobalReplicationGroupInfo={
+        "GlobalReplicationGroupId": global_id, "GlobalReplicationGroupMemberRole": "PRIMARY"})
+    global_group = {
+        "GlobalReplicationGroupId": global_id, "GlobalReplicationGroupDescription": "Catalog replication",
+        "ARN": f"arn:aws:elasticache::{ACCOUNT}:globalreplicationgroup:{global_id}",
+        "CacheNodeType": catalog["CacheNodeType"], "Engine": "valkey", "EngineVersion": "8.0.1", "Status": "available",
+        "AtRestEncryptionEnabled": True, "TransitEncryptionEnabled": True, "ClusterEnabled": True, "AuthTokenEnabled": False,
+        "Members": items("GlobalReplicationGroupMember",
+                         {"Role": "SECONDARY", "ReplicationGroupId": "fixture-east", "ReplicationGroupRegion": "us-east-1",
+                          "AutomaticFailover": "enabled", "Status": "associated"},
+                         {"Role": "PRIMARY", "ReplicationGroupId": "fixture-catalog", "ReplicationGroupRegion": REGION,
+                          "AutomaticFailover": "enabled", "Status": "associated"}),
+        "GlobalNodeGroups": items("GlobalNodeGroup", {"GlobalNodeGroupId": "0001", "Slots": "0-8191"},
+                                  {"GlobalNodeGroupId": "0002", "Slots": "8192-16383"}),
+    }
     uneven, uneven_members = group("fixture-uneven", "valkey", [2, 3])
     groups = {"fixture-sessions": sessions, "fixture-catalog": catalog, "fixture-uneven": uneven}
 
@@ -84,7 +99,7 @@ def case(key):
         return {"UserGroupId": name, "ARN": f"{arn}:usergroup:{name}", "Status": status, "Engine": "redis",
                 "UserIds": items("member", "default", "fixture-admin", "fixture-iam")}
 
-    tagged = {x["ARN"] for x in (*standalone.values(), *groups.values(), *users.values(), access("fixture-access"))}
+    tagged = {x["ARN"] for x in (*standalone.values(), *groups.values(), *users.values(), access("fixture-access"), global_group)}
 
     def respond(action, params):
         if action == "DescribeCacheClusters":
@@ -96,6 +111,17 @@ def case(key):
             name = params.get("CacheClusterId")
             if params == {"CacheClusterId": name, "ShowCacheNodeInfo": "true"} and name in {**members, **standalone}:
                 return xml(CacheClusters=items("CacheCluster", {**members, **standalone}[name]))
+        if action == "DescribeGlobalReplicationGroups":
+            if params == {"ShowMemberInfo": "true"}:
+                foreign = {**global_group, "GlobalReplicationGroupId": "ldgnf-remote",
+                           "Members": items("GlobalReplicationGroupMember", {
+                               "Role": "PRIMARY", "ReplicationGroupId": "remote", "ReplicationGroupRegion": "us-east-1",
+                               "Status": "associated"})}
+                return xml(GlobalReplicationGroups=items("GlobalReplicationGroup", foreign, {
+                    **global_group, "GlobalReplicationGroupId": "sgjxe-old", "Status": "deleting"}), Marker="global-2")
+            if params in ({"ShowMemberInfo": "true", "Marker": "global-2"},
+                          {"ShowMemberInfo": "true", "GlobalReplicationGroupId": global_id}):
+                return xml(GlobalReplicationGroups=items("GlobalReplicationGroup", global_group))
         if action == "DescribeReplicationGroups":
             if not params:
                 old, _ = group("fixture-old", "redis", [2], Status="deleting")
@@ -121,12 +147,19 @@ def case(key):
         if action == "ListTagsForResource" and params.get("ResourceName") in tagged:
             return xml(TagList=items("Tag", {"Key": "Environment", "Value": "fixture"}))
         empty = {"DescribeCacheParameterGroups": "CacheParameterGroups", "DescribeCacheSubnetGroups": "CacheSubnetGroups",
-                 "DescribeGlobalReplicationGroups": "GlobalReplicationGroups", "DescribeServerlessCaches": "ServerlessCaches"}
+                 "DescribeServerlessCaches": "ServerlessCaches"}
         if action in empty and not params:
             return f"<{empty[action]}/>"
         return None
 
     def identity(kind, attrs):
+        if kind == "aws_elasticache_global_replication_group":
+            if (attrs["global_replication_group_id_suffix"] != "catalog" or attrs["primary_replication_group_id"] != "fixture-catalog"
+                    or attrs["global_replication_group_id"] != global_id or attrs["num_node_groups"] != 2
+                    or not attrs["automatic_failover_enabled"] or attrs["tags"] != {"Environment": "fixture"}
+                    or sorted(g["slots"] for g in attrs["global_node_groups"]) != ["0-8191", "8192-16383"]):
+                raise RuntimeError("lost global datastore primary, shard metadata or tags")
+            return attrs["id"]
         if kind == "aws_elasticache_replication_group" and attrs["id"] == "fixture-uneven":
             shards = sorted((g["slots"], g["replica_count"]) for g in attrs["node_group_configuration"])
             if shards != [("0-8191", 1), ("8192-16383", 2)]:
@@ -147,14 +180,18 @@ def case(key):
             "aws_elasticache_replication_group": ["fixture-catalog|valkey|2|4", "fixture-sessions|redis|1|2", "fixture-uneven|valkey|2|5"],
             "aws_elasticache_user": ["fixture-admin|False|None", "fixture-iam|False|None", "fixture-open|True|None"],
             "aws_elasticache_user_group": ["fixture-access|redis|default|fixture-admin|fixture-iam"],
+            "aws_elasticache_global_replication_group": [global_id],
         },
         # The last four used to be logged and published as an incomplete import.
         discovery=["DescribeCacheClusters", "DescribeReplicationGroups", "DescribeGlobalReplicationGroups",
                    "DescribeServerlessCaches", "DescribeUsers", "DescribeUserGroups"],
-        reads=["DescribeCacheClusters", "DescribeReplicationGroups", "DescribeUsers", "DescribeUserGroups", "ListTagsForResource"],
+        reads=["DescribeCacheClusters", "DescribeReplicationGroups", "DescribeUsers", "DescribeUserGroups",
+               "DescribeGlobalReplicationGroups", "ListTagsForResource"],
     )
     def check_hcl(files):
         text = "\n".join(files.values())
+        if "aws_elasticache_replication_group." not in text or "global_replication_group_id " in text:
+            raise RuntimeError("global datastore must reference its primary, not the reverse")
         if text.count("node_group_configuration {") != 2 or "0-8191" not in text or "8192-16383" not in text:
             raise RuntimeError("expected per-shard configuration only on the asymmetric group")
 

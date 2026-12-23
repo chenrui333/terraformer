@@ -36,8 +36,12 @@ def case(key):
         }
 
     orders = f"fixture-orders-{suffix}"
+    role = f"arn:aws:iam::{ACCOUNT}:role/data/orders,import"
     owned = [
         instance(orders, "db-ORDERS0000000000000000001",
+                 AssociatedRoles=items("DBInstanceRole",
+                                       {"RoleArn": role, "FeatureName": "s3Import", "Status": "ACTIVE"},
+                                       {"RoleArn": role + "-pending", "FeatureName": "s3Export", "Status": "PENDING"}),
                  PendingModifiedValues={"MasterUserPassword": pending_password},
                  EnabledCloudwatchLogsExports=items("member", "postgresql", "upgrade"),
                  ReadReplicaDBInstanceIdentifiers=items("ReadReplicaDBInstanceIdentifier", "fixture-orders-replica"),
@@ -139,6 +143,10 @@ def case(key):
         return None
 
     def identity(kind, attrs):
+        if kind == "aws_db_instance_role_association":
+            if attrs["db_instance_identifier"] != orders or attrs["role_arn"] != role or attrs["feature_name"] != "s3Import":
+                raise RuntimeError("lost DB instance name, IAM role path or feature")
+            return attrs["id"]
         if kind == "aws_db_instance":
             return "|".join(str(attrs[name]) for name in (
                 "identifier", "id", "replicate_source_db", "replicate_source_db_cluster", "manage_master_user_password",
@@ -162,6 +170,7 @@ def case(key):
                 f"fixture-orders-replica|db-REPLICA000000000000000001|{arn}:db:{orders}|None|None|False|None|",
                 "fixture-reports|db-REPORTS000000000000000001||fixture-multi-az|None|False|None|",
             ],
+            "aws_db_instance_role_association": [f"{orders},{role}"],
             "aws_db_option_group": [f"{group}|OEM_AGENT:3872:13.5.0.0.v1:2|Timezone:0::1"],
             "aws_db_event_subscription": [
                 f"fixture-everything|{ACCOUNT}|False|", f"{failover}|{ACCOUNT}|True|db-instance",
@@ -170,6 +179,12 @@ def case(key):
         discovery=["DescribeDBInstances", "DescribeOptionGroups", "DescribeEventSubscriptions"],
         reads=["DescribeDBInstances", "DescribeOptionGroups", "DescribeEventSubscriptions", "ListTagsForResource"],
     )
+    def check_hcl(files):
+        text = "\n".join(files.values())
+        if role not in text or role + "-pending" in text or "aws_db_instance." not in text or ".identifier" not in text:
+            raise RuntimeError("instance association is not linked to the active database")
+
+    result["check_hcl"] = check_hcl
     result["identity"] = identity
     result["sensitive"].append(pending_password)
     return result

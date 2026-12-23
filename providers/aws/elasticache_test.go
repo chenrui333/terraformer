@@ -52,10 +52,12 @@ func TestElastiCacheClustersExcludeReplicationGroupMembers(t *testing.T) {
 
 func TestElastiCacheOptionalDiscoveryFailures(t *testing.T) {
 	loaders := map[string]func(*ElastiCacheGenerator, *elasticacheSDKReader) error{
-		"GlobalReplicationGroups": (*ElastiCacheGenerator).loadGlobalReplicationGroups,
-		"ServerlessCaches":        (*ElastiCacheGenerator).loadServerlessCaches,
-		"UserGroups":              (*ElastiCacheGenerator).loadUserGroups,
-		"Users":                   (*ElastiCacheGenerator).loadUsers,
+		"GlobalReplicationGroups": func(g *ElastiCacheGenerator, svc *elasticacheSDKReader) error {
+			return g.loadGlobalReplicationGroups(svc, "us-west-2")
+		},
+		"ServerlessCaches": (*ElastiCacheGenerator).loadServerlessCaches,
+		"UserGroups":       (*ElastiCacheGenerator).loadUserGroups,
+		"Users":            (*ElastiCacheGenerator).loadUsers,
 	}
 	for _, tc := range []struct {
 		status int

@@ -160,8 +160,31 @@ func newElastiCacheReplicationGroupResource(group elasticachetypes.ReplicationGr
 	return r
 }
 
-func (g *ElastiCacheGenerator) loadGlobalReplicationGroups(svc *elasticacheSDKReader) error {
-	p := elasticache.NewDescribeGlobalReplicationGroupsPaginator(svc, &elasticache.DescribeGlobalReplicationGroupsInput{})
+// Import the global datastore once, where its primary replication group lives.
+func elastiCacheLocalPrimary(group elasticachetypes.GlobalReplicationGroup, region string) string {
+	switch StringValue(group.Status) {
+	case "available", "primary-only":
+	default:
+		return ""
+	}
+	primary := ""
+	for _, member := range group.Members {
+		if StringValue(member.Role) != "PRIMARY" {
+			continue
+		}
+		if primary != "" || StringValue(member.ReplicationGroupRegion) != region ||
+			StringValue(member.Status) != "associated" || StringValue(member.ReplicationGroupId) == "" {
+			return ""
+		}
+		primary = *member.ReplicationGroupId
+	}
+	return primary
+}
+
+func (g *ElastiCacheGenerator) loadGlobalReplicationGroups(svc *elasticacheSDKReader, region string) error {
+	p := elasticache.NewDescribeGlobalReplicationGroupsPaginator(svc, &elasticache.DescribeGlobalReplicationGroupsInput{
+		ShowMemberInfo: aws.Bool(true),
+	})
 	seen := awsPageTokens{}
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -173,7 +196,8 @@ func (g *ElastiCacheGenerator) loadGlobalReplicationGroups(svc *elasticacheSDKRe
 		}
 		for _, globalReplicationGroup := range page.GlobalReplicationGroups {
 			resourceName := StringValue(globalReplicationGroup.GlobalReplicationGroupId)
-			if resourceName == "" || !elastiCacheStatusImportable(StringValue(globalReplicationGroup.Status)) {
+			primary := elastiCacheLocalPrimary(globalReplicationGroup, region)
+			if resourceName == "" || primary == "" {
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(
@@ -183,6 +207,7 @@ func (g *ElastiCacheGenerator) loadGlobalReplicationGroups(svc *elasticacheSDKRe
 				"aws",
 				map[string]string{
 					"global_replication_group_id_suffix": elastiCacheGlobalReplicationGroupIDSuffix(resourceName),
+					"primary_replication_group_id":       primary,
 				},
 				elastiCacheAllowEmptyValues,
 				map[string]interface{}{},
@@ -205,7 +230,7 @@ func (g *ElastiCacheGenerator) loadServerlessCaches(svc *elasticacheSDKReader) e
 		}
 		for _, serverlessCache := range page.ServerlessCaches {
 			resourceName := StringValue(serverlessCache.ServerlessCacheName)
-			if resourceName == "" || !elastiCacheStatusImportable(StringValue(serverlessCache.Status)) {
+			if resourceName == "" || StringValue(serverlessCache.Status) != "available" {
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
@@ -325,7 +350,7 @@ func (g *ElastiCacheGenerator) InitResources() error {
 	if err := g.loadSubnetGroups(svc); err != nil {
 		return err
 	}
-	if err := g.loadGlobalReplicationGroups(svc); err != nil {
+	if err := g.loadGlobalReplicationGroups(svc, config.Region); err != nil {
 		return fmt.Errorf("describe ElastiCache global replication groups: %w", err)
 	}
 	if err := g.loadServerlessCaches(svc); err != nil {
@@ -341,6 +366,25 @@ func (g *ElastiCacheGenerator) InitResources() error {
 }
 
 func (g *ElastiCacheGenerator) PostConvertHook() error {
+	primaryRefs := make(map[string]string)
+	for _, r := range g.Resources {
+		if r.InstanceInfo.Type == "aws_elasticache_replication_group" {
+			primaryRefs[r.InstanceState.ID] = r.ResourceName
+		}
+	}
+	for _, r := range g.Resources {
+		if r.InstanceInfo.Type != "aws_elasticache_global_replication_group" {
+			continue
+		}
+		// Unsharded datastores report no global node groups. Zero is not
+		// a valid shard count in configuration.
+		if r.InstanceState.Attributes["num_node_groups"] == "0" {
+			delete(r.Item, "num_node_groups")
+		}
+		if ref := primaryRefs[r.InstanceState.Attributes["primary_replication_group_id"]]; ref != "" {
+			r.Item["primary_replication_group_id"] = "${aws_elasticache_replication_group." + ref + ".replication_group_id}"
+		}
+	}
 	for i, r := range g.Resources {
 		if r.InstanceInfo.Type != "aws_elasticache_cluster" {
 			continue

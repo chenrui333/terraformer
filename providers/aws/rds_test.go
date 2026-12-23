@@ -590,7 +590,15 @@ func TestRDSCustomClusterEndpoint(t *testing.T) {
 		endpoint rdstypes.DBClusterEndpoint
 		want     bool
 	}{
-		{name: "custom", endpoint: rdstypes.DBClusterEndpoint{EndpointType: aws.String("CUSTOM")}, want: true},
+		{name: "custom", endpoint: rdstypes.DBClusterEndpoint{
+			EndpointType: aws.String("CUSTOM"), Status: aws.String("available"), CustomEndpointType: aws.String("ANY"),
+		}, want: true},
+		{name: "writer not supported", endpoint: rdstypes.DBClusterEndpoint{
+			EndpointType: aws.String("CUSTOM"), Status: aws.String("available"), CustomEndpointType: aws.String("WRITER"),
+		}},
+		{name: "deleting", endpoint: rdstypes.DBClusterEndpoint{
+			EndpointType: aws.String("CUSTOM"), Status: aws.String("deleting"), CustomEndpointType: aws.String("READER"),
+		}},
 		{name: "reader", endpoint: rdstypes.DBClusterEndpoint{EndpointType: aws.String("READER")}, want: false},
 		{name: "empty", endpoint: rdstypes.DBClusterEndpoint{}, want: false},
 	}
