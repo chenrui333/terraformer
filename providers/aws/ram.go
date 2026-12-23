@@ -16,7 +16,11 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
-const ramShare = "ram_resource_share"
+const (
+	ramShare     = "aws_ram_resource_share"
+	ramResource  = "aws_ram_resource_association"
+	ramPrincipal = "aws_ram_principal_association"
+)
 
 type ramGenerator struct{ AWSService }
 
@@ -38,14 +42,15 @@ func (g *ramGenerator) InitResources() error {
 // A nil scope requires all owned shares. Otherwise use the union of selected
 // parents and parents implied by the association keys, without emitting siblings.
 func (g *ramGenerator) scope(kind string) map[string]bool {
-	if !awsWantsTypes(g.Filter, "ram_", kind) {
+	filterName := normalizeAWSFilterServiceName(kind)
+	if !awsWantsTypes(g.Filter, "ram_", filterName) {
 		return map[string]bool{}
 	}
-	ids := awsLookupValues(g.Filter, kind, "id")
+	ids := awsLookupValues(g.Filter, filterName, "id")
 	if kind == ramShare {
 		return ids
 	}
-	parents := awsLookupValues(g.Filter, kind, "resource_share_arn")
+	parents := awsLookupValues(g.Filter, filterName, "resource_share_arn")
 	if ids == nil {
 		return parents
 	}
@@ -66,8 +71,8 @@ func (g *ramGenerator) discover(svc *ramSDKReader, account string) error {
 		typ    types.ResourceShareAssociationType
 		shares map[string]bool
 	}{
-		{"ram_resource_association", types.ResourceShareAssociationTypeResource, g.scope("ram_resource_association")},
-		{"ram_principal_association", types.ResourceShareAssociationTypePrincipal, g.scope("ram_principal_association")},
+		{ramResource, types.ResourceShareAssociationTypeResource, g.scope(ramResource)},
+		{ramPrincipal, types.ResourceShareAssociationTypePrincipal, g.scope(ramPrincipal)},
 	}
 	selected := maps.Clone(parents)
 	for _, child := range children {
@@ -100,7 +105,7 @@ func (g *ramGenerator) discover(svc *ramSDKReader, account string) error {
 				continue
 			}
 			if parents == nil || parents[id] {
-				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(id, id, "aws_"+ramShare, "aws", []string{"tags.", "allow_external_principals"}))
+				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(id, id, ramShare, "aws", []string{"tags.", "allow_external_principals"}))
 			}
 			for _, child := range children {
 				if child.shares != nil && !child.shares[id] {
@@ -117,7 +122,7 @@ func (g *ramGenerator) discover(svc *ramSDKReader, account string) error {
 
 func (g *ramGenerator) associations(svc *ramSDKReader, share, account, kind string, typ types.ResourceShareAssociationType) error {
 	input := &ram.GetResourceShareAssociationsInput{ResourceShareArns: []string{share}, AssociationType: typ, AssociationStatus: types.ResourceShareAssociationStatusAssociated}
-	ids := awsLookupValues(g.Filter, kind, "id")
+	ids := awsLookupValues(g.Filter, normalizeAWSFilterServiceName(kind), "id")
 	if len(ids) == 1 {
 		for id := range ids {
 			_, entity, _ := strings.Cut(id, ",")
@@ -145,7 +150,7 @@ func (g *ramGenerator) associations(svc *ramSDKReader, share, account, kind stri
 			}
 			id := share + "," + entity
 			if ids == nil || ids[id] {
-				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(id, id, "aws_"+kind, "aws", nil))
+				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(id, id, kind, "aws", nil))
 			}
 		}
 	}

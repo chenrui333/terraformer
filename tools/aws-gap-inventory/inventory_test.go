@@ -329,6 +329,9 @@ func TestInventoryUsesRealAWSServiceKeys(t *testing.T) {
 		"aws_nat_gateway":              "nat",
 		"aws_vpn_gateway":              "vpn_gateway",
 		"aws_quicksight_folder":        "quicksight",
+		"aws_flow_log":                 "vpc_network",
+		"aws_networkfirewall_firewall": "networkfirewall",
+		"aws_ram_resource_share":       "ram",
 	} {
 		t.Run(resource, func(t *testing.T) {
 			assertStrings(t, resources.serviceFamilies(resource), []string{service})
