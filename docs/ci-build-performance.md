@@ -130,6 +130,17 @@ Patch or Update; their presence does not imply that Terraformer invokes
 them. Symbol totals exclude type metadata and shared code outside those
 packages; only stripped profiles are used for installed byte counts.
 
+In a [same-revision comparison](https://github.com/chenrui333/terraformer/actions/runs/51262711907/job/158348693183)
+on Go 1.27.5, Linux/amd64, `infra` was 100.50 MiB and `infra -aws-core`
+was 65.65 MiB (34.7% smaller). The linker kept 193 AWS client methods
+instead of 812. AWS SDK service text fell from 24,192,937 to 8,197,485
+bytes. Neither infra variant showed a reflective method lookup.
+
+That run's `cluster` was 56.91 MiB. The linker marked
+`supportsTypedClientResource` for reflection. The typed Kubernetes client
+contributed 1,120,602 text bytes including 1,904 mutator symbols, compared
+to 4,455 text bytes and no such symbols or reflection markers for Helm alone.
+
 ### Regression budgets
 
 The blocking checks below use fixed ceilings, not a moving baseline. They

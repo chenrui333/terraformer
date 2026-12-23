@@ -11,7 +11,17 @@ export CGO_ENABLED=0 GOWORK=off LC_ALL=C
 go build -mod=readonly -trimpath -buildvcs=false -tags="$tags" -ldflags='-w -dumpdep' \
   -o "$work/probe" . 2> "$work/deps" || { grep -v ' -> ' "$work/deps" >&2; exit 1; }
 grep -q '^main.main -> ' "$work/deps"
-awk -v name="$name" '/<ReflectMethod>/ { if (++n <= 5) print name, $0 } END { print name, "reflection markers=" n+0 }' "$work/deps"
+# A marked caller appears on many graph edges. Count the function only once.
+awk -v name="$name" '
+  /<ReflectMethod>/ {
+    for (i = 2; i <= NF; i++) {
+      if ($i == "<ReflectMethod>" && !seen[$(i-1)]++) {
+        if (++n <= 5) print name, "reflective lookup:", $(i-1)
+      }
+    }
+  }
+  END { print name, "reflection callers=" n+0 }
+' "$work/deps"
 # Report only attributed text. This excludes type data, relocation tables,
 # package path strings and shared code outside the named package trees.
 go tool nm -sort none -size "$work/probe" | awk -v name="$name" '

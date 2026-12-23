@@ -362,11 +362,25 @@ func servicesByFile(awsDir string) (map[string][]string, error) {
 
 	serviceByGenerator := map[string][]string{}
 	ast.Inspect(file, func(node ast.Node) bool {
-		kv, ok := node.(*ast.KeyValueExpr)
-		if !ok {
+		// The extended catalog uses a map literal. Shared services populate
+		// either catalog with individual indexed assignments.
+		var name, value ast.Expr
+		switch entry := node.(type) {
+		case *ast.KeyValueExpr:
+			name, value = entry.Key, entry.Value
+		case *ast.AssignStmt:
+			if entry.Tok != token.ASSIGN || len(entry.Lhs) != 1 || len(entry.Rhs) != 1 {
+				return true
+			}
+			target, ok := entry.Lhs[0].(*ast.IndexExpr)
+			if !ok {
+				return true
+			}
+			name, value = target.Index, entry.Rhs[0]
+		default:
 			return true
 		}
-		key, ok := kv.Key.(*ast.BasicLit)
+		key, ok := name.(*ast.BasicLit)
 		if !ok || key.Kind != token.STRING {
 			return true
 		}
@@ -374,7 +388,7 @@ func servicesByFile(awsDir string) (map[string][]string, error) {
 		if err != nil {
 			return true
 		}
-		for _, generator := range generatorNames(kv.Value) {
+		for _, generator := range generatorNames(value) {
 			serviceByGenerator[generator] = appendStringUnique(serviceByGenerator[generator], service)
 		}
 		return true

@@ -79,6 +79,9 @@ jobs:
       env:
         BASE_REF: ${{ github.event.pull_request.base.sha }}
       run: |
+        if ! git diff --quiet "$BASE_REF" HEAD -- tools/aws-gap-inventory providers/aws/aws_provider.go; then
+          go test ./tools/aws-gap-inventory -count=1
+        fi
         if ! git diff --quiet "$BASE_REF" HEAD -- build terraformutils/terraformoutput \
           cmd/root.go cmd/import.go cmd/plan.go cmd/publication_test.go cmd/operations_profile_test.go \
           'cmd/provider_cmd_*.go' providers/aws/aws_provider.go 'providers/aws/catalog_*.go'; then
