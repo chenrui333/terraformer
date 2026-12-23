@@ -115,9 +115,11 @@ func (g *AutoScalingGenerator) loadGroups(svc *autoscalingSDKReader, scope map[s
 				"aws_autoscaling_group",
 				"aws",
 				map[string]string{
-					"force_delete":              "false",
-					"metrics_granularity":       "1Minute",
-					"wait_for_capacity_timeout": "10m",
+					"force_delete":                     "false",
+					"force_delete_warm_pool":           "false",
+					"ignore_failed_scaling_activities": "false",
+					"metrics_granularity":              "1Minute",
+					"wait_for_capacity_timeout":        "10m",
 				},
 				AsgAllowEmptyValues,
 				map[string]interface{}{},
@@ -309,6 +311,9 @@ func (g *AutoScalingGenerator) PostConvertHook() error {
 				}
 			}
 			continue
+		}
+		if err := normalizeAWSResourceTimeouts(resource); err != nil {
+			return err
 		}
 		delete(resource.Item, "initial_lifecycle_hook")
 		delete(resource.Item, "name_prefix")

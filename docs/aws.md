@@ -166,7 +166,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_launch_configuration`
     * `aws_launch_template`
     * Filter hooks, policies and schedules by `group/name`, for example `--filter=autoscaling_schedule=workers/open`. The provider stores the child name as its ID. Groups and children whose names contain `/` cannot form unambiguous child import IDs. Hooks are standalone, not initial hooks on the group. EKS managed node groups own their backing groups, and ECS owns its managed scaling policies.
-    * Broad imports skip a child scan when AWS rejects its first read. A denied read for a specifically filtered child or a later page fails the import.
+    * Broad imports skip a child scan when AWS reports an unsupported operation on its first read. Access denials, unsupported operations for explicitly selected children, and later-page failures stop the import.
     * CodeDeploy-managed hooks stay with CodeDeploy. Recurring schedules keep the recurrence and time zone but leave the computed start time to AWS. One-time schedules keep their start time.
 *   `backup`
     * `aws_backup_framework`

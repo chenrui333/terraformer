@@ -14,15 +14,17 @@ import (
 
 func TestScalingChildDenial(t *testing.T) {
 	for _, tc := range []struct {
-		name, action, kind string
-		partial            bool
+		name, action, kind, code string
+		partial, optional        bool
 	}{
-		{"optional", "DescribeLifecycleHooks", "", false},
-		{"selected hook", "DescribeLifecycleHooks", "autoscaling_lifecycle_hook", false},
-		{"selected schedule", "DescribeScheduledActions", "autoscaling_schedule", false},
-		{"selected policy", "DescribePolicies", "autoscaling_policy", false},
-		{"partial schedule", "DescribeScheduledActions", "", true},
-		{"partial policy", "DescribePolicies", "", true},
+		{"unsupported hook", "DescribeLifecycleHooks", "", "InvalidAction", false, true},
+		{"unfiltered denial", "DescribeLifecycleHooks", "", "AccessDenied", false, false},
+		{"selected unsupported hook", "DescribeLifecycleHooks", "autoscaling_lifecycle_hook", "InvalidAction", false, false},
+		{"selected hook", "DescribeLifecycleHooks", "autoscaling_lifecycle_hook", "AccessDenied", false, false},
+		{"selected schedule", "DescribeScheduledActions", "autoscaling_schedule", "AccessDenied", false, false},
+		{"selected policy", "DescribePolicies", "autoscaling_policy", "AccessDenied", false, false},
+		{"partial schedule", "DescribeScheduledActions", "", "InvalidAction", true, false},
+		{"partial policy", "DescribePolicies", "", "AccessDenied", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := AutoScalingGenerator{AWSService: discoveryService(func(req *http.Request) (*http.Response, error) {
@@ -33,7 +35,11 @@ func TestScalingChildDenial(t *testing.T) {
 					body = "<AutoScalingGroups><member><AutoScalingGroupName>blue</AutoScalingGroupName></member></AutoScalingGroups>"
 				case tc.action:
 					if !tc.partial || fields.Get("NextToken") == "more" {
-						return discoveryXML(403, "<ErrorResponse><Error><Code>AccessDenied</Code></Error></ErrorResponse>")
+						status := http.StatusBadRequest
+						if tc.code == "AccessDenied" {
+							status = http.StatusForbidden
+						}
+						return discoveryXML(status, "<ErrorResponse><Error><Code>"+tc.code+"</Code></Error></ErrorResponse>")
 					}
 					body = "<NextToken>more</NextToken>"
 				case "DescribePolicies":
@@ -49,9 +55,9 @@ func TestScalingChildDenial(t *testing.T) {
 				}
 			}
 			err := g.InitResources()
-			if tc.kind != "" || tc.partial {
-				if err == nil || !strings.Contains(err.Error(), "AccessDenied") {
-					t.Fatalf("lost %s denial: %v", tc.action, err)
+			if !tc.optional {
+				if err == nil || !strings.Contains(err.Error(), tc.code) {
+					t.Fatalf("lost %s %s: %v", tc.action, tc.code, err)
 				}
 				return
 			}
