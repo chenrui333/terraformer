@@ -29,7 +29,7 @@ func TestVpcPeeringScopedPagination(t *testing.T) {
 
 func TestVpcPeeringRequiresActiveStatus(t *testing.T) {
 	var g VpcPeeringConnectionGenerator
-	svc := transitGatewayTestReader(t, func(r *http.Request) (*http.Response, error) {
+	svc := transitGatewayTestReader(t, func(_ *http.Request) (*http.Response, error) {
 		body := `<DescribeVpcPeeringConnectionsResponse><vpcPeeringConnectionSet>`
 		for _, status := range []string{"", "active", "pending-acceptance", "provisioning", "rejected", "expired", "failed", "deleted", "deleting"} {
 			body += `<item><vpcPeeringConnectionId>pcx-` + status + `</vpcPeeringConnectionId>
