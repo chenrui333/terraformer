@@ -22,7 +22,6 @@ def case(key):
                                             'patterns_allowed': ['demo/*']},
         workflow: {'default_workflow_permissions': 'read', 'can_approve_pull_request_reviews': False},
         groups + '/42': group,
-        repository: repo,
         variables + '/REGION': variable,
     }
     expected = {'github_actions_organization_permissions': ['demo'],
@@ -37,6 +36,7 @@ def case(key):
     common = fixture['route']
     selections = [permissions + '/repositories', groups + '/42/repositories']
     fixture['reads'].extend(selections)
+    fixture['deny_individually'] = [groups + '/42']
 
     def route(method, host, path, query, headers, body, *, other=False):
         response = common(method, host, path, query, headers, body, other=other)
@@ -44,6 +44,10 @@ def case(key):
             return response
         if headers.get('Authorization') != 'Bearer ' + fixture['env']['GITHUB_TOKEN']:
             return None
+        # Discovery and the variable importer resolve the repository. CLI
+        # refresh uses the repository name and ID already stored in state.
+        if path == repository and not query:
+            return 200, repo
         if query == {'per_page': ['100']}:
             if path in selections:
                 return 200, {'total_count': 1, 'repositories': [repo]}
