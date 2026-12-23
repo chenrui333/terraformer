@@ -34,6 +34,7 @@ func newCmdRoot(run *importRun) *cobra.Command {
 	cmd.AddCommand(newPlanCmd(run))
 	cmd.AddCommand(newRecoverCmd())
 	cmd.AddCommand(newVersionCmd())
+	cmd.AddCommand(newAdoptCmd())
 	return cmd
 }
 

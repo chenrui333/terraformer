@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package adoption
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/chenrui333/terraformer/internal/inventory"
+	strict "sigs.k8s.io/json"
+)
+
+type Owner struct {
+	State    int    `json:"state"`
+	Address  string `json:"address"`
+	Provider string `json:"provider"`
+	Deposed  bool   `json:"deposed,omitempty"`
+	Tainted  bool   `json:"tainted,omitempty"`
+}
+
+type Finding struct {
+	Type        string  `json:"type"`
+	Item        int     `json:"inventory_item,omitempty"`
+	Coverage    string  `json:"coverage"`
+	Ownership   string  `json:"ownership,omitempty"`
+	Status      string  `json:"status"`
+	Owners      []Owner `json:"owners,omitempty"`
+	TargetState int     `json:"target_state,omitempty"`
+	Block       string  `json:"block,omitempty"`
+	Withheld    string  `json:"withheld,omitempty"`
+}
+
+type Report struct {
+	Version     int       `json:"version"`
+	Findings    []Finding `json:"findings"`
+	Unsupported int       `json:"unsupported_instances"`
+}
+
+func (r Report) Human(w io.Writer) error {
+	var out strings.Builder
+	fmt.Fprintf(&out, "Review only. Unsupported instances: %d\n", r.Unsupported)
+	for _, f := range r.Findings {
+		fmt.Fprint(&out, f.Type)
+		if f.Item != 0 {
+			fmt.Fprintf(&out, " #%d", f.Item)
+		}
+		fmt.Fprintf(&out, " %s (coverage=%s", f.Status, f.Coverage)
+		if f.Ownership != "" {
+			fmt.Fprintf(&out, ", ownership=%s", f.Ownership)
+		}
+		fmt.Fprintln(&out, ")")
+		for _, o := range f.Owners {
+			fmt.Fprintf(&out, "  state %d: %s %s", o.State, o.Address, o.Provider)
+			if o.Deposed {
+				out.WriteString(" deposed")
+			}
+			if o.Tainted {
+				out.WriteString(" tainted")
+			}
+			out.WriteByte('\n')
+		}
+		if f.Withheld != "" {
+			fmt.Fprintf(&out, "  withheld: %s\n", f.Withheld)
+		}
+		if f.Block != "" {
+			fmt.Fprintf(&out, "  review for state %d:\n%s\n", f.TargetState, f.Block)
+		}
+	}
+	_, err := io.WriteString(w, out.String())
+	return err
+}
+
+type key struct{ typ, id string }
+
+func identity(typ, id string) key {
+	if typ == "aws_iam_role" {
+		id = strings.ToLower(id)
+	}
+	return key{typ, id}
+}
+
+type slot struct {
+	state   int
+	address string
+}
+type comparison struct {
+	snapshot inventory.Snapshot
+	report   Report
+	owners   map[key][]Owner
+	occupied map[slot]int
+	targets  map[key]slot
+}
+
+func numbered(raw string, count int) (int, string, error) {
+	prefix, value, ok := strings.Cut(raw, ":")
+	n, err := strconv.Atoi(prefix)
+	if !ok || err != nil || n < 1 || n > count {
+		return 0, "", errors.New("expected one-based state number followed by colon")
+	}
+	return n, value, nil
+}
+
+// Compare reads files individually so large raw state blobs need not coexist.
+func Compare(path string, states, bindings, targets []string) (Report, error) {
+	c := comparison{owners: make(map[key][]Owner), occupied: make(map[slot]int), targets: make(map[key]slot), report: Report{Version: 1, Findings: []Finding{}}}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Report{}, errors.New("cannot read --inventory")
+	}
+	problems, err := strict.UnmarshalStrict(data, &c.snapshot)
+	s := &c.snapshot
+	if err != nil || len(problems) > 0 || s.Normalize() != nil || s.Provider != "aws" || !accountPattern.MatchString(s.Account) || !regionPattern.MatchString(s.Region) {
+		return Report{}, errors.New("invalid or unsupported AWS inventory")
+	}
+	if len(states) == 0 {
+		return Report{}, errors.New("at least one --state is required")
+	}
+	bound := make(map[int]bool)
+	for _, b := range bindings {
+		n, scope, err := numbered(b, len(states))
+		if err != nil || bound[n] || scope != "aws:"+s.Account+":"+s.Region {
+			return Report{}, errors.New("expected unique --bind NUMBER:aws:ACCOUNT:REGION matching inventory")
+		}
+		bound[n] = true
+	}
+	for i, path := range states {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return Report{}, fmt.Errorf("cannot read state %d", i+1)
+		}
+		if err := c.addState(data, i+1, bound[i+1]); err != nil {
+			return Report{}, fmt.Errorf("state %d: %w", i+1, err)
+		}
+	}
+	for _, raw := range targets {
+		n, spec, err := numbered(raw, len(states))
+		addr, id, ok := strings.Cut(spec, "=")
+		parts := address.FindStringSubmatch(addr)
+		if err != nil || !ok || parts == nil || !validID(parts[2], id) {
+			return Report{}, errors.New("expected --target NUMBER:ADDRESS=INVENTORY_ID")
+		}
+		k := identity(parts[2], id)
+		base := slot{n, parts[1]}
+		if c.targets[k].state != 0 || c.occupied[base] != 0 {
+			return Report{}, errors.New("duplicate identity or occupied target resource")
+		}
+		c.targets[k] = slot{n, addr}
+		c.occupied[base]++
+	}
+	if err := c.reconcile(); err != nil {
+		return Report{}, err
+	}
+	return c.report, nil
+}
+
+func (c *comparison) reconcile() error {
+	coverage := map[string]string{}
+	seen := map[key]bool{}
+	for _, col := range c.snapshot.Collections {
+		if ids[col.Type] == nil {
+			c.report.Unsupported += len(col.Resources)
+			c.report.Findings = append(c.report.Findings, Finding{Type: "unsupported", Coverage: col.Status, Status: "unsupported"})
+			continue
+		}
+		if (col.Type == "aws_iam_role") != (c.snapshot.Region == "global") {
+			return errors.New("inventory type and region conflict")
+		}
+		coverage[col.Type] = col.Status
+		if col.Status != inventory.Complete {
+			c.report.Findings = append(c.report.Findings, Finding{Type: col.Type, Coverage: col.Status, Status: col.Status})
+		}
+		for i, r := range col.Resources {
+			k := identity(col.Type, r.ID)
+			if !validID(col.Type, r.ID) || seen[k] {
+				return errors.New("invalid or ambiguous inventory identity")
+			}
+			seen[k] = true
+			f := Finding{Type: col.Type, Item: i + 1, Coverage: col.Status, Ownership: ownership(col.Type, r), Owners: c.owners[k]}
+			f.classify()
+			if t, ok := c.targets[k]; ok {
+				f.suggest(t, r.ID, c.occupied)
+				delete(c.targets, k)
+			}
+			delete(c.owners, k)
+			c.report.Findings = append(c.report.Findings, f)
+		}
+	}
+	if len(c.targets) > 0 {
+		return errors.New("target does not identify an inventory object")
+	}
+	// State-only identities stay private. Addresses are enough to investigate.
+	remaining := make([]Finding, 0, len(c.owners))
+	for k, owners := range c.owners {
+		f := Finding{Type: k.typ, Owners: owners, Coverage: coverage[k.typ]}
+		if f.Coverage == "" {
+			f.Coverage = "unsupported"
+		}
+		f.classify()
+		remaining = append(remaining, f)
+	}
+	slices.SortFunc(remaining, func(a, b Finding) int {
+		x, y := a.Owners[0], b.Owners[0]
+		return cmp.Or(cmp.Compare(x.State, y.State), cmp.Compare(x.Address, y.Address), cmp.Compare(a.Status, b.Status))
+	})
+	c.report.Findings = append(c.report.Findings, remaining...)
+	return nil
+}
+
+// Metadata can veto adoption, but never establish ownership or a destination.
+func ownership(typ string, r inventory.Resource) string {
+	if r.Ownership != "account" {
+		return r.Ownership
+	}
+	for _, code := range r.Evidence {
+		if code != "caller-account" {
+			return "unknown"
+		}
+	}
+	switch typ {
+	case "aws_iam_role":
+		path := r.Config["path"]
+		if strings.HasPrefix(path, "/aws-service-role/") || strings.HasPrefix(path, "/aws-reserved/") || strings.HasPrefix(r.ID, "AWSServiceRoleFor") {
+			return "external"
+		}
+	case "aws_security_group":
+		if r.Name == "default" {
+			return "external"
+		}
+	case "aws_db_instance":
+		engine := r.Config["engine"]
+		if len(r.Dependencies) > 0 || strings.HasPrefix(engine, "docdb") || engine == "neptune" {
+			return "external"
+		}
+	case "aws_rds_cluster":
+		if engine := r.Config["engine"]; engine != "" && !strings.HasPrefix(engine, "aurora") {
+			return "external"
+		}
+	}
+	return "account"
+}
+
+func (f *Finding) classify() {
+	active := 0
+	for _, o := range f.Owners {
+		if !o.Deposed {
+			active++
+		}
+	}
+	switch {
+	case active > 1:
+		f.Status = "duplicate_owners"
+	case active == 0 && len(f.Owners) > 0:
+		f.Status = "deposed"
+	case f.Item == 0 && f.Coverage == inventory.Complete:
+		f.Status = "absent"
+	case f.Coverage != inventory.Complete:
+		f.Status = f.Coverage
+	case active == 1:
+		f.Status = "managed"
+	case f.Ownership == "external":
+		f.Status = "controller_or_external"
+	case f.Ownership == "unknown":
+		f.Status = "unknown_ownership"
+	default:
+		f.Status = "unmanaged"
+	}
+}
+
+func (f *Finding) suggest(t slot, id string, occupied map[slot]int) {
+	f.TargetState = t.state
+	switch {
+	case f.Ownership != "account" || f.Coverage != inventory.Complete:
+		f.Withheld = "unverified_ownership_or_coverage"
+	case f.Status == "unmanaged":
+		// DbiResourceId is a state key, not proof of the current DB identifier.
+		if f.Type == "aws_db_instance" {
+			f.Withheld = "unproven_import_id"
+			return
+		}
+		f.Block = fmt.Sprintf("import {\n  to = %s\n  id = %q\n}", t.address, id)
+	case f.Status == "managed" && len(f.Owners) == 1:
+		o := f.Owners[0]
+		source := address.FindStringSubmatch(o.Address)
+		if o.State != t.state || o.Tainted || source[2] != f.Type || occupied[slot{o.State, source[1]}] != 1 {
+			f.Withheld = "unsafe_move"
+			return
+		}
+		f.Block = fmt.Sprintf("moved {\n  from = %s\n  to   = %s\n}", o.Address, t.address)
+	default:
+		f.Withheld = "ambiguous_state_ownership"
+	}
+}

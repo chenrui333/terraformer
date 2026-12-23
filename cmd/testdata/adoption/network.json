@@ -1,0 +1,18 @@
+{
+  "version":4, "terraform_version":"1.9.8", "serial":32, "lineage":"70e4d29d-63ee-4d9c-baf8-78a5ed51caae",
+  "outputs":{"token":{"sensitive":true,"type":"string","value":"SECRET_OUTPUT"}},
+  "resources":[
+    {"module":"module.env[\"prod\"].module.net[0]","mode":"managed","type":"aws_vpc","name":"this",
+     "provider":"provider[\"registry.terraform.io/hashicorp/aws\"].east",
+     "instances":[{"index_key":"blue","schema_version":1,"attributes":{"id":"vpc-12345678","arn":"arn:aws:ec2:us-east-1:123456789012:vpc/vpc-12345678","tags":{"Name":"SECRET_STATE"}},"private":"SECRET_PRIVATE"}]},
+    {"mode":"managed","type":"aws_subnet","name":"zone","provider":"provider[\"registry.terraform.io/hashicorp/aws\"].east",
+     "instances":[
+       {"index_key":0,"attributes":{"id":"subnet-12345678"}},
+       {"index_key":0,"deposed":"da7ab490","attributes":{"id":"subnet-87654321"}},
+       {"index_key":1,"attributes":{"id":"subnet-22222222"}}
+     ]},
+    {"mode":"managed","type":"aws_security_group","name":"private","provider":"provider[\"registry.terraform.io/hashicorp/aws\"]","instances":[{"attributes":{"id":"sg-22222222"}}]},
+    {"mode":"managed","type":"aws_rds_cluster","name":"service","provider":"provider[\"registry.terraform.io/hashicorp/aws\"]","instances":[{"attributes":{"id":"secret-cluster"}}]},
+    {"mode":"data","type":"aws_vpc","name":"other","provider":"provider[\"registry.terraform.io/hashicorp/aws\"]","instances":[{"attributes":{"id":"vpc-87654321"}}]}
+  ]
+}

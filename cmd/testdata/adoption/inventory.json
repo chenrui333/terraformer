@@ -1,0 +1,20 @@
+{
+  "version": 1, "provider": "aws", "account": "123456789012", "region": "us-east-1",
+  "collections": [
+    {"type":"aws_vpc","status":"complete","resources":[
+      {"id":"vpc-12345678","ownership":"account","name":"SECRET_TAG"},
+      {"id":"vpc-87654321","ownership":"account","config":{"tag":"SECRET_CONFIG"}},
+      {"id":"vpc-00000000","ownership":"unknown","evidence":["SECRET_EVIDENCE"]},
+      {"id":"vpc-11111111","ownership":"external"}
+    ]},
+    {"type":"aws_subnet","status":"complete","resources":[
+      {"id":"subnet-12345678","ownership":"account"},
+      {"id":"subnet-87654321","ownership":"account"}
+    ]},
+    {"type":"aws_security_group","status":"denied","permission":"SECRET_PERMISSION","resources":[]},
+    {"type":"aws_rds_cluster","status":"incomplete","resources":[]},
+    {"type":"aws_db_instance","status":"complete","resources":[
+      {"id":"db-ABCDEFGHIJKLMNOPQRSTUVWXYZ","name":"SECRET_DB_NAME","ownership":"account"}
+    ]}
+  ]
+}

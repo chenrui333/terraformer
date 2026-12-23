@@ -1,0 +1,8 @@
+{
+  "version":4,"terraform_version":"1.8.1","serial":7,"lineage":"6dc7943d-f9ae-4599-959f-5dfd83e766ad",
+  "resources":[
+    {"mode":"managed","type":"aws_subnet","name":"shared","provider":"provider[\"registry.opentofu.org/hashicorp/aws\"].prod",
+     "instances":[{"attributes":{"id":"subnet-12345678","arn":"arn:aws:ec2:us-east-1:123456789012:subnet/subnet-12345678"}}]},
+    {"mode":"managed","type":"random_password","name":"credential","provider":"provider[\"registry.opentofu.org/hashicorp/random\"]","instances":[{"attributes":{"id":"SECRET_ID","result":"SECRET_PASSWORD"}}]}
+  ]
+}
