@@ -12,6 +12,21 @@ import (
 	"github.com/chenrui333/terraformer/internal/comparison"
 )
 
+func TestCompareRefusesAmbiguousEvidence(t *testing.T) {
+	const snapshot = `{"version":1,"provider":"aws","account":"111111111111","region":"us-east-1","collections":[{"type":"aws_vpc","status":"complete","resources":[]}]}`
+	const mapping = `{"left":{"account":"111111111111","region":"us-east-1"},"right":{"account":"111111111111","region":"us-east-1"},"pairs":[{"type":"aws_vpc","logical_id":"network","left":"private-1","left":"vpc-a","right":"vpc-b"}]}`
+	for _, input := range []string{`"status":"denied","status":"complete"`, `"status":"incomplete","Status":"complete"`} {
+		left := strings.Replace(snapshot, `"status":"complete"`, input, 1)
+		if _, err := comparison.Compare(strings.NewReader(left), strings.NewReader(snapshot), nil); err == nil {
+			t.Errorf("accepted contradictory coverage: %s", input)
+		}
+	}
+	_, err := comparison.Compare(strings.NewReader(snapshot), strings.NewReader(snapshot), strings.NewReader(mapping))
+	if err == nil || strings.Contains(err.Error(), "private-1") {
+		t.Errorf("ambiguous mapping was not rejected safely: %v", err)
+	}
+}
+
 func TestCompareOffline(t *testing.T) {
 	run := func(flags ...string) string {
 		t.Helper()
