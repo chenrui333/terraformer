@@ -12,6 +12,8 @@ def case(key):
     managed = "73c56a77-f341-467b-bc43-52ea10b3c495"
     pending = "1d33edef-e835-42b7-932e-0f393b914b79"
     detached = "5f0c0f1e-2d0b-4c67-9a3d-0a4a6c5f7b21"
+    replica = "mrk-1234567890abcdef1234567890abcdef"
+    replica_alias = "alias/platform/replica"
     alias = "alias/platform/fixture"
     detached_alias = "alias/platform/hsm"
     grant = {"KeyId": arn + "key/" + owned, "GrantId": "a" * 64, "Name": "fixture-worker",
@@ -29,11 +31,11 @@ def case(key):
 
     def respond(action, request):
         if action == "ListKeys" and request in ({}, {"Marker": "keys2"}):
-            ids = [owned, detached] if request else [managed, pending]
+            ids = [owned, detached, replica] if request else [managed, pending]
             return {"Keys": [{"KeyId": k, "KeyArn": arn + "key/" + k} for k in ids],
                     **({"Truncated": False} if request else {"Truncated": True, "NextMarker": "keys2"})}
         if action == "ListAliases" and request in ({}, {"Marker": "aliases2"}):
-            targets = {alias: owned, detached_alias: detached} if request else {"alias/aws/s3": managed}
+            targets = {alias: owned, detached_alias: detached, replica_alias: replica} if request else {"alias/aws/s3": managed}
             return {"Aliases": [{"AliasName": name, "AliasArn": arn + name, "TargetKeyId": target}
                                 for name, target in targets.items()],
                     **({"Truncated": False} if request else {"Truncated": True, "NextMarker": "aliases2"})}
@@ -46,6 +48,15 @@ def case(key):
                 "Origin": "AWS_KMS", "MultiRegion": False, "Description": "Platform envelope key",
                 "KeyUsage": "ENCRYPT_DECRYPT", "KeySpec": "SYMMETRIC_DEFAULT",
             }}
+        if action == "DescribeKey" and key_id == replica:
+            # The replica itself belongs to the multi-region primary, not aws_kms_key.
+            return {"KeyMetadata": {
+                "KeyId": replica, "AWSAccountId": ACCOUNT, "Arn": arn + "key/" + replica, "KeyManager": "CUSTOMER",
+                "KeyState": "Enabled", "Origin": "AWS_KMS", "MultiRegion": True,
+                "MultiRegionConfiguration": {"MultiRegionKeyType": "REPLICA", "PrimaryKey": {
+                    "Region": "us-east-1", "Arn": f"arn:aws:kms:us-east-1:{ACCOUNT}:key/{replica}"}}}}
+        if action == "ListGrants" and key_id == replica:
+            return {"Grants": [], "Truncated": False}
         if action == "DescribeKey" and key_id == detached:
             # A disconnected key store makes its keys unavailable, not gone.
             return {"KeyMetadata": {
@@ -81,14 +92,15 @@ def case(key):
                     or sorted(attrs["operations"]) != grant["Operations"] or attrs["name"] != grant["Name"]
                     or attrs["constraints"][0]["encryption_context_subset"] != {"team": "platform"}):
                 raise RuntimeError("grant lost its key, principal, operations or constraints")
-        elif kind == "aws_kms_alias" and attrs["target_key_id"] != {alias: owned, detached_alias: detached}[attrs["id"]]:
-            raise RuntimeError("alias no longer points at the customer key")
+        elif kind == "aws_kms_alias":
+            if attrs["target_key_id"] != {alias: owned, detached_alias: detached, replica_alias: replica}[attrs["id"]]:
+                raise RuntimeError("alias no longer points at the customer key")
         return attrs["id"]
 
     result = json_case(key, "kms", "TrentService", respond,
-                       expected={"aws_kms_key": sorted([owned, detached]), "aws_kms_alias": [alias, detached_alias],
+                       expected={"aws_kms_key": sorted([owned, detached]), "aws_kms_alias": [alias, detached_alias, replica_alias],
                                  "aws_kms_grant": [f"{grant['KeyId']}:{grant['GrantId']}"]},
-                       discovery=["ListKeys", "ListGrants"],
+                       discovery=["ListKeys", "ListGrants", "ListAliases", "DescribeKey"],
                        reads=["DescribeKey", "ListAliases", "GetKeyPolicy", "GetKeyRotationStatus", "ListResourceTags"])
     result["identity"] = identity
     return result

@@ -130,7 +130,12 @@ def case(key):
                   "aws_s3_bucket_server_side_encryption_configuration": [bucket]},
         discovery=["/", "replication", "encryption"], reads=[tag_path, "replication", "encryption"],
     )
-    result["request_name"] = lambda host, path, query: next(iter(query)) if query.keys() & {"replication", "encryption"} else path
+    def request_name(host, path, query):
+        if host == f"sts.{REGION}.amazonaws.com":
+            return "GetCallerIdentity"
+        return next(iter(query)) if query.keys() & {"replication", "encryption"} else path
+
+    result["request_name"] = request_name
     result["identity"] = identity
     result["check_hcl"] = check_hcl
     return result

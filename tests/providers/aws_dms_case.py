@@ -90,7 +90,8 @@ def case(key):
             elif (attrs["endpoint_arn"] != target["EndpointArn"] or attrs["endpoint_type"] != "target"
                   or attrs["service_access_role"] != writer):
                 raise RuntimeError("lost DynamoDB target role")
-        elif (attrs["replication_instance_arn"] != instance["ReplicationInstanceArn"]
+        elif (attrs["start_replication_task"] is not False or attrs["migration_type"] != "full-load-and-cdc"
+              or attrs["replication_instance_arn"] != instance["ReplicationInstanceArn"]
               or attrs["source_endpoint_arn"] != source["EndpointArn"] or attrs["target_endpoint_arn"] != target["EndpointArn"]
               or json.loads(attrs["table_mappings"]) != mappings or json.loads(attrs["replication_task_settings"]) != settings):
             raise RuntimeError("lost task relationships or configuration")

@@ -57,5 +57,11 @@ def case(key):
                        expected={"aws_secretsmanager_secret": [arn], "aws_secretsmanager_secret_policy": [arn],
                                  "aws_secretsmanager_secret_rotation": [arn]},
                        discovery=["ListSecrets", "GetResourcePolicy"], reads=["DescribeSecret", "GetResourcePolicy"])
+    def check_hcl(files):
+        text = "\n".join(files.values())
+        if schedule not in text or function not in text or "automatically_after_days" in text:
+            raise RuntimeError("expected only the authored rotation schedule and Lambda reference")
+
+    result["check_hcl"] = check_hcl
     result["identity"] = identity
     return result

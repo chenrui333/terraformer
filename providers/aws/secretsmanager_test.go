@@ -107,7 +107,7 @@ func TestSecretsManagerSecretRotationConfigured(t *testing.T) {
 		{name: "enabled with empty rules", secret: secretstypes.SecretListEntry{RotationEnabled: aws.Bool(true), RotationRules: &secretstypes.RotationRulesType{}}, want: false},
 		{name: "enabled with days", secret: secretstypes.SecretListEntry{RotationEnabled: aws.Bool(true), RotationRules: &secretstypes.RotationRulesType{AutomaticallyAfterDays: &days}}, want: true},
 		{name: "enabled with schedule", secret: secretstypes.SecretListEntry{RotationEnabled: aws.Bool(true), RotationRules: &secretstypes.RotationRulesType{ScheduleExpression: aws.String("rate(10 days)")}}, want: true},
-		{name: "enabled with duration", secret: secretstypes.SecretListEntry{RotationEnabled: aws.Bool(true), RotationRules: &secretstypes.RotationRulesType{Duration: aws.String("3h")}}, want: true},
+		{name: "duration alone has no schedule", secret: secretstypes.SecretListEntry{RotationEnabled: aws.Bool(true), RotationRules: &secretstypes.RotationRulesType{Duration: aws.String("3h")}}, want: false},
 	}
 
 	for _, tt := range tests {

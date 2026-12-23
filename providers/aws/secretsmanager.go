@@ -282,6 +282,16 @@ func (g *SecretsManagerGenerator) PostConvertHook() error {
 			}
 		case "aws_secretsmanager_secret_policy":
 			wrapSecretPolicy(resource.Item)
+		case "aws_secretsmanager_secret_rotation":
+			// AWS calculates a day count for schedules; provider read flattens
+			// it as zero, but configuration accepts exactly one representation.
+			rules, _ := resource.Item["rotation_rules"].([]any)
+			for _, raw := range rules {
+				rule, _ := raw.(map[string]any)
+				if schedule, _ := rule["schedule_expression"].(string); schedule != "" {
+					delete(rule, "automatically_after_days")
+				}
+			}
 		}
 	}
 	return nil
@@ -304,7 +314,7 @@ func secretsManagerRotationRulesConfigured(rules *secretstypes.RotationRulesType
 	if rules == nil {
 		return false
 	}
-	return rules.AutomaticallyAfterDays != nil || StringValue(rules.Duration) != "" || StringValue(rules.ScheduleExpression) != ""
+	return aws.ToInt64(rules.AutomaticallyAfterDays) > 0 || StringValue(rules.ScheduleExpression) != ""
 }
 
 func secretsManagerResourceMissing(err error) bool {
