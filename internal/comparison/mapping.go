@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package comparison
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/chenrui333/terraformer/internal/inventory"
+)
+
+type scope struct {
+	Account string `json:"account"`
+	Region  string `json:"region"`
+}
+
+type pair struct {
+	LogicalID string        `json:"logical_id"`
+	Type      string        `json:"type"`
+	Left      string        `json:"left"`
+	Right     string        `json:"right"`
+	Expected  []expectation `json:"expected,omitempty"`
+}
+
+type expectation struct {
+	Field string `json:"field"`
+	Left  string `json:"left"`
+	Right string `json:"right"`
+}
+
+type identity struct{ typ, id string }
+
+type mapping struct {
+	pairs       map[string][]pair
+	left, right map[identity]string
+}
+
+var publicLabel = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
+
+func readMapping(input io.Reader, l, r inventory.Snapshot) (mapping, error) {
+	if input == nil {
+		return mapping{}, nil
+	}
+	var doc struct {
+		Left  scope  `json:"left"`
+		Right scope  `json:"right"`
+		Pairs []pair `json:"pairs"`
+	}
+	d := json.NewDecoder(input)
+	d.DisallowUnknownFields()
+	if d.Decode(&doc) != nil || d.Decode(new(any)) != io.EOF || len(doc.Pairs) == 0 {
+		return mapping{}, errors.New("invalid mapping JSON: expected a non-empty pairs list")
+	}
+	if doc.Left != (scope{l.Account, l.Region}) || doc.Right != (scope{r.Account, r.Region}) {
+		return mapping{}, errors.New("mapping scopes do not match left and right snapshots")
+	}
+	m := mapping{make(map[string][]pair), make(map[identity]string), make(map[identity]string)}
+	labels := make(map[string]bool, len(doc.Pairs))
+	for _, p := range doc.Pairs {
+		a, b := identity{p.Type, p.Left}, identity{p.Type, p.Right}
+		if (fields[p.Type] == nil && p.Type != "principal") || !publicLabel.MatchString(p.LogicalID) || strings.TrimSpace(p.Left) == "" || strings.TrimSpace(p.Right) == "" {
+			return mapping{}, errors.New("invalid mapping type, logical ID or endpoint")
+		}
+		if labels[p.LogicalID] || m.left[a] != "" || m.right[b] != "" {
+			return mapping{}, errors.New("ambiguous mapping: logical IDs and typed endpoints must be unique per side")
+		}
+		labels[p.LogicalID] = true
+		m.left[a], m.right[b] = p.LogicalID, p.LogicalID
+		seen := make(map[string]bool)
+		for _, e := range p.Expected {
+			if !slices.Contains(fields[p.Type], e.Field) || seen[e.Field] || e.Left == "" || e.Right == "" || e.Left == e.Right {
+				return mapping{}, errors.New("expected differences require unique supported fields and distinct non-empty values")
+			}
+			seen[e.Field] = true
+		}
+		if p.Type != "principal" {
+			m.pairs[p.Type] = append(m.pairs[p.Type], p)
+		}
+	}
+	return m, nil
+}

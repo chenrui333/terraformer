@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package cmd
+
+import (
+	"bytes"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/chenrui333/terraformer/internal/comparison"
+)
+
+func TestCompareOffline(t *testing.T) {
+	run := func(flags ...string) string {
+		t.Helper()
+		root := NewCmdRoot()
+		var out bytes.Buffer
+		root.SetOut(&out)
+		root.SetArgs(append([]string{"compare", "testdata/compare/left.json", "testdata/compare/right.json"}, flags...))
+		if err := root.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		for _, private := range []string{"private-", "111111111111", "db-LEFT", "vpc-left", "10.1.0.0"} {
+			if strings.Contains(out.String(), private) {
+				t.Fatalf("snapshot data in report: %s", out.String())
+			}
+		}
+		return out.String()
+	}
+	human := run("--mapping", "testdata/compare/mapping.json")
+	for _, want := range []string{"drift aws_db_instance database: engine_version", "unknown aws_security_group left=0 right=0: coverage left=complete right=denied", "expected aws_vpc network: cidr", "drift aws_subnet app: public_ip_on_launch"} {
+		if !strings.Contains(human, want) {
+			t.Errorf("missing %q in %s", want, human)
+		}
+	}
+	var report comparison.Report
+	if err := json.Unmarshal([]byte(run("--json", "--mapping", "testdata/compare/mapping.json")), &report); err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, f := range report.Findings {
+		kinds = append(kinds, f.Kind+":"+f.Field)
+	}
+	if report.Compared != 3 || !slices.Equal(kinds, []string{"drift:engine_version", "unknown:coverage", "drift:public_ip_on_launch", "expected:cidr"}) {
+		t.Fatalf("unexpected mapping or dependency result: %+v", report)
+	}
+	unmapped := run()
+	if strings.Count(unmapped, "ambiguous") != 6 || strings.Contains(unmapped, "drift") {
+		t.Fatalf("inferred cross-account identity: %s", unmapped)
+	}
+}
