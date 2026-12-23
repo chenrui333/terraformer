@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -160,4 +161,16 @@ func cloudflareAdvancePaginationWithItemCount(info *cf.ResultInfo, page *int, cu
 
 func cloudflareZones(ctx context.Context, api *cf.API) ([]cf.Zone, error) {
 	return api.ListZones(ctx)
+}
+
+// A single token can list zones across several accounts. Filter before
+// requesting any zone-specific configuration.
+func scopedZones(ctx context.Context, api *cf.API, accountID string) ([]cf.Zone, error) {
+	zones, err := cloudflareZones(ctx, api)
+	if err != nil || accountID == "" {
+		return zones, err
+	}
+	return slices.DeleteFunc(zones, func(zone cf.Zone) bool {
+		return !strings.EqualFold(zone.Account.ID, accountID)
+	}), nil
 }

@@ -74,13 +74,14 @@ func (g *RulesetGenerator) InitResources() error {
 		return err
 	}
 
-	if g.accountID() != "" {
-		if err := g.appendRulesetResources(ctx, api, cf.AccountIdentifier(g.accountID()), "accounts"); err != nil {
+	accountID := g.accountID()
+	if accountID != "" {
+		if err := g.appendRulesetResources(ctx, api, cf.AccountIdentifier(accountID), "accounts"); err != nil {
 			return err
 		}
 	}
 
-	zones, err := cloudflareZones(ctx, api)
+	zones, err := scopedZones(ctx, api, accountID)
 	if err != nil {
 		return err
 	}

@@ -14,6 +14,9 @@ ZONE = {
 }
 
 
+FOREIGN_ZONE = {**ZONE, "id": "f" * 32, "name": "foreign.example.test", "account": {"id": "e" * 32, "name": "Other"}}
+
+
 def page(query, size, *items):
     if query != {"page": ["1"], "per_page": [str(size)]}:
         return None
@@ -70,12 +73,12 @@ def case(key):
         if path in details:
             return {"result": details[path]}
         if path == ZONES:
-            return page(query, 50, ZONE)
+            return page(query, 50, FOREIGN_ZONE, ZONE)
         if path == dns:
             return page(query, 100, record)
         return None
 
     return cloudflare_case(
         key, "dns", {"cloudflare_zone": [ZONE["id"]], "cloudflare_dns_record": [record["id"]]},
-        [ZONES, dns], list(details), get,
+        [ZONES, dns], list(details), get, account=True,
     )

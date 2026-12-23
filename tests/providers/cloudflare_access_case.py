@@ -1,14 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 """Reusable Access groups and policies, including selectors without arguments."""
-from cloudflare_case import ACCOUNT_ID, ZONE, ZONES, cloudflare_case, page
+from cloudflare_case import ACCOUNT_ID, FOREIGN_ZONE, ZONE, ZONES, cloudflare_case, page
 
 
 def case(key):
     account = f"/client/v4/accounts/{ACCOUNT_ID}"
     zone = f"{ZONES}/{ZONE['id']}"
     moment = "2026-02-03T04:05:06Z"
-    # The token can read this zone, but the selected account does not own it.
-    foreign = {**ZONE, "id": "f" * 32, "name": "foreign.example.test", "account": {"id": "e" * 32, "name": "Other"}}
+    custom = {"uid": "30000000-0000-4000-8000-000000000001", "name": "Access denied", "type": "forbidden",
+              "custom_html": "<html><body>Access denied: ${literal.name}</body></html>"}
+    tag = {"name": "operations"}
+    target = {"id": "40000000-0000-4000-8000-000000000001", "hostname": "ssh.example.test",
+              "ip": {"ipv4": {"ip_addr": "192.0.2.45", "virtual_network_id": "50000000-0000-4000-8000-000000000001"}},
+              "created_at": moment, "modified_at": moment}
     staff = {
         "id": "10000000-0000-4000-8000-000000000001", "name": "Staff", "created_at": moment, "updated_at": moment,
         "include": [{"email_domain": {"domain": "example.test"}}, {"ip": {"ip": "192.0.2.0/24"}}],
@@ -35,16 +39,19 @@ def case(key):
     empty = ["apps", "identity_providers", "certificates", "service_tokens"]
     lists = {f"{scope}/access/{name}": [] for scope in (account, zone) for name in empty}
     lists.update({
-        ZONES: [foreign, ZONE],
+        ZONES: [FOREIGN_ZONE, ZONE],
         f"{account}/access/groups": [staff, services],
         f"{zone}/access/groups": [zoned],
         f"{account}/access/policies": [allow, block],
-        f"{account}/access/custom_pages": [],
-        f"{account}/access/tags": [],
-        f"{account}/infrastructure/targets": [],
+        f"{account}/access/custom_pages": [custom],
+        f"{account}/access/tags": [tag],
+        f"{account}/infrastructure/targets": [target],
     })
     details = {f"{account}/access/groups/{group['id']}": group for group in (staff, services)}
     details[f"{zone}/access/groups/{zoned['id']}"] = zoned
+    details[f"{account}/access/custom_pages/{custom['uid']}"] = custom
+    details[f"{account}/access/tags/{tag['name']}"] = tag
+    details[f"{account}/infrastructure/targets/{target['id']}"] = target
     details.update({f"{account}/access/policies/{policy['id']}": policy for policy in (allow, block)})
 
     def get(path, query):
@@ -62,8 +69,11 @@ def case(key):
         return None
 
     def identity(kind, attrs):
-        rule = attrs["include"][0]
+        rule = attrs.get("include", [None])[0]
         checks = {
+            custom["uid"]: lambda: (attrs["account_id"], attrs["custom_html"]) == (ACCOUNT_ID, custom["custom_html"]),
+            tag["name"]: lambda: (attrs["account_id"], attrs["name"]) == (ACCOUNT_ID, tag["name"]),
+            target["id"]: lambda: (attrs["account_id"], attrs["ip"]["ipv4"]) == (ACCOUNT_ID, target["ip"]["ipv4"]),
             staff["id"]: lambda: (rule["email_domain"], attrs["account_id"]) == ({"domain": "example.test"}, ACCOUNT_ID),
             services["id"]: lambda: rule["any_valid_service_token"] == {},
             zoned["id"]: lambda: (rule["everyone"], attrs["zone_id"], attrs["account_id"]) == ({}, ZONE["id"], None),
@@ -78,6 +88,9 @@ def case(key):
     config = cloudflare_case(key, "access", {
         "cloudflare_zero_trust_access_group": [staff["id"], services["id"], zoned["id"]],
         "cloudflare_zero_trust_access_policy": [allow["id"], block["id"]],
+        "cloudflare_zero_trust_access_custom_page": [custom["uid"]],
+        "cloudflare_zero_trust_access_tag": [tag["name"]],
+        "cloudflare_zero_trust_access_infrastructure_target": [target["id"]],
     }, list(lists), list(details), get, account=True)
     config["identity"] = identity
     return config

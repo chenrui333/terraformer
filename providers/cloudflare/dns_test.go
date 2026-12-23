@@ -21,6 +21,7 @@ type dnsResponse struct {
 
 func discoverDNS(t *testing.T, responses ...dnsResponse) ([]terraformutils.Resource, error) {
 	t.Helper()
+	t.Setenv("CLOUDFLARE_ACCOUNT_ID", "")
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++

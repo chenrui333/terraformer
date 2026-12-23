@@ -20,6 +20,10 @@ The token needs read permission for every resource type of the services you
 import. A missing permission stops the import. Types that your plan does not
 include, or that are not enabled for the account, are logged and skipped.
 
+With `CLOUDFLARE_ACCOUNT_ID` set, `dns`, `ruleset` and `access` read zone
+configuration only for zones listed under that account. Without it, these
+services inspect all visible zones and omit account-level resources.
+
 List of supported Cloudflare services:
 
 * `access`
@@ -33,8 +37,6 @@ List of supported Cloudflare services:
   * `cloudflare_zero_trust_access_service_token`
   * `cloudflare_zero_trust_access_short_lived_certificate`
   * `cloudflare_zero_trust_access_tag`
-
-  With `CLOUDFLARE_ACCOUNT_ID` set, `access` reads only the zones of that account.
 * `account_member`
   * `cloudflare_account_member`
 * `certificates`

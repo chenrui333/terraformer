@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Same-name account and zone rulesets, with a managed ruleset excluded."""
-from cloudflare_case import ACCOUNT_ID, ZONE, ZONES, cloudflare_case, page
+from cloudflare_case import ACCOUNT_ID, FOREIGN_ZONE, ZONE, ZONES, cloudflare_case, page
 
 
 def case(key):
@@ -33,7 +33,7 @@ def case(key):
 
     def get(path, query):
         if path == ZONES:
-            return page(query, 50, ZONE)
+            return page(query, 50, FOREIGN_ZONE, ZONE)
         if path == account:
             if query == {"page": ["1"], "per_page": ["50"]}:
                 return {"result": [managed], "result_info": {"cursors": {"after": "next-ruleset"}}}
