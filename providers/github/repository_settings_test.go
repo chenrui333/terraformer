@@ -177,6 +177,17 @@ func TestRepositorySettingsScope(t *testing.T) {
 	}
 }
 
+func TestActionsPermissionsRejectMissingSelection(t *testing.T) {
+	r := terraformutils.NewSimpleResource("demo", "demo", "github_actions_organization_permissions", "github", nil)
+	r.InstanceState.Attributes["enabled_repositories"] = "selected"
+	r.Item = map[string]any{"enabled_repositories": "selected"}
+	g := RepositorySettingsGenerator{}
+	g.Resources = []terraformutils.Resource{r}
+	if err := g.PostConvertHook(); err == nil || !strings.Contains(err.Error(), "without enabled repositories") {
+		t.Fatalf("expected an unrepresentable repository selection error, got %v", err)
+	}
+}
+
 func TestRulesetKeepsRequiredEmptyLists(t *testing.T) {
 	refs := map[string]any{"include": []any{"~ALL"}}
 	r := terraformutils.NewSimpleResource("5", "api_5", "github_repository_ruleset", "github", nil)

@@ -138,6 +138,9 @@ terraformer import github --owner=demo --resources=actions_permissions \
   --filter=actions_organization_workflow_permissions=demo
 ```
 
+If `enabled_repositories` is `selected` but no repositories are enabled,
+import stops: provider 6.13.0 omits the block required for later updates.
+
 `actions_runner_groups` skips default and enterprise-inherited groups. Allow
 read access to group repository selections as well as the groups themselves.
 For `environment_variables`, encode a colon in the environment as `??` in

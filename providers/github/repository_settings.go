@@ -326,6 +326,14 @@ func (g *RepositorySettingsGenerator) PostConvertHook() error {
 	terraformutils.EscapeResourceLiterals(g.Resources)
 	for i := range g.Resources {
 		r := &g.Resources[i]
+		// With no enabled repositories the provider reads no configuration
+		// block but requires one on update. Inventing a block causes drift.
+		if r.InstanceInfo.Type == "github_actions_organization_permissions" && r.InstanceState.Attributes["enabled_repositories"] == "selected" {
+			config := blocks(r.Item["enabled_repositories_config"])
+			if len(config) != 1 || config[0]["repository_ids"] == nil {
+				return errors.New("github: cannot import selected Actions permissions without enabled repositories")
+			}
+		}
 		// The pinned provider can treat a denied runner group GET like a
 		// cache hit. Never publish an incomplete or inherited group.
 		if r.InstanceInfo.Type == "github_actions_runner_group" {
