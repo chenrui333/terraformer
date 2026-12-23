@@ -734,6 +734,11 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_quicksight_group_membership`
     * `aws_quicksight_namespace`
     * `aws_quicksight_vpc_connection`
+*   `ram`
+    * `aws_ram_resource_share`
+    * `aws_ram_resource_association`
+    * `aws_ram_principal_association`
+    * Only active, standard shares owned by the caller and associated local resources or account, organization, OU and IAM principals. Excludes policy-created shares, invitations, service principals and source associations. Filter relationships by `resource_share_arn` or by `share-arn,entity` ID.
 *   `rds`
     * `aws_db_instance`
     * `aws_db_instance_role_association`
@@ -1012,6 +1017,13 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_vpclattice_service_network_service_association`
     * `aws_vpclattice_service_network_vpc_association`
     * `aws_vpclattice_target_group`
+*   `vpc_network`
+    * `aws_flow_log` (active VPC logs, not log records)
+    * `aws_ec2_managed_prefix_list` (customer-owned lists with inline entries, excluding IPAM resolver targets)
+    * `aws_vpc_dhcp_options`
+    * `aws_vpc_dhcp_options_association`
+    * `aws_egress_only_internet_gateway`
+    * Only available, account-owned VPCs qualify for attachments and logs. EC2 does not label the default DHCP set, so default-shaped sets and their bindings are skipped. Association state IDs are `dopt-…-vpc-…`; use the VPC ID for `terraform import`. Use a typed filter such as `--filter=ec2_managed_prefix_list=pl-0123456789abcdef0` to limit discovery.
 *   `vpc_peering`
     * `aws_vpc_peering_connection`
 *   `vpn_connection`

@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package aws
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/chenrui333/terraformer/terraformutils"
+)
+
+const (
+	flowKind    = "flow_log"
+	prefixKind  = "ec2_managed_prefix_list"
+	dhcpKind    = "vpc_dhcp_options"
+	bindingKind = "vpc_dhcp_options_association"
+	egressKind  = "egress_only_internet_gateway"
+)
+
+type vpcNetworkGenerator struct{ AWSService }
+
+func (g *vpcNetworkGenerator) InitResources() error {
+	cfg, err := g.generateConfig()
+	if err != nil {
+		return err
+	}
+	account, err := g.getAccountNumber(cfg)
+	if err != nil {
+		return err
+	}
+	if aws.ToString(account) == "" {
+		return errors.New("missing account ID for VPC network discovery")
+	}
+	return g.discover((*ec2SDKReader)(ec2.NewFromConfig(cfg)), *account, cfg.Region)
+}
+
+func (g *vpcNetworkGenerator) PostConvertHook() error {
+	// EC2 log formats use ${field} placeholders, not Terraform references.
+	terraformutils.EscapeResourceLiterals(g.Resources)
+	return nil
+}
+
+func (g *vpcNetworkGenerator) add(kind, id string) {
+	if id != "" {
+		g.Resources = append(g.Resources, terraformutils.NewSimpleResource(id, id, "aws_"+kind, "aws", IgwAllowEmptyValues))
+	}
+}
+
+func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string) error {
+	family := []string{flowKind, prefixKind, dhcpKind, bindingKind, egressKind}
+	want := func(kind string) bool { return selectsAWSResource(g.Filter, family, kind) }
+	ids := func(kind string) []string { return slices.Sorted(maps.Keys(awsLookupValues(g.Filter, kind, "id"))) }
+	if want(prefixKind) {
+		p := ec2.NewDescribeManagedPrefixListsPaginator(svc, &ec2.DescribeManagedPrefixListsInput{PrefixListIds: ids(prefixKind)})
+		seen := awsPageTokens{}
+		for p.HasMorePages() {
+			page, err := p.NextPage(context.TODO())
+			if err != nil {
+				return err
+			}
+			if err := seen.check("DescribeManagedPrefixLists", page.NextToken, false); err != nil {
+				return err
+			}
+			for _, list := range page.PrefixLists {
+				if aws.ToString(list.OwnerId) != account || aws.ToBool(list.IpamPrefixListResolverSyncEnabled) || aws.ToString(list.IpamPrefixListResolverTargetId) != "" {
+					continue
+				}
+				switch list.State {
+				case types.PrefixListStateCreateComplete, types.PrefixListStateModifyComplete, types.PrefixListStateRestoreComplete:
+					g.add(prefixKind, aws.ToString(list.PrefixListId))
+				}
+			}
+		}
+	}
+	// Neither flow logs nor egress-only gateways carry an OwnerId. Join them
+	// to the caller's available VPCs, never to a participant's shared VPC.
+	vpcs := map[string]string{}
+	if want(flowKind) || want(egressKind) || want(bindingKind) {
+		input := &ec2.DescribeVpcsInput{Filters: []types.Filter{{Name: aws.String("owner-id"), Values: []string{account}}}}
+		if !want(flowKind) && !want(egressKind) {
+			input.VpcIds = slices.Sorted(maps.Keys(awsLookupValues(g.Filter, bindingKind, "vpc_id")))
+			if bindings := ids(bindingKind); len(bindings) > 0 {
+				input.VpcIds = nil
+				for _, id := range bindings {
+					if _, suffix, ok := strings.Cut(id, "-vpc-"); ok {
+						input.VpcIds = append(input.VpcIds, "vpc-"+suffix)
+					}
+				}
+				if len(input.VpcIds) == 0 && !want(dhcpKind) {
+					return nil
+				}
+			}
+		}
+		p := ec2.NewDescribeVpcsPaginator(svc, input)
+		seen := awsPageTokens{}
+		for p.HasMorePages() {
+			page, err := p.NextPage(context.TODO())
+			if err != nil {
+				return err
+			}
+			if err := seen.check("DescribeVpcs", page.NextToken, false); err != nil {
+				return err
+			}
+			for _, vpc := range page.Vpcs {
+				if id := aws.ToString(vpc.VpcId); id != "" && aws.ToString(vpc.OwnerId) == account && vpc.State == types.VpcStateAvailable {
+					vpcs[id] = aws.ToString(vpc.DhcpOptionsId)
+				}
+			}
+		}
+	}
+	if want(dhcpKind) || want(bindingKind) {
+		options := awsLookupValues(g.Filter, dhcpKind, "id")
+		if want(bindingKind) && (!want(dhcpKind) || options != nil) {
+			if options == nil {
+				options = map[string]bool{}
+			}
+			for _, id := range vpcs {
+				if strings.HasPrefix(id, "dopt-") {
+					options[id] = true
+				}
+			}
+		}
+		if options == nil || len(options) > 0 {
+			if err := g.dhcp(svc, account, region, slices.Sorted(maps.Keys(options)), vpcs, want(dhcpKind), want(bindingKind)); err != nil {
+				return err
+			}
+		}
+	}
+	if len(vpcs) == 0 {
+		return nil
+	}
+	if want(flowKind) {
+		p := ec2.NewDescribeFlowLogsPaginator(svc, &ec2.DescribeFlowLogsInput{FlowLogIds: ids(flowKind)})
+		seen := awsPageTokens{}
+		for p.HasMorePages() {
+			page, err := p.NextPage(context.TODO())
+			if err != nil {
+				return err
+			}
+			if err := seen.check("DescribeFlowLogs", page.NextToken, false); err != nil {
+				return err
+			}
+			for _, log := range page.FlowLogs {
+				_, owned := vpcs[aws.ToString(log.ResourceId)]
+				if owned && aws.ToString(log.FlowLogStatus) == "ACTIVE" && log.TrafficType != "" && (aws.ToString(log.LogDestination) != "" || log.LogDestinationType == types.LogDestinationTypeCloudWatchLogs && aws.ToString(log.LogGroupName) != "") {
+					g.add(flowKind, aws.ToString(log.FlowLogId))
+				}
+			}
+		}
+	}
+	if want(egressKind) {
+		p := ec2.NewDescribeEgressOnlyInternetGatewaysPaginator(svc, &ec2.DescribeEgressOnlyInternetGatewaysInput{EgressOnlyInternetGatewayIds: ids(egressKind)})
+		seen := awsPageTokens{}
+		for p.HasMorePages() {
+			page, err := p.NextPage(context.TODO())
+			if err != nil {
+				return err
+			}
+			if err := seen.check("DescribeEgressOnlyInternetGateways", page.NextToken, false); err != nil {
+				return err
+			}
+			for _, gateway := range page.EgressOnlyInternetGateways {
+				if len(gateway.Attachments) != 1 || gateway.Attachments[0].State != types.AttachmentStatusAttached {
+					continue
+				}
+				if _, owned := vpcs[aws.ToString(gateway.Attachments[0].VpcId)]; owned {
+					g.add(egressKind, aws.ToString(gateway.EgressOnlyInternetGatewayId))
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func (g *vpcNetworkGenerator) dhcp(svc *ec2SDKReader, account, region string, ids []string, vpcs map[string]string, sets, bindings bool) error {
+	custom := map[string]bool{}
+	p := ec2.NewDescribeDhcpOptionsPaginator(svc, &ec2.DescribeDhcpOptionsInput{DhcpOptionsIds: ids})
+	seen := awsPageTokens{}
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeDhcpOptions", page.NextToken, false); err != nil {
+			return err
+		}
+		for _, option := range page.DhcpOptions {
+			id := aws.ToString(option.DhcpOptionsId)
+			if id == "" || aws.ToString(option.OwnerId) != account || !customDHCP(option.DhcpConfigurations, region) {
+				continue
+			}
+			if sets {
+				g.add(dhcpKind, id)
+			}
+			if bindings {
+				custom[id] = true
+			}
+		}
+	}
+	if bindings {
+		for _, vpc := range slices.Sorted(maps.Keys(vpcs)) {
+			if option := vpcs[vpc]; custom[option] {
+				// The provider importer takes vpc-ID but Read parses the expanded state ID.
+				g.add(bindingKind, option+"-"+vpc)
+			}
+		}
+	}
+	return nil
+}
+
+// EC2 has no default flag for DHCP sets. Only claim a set with demonstrably
+// custom configuration, even if the default was tagged or is no longer bound.
+func customDHCP(config []types.DhcpConfiguration, region string) bool {
+	custom := false
+	for _, option := range config {
+		for _, item := range option.Values {
+			value := aws.ToString(item.Value)
+			if value == "" {
+				continue
+			}
+			switch aws.ToString(option.Key) {
+			case "domain-name":
+				custom = custom || (value != "ec2.internal" && value != region+".compute.internal")
+			case "domain-name-servers":
+				custom = custom || value != "AmazonProvidedDNS"
+			case "ntp-servers", "netbios-name-servers", "netbios-node-type", "ipv6-address-preferred-lease-time":
+				custom = true
+			default:
+				return false
+			}
+		}
+	}
+	return custom
+}
