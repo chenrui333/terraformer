@@ -2083,6 +2083,7 @@ func TestSupportsTypedClientResource(t *testing.T) {
 		kind    string
 		want    bool
 	}{
+		{name: "discovery document", version: "v1", kind: "APIGroup", want: false},
 		{name: "core service", version: "v1", kind: "Service", want: true},
 		{name: "core endpoints", version: "v1", kind: "Endpoints", want: true},
 		{name: "apps daemon set", group: "apps", version: "v1", kind: "DaemonSet", want: true},

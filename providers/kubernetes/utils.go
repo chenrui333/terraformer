@@ -3,6 +3,7 @@
 package kubernetes
 
 import (
+	"reflect"
 	"strings"
 
 	"github.com/chenrui333/terraformer/providers/kubernetes/ownership"
@@ -364,7 +365,13 @@ func supportsTypedClientResource(group, version, kind string) bool {
 	// The generated clientset registers the same versioned list types in
 	// its scheme. Checking them avoids reflective lookup of group getters,
 	// which forces the linker to retain unrelated exported SDK methods.
+	if !isNativeAPIGroup(group) {
+		return false
+	}
 	gv := schema.GroupVersion{Group: group, Version: version}
-	return isNativeAPIGroup(group) && scheme.Scheme.Recognizes(gv.WithKind(kind)) &&
-		scheme.Scheme.Recognizes(gv.WithKind(kind+"List"))
+	// Discovery documents such as APIGroupList also have registered pairs,
+	// but their items have no ObjectMeta and are not resource collections.
+	item := scheme.Scheme.AllKnownTypes()[gv.WithKind(kind)]
+	return item != nil && scheme.Scheme.Recognizes(gv.WithKind(kind+"List")) &&
+		reflect.PointerTo(item).Implements(reflect.TypeFor[metav1.Object]())
 }
