@@ -10,7 +10,8 @@ def case(key):
     hook = {"LifecycleHookName": "drain", "LifecycleTransition": "autoscaling:EC2_INSTANCE_TERMINATING",
             "DefaultResult": "CONTINUE", "HeartbeatTimeout": 300, "NotificationMetadata": "drain-${env}"}
     schedules = [{"ScheduledActionName": name, "Recurrence": cron, "TimeZone": "America/New_York",
-                  "DesiredCapacity": size, "MinSize": 0, "MaxSize": 5, "StartTime": "2024-01-01T00:00:00Z",
+                  "DesiredCapacity": size, "MinSize": 0, "MaxSize": 5,
+                  "StartTime": "2099-01-01T00:00:00Z" if name == "open" else "2024-01-01T00:00:00Z",
                   "ScheduledActionARN": f"{arn}:scheduledAction:1:autoScalingGroupName/blue:scheduledActionName/{name}"}
                  for name, cron, size in [("open", "0 9 * * 1-5", 3), ("close", "0 18 * * 1-5", 0)]]
     policies = [
@@ -90,8 +91,8 @@ def case(key):
             return name
         if kind == "aws_autoscaling_schedule":
             row = next(s for s in schedules if s["ScheduledActionName"] == name)
-            if (attrs["scheduled_action_name"], attrs["desired_capacity"], attrs["recurrence"], attrs["time_zone"]) != (
-                    name, row["DesiredCapacity"], row["Recurrence"], row["TimeZone"]):
+            if (attrs["scheduled_action_name"], attrs["desired_capacity"], attrs["recurrence"], attrs["time_zone"], attrs["start_time"]) != (
+                    name, row["DesiredCapacity"], row["Recurrence"], row["TimeZone"], row["StartTime"]):
                 raise RuntimeError("schedule lost its name, capacity or local time")
         elif kind == "aws_autoscaling_policy":
             row = next(p for p in policies if p["PolicyName"] == name)

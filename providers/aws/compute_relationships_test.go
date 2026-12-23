@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -105,7 +106,7 @@ func TestScalingChildScopeAndOwnership(t *testing.T) {
 	}
 }
 
-func TestScalingPolicyAndScheduleDefaults(t *testing.T) {
+func TestScalingPolicyDefaults(t *testing.T) {
 	absent, explicit := map[string]any{"period": "0"}, map[string]any{"period": "30"}
 	custom := map[string]any{"period": "0", "metrics": []any{
 		map[string]any{"metric_stat": []any{absent}}, map[string]any{"metric_stat": []any{explicit}},
@@ -118,17 +119,26 @@ func TestScalingPolicyAndScheduleDefaults(t *testing.T) {
 	if item["min_adjustment_magnitude"] != nil || absent["period"] != nil || custom["period"] != nil || explicit["period"] != "30" {
 		t.Fatalf("wrong metric defaults: %v", item)
 	}
-	g := AutoScalingGenerator{}
-	for _, recurrence := range []string{"0 9 * * 1-5", ""} {
-		action := terraformutils.NewSimpleResource("open", "open", "aws_autoscaling_schedule", "aws", nil)
-		action.Item = map[string]any{"recurrence": recurrence, "start_time": "2024-01-01T00:00:00Z", "desired_capacity": "0"}
-		g.Resources = append(g.Resources, action)
-	}
-	if err := g.PostConvertHook(); err != nil {
-		t.Fatal(err)
-	}
-	if g.Resources[0].Item["start_time"] != nil || g.Resources[0].Item["desired_capacity"] != "0" || g.Resources[1].Item["start_time"] != "2024-01-01T00:00:00Z" {
-		t.Fatalf("wrong schedule arguments: %v", g.Resources)
+}
+
+func TestScalingScheduleBoundaries(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		recurrence string
+		offset     time.Duration
+		keep       bool
+	}{
+		{"0 9 * * 1-5", -time.Second, false},
+		{"0 9 * * 1-5", 0, false},
+		{"0 9 * * 1-5", time.Second, true},
+		{"", -time.Second, true},
+	} {
+		start := now.Add(tc.offset).Format(time.RFC3339)
+		item := map[string]any{"recurrence": tc.recurrence, "start_time": start, "desired_capacity": "0"}
+		scalingScheduleConfig(item, now)
+		if (item["start_time"] == start) != tc.keep || item["desired_capacity"] != "0" {
+			t.Fatalf("wrong schedule arguments for %+v: %v", tc, item)
+		}
 	}
 }
 

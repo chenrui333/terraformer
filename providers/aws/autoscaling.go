@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 
@@ -304,11 +305,7 @@ func (g *AutoScalingGenerator) PostConvertHook() error {
 			case "aws_autoscaling_policy":
 				scalingPolicyConfig(resource.Item)
 			case "aws_autoscaling_schedule":
-				// AWS computes a start for recurring actions. Replaying a past
-				// timestamp prevents updating or recreating the schedule.
-				if recurrence, _ := resource.Item["recurrence"].(string); recurrence != "" {
-					delete(resource.Item, "start_time")
-				}
+				scalingScheduleConfig(resource.Item, time.Now())
 			}
 			continue
 		}
@@ -336,6 +333,18 @@ func (g *AutoScalingGenerator) PostConvertHook() error {
 		}
 	}
 	return nil
+}
+
+func scalingScheduleConfig(item map[string]any, now time.Time) {
+	if recurrence, _ := item["recurrence"].(string); recurrence == "" {
+		return
+	}
+	// A future start bounds the first run. Once it has passed, AWS
+	// rejects the timestamp on update and the provider can compute it.
+	start, _ := item["start_time"].(string)
+	if t, err := time.Parse(time.RFC3339, start); err == nil && !t.After(now) {
+		delete(item, "start_time")
+	}
 }
 
 func scalingPolicyConfig(item map[string]any) {
