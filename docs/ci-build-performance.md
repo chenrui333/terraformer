@@ -98,8 +98,8 @@ A command failure is still blocking.
 `bash build/check-profiles.sh` links each native profile twice and requires
 byte-identical files. It exercises the command and replay registries with
 the tags read from each executable. The PR preflight runs it for changes
-to build selection, provider command files and bucket support. No profile
-is published or subject to a size gate.
+to build selection, provider command files, import and plan handling, or
+the output package. No profile is published or subject to a size gate.
 
 [Go 1.27.5, Linux/amd64](https://github.com/chenrui333/terraformer/actions/runs/51252468832/job/158314906116)
 with cgo disabled, trimmed paths and `-s -w`:
