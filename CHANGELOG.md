@@ -1,5 +1,42 @@
 # Changelog
 
+## Unreleased
+
+### Inventory and adoption
+
+* [Inventory](docs/inventory.md) reads selected AWS resource identities and
+  relationships without generating managed configuration or state. The
+  [Kubernetes report](docs/kubernetes.md) reads a local object list and
+  distinguishes controller evidence from labels and other hints.
+* [Adopt](docs/adoption.md) compares AWS inventory with local Terraform and
+  OpenTofu state snapshots. Import and move suggestions require explicit
+  targets. [Compare](docs/comparison.md) checks two snapshots against reviewed
+  mappings. Neither command applies changes or writes state. A failed or
+  incomplete scan never establishes absence.
+
+### Before replacing existing output
+
+Back up state and configuration. Generate into a separate destination and
+compare remote identities, not just Terraform addresses. Keep one owner per
+object. If another controller owns an object, remove its old state binding
+without destroying it and retire its configuration before planning. Do not
+remove bindings just because a scan omitted something.
+
+* [AWS](docs/aws.md): check controller-managed load balancers and targets,
+  service-managed scaling hooks, transit gateway accepters, requester-side
+  VPC peerings and global databases and caches outside their primary region.
+  Uniform account-level S3 public access flags may come from Organizations;
+  keep existing management until ownership is verified.
+* Review [Kubernetes](docs/kubernetes.md) and Helm controller ownership before
+  adoption. Argo CD tracking, owner references and managed fields can keep
+  objects out of a fresh import.
+* [Cloudflare](docs/cloudflare.md) zone discovery respects the selected
+  account. [GitHub](docs/github.md) environment variables require explicit
+  selection; their values can appear in generated files.
+* The optional infrastructure and cluster builds are local-output only.
+  Use a standard binary for GCS publication or recovery. The public release
+  matrix is unchanged.
+
 ## 0.16.0 — 2026-12-22
 
 `0.16.0` checks far more imports against real provider plans, and fixes many
