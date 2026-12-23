@@ -19,17 +19,18 @@ type transitGatewayTableReader struct{}
 
 func (transitGatewayTableReader) DescribeTransitGatewayRouteTables(context.Context, *ec2.DescribeTransitGatewayRouteTablesInput, ...func(*ec2.Options)) (*ec2.DescribeTransitGatewayRouteTablesOutput, error) {
 	return &ec2.DescribeTransitGatewayRouteTablesOutput{TransitGatewayRouteTables: []types.TransitGatewayRouteTable{
-		{TransitGatewayRouteTableId: aws.String("tgw-rtb-default"), State: types.TransitGatewayRouteTableStateAvailable, DefaultAssociationRouteTable: aws.Bool(true)},
-		{TransitGatewayRouteTableId: aws.String("tgw-rtb-propagation"), State: types.TransitGatewayRouteTableStateAvailable, DefaultPropagationRouteTable: aws.Bool(true)},
-		{TransitGatewayRouteTableId: aws.String("tgw-rtb-deleting"), State: types.TransitGatewayRouteTableStateDeleting},
-		{TransitGatewayRouteTableId: aws.String("tgw-rtb-custom"), State: types.TransitGatewayRouteTableStateAvailable},
+		{TransitGatewayId: aws.String("tgw-local"), TransitGatewayRouteTableId: aws.String("tgw-rtb-default"), State: types.TransitGatewayRouteTableStateAvailable, DefaultAssociationRouteTable: aws.Bool(true)},
+		{TransitGatewayId: aws.String("tgw-local"), TransitGatewayRouteTableId: aws.String("tgw-rtb-propagation"), State: types.TransitGatewayRouteTableStateAvailable, DefaultPropagationRouteTable: aws.Bool(true)},
+		{TransitGatewayId: aws.String("tgw-local"), TransitGatewayRouteTableId: aws.String("tgw-rtb-deleting"), State: types.TransitGatewayRouteTableStateDeleting},
+		{TransitGatewayId: aws.String("tgw-local"), TransitGatewayRouteTableId: aws.String("tgw-rtb-custom"), State: types.TransitGatewayRouteTableStateAvailable},
+		{TransitGatewayId: aws.String("tgw-foreign"), TransitGatewayRouteTableId: aws.String("tgw-rtb-foreign"), State: types.TransitGatewayRouteTableStateAvailable},
 	}}, nil
 }
 
 func TestTransitGatewayDefaultRouteTables(t *testing.T) {
 	output := captureDiscoveryLog(t)
 	g := TransitGatewayGenerator{}
-	if err := g.getTransitGatewayRouteTables(transitGatewayTableReader{}); err != nil {
+	if err := g.getTransitGatewayRouteTables(transitGatewayTableReader{}, map[string]struct{}{"tgw-local": {}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	var got []string
@@ -95,17 +96,19 @@ func TestEC2NetworkDiscoveryRejectsRepeatedTokens(t *testing.T) {
 	var tgw TransitGatewayGenerator
 	for name, load := range map[string]func(*ec2SDKReader) error{
 		"gateways":            func(svc *ec2SDKReader) error { _, err := tgw.getTransitGateways(svc, "", true); return err },
-		"route tables":        func(svc *ec2SDKReader) error { return tgw.getTransitGatewayRouteTables(svc) },
+		"route tables":        func(svc *ec2SDKReader) error { return tgw.getTransitGatewayRouteTables(svc, nil, nil) },
 		"VPC attachments":     func(svc *ec2SDKReader) error { return tgw.getTransitGatewayVpcAttachments(svc, "") },
 		"peering attachments": func(svc *ec2SDKReader) error { return tgw.getTransitGatewayPeeringAttachments(svc, nil, true, true) },
-		"associations":        func(svc *ec2SDKReader) error { return tgw.getTransitGatewayRouteTableAssociations(svc, true, true) },
+		"associations": func(svc *ec2SDKReader) error {
+			return tgw.getTransitGatewayRouteTableChildren(svc, types.TransitGatewayRouteTable{TransitGatewayRouteTableId: aws.String("table")})
+		},
 		"connects":            func(svc *ec2SDKReader) error { return tgw.getTransitGatewayConnects(svc) },
 		"connect peers":       func(svc *ec2SDKReader) error { return tgw.getTransitGatewayConnectPeers(svc) },
 		"multicast domains":   func(svc *ec2SDKReader) error { return tgw.getTransitGatewayMulticastDomains(svc) },
 		"policy tables":       func(svc *ec2SDKReader) error { return tgw.getTransitGatewayPolicyTables(svc, true, true) },
 		"policy associations": func(svc *ec2SDKReader) error { return tgw.getTransitGatewayPolicyTableAssociations(svc, "table") },
-		"route table children": func(svc *ec2SDKReader) error {
-			return tgw.getTransitGatewayRouteTableAddOns(svc, true, true)
+		"propagations": func(svc *ec2SDKReader) error {
+			return tgw.getTransitGatewayRouteTableChildren(svc, types.TransitGatewayRouteTable{TransitGatewayRouteTableId: aws.String("table"), DefaultAssociationRouteTable: aws.Bool(true)})
 		},
 		"prefix list references": func(svc *ec2SDKReader) error { return tgw.getTransitGatewayPrefixListReferences(svc, "table") },
 		"static routes":          func(svc *ec2SDKReader) error { return tgw.getTransitGatewayStaticRoutes(svc, "table") },

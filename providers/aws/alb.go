@@ -25,6 +25,47 @@ type AlbGenerator struct {
 	AWSService
 }
 
+func kubernetesELBTag(tag types.Tag) bool {
+	key := StringValue(tag.Key)
+	switch key {
+	case "elbv2.k8s.aws/cluster", "eks:eks-cluster-name", "kubernetes.io/service-name", "kubernetes.io/ingress-name",
+		"ingress.k8s.aws/stack", "ingress.k8s.aws/resource", "service.k8s.aws/stack", "service.k8s.aws/resource":
+		return true
+	}
+	return strings.HasPrefix(key, "kubernetes.io/cluster/") && StringValue(tag.Value) == "owned"
+}
+
+// ELB accepts at most 20 ARNs per DescribeTags request. Missing tag
+// descriptions do not prove that an object is unmanaged.
+func kubernetesELBResources[T any](svc *elasticloadbalancingv2SDKReader, items []T, identity func(*T) string) (map[string]bool, error) {
+	arns := make([]string, 0, len(items))
+	for i := range items {
+		if id := identity(&items[i]); id != "" {
+			arns = append(arns, id)
+		}
+	}
+	managed := make(map[string]bool, len(arns))
+	for batch := range slices.Chunk(arns, 20) {
+		out, err := svc.DescribeTags(context.TODO(), &elasticloadbalancingv2.DescribeTagsInput{ResourceArns: batch})
+		if err != nil {
+			return nil, fmt.Errorf("identify Kubernetes-managed load balancing resources: %w", err)
+		}
+		for _, d := range out.TagDescriptions {
+			id := StringValue(d.ResourceArn)
+			managed[id] = slices.ContainsFunc(d.Tags, kubernetesELBTag)
+			if managed[id] {
+				log.Printf("Skipping Kubernetes-managed load balancing resource %s", id)
+			}
+		}
+		for _, id := range batch {
+			if _, ok := managed[id]; !ok {
+				return nil, fmt.Errorf("DescribeTags omitted ownership information for %s", id)
+			}
+		}
+	}
+	return managed, nil
+}
+
 func (g *AlbGenerator) loadLB(svc *elasticloadbalancingv2SDKReader) error {
 	seen := awsPageTokens{}
 	p := elasticloadbalancingv2.NewDescribeLoadBalancersPaginator(svc, &elasticloadbalancingv2.DescribeLoadBalancersInput{})
@@ -36,8 +77,14 @@ func (g *AlbGenerator) loadLB(svc *elasticloadbalancingv2SDKReader) error {
 		if err := seen.check("DescribeLoadBalancers", page.NextMarker, false); err != nil {
 			return err
 		}
+		managed, err := kubernetesELBResources(svc, page.LoadBalancers, func(lb *types.LoadBalancer) string {
+			return StringValue(lb.LoadBalancerArn)
+		})
+		if err != nil {
+			return err
+		}
 		for _, lb := range page.LoadBalancers {
-			if StringValue(lb.LoadBalancerArn) == "" {
+			if StringValue(lb.LoadBalancerArn) == "" || managed[*lb.LoadBalancerArn] {
 				continue
 			}
 			var state types.LoadBalancerStateEnum
@@ -115,8 +162,21 @@ func (g *AlbGenerator) loadLBListenerRule(svc *elasticloadbalancingv2SDKReader, 
 		if err := seen.check("DescribeRules", lsrs.NextMarker, false); err != nil {
 			return err
 		}
+		managed, err := kubernetesELBResources(svc, lsrs.Rules, func(rule *types.Rule) string {
+			if rule.IsDefault == nil || *rule.IsDefault {
+				return ""
+			}
+			return StringValue(rule.RuleArn)
+		})
+		if err != nil {
+			return err
+		}
 		for _, lsr := range lsrs.Rules {
-			if !*lsr.IsDefault {
+			if lsr.IsDefault != nil && !*lsr.IsDefault && StringValue(lsr.RuleArn) != "" && !managed[*lsr.RuleArn] {
+				// ELB never returns the OIDC client secret required by Terraform.
+				if slices.ContainsFunc(lsr.Actions, func(a types.Action) bool { return a.Type == types.ActionTypeEnumAuthenticateOidc }) {
+					continue
+				}
 				resourceName := *lsr.RuleArn
 				g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 					resourceName,
@@ -208,7 +268,16 @@ func (g *AlbGenerator) loadLBTargetGroup(svc *elasticloadbalancingv2SDKReader) (
 		if err := seen.check("DescribeTargetGroups", page.NextMarker, false); err != nil {
 			return nil, err
 		}
+		managed, err := kubernetesELBResources(svc, page.TargetGroups, func(tg *types.TargetGroup) string {
+			return StringValue(tg.TargetGroupArn)
+		})
+		if err != nil {
+			return nil, err
+		}
 		for _, tg := range page.TargetGroups {
+			if StringValue(tg.TargetGroupArn) == "" || managed[*tg.TargetGroupArn] {
+				continue
+			}
 			resourceName := StringValue(tg.TargetGroupName)
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 				*tg.TargetGroupArn,
@@ -217,7 +286,9 @@ func (g *AlbGenerator) loadLBTargetGroup(svc *elasticloadbalancingv2SDKReader) (
 				"aws",
 				AlbAllowEmptyValues,
 			))
-			if !attachments {
+			if !attachments || !awsIDFiltersMatch(g.Filter, "lb_target_group_attachment", func(id string) bool {
+				return strings.HasPrefix(id, *tg.TargetGroupArn+",")
+			}) {
 				continue
 			}
 			health, err := svc.DescribeTargetHealth(context.TODO(), &elasticloadbalancingv2.DescribeTargetHealthInput{
@@ -420,6 +491,7 @@ func (g *AlbGenerator) InitResources() error {
 }
 
 func (g *AlbGenerator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
 	for _, r := range g.Resources {
 		delete(r.Item, "tags_all")
 		// An unset optional control port reads back as zero, outside 1..65535.
@@ -434,20 +506,12 @@ func (g *AlbGenerator) PostConvertHook() error {
 		}
 	}
 
-	for i, r := range g.Resources {
+	for _, r := range g.Resources {
 		if r.InstanceInfo.Type != "aws_lb_listener_rule" {
 			continue
 		}
 		if r.InstanceState.Attributes["action.0.order"] == "0" {
 			delete(r.Item["action"].([]interface{})[0].(map[string]interface{}), "order")
-		}
-		for _, lb := range g.Resources {
-			if lb.InstanceInfo.Type != "aws_lb_listener_certificate" {
-				continue
-			}
-			if r.InstanceState.Attributes["certificate_arn"] == lb.InstanceState.Attributes["arn"] {
-				g.Resources[i].Item["certificate_arn"] = "${aws_lb_listener_certificate." + lb.ResourceName + ".arn}"
-			}
 		}
 	}
 

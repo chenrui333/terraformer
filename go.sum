@@ -380,6 +380,8 @@ github.com/aws/aws-sdk-go-v2/service/mwaa v1.52.2 h1:zz9AV7aBPym127PekbIe8v6gRxf
 github.com/aws/aws-sdk-go-v2/service/mwaa v1.52.2/go.mod h1:q5HA/bkCl5Qfs1QmbHHdS1zkJqctlaBnu0YeowyugVg=
 github.com/aws/aws-sdk-go-v2/service/neptune v1.57.2 h1:sVDZZUxe2Jkq9iwCg6whpyYdYtBVXuWa64ZECDFBPlw=
 github.com/aws/aws-sdk-go-v2/service/neptune v1.57.2/go.mod h1:iz/TnVmfNuynLcccmMH0QGlnkOHMZiKHR8DHvtQcr58=
+github.com/aws/aws-sdk-go-v2/service/networkfirewall v1.84.2 h1:4choTr2d016REi/A1F9W+cx5eKvHNtCmbnL6aLCVc7Y=
+github.com/aws/aws-sdk-go-v2/service/networkfirewall v1.84.2/go.mod h1:3JITnDG3aY3Ml3cpFfTtzI15m9bLVIZuMw9x7pqfxiA=
 github.com/aws/aws-sdk-go-v2/service/networkmanager v1.57.2 h1:6/qAriwCvuGyyO8hYkgcvzrQQud5Sh+CZdGgj1lPFDA=
 github.com/aws/aws-sdk-go-v2/service/networkmanager v1.57.2/go.mod h1:JRPY6qBCbmK2RqaaXlQKwvux5LRSxcN8wL8DYKj4lOc=
 github.com/aws/aws-sdk-go-v2/service/notifications v1.19.2 h1:B+WdRfalDe7+dxqns46UwxiXZcWbjkWPk6ODyycmp2U=

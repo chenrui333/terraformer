@@ -40,6 +40,16 @@ def case(key):
           <ipv6Support>disable</ipv6Support><securityGroupReferencingSupport>enable</securityGroupReferencingSupport>
           </options>{tags}</item>"""
 
+    destinations = ["10.20.0.0/16", "10.30.0.0/16"]
+    link = f"""<transitGatewayAttachmentId>{attachments[0]}</transitGatewayAttachmentId>
+      <resourceId>vpc-0123456789abcdef0</resourceId><resourceType>vpc</resourceType>"""
+
+    def route(destination):
+        target = (f"<transitGatewayAttachments><item>{link}</item></transitGatewayAttachments>"
+                  if destination == destinations[0] else "")
+        return f"""<item><destinationCidrBlock>{destination}</destinationCidrBlock><type>static</type>
+          <state>{"active" if target else "blackhole"}</state>{target}</item>"""
+
     def respond(action, params):
         if action == "DescribeTransitGateways":
             if not params:
@@ -55,6 +65,28 @@ def case(key):
             else:
                 return None
             return f"<transitGatewayRouteTables>{data}</transitGatewayRouteTables>"
+        if action in ("GetTransitGatewayRouteTableAssociations", "GetTransitGatewayRouteTablePropagations"):
+            assoc = action.endswith("Associations")
+            field = "associations" if assoc else "transitGatewayRouteTablePropagations"
+            if params.get("TransitGatewayRouteTableId") != tables[0]:
+                return None
+            if len(params) == 1:
+                return f"""<{field}><item>{link}<state>{"associating" if assoc else "enabling"}</state>
+                  </item></{field}><nextToken>ready</nextToken>"""
+            if params.get("NextToken") == "ready" or (params.get("Filter.1.Name") == "transit-gateway-attachment-id"
+                                                       and params.get("Filter.1.Value.1") == attachments[0]):
+                return f"<{field}><item>{link}<state>{'associated' if assoc else 'enabled'}</state></item></{field}>"
+        if action == "SearchTransitGatewayRoutes" and params.get("TransitGatewayRouteTableId") == tables[0]:
+            filters = {params.get(f"Filter.{i}.Name"): params.get(f"Filter.{i}.Value.1") for i in (1, 2)}
+            if filters.get("type") != "static":
+                return None
+            if filters.get("state") == "active" and params.get("Filter.2.Value.2") == "blackhole":
+                if "NextToken" not in params:
+                    return f"<routeSet>{route(destinations[0])}</routeSet><nextToken>discard</nextToken>"
+                if params["NextToken"] == "discard":
+                    return f"<routeSet>{route(destinations[1])}</routeSet>"
+            if filters.get("route-search.exact-match") in destinations:
+                return f"<routeSet>{route(filters['route-search.exact-match'])}</routeSet>"
         if action == "DescribeTransitGatewayVpcAttachments":
             token = ""
             if not params:
@@ -73,7 +105,16 @@ def case(key):
     expected = {"aws_ec2_transit_gateway": [local], "aws_ec2_transit_gateway_route_table": tables,
                 "aws_ec2_transit_gateway_vpc_attachment": attachments}
     actions = ["DescribeTransitGateways", "DescribeTransitGatewayRouteTables", "DescribeTransitGatewayVpcAttachments"]
+    flags = [f"--filter=Type={name};Name=tags.Environment;Value=fixture" for name in expected]
+    for suffix in ("association", "propagation"):
+        name = "aws_ec2_transit_gateway_route_table_" + suffix
+        expected[name] = [f"{tables[0]}_{attachments[0]}"]
+        flags.append(f"--filter={name}={expected[name][0]}")
+    expected["aws_ec2_transit_gateway_route"] = [f"{tables[0]}_{cidr}" for cidr in destinations]
+    flags.append("--filter=aws_ec2_transit_gateway_route=" + ":".join(expected["aws_ec2_transit_gateway_route"]))
+    actions.extend(["GetTransitGatewayRouteTableAssociations", "GetTransitGatewayRouteTablePropagations",
+                    "SearchTransitGatewayRoutes"])
     return query_case(
         key, "transit_gateway", "ec2", respond, expected=expected, discovery=actions, reads=actions,
-        flags=[f"--filter=Type={name};Name=tags.Environment;Value=fixture" for name in expected],
+        flags=flags,
     )
