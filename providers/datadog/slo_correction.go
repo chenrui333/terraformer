@@ -50,6 +50,20 @@ func (g *SLOCorrectionGenerator) createResource(sloCorrection datadogV1.SLOCorre
 	), nil
 }
 
+// Read flattens null recurrence fields to zero values for one-time
+// corrections. Neither argument can be configured alongside end.
+func (g *SLOCorrectionGenerator) PostConvertHook() error {
+	for _, resource := range g.Resources {
+		attrs := resource.InstanceState.Attributes
+		if attrs["end"] != "" && attrs["rrule"] == "" && attrs["duration"] == "0" {
+			delete(resource.Item, "duration")
+			delete(resource.Item, "rrule")
+		}
+	}
+	terraformutils.EscapeResourceLiterals(g.Resources)
+	return nil
+}
+
 // InitResources Generate TerraformResources from Datadog API,
 // from each slo_correction create 1 TerraformResource.
 func (g *SLOCorrectionGenerator) InitResources() error {

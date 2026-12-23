@@ -34,12 +34,18 @@ def case(key):
     }
     records[rule]['relationships']['notification_template'] = {'data': {
         'id': records[template]['id'], 'type': records[template]['type']}}
-    details = {f"{path}/{item['id']}": item for path, item in records.items()}
+    collections = {path: [item] for path, item in records.items()}
+    collections[correction].append({
+        'id': '50000000-0000-4000-8000-000000000006', 'type': 'correction',
+        'attributes': {**records[correction]['attributes'], 'end': None, 'duration': 3600,
+                       'rrule': 'RRULE:FREQ=DAILY;INTERVAL=10;COUNT=5', 'description': 'Regular maintenance'},
+    })
+    details = {f"{path}/{item['id']}": item for path, items in collections.items() for item in items}
     pages = {notification: {'page': ['0'], 'per_page': ['1000']}, correction: {'limit': ['100'], 'offset': ['0']}}
 
     def get(path, query):
-        if path in records and query == pages.get(path, {}):
-            return {'data': [records[path]]}
+        if path in collections and query == pages.get(path, {}):
+            return {'data': collections[path]}
         if path in details and not query:
             return {'data': details[path]}
         return None
@@ -48,5 +54,6 @@ def case(key):
                 'slo_correction': correction, 'incident_notification_template': template,
                 'incident_notification_rule': rule}
     fixture = datadog_case(key, ','.join(services), [], list(records), list(details), get)
-    fixture['expected'] = {f'datadog_{service}': [records[path]['id']] for service, path in services.items()}
+    fixture['expected'] = {f'datadog_{service}': [item['id'] for item in collections[path]]
+                           for service, path in services.items()}
     return fixture
