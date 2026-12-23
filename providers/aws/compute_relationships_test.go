@@ -99,6 +99,33 @@ func TestScalingChildScopeAndOwnership(t *testing.T) {
 	}
 }
 
+func TestScalingPolicyAndScheduleDefaults(t *testing.T) {
+	absent, explicit := map[string]any{"period": "0"}, map[string]any{"period": "30"}
+	custom := map[string]any{"period": "0", "metrics": []any{
+		map[string]any{"metric_stat": []any{absent}}, map[string]any{"metric_stat": []any{explicit}},
+	}}
+	item := map[string]any{
+		"policy_type": "TargetTrackingScaling", "min_adjustment_magnitude": "0",
+		"target_tracking_configuration": []any{map[string]any{"customized_metric_specification": []any{custom}}},
+	}
+	scalingPolicyConfig(item)
+	if item["min_adjustment_magnitude"] != nil || absent["period"] != nil || custom["period"] != nil || explicit["period"] != "30" {
+		t.Fatalf("wrong metric defaults: %v", item)
+	}
+	g := AutoScalingGenerator{}
+	for _, recurrence := range []string{"0 9 * * 1-5", ""} {
+		action := terraformutils.NewSimpleResource("open", "open", "aws_autoscaling_schedule", "aws", nil)
+		action.Item = map[string]any{"recurrence": recurrence, "start_time": "2024-01-01T00:00:00Z", "desired_capacity": "0"}
+		g.Resources = append(g.Resources, action)
+	}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	if g.Resources[0].Item["start_time"] != nil || g.Resources[0].Item["desired_capacity"] != "0" || g.Resources[1].Item["start_time"] != "2024-01-01T00:00:00Z" {
+		t.Fatalf("wrong schedule arguments: %v", g.Resources)
+	}
+}
+
 func TestECRScopedPolicy(t *testing.T) {
 	g := EcrGenerator{AWSService: discoveryAnswers(func(op, body string) (int, string) {
 		switch op {

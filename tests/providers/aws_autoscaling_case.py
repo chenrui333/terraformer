@@ -10,7 +10,7 @@ def case(key):
     hook = {"LifecycleHookName": "drain", "LifecycleTransition": "autoscaling:EC2_INSTANCE_TERMINATING",
             "DefaultResult": "CONTINUE", "HeartbeatTimeout": 300, "NotificationMetadata": "drain-${env}"}
     schedules = [{"ScheduledActionName": name, "Recurrence": cron, "TimeZone": "America/New_York",
-                  "DesiredCapacity": size, "MinSize": 0, "MaxSize": 5,
+                  "DesiredCapacity": size, "MinSize": 0, "MaxSize": 5, "StartTime": "2024-01-01T00:00:00Z",
                   "ScheduledActionARN": f"{arn}:scheduledAction:1:autoScalingGroupName/blue:scheduledActionName/{name}"}
                  for name, cron, size in [("open", "0 9 * * 1-5", 3), ("close", "0 18 * * 1-5", 0)]]
     policies = [
@@ -19,6 +19,11 @@ def case(key):
         {"PolicyName": "cpu", "PolicyType": "TargetTrackingScaling", "EstimatedInstanceWarmup": 120,
          "TargetTrackingConfiguration": {"TargetValue": 65.0, "DisableScaleIn": False,
                                           "PredefinedMetricSpecification": {"PredefinedMetricType": "ASGAverageCPUUtilization"}}},
+        {"PolicyName": "backlog", "PolicyType": "TargetTrackingScaling",
+         "TargetTrackingConfiguration": {"TargetValue": 10.0, "DisableScaleIn": False,
+                                          "CustomizedMetricSpecification": {"MetricName": "Backlog",
+                                                                            "Namespace": "Fixture/Jobs",
+                                                                            "Statistic": "Average"}}},
         {"PolicyName": "step", "PolicyType": "StepScaling", "AdjustmentType": "ChangeInCapacity",
          "MetricAggregationType": "Average", "StepAdjustments": items("member",
              {"MetricIntervalLowerBound": 0, "MetricIntervalUpperBound": 10, "ScalingAdjustment": 1},
@@ -34,7 +39,8 @@ def case(key):
             "CapacityReservationSpecification": {"CapacityReservationPreference": "default"},
             "LaunchTemplate": {"LaunchTemplateId": "lt-0123456789abcdef0", "LaunchTemplateName": "workers", "Version": "3"}}
     actions = {
-        "DescribeLifecycleHooks": ("LifecycleHooks", "LifecycleHookName", [hook]),
+        "DescribeLifecycleHooks": ("LifecycleHooks", "LifecycleHookName",
+                                   [hook, {"LifecycleHookName": "CodeDeploy-managed-automatic-launch-fixture"}]),
         "DescribeScheduledActions": ("ScheduledUpdateGroupActions", "ScheduledActionName", schedules),
         "DescribePolicies": ("ScalingPolicies", "PolicyName", policies + [{"PolicyName": "ECSManagedAutoScalingPolicy-fixture"}]),
     }
@@ -62,7 +68,7 @@ def case(key):
         if selector in params:
             name = params.pop(selector)
             rows = [r for r in rows if r[field] == name]
-        elif len(rows) > 1:
+        elif action != "DescribeLifecycleHooks":
             if params.pop("IncludeManagedResources", None) != "false":
                 return None
             if not params:
@@ -93,6 +99,10 @@ def case(key):
                 raise RuntimeError("wrong scaling policy identity")
             if name == "cpu" and attrs["target_tracking_configuration"][0]["target_value"] != 65:
                 raise RuntimeError("lost target value")
+            if name == "backlog":
+                metric = attrs["target_tracking_configuration"][0]["customized_metric_specification"][0]
+                if (metric["namespace"], metric["metric_name"], metric["statistic"]) != ("Fixture/Jobs", "Backlog", "Average"):
+                    raise RuntimeError("lost customized metric")
             if name == "step" and sorted(s["scaling_adjustment"] for s in attrs["step_adjustment"]) != [1, 2]:
                 raise RuntimeError("lost step adjustments")
             if name == "burst" and attrs["scaling_adjustment"] != 2:
@@ -109,7 +119,7 @@ def case(key):
                "--filter=Type=autoscaling_policy;Name=autoscaling_group_name;Value=blue"],
         expected={"aws_autoscaling_group": ["blue"], "aws_autoscaling_lifecycle_hook": ["blue/drain", "green/drain"],
                   "aws_autoscaling_schedule": ["blue/close", "blue/open"],
-                  "aws_autoscaling_policy": ["blue/burst", "blue/cpu", "blue/step"]},
+                  "aws_autoscaling_policy": ["blue/backlog", "blue/burst", "blue/cpu", "blue/step"]},
         discovery=["DescribeAutoScalingGroups", *actions], reads=["DescribeAutoScalingGroups", *actions],
     )
     fixture["identity"] = identity

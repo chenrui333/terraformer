@@ -150,7 +150,10 @@ func (g *AutoScalingGenerator) loadHooks(svc *autoscalingSDKReader, group string
 		return err
 	}
 	for _, hook := range out.LifecycleHooks {
-		g.addChild("aws_autoscaling_lifecycle_hook", group, StringValue(hook.LifecycleHookName))
+		name := StringValue(hook.LifecycleHookName)
+		if !strings.HasPrefix(name, "CodeDeploy-managed-automatic-") {
+			g.addChild("aws_autoscaling_lifecycle_hook", group, name)
+		}
 	}
 	return nil
 }
@@ -295,9 +298,15 @@ func (g *AutoScalingGenerator) PostConvertHook() error {
 			if group, _ := resource.Item["autoscaling_group_name"].(string); groups[group] != "" {
 				resource.Item["autoscaling_group_name"] = groups[group]
 			}
-			if resource.InstanceInfo.Type == "aws_autoscaling_policy" && resource.Item["policy_type"] != "SimpleScaling" {
-				delete(resource.Item, "scaling_adjustment")
-				delete(resource.Item, "cooldown")
+			switch resource.InstanceInfo.Type {
+			case "aws_autoscaling_policy":
+				scalingPolicyConfig(resource.Item)
+			case "aws_autoscaling_schedule":
+				// AWS computes a start for recurring actions. Replaying a past
+				// timestamp prevents updating or recreating the schedule.
+				if recurrence, _ := resource.Item["recurrence"].(string); recurrence != "" {
+					delete(resource.Item, "start_time")
+				}
 			}
 			continue
 		}
@@ -322,6 +331,26 @@ func (g *AutoScalingGenerator) PostConvertHook() error {
 		}
 	}
 	return nil
+}
+
+func scalingPolicyConfig(item map[string]any) {
+	if item["policy_type"] != "SimpleScaling" {
+		delete(item, "scaling_adjustment")
+		delete(item, "cooldown")
+	}
+	// SDKv2 exposes absent optional integers as zero. Only these fields
+	// reject zero; zero adjustments and interval bounds are meaningful.
+	deleteZeroArguments(item, "min_adjustment_magnitude")
+	for _, config := range nestedBlocks(item, "target_tracking_configuration") {
+		for _, custom := range nestedBlocks(config, "customized_metric_specification") {
+			deleteZeroArguments(custom, "period")
+			for _, metric := range nestedBlocks(custom, "metrics") {
+				for _, stat := range nestedBlocks(metric, "metric_stat") {
+					deleteZeroArguments(stat, "period")
+				}
+			}
+		}
+	}
 }
 
 func (g *AutoScalingGenerator) launchConfigurationReference(name string) (string, bool) {
