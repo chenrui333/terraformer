@@ -4,6 +4,7 @@ package aws
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -198,6 +199,40 @@ func TestS3AccountPublicAccessRejectsAmbiguousSettings(t *testing.T) {
 		if _, ok := newS3AccountPublicAccessBlockResource(testS3ControlAccountID, config); ok {
 			t.Fatal("incomplete settings claimed as local")
 		}
+	}
+}
+
+func TestS3AccountPublicAccessReportsUnprovenOwnership(t *testing.T) {
+	const effective = `<PublicAccessBlockConfiguration>
+		<BlockPublicAcls>true</BlockPublicAcls><BlockPublicPolicy>true</BlockPublicPolicy>
+		<IgnorePublicAcls>true</IgnorePublicAcls><RestrictPublicBuckets>true</RestrictPublicBuckets>
+	</PublicAccessBlockConfiguration>`
+	for _, filter := range []string{"", "s3_account_public_access_block=123456789012", "Type=s3_account_public_access_block;Name=account_id;Value=123456789012"} {
+		t.Run(filter, func(t *testing.T) {
+			logs := captureDiscoveryLog(t)
+			g := &S3ControlGenerator{AWSService: discoveryAnswers(func(operation, _ string) (int, string) {
+				if operation == "/v20180820/configuration/publicAccessBlock" {
+					return 200, effective
+				}
+				return 200, ""
+			})}
+			if filter != "" {
+				if err := g.ParseFilters([]string{filter}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := g.InitResources()
+			if (err != nil) != (filter != "") || len(g.Resources) != 0 {
+				t.Fatalf("resources: %v, error: %v", g.Resources, err)
+			}
+			message := logs.String()
+			if err != nil {
+				message = err.Error()
+			}
+			if !strings.Contains(message, "Organizations policy") || !strings.Contains(message, "without destroying") {
+				t.Fatalf("missing migration warning: %s", message)
+			}
+		})
 	}
 }
 
@@ -507,9 +542,10 @@ func TestS3ControlDirectoryBucketPolicyStatusUnsupported(t *testing.T) {
 
 func TestS3ControlPostConvertHookWrapsSplitPolicies(t *testing.T) {
 	accessPoint, ok := newS3ControlAccessPointResource(testS3ControlAccountID, &s3control.GetAccessPointOutput{
-		AccessPointArn: aws.String(testS3ControlAccessPointARN),
-		Bucket:         aws.String("core-bucket"),
-		Name:           aws.String("core-ap"),
+		AccessPointArn:  aws.String(testS3ControlAccessPointARN),
+		BucketAccountId: aws.String(testS3ControlAccountID),
+		Bucket:          aws.String("core-bucket"),
+		Name:            aws.String("core-ap"),
 	})
 	if !ok {
 		t.Fatal("access point should be importable")

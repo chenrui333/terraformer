@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"slices"
 	"strconv"
@@ -131,12 +132,16 @@ func (g *S3ControlGenerator) addAccountPublicAccessBlock(svc *s3controlSDKReader
 	if err != nil {
 		return err
 	}
-	if output == nil || output.PublicAccessBlockConfiguration == nil {
+	resource, ok := newS3AccountPublicAccessBlockResource(accountID, output.PublicAccessBlockConfiguration)
+	if !ok {
+		const reason = "S3 account public access block: effective settings may come from an Organizations policy. Keep an existing block in configuration or remove it from state without destroying it"
+		if awsHasTypedFilter(g.Filter, s3AccountPublicAccessBlockResourceType) {
+			return errors.New("cannot establish local ownership of " + reason)
+		}
+		log.Print("Skipping " + reason)
 		return nil
 	}
-	if resource, ok := newS3AccountPublicAccessBlockResource(accountID, output.PublicAccessBlockConfiguration); ok {
-		g.Resources = append(g.Resources, resource)
-	}
+	g.Resources = append(g.Resources, resource)
 	return nil
 }
 
@@ -431,8 +436,8 @@ func newS3AccountPublicAccessBlockResource(accountID string, configuration *s3co
 		configuration.BlockPublicPolicy == nil || configuration.IgnorePublicAcls == nil || configuration.RestrictPublicBuckets == nil {
 		return terraformutils.Resource{}, false
 	}
-	first := *configuration.BlockPublicAcls
-	if first == *configuration.BlockPublicPolicy && first == *configuration.IgnorePublicAcls && first == *configuration.RestrictPublicBuckets {
+	others := []bool{*configuration.BlockPublicPolicy, *configuration.IgnorePublicAcls, *configuration.RestrictPublicBuckets}
+	if !slices.Contains(others, !*configuration.BlockPublicAcls) {
 		return terraformutils.Resource{}, false
 	}
 	return terraformutils.NewResource(

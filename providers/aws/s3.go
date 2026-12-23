@@ -655,6 +655,16 @@ POLICY`, val)
 			}
 		case "aws_s3_bucket_lifecycle_configuration":
 			cleanS3LifecycleExpirations(resource.Item)
+		case s3BucketLockResourceType:
+			// Read flattens both units, but configuration allows only one.
+			for _, rule := range nestedBlocks(resource.Item, "rule") {
+				for _, retention := range nestedBlocks(rule, "default_retention") {
+					deleteZeroArguments(retention, "days", "years")
+					for _, hold := range nestedBlocks(retention, "default_event_hold") {
+						deleteZeroArguments(hold, "days", "years")
+					}
+				}
+			}
 		case s3BucketLoggingResourceType:
 			restoreS3LoggingSimplePrefix(resource)
 		case "aws_s3_bucket_website_configuration":

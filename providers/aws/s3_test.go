@@ -799,6 +799,21 @@ func TestRemoveS3BucketInlineFields(t *testing.T) {
 	}
 }
 
+func TestS3ObjectLockDurationAlternatives(t *testing.T) {
+	resource := terraformutils.NewSimpleResource("archive", "archive", s3BucketLockResourceType, "aws", nil)
+	hold := map[string]any{"days": "30", "years": "0"}
+	retention := map[string]any{"mode": "COMPLIANCE", "days": "0", "years": "2", "default_event_hold": []any{hold}}
+	resource.Item = map[string]any{"rule": []any{map[string]any{"default_retention": []any{retention}}}}
+	g := &S3Generator{}
+	g.Resources = []terraformutils.Resource{resource}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	if retention["days"] != nil || retention["years"] != "2" || hold["days"] != "30" || hold["years"] != nil {
+		t.Fatalf("conflicting or lost durations: %v", resource.Item)
+	}
+}
+
 func TestS3LifecycleExpirationAlternatives(t *testing.T) {
 	resource := terraformutils.NewSimpleResource("logs", "logs", "aws_s3_bucket_lifecycle_configuration", "aws", nil)
 	days := map[string]interface{}{"days": "90", "expired_object_delete_marker": "false"}
