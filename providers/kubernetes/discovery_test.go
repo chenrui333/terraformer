@@ -25,7 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
-	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/metadata"
 	"k8s.io/client-go/rest"
 )
 
@@ -507,7 +507,7 @@ func TestKindPagination(t *testing.T) {
 					kind.TerraformType = manifestTerraformResourceName
 					err = kind.initDynamicResources(dynamic.NewForConfigOrDie(config))
 				} else {
-					err = kind.initTypedResources(kubernetes.NewForConfigOrDie(config))
+					err = kind.initTypedResources(metadata.NewForConfigOrDie(config))
 				}
 				if calls.Load() != 2 {
 					t.Fatalf("list calls = %d, want 2", calls.Load())

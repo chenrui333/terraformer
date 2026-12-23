@@ -11,13 +11,12 @@ import (
 
 	"github.com/chenrui333/terraformer/terraformutils"
 
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
-	"k8s.io/client-go/kubernetes/fake"
+	metadatafake "k8s.io/client-go/metadata/fake"
 )
 
 func TestInitTypedResourcesUnsupportedGroup(t *testing.T) {
@@ -27,7 +26,7 @@ func TestInitTypedResourcesUnsupportedGroup(t *testing.T) {
 		Name:    "Widget",
 	}
 
-	err := kind.initTypedResources(fake.NewSimpleClientset())
+	err := kind.initTypedResources(nil)
 	if err == nil {
 		t.Fatal("initTypedResources() error = nil, want error")
 	}
@@ -42,7 +41,7 @@ func TestInitTypedResourcesUnsupportedResource(t *testing.T) {
 		Name:    "NotAResource",
 	}
 
-	err := kind.initTypedResources(fake.NewSimpleClientset())
+	err := kind.initTypedResources(nil)
 	if err == nil {
 		t.Fatal("initTypedResources() error = nil, want error")
 	}
@@ -189,11 +188,13 @@ func TestKindSkipsForeignObjects(t *testing.T) {
 		Annotations: map[string]string{"meta.helm.sh/release-name": "demo", "meta.helm.sh/release-namespace": "sample"},
 	}
 	labelOnly := metav1.ObjectMeta{Namespace: "sample", Name: "rendered", Labels: helm.Labels}
-	client := fake.NewClientset(
-		&corev1.ConfigMap{ObjectMeta: helm},
-		&corev1.ConfigMap{ObjectMeta: labelOnly},
-		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "sample", Name: "kube-root-ca.crt"}},
-		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "sample", Name: "sh.helm.release.v1.demo.v1", Labels: map[string]string{"owner": "helm"}}},
+	scheme := runtime.NewScheme()
+	scheme.AddKnownTypeWithName(schema.GroupVersionKind{Version: "v1", Kind: "ConfigMap"}, &metav1.PartialObjectMetadata{})
+	client := metadatafake.NewSimpleMetadataClient(scheme,
+		&metav1.PartialObjectMetadata{ObjectMeta: helm},
+		&metav1.PartialObjectMetadata{ObjectMeta: labelOnly},
+		&metav1.PartialObjectMetadata{ObjectMeta: metav1.ObjectMeta{Namespace: "sample", Name: "kube-root-ca.crt"}},
+		&metav1.PartialObjectMetadata{ObjectMeta: metav1.ObjectMeta{Namespace: "sample", Name: "sh.helm.release.v1.demo.v1", Labels: map[string]string{"owner": "helm"}}},
 	)
 	for _, tc := range []struct {
 		service string
@@ -253,7 +254,7 @@ func TestManifestDesiredMetadata(t *testing.T) {
 
 func TestExternalSecretsExcludedBeforeDiscovery(t *testing.T) {
 	resource := metav1.APIResource{Name: "externalsecrets", Kind: "ExternalSecret", Verbs: metav1.Verbs{"create", "delete", "get", "list", "patch"}}
-	if _, _, ok := selectImportResourceName(nil, "external-secrets.io", "v1", resource, func(string) bool { return true }); ok {
+	if _, _, ok := selectImportResourceName("external-secrets.io", "v1", resource, func(string) bool { return true }); ok {
 		t.Fatal("ExternalSecret exposed as a manifest")
 	}
 	client := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())

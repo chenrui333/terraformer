@@ -38,7 +38,7 @@ func TestNodeTaintInitResources(t *testing.T) {
 	)
 
 	service := &NodeTaint{}
-	if err := service.initResources(clientset); err != nil {
+	if err := service.initResources(clientset.CoreV1()); err != nil {
 		t.Fatalf("initResources() error = %v", err)
 	}
 
@@ -94,7 +94,7 @@ func TestNodeTaintInitResourcesUsesConfiguredTerraformType(t *testing.T) {
 	})
 	service := &NodeTaint{TerraformType: "custom_node_taint"}
 
-	if err := service.initResources(clientset); err != nil {
+	if err := service.initResources(clientset.CoreV1()); err != nil {
 		t.Fatalf("initResources() error = %v", err)
 	}
 

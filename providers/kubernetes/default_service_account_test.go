@@ -47,7 +47,7 @@ func TestDefaultServiceAccountInitResources(t *testing.T) {
 	service := &DefaultServiceAccount{
 		TerraformType: "kubernetes_default_service_account_v1",
 	}
-	if err := service.initResources(clientset); err != nil {
+	if err := service.initResources(clientset.CoreV1()); err != nil {
 		t.Fatalf("initResources() error = %v", err)
 	}
 
@@ -84,7 +84,7 @@ func TestDefaultServiceAccountInitResourcesDefaultTerraformType(t *testing.T) {
 	})
 	service := &DefaultServiceAccount{}
 
-	if err := service.initResources(clientset); err != nil {
+	if err := service.initResources(clientset.CoreV1()); err != nil {
 		t.Fatalf("initResources() error = %v", err)
 	}
 

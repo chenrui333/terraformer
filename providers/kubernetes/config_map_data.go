@@ -12,7 +12,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/client-go/kubernetes"
+	core "k8s.io/client-go/kubernetes/typed/core/v1"
 )
 
 const (
@@ -32,10 +32,10 @@ func (c *ConfigMapData) InitResources() error {
 	if err != nil {
 		return err
 	}
-	return c.initResources(clients.typed)
+	return c.initResources(clients.core)
 }
 
-func (c *ConfigMapData) initResources(clientset kubernetes.Interface) error {
+func (c *ConfigMapData) initResources(client core.CoreV1Interface) error {
 	ctx, cancel := context.WithTimeout(context.Background(), configMapDataListTimeout)
 	defer cancel()
 
@@ -44,7 +44,7 @@ func (c *ConfigMapData) initResources(clientset kubernetes.Interface) error {
 		terraformType = configMapDataTerraformType
 	}
 
-	list := clientset.CoreV1().ConfigMaps(metav1.NamespaceAll).List
+	list := client.ConfigMaps(metav1.NamespaceAll).List
 	return listItems(ctx, &c.KubernetesService, list, func(obj runtime.Object) {
 		configMap := obj.(*corev1.ConfigMap)
 		name := configMap.Namespace + "/" + configMap.Name

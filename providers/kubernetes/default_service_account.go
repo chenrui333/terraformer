@@ -9,7 +9,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/client-go/kubernetes"
+	core "k8s.io/client-go/kubernetes/typed/core/v1"
 )
 
 const (
@@ -28,16 +28,16 @@ func (d *DefaultServiceAccount) InitResources() error {
 	if err != nil {
 		return err
 	}
-	return d.initResources(clients.typed)
+	return d.initResources(clients.core)
 }
 
-func (d *DefaultServiceAccount) initResources(clientset kubernetes.Interface) error {
+func (d *DefaultServiceAccount) initResources(client core.CoreV1Interface) error {
 	terraformType := d.TerraformType
 	if terraformType == "" {
 		terraformType = extractTfResourceName(defaultServiceAccountKind)
 	}
 
-	list := clientset.CoreV1().ServiceAccounts(metav1.NamespaceAll).List
+	list := client.ServiceAccounts(metav1.NamespaceAll).List
 	return listItems(context.Background(), &d.KubernetesService, list, func(obj runtime.Object) {
 		account := obj.(metav1.Object)
 		name := account.GetNamespace() + "/" + account.GetName()

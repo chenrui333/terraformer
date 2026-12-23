@@ -23,7 +23,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation"
-	k8sclient "k8s.io/client-go/kubernetes"
 	_ "k8s.io/client-go/plugin/pkg/client/auth/gcp" // GKE support
 	"k8s.io/client-go/tools/clientcmd"
 )
@@ -81,7 +80,7 @@ func (p *KubernetesProvider) PrepareImport(ctx context.Context, _ []string) erro
 	if err != nil {
 		return err
 	}
-	if err := clients.session.Verify(ctx, clients.typed.CoreV1(), p.GetName(), "api"); err != nil {
+	if err := clients.session.Verify(ctx, clients.core, p.GetName(), "api"); err != nil {
 		return err
 	}
 	p.session = clients.session
@@ -210,7 +209,6 @@ func (c *serviceCatalog) discover(verbose bool) error {
 		_, exists := resp.ResourceTypes[name]
 		return exists
 	}
-	clientset := clients.typed
 	resources := serviceFactories{}
 	listableResources := map[kubernetesResourceID]struct{}{}
 	envResources := map[kubernetesResourceID]struct{}{}
@@ -233,10 +231,10 @@ func (c *serviceCatalog) discover(verbose bool) error {
 				envResources[kubernetesResourceID{group: gv.Group, version: gv.Version, kind: resource.Kind}] = struct{}{}
 			}
 
-			terraformResourceName, useDynamicClient, ok := selectImportResourceName(clientset, gv.Group, gv.Version, resource, hasResourceType)
+			terraformResourceName, useDynamicClient, ok := selectImportResourceName(gv.Group, gv.Version, resource, hasResourceType)
 			if !ok {
 				if verbose {
-					if reason := importSkipPolicyReason(clientset, gv.Group, gv.Version, resource, hasResourceType); reason != "" {
+					if reason := importSkipPolicyReason(gv.Group, gv.Version, resource, hasResourceType); reason != "" {
 						log.Printf("kubernetes: skipping %s (%s): %s", kubernetesResourceLogName(gv.Group, gv.Version, resource.Name), resource.Kind, reason)
 					}
 				}
@@ -246,10 +244,10 @@ func (c *serviceCatalog) discover(verbose bool) error {
 			addKubernetesResourceService(resources, gv.Group, gv.Version, resource, terraformResourceName, useDynamicClient)
 		}
 	}
-	addDefaultServiceAccountService(resources, clientset, listableResources, hasResourceType)
-	addNodeTaintService(resources, clientset, listableResources, hasResourceType)
-	addConfigMapDataService(resources, clientset, listableResources, hasResourceType)
-	addSecretDataService(resources, clientset, listableResources, hasResourceType)
+	addDefaultServiceAccountService(resources, listableResources, hasResourceType)
+	addNodeTaintService(resources, listableResources, hasResourceType)
+	addConfigMapDataService(resources, listableResources, hasResourceType)
+	addSecretDataService(resources, listableResources, hasResourceType)
 	addEnvService(resources, envResources, hasResourceType)
 	addMetadataPatchServices(resources, hasResourceType)
 	c.clients, c.services = clients, resources
@@ -291,14 +289,13 @@ func kubernetesResourceServiceKey(group, version, resourceName, terraformResourc
 
 func addDefaultServiceAccountService(
 	resources serviceFactories,
-	clientset k8sclient.Interface,
 	listableResources map[kubernetesResourceID]struct{},
 	hasResourceType func(string) bool,
 ) {
 	if _, ok := listableResources[kubernetesResourceID{version: "v1", kind: "ServiceAccount"}]; !ok {
 		return
 	}
-	if !supportsTypedClientResource(clientset, "", "v1", "ServiceAccount") {
+	if !supportsTypedClientResource("", "v1", "ServiceAccount") {
 		return
 	}
 
@@ -314,14 +311,13 @@ func addDefaultServiceAccountService(
 
 func addNodeTaintService(
 	resources serviceFactories,
-	clientset k8sclient.Interface,
 	listableResources map[kubernetesResourceID]struct{},
 	hasResourceType func(string) bool,
 ) {
 	if _, ok := listableResources[kubernetesResourceID{version: "v1", kind: "Node"}]; !ok {
 		return
 	}
-	if !supportsTypedClientResource(clientset, "", "v1", "Node") {
+	if !supportsTypedClientResource("", "v1", "Node") {
 		return
 	}
 	if !hasResourceType(nodeTaintTerraformType) {
@@ -335,14 +331,13 @@ func addNodeTaintService(
 
 func addConfigMapDataService(
 	resources serviceFactories,
-	clientset k8sclient.Interface,
 	listableResources map[kubernetesResourceID]struct{},
 	hasResourceType func(string) bool,
 ) {
 	if _, ok := listableResources[kubernetesResourceID{version: "v1", kind: "ConfigMap"}]; !ok {
 		return
 	}
-	if !supportsTypedClientResource(clientset, "", "v1", "ConfigMap") {
+	if !supportsTypedClientResource("", "v1", "ConfigMap") {
 		return
 	}
 	if !hasResourceType(configMapDataTerraformType) {
@@ -356,14 +351,13 @@ func addConfigMapDataService(
 
 func addSecretDataService(
 	resources serviceFactories,
-	clientset k8sclient.Interface,
 	listableResources map[kubernetesResourceID]struct{},
 	hasResourceType func(string) bool,
 ) {
 	if _, ok := listableResources[kubernetesResourceID{version: "v1", kind: "Secret"}]; !ok {
 		return
 	}
-	if !supportsTypedClientResource(clientset, "", "v1", "Secret") {
+	if !supportsTypedClientResource("", "v1", "Secret") {
 		return
 	}
 	if !hasResourceType(secretDataTerraformType) {

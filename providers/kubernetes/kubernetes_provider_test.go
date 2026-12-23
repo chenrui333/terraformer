@@ -7,7 +7,6 @@ import (
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/kubernetes/fake"
 )
 
 func TestKubernetesProviderInitHandlesMissingVerboseArg(t *testing.T) {
@@ -34,12 +33,11 @@ func TestKubernetesProviderInitStoresVerboseArg(t *testing.T) {
 
 func TestAddDefaultServiceAccountService(t *testing.T) {
 	resources := serviceFactories{}
-	clientset := fake.NewSimpleClientset()
 	listableResources := map[kubernetesResourceID]struct{}{
 		{version: "v1", kind: "ServiceAccount"}: {},
 	}
 
-	addDefaultServiceAccountService(resources, clientset, listableResources, func(name string) bool {
+	addDefaultServiceAccountService(resources, listableResources, func(name string) bool {
 		return name == "kubernetes_default_service_account_v1"
 	})
 
@@ -59,12 +57,11 @@ func TestAddDefaultServiceAccountService(t *testing.T) {
 
 func TestAddDefaultServiceAccountServiceRequiresProviderType(t *testing.T) {
 	resources := serviceFactories{}
-	clientset := fake.NewSimpleClientset()
 	listableResources := map[kubernetesResourceID]struct{}{
 		{version: "v1", kind: "ServiceAccount"}: {},
 	}
 
-	addDefaultServiceAccountService(resources, clientset, listableResources, func(string) bool {
+	addDefaultServiceAccountService(resources, listableResources, func(string) bool {
 		return false
 	})
 
@@ -75,9 +72,8 @@ func TestAddDefaultServiceAccountServiceRequiresProviderType(t *testing.T) {
 
 func TestAddDefaultServiceAccountServiceRequiresServiceAccountAPI(t *testing.T) {
 	resources := serviceFactories{}
-	clientset := fake.NewSimpleClientset()
 
-	addDefaultServiceAccountService(resources, clientset, map[kubernetesResourceID]struct{}{}, func(name string) bool {
+	addDefaultServiceAccountService(resources, map[kubernetesResourceID]struct{}{}, func(name string) bool {
 		return name == "kubernetes_default_service_account_v1"
 	})
 
@@ -88,12 +84,11 @@ func TestAddDefaultServiceAccountServiceRequiresServiceAccountAPI(t *testing.T) 
 
 func TestAddNodeTaintService(t *testing.T) {
 	resources := serviceFactories{}
-	clientset := fake.NewSimpleClientset()
 	listableResources := map[kubernetesResourceID]struct{}{
 		{version: "v1", kind: "Node"}: {},
 	}
 
-	addNodeTaintService(resources, clientset, listableResources, func(name string) bool {
+	addNodeTaintService(resources, listableResources, func(name string) bool {
 		return name == nodeTaintTerraformType
 	})
 
@@ -113,12 +108,11 @@ func TestAddNodeTaintService(t *testing.T) {
 
 func TestAddNodeTaintServiceRequiresProviderType(t *testing.T) {
 	resources := serviceFactories{}
-	clientset := fake.NewSimpleClientset()
 	listableResources := map[kubernetesResourceID]struct{}{
 		{version: "v1", kind: "Node"}: {},
 	}
 
-	addNodeTaintService(resources, clientset, listableResources, func(string) bool {
+	addNodeTaintService(resources, listableResources, func(string) bool {
 		return false
 	})
 
@@ -129,9 +123,8 @@ func TestAddNodeTaintServiceRequiresProviderType(t *testing.T) {
 
 func TestAddNodeTaintServiceRequiresNodeAPI(t *testing.T) {
 	resources := serviceFactories{}
-	clientset := fake.NewSimpleClientset()
 
-	addNodeTaintService(resources, clientset, map[kubernetesResourceID]struct{}{}, func(name string) bool {
+	addNodeTaintService(resources, map[kubernetesResourceID]struct{}{}, func(name string) bool {
 		return name == nodeTaintTerraformType
 	})
 
@@ -142,12 +135,11 @@ func TestAddNodeTaintServiceRequiresNodeAPI(t *testing.T) {
 
 func TestAddConfigMapDataService(t *testing.T) {
 	resources := serviceFactories{}
-	clientset := fake.NewSimpleClientset()
 	listableResources := map[kubernetesResourceID]struct{}{
 		{version: "v1", kind: "ConfigMap"}: {},
 	}
 
-	addConfigMapDataService(resources, clientset, listableResources, func(name string) bool {
+	addConfigMapDataService(resources, listableResources, func(name string) bool {
 		return name == configMapDataTerraformType
 	})
 
@@ -167,12 +159,11 @@ func TestAddConfigMapDataService(t *testing.T) {
 
 func TestAddConfigMapDataServiceRequiresProviderType(t *testing.T) {
 	resources := serviceFactories{}
-	clientset := fake.NewSimpleClientset()
 	listableResources := map[kubernetesResourceID]struct{}{
 		{version: "v1", kind: "ConfigMap"}: {},
 	}
 
-	addConfigMapDataService(resources, clientset, listableResources, func(string) bool {
+	addConfigMapDataService(resources, listableResources, func(string) bool {
 		return false
 	})
 
@@ -183,9 +174,8 @@ func TestAddConfigMapDataServiceRequiresProviderType(t *testing.T) {
 
 func TestAddConfigMapDataServiceRequiresConfigMapAPI(t *testing.T) {
 	resources := serviceFactories{}
-	clientset := fake.NewSimpleClientset()
 
-	addConfigMapDataService(resources, clientset, map[kubernetesResourceID]struct{}{}, func(name string) bool {
+	addConfigMapDataService(resources, map[kubernetesResourceID]struct{}{}, func(name string) bool {
 		return name == configMapDataTerraformType
 	})
 
@@ -196,12 +186,11 @@ func TestAddConfigMapDataServiceRequiresConfigMapAPI(t *testing.T) {
 
 func TestAddSecretDataService(t *testing.T) {
 	resources := serviceFactories{}
-	clientset := fake.NewSimpleClientset()
 	listableResources := map[kubernetesResourceID]struct{}{
 		{version: "v1", kind: "Secret"}: {},
 	}
 
-	addSecretDataService(resources, clientset, listableResources, func(name string) bool {
+	addSecretDataService(resources, listableResources, func(name string) bool {
 		return name == secretDataTerraformType
 	})
 
@@ -221,12 +210,11 @@ func TestAddSecretDataService(t *testing.T) {
 
 func TestAddSecretDataServiceRequiresProviderType(t *testing.T) {
 	resources := serviceFactories{}
-	clientset := fake.NewSimpleClientset()
 	listableResources := map[kubernetesResourceID]struct{}{
 		{version: "v1", kind: "Secret"}: {},
 	}
 
-	addSecretDataService(resources, clientset, listableResources, func(string) bool {
+	addSecretDataService(resources, listableResources, func(string) bool {
 		return false
 	})
 
@@ -237,9 +225,8 @@ func TestAddSecretDataServiceRequiresProviderType(t *testing.T) {
 
 func TestAddSecretDataServiceRequiresSecretAPI(t *testing.T) {
 	resources := serviceFactories{}
-	clientset := fake.NewSimpleClientset()
 
-	addSecretDataService(resources, clientset, map[kubernetesResourceID]struct{}{}, func(name string) bool {
+	addSecretDataService(resources, map[kubernetesResourceID]struct{}{}, func(name string) bool {
 		return name == secretDataTerraformType
 	})
 

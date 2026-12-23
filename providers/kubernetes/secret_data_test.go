@@ -55,7 +55,7 @@ func TestSecretDataInitResources(t *testing.T) {
 	)
 
 	service := &SecretData{}
-	if err := service.initResources(clientset); err != nil {
+	if err := service.initResources(clientset.CoreV1()); err != nil {
 		t.Fatalf("initResources() error = %v", err)
 	}
 
@@ -105,7 +105,7 @@ func TestSecretDataInitResourcesUsesConfiguredTerraformType(t *testing.T) {
 	})
 	service := &SecretData{TerraformType: "custom_secret_data"}
 
-	if err := service.initResources(clientset); err != nil {
+	if err := service.initResources(clientset.CoreV1()); err != nil {
 		t.Fatalf("initResources() error = %v", err)
 	}
 
