@@ -56,7 +56,7 @@ func preparePublication(t *testing.T, bucket *BucketState, generations ...Genera
 		transactions = append(transactions, tx)
 		tx.ID, tx.Path, tx.Leader = id, g.Path, generations[0].Path
 		transactions[0].Paths = append(transactions[0].Paths, g.Path)
-		if err := tx.prepare(g, bucket != nil); err != nil {
+		if err := tx.prepare(t.Context(), g, bucket != nil); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -97,7 +97,7 @@ func TestRecoverStagedBucketCrash(t *testing.T) {
 					}
 					transactions = append(transactions, tx)
 					tx.ID, tx.Leader, tx.Path = "batch", paths[0], path
-					if err := tx.prepare(testGeneration(path, "after"), true); err != nil {
+					if err := tx.prepare(t.Context(), testGeneration(path, "after"), true); err != nil {
 						t.Fatal(err)
 					}
 				}

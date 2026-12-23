@@ -3,6 +3,8 @@
 package terraformoutput
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -34,13 +36,13 @@ func TestChunkedValidation(t *testing.T) {
 		}
 	}
 	duplicate := "output \"one\" {}\nvalue = 1\n" + head + "value = 2\n"
-	if err := validateBlocks("out.tf", []byte(duplicate), func(*hcl.Block) error { return nil }); err == nil || !strings.Contains(err.Error(), "duplicate top-level attribute") {
+	if err := validateBlocks(t.Context(), "out.tf", []byte(duplicate), func(*hcl.Block) error { return nil }); err == nil || !strings.Contains(err.Error(), "duplicate top-level attribute") {
 		t.Fatalf("duplicate across chunk boundary: %v", err)
 	}
 	for _, literal := range []string{"<<EOF\n" + padding + "\n}\nEOF", "1 /*" + padding + "\n}\n*/"} {
 		data := fmt.Sprintf("output \"test\" {\n value = %s\n}\n", literal)
 		seen := 0
-		err := validateBlocks("out.tf", []byte(data), func(b *hcl.Block) error {
+		err := validateBlocks(t.Context(), "out.tf", []byte(data), func(b *hcl.Block) error {
 			if b.Labels[0] != "test" {
 				t.Fatalf("unexpected label: %s", b.Labels[0])
 			}
@@ -50,6 +52,28 @@ func TestChunkedValidation(t *testing.T) {
 		if err != nil || seen != 1 {
 			t.Fatalf("multiline content was split: %v, %d blocks", err, seen)
 		}
+	}
+}
+
+func TestRepeatedBlocksRejectLateChanges(t *testing.T) {
+	const row = "resource \"item\" \"name\" {\n  id = \"literal\"\n}\n"
+	data := strings.Repeat(row, 150)
+	for _, replacement := range []string{`"bad\q"`, `"${missing.}"`, `"unexpected" token`, "\"x\"\n  id = \"y\""} {
+		broken := data + strings.Replace(row, `"literal"`, replacement, 1)
+		if err := validateBlocks(t.Context(), "items.tf", []byte(broken), func(*hcl.Block) error { return nil }); err == nil {
+			t.Errorf("accepted malformed repeated block with %q", replacement)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	seen := 0
+	err := validateBlocks(ctx, "items.tf", []byte(data), func(*hcl.Block) error {
+		seen++
+		cancel()
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) || seen != 1 {
+		t.Fatalf("cancellation after first block: visited %d, err=%v", seen, err)
 	}
 }
 
@@ -69,13 +93,13 @@ func TestChunkedValidationKeepsFileOrder(t *testing.T) {
 		next++
 		return nil
 	}
-	if err := validateBlocks("out.tf", []byte(valid), visit); err != nil || next != count {
+	if err := validateBlocks(t.Context(), "out.tf", []byte(valid), visit); err != nil || next != count {
 		t.Fatalf("visited %d of %d blocks: %v", next, count, err)
 	}
 	broken := strings.Replace(valid, "\"o3000\" {", "\"o3000\" = {", 1)
 	broken = strings.Replace(broken, "\"o4000\" {", "\"o4000\" = {", 1)
 	next = 0
-	err := validateBlocks("out.tf", []byte(broken), visit)
+	err := validateBlocks(t.Context(), "out.tf", []byte(broken), visit)
 	if err == nil || !strings.Contains(err.Error(), "out.tf:9001,") || next > 3000 {
 		t.Fatalf("expected the first syntax error at line 9001 after %d blocks, got %v", next, err)
 	}

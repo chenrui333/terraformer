@@ -20,6 +20,8 @@ import (
 	"strings"
 
 	"github.com/gofrs/flock"
+
+	"github.com/chenrui333/terraformer/terraformutils"
 )
 
 const (
@@ -38,6 +40,9 @@ type Generation struct {
 	Counts map[string]int
 	Replay bool // Editable plans cannot reproduce provider-private data or identity.
 	Render func(stage string) ([]byte, error)
+	// RenderResources writes configuration and returns the inventory for
+	// streaming state to the reserved root instead of buffering it in Render.
+	RenderResources func(stage string) ([]terraformutils.Resource, error)
 }
 
 type manifest struct {
@@ -168,7 +173,7 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 		tx.ID, tx.Leader, tx.Path = id, paths[0], g.Path
 		tx.replay = g.Replay
 		tx.scratch = scratch
-		if err := tx.prepare(g, bucket != nil); err != nil {
+		if err := tx.prepare(ctx, g, bucket != nil); err != nil {
 			return fmt.Errorf("preparing %s: %w", g.Path, err)
 		}
 	}
@@ -199,7 +204,7 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 	}
 	for _, tx := range transactions {
 		if tx.replay {
-			if err := tx.checkReplayState(); err != nil {
+			if err := tx.checkReplayState(ctx); err != nil {
 				return fmt.Errorf("checking prior state for %s: %w", tx.Path, err)
 			}
 		}
@@ -231,7 +236,7 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 
 // Inspect the verified backup, not a live file that could change during
 // preparation. GCS and local state both have a backup for changed generations.
-func (tx *transaction) checkReplayState() error {
+func (tx *transaction) checkReplayState(ctx context.Context) error {
 	if tx.Old.Version == 0 || (tx.Old.Files[stateName] == tx.Next.Files[stateName] && tx.Old.Remote == tx.Next.Remote) {
 		return nil
 	}
@@ -241,24 +246,27 @@ func (tx *transaction) checkReplayState() error {
 	}
 	// Only instance-level metadata matters. Resource attributes can have the
 	// same names and must not prevent replacing an otherwise editable state.
-	var snapshot struct {
-		Resources []struct {
-			Instances []struct {
-				Private               string
-				Identity              *struct{}
-				IdentitySchemaVersion *uint64 `json:"identity_schema_version"`
-			}
+	var resource struct {
+		Instances []struct {
+			Private               string
+			Identity              *struct{}
+			IdentitySchemaVersion *uint64 `json:"identity_schema_version"`
 		}
 	}
-	if err := errors.Join(json.NewDecoder(f).Decode(&snapshot), f.Close()); err != nil {
-		return fmt.Errorf("cannot inspect prior state for provider metadata: %w", err)
-	}
-	for _, r := range snapshot.Resources {
-		for _, instance := range r.Instances {
+	err = walkState(ctx, f, nil, func(dec *json.Decoder) error {
+		resource.Instances = resource.Instances[:0]
+		if err := dec.Decode(&resource); err != nil {
+			return err
+		}
+		for _, instance := range resource.Instances {
 			if instance.Private != "" || instance.Identity != nil || instance.IdentitySchemaVersion != nil {
 				return errors.New("plan replay would discard provider-private data or resource identity; use a direct import or a separate destination")
 			}
 		}
+		return nil
+	})
+	if err := errors.Join(err, f.Close()); err != nil {
+		return fmt.Errorf("cannot inspect prior state for provider metadata: %w", err)
 	}
 	return nil
 }
@@ -308,7 +316,7 @@ func generatedName(name string) bool {
 	return validDataName(name) && (name == stateName || strings.HasSuffix(name, ".tf") || strings.HasSuffix(name, ".tf.json"))
 }
 
-func (tx *transaction) prepare(g Generation, remote bool) error {
+func (tx *transaction) prepare(ctx context.Context, g Generation, remote bool) error {
 	root := tx.root
 	for _, dir := range []string{filepath.Clean(staged), filepath.Clean(backup)} {
 		if err := root.Mkdir(dir, 0o700); err != nil {
@@ -342,7 +350,14 @@ func (tx *transaction) prepare(g Generation, remote bool) error {
 	}
 
 	stage := filepath.Join(g.Path, staged)
-	state, err := g.Render(stage)
+	var state []byte
+	var resources []terraformutils.Resource
+	var err error
+	if g.RenderResources != nil {
+		resources, err = g.RenderResources(stage)
+	} else {
+		state, err = g.Render(stage)
+	}
 	if err != nil {
 		return err
 	}
@@ -354,13 +369,29 @@ func (tx *transaction) prepare(g Generation, remote bool) error {
 		return err
 	}
 	defer files.Close()
-	if err := writeStaged(files, stateName, state); err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	// Hash first so the state can be collected while the configuration parses.
-	stateDigest := digest(state)
+	var stateDigest string
+	var index stateIndex
+	if g.RenderResources != nil {
+		stateDigest, err = stageState(ctx, files, resources)
+		if err == nil {
+			err = index.readStream(ctx, files.FS(), stateDigest)
+		}
+	} else {
+		// Buffered renderers already have the exact bytes. Avoid another
+		// read and a streaming decoder's growing input buffer for those.
+		stateDigest = digest(state)
+		if err = writeStaged(files, stateName, state); err == nil {
+			err = index.readBytes(state)
+		}
+	}
+	if err != nil {
+		return err
+	}
 	tx.Next = manifest{Version: 1, Owner: g.Owner, Counts: maps.Clone(g.Counts), Files: make(map[string]string)}
-	if err := tx.Next.validate(files.FS(), state); err != nil {
+	if err := tx.Next.validate(ctx, files.FS(), &index); err != nil {
 		return err
 	}
 	if remote {
@@ -416,6 +447,19 @@ func (tx *transaction) readManifest(name string) (m manifest, err error) {
 
 // State and the manifest must stay under the reserved root even if a parent
 // of the string path passed to Render is redirected.
+func stageState(ctx context.Context, files *os.Root, resources []terraformutils.Resource) (string, error) {
+	f, err := files.OpenFile(stateName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	err = terraformutils.WriteTfState(ctx, io.MultiWriter(f, h), resources)
+	if runtime.GOOS == "windows" {
+		err = errors.Join(err, f.Sync())
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)), errors.Join(err, f.Close())
+}
+
 func writeStaged(files *os.Root, name string, data []byte) error {
 	f, err := files.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {

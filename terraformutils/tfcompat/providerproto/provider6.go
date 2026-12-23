@@ -105,7 +105,7 @@ func (p provider6Client) ReadResource(ctx context.Context, r ReadResourceRequest
 	if !ok {
 		return ReadResourceResponse{Diagnostics: diagnosticsFromError(fmt.Errorf("missing schema for resource type %q", r.TypeName))}
 	}
-	stateType := resourceSchema.Block.ImpliedType()
+	stateType := schema.ResourceType(resourceSchema.Block)
 	mp, err := msgpack.Marshal(r.PriorState, stateType)
 	if err != nil {
 		return ReadResourceResponse{Diagnostics: diagnosticsFromError(err)}
@@ -165,7 +165,7 @@ func (p provider6Client) ImportResourceState(ctx context.Context, r ImportResour
 			resp.Diagnostics = append(resp.Diagnostics, diagnosticsFromError(fmt.Errorf("missing schema for resource type %q", imported.TypeName))...)
 			continue
 		}
-		state, err := decodeDynamicValue6(imported.State, resourceSchema.Block.ImpliedType())
+		state, err := decodeDynamicValue6(imported.State, schema.ResourceType(resourceSchema.Block))
 		if err != nil {
 			resp.Diagnostics = append(resp.Diagnostics, diagnosticsFromError(err)...)
 			continue
