@@ -107,7 +107,7 @@ func TestHelmForeignLatestRevision(t *testing.T) {
 	t.Setenv("HELM_DRIVER", "configmap")
 	old := storedRelease(t, "team", 1, common.StatusDeployed, false)
 	latest := storedRelease(t, "team", 2, common.StatusDeployed, true)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprintf(w, `{"items":[
 			{"metadata":{"namespace":"team","name":"sh.helm.release.v1.example.v1"},"data":{"release":%q}},
