@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+
 	"github.com/chenrui333/terraformer/internal/inventory"
 	"github.com/spf13/cobra"
 )

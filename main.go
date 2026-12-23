@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"log"
 	"os"
@@ -25,7 +26,7 @@ func (t TerraformerWriter) Write(p []byte) (n int, err error) {
 func main() {
 	log.SetOutput(TerraformerWriter{})
 	if err := cmd.Execute(); err != nil {
-		log.Println(err)
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
