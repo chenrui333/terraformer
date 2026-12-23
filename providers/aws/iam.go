@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -684,12 +685,43 @@ func (g *IamGenerator) PostRefreshCleanup() {
 	resolveAWSAddressCollisions(g.Resources)
 }
 
+// Keep the trust document literal, including IRSA subject and audience
+// conditions. Only an exact Federated principal creates a local dependency.
+func iamTrustDependencies(policy string, issuers map[string]string) []string {
+	var doc struct{ Statement any }
+	if len(issuers) == 0 || json.Unmarshal([]byte(policy), &doc) != nil {
+		return nil
+	}
+	list := func(v any) []any {
+		if values, ok := v.([]any); ok {
+			return values
+		}
+		return []any{v}
+	}
+	var deps []string
+	for _, value := range list(doc.Statement) {
+		statement, _ := value.(map[string]any)
+		principal, _ := statement["Principal"].(map[string]any)
+		for _, value := range list(principal["Federated"]) {
+			if arn, ok := value.(string); ok && issuers[arn] != "" {
+				deps = append(deps, issuers[arn])
+			}
+		}
+	}
+	slices.Sort(deps)
+	return slices.Compact(deps)
+}
+
 func (g *IamGenerator) PostConvertHook() error {
 	// Only reference users that survived filtering and refresh.
 	users := make(map[string]string)
+	issuers := make(map[string]string)
 	for _, resource := range g.Resources {
-		if resource.InstanceInfo.Type == "aws_iam_user" {
+		switch resource.InstanceInfo.Type {
+		case "aws_iam_user":
 			users[resource.InstanceState.ID] = resource.InstanceInfo.Id
+		case "aws_iam_openid_connect_provider":
+			issuers[resource.InstanceState.ID] = resource.InstanceInfo.Id
 		}
 	}
 	for _, resource := range g.Resources {
@@ -710,6 +742,10 @@ func (g *IamGenerator) PostConvertHook() error {
 			// Policy ownership belongs to the standalone resources.
 			delete(resource.Item, "inline_policy")
 			delete(resource.Item, "managed_policy_arns")
+			policy, _ := resource.Item["assume_role_policy"].(string)
+			if deps := iamTrustDependencies(policy, issuers); len(deps) != 0 {
+				resource.Item["depends_on"] = deps
+			}
 			wrapIAMPolicy(resource.Item, "assume_role_policy")
 		case "aws_iam_instance_profile":
 			delete(resource.Item, "roles")

@@ -531,7 +531,11 @@ func eksNodeGroupConfig(item map[string]any) {
 	delete(item, "node_group_name_prefix")
 	if blocks, _ := item["launch_template"].([]any); len(blocks) > 0 {
 		template := blocks[0].(map[string]any)
-		if name, _ := template["name"].(string); name != "" {
+		// Names also identify launch configurations and groups in auto_scaling.
+		// Connect by immutable template ID, retaining a name-only fallback.
+		if id, _ := template["id"].(string); id != "" {
+			delete(template, "name")
+		} else {
 			delete(template, "id")
 		}
 	}

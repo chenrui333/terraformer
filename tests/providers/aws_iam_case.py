@@ -16,7 +16,7 @@ def case(key):
     local = f"arn:aws:iam::{ACCOUNT}:policy/team/{policy}"
     managed = f"arn:aws:iam::aws:policy/{policy}"
     inline = "fixture-home"
-    issuer = "id.example.test/tenant/prod"
+    issuer = "oidc.eks.us-west-2.amazonaws.com/id/0123456789ABCDEF0123456789ABCDEF"
     oidc = f"arn:aws:iam::{ACCOUNT}:oidc-provider/{issuer}"
     audiences = ["fixture-app", "sts.amazonaws.com"]
     thumbprint = "0123456789abcdef0123456789abcdef01234567"
@@ -25,7 +25,8 @@ def case(key):
     }]}))
     web_identity = {
         "Effect": "Allow", "Principal": {"Federated": oidc}, "Action": "sts:AssumeRoleWithWebIdentity",
-        "Condition": {"StringEquals": {f"{issuer}:aud": "sts.amazonaws.com", f"{issuer}:sub": "workload:fixture"}},
+        "Condition": {"StringEquals": {f"{issuer}:aud": "sts.amazonaws.com",
+                                       f"{issuer}:sub": "system:serviceaccount:apps:fixture-worker"}},
     }
     trust = quote(json.dumps({"Version": "2012-10-17", "Statement": [{
         "Effect": "Allow", "Principal": {"Service": "ec2.amazonaws.com"}, "Action": "sts:AssumeRole",

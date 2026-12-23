@@ -13,6 +13,8 @@ def json_case(key, service, target, respond, *, expected, discovery, reads, flag
     del env["SQS_PREFIX"]
     sts = f"sts.{region}.amazonaws.com"
     endpoint = f"{service}.{region}.amazonaws.com"
+    if service == "ecr":
+        endpoint = "api." + endpoint
 
     def route(method, host, path, query, headers, body):
         if host == sts:

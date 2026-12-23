@@ -220,6 +220,18 @@ func (c *autoscalingSDKReader) DescribeLaunchConfigurations(ctx context.Context,
 	return (*autoscaling.Client)(c).DescribeLaunchConfigurations(ctx, in, opts...)
 }
 
+func (c *autoscalingSDKReader) DescribeLifecycleHooks(ctx context.Context, in *autoscaling.DescribeLifecycleHooksInput, opts ...func(*autoscaling.Options)) (*autoscaling.DescribeLifecycleHooksOutput, error) {
+	return (*autoscaling.Client)(c).DescribeLifecycleHooks(ctx, in, opts...)
+}
+
+func (c *autoscalingSDKReader) DescribePolicies(ctx context.Context, in *autoscaling.DescribePoliciesInput, opts ...func(*autoscaling.Options)) (*autoscaling.DescribePoliciesOutput, error) {
+	return (*autoscaling.Client)(c).DescribePolicies(ctx, in, opts...)
+}
+
+func (c *autoscalingSDKReader) DescribeScheduledActions(ctx context.Context, in *autoscaling.DescribeScheduledActionsInput, opts ...func(*autoscaling.Options)) (*autoscaling.DescribeScheduledActionsOutput, error) {
+	return (*autoscaling.Client)(c).DescribeScheduledActions(ctx, in, opts...)
+}
+
 type backupSDKReader backup.Client
 
 func (c *backupSDKReader) DescribeGlobalSettings(ctx context.Context, in *backup.DescribeGlobalSettingsInput, opts ...func(*backup.Options)) (*backup.DescribeGlobalSettingsOutput, error) {

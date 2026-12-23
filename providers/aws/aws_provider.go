@@ -97,8 +97,14 @@ func (p AWSProvider) GetResourceConnections() map[string]map[string][]string {
 			"sg":     []string{"network_configuration.security_groups", "id"},
 		},
 		"eks": {
-			"subnet": []string{"vpc_config.subnet_ids", "id"},
-			"sg":     []string{"vpc_config.security_group_ids", "id"},
+			"subnet":       []string{"vpc_config.subnet_ids", "id", "subnet_ids", "id"},
+			"sg":           []string{"vpc_config.security_group_ids", "id", "remote_access.source_security_group_ids", "id"},
+			"auto_scaling": []string{"launch_template.id", "id"},
+			"iam": []string{
+				"node_role_arn", "arn", "pod_execution_role_arn", "arn", "role_arn", "arn",
+				"service_account_role_arn", "arn", "pod_identity_association.role_arn", "arn",
+				"target_role_arn", "arn", "principal_arn", "arn",
+			},
 		},
 		"elb": {
 			"sg":     []string{"security_groups", "id"},
