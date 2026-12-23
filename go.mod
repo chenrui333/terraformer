@@ -37,13 +37,13 @@ require (
 	github.com/avast/retry-go/v5 v5.0.0 // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.8.1 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.16 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.19 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.19 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.20 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.20 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.19 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.31 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.32 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.20 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/endpoint-discovery v1.13.19 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.19 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.20 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.21.1 // indirect
 	github.com/aws/aws-sdk-go-v2/service/signin v1.16.2 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sso v1.41.2 // indirect
@@ -284,7 +284,7 @@ require (
 	github.com/PaloAltoNetworks/pango v0.10.2
 	github.com/auth0/go-auth0/v3 v3.15.0
 	github.com/aws/aws-msk-iam-sasl-signer-go v1.0.4
-	github.com/aws/aws-sdk-go-v2 v1.51.1
+	github.com/aws/aws-sdk-go-v2 v1.51.2
 	github.com/aws/aws-sdk-go-v2/config v1.34.2
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.2
 	github.com/aws/aws-sdk-go-v2/service/accessanalyzer v1.59.2
@@ -322,7 +322,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider v1.82.2
 	github.com/aws/aws-sdk-go-v2/service/comprehend v1.52.2
 	github.com/aws/aws-sdk-go-v2/service/configservice v1.78.2
-	github.com/aws/aws-sdk-go-v2/service/connect v1.224.1
+	github.com/aws/aws-sdk-go-v2/service/connect v1.225.0
 	github.com/aws/aws-sdk-go-v2/service/customerprofiles v1.79.2
 	github.com/aws/aws-sdk-go-v2/service/databasemigrationservice v1.77.2
 	github.com/aws/aws-sdk-go-v2/service/datapipeline v1.44.2
@@ -331,7 +331,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/directconnect v1.58.2
 	github.com/aws/aws-sdk-go-v2/service/docdb v1.61.2
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.76.2
-	github.com/aws/aws-sdk-go-v2/service/ec2 v1.356.1
+	github.com/aws/aws-sdk-go-v2/service/ec2 v1.357.0
 	github.com/aws/aws-sdk-go-v2/service/ecr v1.72.2
 	github.com/aws/aws-sdk-go-v2/service/ecrpublic v1.50.2
 	github.com/aws/aws-sdk-go-v2/service/ecs v1.109.1
@@ -355,7 +355,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/kafka v1.68.2
 	github.com/aws/aws-sdk-go-v2/service/kendra v1.71.2
 	github.com/aws/aws-sdk-go-v2/service/kinesis v1.60.2
-	github.com/aws/aws-sdk-go-v2/service/kms v1.65.2
+	github.com/aws/aws-sdk-go-v2/service/kms v1.66.0
 	github.com/aws/aws-sdk-go-v2/service/lakeformation v1.62.2
 	github.com/aws/aws-sdk-go-v2/service/lambda v1.122.1
 	github.com/aws/aws-sdk-go-v2/service/lexmodelsv2 v1.74.2
