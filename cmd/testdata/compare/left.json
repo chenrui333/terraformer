@@ -1,0 +1,17 @@
+{
+  "version": 1, "provider": "aws", "account": "111111111111", "region": "us-east-1",
+  "collections": [
+    {"type": "aws_vpc", "status": "complete", "resources": [
+      {"id": "vpc-left", "ownership": "account", "config": {"cidr": "10.1.0.0/16", "tenancy": "default"}}
+    ]},
+    {"type": "aws_subnet", "status": "complete", "resources": [
+      {"id": "subnet-left", "ownership": "account", "dependencies": ["vpc-left"], "config": {"public_ip_on_launch": "false"}}
+    ]},
+    {"type": "aws_db_instance", "status": "complete", "resources": [
+      {"id": "db-LEFT", "name": "private-name", "ownership": "account", "evidence": ["private-evidence"], "config": {"private-key": "private-content", "engine_version": "private-version"}}
+    ]},
+    {"type": "aws_security_group", "status": "complete", "resources": [
+      {"id": "sg-left", "name": "same", "ownership": "account", "dependencies": ["vpc-left"]}
+    ]}
+  ]
+}

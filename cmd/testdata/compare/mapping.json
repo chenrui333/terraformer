@@ -1,0 +1,10 @@
+{
+  "left": {"account": "111111111111", "region": "us-east-1"},
+  "right": {"account": "222222222222", "region": "us-east-1"},
+  "pairs": [
+    {"logical_id": "network", "type": "aws_vpc", "left": "vpc-left", "right": "vpc-right",
+     "expected": [{"field": "cidr", "left": "10.1.0.0/16", "right": "10.2.0.0/16"}]},
+    {"logical_id": "app", "type": "aws_subnet", "left": "subnet-left", "right": "subnet-right"},
+    {"logical_id": "database", "type": "aws_db_instance", "left": "db-LEFT", "right": "db-RIGHT"}
+  ]
+}
