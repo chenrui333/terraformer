@@ -296,13 +296,37 @@ v0.16.0, `terraformer version --commit` prints the source commit, or
 The release profile omits optional Google Cloud Storage gRPC DirectPath
 registrations and gRPC's debug trace pages. It retains HTTP bucket operations
 and Terraform plugin RPCs.
-For the smallest build when you don't need bucket output or recovery,
-use `tfm_local` with a selected provider.
 
-For a local-state-only GitHub build, run
+**Opt-in operations profiles**
+
+From the repository root, choose a smaller, local-state-only binary:
+
+| Command | Binary | Providers |
+| --- | --- | --- |
+| `go run ./build -profile infra` | `terraformer-infra` | AWS, GitHub, Datadog, Cloudflare |
+| `go run ./build -profile cluster` | `terraformer-cluster` | Kubernetes, Helm |
+
+Either profile accepts `-with vault`, `-with okta` or `-with vault,okta`.
+Optional names are sorted in the filename (for example,
+`terraformer-infra-okta-vault`). Use `-o FILE` to choose a different path.
+These are source builds only, not additional release downloads. Install the
+Terraform provider plugins separately as usual.
+
+Both profiles use `tfm_local`, which excludes **GCS publication and recovery**.
+Do not use `--state=bucket`, `--bucket` or a saved bucket plan with them.
+Use a regular build such as `go run ./build kubernetes,helm` for GCS.
+Local output and local recovery remain available. `tfm_local` does not
+exclude cloud dependencies required by selected providers. For a single
+local-only provider, for example, run
 `go build -tags=tfm_local,tfm_select,tfm_github -o terraformer-github .`.
-This excludes the GCS output backend, not cloud dependencies needed by the
-selected providers. Released binaries retain bucket support.
+
+For repeatable measurements, use the same checkout, Go toolchain and target
+architecture and run `bash build/check-profiles.sh`. It prints installed
+bytes and SHA-256 for each native profile, compares repeat builds and tests
+the compiled import, plan and replay provider sets. The named profiles turn
+off cgo, workspace overrides and VCS stamping, trim source paths and strip
+debug symbols; `version --commit` reports `unknown`. Release builds and
+their GCS support are unchanged.
 
 #### Terraform Providers
 

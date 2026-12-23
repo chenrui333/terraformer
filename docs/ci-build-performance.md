@@ -93,6 +93,30 @@ and noisy timing are not failures. An RSS increase above **both** 10% and
 phase, including child tools such as the linker, not aggregate runner memory.
 A command failure is still blocking.
 
+### Opt-in local-state profiles
+
+`bash build/check-profiles.sh` links each native profile twice and requires
+byte-identical files. It exercises the command and replay registries with
+the tags read from each executable. The PR preflight runs it for changes
+to build selection, provider command files, import and plan handling, or
+the output package. No profile is published or subject to a size gate.
+
+[Go 1.27.5, Linux/amd64](https://github.com/chenrui333/terraformer/actions/runs/51252468832/job/158314906116)
+with cgo disabled, trimmed paths and `-s -w`:
+
+| Profile | Installed bytes | MiB |
+| --- | ---: | ---: |
+| `infra` | 104,104,096 | 99.28 |
+| `cluster` | 59,531,424 | 56.77 |
+| `cluster -with vault,okta` | 87,351,456 | 83.30 |
+
+These measurements exclude GCS publication and recovery, not SDKs used
+by the providers themselves. The `infra` profile still includes all AWS
+services: the AWS service map references their constructors, so choosing
+`--resources` at runtime cannot prune them. The `cluster` profile includes
+both dynamic and typed Kubernetes clients. Its typed method lookup affects
+linker pruning across the entire executable, including optional providers.
+
 ### Regression budgets
 
 The blocking checks below use fixed ceilings, not a moving baseline. They

@@ -7,7 +7,15 @@ import (
 	"strings"
 )
 
-var errLocalOnly = errors.New("bucket state unavailable in a local-only build; rebuild without tfm_local to enable GCS")
+var errLocalOnly = errors.New("GCS publication and recovery unavailable in a local-only build; rebuild without tfm_local to enable GCS")
+
+// CheckBucketSupport lets callers reject GCS before discovery or plan export.
+func CheckBucketSupport() error {
+	if !bucketEnabled {
+		return errLocalOnly
+	}
+	return nil
+}
 
 type BucketState struct {
 	Name string

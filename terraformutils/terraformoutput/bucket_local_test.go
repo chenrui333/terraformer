@@ -4,6 +4,7 @@
 package terraformoutput
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"strings"
@@ -25,5 +26,39 @@ func TestLocalOnlyRejectsRemotePublication(t *testing.T) {
 	}
 	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
 		t.Fatalf("unexpected local fallback: files %v, err %v", files, err)
+	}
+}
+
+func TestLocalOnlyPreservesRemoteJournalWithoutBucketFlag(t *testing.T) {
+	for _, phase := range []string{"staged", "committed"} {
+		t.Run(phase, func(t *testing.T) {
+			dir := t.TempDir()
+			tx, err := begin(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tx.ID, tx.Path, tx.Leader, tx.Paths = "batch", dir, dir, []string{dir}
+			if err := tx.prepare(testGeneration(dir, "next"), true); err != nil {
+				t.Fatal(err)
+			}
+			files := []string{staged + manifestName, staged + stateName}
+			if phase == "committed" {
+				tx.Remote = &remoteState{json.RawMessage(`{"bucket":"example","attempt":"done","written_generation":1}`)}
+				if err := tx.prepareJournal(); err != nil {
+					t.Fatal(err)
+				}
+				if err := tx.decide(committedFile); err != nil {
+					t.Fatal(err)
+				}
+				files = append(files, committedFile)
+			}
+			if err := tx.close(); err != nil {
+				t.Fatal(err)
+			}
+			defer captureFiles(t, dir, files...)()
+			if err := Recover(t.Context(), []string{dir}, nil); !errors.Is(err, errLocalOnly) {
+				t.Fatalf("expected refusal before cleanup, got %v", err)
+			}
+		})
 	}
 }

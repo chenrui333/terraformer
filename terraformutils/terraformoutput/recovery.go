@@ -50,6 +50,10 @@ func Recover(ctx context.Context, paths []string, bucket *BucketState) (err erro
 		if err := tx.load(); err != nil {
 			return fmt.Errorf("reading journal at %s: %w", path, err)
 		}
+		// A committed batch can reach cleanup without a backend argument.
+		if tx.Remote != nil && !bucketEnabled {
+			return errLocalOnly
+		}
 		byPath[path] = tx
 		if tx.Leader == path {
 			leader = tx
