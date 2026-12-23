@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"runtime"
 	"slices"
 	"strings"
@@ -34,7 +33,7 @@ func main() {
 		os.Exit(2)
 	}
 
-	tags, name, err := operationsProfile(".", *profile, *with)
+	providers, name, err := operationsProfile(*profile, *with)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -44,16 +43,12 @@ func main() {
 			*output += ".exe"
 		}
 	}
-	cmd := exec.Command("go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
-		"-tags="+tags, "-ldflags=-s -w", "-o", *output, ".")
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off")
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	if err := cmd.Run(); err != nil {
+	if err := selection.BuildLocal(".", providers, *output); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func operationsProfile(root, profile, with string) (string, string, error) {
+func operationsProfile(profile, with string) ([]string, string, error) {
 	var providers []string
 	switch profile {
 	case "infra":
@@ -61,7 +56,7 @@ func operationsProfile(root, profile, with string) (string, string, error) {
 	case "cluster":
 		providers = []string{"kubernetes", "helm"}
 	default:
-		return "", "", fmt.Errorf("unknown profile %q; choose infra or cluster", profile)
+		return nil, "", fmt.Errorf("unknown profile %q; choose infra or cluster", profile)
 	}
 	name := "terraformer-" + profile
 	if with != "" {
@@ -69,15 +64,11 @@ func operationsProfile(root, profile, with string) (string, string, error) {
 		slices.Sort(extras)
 		for _, key := range extras {
 			if key != "vault" && key != "okta" {
-				return "", "", fmt.Errorf("unknown optional provider %q; choose vault or okta", key)
+				return nil, "", fmt.Errorf("unknown optional provider %q; choose vault or okta", key)
 			}
 			providers = append(providers, key)
 			name += "-" + key
 		}
 	}
-	tags, _, err := selection.Profile(root, providers)
-	if err != nil {
-		return "", "", err
-	}
-	return tags + ",tfm_local", name, nil
+	return providers, name, nil
 }
