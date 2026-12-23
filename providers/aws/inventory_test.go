@@ -8,6 +8,31 @@ import (
 	"testing"
 )
 
+func TestInventoryClusterEligibility(t *testing.T) {
+	svc := discoveryService(func(r *http.Request) (*http.Response, error) {
+		if strings.HasPrefix(r.URL.Host, "sts.") {
+			return discoveryXML(200, discoveryIdentity)
+		}
+		return discoveryXML(200, `<DescribeDBClustersResponse><DescribeDBClustersResult><DBClusters>
+		<DBCluster><DBClusterIdentifier>a</DBClusterIdentifier><Engine>mysql</Engine><Status>available</Status></DBCluster>
+		<DBCluster><DBClusterIdentifier>b</DBClusterIdentifier><Engine>aurora-mysql</Engine><Status>deleting</Status></DBCluster>
+		<DBCluster><DBClusterIdentifier>c</DBClusterIdentifier><Engine>docdb</Engine><Status>available</Status></DBCluster>
+		</DBClusters></DescribeDBClustersResult></DescribeDBClustersResponse>`)
+	})
+	cfg, err := svc.generateConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := scanInventory(t.Context(), cfg, cfg.Region, []string{"aws_rds_cluster"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := s.Collections[0].Resources
+	if len(rows) != 3 || rows[0].Ownership != "account" || rows[1].Ownership != "unknown" || rows[2].Ownership != "external" {
+		t.Fatal(rows)
+	}
+}
+
 func TestInventoryTrustForms(t *testing.T) {
 	const statement = `{"Effect":"Allow","Principal":{"AWS":["arn:aws:iam::123456789012:root"],"Service":"ec2.amazonaws.com"},"Condition":{"StringEquals":{"sts:ExternalId":"not-for-output"}}}`
 	for _, raw := range []string{statement, "[" + statement + "]"} {

@@ -4,9 +4,10 @@ package cmd
 import (
 	"bytes"
 	"context"
-	"github.com/chenrui333/terraformer/internal/inventory"
 	"os"
 	"testing"
+
+	"github.com/chenrui333/terraformer/internal/inventory"
 )
 
 func TestInventoryWithoutOutputFiles(t *testing.T) {

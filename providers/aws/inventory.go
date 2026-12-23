@@ -6,12 +6,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
@@ -42,7 +46,21 @@ func Inventory(ctx context.Context, profile, region string, kinds []string) (inv
 	if region == "global" {
 		endpoint = ""
 	}
-	cfg, err := loadAWSConfig(ctx, profile, endpoint)
+	options := []func(*config.LoadOptions) error{
+		config.WithRegion(endpoint), config.WithDefaultRegion("us-east-1"),
+		config.WithAssumeRoleCredentialOptions(func(o *stscreds.AssumeRoleOptions) {
+			o.TokenProvider = func() (string, error) {
+				fmt.Fprint(os.Stderr, "Assume Role MFA token code: ")
+				var token string
+				_, err := fmt.Fscan(os.Stdin, &token)
+				return token, err
+			}
+		}),
+	}
+	if profile != "" {
+		options = append(options, config.WithSharedConfigProfile(profile))
+	}
+	cfg, err := config.LoadDefaultConfig(ctx, options...)
 	if err != nil {
 		return empty, errors.New("cannot initialize AWS inventory")
 	}
@@ -92,10 +110,10 @@ func scanInventory(ctx context.Context, cfg aws.Config, region string, kinds []s
 func collectInventory(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
 	var token *string
 	seen := map[string]bool{}
-	add := func(id, name, owner string, external bool, config map[string]string, deps ...string) {
+	add := func(id, name, owner string, external bool, config map[string]string, deps ...string) *inventory.Resource {
 		if id == "" || owner == "" {
 			c.Status = inventory.Incomplete
-			return
+			return nil
 		}
 		item := inventory.Resource{ID: id, Name: name, Ownership: "account", Evidence: []string{"caller-account"}, Config: config}
 		if owner != account {
@@ -111,6 +129,7 @@ func collectInventory(ctx context.Context, cfg aws.Config, account string, c *in
 			}
 		}
 		c.Resources = append(c.Resources, item)
+		return &c.Resources[len(c.Resources)-1]
 	}
 	var ec *ec2SDKReader
 	var db *rdsSDKReader
@@ -186,7 +205,8 @@ func collectInventory(ctx context.Context, cfg aws.Config, account string, c *in
 				if len(v.OptionGroupMemberships) == 1 {
 					config["option_group"] = aws.ToString(v.OptionGroupMemberships[0].OptionGroupName)
 				}
-				add(aws.ToString(v.DbiResourceId), aws.ToString(v.DBInstanceIdentifier), account, cluster != "" || engine == "neptune" || strings.HasPrefix(engine, "docdb"), config, cluster)
+				item := add(aws.ToString(v.DbiResourceId), aws.ToString(v.DBInstanceIdentifier), account, cluster != "" || rdsForeignEngine(v.Engine), config, cluster)
+				checkInventoryDB(item, v.DBInstanceStatus)
 			}
 		case "aws_rds_cluster":
 			p, err := db.DescribeDBClusters(ctx, &rds.DescribeDBClustersInput{Marker: token})
@@ -197,7 +217,8 @@ func collectInventory(ctx context.Context, cfg aws.Config, account string, c *in
 			for _, v := range p.DBClusters {
 				name := aws.ToString(v.DBClusterIdentifier)
 				engine := aws.ToString(v.Engine)
-				add(name, name, account, !strings.HasPrefix(engine, "aurora"), map[string]string{"engine": engine, "engine_version": aws.ToString(v.EngineVersion), "parameter_group": aws.ToString(v.DBClusterParameterGroup), "encrypted": strconv.FormatBool(aws.ToBool(v.StorageEncrypted)), "port": strconv.Itoa(int(aws.ToInt32(v.Port)))})
+				item := add(name, name, account, rdsForeignEngine(v.Engine), map[string]string{"engine": engine, "engine_version": aws.ToString(v.EngineVersion), "parameter_group": aws.ToString(v.DBClusterParameterGroup), "encrypted": strconv.FormatBool(aws.ToBool(v.StorageEncrypted)), "port": strconv.Itoa(int(aws.ToInt32(v.Port)))})
+				checkInventoryDB(item, v.Status)
 			}
 		}
 		next := aws.ToString(token)
@@ -211,23 +232,35 @@ func collectInventory(ctx context.Context, cfg aws.Config, account string, c *in
 	}
 }
 
+func checkInventoryDB(item *inventory.Resource, status *string) {
+	if item != nil && item.Ownership == "account" && !rdsStatusImportable(aws.ToString(status)) {
+		item.Ownership = "unknown"
+		item.Evidence = []string{"database-not-ready"}
+	}
+}
+
 // Keep principal edges only; never copy inline policies or conditions.
 func trustedPrincipals(raw string) ([]string, error) {
 	data, err := url.PathUnescape(raw)
 	if err != nil {
 		return nil, err
 	}
-	var doc struct {
-		Statement []struct {
-			Effect    string
-			Principal json.RawMessage
-		}
-	}
-	if json.Unmarshal([]byte(data), &doc) != nil || doc.Statement == nil {
+	var doc struct{ Statement json.RawMessage }
+	if json.Unmarshal([]byte(data), &doc) != nil || len(doc.Statement) == 0 {
 		return nil, errors.New("invalid trust policy")
 	}
+	if doc.Statement[0] == '{' {
+		doc.Statement = append(append([]byte{'['}, doc.Statement...), ']')
+	}
+	var statements []struct {
+		Effect    string
+		Principal json.RawMessage
+	}
+	if json.Unmarshal(doc.Statement, &statements) != nil || len(statements) == 0 {
+		return nil, errors.New("invalid trust statements")
+	}
 	var ids []string
-	for _, s := range doc.Statement {
+	for _, s := range statements {
 		if s.Effect != "Allow" {
 			continue
 		}
@@ -243,11 +276,12 @@ func trustedPrincipals(raw string) ([]string, error) {
 			if value, ok := principal[k]; ok {
 				var one string
 				var many []string
-				if json.Unmarshal(value, &one) == nil {
+				switch {
+				case json.Unmarshal(value, &one) == nil && one != "":
 					ids = append(ids, one)
-				} else if json.Unmarshal(value, &many) == nil {
+				case json.Unmarshal(value, &many) == nil && len(many) > 0:
 					ids = append(ids, many...)
-				} else {
+				default:
 					return nil, errors.New("invalid principal")
 				}
 			}
