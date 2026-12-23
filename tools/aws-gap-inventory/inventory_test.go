@@ -18,6 +18,8 @@ func TestBuildInventoryReportsProviderGapsAndDocsDrift(t *testing.T) {
 	if err := os.MkdirAll(awsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	writeFile(t, filepath.Join(awsDir, "inventory.go"),
+		"package aws\nvar inventoryReads = map[string]string{\"aws_example_missing\": \"example:List\"}\n")
 
 	writeFile(t, filepath.Join(awsDir, "aws_provider.go"),
 		"package aws\n\n"+

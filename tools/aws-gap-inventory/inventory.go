@@ -242,7 +242,9 @@ func scanTerraformerResources(awsDir string) (resourceFamilySet, error) {
 		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
-		if filepath.Base(path) == "aws_provider.go" {
+		// Registration and read-only inventory mention type names but
+		// neither emits Terraform resources.
+		if name := filepath.Base(path); name == "aws_provider.go" || name == "inventory.go" {
 			return nil
 		}
 
