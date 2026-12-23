@@ -445,6 +445,9 @@ func (g *AccessGenerator) appendAccountAccessInfrastructureTargetResources(ctx c
 			map[string]interface{}{},
 		)
 		setCloudflareImportID(&resource, fmt.Sprintf("%s/%s", accountID, target.ID))
+		// A seeded read retains an empty object for the absent IP family.
+		// Import keeps it null on IPv4-only and IPv6-only targets.
+		resource.InstanceState.Meta[tfcompat.MetaKeyImportBeforeRead] = true
 		g.Resources = append(g.Resources, resource)
 	}
 	return nil

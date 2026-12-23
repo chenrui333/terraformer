@@ -73,7 +73,8 @@ def case(key):
         checks = {
             custom["uid"]: lambda: (attrs["account_id"], attrs["custom_html"]) == (ACCOUNT_ID, custom["custom_html"]),
             tag["name"]: lambda: (attrs["account_id"], attrs["name"]) == (ACCOUNT_ID, tag["name"]),
-            target["id"]: lambda: (attrs["account_id"], attrs["ip"]["ipv4"]) == (ACCOUNT_ID, target["ip"]["ipv4"]),
+            target["id"]: lambda: (attrs["account_id"], attrs["ip"]["ipv4"], attrs["ip"]["ipv6"]) == (
+                ACCOUNT_ID, target["ip"]["ipv4"], None),
             staff["id"]: lambda: (rule["email_domain"], attrs["account_id"]) == ({"domain": "example.test"}, ACCOUNT_ID),
             services["id"]: lambda: rule["any_valid_service_token"] == {},
             zoned["id"]: lambda: (rule["everyone"], attrs["zone_id"], attrs["account_id"]) == ({}, ZONE["id"], None),
