@@ -3,12 +3,64 @@
 package aws
 
 import (
+	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 )
+
+func TestScalingChildDenial(t *testing.T) {
+	for _, tc := range []struct {
+		name, action, kind string
+		partial            bool
+	}{
+		{"optional", "DescribeLifecycleHooks", "", false},
+		{"selected hook", "DescribeLifecycleHooks", "autoscaling_lifecycle_hook", false},
+		{"selected schedule", "DescribeScheduledActions", "autoscaling_schedule", false},
+		{"selected policy", "DescribePolicies", "autoscaling_policy", false},
+		{"partial schedule", "DescribeScheduledActions", "", true},
+		{"partial policy", "DescribePolicies", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := AutoScalingGenerator{AWSService: discoveryService(func(req *http.Request) (*http.Response, error) {
+				action, fields := queryAction(t, req)
+				var body string
+				switch action {
+				case "DescribeAutoScalingGroups":
+					body = "<AutoScalingGroups><member><AutoScalingGroupName>blue</AutoScalingGroupName></member></AutoScalingGroups>"
+				case tc.action:
+					if !tc.partial || fields.Get("NextToken") == "more" {
+						return discoveryXML(403, "<ErrorResponse><Error><Code>AccessDenied</Code></Error></ErrorResponse>")
+					}
+					body = "<NextToken>more</NextToken>"
+				case "DescribePolicies":
+					body = "<ScalingPolicies><member><PolicyName>cpu</PolicyName></member></ScalingPolicies>"
+				case "DescribeLaunchTemplates":
+					return discoveryXML(200, "<DescribeLaunchTemplatesResponse/>")
+				}
+				return discoveryXML(200, fmt.Sprintf("<%[1]sResponse><%[1]sResult>%[2]s</%[1]sResult></%[1]sResponse>", action, body))
+			})}
+			if tc.kind != "" {
+				if err := g.ParseFilters([]string{tc.kind + "=blue/child"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := g.InitResources()
+			if tc.kind != "" || tc.partial {
+				if err == nil || !strings.Contains(err.Error(), "AccessDenied") {
+					t.Fatalf("lost %s denial: %v", tc.action, err)
+				}
+				return
+			}
+			if err != nil || len(g.Resources) != 2 || g.Resources[0].InstanceState.ID != "blue/cpu" || g.Resources[1].InstanceState.ID != "blue" {
+				t.Fatalf("unrelated group or policy lost: %v, %v", err, g.Resources)
+			}
+		})
+	}
+}
 
 func TestScalingChildScopeAndOwnership(t *testing.T) {
 	g := AutoScalingGenerator{}
@@ -20,9 +72,9 @@ func TestScalingChildScopeAndOwnership(t *testing.T) {
 	if len(scope) != 1 || len(groups) != 1 || !groups["blue"] || !g.wantsScaling("launch_template") || g.wantsScaling("launch_configuration") {
 		t.Fatalf("wrong mixed launch and scaling selection: %v", scope)
 	}
-	g.addChild("policy", "blue", "cpu")
-	g.addChild("policy", "blue", "cpu/extra")
-	g.addChild("policy", "green", "cpu")
+	g.addChild("aws_autoscaling_policy", "blue", "cpu")
+	g.addChild("aws_autoscaling_policy", "blue", "cpu/extra")
+	g.addChild("aws_autoscaling_policy", "green", "cpu")
 	g.InitialCleanup()
 	if len(g.Resources) != 2 || g.Resources[0].ResourceName == g.Resources[1].ResourceName || g.Resources[0].InstanceState.Meta["import_id"] != "blue/cpu" {
 		t.Fatalf("invalid child identities: %v", g.Resources)

@@ -74,7 +74,9 @@ func (g *AutoScalingGenerator) loadAutoScalingGroups(svc *autoscalingSDKReader) 
 
 func (g *AutoScalingGenerator) loadGroups(svc *autoscalingSDKReader, scope map[string]map[string]bool, names []string) error {
 	seen := awsPageTokens{}
-	p := autoscaling.NewDescribeAutoScalingGroupsPaginator(svc, &autoscaling.DescribeAutoScalingGroupsInput{AutoScalingGroupNames: names})
+	p := autoscaling.NewDescribeAutoScalingGroupsPaginator(svc, &autoscaling.DescribeAutoScalingGroupsInput{
+		AutoScalingGroupNames: names, IncludeManagedResources: aws.Bool(false),
+	})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
@@ -97,7 +99,9 @@ func (g *AutoScalingGenerator) loadGroups(svc *autoscalingSDKReader, scope map[s
 				{"autoscaling_policy", g.loadPolicies},
 			} {
 				if groups, ok := scope[loader.kind]; ok && (groups == nil || groups[resourceName]) {
-					if err := loader.load(svc, resourceName); err != nil {
+					if err := g.loadOptional(loader.kind+" for "+resourceName, func() error {
+						return loader.load(svc, resourceName)
+					}, loader.kind); err != nil {
 						return err
 					}
 				}
@@ -135,7 +139,7 @@ func (g *AutoScalingGenerator) addChild(kind, group, name string) {
 		return
 	}
 	id := group + "/" + name
-	r := terraformutils.NewSimpleResource(id, awsResourceNameWithLengths(group, name), "aws_autoscaling_"+kind, "aws", nil)
+	r := terraformutils.NewSimpleResource(id, awsResourceNameWithLengths(group, name), kind, "aws", nil)
 	g.Resources = append(g.Resources, awsImportFirst(r, id))
 }
 
@@ -146,14 +150,16 @@ func (g *AutoScalingGenerator) loadHooks(svc *autoscalingSDKReader, group string
 		return err
 	}
 	for _, hook := range out.LifecycleHooks {
-		g.addChild("lifecycle_hook", group, StringValue(hook.LifecycleHookName))
+		g.addChild("aws_autoscaling_lifecycle_hook", group, StringValue(hook.LifecycleHookName))
 	}
 	return nil
 }
 
 func (g *AutoScalingGenerator) loadSchedules(svc *autoscalingSDKReader, group string) error {
 	seen := awsPageTokens{}
-	p := autoscaling.NewDescribeScheduledActionsPaginator(svc, &autoscaling.DescribeScheduledActionsInput{AutoScalingGroupName: &group})
+	p := autoscaling.NewDescribeScheduledActionsPaginator(svc, &autoscaling.DescribeScheduledActionsInput{
+		AutoScalingGroupName: &group, IncludeManagedResources: aws.Bool(false),
+	})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
@@ -163,7 +169,7 @@ func (g *AutoScalingGenerator) loadSchedules(svc *autoscalingSDKReader, group st
 			return err
 		}
 		for _, action := range page.ScheduledUpdateGroupActions {
-			g.addChild("schedule", group, StringValue(action.ScheduledActionName))
+			g.addChild("aws_autoscaling_schedule", group, StringValue(action.ScheduledActionName))
 		}
 	}
 	return nil
@@ -171,7 +177,9 @@ func (g *AutoScalingGenerator) loadSchedules(svc *autoscalingSDKReader, group st
 
 func (g *AutoScalingGenerator) loadPolicies(svc *autoscalingSDKReader, group string) error {
 	seen := awsPageTokens{}
-	p := autoscaling.NewDescribePoliciesPaginator(svc, &autoscaling.DescribePoliciesInput{AutoScalingGroupName: &group})
+	p := autoscaling.NewDescribePoliciesPaginator(svc, &autoscaling.DescribePoliciesInput{
+		AutoScalingGroupName: &group, IncludeManagedResources: aws.Bool(false),
+	})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
@@ -183,7 +191,7 @@ func (g *AutoScalingGenerator) loadPolicies(svc *autoscalingSDKReader, group str
 		for _, policy := range page.ScalingPolicies {
 			name := StringValue(policy.PolicyName)
 			if !strings.HasPrefix(name, "ECSManagedAutoScalingPolicy-") {
-				g.addChild("policy", group, name)
+				g.addChild("aws_autoscaling_policy", group, name)
 			}
 		}
 	}
@@ -221,13 +229,16 @@ func (g *AutoScalingGenerator) loadLaunchConfigurations(svc *autoscalingSDKReade
 func (g *AutoScalingGenerator) loadLaunchTemplates(config aws.Config) error {
 	ec2svc := (*ec2SDKReader)(ec2.NewFromConfig(config))
 
-	p := ec2.NewDescribeLaunchTemplatesPaginator(ec2svc, &ec2.DescribeLaunchTemplatesInput{})
+	p := ec2.NewDescribeLaunchTemplatesPaginator(ec2svc, &ec2.DescribeLaunchTemplatesInput{IncludeManagedResources: aws.Bool(false)})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
 		for _, lt := range page.LaunchTemplates {
+			if strings.Contains(StringValue(lt.CreatedBy), ":assumed-role/AWSServiceRoleForAmazonEKSNodegroup/") {
+				continue
+			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 				StringValue(lt.LaunchTemplateId),
 				StringValue(lt.LaunchTemplateName),
@@ -292,6 +303,15 @@ func (g *AutoScalingGenerator) PostConvertHook() error {
 		}
 		delete(resource.Item, "initial_lifecycle_hook")
 		delete(resource.Item, "name_prefix")
+		if subnets, _ := resource.Item["vpc_zone_identifier"].([]any); len(subnets) != 0 {
+			delete(resource.Item, "availability_zones")
+		}
+		if templates, _ := resource.Item["launch_template"].([]any); len(templates) != 0 {
+			template := templates[0].(map[string]any)
+			if id, _ := template["id"].(string); id != "" {
+				delete(template, "name")
+			}
+		}
 		if lcName, exist := resource.InstanceState.Attributes["launch_configuration"]; exist {
 			if reference, ok := g.launchConfigurationReference(lcName); ok {
 				if resource.Item == nil {

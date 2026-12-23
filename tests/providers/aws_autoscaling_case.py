@@ -26,6 +26,13 @@ def case(key):
     ]
     for row in policies:
         row.update(Enabled=True, PolicyARN=f"{arn}:scalingPolicy:1:autoScalingGroupName/blue:policyName/{row['PolicyName']}")
+    blue = {"AutoScalingGroupName": "blue", "AutoScalingGroupARN": f"{arn}:autoScalingGroup:1:autoScalingGroupName/blue",
+            "MinSize": 0, "MaxSize": 5, "DesiredCapacity": 3, "DefaultCooldown": 300, "HealthCheckType": "EC2",
+            "HealthCheckGracePeriod": 300, "AvailabilityZones": items("member", REGION + "a"),
+            "VPCZoneIdentifier": "subnet-0123456789abcdef0", "NewInstancesProtectedFromScaleIn": False,
+            "AvailabilityZoneDistribution": {"CapacityDistributionStrategy": "balanced-best-effort"},
+            "CapacityReservationSpecification": {"CapacityReservationPreference": "default"},
+            "LaunchTemplate": {"LaunchTemplateId": "lt-0123456789abcdef0", "LaunchTemplateName": "workers", "Version": "3"}}
     actions = {
         "DescribeLifecycleHooks": ("LifecycleHooks", "LifecycleHookName", [hook]),
         "DescribeScheduledActions": ("ScheduledUpdateGroupActions", "ScheduledActionName", schedules),
@@ -34,8 +41,12 @@ def case(key):
 
     def respond(action, params):
         if action == "DescribeAutoScalingGroups":
+            if params == {"AutoScalingGroupNames.member.1": "blue"}:
+                return xml(AutoScalingGroups=items("member", blue))
+            if params.pop("IncludeManagedResources", None) != "false":
+                return None
             if not params:
-                return xml(AutoScalingGroups=items("member", {"AutoScalingGroupName": "blue"}), NextToken="more")
+                return xml(AutoScalingGroups=items("member", blue), NextToken="more")
             if params == {"NextToken": "more"}:
                 return xml(AutoScalingGroups=items("member", {"AutoScalingGroupName": "green"},
                            {"AutoScalingGroupName": "managed", "Tags": items("member", {"Key": "eks:nodegroup-name", "Value": "workers"})}))
@@ -52,6 +63,8 @@ def case(key):
             name = params.pop(selector)
             rows = [r for r in rows if r[field] == name]
         elif len(rows) > 1:
+            if params.pop("IncludeManagedResources", None) != "false":
+                return None
             if not params:
                 rows, token = rows[:1], "next"
             elif params.pop("NextToken", None) == "next":
@@ -64,6 +77,11 @@ def case(key):
 
     def identity(kind, attrs):
         name = attrs["id"]
+        if kind == "aws_autoscaling_group":
+            if (attrs["arn"] != blue["AutoScalingGroupARN"] or attrs["vpc_zone_identifier"] != [blue["VPCZoneIdentifier"]]
+                    or attrs["launch_template"][0]["id"] != blue["LaunchTemplate"]["LaunchTemplateId"]):
+                raise RuntimeError("wrong scaling group or instance source")
+            return name
         if kind == "aws_autoscaling_schedule":
             row = next(s for s in schedules if s["ScheduledActionName"] == name)
             if (attrs["scheduled_action_name"], attrs["desired_capacity"], attrs["recurrence"], attrs["time_zone"]) != (
@@ -86,13 +104,13 @@ def case(key):
 
     fixture = query_case(
         key, "auto_scaling", "autoscaling", respond,
-        flags=["--filter=Type=autoscaling_lifecycle_hook;Name=name;Value=drain",
+        flags=["--filter=autoscaling_group=blue", "--filter=Type=autoscaling_lifecycle_hook;Name=name;Value=drain",
                "--filter=Type=autoscaling_schedule;Name=autoscaling_group_name;Value=blue",
                "--filter=Type=autoscaling_policy;Name=autoscaling_group_name;Value=blue"],
-        expected={"aws_autoscaling_lifecycle_hook": ["blue/drain", "green/drain"],
+        expected={"aws_autoscaling_group": ["blue"], "aws_autoscaling_lifecycle_hook": ["blue/drain", "green/drain"],
                   "aws_autoscaling_schedule": ["blue/close", "blue/open"],
                   "aws_autoscaling_policy": ["blue/burst", "blue/cpu", "blue/step"]},
-        discovery=["DescribeAutoScalingGroups", *actions], reads=list(actions),
+        discovery=["DescribeAutoScalingGroups", *actions], reads=["DescribeAutoScalingGroups", *actions],
     )
     fixture["identity"] = identity
     return fixture

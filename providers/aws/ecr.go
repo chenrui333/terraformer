@@ -18,6 +18,8 @@ import (
 
 var ecrAllowEmptyValues = []string{"tags."}
 
+var ecrRepositoryTypes = []string{"aws_ecr_repository", "aws_ecr_repository_policy", "aws_ecr_lifecycle_policy"}
+
 // Keep this list aligned with the AWS provider v5.100 aws_ecr_account_setting schema.
 var ecrAccountSettingNames = []string{
 	"BASIC_SCAN_TYPE_VERSION",
@@ -56,7 +58,8 @@ func (g *EcrGenerator) InitResources() error {
 	scope := map[string]map[string]bool{}
 	names := map[string]bool{}
 	list := false
-	for _, kind := range []string{"ecr_repository", "ecr_repository_policy", "ecr_lifecycle_policy"} {
+	for _, resourceType := range ecrRepositoryTypes {
+		kind := strings.TrimPrefix(resourceType, "aws_")
 		if !awsWantsTypes(g.Filter, "ecr_", kind) {
 			continue
 		}
@@ -64,9 +67,10 @@ func (g *EcrGenerator) InitResources() error {
 		if kind == "ecr_repository" {
 			field = "name"
 		}
-		scope[kind] = awsLookupValues(g.Filter, kind, "id", field)
-		list = list || scope[kind] == nil
-		maps.Copy(names, scope[kind])
+		selected := awsLookupValues(g.Filter, kind, "id", field)
+		scope[resourceType] = selected
+		list = list || selected == nil
+		maps.Copy(names, selected)
 	}
 	if list {
 		return g.loadRepositories(svc, scope, nil)
@@ -101,7 +105,7 @@ func (g *EcrGenerator) loadRepositories(svc *ecrSDKReader, scope map[string]map[
 				continue
 			}
 			start := len(g.Resources)
-			for _, kind := range []string{"ecr_repository", "ecr_repository_policy", "ecr_lifecycle_policy"} {
+			for _, kind := range ecrRepositoryTypes {
 				if selected, ok := scope[kind]; !ok || selected != nil && !selected[name] {
 					continue
 				}
@@ -111,13 +115,13 @@ func (g *EcrGenerator) loadRepositories(svc *ecrSDKReader, scope map[string]map[
 					break
 				}
 				if err != nil {
-					if err := g.skipOptional(fmt.Sprintf("%s for %q", kind, name), err, "aws_"+kind); err != nil {
+					if err := g.skipOptional(fmt.Sprintf("%s for %q", kind, name), err, kind); err != nil {
 						return err
 					}
 					continue
 				}
 				if exists {
-					g.Resources = append(g.Resources, terraformutils.NewSimpleResource(name, name, "aws_"+kind, "aws", ecrAllowEmptyValues))
+					g.Resources = append(g.Resources, terraformutils.NewSimpleResource(name, name, kind, "aws", ecrAllowEmptyValues))
 				}
 			}
 		}
@@ -127,7 +131,7 @@ func (g *EcrGenerator) loadRepositories(svc *ecrSDKReader, scope map[string]map[
 
 func ecrRepositoryResource(svc *ecrSDKReader, repo types.Repository, kind string) (bool, error) {
 	switch kind {
-	case "ecr_repository_policy":
+	case "aws_ecr_repository_policy":
 		out, err := svc.GetRepositoryPolicy(context.TODO(), &ecr.GetRepositoryPolicyInput{
 			RepositoryName: repo.RepositoryName, RegistryId: repo.RegistryId,
 		})
@@ -136,7 +140,7 @@ func ecrRepositoryResource(svc *ecrSDKReader, repo types.Repository, kind string
 			return false, nil
 		}
 		return err == nil && StringValue(out.PolicyText) != "", err
-	case "ecr_lifecycle_policy":
+	case "aws_ecr_lifecycle_policy":
 		out, err := svc.GetLifecyclePolicy(context.TODO(), &ecr.GetLifecyclePolicyInput{
 			RepositoryName: repo.RepositoryName, RegistryId: repo.RegistryId,
 		})
