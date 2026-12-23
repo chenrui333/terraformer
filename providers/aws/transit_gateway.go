@@ -86,7 +86,7 @@ func (g *TransitGatewayGenerator) getTransitGateways(svc *ec2SDKReader, accountI
 	return localTGWs, nil
 }
 
-func (g *TransitGatewayGenerator) getTransitGatewayRouteTables(svc ec2.DescribeTransitGatewayRouteTablesAPIClient) error {
+func (g *TransitGatewayGenerator) getTransitGatewayRouteTables(svc ec2.DescribeTransitGatewayRouteTablesAPIClient, local map[string]struct{}, loadChildren func(types.TransitGatewayRouteTable) error) error {
 	seen := awsPageTokens{}
 	p := ec2.NewDescribeTransitGatewayRouteTablesPaginator(svc, &ec2.DescribeTransitGatewayRouteTablesInput{})
 	for p.HasMorePages() {
@@ -100,6 +100,17 @@ func (g *TransitGatewayGenerator) getTransitGatewayRouteTables(svc ec2.DescribeT
 		for _, tgwrt := range page.TransitGatewayRouteTables {
 			id := StringValue(tgwrt.TransitGatewayRouteTableId)
 			if tgwrt.State != types.TransitGatewayRouteTableStateAvailable || id == "" {
+				continue
+			}
+			if _, owned := local[StringValue(tgwrt.TransitGatewayId)]; !owned {
+				continue
+			}
+			if loadChildren != nil {
+				if err := loadChildren(tgwrt); err != nil {
+					return err
+				}
+			}
+			if !g.shouldLoadTransitGatewayResource(transitGatewayRouteTableResourceType) {
 				continue
 			}
 			// EC2 doesn't say whether AWS or a user created a default table.
@@ -212,95 +223,91 @@ func newTransitGatewayPeeringAttachmentResource(att types.TransitGatewayPeeringA
 	), true
 }
 
-func (g *TransitGatewayGenerator) getTransitGatewayRouteTableAssociations(svc *ec2SDKReader, loadAssociations, loadPropagations bool) error {
-	if !loadAssociations && !loadPropagations {
-		return nil
+func (g *TransitGatewayGenerator) selectsRoutingChild(kind, tableID string) bool {
+	return g.shouldLoadTransitGatewayResource(kind) && awsIDFiltersMatch(g.Filter, strings.TrimPrefix(kind, "aws_"), func(id string) bool {
+		return strings.HasPrefix(id, tableID+transitGatewayResourceIDSeparator)
+	})
+}
+
+func (g *TransitGatewayGenerator) getTransitGatewayRouteTableChildren(svc *ec2SDKReader, rt types.TransitGatewayRouteTable) error {
+	tableID := StringValue(rt.TransitGatewayRouteTableId)
+	isDefaultAssociation := rt.DefaultAssociationRouteTable != nil && *rt.DefaultAssociationRouteTable
+	isDefaultPropagation := rt.DefaultPropagationRouteTable != nil && *rt.DefaultPropagationRouteTable
+
+	if !isDefaultAssociation && g.selectsRoutingChild(transitGatewayRouteTableAssociationResourceType, tableID) {
+		tokens := awsPageTokens{}
+		assocPages := ec2.NewGetTransitGatewayRouteTableAssociationsPaginator(svc, &ec2.GetTransitGatewayRouteTableAssociationsInput{
+			TransitGatewayRouteTableId: rt.TransitGatewayRouteTableId,
+		})
+		for assocPages.HasMorePages() {
+			assocPage, err := assocPages.NextPage(context.TODO())
+			if err != nil {
+				return err
+			}
+			if err := tokens.check("GetTransitGatewayRouteTableAssociations", assocPage.NextToken, false); err != nil {
+				return err
+			}
+			for _, assoc := range assocPage.Associations {
+				if assoc.State != types.TransitGatewayAssociationStateAssociated || StringValue(assoc.TransitGatewayAttachmentId) == "" {
+					continue
+				}
+				id := tableID + "_" + StringValue(assoc.TransitGatewayAttachmentId)
+				g.Resources = append(g.Resources, terraformutils.NewResource(
+					id,
+					id,
+					transitGatewayRouteTableAssociationResourceType,
+					"aws",
+					map[string]string{
+						"transit_gateway_attachment_id":  StringValue(assoc.TransitGatewayAttachmentId),
+						"transit_gateway_route_table_id": tableID,
+					},
+					tgwAllowEmptyValues,
+					map[string]interface{}{},
+				))
+			}
+		}
 	}
-	seen := awsPageTokens{}
-	rtPages := ec2.NewDescribeTransitGatewayRouteTablesPaginator(svc, &ec2.DescribeTransitGatewayRouteTablesInput{})
-	for rtPages.HasMorePages() {
-		rtPage, err := rtPages.NextPage(context.TODO())
-		if err != nil {
+
+	if !isDefaultPropagation && g.selectsRoutingChild(transitGatewayRouteTablePropagationResourceType, tableID) {
+		tokens := awsPageTokens{}
+		propPages := ec2.NewGetTransitGatewayRouteTablePropagationsPaginator(svc, &ec2.GetTransitGatewayRouteTablePropagationsInput{
+			TransitGatewayRouteTableId: rt.TransitGatewayRouteTableId,
+		})
+		for propPages.HasMorePages() {
+			propPage, err := propPages.NextPage(context.TODO())
+			if err != nil {
+				return err
+			}
+			if err := tokens.check("GetTransitGatewayRouteTablePropagations", propPage.NextToken, false); err != nil {
+				return err
+			}
+			for _, prop := range propPage.TransitGatewayRouteTablePropagations {
+				if prop.State != types.TransitGatewayPropagationStateEnabled || StringValue(prop.TransitGatewayAttachmentId) == "" {
+					continue
+				}
+				id := tableID + "_" + StringValue(prop.TransitGatewayAttachmentId)
+				g.Resources = append(g.Resources, terraformutils.NewResource(
+					id,
+					id,
+					transitGatewayRouteTablePropagationResourceType,
+					"aws",
+					map[string]string{
+						"transit_gateway_attachment_id":  StringValue(prop.TransitGatewayAttachmentId),
+						"transit_gateway_route_table_id": tableID,
+					},
+					tgwAllowEmptyValues,
+					map[string]interface{}{},
+				))
+			}
+		}
+	}
+	if g.selectsRoutingChild(transitGatewayPrefixListReferenceResourceType, tableID) {
+		if err := g.getTransitGatewayPrefixListReferences(svc, tableID); err != nil {
 			return err
 		}
-		if err := seen.check("DescribeTransitGatewayRouteTables", rtPage.NextToken, false); err != nil {
-			return err
-		}
-		for _, rt := range rtPage.TransitGatewayRouteTables {
-			if rt.State != types.TransitGatewayRouteTableStateAvailable {
-				continue
-			}
-			isDefaultAssociation := rt.DefaultAssociationRouteTable != nil && *rt.DefaultAssociationRouteTable
-			isDefaultPropagation := rt.DefaultPropagationRouteTable != nil && *rt.DefaultPropagationRouteTable
-
-			if loadAssociations && !isDefaultAssociation {
-				tokens := awsPageTokens{}
-				assocPages := ec2.NewGetTransitGatewayRouteTableAssociationsPaginator(svc, &ec2.GetTransitGatewayRouteTableAssociationsInput{
-					TransitGatewayRouteTableId: rt.TransitGatewayRouteTableId,
-				})
-				for assocPages.HasMorePages() {
-					assocPage, err := assocPages.NextPage(context.TODO())
-					if err != nil {
-						return err
-					}
-					if err := tokens.check("GetTransitGatewayRouteTableAssociations", assocPage.NextToken, false); err != nil {
-						return err
-					}
-					for _, assoc := range assocPage.Associations {
-						if assoc.State != types.TransitGatewayAssociationStateAssociated {
-							continue
-						}
-						id := StringValue(rt.TransitGatewayRouteTableId) + "_" + StringValue(assoc.TransitGatewayAttachmentId)
-						g.Resources = append(g.Resources, terraformutils.NewResource(
-							id,
-							id,
-							transitGatewayRouteTableAssociationResourceType,
-							"aws",
-							map[string]string{
-								"transit_gateway_attachment_id":  StringValue(assoc.TransitGatewayAttachmentId),
-								"transit_gateway_route_table_id": StringValue(rt.TransitGatewayRouteTableId),
-							},
-							tgwAllowEmptyValues,
-							map[string]interface{}{},
-						))
-					}
-				}
-			}
-
-			if loadPropagations && !isDefaultPropagation {
-				tokens := awsPageTokens{}
-				propPages := ec2.NewGetTransitGatewayRouteTablePropagationsPaginator(svc, &ec2.GetTransitGatewayRouteTablePropagationsInput{
-					TransitGatewayRouteTableId: rt.TransitGatewayRouteTableId,
-				})
-				for propPages.HasMorePages() {
-					propPage, err := propPages.NextPage(context.TODO())
-					if err != nil {
-						return err
-					}
-					if err := tokens.check("GetTransitGatewayRouteTablePropagations", propPage.NextToken, false); err != nil {
-						return err
-					}
-					for _, prop := range propPage.TransitGatewayRouteTablePropagations {
-						if prop.State != types.TransitGatewayPropagationStateEnabled {
-							continue
-						}
-						id := StringValue(rt.TransitGatewayRouteTableId) + "_" + StringValue(prop.TransitGatewayAttachmentId)
-						g.Resources = append(g.Resources, terraformutils.NewResource(
-							id,
-							id,
-							transitGatewayRouteTablePropagationResourceType,
-							"aws",
-							map[string]string{
-								"transit_gateway_attachment_id":  StringValue(prop.TransitGatewayAttachmentId),
-								"transit_gateway_route_table_id": StringValue(rt.TransitGatewayRouteTableId),
-							},
-							tgwAllowEmptyValues,
-							map[string]interface{}{},
-						))
-					}
-				}
-			}
-		}
+	}
+	if g.selectsRoutingChild(transitGatewayRouteResourceType, tableID) {
+		return g.getTransitGatewayStaticRoutes(svc, tableID)
 	}
 	return nil
 }
@@ -443,40 +450,6 @@ func (g *TransitGatewayGenerator) getTransitGatewayPolicyTableAssociations(svc *
 		for _, association := range page.Associations {
 			if resource, ok := newTransitGatewayPolicyTableAssociationResource(association); ok {
 				g.Resources = append(g.Resources, resource)
-			}
-		}
-	}
-	return nil
-}
-
-func (g *TransitGatewayGenerator) getTransitGatewayRouteTableAddOns(svc *ec2SDKReader, loadPrefixListReferences, loadRoutes bool) error {
-	if !loadPrefixListReferences && !loadRoutes {
-		return nil
-	}
-	seen := awsPageTokens{}
-	rtPages := ec2.NewDescribeTransitGatewayRouteTablesPaginator(svc, &ec2.DescribeTransitGatewayRouteTablesInput{})
-	for rtPages.HasMorePages() {
-		rtPage, err := rtPages.NextPage(context.TODO())
-		if err != nil {
-			return err
-		}
-		if err := seen.check("DescribeTransitGatewayRouteTables", rtPage.NextToken, false); err != nil {
-			return err
-		}
-		for _, rt := range rtPage.TransitGatewayRouteTables {
-			if rt.State != types.TransitGatewayRouteTableStateAvailable {
-				continue
-			}
-			routeTableID := StringValue(rt.TransitGatewayRouteTableId)
-			if loadPrefixListReferences {
-				if err := g.getTransitGatewayPrefixListReferences(svc, routeTableID); err != nil {
-					return err
-				}
-			}
-			if loadRoutes {
-				if err := g.getTransitGatewayStaticRoutes(svc, routeTableID); err != nil {
-					return err
-				}
 			}
 		}
 	}
@@ -925,7 +898,9 @@ func (g *TransitGatewayGenerator) InitResources() error {
 	loadPeeringResources := loadPeeringAttachments || loadPeeringAttachmentAccepters
 	loadVpcAttachments := g.shouldLoadTransitGatewayResource(transitGatewayVpcAttachmentResourceType)
 	var accountID string
-	if loadTransitGateways || loadPeeringResources || loadVpcAttachments {
+	loadRouting := g.shouldLoadTransitGatewayResource(transitGatewayRouteTableResourceType, transitGatewayRouteTableAssociationResourceType,
+		transitGatewayRouteTablePropagationResourceType, transitGatewayPrefixListReferenceResourceType, transitGatewayRouteResourceType)
+	if loadTransitGateways || loadPeeringResources || loadVpcAttachments || loadRouting {
 		account, err := g.getAccountNumber(config)
 		if err != nil {
 			return err
@@ -936,15 +911,17 @@ func (g *TransitGatewayGenerator) InitResources() error {
 		}
 	}
 	localTGWs := map[string]struct{}{}
-	if loadTransitGateways || loadPeeringResources {
+	if loadTransitGateways || loadPeeringResources || loadRouting {
 		var err error
 		localTGWs, err = g.getTransitGateways(svc, accountID, loadTransitGateways)
 		if err != nil {
 			return err
 		}
 	}
-	if g.shouldLoadTransitGatewayResource(transitGatewayRouteTableResourceType) {
-		if err := g.getTransitGatewayRouteTables(svc); err != nil {
+	if loadRouting {
+		if err := g.getTransitGatewayRouteTables(svc, localTGWs, func(rt types.TransitGatewayRouteTable) error {
+			return g.getTransitGatewayRouteTableChildren(svc, rt)
+		}); err != nil {
 			return err
 		}
 	}
@@ -980,24 +957,10 @@ func (g *TransitGatewayGenerator) InitResources() error {
 			return err
 		}
 	}
-	loadRouteTableAssociations := g.shouldLoadTransitGatewayResource(transitGatewayRouteTableAssociationResourceType)
-	loadRouteTablePropagations := g.shouldLoadTransitGatewayResource(transitGatewayRouteTablePropagationResourceType)
-	if loadRouteTableAssociations || loadRouteTablePropagations {
-		if err := g.getTransitGatewayRouteTableAssociations(svc, loadRouteTableAssociations, loadRouteTablePropagations); err != nil {
-			return err
-		}
-	}
 	loadPolicyTables := g.shouldLoadTransitGatewayResource(transitGatewayPolicyTableResourceType)
 	loadPolicyTableAssociations := g.shouldLoadTransitGatewayResource(transitGatewayPolicyTableAssociationType)
 	if loadPolicyTables || loadPolicyTableAssociations {
 		if err := g.getTransitGatewayPolicyTables(svc, loadPolicyTables, loadPolicyTableAssociations); err != nil {
-			return err
-		}
-	}
-	loadPrefixListReferences := g.shouldLoadTransitGatewayResource(transitGatewayPrefixListReferenceResourceType)
-	loadRoutes := g.shouldLoadTransitGatewayResource(transitGatewayRouteResourceType)
-	if loadPrefixListReferences || loadRoutes {
-		if err := g.getTransitGatewayRouteTableAddOns(svc, loadPrefixListReferences, loadRoutes); err != nil {
 			return err
 		}
 	}

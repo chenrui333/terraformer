@@ -52,6 +52,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/medialive"
 	"github.com/aws/aws-sdk-go-v2/service/memorydb"
 	"github.com/aws/aws-sdk-go-v2/service/neptune"
+	"github.com/aws/aws-sdk-go-v2/service/networkfirewall"
 	"github.com/aws/aws-sdk-go-v2/service/networkmanager"
 	"github.com/aws/aws-sdk-go-v2/service/opensearch"
 	"github.com/aws/aws-sdk-go-v2/service/organizations"
@@ -1218,6 +1219,10 @@ func (c *elasticloadbalancingv2SDKReader) DescribeRules(ctx context.Context, in 
 	return (*elasticloadbalancingv2.Client)(c).DescribeRules(ctx, in, opts...)
 }
 
+func (c *elasticloadbalancingv2SDKReader) DescribeTags(ctx context.Context, in *elasticloadbalancingv2.DescribeTagsInput, opts ...func(*elasticloadbalancingv2.Options)) (*elasticloadbalancingv2.DescribeTagsOutput, error) {
+	return (*elasticloadbalancingv2.Client)(c).DescribeTags(ctx, in, opts...)
+}
+
 func (c *elasticloadbalancingv2SDKReader) DescribeTargetGroups(ctx context.Context, in *elasticloadbalancingv2.DescribeTargetGroupsInput, opts ...func(*elasticloadbalancingv2.Options)) (*elasticloadbalancingv2.DescribeTargetGroupsOutput, error) {
 	return (*elasticloadbalancingv2.Client)(c).DescribeTargetGroups(ctx, in, opts...)
 }
@@ -1698,6 +1703,32 @@ func (c *neptuneSDKReader) DescribeDBSubnetGroups(ctx context.Context, in *neptu
 
 func (c *neptuneSDKReader) DescribeEventSubscriptions(ctx context.Context, in *neptune.DescribeEventSubscriptionsInput, opts ...func(*neptune.Options)) (*neptune.DescribeEventSubscriptionsOutput, error) {
 	return (*neptune.Client)(c).DescribeEventSubscriptions(ctx, in, opts...)
+}
+
+type networkfirewallSDKReader networkfirewall.Client
+
+func (c *networkfirewallSDKReader) DescribeFirewall(ctx context.Context, in *networkfirewall.DescribeFirewallInput, opts ...func(*networkfirewall.Options)) (*networkfirewall.DescribeFirewallOutput, error) {
+	return (*networkfirewall.Client)(c).DescribeFirewall(ctx, in, opts...)
+}
+
+func (c *networkfirewallSDKReader) DescribeFirewallPolicy(ctx context.Context, in *networkfirewall.DescribeFirewallPolicyInput, opts ...func(*networkfirewall.Options)) (*networkfirewall.DescribeFirewallPolicyOutput, error) {
+	return (*networkfirewall.Client)(c).DescribeFirewallPolicy(ctx, in, opts...)
+}
+
+func (c *networkfirewallSDKReader) DescribeRuleGroup(ctx context.Context, in *networkfirewall.DescribeRuleGroupInput, opts ...func(*networkfirewall.Options)) (*networkfirewall.DescribeRuleGroupOutput, error) {
+	return (*networkfirewall.Client)(c).DescribeRuleGroup(ctx, in, opts...)
+}
+
+func (c *networkfirewallSDKReader) ListFirewallPolicies(ctx context.Context, in *networkfirewall.ListFirewallPoliciesInput, opts ...func(*networkfirewall.Options)) (*networkfirewall.ListFirewallPoliciesOutput, error) {
+	return (*networkfirewall.Client)(c).ListFirewallPolicies(ctx, in, opts...)
+}
+
+func (c *networkfirewallSDKReader) ListFirewalls(ctx context.Context, in *networkfirewall.ListFirewallsInput, opts ...func(*networkfirewall.Options)) (*networkfirewall.ListFirewallsOutput, error) {
+	return (*networkfirewall.Client)(c).ListFirewalls(ctx, in, opts...)
+}
+
+func (c *networkfirewallSDKReader) ListRuleGroups(ctx context.Context, in *networkfirewall.ListRuleGroupsInput, opts ...func(*networkfirewall.Options)) (*networkfirewall.ListRuleGroupsOutput, error) {
+	return (*networkfirewall.Client)(c).ListRuleGroups(ctx, in, opts...)
 }
 
 type networkmanagerSDKReader networkmanager.Client

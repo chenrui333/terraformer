@@ -448,6 +448,7 @@ func (p *AWSProvider) GetSupportedService() map[string]terraformutils.ServiceGen
 		"nacl":                  &AwsFacade{service: &NaclGenerator{}},
 		"nat":                   &AwsFacade{service: &NatGatewayGenerator{}},
 		"neptune":               &AwsFacade{service: &NeptuneGenerator{}},
+		"networkfirewall":       &AwsFacade{service: &NetworkFirewallGenerator{}},
 		"networkmanager":        &AwsFacade{service: &NetworkManagerGenerator{}},
 		"notifications":         &AwsFacade{service: &NotificationsGenerator{}},
 		"notificationscontacts": &AwsFacade{service: &NotificationsContactsGenerator{}},

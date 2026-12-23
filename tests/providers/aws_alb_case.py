@@ -16,7 +16,10 @@ def case(key):
     listener = f"{prefix}:listener/{path}/1111111111111111"
     target = f"{prefix}:targetgroup/fixture-app/2222222222222222"
     task_target = f"{prefix}:targetgroup/fixture-ecs/3333333333333333"
-    names = {target: "fixture-app", task_target: "fixture-ecs"}
+    controller = f"{prefix}:targetgroup/fixture-controller/4444444444444444"
+    rule = f"{prefix}:listener-rule/{path}/1111111111111111/5555555555555555"
+    managed_rule = rule[:-1] + "6"
+    names = {target: "fixture-app", task_target: "fixture-ecs", controller: "fixture-controller"}
     addresses = {target: "10.0.0.9", task_target: "10.0.1.20"}
     cluster = f"arn:aws:ecs:{REGION}:{ACCOUNT}:cluster/web"
     service = f"arn:aws:ecs:{REGION}:{ACCOUNT}:service/web/api"
@@ -69,7 +72,21 @@ def case(key):
         if action == "DescribeListenerAttributes" and params == {"ListenerArn": listener}:
             return attributes({"routing.http.response.server.enabled": "true"})
         if action == "DescribeRules" and params == {"ListenerArn": listener, "PageSize": "400"}:
-            return "<Rules><member><IsDefault>true</IsDefault><Priority>default</Priority></member></Rules>"
+            return """<Rules><member><IsDefault>true</IsDefault><Priority>default</Priority></member></Rules>
+              <NextMarker>paths</NextMarker>"""
+        if action == "DescribeRules":
+            if params == {"ListenerArn": listener, "PageSize": "400", "Marker": "paths"}:
+                selected = [rule, managed_rule]
+            elif params == {"RuleArns.member.1": rule}:
+                selected = [rule]
+            else:
+                return None
+            rules = "".join(f"""<member><RuleArn>{arn}</RuleArn><Priority>{10 + index}</Priority><IsDefault>false</IsDefault>
+              <Conditions><member><Field>path-pattern</Field><PathPatternConfig><Values><member>/private/*</member></Values>
+              </PathPatternConfig></member></Conditions><Actions><member><Order>1</Order><Type>fixed-response</Type>
+              <FixedResponseConfig><StatusCode>403</StatusCode><ContentType>text/plain</ContentType><MessageBody>Forbidden</MessageBody>
+              </FixedResponseConfig></member></Actions></member>""" for index, arn in enumerate(selected))
+            return f"<Rules>{rules}</Rules>"
         if action == "DescribeListenerCertificates" and params.get("ListenerArn") == listener:
             if "Marker" not in params:
                 return f"""<Certificates><member><CertificateArn>{default}</CertificateArn><IsDefault>true</IsDefault></member>
@@ -101,15 +118,21 @@ def case(key):
                 "target_group_health.unhealthy_state_routing.minimum_healthy_targets.count": "1",
                 "target_group_health.unhealthy_state_routing.minimum_healthy_targets.percentage": "off",
             })
-        if action == "DescribeTargetHealth" and params.get("TargetGroupArn") in names:
+        if action == "DescribeTargetHealth" and params.get("TargetGroupArn") in addresses:
             address = addresses[params["TargetGroupArn"]]
             if params.get("Targets.member.1.Id", address) != address:
                 return None
             return f"""<TargetHealthDescriptions><member><Target><Id>{address}</Id><Port>8080</Port></Target>
               <TargetHealth><State>healthy</State></TargetHealth></member></TargetHealthDescriptions>"""
-        if action == "DescribeTags" and params.get("ResourceArns.member.1") in (lb, listener, *names):
-            return f"""<TagDescriptions><member><ResourceArn>{params['ResourceArns.member.1']}</ResourceArn>
-              <Tags><member><Key>Environment</Key><Value>fixture</Value></member></Tags></member></TagDescriptions>"""
+        if action == "DescribeTags" and params:
+            items = []
+            for arn in params.values():
+                if arn not in (lb, lb[:-1] + "0", listener, rule, managed_rule, *names):
+                    return None
+                tag = {controller: "elbv2.k8s.aws/cluster", managed_rule: "ingress.k8s.aws/stack"}.get(arn, "Environment")
+                items.append(f"""<member><ResourceArn>{arn}</ResourceArn>
+                  <Tags><member><Key>{tag}</Key><Value>fixture</Value></member></Tags></member>""")
+            return "<TagDescriptions>" + "".join(items) + "</TagDescriptions>"
         return None
 
     def ecs(headers, body):
@@ -126,13 +149,13 @@ def case(key):
     result = query_case(
         key, "alb", "elasticloadbalancing", respond, extra_hosts=[ecs_host],
         expected={"aws_lb": [lb], "aws_lb_listener": [listener], "aws_lb_listener_certificate": [f"{listener}_{extra}"],
-                  "aws_lb_target_group": [target, task_target],
+                  "aws_lb_target_group": [target, task_target], "aws_lb_listener_rule": [rule],
                   "aws_lb_target_group_attachment": [f"{target},{addresses[target]},8080"]},
-        discovery=["DescribeLoadBalancers", "DescribeTargetGroups", "DescribeRules", "DescribeTargetHealth",
+        discovery=["DescribeLoadBalancers", "DescribeTargetGroups", "DescribeRules", "DescribeTargetHealth", "DescribeTags",
                    ECS + "ListClusters", ECS + "ListServices", ECS + "DescribeServices"],
         reads=["DescribeLoadBalancers", "DescribeLoadBalancerAttributes", "DescribeCapacityReservation", "DescribeListeners",
                "DescribeListenerAttributes", "DescribeListenerCertificates", "DescribeTargetGroups", "DescribeTargetGroupAttributes",
-               "DescribeTargetHealth", "DescribeTags"],
+               "DescribeTargetHealth", "DescribeTags", "DescribeRules"],
     )
     load_balancing = result["route"]
 

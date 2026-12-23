@@ -40,6 +40,22 @@ func queryAction(t *testing.T, r *http.Request) (string, url.Values) {
 	return fields.Get("Action"), fields
 }
 
+func albTestTags(fields url.Values) string {
+	var tags strings.Builder
+	tags.WriteString("<TagDescriptions>")
+	for key, values := range fields {
+		if !strings.HasPrefix(key, "ResourceArns.member.") {
+			continue
+		}
+		fmt.Fprintf(&tags, "<member><ResourceArn>%s</ResourceArn>", values[0])
+		if values[0] == "tg/controller" {
+			tags.WriteString("<Tags><member><Key>service.k8s.aws/stack</Key><Value>web/api</Value></member></Tags>")
+		}
+		tags.WriteString("</member>")
+	}
+	return tags.String() + "</TagDescriptions>"
+}
+
 func TestALBImportsImpairedLoadBalancers(t *testing.T) {
 	output := captureDiscoveryLog(t)
 	var listened []string
@@ -54,6 +70,8 @@ func TestALBImportsImpairedLoadBalancers(t *testing.T) {
 			body = "<LoadBalancers>" + body + "</LoadBalancers>"
 		case "DescribeListeners":
 			listened = append(listened, fields.Get("LoadBalancerArn"))
+		case "DescribeTags":
+			body = albTestTags(fields)
 		}
 		return discoveryXML(200, fmt.Sprintf("<%[1]sResponse><%[1]sResult>%[2]s</%[1]sResult></%[1]sResponse>", action, body))
 	})}
@@ -104,11 +122,16 @@ func TestALBSkipsServiceManagedTargets(t *testing.T) {
 				body := ""
 				switch action {
 				case "DescribeTargetGroups":
-					for _, group := range [][2]string{{"blue", "ip"}, {"green", "ip"}, {"task-set", "instance"}, {"scaled", "instance"}, {"source", "instance"}, {"static", "ip"}, {"function", "lambda"}} {
+					for _, group := range [][2]string{{"blue", "ip"}, {"green", "ip"}, {"task-set", "instance"}, {"scaled", "instance"}, {"source", "instance"}, {"static", "ip"}, {"function", "lambda"}, {"controller", "ip"}} {
 						body += fmt.Sprintf("<member><TargetGroupArn>tg/%s</TargetGroupArn><TargetGroupName>%s</TargetGroupName><TargetType>%s</TargetType></member>", group[0], group[0], group[1])
 					}
 					body = "<TargetGroups>" + body + "</TargetGroups>"
+				case "DescribeTags":
+					body = albTestTags(fields)
 				case "DescribeTargetHealth":
+					if fields.Get("TargetGroupArn") == "tg/controller" {
+						t.Fatal("queried Kubernetes-managed targets")
+					}
 					// i-static was added to the scaled groups by hand.
 					targets := map[string]string{"tg/scaled": "i-scaled i-static", "tg/source": "i-scaled i-static", "tg/static": "10.0.0.9 10.0.0.10"}[fields.Get("TargetGroupArn")]
 					if targets == "" {
@@ -171,9 +194,11 @@ func TestALBTypedFiltersLimitTargetReads(t *testing.T) {
 				case "autoscaling":
 					return discoveryXML(403, `<ErrorResponse><Error><Code>AccessDenied</Code><Message>denied</Message></Error></ErrorResponse>`)
 				}
-				action, _ := queryAction(t, r)
+				action, fields := queryAction(t, r)
 				body := ""
 				switch action {
+				case "DescribeTags":
+					body = albTestTags(fields)
 				case "DescribeLoadBalancers":
 					body = "<LoadBalancers><member><LoadBalancerArn>lb/web</LoadBalancerArn><LoadBalancerName>web</LoadBalancerName><State><Code>active</Code></State></member></LoadBalancers>"
 				case "DescribeTargetGroups":

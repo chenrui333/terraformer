@@ -68,6 +68,8 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_lb_listener_certificate`
     * `aws_lb_target_group`
     * `aws_lb_target_group_attachment`
+    * Discovery uses `elasticloadbalancing:DescribeTags` to skip Kubernetes-managed load balancers, rules and target groups, including their target registrations. Controller stack and resource tags, EKS cluster tags and `kubernetes.io/cluster/<name>=owned` indicate ownership. A shared cluster tag alone does not. Untagged external TargetGroupBindings cannot be identified from AWS; exclude their registrations from Terraform management.
+    * Listener rules use the rule ARN. The listener owns its default action. Rules with OIDC authentication are skipped because AWS omits the client secret.
     * Only active load balancers, including those AWS reports as `active_impaired`, and their listeners are imported. The listener owns the default certificate; additional SNI certificates are imported separately. Network Load Balancer subnet mappings retain their fixed addresses.
     * Targets registered by Amazon ECS services or EC2 Auto Scaling groups are skipped, because those services replace them. When a target group has IP or instance targets, discovery also requires `ecs:ListClusters`, `ecs:ListServices` and `ecs:DescribeServices`; instance targets outside ECS also require `autoscaling:DescribeAutoScalingGroups`. A filter for another load balancer type, such as `--filter="aws_lb='<arn>'"`, skips target attachments and these reads.
 *   `api_gateway`
@@ -682,6 +684,11 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_neptune_event_subscription`
     * `aws_neptune_parameter_group`
     * `aws_neptune_subnet_group`
+*   `networkfirewall`
+    * `aws_networkfirewall_firewall`
+    * `aws_networkfirewall_firewall_policy`
+    * `aws_networkfirewall_rule_group`
+    * Imports ready regional firewalls and active policies and rule groups owned by the caller's account. Excludes AWS-managed rule groups and internet gateway firewalls. Discovery needs `sts:GetCallerIdentity` and the corresponding Network Firewall list and describe permissions. Filter by full ARN, for example `--filter="aws_networkfirewall_firewall='arn:aws:network-firewall:us-west-2:123456789012:firewall/edge'"`, to describe one resource without listing its siblings.
 *   `networkmanager` (imported once per run through a single effective regional control-plane endpoint; resources are not duplicated per requested region)
     * `aws_networkmanager_connection`
     * `aws_networkmanager_device`
@@ -983,6 +990,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_ec2_transit_gateway_route_table_association`
     * `aws_ec2_transit_gateway_route_table_propagation`
     * `aws_ec2_transit_gateway_vpc_attachment`
+    * Routing discovery requires `ec2:DescribeTransitGateways` to establish ownership. Static routes (including blackholes) use `table-id_destination-cidr`; propagated routes are not separate resources. Associations and enabled propagations use `table-id_attachment-id` and exclude the respective default table. For example, `--filter=aws_ec2_transit_gateway_route=tgw-rtb-0123456789abcdef0_10.20.0.0/16` limits route searches to that table.
     * Only account-owned gateways that are available or being modified are imported. Any account-owned gateway establishes local peering ownership. Terraformer imports available VPC attachments from the VPC owner's side, even when the gateway is shared.
     * A gateway's default association route table is skipped with a message; its static routes and prefix list references are still imported with the literal table ID. A table that is only the default for propagation is imported. AWS does not report who created it, so if AWS created it with the gateway, remove it from the generated configuration and state.
 *   `verifiedaccess`
