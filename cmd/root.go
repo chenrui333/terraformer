@@ -30,6 +30,9 @@ func newCmdRoot(run *importRun) *cobra.Command {
 		},
 	}
 	cmd.PersistentFlags().StringVar(&run.path, "report", "", "new file for the JSON import report (must not exist)")
+	if inventorySource != nil {
+		cmd.AddCommand(newInventoryCmd(inventorySource))
+	}
 	cmd.AddCommand(newImportCmd(run))
 	cmd.AddCommand(newPlanCmd(run))
 	cmd.AddCommand(newRecoverCmd())
