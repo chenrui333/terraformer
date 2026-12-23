@@ -8,6 +8,16 @@ import (
 	"testing"
 )
 
+func TestInventoryTrustForms(t *testing.T) {
+	const statement = `{"Effect":"Allow","Principal":{"AWS":["arn:aws:iam::123456789012:root"],"Service":"ec2.amazonaws.com"},"Condition":{"StringEquals":{"sts:ExternalId":"not-for-output"}}}`
+	for _, raw := range []string{statement, "[" + statement + "]"} {
+		got, err := trustedPrincipals(`{"Statement":` + raw + `}`)
+		if err != nil || strings.Join(got, ",") != "arn:aws:iam::123456789012:root,ec2.amazonaws.com" {
+			t.Fatalf("wrong trust relationships: %v, %v", got, err)
+		}
+	}
+}
+
 func TestInventoryScopeAndPagination(t *testing.T) {
 	for _, tc := range []struct {
 		mode, status string
