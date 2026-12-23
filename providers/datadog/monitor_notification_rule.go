@@ -11,6 +11,7 @@ import (
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV2"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
 var (
@@ -42,13 +43,17 @@ func (g *MonitorNotificationRuleGenerator) createResource(monitorNotificationRul
 		return terraformutils.Resource{}, fmt.Errorf("monitor notification rule missing id")
 	}
 
-	return terraformutils.NewSimpleResource(
+	resource := terraformutils.NewSimpleResource(
 		ruleID,
 		fmt.Sprintf("monitor_notification_rule_%s", ruleID),
 		"datadog_monitor_notification_rule",
 		"datadog",
 		MonitorNotificationRuleAllowEmptyValues,
-	), nil
+	)
+	// Read preserves prior bundle_config and conditional_recipients
+	// when the API omits them. Start with nulls, not flatmap's empty blocks.
+	resource.InstanceState.Meta = map[string]any{tfcompat.MetaKeyImportBeforeRead: true, "import_id": ruleID}
+	return resource, nil
 }
 
 // InitResources Generate TerraformResources from Datadog API,

@@ -14,7 +14,7 @@ import (
 
 var (
 	// MonitorConfigPolicyAllowEmptyValues ...
-	MonitorConfigPolicyAllowEmptyValues = []string{}
+	MonitorConfigPolicyAllowEmptyValues = []string{`^tag_policy\.0\.tag_key_required$`}
 )
 
 // MonitorConfigPolicyGenerator ...
