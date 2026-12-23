@@ -48,7 +48,7 @@ func (c *ConfigMapData) initResources(clientset kubernetes.Interface) error {
 	return listItems(ctx, &c.KubernetesService, list, func(obj runtime.Object) {
 		configMap := obj.(*corev1.ConfigMap)
 		name := configMap.Namespace + "/" + configMap.Name
-		if len(configMap.Data) == 0 || c.skipObject(configMap, terraformType, name, builtinObject(configMap, terraformType)) {
+		if len(configMap.Data) == 0 || c.skipObject(configMap, "", "ConfigMap", terraformType, name, builtinObject(configMap, terraformType)) {
 			return
 		}
 

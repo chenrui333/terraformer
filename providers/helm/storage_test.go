@@ -103,6 +103,32 @@ func TestHelmStorageDiscovery(t *testing.T) {
 	}
 }
 
+func TestHelmForeignLatestRevision(t *testing.T) {
+	t.Setenv("HELM_DRIVER", "configmap")
+	old := storedRelease(t, "team", 1, common.StatusDeployed, false)
+	latest := storedRelease(t, "team", 2, common.StatusDeployed, true)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"items":[
+			{"metadata":{"namespace":"team","name":"sh.helm.release.v1.example.v1"},"data":{"release":%q}},
+			{"metadata":{"namespace":"team","name":"sh.helm.release.v1.example.v2","managedFields":[{"manager":"helm-controller","operation":"Update","fieldsType":"FieldsV1","fieldsV1":{"f:data":{}}}]},"data":{"release":%q}}]}`, old, latest)
+	}))
+	defer server.Close()
+	client, err := core.NewForConfig(&rest.Config{Host: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &helmReleaseDiscovery{client: client}
+	rows, err := d.ListReleases()
+	if err != nil || len(rows) != 2 || len(selectLatestImportableReleases(rows)) != 0 {
+		t.Fatalf("broad lookup could select a foreign or stale revision: %v", err)
+	}
+	r, err := d.GetRelease("team", "example")
+	if err != nil || r.Version != 2 || isImportableReleaseStatus(releaseStatus(r)) {
+		t.Fatalf("exact lookup bypassed controller ownership: %v", err)
+	}
+}
+
 func TestHelmCorruptLatestPage(t *testing.T) {
 	t.Setenv("HELM_DRIVER", "configmap")
 	valid := storedRelease(t, "team", 1, common.StatusDeployed, true)

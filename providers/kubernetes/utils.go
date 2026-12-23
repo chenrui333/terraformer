@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/chenrui333/terraformer/providers/kubernetes/ownership"
 	"github.com/iancoleman/strcase"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -278,7 +279,7 @@ func selectImportResourceName(
 	resource metav1.APIResource,
 	hasResourceType func(string) bool,
 ) (string, bool, bool) {
-	if skipsImportResource(group, version, resource.Kind) {
+	if ownership.SensitiveGroup(group) || skipsImportResource(group, version, resource.Kind) {
 		return "", false, false
 	}
 
@@ -322,6 +323,9 @@ func importSkipPolicyReason(
 	resource metav1.APIResource,
 	hasResourceType func(string) bool,
 ) string {
+	if ownership.SensitiveGroup(group) {
+		return "External Secrets resources are metadata-only; specs may contain sensitive data"
+	}
 	if skipsImportResource(group, version, resource.Kind) {
 		return "runtime/controller-generated native API is not importable as Terraform-managed configuration"
 	}

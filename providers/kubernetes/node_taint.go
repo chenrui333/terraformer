@@ -41,7 +41,7 @@ func (n *NodeTaint) initResources(clientset kubernetes.Interface) error {
 
 	return listItems(context.Background(), &n.KubernetesService, clientset.CoreV1().Nodes().List, func(obj runtime.Object) {
 		node := obj.(*corev1.Node)
-		if len(node.Spec.Taints) == 0 {
+		if len(node.Spec.Taints) == 0 || n.skipObject(node, "", "Node", terraformType, node.Name, false) {
 			return
 		}
 

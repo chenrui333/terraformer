@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
+	"github.com/chenrui333/terraformer/providers/kubernetes/ownership"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -151,19 +152,18 @@ func listItems[T runtime.Object](
 		clear(s.Resources[start:])
 		s.Resources = s.Resources[:start]
 	} else if s.skipped != 0 {
-		log.Printf("kubernetes: %s: skipped %d Helm-managed or built-in objects; select an exact ID to import one", s.GetName(), s.skipped)
+		log.Printf("kubernetes: %s: skipped %d externally managed, sensitive or built-in objects", s.GetName(), s.skipped)
 	}
 	return err
 }
 
-// skipObject keeps one owner per object: controllers own objects with owner
-// references and Helm owns its release records. Objects installed by a chart
-// or by Kubernetes itself are imported only when selected by exact ID.
-func (s *KubernetesService) skipObject(item metav1.Object, terraformType, id string, builtin bool) bool {
-	if len(item.GetOwnerReferences()) > 0 || helmStorage(item) {
+// Exact filters select built-ins; they never transfer another manager's ownership.
+func (s *KubernetesService) skipObject(item metav1.Object, group, kind, terraformType, id string, builtin bool) bool {
+	if ownership.Metadata(item, group, kind).Blocked {
+		s.skipped++
 		return true
 	}
-	if !builtin && !helmManaged(item) {
+	if !builtin {
 		return false
 	}
 	name := strings.TrimPrefix(terraformType, "kubernetes_")
@@ -174,19 +174,6 @@ func (s *KubernetesService) skipObject(item metav1.Object, terraformType, id str
 	}
 	s.skipped++
 	return true
-}
-
-// Helm requires this label and both annotations before it treats an existing
-// object as part of a release. The label alone is also set by other tools.
-func helmManaged(item metav1.Object) bool {
-	annotations := item.GetAnnotations()
-	return item.GetLabels()["app.kubernetes.io/managed-by"] == "Helm" &&
-		annotations["meta.helm.sh/release-name"] != "" && annotations["meta.helm.sh/release-namespace"] != ""
-}
-
-// Release records embed the chart values, which can contain credentials.
-func helmStorage(item metav1.Object) bool {
-	return item.GetLabels()["owner"] == "helm" && strings.HasPrefix(item.GetName(), "sh.helm.release.v1.")
 }
 
 // builtinObject identifies objects that the control plane creates and restores.

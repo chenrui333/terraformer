@@ -84,7 +84,7 @@ func (k *Kind) initTypedResources(clientset kubernetes.Interface) error {
 		if k.Namespaced {
 			name = item.GetNamespace() + "/" + name
 		}
-		if k.skipObject(item, terraformType, name, builtinObject(item, terraformType)) {
+		if k.skipObject(item, k.Group, k.Name, terraformType, name, builtinObject(item, terraformType)) {
 			return
 		}
 		r := terraformutils.NewSimpleResource(name, name, terraformType, "kubernetes", []string{})
@@ -109,10 +109,14 @@ func (k *Kind) PostConvertHook() error {
 		if r.Item == nil {
 			continue // Conversion failed and was already reported.
 		}
-		if typ != manifestTerraformResourceName {
-			if err := restoreEmptyBlocks(r); err != nil {
+		if typ == manifestTerraformResourceName {
+			if err := normalizeManifest(r, k.Group, k.Name); err != nil {
 				return err
 			}
+			continue
+		}
+		if err := restoreEmptyBlocks(r); err != nil {
+			return err
 		}
 		// SDKv2 flattens absent optional integers in nested blocks to
 		// zero. These fields only accept positive values in configuration.
@@ -316,7 +320,7 @@ func (k *Kind) initDynamicResources(client dynamic.Interface) error {
 		item := *obj.(*unstructured.Unstructured)
 		name := k.resourceName(item)
 		importID := k.importID(item)
-		if k.skipObject(&item, terraformType, importID, false) {
+		if k.skipObject(&item, k.Group, k.Name, terraformType, importID, false) {
 			return
 		}
 		k.Resources = append(k.Resources, terraformutils.NewSimpleResource(

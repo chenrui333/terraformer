@@ -43,6 +43,13 @@ using your secret manager. Use a read-only login with `SELECT` on the existing
 `releases_v1` table. Discovery does not run migrations. An unreadable record
 or a release larger than 64 MiB when decoded stops the import rather than
 silently selecting an older revision.
+
+For Secret and ConfigMap storage, Terraformer also checks the latest record
+for another owner, such as an owner reference or a GitOps controller writing
+its data. An exact ID does not override this exclusion or select an older
+revision. SQL storage has no Kubernetes ownership metadata. Check the release
+manager before adoption; do not import chart children separately through
+the [Kubernetes provider](kubernetes.md#controller-ownership).
 To import a specific release or avoid broad namespace listing, use the provider-compatible
 `namespace/name` import ID:
 
