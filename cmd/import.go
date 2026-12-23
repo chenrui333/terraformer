@@ -61,7 +61,7 @@ type serviceSelectionValidator interface {
 	ValidateServiceSelection(string) error
 }
 
-func validateServiceSelection(provider terraformutils.ProviderGenerator, options ImportOptions, inventory map[string][]terraformutils.Resource) error {
+func (options *ImportOptions) validateServiceSelection(provider terraformutils.ProviderGenerator, inventory map[string][]terraformutils.Resource) error {
 	validator, ok := provider.(serviceSelectionValidator)
 	if !ok {
 		return nil
@@ -167,7 +167,7 @@ func (options ImportOptions) startReport() *importreport.Report {
 }
 
 func Import(provider terraformutils.ProviderGenerator, options ImportOptions, args []string) error {
-	if err := validateServiceSelection(provider, options, nil); err != nil {
+	if err := options.validateServiceSelection(provider, nil); err != nil {
 		return err
 	}
 	processReport := options.startReport()
@@ -496,7 +496,7 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 }
 
 func validateImportPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) error {
-	if err := validateServiceSelection(provider, plan.Options, plan.ImportedResource); err != nil {
+	if err := plan.Options.validateServiceSelection(provider, plan.ImportedResource); err != nil {
 		return err
 	}
 	if validator, ok := provider.(importPlanValidator); ok {

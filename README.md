@@ -306,6 +306,14 @@ From the repository root, choose a smaller, local-state-only binary:
 | `go run ./build -profile infra` | `terraformer-infra` | AWS, GitHub, Datadog, Cloudflare |
 | `go run ./build -profile cluster` | `terraformer-cluster` | Kubernetes, Helm |
 
+For a smaller infrastructure binary, run `go run ./build -profile infra -aws-core`.
+`terraformer-infra-core` keeps GitHub, Datadog and Cloudflare unchanged but
+limits AWS to common networking, compute, IAM, storage and messaging services.
+Run `./terraformer-infra-core import aws list` for the exact catalog. Specify
+AWS services explicitly, for example `--resources=vpc,subnet,sg`. A wildcard,
+an unavailable service (even in `--excludes`), or a saved plan that requires
+an unavailable service is an error. Omit `-aws-core` for the complete catalog.
+
 Either profile accepts `-with vault`, `-with okta` or `-with vault,okta`.
 Optional names are sorted in the filename (for example,
 `terraformer-infra-okta-vault`). Use `-o FILE` to choose a different path.

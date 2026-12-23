@@ -81,8 +81,8 @@ jobs:
       run: |
         if ! git diff --quiet "$BASE_REF" HEAD -- build terraformutils/terraformoutput \
           cmd/root.go cmd/import.go cmd/plan.go cmd/publication_test.go cmd/operations_profile_test.go \
-          'cmd/provider_cmd_*.go'; then
-          bash build/check-profiles.sh
+          'cmd/provider_cmd_*.go' providers/aws/aws_provider.go 'providers/aws/catalog_*.go'; then
+          PROFILE_LINK_REPORT=1 bash build/check-profiles.sh
         fi
 
   provider_dependency_tests:

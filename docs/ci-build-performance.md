@@ -117,6 +117,19 @@ services: the AWS service map references their constructors, so choosing
 both dynamic and typed Kubernetes clients. Its typed method lookup affects
 linker pruning across the entire executable, including optional providers.
 
+Use `PROFILE_LINK_REPORT=1 bash build/check-profiles.sh` to compare
+the default and `-aws-core` registrations at the same revision. The core
+build prunes linked constructors, not the Go package compilation graph.
+The report includes reflection markers from the Go linker and text symbol
+bytes for AWS SDK services and Kubernetes clients. The Helm-only link omits
+the Kubernetes command to distinguish shared client dependencies from the
+additional typed client and reflection costs. Its difference from `cluster`
+is **not** a measurement of reflection alone. `typed_mutators` counts
+linked typed-client methods named Apply, Create, Delete, DeleteCollection,
+Patch or Update; their presence does not imply that Terraformer invokes
+them. Symbol totals exclude type metadata and shared code outside those
+packages; only stripped profiles are used for installed byte counts.
+
 ### Regression budgets
 
 The blocking checks below use fixed ceilings, not a moving baseline. They

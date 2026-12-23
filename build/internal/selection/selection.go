@@ -58,15 +58,19 @@ func Profile(root string, names []string) (string, string, error) {
 
 // Build invokes the Go tool directly with the same selection for local and release builds.
 func Build(root string, names []string, goos, arch, output, ldflags string) error {
-	return build(root, names, output, ldflags, false, "GOOS="+goos, "GOARCH="+arch)
+	return build(root, names, output, ldflags, "", "GOOS="+goos, "GOARCH="+arch)
 }
 
 // BuildLocal builds a reproducible native binary without GCS publication or recovery.
-func BuildLocal(root string, names []string, output string) error {
-	return build(root, names, output, "-s -w", true, "CGO_ENABLED=0", "GOWORK=off")
+func BuildLocal(root string, names []string, output string, awsCore bool) error {
+	localTags := "tfm_local"
+	if awsCore {
+		localTags += ",tfm_aws_core"
+	}
+	return build(root, names, output, "-s -w", localTags, "CGO_ENABLED=0", "GOWORK=off")
 }
 
-func build(root string, names []string, output, ldflags string, localOnly bool, env ...string) error {
+func build(root string, names []string, output, ldflags, localTags string, env ...string) error {
 	tags, localName, err := Profile(root, names)
 	if err != nil {
 		return err
@@ -74,14 +78,14 @@ func build(root string, names []string, output, ldflags string, localOnly bool, 
 	if output == "" {
 		output = localName
 	}
-	if localOnly {
-		tags += ",tfm_local"
+	if localTags != "" {
+		tags += "," + localTags
 	}
 	args := []string{"build", "-tags", tags, "-o", output}
 	if ldflags != "" {
 		args = append(args, "-ldflags", ldflags)
 	}
-	if localOnly {
+	if localTags != "" {
 		args = append(args, "-mod=readonly", "-trimpath", "-buildvcs=false")
 	}
 	cmd := exec.Command("go", args...)
