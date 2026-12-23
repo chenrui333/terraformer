@@ -94,11 +94,20 @@ func TestAdoptRawStates(t *testing.T) {
 
 func adoptFile(t *testing.T, data string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "input.json")
-	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return path
+	t.Cleanup(func() {
+		if err := root.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := root.WriteFile("input.json", []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(dir, "input.json")
 }
 
 func TestAdoptRejectsAmbiguity(t *testing.T) {
