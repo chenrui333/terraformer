@@ -262,7 +262,7 @@ func (g *EmailRoutingGenerator) InitResources() error {
 		}
 	}
 
-	zones, err := cloudflareZones(ctx, api)
+	zones, err := scopedZones(ctx, api, accountID)
 	if err != nil {
 		return err
 	}

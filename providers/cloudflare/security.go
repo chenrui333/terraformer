@@ -698,7 +698,8 @@ func (g *SecurityGenerator) InitResources() error {
 		return err
 	}
 
-	zones, err := cloudflareZones(ctx, api)
+	accountID := g.accountID()
+	zones, err := scopedZones(ctx, api, accountID)
 	if err != nil {
 		return err
 	}
@@ -708,7 +709,6 @@ func (g *SecurityGenerator) InitResources() error {
 		}
 	}
 
-	accountID := g.accountID()
 	if accountID == "" {
 		return nil
 	}

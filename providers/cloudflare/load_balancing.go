@@ -402,16 +402,17 @@ func (g *LoadBalancingGenerator) InitResources() error {
 		return err
 	}
 
-	if g.accountID() != "" {
-		if err := g.appendLoadBalancerPoolResources(ctx, api, g.accountID()); err != nil {
+	accountID := g.accountID()
+	if accountID != "" {
+		if err := g.appendLoadBalancerPoolResources(ctx, api, accountID); err != nil {
 			return err
 		}
-		if err := g.appendLoadBalancerMonitorResources(ctx, api, g.accountID()); err != nil {
+		if err := g.appendLoadBalancerMonitorResources(ctx, api, accountID); err != nil {
 			return err
 		}
 	}
 
-	zones, err := cloudflareZones(ctx, api)
+	zones, err := scopedZones(ctx, api, accountID)
 	if err != nil {
 		return err
 	}

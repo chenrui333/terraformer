@@ -22,7 +22,7 @@ func (g *WaitingRoomGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	zones, err := cloudflareZones(ctx, api)
+	zones, err := scopedZones(ctx, api, g.accountID())
 	if err != nil {
 		return err
 	}
