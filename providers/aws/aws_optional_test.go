@@ -591,9 +591,9 @@ func TestS3ControlWithoutAccessGrants(t *testing.T) {
 			}
 			return 200, ""
 		})}
-		want := 1 // the public access block
+		want := 0 // An empty effective block does not establish account ownership.
 		if exists {
-			want = 2
+			want = 1
 		}
 		if err := g.InitResources(); err != nil || len(g.Resources) != want {
 			t.Errorf("instance %t: resources = %d, error = %v", exists, len(g.Resources), err)

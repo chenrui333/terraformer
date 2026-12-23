@@ -28,6 +28,7 @@ const (
 	s3BucketInventoryResourceType                       = "aws_s3_bucket_inventory"
 	s3BucketLoggingResourceType                         = "aws_s3_bucket_logging"
 	s3BucketMetricResourceType                          = "aws_s3_bucket_metric"
+	s3BucketLockResourceType                            = "aws_s3_bucket_object_lock_configuration"
 	s3BucketACLIDSeparator                              = ","
 	s3BucketCannedACLLogDeliveryWrite                   = "log-delivery-write"
 	s3BucketNamedConfigurationIDSeparator               = ":"
@@ -39,7 +40,7 @@ var s3BucketSplitResourceInlineFields = map[string][]string{
 	"aws_s3_bucket_cors_configuration":                   {"cors_rule"},
 	"aws_s3_bucket_lifecycle_configuration":              {"lifecycle_rule"},
 	"aws_s3_bucket_logging":                              {"logging"},
-	"aws_s3_bucket_object_lock_configuration":            {"object_lock_configuration", "object_lock_enabled"},
+	s3BucketLockResourceType:                             {"object_lock_configuration", "object_lock_enabled"},
 	"aws_s3_bucket_policy":                               {"policy"},
 	"aws_s3_bucket_replication_configuration":            {"replication_configuration"},
 	"aws_s3_bucket_request_payment_configuration":        {"request_payer"},
@@ -57,6 +58,7 @@ func (g *S3Generator) createResources(svc *s3.Client, region string) ([]terrafor
 	p := s3.NewListBucketsPaginator(svc, &s3.ListBucketsInput{MaxBuckets: aws.Int32(1000)})
 	seen := awsPageTokens{}
 	var resources []terraformutils.Resource
+	metadataOnly := g.metadataOnly()
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
@@ -68,11 +70,11 @@ func (g *S3Generator) createResources(svc *s3.Client, region string) ([]terrafor
 		for _, bucket := range page.Buckets {
 			load, self := selectAWSParent(g.Filter, "s3_bucket", "s3_bucket_", StringValue(bucket.Name),
 				s3BucketNamedConfigurationIDSeparator, s3BucketACLIDSeparator)
-			if !load {
+			if !load || metadataOnly && !g.selectedMetadataBucket(StringValue(bucket.Name)) {
 				continue
 			}
 			start := len(resources)
-			if err := g.addBucket(svc, &resources, bucket, region); err != nil {
+			if err := g.addBucket(svc, &resources, bucket, region, metadataOnly); err != nil {
 				var apiErr smithy.APIError
 				if errors.As(err, &apiErr) && apiErr.ErrorCode() == "NoSuchBucket" {
 					resources = resources[:start]
@@ -88,7 +90,7 @@ func (g *S3Generator) createResources(svc *s3.Client, region string) ([]terrafor
 	return resources, nil
 }
 
-func (g *S3Generator) addBucket(svc *s3.Client, resources *[]terraformutils.Resource, bucket types.Bucket, region string) error {
+func (g *S3Generator) addBucket(svc *s3.Client, resources *[]terraformutils.Resource, bucket types.Bucket, region string, metadataOnly bool) error {
 	bucketRegion := StringValue(bucket.BucketRegion)
 	if bucketRegion == "" {
 		location, err := svc.GetBucketLocation(context.TODO(), &s3.GetBucketLocationInput{Bucket: bucket.Name})
@@ -110,6 +112,9 @@ func (g *S3Generator) addBucket(svc *s3.Client, resources *[]terraformutils.Reso
 	}
 
 	name := StringValue(bucket.Name)
+	if metadataOnly {
+		return g.addBucketMetadata(svc, resources, name, true)
+	}
 	if err := g.addBucketConfigurationResources(svc, resources, name); err != nil {
 		return err
 	}
@@ -173,13 +178,6 @@ func (g *S3Generator) addBucketConfigurationResources(svc *s3.Client, resources 
 	} else if err := s3BucketConfigurationError(err); err != nil {
 		return err
 	}
-	if output, err := svc.GetObjectLockConfiguration(context.TODO(), &s3.GetObjectLockConfigurationInput{Bucket: &bucketName}); err == nil {
-		if s3ObjectLockConfigured(output) {
-			addS3BucketConfigurationResource(resources, bucketName, "aws_s3_bucket_object_lock_configuration")
-		}
-	} else if err := s3BucketConfigurationError(err); err != nil {
-		return err
-	}
 	if output, err := svc.GetBucketOwnershipControls(context.TODO(), &s3.GetBucketOwnershipControlsInput{Bucket: &bucketName}); err == nil {
 		if output.OwnershipControls != nil && len(output.OwnershipControls.Rules) > 0 {
 			addS3BucketConfigurationResource(resources, bucketName, "aws_s3_bucket_ownership_controls")
@@ -229,16 +227,18 @@ func (g *S3Generator) addBucketConfigurationResources(svc *s3.Client, resources 
 	} else if err := s3BucketConfigurationError(err); err != nil {
 		return err
 	}
-	if err := g.addBucketAnalyticsConfigurations(svc, resources, bucketName); err != nil {
-		return err
+	return g.addBucketMetadata(svc, resources, bucketName, false)
+}
+
+func (g *S3Generator) addBucketLock(svc *s3.Client, resources *[]terraformutils.Resource, bucketName string) error {
+	output, err := svc.GetObjectLockConfiguration(context.TODO(), &s3.GetObjectLockConfigurationInput{Bucket: &bucketName})
+	if err != nil {
+		return s3BucketConfigurationError(err)
 	}
-	if err := g.addBucketIntelligentTieringConfigurations(svc, resources, bucketName); err != nil {
-		return err
+	if s3ObjectLockConfigured(output) {
+		addS3BucketConfigurationResource(resources, bucketName, s3BucketLockResourceType)
 	}
-	if err := g.addBucketInventoryConfigurations(svc, resources, bucketName); err != nil {
-		return err
-	}
-	return g.addBucketMetricConfigurations(svc, resources, bucketName)
+	return nil
 }
 
 func (g *S3Generator) addBucketACLResource(svc *s3.Client, resources *[]terraformutils.Resource, bucketName string) error {
@@ -408,8 +408,14 @@ func addS3BucketACLResource(resources *[]terraformutils.Resource, bucketName, ac
 }
 
 func addS3BucketNamedConfigurationResource(resources *[]terraformutils.Resource, bucketName, configurationName, resourceType string) {
-	if bucketName == "" || configurationName == "" {
+	// All four provider readers split on every colon and require two parts.
+	if bucketName == "" || configurationName == "" || strings.Contains(configurationName, s3BucketNamedConfigurationIDSeparator) {
 		return
+	}
+	allowEmpty := S3AllowEmptyValues
+	if resourceType == s3BucketInventoryResourceType {
+		// The provider defaults enabled to true. Preserve disabled schedules.
+		allowEmpty = append([]string{"^enabled$"}, allowEmpty...)
 	}
 	*resources = append(*resources, terraformutils.NewResource(
 		s3BucketNamedConfigurationImportID(bucketName, configurationName),
@@ -420,7 +426,7 @@ func addS3BucketNamedConfigurationResource(resources *[]terraformutils.Resource,
 			"bucket": bucketName,
 			"name":   configurationName,
 		},
-		S3AllowEmptyValues,
+		allowEmpty,
 		S3AdditionalFields,
 	))
 }
@@ -563,7 +569,7 @@ func s3BucketNotificationConfigured(output *s3.GetBucketNotificationConfiguratio
 func s3ObjectLockConfigured(output *s3.GetObjectLockConfigurationOutput) bool {
 	return output != nil &&
 		output.ObjectLockConfiguration != nil &&
-		(output.ObjectLockConfiguration.ObjectLockEnabled != "" || output.ObjectLockConfiguration.Rule != nil)
+		output.ObjectLockConfiguration.ObjectLockEnabled == types.ObjectLockEnabledEnabled
 }
 
 func s3BucketWebsiteConfigured(output *s3.GetBucketWebsiteOutput) bool {
@@ -649,6 +655,16 @@ POLICY`, val)
 			}
 		case "aws_s3_bucket_lifecycle_configuration":
 			cleanS3LifecycleExpirations(resource.Item)
+		case s3BucketLockResourceType:
+			// Read flattens both units, but configuration allows only one.
+			for _, rule := range nestedBlocks(resource.Item, "rule") {
+				for _, retention := range nestedBlocks(rule, "default_retention") {
+					deleteZeroArguments(retention, "days", "years")
+					for _, hold := range nestedBlocks(retention, "default_event_hold") {
+						deleteZeroArguments(hold, "days", "years")
+					}
+				}
+			}
 		case s3BucketLoggingResourceType:
 			restoreS3LoggingSimplePrefix(resource)
 		case "aws_s3_bucket_website_configuration":

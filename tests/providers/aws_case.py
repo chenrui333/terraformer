@@ -4,8 +4,7 @@ import json
 from urllib.parse import parse_qs
 
 
-def case(key, account="123456789012"):
-    region = "us-west-2"
+def case(key, account="123456789012", region="us-west-2"):
     sts = f"sts.{region}.amazonaws.com"
     sqs = f"sqs.{region}.amazonaws.com"
     access = "TERRAFORMERTESTKEY01"

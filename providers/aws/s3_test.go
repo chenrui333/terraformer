@@ -486,7 +486,7 @@ func TestS3ObjectLockConfigured(t *testing.T) {
 		{name: "empty", output: &s3.GetObjectLockConfigurationOutput{}, want: false},
 		{name: "empty config", output: &s3.GetObjectLockConfigurationOutput{ObjectLockConfiguration: &types.ObjectLockConfiguration{}}, want: false},
 		{name: "enabled", output: &s3.GetObjectLockConfigurationOutput{ObjectLockConfiguration: &types.ObjectLockConfiguration{ObjectLockEnabled: types.ObjectLockEnabledEnabled}}, want: true},
-		{name: "rule", output: &s3.GetObjectLockConfigurationOutput{ObjectLockConfiguration: &types.ObjectLockConfiguration{Rule: &types.ObjectLockRule{}}}, want: true},
+		{name: "rule without enabled lock", output: &s3.GetObjectLockConfigurationOutput{ObjectLockConfiguration: &types.ObjectLockConfiguration{Rule: &types.ObjectLockRule{}}}, want: false},
 	}
 
 	for _, tt := range tests {
@@ -569,6 +569,35 @@ func TestS3DiscoveryRejectsDeniedConfiguration(t *testing.T) {
 			if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "AccessDenied" || len(g.Resources) != 0 {
 				t.Fatalf("denied %s produced %d resources and error %v", probe, len(g.Resources), err)
 			}
+		})
+	}
+}
+
+func TestS3MetadataIDLoadsOnlyNamedConfiguration(t *testing.T) {
+	for _, kind := range []string{"analytics_configuration", "inventory", "metric", "intelligent_tiering_configuration"} {
+		t.Run(kind, func(t *testing.T) {
+			tag := map[string]string{
+				"analytics_configuration": "AnalyticsConfiguration", "inventory": "InventoryConfiguration",
+				"metric": "MetricsConfiguration", "intelligent_tiering_configuration": "IntelligentTieringConfiguration",
+			}[kind]
+			g := &S3Generator{AWSService: discoveryService(func(r *http.Request) (*http.Response, error) {
+				q := r.URL.Query()
+				if q.Get("x-id") == "ListBuckets" {
+					return s3DiscoveryPage("<Bucket><Name>locked</Name></Bucket><Bucket><Name>wanted</Name><BucketRegion>us-east-1</BucketRegion></Bucket>", "")
+				}
+				if !strings.HasPrefix(r.URL.Host, "wanted.") || q.Get("x-id") != "GetBucket"+tag || q.Get("id") != "reports" {
+					t.Fatalf("read outside selected configuration: %s", r.URL)
+				}
+				return discoveryXML(200, "<"+tag+"><Id>reports</Id></"+tag+">")
+			})}
+			g.SetArgs(map[string]interface{}{"region": "us-east-1"})
+			if err := g.ParseFilters([]string{"Type=s3_bucket_" + kind + ";Name=id;Value='wanted:reports'"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.InitResources(); err != nil {
+				t.Fatal(err)
+			}
+			assertResourceIDs(t, g.Resources, "aws_s3_bucket_"+kind+" wanted:reports")
 		})
 	}
 }
@@ -767,6 +796,21 @@ func TestRemoveS3BucketInlineFields(t *testing.T) {
 	}
 	if _, ok := resource.InstanceState.Attributes["lifecycle_rule.#"]; !ok {
 		t.Fatal("unselected lifecycle_rule flatmap prefix was removed")
+	}
+}
+
+func TestS3ObjectLockDurationAlternatives(t *testing.T) {
+	resource := terraformutils.NewSimpleResource("archive", "archive", s3BucketLockResourceType, "aws", nil)
+	hold := map[string]any{"days": "30", "years": "0"}
+	retention := map[string]any{"mode": "COMPLIANCE", "days": "0", "years": "2", "default_event_hold": []any{hold}}
+	resource.Item = map[string]any{"rule": []any{map[string]any{"default_retention": []any{retention}}}}
+	g := &S3Generator{}
+	g.Resources = []terraformutils.Resource{resource}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	if retention["days"] != nil || retention["years"] != "2" || hold["days"] != "30" || hold["years"] != nil {
+		t.Fatalf("conflicting or lost durations: %v", resource.Item)
 	}
 }
 

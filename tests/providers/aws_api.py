@@ -11,22 +11,22 @@ ACCOUNT = "123456789012"
 XML = {"Content-Type": "application/xml"}
 
 
-def api_case(key, resource, service, handle, *, expected, discovery, reads, extra_hosts=(), flags=()):
+def api_case(key, resource, service, handle, *, expected, discovery, reads, extra_hosts=(), flags=(), region=REGION):
     # Keep the original fixture's synthetic signing credentials and STS verifier.
-    base = aws_case.case(key)
+    base = aws_case.case(key, region=region)
     env = base["env"]
     del env["SQS_PREFIX"]
-    sts = f"sts.{REGION}.amazonaws.com"
+    sts = f"sts.{region}.amazonaws.com"
     args = [key, f"--resources={resource}", "--profile=", *flags]
     if service in ("cloudfront", "iam", "route53"):
         # Implicit region keeps STS regional even for a global service.
-        env["AWS_REGION"] = REGION
+        env["AWS_REGION"] = region
         hosts = [f"{service}.amazonaws.com"]
         signing_region = "us-east-1"
     else:
-        args.append(f"--regions={REGION}")
-        hosts = [f"{service}.{REGION}.amazonaws.com", *extra_hosts]
-        signing_region = REGION
+        args.append(f"--regions={region}")
+        hosts = [f"{service}.{region}.amazonaws.com", *extra_hosts]
+        signing_region = region
 
     def route(method, host, path, query, headers, body):
         if host == sts:
