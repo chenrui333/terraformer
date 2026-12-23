@@ -476,7 +476,7 @@ require (
 	github.com/yandex-cloud/go-genproto v0.154.0
 	github.com/yandex-cloud/go-sdk/v2 v2.202.0
 	github.com/zclconf/go-cty v1.20.0
-	gitlab.com/gitlab-org/api/client-go/v3 v3.70.0
+	gitlab.com/gitlab-org/api/client-go/v3 v3.71.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/text v0.45.0
