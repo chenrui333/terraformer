@@ -131,6 +131,67 @@ func TestGraphClusterScope(t *testing.T) {
 	}
 }
 
+func TestGraphSharedAWSOwner(t *testing.T) {
+	const owner = "111111111111"
+	const participant = "222222222222"
+	const vpc = "aws/111111111111/west/aws_vpc/vpc-1"
+	network := func(account string) inventory.Snapshot {
+		resource := inventory.Resource{ID: "vpc-1", Ownership: "account", Evidence: []string{"caller-account"}, Config: map[string]string{"cidr": "10.0.0.0/16"}}
+		if account != owner {
+			resource.Ownership = "external"
+			resource.OwnerAccount = owner
+			resource.Evidence = []string{"foreign-account"}
+		}
+		return inventory.Snapshot{Provider: "aws", Account: account, Region: "west", Version: 1, Collections: []inventory.Collection{
+			{Type: "aws_vpc", Status: inventory.Complete, Resources: []inventory.Resource{resource}},
+		}}
+	}
+	direct, shared := network(owner), network(participant)
+	shared.Collections = append(shared.Collections,
+		inventory.Collection{Type: "aws_lb", Status: inventory.Complete, Resources: []inventory.Resource{{
+			ID: "lb", Ownership: "external", Links: []inventory.Link{{Type: "aws_vpc", ID: "vpc-1", Relation: "network", Inferred: true}},
+		}}},
+		inventory.Collection{Type: "aws_subnet", Status: inventory.Complete, Resources: []inventory.Resource{{
+			ID: "subnet", Ownership: "account", Dependencies: []string{"vpc-1"},
+		}}},
+	)
+	build := func(inputs ...inventory.Snapshot) relationships.Report {
+		t.Helper()
+		for i := range inputs {
+			if err := inputs[i].Normalize(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r, err := relationships.Build(inputs, nil, vpc, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	r := build(shared)
+	if len(r.Nodes) != 3 || !slices.Contains(r.Nodes, relationships.Node{Key: vpc, Ownership: "unknown", Dependents: 2}) || len(r.Edges) != 2 {
+		t.Fatal(r)
+	}
+	for _, edge := range r.Edges {
+		if edge.To != vpc || !edge.CrossAccount || !edge.Inferred {
+			t.Fatal(edge)
+		}
+	}
+	r = build(direct, shared)
+	if !reflect.DeepEqual(r, build(shared, direct)) || !slices.Contains(r.Nodes, relationships.Node{Key: vpc, Ownership: "account", Dependents: 2}) {
+		t.Fatal(r)
+	}
+	for _, conflict := range []inventory.Resource{
+		{ID: "vpc-1", Ownership: "account", Config: map[string]string{"cidr": "10.1.0.0/16"}},
+		{ID: "vpc-1", Ownership: "account", Config: map[string]string{"cidr": "10.0.0.0/16"}, Links: []inventory.Link{{Type: "aws_subnet", ID: "subnet", Relation: "different"}}},
+	} {
+		direct.Collections[0].Resources[0] = conflict
+		if _, err := relationships.Build([]inventory.Snapshot{shared, direct}, nil, "", false); err == nil {
+			t.Fatal("silently combined conflicting observations")
+		}
+	}
+}
+
 func TestGraphGeneratedSecret(t *testing.T) {
 	const cluster = "arn:aws:eks:us-east-1:111111111111:cluster/test"
 	const external = "ExternalSecret.external-secrets.io"

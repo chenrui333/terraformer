@@ -14,6 +14,8 @@ Copy a `nodes[].key` from JSON for `--root`. Keys are `provider/account/region/t
 
 In builds with Kubernetes inventory support, add `--kubernetes-file list.json --cluster-arn ARN` to AWS inputs to link a local Kubernetes list. AWS targets must specify account and region explicitly. The cluster's EKS ARN supplies its AWS account for `cross_account`. Generated Secrets depend on their ExternalSecret (`generated-by`). When the list omits the Secret, this edge is inferred: the unresolved Secret still connects consumers to the controller but is not a migration step. A merge policy instead depends on an existing Secret.
 
+For a shared AWS resource, an explicit `owner_account` on the participant's observation supplies the canonical account in the node key. A relative link in that participant's snapshot follows this mapping only for the same region, type and ID. Explicit target accounts are never rewritten. Coverage stays with the observing account. A participant alone establishes neither management nor permission to act: the graph reports `unknown` ownership unless the owner's own snapshot supplies the classification. Observations from different accounts must agree on name, configuration and resolved relationships; a conflict stops the report rather than hiding a dependency.
+
 ## Interpret the report
 
 - `coverage` preserves collection statuses for all inputs, even with a root filter. Missing, denied, unavailable or incomplete collections cannot establish absence. A complete collection does not mean every possible relationship was collected. `unresolved` means no exact observation matched; it does not imply that the object is missing remotely.

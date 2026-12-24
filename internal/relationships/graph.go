@@ -6,6 +6,7 @@ package relationships
 import (
 	"cmp"
 	"errors"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -58,11 +59,72 @@ type Report struct {
 	MigrationOrder []Group           `json:"migration_order"`
 }
 
+// A participant's observation changes the key only in that exact view. Do not
+// search other accounts for a same-named target when a link is unresolved.
+type owners map[Identity]string
+
+func (o owners) resolve(id Identity) Identity {
+	if owner, ok := o[id]; ok {
+		id.Account = owner
+	}
+	return id
+}
+
+type observation struct {
+	resource   *inventory.Resource
+	start, end int
+}
+
+func ownerIndex(snapshots []inventory.Snapshot) (owners, map[Identity]observation, error) {
+	aliases := owners{}
+	shared := map[Identity]observation{}
+	for _, s := range snapshots {
+		if s.Provider != "aws" {
+			continue
+		}
+		for _, c := range s.Collections {
+			for i := range c.Resources {
+				r := &c.Resources[i]
+				if r.OwnerAccount == "" {
+					continue
+				}
+				id := Identity{Provider: s.Provider, Account: s.Account, Region: s.Region, Type: c.Type, ID: r.ID}
+				aliases[id] = r.OwnerAccount
+				id.Account = r.OwnerAccount
+				shared[id] = observation{}
+			}
+		}
+	}
+	for id := range shared {
+		if _, ok := aliases[id]; ok {
+			return nil, nil, errors.New("conflicting inventory owner accounts")
+		}
+	}
+	return aliases, shared, nil
+}
+
+func compareReference(a, b Reference) int {
+	if n := cmp.Or(cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To), cmp.Compare(a.Relation, b.Relation)); n != 0 {
+		return n
+	}
+	if a.Inferred == b.Inferred {
+		return 0
+	}
+	if a.Inferred {
+		return 1
+	}
+	return -1
+}
+
 // Build combines independently normalized snapshots. Reject overlapping collections:
 // a newer observation must not silently hide an earlier denial or conflicting edge.
 func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bool) (Report, error) {
 	if len(snapshots) == 0 || reverse && root == "" {
 		return Report{}, errors.New("graph needs inventory input and reverse traversal needs a root")
+	}
+	aliases, shared, err := ownerIndex(snapshots)
+	if err != nil {
+		return Report{}, err
 	}
 	coverage := map[string]string{}
 	nodes := map[string]Node{}
@@ -88,10 +150,18 @@ func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bo
 				return Report{}, errors.New("overlapping inventory collections")
 			}
 			coverage[scope] = c.Status
-			for _, r := range c.Resources {
+			for i := range c.Resources {
+				r := &c.Resources[i]
 				from.ID = r.ID
-				key := from.Key()
-				nodes[key] = Node{Key: key, Ownership: r.Ownership}
+				source := aliases.resolve(from)
+				key := source.Key()
+				if r.OwnerAccount == "" {
+					nodes[key] = Node{Key: key, Ownership: r.Ownership}
+				} else if n, ok := nodes[key]; !ok || n.Unresolved {
+					// A participant establishes identity, not management.
+					nodes[key] = Node{Key: key, Ownership: "unknown"}
+				}
+				start := len(refs)
 				for _, l := range r.Links {
 					to := Identity{Provider: s.Provider, Account: cmp.Or(l.Account, s.Account), Region: cmp.Or(l.Region, s.Region), Type: l.Type, ID: l.ID}
 					if s.Provider == "kubernetes" && strings.HasPrefix(l.Type, "aws_") {
@@ -100,18 +170,41 @@ func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bo
 						}
 						to.Provider = "aws"
 					}
-					add(key, Edge{From: from, To: to, Relation: l.Relation, Inferred: l.Inferred})
+					if l.Account == "" {
+						to = aliases.resolve(to)
+					}
+					add(key, Edge{From: source, To: to, Relation: l.Relation, Inferred: l.Inferred})
 				}
 				for _, id := range r.Dependencies {
 					if id == "" {
 						return Report{}, errors.New("missing legacy dependency ID")
 					}
-					add(key, legacy(from, id))
+					e := legacy(from, id)
+					e.From = source
+					e.To = aliases.resolve(e.To)
+					add(key, e)
+				}
+				// Compare normalized outgoing references, not the spelling of
+				// their relative scopes. Ownership evidence is view-specific.
+				if prior, ok := shared[source]; ok {
+					edges := refs[start:]
+					slices.SortFunc(edges, compareReference)
+					edges = slices.Compact(edges)
+					if p := prior.resource; p != nil {
+						if p.Name != r.Name || !maps.Equal(p.Config, r.Config) || !slices.Equal(refs[prior.start:prior.end], edges) {
+							return Report{}, errors.New("conflicting observations of a shared resource")
+						}
+						refs = refs[:start]
+					} else {
+						refs = refs[:start+len(edges)]
+						shared[source] = observation{resource: r, start: start, end: len(refs)}
+					}
 				}
 			}
 		}
 	}
 	for _, e := range extra {
+		e.From = aliases.resolve(e.From)
 		key := e.From.Key()
 		n, ok := nodes[key]
 		if !ok || n.Unresolved || !e.From.valid() || !e.To.valid() || e.Relation == "" {
@@ -131,18 +224,7 @@ func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bo
 	}
 
 	// Keep evidence per relation but count each distinct dependent just once.
-	slices.SortFunc(refs, func(a, b Reference) int {
-		if n := cmp.Or(cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To), cmp.Compare(a.Relation, b.Relation)); n != 0 {
-			return n
-		}
-		if a.Inferred == b.Inferred {
-			return 0
-		}
-		if a.Inferred {
-			return 1
-		}
-		return -1
-	})
+	slices.SortFunc(refs, compareReference)
 	refs = slices.Compact(refs)
 	forward, back := map[string][]string{}, map[string][]string{}
 	for i, e := range refs {
