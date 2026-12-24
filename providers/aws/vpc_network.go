@@ -139,9 +139,6 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 			}
 		}
 	}
-	if len(vpcs) == 0 {
-		return nil
-	}
 	if want(flowKind) {
 		p := ec2.NewDescribeFlowLogsPaginator(svc, &ec2.DescribeFlowLogsInput{FlowLogIds: ids(flowKind)})
 		seen := awsPageTokens{}
@@ -155,13 +152,19 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 			}
 			for _, log := range page.FlowLogs {
 				_, owned := vpcs[aws.ToString(log.ResourceId)]
-				if owned && aws.ToString(log.FlowLogStatus) == "ACTIVE" && log.TrafficType != "" && (aws.ToString(log.LogDestination) != "" || log.LogDestinationType == types.LogDestinationTypeCloudWatchLogs && aws.ToString(log.LogGroupName) != "") {
+				if !owned {
+					if err := g.skipResource(flowKind, aws.ToString(log.FlowLogId), "only logs on available, account-owned VPCs can be imported"); err != nil {
+						return err
+					}
+					continue
+				}
+				if aws.ToString(log.FlowLogStatus) == "ACTIVE" && log.TrafficType != "" && (aws.ToString(log.LogDestination) != "" || log.LogDestinationType == types.LogDestinationTypeCloudWatchLogs && aws.ToString(log.LogGroupName) != "") {
 					g.add(flowKind, aws.ToString(log.FlowLogId))
 				}
 			}
 		}
 	}
-	if want(egressKind) {
+	if len(vpcs) != 0 && want(egressKind) {
 		p := ec2.NewDescribeEgressOnlyInternetGatewaysPaginator(svc, &ec2.DescribeEgressOnlyInternetGatewaysInput{EgressOnlyInternetGatewayIds: ids(egressKind)})
 		seen := awsPageTokens{}
 		for p.HasMorePages() {

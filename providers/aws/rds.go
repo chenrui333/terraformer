@@ -715,7 +715,13 @@ func (g *RDSGenerator) loadRDSGlobalClusters(svc *rdsSDKReader, region string) e
 		}
 		for _, cluster := range page.GlobalClusters {
 			resourceName := StringValue(cluster.GlobalClusterIdentifier)
-			if resourceName == "" || !rdsLocalGlobalCluster(cluster, region) {
+			if resourceName == "" {
+				continue
+			}
+			if !rdsLocalGlobalCluster(cluster, region) {
+				if err := g.skipResource("rds_global_cluster", resourceName, "requires a stable Aurora writer in "+region); err != nil {
+					return err
+				}
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(

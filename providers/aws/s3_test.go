@@ -40,9 +40,12 @@ func TestAddS3BucketConfigurationResource(t *testing.T) {
 
 func TestAddS3BucketNamedConfigurationResource(t *testing.T) {
 	var resources []terraformutils.Resource
-	addS3BucketNamedConfigurationResource(&resources, "example-bucket", "EntireBucket", s3BucketMetricResourceType)
-	addS3BucketNamedConfigurationResource(&resources, "", "skip", s3BucketMetricResourceType)
-	addS3BucketNamedConfigurationResource(&resources, "example-bucket", "", s3BucketMetricResourceType)
+	var g S3Generator
+	for _, config := range [][2]string{{"example-bucket", "EntireBucket"}, {"", "skip"}, {"example-bucket", ""}} {
+		if err := g.addS3BucketNamedConfigurationResource(&resources, config[0], config[1], s3BucketMetricResourceType); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	if len(resources) != 1 {
 		t.Fatalf("len(resources) = %d, want 1", len(resources))
@@ -944,7 +947,10 @@ func TestS3PostConvertHookRemovesComputedACLPolicyForCannedACL(t *testing.T) {
 
 func TestS3NamedConfigurationFilterBehavior(t *testing.T) {
 	var resources []terraformutils.Resource
-	addS3BucketNamedConfigurationResource(&resources, "example-bucket", "prod", s3BucketMetricResourceType)
+	var g S3Generator
+	if err := g.addS3BucketNamedConfigurationResource(&resources, "example-bucket", "prod", s3BucketMetricResourceType); err != nil {
+		t.Fatal(err)
+	}
 	resource := resources[0]
 
 	if !(&terraformutils.ResourceFilter{ServiceName: "s3_bucket_metric", FieldPath: "name", AcceptableValues: []string{"prod"}}).Filter(resource) {
