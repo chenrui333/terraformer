@@ -2,21 +2,116 @@
 package aws
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
 )
+
+const inventoryIdentity = `<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123456789012</Account><Arn>arn:aws:sts::123456789012:assumed-role/a/b</Arn></GetCallerIdentityResult></GetCallerIdentityResponse>`
+
+func TestInventoryCallerScope(t *testing.T) {
+	for _, tc := range []struct{ name, region, identity string }{
+		{"endpoint", "us-west-2", inventoryIdentity},
+		{"partition", "us-east-1", strings.Replace(inventoryIdentity, "arn:aws:", "arn:aws-cn:", 1)},
+		{"account", "us-east-1", strings.Replace(inventoryIdentity, "::123456789012:", "::222222222222:", 1)},
+		{"missing ARN", "us-east-1", discoveryIdentity},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := discoveryService(func(r *http.Request) (*http.Response, error) {
+				if strings.HasPrefix(r.URL.Host, "sts.") {
+					return discoveryXML(200, tc.identity)
+				}
+				return discoveryXML(200, `<DescribeVpcsResponse><vpcSet/></DescribeVpcsResponse>`)
+			})
+			cfg, err := svc.generateConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, err := scanInventory(t.Context(), cfg, tc.region, []string{"aws_vpc"})
+			if err == nil || len(s.Collections) != 0 {
+				t.Fatal("accepted unverifiable inventory scope")
+			}
+		})
+	}
+}
+
+func TestInventoryPinsCallerAcrossPages(t *testing.T) {
+	page, retrievals := 0, 0
+	svc := discoveryService(func(r *http.Request) (*http.Response, error) {
+		if strings.HasPrefix(r.URL.Host, "sts.") {
+			return discoveryXML(200, inventoryIdentity)
+		}
+		page++
+		if page == 1 {
+			return discoveryXML(200, `<DescribeVpcsResponse><vpcSet/><nextToken>next</nextToken></DescribeVpcsResponse>`)
+		}
+		if !strings.Contains(r.Header.Get("Authorization"), "Credential=initial/") {
+			t.Error("second page signed with unverified credentials")
+		}
+		return discoveryXML(200, `<DescribeVpcsResponse><vpcSet/></DescribeVpcsResponse>`)
+	})
+	cfg, err := svc.generateConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Credentials = aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
+		retrievals++
+		id := "initial"
+		if retrievals > 1 {
+			id = "different"
+		}
+		return aws.Credentials{AccessKeyID: id, SecretAccessKey: "fixture"}, nil
+	})
+	s, err := scanInventory(t.Context(), cfg, cfg.Region, []string{"aws_vpc"})
+	if err != nil || page != 2 || s.Collections[0].Status != "complete" {
+		t.Fatalf("scan failed: %+v, %v", s, err)
+	}
+}
+
+func TestInventoryObjectScope(t *testing.T) {
+	for _, tc := range []struct{ kind, region, body string }{
+		{"aws_rds_cluster", "us-east-1", `<DescribeDBClustersResponse><DescribeDBClustersResult><DBClusters>
+		<DBCluster><DBClusterIdentifier>a</DBClusterIdentifier><DBClusterArn>arn:aws:rds:us-west-2:123456789012:cluster:a</DBClusterArn><Engine>mysql</Engine><Status>available</Status></DBCluster>
+		</DBClusters></DescribeDBClustersResult></DescribeDBClustersResponse>`},
+		{"aws_db_instance", "us-east-1", `<DescribeDBInstancesResponse><DescribeDBInstancesResult><DBInstances>
+		<DBInstance><DBInstanceIdentifier>a</DBInstanceIdentifier><DBInstanceArn>arn:aws:rds:us-east-1:222222222222:db:a</DBInstanceArn><DbiResourceId>db-A</DbiResourceId><Engine>mysql</Engine><DBInstanceStatus>available</DBInstanceStatus></DBInstance>
+		</DBInstances></DescribeDBInstancesResult></DescribeDBInstancesResponse>`},
+		{"aws_iam_role", "global", `<ListRolesResponse><ListRolesResult><Roles>
+		<member><RoleName>a</RoleName><Path>/</Path><Arn>arn:aws-cn:iam::123456789012:role/a</Arn><AssumeRolePolicyDocument>{"Statement":{"Effect":"Allow","Principal":"*"}}</AssumeRolePolicyDocument></member>
+		</Roles></ListRolesResult></ListRolesResponse>`},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			svc := discoveryService(func(r *http.Request) (*http.Response, error) {
+				if strings.HasPrefix(r.URL.Host, "sts.") {
+					return discoveryXML(200, inventoryIdentity)
+				}
+				return discoveryXML(200, tc.body)
+			})
+			cfg, err := svc.generateConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, err := scanInventory(t.Context(), cfg, tc.region, []string{tc.kind})
+			if err != nil || s.Collections[0].Status != "incomplete" || len(s.Collections[0].Resources) != 0 {
+				t.Fatalf("wrong-scope object accepted: %+v, %v", s, err)
+			}
+		})
+	}
+}
 
 func TestInventoryClusterEligibility(t *testing.T) {
 	svc := discoveryService(func(r *http.Request) (*http.Response, error) {
 		if strings.HasPrefix(r.URL.Host, "sts.") {
-			return discoveryXML(200, discoveryIdentity)
+			return discoveryXML(200, inventoryIdentity)
 		}
 		return discoveryXML(200, `<DescribeDBClustersResponse><DescribeDBClustersResult><DBClusters>
-		<DBCluster><DBClusterIdentifier>a</DBClusterIdentifier><Engine>mysql</Engine><Status>available</Status></DBCluster>
-		<DBCluster><DBClusterIdentifier>b</DBClusterIdentifier><Engine>aurora-mysql</Engine><Status>deleting</Status></DBCluster>
-		<DBCluster><DBClusterIdentifier>c</DBClusterIdentifier><Engine>docdb</Engine><Status>available</Status></DBCluster>
+		<DBCluster><DBClusterIdentifier>a</DBClusterIdentifier><DBClusterArn>arn:aws:rds:us-east-1:123456789012:cluster:a</DBClusterArn><Engine>mysql</Engine><Status>available</Status></DBCluster>
+		<DBCluster><DBClusterIdentifier>b</DBClusterIdentifier><DBClusterArn>arn:aws:rds:us-east-1:123456789012:cluster:b</DBClusterArn><Engine>aurora-mysql</Engine><Status>deleting</Status></DBCluster>
+		<DBCluster><DBClusterIdentifier>c</DBClusterIdentifier><DBClusterArn>arn:aws:rds:us-east-1:123456789012:cluster:c</DBClusterArn><Engine>docdb</Engine><Status>available</Status></DBCluster>
 		</DBClusters></DescribeDBClustersResult></DescribeDBClustersResponse>`)
 	})
 	cfg, err := svc.generateConfig()
@@ -47,16 +142,21 @@ func TestInventoryScopeAndPagination(t *testing.T) {
 	for _, tc := range []struct {
 		mode, status string
 		count        int
-	}{{"success", "complete", 2}, {"empty", "complete", 0}, {"denied", "denied", 0}, {"later", "incomplete", 1}, {"repeat", "incomplete", 1}, {"switch", "", 0}} {
+	}{
+		{"success", "complete", 2}, {"empty", "complete", 0}, {"denied", "denied", 0},
+		{"later", "incomplete", 1}, {"repeat", "incomplete", 1}, {"switch", "", 0},
+		{"missing list", "incomplete", 0}, {"empty then denied", "incomplete", 0},
+		{"disabled", "unavailable", 0}, {"expired", "incomplete", 0},
+	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			calls, stsCalls := 0, 0
 			svc := discoveryService(func(r *http.Request) (*http.Response, error) {
 				if strings.HasPrefix(r.URL.Host, "sts.") {
 					stsCalls++
 					if tc.mode == "switch" && stsCalls > 1 {
-						return discoveryXML(200, strings.ReplaceAll(discoveryIdentity, "123456789012", "111111111111"))
+						return discoveryXML(200, strings.ReplaceAll(inventoryIdentity, "123456789012", "111111111111"))
 					}
-					return discoveryXML(200, discoveryIdentity)
+					return discoveryXML(200, inventoryIdentity)
 				}
 				if err := r.ParseForm(); err != nil || r.Form.Get("Action") != "DescribeVpcs" {
 					t.Fatalf("unexpected request: %v", err)
@@ -64,6 +164,19 @@ func TestInventoryScopeAndPagination(t *testing.T) {
 				calls++
 				if calls > 2 {
 					t.Fatal("repeated cursor")
+				}
+				switch tc.mode {
+				case "missing list":
+					return discoveryXML(200, `<DescribeVpcsResponse/>`)
+				case "empty then denied":
+					if calls == 1 {
+						return discoveryXML(200, `<DescribeVpcsResponse><vpcSet/><nextToken>next</nextToken></DescribeVpcsResponse>`)
+					}
+					return discoveryXML(403, `<Response><Errors><Error><Code>UnauthorizedOperation</Code></Error></Errors></Response>`)
+				case "disabled":
+					return discoveryXML(403, `<Response><Errors><Error><Code>AccessDenied</Code><Message>DescribeVpcs operation is currently disabled.</Message></Error></Errors></Response>`)
+				case "expired":
+					return discoveryXML(403, `<Response><Errors><Error><Code>ExpiredToken</Code><Message>private-response</Message></Error></Errors></Response>`)
 				}
 				if tc.mode == "denied" || tc.mode == "later" && calls == 2 {
 					return discoveryXML(403, `<Response><Errors><Error><Code>UnauthorizedOperation</Code><Message>private-response</Message></Error></Errors></Response>`)
