@@ -72,7 +72,7 @@ func networkItem(c *inventory.Collection, account, id, owner string, managed boo
 			c.Status = inventory.Incomplete
 			return nil
 		}
-		item.Evidence = append(item.Evidence, "owner:"+owner)
+		item.OwnerAccount = owner
 	}
 	c.Resources = append(c.Resources, item)
 	return &c.Resources[len(c.Resources)-1]

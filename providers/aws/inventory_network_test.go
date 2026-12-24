@@ -128,6 +128,16 @@ func TestInventoryNetworkEC2(t *testing.T) {
 			if item.Ownership != tc.ownership || item.ID != tc.id || len(item.Links) != tc.links {
 				t.Fatal(item)
 			}
+			// A foreign interface, peer or gateway does not change the owner
+			// of the local allocation, rule or attachment.
+			wantOwner := ""
+			switch tc.kind {
+			case "aws_internet_gateway", "aws_vpc_peering_connection", "aws_ec2_transit_gateway":
+				wantOwner = "222222222222"
+			}
+			if item.OwnerAccount != wantOwner {
+				t.Fatalf("owner scope = %q, want %q", item.OwnerAccount, wantOwner)
+			}
 			for _, l := range item.Links {
 				if l.Inferred != (l.Account == "") || l.Relation == "peering" && !l.Inferred {
 					t.Fatalf("incorrect target scope: %+v", l)
@@ -245,6 +255,9 @@ func TestInventoryNetworkRAM(t *testing.T) {
 	})
 	if c.Status != inventory.Complete || len(c.Resources) != 2 || c.Resources[0].Ownership != "account" || c.Resources[0].Config["allow_external_principals"] != "false" || c.Resources[1].Ownership != "external" {
 		t.Fatal(c)
+	}
+	if c.Resources[0].OwnerAccount != "" || c.Resources[1].OwnerAccount != "222222222222" || !slices.Equal(c.Resources[1].Evidence, []string{"foreign-account"}) {
+		t.Fatal(c.Resources)
 	}
 }
 
