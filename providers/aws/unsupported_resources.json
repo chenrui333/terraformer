@@ -431,6 +431,18 @@
       ]
     },
     {
+      "resource": "aws_chimesdkvoice_voice_profile_domain",
+      "service_family": "chimesdkvoice",
+      "reason": "AWS shut down Amazon Chime SDK Voice Analytics on December 15, 2026.",
+      "evidence": "Voice profile domains store Voice Analytics voice profiles. Discovery and refresh depend on ListVoiceProfileDomains and GetVoiceProfileDomain, not the separate SIP APIs.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html",
+        "https://docs.aws.amazon.com/chime-sdk/latest/dg/va-architecture.html"
+      ]
+    },
+    {
       "resource": "aws_cloudcontrolapi_resource",
       "service_family": "cloudcontrol",
       "reason": "Generic Cloud Control resources cannot be imported and would duplicate typed resources.",

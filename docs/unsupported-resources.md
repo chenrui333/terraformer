@@ -103,7 +103,7 @@ This inventory is a validated coverage snapshot. A test compares every direct pr
 | digitalocean | no | no | not present yet |
 | fastly | no | no | not present yet |
 | gcp | no | no | not present yet |
-| github | no | no | not present yet |
+| github | yes | no | metadata present |
 | gitlab | yes | no | metadata present |
 | grafana | no | no | not present yet |
 | helm | no | no | not present yet |

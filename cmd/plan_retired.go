@@ -17,6 +17,10 @@ func (plan *ImportPlan) checkRetiredName(name string) error {
 	kind := strings.TrimPrefix(name, plan.Provider+"_")
 	var reason string
 	switch plan.Provider {
+	case "github":
+		if kind == "organization_projects" || kind == "organization_project" {
+			reason = "GitHub removed Projects (classic); github_organization_project cannot read Projects V2"
+		}
 	case "gitlab":
 		switch kind {
 		case "group_variable", "project_variable", "project_value":

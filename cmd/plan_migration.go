@@ -58,7 +58,7 @@ func (plan *ImportPlan) checkSelectors() error {
 		resource = azuremigration.CheckResource
 	case "google", "google-beta":
 		service, resource = gcpmigration.CheckSelector, gcpmigration.CheckSelector
-	case "gitlab", "keycloak", "ibm", "vault", "okta", "rabbitmq", "tencentcloud":
+	case "github", "gitlab", "keycloak", "ibm", "vault", "okta", "rabbitmq", "tencentcloud":
 		service, resource = plan.checkRetiredName, plan.checkRetiredName
 	case "datadog":
 		service, resource = migration.CheckService, migration.CheckService
@@ -168,6 +168,8 @@ func checkAWSPlanResource(name string) error {
 	name = strings.TrimPrefix(name, "aws_")
 	family, _, _ := strings.Cut(name, "_")
 	switch {
+	case name == "chimesdkvoice_voice_profile_domain":
+		return checkAWSPlanService(name)
 	case name == "connect_bot_association":
 		return errors.New("aws_connect_bot_association used retired Lex V1 bots; regenerate the Connect plan without that association in a new output directory")
 	case name == "main_route_table_association":
@@ -182,6 +184,8 @@ func checkAWSPlanResource(name string) error {
 
 func checkAWSPlanService(service string) error {
 	switch service {
+	case "aws_chimesdkvoice_voice_profile_domain", "chimesdkvoice_voice_profile_domain":
+		return errors.New("AWS shut down Chime SDK Voice Analytics; regenerate the plan without aws_chimesdkvoice_voice_profile_domain in a new output directory")
 	case "appmesh", "lex", "media_store", "opsworks", "pinpoint", "qldb", "waf", "waf_regional":
 		return fmt.Errorf("AWS shut down %q; regenerate the plan without that service in a new output directory or use the original Terraformer build for offline recovery", service)
 	}

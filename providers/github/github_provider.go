@@ -146,7 +146,7 @@ func (*GithubProvider) ValidateImport(resources []string) error {
 	}
 	for _, service := range resources {
 		switch service {
-		case "members", "organization_blocks", "organization_projects":
+		case "members", "organization_blocks":
 			return errors.Errorf("github: organization already includes %s; select organization or its individual services, not both", service)
 		}
 	}
@@ -186,8 +186,6 @@ func (p *GithubProvider) ValidateImportPlan(services map[string][]terraformutils
 				owner = "members"
 			case "github_organization_block":
 				owner = "organization_blocks"
-			case "github_organization_project":
-				owner = "organization_projects"
 			default:
 				continue
 			}
@@ -230,7 +228,6 @@ func (p *GithubProvider) GetSupportedService() map[string]terraformutils.Service
 		"members":               &MembersGenerator{},
 		"organization":          &OrganizationGenerator{},
 		"organization_blocks":   &OrganizationBlockGenerator{},
-		"organization_projects": &OrganizationProjectGenerator{},
 		"organization_rulesets": &RepositorySettingsGenerator{types: []string{organizationRuleset}},
 		"organization_webhooks": &OrganizationWebhooksGenerator{},
 		"repositories":          &RepositoriesGenerator{},

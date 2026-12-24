@@ -86,16 +86,22 @@ verified scope; older plans without that scope must be regenerated. Back
 up older output and use a fresh directory before reconciling Terraform state,
 especially when changing filters or replacing per-branch output with rules.
 
-`--resources='*'` imports memberships, blocks and projects once, under
-`members/`, `organization_blocks/` and `organization_projects/` respectively.
+`--resources='*'` imports memberships and blocks once, under
+`members/` and `organization_blocks/` respectively.
 Use `--excludes=members` with the wildcard to skip membership discovery.
 
-For compatibility, `--resources=organization` still writes all three types
-under `organization/`. Do not combine it with any of those individual
-services. `--resources='*,organization'` also selects all three individual
+`--resources=organization` writes both types under `organization/`.
+Do not combine it with either individual service.
+`--resources='*,organization'` also selects both individual
 services and is rejected unless exclusions remove the overlap.
 `organization_webhooks` is separate. Exclusions apply to service names, not
 to types inside the aggregate.
+
+GitHub [removed Projects (classic)](https://github.blog/changelog/2024-05-23-sunset-notice-projects-classic/).
+[Provider 6.13.0 cannot read classic projects](https://github.com/integrations/terraform-provider-github/blob/v6.13.0/github/resource_github_organization_project.go#L74-L75).
+Projects V2 boards are not replacements for `github_organization_project` in
+state. Remove `organization_projects` and any classic project filters, back
+up existing state and regenerate affected plans in a fresh directory.
 
 If a previous wildcard import created both layouts, back up the states and
 choose one layout before applying Terraform. Existing files and state are not
@@ -130,7 +136,10 @@ their values are written to configuration and state. Terraformer never reads
 Actions secrets.
 
 GitHub returns effective organization permissions even for unconfigured
-defaults. To take ownership, explicitly select each policy by organization:
+defaults. Terraformer logs and skips policies without a typed ID filter.
+To take ownership, explicitly select each policy by organization. Match
+`--owner` exactly, including case. A case mismatch stops the import; filters
+for another organization skip this owner.
 
 ```sh
 terraformer import github --owner=demo --resources=actions_permissions \
@@ -169,8 +178,6 @@ Supported resources:
     * `github_membership`
 *   `organization_blocks`
     * `github_organization_block`
-*   `organization_projects`
-    * `github_organization_project`
 *   `organization_rulesets`
     * `github_organization_ruleset`
 *   `organization_webhooks`
