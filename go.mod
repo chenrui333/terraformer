@@ -383,7 +383,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/rekognition v1.64.2
 	github.com/aws/aws-sdk-go-v2/service/resourcegroups v1.44.2
 	github.com/aws/aws-sdk-go-v2/service/route53 v1.76.1
-	github.com/aws/aws-sdk-go-v2/service/route53resolver v1.57.2
+	github.com/aws/aws-sdk-go-v2/service/route53resolver v1.57.3
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.2
 	github.com/aws/aws-sdk-go-v2/service/s3control v1.84.2
 	github.com/aws/aws-sdk-go-v2/service/s3tables v1.31.2
