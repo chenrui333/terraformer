@@ -776,6 +776,7 @@ func TestBucketRecoveryReconcilesUndo(t *testing.T) {
 }
 
 func TestBucketRecoveryBeforeAndDuringUpload(t *testing.T) {
+	const prior = `{"version":4,"resources":[{"type":"test_item","name":"before"}]}`
 	for _, started := range []bool{false, true} {
 		t.Run(fmt.Sprintf("started=%v", started), func(t *testing.T) {
 			dir := t.TempDir()
@@ -786,7 +787,7 @@ func TestBucketRecoveryBeforeAndDuringUpload(t *testing.T) {
 					fmt.Fprint(w, `{"generation":"17"}`)
 				case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/example/"):
 					w.Header().Set("X-Goog-Generation", "17")
-					fmt.Fprint(w, `{"version":4,"resources":[{"type":"test_item","name":"before"}]}`)
+					fmt.Fprint(w, prior)
 				case started && r.Method == http.MethodPost:
 					fmt.Fprint(w, "lost upload acknowledgement")
 				case started && r.Method == http.MethodGet:
@@ -813,10 +814,6 @@ func TestBucketRecoveryBeforeAndDuringUpload(t *testing.T) {
 				// No upload was attempted, but a damaged prior download must
 				// still block rollback before any local files change.
 				path := filepath.Join(dir, backup, stateName)
-				prior, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatal(err)
-				}
 				if err := os.WriteFile(path, []byte("damage"), 0o600); err != nil {
 					t.Fatal(err)
 				}
@@ -826,7 +823,7 @@ func TestBucketRecoveryBeforeAndDuringUpload(t *testing.T) {
 				}
 				live()
 				assertAbsent(t, dir, rolledBackFile)
-				if err := os.WriteFile(path, prior, 0o600); err != nil {
+				if err := os.WriteFile(path, []byte(prior), 0o600); err != nil {
 					t.Fatal(err)
 				}
 				if err := Recover(t.Context(), []string{dir}, bucket); err != nil {
