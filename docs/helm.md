@@ -46,8 +46,11 @@ silently selecting an older revision.
 
 For Secret and ConfigMap storage, Terraformer also checks the latest record
 for another owner, such as an owner reference or a GitOps controller writing
-its data. An exact ID does not override this exclusion or select an older
-revision. SQL storage has no Kubernetes ownership metadata. Check the release
+its data. Broad discovery logs how many releases it skipped for this reason
+without listing their names. If you request one of these releases by exact ID,
+the command reports that ID and fails the entire selection rather than
+importing an older revision or only the other IDs.
+SQL storage has no Kubernetes ownership metadata. Check the release
 manager before adoption; do not import chart children separately through
 the [Kubernetes provider](kubernetes.md#controller-ownership).
 To import a specific release or avoid broad namespace listing, use the provider-compatible

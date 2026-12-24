@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 
@@ -264,11 +265,19 @@ func selectLatestImportableReleases(releases []*helmrelease.Release) []*helmrele
 	sort.Strings(ids)
 
 	selected := make([]*helmrelease.Release, 0, len(ids))
+	skipped := 0
 	for _, id := range ids {
 		release := latestByID[id]
+		if externallyManaged(release) {
+			skipped++
+			continue
+		}
 		if isImportableReleaseStatus(releaseStatus(release)) {
 			selected = append(selected, release)
 		}
+	}
+	if skipped != 0 {
+		log.Printf("helm: skipped %d externally managed releases", skipped)
 	}
 	return selected
 }
