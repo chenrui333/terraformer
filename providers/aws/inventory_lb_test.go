@@ -122,7 +122,7 @@ func TestInventoryLBStateAndNetworkScope(t *testing.T) {
 }
 
 func TestInventoryLBDrainingTarget(t *testing.T) {
-	c := scanTestELB(t, "aws_lb_target_group_attachment", func(action string, v url.Values) string {
+	c := scanTestELB(t, "aws_lb_target_group_attachment", func(action string, _ url.Values) string {
 		switch action {
 		case "DescribeTargetGroups":
 			return strings.Replace(testELBGroups, ">ip<", ">instance<", 1)
