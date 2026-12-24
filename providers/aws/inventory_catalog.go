@@ -6,12 +6,18 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/chenrui333/terraformer/internal/inventory"
 )
 
 type inventoryRead func(context.Context, aws.Config, string, *inventory.Collection) error
+
+var inventoryReads = map[string]string{
+	"aws_subnet": "ec2:DescribeSubnets", "aws_security_group": "ec2:DescribeSecurityGroups",
+	"aws_iam_role": "iam:ListRoles", "aws_db_instance": "rds:DescribeDBInstances", "aws_rds_cluster": "rds:DescribeDBClusters",
+}
 
 var extendedReads = map[string]inventoryRead{}
 
@@ -44,7 +50,7 @@ func inventoryPages(ctx context.Context, c *inventory.Collection, page func(*str
 		if next == nil || *next == "" {
 			return nil
 		}
-		if seen[*next] {
+		if seen[*next] || strings.TrimSpace(*next) == "" {
 			c.Status = inventory.Incomplete
 			return errors.New("repeated inventory page token")
 		}

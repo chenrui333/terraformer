@@ -50,19 +50,6 @@ func AWSPartition(region string) string {
 	}
 }
 
-var awsReads = map[string]string{
-	"aws_vpc": "ec2:DescribeVpcs", "aws_subnet": "ec2:DescribeSubnets", "aws_security_group": "ec2:DescribeSecurityGroups",
-	"aws_iam_role": "iam:ListRoles", "aws_db_instance": "rds:DescribeDBInstances", "aws_rds_cluster": "rds:DescribeDBClusters",
-}
-
-// AWSReadPermission returns an empty string for unsupported or out-of-scope reads.
-func AWSReadPermission(kind, region string) string {
-	if (kind == "aws_iam_role") != (region == "global") {
-		return ""
-	}
-	return awsReads[kind]
-}
-
 // A snapshot covers exactly one independently verified account and region.
 type Snapshot struct {
 	Version     int          `json:"version"`
@@ -106,7 +93,7 @@ func (s *Snapshot) Normalize() error {
 		if c.Type == "" || i > 0 && s.Collections[i-1].Type == c.Type {
 			return errors.New("missing or duplicate inventory type")
 		}
-		if s.Provider == "aws" && AWSReadPermission(c.Type, s.Region) == "" {
+		if spec, ok := Lookup(c.Type); s.Provider == "aws" && (!ok || spec.Global != (s.Region == "global")) {
 			return errors.New("unsupported or out-of-scope AWS inventory type")
 		}
 		switch c.Status {

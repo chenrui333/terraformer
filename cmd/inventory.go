@@ -77,7 +77,7 @@ func newInventoryCmd(read inventoryReader) *cobra.Command {
 	if read != nil {
 		sources = append(sources, "aws")
 		cmd.Flags().StringVar(&profile, "profile", "", "AWS shared config profile")
-		cmd.Flags().StringVar(&region, "region", "", "one AWS region, or global for IAM")
+		cmd.Flags().StringVar(&region, "region", "", "one AWS region, or global for global services such as IAM and Route 53")
 		cmd.Flags().StringSliceVar(&kinds, "types", nil, "comma-separated AWS types: "+strings.Join(awsInventoryTypes, ", "))
 	}
 	if kubernetesInventory != nil {
