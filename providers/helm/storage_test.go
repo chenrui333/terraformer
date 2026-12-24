@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -104,28 +105,102 @@ func TestHelmStorageDiscovery(t *testing.T) {
 }
 
 func TestHelmForeignLatestRevision(t *testing.T) {
-	t.Setenv("HELM_DRIVER", "configmap")
-	old := storedRelease(t, "team", 1, common.StatusDeployed, false)
-	latest := storedRelease(t, "team", 2, common.StatusDeployed, true)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"items":[
-			{"metadata":{"namespace":"team","name":"sh.helm.release.v1.example.v1"},"data":{"release":%q}},
-			{"metadata":{"namespace":"team","name":"sh.helm.release.v1.example.v2","managedFields":[{"manager":"helm-controller","operation":"Update","fieldsType":"FieldsV1","fieldsV1":{"f:data":{}}}]},"data":{"release":%q}}]}`, old, latest)
-	}))
-	defer server.Close()
-	client, err := core.NewForConfig(&rest.Config{Host: server.URL})
-	if err != nil {
-		t.Fatal(err)
+	for _, driver := range []string{"", "secret", "secrets", "configmap", "configmaps"} {
+		t.Run("driver="+driver, func(t *testing.T) {
+			t.Setenv("HELM_DRIVER", driver)
+			record := func(ns string, revision int, owner string) string {
+				value := storedRelease(t, ns, revision, common.StatusDeployed, true)
+				if !strings.HasPrefix(driver, "configmap") {
+					value = base64.StdEncoding.EncodeToString([]byte(value))
+				}
+				return fmt.Sprintf(`{"metadata":{"namespace":%q,"name":"sh.helm.release.v1.example.v%d"%s},"data":{"release":%q}}`, ns, revision, owner, value)
+			}
+			const flux = `,"managedFields":[{"manager":"helm-controller","operation":"Update","fieldsType":"FieldsV1","fieldsV1":{"f:data":{}}}]`
+			const ref = `,"ownerReferences":[{"apiVersion":"v1","kind":"Secret","name":"private-owner","uid":"private-uid"}]`
+			const helm = `,"managedFields":[{"manager":"helm","operation":"Update","fieldsType":"FieldsV1","fieldsV1":{"f:data":{}}}]`
+			team := record("team", 1, "") + "," + record("team", 2, flux)
+			other := record("other", 2, ref) + "," + record("other", 1, ref)
+			safe := record("safe", 2, helm) + "," + record("safe", 1, flux)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				items := team + "," + other + "," + safe
+				switch {
+				case strings.Contains(r.URL.Path, "/namespaces/team/"):
+					items = team
+				case strings.Contains(r.URL.Path, "/namespaces/other/"):
+					items = other
+				case strings.Contains(r.URL.Path, "/namespaces/safe/"):
+					items = safe
+				}
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprintf(w, `{"items":[%s]}`, items)
+			}))
+			defer server.Close()
+			client, err := core.NewForConfig(&rest.Config{Host: server.URL})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var logs bytes.Buffer
+			defer log.SetOutput(log.Writer())
+			log.SetOutput(&logs)
+			d := &helmReleaseDiscovery{client: client}
+			broad := &ReleaseGenerator{discovery: d}
+			if err := broad.InitResources(); err != nil {
+				t.Fatal(err)
+			}
+			if len(broad.Resources) != 1 || broad.Resources[0].InstanceState.ID != "safe/example" {
+				t.Fatal("expected only the release whose latest record is Helm-managed")
+			}
+			if !strings.Contains(logs.String(), "skipped 2 externally managed") || strings.Contains(logs.String(), "example") {
+				t.Errorf("expected an aggregate ownership warning, got %q", logs.String())
+			}
+			for _, id := range []string{"team/example", "other/example"} {
+				exact := &ReleaseGenerator{discovery: d}
+				if err := exact.ParseFilters([]string{"release=safe/example:" + id}); err != nil {
+					t.Fatal(err)
+				}
+				err := exact.InitResources()
+				if err == nil || !strings.Contains(err.Error(), id) || !strings.Contains(err.Error(), "externally managed") || len(exact.Resources) != 0 {
+					t.Errorf("expected ownership error and no partial import for %s, got %v", id, err)
+				}
+				for _, private := range []string{"private-owner", "private-uid", "not-for-inventory", "computed output", "helm-controller"} {
+					if strings.Contains(logs.String(), private) || (err != nil && strings.Contains(err.Error(), private)) {
+						t.Errorf("ownership diagnostics disclosed %q", private)
+					}
+				}
+			}
+		})
 	}
-	d := &helmReleaseDiscovery{client: client}
-	rows, err := d.ListReleases()
-	if err != nil || len(rows) != 2 || len(selectLatestImportableReleases(rows)) != 0 {
-		t.Fatalf("broad lookup could select a foreign or stale revision: %v", err)
-	}
-	r, err := d.GetRelease("team", "example")
-	if err != nil || r.Version != 2 || isImportableReleaseStatus(releaseStatus(r)) {
-		t.Fatalf("exact lookup bypassed controller ownership: %v", err)
+}
+
+func TestHelmDeniedStoragePage(t *testing.T) {
+	for _, driver := range []string{"secret", "configmap"} {
+		t.Run(driver, func(t *testing.T) {
+			t.Setenv("HELM_DRIVER", driver)
+			value := storedRelease(t, "team", 1, common.StatusDeployed, true)
+			if driver == "secret" {
+				value = base64.StdEncoding.EncodeToString([]byte(value))
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("continue") != "" {
+					http.Error(w, "Forbidden", http.StatusForbidden)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprintf(w, `{"metadata":{"continue":"next"},"items":[{"metadata":{"namespace":"team"},"data":{"release":%q}}]}`, value)
+			}))
+			defer server.Close()
+			client, err := core.NewForConfig(&rest.Config{Host: server.URL})
+			if err != nil {
+				t.Fatal(err)
+			}
+			d := &helmReleaseDiscovery{client: client}
+			if rows, err := d.ListReleases(); err == nil || len(rows) != 0 {
+				t.Fatal("denied page must abort broad discovery")
+			}
+			if r, err := d.GetRelease("team", "example"); err == nil || r != nil {
+				t.Fatal("denied page must not select an older revision")
+			}
+		})
 	}
 }
 
@@ -159,6 +234,20 @@ func TestHelmSQLRequiresExplicitDatabase(t *testing.T) {
 	t.Setenv("HELM_DRIVER_SQL_CONNECTION_STRING", "")
 	if _, err := new(helmReleaseDiscovery).ListReleases(); err == nil || !strings.Contains(err.Error(), "HELM_DRIVER_SQL_CONNECTION_STRING") {
 		t.Fatalf("missing connection string: %v", err)
+	}
+	if _, err := new(helmReleaseDiscovery).GetRelease("team", "example"); err == nil || !strings.Contains(err.Error(), "HELM_DRIVER_SQL_CONNECTION_STRING") {
+		t.Fatalf("missing connection string for exact lookup: %v", err)
+	}
+}
+
+func TestHelmMemoryStorageIsEmpty(t *testing.T) {
+	t.Setenv("HELM_DRIVER", "memory")
+	d := new(helmReleaseDiscovery)
+	if rows, err := d.ListReleases(); err != nil || len(rows) != 0 {
+		t.Fatalf("expected empty memory storage: %v", err)
+	}
+	if _, err := d.GetRelease("team", "example"); err == nil || !strings.Contains(err.Error(), "no Helm release found") {
+		t.Fatalf("expected a missing release, not an ownership error: %v", err)
 	}
 }
 
