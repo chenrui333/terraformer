@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strings"
 
 	strict "sigs.k8s.io/json"
 )
@@ -43,6 +44,7 @@ type Resource struct {
 	ID           string            `json:"id"`
 	Name         string            `json:"name,omitempty"`
 	Ownership    string            `json:"ownership"`
+	OwnerAccount string            `json:"owner_account,omitempty"`
 	Evidence     []string          `json:"evidence,omitempty"`
 	Config       map[string]string `json:"config,omitempty"`
 	Dependencies []string          `json:"dependencies,omitempty"`
@@ -72,6 +74,11 @@ func (s *Snapshot) Normalize() error {
 			r := &c.Resources[j]
 			if r.ID == "" || j > 0 && c.Resources[j-1].ID == r.ID {
 				return errors.New("missing or duplicate resource identity")
+			}
+			// Only explicit foreign owner IDs change the identity scope.
+			if owner := r.OwnerAccount; owner != "" && (s.Provider != "aws" || owner == s.Account ||
+				len(owner) != 12 || strings.Trim(owner, "0123456789") != "" || r.Ownership != "external") {
+				return errors.New("invalid foreign inventory owner")
 			}
 			switch r.Ownership {
 			case "account", "external", "unknown":

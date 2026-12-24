@@ -275,6 +275,7 @@ func addObservation(c *inventory.Collection, account, id, name, owner string, ex
 	item := inventory.Resource{ID: id, Name: name, Ownership: "account", Evidence: []string{"caller-account"}, Config: config}
 	if owner != account {
 		item.Ownership = "external"
+		item.OwnerAccount = owner
 		item.Evidence = []string{"foreign-account"}
 	} else if external {
 		item.Ownership = "external"
