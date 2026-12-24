@@ -63,7 +63,7 @@ func TestInventoryComputeEKS(t *testing.T) {
 	}{
 		{"cluster", "dev", "account", "version", "1.34", inventory.Link{Relation: "subnet", Type: "aws_subnet", ID: "subnet-12345678"}},
 		{"node_group", "dev:blue", "account", "capacity_type", "SPOT", inventory.Link{Relation: "backing-group", Type: "aws_autoscaling_group", ID: "pool"}},
-		{"addon", "dev:vpc-cni", "account", "addon_version", "1.0", inventory.Link{Relation: "cluster", Type: "aws_eks_cluster", ID: "dev"}},
+		{"addon", "dev:vpc-cni", "unknown", "", "", inventory.Link{Relation: "cluster", Type: "aws_eks_cluster", ID: "dev"}},
 		{"pod_identity_association", "dev,a-1", "external", "role_arn", role, inventory.Link{Relation: "managed-by", Type: "aws_eks_addon", ID: "dev:vpc-cni"}},
 		{"access_entry", "dev:" + principal, "account", "type", "STANDARD", inventory.Link{Relation: "principal", Type: "aws_iam_role", ID: "node", Region: "global", Account: "222222222222"}},
 		{"access_policy_association", "dev#" + principal + "#" + policy, "unknown", "namespaces", "apps,web", inventory.Link{Relation: "access-entry", Type: "aws_eks_access_entry", ID: "dev:" + principal}},
@@ -86,13 +86,11 @@ func TestInventoryComputeEKS(t *testing.T) {
 				case "/clusters/dev/node-groups/blue":
 					return discoveryXML(200, `{"nodegroup":{"clusterName":"dev","nodegroupName":"blue","nodegroupArn":"`+prefix+`nodegroup/dev/blue/uuid","status":"ACTIVE","capacityType":"SPOT","nodeRole":"`+role+`","resources":{"autoScalingGroups":[{"name":"pool"}]}}}`)
 				case "/clusters/dev/addons":
-					return discoveryXML(200, `{"addons":["vpc-cni"]}`)
-				case "/clusters/dev/addons/vpc-cni":
-					return discoveryXML(200, `{"addon":{"clusterName":"dev","addonName":"vpc-cni","addonArn":"`+prefix+`addon/dev/vpc-cni/id","addonVersion":"1.0","status":"ACTIVE","configurationValues":"private-response"}}`)
+					return discoveryXML(200, `{"addons":["vpc-cni"],"configurationValues":"private-response"}`)
 				case "/clusters/dev/pod-identity-associations":
 					return discoveryXML(200, `{"associations":[{"associationId":"a-1"}]}`)
 				case "/clusters/dev/pod-identity-associations/a-1":
-					return discoveryXML(200, `{"association":{"associationId":"a-1","clusterName":"dev","associationArn":"`+prefix+`podidentityassociation/dev/a-1","ownerArn":"`+prefix+`addon/dev/vpc-cni/id","roleArn":"`+role+`","namespace":"apps","serviceAccount":"cni"}}`)
+					return discoveryXML(200, `{"association":{"associationId":"a-1","clusterName":"dev","associationArn":"`+prefix+`podidentityassociation/dev/a-1","ownerArn":"`+prefix+`addon/dev/vpc-cni/id","roleArn":"`+role+`","namespace":"apps","serviceAccount":"cni","policy":"private-response"}}`)
 				case "/clusters/dev/access-entries":
 					return discoveryXML(200, `{"accessEntries":["`+principal+`"]}`)
 				case "/clusters/dev/access-entries/" + principal:
@@ -128,7 +126,11 @@ func TestInventoryComputePartialReads(t *testing.T) {
 	}
 	for _, mode := range []string{"denied", "later", "missing-list", "duplicate-parent", "empty-id", "wrong-account", "repeated-token"} {
 		t.Run(mode, func(t *testing.T) {
-			c := computeFixture(t, "aws_eks_addon", func(r *http.Request) (*http.Response, error) {
+			kind := "aws_eks_addon"
+			if mode == "wrong-account" {
+				kind = "aws_eks_cluster"
+			}
+			c := computeFixture(t, kind, func(r *http.Request) (*http.Response, error) {
 				switch r.URL.Path {
 				case "/clusters":
 					if mode == "denied" {
@@ -146,16 +148,14 @@ func TestInventoryComputePartialReads(t *testing.T) {
 						return discoveryXML(200, `{"addons":[]}`)
 					case "empty-id":
 						return discoveryXML(200, `{"addons":[""]}`)
-					case "wrong-account":
-						return discoveryXML(200, `{"addons":["cni"]}`)
 					case "later":
 						if r.URL.Query().Get("nextToken") == "more" {
 							return denied()
 						}
 					}
 					return discoveryXML(200, `{"addons":[],"nextToken":"more"}`)
-				case "/clusters/dev/addons/cni":
-					return discoveryXML(200, `{"addon":{"clusterName":"dev","addonName":"cni","addonArn":"arn:aws:eks:us-east-1:222222222222:addon/dev/cni/id"}}`)
+				case "/clusters/dev":
+					return discoveryXML(200, `{"cluster":{"name":"dev","arn":"arn:aws:eks:us-east-1:222222222222:cluster/dev","roleArn":"arn:aws:iam::222222222222:role/team/node"}}`)
 				}
 				t.Fatalf("unexpected request %s", r.URL.Path)
 				return nil, nil
@@ -181,12 +181,21 @@ func TestInventoryComputeScaling(t *testing.T) {
 		return discoveryXML(200, `<DescribeAutoScalingGroupsResponse><DescribeAutoScalingGroupsResult><AutoScalingGroups><member>
  <AutoScalingGroupName>pool</AutoScalingGroupName><AutoScalingGroupARN>arn:aws:autoscaling:us-east-1:123456789012:autoScalingGroup:uuid:autoScalingGroupName/pool</AutoScalingGroupARN>
  <MinSize>0</MinSize><MaxSize>5</MaxSize><DesiredCapacity>0</DesiredCapacity>
+ <Status>Delete in progress</Status>
  <Tags><member><Key>eks:nodegroup-name</Key><Value>private-response</Value></member></Tags>
  <MixedInstancesPolicy><LaunchTemplate><LaunchTemplateSpecification><LaunchTemplateId>`+lt+`</LaunchTemplateId></LaunchTemplateSpecification></LaunchTemplate></MixedInstancesPolicy>
+ </member><member>
+ <AutoScalingGroupName>retiring</AutoScalingGroupName><AutoScalingGroupARN>arn:aws:autoscaling:us-east-1:123456789012:autoScalingGroup:uuid:autoScalingGroupName/retiring</AutoScalingGroupARN>
+ <MinSize>0</MinSize><MaxSize>1</MaxSize><DesiredCapacity>0</DesiredCapacity><Status>Delete in progress</Status>
+ <LaunchConfigurationName>original</LaunchConfigurationName><LoadBalancerNames><member>classic</member></LoadBalancerNames>
  </member></AutoScalingGroups></DescribeAutoScalingGroupsResult></DescribeAutoScalingGroupsResponse>`)
 	})
-	if groups.Status != inventory.Complete || len(groups.Resources) != 1 || groups.Resources[0].Ownership != "external" || groups.Resources[0].Config["desired_capacity"] != "0" || !slices.Contains(groups.Resources[0].Links, inventory.Link{Relation: "launch-template", Type: "aws_launch_template", ID: lt}) {
+	if groups.Status != inventory.Complete || len(groups.Resources) != 2 || groups.Resources[0].Ownership != "external" || groups.Resources[0].Config["desired_capacity"] != "0" || !slices.Contains(groups.Resources[0].Links, inventory.Link{Relation: "launch-template", Type: "aws_launch_template", ID: lt}) {
 		t.Fatal(groups)
+	}
+	retiring := groups.Resources[1]
+	if retiring.Ownership != "unknown" || !slices.Contains(retiring.Links, inventory.Link{Relation: "launch-configuration", Type: "aws_launch_configuration", ID: "original"}) || !slices.Contains(retiring.Links, inventory.Link{Relation: "load-balancer", Type: "aws_elb", ID: "classic"}) {
+		t.Fatal(retiring)
 	}
 	templates := computeFixture(t, "aws_launch_template", func(r *http.Request) (*http.Response, error) {
 		if r.FormValue("Action") != "DescribeLaunchTemplates" {
@@ -211,8 +220,7 @@ func TestInventoryComputeECS(t *testing.T) {
 			}
 			c := computeFixture(t, "aws_ecs_"+kind, func(r *http.Request) (*http.Response, error) {
 				var request struct {
-					Cluster, NextToken string
-					Services           []string
+					Cluster, NextToken, ResourceManagementType string
 				}
 				if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 					t.Fatal(err)
@@ -231,23 +239,24 @@ func TestInventoryComputeECS(t *testing.T) {
 					}
 					return discoveryXML(200, `{"taskDefinitionArns":["`+task+`"],"nextToken":"more"}`)
 				case "ListServices":
-					if kind == "service" && request.Cluster == cluster {
-						return discoveryXML(200, `{"serviceArns":["`+service+`"]}`)
-					}
-				case "DescribeServices":
-					if request.Cluster != cluster || !slices.Equal(request.Services, []string{service}) {
+					if kind != "service" || request.Cluster != cluster {
 						t.Fatal("lost cluster scope")
 					}
-					if mode == "partial" {
-						return discoveryXML(200, `{"services":[],"failures":[{"reason":"private-response"}]}`)
+					switch request.ResourceManagementType {
+					case "CUSTOMER":
+						return discoveryXML(200, `{"serviceArns":["`+service+`"]}`)
+					case "ECS":
+						if mode == "partial" {
+							return discoveryXML(403, `{"__type":"AccessDeniedException","message":"private-response"}`)
+						}
+						return discoveryXML(200, `{"serviceArns":["`+ecsTestARN+`service/dev/zexpress"],"events":[{"message":"private-response"}],"logConfiguration":{"options":{"key":"private-response"}}}`)
 					}
-					return discoveryXML(200, `{"services":[{"clusterArn":"`+cluster+`","serviceArn":"`+service+`","serviceName":"web","status":"ACTIVE","taskDefinition":"`+task+`","deploymentController":{"type":"EXTERNAL"},"events":[{"message":"private-response"}]}]}`)
 				}
 				t.Fatal("unexpected ECS read")
 				return nil, nil
 			})
 			if mode == "partial" {
-				if c.Status != inventory.Incomplete || len(c.Resources) != 0 {
+				if c.Status != inventory.Incomplete || len(c.Resources) != 1 || c.Resources[0].ID != service {
 					t.Fatal(c)
 				}
 				return
@@ -262,7 +271,10 @@ func TestInventoryComputeECS(t *testing.T) {
 					t.Fatal(r)
 				}
 			case "service":
-				if r.ID != service || r.Ownership != "unknown" || !slices.Contains(r.Links, inventory.Link{Relation: "task-definition", Type: "aws_ecs_task_definition", ID: task}) {
+				if len(c.Resources) != 2 || c.Resources[1].Ownership != "external" || !slices.Contains(c.Resources[1].Evidence, "ecs-express-managed") {
+					t.Fatal(c)
+				}
+				if r.ID != service || r.Ownership != "unknown" || r.Config["resource_management_type"] != "CUSTOMER" || !slices.Contains(r.Links, inventory.Link{Relation: "cluster", Type: "aws_ecs_cluster", ID: cluster}) {
 					t.Fatal(r)
 				}
 			case "task_definition":
@@ -271,6 +283,48 @@ func TestInventoryComputeECS(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestInventoryComputeLegacyServices(t *testing.T) {
+	const short = ecsTestARN + "service/web"
+	const blue = ecsTestARN + "cluster/blue"
+	const green = ecsTestARN + "cluster/green"
+	svc := discoveryService(func(r *http.Request) (*http.Response, error) {
+		if strings.HasPrefix(r.URL.Host, "sts.") {
+			return discoveryXML(200, discoveryIdentity)
+		}
+		switch arnLastSegment(r.Header.Get("X-Amz-Target"), ".") {
+		case "ListClusters":
+			return discoveryXML(200, `{"clusterArns":["`+green+`","`+blue+`"]}`)
+		case "ListServices":
+			var req struct{ ResourceManagementType string }
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Fatal(err)
+			}
+			if req.ResourceManagementType == "ECS" {
+				return discoveryXML(200, `{"serviceArns":[]}`)
+			}
+			return discoveryXML(200, `{"serviceArns":["`+short+`"]}`)
+		}
+		t.Fatal("unexpected ECS service details request")
+		return nil, nil
+	})
+	cfg, err := svc.generateConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := scanInventory(t.Context(), cfg, cfg.Region, []string{"aws_ecs_service", "aws_ecs_cluster"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Collections) != 2 || len(s.Collections[0].Resources) != 2 || s.Collections[1].Status != inventory.Complete {
+		t.Fatal(s)
+	}
+	rows := s.Collections[1].Resources
+	spec, _ := inventory.Lookup("aws_ecs_service")
+	if len(rows) != 2 || rows[0].ID != blue+"#"+short || rows[1].ID != green+"#"+short || spec.StateID.MatchString(short) {
+		t.Fatal(rows)
 	}
 }
 

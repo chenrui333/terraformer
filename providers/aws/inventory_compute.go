@@ -97,10 +97,9 @@ func computeStatus(r *inventory.Resource, status string) {
 }
 
 func inventoryEKS(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
-	client := eks.NewFromConfig(cfg)
-	lists := (*eksSDKReader)(client)
+	client := (*eksSDKReader)(eks.NewFromConfig(cfg))
 	return computeNames(ctx, c, func(t *string) ([]string, *string, error) {
-		p, err := lists.ListClusters(ctx, &eks.ListClustersInput{NextToken: t})
+		p, err := client.ListClusters(ctx, &eks.ListClustersInput{NextToken: t})
 		if err != nil {
 			return nil, nil, err
 		}
@@ -133,7 +132,7 @@ func inventoryEKS(ctx context.Context, cfg aws.Config, account string, c *invent
 			return computePrincipal(r, "cluster-role", aws.ToString(v.RoleArn))
 		case "aws_eks_node_group":
 			return computeNames(ctx, c, func(t *string) ([]string, *string, error) {
-				p, err := lists.ListNodegroups(ctx, &eks.ListNodegroupsInput{ClusterName: &cluster, NextToken: t})
+				p, err := client.ListNodegroups(ctx, &eks.ListNodegroupsInput{ClusterName: &cluster, NextToken: t})
 				if err != nil {
 					return nil, nil, err
 				}
@@ -163,26 +162,16 @@ func inventoryEKS(ctx context.Context, cfg aws.Config, account string, c *invent
 			})
 		case "aws_eks_addon":
 			return computeNames(ctx, c, func(t *string) ([]string, *string, error) {
-				p, err := lists.ListAddons(ctx, &eks.ListAddonsInput{ClusterName: &cluster, NextToken: t})
+				p, err := client.ListAddons(ctx, &eks.ListAddonsInput{ClusterName: &cluster, NextToken: t})
 				if err != nil {
 					return nil, nil, err
 				}
 				return p.Addons, p.NextToken, nil
 			}, func(name string) error {
-				p, err := client.DescribeAddon(ctx, &eks.DescribeAddonInput{ClusterName: &cluster, AddonName: &name})
-				if err != nil {
-					return err
-				}
-				v := p.Addon
-				if v == nil || aws.ToString(v.ClusterName) != cluster || aws.ToString(v.AddonName) != name || !strings.HasPrefix(computeARN(aws.ToString(v.AddonArn), "eks", cfg.Region, account), "addon/"+cluster+"/"+name+"/") {
-					return errComputeMetadata
-				}
-				r := addObservation(c, account, cluster+":"+name, name, account, false, map[string]string{"addon_version": aws.ToString(v.AddonVersion)})
-				computeStatus(r, string(v.Status))
-				computeLinks(r, "cluster", "aws_eks_cluster", cluster)
-				if v.ServiceAccountRoleArn != nil {
-					return computePrincipal(r, "service-account-role", *v.ServiceAccountRoleArn)
-				}
+				// DescribeAddon would fetch the full user-supplied configuration.
+				r := inventory.Resource{ID: cluster + ":" + name, Name: name, Ownership: "unknown"}
+				computeLinks(&r, "cluster", "aws_eks_cluster", cluster)
+				c.Resources = append(c.Resources, r)
 				return nil
 			})
 		case "aws_eks_pod_identity_association":
@@ -193,9 +182,9 @@ func inventoryEKS(ctx context.Context, cfg aws.Config, account string, c *invent
 	})
 }
 
-func inventoryPodIdentities(ctx context.Context, client *eks.Client, c *inventory.Collection, account, region, cluster string) error {
+func inventoryPodIdentities(ctx context.Context, client *eksSDKReader, c *inventory.Collection, account, region, cluster string) error {
 	return inventoryPages(ctx, c, func(t *string) (*string, error) {
-		p, err := (*eksSDKReader)(client).ListPodIdentityAssociations(ctx, &eks.ListPodIdentityAssociationsInput{ClusterName: &cluster, NextToken: t})
+		p, err := client.ListPodIdentityAssociations(ctx, &eks.ListPodIdentityAssociationsInput{ClusterName: &cluster, NextToken: t})
 		if err != nil {
 			return nil, err
 		}
@@ -241,10 +230,9 @@ func inventoryPodIdentities(ctx context.Context, client *eks.Client, c *inventor
 	})
 }
 
-func inventoryEKSAccess(ctx context.Context, client *eks.Client, c *inventory.Collection, account, region, cluster string) error {
-	lists := (*eksSDKReader)(client)
+func inventoryEKSAccess(ctx context.Context, client *eksSDKReader, c *inventory.Collection, account, region, cluster string) error {
 	return computeNames(ctx, c, func(t *string) ([]string, *string, error) {
-		p, err := lists.ListAccessEntries(ctx, &eks.ListAccessEntriesInput{ClusterName: &cluster, NextToken: t})
+		p, err := client.ListAccessEntries(ctx, &eks.ListAccessEntriesInput{ClusterName: &cluster, NextToken: t})
 		if err != nil {
 			return nil, nil, err
 		}
@@ -277,7 +265,7 @@ func inventoryEKSAccess(ctx context.Context, client *eks.Client, c *inventory.Co
 			return errComputeMetadata
 		}
 		return inventoryPages(ctx, c, func(t *string) (*string, error) {
-			p, err := lists.ListAssociatedAccessPolicies(ctx, &eks.ListAssociatedAccessPoliciesInput{ClusterName: &cluster, PrincipalArn: &principal, NextToken: t})
+			p, err := client.ListAssociatedAccessPolicies(ctx, &eks.ListAssociatedAccessPoliciesInput{ClusterName: &cluster, PrincipalArn: &principal, NextToken: t})
 			if err != nil {
 				return nil, err
 			}
@@ -342,7 +330,12 @@ func inventoryASG(ctx context.Context, cfg aws.Config, account string, c *invent
 			if len(controllers) != 0 {
 				r.Ownership = "external"
 				r.Evidence = controllers
+			} else if aws.ToString(v.Status) != "" {
+				r.Ownership = "unknown"
+				r.Evidence = []string{"autoscaling-delete-in-progress"}
 			}
+			computeLinks(r, "launch-configuration", "aws_launch_configuration", aws.ToString(v.LaunchConfigurationName))
+			computeLinks(r, "load-balancer", "aws_elb", v.LoadBalancerNames...)
 			for id := range strings.SplitSeq(aws.ToString(v.VPCZoneIdentifier), ",") {
 				computeLinks(r, "subnet", "aws_subnet", strings.TrimSpace(id))
 			}
@@ -426,70 +419,51 @@ func inventoryECS(ctx context.Context, cfg aws.Config, account string, c *invent
 			addObservation(c, account, cluster, name, account, false, nil)
 			return nil
 		}
-		return inventoryPages(ctx, c, func(t *string) (*string, error) {
-			p, err := svc.ListServices(ctx, &ecs.ListServicesInput{Cluster: &cluster, NextToken: t})
-			if err != nil {
-				return nil, err
-			}
-			if p.ServiceArns == nil {
-				return nil, errComputeMetadata
-			}
-			// DescribeServices accepts ten services and can return HTTP 200 with failures.
-			for batch := range slices.Chunk(p.ServiceArns, 10) {
-				pending := make(map[string]bool, len(batch))
-				for _, id := range batch {
-					path, ok := strings.CutPrefix(computeARN(id, "ecs", cfg.Region, account), "service/")
-					if !ok || path == "" || pending[id] {
-						return nil, errComputeMetadata
-					}
-					if parent, _, long := strings.Cut(path, "/"); long && parent != name {
-						return nil, errComputeMetadata
-					}
-					pending[id] = true
-				}
-				out, err := svc.DescribeServices(ctx, &ecs.DescribeServicesInput{Cluster: &cluster, Services: batch})
+		// DescribeServices includes arbitrary Service Connect log options and
+		// events. Query both management types directly, instead of relying on
+		// the default visibility of ECS-managed Express services.
+		seen := make(map[string]bool)
+		for _, management := range []ecstypes.ResourceManagementType{ecstypes.ResourceManagementTypeCustomer, ecstypes.ResourceManagementTypeEcs} {
+			err := inventoryPages(ctx, c, func(t *string) (*string, error) {
+				p, err := svc.ListServices(ctx, &ecs.ListServicesInput{Cluster: &cluster, NextToken: t, ResourceManagementType: management})
 				if err != nil {
 					return nil, err
 				}
-				if len(out.Failures) > 0 || len(out.Services) != len(batch) {
+				if p.ServiceArns == nil {
 					return nil, errComputeMetadata
 				}
-				for i := range out.Services {
-					v := &out.Services[i]
-					id := aws.ToString(v.ServiceArn)
-					service := aws.ToString(v.ServiceName)
-					if !pending[id] || aws.ToString(v.ClusterArn) != cluster || service == "" || service != arnLastSegment(id, "/") {
+				for _, id := range p.ServiceArns {
+					path, ok := strings.CutPrefix(computeARN(id, "ecs", cfg.Region, account), "service/")
+					if !ok || path == "" {
 						return nil, errComputeMetadata
 					}
-					delete(pending, id)
-					config := map[string]string{"launch_type": string(v.LaunchType), "scheduling_strategy": string(v.SchedulingStrategy), "desired_count": strconv.Itoa(int(v.DesiredCount))}
-					r := addObservation(c, account, id, service, account, false, config)
-					computeStatus(r, aws.ToString(v.Status))
-					if d := v.DeploymentController; d != nil {
-						config["deployment_controller"] = string(d.Type)
-						if d.Type == ecstypes.DeploymentControllerTypeExternal || d.Type == ecstypes.DeploymentControllerTypeCodeDeploy {
-							r.Ownership = "unknown"
-							r.Evidence = []string{"external-deployment-controller"}
-						}
+					parent, service, long := strings.Cut(path, "/")
+					if !long {
+						// Legacy service ARNs are only unique within their cluster.
+						service = path
+						id = cluster + "#" + id
+					} else if parent != name || service == "" || strings.Contains(service, "/") {
+						return nil, errComputeMetadata
 					}
-					computeLinks(r, "cluster", "aws_ecs_cluster", cluster)
-					computeLinks(r, "task-definition", "aws_ecs_task_definition", aws.ToString(v.TaskDefinition))
-					for _, lb := range v.LoadBalancers {
-						computeLinks(r, "target-group", "aws_lb_target_group", aws.ToString(lb.TargetGroupArn))
+					if seen[service] {
+						return nil, errComputeMetadata
 					}
-					if net := v.NetworkConfiguration; net != nil && net.AwsvpcConfiguration != nil {
-						computeLinks(r, "subnet", "aws_subnet", net.AwsvpcConfiguration.Subnets...)
-						computeLinks(r, "security-group", "aws_security_group", net.AwsvpcConfiguration.SecurityGroups...)
+					seen[service] = true
+					r := inventory.Resource{ID: id, Name: service, Ownership: "unknown", Config: map[string]string{"resource_management_type": string(management)}}
+					if management == ecstypes.ResourceManagementTypeEcs {
+						r.Ownership = "external"
+						r.Evidence = []string{"ecs-express-managed"}
 					}
-					if v.RoleArn != nil {
-						if err := computePrincipal(r, "service-role", *v.RoleArn); err != nil {
-							return nil, err
-						}
-					}
+					computeLinks(&r, "cluster", "aws_ecs_cluster", cluster)
+					c.Resources = append(c.Resources, r)
 				}
+				return p.NextToken, nil
+			})
+			if err != nil {
+				return err
 			}
-			return p.NextToken, nil
-		})
+		}
+		return nil
 	})
 }
 
@@ -520,7 +494,7 @@ func inventoryECSDefinitions(ctx context.Context, cfg aws.Config, account string
 // optional and eventually consistent, so even an empty result proves nothing.
 func inventoryLambda(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
 	const query = `SELECT arn, configuration.functionName, configuration.runtime, configuration.packageType, configuration.memorySize, configuration.timeout, configuration.role, configuration.vpcConfig.subnetIds, configuration.vpcConfig.securityGroupIds WHERE resourceType = 'AWS::Lambda::Function'`
-	svc := configservice.NewFromConfig(cfg)
+	svc := (*configserviceSDKReader)(configservice.NewFromConfig(cfg))
 	return inventoryPages(ctx, c, func(t *string) (*string, error) {
 		p, err := svc.SelectResourceConfig(ctx, &configservice.SelectResourceConfigInput{Expression: aws.String(query), NextToken: t})
 		if err != nil {

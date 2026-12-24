@@ -10,16 +10,18 @@ Each type requires `eks:ListClusters`, plus the following EKS actions. IDs inclu
 | --- | --- | --- | --- |
 | `aws_eks_cluster` | name | `DescribeCluster` | Version, authentication mode, endpoint access flags, network and IAM role links |
 | `aws_eks_node_group` | `cluster:group` | `ListNodegroups`, `DescribeNodegroup` | Version, capacity and AMI types, node role, subnets, backing groups and launch template IDs |
-| `aws_eks_addon` | `cluster:addon` | `ListAddons`, `DescribeAddon` | Version and service account role, without configuration values |
+| `aws_eks_addon` | `cluster:addon` | `ListAddons` | Name and cluster link only; ownership unknown |
 | `aws_eks_pod_identity_association` | `cluster,association-id` | `ListPodIdentityAssociations`, `DescribePodIdentityAssociation` | Namespace, service account, IAM role and optional target role; add-on owners are external |
 | `aws_eks_access_entry` | `cluster:principal-arn` | `ListAccessEntries`, `DescribeAccessEntry` | Entry type and global IAM principal, including its account |
 | `aws_eks_access_policy_association` | `cluster#principal-arn#policy-arn` | `ListAccessEntries`, `ListAssociatedAccessPolicies` | Access entry link, scope and sorted namespaces |
 
-Pod identity observations do not match state by ID alone: the provider retains only the association ID. Nonstandard access entries, policy attachments and non-active clusters, groups and add-ons have unknown ownership. A cluster that rejects access APIs (for example, ConfigMap-only authentication) makes the requested access collection incomplete, not empty.
+Pod identity observations do not match state by ID alone: the provider retains only the association ID. Nonstandard access entries, policy attachments and non-active clusters and groups have unknown ownership. A cluster that rejects access APIs (for example, ConfigMap-only authentication) makes the requested access collection incomplete, not empty.
+
+Inventory avoids `DescribeAddon` because it returns the full add-on configuration. Pod identity role ARNs are not in the list response. `DescribePodIdentityAssociation` can incidentally return an inline IAM policy alongside those ARNs. The snapshot excludes the policy, tags, certificate data and diagnostic messages.
 
 ## Auto Scaling and EC2
 
-- `aws_autoscaling_group` uses the group name and `autoscaling:DescribeAutoScalingGroups`. It records capacity bounds and desired capacity, subnet and target group links, and template IDs including mixed-instance overrides. It does not enumerate instances. Operator-managed groups and EKS, ECS or CloudFormation controller markers flag external management.
+- `aws_autoscaling_group` uses the group name and `autoscaling:DescribeAutoScalingGroups`. It records capacity bounds and desired capacity, subnet and target group links, classic load balancers, launch configurations and template IDs including mixed-instance overrides. It does not enumerate instances or read launch configuration bodies. Operator-managed groups and EKS, ECS or CloudFormation controller markers flag external management. Other groups being deleted have unknown ownership.
 - `aws_launch_template` uses the template ID and `ec2:DescribeLaunchTemplates`. It reports default and latest version numbers, not version bodies or user data. The creator alone does not prove ownership. EC2 operator management, an EKS node group service-role creator, or EKS, Karpenter or CloudFormation tag markers flag external management.
 
 Controller tags are review signals, not proof of authority. Their values are not copied. Names alone never determine ownership.
@@ -27,8 +29,8 @@ Controller tags are review signals, not proof of authority. Their values are not
 ## ECS
 
 - `aws_ecs_cluster` uses the cluster ARN from `ecs:ListClusters`.
-- `aws_ecs_service` uses the service ARN from `ecs:ListClusters`, `ecs:ListServices` and `ecs:DescribeServices`. It records the controller, launch type, scheduling strategy and desired count, and links the cluster, exact task revision, networking, target groups and service role when present. External and CodeDeploy controllers do not establish ownership. A failed or missing service in a successful HTTP response makes the collection incomplete.
-- `aws_ecs_task_definition` uses `ecs:ListTaskDefinitions` for **all active revisions**, keyed by full ARN. Inactive revisions can remain unresolved service links. No task bodies, container definitions or environment variables are requested. The provider's family-only state ID cannot distinguish revisions, so ID-only state matching is disabled.
+- `aws_ecs_service` uses `ecs:ListClusters` and `ecs:ListServices` with separate `CUSTOMER` and `ECS` filters. ECS-managed Express services are external. Customer-managed services have unknown ownership because the list does not identify the deployment controller. The service links its cluster. Inventory avoids `DescribeServices`, which could return arbitrary log options and events, so task, network and role details are not collected. Long service ARNs are IDs. Legacy short ARNs use `cluster-arn#service-arn` to distinguish same-named services in different clusters and cannot match state by ID alone.
+- `aws_ecs_task_definition` uses `ecs:ListTaskDefinitions` for **all active revisions**, keyed by full ARN. No task bodies, container definitions or environment variables are requested. The provider's family-only state ID cannot distinguish revisions, so ID-only state matching is disabled.
 
 ## Lambda
 
