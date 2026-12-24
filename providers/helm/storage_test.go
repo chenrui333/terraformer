@@ -235,6 +235,20 @@ func TestHelmSQLRequiresExplicitDatabase(t *testing.T) {
 	if _, err := new(helmReleaseDiscovery).ListReleases(); err == nil || !strings.Contains(err.Error(), "HELM_DRIVER_SQL_CONNECTION_STRING") {
 		t.Fatalf("missing connection string: %v", err)
 	}
+	if _, err := new(helmReleaseDiscovery).GetRelease("team", "example"); err == nil || !strings.Contains(err.Error(), "HELM_DRIVER_SQL_CONNECTION_STRING") {
+		t.Fatalf("missing connection string for exact lookup: %v", err)
+	}
+}
+
+func TestHelmMemoryStorageIsEmpty(t *testing.T) {
+	t.Setenv("HELM_DRIVER", "memory")
+	d := new(helmReleaseDiscovery)
+	if rows, err := d.ListReleases(); err != nil || len(rows) != 0 {
+		t.Fatalf("expected empty memory storage: %v", err)
+	}
+	if _, err := d.GetRelease("team", "example"); err == nil || !strings.Contains(err.Error(), "no Helm release found") {
+		t.Fatalf("expected a missing release, not an ownership error: %v", err)
+	}
 }
 
 func TestInvalidHelmHistory(t *testing.T) {
