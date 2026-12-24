@@ -322,6 +322,9 @@ func TestInventoryNetworkPartial(t *testing.T) {
 			calls := 0
 			c := scanNetworkFixture(t, "aws_nat_gateway", func(r *http.Request) (*http.Response, error) {
 				calls++
+				if err := r.ParseForm(); err != nil || calls == 2 && r.Form.Get("NextToken") != "cursor" {
+					t.Fatal("missing NAT gateway continuation")
+				}
 				if calls > 2 {
 					t.Fatal("repeated cursor")
 				}
