@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build !tfm_select || !tfm_aws || !tfm_aws_core
+
+package aws
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/chenrui333/terraformer/internal/inventory"
+)
+
+func dataScan(t *testing.T, kind string, respond discoveryHTTPClient) inventory.Collection {
+	t.Helper()
+	svc := discoveryService(func(req *http.Request) (*http.Response, error) {
+		if strings.HasPrefix(req.Host, "sts.") || strings.HasPrefix(req.URL.Host, "sts.") {
+			return discoveryXML(200, discoveryIdentity)
+		}
+		return respond(req)
+	})
+	cfg, err := svc.generateConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := scanInventory(t.Context(), cfg, cfg.Region, []string{kind})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(s)
+	if err != nil || strings.Contains(string(data), "private-response") {
+		t.Fatal("unexpected disclosure")
+	}
+	c := s.Collections[0]
+	spec, ok := inventory.Lookup(kind)
+	if !ok {
+		t.Fatal("unknown inventory type")
+	}
+	for _, r := range c.Resources {
+		if spec.StateID != nil && !spec.StateID.MatchString(r.ID) {
+			t.Fatalf("wrong state id %q", r.ID)
+		}
+		for field := range r.Config {
+			if !slices.Contains(spec.Fields, field) {
+				t.Fatalf("unregistered field %s", field)
+			}
+		}
+	}
+	return c
+}
+
+func TestInventoryDataAurora(t *testing.T) {
+	c := dataScan(t, "aws_rds_cluster_instance", func(req *http.Request) (*http.Response, error) {
+		if err := req.ParseForm(); err != nil || req.Form.Get("Action") != "DescribeDBInstances" || req.Form.Get("Filters.Filter.1.Name") != "engine" || !strings.Contains(req.Form.Encode(), "aurora-postgresql") {
+			t.Fatal("expected Aurora-only read")
+		}
+		return discoveryXML(200, `<DescribeDBInstancesResponse><DescribeDBInstancesResult><DBInstances>
+ <DBInstance><Engine>aurora-postgresql</Engine><DBInstanceIdentifier>node</DBInstanceIdentifier><DBClusterIdentifier>app</DBClusterIdentifier><DBInstanceArn>arn:aws:rds:us-east-1:123456789012:db:node</DBInstanceArn><DBInstanceStatus>available</DBInstanceStatus><MasterUsername>private-response</MasterUsername><DBParameterGroups><DBParameterGroup><DBParameterGroupName>params</DBParameterGroupName></DBParameterGroup></DBParameterGroups></DBInstance>
+ <DBInstance><Engine>mysql</Engine><DBClusterIdentifier>other</DBClusterIdentifier><DBInstanceIdentifier>multi-az</DBInstanceIdentifier></DBInstance>
+ </DBInstances></DescribeDBInstancesResult></DescribeDBInstancesResponse>`)
+	})
+	if c.Status != "complete" || len(c.Resources) != 1 || c.Resources[0].Ownership != "account" || c.Resources[0].ID != "node" || !slices.Contains(c.Resources[0].Links, inventory.Link{Type: "aws_rds_cluster", Relation: "cluster", ID: "app"}) || !slices.Contains(c.Resources[0].Links, inventory.Link{Type: "aws_db_parameter_group", Relation: "parameter-group", ID: "params"}) {
+		t.Fatal(c)
+	}
+}
+
+func TestInventoryDataGroupPages(t *testing.T) {
+	for _, mode := range []string{"success", "later-denied", "denied", "malformed"} {
+		t.Run(mode, func(t *testing.T) {
+			calls := 0
+			c := dataScan(t, "aws_db_parameter_group", func(req *http.Request) (*http.Response, error) {
+				calls++
+				if err := req.ParseForm(); err != nil || req.Form.Get("Action") != "DescribeDBParameterGroups" || calls > 2 || calls == 2 && req.Form.Get("Marker") != "next" {
+					t.Fatal("unexpected query")
+				}
+				if mode == "denied" || mode == "later-denied" && calls == 2 {
+					return discoveryXML(403, `<ErrorResponse><Error><Code>AccessDenied</Code><Message>private-response</Message></Error></ErrorResponse>`)
+				}
+				if mode == "malformed" {
+					return discoveryXML(200, `<DescribeDBParameterGroupsResponse><DescribeDBParameterGroupsResult/></DescribeDBParameterGroupsResponse>`)
+				}
+				if calls == 1 {
+					return discoveryXML(200, `<DescribeDBParameterGroupsResponse><DescribeDBParameterGroupsResult><DBParameterGroups/><Marker>next</Marker></DescribeDBParameterGroupsResult></DescribeDBParameterGroupsResponse>`)
+				}
+				return discoveryXML(200, `<DescribeDBParameterGroupsResponse><DescribeDBParameterGroupsResult><DBParameterGroups>
+ <DBParameterGroup><DBParameterGroupName>default.postgres16</DBParameterGroupName><DBParameterGroupArn>arn:aws:rds:us-east-1:123456789012:pg:default.postgres16</DBParameterGroupArn><DBParameterGroupFamily>postgres16</DBParameterGroupFamily></DBParameterGroup>
+ <DBParameterGroup><DBParameterGroupName>foreign</DBParameterGroupName><DBParameterGroupArn>arn:aws:rds:us-east-1:222222222222:pg:foreign</DBParameterGroupArn><DBParameterGroupFamily>postgres16</DBParameterGroupFamily></DBParameterGroup>
+ <DBParameterGroup><DBParameterGroupName>missing-owner</DBParameterGroupName><DBParameterGroupFamily>postgres16</DBParameterGroupFamily></DBParameterGroup>
+ </DBParameterGroups></DescribeDBParameterGroupsResult></DescribeDBParameterGroupsResponse>`)
+			})
+			switch mode {
+			case "success":
+				if c.Status != "complete" || len(c.Resources) != 3 || c.Resources[0].Ownership == "account" || c.Resources[1].Ownership != "external" || c.Resources[2].Ownership != "unknown" {
+					t.Fatal(c)
+				}
+			case "denied":
+				if c.Status != "denied" || c.Permission != "rds:DescribeDBParameterGroups" {
+					t.Fatal(c)
+				}
+			default:
+				if c.Status != "incomplete" {
+					t.Fatal(c)
+				}
+			}
+		})
+	}
+}
+
+func TestInventoryDataS3Selection(t *testing.T) {
+	for _, kind := range []string{"aws_s3_bucket", "aws_s3_bucket_replication_configuration"} {
+		t.Run(kind, func(t *testing.T) {
+			c := dataScan(t, kind, func(req *http.Request) (*http.Response, error) {
+				if req.URL.Query().Has("replication") {
+					if kind == "aws_s3_bucket" || req.Header.Get("X-Amz-Expected-Bucket-Owner") != "123456789012" {
+						t.Fatal("unscoped replication call")
+					}
+					return discoveryXML(200, `<ReplicationConfiguration><Role>arn:aws:iam::123456789012:role/replicate</Role><Rule><Status>Enabled</Status><Prefix>private-response</Prefix><Destination><Bucket>arn:aws:s3:::backup</Bucket><EncryptionConfiguration><ReplicaKmsKeyID>arn:aws:kms:eu-west-1:222222222222:key/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee</ReplicaKmsKeyID></EncryptionConfiguration></Destination></Rule></ReplicationConfiguration>`)
+				}
+				if req.URL.Query().Get("bucket-region") != "us-east-1" {
+					t.Fatal("unscoped bucket listing")
+				}
+				return discoveryXML(200, `<ListAllMyBucketsResult><Buckets><Bucket><Name>app-bucket</Name><BucketRegion>us-east-1</BucketRegion></Bucket></Buckets></ListAllMyBucketsResult>`)
+			})
+			if c.Status != "complete" || len(c.Resources) != 1 || c.Resources[0].ID != "app-bucket" {
+				t.Fatal(c)
+			}
+			if kind != "aws_s3_bucket" && !slices.Contains(c.Resources[0].Links, inventory.Link{Type: "aws_kms_key", Relation: "replica-key", ID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", Account: "222222222222", Region: "eu-west-1"}) {
+				t.Fatal(c)
+			}
+		})
+	}
+}
+
+func TestInventoryDataReplicationAbsence(t *testing.T) {
+	for _, tc := range []struct {
+		code, status string
+		httpStatus   int
+	}{
+		{"ReplicationConfigurationNotFoundError", "complete", 404},
+		{"NoSuchBucket", "incomplete", 404},
+		{"AccessDenied", "incomplete", 403},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			c := dataScan(t, "aws_s3_bucket_replication_configuration", func(req *http.Request) (*http.Response, error) {
+				if req.URL.Query().Has("replication") {
+					return discoveryXML(tc.httpStatus, `<Error><Code>`+tc.code+`</Code><Message>private-response</Message></Error>`)
+				}
+				return discoveryXML(200, `<ListAllMyBucketsResult><Buckets><Bucket><Name>app-bucket</Name><BucketRegion>us-east-1</BucketRegion></Bucket></Buckets></ListAllMyBucketsResult>`)
+			})
+			if c.Status != tc.status || len(c.Resources) != 0 {
+				t.Fatal(c)
+			}
+		})
+	}
+}
+
+func TestInventoryDataRegionalTables(t *testing.T) {
+	for _, mode := range []string{"success", "denied", "duplicate"} {
+		t.Run(mode, func(t *testing.T) {
+			calls := 0
+			svc := func(req *http.Request) (*http.Response, error) {
+				calls++
+				switch req.Header.Get("X-Amz-Target") {
+				case "DynamoDB_20120810.ListTables":
+					if calls == 1 {
+						return discoveryXML(200, `{"TableNames":["app"],"LastEvaluatedTableName":"app"}`)
+					}
+					body, err := io.ReadAll(req.Body)
+					if err != nil || calls != 3 || !strings.Contains(string(body), `"ExclusiveStartTableName":"app"`) {
+						t.Fatal("missing table continuation")
+					}
+					if mode == "duplicate" {
+						return discoveryXML(200, `{"TableNames":["app"]}`)
+					}
+					return discoveryXML(200, `{"TableNames":[]}`)
+				case "DynamoDB_20120810.DescribeTable":
+					if mode == "denied" {
+						return discoveryXML(403, `{"__type":"AccessDeniedException","message":"private-response"}`)
+					}
+					return discoveryXML(200, `{"Table":{"TableName":"app","TableStatus":"ACTIVE","TableArn":"arn:aws:dynamodb:us-east-1:123456789012:table/app","DeletionProtectionEnabled":false,"Replicas":[{"RegionName":"eu-west-1"}],"AttributeDefinitions":[{"AttributeName":"private-response","AttributeType":"S"}]}}`)
+				default:
+					t.Fatal("unexpected DynamoDB call")
+					return nil, nil
+				}
+			}
+			if mode == "duplicate" {
+				service := discoveryService(func(req *http.Request) (*http.Response, error) {
+					if strings.HasPrefix(req.URL.Host, "sts.") {
+						return discoveryXML(200, discoveryIdentity)
+					}
+					return svc(req)
+				})
+				cfg, err := service.generateConfig()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := scanInventory(t.Context(), cfg, cfg.Region, []string{"aws_dynamodb_table"}); err == nil {
+					t.Fatal("duplicate table accepted")
+				}
+				return
+			}
+			c := dataScan(t, "aws_dynamodb_table", svc)
+			if mode == "denied" {
+				if c.Status != "incomplete" || c.Permission != "" {
+					t.Fatal(c)
+				}
+				return
+			}
+			if c.Status != "complete" || len(c.Resources) != 1 || c.Resources[0].Ownership != "unknown" || c.Resources[0].Config["deletion_protection_enabled"] != "false" {
+				t.Fatal(c)
+			}
+		})
+	}
+}
+
+func TestInventoryDataSearchDomainStateIdentity(t *testing.T) {
+	c := dataScan(t, "aws_opensearch_domain", func(req *http.Request) (*http.Response, error) {
+		if req.URL.Query().Get("engineType") == "OpenSearch" {
+			return discoveryXML(200, `{"DomainNames":[{"DomainName":"app","EngineType":"OpenSearch"}]}`)
+		}
+		if !strings.HasSuffix(req.URL.Path, "/app") {
+			t.Fatal("unexpected search read")
+		}
+		return discoveryXML(200, `{"DomainStatus":{"DomainName":"app","ARN":"arn:aws:es:us-east-1:123456789012:domain/app","Created":true,"EngineVersion":"OpenSearch_2.13","AccessPolicies":"private-response","VPCOptions":{"VPCId":"vpc-12345678"}}}`)
+	})
+	if c.Status != "complete" || len(c.Resources) != 1 || c.Resources[0].ID != "arn:aws:es:us-east-1:123456789012:domain/app" || !slices.Contains(c.Resources[0].Links, inventory.Link{Relation: "vpc", Type: "aws_vpc", ID: "vpc-12345678"}) {
+		t.Fatal(c)
+	}
+}
+
+func TestInventoryDataMetadataOnly(t *testing.T) {
+	for _, tc := range []struct{ kind, action, body, ownership, status string }{
+		{"aws_db_proxy", "DescribeDBProxies", `<DescribeDBProxiesResponse><DescribeDBProxiesResult><DBProxies><member><DBProxyName>app</DBProxyName><DBProxyArn>arn:aws:rds:us-east-1:123456789012:db-proxy:prx-123</DBProxyArn><Status>available</Status><Auth><member><SecretArn>private-response</SecretArn></member></Auth><RequireTLS>true</RequireTLS></member></DBProxies></DescribeDBProxiesResult></DescribeDBProxiesResponse>`, "account", "complete"},
+		{"aws_rds_cluster_parameter_group", "DescribeDBClusterParameterGroups", `<DescribeDBClusterParameterGroupsResponse><DescribeDBClusterParameterGroupsResult><DBClusterParameterGroups><DBClusterParameterGroup><DBClusterParameterGroupName>app</DBClusterParameterGroupName><DBClusterParameterGroupArn>arn:aws:rds:us-east-1:123456789012:cluster-pg:app</DBClusterParameterGroupArn><DBParameterGroupFamily>aurora-postgresql16</DBParameterGroupFamily><Description>private-response</Description></DBClusterParameterGroup></DBClusterParameterGroups></DescribeDBClusterParameterGroupsResult></DescribeDBClusterParameterGroupsResponse>`, "account", "complete"},
+		{"aws_db_subnet_group", "DescribeDBSubnetGroups", `<DescribeDBSubnetGroupsResponse><DescribeDBSubnetGroupsResult><DBSubnetGroups><DBSubnetGroup><DBSubnetGroupName>app</DBSubnetGroupName><DBSubnetGroupArn>arn:aws:rds:us-east-1:123456789012:subgrp:app</DBSubnetGroupArn><SubnetGroupStatus>Complete</SubnetGroupStatus></DBSubnetGroup></DBSubnetGroups></DescribeDBSubnetGroupsResult></DescribeDBSubnetGroupsResponse>`, "account", "complete"},
+		{"aws_elasticache_replication_group", "DescribeReplicationGroups", `<DescribeReplicationGroupsResponse><DescribeReplicationGroupsResult><ReplicationGroups><ReplicationGroup><ReplicationGroupId>cache</ReplicationGroupId><ARN>arn:aws:elasticache:us-east-1:123456789012:replicationgroup:cache</ARN><Status>deleting</Status><Description>private-response</Description></ReplicationGroup></ReplicationGroups></DescribeReplicationGroupsResult></DescribeReplicationGroupsResponse>`, "unknown", "complete"},
+		{"aws_dms_replication_config", "DescribeReplications", `{"Replications":[{"ReplicationConfigIdentifier":"app","ReplicationConfigArn":"arn:aws:dms:us-east-1:123456789012:replication-config:ABCDE","ReplicationType":"cdc","FailureMessages":["private-response"]}]}`, "unknown", "incomplete"},
+		{"aws_dms_replication_instance", "DescribeReplicationInstances", `{"ReplicationInstances":[{"ReplicationInstanceIdentifier":"app","ReplicationInstanceArn":"arn:aws:dms:us-east-1:123456789012:rep:ABCDE","ReplicationInstanceStatus":"available","ReplicationSubnetGroup":{"ReplicationSubnetGroupIdentifier":"app-nets"}}]}`, "account", "complete"},
+		{"aws_dms_replication_subnet_group", "DescribeReplicationSubnetGroups", `{"ReplicationSubnetGroups":[{"ReplicationSubnetGroupIdentifier":"shared","IsReadOnly":true,"ReplicationSubnetGroupDescription":"private-response"}]}`, "external", "complete"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			c := dataScan(t, tc.kind, func(req *http.Request) (*http.Response, error) {
+				if strings.HasPrefix(tc.kind, "aws_dms_") {
+					if !strings.HasSuffix(req.Header.Get("X-Amz-Target"), "."+tc.action) {
+						t.Fatal("unexpected DMS read")
+					}
+				} else if err := req.ParseForm(); err != nil || req.Form.Get("Action") != tc.action {
+					t.Fatal("unexpected metadata read")
+				}
+				return discoveryXML(200, tc.body)
+			})
+			if c.Status != tc.status || len(c.Resources) != 1 || c.Resources[0].Ownership != tc.ownership {
+				t.Fatal(c)
+			}
+		})
+	}
+}
+
+func TestInventoryDataTasksWithoutSettings(t *testing.T) {
+	c := dataScan(t, "aws_dms_replication_task", func(req *http.Request) (*http.Response, error) {
+		body, err := io.ReadAll(req.Body)
+		if err != nil || !strings.HasSuffix(req.Header.Get("X-Amz-Target"), ".DescribeReplicationTasks") || !strings.Contains(string(body), `"WithoutSettings":true`) {
+			t.Fatal("expected metadata-only task request")
+		}
+		return discoveryXML(200, `{"ReplicationTasks":[{"ReplicationTaskIdentifier":"copy-db","ReplicationTaskArn":"arn:aws:dms:us-east-1:123456789012:task:ABCDE","Status":"running","MigrationType":"cdc","TableMappings":"private-response","ReplicationTaskSettings":"private-response","LastFailureMessage":"private-response","SourceEndpointArn":"arn:aws:dms:us-east-1:123456789012:endpoint:SRC","TargetEndpointArn":"arn:aws:dms:us-east-1:123456789012:endpoint:DST","ReplicationInstanceArn":"arn:aws:dms:us-east-1:123456789012:rep:INSTANCE"}]}`)
+	})
+	if c.Status != "complete" || len(c.Resources) != 1 || c.Resources[0].Config["migration_type"] != "cdc" || len(c.Resources[0].Dependencies) != 3 {
+		t.Fatal(c)
+	}
+}
