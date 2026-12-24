@@ -666,6 +666,10 @@ func (c *configserviceSDKReader) GetOrganizationCustomRulePolicy(ctx context.Con
 	return (*configservice.Client)(c).GetOrganizationCustomRulePolicy(ctx, in, opts...)
 }
 
+func (c *configserviceSDKReader) SelectResourceConfig(ctx context.Context, in *configservice.SelectResourceConfigInput, opts ...func(*configservice.Options)) (*configservice.SelectResourceConfigOutput, error) {
+	return (*configservice.Client)(c).SelectResourceConfig(ctx, in, opts...)
+}
+
 type connectSDKReader connect.Client
 
 func (c *connectSDKReader) DescribePhoneNumber(ctx context.Context, in *connect.DescribePhoneNumberInput, opts ...func(*connect.Options)) (*connect.DescribePhoneNumberOutput, error) {
@@ -1163,6 +1167,22 @@ func (c *ecsSDKReader) ListTaskDefinitions(ctx context.Context, in *ecs.ListTask
 }
 
 type eksSDKReader eks.Client
+
+func (c *eksSDKReader) DescribeAccessEntry(ctx context.Context, in *eks.DescribeAccessEntryInput, opts ...func(*eks.Options)) (*eks.DescribeAccessEntryOutput, error) {
+	return (*eks.Client)(c).DescribeAccessEntry(ctx, in, opts...)
+}
+
+func (c *eksSDKReader) DescribeCluster(ctx context.Context, in *eks.DescribeClusterInput, opts ...func(*eks.Options)) (*eks.DescribeClusterOutput, error) {
+	return (*eks.Client)(c).DescribeCluster(ctx, in, opts...)
+}
+
+func (c *eksSDKReader) DescribeNodegroup(ctx context.Context, in *eks.DescribeNodegroupInput, opts ...func(*eks.Options)) (*eks.DescribeNodegroupOutput, error) {
+	return (*eks.Client)(c).DescribeNodegroup(ctx, in, opts...)
+}
+
+func (c *eksSDKReader) DescribePodIdentityAssociation(ctx context.Context, in *eks.DescribePodIdentityAssociationInput, opts ...func(*eks.Options)) (*eks.DescribePodIdentityAssociationOutput, error) {
+	return (*eks.Client)(c).DescribePodIdentityAssociation(ctx, in, opts...)
+}
 
 func (c *eksSDKReader) ListAccessEntries(ctx context.Context, in *eks.ListAccessEntriesInput, opts ...func(*eks.Options)) (*eks.ListAccessEntriesOutput, error) {
 	return (*eks.Client)(c).ListAccessEntries(ctx, in, opts...)
