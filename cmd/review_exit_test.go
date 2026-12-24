@@ -12,6 +12,20 @@ type brokenReportWriter struct{}
 
 func (brokenReportWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
+func TestAdoptUncollectedTypeNeedsDiscovery(t *testing.T) {
+	subnets := adoptFile(t, `{"version":1,"provider":"aws","account":"111111111111","region":"us-east-1","collections":[{"type":"aws_subnet","status":"complete","resources":[]}]}`)
+	args := []string{"--inventory", subnets, "--state", "../tests/cli/fixtures/network.json", "--format", "json"}
+	report, err := runAdopt(t, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	detailed, err := runAdopt(t, append(args, "--detailed-exitcode")...)
+	code, diagnostic := ExitStatus(err)
+	if code != 3 || diagnostic != nil || detailed != report {
+		t.Fatalf("valid VPC state without a VPC scan: got %d, %v, report %s; want incomplete discovery and unchanged output", code, diagnostic, detailed)
+	}
+}
+
 func TestDetailedReviewPriority(t *testing.T) {
 	for _, tc := range []struct {
 		name string
