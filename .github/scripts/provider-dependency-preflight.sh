@@ -173,7 +173,7 @@ is_dependency_sensitive_path() {
     go.mod|go.sum|renovate.json|.goreleaser.yaml) return 0 ;;
     .github/workflows/test.yml|.github/workflows/release.yaml|.github/workflows/govulncheck.yml) return 0 ;;
     .github/actions/*|.github/scripts/*|build/*|providers/*|cmd/*) return 0 ;;
-    terraformutils/*|version/*|main.go) return 0 ;;
+    internal/*|terraformutils/*|version/*|main.go) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -508,15 +508,15 @@ run_provider_command_test_validation() {
 }
 
 run_vet_validation() {
-  time_phase "Vet dependency-sensitive packages" "go vet providers, cmd, build, terraformutils, version" vet_dependency_sensitive_packages
+  time_phase "Vet dependency-sensitive packages" "go vet providers, cmd, build, internal, terraformutils, version" vet_dependency_sensitive_packages
 }
 
 test_build_and_utility_packages() {
-  go test ./build/... ./terraformutils/... ./version -count=1
+  go test ./build/... ./internal/... ./terraformutils/... ./version -count=1
 }
 
 vet_dependency_sensitive_packages() {
-  go vet ./providers/... ./cmd/... ./build/... ./terraformutils/... ./version
+  go vet ./providers/... ./cmd/... ./build/... ./internal/... ./terraformutils/... ./version
 }
 
 static_diff_check() {
@@ -541,7 +541,7 @@ run_provider_validation() {
   else
     run_provider_command_test_validation
   fi
-  time_phase "Test build and utility packages" "go test ./build/... ./terraformutils/... ./version -count=1" test_build_and_utility_packages
+  time_phase "Test build and utility packages" "go test ./build/... ./internal/... ./terraformutils/... ./version -count=1" test_build_and_utility_packages
   if [[ "${SKIP_VET_DEPENDENCY_PACKAGES:-0}" == "1" ]]; then
     time_phase "Vet dependency-sensitive packages" "validated by the PR preflight build job" skip_pr_vet_job_validation
   else

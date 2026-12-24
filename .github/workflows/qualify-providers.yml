@@ -8,6 +8,7 @@ on:
       - 'cmd/*.go'
       - 'main.go'
       - 'terraformutils/**/*.go'
+      - 'internal/**/*.go'
       - 'tests/providers/**'
       - 'tests/kubernetes/**'
       - 'go.mod'
@@ -71,7 +72,7 @@ jobs:
         run: go test -count=1 ./terraformutils/terraformoutput
       - name: Check shared state and publication races
         if: runner.os == 'Linux'
-        run: go test -race ./terraformutils ./terraformutils/providerwrapper ./terraformutils/tfcompat ./terraformutils/terraformoutput
+        run: go test -race ./internal/... ./terraformutils ./terraformutils/providerwrapper ./terraformutils/tfcompat ./terraformutils/terraformoutput
 
   qualify:
     needs: targets
