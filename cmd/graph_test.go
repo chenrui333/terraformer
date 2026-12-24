@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package cmd
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/relationships"
+)
+
+func TestGraphCommand(t *testing.T) {
+	dir := t.TempDir()
+	input := func(name, body string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return "--inventory=" + path
+	}
+	a := input("a.json", `{"version":1,"provider":"aws","account":"a","region":"west","collections":[
+ {"type":"aws_subnet","status":"complete","resources":[{"id":"sub/1","ownership":"account","dependencies":["shared"],"config":{"private":"canary"}}]},
+ {"type":"aws_vpc","status":"incomplete","resources":[{"id":"shared","ownership":"external"}]},
+ {"type":"aws_security_group","status":"complete","resources":[{"id":"sg","ownership":"unknown","links":[
+ {"type":"aws_vpc","id":"shared","relation":"vpc"},{"type":"aws_vpc","id":"shared","relation":"also"},
+ {"type":"aws_vpc","account":"b","id":"shared","relation":"peer"},
+ {"type":"aws_vpc","region":"east","id":"shared","relation":"missing\"\n","inferred":true}]}]}]}`)
+	b := input("b.json", `{"version":1,"provider":"aws","account":"b","region":"west","collections":[{"type":"aws_vpc","status":"complete","resources":[{"id":"shared","ownership":"account"}]},{"type":"aws_subnet","status":"denied","resources":[]}]}`)
+	execute := func(wantErr bool, args ...string) string {
+		t.Helper()
+		root := NewCmdRoot()
+		var out bytes.Buffer
+		root.SetOut(&out)
+		root.SetErr(&out)
+		root.SetArgs(append([]string{"graph"}, args...))
+		err := root.Execute()
+		if (err != nil) != wantErr || strings.Contains(out.String(), "canary") || err != nil && (out.Len() != 0 || strings.Contains(err.Error(), "canary")) {
+			t.Fatalf("error=%v output=%s", err, out.String())
+		}
+		return out.String()
+	}
+	raw := execute(false, a, b)
+	if raw != execute(false, b, a) {
+		t.Fatal("input order affected JSON")
+	}
+	var report relationships.Report
+	if err := json.Unmarshal([]byte(raw), &report); err != nil {
+		t.Fatal(err)
+	}
+	const shared = "aws/a/west/aws_vpc/shared"
+	if report.Coverage["aws/b/west/aws_subnet"] != "denied" || report.Coverage["aws/a/west/aws_vpc"] != "incomplete" || len(report.Nodes) != 5 || len(report.MigrationOrder) != 4 {
+		t.Fatal(raw)
+	}
+	if !slices.Contains(report.Nodes, relationships.Node{Key: shared, Ownership: "external", Dependents: 2}) || !slices.Contains(report.Nodes, relationships.Node{Key: "aws/a/east/aws_vpc/shared", Unresolved: true, Dependents: 1}) {
+		t.Fatal(raw)
+	}
+	if !slices.Contains(report.Edges, relationships.Reference{From: "aws/a/west/aws_security_group/sg", To: "aws/b/west/aws_vpc/shared", Relation: "peer", CrossAccount: true}) {
+		t.Fatal(raw)
+	}
+	forward := execute(false, a, b, "--root=aws/a/west/aws_subnet/sub%2F1")
+	if !strings.Contains(forward, `"inferred":true`) || !strings.Contains(forward, `"dependents":2`) || strings.Contains(forward, "/sg\"") {
+		t.Fatal(forward)
+	}
+	reverse := execute(false, a, b, "--root="+shared, "--reverse")
+	if !strings.Contains(reverse, "/sg\"") || !strings.Contains(reverse, "sub%2F1") || strings.Contains(reverse, "peer") {
+		t.Fatal(reverse)
+	}
+	dot := execute(false, a, b, "--format=dot")
+	if dot != execute(false, b, a, "--format=dot") || !strings.Contains(dot, `missing\"\n (inferred)`) || !strings.Contains(dot, "cross-account") || !strings.Contains(dot, "unresolved") {
+		t.Fatal(dot)
+	}
+	invalid := input("bad.json", `{"version":1,"version":2,"canary":1}`)
+	for _, args := range [][]string{nil, {a, a}, {a, "--reverse"}, {a, "--root=shared"}, {a, "--format=yaml"}, {a, invalid}, {a, "--cluster-arn=only"}} {
+		execute(true, args...)
+	}
+}
+
+func TestGraphMigrationOrder(t *testing.T) {
+	resource := func(id string, targets ...string) inventory.Resource {
+		r := inventory.Resource{ID: id, Ownership: "unknown"}
+		for _, to := range targets {
+			r.Links = append(r.Links, inventory.Link{Type: "kind", ID: to, Relation: "uses"})
+		}
+		return r
+	}
+	snapshot := inventory.Snapshot{Provider: "p", Account: "a", Region: "r", Version: inventory.Version, Collections: []inventory.Collection{{Type: "kind", Status: inventory.Complete, Resources: []inventory.Resource{resource("a", "b"), resource("b", "c"), resource("c", "b", "d"), resource("d", "d")}}}}
+	if err := snapshot.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	result, err := relationships.Build([]inventory.Snapshot{snapshot}, nil, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const prefix = "p/a/r/kind/"
+	want := []relationships.Group{{Members: []string{prefix + "d"}, Cycle: true}, {Members: []string{prefix + "b", prefix + "c"}, Cycle: true}, {Members: []string{prefix + "a"}}}
+	if !reflect.DeepEqual(result.MigrationOrder, want) {
+		t.Fatal(result.MigrationOrder)
+	}
+}
+
+func TestGraphClusterScope(t *testing.T) {
+	role := inventory.Resource{ID: "app", Ownership: "account"}
+	aws := inventory.Snapshot{Version: 1, Provider: "aws", Account: "123", Region: "global", Collections: []inventory.Collection{{Type: "aws_iam_role", Status: inventory.Complete, Resources: []inventory.Resource{role}}}}
+	link := inventory.Link{Type: "aws_iam_role", Account: "123", Region: "global", ID: "app", Relation: "irsa"}
+	service := inventory.Resource{ID: "ns/app", Ownership: "unknown", Links: []inventory.Link{link}}
+	cluster := inventory.Snapshot{Version: 1, Provider: "kubernetes", Account: "cluster", Region: "west", Collections: []inventory.Collection{{Type: "ServiceAccount", Status: inventory.Incomplete, Resources: []inventory.Resource{service}}}}
+	inputs := []inventory.Snapshot{cluster, aws}
+	for i := range inputs {
+		if err := inputs[i].Normalize(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report, err := relationships.Build(inputs, nil, "aws/123/global/aws_iam_role/app", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Edges) != 1 || report.Edges[0].CrossAccount || report.Edges[0].From != "kubernetes/cluster/west/ServiceAccount/ns%2Fapp" {
+		t.Fatal(report)
+	}
+	service.Links[0].Account = ""
+	if _, err := relationships.Build(inputs, nil, "", false); err == nil {
+		t.Fatal("accepted unscoped AWS link")
+	}
+}
+
+func TestGraphDeepTraversal(t *testing.T) {
+	const count = 30000
+	rows := make([]inventory.Resource, count)
+	for i := range rows {
+		rows[i] = inventory.Resource{ID: strconv.Itoa(i), Ownership: "unknown"}
+		if i > 0 {
+			rows[i].Links = []inventory.Link{{Type: "kind", ID: strconv.Itoa(i - 1), Relation: "uses"}}
+		}
+	}
+	s := inventory.Snapshot{Provider: "p", Account: "a", Region: "r", Version: inventory.Version, Collections: []inventory.Collection{{Type: "kind", Status: inventory.Complete, Resources: rows}}}
+	if err := s.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	result, err := relationships.Build([]inventory.Snapshot{s}, nil, "p/a/r/kind/0", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.MigrationOrder) != count {
+		t.Fatal("truncated migration order")
+	}
+	for i, g := range result.MigrationOrder {
+		if g.Cycle || len(g.Members) != 1 || g.Members[0] != "p/a/r/kind/"+strconv.Itoa(i) {
+			t.Fatalf("order at %d: %v", i, g)
+		}
+	}
+}

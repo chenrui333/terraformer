@@ -1,0 +1,22 @@
+# Explore inventory relationships offline
+
+`terraformer graph` reads local inventory snapshots and writes JSON (default) or Graphviz DOT to stdout. It does not query providers or change state. Treat both input and output as sensitive: account and resource identifiers and relationship labels are visible.
+
+```sh
+terraformer graph --inventory network.json --inventory apps.json > graph.json
+terraformer graph --inventory network.json --inventory apps.json \
+  --root 'aws/123456789012/us-east-1/aws_vpc/vpc-0123456789abcdef0' --reverse --format dot > dependents.dot
+```
+
+Repeat `--inventory` for separate accounts, regions, or disjoint collections in the same scope. Overlapping provider/account/region/type collections are rejected, even if one is empty. **Keep AWS partitions separate.** Snapshot v1 does not record partition; `global` cannot distinguish IAM observations from different partitions. Choose inputs from the same observation window; a graph is not a point-in-time consistency check.
+
+Copy a `nodes[].key` from JSON for `--root`. Keys are `provider/account/region/type/id` with each component URL query escaped (`/` becomes `%2F`, space becomes `+`). The default traversal includes the root and all reachable dependencies. `--reverse` follows dependents instead. Edges always point from consumer to dependency. The selected graph includes edges between selected nodes, not just the traversal tree.
+
+In builds with Kubernetes inventory support, add `--kubernetes-file list.json --cluster-arn ARN` to AWS inputs to link a local Kubernetes list. Cluster identity is separate from AWS account identity. AWS targets must specify account and region explicitly; provider transitions do not count as evidence of different AWS accounts.
+
+## Interpret the report
+
+- `coverage` preserves collection statuses for all inputs, even with a root filter. Missing, denied, unavailable or incomplete collections cannot establish absence. A complete collection does not mean every possible relationship was collected. `unresolved` means no exact observation matched; it does not imply that the object is missing remotely.
+- Typed links inherit omitted account and region from their source. Global targets require `global`. `cross_account` compares explicit or inherited accounts within one provider. `inferred` edges are dashed in DOT. Legacy dependencies are inferred: subnet and security group references target VPCs, and DB instance references target RDS clusters. Other legacy IDs remain unresolved with an empty type component, including IAM principals (IAM ARNs retain the referenced account). Names never establish a match.
+- `dependents` counts distinct other direct consumers across **all** inputs, including inferred references. Multiple relations from the same consumer count once. Values above one indicate shared dependencies. Zero is not proof of disuse or ownership.
+- `migration_order` groups observed nodes dependency-first within the selection, including inferred edges. A `cycle` group (including a self-link) must be reviewed together; its sorted members have no prescribed internal order. Unresolved targets remain visible but are not migration steps. Review missing dependencies, external ownership and inferred edges before acting. This report is neither an execution plan nor a safety assessment for removal.
