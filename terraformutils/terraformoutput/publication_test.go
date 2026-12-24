@@ -56,7 +56,8 @@ func assertAbsent(t *testing.T, dir string, names ...string) {
 }
 
 func TestStateStreamRejectsInvalidTail(t *testing.T) {
-	for _, tail := range []string{`,`, `} {}`, `,"RESOURCES":[]}`, `,"outputs":false}`} {
+	for _, tail := range []string{`,`, `} {}`, `,"RESOURCES":[]}`, `,"outputs":false}`,
+		`,"RESOURCES":[{"type":"test_item","name":"next"}]}`, `,"version":4}`, `,"outputs":{},"outputs":{}}`} {
 		dir := t.TempDir()
 		if err := Publish(t.Context(), []Generation{testGeneration(dir, "old")}, nil); err != nil {
 			t.Fatal(err)
