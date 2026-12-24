@@ -45,6 +45,8 @@ Use this checklist when cutting a new Terraformer release.
 4. Run the `release` workflow manually on `main` with an empty `release_tag`
    and `native_smoke` enabled. Every `Execute snapshot` job must succeed on its
    hosted platform; a local run does not replace one.
+   The native snapshot runs `MODE=release` on the hosted Linux runner, so
+   you can use it for step 3 without compiling the provider graph locally.
    - A job cancelled with no steps and the annotation "not acquired by Runner"
      never ran. Within three days, retry only that job against the same
      verified artifacts: `gh run rerun <run> --job <job>`.
