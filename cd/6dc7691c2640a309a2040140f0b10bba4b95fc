@@ -1,0 +1,42 @@
+.github/workflows/release.yaml
+  h_9df9c32c3f321d 84-106,110-111,156,160-162
+RELEASE.md
+  h_9df9c32c3f321d 48-49
+cmd/adopt_test.go
+  h_9df9c32c3f321d 8,169-280
+cmd/compare_test.go
+  h_9df9c32c3f321d 8-9,32-53,78-82
+docs/adoption.md
+  h_9df9c32c3f321d 13-14,16-17,22-23,43-45
+docs/comparison.md
+  h_9df9c32c3f321d 36-38,42-43,50-51
+go.mod
+  h_9df9c32c3f321d 477-478,480
+go.sum
+  h_9df9c32c3f321d 1118-1121,1133-1134
+internal/adoption/report.go
+  h_9df9c32c3f321d 93-102,104-110,124-130,147,168,170,200,305-315
+internal/adoption/state.go
+  h_9df9c32c3f321d 14,18-32,36-42,45,54-58,60-63,65-76,81-85,89-91,113-114,123-124,129-134,136-137,140-152,161-168,171,173,175,188,199-217,222,224-230,233-234,236-238,255-265,270,272-273,275-282,284-285,289-291,293,295,297-299,301,307
+internal/comparison/compare.go
+  h_9df9c32c3f321d 45-51,62-63,77-80,84-88,95,97,117-118,133,142,150,158,171,176-179,192-210,213-231,233-234,236-237,242-253,255-263,269
+internal/comparison/compare_test.go
+  h_9df9c32c3f321d 6,8,53-58,61-64,69-153
+internal/comparison/mapping.go
+  h_9df9c32c3f321d 15-18,66-70,80
+tests/providers/affected.py
+  h_9df9c32c3f321d 51,55-57,62,67
+tests/providers/test_affected.py
+  h_9df9c32c3f321d 2-4,7,43-59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cd6dc7691c2640a309a2040140f0b10bba4b95fc",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
