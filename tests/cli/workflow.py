@@ -99,7 +99,6 @@ def exercise(home, server):
     assert run(0, *compare) == run(6, *compare, detailed)
     mapped = json.loads(run(0, *compare, '--mapping', MAPPING, detailed))
     assert mapped['compared'] == 2 and [f['kind'] for f in mapped['findings']] == ['expected'] * 2
-    assert not run(4, 'compare', OTHER, snapshot, '--mapping', MAPPING, detailed, diagnostic=True)
     assert not run(1, *compare, '--mapping', 'missing.json', detailed, diagnostic=True)
     assert not run(1, *compare, '--mapping', '', detailed, diagnostic=True)
     changed = json.loads(EAST.read_text())
@@ -125,6 +124,7 @@ def exercise(home, server):
     assert 'to = aws_vpc.shared' in suggestions[1]['block']
     (home / 'old.json').write_text('{"version":3,"modules":[]}')
     assert not run(1, *adopt, '--state', 'old.json', diagnostic=True)
+    assert not run(4, 'compare', OTHER, snapshot, '--mapping', MAPPING, detailed, diagnostic=True)
     assert not run(5, *adopt, '--state', 'old.json', detailed, diagnostic=True)
     assert not run(6, *adopt, '--bind', '1:aws:222222222222:us-east-1', detailed, diagnostic=True)
     assert not run(1, *adopt, '--state', 'missing.json', detailed, diagnostic=True)
