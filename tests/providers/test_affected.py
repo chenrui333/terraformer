@@ -30,5 +30,12 @@ class Selection(unittest.TestCase):
                 self.assertEqual(affected([file], set(), [], {'aws'}), ['all'])
         self.assertEqual(affected(['terraformutils/hcl_test.go', 'cmd/import_test.go'], set(), [], {'aws'}), [])
 
+    def test_internal_packages_are_shared(self):
+        for package in ('inventory', 'adoption', 'comparison', 'unsupportedresources', 'nested/shared'):
+            with self.subTest(package=package):
+                path = f'internal/{package}/scan'
+                self.assertEqual(affected([path + '.go'], set(), [], {'aws', 'github'}), ['all'])
+                self.assertEqual(affected([path + '_test.go'], set(), [], {'aws'}), [])
+
     def test_no_supported_target(self):
         self.assertEqual(affected(['providers/unqualified/client.go'], set(), [], {'aws'}), [])

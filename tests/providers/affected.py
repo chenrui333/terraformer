@@ -14,7 +14,7 @@ def affected(files, modules, imports, available):
     result = set()
     for filename in files:
         # Every case uses the harness and the shared import and output paths.
-        if (filename in SHARED or re.fullmatch(r'(terraformutils/.*|cmd/(?!provider_cmd_)[^/]+|main)\.go', filename)
+        if (filename in SHARED or re.fullmatch(r'((?:internal|terraformutils)/.*|cmd/(?!provider_cmd_)[^/]+|main)\.go', filename)
                 and not filename.endswith('_test.go')):
             return ['all']
         if filename.startswith('tests/kubernetes/'):
