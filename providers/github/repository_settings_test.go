@@ -3,7 +3,9 @@
 package github
 
 import (
+	"bytes"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -46,6 +48,22 @@ func repositorySettings(t *testing.T, service string, routes map[string]string, 
 	}
 	slices.Sort(ids)
 	return ids, err
+}
+
+func TestActionsPermissionsRequireOwnerSelection(t *testing.T) {
+	var logs bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&logs)
+	ids, err := repositorySettings(t, "actions_permissions", nil)
+	if err != nil || len(ids) != 0 || !strings.Contains(logs.String(), "actions_organization_permissions") || !strings.Contains(logs.String(), "actions_organization_workflow_permissions") {
+		t.Fatalf("expected guidance without policy reads, got %v, %v, %s", ids, err, logs.String())
+	}
+	for _, filter := range []string{"github_actions_organization_permissions=Demo", "actions_organization_workflow_permissions=DEMO"} {
+		ids, err := repositorySettings(t, "actions_permissions", nil, filter)
+		if err == nil || !strings.Contains(err.Error(), "--owner") || len(ids) != 0 {
+			t.Errorf("case mismatch for %s: got %v, %v", filter, ids, err)
+		}
+	}
 }
 
 func TestRepositorySettingsScope(t *testing.T) {

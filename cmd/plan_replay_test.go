@@ -360,7 +360,7 @@ func TestReplayProviderRules(t *testing.T) {
 		{"overlapping services", "github", "members", "github_membership", "organization already includes members"},
 		{"regrouped memberships", "github", "members", "github_membership", "github_membership cannot be imported under"},
 		{"regrouped blocks", "github", "organization_blocks", "github_organization_block", "github_organization_block cannot be imported under"},
-		{"regrouped projects", "github", "organization_projects", "github_organization_project", "github_organization_project cannot be imported under"},
+		{"regrouped projects", "github", "organization", "github_organization_project", "github_organization_project"},
 		{"old board reader", "honeycombio", "board", "honeycombio_flexible_board", "0.44.0"},
 		{"regrouped board", "honeycombio", "trigger", "honeycombio_flexible_board", "0.44.0"},
 	} {

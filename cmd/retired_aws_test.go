@@ -24,6 +24,21 @@ func TestRetiredConnectBotFilter(t *testing.T) {
 	}
 }
 
+func TestVoiceAnalyticsRetirementDoesNotBlockSIPOrIAM(t *testing.T) {
+	plan := ImportPlan{Provider: "aws", ImportedResource: map[string][]terraformutils.Resource{
+		"iam":           {terraformutils.NewSimpleResource("role", "role", "aws_iam_role", "aws", nil)},
+		"chimesdkvoice": {terraformutils.NewSimpleResource("rule", "rule", "aws_chimesdkvoice_sip_rule", "aws", nil)},
+	}}
+	if err := plan.checkSelectors(); err != nil {
+		t.Fatal(err)
+	}
+	const retired = "aws_chimesdkvoice_voice_profile_domain"
+	plan.ImportedResource["renamed"] = []terraformutils.Resource{terraformutils.NewSimpleResource("domain", "domain", retired, "aws", nil)}
+	if err := plan.checkSelectors(); err == nil || !strings.Contains(err.Error(), retired) || !strings.Contains(err.Error(), "regenerate") {
+		t.Fatalf("missing Voice Analytics recovery guidance: %v", err)
+	}
+}
+
 func TestRetiredAWSPlanServices(t *testing.T) {
 	for _, service := range []string{"appmesh", "lex", "lexv2models", "media_store", "opsworks", "pinpoint", "qldb", "waf", "waf_regional", "wafv2_regional", "pinpointsmsvoicev2"} {
 		t.Run(service, func(t *testing.T) {

@@ -3,12 +3,47 @@
 package aws
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/chimesdkvoice"
 	chimesdkvoicetypes "github.com/aws/aws-sdk-go-v2/service/chimesdkvoice/types"
 )
+
+func TestChimeSDKVoiceSIPWithoutVoiceAnalytics(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/sip-media-applications":
+			_, _ = w.Write([]byte(`{"SipMediaApplications":[{"SipMediaApplicationId":"app"}]}`))
+		case "/sip-media-applications/app":
+			_, _ = w.Write([]byte(`{"SipMediaApplication":{"SipMediaApplicationId":"app","Name":"main","AwsRegion":"us-west-2","Endpoints":[{"LambdaArn":"arn:aws:lambda:us-west-2:123456789012:function:main"}]}}`))
+		case "/sip-rules":
+			_, _ = w.Write([]byte(`{"SipRules":[{"SipRuleId":"rule"}]}`))
+		case "/sip-rules/rule":
+			_, _ = w.Write([]byte(`{"SipRule":{"SipRuleId":"rule","Name":"main","TriggerType":"RequestUriHostname","TriggerValue":"example.org","TargetApplications":[{"SipMediaApplicationId":"app","AwsRegion":"us-west-2","Priority":1}]}}`))
+		default:
+			t.Errorf("unexpected endpoint %s", r.URL.Path)
+			w.WriteHeader(http.StatusGone)
+		}
+	}))
+	defer server.Close()
+	var g ChimeSDKVoiceGenerator
+	g.SetArgs(map[string]any{"region": "us-west-2"})
+	g.bindConfig(func() (aws.Config, error) {
+		return aws.Config{Region: "us-west-2", BaseEndpoint: aws.String(server.URL), Credentials: aws.AnonymousCredentials{}}, nil
+	})
+	if err := g.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(awsResourceIDs(g.Resources, chimeSDKVoiceSIPMediaApplicationResourceType), []string{"app"}) ||
+		!slices.Equal(awsResourceIDs(g.Resources, chimeSDKVoiceSIPRuleResourceType), []string{"rule"}) {
+		t.Fatalf("missing SIP inventory: %v", g.Resources)
+	}
+}
 
 func TestChimeSDKVoiceImportIDs(t *testing.T) {
 	tests := []struct {
