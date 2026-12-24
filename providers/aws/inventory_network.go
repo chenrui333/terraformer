@@ -80,18 +80,23 @@ func networkItem(c *inventory.Collection, account, id, owner string, managed boo
 
 func networkAccount(id string) bool { return len(id) == 12 && strings.Trim(id, "0123456789") == "" }
 
-func networkLink(item *inventory.Resource, relation, kind, id, owner string) {
-	if id != "" {
-		item.Links = append(item.Links, inventory.Link{Type: kind, Relation: relation, ID: id, Account: owner})
+func networkActive(item *inventory.Resource, active bool) {
+	if item != nil && item.Ownership == "account" && !active {
+		item.Ownership = "unknown"
+		item.Evidence = []string{"not-active"}
 	}
 }
 
-// Routes identify shared resources by ID, not by owner. Resolve against
-// the local observation, never claim that the table owner owns the target.
-func networkVisibleTarget(item *inventory.Resource, relation, kind, id string) {
+// Missing owner information resolves against the local observation only.
+// A shared subnet or peer need not belong to the source account.
+func networkLink(item *inventory.Resource, relation, kind, id, owner string) {
 	if id != "" {
-		item.Links = append(item.Links, inventory.Link{Type: kind, Relation: relation, ID: id, Inferred: true})
+		item.Links = append(item.Links, inventory.Link{Type: kind, Relation: relation, ID: id, Account: owner, Inferred: owner == ""})
 	}
+}
+
+func networkVisibleTarget(item *inventory.Resource, relation, kind, id string) {
+	networkLink(item, relation, kind, id, "")
 }
 
 func networkGateway(item *inventory.Resource, relation, id, owner string) {
@@ -315,7 +320,7 @@ func readNetworkACLs(ctx context.Context, cfg aws.Config, account string, c *inv
 }
 
 func readNetworkSecurityGroupRules(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
-	client := ec2.NewFromConfig(cfg)
+	client := (*ec2SDKReader)(ec2.NewFromConfig(cfg))
 	return inventoryPages(ctx, c, func(token *string) (*string, error) {
 		p, err := client.DescribeSecurityGroupRules(ctx, &ec2.DescribeSecurityGroupRulesInput{NextToken: token})
 		if err != nil {
@@ -359,7 +364,7 @@ func readNetworkSecurityGroupRules(ctx context.Context, cfg aws.Config, account 
 				networkVisibleTarget(item, "prefix", "aws_ec2_managed_prefix_list", aws.ToString(v.PrefixListId))
 				if ref := v.ReferencedGroupInfo; ref != nil {
 					networkLink(item, "peer", "aws_security_group", aws.ToString(ref.GroupId), aws.ToString(ref.UserId))
-					networkLink(item, "peering", "aws_vpc_peering_connection", aws.ToString(ref.VpcPeeringConnectionId), owner)
+					networkVisibleTarget(item, "peering", "aws_vpc_peering_connection", aws.ToString(ref.VpcPeeringConnectionId))
 				}
 			}
 		}
@@ -487,6 +492,11 @@ func readNetworkVpcPeeringConnections(ctx context.Context, cfg aws.Config, accou
 			if item == nil {
 				continue
 			}
+			networkActive(item, v.Status.Code == types.VpcPeeringConnectionStateReasonCodeActive)
+			if item.Ownership == "account" && aws.ToString(requester.Region) != cfg.Region {
+				item.Ownership = "unknown"
+				item.Evidence = []string{"accepter-side"}
+			}
 			for _, side := range []struct {
 				relation string
 				vpc      *types.VpcPeeringConnectionVpcInfo
@@ -515,7 +525,8 @@ func readNetworkTransitGateways(ctx context.Context, cfg aws.Config, account str
 		}
 		for i := range p.TransitGateways {
 			v := &p.TransitGateways[i]
-			networkItem(c, account, aws.ToString(v.TransitGatewayId), aws.ToString(v.OwnerId), false, map[string]string{"state": string(v.State)})
+			item := networkItem(c, account, aws.ToString(v.TransitGatewayId), aws.ToString(v.OwnerId), false, map[string]string{"state": string(v.State)})
+			networkActive(item, v.State == types.TransitGatewayStateAvailable)
 		}
 		return p.NextToken, nil
 	})
@@ -524,7 +535,7 @@ func readNetworkTransitGateways(ctx context.Context, cfg aws.Config, account str
 // The VPC-specific endpoint lacks the transit gateway owner. The filtered
 // attachment list identifies both sides without assuming the accepter.
 func readNetworkTransitGatewayAttachments(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
-	client := ec2.NewFromConfig(cfg)
+	client := (*ec2SDKReader)(ec2.NewFromConfig(cfg))
 	return inventoryPages(ctx, c, func(token *string) (*string, error) {
 		p, err := client.DescribeTransitGatewayAttachments(ctx, &ec2.DescribeTransitGatewayAttachmentsInput{NextToken: token, Filters: []types.Filter{{Name: aws.String("resource-type"), Values: []string{"vpc"}}}})
 		if err != nil {
@@ -540,6 +551,7 @@ func readNetworkTransitGatewayAttachments(ctx context.Context, cfg aws.Config, a
 				continue
 			}
 			item := networkItem(c, account, aws.ToString(v.TransitGatewayAttachmentId), *v.ResourceOwnerId, false, map[string]string{"state": string(v.State)})
+			networkActive(item, v.State == types.TransitGatewayAttachmentStateAvailable)
 			if item != nil {
 				networkLink(item, "gateway", "aws_ec2_transit_gateway", *v.TransitGatewayId, *v.TransitGatewayOwnerId)
 				networkLink(item, "vpc", "aws_vpc", *v.ResourceId, *v.ResourceOwnerId)
@@ -571,7 +583,8 @@ func readNetworkResourceShares(ctx context.Context, cfg aws.Config, account stri
 				if share.AllowExternalPrincipals != nil {
 					fields["allow_external_principals"] = strconv.FormatBool(*share.AllowExternalPrincipals)
 				}
-				networkItem(c, account, id, owner, share.FeatureSet != ramtypes.ResourceShareFeatureSetStandard, fields)
+				item := networkItem(c, account, id, owner, share.FeatureSet != ramtypes.ResourceShareFeatureSetStandard, fields)
+				networkActive(item, share.Status == ramtypes.ResourceShareStatusActive)
 			}
 			return p.NextToken, nil
 		})
@@ -611,6 +624,10 @@ func readNetworkHostedZones(ctx context.Context, cfg aws.Config, account string,
 			zones[id] = true
 			if c.Type == "aws_route53_record" {
 				if err := networkRecordSets(ctx, client, c, id, name, zone.LinkedService != nil); err != nil {
+					// A successful empty zone still makes this a later failure.
+					if len(zones) > 1 {
+						c.Status = inventory.Incomplete
+					}
 					return nil, err
 				}
 				continue
