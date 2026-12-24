@@ -60,7 +60,7 @@ func readKubernetesGraph(path, clusterARN string, aws []inventory.Snapshot) (inv
 			if !ok {
 				continue
 			}
-			if targetType := localReferenceTypes[relation]; targetType != "" {
+			if targetType := localReferenceType(relation); targetType != "" {
 				r.Links = append(r.Links, inventory.Link{Type: targetType, ID: strings.Replace(target, ":", "/", 1), Relation: relation})
 			} else if link, ok := index.awsLink(relation, target, ref); ok {
 				r.Links = append(r.Links, link)
@@ -81,14 +81,41 @@ func readKubernetesGraph(path, clusterARN string, aws []inventory.Snapshot) (inv
 
 // Only local object references. Argo destination names and Helm render
 // inputs do not identify objects in the cluster hosting the Application.
-var localReferenceTypes = map[string]string{
-	"ec2-node-class": "EC2NodeClass.karpenter.k8s.aws",
-	"ingress-class":  "IngressClass.networking.k8s.io", "ingress-class-params": "IngressClassParams.elbv2.k8s.aws",
-	"gateway-class": "GatewayClass.gateway.networking.k8s.io", "gateway": "Gateway.gateway.networking.k8s.io",
-	"load-balancer-configuration": "LoadBalancerConfiguration.gateway.k8s.aws",
-	"storage-class":               "StorageClass.storage.k8s.io", "pv": "PersistentVolume", "pvc": "PersistentVolumeClaim",
-	"service": "Service", "service-account": "ServiceAccount", "secret": "Secret", "target-secret": "Secret", "merge-secret": "Secret", "config-map": "ConfigMap",
-	"cluster-secret-store": "ClusterSecretStore.external-secrets.io", "secret-store": "SecretStore.external-secrets.io",
+func localReferenceType(relation string) string {
+	switch relation {
+	case "ec2-node-class":
+		return "EC2NodeClass.karpenter.k8s.aws"
+	case "ingress-class":
+		return "IngressClass.networking.k8s.io"
+	case "ingress-class-params":
+		return "IngressClassParams.elbv2.k8s.aws"
+	case "gateway-class":
+		return "GatewayClass.gateway.networking.k8s.io"
+	case "gateway":
+		return "Gateway.gateway.networking.k8s.io"
+	case "load-balancer-configuration":
+		return "LoadBalancerConfiguration.gateway.k8s.aws"
+	case "storage-class":
+		return "StorageClass.storage.k8s.io"
+	case "pv":
+		return "PersistentVolume"
+	case "pvc":
+		return "PersistentVolumeClaim"
+	case "service":
+		return "Service"
+	case "service-account":
+		return "ServiceAccount"
+	case "secret", "target-secret", "merge-secret":
+		return "Secret"
+	case "config-map":
+		return "ConfigMap"
+	case "cluster-secret-store":
+		return "ClusterSecretStore.external-secrets.io"
+	case "secret-store":
+		return "SecretStore.external-secrets.io"
+	default:
+		return ""
+	}
 }
 
 type clusterAWSIndex struct {
