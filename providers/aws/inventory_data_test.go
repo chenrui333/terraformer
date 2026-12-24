@@ -118,7 +118,7 @@ func TestInventoryDataS3Selection(t *testing.T) {
 					if kind == "aws_s3_bucket" || req.Header.Get("X-Amz-Expected-Bucket-Owner") != "123456789012" {
 						t.Fatal("unscoped replication call")
 					}
-					return discoveryXML(200, `<ReplicationConfiguration><Role>arn:aws:iam::123456789012:role/replicate</Role><Rule><Status>Enabled</Status><Prefix>private-response</Prefix><Destination><Bucket>arn:aws:s3:::backup</Bucket><EncryptionConfiguration><ReplicaKmsKeyID>arn:aws:kms:eu-west-1:222222222222:key/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee</ReplicaKmsKeyID></EncryptionConfiguration></Destination></Rule></ReplicationConfiguration>`)
+					return discoveryXML(200, `<ReplicationConfiguration><Role>arn:aws:iam::123456789012:role/replicate</Role><Rule><Status>Enabled</Status><Prefix>private-response</Prefix><Destination><Bucket>arn:aws:s3:::backup</Bucket><Account>222222222222</Account><EncryptionConfiguration><ReplicaKmsKeyID>arn:aws:kms:eu-west-1:222222222222:key/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee</ReplicaKmsKeyID></EncryptionConfiguration></Destination></Rule></ReplicationConfiguration>`)
 				}
 				if req.URL.Query().Get("bucket-region") != "us-east-1" {
 					t.Fatal("unscoped bucket listing")
@@ -126,6 +126,9 @@ func TestInventoryDataS3Selection(t *testing.T) {
 				return discoveryXML(200, `<ListAllMyBucketsResult><Buckets><Bucket><Name>app-bucket</Name><BucketRegion>us-east-1</BucketRegion></Bucket></Buckets></ListAllMyBucketsResult>`)
 			})
 			if c.Status != "complete" || len(c.Resources) != 1 || c.Resources[0].ID != "app-bucket" {
+				t.Fatal(c)
+			}
+			if kind != "aws_s3_bucket" && !slices.Contains(c.Resources[0].Dependencies, "arn:aws:s3:::backup,222222222222") {
 				t.Fatal(c)
 			}
 			if kind != "aws_s3_bucket" && !slices.Contains(c.Resources[0].Links, inventory.Link{Type: "aws_kms_key", Relation: "replica-key", ID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", Account: "222222222222", Region: "eu-west-1"}) {
@@ -219,15 +222,21 @@ func TestInventoryDataRegionalTables(t *testing.T) {
 
 func TestInventoryDataSearchDomainStateIdentity(t *testing.T) {
 	c := dataScan(t, "aws_opensearch_domain", func(req *http.Request) (*http.Response, error) {
-		if req.URL.Query().Get("engineType") == "OpenSearch" {
-			return discoveryXML(200, `{"DomainNames":[{"DomainName":"app","EngineType":"OpenSearch"}]}`)
+		if req.URL.Query().Has("engineType") {
+			t.Fatal("engine filter would hide legacy domains")
+		}
+		if strings.HasSuffix(req.URL.Path, "/domain") {
+			return discoveryXML(200, `{"DomainNames":[{"DomainName":"app","EngineType":"OpenSearch"},{"DomainName":"legacy","EngineType":"Elasticsearch"}]}`)
+		}
+		if strings.HasSuffix(req.URL.Path, "/legacy") {
+			return discoveryXML(200, `{"DomainStatus":{"DomainName":"legacy","ARN":"arn:aws:es:us-east-1:123456789012:domain/legacy","Created":true,"EngineVersion":"Elasticsearch_7.10","AccessPolicies":"private-response"}}`)
 		}
 		if !strings.HasSuffix(req.URL.Path, "/app") {
 			t.Fatal("unexpected search read")
 		}
 		return discoveryXML(200, `{"DomainStatus":{"DomainName":"app","ARN":"arn:aws:es:us-east-1:123456789012:domain/app","Created":true,"EngineVersion":"OpenSearch_2.13","AccessPolicies":"private-response","VPCOptions":{"VPCId":"vpc-12345678"}}}`)
 	})
-	if c.Status != "complete" || len(c.Resources) != 1 || c.Resources[0].ID != "arn:aws:es:us-east-1:123456789012:domain/app" || !slices.Contains(c.Resources[0].Links, inventory.Link{Relation: "vpc", Type: "aws_vpc", ID: "vpc-12345678"}) {
+	if c.Status != "complete" || len(c.Resources) != 2 || c.Resources[1].Ownership != "unknown" || c.Resources[1].Config["engine_version"] != "Elasticsearch_7.10" || c.Resources[0].Ownership != "account" || c.Resources[0].ID != "arn:aws:es:us-east-1:123456789012:domain/app" || !slices.Contains(c.Resources[0].Links, inventory.Link{Relation: "vpc", Type: "aws_vpc", ID: "vpc-12345678"}) {
 		t.Fatal(c)
 	}
 }
@@ -237,10 +246,10 @@ func TestInventoryDataMetadataOnly(t *testing.T) {
 		{"aws_db_proxy", "DescribeDBProxies", `<DescribeDBProxiesResponse><DescribeDBProxiesResult><DBProxies><member><DBProxyName>app</DBProxyName><DBProxyArn>arn:aws:rds:us-east-1:123456789012:db-proxy:prx-123</DBProxyArn><Status>available</Status><Auth><member><SecretArn>private-response</SecretArn></member></Auth><RequireTLS>true</RequireTLS></member></DBProxies></DescribeDBProxiesResult></DescribeDBProxiesResponse>`, "account", "complete"},
 		{"aws_rds_cluster_parameter_group", "DescribeDBClusterParameterGroups", `<DescribeDBClusterParameterGroupsResponse><DescribeDBClusterParameterGroupsResult><DBClusterParameterGroups><DBClusterParameterGroup><DBClusterParameterGroupName>app</DBClusterParameterGroupName><DBClusterParameterGroupArn>arn:aws:rds:us-east-1:123456789012:cluster-pg:app</DBClusterParameterGroupArn><DBParameterGroupFamily>aurora-postgresql16</DBParameterGroupFamily><Description>private-response</Description></DBClusterParameterGroup></DBClusterParameterGroups></DescribeDBClusterParameterGroupsResult></DescribeDBClusterParameterGroupsResponse>`, "account", "complete"},
 		{"aws_db_subnet_group", "DescribeDBSubnetGroups", `<DescribeDBSubnetGroupsResponse><DescribeDBSubnetGroupsResult><DBSubnetGroups><DBSubnetGroup><DBSubnetGroupName>app</DBSubnetGroupName><DBSubnetGroupArn>arn:aws:rds:us-east-1:123456789012:subgrp:app</DBSubnetGroupArn><SubnetGroupStatus>Complete</SubnetGroupStatus></DBSubnetGroup></DBSubnetGroups></DescribeDBSubnetGroupsResult></DescribeDBSubnetGroupsResponse>`, "account", "complete"},
-		{"aws_elasticache_replication_group", "DescribeReplicationGroups", `<DescribeReplicationGroupsResponse><DescribeReplicationGroupsResult><ReplicationGroups><ReplicationGroup><ReplicationGroupId>cache</ReplicationGroupId><ARN>arn:aws:elasticache:us-east-1:123456789012:replicationgroup:cache</ARN><Status>deleting</Status><Description>private-response</Description></ReplicationGroup></ReplicationGroups></DescribeReplicationGroupsResult></DescribeReplicationGroupsResponse>`, "unknown", "complete"},
-		{"aws_dms_replication_config", "DescribeReplications", `{"Replications":[{"ReplicationConfigIdentifier":"app","ReplicationConfigArn":"arn:aws:dms:us-east-1:123456789012:replication-config:ABCDE","ReplicationType":"cdc","FailureMessages":["private-response"]}]}`, "unknown", "incomplete"},
-		{"aws_dms_replication_instance", "DescribeReplicationInstances", `{"ReplicationInstances":[{"ReplicationInstanceIdentifier":"app","ReplicationInstanceArn":"arn:aws:dms:us-east-1:123456789012:rep:ABCDE","ReplicationInstanceStatus":"available","ReplicationSubnetGroup":{"ReplicationSubnetGroupIdentifier":"app-nets"}}]}`, "account", "complete"},
-		{"aws_dms_replication_subnet_group", "DescribeReplicationSubnetGroups", `{"ReplicationSubnetGroups":[{"ReplicationSubnetGroupIdentifier":"shared","IsReadOnly":true,"ReplicationSubnetGroupDescription":"private-response"}]}`, "external", "complete"},
+		{"aws_elasticache_replication_group", "DescribeReplicationGroups", `<DescribeReplicationGroupsResponse><DescribeReplicationGroupsResult><ReplicationGroups><ReplicationGroup><ReplicationGroupId>cache</ReplicationGroupId><ARN>arn:aws:elasticache:us-east-1:123456789012:replicationgroup:cache</ARN><Status>deleting</Status><AtRestEncryptionEnabled>false</AtRestEncryptionEnabled><StorageEncryptionType>sse-elasticache</StorageEncryptionType><Description>private-response</Description></ReplicationGroup></ReplicationGroups></DescribeReplicationGroupsResult></DescribeReplicationGroupsResponse>`, "unknown", "complete"},
+		{"aws_dms_replication_config", "DescribeReplications", `{"Replications":[{"ReplicationConfigIdentifier":"app","ReplicationConfigArn":"arn:aws:dms:us-east-1:123456789012:replication-config:ABCDE","ReplicationType":"cdc","FailureMessages":["private-response"],"RecoveryCheckpoint":"private-response","StopReason":"private-response","CdcStartPosition":"private-response","CdcStopPosition":"private-response"}]}`, "unknown", "incomplete"},
+		{"aws_dms_replication_instance", "DescribeReplicationInstances", `{"ReplicationInstances":[{"ReplicationInstanceIdentifier":"app","ReplicationInstanceArn":"arn:aws:dms:us-east-1:123456789012:rep:ABCDE","ReplicationInstanceStatus":"available","KerberosAuthenticationSettings":{"Krb5FileContents":"private-response","KeyCacheSecretId":"private-response","KeyCacheSecretIamArn":"private-response"},"ReplicationSubnetGroup":{"ReplicationSubnetGroupIdentifier":"app-nets"}}]}`, "account", "complete"},
+		{"aws_dms_replication_subnet_group", "DescribeReplicationSubnetGroups", `{"ReplicationSubnetGroups":[{"ReplicationSubnetGroupIdentifier":"app_nets.v2","IsReadOnly":true,"ReplicationSubnetGroupDescription":"private-response"}]}`, "external", "complete"},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			c := dataScan(t, tc.kind, func(req *http.Request) (*http.Response, error) {
@@ -256,19 +265,36 @@ func TestInventoryDataMetadataOnly(t *testing.T) {
 			if c.Status != tc.status || len(c.Resources) != 1 || c.Resources[0].Ownership != tc.ownership {
 				t.Fatal(c)
 			}
+			if tc.kind == "aws_elasticache_replication_group" && (c.Resources[0].Config["storage_encryption_type"] != "sse-elasticache" || c.Resources[0].Config["at_rest_encryption_enabled"] != "false") {
+				t.Fatal(c)
+			}
 		})
 	}
 }
 
-func TestInventoryDataTasksWithoutSettings(t *testing.T) {
-	c := dataScan(t, "aws_dms_replication_task", func(req *http.Request) (*http.Response, error) {
-		body, err := io.ReadAll(req.Body)
-		if err != nil || !strings.HasSuffix(req.Header.Get("X-Amz-Target"), ".DescribeReplicationTasks") || !strings.Contains(string(body), `"WithoutSettings":true`) {
-			t.Fatal("expected metadata-only task request")
+func TestInventoryDataManagedReplication(t *testing.T) {
+	c := dataScan(t, "aws_dms_replication_config", func(req *http.Request) (*http.Response, error) {
+		if !strings.HasSuffix(req.Header.Get("X-Amz-Target"), ".DescribeReplications") {
+			t.Fatal("unexpected DMS detail request")
 		}
-		return discoveryXML(200, `{"ReplicationTasks":[{"ReplicationTaskIdentifier":"copy-db","ReplicationTaskArn":"arn:aws:dms:us-east-1:123456789012:task:ABCDE","Status":"running","MigrationType":"cdc","TableMappings":"private-response","ReplicationTaskSettings":"private-response","LastFailureMessage":"private-response","SourceEndpointArn":"arn:aws:dms:us-east-1:123456789012:endpoint:SRC","TargetEndpointArn":"arn:aws:dms:us-east-1:123456789012:endpoint:DST","ReplicationInstanceArn":"arn:aws:dms:us-east-1:123456789012:rep:INSTANCE"}]}`)
+		return discoveryXML(200, `{"Replications":[{"ReplicationConfigIdentifier":"app","ReplicationConfigArn":"arn:aws:dms:us-east-1:123456789012:replication-config:ABC","IsReadOnly":true,"ReplicationType":"cdc","SourceEndpointArn":"arn:aws:dms:us-east-1:123456789012:endpoint:SRC","TargetEndpointArn":"arn:aws:dms:us-east-1:123456789012:endpoint:DST"}]}`)
 	})
-	if c.Status != "complete" || len(c.Resources) != 1 || c.Resources[0].Config["migration_type"] != "cdc" || len(c.Resources[0].Dependencies) != 3 {
+	if c.Status != "incomplete" || len(c.Resources) != 1 || c.Resources[0].Ownership != "external" || len(c.Resources[0].Dependencies) != 2 {
 		t.Fatal(c)
+	}
+}
+
+func TestInventoryDataNoTaskPayloadRead(t *testing.T) {
+	svc := discoveryService(func(*http.Request) (*http.Response, error) {
+		t.Error("task detail must not be retrieved")
+		return discoveryXML(200, `{"ReplicationTasks":[{"TableMappings":"private-response","TaskData":"private-response","ReplicationTaskSettings":"private-response","LastFailureMessage":"private-response"}]}`)
+	})
+	cfg, err := svc.generateConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := inventory.Collection{Type: "aws_dms_replication_task"}
+	if inventoryDataDMS(t.Context(), cfg, "123456789012", &c) == nil || len(c.Resources) != 0 {
+		t.Fatal("task coverage must not imply safe discovery")
 	}
 }

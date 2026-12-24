@@ -16,7 +16,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/elasticache"
 	"github.com/aws/aws-sdk-go-v2/service/opensearch"
-	ostypes "github.com/aws/aws-sdk-go-v2/service/opensearch/types"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -38,7 +37,6 @@ func init() {
 	registerInventory("aws_s3_bucket_replication_configuration", "s3:ListAllMyBuckets", inventoryDataBuckets)
 	registerInventory("aws_dms_replication_subnet_group", "dms:DescribeReplicationSubnetGroups", inventoryDataDMS)
 	registerInventory("aws_dms_replication_instance", "dms:DescribeReplicationInstances", inventoryDataDMS)
-	registerInventory("aws_dms_replication_task", "dms:DescribeReplicationTasks", inventoryDataDMS)
 	registerInventory("aws_dms_replication_config", "dms:DescribeReplications", inventoryDataDMS)
 }
 
@@ -248,6 +246,10 @@ func inventoryCacheGroups(ctx context.Context, cfg aws.Config, account string, c
 			n := aws.ToString(g.ReplicationGroupId)
 			fields := map[string]string{"engine": aws.ToString(g.Engine), "multi_az": string(g.MultiAZ)}
 			dataBool(fields, "at_rest_encryption_enabled", g.AtRestEncryptionEnabled)
+			// The legacy flag can be false even when service-side encryption is on.
+			if g.StorageEncryptionType != "" {
+				fields["storage_encryption_type"] = string(g.StorageEncryptionType)
+			}
 			dataBool(fields, "transit_encryption_enabled", g.TransitEncryptionEnabled)
 			r := s.observe(n, g.ARN, "elasticache", "replicationgroup:"+n, aws.ToString(g.Status) == "available" && g.GlobalReplicationGroupInfo == nil, fields)
 			dataKey(r, "encryption-key", g.KmsKeyId)
@@ -259,7 +261,7 @@ func inventoryCacheGroups(ctx context.Context, cfg aws.Config, account string, c
 func inventorySearchDomains(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
 	search := (*opensearchSDKReader)(opensearch.NewFromConfig(cfg))
 	s := dataScope{c, cfg.Region, account}
-	p, err := search.ListDomainNames(ctx, &opensearch.ListDomainNamesInput{EngineType: ostypes.EngineTypeOpenSearch})
+	p, err := search.ListDomainNames(ctx, &opensearch.ListDomainNamesInput{})
 	if err != nil {
 		return err
 	}
@@ -271,20 +273,19 @@ func inventorySearchDomains(ctx context.Context, cfg aws.Config, account string,
 		if name == "" {
 			return errDataShape
 		}
-		if item.EngineType != "" && item.EngineType != ostypes.EngineTypeOpenSearch {
-			continue
-		}
 		out, err := search.DescribeDomain(ctx, &opensearch.DescribeDomainInput{DomainName: item.DomainName})
 		if err != nil {
 			c.Status = inventory.Incomplete
 			return err
 		}
 		v := out.DomainStatus
-		if v == nil || aws.ToString(v.DomainName) != name || !strings.HasPrefix(aws.ToString(v.EngineVersion), "OpenSearch_") {
+		if v == nil || aws.ToString(v.DomainName) != name || aws.ToString(v.EngineVersion) == "" {
 			return errDataShape
 		}
-		ready := aws.ToBool(v.Created) && !aws.ToBool(v.Deleted) && !aws.ToBool(v.Processing) && !aws.ToBool(v.UpgradeProcessing)
-		r := s.observe(name, v.ARN, "es", "domain/"+name, ready, map[string]string{"engine_version": aws.ToString(v.EngineVersion)})
+		version := *v.EngineVersion
+		// Legacy domains are also representable as aws_elasticsearch_domain.
+		ready := strings.HasPrefix(version, "OpenSearch_") && aws.ToBool(v.Created) && !aws.ToBool(v.Deleted) && !aws.ToBool(v.Processing) && !aws.ToBool(v.UpgradeProcessing)
+		r := s.observe(name, v.ARN, "es", "domain/"+name, ready, map[string]string{"engine_version": version})
 		if v.VPCOptions != nil {
 			dataNetwork(r, v.VPCOptions.VPCId, v.VPCOptions.SubnetIds, v.VPCOptions.SecurityGroupIds)
 		}
@@ -371,9 +372,23 @@ func inventoryDataBuckets(ctx context.Context, cfg aws.Config, account string, c
 			dataLink(r, "source", "aws_s3_bucket", name)
 			dataRole(r, rc.Role)
 			for _, rule := range rc.Rules {
-				if rule.Destination == nil || aws.ToString(rule.Destination.Bucket) == "" {
+				if rule.Destination == nil {
 					return nil, errDataShape
 				}
+				// S3 supplies no destination region. A typed link would wrongly
+				// inherit the source region, even with an explicit account.
+				dest := aws.ToString(rule.Destination.Bucket)
+				target, err := arn.Parse(dest)
+				if err != nil || target.Service != "s3" || target.Resource == "" || strings.ContainsAny(target.Resource, "/,:") {
+					return nil, errDataShape
+				}
+				if owner := aws.ToString(rule.Destination.Account); owner != "" {
+					if !validDataAccount(owner) {
+						return nil, errDataShape
+					}
+					dest += "," + owner
+				}
+				r.Dependencies = append(r.Dependencies, dest)
 				if enc := rule.Destination.EncryptionConfiguration; enc != nil {
 					dataKey(r, "replica-key", enc.ReplicaKmsKeyID)
 				}
@@ -383,20 +398,19 @@ func inventoryDataBuckets(ctx context.Context, cfg aws.Config, account string, c
 	})
 }
 
-// DMS endpoint and replication instance ARNs contain opaque suffixes, not
+// DMS endpoint ARNs contain opaque suffixes, not
 // Terraform state IDs. Keep references without fabricating typed graph edges.
 func dataDMSReferences(r *inventory.Resource, refs ...*string) {
 	for _, ref := range refs {
 		a, err := arn.Parse(aws.ToString(ref))
-		if err == nil && a.Service == "dms" && validDataAccount(a.AccountID) && (strings.HasPrefix(a.Resource, "endpoint:") || strings.HasPrefix(a.Resource, "rep:")) {
+		if err == nil && a.Service == "dms" && validDataAccount(a.AccountID) && strings.HasPrefix(a.Resource, "endpoint:") {
 			r.Dependencies = append(r.Dependencies, *ref)
 		}
 	}
 }
 
 func inventoryDataDMS(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
-	client := dms.NewFromConfig(cfg)
-	db := (*databasemigrationserviceSDKReader)(client)
+	db := (*databasemigrationserviceSDKReader)(dms.NewFromConfig(cfg))
 	s := dataScope{c, cfg.Region, account}
 	return inventoryPages(ctx, c, func(token *string) (*string, error) {
 		switch c.Type {
@@ -445,23 +459,10 @@ func inventoryDataDMS(ctx context.Context, cfg aws.Config, account string, c *in
 				dataKey(r, "encryption-key", v.KmsKeyId)
 			}
 			return p.Marker, nil
-		case "aws_dms_replication_task":
-			p, err := db.DescribeReplicationTasks(ctx, &dms.DescribeReplicationTasksInput{Marker: token, WithoutSettings: aws.Bool(true)})
-			if err != nil {
-				return nil, err
-			}
-			if p.ReplicationTasks == nil {
-				return nil, errDataShape
-			}
-			for _, v := range p.ReplicationTasks {
-				r := s.observe(aws.ToString(v.ReplicationTaskIdentifier), v.ReplicationTaskArn, "dms", "task:", dmsReplicationTaskImportable(v), map[string]string{"migration_type": string(v.MigrationType)})
-				dataDMSReferences(r, v.ReplicationInstanceArn, v.SourceEndpointArn, v.TargetEndpointArn)
-			}
-			return p.Marker, nil
 		case "aws_dms_replication_config":
 			// DescribeReplicationConfigs returns table mappings and full settings.
 			// DescribeReplications only covers provisioned serverless replications.
-			p, err := client.DescribeReplications(ctx, &dms.DescribeReplicationsInput{Marker: token})
+			p, err := db.DescribeReplications(ctx, &dms.DescribeReplicationsInput{Marker: token})
 			if err != nil {
 				return nil, err
 			}
@@ -471,6 +472,10 @@ func inventoryDataDMS(ctx context.Context, cfg aws.Config, account string, c *in
 			c.Status = inventory.Incomplete
 			for _, v := range p.Replications {
 				r := s.observe(aws.ToString(v.ReplicationConfigIdentifier), v.ReplicationConfigArn, "dms", "replication-config:", false, map[string]string{"replication_type": string(v.ReplicationType)})
+				if aws.ToBool(v.IsReadOnly) {
+					r.Ownership = "external"
+					r.Evidence = []string{"zero-etl-managed"}
+				}
 				dataDMSReferences(r, v.SourceEndpointArn, v.TargetEndpointArn)
 			}
 			return p.Marker, nil

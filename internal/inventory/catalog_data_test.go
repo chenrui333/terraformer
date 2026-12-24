@@ -11,7 +11,8 @@ func TestInventoryDataStateIdentities(t *testing.T) {
 	}{
 		{"aws_opensearch_domain", "arn:aws:es:us-east-1:123456789012:domain/app", "app", false},
 		{"aws_rds_cluster_instance", "app-node-1", "arn:aws:rds:us-east-1:123456789012:db:app-node-1", true},
-		{"aws_dms_replication_task", "task-one", "arn:aws:dms:us-east-1:123456789012:task:ABC", false},
+		{"aws_dms_replication_subnet_group", "app_nets.v2", "app/nets", true},
+		{"aws_dms_replication_subnet_group", "2app_nets.v2", "app nets", true},
 		{"aws_dms_replication_config", "arn:aws:dms:us-east-1:123456789012:replication-config:ABC", "config-one", false},
 		{"aws_s3_bucket_replication_configuration", "app-bucket", "arn:aws:s3:::app-bucket", false},
 		{"aws_dynamodb_table", "Data.V1", "arn:aws:dynamodb:us-east-1:123456789012:table/Data.V1", true},
