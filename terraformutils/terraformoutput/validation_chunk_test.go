@@ -55,6 +55,22 @@ func TestChunkedValidation(t *testing.T) {
 	}
 }
 
+func TestValidationCancellationOnFallback(t *testing.T) {
+	// An escaped scalar forces normal parsing instead of shape reuse.
+	data := strings.Repeat("output \"item\" {\n  value = \"line\\n\"\n}\n", 150)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	seen := 0
+	err := validateBlocks(ctx, "items.tf", []byte(data), func(*hcl.Block) error {
+		seen++
+		cancel()
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) || seen != 1 {
+		t.Fatalf("visited %d blocks, err=%v", seen, err)
+	}
+}
+
 func TestRepeatedBlocksRejectLateChanges(t *testing.T) {
 	const row = "resource \"item\" \"name\" {\n  id = \"literal\"\n}\n"
 	data := strings.Repeat(row, 150)

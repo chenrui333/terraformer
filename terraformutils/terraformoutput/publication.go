@@ -3,6 +3,7 @@
 package terraformoutput
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -380,11 +381,10 @@ func (tx *transaction) prepare(ctx context.Context, g Generation, remote bool) e
 			err = index.readStream(ctx, files.FS(), stateDigest)
 		}
 	} else {
-		// Buffered renderers already have the exact bytes. Avoid another
-		// read and a streaming decoder's growing input buffer for those.
+		// Validate the same sections as streamed state without rereading the file.
 		stateDigest = digest(state)
 		if err = writeStaged(files, stateName, state); err == nil {
-			err = index.readBytes(state)
+			err = index.read(ctx, bytes.NewReader(state))
 		}
 	}
 	if err != nil {

@@ -146,6 +146,29 @@ func openOriginal(t *testing.T, path string) *os.File {
 	return f
 }
 
+func TestRecoveryChecksRetainedBackupBeforeUndo(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	if err := Publish(t.Context(), []Generation{testGeneration(b, "before")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	txs, closeWriter := preparePublication(t, nil, testGeneration(a, "live"), testGeneration(b, "after"))
+	if err := txs[0].commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	closeWriter()
+	// The second destination is still live at its old generation. Its
+	// retained backup must not first be checked during destructive cleanup.
+	if err := os.WriteFile(filepath.Join(b, backup, stateName), []byte("damage"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	defer captureFiles(t, a, "live.tf", stateName, manifestName, intentFile)()
+	defer captureFiles(t, b, "before.tf", stateName, manifestName, intentFile, backup+stateName)()
+	if err := Recover(t.Context(), []string{a, b}, nil); err == nil {
+		t.Fatal("accepted a corrupt backup")
+	}
+	assertAbsent(t, a, rolledBackFile)
+}
+
 func TestRecoverInterruptedPublication(t *testing.T) {
 	a, b := t.TempDir(), t.TempDir()
 	if err := Publish(t.Context(), []Generation{testGeneration(a, "before")}, nil); err != nil {
