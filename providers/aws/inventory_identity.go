@@ -228,7 +228,23 @@ func inventoryKMSKeys(ctx context.Context, cfg aws.Config, account string, c *in
 			if m.MultiRegion != nil {
 				config["multi_region"] = strconv.FormatBool(*m.MultiRegion)
 			}
-			addObservation(c, account, id, "", account, m.KeyManager != kmstypes.KeyManagerTypeCustomer, config)
+			var regionalType kmstypes.MultiRegionKeyType
+			if m.MultiRegionConfiguration != nil {
+				regionalType = m.MultiRegionConfiguration.MultiRegionKeyType
+				config["multi_region_key_type"] = string(regionalType)
+			}
+			r := addObservation(c, account, id, "", account, m.KeyManager != kmstypes.KeyManagerTypeCustomer, config)
+			if r.Ownership == "account" {
+				// A customer manager alone does not establish aws_kms_key ownership.
+				switch {
+				case m.KeyState == kmstypes.KeyStatePendingDeletion || m.KeyState == kmstypes.KeyStatePendingReplicaDeletion:
+					r.Ownership, r.Evidence = "unknown", []string{"pending-deletion"}
+				case regionalType == kmstypes.MultiRegionKeyTypeReplica:
+					r.Ownership, r.Evidence = "unknown", []string{"multi-region-replica"}
+				case aws.ToBool(m.MultiRegion) && regionalType != kmstypes.MultiRegionKeyTypePrimary:
+					r.Ownership, r.Evidence = "unknown", []string{"multi-region-type-unknown"}
+				}
+			}
 		}
 		return identityMarker(p.NextMarker, p.Truncated)
 	})
@@ -354,8 +370,14 @@ func inventoryParameters(ctx context.Context, cfg aws.Config, account string, c 
 
 func inventoryCertificates(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
 	client := (*acmSDKReader)(acm.NewFromConfig(cfg))
-	input := acm.ListCertificatesInput{Includes: &acmtypes.Filters{KeyTypes: acmtypes.KeyAlgorithm("").Values()}}
-	return inventoryPages(ctx, c, func(token *string) (*string, error) {
+	input := acm.ListCertificatesInput{
+		Includes:                  &acmtypes.Filters{KeyTypes: acmtypes.KeyAlgorithm("").Values()},
+		CertificateKeyPairOrigins: acmtypes.CertificateKeyPairOrigin("").Values(),
+	}
+	// The default query excludes N2, and setting RootHierarchyTypes selects
+	// only N2. Keep independent cursors and deduplicate overlap across queries.
+	seen := make(map[string]bool)
+	readPage := func(token *string) (*string, error) {
 		input.NextToken = token
 		p, err := client.ListCertificates(ctx, &input)
 		if err != nil {
@@ -370,8 +392,25 @@ func inventoryCertificates(ctx context.Context, cfg aws.Config, account string, 
 			if err != nil || !identityID(c.Type, id) || ref.Region != cfg.Region || ref.AccountID != account {
 				return nil, errIdentityMetadata
 			}
-			addObservation(c, account, id, "", account, cert.ManagedBy != "", map[string]string{"status": string(cert.Status), "type": string(cert.Type), "key_algorithm": string(cert.KeyAlgorithm)})
+			n2 := len(input.RootHierarchyTypes) != 0
+			previous, exists := seen[id]
+			if exists && previous == n2 {
+				return nil, errIdentityMetadata
+			}
+			seen[id] = n2
+			if !exists {
+				addObservation(c, account, id, "", account, cert.ManagedBy != "", map[string]string{"status": string(cert.Status), "type": string(cert.Type), "key_algorithm": string(cert.KeyAlgorithm)})
+			}
 		}
 		return p.NextToken, nil
-	})
+	}
+	if err := inventoryPages(ctx, c, readPage); err != nil {
+		return err
+	}
+	input.RootHierarchyTypes = acmtypes.RootHierarchyType("").Values()
+	if err := inventoryPages(ctx, c, readPage); err != nil {
+		c.Status = inventory.Incomplete
+		return err
+	}
+	return nil
 }

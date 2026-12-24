@@ -7,6 +7,7 @@ package aws
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -179,6 +180,92 @@ func TestInventoryIdentityRegionalMetadata(t *testing.T) {
 			}
 			if tc.kind == "aws_ssm_parameter" && (links[0].Type != "aws_kms_alias" || links[0].Account != "111111111111" || links[0].Region != "us-west-1") {
 				t.Fatal(links)
+			}
+		})
+	}
+}
+
+func TestInventoryIdentityCertificateQueries(t *testing.T) {
+	const prefix = "arn:aws:acm:us-east-1:123456789012:certificate/"
+	const acme = prefix + "11111111-1111-2222-3333-bbbbbbbbbbbb"
+	const n2 = prefix + "22222222-1111-2222-3333-bbbbbbbbbbbb"
+	for _, mode := range []string{"success", "denied", "empty-then-denied"} {
+		t.Run(mode, func(t *testing.T) {
+			calls := 0
+			c := identityFixture(t, "aws_acm_certificate", func(r *http.Request) (*http.Response, error) {
+				calls++
+				var input struct {
+					CertificateKeyPairOrigins, RootHierarchyTypes []string
+					NextToken                                     string
+				}
+				if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+					t.Fatal(err)
+				}
+				for _, origin := range []string{"AWS_MANAGED", "CUSTOMER_PROVIDED", "ACME"} {
+					if !slices.Contains(input.CertificateKeyPairOrigins, origin) {
+						t.Fatalf("missing %s", origin)
+					}
+				}
+				if len(input.RootHierarchyTypes) == 0 {
+					if calls != 1 {
+						t.Fatal("unexpected default query")
+					}
+					if mode == "empty-then-denied" {
+						return identityJSON(200, `{"CertificateSummaryList":[]}`)
+					}
+					return identityJSON(200, `{"CertificateSummaryList":[{"CertificateArn":"`+acme+`","CertificateKeyPairOrigin":"ACME"}]}`)
+				}
+				if !slices.Contains(input.RootHierarchyTypes, "N2_AMAZON_MANAGED") || !slices.Contains(input.RootHierarchyTypes, "N2_SFG2_AMAZON_MANAGED") {
+					t.Fatal("missing N2 roots")
+				}
+				if mode != "success" {
+					return identityJSON(403, `{"__type":"AccessDeniedException","message":"not-for-output"}`)
+				}
+				if calls == 2 && input.NextToken == "" {
+					return identityJSON(200, `{"CertificateSummaryList":[{"CertificateArn":"`+acme+`"}],"NextToken":"more"}`)
+				}
+				if calls != 3 || input.NextToken != "more" {
+					t.Fatal("lost N2 cursor")
+				}
+				return identityJSON(200, `{"CertificateSummaryList":[{"CertificateArn":"`+n2+`"}]}`)
+			})
+			if mode == "success" {
+				if c.Status != inventory.Complete || len(c.Resources) != 2 || c.Resources[0].ID != acme || c.Resources[1].ID != n2 {
+					t.Fatal(c)
+				}
+			} else if c.Status != inventory.Incomplete || calls != 2 || (mode == "denied" && len(c.Resources) != 1) {
+				t.Fatal(c)
+			}
+		})
+	}
+}
+
+func TestInventoryIdentityKeyVariants(t *testing.T) {
+	const id = "mrk-0123456789abcdef0123456789abcdef"
+	const keyARN = "arn:aws:kms:us-east-1:123456789012:key/" + id
+	for _, tc := range []struct{ role, state, owner, evidence string }{
+		{"PRIMARY", "Enabled", "account", "caller-account"},
+		{"REPLICA", "Enabled", "unknown", "multi-region-replica"},
+		{"REPLICA", "PendingDeletion", "unknown", "pending-deletion"},
+		{"PRIMARY", "PendingReplicaDeletion", "unknown", "pending-deletion"},
+		{"", "Enabled", "unknown", "multi-region-type-unknown"},
+	} {
+		t.Run(tc.role+"/"+tc.state, func(t *testing.T) {
+			c := identityFixture(t, "aws_kms_key", func(r *http.Request) (*http.Response, error) {
+				if r.Header.Get("X-Amz-Target") == "TrentService.ListKeys" {
+					return identityJSON(200, `{"Keys":[{"KeyId":"`+id+`","KeyArn":"`+keyARN+`"}]}`)
+				}
+				if r.Header.Get("X-Amz-Target") != "TrentService.DescribeKey" {
+					t.Fatal("unexpected KMS action")
+				}
+				return identityJSON(200, `{"KeyMetadata":{"KeyId":"`+id+`","Arn":"`+keyARN+`","AWSAccountId":"123456789012","KeyManager":"CUSTOMER","KeyState":"`+tc.state+`","MultiRegion":true,"MultiRegionConfiguration":{"MultiRegionKeyType":"`+tc.role+`"}}}`)
+			})
+			if c.Status != inventory.Complete || len(c.Resources) != 1 {
+				t.Fatal(c)
+			}
+			key := c.Resources[0]
+			if key.Ownership != tc.owner || !slices.Contains(key.Evidence, tc.evidence) || key.Config["multi_region_key_type"] != tc.role {
+				t.Fatal(key)
 			}
 		})
 	}
