@@ -14,7 +14,7 @@ def affected(files, modules, imports, available):
     result = set()
     for filename in files:
         # Every case uses the harness and the shared import and output paths.
-        if (filename in SHARED or re.fullmatch(r'(terraformutils/.*|cmd/(?!provider_cmd_)[^/]+|main)\.go', filename)
+        if (filename in SHARED or re.fullmatch(r'((?:internal|terraformutils)/.*|cmd/(?!provider_cmd_)[^/]+|main)\.go', filename)
                 and not filename.endswith('_test.go')):
             return ['all']
         if filename.startswith('tests/kubernetes/'):
@@ -48,21 +48,23 @@ def provider_imports():
             yield file.parts[1], re.findall(r'^\s*(?:import\s+)?(?:[\w.]+\s+)?"([^"\n]+)"', file.read_text(), re.M)
 
 
-def select(base):
+def select(base, head='HEAD'):
     def git(*args):
         return subprocess.check_output(['git', *args], text=True)
 
-    files = set(git('diff', '--name-only', base, 'HEAD').splitlines())
+    # Preserve both paths: moving production code into a test file still
+    # removes a production input, even if the contents are identical.
+    files = set(git('diff', '--no-renames', '--name-only', base, head).splitlines())
     cases = {file.stem.split('_')[0] for file in Path(__file__).parent.glob('*_case.py')}
     cases.update({'kubernetes', 'helm', 'google-beta'})
     modules = set()
     if 'go.mod' in files:
-        diff = git('diff', '-U0', base, 'HEAD', '--', 'go.mod')
+        diff = git('diff', '-U0', base, head, '--', 'go.mod')
         modules.update(re.findall(r'^[+-]\s*(?:require\s+)?(\S+)\s+v\d', diff, re.M))
     if 'tests/providers/pins.json' in files:
         pins = 'tests/providers/pins.json'
         before = json.loads(git('show', base + ':' + pins)) if git('ls-tree', base, '--', pins) else {}
-        after = json.loads(Path(pins).read_text())
+        after = json.loads(git('show', head + ':' + pins))
         files.update(f'tests/providers/{name}_case.py' for name in after if before.get(name) != after[name])
     return affected(files, modules, provider_imports(), cases)
 
