@@ -18,7 +18,8 @@ var ec2ID = regexp.MustCompile(`^(vol|subnet|sg|ami)-([0-9a-f]{8}|[0-9a-f]{17})$
 func (e *Evidence) dependencies(gk, ns string, object, spec map[string]any) {
 	switch gk {
 	case "argoproj.io/Application":
-		e.namespaced("argo-project", ns, spec["project"])
+		// Projects live in the control plane, not necessarily the app namespace.
+		e.add("argo-project", spec["project"])
 		destination := field(spec, "destination")
 		namespace, _ := destination["namespace"].(string)
 		e.add("destination-namespace", namespace)

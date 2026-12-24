@@ -12,25 +12,39 @@ func (e *Evidence) ExternalSecretReferences(kind, namespace, name string, spec j
 	}
 	switch kind {
 	case "ExternalSecret":
+		type store struct{ Kind, Name string }
+		type entry struct{ SourceRef struct{ StoreRef store } }
 		var refs struct {
-			SecretStoreRef struct{ Kind, Name string }
+			SecretStoreRef store
+			Data, DataFrom []entry
 			Target         struct{ Name, CreationPolicy string }
 		}
 		if err := json.Unmarshal(spec, &refs); err != nil {
 			return err
 		}
-		switch refs.SecretStoreRef.Kind {
-		case "", "SecretStore":
-			e.namespaced("secret-store", namespace, refs.SecretStoreRef.Name)
-		case "ClusterSecretStore":
-			e.add("cluster-secret-store", refs.SecretStoreRef.Name)
-		}
-		if refs.Target.CreationPolicy != "None" {
-			target := refs.Target.Name
-			if target == "" {
-				target = name
+		addStore := func(ref store) {
+			switch ref.Kind {
+			case "", "SecretStore":
+				e.namespaced("secret-store", namespace, ref.Name)
+			case "ClusterSecretStore":
+				e.add("cluster-secret-store", ref.Name)
 			}
+		}
+		addStore(refs.SecretStoreRef)
+		for _, entries := range [][]entry{refs.Data, refs.DataFrom} {
+			for _, item := range entries {
+				addStore(item.SourceRef.StoreRef)
+			}
+		}
+		target := refs.Target.Name
+		if target == "" {
+			target = name
+		}
+		switch refs.Target.CreationPolicy {
+		case "", "Owner", "Orphan":
 			e.namespaced("target-secret", namespace, target)
+		case "Merge":
+			e.namespaced("merge-secret", namespace, target)
 		}
 	case "SecretStore", "ClusterSecretStore":
 		var refs struct {

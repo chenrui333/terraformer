@@ -104,7 +104,7 @@ func Metadata(item metav1.Object, group, kind string) Evidence {
 		}
 	}
 	if group == "networking.k8s.io" && kind == "Ingress" {
-		e.add("ingress-class", annotations["kubernetes.io/ingress.class"])
+		e.add("legacy-ingress-class", annotations["kubernetes.io/ingress.class"])
 		e.add("alb-group", annotations["alb.ingress.kubernetes.io/group.name"])
 		for key := range annotations {
 			if strings.HasPrefix(key, "alb.ingress.kubernetes.io/") {

@@ -7,7 +7,6 @@ package cmd
 import (
 	"errors"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
@@ -16,7 +15,7 @@ import (
 func init() { kubernetesGraph = readKubernetesGraph }
 
 // Kubernetes exports have no intrinsic cluster identity. The explicit ARN
-// selects a complete EKS observation; it does not authenticate the local file.
+// selects an EKS observation; it does not authenticate the local file.
 var clusterARNPattern = regexp.MustCompile(`^arn:aws:eks:([a-z]{2}-[a-z]+-[0-9]+):([0-9]{12}):cluster/([a-zA-Z0-9][a-zA-Z0-9_-]{0,99})$`)
 var associationID = regexp.MustCompile(`^a-[a-z0-9]+$`)
 
@@ -62,10 +61,7 @@ func readKubernetesGraph(path, clusterARN string, aws []inventory.Snapshot) (inv
 			}
 			if targetType := localReferenceTypes[relation]; targetType != "" {
 				r.Links = append(r.Links, inventory.Link{Type: targetType, ID: strings.Replace(target, ":", "/", 1), Relation: relation})
-			} else if link, ok := index.links[ref]; ok {
-				link.Relation = relation
-				// EC2 IDs and Karpenter role names carry no explicit account scope.
-				link.Inferred = relation != "irsa" && relation != "target-group"
+			} else if link, ok := index.awsLink(relation, target, ref); ok {
 				r.Links = append(r.Links, link)
 			}
 		}
@@ -85,48 +81,82 @@ func readKubernetesGraph(path, clusterARN string, aws []inventory.Snapshot) (inv
 // Only local object references. Argo destination names and Helm render
 // inputs do not identify objects in the cluster hosting the Application.
 var localReferenceTypes = map[string]string{
-	"argo-project": "AppProject.argoproj.io", "ec2-node-class": "EC2NodeClass.karpenter.k8s.aws",
-	"ingress-class": "IngressClass.networking.k8s.io", "ingress-class-params": "IngressClassParams.elbv2.k8s.aws",
+	"ec2-node-class": "EC2NodeClass.karpenter.k8s.aws",
+	"ingress-class":  "IngressClass.networking.k8s.io", "ingress-class-params": "IngressClassParams.elbv2.k8s.aws",
 	"gateway-class": "GatewayClass.gateway.networking.k8s.io", "gateway": "Gateway.gateway.networking.k8s.io",
 	"load-balancer-configuration": "LoadBalancerConfiguration.gateway.k8s.aws",
 	"storage-class":               "StorageClass.storage.k8s.io", "pv": "PersistentVolume", "pvc": "PersistentVolumeClaim",
-	"service": "Service", "service-account": "ServiceAccount", "secret": "Secret", "target-secret": "Secret", "config-map": "ConfigMap",
+	"service": "Service", "service-account": "ServiceAccount", "secret": "Secret", "target-secret": "Secret", "merge-secret": "Secret", "config-map": "ConfigMap",
 	"cluster-secret-store": "ClusterSecretStore.external-secrets.io", "secret-store": "SecretStore.external-secrets.io",
 }
 
 type clusterAWSIndex struct {
-	// Keyed by the exact reference (including IAM path), never a display name.
 	links        map[string]inventory.Link
 	associations map[string]inventory.Link
+	rolePaths    map[roleKey]string
+}
+
+type roleKey struct{ account, name string }
+
+// The ownership projection already validated the ARN syntax. Exact references
+// carry their own scope even when no corresponding AWS collection was read.
+func (idx clusterAWSIndex) awsLink(relation, target, ref string) (inventory.Link, bool) {
+	if relation != "irsa" && relation != "target-group" {
+		link, ok := idx.links[ref]
+		link.Relation = relation
+		link.Inferred = true
+		return link, ok
+	}
+	parts := strings.SplitN(target, ":", 6)
+	if len(parts) != 6 || parts[1] != "aws" {
+		return inventory.Link{}, false
+	}
+	if relation == "target-group" {
+		return inventory.Link{Relation: relation, Type: "aws_lb_target_group", Region: parts[3], Account: parts[4], ID: target}, true
+	}
+	// Role names are unique per account, but a mismatched path must
+	// remain unresolved rather than attach to a different role.
+	resource := parts[5]
+	i := strings.LastIndexByte(resource, '/')
+	if i < 0 || i == len(resource)-1 {
+		return inventory.Link{}, false
+	}
+	id := resource[i+1:]
+	if path, ok := idx.rolePaths[roleKey{parts[4], id}]; ok && "role"+path+id != resource {
+		id = target
+	}
+	return inventory.Link{Relation: relation, Type: "aws_iam_role", Region: "global", Account: parts[4], ID: id}, true
 }
 
 func clusterIndex(aws []inventory.Snapshot, region, account, cluster string) (clusterAWSIndex, error) {
-	idx := clusterAWSIndex{links: map[string]inventory.Link{}, associations: map[string]inventory.Link{}}
-	seen := map[string]bool{}
+	idx := clusterAWSIndex{links: map[string]inventory.Link{}, associations: map[string]inventory.Link{}, rolePaths: map[roleKey]string{}}
 	found := false
 	for _, s := range aws {
-		if s.Provider != "aws" || s.Version != inventory.Version || s.Account != account {
+		if s.Provider != "aws" || s.Version != inventory.Version {
 			continue
 		}
 		for _, c := range s.Collections {
-			wantRegion := region
-			if c.Type == "aws_iam_role" {
-				wantRegion = "global"
+			if c.Type == "aws_iam_role" && s.Region == "global" {
+				for _, r := range c.Resources {
+					idx.rolePaths[roleKey{s.Account, r.ID}] = r.Config["path"]
+				}
 			}
-			if s.Region != wantRegion {
+			if s.Account != account || c.Status != inventory.Complete && c.Status != inventory.Incomplete {
 				continue
 			}
-			if seen[c.Type] {
-				return idx, errors.New("ambiguous AWS inventory scope for Kubernetes graph")
-			}
-			seen[c.Type] = true
-			if c.Status != inventory.Complete {
+			switch c.Type {
+			case "aws_iam_role", "aws_iam_instance_profile":
+				if s.Region != "global" {
+					continue
+				}
+			case "aws_eks_cluster", "aws_eks_pod_identity_association", "aws_subnet", "aws_security_group":
+				if s.Region != region {
+					continue
+				}
+			default:
 				continue
 			}
 			for _, r := range c.Resources {
-				if r.Ownership != "account" || !slices.Contains(r.Evidence, "caller-account") {
-					continue
-				}
 				link := inventory.Link{Type: c.Type, ID: r.ID, Account: account, Region: s.Region}
 				switch c.Type {
 				case "aws_eks_cluster":
@@ -144,18 +174,9 @@ func clusterIndex(aws []inventory.Snapshot, region, account, cluster string) (cl
 					link.Relation = "pod-identity"
 					idx.associations[subject] = link
 				case "aws_iam_role":
-					path := r.Config["path"]
-					if !strings.HasPrefix(path, "/") || !strings.HasSuffix(path, "/") || strings.Contains(r.ID, "/") {
-						continue
-					}
-					idx.links["irsa:arn:aws:iam::"+account+":role"+path+r.ID] = link
 					idx.links["iam-role:"+r.ID] = link
-				case "aws_lb_target_group":
-					if strings.HasPrefix(r.ID, "arn:aws:elasticloadbalancing:"+region+":"+account+":targetgroup/") {
-						idx.links["target-group:"+r.ID] = link
-					}
-				case "aws_ebs_volume":
-					idx.links["ebs-volume:"+r.ID] = link
+				case "aws_iam_instance_profile":
+					idx.links["instance-profile:"+r.ID] = link
 				case "aws_subnet":
 					idx.links["subnet:"+r.ID] = link
 				case "aws_security_group":
@@ -165,7 +186,7 @@ func clusterIndex(aws []inventory.Snapshot, region, account, cluster string) (cl
 		}
 	}
 	if !found {
-		return idx, errors.New("cluster ARN requires a matching caller-account cluster in a complete regional aws_eks_cluster inventory")
+		return idx, errors.New("cluster ARN requires a matching account, region and name in aws_eks_cluster inventory")
 	}
 	return idx, nil
 }

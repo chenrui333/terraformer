@@ -92,18 +92,28 @@ func TestOfflineClusterGraph(t *testing.T) {
 	}
 	local := inventory.Link{Relation: "service", Type: "Service", ID: "shop/api"}
 	sa := inventory.Link{Relation: "service-account", Type: "ServiceAccount", ID: "shop/reader"}
-	check(map[string][]inventory.Link{"shop/api": {sa}, "shop/site": {local, {Relation: "target-group", Type: "aws_lb_target_group", ID: tg, Region: "us-east-1", Account: "123456789012"}}, "shop/reader": {{Relation: "irsa", Type: "aws_iam_role", ID: "web", Region: "global", Account: "123456789012"}, {Relation: "pod-identity", Type: "aws_eks_pod_identity_association", ID: "shop,a-123", Region: "us-east-1", Account: "123456789012"}}, "other/reader": nil})
+	target := inventory.Link{Relation: "target-group", Type: "aws_lb_target_group", ID: tg, Region: "us-east-1", Account: "123456789012"}
+	role := inventory.Link{Relation: "irsa", Type: "aws_iam_role", ID: "web", Region: "global", Account: "123456789012"}
+	wrongPath := role
+	wrongPath.ID = "arn:aws:iam::123456789012:role/web"
+	aws[0].Collections[0].Resources[0].Ownership = "unknown"
+	aws[0].Collections[0].Resources[0].Evidence = []string{"not-active"}
+	aws[0].Collections[1].Resources[0].Ownership = "external"
+	aws[0].Collections[1].Resources[0].Evidence = []string{"eks-addon-owned"}
+	aws[0].Collections[2].Resources[0].Ownership = "external"
+	aws[0].Collections[2].Resources[0].Evidence = []string{"kubernetes-controller-tag"}
+	check(map[string][]inventory.Link{"shop/api": {sa}, "shop/site": {local, target}, "shop/reader": {role, {Relation: "pod-identity", Type: "aws_eks_pod_identity_association", ID: "shop,a-123", Region: "us-east-1", Account: "123456789012"}}, "other/reader": {wrongPath}})
 	aws[1].Account = "222222222222"
 	aws[0].Collections[1].Resources[0].Config["cluster_name"] = "other"
 	aws[0].Collections[2].Status = inventory.Incomplete
-	check(map[string][]inventory.Link{"shop/api": {sa}, "shop/site": {local}, "shop/reader": nil, "other/reader": nil})
+	check(map[string][]inventory.Link{"shop/api": {sa}, "shop/site": {local, target}, "shop/reader": {role}, "other/reader": {role}})
 	for _, bad := range []string{"shop", strings.Replace(arn, "us-east-1", "us-west-2", 1), strings.Replace(arn, "shop", "another", 1), strings.Replace(arn, "123456789012", "222222222222", 1)} {
 		if _, err := readKubernetesGraph(path, bad, aws); err == nil {
 			t.Errorf("accepted unrelated scope %q", bad)
 		}
 	}
-	aws[0].Collections[0].Resources[0].Evidence = nil
+	aws[0].Collections[0].Resources = nil
 	if _, err := readKubernetesGraph(path, arn, aws); err == nil {
-		t.Error("accepted cluster without evidence")
+		t.Error("accepted cluster without an observation")
 	}
 }
