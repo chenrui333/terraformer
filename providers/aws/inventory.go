@@ -85,14 +85,15 @@ func scanInventory(ctx context.Context, cfg aws.Config, region string, kinds []s
 		if ctx.Err() != nil {
 			return inventory.Snapshot{}, ctx.Err()
 		}
-		if err != nil {
-			// Only first-request failures describe the whole collection.
-			if c.Status == inventory.Complete && (awsUnsupported(err) || awsOperationDisabled(err)) {
+		// Only first-request failures describe the whole collection.
+		if err != nil && c.Status == inventory.Complete {
+			switch {
+			case awsUnsupported(err), awsOperationDisabled(err):
 				c.Status = inventory.Unavailable
-			} else if c.Status == inventory.Complete && awsDenied(err) {
+			case awsDenied(err):
 				c.Status = inventory.Denied
 				c.Permission = inventory.AWSReadPermission(k, region)
-			} else {
+			default:
 				c.Status = inventory.Incomplete
 			}
 		}
