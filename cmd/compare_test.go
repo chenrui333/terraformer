@@ -51,7 +51,11 @@ func TestCompareOffline(t *testing.T) {
 		}
 	}
 	var report comparison.Report
-	if err := json.Unmarshal([]byte(run("--json", "--mapping", "testdata/compare/mapping.json")), &report); err != nil {
+	output := run("--json", "--mapping", "testdata/compare/mapping.json")
+	if output != run("--json", "--mapping", "testdata/compare/mapping.json") {
+		t.Fatal("comparison JSON changed between runs")
+	}
+	if err := json.Unmarshal([]byte(output), &report); err != nil {
 		t.Fatal(err)
 	}
 	var kinds []string
