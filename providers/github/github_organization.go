@@ -29,11 +29,6 @@ func (g *OrganizationGenerator) InitResources() error {
 		return err
 	}
 	g.Resources = append(g.Resources, blockResources...)
-	projectResources, err := createOrganizationProjects(ctx, client, owner)
-	if err != nil {
-		return err
-	}
-	g.Resources = append(g.Resources, projectResources...)
 
 	return nil
 }

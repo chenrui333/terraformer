@@ -83,7 +83,9 @@ func TestRepositorySettingsScope(t *testing.T) {
 			want:   []string{"github_issue_label api:bug"},
 		},
 		{
-			name: "permissions require explicit organization", service: "actions_permissions",
+			name: "exact login imports only the selected policy", service: "actions_permissions", filter: "actions_organization_permissions=demo",
+			routes: map[string]string{"/orgs/demo/actions/permissions": `{"enabled_repositories":"all"}`},
+			want:   []string{"github_actions_organization_permissions demo"},
 		},
 		{
 			name: "other owner is not read", service: "actions_permissions", filter: "actions_organization_permissions=other",

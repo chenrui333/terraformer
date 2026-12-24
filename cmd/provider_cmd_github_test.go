@@ -165,9 +165,9 @@ func TestGitHubOrganizationOwnership(t *testing.T) {
 	t.Setenv("GITHUB_APP_INSTALLATION_ID", "")
 	t.Setenv("GITHUB_APP_PEM_FILE", "")
 	const (
-		base    = "generated/github/acme/"
-		member  = "github_membership.tfer--alice=acme:alice"
-		block   = "github_organization_block.tfer--bob=bob"
+		base   = "generated/github/acme/"
+		member = "github_membership.tfer--alice=acme:alice"
+		block  = "github_organization_block.tfer--bob=bob"
 	)
 	for _, tc := range []struct {
 		name      string

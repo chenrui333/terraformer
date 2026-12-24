@@ -54,7 +54,6 @@ func TestChimeSDKVoiceImportIDs(t *testing.T) {
 		{name: "global settings", got: chimeSDKVoiceGlobalSettingsImportID("123456789012"), want: "123456789012"},
 		{name: "SIP media application", got: chimeSDKVoiceSIPMediaApplicationImportID("sma-123"), want: "sma-123"},
 		{name: "SIP rule", got: chimeSDKVoiceSIPRuleImportID("rule-123"), want: "rule-123"},
-		{name: "voice profile domain", got: chimeSDKVoiceVoiceProfileDomainImportID("domain-123"), want: "domain-123"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -167,33 +166,5 @@ func TestNewChimeSDKVoiceSIPRuleResource(t *testing.T) {
 		},
 	}); ok {
 		t.Fatal("SIP rule without target application should be skipped")
-	}
-}
-
-func TestNewChimeSDKVoiceVoiceProfileDomainResource(t *testing.T) {
-	resource, ok := newChimeSDKVoiceVoiceProfileDomainResource(&chimesdkvoice.GetVoiceProfileDomainOutput{
-		VoiceProfileDomain: &chimesdkvoicetypes.VoiceProfileDomain{
-			Description:                       aws.String("voice profiles"),
-			Name:                              aws.String("profiles"),
-			ServerSideEncryptionConfiguration: &chimesdkvoicetypes.ServerSideEncryptionConfiguration{KmsKeyArn: aws.String("arn:aws:kms:us-east-1:123456789012:key/key-123")},
-			VoiceProfileDomainArn:             aws.String("arn:aws:chime:us-east-1:123456789012:voice-profile-domain/domain-123"),
-			VoiceProfileDomainId:              aws.String("domain-123"),
-		},
-	})
-	assertMessagingResource(t, resource, ok, chimeSDKVoiceVoiceProfileDomainResourceType, "domain-123", map[string]string{
-		"arn":         "arn:aws:chime:us-east-1:123456789012:voice-profile-domain/domain-123",
-		"description": "voice profiles",
-		"id":          "domain-123",
-		"name":        "profiles",
-	})
-	encryptionConfig, ok := resource.AdditionalFields["server_side_encryption_configuration"].([]interface{})
-	if !ok || len(encryptionConfig) != 1 {
-		t.Fatalf("server_side_encryption_configuration additional field = %#v, want one block", resource.AdditionalFields["server_side_encryption_configuration"])
-	}
-
-	if _, ok := newChimeSDKVoiceVoiceProfileDomainResource(&chimesdkvoice.GetVoiceProfileDomainOutput{
-		VoiceProfileDomain: &chimesdkvoicetypes.VoiceProfileDomain{Name: aws.String("profiles"), VoiceProfileDomainId: aws.String("domain-123")},
-	}); ok {
-		t.Fatal("voice profile domain without encryption config should be skipped")
 	}
 }

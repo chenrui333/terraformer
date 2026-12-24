@@ -66,6 +66,9 @@ func TestAWSWildcardMatchesExplicitScopes(t *testing.T) {
 }
 
 func TestAWSRejectsRetiredSelectorsBeforeRouting(t *testing.T) {
+	if _, err := planAWSImports(ImportOptions{Resources: []string{"*", "chimesdkvoice_voice_profile_domain"}}); err == nil || !strings.Contains(err.Error(), "aws_chimesdkvoice_voice_profile_domain") {
+		t.Fatalf("wildcard hid retired Voice Analytics selector: %v", err)
+	}
 	for _, tc := range []struct {
 		service, filter, want string
 	}{

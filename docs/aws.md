@@ -220,8 +220,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_chimesdkvoice_global_settings`
     * `aws_chimesdkvoice_sip_media_application`
     * `aws_chimesdkvoice_sip_rule`
-    * `aws_chimesdkvoice_voice_profile_domain`
-    * AWS shut down Chime SDK voice analytics, which owns voice profile domains, on December 15, 2026.
+    * [AWS shut down Chime SDK Voice Analytics](https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html) on December 15, 2026. Global settings and SIP imports continue without querying voice profile domains. Remove `aws_chimesdkvoice_voice_profile_domain` filters and regenerate affected plans in a fresh directory. Back up and reconcile previous state before applying Terraform.
 *   `cloud9`
     * `aws_cloud9_environment_ec2`
     * `aws_cloud9_environment_membership`
