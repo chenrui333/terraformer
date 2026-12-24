@@ -7,6 +7,7 @@ from aws_xml import items, xml
 def case(key):
     arn = f"arn:aws:autoscaling:{REGION}:{ACCOUNT}"
     groups = ["blue", "green"]
+    target = f"arn:aws:elasticloadbalancing:{REGION}:{ACCOUNT}:targetgroup/web/0123456789abcdef"
     hook = {"LifecycleHookName": "drain", "LifecycleTransition": "autoscaling:EC2_INSTANCE_TERMINATING",
             "DefaultResult": "CONTINUE", "HeartbeatTimeout": 300, "NotificationMetadata": "drain-${env}"}
     schedules = [{"ScheduledActionName": name, "Recurrence": cron, "TimeZone": "America/New_York",
@@ -36,6 +37,8 @@ def case(key):
             "MinSize": 0, "MaxSize": 5, "DesiredCapacity": 3, "DefaultCooldown": 300, "HealthCheckType": "EC2",
             "HealthCheckGracePeriod": 300, "AvailabilityZones": items("member", REGION + "a"),
             "VPCZoneIdentifier": "subnet-0123456789abcdef0", "NewInstancesProtectedFromScaleIn": False,
+            "TargetGroupARNs": items("member", target),
+            "TrafficSources": items("member", {"Identifier": target, "Type": "elbv2"}),
             "AvailabilityZoneDistribution": {"CapacityDistributionStrategy": "balanced-best-effort"},
             "CapacityReservationSpecification": {"CapacityReservationPreference": "default"},
             "LaunchTemplate": {"LaunchTemplateId": "lt-0123456789abcdef0", "LaunchTemplateName": "workers", "Version": "3"}}
@@ -86,6 +89,7 @@ def case(key):
         name = attrs["id"]
         if kind == "aws_autoscaling_group":
             if (attrs["arn"] != blue["AutoScalingGroupARN"] or attrs["vpc_zone_identifier"] != [blue["VPCZoneIdentifier"]]
+                    or attrs["target_group_arns"] != [target] or attrs["traffic_source"] != [{"identifier": target, "type": "elbv2"}]
                     or attrs["launch_template"][0]["id"] != blue["LaunchTemplate"]["LaunchTemplateId"]):
                 raise RuntimeError("wrong scaling group or instance source")
             return name

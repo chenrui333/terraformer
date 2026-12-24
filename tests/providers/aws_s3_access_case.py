@@ -18,7 +18,8 @@ def case(key):
     flags = """<PublicAccessBlockConfiguration><BlockPublicAcls>true</BlockPublicAcls>
         <IgnorePublicAcls>true</IgnorePublicAcls><BlockPublicPolicy>false</BlockPublicPolicy>
         <RestrictPublicBuckets>false</RestrictPublicBuckets></PublicAccessBlockConfiguration>"""
-    fields = f"""<Name>{name}</Name><Bucket>{bucket}</Bucket><BucketAccountId>{ACCOUNT}</BucketAccountId>
+    bucket_owner = "210987654321"
+    fields = f"""<Name>{name}</Name><Bucket>{bucket}</Bucket><BucketAccountId>{bucket_owner}</BucketAccountId>
         <AccessPointArn>{arn}</AccessPointArn><NetworkOrigin>VPC</NetworkOrigin>
         <VpcConfiguration><VpcId>{vpc}</VpcId></VpcConfiguration>"""
 
@@ -27,7 +28,7 @@ def case(key):
             return None
         if path == points:
             if not query:
-                foreign = fields.replace(name, "fixture-shared").replace(f"<BucketAccountId>{ACCOUNT}", "<BucketAccountId>210987654321")
+                foreign = fields.replace(name, "fixture-foreign").replace(f":{ACCOUNT}:", f":{bucket_owner}:")
                 return 200, (f"<ListAccessPointsResult><AccessPointList><AccessPoint>{foreign}</AccessPoint></AccessPointList>"
                              "<NextToken>next</NextToken></ListAccessPointsResult>"), XML
             if query == {"nextToken": ["next"]}:
@@ -47,7 +48,7 @@ def case(key):
     def identity(kind, attrs):
         config = attrs
         if kind == "aws_s3_access_point":
-            if (attrs["arn"] != arn or attrs["bucket"] != bucket or attrs["bucket_account_id"] != ACCOUNT
+            if (attrs["arn"] != arn or attrs["bucket"] != bucket or attrs["bucket_account_id"] != bucket_owner
                     or attrs["vpc_configuration"][0]["vpc_id"] != vpc or attrs["tags"] != {"Name": "private"}):
                 raise RuntimeError("wrong access point owner or VPC")
             config = attrs["public_access_block_configuration"][0]

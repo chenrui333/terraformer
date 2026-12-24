@@ -573,6 +573,24 @@ func TestS3DiscoveryRejectsDeniedConfiguration(t *testing.T) {
 	}
 }
 
+func TestS3AmbiguousNamedConfiguration(t *testing.T) {
+	checkDiscoverySkip(t, "s3_bucket_metric", "wanted:reports:daily", func(t *testing.T, filter string) error {
+		g := S3Generator{AWSService: discoveryService(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Query().Get("x-id") == "ListBuckets" {
+				return s3DiscoveryPage("<Bucket><Name>wanted</Name><BucketRegion>us-east-1</BucketRegion></Bucket>", "")
+			}
+			return discoveryXML(200, `<ListMetricsConfigurationsResult><MetricsConfiguration><Id>reports:daily</Id></MetricsConfiguration></ListMetricsConfigurationsResult>`)
+		})}
+		g.SetArgs(map[string]interface{}{"region": "us-east-1"})
+		if err := g.ParseFilters([]string{filter}); err != nil {
+			t.Fatal(err)
+		}
+		err := g.InitResources()
+		assertResourceIDs(t, g.Resources)
+		return err
+	})
+}
+
 func TestS3MetadataIDLoadsOnlyNamedConfiguration(t *testing.T) {
 	for _, kind := range []string{"analytics_configuration", "inventory", "metric", "intelligent_tiering_configuration"} {
 		t.Run(kind, func(t *testing.T) {
