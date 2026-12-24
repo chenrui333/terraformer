@@ -19,6 +19,7 @@ import (
 func init() {
 	registerProvider("aws", newCmdAwsImporter, newAWSProvider)
 	inventorySource = awsterraformer.Inventory
+	awsInventoryTypes = awsterraformer.InventoryTypes()
 }
 
 func newCmdAwsImporter(options ImportOptions) *cobra.Command {

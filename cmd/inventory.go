@@ -15,6 +15,7 @@ import (
 type inventoryReader func(context.Context, string, string, []string) (inventory.Snapshot, error)
 
 var inventorySource inventoryReader
+var awsInventoryTypes []string
 var kubernetesInventory func(io.Writer, string) error
 
 func newInventoryCmd(read inventoryReader) *cobra.Command {
@@ -63,7 +64,7 @@ func newInventoryCmd(read inventoryReader) *cobra.Command {
 		sources = append(sources, "aws")
 		cmd.Flags().StringVar(&profile, "profile", "", "AWS shared config profile")
 		cmd.Flags().StringVar(&region, "region", "", "one AWS region, or global for IAM")
-		cmd.Flags().StringSliceVar(&kinds, "types", nil, "comma-separated AWS types: aws_vpc, aws_subnet, aws_security_group, aws_db_instance, aws_rds_cluster or aws_iam_role")
+		cmd.Flags().StringSliceVar(&kinds, "types", nil, "comma-separated AWS types: "+strings.Join(awsInventoryTypes, ", "))
 	}
 	if kubernetesInventory != nil {
 		sources = append(sources, "kubernetes")

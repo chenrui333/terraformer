@@ -20,6 +20,8 @@ func TestBuildInventoryReportsProviderGapsAndDocsDrift(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(awsDir, "inventory.go"),
 		"package aws\nvar inventoryReads = map[string]string{\"aws_example_missing\": \"example:List\"}\n")
+	writeFile(t, filepath.Join(awsDir, "inventory_network.go"),
+		"package aws\nfunc init() { registerInventory(\"aws_example_missing\", \"example:List\", read) }\n")
 
 	writeFile(t, filepath.Join(awsDir, "aws_provider.go"),
 		"package aws\n\n"+

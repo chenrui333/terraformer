@@ -46,6 +46,7 @@ type Resource struct {
 	Evidence     []string          `json:"evidence,omitempty"`
 	Config       map[string]string `json:"config,omitempty"`
 	Dependencies []string          `json:"dependencies,omitempty"`
+	Links        []Link            `json:"links,omitempty"`
 }
 
 func (s *Snapshot) Normalize() error {
@@ -79,6 +80,13 @@ func (s *Snapshot) Normalize() error {
 			}
 			slices.Sort(r.Evidence)
 			slices.Sort(r.Dependencies)
+			for _, ref := range r.Links {
+				if ref.Type == "" || ref.ID == "" || ref.Relation == "" {
+					return errors.New("incomplete inventory relationship")
+				}
+			}
+			slices.SortFunc(r.Links, compareLink)
+			r.Links = slices.Compact(r.Links)
 		}
 	}
 	return nil
