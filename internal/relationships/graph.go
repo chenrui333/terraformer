@@ -72,7 +72,13 @@ func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bo
 		if _, ok := nodes[to]; !ok {
 			nodes[to] = Node{Key: to, Unresolved: true}
 		}
-		refs = append(refs, Reference{From: from, To: to, Relation: e.Relation, Inferred: e.Inferred, CrossAccount: e.From.Provider == e.To.Provider && e.From.Account != e.To.Account})
+		// A generated Secret depends on its controller, not the reverse. Keep
+		// the intermediate node even when the export omits Secrets.
+		if e.From.Provider == "kubernetes" && e.From.Type == "ExternalSecret.external-secrets.io" && e.To.Type == "Secret" && e.Relation == "target-secret" {
+			from, to = to, from
+			e.Relation = "generated-by"
+		}
+		refs = append(refs, Reference{From: from, To: to, Relation: e.Relation, Inferred: e.Inferred, CrossAccount: crossAccount(e.From, e.To)})
 	}
 	for _, s := range snapshots {
 		for _, c := range s.Collections {
@@ -115,6 +121,13 @@ func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bo
 	}
 	if _, ok := nodes[root]; root != "" && !ok {
 		return Report{}, errors.New("unknown graph root; use a full node key")
+	}
+
+	// A producer alone cannot establish that its generated object exists.
+	for i, ref := range refs {
+		if ref.Relation == "generated-by" && nodes[ref.From].Unresolved {
+			refs[i].Inferred = true
+		}
 	}
 
 	// Keep evidence per relation but count each distinct dependent just once.
@@ -166,6 +179,18 @@ func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bo
 	return Report{Version: 1, Coverage: coverage, Nodes: list, Edges: refs, MigrationOrder: order(list, forward, back)}, nil
 }
 
+func crossAccount(from, to Identity) bool {
+	if from.Provider == to.Provider {
+		return from.Account != to.Account
+	}
+	if from.Provider == "kubernetes" && to.Provider == "aws" {
+		// The cluster key is the full EKS ARN, not an AWS account number.
+		parts := strings.SplitN(from.Account, ":", 6)
+		return len(parts) == 6 && parts[0] == "arn" && parts[2] == "eks" && parts[4] != "" && parts[4] != to.Account
+	}
+	return false
+}
+
 func reachable(root string, adj map[string][]string) map[string]bool {
 	seen := map[string]bool{root: true}
 	stack := []string{root}
@@ -206,12 +231,17 @@ func legacy(from Identity, id string) Edge {
 }
 
 // Iterative Kosaraju with the reverse graph first gives dependency-first
-// components. Exclude references outside the selected observed subgraph.
+// components. An unresolved intermediary still constrains its consumers.
 func order(nodes []Node, forward, back map[string][]string) []Group {
 	unseen := map[string]bool{}
+	var unresolved map[string]bool
 	for _, n := range nodes {
-		if !n.Unresolved {
-			unseen[n.Key] = true
+		unseen[n.Key] = true
+		if n.Unresolved {
+			if unresolved == nil {
+				unresolved = make(map[string]bool)
+			}
+			unresolved[n.Key] = true
 		}
 	}
 	finish := make([]string, 0, len(unseen))
@@ -261,8 +291,14 @@ func order(nodes []Node, forward, back map[string][]string) []Group {
 				}
 			}
 		}
-		slices.Sort(members)
-		groups = append(groups, Group{Members: members, Cycle: len(members) > 1 || slices.Contains(forward[v], v)})
+		cycle := len(members) > 1 || slices.Contains(forward[v], v)
+		if unresolved != nil {
+			members = slices.DeleteFunc(members, func(k string) bool { return unresolved[k] })
+		}
+		if len(members) > 0 {
+			slices.Sort(members)
+			groups = append(groups, Group{Members: members, Cycle: cycle})
+		}
 	}
 	return groups
 }

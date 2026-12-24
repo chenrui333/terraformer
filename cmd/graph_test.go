@@ -131,6 +131,39 @@ func TestGraphClusterScope(t *testing.T) {
 	}
 }
 
+func TestGraphGeneratedSecret(t *testing.T) {
+	const cluster = "arn:aws:eks:us-east-1:111111111111:cluster/test"
+	const external = "ExternalSecret.external-secrets.io"
+	collection := func(kind, target, relation string) inventory.Collection {
+		return inventory.Collection{Type: kind, Status: inventory.Incomplete, Resources: []inventory.Resource{{
+			ID: "ns/app", Ownership: "unknown", Links: []inventory.Link{{Type: target, Relation: relation, ID: "ns/app"}},
+		}}}
+	}
+	s := inventory.Snapshot{Version: 1, Provider: "kubernetes", Account: cluster, Region: "us-east-1", Collections: []inventory.Collection{
+		collection("Deployment.apps", "Secret", "uses"),
+		collection(external, "Secret", "target-secret"),
+	}}
+	s.Collections[1].Resources[0].Links = append(s.Collections[1].Resources[0].Links, inventory.Link{
+		Type: "aws_iam_role", ID: "role", Account: "222222222222", Region: "global", Relation: "role",
+	})
+	if err := s.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	key := func(kind string) string {
+		return (relationships.Identity{Provider: s.Provider, Account: cluster, Region: s.Region, Type: kind, ID: "ns/app"}).Key()
+	}
+	r, err := relationships.Build([]inventory.Snapshot{s}, nil, "aws/222222222222/global/aws_iam_role/role", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []relationships.Group{{Members: []string{key(external)}}, {Members: []string{key("Deployment.apps")}}}
+	if !reflect.DeepEqual(r.MigrationOrder, want) || !slices.Contains(r.Edges, relationships.Reference{
+		From: key("Secret"), To: key(external), Relation: "generated-by", Inferred: true,
+	}) || !slices.ContainsFunc(r.Edges, func(e relationships.Reference) bool { return e.CrossAccount && e.Relation == "role" }) {
+		t.Fatal(r)
+	}
+}
+
 func TestGraphDeepTraversal(t *testing.T) {
 	const count = 30000
 	rows := make([]inventory.Resource, count)

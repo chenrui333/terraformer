@@ -12,7 +12,7 @@ Repeat `--inventory` for separate accounts, regions, or disjoint collections in 
 
 Copy a `nodes[].key` from JSON for `--root`. Keys are `provider/account/region/type/id` with each component URL query escaped (`/` becomes `%2F`, space becomes `+`). The default traversal includes the root and all reachable dependencies. `--reverse` follows dependents instead. Edges always point from consumer to dependency. The selected graph includes edges between selected nodes, not just the traversal tree.
 
-In builds with Kubernetes inventory support, add `--kubernetes-file list.json --cluster-arn ARN` to AWS inputs to link a local Kubernetes list. Cluster identity is separate from AWS account identity. AWS targets must specify account and region explicitly; provider transitions do not count as evidence of different AWS accounts.
+In builds with Kubernetes inventory support, add `--kubernetes-file list.json --cluster-arn ARN` to AWS inputs to link a local Kubernetes list. AWS targets must specify account and region explicitly. The cluster's EKS ARN supplies its AWS account for `cross_account`. Generated Secrets depend on their ExternalSecret (`generated-by`). When the list omits the Secret, this edge is inferred: the unresolved Secret still connects consumers to the controller but is not a migration step. A merge policy instead depends on an existing Secret.
 
 ## Interpret the report
 
