@@ -16,6 +16,11 @@ import (
 // An exact import ID must report an error instead of an empty success.
 func checkDiscoverySkip(t *testing.T, kind, id string, discover func(*testing.T, string) error) {
 	t.Helper()
+	checkDiscoverySkipAt(t, kind, id, id, discover)
+}
+
+func checkDiscoverySkipAt(t *testing.T, kind, id, listedID string, discover func(*testing.T, string) error) {
+	t.Helper()
 	for _, exact := range []bool{false, true} {
 		t.Run(fmt.Sprintf("%s/exact=%t", id, exact), func(t *testing.T) {
 			filter := "Type=" + kind + ";Name=name;Value=example"
@@ -28,8 +33,8 @@ func checkDiscoverySkip(t *testing.T, kind, id string, discover func(*testing.T,
 				if err == nil || !strings.Contains(err.Error(), id) {
 					t.Fatalf("wanted refusal identifying %s, got %v", id, err)
 				}
-			} else if err != nil || !strings.Contains(output.String(), id) {
-				t.Fatalf("wanted diagnostic for %s, got %q, error %v", id, output, err)
+			} else if err != nil || !strings.Contains(output.String(), listedID) {
+				t.Fatalf("wanted diagnostic for %s, got %q, error %v", listedID, output, err)
 			}
 		})
 	}
@@ -44,7 +49,13 @@ func TestScalingControllerOwnership(t *testing.T) {
 		{"launch_template", "lt-karpenter"},
 		{"launch_template", "lt-eks"},
 	} {
-		checkDiscoverySkip(t, tc.kind, tc.id, func(t *testing.T, filter string) error {
+		listedID := tc.id
+		if tc.kind == "autoscaling_schedule" {
+			// Discovery stops at the managed group before listing schedules.
+			// Only an exact filter supplies the child's identity.
+			listedID, _, _ = strings.Cut(tc.id, "/")
+		}
+		checkDiscoverySkipAt(t, tc.kind, tc.id, listedID, func(t *testing.T, filter string) error {
 			g := AutoScalingGenerator{AWSService: discoveryService(func(r *http.Request) (*http.Response, error) {
 				action, _ := queryAction(t, r)
 				var body string
