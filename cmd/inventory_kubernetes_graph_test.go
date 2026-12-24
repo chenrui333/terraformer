@@ -19,7 +19,7 @@ import (
 const graphClusterARN = "arn:aws:eks:us-east-1:123456789012:cluster/shop"
 const graphClusterSnapshot = `{"version":1,"provider":"aws","region":"us-east-1","account":"123456789012","collections":[
  {"type":"aws_eks_cluster","status":"complete","resources":[{"id":"shop","ownership":"unknown","config":{"status":"UPDATING"},"evidence":["not-active"]}]},
- {"type":"aws_subnet","status":"complete","resources":[{"id":"subnet-12345678","ownership":"external","evidence":["provider-managed"]}]},
+ {"type":"aws_subnet","status":"complete","resources":[{"id":"subnet-12345678","ownership":"external","owner_account":"333333333333","evidence":["foreign-account"]}]},
  {"type":"aws_security_group","status":"complete","resources":[{"id":"sg-12345678","ownership":"external","evidence":["provider-managed"]}]}
 ]}`
 const graphOtherIAM = `{"version":1,"provider":"aws","region":"global","account":"222222222222","collections":[{"type":"aws_iam_role","status":"complete","resources":[{"id":"reader","ownership":"external","config":{"path":"/apps/"}}]}]}`
@@ -126,7 +126,7 @@ func TestOfflineClusterReferenceBoundaries(t *testing.T) {
 		{From: graphClusterNode("ExternalSecret.external-secrets.io", "team/sync"), To: graphClusterNode("Secret", "team/shared"), Relation: "merge-secret"},
 		{From: graphClusterNode("Secret", "team/other"), To: graphClusterNode("ExternalSecret.external-secrets.io", "team/other"), Relation: "generated-by", Inferred: true},
 		{From: workers, To: "aws/123456789012/global/aws_iam_instance_profile/nodes", Relation: "instance-profile", Inferred: true},
-		{From: workers, To: "aws/123456789012/us-east-1/aws_subnet/subnet-12345678", Relation: "subnet", Inferred: true},
+		{From: workers, To: "aws/333333333333/us-east-1/aws_subnet/subnet-12345678", Relation: "subnet", Inferred: true, CrossAccount: true},
 		{From: workers, To: "aws/123456789012/us-east-1/aws_security_group/sg-12345678", Relation: "security-group", Inferred: true},
 	}
 	if len(got.Edges) != len(expected) {

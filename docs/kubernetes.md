@@ -124,8 +124,9 @@ the full ARN remains unresolved instead of linking to the same-named role.
 Pod Identity requires an observed `aws_eks_pod_identity_association` for
 the exact cluster, namespace and service account, not an annotation.
 Matches to observed subnet and security group IDs or Karpenter role
-and instance profile names in the cluster account are marked inferred
-because the references omit scope. An edge establishes neither effective
+and instance profile names are inferred because the references omit
+scope. Shared network IDs use the recorded AWS owner account rather
+than the observing account. An edge establishes neither effective
 permissions nor the absence of another identity mechanism.
 
 #### Controller ownership

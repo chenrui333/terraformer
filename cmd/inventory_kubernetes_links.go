@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"cmp"
 	"errors"
 	"regexp"
 	"strings"
@@ -138,7 +139,7 @@ func clusterIndex(aws []inventory.Snapshot, region, account, cluster string) (cl
 		for _, c := range s.Collections {
 			if c.Type == "aws_iam_role" && s.Region == "global" {
 				for _, r := range c.Resources {
-					idx.rolePaths[roleKey{s.Account, r.ID}] = r.Config["path"]
+					idx.rolePaths[roleKey{cmp.Or(r.OwnerAccount, s.Account), r.ID}] = r.Config["path"]
 				}
 			}
 			if s.Account != account || c.Status != inventory.Complete && c.Status != inventory.Incomplete {
@@ -157,7 +158,13 @@ func clusterIndex(aws []inventory.Snapshot, region, account, cluster string) (cl
 				continue
 			}
 			for _, r := range c.Resources {
-				link := inventory.Link{Type: c.Type, ID: r.ID, Account: account, Region: s.Region}
+				// Only regional network IDs can refer to a shared resource.
+				// Names and Pod Identity subjects are local to the selected account.
+				owner := cmp.Or(r.OwnerAccount, s.Account)
+				if owner != account && c.Type != "aws_subnet" && c.Type != "aws_security_group" {
+					continue
+				}
+				link := inventory.Link{Type: c.Type, ID: r.ID, Account: owner, Region: s.Region}
 				switch c.Type {
 				case "aws_eks_cluster":
 					found = found || r.ID == cluster
