@@ -56,8 +56,7 @@ func identityMarker(marker *string, truncated bool) (*string, error) {
 }
 
 func inventoryIAMPolicies(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
-	client := iam.NewFromConfig(cfg)
-	reader := (*iamSDKReader)(client)
+	client := (*iamSDKReader)(iam.NewFromConfig(cfg))
 	entity := map[string]iamtypes.EntityType{
 		"aws_iam_role_policy_attachment":  iamtypes.EntityTypeRole,
 		"aws_iam_user_policy_attachment":  iamtypes.EntityTypeUser,
@@ -71,7 +70,7 @@ func inventoryIAMPolicies(ctx context.Context, cfg aws.Config, account string, c
 	seen := make(map[string]bool)
 	return inventoryPages(ctx, c, func(token *string) (*string, error) {
 		input.Marker = token
-		p, err := reader.ListPolicies(ctx, &input)
+		p, err := client.ListPolicies(ctx, &input)
 		if err != nil {
 			return nil, err
 		}
@@ -103,7 +102,7 @@ func inventoryIAMPolicies(ctx context.Context, cfg aws.Config, account string, c
 	})
 }
 
-func inventoryPolicyEntities(ctx context.Context, client *iam.Client, c *inventory.Collection, id string, entity iamtypes.EntityType) error {
+func inventoryPolicyEntities(ctx context.Context, client *iamSDKReader, c *inventory.Collection, id string, entity iamtypes.EntityType) error {
 	principal := strings.ToLower(string(entity))
 	add := func(name *string) {
 		if !inventoryPrincipalName.MatchString(aws.ToString(name)) || entity != iamtypes.EntityTypeGroup && len(*name) > 64 {
