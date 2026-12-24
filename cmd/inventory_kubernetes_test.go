@@ -47,7 +47,7 @@ func TestOfflineClusterInventory(t *testing.T) {
 		`{"apiVersion":"v1","kind":"ServiceAccount","namespace":"shop","name":"api","ownership":"unknown","relationships":["irsa:arn:aws:iam::123456789012:role/api"],"blocked":false,"metadata_only":false},` +
 		`{"apiVersion":"v1","kind":"ServiceAccount","namespace":"test","name":"api","ownership":"hint","hints":["helm:label"],"blocked":false,"metadata_only":false},` +
 		`{"apiVersion":"apps/v1","kind":"Deployment","namespace":"shop","name":"web","ownership":"external","owners":["argocd:store","managedFields:argocd-controller"],"blocked":true,"metadata_only":false},` +
-		`{"apiVersion":"external-secrets.io/v1","kind":"ExternalSecret","namespace":"shop","name":"web","ownership":"unknown","relationships":["external-secrets:ExternalSecret"],"blocked":true,"metadata_only":true},` +
+		`{"apiVersion":"external-secrets.io/v1","kind":"ExternalSecret","namespace":"shop","name":"web","ownership":"unknown","relationships":["external-secrets:ExternalSecret","target-secret:shop:web"],"blocked":true,"metadata_only":true},` +
 		`{"apiVersion":"gateway.networking.k8s.io/v1","kind":"HTTPRoute","namespace":"shop","name":"web","ownership":"unknown","relationships":["gateway:edge:public","service:shop:web"],"blocked":false,"metadata_only":false},` +
 		`{"apiVersion":"karpenter.sh/v1","kind":"NodePool","name":"web","ownership":"unknown","relationships":["ec2-node-class:workers"],"blocked":false,"metadata_only":false}]}` + "\n"
 	if got != want {

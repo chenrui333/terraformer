@@ -63,6 +63,60 @@ only the objects supplied, not the completeness or identity of a cluster.
 Missing objects do not prove deletion. Omitting `--show-managed-fields` can
 hide writers. This report is not input to AWS comparison or adoption.
 
+#### Reading relationships
+
+* Argo CD Applications show their AppProject, destination namespace and
+  explicit Helm render names (including multiple sources). A destination may
+  be remote. Rendering a chart is not evidence of a Helm release. A
+  `conflicts` entry of `argocd+helm` means both writers left ownership
+  evidence on that object; labels alone do not qualify.
+* Karpenter NodePools and NodeClaims can reference EC2NodeClasses. Classes
+  show role or profile names and explicit subnet, security group and AMI
+  selector IDs, not tag matches, user data or resolved instances.
+* ExternalSecrets show store references and target Secret names (default:
+  object name, except `creationPolicy: None`). SecretStores and
+  ClusterSecretStores show AWS JWT service account references. Only object
+  identifiers are projected; no remote keys, templates or credentials.
+  Generators and other providers have no provider-specific projection.
+* Ingress and Gateway API references include classes, named AWS controller
+  parameters, TLS Secrets, route parents, Service backends and request
+  mirrors. TargetGroupBindings can reference a Service and a target group.
+  Cross-namespace references do not establish a ReferenceGrant, route
+  acceptance or actual traffic flow.
+* Pod and workload templates show explicit service accounts, image pull
+  Secrets, environment and volume references, including projected sources.
+  PVCs and PVs show explicit storage classes and volume or claim references;
+  EBS CSI volumes can identify a volume ID. StorageClasses show the
+  provisioner. Defaults, selector matches and binding status are not inferred.
+
+#### Correlate an EKS export offline
+
+```sh
+terraformer graph --inventory regional.json --inventory iam.json \
+  --kubernetes-file objects.json \
+  --cluster-arn arn:aws:eks:us-east-1:123456789012:cluster/shop
+```
+
+Supply a regional AWS inventory including `aws_eks_cluster` and any other
+types to correlate. The global IAM inventory is optional. The ARN must
+select an observed caller-account cluster in a complete collection. Only
+commercial AWS ARNs are supported. **You attest that the file came from
+that cluster**; an offline list cannot prove its origin. Use trusted
+snapshots. No cluster or AWS API is called by `graph`.
+
+Kubernetes graph nodes use the cluster ARN as account, `Kind.group` (or
+core `Kind`) as type and `namespace/name` or cluster-scoped `name` as ID.
+All Kubernetes collections are incomplete. Only complete, same-account AWS
+collections with caller-account evidence produce cross-inventory links.
+IRSA matches the entire role ARN including path. Pod Identity requires the
+exact cluster, namespace and service account in
+`aws_eks_pod_identity_association`, not a service account annotation.
+Target groups require the full regional ARN. Matches by EC2 ID (subnet,
+security group, EBS volume) or Karpenter role name are marked inferred
+because those references omit scope. Missing, denied or external objects
+do not produce AWS links. An edge does not establish ownership, effective
+permissions, or the absence of another identity mechanism.
+
 #### Controller ownership
 
 An exact ID no longer overrides Helm ownership. Detach the object from its previous manager before adoption. Back up existing state and review removed addresses before replacing generated output: a skipped resource is **not** a request to delete it.
