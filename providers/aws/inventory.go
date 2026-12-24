@@ -24,7 +24,7 @@ import (
 )
 
 var inventoryReads = map[string]string{
-	"aws_vpc": "ec2:DescribeVpcs", "aws_subnet": "ec2:DescribeSubnets", "aws_security_group": "ec2:DescribeSecurityGroups",
+	"aws_subnet": "ec2:DescribeSubnets", "aws_security_group": "ec2:DescribeSecurityGroups",
 	"aws_iam_role": "iam:ListRoles", "aws_db_instance": "rds:DescribeDBInstances", "aws_rds_cluster": "rds:DescribeDBClusters",
 }
 
@@ -37,7 +37,8 @@ func Inventory(ctx context.Context, profile, region string, kinds []string) (inv
 	}
 	seen := map[string]bool{}
 	for _, k := range kinds {
-		if inventoryReads[k] == "" || seen[k] || (k == "aws_iam_role") != (region == "global") {
+		capability, _ := inventory.Lookup(k)
+		if inventoryReads[k] == "" || seen[k] || (k == "aws_iam_role" || capability.Global) != (region == "global") {
 			return empty, errors.New("unknown, duplicate or out-of-scope inventory type; scan IAM separately with --region global")
 		}
 		seen[k] = true
@@ -87,8 +88,9 @@ func scanInventory(ctx context.Context, cfg aws.Config, region string, kinds []s
 			return inventory.Snapshot{}, ctx.Err()
 		}
 		if err != nil {
+			firstPage := len(c.Resources) == 0 && c.Status == inventory.Complete
 			c.Status = inventory.Incomplete
-			if len(c.Resources) == 0 && !awsCredentialRefreshFailed(err) {
+			if firstPage && !awsCredentialRefreshFailed(err) {
 				switch {
 				case awsDenied(err):
 					c.Status = inventory.Denied
@@ -108,29 +110,12 @@ func scanInventory(ctx context.Context, cfg aws.Config, region string, kinds []s
 
 // Repeated cursors invalidate completeness even if a server returns an empty page.
 func collectInventory(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
+	if read := extendedReads[c.Type]; read != nil {
+		return read(ctx, cfg, account, c)
+	}
 	var token *string
 	seen := map[string]bool{}
-	add := func(id, name, owner string, external bool, config map[string]string, deps ...string) *inventory.Resource {
-		if id == "" || owner == "" {
-			c.Status = inventory.Incomplete
-			return nil
-		}
-		item := inventory.Resource{ID: id, Name: name, Ownership: "account", Evidence: []string{"caller-account"}, Config: config}
-		if owner != account {
-			item.Ownership = "external"
-			item.Evidence = []string{"foreign-account"}
-		} else if external {
-			item.Ownership = "external"
-			item.Evidence = []string{"provider-managed"}
-		}
-		for _, dep := range deps {
-			if dep != "" {
-				item.Dependencies = append(item.Dependencies, dep)
-			}
-		}
-		c.Resources = append(c.Resources, item)
-		return &c.Resources[len(c.Resources)-1]
-	}
+
 	var ec *ec2SDKReader
 	var db *rdsSDKReader
 	var roles *iamSDKReader
@@ -144,15 +129,6 @@ func collectInventory(ctx context.Context, cfg aws.Config, account string, c *in
 	}
 	for {
 		switch c.Type {
-		case "aws_vpc":
-			p, err := ec.DescribeVpcs(ctx, &ec2.DescribeVpcsInput{NextToken: token})
-			if err != nil {
-				return err
-			}
-			token = p.NextToken
-			for _, v := range p.Vpcs {
-				add(aws.ToString(v.VpcId), "", aws.ToString(v.OwnerId), aws.ToBool(v.IsDefault), map[string]string{"cidr": aws.ToString(v.CidrBlock), "tenancy": string(v.InstanceTenancy)})
-			}
 		case "aws_subnet":
 			p, err := ec.DescribeSubnets(ctx, &ec2.DescribeSubnetsInput{NextToken: token})
 			if err != nil {
@@ -160,7 +136,7 @@ func collectInventory(ctx context.Context, cfg aws.Config, account string, c *in
 			}
 			token = p.NextToken
 			for _, v := range p.Subnets {
-				add(aws.ToString(v.SubnetId), "", aws.ToString(v.OwnerId), aws.ToBool(v.DefaultForAz), map[string]string{"cidr": aws.ToString(v.CidrBlock), "zone_id": aws.ToString(v.AvailabilityZoneId), "public_ip_on_launch": strconv.FormatBool(aws.ToBool(v.MapPublicIpOnLaunch))}, aws.ToString(v.VpcId))
+				addObservation(c, account, aws.ToString(v.SubnetId), "", aws.ToString(v.OwnerId), aws.ToBool(v.DefaultForAz), map[string]string{"cidr": aws.ToString(v.CidrBlock), "zone_id": aws.ToString(v.AvailabilityZoneId), "public_ip_on_launch": strconv.FormatBool(aws.ToBool(v.MapPublicIpOnLaunch))}, aws.ToString(v.VpcId))
 			}
 		case "aws_security_group":
 			p, err := ec.DescribeSecurityGroups(ctx, &ec2.DescribeSecurityGroupsInput{NextToken: token})
@@ -169,7 +145,7 @@ func collectInventory(ctx context.Context, cfg aws.Config, account string, c *in
 			}
 			token = p.NextToken
 			for _, v := range p.SecurityGroups {
-				add(aws.ToString(v.GroupId), aws.ToString(v.GroupName), aws.ToString(v.OwnerId), aws.ToString(v.GroupName) == "default", nil, aws.ToString(v.VpcId))
+				addObservation(c, account, aws.ToString(v.GroupId), aws.ToString(v.GroupName), aws.ToString(v.OwnerId), aws.ToString(v.GroupName) == "default", nil, aws.ToString(v.VpcId))
 			}
 		case "aws_iam_role":
 			p, err := roles.ListRoles(ctx, &iam.ListRolesInput{Marker: token})
@@ -187,7 +163,7 @@ func collectInventory(ctx context.Context, cfg aws.Config, account string, c *in
 				if err != nil {
 					c.Status = inventory.Incomplete
 				}
-				add(name, name, account, strings.HasPrefix(path, "/aws-service-role/") || strings.HasPrefix(path, "/aws-reserved/"), map[string]string{"path": path, "max_session_seconds": strconv.Itoa(int(aws.ToInt32(v.MaxSessionDuration)))}, deps...)
+				addObservation(c, account, name, name, account, strings.HasPrefix(path, "/aws-service-role/") || strings.HasPrefix(path, "/aws-reserved/"), map[string]string{"path": path, "max_session_seconds": strconv.Itoa(int(aws.ToInt32(v.MaxSessionDuration)))}, deps...)
 			}
 		case "aws_db_instance":
 			p, err := db.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{Marker: token})
@@ -205,7 +181,7 @@ func collectInventory(ctx context.Context, cfg aws.Config, account string, c *in
 				if len(v.OptionGroupMemberships) == 1 {
 					config["option_group"] = aws.ToString(v.OptionGroupMemberships[0].OptionGroupName)
 				}
-				item := add(aws.ToString(v.DbiResourceId), aws.ToString(v.DBInstanceIdentifier), account, cluster != "" || rdsForeignEngine(v.Engine), config, cluster)
+				item := addObservation(c, account, aws.ToString(v.DbiResourceId), aws.ToString(v.DBInstanceIdentifier), account, cluster != "" || rdsForeignEngine(v.Engine), config, cluster)
 				checkInventoryDB(item, v.DBInstanceStatus)
 			}
 		case "aws_rds_cluster":
@@ -217,7 +193,7 @@ func collectInventory(ctx context.Context, cfg aws.Config, account string, c *in
 			for _, v := range p.DBClusters {
 				name := aws.ToString(v.DBClusterIdentifier)
 				engine := aws.ToString(v.Engine)
-				item := add(name, name, account, rdsForeignEngine(v.Engine), map[string]string{"engine": engine, "engine_version": aws.ToString(v.EngineVersion), "parameter_group": aws.ToString(v.DBClusterParameterGroup), "encrypted": strconv.FormatBool(aws.ToBool(v.StorageEncrypted)), "port": strconv.Itoa(int(aws.ToInt32(v.Port)))})
+				item := addObservation(c, account, name, name, account, rdsForeignEngine(v.Engine), map[string]string{"engine": engine, "engine_version": aws.ToString(v.EngineVersion), "parameter_group": aws.ToString(v.DBClusterParameterGroup), "encrypted": strconv.FormatBool(aws.ToBool(v.StorageEncrypted)), "port": strconv.Itoa(int(aws.ToInt32(v.Port)))})
 				checkInventoryDB(item, v.Status)
 			}
 		}
@@ -289,4 +265,26 @@ func trustedPrincipals(raw string) ([]string, error) {
 	}
 	slices.Sort(ids)
 	return slices.Compact(ids), nil
+}
+
+func addObservation(c *inventory.Collection, account, id, name, owner string, external bool, config map[string]string, deps ...string) *inventory.Resource {
+	if id == "" || owner == "" {
+		c.Status = inventory.Incomplete
+		return nil
+	}
+	item := inventory.Resource{ID: id, Name: name, Ownership: "account", Evidence: []string{"caller-account"}, Config: config}
+	if owner != account {
+		item.Ownership = "external"
+		item.Evidence = []string{"foreign-account"}
+	} else if external {
+		item.Ownership = "external"
+		item.Evidence = []string{"provider-managed"}
+	}
+	for _, dep := range deps {
+		if dep != "" {
+			item.Dependencies = append(item.Dependencies, dep)
+		}
+	}
+	c.Resources = append(c.Resources, item)
+	return &c.Resources[len(c.Resources)-1]
 }

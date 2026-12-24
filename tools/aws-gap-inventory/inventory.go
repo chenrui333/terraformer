@@ -244,7 +244,7 @@ func scanTerraformerResources(awsDir string) (resourceFamilySet, error) {
 		}
 		// Registration and read-only inventory mention type names but
 		// neither emits Terraform resources.
-		if name := filepath.Base(path); name == "aws_provider.go" || name == "inventory.go" {
+		if name := filepath.Base(path); name == "aws_provider.go" || name == "inventory.go" || strings.HasPrefix(name, "inventory_") {
 			return nil
 		}
 
