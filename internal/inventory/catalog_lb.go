@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package inventory
+
+import "regexp"
+
+func init() {
+	const (
+		prefix   = `arn:aws[a-z0-9-]*:elasticloadbalancing:[a-z0-9-]+:[0-9]{12}:`
+		name     = `[a-zA-Z0-9-]{1,32}/[a-f0-9]{16}`
+		lb       = `(?:app|net)/` + name
+		child    = `/[a-f0-9]{16}`
+		listener = prefix + `listener/` + lb + child
+		cert     = `arn:aws[a-z0-9-]*:(?:acm:[a-z0-9-]+:[0-9]{12}:certificate/[a-f0-9-]{36}|iam::[0-9]{12}:server-certificate/[!-~]+)`
+	)
+	// A caller-owned ARN does not rule out controller reconciliation. None
+	// of these observations alone authorizes an automatic import suggestion.
+	Register("aws_lb", Capability{Service: "alb", Fields: []string{"ip_address_type", "load_balancer_type", "scheme", "state"}, StateID: regexp.MustCompile(`^` + prefix + `loadbalancer/` + lb + `$`)})
+	Register("aws_lb_target_group", Capability{Service: "alb", Fields: []string{"ip_address_type", "port", "protocol", "target_type"}, StateID: regexp.MustCompile(`^` + prefix + `targetgroup/` + name + `$`)})
+	Register("aws_lb_listener", Capability{Service: "alb", Fields: []string{"port", "protocol", "ssl_policy"}, StateID: regexp.MustCompile(`^` + listener + `$`)})
+	Register("aws_lb_listener_rule", Capability{Service: "alb", Fields: []string{"priority"}, StateID: regexp.MustCompile(`^` + prefix + `listener-rule/` + lb + child + child + `$`)})
+	Register("aws_lb_listener_certificate", Capability{Service: "alb", StateID: regexp.MustCompile(`^` + listener + `_` + cert + `$`)})
+	// DescribeTargetHealth can report a resolved port and AZ even when the
+	// provider ID omits them. Do not infer a state match from this tuple.
+	Register("aws_lb_target_group_attachment", Capability{Service: "alb", Fields: []string{"availability_zone", "port", "target_type"}})
+}
