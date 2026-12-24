@@ -3,7 +3,9 @@
 package comparison
 
 import (
+	"errors"
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -48,11 +50,104 @@ func TestRejectAmbiguousRules(t *testing.T) {
 		strings.Replace(roleMap, `"logical_id":"root"`, `"logical_id":"app"`, 1),
 		strings.Replace(roleMap, `"pairs":[`, `"pairs":[{"logical_id":"extra","type":"aws_iam_role","left":"other","right":"app"},`, 1),
 		strings.Replace(roleMap, "max_session_seconds", "secret", 1),
+		strings.Replace(roleMap, "max_session_seconds", "trusted_principals", 1),
+		strings.Replace(roleMap, `"field":"max_session_seconds"`, `"field":"path","fi\u0065ld":"max_session_seconds"`, 1),
+		strings.Replace(roleMap, `"right":"7200"`, `"Right":"9999","right":"7200"`, 1),
+		strings.Replace(roleMap, `"left":"app"`, `"left":" app"`, 1),
+		strings.Replace(roleMap, `"type":"principal"`, `"type":"aws_vpc"`, 1),
+		strings.Replace(roleMap, `"pairs":[`, `"pairs":[{"logical_id":"extra","type":"aws_iam_role","left":"app","right":"other"},`, 1),
 		roleMap + `{}`,
 	} {
-		if _, err := Compare(strings.NewReader(roles), strings.NewReader(right), strings.NewReader(bad)); err == nil {
-			t.Errorf("accepted unsafe mapping %s", bad)
+		_, err := Compare(strings.NewReader(roles), strings.NewReader(right), strings.NewReader(bad))
+		var marker interface{ InvalidMapping() }
+		if !errors.As(err, &marker) {
+			t.Errorf("want invalid mapping error for %s, got %v", bad, err)
 		}
+	}
+}
+
+func TestDirectionalExpectations(t *testing.T) {
+	right := strings.ReplaceAll(roles, "111111111111", "222222222222")
+	right = strings.Replace(right, "3600", "7200", 1)
+	if _, err := Compare(strings.NewReader(right), strings.NewReader(roles), strings.NewReader(roleMap)); err == nil {
+		t.Fatal("accepted reversed scopes")
+	}
+	for _, tc := range []struct{ name, left, right, want string }{
+		{"reversed values", strings.Replace(roles, "3600", "7200", 1), strings.Replace(right, "7200", "3600", 1), "drift"},
+		{"missing", strings.Replace(roles, `"max_session_seconds":"3600"`, "", 1), right, "unknown"},
+		{"empty", strings.Replace(roles, "3600", "", 1), right, "unknown"},
+		{"null", strings.Replace(roles, `"3600"`, "null", 1), right, "unknown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := compareJSON(t, tc.left, tc.right, roleMap)
+			if len(r.Findings) != 1 || r.Findings[0].Kind != tc.want || r.Findings[0].Field != "max_session_seconds" {
+				t.Fatalf("unexpected finding: %+v", r)
+			}
+		})
+	}
+}
+
+const subnetOnly = `{"version":1,"provider":"aws","account":"111111111111","region":"us-east-1","collections":[{"type":"aws_subnet","status":"complete","resources":[{"id":"app","ownership":"account","dependencies":["net"]}]}]}`
+
+const subnetPairs = `{"left":{"account":"111111111111","region":"us-east-1"},"right":{"account":"222222222222","region":"us-east-1"},"pairs":[{"logical_id":"app","type":"aws_subnet","left":"app","right":"app"},{"logical_id":"network","type":"aws_vpc","left":"net","right":"net"}]}`
+
+func TestUnresolvedReferences(t *testing.T) {
+	const network = `,{"type":"aws_vpc","status":"complete","resources":[{"id":"net","ownership":"account"}]}`
+	full := strings.TrimSuffix(subnetOnly, "]}") + network + "]}"
+
+	for _, tc := range []struct{ name, right, want string }{
+		{"not collected", subnetOnly, "unknown"},
+		{"partial with matching row", strings.Replace(full, `"aws_vpc","status":"complete"`, `"aws_vpc","status":"incomplete"`, 1), "unknown"},
+		{"wrong target", strings.Replace(full, `"id":"net"`, `"id":"other"`, 1), "ambiguous"},
+		{"missing VPC edge", strings.Replace(full, `["net"]`, `[]`, 1), "unknown"},
+		{"multiple VPCs", strings.Replace(full, `["net"]`, `["net","net"]`, 1), "ambiguous"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := compareJSON(t, full, tc.right, "")
+			if len(r.Findings) == 0 || r.Findings[0].Type != "aws_subnet" || r.Findings[0].Field != "dependencies" || r.Findings[0].Kind != tc.want {
+				t.Fatalf("unresolved VPC relationship: %+v", r)
+			}
+		})
+	}
+	right := strings.Replace(subnetOnly, "111111111111", "222222222222", 1)
+	r := compareJSON(t, subnetOnly, right, subnetPairs)
+	if r.Compared != 1 || len(r.Findings) != 2 || r.Findings[0].Kind != "unknown" || r.Findings[0].Field != "dependencies" || r.Findings[1].Field != "coverage" {
+		t.Fatalf("mapping substituted for observations: %+v", r)
+	}
+	if _, err := Compare(strings.NewReader(subnetOnly), strings.NewReader(roles), nil); err == nil {
+		t.Fatal("compared regional with global scope")
+	}
+}
+
+func TestMappedIdentityDoesNotOverrideMissingTarget(t *testing.T) {
+	left := strings.TrimSuffix(subnetOnly, "]}") + `,{"type":"aws_vpc","status":"complete","resources":[]}]}`
+	right := strings.Replace(left, "111111111111", "222222222222", 1)
+	r := compareJSON(t, left, right, subnetPairs)
+	if r.Compared != 1 || len(r.Findings) != 2 || r.Findings[0].Kind != "ambiguous" || r.Findings[0].Field != "dependencies" || r.Findings[1].Kind != "unknown" {
+		t.Fatalf("accepted dangling mapped edges: %+v", r)
+	}
+}
+
+func TestReservedDependencyRequiresMapping(t *testing.T) {
+	left := strings.TrimSuffix(subnetOnly, "]}") + `,{"type":"aws_vpc","status":"complete","resources":[{"id":"net","ownership":"account"}]}]}`
+	right := strings.Replace(left, `"id":"net"`, `"id":"other","ownership":"account"},{"id":"net"`, 1)
+	pairs := strings.NewReplacer("222222222222", "111111111111", `"right":"net"`, `"right":"other"`).Replace(subnetPairs)
+	r := compareJSON(t, left, right, pairs)
+	if len(r.Findings) != 2 || r.Findings[0].Kind != "ambiguous" || r.Findings[0].Field != "dependencies" || r.Findings[1].Kind != "ambiguous" {
+		t.Fatalf("inferred identity from a reserved VPC ID: %+v", r)
+	}
+}
+
+func TestCanonicalPositions(t *testing.T) {
+	const a = `{"id":"a","ownership":"account"}`
+	const z = `{"id":"z","ownership":"account"}`
+	snapshot := func(rows string) string {
+		return strings.Replace(roles, `"resources":[`, `"resources":[`+rows+`,`, 1)
+	}
+	first := compareJSON(t, snapshot(z+","+a), roles, "")
+	second := compareJSON(t, snapshot(a+","+z), roles, "")
+	if !reflect.DeepEqual(first, second) || len(first.Findings) != 2 || first.Findings[0].Left != 1 || first.Findings[1].Left != 3 {
+		t.Fatalf("unstable positions: %+v / %+v", first, second)
 	}
 }
 
