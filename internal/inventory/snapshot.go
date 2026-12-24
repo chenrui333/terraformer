@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"errors"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -20,6 +21,47 @@ const (
 	Unavailable = "unavailable"
 	Incomplete  = "incomplete"
 )
+
+var awsRegion = regexp.MustCompile(`^((?:us|eu|ap|sa|ca|me|af|il|mx|cn)|us-gov|us-iso|us-isob|eu-isoe|us-isof|eusc-de)-[a-z]+-[1-9][0-9]*$`)
+
+// AWSPartition returns the endpoint partition, or "" for invalid or global scope.
+func AWSPartition(region string) string {
+	match := awsRegion.FindStringSubmatch(region)
+	if match == nil {
+		return ""
+	}
+	switch match[1] {
+	case "cn":
+		return "aws-cn"
+	case "us-gov":
+		return "aws-us-gov"
+	case "us-iso":
+		return "aws-iso"
+	case "us-isob":
+		return "aws-iso-b"
+	case "eu-isoe":
+		return "aws-iso-e"
+	case "us-isof":
+		return "aws-iso-f"
+	case "eusc-de":
+		return "aws-eusc"
+	default:
+		return "aws"
+	}
+}
+
+var awsReads = map[string]string{
+	"aws_vpc": "ec2:DescribeVpcs", "aws_subnet": "ec2:DescribeSubnets", "aws_security_group": "ec2:DescribeSecurityGroups",
+	"aws_iam_role": "iam:ListRoles", "aws_db_instance": "rds:DescribeDBInstances", "aws_rds_cluster": "rds:DescribeDBClusters",
+}
+
+// AWSReadPermission returns an empty string for unsupported or out-of-scope reads.
+func AWSReadPermission(kind, region string) string {
+	if (kind == "aws_iam_role") != (region == "global") {
+		return ""
+	}
+	return awsReads[kind]
+}
 
 // A snapshot covers exactly one independently verified account and region.
 type Snapshot struct {
@@ -55,14 +97,24 @@ func (s *Snapshot) Normalize() error {
 	if s.Version != Version || s.Provider == "" || s.Account == "" || s.Region == "" || len(s.Collections) == 0 {
 		return errors.New("invalid inventory version or scope")
 	}
+	if s.Provider == "aws" && (len(s.Account) != 12 || strings.Trim(s.Account, "0123456789") != "" || s.Region != "global" && AWSPartition(s.Region) == "") {
+		return errors.New("invalid AWS inventory scope")
+	}
 	slices.SortFunc(s.Collections, func(a, b Collection) int { return cmp.Compare(a.Type, b.Type) })
 	for i := range s.Collections {
 		c := &s.Collections[i]
 		if c.Type == "" || i > 0 && s.Collections[i-1].Type == c.Type {
 			return errors.New("missing or duplicate inventory type")
 		}
+		if s.Provider == "aws" && AWSReadPermission(c.Type, s.Region) == "" {
+			return errors.New("unsupported or out-of-scope AWS inventory type")
+		}
 		switch c.Status {
-		case Complete, Denied, Unavailable, Incomplete:
+		case Denied, Unavailable:
+			if len(c.Resources) != 0 {
+				return errors.New("unobserved inventory collection contains resources")
+			}
+		case Complete, Incomplete:
 		default:
 			return errors.New("unknown discovery status")
 		}
@@ -72,7 +124,7 @@ func (s *Snapshot) Normalize() error {
 		slices.SortFunc(c.Resources, func(a, b Resource) int { return cmp.Compare(a.ID, b.ID) })
 		for j := range c.Resources {
 			r := &c.Resources[j]
-			if r.ID == "" || j > 0 && c.Resources[j-1].ID == r.ID {
+			if r.ID == "" || strings.TrimSpace(r.ID) != r.ID || j > 0 && c.Resources[j-1].ID == r.ID {
 				return errors.New("missing or duplicate resource identity")
 			}
 			// Only explicit foreign owner IDs change the identity scope.

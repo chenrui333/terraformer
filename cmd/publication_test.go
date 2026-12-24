@@ -77,6 +77,54 @@ func BenchmarkReplayPublication(b *testing.B) {
 	}
 }
 
+func TestPlanExportPreflightLeavesNoDirectory(t *testing.T) {
+	for _, filename := range []string{"../plan.json", "plan.json"} {
+		_, plan, dir := replayFixture(t)
+		if filename == "plan.json" {
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			plan.Options.run = &importRun{ctx: ctx}
+		}
+		if err := ExportPlanFile(plan, dir, filename); err == nil {
+			t.Fatalf("unexpected export of %q", filename)
+		}
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Errorf("rejected export of %q created destination: %v", filename, err)
+		}
+	}
+}
+
+type planLockSwap func() error
+
+func (swap planLockSwap) MarshalJSON() ([]byte, error) {
+	return []byte(`"value"`), swap()
+}
+
+func TestPlanExportLosesReservation(t *testing.T) {
+	_, plan, dir := replayFixture(t)
+	path := filepath.Join(dir, "plan.json")
+	if err := ExportPlanFile(plan, dir, "plan.json"); err != nil {
+		t.Fatal(err)
+	}
+	before := savedFile(t, path)
+	lock := path + ".lock"
+	plan.ImportedResource["svc"][0].Item["name"] = planLockSwap(func() error {
+		if err := os.Rename(lock, lock+".moved"); err != nil {
+			return err
+		}
+		return os.Mkdir(lock, 0o700)
+	})
+	if err := ExportPlanFile(plan, dir, "plan.json"); err == nil {
+		t.Error("published after losing the reservation")
+	}
+	if !bytes.Equal(before, savedFile(t, path)) {
+		t.Error("replaced the previous plan")
+	}
+	if _, err := os.Stat(lock); err != nil {
+		t.Errorf("lost the other writer's reservation: %v", err)
+	}
+}
+
 func TestCanceledRunCannotPublish(t *testing.T) {
 	provider, plan, dir := replayFixture(t)
 	if err := ImportFromPlan(provider, plan); err != nil {

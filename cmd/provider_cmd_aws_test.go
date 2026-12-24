@@ -66,6 +66,9 @@ func TestAWSWildcardMatchesExplicitScopes(t *testing.T) {
 }
 
 func TestAWSRejectsRetiredSelectorsBeforeRouting(t *testing.T) {
+	if _, err := planAWSImports(ImportOptions{Resources: []string{"*", "chimesdkvoice_voice_profile_domain"}}); err == nil || !strings.Contains(err.Error(), "aws_chimesdkvoice_voice_profile_domain") {
+		t.Fatalf("wildcard hid retired Voice Analytics selector: %v", err)
+	}
 	for _, tc := range []struct {
 		service, filter, want string
 	}{
@@ -73,6 +76,9 @@ func TestAWSRejectsRetiredSelectorsBeforeRouting(t *testing.T) {
 		{"*", "Type=connect_bot_association;Name=id;Value=private-id", "aws_connect_bot_association"},
 		{"lexv2models", "lex_bot=private-id", "lex"},
 		{"lex", "", "lex"},
+		{"chimesdkvoice", "aws_chimesdkvoice_voice_profile_domain=private-id", "aws_chimesdkvoice_voice_profile_domain"},
+		{"*", "Type=chimesdkvoice_voice_profile_domain;Name=id;Value=private-id", "aws_chimesdkvoice_voice_profile_domain"},
+		{"aws_chimesdkvoice_voice_profile_domain", "", "aws_chimesdkvoice_voice_profile_domain"},
 	} {
 		options := ImportOptions{
 			Resources: []string{"iam", tc.service}, Regions: []string{"us-west-2"}, PathPattern: DefaultPathPattern,

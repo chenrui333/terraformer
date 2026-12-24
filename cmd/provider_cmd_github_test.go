@@ -99,6 +99,19 @@ func TestGitHubReplayRequiresTrustedEndpoint(t *testing.T) {
 	}
 }
 
+func TestGitHubRetiredProjectsBeforeExpansion(t *testing.T) {
+	for _, options := range []ImportOptions{
+		{Resources: []string{"*", "organization_projects"}},
+		{Resources: []string{"organization"}, Filter: []string{"github_organization_project=private-id"}},
+		{Resources: []string{"*"}, Filter: []string{"Type=organization_project;Name=id;Value=private-id"}},
+	} {
+		scopes, err := githubImportScopes(options, []string{"demo"})
+		if err == nil || !strings.Contains(err.Error(), "github_organization_project") || strings.Contains(err.Error(), "private-id") || len(scopes) != 0 {
+			t.Fatalf("expected retirement error before discovery, got %v, %v", scopes, err)
+		}
+	}
+}
+
 func TestGitHubOwnerDestinations(t *testing.T) {
 	for _, tc := range []struct {
 		pattern string
@@ -152,10 +165,9 @@ func TestGitHubOrganizationOwnership(t *testing.T) {
 	t.Setenv("GITHUB_APP_INSTALLATION_ID", "")
 	t.Setenv("GITHUB_APP_PEM_FILE", "")
 	const (
-		base    = "generated/github/acme/"
-		member  = "github_membership.tfer--alice=acme:alice"
-		block   = "github_organization_block.tfer--bob=bob"
-		project = "github_organization_project.tfer--42=42"
+		base   = "generated/github/acme/"
+		member = "github_membership.tfer--alice=acme:alice"
+		block  = "github_organization_block.tfer--bob=bob"
 	)
 	for _, tc := range []struct {
 		name      string
@@ -167,28 +179,28 @@ func TestGitHubOrganizationOwnership(t *testing.T) {
 		{
 			name:      "wildcard",
 			resources: []string{"*"},
-			calls:     []string{"actions/runner-groups", "actions/variables", "repos", "repos", "members", "blocks", "projectsV2", "rulesets", "hooks", "repos", "repos", "repos", "teams", "user/keys"},
-			addresses: []string{base + "members/" + member, base + "organization_blocks/" + block, base + "organization_projects/" + project},
+			calls:     []string{"actions/runner-groups", "actions/variables", "repos", "repos", "members", "blocks", "rulesets", "hooks", "repos", "repos", "repos", "teams", "user/keys"},
+			addresses: []string{base + "members/" + member, base + "organization_blocks/" + block},
 		},
 		{
 			name:      "wildcard without memberships",
 			resources: []string{"*"},
 			excludes:  []string{"members"},
-			calls:     []string{"actions/runner-groups", "actions/variables", "repos", "repos", "blocks", "projectsV2", "rulesets", "hooks", "repos", "repos", "repos", "teams", "user/keys"},
-			addresses: []string{base + "organization_blocks/" + block, base + "organization_projects/" + project},
+			calls:     []string{"actions/runner-groups", "actions/variables", "repos", "repos", "blocks", "rulesets", "hooks", "repos", "repos", "repos", "teams", "user/keys"},
+			addresses: []string{base + "organization_blocks/" + block},
 		},
 		{
 			name:      "wildcard with explicit aggregate and individual services excluded",
 			resources: []string{"*", "organization"},
-			excludes:  []string{"members", "organization_blocks", "organization_projects"},
-			calls:     []string{"actions/runner-groups", "actions/variables", "repos", "repos", "members", "blocks", "projectsV2", "rulesets", "hooks", "repos", "repos", "repos", "teams", "user/keys"},
-			addresses: []string{base + "organization/" + member, base + "organization/" + block, base + "organization/" + project},
+			excludes:  []string{"members", "organization_blocks"},
+			calls:     []string{"actions/runner-groups", "actions/variables", "repos", "repos", "members", "blocks", "rulesets", "hooks", "repos", "repos", "repos", "teams", "user/keys"},
+			addresses: []string{base + "organization/" + member, base + "organization/" + block},
 		},
 		{
 			name:      "explicit aggregate",
 			resources: []string{"organization"},
-			calls:     []string{"members", "blocks", "projectsV2"},
-			addresses: []string{base + "organization/" + member, base + "organization/" + block, base + "organization/" + project},
+			calls:     []string{"members", "blocks"},
+			addresses: []string{base + "organization/" + member, base + "organization/" + block},
 		},
 		{
 			name:      "overlap removed by exclusion",
@@ -262,7 +274,6 @@ func TestGitHubOrganizationOverlapFailsPreflight(t *testing.T) {
 	}{
 		{[]string{"members", "organization"}, "members"},
 		{[]string{"organization_blocks", "organization"}, "organization_blocks"},
-		{[]string{"organization_projects", "organization"}, "organization_projects"},
 		{[]string{"*", "organization"}, "members"},
 		{[]string{"organization", "*"}, "members"},
 	} {

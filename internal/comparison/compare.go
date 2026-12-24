@@ -42,6 +42,13 @@ type Finding struct {
 	Reason    string `json:"reason"`
 }
 
+type comparison struct {
+	Report
+	left, right inventory.Snapshot
+	same        bool
+	rules       mapping
+}
+
 // Compare reads two snapshots and an optional, directional mapping document.
 func Compare(left, right, rules io.Reader) (Report, error) {
 	l, err := inventory.Read(left)
@@ -52,9 +59,8 @@ func Compare(left, right, rules io.Reader) (Report, error) {
 	if err != nil {
 		return Report{}, fmt.Errorf("right: %w", err)
 	}
-	m, err := readMapping(rules, l, r)
-	if err != nil {
-		return Report{}, err
+	if (l.Region == "global") != (r.Region == "global") {
+		return Report{}, errors.New("cannot compare global and regional snapshots")
 	}
 	types := make(map[string]bool)
 	for _, s := range []inventory.Snapshot{l, r} {
@@ -68,20 +74,27 @@ func Compare(left, right, rules io.Reader) (Report, error) {
 			types[c.Type] = true
 		}
 	}
+	m, err := readMapping(rules, l, r)
+	if err != nil {
+		return Report{}, invalidMapping{err}
+	}
 	for typ := range m.pairs {
 		types[typ] = true
 	}
-	report := Report{Findings: []Finding{}}
+	report := comparison{
+		Report: Report{Findings: []Finding{}},
+		left:   l, right: r, rules: m,
+		same: l.Account == r.Account && l.Region == r.Region,
+	}
 	for _, typ := range slices.Sorted(maps.Keys(types)) {
 		a, b := collection(l, typ), collection(r, typ)
 		if a.Status != inventory.Complete || b.Status != inventory.Complete {
 			report.Findings = append(report.Findings, Finding{Kind: "unknown", Type: typ, Field: "coverage", Reason: "left=" + a.Status + " right=" + b.Status})
 			continue
 		}
-		same := l.Account == r.Account && l.Region == r.Region
-		report.compareType(typ, a.Resources, b.Resources, same, m)
+		report.compareType(typ, a.Resources, b.Resources)
 	}
-	return report, nil
+	return report.Report, nil
 }
 
 func collection(s inventory.Snapshot, typ string) inventory.Collection {
@@ -101,7 +114,8 @@ func positions(resources []inventory.Resource) map[string]int {
 	return pos
 }
 
-func (report *Report) compareType(typ string, left, right []inventory.Resource, same bool, m mapping) {
+func (report *comparison) compareType(typ string, left, right []inventory.Resource) {
+	m := report.rules
 	a, b := positions(left), positions(right)
 	pairs := m.pairs[typ]
 	slices.SortFunc(pairs, func(x, y pair) int { return cmp.Compare(x.LogicalID, y.LogicalID) })
@@ -116,7 +130,7 @@ func (report *Report) compareType(typ string, left, right []inventory.Resource, 
 			report.add(f, "drift", "presence", "mapped endpoint absent")
 			continue
 		}
-		report.comparePair(f, left[i-1], right[j-1], same, m, p.Expected)
+		report.comparePair(f, left[i-1], right[j-1], p.Expected)
 	}
 	// Explicit pairs reserve both endpoints, including ones not observed.
 	for i, x := range left {
@@ -125,7 +139,7 @@ func (report *Report) compareType(typ string, left, right []inventory.Resource, 
 			continue
 		}
 		f := Finding{Type: typ, Left: i + 1}
-		if !same || m.right[k] != "" {
+		if !report.same || m.right[k] != "" {
 			report.add(f, "ambiguous", "identity", "explicit mapping required")
 			continue
 		}
@@ -133,7 +147,7 @@ func (report *Report) compareType(typ string, left, right []inventory.Resource, 
 			report.add(f, "drift", "presence", "left only")
 			continue
 		}
-		report.comparePair(f, x, right[f.Right-1], same, m, nil)
+		report.comparePair(f, x, right[f.Right-1], nil)
 	}
 	for j, y := range right {
 		k := identity{typ, y.ID}
@@ -141,7 +155,7 @@ func (report *Report) compareType(typ string, left, right []inventory.Resource, 
 			continue
 		}
 		f := Finding{Type: typ, Right: j + 1}
-		if !same || m.left[k] != "" {
+		if !report.same || m.left[k] != "" {
 			report.add(f, "ambiguous", "identity", "explicit mapping required")
 		} else if a[y.ID] == 0 {
 			report.add(f, "drift", "presence", "right only")
@@ -154,12 +168,15 @@ func (report *Report) add(f Finding, kind, field, reason string) {
 	report.Findings = append(report.Findings, f)
 }
 
-func (report *Report) comparePair(f Finding, a, b inventory.Resource, same bool, m mapping, expected []expectation) {
+func (report *comparison) comparePair(f Finding, a, b inventory.Resource, expected []expectation) {
 	report.Compared++
 	for _, field := range fields[f.Type] {
 		x, okX := a.Config[field]
 		y, okY := b.Config[field]
-		if okX != okY {
+		if !okX && !okY {
+			continue
+		}
+		if strings.TrimSpace(x) == "" || strings.TrimSpace(y) == "" {
 			report.add(f, "unknown", field, "missing observation")
 			continue
 		}
@@ -172,46 +189,86 @@ func (report *Report) comparePair(f Finding, a, b inventory.Resource, same bool,
 			report.add(f, "drift", field, "different values")
 		}
 	}
-	if len(a.Dependencies)+len(b.Dependencies) == 0 {
+	report.compareDependencies(f, a.Dependencies, b.Dependencies)
+}
+
+func (report *comparison) compareDependencies(f Finding, a, b []string) {
+	field := "dependencies"
+	var target string
+	switch f.Type {
+	case "aws_subnet", "aws_security_group":
+		if len(a) == 0 || len(b) == 0 {
+			report.add(f, "unknown", field, "missing VPC reference")
+			return
+		}
+		target = "aws_vpc"
+	case "aws_db_instance":
+		target = "aws_rds_cluster"
+	case "aws_iam_role":
+		field, target = "trusted_principals", "principal"
+	}
+	if len(a)+len(b) == 0 {
 		return
 	}
-	x, okX := dependencies(f.Type, a.Dependencies, same, m.left)
-	y, okY := dependencies(f.Type, b.Dependencies, same, m.right)
-	field := "dependencies"
-	if f.Type == "aws_iam_role" {
-		field = "trusted_principals"
+	m := report.rules
+	if target == "principal" {
+		x, okX := principals(a, m.left)
+		y, okY := principals(b, m.right)
+		if !okX || !okY {
+			report.add(f, "ambiguous", field, "invalid principal")
+		} else if !maps.Equal(x, y) {
+			report.add(f, "drift", field, "different relationships")
+		}
+		return
 	}
+	if target == "" || len(a) > 1 || len(b) > 1 {
+		report.add(f, "ambiguous", field, "unsupported relationship")
+		return
+	}
+	left, right := collection(report.left, target), collection(report.right, target)
+	if left.Status != inventory.Complete || right.Status != inventory.Complete {
+		report.add(f, "unknown", field, "incomplete target coverage")
+		return
+	}
+	x, okX := resolve(left, a, report.same, m.left, m.right)
+	y, okY := resolve(right, b, report.same, m.right, m.left)
 	if !okX || !okY {
-		report.add(f, "ambiguous", field, "unmapped dependency")
-	} else if !maps.Equal(x, y) {
+		report.add(f, "ambiguous", field, "unresolved dependency")
+	} else if x != y {
 		report.add(f, "drift", field, "different relationships")
 	}
 }
 
-// References outside a shared scope need a mapped target. IAM principal
-// literals are compared exactly unless explicitly paired.
-func dependencies(typ string, ids []string, same bool, labels map[identity]string) (map[identity]bool, bool) {
-	var target string
-	switch typ {
-	case "aws_iam_role":
-		target = "principal"
-	case "aws_db_instance":
-		target = "aws_rds_cluster"
-	case "aws_subnet", "aws_security_group":
-		target = "aws_vpc"
-	default:
-		return nil, false
+// A label identifies a counterpart, not evidence that the target exists.
+// Use the same endpoint reservations as the resource comparison itself.
+func resolve(c inventory.Collection, ids []string, same bool, labels, opposite map[identity]string) (identity, bool) {
+	if len(ids) == 0 {
+		return identity{}, true // standalone DB instance
 	}
+	id := ids[0]
+	_, found := slices.BinarySearchFunc(c.Resources, id, func(r inventory.Resource, key string) int {
+		return cmp.Compare(r.ID, key)
+	})
+	if !found || strings.TrimSpace(id) == "" {
+		return identity{}, false
+	}
+	k := identity{c.Type, id}
+	if label := labels[k]; label != "" {
+		return identity{"logical", label}, true
+	}
+	return k, same && opposite[k] == ""
+}
+
+// IAM principals are literals, not inventory resources.
+func principals(ids []string, labels map[identity]string) (map[identity]bool, bool) {
 	result := make(map[identity]bool, len(ids))
 	for _, id := range ids {
-		k := identity{target, id}
 		if strings.TrimSpace(id) == "" {
 			return nil, false
 		}
+		k := identity{"principal", id}
 		if label := labels[k]; label != "" {
 			k = identity{"logical", label}
-		} else if !same && target != "principal" {
-			return nil, false
 		}
 		result[k] = true
 	}

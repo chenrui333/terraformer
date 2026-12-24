@@ -37,7 +37,7 @@ func walkState(ctx context.Context, src io.Reader, index *stateIndex, resource f
 	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
 		return invalid
 	}
-	seenResources := false
+	var seenResources, seenOutputs, seenVersion bool
 	for dec.More() {
 		token, err := dec.Token()
 		key, ok := token.(string)
@@ -65,6 +65,10 @@ func walkState(ctx context.Context, src io.Reader, index *stateIndex, resource f
 				return invalid
 			}
 		case strings.EqualFold(key, "outputs"):
+			if seenOutputs {
+				return invalid
+			}
+			seenOutputs = true
 			var dst any = &struct{}{}
 			if index != nil {
 				dst = &index.outputs
@@ -72,9 +76,14 @@ func walkState(ctx context.Context, src io.Reader, index *stateIndex, resource f
 			if dec.Decode(dst) != nil {
 				return invalid
 			}
-		case index != nil && strings.EqualFold(key, "version"):
-			if dec.Decode(&index.version) != nil {
+		case strings.EqualFold(key, "version"):
+			var version int
+			if seenVersion || dec.Decode(&version) != nil {
 				return invalid
+			}
+			seenVersion = true
+			if index != nil {
+				index.version = version
 			}
 		default:
 			var skip json.RawMessage
@@ -94,31 +103,19 @@ func walkState(ctx context.Context, src io.Reader, index *stateIndex, resource f
 
 // Decode only the identity fields. Provider state values can be very large
 // and must never be included in validation diagnostics.
-func (index *stateIndex) readBytes(state []byte) error {
-	var snapshot struct {
-		Version   int
-		Resources []tfcompat.ResourceAddress
-		Outputs   map[string]struct{}
-	}
-	if err := json.Unmarshal(state, &snapshot); err != nil {
-		return errors.New("invalid generated Terraform state")
-	}
-	index.version, index.outputs = snapshot.Version, snapshot.Outputs
-	index.addresses = make(map[tfcompat.ResourceAddress]bool, len(snapshot.Resources))
-	for _, address := range snapshot.Resources {
-		if err := index.add(address); err != nil {
-			return err
+func (index *stateIndex) read(ctx context.Context, src io.Reader) error {
+	index.addresses = make(map[tfcompat.ResourceAddress]bool)
+	return walkState(ctx, src, index, func(dec *json.Decoder) error {
+		var address tfcompat.ResourceAddress
+		if dec.Decode(&address) != nil {
+			return errors.New("invalid generated Terraform state")
 		}
-	}
-	return nil
-}
-
-func (index *stateIndex) add(address tfcompat.ResourceAddress) error {
-	if index.addresses[address] {
-		return fmt.Errorf("duplicate state address %s", &address)
-	}
-	index.addresses[address] = true
-	return nil
+		if index.addresses[address] {
+			return fmt.Errorf("duplicate state address %s", &address)
+		}
+		index.addresses[address] = true
+		return nil
+	})
 }
 
 func (index *stateIndex) readStream(ctx context.Context, files fs.FS, expected string) error {
@@ -127,14 +124,7 @@ func (index *stateIndex) readStream(ctx context.Context, files fs.FS, expected s
 		return err
 	}
 	h := sha256.New()
-	index.addresses = make(map[tfcompat.ResourceAddress]bool)
-	err = walkState(ctx, io.TeeReader(state, h), index, func(dec *json.Decoder) error {
-		var address tfcompat.ResourceAddress
-		if dec.Decode(&address) != nil {
-			return errors.New("invalid generated Terraform state")
-		}
-		return index.add(address)
-	})
+	err = index.read(ctx, io.TeeReader(state, h))
 	if err := errors.Join(err, state.Close()); err != nil {
 		return err
 	}
@@ -311,6 +301,9 @@ func validateBlocks(ctx context.Context, name string, data []byte, visit func(*h
 				return part.err
 			}
 			for _, block := range part.blocks {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
 				if err := visit(block); err != nil {
 					return err
 				}

@@ -63,19 +63,19 @@ type awsImportScope struct {
 }
 
 func planAWSImports(options ImportOptions) ([]awsImportScope, error) {
-	// AWS has a static service catalog. Expand it before routing, not once
-	// inside Import for each requested region.
-	if slices.Contains(options.Resources, "*") {
-		options.Resources = providerServices(newAWSProvider())
-	}
-	options.Resources = awsSelection(options.Resources, options.Excludes)
-	options.Excludes = nil
-	// A retired typed filter matches no current type and would otherwise
-	// leave unrelated inventory unfiltered. Reject it before any scope runs.
+	// Check explicit selectors before wildcard expansion replaces them.
+	// Retired filters would otherwise leave unrelated inventory unfiltered.
 	selection := ImportPlan{Provider: "aws", Options: options}
+	selection.Options.Resources = awsSelection(options.Resources, options.Excludes)
 	if err := selection.checkSelectors(); err != nil {
 		return nil, err
 	}
+	if slices.Contains(options.Resources, "*") {
+		options.Resources = awsSelection(providerServices(newAWSProvider()), options.Excludes)
+	} else {
+		options.Resources = selection.Options.Resources
+	}
+	options.Excludes = nil
 	regions := awsSelection(options.Regions, nil)
 
 	var scopes []awsImportScope

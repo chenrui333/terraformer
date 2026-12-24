@@ -54,7 +54,13 @@ func (g *VpcPeeringConnectionGenerator) loadPeerings(svc *ec2SDKReader, account,
 		}
 		for _, connection := range page.VpcPeeringConnections {
 			id := aws.ToString(connection.VpcPeeringConnectionId)
-			if id == "" || !awsIDFilterAllows(ids, id) || connection.Status == nil || connection.Status.Code != types.VpcPeeringConnectionStateReasonCodeActive {
+			if id == "" || !awsIDFilterAllows(ids, id) {
+				continue
+			}
+			if connection.Status == nil || connection.Status.Code != types.VpcPeeringConnectionStateReasonCodeActive {
+				if err := g.skipResource("vpc_peering_connection", id, "only active peerings can be imported"); err != nil {
+					return err
+				}
 				continue
 			}
 			// Both regions can see a cross-region connection, even within one account.

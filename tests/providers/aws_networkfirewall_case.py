@@ -30,6 +30,10 @@ def case(key):
                 return {field: [other], "NextToken": "customer"}
             if request == {**params, "NextToken": "customer"}:
                 items = [item]
+                if op == "ListFirewalls":
+                    items.append({"FirewallArn": prefix + "firewall/FMManagedNetworkFirewall-edge", "FirewallName": "FMManagedNetworkFirewall-edge"})
+                if op == "ListFirewallPolicies":
+                    items.append({"Arn": prefix + "firewall-policy/FMManagedNetworkFirewallPolicy-edge", "Name": "FMManagedNetworkFirewallPolicy-edge"})
                 if op == "ListRuleGroups":
                     items.extend([{"Arn": signatures, "Name": "signatures"}, {"Arn": catchall, "Name": "catchall"}])
                 return {field: items}

@@ -24,15 +24,15 @@ var accountNumber = regexp.MustCompile(`^[0-9]{12}$`)
 type verifiedSession struct {
 	cfg       aws.Config
 	creds     aws.Credentials
-	scope     string
+	caller    verifiedCaller
 	selectors string
 }
 
-// PrepareImport runs before starting the plugin. Resolve profile chains and MFA
-// once, then give both SDKs the same temporary snapshot, never process env.
-func (p *AWSProvider) PrepareImport(ctx context.Context, services []string) error {
-	p.session = nil
-	p.loadConfig = nil
+type verifiedCaller struct {
+	scope, account, partition string
+}
+
+func checkAWSEndpoints() error {
 	for _, entry := range os.Environ() {
 		name, value, _ := strings.Cut(entry, "=")
 		if name == "AWS_USE_FIPS_ENDPOINT" || name == "AWS_USE_DUALSTACK_ENDPOINT" {
@@ -41,6 +41,17 @@ func (p *AWSProvider) PrepareImport(ctx context.Context, services []string) erro
 		if value != "" && strings.HasPrefix(name, "AWS_") && (strings.HasPrefix(name, "AWS_ENDPOINT_URL") || strings.HasSuffix(name, "_ENDPOINT")) {
 			return errors.New("aws: remove custom endpoint overrides before verified discovery")
 		}
+	}
+	return nil
+}
+
+// PrepareImport runs before starting the plugin. Resolve profile chains and MFA
+// once, then give both SDKs the same temporary snapshot, never process env.
+func (p *AWSProvider) PrepareImport(ctx context.Context, services []string) error {
+	p.session = nil
+	p.loadConfig = nil
+	if err := checkAWSEndpoints(); err != nil {
+		return err
 	}
 	region := p.region
 	if region == GlobalRegion {
@@ -101,7 +112,7 @@ func (p *AWSProvider) verifySession(ctx context.Context, cfg aws.Config) error {
 	}
 	cfg.Credentials = credentials.StaticCredentialsProvider{Value: creds}
 	s := &verifiedSession{cfg: cfg, creds: creds}
-	s.scope, err = s.identity(ctx)
+	s.caller, err = s.identity(ctx)
 	if err != nil {
 		return err
 	}
@@ -113,25 +124,26 @@ func (p *AWSProvider) verifySession(ctx context.Context, cfg aws.Config) error {
 	return nil
 }
 
-func (s *verifiedSession) identity(ctx context.Context) (string, error) {
+func (s *verifiedSession) identity(ctx context.Context) (verifiedCaller, error) {
+	var empty verifiedCaller
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return empty, err
 	}
 	if s.creds.Expired() {
-		return "", errors.New("aws: credentials expired; renew and rerun discovery")
+		return empty, errors.New("aws: credentials expired; renew and rerun discovery")
 	}
 	caller, err := sts.NewFromConfig(s.cfg).GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
 	if err != nil {
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return empty, ctx.Err()
 		}
-		return "", errors.New("aws: STS GetCallerIdentity failed; check credentials and region")
+		return empty, errors.New("aws: STS GetCallerIdentity failed; check credentials and region")
 	}
 	account := aws.ToString(caller.Account)
 	principal, err := arn.Parse(aws.ToString(caller.Arn))
 	id := aws.ToString(caller.UserId)
 	if err != nil || !accountNumber.MatchString(account) || principal.AccountID != account || principal.Partition == "" || principal.Region != "" || id == "" {
-		return "", errors.New("aws: STS returned an incomplete or inconsistent identity")
+		return empty, errors.New("aws: STS returned an incomplete or inconsistent identity")
 	}
 	// Session names change on renewal. Bind to the role's immutable unique
 	// ID as well as its name so deleting and recreating it is not adoption.
@@ -139,7 +151,7 @@ func (s *verifiedSession) identity(ctx context.Context) (string, error) {
 		parts := strings.Split(principal.Resource, "/")
 		role, session, ok := strings.Cut(id, ":")
 		if len(parts) != 3 || parts[1] == "" || parts[2] == "" || !ok || role == "" || session != parts[2] {
-			return "", errors.New("aws: invalid STS assumed-role identity")
+			return empty, errors.New("aws: invalid STS assumed-role identity")
 		}
 		principal.Resource = "assumed-role/" + parts[1]
 		id = role
@@ -151,10 +163,11 @@ func (s *verifiedSession) identity(ctx context.Context) (string, error) {
 		case principal.Service == "iam" && isUser && user != "" && !strings.HasSuffix(user, "/"):
 		case principal.Service == "sts" && isFederated && federated != "" && id == account+":"+federated:
 		default:
-			return "", errors.New("aws: unsupported STS principal")
+			return empty, errors.New("aws: unsupported STS principal")
 		}
 	}
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(principal.String()+"\x00"+id+"\x00"+s.cfg.Region))), nil
+	scope := fmt.Sprintf("%x", sha256.Sum256([]byte(principal.String()+"\x00"+id+"\x00"+s.cfg.Region)))
+	return verifiedCaller{scope: scope, account: account, partition: principal.Partition}, nil
 }
 
 // VerifiedImportScope checks the pinned session again at publication, not per resource.
@@ -166,8 +179,8 @@ func (p *AWSProvider) VerifiedImportScope(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if got != p.session.scope {
+	if got != p.session.caller {
 		return "", errors.New("aws: identity changed during import; refusing publication")
 	}
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(got+"\x00"+p.session.selectors))), nil
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(got.scope+"\x00"+p.session.selectors))), nil
 }

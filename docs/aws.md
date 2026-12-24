@@ -69,7 +69,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_lb_target_group`
     * `aws_lb_target_group_attachment`
     * Discovery uses `elasticloadbalancing:DescribeTags` to skip Kubernetes-managed load balancers, rules and target groups, including their target registrations. Controller stack and resource tags, EKS cluster tags and `kubernetes.io/cluster/<name>=owned` indicate ownership. A shared cluster tag alone does not. Untagged external TargetGroupBindings cannot be identified from AWS; exclude their registrations from Terraform management.
-    * Listener rules use the rule ARN. The listener owns its default action. Rules with OIDC authentication are skipped because AWS omits the client secret.
+    * Listener rules use the rule ARN. The listener owns its default action. Terraformer reports and skips OIDC rules because AWS omits the client secret. Selecting one by exact ID stops the import.
     * Only active load balancers, including those AWS reports as `active_impaired`, and their listeners are imported. The listener owns the default certificate; additional SNI certificates are imported separately. Network Load Balancer subnet mappings retain their fixed addresses.
     * Targets registered by Amazon ECS services or EC2 Auto Scaling groups are skipped, because those services replace them. When a target group has IP or instance targets, discovery also requires `ecs:ListClusters`, `ecs:ListServices` and `ecs:DescribeServices`; instance targets outside ECS also require `autoscaling:DescribeAutoScalingGroups`. A filter for another load balancer type, such as `--filter="aws_lb='<arn>'"`, skips target attachments and these reads.
 *   `api_gateway`
@@ -168,6 +168,8 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_launch_configuration`
     * `aws_launch_template`
     * Filter hooks, policies and schedules by `group/name`, for example `--filter=autoscaling_schedule=workers/open`. The provider stores the child name as its ID. Groups and children whose names contain `/` cannot form unambiguous child import IDs. Hooks are standalone, not initial hooks on the group. EKS managed node groups own their backing groups, and ECS owns its managed scaling policies.
+    * Terraformer skips launch templates created by the EKS node group service role or tagged `karpenter.k8s.aws/ec2nodeclass`. An exact ID cannot override controller ownership: selecting a managed template, group or child stops the import.
+    * Load balancer attachments use `load_balancers` and `target_group_arns` when those fields cover every traffic source. Groups with VPC Lattice attachments use `traffic_source` instead.
     * Broad imports skip a child scan when AWS reports an unsupported operation on its first read. Access denials, unsupported operations for explicitly selected children, and later-page failures stop the import.
     * CodeDeploy-managed hooks stay with CodeDeploy. Recurring schedules keep the recurrence, time zone and any future start time. Once the start time has passed, Terraformer omits it from configuration because AWS rejects it on update. One-time schedules keep their start time.
 *   `backup`
@@ -220,8 +222,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_chimesdkvoice_global_settings`
     * `aws_chimesdkvoice_sip_media_application`
     * `aws_chimesdkvoice_sip_rule`
-    * `aws_chimesdkvoice_voice_profile_domain`
-    * AWS shut down Chime SDK voice analytics, which owns voice profile domains, on December 15, 2026.
+    * [AWS shut down Chime SDK Voice Analytics](https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html) on December 15, 2026. Global settings and SIP imports continue without querying voice profile domains. Remove `aws_chimesdkvoice_voice_profile_domain` filters and regenerate affected plans in a fresh directory. Back up and reconcile previous state before applying Terraform.
 *   `cloud9`
     * `aws_cloud9_environment_ec2`
     * `aws_cloud9_environment_membership`
@@ -486,7 +487,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_elasticache_user_group`
     * Replication group members are managed by their group and are not imported as clusters. The account's built-in `default` user is skipped. Passwords and auth tokens are never returned by AWS: add them to password-authenticated users and token-protected groups before recreating them.
     * Requires permission to list global replication groups, serverless caches, users and user groups. Denied discovery stops the import.
-    * Import the primary region to manage a global datastore. Terraformer uses the full global replication group ID for state and the suffix for configuration. Only available serverless caches are imported.
+    * Import the primary region to manage a global datastore. Terraformer reports and skips datastores without a stable local primary, or stops if selected by exact ID. It uses the full global replication group ID for state and the suffix for configuration. Only available serverless caches are imported.
 *   `elastic_beanstalk`
     * `aws_elastic_beanstalk_application`
     * `aws_elastic_beanstalk_environment`
@@ -707,6 +708,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_networkfirewall_firewall_policy`
     * `aws_networkfirewall_rule_group`
     * Imports ready regional firewalls and active policies and rule groups owned by the caller's account. Excludes AWS-managed rule groups and internet gateway firewalls. Discovery needs `sts:GetCallerIdentity` and the corresponding Network Firewall list and describe permissions. Filter by full ARN, for example `--filter="aws_networkfirewall_firewall='arn:aws:network-firewall:us-west-2:123456789012:firewall/edge'"`, to describe one resource without listing its siblings.
+    * Firewalls and policies with [Firewall Manager's reserved names](https://docs.aws.amazon.com/waf/latest/developerguide/fms-manage-network-firewall.html) stay with Firewall Manager. Terraformer reports and skips them, or stops if selected by exact ARN.
 *   `networkmanager` (imported once per run through a single effective regional control-plane endpoint; resources are not duplicated per requested region)
     * `aws_networkmanager_connection`
     * `aws_networkmanager_device`
@@ -784,7 +786,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_rds_global_cluster`
     * Aurora members are imported as `aws_rds_cluster_instance`. Members of Multi-AZ DB clusters belong to the cluster and are skipped, as are DocumentDB and Neptune objects, which the RDS API also lists; use `docdb` and `neptune` for those.
     * Generated instances and clusters keep `skip_final_snapshot = false`, so set `final_snapshot_identifier` before destroying them. Master passwords are never exported; RDS-managed passwords set `manage_master_user_password`.
-    * Import a global database from its writer region. Terraformer skips clusters without a clear writer or undergoing failover. Available custom `READER` and `ANY` endpoints retain their static or excluded members.
+    * Import a global database from its writer region. Terraformer reports and skips clusters without a stable local writer or undergoing failover, or stops if selected by exact ID. Available custom `READER` and `ANY` endpoints retain their static or excluded members.
     * Role associations use `database-identifier,role-arn`. An instance role requires a feature name. Cluster roles stay inline when any association is pending or a role ARN contains a comma that the cluster importer cannot parse.
     * Only snapshots you created are imported. RDS and AWS Backup manage the lifecycle of their own snapshots.
     * Option groups with a masked setting, such as an agent registration password, are skipped with a log message because AWS does not return the value.
@@ -861,9 +863,10 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_s3_bucket_website_configuration`
     * Bucket ID filters apply before configuration reads, so `--filter='Type=s3_bucket;Name=id;Value=my-bucket'` needs access to that bucket only. A denied configuration read stops the import instead of omitting the setting.
     * To read only analytics, Intelligent-Tiering, inventory, metrics or Object Lock settings, filter their types by `bucket` or `id`. Quote named IDs to preserve the colon, for example `--filter="Type=s3_bucket_inventory;Name=id;Value='my-bucket:weekly'"`. Object Lock uses the bucket name. This imports configuration, not report contents or object retention records.
+    * The provider cannot parse a second colon in `bucket:configuration`. Terraformer reports and skips those configurations, or stops if selected by exact ID.
 *   `s3control`
     * `aws_s3_account_public_access_block` (in `us-east-1` or without an explicit region). S3 returns effective settings. Only mixed flag values prove account-level configuration; all-on and all-off can come from [Organizations policies](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_s3.html). Terraformer warns and skips ambiguous blocks, or stops if a typed filter selects one. Keep existing blocks in configuration or remove them from state **without destroying them**.
-    * `aws_s3_access_point` (account-owned points on local buckets; use `account-id:name` or the Outposts ARN). Denied policy reads stop discovery.
+    * `aws_s3_access_point` (use `account-id:name` or the Outposts ARN). The access point ARN must belong to the caller's account. For general purpose buckets in another account, Terraformer preserves `bucket_account_id`. Unverifiable ownership is reported and skipped, or rejected for an exact ID. Denied policy reads stop discovery.
     * `aws_s3control_access_grant`
     * `aws_s3control_access_grants_instance`
     * `aws_s3control_access_grants_instance_resource_policy`
@@ -1047,7 +1050,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_vpclattice_service_network_vpc_association`
     * `aws_vpclattice_target_group`
 *   `vpc_network`
-    * `aws_flow_log` (active VPC logs, not log records)
+    * `aws_flow_log` (active VPC logs, not log records). Logs on subnets, interfaces or transit gateways are reported and skipped, or rejected by exact ID.
     * `aws_ec2_managed_prefix_list` (customer-owned lists with inline entries, excluding IPAM resolver targets)
     * `aws_vpc_dhcp_options`
     * `aws_vpc_dhcp_options_association`
@@ -1055,7 +1058,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * Only available, account-owned VPCs qualify for attachments and logs. EC2 does not label the default DHCP set, so default-shaped sets and their bindings are skipped. Association state IDs are `dopt-…-vpc-…`; use the VPC ID for `terraform import`. Use a typed filter such as `--filter=ec2_managed_prefix_list=pl-0123456789abcdef0` to limit discovery.
 *   `vpc_peering`
     * `aws_vpc_peering_connection`
-    * Only active connections in the requester's account and region are imported. Cross-region or cross-account accepter DNS options remain under the peer's control. Use `--filter=vpc_peering_connection=pcx-0123456789abcdef0` to narrow discovery.
+    * Only active connections in the requester's account and region are imported. Pending connections are reported and skipped, or rejected by exact ID. Cross-region or cross-account accepter DNS options remain under the peer's control. Use `--filter=vpc_peering_connection=pcx-0123456789abcdef0` to narrow discovery.
 *   `vpn_connection`
     * `aws_vpn_connection`
 *   `vpn_gateway`

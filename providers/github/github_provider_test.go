@@ -35,7 +35,6 @@ func TestGithubProviderServiceRegistration(t *testing.T) {
 		"members",
 		"organization",
 		"organization_blocks",
-		"organization_projects",
 		"organization_rulesets",
 		"organization_webhooks",
 		"repositories",

@@ -12,6 +12,10 @@ import (
 	"github.com/chenrui333/terraformer/internal/inventory"
 )
 
+type invalidMapping struct{ error }
+
+func (invalidMapping) InvalidMapping() {}
+
 type scope struct {
 	Account string `json:"account"`
 	Region  string `json:"region"`
@@ -59,7 +63,11 @@ func readMapping(input io.Reader, l, r inventory.Snapshot) (mapping, error) {
 	labels := make(map[string]bool, len(doc.Pairs))
 	for _, p := range doc.Pairs {
 		a, b := identity{p.Type, p.Left}, identity{p.Type, p.Right}
-		if (fields[p.Type] == nil && p.Type != "principal") || !publicLabel.MatchString(p.LogicalID) || strings.TrimSpace(p.Left) == "" || strings.TrimSpace(p.Right) == "" {
+		global := p.Type == "principal" || p.Type == "aws_iam_role"
+		if (fields[p.Type] == nil && p.Type != "principal") || global != (l.Region == "global") {
+			return mapping{}, errors.New("unsupported mapping type for snapshot scope")
+		}
+		if !publicLabel.MatchString(p.LogicalID) || p.Left == "" || p.Right == "" || strings.TrimSpace(p.Left) != p.Left || strings.TrimSpace(p.Right) != p.Right {
 			return mapping{}, errors.New("invalid mapping type, logical ID or endpoint")
 		}
 		if labels[p.LogicalID] || m.left[a] != "" || m.right[b] != "" {
@@ -69,7 +77,7 @@ func readMapping(input io.Reader, l, r inventory.Snapshot) (mapping, error) {
 		m.left[a], m.right[b] = p.LogicalID, p.LogicalID
 		seen := make(map[string]bool)
 		for _, e := range p.Expected {
-			if !slices.Contains(fields[p.Type], e.Field) || seen[e.Field] || e.Left == "" || e.Right == "" || e.Left == e.Right {
+			if !slices.Contains(fields[p.Type], e.Field) || seen[e.Field] || strings.TrimSpace(e.Left) == "" || strings.TrimSpace(e.Right) == "" || e.Left == e.Right {
 				return mapping{}, errors.New("expected differences require unique supported fields and distinct non-empty values")
 			}
 			seen[e.Field] = true
