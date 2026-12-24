@@ -58,7 +58,7 @@ func TestInventoryNetworkEC2(t *testing.T) {
 	const table = `<routeTableId>rtb-01234567</routeTableId><vpcId>vpc-12345678</vpcId><ownerId>123456789012</ownerId>
  <associationSet><item><main>true</main></item><item><main>false</main><routeTableAssociationId>rtbassoc-12345678</routeTableAssociationId><subnetId>subnet-12345678</subnetId></item></associationSet>
  <routeSet><item><gatewayId>local</gatewayId></item><item><natGatewayId>nat-12345678</natGatewayId></item><item><transitGatewayId>tgw-12345678</transitGatewayId></item></routeSet>`
-	const rules = `<groupId>sg-12345678</groupId><groupOwnerId>123456789012</groupOwnerId><securityGroupRuleId>sgr-12345678</securityGroupRuleId><isEgress>false</isEgress><referencedGroupInfo><groupId>sg-22222222</groupId><userId>222222222222</userId></referencedGroupInfo><description>private-response</description></item>
+	const rules = `<groupId>sg-12345678</groupId><groupOwnerId>123456789012</groupOwnerId><securityGroupRuleId>sgr-12345678</securityGroupRuleId><isEgress>false</isEgress><referencedGroupInfo><groupId>sg-22222222</groupId><userId>222222222222</userId><vpcPeeringConnectionId>pcx-22222222</vpcPeeringConnectionId></referencedGroupInfo><description>private-response</description></item>
  <item><groupId>sg-12345678</groupId><groupOwnerId>123456789012</groupOwnerId><securityGroupRuleId>sgr-87654321</securityGroupRuleId><isEgress>true</isEgress><cidrIpv4>0.0.0.0/0</cidrIpv4>`
 	for _, tc := range []struct {
 		kind, action, set, body, ownership, id string
@@ -88,7 +88,7 @@ func TestInventoryNetworkEC2(t *testing.T) {
 			"external", "acl-12345678", 1, "vpc-12345678", "123456789012", ""},
 		{"aws_vpc_security_group_ingress_rule", "DescribeSecurityGroupRules", "securityGroupRuleSet",
 			rules,
-			"unknown", "sgr-12345678", 2, "sg-22222222", "222222222222", ""},
+			"unknown", "sgr-12345678", 3, "sg-22222222", "222222222222", ""},
 		{"aws_vpc_security_group_egress_rule", "DescribeSecurityGroupRules", "securityGroupRuleSet",
 			rules,
 			"unknown", "sgr-87654321", 1, "sg-12345678", "123456789012", ""},
@@ -108,7 +108,7 @@ func TestInventoryNetworkEC2(t *testing.T) {
 			`<transitGatewayId>tgw-12345678</transitGatewayId><ownerId>222222222222</ownerId>`,
 			"external", "tgw-12345678", 0, "", "", ""},
 		{"aws_ec2_transit_gateway_vpc_attachment", "DescribeTransitGatewayAttachments", "transitGatewayAttachments",
-			`<transitGatewayAttachmentId>tgw-attach-12345678</transitGatewayAttachmentId><resourceType>vpc</resourceType><resourceId>vpc-12345678</resourceId><resourceOwnerId>123456789012</resourceOwnerId><transitGatewayId>tgw-12345678</transitGatewayId><transitGatewayOwnerId>222222222222</transitGatewayOwnerId>`,
+			`<transitGatewayAttachmentId>tgw-attach-12345678</transitGatewayAttachmentId><state>available</state><resourceType>vpc</resourceType><resourceId>vpc-12345678</resourceId><resourceOwnerId>123456789012</resourceOwnerId><transitGatewayId>tgw-12345678</transitGatewayId><transitGatewayOwnerId>222222222222</transitGatewayOwnerId>`,
 			"account", "tgw-attach-12345678", 2, "tgw-12345678", "222222222222", ""},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
@@ -128,10 +128,90 @@ func TestInventoryNetworkEC2(t *testing.T) {
 			if item.Ownership != tc.ownership || item.ID != tc.id || len(item.Links) != tc.links {
 				t.Fatal(item)
 			}
+			for _, l := range item.Links {
+				if l.Inferred != (l.Account == "") || l.Relation == "peering" && !l.Inferred {
+					t.Fatalf("incorrect target scope: %+v", l)
+				}
+			}
 			if tc.target != "" && !slices.ContainsFunc(item.Links, func(l inventory.Link) bool {
 				return l.ID == tc.target && l.Account == tc.owner && l.Region == tc.region
 			}) {
 				t.Fatal(item.Links)
+			}
+		})
+	}
+}
+
+func TestInventoryNetworkOwnershipScope(t *testing.T) {
+	const peer = `<DescribeVpcPeeringConnectionsResponse><vpcPeeringConnectionSet><item>
+	<vpcPeeringConnectionId>pcx-12345678</vpcPeeringConnectionId><status><code>active</code></status>
+	<requesterVpcInfo><vpcId>vpc-11111111</vpcId><region>us-west-1</region><ownerId>123456789012</ownerId></requesterVpcInfo>
+	<accepterVpcInfo><vpcId>vpc-22222222</vpcId><region>us-east-1</region><ownerId>123456789012</ownerId></accepterVpcInfo>
+	</item></vpcPeeringConnectionSet></DescribeVpcPeeringConnectionsResponse>`
+	local := strings.Replace(peer, "us-west-1", "us-east-1", 1)
+	for _, tc := range []struct{ kind, body, evidence string }{
+		{"aws_vpc_peering_connection", peer, "accepter-side"},
+		{"aws_vpc_peering_connection", strings.Replace(local, "active", "failed", 1), "not-active"},
+		{"aws_ec2_transit_gateway", `<DescribeTransitGatewaysResponse><transitGatewaySet><item>
+		<transitGatewayId>tgw-12345678</transitGatewayId><ownerId>123456789012</ownerId><state>deleted</state>
+		</item></transitGatewaySet></DescribeTransitGatewaysResponse>`, "not-active"},
+		{"aws_ec2_transit_gateway_vpc_attachment", `<DescribeTransitGatewayAttachmentsResponse><transitGatewayAttachments><item>
+		<transitGatewayAttachmentId>tgw-attach-12345678</transitGatewayAttachmentId><resourceType>vpc</resourceType>
+		<resourceId>vpc-12345678</resourceId><resourceOwnerId>123456789012</resourceOwnerId>
+		<transitGatewayId>tgw-12345678</transitGatewayId><transitGatewayOwnerId>222222222222</transitGatewayOwnerId><state>failed</state>
+		</item></transitGatewayAttachments></DescribeTransitGatewayAttachmentsResponse>`, "not-active"},
+	} {
+		t.Run(tc.kind+"/"+tc.evidence, func(t *testing.T) {
+			c := scanNetworkFixture(t, tc.kind, func(*http.Request) (*http.Response, error) { return discoveryXML(200, tc.body) })
+			if c.Status != inventory.Complete || len(c.Resources) != 1 || c.Resources[0].Ownership != "unknown" || !slices.Equal(c.Resources[0].Evidence, []string{tc.evidence}) {
+				t.Fatal(c)
+			}
+		})
+	}
+}
+
+func TestInventoryNetworkRAMPartial(t *testing.T) {
+	calls := 0
+	c := scanNetworkFixture(t, "aws_ram_resource_share", func(*http.Request) (*http.Response, error) {
+		calls++
+		if calls == 1 {
+			return discoveryXML(200, `{"resourceShares":[{"resourceShareArn":"arn:aws:ram:us-east-1:123456789012:resource-share/12345678-abcd-1234-abcd-123456789012","owningAccountId":"123456789012","featureSet":"STANDARD","status":"DELETED"}]}`)
+		}
+		return discoveryXML(403, `{"__type":"AccessDeniedException","message":"private-response"}`)
+	})
+	if calls != 2 || c.Status != inventory.Incomplete || len(c.Resources) != 1 || c.Resources[0].Ownership != "unknown" || !slices.Equal(c.Resources[0].Evidence, []string{"not-active"}) {
+		t.Fatal(c)
+	}
+}
+
+func TestInventoryNetworkDNSPartial(t *testing.T) {
+	const zone = `<HostedZone><Id>/hostedzone/Z123</Id><Name>example.org.</Name></HostedZone>`
+	const next = `<ListResourceRecordSetsResponse><ResourceRecordSets/><IsTruncated>true</IsTruncated><NextRecordName>www.example.org.</NextRecordName><NextRecordType>A</NextRecordType></ListResourceRecordSetsResponse>`
+	for _, mode := range []string{"second-zone", "later-page", "repeat"} {
+		t.Run(mode, func(t *testing.T) {
+			calls := 0
+			c := scanNetworkFixture(t, "aws_route53_record", func(r *http.Request) (*http.Response, error) {
+				if strings.HasSuffix(r.URL.Path, "/hostedzone") {
+					zones := zone
+					if mode == "second-zone" {
+						zones += strings.Replace(zone, "Z123", "Z456", 1)
+					}
+					return discoveryXML(200, "<ListHostedZonesResponse><HostedZones>"+zones+"</HostedZones><IsTruncated>false</IsTruncated></ListHostedZonesResponse>")
+				}
+				calls++
+				if calls > 2 {
+					t.Fatal("unbounded DNS cursor")
+				}
+				if mode == "second-zone" && calls == 1 {
+					return discoveryXML(200, `<ListResourceRecordSetsResponse><ResourceRecordSets/><IsTruncated>false</IsTruncated></ListResourceRecordSetsResponse>`)
+				}
+				if calls == 1 || mode == "repeat" {
+					return discoveryXML(200, next)
+				}
+				return discoveryXML(403, `<ErrorResponse><Error><Code>AccessDenied</Code><Message>private-response</Message></Error></ErrorResponse>`)
+			})
+			if calls != 2 || c.Status != inventory.Incomplete {
+				t.Fatal(calls, c)
 			}
 		})
 	}
