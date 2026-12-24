@@ -3,6 +3,7 @@
 package comparison
 
 import (
+	"errors"
 	"io"
 	"reflect"
 	"strings"
@@ -57,8 +58,10 @@ func TestRejectAmbiguousRules(t *testing.T) {
 		strings.Replace(roleMap, `"pairs":[`, `"pairs":[{"logical_id":"extra","type":"aws_iam_role","left":"app","right":"other"},`, 1),
 		roleMap + `{}`,
 	} {
-		if _, err := Compare(strings.NewReader(roles), strings.NewReader(right), strings.NewReader(bad)); err == nil {
-			t.Errorf("accepted unsafe mapping %s", bad)
+		_, err := Compare(strings.NewReader(roles), strings.NewReader(right), strings.NewReader(bad))
+		var marker interface{ InvalidMapping() }
+		if !errors.As(err, &marker) {
+			t.Errorf("want invalid mapping error for %s, got %v", bad, err)
 		}
 	}
 }
@@ -86,6 +89,8 @@ func TestDirectionalExpectations(t *testing.T) {
 
 const subnetOnly = `{"version":1,"provider":"aws","account":"111111111111","region":"us-east-1","collections":[{"type":"aws_subnet","status":"complete","resources":[{"id":"app","ownership":"account","dependencies":["net"]}]}]}`
 
+const subnetPairs = `{"left":{"account":"111111111111","region":"us-east-1"},"right":{"account":"222222222222","region":"us-east-1"},"pairs":[{"logical_id":"app","type":"aws_subnet","left":"app","right":"app"},{"logical_id":"network","type":"aws_vpc","left":"net","right":"net"}]}`
+
 func TestUnresolvedReferences(t *testing.T) {
 	const network = `,{"type":"aws_vpc","status":"complete","resources":[{"id":"net","ownership":"account"}]}`
 	full := strings.TrimSuffix(subnetOnly, "]}") + network + "]}"
@@ -104,9 +109,8 @@ func TestUnresolvedReferences(t *testing.T) {
 			}
 		})
 	}
-	const pairs = `{"left":{"account":"111111111111","region":"us-east-1"},"right":{"account":"222222222222","region":"us-east-1"},"pairs":[{"logical_id":"app","type":"aws_subnet","left":"app","right":"app"},{"logical_id":"network","type":"aws_vpc","left":"net","right":"net"}]}`
 	right := strings.Replace(subnetOnly, "111111111111", "222222222222", 1)
-	r := compareJSON(t, subnetOnly, right, pairs)
+	r := compareJSON(t, subnetOnly, right, subnetPairs)
 	if r.Compared != 1 || len(r.Findings) != 2 || r.Findings[0].Kind != "unknown" || r.Findings[0].Field != "dependencies" || r.Findings[1].Field != "coverage" {
 		t.Fatalf("mapping substituted for observations: %+v", r)
 	}
@@ -115,7 +119,26 @@ func TestUnresolvedReferences(t *testing.T) {
 	}
 }
 
-func TestCanonicalPositionsAndCoverage(t *testing.T) {
+func TestMappedIdentityDoesNotOverrideMissingTarget(t *testing.T) {
+	left := strings.TrimSuffix(subnetOnly, "]}") + `,{"type":"aws_vpc","status":"complete","resources":[]}]}`
+	right := strings.Replace(left, "111111111111", "222222222222", 1)
+	r := compareJSON(t, left, right, subnetPairs)
+	if r.Compared != 1 || len(r.Findings) != 2 || r.Findings[0].Kind != "ambiguous" || r.Findings[0].Field != "dependencies" || r.Findings[1].Kind != "unknown" {
+		t.Fatalf("accepted dangling mapped edges: %+v", r)
+	}
+}
+
+func TestReservedDependencyRequiresMapping(t *testing.T) {
+	left := strings.TrimSuffix(subnetOnly, "]}") + `,{"type":"aws_vpc","status":"complete","resources":[{"id":"net","ownership":"account"}]}]}`
+	right := strings.Replace(left, `"id":"net"`, `"id":"other","ownership":"account"},{"id":"net"`, 1)
+	pairs := strings.NewReplacer("222222222222", "111111111111", `"right":"net"`, `"right":"other"`).Replace(subnetPairs)
+	r := compareJSON(t, left, right, pairs)
+	if len(r.Findings) != 2 || r.Findings[0].Kind != "ambiguous" || r.Findings[0].Field != "dependencies" || r.Findings[1].Kind != "ambiguous" {
+		t.Fatalf("inferred identity from a reserved VPC ID: %+v", r)
+	}
+}
+
+func TestCanonicalPositions(t *testing.T) {
 	const a = `{"id":"a","ownership":"account"}`
 	const z = `{"id":"z","ownership":"account"}`
 	snapshot := func(rows string) string {
