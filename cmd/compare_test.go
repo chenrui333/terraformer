@@ -5,6 +5,8 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -24,6 +26,28 @@ func TestCompareRefusesAmbiguousEvidence(t *testing.T) {
 	_, err := comparison.Compare(strings.NewReader(snapshot), strings.NewReader(snapshot), strings.NewReader(mapping))
 	if err == nil || strings.Contains(err.Error(), "private-1") {
 		t.Errorf("ambiguous mapping was not rejected safely: %v", err)
+	}
+}
+
+func TestCompareJSONRequiresObservedTargets(t *testing.T) {
+	const snapshot = `{"version":1,"provider":"aws","account":"111111111111","region":"us-east-1","collections":[{"type":"aws_security_group","status":"complete","resources":[{"id":"sg-a","ownership":"account","dependencies":["private-network"]}]}]}`
+	path := filepath.Join(t.TempDir(), "inventory.json")
+	if err := os.WriteFile(path, []byte(snapshot), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root := NewCmdRoot()
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetArgs([]string{"compare", path, path, "--json"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var r comparison.Report
+	if err := json.Unmarshal(out.Bytes(), &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.Compared != 1 || len(r.Findings) != 1 || r.Findings[0].Kind != "unknown" || r.Findings[0].Field != "dependencies" || strings.Contains(out.String(), "private-network") {
+		t.Fatalf("uncollected VPC reference must remain unknown and private: %s", out.String())
 	}
 }
 
