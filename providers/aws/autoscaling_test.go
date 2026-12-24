@@ -3,10 +3,41 @@
 package aws
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 )
+
+func TestAutoScalingTrafficSourceOwnership(t *testing.T) {
+	classic := map[string]any{"type": "elb", "identifier": "web"}
+	target := map[string]any{"type": "elbv2", "identifier": "arn:target"}
+	lattice := map[string]any{"type": "vpc-lattice", "identifier": "arn:lattice"}
+	for _, tc := range []struct {
+		name string
+		in   map[string]any
+		want map[string]any
+	}{
+		{"classic", map[string]any{"traffic_source": []any{classic}, "load_balancers": []any{"web"}}, map[string]any{"load_balancers": []any{"web"}}},
+		{"target", map[string]any{"traffic_source": []any{target}, "target_group_arns": []any{"arn:target"}}, map[string]any{"target_group_arns": []any{"arn:target"}}},
+		{"lattice", map[string]any{"traffic_source": []any{lattice}}, map[string]any{"traffic_source": []any{lattice}}},
+		{"mixed", map[string]any{"traffic_source": []any{target, lattice, classic}, "target_group_arns": []any{"arn:target"}, "load_balancers": []any{"web"}},
+			map[string]any{"traffic_source": []any{target, lattice, classic}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var g AutoScalingGenerator
+			r := terraformutils.NewSimpleResource("blue", "blue", "aws_autoscaling_group", "aws", nil)
+			r.Item = tc.in
+			g.Resources = []terraformutils.Resource{r}
+			if err := g.PostConvertHook(); err != nil {
+				t.Fatal(err)
+			}
+			if got := g.Resources[0].Item; !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("attachments = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
 
 func TestAutoScalingPostConvertHookLinksLaunchConfiguration(t *testing.T) {
 	autoscalingGroup := terraformutils.NewResource(

@@ -282,11 +282,16 @@ func (g *S3ControlGenerator) loadAccessPoints(svc *s3controlSDKReader, accountID
 		if err != nil {
 			return err
 		}
+		name, pointARN := StringValue(point.Name), StringValue(point.AccessPointArn)
 		resource, ok := newS3ControlAccessPointResource(accountID, point)
 		if !ok {
-			return nil
+			const reason = "cannot verify access point ownership, bucket owner or VPC configuration"
+			if policies && policyIDs[pointARN] {
+				return g.skipResource(s3ControlAccessPointPolicyResourceType, pointARN, reason)
+			}
+			id := s3ControlAccessPointImportID(accountID, apiName, apiName)
+			return g.skipResource(s3ControlAccessPointResourceType, id, reason)
 		}
-		name, pointARN := StringValue(point.Name), StringValue(point.AccessPointArn)
 		if s3ControlAccessPointAPIName(name, pointARN) != apiName {
 			return errors.New("GetAccessPoint returned a different access point")
 		}
@@ -319,14 +324,18 @@ func (g *S3ControlGenerator) loadAccessPoints(svc *s3controlSDKReader, accountID
 				names[name] = true
 			} else if a, err := arn.Parse(id); err == nil && a.Service == "s3-outposts" && a.AccountID == accountID {
 				names[id] = true
+			} else {
+				return g.skipResource(s3ControlAccessPointResourceType, id, "expected a local account-id:name or Outposts ARN")
 			}
 		}
 		for id := range policyIDs {
 			if a, err := arn.Parse(id); err == nil && a.AccountID == accountID {
 				if _, ok := s3ControlAccessPointImportIDFromARN(id); ok {
 					names[s3ControlAccessPointAPIName(strings.TrimPrefix(a.Resource, "accesspoint/"), id)] = true
+					continue
 				}
 			}
+			return g.skipResource(s3ControlAccessPointPolicyResourceType, id, "expected a local access point ARN")
 		}
 		for _, name := range slices.Sorted(maps.Keys(names)) {
 			if err := load(name); err != nil {
@@ -350,11 +359,9 @@ func (g *S3ControlGenerator) loadAccessPoints(svc *s3controlSDKReader, accountID
 			pointARN := StringValue(point.AccessPointArn)
 			if pointARN != "" {
 				if a, err := arn.Parse(pointARN); err != nil || a.AccountID != accountID {
+					log.Printf("Skipping S3 access point %q: ARN does not identify a local access point", pointARN)
 					continue
 				}
-			}
-			if owner := StringValue(point.BucketAccountId); owner != "" && owner != accountID {
-				continue
 			}
 			if err := load(s3ControlAccessPointAPIName(StringValue(point.Name), pointARN)); err != nil {
 				return err
@@ -594,16 +601,16 @@ func newS3ControlAccessPointResource(accountID string, accessPoint *s3control.Ge
 	if err != nil || accountID == "" || pointARN.AccountID != accountID || name == "" || bucket == "" {
 		return terraformutils.Resource{}, false
 	}
-	if owner := StringValue(accessPoint.BucketAccountId); owner != "" && owner != accountID {
-		return terraformutils.Resource{}, false
-	}
+	// A general purpose bucket can belong to a different account. Ownership
+	// of the access point comes from its ARN, not BucketAccountId.
+	owner := StringValue(accessPoint.BucketAccountId)
 	switch pointARN.Service {
 	case "s3", "s3express":
-		if pointARN.Resource != "accesspoint/"+name || StringValue(accessPoint.BucketAccountId) != accountID {
+		if pointARN.Resource != "accesspoint/"+name || !accountNumber.MatchString(owner) || pointARN.Service == "s3express" && owner != accountID {
 			return terraformutils.Resource{}, false
 		}
 	case "s3-outposts":
-		if !strings.HasSuffix(pointARN.Resource, "/accesspoint/"+name) {
+		if !strings.HasSuffix(pointARN.Resource, "/accesspoint/"+name) || owner != "" && owner != accountID {
 			return terraformutils.Resource{}, false
 		}
 	default:
@@ -617,8 +624,8 @@ func newS3ControlAccessPointResource(accountID string, accessPoint *s3control.Ge
 		"bucket":     bucket,
 		"name":       name,
 	}
-	if bucketAccountID := StringValue(accessPoint.BucketAccountId); bucketAccountID != "" {
-		attributes["bucket_account_id"] = bucketAccountID
+	if owner != "" {
+		attributes["bucket_account_id"] = owner
 	}
 	return terraformutils.NewResource(
 		s3ControlAccessPointImportID(accountID, name, accessPointARN),

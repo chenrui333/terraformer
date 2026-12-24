@@ -47,6 +47,11 @@ func (g *NetworkFirewallGenerator) InitResources() error {
 			if !ownedFirewallARN(id, kind, *account, config.Region) {
 				return nil
 			}
+			_, name, _ := strings.Cut(id, "/")
+			if kind == nfwFirewall && strings.HasPrefix(name, "FMManagedNetworkFirewall") ||
+				kind == nfwPolicy && strings.HasPrefix(name, "FMManagedNetworkFirewallPolicy") {
+				return g.skipResource(kind, id, "AWS Firewall Manager owns this resource")
+			}
 			ok, err := describeNetworkFirewall(svc, kind, id)
 			if err != nil {
 				return fmt.Errorf("describe %s %s: %w", kind, id, err)

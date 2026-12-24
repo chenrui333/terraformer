@@ -85,16 +85,20 @@ func (g *S3Generator) addBucketMetadata(svc *s3.Client, resources *[]terraformut
 			if ids := awsLookupValues(g.Filter, strings.TrimPrefix(loader.kind, "aws_"), "id"); ids != nil {
 				for _, id := range slices.Sorted(maps.Keys(ids)) {
 					parent, name, _ := strings.Cut(id, ":")
-					if parent != bucket || name == "" || strings.Contains(name, ":") {
+					if parent != bucket || name == "" {
 						continue
 					}
-					if err := getS3NamedConfiguration(svc, bucket, name, loader.kind); err != nil {
-						if s3BucketConfigurationMissing(err) {
-							continue
+					if !strings.Contains(name, ":") {
+						if err := getS3NamedConfiguration(svc, bucket, name, loader.kind); err != nil {
+							if s3BucketConfigurationMissing(err) {
+								continue
+							}
+							return err
 						}
+					}
+					if err := g.addS3BucketNamedConfigurationResource(resources, bucket, name, loader.kind); err != nil {
 						return err
 					}
-					addS3BucketNamedConfigurationResource(resources, bucket, name, loader.kind)
 				}
 				continue
 			}

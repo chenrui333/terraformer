@@ -175,6 +175,9 @@ func (g *AlbGenerator) loadLBListenerRule(svc *elasticloadbalancingv2SDKReader, 
 			if lsr.IsDefault != nil && !*lsr.IsDefault && StringValue(lsr.RuleArn) != "" && !managed[*lsr.RuleArn] {
 				// ELB never returns the OIDC client secret required by Terraform.
 				if slices.ContainsFunc(lsr.Actions, func(a types.Action) bool { return a.Type == types.ActionTypeEnumAuthenticateOidc }) {
+					if err := g.skipResource("lb_listener_rule", *lsr.RuleArn, "AWS does not return the required OIDC client secret"); err != nil {
+						return err
+					}
 					continue
 				}
 				resourceName := *lsr.RuleArn

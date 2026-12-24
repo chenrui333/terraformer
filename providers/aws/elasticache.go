@@ -197,7 +197,13 @@ func (g *ElastiCacheGenerator) loadGlobalReplicationGroups(svc *elasticacheSDKRe
 		for _, globalReplicationGroup := range page.GlobalReplicationGroups {
 			resourceName := StringValue(globalReplicationGroup.GlobalReplicationGroupId)
 			primary := elastiCacheLocalPrimary(globalReplicationGroup, region)
-			if resourceName == "" || primary == "" {
+			if resourceName == "" {
+				continue
+			}
+			if primary == "" {
+				if err := g.skipResource("elasticache_global_replication_group", resourceName, "requires a stable primary in "+region); err != nil {
+					return err
+				}
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(

@@ -7,6 +7,7 @@ from aws_xml import items, xml
 def case(key):
     arn = f"arn:aws:autoscaling:{REGION}:{ACCOUNT}"
     groups = ["blue", "green"]
+    target = f"arn:aws:elasticloadbalancing:{REGION}:{ACCOUNT}:targetgroup/web/0123456789abcdef"
     hook = {"LifecycleHookName": "drain", "LifecycleTransition": "autoscaling:EC2_INSTANCE_TERMINATING",
             "DefaultResult": "CONTINUE", "HeartbeatTimeout": 300, "NotificationMetadata": "drain-${env}"}
     schedules = [{"ScheduledActionName": name, "Recurrence": cron, "TimeZone": "America/New_York",
@@ -36,6 +37,8 @@ def case(key):
             "MinSize": 0, "MaxSize": 5, "DesiredCapacity": 3, "DefaultCooldown": 300, "HealthCheckType": "EC2",
             "HealthCheckGracePeriod": 300, "AvailabilityZones": items("member", REGION + "a"),
             "VPCZoneIdentifier": "subnet-0123456789abcdef0", "NewInstancesProtectedFromScaleIn": False,
+            "TargetGroupARNs": items("member", target),
+            "TrafficSources": items("member", {"Identifier": target, "Type": "elbv2"}),
             "AvailabilityZoneDistribution": {"CapacityDistributionStrategy": "balanced-best-effort"},
             "CapacityReservationSpecification": {"CapacityReservationPreference": "default"},
             "LaunchTemplate": {"LaunchTemplateId": "lt-0123456789abcdef0", "LaunchTemplateName": "workers", "Version": "3"}}
@@ -86,6 +89,7 @@ def case(key):
         name = attrs["id"]
         if kind == "aws_autoscaling_group":
             if (attrs["arn"] != blue["AutoScalingGroupARN"] or attrs["vpc_zone_identifier"] != [blue["VPCZoneIdentifier"]]
+                    or attrs["target_group_arns"] != [target] or attrs["traffic_source"] != [{"identifier": target, "type": "elbv2"}]
                     or attrs["launch_template"][0]["id"] != blue["LaunchTemplate"]["LaunchTemplateId"]):
                 raise RuntimeError("wrong scaling group or instance source")
             return name
@@ -113,6 +117,11 @@ def case(key):
             raise RuntimeError("lost lifecycle hook metadata")
         return attrs["autoscaling_group_name"] + "/" + name
 
+    def check_hcl(files):
+        hcl = "\n".join(files.values())
+        if "target_group_arns" not in hcl or target not in hcl or "traffic_source" in hcl:
+            raise RuntimeError("expected a single target group attachment in configuration")
+
     fixture = query_case(
         key, "auto_scaling", "autoscaling", respond,
         flags=["--filter=autoscaling_group=blue", "--filter=Type=autoscaling_lifecycle_hook;Name=name;Value=drain",
@@ -124,4 +133,5 @@ def case(key):
         discovery=["DescribeAutoScalingGroups", *actions], reads=["DescribeAutoScalingGroups", *actions],
     )
     fixture["identity"] = identity
+    fixture["check_hcl"] = check_hcl
     return fixture
