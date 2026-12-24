@@ -60,11 +60,11 @@ func TestScalingControllerOwnership(t *testing.T) {
 				case "DescribePolicies":
 					body = `<ScalingPolicies><member><PolicyName>ECSManagedAutoScalingPolicy-web</PolicyName></member></ScalingPolicies>`
 				case "DescribeLaunchTemplates":
-					return discoveryXML(200, `<DescribeLaunchTemplatesResponse><launchTemplateSet>
+					return discoveryXML(200, `<DescribeLaunchTemplatesResponse><launchTemplates>
 						<item><launchTemplateId>lt-karpenter</launchTemplateId><tagSet><item><key>karpenter.k8s.aws/ec2nodeclass</key><value>default</value></item></tagSet></item>
 						<item><launchTemplateId>lt-eks</launchTemplateId><createdBy>arn:aws:sts::123456789012:assumed-role/AWSServiceRoleForAmazonEKSNodegroup/session</createdBy></item>
 						<item><launchTemplateId>lt-user</launchTemplateId><tagSet><item><key>kubernetes.io/cluster/foo</key><value>owned</value></item></tagSet></item>
-					</launchTemplateSet></DescribeLaunchTemplatesResponse>`)
+					</launchTemplates></DescribeLaunchTemplatesResponse>`)
 				default:
 					t.Fatalf("unexpected call %s", action)
 				}

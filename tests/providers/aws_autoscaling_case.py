@@ -117,6 +117,11 @@ def case(key):
             raise RuntimeError("lost lifecycle hook metadata")
         return attrs["autoscaling_group_name"] + "/" + name
 
+    def check_hcl(files):
+        hcl = "\n".join(files.values())
+        if "target_group_arns" not in hcl or target not in hcl or "traffic_source" in hcl:
+            raise RuntimeError("expected a single target group attachment in configuration")
+
     fixture = query_case(
         key, "auto_scaling", "autoscaling", respond,
         flags=["--filter=autoscaling_group=blue", "--filter=Type=autoscaling_lifecycle_hook;Name=name;Value=drain",
@@ -128,4 +133,5 @@ def case(key):
         discovery=["DescribeAutoScalingGroups", *actions], reads=["DescribeAutoScalingGroups", *actions],
     )
     fixture["identity"] = identity
+    fixture["check_hcl"] = check_hcl
     return fixture
