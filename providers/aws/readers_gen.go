@@ -762,6 +762,10 @@ func (c *databasemigrationserviceSDKReader) DescribeReplicationTasks(ctx context
 	return (*databasemigrationservice.Client)(c).DescribeReplicationTasks(ctx, in, opts...)
 }
 
+func (c *databasemigrationserviceSDKReader) DescribeReplications(ctx context.Context, in *databasemigrationservice.DescribeReplicationsInput, opts ...func(*databasemigrationservice.Options)) (*databasemigrationservice.DescribeReplicationsOutput, error) {
+	return (*databasemigrationservice.Client)(c).DescribeReplications(ctx, in, opts...)
+}
+
 type devicefarmSDKReader devicefarm.Client
 
 func (c *devicefarmSDKReader) ListDevicePools(ctx context.Context, in *devicefarm.ListDevicePoolsInput, opts ...func(*devicefarm.Options)) (*devicefarm.ListDevicePoolsOutput, error) {
