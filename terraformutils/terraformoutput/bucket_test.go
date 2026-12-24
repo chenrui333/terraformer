@@ -810,6 +810,25 @@ func TestBucketRecoveryBeforeAndDuringUpload(t *testing.T) {
 			}
 			closeWriter()
 			if !started {
+				// No upload was attempted, but a damaged prior download must
+				// still block rollback before any local files change.
+				path := filepath.Join(dir, backup, stateName)
+				prior, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("damage"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				live := captureFiles(t, dir, "after.tf", manifestName, intentFile)
+				if err := Recover(t.Context(), []string{dir}, bucket); err == nil {
+					t.Fatal("accepted damaged remote backup")
+				}
+				live()
+				assertAbsent(t, dir, rolledBackFile)
+				if err := os.WriteFile(path, prior, 0o600); err != nil {
+					t.Fatal(err)
+				}
 				if err := Recover(t.Context(), []string{dir}, bucket); err != nil {
 					t.Fatal(err)
 				}

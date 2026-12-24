@@ -298,6 +298,14 @@ func (tx *transaction) findChanges(ctx context.Context) error {
 	if err := tx.pinData(); err != nil {
 		return err
 	}
+	// A remote backup is copied, never consumed by undo. Check it even
+	// before an upload attempt: cleanup must not discover damage after
+	// other destinations have been rolled back.
+	if tx.Old.Remote != "" {
+		if err := tx.verify(backup+stateName, tx.Old.Remote); err != nil {
+			return err
+		}
+	}
 	// Both a partial commit and a partial rollback can leave a mixture of the
 	// two generations. Accept only a known before/after state for each path.
 	for name, old := range tx.Old.Files {
@@ -306,6 +314,11 @@ func (tx *transaction) findChanges(ctx context.Context) error {
 		}
 		live, err := tx.fileDigest(name)
 		if err == nil && live == old {
+			// Unchanged files need no copy, and an earlier undo may have
+			// consumed one by rename. Any retained copy must still match.
+			if err := tx.verify(backup+name, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
 			continue
 		}
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
