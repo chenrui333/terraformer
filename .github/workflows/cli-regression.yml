@@ -1,0 +1,58 @@
+name: CLI regression
+on:
+  pull_request:
+    paths:
+      - 'main.go'
+      - 'cmd/**'
+      - 'internal/**'
+      - 'providers/aws/**'
+      - 'providers/kubernetes/**'
+      - 'build/**'
+      - 'tests/cli/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/cli-regression.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: cli-regression-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        selection: [default, profiles]
+    env:
+      GOWORK: 'off'
+      GOFLAGS: -p=2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-preflight-go
+      - name: Exercise default CLI
+        if: matrix.selection == 'default'
+        run: |
+          go build -o "$RUNNER_TEMP/terraformer" .
+          python3 tests/cli/workflow.py "$RUNNER_TEMP/terraformer" default
+      - name: Exercise local-state profiles
+        if: matrix.selection == 'profiles'
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          exercise() {
+            local profile=$1
+            shift
+            go run ./build -o "$RUNNER_TEMP/terraformer" "$@"
+            python3 tests/cli/workflow.py "$RUNNER_TEMP/terraformer" "$profile"
+          }
+          exercise infra -profile infra
+          exercise infra-core -profile infra -aws-core
+          exercise cluster -profile cluster
+          exercise cluster-identity -profile cluster -with vault,okta
