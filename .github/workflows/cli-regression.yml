@@ -31,6 +31,7 @@ jobs:
     env:
       GOWORK: 'off'
       GOFLAGS: -p=2
+      CGO_ENABLED: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,17 +41,15 @@ jobs:
         if: matrix.selection == 'default'
         run: |
           go build -o "$RUNNER_TEMP/terraformer" .
-          python3 tests/cli/workflow.py "$RUNNER_TEMP/terraformer" default
+          bash tests/cli/workflow.sh "$RUNNER_TEMP/terraformer" default
       - name: Exercise local-state profiles
         if: matrix.selection == 'profiles'
-        env:
-          CGO_ENABLED: '0'
         run: |
           exercise() {
             local profile=$1
             shift
             go run ./build -o "$RUNNER_TEMP/terraformer" "$@"
-            python3 tests/cli/workflow.py "$RUNNER_TEMP/terraformer" "$profile"
+            bash tests/cli/workflow.sh "$RUNNER_TEMP/terraformer" "$profile"
           }
           exercise infra -profile infra
           exercise infra-core -profile infra -aws-core

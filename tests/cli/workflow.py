@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Run with a compiled binary and its profile. Never use ambient AWS configuration."""
+"""Run only through workflow.sh inside its network-isolated container."""
 
 import json
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -29,6 +30,10 @@ class AmazonQuery(BaseHTTPRequestHandler):
         query = parse_qs(self.rfile.read(int(self.headers['Content-Length'])).decode())
         action = query['Action'][0]
         self.server.actions.append(action)
+        service = 'sts' if action == 'GetCallerIdentity' else 'ec2'
+        if self.headers['Host'] != f'{service}.us-east-1.amazonaws.com':
+            self.send_error(400)
+            return
         status = 200
         if action == 'GetCallerIdentity':
             xml = ('<GetCallerIdentityResponse><GetCallerIdentityResult>'
@@ -57,10 +62,9 @@ class AmazonQuery(BaseHTTPRequestHandler):
 
 
 def exercise(home, server):
-    endpoint = f'http://127.0.0.1:{server.server_port}'
     env = dict(HOME=home, AWS_ACCESS_KEY_ID='offline', AWS_SECRET_ACCESS_KEY='offline',
-               AWS_EC2_METADATA_DISABLED='true', AWS_ENDPOINT_URL=endpoint, AWS_MAX_ATTEMPTS='1',
-               HTTP_PROXY='http://127.0.0.1:1', HTTPS_PROXY='http://127.0.0.1:1')
+               AWS_EC2_METADATA_DISABLED='true', AWS_MAX_ATTEMPTS='1',
+               SSL_CERT_FILE='/tls/cert.pem', SSL_CERT_DIR=home)
 
     def run(code, *args, diagnostic=False):
         p = subprocess.run([BINARY, *args], env=env, cwd=home, capture_output=True,
@@ -131,7 +135,12 @@ def exercise(home, server):
     assert before == server.actions
 
 
-with tempfile.TemporaryDirectory() as temp, HTTPServer(('127.0.0.1', 0), AmazonQuery) as api:
+if {p.name for p in Path('/sys/class/net').iterdir()} != {'lo'}:
+    raise SystemExit('Use workflow.sh: the CLI test requires a loopback-only network')
+tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+tls.load_cert_chain('/tls/cert.pem', '/tls/key.pem')
+with tempfile.TemporaryDirectory() as temp, HTTPServer(('127.0.0.1', 443), AmazonQuery) as api:
+    api.socket = tls.wrap_socket(api.socket, server_side=True)
     api.actions = []
     api.denied = False
     worker = threading.Thread(target=api.serve_forever, daemon=True)

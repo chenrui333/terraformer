@@ -2,7 +2,7 @@
 
 Start with one account, one region and one type. `inventory` needs an AWS-enabled binary and read access. `adopt` and `compare` read local files only. None of these commands imports resources, applies changes or writes state.
 
-For an **offline walkthrough**, run from a source checkout with `terraformer` on `PATH`. Skip the two live commands below and use the example files from step 2. For a compiled end-to-end exercise including paginated discovery and access denial, run `python3 tests/cli/workflow.py /path/to/terraformer default` with the default binary. It serves STS and EC2 on loopback and supplies synthetic credentials.
+For an **offline walkthrough**, run from a source checkout with `terraformer` on `PATH`. Skip the two live commands below and use the example files from step 2. To exercise paginated discovery and access denial too, run `bash tests/cli/workflow.sh /path/to/terraformer default` with a static Linux default binary, Docker and OpenSSL. Docker may first pull a pinned Python image. The test runs without external networking, serving regional STS and EC2 over loopback TLS with a temporary certificate and synthetic credentials.
 
 ## 1. Discover a narrow scope (live)
 
