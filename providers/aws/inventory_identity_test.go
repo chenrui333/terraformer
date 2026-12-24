@@ -280,7 +280,7 @@ func TestInventoryIdentityScopeMismatch(t *testing.T) {
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			calls := 0
-			c := identityFixture(t, tc.kind, func(r *http.Request) (*http.Response, error) {
+			c := identityFixture(t, tc.kind, func(*http.Request) (*http.Response, error) {
 				calls++
 				return identityJSON(200, tc.body)
 			})
@@ -325,6 +325,13 @@ func TestInventoryIdentityParameterPages(t *testing.T) {
 				calls++
 				if calls > 2 {
 					t.Fatal("repeated page")
+				}
+				var input struct{ NextToken string }
+				if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+					t.Fatal(err)
+				}
+				if calls == 2 && input.NextToken != "next" {
+					t.Fatal("lost parameter cursor")
 				}
 				if calls == 1 || mode == "repeat" {
 					return identityJSON(200, `{"Parameters":[],"NextToken":"next"}`)
