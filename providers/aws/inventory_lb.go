@@ -83,6 +83,15 @@ func readLBInventory(ctx context.Context, cfg aws.Config, account string, c *inv
 			r := lbObservation(id, managed[id])
 			r.Name = aws.ToString(lb.LoadBalancerName)
 			r.Config = map[string]string{"load_balancer_type": string(lb.Type), "scheme": string(lb.Scheme), "ip_address_type": string(lb.IpAddressType)}
+			var state types.LoadBalancerStateEnum
+			if lb.State != nil {
+				state = lb.State.Code
+				r.Config["state"] = string(state)
+			}
+			if r.Ownership == "account" && state != types.LoadBalancerStateEnumActive && state != types.LoadBalancerStateEnumActiveImpaired {
+				r.Ownership = "unknown"
+				r.Evidence = append(r.Evidence, "not-active")
+			}
 			if lb.VpcId != nil {
 				lbLink(&r, "aws_vpc", *lb.VpcId, "vpc")
 			}
@@ -146,7 +155,10 @@ func lbObservation(id string, managed bool) inventory.Resource {
 }
 
 func lbLink(r *inventory.Resource, kind, id, relation string) {
-	r.Links = append(r.Links, inventory.Link{Type: kind, ID: id, Relation: relation})
+	// ELB returns bare EC2 IDs without owners. A shared VPC can belong
+	// to another account; retain the visible ID without asserting scope.
+	inferred := kind == "aws_vpc" || kind == "aws_subnet" || kind == "aws_security_group" || kind == "aws_instance"
+	r.Links = append(r.Links, inventory.Link{Type: kind, ID: id, Relation: relation, Inferred: inferred})
 }
 
 func lbPort(config map[string]string, port *int32) {
@@ -442,9 +454,14 @@ func (s *lbInventory) targets(ctx context.Context, parent string, kind types.Tar
 		return errLBInventory
 	}
 	for i := range p.TargetHealthDescriptions {
-		t := p.TargetHealthDescriptions[i].Target
+		description := &p.TargetHealthDescriptions[i]
+		t := description.Target
 		if t == nil {
 			return errLBInventory
+		}
+		// Draining targets are already absent from provider attachment state.
+		if description.TargetHealth != nil && description.TargetHealth.Reason == types.TargetHealthReasonEnumDeregistrationInProgress {
+			continue
 		}
 		id, zone := aws.ToString(t.Id), aws.ToString(t.AvailabilityZone)
 		if id == "" || strings.Contains(id, ",") || strings.Contains(zone, ",") {

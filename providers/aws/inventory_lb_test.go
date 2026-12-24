@@ -82,6 +82,110 @@ func testELBTags(id, tags string) string {
 	return `<TagDescriptions><member><ResourceArn>` + id + `</ResourceArn><Tags>` + tags + `</Tags></member></TagDescriptions>`
 }
 
+func TestInventoryLBStateAndNetworkScope(t *testing.T) {
+	for _, tc := range []struct {
+		kind, state, owner string
+		links              int
+	}{
+		{"aws_lb", "active", "account", 3},
+		{"aws_lb", "active_impaired", "account", 3},
+		{"aws_lb", "provisioning", "unknown", 3},
+		{"aws_lb", "failed", "unknown", 3},
+		{"aws_lb_target_group", "", "account", 1},
+	} {
+		t.Run(tc.kind+tc.state, func(t *testing.T) {
+			c := scanTestELB(t, tc.kind, func(action string, v url.Values) string {
+				switch action {
+				case "DescribeLoadBalancers":
+					return strings.Replace(testELBLBs, "</member></LoadBalancers>", `<State><Code>`+tc.state+`</Code><Reason>private-value</Reason></State><SecurityGroups><member>sg-12345678</member></SecurityGroups></member></LoadBalancers>`, 1)
+				case "DescribeTargetGroups":
+					return strings.Replace(testELBGroups, "</member>", `<VpcId>vpc-12345678</VpcId></member>`, 1)
+				case "DescribeTags":
+					return testELBTags(v.Get("ResourceArns.member.1"), "")
+				}
+				return ""
+			})
+			if c.Status != inventory.Complete || len(c.Resources) != 1 {
+				t.Fatal(c)
+			}
+			r := c.Resources[0]
+			if r.Config["state"] != tc.state || r.Ownership != tc.owner || len(r.Links) != tc.links {
+				t.Fatal(r)
+			}
+			for _, l := range r.Links {
+				if !l.Inferred || l.Account != "" {
+					t.Fatalf("asserted ownership of shared network dependency: %+v", l)
+				}
+			}
+		})
+	}
+}
+
+func TestInventoryLBDrainingTarget(t *testing.T) {
+	c := scanTestELB(t, "aws_lb_target_group_attachment", func(action string, v url.Values) string {
+		switch action {
+		case "DescribeTargetGroups":
+			return strings.Replace(testELBGroups, ">ip<", ">instance<", 1)
+		case "DescribeTags":
+			return testELBTags(testELBGroup, "")
+		case "DescribeTargetHealth":
+			return `<TargetHealthDescriptions>
+		<member><Target><Id>i-12345678</Id><Port>80</Port></Target><TargetHealth><State>healthy</State></TargetHealth></member>
+		<member><Target><Id>i-87654321</Id><Port>80</Port></Target><TargetHealth><State>draining</State><Reason>Target.DeregistrationInProgress</Reason></TargetHealth></member>
+		</TargetHealthDescriptions>`
+		}
+		return ""
+	})
+	if c.Status != inventory.Complete || len(c.Resources) != 1 || c.Resources[0].ID != testELBGroup+",i-12345678,80" || !slices.Contains(c.Resources[0].Links, inventory.Link{Type: "aws_instance", ID: "i-12345678", Relation: "target", Inferred: true}) {
+		t.Fatal(c)
+	}
+}
+
+func TestInventoryLBIncompleteChildren(t *testing.T) {
+	for _, tc := range []struct{ kind, mode string }{
+		{"aws_lb", "tags-denied"},
+		{"aws_lb", "gateway"},
+		{"aws_lb_target_group_attachment", "health-denied"},
+		{"aws_lb_listener_rule", "rules-later-denied"},
+		{"aws_lb_listener_certificate", "certificates-later-denied"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			c := scanTestELB(t, tc.kind, func(action string, v url.Values) string {
+				switch action {
+				case "DescribeLoadBalancers":
+					if tc.mode == "gateway" {
+						return strings.NewReplacer("application", "gateway", "app/", "gwy/").Replace(testELBLBs)
+					}
+					return testELBLBs
+				case "DescribeTargetGroups":
+					return testELBGroups
+				case "DescribeTags":
+					if tc.mode == "tags-denied" {
+						return "denied"
+					}
+					return testELBTags(v.Get("ResourceArns.member.1"), "")
+				case "DescribeTargetHealth":
+					return "denied"
+				case "DescribeListeners":
+					return testELBListeners
+				case "DescribeRules", "DescribeListenerCertificates":
+					if v.Get("Marker") == "more" {
+						return "denied"
+					}
+					if action == "DescribeRules" {
+						return `<Rules/><NextMarker>more</NextMarker>`
+					}
+					return `<Certificates><member><IsDefault>true</IsDefault><CertificateArn>` + testELBCert + `</CertificateArn></member></Certificates><NextMarker>more</NextMarker>`
+				}
+				return ""
+			})
+			if c.Status != inventory.Incomplete {
+				t.Fatal(c)
+			}
+		})
+	}
+}
+
 func TestInventoryLBTargets(t *testing.T) {
 	for _, tc := range []struct{ value, owner string }{{"owned", "external"}, {"shared", "unknown"}} {
 		t.Run(tc.value, func(t *testing.T) {
