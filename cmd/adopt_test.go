@@ -228,8 +228,17 @@ func TestAdoptKeyedProvidersAndUnsafeMoves(t *testing.T) {
 			t.Fatalf("unsafe move: %+v", f)
 		}
 		o := f.Owners[0]
-		if o.Tainted != (o.Address == `aws_vpc.net["b"]`) || !strings.HasSuffix(o.Provider, []string{`.env["dev"]`, `.env["prod"]`}[found]) {
-			t.Fatalf("wrong provider or taint: %+v", o)
+		switch o.Address {
+		case `aws_vpc.net["a"]`:
+			if o.Tainted || !strings.HasSuffix(o.Provider, `.env["dev"]`) || f.Withheld != "source_has_siblings" {
+				t.Fatalf("wrong sibling evidence: %+v", f)
+			}
+		case `aws_vpc.net["b"]`:
+			if !o.Tainted || !strings.HasSuffix(o.Provider, `.env["prod"]`) || f.Withheld != "tainted_source" {
+				t.Fatalf("wrong taint evidence: %+v", f)
+			}
+		default:
+			t.Fatalf("unexpected owner: %+v", o)
 		}
 		found++
 	}
@@ -251,7 +260,7 @@ func TestAdoptClusterInstanceOwnsDB(t *testing.T) {
 	state := adoptFile(t, `{"version":4,"resources":[{"mode":"managed","type":"aws_rds_cluster_instance","name":"reader","provider":"provider[\"registry.terraform.io/hashicorp/aws\"]","instances":[{"attributes":{"id":"reader","dbi_resource_id":"db-ABCDEFGHIJKLMNOPQRSTUVWXYZ","arn":"arn:aws:rds:us-east-1:123456789012:db:reader"}}]}]}`)
 	r := readAdoption(t, "--inventory", adoptFixtures+"inventory.json", "--state", state, "--bind", networkScope,
 		"--target", "1:aws_db_instance.reader=db-ABCDEFGHIJKLMNOPQRSTUVWXYZ")
-	if f := r.Findings[0]; f.Type != "aws_db_instance" || f.Status != "managed" || f.Block != "" || f.Withheld == "" {
+	if f := r.Findings[0]; f.Type != "aws_db_instance" || f.Status != "managed" || f.Block != "" || f.Withheld != "different_resource_type" {
 		t.Fatalf("cluster member already owns DB: %+v", f)
 	}
 }
@@ -263,7 +272,7 @@ func TestAdoptDiagnosticClasses(t *testing.T) {
 	if !errors.As(err, &unsupported) {
 		t.Fatalf("expected unsupported state marker, got %v", err)
 	}
-	_, err = adoption.Compare(adoptFixtures+"inventory.json", []string{adoptFixtures+"network.json"}, nil, nil)
+	_, err = adoption.Compare(adoptFixtures+"inventory.json", []string{adoptFixtures + "network.json"}, nil, nil)
 	if !errors.As(err, &ambiguous) {
 		t.Fatalf("expected ambiguous ownership marker, got %v", err)
 	}
