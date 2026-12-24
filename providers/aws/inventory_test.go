@@ -9,9 +9,19 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
 )
 
-const inventoryIdentity = `<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123456789012</Account><Arn>arn:aws:sts::123456789012:assumed-role/a/b</Arn></GetCallerIdentityResult></GetCallerIdentityResponse>`
+const inventoryIdentity = `<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123456789012</Account><Arn>arn:aws:sts::123456789012:assumed-role/a/b</Arn><UserId>AROAFIXTURE:b</UserId></GetCallerIdentityResult></GetCallerIdentityResponse>`
+
+func inventoryConfig(client discoveryHTTPClient) aws.Config {
+	return aws.Config{
+		Region:           "us-east-1",
+		Credentials:      credentials.NewStaticCredentialsProvider("fixture-access", "fixture-secret", ""),
+		HTTPClient:       client,
+		RetryMaxAttempts: 1,
+	}
+}
 
 func TestInventoryCallerScope(t *testing.T) {
 	for _, tc := range []struct{ name, region, identity string }{
@@ -21,16 +31,12 @@ func TestInventoryCallerScope(t *testing.T) {
 		{"missing ARN", "us-east-1", discoveryIdentity},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			svc := discoveryService(func(r *http.Request) (*http.Response, error) {
+			cfg := inventoryConfig(func(r *http.Request) (*http.Response, error) {
 				if strings.HasPrefix(r.URL.Host, "sts.") {
 					return discoveryXML(200, tc.identity)
 				}
 				return discoveryXML(200, `<DescribeVpcsResponse><vpcSet/></DescribeVpcsResponse>`)
 			})
-			cfg, err := svc.generateConfig()
-			if err != nil {
-				t.Fatal(err)
-			}
 			s, err := scanInventory(t.Context(), cfg, tc.region, []string{"aws_vpc"})
 			if err == nil || len(s.Collections) != 0 {
 				t.Fatal("accepted unverifiable inventory scope")
@@ -41,7 +47,7 @@ func TestInventoryCallerScope(t *testing.T) {
 
 func TestInventoryPinsCallerAcrossPages(t *testing.T) {
 	page, retrievals := 0, 0
-	svc := discoveryService(func(r *http.Request) (*http.Response, error) {
+	cfg := inventoryConfig(func(r *http.Request) (*http.Response, error) {
 		if strings.HasPrefix(r.URL.Host, "sts.") {
 			return discoveryXML(200, inventoryIdentity)
 		}
@@ -54,10 +60,6 @@ func TestInventoryPinsCallerAcrossPages(t *testing.T) {
 		}
 		return discoveryXML(200, `<DescribeVpcsResponse><vpcSet/></DescribeVpcsResponse>`)
 	})
-	cfg, err := svc.generateConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
 	cfg.Credentials = aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
 		retrievals++
 		id := "initial"
@@ -85,16 +87,12 @@ func TestInventoryObjectScope(t *testing.T) {
 		</Roles></ListRolesResult></ListRolesResponse>`},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
-			svc := discoveryService(func(r *http.Request) (*http.Response, error) {
+			cfg := inventoryConfig(func(r *http.Request) (*http.Response, error) {
 				if strings.HasPrefix(r.URL.Host, "sts.") {
 					return discoveryXML(200, inventoryIdentity)
 				}
 				return discoveryXML(200, tc.body)
 			})
-			cfg, err := svc.generateConfig()
-			if err != nil {
-				t.Fatal(err)
-			}
 			s, err := scanInventory(t.Context(), cfg, tc.region, []string{tc.kind})
 			if err != nil || s.Collections[0].Status != "incomplete" || len(s.Collections[0].Resources) != 0 {
 				t.Fatalf("wrong-scope object accepted: %+v, %v", s, err)
@@ -103,8 +101,52 @@ func TestInventoryObjectScope(t *testing.T) {
 	}
 }
 
+func TestInventoryScopedRoles(t *testing.T) {
+	const roles = `<ListRolesResponse><ListRolesResult><Roles>
+	<member><RoleName>managed</RoleName><Path>/aws-service-role/service/</Path><Arn>arn:aws-cn:iam::123456789012:role/aws-service-role/service/managed</Arn><AssumeRolePolicyDocument>{"Statement":{"Effect":"Allow","Principal":"*"}}</AssumeRolePolicyDocument></member>
+	<member><RoleName>local</RoleName><Path>/</Path><Arn>arn:aws-cn:iam::123456789012:role/local</Arn><AssumeRolePolicyDocument>{"Statement":{"Effect":"Allow","Principal":{"Service":["b","a","a"]}}}</AssumeRolePolicyDocument></member>
+	</Roles><IsTruncated>false</IsTruncated></ListRolesResult></ListRolesResponse>`
+	cfg := inventoryConfig(func(r *http.Request) (*http.Response, error) {
+		if strings.HasPrefix(r.URL.Host, "sts.") {
+			return discoveryXML(200, strings.Replace(inventoryIdentity, "arn:aws:", "arn:aws-cn:", 1))
+		}
+		return discoveryXML(200, roles)
+	})
+	cfg.Region = "cn-north-1"
+	s, err := scanInventory(t.Context(), cfg, "global", []string{"aws_iam_role"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := s.Collections[0]
+	if c.Status != "complete" || len(c.Resources) != 2 || c.Resources[0].Ownership != "account" || strings.Join(c.Resources[0].Dependencies, ",") != "a,b" || c.Resources[1].Ownership != "external" {
+		t.Fatalf("incorrect IAM observations: %+v", c)
+	}
+}
+
+func TestInventoryDBMemberPartialPage(t *testing.T) {
+	cfg := inventoryConfig(func(r *http.Request) (*http.Response, error) {
+		if strings.HasPrefix(r.URL.Host, "sts.") {
+			return discoveryXML(200, inventoryIdentity)
+		}
+		if r.FormValue("Marker") == "next" {
+			return discoveryXML(403, `<ErrorResponse><Error><Code>AccessDenied</Code><Message>private-response</Message></Error></ErrorResponse>`)
+		}
+		return discoveryXML(200, `<DescribeDBInstancesResponse><DescribeDBInstancesResult><DBInstances>
+		<DBInstance><DBInstanceIdentifier>a</DBInstanceIdentifier><DBInstanceArn>arn:aws:rds:us-east-1:123456789012:db:a</DBInstanceArn><DbiResourceId>db-A</DbiResourceId><Engine>aurora-mysql</Engine><DBClusterIdentifier>parent</DBClusterIdentifier><DBInstanceStatus>available</DBInstanceStatus></DBInstance>
+		</DBInstances><Marker>next</Marker></DescribeDBInstancesResult></DescribeDBInstancesResponse>`)
+	})
+	s, err := scanInventory(t.Context(), cfg, cfg.Region, []string{"aws_db_instance"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := s.Collections[0]
+	if c.Status != "incomplete" || len(c.Resources) != 1 || c.Resources[0].Ownership != "external" || strings.Join(c.Resources[0].Dependencies, ",") != "parent" {
+		t.Fatalf("incorrect partial instance evidence: %+v", c)
+	}
+}
+
 func TestInventoryClusterEligibility(t *testing.T) {
-	svc := discoveryService(func(r *http.Request) (*http.Response, error) {
+	cfg := inventoryConfig(func(r *http.Request) (*http.Response, error) {
 		if strings.HasPrefix(r.URL.Host, "sts.") {
 			return discoveryXML(200, inventoryIdentity)
 		}
@@ -114,10 +156,6 @@ func TestInventoryClusterEligibility(t *testing.T) {
 		<DBCluster><DBClusterIdentifier>c</DBClusterIdentifier><DBClusterArn>arn:aws:rds:us-east-1:123456789012:cluster:c</DBClusterArn><Engine>docdb</Engine><Status>available</Status></DBCluster>
 		</DBClusters></DescribeDBClustersResult></DescribeDBClustersResponse>`)
 	})
-	cfg, err := svc.generateConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
 	s, err := scanInventory(t.Context(), cfg, cfg.Region, []string{"aws_rds_cluster"})
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +167,7 @@ func TestInventoryClusterEligibility(t *testing.T) {
 }
 
 func TestInventoryUnprovenDefaultOwnership(t *testing.T) {
-	svc := discoveryService(func(r *http.Request) (*http.Response, error) {
+	cfg := inventoryConfig(func(r *http.Request) (*http.Response, error) {
 		if strings.HasPrefix(r.URL.Host, "sts.") {
 			return discoveryXML(200, inventoryIdentity)
 		}
@@ -139,10 +177,6 @@ func TestInventoryUnprovenDefaultOwnership(t *testing.T) {
 		<item><vpcId>vpc-c</vpcId><ownerId>123456789012</ownerId><isDefault>false</isDefault></item>
 		</vpcSet></DescribeVpcsResponse>`)
 	})
-	cfg, err := svc.generateConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
 	s, err := scanInventory(t.Context(), cfg, cfg.Region, []string{"aws_vpc"})
 	if err != nil {
 		t.Fatal(err)
@@ -183,7 +217,7 @@ func TestInventoryScopeAndPagination(t *testing.T) {
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			calls, stsCalls := 0, 0
-			svc := discoveryService(func(r *http.Request) (*http.Response, error) {
+			cfg := inventoryConfig(func(r *http.Request) (*http.Response, error) {
 				if strings.HasPrefix(r.URL.Host, "sts.") {
 					stsCalls++
 					if tc.mode == "switch" && stsCalls > 1 {
@@ -228,10 +262,6 @@ func TestInventoryScopeAndPagination(t *testing.T) {
 				}
 				return discoveryXML(200, `<DescribeVpcsResponse><vpcSet><item><vpcId>vpc-b</vpcId><ownerId>123456789012</ownerId><cidrBlock>10.0.0.0/16</cidrBlock><tagSet><item><key>private</key><value>private-response</value></item></tagSet></item></vpcSet><nextToken>next</nextToken></DescribeVpcsResponse>`)
 			})
-			cfg, err := svc.generateConfig()
-			if err != nil {
-				t.Fatal(err)
-			}
 			s, err := scanInventory(t.Context(), cfg, cfg.Region, []string{"aws_vpc"})
 			if tc.mode == "switch" {
 				if err == nil || len(s.Collections) != 0 {
