@@ -32,6 +32,13 @@ Controller tags are review signals, not proof of authority. Their values are not
 - `aws_ecs_service` uses `ecs:ListClusters` and `ecs:ListServices` with separate `CUSTOMER` and `ECS` filters. ECS-managed Express services are external. Customer-managed services have unknown ownership because the list does not identify the deployment controller. The service links its cluster. Inventory avoids `DescribeServices`, which could return arbitrary log options and events, so task, network and role details are not collected. Long service ARNs are IDs. Legacy short ARNs use `cluster-arn#service-arn` to distinguish same-named services in different clusters and cannot match state by ID alone.
 - `aws_ecs_task_definition` uses `ecs:ListTaskDefinitions` for **all active revisions**, keyed by full ARN. No task bodies, container definitions or environment variables are requested. The provider's family-only state ID cannot distinguish revisions, so ID-only state matching is disabled.
 
+## Private ECR
+
+- `aws_ecr_repository` uses `ecr:DescribeRepositories` in the current account and region. It records image tag mutability, repository scan-on-push and encryption settings when reported, linking explicit KMS keys or aliases. This does not establish effective registry scanning or capture tag exclusions.
+- `aws_ecr_lifecycle_policy` adds `ecr:GetLifecyclePolicy` per repository **only when selected**. The API returns a policy document; inventory retains just the number of rules and a repository link. Equal counts do not imply equivalent retention. A missing policy is normal; a missing repository, denial or inconsistent response after listing makes the collection incomplete.
+
+Both IDs are the full repository name, including any namespace. Neither observation recommends adoption. Inventory does not request images, credentials, repository permissions, tags or policy previews.
+
 ## Lambda
 
 `aws_lambda_function` uses `config:SelectResourceConfig` to request function names and ARNs, runtime, package type, memory, timeout, role and network identifiers from regional AWS Config records. The observation ID is the unqualified function name. **This collection is always incomplete on successful reads**: recording is optional and may lag or omit functions. An empty response does not establish absence. A first-call denial is reported separately.
