@@ -12,7 +12,7 @@ Use current, independently verified local copies of **all** relevant states. Sup
 
 Pass exactly one inventory. The command rejects repeated state files, including hard links and symlinks to the same file, and two snapshots with the same nonempty state lineage, even when their serial numbers differ. Choose the current snapshot rather than comparing backups as separate owners. A copied file without a lineage cannot be distinguished from an independent state, and a single stale copy cannot be detected offline. Verify the serial and lineage against your current workspace before review.
 
-Provider identity fields, including a supplied ARN, must agree with resource attributes and inventory scope. A binding never resolves conflicting identity evidence. IAM ARNs from different partitions cannot be combined; the global inventory itself does not record a partition.
+Provider identity fields, including a supplied ARN, must agree with resource attributes and inventory scope. A binding never resolves conflicting identity evidence. IAM ARNs from different partitions cannot be combined. Version 2 snapshots pin the partition for global reviews; global version 1 snapshots do not record it.
 
 ## Reusing reviewed workspace bindings
 

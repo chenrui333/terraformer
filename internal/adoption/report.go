@@ -152,8 +152,11 @@ func Compare(path string, states, bindings, targets []string, mapping string) (R
 	}
 	snapshot, err := inventory.Read(file)
 	closeErr := file.Close()
-	if err != nil || closeErr != nil {
-		return Report{}, errors.New("invalid or unsupported AWS inventory")
+	if err != nil {
+		return Report{}, err
+	}
+	if closeErr != nil {
+		return Report{}, errors.New("cannot read --inventory")
 	}
 	return CompareSnapshot(snapshot, states, bindings, targets, mapping)
 }
@@ -175,6 +178,9 @@ func CompareSnapshot(snapshot inventory.Snapshot, states, bindings, targets []st
 		report:         Report{Version: 1, Findings: []Finding{}},
 	}
 	s := &c.snapshot
+	if s.Version == inventory.Version2 {
+		c.iamPartition = s.Provenance.Partition
+	}
 	for _, col := range s.Collections {
 		switch col.Type {
 		case "aws_db_instance":

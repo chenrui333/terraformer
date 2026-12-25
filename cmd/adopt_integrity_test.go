@@ -52,6 +52,14 @@ func TestAdoptRejectsRepeatedInputs(t *testing.T) {
 	}
 }
 
+func TestAdoptUnsupportedVersion(t *testing.T) {
+	path := adoptFile(t, `{"version":99,"SECRET":true}`)
+	out, err := runAdopt(t, "--inventory", path)
+	if out != "" || err == nil || !strings.Contains(err.Error(), "unsupported inventory version") {
+		t.Fatalf("lost inventory version diagnostic: %q, %v", out, err)
+	}
+}
+
 func TestAdoptBlockedOwnerDetailedExit(t *testing.T) {
 	const instance = `{"attributes":{"id":"vpc-12345678"}}`
 	for name, instances := range map[string]string{
