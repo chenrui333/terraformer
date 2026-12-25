@@ -131,8 +131,7 @@ type comparison struct {
 	targets        map[key]slot
 	lineages       map[string]bool
 	iamPartition   string
-	scanDB         bool
-	scanMembers    bool
+	coverage       map[string]string
 }
 
 func numbered(raw string, count int) (int, string, error) {
@@ -169,6 +168,7 @@ func CompareSnapshot(snapshot inventory.Snapshot, states, bindings, targets []st
 	}
 	c := comparison{
 		snapshot:       snapshot,
+		coverage:       make(map[string]string, len(snapshot.Collections)),
 		workspaces:     make([]workspace, len(states)),
 		owners:         make(map[key][]Owner),
 		unmatchedState: make(map[string]bool),
@@ -182,12 +182,7 @@ func CompareSnapshot(snapshot inventory.Snapshot, states, bindings, targets []st
 		c.iamPartition = s.Provenance.Partition
 	}
 	for _, col := range s.Collections {
-		switch col.Type {
-		case "aws_db_instance":
-			c.scanDB = true
-		case "aws_rds_cluster_instance":
-			c.scanMembers = true
-		}
+		c.coverage[col.Type] = col.Status
 	}
 	if len(states) == 0 {
 		return Report{}, errors.New("at least one --state is required")
@@ -261,7 +256,6 @@ func (c *comparison) readState(path string, n int, files []os.FileInfo) error {
 }
 
 func (c *comparison) reconcile() error {
-	coverage := map[string]string{}
 	unmatchedInventory := map[string]bool{}
 	seen := map[key]bool{}
 	for _, col := range c.snapshot.Collections {
@@ -271,7 +265,6 @@ func (c *comparison) reconcile() error {
 			c.report.Findings = append(c.report.Findings, Finding{Type: col.Type, Coverage: col.Status, Status: "unsupported"})
 			continue
 		}
-		coverage[col.Type] = col.Status
 		if col.Status != inventory.Complete {
 			c.report.Findings = append(c.report.Findings, Finding{Type: col.Type, Coverage: col.Status, Status: col.Status})
 		}
@@ -329,7 +322,7 @@ func (c *comparison) reconcile() error {
 	// State-only identities stay private. Addresses are enough to investigate.
 	remaining := make([]Finding, 0, len(c.owners))
 	for k, owners := range c.owners {
-		f := Finding{Type: k.typ, Owners: owners, Coverage: coverage[k.typ]}
+		f := Finding{Type: k.typ, Owners: owners, Coverage: c.coverage[k.typ]}
 		if f.Coverage == "" {
 			f.Coverage = "unsupported"
 		}
