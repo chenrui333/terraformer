@@ -35,7 +35,7 @@ terraformer graph --inventory network.json --inventory apps.json --shared-only -
 - JSON `path` lists keys from the root to the destination, including both (one key when identical). DOT and Mermaid number nodes from `hop=0`. Read `edges` between consecutive keys for all supporting relations; in reverse, the later key is the consumer. All edges between path nodes remain visible, including back edges and self-links. Dashed arrows denote inference; labels flag cross-account references.
 - `--shared-only` selects dependencies with at least two distinct direct consumers across all inputs. `--unresolved-only` selects nodes without an observation. Together they select unresolved shared dependencies. Both include direct consumers for context, but only within the traversal scope. A filter can remove the root or return an empty graph. Filters cannot be combined with `--to`.
 
-Coverage and dependent counts always refer to the full input. Cycles and migration groups describe only the displayed subgraph; narrowing it may hide a cycle.
+Coverage, dependent counts, dependency order and cycle detection use the full input. Filters hide nodes and their edges, but a hidden intermediary still constrains migration order. A `cycle` group can show just one member if the others are hidden. Remove filters to review the entire cycle.
 
 ## Interpret the report
 

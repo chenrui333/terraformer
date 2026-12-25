@@ -510,14 +510,19 @@ func legacy(from Identity, id string) Edge {
 }
 
 // Iterative Kosaraju with the reverse graph first gives dependency-first
-// components. An unresolved intermediary still constrains its consumers.
+// components. Hidden and unresolved intermediaries still constrain their
+// consumers, so project the selection only when emitting component members.
 func order(nodes []Node, forward, back neighbors, selected []bool) []Group {
 	visited := make([]bool, len(nodes))
 	finish := make([]int, 0, len(nodes))
 	type frame struct{ id, next int }
 	var stack []frame
+	visible := 0
 	for v := range nodes {
-		if visited[v] || selected != nil && !selected[v] {
+		if selected == nil || selected[v] {
+			visible++
+		}
+		if visited[v] {
 			continue
 		}
 		visited[v] = true
@@ -532,16 +537,16 @@ func order(nodes []Node, forward, back neighbors, selected []bool) []Group {
 			}
 			w := adj[top.next]
 			top.next++
-			if !visited[w] && (selected == nil || selected[w]) {
+			if !visited[w] {
 				visited[w] = true
 				stack = append(stack, frame{id: w})
 			}
 		}
 	}
 
-	// Only selected nodes are marked. Clear each mark on assignment.
-	groups := make([]Group, 0, len(finish))
-	keys := make([]string, 0, len(finish))
+	// Clear each mark on assignment.
+	groups := make([]Group, 0, visible)
+	keys := make([]string, 0, visible)
 	var component []int
 	for _, v := range slices.Backward(finish) {
 		if !visited[v] {
@@ -552,7 +557,7 @@ func order(nodes []Node, forward, back neighbors, selected []bool) []Group {
 		start := len(keys)
 		for i := 0; i < len(component); i++ {
 			id := component[i]
-			if !nodes[id].Unresolved {
+			if !nodes[id].Unresolved && (selected == nil || selected[id]) {
 				keys = append(keys, nodes[id].Key)
 			}
 			for _, w := range forward.at(id) {
