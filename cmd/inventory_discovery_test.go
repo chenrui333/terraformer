@@ -31,7 +31,7 @@ func TestInventoryOutputFailure(t *testing.T) {
 					cancel()
 				}
 				return inventory.Snapshot{Version: 1, Provider: "aws", Account: "123456789012", Region: region, Collections: []inventory.Collection{{Type: kinds[0], Status: inventory.Complete, Resources: []inventory.Resource{}}}}, nil
-			})
+			}, nil)
 			var buf bytes.Buffer
 			if mode == "canceled" {
 				cmd.SetOut(&buf)
@@ -54,7 +54,7 @@ func TestInventoryWithoutOutputFiles(t *testing.T) {
 	var buf bytes.Buffer
 	cmd := newInventoryCmd(func(_ context.Context, _, region string, kinds []string) (inventory.Snapshot, error) {
 		return inventory.Snapshot{Version: 1, Provider: "aws", Account: "123456789012", Region: region, Collections: []inventory.Collection{{Type: kinds[0], Status: inventory.Denied, Resources: []inventory.Resource{}}}}, nil
-	})
+	}, nil)
 	cmd.SetOut(&buf)
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true
