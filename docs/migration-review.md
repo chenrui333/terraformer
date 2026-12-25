@@ -31,6 +31,46 @@ The top-level result covers both reviews. Use JSON or Markdown for both sides;
 use `graph` for separate diagrams. No report establishes current traffic or
 authorizes a cutover, deletion or state change.
 
+## Record retention and exclusions
+
+Add `--policy decisions.json` to the two-sided command above. Copy each
+primary resource's **exact** AWS graph key from the corresponding side.
+Keep this file private. Context-only nodes cannot authorize a decision.
+
+```json
+{
+  "version": 1,
+  "declarations": [
+    {
+      "side": "source",
+      "partition": "aws",
+      "key": "aws/111111111111/us-east-1/aws_vpc/vpc-11111111",
+      "classification": "shared_network",
+      "reason": "Other applications still depend on this network",
+      "owner": "network-team",
+      "expires": "2027-12-31",
+      "reference": "review-12"
+    }
+  ]
+}
+```
+
+Use `source` or `destination`. Classifications are `retained`, `shared_network`,
+`shared_database`, `external_controller`, `excluded`, `deferred`, `dual_running`
+and `manual`. The owner and reason are required; the reference and last
+valid UTC date are optional. These are operator decisions, not verified
+ownership. No declaration removes a resource, edge, conflict or comparison
+finding. Every decision requires manual review (detailed exit 6 unless
+incomplete evidence takes precedence). Duplicate declarations are ambiguous;
+unmatched or unverified scopes require better evidence (exit 3). Rescan
+global resources using snapshot v2 to establish the partition.
+
+The report lists classification, status and a side-local node number, not
+owner, reason or reference. Private reports include a linkable fingerprint of
+each declaration so `migration-diff` can detect edits. Keep them restricted.
+`recurring_blocker` events can appear even with exit 0: the issue persists
+but has not changed. Check both detailed reports before taking action.
+
 ## Compare successive reviews
 
 Keep the first bilateral review as a baseline. Collect version 2 snapshots on
@@ -56,7 +96,7 @@ Exit 0 means no detected change, **not** a clean migration; recurring blockers
 may remain. Exit 2 indicates changes, 3 insufficient evidence (including
 unknown freshness or lineage), and 1 invalid input or execution failure.
 Without detailed exits, completed comparisons return 0. Review retained or
-excluded infrastructure separately: no exception removes blockers from this
+excluded infrastructure using `--policy`: no exception removes blockers from this
 report. Context nodes are not primary resources; inspect their graphs separately.
 
 ## Choose a binary
