@@ -154,6 +154,30 @@ func TestInventoryLBRejectNetworkTarget(t *testing.T) {
 	}
 }
 
+func TestInventoryLBScopedHealthDenial(t *testing.T) {
+	second := strings.Replace(testELBGroup, "/demo/", "/allowed/", 1)
+	c := scanTestELB(t, "aws_lb_target_group_attachment", func(action string, v url.Values) string {
+		switch action {
+		case "DescribeTargetGroups":
+			if v.Get("Marker") == "" {
+				return testELBGroups + "<NextMarker>more</NextMarker>"
+			}
+			return strings.Replace(testELBGroups, testELBGroup, second, 1)
+		case "DescribeTags":
+			return testELBTags(v.Get("ResourceArns.member.1"), "")
+		case "DescribeTargetHealth":
+			if v.Get("TargetGroupArn") == testELBGroup {
+				return "denied"
+			}
+			return `<TargetHealthDescriptions><member><Target><Id>10.0.0.1</Id><Port>80</Port></Target></member></TargetHealthDescriptions>`
+		}
+		return ""
+	})
+	if c.Status != inventory.Incomplete || c.Permission != "" || len(c.Resources) != 1 || c.Resources[0].ID != second+",10.0.0.1,80" {
+		t.Fatal(c)
+	}
+}
+
 func TestInventoryLBDrainingTarget(t *testing.T) {
 	c := scanTestELB(t, "aws_lb_target_group_attachment", func(action string, _ url.Values) string {
 		switch action {
