@@ -236,6 +236,9 @@ func inventoryCacheGroups(ctx context.Context, cfg aws.Config, account string, c
 			dataBool(fields, "transit_encryption_enabled", g.TransitEncryptionEnabled)
 			r := s.observe(n, g.ARN, "elasticache", "replicationgroup:"+n, aws.ToString(g.Status) == "available" && g.GlobalReplicationGroupInfo == nil, fields)
 			dataCacheTopology(r, &g)
+			if info := g.GlobalReplicationGroupInfo; info != nil && r.Ownership != "external" && aws.ToString(info.GlobalReplicationGroupId) != "" {
+				r.Links = append(r.Links, inventory.Link{Type: "aws_elasticache_global_replication_group", Relation: "global-group", ID: *info.GlobalReplicationGroupId, Region: "global"})
+			}
 			dataKey(r, "encryption-key", g.KmsKeyId)
 		}
 		return p.Marker, nil
@@ -322,6 +325,7 @@ func inventoryTables(ctx context.Context, cfg aws.Config, account string, c *inv
 			}
 			dataBool(fields, "deletion_protection_enabled", v.DeletionProtectionEnabled)
 			r := s.observe(name, v.TableArn, "dynamodb", "table/"+name, v.TableStatus == "ACTIVE" && len(v.Replicas) == 0 && aws.ToString(v.GlobalTableVersion) == "", fields)
+			s.storageReplicas(r, v)
 			if v.SSEDescription != nil {
 				dataKey(r, "encryption-key", v.SSEDescription.KMSMasterKeyArn)
 			}
