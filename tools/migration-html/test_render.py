@@ -78,6 +78,34 @@ class RendererTest(unittest.TestCase):
         self.assertEqual(data['unattached'], [[0, 'manual', 'unmatched', 1]])
         self.assertEqual(data['progress']['events'], [['new_blocker', 1, 0], ['unrecognized', 0, 1]])
 
+    def test_recurring_blockers_are_not_changes(self):
+        recurring = dict(side='source', kind='recurring_blocker', key=CANARY)
+        changed = dict(side='destination', kind='dependencies_changed')
+        diff = dict(version=1, exit_code=0, events=[recurring])
+        page = render.page(bilateral(), diff)
+        self.assertNotIn('PRIVATE_VALUE', page)
+        data = json.loads(page.split('id="data">')[1].split('</script>')[0])
+        self.assertEqual(data['progress'], dict(code=0, total=1, events=[['recurring_blocker', 1, 0]]))
+        for code, events in [(2, []), (2, [recurring]), (3, [recurring]), (0, [recurring, changed])]:
+            with self.subTest(code=code, events=events), self.assertRaises(ValueError):
+                render.page(bilateral(), dict(version=1, exit_code=code, events=events))
+
+    def test_policy_and_dependency_changes_remain_distinct(self):
+        report = bilateral()
+        statuses = ['active', 'expired', 'unmatched', 'ambiguous', 'unverified']
+        report['reasons'] = ['policy_' + status for status in statuses]
+        report['destination']['nodes'][0]['reasons'] = ['policy_ambiguous']
+        report['reasons'].append('destination_policy_ambiguous')
+        events = [dict(side='source', kind=kind) for kind in
+                  ('policy_changed', 'dependencies_changed', 'configuration_changed', 'recurring_blocker')]
+        page = render.page(report, dict(version=1, exit_code=2, events=events))
+        data = json.loads(page.split('id="data">')[1].split('</script>')[0])
+        self.assertEqual(data['sides'][0]['reasons'], report['reasons'])
+        self.assertEqual(data['sides'][1]['nodes'][0]['reasons'], ['policy_ambiguous'])
+        self.assertEqual(data['progress']['events'], [
+            ['configuration_changed', 1, 0], ['dependencies_changed', 1, 0],
+            ['policy_changed', 1, 0], ['recurring_blocker', 1, 0]])
+
     def test_invalid_supplements(self):
         diff = dict(version=1, exit_code=0, events=[])
         self.assertEqual(render.progress_summary(diff)['total'], 0)

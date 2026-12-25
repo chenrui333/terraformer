@@ -25,7 +25,8 @@ python3 tools/migration-html/render.py current.json review.html --progress progr
 Expand **Progress** for version 1 event counts by side and kind. The diff exit
 code is separate from the current review outcome: 0 means unchanged, 2 means
 changes and 3 means incomplete evidence. Events are not unique resources.
-Unchanged blockers may remain. Verify the input files belong together: the viewer
+Recurring blockers can appear even with diff exit 0. Check the current review
+outcome separately. Verify the input files belong together: the viewer
 cannot authenticate the diff and never joins its events to nodes by ordinal.
 
 ## Read the evidence
