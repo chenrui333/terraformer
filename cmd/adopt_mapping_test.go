@@ -70,6 +70,28 @@ func TestAdoptMigrationExitStatus(t *testing.T) {
 	}
 }
 
+func TestAdoptAWSManagedPolicyIsExternal(t *testing.T) {
+	const snapshot = `{"version":1,"provider":"aws","account":"123456789012","region":"global","collections":[{"type":"aws_iam_policy","status":"complete","resources":[
+		{"id":"arn:aws:iam::aws:policy/service-role/Example","ownership":"external","evidence":["provider-managed"]},
+		{"id":"arn:aws:iam::123456789012:policy/team/Example","ownership":"account","evidence":["caller-account"]}
+	]}]}`
+	state := adoptFile(t, `{"version":4,"resources":[{"mode":"managed","type":"aws_iam_policy","name":"example","provider":"provider[\"registry.terraform.io/hashicorp/aws\"]","instances":[{"attributes":{"id":"arn:aws:iam::123456789012:policy/team/Example"}}]}]}`)
+	args := []string{"--state", state, "--bind", "1:aws:123456789012:global", "--inventory"}
+	r := readAdoption(t, append(args, adoptFile(t, snapshot))...)
+	if len(r.Findings) != 2 || r.Findings[0].Status != "managed" || r.Findings[1].Status != "controller_or_external" || r.Findings[1].Account != "aws" || len(r.Findings[1].Owners) != 0 || r.Findings[1].Readiness != "blocked" {
+		t.Fatalf("AWS-managed policy misclassified: %+v", r)
+	}
+	for _, invalid := range []string{
+		strings.Replace(snapshot, `"external"`, `"account"`, 1),
+		strings.Replace(snapshot, `iam::aws:`, `iam::210987654321:`, 1),
+		strings.Replace(snapshot, `arn:aws:iam::aws:`, `arn:aws-cn:iam::aws:`, 1),
+	} {
+		if out, err := runAdopt(t, append(args, adoptFile(t, invalid))...); err == nil || out != "" {
+			t.Fatal("accepted inconsistent IAM policy ownership")
+		}
+	}
+}
+
 func TestAdoptCatalogScopeAndStateIDs(t *testing.T) {
 	const arn = "arn:aws:ecs:us-west-2:210987654321:cluster/application"
 	inv := adoptFile(t, `{"version":1,"provider":"aws","account":"123456789012","region":"us-east-1","collections":[{"type":"aws_ecs_cluster","status":"complete","resources":[{"id":"`+arn+`","ownership":"account"}]}]}`)
