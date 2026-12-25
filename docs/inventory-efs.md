@@ -1,0 +1,16 @@
+# Amazon EFS inventory
+
+Select these regional AWS types to match identifiers against existing state. None proposes an import. The state keys follow [hashicorp/aws 6.75.0](https://github.com/hashicorp/terraform-provider-aws/tree/v6.75.0/internal/service/efs).
+
+| Type | State key | Required EFS actions (`elasticfilesystem:`) | Relationships |
+| --- | --- | --- | --- |
+| `aws_efs_file_system` | File system ID | `DescribeFileSystems` | Regional KMS key from a key ARN |
+| `aws_efs_access_point` | Access point ID | `DescribeAccessPoints` | Owning file system |
+| `aws_efs_mount_target` | Mount target ID | `DescribeFileSystems`, `DescribeMountTargets` | File system, subnet and VPC |
+| `aws_efs_replication_configuration` | Source file system ID | `DescribeReplicationConfigurations` | Source and destination file systems, source account IAM role |
+
+Mount target discovery queries only verified local parents. A denied child read makes the collection incomplete, even if other parents return targets. Subnet and VPC links are inferred because the network may be shared.
+
+Scan the source region for replication. A destination-region view does not establish another configuration. Destination links require an explicit account and region; a missing destination owner leaves the source observation incomplete rather than assuming a local target. A file system marked `REPLICATING` is not claimed as an independently owned resource.
+
+Only identifiers and ownership evidence are retained. The reader does not request policy documents, and omits paths, POSIX identities, IP addresses, tags, tokens and status messages. Links do not create observations of the referenced resources.
