@@ -95,8 +95,14 @@ func readLBInventory(ctx context.Context, cfg aws.Config, account string, c *inv
 			if lb.VpcId != nil {
 				lbLink(&r, "aws_vpc", *lb.VpcId, "vpc")
 			}
+			if lb.EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic != nil {
+				r.Config["private_link_inbound_rules"] = *lb.EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic
+			}
 			for _, zone := range lb.AvailabilityZones {
 				lbLink(&r, "aws_subnet", aws.ToString(zone.SubnetId), "subnet")
+				for _, address := range zone.LoadBalancerAddresses {
+					networkVisibleTarget(&r, "allocation", "aws_eip", aws.ToString(address.AllocationId))
+				}
 			}
 			for _, sg := range lb.SecurityGroups {
 				lbLink(&r, "aws_security_group", sg, "security-group")
@@ -430,6 +436,9 @@ func (s *lbInventory) groups(ctx context.Context) func(*string) (*string, error)
 			r.Name = aws.ToString(tg.TargetGroupName)
 			r.Config = map[string]string{"target_type": string(tg.TargetType), "protocol": string(tg.Protocol), "ip_address_type": string(tg.IpAddressType)}
 			lbPort(r.Config, tg.Port)
+			if tg.ProtocolVersion != nil {
+				r.Config["protocol_version"] = *tg.ProtocolVersion
+			}
 			if tg.VpcId != nil {
 				lbLink(&r, "aws_vpc", *tg.VpcId, "vpc")
 			}
