@@ -37,8 +37,8 @@ func TestReplayInventoryLargeRows(t *testing.T) {
 	input := io.MultiReader(
 		strings.NewReader(`{"ImportedResource":{"svc":[{"Item":{"payload":"`),
 		strings.NewReader(payload),
-		strings.NewReader(`"}},` + strings.Repeat(`{"Item":{"number":9007199254740993}},`, count) +
-			`{"AdditionalFields":{"number":-0.0012300E+400}}]},"Provider":"aws","Version":"` + version.Version + `"}`),
+		strings.NewReader(`"}},`+strings.Repeat(`{"Item":{"number":9007199254740993}},`, count)+
+			`{"AdditionalFields":{"number":-0.0012300E+400}}]},"Provider":"aws","Version":"`+version.Version+`"}`),
 	)
 	plan, err := decodePlan(input)
 	if err != nil {
