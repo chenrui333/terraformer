@@ -1,0 +1,159 @@
+{
+  "version": 4,
+  "terraform_version": "1.11.4",
+  "serial": 42,
+  "lineage": "e2715f84-e988-4adb-919a-700000000002",
+  "outputs": {},
+  "resources": [
+    {
+      "module": "module.foundation",
+      "mode": "managed",
+      "type": "aws_vpc",
+      "name": "network",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].shared",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "vpc-11111111111111111",
+            "region": "us-east-1"
+          }
+        }
+      ]
+    },
+    {
+      "module": "module.foundation",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "private1",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].shared",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "subnet-11111111111111111",
+            "region": "us-east-1"
+          }
+        }
+      ]
+    },
+    {
+      "module": "module.foundation",
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "private2",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].shared",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "subnet-11111111111111112",
+            "region": "us-east-1"
+          }
+        }
+      ]
+    },
+    {
+      "module": "module.foundation",
+      "mode": "managed",
+      "type": "aws_security_group",
+      "name": "access",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].shared",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "sg-11111111111111111",
+            "region": "us-east-1"
+          }
+        }
+      ]
+    },
+    {
+      "module": "module.foundation",
+      "mode": "managed",
+      "type": "aws_kms_key",
+      "name": "key",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].shared",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "mrk-11111111111111111111111111111111",
+            "region": "us-east-1",
+            "arn": "arn:aws:kms:us-east-1:111111111111:key/mrk-11111111111111111111111111111111",
+            "key_id": "mrk-11111111111111111111111111111111"
+          }
+        }
+      ]
+    },
+    {
+      "module": "module.foundation",
+      "mode": "managed",
+      "type": "aws_secretsmanager_secret",
+      "name": "credential",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].shared",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "arn:aws:secretsmanager:us-east-1:111111111111:secret:ledger/proxy-Ab12Cd",
+            "region": "us-east-1",
+            "arn": "arn:aws:secretsmanager:us-east-1:111111111111:secret:ledger/proxy-Ab12Cd",
+            "name": "ledger/proxy",
+            "kms_key_id": "arn:aws:kms:us-east-1:111111111111:key/mrk-11111111111111111111111111111111"
+          }
+        }
+      ]
+    },
+    {
+      "module": "module.foundation",
+      "mode": "managed",
+      "type": "aws_s3_bucket",
+      "name": "exports",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].shared",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "ledger-exports-111111111111",
+            "region": "us-east-1"
+          }
+        }
+      ]
+    },
+    {
+      "module": "module.foundation",
+      "mode": "managed",
+      "type": "aws_s3_bucket",
+      "name": "archive",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].shared",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "ledger-archive-111111111111",
+            "region": "us-east-1"
+          }
+        }
+      ]
+    },
+    {
+      "module": "module.foundation",
+      "mode": "managed",
+      "type": "aws_s3_bucket_replication_configuration",
+      "name": "replication",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].shared",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "ledger-exports-111111111111",
+            "region": "us-east-1",
+            "bucket": "ledger-exports-111111111111"
+          }
+        }
+      ]
+    }
+  ]
+}

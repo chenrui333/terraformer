@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "workspaces": [
+    {
+      "state": 1,
+      "workspace": "ledger-database",
+      "lineage": "e2715f84-e988-4adb-919a-700000000001",
+      "providers": [
+        {
+          "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].data",
+          "account": "111111111111",
+          "region": "us-east-1"
+        }
+      ]
+    },
+    {
+      "state": 2,
+      "workspace": "ledger-foundation",
+      "lineage": "e2715f84-e988-4adb-919a-700000000002",
+      "providers": [
+        {
+          "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].shared",
+          "account": "111111111111",
+          "region": "us-east-1"
+        }
+      ]
+    }
+  ]
+}
