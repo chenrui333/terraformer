@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Render the AWS inventory matrix from compiled registries and qualification evidence."""
+import json
+from pathlib import Path
+import subprocess
+
+import functional
+from qualify import PINS, version_for_case
+
+ROOT = Path(__file__).resolve().parents[2]
+COLUMNS = ('Offline', 'Full', 'Core', 'Compare', 'Match', 'Import proposal', 'Move proposal', 'Importer', 'Plan fixture')
+
+
+def go_json(*args):
+    return json.loads(subprocess.check_output(['go', 'run', *args], cwd=ROOT))
+
+
+def plan_types(pin):
+    # Only primary-version evidence belongs under this table's version heading.
+    fixtures = set()
+    for case in functional.select(['aws']):
+        if version_for_case(pin, case) == pin['version']:
+            fixtures.update(functional.fixture(case)['expected'])
+    claimed = {kind for kind, level in pin['families'].items() if level == 'P'}
+    if missing := claimed - fixtures:
+        raise ValueError(f'no primary-version plan fixture: {sorted(missing)}')
+    return claimed
+
+
+def matrix(full, core, gap, plans):
+    if not full or full.keys() != core.keys():
+        raise ValueError('missing or inconsistent offline catalog')
+    implemented = {entry['resource'] for entry in gap['terraformer_resources']}
+    documented = {entry['resource'] for entry in gap['docs_resources']}
+    if not implemented or not documented:
+        raise ValueError('missing AWS importer evidence')
+    rows = {}
+    for kind, row in sorted(full.items()):
+        small = core[kind]
+        if row != {**small, 'Linked': row['Linked']} or (small['Linked'] and not row['Linked']):
+            raise ValueError(f'inconsistent profile evidence: {kind}')
+        if (row['Import'] or row['Move']) and not row['Match']:
+            raise ValueError(f'proposal without state matching: {kind}')
+        rows[kind] = (True, row['Linked'], small['Linked'], row['Comparable'], row['Match'],
+                      row['Import'], row['Move'], kind in implemented and kind in documented, kind in plans)
+    return rows
+
+
+def main():
+    pin = json.loads(PINS.read_text())['aws']
+    tool = './tools/inventory-capabilities'
+    full = go_json(tool)
+    core = go_json('-tags=tfm_select,tfm_aws,tfm_local,tfm_aws_core,disable_grpc_modules,grpcnotrace', tool)
+    gap = go_json('./tools/aws-gap-inventory', '-format', 'json')
+    rows = matrix(full, core, gap, plan_types(pin))
+    print('''# AWS inventory capabilities
+
+Generated with `python3 tests/providers/inventory_capabilities.py`. Do not edit by hand.
+
+Each row is an AWS type registered for **offline** snapshots. This is not a list of all
+Terraformer importers or all AWS provider resources. Counts are independent.
+
+- **Full / Core**: discovery reader linked in the default build / `infra -aws-core`.
+  A reader does not guarantee permissions, completeness or ownership. Builds without
+  AWS have no AWS readers.
+- **Compare**: the offline comparator reviews identical, complete empty collections
+  in the correct scope. Comparison covers public projections, not full provider state.
+- **Match**: the catalog defines a state identity pattern. Individual IDs and scope
+  still have to match. A display name is not evidence of identity.
+- **Import / Move proposal**: adoption allows this type of suggestion in principle.
+  [Ownership, coverage and destination checks](adoption.md) can still withhold it.
+  This neither runs Terraform nor depends on a Terraformer importer.
+- **Importer**: both the [AWS source scan](aws-gap-inventory.md) and [service guide](aws.md)
+  list this type for Terraformer import. This is static evidence, not an upstream
+  `ImportState` check or proof of a successful refresh. No means not confirmed by both.
+- **Plan fixture**: a `P` claim in `tests/providers/pins.json` backed by a functional
+  fixture expecting this type at the named version. This covers the import harness,
+  not live AWS, every resource variant, or inventory/adoption behavior. Generating
+  this report does not rerun the plans.
+
+## Refresh
+
+From the repository root, run `python3 tests/providers/inventory_capabilities.py`
+with Go and Python 3.11+ and capture stdout in a temporary file. Replace
+`docs/inventory-capabilities.md` only after success and review the diff. The AWS
+inventory capabilities check uploads the generated file even on drift. After merging
+parallel changes, use the artifact from the combined revision, not either branch's table.
+''')
+    print(f"## {pin['source']} {pin['version']} — {len(rows)} registered types\n")
+    print('| Type | ' + ' | '.join(COLUMNS) + ' |')
+    print('| --- |' + ' ---: |' * len(COLUMNS))
+    print('| **Total** | ' + ' | '.join(str(sum(column)) for column in zip(*rows.values())) + ' |')
+    for kind, values in rows.items():
+        print(f'| `{kind}` | ' + ' | '.join('yes' if value else 'no' for value in values) + ' |')
+
+
+if __name__ == '__main__':
+    main()
