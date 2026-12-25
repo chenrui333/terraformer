@@ -92,9 +92,11 @@ func computeARN(raw, service, region, account string) string {
 }
 
 func computeLinks(r *inventory.Resource, relation, kind string, ids ...string) {
+	// Compute APIs report network IDs but not the owner of a shared VPC.
+	inferred := kind == "aws_vpc" || kind == "aws_subnet" || kind == "aws_security_group"
 	for _, id := range ids {
 		if id != "" {
-			r.Links = append(r.Links, inventory.Link{Relation: relation, Type: kind, ID: id})
+			r.Links = append(r.Links, inventory.Link{Relation: relation, Type: kind, ID: id, Inferred: inferred})
 		}
 	}
 }

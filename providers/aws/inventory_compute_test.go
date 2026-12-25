@@ -57,7 +57,7 @@ func TestInventoryComputeEKS(t *testing.T) {
 		kind, id, ownership, field, value string
 		link                              inventory.Link
 	}{
-		{"cluster", "dev", "account", "version", "1.34", inventory.Link{Relation: "subnet", Type: "aws_subnet", ID: "subnet-12345678"}},
+		{"cluster", "dev", "account", "version", "1.34", inventory.Link{Relation: "subnet", Type: "aws_subnet", ID: "subnet-12345678", Inferred: true}},
 		{"node_group", "dev:blue", "account", "capacity_type", "SPOT", inventory.Link{Relation: "backing-group", Type: "aws_autoscaling_group", ID: "pool"}},
 		{"addon", "dev:vpc-cni", "unknown", "", "", inventory.Link{Relation: "cluster", Type: "aws_eks_cluster", ID: "dev"}},
 		{"pod_identity_association", "dev,a-1", "external", "role_arn", role, inventory.Link{Relation: "managed-by", Type: "aws_eks_addon", ID: "dev:vpc-cni"}},
@@ -116,7 +116,7 @@ func TestInventoryComputeEKS(t *testing.T) {
 					t.Fatal(r.Links)
 				}
 			case "node_group":
-				if !slices.Contains(r.Links, inventory.Link{Relation: "remote-access-source", Type: "aws_security_group", ID: "sg-12345678"}) || !slices.Contains(r.Links, inventory.Link{Relation: "remote-access-group", Type: "aws_security_group", ID: "sg-01234567"}) {
+				if !slices.Contains(r.Links, inventory.Link{Relation: "remote-access-source", Type: "aws_security_group", ID: "sg-12345678", Inferred: true}) || !slices.Contains(r.Links, inventory.Link{Relation: "remote-access-group", Type: "aws_security_group", ID: "sg-01234567", Inferred: true}) {
 					t.Fatal(r.Links)
 				}
 			case "pod_identity_association":

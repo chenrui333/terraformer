@@ -4,6 +4,8 @@ Select the following regional types in an [inventory scan](inventory.md). A chil
 
 Repeated identities, inconsistent parent or role metadata, and interrupted pagination mark the affected collection incomplete. Earlier valid observations are retained. Access principals and Pod Identity target roles can refer to another account in the same AWS partition.
 
+VPC, subnet and security group links are inferred. Compute responses report these IDs but do not identify their owner in shared networks.
+
 ## EKS
 
 Each type requires `eks:ListClusters`, plus the following EKS actions. IDs include the cluster where a child name alone would be ambiguous.
