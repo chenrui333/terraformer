@@ -103,7 +103,7 @@ func TestInventoryCapacityManagedInstances(t *testing.T) {
 
 func TestInventoryCapacityReplication(t *testing.T) {
 	for _, region := range []string{"us-west-2", "cn-north-1"} {
-		c := computeFixture(t, "aws_ecr_replication_configuration", func(r *http.Request) (*http.Response, error) {
+		c := computeFixture(t, "aws_ecr_replication_configuration", func(*http.Request) (*http.Response, error) {
 			return discoveryXML(200, `{"registryId":"123456789012","replicationConfiguration":{"rules":[{"destinations":[{"registryId":"222222222222","region":"`+region+`"},{"registryId":"123456789012","region":"us-west-1"}],"repositoryFilters":[{"filter":"private-response","filterType":"PREFIX_MATCH"}]}]}}`)
 		})
 		if region == "cn-north-1" {
