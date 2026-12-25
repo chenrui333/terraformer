@@ -49,7 +49,7 @@ func TestInventoryIdentityRDSManagedSecrets(t *testing.T) {
 		}
 		return identityJSON(200, `{"SecretList":[
 			{"ARN":"`+prefix+cluster+`-xmJRDx","Name":"`+cluster+`","OwningService":"rds"},
-			{"ARN":"`+prefix+instance+`-xy123Z","Name":"`+instance+`","OwningService":"rds"},
+			{"ARN":"`+prefix+instance+`-xy123Z","Name":"`+instance+`"},
 			{"ARN":"`+prefix+`user/app-abc123","Name":"user/app"}
 		]}`)
 	})

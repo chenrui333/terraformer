@@ -157,7 +157,8 @@ func inventoryDataRDS(ctx context.Context, cfg aws.Config, account string, c *in
 			}
 			return p.Marker, nil
 		case "aws_rds_cluster_instance":
-			p, err := db.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{Marker: token, Filters: []rdstypes.Filter{{Name: aws.String("engine"), Values: []string{"aurora", "aurora-mysql", "aurora-postgresql"}}}})
+			// RDS can reject the entire filter if it contains the retired "aurora" name.
+			p, err := db.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{Marker: token, Filters: []rdstypes.Filter{{Name: aws.String("engine"), Values: []string{"aurora-mysql", "aurora-postgresql"}}}})
 			if err != nil {
 				return nil, err
 			}
