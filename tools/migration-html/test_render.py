@@ -58,6 +58,41 @@ class RendererTest(unittest.TestCase):
         self.assertEqual(data['pairs'], [[1, 1]])
         self.assertNotIn('PRIVATE_VALUE', page)
 
+    def test_progress_and_decisions(self):
+        report = bilateral()
+        report['decisions'] = [
+            dict(side='source', node=1, classification='retained', status='active', note=CANARY),
+            dict(side='destination', node=1, classification=CANARY, status=CANARY),
+            dict(side='source', classification='manual', status='unmatched', key=CANARY)]
+        events = [dict(side='source', kind='new_blocker', key=CANARY, type=CANARY, service=CANARY),
+                  dict(side='destination', kind=CANARY)]
+        diff = dict(version=1, exit_code=2, events=events)
+        page = render.page(report, diff)
+        self.assertEqual(page, render.page(report, {**diff, 'events': events[::-1]}))
+        self.assertNotIn('PRIVATE_VALUE', page)
+        data = json.loads(page.split('id="data">')[1].split('</script>')[0])
+        left, right = data['sides']
+        self.assertTrue(left['nodes'][0]['blocked'])
+        self.assertEqual(left['nodes'][0]['decisions'], [['retained', 'active']])
+        self.assertEqual(right['nodes'][0]['decisions'], [['unrecognized', 'unrecognized']])
+        self.assertEqual(data['unattached'], [[0, 'manual', 'unmatched', 1]])
+        self.assertEqual(data['progress']['events'], [['new_blocker', 1, 0], ['unrecognized', 0, 1]])
+
+    def test_invalid_supplements(self):
+        diff = dict(version=1, exit_code=0, events=[])
+        self.assertEqual(render.progress_summary(diff)['total'], 0)
+        for report, progress in [(review(), diff), (bilateral(), review()),
+                                 (bilateral(), {**diff, 'exit_code': 1}),
+                                 (bilateral(), {**diff, 'version': 2}),
+                                 (bilateral(), dict(version=1, exit_code=2,
+                                                    events=[dict(side=CANARY, kind='new_blocker')]))]:
+            with self.assertRaises(ValueError):
+                render.page(report, progress)
+        for node in (True, 0, 3, CANARY):
+            with self.assertRaises(ValueError):
+                render.page({**review(), 'decisions': [
+                    dict(side='source', node=node, classification='manual', status='active')]})
+
     def test_reject_invalid_time(self):
         with self.assertRaises(ValueError):
             render.page({**review(), 'observation': {'completed_at': CANARY}})
