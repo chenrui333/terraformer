@@ -26,14 +26,14 @@ func TestGraphCommand(t *testing.T) {
 		}
 		return "--inventory=" + path
 	}
-	a := input("a.json", `{"version":1,"provider":"aws","account":"a","region":"west","collections":[
+	a := input("a.json", `{"version":1,"provider":"aws","account":"111111111111","region":"us-west-2","collections":[
  {"type":"aws_subnet","status":"complete","resources":[{"id":"sub/1","ownership":"account","dependencies":["shared"],"config":{"private":"canary"}}]},
  {"type":"aws_vpc","status":"incomplete","resources":[{"id":"shared","ownership":"external"}]},
  {"type":"aws_security_group","status":"complete","resources":[{"id":"sg","ownership":"unknown","links":[
  {"type":"aws_vpc","id":"shared","relation":"vpc"},{"type":"aws_vpc","id":"shared","relation":"also"},
- {"type":"aws_vpc","account":"b","id":"shared","relation":"peer"},
- {"type":"aws_vpc","region":"east","id":"shared","relation":"missing\"\n","inferred":true}]}]}]}`)
-	b := input("b.json", `{"version":1,"provider":"aws","account":"b","region":"west","collections":[{"type":"aws_vpc","status":"complete","resources":[{"id":"shared","ownership":"account"}]},{"type":"aws_subnet","status":"denied","resources":[]}]}`)
+ {"type":"aws_vpc","account":"222222222222","id":"shared","relation":"peer"},
+ {"type":"aws_vpc","region":"us-east-1","id":"shared","relation":"missing\"\n","inferred":true}]}]}]}`)
+	b := input("b.json", `{"version":1,"provider":"aws","account":"222222222222","region":"us-west-2","collections":[{"type":"aws_vpc","status":"complete","resources":[{"id":"shared","ownership":"account"}]},{"type":"aws_subnet","status":"denied","resources":[]}]}`)
 	execute := func(wantErr bool, args ...string) string {
 		t.Helper()
 		root := NewCmdRoot()
@@ -55,17 +55,17 @@ func TestGraphCommand(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &report); err != nil {
 		t.Fatal(err)
 	}
-	const shared = "aws/a/west/aws_vpc/shared"
-	if report.Coverage["aws/b/west/aws_subnet"] != "denied" || report.Coverage["aws/a/west/aws_vpc"] != "incomplete" || len(report.Nodes) != 5 || len(report.MigrationOrder) != 4 {
+	const shared = "aws/111111111111/us-west-2/aws_vpc/shared"
+	if report.Coverage["aws/222222222222/us-west-2/aws_subnet"] != "denied" || report.Coverage["aws/111111111111/us-west-2/aws_vpc"] != "incomplete" || len(report.Nodes) != 5 || len(report.MigrationOrder) != 4 {
 		t.Fatal(raw)
 	}
-	if !slices.Contains(report.Nodes, relationships.Node{Key: shared, Ownership: "external", Dependents: 2}) || !slices.Contains(report.Nodes, relationships.Node{Key: "aws/a/east/aws_vpc/shared", Unresolved: true, Dependents: 1}) {
+	if !slices.Contains(report.Nodes, relationships.Node{Key: shared, Ownership: "external", Dependents: 2}) || !slices.Contains(report.Nodes, relationships.Node{Key: "aws/111111111111/us-east-1/aws_vpc/shared", Unresolved: true, Dependents: 1}) {
 		t.Fatal(raw)
 	}
-	if !slices.Contains(report.Edges, relationships.Reference{From: "aws/a/west/aws_security_group/sg", To: "aws/b/west/aws_vpc/shared", Relation: "peer", CrossAccount: true}) {
+	if !slices.Contains(report.Edges, relationships.Reference{From: "aws/111111111111/us-west-2/aws_security_group/sg", To: "aws/222222222222/us-west-2/aws_vpc/shared", Relation: "peer", CrossAccount: true}) {
 		t.Fatal(raw)
 	}
-	forward := execute(false, a, b, "--root=aws/a/west/aws_subnet/sub%2F1")
+	forward := execute(false, a, b, "--root=aws/111111111111/us-west-2/aws_subnet/sub%2F1")
 	if !strings.Contains(forward, `"inferred":true`) || !strings.Contains(forward, `"dependents":2`) || strings.Contains(forward, "/sg\"") {
 		t.Fatal(forward)
 	}
@@ -108,8 +108,8 @@ func TestGraphMigrationOrder(t *testing.T) {
 
 func TestGraphClusterScope(t *testing.T) {
 	role := inventory.Resource{ID: "app", Ownership: "account"}
-	aws := inventory.Snapshot{Version: 1, Provider: "aws", Account: "123", Region: "global", Collections: []inventory.Collection{{Type: "aws_iam_role", Status: inventory.Complete, Resources: []inventory.Resource{role}}}}
-	link := inventory.Link{Type: "aws_iam_role", Account: "123", Region: "global", ID: "app", Relation: "irsa"}
+	aws := inventory.Snapshot{Version: 1, Provider: "aws", Account: "111111111111", Region: "global", Collections: []inventory.Collection{{Type: "aws_iam_role", Status: inventory.Complete, Resources: []inventory.Resource{role}}}}
+	link := inventory.Link{Type: "aws_iam_role", Account: "111111111111", Region: "global", ID: "app", Relation: "irsa"}
 	service := inventory.Resource{ID: "ns/app", Ownership: "unknown", Links: []inventory.Link{link}}
 	cluster := inventory.Snapshot{Version: 1, Provider: "kubernetes", Account: "cluster", Region: "west", Collections: []inventory.Collection{{Type: "ServiceAccount", Status: inventory.Incomplete, Resources: []inventory.Resource{service}}}}
 	inputs := []inventory.Snapshot{cluster, aws}
@@ -118,7 +118,7 @@ func TestGraphClusterScope(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	report, err := relationships.Build(inputs, nil, "aws/123/global/aws_iam_role/app", true)
+	report, err := relationships.Build(inputs, nil, "aws/"+aws.Account+"/global/aws_iam_role/app", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestGraphClusterScope(t *testing.T) {
 func TestGraphSharedAWSOwner(t *testing.T) {
 	const owner = "111111111111"
 	const participant = "222222222222"
-	const vpc = "aws/111111111111/west/aws_vpc/vpc-1"
+	const vpc = "aws/111111111111/us-west-2/aws_vpc/vpc-1"
 	network := func(account string) inventory.Snapshot {
 		resource := inventory.Resource{ID: "vpc-1", Ownership: "account", Evidence: []string{"caller-account"}, Config: map[string]string{"cidr": "10.0.0.0/16"}}
 		if account != owner {
@@ -142,7 +142,7 @@ func TestGraphSharedAWSOwner(t *testing.T) {
 			resource.OwnerAccount = owner
 			resource.Evidence = []string{"foreign-account"}
 		}
-		return inventory.Snapshot{Provider: "aws", Account: account, Region: "west", Version: 1, Collections: []inventory.Collection{
+		return inventory.Snapshot{Provider: "aws", Account: account, Region: "us-west-2", Version: 1, Collections: []inventory.Collection{
 			{Type: "aws_vpc", Status: inventory.Complete, Resources: []inventory.Resource{resource}},
 		}}
 	}
