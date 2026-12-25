@@ -64,6 +64,55 @@ func TestInventoryDataAurora(t *testing.T) {
 	}
 }
 
+func TestInventoryDataARNBoundaries(t *testing.T) {
+	c := dataScan(t, "aws_db_parameter_group", func(*http.Request) (*http.Response, error) {
+		return discoveryXML(200, `<DescribeDBParameterGroupsResponse><DescribeDBParameterGroupsResult><DBParameterGroups>
+<DBParameterGroup><DBParameterGroupName>foreign</DBParameterGroupName><DBParameterGroupFamily>mysql8.0</DBParameterGroupFamily><DBParameterGroupArn>arn:aws:rds:us-east-1:222222222222:pg:foreign</DBParameterGroupArn></DBParameterGroup>
+<DBParameterGroup><DBParameterGroupName>wrong</DBParameterGroupName><DBParameterGroupFamily>mysql8.0</DBParameterGroupFamily><DBParameterGroupArn>arn:aws-cn:rds:us-east-1:123456789012:pg:wrong</DBParameterGroupArn></DBParameterGroup>
+</DBParameterGroups></DescribeDBParameterGroupsResult></DescribeDBParameterGroupsResponse>`)
+	})
+	if c.Status != inventory.Incomplete || len(c.Resources) != 1 || c.Resources[0].ID != "foreign" || c.Resources[0].OwnerAccount != "222222222222" {
+		t.Fatal(c)
+	}
+}
+
+func TestInventoryDataDetailFailurePreservesSiblings(t *testing.T) {
+	for _, kind := range []string{"aws_opensearch_domain", "aws_dynamodb_table", "aws_s3_bucket_replication_configuration"} {
+		t.Run(kind, func(t *testing.T) {
+			calls := 0
+			c := dataScan(t, kind, func(*http.Request) (*http.Response, error) {
+				calls++
+				if calls == 2 {
+					if kind == "aws_s3_bucket_replication_configuration" {
+						return discoveryXML(403, `<Error><Code>AccessDenied</Code><Message>private-response</Message></Error>`)
+					}
+					return discoveryXML(403, `{"__type":"AccessDeniedException","message":"private-response"}`)
+				}
+				switch kind {
+				case "aws_opensearch_domain":
+					if calls == 1 {
+						return discoveryXML(200, `{"DomainNames":[{"DomainName":"denied"},{"DomainName":"app"}]}`)
+					}
+					return discoveryXML(200, `{"DomainStatus":{"DomainName":"app","ARN":"arn:aws:es:us-east-1:123456789012:domain/app","EngineVersion":"OpenSearch_2.13"}}`)
+				case "aws_dynamodb_table":
+					if calls == 1 {
+						return discoveryXML(200, `{"TableNames":["denied","app"]}`)
+					}
+					return discoveryXML(200, `{"Table":{"TableName":"app","TableArn":"arn:aws:dynamodb:us-east-1:123456789012:table/app"}}`)
+				default:
+					if calls == 1 {
+						return discoveryXML(200, `<ListAllMyBucketsResult><Buckets><Bucket><Name>denied</Name><BucketRegion>us-east-1</BucketRegion></Bucket><Bucket><Name>app</Name><BucketRegion>us-east-1</BucketRegion></Bucket></Buckets></ListAllMyBucketsResult>`)
+					}
+					return discoveryXML(200, `<ReplicationConfiguration><Rule><Status>Enabled</Status><Destination><Bucket>arn:aws:s3:::backup</Bucket></Destination></Rule></ReplicationConfiguration>`)
+				}
+			})
+			if c.Status != inventory.Incomplete || c.Permission != "" || len(c.Resources) != 1 || c.Resources[0].Name != "app" {
+				t.Fatal(c)
+			}
+		})
+	}
+}
+
 func TestInventoryDataGroupPages(t *testing.T) {
 	for _, mode := range []string{"success", "later-denied", "denied", "malformed"} {
 		t.Run(mode, func(t *testing.T) {
