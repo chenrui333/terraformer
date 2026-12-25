@@ -31,6 +31,34 @@ The top-level result covers both reviews. Use JSON or Markdown for both sides;
 use `graph` for separate diagrams. No report establishes current traffic or
 authorizes a cutover, deletion or state change.
 
+## Compare successive reviews
+
+Keep the first bilateral review as a baseline. Collect version 2 snapshots on
+each side for timestamp and partition evidence. Generate both reviews with
+`--format json --show-identities` in a private directory (`umask 077`).
+These files reveal graph keys, scope and stable fingerprints of state lineages.
+A fingerprint is linkable, not anonymous. Redacted reports and legacy global
+snapshots without partition evidence cannot safely be joined.
+
+```sh
+terraformer migration-diff --before previous-review.json --after current-review.json --detailed-exitcode
+```
+
+The version 1 change list omits keys unless you explicitly request
+`--show-identities` again. Group by `side`, `service`, `type` and `stage`.
+The two accounts, regions and partitions must stay fixed. Node numbers and
+state flag order are not identities. A changed observed pairing can mean a
+mapping edit or lost coverage; check the reviewed files. A new observation
+need not be newly created. A missing observation in a complete scan is
+not proof of deletion. Timestamps are supplied claims, not verified clocks.
+
+Exit 0 means no detected change, **not** a clean migration; recurring blockers
+may remain. Exit 2 indicates changes, 3 insufficient evidence (including
+unknown freshness or lineage), and 1 invalid input or execution failure.
+Without detailed exits, completed comparisons return 0. Review retained or
+excluded infrastructure separately: no exception removes blockers from this
+report. Context nodes are not primary resources; inspect their graphs separately.
+
 ## Choose a binary
 
 | Build | AWS discovery | Offline Kubernetes list and correlation | Offline AWS graph, comparison, state review | GCS publication and recovery |

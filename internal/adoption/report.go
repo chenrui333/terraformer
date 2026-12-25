@@ -40,6 +40,8 @@ type Finding struct {
 }
 
 type Report struct {
+	// LineageIDs are local join keys only, never state addresses or labels.
+	LineageIDs  []string `json:"-"`
 	outside     map[scopedClaim][]int
 	Version     int       `json:"version"`
 	Region      string    `json:"region"`

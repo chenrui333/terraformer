@@ -39,6 +39,7 @@ type Edge struct {
 }
 
 type Report struct {
+	Observation *Observation       `json:"observation,omitempty"`
 	Destination *Report            `json:"destination,omitempty"`
 	Matches     []comparison.Match `json:"matches,omitempty"`
 	Version     int                `json:"version"`
