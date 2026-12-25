@@ -1,0 +1,32 @@
+# AWS audit metadata inventory
+
+Select these types in a regional [inventory scan](inventory.md). They support
+state comparison, not import proposals. A link describes a reference, not
+ownership of the target.
+
+| Type | Read permission | State ID | What the scan records |
+| --- | --- | --- | --- |
+| `aws_cloudwatch_log_group` | `logs:DescribeLogGroups` | Full group name | Class, retention days, deletion protection and KMS key |
+| `aws_flow_log` | `ec2:DescribeFlowLogs` | Flow log ID | Status, traffic type, aggregation interval, destination type, S3 bucket name and scoped links |
+| `aws_backup_vault` | `backup:ListBackupVaults` | Standard vault name | State, lock flag, minimum and maximum retention days and KMS key |
+
+The scan does not request linked log accounts. A group or vault without an
+owner ARN remains unverified. Foreign owners stay external. Groups under
+`/aws/` or `/aws-managed/`, delivery-class groups, the default vault,
+`aws-` vaults and vaults not confirmed available are not claimed. Service
+vaults under `aws/` and nonstandard vault types are excluded. Missing retention
+values are omitted, not converted to zero. Vault lock bounds do not describe
+the retention period of any individual recovery point.
+
+EC2 does not report a flow log owner. A delivery role, source network or
+log destination does not establish ownership. IAM role links keep the role
+account and global scope. Log group ARNs and KMS key ARNs retain their
+account and region. A group name alone or an unscoped VPC, subnet or transit
+gateway ID yields only an inferred link. S3 bucket ARNs lack owner and region,
+so only the bucket name is retained. Firehose is identified by destination
+type only.
+
+No events, streams, log contents, policies, credentials or recovery points
+are requested. Snapshots omit object prefixes, log formats, delivery error
+messages and request identifiers. An interrupted or repeated page cursor
+makes the collection incomplete; it cannot establish absence.
