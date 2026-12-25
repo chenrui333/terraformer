@@ -3,43 +3,21 @@
 import argparse
 import json
 import os
+import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 
 # Only recognized vocabulary may leave this process, even in hidden page data.
-TYPES = set('''
-aws_acm_certificate aws_autoscaling_group aws_autoscaling_schedule aws_db_instance
-aws_db_parameter_group aws_db_proxy aws_db_proxy_target aws_db_subnet_group
-aws_dms_replication_config aws_dms_replication_instance aws_dms_replication_subnet_group
-aws_dynamodb_table aws_ec2_managed_prefix_list aws_ec2_transit_gateway
-aws_ec2_transit_gateway_peering_attachment aws_ec2_transit_gateway_route
-aws_ec2_transit_gateway_route_table aws_ec2_transit_gateway_route_table_association
-aws_ec2_transit_gateway_route_table_propagation aws_ec2_transit_gateway_vpc_attachment
-aws_ecr_lifecycle_policy aws_ecr_repository aws_ecs_cluster aws_ecs_service
-aws_ecs_task_definition aws_egress_only_internet_gateway aws_eip aws_eks_access_entry
-aws_eks_access_policy_association aws_eks_addon aws_eks_cluster aws_instance
-aws_eks_identity_provider_config aws_eks_node_group aws_eks_pod_identity_association
-aws_elasticache_replication_group aws_iam_instance_profile aws_iam_openid_connect_provider
-aws_iam_policy aws_iam_role aws_internet_gateway aws_kms_alias aws_kms_key
-aws_lambda_function aws_launch_template aws_lb aws_lb_listener aws_lb_listener_certificate
-aws_lb_listener_rule aws_lb_target_group aws_lb_target_group_attachment aws_nat_gateway
-aws_network_acl aws_opensearch_domain aws_ram_principal_association aws_ram_resource_association
-aws_ram_resource_share aws_rds_cluster aws_rds_cluster_instance aws_rds_cluster_parameter_group
-aws_route53_record aws_route53_zone aws_route_table aws_route_table_association aws_s3_bucket
-aws_s3_bucket_ownership_controls aws_s3_bucket_policy aws_s3_bucket_public_access_block
-aws_s3_bucket_replication_configuration aws_s3_bucket_server_side_encryption_configuration
-aws_s3_bucket_versioning aws_secretsmanager_secret aws_security_group aws_ssm_parameter
-aws_subnet aws_vpc aws_vpc_endpoint aws_vpc_endpoint_service
-aws_vpc_endpoint_service_allowed_principal aws_vpc_peering_connection
-aws_vpc_security_group_egress_rule aws_vpc_security_group_ingress_rule
-'''.split())
+ROOT = Path(__file__).resolve().parents[2]
+CATALOG = ROOT / 'docs' / 'inventory-capabilities.md'
 REASONS = set('''
 managed expected_difference shared ready_for_review context_only missing_dependency
 insufficient_discovery external unknown_ownership state_not_supplied unsupported
 no_observations state_out_of_scope state_only manual_migration duplicate_ownership
 review_ownership configuration_not_observed ownership_review unresolved_identity
 configuration_drift missing_destination inferred_dependency cycle blocked_dependency
-cross_state_conflict unverified_partition unexpected_destination source_review_required
+cross_state_conflict other_side_owner unverified_partition unexpected_destination source_review_required
 '''.split())
 REASONS |= {'destination_' + reason for reason in REASONS}
 STATUS = {'complete', 'denied', 'unavailable', 'incomplete', 'not_collected'}
@@ -74,7 +52,33 @@ def reasons(row):
     return [label(reason, REASONS) for reason in array(row['reasons'])]
 
 
-def side(report):
+def parse(text):
+    def unique(pairs):
+        obj = {}
+        for key, value in pairs:
+            require(key not in obj)
+            obj[key] = value
+        return obj
+
+    return json.loads(text, object_pairs_hook=unique)
+
+
+def completion(report):
+    if 'observation' not in report:
+        return None
+    timestamp = report['observation']['completed_at']
+    match = re.fullmatch(r'([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})'
+                         r'(?:\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})', timestamp)
+    require(match)
+    # Go emits RFC3339Nano; only display whole seconds, including on Python 3.9.
+    instant = datetime.strptime(''.join(match.groups()), '%Y-%m-%dT%H:%M:%S%z')
+    utc = instant.astimezone(timezone.utc)
+    if utc == datetime.min.replace(tzinfo=timezone.utc):
+        return None
+    return utc.strftime('%Y-%m-%d %H:%M:%S UTC')
+
+
+def side(report, types):
     nodes, edges, items, ids = [], [], {}, set()
     code = number(report['exit_code'], 0)
     require(code in (0, 2, 3, 5, 6))
@@ -88,9 +92,10 @@ def side(report):
             require(key not in items)
             items[key] = node
         nodes.append(dict(number=node, item=item,
-                          type=label(row['type'], TYPES) if 'type' in row else 'context',
+                          type=label(row['type'], types) if 'type' in row else 'context',
                           ownership=label(row['ownership'], {'account', 'external', 'unknown'}),
                           states=[number(s) for s in array(row['states'])],
+                          other_side_states=[number(s) for s in array(row.get('other_side_states', []))],
                           stage=number(row['stage'], 0), cycle=number(row.get('cycle', 0), 0),
                           blocked=flag(row['blocked']), reasons=reasons(row)))
     for row in array(report['edges']):
@@ -98,11 +103,11 @@ def side(report):
         require(start in ids and end in ids)
         edges.append(dict(start=start, end=end, inferred=flag(row['inferred']),
                           cross=flag(row['cross_account'])))
-    coverage = [dict(type=label(c['type'], TYPES), source=label(c['source'], STATUS),
+    coverage = [dict(type=label(c['type'], types), source=label(c['source'], STATUS),
                      destination=label(c['destination'], STATUS)) for c in array(report['coverage'])]
     changes = [label(c['kind'], {'unknown', 'ambiguous', 'drift', 'expected'})
                for c in array(report['changes'])]
-    return dict(code=code, reasons=reasons(report), nodes=nodes, edges=edges,
+    return dict(code=code, completed=completion(report), reasons=reasons(report), nodes=nodes, edges=edges,
                 coverage=coverage, changes=changes), items
 
 
@@ -110,12 +115,14 @@ def page(report):
     try:
         version = number(report['version'])
         require(version in (1, 2))
-        source, left = side(report)
+        types = set(re.findall(r'^\| `(aws_[a-z0-9_]+)` \|', CATALOG.read_text(encoding='utf-8'), re.M))
+        require(types)
+        source, left = side(report, types)
         sides, pairs = [source], []
         if version == 2:
             target = report['destination']
             require(number(target['version']) == 1 and 'destination' not in target)
-            destination, right = side(target)
+            destination, right = side(target, types)
             sides.append(destination)
             for match in array(report.get('matches', [])):
                 kind = match['type']
@@ -123,7 +130,7 @@ def page(report):
                               right[kind, number(match['destination_item'])]])
         else:
             require('destination' not in report and 'matches' not in report)
-    except (KeyError, TypeError) as error:
+    except (KeyError, TypeError, OverflowError) as error:
         raise ValueError('Invalid migration review') from error
     data = json.dumps(dict(sides=sides, pairs=pairs), separators=(',', ':')).replace('<', r'\u003c')
     template = Path(__file__).with_name('review.html').read_text(encoding='utf-8')
@@ -136,7 +143,7 @@ def main():
     parser.add_argument('output', type=Path)
     args = parser.parse_args()
     try:
-        html = page(json.loads(args.report.read_text(encoding='utf-8')))
+        html = page(parse(args.report.read_text(encoding='utf-8')))
         with open(args.output, 'x', encoding='utf-8',
                   opener=lambda path, flags: os.open(path, flags, 0o600)) as out:
             out.write(html)

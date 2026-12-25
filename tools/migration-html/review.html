@@ -62,7 +62,7 @@ function guidance(parent, reasons) {
   for (const reason of reasons) {
     const r = reason.replace(/^destination_/, '');
     let advice = 'Check the original report and confirm scope with the responsible owner.';
-    if (/duplicate|conflict|partition|state_out/.test(r)) advice = 'Verify state lineages, provider bindings and account boundaries before resolving claims.';
+    if (/duplicate|conflict|partition|state_out|other_side_owner/.test(r)) advice = 'Verify state lineages, provider bindings and account boundaries before resolving claims.';
     else if (/dependency|cycle|shared/.test(r)) advice = 'Trace prerequisites and consumers. Verify inferred links and review cycles together.';
     else if (/state_not|ownership|external|state_only/.test(r)) advice = 'Collect authoritative states and check controllers. Missing evidence does not mean unowned.';
     else if (/discovery|observ|missing_destination/.test(r)) advice = 'Check permissions and collection scope. Repeat incomplete scans and verify omitted configuration separately.';
@@ -77,7 +77,8 @@ const indexes = sides.map((side, i) => {
     n.label = `${names[i]} #${n.number} · ${n.type}`;
     n.side = names[i];
     n.level = n.blocked ? 'Blocked' : n.cycle || !n.stage || n.reasons.includes('shared') || n.reasons.includes('unrecognized') ? 'Review' : 'Observed';
-    n.owner = n.ownership + (n.states.length ? ' · state ' + n.states.join(', ') : ' · no state listed');
+    n.owner = n.ownership + (n.states.length ? ' · state ' + n.states.join(', ') : ' · no local state listed');
+    if (n.other_side_states.length) n.owner += ` · ${names[1-i]} state ` + n.other_side_states.join(', ');
     n.search = [n.label, n.owner, ...n.reasons, ...n.reasons.map(words)].join(' ').toLowerCase();
     n.requires = []; n.consumers = []; n.matches = [];
     nodes.push(n);
@@ -103,6 +104,7 @@ for (const level of levels) $('severity').add(new Option(`${level} (${nodes.filt
 for (const [i,s] of sides.entries()) $('side').add(new Option(`${names[i]} (${s.nodes.length})`, names[i]));
 $('side').hidden = sides.length === 1;
 for (const stage of [...new Set(nodes.map(n => n.stage))].sort((a,b) => a-b)) $('stage').add(new Option(stage ? 'Stage '+stage : 'Unresolved', stage));
+add(summary, 'p', 'Scan completion: ' + sides.map((s,i) => `${names[i]}: ${s.completed || 'unavailable'}`).join(' · '));
 add(summary, 'p', 'Redacted evidence only. No result authorizes cutover, deletion or state changes.');
 guidance(summary, report.reasons);
 if (sides.length === 2) {
