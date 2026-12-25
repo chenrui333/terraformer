@@ -87,6 +87,25 @@ func TestDirectionalExpectations(t *testing.T) {
 	}
 }
 
+func TestExpectationNeedsEvidenceOnBothSides(t *testing.T) {
+	left := strings.Replace(roles, `"max_session_seconds":"3600"`, "", 1)
+	right := strings.ReplaceAll(left, "111111111111", "222222222222")
+	r := compareJSON(t, left, right, roleMap)
+	if len(r.Findings) != 1 || r.Findings[0].Field != "max_session_seconds" || r.Findings[0].Kind != "unknown" ||
+		r.Migration[0].Readiness != "incomplete" || r.Migration[0].Configuration != (Parity{Unknown: 1, Unobserved: 1}) {
+		t.Fatalf("missing expected observations silently skipped: %+v", r)
+	}
+}
+
+func TestDuplicateSnapshotIDsRejected(t *testing.T) {
+	duplicate := strings.Replace(roles, `"resources":[`, `"resources":[{"id":"app","ownership":"account"},`, 1)
+	for _, inputs := range [][2]string{{duplicate, roles}, {roles, duplicate}} {
+		if _, err := Compare(strings.NewReader(inputs[0]), strings.NewReader(inputs[1]), nil); err == nil {
+			t.Fatal("duplicate ID shadowed an observed role")
+		}
+	}
+}
+
 const subnetOnly = `{"version":1,"provider":"aws","account":"111111111111","region":"us-east-1","collections":[{"type":"aws_subnet","status":"complete","resources":[{"id":"app","ownership":"account","dependencies":["net"]}]}]}`
 
 const subnetPairs = `{"left":{"account":"111111111111","region":"us-east-1"},"right":{"account":"222222222222","region":"us-east-1"},"pairs":[{"logical_id":"app","type":"aws_subnet","left":"app","right":"app"},{"logical_id":"network","type":"aws_vpc","left":"net","right":"net"}]}`

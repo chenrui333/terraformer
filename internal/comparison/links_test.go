@@ -69,6 +69,21 @@ func TestUnresolvedGatewayPreservesObservedRouteDrift(t *testing.T) {
 	}
 }
 
+func TestUnresolvedPeerDoesNotHideObservedRemoval(t *testing.T) {
+	const snapshot = `{"version":1,"provider":"aws","account":"111111111111","region":"us-east-1","collections":[
+		{"type":"aws_route_table","status":"complete","resources":[{"id":"rtb-12345678","ownership":"account","links":[
+			{"relation":"route","type":"aws_nat_gateway","id":"nat-12345678"},
+			{"relation":"route","type":"aws_nat_gateway","id":"nat-87654321"}]}]},
+		{"type":"aws_nat_gateway","status":"complete","resources":[{"id":"nat-12345678","ownership":"account"}]}]}`
+	empty := strings.Split(snapshot, `"links":`)[0] + `"links":[]}]},{"type":"aws_nat_gateway","status":"complete","resources":[{"id":"nat-12345678","ownership":"account"}]}]}`
+	for _, inputs := range [][2]string{{snapshot, empty}, {empty, snapshot}} {
+		r := compareJSON(t, inputs[0], inputs[1], "")
+		if len(r.Findings) != 2 || r.Findings[0].Kind != "ambiguous" || r.Findings[1].Kind != "drift" || r.Findings[1].Field != "dependencies" {
+			t.Fatalf("unresolved route hid another observed route change: %+v", r)
+		}
+	}
+}
+
 func TestSharedOwnerRequiresExplicitBinding(t *testing.T) {
 	shared := strings.Replace(linked, `"id":"shared","name":"same","ownership":"account"`, `"id":"shared","ownership":"external","owner_account":"333333333333"`, 1)
 	shared = strings.Replace(shared, `"id":"shared","account":"111111111111"`, `"id":"shared","account":"333333333333"`, 1)
