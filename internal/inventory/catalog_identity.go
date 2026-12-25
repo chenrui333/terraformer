@@ -8,7 +8,7 @@ func init() {
 	const partition = `arn:aws(?:-[a-z0-9]+)*:`
 	const regionAccount = `[a-z0-9-]+:[0-9]{12}:`
 	const uuid = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
-	Register("aws_iam_policy", Capability{Service: "iam", Global: true, Fields: []string{"path"}, StateID: regexp.MustCompile(`^` + partition + `iam::(?:[0-9]{12}|aws):policy/[A-Za-z0-9_+=,.@/-]+$`)})
+	Register("aws_iam_policy", Capability{Service: "iam", Global: true, Fields: []string{"path", "attachment_count", "boundary_usage_count"}, StateID: regexp.MustCompile(`^` + partition + `iam::(?:[0-9]{12}|aws):policy/[A-Za-z0-9_+=,.@/-]+$`)})
 	// The provider generates attachment state IDs, distinct from the import pair.
 	for _, entity := range []string{"role", "user", "group"} {
 		Register("aws_iam_"+entity+"_policy_attachment", Capability{Service: "iam", Global: true, Fields: []string{entity, "policy_arn"}})
@@ -18,6 +18,6 @@ func init() {
 	Register("aws_kms_key", Capability{Service: "kms", Fields: []string{"key_manager", "key_state", "key_spec", "key_usage", "multi_region", "multi_region_key_type", "origin"}, StateID: regexp.MustCompile(`^(?:` + uuid + `|mrk-[0-9a-f]{32})$`)})
 	Register("aws_kms_alias", Capability{Service: "kms", Fields: []string{"target_key_id"}, StateID: regexp.MustCompile(`^alias/[a-zA-Z0-9_/-]+$`), ImportByID: true})
 	Register("aws_secretsmanager_secret", Capability{Service: "secretsmanager", Fields: []string{"rotation_enabled", "kms_key_id"}, StateID: regexp.MustCompile(`^` + partition + `secretsmanager:` + regionAccount + `secret:[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$`)})
-	Register("aws_ssm_parameter", Capability{Service: "ssm", Fields: []string{"type", "tier", "key_id"}, StateID: regexp.MustCompile(`^/?[a-zA-Z0-9_.-]+(?:/[a-zA-Z0-9_.-]+)*$`)})
-	Register("aws_acm_certificate", Capability{Service: "acm", Fields: []string{"status", "type", "key_algorithm"}, StateID: regexp.MustCompile(`^` + partition + `acm:` + regionAccount + `certificate/` + uuid + `$`)})
+	Register("aws_ssm_parameter", Capability{Service: "ssm", Fields: []string{"type", "tier", "key_id", "data_type"}, StateID: regexp.MustCompile(`^/?[a-zA-Z0-9_.-]+(?:/[a-zA-Z0-9_.-]+)*$`)})
+	Register("aws_acm_certificate", Capability{Service: "acm", Fields: []string{"status", "type", "key_algorithm", "managed_by", "key_pair_origin", "in_use", "renewal_eligibility"}, StateID: regexp.MustCompile(`^` + partition + `acm:` + regionAccount + `certificate/` + uuid + `$`)})
 }
