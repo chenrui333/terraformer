@@ -14,6 +14,36 @@ import (
 	"github.com/chenrui333/terraformer/internal/relationships"
 )
 
+func TestDestinationDependencyDrift(t *testing.T) {
+	const kind = "aws_vpc"
+	a := inventory.Snapshot{Version: 1, Provider: "aws", Account: "111111111111", Region: "us-east-1", Collections: []inventory.Collection{{Type: kind, Status: inventory.Complete, Resources: []inventory.Resource{
+		{ID: "vpc-11111111", Ownership: "account"},
+		{ID: "vpc-22222222", Ownership: "account", Links: []inventory.Link{{Type: kind, ID: "vpc-11111111", Relation: "peer"}}},
+	}}}}
+	b := a
+	b.Account = "222222222222"
+	var owners adoption.Report
+	for i := 1; i <= 2; i++ {
+		owners.Findings = append(owners.Findings, adoption.Finding{Type: kind, Item: i, Status: "managed", Coverage: inventory.Complete, Owners: []adoption.Owner{{State: 1}}})
+	}
+	left, err := relationships.BuildMigration([]inventory.Snapshot{a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	right, err := relationships.BuildMigration([]inventory.Snapshot{b})
+	if err != nil {
+		t.Fatal(err)
+	}
+	diff := comparison.Report{Findings: []comparison.Finding{{Type: kind, Left: 1, Right: 1, Field: "cidr", Kind: "drift"}}}
+	r, err := Bilateral(a, b, left, right, &owners, &owners, diff, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(r.Destination.Nodes[1].Reasons, "blocked_dependency") {
+		t.Fatalf("unblocked consumer: %+v", r.Destination.Nodes[1])
+	}
+}
+
 func TestBilateralOwnership(t *testing.T) {
 	const kind = "aws_vpc"
 	const account = "111111111111"

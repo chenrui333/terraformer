@@ -40,12 +40,26 @@ type Finding struct {
 }
 
 type Report struct {
+	outside     map[scopedClaim][]int
 	Version     int       `json:"version"`
 	Region      string    `json:"region"`
 	Summary     []Group   `json:"summary"`
 	Findings    []Finding `json:"findings"`
 	Unsupported int       `json:"unsupported_instances"`
 	OutOfScope  int       `json:"out_of_scope_instances"`
+}
+
+type scopedClaim struct {
+	scope
+	key
+}
+
+// OutsideStates preserves verified alias claims without exposing state addresses.
+func (r *Report) OutsideStates(account, region, kind, id string) []int {
+	if r == nil {
+		return nil
+	}
+	return r.outside[scopedClaim{scope{Account: account, Region: region}, identity(kind, id)}]
 }
 
 func (r Report) Human(w io.Writer) error {
