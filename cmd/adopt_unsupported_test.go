@@ -14,31 +14,37 @@ func TestAdoptExtendedIdentityGaps(t *testing.T) {
 	const ecs = "arn:aws:ecs:us-east-1:123456789012:service/"
 	const elb = "arn:aws:elasticloadbalancing:us-east-1:123456789012:"
 	for _, tc := range []struct {
-		typ, observed, recorded string
+		typ, observed, recorded, want string
 	}{
-		{"aws_s3_bucket", "MyCompany_Logs", "MyCompany_Logs"},
-		{"aws_ecs_service", ecs + "app", ecs + "prod/app"},
-		{"aws_ecs_service", ecs + "prod/app", ecs + "app"},
-		{"aws_lb", elb + "loadbalancer/gwy/edge/1234567890abcdef", elb + "loadbalancer/gwy/edge/1234567890abcdef"},
-		{"aws_lb_listener", elb + "listener/gwy/edge/1234567890abcdef/1234567890abcdef", elb + "listener/gwy/edge/1234567890abcdef/1234567890abcdef"},
+		{"aws_s3_bucket", "MyCompany_Logs", "MyCompany_Logs", "managed"},
+		{"aws_s3_bucket", "invalid/bucket", "invalid/bucket", "unsupported"},
+		{"aws_ecs_service", ecs + "app", ecs + "prod/app", "unsupported"},
+		{"aws_ecs_service", ecs + "prod/app", ecs + "app", "unsupported"},
+		{"aws_lb", elb + "loadbalancer/gwy/edge/1234567890abcdef", elb + "loadbalancer/gwy/edge/1234567890abcdef", "managed"},
+		{"aws_lb_listener", elb + "listener/gwy/edge/1234567890abcdef/1234567890abcdef", elb + "listener/gwy/edge/1234567890abcdef/1234567890abcdef", "managed"},
+		{"aws_lb", elb + "loadbalancer/other/edge/1234567890abcdef", elb + "loadbalancer/other/edge/1234567890abcdef", "unsupported"},
+		{"aws_lb_listener", elb + "listener/gwy/edge/1234567890abcdef", elb + "listener/gwy/edge/1234567890abcdef", "unsupported"},
 	} {
 		t.Run(tc.typ, func(t *testing.T) {
 			inv := adoptFile(t, fmt.Sprintf(snapshot, tc.typ, tc.observed))
 			raw := fmt.Sprintf(state, tc.typ, tc.recorded)
 			args := []string{"--inventory", inv, "--bind", networkScope, "--state", adoptFile(t, raw)}
 			r := readAdoption(t, args...)
-			var vpc, unsupported bool
+			var vpc, reviewed bool
 			for _, f := range r.Findings {
 				if f.Type == "aws_vpc" {
 					vpc = f.Status == "unmanaged"
 					continue
 				}
-				if f.Status != "unsupported" || f.Block != "" || f.Readiness != "unsupported" {
-					t.Fatalf("unverified identity treated as comparable: %+v", f)
+				if f.Type != tc.typ || f.Status != tc.want || f.Block != "" || f.Readiness != tc.want {
+					t.Fatalf("expected %s without a proposal: %+v", tc.want, f)
 				}
-				unsupported = true
+				if tc.want == "managed" && (len(f.Owners) != 1 || f.Owners[0].State != 1) {
+					t.Fatalf("lost bound owner: %+v", f)
+				}
+				reviewed = true
 			}
-			if !vpc || !unsupported || r.Unsupported == 0 {
+			if !vpc || !reviewed || (r.Unsupported > 0) != (tc.want == "unsupported") {
 				t.Fatalf("lost partial review: %+v", r)
 			}
 			if strings.HasPrefix(tc.recorded, "arn:") {
