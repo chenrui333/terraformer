@@ -19,7 +19,7 @@ bindings. Never supply a backup as another workspace. Repeating a file or a know
 lineage across sides stops the review. Separate lineage-less copies cannot be
 identified reliably. Context supplies prerequisites, not state owners.
 
-Destination state or context opts into JSON version 2. Without them, the original
+Destination state, destination context or a policy opts into JSON version 2. Without them, the original
 version 1 report and source-only checks are unchanged. `destination` is a nested
 review: its `source_item` is the item in the **destination** collection and its
 state numbers refer only to destination files. `matches` pairs one-based sorted
@@ -68,8 +68,11 @@ global resources using snapshot v2 to establish the partition.
 The report lists classification, status and a side-local node number, not
 owner, reason or reference. Private reports include a linkable fingerprint of
 each declaration so `migration-diff` can detect edits. Keep them restricted.
-`recurring_blocker` events can appear even with exit 0: the issue persists
-but has not changed. Check both detailed reports before taking action.
+`recurring_blocker` means an object was blocked in both reviews. It can
+appear even with exit 0. `configuration_changed` tracks changes to the
+reported field, finding kind or paired identities, not the underlying raw
+values. Two different out-of-policy values for the same field can still
+produce identical findings. Check both detailed reports before taking action.
 
 ## Compare successive reviews
 
