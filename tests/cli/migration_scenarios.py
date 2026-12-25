@@ -84,6 +84,15 @@ def check_outcomes(binary, home):
     row['id'] = 'vpc-22222222'
     (home / 'replacement').write_text(json.dumps(source))
     check(0, 'source', 'replacement', '--state', 'ownership', '--mapping', 'pairs')
+    pairs = json.loads((home / 'pairs').read_text())
+    pairs['pairs'].append({'type': 'aws_vpc', 'left': 'vpc-99999999', 'right': 'vpc-99999999',
+                           'logical_id': 'unobserved'})
+    (home / 'absent-pair').write_text(json.dumps(pairs))
+    check(3, 'source', 'replacement', '--state', 'ownership', '--mapping', 'absent-pair')
+    p = subprocess.run([binary, 'migration-review', '--source', 'source', '--destination', 'replacement',
+                        '--state', 'ownership', '--workspaces', 'absent.json', '--mapping', 'pairs'],
+                       cwd=home, env={'HOME': str(home)}, capture_output=True, text=True, timeout=15)
+    assert p.returncode == 1 and not p.stdout and '--workspaces' in p.stderr and '--mapping' not in p.stderr
     row['config']['tenancy'] = 'dedicated'
     (home / 'changed').write_text(json.dumps(source))
     check(2, 'source', 'changed', '--state', 'ownership', '--mapping', 'pairs')
@@ -93,4 +102,18 @@ def check_outcomes(binary, home):
     source['collections'][0]['resources'] = [row]
     (home / 'additional').write_text(json.dumps(source))
     check(3, 'empty-source', 'empty-source', '--context', 'additional', '--state', 'empty-state',
+          '--bind', '1:aws:111111111111:us-east-1')
+    # Bucket identity alone establishes no configuration parity.
+    source['region'] = 'us-east-1'
+    source['collections'][0]['type'] = 'aws_s3_bucket'
+    row.pop('config')
+    for name in ('original-bucket', 'replacement-bucket'):
+        row['id'] = name
+        (home / name).write_text(json.dumps(source))
+    state['resources'][0].update(type='aws_s3_bucket', instances=[{'attributes': {'id': 'original-bucket'}}])
+    (home / 'buckets').write_text(json.dumps(state))
+    pairs['pairs'] = [{'type': 'aws_s3_bucket', 'left': 'original-bucket', 'right': 'replacement-bucket',
+                       'logical_id': 'logs'}]
+    (home / 'bucket-pairs').write_text(json.dumps(pairs))
+    check(3, 'original-bucket', 'replacement-bucket', '--state', 'buckets', '--mapping', 'bucket-pairs',
           '--bind', '1:aws:111111111111:us-east-1')
