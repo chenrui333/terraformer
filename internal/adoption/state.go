@@ -104,11 +104,18 @@ func validID(typ, id string) bool {
 	if !ok || spec.StateID == nil || !spec.StateID.MatchString(id) {
 		return false
 	}
-	return typ != "aws_rds_cluster" || (!strings.HasSuffix(id, "-") && !strings.Contains(id, "--"))
+	switch typ {
+	case "aws_rds_cluster":
+		return !strings.HasSuffix(id, "-") && !strings.Contains(id, "--")
+	case "aws_ec2_transit_gateway_route":
+		return canonicalDestination(id)
+	case "aws_route53_record":
+		return recordKey.MatchString(id)
+	}
+	return true
 }
 
-// Only these types have audited ARN and suggestion rules. A catalog ID
-// alone never enables import or move proposals.
+// Only these types can establish state scope without an explicit binding.
 func originalType(typ string) bool {
 	switch typ {
 	case "aws_vpc", "aws_subnet", "aws_security_group", "aws_iam_role", "aws_db_instance", "aws_rds_cluster":
@@ -435,6 +442,10 @@ func (c *comparison) addState(data []byte, n int) error {
 			if spec.Global != (s.Region == "global") || !i.matches(s, typ, bound, &c.iamPartition) {
 				return ambiguousOwnership("missing or conflicting identity or scope; verify state and --bind")
 			}
+			stateID, err := i.stateKey(raw, typ, s, &c.iamPartition)
+			if err != nil {
+				return err
+			}
 			suffix, err := i.suffix()
 			addr := base + suffix
 			if err != nil || !address.MatchString(addr) {
@@ -477,12 +488,12 @@ func (c *comparison) addState(data []byte, n int) error {
 			}
 			// Verify provider, scope, address and lifecycle before counting
 			// extended state IDs that cannot be joined to the catalog.
-			if !originalType(typ) && !validID(typ, i.Attributes.ID) {
+			if !originalType(typ) && !validID(typ, stateID) {
 				c.report.Unsupported++
 				c.unmatchedState[typ] = true
 				continue
 			}
-			key := identity(typ, i.Attributes.ID)
+			key := identity(typ, stateID)
 			c.owners[key] = append(c.owners[key], owner)
 		}
 	}
