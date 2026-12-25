@@ -8,7 +8,8 @@ import functional
 from qualify import PINS, version_for_case
 
 ROOT = Path(__file__).resolve().parents[2]
-COLUMNS = ('Offline', 'Full', 'Core', 'Compare', 'Match', 'Import proposal', 'Move proposal', 'Importer', 'Plan fixture')
+COLUMNS = ('Offline', 'Full', 'Core', 'Empty', 'Compare', 'Drift fields', 'Match',
+           'Import proposal', 'Move proposal', 'Importer', 'Plan fixture')
 
 
 def go_json(*args):
@@ -41,7 +42,7 @@ def matrix(full, core, gap, plans):
             raise ValueError(f'inconsistent profile evidence: {kind}')
         if (row['Import'] or row['Move']) and not row['Match']:
             raise ValueError(f'proposal without state matching: {kind}')
-        rows[kind] = (True, row['Linked'], small['Linked'], row['Comparable'], row['Match'],
+        rows[kind] = (True, row['Linked'], small['Linked'], row['Empty'], row['Comparable'], row['DriftFields'], row['Match'],
                       row['Import'], row['Move'], kind in implemented and kind in documented, kind in plans)
     return rows
 
@@ -63,8 +64,15 @@ Terraformer importers or all AWS provider resources. Counts are independent.
 - **Full / Core**: discovery reader linked in the default build / `infra -aws-core`.
   A reader does not guarantee permissions, completeness or ownership. Builds without
   AWS have no AWS readers.
-- **Compare**: the offline comparator reviews identical, complete empty collections
-  in the correct scope. Comparison covers public projections, not full provider state.
+- **Empty**: the offline comparator accepts identical, complete empty collections
+  in the correct scope. This exercises no resource pairs.
+- **Compare**: the comparator pairs identical synthetic account-owned observations
+  without findings and detects presence drift when one is removed.
+- **Drift fields**: number of catalog fields individually changed on a paired
+  observation and reported as drift by name. Zero means the type declares no
+  comparison fields. The total counts fields across types, not types.
+  Synthetic IDs and values exercise offline comparison, not live reader coverage,
+  provider state validity, importability or full configuration parity.
 - **Match**: the catalog defines a state identity pattern. Individual IDs and scope
   still have to match. A display name is not evidence of identity.
 - **Import / Move proposal**: adoption allows this type of suggestion in principle.
@@ -91,7 +99,9 @@ parallel changes, use the artifact from the combined revision, not either branch
     print('| --- |' + ' ---: |' * len(COLUMNS))
     print('| **Total** | ' + ' | '.join(str(sum(column)) for column in zip(*rows.values())) + ' |')
     for kind, values in rows.items():
-        print(f'| `{kind}` | ' + ' | '.join('yes' if value else 'no' for value in values) + ' |')
+        cells = (str(value) if column == 'Drift fields' else 'yes' if value else 'no'
+                 for column, value in zip(COLUMNS, values))
+        print(f'| `{kind}` | ' + ' | '.join(cells) + ' |')
 
 
 if __name__ == '__main__':
