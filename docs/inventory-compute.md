@@ -20,7 +20,7 @@ Each type requires `eks:ListClusters`, plus the following EKS actions. IDs inclu
 | `aws_eks_access_entry` | `cluster:principal-arn` | `ListAccessEntries`, `DescribeAccessEntry` | Entry type and global IAM principal, including its account |
 | `aws_eks_access_policy_association` | `cluster#principal-arn#policy-arn` | `ListAccessEntries`, `ListAssociatedAccessPolicies` | Access entry, cluster and IAM principal links, scope and sorted namespaces |
 
-A cluster's service-account issuer suggests a possible same-account IAM OIDC provider. The link does not establish that the provider exists or that any role trusts it. External OIDC login configurations are separate: inventory lists their names without reading issuer settings, client IDs or required claims.
+A cluster's service-account issuer suggests a possible same-account IAM OIDC provider. The link does not establish that the provider exists or that any role trusts it. An unrecognized issuer makes the collection incomplete: inventory omits the inferred link, retains the cluster and continues scanning. External OIDC login configurations are separate: inventory lists their names without reading issuer settings, client IDs or required claims.
 
 Pod identity observations do not match state by ID alone: the provider retains only the association ID. Nonstandard access entries, policy attachments and non-active clusters and groups have unknown ownership. A cluster that rejects access APIs (for example, ConfigMap-only authentication) makes the requested access collection incomplete, not empty.
 

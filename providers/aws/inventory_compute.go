@@ -157,9 +157,11 @@ func inventoryEKS(ctx context.Context, cfg aws.Config, account string, c *invent
 			if v.Identity != nil && v.Identity.Oidc != nil {
 				provider, err := eksIssuerLink(aws.ToString(v.Identity.Oidc.Issuer), cfg.Region, account)
 				if err != nil {
-					return err
+					// Only the inferred IAM link is uncertain, not the cluster identity.
+					c.Status = inventory.Incomplete
+				} else {
+					links = append(links, provider)
 				}
-				links = append(links, provider)
 			}
 			if auto := v.ComputeConfig; auto != nil && auto.NodeRoleArn != nil {
 				node, err := computePrincipal("auto-mode-node-role", *auto.NodeRoleArn, cfg.Region, account)
