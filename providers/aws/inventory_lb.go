@@ -27,16 +27,19 @@ func init() {
 }
 
 type lbInventory struct {
-	svc             *elasticloadbalancingv2SDKReader
-	collection      *inventory.Collection
-	account, region string
-	seen            map[string]bool
+	svc                        *elasticloadbalancingv2SDKReader
+	collection                 *inventory.Collection
+	account, region, partition string
+	seen                       map[string]bool
 }
 
 var errLBInventory = errors.New("inconsistent load balancing inventory response")
 
 func readLBInventory(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
-	s := lbInventory{svc: (*elasticloadbalancingv2SDKReader)(elb.NewFromConfig(cfg)), collection: c, account: account, region: cfg.Region, seen: map[string]bool{}}
+	s := lbInventory{
+		svc: (*elasticloadbalancingv2SDKReader)(elb.NewFromConfig(cfg)), collection: c,
+		account: account, region: cfg.Region, partition: inventory.AWSPartition(cfg.Region), seen: map[string]bool{},
+	}
 	if c.Type == "aws_lb_target_group" || c.Type == "aws_lb_target_group_attachment" {
 		return inventoryPages(ctx, c, s.groups(ctx))
 	}
@@ -51,15 +54,23 @@ func readLBInventory(ctx context.Context, cfg aws.Config, account string, c *inv
 		ids := make([]string, 0, len(p.LoadBalancers))
 		for i := range p.LoadBalancers {
 			lb := &p.LoadBalancers[i]
+			id := aws.ToString(lb.LoadBalancerArn)
 			switch lb.Type {
 			case types.LoadBalancerTypeEnumGateway:
 				c.Status = inventory.Incomplete
 				continue
-			case types.LoadBalancerTypeEnumApplication, types.LoadBalancerTypeEnumNetwork:
+			case types.LoadBalancerTypeEnumApplication:
+				if !strings.Contains(id, ":loadbalancer/app/") {
+					return nil, errLBInventory
+				}
+			case types.LoadBalancerTypeEnumNetwork:
+				if !strings.Contains(id, ":loadbalancer/net/") {
+					return nil, errLBInventory
+				}
 			default:
 				return nil, errLBInventory
 			}
-			ids = append(ids, aws.ToString(lb.LoadBalancerArn))
+			ids = append(ids, id)
 		}
 		managed, err := s.tags(ctx, "aws_lb", ids)
 		if err != nil {
@@ -76,6 +87,9 @@ func readLBInventory(ctx context.Context, cfg aws.Config, account string, c *inv
 					continue
 				}
 				if err := s.listeners(ctx, id, managed[id]); err != nil {
+					if s.childDenied(err) {
+						continue
+					}
 					return nil, err
 				}
 				continue
@@ -116,7 +130,7 @@ func readLBInventory(ctx context.Context, cfg aws.Config, account string, c *inv
 func (s *lbInventory) valid(kind, id string) bool {
 	spec, _ := inventory.Lookup(kind)
 	a, err := arn.Parse(id)
-	return err == nil && a.Region == s.region && a.AccountID == s.account && spec.StateID.MatchString(id)
+	return err == nil && a.Partition == s.partition && a.Region == s.region && a.AccountID == s.account && spec.StateID.MatchString(id)
 }
 
 // Check parents too: duplicate empty parents would otherwise silently pass
@@ -175,9 +189,14 @@ func lbPort(config map[string]string, port *int32) {
 
 // Once a parent page has succeeded even a first child denial is incomplete,
 // not a denial of the root permission listed for the collection.
+func (s *lbInventory) childDenied(err error) bool {
+	s.collection.Status = inventory.Incomplete
+	return awsDenied(err) && !awsCredentialRefreshFailed(err)
+}
+
 func (s *lbInventory) listeners(ctx context.Context, parent string, managed bool) error {
 	c := s.collection
-	err := inventoryPages(ctx, c, func(marker *string) (*string, error) {
+	return inventoryPages(ctx, c, func(marker *string) (*string, error) {
 		p, err := s.svc.DescribeListeners(ctx, &elb.DescribeListenersInput{LoadBalancerArn: &parent, Marker: marker})
 		if err != nil {
 			return nil, err
@@ -203,6 +222,9 @@ func (s *lbInventory) listeners(ctx context.Context, parent string, managed bool
 			external := managed || tags[id]
 			if c.Type == "aws_lb_listener_rule" {
 				if err := s.rules(ctx, id, external); err != nil {
+					if s.childDenied(err) {
+						continue
+					}
 					return nil, err
 				}
 				continue
@@ -218,6 +240,9 @@ func (s *lbInventory) listeners(ctx context.Context, parent string, managed bool
 				}
 				if c.Type == "aws_lb_listener_certificate" {
 					if err := s.certificates(ctx, id, def, external); err != nil {
+						if s.childDenied(err) {
+							continue
+						}
 						return nil, err
 					}
 				}
@@ -238,10 +263,6 @@ func (s *lbInventory) listeners(ctx context.Context, parent string, managed bool
 		}
 		return p.NextMarker, nil
 	})
-	if err != nil {
-		c.Status = inventory.Incomplete
-	}
-	return err
 }
 
 func (s *lbInventory) rules(ctx context.Context, parent string, managed bool) error {
@@ -339,7 +360,7 @@ func (s *lbInventory) certificateLink(r *inventory.Resource, listener, id, relat
 		return errLBInventory
 	}
 	a, err := arn.Parse(id)
-	if err != nil || a.AccountID != s.account {
+	if err != nil || a.Partition != s.partition || a.AccountID != s.account {
 		return errLBInventory
 	}
 	link := inventory.Link{ID: id, Relation: relation, Type: "aws_acm_certificate"}
@@ -427,7 +448,9 @@ func (s *lbInventory) groups(ctx context.Context) func(*string) (*string, error)
 			}
 			if s.collection.Type == "aws_lb_target_group_attachment" {
 				if err := s.targets(ctx, id, tg.TargetType, managed[id]); err != nil {
-					s.collection.Status = inventory.Incomplete
+					if s.childDenied(err) {
+						continue
+					}
 					return nil, err
 				}
 				continue
@@ -443,7 +466,7 @@ func (s *lbInventory) groups(ctx context.Context) func(*string) (*string, error)
 				lbLink(&r, "aws_vpc", *tg.VpcId, "vpc")
 			}
 			for _, lb := range tg.LoadBalancerArns {
-				if !s.valid("aws_lb", lb) {
+				if !s.valid("aws_lb", lb) || strings.Contains(lb, ":loadbalancer/gwy/") {
 					return nil, errLBInventory
 				}
 				lbLink(&r, "aws_lb", lb, "load-balancer")
@@ -486,7 +509,7 @@ func (s *lbInventory) targets(ctx context.Context, parent string, kind types.Tar
 		case types.TargetTypeEnumInstance:
 			lbLink(&r, "aws_instance", id, "target")
 		case types.TargetTypeEnumAlb:
-			if !s.valid("aws_lb", id) {
+			if !s.valid("aws_lb", id) || !strings.Contains(id, ":loadbalancer/app/") {
 				return errLBInventory
 			}
 			lbLink(&r, "aws_lb", id, "target")
