@@ -18,6 +18,7 @@ import (
 )
 
 type migrationOptions struct {
+	policy                                                                     string
 	kubernetesGraph                                                            KubernetesGraph
 	destinationStates, destinationBindings, destinationContext                 []string
 	destinationWorkspaces                                                      string
