@@ -78,9 +78,11 @@ By default a completed comparison or adoption report exits 0 even with findings.
 | 0 | Complete scan, clean review or only expected differences | Verify scope before using results. |
 | 1 | Invocation, I/O or other execution failure | Fix the error on stderr; discard output. |
 | 2 | Drift, unmanaged or absent objects | Review differences against the intended configuration. |
-| 3 | Incomplete discovery or unknown observation | Check permissions, requested types and pagination; rescan. |
+| 3 | Incomplete discovery, omitted supported type or unknown observation | Check permissions, requested types and pagination; rescan. |
 | 4 | Invalid mapping document | Verify direction, scopes, unique pairs and expected fields. |
 | 5 | Unsupported state or instances | Check raw state format and review unsupported resources separately. |
 | 6 | Ambiguous identity or ownership | Verify accounts, aliases, mappings and owners before proceeding. |
+
+If a state contains a VPC but the scan requested only subnets, `adopt` preserves the report label `coverage=unsupported` for the VPC. The detailed exit is **3**, not 5: include `aws_vpc` in the scan and rerun the review.
 
 For completed reports, incomplete coverage takes priority over ambiguity, then unsupported instances, then drift. Read the full report for concurrent findings. A failed input validation produces no report. An incomplete inventory may emit partial JSON **and** a diagnostic; never promote that file to a baseline. Use `compare --json` or `adopt --format json` for machine-readable reports. `--report` is for imports only.

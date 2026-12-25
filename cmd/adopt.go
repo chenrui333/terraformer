@@ -77,7 +77,9 @@ func adoptionResult(r adoption.Report) error {
 		code = exitUnsupportedState
 	}
 	for _, f := range r.Findings {
-		if f.Coverage != inventory.Complete && f.Coverage != "unsupported" {
+		// A supported state object with no corresponding scan has legacy
+		// coverage "unsupported". Rescan it; the state itself was readable.
+		if f.Coverage != inventory.Complete {
 			return reviewExit{exitIncomplete, nil}
 		}
 		switch f.Status {
