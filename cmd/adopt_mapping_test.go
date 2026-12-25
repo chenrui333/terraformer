@@ -3,9 +3,90 @@
 package cmd
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/chenrui333/terraformer/internal/adoption"
 )
+
+const workspaceFixtures = "../internal/adoption/testdata/workspaces/"
+
+func TestAdoptMigrationExitStatus(t *testing.T) {
+	const fixture = workspaceFixtures
+	const mapping = fixture + "workspaces.json"
+	const east = fixture + "east.json"
+	const west = fixture + "west.json"
+	const platform = fixture + "platform.json"
+	const app = fixture + "application.json"
+	omitted := adoptFile(t, `{"version":1,"provider":"aws","account":"123456789012","region":"us-east-1","collections":[{"type":"aws_vpc","status":"complete","resources":[]}]}`)
+	unsupported := adoptFile(t, `{"version":1,"provider":"aws","account":"123456789012","region":"us-east-1","collections":[{"type":"aws_route53_record","status":"complete","resources":[]}]}`)
+	global := adoptFile(t, `{"version":1,"provider":"aws","account":"123456789012","region":"global","collections":[{"type":"aws_route53_record","status":"complete","resources":[]}]}`)
+	empty := adoptFile(t, `{"version":4,"resources":[]}`)
+	for _, tc := range []struct {
+		name      string
+		inventory string
+		args      []string
+		code      int
+	}{
+		{"duplicates", east, []string{"--state", platform, "--state", app, "--mapping", mapping}, 6},
+		{"other scope", west, []string{"--state", platform, "--state", app, "--mapping", mapping}, 0},
+		{"omitted supported collection", omitted, []string{"--state", platform, "--state", app, "--mapping", mapping}, 3},
+		{"invalid mapping", east, []string{"--state", app, "--mapping", mapping}, 4},
+		{"missing mapping file", east, []string{"--state", app, "--mapping", fixture + "missing.json"}, 1},
+		{"no matching scope", global, []string{"--state", platform, "--state", app, "--mapping", mapping}, 4},
+		{"unsupported identity", global, []string{"--state", empty, "--bind", "1:aws:123456789012:global"}, 5},
+		{"inventory scope mismatch", unsupported, []string{"--state", empty, "--bind", networkScope}, 1},
+		{"unbound new type", east, []string{"--state", app}, 6},
+		{"unmanaged", east, []string{"--state", empty, "--bind", networkScope}, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"--inventory", tc.inventory, "--format", "json", "--detailed-exitcode"}, tc.args...)
+			out, err := runAdopt(t, args...)
+			code, diagnostic := ExitStatus(err)
+			if code != tc.code || (out == "") != (diagnostic != nil) {
+				t.Fatalf("got %d, %v, %q", code, diagnostic, out)
+			}
+			if diagnostic != nil {
+				return
+			}
+			var report adoption.Report
+			if err := json.Unmarshal([]byte(out), &report); err != nil {
+				t.Fatal(err)
+			}
+			switch tc.name {
+			case "other scope":
+				if report.OutOfScope != 4 || len(report.Findings) != 1 || report.Findings[0].Status != "managed" || report.Findings[0].Owners[0].Workspace != "platform" {
+					t.Fatalf("mixed account owners: %+v", report)
+				}
+			case "omitted supported collection":
+				for _, f := range report.Findings {
+					if f.Type == "aws_s3_bucket" && f.Readiness != "insufficient_coverage" {
+						t.Fatalf("omitted collection mistaken for unsupported type: %+v", f)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestAdoptCatalogScopeAndStateIDs(t *testing.T) {
+	const arn = "arn:aws:ecs:us-west-2:210987654321:cluster/application"
+	inv := adoptFile(t, `{"version":1,"provider":"aws","account":"123456789012","region":"us-east-1","collections":[{"type":"aws_ecs_cluster","status":"complete","resources":[{"id":"`+arn+`","ownership":"account"}]}]}`)
+	state := adoptFile(t, `{"version":4,"resources":[{"mode":"managed","type":"aws_ecs_cluster","name":"app","provider":"provider[\"registry.terraform.io/hashicorp/aws\"]","instances":[{"attributes":{"id":"`+arn+`"}}]}]}`)
+	empty := adoptFile(t, `{"version":4,"resources":[]}`)
+	for _, paths := range [][2]string{{inv, empty}, {workspaceFixtures + "east.json", state}} {
+		if out, err := runAdopt(t, "--inventory", paths[0], "--state", paths[1], "--bind", networkScope); err == nil || out != "" {
+			t.Fatal("accepted foreign ARN as a local ID")
+		}
+	}
+	inv = adoptFile(t, `{"version":1,"provider":"aws","account":"123456789012","region":"us-east-1","collections":[{"type":"aws_rds_cluster_instance","status":"complete","resources":[{"id":"app-reader","ownership":"account"}]}]}`)
+	state = adoptFile(t, `{"version":4,"resources":[{"mode":"managed","type":"aws_rds_cluster_instance","name":"app","provider":"provider[\"registry.terraform.io/hashicorp/aws\"]","instances":[{"attributes":{"id":"app-reader","dbi_resource_id":"db-ABCDEFGHIJKLMNOPQRSTUVWXYZ","arn":"arn:aws:rds:us-east-1:123456789012:db:app-reader"}}]}]}`)
+	r := readAdoption(t, "--inventory", inv, "--state", state, "--bind", networkScope, "--target", "1:aws_rds_cluster_instance.new=app-reader")
+	if len(r.Findings) != 1 || r.Findings[0].Status != "managed" || r.Findings[0].Withheld != "state_matching_only" || r.Findings[0].Block != "" {
+		t.Fatalf("lost direct cluster member identity: %+v", r)
+	}
+}
 
 const migrationMap = `{"version":1,"workspaces":[
  {"state":1,"workspace":"platform","lineage":"SECRET_PLATFORM","providers":[

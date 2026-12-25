@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "workspaces": [
+    {
+      "state": 1,
+      "workspace": "platform",
+      "lineage": "70e4d29d-63ee-4d9c-baf8-78a5ed51caae",
+      "providers": [
+        {
+          "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].east",
+          "account": "123456789012",
+          "region": "us-east-1"
+        },
+        {
+          "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].west",
+          "account": "210987654321",
+          "region": "us-west-2"
+        }
+      ]
+    },
+    {
+      "state": 2,
+      "workspace": "application",
+      "lineage": "6dc7943d-f9ae-4599-959f-5dfd83e766ad",
+      "providers": [
+        {
+          "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"].env[\"prod\"]",
+          "account": "123456789012",
+          "region": "us-east-1"
+        }
+      ]
+    }
+  ]
+}
