@@ -105,8 +105,12 @@ func TestInventoryIdentityDuplicatePages(t *testing.T) {
 	calls := 0
 	c := identityFixture(t, "aws_ssm_parameter", func(r *http.Request) (*http.Response, error) {
 		calls++
-		if calls > 2 {
-			t.Fatal("continued past repeated page")
+		var input struct{ NextToken string }
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			t.Fatal(err)
+		}
+		if calls > 2 || calls == 2 && input.NextToken != "again" {
+			t.Fatal("lost or repeated parameter cursor")
 		}
 		return identityJSON(200, `{"Parameters":[{"Name":"app","Type":"String"}],"NextToken":"again"}`)
 	})
