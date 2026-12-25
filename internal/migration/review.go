@@ -17,17 +17,18 @@ import (
 // Numbers are one-based positions in the sorted graph. No raw configuration,
 // provider addresses, workspace labels or relationship text enter a report.
 type Node struct {
-	Number     int      `json:"number"`
-	Key        string   `json:"key,omitempty"`
-	Ownership  string   `json:"ownership"`
-	Dependents int      `json:"dependents"`
-	Item       int      `json:"source_item,omitempty"`
-	Type       string   `json:"type,omitempty"`
-	Stage      int      `json:"stage"`
-	Cycle      int      `json:"cycle,omitempty"`
-	States     []int    `json:"states"`
-	Reasons    []string `json:"reasons"`
-	Blocked    bool     `json:"blocked"`
+	Number      int      `json:"number"`
+	Key         string   `json:"key,omitempty"`
+	Ownership   string   `json:"ownership"`
+	Dependents  int      `json:"dependents"`
+	Item        int      `json:"source_item,omitempty"`
+	Type        string   `json:"type,omitempty"`
+	Stage       int      `json:"stage"`
+	Cycle       int      `json:"cycle,omitempty"`
+	States      []int    `json:"states"`
+	OtherStates []int    `json:"other_side_states,omitempty"`
+	Reasons     []string `json:"reasons"`
+	Blocked     bool     `json:"blocked"`
 }
 
 type Edge struct {
@@ -38,15 +39,17 @@ type Edge struct {
 }
 
 type Report struct {
-	Version    int        `json:"version"`
-	ExitCode   int        `json:"exit_code"`
-	Reasons    []string   `json:"reasons"`
-	Nodes      []Node     `json:"nodes"`
-	Edges      []Edge     `json:"edges"`
-	ImpactRoot int        `json:"impact_root,omitempty"`
-	Impact     []int      `json:"impact"`
-	Changes    []Change   `json:"changes"`
-	Coverage   []Coverage `json:"coverage"`
+	Destination *Report            `json:"destination,omitempty"`
+	Matches     []comparison.Match `json:"matches,omitempty"`
+	Version     int                `json:"version"`
+	ExitCode    int                `json:"exit_code"`
+	Reasons     []string           `json:"reasons"`
+	Nodes       []Node             `json:"nodes"`
+	Edges       []Edge             `json:"edges"`
+	ImpactRoot  int                `json:"impact_root,omitempty"`
+	Impact      []int              `json:"impact"`
+	Changes     []Change           `json:"changes"`
+	Coverage    []Coverage         `json:"coverage"`
 }
 
 type Coverage struct {
@@ -88,6 +91,18 @@ func (r *Report) flag(reason string, code int) {
 // Review requires the same normalized source used by the three analyzers.
 // Context-only nodes are never classified using the source's state evidence.
 func Review(source inventory.Snapshot, graph relationships.Report, owners *adoption.Report, diff comparison.Report, impact string, show bool) (Report, error) {
+	r, index, err := classify(source, graph, owners, diff, show)
+	if err != nil {
+		return Report{}, err
+	}
+	if err := r.dependencies(graph, index, impact); err != nil {
+		return Report{}, err
+	}
+	r.finish()
+	return r, nil
+}
+
+func classify(source inventory.Snapshot, graph relationships.Report, owners *adoption.Report, diff comparison.Report, show bool) (Report, map[string]int, error) {
 	r := Report{Version: 1, Nodes: make([]Node, len(graph.Nodes)), Edges: make([]Edge, 0, len(graph.Edges)), Reasons: []string{}, Changes: []Change{}, Coverage: []Coverage{}}
 	index := make(map[string]int, len(graph.Nodes))
 	for i, n := range graph.Nodes {
@@ -120,7 +135,7 @@ func Review(source inventory.Snapshot, graph relationships.Report, owners *adopt
 			id := relationships.Identity{Provider: source.Provider, Account: cmp.Or(res.OwnerAccount, source.Account), Region: source.Region, Type: c.Type, ID: res.ID}
 			n := index[id.Key()]
 			if n == 0 {
-				return Report{}, errors.New("source observation missing from graph")
+				return Report{}, nil, errors.New("source observation missing from graph")
 			}
 			positions[i] = n
 			row := &r.Nodes[n-1]
@@ -166,12 +181,13 @@ func Review(source inventory.Snapshot, graph relationships.Report, owners *adopt
 			r.flag("unsupported", 5)
 		}
 	}
-	if err := r.dependencies(graph, index, impact); err != nil {
-		return Report{}, err
-	}
 	if sourceCount == 0 {
 		r.flag("no_observations", 3)
 	}
+	return r, index, nil
+}
+
+func (r *Report) finish() {
 	for i := range r.Nodes {
 		n := &r.Nodes[i]
 		if n.Item != 0 && !n.Blocked && r.ExitCode == 0 {
@@ -180,7 +196,6 @@ func Review(source inventory.Snapshot, graph relationships.Report, owners *adopt
 		slices.Sort(n.Reasons)
 	}
 	slices.Sort(r.Reasons)
-	return r, nil
 }
 
 func (r *Report) addOwners(owners adoption.Report, positions map[string][]int) {
@@ -198,7 +213,7 @@ func (r *Report) addOwners(owners adoption.Report, positions map[string][]int) {
 			if f.Status == "unsupported" {
 				r.flag("unsupported", 5)
 			}
-			if len(f.Owners) > 0 {
+			if len(f.Owners) > 0 && f.Status != "unsupported" {
 				r.flag("state_only", 6)
 			}
 			continue

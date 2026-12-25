@@ -40,12 +40,26 @@ type Finding struct {
 }
 
 type Report struct {
+	outside     map[scopedClaim][]int
 	Version     int       `json:"version"`
 	Region      string    `json:"region"`
 	Summary     []Group   `json:"summary"`
 	Findings    []Finding `json:"findings"`
 	Unsupported int       `json:"unsupported_instances"`
 	OutOfScope  int       `json:"out_of_scope_instances"`
+}
+
+type scopedClaim struct {
+	scope
+	key
+}
+
+// OutsideStates preserves verified alias claims without exposing state addresses.
+func (r *Report) OutsideStates(account, region, kind, id string) []int {
+	if r == nil {
+		return nil
+	}
+	return r.outside[scopedClaim{scope{Account: account, Region: region}, identity(kind, id)}]
 }
 
 func (r Report) Human(w io.Writer) error {
@@ -163,6 +177,22 @@ func Compare(path string, states, bindings, targets []string, mapping string) (R
 // CompareSnapshot compares an already validated, normalized snapshot without
 // reopening its source or mutating the caller's collections.
 func CompareSnapshot(snapshot inventory.Snapshot, states, bindings, targets []string, mapping string) (Report, error) {
+	var inputs StateInputs
+	return inputs.Compare(snapshot, states, bindings, targets, mapping)
+}
+
+// StateInputs guards independent reviews against reuse of the same file or
+// state lineage. Use a fresh zero value for each migration assessment.
+type StateInputs struct {
+	files    []os.FileInfo
+	lineages map[string]bool
+}
+
+// Compare scopes owners and bindings to this side only.
+func (inputs *StateInputs) Compare(snapshot inventory.Snapshot, states, bindings, targets []string, mapping string) (Report, error) {
+	if inputs.lineages == nil {
+		inputs.lineages = make(map[string]bool)
+	}
 	if snapshot.Provider != "aws" {
 		return Report{}, errors.New("invalid or unsupported AWS inventory")
 	}
@@ -174,7 +204,7 @@ func CompareSnapshot(snapshot inventory.Snapshot, states, bindings, targets []st
 		unmatchedState: make(map[string]bool),
 		occupied:       make(map[slot]int),
 		targets:        make(map[key]slot),
-		lineages:       make(map[string]bool),
+		lineages:       inputs.lineages,
 		report:         Report{Version: 1, Findings: []Finding{}},
 	}
 	s := &c.snapshot
@@ -202,9 +232,8 @@ func CompareSnapshot(snapshot inventory.Snapshot, states, bindings, targets []st
 		}
 		c.workspaces[n-1].bound = true
 	}
-	files := make([]os.FileInfo, len(states))
 	for i, path := range states {
-		if err := c.readState(path, i+1, files); err != nil {
+		if err := c.readState(path, i+1, inputs); err != nil {
 			return Report{}, fmt.Errorf("state %d: %w", i+1, err)
 		}
 	}
@@ -232,7 +261,7 @@ func CompareSnapshot(snapshot inventory.Snapshot, states, bindings, targets []st
 
 // Compare the opened files, not their supplied paths: hard links and symlinks
 // must not turn one lineage-less state into multiple independent workspaces.
-func (c *comparison) readState(path string, n int, files []os.FileInfo) error {
+func (c *comparison) readState(path string, n int, inputs *StateInputs) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return errors.New("cannot read state")
@@ -242,12 +271,12 @@ func (c *comparison) readState(path string, n int, files []os.FileInfo) error {
 	if err != nil || !info.Mode().IsRegular() {
 		return errors.New("expected a local state file")
 	}
-	for _, other := range files[:n-1] {
+	for _, other := range inputs.files {
 		if os.SameFile(info, other) {
 			return ambiguousOwnership("repeated state file; supply each state once")
 		}
 	}
-	files[n-1] = info
+	inputs.files = append(inputs.files, info)
 	data, err := io.ReadAll(file)
 	if err != nil {
 		return errors.New("cannot read state")
