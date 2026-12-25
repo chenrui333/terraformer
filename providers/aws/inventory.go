@@ -28,15 +28,15 @@ import (
 // Inventory uses only explicitly requested list operations, not Terraform
 // refresh. The caller account is checked on both sides of the scan.
 func Inventory(ctx context.Context, profile, region string, kinds []string) (inventory.Snapshot, error) {
-	return inventoryWithVersion(ctx, profile, region, kinds, inventory.Version)
+	return inventoryWithVersion(ctx, profile, region, kinds, inventory.Version, nil)
 }
 
 // InventoryV2 records provenance from the same verified session as the reads.
 func InventoryV2(ctx context.Context, profile, region string, kinds []string) (inventory.Snapshot, error) {
-	return inventoryWithVersion(ctx, profile, region, kinds, inventory.Version2)
+	return inventoryWithVersion(ctx, profile, region, kinds, inventory.Version2, nil)
 }
 
-func inventoryWithVersion(ctx context.Context, profile, region string, kinds []string, schema int) (inventory.Snapshot, error) {
+func inventoryWithVersion(ctx context.Context, profile, region string, kinds []string, schema int, enrich inventoryRead) (inventory.Snapshot, error) {
 	var empty inventory.Snapshot
 	if len(kinds) == 0 || region != "global" && inventory.AWSPartition(region) == "" {
 		return empty, errors.New("inventory requires types and an explicit region; use global for global services")
@@ -74,14 +74,14 @@ func inventoryWithVersion(ctx context.Context, profile, region string, kinds []s
 	if err != nil {
 		return empty, errors.New("cannot initialize AWS inventory")
 	}
-	return scanInventoryVersion(ctx, cfg, region, kinds, schema)
+	return scanInventoryVersion(ctx, cfg, region, kinds, schema, enrich)
 }
 
 func scanInventory(ctx context.Context, cfg aws.Config, region string, kinds []string) (inventory.Snapshot, error) {
-	return scanInventoryVersion(ctx, cfg, region, kinds, inventory.Version)
+	return scanInventoryVersion(ctx, cfg, region, kinds, inventory.Version, nil)
 }
 
-func scanInventoryVersion(ctx context.Context, cfg aws.Config, region string, kinds []string, schema int) (inventory.Snapshot, error) {
+func scanInventoryVersion(ctx context.Context, cfg aws.Config, region string, kinds []string, schema int, enrich inventoryRead) (inventory.Snapshot, error) {
 	partition := inventory.AWSPartition(cfg.Region)
 	if partition == "" || region != "global" && cfg.Region != region {
 		return inventory.Snapshot{}, errors.New("AWS endpoint region does not match inventory scope")
@@ -111,6 +111,9 @@ func scanInventoryVersion(ctx context.Context, cfg aws.Config, region string, ki
 		}
 		c := inventory.Collection{Type: k, Status: inventory.Complete, Resources: []inventory.Resource{}}
 		err := collectInventory(ctx, p.session.cfg, caller, &c)
+		if err == nil && enrich != nil && c.Status == inventory.Complete && len(c.Resources) != 0 {
+			err = enrich(ctx, p.session.cfg, caller.account, &c)
+		}
 		if ctx.Err() != nil {
 			return inventory.Snapshot{}, ctx.Err()
 		}

@@ -21,7 +21,7 @@ func TestInventoryV2VerifiedGlobalScope(t *testing.T) {
 		return discoveryXML(200, `<ListRolesResponse><ListRolesResult><Roles/><IsTruncated>false</IsTruncated></ListRolesResult></ListRolesResponse>`)
 	})
 	cfg.Region = "cn-north-1"
-	s, err := scanInventoryVersion(t.Context(), cfg, "global", []string{"aws_iam_role"}, inventory.Version2)
+	s, err := scanInventoryVersion(t.Context(), cfg, "global", []string{"aws_iam_role"}, inventory.Version2, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
