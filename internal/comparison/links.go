@@ -144,6 +144,8 @@ func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource
 				if trust == nil {
 					trust = trustLinks(r.Dependencies)
 				}
+				link.Account = cmp.Or(link.Account, s.account)
+				link.Region = cmp.Or(link.Region, s.region)
 				if !trust[link] {
 					unresolved = true
 				}

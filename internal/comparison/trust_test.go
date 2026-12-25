@@ -21,6 +21,13 @@ func TestTrustPrincipalProjection(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			projection := fmt.Sprintf(link, tc.kind, tc.id, tc.account)
 			current := fmt.Sprintf(snapshot, tc.principal, projection)
+			if tc.name == "local" {
+				inherited := strings.Replace(current, `,"account":"111111111111","region":"global"}]`, `}]`, 1)
+				r, err := Compare(strings.NewReader(inherited), strings.NewReader(current), nil)
+				if err != nil || len(r.Findings) != 0 {
+					t.Errorf("inherited scope: %+v %v", r.Findings, err)
+				}
+			}
 			for _, before := range []string{current, fmt.Sprintf(snapshot, tc.principal, "")} {
 				r, err := Compare(strings.NewReader(before), strings.NewReader(current), nil)
 				if err != nil || len(r.Findings) != 0 || r.Compared != 2 {
