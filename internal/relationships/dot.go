@@ -20,12 +20,9 @@ func (r Report) DOT(out io.Writer) error {
 	for _, scope := range slices.Sorted(maps.Keys(r.Coverage)) {
 		fmt.Fprintf(w, "  // %s: %s\n", dotComment.Replace(scope), dotComment.Replace(r.Coverage[scope]))
 	}
+	hops := r.hops()
 	for _, n := range r.Nodes {
-		status := n.Ownership
-		if n.Unresolved {
-			status = "unresolved"
-		}
-		label := fmt.Sprintf("%s\n%s; dependents=%d", n.Key, status, n.Dependents)
+		label := n.Key + "\n" + n.summary(hops)
 		fmt.Fprintf(w, "  %q [label=%q];\n", n.Key, label)
 	}
 	for i, g := range r.MigrationOrder {
@@ -39,15 +36,11 @@ func (r Report) DOT(out io.Writer) error {
 		fmt.Fprintln(w, " }")
 	}
 	for _, e := range r.Edges {
-		label, style := e.Relation, "solid"
+		style := "solid"
 		if e.Inferred {
-			label += " (inferred)"
 			style = "dashed"
 		}
-		if e.CrossAccount {
-			label += " (cross-account)"
-		}
-		fmt.Fprintf(w, "  %q -> %q [label=%q, style=%s];\n", e.From, e.To, label, style)
+		fmt.Fprintf(w, "  %q -> %q [label=%q, style=%s];\n", e.From, e.To, e.label(), style)
 	}
 	fmt.Fprintln(w, "}")
 	return w.Flush()

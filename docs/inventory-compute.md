@@ -15,6 +15,7 @@ Each type requires `eks:ListClusters`, plus the following EKS actions. IDs inclu
 | `aws_eks_cluster` | name | `DescribeCluster` | Version, authentication mode, endpoint access flags, network, KMS key, cluster role, Auto Mode node role and inferred IAM OIDC provider links |
 | `aws_eks_identity_provider_config` | `cluster:config` | `ListIdentityProviderConfigs` | External OIDC login configuration name, type and cluster link; ownership unknown |
 | `aws_eks_node_group` | `cluster:group` | `ListNodegroups`, `DescribeNodegroup` | Version, capacity and AMI types, node role, subnets, remote access security groups, backing groups and launch template IDs |
+| `aws_eks_fargate_profile` | `cluster:profile` | `ListFargateProfiles`, `DescribeFargateProfile` | Cluster, subnets and pod execution role, not the application's identity. Selector labels are omitted. |
 | `aws_eks_addon` | `cluster:addon` | `ListAddons` | Name and cluster link only; ownership unknown |
 | `aws_eks_pod_identity_association` | `cluster,association-id` | `ListPodIdentityAssociations`, `DescribePodIdentityAssociation` | Namespace, service account, IAM role and optional target role; add-on owners are external |
 | `aws_eks_access_entry` | `cluster:principal-arn` | `ListAccessEntries`, `DescribeAccessEntry` | Entry type and global IAM principal, including its account |
@@ -22,15 +23,17 @@ Each type requires `eks:ListClusters`, plus the following EKS actions. IDs inclu
 
 A cluster's service-account issuer suggests a possible same-account IAM OIDC provider. The link does not establish that the provider exists or that any role trusts it. An unrecognized issuer makes the collection incomplete: inventory omits the inferred link, retains the cluster and continues scanning. External OIDC login configurations are separate: inventory lists their names without reading issuer settings, client IDs or required claims.
 
-Pod identity observations do not match state by ID alone: the provider retains only the association ID. Nonstandard access entries, policy attachments and non-active clusters and groups have unknown ownership. A cluster that rejects access APIs (for example, ConfigMap-only authentication) makes the requested access collection incomplete, not empty.
+[Adoption](adoption.md) matches pod identities by cluster name and association ID together. Only account-owned associations with explicit caller evidence and no add-on owner are eligible for targeted review blocks. Nonstandard access entries, policy attachments and non-active clusters and groups have unknown ownership. A cluster that rejects access APIs (for example, ConfigMap-only authentication) makes the requested access collection incomplete, not empty.
 
 Inventory avoids `DescribeAddon` because it returns the full add-on configuration. Pod identity role ARNs are not in the list response. `DescribePodIdentityAssociation` can incidentally return an inline IAM policy alongside those ARNs. The snapshot excludes the policy, tags, certificate data and diagnostic messages.
 
 ## Auto Scaling and EC2
 
 - `aws_autoscaling_group` uses the group name and `autoscaling:DescribeAutoScalingGroups`. It records capacity bounds and desired capacity, subnet and target group links, classic load balancers, launch configurations and template IDs including mixed-instance overrides. It does not enumerate instances or read launch configuration bodies. Operator-managed groups and EKS, ECS or CloudFormation controller markers flag external management. Other groups being deleted have unknown ownership.
-- `aws_autoscaling_schedule` uses `autoscaling:DescribeScheduledActions` directly, including managed resources. The full action ARN distinguishes schedules with the same name on different groups. Observations link the group and report configured capacity targets (including zero), UTC start and end times, recurrence and time zone when present. Ownership is unknown. The provider retains only the action name in state, so ID-only state matching is disabled.
+- `aws_autoscaling_schedule` uses `autoscaling:DescribeScheduledActions` directly, including managed resources. The full action ARN distinguishes schedules with the same name on different groups. Observations link the group and report configured capacity targets (including zero), UTC start and end times, recurrence and time zone when present. Ownership is unknown. Adoption checks the state ARN against the group and action name.
 - `aws_launch_template` uses the template ID and `ec2:DescribeLaunchTemplates`. It reports default and latest version numbers, not version bodies or user data. The creator alone does not prove ownership. EC2 operator management, an EKS node group service-role creator, or EKS, Karpenter or CloudFormation tag markers flag external management.
+- `aws_ec2_fleet` uses the fleet ID and `ec2:DescribeFleets`. It records fleet type, state and launch template links, not specific template versions. If EC2 returns only a template name, inventory retains the fleet and any other verified links, marks the collection incomplete and continues without looking up the template. Deleted fleet history is excluded. The list call does not specify IDs and can omit `instant` fleets, so a complete scan cannot establish absence.
+- `aws_autoscaling_policy` uses `autoscaling:DescribePolicies`, including managed resources. It records the policy ARN, group, policy type and enabled flag when available, not metric expressions. Policy names can repeat across groups, so name-only state matching is disabled.
 
 The group also links its service-linked IAM role when reported. Controller tags are review signals, not proof of authority. Their values are not copied. Names alone never determine ownership.
 
@@ -40,9 +43,11 @@ Lifecycle hooks are excluded. [DescribeLifecycleHooks](https://docs.aws.amazon.c
 
 - `aws_ecs_cluster` uses the cluster ARN from `ecs:ListClusters`.
 - `aws_ecs_service` uses `ecs:ListClusters` and `ecs:ListServices` with separate `CUSTOMER` and `ECS` filters. ECS-managed Express services are external. Customer-managed services have unknown ownership because the list does not identify the deployment controller. The service links its cluster. Inventory avoids `DescribeServices`, which could return arbitrary log options and events. Long service ARNs are IDs. Legacy short ARNs use `cluster-arn#service-arn` to distinguish same-named services in different clusters and cannot match state by ID alone.
-- `aws_ecs_task_definition` uses `ecs:ListTaskDefinitions` for **all active revisions**, keyed by full ARN. No task bodies, container definitions or environment variables are requested. The provider's family-only state ID cannot distinguish revisions, so ID-only state matching is disabled.
+- `aws_ecs_task_definition` uses `ecs:ListTaskDefinitions` for **all active revisions**, keyed by full ARN. No task bodies, container definitions or environment variables are requested. Adoption matches a fixed revision by full ARN, family and revision together. A family-only ID or `track_latest` does not identify a fixed revision.
 
-By default, ECS inventory uses only the direct lists above. To request inferred relationships, add `--ecs-config-links` with at least one of `aws_ecs_service` or `aws_ecs_task_definition`:
+- `aws_ecs_capacity_provider` uses `ecs:DescribeCapacityProviders` regionally and for each cluster from `ecs:ListClusters`. Providers are keyed by ARN and link clusters and backing Auto Scaling groups. Managed Instances link the infrastructure role, instance profile and network dependencies. AWS built-ins `FARGATE` and `FARGATE_SPOT` are excluded.
+
+By default, service and task definition inventory uses only the direct lists above. To request inferred relationships, add `--ecs-config-links` with at least one of `aws_ecs_service` or `aws_ecs_task_definition`:
 
 ```sh
 terraformer inventory aws --region us-east-1 --types aws_ecs_service,aws_ecs_task_definition --ecs-config-links
@@ -56,6 +61,8 @@ After a successful nonempty list, this option uses `config:SelectResourceConfig`
 - `aws_ecr_lifecycle_policy` adds `ecr:GetLifecyclePolicy` per repository **only when selected**. The API returns a policy document; inventory retains just the number of rules and a repository link. Equal counts do not imply equivalent retention. A missing policy is normal; a missing repository, denial or inconsistent response after listing makes the collection incomplete.
 
 Both IDs are the full repository name, including any namespace. Neither observation recommends adoption. Inventory does not request images, credentials, repository permissions, tags or policy previews.
+
+`aws_ecr_replication_configuration` uses `ecr:DescribeRegistry` and the source registry ID. It reports the rule count and distinct destination `account:region` pairs, not repository filters. An empty rule list produces no observation. Destinations do not establish which repositories or images replicated.
 
 ## Lambda
 

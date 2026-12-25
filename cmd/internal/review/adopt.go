@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package cmd
+package review
 
 import (
 	"encoding/json"
@@ -80,7 +80,7 @@ func newAdoptCmd() *cobra.Command {
 	flags.StringArrayVar(&bindings, "bind", nil, "attest every AWS alias in a state: NUMBER:aws:ACCOUNT:REGION (repeatable)")
 	flags.StringArrayVar(&targets, "target", nil, "attest intended destination and identity for HCL review: NUMBER:ADDRESS=INVENTORY_ID (repeatable)")
 	flags.StringVar(&format, "format", "human", "human or json")
-	addDetailedExitFlag(cmd, &detailed)
+	AddDetailedExitFlag(cmd, &detailed)
 	return cmd
 }
 

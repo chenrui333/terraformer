@@ -65,7 +65,7 @@ func TestCompareEKSMigration(t *testing.T) {
 		return out.String()
 	}
 	const mapping = fixtures + "eks-pairs.json"
-	output := run(exitDrift, "--mapping", mapping, "--json", "--detailed-exitcode")
+	output := run(2, "--mapping", mapping, "--json", "--detailed-exitcode")
 	if output != run(0, "--mapping", mapping, "--json") {
 		t.Fatal("detailed exit status changed JSON report")
 	}
@@ -80,11 +80,11 @@ func TestCompareEKSMigration(t *testing.T) {
 		r.Findings[0].Field != "version" || r.Findings[1].Field != "capacity_type" {
 		t.Fatalf("unexpected scoped EKS comparison: %+v", r)
 	}
-	human := run(exitDrift, "--mapping", mapping, "--detailed-exitcode")
+	human := run(2, "--mapping", mapping, "--detailed-exitcode")
 	if !strings.Contains(human, "eks aws_eks_node_group: review_changes") || !strings.Contains(human, "drift aws_eks_node_group pool: capacity_type") {
 		t.Fatalf("missing human migration review: %s", human)
 	}
-	if out := run(exitAmbiguous, "--detailed-exitcode"); !strings.Contains(out, "Compared 0 pairs") {
+	if out := run(6, "--detailed-exitcode"); !strings.Contains(out, "Compared 0 pairs") {
 		t.Fatalf("matched workers by name across accounts: %s", out)
 	}
 }

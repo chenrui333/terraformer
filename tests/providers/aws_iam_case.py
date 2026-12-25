@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import json
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from aws_api import ACCOUNT, XML, query_case
 
@@ -121,6 +121,10 @@ def case(key):
         return None
 
     def identity(kind, attrs):
+        if kind == "aws_iam_policy":
+            if (attrs["arn"] != local or attrs["path"] != "/team/" or attrs["name"] != policy
+                    or json.loads(attrs["policy"]) != json.loads(unquote(document))):
+                raise RuntimeError("lost the customer policy path or default version document")
         if kind == "aws_iam_openid_connect_provider":
             if (attrs["url"] != issuer or sorted(attrs["client_id_list"]) != audiences
                     or attrs["thumbprint_list"] != [thumbprint]):
@@ -151,4 +155,5 @@ def case(key):
                "ListAttachedUserPolicies", "ListAttachedRolePolicies", "GetInstanceProfile", "GetOpenIDConnectProvider"],
     )
     result["identity"] = identity
+    result["imports"] = {("aws_iam_policy", local): local}
     return result

@@ -4,6 +4,8 @@
 package adoption
 
 import (
+	"cmp"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -51,6 +53,9 @@ type rawState struct {
 }
 
 type instance struct {
+	// A bound subscriber can own a subscription outside its topic inventory.
+	foreignTopic bool
+
 	Provider string `json:"provider"`
 	Index    any    `json:"index_key"`
 	Deposed  string `json:"deposed"`
@@ -72,6 +77,7 @@ type instance struct {
 		ARN           string `json:"arn"`
 		Region        string `json:"region"`
 		Owner         string `json:"owner_id"`
+		Topic         string `json:"topic_arn"`
 		Account       string `json:"account_id"`
 		Identifier    string `json:"identifier"`
 		ResourceID    string `json:"resource_id"`
@@ -102,11 +108,18 @@ func validID(typ, id string) bool {
 	if !ok || spec.StateID == nil || !spec.StateID.MatchString(id) {
 		return false
 	}
-	return typ != "aws_rds_cluster" || (!strings.HasSuffix(id, "-") && !strings.Contains(id, "--"))
+	switch typ {
+	case "aws_rds_cluster":
+		return !strings.HasSuffix(id, "-") && !strings.Contains(id, "--")
+	case "aws_ec2_transit_gateway_route":
+		return canonicalDestination(id)
+	case "aws_route53_record":
+		return recordKey.MatchString(id)
+	}
+	return true
 }
 
-// Only these types have audited ARN and suggestion rules. A catalog ID
-// alone never enables import or move proposals.
+// Only these types can establish state scope without an explicit binding.
 func originalType(typ string) bool {
 	switch typ {
 	case "aws_vpc", "aws_subnet", "aws_security_group", "aws_iam_role", "aws_db_instance", "aws_rds_cluster":
@@ -137,6 +150,44 @@ func conflicts(evidence, expected string) bool {
 	return evidence != "" && evidence != expected
 }
 
+// These AWS resources have a regionless ARN even though provider v6
+// records the regional endpoint used to manage them.
+func globalStorageARNParts(typ string) (service, prefix string) {
+	switch typ {
+	case "aws_rds_global_cluster":
+		return "rds", "global-cluster:"
+	case "aws_elasticache_global_replication_group":
+		return "elasticache", "globalreplicationgroup:"
+	}
+	return "", ""
+}
+
+func (i *instance) normalizeStorageScope(s *scope, typ string, partition *string) bool {
+	service, prefix := globalStorageARNParts(typ)
+	if service == "" {
+		return true
+	}
+	management := cmp.Or(i.Attributes.Region, i.Identity.Region, s.Region)
+	if conflicts(i.Identity.Region, management) || s.Region != "global" && management != s.Region {
+		return false
+	}
+	s.Region = "global"
+	if management != "global" && !s.acceptPartition(inventory.AWSPartition(management), partition) {
+		return false
+	}
+	if value := cmp.Or(i.Attributes.ARN, i.Identity.ARN); value != "" {
+		parts := strings.SplitN(value, ":", 6)
+		if len(parts) != 6 || parts[0] != "arn" || parts[2] != service || parts[3] != "" ||
+			parts[4] != s.Account || parts[5] != prefix+i.Attributes.ID || !s.acceptPartition(parts[1], partition) {
+			return false
+		}
+	}
+	// Only the management region is consumed here. matches still checks
+	// the account, identity ID and agreement between both ARN projections.
+	i.Attributes.Region, i.Identity.Region = "", ""
+	return true
+}
+
 func (i *instance) matches(s scope, typ string, bound bool, partition *string) bool {
 	a, id := &i.Attributes, &i.Identity
 	if a.ID == "" || originalType(typ) && !validID(typ, a.ID) ||
@@ -147,6 +198,17 @@ func (i *instance) matches(s scope, typ string, bound bool, partition *string) b
 	}
 	if a.ARN == "" {
 		a.ARN = id.ARN
+	}
+	if typ == "aws_sns_topic_subscription" && validID(typ, a.ID) {
+		// Subscription ARNs use the topic account and region. The provider
+		// uses the subscriber account, even for a cross-account SQS queue.
+		arn := strings.SplitN(a.ID, ":", 6)
+		topic := a.ID[:strings.LastIndexByte(a.ID, ':')]
+		if conflicts(a.ARN, a.ID) || conflicts(a.Topic, topic) || arn[3] != s.Region || !s.acceptPartition(arn[1], partition) {
+			return false
+		}
+		i.foreignTopic = arn[4] != s.Account
+		return !i.foreignTopic || bound && a.Owner == s.Account
 	}
 	if !originalType(typ) {
 		// Check scope even for catalog instances that addState will
@@ -272,6 +334,18 @@ func (i *instance) resolveProvider(resource string, config *string, keys provide
 	return nil
 }
 
+func (c *comparison) recordOwner(s scope, k key, owner Owner) {
+	if s == snapshotScope(&c.snapshot) {
+		c.owners[k] = append(c.owners[k], owner)
+		return
+	}
+	if c.report.outside == nil {
+		c.report.outside = make(map[scopedClaim][]int)
+	}
+	claim := scopedClaim{s, k}
+	c.report.outside[claim] = append(c.report.outside[claim], owner.State)
+}
+
 func (c *comparison) addState(data []byte, n int) error {
 	w := &c.workspaces[n-1]
 	current := snapshotScope(&c.snapshot)
@@ -291,6 +365,12 @@ func (c *comparison) addState(data []byte, n int) error {
 			return ambiguousOwnership("repeated state lineage; supply each state once")
 		}
 		c.lineages[state.Lineage] = true
+	}
+	if c.report.LineageIDs == nil {
+		c.report.LineageIDs = make([]string, len(c.workspaces))
+	}
+	if state.Lineage != "" {
+		c.report.LineageIDs[n-1] = fmt.Sprintf("%x", sha256.Sum256([]byte(state.Lineage)))
 	}
 	verified := false
 	type object struct{ address, deposed string }
@@ -375,8 +455,23 @@ func (c *comparison) addState(data []byte, n int) error {
 					}
 				}
 			}
+			// A regional provider mapping covers global storage only. Other
+			// global types on the same provider require a separate global review.
+			if w.storageOnly && s.Region != "global" {
+				if service, _ := globalStorageARNParts(typ); service == "" {
+					c.report.OutOfScope++
+					continue
+				}
+			}
+			if spec.Global && !i.normalizeStorageScope(&s, typ, &c.iamPartition) {
+				return ambiguousOwnership("conflicting global storage identity or management region")
+			}
 			if spec.Global != (s.Region == "global") || !i.matches(s, typ, bound, &c.iamPartition) {
 				return ambiguousOwnership("missing or conflicting identity or scope; verify state and --bind")
+			}
+			stateID, err := i.stateKey(raw, typ, s, &c.iamPartition)
+			if err != nil {
+				return err
 			}
 			suffix, err := i.suffix()
 			addr := base + suffix
@@ -402,24 +497,30 @@ func (c *comparison) addState(data []byte, n int) error {
 				continue
 			}
 			verified = true
-			if s != current {
+			if i.foreignTopic {
+				// ListSubscriptionsByTopic only covers local topics. Neither
+				// account has an in-scope claim for this state projection.
 				c.report.OutOfScope++
 				continue
 			}
-			// A verified DBI projection is independent of the member name.
+			if s != current {
+				c.report.OutOfScope++
+			}
+			// Both verified identities belong to the same provider scope.
+			// Count the instance once, even when it claims two observations.
 			if typ == "aws_rds_cluster_instance" && scanDB {
-				db := identity("aws_db_instance", i.Attributes.DBIResourceID)
-				c.owners[db] = append(c.owners[db], owner)
+				c.recordOwner(s, identity("aws_db_instance", i.Attributes.DBIResourceID), owner)
 			}
 			// Verify provider, scope, address and lifecycle before counting
 			// extended state IDs that cannot be joined to the catalog.
-			if !originalType(typ) && !validID(typ, i.Attributes.ID) {
-				c.report.Unsupported++
-				c.unmatchedState[typ] = true
+			if !originalType(typ) && !validID(typ, stateID) {
+				if s == current {
+					c.report.Unsupported++
+					c.unmatchedState[typ] = true
+				}
 				continue
 			}
-			key := identity(typ, i.Attributes.ID)
-			c.owners[key] = append(c.owners[key], owner)
+			c.recordOwner(s, identity(typ, stateID), owner)
 		}
 	}
 	if !verified && !bound {

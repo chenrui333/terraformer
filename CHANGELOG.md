@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased
+
+### Review both sides of a move
+
+* [Migration review](docs/migration-review.md) now accepts destination states,
+  workspace mappings and dependency context. Use `--destination-state` for each
+  independently backed-up destination workspace. Number bindings separately
+  on each side. Never supply the same state or a backup as another owner.
+* Record retained or excluded resources with `--policy`. Decisions remain
+  visible alongside conflicts, incomplete discovery and unexpected changes.
+  `migration-diff` compares successive private, identity-bearing reviews.
+  Exit 0 means no detected change, not that the migration is safe.
+* Trace [dependency paths](docs/relationships.md), shared prerequisites and
+  unresolved references. Use the optional [offline HTML viewer](docs/migration-html.md)
+  for large reviews or build the SDK-free CLI with
+  `go build -o terraformer-review ./cmd/review`. Neither requires cloud access.
+  The review-only binary cannot discover, import, publish or recover state.
+
+### Upgrade and evidence boundaries
+
+* The [AWS capability matrix](docs/inventory-capabilities.md) covers 121
+  discovery types, 116 state identity contracts and 288 comparison fields.
+  Matching is not import eligibility. Only nine types allow reviewed import
+  proposals and ten allow same-state moves, subject to [ownership checks](docs/adoption.md).
+* Recheck previously unmatched state, especially IAM attachments, transit
+  routes and Route 53 records. Filtered collections can confirm a match
+  without proving absence. Keep existing states intact and review proposed
+  changes in a separate configuration.
+* Snapshot versions 1 and 2 remain readable. Regenerate malformed or ambiguous
+  input instead of assigning defaults. Inventory and mapping inputs are limited
+  to 512 MiB each. Supply version 2 inventories to track collection times and
+  global partition evidence. Source-only migration reviews retain report v1;
+  destination evidence or policy selects report v2.
+* Large graphs and saved plans now stream JSON. Treat interrupted output as
+  incomplete. Keep private reports, states and decision files out of shared logs.
+
 ## 0.18.0 — 2026-12-25
 
 Review an infrastructure move before changing state. Trace dependencies,

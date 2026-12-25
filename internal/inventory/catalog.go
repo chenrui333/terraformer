@@ -9,8 +9,9 @@ import (
 )
 
 // Capability describes the public projection, not the raw API response.
-// StateID is nil where a state identity cannot be reconstructed safely.
-// ImportByID additionally requires that the exact same ID works for import.
+// StateID recognizes inventory keys comparable to state, including keys
+// projected from multiple state fields. Nil means no safe projection.
+// ImportByID additionally requires that the inventory key works for import.
 type Capability struct {
 	Service    string
 	Global     bool

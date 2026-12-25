@@ -139,24 +139,61 @@ func LoadPlanfile(path string) (*ImportPlan, error) {
 func decodePlan(input io.Reader) (*ImportPlan, error) {
 	// JSON null decoded directly into a string becomes "", which can select
 	// a different provider variant or fall back to environment credentials.
-	type record ImportPlan // Decode the fields without recursing into UnmarshalJSON.
+	var args []*string
 	plan := &ImportPlan{decoded: true}
-	wire := struct {
-		*record
-		Args []*string
-	}{record: (*record)(plan)}
 	dec := json.NewDecoder(input)
 	dec.UseNumber()
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&wire); err != nil {
+	// Decode buffers a full JSON value. Walk the containers so that the
+	// decoder retains at most the largest resource or metadata field.
+	token, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	if token != json.Delim('{') {
+		return nil, errors.New("expected a plan object")
+	}
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		name := key.(string) // Object keys are always strings.
+		var dst any
+		switch {
+		case strings.EqualFold(name, "Version"):
+			dst = &plan.Version
+		case strings.EqualFold(name, "Provider"):
+			dst = &plan.Provider
+		case strings.EqualFold(name, "ProviderSource"):
+			dst = &plan.ProviderSource
+		case strings.EqualFold(name, "VerifiedScope"):
+			dst = &plan.VerifiedScope
+		case strings.EqualFold(name, "Options"):
+			dst = &plan.Options
+		case strings.EqualFold(name, "Args"):
+			dst = &args
+		case strings.EqualFold(name, "ImportedResource"):
+			if err := plan.decodeInventory(dec); err != nil {
+				return nil, err
+			}
+			continue
+		default:
+			return nil, fmt.Errorf("json: unknown field %q", name)
+		}
+		if err := dec.Decode(dst); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := dec.Token(); err != nil { // }
 		return nil, err
 	}
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, fmt.Errorf("unexpected content after the plan; regenerate the plan")
 	}
-	if wire.Args != nil {
-		plan.Args = make([]string, len(wire.Args))
-		for i, arg := range wire.Args {
+	if args != nil {
+		plan.Args = make([]string, len(args))
+		for i, arg := range args {
 			if arg == nil {
 				return nil, fmt.Errorf("invalid plan argument at index %d; regenerate the plan", i)
 			}
@@ -167,6 +204,54 @@ func decodePlan(input io.Reader) (*ImportPlan, error) {
 		return nil, err
 	}
 	return plan, nil
+}
+
+func (plan *ImportPlan) decodeInventory(dec *json.Decoder) error {
+	token, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if token == nil {
+		plan.ImportedResource = nil
+		return nil
+	}
+	if token != json.Delim('{') {
+		return errors.New("expected ImportedResource to be an object")
+	}
+	if plan.ImportedResource == nil {
+		plan.ImportedResource = make(map[string][]terraformutils.Resource)
+	}
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		service := key.(string)
+		token, err = dec.Token()
+		if err != nil {
+			return err
+		}
+		if token == nil {
+			plan.ImportedResource[service] = nil
+			continue
+		}
+		if token != json.Delim('[') {
+			return errors.New("expected a service resource array")
+		}
+		rows := []terraformutils.Resource{}
+		for dec.More() {
+			rows = append(rows, terraformutils.Resource{})
+			if err := dec.Decode(&rows[len(rows)-1]); err != nil {
+				return err
+			}
+		}
+		if _, err := dec.Token(); err != nil { // ]
+			return err
+		}
+		plan.ImportedResource[service] = rows
+	}
+	_, err = dec.Token() // }
+	return err
 }
 
 func (plan *ImportPlan) checkCompatibility() error {

@@ -41,7 +41,9 @@ func dataScan(t *testing.T, kind string, respond discoveryHTTPClient) inventory.
 			t.Fatalf("wrong state id %q", r.ID)
 		}
 		for field := range r.Config {
-			if !slices.Contains(spec.Fields, field) {
+			// Replica references are informational, not required parity fields.
+			replica := (kind == "aws_db_instance" || kind == "aws_rds_cluster_instance") && (field == "replica_source" || field == "read_replicas")
+			if !replica && !slices.Contains(spec.Fields, field) {
 				t.Fatalf("unregistered field %s", field)
 			}
 		}

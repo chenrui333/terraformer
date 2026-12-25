@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "provider": "aws",
+  "account": "444444444444",
+  "region": "us-east-1",
+  "collections": [
+    {
+      "type": "aws_vpc",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "vpc-04444444444444444",
+          "ownership": "account",
+          "links": [
+            {
+              "relation": "private-zone",
+              "type": "aws_route53_zone",
+              "id": "Z0123456789EXAMPLE",
+              "region": "global"
+            }
+          ],
+          "config": {
+            "cidr": "10.44.0.0/16",
+            "tenancy": "default"
+          }
+        }
+      ]
+    },
+    {
+      "type": "aws_ec2_transit_gateway_vpc_attachment",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "tgw-attach-04444444444444444",
+          "ownership": "account",
+          "links": [
+            {
+              "relation": "gateway",
+              "type": "aws_ec2_transit_gateway",
+              "id": "tgw-0bbbbbbbbbbbbbbbb",
+              "account": "111111111111"
+            },
+            {
+              "relation": "vpc",
+              "type": "aws_vpc",
+              "id": "vpc-04444444444444444"
+            }
+          ],
+          "config": {
+            "state": "available"
+          }
+        }
+      ]
+    },
+    {
+      "type": "aws_security_group",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "sg-04444444444444444",
+          "ownership": "account",
+          "links": [
+            {
+              "relation": "vpc",
+              "type": "aws_vpc",
+              "id": "vpc-04444444444444444"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_rds_cluster",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "retained-audit",
+          "ownership": "account",
+          "links": [
+            {
+              "relation": "uses",
+              "type": "aws_security_group",
+              "id": "sg-04444444444444444"
+            }
+          ],
+          "config": {
+            "engine": "aurora-postgresql",
+            "encrypted": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

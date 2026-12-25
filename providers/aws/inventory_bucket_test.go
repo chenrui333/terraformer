@@ -48,7 +48,7 @@ func TestInventoryBucketMetadata(t *testing.T) {
 				t.Fatal(r)
 			}
 			spec, _ := inventory.Lookup(tc.kind)
-			if spec.ImportByID || (spec.StateID == nil) != (tc.kind == "aws_s3_bucket_versioning") {
+			if spec.ImportByID || spec.StateID == nil || !spec.StateID.MatchString(r.ID) {
 				t.Fatalf("unsafe state or adoption classification: %+v", spec)
 			}
 		})

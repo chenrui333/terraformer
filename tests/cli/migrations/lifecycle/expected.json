@@ -1,0 +1,69 @@
+[
+  {
+    "name": "baseline", "source": "running", "destination": "network", "review": 2,
+    "findings": ["source.app:missing_destination"]
+  },
+  {
+    "name": "provision", "source": "running", "destination": "unowned", "review": 2,
+    "findings": ["destination.app:review_ownership"],
+    "diff": 2, "events": ["destination.app:new_observation", "source.app:mapping_evidence_changed", "destination:dependencies_changed"]
+  },
+  {
+    "name": "partial-transfer", "source": "running", "destination": "partial", "review": 2,
+    "findings": ["destination.app:review_ownership", "destination.private:managed"],
+    "diff": 2, "events": ["destination.private:ownership_changed", "destination.app:recurring_blocker"]
+  },
+  {
+    "name": "aligned", "source": "running", "destination": "running", "review": 0,
+    "findings": ["destination.app:ready_for_review", "source.app:ready_for_review"],
+    "diff": 2, "events": ["destination.app:ownership_changed", "destination.app:blocker_resolved"]
+  },
+  {
+    "name": "stable", "source": "running", "destination": "running", "review": 0,
+    "diff": 0, "events": []
+  },
+  {
+    "name": "dual-running", "source": "running", "destination": "running", "policy": "dual", "review": 6,
+    "decisions": ["source.app:dual_running:active", "destination.app:dual_running:active"],
+    "diff": 2, "events": ["source:policy_changed", "destination:policy_changed", "source.app:new_blocker", "destination.app:new_blocker"]
+  },
+  {
+    "name": "still-dual", "source": "running", "destination": "running", "policy": "dual", "review": 6,
+    "decisions": ["source.app:dual_running:active", "destination.app:dual_running:active"],
+    "diff": 0, "events": ["source.app:recurring_blocker", "destination.app:recurring_blocker"]
+  },
+  {
+    "name": "failed-handoff", "source": "running", "destination": "duplicate", "policy": "conflict", "review": 6,
+    "decisions": ["destination.app:excluded:ambiguous", "destination.app:retained:ambiguous", "source.app:deferred:expired"],
+    "findings": ["destination.app:duplicate_ownership", "source.app:policy_expired"],
+    "diff": 2, "events": ["destination.app:duplicate_ownership", "destination.app:ownership_changed", "source:policy_changed", "destination:policy_changed"]
+  },
+  {
+    "name": "interrupted-read", "source": "running", "destination": "denied", "policy": "missing", "review": 3,
+    "decisions": ["destination:shared_network:unmatched", "source.app:manual:unverified"],
+    "findings": ["destination.app:missing_dependency", "destination.app:duplicate_ownership"],
+    "diff": 3, "events": ["destination:coverage_changed", "destination:incomplete_coverage", "destination.private:observation_unavailable", "destination.app:missing_dependency"]
+  },
+  {
+    "name": "rollback", "source": "running", "destination": "running", "review": 0,
+    "findings": ["source.app:ready_for_review", "destination.app:ready_for_review"],
+    "diff": 3, "events": ["destination:coverage_changed", "destination.private:new_observation", "destination.app:blocker_resolved", "destination.app:ownership_changed"]
+  },
+  {
+    "name": "application-cutover", "source": "drained", "destination": "running", "review": 2,
+    "findings": ["source.app:configuration_drift", "destination.app:configuration_drift"],
+    "diff": 2, "events": ["source.app:new_blocker", "source.app:configuration_drift", "destination.app:new_blocker"]
+  },
+  {
+    "name": "retained-network", "source": "drained", "destination": "running", "policy": "network", "review": 6,
+    "decisions": ["source.hub:shared_network:active"],
+    "findings": ["source.hub:shared", "source.app:configuration_drift"],
+    "diff": 2, "events": ["source:policy_changed", "source.hub:new_blocker", "source.app:recurring_blocker"]
+  },
+  {
+    "name": "retirement", "source": "network", "destination": "running", "policy": "network", "review": 6,
+    "decisions": ["source.hub:shared_network:active"],
+    "findings": ["source.hub:shared", "destination.app:unexpected_destination"],
+    "diff": 2, "events": ["source.app:missing_from_complete_scan", "source:dependencies_changed", "source.hub:recurring_blocker", "destination.app:mapping_evidence_changed"]
+  }
+]

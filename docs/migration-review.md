@@ -4,6 +4,104 @@ Start with [discovery](inventory.md) and [adoption](adoption.md). Collect a new 
 
 `migration-review` reads local files and writes to stdout. It does not contact AWS, initialize a backend, download state, generate HCL or run Terraform. Keep snapshots, states and mappings private. Treat every input as a claim you must verify, not proof of origin or freshness.
 
+## Check both sides of a move
+
+```sh
+terraformer migration-review --source east.json --destination west.json \
+  --mapping pairs.json --state east.tfstate --bind 1:aws:111111111111:us-east-1 \
+  --destination-state west.tfstate --destination-bind 1:aws:222222222222:us-west-2 \
+  --destination-context west-network.json --format markdown --detailed-exitcode
+```
+
+Use repeated `--destination-state` flags with independent numbering starting at 1.
+For mixed provider scopes use `--destination-workspaces` instead of destination
+bindings. Never supply a backup as another workspace. Repeating a file or a known
+lineage across sides stops the review. Separate lineage-less copies cannot be
+identified reliably. Context supplies prerequisites, not state owners.
+
+Destination state, destination context or a policy opts into JSON version 2. Without them, the original
+version 1 report and source-only checks are unchanged. `destination` is a nested
+review: its `source_item` is the item in the **destination** collection and its
+state numbers refer only to destination files. `matches` pairs one-based sorted
+collection positions by type for observed mappings. Different accounts can have
+an independently managed pair with identical names. `cross_state_conflict`
+instead identifies claims against the same scoped object; verify both lineages
+and bindings. A missing state is incomplete evidence, not an empty workspace.
+The top-level result covers both reviews. Use JSON or Markdown for both sides;
+use `graph` for separate diagrams. No report establishes current traffic or
+authorizes a cutover, deletion or state change.
+
+## Record retention and exclusions
+
+Add `--policy decisions.json` to the two-sided command above. Copy each
+primary resource's **exact** AWS graph key from the corresponding side.
+Keep this file private. Context-only nodes cannot authorize a decision.
+
+```json
+{
+  "version": 1,
+  "declarations": [
+    {
+      "side": "source",
+      "partition": "aws",
+      "key": "aws/111111111111/us-east-1/aws_vpc/vpc-11111111",
+      "classification": "shared_network",
+      "reason": "Other applications still depend on this network",
+      "owner": "network-team",
+      "expires": "2027-12-31",
+      "reference": "review-12"
+    }
+  ]
+}
+```
+
+Use `source` or `destination`. Classifications are `retained`, `shared_network`,
+`shared_database`, `external_controller`, `excluded`, `deferred`, `dual_running`
+and `manual`. The owner and reason are required; the reference and last
+valid UTC date are optional. These are operator decisions, not verified
+ownership. No declaration removes a resource, edge, conflict or comparison
+finding. Every decision requires manual review (detailed exit 6 unless
+incomplete evidence takes precedence). Duplicate declarations are ambiguous;
+unmatched or unverified scopes require better evidence (exit 3). Rescan
+global resources using snapshot v2 to establish the partition.
+
+The report lists classification, status and a side-local node number, not
+owner, reason or reference. Private reports include a linkable fingerprint of
+each declaration so `migration-diff` can detect edits. Keep them restricted.
+`recurring_blocker` means an object was blocked in both reviews. It can
+appear even with exit 0. `configuration_changed` tracks changes to the
+reported field, finding kind or paired identities, not the underlying raw
+values. Two different out-of-policy values for the same field can still
+produce identical findings. Check both detailed reports before taking action.
+
+## Compare successive reviews
+
+Keep the first bilateral review as a baseline. Collect version 2 snapshots on
+each side for timestamp and partition evidence. Generate both reviews with
+`--format json --show-identities` in a private directory (`umask 077`).
+These files reveal graph keys, scope and stable fingerprints of state lineages.
+A fingerprint is linkable, not anonymous. Redacted reports and legacy global
+snapshots without partition evidence cannot safely be joined.
+
+```sh
+terraformer migration-diff --before previous-review.json --after current-review.json --detailed-exitcode
+```
+
+The version 1 change list omits keys unless you explicitly request
+`--show-identities` again. Group by `side`, `service`, `type` and `stage`.
+The two accounts, regions and partitions must stay fixed. Node numbers and
+state flag order are not identities. A changed observed pairing can mean a
+mapping edit or lost coverage; check the reviewed files. A new observation
+need not be newly created. A missing observation in a complete scan is
+not proof of deletion. Timestamps are supplied claims, not verified clocks.
+
+Exit 0 means no detected change, **not** a clean migration; recurring blockers
+may remain. Exit 2 indicates changes, 3 insufficient evidence (including
+unknown freshness or lineage), and 1 invalid input or execution failure.
+Without detailed exits, completed comparisons return 0. Review retained or
+excluded infrastructure using `--policy`: no exception removes blockers from this
+report. Context nodes are not primary resources; inspect their graphs separately.
+
 ## Choose a binary
 
 | Build | AWS discovery | Offline Kubernetes list and correlation | Offline AWS graph, comparison, state review | GCS publication and recovery |
@@ -13,8 +111,20 @@ Start with [discovery](inventory.md) and [adoption](adoption.md). Collect a new 
 | `go run ./build -profile infra` | Full | No | Yes | No |
 | `go run ./build -profile infra -aws-core` | Reduced | No | Yes | No |
 | `go run ./build -profile cluster` (Kubernetes and Helm) | No | Yes | Yes | No |
+| `go build -o terraformer-review ./cmd/review` | No | No | Yes | No |
 
-These build commands run from the repository root. Add `-with vault,okta` for the optional providers. Run `inventory --help` to check what the installed build can collect. A reduced catalog can review saved inventories of types it cannot collect itself. Use a standard binary if you also need bucket recovery. The review commands never perform publication.
+Run these commands from the repository root. For `infra` or `cluster`, add `-with vault,okta` for the optional providers. Run `inventory --help` on a discovery build to check what it can collect. A reduced catalog can review saved inventories of types it cannot collect itself. Use a standard binary if you also need bucket recovery. The review commands never perform publication.
+
+For a review machine, build `terraformer-review` from source and substitute
+`./terraformer-review` for `terraformer` in the `graph`, `compare`, `adopt`,
+`migration-review` and `migration-diff` examples. The flags, report formats and detailed exit codes
+are shared. This binary does not include cloud SDKs, `inventory`, `import`,
+`plan`, `recover`, or Kubernetes list linking. Use a Kubernetes-enabled build
+for the EKS example. Building may download Go modules; running the binary needs
+only your local inputs. It is not a separate release download.
+
+To check the dependency boundary and compare JSON and exit codes against an
+existing binary, run `bash build/check-review.sh ./terraformer` with `jq` installed.
 
 ## Start without any state
 

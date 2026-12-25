@@ -1,0 +1,25 @@
+{
+  "left": {
+    "account": "111111111111",
+    "region": "us-east-1"
+  },
+  "right": {
+    "account": "111111111111",
+    "region": "us-east-1"
+  },
+  "pairs": [
+    {
+      "type": "aws_subnet",
+      "left": "subnet-05555555555555555",
+      "right": "subnet-06666666666666666",
+      "logical_id": "subnet",
+      "expected": [
+        {
+          "field": "cidr",
+          "left": "10.50.1.0/24",
+          "right": "10.50.2.0/24"
+        }
+      ]
+    }
+  ]
+}
