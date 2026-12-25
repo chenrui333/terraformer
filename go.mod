@@ -318,7 +318,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/codedeploy v1.50.0
 	github.com/aws/aws-sdk-go-v2/service/codepipeline v1.59.2
 	github.com/aws/aws-sdk-go-v2/service/cognitoidentity v1.44.2
-	github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider v1.82.2
+	github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider v1.83.0
 	github.com/aws/aws-sdk-go-v2/service/comprehend v1.52.2
 	github.com/aws/aws-sdk-go-v2/service/configservice v1.78.2
 	github.com/aws/aws-sdk-go-v2/service/connect v1.225.0
@@ -330,7 +330,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/directconnect v1.58.2
 	github.com/aws/aws-sdk-go-v2/service/docdb v1.61.2
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.76.2
-	github.com/aws/aws-sdk-go-v2/service/ec2 v1.357.0
+	github.com/aws/aws-sdk-go-v2/service/ec2 v1.358.0
 	github.com/aws/aws-sdk-go-v2/service/ecr v1.72.2
 	github.com/aws/aws-sdk-go-v2/service/ecrpublic v1.50.2
 	github.com/aws/aws-sdk-go-v2/service/ecs v1.109.1
@@ -359,7 +359,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/lambda v1.122.1
 	github.com/aws/aws-sdk-go-v2/service/lexmodelsv2 v1.74.2
 	github.com/aws/aws-sdk-go-v2/service/mediaconvert v1.111.2
-	github.com/aws/aws-sdk-go-v2/service/medialive v1.121.2
+	github.com/aws/aws-sdk-go-v2/service/medialive v1.122.0
 	github.com/aws/aws-sdk-go-v2/service/mediapackage v1.50.2
 	github.com/aws/aws-sdk-go-v2/service/mediapackagev2 v1.55.2
 	github.com/aws/aws-sdk-go-v2/service/memorydb v1.45.2
@@ -387,7 +387,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.2
 	github.com/aws/aws-sdk-go-v2/service/s3control v1.84.2
 	github.com/aws/aws-sdk-go-v2/service/s3tables v1.31.2
-	github.com/aws/aws-sdk-go-v2/service/sagemaker v1.301.0
+	github.com/aws/aws-sdk-go-v2/service/sagemaker v1.302.0
 	github.com/aws/aws-sdk-go-v2/service/scheduler v1.29.2
 	github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.53.2
 	github.com/aws/aws-sdk-go-v2/service/securityhub v1.92.0
