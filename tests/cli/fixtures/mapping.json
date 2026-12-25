@@ -1,0 +1,38 @@
+{
+  "left": {
+    "account": "111111111111",
+    "region": "us-east-1"
+  },
+  "right": {
+    "account": "222222222222",
+    "region": "us-east-1"
+  },
+  "pairs": [
+    {
+      "logical_id": "app",
+      "type": "aws_vpc",
+      "left": "vpc-11111111111111111",
+      "right": "vpc-22222222222222221",
+      "expected": [
+        {
+          "field": "cidr",
+          "left": "10.11.0.0/16",
+          "right": "10.21.0.0/16"
+        }
+      ]
+    },
+    {
+      "logical_id": "shared",
+      "type": "aws_vpc",
+      "left": "vpc-11111111111111112",
+      "right": "vpc-22222222222222222",
+      "expected": [
+        {
+          "field": "cidr",
+          "left": "10.12.0.0/16",
+          "right": "10.22.0.0/16"
+        }
+      ]
+    }
+  ]
+}

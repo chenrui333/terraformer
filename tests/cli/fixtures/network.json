@@ -1,0 +1,32 @@
+{
+  "version": 4,
+  "terraform_version": "1.9.8",
+  "serial": 31,
+  "lineage": "70e4d29d-63ee-4d9c-baf8-78a5ed51caa1",
+  "outputs": {
+    "redacted": {
+      "sensitive": true,
+      "type": "string",
+      "value": "private-output-marker"
+    }
+  },
+  "resources": [
+    {
+      "module": "module.network",
+      "mode": "managed",
+      "type": "aws_vpc",
+      "name": "app",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].east",
+      "instances": [
+        {
+          "schema_version": 1,
+          "attributes": {
+            "id": "vpc-11111111111111111",
+            "arn": "arn:aws:ec2:us-east-1:111111111111:vpc/vpc-11111111111111111",
+            "cidr_block": "10.11.0.0/16"
+          }
+        }
+      ]
+    }
+  ]
+}
