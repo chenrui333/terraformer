@@ -31,17 +31,16 @@ with Go and Python 3.11+ and capture stdout in a temporary file. Replace
 inventory capabilities check uploads the generated file even on drift. After merging
 parallel changes, use the artifact from the combined revision, not either branch's table.
 
-## hashicorp/aws 6.75.0 — 93 registered types
+## hashicorp/aws 6.75.0 — 92 registered types
 
 | Type | Offline | Full | Core | Compare | Match | Import proposal | Move proposal | Importer | Plan fixture |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Total** | 93 | 93 | 6 | 93 | 74 | 5 | 6 | 90 | 83 |
+| **Total** | 92 | 92 | 6 | 92 | 74 | 5 | 6 | 89 | 82 |
 | `aws_acm_certificate` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_autoscaling_group` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_autoscaling_schedule` | yes | yes | no | yes | no | no | no | yes | yes |
 | `aws_cloudwatch_event_bus` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_cloudwatch_event_rule` | yes | yes | no | yes | no | no | no | yes | yes |
-| `aws_cloudwatch_event_target` | yes | yes | no | yes | no | no | no | yes | yes |
 | `aws_db_instance` | yes | yes | yes | yes | yes | no | yes | yes | yes |
 | `aws_db_parameter_group` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_db_proxy` | yes | yes | no | yes | yes | no | no | yes | yes |
