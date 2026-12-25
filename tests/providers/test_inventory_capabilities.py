@@ -24,6 +24,16 @@ class InventoryCapabilitiesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'inconsistent profile evidence: aws_a'):
             matrix({'aws_a': row}, {'aws_a': dict(row, DriftFields=1)}, gap, set())
 
+    def test_invalid_probe_evidence_cannot_count_as_coverage(self):
+        row = dict(Linked=True, Empty=True, Comparable=True, Match=False, Import=False, Move=False)
+        gap = {'terraformer_resources': [{'resource': 'aws_a'}], 'docs_resources': [{'resource': 'aws_a'}]}
+        for invalid in ({}, {'DriftFields': True}, {'DriftFields': -1}, {'DriftFields': '2'},
+                        {'DriftFields': 1, 'Comparable': False}, {'DriftFields': 0, 'Empty': False}):
+            with self.subTest(invalid=invalid):
+                profile = {'aws_a': {**row, **invalid}}
+                with self.assertRaisesRegex(ValueError, '(invalid field coverage|incomplete comparison probes): aws_a'):
+                    matrix(profile, profile, gap, set())
+
     def test_plan_claim_cannot_borrow_opt_in_fixture(self):
         pin = {'version': '1', 'families': {'aws_sqs_queue': 'P'},
                'opt_in': {'fixture': 'aws', 'version': '2'}}

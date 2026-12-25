@@ -38,6 +38,12 @@ def matrix(full, core, gap, plans):
     rows = {}
     for kind, row in sorted(full.items()):
         small = core[kind]
+        for evidence in (row, small):
+            count = evidence.get('DriftFields')
+            if type(count) is not int or count < 0:
+                raise ValueError(f'invalid field coverage: {kind}')
+            if evidence.get('Empty') is not True or evidence.get('Comparable') is not True:
+                raise ValueError(f'incomplete comparison probes: {kind}')
         if row != {**small, 'Linked': row['Linked']} or (small['Linked'] and not row['Linked']):
             raise ValueError(f'inconsistent profile evidence: {kind}')
         if (row['Import'] or row['Move']) and not row['Match']:
@@ -69,8 +75,12 @@ Terraformer importers or all AWS provider resources. Counts are independent.
 - **Compare**: the comparator pairs identical synthetic account-owned observations
   without findings and detects presence drift when one is removed.
 - **Drift fields**: number of catalog fields individually changed on a paired
-  observation and reported as drift by name. Zero means the type declares no
-  comparison fields. The total counts fields across types, not types.
+  observation and reported as drift by name. Each field must also compare equal
+  for identical nonempty values. A missing field on one side or an explicit empty
+  value on either side must produce an unknown finding. Omission on both sides
+  must count as unobserved, with partial projection and no finding. Zero means
+  the type declares no comparison fields. The total counts fields across types,
+  not types or probe cases.
   Synthetic IDs and values exercise offline comparison, not live reader coverage,
   provider state validity, importability or full configuration parity.
 - **Match**: the catalog defines a state identity pattern. Individual IDs and scope
