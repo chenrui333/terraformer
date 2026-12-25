@@ -16,16 +16,12 @@ import (
 
 func scanNetworkFixture(t *testing.T, kind string, fn discoveryHTTPClient) inventory.Collection {
 	t.Helper()
-	svc := discoveryService(func(r *http.Request) (*http.Response, error) {
+	cfg := inventoryConfig(func(r *http.Request) (*http.Response, error) {
 		if strings.HasPrefix(r.URL.Host, "sts.") {
-			return discoveryXML(200, discoveryIdentity)
+			return discoveryXML(200, inventoryIdentity)
 		}
 		return fn(r)
 	})
-	cfg, err := svc.generateConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
 	spec, ok := inventory.Lookup(kind)
 	global := strings.HasPrefix(kind, "aws_route53_")
 	if !ok || spec.Global != global || spec.ImportByID {

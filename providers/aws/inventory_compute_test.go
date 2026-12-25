@@ -16,16 +16,12 @@ import (
 
 func computeFixture(t *testing.T, kind string, respond discoveryHTTPClient) inventory.Collection {
 	t.Helper()
-	svc := discoveryService(func(r *http.Request) (*http.Response, error) {
+	cfg := inventoryConfig(func(r *http.Request) (*http.Response, error) {
 		if strings.HasPrefix(r.URL.Host, "sts.") {
-			return discoveryXML(200, discoveryIdentity)
+			return discoveryXML(200, inventoryIdentity)
 		}
 		return respond(r)
 	})
-	cfg, err := svc.generateConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
 	snapshot, err := scanInventory(t.Context(), cfg, cfg.Region, []string{kind})
 	if err != nil {
 		t.Fatal(err)
@@ -290,9 +286,9 @@ func TestInventoryComputeLegacyServices(t *testing.T) {
 	const short = ecsTestARN + "service/web"
 	const blue = ecsTestARN + "cluster/blue"
 	const green = ecsTestARN + "cluster/green"
-	svc := discoveryService(func(r *http.Request) (*http.Response, error) {
+	cfg := inventoryConfig(func(r *http.Request) (*http.Response, error) {
 		if strings.HasPrefix(r.URL.Host, "sts.") {
-			return discoveryXML(200, discoveryIdentity)
+			return discoveryXML(200, inventoryIdentity)
 		}
 		switch arnLastSegment(r.Header.Get("X-Amz-Target"), ".") {
 		case "ListClusters":
@@ -310,10 +306,6 @@ func TestInventoryComputeLegacyServices(t *testing.T) {
 		t.Fatal("unexpected ECS service details request")
 		return nil, nil
 	})
-	cfg, err := svc.generateConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
 	s, err := scanInventory(t.Context(), cfg, cfg.Region, []string{"aws_ecs_service", "aws_ecs_cluster"})
 	if err != nil {
 		t.Fatal(err)
