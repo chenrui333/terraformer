@@ -78,7 +78,7 @@ func TestGraphCommand(t *testing.T) {
 		t.Fatal(dot)
 	}
 	invalid := input("bad.json", `{"version":1,"version":2,"canary":1}`)
-	for _, args := range [][]string{nil, {a, a}, {a, "--reverse"}, {a, "--root=shared"}, {a, "--format=yaml"}, {a, invalid}, {a, "--cluster-arn=only"}} {
+	for _, args := range [][]string{nil, {a, a}, {a, "--reverse"}, {a, "--root="}, {a, "--root=shared"}, {a, "--format=yaml"}, {a, invalid}, {a, "--cluster-arn=only"}} {
 		execute(true, args...)
 	}
 }
