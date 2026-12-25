@@ -1,0 +1,226 @@
+[
+  {
+    "case": "blue to green",
+    "exit_code": 3,
+    "matches": [
+      "control-plane",
+      "system",
+      "workers",
+      "coredns",
+      "eks-pod-identity-agent",
+      "api"
+    ],
+    "source": {
+      "nodes": {
+        "aws/111111111111/us-east-1/aws_eks_cluster/blue": [
+          [
+            1
+          ],
+          "managed",
+          "expected_difference"
+        ],
+        "aws/111111111111/us-east-1/aws_eks_node_group/blue%3Aworkers": [
+          [
+            1
+          ],
+          "managed",
+          "configuration_drift"
+        ],
+        "aws/111111111111/us-east-1/aws_rds_cluster/shop-db": [
+          [],
+          "context_only"
+        ],
+        "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fblue/us-east-1/NodePool.karpenter.sh/general": [
+          [],
+          "external"
+        ]
+      },
+      "edges": [
+        [
+          "aws/111111111111/us-east-1/aws_eks_node_group/blue%3Aworkers",
+          "aws/111111111111/us-east-1/aws_eks_cluster/blue"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_eks_cluster/blue",
+          "aws/111111111111/us-east-1/aws_security_group/sg-00000000000000001"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_rds_cluster/shop-db",
+          "aws/111111111111/us-east-1/aws_security_group/sg-00000000000000001"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_eks_pod_identity_association/blue%2Ca-0123456789abcdef0",
+          "aws/111111111111/global/aws_iam_role/ShopAPI"
+        ],
+        [
+          "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fblue/us-east-1/NodePool.karpenter.sh/general",
+          "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fblue/us-east-1/EC2NodeClass.karpenter.k8s.aws/general"
+        ],
+        [
+          "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fblue/us-east-1/Deployment.apps/shop%2Fapi",
+          "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fblue/us-east-1/ServiceAccount/shop%2Fapi"
+        ],
+        [
+          "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fblue/us-east-1/TargetGroupBinding.elbv2.k8s.aws/shop%2Fk8s-shop-api",
+          "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fblue/us-east-1/Service/shop%2Fapi"
+        ]
+      ]
+    },
+    "destination": {
+      "nodes": {
+        "aws/111111111111/us-east-1/aws_eks_cluster/green": [
+          [
+            1
+          ],
+          "managed",
+          "expected_difference"
+        ],
+        "aws/111111111111/us-east-1/aws_eks_node_group/green%3Aworkers": [
+          [
+            1
+          ],
+          "managed",
+          "configuration_drift"
+        ],
+        "aws/111111111111/us-east-1/aws_rds_cluster/shop-db": [
+          [],
+          "context_only"
+        ]
+      },
+      "edges": [
+        [
+          "aws/111111111111/us-east-1/aws_eks_node_group/green%3Aworkers",
+          "aws/111111111111/us-east-1/aws_eks_cluster/green"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_eks_cluster/green",
+          "aws/111111111111/us-east-1/aws_security_group/sg-00000000000000001"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_rds_cluster/shop-db",
+          "aws/111111111111/us-east-1/aws_security_group/sg-00000000000000001"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_eks_pod_identity_association/green%2Ca-0123456789abcdef1",
+          "aws/111111111111/global/aws_iam_role/ShopAPI"
+        ]
+      ]
+    }
+  },
+  {
+    "case": "green rollback",
+    "exit_code": 3,
+    "matches": [
+      "control-plane",
+      "system",
+      "workers",
+      "coredns",
+      "eks-pod-identity-agent",
+      "api"
+    ],
+    "source": {
+      "nodes": {
+        "aws/111111111111/us-east-1/aws_eks_cluster/green": [
+          [
+            1
+          ],
+          "managed",
+          "expected_difference"
+        ],
+        "aws/111111111111/us-east-1/aws_eks_node_group/green%3Aworkers": [
+          [
+            1
+          ],
+          "managed",
+          "configuration_drift"
+        ],
+        "aws/111111111111/us-east-1/aws_rds_cluster/shop-db": [
+          [],
+          "context_only"
+        ],
+        "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fgreen/us-east-1/NodePool.karpenter.sh/general": [
+          [],
+          "external"
+        ]
+      },
+      "edges": [
+        [
+          "aws/111111111111/us-east-1/aws_eks_node_group/green%3Aworkers",
+          "aws/111111111111/us-east-1/aws_eks_cluster/green"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_eks_cluster/green",
+          "aws/111111111111/us-east-1/aws_security_group/sg-00000000000000001"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_rds_cluster/shop-db",
+          "aws/111111111111/us-east-1/aws_security_group/sg-00000000000000001"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_eks_pod_identity_association/green%2Ca-0123456789abcdef1",
+          "aws/111111111111/global/aws_iam_role/ShopAPI"
+        ],
+        [
+          "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fgreen/us-east-1/NodePool.karpenter.sh/general",
+          "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fgreen/us-east-1/EC2NodeClass.karpenter.k8s.aws/general"
+        ],
+        [
+          "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fgreen/us-east-1/Deployment.apps/shop%2Fapi",
+          "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fgreen/us-east-1/ServiceAccount/shop%2Fapi"
+        ],
+        [
+          "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fgreen/us-east-1/HTTPRoute.gateway.networking.k8s.io/shop%2Fapi",
+          "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fgreen/us-east-1/Gateway.gateway.networking.k8s.io/shop%2Fedge"
+        ],
+        [
+          "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fgreen/us-east-1/HTTPRoute.gateway.networking.k8s.io/shop%2Fapi",
+          "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fgreen/us-east-1/Service/shop%2Fapi"
+        ],
+        [
+          "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fgreen/us-east-1/Gateway.gateway.networking.k8s.io/shop%2Fedge",
+          "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fgreen/us-east-1/GatewayClass.gateway.networking.k8s.io/alb"
+        ]
+      ]
+    },
+    "destination": {
+      "nodes": {
+        "aws/111111111111/us-east-1/aws_eks_cluster/blue": [
+          [
+            1
+          ],
+          "managed",
+          "expected_difference"
+        ],
+        "aws/111111111111/us-east-1/aws_eks_node_group/blue%3Aworkers": [
+          [
+            1
+          ],
+          "managed",
+          "configuration_drift"
+        ],
+        "aws/111111111111/us-east-1/aws_rds_cluster/shop-db": [
+          [],
+          "context_only"
+        ]
+      },
+      "edges": [
+        [
+          "aws/111111111111/us-east-1/aws_eks_node_group/blue%3Aworkers",
+          "aws/111111111111/us-east-1/aws_eks_cluster/blue"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_eks_cluster/blue",
+          "aws/111111111111/us-east-1/aws_security_group/sg-00000000000000001"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_rds_cluster/shop-db",
+          "aws/111111111111/us-east-1/aws_security_group/sg-00000000000000001"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_eks_pod_identity_association/blue%2Ca-0123456789abcdef0",
+          "aws/111111111111/global/aws_iam_role/ShopAPI"
+        ]
+      ]
+    }
+  }
+]

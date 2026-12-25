@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "provider": "aws",
+  "account": "222222222222",
+  "region": "us-east-1",
+  "collections": [
+    {
+      "type": "aws_db_proxy_target",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "ledger-app/default/TRACKED_CLUSTER/ledger",
+          "ownership": "account",
+          "links": [
+            {
+              "relation": "proxy",
+              "type": "aws_db_proxy",
+              "id": "ledger-app"
+            },
+            {
+              "relation": "cluster",
+              "type": "aws_rds_cluster",
+              "id": "ledger"
+            }
+          ],
+          "config": {
+            "target_type": "TRACKED_CLUSTER"
+          }
+        }
+      ]
+    },
+    {
+      "type": "aws_db_instance",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "db-22222222222222222222222222",
+          "ownership": "account",
+          "links": [
+            {
+              "relation": "uses",
+              "type": "aws_db_parameter_group",
+              "id": "ledger-instance-pg16"
+            },
+            {
+              "relation": "uses",
+              "type": "aws_db_subnet_group",
+              "id": "ledger-private"
+            },
+            {
+              "relation": "kms-key",
+              "type": "aws_kms_key",
+              "id": "mrk-22222222222222222222222222222222"
+            }
+          ],
+          "name": "export-reader",
+          "config": {
+            "engine": "postgres",
+            "parameter_group": "ledger-instance-pg16",
+            "option_group": "default:postgres-16",
+            "encrypted": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

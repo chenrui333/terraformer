@@ -1,0 +1,168 @@
+[
+  {
+    "case": "ledger",
+    "exit_code": 3,
+    "matches": [
+      "network",
+      "private1",
+      "private2",
+      "access",
+      "key",
+      "credential",
+      "db_subnets",
+      "cluster_params",
+      "db_params",
+      "aurora",
+      "writer",
+      "reader",
+      "app",
+      "reports",
+      "cache",
+      "cdc_subnets",
+      "cdc",
+      "exports",
+      "archive",
+      "replication"
+    ],
+    "source": {
+      "nodes": {
+        "aws/111111111111/us-east-1/aws_rds_cluster/ledger": [
+          [
+            1
+          ],
+          "managed",
+          "shared"
+        ],
+        "aws/111111111111/us-east-1/aws_rds_cluster_instance/ledger-reader": [
+          [
+            1
+          ],
+          "managed",
+          "expected_difference"
+        ],
+        "aws/111111111111/us-east-1/aws_db_proxy/ledger-reports": [
+          [
+            1
+          ],
+          "managed",
+          "configuration_drift"
+        ],
+        "aws/111111111111/us-east-1/aws_elasticache_replication_group/ledger-cache": [
+          [
+            1
+          ],
+          "configuration_drift"
+        ],
+        "aws/111111111111/us-east-1/aws_kms_key/mrk-11111111111111111111111111111111": [
+          [
+            2
+          ],
+          "managed"
+        ],
+        "aws/111111111111/us-east-1/aws_dms_replication_config/arn%3Aaws%3Adms%3Aus-east-1%3A111111111111%3Areplication-config%3A1BCDEFGHIJKLMNOPQRSTUVWXYZ": [
+          [
+            1
+          ],
+          "insufficient_discovery"
+        ],
+        "aws/111111111111/us-east-1/aws_db_proxy_target/ledger-app%2Fdefault%2FTRACKED_CLUSTER%2Fledger": [
+          [],
+          "context_only"
+        ]
+      },
+      "edges": [
+        [
+          "aws/111111111111/us-east-1/aws_db_proxy_target/ledger-app%2Fdefault%2FTRACKED_CLUSTER%2Fledger",
+          "aws/111111111111/us-east-1/aws_rds_cluster/ledger"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_db_proxy_target/ledger-app%2Fdefault%2FTRACKED_CLUSTER%2Fledger",
+          "aws/111111111111/us-east-1/aws_db_proxy/ledger-app"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_rds_cluster_instance/ledger-reader",
+          "aws/111111111111/us-east-1/aws_rds_cluster/ledger"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_db_instance/db-11111111111111111111111111",
+          "aws/111111111111/us-east-1/aws_kms_key/mrk-11111111111111111111111111111111"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_db_proxy/ledger-reports",
+          "aws/111111111111/global/aws_iam_role/ledger-proxy"
+        ]
+      ]
+    },
+    "destination": {
+      "nodes": {
+        "aws/222222222222/us-east-1/aws_rds_cluster/ledger": [
+          [
+            2
+          ],
+          "managed",
+          "shared"
+        ],
+        "aws/222222222222/us-east-1/aws_rds_cluster_instance/ledger-reader": [
+          [
+            2
+          ],
+          "managed",
+          "expected_difference"
+        ],
+        "aws/222222222222/us-east-1/aws_db_proxy/ledger-reports": [
+          [],
+          "review_ownership",
+          "configuration_drift"
+        ],
+        "aws/222222222222/us-east-1/aws_elasticache_replication_group/ledger-cache": [
+          [
+            2
+          ],
+          "configuration_drift"
+        ],
+        "aws/222222222222/us-east-1/aws_kms_key/mrk-22222222222222222222222222222222": [
+          [
+            1
+          ],
+          "managed"
+        ],
+        "aws/222222222222/us-east-1/aws_dms_replication_config/arn%3Aaws%3Adms%3Aus-east-1%3A222222222222%3Areplication-config%3A2BCDEFGHIJKLMNOPQRSTUVWXYZ": [
+          [],
+          "insufficient_discovery"
+        ],
+        "aws/222222222222/us-east-1/aws_db_proxy_target/ledger-app%2Fdefault%2FTRACKED_CLUSTER%2Fledger": [
+          [],
+          "context_only"
+        ]
+      },
+      "edges": [
+        [
+          "aws/222222222222/us-east-1/aws_db_proxy_target/ledger-app%2Fdefault%2FTRACKED_CLUSTER%2Fledger",
+          "aws/222222222222/us-east-1/aws_rds_cluster/ledger"
+        ],
+        [
+          "aws/222222222222/us-east-1/aws_db_proxy_target/ledger-app%2Fdefault%2FTRACKED_CLUSTER%2Fledger",
+          "aws/222222222222/us-east-1/aws_db_proxy/ledger-app"
+        ],
+        [
+          "aws/222222222222/us-east-1/aws_rds_cluster_instance/ledger-reader",
+          "aws/222222222222/us-east-1/aws_rds_cluster/ledger"
+        ],
+        [
+          "aws/222222222222/us-east-1/aws_db_instance/db-22222222222222222222222222",
+          "aws/222222222222/us-east-1/aws_kms_key/mrk-22222222222222222222222222222222"
+        ],
+        [
+          "aws/222222222222/us-east-1/aws_db_proxy/ledger-reports",
+          "aws/222222222222/global/aws_iam_role/ledger-proxy"
+        ]
+      ]
+    },
+    "coverage": {
+      "aws_dms_replication_config": [
+        "incomplete",
+        "incomplete"
+      ]
+    }
+  }
+]
