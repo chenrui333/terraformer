@@ -30,3 +30,30 @@ Only active peering connections in the requester account and region can be accou
 The same `not-active` safeguard covers route table bindings that are not associated, endpoints and endpoint services that are not available, and prefix lists outside completed create, modify or restore states. PrivateLink load balancer links require a valid regional ARN of the advertised kind. A denied record read makes the record collection incomplete, but other hosted zones are still scanned.
 
 Route targets are dependencies, not separate route resources. Links with an explicit owner use that account. Links without owner evidence are marked `inferred` and refer to the observation visible in the scan, not necessarily the owning account. Do not infer reachability or effective policy from links or counts. Changes to destinations, ACL entries, prefix-list contents or DNS values may be invisible. Review incomplete and denied collections before interpreting missing objects. Treat snapshots as sensitive: they include DNS names, account identifiers, network topology and CIDRs.
+
+## VPN gateways, PrivateLink notifications, firewalls and DNS checks
+
+Run [inventory scans](inventory.md) separately for regional networking and global Route 53. Select both ends of a relationship to inspect them together. A link does not trigger a read of the target, prove ownership or authorize import.
+
+```sh
+terraformer inventory aws --profile audit --region us-east-1 --types aws_vpn_gateway,aws_customer_gateway,aws_vpc,aws_route_table > gateways.json
+terraformer inventory aws --profile audit --region us-east-1 --types aws_vpc_endpoint_connection_notification,aws_vpc_endpoint,aws_vpc_endpoint_service > privatelink.json
+terraformer inventory aws --profile audit --region us-east-1 --types aws_networkfirewall_firewall,aws_networkfirewall_firewall_policy,aws_networkfirewall_rule_group,aws_subnet,aws_vpc,aws_ec2_transit_gateway > firewalls.json
+terraformer inventory aws --profile audit --region global --types aws_route53_health_check,aws_route53_query_log,aws_route53_delegation_set,aws_route53_zone > dns.json
+```
+
+| Type | Read permissions | What to look for |
+| --- | --- | --- |
+| `aws_vpn_gateway` | `ec2:DescribeVpnGateways` | Gateway state and type, attached VPCs. Route tables can point back to the gateway through routes and propagation. |
+| `aws_customer_gateway` | `ec2:DescribeCustomerGateways` | State and type only. Neither gateway API establishes account ownership. |
+| `aws_vpc_endpoint_connection_notification` | `ec2:DescribeVpcEndpointConnectionNotifications` | Notification state, endpoint or service, and destination SNS topic. The topic's account does not identify the notification owner. |
+| `aws_networkfirewall_firewall` | `network-firewall:ListFirewalls`, `network-firewall:DescribeFirewall` | Standard firewalls, status, deletion protection, policy, VPC and subnets or transit gateway. Excludes the separate internet gateway firewall type. |
+| `aws_networkfirewall_firewall_policy` | `network-firewall:ListFirewallPolicies`, `network-firewall:DescribeFirewallPolicy` | State and references to stateful and stateless groups. AWS-managed group ARNs remain dependencies, not account-owned inventory. |
+| `aws_networkfirewall_rule_group` | `network-firewall:ListRuleGroups` | Account-scope group ARNs and types. No rule bodies. |
+| `aws_route53_health_check` | `route53:ListHealthChecks` | Type, disabled flag when returned and calculated checks' child IDs. Service-linked checks are external. |
+| `aws_route53_query_log` | `route53:ListQueryLoggingConfigs` | Hosted zone and regional CloudWatch Logs destination. |
+| `aws_route53_delegation_set` | `route53:ListReusableDelegationSets` | Reusable set IDs and name server counts. |
+
+These types are for observation and state comparison, not automatic adoption. Gateway scans never call `DescribeVpnConnections` or collect tunnel configuration, pre-shared keys, device names or customer gateway addresses. Health check search strings and request paths are omitted. Treat snapshots as sensitive: they still contain resource identifiers and network topology.
+
+If a firewall detail read is denied, the collection is incomplete even when listing succeeds. Missing links in an incomplete collection are not evidence that no relationship exists. Cross-account and cross-region links may point outside the selected snapshots.
