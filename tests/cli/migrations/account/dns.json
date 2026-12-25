@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "provider": "aws",
+  "account": "444444444444",
+  "region": "global",
+  "collections": [
+    {
+      "type": "aws_route53_zone",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "Z0123456789EXAMPLE",
+          "ownership": "account",
+          "name": "apps.example.org.",
+          "config": {
+            "private": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

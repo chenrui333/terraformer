@@ -31,14 +31,16 @@ with Go and Python 3.11+ and capture stdout in a temporary file. Replace
 inventory capabilities check uploads the generated file even on drift. After merging
 parallel changes, use the artifact from the combined revision, not either branch's table.
 
-## hashicorp/aws 6.75.0 — 84 registered types
+## hashicorp/aws 6.75.0 — 92 registered types
 
 | Type | Offline | Full | Core | Compare | Match | Import proposal | Move proposal | Importer | Plan fixture |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Total** | 84 | 84 | 6 | 84 | 68 | 5 | 6 | 81 | 77 |
+| **Total** | 92 | 92 | 6 | 92 | 74 | 5 | 6 | 89 | 82 |
 | `aws_acm_certificate` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_autoscaling_group` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_autoscaling_schedule` | yes | yes | no | yes | no | no | no | yes | yes |
+| `aws_cloudwatch_event_bus` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_cloudwatch_event_rule` | yes | yes | no | yes | no | no | no | yes | yes |
 | `aws_db_instance` | yes | yes | yes | yes | yes | no | yes | yes | yes |
 | `aws_db_parameter_group` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_db_proxy` | yes | yes | no | yes | yes | no | no | yes | yes |
@@ -89,6 +91,9 @@ parallel changes, use the artifact from the combined revision, not either branch
 | `aws_lb_listener_rule` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_lb_target_group` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_lb_target_group_attachment` | yes | yes | no | yes | no | no | no | yes | yes |
+| `aws_msk_cluster` | yes | yes | no | yes | yes | no | no | yes | no |
+| `aws_msk_configuration` | yes | yes | no | yes | yes | no | no | yes | no |
+| `aws_msk_serverless_cluster` | yes | yes | no | yes | yes | no | no | yes | no |
 | `aws_nat_gateway` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_network_acl` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_opensearch_domain` | yes | yes | no | yes | yes | no | no | yes | yes |
@@ -111,6 +116,9 @@ parallel changes, use the artifact from the combined revision, not either branch
 | `aws_s3_bucket_versioning` | yes | yes | no | yes | no | no | no | yes | yes |
 | `aws_secretsmanager_secret` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_security_group` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `aws_sns_topic` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_sns_topic_subscription` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_sqs_queue` | yes | yes | no | yes | no | no | no | yes | yes |
 | `aws_ssm_parameter` | yes | yes | no | yes | yes | no | no | yes | no |
 | `aws_subnet` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `aws_vpc` | yes | yes | yes | yes | yes | yes | yes | yes | yes |

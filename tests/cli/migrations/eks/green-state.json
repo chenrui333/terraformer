@@ -1,0 +1,60 @@
+{
+  "version": 4,
+  "serial": 8,
+  "lineage": "06b0b9ee-5401-485c-990e-9779626e6f8e",
+  "resources": [
+    {
+      "mode": "managed",
+      "type": "aws_eks_cluster",
+      "name": "replacement",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"]",
+      "instances": [
+        {
+          "attributes": {
+            "id": "green"
+          }
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_eks_node_group",
+      "name": "replacement",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"]",
+      "instances": [
+        {
+          "attributes": {
+            "id": "green:system"
+          },
+          "index_key": 0
+        },
+        {
+          "attributes": {
+            "id": "green:workers"
+          },
+          "index_key": 1
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_eks_addon",
+      "name": "replacement",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"]",
+      "instances": [
+        {
+          "attributes": {
+            "id": "green:coredns"
+          },
+          "index_key": 0
+        },
+        {
+          "attributes": {
+            "id": "green:eks-pod-identity-agent"
+          },
+          "index_key": 1
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,138 @@
+[
+  {
+    "case": "retention hold",
+    "exit_code": 3,
+    "matches": [
+      "subnet"
+    ],
+    "source": {
+      "nodes": {
+        "aws/111111111111/us-east-1/aws_vpc/vpc-05555555555555555": [
+          [
+            1
+          ],
+          "shared",
+          "cross_state_conflict"
+        ],
+        "aws/111111111111/us-east-1/aws_rds_cluster/orders-rollback": [
+          [
+            1
+          ],
+          "managed",
+          "missing_dependency"
+        ],
+        "aws/111111111111/us-east-1/aws_security_group/sg-05555555555555555": [
+          [],
+          "missing_dependency"
+        ],
+        "aws/111111111111/us-east-1/aws_subnet/subnet-05555555555555555": [
+          [
+            1
+          ],
+          "managed",
+          "expected_difference"
+        ]
+      },
+      "edges": [
+        [
+          "aws/111111111111/us-east-1/aws_rds_cluster/orders-rollback",
+          "aws/111111111111/us-east-1/aws_security_group/sg-05555555555555555"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_rds_cluster/orders-rollback",
+          "aws/111111111111/us-east-1/aws_db_subnet_group/rollback"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_db_subnet_group/rollback",
+          "aws/111111111111/us-east-1/aws_vpc/vpc-05555555555555555"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_db_subnet_group/rollback",
+          "aws/111111111111/us-east-1/aws_subnet/subnet-05555555555555555"
+        ]
+      ]
+    },
+    "destination": {
+      "nodes": {
+        "aws/111111111111/us-east-1/aws_vpc/vpc-05555555555555555": [
+          [
+            1
+          ],
+          "shared",
+          "cross_state_conflict"
+        ],
+        "aws/111111111111/us-east-1/aws_vpc_endpoint/vpce-06666666666666666": [
+          [
+            1
+          ],
+          "managed"
+        ],
+        "aws/111111111111/us-east-1/aws_subnet/subnet-06666666666666666": [
+          [
+            1
+          ],
+          "managed",
+          "expected_difference"
+        ]
+      },
+      "edges": [
+        [
+          "aws/111111111111/us-east-1/aws_vpc_endpoint/vpce-06666666666666666",
+          "aws/111111111111/us-east-1/aws_vpc/vpc-05555555555555555"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_vpc_endpoint/vpce-06666666666666666",
+          "aws/111111111111/us-east-1/aws_subnet/subnet-06666666666666666"
+        ]
+      ]
+    },
+    "coverage": {
+      "aws_security_group": [
+        "denied",
+        "not_collected"
+      ]
+    }
+  },
+  {
+    "case": "previous observation",
+    "exit_code": 3,
+    "matches": [],
+    "source": {
+      "nodes": {
+        "aws/111111111111/us-east-1/aws_security_group/sg-05555555555555555": [
+          [
+            1
+          ],
+          "managed"
+        ]
+      },
+      "edges": [
+        [
+          "aws/111111111111/us-east-1/aws_security_group/sg-05555555555555555",
+          "aws/111111111111/us-east-1/aws_vpc/vpc-05555555555555555"
+        ]
+      ]
+    },
+    "destination": {
+      "nodes": {
+        "aws/111111111111/us-east-1/aws_vpc_endpoint/vpce-06666666666666666": [
+          [
+            1
+          ],
+          "managed"
+        ]
+      },
+      "edges": [
+        [
+          "aws/111111111111/us-east-1/aws_vpc_endpoint/vpce-06666666666666666",
+          "aws/111111111111/us-east-1/aws_vpc/vpc-05555555555555555"
+        ]
+      ]
+    }
+  },
+  {
+    "case": "duplicate lineage",
+    "exit_code": 6,
+    "error": "repeated state lineage"
+  }
+]

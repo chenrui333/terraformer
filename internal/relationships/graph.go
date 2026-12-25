@@ -72,8 +72,9 @@ func (o owners) resolve(id Identity) Identity {
 }
 
 type observation struct {
-	resource   *inventory.Resource
-	start, end int
+	resource *inventory.Resource
+	edges    []Reference
+	multiple bool
 }
 
 func ownerIndex(snapshots []inventory.Snapshot) (owners, map[Identity]observation, error) {
@@ -92,7 +93,8 @@ func ownerIndex(snapshots []inventory.Snapshot) (owners, map[Identity]observatio
 				id := Identity{Provider: s.Provider, Account: s.Account, Region: s.Region, Type: c.Type, ID: r.ID}
 				aliases[id] = r.OwnerAccount
 				id.Account = r.OwnerAccount
-				shared[id] = observation{}
+				_, repeated := shared[id]
+				shared[id] = observation{multiple: repeated}
 			}
 		}
 	}
@@ -254,6 +256,27 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 						}
 					}
 				}
+				prior, isShared := shared[source]
+				participantsOnly := prior.multiple && r.OwnerAccount != "" && owner == nil
+				var comparison []Reference
+				if participantsOnly {
+					comparison = make([]Reference, 0, len(r.Links)+len(r.Dependencies))
+				}
+				emit := func(e Edge, implicitAccount bool) {
+					add(key, e)
+					if !participantsOnly {
+						return
+					}
+					// Compare an unobserved relative inference as relative, not
+					// as an assertion of ownership by either participant. Keep
+					// the actual scoped edges for the report.
+					ref := refs[len(refs)-1]
+					if implicitAccount && e.Inferred && e.To.Account == s.Account && views.lookup(e.To) == nil {
+						e.To.Account = ""
+						ref.To = e.To.Key()
+					}
+					comparison = append(comparison, ref)
+				}
 				for _, l := range r.Links {
 					to := Identity{Provider: s.Provider, Account: cmp.Or(l.Account, s.Account), Region: cmp.Or(l.Region, s.Region), Type: l.Type, ID: l.ID}
 					if s.Provider == "kubernetes" && strings.HasPrefix(l.Type, "aws_") {
@@ -271,7 +294,7 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 					if migration && views.membershipBacklink(source, to, l.Relation) {
 						continue
 					}
-					add(key, Edge{From: source, To: to, Relation: l.Relation, Inferred: l.Inferred})
+					emit(Edge{From: source, To: to, Relation: l.Relation, Inferred: l.Inferred}, l.Account == "")
 				}
 				for _, id := range r.Dependencies {
 					if id == "" {
@@ -295,22 +318,27 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 							return l.Type == e.To.Type && (l.Relation == "vpc" || l.Relation == "cluster")
 						})
 					}
-					add(key, e)
+					emit(e, from.Type != "aws_iam_role")
 				}
-				// Compare normalized outgoing references, not the spelling of
-				// their relative scopes. Ownership evidence is view-specific.
-				if prior, ok := shared[source]; ok {
-					edges := refs[start:]
-					slices.SortFunc(edges, compareReference)
-					edges = slices.Compact(edges)
+				if isShared {
+					if !participantsOnly {
+						comparison = refs[start:]
+					}
+					slices.SortFunc(comparison, compareReference)
+					comparison = slices.Compact(comparison)
 					if p := prior.resource; p != nil {
-						if p.Name != r.Name || !maps.Equal(p.Config, r.Config) || !slices.Equal(refs[prior.start:prior.end], edges) {
+						if p.Name != r.Name || !maps.Equal(p.Config, r.Config) || !slices.Equal(prior.edges, comparison) {
 							return Report{}, errors.New("conflicting observations of a shared resource")
 						}
-						refs = refs[:start]
+						if !participantsOnly {
+							refs = refs[:start]
+						}
 					} else {
-						refs = refs[:start+len(edges)]
-						shared[source] = observation{resource: r, start: start, end: len(refs)}
+						if !participantsOnly {
+							refs = refs[:start+len(comparison)]
+						}
+						prior.resource, prior.edges = r, comparison
+						shared[source] = prior
 					}
 				}
 			}

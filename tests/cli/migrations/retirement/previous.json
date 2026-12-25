@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "provider": "aws",
+  "account": "111111111111",
+  "region": "us-east-1",
+  "collections": [
+    {
+      "type": "aws_security_group",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "sg-05555555555555555",
+          "ownership": "account",
+          "links": [
+            {
+              "relation": "vpc",
+              "type": "aws_vpc",
+              "id": "vpc-05555555555555555"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
