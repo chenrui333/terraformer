@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package inventory
+
+import "regexp"
+
+func init() {
+	Register("aws_vpc_endpoint_service_allowed_principal", Capability{Service: "vpc_endpoint_service", Fields: []string{"principal_type", "permission_type", "principal_account"}})
+	Register("aws_ram_principal_association", Capability{Service: "ram", Fields: []string{"state", "principal_type", "principal_account"}})
+	Register("aws_ram_resource_association", Capability{Service: "ram", Fields: []string{"state", "resource_service"}})
+	Register("aws_ec2_transit_gateway_peering_attachment", Capability{Service: "transit_gateway", Fields: []string{"state"}, StateID: regexp.MustCompile(`^tgw-attach-(?:[0-9a-f]{8}|[0-9a-f]{17})$`)})
+}
