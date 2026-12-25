@@ -18,6 +18,7 @@ import (
 type Evidence struct {
 	Owners        []string `json:"owners,omitempty"`
 	Hints         []string `json:"hints,omitempty"`
+	Conflicts     []string `json:"conflicts,omitempty"`
 	Relationships []string `json:"relationships,omitempty"`
 	Blocked       bool     `json:"blocked"`
 	MetadataOnly  bool     `json:"metadata_only"`
@@ -32,6 +33,7 @@ func Inspect(object map[string]any) Evidence {
 	if !e.MetadataOnly {
 		spec, _ := object["spec"].(map[string]any)
 		e.references(gvk.Group, gvk.Kind, u.GetNamespace(), spec)
+		e.dependencies(gvk.Group+"/"+gvk.Kind, u.GetNamespace(), object, spec)
 	}
 	e.Relationships = sorted(e.Relationships)
 	return e
@@ -80,18 +82,17 @@ func Metadata(item metav1.Object, group, kind string) Evidence {
 		e.MetadataOnly = true
 		e.Relationships = append(e.Relationships, "external-secrets:"+kind)
 	}
-	if group == "" && (kind == "Secret" || kind == "ConfigMap") && strings.HasPrefix(item.GetName(), "sh.helm.release.v1.") {
+	if helmStorage(item, group, kind) {
 		e.MetadataOnly = true
 		e.Relationships = append(e.Relationships, "helm:storage")
 	}
-	if group == "" && kind == "Secret" {
-		if len(e.Owners) != 0 {
-			e.MetadataOnly = true
-		}
-		if labels["reconcile.external-secrets.io/managed"] == "true" || annotations["reconcile.external-secrets.io/data-hash"] != "" {
-			e.Hints = append(e.Hints, "external-secrets:reconciliation")
-			e.MetadataOnly = true
-		}
+	if group == "" && kind == "Secret" && len(e.Owners) != 0 {
+		e.MetadataOnly = true
+	}
+	// External Secrets can also render non-Secret manifest targets.
+	if labels["reconcile.external-secrets.io/managed"] == "true" || labels["reconcile.external-secrets.io/created-by"] != "" || annotations["reconcile.external-secrets.io/data-hash"] != "" {
+		e.Hints = append(e.Hints, "external-secrets:reconciliation")
+		e.MetadataOnly = true
 	}
 	if group == "karpenter.sh" && kind == "NodeClaim" {
 		e.Owners = append(e.Owners, "karpenter:nodeclaim")
@@ -102,7 +103,7 @@ func Metadata(item metav1.Object, group, kind string) Evidence {
 		}
 	}
 	if group == "networking.k8s.io" && kind == "Ingress" {
-		e.add("ingress-class", annotations["kubernetes.io/ingress.class"])
+		e.add("legacy-ingress-class", annotations["kubernetes.io/ingress.class"])
 		e.add("alb-group", annotations["alb.ingress.kubernetes.io/group.name"])
 		for key := range annotations {
 			if strings.HasPrefix(key, "alb.ingress.kubernetes.io/") {
@@ -112,6 +113,14 @@ func Metadata(item metav1.Object, group, kind string) Evidence {
 		}
 	}
 	e.Owners, e.Hints = sorted(e.Owners), sorted(e.Hints)
+	var helm, argo bool
+	for _, owner := range e.Owners {
+		helm = helm || strings.HasPrefix(owner, "helm:") || owner == "managedFields:helm" || owner == "managedFields:Helm" || owner == "managedFields:helm-controller"
+		argo = argo || strings.HasPrefix(owner, "argocd:") || strings.HasPrefix(owner, "managedFields:argocd-")
+	}
+	if helm && argo {
+		e.Conflicts = []string{"argocd+helm"}
+	}
 	e.Blocked = stack || e.MetadataOnly || len(e.Owners) != 0
 	return e
 }
@@ -120,6 +129,10 @@ func Metadata(item metav1.Object, group, kind string) Evidence {
 // to write its own storage, but a GitOps reconciler must not be displaced.
 func ForeignRelease(item metav1.Object, kind string) bool {
 	return len(writers(item, "", kind, false).Owners) != 0
+}
+
+func helmStorage(item metav1.Object, group, kind string) bool {
+	return group == "" && (kind == "Secret" || kind == "ConfigMap") && strings.HasPrefix(item.GetName(), "sh.helm.release.v1.")
 }
 
 func hasStackLabels(labels map[string]string) bool {
@@ -163,6 +176,9 @@ func writers(item metav1.Object, group, kind string, stack bool) Evidence {
 	var e Evidence
 	for _, ref := range item.GetOwnerReferences() {
 		e.Owners = append(e.Owners, "ownerReference:"+ref.APIVersion+":"+ref.Kind+"/"+ref.Name)
+		if group == "" && kind == "Secret" && ref.Kind == "ExternalSecret" && strings.HasPrefix(ref.APIVersion, "external-secrets.io/") && ref.Controller != nil && *ref.Controller {
+			e.namespaced("generated-by", item.GetNamespace(), ref.Name)
+		}
 	}
 	if tracking := item.GetAnnotations()["argocd.argoproj.io/tracking-id"]; tracking != "" {
 		app, target, ok := strings.Cut(tracking, ":")
@@ -189,7 +205,7 @@ func writers(item metav1.Object, group, kind string, stack bool) Evidence {
 		// Controller-maintained finalizers, annotations and status do not
 		// imply ownership of a user-authored NodePool, Ingress or Gateway.
 		if ownsDesiredFields(entry) {
-			if (manager == "helm" || manager == "Helm") && strings.HasPrefix(item.GetName(), "sh.helm.release.v1.") {
+			if (manager == "helm" || manager == "Helm") && helmStorage(item, group, kind) {
 				continue
 			}
 			e.Owners = append(e.Owners, "managedFields:"+manager)
@@ -202,6 +218,7 @@ func writers(item metav1.Object, group, kind string, stack bool) Evidence {
 
 var roleARN = regexp.MustCompile(`^arn:aws[a-z0-9-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$`)
 var resourceName = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+var iamName = regexp.MustCompile(`^[A-Za-z0-9+=,.@_-]+$`)
 var targetARN = regexp.MustCompile(`^arn:aws[a-z0-9-]*:elasticloadbalancing:[a-z0-9-]+:[0-9]{12}:targetgroup/[A-Za-z0-9-]+/[a-f0-9]+$`)
 
 func (e *Evidence) add(relation string, name any) {
@@ -212,16 +229,21 @@ func (e *Evidence) add(relation string, name any) {
 
 func (e *Evidence) references(group, kind, namespace string, spec map[string]any) {
 	switch group + "/" + kind {
-	case "karpenter.sh/NodePool":
-		ref, _, _ := unstructured.NestedString(spec, "template", "spec", "nodeClassRef", "name")
-		class, _, _ := unstructured.NestedString(spec, "template", "spec", "nodeClassRef", "kind")
-		api, _, _ := unstructured.NestedString(spec, "template", "spec", "nodeClassRef", "group")
-		if class == "EC2NodeClass" && (api == "karpenter.k8s.aws" || api == "") {
-			e.add("ec2-node-class", ref)
+	case "karpenter.sh/NodePool", "karpenter.sh/NodeClaim":
+		if kind == "NodePool" {
+			spec = field(spec, "template", "spec")
+		}
+		ref := field(spec, "nodeClassRef")
+		if ref["kind"] == "EC2NodeClass" && (ref["group"] == "karpenter.k8s.aws" || ref["group"] == nil && ref["apiVersion"] == "karpenter.k8s.aws/v1beta1") {
+			e.add("ec2-node-class", ref["name"])
 		}
 	case "karpenter.k8s.aws/EC2NodeClass":
-		e.add("iam-role", spec["role"])
-		e.add("instance-profile", spec["instanceProfile"])
+		if role, _ := spec["role"].(string); iamName.MatchString(role) {
+			e.Relationships = append(e.Relationships, "iam-role:"+role)
+		}
+		if profile, _ := spec["instanceProfile"].(string); iamName.MatchString(profile) {
+			e.Relationships = append(e.Relationships, "instance-profile:"+profile)
+		}
 	case "networking.k8s.io/Ingress":
 		e.add("ingress-class", spec["ingressClassName"])
 		if spec["ingressClassName"] == "alb" {
@@ -240,7 +262,7 @@ func (e *Evidence) references(group, kind, namespace string, spec map[string]any
 		}
 	case "elbv2.k8s.aws/TargetGroupBinding":
 		name, _, _ := unstructured.NestedString(spec, "serviceRef", "name")
-		e.add("service:"+namespace, name)
+		e.namespaced("service", namespace, name)
 		e.add("target-group", spec["targetGroupName"])
 		if arn, ok := spec["targetGroupARN"].(string); ok && targetARN.MatchString(arn) {
 			e.Relationships = append(e.Relationships, "target-group:"+arn)
@@ -261,6 +283,11 @@ func (e *Evidence) references(group, kind, namespace string, spec map[string]any
 		for _, raw := range rules {
 			rule, _ := raw.(map[string]any)
 			e.routeRefs(namespace, rule["backendRefs"], "", "Service")
+			for _, filter := range list(rule, "filters") {
+				if m := asMap(filter); m["type"] == "RequestMirror" {
+					e.routeRef(namespace, field(m, "requestMirror", "backendRef"), "", "Service")
+				}
+			}
 		}
 	}
 }
@@ -268,22 +295,28 @@ func (e *Evidence) references(group, kind, namespace string, spec map[string]any
 func (e *Evidence) backend(namespace string, raw any) {
 	backend, _ := raw.(map[string]any)
 	name, _, _ := unstructured.NestedString(backend, "service", "name")
-	e.add("service:"+namespace, name)
+	e.namespaced("service", namespace, name)
 }
 
 func (e *Evidence) routeRefs(namespace string, raw any, group, kind string) {
 	refs, _ := raw.([]any)
 	for _, value := range refs {
-		ref, _ := value.(map[string]any)
-		if (ref["group"] != nil && ref["group"] != group) || (ref["kind"] != nil && ref["kind"] != kind) {
-			continue
-		}
-		ns := namespace
-		if other, ok := ref["namespace"].(string); ok {
-			ns = other
-		}
-		if resourceName.MatchString(ns) {
-			e.add(strings.ToLower(kind)+":"+ns, ref["name"])
-		}
+		e.routeRef(namespace, asMap(value), group, kind)
+	}
+}
+
+func (e *Evidence) routeRef(namespace string, ref map[string]any, group, kind string) {
+	if (ref["group"] != nil && ref["group"] != group) || (ref["kind"] != nil && ref["kind"] != kind) {
+		return
+	}
+	if other, ok := ref["namespace"]; ok {
+		namespace, _ = other.(string)
+	}
+	e.namespaced(strings.ToLower(kind), namespace, ref["name"])
+}
+
+func (e *Evidence) namespaced(relation, namespace string, name any) {
+	if resourceName.MatchString(namespace) {
+		e.add(relation+":"+namespace, name)
 	}
 }

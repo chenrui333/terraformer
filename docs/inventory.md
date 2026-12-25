@@ -6,7 +6,15 @@ terraformer inventory aws --profile audit --region global --types aws_iam_role >
 terraformer inventory aws --profile audit --region us-west-2 --types aws_db_instance,aws_rds_cluster > databases.json
 ```
 
-These are the supported types. Each invocation reads only the collections named. No Terraform plugin, refresh, generated configuration, state, or output directory is involved. Keep snapshots private: names, network ranges and trusted principal identities reveal infrastructure. Role relationships list allowed principals, not effective access or trust conditions. Database snapshots describe configuration metadata, not contents.
+These examples cover the original six types. For the types available in your build, run `terraformer inventory --help`. Choose global and regional collections in separate invocations. Some collections require listing parents or reading tags even when you do not select those parents for output.
+
+* [Networking, RAM and Route 53](inventory-network.md)
+* [EKS, ECS and compute](inventory-compute.md)
+* [Load balancers and targets](inventory-lb.md)
+* [Databases and storage](inventory-data.md)
+* [IAM, encryption and certificates](inventory-identity.md)
+
+Discovery does not run a Terraform plugin, refresh state or generate configuration. Keep snapshots private: names, network ranges and trusted principal identities reveal infrastructure. Role relationships list allowed principals, not effective access or trust conditions. Database snapshots describe configuration metadata, not contents. `owner_account` identifies an explicitly observed foreign AWS owner, not a Terraform workspace. Missing ownership or relationship evidence does not establish that a resource is unmanaged.
 
 Inventory uses one set of credentials for every page and checks the STS caller before and after the scan. Renew expired credentials and retry the whole scan. Remove custom endpoint overrides. For `--region global`, set the profile or SDK region to a region in the intended partition (default `us-east-1`). Inventory checks the partition at discovery time; version 1 does not record it separately for global IAM. Keep global snapshots from different partitions separate.
 
@@ -15,3 +23,50 @@ JSON version 1 identifies a resource by provider, account, region, type and ID. 
 A failed later page makes a collection `incomplete` even if earlier pages were empty. Missing lists and IAM or RDS objects whose ARN does not match the scan also make the collection `incomplete`. A duplicate identity invalidates the snapshot. If stdout fails or the command is interrupted, discard the output.
 
 Account ownership is not proof that a resource is unmanaged. Default network resources, service-linked roles, foreign-owned resources and cluster-managed database members are not independent adoption candidates. Network resources without enough evidence to rule out a default are marked `unknown` unless already known to be external. Neither a snapshot nor a comparison authorizes applying changes.
+
+## Snapshot versions and provenance
+
+Version 1 remains the default and has no clock or build fields. Use version 2
+when collecting evidence for later review, especially for global services:
+
+```sh
+terraformer inventory aws --profile audit --region global --types aws_iam_role --snapshot-version 2 > roles-v2.json
+```
+
+Both formats retain `account` (the observer), `region` (including `global`),
+collection statuses and any explicit `owner_account` on a foreign resource.
+Version 2 adds `provenance`:
+
+- `partition` comes from the verified STS caller. `endpoint_region` is the SDK
+  session region, not a replacement for `global` or a claim about where a
+  global resource lives.
+- `started_at` and `completed_at` bound collection in UTC, including partial
+  scans. Completion time is not evidence that every read succeeded.
+- `terraformer_version` and, when supplied at build time, `source_commit`
+  identify the collector. A missing commit is unknown.
+- `selected_types` lists the request, including denied and empty collections.
+  `read_permissions` records each collector's registered AWS read permission,
+  not a complete API trace, permission grant or proof of ownership.
+
+Use a reader that supports the selected version. Readers reject future versions
+and contradictory metadata. Graph and comparison reject partition conflicts.
+Regional version 1 and version 2 inputs can be combined in the same partition.
+Global version 1 has no verified partition on disk: never combine it with
+version 2; rescan instead. With only version 1 inputs you must still keep
+global evidence from different partitions separate. Adoption checks state
+ARNs against the version 2 partition. Bindings without ARNs remain operator
+assertions; verify the workspace's partition before binding it.
+
+Canonical JSON is compact UTF-8 with a final newline. Collections and selected
+types sort by type, resources by ID, map keys lexically, and evidence,
+dependencies and links in stable order. Times use RFC 3339 in UTC. Scan times
+and build metadata do not affect resource matching or drift. To check the
+exact input bytes against an independently saved SHA-256 (including whitespace),
+pass one digest per inventory in the same order:
+
+```sh
+terraformer graph --inventory roles-v2.json --inventory-sha256 "$ROLES_SHA256"
+```
+
+A digest detects changed bytes, not an untrusted source. Keep the digest and
+the evidence under appropriate access controls.

@@ -15,19 +15,10 @@ import (
 	"github.com/chenrui333/terraformer/internal/inventory"
 )
 
-// Only literal field names from this table can reach a report.
-var fields = map[string][]string{
-	"aws_vpc":            {"cidr", "tenancy"},
-	"aws_subnet":         {"cidr", "public_ip_on_launch", "zone_id"},
-	"aws_security_group": {},
-	"aws_iam_role":       {"path", "max_session_seconds"},
-	"aws_db_instance":    {"engine", "engine_version", "instance_class", "encrypted", "multi_az", "storage_type", "parameter_group", "option_group"},
-	"aws_rds_cluster":    {"engine", "engine_version", "encrypted", "port", "parameter_group"},
-}
-
 type Report struct {
-	Compared int       `json:"compared"`
-	Findings []Finding `json:"findings"`
+	Migration []Review  `json:"migration"`
+	Compared  int       `json:"compared"`
+	Findings  []Finding `json:"findings"`
 }
 
 // Left and Right are one-based positions within each ID-sorted collection.
@@ -44,9 +35,11 @@ type Finding struct {
 
 type comparison struct {
 	Report
-	left, right inventory.Snapshot
+	left, right side
 	same        bool
 	rules       mapping
+	review      *Review
+	fields      []string
 }
 
 // Compare reads two snapshots and an optional, directional mapping document.
@@ -59,22 +52,28 @@ func Compare(left, right, rules io.Reader) (Report, error) {
 	if err != nil {
 		return Report{}, fmt.Errorf("right: %w", err)
 	}
-	if (l.Region == "global") != (r.Region == "global") {
+	return CompareSnapshots(l, r, rules)
+}
+
+// CompareSnapshots compares validated, normalized snapshots as returned by
+// inventory.Read. It does not modify either snapshot. Rules may be nil.
+func CompareSnapshots(left, right inventory.Snapshot, rules io.Reader) (Report, error) {
+	if err := inventory.CheckAWSScopes(left, right); err != nil {
+		return Report{}, err
+	}
+	if (left.Region == "global") != (right.Region == "global") {
 		return Report{}, errors.New("cannot compare global and regional snapshots")
 	}
 	types := make(map[string]bool)
-	for _, s := range []inventory.Snapshot{l, r} {
-		if s.Provider != "aws" || len(s.Account) != 12 || strings.Trim(s.Account, "0123456789") != "" || strings.TrimSpace(s.Region) == "" {
+	for _, s := range []inventory.Snapshot{left, right} {
+		if s.Provider != "aws" {
 			return Report{}, errors.New("comparison requires scoped AWS snapshots")
 		}
 		for _, c := range s.Collections {
-			if fields[c.Type] == nil || (c.Type == "aws_iam_role") != (s.Region == "global") {
-				return Report{}, errors.New("unsupported or out-of-scope inventory type for comparison")
-			}
 			types[c.Type] = true
 		}
 	}
-	m, err := readMapping(rules, l, r)
+	m, err := readMapping(rules, left, right)
 	if err != nil {
 		return Report{}, invalidMapping{err}
 	}
@@ -82,28 +81,71 @@ func Compare(left, right, rules io.Reader) (Report, error) {
 		types[typ] = true
 	}
 	report := comparison{
-		Report: Report{Findings: []Finding{}},
-		left:   l, right: r, rules: m,
-		same: l.Account == r.Account && l.Region == r.Region,
+		Report: Report{Findings: []Finding{}, Migration: make([]Review, 0, len(types))},
+		left:   newSide(left, m.left, m.right),
+		right:  newSide(right, m.right, m.left),
+		rules:  m,
+		same:   left.Account == right.Account && left.Region == right.Region,
+	}
+	for typ, pairs := range m.pairs {
+		for _, p := range pairs {
+			if !report.left.matchesOwner(typ, p.Left, p.LeftOwner) || !report.right.matchesOwner(typ, p.Right, p.RightOwner) {
+				return Report{}, invalidMapping{errors.New("mapping owner does not match observed endpoint")}
+			}
+		}
 	}
 	for _, typ := range slices.Sorted(maps.Keys(types)) {
-		a, b := collection(l, typ), collection(r, typ)
+		spec, _ := inventory.Lookup(typ)
+		report.fields = spec.Fields
+		start := len(report.Findings)
+		a, b := report.left.collection(typ), report.right.collection(typ)
+		report.Migration = append(report.Migration, Review{Type: typ, Service: spec.Service, Left: a.Status, Right: b.Status})
+		report.review = &report.Migration[len(report.Migration)-1]
 		if a.Status != inventory.Complete || b.Status != inventory.Complete {
-			report.Findings = append(report.Findings, Finding{Kind: "unknown", Type: typ, Field: "coverage", Reason: "left=" + a.Status + " right=" + b.Status})
-			continue
+			report.add(Finding{Type: typ}, "unknown", "coverage", "left="+a.Status+" right="+b.Status)
+		} else {
+			report.compareType(typ, a.Resources, b.Resources)
 		}
-		report.compareType(typ, a.Resources, b.Resources)
+		report.review.Readiness = report.review.readiness(report.Findings[start:])
 	}
 	return report.Report, nil
 }
 
-func collection(s inventory.Snapshot, typ string) inventory.Collection {
+type side struct {
+	account, region  string
+	collections      map[string]inventory.Collection
+	positions        map[string]map[string]int
+	labels, opposite map[identity]string
+}
+
+func newSide(s inventory.Snapshot, labels, opposite map[identity]string) side {
+	index := side{account: s.Account, region: s.Region, labels: labels, opposite: opposite,
+		collections: make(map[string]inventory.Collection, len(s.Collections)),
+		positions:   make(map[string]map[string]int, len(s.Collections))}
 	for _, c := range s.Collections {
-		if c.Type == typ {
-			return c
+		index.collections[c.Type] = c
+		if c.Status == inventory.Complete {
+			index.positions[c.Type] = positions(c.Resources)
 		}
 	}
+	return index
+}
+
+func (s side) collection(typ string) inventory.Collection {
+	if c, ok := s.collections[typ]; ok {
+		return c
+	}
 	return inventory.Collection{Status: "not_collected"}
+}
+
+func (s side) matchesOwner(typ, id, owner string) bool {
+	i := s.positions[typ][id]
+	return i == 0 || s.collections[typ].Resources[i-1].OwnerAccount == owner
+}
+
+func (s side) external(typ, id string) bool {
+	i := s.positions[typ][id]
+	return i != 0 && s.collections[typ].Resources[i-1].Ownership != "account"
 }
 
 func positions(resources []inventory.Resource) map[string]int {
@@ -116,7 +158,7 @@ func positions(resources []inventory.Resource) map[string]int {
 
 func (report *comparison) compareType(typ string, left, right []inventory.Resource) {
 	m := report.rules
-	a, b := positions(left), positions(right)
+	a, b := report.left.positions[typ], report.right.positions[typ]
 	pairs := m.pairs[typ]
 	slices.SortFunc(pairs, func(x, y pair) int { return cmp.Compare(x.LogicalID, y.LogicalID) })
 	for _, p := range pairs {
@@ -139,7 +181,7 @@ func (report *comparison) compareType(typ string, left, right []inventory.Resour
 			continue
 		}
 		f := Finding{Type: typ, Left: i + 1}
-		if !report.same || m.right[k] != "" {
+		if !report.same || m.right[k] != "" || x.Ownership != "account" || report.right.external(typ, x.ID) {
 			report.add(f, "ambiguous", "identity", "explicit mapping required")
 			continue
 		}
@@ -155,7 +197,7 @@ func (report *comparison) compareType(typ string, left, right []inventory.Resour
 			continue
 		}
 		f := Finding{Type: typ, Right: j + 1}
-		if !report.same || m.left[k] != "" {
+		if !report.same || m.left[k] != "" || y.Ownership != "account" || report.left.external(typ, y.ID) {
 			report.add(f, "ambiguous", "identity", "explicit mapping required")
 		} else if a[y.ID] == 0 {
 			report.add(f, "drift", "presence", "right only")
@@ -170,93 +212,36 @@ func (report *Report) add(f Finding, kind, field, reason string) {
 
 func (report *comparison) comparePair(f Finding, a, b inventory.Resource, expected []expectation) {
 	report.Compared++
-	for _, field := range fields[f.Type] {
+	report.review.Compared++
+	if a.Ownership != "account" || b.Ownership != "account" {
+		report.review.OwnershipReview++
+	}
+	parity := &report.review.Configuration
+	for _, field := range report.fields {
 		x, okX := a.Config[field]
 		y, okY := b.Config[field]
-		if !okX && !okY {
+		if !okX && !okY && !slices.ContainsFunc(expected, func(e expectation) bool { return e.Field == field }) {
+			parity.Unobserved++
 			continue
 		}
 		if strings.TrimSpace(x) == "" || strings.TrimSpace(y) == "" {
+			parity.Unknown++
 			report.add(f, "unknown", field, "missing observation")
 			continue
 		}
 		if x == y {
+			parity.Equal++
 			continue
 		}
 		if slices.Contains(expected, expectation{field, x, y}) {
+			parity.Expected++
 			report.add(f, "expected", field, "matches scoped expectation")
 		} else {
+			parity.Drift++
 			report.add(f, "drift", field, "different values")
 		}
 	}
-	report.compareDependencies(f, a.Dependencies, b.Dependencies)
-}
-
-func (report *comparison) compareDependencies(f Finding, a, b []string) {
-	field := "dependencies"
-	var target string
-	switch f.Type {
-	case "aws_subnet", "aws_security_group":
-		if len(a) == 0 || len(b) == 0 {
-			report.add(f, "unknown", field, "missing VPC reference")
-			return
-		}
-		target = "aws_vpc"
-	case "aws_db_instance":
-		target = "aws_rds_cluster"
-	case "aws_iam_role":
-		field, target = "trusted_principals", "principal"
-	}
-	if len(a)+len(b) == 0 {
-		return
-	}
-	m := report.rules
-	if target == "principal" {
-		x, okX := principals(a, m.left)
-		y, okY := principals(b, m.right)
-		if !okX || !okY {
-			report.add(f, "ambiguous", field, "invalid principal")
-		} else if !maps.Equal(x, y) {
-			report.add(f, "drift", field, "different relationships")
-		}
-		return
-	}
-	if target == "" || len(a) > 1 || len(b) > 1 {
-		report.add(f, "ambiguous", field, "unsupported relationship")
-		return
-	}
-	left, right := collection(report.left, target), collection(report.right, target)
-	if left.Status != inventory.Complete || right.Status != inventory.Complete {
-		report.add(f, "unknown", field, "incomplete target coverage")
-		return
-	}
-	x, okX := resolve(left, a, report.same, m.left, m.right)
-	y, okY := resolve(right, b, report.same, m.right, m.left)
-	if !okX || !okY {
-		report.add(f, "ambiguous", field, "unresolved dependency")
-	} else if x != y {
-		report.add(f, "drift", field, "different relationships")
-	}
-}
-
-// A label identifies a counterpart, not evidence that the target exists.
-// Use the same endpoint reservations as the resource comparison itself.
-func resolve(c inventory.Collection, ids []string, same bool, labels, opposite map[identity]string) (identity, bool) {
-	if len(ids) == 0 {
-		return identity{}, true // standalone DB instance
-	}
-	id := ids[0]
-	_, found := slices.BinarySearchFunc(c.Resources, id, func(r inventory.Resource, key string) int {
-		return cmp.Compare(r.ID, key)
-	})
-	if !found || strings.TrimSpace(id) == "" {
-		return identity{}, false
-	}
-	k := identity{c.Type, id}
-	if label := labels[k]; label != "" {
-		return identity{"logical", label}, true
-	}
-	return k, same && opposite[k] == ""
+	report.compareDependencies(f, a, b)
 }
 
 // IAM principals are literals, not inventory resources.

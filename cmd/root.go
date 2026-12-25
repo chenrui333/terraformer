@@ -42,7 +42,7 @@ func newCmdRoot(run *importRun) *cobra.Command {
 	}
 	cmd.PersistentFlags().StringVar(&run.path, "report", "", "new file for the JSON import report (must not exist)")
 	if inventorySource != nil || kubernetesInventory != nil {
-		cmd.AddCommand(newInventoryCmd(inventorySource))
+		cmd.AddCommand(newInventoryCmd(inventorySource, inventorySourceV2))
 	}
 	if inventorySource != nil {
 		cmd.Example = "  terraformer inventory aws --region us-east-1 --types aws_vpc\n" + cmd.Example
@@ -50,6 +50,7 @@ func newCmdRoot(run *importRun) *cobra.Command {
 	cmd.AddCommand(newImportCmd(run))
 	cmd.AddCommand(newPlanCmd(run))
 	cmd.AddCommand(newCompareCmd())
+	cmd.AddCommand(newGraphCmd())
 	cmd.AddCommand(newRecoverCmd())
 	cmd.AddCommand(newVersionCmd())
 	cmd.AddCommand(newAdoptCmd())

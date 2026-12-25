@@ -1,0 +1,1 @@
+{"version":1,"provider":"aws","account":"123456789012","region":"global","collections":[{"type":"aws_iam_role","status":"complete","resources":[{"id":"App","ownership":"account"}]},{"type":"aws_route53_zone","status":"denied","permission":"route53:ListHostedZones","resources":[]}]}
