@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "resources": [
+    {
+      "resource": "github_organization_project",
+      "service_family": "organization_projects",
+      "reason": "GitHub removed the Projects (classic) API.",
+      "evidence": "The v6.13.0 provider's resourceGithubOrganizationProjectRead always returns an error. go-github v93 lists Projects V2 boards whose IDs cannot be refreshed as classic projects.",
+      "status": "not-importable",
+      "references": [
+        "https://github.blog/changelog/2024-05-23-sunset-notice-projects-classic/",
+        "https://github.com/integrations/terraform-provider-github/blob/v6.13.0/github/resource_github_organization_project.go#L74-L75",
+        "https://github.com/google/go-github/blob/v93.0.0/github/projects.go"
+      ]
+    }
+  ]
+}

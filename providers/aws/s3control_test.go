@@ -264,8 +264,33 @@ func TestS3AccessPointRejectsIncompleteDiscovery(t *testing.T) {
 	}
 }
 
-func TestS3AccessPointIDSkipsSharedBucketAndPolicy(t *testing.T) {
+func TestS3AccessPointWithoutVerifiableBucketOwner(t *testing.T) {
+	checkDiscoverySkip(t, "s3_access_point", "123456789012:core-ap", func(t *testing.T, filter string) error {
+		g := S3ControlGenerator{AWSService: discoveryAnswers(func(operation, _ string) (int, string) {
+			switch operation {
+			case "/v20180820/accesspoint":
+				return 200, `<ListAccessPointsResult><AccessPointList><AccessPoint><Name>core-ap</Name><AccessPointArn>` + testS3ControlAccessPointARN + `</AccessPointArn></AccessPoint></AccessPointList></ListAccessPointsResult>`
+			case "/v20180820/accesspoint/core-ap":
+				return 200, `<GetAccessPointResult><Name>core-ap</Name><AccessPointArn>` + testS3ControlAccessPointARN + `</AccessPointArn><Bucket>shared</Bucket></GetAccessPointResult>`
+			default:
+				t.Fatalf("unexpected request %s", operation)
+				return 0, ""
+			}
+		})}
+		if err := g.ParseFilters([]string{filter}); err != nil {
+			t.Fatal(err)
+		}
+		err := g.InitResources()
+		assertResourceIDs(t, g.Resources)
+		return err
+	})
+}
+
+func TestS3AccessPointIDOnSharedBucket(t *testing.T) {
 	g := &S3ControlGenerator{AWSService: discoveryAnswers(func(operation, _ string) (int, string) {
+		if operation == "/v20180820/accesspoint/core-ap/policy" {
+			return 404, "<ErrorResponse><Error><Code>NoSuchAccessPointPolicy</Code></Error></ErrorResponse>"
+		}
 		if operation != "/v20180820/accesspoint/core-ap" {
 			t.Fatalf("unexpected request %s", operation)
 		}
@@ -275,8 +300,12 @@ func TestS3AccessPointIDSkipsSharedBucketAndPolicy(t *testing.T) {
 	if err := g.ParseFilters([]string{"Type=s3_access_point;Name=id;Value='123456789012:core-ap'"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.InitResources(); err != nil || len(g.Resources) != 0 {
-		t.Fatalf("foreign bucket: %v, %v", g.Resources, err)
+	if err := g.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	assertResourceIDs(t, g.Resources, "aws_s3_access_point 123456789012:core-ap")
+	if got := g.Resources[0].InstanceState.Attributes["bucket_account_id"]; got != "210987654321" {
+		t.Fatalf("lost bucket owner: %q", got)
 	}
 }
 

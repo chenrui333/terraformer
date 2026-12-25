@@ -33,9 +33,13 @@ Example `pairs.json`:
 }
 ```
 
-Use snapshot `id`, not `name` (for DB instances, the immutable DB resource ID). Scope and value pairs are directional. Logical IDs must be unique public labels matching `[a-z][a-z0-9_-]{0,62}`. Each typed endpoint may appear at most once per side. Explicit pairs take precedence over automatic ID matching. An `expected` rule applies only to the exact field and two distinct, non-empty string values on that pair. It cannot hide missing observations, relationship changes or other values.
+Use snapshot `id`, not `name` (for DB instances, the immutable DB resource ID). Scope and value pairs are directional. Reversing the snapshots also requires reversing every pair and expected value. Compare two regional snapshots or two global snapshots, never one of each. Use only types valid in that scope. Duplicate JSON keys, misspelled mapping fields and endpoints with surrounding whitespace are rejected.
+
+Logical IDs must be unique public labels matching `[a-z][a-z0-9_-]{0,62}`. Each typed endpoint may appear at most once per side. Explicit pairs take precedence over automatic ID matching. An `expected` rule applies only to the exact field and two distinct, non-empty string values on that pair. List each field at most once, using only the configuration column below. It cannot hide missing observations, relationship changes or other values.
 
 Map dependency targets too. Subnets and security groups reference `aws_vpc`; DB instances reference `aws_rds_cluster`. IAM trusted principal literals are compared as sets, without stripping account IDs. To align different principal literals in a global mapping, add a pair such as `{"logical_id":"caller","type":"principal","left":"arn:aws:iam::111111111111:root","right":"arn:aws:iam::222222222222:root"}`. This applies to all role relationships in those scopes; `principal` does not denote a collected resource. Review these equivalences especially carefully.
+
+Collect both ends of a resource relationship. For example, include `aws_vpc` on both sides when comparing subnets. A mapping identifies counterparts but cannot establish that either endpoint was observed. Even identical VPC IDs in two subnet records are insufficient without the VPC collections.
 
 ## Read the result
 
@@ -43,8 +47,8 @@ Map dependency targets too. Subnets and security groups reference `aws_vpc`; DB 
 
 - `expected`: a changed value matches a scoped rule.
 - `drift`: different observed values or relationships, or a one-sided presence in complete collections. This does not prove deletion or establish which side is correct.
-- `ambiguous`: supply a mapping for an unmatched resource or unresolved dependency.
-- `unknown`: a field was observed on only one side, neither mapped endpoint was found, or a collection was missing, denied, unavailable or incomplete. For incomplete coverage the entire type is skipped; inspect collection status and recollect before drawing conclusions.
+- `ambiguous`: a resource needs a mapping, a relationship has multiple possible targets, or a reference cannot be resolved in a complete collection. Check the source IDs as well as the mapping.
+- `unknown`: a configuration value is missing on one side, empty or null; a required VPC reference is missing; neither mapped endpoint was found; or a collection was missing, denied, unavailable or incomplete. For incomplete coverage the entire affected type is skipped, and relationships relying on it are unknown. Other observations remain comparable. Inspect collection status and recollect before drawing conclusions.
 
 The public projection is limited to:
 

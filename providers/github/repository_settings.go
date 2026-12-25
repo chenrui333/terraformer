@@ -63,8 +63,22 @@ func (g *RepositorySettingsGenerator) InitResources() error {
 	} {
 		if ids, ok := selected[name]; ok {
 			delete(children, name)
-			if (name == actionsPermissions || name == workflowPermissions) && (ids == nil || !selected.includes(name, g.Args["owner"].(string))) {
-				continue
+			if name == actionsPermissions || name == workflowPermissions {
+				owner := g.Args["owner"].(string)
+				if ids == nil {
+					log.Printf("[WARN] github: skipping %s; use --filter=%s=<owner> to import the effective policy", name, name)
+					continue
+				}
+				if !selected.includes(name, owner) {
+					// One filter can target another owner in the same command.
+					for _, id := range ids {
+						if strings.EqualFold(id, owner) {
+							return fmt.Errorf("github: %s filter must match --owner exactly, including case", name)
+						}
+					}
+					log.Printf("[WARN] github: skipping %s; filter does not select this owner", name)
+					continue
+				}
 			}
 			if err := load(ctx, client); err != nil {
 				return err

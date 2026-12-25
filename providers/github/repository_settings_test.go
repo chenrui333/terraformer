@@ -3,7 +3,9 @@
 package github
 
 import (
+	"bytes"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -48,6 +50,22 @@ func repositorySettings(t *testing.T, service string, routes map[string]string, 
 	return ids, err
 }
 
+func TestActionsPermissionsRequireOwnerSelection(t *testing.T) {
+	var logs bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&logs)
+	ids, err := repositorySettings(t, "actions_permissions", nil)
+	if err != nil || len(ids) != 0 || !strings.Contains(logs.String(), "actions_organization_permissions") || !strings.Contains(logs.String(), "actions_organization_workflow_permissions") {
+		t.Fatalf("expected guidance without policy reads, got %v, %v, %s", ids, err, logs.String())
+	}
+	for _, filter := range []string{"github_actions_organization_permissions=Demo", "actions_organization_workflow_permissions=DEMO"} {
+		ids, err := repositorySettings(t, "actions_permissions", nil, filter)
+		if err == nil || !strings.Contains(err.Error(), "--owner") || len(ids) != 0 {
+			t.Errorf("case mismatch for %s: got %v, %v", filter, ids, err)
+		}
+	}
+}
+
 func TestRepositorySettingsScope(t *testing.T) {
 	const repos = "/orgs/demo/repos?per_page=100"
 	api := `{"name":"api","full_name":"demo/api"}`
@@ -65,7 +83,9 @@ func TestRepositorySettingsScope(t *testing.T) {
 			want:   []string{"github_issue_label api:bug"},
 		},
 		{
-			name: "permissions require explicit organization", service: "actions_permissions",
+			name: "exact login imports only the selected policy", service: "actions_permissions", filter: "actions_organization_permissions=demo",
+			routes: map[string]string{"/orgs/demo/actions/permissions": `{"enabled_repositories":"all"}`},
+			want:   []string{"github_actions_organization_permissions demo"},
 		},
 		{
 			name: "other owner is not read", service: "actions_permissions", filter: "actions_organization_permissions=other",

@@ -40,9 +40,12 @@ func TestAddS3BucketConfigurationResource(t *testing.T) {
 
 func TestAddS3BucketNamedConfigurationResource(t *testing.T) {
 	var resources []terraformutils.Resource
-	addS3BucketNamedConfigurationResource(&resources, "example-bucket", "EntireBucket", s3BucketMetricResourceType)
-	addS3BucketNamedConfigurationResource(&resources, "", "skip", s3BucketMetricResourceType)
-	addS3BucketNamedConfigurationResource(&resources, "example-bucket", "", s3BucketMetricResourceType)
+	var g S3Generator
+	for _, config := range [][2]string{{"example-bucket", "EntireBucket"}, {"", "skip"}, {"example-bucket", ""}} {
+		if err := g.addS3BucketNamedConfigurationResource(&resources, config[0], config[1], s3BucketMetricResourceType); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	if len(resources) != 1 {
 		t.Fatalf("len(resources) = %d, want 1", len(resources))
@@ -573,6 +576,24 @@ func TestS3DiscoveryRejectsDeniedConfiguration(t *testing.T) {
 	}
 }
 
+func TestS3AmbiguousNamedConfiguration(t *testing.T) {
+	checkDiscoverySkip(t, "s3_bucket_metric", "wanted:reports:daily", func(t *testing.T, filter string) error {
+		g := S3Generator{AWSService: discoveryService(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Query().Get("x-id") == "ListBuckets" {
+				return s3DiscoveryPage("<Bucket><Name>wanted</Name><BucketRegion>us-east-1</BucketRegion></Bucket>", "")
+			}
+			return discoveryXML(200, `<ListMetricsConfigurationsResult><MetricsConfiguration><Id>reports:daily</Id></MetricsConfiguration></ListMetricsConfigurationsResult>`)
+		})}
+		g.SetArgs(map[string]interface{}{"region": "us-east-1"})
+		if err := g.ParseFilters([]string{filter}); err != nil {
+			t.Fatal(err)
+		}
+		err := g.InitResources()
+		assertResourceIDs(t, g.Resources)
+		return err
+	})
+}
+
 func TestS3MetadataIDLoadsOnlyNamedConfiguration(t *testing.T) {
 	for _, kind := range []string{"analytics_configuration", "inventory", "metric", "intelligent_tiering_configuration"} {
 		t.Run(kind, func(t *testing.T) {
@@ -926,7 +947,10 @@ func TestS3PostConvertHookRemovesComputedACLPolicyForCannedACL(t *testing.T) {
 
 func TestS3NamedConfigurationFilterBehavior(t *testing.T) {
 	var resources []terraformutils.Resource
-	addS3BucketNamedConfigurationResource(&resources, "example-bucket", "prod", s3BucketMetricResourceType)
+	var g S3Generator
+	if err := g.addS3BucketNamedConfigurationResource(&resources, "example-bucket", "prod", s3BucketMetricResourceType); err != nil {
+		t.Fatal(err)
+	}
 	resource := resources[0]
 
 	if !(&terraformutils.ResourceFilter{ServiceName: "s3_bucket_metric", FieldPath: "name", AcceptableValues: []string{"prod"}}).Filter(resource) {

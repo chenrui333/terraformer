@@ -27,6 +27,27 @@ var awsDenialCodes = []string{
 	"unauthorizedoperation",
 }
 
+// An exact ID is a request to import this object, not permission to take
+// ownership. Ignore other IDs returned by an unscoped list operation.
+func (s *AWSService) skipResource(kind, id, reason string) error {
+	kind = normalizeAWSFilterServiceName(kind)
+	exact := false
+	for _, filter := range s.Filter {
+		if filter.FieldPath != "id" || !filter.IsApplicable(kind) || filter.AcceptableValues == nil {
+			continue
+		}
+		if !slices.Contains(filter.AcceptableValues, id) {
+			return nil
+		}
+		exact = true
+	}
+	if exact {
+		return fmt.Errorf("cannot import aws_%s %q: %s", kind, id, reason)
+	}
+	log.Printf("Skipping aws_%s %q: %s", kind, id, reason)
+	return nil
+}
+
 // awsDenied reports a refused request, whatever the reason AWS gives for it.
 func awsDenied(err error) bool {
 	var apiErr smithy.APIError

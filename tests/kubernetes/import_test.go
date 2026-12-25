@@ -153,6 +153,18 @@ current-context: local
 					t.Fatal("unchanged cluster inventory produced different state")
 				}
 			})
+			if tc.provider == "helm" {
+				t.Run("externally-managed", func(t *testing.T) {
+					state := filepath.Join(dir, "terraform.tfstate")
+					before := api.readSafe(t, state)
+					api.seen.Clear()
+					runCommand(t, root, "terraformer", "externally managed", append(args, "--filter=release=sample/flux")...)
+					api.require(t, identityPath, tc.read)
+					if !bytes.Equal(before, api.readSafe(t, state)) {
+						t.Fatal("rejected release replaced the previous state")
+					}
+				})
+			}
 			t.Run("denied", func(t *testing.T) {
 				state := filepath.Join(dir, "terraform.tfstate")
 				before := api.readSafe(t, state)
@@ -516,6 +528,12 @@ func newFixtureAPI(t *testing.T) *fixtureAPI {
 	const helmRead = "/api/v1/namespaces/sample/secrets"
 	helmList := `{"apiVersion":"v1","kind":"SecretList","items":[` + helmSecret + `]}`
 	responses[helmRead] = helmList
+	fluxBody := base64.StdEncoding.EncodeToString([]byte(strings.Replace(release, `"demo"`, `"flux"`, 1)))
+	fluxStored := base64.StdEncoding.EncodeToString([]byte(fluxBody))
+	api.forbidden = append(api.forbidden, fluxBody, fluxStored)
+	fluxSecret := `{"apiVersion":"v1","kind":"Secret","type":"helm.sh/release.v1","metadata":{"namespace":"sample","name":"sh.helm.release.v1.flux.v1","labels":{"owner":"helm","name":"flux","version":"1","status":"deployed"},
+		"ownerReferences":[{"apiVersion":"helm.toolkit.fluxcd.io/v2","kind":"HelmRelease","name":"omit-this-owner","uid":"omit-this-uid"}]},"data":{"release":"` + fluxStored + `"}}`
+	helmListAll := `{"apiVersion":"v1","kind":"SecretList","items":[` + helmSecret + `,` + fluxSecret + `]}`
 	api.cases = append(api.cases, importCase{"helm", "release", "helm_release", "demo", secretPath, helmRead, []string{"samplechart"}})
 
 	api.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -532,7 +550,10 @@ func newFixtureAPI(t *testing.T) *fixtureAPI {
 			data, ok = responses[r.URL.Path+"?"+token]
 		}
 		if r.URL.Path == secretPath && query.Get("labelSelector") == "owner=helm" {
-			data = helmList
+			data = helmListAll
+		}
+		if r.URL.Path == helmRead && query.Get("labelSelector") == "name=flux,owner=helm" {
+			data = `{"apiVersion":"v1","kind":"SecretList","items":[` + fluxSecret + `]}`
 		}
 		if !ok || r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer omit-this-auth-token" {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)

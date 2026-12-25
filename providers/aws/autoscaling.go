@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 )
@@ -88,7 +89,17 @@ func (g *AutoScalingGenerator) loadGroups(svc *autoscalingSDKReader, scope map[s
 		}
 		for _, asg := range page.AutoScalingGroups {
 			resourceName := StringValue(asg.AutoScalingGroupName)
-			if resourceName == "" || StringValue(asg.Status) != "" || managedNodeGroup(asg.Tags) {
+			if resourceName == "" {
+				continue
+			}
+			if managed := managedNodeGroup(asg.Tags); managed || StringValue(asg.Status) != "" {
+				reason := "group is not in a stable state"
+				if managed {
+					reason = "EKS owns this node group and its scaling resources"
+				}
+				if err := g.skipScalingGroup(scope, resourceName, reason); err != nil {
+					return err
+				}
 				continue
 			}
 			for _, loader := range []struct {
@@ -130,6 +141,24 @@ func (g *AutoScalingGenerator) loadGroups(svc *autoscalingSDKReader, scope map[s
 	return nil
 }
 
+func (g *AutoScalingGenerator) skipScalingGroup(scope map[string]map[string]bool, group, reason string) error {
+	// Withholding a group also prevents discovery of its selected children.
+	for _, filter := range g.Filter {
+		kind := filter.ServiceName
+		if filter.FieldPath != "id" || kind == "autoscaling_group" || !scope[kind][group] {
+			continue
+		}
+		for _, id := range filter.AcceptableValues {
+			if strings.HasPrefix(id, group+"/") {
+				if err := g.skipResource(kind, id, reason); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return g.skipResource("autoscaling_group", group, reason)
+}
+
 func managedNodeGroup(tags []types.TagDescription) bool {
 	return slices.ContainsFunc(tags, func(tag types.TagDescription) bool {
 		return StringValue(tag.Key) == "eks:nodegroup-name" && StringValue(tag.Value) != ""
@@ -154,9 +183,13 @@ func (g *AutoScalingGenerator) loadHooks(svc *autoscalingSDKReader, group string
 	}
 	for _, hook := range out.LifecycleHooks {
 		name := StringValue(hook.LifecycleHookName)
-		if !strings.HasPrefix(name, "CodeDeploy-managed-automatic-") {
-			g.addChild("aws_autoscaling_lifecycle_hook", group, name)
+		if strings.HasPrefix(name, "CodeDeploy-managed-automatic-") {
+			if err := g.skipResource("autoscaling_lifecycle_hook", group+"/"+name, "CodeDeploy manages this hook"); err != nil {
+				return err
+			}
+			continue
 		}
+		g.addChild("aws_autoscaling_lifecycle_hook", group, name)
 	}
 	return nil
 }
@@ -196,9 +229,13 @@ func (g *AutoScalingGenerator) loadPolicies(svc *autoscalingSDKReader, group str
 		}
 		for _, policy := range page.ScalingPolicies {
 			name := StringValue(policy.PolicyName)
-			if !strings.HasPrefix(name, "ECSManagedAutoScalingPolicy-") {
-				g.addChild("aws_autoscaling_policy", group, name)
+			if strings.HasPrefix(name, "ECSManagedAutoScalingPolicy-") {
+				if err := g.skipResource("autoscaling_policy", group+"/"+name, "ECS manages this scaling policy"); err != nil {
+					return err
+				}
+				continue
 			}
+			g.addChild("aws_autoscaling_policy", group, name)
 		}
 	}
 	return nil
@@ -242,11 +279,24 @@ func (g *AutoScalingGenerator) loadLaunchTemplates(config aws.Config) error {
 			return err
 		}
 		for _, lt := range page.LaunchTemplates {
-			if strings.Contains(StringValue(lt.CreatedBy), ":assumed-role/AWSServiceRoleForAmazonEKSNodegroup/") {
+			id := StringValue(lt.LaunchTemplateId)
+			var reason string
+			switch {
+			case strings.Contains(StringValue(lt.CreatedBy), ":assumed-role/AWSServiceRoleForAmazonEKSNodegroup/"):
+				reason = "EKS owns this node group launch template"
+			case slices.ContainsFunc(lt.Tags, func(tag ec2types.Tag) bool {
+				return StringValue(tag.Key) == "karpenter.k8s.aws/ec2nodeclass"
+			}):
+				reason = "Karpenter owns this launch template"
+			}
+			if reason != "" {
+				if err := g.skipResource("launch_template", id, reason); err != nil {
+					return err
+				}
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-				StringValue(lt.LaunchTemplateId),
+				id,
 				StringValue(lt.LaunchTemplateName),
 				"aws_launch_template",
 				"aws",
@@ -314,6 +364,7 @@ func (g *AutoScalingGenerator) PostConvertHook() error {
 		}
 		delete(resource.Item, "initial_lifecycle_hook")
 		delete(resource.Item, "name_prefix")
+		scalingTrafficSources(resource.Item)
 		if subnets, _ := resource.Item["vpc_zone_identifier"].([]any); len(subnets) != 0 {
 			delete(resource.Item, "availability_zones")
 		}
@@ -333,6 +384,24 @@ func (g *AutoScalingGenerator) PostConvertHook() error {
 		}
 	}
 	return nil
+}
+
+// The provider reads ELB attachments into both representations, but rejects
+// configuring both. Only traffic_source can represent a mixed Lattice group.
+func scalingTrafficSources(item map[string]any) {
+	loadBalancers, _ := item["load_balancers"].([]any)
+	targets, _ := item["target_group_arns"].([]any)
+	for _, source := range nestedBlocks(item, "traffic_source") {
+		id := source["identifier"]
+		if source["type"] == "elb" && slices.Contains(loadBalancers, id) ||
+			source["type"] == "elbv2" && slices.Contains(targets, id) {
+			continue
+		}
+		delete(item, "load_balancers")
+		delete(item, "target_group_arns")
+		return
+	}
+	delete(item, "traffic_source")
 }
 
 func scalingScheduleConfig(item map[string]any, now time.Time) {

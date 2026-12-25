@@ -64,6 +64,11 @@ func githubImportScopes(options ImportOptions, owners []string) ([]ImportOptions
 	if len(owners) == 0 {
 		return nil, fmt.Errorf("github: --owner is required")
 	}
+	// Wildcard expansion replaces the explicit selectors.
+	selection := ImportPlan{Provider: "github", Options: options}
+	if err := selection.checkSelectors(); err != nil {
+		return nil, err
+	}
 	scopes := make([]ImportOptions, len(owners))
 	seen := make(map[string]bool, len(owners))
 	destinations := make(map[string]bool, len(owners))

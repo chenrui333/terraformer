@@ -17,16 +17,12 @@ import (
 
 func dataScan(t *testing.T, kind string, respond discoveryHTTPClient) inventory.Collection {
 	t.Helper()
-	svc := discoveryService(func(req *http.Request) (*http.Response, error) {
+	cfg := inventoryConfig(func(req *http.Request) (*http.Response, error) {
 		if strings.HasPrefix(req.Host, "sts.") || strings.HasPrefix(req.URL.Host, "sts.") {
-			return discoveryXML(200, discoveryIdentity)
+			return discoveryXML(200, inventoryIdentity)
 		}
 		return respond(req)
 	})
-	cfg, err := svc.generateConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
 	s, err := scanInventory(t.Context(), cfg, cfg.Region, []string{kind})
 	if err != nil {
 		t.Fatal(err)
@@ -191,16 +187,12 @@ func TestInventoryDataRegionalTables(t *testing.T) {
 				}
 			}
 			if mode == "duplicate" {
-				service := discoveryService(func(req *http.Request) (*http.Response, error) {
+				cfg := inventoryConfig(func(req *http.Request) (*http.Response, error) {
 					if strings.HasPrefix(req.URL.Host, "sts.") {
-						return discoveryXML(200, discoveryIdentity)
+						return discoveryXML(200, inventoryIdentity)
 					}
 					return svc(req)
 				})
-				cfg, err := service.generateConfig()
-				if err != nil {
-					t.Fatal(err)
-				}
 				if _, err := scanInventory(t.Context(), cfg, cfg.Region, []string{"aws_dynamodb_table"}); err == nil {
 					t.Fatal("duplicate table accepted")
 				}

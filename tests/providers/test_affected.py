@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
+import contextlib
+import subprocess
+import tempfile
 import unittest
 
-from affected import affected
+from affected import affected, select
 
 
 class Selection(unittest.TestCase):
@@ -29,6 +32,30 @@ class Selection(unittest.TestCase):
             with self.subTest(file=file):
                 self.assertEqual(affected([file], set(), [], {'aws'}), ['all'])
         self.assertEqual(affected(['terraformutils/hcl_test.go', 'cmd/import_test.go'], set(), [], {'aws'}), [])
+
+    def test_internal_packages_are_shared(self):
+        for package in ('inventory', 'adoption', 'comparison', 'unsupportedresources', 'nested/shared'):
+            with self.subTest(package=package):
+                path = f'internal/{package}/scan'
+                self.assertEqual(affected([path + '.go'], set(), [], {'aws', 'github'}), ['all'])
+                self.assertEqual(affected([path + '_test.go'], set(), [], {'aws'}), [])
+
+    def test_production_renamed_to_test_still_selects_all(self):
+        with tempfile.TemporaryDirectory() as root, contextlib.chdir(root):
+            def git(*args, data=''):
+                return subprocess.check_output(['git', *args], input=data, text=True).strip()
+
+            git('init', '-q')
+            git('config', 'diff.renames', 'true')
+            blob = git('hash-object', '-w', '--stdin', data='package example\n')
+
+            def tree(name):
+                inner = git('mktree', data=f'100644 blob {blob}\t{name}\n')
+                return git('mktree', data=f'040000 tree {inner}\tinternal\n')
+
+            before = tree('helper.go')
+            after = tree('helper_test.go')
+            self.assertEqual(select(before, after), ['all'])
 
     def test_no_supported_target(self):
         self.assertEqual(affected(['providers/unqualified/client.go'], set(), [], {'aws'}), [])

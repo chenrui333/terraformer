@@ -17,7 +17,6 @@ const (
 	chimeSDKVoiceGlobalSettingsResourceType      = "aws_chimesdkvoice_global_settings"
 	chimeSDKVoiceSIPMediaApplicationResourceType = "aws_chimesdkvoice_sip_media_application"
 	chimeSDKVoiceSIPRuleResourceType             = "aws_chimesdkvoice_sip_rule"
-	chimeSDKVoiceVoiceProfileDomainResourceType  = "aws_chimesdkvoice_voice_profile_domain"
 	chimeSDKVoiceAWSRegionAttribute              = "aws" + "_region"
 	chimeSDKVoiceGlobalSettingsResourceName      = "global_settings"
 )
@@ -42,10 +41,7 @@ func (g *ChimeSDKVoiceGenerator) InitResources() error {
 	if err := g.loadSIPMediaApplications(svc); err != nil {
 		return err
 	}
-	if err := g.loadSIPRules(svc); err != nil {
-		return err
-	}
-	return g.loadVoiceProfileDomains(svc)
+	return g.loadSIPRules(svc)
 }
 
 func (g *ChimeSDKVoiceGenerator) loadGlobalSettings(svc *chimesdkvoice.Client, config aws.Config) error {
@@ -121,39 +117,6 @@ func (g *ChimeSDKVoiceGenerator) loadSIPRules(svc *chimesdkvoice.Client) error {
 				return err
 			}
 			if resource, ok := newChimeSDKVoiceSIPRuleResource(output); ok {
-				g.Resources = append(g.Resources, resource)
-			}
-		}
-		if page.NextToken == nil {
-			break
-		}
-		input.NextToken = page.NextToken
-	}
-	return nil
-}
-
-func (g *ChimeSDKVoiceGenerator) loadVoiceProfileDomains(svc *chimesdkvoice.Client) error {
-	input := &chimesdkvoice.ListVoiceProfileDomainsInput{}
-	for {
-		page, err := svc.ListVoiceProfileDomains(context.TODO(), input)
-		if err != nil {
-			return err
-		}
-		for _, domain := range page.VoiceProfileDomains {
-			domainID := StringValue(domain.VoiceProfileDomainId)
-			if domainID == "" {
-				continue
-			}
-			output, err := svc.GetVoiceProfileDomain(context.TODO(), &chimesdkvoice.GetVoiceProfileDomainInput{
-				VoiceProfileDomainId: &domainID,
-			})
-			if err != nil {
-				if chimeNotFound(err) {
-					continue
-				}
-				return err
-			}
-			if resource, ok := newChimeSDKVoiceVoiceProfileDomainResource(output); ok {
 				g.Resources = append(g.Resources, resource)
 			}
 		}
@@ -242,39 +205,6 @@ func newChimeSDKVoiceSIPRuleResource(output *chimesdkvoice.GetSipRuleOutput) (te
 	), true
 }
 
-func newChimeSDKVoiceVoiceProfileDomainResource(output *chimesdkvoice.GetVoiceProfileDomainOutput) (terraformutils.Resource, bool) {
-	if output == nil || output.VoiceProfileDomain == nil {
-		return terraformutils.Resource{}, false
-	}
-	domain := output.VoiceProfileDomain
-	domainID := StringValue(domain.VoiceProfileDomainId)
-	name := StringValue(domain.Name)
-	if domainID == "" || name == "" || domain.ServerSideEncryptionConfiguration == nil || StringValue(domain.ServerSideEncryptionConfiguration.KmsKeyArn) == "" {
-		return terraformutils.Resource{}, false
-	}
-	attributes := map[string]string{
-		"arn":  StringValue(domain.VoiceProfileDomainArn),
-		"id":   domainID,
-		"name": name,
-	}
-	if description := StringValue(domain.Description); description != "" {
-		attributes["description"] = description
-	}
-	return terraformutils.NewResource(
-		chimeSDKVoiceVoiceProfileDomainImportID(domainID),
-		chimeSDKVoiceResourceName("voice_profile_domain", name, domainID),
-		chimeSDKVoiceVoiceProfileDomainResourceType,
-		"aws",
-		attributes,
-		chimeSDKVoiceAllowEmptyValues,
-		map[string]interface{}{
-			"server_side_encryption_configuration": []interface{}{map[string]interface{}{
-				"kms_key_arn": StringValue(domain.ServerSideEncryptionConfiguration.KmsKeyArn),
-			}},
-		},
-	), true
-}
-
 func chimeSDKVoiceSIPMediaApplicationEndpointFields(endpoints []chimesdkvoicetypes.SipMediaApplicationEndpoint) []interface{} {
 	result := make([]interface{}, 0, len(endpoints))
 	for _, endpoint := range endpoints {
@@ -314,10 +244,6 @@ func chimeSDKVoiceSIPMediaApplicationImportID(applicationID string) string {
 
 func chimeSDKVoiceSIPRuleImportID(ruleID string) string {
 	return ruleID
-}
-
-func chimeSDKVoiceVoiceProfileDomainImportID(domainID string) string {
-	return domainID
 }
 
 func chimeSDKVoiceShouldLoadGlobalSettings(region string) bool {

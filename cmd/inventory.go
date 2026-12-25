@@ -18,6 +18,17 @@ var inventorySource inventoryReader
 var awsInventoryTypes []string
 var kubernetesInventory func(io.Writer, string) error
 
+// json.Encoder propagates writer errors but not a short count without an error.
+type inventoryOutput struct{ io.Writer }
+
+func (w inventoryOutput) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	if err == nil && n != len(p) {
+		err = io.ErrShortWrite
+	}
+	return n, err
+}
+
 func newInventoryCmd(read inventoryReader) *cobra.Command {
 	var region, profile, file string
 	var kinds, sources []string
@@ -50,8 +61,11 @@ func newInventoryCmd(read inventoryReader) *cobra.Command {
 			if err := snapshot.Normalize(); err != nil {
 				return err
 			}
-			if err := json.NewEncoder(cmd.OutOrStdout()).Encode(snapshot); err != nil {
+			if err := cmd.Context().Err(); err != nil {
 				return err
+			}
+			if err := json.NewEncoder(inventoryOutput{cmd.OutOrStdout()}).Encode(snapshot); err != nil {
+				return errors.New("cannot write inventory JSON to stdout")
 			}
 			for _, c := range snapshot.Collections {
 				if c.Status != inventory.Complete {
@@ -63,7 +77,7 @@ func newInventoryCmd(read inventoryReader) *cobra.Command {
 	if read != nil {
 		sources = append(sources, "aws")
 		cmd.Flags().StringVar(&profile, "profile", "", "AWS shared config profile")
-		cmd.Flags().StringVar(&region, "region", "", "one AWS region, or global for IAM")
+		cmd.Flags().StringVar(&region, "region", "", "one AWS region, or global for global services such as IAM and Route 53")
 		cmd.Flags().StringSliceVar(&kinds, "types", nil, "comma-separated AWS types: "+strings.Join(awsInventoryTypes, ", "))
 	}
 	if kubernetesInventory != nil {

@@ -4,6 +4,7 @@ package aws
 
 import (
 	"context"
+	"errors"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -19,11 +20,14 @@ func readVPCs(ctx context.Context, cfg aws.Config, account string, c *inventory.
 		if err != nil {
 			return nil, err
 		}
+		if p.Vpcs == nil {
+			return nil, errors.New("missing VPC list")
+		}
 		for _, v := range p.Vpcs {
 			item := addObservation(c, account, aws.ToString(v.VpcId), "", aws.ToString(v.OwnerId), aws.ToBool(v.IsDefault), map[string]string{"cidr": aws.ToString(v.CidrBlock), "tenancy": string(v.InstanceTenancy)})
 			if item != nil && item.Ownership == "account" && v.IsDefault == nil {
 				item.Ownership = "unknown"
-				item.Evidence = []string{"default-unverified"}
+				item.Evidence = []string{"default-status-unknown"}
 			}
 		}
 		return p.NextToken, nil

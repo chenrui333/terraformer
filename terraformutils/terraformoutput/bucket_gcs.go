@@ -208,11 +208,6 @@ func (b BucketState) prepareRecovery(ctx context.Context, transactions []*transa
 		if err := remote.inspect(ctx, tx); err != nil {
 			return client, fmt.Errorf("checking gs://%s/%s: %w", remote.Bucket, remote.Key, err)
 		}
-		if remote.Attempt != "" && remote.Prior != 0 {
-			if err := tx.verify(backup+stateName, tx.Old.Remote); err != nil {
-				return client, err
-			}
-		}
 	}
 	return client, nil
 }

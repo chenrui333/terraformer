@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/chenrui333/terraformer/providers/kubernetes/ownership"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	_ "github.com/lib/pq" // Register the PostgreSQL driver for Helm's SQL storage.
 	chart "helm.sh/helm/v4/pkg/chart/v2"
 	chartutil "helm.sh/helm/v4/pkg/chart/v2/util"
@@ -44,7 +45,16 @@ func (d *helmReleaseDiscovery) GetRelease(namespace, name string) (*helmrelease.
 	if latest == nil {
 		return nil, fmt.Errorf("no Helm release found for %s/%s", namespace, name)
 	}
+	if externallyManaged(latest) {
+		return nil, importreport.Guidance(fmt.Sprintf("Helm release %q is externally managed; check its controller before adoption", namespace+"/"+name))
+	}
 	return latest, nil
+}
+
+// decodeReleaseMetadata always sets Info, even for unknown statuses. Only
+// Kubernetes ownership tombstones clear it, preserving the revision number.
+func externallyManaged(r *helmrelease.Release) bool {
+	return r.Info == nil
 }
 
 func (d *helmReleaseDiscovery) ListReleases() ([]*helmrelease.Release, error) {

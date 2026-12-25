@@ -267,7 +267,9 @@ func (g *S3Generator) addBucketAnalyticsConfigurations(svc *s3.Client, resources
 			return s3BucketConfigurationError(err)
 		}
 		for _, configuration := range page.AnalyticsConfigurationList {
-			addS3BucketNamedConfigurationResource(resources, bucketName, StringValue(configuration.Id), s3BucketAnalyticsConfigurationResourceType)
+			if err := g.addS3BucketNamedConfigurationResource(resources, bucketName, StringValue(configuration.Id), s3BucketAnalyticsConfigurationResourceType); err != nil {
+				return err
+			}
 		}
 		if !aws.ToBool(page.IsTruncated) {
 			return nil
@@ -294,7 +296,9 @@ func (g *S3Generator) addBucketIntelligentTieringConfigurations(svc *s3.Client, 
 			return s3BucketConfigurationError(err)
 		}
 		for _, configuration := range page.IntelligentTieringConfigurationList {
-			addS3BucketNamedConfigurationResource(resources, bucketName, StringValue(configuration.Id), s3BucketIntelligentTieringConfigurationResourceType)
+			if err := g.addS3BucketNamedConfigurationResource(resources, bucketName, StringValue(configuration.Id), s3BucketIntelligentTieringConfigurationResourceType); err != nil {
+				return err
+			}
 		}
 		if !aws.ToBool(page.IsTruncated) {
 			return nil
@@ -321,7 +325,9 @@ func (g *S3Generator) addBucketInventoryConfigurations(svc *s3.Client, resources
 			return s3BucketConfigurationError(err)
 		}
 		for _, configuration := range page.InventoryConfigurationList {
-			addS3BucketNamedConfigurationResource(resources, bucketName, StringValue(configuration.Id), s3BucketInventoryResourceType)
+			if err := g.addS3BucketNamedConfigurationResource(resources, bucketName, StringValue(configuration.Id), s3BucketInventoryResourceType); err != nil {
+				return err
+			}
 		}
 		if !aws.ToBool(page.IsTruncated) {
 			return nil
@@ -348,7 +354,9 @@ func (g *S3Generator) addBucketMetricConfigurations(svc *s3.Client, resources *[
 			return s3BucketConfigurationError(err)
 		}
 		for _, configuration := range page.MetricsConfigurationList {
-			addS3BucketNamedConfigurationResource(resources, bucketName, StringValue(configuration.Id), s3BucketMetricResourceType)
+			if err := g.addS3BucketNamedConfigurationResource(resources, bucketName, StringValue(configuration.Id), s3BucketMetricResourceType); err != nil {
+				return err
+			}
 		}
 		if !aws.ToBool(page.IsTruncated) {
 			return nil
@@ -407,10 +415,14 @@ func addS3BucketACLResource(resources *[]terraformutils.Resource, bucketName, ac
 	))
 }
 
-func addS3BucketNamedConfigurationResource(resources *[]terraformutils.Resource, bucketName, configurationName, resourceType string) {
+func (g *S3Generator) addS3BucketNamedConfigurationResource(resources *[]terraformutils.Resource, bucketName, configurationName, resourceType string) error {
+	if bucketName == "" || configurationName == "" {
+		return nil
+	}
 	// All four provider readers split on every colon and require two parts.
-	if bucketName == "" || configurationName == "" || strings.Contains(configurationName, s3BucketNamedConfigurationIDSeparator) {
-		return
+	id := s3BucketNamedConfigurationImportID(bucketName, configurationName)
+	if strings.Contains(configurationName, s3BucketNamedConfigurationIDSeparator) {
+		return g.skipResource(resourceType, id, "the provider cannot import configuration names containing a colon")
 	}
 	allowEmpty := S3AllowEmptyValues
 	if resourceType == s3BucketInventoryResourceType {
@@ -418,7 +430,7 @@ func addS3BucketNamedConfigurationResource(resources *[]terraformutils.Resource,
 		allowEmpty = append([]string{"^enabled$"}, allowEmpty...)
 	}
 	*resources = append(*resources, terraformutils.NewResource(
-		s3BucketNamedConfigurationImportID(bucketName, configurationName),
+		id,
 		s3BucketNamedConfigurationResourceName(resourceType, bucketName, configurationName),
 		resourceType,
 		"aws",
@@ -429,6 +441,7 @@ func addS3BucketNamedConfigurationResource(resources *[]terraformutils.Resource,
 		allowEmpty,
 		S3AdditionalFields,
 	))
+	return nil
 }
 
 func s3BucketNamedConfigurationImportID(bucketName, configurationName string) string {

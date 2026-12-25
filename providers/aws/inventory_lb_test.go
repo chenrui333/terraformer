@@ -31,9 +31,9 @@ const (
 
 func scanTestELB(t *testing.T, kind string, respond func(string, url.Values) string) inventory.Collection {
 	t.Helper()
-	svc := discoveryService(func(r *http.Request) (*http.Response, error) {
+	cfg := inventoryConfig(func(r *http.Request) (*http.Response, error) {
 		if strings.HasPrefix(r.URL.Host, "sts.") {
-			return discoveryXML(200, discoveryIdentity)
+			return discoveryXML(200, inventoryIdentity)
 		}
 		if err := r.ParseForm(); err != nil {
 			t.Fatal(err)
@@ -48,10 +48,6 @@ func scanTestELB(t *testing.T, kind string, respond func(string, url.Values) str
 		}
 		return discoveryXML(200, "<"+action+"Response><"+action+"Result>"+data+"</"+action+"Result></"+action+"Response>")
 	})
-	cfg, err := svc.generateConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
 	s, err := scanInventory(t.Context(), cfg, cfg.Region, []string{kind})
 	if err != nil {
 		t.Fatal(err)

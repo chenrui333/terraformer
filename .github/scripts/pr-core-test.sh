@@ -33,7 +33,7 @@ write_step_summary() {
     printf '## PR Core Test Timing\n\n'
     printf -- '- Result: %s\n' "$([[ "$exit_code" -eq 0 ]] && printf success || printf failed)"
     printf -- '- Total duration seconds: %s\n' "$total_duration"
-    printf -- '- Command: go test ./build/... ./terraformutils/... ./version ./cmd ./providers ./providers/aws ./providers/gcp ./providers/azure -count=1\n\n'
+    printf -- '- Command: go test %s -count=1\n\n' "${packages[*]}"
     printf '| Package | Duration seconds |\n'
     printf '| --- | ---: |\n'
     if [[ -n "$package_rows" ]]; then
@@ -52,6 +52,7 @@ TEST_OUTPUT="$(mktemp "${TMPDIR:-/tmp}/terraformer-pr-core-test.XXXXXX")"
 
 packages=(
   ./build/...
+  ./internal/...
   ./terraformutils/...
   ./version
   ./cmd

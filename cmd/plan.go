@@ -239,22 +239,46 @@ func ExportPlanFile(inventory *ImportPlan, path, filename string) (result error)
 		return err
 	}
 
+	if err := plan.Options.context().Err(); err != nil {
+		return err
+	}
+	if !filepath.IsLocal(filename) || filepath.Base(filename) != filename || filename == "." {
+		return fmt.Errorf("invalid plan filename %q", filename)
+	}
 	planfilePath := filepath.Join(path, filename)
 	log.Println("Saving planfile to", planfilePath)
 
 	if err := terraformoutput.MkdirAll(path); err != nil {
 		return err
 	}
-	if !filepath.IsLocal(filename) || filepath.Base(filename) != filename || filename == "." {
-		return fmt.Errorf("invalid plan filename %q", filename)
-	}
 	// Serialize the whole read/check/publish transaction, not just the rename.
 	lock := planfilePath + ".lock"
 	if err := os.Mkdir(lock, 0o700); err != nil {
 		return fmt.Errorf("cannot reserve plan; check for an active or interrupted export: %w", err)
 	}
+	// Pin the directory through encoding. A replacement at the same path
+	// belongs to another writer and must neither authorize nor be removed.
+	reservation, err := os.Open(lock)
+	if err != nil {
+		return err
+	}
+	checkLock := func() error {
+		held, err := reservation.Stat()
+		if err != nil {
+			return err
+		}
+		current, err := os.Lstat(lock)
+		if err != nil || !held.IsDir() || !os.SameFile(held, current) {
+			return fmt.Errorf("plan lock changed while writing %s", planfilePath)
+		}
+		return nil
+	}
 	defer func() {
-		if err := os.Remove(lock); err != nil {
+		err := errors.Join(checkLock(), reservation.Close())
+		if err == nil {
+			err = os.Remove(lock)
+		}
+		if err != nil {
 			result = errors.Join(result, fmt.Errorf("release plan lock: %w", err))
 		}
 	}()
@@ -290,10 +314,13 @@ func ExportPlanFile(inventory *ImportPlan, path, filename string) (result error)
 	if err := errors.Join(f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	if err := os.Chmod(path, 0o700); err != nil {
+	if err := plan.Options.context().Err(); err != nil {
 		return err
 	}
-	if err := plan.Options.context().Err(); err != nil {
+	if err := checkLock(); err != nil {
+		return err
+	}
+	if err := os.Chmod(path, 0o700); err != nil {
 		return err
 	}
 	if previous == nil {

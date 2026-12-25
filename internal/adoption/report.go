@@ -90,12 +90,24 @@ type slot struct {
 	state   int
 	address string
 }
+
+// An unkeyed move may affect an entire module or resource. Reserve
+// configuration addresses, not just the concrete instances observed.
+func resourceSlot(state int, base string) slot {
+	if strings.Contains(base, "[") {
+		base = instanceKey.ReplaceAllString(base, "")
+	}
+	return slot{state, base}
+}
+
 type comparison struct {
-	snapshot inventory.Snapshot
-	report   Report
-	owners   map[key][]Owner
-	occupied map[slot]int
-	targets  map[key]slot
+	snapshot     inventory.Snapshot
+	report       Report
+	owners       map[key][]Owner
+	occupied     map[slot]int
+	targets      map[key]slot
+	lineages     map[string]bool
+	iamPartition string
 }
 
 func numbered(raw string, count int) (int, string, error) {
@@ -109,7 +121,13 @@ func numbered(raw string, count int) (int, string, error) {
 
 // Compare reads files individually so large raw state blobs need not coexist.
 func Compare(path string, states, bindings, targets []string) (Report, error) {
-	c := comparison{owners: make(map[key][]Owner), occupied: make(map[slot]int), targets: make(map[key]slot), report: Report{Version: 1, Findings: []Finding{}}}
+	c := comparison{
+		owners:   make(map[key][]Owner),
+		occupied: make(map[slot]int),
+		targets:  make(map[key]slot),
+		lineages: make(map[string]bool),
+		report:   Report{Version: 1, Findings: []Finding{}},
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return Report{}, errors.New("cannot read --inventory")
@@ -126,7 +144,7 @@ func Compare(path string, states, bindings, targets []string) (Report, error) {
 	for _, b := range bindings {
 		n, scope, err := numbered(b, len(states))
 		if err != nil || bound[n] || scope != "aws:"+s.Account+":"+s.Region {
-			return Report{}, errors.New("expected unique --bind NUMBER:aws:ACCOUNT:REGION matching inventory")
+			return Report{}, ambiguousOwnership("expected unique --bind NUMBER:aws:ACCOUNT:REGION matching inventory")
 		}
 		bound[n] = true
 	}
@@ -147,9 +165,9 @@ func Compare(path string, states, bindings, targets []string) (Report, error) {
 			return Report{}, errors.New("expected --target NUMBER:ADDRESS=INVENTORY_ID")
 		}
 		k := identity(parts[2], id)
-		base := slot{n, parts[1]}
+		base := resourceSlot(n, parts[1])
 		if c.targets[k].state != 0 || c.occupied[base] != 0 {
-			return Report{}, errors.New("duplicate identity or occupied target resource")
+			return Report{}, ambiguousOwnership("duplicate identity or occupied target resource")
 		}
 		c.targets[k] = slot{n, addr}
 		c.occupied[base]++
@@ -179,7 +197,7 @@ func (c *comparison) reconcile() error {
 		for i, r := range col.Resources {
 			k := identity(col.Type, r.ID)
 			if !validID(col.Type, r.ID) || seen[k] {
-				return errors.New("invalid or ambiguous inventory identity")
+				return ambiguousOwnership("invalid or ambiguous inventory identity")
 			}
 			seen[k] = true
 			f := Finding{Type: col.Type, Item: i + 1, Coverage: col.Status, Ownership: ownership(col.Type, r), Owners: c.owners[k]}
@@ -284,11 +302,18 @@ func (f *Finding) suggest(t slot, id string, occupied map[slot]int) {
 	case f.Status == "managed" && len(f.Owners) == 1:
 		o := f.Owners[0]
 		source := address.FindStringSubmatch(o.Address)
-		if o.State != t.state || o.Tainted || source[2] != f.Type || occupied[slot{o.State, source[1]}] != 1 {
-			f.Withheld = "unsafe_move"
-			return
+		switch {
+		case o.State != t.state:
+			f.Withheld = "cross_state_move"
+		case o.Tainted:
+			f.Withheld = "tainted_source"
+		case source[2] != f.Type:
+			f.Withheld = "different_resource_type"
+		case occupied[resourceSlot(o.State, source[1])] != 1:
+			f.Withheld = "source_has_siblings"
+		default:
+			f.Block = fmt.Sprintf("moved {\n  from = %s\n  to   = %s\n}", o.Address, t.address)
 		}
-		f.Block = fmt.Sprintf("moved {\n  from = %s\n  to   = %s\n}", o.Address, t.address)
 	default:
 		f.Withheld = "ambiguous_state_ownership"
 	}
