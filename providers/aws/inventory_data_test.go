@@ -90,7 +90,7 @@ func TestInventoryDataGroupPages(t *testing.T) {
 			})
 			switch mode {
 			case "success":
-				if c.Status != "complete" || len(c.Resources) != 3 || c.Resources[0].Ownership == "account" || c.Resources[1].Ownership != "external" || c.Resources[2].Ownership != "unknown" {
+				if c.Status != "complete" || len(c.Resources) != 3 || c.Resources[0].Ownership == "account" || c.Resources[0].Config["default_group"] != "true" || c.Resources[1].Ownership != "external" || c.Resources[2].Ownership != "unknown" {
 					t.Fatal(c)
 				}
 			case "denied":
@@ -114,7 +114,9 @@ func TestInventoryDataS3Selection(t *testing.T) {
 					if kind == "aws_s3_bucket" || req.Header.Get("X-Amz-Expected-Bucket-Owner") != "123456789012" {
 						t.Fatal("unscoped replication call")
 					}
-					return discoveryXML(200, `<ReplicationConfiguration><Role>arn:aws:iam::123456789012:role/replicate</Role><Rule><Status>Enabled</Status><Prefix>private-response</Prefix><Destination><Bucket>arn:aws:s3:::backup</Bucket><Account>222222222222</Account><EncryptionConfiguration><ReplicaKmsKeyID>arn:aws:kms:eu-west-1:222222222222:key/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee</ReplicaKmsKeyID></EncryptionConfiguration></Destination></Rule></ReplicationConfiguration>`)
+					return discoveryXML(200, `<ReplicationConfiguration><Role>arn:aws:iam::123456789012:role/replicate</Role>
+<Rule><Status>Enabled</Status><Prefix>private-response</Prefix><SourceSelectionCriteria><SseKmsEncryptedObjects><Status>Enabled</Status></SseKmsEncryptedObjects></SourceSelectionCriteria><Destination><Bucket>arn:aws:s3:::backup</Bucket><Account>222222222222</Account><EncryptionConfiguration><ReplicaKmsKeyID>arn:aws:kms:eu-west-1:222222222222:key/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee</ReplicaKmsKeyID></EncryptionConfiguration></Destination></Rule>
+<Rule><Status>Disabled</Status><Destination><Bucket>arn:aws:s3:::old-bucket</Bucket></Destination></Rule></ReplicationConfiguration>`)
 				}
 				if req.URL.Query().Get("bucket-region") != "us-east-1" {
 					t.Fatal("unscoped bucket listing")
@@ -122,6 +124,9 @@ func TestInventoryDataS3Selection(t *testing.T) {
 				return discoveryXML(200, `<ListAllMyBucketsResult><Buckets><Bucket><Name>app-bucket</Name><BucketRegion>us-east-1</BucketRegion></Bucket></Buckets></ListAllMyBucketsResult>`)
 			})
 			if c.Status != "complete" || len(c.Resources) != 1 || c.Resources[0].ID != "app-bucket" {
+				t.Fatal(c)
+			}
+			if fields := c.Resources[0].Config; kind != "aws_s3_bucket" && (fields["rule_count"] != "2" || fields["enabled_rule_count"] != "1" || fields["kms_source_rule_count"] != "1") {
 				t.Fatal(c)
 			}
 			if kind != "aws_s3_bucket" && !slices.Contains(c.Resources[0].Dependencies, "arn:aws:s3:::backup,222222222222") {
@@ -228,7 +233,7 @@ func TestInventoryDataSearchDomainStateIdentity(t *testing.T) {
 		}
 		return discoveryXML(200, `{"DomainStatus":{"DomainName":"app","ARN":"arn:aws:es:us-east-1:123456789012:domain/app","Created":true,"EngineVersion":"OpenSearch_2.13","AccessPolicies":"private-response","VPCOptions":{"VPCId":"vpc-12345678"}}}`)
 	})
-	if c.Status != "complete" || len(c.Resources) != 2 || c.Resources[1].Ownership != "unknown" || c.Resources[1].Config["engine_version"] != "Elasticsearch_7.10" || c.Resources[0].Ownership != "account" || c.Resources[0].ID != "arn:aws:es:us-east-1:123456789012:domain/app" || !slices.Contains(c.Resources[0].Links, inventory.Link{Relation: "vpc", Type: "aws_vpc", ID: "vpc-12345678"}) {
+	if c.Status != "complete" || len(c.Resources) != 2 || c.Resources[1].Ownership != "unknown" || c.Resources[1].Config["engine_version"] != "Elasticsearch_7.10" || c.Resources[0].Ownership != "account" || c.Resources[0].ID != "arn:aws:es:us-east-1:123456789012:domain/app" || !slices.Contains(c.Resources[0].Links, inventory.Link{Relation: "vpc", Type: "aws_vpc", ID: "vpc-12345678", Inferred: true}) {
 		t.Fatal(c)
 	}
 }
