@@ -62,11 +62,11 @@ func inventoryECR(ctx context.Context, cfg aws.Config, account string, c *invent
 			if enc := repo.EncryptionConfiguration; enc != nil {
 				config["encryption_type"] = string(enc.EncryptionType)
 				key := aws.ToString(enc.KmsKey)
-				if ref, err := arn.Parse(key); err == nil && (ref.Partition != partition || ref.Region != cfg.Region) {
+				if ref, err := arn.Parse(key); err == nil && ref.Region != cfg.Region {
 					return nil, errComputeMetadata
 				}
 				encryption.Config = config
-				if err := identityEncryption(&encryption, "kms_key", key); err != nil {
+				if err := identityEncryption(&encryption, partition, "kms_key", key); err != nil {
 					return nil, err
 				}
 			}
