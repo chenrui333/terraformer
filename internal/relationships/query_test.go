@@ -72,6 +72,52 @@ func TestGraphQuery(t *testing.T) {
 	}
 }
 
+func TestGraphQueryHiddenDependencies(t *testing.T) {
+	const prefix = "p/a/r/t/"
+	row := func(id string, targets ...string) inventory.Resource {
+		r := inventory.Resource{ID: id, Ownership: "unknown"}
+		for _, target := range targets {
+			r.Links = append(r.Links, inventory.Link{ID: target, Type: "t", Relation: "uses"})
+		}
+		return r
+	}
+	one := 1
+	for _, tc := range []struct {
+		name string
+		a    inventory.Resource
+		want []relationships.Group
+	}{
+		{"chain", row("a"), []relationships.Group{
+			{Members: []string{prefix + "a"}},
+			{Members: []string{prefix + "z"}},
+			{Members: []string{prefix + "r"}},
+		}},
+		{"cycle", row("a", "z"), []relationships.Group{
+			{Members: []string{prefix + "a", prefix + "z"}, Cycle: true},
+			{Members: []string{prefix + "r"}},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := inventory.Snapshot{Version: 1, Provider: "p", Account: "a", Region: "r", Collections: []inventory.Collection{{
+				Type: "t", Status: inventory.Complete, Resources: []inventory.Resource{
+					tc.a, row("r", "a", "z"), row("x", "a"), row("z", "x"),
+				},
+			}}}
+			if err := s.Normalize(); err != nil {
+				t.Fatal(err)
+			}
+			report, err := relationships.Explore([]inventory.Snapshot{s}, nil, relationships.Query{Root: prefix + "r", Depth: &one})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(report.MigrationOrder, tc.want) || len(report.Nodes) != 3 ||
+				slices.ContainsFunc(report.Edges, func(e relationships.Reference) bool { return e.From == prefix+"x" || e.To == prefix+"x" }) {
+				t.Fatalf("got %+v, want order %+v without x", report, tc.want)
+			}
+		})
+	}
+}
+
 func TestGraphMermaidLabels(t *testing.T) {
 	const key = "x\"]\nclick n0"
 	r := relationships.Report{
