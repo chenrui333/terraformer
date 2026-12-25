@@ -1,12 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
 """Run only inside the offline CLI container."""
 import json
+import re
+import shlex
 import subprocess
 from pathlib import Path
+from urllib.parse import unquote_plus
 
 
 def review_scenarios(binary, profile, home):
     check_outcomes(binary, home)
+    for scenario in ('account', 'database', 'partial', 'eks', 'retirement'):
+        check_bilateral(binary, profile, home, Path(__file__).parent / 'migrations' / scenario)
     for scenario in ('account', 'database', 'partial', 'eks'):
         folder = Path(__file__).parent / 'migrations' / scenario
         expected = json.loads((folder / 'expected.json').read_text())
@@ -54,6 +59,73 @@ def review_scenarios(binary, profile, home):
         assert target['number'] not in result['impact']
         print(f'{profile}: {scenario}: {len(nodes)} nodes, {len(report["edges"])} edges, exit {code}')
 
+
+def check_bilateral(binary, profile, home, folder):
+    """Run the documented commands directly, never through a shell."""
+    examples = (folder / 'bilateral.md').read_text()
+    commands = re.findall(r'^```sh\n(.*?)^```$', examples, re.M | re.S)
+    cases = json.loads((folder / 'bilateral.json').read_text())
+    assert cases, folder
+    for command, case in zip(commands, cases, strict=True):
+        args = shlex.split(command.replace('\\\n', ''))
+        assert args[:2] == ['terraformer', 'migration-review']
+        label = (profile, folder.name, case['case'])
+
+        def run(options, code):
+            p = subprocess.run([binary, *options], cwd=folder, env={'HOME': str(home)},
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+            assert p.returncode == code, (label, p.returncode, p.stderr, p.stdout[:300])
+            return p
+
+        if '--kubernetes-file' in args and profile.startswith('infra'):
+            p = run(args[1:], 1)
+            assert not p.stdout and 'Kubernetes' in p.stderr, label
+            continue
+        p = run(args[1:], case['exit_code'])
+        if 'error' in case:
+            assert not p.stdout and case['error'] in p.stderr, (label, p.stderr)
+            continue
+        assert not p.stderr, (label, p.stderr)
+        review = json.loads(p.stdout)
+        assert review['version'] == 2 and review['exit_code'] == case['exit_code'], label
+        check_side(review, case['source'], label)
+        check_side(review['destination'], case['destination'], label)
+        pairs = json.loads((folder / args[args.index('--mapping') + 1]).read_text())['pairs']
+        expected = {(p['type'], p['left'], p['right']) for p in pairs if p['logical_id'] in case['matches']}
+        actual = []
+        for match in review.get('matches', []):
+            kind = match['type']
+            ids = []
+            for side, position in ((review, 'source_item'), (review['destination'], 'destination_item')):
+                key, = [n['key'] for n in side['nodes'] if n.get('type') == kind
+                        and n.get('source_item') == match[position]]
+                ids.append(unquote_plus(key.split('/')[-1]))
+            actual.append((kind, *ids))
+        assert len(actual) == len(case['matches']) and set(actual) == expected, (label, actual)
+        if 'coverage' in case:
+            coverage = {c['type']: [c['source'], c['destination']] for c in review['coverage']}
+            for kind, statuses in case['coverage'].items():
+                assert coverage[kind] == statuses, (label, coverage)
+        redacted = run([v for v in args[1:] if v != '--show-identities'], case['exit_code'])
+        assert not redacted.stderr and '"key":' not in redacted.stdout, label
+        for account in ('111111111111', '222222222222', '333333333333', '444444444444'):
+            assert account not in redacted.stdout, label
+        for side in (review, review['destination']):
+            for node in side['nodes']:
+                node.pop('key')
+        assert json.loads(redacted.stdout) == review, label
+        print(*label, 'exit', case['exit_code'])
+
+
+def check_side(side, expected, label):
+    nodes = {n['key']: n for n in side['nodes']}
+    assert not any('ready_for_review' in n['reasons'] for n in nodes.values()), label
+    for key, (owners, *reasons) in expected['nodes'].items():
+        node = nodes[key]
+        assert node['states'] == owners and set(reasons) <= set(node['reasons']), (label, node)
+    edges = {(e['from'], e['to']) for e in side['edges']}
+    for consumer, dependency in expected['edges']:
+        assert (nodes[consumer]['number'], nodes[dependency]['number']) in edges, (label, consumer, dependency)
 
 def check_outcomes(binary, home):
     """Check lower-priority decisions separately from partial coverage."""
