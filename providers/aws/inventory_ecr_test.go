@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
@@ -49,6 +50,18 @@ func TestInventoryECR(t *testing.T) {
 				t.Fatal(item)
 			}
 		})
+	}
+}
+
+func TestInventoryECRRejectsForeignKeyScope(t *testing.T) {
+	for _, scope := range []string{"arn:aws-cn:kms:us-east-1:", "arn:aws:kms:us-west-2:"} {
+		c := computeFixture(t, "aws_ecr_repository", func(*http.Request) (*http.Response, error) {
+			repo := strings.Replace(ecrInventoryRepo, "arn:aws:kms:us-east-1:", scope, 1)
+			return discoveryXML(200, `{"repositories":[`+repo+`]}`)
+		})
+		if c.Status != inventory.Incomplete || len(c.Resources) != 0 {
+			t.Fatalf("accepted KMS scope %s: %+v", scope, c)
+		}
 	}
 }
 

@@ -165,6 +165,7 @@ func networkTable(c *inventory.Collection, account string, t *types.RouteTable) 
 			state = string(a.AssociationState.State)
 		}
 		item := networkItem(c, account, aws.ToString(a.RouteTableAssociationId), owner, false, map[string]string{"state": state})
+		networkActive(item, state == string(types.RouteTableAssociationStateCodeAssociated))
 		if item != nil {
 			networkLink(item, "table", "aws_route_table", id, owner)
 			networkLink(item, "subnet", "aws_subnet", subnet, owner)
@@ -405,7 +406,8 @@ func readNetworkManagedPrefixLists(ctx context.Context, cfg aws.Config, account 
 			if v.MaxEntries != nil {
 				fields["max_entries"] = strconv.Itoa(int(*v.MaxEntries))
 			}
-			networkItem(c, account, aws.ToString(v.PrefixListId), aws.ToString(v.OwnerId), v.IpamPrefixListResolverTargetId != nil || aws.ToBool(v.IpamPrefixListResolverSyncEnabled), fields)
+			item := networkItem(c, account, aws.ToString(v.PrefixListId), aws.ToString(v.OwnerId), v.IpamPrefixListResolverTargetId != nil || aws.ToBool(v.IpamPrefixListResolverSyncEnabled), fields)
+			networkActive(item, v.State == types.PrefixListStateCreateComplete || v.State == types.PrefixListStateModifyComplete || v.State == types.PrefixListStateRestoreComplete)
 		}
 		return p.NextToken, nil
 	})
@@ -428,6 +430,7 @@ func readNetworkVpcEndpoints(ctx context.Context, cfg aws.Config, account string
 				owner = ""
 			}
 			item := networkItem(c, account, aws.ToString(v.VpcEndpointId), owner, aws.ToBool(v.RequesterManaged), map[string]string{"state": string(v.State), "endpoint_type": string(v.VpcEndpointType)})
+			networkActive(item, strings.EqualFold(string(v.State), string(types.StateAvailable)))
 			if item != nil {
 				networkLink(item, "vpc", "aws_vpc", aws.ToString(v.VpcId), "")
 				for _, id := range v.SubnetIds {
@@ -473,6 +476,8 @@ func readNetworkVpcEndpoints(ctx context.Context, cfg aws.Config, account string
 
 func readNetworkVpcEndpointServiceConfigurations(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
 	client := (*ec2SDKReader)(ec2.NewFromConfig(cfg))
+	partition := inventory.AWSPartition(cfg.Region)
+	balancers, _ := inventory.Lookup("aws_lb")
 	return inventoryPages(ctx, c, func(token *string) (*string, error) {
 		p, err := client.DescribeVpcEndpointServiceConfigurations(ctx, &ec2.DescribeVpcEndpointServiceConfigurationsInput{NextToken: token})
 		if err != nil {
@@ -491,10 +496,14 @@ func readNetworkVpcEndpointServiceConfigurations(ctx context.Context, cfg aws.Co
 			if item == nil {
 				continue
 			}
-			for _, group := range [][]string{v.NetworkLoadBalancerArns, v.GatewayLoadBalancerArns} {
-				for _, id := range group {
+			networkActive(item, strings.EqualFold(string(v.ServiceState), string(types.ServiceStateAvailable)))
+			for _, group := range []struct {
+				prefix string
+				arns   []string
+			}{{"loadbalancer/net/", v.NetworkLoadBalancerArns}, {"loadbalancer/gwy/", v.GatewayLoadBalancerArns}} {
+				for _, id := range group.arns {
 					lb, err := arn.Parse(id)
-					if err != nil || lb.Service != "elasticloadbalancing" || !networkAccount(lb.AccountID) || !strings.HasPrefix(lb.Resource, "loadbalancer/") {
+					if err != nil || lb.Partition != partition || lb.Region != cfg.Region || !strings.HasPrefix(lb.Resource, group.prefix) || !balancers.StateID.MatchString(id) {
 						c.Status = inventory.Incomplete
 						continue
 					}
@@ -537,7 +546,7 @@ func readNetworkVpcPeeringConnections(ctx context.Context, cfg aws.Config, accou
 				vpc      *types.VpcPeeringConnectionVpcInfo
 			}{{"requester", requester}, {"accepter", accepter}} {
 				link := inventory.Link{Relation: side.relation, Type: "aws_vpc", ID: aws.ToString(side.vpc.VpcId), Account: aws.ToString(side.vpc.OwnerId), Region: aws.ToString(side.vpc.Region)}
-				if link.ID == "" || !networkAccount(link.Account) || link.Region == "" {
+				if link.ID == "" || !networkAccount(link.Account) || inventory.AWSPartition(link.Region) != inventory.AWSPartition(cfg.Region) {
 					c.Status = inventory.Incomplete
 					continue
 				}
@@ -618,7 +627,7 @@ func readNetworkResourceShares(ctx context.Context, cfg aws.Config, account stri
 			for _, share := range p.ResourceShares {
 				id, owner := aws.ToString(share.ResourceShareArn), aws.ToString(share.OwningAccountId)
 				a, err := arn.Parse(id)
-				if err != nil || a.AccountID != owner || a.Region != cfg.Region || (owner == account) != (scope == ramtypes.ResourceOwnerSelf) {
+				if err != nil || a.Partition != inventory.AWSPartition(cfg.Region) || a.AccountID != owner || a.Region != cfg.Region || (owner == account) != (scope == ramtypes.ResourceOwnerSelf) {
 					c.Status = inventory.Incomplete
 					continue
 				}
@@ -667,9 +676,10 @@ func readNetworkHostedZones(ctx context.Context, cfg aws.Config, account string,
 			zones[id] = true
 			if c.Type == "aws_route53_record" {
 				if err := networkRecordSets(ctx, client, c, id, name, zone.LinkedService != nil); err != nil {
-					// A successful empty zone still makes this a later failure.
-					if len(zones) > 1 {
-						c.Status = inventory.Incomplete
+					// IAM can scope record reads to individual hosted zones.
+					c.Status = inventory.Incomplete
+					if awsDenied(err) && !awsCredentialRefreshFailed(err) {
+						continue
 					}
 					return nil, err
 				}
