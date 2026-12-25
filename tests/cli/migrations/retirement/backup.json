@@ -1,0 +1,33 @@
+{
+  "version": 4,
+  "serial": 7,
+  "lineage": "e776f4d4-75d9-4c57-8b5a-0fcea869285e",
+  "resources": [
+    {
+      "mode": "managed",
+      "type": "aws_vpc",
+      "name": "replacement",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"]",
+      "instances": [
+        {
+          "attributes": {
+            "id": "vpc-05555555555555555"
+          }
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "replacement",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"]",
+      "instances": [
+        {
+          "attributes": {
+            "id": "subnet-06666666666666666"
+          }
+        }
+      ]
+    }
+  ]
+}

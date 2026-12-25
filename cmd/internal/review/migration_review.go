@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package cmd
+package review
 
 import (
 	"errors"
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/chenrui333/terraformer/internal/adoption"
 	"github.com/chenrui333/terraformer/internal/comparison"
@@ -17,13 +18,17 @@ import (
 )
 
 type migrationOptions struct {
+	policy                                                                     string
+	kubernetesGraph                                                            KubernetesGraph
+	destinationStates, destinationBindings, destinationContext                 []string
+	destinationWorkspaces                                                      string
 	source, destination, mapping, workspaces, cluster, objects, impact, format string
 	states, bindings, context                                                  []string
 	show, detailed                                                             bool
 }
 
-func newMigrationReviewCmd() *cobra.Command {
-	var o migrationOptions
+func newMigrationReviewCmd(link KubernetesGraph) *cobra.Command {
+	o := migrationOptions{kubernetesGraph: link}
 	cmd := &cobra.Command{Use: "migration-review --source FILE --destination FILE", Args: cobra.NoArgs,
 		Short:   "Review migration dependencies, state ownership and destination gaps offline",
 		Example: `  terraformer migration-review --source east.json --destination west.json --mapping pairs.json --state network.tfstate --format markdown`,
@@ -31,7 +36,12 @@ func newMigrationReviewCmd() *cobra.Command {
 	f := cmd.Flags()
 	f.StringVar(&o.source, "source", "", "Source AWS inventory")
 	f.StringVar(&o.destination, "destination", "", "Destination AWS inventory")
+	f.StringArrayVar(&o.destinationStates, "destination-state", nil, "Destination state snapshot (repeatable; enables two-sided review)")
+	f.StringArrayVar(&o.destinationBindings, "destination-bind", nil, "Attest a destination state: NUMBER:aws:ACCOUNT:REGION")
+	f.StringVar(&o.destinationWorkspaces, "destination-workspaces", "", "Reviewed destination workspace and alias bindings")
+	f.StringArrayVar(&o.destinationContext, "destination-context", nil, "Additional destination dependency inventory (repeatable)")
 	f.StringVar(&o.mapping, "mapping", "", "Directional comparison mapping file")
+	f.StringVar(&o.policy, "policy", "", "Reviewed retention and exclusion decisions (enables two-sided review)")
 	f.StringArrayVar(&o.states, "state", nil, "Source state snapshot (repeatable)")
 	f.StringArrayVar(&o.bindings, "bind", nil, "Attest a source state: NUMBER:aws:ACCOUNT:REGION (repeatable)")
 	f.StringVar(&o.workspaces, "workspaces", "", "Reviewed source workspace and alias bindings")
@@ -41,7 +51,7 @@ func newMigrationReviewCmd() *cobra.Command {
 	f.StringVar(&o.impact, "impact", "", "Full graph key to trace potential dependents")
 	f.BoolVar(&o.show, "show-identities", false, "Include sensitive node keys in JSON")
 	f.StringVar(&o.format, "format", "json", "json, markdown, summary, dot or mermaid")
-	addDetailedExitFlag(cmd, &o.detailed)
+	AddDetailedExitFlag(cmd, &o.detailed)
 	return cmd
 }
 
@@ -49,7 +59,7 @@ func (o *migrationOptions) run(cmd *cobra.Command, _ []string) error {
 	if cmd.Flags().Changed("report") {
 		return errors.New("migration-review writes only to stdout")
 	}
-	for _, key := range []string{"source", "destination", "mapping", "workspaces", "cluster-arn", "kubernetes-file", "impact"} {
+	for _, key := range []string{"source", "destination", "mapping", "policy", "workspaces", "destination-workspaces", "cluster-arn", "kubernetes-file", "impact"} {
 		if f := cmd.Flags().Lookup(key); f.Changed && f.Value.String() == "" {
 			return errors.New("empty --" + key)
 		}
@@ -59,6 +69,12 @@ func (o *migrationOptions) run(cmd *cobra.Command, _ []string) error {
 	}
 	if len(o.states) == 0 && (o.workspaces != "" || len(o.bindings) > 0) {
 		return errors.New("workspace bindings require --state")
+	}
+	if len(o.destinationStates) == 0 && (o.destinationWorkspaces != "" || len(o.destinationBindings) > 0) {
+		return errors.New("destination bindings require --destination-state")
+	}
+	if (o.policy != "" || len(o.destinationStates) > 0 || len(o.destinationContext) > 0) && (o.format == "mermaid" || o.format == "dot") {
+		return errors.New("two-sided review requires json, markdown or summary; use graph for individual diagrams")
 	}
 	if o.show && o.format != "json" {
 		return errors.New("--show-identities requires --format json")
@@ -83,7 +99,7 @@ func (o *migrationOptions) run(cmd *cobra.Command, _ []string) error {
 	if err := cmd.Context().Err(); err != nil {
 		return err
 	}
-	if err := result.Render(inventoryOutput{cmd.OutOrStdout()}, o.format); err != nil {
+	if err := result.Render(Output{cmd.OutOrStdout()}, o.format); err != nil {
 		return err
 	}
 	if o.detailed && result.ExitCode != 0 {
@@ -138,9 +154,10 @@ func (o *migrationOptions) review() (migration.Report, error) {
 	if err != nil {
 		return empty, err
 	}
+	var inputs adoption.StateInputs
 	var owners *adoption.Report
 	if len(o.states) > 0 {
-		r, err := adoption.CompareSnapshot(source, o.states, o.bindings, nil, o.workspaces)
+		r, err := inputs.Compare(source, o.states, o.bindings, nil, o.workspaces)
 		if err != nil {
 			return empty, workspaceDiagnostic{err}
 		}
@@ -158,10 +175,10 @@ func (o *migrationOptions) review() (migration.Report, error) {
 		if o.cluster == "" || o.objects == "" {
 			return empty, errors.New("provide both --cluster-arn and --kubernetes-file")
 		}
-		if kubernetesGraph == nil {
+		if o.kubernetesGraph == nil {
 			return empty, errors.New("this build lacks Kubernetes inventory support")
 		}
-		s, err := kubernetesGraph(o.objects, o.cluster, snapshots)
+		s, err := o.kubernetesGraph(o.objects, o.cluster, snapshots)
 		if err != nil {
 			return empty, err
 		}
@@ -174,5 +191,47 @@ func (o *migrationOptions) review() (migration.Report, error) {
 	if err != nil {
 		return empty, err
 	}
-	return migration.Review(source, graph, owners, diff, o.impact, o.show)
+	if o.policy == "" && len(o.destinationStates) == 0 && len(o.destinationContext) == 0 {
+		return migration.Review(source, graph, owners, diff, o.impact, o.show)
+	}
+	var destOwners *adoption.Report
+	if len(o.destinationStates) > 0 {
+		r, err := inputs.Compare(destination, o.destinationStates, o.destinationBindings, nil, o.destinationWorkspaces)
+		if err != nil {
+			return empty, destinationDiagnostic{err}
+		}
+		destOwners = &r
+	}
+	targets := []inventory.Snapshot{destination}
+	for _, path := range o.destinationContext {
+		s, err := readMigrationSnapshot(path)
+		if err != nil {
+			return empty, err
+		}
+		targets = append(targets, s)
+	}
+	destGraph, err := relationships.BuildMigration(targets)
+	if err != nil {
+		return empty, err
+	}
+	result, err := migration.Bilateral(source, destination, graph, destGraph, owners, destOwners, diff, o.impact, o.show)
+	if err != nil || o.policy == "" {
+		return result, err
+	}
+	file, err := os.Open(o.policy)
+	if err != nil {
+		return empty, errors.New("cannot open --policy")
+	}
+	defer file.Close()
+	if err := result.ApplyPolicy(file, time.Now(), source, destination, graph, destGraph, o.show); err != nil {
+		return empty, err
+	}
+	return result, nil
+}
+
+type destinationDiagnostic struct{ cause error }
+
+func (e destinationDiagnostic) Unwrap() error { return e.cause }
+func (e destinationDiagnostic) Error() string {
+	return "destination: " + strings.NewReplacer("--mapping", "--destination-workspaces", "--bind", "--destination-bind", "--state", "--destination-state").Replace(e.cause.Error())
 }

@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "provider": "aws",
+  "account": "111111111111",
+  "region": "us-east-1",
+  "collections": [
+    {
+      "type": "aws_vpc",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "vpc-05555555555555555",
+          "ownership": "account",
+          "config": {
+            "cidr": "10.50.0.0/16",
+            "tenancy": "default"
+          }
+        }
+      ]
+    },
+    {
+      "type": "aws_subnet",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "subnet-06666666666666666",
+          "ownership": "account",
+          "links": [
+            {
+              "relation": "vpc",
+              "type": "aws_vpc",
+              "id": "vpc-05555555555555555"
+            }
+          ],
+          "config": {
+            "cidr": "10.50.2.0/24",
+            "zone_id": "use1-az1",
+            "public_ip_on_launch": "false"
+          }
+        }
+      ]
+    },
+    {
+      "type": "aws_vpc_endpoint",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "vpce-06666666666666666",
+          "ownership": "account",
+          "links": [
+            {
+              "relation": "vpc",
+              "type": "aws_vpc",
+              "id": "vpc-05555555555555555"
+            },
+            {
+              "relation": "subnet",
+              "type": "aws_subnet",
+              "id": "subnet-06666666666666666"
+            }
+          ],
+          "config": {
+            "state": "available",
+            "endpoint_type": "Interface"
+          }
+        }
+      ]
+    }
+  ]
+}

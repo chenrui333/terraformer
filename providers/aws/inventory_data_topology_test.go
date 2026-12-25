@@ -110,7 +110,8 @@ func TestInventoryDataCacheTopology(t *testing.T) {
 		t.Fatal(c)
 	}
 	r := c.Resources[0]
-	if r.Ownership != "unknown" || r.Config["global_role"] != "SECONDARY" || r.Config["cluster_enabled"] != "false" || r.Config["shard_count"] != "1" || r.Config["member_count"] != "2" || !slices.Contains(r.Links, inventory.Link{Relation: "member", Type: "aws_elasticache_cluster", ID: "node-a"}) || !slices.Contains(r.Dependencies, "global-app") {
+	if r.Ownership != "unknown" || r.Config["global_role"] != "SECONDARY" || r.Config["cluster_enabled"] != "false" || r.Config["shard_count"] != "1" || r.Config["member_count"] != "2" || !slices.Contains(r.Links, inventory.Link{Relation: "member", Type: "aws_elasticache_cluster", ID: "node-a"}) || len(r.Dependencies) != 0 ||
+		!slices.Contains(r.Links, inventory.Link{Relation: "global-group", Type: "aws_elasticache_global_replication_group", ID: "global-app", Region: "global"}) {
 		t.Fatal(c)
 	}
 }

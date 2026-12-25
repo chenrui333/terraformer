@@ -57,6 +57,7 @@ type Report struct {
 	Nodes          []Node            `json:"nodes"`
 	Edges          []Reference       `json:"edges"`
 	MigrationOrder []Group           `json:"migration_order"`
+	Path           []string          `json:"path,omitempty"`
 }
 
 // A participant's observation changes the key only in that exact view. Do not
@@ -71,8 +72,9 @@ func (o owners) resolve(id Identity) Identity {
 }
 
 type observation struct {
-	resource   *inventory.Resource
-	start, end int
+	resource *inventory.Resource
+	edges    []Reference
+	multiple bool
 }
 
 func ownerIndex(snapshots []inventory.Snapshot) (owners, map[Identity]observation, error) {
@@ -91,7 +93,8 @@ func ownerIndex(snapshots []inventory.Snapshot) (owners, map[Identity]observatio
 				id := Identity{Provider: s.Provider, Account: s.Account, Region: s.Region, Type: c.Type, ID: r.ID}
 				aliases[id] = r.OwnerAccount
 				id.Account = r.OwnerAccount
-				shared[id] = observation{}
+				_, repeated := shared[id]
+				shared[id] = observation{multiple: repeated}
 			}
 		}
 	}
@@ -152,18 +155,18 @@ func compareReference(a, b Reference) int {
 // Build combines independently normalized snapshots. Reject overlapping collections:
 // a newer observation must not silently hide an earlier denial or conflicting edge.
 func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bool) (Report, error) {
-	return build(snapshots, extra, root, reverse, false)
+	return Explore(snapshots, extra, Query{Root: root, Reverse: reverse})
 }
 
 // BuildMigration treats the first snapshot as the comparison source. Its
 // trust principals are compared as literals, not as untyped resources.
 // Typed links and dependencies from context remain part of the review.
 func BuildMigration(snapshots []inventory.Snapshot) (Report, error) {
-	return build(snapshots, nil, "", false, true)
+	return build(snapshots, nil, Query{}, true)
 }
 
-func build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse, migration bool) (Report, error) {
-	if len(snapshots) == 0 || reverse && root == "" {
+func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool) (Report, error) {
+	if len(snapshots) == 0 || q.Reverse && q.Root == "" {
 		return Report{}, errors.New("graph needs inventory input and reverse traversal needs a root")
 	}
 	if err := inventory.CheckAWSScopes(snapshots...); err != nil {
@@ -253,6 +256,27 @@ func build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse, m
 						}
 					}
 				}
+				prior, isShared := shared[source]
+				participantsOnly := prior.multiple && r.OwnerAccount != "" && owner == nil
+				var comparison []Reference
+				if participantsOnly {
+					comparison = make([]Reference, 0, len(r.Links)+len(r.Dependencies))
+				}
+				emit := func(e Edge, implicitAccount bool) {
+					add(key, e)
+					if !participantsOnly {
+						return
+					}
+					// Compare an unobserved relative inference as relative, not
+					// as an assertion of ownership by either participant. Keep
+					// the actual scoped edges for the report.
+					ref := refs[len(refs)-1]
+					if implicitAccount && e.Inferred && e.To.Account == s.Account && views.lookup(e.To) == nil {
+						e.To.Account = ""
+						ref.To = e.To.Key()
+					}
+					comparison = append(comparison, ref)
+				}
 				for _, l := range r.Links {
 					to := Identity{Provider: s.Provider, Account: cmp.Or(l.Account, s.Account), Region: cmp.Or(l.Region, s.Region), Type: l.Type, ID: l.ID}
 					if s.Provider == "kubernetes" && strings.HasPrefix(l.Type, "aws_") {
@@ -270,7 +294,7 @@ func build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse, m
 					if migration && views.membershipBacklink(source, to, l.Relation) {
 						continue
 					}
-					add(key, Edge{From: source, To: to, Relation: l.Relation, Inferred: l.Inferred})
+					emit(Edge{From: source, To: to, Relation: l.Relation, Inferred: l.Inferred}, l.Account == "")
 				}
 				for _, id := range r.Dependencies {
 					if id == "" {
@@ -294,22 +318,27 @@ func build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse, m
 							return l.Type == e.To.Type && (l.Relation == "vpc" || l.Relation == "cluster")
 						})
 					}
-					add(key, e)
+					emit(e, from.Type != "aws_iam_role")
 				}
-				// Compare normalized outgoing references, not the spelling of
-				// their relative scopes. Ownership evidence is view-specific.
-				if prior, ok := shared[source]; ok {
-					edges := refs[start:]
-					slices.SortFunc(edges, compareReference)
-					edges = slices.Compact(edges)
+				if isShared {
+					if !participantsOnly {
+						comparison = refs[start:]
+					}
+					slices.SortFunc(comparison, compareReference)
+					comparison = slices.Compact(comparison)
 					if p := prior.resource; p != nil {
-						if p.Name != r.Name || !maps.Equal(p.Config, r.Config) || !slices.Equal(refs[prior.start:prior.end], edges) {
+						if p.Name != r.Name || !maps.Equal(p.Config, r.Config) || !slices.Equal(prior.edges, comparison) {
 							return Report{}, errors.New("conflicting observations of a shared resource")
 						}
-						refs = refs[:start]
+						if !participantsOnly {
+							refs = refs[:start]
+						}
 					} else {
-						refs = refs[:start+len(edges)]
-						shared[source] = observation{resource: r, start: start, end: len(refs)}
+						if !participantsOnly {
+							refs = refs[:start+len(comparison)]
+						}
+						prior.resource, prior.edges = r, comparison
+						shared[source] = prior
 					}
 				}
 			}
@@ -324,8 +353,11 @@ func build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse, m
 		}
 		add(key, e)
 	}
-	if _, ok := index[root]; root != "" && !ok {
+	if _, ok := index[q.Root]; q.Root != "" && !ok {
 		return Report{}, errors.New("unknown graph root; use a full node key")
+	}
+	if _, ok := index[q.To]; q.To != "" && !ok {
+		return Report{}, errors.New("unknown graph destination; use a full node key")
 	}
 
 	// A producer alone cannot establish that its generated object exists.
@@ -344,38 +376,60 @@ func build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse, m
 	}
 	forward, back := adjacency(nodes, refs, index)
 	var selected []bool
-	if root != "" {
+	var path []string
+	if q.Root != "" {
 		adj := forward
-		if reverse {
+		if q.Reverse {
 			adj = back
 		}
-		selected = reachable(index[root], adj)
+		selected, path, err = q.traverse(nodes, index, adj)
+		if err != nil {
+			return Report{}, err
+		}
+	}
+	if q.SharedOnly || q.UnresolvedOnly {
+		selected = q.filter(nodes, back, selected)
+	}
+	if selected != nil {
 		refs = slices.DeleteFunc(refs, func(e Reference) bool { return !selected[index[e.From]] || !selected[index[e.To]] })
 	}
 	groups := order(nodes, forward, back, selected)
 	if selected != nil {
 		nodes = slices.DeleteFunc(nodes, func(n Node) bool { return !selected[index[n.Key]] })
 	}
-	return Report{Version: 1, Coverage: coverage, Nodes: nodes, Edges: refs, MigrationOrder: groups}, nil
+	return Report{Version: 1, Coverage: coverage, Nodes: nodes, Edges: refs, MigrationOrder: groups, Path: path}, nil
 }
 
-// Aurora reports its writer and readers, but the instances require the
-// cluster, not vice versa. Keep unmatched references visible for review.
+// A parent's member list is not a prerequisite when the member already
+// depends on the parent. ElastiCache creates a global group from an existing
+// primary, so that pair has the opposite ordering. Keep unmatched links.
 func (views sharedViews) membershipBacklink(from, to Identity, relation string) bool {
-	if from.Provider != "aws" || from.Type != "aws_rds_cluster" || to.Type != "aws_rds_cluster_instance" ||
-		from.Account != to.Account || from.Region != to.Region {
+	if from.Provider != "aws" || from.Account != to.Account {
 		return false
 	}
-	switch relation {
-	case "reader", "writer", "member":
-		instance := views.lookup(to)
-		return instance != nil && slices.ContainsFunc(instance.Links, func(link inventory.Link) bool {
-			return link.Relation == "cluster" && link.Type == from.Type && link.ID == from.ID &&
-				cmp.Or(link.Account, to.Account) == from.Account && cmp.Or(link.Region, to.Region) == from.Region
-		})
+	var reverse string
+	switch {
+	case from.Type == "aws_rds_cluster" && to.Type == "aws_rds_cluster_instance" && from.Region == to.Region:
+		reverse = "cluster"
+	case from.Type == "aws_rds_global_cluster" && to.Type == "aws_rds_cluster":
+		reverse = "global-cluster"
+	case from.Type == "aws_elasticache_replication_group" && to.Type == "aws_elasticache_cluster" && from.Region == to.Region && relation == "member":
+		reverse = "replication-group"
+	case from.Type == "aws_elasticache_global_replication_group" && to.Type == "aws_elasticache_replication_group" && (relation == "secondary" || relation == "member"):
+		reverse = "global-group"
+	case from.Type == "aws_elasticache_replication_group" && to.Type == "aws_elasticache_global_replication_group" && relation == "global-group":
+		reverse = "primary"
 	default:
 		return false
 	}
+	if (reverse == "cluster" || reverse == "global-cluster") && relation != "reader" && relation != "writer" && relation != "member" {
+		return false
+	}
+	target := views.lookup(to)
+	return target != nil && slices.ContainsFunc(target.Links, func(link inventory.Link) bool {
+		return link.Relation == reverse && link.Type == from.Type && link.ID == from.ID &&
+			cmp.Or(link.Account, to.Account) == from.Account && cmp.Or(link.Region, to.Region) == from.Region
+	})
 }
 
 func crossAccount(from, to Identity) bool {
@@ -433,24 +487,6 @@ func adjacency(nodes []Node, refs []Reference, index map[string]int) (neighbors,
 	return forward, back
 }
 
-func reachable(root int, adj neighbors) []bool {
-	seen := make([]bool, len(adj.offsets)-1)
-	seen[root] = true
-	stack := []int{root}
-	for len(stack) > 0 {
-		v := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		for _, w := range adj.at(v) {
-			if seen[w] {
-				continue
-			}
-			seen[w] = true
-			stack = append(stack, w)
-		}
-	}
-	return seen
-}
-
 // Only the original reader contracts establish a type. Never join arbitrary
 // strings by display name or infer an IAM role's path from its name.
 func legacy(from Identity, id string) Edge {
@@ -474,14 +510,19 @@ func legacy(from Identity, id string) Edge {
 }
 
 // Iterative Kosaraju with the reverse graph first gives dependency-first
-// components. An unresolved intermediary still constrains its consumers.
+// components. Hidden and unresolved intermediaries still constrain their
+// consumers, so project the selection only when emitting component members.
 func order(nodes []Node, forward, back neighbors, selected []bool) []Group {
 	visited := make([]bool, len(nodes))
 	finish := make([]int, 0, len(nodes))
 	type frame struct{ id, next int }
 	var stack []frame
+	visible := 0
 	for v := range nodes {
-		if visited[v] || selected != nil && !selected[v] {
+		if selected == nil || selected[v] {
+			visible++
+		}
+		if visited[v] {
 			continue
 		}
 		visited[v] = true
@@ -496,16 +537,16 @@ func order(nodes []Node, forward, back neighbors, selected []bool) []Group {
 			}
 			w := adj[top.next]
 			top.next++
-			if !visited[w] && (selected == nil || selected[w]) {
+			if !visited[w] {
 				visited[w] = true
 				stack = append(stack, frame{id: w})
 			}
 		}
 	}
 
-	// Only selected nodes are marked. Clear each mark on assignment.
-	groups := make([]Group, 0, len(finish))
-	keys := make([]string, 0, len(finish))
+	// Clear each mark on assignment.
+	groups := make([]Group, 0, visible)
+	keys := make([]string, 0, visible)
 	var component []int
 	for _, v := range slices.Backward(finish) {
 		if !visited[v] {
@@ -516,7 +557,7 @@ func order(nodes []Node, forward, back neighbors, selected []bool) []Group {
 		start := len(keys)
 		for i := 0; i < len(component); i++ {
 			id := component[i]
-			if !nodes[id].Unresolved {
+			if !nodes[id].Unresolved && (selected == nil || selected[id]) {
 				keys = append(keys, nodes[id].Key)
 			}
 			for _, w := range forward.at(id) {

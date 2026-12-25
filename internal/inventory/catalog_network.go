@@ -23,6 +23,8 @@ func init() {
 	Register("aws_ec2_transit_gateway", Capability{Service: "transit_gateway", Fields: []string{"state"}, StateID: regexp.MustCompile(`^tgw-(?:[0-9a-f]{8}|[0-9a-f]{17})$`)})
 	Register("aws_ec2_transit_gateway_vpc_attachment", Capability{Service: "transit_gateway", Fields: []string{"state", "association_state"}, StateID: regexp.MustCompile(`^tgw-attach-(?:[0-9a-f]{8}|[0-9a-f]{17})$`)})
 	Register("aws_ram_resource_share", Capability{Service: "ram", Fields: []string{"state", "allow_external_principals", "feature_set"}, StateID: regexp.MustCompile(`^arn:aws(?:-[a-z0-9-]+)?:ram:[a-z0-9-]+:[0-9]{12}:resource-share/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)})
-	Register("aws_route53_zone", Capability{Service: "route53", Global: true, Fields: []string{"private"}, StateID: regexp.MustCompile(`^Z[A-Z0-9]+$`)})
-	Register("aws_route53_record", Capability{Service: "route53", Global: true, Fields: []string{"type", "ttl", "alias"}})
+	Register("aws_route53_zone", Capability{Service: "route53", Global: true, Fields: []string{"private"}, StateID: regexp.MustCompile(`^Z[A-Z0-9]+$`), ImportByID: true})
+	// Discovery retains unusual DNS spellings. Adoption further restricts the
+	// comparable subset to unambiguous fully qualified record keys.
+	Register("aws_route53_record", Capability{Service: "route53", Global: true, Fields: []string{"type", "ttl", "alias"}, StateID: regexp.MustCompile(`(?s)^Z[A-Z0-9]+/.+/.+$`)})
 }

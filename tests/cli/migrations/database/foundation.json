@@ -1,0 +1,112 @@
+{
+  "version": 4,
+  "serial": 8,
+  "lineage": "6becb6a1-a697-4b3b-a6d6-6cdef965501d",
+  "resources": [
+    {
+      "mode": "managed",
+      "type": "aws_vpc",
+      "name": "replacement",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"]",
+      "instances": [
+        {
+          "attributes": {
+            "id": "vpc-22222222222222222"
+          }
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "replacement",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"]",
+      "instances": [
+        {
+          "attributes": {
+            "id": "subnet-22222222222222221"
+          },
+          "index_key": 0
+        },
+        {
+          "attributes": {
+            "id": "subnet-22222222222222222"
+          },
+          "index_key": 1
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_security_group",
+      "name": "replacement",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"]",
+      "instances": [
+        {
+          "attributes": {
+            "id": "sg-22222222222222222"
+          }
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_kms_key",
+      "name": "replacement",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"]",
+      "instances": [
+        {
+          "attributes": {
+            "id": "mrk-22222222222222222222222222222222"
+          }
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_secretsmanager_secret",
+      "name": "replacement",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"]",
+      "instances": [
+        {
+          "attributes": {
+            "id": "arn:aws:secretsmanager:us-east-1:222222222222:secret:ledger/proxy-Ef34Gh"
+          }
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_s3_bucket",
+      "name": "replacement",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"]",
+      "instances": [
+        {
+          "attributes": {
+            "id": "ledger-exports-222222222222"
+          },
+          "index_key": 0
+        },
+        {
+          "attributes": {
+            "id": "ledger-archive-222222222222"
+          },
+          "index_key": 1
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_s3_bucket_replication_configuration",
+      "name": "replacement",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"]",
+      "instances": [
+        {
+          "attributes": {
+            "id": "ledger-exports-222222222222"
+          }
+        }
+      ]
+    }
+  ]
+}

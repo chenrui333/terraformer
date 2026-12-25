@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Migration review | Terraformer</title>
+<style>
+* {box-sizing:border-box}
+:root {color-scheme:light dark;--paper:light-dark(white,#112538);--ink:light-dark(#163451,#edf6fa);
+  --link:light-dark(#005a85,#91d9ff);--wash:light-dark(#edf6fa,#1e3b52);--rule:light-dark(#ccdce5,#436279);
+  --line:light-dark(#627f92,#93adbd);--alert:light-dark(#97203e,#ffadbf);--warn:light-dark(#885112,#ffd28b);
+  --ok:light-dark(#006862,#81e6d9)}
+body {margin:auto;max-width:85rem;padding:clamp(1rem,4vw,4rem);font:1rem/1.5 system-ui;color:var(--ink);background:var(--paper);font-variant-numeric:tabular-nums}
+h1,h2,p {margin:0 0 .65rem} h1 {font-size:clamp(2rem,5vw,3.5rem);letter-spacing:-.05em;line-height:1.1}
+h2 {font-size:1.25rem;margin-top:1.3rem}
+header {border-left:.55rem solid var(--ok);padding-left:1rem;margin:1rem 0 2rem}
+header:has(.Blocked) {border-color:var(--alert)}
+.Blocked {color:var(--alert)} .Review {color:var(--warn)} .Observed {color:var(--ok)}
+summary,button {cursor:pointer;color:var(--link);font-weight:600}
+summary {padding:.65rem 0} details {border-bottom:1px solid var(--rule)}
+nav,.bar {display:flex;gap:.6rem;flex-wrap:wrap;margin:1rem 0;align-items:center}
+.bar {justify-content:space-between}
+button,input,select {background:var(--paper);border:1px solid var(--line);border-radius:.4rem;padding:.5rem .7rem;font:inherit;color:inherit;max-width:100%}
+button {color:var(--link);font-weight:600} button:hover,tr:hover,thead {background:var(--wash)}
+button:disabled {cursor:default;color:var(--line)}
+:focus-visible {outline:3px solid var(--ok);outline-offset:2px}
+#search {flex:1 1 16rem} #page {width:6rem}
+.scroll {overflow:auto} table {width:100%;border-collapse:collapse;text-align:left;font-size:.94rem}
+th,td {padding:.65rem;border-bottom:1px solid var(--rule);overflow-wrap:anywhere}
+td button {border:0;text-decoration:underline;text-align:left;overflow-wrap:anywhere;min-width:10rem}
+dialog {background:var(--paper);color:inherit;width:min(42rem,95vw);border:1px solid var(--line);border-radius:.6rem;padding:1.5rem;overflow-wrap:anywhere}
+dialog::backdrop {background:#061828aa} dialog button {margin:.25rem} dialog h2 {margin-top:.5rem}
+li {margin-bottom:.6rem;max-width:75ch} #count {margin-right:auto} small {display:block}
+@media (max-width:44rem) {
+  #inventory thead {position:absolute;clip-path:inset(100%)}
+  #inventory tr {display:block;padding:.75rem;border-bottom:1px solid var(--rule)}
+  #inventory td {display:block;padding:0;border:none}
+  #inventory td:nth-child(3)::before {content:'Stage: '}
+  #inventory td button {padding-left:.2rem}
+}
+</style>
+<main>
+<div class="bar"><h1>Migration review</h1>
+<label>Appearance <select id="theme"><option value="light dark">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div>
+<noscript>Enable JavaScript locally to inspect this report.</noscript>
+<header id="overview"></header>
+<details><summary id="coverageTitle">Collection coverage</summary>
+<div class="scroll"><table><thead><tr><th>Collection</th><th>Source</th><th>Destination</th></tr></thead><tbody id="coverage"></tbody></table></div>
+<p id="changes"></p></details>
+<details id="progress" hidden><summary id="progressTitle"></summary>
+<p>Events, not unique nodes. Unchanged findings can still block review. Verify the comparison belongs to this report.</p>
+<table><thead><tr><th>Event</th><th>Source</th><th>Destination</th></tr></thead><tbody id="events"></tbody></table></details>
+<details id="policy" hidden><summary id="policyTitle"></summary>
+<p>Decisions do not clear findings. Filter nodes by decision or search for a status.</p>
+<div id="unattached"></div></details>
+<h2>Review nodes</h2>
+<p>Select a node for guidance and neighbors. Stages group reviews, not actions. State numbers restart on each side.</p>
+<nav aria-label="Filter nodes">
+<input id="search" type="search" aria-label="Search nodes" placeholder="Search type, number or reason" autocomplete="off" spellcheck="false">
+<select id="severity" aria-label="Severity"><option value="">All severities</option></select>
+<select id="side" aria-label="Side"><option value="">Both sides</option></select>
+<select id="stage" aria-label="Stage"><option value="">All stages</option></select>
+<select id="type" aria-label="Resource type"><option value="">All types</option></select>
+<select id="decision" aria-label="Decision" hidden><option value="">All decisions</option><option value="any">With decisions</option></select>
+<button id="reset">Clear filters</button>
+</nav>
+<nav aria-label="Pages"><span id="count" role="status"></span><button id="prev">Previous</button>
+<label>Page <input id="page" type="number" min="1" value="1"> <span id="pages"></span></label>
+<button id="next">Next</button></nav>
+<div class="scroll"><table id="inventory"><thead><tr><th>Node</th><th>Severity</th><th>Stage</th><th>Ownership</th><th>Reasons</th></tr></thead><tbody id="rows"></tbody></table></div>
+</main>
+<dialog aria-labelledby="title"><button id="close">Close</button><button id="back">Back</button><section id="detail"></section></dialog>
+<script type="application/json" id="data"><!--report--></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const {sides, pairs, progress, unattached} = JSON.parse($('data').textContent);
+$('theme').onchange = () => { document.documentElement.style.colorScheme = $('theme').value; };
+const names = ['Source', 'Destination'];
+const outcomes = {0:'Observations aligned', 2:'Review drift or ownership', 3:'Incomplete evidence', 5:'Unsupported state', 6:'Manual review required'};
+const words = s => s.replaceAll('_', ' ');
+function add(parent, tag, text = '') {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  parent.append(el);
+  return el;
+}
+function guidance(parent, reasons) {
+  const list = add(parent, 'ul');
+  for (const reason of reasons) {
+    const r = reason.replace(/^destination_/, '');
+    let advice = 'Check the original report and confirm scope with the responsible owner.';
+    if (/duplicate|conflict|partition|state_out|other_side_owner/.test(r)) advice = 'Verify state lineages, provider bindings and account boundaries before resolving claims.';
+    else if (/dependency|cycle|shared/.test(r)) advice = 'Trace prerequisites and consumers. Verify inferred links and review cycles together.';
+    else if (/state_not|ownership|external|state_only/.test(r)) advice = 'Collect authoritative states and check controllers. Missing evidence does not mean unowned.';
+    else if (/discovery|observ|missing_destination/.test(r)) advice = 'Check permissions and collection scope. Repeat incomplete scans and verify omitted configuration separately.';
+    else if (/drift|identity|unexpected|expected_difference/.test(r)) advice = 'Verify directed mappings and compare approved differences with current configuration.';
+    add(list, 'li', words(reason) + ': ' + advice);
+  }
+}
+const nodes = [];
+const classes = new Set();
+let decisions = 0;
+const indexes = sides.map((side, i) => {
+  const index = new Map();
+  for (const n of side.nodes) {
+    n.label = `${names[i]} #${n.number} · ${n.type}`;
+    n.side = names[i];
+    n.level = n.blocked ? 'Blocked' : n.cycle || !n.stage || n.reasons.includes('shared') || n.reasons.includes('unrecognized') ? 'Review' : 'Observed';
+    n.owner = n.ownership + (n.states.length ? ' · state ' + n.states.join(', ') : ' · no local state listed');
+    if (n.other_side_states.length) n.owner += ` · ${names[1-i]} state ` + n.other_side_states.join(', ');
+    if (n.decisions) {
+      decisions += n.decisions.length;
+      for (const [kind] of n.decisions) classes.add(kind);
+      n.policy = n.decisions.map(([kind,status]) => `${words(kind)} (${status})`).join(', ');
+    }
+    n.search = [n.label, n.owner, ...n.reasons, ...n.reasons.map(words), n.policy].join(' ').toLowerCase();
+    n.requires = []; n.consumers = []; n.matches = [];
+    nodes.push(n);
+    index.set(n.number, n);
+  }
+  for (const e of side.edges) {
+    const a = index.get(e.start), b = index.get(e.end);
+    const note = (e.inferred ? ' · inferred, verify link' : ' · reported link') +
+      (e.cross ? ' · cross-account, verify scope' : '');
+    a.requires.push([b, note]); b.consumers.push([a, note]);
+  }
+  return index;
+});
+for (const [left, right] of pairs) {
+  const a = indexes[0].get(left), b = indexes[1].get(right);
+  a.matches.push([b, '']); b.matches.push([a, '']);
+}
+if (progress) {
+  $('progress').hidden = false;
+  const result = {0:'No detected change',2:'Changes detected',3:'Incomplete evidence'};
+  $('progressTitle').textContent = `Progress: ${result[progress.code]} (diff exit ${progress.code}) · Events: ${progress.total}`;
+  for (const event of progress.events) {
+    const row = add($('events'),'tr');
+    for (const value of event) add(row,'td',words(String(value)));
+  }
+}
+if (decisions || unattached.length) {
+  $('policy').hidden = false;
+  $('policyTitle').textContent = `Decisions: ${decisions} linked, ${unattached.reduce((sum,row) => sum + row[3],0)} without a node`;
+  for (const [side,kind,status,count] of unattached)
+    add($('unattached'),'p',`${names[side]} without a node: ${words(kind)} (${status}) × ${count}`);
+  $('decision').hidden = !decisions;
+  for (const kind of [...classes].sort()) $('decision').add(new Option(words(kind),kind));
+}
+const types = new Set();
+const stages = new Set();
+for (const node of nodes) { types.add(node.type); stages.add(node.stage); }
+for (const type of [...types].sort()) $('type').add(new Option(type,type));
+const report = sides[0], summary = $('overview');
+const levels = ['Blocked', 'Review', 'Observed'];
+add(summary, 'h2', outcomes[report.code] + ` (exit ${report.code})`).className = report.code ? 'Blocked' : 'Observed';
+add(summary, 'p', `${nodes.length} nodes · ${sides.reduce((sum,s) => sum+s.edges.length,0)} edges · ` +
+  (sides.length === 2 ? `Mapped pairs: ${pairs.length}` : 'Source ownership only'));
+for (const level of levels) $('severity').add(new Option(`${level} (${nodes.filter(n => n.level === level).length})`, level));
+for (const [i,s] of sides.entries()) $('side').add(new Option(`${names[i]} (${s.nodes.length})`, names[i]));
+$('side').hidden = sides.length === 1;
+for (const stage of [...stages].sort((a,b) => a-b)) $('stage').add(new Option(stage ? 'Stage '+stage : 'Unresolved', stage));
+add(summary, 'p', 'Scan completion: ' + sides.map((s,i) => `${names[i]}: ${s.completed || 'unavailable'}`).join(' · '));
+add(summary, 'p', 'Redacted evidence only. No result authorizes cutover, deletion or state changes.');
+guidance(summary, report.reasons);
+if (sides.length === 2) {
+  const extra = sides[1].reasons.filter(r => !report.reasons.includes('destination_' + r));
+  if (extra.length) guidance(summary, extra.map(r => 'destination_' + r));
+}
+const gaps = report.coverage.filter(c => c.source !== 'complete' || c.destination !== 'complete');
+$('coverageTitle').textContent = report.coverage.length ? `Collection coverage: ${gaps.length} of ${report.coverage.length} with gaps` : 'No collection coverage reported';
+for (const c of report.coverage) {
+  const row = add($('coverage'), 'tr');
+  add(row,'td',c.type);
+  for (const status of [c.source,c.destination]) add(row,'td',words(status)).className = status === 'complete' ? 'Observed' : 'Blocked';
+}
+const totals = new Map();
+for (const kind of report.changes) totals.set(kind, (totals.get(kind) || 0)+1);
+$('changes').textContent = 'Comparison findings: ' + ([...totals].map(([k,v]) => `${k} ${v}`).join(', ') || 'none reported');
+const dialog = document.querySelector('dialog'), trail = [];
+function inspect(n, restore) {
+  const position = {node:n};
+  trail.push(position);
+  $('back').hidden = trail.length === 1;
+  const panel = $('detail');
+  panel.replaceChildren();
+  add(panel,'h2',n.label).id = 'title';
+  add(panel,'p',`${n.level} · ${n.owner} · ${n.item ? 'collection item '+n.item : 'context or reference'}`);
+  add(panel,'p',(n.stage ? 'Stage '+n.stage : 'Unresolved stage') + (n.cycle ? ' · cycle '+n.cycle : ''));
+  if (n.policy) add(panel,'p','Decisions: '+n.policy+'. Findings still apply.');
+  if (n.cycle) add(panel,'p','Review this cycle together. Its members cannot be ordered independently.');
+  guidance(panel,n.reasons);
+  for (const [title, links, explanation] of [
+    ['Mapped counterpart',n.matches,'A pairing does not establish common ownership.'],
+    ['Prerequisites',n.requires,'This node depends on these nodes. Blocked prerequisites may hold up this review.'],
+    ['Consumers',n.consumers,'These nodes depend on this node. Check their owners before changing it.']
+  ]) {
+    if (!links.length) continue;
+    add(panel,'h2',`${title} (${links.length})`);
+    add(panel,'p',explanation);
+    const group = add(panel,'div');
+    let start = restore?.group === title ? restore.start : 0;
+    function showLinks() {
+      group.replaceChildren();
+      for (const [other,note] of links.slice(start,start+size)) {
+        const button = add(group,'button',other.label + ' · ' + other.level + note);
+        button.onclick = () => {
+          position.group = title;
+          position.start = start;
+          position.index = Array.prototype.indexOf.call(group.children,button);
+          inspect(other);
+        };
+      }
+      if (links.length > size) {
+        const nav = add(group,'nav');
+        nav.setAttribute('aria-label',title);
+        for (const step of [-size,size]) {
+          const button = add(nav,'button',step < 0 ? 'Previous' : 'Next');
+          button.disabled = start+step < 0 || start+step >= links.length;
+          button.onclick = () => { start += step; showLinks(); group.firstChild.focus(); };
+        }
+      }
+    }
+    showLinks();
+    if (restore?.group === title) group.children[restore.index].focus();
+  }
+  if (!n.requires.length && !n.consumers.length) add(panel,'p','No direct edges reported. This does not establish disuse.');
+  if (!dialog.open) dialog.showModal();
+  if (!restore) { $('close').focus(); dialog.scrollTop = 0; }
+}
+$('close').onclick = () => dialog.close();
+dialog.onclose = () => { trail.length = 0; };
+$('back').onclick = () => {
+  trail.pop();
+  const previous = trail.pop();
+  inspect(previous.node, previous);
+};
+let filtered, offset;
+const size = 50;
+function draw() {
+  $('rows').replaceChildren();
+  for (const n of filtered.slice(offset,offset+size)) {
+    const row = add($('rows'),'tr');
+    const cell = add(row,'td');
+    add(cell,'button',n.label).onclick = () => inspect(n);
+    if (n.policy) add(cell,'small',n.policy);
+    add(row,'td',n.level).className = n.level;
+    add(row,'td',n.stage || 'Unresolved');
+    add(row,'td',n.owner);
+    add(row,'td',n.reasons.map(words).join(', '));
+  }
+  $('count').textContent = filtered.length === 1 ? '1 node' : filtered.length ?
+    `${offset+1}–${Math.min(filtered.length,offset+size)} of ${filtered.length} nodes` : 'No nodes to show. Check filters and coverage.';
+  const pages = Math.ceil(filtered.length / size);
+  $('page').disabled = !pages;
+  $('page').max = pages;
+  $('page').value = pages ? offset/size+1 : '';
+  $('pages').textContent = `of ${pages}`;
+  $('prev').disabled = !offset;
+  $('next').disabled = offset+size >= filtered.length;
+}
+function filter() {
+  const q = $('search').value.trim().toLowerCase();
+  const [severity,side,stage,type,decision] = filters.slice(1).map(id => $(id).value);
+  const exact = /^#\d+$/.test(q) ? Number(q.slice(1)) : null;
+  filtered = nodes.filter(n => (exact === null ? n.search.includes(q) : n.number === exact)
+    && (!severity || n.level === severity) && (!side || n.side === side)
+    && (!stage || n.stage === Number(stage)) && (!type || n.type === type)
+    && (!decision || n.decisions?.some(([kind]) => decision === 'any' || decision === kind)));
+  offset = 0; draw();
+}
+const filters = ['search','severity','side','stage','type','decision'];
+for (const id of filters) $(id).oninput = filter;
+$('reset').onclick = () => {
+  for (const id of filters) $(id).value = '';
+  filter();
+  $('search').focus();
+};
+$('page').onchange = () => {
+  const page = $('page').valueAsNumber;
+  if (Number.isInteger(page) && page >= 1 && page <= Number($('page').max)) offset = (page-1)*size;
+  draw();
+};
+$('page').onkeydown = event => { if (event.key === 'Enter') $('page').blur(); };
+$('prev').onclick = () => { offset -= size; draw(); };
+$('next').onclick = () => { offset += size; draw(); };
+filter();
+</script>
+</html>

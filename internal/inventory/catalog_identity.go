@@ -8,10 +8,15 @@ func init() {
 	const partition = `arn:aws(?:-[a-z0-9]+)*:`
 	const regionAccount = `[a-z0-9-]+:[0-9]{12}:`
 	const uuid = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
-	Register("aws_iam_policy", Capability{Service: "iam", Global: true, Fields: []string{"path", "attachment_count", "boundary_usage_count"}, StateID: regexp.MustCompile(`^` + partition + `iam::(?:[0-9]{12}|aws):policy/[A-Za-z0-9_+=,.@/-]+$`)})
-	// The provider generates attachment state IDs, distinct from the import pair.
+	const policy = partition + `iam::(?:[0-9]{12}|aws):policy/[A-Za-z0-9_+=,.@/-]+`
+	Register("aws_iam_policy", Capability{Service: "iam", Global: true, Fields: []string{"path", "attachment_count", "boundary_usage_count"}, StateID: regexp.MustCompile(`^` + policy + `$`), ImportByID: true})
 	for _, entity := range []string{"role", "user", "group"} {
-		Register("aws_iam_"+entity+"_policy_attachment", Capability{Service: "iam", Global: true, Fields: []string{entity, "policy_arn"}})
+		length := "64"
+		if entity == "group" {
+			length = "128"
+		}
+		pair := regexp.MustCompile(`^[a-zA-Z0-9_+=,.@-]{1,` + length + `}/` + policy + `$`)
+		Register("aws_iam_"+entity+"_policy_attachment", Capability{Service: "iam", Global: true, Fields: []string{entity, "policy_arn"}, StateID: pair})
 	}
 	Register("aws_iam_instance_profile", Capability{Service: "iam", Global: true, Fields: []string{"path", "role"}, StateID: regexp.MustCompile(`^[a-zA-Z0-9_+=,.@-]{1,128}$`), ImportByID: true})
 	Register("aws_iam_openid_connect_provider", Capability{Service: "iam", Global: true, StateID: regexp.MustCompile(`^` + partition + `iam::[0-9]{12}:oidc-provider/[A-Za-z0-9_.:/-]+$`)})

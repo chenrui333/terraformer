@@ -1,0 +1,223 @@
+[
+  {
+    "case": "interrupted",
+    "exit_code": 3,
+    "matches": [
+      "workload",
+      "consumer",
+      "reports"
+    ],
+    "source": {
+      "nodes": {
+        "aws/111111111111/us-east-1/aws_s3_bucket/example-reports-111111111111": [
+          [
+            1,
+            2
+          ],
+          "duplicate_ownership"
+        ],
+        "aws/111111111111/us-east-1/aws_vpc/vpc-0abcdef1234567890": [
+          [
+            2
+          ],
+          "managed",
+          "expected_difference"
+        ],
+        "aws/111111111111/us-east-1/aws_vpc_endpoint/vpce-0abcdef1234567890": [
+          [
+            2
+          ],
+          "missing_dependency"
+        ],
+        "aws/111111111111/us-east-1/aws_security_group/sg-0abcdef1234567890": [
+          [],
+          "missing_dependency"
+        ],
+        "aws/111111111111/us-east-1/aws_s3_bucket/example-backfill-111111111111": [
+          [],
+          "missing_destination"
+        ]
+      },
+      "edges": [
+        [
+          "aws/111111111111/us-east-1/aws_vpc_endpoint/vpce-0abcdef1234567890",
+          "aws/111111111111/us-east-1/aws_security_group/sg-0abcdef1234567890"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_vpc_endpoint/vpce-0abcdef1234567890",
+          "aws/111111111111/us-east-1/aws_subnet/subnet-0abcdef1234567890"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_subnet/subnet-0abcdef1234567890",
+          "aws/111111111111/us-east-1/aws_vpc/vpc-0abcdef1234567890"
+        ]
+      ]
+    },
+    "destination": {
+      "nodes": {
+        "aws/222222222222/us-east-1/aws_s3_bucket/example-reports-222222222222": [
+          [
+            1
+          ],
+          "managed"
+        ],
+        "aws/222222222222/us-east-1/aws_vpc/vpc-0abcdef1234567891": [
+          [
+            1
+          ],
+          "managed",
+          "expected_difference"
+        ],
+        "aws/222222222222/us-east-1/aws_vpc_endpoint/vpce-0abcdef1234567891": [
+          [
+            1
+          ],
+          "missing_dependency"
+        ],
+        "aws/222222222222/us-east-1/aws_security_group/sg-0abcdef1234567891": [
+          [],
+          "missing_dependency"
+        ]
+      },
+      "edges": [
+        [
+          "aws/222222222222/us-east-1/aws_vpc_endpoint/vpce-0abcdef1234567891",
+          "aws/222222222222/us-east-1/aws_security_group/sg-0abcdef1234567891"
+        ],
+        [
+          "aws/222222222222/us-east-1/aws_vpc_endpoint/vpce-0abcdef1234567891",
+          "aws/222222222222/us-east-1/aws_subnet/subnet-0abcdef1234567891"
+        ],
+        [
+          "aws/222222222222/us-east-1/aws_subnet/subnet-0abcdef1234567891",
+          "aws/222222222222/us-east-1/aws_vpc/vpc-0abcdef1234567891"
+        ]
+      ]
+    },
+    "coverage": {
+      "aws_subnet": [
+        "incomplete",
+        "complete"
+      ],
+      "aws_security_group": [
+        "denied",
+        "denied"
+      ]
+    }
+  },
+  {
+    "case": "fresh",
+    "exit_code": 3,
+    "matches": [
+      "workload",
+      "private",
+      "access",
+      "consumer",
+      "reports"
+    ],
+    "source": {
+      "nodes": {
+        "aws/111111111111/us-east-1/aws_s3_bucket/example-reports-111111111111": [
+          [
+            1,
+            2
+          ],
+          "duplicate_ownership"
+        ],
+        "aws/111111111111/us-east-1/aws_vpc/vpc-0abcdef1234567890": [
+          [
+            2
+          ],
+          "managed",
+          "expected_difference"
+        ],
+        "aws/111111111111/us-east-1/aws_vpc_endpoint/vpce-0abcdef1234567890": [
+          [
+            2
+          ],
+          "managed"
+        ],
+        "aws/111111111111/us-east-1/aws_security_group/sg-0abcdef1234567890": [
+          [
+            1
+          ],
+          "managed"
+        ],
+        "aws/111111111111/us-east-1/aws_s3_bucket/example-backfill-111111111111": [
+          [],
+          "missing_destination"
+        ]
+      },
+      "edges": [
+        [
+          "aws/111111111111/us-east-1/aws_vpc_endpoint/vpce-0abcdef1234567890",
+          "aws/111111111111/us-east-1/aws_security_group/sg-0abcdef1234567890"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_vpc_endpoint/vpce-0abcdef1234567890",
+          "aws/111111111111/us-east-1/aws_subnet/subnet-0abcdef1234567890"
+        ],
+        [
+          "aws/111111111111/us-east-1/aws_subnet/subnet-0abcdef1234567890",
+          "aws/111111111111/us-east-1/aws_vpc/vpc-0abcdef1234567890"
+        ]
+      ]
+    },
+    "destination": {
+      "nodes": {
+        "aws/222222222222/us-east-1/aws_s3_bucket/example-reports-222222222222": [
+          [
+            1
+          ],
+          "managed"
+        ],
+        "aws/222222222222/us-east-1/aws_vpc/vpc-0abcdef1234567891": [
+          [
+            1
+          ],
+          "managed",
+          "expected_difference"
+        ],
+        "aws/222222222222/us-east-1/aws_vpc_endpoint/vpce-0abcdef1234567891": [
+          [
+            1
+          ],
+          "managed"
+        ],
+        "aws/222222222222/us-east-1/aws_security_group/sg-0abcdef1234567891": [
+          [],
+          "review_ownership"
+        ]
+      },
+      "edges": [
+        [
+          "aws/222222222222/us-east-1/aws_vpc_endpoint/vpce-0abcdef1234567891",
+          "aws/222222222222/us-east-1/aws_security_group/sg-0abcdef1234567891"
+        ],
+        [
+          "aws/222222222222/us-east-1/aws_vpc_endpoint/vpce-0abcdef1234567891",
+          "aws/222222222222/us-east-1/aws_subnet/subnet-0abcdef1234567891"
+        ],
+        [
+          "aws/222222222222/us-east-1/aws_subnet/subnet-0abcdef1234567891",
+          "aws/222222222222/us-east-1/aws_vpc/vpc-0abcdef1234567891"
+        ]
+      ]
+    },
+    "coverage": {
+      "aws_subnet": [
+        "complete",
+        "complete"
+      ],
+      "aws_security_group": [
+        "complete",
+        "complete"
+      ]
+    }
+  },
+  {
+    "case": "conflicting bucket mappings",
+    "exit_code": 4,
+    "error": "ambiguous mapping"
+  }
+]

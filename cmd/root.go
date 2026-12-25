@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/chenrui333/terraformer/cmd/internal/review"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/terraformoutput"
 	terraformerVersion "github.com/chenrui333/terraformer/version"
@@ -49,12 +50,8 @@ func newCmdRoot(run *importRun) *cobra.Command {
 	}
 	cmd.AddCommand(newImportCmd(run))
 	cmd.AddCommand(newPlanCmd(run))
-	cmd.AddCommand(newCompareCmd())
-	cmd.AddCommand(newGraphCmd())
-	cmd.AddCommand(newMigrationReviewCmd())
+	review.AddCommands(cmd, kubernetesGraph)
 	cmd.AddCommand(newRecoverCmd())
-	cmd.AddCommand(newVersionCmd())
-	cmd.AddCommand(newAdoptCmd())
 	return cmd
 }
 
@@ -92,42 +89,9 @@ func Execute() error {
 	return errors.Join(err, run.finish())
 }
 
-const (
-	exitDrift            = 2
-	exitIncomplete       = 3
-	exitInvalidMapping   = 4
-	exitUnsupportedState = 5
-	exitAmbiguous        = 6
-)
-
-type reviewExit struct {
-	code       int
-	diagnostic error
-}
-
-func (e reviewExit) Error() string {
-	if e.diagnostic != nil {
-		return e.diagnostic.Error()
-	}
-	return "review completed with findings"
-}
-
-func (e reviewExit) Unwrap() error { return e.diagnostic }
-
 // ExitStatus distinguishes completed reviews from errors needing a diagnostic.
 func ExitStatus(err error) (int, error) {
-	if err == nil {
-		return 0, nil
-	}
-	var result reviewExit
-	if errors.As(err, &result) {
-		return result.code, result.diagnostic
-	}
-	return 1, err
-}
-
-func addDetailedExitFlag(cmd *cobra.Command, detailed *bool) {
-	cmd.Flags().BoolVar(detailed, "detailed-exitcode", false, "exit 0 clean, 1 error, 2 drift, 3 incomplete, 4 invalid mapping, 5 unsupported state, 6 ambiguous ownership or identity")
+	return review.ExitStatus(err)
 }
 
 // Each selected provider file contributes both halves of its registration.

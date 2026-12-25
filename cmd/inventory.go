@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/chenrui333/terraformer/cmd/internal/review"
 	"github.com/chenrui333/terraformer/internal/inventory"
 	"github.com/spf13/cobra"
 )
@@ -20,16 +21,7 @@ var inventoryECSConfigSource ecsConfigReader
 var awsInventoryTypes []string
 var kubernetesInventory func(io.Writer, string) error
 
-// json.Encoder propagates writer errors but not a short count without an error.
-type inventoryOutput struct{ io.Writer }
-
-func (w inventoryOutput) Write(p []byte) (int, error) {
-	n, err := w.Writer.Write(p)
-	if err == nil && n != len(p) {
-		err = io.ErrShortWrite
-	}
-	return n, err
-}
+var kubernetesGraph review.KubernetesGraph
 
 func newInventoryCmd(read, readV2 inventoryReader, readECSLinks ecsConfigReader) *cobra.Command {
 	var version int
@@ -84,14 +76,14 @@ func newInventoryCmd(read, readV2 inventoryReader, readECSLinks ecsConfigReader)
 			if err := cmd.Context().Err(); err != nil {
 				return err
 			}
-			if err := json.NewEncoder(inventoryOutput{cmd.OutOrStdout()}).Encode(snapshot); err != nil {
+			if err := json.NewEncoder(review.Output{Writer: cmd.OutOrStdout()}).Encode(snapshot); err != nil {
 				return errors.New("cannot write inventory JSON to stdout")
 			}
 			for _, c := range snapshot.Collections {
 				if c.Status != inventory.Complete {
 					err := errors.New("inventory is not complete; check collection statuses and read permissions, then rescan before replacing a baseline")
 					if detailed {
-						return reviewExit{exitIncomplete, err}
+						return review.Incomplete(err)
 					}
 					return err
 				}
@@ -100,7 +92,7 @@ func newInventoryCmd(read, readV2 inventoryReader, readECSLinks ecsConfigReader)
 		}}
 	if read != nil {
 		sources = append(sources, "aws")
-		addDetailedExitFlag(cmd, &detailed)
+		review.AddDetailedExitFlag(cmd, &detailed)
 		cmd.Example = `  terraformer inventory aws --profile audit --region us-east-1 --types aws_vpc,aws_subnet
   terraformer inventory aws --region global --types aws_iam_role --detailed-exitcode`
 		cmd.Flags().IntVar(&version, "snapshot-version", inventory.Version, "AWS snapshot schema: 1 (default) or 2 with scan provenance and partition")

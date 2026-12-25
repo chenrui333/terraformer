@@ -87,7 +87,7 @@ AWS-managed IAM policies use the ARN owner `aws` in the account column. They rem
 
 If an older snapshot reports `foreign-account` without an `owner_account`, rescan it with the current version. The command stops rather than assigning a shared resource to the scanning account.
 
-A nonempty ID outside an additional catalog type's matching rules (for example, a legacy short ECS service ARN) is unsupported, not evidence of absence. Review continues for other types. An unmatched local item of the same type is not labeled unmanaged if state contains an unsupported ID; likewise an unmatched state item is not labeled absent if inventory contains one. Scope and provider conflicts still stop the review. The six proposal types still require valid identities.
+A nonempty ID outside an additional catalog type's matching rules (for example, a legacy short ECS service ARN) is unsupported, not evidence of absence. Review continues for other types. An unmatched local item of the same type is not labeled unmanaged if state contains an unsupported ID; likewise an unmatched state item is not labeled absent if inventory contains one. Scope and provider conflicts still stop the review. VPCs, subnets, security groups, IAM roles, DB instances and RDS clusters still require valid identities.
 
 Readiness describes **review**, never authorization to apply:
 
@@ -96,9 +96,37 @@ Readiness describes **review**, never authorization to apply:
 - `review_block`: an explicitly requested block is available for inspection.
 - `blocked`, `insufficient_coverage`, `unsupported`: resolve the ownership, coverage or capability gap first. Check `status`, owner flags and `withheld` for details.
 
-Additional catalog types require an exact state ID and an explicit binding, even with an ARN. Types without a verified state ID are `unsupported`. Neither a matching name nor a dependency proves identity. Only the six original types have proposal rules. For targeted items, `state_matching_only` means ownership review only, `foreign_owner` identifies a different owner account and `ambiguous_destination_scope` means the destination workspace has bindings outside the inventory scope.
+Additional catalog types require an exact identity and an explicit binding, even with an ARN. Neither a matching display name nor a dependency proves identity. For targeted items, `state_matching_only` means ownership review only, `foreign_owner` identifies a different owner account and `ambiguous_destination_scope` means the destination workspace has bindings outside the inventory scope.
 
 For example, an ARN-only VPC review can read a state that also contains an internet gateway. If the inventory omits gateways, the unbound gateway counts toward `unsupported_instances` (detailed exit 5). It cannot establish scope for the state, and conflicting scope evidence or duplicate addresses still stop the review. With a verified binding, the omitted gateway scan instead means insufficient coverage (exit 3). If the inventory includes gateways, even a denied scan, bind the state or supply a reviewed mapping to compare that type.
+
+### When state and inventory IDs differ
+
+These comparisons follow the [AWS provider 6.75.0 read and import contracts](https://github.com/hashicorp/terraform-provider-aws/tree/v6.75.0/internal/service). Use the **inventory key** for `--target`, not a shortened state ID. A comparison does not imply that the key is importable.
+
+| Resource | Required match |
+| --- | --- |
+| EKS pod identity association | `cluster,association-id`; the cluster name and association ID must be present in state. An association ARN, if supplied, must describe that same association. |
+| Auto Scaling schedule | Full action ARN, including group and action. The same action name on two groups is not a match. |
+| ECS task definition | Full ARN with the exact family and revision. `track_latest` is not a fixed revision and is unsupported. Inventory lists active revisions only. |
+| IAM role, user and group policy attachments | Principal name (case insensitive) and complete, case-sensitive policy ARN, including its path. The policy must be local or AWS-managed in the same partition. Generated group IDs do not replace the pair. This does not identify inline, aggregate or exclusive policy ownership. |
+| Transit gateway route, table association and propagation | Table ID and canonical destination CIDR or attachment ID. State uses `_` between parts; inventory uses `/`. |
+| S3 bucket versioning and server-side encryption configuration | Exact bucket name. An optional `,expected-owner` in state must agree with the binding. This does not prove intentional configuration or rule out an inline setting. |
+| RAM principal and resource associations | Share ARN and the digest of the exact principal or resource from the provider's comma-separated pair. A recipient account is not the share owner. |
+| Route 53 record | Zone, fully qualified name, record type and digest of any routing identifier. Relative names, wildcard or escaped spellings and missing FQDNs are unsupported. Record values and alias targets are not compared. |
+
+For these types, a complete scan can confirm a match but cannot prove absence. An unmatched state owner remains visible with `unsupported` status instead of `absent`:
+
+- SNS subscription lists omit the ARN while confirmation is pending. The [provider can already have the ARN](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/sns/topic_subscription.go). The ARN identifies the topic account, not the subscriber. A foreign subscriber on a local topic remains external. A subscription to a foreign topic counts as out of scope only when the provider is bound to the subscriber, `owner_id` agrees and the topic is in the bound region and partition.
+- EC2 fleet scans do not specify IDs, so they can miss `instant` fleets.
+- S3 bucket policy, versioning and encryption scans list general purpose buckets only. A never-versioned bucket also returns no configuration, while the [provider retains `Disabled`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/s3/bucket_versioning.go).
+- RAM principal and resource associations cover only associated members of active, standard shares. For example, a [pending account invitation](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ram/principal_association.go) can already have a state owner.
+- Transit gateway routes and propagations exclude prefix-list expansions and route table announcements. The [provider lookup](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/find.go) does not apply these exclusions.
+
+Two observations still cannot be joined safely:
+
+- [Load balancer target attachments](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/elbv2/target_group_attachment.go), including the `aws_alb` spelling: health observations may resolve a port or availability zone omitted in state. Do not infer a match from the target alone.
+- [Endpoint service allowed principals](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_endpoint_service_allowed_principal.go): state uses a permission ID; the observation hashes permission type and principal. The state principal alone cannot recover the type.
 
 ## Explicit review targets
 
@@ -113,11 +141,36 @@ terraformer adopt --inventory network.json --state app.tfstate \
 
 Use only non-secret identifiers. No destination is inferred from tags, names, evidence or state order. Only complete, account-owned, explicitly targeted objects are eligible. Targets must be unused resource addresses in the selected state. For safety the command reserves the entire destination resource, not just one key. It accepts ASCII identifiers and literal integer or simple quoted keys, not expressions, interpolation or arbitrary escapes.
 
-- An unmatched object can produce an `import` block for a VPC ID, subnet ID, security group ID, IAM role name or RDS cluster identifier. An `aws_db_instance` matches by immutable DB resource ID; the optional display name does not establish a current importer identifier, so no DB instance import is proposed.
+- An unmatched object can produce an `import` block for a VPC ID, subnet ID, security group ID, IAM role name, RDS cluster identifier, [EKS pod association](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/eks/pod_identity_association.go) (`cluster,a-…`) or [customer KMS alias](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/kms/alias.go) (`alias/…`). An `aws_db_instance` matches by immutable DB resource ID; the optional display name does not establish a current importer identifier, so no DB instance import is proposed.
+- A customer-managed IAM policy can use its full ARN when the observed name and path match and the path is not reserved for service or platform management. A named, explicitly public Route 53 hosted zone can use its zone ID. Private zones and policies with incomplete identity evidence remain ineligible. Verify the policy document and zone configuration separately; these proposals identify the target, not configuration parity.
 - One matching active owner can produce a `moved` block only in that same state, for the same resource type, with no taint, deposed object or sibling instance at the source. No cross-state moves are proposed.
+
+EKS pod association, KMS alias, IAM policy and Route 53 zone targets require a bound destination, explicit `caller-account` evidence and no conflicting controller evidence. The association's recorded cluster must agree with the ID. Add-on ownership, reserved `alias/aws/` names and missing or malformed target key IDs prevent proposals. Check that the alias has not been retargeted or recreated since discovery. A state instance with an unsupported identity of the same type also blocks proposals.
+
+Two global types also support targeted import and same-type moves. For example, after verifying the account, partition and destination configuration, supply `--bind 1:aws:123456789012:global` and one of:
+
+- `--target '1:aws_iam_policy.read=arn:aws:iam::123456789012:policy/team/ReadOnlyAccess'`. Use the exact customer policy ARN. Its path and name must agree with inventory. AWS-managed policies and `/service-role/`, `/aws-service-role/` and `/aws-reserved/` paths do not qualify. The [provider reads the default policy version](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/iam/policy.go); review that document independently because inventory omits it. A policy target does not cover attachments or permissions boundaries.
+- `--target '1:aws_route53_zone.public=Z0123456789EXAMPLE'`. Use the [zone ID](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/route53/zone.go), not the domain or `/hostedzone/` path. Only named, explicitly public zones without a linked service qualify. Check the delegation separately. Private zones can have inline or separately managed VPC associations; record sets remain separate.
 
 The reservation covers every module instance at the same configuration address, even a resource with zero instances or one mapped to another account or region. For example, `module.env[0].aws_vpc.main` also reserves `module.env.aws_vpc.main` and `module.env[1].aws_vpc.main`. Numeric keys are limited to 15 decimal digits.
 
 An exact state match alone is not enough. Defaults, service-linked and Identity Center reserved roles, cluster-managed DB instances, DocumentDB and Neptune engines, and conflicting controller evidence preclude proposals. For IAM roles and RDS clusters, verify that the named object has not been replaced or renamed since discovery. No other catalog type gains import or move support just because its state ID is also a valid importer ID.
 
 Other `withheld` reasons are `unverified_ownership_or_coverage`, `unproven_import_id`, `ambiguous_state_ownership`, `cross_state_move`, `tainted_source`, `different_resource_type`, and `source_has_siblings`. Invalid inputs or conflicting targets fail before any report is printed. An offline report cannot authenticate the files or verify live configuration. Review the corresponding configuration and a fresh plan before deciding whether to use a block.
+
+### Why other valid import IDs are withheld
+
+The [AWS 6.75.0 importers](https://github.com/hashicorp/terraform-provider-aws/tree/v6.75.0/internal/service) accept the following keys. That does not resolve these ownership and configuration gaps:
+
+| Resource | Import key and remaining check |
+| --- | --- |
+| ECR repository and lifecycle policy | Both use the full repository name. Repository metadata does not distinguish creation-template, replication or pull-through-cache ownership. The policy observation includes a rule count, not the retention rules to review. |
+| IAM instance profile | The profile name imports the current role binding. A path and role do not show whether a node controller reconciles the profile. |
+| Internet and NAT gateways | `igw-…` does not distinguish a default VPC's gateway or separate attachment management. Neither `eigw-…` nor `nat-…` establishes ownership; associated EIPs and network interfaces cannot supply it. |
+| VPC endpoint and endpoint service | `vpce-…` identifies the endpoint, not who owns its policy or separately managed route table, subnet and security group associations. Requester-managed endpoints are external. For `vpce-svc-…`, the provider also reads allowed principals, which can be managed separately. |
+| DynamoDB table and legacy global table | Both import by name. A table scan cannot rule out separate legacy or replica management. Provisioned capacity can also belong to Application Auto Scaling. A regional observation does not establish ownership of the global replica set. |
+| EKS cluster and node group | The cluster importer uses its name but [assumes bootstrap settings](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/eks/cluster.go) that reads cannot fully recover. `cluster:group` identifies a node group, not who reconciles its desired capacity or launch template. |
+| EKS add-on and identity provider config | `cluster:addon` and `cluster:config` identify children. Listing names does not establish ownership of add-on configuration, pod associations or OIDC settings. |
+| EKS access entry and policy association | `cluster:principal-arn` and `cluster#principal-arn#policy-arn` do not distinguish automatic grants from deliberate access management. A principal and access scope do not prove ownership. |
+| ELBv2 load balancer, target group, listener and rule | Each uses its ARN under either provider spelling. Controller tags can veto a proposal, but missing tags do not prove independent ownership. Listener and rule authentication can also require an unrecoverable client secret. |
+| ELBv2 listener certificate and target attachment | `listener-arn_certificate-arn` does not prove separate ownership from the listener controller. Target group ARN and target ID can require optional port, zone or QUIC fields that health observations cannot reliably reconstruct. |

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package cmd
+package review
 
 import (
 	"encoding/json"
@@ -87,7 +87,7 @@ func newCompareCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&mapping, "mapping", "", "scope-bound logical resource pairs and expected differences (JSON)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "write a JSON comparison report")
-	addDetailedExitFlag(cmd, &detailed)
+	AddDetailedExitFlag(cmd, &detailed)
 	return cmd
 }
 
