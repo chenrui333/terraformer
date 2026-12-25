@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.18.0 — 2026-12-25
+
+Review an infrastructure move before changing state. Trace dependencies,
+check which source workspaces own each resource, and compare the destination
+with a reviewed mapping. These checks run offline on files you supply.
 
 ### Review a migration offline
 
@@ -13,7 +17,7 @@
   as JSON or Graphviz DOT. [Kubernetes correlation](docs/kubernetes.md)
   accepts a local list and an explicit cluster ARN; verify the list's
   origin before relying on it.
-* [AWS discovery](docs/inventory.md) now includes networking, load balancing,
+* [AWS discovery](docs/inventory.md) covers 84 types across networking, load balancing,
   EKS, compute, databases, storage and identity metadata. Check the
   [capability matrix](docs/inventory-capabilities.md) before assuming a
   discovery type supports state matching or an import proposal.
@@ -21,6 +25,26 @@
   Version 1 is still the default. Rescan legacy global inventories before
   joining them with version 2, and rescan shared resources if their owner
   account is missing.
+
+### Upgrading from 0.17.0
+
+Keep the original snapshots and back up each state. Collect new inventories
+in separate files, checking the exit status and collection coverage before
+using them. Supply one current local state per workspace in the order
+recorded in `--workspaces`. Run a separate adoption review for destination
+state: `migration-review` checks source ownership only.
+
+```sh
+terraformer graph --inventory source.json --format dot
+terraformer migration-review --source source.json --destination destination.json \
+  --mapping pairs.json --state network.tfstate --state app.tfstate \
+  --workspaces workspaces.json --format json --detailed-exitcode
+```
+
+Use distinct, explicitly mapped replacements. A second observation of the
+same object is not a replacement. Treat detailed exit 3 as incomplete
+evidence, not proof of absence. Lambda and some DMS observations are
+intentionally incomplete to avoid reading sensitive configuration.
 
 ### Compatibility notes
 
@@ -37,6 +61,8 @@
   inputs and collect the missing metadata rather than assigning defaults.
 * The read-only commands do not replace `import` or mutate remote state.
   Continue using a standard build for GCS publication and recovery.
+
+**Full Changelog**: https://github.com/chenrui333/terraformer/compare/v0.17.0...v0.18.0
 
 ## 0.17.0 — 2026-12-25
 
