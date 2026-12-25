@@ -68,6 +68,9 @@ func CompareMigration(left, right inventory.Snapshot, rules io.Reader) (Report, 
 }
 
 func compareSnapshots(left, right inventory.Snapshot, rules io.Reader, migration bool) (Report, error) {
+	if err := inventory.CheckAWSScopes(left, right); err != nil {
+		return Report{}, err
+	}
 	if (left.Region == "global") != (right.Region == "global") {
 		return Report{}, errors.New("cannot compare global and regional snapshots")
 	}
