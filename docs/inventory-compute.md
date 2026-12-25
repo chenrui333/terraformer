@@ -2,14 +2,18 @@
 
 Select the following regional types in an [inventory scan](inventory.md). A child selection lists its parents, but does not emit them or collect sibling types. These observations are not import recommendations. An account match identifies the AWS account, not the team or deployment system that should manage a resource.
 
+Repeated identities, inconsistent parent or role metadata, and interrupted pagination mark the affected collection incomplete. Earlier valid observations are retained. Access principals and Pod Identity target roles can refer to another account in the same AWS partition.
+
+VPC, subnet and security group links are inferred. Compute responses report these IDs but do not identify their owner in shared networks.
+
 ## EKS
 
 Each type requires `eks:ListClusters`, plus the following EKS actions. IDs include the cluster where a child name alone would be ambiguous.
 
 | Type | Inventory ID | Additional actions | Observations |
 | --- | --- | --- | --- |
-| `aws_eks_cluster` | name | `DescribeCluster` | Version, authentication mode, endpoint access flags, network and IAM role links |
-| `aws_eks_node_group` | `cluster:group` | `ListNodegroups`, `DescribeNodegroup` | Version, capacity and AMI types, node role, subnets, backing groups and launch template IDs |
+| `aws_eks_cluster` | name | `DescribeCluster` | Version, authentication mode, endpoint access flags, network, KMS key, cluster role and Auto Mode node role links |
+| `aws_eks_node_group` | `cluster:group` | `ListNodegroups`, `DescribeNodegroup` | Version, capacity and AMI types, node role, subnets, remote access security groups, backing groups and launch template IDs |
 | `aws_eks_addon` | `cluster:addon` | `ListAddons` | Name and cluster link only; ownership unknown |
 | `aws_eks_pod_identity_association` | `cluster,association-id` | `ListPodIdentityAssociations`, `DescribePodIdentityAssociation` | Namespace, service account, IAM role and optional target role; add-on owners are external |
 | `aws_eks_access_entry` | `cluster:principal-arn` | `ListAccessEntries`, `DescribeAccessEntry` | Entry type and global IAM principal, including its account |
@@ -24,7 +28,7 @@ Inventory avoids `DescribeAddon` because it returns the full add-on configuratio
 - `aws_autoscaling_group` uses the group name and `autoscaling:DescribeAutoScalingGroups`. It records capacity bounds and desired capacity, subnet and target group links, classic load balancers, launch configurations and template IDs including mixed-instance overrides. It does not enumerate instances or read launch configuration bodies. Operator-managed groups and EKS, ECS or CloudFormation controller markers flag external management. Other groups being deleted have unknown ownership.
 - `aws_launch_template` uses the template ID and `ec2:DescribeLaunchTemplates`. It reports default and latest version numbers, not version bodies or user data. The creator alone does not prove ownership. EC2 operator management, an EKS node group service-role creator, or EKS, Karpenter or CloudFormation tag markers flag external management.
 
-Controller tags are review signals, not proof of authority. Their values are not copied. Names alone never determine ownership.
+The group also links its service-linked IAM role when reported. Controller tags are review signals, not proof of authority. Their values are not copied. Names alone never determine ownership.
 
 ## ECS
 
