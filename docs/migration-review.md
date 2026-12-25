@@ -4,6 +4,22 @@ Start with [discovery](inventory.md) and [adoption](adoption.md). Collect a new 
 
 `migration-review` reads local files and writes to stdout. It does not contact AWS, initialize a backend, download state, generate HCL or run Terraform. Keep snapshots, states and mappings private. Treat every input as a claim you must verify, not proof of origin or freshness.
 
+## Choose a binary
+
+| Build | AWS discovery | Offline Kubernetes list and correlation | Offline AWS graph, comparison, state review | GCS publication and recovery |
+|---|---|---|---|---|
+| Standard all-in-one | Full | Yes | Yes | Yes |
+| Published single-provider | AWS binary only | Kubernetes binary only | Yes | Yes |
+| `go run ./build -profile infra` | Full | No | Yes | No |
+| `go run ./build -profile infra -aws-core` | Reduced | No | Yes | No |
+| `go run ./build -profile cluster` (Kubernetes and Helm) | No | Yes | Yes | No |
+
+These build commands run from the repository root. Add `-with vault,okta` for the optional providers. Run `inventory --help` to check what the installed build can collect. A reduced catalog can review saved inventories of types it cannot collect itself. Use a standard binary if you also need bucket recovery. The review commands never perform publication.
+
+## Start without any state
+
+Use `terraformer adopt --inventory network.json --state empty.tfstate --bind 1:aws:111111111111:us-east-1` with an **actual verified empty** local version 4 snapshot for a new workspace. Never create an empty replacement for a missing state. If you do not have the authoritative files, omit `--state` from `migration-review` and expect an incomplete ownership assessment. Before adopting any item, verify its remote identity, controlling system and target provider. Use [explicit review targets](adoption.md#explicit-review-targets) only after collecting the existing owners.
+
 ## Try four complete examples
 
 From a checkout, put the compiled binary on `PATH` and enter the example directory. Run the command in its `scenario.md`. Each `expected.json` records the arguments, exact edge count, owner state numbers, selected reasons and expected detailed exit. CI exercises them with networking disabled.
