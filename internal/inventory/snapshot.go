@@ -149,15 +149,17 @@ func (s *Snapshot) Normalize() error {
 	return nil
 }
 
-// Null would silently turn unknown evidence into a zero value (e.g. a
-// non-inferred link or an empty configuration value). Bound container growth
-// separately: even a short array of empty objects can inflate considerably.
+// Bound container growth separately: even a short array of empty objects
+// can inflate considerably.
 var inventoryValues = json.UnmarshalFromFunc(func(d *jsontext.Decoder, _ any) error {
 	kind, n := d.StackIndex(d.StackDepth())
 	if kind == jsontext.KindBeginArray && n >= 1<<20 || kind == jsontext.KindBeginObject && n >= 2<<20 {
 		return errors.New("too many inventory entries")
 	}
-	if d.PeekKind() == jsontext.KindNull {
+	// Only config entries define null as an unknown observation. Keep
+	// the key with an empty value so comparison still reports unknown.
+	// Elsewhere null could silently turn an inferred link into a direct one.
+	if d.PeekKind() == jsontext.KindNull && d.StackPointer().Parent().LastToken() != "config" {
 		return errors.New("null inventory value")
 	}
 	return errors.ErrUnsupported

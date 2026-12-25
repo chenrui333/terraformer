@@ -32,7 +32,8 @@ func TestSnapshotMalformed(t *testing.T) {
 			"escaped duplicate": strings.Replace(seed, `"status":`, `"stat\u0075s":"denied","status":`, 1),
 			"case variant":      strings.Replace(seed, `"status":`, `"STATUS":"denied","status":`, 1),
 			"config duplicate":  strings.Replace(seed, `"App"`, `"App","config":{"é":"x","\u00e9":"y"}`, 1),
-			"null config value": strings.Replace(seed, `"App"`, `"App","config":{"flag":null}`, 1),
+			"null config":       strings.Replace(seed, `"App"`, `"App","config":null`, 1),
+			"null inference":    strings.Replace(seed, `"App"`, `"App","links":[{"id":"a","type":"t","relation":"x","inferred":null}]`, 1),
 			"null owner":        strings.Replace(seed, `"App"`, `"App","owner_account":null`, 1),
 			"nested arrays":     strings.Replace(seed, `"App"`, strings.Repeat("[", 512)+`"App"`+strings.Repeat("]", 512), 1),
 			"second document":   seed + seed,
@@ -48,6 +49,19 @@ func TestSnapshotMalformed(t *testing.T) {
 			if _, err := Read(strings.NewReader(seed[:i])); err == nil {
 				t.Fatalf("accepted truncated %s at byte %d", version, i)
 			}
+		}
+	}
+}
+
+func TestSnapshotNullObservation(t *testing.T) {
+	for _, version := range []string{"v1", "v2"} {
+		input := strings.Replace(snapshotSeed(t, version), `"App"`, `"App","config":{"max_session_seconds":null}`, 1)
+		s, err := Read(strings.NewReader(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if value, ok := s.Collections[0].Resources[0].Config["max_session_seconds"]; !ok || value != "" {
+			t.Fatalf("%s: lost unknown configuration observation", version)
 		}
 	}
 }
