@@ -1,6 +1,6 @@
 # Explore inventory relationships offline
 
-`terraformer graph` reads local inventory snapshots and writes JSON (default) or Graphviz DOT to stdout. It does not query providers or change state. Treat both input and output as sensitive: account and resource identifiers and relationship labels are visible.
+`terraformer graph` reads local inventory snapshots and writes JSON (default), Graphviz DOT or Mermaid to stdout. It does not query providers or change state. Treat both input and output as sensitive: account and resource identifiers and relationship labels are visible.
 
 ```sh
 terraformer graph --inventory network.json --inventory apps.json > graph.json
@@ -17,6 +17,23 @@ In builds with Kubernetes inventory support, add `--kubernetes-file list.json --
 For a shared AWS resource, an explicit `owner_account` on the participant's observation supplies the canonical account in the node key. A relative link in that participant's snapshot follows this mapping only for the same region, type and ID. Explicit target accounts are never rewritten. Coverage stays with the observing account. A participant alone establishes neither management nor permission to act: the graph reports `unknown` ownership unless the owner's own snapshot supplies the classification. Observations from different accounts must agree on name, configuration and resolved relationships; a conflict stops the report rather than hiding a dependency.
 
 If the owner and participant report the same relative inferred link or legacy dependency on a shared resource, the graph uses the owner's view when the participant did not observe the target or both views mark it provider-managed. For example, a shared subnet can reference a VPC that the participant cannot read. The edge remains inferred. This does not override an explicit target account, a foreign owner mapping or a distinct local target.
+
+## Explain a path or narrow a review
+
+```sh
+subnet='aws/123456789012/us-east-1/aws_subnet/subnet-0123456789abcdef0'
+vpc='aws/123456789012/us-east-1/aws_vpc/vpc-0123456789abcdef0'
+terraformer graph --inventory network.json --root "$subnet" --to "$vpc"
+terraformer graph --inventory network.json --root "$vpc" --reverse --depth 2 --format mermaid > dependents.mmd
+terraformer graph --inventory network.json --inventory apps.json --shared-only --unresolved-only
+```
+
+- `--depth N` limits either direction to nodes at most N edges from `--root`. Zero selects just the root before filtering. Omit the limit for all reachable nodes.
+- `--to KEY` explains one shortest path from `--root`, following `--reverse` and `--depth` when supplied. Ties use the lexicographically first sequence of full keys in traversal order. Inferred and cross-account edges count as one hop like any other edge. Unknown endpoints or no route within the requested direction and depth are errors, not evidence of independence.
+- JSON `path` lists keys from the root to the destination, including both (one key when identical). DOT and Mermaid number nodes from `hop=0`. Read `edges` between consecutive keys for all supporting relations; in reverse, the later key is the consumer. All edges between path nodes remain visible, including back edges and self-links. Dashed arrows denote inference; labels flag cross-account references.
+- `--shared-only` selects dependencies with at least two distinct direct consumers across all inputs. `--unresolved-only` selects nodes without an observation. Together they select unresolved shared dependencies. Both include direct consumers for context, but only within the traversal scope. A filter can remove the root or return an empty graph. Filters cannot be combined with `--to`.
+
+Coverage and dependent counts always refer to the full input. Cycles and migration groups describe only the displayed subgraph; narrowing it may hide a cycle.
 
 ## Interpret the report
 

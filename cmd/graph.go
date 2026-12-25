@@ -19,8 +19,9 @@ var kubernetesGraph func(path, clusterARN string, aws []inventory.Snapshot) (inv
 
 func newGraphCmd() *cobra.Command {
 	var paths, checksums []string
-	var root, format, clusterFile, clusterARN string
-	var reverse bool
+	var format, clusterFile, clusterARN string
+	var query relationships.Query
+	var depth int
 	cmd := &cobra.Command{
 		Use:   "graph --inventory FILE [--inventory FILE...]",
 		Short: "Explore dependencies in local inventory snapshots",
@@ -35,8 +36,14 @@ func newGraphCmd() *cobra.Command {
 			if cmd.Flags().Changed("report") {
 				return errors.New("graph writes only to stdout")
 			}
-			if cmd.Flags().Changed("root") && root == "" {
+			if cmd.Flags().Changed("root") && query.Root == "" {
 				return errors.New("--root requires a full node key")
+			}
+			if cmd.Flags().Changed("to") && query.To == "" {
+				return errors.New("--to requires a full node key")
+			}
+			if cmd.Flags().Changed("depth") {
+				query.Depth = &depth
 			}
 			snapshots := make([]inventory.Snapshot, 0, len(paths))
 			for i, path := range paths {
@@ -77,22 +84,26 @@ func newGraphCmd() *cobra.Command {
 				}
 				snapshots = append(snapshots, cluster)
 			}
-			return runGraph(cmd.OutOrStdout(), snapshots, nil, root, reverse, format)
+			return runGraph(cmd.OutOrStdout(), snapshots, query, format)
 		},
 	}
 	flags := cmd.Flags()
 	flags.StringArrayVar(&paths, "inventory", nil, "Local inventory snapshot (repeatable)")
 	flags.StringArrayVar(&checksums, "inventory-sha256", nil, "Expected SHA-256 of each raw inventory file, in input order (repeatable)")
-	flags.StringVar(&root, "root", "", "Full node key to traverse from")
-	flags.BoolVar(&reverse, "reverse", false, "Follow dependents instead of dependencies from --root")
-	flags.StringVar(&format, "format", "json", "Output format: json or dot")
+	flags.StringVar(&query.Root, "root", "", "Full node key to traverse from")
+	flags.BoolVar(&query.Reverse, "reverse", false, "Follow dependents instead of dependencies from --root")
+	flags.IntVar(&depth, "depth", 0, "Limit traversal from --root to this many hops (default unlimited)")
+	flags.StringVar(&query.To, "to", "", "Explain one shortest path from --root to this full node key")
+	flags.BoolVar(&query.SharedOnly, "shared-only", false, "Show dependencies with multiple consumers and their direct consumers")
+	flags.BoolVar(&query.UnresolvedOnly, "unresolved-only", false, "Show unresolved nodes and their direct consumers")
+	flags.StringVar(&format, "format", "json", "Output format: json, dot or mermaid")
 	flags.StringVar(&clusterFile, "kubernetes-file", "", "Local Kubernetes list for offline AWS linking")
 	flags.StringVar(&clusterARN, "cluster-arn", "", "EKS cluster ARN for --kubernetes-file")
 	return cmd
 }
 
-func runGraph(out io.Writer, snapshots []inventory.Snapshot, extra []relationships.Edge, root string, reverse bool, format string) error {
-	report, err := relationships.Build(snapshots, extra, root, reverse)
+func runGraph(out io.Writer, snapshots []inventory.Snapshot, query relationships.Query, format string) error {
+	report, err := relationships.Explore(snapshots, nil, query)
 	if err != nil {
 		return err
 	}
@@ -101,7 +112,9 @@ func runGraph(out io.Writer, snapshots []inventory.Snapshot, extra []relationshi
 		return json.NewEncoder(out).Encode(report)
 	case "dot":
 		return report.DOT(out)
+	case "mermaid":
+		return report.Mermaid(out)
 	default:
-		return errors.New("--format must be json or dot")
+		return errors.New("--format must be json, dot or mermaid")
 	}
 }
