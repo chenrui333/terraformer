@@ -1115,10 +1115,10 @@ github.com/xdg/scram v0.0.0-20180814205039-7eeb5667e42c/go.mod h1:lB8K/P019DLNhe
 github.com/xdg/stringprep v0.0.0-20180714160509-73f8eece6fdc/go.mod h1:Jhud4/sHMO4oL310DaZAKk9ZaJ08SJfe+sJh0HrGL1Y=
 github.com/xlab/treeprint v1.2.0 h1:HzHnuAF1plUN2zGlAFHbSQP2qJ0ZAD3XF5XD7OesXRQ=
 github.com/xlab/treeprint v1.2.0/go.mod h1:gj5Gd3gPdKtR1ikdDK6fnFLdmIS0X30kTTuNd/WEJu0=
-github.com/yandex-cloud/go-genproto v0.156.0 h1:q1NYx2w0jDeWHLL29NV0nR6Gaz2RdTv06UmnQ56qams=
-github.com/yandex-cloud/go-genproto v0.156.0/go.mod h1:0LDD/IZLIUIV4iPH+YcF+jysO3jkSvADFGm4dCAuwQo=
-github.com/yandex-cloud/go-sdk/v2 v2.204.0 h1:qqqJHNty+atHek466lkPiH+IKljwsSlAw9c1G+9T+/s=
-github.com/yandex-cloud/go-sdk/v2 v2.204.0/go.mod h1:3J5GjAtmf9PArQ5BbMH0z+qd54+HTw0vhzFK+OKlEl4=
+github.com/yandex-cloud/go-genproto v0.157.0 h1:Tw0n43otsu9Q7EF+ShieOfYoSmMoPLwvEKEO3qIHe+Q=
+github.com/yandex-cloud/go-genproto v0.157.0/go.mod h1:0LDD/IZLIUIV4iPH+YcF+jysO3jkSvADFGm4dCAuwQo=
+github.com/yandex-cloud/go-sdk/v2 v2.205.0 h1:oGTHtUwddXctPAHrSWJrXxL6tyb2DVSPetio10n8IYM=
+github.com/yandex-cloud/go-sdk/v2 v2.205.0/go.mod h1:7cGriWyuSuSV8z3bt8ec3K54AYdBn0PLptFdfxB5l7M=
 github.com/youmark/pkcs8 v0.0.0-20240726163527-a2c0da244d78 h1:ilQV1hzziu+LLM3zUTJ0trRztfwgjqKnBWNtSRkbmwM=
 github.com/youmark/pkcs8 v0.0.0-20240726163527-a2c0da244d78/go.mod h1:aL8wCCfTfSfmXjznFBSZNN13rSJjlIOI1fUNAtF7rmI=
 github.com/yuin/goldmark v1.4.13/go.mod h1:6yULJ656Px+3vBD8DxQVa3kxgyrAnzto9xy5taEt/CY=
