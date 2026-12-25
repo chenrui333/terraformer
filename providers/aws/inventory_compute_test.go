@@ -167,6 +167,89 @@ func TestInventoryComputePartialReads(t *testing.T) {
 	}
 }
 
+func TestInventoryComputeInconsistentEKS(t *testing.T) {
+	const prefix = "arn:aws:eks:us-east-1:123456789012:"
+	const principal = "arn:aws:iam::123456789012:role/team/node"
+	for _, tc := range []struct{ kind, body string }{
+		{"cluster", `{"cluster":{"name":"dev","arn":"arn:aws-cn:eks:us-east-1:123456789012:cluster/dev","roleArn":"` + principal + `"}}`},
+		{"cluster", `{"cluster":{"name":"dev","arn":"` + prefix + `cluster/dev","roleArn":"arn:aws:iam::222222222222:role/team/node"}}`},
+		{"node_group", `{"nodegroup":{"clusterName":"dev","nodegroupName":"blue","nodegroupArn":"` + prefix + `nodegroup/dev/blue/","nodeRole":"` + principal + `"}}`},
+		{"access_entry", `{"accessEntry":{"clusterName":"dev","principalArn":"` + principal + `","accessEntryArn":"` + prefix + `access-entry/dev/role/123456789012/other/id","type":"STANDARD"}}`},
+		{"access_policy_association", `{"associatedAccessPolicies":[{"policyArn":"arn:aws:eks::aws:cluster-access-policy/AmazonEKSViewPolicy","accessScope":{"type":"namespace"}}]}`},
+		{"pod_identity_association", `{"association":{"associationId":"a-1","clusterName":"dev","associationArn":"` + prefix + `podidentityassociation/dev/a-1","roleArn":"` + principal + `","namespace":"other","serviceAccount":"app"}}`},
+		{"pod_identity_association", `{"association":{"associationId":"a-1","clusterName":"dev","associationArn":"` + prefix + `podidentityassociation/dev/a-1","roleArn":"` + principal + `","namespace":"apps","serviceAccount":"app","targetRoleArn":"arn:aws-cn:iam::222222222222:role/target"}}`},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			c := computeFixture(t, "aws_eks_"+tc.kind, func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Path {
+				case "/clusters":
+					return discoveryXML(200, `{"clusters":["dev"]}`)
+				case "/clusters/dev/node-groups":
+					return discoveryXML(200, `{"nodegroups":["blue"]}`)
+				case "/clusters/dev/access-entries":
+					return discoveryXML(200, `{"accessEntries":["`+principal+`"]}`)
+				case "/clusters/dev/pod-identity-associations":
+					return discoveryXML(200, `{"associations":[{"associationId":"a-1","namespace":"apps","serviceAccount":"app"}]}`)
+				default:
+					return discoveryXML(200, tc.body)
+				}
+			})
+			if c.Status != inventory.Incomplete || len(c.Resources) != 0 {
+				t.Fatal(c)
+			}
+		})
+	}
+}
+
+func TestInventoryComputeRepeatedPageItem(t *testing.T) {
+	for _, kind := range []string{"aws_launch_template", "aws_autoscaling_group", "aws_ecs_task_definition"} {
+		t.Run(kind, func(t *testing.T) {
+			calls := 0
+			c := computeFixture(t, kind, func(r *http.Request) (*http.Response, error) {
+				calls++
+				if calls > 2 {
+					t.Fatal("continued past duplicate")
+				}
+				switch kind {
+				case "aws_launch_template":
+					return discoveryXML(200, `<DescribeLaunchTemplatesResponse><launchTemplates><item><launchTemplateId>lt-0123456789abcdef0</launchTemplateId><launchTemplateName>pool</launchTemplateName><defaultVersionNumber>1</defaultVersionNumber><latestVersionNumber>2</latestVersionNumber></item></launchTemplates><nextToken>more</nextToken></DescribeLaunchTemplatesResponse>`)
+				case "aws_autoscaling_group":
+					return discoveryXML(200, `<DescribeAutoScalingGroupsResponse><DescribeAutoScalingGroupsResult><AutoScalingGroups><member><AutoScalingGroupName>pool</AutoScalingGroupName><AutoScalingGroupARN>arn:aws:autoscaling:us-east-1:123456789012:autoScalingGroup:uuid:autoScalingGroupName/pool</AutoScalingGroupARN><MinSize>0</MinSize><MaxSize>1</MaxSize><DesiredCapacity>0</DesiredCapacity></member></AutoScalingGroups><NextToken>more</NextToken></DescribeAutoScalingGroupsResult></DescribeAutoScalingGroupsResponse>`)
+				default:
+					return discoveryXML(200, `{"taskDefinitionArns":["`+ecsTestARN+`task-definition/web:1"],"nextToken":"more"}`)
+				}
+			})
+			if calls != 2 || c.Status != inventory.Incomplete || len(c.Resources) != 1 {
+				t.Fatal(c)
+			}
+		})
+	}
+}
+
+func TestInventoryComputeMalformedECS(t *testing.T) {
+	for _, path := range []string{"task-definition/web:01", "task-definition/a b:2", "service/dev/bad#name", "cluster/dev:extra"} {
+		kind, _, _ := strings.Cut(path, "/")
+		t.Run(path, func(t *testing.T) {
+			c := computeFixture(t, "aws_ecs_"+strings.ReplaceAll(kind, "-", "_"), func(r *http.Request) (*http.Response, error) {
+				switch arnLastSegment(r.Header.Get("X-Amz-Target"), ".") {
+				case "ListClusters":
+					if kind == "service" {
+						return discoveryXML(200, `{"clusterArns":["`+ecsTestARN+`cluster/dev"]}`)
+					}
+					return discoveryXML(200, `{"clusterArns":["`+ecsTestARN+path+`"]}`)
+				case "ListServices":
+					return discoveryXML(200, `{"serviceArns":["`+ecsTestARN+path+`"]}`)
+				default:
+					return discoveryXML(200, `{"taskDefinitionArns":["`+ecsTestARN+path+`"]}`)
+				}
+			})
+			if c.Status != inventory.Incomplete || len(c.Resources) != 0 {
+				t.Fatal(c)
+			}
+		})
+	}
+}
+
 func TestInventoryComputeScaling(t *testing.T) {
 	const lt = "lt-0123456789abcdef0"
 	groups := computeFixture(t, "aws_autoscaling_group", func(r *http.Request) (*http.Response, error) {
