@@ -13,7 +13,7 @@ import (
 )
 
 func TestInventoryStorageReplicaScope(t *testing.T) {
-	c := dataScan(t, "aws_db_instance", func(req *http.Request) (*http.Response, error) {
+	c := dataScan(t, "aws_db_instance", func(*http.Request) (*http.Response, error) {
 		return discoveryXML(200, `<DescribeDBInstancesResponse><DescribeDBInstancesResult><DBInstances><DBInstance>
 <DBInstanceIdentifier>copy</DBInstanceIdentifier><DbiResourceId>db-ABCDEFGHIJKLMNOPQRSTUVWXYZ</DbiResourceId><DBInstanceArn>arn:aws:rds:us-east-1:123456789012:db:copy</DBInstanceArn><Engine>mysql</Engine><DBInstanceStatus>available</DBInstanceStatus>
 <ReadReplicaSourceDBInstanceIdentifier>arn:aws:rds:us-west-2:123456789012:db:primary</ReadReplicaSourceDBInstanceIdentifier>
@@ -25,7 +25,7 @@ func TestInventoryStorageReplicaScope(t *testing.T) {
 }
 
 func TestInventoryStorageUnverifiedDomain(t *testing.T) {
-	c := dataScan(t, "aws_opensearch_outbound_connection", func(req *http.Request) (*http.Response, error) {
+	c := dataScan(t, "aws_opensearch_outbound_connection", func(*http.Request) (*http.Response, error) {
 		return discoveryXML(200, `{"Connections":[{"ConnectionId":"ccs-1234","LocalDomainInfo":{"AWSDomainInformation":{"DomainName":"orders","OwnerId":"123456789012","Region":"us-east-1"}},"RemoteDomainInfo":{"AWSDomainInformation":{"DomainName":"orders","Region":"us-east-1"}}}]}`)
 	})
 	if c.Status != inventory.Incomplete || len(c.Resources) != 1 || len(c.Resources[0].Links) != 1 || c.Resources[0].Links[0].Relation != "local-domain" {
