@@ -46,6 +46,30 @@ func TestProgress(t *testing.T) {
 		}
 	}
 	check(0, "")
+	t.Run("field drift behind existing blocker", func(t *testing.T) {
+		prev, next := review(1), review(2)
+		for _, r := range []*Report{&prev, &next} {
+			r.Nodes[0].Reasons = []string{"configuration_drift"}
+			r.Nodes[0].Blocked = true
+			r.ExitCode = 2
+			r.Changes = []Change{{Type: "aws_vpc", Left: 1, Right: 1, Field: "cidr", Kind: "drift"}}
+		}
+		next.Changes[0].Field = "tenancy"
+		p, err := Diff(encode(prev), encode(next), false)
+		if err != nil || p.ExitCode != 2 || !slices.ContainsFunc(p.Events, func(e Event) bool { return e.Kind == "configuration_changed" }) {
+			t.Fatalf("lost drift: %+v %v", p, err)
+		}
+		next.Changes[0].Field = "cidr"
+		next.Nodes[0].Item = 7
+		next.Changes[0].Left = 7
+		if p, err = Diff(encode(prev), encode(next), false); err != nil || p.ExitCode != 0 {
+			t.Fatalf("compared positions: %+v %v", p, err)
+		}
+		next.Changes[0].Right = 9
+		if _, err = Diff(encode(prev), encode(next), false); err == nil {
+			t.Fatal("accepted nonexistent destination")
+		}
+	})
 	t.Run("report-only", func(t *testing.T) {
 		next := review(2)
 		next.Reasons = []string{"state_only"}
