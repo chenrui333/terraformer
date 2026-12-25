@@ -79,11 +79,8 @@ func networkTransitChildren(ctx context.Context, client *ec2SDKReader, c *invent
 			if p.Associations == nil {
 				c.Status = inventory.Incomplete
 			}
+			// Associations carry the attachment only; the table is the request scope.
 			for _, a := range p.Associations {
-				if a.TransitGatewayRouteTableId != nil && *a.TransitGatewayRouteTableId != table {
-					c.Status = inventory.Incomplete
-					continue
-				}
 				networkTransitBinding(c, table, aws.ToString(a.TransitGatewayAttachmentId), a.ResourceType, string(a.State))
 			}
 			return p.NextToken, nil
