@@ -77,6 +77,34 @@ func TestGraphCommand(t *testing.T) {
 	if dot != execute(false, b, a, "--format=dot") || !strings.Contains(dot, `missing\"\n (inferred)`) || !strings.Contains(dot, "cross-account") || !strings.Contains(dot, "unresolved") {
 		t.Fatal(dot)
 	}
+	const sg = "aws/111111111111/us-west-2/aws_security_group/sg"
+	const peer = "aws/222222222222/us-west-2/aws_vpc/shared"
+	for _, format := range []string{"json", "dot", "mermaid"} {
+		path := func(first, second string) string {
+			return execute(false, first, second, "--format="+format, "--root="+peer, "--reverse", "--depth=1", "--to="+sg)
+		}
+		got := path(a, b)
+		if got != path(b, a) || !strings.Contains(got, sg) || !strings.Contains(got, peer) || strings.Contains(got, shared) {
+			t.Fatal(got)
+		}
+		if format == "json" {
+			var r relationships.Report
+			if err := json.Unmarshal([]byte(got), &r); err != nil || !slices.Equal(r.Path, []string{peer, sg}) || len(r.Edges) != 1 || !r.Edges[0].CrossAccount {
+				t.Fatal(got)
+			}
+		} else if !strings.Contains(got, "cross-account") || !strings.Contains(got, "hop=1") {
+			t.Fatal(got)
+		}
+	}
+	if got := execute(false, a, b, "--shared-only"); !strings.Contains(got, shared) || strings.Contains(got, peer) || strings.Contains(got, "missing") {
+		t.Fatal(got)
+	}
+	if got := execute(false, a, b, "--unresolved-only"); !strings.Contains(got, "missing") || strings.Contains(got, shared) || strings.Contains(got, peer) {
+		t.Fatal(got)
+	}
+	for _, args := range [][]string{{a, "--depth=1"}, {a, "--root=" + sg, "--depth=-1"}, {a, "--to=" + sg}, {a, "--root=" + sg, "--to="}, {a, "--root=" + sg, "--to=" + shared, "--shared-only"}} {
+		execute(true, args...)
+	}
 	invalid := input("bad.json", `{"version":1,"version":2,"canary":1}`)
 	for _, args := range [][]string{nil, {a, a}, {a, "--reverse"}, {a, "--root="}, {a, "--root=shared"}, {a, "--format=yaml"}, {a, invalid}, {a, "--cluster-arn=only"}} {
 		execute(true, args...)

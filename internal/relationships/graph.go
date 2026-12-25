@@ -57,6 +57,7 @@ type Report struct {
 	Nodes          []Node            `json:"nodes"`
 	Edges          []Reference       `json:"edges"`
 	MigrationOrder []Group           `json:"migration_order"`
+	Path           []string          `json:"path,omitempty"`
 }
 
 // A participant's observation changes the key only in that exact view. Do not
@@ -152,18 +153,18 @@ func compareReference(a, b Reference) int {
 // Build combines independently normalized snapshots. Reject overlapping collections:
 // a newer observation must not silently hide an earlier denial or conflicting edge.
 func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bool) (Report, error) {
-	return build(snapshots, extra, root, reverse, false)
+	return Explore(snapshots, extra, Query{Root: root, Reverse: reverse})
 }
 
 // BuildMigration treats the first snapshot as the comparison source. Its
 // trust principals are compared as literals, not as untyped resources.
 // Typed links and dependencies from context remain part of the review.
 func BuildMigration(snapshots []inventory.Snapshot) (Report, error) {
-	return build(snapshots, nil, "", false, true)
+	return build(snapshots, nil, Query{}, true)
 }
 
-func build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse, migration bool) (Report, error) {
-	if len(snapshots) == 0 || reverse && root == "" {
+func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool) (Report, error) {
+	if len(snapshots) == 0 || q.Reverse && q.Root == "" {
 		return Report{}, errors.New("graph needs inventory input and reverse traversal needs a root")
 	}
 	if err := inventory.CheckAWSScopes(snapshots...); err != nil {
@@ -324,8 +325,11 @@ func build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse, m
 		}
 		add(key, e)
 	}
-	if _, ok := index[root]; root != "" && !ok {
+	if _, ok := index[q.Root]; q.Root != "" && !ok {
 		return Report{}, errors.New("unknown graph root; use a full node key")
+	}
+	if _, ok := index[q.To]; q.To != "" && !ok {
+		return Report{}, errors.New("unknown graph destination; use a full node key")
 	}
 
 	// A producer alone cannot establish that its generated object exists.
@@ -344,19 +348,28 @@ func build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse, m
 	}
 	forward, back := adjacency(nodes, refs, index)
 	var selected []bool
-	if root != "" {
+	var path []string
+	if q.Root != "" {
 		adj := forward
-		if reverse {
+		if q.Reverse {
 			adj = back
 		}
-		selected = reachable(index[root], adj)
+		selected, path, err = q.traverse(nodes, index, adj)
+		if err != nil {
+			return Report{}, err
+		}
+	}
+	if q.SharedOnly || q.UnresolvedOnly {
+		selected = q.filter(nodes, back, selected)
+	}
+	if selected != nil {
 		refs = slices.DeleteFunc(refs, func(e Reference) bool { return !selected[index[e.From]] || !selected[index[e.To]] })
 	}
 	groups := order(nodes, forward, back, selected)
 	if selected != nil {
 		nodes = slices.DeleteFunc(nodes, func(n Node) bool { return !selected[index[n.Key]] })
 	}
-	return Report{Version: 1, Coverage: coverage, Nodes: nodes, Edges: refs, MigrationOrder: groups}, nil
+	return Report{Version: 1, Coverage: coverage, Nodes: nodes, Edges: refs, MigrationOrder: groups, Path: path}, nil
 }
 
 // Aurora reports its writer and readers, but the instances require the
@@ -431,24 +444,6 @@ func adjacency(nodes []Node, refs []Reference, index map[string]int) (neighbors,
 		}
 	}
 	return forward, back
-}
-
-func reachable(root int, adj neighbors) []bool {
-	seen := make([]bool, len(adj.offsets)-1)
-	seen[root] = true
-	stack := []int{root}
-	for len(stack) > 0 {
-		v := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		for _, w := range adj.at(v) {
-			if seen[w] {
-				continue
-			}
-			seen[w] = true
-			stack = append(stack, w)
-		}
-	}
-	return seen
 }
 
 // Only the original reader contracts establish a type. Never join arbitrary
