@@ -5,13 +5,13 @@ package inventory
 
 import (
 	"cmp"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"regexp"
 	"slices"
 	"strings"
-
-	strict "sigs.k8s.io/json"
 )
 
 const (
@@ -149,14 +149,35 @@ func (s *Snapshot) Normalize() error {
 	return nil
 }
 
+// Null would silently turn unknown evidence into a zero value (e.g. a
+// non-inferred link or an empty configuration value). Bound container growth
+// separately: even a short array of empty objects can inflate considerably.
+var inventoryValues = json.UnmarshalFromFunc(func(d *jsontext.Decoder, _ any) error {
+	kind, n := d.StackIndex(d.StackDepth())
+	if kind == jsontext.KindBeginArray && n >= 1<<20 || kind == jsontext.KindBeginObject && n >= 2<<20 {
+		return errors.New("too many inventory entries")
+	}
+	if d.PeekKind() == jsontext.KindNull {
+		return errors.New("null inventory value")
+	}
+	return errors.ErrUnsupported
+})
+
 // Decode rejects duplicate and case-folded fields in both evidence and
 // mappings. A second status must never turn a denied read into absence.
 func Decode(input io.Reader, dst any) error {
-	data, err := io.ReadAll(input)
-	if err != nil {
-		return errors.New("cannot read inventory input")
+	return decodeLimited(input, dst, 512<<20)
+}
+
+func decodeLimited(input io.Reader, dst any, limit int64) error {
+	// Stream into the fixed-depth schema. Read one extra byte so a valid
+	// prefix ending at the limit cannot hide trailing input.
+	r := &io.LimitedReader{R: input, N: limit + 1}
+	err := json.UnmarshalRead(r, dst, json.RejectUnknownMembers(true), json.WithUnmarshalers(inventoryValues))
+	if r.N == 0 {
+		return errors.New("inventory input exceeds size limit")
 	}
-	if problems, err := strict.UnmarshalStrict(data, dst); err != nil || len(problems) != 0 {
+	if err != nil {
 		return errors.New("invalid or ambiguous inventory input")
 	}
 	return nil

@@ -45,10 +45,12 @@ func (s *Snapshot) normalizeProvenance() error {
 		s.Region != "global" && s.Region != p.EndpointRegion {
 		return errors.New("invalid version 2 AWS inventory partition or endpoint region")
 	}
-	if p.StartedAt.IsZero() || p.CompletedAt.IsZero() || p.CompletedAt.Before(p.StartedAt) {
+	// An offset can move a four-digit year outside RFC 3339 in UTC.
+	p.StartedAt, p.CompletedAt = p.StartedAt.UTC(), p.CompletedAt.UTC()
+	if p.StartedAt.IsZero() || p.CompletedAt.IsZero() || p.CompletedAt.Before(p.StartedAt) ||
+		p.StartedAt.Year() < 0 || p.CompletedAt.Year() > 9999 {
 		return errors.New("invalid inventory collection time range")
 	}
-	p.StartedAt, p.CompletedAt = p.StartedAt.UTC(), p.CompletedAt.UTC()
 	if strings.TrimSpace(p.TerraformerVersion) == "" || p.SourceCommit != "" && !commitID.MatchString(p.SourceCommit) {
 		return errors.New("invalid inventory build provenance")
 	}
