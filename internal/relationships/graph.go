@@ -122,18 +122,41 @@ func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bo
 	if len(snapshots) == 0 || reverse && root == "" {
 		return Report{}, errors.New("graph needs inventory input and reverse traversal needs a root")
 	}
+	if err := inventory.CheckAWSScopes(snapshots...); err != nil {
+		return Report{}, err
+	}
 	aliases, shared, err := ownerIndex(snapshots)
 	if err != nil {
 		return Report{}, err
 	}
-	coverage := map[string]string{}
-	nodes := map[string]Node{}
-	refs := []Reference{}
-	add := func(from string, e Edge) {
-		to := e.To.Key()
-		if _, ok := nodes[to]; !ok {
-			nodes[to] = Node{Key: to, Unresolved: true}
+	// Size from observations, not possible pairs. Aliases and missing
+	// endpoints can make the final node count smaller or larger.
+	nodeCount, refCount := 0, len(extra)
+	for _, s := range snapshots {
+		for _, c := range s.Collections {
+			nodeCount += len(c.Resources)
+			for i := range c.Resources {
+				r := &c.Resources[i]
+				refCount += len(r.Links) + len(r.Dependencies)
+			}
 		}
+	}
+	coverage := map[string]string{}
+	index := make(map[string]int, nodeCount)
+	nodes := make([]Node, 0, nodeCount)
+	intern := func(key string) int {
+		if i, ok := index[key]; ok {
+			return i
+		}
+		i := len(nodes)
+		index[key] = i
+		nodes = append(nodes, Node{Key: key, Unresolved: true})
+		return i
+	}
+	refs := make([]Reference, 0, refCount)
+	add := func(from string, e Edge) {
+		target := intern(e.To.Key())
+		to := nodes[target].Key
 		// A generated Secret depends on its controller, not the reverse. Keep
 		// the intermediate node even when the export omits Secrets.
 		if e.From.Provider == "kubernetes" && e.From.Type == "ExternalSecret.external-secrets.io" && e.To.Type == "Secret" && e.Relation == "target-secret" {
@@ -154,12 +177,13 @@ func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bo
 				r := &c.Resources[i]
 				from.ID = r.ID
 				source := aliases.resolve(from)
-				key := source.Key()
+				idx := intern(source.Key())
+				key := nodes[idx].Key
 				if r.OwnerAccount == "" {
-					nodes[key] = Node{Key: key, Ownership: r.Ownership}
-				} else if n, ok := nodes[key]; !ok || n.Unresolved {
+					nodes[idx] = Node{Key: key, Ownership: r.Ownership}
+				} else if nodes[idx].Unresolved {
 					// A participant establishes identity, not management.
-					nodes[key] = Node{Key: key, Ownership: "unknown"}
+					nodes[idx] = Node{Key: key, Ownership: "unknown"}
 				}
 				start := len(refs)
 				for _, l := range r.Links {
@@ -206,19 +230,19 @@ func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bo
 	for _, e := range extra {
 		e.From = aliases.resolve(e.From)
 		key := e.From.Key()
-		n, ok := nodes[key]
-		if !ok || n.Unresolved || !e.From.valid() || !e.To.valid() || e.Relation == "" {
+		idx, ok := index[key]
+		if !ok || nodes[idx].Unresolved || !e.From.valid() || !e.To.valid() || e.Relation == "" {
 			return Report{}, errors.New("invalid offline relationship")
 		}
 		add(key, e)
 	}
-	if _, ok := nodes[root]; root != "" && !ok {
+	if _, ok := index[root]; root != "" && !ok {
 		return Report{}, errors.New("unknown graph root; use a full node key")
 	}
 
 	// A producer alone cannot establish that its generated object exists.
 	for i, ref := range refs {
-		if ref.Relation == "generated-by" && nodes[ref.From].Unresolved {
+		if ref.Relation == "generated-by" && nodes[index[ref.From]].Unresolved {
 			refs[i].Inferred = true
 		}
 	}
@@ -226,39 +250,25 @@ func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bo
 	// Keep evidence per relation but count each distinct dependent just once.
 	slices.SortFunc(refs, compareReference)
 	refs = slices.Compact(refs)
-	forward, back := map[string][]string{}, map[string][]string{}
-	for i, e := range refs {
-		if i > 0 && refs[i-1].From == e.From && refs[i-1].To == e.To {
-			continue
-		}
-		forward[e.From] = append(forward[e.From], e.To)
-		back[e.To] = append(back[e.To], e.From)
-		if e.From != e.To {
-			n := nodes[e.To]
-			n.Dependents++
-			nodes[e.To] = n
-		}
+	slices.SortFunc(nodes, func(a, b Node) int { return cmp.Compare(a.Key, b.Key) })
+	for i := range nodes {
+		index[nodes[i].Key] = i
 	}
-
+	forward, back := adjacency(nodes, refs, index)
+	var selected []bool
 	if root != "" {
 		adj := forward
 		if reverse {
 			adj = back
 		}
-		seen := reachable(root, adj)
-		for k := range nodes {
-			if !seen[k] {
-				delete(nodes, k)
-			}
-		}
-		refs = slices.DeleteFunc(refs, func(e Reference) bool { return !seen[e.From] || !seen[e.To] })
+		selected = reachable(index[root], adj)
+		refs = slices.DeleteFunc(refs, func(e Reference) bool { return !selected[index[e.From]] || !selected[index[e.To]] })
 	}
-	list := make([]Node, 0, len(nodes))
-	for _, n := range nodes {
-		list = append(list, n)
+	groups := order(nodes, forward, back, selected)
+	if selected != nil {
+		nodes = slices.DeleteFunc(nodes, func(n Node) bool { return !selected[index[n.Key]] })
 	}
-	slices.SortFunc(list, func(a, b Node) int { return cmp.Compare(a.Key, b.Key) })
-	return Report{Version: 1, Coverage: coverage, Nodes: list, Edges: refs, MigrationOrder: order(list, forward, back)}, nil
+	return Report{Version: 1, Coverage: coverage, Nodes: nodes, Edges: refs, MigrationOrder: groups}, nil
 }
 
 func crossAccount(from, to Identity) bool {
@@ -273,13 +283,57 @@ func crossAccount(from, to Identity) bool {
 	return false
 }
 
-func reachable(root string, adj map[string][]string) map[string]bool {
-	seen := map[string]bool{root: true}
-	stack := []string{root}
+// Each node's neighbors occupy one contiguous range, even for high fan-in.
+// Positions are sorted node indexes, never snapshot insertion order.
+type neighbors struct {
+	offsets []int
+	ids     []int
+}
+
+func (a neighbors) at(v int) []int {
+	return a.ids[a.offsets[v]:a.offsets[v+1]]
+}
+
+func adjacency(nodes []Node, refs []Reference, index map[string]int) (neighbors, neighbors) {
+	forward := neighbors{make([]int, len(nodes)+1), make([]int, 0, len(refs))}
+	back := neighbors{offsets: make([]int, len(nodes)+1)}
+	for i, e := range refs {
+		if i > 0 && refs[i-1].From == e.From && refs[i-1].To == e.To {
+			continue
+		}
+		from, to := index[e.From], index[e.To]
+		// References already sort by source, then target.
+		forward.ids = append(forward.ids, to)
+		forward.offsets[from+1]++
+		back.offsets[to]++
+		if from != to {
+			nodes[to].Dependents++
+		}
+	}
+	for i := range nodes {
+		forward.offsets[i+1] += forward.offsets[i]
+		back.offsets[i+1] += back.offsets[i]
+	}
+	// Reverse offsets currently hold exclusive ends. Fill backwards to
+	// leave start offsets and preserve ascending source order.
+	back.ids = make([]int, len(forward.ids))
+	for from := len(nodes) - 1; from >= 0; from-- {
+		for _, to := range forward.at(from) {
+			back.offsets[to]--
+			back.ids[back.offsets[to]] = from
+		}
+	}
+	return forward, back
+}
+
+func reachable(root int, adj neighbors) []bool {
+	seen := make([]bool, len(adj.offsets)-1)
+	seen[root] = true
+	stack := []int{root}
 	for len(stack) > 0 {
 		v := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		for _, w := range adj[v] {
+		for _, w := range adj.at(v) {
 			if seen[w] {
 				continue
 			}
@@ -314,70 +368,61 @@ func legacy(from Identity, id string) Edge {
 
 // Iterative Kosaraju with the reverse graph first gives dependency-first
 // components. An unresolved intermediary still constrains its consumers.
-func order(nodes []Node, forward, back map[string][]string) []Group {
-	unseen := map[string]bool{}
-	var unresolved map[string]bool
-	for _, n := range nodes {
-		unseen[n.Key] = true
-		if n.Unresolved {
-			if unresolved == nil {
-				unresolved = make(map[string]bool)
-			}
-			unresolved[n.Key] = true
-		}
-	}
-	finish := make([]string, 0, len(unseen))
-	type frame struct {
-		key  string
-		next int
-	}
+func order(nodes []Node, forward, back neighbors, selected []bool) []Group {
+	visited := make([]bool, len(nodes))
+	finish := make([]int, 0, len(nodes))
+	type frame struct{ id, next int }
 	var stack []frame
-	for _, n := range nodes {
-		if !unseen[n.Key] {
+	for v := range nodes {
+		if visited[v] || selected != nil && !selected[v] {
 			continue
 		}
-		unseen[n.Key] = false
-		stack = append(stack, frame{key: n.Key})
+		visited[v] = true
+		stack = append(stack, frame{id: v})
 		for len(stack) > 0 {
 			top := &stack[len(stack)-1]
-			adj := back[top.key]
+			adj := back.at(top.id)
 			if top.next == len(adj) {
-				finish = append(finish, top.key)
+				finish = append(finish, top.id)
 				stack = stack[:len(stack)-1]
 				continue
 			}
 			w := adj[top.next]
 			top.next++
-			if unseen[w] {
-				unseen[w] = false
-				stack = append(stack, frame{key: w})
+			if !visited[w] && (selected == nil || selected[w]) {
+				visited[w] = true
+				stack = append(stack, frame{id: w})
 			}
 		}
 	}
 
-	// Every observed node is now marked false. Delete it when assigned to a group.
-	groups := []Group{}
-	slices.Reverse(finish)
-	for _, v := range finish {
-		if _, ok := unseen[v]; !ok {
+	// Only selected nodes are marked. Clear each mark on assignment.
+	groups := make([]Group, 0, len(finish))
+	keys := make([]string, 0, len(finish))
+	var component []int
+	for _, v := range slices.Backward(finish) {
+		if !visited[v] {
 			continue
 		}
-		delete(unseen, v)
-		members := []string{v}
-		// The frontier grows as new members are discovered.
-		for i := 0; i < len(members); i++ {
-			for _, w := range forward[members[i]] {
-				if _, ok := unseen[w]; ok {
-					delete(unseen, w)
-					members = append(members, w)
+		visited[v] = false
+		component = append(component[:0], v)
+		start := len(keys)
+		for i := 0; i < len(component); i++ {
+			id := component[i]
+			if !nodes[id].Unresolved {
+				keys = append(keys, nodes[id].Key)
+			}
+			for _, w := range forward.at(id) {
+				if visited[w] {
+					visited[w] = false
+					component = append(component, w)
 				}
 			}
 		}
-		cycle := len(members) > 1 || slices.Contains(forward[v], v)
-		if unresolved != nil {
-			members = slices.DeleteFunc(members, func(k string) bool { return unresolved[k] })
-		}
-		if len(members) > 0 {
+		if len(keys) > start {
+			cycle := len(component) > 1 || slices.Contains(forward.at(v), v)
+			// Appending to one group must not overwrite the next group.
+			members := keys[start:len(keys):len(keys)]
 			slices.Sort(members)
 			groups = append(groups, Group{Members: members, Cycle: cycle})
 		}

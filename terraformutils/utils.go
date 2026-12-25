@@ -19,6 +19,7 @@ import (
 
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	ctyjson "github.com/zclconf/go-cty/cty/json"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -89,7 +90,7 @@ func NewTfState(resources []Resource) *TfStateV4 {
 			provider = r.Provider
 			address = ProviderConfigAddress(provider)
 		}
-		instances[i] = newTfInstance(*r)
+		instances[i] = newTfInstance(r, nil)
 		tfstate.Resources[i] = TfResourceV4{
 			Mode:     "managed",
 			Type:     r.InstanceInfo.Type,
@@ -109,7 +110,7 @@ func NewTfState(resources []Resource) *TfStateV4 {
 	return tfstate
 }
 
-func newTfInstance(resource Resource) TfInstanceV4 {
+func newTfInstance(resource *Resource, emptySensitiveAttributes *[]any) TfInstanceV4 {
 	instance := TfInstanceV4{
 		SchemaVersion: schemaVersion(resource.InstanceState.Meta),
 		Private:       resource.InstanceState.Private,
@@ -119,9 +120,12 @@ func newTfInstance(resource Resource) TfInstanceV4 {
 		instance.Identity = &identity.Data
 	}
 	if len(resource.InstanceState.TypedAttributes) > 0 {
-		emptySensitiveAttributes := []interface{}{}
+		if emptySensitiveAttributes == nil {
+			// Materialized instances must be independently mutable.
+			emptySensitiveAttributes = &[]any{}
+		}
 		instance.Attributes = resource.InstanceState.TypedAttributes
-		instance.SensitiveAttributes = &emptySensitiveAttributes
+		instance.SensitiveAttributes = emptySensitiveAttributes
 		return instance
 	}
 
@@ -152,13 +156,16 @@ func WriteTfState(ctx context.Context, dst io.Writer, resources []Resource) erro
 		return err
 	}
 	rows := make([]*Resource, len(resources))
-	outputs := make(map[string]TfOutputV4)
+	outputCount := 0
 	for i := range resources {
-		r := &resources[i]
-		rows[i] = r
-		for k, v := range r.Outputs {
-			outputs[k] = TfOutputV4{Value: v.Value, Type: outputType(v.Type, v.Value), Sensitive: v.Sensitive}
-		}
+		rows[i] = &resources[i]
+		outputCount += len(resources[i].Outputs)
+	}
+	// Keep only references until encoding. Resolve duplicate names in input
+	// order, before sorting the rows by Terraform address.
+	outputs := make(map[string]*tfcompat.OutputState, outputCount)
+	for _, r := range rows {
+		maps.Copy(outputs, r.Outputs)
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].InstanceInfo.Type != rows[j].InstanceInfo.Type {
@@ -193,12 +200,20 @@ func WriteTfState(ctx context.Context, dst io.Writer, resources []Resource) erro
 		return err
 	}
 	_, _ = out.WriteString("{\n  \"version\": 4,\n  \"terraform_version\": \"" + tfStateTerraformVersion + "\",\n  \"serial\": 1,\n  \"lineage\": \"\",\n  \"outputs\": {")
-	for i, k := range slices.Sorted(maps.Keys(outputs)) {
+	keys := make([]string, 0, len(outputs))
+	for k := range outputs {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	var output TfOutputV4
+	for i, k := range keys {
 		key, err := json.Marshal(k)
 		if err != nil {
 			return err
 		}
-		if err := writeEntry(i, key, outputs[k]); err != nil {
+		v := outputs[k]
+		output = TfOutputV4{Value: v.Value, Type: outputType(v.Type, v.Value), Sensitive: v.Sensitive}
+		if err := writeEntry(i, key, &output); err != nil {
 			return err
 		}
 	}
@@ -207,6 +222,7 @@ func WriteTfState(ctx context.Context, dst io.Writer, resources []Resource) erro
 	}
 	_, _ = out.WriteString("},\n  \"resources\": [")
 	row := TfResourceV4{Mode: "managed", Instances: make([]TfInstanceV4, 1)}
+	emptySensitiveAttributes := []any{}
 	var provider string
 	for i, r := range rows {
 		if i == 0 || provider != r.Provider {
@@ -214,7 +230,7 @@ func WriteTfState(ctx context.Context, dst io.Writer, resources []Resource) erro
 			row.Provider = ProviderConfigAddress(provider)
 		}
 		row.Type, row.Name = r.InstanceInfo.Type, r.ResourceName
-		row.Instances[0] = newTfInstance(*r)
+		row.Instances[0] = newTfInstance(r, &emptySensitiveAttributes)
 		if err := writeEntry(i, nil, &row); err != nil {
 			return err
 		}

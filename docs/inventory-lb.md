@@ -4,8 +4,8 @@ The `alb` family observes Application and Network Load Balancers. Select each ty
 
 | Type | Identity and relationships |
 | --- | --- |
-| `aws_lb` | Load balancer ARN and state; VPC, subnets and security groups |
-| `aws_lb_target_group` | Group ARN, including unattached groups; VPC and associated load balancers |
+| `aws_lb` | Load balancer ARN and state; VPC, subnets, security groups, inferred Elastic IP allocations and PrivateLink inbound rule enforcement when returned. No address values. |
+| `aws_lb_target_group` | Group ARN, including unattached groups; protocol version, VPC and associated load balancers |
 | `aws_lb_listener` | Listener ARN; load balancer, forwarding groups and default certificate |
 | `aws_lb_listener_rule` | Non-default rule ARN on ALBs and dual-stack NLBs; listener, priority and forwarding groups |
 | `aws_lb_listener_certificate` | `listenerARN_certificateARN` for additional SNI certificates only. The default stays on the listener even when repeated in the SNI list. ACM links are regional; IAM server certificate links use global ARNs, not IAM's opaque state IDs. |

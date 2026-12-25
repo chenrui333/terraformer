@@ -313,6 +313,46 @@ func TestInventoryIdentityKeyManager(t *testing.T) {
 	}
 }
 
+func TestInventoryIdentityRegionalDenials(t *testing.T) {
+	for _, tc := range []struct{ kind, permission, first string }{
+		{"aws_kms_alias", "kms:ListAliases", `{"Aliases":[],"Truncated":true,"NextMarker":"more"}`},
+		{"aws_kms_key", "kms:ListKeys", `{"Keys":[],"Truncated":true,"NextMarker":"more"}`},
+		{"aws_acm_certificate", "acm:ListCertificates", `{"CertificateSummaryList":[],"NextToken":"more"}`},
+		{"aws_ssm_parameter", "ssm:DescribeParameters", `{"Parameters":[],"NextToken":"more"}`},
+		{"aws_secretsmanager_secret", "secretsmanager:ListSecrets", `{"SecretList":[],"NextToken":"more"}`},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			for _, deniedPage := range []int{1, 2} {
+				calls := 0
+				c := identityFixture(t, tc.kind, func(r *http.Request) (*http.Response, error) {
+					calls++
+					var input struct{ NextToken, Marker string }
+					if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+						t.Fatal(err)
+					}
+					if calls > deniedPage || calls == 2 && input.NextToken != "more" && input.Marker != "more" {
+						t.Fatal("unexpected cursor")
+					}
+					if calls == deniedPage {
+						return identityJSON(403, `{"__type":"AccessDeniedException","message":"not-for-output"}`)
+					}
+					return identityJSON(200, tc.first)
+				})
+				if calls != deniedPage || len(c.Resources) != 0 {
+					t.Fatal(c)
+				}
+				if deniedPage == 1 {
+					if c.Status != inventory.Denied || c.Permission != tc.permission {
+						t.Fatal(c)
+					}
+				} else if c.Status != inventory.Incomplete || c.Permission != "" {
+					t.Fatal(c)
+				}
+			}
+		})
+	}
+}
+
 func TestInventoryIdentityParameterPages(t *testing.T) {
 	for _, mode := range []string{"late", "repeat", "invalid"} {
 		t.Run(mode, func(t *testing.T) {

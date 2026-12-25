@@ -71,11 +71,20 @@ func TestClusterScopedAndStackWriters(t *testing.T) {
 	}
 }
 
+func TestHelmStoragePrefixIsNotADeploymentExemption(t *testing.T) {
+	e := inspectJSON(t, `{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"sh.helm.release.v1.web","namespace":"team","managedFields":[{"manager":"helm","fieldsV1":{"f:spec":{}}}]}}`)
+	if !e.Blocked || !slices.Contains(e.Owners, "managedFields:helm") {
+		t.Fatalf("Helm writer lost: %+v", e)
+	}
+}
+
 func TestSensitiveInventory(t *testing.T) {
 	for _, input := range []string{
 		`{"apiVersion":"external-secrets.io/v1","kind":"ExternalSecret","metadata":{"annotations":{"kubectl.kubernetes.io/last-applied-configuration":"canary"}},"spec":{"target":{"template":{"data":{"config":"canary"}}}}}`,
 		`{"apiVersion":"generators.external-secrets.io/v1alpha1","kind":"Password","spec":{"value":"canary"}}`,
 		`{"apiVersion":"v1","kind":"Secret","metadata":{"labels":{"reconcile.external-secrets.io/managed":"true"}},"data":{"key":"canary"}}`,
+		`{"apiVersion":"v1","kind":"Secret","metadata":{"labels":{"reconcile.external-secrets.io/created-by":"canary"}}}`,
+		`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"labels":{"reconcile.external-secrets.io/managed":"true"}},"data":{"key":"canary"}}`,
 	} {
 		e := inspectJSON(t, input)
 		if !e.Blocked || !e.MetadataOnly || len(e.Owners) > 0 {

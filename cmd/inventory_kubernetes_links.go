@@ -23,7 +23,7 @@ var associationID = regexp.MustCompile(`^a-[a-z0-9]+$`)
 func readKubernetesGraph(path, clusterARN string, aws []inventory.Snapshot) (inventory.Snapshot, error) {
 	var snapshot inventory.Snapshot
 	scope := clusterARNPattern.FindStringSubmatch(clusterARN)
-	if scope == nil || strings.HasPrefix(scope[1], "cn-") {
+	if scope == nil || inventory.AWSPartition(scope[1]) != "aws" {
 		return snapshot, errors.New("expected a commercial AWS EKS cluster ARN")
 	}
 	index, err := clusterIndex(aws, scope[1], scope[2], scope[3])
@@ -109,6 +109,8 @@ func localReferenceType(relation string) string {
 		return "Secret"
 	case "config-map":
 		return "ConfigMap"
+	case "generated-by":
+		return "ExternalSecret.external-secrets.io"
 	case "cluster-secret-store":
 		return "ClusterSecretStore.external-secrets.io"
 	case "secret-store":
@@ -160,8 +162,14 @@ func clusterIndex(aws []inventory.Snapshot, region, account, cluster string) (cl
 	idx := clusterAWSIndex{links: map[string]inventory.Link{}, associations: map[string]inventory.Link{}, rolePaths: map[roleKey]string{}}
 	found := false
 	for _, s := range aws {
-		if s.Provider != "aws" || s.Version != inventory.Version {
+		if s.Provider != "aws" {
 			continue
+		}
+		if s.Version == inventory.Version2 && (s.Provenance == nil || s.Provenance.Partition != inventory.AWSPartition(region)) {
+			return clusterAWSIndex{}, errors.New("cluster and AWS inventory partitions differ")
+		}
+		if s.Version != inventory.Version && s.Version != inventory.Version2 {
+			return clusterAWSIndex{}, errors.New("unsupported AWS inventory version")
 		}
 		for _, c := range s.Collections {
 			if c.Type == "aws_iam_role" && s.Region == "global" {

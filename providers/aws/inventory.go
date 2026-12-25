@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -20,12 +21,22 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/version"
 	strict "sigs.k8s.io/json"
 )
 
 // Inventory uses only explicitly requested list operations, not Terraform
 // refresh. The caller account is checked on both sides of the scan.
 func Inventory(ctx context.Context, profile, region string, kinds []string) (inventory.Snapshot, error) {
+	return inventoryWithVersion(ctx, profile, region, kinds, inventory.Version)
+}
+
+// InventoryV2 records provenance from the same verified session as the reads.
+func InventoryV2(ctx context.Context, profile, region string, kinds []string) (inventory.Snapshot, error) {
+	return inventoryWithVersion(ctx, profile, region, kinds, inventory.Version2)
+}
+
+func inventoryWithVersion(ctx context.Context, profile, region string, kinds []string, schema int) (inventory.Snapshot, error) {
 	var empty inventory.Snapshot
 	if len(kinds) == 0 || region != "global" && inventory.AWSPartition(region) == "" {
 		return empty, errors.New("inventory requires types and an explicit region; use global for global services")
@@ -63,10 +74,14 @@ func Inventory(ctx context.Context, profile, region string, kinds []string) (inv
 	if err != nil {
 		return empty, errors.New("cannot initialize AWS inventory")
 	}
-	return scanInventory(ctx, cfg, region, kinds)
+	return scanInventoryVersion(ctx, cfg, region, kinds, schema)
 }
 
 func scanInventory(ctx context.Context, cfg aws.Config, region string, kinds []string) (inventory.Snapshot, error) {
+	return scanInventoryVersion(ctx, cfg, region, kinds, inventory.Version)
+}
+
+func scanInventoryVersion(ctx context.Context, cfg aws.Config, region string, kinds []string, schema int) (inventory.Snapshot, error) {
 	partition := inventory.AWSPartition(cfg.Region)
 	if partition == "" || region != "global" && cfg.Region != region {
 		return inventory.Snapshot{}, errors.New("AWS endpoint region does not match inventory scope")
@@ -79,8 +94,21 @@ func scanInventory(ctx context.Context, cfg aws.Config, region string, kinds []s
 	if caller.partition != partition {
 		return inventory.Snapshot{}, errors.New("AWS caller partition does not match endpoint region")
 	}
-	s := inventory.Snapshot{Version: inventory.Version, Provider: "aws", Region: region, Account: caller.account}
+	s := inventory.Snapshot{Version: schema, Provider: "aws", Region: region, Account: caller.account}
+	if schema == inventory.Version2 {
+		s.Provenance = &inventory.Provenance{
+			Partition: caller.partition, EndpointRegion: cfg.Region,
+			StartedAt: time.Now().UTC(), TerraformerVersion: version.Version,
+			SelectedTypes: slices.Clone(kinds), ReadPermissions: make(map[string]string, len(kinds)),
+		}
+		if version.GitCommit != "unknown" {
+			s.Provenance.SourceCommit = version.GitCommit
+		}
+	}
 	for _, k := range kinds {
+		if s.Provenance != nil {
+			s.Provenance.ReadPermissions[k] = inventoryReads[k]
+		}
 		c := inventory.Collection{Type: k, Status: inventory.Complete, Resources: []inventory.Resource{}}
 		err := collectInventory(ctx, p.session.cfg, caller, &c)
 		if ctx.Err() != nil {
@@ -108,6 +136,9 @@ func scanInventory(ctx context.Context, cfg aws.Config, region string, kinds []s
 	}
 	if got != caller {
 		return inventory.Snapshot{}, errors.New("AWS caller changed during inventory")
+	}
+	if s.Provenance != nil {
+		s.Provenance.CompletedAt = time.Now().UTC()
 	}
 	if err := s.Normalize(); err != nil {
 		return inventory.Snapshot{}, err
@@ -140,9 +171,11 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 	var ec *ec2SDKReader
 	var db *rdsSDKReader
 	var roles *iamSDKReader
+	var roleNames map[string]bool
 	switch c.Type {
 	case "aws_iam_role":
 		roles = (*iamSDKReader)(iam.NewFromConfig(cfg))
+		roleNames = make(map[string]bool)
 		arnPrefix = "arn:" + caller.partition + ":iam::" + account + ":role"
 	case "aws_db_instance", "aws_rds_cluster":
 		db = (*rdsSDKReader)(rds.NewFromConfig(cfg))
@@ -194,15 +227,17 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 			for _, v := range p.Roles {
 				name := aws.ToString(v.RoleName)
 				path := aws.ToString(v.Path)
-				if !strings.HasPrefix(path, "/") || !strings.HasSuffix(path, "/") || aws.ToString(v.Arn) != arnPrefix+path+name {
+				if !validIAMPath(path) || !identityID(c.Type, name) || aws.ToString(v.Arn) != arnPrefix+path+name || roleNames[name] {
 					c.Status = inventory.Incomplete
 					continue
 				}
-				deps, err := trustedPrincipals(aws.ToString(v.AssumeRolePolicyDocument))
+				roleNames[name] = true
+				deps, links, err := inventoryRoleTrust(aws.ToString(v.AssumeRolePolicyDocument), caller.partition)
 				if err != nil {
 					c.Status = inventory.Incomplete
 				}
-				addObservation(c, account, name, name, account, strings.HasPrefix(path, "/aws-service-role/") || strings.HasPrefix(path, "/aws-reserved/"), map[string]string{"path": path, "max_session_seconds": strconv.Itoa(int(aws.ToInt32(v.MaxSessionDuration)))}, deps...)
+				item := addObservation(c, account, name, name, account, strings.HasPrefix(path, "/aws-service-role/") || strings.HasPrefix(path, "/aws-reserved/"), map[string]string{"path": path, "max_session_seconds": strconv.Itoa(int(aws.ToInt32(v.MaxSessionDuration)))}, deps...)
+				item.Links = links
 			}
 		case "aws_db_instance":
 			p, err := db.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{Marker: token})
@@ -230,6 +265,7 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 				}
 				item := addObservation(c, account, aws.ToString(v.DbiResourceId), name, account, cluster != "" || rdsForeignEngine(v.Engine), config, cluster)
 				checkInventoryDB(item, v.DBInstanceStatus)
+				dataInstanceLinks(item, &v)
 			}
 		case "aws_rds_cluster":
 			p, err := db.DescribeDBClusters(ctx, &rds.DescribeDBClustersInput{Marker: token})
@@ -250,6 +286,7 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 				item := addObservation(c, account, name, name, account, rdsForeignEngine(v.Engine), map[string]string{"engine": engine, "engine_version": aws.ToString(v.EngineVersion), "parameter_group": aws.ToString(v.DBClusterParameterGroup), "encrypted": strconv.FormatBool(aws.ToBool(v.StorageEncrypted)), "port": strconv.Itoa(int(aws.ToInt32(v.Port)))})
 				checkInventoryDB(item, v.Status)
 				if item != nil {
+					dataClusterLinks(item, &v)
 					if id := aws.ToString(v.DBSubnetGroup); id != "" {
 						item.Links = append(item.Links, inventory.Link{Type: "aws_db_subnet_group", Relation: "uses", ID: id})
 					}
@@ -284,28 +321,39 @@ func checkInventoryDB(item *inventory.Resource, status *string) {
 
 // Keep principal edges only; never copy inline policies or conditions.
 func trustedPrincipals(raw string) ([]string, error) {
-	data, err := url.PathUnescape(raw)
-	if err != nil {
-		return nil, err
+	data := strings.TrimSpace(raw)
+	if !strings.HasPrefix(data, "{") {
+		var err error
+		data, err = url.PathUnescape(data)
+		if err != nil {
+			return nil, errors.New("invalid trust encoding")
+		}
 	}
-	var doc struct{ Statement json.RawMessage }
-	if json.Unmarshal([]byte(data), &doc) != nil || len(doc.Statement) == 0 {
+	var doc struct {
+		Version   string
+		ID        string `json:"Id"`
+		Statement json.RawMessage
+	}
+	if problems, err := strict.UnmarshalStrict([]byte(data), &doc); err != nil || len(problems) != 0 || len(doc.Statement) == 0 {
 		return nil, errors.New("invalid trust policy")
 	}
 	if doc.Statement[0] == '{' {
 		doc.Statement = append(append([]byte{'['}, doc.Statement...), ']')
 	}
 	var statements []struct {
-		Effect    string
-		Principal json.RawMessage
+		Sid, Effect                                                     string
+		Principal, Action, Condition, Resource, NotAction, NotPrincipal json.RawMessage
 	}
-	if json.Unmarshal(doc.Statement, &statements) != nil || len(statements) == 0 {
+	if problems, err := strict.UnmarshalStrict(doc.Statement, &statements); err != nil || len(problems) != 0 || len(statements) == 0 {
 		return nil, errors.New("invalid trust statements")
 	}
 	var ids []string
 	for _, s := range statements {
-		if s.Effect != "Allow" {
+		if s.Effect == "Deny" {
 			continue
+		}
+		if s.Effect != "Allow" || len(s.NotPrincipal) != 0 {
+			return nil, errors.New("invalid trust statement")
 		}
 		var principal map[string]json.RawMessage
 		if string(s.Principal) == `"*"` {

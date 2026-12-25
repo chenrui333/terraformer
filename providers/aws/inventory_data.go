@@ -30,10 +30,12 @@ func init() {
 	registerInventory("aws_rds_cluster_parameter_group", "rds:DescribeDBClusterParameterGroups", inventoryDataRDS)
 	registerInventory("aws_rds_cluster_instance", "rds:DescribeDBInstances", inventoryDataRDS)
 	registerInventory("aws_db_proxy", "rds:DescribeDBProxies", inventoryDataRDS)
+	registerInventory("aws_db_proxy_target", "rds:DescribeDBProxies", inventoryDataRDS)
 	registerInventory("aws_elasticache_replication_group", "elasticache:DescribeReplicationGroups", inventoryCacheGroups)
 	registerInventory("aws_opensearch_domain", "es:ListDomainNames", inventorySearchDomains)
 	registerInventory("aws_dynamodb_table", "dynamodb:ListTables", inventoryTables)
 	registerInventory("aws_s3_bucket", "s3:ListAllMyBuckets", inventoryDataBuckets)
+	registerInventory("aws_s3_bucket_server_side_encryption_configuration", "s3:ListAllMyBuckets", inventoryDataBuckets)
 	registerInventory("aws_s3_bucket_replication_configuration", "s3:ListAllMyBuckets", inventoryDataBuckets)
 	registerInventory("aws_dms_replication_subnet_group", "dms:DescribeReplicationSubnetGroups", inventoryDataDMS)
 	registerInventory("aws_dms_replication_instance", "dms:DescribeReplicationInstances", inventoryDataDMS)
@@ -60,7 +62,7 @@ func (s dataScope) observe(name string, raw *string, service, resource string, r
 	if strings.HasSuffix(resource, ":") {
 		matches = strings.HasPrefix(a.Resource, resource) && len(a.Resource) > len(resource)
 	}
-	valid := err == nil && a.Service == service && a.Region == s.region && validDataAccount(a.AccountID) && matches
+	valid := err == nil && a.Service == service && a.Region == s.region && a.Partition == inventory.AWSPartition(s.region) && validDataAccount(a.AccountID) && matches
 	switch {
 	case name == "" || id == "" || aws.ToString(raw) != "" && !valid:
 		s.c.Status = inventory.Incomplete
@@ -69,6 +71,7 @@ func (s dataScope) observe(name string, raw *string, service, resource string, r
 		r.Evidence = []string{"owner-unverified"}
 	case a.AccountID != s.account:
 		r.Ownership = "external"
+		r.OwnerAccount = a.AccountID
 		r.Evidence = []string{"foreign-account"}
 	case ready:
 		r.Ownership = "account"
@@ -76,14 +79,6 @@ func (s dataScope) observe(name string, raw *string, service, resource string, r
 	}
 	s.c.Resources = append(s.c.Resources, r)
 	return &s.c.Resources[len(s.c.Resources)-1]
-}
-
-func validDataAccount(id string) bool { return len(id) == 12 && strings.Trim(id, "0123456789") == "" }
-
-func dataLink(r *inventory.Resource, relation, kind, id string) {
-	if id != "" && r.Ownership != "external" {
-		r.Links = append(r.Links, inventory.Link{Type: kind, Relation: relation, ID: id})
-	}
 }
 
 func dataNetwork(r *inventory.Resource, vpc *string, subnets, groups []string) {
@@ -94,22 +89,6 @@ func dataNetwork(r *inventory.Resource, vpc *string, subnets, groups []string) {
 	for _, id := range groups {
 		dataLink(r, "security-group", "aws_security_group", id)
 	}
-}
-
-// Do not resolve a short key ID against the source account or region. In
-// particular, an S3 replica can be encrypted in a different account and region.
-func dataKey(r *inventory.Resource, relation string, raw *string) {
-	a, err := arn.Parse(aws.ToString(raw))
-	if err != nil || a.Service != "kms" || a.Region == "" || !validDataAccount(a.AccountID) {
-		return
-	}
-	kind, id := "aws_kms_key", strings.TrimPrefix(a.Resource, "key/")
-	if strings.HasPrefix(a.Resource, "alias/") {
-		kind = "aws_kms_alias"
-	} else if id == a.Resource || id == "" {
-		return
-	}
-	r.Links = append(r.Links, inventory.Link{Type: kind, ID: id, Relation: relation, Account: a.AccountID, Region: a.Region})
 }
 
 func dataRole(r *inventory.Resource, raw *string) {
@@ -130,8 +109,9 @@ func inventoryDataRDS(ctx context.Context, cfg aws.Config, account string, c *in
 	s := dataScope{c, cfg.Region, account}
 	parameterGroup := func(prefix string, name, family, raw *string) {
 		n, f := aws.ToString(name), aws.ToString(family)
-		ready := f != "" && !strings.HasPrefix(n, "default.") && !strings.HasPrefix(f, "docdb") && !strings.HasPrefix(f, "neptune")
-		s.observe(n, raw, "rds", prefix+n, ready, map[string]string{"family": f})
+		isDefault := strings.HasPrefix(n, "default.")
+		ready := f != "" && !isDefault && !rdsForeignEngine(family)
+		s.observe(n, raw, "rds", prefix+n, ready, map[string]string{"family": f, "default_group": strconv.FormatBool(isDefault)})
 	}
 	return inventoryPages(ctx, c, func(token *string) (*string, error) {
 		switch c.Type {
@@ -187,30 +167,23 @@ func inventoryDataRDS(ctx context.Context, cfg aws.Config, account string, c *in
 			for _, v := range p.DBInstances {
 				engine := aws.ToString(v.Engine)
 				if engine == "" {
-					return nil, errDataShape
+					c.Status = inventory.Incomplete
+					continue
 				}
 				if engine != "aurora" && engine != "aurora-mysql" && engine != "aurora-postgresql" {
 					continue
 				}
 				n, cluster := aws.ToString(v.DBInstanceIdentifier), aws.ToString(v.DBClusterIdentifier)
 				if cluster == "" {
-					return nil, errDataShape
+					c.Status = inventory.Incomplete
+					continue
 				}
 				r := s.observe(n, v.DBInstanceArn, "rds", "db:"+n, aws.ToString(v.DBInstanceStatus) == "available", map[string]string{"engine": engine, "cluster_identifier": cluster, "instance_class": aws.ToString(v.DBInstanceClass), "engine_version": aws.ToString(v.EngineVersion)})
 				dataLink(r, "cluster", "aws_rds_cluster", cluster)
-				for _, g := range v.DBParameterGroups {
-					dataLink(r, "parameter-group", "aws_db_parameter_group", aws.ToString(g.DBParameterGroupName))
-				}
-				if v.DBSubnetGroup != nil {
-					dataLink(r, "subnet-group", "aws_db_subnet_group", aws.ToString(v.DBSubnetGroup.DBSubnetGroupName))
-				}
-				for _, g := range v.VpcSecurityGroups {
-					dataLink(r, "security-group", "aws_security_group", aws.ToString(g.VpcSecurityGroupId))
-				}
-				dataKey(r, "encryption-key", v.KmsKeyId)
+				dataInstanceLinks(r, &v)
 			}
 			return p.Marker, nil
-		case "aws_db_proxy":
+		case "aws_db_proxy", "aws_db_proxy_target":
 			p, err := db.DescribeDBProxies(ctx, &rds.DescribeDBProxiesInput{Marker: token})
 			if err != nil {
 				return nil, err
@@ -219,6 +192,15 @@ func inventoryDataRDS(ctx context.Context, cfg aws.Config, account string, c *in
 				return nil, errDataShape
 			}
 			for _, v := range p.DBProxies {
+				if c.Type == "aws_db_proxy_target" {
+					if err := s.proxyTargets(ctx, db, &v); err != nil {
+						c.Status = inventory.Incomplete
+						if ctx.Err() != nil || awsCredentialRefreshFailed(err) {
+							return nil, err
+						}
+					}
+					continue
+				}
 				fields := map[string]string{"engine_family": aws.ToString(v.EngineFamily)}
 				dataBool(fields, "require_tls", v.RequireTLS)
 				r := s.observe(aws.ToString(v.DBProxyName), v.DBProxyArn, "rds", "db-proxy:", v.Status == "available", fields)
@@ -252,6 +234,7 @@ func inventoryCacheGroups(ctx context.Context, cfg aws.Config, account string, c
 			}
 			dataBool(fields, "transit_encryption_enabled", g.TransitEncryptionEnabled)
 			r := s.observe(n, g.ARN, "elasticache", "replicationgroup:"+n, aws.ToString(g.Status) == "available" && g.GlobalReplicationGroupInfo == nil, fields)
+			dataCacheTopology(r, &g)
 			dataKey(r, "encryption-key", g.KmsKeyId)
 		}
 		return p.Marker, nil
@@ -271,21 +254,27 @@ func inventorySearchDomains(ctx context.Context, cfg aws.Config, account string,
 	for _, item := range p.DomainNames {
 		name := aws.ToString(item.DomainName)
 		if name == "" {
-			return errDataShape
+			c.Status = inventory.Incomplete
+			continue
 		}
 		out, err := search.DescribeDomain(ctx, &opensearch.DescribeDomainInput{DomainName: item.DomainName})
 		if err != nil {
+			if ctx.Err() != nil || awsCredentialRefreshFailed(err) {
+				return err
+			}
 			c.Status = inventory.Incomplete
-			return err
+			continue
 		}
 		v := out.DomainStatus
 		if v == nil || aws.ToString(v.DomainName) != name || aws.ToString(v.EngineVersion) == "" {
-			return errDataShape
+			c.Status = inventory.Incomplete
+			continue
 		}
 		version := *v.EngineVersion
 		// Legacy domains are also representable as aws_elasticsearch_domain.
 		ready := strings.HasPrefix(version, "OpenSearch_") && aws.ToBool(v.Created) && !aws.ToBool(v.Deleted) && !aws.ToBool(v.Processing) && !aws.ToBool(v.UpgradeProcessing)
 		r := s.observe(name, v.ARN, "es", "domain/"+name, ready, map[string]string{"engine_version": version})
+		dataSearchTopology(r, v, cfg.Region)
 		if v.VPCOptions != nil {
 			dataNetwork(r, v.VPCOptions.VPCId, v.VPCOptions.SubnetIds, v.VPCOptions.SecurityGroupIds)
 		}
@@ -310,16 +299,21 @@ func inventoryTables(ctx context.Context, cfg aws.Config, account string, c *inv
 		}
 		for _, name := range p.TableNames {
 			if name == "" {
-				return nil, errDataShape
+				c.Status = inventory.Incomplete
+				continue
 			}
 			out, err := db.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: &name})
 			if err != nil {
+				if ctx.Err() != nil || awsCredentialRefreshFailed(err) {
+					return nil, err
+				}
 				c.Status = inventory.Incomplete
-				return nil, err
+				continue
 			}
 			v := out.Table
 			if v == nil || aws.ToString(v.TableName) != name {
-				return nil, errDataShape
+				c.Status = inventory.Incomplete
+				continue
 			}
 			fields := map[string]string{}
 			if v.BillingModeSummary != nil {
@@ -348,11 +342,21 @@ func inventoryDataBuckets(ctx context.Context, cfg aws.Config, account string, c
 		for _, b := range p.Buckets {
 			name := aws.ToString(b.Name)
 			if name == "" || aws.ToString(b.BucketRegion) != cfg.Region {
-				return nil, errDataShape
+				c.Status = inventory.Incomplete
+				continue
 			}
 			// ListBuckets only returns buckets owned by the authenticated sender.
 			if c.Type == "aws_s3_bucket" {
 				addObservation(c, account, name, name, account, false, nil)
+				continue
+			}
+			if c.Type == "aws_s3_bucket_server_side_encryption_configuration" {
+				if err := dataBucketEncryption(ctx, client, c, account, name); err != nil {
+					c.Status = inventory.Incomplete
+					if ctx.Err() != nil || awsCredentialRefreshFailed(err) {
+						return nil, err
+					}
+				}
 				continue
 			}
 			out, err := client.GetBucketReplication(ctx, &s3.GetBucketReplicationInput{Bucket: b.Name, ExpectedBucketOwner: &account})
@@ -361,30 +365,44 @@ func inventoryDataBuckets(ctx context.Context, cfg aws.Config, account string, c
 				if errors.As(err, &api) && api.ErrorCode() == "ReplicationConfigurationNotFoundError" {
 					continue
 				}
+				if ctx.Err() != nil || awsCredentialRefreshFailed(err) {
+					return nil, err
+				}
 				c.Status = inventory.Incomplete
-				return nil, err
+				continue
 			}
 			rc := out.ReplicationConfiguration
 			if rc == nil || len(rc.Rules) == 0 {
-				return nil, errDataShape
+				c.Status = inventory.Incomplete
+				continue
 			}
 			r := addObservation(c, account, name, name, account, false, map[string]string{"rule_count": strconv.Itoa(len(rc.Rules))})
 			dataLink(r, "source", "aws_s3_bucket", name)
 			dataRole(r, rc.Role)
+			enabled, kms := 0, 0
 			for _, rule := range rc.Rules {
+				if rule.Status == "Enabled" {
+					enabled++
+					if s := rule.SourceSelectionCriteria; s != nil && s.SseKmsEncryptedObjects != nil && s.SseKmsEncryptedObjects.Status == "Enabled" {
+						kms++
+					}
+				}
 				if rule.Destination == nil {
-					return nil, errDataShape
+					c.Status = inventory.Incomplete
+					continue
 				}
 				// S3 supplies no destination region. A typed link would wrongly
 				// inherit the source region, even with an explicit account.
 				dest := aws.ToString(rule.Destination.Bucket)
 				target, err := arn.Parse(dest)
-				if err != nil || target.Service != "s3" || target.Resource == "" || strings.ContainsAny(target.Resource, "/,:") {
-					return nil, errDataShape
+				if err != nil || target.Service != "s3" || target.Partition != inventory.AWSPartition(cfg.Region) || target.AccountID != "" || target.Region != "" || target.Resource == "" || strings.ContainsAny(target.Resource, "/,:") {
+					c.Status = inventory.Incomplete
+					continue
 				}
 				if owner := aws.ToString(rule.Destination.Account); owner != "" {
 					if !validDataAccount(owner) {
-						return nil, errDataShape
+						c.Status = inventory.Incomplete
+						continue
 					}
 					dest += "," + owner
 				}
@@ -393,6 +411,8 @@ func inventoryDataBuckets(ctx context.Context, cfg aws.Config, account string, c
 					dataKey(r, "replica-key", enc.ReplicaKmsKeyID)
 				}
 			}
+			r.Config["enabled_rule_count"] = strconv.Itoa(enabled)
+			r.Config["kms_source_rule_count"] = strconv.Itoa(kms)
 		}
 		return p.ContinuationToken, nil
 	})
@@ -425,7 +445,8 @@ func inventoryDataDMS(ctx context.Context, cfg aws.Config, account string, c *in
 			for _, v := range p.ReplicationSubnetGroups {
 				n := aws.ToString(v.ReplicationSubnetGroupIdentifier)
 				if n == "" {
-					return nil, errDataShape
+					c.Status = inventory.Incomplete
+					continue
 				}
 				// The API does not return an owner ARN. Read-only groups may be shared.
 				r := inventory.Resource{ID: n, Name: n, Ownership: "unknown"}

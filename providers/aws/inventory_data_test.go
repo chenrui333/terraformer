@@ -64,6 +64,55 @@ func TestInventoryDataAurora(t *testing.T) {
 	}
 }
 
+func TestInventoryDataARNBoundaries(t *testing.T) {
+	c := dataScan(t, "aws_db_parameter_group", func(*http.Request) (*http.Response, error) {
+		return discoveryXML(200, `<DescribeDBParameterGroupsResponse><DescribeDBParameterGroupsResult><DBParameterGroups>
+<DBParameterGroup><DBParameterGroupName>foreign</DBParameterGroupName><DBParameterGroupFamily>mysql8.0</DBParameterGroupFamily><DBParameterGroupArn>arn:aws:rds:us-east-1:222222222222:pg:foreign</DBParameterGroupArn></DBParameterGroup>
+<DBParameterGroup><DBParameterGroupName>wrong</DBParameterGroupName><DBParameterGroupFamily>mysql8.0</DBParameterGroupFamily><DBParameterGroupArn>arn:aws-cn:rds:us-east-1:123456789012:pg:wrong</DBParameterGroupArn></DBParameterGroup>
+</DBParameterGroups></DescribeDBParameterGroupsResult></DescribeDBParameterGroupsResponse>`)
+	})
+	if c.Status != inventory.Incomplete || len(c.Resources) != 1 || c.Resources[0].ID != "foreign" || c.Resources[0].OwnerAccount != "222222222222" {
+		t.Fatal(c)
+	}
+}
+
+func TestInventoryDataDetailFailurePreservesSiblings(t *testing.T) {
+	for _, kind := range []string{"aws_opensearch_domain", "aws_dynamodb_table", "aws_s3_bucket_replication_configuration"} {
+		t.Run(kind, func(t *testing.T) {
+			calls := 0
+			c := dataScan(t, kind, func(*http.Request) (*http.Response, error) {
+				calls++
+				if calls == 2 {
+					if kind == "aws_s3_bucket_replication_configuration" {
+						return discoveryXML(403, `<Error><Code>AccessDenied</Code><Message>private-response</Message></Error>`)
+					}
+					return discoveryXML(403, `{"__type":"AccessDeniedException","message":"private-response"}`)
+				}
+				switch kind {
+				case "aws_opensearch_domain":
+					if calls == 1 {
+						return discoveryXML(200, `{"DomainNames":[{"DomainName":"denied"},{"DomainName":"app"}]}`)
+					}
+					return discoveryXML(200, `{"DomainStatus":{"DomainName":"app","ARN":"arn:aws:es:us-east-1:123456789012:domain/app","EngineVersion":"OpenSearch_2.13"}}`)
+				case "aws_dynamodb_table":
+					if calls == 1 {
+						return discoveryXML(200, `{"TableNames":["denied","app"]}`)
+					}
+					return discoveryXML(200, `{"Table":{"TableName":"app","TableArn":"arn:aws:dynamodb:us-east-1:123456789012:table/app"}}`)
+				default:
+					if calls == 1 {
+						return discoveryXML(200, `<ListAllMyBucketsResult><Buckets><Bucket><Name>denied</Name><BucketRegion>us-east-1</BucketRegion></Bucket><Bucket><Name>app</Name><BucketRegion>us-east-1</BucketRegion></Bucket></Buckets></ListAllMyBucketsResult>`)
+					}
+					return discoveryXML(200, `<ReplicationConfiguration><Rule><Status>Enabled</Status><Destination><Bucket>arn:aws:s3:::backup</Bucket></Destination></Rule></ReplicationConfiguration>`)
+				}
+			})
+			if c.Status != inventory.Incomplete || c.Permission != "" || len(c.Resources) != 1 || c.Resources[0].Name != "app" {
+				t.Fatal(c)
+			}
+		})
+	}
+}
+
 func TestInventoryDataGroupPages(t *testing.T) {
 	for _, mode := range []string{"success", "later-denied", "denied", "malformed"} {
 		t.Run(mode, func(t *testing.T) {
@@ -90,7 +139,7 @@ func TestInventoryDataGroupPages(t *testing.T) {
 			})
 			switch mode {
 			case "success":
-				if c.Status != "complete" || len(c.Resources) != 3 || c.Resources[0].Ownership == "account" || c.Resources[1].Ownership != "external" || c.Resources[2].Ownership != "unknown" {
+				if c.Status != "complete" || len(c.Resources) != 3 || c.Resources[0].Ownership == "account" || c.Resources[0].Config["default_group"] != "true" || c.Resources[1].Ownership != "external" || c.Resources[2].Ownership != "unknown" {
 					t.Fatal(c)
 				}
 			case "denied":
@@ -114,7 +163,9 @@ func TestInventoryDataS3Selection(t *testing.T) {
 					if kind == "aws_s3_bucket" || req.Header.Get("X-Amz-Expected-Bucket-Owner") != "123456789012" {
 						t.Fatal("unscoped replication call")
 					}
-					return discoveryXML(200, `<ReplicationConfiguration><Role>arn:aws:iam::123456789012:role/replicate</Role><Rule><Status>Enabled</Status><Prefix>private-response</Prefix><Destination><Bucket>arn:aws:s3:::backup</Bucket><Account>222222222222</Account><EncryptionConfiguration><ReplicaKmsKeyID>arn:aws:kms:eu-west-1:222222222222:key/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee</ReplicaKmsKeyID></EncryptionConfiguration></Destination></Rule></ReplicationConfiguration>`)
+					return discoveryXML(200, `<ReplicationConfiguration><Role>arn:aws:iam::123456789012:role/replicate</Role>
+<Rule><Status>Enabled</Status><Prefix>private-response</Prefix><SourceSelectionCriteria><SseKmsEncryptedObjects><Status>Enabled</Status></SseKmsEncryptedObjects></SourceSelectionCriteria><Destination><Bucket>arn:aws:s3:::backup</Bucket><Account>222222222222</Account><EncryptionConfiguration><ReplicaKmsKeyID>arn:aws:kms:eu-west-1:222222222222:key/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee</ReplicaKmsKeyID></EncryptionConfiguration></Destination></Rule>
+<Rule><Status>Disabled</Status><Destination><Bucket>arn:aws:s3:::old-bucket</Bucket></Destination></Rule></ReplicationConfiguration>`)
 				}
 				if req.URL.Query().Get("bucket-region") != "us-east-1" {
 					t.Fatal("unscoped bucket listing")
@@ -122,6 +173,9 @@ func TestInventoryDataS3Selection(t *testing.T) {
 				return discoveryXML(200, `<ListAllMyBucketsResult><Buckets><Bucket><Name>app-bucket</Name><BucketRegion>us-east-1</BucketRegion></Bucket></Buckets></ListAllMyBucketsResult>`)
 			})
 			if c.Status != "complete" || len(c.Resources) != 1 || c.Resources[0].ID != "app-bucket" {
+				t.Fatal(c)
+			}
+			if fields := c.Resources[0].Config; kind != "aws_s3_bucket" && (fields["rule_count"] != "2" || fields["enabled_rule_count"] != "1" || fields["kms_source_rule_count"] != "1") {
 				t.Fatal(c)
 			}
 			if kind != "aws_s3_bucket" && !slices.Contains(c.Resources[0].Dependencies, "arn:aws:s3:::backup,222222222222") {
@@ -172,12 +226,18 @@ func TestInventoryDataRegionalTables(t *testing.T) {
 					if err != nil || calls != 3 || !strings.Contains(string(body), `"ExclusiveStartTableName":"app"`) {
 						t.Fatal("missing table continuation")
 					}
+					if mode == "denied" {
+						return discoveryXML(200, `{"TableNames":["other"]}`)
+					}
 					if mode == "duplicate" {
 						return discoveryXML(200, `{"TableNames":["app"]}`)
 					}
 					return discoveryXML(200, `{"TableNames":[]}`)
 				case "DynamoDB_20120810.DescribeTable":
 					if mode == "denied" {
+						if calls == 4 {
+							return discoveryXML(200, `{"Table":{"TableName":"other","TableArn":"arn:aws:dynamodb:us-east-1:123456789012:table/other"}}`)
+						}
 						return discoveryXML(403, `{"__type":"AccessDeniedException","message":"private-response"}`)
 					}
 					return discoveryXML(200, `{"Table":{"TableName":"app","TableStatus":"ACTIVE","TableArn":"arn:aws:dynamodb:us-east-1:123456789012:table/app","DeletionProtectionEnabled":false,"Replicas":[{"RegionName":"eu-west-1"}],"AttributeDefinitions":[{"AttributeName":"private-response","AttributeType":"S"}]}}`)
@@ -200,7 +260,7 @@ func TestInventoryDataRegionalTables(t *testing.T) {
 			}
 			c := dataScan(t, "aws_dynamodb_table", svc)
 			if mode == "denied" {
-				if c.Status != "incomplete" || c.Permission != "" {
+				if c.Status != "incomplete" || c.Permission != "" || len(c.Resources) != 1 || c.Resources[0].ID != "other" {
 					t.Fatal(c)
 				}
 				return
@@ -228,7 +288,7 @@ func TestInventoryDataSearchDomainStateIdentity(t *testing.T) {
 		}
 		return discoveryXML(200, `{"DomainStatus":{"DomainName":"app","ARN":"arn:aws:es:us-east-1:123456789012:domain/app","Created":true,"EngineVersion":"OpenSearch_2.13","AccessPolicies":"private-response","VPCOptions":{"VPCId":"vpc-12345678"}}}`)
 	})
-	if c.Status != "complete" || len(c.Resources) != 2 || c.Resources[1].Ownership != "unknown" || c.Resources[1].Config["engine_version"] != "Elasticsearch_7.10" || c.Resources[0].Ownership != "account" || c.Resources[0].ID != "arn:aws:es:us-east-1:123456789012:domain/app" || !slices.Contains(c.Resources[0].Links, inventory.Link{Relation: "vpc", Type: "aws_vpc", ID: "vpc-12345678"}) {
+	if c.Status != "complete" || len(c.Resources) != 2 || c.Resources[1].Ownership != "unknown" || c.Resources[1].Config["engine_version"] != "Elasticsearch_7.10" || c.Resources[0].Ownership != "account" || c.Resources[0].ID != "arn:aws:es:us-east-1:123456789012:domain/app" || !slices.Contains(c.Resources[0].Links, inventory.Link{Relation: "vpc", Type: "aws_vpc", ID: "vpc-12345678", Inferred: true}) {
 		t.Fatal(c)
 	}
 }

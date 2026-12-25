@@ -69,6 +69,54 @@ func TestUnresolvedGatewayPreservesObservedRouteDrift(t *testing.T) {
 	}
 }
 
+func TestUnresolvedPeerDoesNotHideObservedRemoval(t *testing.T) {
+	const snapshot = `{"version":1,"provider":"aws","account":"111111111111","region":"us-east-1","collections":[
+		{"type":"aws_route_table","status":"complete","resources":[{"id":"rtb-12345678","ownership":"account","links":[
+			{"relation":"route","type":"aws_nat_gateway","id":"nat-12345678"},
+			{"relation":"route","type":"aws_nat_gateway","id":"nat-87654321"}]}]},
+		{"type":"aws_nat_gateway","status":"complete","resources":[{"id":"nat-12345678","ownership":"account"}]}]}`
+	empty := strings.Split(snapshot, `"links":`)[0] + `"links":[]}]},{"type":"aws_nat_gateway","status":"complete","resources":[{"id":"nat-12345678","ownership":"account"}]}]}`
+	for _, inputs := range [][2]string{{snapshot, empty}, {empty, snapshot}} {
+		r := compareJSON(t, inputs[0], inputs[1], "")
+		if len(r.Findings) != 2 || r.Findings[0].Kind != "ambiguous" || r.Findings[1].Kind != "drift" || r.Findings[1].Field != "dependencies" {
+			t.Fatalf("unresolved route hid another observed route change: %+v", r)
+		}
+	}
+}
+
+func TestInferredNetworkRequiresObservedOwners(t *testing.T) {
+	const snapshot = `{"version":1,"provider":"aws","account":"111111111111","region":"us-east-1","collections":[
+		{"type":"aws_rds_cluster","status":"complete","resources":[{"id":"db","ownership":"account","links":[
+			{"relation":"uses","type":"aws_security_group","id":"sg-a","inferred":true}]}]},
+		{"type":"aws_security_group","status":"complete","resources":[{"id":"sg-a","ownership":"account","dependencies":["net"]}]},
+		{"type":"aws_vpc","status":"complete","resources":[{"id":"net","ownership":"account"}]}]}`
+	const pairs = `{"left":{"account":"111111111111","region":"us-east-1"},"right":{"account":"111111111111","region":"us-east-1"},"pairs":[{"type":"aws_security_group","logical_id":"group","left":"sg-a","right":"sg-a"}]}`
+	for _, tc := range []struct {
+		name, from, to string
+		aligned        bool
+	}{
+		{"matched", "", "", true},
+		{"explicit opposite", `,"inferred":true`, "", true},
+		{"unverified ownership", `"sg-a","ownership":"account"`, `"sg-a","ownership":"unknown"`, false},
+		{"external without owner", `"sg-a","ownership":"account"`, `"sg-a","ownership":"external"`, false},
+		{"wrong scope", `"inferred":true`, `"inferred":true,"account":"333333333333"`, false},
+		{"missing target", `"sg-a","inferred"`, `"sg-b","inferred"`, false},
+		{"partial target", `"aws_security_group","status":"complete"`, `"aws_security_group","status":"incomplete"`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			right := strings.Replace(snapshot, tc.from, tc.to, 1)
+			r := compareJSON(t, snapshot, right, pairs)
+			if tc.aligned {
+				if len(r.Findings) != 0 {
+					t.Fatalf("independently verified network references: %+v", r)
+				}
+			} else if len(r.Findings) == 0 || r.Findings[0].Type != "aws_rds_cluster" || r.Findings[0].Kind != "unknown" {
+				t.Fatalf("unverified relationship did not remain unknown: %+v", r)
+			}
+		})
+	}
+}
+
 func TestSharedOwnerRequiresExplicitBinding(t *testing.T) {
 	shared := strings.Replace(linked, `"id":"shared","name":"same","ownership":"account"`, `"id":"shared","ownership":"external","owner_account":"333333333333"`, 1)
 	shared = strings.Replace(shared, `"id":"shared","account":"111111111111"`, `"id":"shared","account":"333333333333"`, 1)
@@ -84,6 +132,13 @@ func TestSharedOwnerRequiresExplicitBinding(t *testing.T) {
 	r := compareJSON(t, shared, shared, mapping)
 	if r.Compared != 3 || len(r.Findings) != 0 || r.Migration[1].OwnershipReview != 1 || r.Migration[1].Readiness != "review_ownership" {
 		t.Fatalf("reviewed owner did not resolve: %+v", r)
+	}
+	inferred := strings.Replace(shared, `"id":"shared","account":"333333333333"`, `"id":"shared","inferred":true`, 1)
+	if r := compareJSON(t, inferred, inferred, mapping); len(r.Findings) != 0 || r.Migration[1].OwnershipReview != 1 {
+		t.Fatalf("verified foreign target lost its ownership review: %+v", r)
+	}
+	if r := compareJSON(t, inferred, inferred, ""); len(r.Findings) != 3 || r.Findings[0].Kind != "unknown" {
+		t.Fatalf("matched foreign network without a reviewed mapping: %+v", r)
 	}
 	wrong := strings.Replace(shared, `"id":"shared","account":"333333333333"`, `"id":"shared","account":"111111111111"`, 1)
 	if r := compareJSON(t, shared, wrong, mapping); len(r.Findings) != 1 || r.Findings[0].Kind != "ambiguous" {

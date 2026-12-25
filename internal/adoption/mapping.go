@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strings"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
 	strict "sigs.k8s.io/json"
@@ -65,8 +66,9 @@ func readMapping(path string, workspaces []workspace, current scope) error {
 		w := &workspaces[m.State-1]
 		w.label, w.lineage = m.Workspace, m.Lineage
 		w.providers = make(map[string]scope, len(m.Providers))
+		keys := make(providerKeys)
 		for _, p := range m.Providers {
-			if !validProvider(p.Provider) || !accountPattern.MatchString(p.Account) || p.Region != "global" && inventory.AWSPartition(p.Region) == "" || w.providers[p.Provider].Account != "" {
+			if keys.record(p.Provider) == "" || !accountPattern.MatchString(p.Account) || p.Region != "global" && inventory.AWSPartition(p.Region) == "" || w.providers[p.Provider].Account != "" {
 				return invalidMapping(fmt.Sprintf("state %d: invalid or duplicate provider binding", m.State))
 			}
 			w.providers[p.Provider] = p.scope
@@ -83,9 +85,28 @@ func readMapping(path string, workspaces []workspace, current scope) error {
 	return nil
 }
 
-func validProvider(addr string) bool {
+// Within one workspace a provider configuration is either unkeyed or has
+// instances of one key type. Distinct keys may bind distinct scopes.
+type providerKeys map[string]byte
+
+func (keys providerKeys) record(addr string) string {
 	parts := provider.FindStringSubmatch(addr)
-	return parts != nil && (parts[2] != "" || parts[1] == addr)
+	if parts == nil || parts[2] == "" && parts[1] != addr {
+		return ""
+	}
+	config := parts[1]
+	var mode byte
+	if addr != config {
+		mode = 'n'
+		if strings.HasPrefix(addr[len(config):], `["`) {
+			mode = 's'
+		}
+	}
+	if prior, ok := keys[config]; ok && prior != mode {
+		return ""
+	}
+	keys[config] = mode
+	return config
 }
 
 func (w *workspace) scopeFor(addr string, current scope) (scope, error) {

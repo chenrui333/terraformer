@@ -281,7 +281,14 @@ func readNetworkNatGateways(ctx context.Context, cfg aws.Config, account string,
 				networkLink(item, "vpc", "aws_vpc", aws.ToString(v.VpcId), "")
 				networkLink(item, "subnet", "aws_subnet", aws.ToString(v.SubnetId), "")
 				networkLink(item, "table", "aws_route_table", aws.ToString(v.RouteTableId), "")
+				if v.AvailabilityMode != "" {
+					item.Config["availability_mode"] = string(v.AvailabilityMode)
+				}
+				if v.NatGatewayAddresses != nil {
+					item.Config["address_count"] = strconv.Itoa(len(v.NatGatewayAddresses))
+				}
 				for _, a := range v.NatGatewayAddresses {
+					networkVisibleTarget(item, "interface", "aws_network_interface", aws.ToString(a.NetworkInterfaceId))
 					networkLink(item, "allocation", "aws_eip", aws.ToString(a.AllocationId), "")
 				}
 			}
@@ -363,7 +370,17 @@ func readNetworkSecurityGroupRules(ctx context.Context, cfg aws.Config, account 
 				networkLink(item, "group", "aws_security_group", aws.ToString(v.GroupId), owner)
 				networkVisibleTarget(item, "prefix", "aws_ec2_managed_prefix_list", aws.ToString(v.PrefixListId))
 				if ref := v.ReferencedGroupInfo; ref != nil {
-					networkLink(item, "peer", "aws_security_group", aws.ToString(ref.GroupId), aws.ToString(ref.UserId))
+					peerOwner := aws.ToString(ref.UserId)
+					if peerOwner != "" && !networkAccount(peerOwner) {
+						c.Status = inventory.Incomplete
+						peerOwner = ""
+					}
+					networkLink(item, "peer", "aws_security_group", aws.ToString(ref.GroupId), peerOwner)
+					// The security group owner need not own a shared VPC.
+					networkVisibleTarget(item, "peer-vpc", "aws_vpc", aws.ToString(ref.VpcId))
+					if ref.PeeringStatus != nil {
+						fields["peering_status"] = *ref.PeeringStatus
+					}
 					networkVisibleTarget(item, "peering", "aws_vpc_peering_connection", aws.ToString(ref.VpcPeeringConnectionId))
 				}
 			}
@@ -422,12 +439,30 @@ func readNetworkVpcEndpoints(ctx context.Context, cfg aws.Config, account string
 				for _, g := range v.Groups {
 					networkLink(item, "group", "aws_security_group", aws.ToString(g.GroupId), "")
 				}
-				// ServiceName is not ownership evidence. Retain the service ID only,
-				// without inventing an account for a PrivateLink publisher.
-				if _, id, ok := strings.Cut(aws.ToString(v.ServiceName), ".vpce-svc-"); ok {
+				for _, id := range v.NetworkInterfaceIds {
+					networkVisibleTarget(item, "interface", "aws_network_interface", id)
+				}
+				if v.PrivateDnsEnabled != nil {
+					item.Config["private_dns_enabled"] = strconv.FormatBool(*v.PrivateDnsEnabled)
+				}
+				if region := aws.ToString(v.ServiceRegion); region != "" {
+					if inventory.AWSPartition(region) != inventory.AWSPartition(cfg.Region) {
+						c.Status = inventory.Incomplete
+					} else {
+						item.Config["service_region"] = region
+					}
+				}
+				// ServiceName does not identify the publisher. Without a
+				// region, keep the opaque ID rather than assuming a local service.
+				if _, suffix, ok := strings.Cut(aws.ToString(v.ServiceName), ".vpce-svc-"); ok {
 					spec, _ := inventory.Lookup("aws_vpc_endpoint_service")
-					if spec.StateID.MatchString("vpce-svc-" + id) {
-						item.Dependencies = append(item.Dependencies, "vpce-svc-"+id)
+					id := "vpce-svc-" + suffix
+					if spec.StateID.MatchString(id) {
+						if region := item.Config["service_region"]; region != "" {
+							item.Links = append(item.Links, inventory.Link{Relation: "service", Type: "aws_vpc_endpoint_service", ID: id, Region: region, Inferred: true})
+						} else {
+							item.Dependencies = append(item.Dependencies, id)
+						}
 					}
 				}
 			}
@@ -527,6 +562,10 @@ func readNetworkTransitGateways(ctx context.Context, cfg aws.Config, account str
 			v := &p.TransitGateways[i]
 			item := networkItem(c, account, aws.ToString(v.TransitGatewayId), aws.ToString(v.OwnerId), false, map[string]string{"state": string(v.State)})
 			networkActive(item, v.State == types.TransitGatewayStateAvailable)
+			if item != nil && v.Options != nil {
+				networkLink(item, "default-association", transitGatewayRouteTableResourceType, aws.ToString(v.Options.AssociationDefaultRouteTableId), aws.ToString(v.OwnerId))
+				networkLink(item, "default-propagation", transitGatewayRouteTableResourceType, aws.ToString(v.Options.PropagationDefaultRouteTableId), aws.ToString(v.OwnerId))
+			}
 		}
 		return p.NextToken, nil
 	})
@@ -555,6 +594,10 @@ func readNetworkTransitGatewayAttachments(ctx context.Context, cfg aws.Config, a
 			if item != nil {
 				networkLink(item, "gateway", "aws_ec2_transit_gateway", *v.TransitGatewayId, *v.TransitGatewayOwnerId)
 				networkLink(item, "vpc", "aws_vpc", *v.ResourceId, *v.ResourceOwnerId)
+				if v.Association != nil {
+					item.Config["association_state"] = string(v.Association.State)
+					networkLink(item, "association", transitGatewayRouteTableResourceType, aws.ToString(v.Association.TransitGatewayRouteTableId), *v.TransitGatewayOwnerId)
+				}
 			}
 		}
 		return p.NextToken, nil
@@ -691,6 +734,9 @@ func networkRecordSets(ctx context.Context, client *route53SDKReader, c *invento
 			// No list field establishes who controls an individual record.
 			item := networkItem(c, "", id, "", managed || apex || r.TrafficPolicyInstanceId != nil, fields)
 			item.Name = fqdn
+			if r.Type == dns.RRTypeNs && strings.HasSuffix(fqdn, "."+name) {
+				item.Evidence = append(item.Evidence, "delegation-ns")
+			}
 			item.Links = []inventory.Link{{Relation: "zone", Type: "aws_route53_zone", ID: zone, Region: "global"}}
 		}
 		next := cursor{aws.ToString(p.NextRecordName), p.NextRecordType, aws.ToString(p.NextRecordIdentifier)}

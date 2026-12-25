@@ -31,6 +31,8 @@ func TestReplayStateBytesMatchExistingManifest(t *testing.T) {
 	}
 	flat := NewSimpleResource("two", "two", "aws_vpc", "aws", nil)
 	other := NewSimpleResource("other", "other", "cloudflare_zone", "cloudflare", nil)
+	// The last output in input order wins, even when address sorting reverses it.
+	other.Outputs = map[string]*tfcompat.OutputState{"a": {Value: false, Sensitive: true}}
 	for _, rows := range [][]Resource{nil, {flat}, {other, flat, typed}} {
 		var previous bytes.Buffer
 		encoder := json.NewEncoder(&previous)
@@ -49,6 +51,19 @@ func TestReplayStateBytesMatchExistingManifest(t *testing.T) {
 		if !bytes.Equal(got, previous.Bytes()) || !bytes.Equal(streamed.Bytes(), got) {
 			t.Fatal("unchanged replay would invalidate the published state digest")
 		}
+	}
+}
+
+func TestMaterializedStateIndependentSensitiveAttributes(t *testing.T) {
+	r := NewSimpleResource("one", "one", "aws_vpc", "aws", nil)
+	r.InstanceState.TypedAttributes = json.RawMessage(`{"id":"one"}`)
+	other := NewSimpleResource("two", "two", "aws_vpc", "aws", nil)
+	other.InstanceState.TypedAttributes = json.RawMessage(`{"id":"two"}`)
+	state := NewTfState([]Resource{r, other})
+	first := state.Resources[0].Instances[0].SensitiveAttributes
+	*first = append(*first, "secret")
+	if len(*state.Resources[1].Instances[0].SensitiveAttributes) != 0 {
+		t.Fatal("changing one resource's sensitive paths changed another")
 	}
 }
 

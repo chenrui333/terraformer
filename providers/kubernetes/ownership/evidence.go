@@ -82,18 +82,17 @@ func Metadata(item metav1.Object, group, kind string) Evidence {
 		e.MetadataOnly = true
 		e.Relationships = append(e.Relationships, "external-secrets:"+kind)
 	}
-	if group == "" && (kind == "Secret" || kind == "ConfigMap") && strings.HasPrefix(item.GetName(), "sh.helm.release.v1.") {
+	if helmStorage(item, group, kind) {
 		e.MetadataOnly = true
 		e.Relationships = append(e.Relationships, "helm:storage")
 	}
-	if group == "" && kind == "Secret" {
-		if len(e.Owners) != 0 {
-			e.MetadataOnly = true
-		}
-		if labels["reconcile.external-secrets.io/managed"] == "true" || annotations["reconcile.external-secrets.io/data-hash"] != "" {
-			e.Hints = append(e.Hints, "external-secrets:reconciliation")
-			e.MetadataOnly = true
-		}
+	if group == "" && kind == "Secret" && len(e.Owners) != 0 {
+		e.MetadataOnly = true
+	}
+	// External Secrets can also render non-Secret manifest targets.
+	if labels["reconcile.external-secrets.io/managed"] == "true" || labels["reconcile.external-secrets.io/created-by"] != "" || annotations["reconcile.external-secrets.io/data-hash"] != "" {
+		e.Hints = append(e.Hints, "external-secrets:reconciliation")
+		e.MetadataOnly = true
 	}
 	if group == "karpenter.sh" && kind == "NodeClaim" {
 		e.Owners = append(e.Owners, "karpenter:nodeclaim")
@@ -130,6 +129,10 @@ func Metadata(item metav1.Object, group, kind string) Evidence {
 // to write its own storage, but a GitOps reconciler must not be displaced.
 func ForeignRelease(item metav1.Object, kind string) bool {
 	return len(writers(item, "", kind, false).Owners) != 0
+}
+
+func helmStorage(item metav1.Object, group, kind string) bool {
+	return group == "" && (kind == "Secret" || kind == "ConfigMap") && strings.HasPrefix(item.GetName(), "sh.helm.release.v1.")
 }
 
 func hasStackLabels(labels map[string]string) bool {
@@ -173,6 +176,9 @@ func writers(item metav1.Object, group, kind string, stack bool) Evidence {
 	var e Evidence
 	for _, ref := range item.GetOwnerReferences() {
 		e.Owners = append(e.Owners, "ownerReference:"+ref.APIVersion+":"+ref.Kind+"/"+ref.Name)
+		if group == "" && kind == "Secret" && ref.Kind == "ExternalSecret" && strings.HasPrefix(ref.APIVersion, "external-secrets.io/") && ref.Controller != nil && *ref.Controller {
+			e.namespaced("generated-by", item.GetNamespace(), ref.Name)
+		}
 	}
 	if tracking := item.GetAnnotations()["argocd.argoproj.io/tracking-id"]; tracking != "" {
 		app, target, ok := strings.Cut(tracking, ":")
@@ -199,7 +205,7 @@ func writers(item metav1.Object, group, kind string, stack bool) Evidence {
 		// Controller-maintained finalizers, annotations and status do not
 		// imply ownership of a user-authored NodePool, Ingress or Gateway.
 		if ownsDesiredFields(entry) {
-			if (manager == "helm" || manager == "Helm") && strings.HasPrefix(item.GetName(), "sh.helm.release.v1.") {
+			if (manager == "helm" || manager == "Helm") && helmStorage(item, group, kind) {
 				continue
 			}
 			e.Owners = append(e.Owners, "managedFields:"+manager)
@@ -212,6 +218,7 @@ func writers(item metav1.Object, group, kind string, stack bool) Evidence {
 
 var roleARN = regexp.MustCompile(`^arn:aws[a-z0-9-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$`)
 var resourceName = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+var iamName = regexp.MustCompile(`^[A-Za-z0-9+=,.@_-]+$`)
 var targetARN = regexp.MustCompile(`^arn:aws[a-z0-9-]*:elasticloadbalancing:[a-z0-9-]+:[0-9]{12}:targetgroup/[A-Za-z0-9-]+/[a-f0-9]+$`)
 
 func (e *Evidence) add(relation string, name any) {
@@ -231,8 +238,12 @@ func (e *Evidence) references(group, kind, namespace string, spec map[string]any
 			e.add("ec2-node-class", ref["name"])
 		}
 	case "karpenter.k8s.aws/EC2NodeClass":
-		e.add("iam-role", spec["role"])
-		e.add("instance-profile", spec["instanceProfile"])
+		if role, _ := spec["role"].(string); iamName.MatchString(role) {
+			e.Relationships = append(e.Relationships, "iam-role:"+role)
+		}
+		if profile, _ := spec["instanceProfile"].(string); iamName.MatchString(profile) {
+			e.Relationships = append(e.Relationships, "instance-profile:"+profile)
+		}
 	case "networking.k8s.io/Ingress":
 		e.add("ingress-class", spec["ingressClassName"])
 		if spec["ingressClassName"] == "alb" {

@@ -20,6 +20,10 @@ OTHER = FIXTURES / 'west-account.json'
 MAPPING = FIXTURES / 'mapping.json'
 NETWORK = FIXTURES / 'network.json'
 LEGACY = FIXTURES / 'legacy.json'
+EKS = Path('/cmd/testdata/compare')
+OBJECTS = Path('/cmd/testdata/inventory/kubernetes.json')
+WORKSPACES = Path('/internal/adoption/testdata/workspaces')
+DETAILED = '--detailed-exitcode'
 
 
 class AmazonQuery(BaseHTTPRequestHandler):
@@ -40,6 +44,11 @@ class AmazonQuery(BaseHTTPRequestHandler):
                    '<Account>111111111111</Account>'
                    '<Arn>arn:aws:iam::111111111111:user/audit</Arn><UserId>audit</UserId>'
                    '</GetCallerIdentityResult></GetCallerIdentityResponse>')
+        elif action == 'DescribeInternetGateways':
+            xml = ('<DescribeInternetGatewaysResponse><internetGatewaySet><item>'
+                   '<internetGatewayId>igw-12345678</internetGatewayId><ownerId>111111111111</ownerId>'
+                   '<attachmentSet><item><vpcId>vpc-11111111111111111</vpcId></item></attachmentSet>'
+                   '</item></internetGatewaySet></DescribeInternetGatewaysResponse>')
         elif action == 'DescribeVpcs' and self.server.denied:
             status = 403
             xml = ('<Response><Errors><Error><Code>UnauthorizedOperation</Code>'
@@ -61,6 +70,91 @@ class AmazonQuery(BaseHTTPRequestHandler):
         self.wfile.write(xml.encode())
 
 
+def check_eks(run, home):
+    east, west = EKS / 'eks-east.json', EKS / 'eks-west.json'
+    compare = ['compare', east, west, '--mapping', EKS / 'eks-pairs.json', '--json']
+    report = run(2, *compare, DETAILED)
+    assert report == run(0, *compare)
+    review = json.loads(report)
+    assert [(f['field'], f['kind']) for f in review['findings']] == [
+        ('version', 'expected'), ('capacity_type', 'drift')]
+    cluster, workers = review['migration']
+    assert cluster['configuration']['expected'] == 1
+    assert workers['readiness'] == 'review_changes' and workers['configuration']['drift'] == 1
+
+    graph = ['graph', '--inventory', east, '--inventory', west]
+    root = 'aws/111111111111/us-east-1/aws_eks_cluster/east-blue'
+    pool = 'aws/111111111111/us-east-1/aws_eks_node_group/east-blue%3Aworkers'
+    full = json.loads(run(0, *graph))
+    assert len(full['nodes']) == 4 and len(full['edges']) == 2
+    assert all(not e['cross_account'] and e['relation'] == 'cluster' for e in full['edges'])
+    assert [n['key'] for n in json.loads(run(0, *graph, '--root', root))['nodes']] == [root]
+    reverse = [*graph, '--root', root, '--reverse']
+    selected = json.loads(run(0, *reverse))
+    assert [g['members'] for g in selected['migration_order']] == [[root], [pool]]
+    dot = run(0, *reverse, '--format', 'dot')
+    assert dot.startswith('digraph inventory {') and f'"{pool}" -> "{root}"' in dot
+    assert 'west-green' not in dot
+    assert not run(1, *graph, '--inventory', east, diagnostic=True)
+
+    partial = json.loads(east.read_text())
+    partial['collections'][0]['status'] = 'incomplete'
+    path = home / 'partial.json'
+    path.write_text(json.dumps(partial))
+    coverage = json.loads(run(0, 'graph', '--inventory', path))['coverage']
+    assert coverage[root.rsplit('/', 1)[0]] == 'incomplete'
+    assert json.loads(run(3, 'compare', east, path, '--json', DETAILED))['migration'][0]['readiness'] == 'incomplete'
+    partial['collections'][0]['resources'].append({'ownership': 'account'})
+    path.write_text(json.dumps(partial))
+    assert not run(1, 'graph', '--inventory', west, '--inventory', path, diagnostic=True)
+    assert not run(1, 'compare', east, path, DETAILED, diagnostic=True)
+
+
+def check_workspaces(run):
+    platform, app = WORKSPACES / 'platform.json', WORKSPACES / 'application.json'
+    options = ['--mapping', WORKSPACES / 'workspaces.json', '--format', 'json', DETAILED]
+    states = ['--state', platform, '--state', app]
+    east = ['adopt', '--inventory', WORKSPACES / 'east.json']
+    report = json.loads(run(6, *east, *states, *options))
+    duplicates = sorted((g['workspace'], g['state'], g['readiness'], g['count'])
+                        for g in report['summary'] if g['status'] == 'duplicate_owners')
+    assert duplicates == [('application', 2, 'blocked', 1), ('platform', 1, 'blocked', 1)]
+    assert any(g['type'] == 'aws_s3_bucket' and g['readiness'] == 'review_ownership'
+               and 'workspace' not in g for g in report['summary'])
+    west = json.loads(run(0, 'adopt', '--inventory', WORKSPACES / 'west.json', *states, *options))
+    assert west['out_of_scope_instances'] == 4
+    group, = west['summary']
+    assert (group['workspace'], group['readiness'], group['count']) == ('platform', 'managed', 1)
+    assert not run(4, *east, '--state', app, *options, diagnostic=True)
+    assert not run(6, *east, '--state', app, '--state', platform, *options, diagnostic=True)
+
+
+def check_cluster(run, home):
+    inventory = ['inventory', 'kubernetes', '--file', OBJECTS]
+    arn = 'arn:aws:eks:us-east-1:123456789012:cluster/example-prod'
+    graph = ['graph', '--inventory', WORKSPACES / 'east.json', '--kubernetes-file', OBJECTS]
+    if PROFILE.startswith('infra'):
+        assert not run(1, *inventory, diagnostic=True)
+        assert not run(1, *graph, '--cluster-arn', arn, diagnostic=True)
+        return
+    resources = json.loads(run(0, *inventory))['resources']
+    secret, = [r for r in resources if r['kind'] == 'Secret']
+    assert secret['metadata_only'] and secret['blocked'] and secret['ownership'] == 'external'
+    report = json.loads(run(0, *graph, '--cluster-arn', arn))
+    role = 'aws/123456789012/global/aws_iam_role/api'
+    assert any(e['from'].endswith('/ServiceAccount/shop%2Fapi') and e['to'] == role
+               and e['relation'] == 'irsa' and not e['cross_account'] for e in report['edges'])
+    assert any(n['key'] == role and n['unresolved'] for n in report['nodes'])
+    assert not run(1, *graph, '--cluster-arn', arn + '-other', diagnostic=True)
+    page = json.loads(OBJECTS.read_text())
+    page['metadata']['continue'] = 'private-cursor'
+    path = home / 'page.json'
+    path.write_text(json.dumps(page))
+    assert not run(1, 'inventory', 'kubernetes', '--file', path, diagnostic=True)
+    assert not run(1, 'graph', '--inventory', WORKSPACES / 'east.json',
+                   '--kubernetes-file', path, '--cluster-arn', arn, diagnostic=True)
+
+
 def exercise(home, server):
     env = dict(HOME=home, AWS_ACCESS_KEY_ID='offline', AWS_SECRET_ACCESS_KEY='offline',
                AWS_EC2_METADATA_DISABLED='true', AWS_MAX_ATTEMPTS='1',
@@ -71,10 +165,11 @@ def exercise(home, server):
                            text=True, timeout=20, stdin=subprocess.DEVNULL)
         assert p.returncode == code, (args, p.returncode, p.stdout, p.stderr)
         assert bool(p.stderr) == diagnostic, (args, p.stderr)
-        assert 'private-' not in p.stdout + p.stderr
+        for marker in ('private-', 'fixture-canary', 'Y2FuYXJ5'):
+            assert marker not in p.stdout + p.stderr
         return p.stdout
 
-    detailed = '--detailed-exitcode'
+    detailed = DETAILED
     snapshot = EAST
     if not PROFILE.startswith('cluster'):
         inventory = ['inventory', 'aws', '--region', 'us-east-1', '--types', 'aws_vpc']
@@ -83,6 +178,19 @@ def exercise(home, server):
         assert json.loads(data) == json.loads(EAST.read_text())
         snapshot = home / 'snapshot.json'
         snapshot.write_text(data)
+        gateways = [*inventory[:-1], 'aws_internet_gateway', detailed]
+        if PROFILE == 'infra-core':
+            assert not run(1, *gateways, diagnostic=True)
+            assert 'DescribeInternetGateways' not in server.actions
+        else:
+            path = home / 'gateways.json'
+            path.write_text(run(0, *gateways))
+            assert 'DescribeInternetGateways' in server.actions
+            graph = json.loads(run(0, 'graph', '--inventory', snapshot, '--inventory', path))
+            edge, = graph['edges']
+            assert edge['from'].endswith('/aws_internet_gateway/igw-12345678')
+            assert edge['to'] == 'aws/111111111111/us-east-1/aws_vpc/vpc-11111111111111111'
+            assert not any(n['unresolved'] for n in graph['nodes'])
         server.denied = True
         partial = run(1, *inventory, diagnostic=True)
         assert json.loads(partial)['collections'][0]['status'] == 'denied'
@@ -93,10 +201,12 @@ def exercise(home, server):
         assert result['findings'][0]['kind'] == 'unknown'
     else:
         assert not run(1, 'inventory', 'aws', diagnostic=True)
-        assert json.loads(run(0, 'inventory', 'kubernetes', '--file',
-                              FIXTURES.parents[2] / 'cmd/testdata/inventory/kubernetes.json'))
+        assert not server.actions
 
     before = list(server.actions)
+    check_eks(run, home)
+    check_workspaces(run)
+    check_cluster(run, home)
     compare = ['compare', snapshot, OTHER, '--json']
     assert not run(1, *compare, '--report', 'ignored.json', diagnostic=True)
     assert not (home / 'ignored.json').exists()

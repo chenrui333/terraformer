@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,10 +38,30 @@ func init() {
 
 var errComputeMetadata = errors.New("missing or inconsistent compute inventory metadata")
 
+var ecsInventoryName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,255}$`)
+var podAssociationID = regexp.MustCompile(`^a-[a-z0-9]+$`)
+
+func computeID(kind, id string) bool {
+	spec, _ := inventory.Lookup(kind)
+	return spec.StateID.MatchString(id)
+}
+
+// A repeated identity would invalidate the entire snapshot at normalization.
+// Stop this collection instead, retaining only previously verified rows.
+type computeSeen map[string]bool
+
+func (seen computeSeen) first(id string) bool {
+	if id == "" || strings.TrimSpace(id) != id || seen[id] {
+		return false
+	}
+	seen[id] = true
+	return true
+}
+
 // Validate parent identities too: a repeated parent with no children would
 // otherwise pass snapshot normalization and masquerade as a complete scan.
 func computeNames(ctx context.Context, c *inventory.Collection, list func(*string) ([]string, *string, error), visit func(string) error) error {
-	seen := map[string]bool{}
+	seen := computeSeen{}
 	return inventoryPages(ctx, c, func(token *string) (*string, error) {
 		names, next, err := list(token)
 		if err != nil {
@@ -50,10 +71,9 @@ func computeNames(ctx context.Context, c *inventory.Collection, list func(*strin
 			return nil, errComputeMetadata
 		}
 		for _, name := range names {
-			if name == "" || seen[name] {
+			if !seen.first(name) {
 				return nil, errComputeMetadata
 			}
-			seen[name] = true
 			if err := visit(name); err != nil {
 				c.Status = inventory.Incomplete
 				return nil, err
@@ -65,28 +85,38 @@ func computeNames(ctx context.Context, c *inventory.Collection, list func(*strin
 
 func computeARN(raw, service, region, account string) string {
 	a, err := arn.Parse(raw)
-	if err != nil || a.Partition == "" || a.Service != service || a.Region != region || a.AccountID != account {
+	if err != nil || a.Partition != inventory.AWSPartition(region) || a.Service != service || a.Region != region || a.AccountID != account {
 		return ""
 	}
 	return a.Resource
 }
 
 func computeLinks(r *inventory.Resource, relation, kind string, ids ...string) {
+	// Compute APIs report network IDs but not the owner of a shared VPC.
+	inferred := kind == "aws_vpc" || kind == "aws_subnet" || kind == "aws_security_group"
 	for _, id := range ids {
 		if id != "" {
-			r.Links = append(r.Links, inventory.Link{Relation: relation, Type: kind, ID: id})
+			r.Links = append(r.Links, inventory.Link{Relation: relation, Type: kind, ID: id, Inferred: inferred})
 		}
 	}
 }
 
-func computePrincipal(r *inventory.Resource, relation, raw string) error {
+// Only access principals and chained target roles can cross account boundaries.
+func computePrincipal(relation, raw, region, account string) (inventory.Link, error) {
 	a, err := arn.Parse(raw)
 	kind, path, ok := strings.Cut(a.Resource, "/")
-	if err != nil || a.Partition == "" || a.Service != "iam" || a.Region != "" || len(a.AccountID) != 12 || strings.Trim(a.AccountID, "0123456789") != "" || !ok || (kind != "role" && (relation != "principal" || kind != "user")) || path == "" || strings.HasSuffix(path, "/") {
-		return errComputeMetadata
+	name := arnLastSegment(path, "/")
+	if err != nil || a.Partition != inventory.AWSPartition(region) || a.Service != "iam" || a.Region != "" ||
+		!accountNumber.MatchString(a.AccountID) || account != "" && account != a.AccountID ||
+		!ok || kind != "role" && (relation != "principal" || kind != "user") || !computeID("aws_iam_role", name) {
+		return inventory.Link{}, errComputeMetadata
 	}
-	r.Links = append(r.Links, inventory.Link{Relation: relation, Type: "aws_iam_" + kind, ID: arnLastSegment(path, "/"), Region: "global", Account: a.AccountID})
-	return nil
+	return inventory.Link{Relation: relation, Type: "aws_iam_" + kind, ID: name, Region: "global", Account: a.AccountID}, nil
+}
+
+func computeChild(resource, prefix string) bool {
+	suffix, ok := strings.CutPrefix(resource, prefix)
+	return ok && suffix != "" && !strings.Contains(suffix, "/")
 }
 
 func computeStatus(r *inventory.Resource, status string) {
@@ -105,6 +135,9 @@ func inventoryEKS(ctx context.Context, cfg aws.Config, account string, c *invent
 		}
 		return p.Clusters, p.NextToken, nil
 	}, func(cluster string) error {
+		if !computeID("aws_eks_cluster", cluster) {
+			return errComputeMetadata
+		}
 		switch c.Type {
 		case "aws_eks_cluster":
 			p, err := client.DescribeCluster(ctx, &eks.DescribeClusterInput{Name: &cluster})
@@ -115,8 +148,32 @@ func inventoryEKS(ctx context.Context, cfg aws.Config, account string, c *invent
 			if v == nil || aws.ToString(v.Name) != cluster || computeARN(aws.ToString(v.Arn), "eks", cfg.Region, account) != "cluster/"+cluster {
 				return errComputeMetadata
 			}
+			role, err := computePrincipal("cluster-role", aws.ToString(v.RoleArn), cfg.Region, account)
+			if err != nil {
+				return err
+			}
 			config := map[string]string{"version": aws.ToString(v.Version)}
+			links := []inventory.Link{role}
+			if auto := v.ComputeConfig; auto != nil && auto.NodeRoleArn != nil {
+				node, err := computePrincipal("auto-mode-node-role", *auto.NodeRoleArn, cfg.Region, account)
+				if err != nil {
+					return err
+				}
+				links = append(links, node)
+			}
+			for _, encryption := range v.EncryptionConfig {
+				if encryption.Provider == nil {
+					return errComputeMetadata
+				}
+				key, err := arn.Parse(aws.ToString(encryption.Provider.KeyArn))
+				id, ok := strings.CutPrefix(key.Resource, "key/")
+				if err != nil || key.Service != "kms" || key.Partition != inventory.AWSPartition(cfg.Region) || key.Region != cfg.Region || !accountNumber.MatchString(key.AccountID) || !ok || !computeID("aws_kms_key", id) {
+					return errComputeMetadata
+				}
+				links = append(links, inventory.Link{Relation: "encryption_key", Type: "aws_kms_key", ID: id, Account: key.AccountID, Region: key.Region})
+			}
 			r := addObservation(c, account, cluster, cluster, account, false, config)
+			r.Links = links
 			computeStatus(r, string(v.Status))
 			if v.AccessConfig != nil {
 				config["authentication_mode"] = string(v.AccessConfig.AuthenticationMode)
@@ -129,7 +186,7 @@ func inventoryEKS(ctx context.Context, cfg aws.Config, account string, c *invent
 				computeLinks(r, "security-group", "aws_security_group", net.SecurityGroupIds...)
 				computeLinks(r, "cluster-security-group", "aws_security_group", aws.ToString(net.ClusterSecurityGroupId))
 			}
-			return computePrincipal(r, "cluster-role", aws.ToString(v.RoleArn))
+			return nil
 		case "aws_eks_node_group":
 			return computeNames(ctx, c, func(t *string) ([]string, *string, error) {
 				p, err := client.ListNodegroups(ctx, &eks.ListNodegroupsInput{ClusterName: &cluster, NextToken: t})
@@ -138,19 +195,30 @@ func inventoryEKS(ctx context.Context, cfg aws.Config, account string, c *invent
 				}
 				return p.Nodegroups, p.NextToken, nil
 			}, func(name string) error {
+				if !computeID(c.Type, cluster+":"+name) {
+					return errComputeMetadata
+				}
 				p, err := client.DescribeNodegroup(ctx, &eks.DescribeNodegroupInput{ClusterName: &cluster, NodegroupName: &name})
 				if err != nil {
 					return err
 				}
 				v := p.Nodegroup
-				if v == nil || aws.ToString(v.ClusterName) != cluster || aws.ToString(v.NodegroupName) != name || !strings.HasPrefix(computeARN(aws.ToString(v.NodegroupArn), "eks", cfg.Region, account), "nodegroup/"+cluster+"/"+name+"/") {
+				if v == nil || aws.ToString(v.ClusterName) != cluster || aws.ToString(v.NodegroupName) != name || !computeChild(computeARN(aws.ToString(v.NodegroupArn), "eks", cfg.Region, account), "nodegroup/"+cluster+"/"+name+"/") {
 					return errComputeMetadata
+				}
+				role, err := computePrincipal("node-role", aws.ToString(v.NodeRole), cfg.Region, account)
+				if err != nil {
+					return err
 				}
 				r := addObservation(c, account, cluster+":"+name, name, account, false, map[string]string{"version": aws.ToString(v.Version), "capacity_type": string(v.CapacityType), "ami_type": string(v.AmiType)})
 				computeStatus(r, string(v.Status))
 				computeLinks(r, "cluster", "aws_eks_cluster", cluster)
 				computeLinks(r, "subnet", "aws_subnet", v.Subnets...)
+				if v.RemoteAccess != nil {
+					computeLinks(r, "remote-access-source", "aws_security_group", v.RemoteAccess.SourceSecurityGroups...)
+				}
 				if v.Resources != nil {
+					computeLinks(r, "remote-access-group", "aws_security_group", aws.ToString(v.Resources.RemoteAccessSecurityGroup))
 					for _, g := range v.Resources.AutoScalingGroups {
 						computeLinks(r, "backing-group", "aws_autoscaling_group", aws.ToString(g.Name))
 					}
@@ -158,7 +226,8 @@ func inventoryEKS(ctx context.Context, cfg aws.Config, account string, c *invent
 				if v.LaunchTemplate != nil {
 					computeLinks(r, "launch-template", "aws_launch_template", aws.ToString(v.LaunchTemplate.Id))
 				}
-				return computePrincipal(r, "node-role", aws.ToString(v.NodeRole))
+				r.Links = append(r.Links, role)
+				return nil
 			})
 		case "aws_eks_addon":
 			return computeNames(ctx, c, func(t *string) ([]string, *string, error) {
@@ -168,6 +237,9 @@ func inventoryEKS(ctx context.Context, cfg aws.Config, account string, c *invent
 				}
 				return p.Addons, p.NextToken, nil
 			}, func(name string) error {
+				if !computeID(c.Type, cluster+":"+name) {
+					return errComputeMetadata
+				}
 				// DescribeAddon would fetch the full user-supplied configuration.
 				r := inventory.Resource{ID: cluster + ":" + name, Name: name, Ownership: "unknown"}
 				computeLinks(&r, "cluster", "aws_eks_cluster", cluster)
@@ -183,6 +255,7 @@ func inventoryEKS(ctx context.Context, cfg aws.Config, account string, c *invent
 }
 
 func inventoryPodIdentities(ctx context.Context, client *eksSDKReader, c *inventory.Collection, account, region, cluster string) error {
+	seen := computeSeen{}
 	return inventoryPages(ctx, c, func(t *string) (*string, error) {
 		p, err := client.ListPodIdentityAssociations(ctx, &eks.ListPodIdentityAssociationsInput{ClusterName: &cluster, NextToken: t})
 		if err != nil {
@@ -193,7 +266,7 @@ func inventoryPodIdentities(ctx context.Context, client *eksSDKReader, c *invent
 		}
 		for _, summary := range p.Associations {
 			id := aws.ToString(summary.AssociationId)
-			if id == "" {
+			if !podAssociationID.MatchString(id) || !seen.first(id) || summary.ClusterName != nil && *summary.ClusterName != cluster {
 				return nil, errComputeMetadata
 			}
 			out, err := client.DescribePodIdentityAssociation(ctx, &eks.DescribePodIdentityAssociationInput{ClusterName: &cluster, AssociationId: &id})
@@ -205,25 +278,40 @@ func inventoryPodIdentities(ctx context.Context, client *eksSDKReader, c *invent
 				return nil, errComputeMetadata
 			}
 			owner := aws.ToString(v.OwnerArn)
-			if summary.OwnerArn != nil && owner != *summary.OwnerArn {
+			if summary.OwnerArn != nil && owner != *summary.OwnerArn ||
+				summary.AssociationArn != nil && *summary.AssociationArn != *v.AssociationArn ||
+				summary.Namespace != nil && *summary.Namespace != *v.Namespace ||
+				summary.ServiceAccount != nil && *summary.ServiceAccount != *v.ServiceAccount {
 				return nil, errComputeMetadata
+			}
+			role, err := computePrincipal("pod-role", aws.ToString(v.RoleArn), region, account)
+			if err != nil {
+				return nil, err
+			}
+			var target inventory.Link
+			if v.TargetRoleArn != nil {
+				target, err = computePrincipal("target-role", *v.TargetRoleArn, region, "")
+				if err != nil {
+					return nil, err
+				}
+			}
+			var addon string
+			if owner != "" {
+				parts := strings.Split(computeARN(owner, "eks", region, account), "/")
+				if len(parts) != 4 || parts[0] != "addon" || parts[1] != cluster || !computeID("aws_eks_addon", cluster+":"+parts[2]) || parts[3] == "" {
+					return nil, errComputeMetadata
+				}
+				addon = cluster + ":" + parts[2]
 			}
 			r := addObservation(c, account, cluster+","+id, *v.ServiceAccount, account, owner != "", map[string]string{"cluster_name": cluster, "namespace": *v.Namespace, "service_account": *v.ServiceAccount, "role_arn": aws.ToString(v.RoleArn)})
 			computeLinks(r, "cluster", "aws_eks_cluster", cluster)
-			if owner != "" {
-				parts := strings.Split(computeARN(owner, "eks", region, account), "/")
-				if len(parts) == 4 && parts[0] == "addon" && parts[1] == cluster && parts[2] != "" {
-					r.Evidence = []string{"eks-addon-owned"}
-					computeLinks(r, "managed-by", "aws_eks_addon", cluster+":"+parts[2])
-				}
+			if addon != "" {
+				r.Evidence = []string{"eks-addon-owned"}
+				computeLinks(r, "managed-by", "aws_eks_addon", addon)
 			}
-			if err := computePrincipal(r, "pod-role", aws.ToString(v.RoleArn)); err != nil {
-				return nil, err
-			}
+			r.Links = append(r.Links, role)
 			if v.TargetRoleArn != nil {
-				if err := computePrincipal(r, "target-role", *v.TargetRoleArn); err != nil {
-					return nil, err
-				}
+				r.Links = append(r.Links, target)
 			}
 		}
 		return p.NextToken, nil
@@ -239,9 +327,9 @@ func inventoryEKSAccess(ctx context.Context, client *eksSDKReader, c *inventory.
 		return p.AccessEntries, p.NextToken, nil
 	}, func(principal string) error {
 		entry := cluster + ":" + principal
-		var ref inventory.Resource
-		if err := computePrincipal(&ref, "principal", principal); err != nil {
-			return err
+		ref, err := computePrincipal("principal", principal, region, "")
+		if err != nil || !computeID("aws_eks_access_entry", entry) {
+			return errComputeMetadata
 		}
 		if c.Type == "aws_eks_access_entry" {
 			p, err := client.DescribeAccessEntry(ctx, &eks.DescribeAccessEntryInput{ClusterName: &cluster, PrincipalArn: &principal})
@@ -249,7 +337,8 @@ func inventoryEKSAccess(ctx context.Context, client *eksSDKReader, c *inventory.
 				return err
 			}
 			v := p.AccessEntry
-			if v == nil || aws.ToString(v.ClusterName) != cluster || aws.ToString(v.PrincipalArn) != principal || !strings.HasPrefix(computeARN(aws.ToString(v.AccessEntryArn), "eks", region, account), "access-entry/"+cluster+"/") || aws.ToString(v.Type) == "" {
+			prefix := "access-entry/" + cluster + "/" + strings.TrimPrefix(ref.Type, "aws_iam_") + "/" + ref.Account + "/" + ref.ID + "/"
+			if v == nil || aws.ToString(v.ClusterName) != cluster || aws.ToString(v.PrincipalArn) != principal || !computeChild(computeARN(aws.ToString(v.AccessEntryArn), "eks", region, account), prefix) || aws.ToString(v.Type) == "" {
 				return errComputeMetadata
 			}
 			r := addObservation(c, account, entry, "", account, false, map[string]string{"type": *v.Type})
@@ -257,13 +346,15 @@ func inventoryEKSAccess(ctx context.Context, client *eksSDKReader, c *inventory.
 				r.Ownership = "unknown"
 				r.Evidence = []string{"nonstandard-access-entry"}
 			}
-			r.Links = ref.Links
+			r.Links = append(r.Links, ref)
 			computeLinks(r, "cluster", "aws_eks_cluster", cluster)
 			return nil
 		}
 		if strings.Contains(principal, "#") {
 			return errComputeMetadata
 		}
+		seen := computeSeen{}
+		prefix := "arn:" + inventory.AWSPartition(region) + ":eks::aws:cluster-access-policy/"
 		return inventoryPages(ctx, c, func(t *string) (*string, error) {
 			p, err := client.ListAssociatedAccessPolicies(ctx, &eks.ListAssociatedAccessPoliciesInput{ClusterName: &cluster, PrincipalArn: &principal, NextToken: t})
 			if err != nil {
@@ -275,17 +366,33 @@ func inventoryEKSAccess(ctx context.Context, client *eksSDKReader, c *inventory.
 			for _, v := range p.AssociatedAccessPolicies {
 				policy := aws.ToString(v.PolicyArn)
 				scope := v.AccessScope
-				if !strings.HasPrefix(computeARN(policy, "eks", "", "aws"), "cluster-access-policy/") || scope == nil || scope.Type == "" {
+				id := cluster + "#" + principal + "#" + policy
+				if !strings.HasPrefix(policy, prefix) || !computeID(c.Type, id) || !seen.first(policy) || scope == nil {
 					return nil, errComputeMetadata
 				}
 				config := map[string]string{"scope": string(scope.Type)}
-				if len(scope.Namespaces) > 0 {
+				switch scope.Type {
+				case "cluster":
+					if len(scope.Namespaces) != 0 {
+						return nil, errComputeMetadata
+					}
+				case "namespace":
+					if len(scope.Namespaces) == 0 {
+						return nil, errComputeMetadata
+					}
 					slices.Sort(scope.Namespaces)
+					for i, ns := range scope.Namespaces {
+						if ns == "" || strings.Contains(ns, ",") || i > 0 && scope.Namespaces[i-1] == ns {
+							return nil, errComputeMetadata
+						}
+					}
 					config["namespaces"] = strings.Join(scope.Namespaces, ",")
+				default:
+					return nil, errComputeMetadata
 				}
 				// The policy belongs to AWS, and the principal may be in another account.
 				// Neither proves who controls this attachment.
-				r := inventory.Resource{ID: cluster + "#" + principal + "#" + policy, Ownership: "unknown", Config: config}
+				r := inventory.Resource{ID: id, Ownership: "unknown", Config: config}
 				computeLinks(&r, "access-entry", "aws_eks_access_entry", entry)
 				c.Resources = append(c.Resources, r)
 			}
@@ -296,6 +403,7 @@ func inventoryEKSAccess(ctx context.Context, client *eksSDKReader, c *inventory.
 
 func inventoryASG(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
 	svc := (*autoscalingSDKReader)(autoscaling.NewFromConfig(cfg))
+	seen := computeSeen{}
 	return inventoryPages(ctx, c, func(t *string) (*string, error) {
 		p, err := svc.DescribeAutoScalingGroups(ctx, &autoscaling.DescribeAutoScalingGroupsInput{NextToken: t, IncludeInstances: aws.Bool(false), IncludeManagedResources: aws.Bool(true)})
 		if err != nil {
@@ -308,10 +416,21 @@ func inventoryASG(ctx context.Context, cfg aws.Config, account string, c *invent
 			v := &p.AutoScalingGroups[i]
 			name := aws.ToString(v.AutoScalingGroupName)
 			resource := computeARN(aws.ToString(v.AutoScalingGroupARN), "autoscaling", cfg.Region, account)
-			if name == "" || !strings.HasPrefix(resource, "autoScalingGroup:") || !strings.HasSuffix(resource, ":autoScalingGroupName/"+name) || v.MinSize == nil || v.MaxSize == nil || v.DesiredCapacity == nil {
+			groupID, groupName, ok := strings.Cut(strings.TrimPrefix(resource, "autoScalingGroup:"), ":autoScalingGroupName/")
+			if !seen.first(name) || !computeID(c.Type, name) || !strings.HasPrefix(resource, "autoScalingGroup:") || !ok || groupID == "" || strings.Contains(groupID, ":") || groupName != name || v.MinSize == nil || v.MaxSize == nil || v.DesiredCapacity == nil {
 				return nil, errComputeMetadata
 			}
+			var serviceRole inventory.Link
+			if v.ServiceLinkedRoleARN != nil {
+				serviceRole, err = computePrincipal("service-linked-role", *v.ServiceLinkedRoleARN, cfg.Region, account)
+				if err != nil {
+					return nil, err
+				}
+			}
 			r := addObservation(c, account, name, name, account, false, map[string]string{"min_size": strconv.Itoa(int(*v.MinSize)), "max_size": strconv.Itoa(int(*v.MaxSize)), "desired_capacity": strconv.Itoa(int(*v.DesiredCapacity))})
+			if v.ServiceLinkedRoleARN != nil {
+				r.Links = append(r.Links, serviceRole)
+			}
 			var controllers []string
 			if v.Operator != nil {
 				controllers = append(controllers, "autoscaling-operator-managed")
@@ -361,6 +480,7 @@ func inventoryASG(ctx context.Context, cfg aws.Config, account string, c *invent
 
 func inventoryLaunchTemplates(ctx context.Context, cfg aws.Config, _ string, c *inventory.Collection) error {
 	svc := (*ec2SDKReader)(ec2.NewFromConfig(cfg))
+	seen := computeSeen{}
 	return inventoryPages(ctx, c, func(t *string) (*string, error) {
 		p, err := svc.DescribeLaunchTemplates(ctx, &ec2.DescribeLaunchTemplatesInput{NextToken: t, IncludeManagedResources: aws.Bool(true)})
 		if err != nil {
@@ -370,7 +490,7 @@ func inventoryLaunchTemplates(ctx context.Context, cfg aws.Config, _ string, c *
 			return nil, errComputeMetadata
 		}
 		for _, v := range p.LaunchTemplates {
-			if aws.ToString(v.LaunchTemplateId) == "" || aws.ToString(v.LaunchTemplateName) == "" || v.DefaultVersionNumber == nil || v.LatestVersionNumber == nil {
+			if !computeID(c.Type, aws.ToString(v.LaunchTemplateId)) || !seen.first(*v.LaunchTemplateId) || aws.ToString(v.LaunchTemplateName) == "" || v.DefaultVersionNumber == nil || v.LatestVersionNumber == nil || *v.DefaultVersionNumber < 1 || *v.LatestVersionNumber < *v.DefaultVersionNumber {
 				return nil, errComputeMetadata
 			}
 			// CreatedBy identifies an actor, not necessarily the template owner.
@@ -390,7 +510,9 @@ func inventoryLaunchTemplates(ctx context.Context, cfg aws.Config, _ string, c *
 					r.Evidence = append(r.Evidence, "eks-nodegroup-tag")
 				case "karpenter.sh/nodepool", "karpenter.k8s.aws/ec2nodeclass":
 					r.Ownership = "external"
-					r.Evidence = append(r.Evidence, "karpenter-tag")
+					if !slices.Contains(r.Evidence, "karpenter-tag") {
+						r.Evidence = append(r.Evidence, "karpenter-tag")
+					}
 				case "aws:cloudformation:stack-id":
 					r.Ownership = "external"
 					r.Evidence = append(r.Evidence, "cloudformation-stack-tag")
@@ -412,7 +534,7 @@ func inventoryECS(ctx context.Context, cfg aws.Config, account string, c *invent
 		return p.ClusterArns, p.NextToken, nil
 	}, func(cluster string) error {
 		name, ok := strings.CutPrefix(computeARN(cluster, "ecs", cfg.Region, account), "cluster/")
-		if !ok || name == "" || strings.Contains(name, "/") {
+		if !ok || !ecsInventoryName.MatchString(name) {
 			return errComputeMetadata
 		}
 		if c.Type == "aws_ecs_cluster" {
@@ -422,7 +544,7 @@ func inventoryECS(ctx context.Context, cfg aws.Config, account string, c *invent
 		// DescribeServices includes arbitrary Service Connect log options and
 		// events. Query both management types directly, instead of relying on
 		// the default visibility of ECS-managed Express services.
-		seen := make(map[string]bool)
+		seen := computeSeen{}
 		for _, management := range []ecstypes.ResourceManagementType{ecstypes.ResourceManagementTypeCustomer, ecstypes.ResourceManagementTypeEcs} {
 			err := inventoryPages(ctx, c, func(t *string) (*string, error) {
 				p, err := svc.ListServices(ctx, &ecs.ListServicesInput{Cluster: &cluster, NextToken: t, ResourceManagementType: management})
@@ -442,13 +564,12 @@ func inventoryECS(ctx context.Context, cfg aws.Config, account string, c *invent
 						// Legacy service ARNs are only unique within their cluster.
 						service = path
 						id = cluster + "#" + id
-					} else if parent != name || service == "" || strings.Contains(service, "/") {
+					} else if parent != name {
 						return nil, errComputeMetadata
 					}
-					if seen[service] {
+					if !ecsInventoryName.MatchString(service) || !seen.first(service) {
 						return nil, errComputeMetadata
 					}
-					seen[service] = true
 					r := inventory.Resource{ID: id, Name: service, Ownership: "unknown", Config: map[string]string{"resource_management_type": string(management)}}
 					if management == ecstypes.ResourceManagementTypeEcs {
 						r.Ownership = "external"
@@ -468,6 +589,7 @@ func inventoryECS(ctx context.Context, cfg aws.Config, account string, c *invent
 }
 
 func inventoryECSDefinitions(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
+	seen := computeSeen{}
 	svc := (*ecsSDKReader)(ecs.NewFromConfig(cfg))
 	return inventoryPages(ctx, c, func(t *string) (*string, error) {
 		p, err := svc.ListTaskDefinitions(ctx, &ecs.ListTaskDefinitionsInput{NextToken: t, Status: ecstypes.TaskDefinitionStatusActive})
@@ -479,11 +601,12 @@ func inventoryECSDefinitions(ctx context.Context, cfg aws.Config, account string
 		}
 		for _, id := range p.TaskDefinitionArns {
 			path, ok := strings.CutPrefix(computeARN(id, "ecs", cfg.Region, account), "task-definition/")
-			family, rev, err := ecsTaskDefinitionRevision(id)
-			if !ok || err != nil || strings.Count(path, ":") != 1 || strings.Contains(path, "/") {
+			family, revision, _ := strings.Cut(path, ":")
+			rev, err := strconv.Atoi(revision)
+			if !ok || !ecsInventoryName.MatchString(family) || err != nil || rev <= 0 || strconv.Itoa(rev) != revision || !seen.first(id) {
 				return nil, errComputeMetadata
 			}
-			addObservation(c, account, id, arnLastSegment(family, "/"), account, false, map[string]string{"revision": strconv.Itoa(rev)})
+			addObservation(c, account, id, family, account, false, map[string]string{"revision": revision})
 		}
 		return p.NextToken, nil
 	})
@@ -495,6 +618,7 @@ func inventoryECSDefinitions(ctx context.Context, cfg aws.Config, account string
 func inventoryLambda(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
 	const query = `SELECT arn, configuration.functionName, configuration.runtime, configuration.packageType, configuration.memorySize, configuration.timeout, configuration.role, configuration.vpcConfig.subnetIds, configuration.vpcConfig.securityGroupIds WHERE resourceType = 'AWS::Lambda::Function'`
 	svc := (*configserviceSDKReader)(configservice.NewFromConfig(cfg))
+	seen := computeSeen{}
 	return inventoryPages(ctx, c, func(t *string) (*string, error) {
 		p, err := svc.SelectResourceConfig(ctx, &configservice.SelectResourceConfigInput{Expression: aws.String(query), NextToken: t})
 		if err != nil {
@@ -517,14 +641,16 @@ func inventoryLambda(ctx context.Context, cfg aws.Config, account string, c *inv
 				return nil, errComputeMetadata
 			}
 			v := data.Configuration
-			if v.FunctionName == "" || computeARN(data.ARN, "lambda", cfg.Region, account) != "function:"+v.FunctionName {
+			if !computeID(c.Type, v.FunctionName) || !seen.first(v.FunctionName) || computeARN(data.ARN, "lambda", cfg.Region, account) != "function:"+v.FunctionName {
 				return nil, errComputeMetadata
 			}
 			r := inventory.Resource{ID: v.FunctionName, Name: v.FunctionName, Ownership: "unknown", Evidence: []string{"config-recording"}, Config: map[string]string{"runtime": v.Runtime, "package_type": v.PackageType, "memory_size": v.MemorySize.String(), "timeout": v.Timeout.String()}}
 			if v.Role != "" {
-				if err := computePrincipal(&r, "execution-role", v.Role); err != nil {
+				role, err := computePrincipal("execution-role", v.Role, cfg.Region, account)
+				if err != nil {
 					return nil, err
 				}
+				r.Links = append(r.Links, role)
 			}
 			computeLinks(&r, "subnet", "aws_subnet", v.VPCConfig.SubnetIDs...)
 			computeLinks(&r, "security-group", "aws_security_group", v.VPCConfig.SecurityGroupIDs...)

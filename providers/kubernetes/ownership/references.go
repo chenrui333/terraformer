@@ -34,6 +34,8 @@ func (e *Evidence) dependencies(gk, ns string, object, spec map[string]any) {
 				e.awsID(selector.relation, selector.prefix, asMap(term)["id"])
 			}
 		}
+	case "/ServiceAccount":
+		e.imagePullSecrets(ns, object)
 	case "/Pod":
 		e.pod(ns, spec)
 	case "apps/Deployment", "apps/DaemonSet", "apps/ReplicaSet", "apps/StatefulSet", "batch/Job", "/ReplicationController":
@@ -71,7 +73,7 @@ func (e *Evidence) dependencies(gk, ns string, object, spec map[string]any) {
 		}
 	case "networking.k8s.io/IngressClass":
 		ref := field(spec, "parameters")
-		if ref["apiGroup"] == "elbv2.k8s.aws" && ref["kind"] == "IngressClassParams" {
+		if ref["apiGroup"] == "elbv2.k8s.aws" && ref["kind"] == "IngressClassParams" && (ref["scope"] == nil || ref["scope"] == "Cluster") && ref["namespace"] == nil {
 			e.add("ingress-class-params", ref["name"])
 		}
 	case "elbv2.k8s.aws/IngressClassParams":
@@ -106,11 +108,15 @@ func (e *Evidence) awsID(relation, prefix string, raw any) {
 	}
 }
 
-func (e *Evidence) pod(ns string, spec map[string]any) {
-	e.namespaced("service-account", ns, spec["serviceAccountName"])
+func (e *Evidence) imagePullSecrets(ns string, spec map[string]any) {
 	for _, raw := range list(spec, "imagePullSecrets") {
 		e.namespaced("secret", ns, asMap(raw)["name"])
 	}
+}
+
+func (e *Evidence) pod(ns string, spec map[string]any) {
+	e.namespaced("service-account", ns, spec["serviceAccountName"])
+	e.imagePullSecrets(ns, spec)
 	for _, key := range []string{"initContainers", "containers", "ephemeralContainers"} {
 		for _, raw := range list(spec, key) {
 			c := asMap(raw)

@@ -21,5 +21,7 @@ docker run --rm --network=none --cap-drop=ALL --security-opt=no-new-privileges -
   --tmpfs /tmp:rw,noexec,nosuid,size=32m "${hosts[@]}" \
   -v "$work:/tls:ro" -v "$binary:/tools/terraformer:ro" \
   -v "$PWD/tests/cli:/tests/cli:ro" -v "$PWD/cmd/testdata/inventory:/cmd/testdata/inventory:ro" \
+  -v "$PWD/cmd/testdata/compare:/cmd/testdata/compare:ro" \
+  -v "$PWD/internal/adoption/testdata/workspaces:/internal/adoption/testdata/workspaces:ro" \
   python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 \
   python3 -B /tests/cli/workflow.py /tools/terraformer "$profile"

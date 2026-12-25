@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/chenrui333/terraformer/internal/inventory"
 )
 
 const roles = `{"version":1,"provider":"aws","account":"111111111111","region":"global","collections":[{"type":"aws_iam_role","status":"complete","resources":[{"id":"app","ownership":"account","dependencies":["arn:aws:iam::111111111111:root","ec2.amazonaws.com"],"config":{"max_session_seconds":"3600"}}]}]}`
@@ -24,6 +26,33 @@ func compareJSON(t *testing.T, left, right, rules string) Report {
 		t.Fatal(err)
 	}
 	return report
+}
+
+func TestCompareSnapshotsReusesNormalizedInputs(t *testing.T) {
+	read := func(input string) inventory.Snapshot {
+		t.Helper()
+		s, err := inventory.Read(strings.NewReader(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	rightJSON := strings.NewReplacer("111111111111", "222222222222", "3600", "7200").Replace(roles)
+	left, right := read(roles), read(rightJSON)
+	if _, err := CompareSnapshots(right, left, strings.NewReader(roleMap)); err == nil {
+		t.Fatal("reversed comparison accepted directional mapping")
+	}
+	r, err := CompareSnapshots(left, right, strings.NewReader(roleMap))
+	if err != nil || r.Compared != 1 || len(r.Findings) != 1 || r.Findings[0].Kind != "expected" {
+		t.Fatalf("mapped comparison: %+v, %v", r, err)
+	}
+	r, err = CompareSnapshots(left, right, nil)
+	if err != nil || r.Compared != 0 || len(r.Findings) != 2 || r.Findings[0].Kind != "ambiguous" {
+		t.Fatalf("unmapped comparison inherited cross-account matches: %+v, %v", r, err)
+	}
+	if !reflect.DeepEqual(left, read(roles)) || !reflect.DeepEqual(right, read(rightJSON)) {
+		t.Fatal("comparison modified normalized inputs")
+	}
 }
 
 func TestRoleRelationships(t *testing.T) {
@@ -84,6 +113,25 @@ func TestDirectionalExpectations(t *testing.T) {
 				t.Fatalf("unexpected finding: %+v", r)
 			}
 		})
+	}
+}
+
+func TestExpectationNeedsEvidenceOnBothSides(t *testing.T) {
+	left := strings.Replace(roles, `"max_session_seconds":"3600"`, "", 1)
+	right := strings.ReplaceAll(left, "111111111111", "222222222222")
+	r := compareJSON(t, left, right, roleMap)
+	if len(r.Findings) != 1 || r.Findings[0].Field != "max_session_seconds" || r.Findings[0].Kind != "unknown" ||
+		r.Migration[0].Readiness != "incomplete" || r.Migration[0].Configuration != (Parity{Unknown: 1, Unobserved: 1}) {
+		t.Fatalf("missing expected observations silently skipped: %+v", r)
+	}
+}
+
+func TestDuplicateSnapshotIDsRejected(t *testing.T) {
+	duplicate := strings.Replace(roles, `"resources":[`, `"resources":[{"id":"app","ownership":"account"},`, 1)
+	for _, inputs := range [][2]string{{duplicate, roles}, {roles, duplicate}} {
+		if _, err := Compare(strings.NewReader(inputs[0]), strings.NewReader(inputs[1]), nil); err == nil {
+			t.Fatal("duplicate ID shadowed an observed role")
+		}
 	}
 }
 
