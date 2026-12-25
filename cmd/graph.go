@@ -35,6 +35,9 @@ func newGraphCmd() *cobra.Command {
 			if cmd.Flags().Changed("report") {
 				return errors.New("graph writes only to stdout")
 			}
+			if cmd.Flags().Changed("root") && root == "" {
+				return errors.New("--root requires a full node key")
+			}
 			snapshots := make([]inventory.Snapshot, 0, len(paths))
 			for i, path := range paths {
 				f, err := os.Open(path)

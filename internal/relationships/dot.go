@@ -8,21 +8,25 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strings"
 )
+
+var dotComment = strings.NewReplacer("\n", `\n`, "\r", `\r`)
 
 // DOT keeps edge direction even when the selection was made in reverse.
 func (r Report) DOT(out io.Writer) error {
 	w := bufio.NewWriter(out)
 	fmt.Fprintln(w, "digraph inventory {")
 	for _, scope := range slices.Sorted(maps.Keys(r.Coverage)) {
-		fmt.Fprintf(w, "  // %s: %s\n", scope, r.Coverage[scope])
+		fmt.Fprintf(w, "  // %s: %s\n", dotComment.Replace(scope), dotComment.Replace(r.Coverage[scope]))
 	}
 	for _, n := range r.Nodes {
 		status := n.Ownership
 		if n.Unresolved {
 			status = "unresolved"
 		}
-		fmt.Fprintf(w, "  %q [label=\"%s\\n%s; dependents=%d\"];\n", n.Key, n.Key, status, n.Dependents)
+		label := fmt.Sprintf("%s\n%s; dependents=%d", n.Key, status, n.Dependents)
+		fmt.Fprintf(w, "  %q [label=%q];\n", n.Key, label)
 	}
 	for i, g := range r.MigrationOrder {
 		if !g.Cycle {
