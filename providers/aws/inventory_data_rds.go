@@ -44,6 +44,7 @@ func dataInstanceLinks(r *inventory.Resource, v *rdstypes.DBInstance) {
 	if r == nil || r.Ownership == "external" {
 		return
 	}
+	storageInstanceReplication(r, v)
 	for _, g := range v.DBParameterGroups {
 		dataLink(r, "parameter-group", "aws_db_parameter_group", aws.ToString(g.DBParameterGroupName))
 	}
@@ -64,6 +65,7 @@ func dataClusterLinks(r *inventory.Resource, v *rdstypes.DBCluster) {
 		return
 	}
 	dataKey(r, "encryption-key", v.KmsKeyId)
+	storageClusterReplication(r, v)
 	for _, g := range v.DBClusterOptionGroupMemberships {
 		dataLink(r, "option-group", "aws_db_option_group", aws.ToString(g.DBClusterOptionGroupName))
 	}

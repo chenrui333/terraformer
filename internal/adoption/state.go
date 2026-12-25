@@ -4,6 +4,7 @@
 package adoption
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -136,6 +137,44 @@ func canonical(typ string) string {
 
 func conflicts(evidence, expected string) bool {
 	return evidence != "" && evidence != expected
+}
+
+// These AWS resources have a regionless ARN even though provider v6
+// records the regional endpoint used to manage them.
+func globalStorageARNParts(typ string) (service, prefix string) {
+	switch typ {
+	case "aws_rds_global_cluster":
+		return "rds", "global-cluster:"
+	case "aws_elasticache_global_replication_group":
+		return "elasticache", "globalreplicationgroup:"
+	}
+	return "", ""
+}
+
+func (i *instance) normalizeStorageScope(s *scope, typ string, partition *string) bool {
+	service, prefix := globalStorageARNParts(typ)
+	if service == "" {
+		return true
+	}
+	management := cmp.Or(i.Attributes.Region, i.Identity.Region, s.Region)
+	if conflicts(i.Identity.Region, management) || s.Region != "global" && management != s.Region {
+		return false
+	}
+	s.Region = "global"
+	if management != "global" && !s.acceptPartition(inventory.AWSPartition(management), partition) {
+		return false
+	}
+	if value := cmp.Or(i.Attributes.ARN, i.Identity.ARN); value != "" {
+		parts := strings.SplitN(value, ":", 6)
+		if len(parts) != 6 || parts[0] != "arn" || parts[2] != service || parts[3] != "" ||
+			parts[4] != s.Account || parts[5] != prefix+i.Attributes.ID || !s.acceptPartition(parts[1], partition) {
+			return false
+		}
+	}
+	// Only the management region is consumed here. matches still checks
+	// the account, identity ID and agreement between both ARN projections.
+	i.Attributes.Region, i.Identity.Region = "", ""
+	return true
 }
 
 func (i *instance) matches(s scope, typ string, bound bool, partition *string) bool {
@@ -381,6 +420,9 @@ func (c *comparison) addState(data []byte, n int) error {
 						a.ID = a.Identifier
 					}
 				}
+			}
+			if spec.Global && !i.normalizeStorageScope(&s, typ, &c.iamPartition) {
+				return ambiguousOwnership("conflicting global storage identity or management region")
 			}
 			if spec.Global != (s.Region == "global") || !i.matches(s, typ, bound, &c.iamPartition) {
 				return ambiguousOwnership("missing or conflicting identity or scope; verify state and --bind")
