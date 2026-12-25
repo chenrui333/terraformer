@@ -11,7 +11,9 @@ The report goes to stdout. A successful comparison exits zero, including when it
 
 ## Identify counterparts
 
-Within one account and region, the default key is resource type plus exact provider ID. Across accounts or regions **nothing is paired automatically**, even if names or IDs coincide. Supply reviewed correspondences from an independent source such as deployment records. A pair says that resources serve the same logical purpose, not that they are the same physical object or have the same owner.
+Within one account and region, only account-owned observations match automatically by resource type and exact provider ID. Across accounts or regions **nothing is paired automatically**, even if names or IDs coincide. Keep AWS partitions separate: version 1 global snapshots do not distinguish partitions. Supply reviewed correspondences from an independent source such as deployment records. A pair says that resources serve the same logical purpose, not that they are the same physical object or have the same owner.
+
+Use explicit pairs for `external` and `unknown` observations even in one scope. A shared resource with `owner_account` also requires the corresponding `left_owner` or `right_owner` on its pair. For example, if only the left VPC belongs to a third account, add `"left_owner": "333333333333"` to the network pair below. The mapping's top-level account remains the **observing** account. Do not set an owner for a row without `owner_account`.
 
 Example `pairs.json`:
 
@@ -41,6 +43,8 @@ Map dependency targets too. Subnets and security groups reference `aws_vpc`; DB 
 
 Collect both ends of a resource relationship. For example, include `aws_vpc` on both sides when comparing subnets. A mapping identifies counterparts but cannot establish that either endpoint was observed. Even identical VPC IDs in two subnet records are insufficient without the VPC collections.
 
+Typed `links` are compared as sets of relation, target type and resolved counterpart. Omitted scope uses the observing snapshot; a relative ID can follow a reviewed shared resource. Explicit accounts and regions must match the observed target's actual scope. A link to a different region, a global IAM target outside the regional snapshot, or a target with no exact row remains unresolved. A mapping alone cannot supply coverage. Inferred links produce `unknown`, not drift. An unresolved link withholds a change verdict for its relationship; independent configuration changes remain visible. Neither relation names nor identifiers are printed.
+
 ## Read the result
 
 `compared` counts observed resource pairs. Findings include the type, field, reason and, when supplied, logical ID. `left` and `right` are **one-based positions after sorting each collection by ID**, not IDs or original file offsets. Zero in text or an omitted position in JSON means no corresponding row. Snapshot values, IDs, names, evidence, permission strings and unknown configuration keys are not printed. Keep mapping labels free of sensitive data; protect both snapshots and mappings.
@@ -50,7 +54,34 @@ Collect both ends of a resource relationship. For example, include `aws_vpc` on 
 - `ambiguous`: a resource needs a mapping, a relationship has multiple possible targets, or a reference cannot be resolved in a complete collection. Check the source IDs as well as the mapping.
 - `unknown`: a configuration value is missing on one side, empty or null; a required VPC reference is missing; neither mapped endpoint was found; or a collection was missing, denied, unavailable or incomplete. For incomplete coverage the entire affected type is skipped, and relationships relying on it are unknown. Other observations remain comparable. Inspect collection status and recollect before drawing conclusions.
 
-The public projection is limited to:
+## Review a migration
+
+Try the synthetic cross-account EKS migration from the repository root:
+
+```sh
+terraformer compare cmd/testdata/compare/eks-east.json cmd/testdata/compare/eks-west.json \
+  --mapping cmd/testdata/compare/eks-pairs.json --json --detailed-exitcode
+```
+
+The cluster version change is expected. The worker pool still needs review because its capacity type changed. The detailed exit code reports drift; omit `--detailed-exitcode` for a zero exit on a completed comparison. Both modes write the same JSON.
+
+`migration` contains one row per resource type, sorted by type. Each row names the service, preserves `left_coverage` and `right_coverage`, and counts paired resources (`compared`) and pairs with non-account ownership on either side (`ownership_review`). The two files define the account and region group; keep those labels with your report without relying on them being printed.
+
+`configuration` counts **fields across pairs**, not resources. `equal`, `expected`, `drift` and `unknown` separate equal observations, approved changes, other changes and missing or empty observations. `unobserved` counts fields absent on both sides. Types without public configuration fields contribute no field counts.
+
+`readiness` shows the first applicable review step, in priority order:
+
+- `incomplete`: collect missing evidence or review inferred links.
+- `resolve_identity`: verify mappings and unresolved targets.
+- `review_changes`: inspect observed differences, including missing resources.
+- `review_ownership`: verify external or unknown ownership independently.
+- `no_pairs`: there were no observed pairs to assess.
+- `partial_projection`: some catalog fields were absent on both sides.
+- `observations_aligned`: no unexpected differences in the observed projection.
+
+Always inspect the findings too. Readiness is not permission to migrate, delete, import or apply. For example, a mapped database with a reviewed version change can still need `resolve_identity` because its cluster reference does not resolve.
+
+The available comparison fields come from each registered AWS inventory type. Examples:
 
 | Type | Configuration | Relationships |
 | --- | --- | --- |
