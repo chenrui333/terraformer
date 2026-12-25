@@ -88,7 +88,10 @@ func inventoryMSKCluster(c *inventory.Collection, account, region, row string, s
 			ClusterName         string
 			NumberOfBrokerNodes *int32
 			BrokerNodeGroupInfo struct{ ClientSubnets, SecurityGroups []string }
-			VpcConfigs          []struct{ SubnetIds, SecurityGroups []string }
+			VpcConfigs          []struct {
+				SubnetIDs      []string `json:"SubnetIds"`
+				SecurityGroups []string
+			}
 		} `json:"configuration"`
 		Relationships []struct {
 			Type string `json:"resourceType"`
@@ -129,7 +132,7 @@ func inventoryMSKCluster(c *inventory.Collection, account, region, row string, s
 		computeLinks(&r, "security-group", "aws_security_group", v.BrokerNodeGroupInfo.SecurityGroups...)
 	} else {
 		for _, network := range v.VpcConfigs {
-			computeLinks(&r, "subnet", "aws_subnet", network.SubnetIds...)
+			computeLinks(&r, "subnet", "aws_subnet", network.SubnetIDs...)
 			computeLinks(&r, "security-group", "aws_security_group", network.SecurityGroups...)
 		}
 	}
