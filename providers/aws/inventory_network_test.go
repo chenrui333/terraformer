@@ -52,7 +52,7 @@ func scanNetworkFixture(t *testing.T, kind string, fn discoveryHTTPClient) inven
 
 func TestInventoryNetworkEC2(t *testing.T) {
 	const table = `<routeTableId>rtb-01234567</routeTableId><vpcId>vpc-12345678</vpcId><ownerId>123456789012</ownerId>
- <associationSet><item><main>true</main></item><item><main>false</main><routeTableAssociationId>rtbassoc-12345678</routeTableAssociationId><subnetId>subnet-12345678</subnetId></item></associationSet>
+ <associationSet><item><main>true</main></item><item><main>false</main><associationState><state>associated</state></associationState><routeTableAssociationId>rtbassoc-12345678</routeTableAssociationId><subnetId>subnet-12345678</subnetId></item></associationSet>
  <routeSet><item><gatewayId>local</gatewayId></item><item><natGatewayId>nat-12345678</natGatewayId></item><item><transitGatewayId>tgw-12345678</transitGatewayId></item></routeSet>`
 	const rules = `<groupId>sg-12345678</groupId><groupOwnerId>123456789012</groupOwnerId><securityGroupRuleId>sgr-12345678</securityGroupRuleId><isEgress>false</isEgress><referencedGroupInfo><groupId>sg-22222222</groupId><userId>222222222222</userId><vpcPeeringConnectionId>pcx-22222222</vpcPeeringConnectionId></referencedGroupInfo><description>private-response</description></item>
  <item><groupId>sg-12345678</groupId><groupOwnerId>123456789012</groupOwnerId><securityGroupRuleId>sgr-87654321</securityGroupRuleId><isEgress>true</isEgress><cidrIpv4>0.0.0.0/0</cidrIpv4>`
@@ -95,7 +95,7 @@ func TestInventoryNetworkEC2(t *testing.T) {
 			`<vpcEndpointId>vpce-12345678</vpcEndpointId><vpcId>vpc-12345678</vpcId><ownerId>123456789012</ownerId><requesterManaged>true</requesterManaged><policyDocument>private-response</policyDocument>`,
 			"external", "vpce-12345678", 1, "vpc-12345678", "", ""},
 		{"aws_vpc_endpoint_service", "DescribeVpcEndpointServiceConfigurations", "serviceConfigurationSet",
-			`<serviceId>vpce-svc-12345678</serviceId><networkLoadBalancerArnSet><item>arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/net/test/1234567890abcdef</item></networkLoadBalancerArnSet>`,
+			`<serviceId>vpce-svc-12345678</serviceId><serviceState>Available</serviceState><networkLoadBalancerArnSet><item>arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/net/test/1234567890abcdef</item></networkLoadBalancerArnSet>`,
 			"account", "vpce-svc-12345678", 1, "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/net/test/1234567890abcdef", "123456789012", "us-east-1"},
 		{"aws_vpc_peering_connection", "DescribeVpcPeeringConnections", "vpcPeeringConnectionSet",
 			`<vpcPeeringConnectionId>pcx-12345678</vpcPeeringConnectionId><status><code>active</code></status><requesterVpcInfo><vpcId>vpc-22222222</vpcId><region>us-west-1</region><ownerId>222222222222</ownerId></requesterVpcInfo><accepterVpcInfo><vpcId>vpc-12345678</vpcId><region>us-east-1</region><ownerId>123456789012</ownerId></accepterVpcInfo>`,
@@ -173,6 +173,51 @@ func TestInventoryNetworkOwnershipScope(t *testing.T) {
 				t.Fatal(c)
 			}
 		})
+	}
+}
+
+func TestInventoryNetworkInactiveObjects(t *testing.T) {
+	for _, tc := range []struct{ kind, body string }{
+		{"aws_vpc_endpoint", `<DescribeVpcEndpointsResponse><vpcEndpointSet><item><vpcEndpointId>vpce-12345678</vpcEndpointId><ownerId>123456789012</ownerId><requesterManaged>false</requesterManaged><state>deleted</state></item></vpcEndpointSet></DescribeVpcEndpointsResponse>`},
+		{"aws_vpc_endpoint_service", `<DescribeVpcEndpointServiceConfigurationsResponse><serviceConfigurationSet><item><serviceId>vpce-svc-12345678</serviceId><serviceState>Failed</serviceState></item></serviceConfigurationSet></DescribeVpcEndpointServiceConfigurationsResponse>`},
+		{"aws_ec2_managed_prefix_list", `<DescribeManagedPrefixListsResponse><prefixListSet><item><prefixListId>pl-12345678</prefixListId><ownerId>123456789012</ownerId><state>delete-complete</state></item></prefixListSet></DescribeManagedPrefixListsResponse>`},
+		{"aws_route_table_association", `<DescribeRouteTablesResponse><routeTableSet><item><routeTableId>rtb-12345678</routeTableId><ownerId>123456789012</ownerId><vpcId>vpc-12345678</vpcId><associationSet><item><main>false</main><subnetId>subnet-12345678</subnetId><routeTableAssociationId>rtbassoc-12345678</routeTableAssociationId><associationState><state>disassociated</state></associationState></item></associationSet></item></routeTableSet></DescribeRouteTablesResponse>`},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			c := scanNetworkFixture(t, tc.kind, func(*http.Request) (*http.Response, error) { return discoveryXML(200, tc.body) })
+			if c.Status != inventory.Complete || len(c.Resources) != 1 || c.Resources[0].Ownership != "unknown" || !slices.Contains(c.Resources[0].Evidence, "not-active") {
+				t.Fatal(c)
+			}
+		})
+	}
+}
+
+func TestInventoryNetworkPrivateLinkInvalidTarget(t *testing.T) {
+	for _, id := range []string{testELB, strings.Replace(testELB, "app/", "net/", 1) + "/extra", strings.ReplaceAll(strings.Replace(testELB, "app/", "net/", 1), "us-east-1", "us-west-2")} {
+		c := scanNetworkFixture(t, "aws_vpc_endpoint_service", func(*http.Request) (*http.Response, error) {
+			return discoveryXML(200, `<DescribeVpcEndpointServiceConfigurationsResponse><serviceConfigurationSet><item><serviceId>vpce-svc-12345678</serviceId><serviceState>Available</serviceState><networkLoadBalancerArnSet><item>`+id+`</item></networkLoadBalancerArnSet></item></serviceConfigurationSet></DescribeVpcEndpointServiceConfigurationsResponse>`)
+		})
+		if c.Status != inventory.Incomplete || len(c.Resources) != 1 || len(c.Resources[0].Links) != 0 {
+			t.Error(c)
+		}
+	}
+}
+
+func TestInventoryNetworkDeniedFirstZone(t *testing.T) {
+	c := scanNetworkFixture(t, "aws_route53_record", func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/2013-04-01/hostedzone":
+			return discoveryXML(200, `<ListHostedZonesResponse><HostedZones><HostedZone><Id>Z123</Id><Name>example.org.</Name></HostedZone><HostedZone><Id>Z456</Id><Name>example.net.</Name></HostedZone></HostedZones></ListHostedZonesResponse>`)
+		case "/2013-04-01/hostedzone/Z123/rrset":
+			return discoveryXML(403, `<ErrorResponse><Error><Code>AccessDenied</Code><Message>private-response</Message></Error></ErrorResponse>`)
+		case "/2013-04-01/hostedzone/Z456/rrset":
+			return discoveryXML(200, `<ListResourceRecordSetsResponse><ResourceRecordSets><ResourceRecordSet><Name>example.net.</Name><Type>A</Type></ResourceRecordSet></ResourceRecordSets></ListResourceRecordSetsResponse>`)
+		}
+		t.Fatal("unexpected zone request")
+		return nil, nil
+	})
+	if c.Status != inventory.Incomplete || len(c.Resources) != 1 || c.Resources[0].ID != "Z456/example.net/A" {
+		t.Fatal(c)
 	}
 }
 
