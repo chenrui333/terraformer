@@ -19,6 +19,7 @@ import (
 func init() {
 	registerProvider("aws", newCmdAwsImporter, newAWSProvider)
 	inventorySource = awsterraformer.Inventory
+	inventorySourceV2 = awsterraformer.InventoryV2
 	awsInventoryTypes = awsterraformer.InventoryTypes()
 }
 

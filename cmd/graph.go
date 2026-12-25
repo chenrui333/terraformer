@@ -18,7 +18,7 @@ import (
 var kubernetesGraph func(path, clusterARN string, aws []inventory.Snapshot) (inventory.Snapshot, error)
 
 func newGraphCmd() *cobra.Command {
-	var paths []string
+	var paths, checksums []string
 	var root, format, clusterFile, clusterARN string
 	var reverse bool
 	cmd := &cobra.Command{
@@ -29,6 +29,9 @@ func newGraphCmd() *cobra.Command {
 			if len(paths) == 0 {
 				return errors.New("graph requires --inventory")
 			}
+			if len(checksums) != 0 && len(checksums) != len(paths) {
+				return errors.New("provide one --inventory-sha256 per --inventory in the same order")
+			}
 			if cmd.Flags().Changed("report") {
 				return errors.New("graph writes only to stdout")
 			}
@@ -38,7 +41,12 @@ func newGraphCmd() *cobra.Command {
 				if err != nil {
 					return fmt.Errorf("cannot open inventory input %d", i+1)
 				}
-				s, err := inventory.Read(f)
+				var s inventory.Snapshot
+				if len(checksums) == 0 {
+					s, err = inventory.Read(f)
+				} else {
+					s, err = inventory.ReadChecked(f, checksums[i])
+				}
 				f.Close()
 				if err != nil {
 					return fmt.Errorf("inventory input %d: %w", i+1, err)
@@ -71,6 +79,7 @@ func newGraphCmd() *cobra.Command {
 	}
 	flags := cmd.Flags()
 	flags.StringArrayVar(&paths, "inventory", nil, "Local inventory snapshot (repeatable)")
+	flags.StringArrayVar(&checksums, "inventory-sha256", nil, "Expected SHA-256 of each raw inventory file, in input order (repeatable)")
 	flags.StringVar(&root, "root", "", "Full node key to traverse from")
 	flags.BoolVar(&reverse, "reverse", false, "Follow dependents instead of dependencies from --root")
 	flags.StringVar(&format, "format", "json", "Output format: json or dot")
