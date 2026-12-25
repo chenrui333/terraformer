@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.17.0 — 2026-12-25
+
+Review infrastructure before importing it. Capture a read-only inventory,
+check which objects already appear in your state files, and compare two
+environments without accessing a remote backend.
 
 ### Inventory and adoption
 
@@ -13,6 +17,28 @@
   targets. [Compare](docs/comparison.md) checks two snapshots against reviewed
   mappings. Neither command applies changes or writes state. A failed or
   incomplete scan never establishes absence.
+
+[Try the offline walkthrough](docs/getting-started.md) or start with one
+region. Protect these files: resource IDs, network ranges and trust
+relationships can be sensitive.
+
+```sh
+umask 077
+set -C  # Do not truncate a previous snapshot.
+terraformer inventory aws --profile audit --region us-east-1 --types aws_vpc,aws_subnet > candidate.json &&
+  terraformer adopt --inventory candidate.json --state network.tfstate
+terraformer compare source.json destination.json --mapping pairs.json --json
+```
+
+* AWS inventory covers VPCs, subnets, security groups, IAM roles (scan
+  separately with `--region global`), RDS instances and RDS clusters.
+  Remove endpoint overrides and use one verified session per scan. Keep
+  global snapshots from different AWS partitions separate.
+* A clean report covers only the supplied states, selected types and
+  observed fields. It does not prove that an object is unused or safe to
+  delete. Discard partial output on failure. Use `--detailed-exitcode` to
+  distinguish drift, incomplete observations and ambiguous ownership in
+  automation; default exit codes are unchanged.
 
 ### Before replacing existing output
 
@@ -27,6 +53,11 @@ remove bindings just because a scan omitted something.
   VPC peerings and global databases and caches outside their primary region.
   Uniform account-level S3 public access flags may come from Organizations;
   keep existing management until ownership is verified.
+* Remove filters for retired Chime SDK Voice Analytics domains and GitHub
+  Projects (classic). Projects V2 boards are not a state migration target.
+  Regenerate affected saved plans. Do not combine GitHub `organization`
+  with its individual membership or block services. Explicitly select
+  organization Actions policies by ID to take ownership of those settings.
 * Review [Kubernetes](docs/kubernetes.md) and Helm controller ownership before
   adoption. Argo CD tracking, owner references and managed fields can keep
   objects out of a fresh import.
@@ -36,6 +67,14 @@ remove bindings just because a scan omitted something.
 * The optional infrastructure and cluster builds are local-output only.
   Use a standard binary for GCS publication or recovery. The public release
   matrix is unchanged.
+  `go run ./build -profile infra -aws-core` also restricts AWS imports:
+  select services explicitly or use the full catalog for wildcard imports
+  and plans requiring additional services.
+* Recovery verifies retained backups before rolling back other destinations.
+  If validation fails, stop writers and preserve the output, journal and
+  backups together. Do not delete lock directories to force a retry.
+
+**Full Changelog**: https://github.com/chenrui333/terraformer/compare/v0.16.0...v0.17.0
 
 ## 0.16.0 — 2026-12-22
 
