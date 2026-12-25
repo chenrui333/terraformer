@@ -25,6 +25,8 @@ Expect exit 3. The reports bucket has two state owners, the approved VPC CIDR ch
 
 ## Interpret the evidence
 
+Use [the versioned JSON schema](../tests/cli/migrations/review-v1.schema.json) for integration. A migration review requires distinct, explicitly mapped replacements even within one account and region. A second sighting of the source is not a replacement. For ordinary same-object drift checks, use `compare` instead. A context file cannot turn an empty source into evidence of a successful move.
+
 `--source` is the only inventory matched to **source** state files. Supply every relevant raw state with repeated `--state`, and bind providers via the reviewed `--workspaces` file described in [multi-workspace adoption](adoption.md), or use `--bind` for a verified single-scope file. A missing file is an error. Omitting all states gives an incomplete report. Files you did not list cannot be detected. Do a separate ownership review of destination state before importing anything.
 
 `--destination` is the comparison side only. `--mapping` uses the same directed pairs and expected field values as [compare](comparison.md); names never imply cross-account identity. `--context` adds another source-side dependency snapshot, for example global roles, not another state or destination. Do not supply overlapping collections. `--kubernetes-file` and `--cluster-arn` go together and require Kubernetes support. No automatic cluster access is attempted.

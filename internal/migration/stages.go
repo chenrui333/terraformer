@@ -10,8 +10,8 @@ import (
 )
 
 // The existing SCC order is dependency-first. Number parallel review batches
-// by depth, counting only explicit, observed edges. An inferred edge can
-// block a decision but cannot prescribe a stage or prove an impact.
+// by depth. Inferred edges defer review and block decisions, but never
+// establish execution order or prove an impact.
 func (r *Report) dependencies(graph relationships.Report, index map[string]int, impact string) error {
 	outgoing := make([][]int, len(r.Nodes)+1)
 	var reverse [][]int
@@ -36,7 +36,6 @@ func (r *Report) dependencies(graph relationships.Report, index map[string]int, 
 		if e.Inferred {
 			n.mark("inferred_dependency")
 			r.flag("inferred_dependency", 3)
-			continue
 		}
 		outgoing[from] = append(outgoing[from], to)
 	}

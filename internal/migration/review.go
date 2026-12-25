@@ -68,7 +68,7 @@ func (n *Node) mark(reason string) {
 		n.Reasons = append(n.Reasons, reason)
 	}
 	switch reason {
-	case "managed", "expected_difference", "shared", "ready_for_review":
+	case "managed", "expected_difference", "shared", "ready_for_review", "context_only":
 	default:
 		n.Blocked = true
 	}
@@ -110,10 +110,12 @@ func Review(source inventory.Snapshot, graph relationships.Report, owners *adopt
 			r.flag("insufficient_discovery", 3)
 		}
 	}
+	sourceCount := 0
 	byType := make(map[string][]int, len(source.Collections))
 	for _, c := range source.Collections {
 		positions := make([]int, len(c.Resources))
 		byType[c.Type] = positions
+		sourceCount += len(positions)
 		for i, res := range c.Resources {
 			id := relationships.Identity{Provider: source.Provider, Account: cmp.Or(res.OwnerAccount, source.Account), Region: source.Region, Type: c.Type, ID: res.ID}
 			n := index[id.Key()]
@@ -149,8 +151,11 @@ func Review(source inventory.Snapshot, graph relationships.Report, owners *adopt
 		n := &r.Nodes[i]
 		if n.Item == 0 {
 			n.mark("context_only")
-			if n.Ownership == "external" {
+			switch n.Ownership {
+			case "external":
 				n.mark("external")
+			case "unknown":
+				n.mark("unknown_ownership")
 			}
 			continue
 		}
@@ -164,12 +169,12 @@ func Review(source inventory.Snapshot, graph relationships.Report, owners *adopt
 	if err := r.dependencies(graph, index, impact); err != nil {
 		return Report{}, err
 	}
-	if len(r.Nodes) == 0 {
+	if sourceCount == 0 {
 		r.flag("no_observations", 3)
 	}
 	for i := range r.Nodes {
 		n := &r.Nodes[i]
-		if !n.Blocked && r.ExitCode == 0 {
+		if n.Item != 0 && !n.Blocked && r.ExitCode == 0 {
 			n.mark("ready_for_review")
 		}
 		slices.Sort(n.Reasons)
@@ -209,6 +214,9 @@ func (r *Report) addOwners(owners adoption.Report, positions map[string][]int) {
 			}
 		}
 		switch f.Status {
+		case inventory.Incomplete, inventory.Denied, inventory.Unavailable:
+			n.mark("insufficient_discovery")
+			r.flag("insufficient_discovery", 3)
 		case "unsupported":
 			n.mark("unsupported")
 			r.flag("unsupported", 5)

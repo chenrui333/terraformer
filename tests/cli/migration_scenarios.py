@@ -40,7 +40,7 @@ def review_scenarios(binary, profile, home):
         assert 'Review only' in run(code, detailed, '--format', 'markdown')
         assert run(code, detailed, '--format', 'mermaid').startswith('flowchart LR')
         assert run(code, detailed, '--format', 'dot').startswith('digraph review')
-        assert 'outcome: 3' in run(code, detailed, '--format', 'summary')
+        assert f'outcome: {code}' in run(code, detailed, '--format', 'summary')
         run(1, '--impact', 'unknown', failure=True)
         target = next(n for n in nodes.values() if n['dependents'])
         result = json.loads(run(code, detailed, '--impact', target['key']))
@@ -79,6 +79,8 @@ def check_outcomes(binary, home):
         assert any('ready_for_review' in n['reasons'] for n in review['nodes']) == (code == 0)
 
     check(6, 'source', 'source', '--state', 'ownership')
+    (home / 'self-pair').write_text((home / 'pairs').read_text().replace('vpc-22222222', row['id']))
+    check(6, 'source', 'source', '--state', 'ownership', '--mapping', 'self-pair')
     row['id'] = 'vpc-22222222'
     (home / 'replacement').write_text(json.dumps(source))
     check(0, 'source', 'replacement', '--state', 'ownership', '--mapping', 'pairs')

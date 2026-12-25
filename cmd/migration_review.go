@@ -126,7 +126,7 @@ func (o *migrationOptions) review() (migration.Report, error) {
 		defer f.Close()
 		rules = f
 	}
-	diff, err := comparison.CompareSnapshots(source, destination, rules)
+	diff, err := comparison.CompareMigration(source, destination, rules)
 	if err != nil {
 		return empty, err
 	}
