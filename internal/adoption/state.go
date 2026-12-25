@@ -334,6 +334,18 @@ func (i *instance) resolveProvider(resource string, config *string, keys provide
 	return nil
 }
 
+func (c *comparison) recordOwner(s scope, k key, owner Owner) {
+	if s == snapshotScope(&c.snapshot) {
+		c.owners[k] = append(c.owners[k], owner)
+		return
+	}
+	if c.report.outside == nil {
+		c.report.outside = make(map[scopedClaim][]int)
+	}
+	claim := scopedClaim{s, k}
+	c.report.outside[claim] = append(c.report.outside[claim], owner.State)
+}
+
 func (c *comparison) addState(data []byte, n int) error {
 	w := &c.workspaces[n-1]
 	current := snapshotScope(&c.snapshot)
@@ -493,29 +505,22 @@ func (c *comparison) addState(data []byte, n int) error {
 			}
 			if s != current {
 				c.report.OutOfScope++
-				if validID(typ, stateID) {
-					if c.report.outside == nil {
-						c.report.outside = make(map[scopedClaim][]int)
-					}
-					claim := scopedClaim{s, identity(typ, stateID)}
-					c.report.outside[claim] = append(c.report.outside[claim], n)
-				}
-				continue
 			}
-			// A verified DBI projection is independent of the member name.
+			// Both verified identities belong to the same provider scope.
+			// Count the instance once, even when it claims two observations.
 			if typ == "aws_rds_cluster_instance" && scanDB {
-				db := identity("aws_db_instance", i.Attributes.DBIResourceID)
-				c.owners[db] = append(c.owners[db], owner)
+				c.recordOwner(s, identity("aws_db_instance", i.Attributes.DBIResourceID), owner)
 			}
 			// Verify provider, scope, address and lifecycle before counting
 			// extended state IDs that cannot be joined to the catalog.
 			if !originalType(typ) && !validID(typ, stateID) {
-				c.report.Unsupported++
-				c.unmatchedState[typ] = true
+				if s == current {
+					c.report.Unsupported++
+					c.unmatchedState[typ] = true
+				}
 				continue
 			}
-			key := identity(typ, stateID)
-			c.owners[key] = append(c.owners[key], owner)
+			c.recordOwner(s, identity(typ, stateID), owner)
 		}
 	}
 	if !verified && !bound {

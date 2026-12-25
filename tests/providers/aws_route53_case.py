@@ -86,6 +86,10 @@ def case(key):
                      f'{result}</{operation}Response>'), XML
 
     def identity(kind, attrs):
+        if kind == "aws_route53_zone":
+            if (attrs["zone_id"] != zone_id or attrs["name"].rstrip(".") != domain.rstrip(".")
+                    or sorted(attrs["name_servers"]) != nameservers or attrs.get("vpc")):
+                raise RuntimeError("wrong public hosted zone identity or delegation")
         if kind == "aws_route53_record":
             identifier = attrs.get("set_identifier")
             if identifier in ("blue", "green"):
@@ -110,4 +114,5 @@ def case(key):
         reads=[zone, records, tags],
     )
     result["identity"] = identity
+    result["imports"] = {("aws_route53_zone", zone_id): zone_id}
     return result

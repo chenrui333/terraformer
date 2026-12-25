@@ -24,7 +24,7 @@ func scanNetworkFixture(t *testing.T, kind string, fn discoveryHTTPClient) inven
 	})
 	spec, ok := inventory.Lookup(kind)
 	global := strings.HasPrefix(kind, "aws_route53_")
-	if !ok || spec.Global != global || spec.ImportByID {
+	if !ok || spec.Global != global || spec.ImportByID && kind != "aws_route53_zone" {
 		t.Fatalf("unsafe network capability: %s", kind)
 	}
 	region := cfg.Region

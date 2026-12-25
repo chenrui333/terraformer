@@ -133,4 +133,5 @@ def case(key):
                f"{identities}/{pod}", policies],
     )
     fixture["identity"] = identity
+    fixture["imports"] = {("aws_eks_pod_identity_association", pod): f"{name},{pod}"}
     return fixture

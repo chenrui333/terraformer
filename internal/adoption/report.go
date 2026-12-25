@@ -361,7 +361,7 @@ func (c *comparison) reconcile() error {
 					f.TargetState = t.state
 					f.Withheld = "ambiguous_state_ownership"
 				} else {
-					f.suggest(t, r.ID, c.occupied, w.mixed)
+					f.suggest(t, r, c.occupied, w.mixed)
 				}
 				delete(c.targets, k)
 			}
@@ -479,7 +479,7 @@ func (f *Finding) classify() {
 	}
 }
 
-func (f *Finding) suggest(t slot, id string, occupied map[slot]int, mixed bool) {
+func (f *Finding) suggest(t slot, r inventory.Resource, occupied map[slot]int, mixed bool) {
 	f.TargetState = t.state
 	canImport, canMove := ProposalEligibility(f.Type)
 	switch {
@@ -489,7 +489,7 @@ func (f *Finding) suggest(t slot, id string, occupied map[slot]int, mixed bool) 
 		f.Withheld = "ambiguous_destination_scope"
 	case !canMove && !canImport:
 		f.Withheld = "state_matching_only"
-	case f.Ownership != "account" || f.Coverage != inventory.Complete:
+	case f.Ownership != "account" || f.Coverage != inventory.Complete || !verifiedTarget(f.Type, r):
 		f.Withheld = "unverified_ownership_or_coverage"
 	case f.Status == "unmanaged":
 		// DbiResourceId is a state key, not proof of the current DB identifier.
@@ -497,7 +497,7 @@ func (f *Finding) suggest(t slot, id string, occupied map[slot]int, mixed bool) 
 			f.Withheld = "unproven_import_id"
 			return
 		}
-		f.Block = fmt.Sprintf("import {\n  to = %s\n  id = %q\n}", t.address, id)
+		f.Block = fmt.Sprintf("import {\n  to = %s\n  id = %q\n}", t.address, r.ID)
 	case canMove && f.Status == "managed" && len(f.Owners) == 1:
 		o := f.Owners[0]
 		source := address.FindStringSubmatch(o.Address)

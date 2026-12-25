@@ -221,6 +221,8 @@ def qualify(key, case, root, server):
     require(case['discovery'] + case['reads'])
     check((root / 'success.json').read_bytes(), 'report')
     ids = defaultdict(list)
+    imports = case.get('imports', {})
+    addresses = {}
     states = sorted(generated.rglob('terraform.tfstate'))
     for state in states:
         for resource in json.loads(state.read_text())['resources']:
@@ -228,6 +230,10 @@ def qualify(key, case, root, server):
                 for instance in resource['instances']:
                     attrs = instance['attributes']
                     ids[resource['type']].append(case['identity'](resource['type'], attrs) if 'identity' in case else attrs['id'])
+                    if imports and (target := (resource['type'], attrs['id'])) in imports:
+                        addresses[target] = (state.parent, resource['name'])
+    if addresses.keys() != imports.keys():
+        raise RuntimeError('missing generated address for provider import check')
     observed = {typ: sorted(values) for typ, values in ids.items()}
     if not observed or observed != case['expected']:
         raise RuntimeError(f'wrong identities: {observed}')
@@ -296,6 +302,21 @@ def qualify(key, case, root, server):
             run(state.parent, cli, 'validate', '-no-color')
             run(state.parent, cli, 'plan', '-input=false', '-no-color', '-detailed-exitcode')
         require(case['reads'])
+        # Terraformer's refresh uses seeded state. Independently exercise the
+        # pinned provider's importer against each fixture in a fresh local state.
+        for index, ((kind, state_id), import_id) in enumerate(imports.items()):
+            directory, name = addresses[kind, state_id]
+            fresh = root / f'import-{cli}-{index}.tfstate'
+            run(directory, cli, 'import', '-input=false', '-no-color', f'-state={fresh}',
+                f'{kind}.{name}', import_id)
+            data = fresh.read_bytes()
+            check(data, 'imported state')
+            resources = json.loads(data)['resources']
+            matches = [instance['attributes'] for resource in resources
+                       if resource['mode'] == 'managed' and resource['type'] == kind and resource['name'] == name
+                       for instance in resource['instances']]
+            if len(matches) != 1 or case['identity'](kind, matches[0]) != state_id:
+                raise RuntimeError(f'{cli} imported the wrong {kind} identity')
     # A client can treat an unexpected 404 as an absent optional feature, so
     # every such request from any stage must be modelled or explained.
     if unexpected := sorted(set(server.unhandled).difference(probes)):
