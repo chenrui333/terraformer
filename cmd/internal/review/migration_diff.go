@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package cmd
+package review
 
 import (
 	"encoding/json"
@@ -35,7 +35,7 @@ func newMigrationDiffCmd() *cobra.Command {
 		if err := cmd.Context().Err(); err != nil {
 			return err
 		}
-		if err := json.NewEncoder(inventoryOutput{cmd.OutOrStdout()}).Encode(result); err != nil {
+		if err := json.NewEncoder(Output{cmd.OutOrStdout()}).Encode(result); err != nil {
 			return err
 		}
 		if detailed && result.ExitCode != 0 {

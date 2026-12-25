@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package cmd
+package review
 
 import (
 	"errors"
@@ -19,6 +19,7 @@ import (
 
 type migrationOptions struct {
 	policy                                                                     string
+	kubernetesGraph                                                            KubernetesGraph
 	destinationStates, destinationBindings, destinationContext                 []string
 	destinationWorkspaces                                                      string
 	source, destination, mapping, workspaces, cluster, objects, impact, format string
@@ -26,8 +27,8 @@ type migrationOptions struct {
 	show, detailed                                                             bool
 }
 
-func newMigrationReviewCmd() *cobra.Command {
-	var o migrationOptions
+func newMigrationReviewCmd(link KubernetesGraph) *cobra.Command {
+	o := migrationOptions{kubernetesGraph: link}
 	cmd := &cobra.Command{Use: "migration-review --source FILE --destination FILE", Args: cobra.NoArgs,
 		Short:   "Review migration dependencies, state ownership and destination gaps offline",
 		Example: `  terraformer migration-review --source east.json --destination west.json --mapping pairs.json --state network.tfstate --format markdown`,
@@ -50,7 +51,7 @@ func newMigrationReviewCmd() *cobra.Command {
 	f.StringVar(&o.impact, "impact", "", "Full graph key to trace potential dependents")
 	f.BoolVar(&o.show, "show-identities", false, "Include sensitive node keys in JSON")
 	f.StringVar(&o.format, "format", "json", "json, markdown, summary, dot or mermaid")
-	addDetailedExitFlag(cmd, &o.detailed)
+	AddDetailedExitFlag(cmd, &o.detailed)
 	return cmd
 }
 
@@ -98,7 +99,7 @@ func (o *migrationOptions) run(cmd *cobra.Command, _ []string) error {
 	if err := cmd.Context().Err(); err != nil {
 		return err
 	}
-	if err := result.Render(inventoryOutput{cmd.OutOrStdout()}, o.format); err != nil {
+	if err := result.Render(Output{cmd.OutOrStdout()}, o.format); err != nil {
 		return err
 	}
 	if o.detailed && result.ExitCode != 0 {
@@ -174,10 +175,10 @@ func (o *migrationOptions) review() (migration.Report, error) {
 		if o.cluster == "" || o.objects == "" {
 			return empty, errors.New("provide both --cluster-arn and --kubernetes-file")
 		}
-		if kubernetesGraph == nil {
+		if o.kubernetesGraph == nil {
 			return empty, errors.New("this build lacks Kubernetes inventory support")
 		}
-		s, err := kubernetesGraph(o.objects, o.cluster, snapshots)
+		s, err := o.kubernetesGraph(o.objects, o.cluster, snapshots)
 		if err != nil {
 			return empty, err
 		}

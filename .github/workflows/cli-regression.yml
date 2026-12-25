@@ -40,8 +40,17 @@ jobs:
       - name: Exercise default CLI
         if: matrix.selection == 'default'
         run: |
-          go build -o "$RUNNER_TEMP/terraformer" .
+          go build -ldflags='-s -w' -o "$RUNNER_TEMP/terraformer" .
           bash tests/cli/workflow.sh "$RUNNER_TEMP/terraformer" default
+      - name: Compare review commands without network access
+        if: matrix.selection == 'default'
+        run: |
+          # Populate the module cache before entering an empty network namespace.
+          go list -mod=readonly -deps ./cmd/review >/dev/null
+          sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)" \
+            env -i HOME="$HOME" PATH="$PATH" GOFLAGS="$GOFLAGS" GOPROXY=off GOTOOLCHAIN=local \
+            GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" \
+            bash build/check-review.sh "$RUNNER_TEMP/terraformer"
       - name: Exercise local-state profiles
         if: matrix.selection == 'profiles'
         run: |
