@@ -63,12 +63,15 @@ type assessment struct {
 	paired    map[string]string
 	owners    map[string][]string
 	positions map[position]string
+	reasons   []string
+	outcome   int
 }
 
 var invalidAssessment = errors.New("expected a complete two-sided version 2 review with --show-identities and scoped observations")
 
-func indexReview(r *Report, destination bool) (assessment, error) {
-	a := assessment{r.Observation, map[string]string{}, map[string]*Node{}, map[string]string{}, map[string][]string{}, map[position]string{}}
+func indexReview(r *Report, destination bool, opposite *Observation) (assessment, error) {
+	a := assessment{scope: r.Observation, coverage: map[string]string{}, objects: map[string]*Node{}, paired: map[string]string{}, owners: map[string][]string{}, positions: map[position]string{}, reasons: r.Reasons, outcome: r.ExitCode}
+	slices.Sort(a.reasons)
 	if a.scope == nil || a.scope.Partition == "" || a.scope.Account == "" || a.scope.Region == "" || len(r.Coverage) == 0 || r.Nodes == nil || r.Reasons == nil {
 		return a, invalidAssessment
 	}
@@ -103,6 +106,16 @@ func indexReview(r *Report, destination bool) (assessment, error) {
 			}
 			a.owners[n.Key] = append(a.owners[n.Key], a.scope.Lineages[state-1])
 		}
+		for _, state := range n.OtherStates {
+			if opposite == nil || state < 1 || state > len(opposite.Lineages) {
+				return a, invalidAssessment
+			}
+			lineage := opposite.Lineages[state-1]
+			if lineage != "" {
+				lineage = "other:" + lineage
+			}
+			a.owners[n.Key] = append(a.owners[n.Key], lineage)
+		}
 		slices.Sort(a.owners[n.Key])
 	}
 	return a, nil
@@ -115,8 +128,9 @@ func readReview(input io.Reader) ([2]assessment, error) {
 	if json.UnmarshalRead(limited, &r, json.RejectUnknownMembers(true)) != nil || limited.N == 0 || r.Version != 2 || r.Destination == nil || r.Destination.Destination != nil || r.Destination.Version != 1 {
 		return sides, invalidAssessment
 	}
-	for i, report := range []*Report{&r, r.Destination} {
-		a, err := indexReview(report, i == 1)
+	reports := [2]*Report{&r, r.Destination}
+	for i, report := range reports {
+		a, err := indexReview(report, i == 1, reports[1-i].Observation)
 		if err != nil {
 			return sides, err
 		}
@@ -170,6 +184,12 @@ func Diff(before, after io.Reader, show bool) (Progress, error) {
 		if !maps.Equal(a.coverage, b.coverage) {
 			add("coverage_changed", nil, 3)
 		}
+		if !slices.Equal(a.reasons, b.reasons) || a.outcome != b.outcome {
+			add("review_findings_changed", nil, 2)
+		}
+		if b.outcome == 3 {
+			add("incomplete_review", nil, 3)
+		}
 		for _, status := range b.coverage {
 			if status != inventory.Complete {
 				add("incomplete_coverage", nil, 3)
@@ -188,6 +208,14 @@ func Diff(before, after io.Reader, show bool) (Progress, error) {
 		slices.Sort(keys)
 		for _, key := range keys {
 			x, y := a.objects[key], b.objects[key]
+			unknownLineage := slices.Contains(a.owners[key], "") || slices.Contains(b.owners[key], "")
+			if unknownLineage {
+				if y != nil {
+					add("lineage_unverified", y, 3)
+				} else {
+					add("lineage_unverified", x, 3)
+				}
+			}
 			switch {
 			case x == nil:
 				add("new_observation", y, 2)
@@ -204,12 +232,10 @@ func Diff(before, after io.Reader, show bool) (Progress, error) {
 				if a.paired[key] != b.paired[key] {
 					add("mapping_evidence_changed", y, 2)
 				}
-				if slices.Contains(a.owners[key], "") || slices.Contains(b.owners[key], "") {
-					add("lineage_unverified", y, 3)
-				} else if x.Ownership != y.Ownership || !slices.Equal(a.owners[key], b.owners[key]) {
+				if x.Ownership != y.Ownership || !unknownLineage && !slices.Equal(a.owners[key], b.owners[key]) {
 					add("ownership_changed", y, 2)
 				}
-				if x.Blocked && !y.Blocked && !stale && b.coverage[y.Type] == inventory.Complete && slices.Contains(y.Reasons, "ready_for_review") {
+				if x.Blocked && !y.Blocked && !stale && !unknownLineage && b.outcome == 0 && b.coverage[y.Type] == inventory.Complete && slices.Contains(y.Reasons, "ready_for_review") {
 					add("blocker_resolved", y, 2)
 				}
 				if !x.Blocked && y.Blocked {

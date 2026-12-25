@@ -46,6 +46,32 @@ func TestProgress(t *testing.T) {
 		}
 	}
 	check(0, "")
+	t.Run("report-only", func(t *testing.T) {
+		next := review(2)
+		next.Reasons = []string{"state_only"}
+		p, err := Diff(encode(before), encode(next), false)
+		if err != nil || p.ExitCode != 2 {
+			t.Fatalf("ignored state-only finding: %+v %v", p, err)
+		}
+	})
+	t.Run("opposite alias", func(t *testing.T) {
+		prev, next := review(1), review(2)
+		prev.Nodes[0].OtherStates = []int{1}
+		next.Nodes[0].OtherStates = []int{2}
+		p, err := Diff(encode(prev), encode(next), false)
+		if err != nil || p.ExitCode != 2 {
+			t.Fatalf("ignored changed opposite owner: %+v %v", p, err)
+		}
+	})
+	t.Run("new owner without lineage", func(t *testing.T) {
+		next := review(2)
+		next.Nodes[0].Key = key + "-new"
+		next.Observation.Lineages[0] = ""
+		p, err := Diff(encode(before), encode(next), false)
+		if err != nil || p.ExitCode != 3 {
+			t.Fatalf("unverified lineage: %+v %v", p, err)
+		}
+	})
 	after.Nodes[0].States = []int{1}
 	check(2, "ownership_changed")
 	after.Nodes = []Node{}
