@@ -103,6 +103,39 @@ func ownerIndex(snapshots []inventory.Snapshot) (owners, map[Identity]observatio
 	return aliases, shared, nil
 }
 
+// Snapshot normalization sorts each collection by ID. Only index the
+// collections; do not duplicate the entire inventory for shared lookups.
+type sharedViews map[Identity][]inventory.Resource
+
+func (views sharedViews) lookup(id Identity) *inventory.Resource {
+	key := id.ID
+	id.ID = ""
+	rows := views[id]
+	i, ok := slices.BinarySearchFunc(rows, key, func(row inventory.Resource, key string) int {
+		return cmp.Compare(row.ID, key)
+	})
+	if !ok {
+		return nil
+	}
+	return &rows[i]
+}
+
+// Only matching inferred references may use the owner's view. A local
+// observation or an explicit foreign owner is stronger than that inference.
+func (views sharedViews) relativeTarget(id Identity, owner string) Identity {
+	target := id
+	target.Account = owner
+	if local := views.lookup(id); local != nil {
+		managed := func(r *inventory.Resource) bool {
+			return r != nil && r.OwnerAccount == "" && r.Ownership == "external" && slices.Contains(r.Evidence, "provider-managed")
+		}
+		if !managed(local) || !managed(views.lookup(target)) {
+			return id
+		}
+	}
+	return target
+}
+
 func compareReference(a, b Reference) int {
 	if n := cmp.Or(cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To), cmp.Compare(a.Relation, b.Relation)); n != 0 {
 		return n
@@ -142,6 +175,16 @@ func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bo
 		}
 		refs = append(refs, Reference{From: from, To: to, Relation: e.Relation, Inferred: e.Inferred, CrossAccount: crossAccount(e.From, e.To)})
 	}
+	views := sharedViews{}
+	if len(shared) != 0 {
+		for _, s := range snapshots {
+			if s.Provider == "aws" {
+				for _, c := range s.Collections {
+					views[Identity{Provider: s.Provider, Account: s.Account, Region: s.Region, Type: c.Type}] = c.Resources
+				}
+			}
+		}
+	}
 	for _, s := range snapshots {
 		for _, c := range s.Collections {
 			from := Identity{Provider: s.Provider, Account: s.Account, Region: s.Region, Type: c.Type}
@@ -162,6 +205,19 @@ func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bo
 					nodes[key] = Node{Key: key, Ownership: "unknown"}
 				}
 				start := len(refs)
+				var owner *inventory.Resource
+				var relative map[inventory.Link]bool
+				if r.OwnerAccount != "" {
+					owner = views.lookup(source)
+					if owner != nil && len(r.Links) != 0 {
+						relative = make(map[inventory.Link]bool)
+						for _, l := range owner.Links {
+							if l.Account == "" && l.Inferred {
+								relative[l] = true
+							}
+						}
+					}
+				}
 				for _, l := range r.Links {
 					to := Identity{Provider: s.Provider, Account: cmp.Or(l.Account, s.Account), Region: cmp.Or(l.Region, s.Region), Type: l.Type, ID: l.ID}
 					if s.Provider == "kubernetes" && strings.HasPrefix(l.Type, "aws_") {
@@ -171,6 +227,9 @@ func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bo
 						to.Provider = "aws"
 					}
 					if l.Account == "" {
+						if relative[l] {
+							to = views.relativeTarget(to, source.Account)
+						}
 						to = aliases.resolve(to)
 					}
 					add(key, Edge{From: source, To: to, Relation: l.Relation, Inferred: l.Inferred})
@@ -181,6 +240,11 @@ func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bo
 					}
 					e := legacy(from, id)
 					e.From = source
+					if owner != nil && from.Type != "aws_iam_role" {
+						if _, ok := slices.BinarySearch(owner.Dependencies, id); ok {
+							e.To = views.relativeTarget(e.To, source.Account)
+						}
+					}
 					e.To = aliases.resolve(e.To)
 					add(key, e)
 				}
