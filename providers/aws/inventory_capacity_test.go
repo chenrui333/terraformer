@@ -53,6 +53,28 @@ func TestInventoryCapacity(t *testing.T) {
 	}
 }
 
+func TestInventoryCapacityFleetTemplateName(t *testing.T) {
+	const first = "fleet-12345678-1234-1234-1234-123456789012"
+	const second = "fleet-22345678-1234-1234-1234-123456789012"
+	const template = "lt-1234567890abcdef0"
+	const named = `<item><launchTemplateSpecification><launchTemplateName>private-response</launchTemplateName><version>1</version></launchTemplateSpecification></item>`
+	const identified = `<item><launchTemplateSpecification><launchTemplateId>` + template + `</launchTemplateId></launchTemplateSpecification></item>`
+	c := computeFixture(t, "aws_ec2_fleet", func(r *http.Request) (*http.Response, error) {
+		if err := r.ParseForm(); err != nil || r.Form.Get("Action") != "DescribeFleets" {
+			t.Fatal("expected only fleet metadata reads")
+		}
+		id, configs, next := first, named, `<nextToken>more</nextToken>`
+		if r.Form.Get("NextToken") == "more" {
+			id, configs, next = second, named+identified, ""
+		}
+		return discoveryXML(200, `<DescribeFleetsResponse><fleetSet><item><fleetId>`+id+`</fleetId><fleetState>active</fleetState><type>maintain</type><launchTemplateConfigs>`+configs+`</launchTemplateConfigs></item></fleetSet>`+next+`</DescribeFleetsResponse>`)
+	})
+	if c.Status != inventory.Incomplete || len(c.Resources) != 2 || c.Resources[0].ID != first || len(c.Resources[0].Links) != 0 ||
+		c.Resources[1].ID != second || !slices.Equal(c.Resources[1].Links, []inventory.Link{{Relation: "launch-template", Type: "aws_launch_template", ID: template}}) {
+		t.Fatalf("expected both fleets and only the verified template link: %+v", c)
+	}
+}
+
 func TestInventoryCapacityManagedInstances(t *testing.T) {
 	const prefix = "arn:aws:ecs:us-east-1:123456789012:"
 	const cluster = prefix + "cluster/dev"

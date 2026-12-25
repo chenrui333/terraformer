@@ -127,15 +127,24 @@ func inventoryEC2Fleets(ctx context.Context, cfg aws.Config, _ string, c *invent
 				continue
 			}
 			r := inventory.Resource{ID: id, Ownership: "unknown", Config: map[string]string{"type": string(v.Type), "state": string(v.FleetState)}}
+			if len(v.LaunchTemplateConfigs) == 0 {
+				return nil, errComputeMetadata
+			}
 			for _, lt := range v.LaunchTemplateConfigs {
 				spec := lt.LaunchTemplateSpecification
-				if spec == nil || !computeID("aws_launch_template", aws.ToString(spec.LaunchTemplateId)) {
+				if spec == nil {
 					return nil, errComputeMetadata
 				}
-				computeLinks(&r, "launch-template", "aws_launch_template", *spec.LaunchTemplateId)
-			}
-			if len(r.Links) == 0 {
-				return nil, errComputeMetadata
+				templateID := aws.ToString(spec.LaunchTemplateId)
+				if templateID == "" && strings.TrimSpace(aws.ToString(spec.LaunchTemplateName)) != "" {
+					// A name alone cannot establish the template's inventory ID.
+					c.Status = inventory.Incomplete
+					continue
+				}
+				if !computeID("aws_launch_template", templateID) {
+					return nil, errComputeMetadata
+				}
+				computeLinks(&r, "launch-template", "aws_launch_template", templateID)
 			}
 			c.Resources = append(c.Resources, r)
 		}
