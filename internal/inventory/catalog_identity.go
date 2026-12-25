@@ -9,7 +9,7 @@ func init() {
 	const regionAccount = `[a-z0-9-]+:[0-9]{12}:`
 	const uuid = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
 	const policy = partition + `iam::(?:[0-9]{12}|aws):policy/[A-Za-z0-9_+=,.@/-]+`
-	Register("aws_iam_policy", Capability{Service: "iam", Global: true, Fields: []string{"path", "attachment_count", "boundary_usage_count"}, StateID: regexp.MustCompile(`^` + policy + `$`)})
+	Register("aws_iam_policy", Capability{Service: "iam", Global: true, Fields: []string{"path", "attachment_count", "boundary_usage_count"}, StateID: regexp.MustCompile(`^` + policy + `$`), ImportByID: true})
 	for _, entity := range []string{"role", "user", "group"} {
 		length := "64"
 		if entity == "group" {

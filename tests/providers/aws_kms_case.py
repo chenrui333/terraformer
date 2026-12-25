@@ -103,4 +103,5 @@ def case(key):
                        discovery=["ListKeys", "ListGrants", "ListAliases", "DescribeKey"],
                        reads=["DescribeKey", "ListAliases", "GetKeyPolicy", "GetKeyRotationStatus", "ListResourceTags"])
     result["identity"] = identity
+    result["imports"] = {("aws_kms_alias", alias): alias}
     return result

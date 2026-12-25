@@ -37,6 +37,7 @@ type parts struct {
 	Share       string `json:"resource_share_arn"`
 	Principal   string `json:"principal"`
 	Resource    string `json:"resource_arn"`
+	Path        string `json:"path"`
 	Zone        string `json:"zone_id"`
 	FQDN        string `json:"fqdn"`
 	Type        string `json:"type"`
@@ -80,6 +81,10 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 			return "", conflict
 		}
 		return id, nil
+	case "aws_iam_policy", "aws_route53_zone":
+		if !validID(typ, id) {
+			return "", nil
+		}
 	case "aws_eks_pod_identity_association", "aws_autoscaling_schedule", "aws_ecs_task_definition",
 		"aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration",
 		"aws_ec2_transit_gateway_route", "aws_ec2_transit_gateway_route_table_association", "aws_ec2_transit_gateway_route_table_propagation",
@@ -97,6 +102,17 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 	}
 	a, p := &projection.Attributes, &projection.Identity
 	switch typ {
+	case "aws_iam_policy":
+		path, name := policyPathName(id)
+		if conflicts(a.Path, path) || conflicts(p.Path, path) || conflicts(i.Attributes.Name, name) || conflicts(i.Identity.Name, name) {
+			return "", conflict
+		}
+		return id, nil
+	case "aws_route53_zone":
+		if conflicts(a.Zone, id) || conflicts(p.Zone, id) || conflicts(arn, "arn:"+*partition+":route53:::hostedzone/"+id) {
+			return "", conflict
+		}
+		return id, nil
 	case "aws_eks_pod_identity_association":
 		if conflicts(a.Association, id) || conflicts(p.Association, id) || conflicts(p.Cluster, a.Cluster) {
 			return "", conflict

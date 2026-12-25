@@ -1,6 +1,6 @@
 # AWS network inventory
 
-Request these types explicitly. Use a regional scan for EC2 and RAM and a separate `--region global` scan for Route 53. This is metadata for review, not a Terraform configuration or permission to adopt resources. All types below disable automatic import by ID. An account match does not establish who manages the configuration.
+Request these types explicitly. Use a regional scan for EC2 and RAM and a separate `--region global` scan for Route 53. This is metadata for review, not a Terraform configuration or permission to adopt resources. Only an explicitly targeted public hosted zone can qualify for an [adoption suggestion](adoption.md) among these types. An account match does not establish who manages the configuration.
 
 | Inventory type | Read permission | Evidence and limits |
 | --- | --- | --- |
