@@ -421,6 +421,14 @@ func (c *comparison) addState(data []byte, n int) error {
 					}
 				}
 			}
+			// A regional provider mapping covers global storage only. Other
+			// global types on the same provider require a separate global review.
+			if w.storageOnly && s.Region != "global" {
+				if service, _ := globalStorageARNParts(typ); service == "" {
+					c.report.OutOfScope++
+					continue
+				}
+			}
 			if spec.Global && !i.normalizeStorageScope(&s, typ, &c.iamPartition) {
 				return ambiguousOwnership("conflicting global storage identity or management region")
 			}

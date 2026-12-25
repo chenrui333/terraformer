@@ -6,7 +6,6 @@ package aws
 
 import (
 	"net/http"
-	"slices"
 	"testing"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
@@ -19,7 +18,7 @@ func TestInventoryStorageReplicaScope(t *testing.T) {
 <ReadReplicaSourceDBInstanceIdentifier>arn:aws:rds:us-west-2:123456789012:db:primary</ReadReplicaSourceDBInstanceIdentifier>
 </DBInstance></DBInstances></DescribeDBInstancesResult></DescribeDBInstancesResponse>`)
 	})
-	if c.Status != inventory.Complete || len(c.Resources) != 1 || !slices.Contains(c.Resources[0].Dependencies, "arn:aws:rds:us-west-2:123456789012:db:primary") || len(c.Resources[0].Links) != 0 {
+	if c.Status != inventory.Complete || len(c.Resources) != 1 || c.Resources[0].Config["replica_source"] != "arn:aws:rds:us-west-2:123456789012:db:primary" || len(c.Resources[0].Dependencies) != 0 || len(c.Resources[0].Links) != 0 {
 		t.Fatal(c)
 	}
 }
