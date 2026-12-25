@@ -16,13 +16,18 @@ import (
 
 func computeFixture(t *testing.T, kind string, respond discoveryHTTPClient) inventory.Collection {
 	t.Helper()
+	return computeFixtureWithEnrichment(t, kind, nil, respond)
+}
+
+func computeFixtureWithEnrichment(t *testing.T, kind string, enrich inventoryRead, respond discoveryHTTPClient) inventory.Collection {
+	t.Helper()
 	cfg := inventoryConfig(func(r *http.Request) (*http.Response, error) {
 		if strings.HasPrefix(r.URL.Host, "sts.") {
 			return discoveryXML(200, inventoryIdentity)
 		}
 		return respond(r)
 	})
-	snapshot, err := scanInventory(t.Context(), cfg, cfg.Region, []string{kind})
+	snapshot, err := scanInventoryVersion(t.Context(), cfg, cfg.Region, []string{kind}, inventory.Version, enrich)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,11 +351,6 @@ func TestInventoryComputeECS(t *testing.T) {
 					if kind != "task_definition" {
 						return discoveryXML(200, `{"clusterArns":["`+cluster+`"]}`)
 					}
-				case "SelectResourceConfig":
-					if mode != "service" && mode != "task_definition" {
-						t.Fatal("unexpected Config read")
-					}
-					return discoveryXML(200, `{"Results":[]}`)
 				case "ListTaskDefinitions":
 					if kind != "task_definition" {
 						t.Fatal("unrequested definitions")
@@ -382,11 +382,7 @@ func TestInventoryComputeECS(t *testing.T) {
 				}
 				return
 			}
-			want := inventory.Incomplete
-			if mode == "cluster" {
-				want = inventory.Complete
-			}
-			if c.Status != want || len(c.Resources) == 0 {
+			if c.Status != inventory.Complete || len(c.Resources) == 0 {
 				t.Fatal(c)
 			}
 			r := c.Resources[0]
@@ -432,9 +428,6 @@ func TestInventoryComputeLegacyServices(t *testing.T) {
 			}
 			return discoveryXML(200, `{"serviceArns":["`+short+`"]}`)
 		}
-		if strings.HasSuffix(r.Header.Get("X-Amz-Target"), ".SelectResourceConfig") {
-			return discoveryXML(200, `{"Results":[]}`)
-		}
 		t.Fatal("unexpected ECS service details request")
 		return nil, nil
 	})
@@ -442,7 +435,7 @@ func TestInventoryComputeLegacyServices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Collections) != 2 || len(s.Collections[0].Resources) != 2 || s.Collections[1].Status != inventory.Incomplete {
+	if len(s.Collections) != 2 || len(s.Collections[0].Resources) != 2 || s.Collections[1].Status != inventory.Complete {
 		t.Fatal(s)
 	}
 	rows := s.Collections[1].Resources

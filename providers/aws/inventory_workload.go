@@ -7,6 +7,7 @@ package aws
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -117,17 +118,29 @@ func ecsDefinitionIdentity(id, region, account string) (string, string, bool) {
 	return family, revision, ok && ecsInventoryName.MatchString(family) && err == nil && rev > 0 && strconv.Itoa(rev) == revision
 }
 
+// InventoryWithECSConfigLinks opts into incomplete, projected ECS relationship
+// reads within the same verified session as the requested direct lists.
+func InventoryWithECSConfigLinks(ctx context.Context, profile, region string, kinds []string, schema int) (inventory.Snapshot, error) {
+	if schema != inventory.Version && schema != inventory.Version2 {
+		return inventory.Snapshot{}, errors.New("unsupported inventory schema")
+	}
+	if !slices.Contains(kinds, "aws_ecs_service") && !slices.Contains(kinds, "aws_ecs_task_definition") {
+		return inventory.Snapshot{}, errors.New("--ecs-config-links requires --types with aws_ecs_service or aws_ecs_task_definition")
+	}
+	return inventoryWithVersion(ctx, profile, region, kinds, schema, inventoryECSConfigLinks)
+}
+
 // AWS Config uses PascalCase fields for ECS. Only join projected relationships
 // to live list identities: stale Config rows must never create observations.
-func inventoryECSWorkloads(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
-	list := inventoryECS
-	query := `SELECT arn, configuration.Cluster, configuration.TaskDefinition WHERE resourceType = 'AWS::ECS::Service'`
-	if c.Type == "aws_ecs_task_definition" {
-		list = inventoryECSDefinitions
+func inventoryECSConfigLinks(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
+	var query string
+	switch c.Type {
+	case "aws_ecs_service":
+		query = `SELECT arn, configuration.Cluster, configuration.TaskDefinition WHERE resourceType = 'AWS::ECS::Service'`
+	case "aws_ecs_task_definition":
 		query = `SELECT arn, configuration.TaskRoleArn, configuration.ExecutionRoleArn WHERE resourceType = 'AWS::ECS::TaskDefinition'`
-	}
-	if err := list(ctx, cfg, account, c); err != nil || len(c.Resources) == 0 {
-		return err
+	default:
+		return nil
 	}
 	// Config recording can lag or be disabled, even on a successful query.
 	c.Status = inventory.Incomplete

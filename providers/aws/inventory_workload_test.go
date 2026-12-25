@@ -117,6 +117,40 @@ func TestInventoryWorkloadSchedules(t *testing.T) {
 	}
 }
 
+func TestInventoryECSConfigScope(t *testing.T) {
+	for _, kinds := range [][]string{nil, {"aws_ecs_cluster"}, {"aws_vpc", "aws_eks_cluster"}} {
+		if _, err := InventoryWithECSConfigLinks(t.Context(), "", "us-east-1", kinds, inventory.Version); err == nil || !strings.Contains(err.Error(), "--ecs-config-links") {
+			t.Fatalf("invalid Config selection %v: %v", kinds, err)
+		}
+	}
+
+	// An opt-in still cannot expand empty lists or unrelated selections.
+	cfg := inventoryConfig(func(r *http.Request) (*http.Response, error) {
+		if strings.HasPrefix(r.URL.Host, "sts.") {
+			return discoveryXML(200, inventoryIdentity)
+		}
+		switch arnLastSegment(r.Header.Get("X-Amz-Target"), ".") {
+		case "ListClusters":
+			return discoveryXML(200, `{"clusterArns":["`+ecsTestARN+`cluster/dev"]}`)
+		case "ListServices":
+			return discoveryXML(200, `{"serviceArns":[]}`)
+		case "ListTaskDefinitions":
+			return discoveryXML(200, `{"taskDefinitionArns":[]}`)
+		}
+		t.Fatal("unexpected Config call for empty ECS lists")
+		return nil, nil
+	})
+	s, err := scanInventoryVersion(t.Context(), cfg, cfg.Region, []string{"aws_ecs_cluster", "aws_ecs_service", "aws_ecs_task_definition"}, inventory.Version2, inventoryECSConfigLinks)
+	if err != nil || s.Provenance == nil || len(s.Collections) != 3 || len(s.Collections[0].Resources) != 1 {
+		t.Fatal(s, err)
+	}
+	for _, c := range s.Collections {
+		if c.Status != inventory.Complete {
+			t.Fatal(c)
+		}
+	}
+}
+
 func TestInventoryWorkloadECSProjection(t *testing.T) {
 	const cluster = ecsTestARN + "cluster/dev"
 	const service = ecsTestARN + "service/dev/web"
@@ -127,7 +161,7 @@ func TestInventoryWorkloadECSProjection(t *testing.T) {
 			if mode == "definition" {
 				kind = "aws_ecs_task_definition"
 			}
-			c := computeFixture(t, kind, func(r *http.Request) (*http.Response, error) {
+			c := computeFixtureWithEnrichment(t, kind, inventoryECSConfigLinks, func(r *http.Request) (*http.Response, error) {
 				var req struct{ Expression, NextToken, ResourceManagementType string }
 				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 					t.Fatal(err)

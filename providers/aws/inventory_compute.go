@@ -31,8 +31,8 @@ func init() {
 	registerInventory("aws_autoscaling_group", "autoscaling:DescribeAutoScalingGroups", inventoryASG)
 	registerInventory("aws_launch_template", "ec2:DescribeLaunchTemplates", inventoryLaunchTemplates)
 	registerInventory("aws_ecs_cluster", "ecs:ListClusters", inventoryECS)
-	registerInventory("aws_ecs_service", "ecs:ListClusters", inventoryECSWorkloads)
-	registerInventory("aws_ecs_task_definition", "ecs:ListTaskDefinitions", inventoryECSWorkloads)
+	registerInventory("aws_ecs_service", "ecs:ListClusters", inventoryECS)
+	registerInventory("aws_ecs_task_definition", "ecs:ListTaskDefinitions", inventoryECSDefinitions)
 	registerInventory("aws_lambda_function", "config:SelectResourceConfig", inventoryLambda)
 }
 

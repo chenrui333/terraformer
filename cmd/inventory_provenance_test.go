@@ -26,7 +26,7 @@ func TestInventoryVersionSelection(t *testing.T) {
 				return inventory.Read(strings.NewReader(raw))
 			}
 		}
-		cmd := newInventoryCmd(source(v1), source(roleSnapshotV2))
+		cmd := newInventoryCmd(source(v1), source(roleSnapshotV2), nil)
 		var out bytes.Buffer
 		cmd.SetOut(&out)
 		cmd.SilenceErrors, cmd.SilenceUsage = true, true

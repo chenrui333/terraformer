@@ -42,7 +42,13 @@ Lifecycle hooks are excluded. [DescribeLifecycleHooks](https://docs.aws.amazon.c
 - `aws_ecs_service` uses `ecs:ListClusters` and `ecs:ListServices` with separate `CUSTOMER` and `ECS` filters. ECS-managed Express services are external. Customer-managed services have unknown ownership because the list does not identify the deployment controller. The service links its cluster. Inventory avoids `DescribeServices`, which could return arbitrary log options and events. Long service ARNs are IDs. Legacy short ARNs use `cluster-arn#service-arn` to distinguish same-named services in different clusters and cannot match state by ID alone.
 - `aws_ecs_task_definition` uses `ecs:ListTaskDefinitions` for **all active revisions**, keyed by full ARN. No task bodies, container definitions or environment variables are requested. The provider's family-only state ID cannot distinguish revisions, so ID-only state matching is disabled.
 
-After a successful nonempty service or task definition list, inventory uses `config:SelectResourceConfig` for that type only. It requests service ARN, cluster and task definition ARN, or task definition ARN and task and execution role ARNs. Only listed identities receive inferred links; Config records cannot add resources. **Collections that use Config are incomplete**, even on success: recording can lag or omit relationships. A denied Config query retains the listed identities without falling back to a broader API. Cluster-only scans do not query Config.
+By default, ECS inventory uses only the direct lists above. To request inferred relationships, add `--ecs-config-links` with at least one of `aws_ecs_service` or `aws_ecs_task_definition`:
+
+```sh
+terraformer inventory aws --region us-east-1 --types aws_ecs_service,aws_ecs_task_definition --ecs-config-links
+```
+
+After a successful nonempty list, this option uses `config:SelectResourceConfig` for that type only. It requests the service ARN, cluster and task definition ARN, or the task definition ARN and its task and execution role ARNs. Only listed identities receive inferred links; Config records cannot add resources. **Collections that use Config are incomplete**, even on success: recording can lag or omit relationships. The command writes the snapshot and exits nonzero. A denied Config query retains the listed identities without falling back to a broader API.
 
 ## Private ECR
 
