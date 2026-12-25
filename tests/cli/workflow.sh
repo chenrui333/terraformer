@@ -20,6 +20,8 @@ docker run --rm --network=none --cap-drop=ALL --security-opt=no-new-privileges -
   --user "$(id -u):$(id -g)" --sysctl net.ipv4.ip_unprivileged_port_start=0 \
   --tmpfs /tmp:rw,noexec,nosuid,size=32m "${hosts[@]}" \
   -v "$work:/tls:ro" -v "$binary:/tools/terraformer:ro" \
+  -v "$PWD/tools/migration-html:/tools/migration-html:ro" \
+  -v "$PWD/docs/inventory-capabilities.md:/docs/inventory-capabilities.md:ro" \
   -v "$PWD/tests/cli:/tests/cli:ro" -v "$PWD/cmd/testdata/inventory:/cmd/testdata/inventory:ro" \
   -v "$PWD/cmd/testdata/compare:/cmd/testdata/compare:ro" \
   -v "$PWD/internal/adoption/testdata/workspaces:/internal/adoption/testdata/workspaces:ro" \

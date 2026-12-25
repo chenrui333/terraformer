@@ -153,6 +153,29 @@ def check_diff(step, diff):
         assert not any(e.endswith(':missing_from_complete_scan') for e in events)
 
 
+def check_html(step, current, progress):
+    renderer = Path(__file__).resolve().parents[4] / 'tools/migration-html/render.py'
+    output = current.with_suffix('.html')
+    args = [sys.executable, '-B', renderer, current, output]
+    if progress is not None:
+        args.extend(['--progress', write(current.parent, 'progress', progress)])
+    subprocess.run(args, check=True, timeout=20)
+    page = output.read_text(encoding='utf-8')
+    assert not any(token in page for token in (*ACCOUNTS.values(), 'private_', 'checkout', 'vpc-', 'subnet-',
+                                              '"key":', '"fingerprint":', '"lineages":')), step['name']
+    payload = page.split('id="data">')[1].split('</script>')[0]
+    assert 'unrecognized' not in payload, step['name']
+    data = json.loads(payload)
+    assert data['sides'][0]['code'] == step['review']
+    if progress is not None:
+        assert data['progress']['code'] == step['diff']
+        counts = {}
+        for event in progress['events']:
+            column = 0 if event['side'] == 'source' else 1
+            counts.setdefault(event['kind'], [0, 0])[column] += 1
+        assert data['progress']['events'] == [[kind, *counts[kind]] for kind in sorted(counts)], step['name']
+
+
 def replay(binary, folder):
     def run(args, code, private=False):
         p = subprocess.run([binary, *args, '--detailed-exitcode', *(['--show-identities'] if private else [])],
@@ -181,8 +204,11 @@ def replay(binary, folder):
         if previous:
             args = ['migration-diff', '--before', previous, '--after', current]
             diff = run(args, step['diff'], private=True)
+            check_html(step, current, diff)
             check_diff(step, diff)
             assert run(args, step['diff']) == diff, step['name']
+        else:
+            check_html(step, current, None)
         previous = current
         print('lifecycle:', step['name'], 'review', step['review'], 'diff', step.get('diff', '-'))
 

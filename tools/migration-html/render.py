@@ -20,13 +20,15 @@ review_ownership configuration_not_observed ownership_review unresolved_identity
 configuration_drift missing_destination inferred_dependency cycle blocked_dependency
 cross_state_conflict other_side_owner unverified_partition unexpected_destination source_review_required
 '''.split())
+DECISION_STATUS = {'active', 'expired', 'unmatched', 'ambiguous', 'unverified'}
+REASONS |= {'policy_' + status for status in DECISION_STATUS}
 REASONS |= {'destination_' + reason for reason in REASONS}
 STATUS = {'complete', 'denied', 'unavailable', 'incomplete', 'not_collected'}
 CLASSIFICATIONS = set('''
 retained shared_network shared_database external_controller excluded deferred dual_running manual
 '''.split())
-DECISION_STATUS = {'active', 'expired', 'unmatched', 'ambiguous', 'unverified'}
 EVENTS = set('''
+recurring_blocker policy_changed dependencies_changed configuration_changed
 freshness_unverified coverage_changed review_findings_changed incomplete_review incomplete_coverage
 lineage_unverified new_observation missing_from_complete_scan observation_unavailable incomplete_evidence
 mapping_evidence_changed ownership_changed blocker_resolved new_blocker configuration_drift
@@ -131,7 +133,8 @@ def progress_summary(diff):
     for event in array(diff['events']):
         require(event['side'] in SIDES)
         counts[label(event['kind'], EVENTS), event['side']] += 1
-    require(bool(counts) == bool(code))
+    # Continuing blockers are evidence, not changes to the previous review.
+    require(any(kind != 'recurring_blocker' for kind, _ in counts) == bool(code))
     return dict(code=code, total=sum(counts.values()),
                 events=[[kind, counts[kind, 'source'], counts[kind, 'destination']]
                         for kind in sorted({kind for kind, _ in counts})])
