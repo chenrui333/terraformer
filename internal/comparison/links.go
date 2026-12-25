@@ -50,10 +50,12 @@ func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource
 	if !requiresVPC && len(a.Links)+len(b.Links)+len(a.Dependencies)+len(b.Dependencies) == 0 {
 		return
 	}
-	// Compare sets, not slice positions. A gap only withholds drift for its
-	// own relationship, never an unrelated observed change on the same row.
+	// A gap can explain a missing edge on its side, not an observed edge
+	// on that side. Conflicting single-valued references invalidate both.
+	const left, right = 1, 2
+	const both = left | right
 	observed := make(map[edge]uint8)
-	uncertain := make(map[relation]bool)
+	uncertain := make(map[relation]uint8)
 	var inferred, unresolved, incomplete bool
 	collect := func(s, other side, r inventory.Resource, mask uint8) {
 		vpcs, clusters := 0, 0
@@ -79,7 +81,7 @@ func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource
 				}
 				unresolved = true
 			}
-			uncertain[key] = true
+			uncertain[key] |= mask
 		}
 		for _, link := range r.Links {
 			add(link)
@@ -97,19 +99,19 @@ func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource
 		}
 		if requiresVPC && vpcs == 0 {
 			incomplete = true
-			uncertain[relation{"vpc", "aws_vpc"}] = true
+			uncertain[relation{"vpc", "aws_vpc"}] |= mask
 		}
 		if vpcs > 1 {
 			unresolved = true
-			uncertain[relation{"vpc", "aws_vpc"}] = true
+			uncertain[relation{"vpc", "aws_vpc"}] = both
 		}
 		if clusters > 1 {
 			unresolved = true
-			uncertain[relation{"cluster", "aws_rds_cluster"}] = true
+			uncertain[relation{"cluster", "aws_rds_cluster"}] = both
 		}
 	}
-	collect(report.left, report.right, a, 1)
-	collect(report.right, report.left, b, 2)
+	collect(report.left, report.right, a, left)
+	collect(report.right, report.left, b, right)
 	if incomplete {
 		report.add(f, "unknown", "dependencies", "missing reference or incomplete target coverage")
 	}
@@ -120,7 +122,7 @@ func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource
 		report.add(f, "ambiguous", "dependencies", "unresolved dependency")
 	}
 	for link, mask := range observed {
-		if mask != 3 && !uncertain[link.relation] {
+		if mask|uncertain[link.relation] != both {
 			report.add(f, "drift", "dependencies", "different relationships")
 			break
 		}
