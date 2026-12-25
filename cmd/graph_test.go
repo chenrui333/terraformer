@@ -118,7 +118,7 @@ func TestGraphClusterScope(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	report, err := relationships.Build(inputs, nil, "aws/123/global/aws_iam_role/app", true)
+	report, err := relationships.Build(inputs, nil, "aws/"+aws.Account+"/global/aws_iam_role/app", true)
 	if err != nil {
 		t.Fatal(err)
 	}
