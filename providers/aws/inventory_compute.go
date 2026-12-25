@@ -367,12 +367,19 @@ func inventoryEKSAccess(ctx context.Context, client *eksSDKReader, c *inventory.
 				policy := aws.ToString(v.PolicyArn)
 				scope := v.AccessScope
 				id := cluster + "#" + principal + "#" + policy
-				if !strings.HasPrefix(policy, prefix) || !computeID(c.Type, id) || !seen.first(policy) || scope == nil ||
-					!(scope.Type == "cluster" && len(scope.Namespaces) == 0 || scope.Type == "namespace" && len(scope.Namespaces) > 0) {
+				if !strings.HasPrefix(policy, prefix) || !computeID(c.Type, id) || !seen.first(policy) || scope == nil {
 					return nil, errComputeMetadata
 				}
 				config := map[string]string{"scope": string(scope.Type)}
-				if len(scope.Namespaces) > 0 {
+				switch scope.Type {
+				case "cluster":
+					if len(scope.Namespaces) != 0 {
+						return nil, errComputeMetadata
+					}
+				case "namespace":
+					if len(scope.Namespaces) == 0 {
+						return nil, errComputeMetadata
+					}
 					slices.Sort(scope.Namespaces)
 					for i, ns := range scope.Namespaces {
 						if ns == "" || strings.Contains(ns, ",") || i > 0 && scope.Namespaces[i-1] == ns {
@@ -380,6 +387,8 @@ func inventoryEKSAccess(ctx context.Context, client *eksSDKReader, c *inventory.
 						}
 					}
 					config["namespaces"] = strings.Join(scope.Namespaces, ",")
+				default:
+					return nil, errComputeMetadata
 				}
 				// The policy belongs to AWS, and the principal may be in another account.
 				// Neither proves who controls this attachment.
