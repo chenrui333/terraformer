@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package cmd
+package review
 
 import (
 	"encoding/json"
@@ -14,10 +14,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Registered only in builds with the Kubernetes inventory adapter.
-var kubernetesGraph func(path, clusterARN string, aws []inventory.Snapshot) (inventory.Snapshot, error)
+// KubernetesGraph is supplied only by builds with the Kubernetes inventory adapter.
+type KubernetesGraph func(path, clusterARN string, aws []inventory.Snapshot) (inventory.Snapshot, error)
 
-func newGraphCmd() *cobra.Command {
+func newGraphCmd(kubernetesGraph KubernetesGraph) *cobra.Command {
 	var paths, checksums []string
 	var format, clusterFile, clusterARN string
 	var query relationships.Query

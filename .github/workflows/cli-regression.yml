@@ -42,6 +42,7 @@ jobs:
         run: |
           go build -o "$RUNNER_TEMP/terraformer" .
           bash tests/cli/workflow.sh "$RUNNER_TEMP/terraformer" default
+          bash build/check-review.sh "$RUNNER_TEMP/terraformer"
       - name: Exercise local-state profiles
         if: matrix.selection == 'profiles'
         run: |
