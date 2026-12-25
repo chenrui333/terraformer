@@ -138,8 +138,22 @@ func (r *Report) checkAliases(snapshot inventory.Snapshot, opposite *adoption.Re
 }
 
 func physicalKey(key, kind string) string {
-	if kind == "aws_iam_role" {
+	switch kind {
+	case "aws_iam_role":
 		return strings.ToLower(key)
+	case "aws_iam_role_policy_attachment", "aws_iam_user_policy_attachment", "aws_iam_group_policy_attachment":
+		// Identity.Key escapes the slash between principal and policy ARN.
+		// Only the principal is case-insensitive, not the policy path or name.
+		start := strings.LastIndexByte(key, '/') + 1
+		if end := strings.Index(key[start:], "%2F"); end >= 0 {
+			return key[:start] + strings.ToLower(key[start:start+end]) + key[start+end:]
+		}
+	case "aws_dynamodb_global_table":
+		// The regional list exposes one legacy table in each replica region.
+		// Replace only the region component of provider/account/region/type/id.
+		parts := strings.SplitN(key, "/", 5)
+		parts[2] = inventory.AWSPartition(parts[2])
+		return strings.Join(parts, "/")
 	}
 	return key
 }
