@@ -42,17 +42,19 @@ with Go and Python 3.11+ and capture stdout in a temporary file. Replace
 inventory capabilities check uploads the generated file even on drift. After merging
 parallel changes, use the artifact from the combined revision, not either branch's table.
 
-## hashicorp/aws 6.75.0 — 114 registered types
+## hashicorp/aws 6.75.0 — 121 registered types
 
 | Type | Offline | Full | Core | Empty | Compare | Drift fields | Match | Import proposal | Move proposal | Importer | Plan fixture |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Total** | 114 | 114 | 6 | 114 | 114 | 274 | 109 | 9 | 10 | 109 | 92 |
+| **Total** | 121 | 121 | 6 | 121 | 121 | 288 | 116 | 9 | 10 | 116 | 94 |
 | `aws_acm_certificate` | yes | yes | no | yes | yes | 7 | yes | no | no | yes | yes |
 | `aws_autoscaling_group` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
 | `aws_autoscaling_policy` | yes | yes | no | yes | yes | 2 | no | no | no | yes | yes |
 | `aws_autoscaling_schedule` | yes | yes | no | yes | yes | 7 | yes | no | no | yes | yes |
+| `aws_backup_vault` | yes | yes | no | yes | yes | 5 | yes | no | no | yes | no |
 | `aws_cloudwatch_event_bus` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | yes |
 | `aws_cloudwatch_event_rule` | yes | yes | no | yes | yes | 1 | no | no | no | yes | yes |
+| `aws_cloudwatch_log_group` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
 | `aws_customer_gateway` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | no |
 | `aws_db_cluster_snapshot` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
 | `aws_db_instance` | yes | yes | yes | yes | yes | 8 | yes | no | yes | yes | yes |
@@ -83,6 +85,10 @@ parallel changes, use the artifact from the combined revision, not either branch
 | `aws_ecs_cluster` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | yes |
 | `aws_ecs_service` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_ecs_task_definition` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
+| `aws_efs_access_point` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | no |
+| `aws_efs_file_system` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | no |
+| `aws_efs_mount_target` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | no |
+| `aws_efs_replication_configuration` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | no |
 | `aws_egress_only_internet_gateway` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | yes |
 | `aws_eip` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_eks_access_entry` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
@@ -96,6 +102,7 @@ parallel changes, use the artifact from the combined revision, not either branch
 | `aws_elasticache_cluster` | yes | yes | no | yes | yes | 5 | yes | no | no | yes | yes |
 | `aws_elasticache_global_replication_group` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
 | `aws_elasticache_replication_group` | yes | yes | no | yes | yes | 12 | yes | no | no | yes | yes |
+| `aws_flow_log` | yes | yes | no | yes | yes | 5 | yes | no | no | yes | yes |
 | `aws_iam_group_policy_attachment` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_iam_instance_profile` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_iam_openid_connect_provider` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | yes |
