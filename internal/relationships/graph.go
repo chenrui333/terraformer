@@ -122,6 +122,9 @@ func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bo
 	if len(snapshots) == 0 || reverse && root == "" {
 		return Report{}, errors.New("graph needs inventory input and reverse traversal needs a root")
 	}
+	if err := inventory.CheckAWSScopes(snapshots...); err != nil {
+		return Report{}, err
+	}
 	aliases, shared, err := ownerIndex(snapshots)
 	if err != nil {
 		return Report{}, err

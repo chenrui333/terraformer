@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -20,12 +21,22 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/version"
 	strict "sigs.k8s.io/json"
 )
 
 // Inventory uses only explicitly requested list operations, not Terraform
 // refresh. The caller account is checked on both sides of the scan.
 func Inventory(ctx context.Context, profile, region string, kinds []string) (inventory.Snapshot, error) {
+	return inventoryWithVersion(ctx, profile, region, kinds, inventory.Version)
+}
+
+// InventoryV2 records provenance from the same verified session as the reads.
+func InventoryV2(ctx context.Context, profile, region string, kinds []string) (inventory.Snapshot, error) {
+	return inventoryWithVersion(ctx, profile, region, kinds, inventory.Version2)
+}
+
+func inventoryWithVersion(ctx context.Context, profile, region string, kinds []string, schema int) (inventory.Snapshot, error) {
 	var empty inventory.Snapshot
 	if len(kinds) == 0 || region != "global" && inventory.AWSPartition(region) == "" {
 		return empty, errors.New("inventory requires types and an explicit region; use global for global services")
@@ -63,10 +74,14 @@ func Inventory(ctx context.Context, profile, region string, kinds []string) (inv
 	if err != nil {
 		return empty, errors.New("cannot initialize AWS inventory")
 	}
-	return scanInventory(ctx, cfg, region, kinds)
+	return scanInventoryVersion(ctx, cfg, region, kinds, schema)
 }
 
 func scanInventory(ctx context.Context, cfg aws.Config, region string, kinds []string) (inventory.Snapshot, error) {
+	return scanInventoryVersion(ctx, cfg, region, kinds, inventory.Version)
+}
+
+func scanInventoryVersion(ctx context.Context, cfg aws.Config, region string, kinds []string, schema int) (inventory.Snapshot, error) {
 	partition := inventory.AWSPartition(cfg.Region)
 	if partition == "" || region != "global" && cfg.Region != region {
 		return inventory.Snapshot{}, errors.New("AWS endpoint region does not match inventory scope")
@@ -79,8 +94,21 @@ func scanInventory(ctx context.Context, cfg aws.Config, region string, kinds []s
 	if caller.partition != partition {
 		return inventory.Snapshot{}, errors.New("AWS caller partition does not match endpoint region")
 	}
-	s := inventory.Snapshot{Version: inventory.Version, Provider: "aws", Region: region, Account: caller.account}
+	s := inventory.Snapshot{Version: schema, Provider: "aws", Region: region, Account: caller.account}
+	if schema == inventory.Version2 {
+		s.Provenance = &inventory.Provenance{
+			Partition: caller.partition, EndpointRegion: cfg.Region,
+			StartedAt: time.Now().UTC(), TerraformerVersion: version.Version,
+			SelectedTypes: slices.Clone(kinds), ReadPermissions: make(map[string]string, len(kinds)),
+		}
+		if version.GitCommit != "unknown" {
+			s.Provenance.SourceCommit = version.GitCommit
+		}
+	}
 	for _, k := range kinds {
+		if s.Provenance != nil {
+			s.Provenance.ReadPermissions[k] = inventoryReads[k]
+		}
 		c := inventory.Collection{Type: k, Status: inventory.Complete, Resources: []inventory.Resource{}}
 		err := collectInventory(ctx, p.session.cfg, caller, &c)
 		if ctx.Err() != nil {
@@ -108,6 +136,9 @@ func scanInventory(ctx context.Context, cfg aws.Config, region string, kinds []s
 	}
 	if got != caller {
 		return inventory.Snapshot{}, errors.New("AWS caller changed during inventory")
+	}
+	if s.Provenance != nil {
+		s.Provenance.CompletedAt = time.Now().UTC()
 	}
 	if err := s.Normalize(); err != nil {
 		return inventory.Snapshot{}, err
