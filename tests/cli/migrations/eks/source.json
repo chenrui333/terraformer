@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "provider": "aws",
+  "account": "111111111111",
+  "region": "us-east-1",
+  "collections": [
+    {
+      "type": "aws_eks_cluster",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "blue",
+          "ownership": "account",
+          "name": "blue",
+          "evidence": ["caller-account"],
+          "config": {
+            "version": "1.34",
+            "authentication_mode": "API",
+            "endpoint_private_access": "true",
+            "endpoint_public_access": "false"
+          },
+          "links": [
+            {"relation": "network", "type": "aws_vpc", "id": "vpc-00000000000000001"},
+            {"relation": "subnet", "type": "aws_subnet", "id": "subnet-00000000000000001"},
+            {"relation": "subnet", "type": "aws_subnet", "id": "subnet-00000000000000002"},
+            {"relation": "security-group", "type": "aws_security_group", "id": "sg-00000000000000001"},
+            {
+              "relation": "cluster-role",
+              "type": "aws_iam_role",
+              "id": "ControlPlane",
+              "account": "111111111111",
+              "region": "global"
+            },
+            {"relation": "cluster-security-group", "type": "aws_security_group", "id": "sg-00000000000000002"}
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_eks_node_group",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "blue:system",
+          "ownership": "account",
+          "name": "system",
+          "evidence": ["caller-account"],
+          "config": {"version": "1.34", "capacity_type": "ON_DEMAND", "ami_type": "AL2023_x86_64_STANDARD"},
+          "links": [
+            {"relation": "cluster", "type": "aws_eks_cluster", "id": "blue"},
+            {"relation": "subnet", "type": "aws_subnet", "id": "subnet-00000000000000001"},
+            {"relation": "subnet", "type": "aws_subnet", "id": "subnet-00000000000000002"},
+            {
+              "relation": "node-role",
+              "type": "aws_iam_role",
+              "id": "Nodes",
+              "account": "111111111111",
+              "region": "global"
+            }
+          ]
+        },
+        {
+          "id": "blue:workers",
+          "ownership": "account",
+          "name": "workers",
+          "evidence": ["caller-account"],
+          "config": {"version": "1.34", "capacity_type": "ON_DEMAND", "ami_type": "AL2023_x86_64_STANDARD"},
+          "links": [
+            {"relation": "cluster", "type": "aws_eks_cluster", "id": "blue"},
+            {"relation": "subnet", "type": "aws_subnet", "id": "subnet-00000000000000001"},
+            {"relation": "subnet", "type": "aws_subnet", "id": "subnet-00000000000000002"},
+            {
+              "relation": "node-role",
+              "type": "aws_iam_role",
+              "id": "Nodes",
+              "account": "111111111111",
+              "region": "global"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_eks_addon",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "blue:coredns",
+          "ownership": "unknown",
+          "name": "coredns",
+          "links": [{"relation": "cluster", "type": "aws_eks_cluster", "id": "blue"}]
+        },
+        {
+          "id": "blue:eks-pod-identity-agent",
+          "ownership": "unknown",
+          "name": "eks-pod-identity-agent",
+          "links": [{"relation": "cluster", "type": "aws_eks_cluster", "id": "blue"}]
+        }
+      ]
+    },
+    {
+      "type": "aws_eks_pod_identity_association",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "blue,a-0123456789abcdef0",
+          "ownership": "account",
+          "name": "api",
+          "evidence": ["caller-account"],
+          "config": {
+            "cluster_name": "blue",
+            "namespace": "shop",
+            "service_account": "api",
+            "role_arn": "arn:aws:iam::111111111111:role/ShopAPI"
+          },
+          "links": [
+            {"relation": "cluster", "type": "aws_eks_cluster", "id": "blue"},
+            {
+              "relation": "pod-role",
+              "type": "aws_iam_role",
+              "id": "ShopAPI",
+              "account": "111111111111",
+              "region": "global"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
