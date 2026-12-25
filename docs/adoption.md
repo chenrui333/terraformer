@@ -87,6 +87,8 @@ AWS-managed IAM policies use the ARN owner `aws` in the account column. They rem
 
 If an older snapshot reports `foreign-account` without an `owner_account`, rescan it with the current version. The command stops rather than assigning a shared resource to the scanning account.
 
+A nonempty ID outside an additional catalog type's matching rules (for example, a legacy short ECS service ARN, an older mixed-case S3 bucket name or a Gateway Load Balancer ARN) is unsupported, not evidence of absence. Review continues for other types. An unmatched local item of the same type is not labeled unmanaged if state contains an unsupported ID; likewise an unmatched state item is not labeled absent if inventory contains one. Scope and provider conflicts still stop the review. The six proposal types still require valid identities.
+
 Readiness describes **review**, never authorization to apply:
 
 - `managed`: one untainted owner with complete coverage and account ownership.

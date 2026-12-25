@@ -122,16 +122,17 @@ func resourceSlot(state int, base string) slot {
 }
 
 type comparison struct {
-	workspaces   []workspace
-	snapshot     inventory.Snapshot
-	report       Report
-	owners       map[key][]Owner
-	occupied     map[slot]int
-	targets      map[key]slot
-	lineages     map[string]bool
-	iamPartition string
-	scanDB       bool
-	scanMembers  bool
+	workspaces     []workspace
+	snapshot       inventory.Snapshot
+	report         Report
+	owners         map[key][]Owner
+	unmatchedState map[string]bool
+	occupied       map[slot]int
+	targets        map[key]slot
+	lineages       map[string]bool
+	iamPartition   string
+	scanDB         bool
+	scanMembers    bool
 }
 
 func numbered(raw string, count int) (int, string, error) {
@@ -164,13 +165,14 @@ func CompareSnapshot(snapshot inventory.Snapshot, states, bindings, targets []st
 		return Report{}, errors.New("invalid or unsupported AWS inventory")
 	}
 	c := comparison{
-		snapshot:   snapshot,
-		workspaces: make([]workspace, len(states)),
-		owners:     make(map[key][]Owner),
-		occupied:   make(map[slot]int),
-		targets:    make(map[key]slot),
-		lineages:   make(map[string]bool),
-		report:     Report{Version: 1, Findings: []Finding{}},
+		snapshot:       snapshot,
+		workspaces:     make([]workspace, len(states)),
+		owners:         make(map[key][]Owner),
+		unmatchedState: make(map[string]bool),
+		occupied:       make(map[slot]int),
+		targets:        make(map[key]slot),
+		lineages:       make(map[string]bool),
+		report:         Report{Version: 1, Findings: []Finding{}},
 	}
 	s := &c.snapshot
 	for _, col := range s.Collections {
@@ -254,6 +256,7 @@ func (c *comparison) readState(path string, n int, files []os.FileInfo) error {
 
 func (c *comparison) reconcile() error {
 	coverage := map[string]string{}
+	unmatchedInventory := map[string]bool{}
 	seen := map[key]bool{}
 	for _, col := range c.snapshot.Collections {
 		spec, _ := inventory.Lookup(col.Type) // Normalize verified the type and scope.
@@ -280,7 +283,7 @@ func (c *comparison) reconcile() error {
 			if r.OwnerAccount != "" {
 				s.Account = r.OwnerAccount
 			}
-			if !validID(col.Type, r.ID) || !s.acceptID(r.ID, &c.iamPartition) || seen[k] {
+			if !s.acceptID(r.ID, &c.iamPartition) || seen[k] {
 				return ambiguousOwnership("invalid or ambiguous inventory identity")
 			}
 			seen[k] = true
@@ -288,11 +291,25 @@ func (c *comparison) reconcile() error {
 			if r.OwnerAccount == "" && slices.Contains(r.Evidence, "foreign-account") {
 				return ambiguousOwnership("foreign-account evidence requires an explicit owner account; rescan with this version")
 			}
-			if r.OwnerAccount == "" {
-				f.Owners = c.owners[k]
-				delete(c.owners, k)
+			if !validID(col.Type, r.ID) {
+				if originalType(col.Type) {
+					return ambiguousOwnership("invalid or ambiguous inventory identity")
+				}
+				// A legacy ID may be a different spelling of an observed
+				// state object. Do not infer absence from a failed join.
+				c.report.Unsupported++
+				unmatchedInventory[col.Type] = true
+				f.Status = "unsupported"
+			} else {
+				if r.OwnerAccount == "" {
+					f.Owners = c.owners[k]
+					delete(c.owners, k)
+				}
+				f.classify()
+				if f.Status == "unmanaged" && c.unmatchedState[col.Type] {
+					f.Status = "unsupported"
+				}
 			}
-			f.classify()
 			if t, ok := c.targets[k]; ok {
 				f.suggest(t, r.ID, c.occupied, c.workspaces[t.state-1].mixed)
 				delete(c.targets, k)
@@ -311,6 +328,9 @@ func (c *comparison) reconcile() error {
 			f.Coverage = "unsupported"
 		}
 		f.classify()
+		if f.Status == "absent" && unmatchedInventory[k.typ] {
+			f.Status = "unsupported"
+		}
 		remaining = append(remaining, f)
 	}
 	slices.SortFunc(remaining, func(a, b Finding) int {

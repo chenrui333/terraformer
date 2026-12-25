@@ -139,7 +139,7 @@ func conflicts(evidence, expected string) bool {
 
 func (i *instance) matches(s scope, typ string, bound bool, partition *string) bool {
 	a, id := &i.Attributes, &i.Identity
-	if !validID(typ, a.ID) ||
+	if a.ID == "" || originalType(typ) && !validID(typ, a.ID) ||
 		conflicts(a.Account, s.Account) || conflicts(a.Owner, s.Account) || conflicts(a.Region, s.Region) ||
 		conflicts(id.Account, s.Account) || conflicts(id.Region, s.Region) || conflicts(id.ID, a.ID) ||
 		conflicts(id.ARN, a.ARN) && a.ARN != "" {
@@ -394,12 +394,20 @@ func (c *comparison) addState(data []byte, n int) error {
 				c.report.OutOfScope++
 				continue
 			}
-			key := identity(typ, i.Attributes.ID)
-			c.owners[key] = append(c.owners[key], owner)
+			// A verified DBI projection is independent of the member name.
 			if typ == "aws_rds_cluster_instance" && c.scanDB {
 				db := identity("aws_db_instance", i.Attributes.DBIResourceID)
 				c.owners[db] = append(c.owners[db], owner)
 			}
+			// Verify provider, scope, address and lifecycle before counting
+			// extended state IDs that cannot be joined to the catalog.
+			if !originalType(typ) && !validID(typ, i.Attributes.ID) {
+				c.report.Unsupported++
+				c.unmatchedState[typ] = true
+				continue
+			}
+			key := identity(typ, i.Attributes.ID)
+			c.owners[key] = append(c.owners[key], owner)
 		}
 	}
 	if !verified && !bound {
