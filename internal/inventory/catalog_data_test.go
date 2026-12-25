@@ -15,6 +15,8 @@ func TestInventoryDataStateIdentities(t *testing.T) {
 		{"aws_dms_replication_subnet_group", "2app_nets.v2", "app nets", true},
 		{"aws_dms_replication_config", "arn:aws:dms:us-east-1:123456789012:replication-config:ABC", "config-one", false},
 		{"aws_s3_bucket_replication_configuration", "app-bucket", "arn:aws:s3:::app-bucket", false},
+		{"aws_s3_bucket", "MyCompany_Logs", "logs/private", true},
+		{"aws_s3_bucket_replication_configuration", "MyCompany_Logs", "arn:aws:s3:::MyCompany_Logs", false},
 		{"aws_dynamodb_table", "Data.V1", "arn:aws:dynamodb:us-east-1:123456789012:table/Data.V1", true},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {

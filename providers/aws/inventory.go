@@ -261,6 +261,7 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 				}
 				item := addObservation(c, account, aws.ToString(v.DbiResourceId), name, account, cluster != "" || rdsForeignEngine(v.Engine), config, cluster)
 				checkInventoryDB(item, v.DBInstanceStatus)
+				dataInstanceLinks(item, &v)
 			}
 		case "aws_rds_cluster":
 			p, err := db.DescribeDBClusters(ctx, &rds.DescribeDBClustersInput{Marker: token})
@@ -281,6 +282,7 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 				item := addObservation(c, account, name, name, account, rdsForeignEngine(v.Engine), map[string]string{"engine": engine, "engine_version": aws.ToString(v.EngineVersion), "parameter_group": aws.ToString(v.DBClusterParameterGroup), "encrypted": strconv.FormatBool(aws.ToBool(v.StorageEncrypted)), "port": strconv.Itoa(int(aws.ToInt32(v.Port)))})
 				checkInventoryDB(item, v.Status)
 				if item != nil {
+					dataClusterLinks(item, &v)
 					if id := aws.ToString(v.DBSubnetGroup); id != "" {
 						item.Links = append(item.Links, inventory.Link{Type: "aws_db_subnet_group", Relation: "uses", ID: id})
 					}
