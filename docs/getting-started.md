@@ -101,6 +101,8 @@ terraformer adopt --inventory "$ws/east.json" --state "$ws/platform.json" \
 
 Expect exit **6**. The summary counts the same duplicate VPC once in each workspace, not two distinct VPCs. Replace `east.json` with `west.json` for a clean review of one managed VPC and four out-of-scope instances.
 
+If you swap the two states, the mapping still describes two positions but the lineages conflict. That also exits **6**, with a diagnostic instead of a report. Supplying only one state with this two-state mapping exits **4**.
+
 With a default, cluster or cluster-identity binary, inspect the synthetic Kubernetes list and correlate it with the eastern snapshot:
 
 ```sh

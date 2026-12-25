@@ -125,7 +125,8 @@ def check_workspaces(run):
     assert west['out_of_scope_instances'] == 4
     group, = west['summary']
     assert (group['workspace'], group['readiness'], group['count']) == ('platform', 'managed', 1)
-    assert not run(4, *east, '--state', app, '--state', platform, *options, diagnostic=True)
+    assert not run(4, *east, '--state', app, *options, diagnostic=True)
+    assert not run(6, *east, '--state', app, '--state', platform, *options, diagnostic=True)
 
 
 def check_cluster(run, home):
