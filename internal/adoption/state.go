@@ -59,6 +59,10 @@ type instance struct {
 		Account    string `json:"account_id"`
 		Region     string `json:"region"`
 		ID         string `json:"id"`
+		ARN        string `json:"arn"`
+		VPC        string `json:"vpc_id"`
+		Subnet     string `json:"subnet_id"`
+		Group      string `json:"group_id"`
 		Name       string `json:"name"`
 		Cluster    string `json:"cluster_identifier"`
 		Identifier string `json:"identifier"`
@@ -121,6 +125,10 @@ func canonical(typ string) string {
 		return "aws_subnet"
 	case "aws_default_security_group":
 		return "aws_security_group"
+	// The AWS provider registers the same ELBv2 resource factories for
+	// both names. Keep the original type in the reported owner address.
+	case "aws_alb", "aws_alb_target_group", "aws_alb_listener", "aws_alb_listener_rule", "aws_alb_listener_certificate":
+		return "aws_lb" + strings.TrimPrefix(typ, "aws_alb")
 	}
 	return typ
 }
@@ -131,10 +139,14 @@ func conflicts(evidence, expected string) bool {
 
 func (i *instance) matches(s scope, typ string, bound bool, partition *string) bool {
 	a, id := &i.Attributes, &i.Identity
-	if !validID(typ, a.ID) ||
+	if a.ID == "" || originalType(typ) && !validID(typ, a.ID) ||
 		conflicts(a.Account, s.Account) || conflicts(a.Owner, s.Account) || conflicts(a.Region, s.Region) ||
-		conflicts(id.Account, s.Account) || conflicts(id.Region, s.Region) || conflicts(id.ID, a.ID) {
+		conflicts(id.Account, s.Account) || conflicts(id.Region, s.Region) || conflicts(id.ID, a.ID) ||
+		conflicts(id.ARN, a.ARN) && a.ARN != "" {
 		return false
+	}
+	if a.ARN == "" {
+		a.ARN = id.ARN
 	}
 	if !originalType(typ) {
 		// Catalog IDs are state IDs, not ARN reconstruction contracts.
@@ -154,6 +166,18 @@ func (i *instance) matches(s scope, typ string, bound bool, partition *string) b
 		return s.acceptARN(a.ARN, partition)
 	}
 	switch typ {
+	case "aws_vpc":
+		if conflicts(id.VPC, a.ID) {
+			return false
+		}
+	case "aws_subnet":
+		if conflicts(id.Subnet, a.ID) {
+			return false
+		}
+	case "aws_security_group":
+		if conflicts(id.Group, a.ID) {
+			return false
+		}
 	case "aws_db_instance":
 		if conflicts(a.ResourceID, a.ID) || conflicts(id.Identifier, a.Identifier) {
 			return false
@@ -232,7 +256,7 @@ func (i *instance) suffix() (string, error) {
 
 // OpenTofu stores keyed providers on instances. Only the key can vary
 // within a resource; a resource-level provider cannot also be present.
-func (i *instance) resolveProvider(resource string, config *string) error {
+func (i *instance) resolveProvider(resource string, config *string, keys providerKeys) error {
 	if resource != "" {
 		if i.Provider != "" {
 			return ambiguousOwnership("conflicting AWS provider sources")
@@ -240,11 +264,11 @@ func (i *instance) resolveProvider(resource string, config *string) error {
 		i.Provider = resource
 		return nil
 	}
-	parts := provider.FindStringSubmatch(i.Provider)
-	if parts == nil || (parts[2] == "" && parts[1] != i.Provider) || conflicts(*config, parts[1]) {
+	base := keys.record(i.Provider)
+	if base == "" || conflicts(*config, base) {
 		return ambiguousOwnership("unverified or conflicting AWS provider source")
 	}
-	*config = parts[1]
+	*config = base
 	return nil
 }
 
@@ -269,6 +293,8 @@ func (c *comparison) addState(data []byte, n int) error {
 	verified := false
 	type object struct{ address, deposed string }
 	seen := make(map[object]bool)
+	resources := make(map[string]bool)
+	keys := make(providerKeys)
 	for _, r := range state.Resources {
 		if (r.Mode != "managed" && r.Mode != "data") || !hclsyntax.ValidIdentifier(r.Type) || !hclsyntax.ValidIdentifier(r.Name) || r.Instances == nil {
 			return unsupportedState("invalid state resource")
@@ -298,11 +324,15 @@ func (c *comparison) addState(data []byte, n int) error {
 		if !address.MatchString(base) || strings.HasSuffix(base, "]") {
 			return unsupportedState("unsupported state address")
 		}
+		if resources[base] {
+			return ambiguousOwnership("repeated state resource address")
+		}
+		resources[base] = true
 		// Even a zero-count resource reserves the destination.
 		c.occupied[resourceSlot(n, base)] += max(1, len(r.Instances))
 		var config string
 		if r.Provider != "" {
-			if parts := provider.FindStringSubmatch(r.Provider); parts == nil || parts[1] != r.Provider {
+			if keys.record(r.Provider) != r.Provider {
 				return ambiguousOwnership("unverified AWS provider source")
 			}
 			if len(r.Instances) == 0 {
@@ -317,7 +347,7 @@ func (c *comparison) addState(data []byte, n int) error {
 			if err != nil || len(problems) > 0 {
 				return unsupportedState("invalid state instance")
 			}
-			if err := i.resolveProvider(r.Provider, &config); err != nil {
+			if err := i.resolveProvider(r.Provider, &config, keys); err != nil {
 				return err
 			}
 			s, err := w.scopeFor(i.Provider, current)
@@ -364,12 +394,20 @@ func (c *comparison) addState(data []byte, n int) error {
 				c.report.OutOfScope++
 				continue
 			}
-			key := identity(typ, i.Attributes.ID)
-			c.owners[key] = append(c.owners[key], owner)
+			// A verified DBI projection is independent of the member name.
 			if typ == "aws_rds_cluster_instance" && c.scanDB {
 				db := identity("aws_db_instance", i.Attributes.DBIResourceID)
 				c.owners[db] = append(c.owners[db], owner)
 			}
+			// Verify provider, scope, address and lifecycle before counting
+			// extended state IDs that cannot be joined to the catalog.
+			if !originalType(typ) && !validID(typ, i.Attributes.ID) {
+				c.report.Unsupported++
+				c.unmatchedState[typ] = true
+				continue
+			}
+			key := identity(typ, i.Attributes.ID)
+			c.owners[key] = append(c.owners[key], owner)
 		}
 	}
 	if !verified && !bound {
