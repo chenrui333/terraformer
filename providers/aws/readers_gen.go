@@ -1472,6 +1472,10 @@ func (c *iamSDKReader) ListAttachedUserPolicies(ctx context.Context, in *iam.Lis
 	return (*iam.Client)(c).ListAttachedUserPolicies(ctx, in, opts...)
 }
 
+func (c *iamSDKReader) ListEntitiesForPolicy(ctx context.Context, in *iam.ListEntitiesForPolicyInput, opts ...func(*iam.Options)) (*iam.ListEntitiesForPolicyOutput, error) {
+	return (*iam.Client)(c).ListEntitiesForPolicy(ctx, in, opts...)
+}
+
 func (c *iamSDKReader) ListGroupPolicies(ctx context.Context, in *iam.ListGroupPoliciesInput, opts ...func(*iam.Options)) (*iam.ListGroupPoliciesOutput, error) {
 	return (*iam.Client)(c).ListGroupPolicies(ctx, in, opts...)
 }
