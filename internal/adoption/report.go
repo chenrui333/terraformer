@@ -221,7 +221,7 @@ func (inputs *StateInputs) Compare(snapshot inventory.Snapshot, states, bindings
 		if len(bindings) > 0 {
 			return Report{}, invalidMapping("use --mapping or --bind, not both")
 		}
-		if err := readMapping(mapping, c.workspaces, snapshotScope(s)); err != nil {
+		if err := readMapping(mapping, c.workspaces, s); err != nil {
 			return Report{}, err
 		}
 	}

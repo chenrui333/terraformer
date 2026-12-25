@@ -35,7 +35,17 @@ var workspaceName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$`)
 
 // Require the state lineage as well as its position. Ordering alone cannot
 // bind an alias safely when a reviewed file is reused with fresh snapshots.
-func readMapping(path string, workspaces []workspace, current scope) error {
+func readMapping(path string, workspaces []workspace, snapshot *inventory.Snapshot) error {
+	current := snapshotScope(snapshot)
+	// A regional provider can cover a global-storage-only review. Never
+	// let that exception satisfy the binding requirement for IAM or DNS.
+	regionalManagement := current.Region == "global"
+	for _, col := range snapshot.Collections {
+		if service, _ := globalStorageARNParts(col.Type); service == "" {
+			regionalManagement = false
+			break
+		}
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return errors.New("cannot read --mapping")
@@ -72,7 +82,8 @@ func readMapping(path string, workspaces []workspace, current scope) error {
 				return invalidMapping(fmt.Sprintf("state %d: invalid or duplicate provider binding", m.State))
 			}
 			w.providers[p.Provider] = p.scope
-			if p.scope == current {
+			if p.scope == current || regionalManagement && p.Account == current.Account &&
+				(snapshot.Provenance == nil || inventory.AWSPartition(p.Region) == snapshot.Provenance.Partition) {
 				inScope = true
 			} else {
 				w.mixed = true

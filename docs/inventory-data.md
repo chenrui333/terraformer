@@ -12,6 +12,8 @@ terraformer inventory aws --profile audit --region us-east-1 --types aws_s3_buck
 
 `--types` selects whole collections, not individual names. A relationship does not trigger discovery of its target. To compare account or region boundaries, collect each target scope separately. Names alone do not establish ownership. Default-looking groups, global replicas, unsettled resources and objects without ownership evidence are not automatic adoption candidates.
 
+For state comparison, use a `global` binding for Aurora global clusters and ElastiCache global replication groups. A review limited to these types also accepts a provider mapping with the management region recorded in AWS provider 6.x state. This region must agree with any regional mapping and the partition of the global ARN. The writer or primary member need not be in the management region. Matching does not authorize import or move suggestions.
+
 A foreign owner in a validated resource ARN is recorded in `owner_account`, not treated as a caller-owned name. An ARN from the wrong partition or region makes the collection incomplete. For table, domain and replication detail reads, a per-item failure leaves coverage incomplete but does not hide later readable siblings.
 
 | Type | Read permissions | Identity and scope |
