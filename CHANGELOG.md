@@ -23,11 +23,13 @@ region. Protect these files: resource IDs, network ranges and trust
 relationships can be sensitive.
 
 ```sh
-umask 077
-set -C  # Do not truncate a previous snapshot.
-terraformer inventory aws --profile audit --region us-east-1 --types aws_vpc,aws_subnet > candidate.json &&
-  terraformer adopt --inventory candidate.json --state network.tfstate
-terraformer compare source.json destination.json --mapping pairs.json --json
+(
+  umask 077
+  set -C  # Do not truncate a previous snapshot.
+  terraformer inventory aws --profile audit --region us-east-1 --types aws_vpc,aws_subnet > candidate.json &&
+    terraformer adopt --inventory candidate.json --state network.tfstate &&
+    terraformer compare source.json destination.json --mapping pairs.json --json
+)
 ```
 
 * AWS inventory covers VPCs, subnets, security groups, IAM roles (scan
