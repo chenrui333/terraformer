@@ -76,17 +76,17 @@ func TestInventoryComputeEKS(t *testing.T) {
 					}
 					return discoveryXML(200, `{"clusters":[],"nextToken":"second"}`)
 				case "/clusters/dev":
-					return discoveryXML(200, `{"cluster":{"name":"dev","status":"ACTIVE","arn":"`+prefix+`cluster/dev","version":"1.34","roleArn":"`+role+`","resourcesVpcConfig":{"subnetIds":["subnet-12345678"]},"certificateAuthority":{"data":"private-response"}}}`)
+					return discoveryXML(200, `{"cluster":{"name":"dev","status":"ACTIVE","arn":"`+prefix+`cluster/dev","version":"1.34","roleArn":"`+role+`","resourcesVpcConfig":{"subnetIds":["subnet-12345678"]},"certificateAuthority":{"data":"private-response"},"encryptionConfig":[{"provider":{"keyArn":"arn:aws:kms:us-east-1:222222222222:key/12345678-1234-1234-1234-123456789012"}}],"computeConfig":{"nodeRoleArn":"`+role+`"}}}`)
 				case "/clusters/dev/node-groups":
 					return discoveryXML(200, `{"nodegroups":["blue"]}`)
 				case "/clusters/dev/node-groups/blue":
-					return discoveryXML(200, `{"nodegroup":{"clusterName":"dev","nodegroupName":"blue","nodegroupArn":"`+prefix+`nodegroup/dev/blue/uuid","status":"ACTIVE","capacityType":"SPOT","nodeRole":"`+role+`","resources":{"autoScalingGroups":[{"name":"pool"}]}}}`)
+					return discoveryXML(200, `{"nodegroup":{"clusterName":"dev","nodegroupName":"blue","nodegroupArn":"`+prefix+`nodegroup/dev/blue/uuid","status":"ACTIVE","capacityType":"SPOT","nodeRole":"`+role+`","resources":{"autoScalingGroups":[{"name":"pool"}],"remoteAccessSecurityGroup":"sg-01234567"},"remoteAccess":{"sourceSecurityGroups":["sg-12345678"]}}}`)
 				case "/clusters/dev/addons":
 					return discoveryXML(200, `{"addons":["vpc-cni"],"configurationValues":"private-response"}`)
 				case "/clusters/dev/pod-identity-associations":
 					return discoveryXML(200, `{"associations":[{"associationId":"a-1"}]}`)
 				case "/clusters/dev/pod-identity-associations/a-1":
-					return discoveryXML(200, `{"association":{"associationId":"a-1","clusterName":"dev","associationArn":"`+prefix+`podidentityassociation/dev/a-1","ownerArn":"`+prefix+`addon/dev/vpc-cni/id","roleArn":"`+role+`","namespace":"apps","serviceAccount":"cni","policy":"private-response"}}`)
+					return discoveryXML(200, `{"association":{"associationId":"a-1","clusterName":"dev","associationArn":"`+prefix+`podidentityassociation/dev/a-1","ownerArn":"`+prefix+`addon/dev/vpc-cni/id","roleArn":"`+role+`","targetRoleArn":"`+principal+`","namespace":"apps","serviceAccount":"cni","policy":"private-response","externalId":"private-response"}}`)
 				case "/clusters/dev/access-entries":
 					return discoveryXML(200, `{"accessEntries":["`+principal+`"]}`)
 				case "/clusters/dev/access-entries/" + principal:
@@ -109,6 +109,20 @@ func TestInventoryComputeEKS(t *testing.T) {
 			r := c.Resources[0]
 			if r.ID != tc.id || r.Ownership != tc.ownership || r.Config[tc.field] != tc.value || !slices.Contains(r.Links, tc.link) {
 				t.Fatal(r)
+			}
+			switch tc.kind {
+			case "cluster":
+				if !slices.Contains(r.Links, inventory.Link{Relation: "encryption_key", Type: "aws_kms_key", ID: "12345678-1234-1234-1234-123456789012", Account: "222222222222", Region: "us-east-1"}) || !slices.Contains(r.Links, inventory.Link{Relation: "auto-mode-node-role", Type: "aws_iam_role", ID: "node", Account: "123456789012", Region: "global"}) {
+					t.Fatal(r.Links)
+				}
+			case "node_group":
+				if !slices.Contains(r.Links, inventory.Link{Relation: "remote-access-source", Type: "aws_security_group", ID: "sg-12345678"}) || !slices.Contains(r.Links, inventory.Link{Relation: "remote-access-group", Type: "aws_security_group", ID: "sg-01234567"}) {
+					t.Fatal(r.Links)
+				}
+			case "pod_identity_association":
+				if !slices.Contains(r.Links, inventory.Link{Relation: "target-role", Type: "aws_iam_role", ID: "node", Account: "222222222222", Region: "global"}) {
+					t.Fatal(r.Links)
+				}
 			}
 		})
 	}
@@ -261,6 +275,7 @@ func TestInventoryComputeScaling(t *testing.T) {
  <AutoScalingGroupName>pool</AutoScalingGroupName><AutoScalingGroupARN>arn:aws:autoscaling:us-east-1:123456789012:autoScalingGroup:uuid:autoScalingGroupName/pool</AutoScalingGroupARN>
  <MinSize>0</MinSize><MaxSize>5</MaxSize><DesiredCapacity>0</DesiredCapacity>
  <Status>Delete in progress</Status>
+ <ServiceLinkedRoleARN>arn:aws:iam::123456789012:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling</ServiceLinkedRoleARN>
  <Tags><member><Key>eks:nodegroup-name</Key><Value>private-response</Value></member></Tags>
  <MixedInstancesPolicy><LaunchTemplate><LaunchTemplateSpecification><LaunchTemplateId>`+lt+`</LaunchTemplateId></LaunchTemplateSpecification></LaunchTemplate></MixedInstancesPolicy>
  </member><member>
@@ -271,6 +286,9 @@ func TestInventoryComputeScaling(t *testing.T) {
 	})
 	if groups.Status != inventory.Complete || len(groups.Resources) != 2 || groups.Resources[0].Ownership != "external" || groups.Resources[0].Config["desired_capacity"] != "0" || !slices.Contains(groups.Resources[0].Links, inventory.Link{Relation: "launch-template", Type: "aws_launch_template", ID: lt}) {
 		t.Fatal(groups)
+	}
+	if !slices.Contains(groups.Resources[0].Links, inventory.Link{Relation: "service-linked-role", Type: "aws_iam_role", ID: "AWSServiceRoleForAutoScaling", Region: "global", Account: "123456789012"}) {
+		t.Fatal(groups.Resources[0].Links)
 	}
 	retiring := groups.Resources[1]
 	if retiring.Ownership != "unknown" || !slices.Contains(retiring.Links, inventory.Link{Relation: "launch-configuration", Type: "aws_launch_configuration", ID: "original"}) || !slices.Contains(retiring.Links, inventory.Link{Relation: "load-balancer", Type: "aws_elb", ID: "classic"}) {
