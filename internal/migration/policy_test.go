@@ -55,6 +55,14 @@ func TestPolicyEvidence(t *testing.T) {
 			}
 		}
 	}
+	missing := strings.Replace(rule, "aws/111", "aws/222", 1)
+	wrong := strings.Replace(rule, `"partition":"aws"`, `"partition":"aws-cn"`, 1)
+	for _, d := range []string{missing, wrong} {
+		r, err := run(d+","+d, false)
+		if err != nil || r.ExitCode != 3 || !slices.Contains(r.Reasons, "policy_ambiguous") {
+			t.Errorf("duplicate hid evidence gap: %v %+v", err, r)
+		}
+	}
 	for _, malformed := range []string{strings.Replace(rule, "retained", "ignore", 1), strings.Replace(rule, "private-team", " ", 1), strings.Replace(rule, "2027-03-04", "never", 1)} {
 		if _, err := run(malformed, false); err == nil {
 			t.Fatal("invalid declaration accepted")

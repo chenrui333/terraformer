@@ -102,14 +102,27 @@ func (r *Report) ApplyPolicy(input io.Reader, now time.Time, source, destination
 		m := selected[t]
 		status := "active"
 		switch {
-		case counts[t] > 1:
-			status = "ambiguous"
 		case m.number == 0:
 			status = "unmatched"
 		case m.partition == "" || m.partition != d.Partition || !m.complete:
 			status = "unverified"
 		case d.Expires != "" && d.Expires < today:
 			status = "expired"
+		}
+		result := r
+		if d.Side == "destination" {
+			result = r.Destination
+		}
+		code := 6
+		if status == "unverified" || status == "unmatched" {
+			code = 3
+		}
+		if counts[t] > 1 {
+			result.flag("policy_ambiguous", 6)
+			r.flag("policy_ambiguous", 6)
+			if status == "active" {
+				status = "ambiguous"
+			}
 		}
 		decision := Decision{Side: d.Side, Node: m.number, Classification: d.Classification, Status: status}
 		if show {
@@ -120,14 +133,6 @@ func (r *Report) ApplyPolicy(input io.Reader, now time.Time, source, destination
 			decision.Fingerprint = fmt.Sprintf("%x", sha256.Sum256(data))
 		}
 		r.Decisions = append(r.Decisions, decision)
-		result := r
-		if d.Side == "destination" {
-			result = r.Destination
-		}
-		code := 6
-		if status == "unverified" || status == "unmatched" {
-			code = 3
-		}
 		reason := "policy_" + status
 		if m.number != 0 {
 			result.Nodes[m.number-1].mark(reason)
