@@ -1042,6 +1042,10 @@ func (c *ec2SDKReader) DescribeVpcEndpointServiceConfigurations(ctx context.Cont
 	return (*ec2.Client)(c).DescribeVpcEndpointServiceConfigurations(ctx, in, opts...)
 }
 
+func (c *ec2SDKReader) DescribeVpcEndpointServicePermissions(ctx context.Context, in *ec2.DescribeVpcEndpointServicePermissionsInput, opts ...func(*ec2.Options)) (*ec2.DescribeVpcEndpointServicePermissionsOutput, error) {
+	return (*ec2.Client)(c).DescribeVpcEndpointServicePermissions(ctx, in, opts...)
+}
+
 func (c *ec2SDKReader) DescribeVpcEndpoints(ctx context.Context, in *ec2.DescribeVpcEndpointsInput, opts ...func(*ec2.Options)) (*ec2.DescribeVpcEndpointsOutput, error) {
 	return (*ec2.Client)(c).DescribeVpcEndpoints(ctx, in, opts...)
 }
