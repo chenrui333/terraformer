@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "workspaces": [
+    {
+      "state": 1,
+      "workspace": "shared-network",
+      "lineage": "7125ca41-8ed9-444c-8187-15b9e182cc30",
+      "providers": [
+        {
+          "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].source",
+          "account": "111111111111",
+          "region": "us-east-1"
+        }
+      ]
+    },
+    {
+      "state": 2,
+      "workspace": "workload",
+      "lineage": "5735c9ef-c6ab-4f07-8eac-b79cc3784c7c",
+      "providers": [
+        {
+          "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].source",
+          "account": "111111111111",
+          "region": "us-east-1"
+        }
+      ]
+    }
+  ]
+}

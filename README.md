@@ -9,11 +9,12 @@ A CLI tool that generates `tf`/`json` and `tfstate` files based on existing infr
 
 Documentation is available at [chenrui333.github.io/terraformer](https://chenrui333.github.io/terraformer/).
 
-**Review AWS before importing:** [Follow the six-step walkthrough](docs/getting-started.md)
+**Review AWS before importing:** [Follow the walkthrough](docs/getting-started.md)
 to save a read-only inventory, check local state for unmanaged or duplicate
 resources, compare accounts with explicit mappings, and request review-only
-`import` or `moved` blocks. Includes offline fixtures and `--detailed-exitcode`
-for automation.
+`import` or `moved` blocks. For a move, use [migration review](docs/migration-review.md)
+to combine state ownership, destination gaps and [dependency graphs](docs/relationships.md).
+Both guides include offline fixtures and `--detailed-exitcode` examples.
 
 # Table of Contents
 - [Demo GCP](#demo-gcp)

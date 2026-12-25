@@ -16,6 +16,7 @@ import (
 
 const (
 	Version     = 1
+	Version2    = 2
 	Complete    = "complete"
 	Denied      = "denied"
 	Unavailable = "unavailable"
@@ -50,25 +51,13 @@ func AWSPartition(region string) string {
 	}
 }
 
-var awsReads = map[string]string{
-	"aws_vpc": "ec2:DescribeVpcs", "aws_subnet": "ec2:DescribeSubnets", "aws_security_group": "ec2:DescribeSecurityGroups",
-	"aws_iam_role": "iam:ListRoles", "aws_db_instance": "rds:DescribeDBInstances", "aws_rds_cluster": "rds:DescribeDBClusters",
-}
-
-// AWSReadPermission returns an empty string for unsupported or out-of-scope reads.
-func AWSReadPermission(kind, region string) string {
-	if (kind == "aws_iam_role") != (region == "global") {
-		return ""
-	}
-	return awsReads[kind]
-}
-
 // A snapshot covers exactly one independently verified account and region.
 type Snapshot struct {
 	Version     int          `json:"version"`
 	Provider    string       `json:"provider"`
 	Account     string       `json:"account"`
 	Region      string       `json:"region"`
+	Provenance  *Provenance  `json:"provenance,omitempty"`
 	Collections []Collection `json:"collections"`
 }
 
@@ -86,25 +75,33 @@ type Resource struct {
 	ID           string            `json:"id"`
 	Name         string            `json:"name,omitempty"`
 	Ownership    string            `json:"ownership"`
+	OwnerAccount string            `json:"owner_account,omitempty"`
 	Evidence     []string          `json:"evidence,omitempty"`
 	Config       map[string]string `json:"config,omitempty"`
 	Dependencies []string          `json:"dependencies,omitempty"`
+	Links        []Link            `json:"links,omitempty"`
 }
 
 func (s *Snapshot) Normalize() error {
-	if s.Version != Version || s.Provider == "" || s.Account == "" || s.Region == "" || len(s.Collections) == 0 {
-		return errors.New("invalid inventory version or scope")
+	if s.Version != Version && s.Version != Version2 {
+		return errUnsupportedVersion
+	}
+	if s.Provider == "" || s.Account == "" || s.Region == "" || len(s.Collections) == 0 {
+		return errors.New("invalid inventory scope")
 	}
 	if s.Provider == "aws" && (len(s.Account) != 12 || strings.Trim(s.Account, "0123456789") != "" || s.Region != "global" && AWSPartition(s.Region) == "") {
 		return errors.New("invalid AWS inventory scope")
 	}
 	slices.SortFunc(s.Collections, func(a, b Collection) int { return cmp.Compare(a.Type, b.Type) })
+	if err := s.normalizeProvenance(); err != nil {
+		return err
+	}
 	for i := range s.Collections {
 		c := &s.Collections[i]
 		if c.Type == "" || i > 0 && s.Collections[i-1].Type == c.Type {
 			return errors.New("missing or duplicate inventory type")
 		}
-		if s.Provider == "aws" && AWSReadPermission(c.Type, s.Region) == "" {
+		if spec, ok := Lookup(c.Type); s.Provider == "aws" && (!ok || spec.Global != (s.Region == "global")) {
 			return errors.New("unsupported or out-of-scope AWS inventory type")
 		}
 		switch c.Status {
@@ -125,6 +122,14 @@ func (s *Snapshot) Normalize() error {
 			if r.ID == "" || strings.TrimSpace(r.ID) != r.ID || j > 0 && c.Resources[j-1].ID == r.ID {
 				return errors.New("missing or duplicate resource identity")
 			}
+			if s.Provenance != nil && !r.inPartition(s.Provenance.Partition) {
+				return errors.New("resource or relationship conflicts with AWS partition")
+			}
+			// Only explicit foreign owner IDs change the identity scope.
+			if owner := r.OwnerAccount; owner != "" && (s.Provider != "aws" || owner == s.Account ||
+				len(owner) != 12 || strings.Trim(owner, "0123456789") != "" || r.Ownership != "external") {
+				return errors.New("invalid foreign inventory owner")
+			}
 			switch r.Ownership {
 			case "account", "external", "unknown":
 			default:
@@ -132,6 +137,13 @@ func (s *Snapshot) Normalize() error {
 			}
 			slices.Sort(r.Evidence)
 			slices.Sort(r.Dependencies)
+			for _, ref := range r.Links {
+				if ref.Type == "" || ref.ID == "" || ref.Relation == "" {
+					return errors.New("incomplete inventory relationship")
+				}
+			}
+			slices.SortFunc(r.Links, compareLink)
+			r.Links = slices.Compact(r.Links)
 		}
 	}
 	return nil
@@ -153,7 +165,13 @@ func Decode(input io.Reader, dst any) error {
 func Read(input io.Reader) (Snapshot, error) {
 	var s Snapshot
 	if Decode(input, &s) != nil {
+		if s.Version > Version2 {
+			return Snapshot{}, errUnsupportedVersion
+		}
 		return Snapshot{}, errors.New("invalid inventory JSON")
 	}
-	return s, s.Normalize()
+	if err := s.Normalize(); err != nil {
+		return Snapshot{}, err
+	}
+	return s, nil
 }

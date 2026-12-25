@@ -1,0 +1,64 @@
+# AWS compute inventory
+
+Select the following regional types in an [inventory scan](inventory.md). A child selection lists its parents, but does not emit them or collect sibling types. These observations are not import recommendations. An account match identifies the AWS account, not the team or deployment system that should manage a resource.
+
+Repeated identities, inconsistent parent or role metadata, and interrupted pagination mark the affected collection incomplete. Earlier valid observations are retained. Access principals and Pod Identity target roles can refer to another account in the same AWS partition.
+
+VPC, subnet and security group links are inferred. Compute responses report these IDs but do not identify their owner in shared networks.
+
+## EKS
+
+Each type requires `eks:ListClusters`, plus the following EKS actions. IDs include the cluster where a child name alone would be ambiguous.
+
+| Type | Inventory ID | Additional actions | Observations |
+| --- | --- | --- | --- |
+| `aws_eks_cluster` | name | `DescribeCluster` | Version, authentication mode, endpoint access flags, network, KMS key, cluster role, Auto Mode node role and inferred IAM OIDC provider links |
+| `aws_eks_identity_provider_config` | `cluster:config` | `ListIdentityProviderConfigs` | External OIDC login configuration name, type and cluster link; ownership unknown |
+| `aws_eks_node_group` | `cluster:group` | `ListNodegroups`, `DescribeNodegroup` | Version, capacity and AMI types, node role, subnets, remote access security groups, backing groups and launch template IDs |
+| `aws_eks_addon` | `cluster:addon` | `ListAddons` | Name and cluster link only; ownership unknown |
+| `aws_eks_pod_identity_association` | `cluster,association-id` | `ListPodIdentityAssociations`, `DescribePodIdentityAssociation` | Namespace, service account, IAM role and optional target role; add-on owners are external |
+| `aws_eks_access_entry` | `cluster:principal-arn` | `ListAccessEntries`, `DescribeAccessEntry` | Entry type and global IAM principal, including its account |
+| `aws_eks_access_policy_association` | `cluster#principal-arn#policy-arn` | `ListAccessEntries`, `ListAssociatedAccessPolicies` | Access entry, cluster and IAM principal links, scope and sorted namespaces |
+
+A cluster's service-account issuer suggests a possible same-account IAM OIDC provider. The link does not establish that the provider exists or that any role trusts it. An unrecognized issuer makes the collection incomplete: inventory omits the inferred link, retains the cluster and continues scanning. External OIDC login configurations are separate: inventory lists their names without reading issuer settings, client IDs or required claims.
+
+Pod identity observations do not match state by ID alone: the provider retains only the association ID. Nonstandard access entries, policy attachments and non-active clusters and groups have unknown ownership. A cluster that rejects access APIs (for example, ConfigMap-only authentication) makes the requested access collection incomplete, not empty.
+
+Inventory avoids `DescribeAddon` because it returns the full add-on configuration. Pod identity role ARNs are not in the list response. `DescribePodIdentityAssociation` can incidentally return an inline IAM policy alongside those ARNs. The snapshot excludes the policy, tags, certificate data and diagnostic messages.
+
+## Auto Scaling and EC2
+
+- `aws_autoscaling_group` uses the group name and `autoscaling:DescribeAutoScalingGroups`. It records capacity bounds and desired capacity, subnet and target group links, classic load balancers, launch configurations and template IDs including mixed-instance overrides. It does not enumerate instances or read launch configuration bodies. Operator-managed groups and EKS, ECS or CloudFormation controller markers flag external management. Other groups being deleted have unknown ownership.
+- `aws_autoscaling_schedule` uses `autoscaling:DescribeScheduledActions` directly, including managed resources. The full action ARN distinguishes schedules with the same name on different groups. Observations link the group and report configured capacity targets (including zero), UTC start and end times, recurrence and time zone when present. Ownership is unknown. The provider retains only the action name in state, so ID-only state matching is disabled.
+- `aws_launch_template` uses the template ID and `ec2:DescribeLaunchTemplates`. It reports default and latest version numbers, not version bodies or user data. The creator alone does not prove ownership. EC2 operator management, an EKS node group service-role creator, or EKS, Karpenter or CloudFormation tag markers flag external management.
+
+The group also links its service-linked IAM role when reported. Controller tags are review signals, not proof of authority. Their values are not copied. Names alone never determine ownership.
+
+Lifecycle hooks are excluded. [DescribeLifecycleHooks](https://docs.aws.amazon.com/autoscaling/ec2/APIReference/API_DescribeLifecycleHooks.html) returns [user-defined notification metadata](https://docs.aws.amazon.com/autoscaling/ec2/APIReference/API_LifecycleHook.html) without a field selector. AWS Config's [queryable resource schemas](https://github.com/awslabs/aws-config-resource-schema/tree/master/config/properties/resource-types) do not offer a lifecycle hook projection. An absent hook observation does not mean the group has no hooks.
+
+## ECS
+
+- `aws_ecs_cluster` uses the cluster ARN from `ecs:ListClusters`.
+- `aws_ecs_service` uses `ecs:ListClusters` and `ecs:ListServices` with separate `CUSTOMER` and `ECS` filters. ECS-managed Express services are external. Customer-managed services have unknown ownership because the list does not identify the deployment controller. The service links its cluster. Inventory avoids `DescribeServices`, which could return arbitrary log options and events. Long service ARNs are IDs. Legacy short ARNs use `cluster-arn#service-arn` to distinguish same-named services in different clusters and cannot match state by ID alone.
+- `aws_ecs_task_definition` uses `ecs:ListTaskDefinitions` for **all active revisions**, keyed by full ARN. No task bodies, container definitions or environment variables are requested. The provider's family-only state ID cannot distinguish revisions, so ID-only state matching is disabled.
+
+By default, ECS inventory uses only the direct lists above. To request inferred relationships, add `--ecs-config-links` with at least one of `aws_ecs_service` or `aws_ecs_task_definition`:
+
+```sh
+terraformer inventory aws --region us-east-1 --types aws_ecs_service,aws_ecs_task_definition --ecs-config-links
+```
+
+After a successful nonempty list, this option uses `config:SelectResourceConfig` for that type only. It requests the service ARN, cluster and task definition ARN, or the task definition ARN and its task and execution role ARNs. Only listed identities receive inferred links; Config records cannot add resources. **Collections that use Config are incomplete**, even on success: recording can lag or omit relationships. The command writes the snapshot and exits nonzero. A denied Config query retains the listed identities without falling back to a broader API.
+
+## Private ECR
+
+- `aws_ecr_repository` uses `ecr:DescribeRepositories` in the current account and region. It records image tag mutability, repository scan-on-push and encryption settings when reported, linking explicit KMS keys or aliases. This does not establish effective registry scanning or capture tag exclusions.
+- `aws_ecr_lifecycle_policy` adds `ecr:GetLifecyclePolicy` per repository **only when selected**. The API returns a policy document; inventory retains just the number of rules and a repository link. Equal counts do not imply equivalent retention. A missing policy is normal; a missing repository, denial or inconsistent response after listing makes the collection incomplete.
+
+Both IDs are the full repository name, including any namespace. Neither observation recommends adoption. Inventory does not request images, credentials, repository permissions, tags or policy previews.
+
+## Lambda
+
+`aws_lambda_function` uses `config:SelectResourceConfig` to request function names and ARNs, runtime, package type, memory, timeout, role and network identifiers from regional AWS Config records. The observation ID is the unqualified function name. **This collection is always incomplete on successful reads**: recording is optional and may lag or omit functions. An empty response does not establish absence. A first-call denial is reported separately.
+
+[Lambda ListFunctions](https://docs.aws.amazon.com/lambda/latest/api/API_ListFunctions.html) can return environment variables and does not support selecting fields. Inventory therefore never calls it, reads function configuration directly, fetches code or falls back to a broader query. Config observations do not establish ownership or support reconstruction of function deployment packages.

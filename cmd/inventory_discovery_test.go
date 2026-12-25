@@ -31,7 +31,7 @@ func TestInventoryOutputFailure(t *testing.T) {
 					cancel()
 				}
 				return inventory.Snapshot{Version: 1, Provider: "aws", Account: "123456789012", Region: region, Collections: []inventory.Collection{{Type: kinds[0], Status: inventory.Complete, Resources: []inventory.Resource{}}}}, nil
-			})
+			}, nil, nil)
 			var buf bytes.Buffer
 			if mode == "canceled" {
 				cmd.SetOut(&buf)
@@ -49,12 +49,49 @@ func TestInventoryOutputFailure(t *testing.T) {
 	}
 }
 
+func TestInventoryECSConfigOptIn(t *testing.T) {
+	const kind = "aws_ecs_service"
+	for _, tc := range []struct {
+		flags   []string
+		version int
+	}{
+		{nil, 0},
+		{[]string{"--ecs-config-links=false"}, 0},
+		{[]string{"--ecs-config-links"}, 1},
+		{[]string{"--ecs-config-links", "--snapshot-version=2"}, 2},
+	} {
+		direct := func(_ context.Context, _, region string, kinds []string) (inventory.Snapshot, error) {
+			return inventory.Snapshot{Version: 1, Provider: "aws", Account: "123456789012", Region: region, Collections: []inventory.Collection{{Type: kinds[0], Status: inventory.Complete, Resources: []inventory.Resource{}}}}, nil
+		}
+		denied := errors.New("projected read denied")
+		project := func(_ context.Context, profile, region string, kinds []string, version int) (inventory.Snapshot, error) {
+			if version != tc.version || profile != "audit" || region != "us-west-2" || len(kinds) != 1 || kinds[0] != kind {
+				t.Fatalf("unexpected projected scope: %s %s %v v%d", profile, region, kinds, version)
+			}
+			return inventory.Snapshot{}, denied
+		}
+		cmd := newInventoryCmd(direct, direct, project)
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		cmd.SetArgs(append([]string{"aws", "--region=us-west-2", "--profile=audit", "--types=" + kind}, tc.flags...))
+		err := cmd.Execute()
+		if tc.version == 0 {
+			if err != nil || !strings.Contains(out.String(), `"status":"complete"`) {
+				t.Fatal(out.String(), err)
+			}
+		} else if !errors.Is(err, denied) || out.Len() != 0 {
+			t.Fatalf("projected read failed open: %v %s", err, out.String())
+		}
+	}
+}
+
 func TestInventoryWithoutOutputFiles(t *testing.T) {
 	t.Chdir(t.TempDir())
 	var buf bytes.Buffer
 	cmd := newInventoryCmd(func(_ context.Context, _, region string, kinds []string) (inventory.Snapshot, error) {
 		return inventory.Snapshot{Version: 1, Provider: "aws", Account: "123456789012", Region: region, Collections: []inventory.Collection{{Type: kinds[0], Status: inventory.Denied, Resources: []inventory.Resource{}}}}, nil
-	})
+	}, nil, nil)
 	cmd.SetOut(&buf)
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true

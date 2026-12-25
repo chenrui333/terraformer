@@ -13,19 +13,22 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
-	strict "sigs.k8s.io/json"
 )
 
 type Owner struct {
-	State    int    `json:"state"`
-	Address  string `json:"address"`
-	Provider string `json:"provider"`
-	Deposed  bool   `json:"deposed,omitempty"`
-	Tainted  bool   `json:"tainted,omitempty"`
+	State     int    `json:"state"`
+	Workspace string `json:"workspace,omitempty"`
+	Address   string `json:"address"`
+	Provider  string `json:"provider"`
+	Deposed   bool   `json:"deposed,omitempty"`
+	Tainted   bool   `json:"tainted,omitempty"`
 }
 
 type Finding struct {
 	Type        string  `json:"type"`
+	Account     string  `json:"account"`
+	Service     string  `json:"service"`
+	Readiness   string  `json:"readiness"`
 	Item        int     `json:"inventory_item,omitempty"`
 	Coverage    string  `json:"coverage"`
 	Ownership   string  `json:"ownership,omitempty"`
@@ -38,6 +41,8 @@ type Finding struct {
 
 type Report struct {
 	Version     int       `json:"version"`
+	Region      string    `json:"region"`
+	Summary     []Group   `json:"summary"`
 	Findings    []Finding `json:"findings"`
 	Unsupported int       `json:"unsupported_instances"`
 	OutOfScope  int       `json:"out_of_scope_instances"`
@@ -46,18 +51,34 @@ type Report struct {
 func (r Report) Human(w io.Writer) error {
 	var out strings.Builder
 	fmt.Fprintf(&out, "Review only. Unsupported instances: %d. Out of scope: %d.\n", r.Unsupported, r.OutOfScope)
+	for _, g := range r.Summary {
+		fmt.Fprintf(&out, "  %s/%s %s %s", g.Account, g.Region, g.Service, g.Type)
+		if g.State != 0 {
+			fmt.Fprintf(&out, " state=%d", g.State)
+		}
+		if g.Workspace != "" {
+			fmt.Fprintf(&out, " workspace=%s", g.Workspace)
+		}
+		if g.Ownership != "" {
+			fmt.Fprintf(&out, " ownership=%s", g.Ownership)
+		}
+		fmt.Fprintf(&out, " readiness=%s status=%s count=%d\n", g.Readiness, g.Status, g.Count)
+	}
 	for _, f := range r.Findings {
 		fmt.Fprint(&out, f.Type)
 		if f.Item != 0 {
 			fmt.Fprintf(&out, " #%d", f.Item)
 		}
-		fmt.Fprintf(&out, " %s (coverage=%s", f.Status, f.Coverage)
+		fmt.Fprintf(&out, " %s (account=%s, coverage=%s, readiness=%s", f.Status, f.Account, f.Coverage, f.Readiness)
 		if f.Ownership != "" {
 			fmt.Fprintf(&out, ", ownership=%s", f.Ownership)
 		}
 		fmt.Fprintln(&out, ")")
 		for _, o := range f.Owners {
 			fmt.Fprintf(&out, "  state %d: %s %s", o.State, o.Address, o.Provider)
+			if o.Workspace != "" {
+				fmt.Fprintf(&out, " workspace=%s", o.Workspace)
+			}
 			if o.Deposed {
 				out.WriteString(" deposed")
 			}
@@ -101,13 +122,16 @@ func resourceSlot(state int, base string) slot {
 }
 
 type comparison struct {
-	snapshot     inventory.Snapshot
-	report       Report
-	owners       map[key][]Owner
-	occupied     map[slot]int
-	targets      map[key]slot
-	lineages     map[string]bool
-	iamPartition string
+	workspaces     []workspace
+	snapshot       inventory.Snapshot
+	report         Report
+	owners         map[key][]Owner
+	unmatchedState map[string]bool
+	occupied       map[slot]int
+	targets        map[key]slot
+	lineages       map[string]bool
+	iamPartition   string
+	coverage       map[string]string
 }
 
 func numbered(raw string, count int) (int, string, error) {
@@ -120,40 +144,67 @@ func numbered(raw string, count int) (int, string, error) {
 }
 
 // Compare reads files individually so large raw state blobs need not coexist.
-func Compare(path string, states, bindings, targets []string) (Report, error) {
-	c := comparison{
-		owners:   make(map[key][]Owner),
-		occupied: make(map[slot]int),
-		targets:  make(map[key]slot),
-		lineages: make(map[string]bool),
-		report:   Report{Version: 1, Findings: []Finding{}},
-	}
-	data, err := os.ReadFile(path)
+func Compare(path string, states, bindings, targets []string, mapping string) (Report, error) {
+	file, err := os.Open(path)
 	if err != nil {
 		return Report{}, errors.New("cannot read --inventory")
 	}
-	problems, err := strict.UnmarshalStrict(data, &c.snapshot)
-	s := &c.snapshot
-	if err != nil || len(problems) > 0 || s.Normalize() != nil || s.Provider != "aws" || !accountPattern.MatchString(s.Account) || !regionPattern.MatchString(s.Region) {
+	snapshot, err := inventory.Read(file)
+	closeErr := file.Close()
+	if err != nil {
+		return Report{}, err
+	}
+	if closeErr != nil {
+		return Report{}, errors.New("cannot read --inventory")
+	}
+	return CompareSnapshot(snapshot, states, bindings, targets, mapping)
+}
+
+// CompareSnapshot compares an already validated, normalized snapshot without
+// reopening its source or mutating the caller's collections.
+func CompareSnapshot(snapshot inventory.Snapshot, states, bindings, targets []string, mapping string) (Report, error) {
+	if snapshot.Provider != "aws" {
 		return Report{}, errors.New("invalid or unsupported AWS inventory")
+	}
+	c := comparison{
+		snapshot:       snapshot,
+		coverage:       make(map[string]string, len(snapshot.Collections)),
+		workspaces:     make([]workspace, len(states)),
+		owners:         make(map[key][]Owner),
+		unmatchedState: make(map[string]bool),
+		occupied:       make(map[slot]int),
+		targets:        make(map[key]slot),
+		lineages:       make(map[string]bool),
+		report:         Report{Version: 1, Findings: []Finding{}},
+	}
+	s := &c.snapshot
+	if s.Version == inventory.Version2 {
+		c.iamPartition = s.Provenance.Partition
+	}
+	for _, col := range s.Collections {
+		c.coverage[col.Type] = col.Status
 	}
 	if len(states) == 0 {
 		return Report{}, errors.New("at least one --state is required")
 	}
-	bound := make(map[int]bool)
+	if mapping != "" {
+		if len(bindings) > 0 {
+			return Report{}, invalidMapping("use --mapping or --bind, not both")
+		}
+		if err := readMapping(mapping, c.workspaces, snapshotScope(s)); err != nil {
+			return Report{}, err
+		}
+	}
 	for _, b := range bindings {
 		n, scope, err := numbered(b, len(states))
-		if err != nil || bound[n] || scope != "aws:"+s.Account+":"+s.Region {
+		if err != nil || c.workspaces[n-1].bound || scope != "aws:"+s.Account+":"+s.Region {
 			return Report{}, ambiguousOwnership("expected unique --bind NUMBER:aws:ACCOUNT:REGION matching inventory")
 		}
-		bound[n] = true
+		c.workspaces[n-1].bound = true
 	}
+	files := make([]os.FileInfo, len(states))
 	for i, path := range states {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return Report{}, fmt.Errorf("cannot read state %d", i+1)
-		}
-		if err := c.addState(data, i+1, bound[i+1]); err != nil {
+		if err := c.readState(path, i+1, files); err != nil {
 			return Report{}, fmt.Errorf("state %d: %w", i+1, err)
 		}
 	}
@@ -175,38 +226,93 @@ func Compare(path string, states, bindings, targets []string) (Report, error) {
 	if err := c.reconcile(); err != nil {
 		return Report{}, err
 	}
+	c.report.summarize(snapshotScope(s))
 	return c.report, nil
 }
 
+// Compare the opened files, not their supplied paths: hard links and symlinks
+// must not turn one lineage-less state into multiple independent workspaces.
+func (c *comparison) readState(path string, n int, files []os.FileInfo) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return errors.New("cannot read state")
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return errors.New("expected a local state file")
+	}
+	for _, other := range files[:n-1] {
+		if os.SameFile(info, other) {
+			return ambiguousOwnership("repeated state file; supply each state once")
+		}
+	}
+	files[n-1] = info
+	data, err := io.ReadAll(file)
+	if err != nil {
+		return errors.New("cannot read state")
+	}
+	return c.addState(data, n)
+}
+
 func (c *comparison) reconcile() error {
-	coverage := map[string]string{}
+	unmatchedInventory := map[string]bool{}
 	seen := map[key]bool{}
 	for _, col := range c.snapshot.Collections {
-		if ids[col.Type] == nil {
+		spec, _ := inventory.Lookup(col.Type) // Normalize verified the type and scope.
+		if spec.StateID == nil {
 			c.report.Unsupported += len(col.Resources)
-			c.report.Findings = append(c.report.Findings, Finding{Type: "unsupported", Coverage: col.Status, Status: "unsupported"})
+			c.report.Findings = append(c.report.Findings, Finding{Type: col.Type, Coverage: col.Status, Status: "unsupported"})
 			continue
 		}
-		if (col.Type == "aws_iam_role") != (c.snapshot.Region == "global") {
-			return errors.New("inventory type and region conflict")
-		}
-		coverage[col.Type] = col.Status
 		if col.Status != inventory.Complete {
 			c.report.Findings = append(c.report.Findings, Finding{Type: col.Type, Coverage: col.Status, Status: col.Status})
 		}
 		for i, r := range col.Resources {
 			k := identity(col.Type, r.ID)
-			if !validID(col.Type, r.ID) || seen[k] {
+			// ListPolicies includes AWS-managed policies. Their ARN owner is
+			// the literal "aws", never the numeric account doing the scan.
+			if col.Type == "aws_iam_policy" && strings.Contains(r.ID, ":iam::aws:policy/") {
+				if r.OwnerAccount != "" || r.Ownership != "external" {
+					return ambiguousOwnership("conflicting AWS-managed policy ownership")
+				}
+				r.OwnerAccount = "aws"
+			}
+			s := snapshotScope(&c.snapshot)
+			if r.OwnerAccount != "" {
+				s.Account = r.OwnerAccount
+			}
+			if !s.acceptID(r.ID, &c.iamPartition) || seen[k] {
 				return ambiguousOwnership("invalid or ambiguous inventory identity")
 			}
 			seen[k] = true
-			f := Finding{Type: col.Type, Item: i + 1, Coverage: col.Status, Ownership: ownership(col.Type, r), Owners: c.owners[k]}
-			f.classify()
+			f := Finding{Type: col.Type, Item: i + 1, Coverage: col.Status, Ownership: ownership(col.Type, r), Account: r.OwnerAccount}
+			if r.OwnerAccount == "" && slices.Contains(r.Evidence, "foreign-account") {
+				return ambiguousOwnership("foreign-account evidence requires an explicit owner account; rescan with this version")
+			}
+			if !validID(col.Type, r.ID) {
+				if originalType(col.Type) {
+					return ambiguousOwnership("invalid or ambiguous inventory identity")
+				}
+				// A legacy ID may be a different spelling of an observed
+				// state object. Do not infer absence from a failed join.
+				c.report.Unsupported++
+				unmatchedInventory[col.Type] = true
+				f.Status = "unsupported"
+			} else {
+				if r.OwnerAccount == "" {
+					f.Owners = c.owners[k]
+					delete(c.owners, k)
+				}
+				f.classify()
+				if f.Status == "unmanaged" && c.unmatchedState[col.Type] {
+					f.Status = "unsupported"
+				}
+			}
 			if t, ok := c.targets[k]; ok {
-				f.suggest(t, r.ID, c.occupied)
+				f.suggest(t, r.ID, c.occupied, c.workspaces[t.state-1].mixed)
 				delete(c.targets, k)
 			}
-			delete(c.owners, k)
 			c.report.Findings = append(c.report.Findings, f)
 		}
 	}
@@ -216,16 +322,19 @@ func (c *comparison) reconcile() error {
 	// State-only identities stay private. Addresses are enough to investigate.
 	remaining := make([]Finding, 0, len(c.owners))
 	for k, owners := range c.owners {
-		f := Finding{Type: k.typ, Owners: owners, Coverage: coverage[k.typ]}
+		f := Finding{Type: k.typ, Owners: owners, Coverage: c.coverage[k.typ]}
 		if f.Coverage == "" {
 			f.Coverage = "unsupported"
 		}
 		f.classify()
+		if f.Status == "absent" && unmatchedInventory[k.typ] {
+			f.Status = "unsupported"
+		}
 		remaining = append(remaining, f)
 	}
 	slices.SortFunc(remaining, func(a, b Finding) int {
 		x, y := a.Owners[0], b.Owners[0]
-		return cmp.Or(cmp.Compare(x.State, y.State), cmp.Compare(x.Address, y.Address), cmp.Compare(a.Status, b.Status))
+		return cmp.Or(cmp.Compare(x.State, y.State), cmp.Compare(x.Address, y.Address), cmp.Compare(a.Status, b.Status), cmp.Compare(a.Type, b.Type))
 	})
 	c.report.Findings = append(c.report.Findings, remaining...)
 	return nil
@@ -244,7 +353,7 @@ func ownership(typ string, r inventory.Resource) string {
 	switch typ {
 	case "aws_iam_role":
 		path := r.Config["path"]
-		if strings.HasPrefix(path, "/aws-service-role/") || strings.HasPrefix(path, "/aws-reserved/") || strings.HasPrefix(r.ID, "AWSServiceRoleFor") {
+		if strings.HasPrefix(path, "/aws-service-role/") || strings.HasPrefix(path, "/aws-reserved/") || strings.HasPrefix(r.ID, "AWSServiceRoleFor") || strings.HasPrefix(r.ID, "AWSReservedSSO_") {
 			return "external"
 		}
 	case "aws_security_group":
@@ -252,8 +361,8 @@ func ownership(typ string, r inventory.Resource) string {
 			return "external"
 		}
 	case "aws_db_instance", "aws_rds_cluster":
-		engine := r.Config["engine"]
-		if typ == "aws_db_instance" && len(r.Dependencies) > 0 || strings.HasPrefix(engine, "docdb") || strings.HasPrefix(engine, "neptune") {
+		engine := strings.ToLower(r.Config["engine"])
+		if typ == "aws_db_instance" && (len(r.Dependencies) > 0 || strings.HasPrefix(engine, "aurora")) || strings.HasPrefix(engine, "docdb") || strings.HasPrefix(engine, "neptune") {
 			return "external"
 		}
 	}
@@ -287,19 +396,26 @@ func (f *Finding) classify() {
 	}
 }
 
-func (f *Finding) suggest(t slot, id string, occupied map[slot]int) {
+func (f *Finding) suggest(t slot, id string, occupied map[slot]int, mixed bool) {
 	f.TargetState = t.state
+	canImport, canMove := ProposalEligibility(f.Type)
 	switch {
+	case f.Account != "":
+		f.Withheld = "foreign_owner"
+	case mixed:
+		f.Withheld = "ambiguous_destination_scope"
+	case !canMove && !canImport:
+		f.Withheld = "state_matching_only"
 	case f.Ownership != "account" || f.Coverage != inventory.Complete:
 		f.Withheld = "unverified_ownership_or_coverage"
 	case f.Status == "unmanaged":
 		// DbiResourceId is a state key, not proof of the current DB identifier.
-		if f.Type == "aws_db_instance" {
+		if !canImport {
 			f.Withheld = "unproven_import_id"
 			return
 		}
 		f.Block = fmt.Sprintf("import {\n  to = %s\n  id = %q\n}", t.address, id)
-	case f.Status == "managed" && len(f.Owners) == 1:
+	case canMove && f.Status == "managed" && len(f.Owners) == 1:
 		o := f.Owners[0]
 		source := address.FindStringSubmatch(o.Address)
 		switch {

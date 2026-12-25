@@ -1,0 +1,613 @@
+{
+  "version": 1,
+  "provider": "aws",
+  "account": "222222222222",
+  "region": "us-east-1",
+  "collections": [
+    {
+      "type": "aws_vpc",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "vpc-22222222222222222",
+          "ownership": "account",
+          "name": "ledger",
+          "evidence": [
+            "caller-account"
+          ],
+          "config": {
+            "cidr": "10.42.0.0/16",
+            "tenancy": "default"
+          }
+        }
+      ]
+    },
+    {
+      "type": "aws_subnet",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "subnet-22222222222222221",
+          "ownership": "account",
+          "name": "private1",
+          "evidence": [
+            "caller-account"
+          ],
+          "config": {
+            "cidr": "10.42.1.0/24",
+            "public_ip_on_launch": "false",
+            "zone_id": "use1-az1"
+          },
+          "links": [
+            {
+              "relation": "vpc",
+              "type": "aws_vpc",
+              "id": "vpc-22222222222222222"
+            }
+          ]
+        },
+        {
+          "id": "subnet-22222222222222222",
+          "ownership": "account",
+          "name": "private2",
+          "evidence": [
+            "caller-account"
+          ],
+          "config": {
+            "cidr": "10.42.2.0/24",
+            "public_ip_on_launch": "false",
+            "zone_id": "use1-az2"
+          },
+          "links": [
+            {
+              "relation": "vpc",
+              "type": "aws_vpc",
+              "id": "vpc-22222222222222222"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_security_group",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "sg-22222222222222222",
+          "ownership": "account",
+          "name": "ledger-private",
+          "evidence": [
+            "caller-account"
+          ],
+          "links": [
+            {
+              "relation": "vpc",
+              "type": "aws_vpc",
+              "id": "vpc-22222222222222222"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_kms_key",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "mrk-22222222222222222222222222222222",
+          "ownership": "account",
+          "evidence": [
+            "caller-account"
+          ],
+          "config": {
+            "key_manager": "CUSTOMER",
+            "key_state": "Enabled",
+            "key_spec": "SYMMETRIC_DEFAULT",
+            "key_usage": "ENCRYPT_DECRYPT",
+            "multi_region": "true",
+            "multi_region_key_type": "PRIMARY",
+            "origin": "AWS_KMS"
+          }
+        }
+      ]
+    },
+    {
+      "type": "aws_secretsmanager_secret",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "arn:aws:secretsmanager:us-east-1:222222222222:secret:ledger/proxy-Ef34Gh",
+          "ownership": "account",
+          "name": "ledger/proxy",
+          "evidence": [
+            "caller-account"
+          ],
+          "config": {
+            "rotation_enabled": "true",
+            "kms_key_id": "arn:aws:kms:us-east-1:222222222222:key/mrk-22222222222222222222222222222222"
+          },
+          "links": [
+            {
+              "relation": "encryption_key",
+              "type": "aws_kms_key",
+              "id": "mrk-22222222222222222222222222222222",
+              "account": "222222222222",
+              "region": "us-east-1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_db_subnet_group",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "ledger-private",
+          "ownership": "account",
+          "name": "ledger-private",
+          "evidence": [
+            "caller-account"
+          ],
+          "links": [
+            {
+              "relation": "vpc",
+              "type": "aws_vpc",
+              "id": "vpc-22222222222222222"
+            },
+            {
+              "relation": "subnet",
+              "type": "aws_subnet",
+              "id": "subnet-22222222222222221"
+            },
+            {
+              "relation": "subnet",
+              "type": "aws_subnet",
+              "id": "subnet-22222222222222222"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_rds_cluster_parameter_group",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "ledger-cluster-pg16",
+          "ownership": "account",
+          "name": "ledger-cluster-pg16",
+          "evidence": [
+            "caller-account"
+          ],
+          "config": {
+            "family": "aurora-postgresql16"
+          }
+        }
+      ]
+    },
+    {
+      "type": "aws_db_parameter_group",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "ledger-instance-pg16",
+          "ownership": "account",
+          "name": "ledger-instance-pg16",
+          "evidence": [
+            "caller-account"
+          ],
+          "config": {
+            "family": "aurora-postgresql16"
+          }
+        }
+      ]
+    },
+    {
+      "type": "aws_rds_cluster",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "ledger",
+          "ownership": "account",
+          "name": "ledger",
+          "evidence": [
+            "caller-account"
+          ],
+          "config": {
+            "engine": "aurora-postgresql",
+            "engine_version": "16.6",
+            "encrypted": "true",
+            "port": "5432",
+            "parameter_group": "ledger-cluster-pg16"
+          },
+          "links": [
+            {
+              "relation": "writer",
+              "type": "aws_rds_cluster_instance",
+              "id": "ledger-writer"
+            },
+            {
+              "relation": "reader",
+              "type": "aws_rds_cluster_instance",
+              "id": "ledger-reader"
+            },
+            {
+              "relation": "uses",
+              "type": "aws_db_subnet_group",
+              "id": "ledger-private"
+            },
+            {
+              "relation": "uses",
+              "type": "aws_rds_cluster_parameter_group",
+              "id": "ledger-cluster-pg16"
+            },
+            {
+              "relation": "uses",
+              "type": "aws_security_group",
+              "id": "sg-22222222222222222",
+              "inferred": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_rds_cluster_instance",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "ledger-writer",
+          "ownership": "account",
+          "name": "ledger-writer",
+          "evidence": [
+            "caller-account"
+          ],
+          "config": {
+            "engine": "aurora-postgresql",
+            "engine_version": "16.6",
+            "instance_class": "db.r7g.large",
+            "cluster_identifier": "ledger"
+          },
+          "links": [
+            {
+              "relation": "cluster",
+              "type": "aws_rds_cluster",
+              "id": "ledger"
+            },
+            {
+              "relation": "parameter-group",
+              "type": "aws_db_parameter_group",
+              "id": "ledger-instance-pg16"
+            },
+            {
+              "relation": "subnet-group",
+              "type": "aws_db_subnet_group",
+              "id": "ledger-private"
+            },
+            {
+              "relation": "security-group",
+              "type": "aws_security_group",
+              "id": "sg-22222222222222222"
+            },
+            {
+              "relation": "encryption-key",
+              "type": "aws_kms_key",
+              "id": "mrk-22222222222222222222222222222222",
+              "account": "222222222222",
+              "region": "us-east-1"
+            }
+          ]
+        },
+        {
+          "id": "ledger-reader",
+          "ownership": "account",
+          "name": "ledger-reader",
+          "evidence": [
+            "caller-account"
+          ],
+          "config": {
+            "engine": "aurora-postgresql",
+            "engine_version": "16.6",
+            "instance_class": "db.r7g.large",
+            "cluster_identifier": "ledger"
+          },
+          "links": [
+            {
+              "relation": "cluster",
+              "type": "aws_rds_cluster",
+              "id": "ledger"
+            },
+            {
+              "relation": "parameter-group",
+              "type": "aws_db_parameter_group",
+              "id": "ledger-instance-pg16"
+            },
+            {
+              "relation": "subnet-group",
+              "type": "aws_db_subnet_group",
+              "id": "ledger-private"
+            },
+            {
+              "relation": "security-group",
+              "type": "aws_security_group",
+              "id": "sg-22222222222222222"
+            },
+            {
+              "relation": "encryption-key",
+              "type": "aws_kms_key",
+              "id": "mrk-22222222222222222222222222222222",
+              "account": "222222222222",
+              "region": "us-east-1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_db_proxy",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "ledger-app",
+          "ownership": "account",
+          "name": "ledger-app",
+          "evidence": [
+            "caller-account"
+          ],
+          "config": {
+            "engine_family": "POSTGRESQL",
+            "require_tls": "true"
+          },
+          "links": [
+            {
+              "relation": "vpc",
+              "type": "aws_vpc",
+              "id": "vpc-22222222222222222"
+            },
+            {
+              "relation": "subnet",
+              "type": "aws_subnet",
+              "id": "subnet-22222222222222221"
+            },
+            {
+              "relation": "subnet",
+              "type": "aws_subnet",
+              "id": "subnet-22222222222222222"
+            },
+            {
+              "relation": "security-group",
+              "type": "aws_security_group",
+              "id": "sg-22222222222222222"
+            },
+            {
+              "relation": "role",
+              "type": "aws_iam_role",
+              "id": "ledger-proxy",
+              "account": "222222222222",
+              "region": "global"
+            }
+          ]
+        },
+        {
+          "id": "ledger-reports",
+          "ownership": "account",
+          "name": "ledger-reports",
+          "evidence": [
+            "caller-account"
+          ],
+          "config": {
+            "engine_family": "POSTGRESQL",
+            "require_tls": "false"
+          },
+          "links": [
+            {
+              "relation": "vpc",
+              "type": "aws_vpc",
+              "id": "vpc-22222222222222222"
+            },
+            {
+              "relation": "subnet",
+              "type": "aws_subnet",
+              "id": "subnet-22222222222222221"
+            },
+            {
+              "relation": "subnet",
+              "type": "aws_subnet",
+              "id": "subnet-22222222222222222"
+            },
+            {
+              "relation": "security-group",
+              "type": "aws_security_group",
+              "id": "sg-22222222222222222"
+            },
+            {
+              "relation": "role",
+              "type": "aws_iam_role",
+              "id": "ledger-proxy",
+              "account": "222222222222",
+              "region": "global"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_elasticache_replication_group",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "ledger-cache",
+          "ownership": "account",
+          "name": "ledger-cache",
+          "evidence": [
+            "caller-account"
+          ],
+          "config": {
+            "engine": "redis",
+            "multi_az": "disabled",
+            "storage_encryption_type": "sse-kms",
+            "at_rest_encryption_enabled": "true",
+            "transit_encryption_enabled": "true"
+          },
+          "links": [
+            {
+              "relation": "encryption-key",
+              "type": "aws_kms_key",
+              "id": "mrk-22222222222222222222222222222222",
+              "account": "222222222222",
+              "region": "us-east-1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_dms_replication_subnet_group",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "ledger-cdc-private",
+          "ownership": "unknown",
+          "name": "ledger-cdc-private",
+          "links": [
+            {
+              "relation": "vpc",
+              "type": "aws_vpc",
+              "id": "vpc-22222222222222222"
+            },
+            {
+              "relation": "subnet",
+              "type": "aws_subnet",
+              "id": "subnet-22222222222222221"
+            },
+            {
+              "relation": "subnet",
+              "type": "aws_subnet",
+              "id": "subnet-22222222222222222"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_dms_replication_instance",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "ledger-cdc",
+          "ownership": "account",
+          "name": "ledger-cdc",
+          "evidence": [
+            "caller-account"
+          ],
+          "config": {
+            "engine_version": "3.5.4",
+            "instance_class": "dms.r6i.large",
+            "multi_az": "true"
+          },
+          "links": [
+            {
+              "relation": "subnet-group",
+              "type": "aws_dms_replication_subnet_group",
+              "id": "ledger-cdc-private"
+            },
+            {
+              "relation": "security-group",
+              "type": "aws_security_group",
+              "id": "sg-22222222222222222"
+            },
+            {
+              "relation": "encryption-key",
+              "type": "aws_kms_key",
+              "id": "mrk-22222222222222222222222222222222",
+              "account": "222222222222",
+              "region": "us-east-1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_dms_replication_config",
+      "status": "incomplete",
+      "resources": [
+        {
+          "id": "arn:aws:dms:us-east-1:222222222222:replication-config:2BCDEFGHIJKLMNOPQRSTUVWXYZ",
+          "ownership": "unknown",
+          "name": "ledger-backfill",
+          "config": {
+            "replication_type": "full-load-and-cdc"
+          },
+          "dependencies": [
+            "arn:aws:dms:us-east-1:222222222222:endpoint:2AAAAAAAAAAAAAAAAAAAAAAAAA",
+            "arn:aws:dms:us-east-1:222222222222:endpoint:2BBBBBBBBBBBBBBBBBBBBBBBBB"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_s3_bucket",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "ledger-exports-222222222222",
+          "ownership": "account",
+          "name": "ledger-exports-222222222222",
+          "evidence": [
+            "caller-account"
+          ]
+        },
+        {
+          "id": "ledger-archive-222222222222",
+          "ownership": "account",
+          "name": "ledger-archive-222222222222",
+          "evidence": [
+            "caller-account"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_s3_bucket_replication_configuration",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "ledger-exports-222222222222",
+          "ownership": "account",
+          "name": "ledger-exports-222222222222",
+          "evidence": [
+            "caller-account"
+          ],
+          "config": {
+            "rule_count": "1"
+          },
+          "links": [
+            {
+              "relation": "source",
+              "type": "aws_s3_bucket",
+              "id": "ledger-exports-222222222222"
+            },
+            {
+              "relation": "role",
+              "type": "aws_iam_role",
+              "id": "ledger-replication",
+              "account": "222222222222",
+              "region": "global"
+            },
+            {
+              "relation": "replica-key",
+              "type": "aws_kms_key",
+              "id": "mrk-22222222222222222222222222222222",
+              "account": "222222222222",
+              "region": "us-east-1"
+            }
+          ],
+          "dependencies": [
+            "arn:aws:s3:::ledger-archive-222222222222"
+          ]
+        }
+      ]
+    }
+  ]
+}

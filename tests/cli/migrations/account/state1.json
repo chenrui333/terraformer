@@ -1,0 +1,37 @@
+{
+  "version": 4,
+  "terraform_version": "1.10.5",
+  "serial": 10,
+  "lineage": "7125ca41-8ed9-444c-8187-15b9e182cc30",
+  "outputs": {},
+  "resources": [
+    {
+      "mode": "managed",
+      "type": "aws_vpc",
+      "name": "hub",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].source",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "vpc-0aaaaaaaaaaaaaaaa"
+          }
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_ec2_transit_gateway",
+      "name": "hub",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].source",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "tgw-0bbbbbbbbbbbbbbbb"
+          }
+        }
+      ]
+    }
+  ]
+}

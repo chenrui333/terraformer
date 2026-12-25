@@ -1,5 +1,43 @@
 # Changelog
 
+## Unreleased
+
+### Review a migration offline
+
+* [Migration review](docs/migration-review.md) joins source state, destination
+  differences and dependencies. Review the reasons, not only the exit code.
+  A clean report covers the supplied evidence only. It never authorizes a
+  migration or deletion.
+* [Graph](docs/relationships.md) follows dependencies and dependents across
+  snapshots. Inspect shared prerequisites, unresolved targets and cycles
+  as JSON or Graphviz DOT. [Kubernetes correlation](docs/kubernetes.md)
+  accepts a local list and an explicit cluster ARN; verify the list's
+  origin before relying on it.
+* [AWS discovery](docs/inventory.md) now includes networking, load balancing,
+  EKS, compute, databases, storage and identity metadata. Check the
+  [capability matrix](docs/inventory-capabilities.md) before assuming a
+  discovery type supports state matching or an import proposal.
+  `--snapshot-version 2` adds partition and collection provenance.
+  Version 1 is still the default. Rescan legacy global inventories before
+  joining them with version 2, and rescan shared resources if their owner
+  account is missing.
+
+### Compatibility notes
+
+* [Adoption](docs/adoption.md) validates workspace lineage and provider
+  bindings. Backups are not independent owners. Use a reviewed mapping for
+  mixed accounts and regions. A tainted or deposed owner can now yield
+  detailed exit 6 even without an explicit target.
+* [Comparison](docs/comparison.md) requires explicit mappings for external
+  and unknown owners even in the same scope. Comparing default resources
+  can therefore report ambiguity instead of agreement. Missing observations
+  do not count as expected differences.
+* Incomplete Kubernetes lists, duplicate identity fields and missing
+  namespaces on known namespaced kinds are rejected. Preserve the original
+  inputs and collect the missing metadata rather than assigning defaults.
+* The read-only commands do not replace `import` or mutate remote state.
+  Continue using a standard build for GCS publication and recovery.
+
 ## 0.17.0 — 2026-12-25
 
 Review infrastructure before importing it. Capture a read-only inventory,

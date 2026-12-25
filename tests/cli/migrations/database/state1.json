@@ -1,0 +1,213 @@
+{
+  "version": 4,
+  "terraform_version": "1.11.4",
+  "serial": 41,
+  "lineage": "e2715f84-e988-4adb-919a-700000000001",
+  "outputs": {},
+  "resources": [
+    {
+      "module": "module.database",
+      "mode": "managed",
+      "type": "aws_db_subnet_group",
+      "name": "db_subnets",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].data",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "ledger-private",
+            "region": "us-east-1"
+          }
+        }
+      ]
+    },
+    {
+      "module": "module.database",
+      "mode": "managed",
+      "type": "aws_rds_cluster_parameter_group",
+      "name": "cluster_params",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].data",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "ledger-cluster-pg16",
+            "region": "us-east-1"
+          }
+        }
+      ]
+    },
+    {
+      "module": "module.database",
+      "mode": "managed",
+      "type": "aws_db_parameter_group",
+      "name": "db_params",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].data",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "ledger-instance-pg16",
+            "region": "us-east-1"
+          }
+        }
+      ]
+    },
+    {
+      "module": "module.database",
+      "mode": "managed",
+      "type": "aws_rds_cluster",
+      "name": "aurora",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].data",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "ledger",
+            "region": "us-east-1",
+            "cluster_identifier": "ledger",
+            "arn": "arn:aws:rds:us-east-1:111111111111:cluster:ledger"
+          }
+        }
+      ]
+    },
+    {
+      "module": "module.database",
+      "mode": "managed",
+      "type": "aws_rds_cluster_instance",
+      "name": "member",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].data",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "ledger-writer",
+            "region": "us-east-1",
+            "identifier": "ledger-writer",
+            "cluster_identifier": "ledger",
+            "dbi_resource_id": "db-WWWWWWWWWWWWWWWWWWWWWWWWWW",
+            "arn": "arn:aws:rds:us-east-1:111111111111:db:ledger-writer"
+          },
+          "index_key": "writer"
+        },
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "ledger-reader",
+            "region": "us-east-1",
+            "identifier": "ledger-reader",
+            "cluster_identifier": "ledger",
+            "dbi_resource_id": "db-RRRRRRRRRRRRRRRRRRRRRRRRRR",
+            "arn": "arn:aws:rds:us-east-1:111111111111:db:ledger-reader"
+          },
+          "index_key": "reader"
+        }
+      ]
+    },
+    {
+      "module": "module.database",
+      "mode": "managed",
+      "type": "aws_db_proxy",
+      "name": "proxy",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].data",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "ledger-app",
+            "region": "us-east-1",
+            "name": "ledger-app",
+            "auth": [
+              {
+                "auth_scheme": "SECRETS",
+                "secret_arn": "arn:aws:secretsmanager:us-east-1:111111111111:secret:ledger/proxy-Ab12Cd"
+              }
+            ]
+          },
+          "index_key": "app"
+        },
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "ledger-reports",
+            "region": "us-east-1",
+            "name": "ledger-reports",
+            "auth": [
+              {
+                "auth_scheme": "SECRETS",
+                "secret_arn": "arn:aws:secretsmanager:us-east-1:111111111111:secret:ledger/proxy-Ab12Cd"
+              }
+            ]
+          },
+          "index_key": "reports"
+        }
+      ]
+    },
+    {
+      "module": "module.database",
+      "mode": "managed",
+      "type": "aws_elasticache_replication_group",
+      "name": "cache",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].data",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "ledger-cache",
+            "region": "us-east-1"
+          }
+        }
+      ]
+    },
+    {
+      "module": "module.database",
+      "mode": "managed",
+      "type": "aws_dms_replication_subnet_group",
+      "name": "cdc_subnets",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].data",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "ledger-cdc-private",
+            "region": "us-east-1"
+          }
+        }
+      ]
+    },
+    {
+      "module": "module.database",
+      "mode": "managed",
+      "type": "aws_dms_replication_instance",
+      "name": "cdc",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].data",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "ledger-cdc",
+            "region": "us-east-1"
+          }
+        }
+      ]
+    },
+    {
+      "module": "module.database",
+      "mode": "managed",
+      "type": "aws_dms_replication_config",
+      "name": "serverless",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].data",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "arn:aws:dms:us-east-1:111111111111:replication-config:1BCDEFGHIJKLMNOPQRSTUVWXYZ",
+            "region": "us-east-1",
+            "replication_config_arn": "arn:aws:dms:us-east-1:111111111111:replication-config:1BCDEFGHIJKLMNOPQRSTUVWXYZ",
+            "replication_config_identifier": "ledger-backfill"
+          }
+        }
+      ]
+    }
+  ]
+}

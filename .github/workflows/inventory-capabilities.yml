@@ -1,0 +1,49 @@
+name: AWS inventory capabilities
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/inventory-capabilities.yml'
+      - 'internal/inventory/**'
+      - 'internal/adoption/**'
+      - 'internal/comparison/**'
+      - 'providers/aws/**'
+      - 'tools/aws-gap-inventory/**'
+      - 'tools/inventory-capabilities/**'
+      - 'tests/providers/**'
+      - 'docs/aws.md'
+      - 'docs/inventory-capabilities.md'
+  push:
+    branches: [development-018, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: inventory-capabilities-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      GOWORK: 'off'
+      GOFLAGS: -p=2
+      CGO_ENABLED: '0'
+      AWS_EC2_METADATA_DISABLED: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-preflight-go
+      - name: Check evidence boundaries
+        run: python3 -m unittest discover -s tests/providers -p test_inventory_capabilities.py
+      - name: Generate offline report
+        run: python3 tests/providers/inventory_capabilities.py > "$RUNNER_TEMP/inventory-capabilities.md"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: inventory-capabilities
+          path: ${{ runner.temp }}/inventory-capabilities.md
+          if-no-files-found: error
+      - name: Reject stale documentation
+        run: diff -u docs/inventory-capabilities.md "$RUNNER_TEMP/inventory-capabilities.md"

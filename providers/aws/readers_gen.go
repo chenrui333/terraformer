@@ -666,6 +666,10 @@ func (c *configserviceSDKReader) GetOrganizationCustomRulePolicy(ctx context.Con
 	return (*configservice.Client)(c).GetOrganizationCustomRulePolicy(ctx, in, opts...)
 }
 
+func (c *configserviceSDKReader) SelectResourceConfig(ctx context.Context, in *configservice.SelectResourceConfigInput, opts ...func(*configservice.Options)) (*configservice.SelectResourceConfigOutput, error) {
+	return (*configservice.Client)(c).SelectResourceConfig(ctx, in, opts...)
+}
+
 type connectSDKReader connect.Client
 
 func (c *connectSDKReader) DescribePhoneNumber(ctx context.Context, in *connect.DescribePhoneNumberInput, opts ...func(*connect.Options)) (*connect.DescribePhoneNumberOutput, error) {
@@ -756,6 +760,10 @@ func (c *databasemigrationserviceSDKReader) DescribeReplicationSubnetGroups(ctx 
 
 func (c *databasemigrationserviceSDKReader) DescribeReplicationTasks(ctx context.Context, in *databasemigrationservice.DescribeReplicationTasksInput, opts ...func(*databasemigrationservice.Options)) (*databasemigrationservice.DescribeReplicationTasksOutput, error) {
 	return (*databasemigrationservice.Client)(c).DescribeReplicationTasks(ctx, in, opts...)
+}
+
+func (c *databasemigrationserviceSDKReader) DescribeReplications(ctx context.Context, in *databasemigrationservice.DescribeReplicationsInput, opts ...func(*databasemigrationservice.Options)) (*databasemigrationservice.DescribeReplicationsOutput, error) {
+	return (*databasemigrationservice.Client)(c).DescribeReplications(ctx, in, opts...)
 }
 
 type devicefarmSDKReader devicefarm.Client
@@ -938,6 +946,10 @@ func (c *ec2SDKReader) DescribeRouteTables(ctx context.Context, in *ec2.Describe
 	return (*ec2.Client)(c).DescribeRouteTables(ctx, in, opts...)
 }
 
+func (c *ec2SDKReader) DescribeSecurityGroupRules(ctx context.Context, in *ec2.DescribeSecurityGroupRulesInput, opts ...func(*ec2.Options)) (*ec2.DescribeSecurityGroupRulesOutput, error) {
+	return (*ec2.Client)(c).DescribeSecurityGroupRules(ctx, in, opts...)
+}
+
 func (c *ec2SDKReader) DescribeSecurityGroups(ctx context.Context, in *ec2.DescribeSecurityGroupsInput, opts ...func(*ec2.Options)) (*ec2.DescribeSecurityGroupsOutput, error) {
 	return (*ec2.Client)(c).DescribeSecurityGroups(ctx, in, opts...)
 }
@@ -964,6 +976,10 @@ func (c *ec2SDKReader) DescribeTrafficMirrorSessions(ctx context.Context, in *ec
 
 func (c *ec2SDKReader) DescribeTrafficMirrorTargets(ctx context.Context, in *ec2.DescribeTrafficMirrorTargetsInput, opts ...func(*ec2.Options)) (*ec2.DescribeTrafficMirrorTargetsOutput, error) {
 	return (*ec2.Client)(c).DescribeTrafficMirrorTargets(ctx, in, opts...)
+}
+
+func (c *ec2SDKReader) DescribeTransitGatewayAttachments(ctx context.Context, in *ec2.DescribeTransitGatewayAttachmentsInput, opts ...func(*ec2.Options)) (*ec2.DescribeTransitGatewayAttachmentsOutput, error) {
+	return (*ec2.Client)(c).DescribeTransitGatewayAttachments(ctx, in, opts...)
 }
 
 func (c *ec2SDKReader) DescribeTransitGatewayConnectPeers(ctx context.Context, in *ec2.DescribeTransitGatewayConnectPeersInput, opts ...func(*ec2.Options)) (*ec2.DescribeTransitGatewayConnectPeersOutput, error) {
@@ -1024,6 +1040,10 @@ func (c *ec2SDKReader) DescribeVolumes(ctx context.Context, in *ec2.DescribeVolu
 
 func (c *ec2SDKReader) DescribeVpcEndpointServiceConfigurations(ctx context.Context, in *ec2.DescribeVpcEndpointServiceConfigurationsInput, opts ...func(*ec2.Options)) (*ec2.DescribeVpcEndpointServiceConfigurationsOutput, error) {
 	return (*ec2.Client)(c).DescribeVpcEndpointServiceConfigurations(ctx, in, opts...)
+}
+
+func (c *ec2SDKReader) DescribeVpcEndpointServicePermissions(ctx context.Context, in *ec2.DescribeVpcEndpointServicePermissionsInput, opts ...func(*ec2.Options)) (*ec2.DescribeVpcEndpointServicePermissionsOutput, error) {
+	return (*ec2.Client)(c).DescribeVpcEndpointServicePermissions(ctx, in, opts...)
 }
 
 func (c *ec2SDKReader) DescribeVpcEndpoints(ctx context.Context, in *ec2.DescribeVpcEndpointsInput, opts ...func(*ec2.Options)) (*ec2.DescribeVpcEndpointsOutput, error) {
@@ -1163,6 +1183,22 @@ func (c *ecsSDKReader) ListTaskDefinitions(ctx context.Context, in *ecs.ListTask
 }
 
 type eksSDKReader eks.Client
+
+func (c *eksSDKReader) DescribeAccessEntry(ctx context.Context, in *eks.DescribeAccessEntryInput, opts ...func(*eks.Options)) (*eks.DescribeAccessEntryOutput, error) {
+	return (*eks.Client)(c).DescribeAccessEntry(ctx, in, opts...)
+}
+
+func (c *eksSDKReader) DescribeCluster(ctx context.Context, in *eks.DescribeClusterInput, opts ...func(*eks.Options)) (*eks.DescribeClusterOutput, error) {
+	return (*eks.Client)(c).DescribeCluster(ctx, in, opts...)
+}
+
+func (c *eksSDKReader) DescribeNodegroup(ctx context.Context, in *eks.DescribeNodegroupInput, opts ...func(*eks.Options)) (*eks.DescribeNodegroupOutput, error) {
+	return (*eks.Client)(c).DescribeNodegroup(ctx, in, opts...)
+}
+
+func (c *eksSDKReader) DescribePodIdentityAssociation(ctx context.Context, in *eks.DescribePodIdentityAssociationInput, opts ...func(*eks.Options)) (*eks.DescribePodIdentityAssociationOutput, error) {
+	return (*eks.Client)(c).DescribePodIdentityAssociation(ctx, in, opts...)
+}
 
 func (c *eksSDKReader) ListAccessEntries(ctx context.Context, in *eks.ListAccessEntriesInput, opts ...func(*eks.Options)) (*eks.ListAccessEntriesOutput, error) {
 	return (*eks.Client)(c).ListAccessEntries(ctx, in, opts...)
@@ -1438,6 +1474,10 @@ func (c *iamSDKReader) ListAttachedRolePolicies(ctx context.Context, in *iam.Lis
 
 func (c *iamSDKReader) ListAttachedUserPolicies(ctx context.Context, in *iam.ListAttachedUserPoliciesInput, opts ...func(*iam.Options)) (*iam.ListAttachedUserPoliciesOutput, error) {
 	return (*iam.Client)(c).ListAttachedUserPolicies(ctx, in, opts...)
+}
+
+func (c *iamSDKReader) ListEntitiesForPolicy(ctx context.Context, in *iam.ListEntitiesForPolicyInput, opts ...func(*iam.Options)) (*iam.ListEntitiesForPolicyOutput, error) {
+	return (*iam.Client)(c).ListEntitiesForPolicy(ctx, in, opts...)
 }
 
 func (c *iamSDKReader) ListGroupPolicies(ctx context.Context, in *iam.ListGroupPoliciesInput, opts ...func(*iam.Options)) (*iam.ListGroupPoliciesOutput, error) {

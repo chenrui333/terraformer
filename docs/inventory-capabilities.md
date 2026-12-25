@@ -1,0 +1,122 @@
+# AWS inventory capabilities
+
+Generated with `python3 tests/providers/inventory_capabilities.py`. Do not edit by hand.
+
+Each row is an AWS type registered for **offline** snapshots. This is not a list of all
+Terraformer importers or all AWS provider resources. Counts are independent.
+
+- **Full / Core**: discovery reader linked in the default build / `infra -aws-core`.
+  A reader does not guarantee permissions, completeness or ownership. Builds without
+  AWS have no AWS readers.
+- **Compare**: the offline comparator reviews identical, complete empty collections
+  in the correct scope. Comparison covers public projections, not full provider state.
+- **Match**: the catalog defines a state identity pattern. Individual IDs and scope
+  still have to match. A display name is not evidence of identity.
+- **Import / Move proposal**: adoption allows this type of suggestion in principle.
+  [Ownership, coverage and destination checks](adoption.md) can still withhold it.
+  This neither runs Terraform nor depends on a Terraformer importer.
+- **Importer**: both the [AWS source scan](aws-gap-inventory.md) and [service guide](aws.md)
+  list this type for Terraformer import. This is static evidence, not an upstream
+  `ImportState` check or proof of a successful refresh. No means not confirmed by both.
+- **Plan fixture**: a `P` claim in `tests/providers/pins.json` backed by a functional
+  fixture expecting this type at the named version. This covers the import harness,
+  not live AWS, every resource variant, or inventory/adoption behavior. Generating
+  this report does not rerun the plans.
+
+## Refresh
+
+From the repository root, run `python3 tests/providers/inventory_capabilities.py`
+with Go and Python 3.11+ and capture stdout in a temporary file. Replace
+`docs/inventory-capabilities.md` only after success and review the diff. The AWS
+inventory capabilities check uploads the generated file even on drift. After merging
+parallel changes, use the artifact from the combined revision, not either branch's table.
+
+## hashicorp/aws 6.75.0 — 84 registered types
+
+| Type | Offline | Full | Core | Compare | Match | Import proposal | Move proposal | Importer | Plan fixture |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Total** | 84 | 84 | 6 | 84 | 68 | 5 | 6 | 81 | 77 |
+| `aws_acm_certificate` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_autoscaling_group` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_autoscaling_schedule` | yes | yes | no | yes | no | no | no | yes | yes |
+| `aws_db_instance` | yes | yes | yes | yes | yes | no | yes | yes | yes |
+| `aws_db_parameter_group` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_db_proxy` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_db_proxy_target` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_db_subnet_group` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_dms_replication_config` | yes | yes | no | yes | yes | no | no | yes | no |
+| `aws_dms_replication_instance` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_dms_replication_subnet_group` | yes | yes | no | yes | yes | no | no | yes | no |
+| `aws_dynamodb_table` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_ec2_managed_prefix_list` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_ec2_transit_gateway` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_ec2_transit_gateway_peering_attachment` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_ec2_transit_gateway_route` | yes | yes | no | yes | no | no | no | yes | yes |
+| `aws_ec2_transit_gateway_route_table` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_ec2_transit_gateway_route_table_association` | yes | yes | no | yes | no | no | no | yes | yes |
+| `aws_ec2_transit_gateway_route_table_propagation` | yes | yes | no | yes | no | no | no | yes | yes |
+| `aws_ec2_transit_gateway_vpc_attachment` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_ecr_lifecycle_policy` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_ecr_repository` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_ecs_cluster` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_ecs_service` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_ecs_task_definition` | yes | yes | no | yes | no | no | no | yes | yes |
+| `aws_egress_only_internet_gateway` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_eip` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_eks_access_entry` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_eks_access_policy_association` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_eks_addon` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_eks_cluster` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_eks_identity_provider_config` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_eks_node_group` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_eks_pod_identity_association` | yes | yes | no | yes | no | no | no | yes | yes |
+| `aws_elasticache_replication_group` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_iam_group_policy_attachment` | yes | yes | no | yes | no | no | no | yes | yes |
+| `aws_iam_instance_profile` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_iam_openid_connect_provider` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_iam_policy` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_iam_role` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `aws_iam_role_policy_attachment` | yes | yes | no | yes | no | no | no | yes | yes |
+| `aws_iam_user_policy_attachment` | yes | yes | no | yes | no | no | no | yes | yes |
+| `aws_internet_gateway` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_kms_alias` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_kms_key` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_lambda_function` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_launch_template` | yes | yes | no | yes | yes | no | no | yes | no |
+| `aws_lb` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_lb_listener` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_lb_listener_certificate` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_lb_listener_rule` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_lb_target_group` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_lb_target_group_attachment` | yes | yes | no | yes | no | no | no | yes | yes |
+| `aws_nat_gateway` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_network_acl` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_opensearch_domain` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_ram_principal_association` | yes | yes | no | yes | no | no | no | yes | yes |
+| `aws_ram_resource_association` | yes | yes | no | yes | no | no | no | yes | yes |
+| `aws_ram_resource_share` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_rds_cluster` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `aws_rds_cluster_instance` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_rds_cluster_parameter_group` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_route53_record` | yes | yes | no | yes | no | no | no | yes | yes |
+| `aws_route53_zone` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_route_table` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_route_table_association` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_s3_bucket` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_s3_bucket_ownership_controls` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_s3_bucket_policy` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_s3_bucket_public_access_block` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_s3_bucket_replication_configuration` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_s3_bucket_server_side_encryption_configuration` | yes | yes | no | yes | no | no | no | yes | yes |
+| `aws_s3_bucket_versioning` | yes | yes | no | yes | no | no | no | yes | yes |
+| `aws_secretsmanager_secret` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_security_group` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `aws_ssm_parameter` | yes | yes | no | yes | yes | no | no | yes | no |
+| `aws_subnet` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `aws_vpc` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `aws_vpc_endpoint` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_vpc_endpoint_service` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_vpc_endpoint_service_allowed_principal` | yes | yes | no | yes | no | no | no | no | no |
+| `aws_vpc_peering_connection` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_vpc_security_group_egress_rule` | yes | yes | no | yes | yes | no | no | no | no |
+| `aws_vpc_security_group_ingress_rule` | yes | yes | no | yes | yes | no | no | no | no |

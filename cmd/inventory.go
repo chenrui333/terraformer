@@ -13,8 +13,11 @@ import (
 )
 
 type inventoryReader func(context.Context, string, string, []string) (inventory.Snapshot, error)
+type ecsConfigReader func(context.Context, string, string, []string, int) (inventory.Snapshot, error)
 
-var inventorySource inventoryReader
+var inventorySource, inventorySourceV2 inventoryReader
+var inventoryECSConfigSource ecsConfigReader
+var awsInventoryTypes []string
 var kubernetesInventory func(io.Writer, string) error
 
 // json.Encoder propagates writer errors but not a short count without an error.
@@ -28,9 +31,10 @@ func (w inventoryOutput) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func newInventoryCmd(read inventoryReader) *cobra.Command {
+func newInventoryCmd(read, readV2 inventoryReader, readECSLinks ecsConfigReader) *cobra.Command {
+	var version int
 	var region, profile, file string
-	var detailed bool
+	var detailed, ecsLinks bool
 	var kinds, sources []string
 	cmd := &cobra.Command{
 		Short: "Read inventory as JSON without generating configuration or state",
@@ -40,7 +44,7 @@ func newInventoryCmd(read inventoryReader) *cobra.Command {
 				return errors.New("inventory writes JSON only to stdout; --report is not supported")
 			}
 			if args[0] == "kubernetes" && kubernetesInventory != nil {
-				if cmd.Flags().Changed("profile") || cmd.Flags().Changed("region") || cmd.Flags().Changed("types") {
+				if cmd.Flags().Changed("profile") || cmd.Flags().Changed("region") || cmd.Flags().Changed("types") || cmd.Flags().Changed("snapshot-version") || cmd.Flags().Changed("ecs-config-links") {
 					return errors.New("AWS flags are not supported for Kubernetes inventory")
 				}
 				if file == "" {
@@ -54,9 +58,25 @@ func newInventoryCmd(read inventoryReader) *cobra.Command {
 			if cmd.Flags().Changed("file") {
 				return errors.New("--file is only supported for Kubernetes inventory")
 			}
-			snapshot, err := read(cmd.Context(), profile, region, kinds)
+			source := read
+			if version == inventory.Version2 {
+				source = readV2
+			}
+			if source == nil || version != inventory.Version && version != inventory.Version2 {
+				return errors.New("unsupported --snapshot-version; expected 1 or 2")
+			}
+			var snapshot inventory.Snapshot
+			var err error
+			if ecsLinks {
+				snapshot, err = readECSLinks(cmd.Context(), profile, region, kinds, version)
+			} else {
+				snapshot, err = source(cmd.Context(), profile, region, kinds)
+			}
 			if err != nil {
 				return err
+			}
+			if snapshot.Version != version {
+				return errors.New("inventory source did not return the requested snapshot version")
 			}
 			if err := snapshot.Normalize(); err != nil {
 				return err
@@ -83,9 +103,13 @@ func newInventoryCmd(read inventoryReader) *cobra.Command {
 		addDetailedExitFlag(cmd, &detailed)
 		cmd.Example = `  terraformer inventory aws --profile audit --region us-east-1 --types aws_vpc,aws_subnet
   terraformer inventory aws --region global --types aws_iam_role --detailed-exitcode`
+		cmd.Flags().IntVar(&version, "snapshot-version", inventory.Version, "AWS snapshot schema: 1 (default) or 2 with scan provenance and partition")
 		cmd.Flags().StringVar(&profile, "profile", "", "AWS shared config profile")
-		cmd.Flags().StringVar(&region, "region", "", "one AWS region, or global for IAM")
-		cmd.Flags().StringSliceVar(&kinds, "types", nil, "comma-separated AWS types: aws_vpc, aws_subnet, aws_security_group, aws_db_instance, aws_rds_cluster or aws_iam_role")
+		cmd.Flags().StringVar(&region, "region", "", "one AWS region, or global for global services such as IAM and Route 53")
+		cmd.Flags().StringSliceVar(&kinds, "types", nil, "comma-separated AWS types: "+strings.Join(awsInventoryTypes, ", "))
+		if readECSLinks != nil {
+			cmd.Flags().BoolVar(&ecsLinks, "ecs-config-links", false, "enrich selected aws_ecs_service or aws_ecs_task_definition lists using AWS Config (incomplete results)")
+		}
 	}
 	if kubernetesInventory != nil {
 		sources = append(sources, "kubernetes")

@@ -162,7 +162,7 @@ func TestNewTfInstanceTypedAttributes(t *testing.T) {
 	r := NewResource("id-1", "name-1", "aws_vpc", "aws", nil, nil, nil)
 	r.InstanceState.TypedAttributes = json.RawMessage(`{"id":"id-1"}`)
 
-	instance := newTfInstance(r)
+	instance := newTfInstance(&r, nil)
 
 	if instance.Attributes == nil {
 		t.Fatal("Attributes should be set from TypedAttributes")
@@ -179,7 +179,7 @@ func TestNewTfInstanceFlatAttributes(t *testing.T) {
 	r := NewResource("id-1", "name-1", "aws_vpc", "aws",
 		map[string]string{"cidr": "10.0.0.0/16"}, nil, nil)
 
-	instance := newTfInstance(r)
+	instance := newTfInstance(&r, nil)
 
 	if instance.AttributesFlat == nil {
 		t.Fatal("AttributesFlat should be set")

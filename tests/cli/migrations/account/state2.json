@@ -1,0 +1,107 @@
+{
+  "version": 4,
+  "terraform_version": "1.10.5",
+  "serial": 11,
+  "lineage": "5735c9ef-c6ab-4f07-8eac-b79cc3784c7c",
+  "outputs": {},
+  "resources": [
+    {
+      "mode": "managed",
+      "type": "aws_vpc",
+      "name": "workload",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].source",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "vpc-01111111111111111"
+          }
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "private",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].source",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "subnet-01111111111111111"
+          }
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_security_group",
+      "name": "access",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].source",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "sg-01111111111111111"
+          }
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_ec2_transit_gateway_vpc_attachment",
+      "name": "attachment",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].source",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "tgw-attach-01111111111111111"
+          }
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_vpc_endpoint",
+      "name": "interface",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].source",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "vpce-01111111111111111"
+          }
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_s3_bucket",
+      "name": "events",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].source",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "example-events-111111111111"
+          }
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_s3_bucket_replication_configuration",
+      "name": "replication",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].source",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "example-events-111111111111"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,164 @@
+{
+  "args": [
+    "--source",
+    "source.json",
+    "--destination",
+    "destination.json",
+    "--mapping",
+    "mapping.json",
+    "--context",
+    "context.json",
+    "--state",
+    "state1.json",
+    "--state",
+    "state2.json",
+    "--workspaces",
+    "workspaces.json"
+  ],
+  "exit_code": 3,
+  "edges": 43,
+  "owners": {
+    "aws/111111111111/us-east-1/aws_vpc/vpc-11111111111111111": [
+      2
+    ],
+    "aws/111111111111/us-east-1/aws_subnet/subnet-11111111111111111": [
+      2
+    ],
+    "aws/111111111111/us-east-1/aws_subnet/subnet-11111111111111112": [
+      2
+    ],
+    "aws/111111111111/us-east-1/aws_security_group/sg-11111111111111111": [
+      2
+    ],
+    "aws/111111111111/us-east-1/aws_kms_key/mrk-11111111111111111111111111111111": [
+      2
+    ],
+    "aws/111111111111/us-east-1/aws_secretsmanager_secret/arn%3Aaws%3Asecretsmanager%3Aus-east-1%3A111111111111%3Asecret%3Aledger%2Fproxy-Ab12Cd": [
+      2
+    ],
+    "aws/111111111111/us-east-1/aws_db_subnet_group/ledger-private": [
+      1
+    ],
+    "aws/111111111111/us-east-1/aws_rds_cluster_parameter_group/ledger-cluster-pg16": [
+      1
+    ],
+    "aws/111111111111/us-east-1/aws_db_parameter_group/ledger-instance-pg16": [
+      1
+    ],
+    "aws/111111111111/us-east-1/aws_rds_cluster/ledger": [
+      1
+    ],
+    "aws/111111111111/us-east-1/aws_rds_cluster_instance/ledger-writer": [
+      1
+    ],
+    "aws/111111111111/us-east-1/aws_rds_cluster_instance/ledger-reader": [
+      1
+    ],
+    "aws/111111111111/us-east-1/aws_db_proxy/ledger-app": [
+      1
+    ],
+    "aws/111111111111/us-east-1/aws_db_proxy/ledger-reports": [
+      1
+    ],
+    "aws/111111111111/us-east-1/aws_elasticache_replication_group/ledger-cache": [
+      1
+    ],
+    "aws/111111111111/us-east-1/aws_dms_replication_subnet_group/ledger-cdc-private": [
+      1
+    ],
+    "aws/111111111111/us-east-1/aws_dms_replication_instance/ledger-cdc": [
+      1
+    ],
+    "aws/111111111111/us-east-1/aws_dms_replication_config/arn%3Aaws%3Adms%3Aus-east-1%3A111111111111%3Areplication-config%3A1BCDEFGHIJKLMNOPQRSTUVWXYZ": [
+      1
+    ],
+    "aws/111111111111/us-east-1/aws_s3_bucket/ledger-exports-111111111111": [
+      2
+    ],
+    "aws/111111111111/us-east-1/aws_s3_bucket/ledger-archive-111111111111": [
+      2
+    ],
+    "aws/111111111111/us-east-1/aws_s3_bucket_replication_configuration/ledger-exports-111111111111": [
+      2
+    ]
+  },
+  "reasons": {
+    "aws/111111111111/us-east-1/aws_vpc/vpc-11111111111111111": [
+      "managed"
+    ],
+    "aws/111111111111/us-east-1/aws_subnet/subnet-11111111111111111": [
+      "managed"
+    ],
+    "aws/111111111111/us-east-1/aws_subnet/subnet-11111111111111112": [
+      "managed"
+    ],
+    "aws/111111111111/us-east-1/aws_security_group/sg-11111111111111111": [
+      "managed"
+    ],
+    "aws/111111111111/us-east-1/aws_kms_key/mrk-11111111111111111111111111111111": [
+      "managed",
+      "shared"
+    ],
+    "aws/111111111111/us-east-1/aws_secretsmanager_secret/arn%3Aaws%3Asecretsmanager%3Aus-east-1%3A111111111111%3Asecret%3Aledger%2Fproxy-Ab12Cd": [
+      "managed",
+      "expected_difference"
+    ],
+    "aws/111111111111/us-east-1/aws_db_subnet_group/ledger-private": [
+      "managed",
+      "shared"
+    ],
+    "aws/111111111111/us-east-1/aws_rds_cluster_parameter_group/ledger-cluster-pg16": [
+      "managed"
+    ],
+    "aws/111111111111/us-east-1/aws_db_parameter_group/ledger-instance-pg16": [
+      "managed",
+      "shared"
+    ],
+    "aws/111111111111/us-east-1/aws_rds_cluster/ledger": [
+      "managed",
+      "shared"
+    ],
+    "aws/111111111111/us-east-1/aws_rds_cluster_instance/ledger-writer": [
+      "managed",
+      "expected_difference"
+    ],
+    "aws/111111111111/us-east-1/aws_rds_cluster_instance/ledger-reader": [
+      "managed",
+      "expected_difference"
+    ],
+    "aws/111111111111/us-east-1/aws_db_proxy/ledger-app": [
+      "managed"
+    ],
+    "aws/111111111111/us-east-1/aws_db_proxy/ledger-reports": [
+      "managed",
+      "configuration_drift"
+    ],
+    "aws/111111111111/us-east-1/aws_elasticache_replication_group/ledger-cache": [
+      "managed",
+      "configuration_drift"
+    ],
+    "aws/111111111111/us-east-1/aws_dms_replication_instance/ledger-cdc": [
+      "managed"
+    ],
+    "aws/111111111111/us-east-1/aws_s3_bucket/ledger-exports-111111111111": [
+      "managed"
+    ],
+    "aws/111111111111/us-east-1/aws_s3_bucket/ledger-archive-111111111111": [
+      "managed"
+    ],
+    "aws/111111111111/us-east-1/aws_s3_bucket_replication_configuration/ledger-exports-111111111111": [
+      "managed",
+      "inferred_dependency",
+      "missing_dependency"
+    ],
+    "aws/111111111111/us-east-1/aws_dms_replication_config/arn%3Aaws%3Adms%3Aus-east-1%3A111111111111%3Areplication-config%3A1BCDEFGHIJKLMNOPQRSTUVWXYZ": [
+      "insufficient_discovery",
+      "inferred_dependency",
+      "missing_dependency"
+    ],
+    "aws/111111111111/global/aws_iam_role/ledger-proxy": [
+      "context_only",
+      "shared"
+    ]
+  }
+}

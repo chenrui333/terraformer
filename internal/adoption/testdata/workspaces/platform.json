@@ -1,0 +1,56 @@
+{
+  "version": 4,
+  "terraform_version": "1.10.5",
+  "serial": 5,
+  "lineage": "70e4d29d-63ee-4d9c-baf8-78a5ed51caae",
+  "outputs": {},
+  "resources": [
+    {
+      "mode": "managed",
+      "type": "aws_vpc",
+      "name": "main",
+      "instances": [
+        {
+          "attributes": {
+            "id": "vpc-11111111111111111",
+            "arn": "arn:aws:ec2:us-east-1:123456789012:vpc/vpc-11111111111111111"
+          },
+          "schema_version": 0,
+          "index_key": "blue"
+        }
+      ],
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].east",
+      "module": "module.network[0]"
+    },
+    {
+      "mode": "managed",
+      "type": "aws_vpc",
+      "name": "destination",
+      "instances": [
+        {
+          "attributes": {
+            "id": "vpc-22222222222222222",
+            "arn": "arn:aws:ec2:us-west-2:210987654321:vpc/vpc-22222222222222222"
+          },
+          "schema_version": 0
+        }
+      ],
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].west"
+    },
+    {
+      "mode": "managed",
+      "type": "aws_s3_bucket",
+      "name": "logs",
+      "instances": [
+        {
+          "attributes": {
+            "id": "example-central-logs",
+            "arn": "arn:aws:s3:::example-central-logs"
+          },
+          "schema_version": 0
+        }
+      ],
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].east"
+    }
+  ]
+}
