@@ -184,12 +184,15 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 		if !s.acceptPolicy(a.Policy, partition) {
 			return "", conflict
 		}
+		if id == pair {
+			return pair, nil
+		}
 		if typ == "aws_iam_group_policy_attachment" {
 			suffix, ok := strings.CutPrefix(id, entity+"-")
 			if !ok || suffix != a.Policy && !generatedSuffix.MatchString(suffix) {
 				return "", conflict
 			}
-		} else if id != pair {
+		} else {
 			// Older providers also wrote opaque IDs for users and roles.
 			// Do not confuse these with a contradictory current import pair.
 			if !strings.Contains(id, "/") {
@@ -247,7 +250,10 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 			expected += "_" + a.Set
 			key = memberKey(key, a.Set)
 		}
-		if id != expected {
+		// Terraformer seeds absolute DNS names and always includes the
+		// set-identifier separator, even for simple routing.
+		seeded := a.Zone + "_" + name + "._" + a.Type + "_" + a.Set
+		if id != expected && id != seeded {
 			return "", conflict
 		}
 		return key, nil
