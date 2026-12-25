@@ -31,25 +31,31 @@ with Go and Python 3.11+ and capture stdout in a temporary file. Replace
 inventory capabilities check uploads the generated file even on drift. After merging
 parallel changes, use the artifact from the combined revision, not either branch's table.
 
-## hashicorp/aws 6.75.0 — 92 registered types
+## hashicorp/aws 6.75.0 — 105 registered types
 
 | Type | Offline | Full | Core | Compare | Match | Import proposal | Move proposal | Importer | Plan fixture |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Total** | 92 | 92 | 6 | 92 | 74 | 5 | 6 | 89 | 82 |
+| **Total** | 105 | 105 | 6 | 105 | 86 | 5 | 6 | 101 | 89 |
 | `aws_acm_certificate` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_autoscaling_group` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_autoscaling_policy` | yes | yes | no | yes | no | no | no | yes | yes |
 | `aws_autoscaling_schedule` | yes | yes | no | yes | no | no | no | yes | yes |
 | `aws_cloudwatch_event_bus` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_cloudwatch_event_rule` | yes | yes | no | yes | no | no | no | yes | yes |
+| `aws_db_cluster_snapshot` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_db_instance` | yes | yes | yes | yes | yes | no | yes | yes | yes |
 | `aws_db_parameter_group` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_db_proxy` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_db_proxy_target` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_db_snapshot` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_db_subnet_group` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_dms_event_subscription` | yes | yes | no | yes | yes | no | no | yes | no |
 | `aws_dms_replication_config` | yes | yes | no | yes | yes | no | no | yes | no |
 | `aws_dms_replication_instance` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_dms_replication_subnet_group` | yes | yes | no | yes | yes | no | no | yes | no |
+| `aws_dynamodb_global_table` | yes | yes | no | yes | yes | no | no | yes | no |
 | `aws_dynamodb_table` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_ec2_fleet` | yes | yes | no | yes | yes | no | no | no | no |
 | `aws_ec2_managed_prefix_list` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_ec2_transit_gateway` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_ec2_transit_gateway_peering_attachment` | yes | yes | no | yes | yes | no | no | yes | yes |
@@ -59,7 +65,9 @@ parallel changes, use the artifact from the combined revision, not either branch
 | `aws_ec2_transit_gateway_route_table_propagation` | yes | yes | no | yes | no | no | no | yes | yes |
 | `aws_ec2_transit_gateway_vpc_attachment` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_ecr_lifecycle_policy` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_ecr_replication_configuration` | yes | yes | no | yes | yes | no | no | yes | no |
 | `aws_ecr_repository` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_ecs_capacity_provider` | yes | yes | no | yes | yes | no | no | yes | no |
 | `aws_ecs_cluster` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_ecs_service` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_ecs_task_definition` | yes | yes | no | yes | no | no | no | yes | yes |
@@ -69,9 +77,12 @@ parallel changes, use the artifact from the combined revision, not either branch
 | `aws_eks_access_policy_association` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_eks_addon` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_eks_cluster` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_eks_fargate_profile` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_eks_identity_provider_config` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_eks_node_group` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_eks_pod_identity_association` | yes | yes | no | yes | no | no | no | yes | yes |
+| `aws_elasticache_cluster` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_elasticache_global_replication_group` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_elasticache_replication_group` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_iam_group_policy_attachment` | yes | yes | no | yes | no | no | no | yes | yes |
 | `aws_iam_instance_profile` | yes | yes | no | yes | yes | no | no | yes | yes |
@@ -97,12 +108,14 @@ parallel changes, use the artifact from the combined revision, not either branch
 | `aws_nat_gateway` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_network_acl` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_opensearch_domain` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_opensearch_outbound_connection` | yes | yes | no | yes | yes | no | no | yes | no |
 | `aws_ram_principal_association` | yes | yes | no | yes | no | no | no | yes | yes |
 | `aws_ram_resource_association` | yes | yes | no | yes | no | no | no | yes | yes |
 | `aws_ram_resource_share` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_rds_cluster` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `aws_rds_cluster_instance` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_rds_cluster_parameter_group` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_rds_global_cluster` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_route53_record` | yes | yes | no | yes | no | no | no | yes | yes |
 | `aws_route53_zone` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_route_table` | yes | yes | no | yes | yes | no | no | yes | yes |

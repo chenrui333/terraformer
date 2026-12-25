@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import re
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -21,6 +22,17 @@ cross_state_conflict other_side_owner unverified_partition unexpected_destinatio
 '''.split())
 REASONS |= {'destination_' + reason for reason in REASONS}
 STATUS = {'complete', 'denied', 'unavailable', 'incomplete', 'not_collected'}
+CLASSIFICATIONS = set('''
+retained shared_network shared_database external_controller excluded deferred dual_running manual
+'''.split())
+DECISION_STATUS = {'active', 'expired', 'unmatched', 'ambiguous', 'unverified'}
+EVENTS = set('''
+freshness_unverified coverage_changed review_findings_changed incomplete_review incomplete_coverage
+lineage_unverified new_observation missing_from_complete_scan observation_unavailable incomplete_evidence
+mapping_evidence_changed ownership_changed blocker_resolved new_blocker configuration_drift
+missing_dependency insufficient_discovery duplicate_ownership cross_state_conflict findings_changed stage_changed
+'''.split())
+SIDES = ('source', 'destination')
 
 
 def require(test):
@@ -111,7 +123,40 @@ def side(report, types):
                 coverage=coverage, changes=changes), items
 
 
-def page(report):
+def progress_summary(diff):
+    require(number(diff['version']) == 1)
+    code = number(diff['exit_code'], 0)
+    require(code in (0, 2, 3))
+    counts = Counter()
+    for event in array(diff['events']):
+        require(event['side'] in SIDES)
+        counts[label(event['kind'], EVENTS), event['side']] += 1
+    require(bool(counts) == bool(code))
+    return dict(code=code, total=sum(counts.values()),
+                events=[[kind, counts[kind, 'source'], counts[kind, 'destination']]
+                        for kind in sorted({kind for kind, _ in counts})])
+
+
+def decisions(report, sides):
+    rows = array(report.get('decisions', []))
+    if not rows:
+        return []
+    indexes = [{node['number']: node for node in side['nodes']} for side in sides]
+    unattached = Counter()
+    for row in rows:
+        require(row['side'] in SIDES[:len(sides)])
+        side_id = SIDES.index(row['side'])
+        classification = label(row['classification'], CLASSIFICATIONS)
+        status = label(row['status'], DECISION_STATUS)
+        if 'node' in row:
+            node = indexes[side_id][number(row['node'])]
+            node.setdefault('decisions', []).append([classification, status])
+        else:
+            unattached[side_id, classification, status] += 1
+    return [[*key, count] for key, count in sorted(unattached.items())]
+
+
+def page(report, progress=None):
     try:
         version = number(report['version'])
         require(version in (1, 2))
@@ -130,9 +175,15 @@ def page(report):
                               right[kind, number(match['destination_item'])]])
         else:
             require('destination' not in report and 'matches' not in report)
+        unattached = decisions(report, sides)
+        summary = None
+        if progress is not None:
+            require(version == 2)
+            summary = progress_summary(progress)
     except (KeyError, TypeError, OverflowError) as error:
         raise ValueError('Invalid migration review') from error
-    data = json.dumps(dict(sides=sides, pairs=pairs), separators=(',', ':')).replace('<', r'\u003c')
+    data = json.dumps(dict(sides=sides, pairs=pairs, unattached=unattached, progress=summary),
+                      separators=(',', ':')).replace('<', r'\u003c')
     template = Path(__file__).with_name('review.html').read_text(encoding='utf-8')
     return template.replace('<!--report-->', data)
 
@@ -141,16 +192,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('report', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--progress', type=Path, help='migration-diff JSON for this bilateral review')
     args = parser.parse_args()
     try:
-        html = page(parse(args.report.read_text(encoding='utf-8')))
+        progress = None
+        if args.progress:
+            progress = parse(args.progress.read_text(encoding='utf-8'))
+            require(isinstance(progress, dict))
+        html = page(parse(args.report.read_text(encoding='utf-8')), progress)
         with open(args.output, 'x', encoding='utf-8',
                   opener=lambda path, flags: os.open(path, flags, 0o600)) as out:
             out.write(html)
     except FileExistsError:
         parser.error('Choose a new output file.')
     except (ValueError, RecursionError):
-        parser.error('Expected a completed v1 or bilateral v2 migration review JSON file.')
+        parser.error('Expected a v1 or bilateral v2 review; --progress requires v2 and a v1 migration diff.')
     except OSError:
         parser.error('Cannot read report or write output. Discard any partial output.')
 

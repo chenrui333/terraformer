@@ -26,6 +26,13 @@ func (r Report) Render(w io.Writer, format string) error {
 		fmt.Fprintf(out, "Review only. Observations do not authorize deletion or migration. Nodes: %d; edges: %d; outcome: %d; findings: %s\n", len(r.Nodes), len(r.Edges), r.ExitCode, strings.Join(r.Reasons, ", "))
 		if r.Destination != nil {
 			fmt.Fprintf(out, "Mapped pairs: %d. State numbers are local to each side.\n", len(r.Matches))
+			for _, d := range r.Decisions {
+				fmt.Fprintf(out, "- Decision: %s %s (%s)", d.Side, d.Classification, d.Status)
+				if d.Node != 0 {
+					fmt.Fprintf(out, " — #%d", d.Node)
+				}
+				fmt.Fprintln(out)
+			}
 			if format == "markdown" {
 				fmt.Fprintln(out, "\n## Source")
 			}

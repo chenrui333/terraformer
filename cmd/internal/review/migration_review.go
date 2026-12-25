@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/chenrui333/terraformer/internal/adoption"
 	"github.com/chenrui333/terraformer/internal/comparison"
@@ -39,6 +40,7 @@ func newMigrationReviewCmd(link KubernetesGraph) *cobra.Command {
 	f.StringVar(&o.destinationWorkspaces, "destination-workspaces", "", "Reviewed destination workspace and alias bindings")
 	f.StringArrayVar(&o.destinationContext, "destination-context", nil, "Additional destination dependency inventory (repeatable)")
 	f.StringVar(&o.mapping, "mapping", "", "Directional comparison mapping file")
+	f.StringVar(&o.policy, "policy", "", "Reviewed retention and exclusion decisions (enables two-sided review)")
 	f.StringArrayVar(&o.states, "state", nil, "Source state snapshot (repeatable)")
 	f.StringArrayVar(&o.bindings, "bind", nil, "Attest a source state: NUMBER:aws:ACCOUNT:REGION (repeatable)")
 	f.StringVar(&o.workspaces, "workspaces", "", "Reviewed source workspace and alias bindings")
@@ -56,7 +58,7 @@ func (o *migrationOptions) run(cmd *cobra.Command, _ []string) error {
 	if cmd.Flags().Changed("report") {
 		return errors.New("migration-review writes only to stdout")
 	}
-	for _, key := range []string{"source", "destination", "mapping", "workspaces", "destination-workspaces", "cluster-arn", "kubernetes-file", "impact"} {
+	for _, key := range []string{"source", "destination", "mapping", "policy", "workspaces", "destination-workspaces", "cluster-arn", "kubernetes-file", "impact"} {
 		if f := cmd.Flags().Lookup(key); f.Changed && f.Value.String() == "" {
 			return errors.New("empty --" + key)
 		}
@@ -70,7 +72,7 @@ func (o *migrationOptions) run(cmd *cobra.Command, _ []string) error {
 	if len(o.destinationStates) == 0 && (o.destinationWorkspaces != "" || len(o.destinationBindings) > 0) {
 		return errors.New("destination bindings require --destination-state")
 	}
-	if (len(o.destinationStates) > 0 || len(o.destinationContext) > 0) && (o.format == "mermaid" || o.format == "dot") {
+	if (o.policy != "" || len(o.destinationStates) > 0 || len(o.destinationContext) > 0) && (o.format == "mermaid" || o.format == "dot") {
 		return errors.New("two-sided review requires json, markdown or summary; use graph for individual diagrams")
 	}
 	if o.show && o.format != "json" {
@@ -188,7 +190,7 @@ func (o *migrationOptions) review() (migration.Report, error) {
 	if err != nil {
 		return empty, err
 	}
-	if len(o.destinationStates) == 0 && len(o.destinationContext) == 0 {
+	if o.policy == "" && len(o.destinationStates) == 0 && len(o.destinationContext) == 0 {
 		return migration.Review(source, graph, owners, diff, o.impact, o.show)
 	}
 	var destOwners *adoption.Report
@@ -211,7 +213,19 @@ func (o *migrationOptions) review() (migration.Report, error) {
 	if err != nil {
 		return empty, err
 	}
-	return migration.Bilateral(source, destination, graph, destGraph, owners, destOwners, diff, o.impact, o.show)
+	result, err := migration.Bilateral(source, destination, graph, destGraph, owners, destOwners, diff, o.impact, o.show)
+	if err != nil || o.policy == "" {
+		return result, err
+	}
+	file, err := os.Open(o.policy)
+	if err != nil {
+		return empty, errors.New("cannot open --policy")
+	}
+	defer file.Close()
+	if err := result.ApplyPolicy(file, time.Now(), source, destination, graph, destGraph, o.show); err != nil {
+		return empty, err
+	}
+	return result, nil
 }
 
 type destinationDiagnostic struct{ cause error }

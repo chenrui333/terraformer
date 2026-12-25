@@ -152,6 +152,42 @@ func TestSavedPlanFilterDiagnosticOmitsFilterContents(t *testing.T) {
 	}
 }
 
+func TestReplayInventoryWireFormat(t *testing.T) {
+	header := `,"provider":"aws","Version":"` + version.Version + `"}`
+	row := `{"Item":{"large":9007199254740993}}`
+	data := `{"importedresource":{"first":null,"second":[],"third":[{},` + row + `]},` +
+		`"ImportedResource":{"fourth":[{}],"fourth":[]}` + header
+	plan, err := decodePlan(strings.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, ok := plan.ImportedResource["first"]
+	if !ok || first != nil || plan.ImportedResource["second"] == nil || len(plan.ImportedResource["third"]) != 2 {
+		t.Fatal("lost null, empty or populated service when merging inventory")
+	}
+	if got := plan.ImportedResource["fourth"]; got == nil || len(got) != 0 {
+		t.Fatal("duplicate service did not replace the previous array")
+	}
+	if got := plan.ImportedResource["third"][1].Item["large"]; got != json.Number("9007199254740993") {
+		t.Fatalf("resource number lost precision: %v", got)
+	}
+
+	for _, invalid := range []string{
+		`"ImportedResource":[]`,
+		`"ImportedResource":{"svc":{}}`,
+		`"ImportedResource":{"svc":[{},{"Unknown":true}]}`,
+		`"ImportedResource":{"svc":[{},]}`,
+		`"ImportedResource":{"svc":[{}},`,
+		`"ImportedResource":{"svc":[],}`,
+		`"Options":{"Unknown":true}`,
+		`"Unknown":true`,
+	} {
+		if _, err := decodePlan(strings.NewReader("{" + invalid + header)); err == nil {
+			t.Errorf("accepted invalid plan field %s", invalid)
+		}
+	}
+}
+
 func TestSavedPlanRejectsNullArgument(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "plan.json")
 	data := `{"Version":"` + version.Version + `","Provider":"google","Args":["global","project",null]}`

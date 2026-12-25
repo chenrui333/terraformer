@@ -57,14 +57,16 @@ type position struct {
 	item int
 }
 type assessment struct {
-	scope     *Observation
-	coverage  map[string]string
-	objects   map[string]*Node
-	paired    map[string]string
-	owners    map[string][]string
-	positions map[position]string
-	reasons   []string
-	outcome   int
+	scope        *Observation
+	coverage     map[string]string
+	objects      map[string]*Node
+	paired       map[string]string
+	owners       map[string][]string
+	positions    map[position]string
+	decisions    []string
+	dependencies map[string][]string
+	reasons      []string
+	outcome      int
 }
 
 var errInvalidAssessment = errors.New("expected a complete two-sided version 2 review with --show-identities and scoped observations")
@@ -136,6 +138,43 @@ func readReview(input io.Reader) ([2]assessment, error) {
 		}
 		sides[i] = a
 	}
+	for i, report := range reports {
+		byNumber := make(map[int]string, len(report.Nodes))
+		for _, n := range report.Nodes {
+			if n.Number <= 0 || byNumber[n.Number] != "" || n.Key == "" {
+				return sides, errInvalidAssessment
+			}
+			byNumber[n.Number] = n.Key
+		}
+		links := make(map[string][]string)
+		for _, e := range report.Edges {
+			from, to := byNumber[e.From], byNumber[e.To]
+			if from == "" || to == "" {
+				return sides, errInvalidAssessment
+			}
+			if e.Inferred {
+				to = "inferred:" + to
+			}
+			links[from] = append(links[from], to)
+		}
+		for _, list := range links {
+			slices.Sort(list)
+		}
+		sides[i].dependencies = links
+		for _, d := range r.Decisions {
+			if d.Side != "source" && d.Side != "destination" || !validClass(d.Classification) || len(d.Fingerprint) != 64 {
+				return sides, errInvalidAssessment
+			}
+			if (d.Side == "destination") != (i == 1) {
+				continue
+			}
+			if d.Node != 0 && byNumber[d.Node] == "" {
+				return sides, errInvalidAssessment
+			}
+			sides[i].decisions = append(sides[i].decisions, d.Classification+":"+d.Status+":"+d.Fingerprint)
+		}
+		slices.Sort(sides[i].decisions)
+	}
 	for _, m := range r.Matches {
 		l, r := sides[0].positions[position{m.Type, m.Left}], sides[1].positions[position{m.Type, m.Right}]
 		if l == "" || r == "" || sides[0].paired[l] != "" || sides[1].paired[r] != "" {
@@ -180,6 +219,12 @@ func Diff(before, after io.Reader, show bool) (Progress, error) {
 		stale := a.scope.Completed.IsZero() || !b.scope.Completed.After(a.scope.Completed)
 		if stale {
 			add("freshness_unverified", nil, 3)
+		}
+		if !slices.Equal(a.decisions, b.decisions) {
+			add("policy_changed", nil, 2)
+		}
+		if !maps.EqualFunc(a.dependencies, b.dependencies, slices.Equal[[]string]) {
+			add("dependencies_changed", nil, 2)
 		}
 		if !maps.Equal(a.coverage, b.coverage) {
 			add("coverage_changed", nil, 3)
@@ -237,6 +282,9 @@ func Diff(before, after io.Reader, show bool) (Progress, error) {
 				}
 				if x.Blocked && !y.Blocked && !stale && !unknownLineage && b.outcome == 0 && b.coverage[y.Type] == inventory.Complete && slices.Contains(y.Reasons, "ready_for_review") {
 					add("blocker_resolved", y, 2)
+				}
+				if x.Blocked && y.Blocked {
+					add("recurring_blocker", y, 0)
 				}
 				if !x.Blocked && y.Blocked {
 					add("new_blocker", y, 2)
