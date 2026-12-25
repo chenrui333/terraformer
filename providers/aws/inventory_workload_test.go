@@ -16,25 +16,31 @@ import (
 
 func TestInventoryWorkloadIssuer(t *testing.T) {
 	const issuer = "oidc.eks.us-east-1.amazonaws.com/id/ABC123"
-	for _, url := range []string{"https://" + issuer, "https://" + issuer + "?private-response", "https://oidc.eks.us-west-2.amazonaws.com/id/ABC123"} {
+	for _, url := range []string{"https://" + issuer, "https://" + issuer + "?private-response", "https://oidc.eks.us-west-2.amazonaws.com/id/ABC123", "https://oidc.eks.us-east-1.example/id/ABC123"} {
 		c := computeFixture(t, "aws_eks_cluster", func(r *http.Request) (*http.Response, error) {
 			switch r.URL.Path {
 			case "/clusters":
-				return discoveryXML(200, `{"clusters":["dev"]}`)
+				return discoveryXML(200, `{"clusters":["dev","prod"]}`)
+			case "/clusters/prod":
+				return discoveryXML(200, `{"cluster":{"name":"prod","status":"ACTIVE","arn":"arn:aws:eks:us-east-1:123456789012:cluster/prod","roleArn":"arn:aws:iam::123456789012:role/prod"}}`)
 			case "/clusters/dev":
 				return discoveryXML(200, `{"cluster":{"name":"dev","status":"ACTIVE","arn":"arn:aws:eks:us-east-1:123456789012:cluster/dev","roleArn":"arn:aws:iam::123456789012:role/node","identity":{"oidc":{"issuer":"`+url+`"}}}}`)
 			}
 			t.Fatal("unexpected issuer lookup")
 			return nil, nil
 		})
+		if len(c.Resources) != 2 || c.Resources[0].ID != "dev" || c.Resources[1].ID != "prod" {
+			t.Fatal("issuer metadata lost a verified cluster", c)
+		}
 		if url != "https://"+issuer {
-			if c.Status != inventory.Incomplete || len(c.Resources) != 0 {
+			role := inventory.Link{Relation: "cluster-role", Type: "aws_iam_role", ID: "node", Account: "123456789012", Region: "global"}
+			if c.Status != inventory.Incomplete || !slices.Equal(c.Resources[0].Links, []inventory.Link{role}) {
 				t.Fatal(c)
 			}
 			continue
 		}
 		want := inventory.Link{Relation: "oidc-issuer", Type: "aws_iam_openid_connect_provider", ID: "arn:aws:iam::123456789012:oidc-provider/" + issuer, Account: "123456789012", Region: "global", Inferred: true}
-		if c.Status != inventory.Complete || len(c.Resources) != 1 || !slices.Contains(c.Resources[0].Links, want) {
+		if c.Status != inventory.Complete || !slices.Contains(c.Resources[0].Links, want) {
 			t.Fatal(c)
 		}
 	}
