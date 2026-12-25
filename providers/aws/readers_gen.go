@@ -946,6 +946,10 @@ func (c *ec2SDKReader) DescribeRouteTables(ctx context.Context, in *ec2.Describe
 	return (*ec2.Client)(c).DescribeRouteTables(ctx, in, opts...)
 }
 
+func (c *ec2SDKReader) DescribeSecurityGroupRules(ctx context.Context, in *ec2.DescribeSecurityGroupRulesInput, opts ...func(*ec2.Options)) (*ec2.DescribeSecurityGroupRulesOutput, error) {
+	return (*ec2.Client)(c).DescribeSecurityGroupRules(ctx, in, opts...)
+}
+
 func (c *ec2SDKReader) DescribeSecurityGroups(ctx context.Context, in *ec2.DescribeSecurityGroupsInput, opts ...func(*ec2.Options)) (*ec2.DescribeSecurityGroupsOutput, error) {
 	return (*ec2.Client)(c).DescribeSecurityGroups(ctx, in, opts...)
 }
@@ -972,6 +976,10 @@ func (c *ec2SDKReader) DescribeTrafficMirrorSessions(ctx context.Context, in *ec
 
 func (c *ec2SDKReader) DescribeTrafficMirrorTargets(ctx context.Context, in *ec2.DescribeTrafficMirrorTargetsInput, opts ...func(*ec2.Options)) (*ec2.DescribeTrafficMirrorTargetsOutput, error) {
 	return (*ec2.Client)(c).DescribeTrafficMirrorTargets(ctx, in, opts...)
+}
+
+func (c *ec2SDKReader) DescribeTransitGatewayAttachments(ctx context.Context, in *ec2.DescribeTransitGatewayAttachmentsInput, opts ...func(*ec2.Options)) (*ec2.DescribeTransitGatewayAttachmentsOutput, error) {
+	return (*ec2.Client)(c).DescribeTransitGatewayAttachments(ctx, in, opts...)
 }
 
 func (c *ec2SDKReader) DescribeTransitGatewayConnectPeers(ctx context.Context, in *ec2.DescribeTransitGatewayConnectPeersInput, opts ...func(*ec2.Options)) (*ec2.DescribeTransitGatewayConnectPeersOutput, error) {
@@ -1462,6 +1470,10 @@ func (c *iamSDKReader) ListAttachedRolePolicies(ctx context.Context, in *iam.Lis
 
 func (c *iamSDKReader) ListAttachedUserPolicies(ctx context.Context, in *iam.ListAttachedUserPoliciesInput, opts ...func(*iam.Options)) (*iam.ListAttachedUserPoliciesOutput, error) {
 	return (*iam.Client)(c).ListAttachedUserPolicies(ctx, in, opts...)
+}
+
+func (c *iamSDKReader) ListEntitiesForPolicy(ctx context.Context, in *iam.ListEntitiesForPolicyInput, opts ...func(*iam.Options)) (*iam.ListEntitiesForPolicyOutput, error) {
+	return (*iam.Client)(c).ListEntitiesForPolicy(ctx, in, opts...)
 }
 
 func (c *iamSDKReader) ListGroupPolicies(ctx context.Context, in *iam.ListGroupPoliciesInput, opts ...func(*iam.Options)) (*iam.ListGroupPoliciesOutput, error) {
