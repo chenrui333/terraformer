@@ -15,7 +15,7 @@ func TestProgress(t *testing.T) {
 	const key = "aws/111111111111/us-east-1/aws_vpc/private"
 	review := func(day int) Report {
 		makeSide := func() Report {
-			return Report{Version: 1, Reasons: []string{}, Observation: &Observation{Account: "111111111111", Region: "us-east-1", Partition: "aws", Completed: time.Date(2026, 1, day, 0, 0, 0, 0, time.UTC), Lineages: []string{"first", "second"}}, Coverage: []Coverage{{Type: "aws_vpc", Source: "complete", Destination: "complete"}}, Nodes: []Node{{Key: key, Item: 1, Number: 1, Type: "aws_vpc", Ownership: "account", States: []int{1}, Reasons: []string{"managed"}}}}
+			return Report{Version: 1, Reasons: []string{}, Edges: []Edge{}, Changes: []Change{}, Observation: &Observation{Account: "111111111111", Region: "us-east-1", Partition: "aws", Completed: time.Date(2026, 1, day, 0, 0, 0, 0, time.UTC), Lineages: []string{"first", "second"}}, Coverage: []Coverage{{Type: "aws_vpc", Source: "complete", Destination: "complete"}}, Nodes: []Node{{Key: key, Item: 1, Number: 1, Type: "aws_vpc", Ownership: "account", States: []int{1}, Reasons: []string{"managed"}}}}
 		}
 		a, b := makeSide(), makeSide()
 		a.Version = 2
@@ -46,6 +46,78 @@ func TestProgress(t *testing.T) {
 		}
 	}
 	check(0, "")
+	t.Run("incomplete report", func(t *testing.T) {
+		for _, side := range []string{"source", "destination"} {
+			for _, field := range []string{"exit_code", "edges", "changes", "impact"} {
+				var doc map[string]any
+				if err := json.NewDecoder(encode(after)).Decode(&doc); err != nil {
+					t.Fatal(err)
+				}
+				obj := doc
+				if side == "destination" {
+					obj = doc["destination"].(map[string]any)
+				}
+				checkInvalid := func(reason string) {
+					t.Helper()
+					data, err := json.Marshal(doc)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err := Diff(encode(before), bytes.NewReader(data), false); err == nil {
+						t.Errorf("accepted %s with %s %s", side, reason, field)
+					}
+				}
+				delete(obj, field)
+				checkInvalid("missing")
+				if field != "impact" {
+					obj[field] = nil
+					checkInvalid("null")
+				}
+				if field == "exit_code" {
+					obj[field] = 1
+					checkInvalid("invocation failure")
+				}
+			}
+		}
+	})
+	t.Run("empty primary scan", func(t *testing.T) {
+		for _, destination := range []bool{false, true} {
+			empty := func(day int) Report {
+				r := review(day)
+				side := &r
+				if destination {
+					side = r.Destination
+				}
+				side.Nodes = []Node{}
+				return r
+			}
+			prev, next := empty(1), empty(2)
+			if _, err := Diff(encode(prev), encode(next), false); err == nil {
+				t.Fatal("accepted empty successful review")
+			}
+			side := &next
+			if destination {
+				side = next.Destination
+			}
+			side.Nodes = []Node{{Number: 1, Key: key, Ownership: "account", Reasons: []string{"context_only"}, States: []int{}}}
+			if _, err := Diff(encode(before), encode(next), false); err == nil {
+				t.Fatal("context node substituted for a primary observation")
+			}
+			for _, r := range []*Report{&prev, &next} {
+				if destination {
+					r.Destination.flag("no_observations", 3)
+					r.flag("destination_no_observations", 3)
+				} else {
+					r.flag("no_observations", 3)
+					r.Destination.flag("source_review_required", 3)
+				}
+			}
+			p, err := Diff(encode(prev), encode(next), false)
+			if err != nil || p.ExitCode != 3 {
+				t.Fatalf("lost incomplete review: %+v %v", p, err)
+			}
+		}
+	})
 	t.Run("field drift behind existing blocker", func(t *testing.T) {
 		prev, next := review(1), review(2)
 		for _, r := range []*Report{&prev, &next} {
@@ -98,8 +170,12 @@ func TestProgress(t *testing.T) {
 	})
 	after.Nodes[0].States = []int{1}
 	check(2, "ownership_changed")
-	after.Nodes = []Node{}
+	after.Nodes[0].Key = key + "-other"
 	check(2, "missing_from_complete_scan")
+	after.Nodes = []Node{}
+	after.flag("no_observations", 3)
+	after.Destination.flag("source_review_required", 3)
+	check(3, "missing_from_complete_scan")
 	after.Coverage[0].Source = "denied"
 	check(3, "observation_unavailable")
 	after = review(1)

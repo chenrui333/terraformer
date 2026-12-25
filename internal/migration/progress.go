@@ -3,6 +3,7 @@
 package migration
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -76,6 +77,33 @@ type assessment struct {
 
 var errInvalidAssessment = errors.New("expected a complete two-sided version 2 review with --show-identities and scoped observations")
 
+// Decode both report levels in one pass. A missing exit code is not success;
+// impact may be explicitly null, but omission must not look like that null.
+var reviewDecoder = json.UnmarshalFromFunc(func(d *jsontext.Decoder, r *Report) error {
+	if d.StackDepth() > 1 {
+		return errInvalidAssessment
+	}
+	type fields Report
+	wire := struct {
+		*fields
+		ExitCode *int `json:"exit_code"`
+	}{fields: (*fields)(r)}
+	r.Impact = []int{-1} // impossible node number, replaced by null or an array
+	if err := json.UnmarshalDecode(d, &wire); err != nil {
+		return err
+	}
+	if wire.ExitCode == nil || r.Edges == nil || r.Changes == nil || len(r.Impact) > 0 && r.Impact[0] < 1 {
+		return errInvalidAssessment
+	}
+	switch *wire.ExitCode {
+	case 0, 2, 3, 5, 6:
+		r.ExitCode = *wire.ExitCode
+	default:
+		return errInvalidAssessment
+	}
+	return nil
+})
+
 func indexReview(r *Report, destination bool, opposite *Observation) (assessment, error) {
 	a := assessment{scope: r.Observation, coverage: map[string]string{}, objects: map[string]*Node{}, paired: map[string]string{}, owners: map[string][]string{}, positions: map[position]string{}, reasons: r.Reasons, outcome: r.ExitCode}
 	slices.Sort(a.reasons)
@@ -125,6 +153,10 @@ func indexReview(r *Report, destination bool, opposite *Observation) (assessment
 		}
 		slices.Sort(a.owners[n.Key])
 	}
+	// Context nodes cannot substitute for an empty primary inventory.
+	if len(a.objects) == 0 && (a.outcome != 3 || !slices.Contains(a.reasons, "no_observations")) {
+		return a, errInvalidAssessment
+	}
 	return a, nil
 }
 
@@ -132,7 +164,8 @@ func readReview(input io.Reader) ([2]assessment, error) {
 	var r Report
 	var sides [2]assessment
 	limited := &io.LimitedReader{R: input, N: (512 << 20) + 1}
-	if json.UnmarshalRead(limited, &r, json.RejectUnknownMembers(true)) != nil || limited.N == 0 || r.Version != 2 || r.Destination == nil || r.Destination.Destination != nil || r.Destination.Version != 1 {
+	if json.UnmarshalRead(limited, &r, json.RejectUnknownMembers(true), json.WithUnmarshalers(reviewDecoder)) != nil ||
+		limited.N == 0 || r.Version != 2 || r.Destination == nil || r.Destination.Destination != nil || r.Destination.Version != 1 {
 		return sides, errInvalidAssessment
 	}
 	reports := [2]*Report{&r, r.Destination}
