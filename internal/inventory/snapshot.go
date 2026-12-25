@@ -16,6 +16,7 @@ import (
 
 const (
 	Version     = 1
+	Version2    = 2
 	Complete    = "complete"
 	Denied      = "denied"
 	Unavailable = "unavailable"
@@ -56,6 +57,7 @@ type Snapshot struct {
 	Provider    string       `json:"provider"`
 	Account     string       `json:"account"`
 	Region      string       `json:"region"`
+	Provenance  *Provenance  `json:"provenance,omitempty"`
 	Collections []Collection `json:"collections"`
 }
 
@@ -81,13 +83,19 @@ type Resource struct {
 }
 
 func (s *Snapshot) Normalize() error {
-	if s.Version != Version || s.Provider == "" || s.Account == "" || s.Region == "" || len(s.Collections) == 0 {
-		return errors.New("invalid inventory version or scope")
+	if s.Version != Version && s.Version != Version2 {
+		return errUnsupportedVersion
+	}
+	if s.Provider == "" || s.Account == "" || s.Region == "" || len(s.Collections) == 0 {
+		return errors.New("invalid inventory scope")
 	}
 	if s.Provider == "aws" && (len(s.Account) != 12 || strings.Trim(s.Account, "0123456789") != "" || s.Region != "global" && AWSPartition(s.Region) == "") {
 		return errors.New("invalid AWS inventory scope")
 	}
 	slices.SortFunc(s.Collections, func(a, b Collection) int { return cmp.Compare(a.Type, b.Type) })
+	if err := s.normalizeProvenance(); err != nil {
+		return err
+	}
 	for i := range s.Collections {
 		c := &s.Collections[i]
 		if c.Type == "" || i > 0 && s.Collections[i-1].Type == c.Type {
@@ -113,6 +121,9 @@ func (s *Snapshot) Normalize() error {
 			r := &c.Resources[j]
 			if r.ID == "" || strings.TrimSpace(r.ID) != r.ID || j > 0 && c.Resources[j-1].ID == r.ID {
 				return errors.New("missing or duplicate resource identity")
+			}
+			if s.Provenance != nil && !r.inPartition(s.Provenance.Partition) {
+				return errors.New("resource or relationship conflicts with AWS partition")
 			}
 			// Only explicit foreign owner IDs change the identity scope.
 			if owner := r.OwnerAccount; owner != "" && (s.Provider != "aws" || owner == s.Account ||
@@ -154,7 +165,13 @@ func Decode(input io.Reader, dst any) error {
 func Read(input io.Reader) (Snapshot, error) {
 	var s Snapshot
 	if Decode(input, &s) != nil {
+		if s.Version > Version2 {
+			return Snapshot{}, errUnsupportedVersion
+		}
 		return Snapshot{}, errors.New("invalid inventory JSON")
 	}
-	return s, s.Normalize()
+	if err := s.Normalize(); err != nil {
+		return Snapshot{}, err
+	}
+	return s, nil
 }

@@ -52,6 +52,9 @@ func Compare(left, right, rules io.Reader) (Report, error) {
 	if err != nil {
 		return Report{}, fmt.Errorf("right: %w", err)
 	}
+	if err := inventory.CheckAWSScopes(l, r); err != nil {
+		return Report{}, err
+	}
 	if (l.Region == "global") != (r.Region == "global") {
 		return Report{}, errors.New("cannot compare global and regional snapshots")
 	}
