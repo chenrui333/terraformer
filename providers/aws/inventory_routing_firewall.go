@@ -22,12 +22,17 @@ func init() {
 	registerInventory(nfwGroup, "network-firewall:ListRuleGroups", readRoutingFirewall)
 }
 
+func scopedFirewallARN(id, partition, region string) (arn.ARN, bool) {
+	a, err := arn.Parse(id)
+	return a, err == nil && a.Service == "network-firewall" && a.Partition == partition && a.Region == region
+}
+
 func readRoutingFirewall(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
 	client := (*networkfirewallSDKReader)(networkfirewall.NewFromConfig(cfg))
 	partition := inventory.AWSPartition(cfg.Region)
 	visit := func(id string) error {
-		a, err := arn.Parse(id)
-		if err != nil || a.Partition != partition || a.Region != cfg.Region {
+		a, ok := scopedFirewallARN(id, partition, cfg.Region)
+		if !ok {
 			c.Status = inventory.Incomplete
 			return nil
 		}
@@ -41,6 +46,7 @@ func readRoutingFirewall(ctx context.Context, cfg aws.Config, account string, c 
 			item.Config["type"] = strings.TrimSuffix(kind, "-rulegroup")
 			return nil
 		}
+		var err error
 		if c.Type == nfwFirewall {
 			err = routingFirewallDetails(ctx, client, c, item, a)
 		} else {
@@ -156,8 +162,8 @@ func routingPolicyDetails(ctx context.Context, client *networkfirewallSDKReader,
 }
 
 func routingFirewallReference(c *inventory.Collection, item *inventory.Resource, scope arn.ARN, relation, kind, id string) {
-	a, err := arn.Parse(id)
-	if err != nil || a.Partition != scope.Partition || a.Region != scope.Region || a.Service != scope.Service || kind == nfwGroup && !strings.HasPrefix(a.Resource, relation+"-rulegroup/") {
+	a, ok := scopedFirewallARN(id, scope.Partition, scope.Region)
+	if !ok || kind == nfwGroup && !strings.HasPrefix(a.Resource, relation+"-rulegroup/") {
 		c.Status = inventory.Incomplete
 		return
 	}

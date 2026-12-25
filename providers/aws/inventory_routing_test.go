@@ -153,7 +153,9 @@ func TestInventoryRoutingFirewall(t *testing.T) {
 			if c.Status != inventory.Complete || len(c.Resources) != 1 || c.Resources[0].ID != tc.id || c.Resources[0].Ownership != "account" {
 				t.Fatal(c)
 			}
-			if tc.target != "" && !slices.ContainsFunc(c.Resources[0].Links, func(l inventory.Link) bool { return l.ID == tc.target && l.Account == "123456789012" && l.Region == "us-east-1" }) {
+			if tc.target != "" && !slices.ContainsFunc(c.Resources[0].Links, func(l inventory.Link) bool {
+				return l.ID == tc.target && l.Account == "123456789012" && l.Region == "us-east-1"
+			}) {
 				t.Fatal(c.Resources[0].Links)
 			}
 		})
