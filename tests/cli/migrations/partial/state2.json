@@ -1,0 +1,65 @@
+{
+  "version": 4,
+  "terraform_version": "1.10.5",
+  "serial": 11,
+  "lineage": "efe402b9-125b-4d09-8064-06ddb490ce12",
+  "outputs": {},
+  "resources": [
+    {
+      "mode": "managed",
+      "type": "aws_vpc",
+      "name": "workload",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].source",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "vpc-0abcdef1234567890"
+          }
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "private",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].source",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "subnet-0abcdef1234567890"
+          }
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_vpc_endpoint",
+      "name": "consumer",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].source",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "vpce-0abcdef1234567890"
+          }
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_s3_bucket",
+      "name": "reports",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].source",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "example-reports-111111111111"
+          }
+        }
+      ]
+    }
+  ]
+}

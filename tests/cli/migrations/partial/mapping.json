@@ -1,0 +1,55 @@
+{
+  "left": {
+    "account": "111111111111",
+    "region": "us-east-1"
+  },
+  "right": {
+    "account": "222222222222",
+    "region": "us-east-1"
+  },
+  "pairs": [
+    {
+      "logical_id": "workload",
+      "type": "aws_vpc",
+      "left": "vpc-0abcdef1234567890",
+      "right": "vpc-0abcdef1234567891",
+      "expected": [
+        {
+          "field": "cidr",
+          "left": "10.4.0.0/16",
+          "right": "10.5.0.0/16"
+        }
+      ]
+    },
+    {
+      "logical_id": "private",
+      "type": "aws_subnet",
+      "left": "subnet-0abcdef1234567890",
+      "right": "subnet-0abcdef1234567891"
+    },
+    {
+      "logical_id": "access",
+      "type": "aws_security_group",
+      "left": "sg-0abcdef1234567890",
+      "right": "sg-0abcdef1234567891"
+    },
+    {
+      "logical_id": "consumer",
+      "type": "aws_vpc_endpoint",
+      "left": "vpce-0abcdef1234567890",
+      "right": "vpce-0abcdef1234567891"
+    },
+    {
+      "logical_id": "reports",
+      "type": "aws_s3_bucket",
+      "left": "example-reports-111111111111",
+      "right": "example-reports-222222222222"
+    },
+    {
+      "logical_id": "backfill",
+      "type": "aws_s3_bucket",
+      "left": "example-backfill-111111111111",
+      "right": "example-backfill-222222222222"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "provider": "aws",
+  "account": "222222222222",
+  "region": "global",
+  "collections": [
+    {
+      "type": "aws_iam_role",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "MigrationOperator",
+          "ownership": "account",
+          "config": {
+            "path": "/",
+            "max_session_seconds": "3600"
+          }
+        }
+      ]
+    }
+  ]
+}
