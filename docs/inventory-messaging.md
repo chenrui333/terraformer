@@ -4,11 +4,11 @@ Scan one account and region at a time with a full AWS build. Select both ends of
 
 ```sh
 terraformer inventory aws --profile audit --region us-east-1 --types aws_sqs_queue,aws_sns_topic,aws_sns_topic_subscription > queues.json
-terraformer inventory aws --profile audit --region us-east-1 --types aws_cloudwatch_event_bus,aws_cloudwatch_event_rule,aws_cloudwatch_event_target > events.json
+terraformer inventory aws --profile audit --region us-east-1 --types aws_cloudwatch_event_bus,aws_cloudwatch_event_rule > events.json
 terraformer inventory aws --profile audit --region us-east-1 --types aws_msk_cluster,aws_msk_serverless_cluster,aws_msk_configuration > kafka.json
 ```
 
-**The last two examples include AWS Config projections.** Even successful projections write an incomplete snapshot and exit nonzero. Recording is optional and may lag or omit fields; an empty result is not evidence of absence. Select only the native list types for a scan without Config. A first-call denial is reported separately. Failed child reads, repeated pages and conflicting identities cannot establish completeness.
+**The MSK example includes AWS Config projections.** Even successful projections write an incomplete snapshot and exit nonzero. Recording is optional and may lag or omit fields; an empty result is not evidence of absence. Select only the native list types for a scan without Config. A first-call denial is reported separately. Failed child reads, repeated pages and conflicting identities cannot establish completeness.
 
 ## Queues and topics
 
@@ -18,11 +18,11 @@ terraformer inventory aws --profile audit --region us-east-1 --types aws_msk_clu
 ## EventBridge
 
 - `aws_cloudwatch_event_bus` requires `events:ListEventBuses`. `aws_cloudwatch_event_rule` also requires `events:ListRules`. The default bus and service-managed rules are external observations. Rules link to their bus and compare enabled state, not patterns, descriptions or schedules. Rule IDs are `rule` on the default bus and `bus/rule` elsewhere.
-- `aws_cloudwatch_event_target` requires `config:SelectResourceConfig` for `AWS::Events::Rule`. Target IDs append `/target_id` to the rule ID. Targets link to the rule, a recorded dead-letter queue, and supported destinations: queues, topics, event buses and unqualified Lambda functions. API destinations and other unsupported targets retain only safe identity and supported links. Terraformer does not call `ListTargetsByRule`, request target inputs, HTTP parameters or transformers, or resolve Lambda configuration.
+- Target inventory (`aws_cloudwatch_event_target`) is deferred. [AWS Config cannot select fields inside the targets array](https://repost.aws/knowledge-center/config-advanced-query-error). Both the whole array and `ListTargetsByRule` can return sensitive inputs, HTTP parameters and transformers. Inventory requests neither. A rule without observed destinations does not mean the rule has no targets.
 
 ## Amazon MSK
 
 - `aws_msk_configuration` uses `kafka:ListConfigurations` for configuration ARNs, names and latest revision numbers. It does not fetch revision contents.
-- `aws_msk_cluster` and `aws_msk_serverless_cluster` use `config:SelectResourceConfig` for `AWS::MSK::Cluster` and `AWS::MSK::ServerlessCluster`. Recorded subnet and security group links are inferred because shared networking can have another owner. Provisioned clusters compare broker count and applied configuration revision when recorded. Only an explicit configuration ARN or typed configuration relationship establishes a dependency; a matching name or the latest available revision does not. Missing evidence does not imply default configuration. No native cluster response, broker endpoint, ZooKeeper connection string or SCRAM secret is requested.
+- `aws_msk_cluster` and `aws_msk_serverless_cluster` use `config:SelectResourceConfig` for `AWS::MSK::Cluster` and `AWS::MSK::ServerlessCluster`. Recorded subnet and security group links are inferred because shared networking can have another owner. Provisioned clusters compare broker count and link to a configuration only if Config records a typed relationship with its ARN. The [Config cluster schema](https://github.com/awslabs/aws-config-resource-schema/blob/master/config/properties/resource-types/AWS::MSK::Cluster.properties.json) does not expose the applied revision. Neither a matching name nor the latest available revision proves which configuration is active. Missing evidence does not imply default configuration. No native cluster response, broker endpoint, ZooKeeper connection string or SCRAM secret is requested.
 
-Config observations have unknown ownership. Topic, subscription, cluster and configuration ARNs and bus names can match state identities. Queue, rule and target observations do not match by state ID. None of these types automatically recommends an import. Equality of the selected metadata does not establish equivalent permissions, routing payloads or broker settings.
+Config observations have unknown ownership. Topic, subscription, cluster and configuration ARNs and bus names can match state identities. Queue and rule observations do not match by state ID. None of these types automatically recommends an import. Equality of the selected metadata does not establish equivalent permissions, routing payloads or broker settings.

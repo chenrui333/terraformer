@@ -5,54 +5,23 @@
 package aws
 
 import (
-	"encoding/json"
 	"net/http"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
 )
 
-func TestInventoryMessagingTargetScope(t *testing.T) {
-	for _, tc := range []struct {
-		name, arn string
-		want      int
-		link      inventory.Link
-	}{
-		{"remote-bus", "arn:aws:events:us-west-2:222222222222:event-bus/orders", 1, inventory.Link{Type: "aws_cloudwatch_event_bus", ID: "orders", Relation: "destination", Account: "222222222222", Region: "us-west-2"}},
-		{"api-destination", msgEvents + "api-destination/private-response/123", 1, inventory.Link{}},
-		{"qualified-function", "arn:aws:lambda:us-east-1:123456789012:function:orders:private-response", 1, inventory.Link{}},
-		{"queue-query", msgQueue + "?private-response", 0, inventory.Link{}},
-		{"foreign-partition", "arn:aws-cn:sqs:cn-north-1:123456789012:orders", 0, inventory.Link{}},
-		{"topic-userinfo", msgTopic + "@private-response", 0, inventory.Link{}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			c := computeFixture(t, "aws_cloudwatch_event_target", func(r *http.Request) (*http.Response, error) {
-				if !strings.HasSuffix(r.Header.Get("X-Amz-Target"), ".SelectResourceConfig") {
-					t.Fatal("unsafe target read")
-				}
-				row := `{"arn":"` + msgEvents + `rule/daily","configuration":{"Name":"daily","Targets":[{"Id":"send","Arn":"` + tc.arn + `","DeadLetterConfig":{"Arn":"` + msgQueue + `-dead"},"HttpParameters":{"HeaderParameters":{"token":"private-response"}}}]}}`
-				b, err := json.Marshal([]string{row})
-				if err != nil {
-					t.Fatal(err)
-				}
-				return discoveryXML(200, `{"Results":`+string(b)+`}`)
-			})
-			if c.Status != inventory.Incomplete || len(c.Resources) != tc.want {
-				t.Fatal(c)
-			}
-			if tc.want == 0 {
-				return
-			}
-			r := c.Resources[0]
-			if r.ID != "daily/send" || !slices.Contains(r.Links, inventory.Link{Type: "aws_cloudwatch_event_rule", ID: "daily", Relation: "rule"}) || !slices.Contains(r.Links, inventory.Link{Type: "aws_sqs_queue", ID: msgQueue + "-dead", Relation: "dead-letter-queue", Region: "us-east-1", Account: "123456789012"}) {
-				t.Fatal(r)
-			}
-			if tc.link.ID == "" && len(r.Links) != 2 || tc.link.ID != "" && !slices.Contains(r.Links, tc.link) {
-				t.Fatal(r.Links)
-			}
-		})
+func TestInventoryMessagingRejectsTargetCoverage(t *testing.T) {
+	// A fabricated empty target list must not establish absence when there
+	// is no metadata-only reader for the target array.
+	s := inventory.Snapshot{
+		Version: inventory.Version, Provider: "aws", Region: "us-east-1", Account: "123456789012",
+		Collections: []inventory.Collection{{
+			Type: "aws_cloudwatch_event_target", Status: inventory.Complete, Resources: []inventory.Resource{},
+		}},
+	}
+	if err := s.Normalize(); err == nil {
+		t.Fatal("accepted unsupported EventBridge target coverage")
 	}
 }
 

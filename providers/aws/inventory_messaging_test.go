@@ -168,16 +168,37 @@ func TestInventoryMessagingEvents(t *testing.T) {
 func TestInventoryMessagingProjections(t *testing.T) {
 	const cluster = msgKafka + "cluster/orders/" + msgUUID + "-1"
 	const config = msgKafka + "configuration/orders/" + msgUUID + "-1"
-	for _, tc := range []struct{ kind, source, row, id, dependency string }{
-		{"aws_cloudwatch_event_target", "AWS::Events::Rule", `{"arn":"` + msgEvents + `rule/sales/daily","configuration":{"EventBusName":"sales","Name":"daily","Targets":[{"Id":"send","Arn":"` + msgQueue + `","Input":"private-response"}]}}`, "sales/daily/send", msgQueue},
-		{"aws_msk_cluster", "AWS::MSK::Cluster", `{"arn":"` + cluster + `","configuration":{"ClusterName":"orders","ConfigurationInfo":{"Arn":"` + config + `","Revision":2},"BrokerNodeGroupInfo":{"ClientSubnets":["subnet-12345678"]},"Tags":"private-response"}}`, cluster, config},
-		{"aws_msk_serverless_cluster", "AWS::MSK::ServerlessCluster", `{"arn":"` + cluster + `","configuration":{"ClusterName":"orders","VpcConfigs":[{"SubnetIds":["subnet-12345678"],"SecurityGroups":["sg-12345678"]}]}}`, cluster, "sg-12345678"},
+	for _, tc := range []struct {
+		kind, source, row, dependency string
+		fields                        []string
+	}{
+		{
+			"aws_msk_cluster", "AWS::MSK::Cluster",
+			`{"arn":"` + cluster + `","configuration":{"ClusterName":"orders","NumberOfBrokerNodes":3,"BrokerNodeGroupInfo":{"ClientSubnets":["subnet-12345678"]}},"relationships":[{"resourceType":"AWS::MSK::Configuration","resourceId":"` + config + `","resourceName":"private-response"}]}`,
+			config, []string{"arn", "configuration.ClusterName", "configuration.NumberOfBrokerNodes", "configuration.BrokerNodeGroupInfo.ClientSubnets", "configuration.BrokerNodeGroupInfo.SecurityGroups", "relationships"},
+		},
+		{
+			"aws_msk_serverless_cluster", "AWS::MSK::ServerlessCluster",
+			`{"arn":"` + cluster + `","configuration":{"ClusterName":"orders","VpcConfigs":[{"SubnetIds":["subnet-12345678"],"SecurityGroups":["sg-12345678"]}]}}`,
+			"sg-12345678", []string{"arn", "configuration.ClusterName", "configuration.VpcConfigs"},
+		},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			c := computeFixture(t, tc.kind, func(r *http.Request) (*http.Response, error) {
 				var req struct{ Expression, NextToken string }
-				if json.NewDecoder(r.Body).Decode(&req) != nil || !strings.HasSuffix(r.Header.Get("X-Amz-Target"), ".SelectResourceConfig") || !strings.Contains(req.Expression, "'"+tc.source+"'") || strings.ContainsAny(req.Expression, "*") || strings.Contains(req.Expression, "Input") || strings.Contains(req.Expression, "Targets,") || strings.Contains(req.Expression, "configuration,") {
-					t.Fatal("unsafe metadata projection")
+				if json.NewDecoder(r.Body).Decode(&req) != nil || !strings.HasSuffix(r.Header.Get("X-Amz-Target"), ".SelectResourceConfig") {
+					t.Fatal("unsafe cluster read")
+				}
+				// Config cannot project members of an array of objects. Reject
+				// unsupported selectors instead of returning an impossible row.
+				fields, where, ok := strings.Cut(req.Expression, " WHERE ")
+				if !ok || where != "resourceType = '"+tc.source+"'" {
+					t.Fatal(req.Expression)
+				}
+				for field := range strings.SplitSeq(strings.TrimPrefix(fields, "SELECT "), ",") {
+					if !slices.Contains(tc.fields, strings.TrimSpace(field)) {
+						t.Fatalf("unsupported or unsafe Config projection %q", field)
+					}
 				}
 				if req.NextToken == "" {
 					return discoveryXML(200, `{"Results":[],"NextToken":"more"}`)
@@ -188,8 +209,11 @@ func TestInventoryMessagingProjections(t *testing.T) {
 				}
 				return discoveryXML(200, `{"Results":`+string(b)+`}`)
 			})
-			if c.Status != inventory.Incomplete || len(c.Resources) != 1 || c.Resources[0].Ownership != "unknown" || c.Resources[0].ID != tc.id || !slices.ContainsFunc(c.Resources[0].Links, func(l inventory.Link) bool { return l.ID == tc.dependency }) {
+			if c.Status != inventory.Incomplete || len(c.Resources) != 1 || c.Resources[0].Ownership != "unknown" || c.Resources[0].ID != cluster || !slices.ContainsFunc(c.Resources[0].Links, func(l inventory.Link) bool { return l.ID == tc.dependency }) {
 				t.Fatal(c)
+			}
+			if tc.kind == "aws_msk_cluster" && c.Resources[0].Config["number_of_broker_nodes"] != "3" {
+				t.Fatal(c.Resources[0])
 			}
 		})
 	}
