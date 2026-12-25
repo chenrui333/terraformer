@@ -50,6 +50,25 @@ func TestTypedMigration(t *testing.T) {
 	}
 }
 
+func TestUnresolvedGatewayPreservesObservedRouteDrift(t *testing.T) {
+	const left = `{"version":1,"provider":"aws","account":"111111111111","region":"us-east-1","collections":[
+		{"type":"aws_route_table","status":"complete","resources":[
+			{"id":"rtb-12345678","ownership":"account","dependencies":["lgw-11111111111111111"],
+			 "links":[{"relation":"route","type":"aws_nat_gateway","id":"nat-12345678","account":"111111111111"}]}]},
+		{"type":"aws_nat_gateway","status":"complete","resources":[
+			{"id":"nat-12345678","ownership":"account"},{"id":"nat-87654321","ownership":"account"}]}]}`
+	right := strings.Replace(left, "nat-12345678", "nat-87654321", 1)
+	r := compareJSON(t, left, right, "")
+	if len(r.Findings) != 2 || r.Findings[0].Kind != "ambiguous" || r.Findings[1].Kind != "drift" {
+		t.Fatalf("expected both the unresolved local gateway and the NAT route change: %+v", r)
+	}
+	for _, f := range r.Findings {
+		if f.Type != "aws_route_table" || f.Field != "dependencies" {
+			t.Fatalf("unexpected finding: %+v", f)
+		}
+	}
+}
+
 func TestSharedOwnerRequiresExplicitBinding(t *testing.T) {
 	shared := strings.Replace(linked, `"id":"shared","name":"same","ownership":"account"`, `"id":"shared","ownership":"external","owner_account":"333333333333"`, 1)
 	shared = strings.Replace(shared, `"id":"shared","account":"111111111111"`, `"id":"shared","account":"333333333333"`, 1)
