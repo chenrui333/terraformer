@@ -117,6 +117,67 @@ func TestInventoryLBStateAndNetworkScope(t *testing.T) {
 	}
 }
 
+func TestInventoryLBConflictingScope(t *testing.T) {
+	for _, body := range []string{
+		strings.Replace(testELBLBs, "arn:aws:", "arn:aws-cn:", 1),
+		strings.Replace(testELBLBs, "app/", "net/", 1),
+	} {
+		c := scanTestELB(t, "aws_lb", func(action string, v url.Values) string {
+			switch action {
+			case "DescribeLoadBalancers":
+				return body
+			case "DescribeTags":
+				return testELBTags(v.Get("ResourceArns.member.1"), "")
+			}
+			return ""
+		})
+		if c.Status != inventory.Incomplete || len(c.Resources) != 0 {
+			t.Error(c)
+		}
+	}
+}
+
+func TestInventoryLBRejectNetworkTarget(t *testing.T) {
+	c := scanTestELB(t, "aws_lb_target_group_attachment", func(action string, _ url.Values) string {
+		switch action {
+		case "DescribeTargetGroups":
+			return strings.Replace(testELBGroups, ">ip<", ">alb<", 1)
+		case "DescribeTags":
+			return testELBTags(testELBGroup, "")
+		case "DescribeTargetHealth":
+			return `<TargetHealthDescriptions><member><Target><Id>` + strings.Replace(testELB, "app/", "net/", 1) + `</Id></Target></member></TargetHealthDescriptions>`
+		}
+		return ""
+	})
+	if c.Status != inventory.Incomplete || len(c.Resources) != 0 {
+		t.Fatal(c)
+	}
+}
+
+func TestInventoryLBScopedHealthDenial(t *testing.T) {
+	second := strings.Replace(testELBGroup, "/demo/", "/allowed/", 1)
+	c := scanTestELB(t, "aws_lb_target_group_attachment", func(action string, v url.Values) string {
+		switch action {
+		case "DescribeTargetGroups":
+			if v.Get("Marker") == "" {
+				return testELBGroups + "<NextMarker>more</NextMarker>"
+			}
+			return strings.Replace(testELBGroups, testELBGroup, second, 1)
+		case "DescribeTags":
+			return testELBTags(v.Get("ResourceArns.member.1"), "")
+		case "DescribeTargetHealth":
+			if v.Get("TargetGroupArn") == testELBGroup {
+				return "denied"
+			}
+			return `<TargetHealthDescriptions><member><Target><Id>10.0.0.1</Id><Port>80</Port></Target></member></TargetHealthDescriptions>`
+		}
+		return ""
+	})
+	if c.Status != inventory.Incomplete || c.Permission != "" || len(c.Resources) != 1 || c.Resources[0].ID != second+",10.0.0.1,80" {
+		t.Fatal(c)
+	}
+}
+
 func TestInventoryLBDrainingTarget(t *testing.T) {
 	c := scanTestELB(t, "aws_lb_target_group_attachment", func(action string, _ url.Values) string {
 		switch action {
