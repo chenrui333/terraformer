@@ -1,5 +1,7 @@
 # Ledger database migration
 
+The cluster lists its writer and reader, and both instances reference the cluster. The graph retains that topology. Migration review counts only the instance-to-cluster prerequisites when both directions agree, so it stages the cluster first rather than reporting a cycle.
+
 Which workspace owns the Aurora members and their shared dependencies? Does the destination preserve proxy TLS and cache availability? Can the replication cutover be reviewed from these snapshots alone?
 
 ```sh

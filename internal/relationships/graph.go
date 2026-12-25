@@ -267,6 +267,9 @@ func build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse, m
 						}
 						to = aliases.resolve(to)
 					}
+					if migration && views.membershipBacklink(source, to, l.Relation) {
+						continue
+					}
 					add(key, Edge{From: source, To: to, Relation: l.Relation, Inferred: l.Inferred})
 				}
 				for _, id := range r.Dependencies {
@@ -354,6 +357,25 @@ func build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse, m
 		nodes = slices.DeleteFunc(nodes, func(n Node) bool { return !selected[index[n.Key]] })
 	}
 	return Report{Version: 1, Coverage: coverage, Nodes: nodes, Edges: refs, MigrationOrder: groups}, nil
+}
+
+// Aurora reports its writer and readers, but the instances require the
+// cluster, not vice versa. Keep unmatched references visible for review.
+func (views sharedViews) membershipBacklink(from, to Identity, relation string) bool {
+	if from.Provider != "aws" || from.Type != "aws_rds_cluster" || to.Type != "aws_rds_cluster_instance" ||
+		from.Account != to.Account || from.Region != to.Region {
+		return false
+	}
+	switch relation {
+	case "reader", "writer", "member":
+		instance := views.lookup(to)
+		return instance != nil && slices.ContainsFunc(instance.Links, func(link inventory.Link) bool {
+			return link.Relation == "cluster" && link.Type == from.Type && link.ID == from.ID &&
+				cmp.Or(link.Account, to.Account) == from.Account && cmp.Or(link.Region, to.Region) == from.Region
+		})
+	default:
+		return false
+	}
 }
 
 func crossAccount(from, to Identity) bool {
