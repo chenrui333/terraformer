@@ -248,10 +248,18 @@ func (r *Report) addOwners(owners adoption.Report, positions map[string][]int) {
 func (r *Report) addChanges(diff comparison.Report, positions map[string][]int) {
 	for _, t := range diff.Migration {
 		r.Coverage = append(r.Coverage, Coverage{Type: t.Type, Source: t.Left, Destination: t.Right})
-		if t.Left != inventory.Complete || t.Right != inventory.Complete || t.Configuration.Unobserved != 0 {
-			r.flag("insufficient_discovery", 3)
+		spec, _ := inventory.Lookup(t.Type)
+		var gap string
+		switch {
+		case t.Left != inventory.Complete || t.Right != inventory.Complete || t.Configuration.Unobserved != 0:
+			gap = "insufficient_discovery"
+		case t.Compared > 0 && len(spec.Fields) == 0:
+			gap = "configuration_not_observed"
+		}
+		if gap != "" {
+			r.flag(gap, 3)
 			for _, pos := range positions[t.Type] {
-				r.Nodes[pos-1].mark("insufficient_discovery")
+				r.Nodes[pos-1].mark(gap)
 			}
 		}
 		if t.OwnershipReview > 0 {

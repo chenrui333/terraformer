@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/chenrui333/terraformer/internal/adoption"
 	"github.com/chenrui333/terraformer/internal/comparison"
@@ -107,6 +108,13 @@ func readMigrationSnapshot(path string) (inventory.Snapshot, error) {
 	return s, nil
 }
 
+type workspaceDiagnostic struct{ cause error }
+
+func (e workspaceDiagnostic) Unwrap() error { return e.cause }
+func (e workspaceDiagnostic) Error() string {
+	return strings.ReplaceAll(e.cause.Error(), "--mapping", "--workspaces")
+}
+
 func (o *migrationOptions) review() (migration.Report, error) {
 	var empty migration.Report
 	source, err := readMigrationSnapshot(o.source)
@@ -134,7 +142,7 @@ func (o *migrationOptions) review() (migration.Report, error) {
 	if len(o.states) > 0 {
 		r, err := adoption.CompareSnapshot(source, o.states, o.bindings, nil, o.workspaces)
 		if err != nil {
-			return empty, err
+			return empty, workspaceDiagnostic{err}
 		}
 		owners = &r
 	}

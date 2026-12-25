@@ -41,6 +41,8 @@ Expect exit 3. The reports bucket has two state owners, the approved VPC CIDR ch
 
 ## Interpret the evidence
 
+`configuration_not_observed` means this type has no comparable configuration fields. Matching two bucket names or security group identities, for example, does not compare encryption, versioning or firewall rules. Review their separate collections. A known dependency can contribute to review stages without establishing ownership. Inferred dependencies hold the consumer for inspection, even if the rest of the comparison aligned.
+
 Use [the versioned JSON schema](../tests/cli/migrations/review-v1.schema.json) for integration. A migration review requires distinct, explicitly mapped replacements even within one account and region. A second sighting of the source is not a replacement. For ordinary same-object drift checks, use `compare` instead. A context file cannot turn an empty source into evidence of a successful move.
 
 `--source` is the only inventory matched to **source** state files. Supply every relevant raw state with repeated `--state`, and bind providers via the reviewed `--workspaces` file described in [multi-workspace adoption](adoption.md), or use `--bind` for a verified single-scope file. A missing file is an error. Omitting all states gives an incomplete report. Files you did not list cannot be detected. Do a separate ownership review of destination state before importing anything.

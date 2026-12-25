@@ -110,6 +110,12 @@ func compareSnapshots(left, right inventory.Snapshot, rules io.Reader, migration
 				if p.Left != p.Right || cmp.Or(p.LeftOwner, left.Account) != cmp.Or(p.RightOwner, right.Account) {
 					return false
 				}
+				// Neither endpoint exists: keep the pair for the normal
+				// unknown-presence finding. There is no observed row that
+				// could incorrectly resolve to its label.
+				if report.left.positions[typ][p.Left] == 0 && report.right.positions[typ][p.Right] == 0 {
+					return false
+				}
 				delete(m.left, identity{typ, p.Left})
 				delete(m.right, identity{typ, p.Right})
 				return true
