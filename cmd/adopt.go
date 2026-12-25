@@ -15,7 +15,7 @@ import (
 func newAdoptCmd() *cobra.Command {
 	var path, format string
 	var detailed bool
-	var states, bindings, targets []string
+	var states, bindings, targets, mappings []string
 	cmd := &cobra.Command{
 		Use:   "adopt --inventory FILE --state FILE [--state FILE...]",
 		Short: "Compare local Terraform or OpenTofu states with AWS inventory, without writing state",
@@ -32,11 +32,23 @@ func newAdoptCmd() *cobra.Command {
 			if path == "" {
 				return errors.New("provide --inventory with a local AWS snapshot")
 			}
-			r, err := adoption.Compare(path, states, bindings, targets)
+			var mapping string
+			if len(mappings) != 0 {
+				if len(mappings) != 1 || mappings[0] == "" {
+					return errors.New("provide exactly one nonempty --mapping file")
+				}
+				mapping = mappings[0]
+			}
+			r, err := adoption.Compare(path, states, bindings, targets, mapping)
 			if err != nil {
 				var unsupported interface{ UnsupportedState() }
 				var ambiguous interface{ AmbiguousOwnership() }
+				var invalid interface{ InvalidMapping() }
 				switch {
+				case errors.As(err, &invalid):
+					if detailed {
+						return reviewExit{exitInvalidMapping, err}
+					}
 				case errors.As(err, &unsupported):
 					err = fmt.Errorf("%w; use raw version 4 state, not a plan or show output", err)
 					if detailed {
@@ -63,6 +75,7 @@ func newAdoptCmd() *cobra.Command {
 	}
 	flags := cmd.Flags()
 	flags.StringVar(&path, "inventory", "", "local AWS inventory JSON")
+	flags.StringArrayVar(&mappings, "mapping", nil, "reviewed JSON workspace, lineage and provider bindings instead of --bind")
 	flags.StringArrayVar(&states, "state", nil, "raw version 4 state file (repeatable; numbered from 1)")
 	flags.StringArrayVar(&bindings, "bind", nil, "attest every AWS alias in a state: NUMBER:aws:ACCOUNT:REGION (repeatable)")
 	flags.StringArrayVar(&targets, "target", nil, "attest intended destination and identity for HCL review: NUMBER:ADDRESS=INVENTORY_ID (repeatable)")

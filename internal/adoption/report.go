@@ -17,15 +17,19 @@ import (
 )
 
 type Owner struct {
-	State    int    `json:"state"`
-	Address  string `json:"address"`
-	Provider string `json:"provider"`
-	Deposed  bool   `json:"deposed,omitempty"`
-	Tainted  bool   `json:"tainted,omitempty"`
+	State     int    `json:"state"`
+	Workspace string `json:"workspace,omitempty"`
+	Address   string `json:"address"`
+	Provider  string `json:"provider"`
+	Deposed   bool   `json:"deposed,omitempty"`
+	Tainted   bool   `json:"tainted,omitempty"`
 }
 
 type Finding struct {
 	Type        string  `json:"type"`
+	Account     string  `json:"account"`
+	Service     string  `json:"service"`
+	Readiness   string  `json:"readiness"`
 	Item        int     `json:"inventory_item,omitempty"`
 	Coverage    string  `json:"coverage"`
 	Ownership   string  `json:"ownership,omitempty"`
@@ -38,6 +42,8 @@ type Finding struct {
 
 type Report struct {
 	Version     int       `json:"version"`
+	Region      string    `json:"region"`
+	Summary     []Group   `json:"summary"`
 	Findings    []Finding `json:"findings"`
 	Unsupported int       `json:"unsupported_instances"`
 	OutOfScope  int       `json:"out_of_scope_instances"`
@@ -46,18 +52,34 @@ type Report struct {
 func (r Report) Human(w io.Writer) error {
 	var out strings.Builder
 	fmt.Fprintf(&out, "Review only. Unsupported instances: %d. Out of scope: %d.\n", r.Unsupported, r.OutOfScope)
+	for _, g := range r.Summary {
+		fmt.Fprintf(&out, "  %s/%s %s %s", g.Account, g.Region, g.Service, g.Type)
+		if g.State != 0 {
+			fmt.Fprintf(&out, " state=%d", g.State)
+		}
+		if g.Workspace != "" {
+			fmt.Fprintf(&out, " workspace=%s", g.Workspace)
+		}
+		if g.Ownership != "" {
+			fmt.Fprintf(&out, " ownership=%s", g.Ownership)
+		}
+		fmt.Fprintf(&out, " readiness=%s status=%s count=%d\n", g.Readiness, g.Status, g.Count)
+	}
 	for _, f := range r.Findings {
 		fmt.Fprint(&out, f.Type)
 		if f.Item != 0 {
 			fmt.Fprintf(&out, " #%d", f.Item)
 		}
-		fmt.Fprintf(&out, " %s (coverage=%s", f.Status, f.Coverage)
+		fmt.Fprintf(&out, " %s (account=%s, coverage=%s, readiness=%s", f.Status, f.Account, f.Coverage, f.Readiness)
 		if f.Ownership != "" {
 			fmt.Fprintf(&out, ", ownership=%s", f.Ownership)
 		}
 		fmt.Fprintln(&out, ")")
 		for _, o := range f.Owners {
 			fmt.Fprintf(&out, "  state %d: %s %s", o.State, o.Address, o.Provider)
+			if o.Workspace != "" {
+				fmt.Fprintf(&out, " workspace=%s", o.Workspace)
+			}
 			if o.Deposed {
 				out.WriteString(" deposed")
 			}
@@ -101,6 +123,7 @@ func resourceSlot(state int, base string) slot {
 }
 
 type comparison struct {
+	workspaces   []workspace
 	snapshot     inventory.Snapshot
 	report       Report
 	owners       map[key][]Owner
@@ -120,13 +143,14 @@ func numbered(raw string, count int) (int, string, error) {
 }
 
 // Compare reads files individually so large raw state blobs need not coexist.
-func Compare(path string, states, bindings, targets []string) (Report, error) {
+func Compare(path string, states, bindings, targets []string, mapping string) (Report, error) {
 	c := comparison{
-		owners:   make(map[key][]Owner),
-		occupied: make(map[slot]int),
-		targets:  make(map[key]slot),
-		lineages: make(map[string]bool),
-		report:   Report{Version: 1, Findings: []Finding{}},
+		workspaces: make([]workspace, len(states)),
+		owners:     make(map[key][]Owner),
+		occupied:   make(map[slot]int),
+		targets:    make(map[key]slot),
+		lineages:   make(map[string]bool),
+		report:     Report{Version: 1, Findings: []Finding{}},
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -140,20 +164,27 @@ func Compare(path string, states, bindings, targets []string) (Report, error) {
 	if len(states) == 0 {
 		return Report{}, errors.New("at least one --state is required")
 	}
-	bound := make(map[int]bool)
+	if mapping != "" {
+		if len(bindings) > 0 {
+			return Report{}, invalidMapping("use --mapping or --bind, not both")
+		}
+		if err := readMapping(mapping, c.workspaces, snapshotScope(s)); err != nil {
+			return Report{}, err
+		}
+	}
 	for _, b := range bindings {
 		n, scope, err := numbered(b, len(states))
-		if err != nil || bound[n] || scope != "aws:"+s.Account+":"+s.Region {
+		if err != nil || c.workspaces[n-1].bound || scope != "aws:"+s.Account+":"+s.Region {
 			return Report{}, ambiguousOwnership("expected unique --bind NUMBER:aws:ACCOUNT:REGION matching inventory")
 		}
-		bound[n] = true
+		c.workspaces[n-1].bound = true
 	}
 	for i, path := range states {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return Report{}, fmt.Errorf("cannot read state %d", i+1)
 		}
-		if err := c.addState(data, i+1, bound[i+1]); err != nil {
+		if err := c.addState(data, i+1); err != nil {
 			return Report{}, fmt.Errorf("state %d: %w", i+1, err)
 		}
 	}
@@ -175,6 +206,7 @@ func Compare(path string, states, bindings, targets []string) (Report, error) {
 	if err := c.reconcile(); err != nil {
 		return Report{}, err
 	}
+	c.report.summarize(snapshotScope(s))
 	return c.report, nil
 }
 
@@ -182,12 +214,17 @@ func (c *comparison) reconcile() error {
 	coverage := map[string]string{}
 	seen := map[key]bool{}
 	for _, col := range c.snapshot.Collections {
-		if ids[col.Type] == nil {
+		spec, ok := inventory.Lookup(col.Type)
+		if !ok || spec.StateID == nil {
 			c.report.Unsupported += len(col.Resources)
-			c.report.Findings = append(c.report.Findings, Finding{Type: "unsupported", Coverage: col.Status, Status: "unsupported"})
+			typ := "unsupported"
+			if ok {
+				typ = col.Type
+			}
+			c.report.Findings = append(c.report.Findings, Finding{Type: typ, Coverage: col.Status, Status: "unsupported"})
 			continue
 		}
-		if (col.Type == "aws_iam_role") != (c.snapshot.Region == "global") {
+		if spec.Global != (c.snapshot.Region == "global") {
 			return errors.New("inventory type and region conflict")
 		}
 		coverage[col.Type] = col.Status
@@ -200,13 +237,19 @@ func (c *comparison) reconcile() error {
 				return ambiguousOwnership("invalid or ambiguous inventory identity")
 			}
 			seen[k] = true
-			f := Finding{Type: col.Type, Item: i + 1, Coverage: col.Status, Ownership: ownership(col.Type, r), Owners: c.owners[k]}
+			f := Finding{Type: col.Type, Item: i + 1, Coverage: col.Status, Ownership: ownership(col.Type, r), Account: r.OwnerAccount}
+			if r.OwnerAccount == "" && slices.Contains(r.Evidence, "foreign-account") {
+				return ambiguousOwnership("foreign-account evidence requires an explicit owner account")
+			}
+			if r.OwnerAccount == "" {
+				f.Owners = c.owners[k]
+				delete(c.owners, k)
+			}
 			f.classify()
 			if t, ok := c.targets[k]; ok {
-				f.suggest(t, r.ID, c.occupied)
+				f.suggest(t, r.ID, c.occupied, c.workspaces[t.state-1].mixed)
 				delete(c.targets, k)
 			}
-			delete(c.owners, k)
 			c.report.Findings = append(c.report.Findings, f)
 		}
 	}
@@ -287,9 +330,15 @@ func (f *Finding) classify() {
 	}
 }
 
-func (f *Finding) suggest(t slot, id string, occupied map[slot]int) {
+func (f *Finding) suggest(t slot, id string, occupied map[slot]int, mixed bool) {
 	f.TargetState = t.state
 	switch {
+	case f.Account != "":
+		f.Withheld = "foreign_owner"
+	case mixed:
+		f.Withheld = "ambiguous_destination_scope"
+	case !originalType(f.Type):
+		f.Withheld = "state_matching_only"
 	case f.Ownership != "account" || f.Coverage != inventory.Complete:
 		f.Withheld = "unverified_ownership_or_coverage"
 	case f.Status == "unmanaged":

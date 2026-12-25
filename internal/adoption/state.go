@@ -89,25 +89,27 @@ var (
 	provider       = regexp.MustCompile(`^((?:module\.` + label + `\.)*provider\["registry\.(?:terraform\.io|opentofu\.org)/hashicorp/aws"\](\.` + label + `)?)` + index + `$`)
 	instanceKey    = regexp.MustCompile(keyPattern)
 	deposedKey     = regexp.MustCompile(`^[0-9a-f]{8}$`)
-	address        = regexp.MustCompile(`^(` + modules + `(aws_[a-z_]+)\.` + label + `)(` + index + `)$`)
+	address        = regexp.MustCompile(`^(` + modules + `(aws_[a-z0-9_]+)\.` + label + `)(` + index + `)$`)
 	regionPattern  = regexp.MustCompile(`^(?:global|[a-z]{2}(?:-[a-z]+)+-[1-9][0-9]?)$`)
 	accountPattern = regexp.MustCompile(`^[0-9]{12}$`)
-	ids            = map[string]*regexp.Regexp{
-		"aws_vpc":            regexp.MustCompile(`^vpc-(?:[0-9a-f]{8}|[0-9a-f]{17})$`),
-		"aws_subnet":         regexp.MustCompile(`^subnet-(?:[0-9a-f]{8}|[0-9a-f]{17})$`),
-		"aws_security_group": regexp.MustCompile(`^sg-(?:[0-9a-f]{8}|[0-9a-f]{17})$`),
-		"aws_db_instance":    regexp.MustCompile(`^db-[A-Z0-9]{26}$`),
-		"aws_rds_cluster":    regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`),
-		"aws_iam_role":       regexp.MustCompile(`^[a-zA-Z0-9_+=,.@-]{1,64}$`),
-	}
 )
 
 func validID(typ, id string) bool {
-	p := ids[typ]
-	if p == nil || !p.MatchString(id) {
+	spec, ok := inventory.Lookup(typ)
+	if !ok || spec.StateID == nil || !spec.StateID.MatchString(id) {
 		return false
 	}
 	return typ != "aws_rds_cluster" || (!strings.HasSuffix(id, "-") && !strings.Contains(id, "--"))
+}
+
+// Only these types have audited ARN and suggestion rules. A catalog ID
+// alone never enables import or move proposals.
+func originalType(typ string) bool {
+	switch typ {
+	case "aws_vpc", "aws_subnet", "aws_security_group", "aws_iam_role", "aws_db_instance", "aws_rds_cluster":
+		return true
+	}
+	return false
 }
 
 // Several state types own the same remote objects, but are not
@@ -130,12 +132,24 @@ func conflicts(evidence, expected string) bool {
 	return evidence != "" && evidence != expected
 }
 
-func (i *instance) matches(s *inventory.Snapshot, typ string, bound bool, partition *string) bool {
+func (i *instance) matches(s scope, typ string, bound bool, partition *string) bool {
 	a, id := &i.Attributes, &i.Identity
-	if !validID(typ, a.ID) || (typ == "aws_iam_role") != (s.Region == "global") ||
+	if !validID(typ, a.ID) ||
 		conflicts(a.Account, s.Account) || conflicts(a.Owner, s.Account) || conflicts(a.Region, s.Region) ||
 		conflicts(id.Account, s.Account) || conflicts(id.Region, s.Region) || conflicts(id.ID, a.ID) {
 		return false
+	}
+	if !originalType(typ) {
+		// Catalog IDs are state IDs, not ARN reconstruction contracts.
+		// An ARN can veto a binding but cannot establish one.
+		if !bound || a.ARN == "" {
+			return bound
+		}
+		arn := strings.SplitN(a.ARN, ":", 6)
+		if len(arn) != 6 || arn[0] != "arn" || arn[2] == "" || arn[5] == "" || conflicts(arn[4], s.Account) || conflicts(arn[3], s.Region) {
+			return false
+		}
+		return s.acceptPartition(arn[1], partition)
 	}
 	switch typ {
 	case "aws_db_instance":
@@ -155,24 +169,13 @@ func (i *instance) matches(s *inventory.Snapshot, typ string, bound bool, partit
 		return bound
 	}
 	arn := strings.SplitN(a.ARN, ":", 6)
-	if len(arn) != 6 || arn[0] != "arn" || arn[4] != s.Account {
+	if len(arn) != 6 || arn[0] != "arn" || arn[4] != s.Account || !s.acceptPartition(arn[1], partition) {
 		return false
 	}
 	if s.Region == "global" {
-		if conflicts(*partition, arn[1]) {
-			return false
-		}
-		*partition = arn[1]
-		return (arn[1] == "aws" || arn[1] == "aws-cn" || arn[1] == "aws-us-gov") && arn[2] == "iam" && arn[3] == "" && strings.HasPrefix(arn[5], "role/") && strings.HasSuffix(arn[5], "/"+a.ID)
+		return arn[2] == "iam" && arn[3] == "" && strings.HasPrefix(arn[5], "role/") && strings.HasSuffix(arn[5], "/"+a.ID)
 	}
-	expected := "aws"
-	switch {
-	case strings.HasPrefix(s.Region, "cn-"):
-		expected = "aws-cn"
-	case strings.HasPrefix(s.Region, "us-gov-"):
-		expected = "aws-us-gov"
-	}
-	if arn[1] != expected || arn[3] != s.Region {
+	if arn[3] != s.Region {
 		return false
 	}
 	switch typ {
@@ -182,6 +185,23 @@ func (i *instance) matches(s *inventory.Snapshot, typ string, bound bool, partit
 		return arn[2] == "rds" && arn[5] == "cluster:"+a.ID
 	default:
 		return arn[2] == "ec2" && arn[5] == strings.ReplaceAll(strings.TrimPrefix(typ, "aws_"), "_", "-")+"/"+a.ID
+	}
+}
+
+func (s scope) acceptPartition(value string, global *string) bool {
+	switch {
+	case s.Region == "global":
+		if conflicts(*global, value) || value != "aws" && value != "aws-cn" && value != "aws-us-gov" {
+			return false
+		}
+		*global = value
+		return true
+	case strings.HasPrefix(s.Region, "cn-"):
+		return value == "aws-cn"
+	case strings.HasPrefix(s.Region, "us-gov-"):
+		return value == "aws-us-gov"
+	default:
+		return value == "aws"
 	}
 }
 
@@ -217,11 +237,17 @@ func (i *instance) resolveProvider(resource string, config *string) error {
 	return nil
 }
 
-func (c *comparison) addState(data []byte, n int, bound bool) error {
+func (c *comparison) addState(data []byte, n int) error {
+	w := &c.workspaces[n-1]
+	current := snapshotScope(&c.snapshot)
+	bound := w.bound || w.providers != nil
 	var state rawState
 	problems, err := strict.UnmarshalStrict(data, &state)
 	if err != nil || len(problems) > 0 || state.Version != 4 || state.Resources == nil {
 		return unsupportedState("expected raw version 4 state with resources")
+	}
+	if conflicts(w.lineage, state.Lineage) {
+		return ambiguousOwnership("state lineage does not match reviewed workspace")
 	}
 	if state.Lineage != "" {
 		if c.lineages[state.Lineage] {
@@ -240,11 +266,12 @@ func (c *comparison) addState(data []byte, n int, bound bool) error {
 			continue
 		}
 		typ := canonical(r.Type)
-		if ids[typ] == nil {
+		spec, ok := inventory.Lookup(typ)
+		if !ok || spec.StateID == nil {
 			c.report.Unsupported += len(r.Instances)
 			continue
 		}
-		if (typ == "aws_iam_role") != (c.snapshot.Region == "global") {
+		if spec.Global != (c.snapshot.Region == "global") {
 			c.report.OutOfScope += len(r.Instances)
 			continue
 		}
@@ -261,6 +288,11 @@ func (c *comparison) addState(data []byte, n int, bound bool) error {
 		if r.Provider != "" {
 			if parts := provider.FindStringSubmatch(r.Provider); parts == nil || parts[1] != r.Provider {
 				return ambiguousOwnership("unverified AWS provider source")
+			}
+			if len(r.Instances) == 0 {
+				if _, err := w.scopeFor(r.Provider, current); err != nil {
+					return err
+				}
 			}
 		}
 		for _, raw := range r.Instances {
@@ -281,7 +313,11 @@ func (c *comparison) addState(data []byte, n int, bound bool) error {
 				}
 				a.Identifier, a.ID = a.ID, a.DBIResourceID
 			}
-			if !i.matches(&c.snapshot, typ, bound, &c.iamPartition) {
+			s, err := w.scopeFor(i.Provider, current)
+			if err != nil {
+				return err
+			}
+			if spec.Global != (s.Region == "global") || !i.matches(s, typ, bound, &c.iamPartition) {
 				return ambiguousOwnership("missing or conflicting identity or scope; verify state and --bind")
 			}
 			verified = true
@@ -290,7 +326,7 @@ func (c *comparison) addState(data []byte, n int, bound bool) error {
 			if err != nil || !address.MatchString(addr) {
 				return unsupportedState("unsupported state address")
 			}
-			owner := Owner{State: n, Address: addr, Provider: i.Provider, Deposed: i.Deposed != "", Tainted: i.Status == "tainted"}
+			owner := Owner{State: n, Workspace: w.label, Address: addr, Provider: i.Provider, Deposed: i.Deposed != "", Tainted: i.Status == "tainted"}
 			if i.Status != "" && !owner.Tainted {
 				return unsupportedState("unknown state instance status")
 			}
@@ -299,6 +335,10 @@ func (c *comparison) addState(data []byte, n int, bound bool) error {
 				return unsupportedState("invalid or duplicate state object")
 			}
 			seen[obj] = true
+			if s != current {
+				c.report.OutOfScope++
+				continue
+			}
 			key := identity(typ, i.Attributes.ID)
 			c.owners[key] = append(c.owners[key], owner)
 		}
