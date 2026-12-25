@@ -223,6 +223,16 @@
           },
           "links": [
             {
+              "relation": "writer",
+              "type": "aws_rds_cluster_instance",
+              "id": "ledger-writer"
+            },
+            {
+              "relation": "reader",
+              "type": "aws_rds_cluster_instance",
+              "id": "ledger-reader"
+            },
+            {
               "relation": "uses",
               "type": "aws_db_subnet_group",
               "id": "ledger-private"

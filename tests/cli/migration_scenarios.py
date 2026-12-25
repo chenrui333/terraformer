@@ -31,6 +31,11 @@ def review_scenarios(binary, profile, home):
         report = json.loads(run(code, detailed, '--show-identities'))
         assert report['version'] == 1 and report['exit_code'] == code != 0
         nodes = {n['key']: n for n in report['nodes']}
+        if scenario == 'database':
+            cluster = nodes['aws/111111111111/us-east-1/aws_rds_cluster/ledger']
+            for member in ('ledger-writer', 'ledger-reader'):
+                instance = nodes[f'aws/111111111111/us-east-1/aws_rds_cluster_instance/{member}']
+                assert not instance.get('cycle') and cluster['stage'] < instance['stage'], (cluster, instance)
         assert len(report['edges']) == expected['edges'], (scenario, len(report['edges']))
         for key, owners in expected['owners'].items():
             assert nodes[key]['states'] == owners, (scenario, key, nodes[key])
