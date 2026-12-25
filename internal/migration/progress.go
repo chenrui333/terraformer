@@ -1,0 +1,233 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package migration
+
+import (
+	"encoding/json/v2"
+	"errors"
+	"io"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/chenrui333/terraformer/internal/adoption"
+	"github.com/chenrui333/terraformer/internal/inventory"
+)
+
+// Observation is emitted only with explicit identity disclosure. Lineage
+// fingerprints correlate workspaces independently of flag order.
+type Observation struct {
+	Account   string    `json:"account"`
+	Region    string    `json:"region"`
+	Partition string    `json:"partition"`
+	Completed time.Time `json:"completed_at"`
+	Lineages  []string  `json:"lineages"`
+}
+
+func observation(s inventory.Snapshot, a *adoption.Report) *Observation {
+	o := &Observation{Account: s.Account, Region: s.Region, Partition: inventory.AWSPartition(s.Region)}
+	if s.Provenance != nil {
+		o.Partition = s.Provenance.Partition
+		o.Completed = s.Provenance.CompletedAt
+	}
+	if a != nil {
+		o.Lineages = a.LineageIDs
+	}
+	return o
+}
+
+type Event struct {
+	Side    string `json:"side"`
+	Kind    string `json:"kind"`
+	Type    string `json:"type,omitempty"`
+	Service string `json:"service,omitempty"`
+	Stage   int    `json:"stage,omitempty"`
+	Key     string `json:"key,omitempty"`
+}
+
+type Progress struct {
+	Version  int     `json:"version"`
+	ExitCode int     `json:"exit_code"`
+	Events   []Event `json:"events"`
+}
+
+type position struct {
+	kind string
+	item int
+}
+type assessment struct {
+	scope     *Observation
+	coverage  map[string]string
+	objects   map[string]*Node
+	paired    map[string]string
+	owners    map[string][]string
+	positions map[position]string
+}
+
+var invalidAssessment = errors.New("expected a complete two-sided version 2 review with --show-identities and scoped observations")
+
+func indexReview(r *Report, destination bool) (assessment, error) {
+	a := assessment{r.Observation, map[string]string{}, map[string]*Node{}, map[string]string{}, map[string][]string{}, map[position]string{}}
+	if a.scope == nil || a.scope.Partition == "" || a.scope.Account == "" || a.scope.Region == "" || len(r.Coverage) == 0 || r.Nodes == nil || r.Reasons == nil {
+		return a, invalidAssessment
+	}
+	for _, c := range r.Coverage {
+		if _, exists := a.coverage[c.Type]; exists {
+			return a, invalidAssessment
+		}
+		status := c.Source
+		if destination {
+			status = c.Destination
+		}
+		a.coverage[c.Type] = status
+	}
+	for i := range r.Nodes {
+		n := &r.Nodes[i]
+		if n.Item == 0 {
+			continue
+		}
+		parts := strings.Split(n.Key, "/")
+		pos := position{n.Type, n.Item}
+		if len(parts) != 5 || parts[0] != "aws" || parts[2] != a.scope.Region || parts[3] != n.Type || parts[4] == "" || n.Item < 1 || a.objects[n.Key] != nil || a.positions[pos] != "" || a.coverage[n.Type] == "" || n.Reasons == nil {
+			return a, invalidAssessment
+		}
+		if _, ok := inventory.Lookup(n.Type); !ok {
+			return a, invalidAssessment
+		}
+		a.objects[n.Key] = n
+		a.positions[pos] = n.Key
+		for _, state := range n.States {
+			if state < 1 || state > len(a.scope.Lineages) {
+				return a, invalidAssessment
+			}
+			a.owners[n.Key] = append(a.owners[n.Key], a.scope.Lineages[state-1])
+		}
+		slices.Sort(a.owners[n.Key])
+	}
+	return a, nil
+}
+
+func readReview(input io.Reader) ([2]assessment, error) {
+	var r Report
+	var sides [2]assessment
+	limited := &io.LimitedReader{R: input, N: (512 << 20) + 1}
+	if json.UnmarshalRead(limited, &r, json.RejectUnknownMembers(true)) != nil || limited.N == 0 || r.Version != 2 || r.Destination == nil || r.Destination.Destination != nil || r.Destination.Version != 1 {
+		return sides, invalidAssessment
+	}
+	for i, report := range []*Report{&r, r.Destination} {
+		a, err := indexReview(report, i == 1)
+		if err != nil {
+			return sides, err
+		}
+		sides[i] = a
+	}
+	for _, m := range r.Matches {
+		l, r := sides[0].positions[position{m.Type, m.Left}], sides[1].positions[position{m.Type, m.Right}]
+		if l == "" || r == "" || sides[0].paired[l] != "" || sides[1].paired[r] != "" {
+			return sides, invalidAssessment
+		}
+		sides[0].paired[l] = r
+		sides[1].paired[r] = l
+	}
+	return sides, nil
+}
+
+// Diff never compares node numbers, stage numbers or state ordinals as IDs.
+func Diff(before, after io.Reader, show bool) (Progress, error) {
+	p := Progress{Version: 1, Events: []Event{}}
+	old, err := readReview(before)
+	if err != nil {
+		return p, err
+	}
+	current, err := readReview(after)
+	if err != nil {
+		return p, err
+	}
+	for i, side := range []string{"source", "destination"} {
+		a, b := old[i], current[i]
+		if a.scope.Account != b.scope.Account || a.scope.Region != b.scope.Region || a.scope.Partition != b.scope.Partition {
+			return Progress{}, errors.New("review scopes changed; compare the same accounts, regions and partitions")
+		}
+		add := func(kind string, n *Node, code int) {
+			e := Event{Side: side, Kind: kind}
+			if n != nil {
+				e.Type = n.Type
+				e.Stage = n.Stage
+				spec, _ := inventory.Lookup(n.Type)
+				e.Service = spec.Service
+				if show {
+					e.Key = n.Key
+				}
+			}
+			p.Events = append(p.Events, e)
+			p.ExitCode = max(p.ExitCode, code)
+		}
+		stale := a.scope.Completed.IsZero() || !b.scope.Completed.After(a.scope.Completed)
+		if stale {
+			add("freshness_unverified", nil, 3)
+		}
+		if !maps.Equal(a.coverage, b.coverage) {
+			add("coverage_changed", nil, 3)
+		}
+		for _, status := range b.coverage {
+			if status != inventory.Complete {
+				add("incomplete_coverage", nil, 3)
+				break
+			}
+		}
+		keys := make([]string, 0, len(a.objects)+len(b.objects))
+		for k := range a.objects {
+			keys = append(keys, k)
+		}
+		for k := range b.objects {
+			if a.objects[k] == nil {
+				keys = append(keys, k)
+			}
+		}
+		slices.Sort(keys)
+		for _, key := range keys {
+			x, y := a.objects[key], b.objects[key]
+			switch {
+			case x == nil:
+				add("new_observation", y, 2)
+			case y == nil:
+				if !stale && b.coverage[x.Type] == inventory.Complete {
+					add("missing_from_complete_scan", x, 2)
+				} else {
+					add("observation_unavailable", x, 3)
+				}
+			default:
+				if b.coverage[y.Type] != inventory.Complete {
+					add("incomplete_evidence", y, 3)
+				}
+				if a.paired[key] != b.paired[key] {
+					add("mapping_evidence_changed", y, 2)
+				}
+				if slices.Contains(a.owners[key], "") || slices.Contains(b.owners[key], "") {
+					add("lineage_unverified", y, 3)
+				} else if x.Ownership != y.Ownership || !slices.Equal(a.owners[key], b.owners[key]) {
+					add("ownership_changed", y, 2)
+				}
+				if x.Blocked && !y.Blocked && !stale && b.coverage[y.Type] == inventory.Complete && slices.Contains(y.Reasons, "ready_for_review") {
+					add("blocker_resolved", y, 2)
+				}
+				if !x.Blocked && y.Blocked {
+					add("new_blocker", y, 2)
+				}
+				for _, reason := range []string{"configuration_drift", "missing_dependency", "insufficient_discovery", "duplicate_ownership", "cross_state_conflict"} {
+					if slices.Contains(y.Reasons, reason) && !slices.Contains(x.Reasons, reason) {
+						add(reason, y, 2)
+					}
+				}
+				if !slices.Equal(x.Reasons, y.Reasons) {
+					add("findings_changed", y, 2)
+				}
+				if x.Stage != y.Stage {
+					add("stage_changed", y, 2)
+				}
+			}
+		}
+	}
+	return p, nil
+}

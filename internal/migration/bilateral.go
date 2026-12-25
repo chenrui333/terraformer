@@ -26,6 +26,10 @@ func Bilateral(source, destination inventory.Snapshot, left, right relationships
 	d.checkAliases(destination, owners)
 	r.Version = 2
 	r.Destination = &d
+	if show {
+		r.Observation = observation(source, owners)
+		d.Observation = observation(destination, target)
+	}
 	r.Matches = diff.Matches
 	type item struct {
 		kind     string
