@@ -1,0 +1,41 @@
+{
+  "left": {"account": "111111111111", "region": "us-east-1"},
+  "right": {"account": "111111111111", "region": "us-east-1"},
+  "pairs": [
+    {
+      "type": "aws_eks_cluster",
+      "logical_id": "control-plane",
+      "left": "blue",
+      "right": "green",
+      "expected": [{"field": "version", "left": "1.34", "right": "1.35"}]
+    },
+    {
+      "type": "aws_eks_node_group",
+      "logical_id": "system",
+      "left": "blue:system",
+      "right": "green:system",
+      "expected": [{"field": "version", "left": "1.34", "right": "1.35"}]
+    },
+    {
+      "type": "aws_eks_node_group",
+      "logical_id": "workers",
+      "left": "blue:workers",
+      "right": "green:workers",
+      "expected": [{"field": "version", "left": "1.34", "right": "1.35"}]
+    },
+    {"type": "aws_eks_addon", "logical_id": "coredns", "left": "blue:coredns", "right": "green:coredns"},
+    {
+      "type": "aws_eks_addon",
+      "logical_id": "eks-pod-identity-agent",
+      "left": "blue:eks-pod-identity-agent",
+      "right": "green:eks-pod-identity-agent"
+    },
+    {
+      "type": "aws_eks_pod_identity_association",
+      "logical_id": "api",
+      "left": "blue,a-0123456789abcdef0",
+      "right": "green,a-0123456789abcdef1",
+      "expected": [{"field": "cluster_name", "left": "blue", "right": "green"}]
+    }
+  ]
+}

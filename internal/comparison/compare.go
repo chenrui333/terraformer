@@ -58,6 +58,16 @@ func Compare(left, right, rules io.Reader) (Report, error) {
 // CompareSnapshots compares validated, normalized snapshots as returned by
 // inventory.Read. It does not modify either snapshot. Rules may be nil.
 func CompareSnapshots(left, right inventory.Snapshot, rules io.Reader) (Report, error) {
+	return compareSnapshots(left, right, rules, false)
+}
+
+// CompareMigration requires evidence for a distinct destination. Unlike
+// ordinary drift detection, a second sighting of the source is not a move.
+func CompareMigration(left, right inventory.Snapshot, rules io.Reader) (Report, error) {
+	return compareSnapshots(left, right, rules, true)
+}
+
+func compareSnapshots(left, right inventory.Snapshot, rules io.Reader, migration bool) (Report, error) {
 	if err := inventory.CheckAWSScopes(left, right); err != nil {
 		return Report{}, err
 	}
@@ -85,13 +95,31 @@ func CompareSnapshots(left, right inventory.Snapshot, rules io.Reader) (Report, 
 		left:   newSide(left, m.left, m.right),
 		right:  newSide(right, m.right, m.left),
 		rules:  m,
-		same:   left.Account == right.Account && left.Region == right.Region,
+		same:   !migration && left.Account == right.Account && left.Region == right.Region,
 	}
 	for typ, pairs := range m.pairs {
 		for _, p := range pairs {
 			if !report.left.matchesOwner(typ, p.Left, p.LeftOwner) || !report.right.matchesOwner(typ, p.Right, p.RightOwner) {
 				return Report{}, invalidMapping{errors.New("mapping owner does not match observed endpoint")}
 			}
+		}
+		if migration && typ != "principal" && left.Region == right.Region {
+			// Drop both labels before comparing any type so dependencies on
+			// self-paired objects cannot appear independently verified.
+			m.pairs[typ] = slices.DeleteFunc(pairs, func(p pair) bool {
+				if p.Left != p.Right || cmp.Or(p.LeftOwner, left.Account) != cmp.Or(p.RightOwner, right.Account) {
+					return false
+				}
+				// Neither endpoint exists: keep the pair for the normal
+				// unknown-presence finding. There is no observed row that
+				// could incorrectly resolve to its label.
+				if report.left.positions[typ][p.Left] == 0 && report.right.positions[typ][p.Right] == 0 {
+					return false
+				}
+				delete(m.left, identity{typ, p.Left})
+				delete(m.right, identity{typ, p.Right})
+				return true
+			})
 		}
 	}
 	for _, typ := range slices.Sorted(maps.Keys(types)) {

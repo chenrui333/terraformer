@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "provider": "aws",
+  "account": "111111111111",
+  "region": "global",
+  "collections": [
+    {
+      "type": "aws_iam_role",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "EventsReplication",
+          "ownership": "account",
+          "config": {
+            "path": "/",
+            "max_session_seconds": "3600"
+          },
+          "links": [
+            {
+              "relation": "principal",
+              "type": "aws_iam_role",
+              "id": "MigrationOperator",
+              "account": "222222222222",
+              "region": "global"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

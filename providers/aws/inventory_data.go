@@ -157,7 +157,8 @@ func inventoryDataRDS(ctx context.Context, cfg aws.Config, account string, c *in
 			}
 			return p.Marker, nil
 		case "aws_rds_cluster_instance":
-			p, err := db.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{Marker: token, Filters: []rdstypes.Filter{{Name: aws.String("engine"), Values: []string{"aurora", "aurora-mysql", "aurora-postgresql"}}}})
+			// RDS can reject the entire filter if it contains the retired "aurora" name.
+			p, err := db.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{Marker: token, Filters: []rdstypes.Filter{{Name: aws.String("engine"), Values: []string{"aurora-mysql", "aurora-postgresql"}}}})
 			if err != nil {
 				return nil, err
 			}
@@ -350,8 +351,8 @@ func inventoryDataBuckets(ctx context.Context, cfg aws.Config, account string, c
 				addObservation(c, account, name, name, account, false, nil)
 				continue
 			}
-			if c.Type == "aws_s3_bucket_server_side_encryption_configuration" {
-				if err := dataBucketEncryption(ctx, client, c, account, name); err != nil {
+			if c.Type != "aws_s3_bucket_replication_configuration" {
+				if err := inventoryBucketMetadata(ctx, client, c, account, name); err != nil {
 					c.Status = inventory.Incomplete
 					if ctx.Err() != nil || awsCredentialRefreshFailed(err) {
 						return nil, err

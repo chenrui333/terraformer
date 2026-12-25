@@ -149,9 +149,9 @@ func (i *instance) matches(s scope, typ string, bound bool, partition *string) b
 		a.ARN = id.ARN
 	}
 	if !originalType(typ) {
-		// Catalog IDs are state IDs, not ARN reconstruction contracts.
-		// An ARN can veto a binding but cannot establish one.
-		if !bound || !s.acceptID(a.ID, partition) {
+		// Check scope even for catalog instances that addState will
+		// count as unsupported. An ARN cannot establish a binding.
+		if !s.acceptID(a.ID, partition) {
 			return false
 		}
 		if a.ARN == "" {
@@ -276,6 +276,8 @@ func (c *comparison) addState(data []byte, n int) error {
 	w := &c.workspaces[n-1]
 	current := snapshotScope(&c.snapshot)
 	bound := w.bound || w.providers != nil
+	_, scanDB := c.coverage["aws_db_instance"]
+	_, scanMembers := c.coverage["aws_rds_cluster_instance"]
 	var state rawState
 	problems, err := strict.UnmarshalStrict(data, &state)
 	if err != nil || len(problems) > 0 || state.Version != 4 || state.Resources == nil {
@@ -305,7 +307,7 @@ func (c *comparison) addState(data []byte, n int) error {
 		typ := canonical(r.Type)
 		// A DB-instance-only scan predates direct cluster member support.
 		// Do not invent an additional missing collection in that review.
-		if r.Type == "aws_rds_cluster_instance" && c.scanDB && !c.scanMembers {
+		if r.Type == "aws_rds_cluster_instance" && scanDB && !scanMembers {
 			typ = "aws_db_instance"
 		}
 		spec, ok := inventory.Lookup(typ)
@@ -328,6 +330,7 @@ func (c *comparison) addState(data []byte, n int) error {
 			return ambiguousOwnership("repeated state resource address")
 		}
 		resources[base] = true
+		unboundCatalog := !bound && !originalType(typ)
 		// Even a zero-count resource reserves the destination.
 		c.occupied[resourceSlot(n, base)] += max(1, len(r.Instances))
 		var config string
@@ -362,9 +365,9 @@ func (c *comparison) addState(data []byte, n int) error {
 					return ambiguousOwnership("conflicting DB instance identifier")
 				}
 				a.Identifier = a.ID
-				if c.scanDB {
+				if scanDB {
 					a.ID = a.DBIResourceID
-					if c.scanMembers {
+					if scanMembers {
 						if !i.matches(s, "aws_db_instance", bound, &c.iamPartition) {
 							return ambiguousOwnership("missing or conflicting DB instance identity")
 						}
@@ -375,7 +378,6 @@ func (c *comparison) addState(data []byte, n int) error {
 			if spec.Global != (s.Region == "global") || !i.matches(s, typ, bound, &c.iamPartition) {
 				return ambiguousOwnership("missing or conflicting identity or scope; verify state and --bind")
 			}
-			verified = true
 			suffix, err := i.suffix()
 			addr := base + suffix
 			if err != nil || !address.MatchString(addr) {
@@ -390,12 +392,22 @@ func (c *comparison) addState(data []byte, n int) error {
 				return unsupportedState("invalid or duplicate state object")
 			}
 			seen[obj] = true
+			if unboundCatalog {
+				if _, selected := c.coverage[typ]; selected {
+					return ambiguousOwnership("selected catalog type requires --bind or --mapping")
+				}
+				// Adding a catalog type must not break existing ARN-only
+				// reviews or let an unverified instance establish scope.
+				c.report.Unsupported++
+				continue
+			}
+			verified = true
 			if s != current {
 				c.report.OutOfScope++
 				continue
 			}
 			// A verified DBI projection is independent of the member name.
-			if typ == "aws_rds_cluster_instance" && c.scanDB {
+			if typ == "aws_rds_cluster_instance" && scanDB {
 				db := identity("aws_db_instance", i.Attributes.DBIResourceID)
 				c.owners[db] = append(c.owners[db], owner)
 			}

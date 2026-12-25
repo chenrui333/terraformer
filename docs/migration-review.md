@@ -1,0 +1,58 @@
+# Review an infrastructure migration offline
+
+Start with [discovery](inventory.md) and [adoption](adoption.md). Collect a new file for each account and region, check the process exit status before using it, and retain the previous snapshot. Use least-privilege read credentials only during discovery. For example, VPC inventory needs STS caller verification and `ec2:DescribeVpcs`. [Networking](inventory-network.md), [compute](inventory-compute.md), [load balancing](inventory-lb.md), [identity](inventory-identity.md) and [databases](inventory-data.md) list additional permissions and omissions.
+
+`migration-review` reads local files and writes to stdout. It does not contact AWS, initialize a backend, download state, generate HCL or run Terraform. Keep snapshots, states and mappings private. Treat every input as a claim you must verify, not proof of origin or freshness.
+
+## Choose a binary
+
+| Build | AWS discovery | Offline Kubernetes list and correlation | Offline AWS graph, comparison, state review | GCS publication and recovery |
+|---|---|---|---|---|
+| Standard all-in-one | Full | Yes | Yes | Yes |
+| Published single-provider | AWS binary only | Kubernetes binary only | Yes | Yes |
+| `go run ./build -profile infra` | Full | No | Yes | No |
+| `go run ./build -profile infra -aws-core` | Reduced | No | Yes | No |
+| `go run ./build -profile cluster` (Kubernetes and Helm) | No | Yes | Yes | No |
+
+These build commands run from the repository root. Add `-with vault,okta` for the optional providers. Run `inventory --help` to check what the installed build can collect. A reduced catalog can review saved inventories of types it cannot collect itself. Use a standard binary if you also need bucket recovery. The review commands never perform publication.
+
+## Start without any state
+
+Use `terraformer adopt --inventory network.json --state empty.tfstate --bind 1:aws:111111111111:us-east-1` with an **actual verified empty** local version 4 snapshot for a new workspace. Never create an empty replacement for a missing state. If you do not have the authoritative files, omit `--state` from `migration-review` and expect an incomplete ownership assessment. Before adopting any item, verify its remote identity, controlling system and target provider. Use [explicit review targets](adoption.md#explicit-review-targets) only after collecting the existing owners.
+
+## Try four complete examples
+
+From a checkout, put the compiled binary on `PATH` and enter the example directory. Run the command in its `scenario.md`. Each `expected.json` records the arguments, exact edge count, owner state numbers, selected reasons and expected detailed exit. CI exercises them with networking disabled.
+
+* [Consolidate AWS accounts](../tests/cli/migrations/account/scenario.md): identify a shared VPC and its consumers before planning a move. Keep the shared network under its current owner until every participant is reviewed.
+* [Replace an EKS cluster](../tests/cli/migrations/eks/scenario.md): correlate a user-supplied Kubernetes list with source EKS and IAM observations. The cluster ARN is your assertion, not a live identity check. Check Argo CD, Helm and controller ownership separately from references.
+* [Assess a database move](../tests/cli/migrations/database/scenario.md): inspect Aurora, cache, replication, encryption and role dependencies. Missing DMS configuration cannot be recovered from a reference to a secret.
+* [Resume a partial move](../tests/cli/migrations/partial/scenario.md): resolve overlapping state ownership without interpreting an interrupted subnet scan as deletion.
+
+For example, from `tests/cli/migrations/partial`:
+
+```sh
+terraformer migration-review --source source.json --destination destination.json \
+  --mapping mapping.json --state state1.json --state state2.json --workspaces workspaces.json \
+  --format markdown --detailed-exitcode
+```
+
+Expect exit 3. The reports bucket has two state owners, the approved VPC CIDR change is expected, and there is still incomplete discovery. Do not ignore the duplicate because the process reported incomplete evidence first.
+
+## Interpret the evidence
+
+`configuration_not_observed` means this type has no comparable configuration fields. Matching two bucket names or security group identities, for example, does not compare encryption, versioning or firewall rules. Review their separate collections. A known dependency can contribute to review stages without establishing ownership. Inferred dependencies hold the consumer for inspection, even if the rest of the comparison aligned.
+
+Use [the versioned JSON schema](../tests/cli/migrations/review-v1.schema.json) for integration. A migration review requires distinct, explicitly mapped replacements even within one account and region. A second sighting of the source is not a replacement. For ordinary same-object drift checks, use `compare` instead. A context file cannot turn an empty source into evidence of a successful move.
+
+`--source` is the only inventory matched to **source** state files. Supply every relevant raw state with repeated `--state`, and bind providers via the reviewed `--workspaces` file described in [multi-workspace adoption](adoption.md), or use `--bind` for a verified single-scope file. A missing file is an error. Omitting all states gives an incomplete report. Files you did not list cannot be detected. Do a separate ownership review of destination state before importing anything.
+
+`--destination` is the comparison side only. `--mapping` uses the same directed pairs and expected field values as [compare](comparison.md); names never imply cross-account identity. `--context` adds another source-side dependency snapshot, for example global roles, not another state or destination. Do not supply overlapping collections. `--kubernetes-file` and `--cluster-arn` go together and require Kubernetes support. No automatic cluster access is attempted.
+
+JSON version 1 is the default. It omits raw node keys, state addresses, account labels and configuration values. Use `--show-identities` only in a trusted review: graph keys contain identifiers and account information. Node numbers are stable **within the same inputs**, not persistent identities. `source_item` and destination positions count from one within each sorted type. `states` refers to `--state` order. `changes` separates expected differences, drift, ambiguity and unknown observations. Read the full report, not just the first outcome.
+
+`stage` is a dependency-first **review** batch, not execution order. Zero means unresolved. Equal positive stages may be reviewed together; a nonzero `cycle` groups inseparable observations. Shared nodes have multiple distinct direct dependents. Dotted edges are inferred, never an ordering instruction. An external or unresolved prerequisite can block consumers. Context nodes do not receive source ownership decisions. `ready_for_review` means the supplied observations aligned, never that a change is safe.
+
+Use a key from `--show-identities` with `--impact KEY` to return all potential reverse dependents, including inferred paths, excluding the root. An empty list does not establish disuse. Unobserved workloads, omitted APIs and incomplete snapshots can all hide dependencies. For direct exploration see [graph](relationships.md). Use `--format summary` for CI, `markdown` for a review table or `dot` / `mermaid` for ordinal-only dependency diagrams. Arrows point from consumers to prerequisites.
+
+Completed reviews exit 0 by default. `--detailed-exitcode` returns 0 for aligned observations, 2 for unowned objects or drift, 3 for incomplete evidence, 4 for invalid mappings, 5 for unsupported state and 6 for ambiguity or manual review. Incomplete evidence takes precedence over ambiguity, unsupported types and drift. Invocation or I/O failures exit 1; discard any partial output. Never use the result as permission to delete, apply or change state.

@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Terraformer migration review v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "exit_code", "reasons", "coverage", "nodes", "edges", "changes", "impact"],
+  "properties": {
+    "version": {"const": 1},
+    "exit_code": {"enum": [0, 2, 3, 5, 6]},
+    "reasons": {"$ref": "#/$defs/reasons"},
+    "impact_root": {"$ref": "#/$defs/number"},
+    "impact": {"type": ["array", "null"], "items": {"$ref": "#/$defs/number"}, "uniqueItems": true},
+    "coverage": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["type", "source", "destination"],
+        "properties": {
+          "type": {"type": "string"}, "source": {"type": "string"}, "destination": {"type": "string"}
+        }
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["number", "ownership", "dependents", "stage", "states", "reasons", "blocked"],
+        "properties": {
+          "number": {"$ref": "#/$defs/number"}, "key": {"type": "string"},
+          "ownership": {"enum": ["account", "external", "unknown"]},
+          "dependents": {"type": "integer", "minimum": 0}, "source_item": {"$ref": "#/$defs/number"},
+          "type": {"type": "string"}, "stage": {"type": "integer", "minimum": 0},
+          "cycle": {"$ref": "#/$defs/number"},
+          "states": {"type": "array", "items": {"$ref": "#/$defs/number"}, "uniqueItems": true},
+          "reasons": {"$ref": "#/$defs/reasons"}, "blocked": {"type": "boolean"}
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["from", "to", "inferred", "cross_account"],
+        "properties": {
+          "from": {"$ref": "#/$defs/number"}, "to": {"$ref": "#/$defs/number"},
+          "inferred": {"type": "boolean"}, "cross_account": {"type": "boolean"}
+        }
+      }
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["type", "field", "kind"],
+        "properties": {
+          "type": {"type": "string"}, "field": {"type": "string"}, "kind": {"type": "string"},
+          "source_item": {"$ref": "#/$defs/number"}, "destination_item": {"$ref": "#/$defs/number"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "number": {"type": "integer", "minimum": 1},
+    "reasons": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+  }
+}

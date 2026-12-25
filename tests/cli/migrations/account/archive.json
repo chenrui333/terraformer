@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "provider": "aws",
+  "account": "333333333333",
+  "region": "us-west-2",
+  "collections": [
+    {
+      "type": "aws_s3_bucket",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "example-archive-333333333333",
+          "ownership": "account"
+        }
+      ]
+    },
+    {
+      "type": "aws_kms_key",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "mrk-0123456789abcdef0123456789abcdef",
+          "ownership": "account",
+          "config": {
+            "key_manager": "CUSTOMER",
+            "key_state": "Enabled",
+            "key_spec": "SYMMETRIC_DEFAULT",
+            "key_usage": "ENCRYPT_DECRYPT",
+            "multi_region": "true",
+            "multi_region_key_type": "PRIMARY",
+            "origin": "AWS_KMS"
+          }
+        }
+      ]
+    }
+  ]
+}

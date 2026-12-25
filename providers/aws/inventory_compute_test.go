@@ -16,13 +16,18 @@ import (
 
 func computeFixture(t *testing.T, kind string, respond discoveryHTTPClient) inventory.Collection {
 	t.Helper()
+	return computeFixtureWithEnrichment(t, kind, nil, respond)
+}
+
+func computeFixtureWithEnrichment(t *testing.T, kind string, enrich inventoryRead, respond discoveryHTTPClient) inventory.Collection {
+	t.Helper()
 	cfg := inventoryConfig(func(r *http.Request) (*http.Response, error) {
 		if strings.HasPrefix(r.URL.Host, "sts.") {
 			return discoveryXML(200, inventoryIdentity)
 		}
 		return respond(r)
 	})
-	snapshot, err := scanInventory(t.Context(), cfg, cfg.Region, []string{kind})
+	snapshot, err := scanInventoryVersion(t.Context(), cfg, cfg.Region, []string{kind}, inventory.Version, enrich)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,6 +116,10 @@ func TestInventoryComputeEKS(t *testing.T) {
 				t.Fatal(r)
 			}
 			switch tc.kind {
+			case "access_policy_association":
+				if !slices.Contains(r.Links, inventory.Link{Relation: "principal", Type: "aws_iam_role", ID: "node", Region: "global", Account: "222222222222"}) || !slices.Contains(r.Links, inventory.Link{Relation: "cluster", Type: "aws_eks_cluster", ID: "dev"}) {
+					t.Fatal(r.Links)
+				}
 			case "cluster":
 				if !slices.Contains(r.Links, inventory.Link{Relation: "encryption_key", Type: "aws_kms_key", ID: "12345678-1234-1234-1234-123456789012", Account: "222222222222", Region: "us-east-1"}) || !slices.Contains(r.Links, inventory.Link{Relation: "auto-mode-node-role", Type: "aws_iam_role", ID: "node", Account: "123456789012", Region: "global"}) {
 					t.Fatal(r.Links)

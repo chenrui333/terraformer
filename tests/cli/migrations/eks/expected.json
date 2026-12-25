@@ -1,0 +1,42 @@
+{
+  "args": [
+    "--source",
+    "source.json",
+    "--destination",
+    "destination.json",
+    "--mapping",
+    "mapping.json",
+    "--context",
+    "network.json",
+    "--context",
+    "iam.json",
+    "--state",
+    "state1.json",
+    "--bind",
+    "1:aws:111111111111:us-east-1",
+    "--kubernetes-file",
+    "objects.json",
+    "--cluster-arn",
+    "arn:aws:eks:us-east-1:111111111111:cluster/blue"
+  ],
+  "exit_code": 3,
+  "edges": 51,
+  "owners": {
+    "aws/111111111111/us-east-1/aws_eks_cluster/blue": [1],
+    "aws/111111111111/us-east-1/aws_eks_node_group/blue%3Asystem": [1],
+    "aws/111111111111/us-east-1/aws_eks_node_group/blue%3Aworkers": [1],
+    "aws/111111111111/us-east-1/aws_eks_addon/blue%3Acoredns": [1],
+    "aws/111111111111/us-east-1/aws_eks_addon/blue%3Aeks-pod-identity-agent": [1]
+  },
+  "reasons": {
+    "aws/111111111111/us-east-1/aws_eks_cluster/blue": ["managed", "expected_difference"],
+    "aws/111111111111/us-east-1/aws_eks_node_group/blue%3Aworkers": ["managed", "configuration_drift"],
+    "aws/111111111111/us-east-1/aws_rds_cluster/shop-db": ["context_only"],
+    "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fblue/us-east-1/EC2NodeClass.karpenter.k8s.aws/general": ["external", "inferred_dependency"],
+    "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fblue/us-east-1/NodePool.karpenter.sh/general": ["external"],
+    "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fblue/us-east-1/NodeClaim.karpenter.sh/general-abcde": ["external"],
+    "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fblue/us-east-1/Deployment.apps/shop%2Fapi": ["external"],
+    "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fblue/us-east-1/TargetGroupBinding.elbv2.k8s.aws/shop%2Fk8s-shop-api": ["external"],
+    "kubernetes/arn%3Aaws%3Aeks%3Aus-east-1%3A111111111111%3Acluster%2Fblue/us-east-1/Secret/shop%2Fdatabase": ["external"]
+  }
+}

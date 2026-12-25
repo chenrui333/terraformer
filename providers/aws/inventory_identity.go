@@ -397,7 +397,8 @@ func inventorySecrets(ctx context.Context, cfg aws.Config, account string, c *in
 			}
 			primary := aws.ToString(secret.PrimaryRegion)
 			replica := primary != "" && primary != cfg.Region
-			managed := aws.ToString(secret.OwningService) != ""
+			// OwningService is optional; the validated ServiceID! prefix is reserved.
+			managed := aws.ToString(secret.OwningService) != "" || strings.Contains(name, "!")
 			r := addObservation(c, account, id, name, account, managed || replica, map[string]string{})
 			if replica {
 				if !managed {

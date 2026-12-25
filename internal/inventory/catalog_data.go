@@ -21,6 +21,13 @@ func init() {
 	bucket := regexp.MustCompile(`^[A-Za-z0-9._-]{3,255}$`)
 	Register("aws_s3_bucket", Capability{Service: "s3", StateID: bucket, ImportByID: true})
 	Register("aws_s3_bucket_replication_configuration", Capability{Service: "s3", Fields: []string{"rule_count", "enabled_rule_count", "kms_source_rule_count"}, StateID: bucket})
+	// Bucket names allow state comparison but neither default controls nor
+	// a policy exposure flag establish configuration for adoption.
+	Register("aws_s3_bucket_ownership_controls", Capability{Service: "s3", Fields: []string{"object_ownership"}, StateID: bucket})
+	Register("aws_s3_bucket_public_access_block", Capability{Service: "s3", Fields: []string{"block_public_acls", "ignore_public_acls", "block_public_policy", "restrict_public_buckets"}, StateID: bucket})
+	Register("aws_s3_bucket_policy", Capability{Service: "s3", Fields: []string{"is_public"}, StateID: bucket})
+	// Versioning state can include an expected-owner suffix not reported by S3.
+	Register("aws_s3_bucket_versioning", Capability{Service: "s3", Fields: []string{"status", "mfa_delete"}})
 	// State can contain bucket or bucket,expectedOwner. The API cannot
 	// distinguish them, or a managed rule from the automatic SSE-S3 default.
 	Register("aws_s3_bucket_server_side_encryption_configuration", Capability{Service: "s3", Fields: []string{"algorithm", "bucket_key_enabled"}})

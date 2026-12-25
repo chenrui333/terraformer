@@ -39,6 +39,34 @@ func TestInventoryIdentityRoleTrust(t *testing.T) {
 	}
 }
 
+func TestInventoryIdentityRDSManagedSecrets(t *testing.T) {
+	const prefix = "arn:aws:secretsmanager:us-east-1:123456789012:secret:"
+	const cluster = "rds!cluster-033d7456-2c96-450d-9d48-f5de3025e51c"
+	const instance = "rds!db-838327a6-1b13-47f3-a968-22709b9fe721"
+	c := identityFixture(t, "aws_secretsmanager_secret", func(r *http.Request) (*http.Response, error) {
+		if !strings.HasSuffix(r.Header.Get("X-Amz-Target"), ".ListSecrets") {
+			t.Fatal("expected only secret metadata")
+		}
+		return identityJSON(200, `{"SecretList":[
+			{"ARN":"`+prefix+cluster+`-xmJRDx","Name":"`+cluster+`","OwningService":"rds"},
+			{"ARN":"`+prefix+instance+`-xy123Z","Name":"`+instance+`"},
+			{"ARN":"`+prefix+`user/app-abc123","Name":"user/app"}
+		]}`)
+	})
+	if c.Status != inventory.Complete || len(c.Resources) != 3 {
+		t.Fatal(c)
+	}
+	for i, id := range []string{cluster + "-xmJRDx", instance + "-xy123Z", "user/app-abc123"} {
+		want := "external"
+		if i == 2 {
+			want = "account"
+		}
+		if r := c.Resources[i]; r.ID != prefix+id || r.Ownership != want {
+			t.Fatal(r)
+		}
+	}
+}
+
 func TestInventoryIdentitySecretRelationships(t *testing.T) {
 	const secret = "arn:aws:secretsmanager:us-east-1:123456789012:secret:app/key-abc123"
 	calls := 0

@@ -1,0 +1,51 @@
+{
+  "version": 4,
+  "terraform_version": "1.10.5",
+  "serial": 10,
+  "lineage": "05c51277-3fa9-4045-8cef-0e58500fa3ad",
+  "outputs": {},
+  "resources": [
+    {
+      "mode": "managed",
+      "type": "aws_s3_bucket",
+      "name": "reports",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].source",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "example-reports-111111111111"
+          }
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_security_group",
+      "name": "endpoint",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].source",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "sg-0abcdef1234567890"
+          }
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_subnet",
+      "name": "other",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"].source",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "subnet-0abcdef1234567892"
+          }
+        }
+      ]
+    }
+  ]
+}

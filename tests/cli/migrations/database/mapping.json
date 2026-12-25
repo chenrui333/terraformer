@@ -1,0 +1,159 @@
+{
+  "left": {
+    "account": "111111111111",
+    "region": "us-east-1"
+  },
+  "right": {
+    "account": "222222222222",
+    "region": "us-east-1"
+  },
+  "pairs": [
+    {
+      "logical_id": "network",
+      "type": "aws_vpc",
+      "left": "vpc-11111111111111111",
+      "right": "vpc-22222222222222222"
+    },
+    {
+      "logical_id": "private1",
+      "type": "aws_subnet",
+      "left": "subnet-11111111111111111",
+      "right": "subnet-22222222222222221"
+    },
+    {
+      "logical_id": "private2",
+      "type": "aws_subnet",
+      "left": "subnet-11111111111111112",
+      "right": "subnet-22222222222222222"
+    },
+    {
+      "logical_id": "access",
+      "type": "aws_security_group",
+      "left": "sg-11111111111111111",
+      "right": "sg-22222222222222222"
+    },
+    {
+      "logical_id": "key",
+      "type": "aws_kms_key",
+      "left": "mrk-11111111111111111111111111111111",
+      "right": "mrk-22222222222222222222222222222222"
+    },
+    {
+      "logical_id": "credential",
+      "type": "aws_secretsmanager_secret",
+      "left": "arn:aws:secretsmanager:us-east-1:111111111111:secret:ledger/proxy-Ab12Cd",
+      "right": "arn:aws:secretsmanager:us-east-1:222222222222:secret:ledger/proxy-Ef34Gh",
+      "expected": [
+        {
+          "field": "kms_key_id",
+          "left": "arn:aws:kms:us-east-1:111111111111:key/mrk-11111111111111111111111111111111",
+          "right": "arn:aws:kms:us-east-1:222222222222:key/mrk-22222222222222222222222222222222"
+        }
+      ]
+    },
+    {
+      "logical_id": "db_subnets",
+      "type": "aws_db_subnet_group",
+      "left": "ledger-private",
+      "right": "ledger-private"
+    },
+    {
+      "logical_id": "cluster_params",
+      "type": "aws_rds_cluster_parameter_group",
+      "left": "ledger-cluster-pg16",
+      "right": "ledger-cluster-pg16"
+    },
+    {
+      "logical_id": "db_params",
+      "type": "aws_db_parameter_group",
+      "left": "ledger-instance-pg16",
+      "right": "ledger-instance-pg16"
+    },
+    {
+      "logical_id": "aurora",
+      "type": "aws_rds_cluster",
+      "left": "ledger",
+      "right": "ledger"
+    },
+    {
+      "logical_id": "writer",
+      "type": "aws_rds_cluster_instance",
+      "left": "ledger-writer",
+      "right": "ledger-writer",
+      "expected": [
+        {
+          "field": "instance_class",
+          "left": "db.r6g.large",
+          "right": "db.r7g.large"
+        }
+      ]
+    },
+    {
+      "logical_id": "reader",
+      "type": "aws_rds_cluster_instance",
+      "left": "ledger-reader",
+      "right": "ledger-reader",
+      "expected": [
+        {
+          "field": "instance_class",
+          "left": "db.r6g.large",
+          "right": "db.r7g.large"
+        }
+      ]
+    },
+    {
+      "logical_id": "app",
+      "type": "aws_db_proxy",
+      "left": "ledger-app",
+      "right": "ledger-app"
+    },
+    {
+      "logical_id": "reports",
+      "type": "aws_db_proxy",
+      "left": "ledger-reports",
+      "right": "ledger-reports"
+    },
+    {
+      "logical_id": "cache",
+      "type": "aws_elasticache_replication_group",
+      "left": "ledger-cache",
+      "right": "ledger-cache"
+    },
+    {
+      "logical_id": "cdc_subnets",
+      "type": "aws_dms_replication_subnet_group",
+      "left": "ledger-cdc-private",
+      "right": "ledger-cdc-private"
+    },
+    {
+      "logical_id": "cdc",
+      "type": "aws_dms_replication_instance",
+      "left": "ledger-cdc",
+      "right": "ledger-cdc"
+    },
+    {
+      "logical_id": "serverless",
+      "type": "aws_dms_replication_config",
+      "left": "arn:aws:dms:us-east-1:111111111111:replication-config:1BCDEFGHIJKLMNOPQRSTUVWXYZ",
+      "right": "arn:aws:dms:us-east-1:222222222222:replication-config:2BCDEFGHIJKLMNOPQRSTUVWXYZ"
+    },
+    {
+      "logical_id": "exports",
+      "type": "aws_s3_bucket",
+      "left": "ledger-exports-111111111111",
+      "right": "ledger-exports-222222222222"
+    },
+    {
+      "logical_id": "archive",
+      "type": "aws_s3_bucket",
+      "left": "ledger-archive-111111111111",
+      "right": "ledger-archive-222222222222"
+    },
+    {
+      "logical_id": "replication",
+      "type": "aws_s3_bucket_replication_configuration",
+      "left": "ledger-exports-111111111111",
+      "right": "ledger-exports-222222222222"
+    }
+  ]
+}

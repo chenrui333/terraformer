@@ -13,8 +13,10 @@ import (
 )
 
 type inventoryReader func(context.Context, string, string, []string) (inventory.Snapshot, error)
+type ecsConfigReader func(context.Context, string, string, []string, int) (inventory.Snapshot, error)
 
 var inventorySource, inventorySourceV2 inventoryReader
+var inventoryECSConfigSource ecsConfigReader
 var awsInventoryTypes []string
 var kubernetesInventory func(io.Writer, string) error
 
@@ -29,10 +31,10 @@ func (w inventoryOutput) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func newInventoryCmd(read, readV2 inventoryReader) *cobra.Command {
+func newInventoryCmd(read, readV2 inventoryReader, readECSLinks ecsConfigReader) *cobra.Command {
 	var version int
 	var region, profile, file string
-	var detailed bool
+	var detailed, ecsLinks bool
 	var kinds, sources []string
 	cmd := &cobra.Command{
 		Short: "Read inventory as JSON without generating configuration or state",
@@ -42,7 +44,7 @@ func newInventoryCmd(read, readV2 inventoryReader) *cobra.Command {
 				return errors.New("inventory writes JSON only to stdout; --report is not supported")
 			}
 			if args[0] == "kubernetes" && kubernetesInventory != nil {
-				if cmd.Flags().Changed("profile") || cmd.Flags().Changed("region") || cmd.Flags().Changed("types") || cmd.Flags().Changed("snapshot-version") {
+				if cmd.Flags().Changed("profile") || cmd.Flags().Changed("region") || cmd.Flags().Changed("types") || cmd.Flags().Changed("snapshot-version") || cmd.Flags().Changed("ecs-config-links") {
 					return errors.New("AWS flags are not supported for Kubernetes inventory")
 				}
 				if file == "" {
@@ -63,7 +65,13 @@ func newInventoryCmd(read, readV2 inventoryReader) *cobra.Command {
 			if source == nil || version != inventory.Version && version != inventory.Version2 {
 				return errors.New("unsupported --snapshot-version; expected 1 or 2")
 			}
-			snapshot, err := source(cmd.Context(), profile, region, kinds)
+			var snapshot inventory.Snapshot
+			var err error
+			if ecsLinks {
+				snapshot, err = readECSLinks(cmd.Context(), profile, region, kinds, version)
+			} else {
+				snapshot, err = source(cmd.Context(), profile, region, kinds)
+			}
 			if err != nil {
 				return err
 			}
@@ -99,6 +107,9 @@ func newInventoryCmd(read, readV2 inventoryReader) *cobra.Command {
 		cmd.Flags().StringVar(&profile, "profile", "", "AWS shared config profile")
 		cmd.Flags().StringVar(&region, "region", "", "one AWS region, or global for global services such as IAM and Route 53")
 		cmd.Flags().StringSliceVar(&kinds, "types", nil, "comma-separated AWS types: "+strings.Join(awsInventoryTypes, ", "))
+		if readECSLinks != nil {
+			cmd.Flags().BoolVar(&ecsLinks, "ecs-config-links", false, "enrich selected aws_ecs_service or aws_ecs_task_definition lists using AWS Config (incomplete results)")
+		}
 	}
 	if kubernetesInventory != nil {
 		sources = append(sources, "kubernetes")

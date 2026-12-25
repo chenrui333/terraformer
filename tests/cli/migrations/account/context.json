@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "provider": "aws",
+  "account": "111111111111",
+  "region": "us-east-1",
+  "collections": [
+    {
+      "type": "aws_vpc_endpoint_service",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "vpce-svc-0cccccccccccccccc",
+          "ownership": "account",
+          "config": {
+            "state": "Available",
+            "acceptance_required": "true"
+          },
+          "links": [
+            {
+              "relation": "load-balancer",
+              "type": "aws_lb",
+              "id": "arn:aws:elasticloadbalancing:us-east-1:111111111111:loadbalancer/net/shared-service/0123456789abcdef",
+              "account": "111111111111",
+              "region": "us-east-1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_lb",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "arn:aws:elasticloadbalancing:us-east-1:111111111111:loadbalancer/net/shared-service/0123456789abcdef",
+          "ownership": "account",
+          "config": {
+            "ip_address_type": "ipv4",
+            "load_balancer_type": "network",
+            "scheme": "internal",
+            "state": "active"
+          },
+          "links": [
+            {
+              "relation": "vpc",
+              "type": "aws_vpc",
+              "id": "vpc-0aaaaaaaaaaaaaaaa"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

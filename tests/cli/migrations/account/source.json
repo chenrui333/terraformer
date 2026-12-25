@@ -1,0 +1,198 @@
+{
+  "version": 1,
+  "provider": "aws",
+  "account": "111111111111",
+  "region": "us-east-1",
+  "collections": [
+    {
+      "type": "aws_vpc",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "vpc-0aaaaaaaaaaaaaaaa",
+          "ownership": "account",
+          "config": {
+            "cidr": "10.0.0.0/16",
+            "tenancy": "default"
+          }
+        },
+        {
+          "id": "vpc-01111111111111111",
+          "ownership": "account",
+          "config": {
+            "cidr": "10.1.0.0/16",
+            "tenancy": "default"
+          }
+        }
+      ]
+    },
+    {
+      "type": "aws_subnet",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "subnet-01111111111111111",
+          "ownership": "account",
+          "config": {
+            "cidr": "10.1.1.0/24",
+            "zone_id": "use1-az1",
+            "public_ip_on_launch": "false"
+          },
+          "links": [
+            {
+              "relation": "vpc",
+              "type": "aws_vpc",
+              "id": "vpc-01111111111111111"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_security_group",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "sg-01111111111111111",
+          "ownership": "account",
+          "links": [
+            {
+              "relation": "vpc",
+              "type": "aws_vpc",
+              "id": "vpc-01111111111111111"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_ec2_transit_gateway",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "tgw-0bbbbbbbbbbbbbbbb",
+          "ownership": "account",
+          "config": {
+            "state": "available"
+          }
+        }
+      ]
+    },
+    {
+      "type": "aws_ec2_transit_gateway_vpc_attachment",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "tgw-attach-01111111111111111",
+          "ownership": "account",
+          "config": {
+            "state": "available"
+          },
+          "links": [
+            {
+              "relation": "gateway",
+              "type": "aws_ec2_transit_gateway",
+              "id": "tgw-0bbbbbbbbbbbbbbbb",
+              "account": "111111111111"
+            },
+            {
+              "relation": "vpc",
+              "type": "aws_vpc",
+              "id": "vpc-01111111111111111",
+              "account": "111111111111"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_vpc_endpoint",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "vpce-01111111111111111",
+          "ownership": "account",
+          "config": {
+            "state": "available",
+            "endpoint_type": "Interface"
+          },
+          "links": [
+            {
+              "relation": "vpc",
+              "type": "aws_vpc",
+              "id": "vpc-01111111111111111"
+            },
+            {
+              "relation": "subnet",
+              "type": "aws_subnet",
+              "id": "subnet-01111111111111111"
+            },
+            {
+              "relation": "group",
+              "type": "aws_security_group",
+              "id": "sg-01111111111111111"
+            },
+            {
+              "relation": "service",
+              "type": "aws_vpc_endpoint_service",
+              "id": "vpce-svc-0cccccccccccccccc",
+              "account": "111111111111",
+              "region": "us-east-1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_s3_bucket",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "example-events-111111111111",
+          "ownership": "account"
+        }
+      ]
+    },
+    {
+      "type": "aws_s3_bucket_replication_configuration",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "example-events-111111111111",
+          "ownership": "account",
+          "config": {
+            "rule_count": "1"
+          },
+          "links": [
+            {
+              "relation": "source",
+              "type": "aws_s3_bucket",
+              "id": "example-events-111111111111"
+            },
+            {
+              "relation": "role",
+              "type": "aws_iam_role",
+              "id": "EventsReplication",
+              "account": "111111111111",
+              "region": "global"
+            },
+            {
+              "relation": "replica-key",
+              "type": "aws_kms_key",
+              "id": "mrk-0123456789abcdef0123456789abcdef",
+              "account": "333333333333",
+              "region": "us-west-2"
+            },
+            {
+              "relation": "destination",
+              "type": "aws_s3_bucket",
+              "id": "example-archive-333333333333",
+              "account": "333333333333",
+              "region": "us-west-2"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,162 @@
+{
+  "version": 1,
+  "provider": "aws",
+  "account": "111111111111",
+  "region": "us-east-1",
+  "collections": [
+    {
+      "type": "aws_vpc",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "vpc-00000000000000001",
+          "ownership": "account",
+          "evidence": ["caller-account"],
+          "config": {"cidr": "10.20.0.0/16", "tenancy": "default"}
+        }
+      ]
+    },
+    {
+      "type": "aws_subnet",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "subnet-00000000000000001",
+          "ownership": "account",
+          "dependencies": ["vpc-00000000000000001"],
+          "evidence": ["caller-account"],
+          "config": {"cidr": "10.20.1.0/24", "public_ip_on_launch": "false", "zone_id": "use1-az1"}
+        },
+        {
+          "id": "subnet-00000000000000002",
+          "ownership": "account",
+          "dependencies": ["vpc-00000000000000001"],
+          "evidence": ["caller-account"],
+          "config": {"cidr": "10.20.2.0/24", "public_ip_on_launch": "false", "zone_id": "use1-az2"}
+        }
+      ]
+    },
+    {
+      "type": "aws_security_group",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "sg-00000000000000001",
+          "ownership": "account",
+          "name": "shared-clients",
+          "dependencies": ["vpc-00000000000000001"],
+          "evidence": ["caller-account"]
+        },
+        {
+          "id": "sg-00000000000000002",
+          "ownership": "account",
+          "name": "eks-cluster-sg-blue-123456789",
+          "dependencies": ["vpc-00000000000000001"],
+          "evidence": ["caller-account"]
+        }
+      ]
+    },
+    {
+      "type": "aws_db_subnet_group",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "shop-data",
+          "ownership": "account",
+          "evidence": ["caller-account"],
+          "links": [
+            {"relation": "vpc", "type": "aws_vpc", "id": "vpc-00000000000000001"},
+            {"relation": "subnet", "type": "aws_subnet", "id": "subnet-00000000000000001"},
+            {"relation": "subnet", "type": "aws_subnet", "id": "subnet-00000000000000002"}
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_rds_cluster_parameter_group",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "shop-postgres",
+          "ownership": "account",
+          "evidence": ["caller-account"],
+          "config": {"family": "aurora-postgresql16"}
+        }
+      ]
+    },
+    {
+      "type": "aws_rds_cluster",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "shop-db",
+          "ownership": "account",
+          "name": "shop-db",
+          "evidence": ["caller-account"],
+          "config": {
+            "engine": "aurora-postgresql",
+            "engine_version": "16.6",
+            "parameter_group": "shop-postgres",
+            "encrypted": "true",
+            "port": "5432"
+          },
+          "links": [
+            {"relation": "uses", "type": "aws_db_subnet_group", "id": "shop-data"},
+            {"relation": "uses", "type": "aws_rds_cluster_parameter_group", "id": "shop-postgres"},
+            {"relation": "uses", "type": "aws_security_group", "id": "sg-00000000000000001", "inferred": true}
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_lb",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "arn:aws:elasticloadbalancing:us-east-1:111111111111:loadbalancer/app/k8s-shop/0123456789abcdef",
+          "ownership": "external",
+          "name": "k8s-shop",
+          "evidence": ["kubernetes-controller-tag"],
+          "config": {
+            "ip_address_type": "ipv4",
+            "load_balancer_type": "application",
+            "scheme": "internal",
+            "state": "active"
+          },
+          "links": [
+            {"relation": "vpc", "type": "aws_vpc", "id": "vpc-00000000000000001", "inferred": true},
+            {"relation": "subnet", "type": "aws_subnet", "id": "subnet-00000000000000001", "inferred": true},
+            {"relation": "subnet", "type": "aws_subnet", "id": "subnet-00000000000000002", "inferred": true},
+            {
+              "relation": "security-group",
+              "type": "aws_security_group",
+              "id": "sg-00000000000000001",
+              "inferred": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_lb_target_group",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "arn:aws:elasticloadbalancing:us-east-1:111111111111:targetgroup/k8s-shop-api/abcdef0123456789",
+          "ownership": "external",
+          "name": "k8s-shop-api",
+          "evidence": ["kubernetes-controller-tag"],
+          "config": {"target_type": "ip", "protocol": "HTTP", "port": "8080", "ip_address_type": "ipv4"},
+          "links": [
+            {"relation": "vpc", "type": "aws_vpc", "id": "vpc-00000000000000001", "inferred": true},
+            {
+              "relation": "load-balancer",
+              "type": "aws_lb",
+              "id": "arn:aws:elasticloadbalancing:us-east-1:111111111111:loadbalancer/app/k8s-shop/0123456789abcdef"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

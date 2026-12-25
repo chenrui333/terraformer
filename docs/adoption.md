@@ -87,7 +87,7 @@ AWS-managed IAM policies use the ARN owner `aws` in the account column. They rem
 
 If an older snapshot reports `foreign-account` without an `owner_account`, rescan it with the current version. The command stops rather than assigning a shared resource to the scanning account.
 
-A nonempty ID outside an additional catalog type's matching rules (for example, a legacy short ECS service ARN, an older mixed-case S3 bucket name or a Gateway Load Balancer ARN) is unsupported, not evidence of absence. Review continues for other types. An unmatched local item of the same type is not labeled unmanaged if state contains an unsupported ID; likewise an unmatched state item is not labeled absent if inventory contains one. Scope and provider conflicts still stop the review. The six proposal types still require valid identities.
+A nonempty ID outside an additional catalog type's matching rules (for example, a legacy short ECS service ARN) is unsupported, not evidence of absence. Review continues for other types. An unmatched local item of the same type is not labeled unmanaged if state contains an unsupported ID; likewise an unmatched state item is not labeled absent if inventory contains one. Scope and provider conflicts still stop the review. The six proposal types still require valid identities.
 
 Readiness describes **review**, never authorization to apply:
 
@@ -97,6 +97,8 @@ Readiness describes **review**, never authorization to apply:
 - `blocked`, `insufficient_coverage`, `unsupported`: resolve the ownership, coverage or capability gap first. Check `status`, owner flags and `withheld` for details.
 
 Additional catalog types require an exact state ID and an explicit binding, even with an ARN. Types without a verified state ID are `unsupported`. Neither a matching name nor a dependency proves identity. Only the six original types have proposal rules. For targeted items, `state_matching_only` means ownership review only, `foreign_owner` identifies a different owner account and `ambiguous_destination_scope` means the destination workspace has bindings outside the inventory scope.
+
+For example, an ARN-only VPC review can read a state that also contains an internet gateway. If the inventory omits gateways, the unbound gateway counts toward `unsupported_instances` (detailed exit 5). It cannot establish scope for the state, and conflicting scope evidence or duplicate addresses still stop the review. With a verified binding, the omitted gateway scan instead means insufficient coverage (exit 3). If the inventory includes gateways, even a denied scan, bind the state or supply a reviewed mapping to compare that type.
 
 ## Explicit review targets
 

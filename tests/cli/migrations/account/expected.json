@@ -1,0 +1,58 @@
+{
+  "args": [
+    "--source",
+    "source.json",
+    "--destination",
+    "destination.json",
+    "--mapping",
+    "mapping.json",
+    "--state",
+    "state1.json",
+    "--state",
+    "state2.json",
+    "--workspaces",
+    "workspaces.json",
+    "--context",
+    "context.json",
+    "--context",
+    "roles.json",
+    "--context",
+    "operator.json",
+    "--context",
+    "archive.json"
+  ],
+  "exit_code": 3,
+  "edges": 15,
+  "owners": {
+    "aws/111111111111/us-east-1/aws_vpc/vpc-0aaaaaaaaaaaaaaaa": [
+      1
+    ],
+    "aws/111111111111/us-east-1/aws_ec2_transit_gateway/tgw-0bbbbbbbbbbbbbbbb": [
+      1
+    ],
+    "aws/111111111111/us-east-1/aws_vpc/vpc-01111111111111111": [
+      2
+    ],
+    "aws/111111111111/us-east-1/aws_vpc_endpoint/vpce-01111111111111111": [
+      2
+    ],
+    "aws/111111111111/us-east-1/aws_s3_bucket_replication_configuration/example-events-111111111111": [
+      2
+    ]
+  },
+  "reasons": {
+    "aws/111111111111/us-east-1/aws_vpc/vpc-01111111111111111": [
+      "managed",
+      "expected_difference"
+    ],
+    "aws/111111111111/us-east-1/aws_vpc/vpc-0aaaaaaaaaaaaaaaa": [
+      "managed"
+    ],
+    "aws/222222222222/global/aws_iam_role/MigrationOperator": [
+      "context_only"
+    ],
+    "aws/333333333333/us-west-2/aws_kms_key/mrk-0123456789abcdef0123456789abcdef": [
+      "context_only"
+    ]
+  }
+}

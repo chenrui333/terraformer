@@ -51,8 +51,18 @@ func dataScan(t *testing.T, kind string, respond discoveryHTTPClient) inventory.
 
 func TestInventoryDataAurora(t *testing.T) {
 	c := dataScan(t, "aws_rds_cluster_instance", func(req *http.Request) (*http.Response, error) {
-		if err := req.ParseForm(); err != nil || req.Form.Get("Action") != "DescribeDBInstances" || req.Form.Get("Filters.Filter.1.Name") != "engine" || !strings.Contains(req.Form.Encode(), "aurora-postgresql") {
+		if err := req.ParseForm(); err != nil || req.Form.Get("Action") != "DescribeDBInstances" || req.Form.Get("Filters.Filter.1.Name") != "engine" {
 			t.Fatal("expected Aurora-only read")
+		}
+		var engines []string
+		for key, values := range req.Form {
+			if strings.HasPrefix(key, "Filters.Filter.1.Values.") {
+				engines = append(engines, values...)
+			}
+		}
+		slices.Sort(engines)
+		if !slices.Equal(engines, []string{"aurora-mysql", "aurora-postgresql"}) {
+			t.Fatalf("unsupported Aurora engine filter: %v", engines)
 		}
 		return discoveryXML(200, `<DescribeDBInstancesResponse><DescribeDBInstancesResult><DBInstances>
  <DBInstance><Engine>aurora-postgresql</Engine><DBInstanceIdentifier>node</DBInstanceIdentifier><DBClusterIdentifier>app</DBClusterIdentifier><DBInstanceArn>arn:aws:rds:us-east-1:123456789012:db:node</DBInstanceArn><DBInstanceStatus>available</DBInstanceStatus><MasterUsername>private-response</MasterUsername><DBParameterGroups><DBParameterGroup><DBParameterGroupName>params</DBParameterGroupName></DBParameterGroup></DBParameterGroups></DBInstance>

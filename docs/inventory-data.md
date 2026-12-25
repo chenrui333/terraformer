@@ -5,6 +5,7 @@ Select types explicitly in a regional scan. These observations do not read table
 ```sh
 terraformer inventory aws --profile audit --region us-east-1 --types aws_rds_cluster,aws_rds_cluster_instance,aws_db_parameter_group,aws_rds_cluster_parameter_group,aws_db_subnet_group,aws_db_proxy,aws_db_proxy_target > database.json
 terraformer inventory aws --profile audit --region us-east-1 --types aws_s3_bucket,aws_s3_bucket_replication_configuration,aws_s3_bucket_server_side_encryption_configuration > replication.json
+terraformer inventory aws --profile audit --region us-east-1 --types aws_s3_bucket_versioning,aws_s3_bucket_ownership_controls,aws_s3_bucket_public_access_block,aws_s3_bucket_policy > bucket-controls.json
 ```
 
 `--types` selects whole collections, not individual names. A relationship does not trigger discovery of its target. To compare account or region boundaries, collect each target scope separately. Names alone do not establish ownership. Default-looking groups, global replicas, unsettled resources and objects without ownership evidence are not automatic adoption candidates.
@@ -23,11 +24,17 @@ A foreign owner in a validated resource ARN is recorded in `owner_account`, not 
 | `aws_opensearch_domain` | `es:ListDomainNames`, `es:DescribeDomain` | Domain ARN, node and zone configuration, node encryption, HTTPS, TLS policy and active custom certificate link. Legacy Elasticsearch engines have unknown management. No policies or endpoint URLs. |
 | `aws_dynamodb_table` | `dynamodb:ListTables`, `dynamodb:DescribeTable` | Table name, reported billing mode, deletion protection and encryption key. Global replicas do not imply local management. |
 | `aws_s3_bucket` | `s3:ListAllMyBuckets` | Caller-owned general purpose buckets in the requested region, preserving legacy `us-east-1` names. No per-bucket calls. |
+| `aws_s3_bucket_versioning` | `s3:ListAllMyBuckets`, `s3:GetBucketVersioning` | Reported `status` and optional `mfa_delete`. An empty response produces no row, not a guessed disabled status. Inventory only: state can carry an expected owner suffix. |
+| `aws_s3_bucket_ownership_controls` | `s3:ListAllMyBuckets`, `s3:GetBucketOwnershipControls` | Reported `object_ownership` rule. `OwnershipControlsNotFoundError` means no controls returned. |
+| `aws_s3_bucket_public_access_block` | `s3:ListAllMyBuckets`, `s3:GetBucketPublicAccessBlock` | Bucket-level block and ignore flags only. Missing flags are not false. `NoSuchPublicAccessBlockConfiguration` means no bucket configuration. |
+| `aws_s3_bucket_policy` | `s3:ListAllMyBuckets`, `s3:GetBucketPolicyStatus` | Only S3's `is_public` classification from `GetBucketPolicyStatus`, never the policy document. `NoSuchBucketPolicy` produces no row, not a private classification. |
 | `aws_s3_bucket_replication_configuration` | `s3:ListAllMyBuckets`, `s3:GetReplicationConfiguration` | One owner-checked read per regional bucket. Source, total and enabled rule counts, enabled rules selecting KMS-encrypted objects, role and explicit replica KMS ARN links. Only `ReplicationConfigurationNotFoundError` establishes no configuration. |
 | `aws_s3_bucket_server_side_encryption_configuration` | `s3:ListAllMyBuckets`, `s3:GetEncryptionConfiguration` | One owner-checked read per regional bucket. Effective algorithm, bucket key flag and explicit KMS key or alias ARN. Inventory only: SSE-S3 may be automatic, and state may include an expected owner suffix the API does not report. |
 | `aws_dms_replication_subnet_group` | `dms:DescribeReplicationSubnetGroups` | Group identifier. No owner ARN; read-only groups are external and other groups remain unverified. |
 | `aws_dms_replication_instance` | `dms:DescribeReplicationInstances` | Instance identifier, class, version, Multi-AZ, subnet group, security groups and KMS reference. |
 | `aws_dms_replication_config` | `dms:DescribeReplications` | **Incomplete even on success.** Only provisioned serverless replications can be observed this way. Reports configuration ARN and replication type, not all configurations. DMS-managed zero-ETL replications are external. |
+
+Each selected bucket control or policy type makes one detail read per listed regional bucket with `ExpectedBucketOwner` set to the caller account. A denied read or vanished bucket makes that collection incomplete. Ownership controls, public access block and policy can match state by bucket name; none of the four types suggests import. The observations do not distinguish AWS defaults from deliberate configuration or determine effective public access across account settings, ACLs and other access paths.
 
 Network links without an explicit owner are inferred because the VPC, subnets and security groups may be shared. Option group references report memberships, including pending changes; they do not fetch option settings or imply ownership. Proxy target discovery skips target group configuration, which may contain initialization SQL. Cache members and option groups are references, not separately scanned types.
 

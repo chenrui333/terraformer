@@ -1,0 +1,82 @@
+{
+  "left": {
+    "account": "111111111111",
+    "region": "us-east-1"
+  },
+  "right": {
+    "account": "222222222222",
+    "region": "us-east-1"
+  },
+  "pairs": [
+    {
+      "logical_id": "hub",
+      "type": "aws_vpc",
+      "left": "vpc-0aaaaaaaaaaaaaaaa",
+      "right": "vpc-0aaaaaaaaaaaaaaaa",
+      "right_owner": "111111111111"
+    },
+    {
+      "logical_id": "workload",
+      "type": "aws_vpc",
+      "left": "vpc-01111111111111111",
+      "right": "vpc-02222222222222222",
+      "expected": [
+        {
+          "field": "cidr",
+          "left": "10.1.0.0/16",
+          "right": "10.2.0.0/16"
+        }
+      ]
+    },
+    {
+      "logical_id": "private",
+      "type": "aws_subnet",
+      "left": "subnet-01111111111111111",
+      "right": "subnet-02222222222222222",
+      "expected": [
+        {
+          "field": "cidr",
+          "left": "10.1.1.0/24",
+          "right": "10.2.1.0/24"
+        }
+      ]
+    },
+    {
+      "logical_id": "access",
+      "type": "aws_security_group",
+      "left": "sg-01111111111111111",
+      "right": "sg-02222222222222222"
+    },
+    {
+      "logical_id": "transit",
+      "type": "aws_ec2_transit_gateway",
+      "left": "tgw-0bbbbbbbbbbbbbbbb",
+      "right": "tgw-0bbbbbbbbbbbbbbbb",
+      "right_owner": "111111111111"
+    },
+    {
+      "logical_id": "attachment",
+      "type": "aws_ec2_transit_gateway_vpc_attachment",
+      "left": "tgw-attach-01111111111111111",
+      "right": "tgw-attach-02222222222222222"
+    },
+    {
+      "logical_id": "interface",
+      "type": "aws_vpc_endpoint",
+      "left": "vpce-01111111111111111",
+      "right": "vpce-02222222222222222"
+    },
+    {
+      "logical_id": "events",
+      "type": "aws_s3_bucket",
+      "left": "example-events-111111111111",
+      "right": "example-events-222222222222"
+    },
+    {
+      "logical_id": "replication",
+      "type": "aws_s3_bucket_replication_configuration",
+      "left": "example-events-111111111111",
+      "right": "example-events-222222222222"
+    }
+  ]
+}

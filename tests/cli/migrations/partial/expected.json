@@ -1,0 +1,47 @@
+{
+  "args": [
+    "--source",
+    "source.json",
+    "--destination",
+    "destination.json",
+    "--mapping",
+    "mapping.json",
+    "--state",
+    "state1.json",
+    "--state",
+    "state2.json",
+    "--workspaces",
+    "workspaces.json"
+  ],
+  "exit_code": 3,
+  "edges": 4,
+  "owners": {
+    "aws/111111111111/us-east-1/aws_vpc/vpc-0abcdef1234567890": [
+      2
+    ],
+    "aws/111111111111/us-east-1/aws_s3_bucket/example-reports-111111111111": [
+      1,
+      2
+    ],
+    "aws/111111111111/us-east-1/aws_s3_bucket/example-backfill-111111111111": [],
+    "aws/111111111111/us-east-1/aws_vpc_endpoint/vpce-0abcdef1234567890": [
+      2
+    ]
+  },
+  "reasons": {
+    "aws/111111111111/us-east-1/aws_vpc/vpc-0abcdef1234567890": [
+      "managed",
+      "expected_difference"
+    ],
+    "aws/111111111111/us-east-1/aws_s3_bucket/example-reports-111111111111": [
+      "duplicate_ownership"
+    ],
+    "aws/111111111111/us-east-1/aws_s3_bucket/example-backfill-111111111111": [
+      "missing_destination"
+    ],
+    "aws/111111111111/us-east-1/aws_vpc_endpoint/vpce-0abcdef1234567890": [
+      "inferred_dependency",
+      "missing_dependency"
+    ]
+  }
+}

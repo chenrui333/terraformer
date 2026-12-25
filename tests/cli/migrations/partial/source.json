@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "provider": "aws",
+  "account": "111111111111",
+  "region": "us-east-1",
+  "collections": [
+    {
+      "type": "aws_vpc",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "vpc-0abcdef1234567890",
+          "ownership": "account",
+          "config": {
+            "cidr": "10.4.0.0/16",
+            "tenancy": "default"
+          }
+        }
+      ]
+    },
+    {
+      "type": "aws_subnet",
+      "status": "incomplete",
+      "permission": "ec2:DescribeSubnets",
+      "resources": [
+        {
+          "id": "subnet-0abcdef1234567890",
+          "ownership": "account",
+          "config": {
+            "cidr": "10.4.1.0/24",
+            "zone_id": "use1-az1",
+            "public_ip_on_launch": "false"
+          },
+          "links": [
+            {
+              "relation": "vpc",
+              "type": "aws_vpc",
+              "id": "vpc-0abcdef1234567890"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_security_group",
+      "status": "denied",
+      "permission": "ec2:DescribeSecurityGroups",
+      "resources": []
+    },
+    {
+      "type": "aws_vpc_endpoint",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "vpce-0abcdef1234567890",
+          "ownership": "account",
+          "config": {
+            "state": "available",
+            "endpoint_type": "Interface"
+          },
+          "links": [
+            {
+              "relation": "vpc",
+              "type": "aws_vpc",
+              "id": "vpc-0abcdef1234567890"
+            },
+            {
+              "relation": "subnet",
+              "type": "aws_subnet",
+              "id": "subnet-0abcdef1234567890",
+              "inferred": true
+            },
+            {
+              "relation": "group",
+              "type": "aws_security_group",
+              "id": "sg-0abcdef1234567890"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_s3_bucket",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "example-reports-111111111111",
+          "ownership": "account"
+        },
+        {
+          "id": "example-backfill-111111111111",
+          "ownership": "account"
+        }
+      ]
+    }
+  ]
+}

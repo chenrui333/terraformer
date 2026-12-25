@@ -1,0 +1,197 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "apiVersion": "karpenter.k8s.aws/v1",
+      "kind": "EC2NodeClass",
+      "metadata": {
+        "name": "general",
+        "labels": {"app.kubernetes.io/managed-by": "Helm"},
+        "annotations": {"meta.helm.sh/release-name": "capacity", "meta.helm.sh/release-namespace": "karpenter"}
+      },
+      "spec": {
+        "role": "Nodes",
+        "subnetSelectorTerms": [{"id": "subnet-00000000000000001"}, {"id": "subnet-00000000000000002"}],
+        "securityGroupSelectorTerms": [{"id": "sg-00000000000000001"}],
+        "amiSelectorTerms": [{"alias": "al2023@latest"}]
+      }
+    },
+    {
+      "apiVersion": "karpenter.sh/v1",
+      "kind": "NodePool",
+      "metadata": {
+        "name": "general",
+        "labels": {"app.kubernetes.io/managed-by": "Helm"},
+        "annotations": {"meta.helm.sh/release-name": "capacity", "meta.helm.sh/release-namespace": "karpenter"}
+      },
+      "spec": {
+        "template": {"spec": {"nodeClassRef": {"group": "karpenter.k8s.aws", "kind": "EC2NodeClass", "name": "general"}}}
+      }
+    },
+    {
+      "apiVersion": "karpenter.sh/v1",
+      "kind": "NodeClaim",
+      "metadata": {"name": "general-abcde", "labels": {"karpenter.sh/nodepool": "general"}},
+      "spec": {"nodeClassRef": {"group": "karpenter.k8s.aws", "kind": "EC2NodeClass", "name": "general"}}
+    },
+    {
+      "apiVersion": "argoproj.io/v1alpha1",
+      "kind": "Application",
+      "metadata": {"name": "shop", "namespace": "argocd"},
+      "spec": {
+        "project": "default",
+        "destination": {"namespace": "shop", "server": "https://kubernetes.default.svc"},
+        "source": {
+          "repoURL": "https://charts.example.org",
+          "chart": "shop",
+          "targetRevision": "1.2.0",
+          "helm": {"releaseName": "shop"}
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "ServiceAccount",
+      "metadata": {
+        "name": "api",
+        "annotations": {"argocd.argoproj.io/tracking-id": "shop:/ServiceAccount:shop/api"},
+        "namespace": "shop"
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "ServiceAccount",
+      "metadata": {
+        "name": "store-reader",
+        "annotations": {"eks.amazonaws.com/role-arn": "arn:aws:iam::111111111111:role/StoreReader"},
+        "namespace": "shop"
+      }
+    },
+    {
+      "apiVersion": "external-secrets.io/v1",
+      "kind": "SecretStore",
+      "metadata": {
+        "name": "aws",
+        "annotations": {"argocd.argoproj.io/tracking-id": "shop:external-secrets.io/SecretStore:shop/aws"},
+        "namespace": "shop"
+      },
+      "spec": {
+        "provider": {
+          "aws": {
+            "service": "SecretsManager",
+            "region": "us-east-1",
+            "auth": {"jwt": {"serviceAccountRef": {"name": "store-reader"}}}
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "external-secrets.io/v1",
+      "kind": "ExternalSecret",
+      "metadata": {
+        "name": "database",
+        "annotations": {"argocd.argoproj.io/tracking-id": "shop:external-secrets.io/ExternalSecret:shop/database"},
+        "namespace": "shop"
+      },
+      "spec": {
+        "secretStoreRef": {"kind": "SecretStore", "name": "aws"},
+        "target": {"name": "database", "creationPolicy": "Owner"}
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Secret",
+      "metadata": {
+        "name": "database",
+        "ownerReferences": [
+          {
+            "apiVersion": "external-secrets.io/v1",
+            "kind": "ExternalSecret",
+            "name": "database",
+            "uid": "c843008a-0b04-4909-8848-c9d9fbce7547",
+            "controller": true
+          }
+        ],
+        "namespace": "shop"
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "api",
+        "annotations": {"argocd.argoproj.io/tracking-id": "shop:apps/Deployment:shop/api"},
+        "namespace": "shop"
+      },
+      "spec": {
+        "selector": {"matchLabels": {"app": "api"}},
+        "template": {
+          "metadata": {"labels": {"app": "api"}},
+          "spec": {
+            "serviceAccountName": "api",
+            "containers": [
+              {
+                "name": "api",
+                "image": "registry.example.org/shop/api:1.2.0",
+                "envFrom": [{"secretRef": {"name": "database"}}]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "api",
+        "annotations": {"argocd.argoproj.io/tracking-id": "shop:/Service:shop/api"},
+        "namespace": "shop"
+      },
+      "spec": {"selector": {"app": "api"}, "ports": [{"port": 80, "targetPort": 8080}]}
+    },
+    {
+      "apiVersion": "networking.k8s.io/v1",
+      "kind": "IngressClass",
+      "metadata": {"name": "alb"},
+      "spec": {"controller": "ingress.k8s.aws/alb"}
+    },
+    {
+      "apiVersion": "networking.k8s.io/v1",
+      "kind": "Ingress",
+      "metadata": {
+        "name": "api",
+        "annotations": {
+          "argocd.argoproj.io/tracking-id": "shop:networking.k8s.io/Ingress:shop/api",
+          "alb.ingress.kubernetes.io/target-type": "ip"
+        },
+        "namespace": "shop"
+      },
+      "spec": {"ingressClassName": "alb", "defaultBackend": {"service": {"name": "api", "port": {"number": 80}}}}
+    },
+    {
+      "apiVersion": "elbv2.k8s.aws/v1beta1",
+      "kind": "TargetGroupBinding",
+      "metadata": {
+        "name": "k8s-shop-api",
+        "labels": {"ingress.k8s.aws/stack": "shop/api"},
+        "managedFields": [
+          {
+            "manager": "controller",
+            "operation": "Update",
+            "apiVersion": "elbv2.k8s.aws/v1beta1",
+            "fieldsType": "FieldsV1",
+            "fieldsV1": {"f:spec": {"f:targetGroupARN": {}}}
+          }
+        ],
+        "namespace": "shop"
+      },
+      "spec": {
+        "serviceRef": {"name": "api", "port": 80},
+        "targetType": "ip",
+        "targetGroupARN": "arn:aws:elasticloadbalancing:us-east-1:111111111111:targetgroup/k8s-shop-api/abcdef0123456789"
+      }
+    }
+  ]
+}
