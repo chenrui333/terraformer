@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "provider": "aws",
+  "account": "210987654321",
+  "region": "us-west-2",
+  "collections": [
+    {
+      "type": "aws_vpc",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "vpc-22222222222222222",
+          "ownership": "account",
+          "evidence": [
+            "caller-account"
+          ]
+        }
+      ]
+    }
+  ]
+}

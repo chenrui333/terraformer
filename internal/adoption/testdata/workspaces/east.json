@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "provider": "aws",
+  "account": "123456789012",
+  "region": "us-east-1",
+  "collections": [
+    {
+      "type": "aws_vpc",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "vpc-11111111111111111",
+          "ownership": "account",
+          "evidence": [
+            "caller-account"
+          ]
+        },
+        {
+          "id": "vpc-22222222222222222",
+          "ownership": "account",
+          "evidence": [
+            "caller-account"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "aws_s3_bucket",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "example-central-logs",
+          "ownership": "account",
+          "evidence": [
+            "caller-account"
+          ]
+        },
+        {
+          "id": "example-audit-logs",
+          "ownership": "account",
+          "evidence": [
+            "caller-account"
+          ],
+          "name": "example-central-logs"
+        }
+      ]
+    },
+    {
+      "type": "aws_eks_cluster",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "example-prod",
+          "ownership": "account",
+          "evidence": [
+            "caller-account"
+          ],
+          "config": {
+            "version": "1.33"
+          }
+        }
+      ]
+    }
+  ]
+}

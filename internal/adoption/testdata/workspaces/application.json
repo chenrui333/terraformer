@@ -1,0 +1,40 @@
+{
+  "version": 4,
+  "terraform_version": "1.10.5",
+  "serial": 10,
+  "lineage": "6dc7943d-f9ae-4599-959f-5dfd83e766ad",
+  "outputs": {},
+  "resources": [
+    {
+      "mode": "managed",
+      "type": "aws_vpc",
+      "name": "shared",
+      "instances": [
+        {
+          "attributes": {
+            "id": "vpc-11111111111111111",
+            "arn": "arn:aws:ec2:us-east-1:123456789012:vpc/vpc-11111111111111111"
+          },
+          "schema_version": 0,
+          "index_key": "prod",
+          "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"].env[\"prod\"]"
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_eks_cluster",
+      "name": "application",
+      "instances": [
+        {
+          "attributes": {
+            "id": "example-prod",
+            "arn": "arn:aws:eks:us-east-1:123456789012:cluster/example-prod"
+          },
+          "schema_version": 0,
+          "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"].env[\"prod\"]"
+        }
+      ]
+    }
+  ]
+}

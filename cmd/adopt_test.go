@@ -268,11 +268,11 @@ func TestAdoptClusterInstanceOwnsDB(t *testing.T) {
 func TestAdoptDiagnosticClasses(t *testing.T) {
 	var unsupported interface{ UnsupportedState() }
 	var ambiguous interface{ AmbiguousOwnership() }
-	_, err := adoption.Compare(adoptFixtures+"inventory.json", []string{adoptFile(t, `{"version":3}`)}, nil, nil)
+	_, err := adoption.Compare(adoptFixtures+"inventory.json", []string{adoptFile(t, `{"version":3}`)}, nil, nil, "")
 	if !errors.As(err, &unsupported) {
 		t.Fatalf("expected unsupported state marker, got %v", err)
 	}
-	_, err = adoption.Compare(adoptFixtures+"inventory.json", []string{adoptFixtures + "network.json"}, nil, nil)
+	_, err = adoption.Compare(adoptFixtures+"inventory.json", []string{adoptFixtures + "network.json"}, nil, nil, "")
 	if !errors.As(err, &ambiguous) {
 		t.Fatalf("expected ambiguous ownership marker, got %v", err)
 	}
