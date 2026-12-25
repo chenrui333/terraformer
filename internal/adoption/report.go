@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
-	strict "sigs.k8s.io/json"
 )
 
 type Owner struct {
@@ -154,14 +153,21 @@ func Compare(path string, states, bindings, targets []string, mapping string) (R
 		lineages:   make(map[string]bool),
 		report:     Report{Version: 1, Findings: []Finding{}},
 	}
-	data, err := os.ReadFile(path)
+	file, err := os.Open(path)
 	if err != nil {
 		return Report{}, errors.New("cannot read --inventory")
 	}
-	problems, err := strict.UnmarshalStrict(data, &c.snapshot)
+	c.snapshot, err = inventory.Read(file)
+	file.Close()
+	if err != nil {
+		return Report{}, err
+	}
 	s := &c.snapshot
-	if err != nil || len(problems) > 0 || s.Normalize() != nil || s.Provider != "aws" {
+	if s.Provider != "aws" {
 		return Report{}, errors.New("invalid or unsupported AWS inventory")
+	}
+	if s.Version == inventory.Version2 {
+		c.iamPartition = s.Provenance.Partition
 	}
 	for _, col := range s.Collections {
 		switch col.Type {
