@@ -50,6 +50,32 @@ func (s side) resolve(link inventory.Link, same bool, opposite side) (resolvedTa
 	return resolvedTarget{k, true}, same && r.Ownership == "account" && s.opposite[k] == "" && !opposite.external(link.Type, link.ID)
 }
 
+// Role trust links are graph projections of the literal ARNs, not extra
+// prerequisites for comparing policies. Preserve paths in the literal check.
+func trustLinks(principals []string) map[inventory.Link]bool {
+	links := make(map[inventory.Link]bool, len(principals))
+	for _, id := range principals {
+		parts := strings.SplitN(id, ":", 6)
+		if len(parts) != 6 || parts[0] != "arn" || parts[1] == "" || parts[2] != "iam" || parts[3] != "" || len(parts[4]) != 12 || strings.Trim(parts[4], "0123456789") != "" {
+			continue
+		}
+		link := inventory.Link{Relation: "trust_principal", Account: parts[4], Region: "global"}
+		switch {
+		case strings.HasPrefix(parts[5], "role/"):
+			link.Type, link.ID = "aws_iam_role", parts[5][strings.LastIndexByte(parts[5], '/')+1:]
+		case strings.HasPrefix(parts[5], "oidc-provider/"):
+			link.Type, link.ID = "aws_iam_openid_connect_provider", id
+		default:
+			continue
+		}
+		spec, _ := inventory.Lookup(link.Type)
+		if spec.StateID.MatchString(link.ID) {
+			links[link] = true
+		}
+	}
+	return links
+}
+
 func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource) {
 	if f.Type == "aws_iam_role" && len(a.Dependencies)+len(b.Dependencies) > 0 {
 		x, okX := principals(a.Dependencies, report.left.labels)
@@ -59,7 +85,9 @@ func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource
 		} else if !maps.Equal(x, y) {
 			report.add(f, "drift", "trusted_principals", "different relationships")
 		}
-		a.Dependencies, b.Dependencies = nil, nil
+		if len(a.Links)+len(b.Links) == 0 {
+			return
+		}
 	}
 	requiresVPC := f.Type == "aws_subnet" || f.Type == "aws_security_group"
 	if !requiresVPC && len(a.Links)+len(b.Links)+len(a.Dependencies)+len(b.Dependencies) == 0 {
@@ -110,8 +138,21 @@ func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource
 			}
 			uncertain[key] |= mask
 		}
+		var trust map[inventory.Link]bool
 		for _, link := range r.Links {
+			if f.Type == "aws_iam_role" && link.Relation == "trust_principal" {
+				if trust == nil {
+					trust = trustLinks(r.Dependencies)
+				}
+				if !trust[link] {
+					unresolved = true
+				}
+				continue
+			}
 			add(link)
+		}
+		if f.Type == "aws_iam_role" {
+			return
 		}
 		// Only these legacy scalar relationships have an unambiguous type.
 		for _, id := range r.Dependencies {
