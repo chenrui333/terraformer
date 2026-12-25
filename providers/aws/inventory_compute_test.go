@@ -111,6 +111,10 @@ func TestInventoryComputeEKS(t *testing.T) {
 				t.Fatal(r)
 			}
 			switch tc.kind {
+			case "access_policy_association":
+				if !slices.Contains(r.Links, inventory.Link{Relation: "principal", Type: "aws_iam_role", ID: "node", Region: "global", Account: "222222222222"}) || !slices.Contains(r.Links, inventory.Link{Relation: "cluster", Type: "aws_eks_cluster", ID: "dev"}) {
+					t.Fatal(r.Links)
+				}
 			case "cluster":
 				if !slices.Contains(r.Links, inventory.Link{Relation: "encryption_key", Type: "aws_kms_key", ID: "12345678-1234-1234-1234-123456789012", Account: "222222222222", Region: "us-east-1"}) || !slices.Contains(r.Links, inventory.Link{Relation: "auto-mode-node-role", Type: "aws_iam_role", ID: "node", Account: "123456789012", Region: "global"}) {
 					t.Fatal(r.Links)
@@ -342,6 +346,11 @@ func TestInventoryComputeECS(t *testing.T) {
 					if kind != "task_definition" {
 						return discoveryXML(200, `{"clusterArns":["`+cluster+`"]}`)
 					}
+				case "SelectResourceConfig":
+					if mode != "service" && mode != "task_definition" {
+						t.Fatal("unexpected Config read")
+					}
+					return discoveryXML(200, `{"Results":[]}`)
 				case "ListTaskDefinitions":
 					if kind != "task_definition" {
 						t.Fatal("unrequested definitions")
@@ -373,7 +382,11 @@ func TestInventoryComputeECS(t *testing.T) {
 				}
 				return
 			}
-			if c.Status != inventory.Complete || len(c.Resources) == 0 {
+			want := inventory.Incomplete
+			if mode == "cluster" {
+				want = inventory.Complete
+			}
+			if c.Status != want || len(c.Resources) == 0 {
 				t.Fatal(c)
 			}
 			r := c.Resources[0]
@@ -419,6 +432,9 @@ func TestInventoryComputeLegacyServices(t *testing.T) {
 			}
 			return discoveryXML(200, `{"serviceArns":["`+short+`"]}`)
 		}
+		if strings.HasSuffix(r.Header.Get("X-Amz-Target"), ".SelectResourceConfig") {
+			return discoveryXML(200, `{"Results":[]}`)
+		}
 		t.Fatal("unexpected ECS service details request")
 		return nil, nil
 	})
@@ -426,7 +442,7 @@ func TestInventoryComputeLegacyServices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Collections) != 2 || len(s.Collections[0].Resources) != 2 || s.Collections[1].Status != inventory.Complete {
+	if len(s.Collections) != 2 || len(s.Collections[0].Resources) != 2 || s.Collections[1].Status != inventory.Incomplete {
 		t.Fatal(s)
 	}
 	rows := s.Collections[1].Resources

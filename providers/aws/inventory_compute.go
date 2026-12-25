@@ -25,14 +25,14 @@ import (
 )
 
 func init() {
-	for _, kind := range []string{"aws_eks_cluster", "aws_eks_node_group", "aws_eks_addon", "aws_eks_pod_identity_association", "aws_eks_access_entry", "aws_eks_access_policy_association"} {
+	for _, kind := range []string{"aws_eks_cluster", "aws_eks_node_group", "aws_eks_addon", "aws_eks_pod_identity_association", "aws_eks_access_entry", "aws_eks_access_policy_association", "aws_eks_identity_provider_config"} {
 		registerInventory(kind, "eks:ListClusters", inventoryEKS)
 	}
 	registerInventory("aws_autoscaling_group", "autoscaling:DescribeAutoScalingGroups", inventoryASG)
 	registerInventory("aws_launch_template", "ec2:DescribeLaunchTemplates", inventoryLaunchTemplates)
 	registerInventory("aws_ecs_cluster", "ecs:ListClusters", inventoryECS)
-	registerInventory("aws_ecs_service", "ecs:ListClusters", inventoryECS)
-	registerInventory("aws_ecs_task_definition", "ecs:ListTaskDefinitions", inventoryECSDefinitions)
+	registerInventory("aws_ecs_service", "ecs:ListClusters", inventoryECSWorkloads)
+	registerInventory("aws_ecs_task_definition", "ecs:ListTaskDefinitions", inventoryECSWorkloads)
 	registerInventory("aws_lambda_function", "config:SelectResourceConfig", inventoryLambda)
 }
 
@@ -154,6 +154,13 @@ func inventoryEKS(ctx context.Context, cfg aws.Config, account string, c *invent
 			}
 			config := map[string]string{"version": aws.ToString(v.Version)}
 			links := []inventory.Link{role}
+			if v.Identity != nil && v.Identity.Oidc != nil {
+				provider, err := eksIssuerLink(aws.ToString(v.Identity.Oidc.Issuer), cfg.Region, account)
+				if err != nil {
+					return err
+				}
+				links = append(links, provider)
+			}
 			if auto := v.ComputeConfig; auto != nil && auto.NodeRoleArn != nil {
 				node, err := computePrincipal("auto-mode-node-role", *auto.NodeRoleArn, cfg.Region, account)
 				if err != nil {
@@ -246,6 +253,8 @@ func inventoryEKS(ctx context.Context, cfg aws.Config, account string, c *invent
 				c.Resources = append(c.Resources, r)
 				return nil
 			})
+		case "aws_eks_identity_provider_config":
+			return inventoryEKSProviders(ctx, client, c, cluster)
 		case "aws_eks_pod_identity_association":
 			return inventoryPodIdentities(ctx, client, c, account, cfg.Region, cluster)
 		default:
@@ -392,7 +401,8 @@ func inventoryEKSAccess(ctx context.Context, client *eksSDKReader, c *inventory.
 				}
 				// The policy belongs to AWS, and the principal may be in another account.
 				// Neither proves who controls this attachment.
-				r := inventory.Resource{ID: id, Ownership: "unknown", Config: config}
+				r := inventory.Resource{ID: id, Ownership: "unknown", Config: config, Links: []inventory.Link{ref}}
+				computeLinks(&r, "cluster", "aws_eks_cluster", cluster)
 				computeLinks(&r, "access-entry", "aws_eks_access_entry", entry)
 				c.Resources = append(c.Resources, r)
 			}
@@ -600,10 +610,8 @@ func inventoryECSDefinitions(ctx context.Context, cfg aws.Config, account string
 			return nil, errComputeMetadata
 		}
 		for _, id := range p.TaskDefinitionArns {
-			path, ok := strings.CutPrefix(computeARN(id, "ecs", cfg.Region, account), "task-definition/")
-			family, revision, _ := strings.Cut(path, ":")
-			rev, err := strconv.Atoi(revision)
-			if !ok || !ecsInventoryName.MatchString(family) || err != nil || rev <= 0 || strconv.Itoa(rev) != revision || !seen.first(id) {
+			family, revision, ok := ecsDefinitionIdentity(id, cfg.Region, account)
+			if !ok || !seen.first(id) {
 				return nil, errComputeMetadata
 			}
 			addObservation(c, account, id, family, account, false, map[string]string{"revision": revision})
