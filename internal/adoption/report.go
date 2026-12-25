@@ -236,6 +236,14 @@ func (c *comparison) reconcile() error {
 		}
 		for i, r := range col.Resources {
 			k := identity(col.Type, r.ID)
+			// ListPolicies includes AWS-managed policies. Their ARN owner is
+			// the literal "aws", never the numeric account doing the scan.
+			if col.Type == "aws_iam_policy" && strings.Contains(r.ID, ":iam::aws:policy/") {
+				if r.OwnerAccount != "" || r.Ownership != "external" {
+					return ambiguousOwnership("conflicting AWS-managed policy ownership")
+				}
+				r.OwnerAccount = "aws"
+			}
 			s := snapshotScope(&c.snapshot)
 			if r.OwnerAccount != "" {
 				s.Account = r.OwnerAccount

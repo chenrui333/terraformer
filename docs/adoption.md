@@ -80,6 +80,8 @@ Human output is the default; JSON version 1 contains `findings` and `unsupported
 
 `summary` groups findings by account, region, service, type, workspace/state, inventory ownership, status and readiness. A duplicate appears once in each owning workspace, even if one workspace holds several addresses. Do not sum across workspaces for a unique object count. An unowned item has no workspace, even if a target was requested. State-only findings lack inventory ownership. Explicit foreign owners have their own account scope; a local address with the same ID is not their owner.
 
+AWS-managed IAM policies use the ARN owner `aws` in the account column. They remain external even when a local policy has the same name.
+
 Readiness describes **review**, never authorization to apply:
 
 - `managed`: one untainted owner with complete coverage and account ownership.
