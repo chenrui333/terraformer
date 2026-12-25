@@ -43,7 +43,7 @@ func TestOfflineClusterInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	const want = `{"version":1,"provider":"kubernetes","scope":"snapshot","resources":[` +
-		`{"apiVersion":"v1","kind":"Secret","namespace":"shop","name":"web","ownership":"external","owners":["ownerReference:external-secrets.io/v1:ExternalSecret/web"],"blocked":true,"metadata_only":true},` +
+		`{"apiVersion":"v1","kind":"Secret","namespace":"shop","name":"web","ownership":"external","owners":["ownerReference:external-secrets.io/v1:ExternalSecret/web"],"relationships":["generated-by:shop:web"],"blocked":true,"metadata_only":true},` +
 		`{"apiVersion":"v1","kind":"ServiceAccount","namespace":"shop","name":"api","ownership":"unknown","relationships":["irsa:arn:aws:iam::123456789012:role/api"],"blocked":false,"metadata_only":false},` +
 		`{"apiVersion":"v1","kind":"ServiceAccount","namespace":"test","name":"api","ownership":"hint","hints":["helm:label"],"blocked":false,"metadata_only":false},` +
 		`{"apiVersion":"apps/v1","kind":"Deployment","namespace":"shop","name":"web","ownership":"external","owners":["argocd:store","managedFields:argocd-controller"],"blocked":true,"metadata_only":false},` +
@@ -117,6 +117,12 @@ func TestOfflineClusterRejectsPartialOrAmbiguousInput(t *testing.T) {
 		`{"apiVersion":"v1","kind":"List","items":[]} {"fixture-canary":true}`,
 		`{"apiVersion":"v1","kind":"List","metadata":{"continue":"fixture-canary"},"items":[]}`,
 		`{"apiVersion":"v1","kind":"List","items":null}`,
+		`{"apiVersion":"v1","kind":"List","items":[],"items":[]}`,
+		`{"apiVersion":"v1","kind":"ServiceAccountList","items":[{"metadata":{"name":"reader"}}]}`,
+		`{"apiVersion":"v1","kind":"ServiceAccountList","items":[{"metadata":{"name":"reader","namespace":"one","namespace":"two"}}]}`,
+		`{"apiVersion":"v1","kind":"ServiceAccountList","items":[{"metadata":{"name":"reader","namespace":"bad:team"}}]}`,
+		`{"apiVersion":"external-secrets.io/v1","kind":"ClusterSecretStoreList","items":[{"metadata":{"name":"shared","namespace":"team"}}]}`,
+		`{"apiVersion":"external-secrets.io/v1","kind":"ExternalSecretList","items":[{"metadata":{"name":"db","namespace":"team"},"spec":{"target":{"name":"one","name":"two"}}}]}`,
 		`{"apiVersion":"v1","kind":"List","items":[{"apiVersion":"v1","kind":"List","metadata":{"name":"nested"},"items":[]}]}`,
 		`{"apiVersion":"v1","kind":"ConfigMapList","items":[{"metadata":{"name":"invalid/name"}}]}`,
 		`{"apiVersion":"v1","kind":"Secret","metadata":{"name":"fixture-canary"}}`,

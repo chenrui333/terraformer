@@ -101,6 +101,30 @@ func TestOfflineClusterGeneratedSecretTraversal(t *testing.T) {
 	}
 }
 
+func TestOfflineClusterSecretProducerBoundaries(t *testing.T) {
+	const items = `{"apiVersion":"v1","kind":"ServiceAccount","metadata":{"namespace":"team","name":"app"},"imagePullSecrets":[{"name":"pull"}]},
+ {"apiVersion":"v1","kind":"Secret","metadata":{"namespace":"team","name":"pull","ownerReferences":[{"apiVersion":"external-secrets.io/v1beta1","kind":"ExternalSecret","name":"registry","controller":true}]}},
+ {"apiVersion":"external-secrets.io/v1","kind":"ExternalSecret","metadata":{"namespace":"other","name":"registry"},"spec":{"target":{"name":"pull","manifest":{"apiVersion":"v1","kind":"ConfigMap"}},"secretStoreRef":{"name":"shared","kind":"ClusterSecretStore"}}},
+ {"apiVersion":"v1","kind":"Secret","metadata":{"namespace":"other","name":"pull"}}`
+	sa := graphClusterNode("ServiceAccount", "team/app")
+	pull := graphClusterNode("Secret", "team/pull")
+	producer := graphClusterNode("ExternalSecret.external-secrets.io", "team/registry")
+	got := runClusterGraph(t, items, "")
+	want := []relationships.Reference{
+		{From: sa, To: pull, Relation: "secret"},
+		{From: pull, To: producer, Relation: "generated-by"},
+		{From: graphClusterNode("ExternalSecret.external-secrets.io", "other/registry"), To: graphClusterNode("ClusterSecretStore.external-secrets.io", "shared"), Relation: "cluster-secret-store"},
+	}
+	if len(got.Edges) != len(want) || !slices.Contains(got.Nodes, relationships.Node{Key: producer, Unresolved: true, Dependents: 1}) {
+		t.Fatalf("lost missing producer or linked unrelated Secret: %+v", got)
+	}
+	for _, edge := range want {
+		if !slices.Contains(got.Edges, edge) {
+			t.Errorf("missing %v", edge)
+		}
+	}
+}
+
 func TestOfflineClusterMissingAndDeniedARNs(t *testing.T) {
 	const items = `{"apiVersion":"v1","kind":"ServiceAccount","metadata":{"name":"sync","namespace":"eso","annotations":{"eks.amazonaws.com/role-arn":"arn:aws:iam::222222222222:role/apps/reader"}}},
  {"apiVersion":"elbv2.k8s.aws/v1beta1","kind":"TargetGroupBinding","metadata":{"name":"web","namespace":"team"},"spec":{"targetGroupARN":"arn:aws:elasticloadbalancing:us-west-2:222222222222:targetgroup/site/0123456789abcdef"}}`

@@ -58,7 +58,9 @@ Secrets. Reports never copy payloads, raw labels, annotations or specs. The
 backends, not ownership claims. Treat identifiers in the report as private.
 
 Use one snapshot per cluster. Duplicate identities, incomplete pages and
-invalid lists fail without a partial report. `scope: snapshot` describes
+ambiguous identity fields fail without a partial report. Include the namespace
+for known namespaced kinds; Terraformer does not default it or infer the
+scope of unfamiliar CRDs. `scope: snapshot` describes
 only the objects supplied, not the completeness or identity of a cluster.
 Missing objects do not prove deletion. Omitting `--show-managed-fields` can
 hide writers. This report is not input to AWS comparison or adoption.
@@ -79,6 +81,9 @@ hide writers. This report is not input to AWS comparison or adoption.
   `Orphan`, a Secret depends on its producing ExternalSecret in the graph.
   If absent from the list, that Secret stays unresolved and the edge is
   inferred. `Merge` depends on an existing Secret; `None` adds no target.
+  Custom manifest targets do not imply a Secret. A Secret with an explicit
+  ExternalSecret controller reference retains that dependency even when the
+  producer is missing from the list.
   SecretStores and
   ClusterSecretStores show AWS JWT service account references. Only object
   identifiers are projected; no remote keys, templates or credentials.
@@ -92,6 +97,7 @@ hide writers. This report is not input to AWS comparison or adoption.
   acceptance or actual traffic flow.
 * Pod and workload templates show explicit service accounts, image pull
   Secrets, environment and volume references, including projected sources.
+  ServiceAccounts also show their own image pull Secret references.
   PVCs and PVs show explicit storage classes and volume or claim references;
   EBS CSI volume IDs are metadata only; AWS inventory does not collect
   EBS volumes. StorageClasses show the
@@ -137,7 +143,7 @@ An exact ID no longer overrides Helm ownership. Detach the object from its previ
 * Recognized GitOps and controller writers of desired fields such as `spec` or `data` in `managedFields` also block import. Status updates, bookkeeping, copied tracking annotations and labels alone do not prove ownership. This applies to full resources and patch imports. Karpenter NodeClaims are generated, not adoption targets.
 * Field ownership can outlive a release or application. Removing tracking annotations alone may not unblock import. After stopping reconciliation, arrange a controlled transfer of the desired fields and verify the old writer no longer owns them in `metadata.managedFields`. Terraformer never clears field ownership.
 * TargetGroupBindings with AWS stack labels are withheld for review even without managed fields. A generic `controller` manager counts as AWS ownership only when it writes desired fields on a binding with matching stack labels.
-* External Secrets APIs (including generators) are metadata-only inventory, not manifest or patch targets. Secrets marked for External Secrets reconciliation and Helm storage records (`sh.helm.release.v1.*`) are withheld even when selected explicitly. This precaution does not establish who owns a labelled Secret. Unmarked Secrets can still contain sensitive data.
+* External Secrets APIs (including generators) are metadata-only inventory, not manifest or patch targets. Objects marked for External Secrets reconciliation (including `reconcile.external-secrets.io/created-by`) and Helm storage Secrets or ConfigMaps (`sh.helm.release.v1.*`) are withheld even when selected explicitly. This precaution does not establish who owns a labelled object. Unmarked Secrets can still contain sensitive data.
 * An IRSA role annotation, an Ingress backend, a Gateway route parent, an AWS target group or a NodePool's EC2NodeClass reference is a relationship, not proof of ownership. Do not independently adopt cloud resources provisioned by those controllers. Review the corresponding controller and cloud inventory together.
 * For independently managed NodePools, EC2NodeClasses, TargetGroupBindings and Gateway API manifests, Terraformer removes last-applied snapshots and known controller hashes or finalizers from desired configuration, not from the observed object. Review remaining defaults, annotations and potentially sensitive fields such as user data before use. Generic manifest discovery does not imply a qualified no-change plan for each CRD.
 Objects that the control plane creates are also skipped unless selected by exact ID: RBAC objects labelled `kubernetes.io/bootstrapping: rbac-defaults`, the `default` and `kube-*` system namespaces, `kube-root-ca.crt` ConfigMaps, `system-*` priority classes and the `default/kubernetes` Service. Each service logs how many objects it skipped. `labels` and `annotations` still cover control plane objects. If an existing state already owns a skipped object, select its ID when regenerating so that it is not planned for deletion.
