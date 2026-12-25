@@ -3,7 +3,6 @@
 package cmd
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -109,7 +108,7 @@ func runGraph(out io.Writer, snapshots []inventory.Snapshot, query relationships
 	}
 	switch format {
 	case "json":
-		return json.NewEncoder(out).Encode(report)
+		return report.JSON(out)
 	case "dot":
 		return report.DOT(out)
 	case "mermaid":
