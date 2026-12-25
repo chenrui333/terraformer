@@ -472,11 +472,11 @@ func (c *comparison) addState(data []byte, n int) error {
 			verified = true
 			if s != current {
 				c.report.OutOfScope++
-				if validID(typ, i.Attributes.ID) {
+				if validID(typ, stateID) {
 					if c.report.outside == nil {
 						c.report.outside = make(map[scopedClaim][]int)
 					}
-					claim := scopedClaim{s, identity(typ, i.Attributes.ID)}
+					claim := scopedClaim{s, identity(typ, stateID)}
 					c.report.outside[claim] = append(c.report.outside[claim], n)
 				}
 				continue
