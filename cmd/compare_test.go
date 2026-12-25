@@ -51,6 +51,44 @@ func TestCompareJSONRequiresObservedTargets(t *testing.T) {
 	}
 }
 
+func TestCompareEKSMigration(t *testing.T) {
+	const fixtures = "testdata/compare/"
+	run := func(want int, flags ...string) string {
+		t.Helper()
+		root := NewCmdRoot()
+		var out bytes.Buffer
+		root.SetOut(&out)
+		root.SetArgs(append([]string{"compare", fixtures + "eks-east.json", fixtures + "eks-west.json"}, flags...))
+		if code, diagnostic := ExitStatus(root.Execute()); code != want || diagnostic != nil {
+			t.Fatalf("exit %d, %v; want %d without diagnostics", code, diagnostic, want)
+		}
+		return out.String()
+	}
+	const mapping = fixtures + "eks-pairs.json"
+	output := run(exitDrift, "--mapping", mapping, "--json", "--detailed-exitcode")
+	if output != run(0, "--mapping", mapping, "--json") {
+		t.Fatal("detailed exit status changed JSON report")
+	}
+	var r comparison.Report
+	if err := json.Unmarshal([]byte(output), &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.Compared != 2 || len(r.Migration) != 2 || len(r.Findings) != 2 ||
+		r.Migration[0].Service != "eks" || r.Migration[0].Readiness != "observations_aligned" ||
+		r.Migration[0].Configuration != (comparison.Parity{Equal: 3, Expected: 1}) ||
+		r.Migration[1].Readiness != "review_changes" || r.Migration[1].Configuration != (comparison.Parity{Equal: 2, Drift: 1}) ||
+		r.Findings[0].Field != "version" || r.Findings[1].Field != "capacity_type" {
+		t.Fatalf("unexpected scoped EKS comparison: %+v", r)
+	}
+	human := run(exitDrift, "--mapping", mapping, "--detailed-exitcode")
+	if !strings.Contains(human, "eks aws_eks_node_group: review_changes") || !strings.Contains(human, "drift aws_eks_node_group pool: capacity_type") {
+		t.Fatalf("missing human migration review: %s", human)
+	}
+	if out := run(exitAmbiguous, "--detailed-exitcode"); !strings.Contains(out, "Compared 0 pairs") {
+		t.Fatalf("matched workers by name across accounts: %s", out)
+	}
+}
+
 func TestCompareOffline(t *testing.T) {
 	run := func(flags ...string) string {
 		t.Helper()

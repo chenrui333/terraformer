@@ -1,0 +1,14 @@
+{
+  "version": 1, "provider": "aws", "account": "111111111111", "region": "us-east-1",
+  "collections": [
+    {"type": "aws_eks_cluster", "status": "complete", "resources": [
+      {"id": "east-blue", "ownership": "account",
+       "config": {"version": "1.34", "authentication_mode": "API", "endpoint_public_access": "false", "endpoint_private_access": "true"}}
+    ]},
+    {"type": "aws_eks_node_group", "status": "complete", "resources": [
+      {"id": "east-blue:workers", "name": "workers", "ownership": "account",
+       "config": {"version": "1.34", "capacity_type": "ON_DEMAND", "ami_type": "AL2023_x86_64_STANDARD"},
+       "links": [{"relation": "cluster", "type": "aws_eks_cluster", "id": "east-blue"}]}
+    ]}
+  ]
+}

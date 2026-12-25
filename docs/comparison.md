@@ -56,6 +56,15 @@ Typed `links` are compared as sets of relation, target type and resolved counter
 
 ## Review a migration
 
+Try the synthetic cross-account EKS migration from the repository root:
+
+```sh
+terraformer compare cmd/testdata/compare/eks-east.json cmd/testdata/compare/eks-west.json \
+  --mapping cmd/testdata/compare/eks-pairs.json --json --detailed-exitcode
+```
+
+The cluster version change is expected. The worker pool still needs review because its capacity type changed. The detailed exit code reports drift; omit `--detailed-exitcode` for a zero exit on a completed comparison. Both modes write the same JSON.
+
 `migration` contains one row per resource type, sorted by type. Each row names the service, preserves `left_coverage` and `right_coverage`, and counts paired resources (`compared`) and pairs with non-account ownership on either side (`ownership_review`). The two files define the account and region group; keep those labels with your report without relying on them being printed.
 
 `configuration` counts **fields across pairs**, not resources. `equal`, `expected`, `drift` and `unknown` separate equal observations, approved changes, other changes and missing or empty observations. `unobserved` counts fields absent on both sides. Types without public configuration fields contribute no field counts.
