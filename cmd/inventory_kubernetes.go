@@ -39,6 +39,21 @@ func validObjectName(name string) bool {
 }
 
 func writeKubernetesInventory(out io.Writer, path string) error {
+	var report clusterReport
+	if err := report.read(path); err != nil {
+		return err
+	}
+	return json.NewEncoder(out).Encode(report)
+}
+
+type clusterReport struct {
+	Version   int                  `json:"version"`
+	Provider  string               `json:"provider"`
+	Scope     string               `json:"scope"`
+	Resources []clusterObservation `json:"resources"`
+}
+
+func (report *clusterReport) read(path string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -64,12 +79,7 @@ func writeKubernetesInventory(out io.Writer, path string) error {
 	if list.Metadata.Continue != "" || (list.Metadata.RemainingItemCount != nil && *list.Metadata.RemainingItemCount != 0) {
 		return errors.New("incomplete Kubernetes list: collect all pages before reporting")
 	}
-	report := struct {
-		Version   int                  `json:"version"`
-		Provider  string               `json:"provider"`
-		Scope     string               `json:"scope"`
-		Resources []clusterObservation `json:"resources"`
-	}{1, "kubernetes", "snapshot", make([]clusterObservation, len(list.Items))}
+	*report = clusterReport{1, "kubernetes", "snapshot", make([]clusterObservation, len(list.Items))}
 	kind := strings.TrimSuffix(list.Kind, "List")
 	for i, raw := range list.Items {
 		row, err := inspectListItem(raw, list.APIVersion, kind)
@@ -86,7 +96,7 @@ func writeKubernetesInventory(out io.Writer, path string) error {
 			return errors.New("duplicate Kubernetes identity in snapshot")
 		}
 	}
-	return json.NewEncoder(out).Encode(report)
+	return nil
 }
 
 func compareObservation(a, b clusterObservation) int {
@@ -102,9 +112,10 @@ func compareObservation(a, b clusterObservation) int {
 func inspectListItem(raw json.RawMessage, version, kind string) (clusterObservation, error) {
 	var item struct {
 		metav1.TypeMeta
-		Metadata metav1.ObjectMeta `json:"metadata"`
-		Spec     json.RawMessage   `json:"spec"`
-		Items    json.RawMessage   `json:"items"`
+		Metadata    metav1.ObjectMeta `json:"metadata"`
+		Spec        json.RawMessage   `json:"spec"`
+		Provisioner json.RawMessage   `json:"provisioner"`
+		Items       json.RawMessage   `json:"items"`
 	}
 	invalid := errors.New("invalid Kubernetes list item or missing object identity")
 	if json.Unmarshal(raw, &item) != nil {
@@ -144,7 +155,17 @@ func inspectListItem(raw json.RawMessage, version, kind string) (clusterObservat
 		}
 		object["spec"] = spec
 	}
+	if group == "storage.k8s.io" && item.Kind == "StorageClass" && len(item.Provisioner) > 0 {
+		var provisioner string
+		if json.Unmarshal(item.Provisioner, &provisioner) != nil {
+			return clusterObservation{}, invalid
+		}
+		object["provisioner"] = provisioner
+	}
 	e := ownership.Inspect(object)
+	if group == "external-secrets.io" && e.ExternalSecretReferences(item.Kind, meta.Namespace, meta.Name, item.Spec) != nil {
+		return clusterObservation{}, invalid
+	}
 	if secret {
 		e.MetadataOnly = true
 	}

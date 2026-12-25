@@ -63,6 +63,72 @@ only the objects supplied, not the completeness or identity of a cluster.
 Missing objects do not prove deletion. Omitting `--show-managed-fields` can
 hide writers. This report is not input to AWS comparison or adoption.
 
+#### Reading relationships
+
+* Argo CD Applications show their AppProject, destination namespace and
+  explicit Helm render names (including multiple sources). A destination may
+  be remote, and the project may live in a different namespace; neither
+  creates a local graph link. Rendering a chart is not evidence of a Helm release. A
+  `conflicts` entry of `argocd+helm` means both writers left ownership
+  evidence on that object; labels alone do not qualify.
+* Karpenter NodePools and NodeClaims can reference EC2NodeClasses. Classes
+  show role or profile names and explicit subnet, security group and AMI
+  selector IDs, not tag matches, user data or resolved instances.
+* ExternalSecrets show top-level and per-entry store references (`data`
+  and `dataFrom`) and target Secret names. For `Owner` (default) and
+  `Orphan`, a Secret depends on its producing ExternalSecret in the graph.
+  If absent from the list, that Secret stays unresolved and the edge is
+  inferred. `Merge` depends on an existing Secret; `None` adds no target.
+  SecretStores and
+  ClusterSecretStores show AWS JWT service account references. Only object
+  identifiers are projected; no remote keys, templates or credentials.
+  Generators and other providers have no provider-specific projection.
+* Ingress and Gateway API references include classes, named AWS controller
+  parameters, TLS Secrets, route parents, Service backends and request
+  mirrors. Only `spec.ingressClassName` links to an IngressClass; the
+  legacy annotation identifies a controller class string. TargetGroupBindings
+  can reference a Service and a target group.
+  Cross-namespace references do not establish a ReferenceGrant, route
+  acceptance or actual traffic flow.
+* Pod and workload templates show explicit service accounts, image pull
+  Secrets, environment and volume references, including projected sources.
+  PVCs and PVs show explicit storage classes and volume or claim references;
+  EBS CSI volume IDs are metadata only; AWS inventory does not collect
+  EBS volumes. StorageClasses show the
+  provisioner. Defaults, selector matches and binding status are not inferred.
+
+#### Correlate an EKS export offline
+
+```sh
+terraformer graph --inventory regional.json --inventory iam.json \
+  --kubernetes-file objects.json \
+  --cluster-arn arn:aws:eks:us-east-1:123456789012:cluster/shop
+```
+
+Supply a regional AWS inventory including `aws_eks_cluster` and any other
+types to correlate. The global IAM inventory is optional. The ARN must
+match an observed EKS cluster by account, region and name. Only
+commercial AWS ARNs are supported. **You attest that the file came from
+that cluster**; an offline list cannot prove its origin. Use trusted
+snapshots. No cluster or AWS API is called by `graph`.
+
+Kubernetes graph nodes use the cluster ARN as account, `Kind.group` (or
+core `Kind`) as type and `namespace/name` or cluster-scoped `name` as ID.
+All Kubernetes collections are incomplete. A relationship does not imply
+management: controller-owned and other external targets keep their AWS
+ownership classification. IRSA and target group ARNs specify their own
+account and scope, including across accounts. Missing or denied targets
+remain unresolved. If an observed IAM role's path differs from the ARN,
+the full ARN remains unresolved instead of linking to the same-named role.
+
+Pod Identity requires an observed `aws_eks_pod_identity_association` for
+the exact cluster, namespace and service account, not an annotation.
+Matches to observed subnet and security group IDs or Karpenter role
+and instance profile names are inferred because the references omit
+scope. Shared network IDs use the recorded AWS owner account rather
+than the observing account. An edge establishes neither effective
+permissions nor the absence of another identity mechanism.
+
 #### Controller ownership
 
 An exact ID no longer overrides Helm ownership. Detach the object from its previous manager before adoption. Back up existing state and review removed addresses before replacing generated output: a skipped resource is **not** a request to delete it.
