@@ -117,8 +117,12 @@ func (r Report) Human(w io.Writer) error {
 type key struct{ typ, id string }
 
 func identity(typ, id string) key {
-	if typ == "aws_iam_role" {
+	switch typ {
+	case "aws_iam_role":
 		id = strings.ToLower(id)
+	case "aws_iam_role_policy_attachment", "aws_iam_user_policy_attachment", "aws_iam_group_policy_attachment":
+		name, policy, _ := strings.Cut(id, "/")
+		id = strings.ToLower(name) + "/" + policy
 	}
 	return key{typ, id}
 }
@@ -310,8 +314,16 @@ func (c *comparison) reconcile() error {
 				r.OwnerAccount = "aws"
 			}
 			s := snapshotScope(&c.snapshot)
-			if r.OwnerAccount != "" {
+			// Subscription ARN scope is the listed topic, not its subscriber.
+			if r.OwnerAccount != "" && col.Type != "aws_sns_topic_subscription" {
 				s.Account = r.OwnerAccount
+			}
+			switch col.Type {
+			case "aws_iam_role_policy_attachment", "aws_iam_user_policy_attachment", "aws_iam_group_policy_attachment":
+				_, policy, _ := strings.Cut(r.ID, "/")
+				if strings.HasPrefix(policy, "arn:") && !s.acceptPolicy(policy, &c.iamPartition) {
+					return ambiguousOwnership("conflicting attachment policy scope")
+				}
 			}
 			if !s.acceptID(r.ID, &c.iamPartition) || seen[k] {
 				return ambiguousOwnership("invalid or ambiguous inventory identity")
@@ -341,7 +353,16 @@ func (c *comparison) reconcile() error {
 				}
 			}
 			if t, ok := c.targets[k]; ok {
-				f.suggest(t, r.ID, c.occupied, c.workspaces[t.state-1].mixed)
+				w := &c.workspaces[t.state-1]
+				if canImport, _ := ProposalEligibility(col.Type); canImport && !originalType(col.Type) && !w.bound && w.providers == nil {
+					return ambiguousOwnership("catalog target requires --bind or --mapping")
+				}
+				if c.unmatchedState[col.Type] {
+					f.TargetState = t.state
+					f.Withheld = "ambiguous_state_ownership"
+				} else {
+					f.suggest(t, r.ID, c.occupied, w.mixed)
+				}
 				delete(c.targets, k)
 			}
 			c.report.Findings = append(c.report.Findings, f)
@@ -358,8 +379,14 @@ func (c *comparison) reconcile() error {
 			f.Coverage = "unsupported"
 		}
 		f.classify()
-		if f.Status == "absent" && unmatchedInventory[k.typ] {
-			f.Status = "unsupported"
+		if f.Status == "absent" {
+			switch {
+			case positiveMatchOnly(k.typ):
+				c.report.Unsupported += len(owners)
+				f.Status = "unsupported"
+			case unmatchedInventory[k.typ]:
+				f.Status = "unsupported"
+			}
 		}
 		remaining = append(remaining, f)
 	}
@@ -381,11 +408,36 @@ func ownership(typ string, r inventory.Resource) string {
 			return "unknown"
 		}
 	}
+	for _, link := range r.Links {
+		if link.Relation == "managed-by" {
+			return "external"
+		}
+	}
 	switch typ {
 	case "aws_iam_role":
 		path := r.Config["path"]
 		if strings.HasPrefix(path, "/aws-service-role/") || strings.HasPrefix(path, "/aws-reserved/") || strings.HasPrefix(r.ID, "AWSServiceRoleFor") || strings.HasPrefix(r.ID, "AWSReservedSSO_") {
 			return "external"
+		}
+	case "aws_kms_alias":
+		if strings.HasPrefix(r.ID, "alias/aws/") {
+			return "external"
+		}
+		if len(r.Evidence) == 0 || len(r.ID) > 256 || conflicts(r.Name, r.ID) || !validID("aws_kms_key", r.Config["target_key_id"]) {
+			return "unknown"
+		}
+	case "aws_eks_pod_identity_association":
+		cluster, _, _ := strings.Cut(r.ID, ",")
+		if len(r.Evidence) == 0 || r.Config["cluster_name"] != cluster {
+			return "unknown"
+		}
+		for _, link := range r.Links {
+			if link.Type == "aws_eks_addon" {
+				return "external"
+			}
+			if link.Relation == "cluster" && (link.Type != "aws_eks_cluster" || link.ID != cluster) {
+				return "unknown"
+			}
 		}
 	case "aws_security_group":
 		if r.Name == "default" {

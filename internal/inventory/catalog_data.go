@@ -26,11 +26,10 @@ func init() {
 	Register("aws_s3_bucket_ownership_controls", Capability{Service: "s3", Fields: []string{"object_ownership"}, StateID: bucket})
 	Register("aws_s3_bucket_public_access_block", Capability{Service: "s3", Fields: []string{"block_public_acls", "ignore_public_acls", "block_public_policy", "restrict_public_buckets"}, StateID: bucket})
 	Register("aws_s3_bucket_policy", Capability{Service: "s3", Fields: []string{"is_public"}, StateID: bucket})
-	// Versioning state can include an expected-owner suffix not reported by S3.
-	Register("aws_s3_bucket_versioning", Capability{Service: "s3", Fields: []string{"status", "mfa_delete"}})
-	// State can contain bucket or bucket,expectedOwner. The API cannot
-	// distinguish them, or a managed rule from the automatic SSE-S3 default.
-	Register("aws_s3_bucket_server_side_encryption_configuration", Capability{Service: "s3", Fields: []string{"algorithm", "bucket_key_enabled"}})
+	// Expected-owner suffixes must agree with the binding before comparison.
+	// A match does not distinguish explicit encryption from automatic SSE-S3.
+	Register("aws_s3_bucket_versioning", Capability{Service: "s3", Fields: []string{"status", "mfa_delete"}, StateID: bucket})
+	Register("aws_s3_bucket_server_side_encryption_configuration", Capability{Service: "s3", Fields: []string{"algorithm", "bucket_key_enabled"}, StateID: bucket})
 	Register("aws_dms_replication_subnet_group", Capability{Service: "dms", StateID: regexp.MustCompile(`^[a-z0-9._-]{1,255}$`), ImportByID: true})
 	Register("aws_dms_replication_instance", Capability{Service: "dms", Fields: []string{"instance_class", "engine_version", "multi_az"}, StateID: regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]{0,254}$`), ImportByID: true})
 	Register("aws_dms_replication_config", Capability{Service: "dms", Fields: []string{"replication_type"}, StateID: regexp.MustCompile(`^arn:aws[a-z-]*:dms:[a-z0-9-]+:[0-9]{12}:replication-config:[a-zA-Z0-9-]+$`)})
