@@ -56,6 +56,10 @@ type position struct {
 	kind string
 	item int
 }
+type fieldFinding struct {
+	kind, source, destination, field, outcome string
+}
+
 type assessment struct {
 	scope        *Observation
 	coverage     map[string]string
@@ -64,6 +68,7 @@ type assessment struct {
 	owners       map[string][]string
 	positions    map[position]string
 	decisions    []string
+	fields       map[fieldFinding]int
 	dependencies map[string][]string
 	reasons      []string
 	outcome      int
@@ -175,6 +180,22 @@ func readReview(input io.Reader) ([2]assessment, error) {
 		}
 		slices.Sort(sides[i].decisions)
 	}
+	// The outer report owns comparison findings. Match both endpoints by
+	// physical key, never by their positions in the original collections.
+	if len(r.Destination.Changes) != 0 {
+		return sides, errInvalidAssessment
+	}
+	if len(r.Changes) > 0 {
+		sides[0].fields = make(map[fieldFinding]int, len(r.Changes))
+		for _, change := range r.Changes {
+			left := sides[0].positions[position{change.Type, change.Left}]
+			right := sides[1].positions[position{change.Type, change.Right}]
+			if change.Left != 0 && left == "" || change.Right != 0 && right == "" {
+				return sides, errInvalidAssessment
+			}
+			sides[0].fields[fieldFinding{change.Type, left, right, change.Field, change.Kind}]++
+		}
+	}
 	for _, m := range r.Matches {
 		l, r := sides[0].positions[position{m.Type, m.Left}], sides[1].positions[position{m.Type, m.Right}]
 		if l == "" || r == "" || sides[0].paired[l] != "" || sides[1].paired[r] != "" {
@@ -219,6 +240,9 @@ func Diff(before, after io.Reader, show bool) (Progress, error) {
 		stale := a.scope.Completed.IsZero() || !b.scope.Completed.After(a.scope.Completed)
 		if stale {
 			add("freshness_unverified", nil, 3)
+		}
+		if !maps.Equal(a.fields, b.fields) {
+			add("configuration_changed", nil, 2)
 		}
 		if !slices.Equal(a.decisions, b.decisions) {
 			add("policy_changed", nil, 2)
