@@ -87,6 +87,9 @@ func TestInventoryBucketMetadataAbsence(t *testing.T) {
 func TestInventoryBucketPolicyCoverage(t *testing.T) {
 	const denied = `<Error><Code>AccessDenied</Code><Message>private-response</Message></Error>`
 	c := dataScan(t, "aws_s3_bucket_policy", func(req *http.Request) (*http.Response, error) {
+		if req.URL.Query().Get("bucket-region") != "us-east-1" || req.URL.Query().Has("policyStatus") {
+			t.Fatalf("expected only a regional bucket list before denial, got %s", req.URL)
+		}
 		return discoveryXML(403, denied)
 	})
 	if c.Status != inventory.Denied || c.Permission != "s3:ListAllMyBuckets" {
