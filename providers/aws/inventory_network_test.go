@@ -52,7 +52,7 @@ func scanNetworkFixture(t *testing.T, kind string, fn discoveryHTTPClient) inven
 
 func TestInventoryNetworkEC2(t *testing.T) {
 	const table = `<routeTableId>rtb-01234567</routeTableId><vpcId>vpc-12345678</vpcId><ownerId>123456789012</ownerId>
- <associationSet><item><main>true</main></item><item><main>false</main><routeTableAssociationId>rtbassoc-12345678</routeTableAssociationId><subnetId>subnet-12345678</subnetId></item></associationSet>
+ <associationSet><item><main>true</main></item><item><main>false</main><associationState><state>associated</state></associationState><routeTableAssociationId>rtbassoc-12345678</routeTableAssociationId><subnetId>subnet-12345678</subnetId></item></associationSet>
  <routeSet><item><gatewayId>local</gatewayId></item><item><natGatewayId>nat-12345678</natGatewayId></item><item><transitGatewayId>tgw-12345678</transitGatewayId></item></routeSet>`
 	const rules = `<groupId>sg-12345678</groupId><groupOwnerId>123456789012</groupOwnerId><securityGroupRuleId>sgr-12345678</securityGroupRuleId><isEgress>false</isEgress><referencedGroupInfo><groupId>sg-22222222</groupId><userId>222222222222</userId><vpcPeeringConnectionId>pcx-22222222</vpcPeeringConnectionId></referencedGroupInfo><description>private-response</description></item>
  <item><groupId>sg-12345678</groupId><groupOwnerId>123456789012</groupOwnerId><securityGroupRuleId>sgr-87654321</securityGroupRuleId><isEgress>true</isEgress><cidrIpv4>0.0.0.0/0</cidrIpv4>`
@@ -95,7 +95,7 @@ func TestInventoryNetworkEC2(t *testing.T) {
 			`<vpcEndpointId>vpce-12345678</vpcEndpointId><vpcId>vpc-12345678</vpcId><ownerId>123456789012</ownerId><requesterManaged>true</requesterManaged><policyDocument>private-response</policyDocument>`,
 			"external", "vpce-12345678", 1, "vpc-12345678", "", ""},
 		{"aws_vpc_endpoint_service", "DescribeVpcEndpointServiceConfigurations", "serviceConfigurationSet",
-			`<serviceId>vpce-svc-12345678</serviceId><networkLoadBalancerArnSet><item>arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/net/test/1234567890abcdef</item></networkLoadBalancerArnSet>`,
+			`<serviceId>vpce-svc-12345678</serviceId><serviceState>Available</serviceState><networkLoadBalancerArnSet><item>arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/net/test/1234567890abcdef</item></networkLoadBalancerArnSet>`,
 			"account", "vpce-svc-12345678", 1, "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/net/test/1234567890abcdef", "123456789012", "us-east-1"},
 		{"aws_vpc_peering_connection", "DescribeVpcPeeringConnections", "vpcPeeringConnectionSet",
 			`<vpcPeeringConnectionId>pcx-12345678</vpcPeeringConnectionId><status><code>active</code></status><requesterVpcInfo><vpcId>vpc-22222222</vpcId><region>us-west-1</region><ownerId>222222222222</ownerId></requesterVpcInfo><accepterVpcInfo><vpcId>vpc-12345678</vpcId><region>us-east-1</region><ownerId>123456789012</ownerId></accepterVpcInfo>`,
