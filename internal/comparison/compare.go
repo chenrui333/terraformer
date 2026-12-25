@@ -16,9 +16,17 @@ import (
 )
 
 type Report struct {
+	// Matches contains only observed, explicitly paired migration endpoints.
+	Matches   []Match   `json:"-"`
 	Migration []Review  `json:"migration"`
 	Compared  int       `json:"compared"`
 	Findings  []Finding `json:"findings"`
+}
+
+type Match struct {
+	Type  string `json:"type"`
+	Left  int    `json:"source_item"`
+	Right int    `json:"destination_item"`
 }
 
 // Left and Right are one-based positions within each ID-sorted collection.
@@ -34,6 +42,7 @@ type Finding struct {
 }
 
 type comparison struct {
+	migration bool
 	Report
 	left, right side
 	same        bool
@@ -91,11 +100,12 @@ func compareSnapshots(left, right inventory.Snapshot, rules io.Reader, migration
 		types[typ] = true
 	}
 	report := comparison{
-		Report: Report{Findings: []Finding{}, Migration: make([]Review, 0, len(types))},
-		left:   newSide(left, m.left, m.right),
-		right:  newSide(right, m.right, m.left),
-		rules:  m,
-		same:   !migration && left.Account == right.Account && left.Region == right.Region,
+		migration: migration,
+		Report:    Report{Findings: []Finding{}, Migration: make([]Review, 0, len(types))},
+		left:      newSide(left, m.left, m.right),
+		right:     newSide(right, m.right, m.left),
+		rules:     m,
+		same:      !migration && left.Account == right.Account && left.Region == right.Region,
 	}
 	for typ, pairs := range m.pairs {
 		for _, p := range pairs {
@@ -199,6 +209,9 @@ func (report *comparison) compareType(typ string, left, right []inventory.Resour
 		if i == 0 || j == 0 {
 			report.add(f, "drift", "presence", "mapped endpoint absent")
 			continue
+		}
+		if report.migration {
+			report.Matches = append(report.Matches, Match{Type: typ, Left: i, Right: j})
 		}
 		report.comparePair(f, left[i-1], right[j-1], p.Expected)
 	}

@@ -4,6 +4,33 @@ Start with [discovery](inventory.md) and [adoption](adoption.md). Collect a new 
 
 `migration-review` reads local files and writes to stdout. It does not contact AWS, initialize a backend, download state, generate HCL or run Terraform. Keep snapshots, states and mappings private. Treat every input as a claim you must verify, not proof of origin or freshness.
 
+## Check both sides of a move
+
+```sh
+terraformer migration-review --source east.json --destination west.json \
+  --mapping pairs.json --state east.tfstate --bind 1:aws:111111111111:us-east-1 \
+  --destination-state west.tfstate --destination-bind 1:aws:222222222222:us-west-2 \
+  --destination-context west-network.json --format markdown --detailed-exitcode
+```
+
+Use repeated `--destination-state` flags with independent numbering starting at 1.
+For mixed provider scopes use `--destination-workspaces` instead of destination
+bindings. Never supply a backup as another workspace. Repeating a file or a known
+lineage across sides stops the review. Separate lineage-less copies cannot be
+identified reliably. Context supplies prerequisites, not state owners.
+
+Destination state or context opts into JSON version 2. Without them, the original
+version 1 report and source-only checks are unchanged. `destination` is a nested
+review: its `source_item` is the item in the **destination** collection and its
+state numbers refer only to destination files. `matches` pairs one-based sorted
+collection positions by type for observed mappings. Different accounts can have
+an independently managed pair with identical names. `cross_state_conflict`
+instead identifies claims against the same scoped object; verify both lineages
+and bindings. A missing state is incomplete evidence, not an empty workspace.
+The top-level result covers both reviews. Use JSON or Markdown for both sides;
+use `graph` for separate diagrams. No report establishes current traffic or
+authorizes a cutover, deletion or state change.
+
 ## Choose a binary
 
 | Build | AWS discovery | Offline Kubernetes list and correlation | Offline AWS graph, comparison, state review | GCS publication and recovery |

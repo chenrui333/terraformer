@@ -17,6 +17,8 @@ import (
 )
 
 type migrationOptions struct {
+	destinationStates, destinationBindings, destinationContext                 []string
+	destinationWorkspaces                                                      string
 	source, destination, mapping, workspaces, cluster, objects, impact, format string
 	states, bindings, context                                                  []string
 	show, detailed                                                             bool
@@ -31,6 +33,10 @@ func newMigrationReviewCmd() *cobra.Command {
 	f := cmd.Flags()
 	f.StringVar(&o.source, "source", "", "Source AWS inventory")
 	f.StringVar(&o.destination, "destination", "", "Destination AWS inventory")
+	f.StringArrayVar(&o.destinationStates, "destination-state", nil, "Destination state snapshot (repeatable; enables two-sided review)")
+	f.StringArrayVar(&o.destinationBindings, "destination-bind", nil, "Attest a destination state: NUMBER:aws:ACCOUNT:REGION")
+	f.StringVar(&o.destinationWorkspaces, "destination-workspaces", "", "Reviewed destination workspace and alias bindings")
+	f.StringArrayVar(&o.destinationContext, "destination-context", nil, "Additional destination dependency inventory (repeatable)")
 	f.StringVar(&o.mapping, "mapping", "", "Directional comparison mapping file")
 	f.StringArrayVar(&o.states, "state", nil, "Source state snapshot (repeatable)")
 	f.StringArrayVar(&o.bindings, "bind", nil, "Attest a source state: NUMBER:aws:ACCOUNT:REGION (repeatable)")
@@ -49,7 +55,7 @@ func (o *migrationOptions) run(cmd *cobra.Command, _ []string) error {
 	if cmd.Flags().Changed("report") {
 		return errors.New("migration-review writes only to stdout")
 	}
-	for _, key := range []string{"source", "destination", "mapping", "workspaces", "cluster-arn", "kubernetes-file", "impact"} {
+	for _, key := range []string{"source", "destination", "mapping", "workspaces", "destination-workspaces", "cluster-arn", "kubernetes-file", "impact"} {
 		if f := cmd.Flags().Lookup(key); f.Changed && f.Value.String() == "" {
 			return errors.New("empty --" + key)
 		}
@@ -59,6 +65,12 @@ func (o *migrationOptions) run(cmd *cobra.Command, _ []string) error {
 	}
 	if len(o.states) == 0 && (o.workspaces != "" || len(o.bindings) > 0) {
 		return errors.New("workspace bindings require --state")
+	}
+	if len(o.destinationStates) == 0 && (o.destinationWorkspaces != "" || len(o.destinationBindings) > 0) {
+		return errors.New("destination bindings require --destination-state")
+	}
+	if (len(o.destinationStates) > 0 || len(o.destinationContext) > 0) && (o.format == "mermaid" || o.format == "dot") {
+		return errors.New("two-sided review requires json, markdown or summary; use graph for individual diagrams")
 	}
 	if o.show && o.format != "json" {
 		return errors.New("--show-identities requires --format json")
@@ -138,9 +150,10 @@ func (o *migrationOptions) review() (migration.Report, error) {
 	if err != nil {
 		return empty, err
 	}
+	var inputs adoption.StateInputs
 	var owners *adoption.Report
 	if len(o.states) > 0 {
-		r, err := adoption.CompareSnapshot(source, o.states, o.bindings, nil, o.workspaces)
+		r, err := inputs.Compare(source, o.states, o.bindings, nil, o.workspaces)
 		if err != nil {
 			return empty, workspaceDiagnostic{err}
 		}
@@ -174,5 +187,35 @@ func (o *migrationOptions) review() (migration.Report, error) {
 	if err != nil {
 		return empty, err
 	}
-	return migration.Review(source, graph, owners, diff, o.impact, o.show)
+	if len(o.destinationStates) == 0 && len(o.destinationContext) == 0 {
+		return migration.Review(source, graph, owners, diff, o.impact, o.show)
+	}
+	var destOwners *adoption.Report
+	if len(o.destinationStates) > 0 {
+		r, err := inputs.Compare(destination, o.destinationStates, o.destinationBindings, nil, o.destinationWorkspaces)
+		if err != nil {
+			return empty, destinationDiagnostic{err}
+		}
+		destOwners = &r
+	}
+	targets := []inventory.Snapshot{destination}
+	for _, path := range o.destinationContext {
+		s, err := readMigrationSnapshot(path)
+		if err != nil {
+			return empty, err
+		}
+		targets = append(targets, s)
+	}
+	destGraph, err := relationships.BuildMigration(targets)
+	if err != nil {
+		return empty, err
+	}
+	return migration.Bilateral(source, destination, graph, destGraph, owners, destOwners, diff, o.impact, o.show)
+}
+
+type destinationDiagnostic struct{ cause error }
+
+func (e destinationDiagnostic) Unwrap() error { return e.cause }
+func (e destinationDiagnostic) Error() string {
+	return "destination: " + strings.NewReplacer("--mapping", "--destination-workspaces", "--bind", "--destination-bind", "--state", "--destination-state").Replace(e.cause.Error())
 }

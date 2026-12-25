@@ -38,15 +38,17 @@ type Edge struct {
 }
 
 type Report struct {
-	Version    int        `json:"version"`
-	ExitCode   int        `json:"exit_code"`
-	Reasons    []string   `json:"reasons"`
-	Nodes      []Node     `json:"nodes"`
-	Edges      []Edge     `json:"edges"`
-	ImpactRoot int        `json:"impact_root,omitempty"`
-	Impact     []int      `json:"impact"`
-	Changes    []Change   `json:"changes"`
-	Coverage   []Coverage `json:"coverage"`
+	Destination *Report            `json:"destination,omitempty"`
+	Matches     []comparison.Match `json:"matches,omitempty"`
+	Version     int                `json:"version"`
+	ExitCode    int                `json:"exit_code"`
+	Reasons     []string           `json:"reasons"`
+	Nodes       []Node             `json:"nodes"`
+	Edges       []Edge             `json:"edges"`
+	ImpactRoot  int                `json:"impact_root,omitempty"`
+	Impact      []int              `json:"impact"`
+	Changes     []Change           `json:"changes"`
+	Coverage    []Coverage         `json:"coverage"`
 }
 
 type Coverage struct {

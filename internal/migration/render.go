@@ -24,16 +24,28 @@ func (r Report) Render(w io.Writer, format string) error {
 			fmt.Fprintln(out, "# Migration review")
 		}
 		fmt.Fprintf(out, "Review only. Observations do not authorize deletion or migration. Nodes: %d; edges: %d; outcome: %d; findings: %s\n", len(r.Nodes), len(r.Edges), r.ExitCode, strings.Join(r.Reasons, ", "))
+		if r.Destination != nil {
+			fmt.Fprintf(out, "Mapped pairs: %d. State numbers are local to each side.\n", len(r.Matches))
+			if format == "markdown" {
+				fmt.Fprintln(out, "\n## Source")
+			}
+		}
 		if r.ImpactRoot != 0 {
 			fmt.Fprintf(out, "Potential dependents of #%d (including inferred paths): %v\n", r.ImpactRoot, r.Impact)
 		}
 		if format == "markdown" {
-			fmt.Fprintln(out, "\n| Node | Source type | Item | Stage | Cycle | Dependents | States | Reasons |\n|---|---|---|---|---|---|---|---|")
+			fmt.Fprintln(out, "\n| Node | Resource type | Item | Stage | Cycle | Dependents | States | Reasons |\n|---|---|---|---|---|---|---|---|")
 			for _, n := range r.Nodes {
 				fmt.Fprintf(out, "| %d | %s | %d | %d | %d | %d | %v | %s |\n", n.Number, n.Type, n.Item, n.Stage, n.Cycle, n.Dependents, n.States, strings.Join(n.Reasons, ", "))
 			}
 			for _, c := range r.Changes {
 				fmt.Fprintf(out, "\n- %s #%d → #%d: %s (%s)\n", c.Type, c.Left, c.Right, c.Field, c.Kind)
+			}
+		}
+		if r.Destination != nil {
+			fmt.Fprintln(out, "\nDestination ownership and dependencies:")
+			if err := r.Destination.Render(out, format); err != nil {
+				return err
 			}
 		}
 	case "mermaid", "dot":
