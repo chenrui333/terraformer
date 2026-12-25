@@ -331,6 +331,12 @@ func (c *comparison) addState(data []byte, n int) error {
 		}
 		c.lineages[state.Lineage] = true
 	}
+	if c.report.LineageIDs == nil {
+		c.report.LineageIDs = make([]string, len(c.workspaces))
+	}
+	if state.Lineage != "" {
+		c.report.LineageIDs[n-1] = fmt.Sprintf("%x", sha256.Sum256([]byte(state.Lineage)))
+	}
 	verified := false
 	type object struct{ address, deposed string }
 	seen := make(map[object]bool)

@@ -52,6 +52,7 @@ func newCmdRoot(run *importRun) *cobra.Command {
 	cmd.AddCommand(newCompareCmd())
 	cmd.AddCommand(newGraphCmd())
 	cmd.AddCommand(newMigrationReviewCmd())
+	cmd.AddCommand(newMigrationDiffCmd())
 	cmd.AddCommand(newRecoverCmd())
 	cmd.AddCommand(newVersionCmd())
 	cmd.AddCommand(newAdoptCmd())

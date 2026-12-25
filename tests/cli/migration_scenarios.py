@@ -110,7 +110,21 @@ def check_bilateral(binary, profile, home, folder):
         assert not redacted.stderr and '"key":' not in redacted.stdout, label
         for account in ('111111111111', '222222222222', '333333333333', '444444444444'):
             assert account not in redacted.stdout, label
+        private = home / 'private-review.json'
+        private.write_text(p.stdout)
+        public = home / 'redacted-review.json'
+        public.write_text(redacted.stdout)
+        diff = ['migration-diff', '--before', private, '--after']
+        repeated = run([*diff, private, '--detailed-exitcode'], 3)
+        assert 'freshness_unverified' in {e['kind'] for e in json.loads(repeated.stdout)['events']}, label
+        assert '"key":' not in repeated.stdout and not repeated.stderr, label
+        rejected = run([*diff, public], 1)
+        assert not rejected.stdout and '--show-identities' in rejected.stderr, label
         for side in (review, review['destination']):
+            observation = side.pop('observation')
+            assert observation['account'] and observation['region'] and observation['partition'], label
+            assert all(not token or re.fullmatch('[a-f0-9]{64}', token)
+                       for token in observation['lineages'] or []), label
             for node in side['nodes']:
                 node.pop('key')
         assert json.loads(redacted.stdout) == review, label
