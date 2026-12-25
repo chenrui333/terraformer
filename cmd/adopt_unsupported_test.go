@@ -8,6 +8,56 @@ import (
 	"testing"
 )
 
+func TestAdoptUnboundUncollectedTypes(t *testing.T) {
+	const vpc = `{"mode":"managed","type":"aws_vpc","name":"main","provider":"provider[\"registry.terraform.io/hashicorp/aws\"]","instances":[{"attributes":{"id":"vpc-12345678","arn":"arn:aws:ec2:us-east-1:123456789012:vpc/vpc-12345678"}}]}`
+	const gateway = `{"mode":"managed","type":"aws_internet_gateway","name":"edge","provider":"provider[\"registry.terraform.io/hashicorp/aws\"]","instances":[{"attributes":{"id":"igw-12345678","arn":"arn:aws:ec2:us-east-1:123456789012:internet-gateway/igw-12345678"}}]}`
+	const member = `{"mode":"managed","type":"aws_rds_cluster_instance","name":"reader","provider":"provider[\"registry.terraform.io/hashicorp/aws\"]","instances":[{"attributes":{"id":"reader","arn":"arn:aws:rds:us-east-1:123456789012:db:reader"}}]}`
+	const bucket = `{"mode":"managed","type":"aws_s3_bucket","name":"logs","provider":"provider[\"registry.terraform.io/hashicorp/aws\"]","instances":[{"attributes":{"id":"example-logs"}}]}`
+	const snapshot = `{"version":1,"provider":"aws","account":"123456789012","region":"us-east-1","collections":[{"type":"aws_vpc","status":"complete","resources":[{"id":"vpc-12345678","ownership":"account"}]}]}`
+	inv := adoptFile(t, snapshot)
+	state := func(resources ...string) string {
+		return adoptFile(t, `{"version":4,"resources":[`+strings.Join(resources, ",")+`]}`)
+	}
+	path := state(gateway, vpc, bucket, member)
+	r := readAdoption(t, "--inventory", inv, "--state", path)
+	if r.Unsupported != 3 || len(r.Findings) != 1 || r.Findings[0].Status != "managed" || r.Findings[0].Owners[0].Address != "aws_vpc.main" {
+		t.Fatalf("unrelated catalog types changed VPC review: %+v", r)
+	}
+	for _, tc := range []struct {
+		name  string
+		flags []string
+		code  int
+	}{
+		{"unbound", nil, 5},
+		{"bound", []string{"--bind", networkScope}, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := []string{"--inventory", inv, "--state", path, "--detailed-exitcode"}
+			out, err := runAdopt(t, append(args, tc.flags...)...)
+			if code, diagnostic := ExitStatus(err); code != tc.code || diagnostic != nil || !strings.Contains(out, "aws_vpc.main") {
+				t.Fatalf("expected review with code %d, got %d: %v, %q", tc.code, code, diagnostic, out)
+			}
+		})
+	}
+	for name, path := range map[string]string{
+		"no verified scope": state(gateway),
+		"foreign region":    state(vpc, strings.Replace(gateway, "us-east-1", "us-west-2", 1)),
+		"foreign account":   state(vpc, strings.Replace(gateway, "123456789012", "210987654321", 1)),
+		"foreign provider":  state(vpc, strings.Replace(gateway, "hashicorp/aws", "other/aws", 1)),
+		"duplicate address": state(vpc, gateway, gateway),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if out, err := runAdopt(t, "--inventory", inv, "--state", path); err == nil || out != "" {
+				t.Fatalf("unsafe scope or address accepted: %q, %v", out, err)
+			}
+		})
+	}
+	selected := adoptFile(t, strings.Replace(snapshot, `"collections":[`, `"collections":[{"type":"aws_internet_gateway","status":"denied","resources":[]},`, 1))
+	if out, err := runAdopt(t, "--inventory", selected, "--state", state(vpc, gateway)); err == nil || out != "" {
+		t.Fatal("unbound selected type accepted")
+	}
+}
+
 func TestAdoptExtendedIdentityGaps(t *testing.T) {
 	const state = `{"version":4,"resources":[{"mode":"managed","type":%q,"name":"legacy","provider":"provider[\"registry.terraform.io/hashicorp/aws\"]","instances":[{"attributes":{"id":%q}}]}]}`
 	const snapshot = `{"version":1,"provider":"aws","account":"123456789012","region":"us-east-1","collections":[{"type":"aws_vpc","status":"complete","resources":[{"id":"vpc-12345678","ownership":"account"}]},{"type":%q,"status":"complete","resources":[{"id":%q,"ownership":"account"}]}]}`
