@@ -12,6 +12,9 @@ These examples cover the original six types. For the types available in your bui
 * [EKS, ECS and compute](inventory-compute.md)
 * [Load balancers and targets](inventory-lb.md)
 * [Databases and storage](inventory-data.md)
+* [EFS file systems and replication](inventory-efs.md)
+* [Log groups, flow logs and backup vaults](inventory-audit.md)
+* [Messaging, event rules and MSK](inventory-messaging.md)
 * [IAM, encryption and certificates](inventory-identity.md)
 
 Discovery does not run a Terraform plugin, refresh state or generate configuration. Keep snapshots private: names, network ranges and trusted principal identities reveal infrastructure. Role relationships list allowed principals, not effective access or trust conditions. Database snapshots describe configuration metadata, not contents. `owner_account` identifies an explicitly observed foreign AWS owner, not a Terraform workspace. Missing ownership or relationship evidence does not establish that a resource is unmanaged.
