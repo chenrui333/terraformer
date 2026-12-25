@@ -43,7 +43,11 @@ Map dependency targets too. Subnets and security groups reference `aws_vpc`; DB 
 
 Collect both ends of a resource relationship. For example, include `aws_vpc` on both sides when comparing subnets. A mapping identifies counterparts but cannot establish that either endpoint was observed. Even identical VPC IDs in two subnet records are insufficient without the VPC collections.
 
-Typed `links` are compared as sets of relation, target type and resolved counterpart. Omitted scope uses the observing snapshot; a relative ID can follow a reviewed shared resource. Explicit accounts and regions must match the observed target's actual scope. A link to a different region, a global IAM target outside the regional snapshot, or a target with no exact row remains unresolved. A mapping alone cannot supply coverage. Inferred links produce `unknown`, not drift. An unresolved link withholds a change verdict for its relationship; independent configuration changes remain visible. Neither relation names nor identifiers are printed.
+Typed `links` are compared as sets of relation, target type and resolved counterpart. Omitted scope uses the observing snapshot; a relative ID can follow a reviewed shared resource. Explicit accounts and regions must match the observed target's actual scope. A link to a different region, a global IAM target outside the regional snapshot, or a target with no exact row remains unresolved. A mapping alone cannot supply coverage. Neither relation names nor identifiers are printed.
+
+A reader may observe a VPC, subnet or security group ID but not its owner. Such an `inferred` link counts as aligned only when both links resolve to corresponding rows in complete target collections and both owners are known. Each target must be account-owned or have an explicit foreign `owner_account` bound by the mapping. Matching IDs alone, a missing counterpart or an inferred change still gives `unknown`, not drift. Other inferred links remain `unknown`.
+
+An unresolved link can explain a missing counterpart on that side. It does not erase a separate observed link on the same side. For example, if the left route table references one observed NAT gateway and one unresolved gateway, and the right has no such routes, the report shows both ambiguity and drift. Conflicting references for a single VPC or cluster remain ambiguous.
 
 ## Read the result
 
@@ -67,7 +71,7 @@ The cluster version change is expected. The worker pool still needs review becau
 
 `migration` contains one row per resource type, sorted by type. Each row names the service, preserves `left_coverage` and `right_coverage`, and counts paired resources (`compared`) and pairs with non-account ownership on either side (`ownership_review`). The two files define the account and region group; keep those labels with your report without relying on them being printed.
 
-`configuration` counts **fields across pairs**, not resources. `equal`, `expected`, `drift` and `unknown` separate equal observations, approved changes, other changes and missing or empty observations. `unobserved` counts fields absent on both sides. Types without public configuration fields contribute no field counts.
+`configuration` counts **fields across pairs**, not resources. `equal`, `expected`, `drift` and `unknown` separate equal observations, approved changes, other changes and missing or empty observations. A field absent on both sides counts as `unobserved` unless an `expected` rule names it. In that case the comparison reports `unknown` because neither value can be verified. Types without public configuration fields contribute no field counts.
 
 `readiness` shows the first applicable review step, in priority order:
 

@@ -52,14 +52,20 @@ func Compare(left, right, rules io.Reader) (Report, error) {
 	if err != nil {
 		return Report{}, fmt.Errorf("right: %w", err)
 	}
-	if err := inventory.CheckAWSScopes(l, r); err != nil {
+	return CompareSnapshots(l, r, rules)
+}
+
+// CompareSnapshots compares validated, normalized snapshots as returned by
+// inventory.Read. It does not modify either snapshot. Rules may be nil.
+func CompareSnapshots(left, right inventory.Snapshot, rules io.Reader) (Report, error) {
+	if err := inventory.CheckAWSScopes(left, right); err != nil {
 		return Report{}, err
 	}
-	if (l.Region == "global") != (r.Region == "global") {
+	if (left.Region == "global") != (right.Region == "global") {
 		return Report{}, errors.New("cannot compare global and regional snapshots")
 	}
 	types := make(map[string]bool)
-	for _, s := range []inventory.Snapshot{l, r} {
+	for _, s := range []inventory.Snapshot{left, right} {
 		if s.Provider != "aws" {
 			return Report{}, errors.New("comparison requires scoped AWS snapshots")
 		}
@@ -67,7 +73,7 @@ func Compare(left, right, rules io.Reader) (Report, error) {
 			types[c.Type] = true
 		}
 	}
-	m, err := readMapping(rules, l, r)
+	m, err := readMapping(rules, left, right)
 	if err != nil {
 		return Report{}, invalidMapping{err}
 	}
@@ -76,8 +82,10 @@ func Compare(left, right, rules io.Reader) (Report, error) {
 	}
 	report := comparison{
 		Report: Report{Findings: []Finding{}, Migration: make([]Review, 0, len(types))},
-		left:   newSide(l, m.left, m.right), right: newSide(r, m.right, m.left),
-		rules: m, same: l.Account == r.Account && l.Region == r.Region,
+		left:   newSide(left, m.left, m.right),
+		right:  newSide(right, m.right, m.left),
+		rules:  m,
+		same:   left.Account == right.Account && left.Region == right.Region,
 	}
 	for typ, pairs := range m.pairs {
 		for _, p := range pairs {
@@ -212,7 +220,7 @@ func (report *comparison) comparePair(f Finding, a, b inventory.Resource, expect
 	for _, field := range report.fields {
 		x, okX := a.Config[field]
 		y, okY := b.Config[field]
-		if !okX && !okY {
+		if !okX && !okY && !slices.ContainsFunc(expected, func(e expectation) bool { return e.Field == field }) {
 			parity.Unobserved++
 			continue
 		}
