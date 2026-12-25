@@ -53,6 +53,9 @@ type rawState struct {
 }
 
 type instance struct {
+	// A bound subscriber can own a subscription outside its topic inventory.
+	foreignTopic bool
+
 	Provider string `json:"provider"`
 	Index    any    `json:"index_key"`
 	Deposed  string `json:"deposed"`
@@ -74,6 +77,7 @@ type instance struct {
 		ARN           string `json:"arn"`
 		Region        string `json:"region"`
 		Owner         string `json:"owner_id"`
+		Topic         string `json:"topic_arn"`
 		Account       string `json:"account_id"`
 		Identifier    string `json:"identifier"`
 		ResourceID    string `json:"resource_id"`
@@ -194,6 +198,17 @@ func (i *instance) matches(s scope, typ string, bound bool, partition *string) b
 	}
 	if a.ARN == "" {
 		a.ARN = id.ARN
+	}
+	if typ == "aws_sns_topic_subscription" && validID(typ, a.ID) {
+		// Subscription ARNs use the topic account and region. The provider
+		// uses the subscriber account, even for a cross-account SQS queue.
+		arn := strings.SplitN(a.ID, ":", 6)
+		topic := a.ID[:strings.LastIndexByte(a.ID, ':')]
+		if conflicts(a.ARN, a.ID) || conflicts(a.Topic, topic) || arn[3] != s.Region || !s.acceptPartition(arn[1], partition) {
+			return false
+		}
+		i.foreignTopic = arn[4] != s.Account
+		return !i.foreignTopic || bound && a.Owner == s.Account
 	}
 	if !originalType(typ) {
 		// Check scope even for catalog instances that addState will
@@ -470,6 +485,12 @@ func (c *comparison) addState(data []byte, n int) error {
 				continue
 			}
 			verified = true
+			if i.foreignTopic {
+				// ListSubscriptionsByTopic only covers local topics. Neither
+				// account has an in-scope claim for this state projection.
+				c.report.OutOfScope++
+				continue
+			}
 			if s != current {
 				c.report.OutOfScope++
 				if validID(typ, stateID) {

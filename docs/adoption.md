@@ -115,9 +115,11 @@ These comparisons follow the [AWS provider 6.75.0 read and import contracts](htt
 | RAM principal and resource associations | Share ARN and the digest of the exact principal or resource from the provider's comma-separated pair. A recipient account is not the share owner. |
 | Route 53 record | Zone, fully qualified name, record type and digest of any routing identifier. Relative names, wildcard or escaped spellings and missing FQDNs are unsupported. Record values and alias targets are not compared. |
 
-For six types, a complete scan can confirm a match but cannot prove absence. An unmatched state owner remains visible with `unsupported` status instead of `absent`:
+For these types, a complete scan can confirm a match but cannot prove absence. An unmatched state owner remains visible with `unsupported` status instead of `absent`:
 
-- S3 versioning and encryption scans list general purpose buckets only. A never-versioned bucket also returns no configuration, while the [provider retains `Disabled`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/s3/bucket_versioning.go).
+- SNS subscription lists omit the ARN while confirmation is pending. The [provider can already have the ARN](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/sns/topic_subscription.go). The ARN identifies the topic account, not the subscriber. A foreign subscriber on a local topic remains external. A subscription to a foreign topic counts as out of scope only when the provider is bound to the subscriber, `owner_id` agrees and the topic is in the bound region and partition.
+- EC2 fleet scans do not specify IDs, so they can miss `instant` fleets.
+- S3 bucket policy, versioning and encryption scans list general purpose buckets only. A never-versioned bucket also returns no configuration, while the [provider retains `Disabled`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/s3/bucket_versioning.go).
 - RAM principal and resource associations cover only associated members of active, standard shares. For example, a [pending account invitation](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ram/principal_association.go) can already have a state owner.
 - Transit gateway routes and propagations exclude prefix-list expansions and route table announcements. The [provider lookup](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/find.go) does not apply these exclusions.
 

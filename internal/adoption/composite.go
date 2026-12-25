@@ -47,7 +47,13 @@ type parts struct {
 // by provider refresh was observable. This also applies to older snapshots.
 func positiveMatchOnly(typ string) bool {
 	switch typ {
-	case "aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration":
+	case "aws_sns_topic_subscription":
+		// PendingConfirmation hides ARNs already returned to the provider.
+		return true
+	case "aws_ec2_fleet":
+		// DescribeFleets without IDs omits instant fleets.
+		return true
+	case "aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration", "aws_s3_bucket_policy":
 		// ListBuckets excludes directory buckets. Never-versioned buckets
 		// have no observation even though the provider retains Disabled.
 		return true
@@ -146,9 +152,10 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 		return table + "/" + child, nil
 	case "aws_iam_role_policy_attachment", "aws_iam_user_policy_attachment", "aws_iam_group_policy_attachment":
 		entity, principal := a.Role, p.Role
-		if typ == "aws_iam_user_policy_attachment" {
+		switch typ {
+		case "aws_iam_user_policy_attachment":
 			entity, principal = a.User, p.User
-		} else if typ == "aws_iam_group_policy_attachment" {
+		case "aws_iam_group_policy_attachment":
 			entity, principal = a.IAMGroup, p.IAMGroup
 		}
 		if conflicts(principal, entity) || conflicts(p.Policy, a.Policy) {

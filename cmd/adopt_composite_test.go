@@ -129,15 +129,29 @@ func TestAdoptBoundProposals(t *testing.T) {
 			inv := fmt.Sprintf(compositeInventory, "us-east-1", tc.kind, tc.key, meta)
 			owned := fmt.Sprintf(compositeState, tc.kind, `"attributes":{`+tc.attrs+`}`)
 			const empty = `{"version":4,"resources":[]}`
-			for _, tt := range []struct{ inventory, state, want string }{
-				{inv, empty, `id = "` + tc.key + `"`},
-				{inv, owned, "from = " + tc.kind + ".old"},
-				{strings.Replace(inv, meta, "", 1), empty, ""},
-				{strings.Replace(inv, `"caller-account"`, `"caller-account","controller-managed"`, 1), owned, ""},
-				{strings.Replace(inv, `"complete"`, `"incomplete"`, 1), empty, ""},
+			for _, tt := range []struct {
+				inventory, state, want string
+				incomplete             bool
+			}{
+				{inv, empty, `id = "` + tc.key + `"`, false},
+				{inv, owned, "from = " + tc.kind + ".old", false},
+				{strings.Replace(inv, meta, "", 1), empty, "", false},
+				{strings.Replace(inv, `"caller-account"`, `"caller-account","controller-managed"`, 1), owned, "", false},
+				{strings.Replace(inv, `"complete"`, `"incomplete"`, 1), empty, "", true},
 			} {
 				r := readAdoption(t, "--inventory", adoptFile(t, tt.inventory), "--state", adoptFile(t, tt.state), "--bind", networkScope, "--target", "1:"+tc.kind+".new="+tc.key)
-				if len(r.Findings) != 1 || !strings.Contains(r.Findings[0].Block, tt.want) || tt.want == "" && r.Findings[0].Block != "" {
+				items := r.Findings
+				if tt.incomplete {
+					if len(items) != 2 || items[0].Item != 0 || items[0].Status != "incomplete" || items[0].Block != "" {
+						t.Fatalf("missing incomplete collection finding: %+v", r)
+					}
+					items = items[1:]
+				}
+				if len(items) != 1 || items[0].Item != 1 || items[0].TargetState != 1 {
+					t.Fatalf("missing targeted inventory item: %+v", r)
+				}
+				f := items[0]
+				if tt.want == "" && (f.Block != "" || f.Withheld == "") || tt.want != "" && !strings.Contains(f.Block, tt.want) {
 					t.Fatalf("expected %q: %+v", tt.want, r)
 				}
 			}

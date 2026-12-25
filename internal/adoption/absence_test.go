@@ -17,6 +17,9 @@ func TestCompositeStateOnlyCoverage(t *testing.T) {
 	const task = "arn:aws:ecs:us-east-1:123456789012:task-definition/worker:2"
 	const table = "tgw-rtb-0123456789abcdef0"
 	for _, tc := range []struct{ kind, attrs, want string }{
+		{"aws_sns_topic_subscription", `"id":"arn:aws:sns:us-east-1:123456789012:orders:12345678-1234-1234-1234-123456789012","pending_confirmation":true`, "unsupported"},
+		{"aws_ec2_fleet", `"id":"fleet-12345678-1234-1234-1234-123456789012","type":"instant"`, "unsupported"},
+		{"aws_s3_bucket_policy", `"id":"logs--use1-az1--x-s3","bucket":"logs--use1-az1--x-s3"`, "unsupported"},
 		{"aws_s3_bucket_versioning", `"id":"audit","bucket":"audit","versioning_configuration":[{"status":"Disabled"}]`, "unsupported"},
 		{"aws_s3_bucket_server_side_encryption_configuration", `"id":"logs--use1-az1--x-s3","bucket":"logs--use1-az1--x-s3"`, "unsupported"},
 		{"aws_ram_principal_association", `"id":"` + share + `,210987654321","resource_share_arn":"` + share + `","principal":"210987654321"`, "unsupported"},

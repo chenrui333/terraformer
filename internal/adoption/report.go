@@ -314,7 +314,8 @@ func (c *comparison) reconcile() error {
 				r.OwnerAccount = "aws"
 			}
 			s := snapshotScope(&c.snapshot)
-			if r.OwnerAccount != "" {
+			// Subscription ARN scope is the listed topic, not its subscriber.
+			if r.OwnerAccount != "" && col.Type != "aws_sns_topic_subscription" {
 				s.Account = r.OwnerAccount
 			}
 			switch col.Type {
