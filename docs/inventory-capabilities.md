@@ -13,8 +13,12 @@ Terraformer importers or all AWS provider resources. Counts are independent.
 - **Compare**: the comparator pairs identical synthetic account-owned observations
   without findings and detects presence drift when one is removed.
 - **Drift fields**: number of catalog fields individually changed on a paired
-  observation and reported as drift by name. Zero means the type declares no
-  comparison fields. The total counts fields across types, not types.
+  observation and reported as drift by name. Each field must also compare equal
+  for identical nonempty values. A missing field on one side or an explicit empty
+  value on either side must produce an unknown finding. Omission on both sides
+  must count as unobserved, with partial projection and no finding. Zero means
+  the type declares no comparison fields. The total counts fields across types,
+  not types or probe cases.
   Synthetic IDs and values exercise offline comparison, not live reader coverage,
   provider state validity, importability or full configuration parity.
 - **Match**: the catalog defines a state identity pattern. Individual IDs and scope
@@ -42,7 +46,7 @@ parallel changes, use the artifact from the combined revision, not either branch
 
 | Type | Offline | Full | Core | Empty | Compare | Drift fields | Match | Import proposal | Move proposal | Importer | Plan fixture |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Total** | 114 | 114 | 6 | 114 | 114 | 274 | 109 | 7 | 8 | 109 | 92 |
+| **Total** | 114 | 114 | 6 | 114 | 114 | 274 | 109 | 9 | 10 | 109 | 92 |
 | `aws_acm_certificate` | yes | yes | no | yes | yes | 7 | yes | no | no | yes | yes |
 | `aws_autoscaling_group` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
 | `aws_autoscaling_policy` | yes | yes | no | yes | yes | 2 | no | no | no | yes | yes |
@@ -95,7 +99,7 @@ parallel changes, use the artifact from the combined revision, not either branch
 | `aws_iam_group_policy_attachment` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_iam_instance_profile` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_iam_openid_connect_provider` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | yes |
-| `aws_iam_policy` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
+| `aws_iam_policy` | yes | yes | no | yes | yes | 3 | yes | yes | yes | yes | yes |
 | `aws_iam_role` | yes | yes | yes | yes | yes | 2 | yes | yes | yes | yes | yes |
 | `aws_iam_role_policy_attachment` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_iam_user_policy_attachment` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
@@ -131,7 +135,7 @@ parallel changes, use the artifact from the combined revision, not either branch
 | `aws_route53_health_check` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | no |
 | `aws_route53_query_log` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | no |
 | `aws_route53_record` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
-| `aws_route53_zone` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
+| `aws_route53_zone` | yes | yes | no | yes | yes | 1 | yes | yes | yes | yes | yes |
 | `aws_route_table` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_route_table_association` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_s3_bucket` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | yes |
