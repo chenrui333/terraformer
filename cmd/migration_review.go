@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package cmd
+
+import (
+	"errors"
+	"io"
+	"os"
+
+	"github.com/chenrui333/terraformer/internal/adoption"
+	"github.com/chenrui333/terraformer/internal/comparison"
+	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/migration"
+	"github.com/chenrui333/terraformer/internal/relationships"
+	"github.com/spf13/cobra"
+)
+
+type migrationOptions struct {
+	source, destination, mapping, workspaces, cluster, objects, impact, format string
+	states, bindings, context                                                  []string
+	show, detailed                                                             bool
+}
+
+func newMigrationReviewCmd() *cobra.Command {
+	var o migrationOptions
+	cmd := &cobra.Command{Use: "migration-review --source FILE --destination FILE", Args: cobra.NoArgs,
+		Short:   "Review migration dependencies, state ownership and destination gaps offline",
+		Example: `  terraformer migration-review --source east.json --destination west.json --mapping pairs.json --state network.tfstate --format markdown`,
+		RunE:    o.run}
+	f := cmd.Flags()
+	f.StringVar(&o.source, "source", "", "Source AWS inventory")
+	f.StringVar(&o.destination, "destination", "", "Destination AWS inventory")
+	f.StringVar(&o.mapping, "mapping", "", "Directional comparison mapping file")
+	f.StringArrayVar(&o.states, "state", nil, "Source state snapshot (repeatable)")
+	f.StringArrayVar(&o.bindings, "bind", nil, "Attest a source state: NUMBER:aws:ACCOUNT:REGION (repeatable)")
+	f.StringVar(&o.workspaces, "workspaces", "", "Reviewed source workspace and alias bindings")
+	f.StringArrayVar(&o.context, "context", nil, "Additional source dependency inventory, not compared (repeatable)")
+	f.StringVar(&o.objects, "kubernetes-file", "", "Local Kubernetes list for dependency analysis")
+	f.StringVar(&o.cluster, "cluster-arn", "", "EKS ARN for --kubernetes-file")
+	f.StringVar(&o.impact, "impact", "", "Full graph key to trace potential dependents")
+	f.BoolVar(&o.show, "show-identities", false, "Include sensitive node keys in JSON")
+	f.StringVar(&o.format, "format", "json", "json, markdown, summary, dot or mermaid")
+	addDetailedExitFlag(cmd, &o.detailed)
+	return cmd
+}
+
+func (o *migrationOptions) run(cmd *cobra.Command, _ []string) error {
+	if cmd.Flags().Changed("report") {
+		return errors.New("migration-review writes only to stdout")
+	}
+	for _, key := range []string{"source", "destination", "mapping", "workspaces", "cluster-arn", "kubernetes-file", "impact"} {
+		if f := cmd.Flags().Lookup(key); f.Changed && f.Value.String() == "" {
+			return errors.New("empty --" + key)
+		}
+	}
+	if o.source == "" || o.destination == "" {
+		return errors.New("provide --source and --destination AWS snapshots")
+	}
+	if len(o.states) == 0 && (o.workspaces != "" || len(o.bindings) > 0) {
+		return errors.New("workspace bindings require --state")
+	}
+	if o.show && o.format != "json" {
+		return errors.New("--show-identities requires --format json")
+	}
+	result, err := o.review()
+	if err != nil {
+		if o.detailed {
+			var invalid interface{ InvalidMapping() }
+			var ambiguous interface{ AmbiguousOwnership() }
+			var unsupported interface{ UnsupportedState() }
+			switch {
+			case errors.As(err, &invalid):
+				return reviewExit{exitInvalidMapping, err}
+			case errors.As(err, &ambiguous):
+				return reviewExit{exitAmbiguous, err}
+			case errors.As(err, &unsupported):
+				return reviewExit{exitUnsupportedState, err}
+			}
+		}
+		return err
+	}
+	if err := cmd.Context().Err(); err != nil {
+		return err
+	}
+	if err := result.Render(inventoryOutput{cmd.OutOrStdout()}, o.format); err != nil {
+		return err
+	}
+	if o.detailed && result.ExitCode != 0 {
+		return reviewExit{result.ExitCode, nil}
+	}
+	return nil
+}
+
+func readMigrationSnapshot(path string) (inventory.Snapshot, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return inventory.Snapshot{}, errors.New("cannot open migration inventory")
+	}
+	defer f.Close()
+	s, err := inventory.Read(f)
+	if err != nil {
+		return inventory.Snapshot{}, err
+	}
+	if s.Provider != "aws" {
+		return inventory.Snapshot{}, errors.New("migration inventory must be an AWS snapshot")
+	}
+	return s, nil
+}
+
+func (o *migrationOptions) review() (migration.Report, error) {
+	var empty migration.Report
+	source, err := readMigrationSnapshot(o.source)
+	if err != nil {
+		return empty, err
+	}
+	destination, err := readMigrationSnapshot(o.destination)
+	if err != nil {
+		return empty, err
+	}
+	var rules io.Reader
+	if o.mapping != "" {
+		f, err := os.Open(o.mapping)
+		if err != nil {
+			return empty, errors.New("cannot read --mapping")
+		}
+		defer f.Close()
+		rules = f
+	}
+	diff, err := comparison.CompareSnapshots(source, destination, rules)
+	if err != nil {
+		return empty, err
+	}
+	var owners *adoption.Report
+	if len(o.states) > 0 {
+		r, err := adoption.CompareSnapshot(source, o.states, o.bindings, nil, o.workspaces)
+		if err != nil {
+			return empty, err
+		}
+		owners = &r
+	}
+	snapshots := []inventory.Snapshot{source}
+	for _, path := range o.context {
+		s, err := readMigrationSnapshot(path)
+		if err != nil {
+			return empty, err
+		}
+		snapshots = append(snapshots, s)
+	}
+	if o.cluster != "" || o.objects != "" {
+		if o.cluster == "" || o.objects == "" {
+			return empty, errors.New("provide both --cluster-arn and --kubernetes-file")
+		}
+		if kubernetesGraph == nil {
+			return empty, errors.New("this build lacks Kubernetes inventory support")
+		}
+		s, err := kubernetesGraph(o.objects, o.cluster, snapshots)
+		if err != nil {
+			return empty, err
+		}
+		if err := s.Normalize(); err != nil {
+			return empty, err
+		}
+		snapshots = append(snapshots, s)
+	}
+	graph, err := relationships.Build(snapshots, nil, "", false)
+	if err != nil {
+		return empty, err
+	}
+	return migration.Review(source, graph, owners, diff, o.impact, o.show)
+}

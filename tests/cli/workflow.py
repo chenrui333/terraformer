@@ -257,6 +257,8 @@ with tempfile.TemporaryDirectory() as temp, HTTPServer(('127.0.0.1', 443), Amazo
     worker.start()
     try:
         exercise(Path(temp), api)
+        from migration_scenarios import review_scenarios
+        review_scenarios(BINARY, PROFILE, Path(temp))
     finally:
         api.shutdown()
         worker.join()
