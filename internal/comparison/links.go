@@ -17,22 +17,37 @@ type edge struct {
 	endpoint identity
 }
 
+type resolvedTarget struct {
+	endpoint   identity
+	ownerKnown bool
+}
+
+type edgeEvidence struct {
+	observed, inferred, scoped uint8
+}
+
+// Network readers can observe an exact ID without knowing who owns it.
+// Other inferred links may be guesses about the relationship itself.
+func inferredNetwork(link inventory.Link) bool {
+	return link.Type == "aws_vpc" || link.Type == "aws_subnet" || link.Type == "aws_security_group"
+}
+
 // A mapped endpoint still needs an observation in the link's actual scope.
 // In particular an explicit account must not be rewritten to a shared owner.
-func (s side) resolve(link inventory.Link, same bool, opposite side) (identity, bool) {
+func (s side) resolve(link inventory.Link, same bool, opposite side) (resolvedTarget, bool) {
 	i := s.positions[link.Type][link.ID]
 	if i == 0 || strings.TrimSpace(link.Relation) == "" || strings.TrimSpace(link.ID) == "" {
-		return identity{}, false
+		return resolvedTarget{}, false
 	}
 	r := s.collections[link.Type].Resources[i-1]
 	if link.Account != "" && link.Account != cmp.Or(r.OwnerAccount, s.account) {
-		return identity{}, false
+		return resolvedTarget{}, false
 	}
 	k := identity{link.Type, link.ID}
 	if label := s.labels[k]; label != "" {
-		return identity{"logical", label}, true
+		return resolvedTarget{identity{"logical", label}, r.Ownership == "account" || r.OwnerAccount != ""}, true
 	}
-	return k, same && r.Ownership == "account" && s.opposite[k] == "" && !opposite.external(link.Type, link.ID)
+	return resolvedTarget{k, true}, same && r.Ownership == "account" && s.opposite[k] == "" && !opposite.external(link.Type, link.ID)
 }
 
 func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource) {
@@ -54,7 +69,7 @@ func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource
 	// on that side. Conflicting single-valued references invalidate both.
 	const left, right = 1, 2
 	const both = left | right
-	observed := make(map[edge]uint8)
+	observed := make(map[edge]edgeEvidence)
 	uncertain := make(map[relation]uint8)
 	var inferred, unresolved, incomplete bool
 	collect := func(s, other side, r inventory.Resource, mask uint8) {
@@ -67,18 +82,30 @@ func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource
 			if f.Type == "aws_db_instance" && link.Type == "aws_rds_cluster" && link.Relation == "cluster" {
 				clusters++
 			}
+			inScope := link.Type != "" && (link.Region == "" || link.Region == s.region)
+			complete := s.collection(link.Type).Status == inventory.Complete && other.collection(link.Type).Status == inventory.Complete
+			if inScope && complete && (!link.Inferred || inferredNetwork(link)) {
+				if target, ok := s.resolve(link, report.same, other); ok {
+					k := edge{key, target.endpoint}
+					e := observed[k]
+					if target.ownerKnown {
+						e.scoped |= mask
+					}
+					if link.Inferred {
+						e.inferred |= mask
+					} else {
+						e.observed |= mask
+					}
+					observed[k] = e
+					return
+				}
+			}
 			switch {
 			case link.Inferred:
 				inferred = true
-			case link.Type == "" || (link.Region != "" && link.Region != s.region):
-				unresolved = true
-			case s.collection(link.Type).Status != inventory.Complete || other.collection(link.Type).Status != inventory.Complete:
+			case inScope && !complete:
 				incomplete = true
 			default:
-				if target, ok := s.resolve(link, report.same, other); ok {
-					observed[edge{key, target}] |= mask
-					return
-				}
 				unresolved = true
 			}
 			uncertain[key] |= mask
@@ -112,6 +139,14 @@ func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource
 	}
 	collect(report.left, report.right, a, left)
 	collect(report.right, report.left, b, right)
+	// A mapping names counterparts but cannot prove ownership. Only the
+	// same resolved edge with a known owner on both sides confirms inference.
+	for link, e := range observed {
+		if e.inferred != 0 && e.scoped != both {
+			inferred = true
+			uncertain[link.relation] |= e.inferred
+		}
+	}
 	if incomplete {
 		report.add(f, "unknown", "dependencies", "missing reference or incomplete target coverage")
 	}
@@ -121,8 +156,8 @@ func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource
 	if unresolved {
 		report.add(f, "ambiguous", "dependencies", "unresolved dependency")
 	}
-	for link, mask := range observed {
-		if mask|uncertain[link.relation] != both {
+	for link, e := range observed {
+		if e.observed != 0 && e.observed|e.inferred|uncertain[link.relation] != both {
 			report.add(f, "drift", "dependencies", "different relationships")
 			break
 		}

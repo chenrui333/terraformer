@@ -133,6 +133,13 @@ func TestSharedOwnerRequiresExplicitBinding(t *testing.T) {
 	if r.Compared != 3 || len(r.Findings) != 0 || r.Migration[1].OwnershipReview != 1 || r.Migration[1].Readiness != "review_ownership" {
 		t.Fatalf("reviewed owner did not resolve: %+v", r)
 	}
+	inferred := strings.Replace(shared, `"id":"shared","account":"333333333333"`, `"id":"shared","inferred":true`, 1)
+	if r := compareJSON(t, inferred, inferred, mapping); len(r.Findings) != 0 || r.Migration[1].OwnershipReview != 1 {
+		t.Fatalf("verified foreign target lost its ownership review: %+v", r)
+	}
+	if r := compareJSON(t, inferred, inferred, ""); len(r.Findings) != 3 || r.Findings[0].Kind != "unknown" {
+		t.Fatalf("matched foreign network without a reviewed mapping: %+v", r)
+	}
 	wrong := strings.Replace(shared, `"id":"shared","account":"333333333333"`, `"id":"shared","account":"111111111111"`, 1)
 	if r := compareJSON(t, shared, wrong, mapping); len(r.Findings) != 1 || r.Findings[0].Kind != "ambiguous" {
 		t.Fatalf("explicit account rewritten to foreign owner: %+v", r)
