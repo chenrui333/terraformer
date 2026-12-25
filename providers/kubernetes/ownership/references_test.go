@@ -21,6 +21,8 @@ func TestOfflineDependencies(t *testing.T) {
 		{`{"apiVersion":"karpenter.k8s.aws/v1","kind":"EC2NodeClass","spec":{"subnetSelectorTerms":[{"id":"subnet-01234567"},{"tags":{"secret":"canary"}}],"securityGroupSelectorTerms":[{"id":"sg-01234567"}],"amiSelectorTerms":[{"id":"ami-01234567"}],"userData":"canary"}}`, []string{"ami:ami-01234567", "security-group:sg-01234567", "subnet:subnet-01234567"}},
 		{`{"apiVersion":"argoproj.io/v1alpha1","kind":"Application","metadata":{"namespace":"tenant"},"spec":{"project":"web","destination":{"server":"https://kubernetes.default.svc","namespace":"shop"},"source":{"repoURL":"canary","helm":{"values":"canary","releaseName":"shop-web"}}}}`, []string{"argo-project:web", "destination-namespace:shop", "helm-render:shop:shop-web"}},
 		{`{"apiVersion":"networking.k8s.io/v1","kind":"Ingress","metadata":{"namespace":"shop","annotations":{"kubernetes.io/ingress.class":"alb"}}}`, []string{"legacy-ingress-class:alb"}},
+		{`{"apiVersion":"networking.k8s.io/v1","kind":"IngressClass","spec":{"parameters":{"apiGroup":"elbv2.k8s.aws","kind":"IngressClassParams","scope":"Namespace","namespace":"team","name":"custom"}}}`, nil},
+		{`{"apiVersion":"karpenter.k8s.aws/v1","kind":"EC2NodeClass","spec":{"role":"workers+blue@example.com"}}`, []string{"iam-role:workers+blue@example.com"}},
 	} {
 		e := inspectJSON(t, tc.object)
 		if e.Blocked || len(e.Owners) > 0 || !slices.Equal(e.Relationships, tc.want) {
