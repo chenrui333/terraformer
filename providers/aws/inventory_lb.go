@@ -87,6 +87,9 @@ func readLBInventory(ctx context.Context, cfg aws.Config, account string, c *inv
 					continue
 				}
 				if err := s.listeners(ctx, id, managed[id]); err != nil {
+					if s.childDenied(err) {
+						continue
+					}
 					return nil, err
 				}
 				continue
@@ -180,9 +183,14 @@ func lbPort(config map[string]string, port *int32) {
 
 // Once a parent page has succeeded even a first child denial is incomplete,
 // not a denial of the root permission listed for the collection.
+func (s *lbInventory) childDenied(err error) bool {
+	s.collection.Status = inventory.Incomplete
+	return awsDenied(err) && !awsCredentialRefreshFailed(err)
+}
+
 func (s *lbInventory) listeners(ctx context.Context, parent string, managed bool) error {
 	c := s.collection
-	err := inventoryPages(ctx, c, func(marker *string) (*string, error) {
+	return inventoryPages(ctx, c, func(marker *string) (*string, error) {
 		p, err := s.svc.DescribeListeners(ctx, &elb.DescribeListenersInput{LoadBalancerArn: &parent, Marker: marker})
 		if err != nil {
 			return nil, err
@@ -208,6 +216,9 @@ func (s *lbInventory) listeners(ctx context.Context, parent string, managed bool
 			external := managed || tags[id]
 			if c.Type == "aws_lb_listener_rule" {
 				if err := s.rules(ctx, id, external); err != nil {
+					if s.childDenied(err) {
+						continue
+					}
 					return nil, err
 				}
 				continue
@@ -223,6 +234,9 @@ func (s *lbInventory) listeners(ctx context.Context, parent string, managed bool
 				}
 				if c.Type == "aws_lb_listener_certificate" {
 					if err := s.certificates(ctx, id, def, external); err != nil {
+						if s.childDenied(err) {
+							continue
+						}
 						return nil, err
 					}
 				}
@@ -243,10 +257,6 @@ func (s *lbInventory) listeners(ctx context.Context, parent string, managed bool
 		}
 		return p.NextMarker, nil
 	})
-	if err != nil {
-		c.Status = inventory.Incomplete
-	}
-	return err
 }
 
 func (s *lbInventory) rules(ctx context.Context, parent string, managed bool) error {
@@ -432,7 +442,9 @@ func (s *lbInventory) groups(ctx context.Context) func(*string) (*string, error)
 			}
 			if s.collection.Type == "aws_lb_target_group_attachment" {
 				if err := s.targets(ctx, id, tg.TargetType, managed[id]); err != nil {
-					s.collection.Status = inventory.Incomplete
+					if s.childDenied(err) {
+						continue
+					}
 					return nil, err
 				}
 				continue
@@ -445,7 +457,7 @@ func (s *lbInventory) groups(ctx context.Context) func(*string) (*string, error)
 				lbLink(&r, "aws_vpc", *tg.VpcId, "vpc")
 			}
 			for _, lb := range tg.LoadBalancerArns {
-				if !s.valid("aws_lb", lb) {
+				if !s.valid("aws_lb", lb) || strings.Contains(lb, ":loadbalancer/gwy/") {
 					return nil, errLBInventory
 				}
 				lbLink(&r, "aws_lb", lb, "load-balancer")

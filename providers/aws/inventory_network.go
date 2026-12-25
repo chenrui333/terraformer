@@ -9,7 +9,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -440,13 +439,10 @@ func readNetworkVpcEndpoints(ctx context.Context, cfg aws.Config, account string
 	})
 }
 
-// PrivateLink can also reference a Gateway Load Balancer, outside the
-// ALB/NLB state matcher. Retain its exact ARN without enabling state matches.
-var privateLinkBalancer = regexp.MustCompile(`^loadbalancer/(net|gwy)/[a-zA-Z0-9-]{1,32}/[a-f0-9]{16}$`)
-
 func readNetworkVpcEndpointServiceConfigurations(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
 	client := (*ec2SDKReader)(ec2.NewFromConfig(cfg))
 	partition := inventory.AWSPartition(cfg.Region)
+	balancers, _ := inventory.Lookup("aws_lb")
 	return inventoryPages(ctx, c, func(token *string) (*string, error) {
 		p, err := client.DescribeVpcEndpointServiceConfigurations(ctx, &ec2.DescribeVpcEndpointServiceConfigurationsInput{NextToken: token})
 		if err != nil {
@@ -472,7 +468,7 @@ func readNetworkVpcEndpointServiceConfigurations(ctx context.Context, cfg aws.Co
 			}{{"loadbalancer/net/", v.NetworkLoadBalancerArns}, {"loadbalancer/gwy/", v.GatewayLoadBalancerArns}} {
 				for _, id := range group.arns {
 					lb, err := arn.Parse(id)
-					if err != nil || lb.Partition != partition || lb.Region != cfg.Region || lb.Service != "elasticloadbalancing" || !networkAccount(lb.AccountID) || !strings.HasPrefix(lb.Resource, group.prefix) || !privateLinkBalancer.MatchString(lb.Resource) {
+					if err != nil || lb.Partition != partition || lb.Region != cfg.Region || !strings.HasPrefix(lb.Resource, group.prefix) || !balancers.StateID.MatchString(id) {
 						c.Status = inventory.Incomplete
 						continue
 					}
