@@ -224,6 +224,21 @@ func TestInventoryComputeRepeatedPageItem(t *testing.T) {
 				if calls > 2 {
 					t.Fatal("continued past duplicate")
 				}
+				if calls == 2 {
+					var token string
+					if kind == "aws_ecs_task_definition" {
+						var request struct{ NextToken string }
+						if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+							t.Fatal(err)
+						}
+						token = request.NextToken
+					} else {
+						token = r.FormValue("NextToken")
+					}
+					if token != "more" {
+						t.Fatal("missing continuation")
+					}
+				}
 				switch kind {
 				case "aws_launch_template":
 					return discoveryXML(200, `<DescribeLaunchTemplatesResponse><launchTemplates><item><launchTemplateId>lt-0123456789abcdef0</launchTemplateId><launchTemplateName>pool</launchTemplateName><defaultVersionNumber>1</defaultVersionNumber><latestVersionNumber>2</latestVersionNumber></item></launchTemplates><nextToken>more</nextToken></DescribeLaunchTemplatesResponse>`)
