@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "provider": "aws",
+  "account": "222222222222",
+  "region": "us-east-1",
+  "collections": [
+    {
+      "type": "aws_vpc",
+      "status": "complete",
+      "resources": [
+        {
+          "id": "vpc-22222222222222221",
+          "ownership": "account",
+          "evidence": [
+            "caller-account"
+          ],
+          "config": {
+            "cidr": "10.21.0.0/16",
+            "tenancy": "default"
+          }
+        },
+        {
+          "id": "vpc-22222222222222222",
+          "ownership": "account",
+          "evidence": [
+            "caller-account"
+          ],
+          "config": {
+            "cidr": "10.22.0.0/16",
+            "tenancy": "default"
+          }
+        }
+      ]
+    }
+  ]
+}

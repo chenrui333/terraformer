@@ -18,15 +18,18 @@ type TerraformerWriter struct {
 
 func (t TerraformerWriter) Write(p []byte) (n int, err error) {
 	if !strings.Contains(string(p), "[TRACE]") && !strings.Contains(string(p), "[DEBUG]") { // hide TF GRPC client log messages
-		return os.Stdout.Write(p)
+		return os.Stderr.Write(p)
 	}
 	return len(p), nil
 }
 
 func main() {
 	log.SetOutput(TerraformerWriter{})
-	if err := cmd.Execute(); err != nil {
+	code, err := cmd.ExitStatus(cmd.Execute())
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+	}
+	if code != 0 {
+		os.Exit(code)
 	}
 }

@@ -21,6 +21,9 @@ func NewCmdRoot() *cobra.Command {
 
 func newCmdRoot(run *importRun) *cobra.Command {
 	cmd := &cobra.Command{
+		Use:           "terraformer",
+		Short:         "Review infrastructure or generate Terraform configuration and state",
+		Example:       "  terraformer adopt --inventory east.json --state network.tfstate\n  terraformer compare before.json after.json --json --detailed-exitcode",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Version:       terraformerVersion.Version,
@@ -40,6 +43,9 @@ func newCmdRoot(run *importRun) *cobra.Command {
 	cmd.PersistentFlags().StringVar(&run.path, "report", "", "new file for the JSON import report (must not exist)")
 	if inventorySource != nil || kubernetesInventory != nil {
 		cmd.AddCommand(newInventoryCmd(inventorySource))
+	}
+	if inventorySource != nil {
+		cmd.Example = "  terraformer inventory aws --region us-east-1 --types aws_vpc\n" + cmd.Example
 	}
 	cmd.AddCommand(newImportCmd(run))
 	cmd.AddCommand(newPlanCmd(run))
@@ -83,6 +89,44 @@ func Execute() error {
 		err = errors.New("import reported failures")
 	}
 	return errors.Join(err, run.finish())
+}
+
+const (
+	exitDrift            = 2
+	exitIncomplete       = 3
+	exitInvalidMapping   = 4
+	exitUnsupportedState = 5
+	exitAmbiguous        = 6
+)
+
+type reviewExit struct {
+	code       int
+	diagnostic error
+}
+
+func (e reviewExit) Error() string {
+	if e.diagnostic != nil {
+		return e.diagnostic.Error()
+	}
+	return "review completed with findings"
+}
+
+func (e reviewExit) Unwrap() error { return e.diagnostic }
+
+// ExitStatus distinguishes completed reviews from errors needing a diagnostic.
+func ExitStatus(err error) (int, error) {
+	if err == nil {
+		return 0, nil
+	}
+	var result reviewExit
+	if errors.As(err, &result) {
+		return result.code, result.diagnostic
+	}
+	return 1, err
+}
+
+func addDetailedExitFlag(cmd *cobra.Command, detailed *bool) {
+	cmd.Flags().BoolVar(detailed, "detailed-exitcode", false, "exit 0 clean, 1 error, 2 drift, 3 incomplete, 4 invalid mapping, 5 unsupported state, 6 ambiguous ownership or identity")
 }
 
 // Each selected provider file contributes both halves of its registration.

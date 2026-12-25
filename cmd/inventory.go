@@ -31,6 +31,7 @@ func (w inventoryOutput) Write(p []byte) (int, error) {
 
 func newInventoryCmd(read inventoryReader) *cobra.Command {
 	var region, profile, file string
+	var detailed bool
 	var kinds, sources []string
 	cmd := &cobra.Command{
 		Short: "Read inventory as JSON without generating configuration or state",
@@ -69,19 +70,30 @@ func newInventoryCmd(read inventoryReader) *cobra.Command {
 			}
 			for _, c := range snapshot.Collections {
 				if c.Status != inventory.Complete {
-					return errors.New("inventory is not complete; see collection statuses in JSON")
+					err := errors.New("inventory is not complete; check collection statuses and read permissions, then rescan before replacing a baseline")
+					if detailed {
+						return reviewExit{exitIncomplete, err}
+					}
+					return err
 				}
 			}
 			return nil
 		}}
 	if read != nil {
 		sources = append(sources, "aws")
+		addDetailedExitFlag(cmd, &detailed)
+		cmd.Example = `  terraformer inventory aws --profile audit --region us-east-1 --types aws_vpc,aws_subnet
+  terraformer inventory aws --region global --types aws_iam_role --detailed-exitcode`
 		cmd.Flags().StringVar(&profile, "profile", "", "AWS shared config profile")
 		cmd.Flags().StringVar(&region, "region", "", "one AWS region, or global for global services such as IAM and Route 53")
 		cmd.Flags().StringSliceVar(&kinds, "types", nil, "comma-separated AWS types: "+strings.Join(awsInventoryTypes, ", "))
 	}
 	if kubernetesInventory != nil {
 		sources = append(sources, "kubernetes")
+		if cmd.Example != "" {
+			cmd.Example += "\n"
+		}
+		cmd.Example += "  terraformer inventory kubernetes --file objects.json"
 		cmd.Flags().StringVar(&file, "file", "", "offline Kubernetes JSON list from kubectl get -o json --show-managed-fields")
 	}
 	cmd.Use = "inventory " + strings.Join(sources, "|")
