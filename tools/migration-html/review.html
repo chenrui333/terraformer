@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Migration review | Terraformer</title>
+<style>
+* {box-sizing:border-box}
+body {margin:auto;max-width:85rem;padding:clamp(1rem,4vw,4rem);font:1rem/1.5 system-ui;color:#163451}
+h1,h2,p {margin:0 0 .65rem} h1 {font-size:clamp(2rem,5vw,3.5rem);letter-spacing:-.05em;line-height:1.1}
+h2 {font-size:1.25rem;margin-top:1.3rem}
+header {border-left:.55rem solid #006862;padding-left:1rem;margin:1rem 0 2rem}
+header:has(.Blocked) {border-color:#97203e}
+.Blocked {color:#97203e} .Review {color:#885112} .Observed {color:#006862}
+strong {font-weight:650} summary,button {cursor:pointer;color:#005a85;font-weight:600}
+summary {padding:.65rem 0} details {border-block:1px solid #ccdce5}
+nav {display:flex;gap:.6rem;flex-wrap:wrap;margin:1rem 0;align-items:center}
+button,input,select {background:white;border:1px solid #93adbd;border-radius:.4rem;padding:.5rem .7rem;font:inherit;color:inherit;max-width:100%}
+button {color:#005a85;font-weight:600} button:hover,tr:hover,thead {background:#edf6fa}
+:focus-visible {outline:3px solid #006862;outline-offset:2px}
+input {flex:1 1 15rem} .scroll {overflow:auto} table {width:100%;border-collapse:collapse;text-align:left;font-size:.94rem}
+th,td {padding:.65rem;border-bottom:1px solid #ccdce5} td button {border:0;text-decoration:underline;text-align:left;overflow-wrap:anywhere;min-width:10rem}
+dialog {color:inherit;width:min(38rem,95vw);border:0;border-radius:.6rem;padding:1.5rem;overflow-wrap:anywhere}
+dialog::backdrop {background:#16345188} dialog button {margin:.25rem} dialog h2 {margin-top:.5rem}
+li {margin-bottom:.6rem;max-width:75ch} #count {margin-right:auto} small {display:block}
+</style>
+<main>
+<h1>Migration review</h1>
+<noscript>Enable JavaScript locally to inspect this report.</noscript>
+<header id="overview"></header>
+<details><summary id="coverageTitle">Collection coverage</summary>
+<div class="scroll"><table><thead><tr><th>Collection</th><th>Source</th><th>Destination</th></tr></thead><tbody id="coverage"></tbody></table></div>
+<p id="changes"></p></details>
+<h2>Review nodes</h2>
+<p>Select a node for guidance and neighbors. Stages group reviews, not actions. State numbers restart on each side.</p>
+<nav aria-label="Filter nodes">
+<input id="search" type="search" aria-label="Search nodes" placeholder="Search type, number or reason" autocomplete="off" spellcheck="false">
+<select id="severity" aria-label="Severity"><option value="">All severities</option></select>
+<select id="side" aria-label="Side"><option value="">Both sides</option></select>
+<select id="stage" aria-label="Stage"><option value="">All stages</option></select>
+</nav>
+<div class="scroll"><table><thead><tr><th>Node</th><th>Severity</th><th>Stage</th><th>Ownership</th><th>Reasons</th></tr></thead><tbody id="rows"></tbody></table></div>
+<nav aria-label="Pages"><span id="count" role="status"></span><button id="prev">Previous</button><button id="next">Next</button></nav>
+</main>
+<dialog aria-labelledby="title"><button id="close">Close</button><button id="back">Back</button><section id="detail"></section></dialog>
+<script type="application/json" id="data"><!--report--></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const {sides, pairs} = JSON.parse($('data').textContent);
+const names = ['Source', 'Destination'];
+const outcomes = {0:'Observations aligned', 2:'Review drift or ownership', 3:'Incomplete evidence', 5:'Unsupported state', 6:'Manual review required'};
+const words = s => s.replaceAll('_', ' ');
+function add(parent, tag, text = '') {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  parent.append(el);
+  return el;
+}
+function guidance(parent, reasons) {
+  const list = add(parent, 'ul');
+  for (const reason of reasons) {
+    const r = reason.replace(/^destination_/, '');
+    let advice = 'Check the original report and confirm scope with the responsible owner.';
+    if (/duplicate|conflict|partition|state_out|other_side_owner/.test(r)) advice = 'Verify state lineages, provider bindings and account boundaries before resolving claims.';
+    else if (/dependency|cycle|shared/.test(r)) advice = 'Trace prerequisites and consumers. Verify inferred links and review cycles together.';
+    else if (/state_not|ownership|external|state_only/.test(r)) advice = 'Collect authoritative states and check controllers. Missing evidence does not mean unowned.';
+    else if (/discovery|observ|missing_destination/.test(r)) advice = 'Check permissions and collection scope. Repeat incomplete scans and verify omitted configuration separately.';
+    else if (/drift|identity|unexpected|expected_difference/.test(r)) advice = 'Verify directed mappings and compare approved differences with current configuration.';
+    add(list, 'li', words(reason) + ': ' + advice);
+  }
+}
+const nodes = [];
+const indexes = sides.map((side, i) => {
+  const index = new Map();
+  for (const n of side.nodes) {
+    n.label = `${names[i]} #${n.number} · ${n.type}`;
+    n.side = names[i];
+    n.level = n.blocked ? 'Blocked' : n.cycle || !n.stage || n.reasons.includes('shared') || n.reasons.includes('unrecognized') ? 'Review' : 'Observed';
+    n.owner = n.ownership + (n.states.length ? ' · state ' + n.states.join(', ') : ' · no local state listed');
+    if (n.other_side_states.length) n.owner += ` · ${names[1-i]} state ` + n.other_side_states.join(', ');
+    n.search = [n.label, n.owner, ...n.reasons, ...n.reasons.map(words)].join(' ').toLowerCase();
+    n.requires = []; n.consumers = []; n.matches = [];
+    nodes.push(n);
+    index.set(n.number, n);
+  }
+  for (const e of side.edges) {
+    const a = index.get(e.start), b = index.get(e.end);
+    const note = (e.inferred ? ' (inferred)' : '') + (e.cross ? ' (cross-account)' : '');
+    a.requires.push([b, note]); b.consumers.push([a, note]);
+  }
+  return index;
+});
+for (const [left, right] of pairs) {
+  const a = indexes[0].get(left), b = indexes[1].get(right);
+  a.matches.push([b, '']); b.matches.push([a, '']);
+}
+const report = sides[0], summary = $('overview');
+const levels = ['Blocked', 'Review', 'Observed'];
+add(summary, 'h2', outcomes[report.code] + ` (exit ${report.code})`).className = report.code ? 'Blocked' : 'Observed';
+add(summary, 'p', `${nodes.length} nodes · ${sides.reduce((sum,s) => sum+s.edges.length,0)} edges · ` +
+  (sides.length === 2 ? `Mapped pairs: ${pairs.length}` : 'Source ownership only'));
+for (const level of levels) $('severity').add(new Option(`${level} (${nodes.filter(n => n.level === level).length})`, level));
+for (const [i,s] of sides.entries()) $('side').add(new Option(`${names[i]} (${s.nodes.length})`, names[i]));
+$('side').hidden = sides.length === 1;
+for (const stage of [...new Set(nodes.map(n => n.stage))].sort((a,b) => a-b)) $('stage').add(new Option(stage ? 'Stage '+stage : 'Unresolved', stage));
+add(summary, 'p', 'Scan completion: ' + sides.map((s,i) => `${names[i]}: ${s.completed || 'unavailable'}`).join(' · '));
+add(summary, 'p', 'Redacted evidence only. No result authorizes cutover, deletion or state changes.');
+guidance(summary, report.reasons);
+if (sides.length === 2) {
+  const extra = sides[1].reasons.filter(r => !report.reasons.includes('destination_' + r));
+  if (extra.length) guidance(summary, extra.map(r => 'destination_' + r));
+}
+const gaps = report.coverage.filter(c => c.source !== 'complete' || c.destination !== 'complete');
+$('coverageTitle').textContent = report.coverage.length ? `Collection coverage: ${gaps.length} of ${report.coverage.length} with gaps` : 'No collection coverage reported';
+for (const c of report.coverage) {
+  const row = add($('coverage'), 'tr');
+  add(row,'td',c.type);
+  for (const status of [c.source,c.destination]) add(row,'td',words(status)).className = status === 'complete' ? 'Observed' : 'Blocked';
+}
+const totals = new Map();
+for (const kind of report.changes) totals.set(kind, (totals.get(kind) || 0)+1);
+$('changes').textContent = 'Comparison findings: ' + ([...totals].map(([k,v]) => `${k} ${v}`).join(', ') || 'none reported');
+const dialog = document.querySelector('dialog'), trail = [];
+function inspect(n) {
+  trail.push(n);
+  $('back').hidden = trail.length === 1;
+  const panel = $('detail');
+  panel.replaceChildren();
+  add(panel,'h2',n.label).id = 'title';
+  add(panel,'p',`${n.level} · ${n.owner} · ${n.item ? 'collection item '+n.item : 'context or reference'}`);
+  add(panel,'p',(n.stage ? 'Stage '+n.stage : 'Unresolved stage') + (n.cycle ? ' · cycle '+n.cycle : ''));
+  guidance(panel,n.reasons);
+  for (const [title, links] of [['Mapped counterpart',n.matches],['Prerequisites',n.requires],['Consumers',n.consumers]]) {
+    if (!links.length) continue;
+    add(panel,'h2',title);
+    for (const [other,note] of links) add(panel,'button',other.label+note).onclick = () => inspect(other);
+  }
+  if (!n.requires.length && !n.consumers.length) add(panel,'p','No direct edges reported. This does not establish disuse.');
+  if (!dialog.open) dialog.showModal();
+  $('close').focus(); dialog.scrollTop = 0;
+}
+$('close').onclick = () => dialog.close();
+dialog.onclose = () => { trail.length = 0; };
+$('back').onclick = () => { trail.pop(); inspect(trail.pop()); };
+let filtered, offset;
+const size = 50;
+function draw() {
+  $('rows').replaceChildren();
+  for (const n of filtered.slice(offset,offset+size)) {
+    const row = add($('rows'),'tr');
+    add(add(row,'td'),'button',n.label).onclick = () => inspect(n);
+    add(row,'td',n.level).className = n.level;
+    add(row,'td',n.stage || 'Unresolved');
+    add(row,'td',n.owner);
+    add(row,'td',n.reasons.map(words).join(', '));
+  }
+  $('count').textContent = filtered.length ? `${offset+1}–${Math.min(filtered.length,offset+size)} of ${filtered.length} nodes` : 'No nodes to show. Check filters and coverage.';
+  $('prev').disabled = !offset;
+  $('next').disabled = offset+size >= filtered.length;
+}
+function filter() {
+  const q = $('search').value.trim().toLowerCase();
+  filtered = nodes.filter(n => n.search.includes(q) && (!$('severity').value || n.level === $('severity').value)
+    && (!$('side').value || n.side === $('side').value) && (!$('stage').value || n.stage === Number($('stage').value)));
+  offset = 0; draw();
+}
+for (const id of ['search','severity','side','stage']) $(id).oninput = filter;
+$('prev').onclick = () => { offset -= size; draw(); };
+$('next').onclick = () => { offset += size; draw(); };
+filter();
+</script>
+</html>
