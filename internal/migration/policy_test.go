@@ -24,6 +24,7 @@ func TestPolicyEvidence(t *testing.T) {
 	}
 	run := func(declarations string, show bool) (Report, error) {
 		r, d := makeSide(), makeSide()
+		r.Changes, d.Changes = []Change{}, []Change{}
 		r.Version = 2
 		r.Destination = &d
 		if !show {
