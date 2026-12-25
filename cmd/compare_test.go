@@ -134,7 +134,7 @@ func TestCompareOffline(t *testing.T) {
 		t.Fatalf("missing human configuration parity: %s", human)
 	}
 	unmapped := run()
-	if strings.Count(unmapped, "ambiguous") != 6 || strings.Contains(unmapped, "\ndrift ") {
+	if strings.Count(unmapped, "ambiguous") != 6 || strings.Contains(unmapped, "drift") {
 		t.Fatalf("inferred cross-account identity: %s", unmapped)
 	}
 }

@@ -54,7 +54,7 @@ func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource
 	// own relationship, never an unrelated observed change on the same row.
 	observed := make(map[edge]uint8)
 	uncertain := make(map[relation]bool)
-	var inferred, unresolved, incomplete, untyped bool
+	var inferred, unresolved, incomplete bool
 	collect := func(s, other side, r inventory.Resource, mask uint8) {
 		vpcs, clusters := 0, 0
 		add := func(link inventory.Link) {
@@ -68,9 +68,7 @@ func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource
 			switch {
 			case link.Inferred:
 				inferred = true
-			case link.Type == "":
-				untyped, unresolved = true, true
-			case link.Region != "" && link.Region != s.region:
+			case link.Type == "" || (link.Region != "" && link.Region != s.region):
 				unresolved = true
 			case s.collection(link.Type).Status != inventory.Complete || other.collection(link.Type).Status != inventory.Complete:
 				incomplete = true
@@ -120,9 +118,6 @@ func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource
 	}
 	if unresolved {
 		report.add(f, "ambiguous", "dependencies", "unresolved dependency")
-	}
-	if untyped {
-		return
 	}
 	for link, mask := range observed {
 		if mask != 3 && !uncertain[link.relation] {

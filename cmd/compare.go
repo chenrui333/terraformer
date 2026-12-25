@@ -97,7 +97,7 @@ func writeHumanComparison(out io.Writer, report comparison.Report) error {
 	}
 	for _, r := range report.Migration {
 		p := r.Configuration
-		if _, err := fmt.Fprintf(out, "%s %s: %s; coverage=%s/%s pairs=%d ownership_review=%d; fields equal=%d expected=%d drift=%d unknown=%d unobserved=%d\n",
+		if _, err := fmt.Fprintf(out, "%s %s: %s; coverage=%s/%s pairs=%d ownership_review=%d; fields equal=%d expected=%d changed=%d unknown=%d unobserved=%d\n",
 			r.Service, r.Type, r.Readiness, r.Left, r.Right, r.Compared, r.OwnershipReview, p.Equal, p.Expected, p.Drift, p.Unknown, p.Unobserved); err != nil {
 			return err
 		}
