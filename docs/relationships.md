@@ -18,6 +18,8 @@ For a shared AWS resource, an explicit `owner_account` on the participant's obse
 
 If the owner and participant report the same relative inferred link or legacy dependency on a shared resource, the graph uses the owner's view when the participant did not observe the target or both views mark it provider-managed. For example, a shared subnet can reference a VPC that the participant cannot read. The edge remains inferred. This does not override an explicit target account, a foreign owner mapping or a distinct local target.
 
+Without an owner observation, two participants can agree on a relative inferred or legacy dependency without knowing who owns its target. For example, when both scan a shared subnet but neither scans its VPC, the report keeps an unresolved VPC reference in each participant's account. These are separate observations, not proof of two VPCs. Explicit target accounts, IAM principal ARNs and observed local targets retain their scopes; conflicting views still stop the report.
+
 ## Explain a path or narrow a review
 
 ```sh
