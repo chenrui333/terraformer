@@ -30,8 +30,9 @@ with a reviewed mapping. These checks run offline on files you supply.
 
 Keep the original snapshots and back up each state. Collect new inventories
 in separate files, checking the exit status and collection coverage before
-using them. Supply one current local state per workspace in the order
-recorded in `--workspaces`. Run a separate adoption review for destination
+using them. Match the first `--state` to `state: 1` in `--workspaces`,
+the second to `state: 2`, and so on, regardless of the order of entries
+in the mapping file. Run a separate adoption review for destination
 state: `migration-review` checks source ownership only.
 
 ```sh
@@ -56,6 +57,8 @@ intentionally incomplete to avoid reading sensitive configuration.
   and unknown owners even in the same scope. Comparing default resources
   can therefore report ambiguity instead of agreement. Missing observations
   do not count as expected differences.
+  IAM trust comparison uses the full principal ARN; a derived graph link
+  does not require a second scan of the trusted account.
 * Incomplete Kubernetes lists, duplicate identity fields and missing
   namespaces on known namespaced kinds are rejected. Preserve the original
   inputs and collect the missing metadata rather than assigning defaults.
