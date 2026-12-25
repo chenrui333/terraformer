@@ -10,7 +10,7 @@ For an **offline walkthrough**, run from a source checkout with `terraformer` on
 terraformer inventory aws --profile audit --region us-east-1 --types aws_vpc
 ```
 
-Verify the account and region in the JSON before proceeding. This scan calls STS GetCallerIdentity and EC2 DescribeVpcs. Other supported regional types are `aws_subnet`, `aws_security_group`, `aws_db_instance` and `aws_rds_cluster`. Scan `aws_iam_role` separately with `--region global`. See [inventory coverage](inventory.md).
+Verify the account and region in the JSON before proceeding. This scan calls STS GetCallerIdentity and EC2 DescribeVpcs. Run `terraformer inventory --help` for the types in your build. For example, the default and infra builds can also collect `aws_internet_gateway` with EC2 DescribeInternetGateways; infra-core cannot. Scan `aws_iam_role` separately with `--region global`. See [inventory coverage](inventory.md).
 
 ## 2. Save a complete snapshot
 
@@ -68,6 +68,49 @@ terraformer adopt --inventory "$review/east.json" --state "$review/network.json"
 ```
 
 Review the same-state `moved` and new `import` blocks against a fresh plan before making any change. No blocks are suggested without targets. If a suggestion is withheld, resolve the underlying ambiguity instead of bypassing it.
+
+## 7. Review EKS dependencies across two inventories
+
+Use these separate offline examples from the checkout root. All five builds can review saved AWS snapshots, including the cluster builds that cannot collect them.
+
+```sh
+eks=cmd/testdata/compare
+terraformer compare "$eks/eks-east.json" "$eks/eks-west.json" \
+  --mapping "$eks/eks-pairs.json" --json --detailed-exitcode
+```
+
+Expect exit **2**: the cluster version change was approved, but the worker capacity changed from `ON_DEMAND` to `SPOT`. Run the next commands separately if your shell exits on nonzero status.
+
+```sh
+terraformer graph --inventory "$eks/eks-east.json" --inventory "$eks/eks-west.json"
+terraformer graph --inventory "$eks/eks-east.json" --inventory "$eks/eks-west.json" \
+  --root 'aws/111111111111/us-east-1/aws_eks_cluster/east-blue' --reverse --format dot
+```
+
+Copy the root key from the first report. Reverse traversal selects the eastern worker pool, not the similarly named western pool. The DOT arrow still points from worker pool to cluster. See [relationships](relationships.md).
+
+## 8. Check workspace ownership and cluster references
+
+This example uses a different account. Keep the states in the reviewed order: the [workspace mapping](adoption.md) pins each position to a state lineage.
+
+```sh
+ws=internal/adoption/testdata/workspaces
+terraformer adopt --inventory "$ws/east.json" --state "$ws/platform.json" \
+  --state "$ws/application.json" --mapping "$ws/workspaces.json" --format json --detailed-exitcode
+```
+
+Expect exit **6**. The summary counts the same duplicate VPC once in each workspace, not two distinct VPCs. Replace `east.json` with `west.json` for a clean review of one managed VPC and four out-of-scope instances.
+
+With a default, cluster or cluster-identity binary, inspect the synthetic Kubernetes list and correlate it with the eastern snapshot:
+
+```sh
+objects=cmd/testdata/inventory/kubernetes.json
+terraformer inventory kubernetes --file "$objects"
+terraformer graph --inventory "$ws/east.json" --kubernetes-file "$objects" \
+  --cluster-arn arn:aws:eks:us-east-1:123456789012:cluster/example-prod
+```
+
+The `shop/api` ServiceAccount references an IAM role that remains unresolved because no global IAM inventory was supplied. This does not prove the role is absent. For real exports, verify the list came from that cluster and contains every page before [correlating it](kubernetes.md#correlate-an-eks-export-offline).
 
 ## Automation
 
