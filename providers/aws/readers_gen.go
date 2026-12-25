@@ -870,6 +870,10 @@ func (c *ec2SDKReader) DescribeFastSnapshotRestores(ctx context.Context, in *ec2
 	return (*ec2.Client)(c).DescribeFastSnapshotRestores(ctx, in, opts...)
 }
 
+func (c *ec2SDKReader) DescribeFleets(ctx context.Context, in *ec2.DescribeFleetsInput, opts ...func(*ec2.Options)) (*ec2.DescribeFleetsOutput, error) {
+	return (*ec2.Client)(c).DescribeFleets(ctx, in, opts...)
+}
+
 func (c *ec2SDKReader) DescribeFlowLogs(ctx context.Context, in *ec2.DescribeFlowLogsInput, opts ...func(*ec2.Options)) (*ec2.DescribeFlowLogsOutput, error) {
 	return (*ec2.Client)(c).DescribeFlowLogs(ctx, in, opts...)
 }
@@ -1190,6 +1194,10 @@ func (c *eksSDKReader) DescribeAccessEntry(ctx context.Context, in *eks.Describe
 
 func (c *eksSDKReader) DescribeCluster(ctx context.Context, in *eks.DescribeClusterInput, opts ...func(*eks.Options)) (*eks.DescribeClusterOutput, error) {
 	return (*eks.Client)(c).DescribeCluster(ctx, in, opts...)
+}
+
+func (c *eksSDKReader) DescribeFargateProfile(ctx context.Context, in *eks.DescribeFargateProfileInput, opts ...func(*eks.Options)) (*eks.DescribeFargateProfileOutput, error) {
+	return (*eks.Client)(c).DescribeFargateProfile(ctx, in, opts...)
 }
 
 func (c *eksSDKReader) DescribeNodegroup(ctx context.Context, in *eks.DescribeNodegroupInput, opts ...func(*eks.Options)) (*eks.DescribeNodegroupOutput, error) {
