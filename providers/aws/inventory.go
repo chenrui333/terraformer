@@ -171,9 +171,11 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 	var ec *ec2SDKReader
 	var db *rdsSDKReader
 	var roles *iamSDKReader
+	var roleNames map[string]bool
 	switch c.Type {
 	case "aws_iam_role":
 		roles = (*iamSDKReader)(iam.NewFromConfig(cfg))
+		roleNames = make(map[string]bool)
 		arnPrefix = "arn:" + caller.partition + ":iam::" + account + ":role"
 	case "aws_db_instance", "aws_rds_cluster":
 		db = (*rdsSDKReader)(rds.NewFromConfig(cfg))
@@ -225,15 +227,17 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 			for _, v := range p.Roles {
 				name := aws.ToString(v.RoleName)
 				path := aws.ToString(v.Path)
-				if !strings.HasPrefix(path, "/") || !strings.HasSuffix(path, "/") || aws.ToString(v.Arn) != arnPrefix+path+name {
+				if !validIAMPath(path) || !identityID(c.Type, name) || aws.ToString(v.Arn) != arnPrefix+path+name || roleNames[name] {
 					c.Status = inventory.Incomplete
 					continue
 				}
-				deps, err := trustedPrincipals(aws.ToString(v.AssumeRolePolicyDocument))
+				roleNames[name] = true
+				deps, links, err := inventoryRoleTrust(aws.ToString(v.AssumeRolePolicyDocument), caller.partition)
 				if err != nil {
 					c.Status = inventory.Incomplete
 				}
-				addObservation(c, account, name, name, account, strings.HasPrefix(path, "/aws-service-role/") || strings.HasPrefix(path, "/aws-reserved/"), map[string]string{"path": path, "max_session_seconds": strconv.Itoa(int(aws.ToInt32(v.MaxSessionDuration)))}, deps...)
+				item := addObservation(c, account, name, name, account, strings.HasPrefix(path, "/aws-service-role/") || strings.HasPrefix(path, "/aws-reserved/"), map[string]string{"path": path, "max_session_seconds": strconv.Itoa(int(aws.ToInt32(v.MaxSessionDuration)))}, deps...)
+				item.Links = links
 			}
 		case "aws_db_instance":
 			p, err := db.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{Marker: token})
@@ -317,28 +321,39 @@ func checkInventoryDB(item *inventory.Resource, status *string) {
 
 // Keep principal edges only; never copy inline policies or conditions.
 func trustedPrincipals(raw string) ([]string, error) {
-	data, err := url.PathUnescape(raw)
-	if err != nil {
-		return nil, err
+	data := strings.TrimSpace(raw)
+	if !strings.HasPrefix(data, "{") {
+		var err error
+		data, err = url.PathUnescape(data)
+		if err != nil {
+			return nil, errors.New("invalid trust encoding")
+		}
 	}
-	var doc struct{ Statement json.RawMessage }
-	if json.Unmarshal([]byte(data), &doc) != nil || len(doc.Statement) == 0 {
+	var doc struct {
+		Version   string
+		ID        string `json:"Id"`
+		Statement json.RawMessage
+	}
+	if problems, err := strict.UnmarshalStrict([]byte(data), &doc); err != nil || len(problems) != 0 || len(doc.Statement) == 0 {
 		return nil, errors.New("invalid trust policy")
 	}
 	if doc.Statement[0] == '{' {
 		doc.Statement = append(append([]byte{'['}, doc.Statement...), ']')
 	}
 	var statements []struct {
-		Effect    string
-		Principal json.RawMessage
+		Sid, Effect                                                     string
+		Principal, Action, Condition, Resource, NotAction, NotPrincipal json.RawMessage
 	}
-	if json.Unmarshal(doc.Statement, &statements) != nil || len(statements) == 0 {
+	if problems, err := strict.UnmarshalStrict(doc.Statement, &statements); err != nil || len(problems) != 0 || len(statements) == 0 {
 		return nil, errors.New("invalid trust statements")
 	}
 	var ids []string
 	for _, s := range statements {
-		if s.Effect != "Allow" {
+		if s.Effect == "Deny" {
 			continue
+		}
+		if s.Effect != "Allow" || len(s.NotPrincipal) != 0 {
+			return nil, errors.New("invalid trust statement")
 		}
 		var principal map[string]json.RawMessage
 		if string(s.Principal) == `"*"` {
