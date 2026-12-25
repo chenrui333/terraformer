@@ -67,17 +67,17 @@ type assessment struct {
 	outcome   int
 }
 
-var invalidAssessment = errors.New("expected a complete two-sided version 2 review with --show-identities and scoped observations")
+var errInvalidAssessment = errors.New("expected a complete two-sided version 2 review with --show-identities and scoped observations")
 
 func indexReview(r *Report, destination bool, opposite *Observation) (assessment, error) {
 	a := assessment{scope: r.Observation, coverage: map[string]string{}, objects: map[string]*Node{}, paired: map[string]string{}, owners: map[string][]string{}, positions: map[position]string{}, reasons: r.Reasons, outcome: r.ExitCode}
 	slices.Sort(a.reasons)
 	if a.scope == nil || a.scope.Partition == "" || a.scope.Account == "" || a.scope.Region == "" || len(r.Coverage) == 0 || r.Nodes == nil || r.Reasons == nil {
-		return a, invalidAssessment
+		return a, errInvalidAssessment
 	}
 	for _, c := range r.Coverage {
 		if _, exists := a.coverage[c.Type]; exists {
-			return a, invalidAssessment
+			return a, errInvalidAssessment
 		}
 		status := c.Source
 		if destination {
@@ -93,22 +93,22 @@ func indexReview(r *Report, destination bool, opposite *Observation) (assessment
 		parts := strings.Split(n.Key, "/")
 		pos := position{n.Type, n.Item}
 		if len(parts) != 5 || parts[0] != "aws" || parts[2] != a.scope.Region || parts[3] != n.Type || parts[4] == "" || n.Item < 1 || a.objects[n.Key] != nil || a.positions[pos] != "" || a.coverage[n.Type] == "" || n.Reasons == nil {
-			return a, invalidAssessment
+			return a, errInvalidAssessment
 		}
 		if _, ok := inventory.Lookup(n.Type); !ok {
-			return a, invalidAssessment
+			return a, errInvalidAssessment
 		}
 		a.objects[n.Key] = n
 		a.positions[pos] = n.Key
 		for _, state := range n.States {
 			if state < 1 || state > len(a.scope.Lineages) {
-				return a, invalidAssessment
+				return a, errInvalidAssessment
 			}
 			a.owners[n.Key] = append(a.owners[n.Key], a.scope.Lineages[state-1])
 		}
 		for _, state := range n.OtherStates {
 			if opposite == nil || state < 1 || state > len(opposite.Lineages) {
-				return a, invalidAssessment
+				return a, errInvalidAssessment
 			}
 			lineage := opposite.Lineages[state-1]
 			if lineage != "" {
@@ -126,7 +126,7 @@ func readReview(input io.Reader) ([2]assessment, error) {
 	var sides [2]assessment
 	limited := &io.LimitedReader{R: input, N: (512 << 20) + 1}
 	if json.UnmarshalRead(limited, &r, json.RejectUnknownMembers(true)) != nil || limited.N == 0 || r.Version != 2 || r.Destination == nil || r.Destination.Destination != nil || r.Destination.Version != 1 {
-		return sides, invalidAssessment
+		return sides, errInvalidAssessment
 	}
 	reports := [2]*Report{&r, r.Destination}
 	for i, report := range reports {
@@ -139,7 +139,7 @@ func readReview(input io.Reader) ([2]assessment, error) {
 	for _, m := range r.Matches {
 		l, r := sides[0].positions[position{m.Type, m.Left}], sides[1].positions[position{m.Type, m.Right}]
 		if l == "" || r == "" || sides[0].paired[l] != "" || sides[1].paired[r] != "" {
-			return sides, invalidAssessment
+			return sides, errInvalidAssessment
 		}
 		sides[0].paired[l] = r
 		sides[1].paired[r] = l
