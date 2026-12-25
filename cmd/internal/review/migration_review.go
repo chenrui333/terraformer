@@ -17,7 +17,7 @@ import (
 )
 
 type migrationOptions struct {
-	kubernetesGraph                                                           KubernetesGraph
+	kubernetesGraph                                                            KubernetesGraph
 	destinationStates, destinationBindings, destinationContext                 []string
 	destinationWorkspaces                                                      string
 	source, destination, mapping, workspaces, cluster, objects, impact, format string
