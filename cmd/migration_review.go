@@ -162,7 +162,7 @@ func (o *migrationOptions) review() (migration.Report, error) {
 		}
 		snapshots = append(snapshots, s)
 	}
-	graph, err := relationships.Build(snapshots, nil, "", false)
+	graph, err := relationships.BuildMigration(snapshots)
 	if err != nil {
 		return empty, err
 	}

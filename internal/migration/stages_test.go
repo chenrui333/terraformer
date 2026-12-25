@@ -19,7 +19,7 @@ func reviewStages(t *testing.T, snapshots ...inventory.Snapshot) Report {
 			t.Fatal(err)
 		}
 	}
-	graph, err := relationships.Build(snapshots, nil, "", false)
+	graph, err := relationships.BuildMigration(snapshots)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,6 +55,12 @@ func TestMigrationReaderDependencies(t *testing.T) {
 			if r.ExitCode != 3 || !slices.Contains(r.Reasons, "missing_dependency") || !r.Edges[0].Inferred {
 				t.Fatal(r)
 			}
+			consumer.Dependencies = []string{"target", "other"}
+			s.Collections[1].Resources = append(s.Collections[1].Resources, inventory.Resource{ID: "other", Ownership: "account"})
+			r = reviewStages(t, s)
+			if r.ExitCode != 3 || !slices.Contains(r.Reasons, "inferred_dependency") {
+				t.Fatal("multiple scalar targets presented as exact", r)
+			}
 			consumer.Dependencies = nil
 			consumer.Links = []inventory.Link{{Type: tc.to, ID: "target", Relation: "legacy", Inferred: true}}
 			r = reviewStages(t, s)
@@ -76,6 +82,17 @@ func TestMigrationIAMPrincipals(t *testing.T) {
 	r := reviewStages(t, s)
 	if r.ExitCode != 0 || len(r.Nodes) != 2 || !slices.Equal(r.Edges, []Edge{{From: 1, To: 2}}) || r.Nodes[0].Stage != 2 {
 		t.Errorf("literal principals duplicated typed trust: %+v", r)
+	}
+	ordinary, err := relationships.Build([]inventory.Snapshot{s}, nil, "", false)
+	if err != nil || len(ordinary.Edges) != 3 || len(ordinary.Nodes) != 4 {
+		t.Fatal("graph lost legacy principals", ordinary, err)
+	}
+	regional := inventory.Snapshot{Version: 1, Provider: "aws", Account: account, Region: "us-east-1", Collections: []inventory.Collection{
+		{Type: "aws_vpc", Status: inventory.Complete, Resources: []inventory.Resource{{ID: "vpc", Ownership: "account"}}},
+	}}
+	r = reviewStages(t, regional, s)
+	if r.ExitCode != 3 || !slices.Contains(r.Reasons, "inferred_dependency") {
+		t.Fatal("context trust was not compared", r)
 	}
 	s.Collections[0].Resources = s.Collections[0].Resources[:1]
 	r = reviewStages(t, s)

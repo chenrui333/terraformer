@@ -54,6 +54,16 @@ func (r *Report) dependencies(graph relationships.Report, index map[string]int, 
 			}
 			for _, dep := range outgoing[n.Number] {
 				other := &r.Nodes[dep-1]
+				if graph.Nodes[dep-1].Unresolved {
+					// Only omitted generated Secrets have outgoing edges
+					// without an observation. Their generators are observed
+					// nodes in this or an earlier SCC. Count their depth,
+					// keeping the missing Secret itself at stage zero.
+					for _, producer := range outgoing[dep] {
+						stage = max(stage, r.Nodes[producer-1].Stage+1)
+					}
+					continue
+				}
 				if other.Stage == 0 {
 					continue
 				}

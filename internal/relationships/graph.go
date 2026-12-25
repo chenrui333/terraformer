@@ -152,6 +152,17 @@ func compareReference(a, b Reference) int {
 // Build combines independently normalized snapshots. Reject overlapping collections:
 // a newer observation must not silently hide an earlier denial or conflicting edge.
 func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bool) (Report, error) {
+	return build(snapshots, extra, root, reverse, false)
+}
+
+// BuildMigration treats the first snapshot as the comparison source. Its
+// trust principals are compared as literals, not as untyped resources.
+// Typed links and dependencies from context remain part of the review.
+func BuildMigration(snapshots []inventory.Snapshot) (Report, error) {
+	return build(snapshots, nil, "", false, true)
+}
+
+func build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse, migration bool) (Report, error) {
 	if len(snapshots) == 0 || reverse && root == "" {
 		return Report{}, errors.New("graph needs inventory input and reverse traversal needs a root")
 	}
@@ -199,7 +210,7 @@ func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bo
 		refs = append(refs, Reference{From: from, To: to, Relation: e.Relation, Inferred: e.Inferred, CrossAccount: crossAccount(e.From, e.To)})
 	}
 	views := sharedViews{}
-	if len(shared) != 0 {
+	if migration || len(shared) != 0 {
 		for _, s := range snapshots {
 			if s.Provider == "aws" {
 				for _, c := range s.Collections {
@@ -208,7 +219,7 @@ func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bo
 			}
 		}
 	}
-	for _, s := range snapshots {
+	for snapshot, s := range snapshots {
 		for _, c := range s.Collections {
 			from := Identity{Provider: s.Provider, Account: s.Account, Region: s.Region, Type: c.Type}
 			scope := strings.TrimSuffix(from.Key(), "/")
@@ -262,6 +273,9 @@ func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bo
 					if id == "" {
 						return Report{}, errors.New("missing legacy dependency ID")
 					}
+					if migration && snapshot == 0 && from.Provider == "aws" && from.Type == "aws_iam_role" {
+						continue
+					}
 					e := legacy(from, id)
 					e.From = source
 					if owner != nil && from.Type != "aws_iam_role" {
@@ -270,6 +284,13 @@ func Build(snapshots []inventory.Snapshot, extra []Edge, root string, reverse bo
 						}
 					}
 					e.To = aliases.resolve(e.To)
+					// Only the original scalar reader contracts establish an
+					// exact type. Never upgrade an inferred Link by its label.
+					if migration && e.To.Type != "" && len(r.Dependencies) == 1 && views.lookup(e.To) != nil {
+						e.Inferred = slices.ContainsFunc(r.Links, func(l inventory.Link) bool {
+							return l.Type == e.To.Type && (l.Relation == "vpc" || l.Relation == "cluster")
+						})
+					}
 					add(key, e)
 				}
 				// Compare normalized outgoing references, not the spelling of
