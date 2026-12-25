@@ -274,8 +274,8 @@ github.com/aws/aws-sdk-go-v2/service/codepipeline v1.59.2 h1:LPSslBBewK9pMG4SDnr
 github.com/aws/aws-sdk-go-v2/service/codepipeline v1.59.2/go.mod h1://Ss5qcjM5xSxxYAVZpIBfg7j8MZTkpxjAKvuwhPuWM=
 github.com/aws/aws-sdk-go-v2/service/cognitoidentity v1.44.2 h1:x5hKofdQ+RmpQ02VEGRqH6RrruKcDUdsi63S8aGs3O8=
 github.com/aws/aws-sdk-go-v2/service/cognitoidentity v1.44.2/go.mod h1:Q+f5kCKUVAbFi/3Uin+UxYmYZcjE8nw7ASkYGbF/kcE=
-github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider v1.82.2 h1:DkOlzZAKqHzRwL+O1TLU2kChQneYo6gurFDLFPtO7Zw=
-github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider v1.82.2/go.mod h1:nhzxwV0+FEUn6I9ZsCzLJpuSAbwWFBdPj9McLshJUoI=
+github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider v1.83.0 h1:nPL9MPQJqT4ZatQ6qz3YbHZMZnifSkE7zI/w+rmoD1U=
+github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider v1.83.0/go.mod h1:2+dcUFif+RXMGS3u7fT2Bf/jBmyw6nKomk8pKQCwYu4=
 github.com/aws/aws-sdk-go-v2/service/comprehend v1.52.2 h1:fs6lShnAv1TTPoCyKvgAPu6FW+97JAxSIZ5ZpY2mln0=
 github.com/aws/aws-sdk-go-v2/service/comprehend v1.52.2/go.mod h1:pCL5tvyCCITkajopvUFYaWJq2rGhxaXsCVQNRrzO9LU=
 github.com/aws/aws-sdk-go-v2/service/configservice v1.78.2 h1:mLkAiavdD7zpkkBYQ+FQoduqWXqRgqwgqoi9EEV7Ri8=
@@ -298,8 +298,8 @@ github.com/aws/aws-sdk-go-v2/service/docdb v1.61.2 h1:+Be3EZXiHC2VeihEv5medaDXf/
 github.com/aws/aws-sdk-go-v2/service/docdb v1.61.2/go.mod h1:lnGxGZfwxWuJ7Gc6FSN5YxCSRhhdm2g3zmQUnGVLFBA=
 github.com/aws/aws-sdk-go-v2/service/dynamodb v1.76.2 h1:PcFUteZWP/S+kJbtjvZJbO6JZRu55F4V8tXrK2o+HS0=
 github.com/aws/aws-sdk-go-v2/service/dynamodb v1.76.2/go.mod h1:gdoolcL5fMBI7Yoly6ccoT+KK27yc01rqyQj8JsXfEM=
-github.com/aws/aws-sdk-go-v2/service/ec2 v1.357.0 h1:GD+nDYJ2RVfALqA6m2mpRDP+YUQumrt5SWaW0rhNTrY=
-github.com/aws/aws-sdk-go-v2/service/ec2 v1.357.0/go.mod h1:pq032Hh/0ysJf3obADMJxDg8YVlsSJ/aXy3Mk3V6nII=
+github.com/aws/aws-sdk-go-v2/service/ec2 v1.358.0 h1:JeA3SM5JOo+m1HNH00lsk71YNkRbQM2ec5h2oJ5/Lwo=
+github.com/aws/aws-sdk-go-v2/service/ec2 v1.358.0/go.mod h1:pq032Hh/0ysJf3obADMJxDg8YVlsSJ/aXy3Mk3V6nII=
 github.com/aws/aws-sdk-go-v2/service/ecr v1.72.2 h1:wzIG01d3G/hKmZ6Q5bdonK2VFbTkSzJbQslfjMwdrZM=
 github.com/aws/aws-sdk-go-v2/service/ecr v1.72.2/go.mod h1:atFV6DNybYq9C7qfyRsatfWFRX9WgOMsaY2mHEsnzfo=
 github.com/aws/aws-sdk-go-v2/service/ecrpublic v1.50.2 h1:E5T+jTbXwuZaGtdJn9MxK+mrfXCLkM/pUGO32jj+2nA=
@@ -366,8 +366,8 @@ github.com/aws/aws-sdk-go-v2/service/lexmodelsv2 v1.74.2 h1:Y/zjhkmrPAKcbekWJWJJ
 github.com/aws/aws-sdk-go-v2/service/lexmodelsv2 v1.74.2/go.mod h1:UucL9In1vcj/fODiSc18jzHvmmwth0G9Sf+Ank+pkkQ=
 github.com/aws/aws-sdk-go-v2/service/mediaconvert v1.111.2 h1:Aj5a+/a/bOtFv85AYne5yeLJX30QFhw3meAAujidtTg=
 github.com/aws/aws-sdk-go-v2/service/mediaconvert v1.111.2/go.mod h1:IQ+xKWMrM7EoHwmBKMmyQlJVlpQn6FGvRFu61GJQJAk=
-github.com/aws/aws-sdk-go-v2/service/medialive v1.121.2 h1:wiMsIjQkQfoqmt6RZsek7aMOZrEHT4PBdH/atH04Lxc=
-github.com/aws/aws-sdk-go-v2/service/medialive v1.121.2/go.mod h1:/Ol65YjecpkFzC9N6FnFXwPctq0+UYze3enusH377T0=
+github.com/aws/aws-sdk-go-v2/service/medialive v1.122.0 h1:r1zX86/LEJji6yXIgY37ZukavvaPEiJWapQzGSAu+o0=
+github.com/aws/aws-sdk-go-v2/service/medialive v1.122.0/go.mod h1:NwI/GtLjM9FW6gbIm17F2AYAIn1NNeDwbCff9aX2EUs=
 github.com/aws/aws-sdk-go-v2/service/mediapackage v1.50.2 h1:AM8ZlG9vyim0O65g3r62NKSTvunyK7NLQVHWDErn1Fw=
 github.com/aws/aws-sdk-go-v2/service/mediapackage v1.50.2/go.mod h1:uzlkQJtlHAj2svaQ9Iie4p66U6+2jrihi191gaQpvHQ=
 github.com/aws/aws-sdk-go-v2/service/mediapackagev2 v1.55.2 h1:yvf+2yzTj+eItE8KjyhZwiSEfTVo0rltwN61NLJKRwo=
@@ -422,8 +422,8 @@ github.com/aws/aws-sdk-go-v2/service/s3control v1.84.2 h1:J7/1FxcONtDJSkcYNbhuZA
 github.com/aws/aws-sdk-go-v2/service/s3control v1.84.2/go.mod h1:pSd+f5hcgVaUOWP1CkMIndzhXhLW3Xdj/yBfu5EfxzE=
 github.com/aws/aws-sdk-go-v2/service/s3tables v1.31.2 h1:ld2imuGnK8iixVyOsctzTqE+z1lOtmw3DGk963Ot1DE=
 github.com/aws/aws-sdk-go-v2/service/s3tables v1.31.2/go.mod h1:5WGsT9CEB2dmIBrnCB/C+/ki1qxYpX/7KVnffMbPy9w=
-github.com/aws/aws-sdk-go-v2/service/sagemaker v1.301.0 h1:I8gYrKJ1kHdQn0hvZNz24h61s7yAEiIraCbL4n9bwcw=
-github.com/aws/aws-sdk-go-v2/service/sagemaker v1.301.0/go.mod h1:ErHdzav6gT48YmGee5cd1ic/q078eXCB7MulcFZFkVE=
+github.com/aws/aws-sdk-go-v2/service/sagemaker v1.302.0 h1:7a3pFkChyaZLeX45kRLwSnAK4Ofi+1UV5YDZXkNJYxY=
+github.com/aws/aws-sdk-go-v2/service/sagemaker v1.302.0/go.mod h1:rH9FQU3BI6biwmDDxiwZespKKDZG4JoGjCXVEihnYvM=
 github.com/aws/aws-sdk-go-v2/service/scheduler v1.29.2 h1:gzZjcaCGzIHnusQVKCxRtKPNb65DwCUAjIwb24+Xcao=
 github.com/aws/aws-sdk-go-v2/service/scheduler v1.29.2/go.mod h1:L2qLxzFTZoSMVG8W0A0mkHaq0o0F8bKGiGrVSkR/XaM=
 github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.53.2 h1:b9yy427O1t0Ah2UVLET7ZkOtkeurZueLyfyFhDSRs6g=
