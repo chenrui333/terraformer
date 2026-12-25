@@ -378,8 +378,14 @@ func (c *comparison) reconcile() error {
 			f.Coverage = "unsupported"
 		}
 		f.classify()
-		if f.Status == "absent" && unmatchedInventory[k.typ] {
-			f.Status = "unsupported"
+		if f.Status == "absent" {
+			switch {
+			case positiveMatchOnly(k.typ):
+				c.report.Unsupported += len(owners)
+				f.Status = "unsupported"
+			case unmatchedInventory[k.typ]:
+				f.Status = "unsupported"
+			}
 		}
 		remaining = append(remaining, f)
 	}

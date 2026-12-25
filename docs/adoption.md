@@ -115,6 +115,12 @@ These comparisons follow the [AWS provider 6.75.0 read and import contracts](htt
 | RAM principal and resource associations | Share ARN and the digest of the exact principal or resource from the provider's comma-separated pair. A recipient account is not the share owner. |
 | Route 53 record | Zone, fully qualified name, record type and digest of any routing identifier. Relative names, wildcard or escaped spellings and missing FQDNs are unsupported. Record values and alias targets are not compared. |
 
+For six types, a complete scan can confirm a match but cannot prove absence. An unmatched state owner remains visible with `unsupported` status instead of `absent`:
+
+- S3 versioning and encryption scans list general purpose buckets only. A never-versioned bucket also returns no configuration, while the [provider retains `Disabled`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/s3/bucket_versioning.go).
+- RAM principal and resource associations cover only associated members of active, standard shares. For example, a [pending account invitation](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ram/principal_association.go) can already have a state owner.
+- Transit gateway routes and propagations exclude prefix-list expansions and route table announcements. The [provider lookup](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/find.go) does not apply these exclusions.
+
 Two observations still cannot be joined safely:
 
 - [Load balancer target attachments](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/elbv2/target_group_attachment.go), including the `aws_alb` spelling: health observations may resolve a port or availability zone omitted in state. Do not infer a match from the target alone.

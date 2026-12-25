@@ -43,6 +43,25 @@ type parts struct {
 	Set         string `json:"set_identifier"`
 }
 
+// Complete means the collector finished, not that every variant retained
+// by provider refresh was observable. This also applies to older snapshots.
+func positiveMatchOnly(typ string) bool {
+	switch typ {
+	case "aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration":
+		// ListBuckets excludes directory buckets. Never-versioned buckets
+		// have no observation even though the provider retains Disabled.
+		return true
+	case "aws_ram_principal_association", "aws_ram_resource_association":
+		// Only ASSOCIATED members of active standard shares are listed.
+		return true
+	case "aws_ec2_transit_gateway_route", "aws_ec2_transit_gateway_route_table_propagation":
+		// Prefix-list expansions and announcements are filtered before
+		// collection. The provider's two-part lookup has no such filter.
+		return true
+	}
+	return false
+}
+
 const conflict = ambiguousOwnership("conflicting composite identity or scope")
 
 // Return an empty key for a projection we cannot prove. A conflict, unlike
