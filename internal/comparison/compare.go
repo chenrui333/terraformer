@@ -58,6 +58,9 @@ func Compare(left, right, rules io.Reader) (Report, error) {
 // CompareSnapshots compares validated, normalized snapshots as returned by
 // inventory.Read. It does not modify either snapshot. Rules may be nil.
 func CompareSnapshots(left, right inventory.Snapshot, rules io.Reader) (Report, error) {
+	if err := inventory.CheckAWSScopes(left, right); err != nil {
+		return Report{}, err
+	}
 	if (left.Region == "global") != (right.Region == "global") {
 		return Report{}, errors.New("cannot compare global and regional snapshots")
 	}
