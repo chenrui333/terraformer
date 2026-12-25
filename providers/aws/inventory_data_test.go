@@ -221,12 +221,18 @@ func TestInventoryDataRegionalTables(t *testing.T) {
 					if err != nil || calls != 3 || !strings.Contains(string(body), `"ExclusiveStartTableName":"app"`) {
 						t.Fatal("missing table continuation")
 					}
+					if mode == "denied" {
+						return discoveryXML(200, `{"TableNames":["other"]}`)
+					}
 					if mode == "duplicate" {
 						return discoveryXML(200, `{"TableNames":["app"]}`)
 					}
 					return discoveryXML(200, `{"TableNames":[]}`)
 				case "DynamoDB_20120810.DescribeTable":
 					if mode == "denied" {
+						if calls == 4 {
+							return discoveryXML(200, `{"Table":{"TableName":"other","TableArn":"arn:aws:dynamodb:us-east-1:123456789012:table/other"}}`)
+						}
 						return discoveryXML(403, `{"__type":"AccessDeniedException","message":"private-response"}`)
 					}
 					return discoveryXML(200, `{"Table":{"TableName":"app","TableStatus":"ACTIVE","TableArn":"arn:aws:dynamodb:us-east-1:123456789012:table/app","DeletionProtectionEnabled":false,"Replicas":[{"RegionName":"eu-west-1"}],"AttributeDefinitions":[{"AttributeName":"private-response","AttributeType":"S"}]}}`)
@@ -249,7 +255,7 @@ func TestInventoryDataRegionalTables(t *testing.T) {
 			}
 			c := dataScan(t, "aws_dynamodb_table", svc)
 			if mode == "denied" {
-				if c.Status != "incomplete" || c.Permission != "" {
+				if c.Status != "incomplete" || c.Permission != "" || len(c.Resources) != 1 || c.Resources[0].ID != "other" {
 					t.Fatal(c)
 				}
 				return

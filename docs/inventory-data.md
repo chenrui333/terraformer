@@ -9,6 +9,8 @@ terraformer inventory aws --profile audit --region us-east-1 --types aws_s3_buck
 
 `--types` selects whole collections, not individual names. A relationship does not trigger discovery of its target. To compare account or region boundaries, collect each target scope separately. Names alone do not establish ownership. Default-looking groups, global replicas, unsettled resources and objects without ownership evidence are not automatic adoption candidates.
 
+A foreign owner in a validated resource ARN is recorded in `owner_account`, not treated as a caller-owned name. An ARN from the wrong partition or region makes the collection incomplete. For table, domain and replication detail reads, a per-item failure leaves coverage incomplete but does not hide later readable siblings.
+
 | Type | Read permissions | Identity and scope |
 | --- | --- | --- |
 | `aws_db_subnet_group` | `rds:DescribeDBSubnetGroups` | Group name; VPC and subnet references. |
