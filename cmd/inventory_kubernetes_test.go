@@ -43,7 +43,7 @@ func TestOfflineClusterInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	const want = `{"version":1,"provider":"kubernetes","scope":"snapshot","resources":[` +
-		`{"apiVersion":"v1","kind":"Secret","namespace":"shop","name":"web","ownership":"external","owners":["ownerReference:external-secrets.io/v1:ExternalSecret/web"],"blocked":true,"metadata_only":true},` +
+		`{"apiVersion":"v1","kind":"Secret","namespace":"shop","name":"web","ownership":"external","owners":["ownerReference:external-secrets.io/v1:ExternalSecret/web"],"relationships":["generated-by:shop:web"],"blocked":true,"metadata_only":true},` +
 		`{"apiVersion":"v1","kind":"ServiceAccount","namespace":"shop","name":"api","ownership":"unknown","relationships":["irsa:arn:aws:iam::123456789012:role/api"],"blocked":false,"metadata_only":false},` +
 		`{"apiVersion":"v1","kind":"ServiceAccount","namespace":"test","name":"api","ownership":"hint","hints":["helm:label"],"blocked":false,"metadata_only":false},` +
 		`{"apiVersion":"apps/v1","kind":"Deployment","namespace":"shop","name":"web","ownership":"external","owners":["argocd:store","managedFields:argocd-controller"],"blocked":true,"metadata_only":false},` +

@@ -109,6 +109,8 @@ func localReferenceType(relation string) string {
 		return "Secret"
 	case "config-map":
 		return "ConfigMap"
+	case "generated-by":
+		return "ExternalSecret.external-secrets.io"
 	case "cluster-secret-store":
 		return "ClusterSecretStore.external-secrets.io"
 	case "secret-store":

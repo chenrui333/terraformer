@@ -2,7 +2,20 @@
 
 package ownership
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"errors"
+
+	strict "sigs.k8s.io/json"
+)
+
+func decodeReferences(spec json.RawMessage, dst any) error {
+	problems, err := strict.UnmarshalStrict(spec, dst, strict.DisallowDuplicateFields)
+	if err != nil || len(problems) != 0 {
+		return errors.New("invalid External Secrets references")
+	}
+	return nil
+}
 
 // ExternalSecretReferences projects only Kubernetes object identifiers from
 // offline input. Do not decode provider credentials, remote keys or templates.
@@ -12,14 +25,26 @@ func (e *Evidence) ExternalSecretReferences(kind, namespace, name string, spec j
 	}
 	switch kind {
 	case "ExternalSecret":
-		type store struct{ Kind, Name string }
-		type entry struct{ SourceRef struct{ StoreRef store } }
-		var refs struct {
-			SecretStoreRef store
-			Data, DataFrom []entry
-			Target         struct{ Name, CreationPolicy string }
+		type store struct {
+			Kind string `json:"kind"`
+			Name string `json:"name"`
 		}
-		if err := json.Unmarshal(spec, &refs); err != nil {
+		type entry struct {
+			SourceRef struct {
+				StoreRef store `json:"storeRef"`
+			} `json:"sourceRef"`
+		}
+		var refs struct {
+			SecretStoreRef store   `json:"secretStoreRef"`
+			Data           []entry `json:"data"`
+			DataFrom       []entry `json:"dataFrom"`
+			Target         struct {
+				Name           string    `json:"name"`
+				CreationPolicy string    `json:"creationPolicy"`
+				Manifest       *struct{} `json:"manifest"`
+			} `json:"target"`
+		}
+		if err := decodeReferences(spec, &refs); err != nil {
 			return err
 		}
 		addStore := func(ref store) {
@@ -35,6 +60,9 @@ func (e *Evidence) ExternalSecretReferences(kind, namespace, name string, spec j
 			for _, item := range entries {
 				addStore(item.SourceRef.StoreRef)
 			}
+		}
+		if refs.Target.Manifest != nil {
+			break // A custom manifest is not a generated Secret.
 		}
 		target := refs.Target.Name
 		if target == "" {
@@ -52,13 +80,16 @@ func (e *Evidence) ExternalSecretReferences(kind, namespace, name string, spec j
 				AWS struct {
 					Auth struct {
 						JWT struct {
-							ServiceAccountRef struct{ Name, Namespace string }
-						}
-					}
-				}
-			}
+							ServiceAccountRef struct {
+								Name      string `json:"name"`
+								Namespace string `json:"namespace"`
+							} `json:"serviceAccountRef"`
+						} `json:"jwt"`
+					} `json:"auth"`
+				} `json:"aws"`
+			} `json:"provider"`
 		}
-		if err := json.Unmarshal(spec, &refs); err != nil {
+		if err := decodeReferences(spec, &refs); err != nil {
 			return err
 		}
 		sa := refs.Provider.AWS.Auth.JWT.ServiceAccountRef
