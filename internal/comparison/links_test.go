@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package comparison
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+const linked = `{"version":1,"provider":"aws","account":"111111111111","region":"us-east-1","collections":[
+	{"type":"aws_db_instance","status":"complete","resources":[{"id":"db-A","ownership":"account","config":{"engine":"postgres","engine_version":"16","private_key":"never printed"},"links":[{"relation":"private-network","type":"aws_vpc","id":"shared","account":"111111111111","region":"us-east-1"}]}]},
+	{"type":"aws_vpc","status":"complete","resources":[{"id":"shared","name":"same","ownership":"account"},{"id":"other","name":"same","ownership":"account"}]}]}`
+
+const migrationPairs = `{"left":{"account":"111111111111","region":"us-east-1"},"right":{"account":"222222222222","region":"us-west-2"},"pairs":[
+	{"logical_id":"database","type":"aws_db_instance","left":"db-A","right":"db-B","expected":[{"field":"engine_version","left":"16","right":"17"}]},
+	{"logical_id":"network","type":"aws_vpc","left":"shared","right":"new"},
+	{"logical_id":"other","type":"aws_vpc","left":"other","right":"other"}]}`
+
+func TestTypedMigration(t *testing.T) {
+	right := strings.NewReplacer("111111111111", "222222222222", "us-east-1", "us-west-2", "shared", "new", "db-A", "db-B", `"16"`, `"17"`).Replace(linked)
+	for _, tc := range []struct{ name, change, kind, readiness string }{
+		{"mapped", `"id":"new"`, "", "partial_projection"},
+		{"retargeted", `"id":"other"`, "drift", "review_changes"},
+		{"unresolved name", `"id":"same"`, "ambiguous", "resolve_identity"},
+		{"inferred", `"id":"other","inferred":true`, "unknown", "incomplete"},
+		{"foreign ID collision", `"id":"new","account":"333333333333"`, "ambiguous", "resolve_identity"},
+		{"wrong region", `"id":"new","region":"us-east-1"`, "ambiguous", "resolve_identity"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			destination := strings.Replace(right, `"id":"new","account":"222222222222","region":"us-west-2"`, tc.change, 1)
+			r := compareJSON(t, linked, destination, migrationPairs)
+			if r.Compared != 3 || len(r.Migration) != 2 || r.Migration[0].Readiness != tc.readiness {
+				t.Fatalf("wrong configuration parity or readiness: %+v", r)
+			}
+			if p := r.Migration[0].Configuration; p.Equal != 1 || p.Expected != 1 || p.Unobserved == 0 || p.Unknown+p.Drift != 0 {
+				t.Fatalf("unexpected configuration parity: %+v", p)
+			}
+			if len(r.Findings) == 0 || r.Findings[0].Kind != "expected" || r.Findings[0].Field != "engine_version" {
+				t.Fatalf("missing scoped exception: %+v", r)
+			}
+			if tc.kind == "" && len(r.Findings) != 1 || tc.kind != "" && (len(r.Findings) != 2 || r.Findings[1].Field != "dependencies" || r.Findings[1].Kind != tc.kind) {
+				t.Fatalf("unexpected relationship verdict: %+v", r)
+			}
+			data, err := json.Marshal(r)
+			if err != nil || strings.Contains(string(data), "private") || strings.Contains(string(data), "333333333333") {
+				t.Fatalf("non-public metadata in output: %s (%v)", data, err)
+			}
+		})
+	}
+}
+
+func TestSharedOwnerRequiresExplicitBinding(t *testing.T) {
+	shared := strings.Replace(linked, `"id":"shared","name":"same","ownership":"account"`, `"id":"shared","ownership":"external","owner_account":"333333333333"`, 1)
+	shared = strings.Replace(shared, `"id":"shared","account":"111111111111"`, `"id":"shared","account":"333333333333"`, 1)
+	if r := compareJSON(t, shared, shared, ""); r.Compared != 2 || len(r.Findings) != 3 || r.Findings[0].Kind != "ambiguous" {
+		t.Fatalf("implicitly paired external target: %+v", r)
+	}
+	const mapping = `{"left":{"account":"111111111111","region":"us-east-1"},"right":{"account":"111111111111","region":"us-east-1"},"pairs":[{"type":"aws_vpc","logical_id":"shared_net","left":"shared","right":"shared","left_owner":"333333333333","right_owner":"333333333333"}]}`
+	for _, bad := range []string{strings.Replace(mapping, `,"left_owner":"333333333333"`, "", 1), strings.Replace(mapping, "333333333333", "444444444444", 1)} {
+		if _, err := Compare(strings.NewReader(shared), strings.NewReader(shared), strings.NewReader(bad)); err == nil {
+			t.Fatal("mapping ignored missing or incorrect owner binding")
+		}
+	}
+	r := compareJSON(t, shared, shared, mapping)
+	if r.Compared != 3 || len(r.Findings) != 0 || r.Migration[1].OwnershipReview != 1 || r.Migration[1].Readiness != "review_ownership" {
+		t.Fatalf("reviewed owner did not resolve: %+v", r)
+	}
+	wrong := strings.Replace(shared, `"id":"shared","account":"333333333333"`, `"id":"shared","account":"111111111111"`, 1)
+	if r := compareJSON(t, shared, wrong, mapping); len(r.Findings) != 1 || r.Findings[0].Kind != "ambiguous" {
+		t.Fatalf("explicit account rewritten to foreign owner: %+v", r)
+	}
+}

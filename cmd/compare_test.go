@@ -89,8 +89,14 @@ func TestCompareOffline(t *testing.T) {
 	if report.Compared != 3 || !slices.Equal(kinds, []string{"drift:engine_version", "unknown:coverage", "drift:public_ip_on_launch", "expected:cidr"}) {
 		t.Fatalf("unexpected mapping or dependency result: %+v", report)
 	}
+	if len(report.Migration) != 4 || report.Migration[1].Readiness != "incomplete" || report.Migration[3].Configuration != (comparison.Parity{Equal: 1, Expected: 1}) {
+		t.Fatalf("unexpected migration summary: %+v", report.Migration)
+	}
+	if !strings.Contains(human, "aws_vpc: observations_aligned") || !strings.Contains(human, "fields equal=1 expected=1") {
+		t.Fatalf("missing human configuration parity: %s", human)
+	}
 	unmapped := run()
-	if strings.Count(unmapped, "ambiguous") != 6 || strings.Contains(unmapped, "drift") {
+	if strings.Count(unmapped, "ambiguous") != 6 || strings.Contains(unmapped, "\ndrift ") {
 		t.Fatalf("inferred cross-account identity: %s", unmapped)
 	}
 }

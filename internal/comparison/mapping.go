@@ -22,11 +22,13 @@ type scope struct {
 }
 
 type pair struct {
-	LogicalID string        `json:"logical_id"`
-	Type      string        `json:"type"`
-	Left      string        `json:"left"`
-	Right     string        `json:"right"`
-	Expected  []expectation `json:"expected,omitempty"`
+	LogicalID  string        `json:"logical_id"`
+	Type       string        `json:"type"`
+	Left       string        `json:"left"`
+	Right      string        `json:"right"`
+	LeftOwner  string        `json:"left_owner,omitempty"`
+	RightOwner string        `json:"right_owner,omitempty"`
+	Expected   []expectation `json:"expected,omitempty"`
 }
 
 type expectation struct {
@@ -59,16 +61,26 @@ func readMapping(input io.Reader, l, r inventory.Snapshot) (mapping, error) {
 	if doc.Left != (scope{l.Account, l.Region}) || doc.Right != (scope{r.Account, r.Region}) {
 		return mapping{}, errors.New("mapping scopes do not match left and right snapshots")
 	}
-	m := mapping{make(map[string][]pair), make(map[identity]string), make(map[identity]string)}
+	m := mapping{
+		pairs: make(map[string][]pair),
+		left:  make(map[identity]string, len(doc.Pairs)),
+		right: make(map[identity]string, len(doc.Pairs)),
+	}
 	labels := make(map[string]bool, len(doc.Pairs))
 	for _, p := range doc.Pairs {
 		a, b := identity{p.Type, p.Left}, identity{p.Type, p.Right}
-		global := p.Type == "principal" || p.Type == "aws_iam_role"
-		if (fields[p.Type] == nil && p.Type != "principal") || global != (l.Region == "global") {
+		spec, ok := inventory.Lookup(p.Type)
+		if p.Type == "principal" {
+			spec.Global, ok = true, p.LeftOwner == "" && p.RightOwner == ""
+		}
+		if !ok || spec.Global != (l.Region == "global") {
 			return mapping{}, errors.New("unsupported mapping type for snapshot scope")
 		}
 		if !publicLabel.MatchString(p.LogicalID) || p.Left == "" || p.Right == "" || strings.TrimSpace(p.Left) != p.Left || strings.TrimSpace(p.Right) != p.Right {
 			return mapping{}, errors.New("invalid mapping type, logical ID or endpoint")
+		}
+		if !validOwner(p.LeftOwner, l.Account) || !validOwner(p.RightOwner, r.Account) {
+			return mapping{}, errors.New("mapping owner must identify a foreign account")
 		}
 		if labels[p.LogicalID] || m.left[a] != "" || m.right[b] != "" {
 			return mapping{}, errors.New("ambiguous mapping: logical IDs and typed endpoints must be unique per side")
@@ -77,7 +89,7 @@ func readMapping(input io.Reader, l, r inventory.Snapshot) (mapping, error) {
 		m.left[a], m.right[b] = p.LogicalID, p.LogicalID
 		seen := make(map[string]bool)
 		for _, e := range p.Expected {
-			if !slices.Contains(fields[p.Type], e.Field) || seen[e.Field] || strings.TrimSpace(e.Left) == "" || strings.TrimSpace(e.Right) == "" || e.Left == e.Right {
+			if !slices.Contains(spec.Fields, e.Field) || seen[e.Field] || strings.TrimSpace(e.Left) == "" || strings.TrimSpace(e.Right) == "" || e.Left == e.Right {
 				return mapping{}, errors.New("expected differences require unique supported fields and distinct non-empty values")
 			}
 			seen[e.Field] = true
@@ -87,4 +99,8 @@ func readMapping(input io.Reader, l, r inventory.Snapshot) (mapping, error) {
 		}
 	}
 	return m, nil
+}
+
+func validOwner(owner, account string) bool {
+	return owner == "" || (owner != account && len(owner) == 12 && strings.Trim(owner, "0123456789") == "")
 }

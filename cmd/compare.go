@@ -95,6 +95,13 @@ func writeHumanComparison(out io.Writer, report comparison.Report) error {
 	if _, err := fmt.Fprintf(out, "Compared %d pairs; %d findings\n", report.Compared, len(report.Findings)); err != nil {
 		return err
 	}
+	for _, r := range report.Migration {
+		p := r.Configuration
+		if _, err := fmt.Fprintf(out, "%s %s: %s; coverage=%s/%s pairs=%d ownership_review=%d; fields equal=%d expected=%d drift=%d unknown=%d unobserved=%d\n",
+			r.Service, r.Type, r.Readiness, r.Left, r.Right, r.Compared, r.OwnershipReview, p.Equal, p.Expected, p.Drift, p.Unknown, p.Unobserved); err != nil {
+			return err
+		}
+	}
 	for _, f := range report.Findings {
 		label := f.LogicalID
 		if label == "" {
