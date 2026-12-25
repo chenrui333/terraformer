@@ -131,7 +131,9 @@ func (s dataScope) storageSnapshot(name, raw *string, prefix string, kind, engin
 	r := s.observe(id, raw, "rds", prefix+id, false, fields)
 	dataKey(r, "encryption-key", key)
 	if aws.ToString(source) != "" {
-		storageRDSReference(r, inventory.AWSPartition(s.region), "copy-source", *source, false)
+		if !storageRDSReference(r, inventory.AWSPartition(s.region), "copy-source", *source, false) {
+			s.c.Status = inventory.Incomplete
+		}
 		return nil
 	}
 	if r.Ownership == "external" || aws.ToString(raw) == "" {

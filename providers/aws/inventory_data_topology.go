@@ -91,13 +91,8 @@ func dataCacheTopology(r *inventory.Resource, g *cachetypes.ReplicationGroup) {
 			dataLink(r, "member", "aws_elasticache_cluster", id)
 		}
 	}
-	if info := g.GlobalReplicationGroupInfo; info != nil {
-		if info.GlobalReplicationGroupMemberRole != nil {
-			fields["global_role"] = *info.GlobalReplicationGroupMemberRole
-		}
-		if id := aws.ToString(info.GlobalReplicationGroupId); id != "" {
-			r.Dependencies = append(r.Dependencies, id)
-		}
+	if info := g.GlobalReplicationGroupInfo; info != nil && info.GlobalReplicationGroupMemberRole != nil {
+		fields["global_role"] = *info.GlobalReplicationGroupMemberRole
 	}
 }
 

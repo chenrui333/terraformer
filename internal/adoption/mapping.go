@@ -24,11 +24,12 @@ type scope struct {
 }
 
 type workspace struct {
-	label     string
-	lineage   string
-	providers map[string]scope
-	bound     bool
-	mixed     bool
+	label       string
+	lineage     string
+	providers   map[string]scope
+	bound       bool
+	mixed       bool
+	storageOnly bool
 }
 
 var workspaceName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$`)
@@ -74,6 +75,7 @@ func readMapping(path string, workspaces []workspace, snapshot *inventory.Snapsh
 		}
 		labels[m.Workspace] = true
 		w := &workspaces[m.State-1]
+		w.storageOnly = regionalManagement
 		w.label, w.lineage = m.Workspace, m.Lineage
 		w.providers = make(map[string]scope, len(m.Providers))
 		keys := make(providerKeys)

@@ -400,23 +400,36 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 	return Report{Version: 1, Coverage: coverage, Nodes: nodes, Edges: refs, MigrationOrder: groups, Path: path}, nil
 }
 
-// Aurora reports its writer and readers, but the instances require the
-// cluster, not vice versa. Keep unmatched references visible for review.
+// A parent's member list is not a prerequisite when the member already
+// depends on the parent. ElastiCache creates a global group from an existing
+// primary, so that pair has the opposite ordering. Keep unmatched links.
 func (views sharedViews) membershipBacklink(from, to Identity, relation string) bool {
-	if from.Provider != "aws" || from.Type != "aws_rds_cluster" || to.Type != "aws_rds_cluster_instance" ||
-		from.Account != to.Account || from.Region != to.Region {
+	if from.Provider != "aws" || from.Account != to.Account {
 		return false
 	}
-	switch relation {
-	case "reader", "writer", "member":
-		instance := views.lookup(to)
-		return instance != nil && slices.ContainsFunc(instance.Links, func(link inventory.Link) bool {
-			return link.Relation == "cluster" && link.Type == from.Type && link.ID == from.ID &&
-				cmp.Or(link.Account, to.Account) == from.Account && cmp.Or(link.Region, to.Region) == from.Region
-		})
+	var reverse string
+	switch {
+	case from.Type == "aws_rds_cluster" && to.Type == "aws_rds_cluster_instance" && from.Region == to.Region:
+		reverse = "cluster"
+	case from.Type == "aws_rds_global_cluster" && to.Type == "aws_rds_cluster":
+		reverse = "global-cluster"
+	case from.Type == "aws_elasticache_replication_group" && to.Type == "aws_elasticache_cluster" && from.Region == to.Region && relation == "member":
+		reverse = "replication-group"
+	case from.Type == "aws_elasticache_global_replication_group" && to.Type == "aws_elasticache_replication_group" && (relation == "secondary" || relation == "member"):
+		reverse = "global-group"
+	case from.Type == "aws_elasticache_replication_group" && to.Type == "aws_elasticache_global_replication_group" && relation == "global-group":
+		reverse = "primary"
 	default:
 		return false
 	}
+	if (reverse == "cluster" || reverse == "global-cluster") && relation != "reader" && relation != "writer" && relation != "member" {
+		return false
+	}
+	target := views.lookup(to)
+	return target != nil && slices.ContainsFunc(target.Links, func(link inventory.Link) bool {
+		return link.Relation == reverse && link.Type == from.Type && link.ID == from.ID &&
+			cmp.Or(link.Account, to.Account) == from.Account && cmp.Or(link.Region, to.Region) == from.Region
+	})
 }
 
 func crossAccount(from, to Identity) bool {
