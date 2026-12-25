@@ -50,6 +50,20 @@ Use unique, public workspace labels (letters, digits, `_`, `-`, `.`; start with 
 
 Bind every comparable provider **exactly**, including the registry, module prefix, alias and OpenTofu instance key when present. Provide at least one binding per workspace, including empty states. At least one provider must match the inventory scope. Use `global` for a separate global review. Conflicting evidence, a missing alias or a duplicate binding stops the report. Verified instances in other mapped accounts or regions count as out of scope, not owners. Never use a name or tag as a substitute for a binding.
 
+### Reproduce a partial migration offline
+
+The [sanitized fixtures](../internal/adoption/testdata/workspaces/) include Terraform and OpenTofu states with a duplicate VPC, an unowned bucket, an EKS cluster and a second account's VPC. From the repository root, run both reviews against the same mapping:
+
+```sh
+fixtures=internal/adoption/testdata/workspaces
+terraformer adopt --inventory "$fixtures/east.json" --state "$fixtures/platform.json" \
+  --state "$fixtures/application.json" --mapping "$fixtures/workspaces.json" --format json
+terraformer adopt --inventory "$fixtures/west.json" --state "$fixtures/platform.json" \
+  --state "$fixtures/application.json" --mapping "$fixtures/workspaces.json" --format json
+```
+
+The eastern review shows both owners of the shared VPC. The western review finds one managed VPC and excludes four eastern instances. The repeated VPC ID in the two inventories does not transfer ownership between accounts. With `--detailed-exitcode`, expect 6 for the first review and 0 for the second. Missing scans of supported state types return 3 (`insufficient_coverage`), not 5 (unsupported state or identity). A malformed mapping returns 4; unreadable files return 1. Conflicting state evidence returns 6. Without the flag, completed reports return 0.
+
 ## Reading the report
 
 A single file may contain both IAM and regional resources. The command skips the opposite class and reports the count in `out_of_scope_instances`. Use separate global and regional inventories for the two reviews. OpenTofu provider `for_each` keys are preserved in each owner's `provider` field, separately from the resource key in `address`. Keys may vary across instances of one resource, but the provider source and alias must agree.
@@ -57,7 +71,7 @@ A single file may contain both IAM and regional resources. The command skips the
 Human output is the default; JSON version 1 contains `findings` and `unsupported_instances`. `inventory_item` (`#` in text) is the one-based position within a type sorted by ID. The report identifies owners by state number, provider configuration and full address, including nested modules and count or for_each keys. It omits state attributes, outputs, private data, arbitrary evidence, and filenames. **Keep reports private**: addresses, instance keys, aliases and explicitly requested import IDs may identify infrastructure.
 
 - `managed` and `unmanaged` mean one or zero active owners in the supplied states. This is not proof about omitted states, other IaC tools, or external controllers. Data sources are not owners. Default VPC, subnet and security group state resources count as owners of their underlying objects.
-- `aws_rds_cluster_instance` counts as an owner of the DB instance identified by `dbi_resource_id`, not by its mutable display name. It cannot be moved to `aws_db_instance`.
+- An `aws_rds_cluster_instance` scan matches the cluster member's exact state ID. With an `aws_db_instance` scan, the same address also owns the DB instance identified by `dbi_resource_id`, not its mutable display name. It cannot be moved to `aws_db_instance`.
 - `duplicate_owners` needs manual investigation. Deposed instances are marked separately, never counted as active, and prevent adoption of that identity. Tainted instances still count as owners. Duplicate active addresses and invalid or repeated deposed keys at an address invalidate the state.
 - `absent` means an active state object was not observed in a **complete collection of that type**. It is not an instruction to destroy or forget anything. `denied`, `incomplete`, `unavailable`, and `unsupported` do not establish absence. Unrecognized resource types are not matched; unsupported state instances are counted without exposing their data.
 - `controller_or_external` and `unknown_ownership` require a separate ownership review. A matching state address does not override the reported ownership classification.

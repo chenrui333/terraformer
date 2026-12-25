@@ -21,10 +21,10 @@ type Group struct {
 
 func (f *Finding) readiness() string {
 	switch {
-	case f.Status == "unsupported":
-		return "unsupported"
 	case f.Coverage != inventory.Complete:
 		return "insufficient_coverage"
+	case f.Status == "unsupported":
+		return "unsupported"
 	case f.Withheld != "" || f.Ownership != "account":
 		return "blocked"
 	case f.Block != "":

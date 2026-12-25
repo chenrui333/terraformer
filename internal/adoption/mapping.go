@@ -66,7 +66,7 @@ func readMapping(path string, workspaces []workspace, current scope) error {
 		w.label, w.lineage = m.Workspace, m.Lineage
 		w.providers = make(map[string]scope, len(m.Providers))
 		for _, p := range m.Providers {
-			if !validProvider(p.Provider) || !accountPattern.MatchString(p.Account) || !regionPattern.MatchString(p.Region) || w.providers[p.Provider].Account != "" {
+			if !validProvider(p.Provider) || !accountPattern.MatchString(p.Account) || p.Region != "global" && inventory.AWSPartition(p.Region) == "" || w.providers[p.Provider].Account != "" {
 				return invalidMapping(fmt.Sprintf("state %d: invalid or duplicate provider binding", m.State))
 			}
 			w.providers[p.Provider] = p.scope

@@ -131,6 +131,8 @@ type comparison struct {
 	targets      map[key]slot
 	lineages     map[string]bool
 	iamPartition string
+	scanDB       bool
+	scanMembers  bool
 }
 
 func numbered(raw string, count int) (int, string, error) {
@@ -158,8 +160,16 @@ func Compare(path string, states, bindings, targets []string, mapping string) (R
 	}
 	problems, err := strict.UnmarshalStrict(data, &c.snapshot)
 	s := &c.snapshot
-	if err != nil || len(problems) > 0 || s.Normalize() != nil || s.Provider != "aws" || !accountPattern.MatchString(s.Account) || !regionPattern.MatchString(s.Region) {
+	if err != nil || len(problems) > 0 || s.Normalize() != nil || s.Provider != "aws" {
 		return Report{}, errors.New("invalid or unsupported AWS inventory")
+	}
+	for _, col := range s.Collections {
+		switch col.Type {
+		case "aws_db_instance":
+			c.scanDB = true
+		case "aws_rds_cluster_instance":
+			c.scanMembers = true
+		}
 	}
 	if len(states) == 0 {
 		return Report{}, errors.New("at least one --state is required")
@@ -214,18 +224,11 @@ func (c *comparison) reconcile() error {
 	coverage := map[string]string{}
 	seen := map[key]bool{}
 	for _, col := range c.snapshot.Collections {
-		spec, ok := inventory.Lookup(col.Type)
-		if !ok || spec.StateID == nil {
+		spec, _ := inventory.Lookup(col.Type) // Normalize verified the type and scope.
+		if spec.StateID == nil {
 			c.report.Unsupported += len(col.Resources)
-			typ := "unsupported"
-			if ok {
-				typ = col.Type
-			}
-			c.report.Findings = append(c.report.Findings, Finding{Type: typ, Coverage: col.Status, Status: "unsupported"})
+			c.report.Findings = append(c.report.Findings, Finding{Type: col.Type, Coverage: col.Status, Status: "unsupported"})
 			continue
-		}
-		if spec.Global != (c.snapshot.Region == "global") {
-			return errors.New("inventory type and region conflict")
 		}
 		coverage[col.Type] = col.Status
 		if col.Status != inventory.Complete {
@@ -233,7 +236,11 @@ func (c *comparison) reconcile() error {
 		}
 		for i, r := range col.Resources {
 			k := identity(col.Type, r.ID)
-			if !validID(col.Type, r.ID) || seen[k] {
+			s := snapshotScope(&c.snapshot)
+			if r.OwnerAccount != "" {
+				s.Account = r.OwnerAccount
+			}
+			if !validID(col.Type, r.ID) || !s.acceptID(r.ID, &c.iamPartition) || seen[k] {
 				return ambiguousOwnership("invalid or ambiguous inventory identity")
 			}
 			seen[k] = true

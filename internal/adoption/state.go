@@ -90,7 +90,6 @@ var (
 	instanceKey    = regexp.MustCompile(keyPattern)
 	deposedKey     = regexp.MustCompile(`^[0-9a-f]{8}$`)
 	address        = regexp.MustCompile(`^(` + modules + `(aws_[a-z0-9_]+)\.` + label + `)(` + index + `)$`)
-	regionPattern  = regexp.MustCompile(`^(?:global|[a-z]{2}(?:-[a-z]+)+-[1-9][0-9]?)$`)
 	accountPattern = regexp.MustCompile(`^[0-9]{12}$`)
 )
 
@@ -122,8 +121,6 @@ func canonical(typ string) string {
 		return "aws_subnet"
 	case "aws_default_security_group":
 		return "aws_security_group"
-	case "aws_rds_cluster_instance":
-		return "aws_db_instance"
 	}
 	return typ
 }
@@ -142,14 +139,19 @@ func (i *instance) matches(s scope, typ string, bound bool, partition *string) b
 	if !originalType(typ) {
 		// Catalog IDs are state IDs, not ARN reconstruction contracts.
 		// An ARN can veto a binding but cannot establish one.
-		if !bound || a.ARN == "" {
-			return bound
-		}
-		arn := strings.SplitN(a.ARN, ":", 6)
-		if len(arn) != 6 || arn[0] != "arn" || arn[2] == "" || arn[5] == "" || conflicts(arn[4], s.Account) || conflicts(arn[3], s.Region) {
+		if !bound || !s.acceptID(a.ID, partition) {
 			return false
 		}
-		return s.acceptPartition(arn[1], partition)
+		if a.ARN == "" {
+			return true
+		}
+		if typ == "aws_rds_cluster_instance" {
+			return a.ARN == "arn:"+inventory.AWSPartition(s.Region)+":rds:"+s.Region+":"+s.Account+":db:"+a.ID
+		}
+		if strings.HasPrefix(a.ID, "arn:") && typ != "aws_lb_listener_certificate" {
+			return a.ARN == a.ID
+		}
+		return s.acceptARN(a.ARN, partition)
 	}
 	switch typ {
 	case "aws_db_instance":
@@ -188,21 +190,30 @@ func (i *instance) matches(s scope, typ string, bound bool, partition *string) b
 	}
 }
 
+// Some catalog state IDs carry their own scope, even with no arn attribute.
+func (s scope) acceptID(id string, global *string) bool {
+	return !strings.HasPrefix(id, "arn:") || s.acceptARN(id, global)
+}
+
+func (s scope) acceptARN(value string, global *string) bool {
+	arn := strings.SplitN(value, ":", 6)
+	return len(arn) == 6 && arn[0] == "arn" && arn[2] != "" && arn[5] != "" &&
+		!conflicts(arn[4], s.Account) && !conflicts(arn[3], s.Region) && s.acceptPartition(arn[1], global)
+}
+
 func (s scope) acceptPartition(value string, global *string) bool {
-	switch {
-	case s.Region == "global":
-		if conflicts(*global, value) || value != "aws" && value != "aws-cn" && value != "aws-us-gov" {
-			return false
-		}
+	if s.Region != "global" {
+		return value == inventory.AWSPartition(s.Region)
+	}
+	if conflicts(*global, value) {
+		return false
+	}
+	switch value {
+	case "aws", "aws-cn", "aws-us-gov", "aws-iso", "aws-iso-b", "aws-iso-e", "aws-iso-f", "aws-eusc":
 		*global = value
 		return true
-	case strings.HasPrefix(s.Region, "cn-"):
-		return value == "aws-cn"
-	case strings.HasPrefix(s.Region, "us-gov-"):
-		return value == "aws-us-gov"
-	default:
-		return value == "aws"
 	}
+	return false
 }
 
 func (i *instance) suffix() (string, error) {
@@ -266,6 +277,11 @@ func (c *comparison) addState(data []byte, n int) error {
 			continue
 		}
 		typ := canonical(r.Type)
+		// A DB-instance-only scan predates direct cluster member support.
+		// Do not invent an additional missing collection in that review.
+		if r.Type == "aws_rds_cluster_instance" && c.scanDB && !c.scanMembers {
+			typ = "aws_db_instance"
+		}
 		spec, ok := inventory.Lookup(typ)
 		if !ok || spec.StateID == nil {
 			c.report.Unsupported += len(r.Instances)
@@ -304,18 +320,27 @@ func (c *comparison) addState(data []byte, n int) error {
 			if err := i.resolveProvider(r.Provider, &config); err != nil {
 				return err
 			}
-			// Cluster members store the user-facing identifier as id, unlike
-			// aws_db_instance. Match only by the immutable DBI resource ID.
-			if r.Type == "aws_rds_cluster_instance" {
-				a := &i.Attributes
-				if a.ID == "" || conflicts(a.Identifier, a.ID) {
-					return ambiguousOwnership("conflicting DB instance identifier")
-				}
-				a.Identifier, a.ID = a.ID, a.DBIResourceID
-			}
 			s, err := w.scopeFor(i.Provider, current)
 			if err != nil {
 				return err
+			}
+			// A cluster member has a direct state ID and can also own the
+			// immutable DBI resource observed by an aws_db_instance scan.
+			if r.Type == "aws_rds_cluster_instance" {
+				a := &i.Attributes
+				if a.ID == "" || conflicts(a.Identifier, a.ID) || conflicts(i.Identity.Identifier, a.ID) {
+					return ambiguousOwnership("conflicting DB instance identifier")
+				}
+				a.Identifier = a.ID
+				if c.scanDB {
+					a.ID = a.DBIResourceID
+					if c.scanMembers {
+						if !i.matches(s, "aws_db_instance", bound, &c.iamPartition) {
+							return ambiguousOwnership("missing or conflicting DB instance identity")
+						}
+						a.ID = a.Identifier
+					}
+				}
 			}
 			if spec.Global != (s.Region == "global") || !i.matches(s, typ, bound, &c.iamPartition) {
 				return ambiguousOwnership("missing or conflicting identity or scope; verify state and --bind")
@@ -341,6 +366,10 @@ func (c *comparison) addState(data []byte, n int) error {
 			}
 			key := identity(typ, i.Attributes.ID)
 			c.owners[key] = append(c.owners[key], owner)
+			if typ == "aws_rds_cluster_instance" && c.scanDB {
+				db := identity("aws_db_instance", i.Attributes.DBIResourceID)
+				c.owners[db] = append(c.owners[db], owner)
+			}
 		}
 	}
 	if !verified && !bound {
