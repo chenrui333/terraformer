@@ -1042,6 +1042,10 @@ func (c *ec2SDKReader) DescribeVolumes(ctx context.Context, in *ec2.DescribeVolu
 	return (*ec2.Client)(c).DescribeVolumes(ctx, in, opts...)
 }
 
+func (c *ec2SDKReader) DescribeVpcEndpointConnectionNotifications(ctx context.Context, in *ec2.DescribeVpcEndpointConnectionNotificationsInput, opts ...func(*ec2.Options)) (*ec2.DescribeVpcEndpointConnectionNotificationsOutput, error) {
+	return (*ec2.Client)(c).DescribeVpcEndpointConnectionNotifications(ctx, in, opts...)
+}
+
 func (c *ec2SDKReader) DescribeVpcEndpointServiceConfigurations(ctx context.Context, in *ec2.DescribeVpcEndpointServiceConfigurationsInput, opts ...func(*ec2.Options)) (*ec2.DescribeVpcEndpointServiceConfigurationsOutput, error) {
 	return (*ec2.Client)(c).DescribeVpcEndpointServiceConfigurations(ctx, in, opts...)
 }

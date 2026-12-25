@@ -31,17 +31,18 @@ with Go and Python 3.11+ and capture stdout in a temporary file. Replace
 inventory capabilities check uploads the generated file even on drift. After merging
 parallel changes, use the artifact from the combined revision, not either branch's table.
 
-## hashicorp/aws 6.75.0 — 105 registered types
+## hashicorp/aws 6.75.0 — 114 registered types
 
 | Type | Offline | Full | Core | Compare | Match | Import proposal | Move proposal | Importer | Plan fixture |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Total** | 105 | 105 | 6 | 105 | 86 | 5 | 6 | 101 | 89 |
+| **Total** | 114 | 114 | 6 | 114 | 95 | 5 | 6 | 109 | 92 |
 | `aws_acm_certificate` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_autoscaling_group` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_autoscaling_policy` | yes | yes | no | yes | no | no | no | yes | yes |
 | `aws_autoscaling_schedule` | yes | yes | no | yes | no | no | no | yes | yes |
 | `aws_cloudwatch_event_bus` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_cloudwatch_event_rule` | yes | yes | no | yes | no | no | no | yes | yes |
+| `aws_customer_gateway` | yes | yes | no | yes | yes | no | no | yes | no |
 | `aws_db_cluster_snapshot` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_db_instance` | yes | yes | yes | yes | yes | no | yes | yes | yes |
 | `aws_db_parameter_group` | yes | yes | no | yes | yes | no | no | yes | yes |
@@ -107,6 +108,9 @@ parallel changes, use the artifact from the combined revision, not either branch
 | `aws_msk_serverless_cluster` | yes | yes | no | yes | yes | no | no | yes | no |
 | `aws_nat_gateway` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_network_acl` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_networkfirewall_firewall` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_networkfirewall_firewall_policy` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_networkfirewall_rule_group` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_opensearch_domain` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_opensearch_outbound_connection` | yes | yes | no | yes | yes | no | no | yes | no |
 | `aws_ram_principal_association` | yes | yes | no | yes | no | no | no | yes | yes |
@@ -116,6 +120,9 @@ parallel changes, use the artifact from the combined revision, not either branch
 | `aws_rds_cluster_instance` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_rds_cluster_parameter_group` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_rds_global_cluster` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_route53_delegation_set` | yes | yes | no | yes | yes | no | no | yes | no |
+| `aws_route53_health_check` | yes | yes | no | yes | yes | no | no | yes | no |
+| `aws_route53_query_log` | yes | yes | no | yes | yes | no | no | yes | no |
 | `aws_route53_record` | yes | yes | no | yes | no | no | no | yes | yes |
 | `aws_route53_zone` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_route_table` | yes | yes | no | yes | yes | no | no | yes | yes |
@@ -136,8 +143,10 @@ parallel changes, use the artifact from the combined revision, not either branch
 | `aws_subnet` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `aws_vpc` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `aws_vpc_endpoint` | yes | yes | no | yes | yes | no | no | yes | yes |
+| `aws_vpc_endpoint_connection_notification` | yes | yes | no | yes | yes | no | no | no | no |
 | `aws_vpc_endpoint_service` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_vpc_endpoint_service_allowed_principal` | yes | yes | no | yes | no | no | no | no | no |
 | `aws_vpc_peering_connection` | yes | yes | no | yes | yes | no | no | yes | yes |
 | `aws_vpc_security_group_egress_rule` | yes | yes | no | yes | yes | no | no | no | no |
 | `aws_vpc_security_group_ingress_rule` | yes | yes | no | yes | yes | no | no | no | no |
+| `aws_vpn_gateway` | yes | yes | no | yes | yes | no | no | yes | no |
