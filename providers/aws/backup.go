@@ -177,7 +177,7 @@ func (g *BackupGenerator) addBackupVaultResources(svc *backupSDKReader, vault ba
 	}
 	// The provider rejects these names, and nobody can change the vaults.
 	if strings.HasPrefix(name, "aws/") {
-		return g.skipResource(backupVaultResourceType, name, "an AWS service owns this vault")
+		return g.skipBackupVault(name, "an AWS service owns this vault")
 	}
 
 	switch vault.VaultType {
@@ -187,8 +187,7 @@ func (g *BackupGenerator) addBackupVaultResources(svc *backupSDKReader, vault ba
 			g.Resources = append(g.Resources, resource)
 		}
 	case backuptypes.VaultTypeRestoreAccessBackupVault, backuptypes.VaultTypeLocalBackupVault:
-		// The provider's vault resource only reads standard vaults.
-		return nil
+		return g.skipBackupVault(name, "the provider only reads standard vaults")
 	default:
 		resource := newBackupVaultResource(name)
 		if g.shouldAppendBackupResource(backupVaultResourceType, resource) {
@@ -213,6 +212,18 @@ func (g *BackupGenerator) addBackupVaultResources(svc *backupSDKReader, vault ba
 		}
 	}
 	return nil
+}
+
+// Excluding a vault also withholds its children, which share its ID.
+func (g *BackupGenerator) skipBackupVault(name, reason string) error {
+	for _, kind := range []string{backupVaultPolicyResourceType, backupVaultNotificationsResourceType, backupVaultLockConfigurationResourceType} {
+		if awsTypedIDFilterValues(g.Filter, kind)[name] {
+			if err := g.skipResource(kind, name, reason); err != nil {
+				return err
+			}
+		}
+	}
+	return g.skipResource(backupVaultResourceType, name, reason)
 }
 
 func newBackupVaultResource(name string) terraformutils.Resource {

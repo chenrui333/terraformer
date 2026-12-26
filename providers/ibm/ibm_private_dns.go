@@ -10,6 +10,7 @@ import (
 	"github.com/IBM-Cloud/bluemix-go"
 	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev1/catalog"
 	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev2/controllerv2"
+	"github.com/IBM-Cloud/bluemix-go/models"
 	"github.com/IBM-Cloud/bluemix-go/session"
 	"github.com/IBM/go-sdk-core/v5/core"
 	dns "github.com/IBM/networking-go-sdk/dnssvcsv1"
@@ -162,8 +163,6 @@ func (g *privateDNSTemplateGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	defaultDNSURL := "https://api.dns-svcs.cloud.ibm.com/v1"
-
 	err = authenticateAPIKey(sess)
 	if err != nil {
 		return err
@@ -198,6 +197,10 @@ func (g *privateDNSTemplateGenerator) InitResources() error {
 		return err
 	}
 
+	return g.addInstances("https://api.dns-svcs.cloud.ibm.com/v1", bluemixToken, pDNSInstances)
+}
+
+func (g *privateDNSTemplateGenerator) addInstances(endpoint, bluemixToken string, pDNSInstances []models.ServiceInstanceV2) error {
 	for _, instance := range pDNSInstances {
 		instanceID := instance.ID
 		instanceGUID := instance.Guid
@@ -211,7 +214,7 @@ func (g *privateDNSTemplateGenerator) InitResources() error {
 
 		// Zones
 		zoneOpts := &dns.DnsSvcsV1Options{
-			URL: defaultDNSURL,
+			URL: endpoint,
 			Authenticator: &core.BearerTokenAuthenticator{
 				BearerToken: bluemixToken,
 			},
@@ -221,14 +224,17 @@ func (g *privateDNSTemplateGenerator) InitResources() error {
 		if err != nil {
 			return err
 		}
-		zoneOpt := dns.ListDnszonesOptions{
+		zonePager, err := zService.NewDnszonesPager(&dns.ListDnszonesOptions{
 			InstanceID: &instanceGUID,
+		})
+		if err != nil {
+			return err
 		}
-		zoneList, _, err := zService.ListDnszones(&zoneOpt)
+		zones, err := zonePager.GetAll()
 		if err != nil {
 			return fmt.Errorf("error Listing Zones %w", err)
 		}
-		for _, zone := range zoneList.Dnszones {
+		for _, zone := range zones {
 			zoneID := *zone.ID
 			g.Resources = append(g.Resources, g.loadPrivateDNSZone(instanceGUID, zoneID, pDNSDependsOn))
 			domainResourceName := g.Resources[len(g.Resources)-1:][0].ResourceName
@@ -249,58 +255,70 @@ func (g *privateDNSTemplateGenerator) InitResources() error {
 			}
 
 			// Resource Records
-			dnsRecordOpt := dns.ListResourceRecordsOptions{
+			recordPager, err := zService.NewResourceRecordsPager(&dns.ListResourceRecordsOptions{
 				InstanceID: &instanceGUID,
 				DnszoneID:  &zoneID,
+			})
+			if err != nil {
+				return err
 			}
-			resourceRecordList, _, err := zService.ListResourceRecords(&dnsRecordOpt)
+			records, err := recordPager.GetAll()
 			if err != nil {
 				return fmt.Errorf("error Listing Resource Records %w", err)
 			}
 
 			pdnsFnObjt := g.loadPrivateDNSResourceRecord()
-			for _, record := range resourceRecordList.ResourceRecords {
+			for _, record := range records {
 				g.Resources = append(g.Resources, pdnsFnObjt(instanceGUID, zoneID, *record.ID, *record.Name, domainDependsOn))
 			}
 
 			// GLB Records
-			glbOpt := dns.ListLoadBalancersOptions{
+			glbPager, err := zService.NewLoadBalancersPager(&dns.ListLoadBalancersOptions{
 				InstanceID: &instanceGUID,
 				DnszoneID:  &zoneID,
+			})
+			if err != nil {
+				return err
 			}
-			glbOptList, _, err := zService.ListLoadBalancers(&glbOpt)
+			glbs, err := glbPager.GetAll()
 			if err != nil {
 				return fmt.Errorf("error Listing GLBs %w", err)
 			}
 			glbFntObj := g.loadPrivateDNSGLB()
-			for _, lb := range glbOptList.LoadBalancers {
+			for _, lb := range glbs {
 				g.Resources = append(g.Resources, glbFntObj(instanceGUID, zoneID, *lb.ID, *lb.Name, domainDependsOn))
 			}
 		}
 		// Monitor Records
-		monitorOpt := dns.ListMonitorsOptions{
+		monitorPager, err := zService.NewMonitorsPager(&dns.ListMonitorsOptions{
 			InstanceID: &instanceGUID,
+		})
+		if err != nil {
+			return err
 		}
-		glbMonitorList, _, err := zService.ListMonitors(&monitorOpt)
+		monitors, err := monitorPager.GetAll()
 		if err != nil {
 			return fmt.Errorf("error Listing GLB Monitor %w", err)
 		}
 
 		lbMonitorObjt := g.loadPrivateDNSGLBMonitor()
-		for _, monitor := range glbMonitorList.Monitors {
+		for _, monitor := range monitors {
 			g.Resources = append(g.Resources, lbMonitorObjt(instanceGUID, *monitor.ID, *monitor.Name, pDNSDependsOn))
 		}
 
 		// Pool Records
-		glbPoolOpt := dns.ListPoolsOptions{
+		poolPager, err := zService.NewPoolsPager(&dns.ListPoolsOptions{
 			InstanceID: &instanceGUID,
+		})
+		if err != nil {
+			return err
 		}
-		glbPoolOptList, _, err := zService.ListPools(&glbPoolOpt)
+		pools, err := poolPager.GetAll()
 		if err != nil {
 			return fmt.Errorf("error Listing GLB Pools %w", err)
 		}
 		dnsGlbfnObj := g.loadPrivateDNSGLBPool()
-		for _, pool := range glbPoolOptList.Pools {
+		for _, pool := range pools {
 			g.Resources = append(g.Resources, dnsGlbfnObj(instanceGUID, *pool.ID, *pool.Name, pDNSDependsOn))
 		}
 	}

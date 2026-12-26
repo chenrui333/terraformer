@@ -78,14 +78,15 @@ func (g *VPCAddressPrefixGenerator) InitResources() error {
 
 	for _, vpc := range allrecs {
 		// address prefix
-		listVPCAddressPrefixesOptions := &vpcv1.ListVPCAddressPrefixesOptions{
-			VPCID: vpc.ID,
-		}
-		addprefixes, response, err := vpcclient.ListVPCAddressPrefixes(listVPCAddressPrefixesOptions)
+		pager, err := vpcclient.NewVPCAddressPrefixesPager(&vpcv1.ListVPCAddressPrefixesOptions{VPCID: vpc.ID})
 		if err != nil {
-			return fmt.Errorf("error fetching vpc address prefixes %w\n%s", err, response)
+			return err
 		}
-		for _, addprefix := range addprefixes.AddressPrefixes {
+		addprefixes, err := pager.GetAll()
+		if err != nil {
+			return fmt.Errorf("error fetching vpc address prefixes: %w", err)
+		}
+		for _, addprefix := range addprefixes {
 			g.Resources = append(g.Resources, g.createVPCAddressPrefixResources(*vpc.ID, *addprefix.ID, *addprefix.Name))
 		}
 	}

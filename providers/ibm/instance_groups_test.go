@@ -29,7 +29,7 @@ const (
 func jsonResponse(body string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(body))
+		_, _ = w.Write([]byte(body)) //nolint:gosec // G705: JSON fixture served to an API client, not a browser.
 	}
 }
 
