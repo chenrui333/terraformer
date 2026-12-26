@@ -276,6 +276,7 @@ func (g *Route53Generator) InitResources() error {
 }
 
 func (g *Route53Generator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
 	for i, resource := range g.Resources {
 		resourceType := resource.InstanceInfo.Type
 		if resourceType == route53ZoneResourceType {

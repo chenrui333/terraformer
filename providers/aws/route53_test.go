@@ -335,6 +335,28 @@ func TestRoute53PostConvertHookMultivalueRouting(t *testing.T) {
 	}
 }
 
+func TestRoute53PostConvertHookEscapesRemoteTemplates(t *testing.T) {
+	const macro = "v=spf1 exists:%{i}._spf.example.com -all"
+	record := terraformutils.NewResource("record", "record", route53RecordResourceType, "aws", map[string]string{"records.0": macro}, nil, nil)
+	record.Item = map[string]any{"records": []any{macro}}
+	check := terraformutils.NewSimpleResource("check", "check", route53HealthCheckResourceType, "aws", nil)
+	check.Item = map[string]any{"search_string": "state=${ready}"}
+	var generator Route53Generator
+	generator.Resources = []terraformutils.Resource{record, check}
+	if err := generator.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	if got := record.Item["records"].([]any)[0]; got != "v=spf1 exists:%%{i}._spf.example.com -all" {
+		t.Errorf("SPF macro = %q", got)
+	}
+	if got := check.Item["search_string"]; got != "state=$${ready}" {
+		t.Errorf("search string = %q", got)
+	}
+	if record.InstanceState.Attributes["records.0"] != macro {
+		t.Error("changed provider state")
+	}
+}
+
 func TestRoute53PostConvertHookReplacesHostedZoneReferences(t *testing.T) {
 	zone := terraformutils.NewResource(
 		testRoute53ZoneID,
