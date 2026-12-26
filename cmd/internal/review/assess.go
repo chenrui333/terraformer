@@ -3,7 +3,6 @@
 package review
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -195,7 +194,7 @@ func (o *assessOptions) run(cmd *cobra.Command, _ []string) error {
 	if manifest.Previous == "" && slices.ContainsFunc(o.gates, assurance.NeedsPrevious) {
 		return errors.New("--fail-on new-blockers and unreviewed-changes require previous in the manifest")
 	}
-	in, private, err := manifest.review(now, o.private != "")
+	in, err := manifest.review(now, o.private != "")
 	if err != nil {
 		return err
 	}
@@ -204,7 +203,7 @@ func (o *assessOptions) run(cmd *cobra.Command, _ []string) error {
 	}
 	in.NotSupplied, in.AsOf, in.MaxAge, in.Gates = missing, now, o.maxAge, o.gates
 	report := assurance.Assess(in)
-	if err := o.publish(cmd, &report, private); err != nil {
+	if err := o.publish(cmd, &report, &in.Current); err != nil {
 		return err
 	}
 	if report.Failed() {
@@ -249,8 +248,8 @@ func (o *assessOptions) check(cmd *cobra.Command) (time.Time, error) {
 }
 
 // review runs the same bilateral review as migration-review. If keep is set,
-// it also encodes the same private JSON.
-func (m *assessManifest) review(now time.Time, keep bool) (assurance.Input, []byte, error) {
+// it also checks that a later run can read the review back.
+func (m *assessManifest) review(now time.Time, keep bool) (assurance.Input, error) {
 	var in assurance.Input
 	o := migrationOptions{
 		source: m.Source.Inventory, states: m.Source.States, bindings: m.Source.Bindings,
@@ -262,7 +261,7 @@ func (m *assessManifest) review(now time.Time, keep bool) (assurance.Input, []by
 	}
 	built, err := o.review()
 	if err != nil {
-		return in, nil, manifestError(err)
+		return in, manifestError(err)
 	}
 	in.Current = built.report
 	for _, side := range []struct {
@@ -278,53 +277,52 @@ func (m *assessManifest) review(now time.Time, keep bool) (assurance.Input, []by
 		}
 	}
 	if m.Previous == "" && !keep {
-		return in, nil, nil
+		return in, nil
 	}
-	current, private, err := prepare(built.report, keep)
+	current, err := prepare(built.report, keep)
 	if err != nil {
-		return in, nil, errors.New("this review cannot be compared with another; rescan global inventories with --snapshot-version 2")
+		return in, errors.New("this review cannot be compared with another; rescan global inventories with --snapshot-version 2")
 	}
 	if m.Previous == "" {
-		return in, private, nil
+		return in, nil
 	}
 	f, err := os.Open(m.Previous)
 	if err != nil {
-		return in, nil, errors.New("manifest previous: cannot open review")
+		return in, errors.New("manifest previous: cannot open review")
 	}
 	defer f.Close()
 	previous, err := migration.ReadPrevious(f)
 	if err != nil {
-		return in, nil, fmt.Errorf("manifest previous: %w", err)
+		return in, fmt.Errorf("manifest previous: %w", err)
 	}
 	if in.Progress, err = previous.Compare(current, true); err != nil {
-		return in, nil, fmt.Errorf("manifest previous: %w", err)
+		return in, fmt.Errorf("manifest previous: %w", err)
 	}
 	in.Previous = &previous.Report
-	return in, private, nil
+	return in, nil
 }
 
-// prepare never returns private bytes that a later comparison would refuse.
-func prepare(report migration.Report, keep bool) (migration.PrivateReview, []byte, error) {
+// prepare rejects a review to keep if a later comparison would refuse it. It
+// never holds the encoded review, which can be larger than the review itself.
+func prepare(report migration.Report, keep bool) (migration.PrivateReview, error) {
 	if !keep {
-		current, err := migration.IndexReview(report)
-		return current, nil, err
+		return migration.IndexReview(report)
 	}
-	var private bytes.Buffer
-	if err := report.Render(&private, "json"); err != nil {
-		return migration.PrivateReview{}, nil, err
-	}
-	current, err := migration.ReadPrevious(bytes.NewReader(private.Bytes()))
-	return current, private.Bytes(), err
+	r, w := io.Pipe()
+	go func() { w.CloseWithError(report.Render(w, "json")) }()
+	defer r.Close() // ends the encoder if decoding fails early
+	return migration.ReadPrevious(r)
 }
 
 // publish keeps the private file only if the redacted report was delivered.
-func (o *assessOptions) publish(cmd *cobra.Command, report *assurance.Report, private []byte) error {
+func (o *assessOptions) publish(cmd *cobra.Command, report *assurance.Report, private *migration.Report) error {
 	// Turn a closed pipe into an error, so that it cannot end the process
 	// before the private file is removed.
 	pipe := make(chan os.Signal, 1)
 	signal.Notify(pipe, syscall.SIGPIPE)
 	defer signal.Stop(pipe)
-	return withPrivate(cmd.Context(), o.private, private, createPrivate, func(context.Context) error {
+	save := func(w io.Writer) error { return private.Render(w, "json") }
+	return withPrivate(cmd.Context(), o.private, save, createPrivate, func(context.Context) error {
 		return report.Render(Output{cmd.OutOrStdout()}, o.format)
 	})
 }
@@ -345,9 +343,9 @@ func createPrivate(path string) (privateFile, error) {
 	return f, nil
 }
 
-// withPrivate saves data before deliver runs, and removes it again if either
+// withPrivate saves a file before deliver runs, and removes it again if either
 // fails or a signal arrives. An empty path saves nothing.
-func withPrivate(parent context.Context, path string, data []byte, create func(string) (privateFile, error), deliver func(context.Context) error) (err error) {
+func withPrivate(parent context.Context, path string, save func(io.Writer) error, create func(string) (privateFile, error), deliver func(context.Context) error) (err error) {
 	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	context.AfterFunc(ctx, stop) // a second interrupt still terminates
@@ -362,7 +360,7 @@ func withPrivate(parent context.Context, path string, data []byte, create func(s
 				err = fmt.Errorf("%w; the --private-report file could not be removed, delete it", err)
 			}
 		}()
-		_, err = f.Write(data)
+		err = save(Output{f})
 		if err == nil {
 			err = f.Sync()
 		}

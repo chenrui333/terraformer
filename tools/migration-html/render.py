@@ -187,8 +187,10 @@ def page(report, progress=None):
         raise ValueError('Invalid migration review') from error
     data = json.dumps(dict(sides=sides, pairs=pairs, unattached=unattached, progress=summary),
                       separators=(',', ':')).replace('<', r'\u003c')
-    template = Path(__file__).with_name('review.html').read_text(encoding='utf-8')
-    return template.replace('<!--report-->', data)
+    # Keep the parts apart: the template is not ASCII, so joining them would
+    # store every character of a large report in two bytes.
+    start, end = Path(__file__).with_name('review.html').read_text(encoding='utf-8').split('<!--report-->')
+    return start, data, end
 
 
 def main():
@@ -205,7 +207,7 @@ def main():
         html = page(parse(args.report.read_text(encoding='utf-8')), progress)
         with open(args.output, 'x', encoding='utf-8',
                   opener=lambda path, flags: os.open(path, flags, 0o600)) as out:
-            out.write(html)
+            out.writelines(html)
     except FileExistsError:
         parser.error('Choose a new output file.')
     except (ValueError, RecursionError):
