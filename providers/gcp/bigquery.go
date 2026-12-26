@@ -20,7 +20,11 @@ type BigQueryGenerator struct {
 // Run on datasetsList and create for each TerraformResource
 func (g BigQueryGenerator) createDatasets(ctx context.Context, dataSetsList *bigquery.DatasetsListCall, bigQueryService *bigquery.Service) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
+	seen := pageTokens{}
 	if err := dataSetsList.Pages(ctx, func(page *bigquery.DatasetList) error {
+		if err := unreachable("BigQuery", page.Unreachable); err != nil {
+			return err
+		}
 		for _, dataset := range page.Datasets {
 			name := dataset.FriendlyName
 			if name == "" {
@@ -45,7 +49,7 @@ func (g BigQueryGenerator) createDatasets(ctx context.Context, dataSetsList *big
 			}
 			resources = append(resources, tableResources...)
 		}
-		return nil
+		return seen.next(page.NextPageToken)
 	}); err != nil {
 		return nil, fmt.Errorf("list bigquery datasets: %w", err)
 	}
@@ -54,6 +58,7 @@ func (g BigQueryGenerator) createDatasets(ctx context.Context, dataSetsList *big
 
 func (g *BigQueryGenerator) createResourcesTables(ctx context.Context, datasetID string, bigQueryService *bigquery.Service) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
+	seen := pageTokens{}
 	tableList := bigQueryService.Tables.List(g.Args["project"].(string), datasetID)
 	if err := tableList.Pages(ctx, func(page *bigquery.TableList) error {
 		for _, table := range page.Tables {
@@ -76,11 +81,31 @@ func (g *BigQueryGenerator) createResourcesTables(ctx context.Context, datasetID
 				map[string]interface{}{},
 			))
 		}
-		return nil
+		return seen.next(page.NextPageToken)
 	}); err != nil {
 		return nil, fmt.Errorf("list bigquery tables for %s: %w", datasetID, err)
 	}
 	return resources, nil
+}
+
+// InitialCleanup separates datasets or tables that share a friendly name, by
+// using the ID that objects without a friendly name already have as address.
+func (g *BigQueryGenerator) InitialCleanup() {
+	owners, shared := map[string]string{}, map[string]bool{}
+	for _, r := range g.Resources {
+		address := r.InstanceInfo.Id
+		if id, ok := owners[address]; !ok {
+			owners[address] = r.InstanceState.ID
+		} else if id != r.InstanceState.ID {
+			shared[address] = true
+		}
+	}
+	for i := range g.Resources {
+		if r := &g.Resources[i]; shared[r.InstanceInfo.Id] {
+			rename(r, r.InstanceState.ID)
+		}
+	}
+	g.GCPService.InitialCleanup()
 }
 
 // Generate TerraformResources from GCP API,
