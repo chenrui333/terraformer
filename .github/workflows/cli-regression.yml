@@ -7,6 +7,7 @@ on:
       - 'internal/**'
       - 'providers/aws/**'
       - 'providers/kubernetes/**'
+      - 'terraformutils/**'
       - 'build/**'
       - 'tests/cli/**'
       - 'tools/migration-html/**'
