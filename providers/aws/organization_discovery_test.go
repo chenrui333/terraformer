@@ -85,6 +85,52 @@ func TestOrganizationIsImportedOnce(t *testing.T) {
 	}
 }
 
+// Organizations may return an empty page before the last one.
+func TestOrganizationRootsAfterEmptyPage(t *testing.T) {
+	g := &OrganizationGenerator{AWSService: discoveryAnswers(func(operation, request string) (int, string) {
+		switch operation {
+		case "DescribeOrganization":
+			return 200, `{"Organization":{"Id":"o-example"}}`
+		case "ListRoots":
+			if !strings.Contains(request, "page-2") {
+				return 200, `{"Roots":[],"NextToken":"page-2"}`
+			}
+			return 200, `{"Roots":[{"Id":"r-root"}]}`
+		case "ListAccountsForParent":
+			return 200, `{"Accounts":[{"Id":"111111111111","Name":"dev"}]}`
+		}
+		return 200, ""
+	})}
+	if err := g.InitResources(); err != nil {
+		t.Fatal(err)
+	}
+	assertResourceIDs(t, g.Resources, "aws_organizations_organization o-example", "aws_organizations_account 111111111111")
+}
+
+// The provider cannot read a closed account, and tells users to remove an
+// AWS-managed policy from state.
+func TestOrganizationSkipsClosedAccountsAndManagedPolicies(t *testing.T) {
+	answers := map[string]string{
+		"ListAccountsForParent": `{"Accounts":[{"Id":"111111111111","Name":"dev","State":"ACTIVE"},{"Id":"222222222222","Name":"suspended","State":"SUSPENDED"},{"Id":"333333333333","Name":"old","State":"CLOSED"}]}`,
+		"ListPolicies":          `{"Policies":[{"Id":"p-FullAWSAccess","Name":"FullAWSAccess","AwsManaged":true},{"Id":"p-custom","Name":"deny","AwsManaged":false}]}`,
+		"ListTargetsForPolicy":  `{"Targets":[{"TargetId":"r-root"}]}`,
+	}
+	for _, tc := range []struct{ kind, id string }{{"organizations_account", "333333333333"}, {"organizations_policy", "p-FullAWSAccess"}} {
+		checkDiscoverySkip(t, tc.kind, tc.id, func(t *testing.T, filter string) error {
+			g, err := discoverOrganization(t, "", answers)
+			if err != nil {
+				return err
+			}
+			// The attachment is the user's own, whoever owns the policy.
+			assertResourceIDs(t, g.Resources, "aws_organizations_organization o-example", "aws_organizations_account 111111111111",
+				"aws_organizations_account 222222222222", "aws_organizations_policy_attachment r-root:p-FullAWSAccess",
+				"aws_organizations_policy p-custom", "aws_organizations_policy_attachment r-root:p-custom")
+			_, err = discoverOrganization(t, filter, answers)
+			return err
+		})
+	}
+}
+
 // A member account can describe the organization, but cannot list its roots.
 func TestOrganizationInMemberAccount(t *testing.T) {
 	g, err := discoverOrganization(t, "", map[string]string{"ListRoots": organizationDenied})

@@ -44,6 +44,13 @@ func (g *OrganizationGenerator) traverseNode(svc organizationClient, parentID st
 			return err
 		}
 		for _, account := range accountsForParent.Accounts {
+			// Closed accounts stay listed for 90 days, but cannot be read.
+			if account.State == types.AccountStateClosed {
+				if err := g.skipResource("organizations_account", StringValue(account.Id), "the account is closed"); err != nil {
+					return err
+				}
+				continue
+			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(
 				StringValue(account.Id),
 				StringValue(account.Name),
@@ -152,18 +159,24 @@ func (g *OrganizationGenerator) InitResources() error {
 		for _, policy := range page.Policies {
 			policyID := StringValue(policy.Id)
 			policyName := StringValue(policy.Name)
-			g.Resources = append(g.Resources, terraformutils.NewResource(
-				policyID,
-				policyName,
-				"aws_organizations_policy",
-				"aws",
-				map[string]string{
-					"id":  policyID,
-					"arn": StringValue(policy.Arn),
-				},
-				organizationAllowEmptyValues,
-				map[string]interface{}{},
-			))
+			if policy.AwsManaged {
+				if err := g.skipResource("organizations_policy", policyID, "AWS manages this policy"); err != nil {
+					return err
+				}
+			} else {
+				g.Resources = append(g.Resources, terraformutils.NewResource(
+					policyID,
+					policyName,
+					"aws_organizations_policy",
+					"aws",
+					map[string]string{
+						"id":  policyID,
+						"arn": StringValue(policy.Arn),
+					},
+					organizationAllowEmptyValues,
+					map[string]interface{}{},
+				))
+			}
 
 			if err := g.addPolicyAttachments(svc, policyID, policyName); err != nil {
 				return err
