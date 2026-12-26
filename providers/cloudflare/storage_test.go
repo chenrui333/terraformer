@@ -143,6 +143,42 @@ func TestR2LaterPageFailureStopsImport(t *testing.T) {
 	}
 }
 
+// A bucket name is unique only within its jurisdiction. The provider still
+// uses the bare name as the ID.
+func TestR2BucketsShareNamesAcrossJurisdictions(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if !strings.HasSuffix(r.URL.Path, "/r2/buckets") {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":1,"message":"not found"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"success":true,"result":{"buckets":[{"name":"logs"}]}}`))
+	}))
+	defer server.Close()
+	api, err := cf.NewWithAPIToken("test-token", cf.BaseURL(server.URL), cf.UsingRetryPolicy(0, 0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &StorageGenerator{}
+	g.SetProviderName("cloudflare")
+	if err := g.ParseFilters([]string{"r2_bucket=logs"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.appendR2BucketResources(t.Context(), api, "account"); err != nil {
+		t.Fatal(err)
+	}
+	g.InitialCleanup()
+	g.PostRefreshCleanup()
+	addresses := map[string]bool{}
+	for _, r := range g.Resources {
+		addresses[r.InstanceInfo.Id] = true
+	}
+	if len(g.Resources) != len(r2BucketJurisdictions) || len(addresses) != len(g.Resources) {
+		t.Errorf("kept %d buckets at %d addresses, want one per jurisdiction", len(g.Resources), len(addresses))
+	}
+}
+
 func TestNewCloudflareQueueConsumerResource(t *testing.T) {
 	queue := cf.Queue{ID: "queue-id", Name: "orders"}
 	consumer := cloudflareQueueConsumer{
