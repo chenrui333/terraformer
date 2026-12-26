@@ -11,6 +11,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 
 	"github.com/aws/aws-sdk-go-v2/service/organizations"
 	"github.com/aws/aws-sdk-go-v2/service/organizations/types"
@@ -202,7 +203,7 @@ func (g *OrganizationGenerator) addOrganization(svc *organizationsSDKReader) err
 	// Releases before 0.21.0 used account IDs here.
 	for _, selected := range slices.Sorted(maps.Keys(awsTypedIDFilterValues(g.Filter, "organizations_organization"))) {
 		if selected != id {
-			return fmt.Errorf("cannot import aws_organizations_organization %q: these credentials belong to organization %q", selected, id)
+			return importreport.Guidance(fmt.Sprintf("cannot import aws_organizations_organization %q: these credentials belong to organization %q", selected, id))
 		}
 	}
 	g.Resources = append(g.Resources, terraformutils.NewResource(

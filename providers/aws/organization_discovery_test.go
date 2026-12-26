@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const organizationDenied = `{"__type":"AccessDeniedException","message":"You don't have permissions to access this resource."}`
@@ -75,9 +77,13 @@ func TestOrganizationIsImportedOnce(t *testing.T) {
 	}
 
 	// Earlier releases used account IDs. A saved filter must not find nothing.
-	if _, err := discoverOrganization(t, "organizations_organization=222222222222", accounts); err == nil ||
-		!strings.Contains(err.Error(), "222222222222") || !strings.Contains(err.Error(), "o-example") {
-		t.Errorf("filter by account ID: %v, want an error with both IDs", err)
+	_, err = discoverOrganization(t, "organizations_organization=222222222222", accounts)
+	if err == nil {
+		t.Fatal("filter by account ID: want an error")
+	}
+	// The import command prints discovery errors in this form.
+	if shown := importreport.ProviderFailure("resource discovery", err).Error(); !strings.Contains(shown, "222222222222") || !strings.Contains(shown, "o-example") {
+		t.Errorf("filter by account ID: users see %q, want both IDs", shown)
 	}
 	g, err = discoverOrganization(t, "organizations_organization=o-example", accounts)
 	if got := awsResourceIDs(g.Resources, "aws_organizations_organization"); err != nil || !slices.Equal(got, []string{"o-example"}) {
