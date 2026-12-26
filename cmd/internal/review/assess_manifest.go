@@ -342,6 +342,10 @@ func (m *assessManifest) locate(err error) error {
 		return err
 	}
 	for i, path := range files {
+		// A pipe was already read. Opening it again could wait forever.
+		if info, statErr := os.Stat(path); statErr != nil || !info.Mode().IsRegular() {
+			continue
+		}
 		if _, problem := readMigrationSnapshot(path); problem != nil {
 			return inputError{fmt.Sprintf("%s, entry %d", input.key, i+1), problem}
 		}

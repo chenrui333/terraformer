@@ -395,6 +395,41 @@ func TestManifestDiagnostics(t *testing.T) {
 	}
 }
 
+// A pipe can be read only once, so explaining an error must not reopen it.
+func TestDiagnosticsNeverReopenAPipe(t *testing.T) {
+	mkfifo, err := exec.LookPath("mkfifo")
+	if err != nil {
+		t.Skip("needs mkfifo")
+	}
+	e := newEvidence(t, "2027-03-10")
+	other := snapshot(leftAccount, "2027-03-10")
+	other["region"] = "us-west-2"
+	other["provenance"].(object)["endpoint_region"] = "us-west-2"
+	data, err := json.Marshal(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pipe := filepath.Join(e.dir, "canary-pipe")
+	if out, err := exec.Command(mkfifo, pipe).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	go func() { _ = os.WriteFile(pipe, data, 0o600) }()
+	path := e.manifest(func(_, source, _ object) { source["context"] = []string{"canary-pipe", "canary-pairs.json"} })
+	done := make(chan string, 1)
+	go func() {
+		_, out := execute(io.Discard, "assess", "--manifest", path)
+		done <- out
+	}()
+	select {
+	case out := <-done:
+		if !strings.HasPrefix(out, "manifest source.context, entry 2: invalid inventory JSON; ") {
+			t.Error(out)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("waits for a second reader of the pipe")
+	}
+}
+
 func TestAssessRejectsInvocationFirst(t *testing.T) {
 	// No evidence exists, so a diagnostic about it would mean it was opened.
 	e := evidence{t, t.TempDir()}
