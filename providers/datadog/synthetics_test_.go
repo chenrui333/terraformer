@@ -89,7 +89,11 @@ func (g *SyntheticsTestGenerator) InitResources() error {
 }
 
 // A test reads this from a variable, which Datadog can keep secret.
-var syntheticsVariable = regexp.MustCompile(`^\{\{[^{}]+\}\}$`)
+// Headers can name the authentication scheme before it.
+var (
+	syntheticsVariable       = regexp.MustCompile(`^\{\{[^{}]+\}\}$`)
+	syntheticsHeaderVariable = regexp.MustCompile(`^(?i:(?:basic|bearer|token) +)?\{\{[^{}]+\}\}$`)
+)
 
 // Datadog returns headers as text. They can authenticate a request or its
 // proxy, and gRPC uses metadata in the same way.
@@ -114,7 +118,7 @@ func (g *SyntheticsTestGenerator) PostConvertHook() error {
 	)
 	return g.SkipRefreshed("datadog_synthetics_test", "its login credentials or private request headers would be written to configuration and state; use variables for them", func(r *terraformutils.Resource) bool {
 		if slices.ContainsFunc(terraformutils.PrivateHeaders(r, syntheticsHeaders...), func(value string) bool {
-			return value != "" && !syntheticsVariable.MatchString(value)
+			return value != "" && !syntheticsHeaderVariable.MatchString(value)
 		}) {
 			return true
 		}

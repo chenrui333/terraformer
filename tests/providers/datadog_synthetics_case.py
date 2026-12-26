@@ -7,7 +7,7 @@ def case(key):
     base = '/api/v1/synthetics/tests'
     secret = 'fixture-synthetics-password'
 
-    def test(public_id, name, password, authorization='{{ TOKEN }}'):
+    def test(public_id, name, password, authorization='Bearer {{ TOKEN }}'):
         return {'public_id': public_id, 'name': name, 'status': 'paused', 'type': 'api', 'subtype': 'http',
                 'tags': ['team:web'], 'message': 'Page the web team', 'monitor_id': 12345678,
                 'locations': ['aws:eu-central-1'],

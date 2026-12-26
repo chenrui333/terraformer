@@ -32,8 +32,15 @@ func TestSyntheticsTestsWithCredentialsAreNotImported(t *testing.T) {
 			credentialtest.Case{Name: block, Type: test, Skipped: true, Item: header("Authorization", "Bearer "+credentialtest.Canary)},
 			credentialtest.Case{Name: "step " + block, Type: test, Skipped: true, Item: inStep(header("x-api-key", credentialtest.Canary))},
 			credentialtest.Case{Name: "variable " + block, Type: test, Item: header("Authorization", "{{ TOKEN }}")},
+			credentialtest.Case{Name: "token variable " + block, Type: test, Item: header("Authorization", "Bearer {{ API_TOKEN }}")},
+			credentialtest.Case{Name: "variable and text " + block, Type: test, Skipped: true, Item: header("Authorization", credentialtest.Canary+" {{ API_TOKEN }}")},
+			credentialtest.Case{Name: "variable and suffix " + block, Type: test, Skipped: true, Item: header("Authorization", "Bearer {{ PREFIX }}"+credentialtest.Canary)},
 			credentialtest.Case{Name: "plain " + block, Type: test, Item: inStep(header("Content-Type", "application/json"))})
 	}
+	// The variable must be the whole password, because the prefix is not a scheme here.
+	cases = append(cases, credentialtest.Case{Name: "password with prefix", Type: test, Skipped: true, Item: map[string]any{
+		"request_basicauth": auth(map[string]any{"password": "Token {{ PASSWORD }}"}),
+	}})
 	cases = append(cases, credentialtest.Case{Name: "proxy header", Type: test, Skipped: true, Item: map[string]any{
 		"request_proxy": auth(map[string]any{"url": "https://proxy.example.com", "headers": map[string]any{"Proxy-Authorization": credentialtest.Canary}}),
 	}})
