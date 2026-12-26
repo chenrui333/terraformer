@@ -4,6 +4,7 @@ package terraformutils
 
 import (
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -40,6 +41,25 @@ func (r *Resource) RemoveAttribute(path string) error {
 	}
 	state.SetTypedAttributes(raw)
 	return nil
+}
+
+// OmitZero leaves arguments that hold zero out of the configuration of each
+// resource of a type. Providers read an unset number in a block as zero. The
+// state and the schema do not tell it from a real zero, so list only arguments
+// for which the provider rejects zero.
+func (s *Service) OmitZero(resourceType string, paths ...string) {
+	for i := range s.Resources {
+		if s.Resources[i].InstanceInfo.Type != resourceType {
+			continue
+		}
+		for _, path := range paths {
+			visitAttribute(s.Resources[i].Item, strings.Split(path, "."), func(block map[string]any, name string) {
+				if fmt.Sprint(block[name]) == "0" {
+					delete(block, name)
+				}
+			})
+		}
+	}
 }
 
 // visitAttribute calls visit for each block that has the attribute.

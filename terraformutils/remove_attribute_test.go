@@ -50,3 +50,26 @@ func TestRemoveAttribute(t *testing.T) {
 		t.Errorf("an absent attribute changed the state to %s, %v", r.InstanceState.TypedAttributes, err)
 	}
 }
+
+func TestOmitZero(t *testing.T) {
+	var s Service
+	for _, kind := range []string{"demo_item", "demo_other"} {
+		r := NewSimpleResource("one", "one", kind, "demo", nil)
+		r.InstanceState.Attributes["limits.0.max"] = "0"
+		r.Item = map[string]any{"max": "0", "min": json.Number("0"), "limits": []any{
+			map[string]any{"max": "0", "min": "0"}, map[string]any{"max": "10"},
+		}}
+		s.Resources = append(s.Resources, r)
+	}
+	s.OmitZero("demo_item", "limits.max", "min", "absent.max")
+	want := map[string]any{"max": "0", "limits": []any{map[string]any{"min": "0"}, map[string]any{"max": "10"}}}
+	if got := s.Resources[0].Item; !reflect.DeepEqual(got, want) {
+		t.Errorf("configuration = %v, want %v", got, want)
+	}
+	if s.Resources[0].InstanceState.Attributes["limits.0.max"] != "0" {
+		t.Error("the state changed")
+	}
+	if s.Resources[1].Item["min"] != json.Number("0") {
+		t.Error("another resource type changed")
+	}
+}
