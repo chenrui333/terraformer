@@ -263,7 +263,7 @@ type reviewReader struct {
 
 func (r *reviewReader) Read(p []byte) (int, error) {
 	n, err := r.LimitedReader.Read(p)
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		r.failed = true
 	}
 	return n, err
