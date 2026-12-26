@@ -31,7 +31,7 @@ type sensitiveType struct {
 }
 
 // unmarkedCredentials lists credentials that the provider schema does not mark
-// as sensitive.
+// as sensitive. tests/providers/sensitive.json has the decision for each.
 var unmarkedCredentials = [...]struct {
 	kind  string
 	paths []string

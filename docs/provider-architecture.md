@@ -151,6 +151,23 @@ and that the provider schema marks as sensitive. The warning has the resource
 address and the argument path, not the value. State records the same paths as
 Terraform does, so later plans hide these values.
 
+`tests/providers/sensitive.json` records a decision for each of these arguments
+in the pinned providers. The provider qualification workflow fails if a
+supported resource gets a sensitive argument without a decision.
+
+| Decision | Meaning |
+|---|---|
+| `cleared` | The importer removes the value, and the next plan is still empty. |
+| `skipped` | The importer skips a resource that has this value. |
+| `unread` | The provider does not set it from the API, or sets a mask or placeholder. |
+| `not-secret` | The value is marked as sensitive but is not a credential. |
+| `documented` | The value is written, and the provider guide says so. |
+| `to-fix` | The provider copies what its API returns. Check if the API hides it, then clear or skip it. |
+
+The `unmarked` group has credentials that the provider does not mark. Add them
+to `unmarkedCredentials` in `terraformutils/sensitive.go` too, so that an import
+warns about them.
+
 ## Data shape and refresh stability
 
 - Seed fields that the Terraform provider refresh path needs.

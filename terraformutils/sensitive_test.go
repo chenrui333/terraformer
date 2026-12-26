@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"log"
+	"os"
 	"strings"
 	"testing"
 
@@ -249,5 +250,39 @@ func TestSensitiveArgumentsAreReportedWithoutTheirValue(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+// The hosted schema check reads the same file, so a credential that a provider
+// does not mark must be both decided there and reported here.
+func TestUnmarkedCredentialsHaveADecision(t *testing.T) {
+	raw, err := os.ReadFile("../tests/providers/sensitive.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var table struct {
+		Unmarked map[string]map[string]map[string]string `json:"unmarked"`
+	}
+	if err := json.Unmarshal(raw, &table); err != nil {
+		t.Fatal(err)
+	}
+	decided := make(map[string]bool)
+	for _, types := range table.Unmarked {
+		for kind, paths := range types {
+			for path := range paths {
+				decided[kind+"."+path] = true
+			}
+		}
+	}
+	for _, entry := range unmarkedCredentials {
+		for _, path := range entry.paths {
+			if !decided[entry.kind+"."+path] {
+				t.Errorf("%s.%s has no decision in sensitive.json", entry.kind, path)
+			}
+			delete(decided, entry.kind+"."+path)
+		}
+	}
+	if len(decided) != 0 {
+		t.Errorf("not reported at import: %v", decided)
 	}
 }
