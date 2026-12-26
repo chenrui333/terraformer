@@ -25,6 +25,7 @@ func readVPCs(ctx context.Context, cfg aws.Config, account string, c *inventory.
 		}
 		for _, v := range p.Vpcs {
 			item := addObservation(c, account, aws.ToString(v.VpcId), "", aws.ToString(v.OwnerId), aws.ToBool(v.IsDefault), map[string]string{"cidr": aws.ToString(v.CidrBlock), "tenancy": string(v.InstanceTenancy)})
+			item.VetControllers(ec2TagMap(v.Tags))
 			if item != nil && item.Ownership == "account" && v.IsDefault == nil {
 				item.Ownership = "unknown"
 				item.Evidence = []string{"default-status-unknown"}

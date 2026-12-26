@@ -148,7 +148,13 @@ progress dns/3-cutover-ready dns/4-zone-read-denied
 
 ## Move a Lambda, SQS and EventBridge consumer
 
-`events/` can never produce a clean review. Lambda observations come from AWS Config and are always incomplete, and queues and rules have no state match. With the rule enabled on both sides, both consumers may run. The policy cannot verify a decision on the function either. Expect exit **3**:
+`events/` can never produce a clean review. Lambda observations come from AWS Config and are always incomplete. Queues match the URL in state, and rules match their bus and name, so ownership conflicts on them are visible. After deployment two destination states claim the jobs queue. Remove one claim before that queue takes traffic. The source state records the audit queue through an interface endpoint, which proves neither its account nor its region. That queue stays `unsupported`; do not treat it as unowned. Expect exit **3**:
+
+```sh
+review events/2-deployed-idle --format markdown
+```
+
+Next the rule is enabled on both sides, so both consumers may run. The destination events state also claims the source rule through a provider alias, shown as `cross_state_conflict`. The policy cannot verify a decision on the function. Expect exit **3**:
 
 ```sh
 review events/3-both-dispatching --format markdown
@@ -158,6 +164,20 @@ After the source is removed, its queues are missing from complete scans. The fun
 
 ```sh
 progress events/4-unrecorded-worker events/5-source-removed
+```
+
+## Resolve a target registration
+
+`target-registration/` maps one address behind a load balancer. The source state omits its port, which could mean the target group's default, so it cannot be joined to the observed registration. The row is `unsupported` as well as `unknown_ownership`. Expect exit **6**:
+
+```sh
+review target-registration/1-port-omitted --format markdown
+```
+
+Once state records the port, the diff shows the new owner. The registration stays blocked because AWS does not report who manages it. Expect exit **2**:
+
+```sh
+progress target-registration/1-port-omitted target-registration/2-port-recorded
 ```
 
 ## Recover from an interrupted move

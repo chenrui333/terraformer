@@ -37,12 +37,18 @@ type Finding struct {
 	TargetState int     `json:"target_state,omitempty"`
 	Block       string  `json:"block,omitempty"`
 	Withheld    string  `json:"withheld,omitempty"`
+	// Note qualifies a proposal that the reviewer has to complete.
+	Note string `json:"note,omitempty"`
+	// Unresolved marks an unowned row that a state object of this type and
+	// scope could mean, without enough evidence to join them. The status and
+	// ownership still describe the observation alone.
+	Unresolved bool `json:"-"`
 }
 
 type Report struct {
 	// LineageIDs are local join keys only, never state addresses or labels.
 	LineageIDs  []string `json:"-"`
-	outside     map[scopedClaim][]int
+	outside     map[scopedClaim][]outsideClaim
 	Version     int       `json:"version"`
 	Region      string    `json:"region"`
 	Summary     []Group   `json:"summary"`
@@ -56,13 +62,48 @@ type scopedClaim struct {
 	key
 }
 
-// OutsideStates preserves verified alias claims without exposing state addresses.
-func (r *Report) OutsideStates(account, region, kind, id string) []int {
-	if r == nil {
-		return nil
-	}
-	return r.outside[scopedClaim{scope{Account: account, Region: region}, identity(kind, id)}]
+// Variants list every inventory key that the claim can mean.
+type outsideClaim struct {
+	state    int
+	variants []string
 }
+
+// OutsideClaims resolves alias claims against a normalized collection from
+// the scope that they name, without exposing state addresses. A claim that
+// fits several observations owns none of them, but makes each ambiguous.
+func (r *Report) OutsideClaims(col *inventory.Collection) func(account, region, id string) (states []int, ambiguous bool) {
+	counts := registrations(col)
+	return func(account, region, id string) (states []int, ambiguous bool) {
+		if r == nil {
+			return nil, false
+		}
+		s, k := scope{Account: account, Region: region}, identity(col.Type, id)
+		for _, claim := range r.outside[scopedClaim{s, k}] {
+			if counts[k] > 1 {
+				ambiguous = true
+			} else if _, n := observedVariants(col, claim.variants); n > 1 {
+				ambiguous = true
+			} else {
+				states = append(states, claim.state)
+			}
+		}
+		if base, ok := unzoned(k); ok {
+			for _, claim := range r.outside[scopedClaim{s, base}] {
+				if counts[base] > 1 {
+					ambiguous = true
+				} else {
+					states = append(states, claim.state)
+				}
+			}
+			slices.Sort(states)
+		}
+		return states, ambiguous
+	}
+}
+
+// CanonicalID returns the part of an inventory ID that identifies the remote
+// object across observations. Every ownership comparison must use it.
+func CanonicalID(kind, id string) string { return identity(kind, id).id }
 
 func (r Report) Human(w io.Writer) error {
 	var out strings.Builder
@@ -106,6 +147,9 @@ func (r Report) Human(w io.Writer) error {
 		if f.Withheld != "" {
 			fmt.Fprintf(&out, "  withheld: %s\n", f.Withheld)
 		}
+		if f.Note != "" {
+			fmt.Fprintf(&out, "  %s: discovery did not rule out another manager; check for a CloudFormation stack or controller before using this block\n", f.Note)
+		}
 		if f.Block != "" {
 			fmt.Fprintf(&out, "  review for state %d:\n%s\n", f.TargetState, f.Block)
 		}
@@ -123,6 +167,13 @@ func identity(typ, id string) key {
 	case "aws_iam_role_policy_attachment", "aws_iam_user_policy_attachment", "aws_iam_group_policy_attachment":
 		name, policy, _ := strings.Cut(id, "/")
 		id = strings.ToLower(name) + "/" + policy
+	case "aws_autoscaling_policy":
+		// Recreating a policy changes its generated ARN component. The
+		// provider still finds the same policy by group and name.
+		if prefix, rest, ok := strings.Cut(id, ":scalingPolicy:"); ok {
+			_, rest, _ = strings.Cut(rest, ":")
+			id = prefix + ":scalingPolicy::" + rest
+		}
 	}
 	return key{typ, id}
 }
@@ -303,6 +354,8 @@ func (c *comparison) reconcile() error {
 		if col.Status != inventory.Complete {
 			c.report.Findings = append(c.report.Findings, Finding{Type: col.Type, Coverage: col.Status, Status: col.Status})
 		}
+		counts := registrations(&col)
+		unresolved := c.unresolvedClaims(&col, counts)
 		for i, r := range col.Resources {
 			k := identity(col.Type, r.ID)
 			// ListPolicies includes AWS-managed policies. Their ARN owner is
@@ -344,13 +397,13 @@ func (c *comparison) reconcile() error {
 				f.Status = "unsupported"
 			} else {
 				if r.OwnerAccount == "" {
-					f.Owners = c.owners[k]
-					delete(c.owners, k)
+					f.Owners = c.claim(k, counts)
 				}
 				f.classify()
 				if f.Status == "unmanaged" && c.unmatchedState[col.Type] {
 					f.Status = "unsupported"
 				}
+				f.Unresolved = len(f.Owners) == 0 && r.OwnerAccount == "" && unresolved(k)
 			}
 			if t, ok := c.targets[k]; ok {
 				w := &c.workspaces[t.state-1]
@@ -361,7 +414,7 @@ func (c *comparison) reconcile() error {
 					f.TargetState = t.state
 					f.Withheld = "ambiguous_state_ownership"
 				} else {
-					f.suggest(t, r, c.occupied, w.mixed)
+					f.suggest(t, r, &c.snapshot, c.occupied, w.mixed)
 				}
 				delete(c.targets, k)
 			}
@@ -404,7 +457,7 @@ func ownership(typ string, r inventory.Resource) string {
 		return r.Ownership
 	}
 	for _, code := range r.Evidence {
-		if code != "caller-account" {
+		if code != "caller-account" && code != inventory.TagsInspected {
 			return "unknown"
 		}
 	}
@@ -439,6 +492,10 @@ func ownership(typ string, r inventory.Resource) string {
 				return "unknown"
 			}
 		}
+	case "aws_vpc_endpoint_service_allowed_principal", "aws_lb_target_group_attachment":
+		// The parent service can grant the same principal inline. ECS, Auto
+		// Scaling and controllers can register the same target.
+		return "unknown"
 	case "aws_security_group":
 		if r.Name == "default" {
 			return "external"
@@ -479,8 +536,17 @@ func (f *Finding) classify() {
 	}
 }
 
-func (f *Finding) suggest(t slot, r inventory.Resource, occupied map[slot]int, mixed bool) {
+// Some list responses never include tags, and older snapshots do not record
+// whether they were inspected.
+const managerUnverified = "manager_unverified"
+
+func (f *Finding) suggest(t slot, r inventory.Resource, s *inventory.Snapshot, occupied map[slot]int, mixed bool) {
 	f.TargetState = t.state
+	defer func() {
+		if f.Block != "" && !slices.Contains(r.Evidence, inventory.TagsInspected) {
+			f.Note = managerUnverified
+		}
+	}()
 	canImport, canMove := ProposalEligibility(f.Type)
 	switch {
 	case f.Account != "":
@@ -489,7 +555,7 @@ func (f *Finding) suggest(t slot, r inventory.Resource, occupied map[slot]int, m
 		f.Withheld = "ambiguous_destination_scope"
 	case !canMove && !canImport:
 		f.Withheld = "state_matching_only"
-	case f.Ownership != "account" || f.Coverage != inventory.Complete || !verifiedTarget(f.Type, r):
+	case f.Ownership != "account" || f.Coverage != inventory.Complete || !verifiedTarget(f.Type, r, s):
 		f.Withheld = "unverified_ownership_or_coverage"
 	case f.Status == "unmanaged":
 		// DbiResourceId is a state key, not proof of the current DB identifier.

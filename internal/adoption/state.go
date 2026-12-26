@@ -55,6 +55,8 @@ type rawState struct {
 type instance struct {
 	// A bound subscriber can own a subscription outside its topic inventory.
 	foreignTopic bool
+	// Inventory keys that this instance can have. State alone cannot choose.
+	variants []string
 
 	Provider string `json:"provider"`
 	Index    any    `json:"index_key"`
@@ -115,6 +117,8 @@ func validID(typ, id string) bool {
 		return canonicalDestination(id)
 	case "aws_route53_record":
 		return recordKey.MatchString(id)
+	case "aws_cloudwatch_event_rule":
+		return !strings.HasPrefix(id, "default/")
 	}
 	return true
 }
@@ -140,8 +144,14 @@ func canonical(typ string) string {
 		return "aws_security_group"
 	// The AWS provider registers the same ELBv2 resource factories for
 	// both names. Keep the original type in the reported owner address.
-	case "aws_alb", "aws_alb_target_group", "aws_alb_listener", "aws_alb_listener_rule", "aws_alb_listener_certificate":
+	case "aws_alb", "aws_alb_target_group", "aws_alb_listener", "aws_alb_listener_rule", "aws_alb_listener_certificate", "aws_alb_target_group_attachment":
 		return "aws_lb" + strings.TrimPrefix(typ, "aws_alb")
+	// These services share the RDS subnet group API, names and ARNs.
+	case "aws_docdb_subnet_group", "aws_neptune_subnet_group":
+		return "aws_db_subnet_group"
+	// A promoted replica or a key with imported material is still one key.
+	case "aws_kms_external_key", "aws_kms_replica_key", "aws_kms_replica_external_key":
+		return "aws_kms_key"
 	}
 	return typ
 }
@@ -222,7 +232,7 @@ func (i *instance) matches(s scope, typ string, bound bool, partition *string) b
 		if typ == "aws_rds_cluster_instance" {
 			return a.ARN == "arn:"+inventory.AWSPartition(s.Region)+":rds:"+s.Region+":"+s.Account+":db:"+a.ID
 		}
-		if strings.HasPrefix(a.ID, "arn:") && typ != "aws_lb_listener_certificate" {
+		if strings.HasPrefix(a.ID, "arn:") && typ != "aws_lb_listener_certificate" && typ != "aws_cloudwatch_event_rule" {
 			return a.ARN == a.ID
 		}
 		return s.acceptARN(a.ARN, partition)
@@ -334,16 +344,16 @@ func (i *instance) resolveProvider(resource string, config *string, keys provide
 	return nil
 }
 
-func (c *comparison) recordOwner(s scope, k key, owner Owner) {
+func (c *comparison) recordOwner(s scope, k key, owner Owner, variants ...string) {
 	if s == snapshotScope(&c.snapshot) {
 		c.owners[k] = append(c.owners[k], owner)
 		return
 	}
 	if c.report.outside == nil {
-		c.report.outside = make(map[scopedClaim][]int)
+		c.report.outside = make(map[scopedClaim][]outsideClaim)
 	}
 	claim := scopedClaim{s, k}
-	c.report.outside[claim] = append(c.report.outside[claim], owner.State)
+	c.report.outside[claim] = append(c.report.outside[claim], outsideClaim{owner.State, variants})
 }
 
 func (c *comparison) addState(data []byte, n int) error {
@@ -511,6 +521,16 @@ func (c *comparison) addState(data []byte, n int) error {
 			if typ == "aws_rds_cluster_instance" && scanDB {
 				c.recordOwner(s, identity("aws_db_instance", i.Attributes.DBIResourceID), owner)
 			}
+			if i.variants != nil {
+				if s == current {
+					stateID = c.observedVariant(typ, i.variants)
+				} else if validID(typ, stateID) {
+					// The other side can look up any of these observations.
+					for _, id := range i.variants[1:] {
+						c.recordOwner(s, identity(typ, id), owner, i.variants...)
+					}
+				}
+			}
 			// Verify provider, scope, address and lifecycle before counting
 			// extended state IDs that cannot be joined to the catalog.
 			if !originalType(typ) && !validID(typ, stateID) {
@@ -520,7 +540,7 @@ func (c *comparison) addState(data []byte, n int) error {
 				}
 				continue
 			}
-			c.recordOwner(s, identity(typ, stateID), owner)
+			c.recordOwner(s, identity(typ, stateID), owner, i.variants...)
 		}
 	}
 	if !verified && !bound {

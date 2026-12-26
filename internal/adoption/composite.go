@@ -42,6 +42,15 @@ type parts struct {
 	FQDN        string `json:"fqdn"`
 	Type        string `json:"type"`
 	Set         string `json:"set_identifier"`
+	URL         string `json:"url"`
+	Bus         string `json:"event_bus_name"`
+	TargetGroup string `json:"target_group_arn"`
+	Target      string `json:"target_id"`
+	Port        int    `json:"port"`
+	TargetZone  string `json:"availability_zone"`
+	QUIC        string `json:"quic_server_id"`
+	Service     string `json:"vpc_endpoint_service_id"`
+	Grantee     string `json:"principal_arn"`
 }
 
 // Complete means the collector finished, not that every variant retained
@@ -60,6 +69,13 @@ func positiveMatchOnly(typ string) bool {
 		return true
 	case "aws_ram_principal_association", "aws_ram_resource_association":
 		// Only ASSOCIATED members of active standard shares are listed.
+		return true
+	case "aws_lb_target_group_attachment":
+		// Draining targets are filtered. The provider can still record one,
+		// or a zone that differs from the observed zone.
+		return true
+	case "aws_vpc_endpoint_service_allowed_principal":
+		// Only available services are read.
 		return true
 	case "aws_ec2_transit_gateway_route", "aws_ec2_transit_gateway_route_table_propagation":
 		// Prefix-list expansions and announcements are filtered before
@@ -89,9 +105,11 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 		"aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration",
 		"aws_ec2_transit_gateway_route", "aws_ec2_transit_gateway_route_table_association", "aws_ec2_transit_gateway_route_table_propagation",
 		"aws_iam_role_policy_attachment", "aws_iam_user_policy_attachment", "aws_iam_group_policy_attachment",
-		"aws_ram_principal_association", "aws_ram_resource_association", "aws_route53_record":
+		"aws_ram_principal_association", "aws_ram_resource_association", "aws_route53_record",
+		"aws_sqs_queue", "aws_cloudwatch_event_rule", "aws_autoscaling_policy",
+		"aws_lb_target_group_attachment", "aws_vpc_endpoint_service_allowed_principal":
 	default:
-		return id, nil
+		return i.directKey(typ, s)
 	}
 	var projection struct {
 		Attributes parts `json:"attributes"`
@@ -102,6 +120,16 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 	}
 	a, p := &projection.Attributes, &projection.Identity
 	switch typ {
+	case "aws_sqs_queue":
+		return i.queueKey(a.URL, p.URL, s)
+	case "aws_cloudwatch_event_rule":
+		return i.ruleKey(a.Bus, s)
+	case "aws_autoscaling_policy":
+		return i.scalingPolicyKey(a.Group, p.Group, s)
+	case "aws_lb_target_group_attachment":
+		return i.registrationKey(a, p, s, partition)
+	case "aws_vpc_endpoint_service_allowed_principal":
+		return i.permissionKey(a.Service, a.Grantee)
 	case "aws_iam_policy":
 		path, name := policyPathName(id)
 		if conflicts(a.Path, path) || conflicts(p.Path, path) || conflicts(i.Attributes.Name, name) || conflicts(i.Identity.Name, name) {

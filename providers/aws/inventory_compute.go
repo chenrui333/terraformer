@@ -315,6 +315,7 @@ func inventoryPodIdentities(ctx context.Context, client *eksSDKReader, c *invent
 				addon = cluster + ":" + parts[2]
 			}
 			r := addObservation(c, account, cluster+","+id, *v.ServiceAccount, account, owner != "", map[string]string{"cluster_name": cluster, "namespace": *v.Namespace, "service_account": *v.ServiceAccount, "role_arn": aws.ToString(v.RoleArn)})
+			r.VetControllers(v.Tags)
 			computeLinks(r, "cluster", "aws_eks_cluster", cluster)
 			if addon != "" {
 				r.Evidence = []string{"eks-addon-owned"}

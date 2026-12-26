@@ -39,7 +39,7 @@ func TestSubscriptionScope(t *testing.T) {
 	t.Run("foreign topic on bound subscriber", func(t *testing.T) {
 		vpc := inventory.Collection{Type: "aws_vpc", Status: inventory.Complete, Resources: []inventory.Resource{{ID: "vpc-12345678", Ownership: "account"}}}
 		r, err := compare(vpc, foreignState, bound)
-		if err != nil || r.OutOfScope != 1 || len(r.Findings) != 1 || r.Findings[0].Status != "unmanaged" || len(r.OutsideStates("222222222222", "us-east-1", kind, foreign+suffix)) != 0 {
+		if err != nil || r.OutOfScope != 1 || len(r.Findings) != 1 || r.Findings[0].Status != "unmanaged" || len(outsideStates(&r, "222222222222", "us-east-1", kind, foreign+suffix)) != 0 {
 			t.Fatalf("subscription disrupted unrelated review or claimed topic account: %+v, %v", r, err)
 		}
 	})

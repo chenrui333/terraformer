@@ -13,7 +13,7 @@ The report goes to stdout. A successful comparison exits zero, including when it
 
 Within one account and region, only account-owned observations match automatically by resource type and exact provider ID. Across accounts or regions **nothing is paired automatically**, even if names or IDs coincide. Keep AWS partitions separate: version 1 global snapshots do not distinguish partitions. Supply reviewed correspondences from an independent source such as deployment records. A pair says that resources serve the same logical purpose, not that they are the same physical object or have the same owner.
 
-Use explicit pairs for `external` and `unknown` observations even in one scope. A shared resource with `owner_account` also requires the corresponding `left_owner` or `right_owner` on its pair. For example, if only the left VPC belongs to a third account, add `"left_owner": "333333333333"` to the network pair below. The mapping's top-level account remains the **observing** account. Do not set an owner for a row without `owner_account`.
+Use explicit pairs for `external` and `unknown` observations even in one scope. This includes objects whose tags name [another manager](adoption.md#objects-that-another-tool-manages). Older snapshots recorded some of them as account-owned: scan both sides again with the same version. A shared resource with `owner_account` also requires the corresponding `left_owner` or `right_owner` on its pair. For example, if only the left VPC belongs to a third account, add `"left_owner": "333333333333"` to the network pair below. The mapping's top-level account remains the **observing** account. Do not set an owner for a row without `owner_account`.
 
 Example `pairs.json`:
 

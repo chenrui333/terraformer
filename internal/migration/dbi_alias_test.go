@@ -44,7 +44,7 @@ func TestOppositeClusterMemberDBI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if source.OutOfScope != 1 || !slices.Equal(source.OutsideStates(account, west.Region, "aws_rds_cluster_instance", "reader"), []int{1}) || len(source.OutsideStates(account, east.Region, "aws_db_instance", dbi)) != 0 {
+	if source.OutOfScope != 1 || !slices.Equal(outsideStates(&source, account, west.Region, "aws_rds_cluster_instance", "reader"), []int{1}) || len(outsideStates(&source, account, east.Region, "aws_db_instance", dbi)) != 0 {
 		t.Fatal("alias must retain its member scope and count once")
 	}
 	target, err := adoption.CompareSnapshot(west, []string{file("target.json", strings.Replace(member, "mixed", "destination", 1))}, []string{"1:aws:" + account + ":" + west.Region}, nil, "")
@@ -75,7 +75,13 @@ func TestOppositeClusterMemberDBI(t *testing.T) {
 	}
 	east.Collections = east.Collections[1:]
 	unverified, err := adoption.CompareSnapshot(east, states, nil, nil, manifest)
-	if err != nil || len(unverified.OutsideStates(account, west.Region, "aws_db_instance", dbi)) != 0 {
+	if err != nil || len(outsideStates(&unverified, account, west.Region, "aws_db_instance", dbi)) != 0 {
 		t.Fatalf("member-only scan must not claim an unverified DBI: %v", err)
 	}
+}
+
+func outsideStates(r *adoption.Report, account, region, kind, id string) []int {
+	col := inventory.Collection{Type: kind, Status: inventory.Complete, Resources: []inventory.Resource{{ID: id}}}
+	states, _ := r.OutsideClaims(&col)(account, region, id)
+	return states
 }

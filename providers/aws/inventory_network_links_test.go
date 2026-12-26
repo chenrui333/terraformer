@@ -66,3 +66,24 @@ func TestInventoryLBPrivateLink(t *testing.T) {
 		t.Fatal(c)
 	}
 }
+
+func TestInventoryNetworkGatewayControllers(t *testing.T) {
+	for _, tc := range []struct {
+		name, tags, ownership string
+		evidence              []string
+	}{
+		{"tags not reported", ``, "account", []string{"caller-account"}},
+		{"untagged", `<tagSet/>`, "account", []string{"caller-account", inventory.TagsInspected}},
+		{"CloudFormation", `<tagSet><item><key>aws:cloudformation:stack-id</key><value>private-response</value></item></tagSet>`, "external", []string{"cloudformation-stack-tag"}},
+		{"Cluster API", `<tagSet><item><key>sigs.k8s.io/cluster-api-provider-aws/cluster/private-response</key><value>owned</value></item></tagSet>`, "external", []string{"kubernetes-controller-tag"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := scanNetworkFixture(t, "aws_internet_gateway", func(*http.Request) (*http.Response, error) {
+				return discoveryXML(200, `<DescribeInternetGatewaysResponse><internetGatewaySet><item><internetGatewayId>igw-12345678</internetGatewayId><ownerId>123456789012</ownerId>`+tc.tags+`</item></internetGatewaySet></DescribeInternetGatewaysResponse>`)
+			})
+			if c.Status != inventory.Complete || len(c.Resources) != 1 || c.Resources[0].Ownership != tc.ownership || !slices.Equal(c.Resources[0].Evidence, tc.evidence) {
+				t.Fatal(c)
+			}
+		})
+	}
+}

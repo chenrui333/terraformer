@@ -417,6 +417,13 @@ func inventorySecrets(ctx context.Context, cfg aws.Config, account string, c *in
 					c.Status = inventory.Incomplete
 				}
 			}
+			if secret.Tags != nil {
+				tags := make(map[string]string, len(secret.Tags))
+				for _, tag := range secret.Tags {
+					tags[aws.ToString(tag.Key)] = aws.ToString(tag.Value)
+				}
+				r.VetControllers(tags)
+			}
 			if secret.DeletedDate != nil && r.Ownership == "account" {
 				r.Ownership, r.Evidence = "unknown", []string{"pending-deletion"}
 			}

@@ -1,0 +1,356 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package adoption
+
+import (
+	"cmp"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/chenrui333/terraformer/internal/inventory"
+)
+
+// arn returns the scope of a regional ARN, up to and including the colon
+// before its resource.
+func (s scope) arn(service string) string {
+	return "arn:" + inventory.AWSPartition(s.Region) + ":" + service + ":" + s.Region + ":" + s.Account + ":"
+}
+
+// directKey rejects the ARN of a sibling object, which scope checks accept.
+func (i *instance) directKey(typ string, s scope) (string, error) {
+	id := i.Attributes.ID
+	var prefix string
+	switch typ {
+	case "aws_internet_gateway":
+		prefix = s.arn("ec2") + "internet-gateway/"
+	case "aws_kms_key":
+		// The importer accepts a key ARN and leaves it as the state ID.
+		prefix = s.arn("kms") + "key/"
+		id = strings.TrimPrefix(id, prefix)
+	default:
+		return id, nil
+	}
+	if validID(typ, id) && conflicts(i.Attributes.ARN, prefix+id) {
+		return "", conflict
+	}
+	return id, nil
+}
+
+var (
+	queueName = regexp.MustCompile(`^(?:[A-Za-z0-9_-]{1,80}|[A-Za-z0-9_-]{1,75}\.fifo)$`)
+	queueHost = regexp.MustCompile(`^(?:sqs(?:-fips)?\.([a-z0-9-]+)|(?:([a-z0-9-]+)\.)?queue)\.([a-z0-9.-]+)$`)
+)
+
+// Standard and dual-stack endpoint suffixes from the AWS SDK partition data.
+var queueSuffixes = map[string][2]string{
+	"aws":        {"amazonaws.com", "api.aws"},
+	"aws-us-gov": {"amazonaws.com", "api.aws"},
+	"aws-cn":     {"amazonaws.com.cn", "api.amazonwebservices.com.cn"},
+	"aws-eusc":   {"amazonaws.eu", "api.amazonwebservices.eu"},
+	"aws-iso":    {"c2s.ic.gov", "api.aws.ic.gov"},
+	"aws-iso-b":  {"sc2s.sgov.gov", "api.aws.scloud"},
+	"aws-iso-e":  {"cloud.adc-e.uk", "api.cloud-aws.adc-e.uk"},
+	"aws-iso-f":  {"csp.hci.ic.gov", "api.aws.hci.ic.gov"},
+}
+
+// queueARN resolves a queue URL on an AWS-operated regional endpoint. Custom
+// and interface endpoints return "": their names do not prove an account's
+// queue, even if the path looks like one.
+func queueARN(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawPath != "" {
+		return ""
+	}
+	port := map[string]string{"https": "443", "http": "80"}[u.Scheme]
+	if port == "" || u.Port() != "" && u.Port() != port {
+		return ""
+	}
+	host := queueHost.FindStringSubmatch(strings.ToLower(u.Hostname()))
+	path := strings.Split(u.Path, "/")
+	if host == nil || len(path) != 3 || path[0] != "" || !accountPattern.MatchString(path[1]) || !queueName.MatchString(path[2]) {
+		return ""
+	}
+	legacy := host[1] == ""
+	// The first region predates the regional form of the legacy name.
+	region := cmp.Or(host[1], host[2], "us-east-1")
+	partition := inventory.AWSPartition(region)
+	suffixes := queueSuffixes[partition]
+	switch host[3] {
+	case suffixes[0]:
+	case suffixes[1]:
+		if legacy {
+			return ""
+		}
+	case "amazonaws.com":
+		// AWS documents the legacy Chinese names under this suffix too.
+		if !legacy || partition != "aws-cn" {
+			return ""
+		}
+	default:
+		return ""
+	}
+	return scope{Account: path[1], Region: region}.arn("sqs") + path[2]
+}
+
+// The remaining functions project one state object to an inventory key. They
+// return a conflict only if two fields that resolve name different objects.
+// An object that cannot be resolved is unsupported and must not stop the
+// review of others.
+
+// Every provider version records the queue URL as the ID. Recent versions
+// repeat it in url and in the resource identity.
+func (i *instance) queueKey(attribute, identity string, s scope) (string, error) {
+	key := queueARN(i.Attributes.ID)
+	if key == "" {
+		return "", nil
+	}
+	resolved := true
+	for _, value := range []string{attribute, identity} {
+		if value == "" {
+			continue
+		}
+		other := queueARN(value)
+		if conflicts(other, key) {
+			return "", conflict
+		}
+		resolved = resolved && other != ""
+	}
+	if conflicts(i.Attributes.ARN, key) {
+		return "", conflict
+	}
+	name, ok := strings.CutPrefix(key, s.arn("sqs"))
+	if !ok || !resolved || conflicts(i.Attributes.Name, name) || conflicts(i.Identity.Name, name) {
+		return "", nil
+	}
+	return key, nil
+}
+
+// busName resolves the name or ARN that a rule can use for its bus. A bus in
+// another account or region does not resolve: its rules live in that scope.
+func (s scope) busName(raw string) (string, bool) {
+	if strings.HasPrefix(raw, "arn:") {
+		return strings.CutPrefix(raw, s.arn("events")+"event-bus/")
+	}
+	return cmp.Or(raw, "default"), true
+}
+
+// The ID is RULE on the default bus and BUS/RULE otherwise. The provider
+// copies a configured bus ARN into the ID instead of the bus name, even for
+// the default bus. Provider versions before 3.0 record no bus.
+func (i *instance) ruleKey(attribute string, s scope) (string, error) {
+	id := i.Attributes.ID
+	end := strings.LastIndexByte(id, '/')
+	if end == 0 {
+		return "", nil
+	}
+	bus, ok := s.busName(id[:max(end, 0)])
+	recorded, known := s.busName(attribute)
+	rule := id[end+1:]
+	key := rule
+	if bus != "default" {
+		key = bus + "/" + rule
+	}
+	if !ok || !known || !validID("aws_cloudwatch_event_rule", key) {
+		return "", nil
+	}
+	if attribute != "" && recorded != bus || conflicts(i.Attributes.ARN, s.arn("events")+"rule/"+key) {
+		return "", conflict
+	}
+	if conflicts(i.Attributes.Name, rule) || conflicts(i.Identity.Name, rule) {
+		return "", nil
+	}
+	return key, nil
+}
+
+// The provider records only the policy name as the ID and always reads by
+// group and name. Terraformer seeds GROUP/NAME before the importer splits it.
+func (i *instance) scalingPolicyKey(group, identity string, s scope) (string, error) {
+	id, name := i.Attributes.ID, i.Attributes.Name
+	if group == "" || name == "" && strings.HasPrefix(id, group+"/") {
+		return "", nil // A name can itself contain a slash.
+	}
+	if conflicts(identity, group) {
+		return "", conflict
+	}
+	name = cmp.Or(name, id)
+	if id != name && id != group+"/"+name || conflicts(i.Identity.Name, name) {
+		return "", nil
+	}
+	prefix, suffix := s.arn("autoscaling")+"scalingPolicy:", "autoScalingGroupName/"+group+":policyName/"+name
+	if i.Attributes.ARN == "" {
+		// identity ignores this component. It is not part of a match.
+		return prefix + "unrecorded:" + suffix, nil
+	}
+	if !validID("aws_autoscaling_policy", i.Attributes.ARN) {
+		return "", nil
+	}
+	rest, scoped := strings.CutPrefix(i.Attributes.ARN, prefix)
+	_, recorded, _ := strings.Cut(rest, ":")
+	if !scoped || recorded != suffix {
+		return "", conflict
+	}
+	return i.Attributes.ARN, nil
+}
+
+// A target can be registered once per port. Match only a port recorded in
+// state: an omitted port means the group's default, which the observation
+// does not distinguish from an override. Lambda targets have no port.
+func (i *instance) registrationKey(a, p *parts, s scope, partition *string) (string, error) {
+	if a.TargetGroup == "" || a.Target == "" || !s.acceptARN(a.TargetGroup, partition) {
+		return "", nil
+	}
+	id := strings.TrimRight(i.Attributes.ID, ",")
+	recorded := strings.Split(id, ",")
+	if conflicts(p.TargetGroup, a.TargetGroup) || conflicts(p.Target, a.Target) ||
+		len(recorded) > 1 && (recorded[0] != a.TargetGroup || recorded[1] != a.Target) {
+		return "", conflict
+	}
+	key := a.TargetGroup + "," + a.Target
+	if a.Port != 0 {
+		key += "," + strconv.Itoa(a.Port)
+	}
+	if a.TargetZone != "" {
+		if a.Port == 0 {
+			key += ","
+		}
+		key += "," + a.TargetZone
+	}
+	// Before 6.33 the provider generated a unique suffix instead.
+	if id != key && !strings.HasPrefix(id, a.TargetGroup+"-") ||
+		p.Port != 0 && p.Port != a.Port || conflicts(p.TargetZone, a.TargetZone) ||
+		a.QUIC != "" || p.QUIC != "" || a.Port == 0 && !strings.Contains(a.Target, ":lambda:") {
+		return "", nil
+	}
+	return key, nil
+}
+
+// unzoned drops an observed zone from a registration key. AWS detects the
+// zone of an address in the VPC, so state can omit it.
+func unzoned(k key) (key, bool) {
+	if k.typ != "aws_lb_target_group_attachment" {
+		return key{}, false
+	}
+	part := strings.Split(k.id, ",")
+	if len(part) != 4 {
+		return key{}, false
+	}
+	return key{k.typ, strings.TrimSuffix(strings.Join(part[:3], ","), ",")}, true
+}
+
+// registrations counts the observations that a state without a zone could
+// describe. It cannot identify one of several.
+func registrations(col *inventory.Collection) map[key]int {
+	if col.Type != "aws_lb_target_group_attachment" {
+		return nil
+	}
+	counts := make(map[key]int, len(col.Resources))
+	for _, r := range col.Resources {
+		k := identity(col.Type, r.ID)
+		if base, ok := unzoned(k); ok {
+			k = base
+		}
+		counts[k]++
+	}
+	return counts
+}
+
+func (c *comparison) claim(k key, counts map[key]int) []Owner {
+	base, zoned := unzoned(k)
+	if !zoned {
+		if counts[k] > 1 {
+			return nil
+		}
+		owners := c.owners[k]
+		delete(c.owners, k)
+		return owners
+	}
+	owners := c.owners[k]
+	delete(c.owners, k)
+	if counts[base] == 1 && len(c.owners[base]) > 0 {
+		owners = append(owners, c.owners[base]...)
+		delete(c.owners, base)
+		slices.SortStableFunc(owners, func(a, b Owner) int { return cmp.Compare(a.State, b.State) })
+	}
+	return owners
+}
+
+// unresolvedClaims reports which unowned rows a state object in this scope
+// could mean but not prove. Call it before any claim is consumed.
+func (c *comparison) unresolvedClaims(col *inventory.Collection, counts map[key]int) func(key) bool {
+	if c.unmatchedState[col.Type] {
+		return func(key) bool { return true }
+	}
+	switch col.Type {
+	case "aws_lb_target_group_attachment":
+		// Several registrations fit a state that omits the zone.
+		return func(k key) bool {
+			if base, ok := unzoned(k); ok {
+				k = base
+			}
+			return counts[k] > 1 && len(c.owners[k]) > 0
+		}
+	case "aws_vpc_endpoint_service_allowed_principal":
+		// An unobserved claim can have a permission type that this version
+		// does not know. The digest then matches no row of the same service.
+		services := make(map[string]bool)
+		for k := range c.owners {
+			if _, count := observedVariants(col, []string{k.id}); k.typ == col.Type && count == 0 {
+				service, _, _ := strings.Cut(k.id, "/")
+				services[service] = true
+			}
+		}
+		return func(k key) bool {
+			service, _, _ := strings.Cut(k.id, "/")
+			return services[service]
+		}
+	}
+	return func(key) bool { return false }
+}
+
+// The provider requires one permission per service and principal, and reads
+// by that pair. The recorded ID is a permission ID, or a hash before 4.0,
+// that inventory does not observe.
+func (i *instance) permissionKey(service, principal string) (string, error) {
+	if service == "" || principal == "" {
+		return "", nil
+	}
+	if rest, ok := strings.CutPrefix(i.Attributes.ID, "a-"); ok && !strings.HasPrefix(rest, service) {
+		return "", nil
+	}
+	// State lacks the permission type included in the inventory digest.
+	for _, kind := range []string{"vpc-endpoint", "transit-gateway-attachment", ""} {
+		i.variants = append(i.variants, memberKey(service, kind+"/"+principal))
+	}
+	return i.variants[0], nil
+}
+
+// observedVariants counts the keys present in a normalized collection and
+// returns the last. Two permissions for one principal are ambiguous, as they
+// are to the provider.
+func observedVariants(col *inventory.Collection, variants []string) (found string, count int) {
+	for _, id := range variants {
+		if _, ok := slices.BinarySearchFunc(col.Resources, id, func(r inventory.Resource, id string) int { return cmp.Compare(r.ID, id) }); ok {
+			found = id
+			count++
+		}
+	}
+	return found, count
+}
+
+func (c *comparison) observedVariant(typ string, variants []string) string {
+	for n := range c.snapshot.Collections {
+		if col := &c.snapshot.Collections[n]; col.Type == typ {
+			switch found, count := observedVariants(col, variants); count {
+			case 0:
+			case 1:
+				return found
+			default:
+				return ""
+			}
+		}
+	}
+	return variants[0]
+}

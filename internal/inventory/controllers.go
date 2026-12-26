@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package inventory
+
+import (
+	"slices"
+	"strings"
+)
+
+// TagsInspected is evidence that the response reported the resource's tags
+// and that none named another manager. Its absence means that tags were not
+// observed, including in snapshots written before it was introduced.
+const TagsInspected = "tags-inspected"
+
+// VetControllers records which other managers the tags name, never the tags
+// themselves. Pass nil if the response did not report tags. Only resources
+// otherwise owned by the caller are reclassified. A tag that suggests another
+// manager without naming one we recognize leaves the resource uninspected.
+func (r *Resource) VetControllers(tags map[string]string) {
+	if r == nil || tags == nil || r.Ownership != "account" {
+		return
+	}
+	var controllers []string
+	inspected := true
+	for key, value := range tags {
+		code, unmanaged := controllerTag(key, value)
+		if code != "" {
+			controllers = append(controllers, code)
+		}
+		inspected = inspected && unmanaged
+	}
+	if len(controllers) != 0 {
+		slices.Sort(controllers)
+		r.Ownership = "external"
+		r.Evidence = slices.Compact(controllers)
+	} else if inspected {
+		r.Evidence = append(r.Evidence, TagsInspected)
+	}
+}
+
+// KubernetesTag recognizes load balancer and cluster controllers. A shared
+// cluster tag does not establish management.
+func KubernetesTag(key, value string) bool {
+	switch key {
+	case "elbv2.k8s.aws/cluster", "eks:eks-cluster-name", "kubernetes.io/service-name", "kubernetes.io/ingress-name",
+		"ingress.k8s.aws/stack", "ingress.k8s.aws/resource", "service.k8s.aws/stack", "service.k8s.aws/resource":
+		return true
+	}
+	return strings.HasPrefix(key, "kubernetes.io/cluster/") && value == "owned"
+}
+
+// controllerTag returns a code for a recognized manager. Otherwise it reports
+// whether the tag shows no sign of one.
+func controllerTag(key, value string) (code string, unmanaged bool) {
+	prefixed := func(prefixes ...string) bool {
+		return slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(key, p) })
+	}
+	switch key {
+	case "eks:nodegroup-name":
+		return "eks-nodegroup-tag", false
+	case "AmazonECSManaged":
+		return "ecs-managed-tag", false
+	case "karpenter.sh/nodepool", "karpenter.sh/nodeclaim", "karpenter.sh/provisioner-name", "karpenter.sh/managed-by", "karpenter.k8s.aws/ec2nodeclass":
+		// Users set karpenter.sh/discovery on their own subnets and groups.
+		return "karpenter-tag", false
+	}
+	switch {
+	case prefixed("aws:cloudformation:"):
+		return "cloudformation-stack-tag", false
+	case prefixed("aws:servicecatalog:"):
+		return "service-catalog-tag", false
+	case prefixed("aws:eks:", "aws:ecs:", "aws:autoscaling:", "aws:elasticmapreduce:", "aws:secretsmanager:owningService", "aws:rds:primaryDB"):
+		return "aws-service-tag", false
+	case prefixed("aws:"):
+		// Only AWS writes this namespace, but some of its tags record an
+		// origin, such as a restored backup, rather than a manager.
+		return "", false
+	case prefixed("kubernetes.io/cluster/"):
+		// Terraform modules also mark their own resources as owned.
+		return "", value != "owned"
+	case KubernetesTag(key, value),
+		prefixed("eks:", "services.k8s.aws/", "crossplane-"),
+		prefixed("sigs.k8s.io/cluster-api-provider-aws/cluster/") && value == "owned":
+		return "kubernetes-controller-tag", false
+	}
+	name := strings.NewReplacer("-", "", "_", "").Replace(strings.ToLower(key[strings.LastIndexByte(key, '/')+1:]))
+	if name != "managedby" {
+		return "", true
+	}
+	manager := strings.ToLower(strings.TrimSpace(value))
+	switch manager {
+	case "external-secrets":
+		return "external-secrets-tag", false
+	case "ack", "aws-cdk", "cdk", "cloudformation", "crossplane", "helm", "pulumi":
+		return "managed-by-tag", false
+	}
+	for _, tool := range []string{"terraform", "tofu", "terragrunt"} {
+		if strings.Contains(manager, tool) {
+			return "", true
+		}
+	}
+	return "", false // Often a team name, but possibly a controller.
+}
