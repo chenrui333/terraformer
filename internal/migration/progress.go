@@ -92,6 +92,7 @@ type assessment struct {
 const privateReviewLimit = 512 << 20
 
 var (
+	errTooLarge          = errors.New("private review exceeds the 512 MiB limit; reduce the review scope")
 	errInvalidAssessment = errors.New("expected a complete two-sided version 2 review with --show-identities and scoped observations")
 	errInconsistent      = errors.New("inconsistent private review: findings do not agree with the reported outcomes")
 )
@@ -209,17 +210,25 @@ func ReadPrevious(input io.Reader) (PrivateReview, error) {
 	if err != nil {
 		return PrivateReview{}, err
 	}
-	for i, side := range []*Report{&r, r.Destination} {
-		if slices.ContainsFunc(side.Reasons, Blocks) != (side.ExitCode != 0) || !consistent(&r, side, i == 1) {
-			return PrivateReview{}, errInconsistent
+	if !r.agrees() {
+		return PrivateReview{}, errInconsistent
+	}
+	return PrivateReview{r, sides}, nil
+}
+
+// agrees reports whether the findings of both sides explain their outcomes.
+func (r *Report) agrees() bool {
+	for i, side := range []*Report{r, r.Destination} {
+		if slices.ContainsFunc(side.Reasons, Blocks) != (side.ExitCode != 0) || !consistent(r, side, i == 1) {
+			return false
 		}
 		for i := range side.Nodes {
 			if n := &side.Nodes[i]; n.Blocked != slices.ContainsFunc(n.Reasons, Blocks) || n.Blocked && n.Item != 0 && side.ExitCode == 0 {
-				return PrivateReview{}, errInconsistent
+				return false
 			}
 		}
 	}
-	return PrivateReview{r, sides}, nil
+	return true
 }
 
 // IndexReview prepares a report built in memory. It applies the checks of
@@ -278,7 +287,7 @@ func decodeReview(input io.Reader, r *Report, limit int64, extra ...*json.Unmars
 	var syntax *jsontext.SyntacticError
 	switch {
 	case limited.N == 0:
-		return [2]assessment{}, errors.New("private review exceeds the 512 MiB limit; reduce the review scope")
+		return [2]assessment{}, errTooLarge
 	case limited.failed:
 		return [2]assessment{}, errors.New("cannot read private review")
 	case errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.EOF):
