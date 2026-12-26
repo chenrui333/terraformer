@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -49,6 +50,15 @@ func newPageServer(t *testing.T, routes map[string]http.HandlerFunc) *httptest.S
 
 func importVPCService(t *testing.T, service string, routes map[string]http.HandlerFunc) terraformutils.ServiceGenerator {
 	t.Helper()
+	generator, err := tryVPCService(t, service, routes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return generator
+}
+
+func tryVPCService(t *testing.T, service string, routes map[string]http.HandlerFunc) (terraformutils.ServiceGenerator, error) {
+	t.Helper()
 	routes["/identity/token"] = (&iamFixture{}).serveToken
 	server := newPageServer(t, routes)
 	t.Setenv("IC_API_KEY", testAPIKey)
@@ -58,10 +68,7 @@ func importVPCService(t *testing.T, service string, routes map[string]http.Handl
 	if err := p.InitService(service, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Service.InitResources(); err != nil {
-		t.Fatal(err)
-	}
-	return p.Service
+	return p.Service, p.Service.InitResources()
 }
 
 func TestEndpointGatewaysIncludeEveryReservedIP(t *testing.T) {
@@ -77,11 +84,14 @@ func TestEndpointGatewaysIncludeEveryReservedIP(t *testing.T) {
 		"/endpoint_gateways/two/ips": linkedPages("start", `"ips":[{"id":"c","name":"ip"}]`),
 	})
 	resources := service.GetResources()
-	requireResources(t, resources,
-		gatewayType+" one", ipType+" one/a", ipType+" one/b",
-		gatewayType+" empty",
-		gatewayType+" two", ipType+" two/c",
-	)
+	ids := resourceIDs(resources)
+	slices.Sort(ids)
+	if want := []string{
+		gatewayType + " empty", gatewayType + " one", gatewayType + " two",
+		ipType + " one/a", ipType + " one/b", ipType + " two/c",
+	}; !slices.Equal(ids, want) {
+		t.Fatalf("discovered %q, want %q", ids, want)
+	}
 
 	names := map[string]string{}
 	addresses := map[string]bool{}

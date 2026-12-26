@@ -30,8 +30,7 @@ func (g VPEGenerator) createVPEGatewayResources(gatewayID, gatewayName string) t
 func (g VPEGenerator) createVPEGatewayIPResources(gatewayID, gatewayIPID, gatewayIPName string) terraformutils.Resource {
 	resources := terraformutils.NewResource(
 		fmt.Sprintf("%s/%s", gatewayID, gatewayIPID),
-		// Reserved IP names are unique only within a subnet.
-		normalizeResourceName(gatewayIPName+"_"+gatewayIPID, false),
+		normalizeResourceName(gatewayIPName, false),
 		"ibm_is_virtual_endpoint_gateway_ip",
 		"ibm",
 		// The provider requires the gateway but does not read it back.
@@ -63,51 +62,54 @@ func (g *VPEGenerator) InitResources() error {
 		return err
 	}
 
-	start := ""
-	allrecs := []vpcv1.EndpointGateway{}
-	for {
-		listEndpointGatewaysOptions := &vpcv1.ListEndpointGatewaysOptions{}
-		if start != "" {
-			listEndpointGatewaysOptions.Start = &start
-		}
-		if rg := g.Args["resource_group"].(string); rg != "" {
-			rg, err = GetResourceGroupID(apiKey, rg, region)
-			if err != nil {
-				return fmt.Errorf("error fetching Resource Group Id %w", err)
-			}
-			listEndpointGatewaysOptions.ResourceGroupID = &rg
-		}
-		gateways, response, err := vpcclient.ListEndpointGateways(listEndpointGatewaysOptions)
+	options := &vpcv1.ListEndpointGatewaysOptions{}
+	if rg := g.Args["resource_group"].(string); rg != "" {
+		rg, err = GetResourceGroupID(apiKey, rg, region)
 		if err != nil {
-			return fmt.Errorf("error fetching endpoint gateways %w\n%s", err, response)
+			return fmt.Errorf("error fetching Resource Group Id %w", err)
 		}
-		start = GetNext(gateways.Next)
-		allrecs = append(allrecs, gateways.EndpointGateways...)
-		if start == "" {
-			break
+		options.ResourceGroupID = &rg
+	}
+	gateways, err := cursorPages(func(start *string) ([]vpcv1.EndpointGateway, string, error) {
+		options.Start = start
+		list, response, err := vpcclient.ListEndpointGateways(options)
+		if err != nil {
+			return nil, "", fmt.Errorf("error fetching endpoint gateways %w\n%s", err, response)
 		}
+		next, err := nextStart(list.Next)
+		return list.EndpointGateways, next, err
+	})
+	if err != nil {
+		return err
 	}
 
-	names := map[string]bool{}
-	for _, gateway := range allrecs {
-		name := *gateway.Name
-		// Gateways in different VPCs can share a name.
-		if names[name] {
-			name += "_" + *gateway.ID
-		}
-		names[name] = true
-		g.Resources = append(g.Resources, g.createVPEGatewayResources(*gateway.ID, name))
-		pager, err := vpcclient.NewEndpointGatewayIpsPager(&vpcv1.ListEndpointGatewayIpsOptions{EndpointGatewayID: gateway.ID})
-		if err != nil {
-			return err
-		}
-		ips, err := pager.GetAll()
+	// Gateway names are unique only within a VPC, and IP names within a subnet.
+	var ids, names, ipGateways, ipIDs, ipNames []string
+	for _, gateway := range gateways {
+		ids = append(ids, *gateway.ID)
+		names = append(names, *gateway.Name)
+		ips, err := cursorPages(func(start *string) ([]vpcv1.ReservedIP, string, error) {
+			list, _, err := vpcclient.ListEndpointGatewayIps(&vpcv1.ListEndpointGatewayIpsOptions{EndpointGatewayID: gateway.ID, Start: start})
+			if err != nil {
+				return nil, "", err
+			}
+			next, err := nextStart(list.Next)
+			return list.Ips, next, err
+		})
 		if err != nil {
 			return fmt.Errorf("error fetching endpoint gateway ips: %w", err)
 		}
 		for _, ip := range ips {
-			g.Resources = append(g.Resources, g.createVPEGatewayIPResources(*gateway.ID, *ip.ID, *ip.Name))
+			ipGateways = append(ipGateways, *gateway.ID)
+			ipIDs = append(ipIDs, *ip.ID)
+			ipNames = append(ipNames, *ip.Name)
 		}
+	}
+	for i, name := range distinctNames(names, ids) {
+		g.Resources = append(g.Resources, g.createVPEGatewayResources(ids[i], name))
+	}
+	for i, name := range distinctNames(ipNames, ipIDs) {
+		g.Resources = append(g.Resources, g.createVPEGatewayIPResources(ipGateways[i], ipIDs[i], name))
 	}
 	return nil
 }

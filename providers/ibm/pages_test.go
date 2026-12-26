@@ -93,12 +93,16 @@ func TestPrivateDNSPages(t *testing.T) {
 	)
 }
 
-// newCISServer serves one item per numbered page, and refuses smart routing as
-// lower CIS plans do.
-func newCISServer(t *testing.T, crn string, lists map[string][]string, objects map[string]string) *httptest.Server {
+// newCISServer serves one item per numbered page unless a route overrides the
+// path, and refuses smart routing as lower CIS plans do.
+func newCISServer(t *testing.T, crn string, lists map[string][]string, objects map[string]string, routes map[string]http.HandlerFunc) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/v1/"+crn)
+		if route, ok := routes[path]; ok {
+			route(w, r)
+			return
+		}
 		if strings.HasSuffix(path, "/smart_routing") {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusForbidden)
@@ -145,7 +149,7 @@ func TestCISPagesAndLoadBalancers(t *testing.T) {
 	}, map[string]string{
 		"/zones/one/firewall/waf/packages/a": `{"id":"a","action_mode":"block","sensitivity":"high"}`,
 		"/zones/one/firewall/waf/packages/b": `{"id":"b","action_mode":"block","sensitivity":"high"}`,
-	})
+	}, nil)
 	var g CISGenerator
 	if err := g.addInstances(server.URL, "token", []models.ServiceInstanceV2{instance}); err != nil {
 		t.Fatal(err)

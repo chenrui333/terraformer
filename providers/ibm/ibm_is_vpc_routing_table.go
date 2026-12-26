@@ -44,81 +44,77 @@ func (g *VPCRoutingTableGenerator) InitResources() error {
 }
 
 func (g *VPCRoutingTableGenerator) discoverRoutingTables(client *vpcv1.VpcV1, options *vpcv1.ListVpcsOptions) error {
-	pager, err := client.NewVpcsPager(options)
+	vpcs, err := listVPCs(client, options)
 	if err != nil {
 		return err
 	}
-	for pager.HasNext() {
-		vpcs, err := pager.GetNext()
-		if err != nil {
-			return fmt.Errorf("listing VPCs: %w", err)
-		}
-		for i := range vpcs {
-			if err := g.loadTables(client, *vpcs[i].ID); err != nil {
-				return fmt.Errorf("listing routing tables for VPC %s: %w", *vpcs[i].ID, err)
-			}
+	for i := range vpcs {
+		if err := g.loadTables(client, *vpcs[i].ID); err != nil {
+			return fmt.Errorf("listing routing tables for VPC %s: %w", *vpcs[i].ID, err)
 		}
 	}
 	return nil
 }
 
 func (g *VPCRoutingTableGenerator) loadTables(client *vpcv1.VpcV1, vpcID string) error {
-	pager, err := client.NewVPCRoutingTablesPager(&vpcv1.ListVPCRoutingTablesOptions{VPCID: &vpcID})
+	tables, err := cursorPages(func(start *string) ([]vpcv1.RoutingTable, string, error) {
+		list, _, err := client.ListVPCRoutingTables(&vpcv1.ListVPCRoutingTablesOptions{VPCID: &vpcID, Start: start})
+		if err != nil {
+			return nil, "", err
+		}
+		next, err := nextStart(list.Next)
+		return list.RoutingTables, next, err
+	})
 	if err != nil {
 		return err
 	}
-	for pager.HasNext() {
-		tables, err := pager.GetNext()
-		if err != nil {
-			return err
+	for i := range tables {
+		table := &tables[i]
+		if *table.LifecycleState != vpcv1.RoutingTableLifecycleStateStableConst {
+			continue
 		}
-		for i := range tables {
-			table := &tables[i]
-			if *table.LifecycleState != vpcv1.RoutingTableLifecycleStateStableConst {
-				continue
-			}
-			// The default table belongs to the VPC, but can contain user routes.
-			if !*table.IsDefault {
-				g.Resources = append(g.Resources, terraformutils.NewResource(
-					vpcID+"/"+*table.ID, vpcID+"_"+*table.ID, "ibm_is_vpc_routing_table", "ibm",
-					map[string]string{"vpc": vpcID}, nil, nil))
-			}
-			if err := g.loadRoutes(client, vpcID, *table.ID); err != nil {
-				return fmt.Errorf("listing routes for table %s: %w", *table.ID, err)
-			}
+		// The default table belongs to the VPC, but can contain user routes.
+		if !*table.IsDefault {
+			g.Resources = append(g.Resources, terraformutils.NewResource(
+				vpcID+"/"+*table.ID, vpcID+"_"+*table.ID, "ibm_is_vpc_routing_table", "ibm",
+				map[string]string{"vpc": vpcID}, nil, nil))
+		}
+		if err := g.loadRoutes(client, vpcID, *table.ID); err != nil {
+			return fmt.Errorf("listing routes for table %s: %w", *table.ID, err)
 		}
 	}
 	return nil
 }
 
 func (g *VPCRoutingTableGenerator) loadRoutes(client *vpcv1.VpcV1, vpcID, tableID string) error {
-	pager, err := client.NewVPCRoutingTableRoutesPager(&vpcv1.ListVPCRoutingTableRoutesOptions{
-		VPCID: &vpcID, RoutingTableID: &tableID,
+	routes, err := cursorPages(func(start *string) ([]vpcv1.Route, string, error) {
+		list, _, err := client.ListVPCRoutingTableRoutes(&vpcv1.ListVPCRoutingTableRoutesOptions{
+			VPCID: &vpcID, RoutingTableID: &tableID, Start: start,
+		})
+		if err != nil {
+			return nil, "", err
+		}
+		next, err := nextStart(list.Next)
+		return list.Routes, next, err
 	})
 	if err != nil {
 		return err
 	}
-	for pager.HasNext() {
-		routes, err := pager.GetNext()
-		if err != nil {
-			return err
+	for i := range routes {
+		route := &routes[i]
+		if *route.LifecycleState != vpcv1.RouteLifecycleStateStableConst || *route.Origin != vpcv1.RouteOriginUserConst || route.Creator != nil {
+			continue
 		}
-		for i := range routes {
-			route := &routes[i]
-			if *route.LifecycleState != vpcv1.RouteLifecycleStateStableConst || *route.Origin != vpcv1.RouteOriginUserConst || route.Creator != nil {
-				continue
-			}
-			// The provider reads by VPC/table/route but does not restore the parent
-			// fields or action. Its read also sets "Advertise" instead of "advertise".
-			g.Resources = append(g.Resources, terraformutils.NewResource(
-				vpcID+"/"+tableID+"/"+*route.ID, vpcID+"_"+tableID+"_"+*route.ID,
-				"ibm_is_vpc_routing_table_route", "ibm", map[string]string{
-					"vpc":           vpcID,
-					"routing_table": tableID,
-					"action":        *route.Action,
-					"advertise":     strconv.FormatBool(*route.Advertise),
-				}, nil, nil))
-		}
+		// The provider reads by VPC/table/route but does not restore the parent
+		// fields or action. Its read also sets "Advertise" instead of "advertise".
+		g.Resources = append(g.Resources, terraformutils.NewResource(
+			vpcID+"/"+tableID+"/"+*route.ID, vpcID+"_"+tableID+"_"+*route.ID,
+			"ibm_is_vpc_routing_table_route", "ibm", map[string]string{
+				"vpc":           vpcID,
+				"routing_table": tableID,
+				"action":        *route.Action,
+				"advertise":     strconv.FormatBool(*route.Advertise),
+			}, nil, nil))
 	}
 	return nil
 }

@@ -413,21 +413,6 @@ func (g *CISGenerator) InitResources() error {
 	return g.addInstances("https://api.cis.cloud.ibm.com", bluemixToken, cisInstances)
 }
 
-// cisPages reads a numbered list until it has the total that CIS reports.
-func cisPages[T any](list func(page int64) (items []T, total *int64, err error)) ([]T, error) {
-	var all []T
-	for page := int64(1); ; page++ {
-		items, total, err := list(page)
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, items...)
-		if len(items) == 0 || int64(len(all)) >= *total {
-			return all, nil
-		}
-	}
-}
-
 func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances []models.ServiceInstanceV2) error {
 	// CIS returns 20 or 50 items by default. Only zones and DNS records allow
 	// more than 100.
@@ -456,12 +441,9 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 			return err
 		}
 
-		zones, err := cisPages(func(page int64) ([]zonesv1.ZoneDetails, *int64, error) {
+		zones, err := cisPages[zonesv1.ZoneDetails](func(page int64) (any, error) {
 			list, _, err := zService.ListZones(&zonesv1.ListZonesOptions{Page: &page, PerPage: &maxPerPage})
-			if err != nil {
-				return nil, nil, err
-			}
-			return list.Result, list.ResultInfo.TotalCount, nil
+			return list, err
 		})
 		if err != nil {
 			return err
@@ -544,12 +526,9 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 				return err
 			}
 
-			dnsRecords, err := cisPages(func(page int64) ([]dnsrecordsv1.DnsrecordDetails, *int64, error) {
+			dnsRecords, err := cisPages[dnsrecordsv1.DnsrecordDetails](func(page int64) (any, error) {
 				list, _, err := dnsService.ListAllDnsRecords(&dnsrecordsv1.ListAllDnsRecordsOptions{Page: &page, PerPage: &maxPerPage})
-				if err != nil {
-					return nil, nil, err
-				}
-				return list.Result, list.ResultInfo.TotalCount, nil
+				return list, err
 			})
 			if err != nil {
 				return err
@@ -568,12 +547,9 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 			if err != nil {
 				return err
 			}
-			wafPackages, err := cisPages(func(page int64) ([]wafrulepackagesapiv1.WafPackagesResponseResultItem, *int64, error) {
+			wafPackages, err := cisPages[wafrulepackagesapiv1.WafPackagesResponseResultItem](func(page int64) (any, error) {
 				list, _, err := cisWAFPackageClient.ListWafPackages(&wafrulepackagesapiv1.ListWafPackagesOptions{Page: &page, PerPage: &perPage})
-				if err != nil {
-					return nil, nil, err
-				}
-				return list.Result, list.ResultInfo.TotalCount, nil
+				return list, err
 			})
 			if err != nil {
 				return err
@@ -604,14 +580,11 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 					if err != nil {
 						return err
 					}
-					wafGroups, err := cisPages(func(page int64) ([]wafrulegroupsapiv1.WafRuleProperties, *int64, error) {
+					wafGroups, err := cisPages[wafrulegroupsapiv1.WafRuleProperties](func(page int64) (any, error) {
 						list, _, err := cisWAFGroupClient.ListWafRuleGroups(&wafrulegroupsapiv1.ListWafRuleGroupsOptions{
 							PkgID: wafPkg.Result.ID, Page: &page, PerPage: &perPage,
 						})
-						if err != nil {
-							return nil, nil, err
-						}
-						return list.Result, list.ResultInfo.TotalCount, nil
+						return list, err
 					})
 					if err != nil {
 						return err
@@ -635,14 +608,12 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 				return err
 			}
 			var response *core.DetailedResponse
-			rateLimits, err := cisPages(func(page int64) ([]zoneratelimitsv1.RatelimitObject, *int64, error) {
-				var list *zoneratelimitsv1.ListRatelimitResp
-				var err error
-				list, response, err = rateLimitService.ListAllZoneRateLimits(&zoneratelimitsv1.ListAllZoneRateLimitsOptions{Page: &page, PerPage: &perPage})
-				if err != nil {
-					return nil, nil, err
+			rateLimits, err := cisPages[zoneratelimitsv1.RatelimitObject](func(page int64) (any, error) {
+				list, current, err := rateLimitService.ListAllZoneRateLimits(&zoneratelimitsv1.ListAllZoneRateLimitsOptions{Page: &page, PerPage: &perPage})
+				if page == 1 { // A later refusal is not a missing feature.
+					response = current
 				}
-				return list.Result, list.ResultInfo.TotalCount, nil
+				return list, err
 			})
 			if err := g.skipUnavailable("cis_rate_limit", response, err); err != nil {
 				return err
@@ -667,12 +638,9 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 				return err
 			}
 
-			lockdowns, err := cisPages(func(page int64) ([]zonelockdownv1.LockdownObject, *int64, error) {
+			lockdowns, err := cisPages[zonelockdownv1.LockdownObject](func(page int64) (any, error) {
 				list, _, err := fService.ListAllZoneLockownRules(&zonelockdownv1.ListAllZoneLockownRulesOptions{Page: &page, PerPage: &perPage})
-				if err != nil {
-					return nil, nil, err
-				}
-				return list.Result, list.ResultInfo.TotalCount, nil
+				return list, err
 			})
 			if err != nil {
 				return err
@@ -697,12 +665,9 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 				return err
 			}
 
-			accessRules, err := cisPages(func(page int64) ([]zonefirewallaccessrulesv1.ZoneAccessRuleObject, *int64, error) {
+			accessRules, err := cisPages[zonefirewallaccessrulesv1.ZoneAccessRuleObject](func(page int64) (any, error) {
 				list, _, err := fAccessService.ListAllZoneAccessRules(&zonefirewallaccessrulesv1.ListAllZoneAccessRulesOptions{Page: &page, PerPage: &perPage})
-				if err != nil {
-					return nil, nil, err
-				}
-				return list.Result, list.ResultInfo.TotalCount, nil
+				return list, err
 			})
 			if err != nil {
 				return err
@@ -729,12 +694,9 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 				return err
 			}
 
-			userAgentRules, err := cisPages(func(page int64) ([]useragentblockingrulesv1.UseragentRuleObject, *int64, error) {
+			userAgentRules, err := cisPages[useragentblockingrulesv1.UseragentRuleObject](func(page int64) (any, error) {
 				list, _, err := fUAService.ListAllZoneUserAgentRules(&useragentblockingrulesv1.ListAllZoneUserAgentRulesOptions{Page: &page, PerPage: &perPage})
-				if err != nil {
-					return nil, nil, err
-				}
-				return list.Result, list.ResultInfo.TotalCount, nil
+				return list, err
 			})
 			if err != nil {
 				return err
