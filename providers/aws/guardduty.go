@@ -16,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/guardduty"
 	guarddutytypes "github.com/aws/aws-sdk-go-v2/service/guardduty/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
@@ -296,6 +297,7 @@ func (g *GuardDutyGenerator) loadMembers(svc *guarddutySDKReader, detectorID str
 }
 
 func (g *GuardDutyGenerator) loadOrganizationConfiguration(svc *guarddutySDKReader, detectorID string) error {
+	//listcheck:allow NextToken one configuration object, not a list
 	configuration, err := svc.DescribeOrganizationConfiguration(context.TODO(), &guardduty.DescribeOrganizationConfigurationInput{
 		DetectorId: aws.String(detectorID),
 	})
@@ -414,7 +416,10 @@ func getGuardDutyMember(svc *guarddutySDKReader, detectorID, accountID string) (
 	if err != nil {
 		return nil, err
 	}
-	if output == nil || len(output.Members) == 0 {
+	if len(output.UnprocessedAccounts) != 0 {
+		return nil, importreport.Guidance("GuardDuty did not return member account " + accountID + "; retry the import later")
+	}
+	if len(output.Members) == 0 {
 		return nil, nil
 	}
 	return &output.Members[0], nil
