@@ -37,3 +37,11 @@ func TestNTPKeysAreNotExported(t *testing.T) {
 		t.Fatalf("exported %s", output)
 	}
 }
+
+func TestGeneralSettingsWithProxyPasswordAreNotImported(t *testing.T) {
+	const settings = "panos_general_settings"
+	credentialtest.Run(t, "panos", func() terraformutils.ServiceGenerator { return &FirewallDeviceConfigGenerator{} }, []credentialtest.Case{
+		{Name: "proxy password", Type: settings, Skipped: true, Item: map[string]any{"hostname": "fw", "proxy_password": "(incorrect proxy password)"}},
+		{Name: "proxy without password", Type: settings, Item: map[string]any{"hostname": "fw", "proxy_server": "proxy.example.com"}},
+	})
+}

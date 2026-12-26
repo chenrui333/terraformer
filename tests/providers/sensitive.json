@@ -775,7 +775,7 @@
         "type.url.auth.password": "skipped"
       },
       "panos_general_settings": {
-        "proxy_password": "unread"
+        "proxy_password": "skipped"
       },
       "panos_http_server_profile": {
         "http_server.password": "unread"

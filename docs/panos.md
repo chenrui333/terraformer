@@ -404,6 +404,8 @@ Terraformer skips objects with values that it cannot export safely:
   settings.
 - Virtual routers with OSPF, OSPFv3, BGP or RIP authentication profiles.
 - URL filtering profiles with HTTP header insertion.
+- General settings with a proxy password. The provider reads a placeholder and
+  would store it with the next update.
 - Predefined and inherited objects, and entries with values from a Panorama
   template. Import those from their own location.
 
