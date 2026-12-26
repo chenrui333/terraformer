@@ -102,8 +102,13 @@ def check_private_report(binary, manifest, private, env):
     windows = os.name == "nt"
     # A process group of its own keeps the console event away from this script.
     group = subprocess.CREATE_NEW_PROCESS_GROUP if windows else 0
-    for number in (signal.CTRL_BREAK_EVENT,) if windows else (signal.SIGINT, signal.SIGTERM):
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, creationflags=group, **options)
+    # Under nohup, which ignores SIGHUP, a closed terminal must not stop the command.
+    cases = [(signal.CTRL_BREAK_EVENT, None)] if windows else [
+        (signal.SIGINT, signal.SIG_DFL), (signal.SIGTERM, signal.SIG_DFL),
+        (signal.SIGHUP, signal.SIG_DFL), (signal.SIGHUP, signal.SIG_IGN)]
+    for number, inherited in cases:
+        prepare = None if windows else lambda: signal.signal(number, inherited)
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, creationflags=group, preexec_fn=prepare, **options)
         # The verdict does not fit in a pipe, so the command waits for a reader.
         deadline = time.monotonic() + 30
         while not private.exists():
@@ -114,8 +119,14 @@ def check_private_report(binary, manifest, private, env):
         process.send_signal(number)
         time.sleep(0.5)  # delivery is asynchronous
         verdict, diagnostic = process.communicate(timeout=30)
-        expect(subprocess.CompletedProcess(command, process.returncode, verdict, diagnostic), 1, number.name)
-        expect_removed(number.name)
+        done = subprocess.CompletedProcess(command, process.returncode, verdict, diagnostic)
+        if inherited == signal.SIG_IGN:
+            expect(done, 0, f"ignored {number.name}")
+            json.loads(private.read_bytes())
+            private.unlink()
+        else:
+            expect(done, 1, number.name)
+            expect_removed(number.name)
         if len(verdict) <= 1 << 16:
             sys.exit("the verdict fits in a pipe; use more resources")
 

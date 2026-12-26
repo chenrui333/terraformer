@@ -13,6 +13,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -1145,10 +1146,13 @@ func TestPrivateReportFailures(t *testing.T) {
 			gone(t)
 		})
 	}
-	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
+	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
 		t.Run(sig.String(), func(t *testing.T) {
 			if runtime.GOOS == "windows" {
 				t.Skip("cannot signal itself")
+			}
+			if signal.Ignored(sig) {
+				t.Skip("ignored by the parent process")
 			}
 			err := withPrivate(t.Context(), path, save, createPrivate, func(ctx context.Context) error {
 				if _, err := os.Lstat(path); err != nil {
@@ -1171,6 +1175,35 @@ func TestPrivateReportFailures(t *testing.T) {
 			gone(t)
 		})
 	}
+	t.Run("nohup", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("cannot signal itself")
+		}
+		if !signal.Ignored(syscall.SIGHUP) {
+			signal.Ignore(syscall.SIGHUP)
+			defer signal.Reset(syscall.SIGHUP)
+		}
+		err := withPrivate(t.Context(), path, save, createPrivate, func(ctx context.Context) error {
+			self, err := os.FindProcess(os.Getpid())
+			if err != nil {
+				return err
+			}
+			if err := self.Signal(syscall.SIGHUP); err != nil {
+				return err
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(100 * time.Millisecond):
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(path); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 // TestAssessChild gives the closed pipe test a real standard output.

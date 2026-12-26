@@ -66,9 +66,10 @@ flag. It exits 0 when the assessment completes, 1 on error and 7 if a gate in
 ## If `assess` is interrupted
 
 `assess --private-report FILE` removes the file again if the verdict cannot be written,
-or after Ctrl+C or `SIGTERM`. It cannot do so if it is killed (`SIGKILL`, or End task on
-Windows) or if its terminal closes (`SIGHUP`). Delete the file yourself then. It may be
-incomplete, and the next run refuses to replace it.
+after Ctrl+C or `SIGTERM`, or if its terminal closes. Under `nohup` it keeps running when
+the terminal closes. A forced kill (`SIGKILL`, or End task on Windows) leaves the file
+behind. Delete it yourself then. It may be incomplete, and the next run refuses to
+replace it.
 
 ## Windows
 
