@@ -335,6 +335,51 @@ func TestRoute53PostConvertHookMultivalueRouting(t *testing.T) {
 	}
 }
 
+func TestRoute53PostConvertHookEscapesRemoteTemplates(t *testing.T) {
+	const macro = "v=spf1 exists:%{i}._spf.example.com -all"
+	record := terraformutils.NewResource("record", "record", route53RecordResourceType, "aws", map[string]string{"records.0": macro}, nil, nil)
+	record.Item = map[string]any{"records": []any{macro}}
+	check := terraformutils.NewSimpleResource("check", "check", route53HealthCheckResourceType, "aws", nil)
+	check.Item = map[string]any{"search_string": "state=${ready}"}
+	var generator Route53Generator
+	generator.Resources = []terraformutils.Resource{record, check}
+	if err := generator.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	if got := record.Item["records"].([]any)[0]; got != "v=spf1 exists:%%{i}._spf.example.com -all" {
+		t.Errorf("SPF macro = %q", got)
+	}
+	if got := check.Item["search_string"]; got != "state=$${ready}" {
+		t.Errorf("search string = %q", got)
+	}
+	if record.InstanceState.Attributes["records.0"] != macro {
+		t.Error("changed provider state")
+	}
+}
+
+func TestRoute53PostConvertHookOmitsMissingEndpointSettings(t *testing.T) {
+	check := func(kind, port, interval, failures string) terraformutils.Resource {
+		r := terraformutils.NewSimpleResource(kind, kind, route53HealthCheckResourceType, "aws", nil)
+		r.Item = map[string]any{"type": kind, "port": port, "request_interval": interval, "failure_threshold": failures}
+		return r
+	}
+	calculated, endpoint := check("CALCULATED", "0", "0", "0"), check("TCP", "443", "30", "3")
+	calculated.Item["child_healthchecks"] = []any{"endpoint"}
+	calculated.Item["child_health_threshold"] = "0"
+	var generator Route53Generator
+	generator.Resources = []terraformutils.Resource{calculated, endpoint}
+	if err := generator.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	// A calculated check with a zero threshold is always healthy.
+	if len(calculated.Item) != 3 || calculated.Item["child_health_threshold"] != "0" {
+		t.Errorf("calculated check = %v", calculated.Item)
+	}
+	if endpoint.Item["port"] != "443" || endpoint.Item["request_interval"] != "30" || endpoint.Item["failure_threshold"] != "3" {
+		t.Errorf("endpoint check = %v", endpoint.Item)
+	}
+}
+
 func TestRoute53PostConvertHookReplacesHostedZoneReferences(t *testing.T) {
 	zone := terraformutils.NewResource(
 		testRoute53ZoneID,
