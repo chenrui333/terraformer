@@ -17,6 +17,7 @@ import (
 func TestZonalNames(t *testing.T) {
 	for _, tt := range []struct{ service, kind, collection string }{
 		{"instances", "compute_instance", "instances"},
+		{"instanceGroupManagers", "compute_instance_group_manager", "instanceGroupManagers"},
 	} {
 		prefix := func(zone string) string { return "projects/demo/zones/us-central1-" + zone + "/" + tt.collection + "/" }
 		webA, webB := prefix("a")+"web", prefix("b")+"web"
