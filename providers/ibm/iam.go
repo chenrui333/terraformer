@@ -3,14 +3,16 @@
 package ibm
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"strconv"
 
 	bluemix "github.com/IBM-Cloud/bluemix-go"
-	"github.com/IBM-Cloud/bluemix-go/api/iampap/iampapv1"
 	"github.com/IBM-Cloud/bluemix-go/api/iamuum/iamuumv2"
 	"github.com/IBM-Cloud/bluemix-go/api/usermanagement/usermanagementv2"
+	"github.com/IBM-Cloud/bluemix-go/bmxerror"
 	"github.com/IBM-Cloud/bluemix-go/session"
 	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/platform-services-go-sdk/iamidentityv1"
@@ -173,10 +175,6 @@ func (g *IAMGenerator) InitResources() error {
 		return err
 	}
 
-	userManagementAPI, err := usermanagementv2.New(sess)
-	if err != nil {
-		return err
-	}
 	err = authenticateAPIKey(sess)
 	if err != nil {
 		return err
@@ -192,30 +190,80 @@ func (g *IAMGenerator) InitResources() error {
 	}
 	accountID := userInfo.userAccount
 
-	users, err := userManagementAPI.UserInvite().GetUsers(userInfo.userAccount)
+	if err := g.addUserPolicies(sess, accountID); err != nil {
+		return err
+	}
+	if err := g.addAccessGroups(sess, accountID); err != nil {
+		return err
+	}
+	return g.addServiceIDsAndAccountPolicies(accountID)
+}
+
+func (g *IAMGenerator) addUserPolicies(sess *session.Session, accountID string) error {
+	userManagementAPI, err := usermanagementv2.New(sess)
 	if err != nil {
 		return err
 	}
-	iampap, err := iampapv1.New(sess)
+	users, err := userManagementAPI.UserInvite().ListUsers(accountID)
+	var failure bmxerror.RequestFailure
+	if err != nil && (!errors.As(err, &failure) || failure.StatusCode() != http.StatusNotFound) {
+		return fmt.Errorf("error retrieving users: %w", err)
+	}
+	policyClient, err := sessionPolicyClient(sess)
 	if err != nil {
 		return err
 	}
 
-	for _, u := range users.Resources {
+	for i := range users {
 		// User policies
-		policies, err := iampap.V1Policy().List(iampapv1.SearchParams{
-			AccountID: accountID,
-			IAMID:     u.IamID,
-			Type:      iampapv1.AccessPolicyType,
+		policies, err := listPolicies(policyClient, iampolicymanagementv1.ListPoliciesOptions{
+			AccountID: &accountID,
+			IamID:     &users[i].IamID,
+			Type:      core.StringPtr("access"),
 		})
 		if err != nil {
-			return err
+			return fmt.Errorf("error retrieving user policy: %w", err)
 		}
 		for _, p := range policies {
-			g.Resources = append(g.Resources, g.loadUserPolicies(p.ID, u.Email))
+			g.Resources = append(g.Resources, g.loadUserPolicies(*p.ID, users[i].Email))
 		}
 	}
+	return nil
+}
 
+// sessionPolicyClient uses the endpoints configured for the session's own clients.
+func sessionPolicyClient(sess *session.Session) (*iampolicymanagementv1.IamPolicyManagementV1, error) {
+	policyURL, err := sess.Config.EndpointLocator.IAMPAPEndpoint()
+	if err != nil {
+		return nil, err
+	}
+	tokenURL, err := sess.Config.EndpointLocator.IAMEndpoint()
+	if err != nil {
+		return nil, err
+	}
+	return iampolicymanagementv1.NewIamPolicyManagementV1(&iampolicymanagementv1.IamPolicyManagementV1Options{
+		URL: policyURL,
+		Authenticator: &core.IamAuthenticator{
+			ApiKey: sess.Config.BluemixAPIKey,
+			URL:    tokenURL,
+		},
+	})
+}
+
+// listPolicies reads every page; IAM returns 50 policies at a time by default.
+func listPolicies(client *iampolicymanagementv1.IamPolicyManagementV1, options iampolicymanagementv1.ListPoliciesOptions) ([]iampolicymanagementv1.PolicyTemplateMetaData, error) {
+	pager, err := client.NewPoliciesPager(&options)
+	if err != nil {
+		return nil, err
+	}
+	return pager.GetAll()
+}
+
+func (g *IAMGenerator) addAccessGroups(sess *session.Session, accountID string) error {
+	policyClient, err := sessionPolicyClient(sess)
+	if err != nil {
+		return err
+	}
 	iamuumClient, err := iamuumv2.New(sess)
 	if err != nil {
 		return err
@@ -235,16 +283,16 @@ func (g *IAMGenerator) InitResources() error {
 			"ibm_iam_access_group."+resourceName)
 		g.Resources = append(g.Resources, agmfnObj(group.ID, dependsOn, group.Name))
 
-		policies, err := iampap.V1Policy().List(iampapv1.SearchParams{
-			AccountID:     accountID,
-			AccessGroupID: group.ID,
-			Type:          iampapv1.AccessPolicyType,
+		policies, err := listPolicies(policyClient, iampolicymanagementv1.ListPoliciesOptions{
+			AccountID:     &accountID,
+			AccessGroupID: &group.ID,
+			Type:          core.StringPtr("access"),
 		})
 		if err != nil {
 			return fmt.Errorf("error retrieving access group policy: %w", err)
 		}
 		for _, p := range policies {
-			g.Resources = append(g.Resources, g.loadAccessGroupPolicies(group.ID, p.ID, dependsOn))
+			g.Resources = append(g.Resources, g.loadAccessGroupPolicies(group.ID, *p.ID, dependsOn))
 		}
 
 		dynamicPolicies, err := iamuumClient.DynamicRule().List(group.ID)
@@ -256,7 +304,10 @@ func (g *IAMGenerator) InitResources() error {
 			g.Resources = append(g.Resources, dpfnObj(group.ID, d.RuleID, d.Name, dependsOn))
 		}
 	}
+	return nil
+}
 
+func (g *IAMGenerator) addServiceIDsAndAccountPolicies(accountID string) error {
 	// service id and service policy
 	apiKey := os.Getenv("IC_API_KEY")
 	if apiKey == "" {
@@ -311,24 +362,30 @@ func (g *IAMGenerator) InitResources() error {
 			break
 		}
 	}
+	if err := g.addServicePolicies(iamPolicyClient, accountID, allrecs); err != nil {
+		return err
+	}
+	if err := g.addAuthPolicies(iamPolicyClient, accountID); err != nil {
+		return err
+	}
+	return g.addCustomRoles(iamPolicyClient, accountID)
+}
+
+func (g *IAMGenerator) addServicePolicies(iamPolicyClient *iampolicymanagementv1.IamPolicyManagementV1, accountID string, services []iamidentityv1.ServiceID) error {
 	servicefnObjt := g.loadServiceIDs()
 	// loop through all service IDs and fetch policies correspponds to each service ID
-	for _, service := range allrecs {
+	for _, service := range services {
 		g.Resources = append(g.Resources, servicefnObjt(*service.ID, *service.Name))
 		resourceName := g.Resources[len(g.Resources)-1:][0].ResourceName
 		var dependsOn []string
 		dependsOn = append(dependsOn,
 			"ibm_iam_service_id."+resourceName)
 
-		listServicePolicyOptions := iampolicymanagementv1.ListPoliciesOptions{
-			AccountID: core.StringPtr(accountID),
-			IamID:     core.StringPtr(*service.IamID),
+		policies, err := listPolicies(iamPolicyClient, iampolicymanagementv1.ListPoliciesOptions{
+			AccountID: &accountID,
+			IamID:     service.IamID,
 			Type:      core.StringPtr("access"),
-		}
-
-		policyList, _, err := iamPolicyClient.ListPolicies(&listServicePolicyOptions)
-		policies := policyList.Policies
-
+		})
 		if err != nil {
 			return fmt.Errorf("error retrieving service policy: %w", err)
 		}
@@ -338,15 +395,14 @@ func (g *IAMGenerator) InitResources() error {
 		}
 	}
 
-	// Authorization policy
-	listAuthPolicyOptions := iampolicymanagementv1.ListPoliciesOptions{
-		AccountID: core.StringPtr(accountID),
+	return nil
+}
+
+func (g *IAMGenerator) addAuthPolicies(iamPolicyClient *iampolicymanagementv1.IamPolicyManagementV1, accountID string) error {
+	authPolicies, err := listPolicies(iamPolicyClient, iampolicymanagementv1.ListPoliciesOptions{
+		AccountID: &accountID,
 		Type:      core.StringPtr("authorization"),
-	}
-
-	authPolicyList, _, err := iamPolicyClient.ListPolicies(&listAuthPolicyOptions)
-	authPolicies := authPolicyList.Policies
-
+	})
 	if err != nil {
 		return fmt.Errorf("error retrieving authorization policy: %w", err)
 	}
@@ -355,19 +411,20 @@ func (g *IAMGenerator) InitResources() error {
 		g.Resources = append(g.Resources, g.loadAuthPolicies(*ap.ID))
 	}
 
-	// Custom role
+	return nil
+}
+
+func (g *IAMGenerator) addCustomRoles(iamPolicyClient *iampolicymanagementv1.IamPolicyManagementV1, accountID string) error {
 	listCustomRoleOptions := iampolicymanagementv1.ListRolesOptions{
 		AccountID: core.StringPtr(accountID),
 	}
 
 	rolesList, _, err := iamPolicyClient.ListRoles(&listCustomRoleOptions)
-	customRoles := rolesList.CustomRoles
-
 	if err != nil {
 		return fmt.Errorf("error retrieving custom roles: %w", err)
 	}
 	rolefnObjt := g.loadCustomRoles()
-	for _, r := range customRoles {
+	for _, r := range rolesList.CustomRoles {
 		g.Resources = append(g.Resources, rolefnObjt(*r.ID, *r.Name))
 	}
 
