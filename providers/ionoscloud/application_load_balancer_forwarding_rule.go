@@ -68,3 +68,9 @@ func (g *ALBForwardingRuleGenerator) InitResources() error {
 	}
 	return nil
 }
+
+// PostConvertHook leaves out the status code of rules that send no response.
+func (g *ALBForwardingRuleGenerator) PostConvertHook() error {
+	g.OmitZero("ionoscloud_application_loadbalancer_forwardingrule", "http_rules.status_code")
+	return nil
+}

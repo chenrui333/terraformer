@@ -82,13 +82,8 @@ func (g *AlertConditionGenerator) InitResources() error {
 }
 
 func (g *AlertConditionGenerator) PostConvertHook() error {
-	for i, resource := range g.Resources {
-		if resource.InstanceInfo.Type == "newrelic_alert_condition" {
-			if resource.Item["violation_close_timer"] == "0" {
-				delete(g.Resources[i].Item, "violation_close_timer")
-			}
-		}
-	}
-
+	g.OmitZero("newrelic_alert_condition", "violation_close_timer")
+	// The deprecated duration is unset when a term has a threshold duration.
+	g.OmitZero("newrelic_nrql_alert_condition", "critical.duration", "expiration_duration", "term.duration", "warning.duration")
 	return nil
 }

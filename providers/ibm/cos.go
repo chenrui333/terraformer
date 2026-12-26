@@ -153,6 +153,8 @@ func (g *COSGenerator) InitResources() error {
 }
 
 func (g *COSGenerator) PostConvertHook() error {
+	// A rule expires objects by age, by date or by delete marker.
+	g.OmitZero("ibm_cos_bucket", "expire_rule.days")
 	for i, r := range g.Resources {
 		if r.InstanceInfo.Type != "ibm_cos_bucket" {
 			continue
