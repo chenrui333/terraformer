@@ -215,6 +215,12 @@ func (g *DirectConnectGenerator) getDirectConnectGatewayAssociationsForGateway(s
 	return nil
 }
 
+// Names of connections, LAGs and virtual interfaces need not be unique.
+func (g *DirectConnectGenerator) PostRefreshCleanup() {
+	g.Service.PostRefreshCleanup()
+	resolveAWSAddressCollisions(g.Resources)
+}
+
 func newDirectConnectConnectionResource(connection directconnecttypes.Connection) (terraformutils.Resource, bool) {
 	if !directConnectConnectionImportable(connection) || StringValue(connection.ConnectionId) == "" {
 		return terraformutils.Resource{}, false

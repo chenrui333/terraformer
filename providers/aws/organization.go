@@ -258,6 +258,12 @@ func (g *OrganizationGenerator) addPolicyAttachments(svc organizationClient, pol
 	return nil
 }
 
+// Accounts can share a name, and so can units below different parents.
+func (g *OrganizationGenerator) PostRefreshCleanup() {
+	g.Service.PostRefreshCleanup()
+	resolveAWSAddressCollisions(g.Resources)
+}
+
 func (g *OrganizationGenerator) PostConvertHook() error {
 	// Policies use ${...} for their own variables.
 	terraformutils.EscapeResourceLiterals(g.Resources)

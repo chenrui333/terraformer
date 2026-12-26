@@ -32,6 +32,12 @@ func (g *EmrGenerator) InitResources() error {
 	return err
 }
 
+// Clusters can share a name.
+func (g *EmrGenerator) PostRefreshCleanup() {
+	g.Service.PostRefreshCleanup()
+	resolveAWSAddressCollisions(g.Resources)
+}
+
 func (g *EmrGenerator) addClusters(client *emrSDKReader) error {
 	live := []types.ClusterState{
 		types.ClusterStateStarting, types.ClusterStateBootstrapping, types.ClusterStateRunning, types.ClusterStateWaiting,

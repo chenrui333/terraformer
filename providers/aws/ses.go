@@ -42,6 +42,16 @@ func (g *SesGenerator) InitResources() error {
 	return nil
 }
 
+// A receipt rule's ID is its name, which is unique only within its rule set.
+// The default cleanup would keep one of two rules with the same name.
+func (g *SesGenerator) InitialCleanup() {
+	g.Resources = awsFilterResources(g.Filter, g.Resources, true)
+}
+
+func (g *SesGenerator) PostRefreshCleanup() {
+	g.Resources = awsFilterResources(g.Filter, g.Resources, false)
+}
+
 func (g *SesGenerator) loadDomainIdentities(svc *sesSDKReader) error {
 	seen := awsPageTokens{}
 	p := ses.NewListIdentitiesPaginator(svc, &ses.ListIdentitiesInput{
