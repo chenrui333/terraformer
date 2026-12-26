@@ -1067,6 +1067,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * Only active connections in the requester's account and region are imported. Pending connections are reported and skipped, or rejected by exact ID. Cross-region or cross-account accepter DNS options remain under the peer's control. Use `--filter=vpc_peering_connection=pcx-0123456789abcdef0` to narrow discovery.
 *   `vpn_connection`
     * `aws_vpn_connection`
+    * Tunnel pre-shared keys and the customer gateway configuration, which contains them, are left out of generated configuration and state. Neither is needed to plan or apply without changing a key. A later Terraform refresh still reads them into state, so protect it. AWS redacts keys that it stores in Secrets Manager.
 *   `vpn_gateway`
     * `aws_vpn_gateway`
 *   `wafv2_cloudfront`
