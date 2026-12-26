@@ -175,6 +175,14 @@ overwrites another file. It is written when a gate fails, but removed if the
 command fails. It contains account IDs, resource IDs and fingerprints. Never
 upload it as a build artifact or print it.
 
+Each private review, whether written with `--private-report` or read as
+`previous`, must be at most **512 MiB** (536,870,912 bytes of JSON, including
+whitespace). If the review exceeds this limit, `assess` exits 1 without a
+verdict or a new file. Reduce the scope of both sides and generate a matching
+baseline for that scope. Changing the inventory version does not raise the
+limit. For truncated or inconsistent reviews, recover an intact copy or
+regenerate it from the original evidence.
+
 The file also identifies individual findings by hash, under `claims`. These
 hashes are **not anonymous**. Account IDs, ARNs and state addresses can be
 guessed and then confirmed against a hash. Protect the hashes like the rest of
