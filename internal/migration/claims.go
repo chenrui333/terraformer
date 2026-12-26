@@ -14,6 +14,7 @@ import (
 	"github.com/chenrui333/terraformer/internal/comparison"
 	"github.com/chenrui333/terraformer/internal/inventory"
 	"github.com/chenrui333/terraformer/internal/relationships"
+	"github.com/chenrui333/terraformer/internal/sorting"
 )
 
 // Claim identifies one finding that the rest of a report only aggregates,
@@ -93,7 +94,7 @@ func (l claimList) sorted() []Claim {
 		}
 		claims = append(claims, c)
 	}
-	slices.SortFunc(claims, func(a, b Claim) int {
+	sorting.Func(claims, func(a, b Claim) int {
 		return cmp.Or(cmp.Compare(a.Reason, b.Reason), cmp.Compare(a.Node, b.Node), cmp.Compare(a.Subject, b.Subject))
 	})
 	return claims

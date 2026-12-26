@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/chenrui333/terraformer/internal/sorting"
 	"github.com/chenrui333/terraformer/terraformutils/typedjson"
 	"github.com/hashicorp/hcl/v2/hclwrite"
 )
@@ -650,7 +651,7 @@ func WriteHCLResources(dst io.Writer, resources []Resource, sorted bool) error {
 		}
 		return 0
 	}
-	slices.SortFunc(rows, func(i, j int) int {
+	sorting.Func(rows, func(i, j int) int {
 		a, b := &resources[i], &resources[j]
 		return cmp.Or(manifest(a)-manifest(b), strings.Compare(a.InstanceInfo.Type, b.InstanceInfo.Type),
 			strings.Compare(a.ResourceName, b.ResourceName), i-j) // The first of any duplicates wins.
@@ -664,7 +665,7 @@ func WriteHCLResources(dst io.Writer, resources []Resource, sorted bool) error {
 		return true
 	})
 	if !sorted {
-		slices.SortFunc(rows, func(i, j int) int {
+		sorting.Func(rows, func(i, j int) int {
 			return cmp.Or(manifest(&resources[i])-manifest(&resources[j]), i-j)
 		})
 	}

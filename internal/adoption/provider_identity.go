@@ -12,6 +12,7 @@ import (
 
 	"github.com/chenrui333/terraformer/internal/inventory"
 	"github.com/chenrui333/terraformer/internal/lazyregexp"
+	"github.com/chenrui333/terraformer/internal/sorting"
 )
 
 // arn returns the scope of a regional ARN, up to and including the colon
@@ -284,7 +285,7 @@ func (c *comparison) claim(k key, counts map[key]int) []Owner {
 	if counts[base] == 1 && len(c.owners[base]) > 0 {
 		owners = append(owners, c.owners[base]...)
 		delete(c.owners, base)
-		slices.SortStableFunc(owners, func(a, b Owner) int { return cmp.Compare(a.State, b.State) })
+		sorting.StableFunc(owners, func(a, b Owner) int { return cmp.Compare(a.State, b.State) })
 	}
 	return owners
 }

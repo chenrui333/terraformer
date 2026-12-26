@@ -10,10 +10,10 @@ import (
 	"errors"
 	"io"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/lazyregexp"
+	"github.com/chenrui333/terraformer/internal/sorting"
 	"github.com/chenrui333/terraformer/providers/kubernetes/ownership"
 	"k8s.io/apimachinery/pkg/api/validate/content"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -90,7 +90,7 @@ func (report *clusterReport) read(path string) error {
 	}
 	// Different served API versions of the same group/kind are not distinct
 	// objects. Do not silently pick one version's ownership evidence.
-	slices.SortFunc(report.Resources, compareObservation)
+	sorting.Func(report.Resources, compareObservation)
 	for i := 1; i < len(report.Resources); i++ {
 		if compareObservation(report.Resources[i-1], report.Resources[i]) == 0 {
 			return errors.New("duplicate Kubernetes identity in snapshot")

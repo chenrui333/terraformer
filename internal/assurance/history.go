@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/migration"
+	"github.com/chenrui333/terraformer/internal/sorting"
 )
 
 // scope is a resource key, or "" for a finding about the whole side.
@@ -420,7 +421,7 @@ func ordered(counts map[Change]int) []Change {
 		c.Count = n
 		list = append(list, c)
 	}
-	slices.SortFunc(list, func(a, b Change) int {
+	sorting.Func(list, func(a, b Change) int {
 		return cmp.Or(-cmp.Compare(a.Side, b.Side), cmp.Compare(a.Kind, b.Kind))
 	})
 	return list

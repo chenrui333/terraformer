@@ -14,6 +14,7 @@ import (
 
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 
+	"github.com/chenrui333/terraformer/internal/sorting"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
@@ -94,7 +95,7 @@ func outputHclFiles(create fileCreator, resources []terraformutils.Resource, pro
 			outputs = append(outputs, outputRef{name, r})
 		}
 		if len(r.Outputs) > 1 {
-			slices.SortFunc(outputs[start:], compareOutputs) // Map order is random.
+			sorting.Func(outputs[start:], compareOutputs) // Map order is random.
 		}
 	}
 	if len(outputs) > 0 {
@@ -170,7 +171,7 @@ func printOutputs(create fileCreator, outputs []outputRef, path, output string, 
 	if !sort {
 		ordered = slices.Clone(outputs) // Only to find conflicts.
 	}
-	slices.SortFunc(ordered, compareOutputs)
+	sorting.Func(ordered, compareOutputs)
 	for i := 1; i < len(ordered); i++ {
 		if ordered[i].name == ordered[i-1].name {
 			r := ordered[i].resource
