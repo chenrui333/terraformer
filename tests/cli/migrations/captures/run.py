@@ -1,0 +1,250 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Replay successive synthetic captures through the compiled CLI; never execute a migration.
+
+  run.py BINARY            check every scenario and docs/migration-walkthroughs.md
+  run.py --write FOLDER    write the captures for the walkthroughs
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from builder import SIDES, load, write
+
+
+ROOT = Path(__file__).resolve().parents[4]
+RENDERER = ROOT / 'tools/migration-html/render.py'
+WALKTHROUGHS = ROOT / 'docs/migration-walkthroughs.md'
+SCENARIOS = sorted(Path(__file__).parent.glob('*.json'))
+# Everything else in a node's reasons holds it back.
+INFORMATIONAL = {'managed', 'shared', 'expected_difference', 'context_only', 'ready_for_review'}
+
+
+def folder_for(capture, number, root):
+    return root / f'{number}-{capture.name}'
+
+
+def check_nodes(capture, side, rows, label):
+    """Compare one rendering, as {number: (type, states, reasons)}, with the scenario."""
+    keys, _, primary = capture.graph(side)
+    assert sorted(rows) == list(range(1, len(keys) + 1)), (label, len(rows), len(keys))
+    for number, key in enumerate(keys, 1):
+        kind, states, reasons = rows[number]
+        if key not in primary:
+            assert not states and 'context_only' in reasons and 'managed' not in reasons, (label, key, reasons)
+            continue
+        name = primary[key]
+        blocking = set(reasons) - INFORMATIONAL
+        expected = capture.shown.get(f'{side}.{name}', set())
+        assert blocking == expected, (label, name, 'unexpected', blocking - expected, 'missing', expected - blocking)
+        assert kind == capture.objects[name]['type'], (label, name, kind)
+        assert states == capture.owners(side, name)[0], (label, name, states)
+        assert ('ready_for_review' in reasons) == (capture.step['review'] == 0), (label, name)
+
+
+def check_review(capture, report, label):
+    names = {f'{side}.{n}' for side in SIDES for n in capture.rows(side)}
+    assert set(capture.blocked) <= names, (label, 'expectation names an unobserved object')
+    assert report['version'] == 2 and report['exit_code'] == capture.step['review'], label
+    assert set(capture.step.get('report', [])) <= set(report['reasons']), (label, report['reasons'])
+    for side, view in zip(SIDES, (report, report['destination'])):
+        keys, edges, primary = capture.graph(side)
+        check_nodes(capture, side, {n['number']: (n.get('type', ''), n['states'], n['reasons'])
+                                    for n in view['nodes']}, (label, side, 'json'))
+        for node in view['nodes']:
+            key = keys[node['number'] - 1]
+            assert node.get('key', key) == key, (label, node)
+            if key in primary:
+                assert node['blocked'] == (f'{side}.{primary[key]}' in capture.blocked), (label, node)
+                assert node.get('other_side_states', []) == capture.owners(side, primary[key])[1], (label, node)
+        actual = {(keys[e['from'] - 1], keys[e['to'] - 1], e['inferred'], e['cross_account']) for e in view['edges']}
+        assert actual == edges, (label, side, 'unexpected', actual - edges, 'missing', edges - actual)
+    assert {c['type']: (c['source'], c['destination']) for c in report['coverage']} == \
+        {kind: tuple(capture.status(side, kind) for side in SIDES) for kind in capture.types}, label
+    decisions = Counter((d['side'], d.get('node'), d['classification'], d['status'])
+                        for d in report.get('decisions', []))
+    expected = Counter()
+    for d in capture.step.get('policy', []):
+        side, name = d['on'].split('.')
+        node = capture.graph(side)[0].index(capture.key(side, name)) + 1 if name in capture.rows(side) else None
+        expected[side, node, d['as'], d['status']] += 1
+    assert decisions == expected, (label, decisions)
+
+
+def check_markdown(capture, text, label):
+    assert text.startswith('# Migration review\nReview only.') and f'outcome: {capture.step["review"]};' in text, label
+    parts = text.split('\nDestination ownership and dependencies:\n')
+    assert len(parts) == 2 and '\n## Source\n' in parts[0], label
+    for side, part in zip(SIDES, parts):
+        rows = {}
+        for line in re.findall(r'^\| [0-9].*\|$', part, re.M):
+            number, kind, _, _, _, _, states, reasons = (cell.strip() for cell in line.strip('|').split('|'))
+            rows[int(number)] = kind, [int(n) for n in states.strip('[]').split()], reasons.split(', ')
+        check_nodes(capture, side, rows, (label, side, 'markdown'))
+    lines = re.findall(r'^- Decision: (\w+) (\w+) \((\w+)\)', parts[0], re.M)
+    assert Counter(lines) == Counter((d['on'].split('.')[0], d['as'], d['status'])
+                                     for d in capture.step.get('policy', [])), (label, lines)
+
+
+def check_html(capture, review, progress, label):
+    page = review.with_suffix('.html')
+    args = [sys.executable, '-B', RENDERER, review, page]
+    if progress:
+        args += ['--progress', review.with_name('progress.json')]
+    subprocess.run(args, check=True, timeout=20)
+    text = page.read_text(encoding='utf-8')
+    assert not (leaks := [w for w in capture.secrets() if w in text]), (label, leaks)
+    payload = text.split('id="data">')[1].split('</script>')[0]
+    assert 'unrecognized' not in payload, label
+    data = json.loads(payload)
+    assert data['sides'][0]['code'] == capture.step['review'], label
+    for side, view in zip(SIDES, data['sides']):
+        assert view['completed'] == f'2026-04-{capture.sides[side]["day"]:02d} 10:05:00 UTC', label
+        check_nodes(capture, side, {n['number']: ('' if n['type'] == 'context' else n['type'], n['states'], n['reasons'])
+                                    for n in view['nodes']}, (label, side, 'html'))
+    if progress:
+        assert data['progress']['code'] == capture.step['diff'], label
+        assert {kind: counts for kind, *counts in data['progress']['events']} == \
+            {kind: [sum(e['side'] == s and e['kind'] == kind for e in progress['events']) for s in SIDES]
+             for kind in {e['kind'] for e in progress['events']}}, label
+
+
+def check_progress(before, after, progress, label):
+    """Derive object transitions from the two captures, not from their reviews."""
+    actual = set()
+    for event in progress['events']:
+        target = event['side']
+        if 'key' in event:
+            name = {after.key(target, n): n for c in (before, after) for n in c.rows(target)}[event['key']]
+            assert event['type'] == after.objects[name]['type'], (label, event)
+            target += '.' + name
+        actual.add(f'{target}:{event["kind"]}')
+    expected = set()
+    for side in SIDES:
+        old, new = set(before.rows(side)), set(after.rows(side))
+        stale = after.sides[side]['day'] <= before.sides[side]['day']
+        if stale:
+            expected.add(f'{side}:freshness_unverified')
+        if after.incomplete(side):
+            expected.add(f'{side}:incomplete_coverage')
+        if any(before.status(side, kind) != after.status(side, kind) for kind in after.types):
+            expected.add(f'{side}:coverage_changed')
+        expected.update(f'{side}.{n}:new_observation' for n in new - old)
+        for name in old - new:
+            proven = not stale and after.status(side, after.objects[name]['type']) == 'complete'
+            expected.add(f'{side}.{name}:' + ('missing_from_complete_scan' if proven else 'observation_unavailable'))
+        for target in (f'{side}.{n}' for n in old & new):
+            if target in after.blocked:
+                expected.add(target + (':recurring_blocker' if target in before.blocked else ':new_blocker'))
+    derived = {'freshness_unverified', 'incomplete_coverage', 'coverage_changed', 'new_observation',
+               'missing_from_complete_scan', 'observation_unavailable', 'recurring_blocker', 'new_blocker'}
+    transitions = {e for e in actual if e.split(':')[1] in derived}
+    assert transitions == expected, (label, 'unexpected', transitions - expected, 'missing', expected - transitions)
+    assert set(after.step.get('events', [])) <= actual, (label, set(after.step['events']) - actual)
+    assert not set(after.step.get('absent_events', [])) & actual, label
+
+
+def replay(binary, path, root):
+    root.mkdir()
+
+    def run(args, code, cwd, secrets=(), message=None):
+        p = subprocess.run([binary, *args], cwd=cwd, env={'HOME': str(root)}, stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, timeout=20)
+        assert p.returncode == code, (label, args, code, p.returncode, p.stderr, p.stdout[:600])
+        assert not (leaks := [w for w in secrets if w in p.stdout + p.stderr]), (label, leaks)
+        if message:
+            assert not p.stdout and message in p.stderr, (label, p.stderr)
+        else:
+            assert not p.stderr and p.stdout, (label, p.stderr)
+        return p.stdout
+
+    detailed, private = ['--detailed-exitcode'], ['--show-identities']
+    previous = review = None
+    for number, capture in enumerate(load(path), 1):
+        step, label = capture.step, f'{path.stem}: {capture.name}'
+        folder = folder_for(capture, number, root)
+        args = ['migration-review', *capture.write(folder)]
+        if 'error' in step:
+            # A rejected input produces no report in any mode.
+            run(args + detailed, step['review'], folder, capture.secrets(), step['error'])
+            run(args + detailed + private, step['review'], folder, capture.secrets(), step['error'])
+            print(label, 'rejected', step['review'])
+            continue
+        # Neither missing coverage nor an old scan can look finished.
+        if any(capture.incomplete(side) for side in SIDES):
+            assert step['review'] == 3, label
+        report = json.loads(run(args + detailed + private, step['review'], folder))
+        write(folder / 'review.json', report)
+        check_review(capture, report, label)
+        redacted = run(args, 0, folder, capture.secrets())
+        check_review(capture, json.loads(redacted), label)
+        check_markdown(capture, run([*args, '--format', 'markdown', *detailed], step['review'], folder, capture.secrets()), label)
+        progress = None
+        if previous:
+            if any(capture.sides[s]['day'] <= previous.sides[s]['day'] for s in SIDES):
+                assert step['diff'] == 3, label
+            diff = ['migration-diff', '--before', review, '--after', 'review.json']
+            events = json.loads(run(diff + detailed + private, step['diff'], folder))
+            check_progress(previous, capture, events, label)
+            public = run(diff, 0, folder, capture.secrets())
+            progress = json.loads(public)
+            assert progress['exit_code'] == step['diff'], label
+            for event in events['events']:
+                event.pop('key', None)
+            assert events == progress, label
+            write(folder / 'progress.json', progress)
+        check_html(capture, folder / 'review.json', progress, label)
+        previous, review = capture, folder / 'review.json'
+        print(label, 'review', step['review'], 'diff', step.get('diff', '-'))
+
+
+def write_captures(root):
+    for path in SCENARIOS:
+        (root / path.stem).mkdir(mode=0o700)
+        for number, capture in enumerate(load(path), 1):
+            capture.write(folder_for(capture, number, root / path.stem))
+
+
+def walk(binary, work):
+    """Run every documented command in one bash session, as an operator would."""
+    text = WALKTHROUGHS.read_text(encoding='utf-8')
+    blocks = re.findall(r'(?:exit \*\*([0-9])\*\*[^\n]*\n+)?```sh\n(.*?)^```$', text, re.M | re.S)
+    assert blocks and text.count('```sh\n') == len(blocks)
+    tools = work / 'bin'
+    tools.mkdir()
+    (tools / 'terraformer').symlink_to(binary)
+    (tools / 'python3').symlink_to(sys.executable)
+    script = ''.join(f'{block}printf "%s\\n" "$?" >> "$HOME/codes"\n' for _, block in blocks)
+    # One TMPDIR keeps mktemp output inside the folder this test removes.
+    p = subprocess.run(['bash', '-c', script], cwd=ROOT, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60,
+                       env={'HOME': str(work), 'TMPDIR': str(work), 'PATH': f'{tools}{os.pathsep}{os.environ["PATH"]}'})
+    assert not p.stderr, p.stderr
+    codes = (work / 'codes').read_text().split()
+    documented = [code or '0' for code, _ in blocks]
+    assert codes == documented, [(b[1], want, got) for b, want, got in zip(blocks, documented, codes) if want != got]
+    secrets = set().union(*(c.secrets() for path in SCENARIOS for c in load(path)))
+    assert not (leaks := [w for w in secrets if w in p.stdout]), leaks
+    for path in SCENARIOS:
+        assert f'{path.stem}/' in text, ('undocumented scenario', path.stem)
+    print('walkthroughs:', len(blocks), 'blocks')
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    if sys.argv[1] == '--write':
+        write_captures(Path(sys.argv[2]))
+    else:
+        executable = Path(sys.argv[1]).resolve()
+        only = set(sys.argv[2:])
+        with tempfile.TemporaryDirectory() as temporary:
+            # Each scenario has its own folder and only waits on child processes.
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                list(pool.map(lambda path: replay(executable, path, Path(temporary) / path.stem),
+                              [path for path in SCENARIOS if not only or path.stem in only]))
+            if not only:
+                walk(executable, Path(temporary))

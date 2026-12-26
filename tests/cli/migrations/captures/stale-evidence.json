@@ -1,0 +1,66 @@
+{
+  "objects": {
+    "net": {"type": "aws_vpc", "source": "vpc-11111111", "destination": "vpc-22222222",
+            "config": {"cidr": "10.60.0.0/16", "tenancy": "default"}},
+    "private": {"type": "aws_subnet", "source": "subnet-11111111", "destination": "subnet-22222222", "links": ["vpc:net"],
+                "config": {"cidr": "10.60.1.0/24", "zone_id": "use1-az1", "public_ip_on_launch": "false"}},
+    "ledger": {"type": "aws_dynamodb_table", "source": "demo-ledger-v1", "destination": "demo-ledger-v2",
+               "config": {"billing_mode": "PAY_PER_REQUEST", "deletion_protection_enabled": "true"}},
+    "audit": {"type": "aws_dynamodb_table", "source": "demo-audit-v1", "destination": "demo-audit-v2",
+              "config": {"billing_mode": "PAY_PER_REQUEST", "deletion_protection_enabled": "false"}}
+  },
+  "captures": [
+    {
+      "name": "current", "review": 0,
+      "source": {"day": 2, "observed": ["net", "private", "ledger", "audit"],
+                 "states": {"platform": ["net", "private"], "application": ["ledger", "audit"]}},
+      "destination": {"day": 2, "observed": ["net", "private", "ledger", "audit"],
+                      "states": {"platform": ["net", "private"], "application": ["ledger", "audit"]}}
+    },
+    {
+      "name": "reused-destination", "review": 0, "diff": 3,
+      "source": {"day": 3}, "destination": {"day": 2},
+      "events": ["destination:freshness_unverified"]
+    },
+    {
+      "name": "older-copy", "review": 6, "diff": 3,
+      "source": {"day": 4}, "destination": {"day": 1, "observed": ["net", "private", "ledger"]},
+      "blocked": {"source.audit": "missing_destination"},
+      "report": ["missing_destination", "destination_state_only"],
+      "events": ["destination.audit:observation_unavailable"],
+      "absent_events": ["destination.audit:missing_from_complete_scan"]
+    },
+    {
+      "name": "recollected", "review": 0, "diff": 2,
+      "source": {"day": 5}, "destination": {"day": 5, "observed": ["net", "private", "ledger", "audit"]},
+      "events": ["source.audit:blocker_resolved", "destination.audit:new_observation"]
+    },
+    {
+      "name": "unreviewed-lineage", "review": 6, "error": "state lineage does not match reviewed workspace",
+      "source": {"lineage": {"application": 2}, "reviewed_lineage": {"application": 1}}
+    },
+    {
+      "name": "replaced-lineage", "review": 0, "diff": 2,
+      "source": {"lineage": {"application": 2}},
+      "events": ["source.ledger:ownership_changed", "source.audit:ownership_changed"],
+      "absent_events": ["source.net:ownership_changed"]
+    },
+    {
+      "name": "conflicting-map", "review": 4, "error": "ambiguous mapping",
+      "remap": {"audit": "ledger"}
+    },
+    {
+      "name": "crossed-map", "review": 2, "diff": 2,
+      "remap": {"audit": "ledger", "ledger": "audit"},
+      "blocked": {"source.ledger": "configuration_drift", "source.audit": "configuration_drift",
+                  "destination.ledger": "configuration_drift", "destination.audit": "configuration_drift"},
+      "events": ["source.ledger:mapping_evidence_changed", "destination.audit:mapping_evidence_changed"]
+    },
+    {
+      "name": "missing-lineage", "review": 0, "diff": 3,
+      "source": {"bind": true, "lineage": {"application": 0}},
+      "events": ["source.ledger:lineage_unverified", "source.audit:lineage_unverified", "destination.ledger:blocker_resolved"],
+      "absent_events": ["source.ledger:blocker_resolved", "source.audit:blocker_resolved"]
+    }
+  ]
+}

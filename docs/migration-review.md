@@ -149,6 +149,8 @@ terraformer migration-review --source source.json --destination destination.json
 
 Expect exit 3. The reports bucket has two state owners, the approved VPC CIDR change is expected, and there is still incomplete discovery. Do not ignore the duplicate because the process reported incomplete evidence first.
 
+Work through [successive captures](migration-walkthroughs.md) to practise a whole move: shared networking, databases, buckets, DNS, event consumers, an interrupted handoff, stale evidence and a long dual run.
+
 ## Interpret the evidence
 
 `configuration_not_observed` means this type has no comparable configuration fields. Matching two bucket names or security group identities, for example, does not compare encryption, versioning or firewall rules. Review their separate collections. A known dependency can contribute to review stages without establishing ownership. Inferred dependencies hold the consumer for inspection, even if the rest of the comparison aligned.
