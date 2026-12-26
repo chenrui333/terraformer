@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/IBM-Cloud/bluemix-go/models"
-	"github.com/IBM/go-sdk-core/v4/core"
+	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/ibm-cos-sdk-go-v2/service/s3"
 	kp "github.com/IBM/keyprotect-go-client"
 	"github.com/IBM/vpc-go-sdk/vpcv1"

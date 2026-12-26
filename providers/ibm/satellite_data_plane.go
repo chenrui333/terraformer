@@ -12,7 +12,7 @@ import (
 	"github.com/IBM-Cloud/bluemix-go/session"
 	"github.com/chenrui333/terraformer/terraformutils"
 
-	"github.com/IBM/go-sdk-core/v3/core"
+	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/vpc-go-sdk/vpcv1"
 )
 
