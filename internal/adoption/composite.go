@@ -63,7 +63,7 @@ func positiveMatchOnly(typ string) bool {
 	case "aws_ec2_fleet":
 		// DescribeFleets without IDs omits instant fleets.
 		return true
-	case "aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration", "aws_s3_bucket_policy":
+	case "aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration", "aws_s3_bucket_policy", "aws_s3_bucket_lifecycle_configuration":
 		// ListBuckets excludes directory buckets. Never-versioned buckets
 		// have no observation even though the provider retains Disabled.
 		return true
@@ -102,7 +102,7 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 			return "", nil
 		}
 	case "aws_eks_pod_identity_association", "aws_autoscaling_schedule", "aws_ecs_task_definition",
-		"aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration",
+		"aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration", "aws_s3_bucket_lifecycle_configuration",
 		"aws_ec2_transit_gateway_route", "aws_ec2_transit_gateway_route_table_association", "aws_ec2_transit_gateway_route_table_propagation",
 		"aws_iam_role_policy_attachment", "aws_iam_user_policy_attachment", "aws_iam_group_policy_attachment",
 		"aws_ram_principal_association", "aws_ram_resource_association", "aws_route53_record",
@@ -172,7 +172,7 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 			return "", conflict
 		}
 		return arn, nil
-	case "aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration":
+	case "aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration", "aws_s3_bucket_lifecycle_configuration":
 		bucket, owner, suffix := strings.Cut(id, ",")
 		if suffix && owner != s.Account || conflicts(a.Expected, s.Account) || conflicts(p.Expected, s.Account) || conflicts(a.Bucket, bucket) || conflicts(p.Bucket, bucket) {
 			return "", conflict
