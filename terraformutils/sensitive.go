@@ -36,6 +36,7 @@ var unmarkedCredentials = [...]struct {
 	kind  string
 	paths []string
 }{
+	{"auth0_log_stream", []string{"sink.sumo_source_address"}},
 	{"auth0_resource_server", []string{"signing_secret"}},
 	{"aws_cloudfront_distribution", []string{"origin.custom_header.value"}},
 	{"aws_cognito_identity_provider", []string{"provider_details.client_secret", "provider_details.private_key"}},
@@ -46,12 +47,18 @@ var unmarkedCredentials = [...]struct {
 	{"azurerm_data_factory_linked_service_snowflake", []string{"connection_string"}},
 	{"azurerm_data_factory_linked_service_sql_server", []string{"connection_string"}},
 	{"azurerm_data_factory_linked_service_synapse", []string{"connection_string"}},
+	{"datadog_synthetics_test", []string{"api_step.request_basicauth.session_token", "request_basicauth.session_token"}},
 	{"heroku_app", []string{"config_vars"}},
 	{"kubernetes_secret_v1_data", []string{"data"}},
 	{"logzio_endpoint", []string{
-		"bigpanda.api_token", "datadog.api_key", "opsgenie.api_key", "pagerduty.service_key", "servicenow.password", "victorops.service_api_key",
+		"bigpanda.api_token", "custom.headers", "datadog.api_key", "microsoftteams.url", "opsgenie.api_key", "pagerduty.service_key",
+		"servicenow.password", "slack.url", "victorops.service_api_key",
 	}},
 	{"panos_general_settings", []string{"ntp_primary_auth_key", "ntp_secondary_auth_key"}},
+	{"tencentcloud_cdn_domain", []string{
+		"authentication.type_a.backup_secret_key", "authentication.type_a.secret_key", "authentication.type_b.backup_secret_key", "authentication.type_b.secret_key",
+		"authentication.type_c.backup_secret_key", "authentication.type_c.secret_key", "authentication.type_d.backup_secret_key", "authentication.type_d.secret_key",
+	}},
 }
 
 // sensitiveReview compiles each resource type once. Most types have nothing
