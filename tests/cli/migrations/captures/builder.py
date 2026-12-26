@@ -41,8 +41,6 @@ PERMISSIONS = {
     'aws_vpc': 'ec2:DescribeVpcs',
 }
 GLOBAL = {'aws_iam_role', 'aws_route53_record', 'aws_route53_zone'}
-# docs/inventory-messaging.md: these observations do not match by state ID.
-UNMATCHED = {'aws_sqs_queue', 'aws_cloudwatch_event_rule'}
 
 
 def other(side):
@@ -154,7 +152,14 @@ class Capture:
                 zone, fqdn, kind = o[at].split('/')
                 attributes = {'id': f'{zone}_{fqdn}_{kind}', 'zone_id': zone, 'fqdn': fqdn, 'name': fqdn, 'type': kind}
             elif o['type'] == 'aws_sqs_queue':
-                attributes['id'] = f'https://sqs.{REGION}.amazonaws.com/{ACCOUNTS[at]}/{o[at].split(":")[-1]}'
+                # State records a URL. Its host gives the region and its path the owner and name.
+                queue = o[at].split(':')[-1]
+                url = f'https://sqs.{REGION}.amazonaws.com/{ACCOUNTS[at]}/{queue}'
+                attributes = {'id': url, 'url': url, 'arn': o[at], 'name': queue}
+            elif o['type'] == 'aws_cloudwatch_event_rule':
+                bus, rule = o[at].split('/')
+                attributes = {'id': o[at], 'name': rule, 'event_bus_name': bus,
+                              'arn': f'arn:aws:events:{REGION}:{ACCOUNTS[at]}:rule/{o[at]}'}
             alias = '.opposite' if at != side else ''
             resources.append({'mode': 'managed', 'type': o['type'], 'name': f'private_address_{name}{alias[1:]}',
                               'provider': f'provider["registry.{registry}/hashicorp/aws"]{alias}',
@@ -256,7 +261,7 @@ class Capture:
 
     def owners(self, side, name):
         """Return state numbers on this side, then claims made by the opposite side."""
-        if self.objects[name]['type'] in UNMATCHED or 'owner' in self.objects[name]:
+        if 'owner' in self.objects[name]:
             return [], []
         own, opposite = self.sides[side]['states'], self.sides[other(side)]['states']
         return ([i for i, claims in enumerate(own.values(), 1) if name in claims],
