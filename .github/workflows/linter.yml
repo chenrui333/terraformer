@@ -43,8 +43,7 @@ jobs:
     - name: Prepare Linux runner for lint
       if: github.event_name != 'pull_request' || steps.changes.outputs.lint == 'true'
       run: |
-        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
-        df -h /
+        bash .github/scripts/free-disk.sh
         free -h
     - name: Reuse the native main preflight cache
       if: github.event_name != 'pull_request' || steps.changes.outputs.lint == 'true'
