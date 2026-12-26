@@ -120,7 +120,13 @@ func newTfInstance(resource *Resource, emptySensitiveAttributes *[]any) TfInstan
 		instance.Identity = &identity.Data
 	}
 	if len(resource.InstanceState.TypedAttributes) > 0 {
-		if emptySensitiveAttributes == nil {
+		if paths := resource.InstanceState.SensitivePaths; len(paths) != 0 {
+			sensitive := make([]any, len(paths))
+			for i, path := range paths {
+				sensitive[i] = path
+			}
+			emptySensitiveAttributes = &sensitive
+		} else if emptySensitiveAttributes == nil {
 			// Materialized instances must be independently mutable.
 			emptySensitiveAttributes = &[]any{}
 		}
