@@ -354,6 +354,7 @@ func TestNewDMSReplicationConfigResource(t *testing.T) {
 		"replication_config_identifier":                 "orders",
 		"replication_settings":                          "{\"Logging\":{\"EnableLogging\":true}}",
 		"replication_type":                              "cdc",
+		"start_replication":                             "false",
 		"source_endpoint_arn":                           "arn:aws:dms:us-east-1:123456789012:endpoint:SOURCE",
 		"supplemental_settings":                         "{}",
 		"table_mappings":                                "{\"rules\":[]}",

@@ -555,8 +555,10 @@ func dmsReplicationConfigAttributes(config dmstypes.ReplicationConfig) map[strin
 		"replication_config_identifier": StringValue(config.ReplicationConfigIdentifier),
 		"replication_type":              string(config.ReplicationType),
 		"source_endpoint_arn":           StringValue(config.SourceEndpointArn),
-		"table_mappings":                StringValue(config.TableMappings),
-		"target_endpoint_arn":           StringValue(config.TargetEndpointArn),
+		// Like tasks, an import never implies permission to start replication.
+		"start_replication":   "false",
+		"table_mappings":      StringValue(config.TableMappings),
+		"target_endpoint_arn": StringValue(config.TargetEndpointArn),
 	}
 	if settings := StringValue(config.ReplicationSettings); settings != "" {
 		attributes["replication_settings"] = settings
