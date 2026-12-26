@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	strict "sigs.k8s.io/json"
 )
 
@@ -30,7 +30,7 @@ func init() {
 
 var (
 	errMessagingMetadata = errors.New("missing or inconsistent messaging inventory metadata")
-	queueInventoryName   = regexp.MustCompile(`^(?:[A-Za-z0-9_-]{1,80}|[A-Za-z0-9_-]{1,75}\.fifo)$`)
+	queueInventoryName   = lazyregexp.New(`^(?:[A-Za-z0-9_-]{1,80}|[A-Za-z0-9_-]{1,75}\.fifo)$`)
 )
 
 func inventoryQueues(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {

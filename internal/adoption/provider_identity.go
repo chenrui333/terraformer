@@ -6,12 +6,12 @@ import (
 	"cmp"
 	"net/netip"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
 
 // arn returns the scope of a regional ARN, up to and including the colon
@@ -43,8 +43,8 @@ func (i *instance) directKey(typ string, s scope) (string, error) {
 }
 
 var (
-	queueName = regexp.MustCompile(`^(?:[A-Za-z0-9_-]{1,80}|[A-Za-z0-9_-]{1,75}\.fifo)$`)
-	queueHost = regexp.MustCompile(`^(?:sqs(?:-fips)?\.([a-z0-9-]+)|(?:([a-z0-9-]+)\.)?queue)\.([a-z0-9.-]+)$`)
+	queueName = lazyregexp.New(`^(?:[A-Za-z0-9_-]{1,80}|[A-Za-z0-9_-]{1,75}\.fifo)$`)
+	queueHost = lazyregexp.New(`^(?:sqs(?:-fips)?\.([a-z0-9-]+)|(?:([a-z0-9-]+)\.)?queue)\.([a-z0-9.-]+)$`)
 )
 
 // Standard and dual-stack endpoint suffixes from the AWS SDK partition data.

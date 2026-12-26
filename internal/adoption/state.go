@@ -8,12 +8,12 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	strict "sigs.k8s.io/json"
 )
@@ -99,11 +99,11 @@ const (
 )
 
 var (
-	provider       = regexp.MustCompile(`^((?:module\.` + label + `\.)*provider\["registry\.(?:terraform\.io|opentofu\.org)/hashicorp/aws"\](\.` + label + `)?)` + index + `$`)
-	instanceKey    = regexp.MustCompile(keyPattern)
-	deposedKey     = regexp.MustCompile(`^[0-9a-f]{8}$`)
-	address        = regexp.MustCompile(`^(` + modules + `(aws_[a-z0-9_]+)\.` + label + `)(` + index + `)$`)
-	accountPattern = regexp.MustCompile(`^[0-9]{12}$`)
+	provider       = lazyregexp.New(`^((?:module\.` + label + `\.)*provider\["registry\.(?:terraform\.io|opentofu\.org)/hashicorp/aws"\](\.` + label + `)?)` + index + `$`)
+	instanceKey    = lazyregexp.New(keyPattern)
+	deposedKey     = lazyregexp.New(`^[0-9a-f]{8}$`)
+	address        = lazyregexp.New(`^(` + modules + `(aws_[a-z0-9_]+)\.` + label + `)(` + index + `)$`)
+	accountPattern = lazyregexp.New(`^[0-9]{12}$`)
 )
 
 func validID(typ, id string) bool {

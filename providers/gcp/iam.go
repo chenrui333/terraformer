@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"regexp"
 	"strings"
 
 	admin "cloud.google.com/go/iam/admin/apiv1"
@@ -15,6 +14,7 @@ import (
 	"google.golang.org/api/cloudresourcemanager/v1"
 	"google.golang.org/api/iterator"
 
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -26,13 +26,13 @@ const (
 
 // google_service_account can only create accounts in this domain. Google
 // creates the App Engine and Compute Engine defaults under other domains.
-var accountEmail = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z0-9.-]+\.iam\.gserviceaccount\.com$`)
+var accountEmail = lazyregexp.New(`^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z0-9.-]+\.iam\.gserviceaccount\.com$`)
 
 // Service agents belong to Google. Their numeric account names are reserved.
 var (
-	serviceAgent     = regexp.MustCompile(`^serviceAccount:service-[0-9]+@[a-z0-9.-]+\.iam\.gserviceaccount\.com$`)
-	apisServiceAgent = regexp.MustCompile(`^serviceAccount:[0-9]+@cloudservices\.gserviceaccount\.com$`)
-	cloudBuildAgent  = regexp.MustCompile(`^serviceAccount:[0-9]+@cloudbuild\.gserviceaccount\.com$`)
+	serviceAgent     = lazyregexp.New(`^serviceAccount:service-[0-9]+@[a-z0-9.-]+\.iam\.gserviceaccount\.com$`)
+	apisServiceAgent = lazyregexp.New(`^serviceAccount:[0-9]+@cloudservices\.gserviceaccount\.com$`)
+	cloudBuildAgent  = lazyregexp.New(`^serviceAccount:[0-9]+@cloudbuild\.gserviceaccount\.com$`)
 )
 
 // managedGrant matches only the role that Google itself grants to an agent.

@@ -8,19 +8,19 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"regexp"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront/types"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
 var cloudFrontAllowEmptyValues = []string{"tags."}
 
-var cloudFrontAnycastName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
+var cloudFrontAnycastName = lazyregexp.New(`^[a-zA-Z0-9_-]{1,64}$`)
 
 type CloudFrontGenerator struct {
 	AWSService

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	"github.com/aws/aws-sdk-go-v2/service/apigateway"
 	"github.com/aws/aws-sdk-go-v2/service/apigateway/types"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/terraformerstring"
 )
@@ -940,9 +940,9 @@ func apiGatewayExposesCredential(r terraformutils.Resource) bool {
 }
 
 var (
-	apiGatewayCredentialName  = regexp.MustCompile(`password|passwd|secret|token|credential|privatekey|accesskey|apikey|authorization`)
-	apiGatewayReferenceName   = regexp.MustCompile(`(arn|name|url|uri|id|ttl)$`)
-	apiGatewayCredentialValue = regexp.MustCompile(`^(AKIA|ASIA)[A-Z0-9]{16}$|^(?i:basic|bearer) \S|://[^/\s:@]+:[^/\s@]+@|-----BEGIN [A-Z ]*PRIVATE KEY`)
+	apiGatewayCredentialName  = lazyregexp.New(`password|passwd|secret|token|credential|privatekey|accesskey|apikey|authorization`)
+	apiGatewayReferenceName   = lazyregexp.New(`(arn|name|url|uri|id|ttl)$`)
+	apiGatewayCredentialValue = lazyregexp.New(`^(AKIA|ASIA)[A-Z0-9]{16}$|^(?i:basic|bearer) \S|://[^/\s:@]+:[^/\s@]+@|-----BEGIN [A-Z ]*PRIVATE KEY`)
 	apiGatewayNameSeparators  = strings.NewReplacer("_", "", "-", "", ".", "")
 )
 

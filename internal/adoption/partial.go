@@ -6,11 +6,11 @@ import (
 	"cmp"
 	"encoding/json"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
 
 // partial names what a state object that matches no inventory key could still
@@ -25,9 +25,9 @@ type partial struct {
 func hint(components ...string) string { return strings.Join(components, "\x00") }
 
 var (
-	associationID = regexp.MustCompile(`^a-[a-z0-9]+$`)
-	plainRecord   = regexp.MustCompile(`^(?:\*\.)?[a-z0-9_-]+(?:\.[a-z0-9_-]+)*$`)
-	recordType    = regexp.MustCompile(`^[A-Z0-9]+$`)
+	associationID = lazyregexp.New(`^a-[a-z0-9]+$`)
+	plainRecord   = lazyregexp.New(`^(?:\*\.)?[a-z0-9_-]+(?:\.[a-z0-9_-]+)*$`)
+	recordType    = lazyregexp.New(`^[A-Z0-9]+$`)
 )
 
 // mayMean narrows an object only by fields that are present, valid and agree

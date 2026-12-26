@@ -7,7 +7,6 @@ package aws
 import (
 	"context"
 	"errors"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -23,6 +22,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	ssmtypes "github.com/aws/aws-sdk-go-v2/service/ssm/types"
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
 
 func init() {
@@ -41,8 +41,8 @@ func init() {
 
 var errIdentityMetadata = errors.New("invalid identity inventory metadata")
 
-var inventoryKMSReference = regexp.MustCompile(`^arn:aws(?:-[a-z0-9]+)*:kms:[a-z0-9-]+:[0-9]{12}:(?:key|alias)/[a-zA-Z0-9_/-]+$`)
-var inventoryPrincipalName = regexp.MustCompile(`^[a-zA-Z0-9_+=,.@-]{1,128}$`)
+var inventoryKMSReference = lazyregexp.New(`^arn:aws(?:-[a-z0-9]+)*:kms:[a-z0-9-]+:[0-9]{12}:(?:key|alias)/[a-zA-Z0-9_/-]+$`)
+var inventoryPrincipalName = lazyregexp.New(`^[a-zA-Z0-9_+=,.@-]{1,128}$`)
 
 // Duplicate observations must not invalidate unrelated collections during
 // snapshot normalization. Keep the first and mark this scan incomplete.
