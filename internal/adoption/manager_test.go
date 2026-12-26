@@ -33,6 +33,7 @@ func TestProposalManagerEvidence(t *testing.T) {
 		"aws_eks_pod_identity_association": {resource: inventory.Resource{ID: "dev,a-123", Config: map[string]string{"cluster_name": "dev"}}},
 		"aws_secretsmanager_secret":        {resource: inventory.Resource{ID: secret, Name: "team/db"}, withheld: true},
 		"aws_internet_gateway":             {resource: inventory.Resource{ID: "igw-0123456789abcdef0", Links: []inventory.Link{{Relation: "vpc", Type: "aws_vpc", ID: vpc, Account: testAccount}}}, withheld: true},
+		"aws_efs_file_system":              {resource: inventory.Resource{ID: "fs-0123456789abcdef0"}, withheld: true},
 		"aws_iam_role":                     {resource: inventory.Resource{ID: "app"}, untagged: true},
 		"aws_iam_policy":                   {resource: inventory.Resource{ID: policy, Name: "Read", Config: map[string]string{"path": "/team/"}}, untagged: true},
 		"aws_kms_alias":                    {resource: inventory.Resource{ID: "alias/app", Config: map[string]string{"target_key_id": testKey}}, untagged: true},
@@ -78,6 +79,12 @@ func TestProposalManagerEvidence(t *testing.T) {
 				return r
 			}
 
+			// Inspecting tags does not show which account owns the object.
+			unproven := observe(map[string]string{})
+			unproven.Evidence = []string{inventory.TagsInspected}
+			if _, f := review(unproven); f.Block != "" || f.Ownership == "account" {
+				t.Fatalf("tag inspection replaced caller evidence: %+v", f)
+			}
 			out, f := review(observe(nil))
 			if tc.withheld {
 				if f.Block != "" || f.Withheld != "unverified_ownership_or_coverage" || f.Note != "" {

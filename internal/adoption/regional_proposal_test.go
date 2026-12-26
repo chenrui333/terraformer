@@ -36,6 +36,7 @@ func TestRegionalProposalProof(t *testing.T) {
 			[]edit{rename, unnamed, func(r *inventory.Resource) {
 				r.Links = []inventory.Link{{Relation: "primary_secret", Type: "aws_secretsmanager_secret", ID: secret, Region: "us-west-2"}}
 			}}},
+		{"aws_efs_file_system", "arn:aws:elasticfilesystem" + scoped + "file-system/fs-0123456789abcdef0", inventory.Resource{ID: "fs-0123456789abcdef0"}, nil},
 		{"aws_internet_gateway", "arn:aws:ec2" + scoped + "internet-gateway/igw-0123456789abcdef0", inventory.Resource{ID: "igw-0123456789abcdef0", Links: []inventory.Link{attached}},
 			[]edit{
 				func(r *inventory.Resource) { r.Links = nil },
@@ -163,7 +164,7 @@ func TestReservedProposalNames(t *testing.T) {
 func TestWithheldProposalTypes(t *testing.T) {
 	for _, kind := range []string{
 		"aws_ecr_repository", "aws_dynamodb_table", "aws_sqs_queue", "aws_nat_gateway", "aws_vpc_endpoint", "aws_launch_template",
-		"aws_efs_file_system", "aws_iam_instance_profile", "aws_s3_bucket", "aws_cloudwatch_log_group", "aws_eip", "aws_rds_cluster_instance",
+		"aws_vpn_gateway", "aws_customer_gateway", "aws_backup_vault", "aws_msk_configuration", "aws_ecs_capacity_provider", "aws_iam_instance_profile", "aws_s3_bucket", "aws_cloudwatch_log_group", "aws_eip", "aws_rds_cluster_instance",
 		"aws_kms_key", "aws_db_parameter_group", "aws_rds_cluster_parameter_group", "aws_db_subnet_group",
 		"aws_cloudwatch_event_rule", "aws_autoscaling_policy", "aws_lb_target_group_attachment", "aws_vpc_endpoint_service_allowed_principal",
 	} {

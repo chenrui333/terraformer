@@ -134,6 +134,13 @@ func (s efsInventory) fileSystem(ctx context.Context, fs *types.FileSystemDescri
 	inventory.SetOptional(fields, "throughput_mode", string(fs.ThroughputMode), false)
 	dataFloat(fields, "provisioned_throughput_mibps", fs.ProvisionedThroughputInMibps, fs.ThroughputMode != "" && fs.ThroughputMode != types.ThroughputModeProvisioned)
 	r := s.item(id, owner, !replica && fs.LifeCycleState == types.LifeCycleStateAvailable, fields)
+	if fs.Tags != nil {
+		tags := make(map[string]string, len(fs.Tags))
+		for _, tag := range fs.Tags {
+			tags[aws.ToString(tag.Key)] = aws.ToString(tag.Value)
+		}
+		r.VetControllers(tags)
+	}
 	if r != nil && fs.KmsKeyId != nil {
 		key, err := arn.Parse(*fs.KmsKeyId)
 		if err == nil && key.Region == s.region && strings.HasPrefix(key.Resource, "key/") {
