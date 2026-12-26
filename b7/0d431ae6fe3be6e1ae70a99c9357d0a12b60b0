@@ -1,0 +1,14 @@
+internal/relationships/index.go
+  h_9df9c32c3f321d 25-28,30,45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b70d431ae6fe3be6e1ae70a99c9357d0a12b60b0",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
