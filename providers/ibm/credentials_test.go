@@ -29,7 +29,7 @@ func TestToolsWithCredentialsAreNotImported(t *testing.T) {
 	} {
 		kind := "ibm_cd_toolchain_tool_" + tool[0]
 		for _, field := range tool[1:] {
-			cases = append(cases, credentialtest.Case{Name: tool[0] + " " + field, Type: kind, Skipped: true, Item: parameters(field, hash)})
+			cases = append(cases, credentialtest.Case{Name: tool[0] + " " + field, Type: kind, Skipped: true, OnRequest: true, Item: parameters(field, hash)})
 		}
 	}
 	for _, reference := range []string{
@@ -89,7 +89,7 @@ func TestTektonSecretsAreNotImported(t *testing.T) {
 		return map[string]any{"name": "hook", "type": "generic", "secret": []map[string]any{secret}}
 	}
 	cases := []credentialtest.Case{
-		{Name: "webhook hash", Type: "ibm_cd_tekton_pipeline_trigger", Skipped: true, Item: trigger(map[string]any{"type": "token_matches", "value": hash})},
+		{Name: "webhook hash", Type: "ibm_cd_tekton_pipeline_trigger", Skipped: true, OnRequest: true, Item: trigger(map[string]any{"type": "token_matches", "value": hash})},
 		{Name: "webhook reference", Type: "ibm_cd_tekton_pipeline_trigger", Item: trigger(map[string]any{"type": "token_matches", "value": "{vault::secrets.group.name}"})},
 		{Name: "webhook without value", Type: "ibm_cd_tekton_pipeline_trigger", Item: trigger(map[string]any{"type": "internal_validation"})},
 		{Name: "git trigger", Type: "ibm_cd_tekton_pipeline_trigger", Item: map[string]any{"name": "push", "type": "scm"}},

@@ -512,11 +512,17 @@ func secretReference(value string) bool {
 }
 
 // skipToolCredentials drops tools with a credential that is not a reference.
-// The API returns a hash of it, which Terraform could store as the credential.
+// The API returns a hash of it. An update sends only changed arguments, but
+// Terraform would store the hash as the credential when it recreates the tool.
+// The provider accepts the credential in place of its hash without a change,
+// so a tool that is requested by its ID is imported for the user to complete.
 func (g *ToolchainGenerator) skipToolCredentials() error {
 	for _, tool := range slices.Sorted(maps.Keys(toolCredentials)) {
-		fields := toolCredentials[tool]
-		err := g.SkipRefreshed("ibm_cd_toolchain_tool_"+tool, hashedCredential, func(r *terraformutils.Resource) bool {
+		fields, kind := toolCredentials[tool], "ibm_cd_toolchain_tool_"+tool
+		if g.RequestedByID(kind) {
+			continue
+		}
+		err := g.SkipRefreshed(kind, hashedCredential, func(r *terraformutils.Resource) bool {
 			return slices.ContainsFunc(fields, func(field string) bool { return holdsHash(r, "parameters."+field) })
 		})
 		if err != nil {
@@ -526,7 +532,10 @@ func (g *ToolchainGenerator) skipToolCredentials() error {
 	return nil
 }
 
-const hashedCredential = "IBM Cloud returns only a hash of its credential, and Terraform could overwrite the credential; use a secret reference"
+const (
+	hashedCredential = "IBM Cloud returns only a hash of its credential, which Terraform would store when it recreates the resource; use a secret reference, or select it by ID and replace the hash"
+	hashedProperty   = "IBM Cloud returns only a hash of its value, which any update would store; use a secret reference"
+)
 
 func holdsHash(r *terraformutils.Resource, path string) bool {
 	return slices.ContainsFunc(terraformutils.WalkAndGet(path, r.Item), func(value any) bool {
@@ -535,22 +544,25 @@ func holdsHash(r *terraformutils.Resource, path string) bool {
 	})
 }
 
-// skipTektonSecrets drops secure properties and webhook triggers in the same
-// case. The properties of a trigger cannot be imported without it.
+// skipTektonSecrets drops webhook triggers in the same case, together with
+// their properties. It also drops secure properties, even if they are requested:
+// any update replaces the whole property.
 func (g *ToolchainGenerator) skipTektonSecrets() error {
 	secure := func(r *terraformutils.Resource) bool { return r.Item["type"] == "secure" && holdsHash(r, "value") }
 	for _, kind := range []string{"ibm_cd_tekton_pipeline_property", "ibm_cd_tekton_pipeline_trigger_property"} {
-		if err := g.SkipRefreshed(kind, hashedCredential, secure); err != nil {
+		if err := g.SkipRefreshed(kind, hashedProperty, secure); err != nil {
 			return err
 		}
 	}
+	const trigger = "ibm_cd_tekton_pipeline_trigger"
+	if g.RequestedByID(trigger) {
+		return nil
+	}
 	skipped := map[string]bool{}
-	if err := g.SkipRefreshed("ibm_cd_tekton_pipeline_trigger", hashedCredential, func(r *terraformutils.Resource) bool {
-		if !holdsHash(r, "secret.value") {
-			return false
-		}
-		skipped[r.InstanceState.Attributes["trigger_id"]] = true
-		return true
+	if err := g.SkipRefreshed(trigger, hashedCredential, func(r *terraformutils.Resource) bool {
+		id := r.InstanceState.Attributes["trigger_id"]
+		skipped[id] = holdsHash(r, "secret.value")
+		return skipped[id]
 	}); err != nil {
 		return err
 	}
@@ -721,6 +733,9 @@ func (g *ToolchainGenerator) GitRepositoryPostProcess(i int, res terraformutils.
 	case "ibm_cd_toolchain_tool_gitlab":
 		initMap["blind_connection"] = paramsMap["blind_connection"]
 	}
+
+	// The parser drops empty arguments.
+	maps.DeleteFunc(initMap, func(_ string, value interface{}) bool { return value == nil })
 
 	// add to initialization accordingly
 	g.Resources[i].Item["initialization"] = initMap
