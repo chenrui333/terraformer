@@ -340,7 +340,7 @@ func (c *ci) runJob(name string, j workflowJob, context map[string]string) (fail
 			if ref := c.expand(s.with["ref"], context); (ref == "head") != (name == proposed) {
 				t.Errorf("%s: checks out %q", name, ref)
 			}
-			if out, err := exec.Command("cp", "-R", c.repo, filepath.Join(c.dir, path)).CombinedOutput(); err != nil {
+			if out, err := exec.Command("cp", "-R", c.repo, filepath.Join(c.dir, path)).CombinedOutput(); err != nil { //nolint:gosec // G204: test directories
 				t.Fatalf("%v: %s", err, out)
 			}
 		}
@@ -351,7 +351,7 @@ func (c *ci) runJob(name string, j workflowJob, context map[string]string) (fail
 			s.script = c.edit(s.script)
 		}
 		// The runner's default shell.
-		cmd := exec.Command("bash", "-e", "-c", s.script)
+		cmd := exec.Command("bash", "-e", "-c", s.script) //nolint:gosec // G204: runs the documented workflow
 		cmd.Dir = c.dir
 		cmd.Env = []string{"PATH=" + c.tools + ":" + os.Getenv("PATH"), "RUNNER_TEMP=" + temp, "GITHUB_STEP_SUMMARY=" + filepath.Join(files, "summary"),
 			"GITHUB_OUTPUT=" + filepath.Join(files, "output"), "GITHUB_ENV=" + filepath.Join(files, "env")}
@@ -748,7 +748,7 @@ func TestDocumentedCommands(t *testing.T) {
 		if strings.Contains(block[1], "terraformer inventory") {
 			continue // needs AWS
 		}
-		cmd := exec.Command("bash", "-e", "-c", block[1])
+		cmd := exec.Command("bash", "-e", "-c", block[1]) //nolint:gosec // G204: runs the documented commands
 		cmd.Dir = c.storage
 		cmd.Env = []string{"PATH=" + c.tools + ":" + os.Getenv("PATH")}
 		out, err := cmd.CombinedOutput()
