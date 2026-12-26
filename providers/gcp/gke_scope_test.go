@@ -3,10 +3,12 @@
 package gcp
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
+	"google.golang.org/api/compute/v1"
 	container "google.golang.org/api/container/v1beta1"
 
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
@@ -66,7 +68,7 @@ func TestGKELocations(t *testing.T) {
 		{"full ID of a unique name", "", []string{"container_cluster=projects/demo/locations/us-east10-a/clusters/edge", "container_node_pool=none"}, []string{"edge"}, ""},
 		{"one of two regions", "us-east1", []string{"container_cluster=batch:edge", "container_node_pool=none"}, []string{"batch"}, ""},
 		{"unknown name", "us-east1", []string{"container_cluster=missing", "container_node_pool=none"}, []string{}, ""},
-		{"cluster outside the region", "us-east1", []string{"container_cluster=edge"}, nil, `google_container_cluster filter selects cluster "edge" outside region "us-east1"; use --regions=us-east10`},
+		{"cluster outside the region", "us-east1", []string{"container_cluster=edge"}, nil, `google_container_cluster filter selects cluster "edge" outside the selected regions; use --regions=us-east10`},
 		{"full ID outside the region", "us-east1", []string{"container_cluster=" + west}, nil, "--regions=us-west1"},
 		{"pool outside the region", "us-east1", []string{"container_node_pool=" + westPool}, nil, "google_container_node_pool"},
 		{"Composer cluster", "", []string{"container_cluster=composer"}, nil, "Cloud Composer"},
@@ -164,5 +166,74 @@ func TestGKENodePoolReferences(t *testing.T) {
 	}
 	if len(got) != 2 || got["us-east1/prod/prod"] != "${google_container_cluster.tfer--us-east1-002F-prod.name}" || got["us-west1/prod/prod"] != "prod" {
 		t.Errorf("node pools reference the wrong cluster: %v", got)
+	}
+}
+
+// One command imports each selected region on its own.
+func TestGKESelectedRegions(t *testing.T) {
+	inventory := `{"clusters":[` + gkeListItem("us-east1", "east", "") + `,` + gkeListItem("us-west1-b", "west", "") + `,` + gkeListItem("us-south1", "south", "") + `]%s}`
+	pass := func(region string, regions []string, missing, filter string) ([]string, error) {
+		client, err := container.NewService(t.Context(), jsonServer(t, map[string]string{
+			"/v1beta1/projects/demo/locations/-/clusters": fmt.Sprintf(inventory, missing),
+		})...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := GCPProvider{Regions: regions}
+		if err := p.Init([]string{"global", "demo"}); err != nil {
+			t.Fatal(err)
+		}
+		if region != "global" {
+			p.region = compute.Region{Name: region}
+		}
+		if err := p.InitService("gke", false); err != nil {
+			t.Fatal(err)
+		}
+		g := p.GetService().(*GCPFacade).service.(*GkeGenerator)
+		if filter != "" {
+			if err := g.ParseFilters([]string{filter}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := g.listClusters(client); err != nil {
+			return nil, err
+		}
+		g.InitialCleanup()
+		var names []string
+		for _, r := range g.Resources {
+			if r.InstanceInfo.Type == "google_container_cluster" {
+				names = append(names, r.InstanceState.ID)
+			}
+		}
+		return names, nil
+	}
+	for _, tt := range []struct {
+		name, missing, filter string
+		regions               []string
+		want                  map[string][]string
+		wantErr               string
+	}{
+		{"two regions", "", "", []string{"us-east1", "us-west1"}, map[string][]string{"us-east1": {"east"}, "us-west1": {"west"}}, ""},
+		{"cluster of the second region", "", "container_cluster=west", []string{"us-east1", "us-west1"}, map[string][]string{"us-west1": {"west"}}, ""},
+		{"node pool of the second region", "", "container_node_pool=us-west1-b/west/west", []string{"us-east1", "us-west1"}, map[string][]string{"us-east1": {"east"}, "us-west1": {"west"}}, ""},
+		{"one selected, one not", "", "container_cluster=west:south", []string{"us-east1", "us-west1"}, map[string][]string{"us-west1": {"west"}}, ""},
+		{"no selected region", "", "container_cluster=south", []string{"us-east1", "us-west1"}, nil, "use --regions=us-south1"},
+		{"global and a region", "", "", []string{"global", "us-east1"}, map[string][]string{"global": {"west", "south"}, "us-east1": {"east"}}, ""},
+		{"region and global", "", "container_cluster=west", []string{"us-east1", "global"}, map[string][]string{"global": {"west"}}, ""},
+		{"global, filter in a region", "", "container_cluster=east", []string{"global", "us-east1"}, map[string][]string{"us-east1": {"east"}}, ""},
+		{"missing zone in the listed region", `,"missingZones":["us-east1-c"]`, "", []string{"global", "us-east1"}, map[string][]string{"global": {"west", "south"}}, "retry the import"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, region := range tt.regions {
+				got, err := pass(region, tt.regions, tt.missing, tt.filter)
+				if _, ok := tt.want[region]; tt.wantErr != "" && !ok {
+					if err == nil || !strings.Contains(importreport.ProviderFailure("discovery", err).Error(), tt.wantErr) {
+						t.Errorf("%s: want %q, got %v: %v", region, tt.wantErr, got, err)
+					}
+				} else if err != nil || !slices.Equal(got, tt.want[region]) {
+					t.Errorf("%s: want %v, got %v: %v", region, tt.want[region], got, err)
+				}
+			}
+		})
 	}
 }

@@ -106,25 +106,33 @@ func (g *GkeGenerator) listClusters(service *container.Service) error {
 		// The import reporter classifies the error without logging the API body.
 		return err
 	}
-	region := g.GetArgs()["region"].(compute.Region).Name
 	// A successful response can leave out the clusters of some zones.
 	if slices.ContainsFunc(clusters.MissingZones, func(zone string) bool {
-		owner := locationRegion(zone)
-		return region == "" || owner == "" || owner == region
+		return g.owns(zone) || locationRegion(zone) == ""
 	}) {
 		return importreport.Guidance("GKE did not return the clusters of every selected zone; retry the import later")
 	}
-	if clusters.Clusters, err = g.selectClusters(clusters.Clusters, region); err != nil {
+	if clusters.Clusters, err = g.selectClusters(clusters.Clusters); err != nil {
 		return err
 	}
 	g.Resources = g.initClusters(clusters)
 	return nil
 }
 
-// selectClusters keeps the clusters that this pass owns. A regional pass owns
-// its region and the zones in it. GKE has no global clusters, so the global
-// pass, the default of --regions, covers every location of the project.
-func (g *GkeGenerator) selectClusters(clusters []*container.Cluster, region string) ([]*container.Cluster, error) {
+// owns reports whether this pass imports a location. A regional pass owns its
+// region and the zones in it. GKE has no global clusters, so the global pass,
+// the default of --regions, owns every location without a pass of its own.
+func (g *GkeGenerator) owns(location string) bool {
+	owner := locationRegion(location)
+	if region := g.GetArgs()["region"].(compute.Region).Name; region != "" {
+		return owner == region
+	}
+	regions, _ := g.GetArgs()["regions"].([]string)
+	return !slices.Contains(regions, owner)
+}
+
+// selectClusters keeps the clusters that this pass owns.
+func (g *GkeGenerator) selectClusters(clusters []*container.Cluster) ([]*container.Cluster, error) {
 	project := g.GetArgs()["project"].(string)
 	clusterSelected := func(c *container.Cluster) bool {
 		ids := g.values(gkeCluster, "id")
@@ -144,32 +152,37 @@ func (g *GkeGenerator) selectClusters(clusters []*container.Cluster, region stri
 			}
 			continue
 		}
-		switch owner := locationRegion(c.Location); {
-		case region == "" || owner == region:
+		switch {
+		case g.owns(c.Location):
 			inside = append(inside, c)
-		case owner == "":
+		case locationRegion(c.Location) == "":
 			return nil, errors.New("gke: unexpected cluster location")
 		default:
 			outside = append(outside, c)
 		}
 	}
-	// Another pass can own the rest of a selection, but a selection that is
-	// entirely elsewhere must not end as an empty import.
+	// Another selected region can own the selection. If none does, the command
+	// must not end as an empty import.
+	regions, _ := g.GetArgs()["regions"].([]string)
+	covered := func(c *container.Cluster) bool {
+		return slices.Contains(regions, "global") || slices.Contains(regions, locationRegion(c.Location))
+	}
 	for _, kind := range []struct {
 		name     string
 		selected func(*container.Cluster) bool
 	}{{gkeCluster, clusterSelected}, {gkeNodePool, poolSelected}} {
-		if !g.typed(kind.name, "id", "name") || slices.ContainsFunc(inside, kind.selected) {
+		if !g.typed(kind.name, "id", "name") || slices.ContainsFunc(inside, kind.selected) ||
+			slices.ContainsFunc(outside, func(c *container.Cluster) bool { return covered(c) && kind.selected(c) }) {
 			continue
 		}
 		if i := slices.IndexFunc(outside, kind.selected); i >= 0 {
-			return nil, importreport.Guidance(fmt.Sprintf("the google_%s filter selects cluster %q outside region %q; use --regions=%s, or --regions=global for every location",
-				kind.name, outside[i].Name, region, locationRegion(outside[i].Location)))
+			return nil, importreport.Guidance(fmt.Sprintf("the google_%s filter selects cluster %q outside the selected regions; use --regions=%s, or --regions=global for every location",
+				kind.name, outside[i].Name, locationRegion(outside[i].Location)))
 		}
 	}
 	for _, c := range outside {
-		if clusterSelected(c) {
-			log.Printf("Skipping google_%s %q in %s: outside region %s", gkeCluster, c.Name, c.Location, region)
+		if clusterSelected(c) && !covered(c) {
+			log.Printf("Skipping google_%s %q in %s: outside the selected regions", gkeCluster, c.Name, c.Location)
 		}
 	}
 	return inside, nil

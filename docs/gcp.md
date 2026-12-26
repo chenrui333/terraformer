@@ -306,9 +306,9 @@ later.
 #### Names shared across locations
 
 `gke` imports the clusters of each selected region and its zones.
-`--regions=global`, the default, imports every location. Do not combine it with
-regions, or clusters are imported twice. A filter that selects only clusters
-outside the region fails.
+`--regions=global`, the default, imports every location except the regions listed
+beside it. A filter that selects only clusters outside all selected regions
+fails.
 
 Clusters, instances and zonal instance group managers can share a name across
 locations. Terraformer then adds the location to their ID and address. Filters
