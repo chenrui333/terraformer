@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
@@ -235,7 +236,10 @@ func (g *AccessGenerator) appendAccessShortLivedCertificateResources(
 	applications []cf.AccessApplication,
 ) error {
 	for _, app := range applications {
-		if app.ID == "" {
+		// An application has one certificate, whichever scopes list it.
+		if app.ID == "" || slices.ContainsFunc(g.Resources, func(r terraformutils.Resource) bool {
+			return r.InstanceInfo.Type == "cloudflare_zero_trust_access_short_lived_certificate" && r.InstanceState.ID == app.ID
+		}) {
 			continue
 		}
 		if _, err := getAccessShortLivedCertificate(ctx, api, rc, app.ID); err != nil {

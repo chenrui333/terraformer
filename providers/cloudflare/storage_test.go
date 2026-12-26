@@ -144,7 +144,8 @@ func TestR2LaterPageFailureStopsImport(t *testing.T) {
 }
 
 // A bucket name is unique only within its jurisdiction. The provider still
-// uses the bare name as the ID.
+// uses the bare name as the ID. The functional fixture cloudflare_shared_ids
+// also covers the refresh and the cleanup after it.
 func TestR2BucketsShareNamesAcrossJurisdictions(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -169,7 +170,6 @@ func TestR2BucketsShareNamesAcrossJurisdictions(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.InitialCleanup()
-	g.PostRefreshCleanup()
 	addresses := map[string]bool{}
 	for _, r := range g.Resources {
 		addresses[r.InstanceInfo.Id] = true

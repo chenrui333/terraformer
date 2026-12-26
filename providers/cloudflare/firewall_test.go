@@ -53,3 +53,18 @@ func TestRetiredFirewallFiltersPointToRulesets(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The API can list the rules of the user and the account under every zone.
+func TestZoneAccessRulesExcludeInheritedRules(t *testing.T) {
+	api := newCloudflareSecurityTestAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var rules []any
+		for _, scope := range []string{"zone", "user", "organization"} {
+			rules = append(rules, map[string]any{"id": scope + r.URL.Query().Get("page"), "scope": map[string]string{"type": scope}})
+		}
+		writeCloudflareSecurityTestResponse(t, w, rules, map[string]int{"page": 1, "per_page": 3, "total_pages": 2})
+	}))
+	rules, err := (&FirewallGenerator{}).createZoneAccessRuleResources(api, "zone", "example.test")
+	if err != nil || len(rules) != 2 || rules[0].InstanceState.ID != "zone1" || rules[1].InstanceState.ID != "zone2" {
+		t.Errorf("imported %d rules, want the zone's own rule of each page: %v", len(rules), err)
+	}
+}

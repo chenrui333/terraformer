@@ -108,6 +108,9 @@ func TestRefreshVerifiesImportedState(t *testing.T) {
 				if err != nil || got == nil || got.ID != tc.wantID || got.Attributes["name"] != "verified" || got.Meta["schema_version"] != 3 {
 					t.Fatalf("expected verified state with ID %q, got %+v, error %v", tc.wantID, got, err)
 				}
+				if got.Meta["import_id"] != "parent:child" || len(got.Meta) != 2 {
+					t.Fatalf("expected the schema version and import ID, got %v", got.Meta)
+				}
 				if tc.name == "preserve ID" && got.Attributes["id"] != "" {
 					t.Fatal("preserved internal ID leaked into provider attributes")
 				}
@@ -116,6 +119,48 @@ func TestRefreshVerifiesImportedState(t *testing.T) {
 					t.Fatalf("expected serializable state without private bytes, error = %v", err)
 				}
 			})
+		}
+	}
+}
+
+// The provider returns one ID for all of these, as it does for an R2 bucket name
+// that exists in several jurisdictions.
+func TestRefreshKeepsImportIdentity(t *testing.T) {
+	for _, version := range []int{5, 6} {
+		wrapper := newRefreshFixture(t, version, &refreshScript{scenario: "direct"})
+		row := func(importID string) terraformutils.Resource {
+			r := terraformutils.NewSimpleResource("shared", "row "+importID, "example", "demo", nil)
+			if importID != "" {
+				r.InstanceState.Meta = map[string]any{"import_id": importID}
+			}
+			return r
+		}
+		service := terraformutils.Service{
+			Filter: []terraformutils.ResourceFilter{{FieldPath: "id", AcceptableValues: []string{"shared"}}},
+			Resources: []terraformutils.Resource{
+				row("default/shared"), row("eu/shared"), row("eu/shared"), row(""), row(""),
+			},
+		}
+		service.InitialCleanup()
+		for i := range service.Resources {
+			r := &service.Resources[i]
+			before := r.InstanceState.Meta["import_id"]
+			r.Refresh(wrapper)
+			if r.RefreshError != nil {
+				t.Fatal(r.RefreshError)
+			}
+			// Without an import ID, saved plans keep the exact metadata they had.
+			if after, ok := r.InstanceState.Meta["import_id"]; after != before || ok != (before != nil) {
+				t.Errorf("v%d: import ID %v became %v", version, before, after)
+			}
+		}
+		service.PostRefreshCleanup()
+		if len(service.Resources) != 3 {
+			t.Errorf("v%d: kept %d objects, want 3", version, len(service.Resources))
+		}
+		state, err := terraformutils.PrintTfState(service.Resources)
+		if err != nil || bytes.Contains(state, []byte("import_id")) || bytes.Contains(state, []byte("eu/shared")) {
+			t.Errorf("v%d: the import ID reached the state: %v", version, err)
 		}
 	}
 }
@@ -391,6 +436,8 @@ func (s *refreshScript) read(ctx context.Context, state, private, identity []byt
 			return nil, nil, errors.New("missing verified private data")
 		}
 		return []byte(`{"id":"provider-id","name":"cleared"}`), nil, nil
+	case "shared":
+		return []byte(`{"id":"shared","name":"verified"}`), nil, nil
 	case "owner":
 		return []byte(`{"id":"owner","name":"verified"}`), nil, nil
 	case "blocked":
