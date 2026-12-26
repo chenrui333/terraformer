@@ -24,7 +24,7 @@ func TestTOTPProfileKeepsItsAlgorithm(t *testing.T) {
 	defer server.Close()
 	client := newTestOktaSupplement(t, server)
 
-	factors, _, err := getListFactors(t.Context(), client)
+	factors, err := getListFactors(t.Context(), client)
 	if err != nil {
 		t.Fatal(err)
 	}
