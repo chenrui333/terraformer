@@ -65,18 +65,9 @@ func (g *EventHookGenerator) InitResources() error {
 		return e
 	}
 
-	output, resp, err := client.EventHookAPI.ListEventHooks(ctx).Execute()
+	output, err := collectPages(client.EventHookAPI.ListEventHooks(ctx).Execute())
 	if err != nil {
 		return err
-	}
-
-	for resp.HasNextPage() {
-		var nextEventHookSet []okta.EventHook
-		resp, err = resp.Next(&nextEventHookSet)
-		if err != nil {
-			return err
-		}
-		output = append(output, nextEventHookSet...)
 	}
 
 	g.Resources = g.createResources(output)

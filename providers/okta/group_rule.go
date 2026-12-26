@@ -30,18 +30,9 @@ func (g *GroupRuleGenerator) InitResources() error {
 		return e
 	}
 
-	output, resp, err := client.GroupRuleAPI.ListGroupRules(ctx).Execute()
+	output, err := collectPages(client.GroupRuleAPI.ListGroupRules(ctx).Execute())
 	if err != nil {
 		return err
-	}
-
-	for resp.HasNextPage() {
-		var nextGroupRuleSet []okta.GroupRule
-		resp, err = resp.Next(&nextGroupRuleSet)
-		if err != nil {
-			return err
-		}
-		output = append(output, nextGroupRuleSet...)
 	}
 
 	g.Resources = g.createResources(output)

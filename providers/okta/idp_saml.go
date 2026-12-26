@@ -42,19 +42,5 @@ func (g *IdpSAMLGenerator) InitResources() error {
 }
 
 func getIdpSAML(ctx context.Context, client *okta.APIClient) ([]okta.IdentityProvider, error) {
-	output, resp, err := client.IdentityProviderAPI.ListIdentityProviders(ctx).Type_("SAML2").Limit(1).Execute()
-	if err != nil {
-		return nil, err
-	}
-
-	for resp.HasNextPage() {
-		var nextIdpSAMLSet []okta.IdentityProvider
-		resp, err = resp.Next(&nextIdpSAMLSet)
-		if err != nil {
-			return nil, err
-		}
-		output = append(output, nextIdpSAMLSet...)
-	}
-
-	return output, nil
+	return collectPages(client.IdentityProviderAPI.ListIdentityProviders(ctx).Type_("SAML2").Limit(1).Execute())
 }

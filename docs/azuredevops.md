@@ -24,3 +24,6 @@ export AZDO_PERSONAL_ACCESS_TOKEN="<Personal Access Token>"
 ## Notes
 
 Since [Terraform Provider for Azure DevOps](https://github.com/microsoft/terraform-provider-azuredevops) `version 0.17`.
+
+Groups or repositories with the same name in several projects get a suffix
+derived from their ID.

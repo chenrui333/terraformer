@@ -47,19 +47,5 @@ func (g *AuthorizationServerGenerator) InitResources() error {
 }
 
 func getAuthorizationServers(ctx context.Context, client *okta.APIClient) ([]okta.AuthorizationServer, error) {
-	output, resp, err := client.AuthorizationServerAPI.ListAuthorizationServers(ctx).Execute()
-	if err != nil {
-		return nil, err
-	}
-
-	for resp.HasNextPage() {
-		var nextAuthorizationServerSet []okta.AuthorizationServer
-		resp, err = resp.Next(&nextAuthorizationServerSet)
-		if err != nil {
-			return nil, err
-		}
-		output = append(output, nextAuthorizationServerSet...)
-	}
-
-	return output, nil
+	return collectPages(client.AuthorizationServerAPI.ListAuthorizationServers(ctx).Execute())
 }
