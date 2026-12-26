@@ -50,6 +50,7 @@ func inventoryDistributions(ctx context.Context, cfg aws.Config, account string,
 			return nil, err
 		}
 		list := out.DistributionList
+		// This count describes the account, so it need not match one page.
 		if list == nil || list.IsTruncated == nil || len(list.Items) == 0 && !edgeItems(0, list.Quantity) {
 			return nil, errEdgeMetadata
 		}
@@ -150,8 +151,11 @@ func inventoryOriginAccess(ctx context.Context, cfg aws.Config, _ string, c *inv
 			return nil, err
 		}
 		list := out.OriginAccessControlList
-		if list == nil || list.IsTruncated == nil || len(list.Items) == 0 && !edgeItems(0, list.Quantity) {
+		if list == nil || list.IsTruncated == nil {
 			return nil, errEdgeMetadata
+		}
+		if !edgeItems(len(list.Items), list.Quantity) {
+			c.Status = inventory.Incomplete
 		}
 		for i := range list.Items {
 			control := &list.Items[i]
@@ -185,8 +189,11 @@ func inventoryCachePolicies(ctx context.Context, cfg aws.Config, account string,
 			return nil, err
 		}
 		list := out.CachePolicyList
-		if list == nil || len(list.Items) == 0 && !edgeItems(0, list.Quantity) {
+		if list == nil {
 			return nil, errEdgeMetadata
+		}
+		if !edgeItems(len(list.Items), list.Quantity) {
+			c.Status = inventory.Incomplete
 		}
 		for i := range list.Items {
 			policy, kind := list.Items[i].CachePolicy, list.Items[i].Type

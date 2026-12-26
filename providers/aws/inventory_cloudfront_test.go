@@ -277,3 +277,21 @@ func TestInventoryCloudFrontCoverage(t *testing.T) {
 		}
 	}
 }
+
+// CloudFront counts the returned items of these lists. A short page would let
+// the missing object look absent.
+func TestInventoryCloudFrontShortPages(t *testing.T) {
+	for kind, item := range map[string]string{
+		"aws_cloudfront_origin_access_control": `<Id>E327GJI25M56DG</Id>`,
+		"aws_cloudfront_cache_policy":          `<Type>custom</Type><CachePolicy><Id>` + edgePolicy + `</Id><CachePolicyConfig/></CachePolicy>`,
+	} {
+		t.Run(kind, func(t *testing.T) {
+			c := edgeScan(t, kind, "us-east-1", func(*http.Request) (*http.Response, error) {
+				return discoveryXML(200, strings.Replace(edgeList(kind, "", item), "<Quantity>1<", "<Quantity>2<", 1))
+			})
+			if c.Status != inventory.Incomplete || len(c.Resources) != 1 {
+				t.Fatal(c)
+			}
+		})
+	}
+}
