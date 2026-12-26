@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 )
 
 type IPBlockGenerator struct {
@@ -17,15 +18,10 @@ func (g *IPBlockGenerator) InitResources() error {
 	cloudAPIClient := client.CloudAPIClient
 	resourceType := "ionoscloud_ipblock"
 
-	ipBlockResponse, _, err := cloudAPIClient.IPBlocksApi.IpblocksGet(context.TODO()).Depth(1).Execute()
+	ipBlocks, err := helpers.AllItems(cloudAPIClient.IPBlocksApi.IpblocksGet(context.TODO()).Depth(1), (*ionoscloud.IpBlocks).GetItems, (*ionoscloud.IpBlocks).GetLinks)
 	if err != nil {
 		return err
 	}
-	if ipBlockResponse.Items == nil {
-		log.Printf("[WARNING] expected a response containing IP blocks but received 'nil' instead.")
-		return nil
-	}
-	ipBlocks := *ipBlockResponse.Items
 	for _, ipBlock := range ipBlocks {
 		if ipBlock.Properties == nil || ipBlock.Properties.Name == nil {
 			log.Printf(

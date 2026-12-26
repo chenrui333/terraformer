@@ -26,6 +26,7 @@ func (g *GcsGenerator) createBucketsResources(ctx context.Context, gcsService *s
 		return nil, err
 	}
 	bucketList := gcsService.Buckets.List(g.GetArgs()["project"].(string))
+	//listcheck:allow Unreachable the request fails instead unless it sets returnPartialSuccess
 	if err := bucketList.Pages(ctx, func(page *storage.Buckets) error {
 		for _, bucket := range page.Items {
 			if selection.bucket {

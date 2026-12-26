@@ -3,9 +3,8 @@
 package commercetools
 
 import (
-	"context"
-
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/labd/commercetools-go-sdk/platform"
 )
 
 type APIExtensionGenerator struct {
@@ -19,11 +18,15 @@ func (g *APIExtensionGenerator) InitResources() error {
 		return err
 	}
 
-	extensions, err := client.Project().Extensions().Get().Execute(context.Background())
+	extensions, err := listAll(client.Project().Extensions().Get(),
+		func(page *platform.ExtensionPagedQueryResponse) ([]platform.Extension, int) {
+			return page.Results, page.Limit
+		},
+		func(object platform.Extension) string { return object.ID })
 	if err != nil {
 		return err
 	}
-	for _, extension := range extensions.Results {
+	for _, extension := range extensions {
 		g.Resources = append(g.Resources, terraformutils.NewResource(
 			extension.ID,
 			stringValue(extension.Key),

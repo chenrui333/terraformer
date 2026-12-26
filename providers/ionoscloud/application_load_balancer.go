@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 )
 
 type ApplicationLoadBalancerGenerator struct {
@@ -21,17 +22,10 @@ func (g *ApplicationLoadBalancerGenerator) InitResources() error {
 		return err
 	}
 	for _, datacenter := range datacenters {
-		applicationLoadBalancerResponse, _, err := cloudAPIClient.ApplicationLoadBalancersApi.DatacentersApplicationloadbalancersGet(context.TODO(), *datacenter.Id).Depth(1).Execute()
+		applicationLoadBalancers, err := helpers.AllItems(cloudAPIClient.ApplicationLoadBalancersApi.DatacentersApplicationloadbalancersGet(context.TODO(), *datacenter.Id).Depth(1), (*ionoscloud.ApplicationLoadBalancers).GetItems, (*ionoscloud.ApplicationLoadBalancers).GetLinks)
 		if err != nil {
 			return err
 		}
-		if applicationLoadBalancerResponse.Items == nil {
-			log.Printf(
-				"[WARNING] expected a response containing application load balancers but received 'nil' instead, skipping search for datacenter with ID: %v.\n",
-				*datacenter.Id)
-			continue
-		}
-		applicationLoadBalancers := *applicationLoadBalancerResponse.Items
 		for _, applicationLoadBalancer := range applicationLoadBalancers {
 			if applicationLoadBalancer.Properties == nil || applicationLoadBalancer.Properties.Name == nil {
 				log.Printf(

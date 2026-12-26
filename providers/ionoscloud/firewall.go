@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 )
 
 type FirewallGenerator struct {
@@ -22,44 +23,23 @@ func (g *FirewallGenerator) InitResources() error {
 		return err
 	}
 	for _, datacenter := range datacenters {
-		servers, _, err := cloudAPIClient.ServersApi.DatacentersServersGet(context.TODO(), *datacenter.Id).Execute()
+		servers, err := helpers.AllItems(cloudAPIClient.ServersApi.DatacentersServersGet(context.TODO(), *datacenter.Id), (*ionoscloud.Servers).GetItems, (*ionoscloud.Servers).GetLinks)
 		if err != nil {
 			return err
 		}
-		if servers.Items == nil {
-			log.Printf(
-				"[WARNING] expected a response containing servers but received 'nil' instead, skipping search for datacenter with ID: %v.\n",
-				*datacenter.Id)
-			continue
-		}
-		for _, server := range *servers.Items {
-			nics, _, err := cloudAPIClient.NetworkInterfacesApi.DatacentersServersNicsGet(context.TODO(), *datacenter.Id, *server.Id).Execute()
+		for _, server := range servers {
+			nics, err := helpers.AllItems(cloudAPIClient.NetworkInterfacesApi.DatacentersServersNicsGet(context.TODO(), *datacenter.Id, *server.Id), (*ionoscloud.Nics).GetItems, (*ionoscloud.Nics).GetLinks)
 			if err != nil {
 				return err
 			}
-			if nics.Items == nil {
-				log.Printf(
-					"[WARNING] expected a response containing NICs but received 'nil' instead, skipping search for server with ID: %v, datacenter ID: %v.\n",
-					*server.Id,
-					*datacenter.Id)
-				continue
-			}
-			lastNicIdx := len(*nics.Items) - 1
-			for nicIdx, nic := range *nics.Items {
-				firewalls, _, err := cloudAPIClient.FirewallRulesApi.DatacentersServersNicsFirewallrulesGet(context.TODO(), *datacenter.Id, *server.Id, *nic.Id).Depth(1).Execute()
+			lastNicIdx := len(nics) - 1
+			for nicIdx, nic := range nics {
+				firewalls, err := helpers.AllItems(cloudAPIClient.FirewallRulesApi.DatacentersServersNicsFirewallrulesGet(context.TODO(), *datacenter.Id, *server.Id, *nic.Id).Depth(1), (*ionoscloud.FirewallRules).GetItems, (*ionoscloud.FirewallRules).GetLinks)
 				if err != nil {
 					return err
 				}
-				if firewalls.Items == nil {
-					log.Printf(
-						"[WARNING] expected a response containing firewall rules but received 'nil' instead, skipping search for NIC with ID: %v, server ID: %v, datacenter ID: %v.\n",
-						*nic.Id,
-						*server.Id,
-						*datacenter.Id)
-					continue
-				}
-				lastFirewallIdx := len(*firewalls.Items) - 1
-				for firewallIdx, firewall := range *firewalls.Items {
+				lastFirewallIdx := len(firewalls) - 1
+				for firewallIdx, firewall := range firewalls {
 					// Skip the last firewall rule for the last NIC since this one will be added
 					// to the server separately.
 					if nicIdx == lastNicIdx && firewallIdx == lastFirewallIdx {

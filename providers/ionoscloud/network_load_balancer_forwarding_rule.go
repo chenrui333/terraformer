@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 )
 
 type NetworkLoadBalancerForwardingRuleGenerator struct {
@@ -22,17 +23,10 @@ func (g *NetworkLoadBalancerForwardingRuleGenerator) InitResources() error {
 		return err
 	}
 	for _, datacenter := range datacenters {
-		networkLoadBalancerResponse, _, err := cloudAPIClient.NetworkLoadBalancersApi.DatacentersNetworkloadbalancersGet(context.TODO(), *datacenter.Id).Execute()
+		networkLoadBalancers, err := helpers.AllItems(cloudAPIClient.NetworkLoadBalancersApi.DatacentersNetworkloadbalancersGet(context.TODO(), *datacenter.Id), (*ionoscloud.NetworkLoadBalancers).GetItems, (*ionoscloud.NetworkLoadBalancers).GetLinks)
 		if err != nil {
 			return err
 		}
-		if networkLoadBalancerResponse.Items == nil {
-			log.Printf(
-				"[WARNING] expected a response containing network load balancers but received 'nil' instead, skipping search for datacenter with ID: %v.",
-				*datacenter.Id)
-			continue
-		}
-		networkLoadBalancers := *networkLoadBalancerResponse.Items
 		for _, nlb := range networkLoadBalancers {
 			forwardingRulesResponse, _, err := cloudAPIClient.NetworkLoadBalancersApi.DatacentersNetworkloadbalancersForwardingrulesGet(context.TODO(), *datacenter.Id, *nlb.Id).Depth(1).Execute()
 			if err != nil {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	dns "github.com/ionos-cloud/sdk-go-dns"
 )
 
 type DNSZoneGenerator struct {
@@ -17,15 +18,10 @@ func (g *DNSZoneGenerator) InitResources() error {
 	dnsAPIClient := client.DNSAPIClient
 	resourceType := "ionoscloud_dns_zone"
 
-	response, _, err := dnsAPIClient.ZonesApi.ZonesGet(context.TODO()).Execute()
+	zones, err := helpers.AllItems(dnsAPIClient.ZonesApi.ZonesGet(context.TODO()), (*dns.ZoneReadList).GetItems, (*dns.ZoneReadList).GetLinks)
 	if err != nil {
 		return err
 	}
-	if response.Items == nil {
-		log.Printf("[WARNING] expected a response containing DNS Zones, but received 'nil' instead")
-		return nil
-	}
-	zones := *response.Items
 	for _, zone := range zones {
 		if zone.Properties == nil || zone.Properties.ZoneName == nil {
 			log.Printf("[WARNING] 'nil' values in the response for the DNS Zone with ID: %v, skipping this resource", *zone.Id)

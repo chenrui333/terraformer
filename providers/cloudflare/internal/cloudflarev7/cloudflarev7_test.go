@@ -615,3 +615,26 @@ func mustAtoi(t *testing.T, value string) int {
 	t.Fatalf("unexpected integer string %q", value)
 	return 0
 }
+
+// These lists have no documented pages. If the API adds some, reading the first
+// one alone must not look like the whole list.
+func TestUnpagedListRejectsMorePages(t *testing.T) {
+	for info, wantErr := range map[string]bool{
+		`null`: false,
+		`{"page":1,"per_page":20,"count":1,"total_count":1,"total_pages":1}`: false,
+		`{"page":1,"per_page":1,"count":2,"total_count":2}`:                  false,
+		`{"page":1,"per_page":1,"count":1,"total_count":2,"total_pages":2}`:  true,
+		`{"count":1,"per_page":1,"total_count":2,"cursor":"next"}`:           true,
+		`{"count":1,"per_page":1,"total_count":2}`:                           true,
+		`{"page":1,"per_page":20,"cursor":"next"}`:                           true,
+		`{"cursors":{"after":"next"}}`:                                       true,
+	} {
+		api := newTestAPI(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			writeTestResponse(t, w, []map[string]string{{"id": "rule"}}, json.RawMessage(info))
+		}))
+		rules, err := api.ListPageRules(t.Context(), "zone")
+		if (err != nil) != wantErr || (err == nil && len(rules) != 1) {
+			t.Errorf("%s: got %d rules and error %v, want error %t", info, len(rules), err, wantErr)
+		}
+	}
+}

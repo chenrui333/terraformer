@@ -22,17 +22,10 @@ func (g *ServerGenerator) InitResources() error {
 	}
 
 	for _, datacenter := range datacenters {
-		servers, _, err := cloudAPIClient.ServersApi.DatacentersServersGet(context.TODO(), *datacenter.Id).Depth(4).Execute()
+		serversToAdd, err := helpers.AllItems(cloudAPIClient.ServersApi.DatacentersServersGet(context.TODO(), *datacenter.Id).Depth(4), (*ionoscloud.Servers).GetItems, (*ionoscloud.Servers).GetLinks)
 		if err != nil {
 			return err
 		}
-		if servers.Items == nil {
-			log.Printf(
-				"[WARNING] expected a response containing servers but received 'nil' instead, skipping search for datacenter with ID: %v.\n",
-				*datacenter.Id)
-			continue
-		}
-		serversToAdd := *servers.Items
 		for _, server := range serversToAdd {
 			if !isServerValid(server, *datacenter.Id) {
 				continue

@@ -73,6 +73,7 @@ func (g *EbsGenerator) InitResources() error {
 				isRootDevice := false // Let's leave root device configuration to be done in ec2_instance resources
 
 				for _, attachment := range volume.Attachments {
+					//listcheck:allow NextToken selects one instance by ID
 					instances, err := svc.DescribeInstances(context.TODO(), &ec2.DescribeInstancesInput{
 						InstanceIds: []string{StringValue(attachment.InstanceId)},
 					})

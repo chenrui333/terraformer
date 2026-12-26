@@ -14,6 +14,7 @@ import (
 	athenatypes "github.com/aws/aws-sdk-go-v2/service/athena/types"
 	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
@@ -177,6 +178,9 @@ func (g *AthenaGenerator) loadNamedQueriesForWorkGroup(svc *athenaSDKReader, wor
 			})
 			if err != nil {
 				return err
+			}
+			if n := len(output.UnprocessedNamedQueryIds); n != 0 {
+				return importreport.Guidance(fmt.Sprintf("Athena did not return %d of its named queries; retry the import later", n))
 			}
 			for _, namedQuery := range output.NamedQueries {
 				if resource, ok := newAthenaNamedQueryResource(namedQuery); ok {

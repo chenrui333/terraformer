@@ -3,9 +3,8 @@
 package commercetools
 
 import (
-	"context"
-
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/labd/commercetools-go-sdk/platform"
 )
 
 type TypesGenerator struct {
@@ -19,11 +18,13 @@ func (g *TypesGenerator) InitResources() error {
 		return err
 	}
 
-	types, err := client.Project().Types().Get().Execute(context.Background())
+	types, err := listAll(client.Project().Types().Get(),
+		func(page *platform.TypePagedQueryResponse) ([]platform.Type, int) { return page.Results, page.Limit },
+		func(object platform.Type) string { return object.ID })
 	if err != nil {
 		return err
 	}
-	for _, customType := range types.Results {
+	for _, customType := range types {
 		g.Resources = append(g.Resources, terraformutils.NewResource(
 			customType.ID,
 			customType.Key,

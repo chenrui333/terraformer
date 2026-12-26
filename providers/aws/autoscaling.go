@@ -496,6 +496,7 @@ func launchTemplateExcludesAccelerators(ctx context.Context, svc *ec2SDKReader, 
 	if id == "" || err != nil || number < 1 {
 		return false, fmt.Errorf("cannot verify accelerator count without a launch template ID and numeric version")
 	}
+	//listcheck:allow NextToken selects one version and requires exactly one result
 	out, err := svc.DescribeLaunchTemplateVersions(ctx, &ec2.DescribeLaunchTemplateVersionsInput{
 		LaunchTemplateId: &id, Versions: []string{version},
 	})
