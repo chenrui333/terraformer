@@ -17,7 +17,9 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
+	"github.com/chenrui333/terraformer/internal/migration"
 	"github.com/spf13/cobra"
 )
 
@@ -642,6 +644,58 @@ func TestAssessFreshness(t *testing.T) {
 	}
 }
 
+type brokenOutput struct{}
+
+func (brokenOutput) Write([]byte) (int, error) {
+	return 0, errors.New("canary: closed output")
+}
+
+func TestAssessPrivateDiagnostics(t *testing.T) {
+	e := newEvidence(t, "2027-03-10")
+	private := filepath.Join(e.dir, "canary-private.json")
+	path := e.manifest(previous)
+	for _, tc := range []struct{ input, want string }{
+		{`{"version":2,"nodes":[`, "truncated"},
+		{`{"canary":1}`, "--show-identities"},
+		{`{"version":!}`, "invalid JSON"},
+	} {
+		e.write("canary-previous.json", tc.input)
+		out := run(t, 1, "assess", "--manifest", path, "--private-report", private)
+		if !strings.Contains(out, "manifest previous") || !strings.Contains(out, tc.want) || strings.Contains(out, "--snapshot-version") {
+			t.Errorf("previous %q: %s", tc.input, out)
+		}
+	}
+	for _, format := range []string{"json", "markdown"} {
+		code, diagnostic := execute(brokenOutput{}, "assess", "--manifest", e.manifest(nil), "--format", format, "--private-report", private)
+		if code != 1 || !strings.Contains(diagnostic, "verdict") || strings.Contains(diagnostic, "canary") {
+			t.Errorf("failed stdout: exit %d, %s", code, diagnostic)
+		}
+	}
+	if _, err := os.Lstat(private); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("failed assessment left a private file")
+	}
+}
+
+func TestPrivateReviewSerialization(t *testing.T) {
+	// A timestamp outside RFC 3339 fails while encoding, before valid JSON exists.
+	report := migration.Report{Observation: &migration.Observation{Account: leftAccount, Completed: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)}}
+	if _, err := prepare(report, true); err == nil || !strings.Contains(err.Error(), "serialize") || strings.Contains(err.Error(), leftAccount) {
+		t.Fatalf("serialization failure: %v", err)
+	}
+}
+
+func TestPrivateReviewEarlyRejection(t *testing.T) {
+	// The decoder rejects a third level while the encoder still has work.
+	// Cancellation must neither block the writer nor mask the original error.
+	r := migration.Report{
+		Destination: &migration.Report{Destination: &migration.Report{}},
+		Reasons:     []string{strings.Repeat("canary", 16384)},
+	}
+	if _, err := prepare(r, true); err == nil || !strings.Contains(err.Error(), "two-sided") || strings.Contains(err.Error(), "canary") {
+		t.Fatalf("early rejection: %v", err)
+	}
+}
+
 func TestAssessPreviousReview(t *testing.T) {
 	e := newEvidence(t, "2027-03-10")
 	path := e.manifest(previous)
@@ -915,18 +969,28 @@ func TestAssessGlobalWithoutPartition(t *testing.T) {
 	}
 	e.write("canary-left.json", role(leftAccount))
 	e.write("canary-right.json", role(rightAccount))
-	path := e.manifest(func(m, source, destination object) {
+	global := func(m, source, destination object) {
 		delete(m, "mapping")
 		for _, side := range []object{source, destination} {
 			delete(side, "states")
 			delete(side, "bindings")
 		}
-	})
+	}
+	path := e.manifest(global)
 	if v := assess(t, 0, path); v.Readiness != "incomplete" {
 		t.Fatalf("%+v", v)
 	}
 	private := filepath.Join(e.dir, "canary-private.json")
-	run(t, 1, "assess", "--manifest", path, "--private-report", private)
+	save := run(t, 1, "assess", "--manifest", path, "--private-report", private)
+	compare := run(t, 1, "assess", "--manifest", e.manifest(func(m, source, destination object) {
+		global(m, source, destination)
+		previous(m, source, destination)
+	}))
+	for _, out := range []string{save, compare} {
+		if !strings.Contains(out, "partition") || !strings.Contains(out, "--snapshot-version 2") {
+			t.Errorf("missing rescan guidance: %s", out)
+		}
+	}
 	if _, err := os.Lstat(private); err == nil {
 		t.Fatal("kept a report that migration-diff rejects")
 	}

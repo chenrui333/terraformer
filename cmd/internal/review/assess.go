@@ -281,7 +281,7 @@ func (m *assessManifest) review(now time.Time, keep bool) (assurance.Input, erro
 	}
 	current, err := prepare(built.report, keep)
 	if err != nil {
-		return in, errors.New("this review cannot be compared with another; rescan global inventories with --snapshot-version 2")
+		return in, fmt.Errorf("current review: %w", err)
 	}
 	if m.Previous == "" {
 		return in, nil
@@ -309,9 +309,20 @@ func prepare(report migration.Report, keep bool) (migration.PrivateReview, error
 		return migration.IndexReview(report)
 	}
 	r, w := io.Pipe()
-	go func() { w.CloseWithError(report.Render(w, "json")) }()
-	defer r.Close() // ends the encoder if decoding fails early
-	return migration.ReadPrevious(r)
+	done := make(chan error)
+	go func() {
+		err := report.Render(w, "json")
+		w.Close()
+		done <- err
+	}()
+	current, err := migration.ReadPrevious(r)
+	// Stop a writer blocked on an early rejection before waiting for it.
+	// Its closed-pipe error is a consequence, not the reason for rejection.
+	r.Close()
+	if encodeErr := <-done; encodeErr != nil && !errors.Is(encodeErr, io.ErrClosedPipe) {
+		return migration.PrivateReview{}, errors.New("cannot serialize private review")
+	}
+	return current, err
 }
 
 // publish keeps the private file only if the redacted report was delivered.
@@ -323,7 +334,10 @@ func (o *assessOptions) publish(cmd *cobra.Command, report *assurance.Report, pr
 	defer signal.Stop(pipe)
 	save := func(w io.Writer) error { return private.Render(w, "json") }
 	return withPrivate(cmd.Context(), o.private, save, createPrivate, func(context.Context) error {
-		return report.Render(Output{cmd.OutOrStdout()}, o.format)
+		if err := report.Render(Output{cmd.OutOrStdout()}, o.format); err != nil {
+			return errors.New("cannot write assessment verdict")
+		}
+		return nil
 	})
 }
 

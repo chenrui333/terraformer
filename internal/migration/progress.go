@@ -89,7 +89,12 @@ type assessment struct {
 	outcome      int
 }
 
-var errInvalidAssessment = errors.New("expected a complete two-sided version 2 review with --show-identities and scoped observations")
+const privateReviewLimit = 512 << 20
+
+var (
+	errInvalidAssessment = errors.New("expected a complete two-sided version 2 review with --show-identities and scoped observations")
+	errInconsistent      = errors.New("inconsistent private review: findings do not agree with the reported outcomes")
+)
 
 // Decode both report levels in one pass. A missing exit code is not success;
 // impact may be explicitly null, but omission must not look like that null.
@@ -121,8 +126,14 @@ var reviewDecoder = json.UnmarshalFromFunc(func(d *jsontext.Decoder, r *Report) 
 func indexReview(r *Report, destination bool, opposite *Observation) (assessment, error) {
 	a := assessment{scope: r.Observation, coverage: map[string]string{}, objects: map[string]*Node{}, paired: map[string]string{}, owners: map[string][]string{}, positions: map[position]string{}, reasons: r.Reasons, outcome: r.ExitCode}
 	slices.Sort(a.reasons)
-	if a.scope == nil || a.scope.Partition == "" || a.scope.Account == "" || a.scope.Region == "" || len(r.Coverage) == 0 || r.Nodes == nil || r.Reasons == nil {
+	if a.scope == nil || a.scope.Account == "" || a.scope.Region == "" || len(r.Coverage) == 0 || r.Nodes == nil || r.Reasons == nil {
 		return a, errInvalidAssessment
+	}
+	if a.scope.Partition == "" {
+		if a.scope.Region == "global" {
+			return a, errors.New("global inventory has no partition; rescan with --snapshot-version 2")
+		}
+		return a, errors.New("private review is missing the AWS partition")
 	}
 	for _, c := range r.Coverage {
 		if _, exists := a.coverage[c.Type]; exists {
@@ -183,7 +194,7 @@ type PrivateReview struct {
 // ReadPrivate accepts exactly the private reports that Diff can join.
 func ReadPrivate(input io.Reader) (PrivateReview, error) {
 	var r Report
-	sides, err := decodeReview(input, &r)
+	sides, err := decodeReview(input, &r, privateReviewLimit)
 	if err != nil {
 		return PrivateReview{}, err
 	}
@@ -194,17 +205,17 @@ func ReadPrivate(input io.Reader) (PrivateReview, error) {
 // contradict their own findings. Defaults would hide a former blocker.
 func ReadPrevious(input io.Reader) (PrivateReview, error) {
 	var r Report
-	sides, err := decodeReview(input, &r, nodeDecoder)
+	sides, err := decodeReview(input, &r, privateReviewLimit, nodeDecoder)
 	if err != nil {
 		return PrivateReview{}, err
 	}
 	for i, side := range []*Report{&r, r.Destination} {
 		if slices.ContainsFunc(side.Reasons, Blocks) != (side.ExitCode != 0) || !consistent(&r, side, i == 1) {
-			return PrivateReview{}, errInvalidAssessment
+			return PrivateReview{}, errInconsistent
 		}
 		for i := range side.Nodes {
 			if n := &side.Nodes[i]; n.Blocked != slices.ContainsFunc(n.Reasons, Blocks) || n.Blocked && n.Item != 0 && side.ExitCode == 0 {
-				return PrivateReview{}, errInvalidAssessment
+				return PrivateReview{}, errInconsistent
 			}
 		}
 	}
@@ -243,10 +254,38 @@ var nodeDecoder = json.UnmarshalFromFunc(func(d *jsontext.Decoder, n *Node) erro
 	return nil
 })
 
-func decodeReview(input io.Reader, r *Report, extra ...*json.Unmarshalers) ([2]assessment, error) {
-	limited := &io.LimitedReader{R: input, N: (512 << 20) + 1}
+// Track transport failures separately from syntax errors. A reader can return
+// an error with its last bytes, even if those bytes complete a valid review.
+type reviewReader struct {
+	io.LimitedReader
+	failed bool
+}
+
+func (r *reviewReader) Read(p []byte) (int, error) {
+	n, err := r.LimitedReader.Read(p)
+	if err != nil && err != io.EOF {
+		r.failed = true
+	}
+	return n, err
+}
+
+func decodeReview(input io.Reader, r *Report, limit int64, extra ...*json.Unmarshalers) ([2]assessment, error) {
+	limited := reviewReader{LimitedReader: io.LimitedReader{R: input, N: limit + 1}}
 	decoders := json.JoinUnmarshalers(append(extra, reviewDecoder)...)
-	if json.UnmarshalRead(limited, r, json.RejectUnknownMembers(true), json.WithUnmarshalers(decoders)) != nil || limited.N == 0 {
+	err := json.UnmarshalRead(&limited, r, json.RejectUnknownMembers(true), json.WithUnmarshalers(decoders))
+	// A limit inside a token can also look like truncated JSON. Never include
+	// the decoder's input fragments, object keys or the reader's path.
+	var syntax *jsontext.SyntacticError
+	switch {
+	case limited.N == 0:
+		return [2]assessment{}, errors.New("private review exceeds the 512 MiB limit; reduce the review scope")
+	case limited.failed:
+		return [2]assessment{}, errors.New("cannot read private review")
+	case errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.EOF):
+		return [2]assessment{}, errors.New("truncated private review JSON")
+	case errors.As(err, &syntax):
+		return [2]assessment{}, errors.New("invalid JSON in private review")
+	case err != nil:
 		return [2]assessment{}, errInvalidAssessment
 	}
 	return index(r)
