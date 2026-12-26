@@ -254,6 +254,7 @@ func (g *AccessGenerator) appendAccessShortLivedCertificateResources(
 }
 
 func getAccessShortLivedCertificate(ctx context.Context, api *cf.API, rc *cf.ResourceContainer, appID string) (cloudflareAccessShortLivedCertificate, error) {
+	//listcheck:allow ResultInfo an application has one certificate
 	response, err := api.Raw(
 		ctx,
 		http.MethodGet,

@@ -36,6 +36,7 @@ func (g *GroupGenerator) InitResources() error {
 
 func createGroups(ctx context.Context, client *gitlab.Client, groupID string) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
+	//listcheck:allow TotalPages one group; the pages are of its deprecated project list
 	group, _, err := client.Groups.GetGroup(groupID, nil, gitlab.WithContext(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("get gitlab group %s: %w", groupID, err)

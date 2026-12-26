@@ -53,6 +53,7 @@ func (g *ServiceGenerator) createServiceEventRuleResources(client *pagerduty.Cli
 		}
 
 		for _, service := range resp.Services {
+			//listcheck:allow More eventRuleTransport joins the pages below the SDK
 			rules, _, err := client.Services.ListEventRules(service.ID, nil)
 
 			if err != nil {

@@ -103,6 +103,7 @@ func (g *SoftwareCatalogGenerator) filteredResources(auth context.Context, api *
 
 func listSoftwareCatalogEntityRefsByFilter(auth context.Context, api *datadogV2.SoftwareCatalogApi, entityRef string) ([]string, error) {
 	optionalParams := catalogEntityListOptionalParameters().WithFilterRef(entityRef)
+	//listcheck:allow Links a reference names one entity
 	response, httpResp, err := api.ListCatalogEntity(auth, *optionalParams)
 	closeDatadogResponseBody(httpResp)
 	if err != nil {
