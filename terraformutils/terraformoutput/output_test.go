@@ -10,6 +10,7 @@ import (
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
 )
 
@@ -274,6 +275,18 @@ func TestOutputHclFilesSortsAndReferencesOutputs(t *testing.T) {
 		path = t.TempDir()
 		if err := OutputHclFiles(rows, provider, path, "svc", false, format, true); err == nil || !strings.Contains(err.Error(), "conflicting output key") {
 			t.Errorf("accepted colliding %s outputs: %v", format, err)
+		}
+	}
+}
+
+func TestValidIdentifierMatchesHCL(t *testing.T) {
+	names := []string{"", "tfer--item", "é", "a\n", "a b", "a.b", "\xff", "a\xff"}
+	for c := range 128 {
+		names = append(names, string(rune(c)), "a"+string(rune(c)))
+	}
+	for _, name := range names {
+		if got, want := validIdentifier(name), hclsyntax.ValidIdentifier(name); got != want {
+			t.Errorf("validIdentifier(%q) = %t, HCL reports %t", name, got, want)
 		}
 	}
 }

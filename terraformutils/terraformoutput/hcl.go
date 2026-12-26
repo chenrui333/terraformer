@@ -79,7 +79,7 @@ func outputHclFiles(create fileCreator, resources []terraformutils.Resource, pro
 	outputs := make([]outputRef, 0, len(resources))
 	for i := range resources {
 		r := &resources[i]
-		if !hclsyntax.ValidIdentifier(r.InstanceInfo.Type) || !hclsyntax.ValidIdentifier(r.ResourceName) {
+		if !validIdentifier(r.InstanceInfo.Type) || !validIdentifier(r.ResourceName) {
 			return fmt.Errorf("invalid Terraform resource address %q.%q", r.InstanceInfo.Type, r.ResourceName)
 		}
 		if r.Outputs == nil {
@@ -141,6 +141,11 @@ func outputHclFiles(create fileCreator, resources []terraformutils.Resource, pro
 		}
 	}
 	return nil
+}
+
+// The HCL scanner allocates tokens even for the ASCII names in most inventories.
+func validIdentifier(name string) bool {
+	return plainLabel.MatchString(name) || hclsyntax.ValidIdentifier(name)
 }
 
 type outputRef struct {
