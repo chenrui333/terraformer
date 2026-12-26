@@ -249,39 +249,56 @@ func loadBalancerSessionAffinityAdditionalFields(sessionAffinity *cf.LoadBalance
 	return fields
 }
 
-func (g *LoadBalancingGenerator) appendLoadBalancerResources(ctx context.Context, api *cf.API, zone cf.Zone) error {
-	params := cf.ListLoadBalancerParams{PaginationOptions: cf.PaginationOptions{Page: 1, PerPage: cloudflarePageSize}}
-	for {
-		loadBalancers, err := api.ListLoadBalancers(ctx, cf.ZoneIdentifier(zone.ID), params)
+// listLoadBalancing reads pages until one adds nothing new. The API reference
+// has no page parameter for these lists, so any page may be the whole list.
+func listLoadBalancing[T any](id func(T) string, list func(cf.PaginationOptions) ([]T, error)) ([]T, error) {
+	var items []T
+	seen := map[string]bool{}
+	for page := 1; ; page++ {
+		batch, err := list(cf.PaginationOptions{Page: page, PerPage: cloudflarePageSize})
 		if err != nil {
-			return err
+			return nil, err
 		}
-		for _, loadBalancer := range loadBalancers {
-			loadBalancerDetails, err := api.GetLoadBalancer(ctx, cf.ZoneIdentifier(zone.ID), loadBalancer.ID)
-			if err != nil {
-				return fmt.Errorf("get load balancer %q in zone %q: %w", loadBalancer.ID, zone.ID, err)
+		known := len(items)
+		for _, item := range batch {
+			if !seen[id(item)] {
+				seen[id(item)] = true
+				items = append(items, item)
 			}
-			loadBalancer = loadBalancerDetails
-			attributes := map[string]string{"zone_id": zone.ID}
-			addLoadBalancerRulesAttributes(attributes, loadBalancer.Rules)
-			additionalFields := map[string]interface{}{}
-			if len(loadBalancer.Rules) > 0 {
-				additionalFields["rules"] = loadBalancerRuleAdditionalFields(loadBalancer.Rules)
-			}
-			g.Resources = append(g.Resources, terraformutils.NewResource(
-				loadBalancer.ID,
-				cloudflareResourceName(zone.Name, loadBalancer.Name, loadBalancer.ID),
-				"cloudflare_load_balancer",
-				"cloudflare",
-				attributes,
-				[]string{},
-				additionalFields,
-			))
 		}
-		if len(loadBalancers) < cloudflarePageSize {
-			break
+		if len(batch) < cloudflarePageSize || len(items) == known {
+			return items, nil
 		}
-		params.Page++
+	}
+}
+
+func (g *LoadBalancingGenerator) appendLoadBalancerResources(ctx context.Context, api *cf.API, zone cf.Zone) error {
+	loadBalancers, err := listLoadBalancing(func(l cf.LoadBalancer) string { return l.ID }, func(page cf.PaginationOptions) ([]cf.LoadBalancer, error) {
+		return api.ListLoadBalancers(ctx, cf.ZoneIdentifier(zone.ID), cf.ListLoadBalancerParams{PaginationOptions: page})
+	})
+	if err != nil {
+		return err
+	}
+	for _, listed := range loadBalancers {
+		loadBalancer, err := api.GetLoadBalancer(ctx, cf.ZoneIdentifier(zone.ID), listed.ID)
+		if err != nil {
+			return fmt.Errorf("get load balancer %q in zone %q: %w", listed.ID, zone.ID, err)
+		}
+		attributes := map[string]string{"zone_id": zone.ID}
+		addLoadBalancerRulesAttributes(attributes, loadBalancer.Rules)
+		additionalFields := map[string]interface{}{}
+		if len(loadBalancer.Rules) > 0 {
+			additionalFields["rules"] = loadBalancerRuleAdditionalFields(loadBalancer.Rules)
+		}
+		g.Resources = append(g.Resources, terraformutils.NewResource(
+			loadBalancer.ID,
+			cloudflareResourceName(zone.Name, loadBalancer.Name, loadBalancer.ID),
+			"cloudflare_load_balancer",
+			"cloudflare",
+			attributes,
+			[]string{},
+			additionalFields,
+		))
 	}
 	return nil
 }
@@ -334,63 +351,53 @@ func (g *LoadBalancingGenerator) appendHealthcheckResources(ctx context.Context,
 }
 
 func (g *LoadBalancingGenerator) appendLoadBalancerPoolResources(ctx context.Context, api *cf.API, accountID string) error {
-	params := cf.ListLoadBalancerPoolParams{PaginationOptions: cf.PaginationOptions{Page: 1, PerPage: cloudflarePageSize}}
-	for {
-		pools, err := api.ListLoadBalancerPools(ctx, cf.AccountIdentifier(accountID), params)
-		if err != nil {
-			return err
-		}
-		for _, pool := range pools {
-			g.Resources = append(g.Resources, terraformutils.NewResource(
-				pool.ID,
-				cloudflareResourceName(accountID, pool.Name, pool.ID),
-				"cloudflare_load_balancer_pool",
-				"cloudflare",
-				map[string]string{"account_id": accountID},
-				[]string{},
-				map[string]interface{}{},
-			))
-		}
-		if len(pools) < cloudflarePageSize {
-			break
-		}
-		params.Page++
+	pools, err := listLoadBalancing(func(p cf.LoadBalancerPool) string { return p.ID }, func(page cf.PaginationOptions) ([]cf.LoadBalancerPool, error) {
+		return api.ListLoadBalancerPools(ctx, cf.AccountIdentifier(accountID), cf.ListLoadBalancerPoolParams{PaginationOptions: page})
+	})
+	if err != nil {
+		return err
+	}
+	for _, pool := range pools {
+		g.Resources = append(g.Resources, terraformutils.NewResource(
+			pool.ID,
+			cloudflareResourceName(accountID, pool.Name, pool.ID),
+			"cloudflare_load_balancer_pool",
+			"cloudflare",
+			map[string]string{"account_id": accountID},
+			[]string{},
+			map[string]interface{}{},
+		))
 	}
 	return nil
 }
 
 func (g *LoadBalancingGenerator) appendLoadBalancerMonitorResources(ctx context.Context, api *cf.API, accountID string) error {
-	params := cf.ListLoadBalancerMonitorParams{PaginationOptions: cf.PaginationOptions{Page: 1, PerPage: cloudflarePageSize}}
-	for {
-		monitors, err := api.ListLoadBalancerMonitors(ctx, cf.AccountIdentifier(accountID), params)
-		if err != nil {
-			return err
+	monitors, err := listLoadBalancing(func(m cf.LoadBalancerMonitor) string { return m.ID }, func(page cf.PaginationOptions) ([]cf.LoadBalancerMonitor, error) {
+		return api.ListLoadBalancerMonitors(ctx, cf.AccountIdentifier(accountID), cf.ListLoadBalancerMonitorParams{PaginationOptions: page})
+	})
+	if err != nil {
+		return err
+	}
+	for _, monitor := range monitors {
+		attributes := map[string]string{"account_id": accountID}
+		if monitor.ConsecutiveUp != 0 {
+			attributes["consecutive_up"] = strconv.Itoa(monitor.ConsecutiveUp)
 		}
-		for _, monitor := range monitors {
-			attributes := map[string]string{"account_id": accountID}
-			if monitor.ConsecutiveUp != 0 {
-				attributes["consecutive_up"] = strconv.Itoa(monitor.ConsecutiveUp)
-			}
-			if monitor.ConsecutiveDown != 0 {
-				attributes["consecutive_down"] = strconv.Itoa(monitor.ConsecutiveDown)
-			}
-			if monitor.Port != 0 {
-				attributes["port"] = strconv.FormatUint(uint64(monitor.Port), 10)
-			}
-			g.Resources = append(g.Resources, terraformutils.NewResource(
-				monitor.ID,
-				cloudflareResourceName(accountID, monitor.Description, monitor.ID),
-				"cloudflare_load_balancer_monitor",
-				"cloudflare",
-				attributes,
-				[]string{},
-				map[string]interface{}{},
-			))
+		if monitor.ConsecutiveDown != 0 {
+			attributes["consecutive_down"] = strconv.Itoa(monitor.ConsecutiveDown)
 		}
-		if len(monitors) < cloudflarePageSize {
-			break
+		if monitor.Port != 0 {
+			attributes["port"] = strconv.FormatUint(uint64(monitor.Port), 10)
 		}
-		params.Page++
+		g.Resources = append(g.Resources, terraformutils.NewResource(
+			monitor.ID,
+			cloudflareResourceName(accountID, monitor.Description, monitor.ID),
+			"cloudflare_load_balancer_monitor",
+			"cloudflare",
+			attributes,
+			[]string{},
+			map[string]interface{}{},
+		))
 	}
 	return nil
 }
