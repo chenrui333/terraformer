@@ -21,6 +21,7 @@ builds:
     tags:
       - disable_grpc_modules
       - grpcnotrace
+      - validator_novalidatefn
     env:
       - CGO_ENABLED=0
     ldflags:

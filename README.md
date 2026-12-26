@@ -294,7 +294,7 @@ v0.16.0, `terraformer version --commit` prints the source commit, or
 **From source**
 1.  Run `git clone <terraformer repo> && cd terraformer/`
 2.  Run `go mod download`
-3.  Run `CGO_ENABLED=0 go build -tags=disable_grpc_modules,grpcnotrace` for all
+3.  Run `CGO_ENABLED=0 go build -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn` for all
     providers, `go run build/main.go github` for one, or
     `go run build/main.go aws,google` for a comma-separated subset.
     The last example writes `terraformer-aws-google`. Both builders select
@@ -303,8 +303,8 @@ v0.16.0, `terraformer version --commit` prints the source commit, or
     stop the Go linker with `machorelocsect: size mismatch`.
 
 The release profile omits optional Google Cloud Storage gRPC DirectPath
-registrations and gRPC's debug trace pages. It retains HTTP bucket operations
-and Terraform plugin RPCs.
+registrations, gRPC's debug trace pages and a struct validation rule that no
+included SDK uses. It retains HTTP bucket operations and Terraform plugin RPCs.
 
 **Opt-in operations profiles**
 
@@ -333,9 +333,9 @@ Both profiles use `tfm_local`, which excludes **GCS publication and recovery**.
 Do not use `--state=bucket`, `--bucket` or a saved bucket plan with them.
 Use a regular build such as `go run ./build kubernetes,helm` for GCS.
 Local output and local recovery remain available. `tfm_local` does not
-exclude cloud dependencies required by selected providers. For a single
-local-only provider, for example, run
-`go build -tags=tfm_local,tfm_select,tfm_github -o terraformer-github .`.
+exclude cloud dependencies required by selected providers. For other
+local-only providers, run `go run ./build -local github`, which writes
+`terraformer-github-local`.
 
 For repeatable measurements, use the same checkout, Go toolchain and target
 architecture and run `bash build/check-profiles.sh`. It prints installed

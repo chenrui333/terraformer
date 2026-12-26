@@ -189,13 +189,29 @@ Do not raise a ceiling just because a job failed.
 trace pages that use `html/template`. Template execution looks up methods by
 name, so the linker keeps every exported method of every reachable type.
 `grpcnotrace` removes the pages; Terraformer never served them.
+`validator_novalidatefn` does the same for `go-playground/validator`, which
+the IBM and Octopus Deploy SDKs import. Its `validateFn` struct tag calls a
+method by name and panics in these builds. No dependency uses that tag.
 
-The AWS probe runs the linker with `-dumpdep` and fails on any function marked
-`<ReflectMethod>`. If it fails, follow the reported caller to its importer.
-Look for a build tag or a narrower import before accepting it. The
-probe covers AWS and shared packages only. The per-target size
-budgets below cover dependencies of other providers. `TestReleaseTagsAgree`
-rejects a build, qualification or documentation command with other tags.
+`check-aws-readers.sh` runs the linker with `-dumpdep` and fails on any
+function marked `<ReflectMethod>`. Preflight checks the AWS CLI and the Linux
+full job checks the all-provider CLI, where one such call anywhere affects
+every SDK. If it fails, follow the reported caller to its importer.
+Look for a build tag or a narrower import before accepting it.
+`TestReleaseTagsAgree` rejects a build, qualification or documentation
+command with other tags.
+
+[Run 51998532011](https://github.com/chenrui333/terraformer/actions/runs/51998532011)
+compared v0.20.0 with this change on one Linux/amd64 runner. Replay output
+was byte-identical.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| `all` | 331.98 MiB | 196.71 MiB |
+| IBM only | 39.71 MiB | 28.21 MiB |
+| Octopus Deploy only | 29.89 MiB | 23.47 MiB |
+| `terraformer version`, `all`, median of 21 | 43.6 ms, 135.1 MiB | 37.7 ms, 108.3 MiB |
+| 100,000-row fresh replay, median of 5 | 2.52 s, 441 MiB | 2.53 s, 388 MiB |
 
 Kubernetes now uses client-go's versioned scheme and metadata lists for
 native resource identity. Dedicated data, taint, default account and
@@ -207,28 +223,21 @@ cluster binaries against v0.16.0 from a full checkout. The probe rejects
 reflective lookup and linked Kubernetes typed-client mutators in the current
 cluster profile. Its symbol table is not part of the installed byte count.
 
-The all-provider binary still includes `ibm` and `octopusdeploy`
-(`go-playground/validator`). Those imports can still keep exported methods
-reachable across the binary
-([earlier measurements](https://github.com/chenrui333/terraformer/actions/runs/50949167713)).
 `newrelic` imports only the SDK services it uses. Do not import the SDK's
 aggregate `newrelic` package, which links the `robertkrimen/otto` interpreter.
 
 **AWS readers.** Passing a full SDK client through an interface such as a
-paginator can retain hundreds of unrelated methods when reflection is
-reachable elsewhere in the CLI, as in `all`. Use the defined `*<service>SDKReader` type
+paginator can retain hundreds of unrelated methods if reflection becomes
+reachable elsewhere in the CLI. Use the defined `*<service>SDKReader` type
 at that boundary; do not embed the full client. After changing SDK operation
 inputs, run `go generate ./providers/aws` and commit `readers_gen.go`.
 `go test ./providers/aws/internal/genreaders -count=1` regenerates in memory
 and compares bytes without changing the checkout. This runs in shard `a`
 and the full provider tests.
 
-The native non-fixture build remains intact. Its cgo-enabled Linux graph
-includes Go's `plugin` package through Kustomize, so the linker can retain
-exported methods for dynamic loading even without a raw client conversion.
-Inspect the shipped **pure-Go** profiles instead, keeping the symbol table
-only for `go tool nm`. Preflight checks the AWS-only CLI; the Linux full
-job checks the all-provider CLI. Reproduce with
+The native non-fixture build remains intact. The probes link the shipped
+**pure-Go** profiles, keeping the symbol table only for `go tool nm`.
+Reproduce with
 `bash .github/scripts/check-aws-readers.sh aws` or
 `bash .github/scripts/check-aws-readers.sh all`. Neither probe is published.
 
@@ -255,7 +264,7 @@ rounded up for small allocation counts.
 **Installed bytes.** Snapshot and tag builds check the verified raw
 executables before the draft job can start. Limits are per target, in MiB
 (1,048,576 bytes), compared before rounding. The table shows the
-baseline and ceiling: [49145744237](https://github.com/chenrui333/terraformer/actions/runs/49145744237)
+baseline and ceiling: [51998532011](https://github.com/chenrui333/terraformer/actions/runs/51998532011)
 for `all`, [50949580354](https://github.com/chenrui333/terraformer/actions/runs/50949580354)
 for the others. Each non-AWS single-provider binary is also capped at 70 MiB
 (largest baseline 61.34 MiB). Medians include AWS but exclude `all`.
@@ -264,10 +273,10 @@ and checksum gates without applying today's ceilings retroactively.
 
 | Target | all | AWS | Median single-provider |
 | --- | ---: | ---: | ---: |
-| darwin/amd64 | 344.56 / 365 | 82.73 / 89 | 22.58 / 24 |
-| darwin/arm64 | 324.72 / 345 | 78.19 / 84 | 21.25 / 23 |
-| linux/amd64 | 331.83 / 350 | 79.20 / 85 | 21.80 / 24 |
-| linux/arm64 | 309.50 / 330 | 74.13 / 80 | 20.31 / 22 |
+| darwin/amd64 | 205.56 / 220 | 82.73 / 89 | 22.58 / 24 |
+| darwin/arm64 | 194.30 / 208 | 78.19 / 84 | 21.25 / 23 |
+| linux/amd64 | 196.71 / 210 | 79.20 / 85 | 21.80 / 24 |
+| linux/arm64 | 184.00 / 198 | 74.13 / 80 | 20.31 / 22 |
 | windows/amd64 | — | 81.55 / 88 | 22.46 / 24 |
 | windows/arm64 | — | 75.45 / 81 | 20.67 / 22 |
 

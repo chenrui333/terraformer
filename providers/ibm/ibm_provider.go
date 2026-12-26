@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"regexp"
-	"sync"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -19,8 +18,6 @@ var (
 	errInvalidCDToolchainTarget  = errors.New("IBM_CD_TOOLCHAIN_TARGET must be a GUID")
 	cdToolchainTargetGUIDPattern = regexp.MustCompile("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
 )
-
-var resourceMutex sync.RWMutex // Used for g.Resources
 
 type IBMProvider struct { //nolint
 	terraformutils.Provider
