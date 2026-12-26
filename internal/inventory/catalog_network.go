@@ -10,7 +10,7 @@ func init() {
 	Register("aws_route_table", Capability{Service: "route_table", Fields: []string{"main", "route_count"}, StateID: regexp.MustCompile(`^rtb-(?:[0-9a-f]{8}|[0-9a-f]{17})$`)})
 	Register("aws_route_table_association", Capability{Service: "route_table", Fields: []string{"state"}, StateID: regexp.MustCompile(`^rtbassoc-(?:[0-9a-f]{8}|[0-9a-f]{17})$`)})
 	Register("aws_egress_only_internet_gateway", Capability{Service: "vpc_network", StateID: regexp.MustCompile(`^eigw-(?:[0-9a-f]{8}|[0-9a-f]{17})$`)})
-	Register("aws_internet_gateway", Capability{Service: "igw", StateID: regexp.MustCompile(`^igw-(?:[0-9a-f]{8}|[0-9a-f]{17})$`)})
+	Register("aws_internet_gateway", Capability{Service: "igw", StateID: regexp.MustCompile(`^igw-(?:[0-9a-f]{8}|[0-9a-f]{17})$`), ImportByID: true})
 	Register("aws_eip", Capability{Service: "eip", Fields: []string{"domain"}, StateID: regexp.MustCompile(`^eipalloc-(?:[0-9a-f]{8}|[0-9a-f]{17})$`)})
 	Register("aws_nat_gateway", Capability{Service: "nat", Fields: []string{"state", "connectivity_type", "availability_mode", "address_count"}, StateID: regexp.MustCompile(`^nat-(?:[0-9a-f]{8}|[0-9a-f]{17})$`)})
 	Register("aws_network_acl", Capability{Service: "nacl", Fields: []string{"default", "entry_count"}, StateID: regexp.MustCompile(`^acl-(?:[0-9a-f]{8}|[0-9a-f]{17})$`)})

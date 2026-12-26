@@ -61,7 +61,15 @@ func (r *Report) OutsideStates(account, region, kind, id string) []int {
 	if r == nil {
 		return nil
 	}
-	return r.outside[scopedClaim{scope{Account: account, Region: region}, identity(kind, id)}]
+	s, k := scope{Account: account, Region: region}, identity(kind, id)
+	states := r.outside[scopedClaim{s, k}]
+	if base, ok := unzoned(k); ok {
+		if more := r.outside[scopedClaim{s, base}]; len(more) > 0 {
+			states = slices.Concat(states, more)
+			slices.Sort(states)
+		}
+	}
+	return states
 }
 
 func (r Report) Human(w io.Writer) error {
@@ -123,6 +131,13 @@ func identity(typ, id string) key {
 	case "aws_iam_role_policy_attachment", "aws_iam_user_policy_attachment", "aws_iam_group_policy_attachment":
 		name, policy, _ := strings.Cut(id, "/")
 		id = strings.ToLower(name) + "/" + policy
+	case "aws_autoscaling_policy":
+		// Recreating a policy changes its generated ARN component. The
+		// provider still finds the same policy by group and name.
+		if prefix, rest, ok := strings.Cut(id, ":scalingPolicy:"); ok {
+			_, rest, _ = strings.Cut(rest, ":")
+			id = prefix + ":scalingPolicy::" + rest
+		}
 	}
 	return key{typ, id}
 }
@@ -303,6 +318,7 @@ func (c *comparison) reconcile() error {
 		if col.Status != inventory.Complete {
 			c.report.Findings = append(c.report.Findings, Finding{Type: col.Type, Coverage: col.Status, Status: col.Status})
 		}
+		counts := registrations(&col)
 		for i, r := range col.Resources {
 			k := identity(col.Type, r.ID)
 			// ListPolicies includes AWS-managed policies. Their ARN owner is
@@ -344,8 +360,7 @@ func (c *comparison) reconcile() error {
 				f.Status = "unsupported"
 			} else {
 				if r.OwnerAccount == "" {
-					f.Owners = c.owners[k]
-					delete(c.owners, k)
+					f.Owners = c.claim(k, counts)
 				}
 				f.classify()
 				if f.Status == "unmanaged" && c.unmatchedState[col.Type] {
@@ -354,14 +369,14 @@ func (c *comparison) reconcile() error {
 			}
 			if t, ok := c.targets[k]; ok {
 				w := &c.workspaces[t.state-1]
-				if canImport, _ := ProposalEligibility(col.Type); canImport && !originalType(col.Type) && !w.bound && w.providers == nil {
+				if canImport, canMove := ProposalEligibility(col.Type); (canImport || canMove) && !originalType(col.Type) && !w.bound && w.providers == nil {
 					return ambiguousOwnership("catalog target requires --bind or --mapping")
 				}
 				if c.unmatchedState[col.Type] {
 					f.TargetState = t.state
 					f.Withheld = "ambiguous_state_ownership"
 				} else {
-					f.suggest(t, r, c.occupied, w.mixed)
+					f.suggest(t, r, &c.snapshot, c.occupied, w.mixed)
 				}
 				delete(c.targets, k)
 			}
@@ -439,6 +454,10 @@ func ownership(typ string, r inventory.Resource) string {
 				return "unknown"
 			}
 		}
+	case "aws_vpc_endpoint_service_allowed_principal", "aws_lb_target_group_attachment":
+		// The parent service can grant the same principal inline. ECS, Auto
+		// Scaling and controllers can register the same target.
+		return "unknown"
 	case "aws_security_group":
 		if r.Name == "default" {
 			return "external"
@@ -479,7 +498,7 @@ func (f *Finding) classify() {
 	}
 }
 
-func (f *Finding) suggest(t slot, r inventory.Resource, occupied map[slot]int, mixed bool) {
+func (f *Finding) suggest(t slot, r inventory.Resource, s *inventory.Snapshot, occupied map[slot]int, mixed bool) {
 	f.TargetState = t.state
 	canImport, canMove := ProposalEligibility(f.Type)
 	switch {
@@ -489,10 +508,11 @@ func (f *Finding) suggest(t slot, r inventory.Resource, occupied map[slot]int, m
 		f.Withheld = "ambiguous_destination_scope"
 	case !canMove && !canImport:
 		f.Withheld = "state_matching_only"
-	case f.Ownership != "account" || f.Coverage != inventory.Complete || !verifiedTarget(f.Type, r):
+	case f.Ownership != "account" || f.Coverage != inventory.Complete || !verifiedTarget(f.Type, r, s):
 		f.Withheld = "unverified_ownership_or_coverage"
 	case f.Status == "unmanaged":
 		// DbiResourceId is a state key, not proof of the current DB identifier.
+		// A subnet group does not identify which service should import it.
 		if !canImport {
 			f.Withheld = "unproven_import_id"
 			return

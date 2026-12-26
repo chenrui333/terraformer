@@ -24,6 +24,6 @@ func init() {
 	Register("aws_lb_listener_rule", Capability{Service: "alb", Fields: []string{"priority"}, StateID: regexp.MustCompile(`^` + prefix + `listener-rule/` + routing + child + child + `$`)})
 	Register("aws_lb_listener_certificate", Capability{Service: "alb", StateID: regexp.MustCompile(`^` + prefix + `listener/` + routing + child + `_` + cert + `$`)})
 	// DescribeTargetHealth can report a resolved port and AZ even when the
-	// provider ID omits them. Do not infer a state match from this tuple.
-	Register("aws_lb_target_group_attachment", Capability{Service: "alb", Fields: []string{"availability_zone", "port", "target_type"}})
+	// provider ID omits them. Adoption requires the port to be in state.
+	Register("aws_lb_target_group_attachment", Capability{Service: "alb", Fields: []string{"availability_zone", "port", "target_type"}, StateID: regexp.MustCompile(`^` + prefix + `targetgroup/` + name + `,[^,[:cntrl:]]+(?:,[1-9][0-9]{0,4}(?:,[a-z0-9-]+)?|,,[a-z0-9-]+)?$`)})
 }
