@@ -145,7 +145,8 @@ class Capture:
         registry = 'terraform.io' if side == 'source' else 'opentofu.org'
         resources = []
         for claim in claims:
-            at, name = claim[1:].split('.') if claim.startswith('@') else (side, claim)
+            custom = claim.startswith('!')
+            at, name = claim[1:].split('.') if claim.startswith('@') else (side, claim.lstrip('!'))
             o = self.objects[name]
             attributes = {'id': o[at]}
             if o['type'] == 'aws_route53_record':
@@ -155,6 +156,10 @@ class Capture:
                 # State records a URL. Its host gives the region and its path the owner and name.
                 queue = o[at].split(':')[-1]
                 url = f'https://sqs.{REGION}.amazonaws.com/{ACCOUNTS[at]}/{queue}'
+                if custom:
+                    # docs/adoption.md: an interface endpoint does not prove whose queue this
+                    # is, even with an ARN, so the claim matches nothing.
+                    url = url.replace('sqs.', 'vpce-0123456789abcdef0-demo.sqs.').replace('.amazonaws', '.vpce.amazonaws')
                 attributes = {'id': url, 'url': url, 'arn': o[at], 'name': queue}
             elif o['type'] == 'aws_cloudwatch_event_rule':
                 bus, rule = o[at].split('/')

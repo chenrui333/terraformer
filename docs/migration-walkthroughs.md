@@ -148,7 +148,7 @@ progress dns/3-cutover-ready dns/4-zone-read-denied
 
 ## Move a Lambda, SQS and EventBridge consumer
 
-`events/` can never produce a clean review. Lambda observations come from AWS Config and are always incomplete. Queues match the URL in state, and rules match their bus and name, so ownership conflicts on them are visible. After deployment two destination states claim the jobs queue. Remove one claim before that queue takes traffic. Expect exit **3**:
+`events/` can never produce a clean review. Lambda observations come from AWS Config and are always incomplete. Queues match the URL in state, and rules match their bus and name, so ownership conflicts on them are visible. After deployment two destination states claim the jobs queue. Remove one claim before that queue takes traffic. The source state records the audit queue through an interface endpoint, which proves neither its account nor its region. That queue stays `unsupported`; do not treat it as unowned. Expect exit **3**:
 
 ```sh
 review events/2-deployed-idle --format markdown
