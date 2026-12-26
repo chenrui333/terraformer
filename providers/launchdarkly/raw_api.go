@@ -39,6 +39,29 @@ func getLaunchDarklyAPI(ctx context.Context, apiKey, path string, target interfa
 	return json.NewDecoder(resp.Body).Decode(target)
 }
 
+// eachLaunchDarklyPage visits path and every page that a next link names.
+func eachLaunchDarklyPage[T any, P interface {
+	*T
+	GetLinks() map[string]ldapi.Link
+}](ctx context.Context, apiKey, path string, visit func(P) error) error {
+	seen := map[string]bool{}
+	for path != "" {
+		if seen[path] {
+			return fmt.Errorf("launchdarkly GET %s: incomplete list: repeated next link", path)
+		}
+		seen[path] = true
+		page := P(new(T))
+		if err := getLaunchDarklyAPI(ctx, apiKey, path, page); err != nil {
+			return err
+		}
+		if err := visit(page); err != nil {
+			return err
+		}
+		path = nextPagePath(page.GetLinks())
+	}
+	return nil
+}
+
 func launchDarklyAPIURL(path string) string {
 	switch {
 	case strings.HasPrefix(path, "https://"), strings.HasPrefix(path, "http://"):
