@@ -3,6 +3,7 @@ package ibm
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"sort"
@@ -516,7 +517,54 @@ func (g *ToolchainGenerator) updateRepos(i int, res terraformutils.Resource, rep
 	}
 }
 
+// toolCredentials lists the credential parameters by tool. All of them are
+// required, or cannot be left out without removing the stored credential.
+var toolCredentials = map[string][]string{
+	"artifactory":        {"token"},
+	"githubconsolidated": {"api_token", "github_app_credential_private_key"},
+	"gitlab":             {"api_token"},
+	"hashicorpvault":     {"password", "role_id", "secret_id", "token"},
+	"hostedgit":          {"api_token"},
+	"jenkins":            {"api_token"},
+	"jira":               {"api_token"},
+	"nexus":              {"token"},
+	"pagerduty":          {"service_key"},
+	"privateworker":      {"worker_queue_credentials"},
+	"saucelabs":          {"access_key"},
+	"securitycompliance": {"scc_api_key"},
+	"slack":              {"webhook"},
+	"sonarqube":          {"user_password"},
+}
+
+// secretReference names a secret in Key Protect, Secrets Manager or Vault.
+func secretReference(value string) bool {
+	return strings.HasPrefix(value, "{vault::") || strings.HasPrefix(value, "ref://") || strings.HasPrefix(value, "crn:")
+}
+
+// skipToolCredentials drops tools with a credential that is not a reference.
+// The API returns a hash of it, which Terraform could store as the credential.
+func (g *ToolchainGenerator) skipToolCredentials() error {
+	for _, tool := range slices.Sorted(maps.Keys(toolCredentials)) {
+		fields := toolCredentials[tool]
+		err := g.SkipRefreshed("ibm_cd_toolchain_tool_"+tool, "IBM Cloud returns only a hash of its credential, and Terraform could overwrite the credential; use a secret reference", func(r *terraformutils.Resource) bool {
+			return slices.ContainsFunc(fields, func(field string) bool {
+				return slices.ContainsFunc(terraformutils.WalkAndGet("parameters."+field, r.Item), func(value any) bool {
+					text := fmt.Sprint(value)
+					return text != "" && !secretReference(text)
+				})
+			})
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (g *ToolchainGenerator) PostConvertHook() error {
+	if err := g.skipToolCredentials(); err != nil {
+		return err
+	}
 	workerIDs := map[string]string{}
 	repos := map[string](map[string]string){}
 	tools := map[string]string{}
@@ -567,7 +615,11 @@ func (g *ToolchainGenerator) PostConvertHook() error {
 			g.TektonPropertyPostProcess(i, res, tools)
 
 		case "ibm_cd_toolchain_tool_jenkins":
-			g.JenkinsPostProcess(i, res)
+			// The webhook URL is a credential. It is computed, and the provider
+			// never sends it.
+			if err := g.Resources[i].RemoveAttribute("parameters.webhook_url"); err != nil {
+				return err
+			}
 
 		case "ibm_cd_toolchain_tool_bitbucketgit":
 			g.GitRepositoryPostProcess(i, res)
@@ -654,21 +706,6 @@ func (g *ToolchainGenerator) TektonPropertyPostProcess(i int, res terraformutils
 		return
 	}
 	fmt.Println("......! Could not link pipeline property of type integration:", res.InstanceInfo.ResourceAddress().String())
-}
-
-// PostConvertHook helper to remove Jenkins webhook_url from tf files, which is supposed to be sensitive and computed
-func (g *ToolchainGenerator) JenkinsPostProcess(i int, _ terraformutils.Resource) {
-	params, ok := g.Resources[i].Item["parameters"].([]interface{})
-	if !ok || len(params) == 0 {
-		return
-	}
-	paramsMap, ok := params[0].(map[string]interface{})
-	if !ok {
-		return
-	}
-	if _, ok := paramsMap["webhook_url"].(string); ok {
-		delete(paramsMap, "webhook_url")
-	}
 }
 
 // PostConvertHook helper to generate initialization block and remove computed values for git repo resources
