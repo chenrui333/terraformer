@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -206,6 +207,8 @@ func decodePlan(input io.Reader) (*ImportPlan, error) {
 	return plan, nil
 }
 
+const rowsPerPiece = 1024
+
 func (plan *ImportPlan) decodeInventory(dec *json.Decoder) error {
 	token, err := dec.Token()
 	if err != nil {
@@ -238,8 +241,15 @@ func (plan *ImportPlan) decodeInventory(dec *json.Decoder) error {
 		if token != json.Delim('[') {
 			return errors.New("expected a service resource array")
 		}
+		// Growing one slice copies every row several times. Collect full
+		// pieces instead and join them once, when the count is known.
+		var pieces [][]terraformutils.Resource
 		rows := []terraformutils.Resource{}
 		for dec.More() {
+			if len(rows) == rowsPerPiece {
+				pieces = append(pieces, rows)
+				rows = make([]terraformutils.Resource, 0, rowsPerPiece)
+			}
 			rows = append(rows, terraformutils.Resource{})
 			if err := dec.Decode(&rows[len(rows)-1]); err != nil {
 				return err
@@ -247,6 +257,9 @@ func (plan *ImportPlan) decodeInventory(dec *json.Decoder) error {
 		}
 		if _, err := dec.Token(); err != nil { // ]
 			return err
+		}
+		if pieces != nil {
+			rows = slices.Concat(append(pieces, rows)...)
 		}
 		plan.ImportedResource[service] = rows
 	}
