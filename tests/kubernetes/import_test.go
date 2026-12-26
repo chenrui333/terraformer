@@ -129,7 +129,7 @@ current-context: local
 	}
 	for _, tc := range api.cases {
 		t.Run(tc.service, func(t *testing.T) {
-			report := tc.service + ".json"
+			report := strings.ReplaceAll(tc.service, "/", "_") + ".json"
 			args := []string{"import", tc.provider, "--resources=" + tc.service, "--connect=false", "--verbose"}
 			if tc.service == "secrets" {
 				// Even when selected, neither a controller-owned Secret nor a
@@ -365,13 +365,18 @@ func newFixtureAPI(t *testing.T) *fixtureAPI {
 			t.Fatal(err)
 		}
 		version := header.APIVersion
-		resources[version] = append(resources[version], fmt.Sprintf(`{"kind":%q,"name":%q,"namespaced":%t,"verbs":["get","list"]}`, header.Kind, service, header.Metadata.Namespace != ""))
+		verbs := `"get","list"`
+		collection := service[strings.LastIndex(service, "/")+1:]
+		if typ == "kubernetes_manifest" {
+			verbs += `,"create","delete","patch"` // Required of generic objects.
+		}
+		resources[version] = append(resources[version], fmt.Sprintf(`{"kind":%q,"name":%q,"namespaced":%t,"verbs":[%s]}`, header.Kind, collection, header.Metadata.Namespace != "", verbs))
 		prefix := apiPath(version)
-		list := prefix + "/" + service
+		list := prefix + "/" + collection
 		if header.Metadata.Namespace != "" {
 			prefix += "/namespaces/" + header.Metadata.Namespace
 		}
-		read := prefix + "/" + service + "/" + header.Metadata.Name
+		read := prefix + "/" + collection + "/" + header.Metadata.Name
 		// The first page holds only objects that Terraform must not own.
 		excluded := fmt.Sprintf(`{"metadata":{"namespace":%q,"name":"omit-this-chart-object","labels":{"app.kubernetes.io/managed-by":"Helm"},
 			"annotations":{"meta.helm.sh/release-name":"demo","meta.helm.sh/release-namespace":"sample"}}}`, header.Metadata.Namespace)
@@ -493,6 +498,20 @@ func newFixtureAPI(t *testing.T) *fixtureAPI {
 			"jobTemplate":{"metadata":{},"spec":{"backoffLimit":4,"completions":1,"parallelism":1,"manualSelector":false,
 				"template":{"metadata":{"labels":{"app":"report"}},"spec":{"restartPolicy":"OnFailure",`+podDefaults+`}}}}},
 		"status":{"lastScheduleTime":"2026-12-20T03:15:00Z"}}`, "15 3 * * *", "Etc/UTC", "Forbid", "OnFailure", "empty_dir")
+	// The state holds this object as dynamic values. The provider completes it
+	// with the types from the definition, and with null for each absent field.
+	resources["apiextensions.k8s.io/v1"] = []string{`{"kind":"CustomResourceDefinition","name":"customresourcedefinitions","namespaced":false,"verbs":["get","list"]}`}
+	responses["/apis/apiextensions.k8s.io/v1/customresourcedefinitions"] = `{"apiVersion":"apiextensions.k8s.io/v1","kind":"CustomResourceDefinitionList","items":[
+		{"apiVersion":"apiextensions.k8s.io/v1","kind":"CustomResourceDefinition","metadata":{"name":"widgets.example.test"},
+			"spec":{"group":"example.test","names":{"kind":"Widget","plural":"widgets"},"scope":"Namespaced","versions":[{"name":"v1","served":true,"storage":true,"schema":{"openAPIV3Schema":{"type":"object","properties":{
+				"spec":{"type":"object","properties":{"size":{"type":"integer"},"enabled":{"type":"boolean"},"note":{"type":"string"},
+					"zones":{"type":"array","items":{"type":"string"}},"limits":{"type":"object","additionalProperties":{"type":"integer"}}}}}}}}]}}]}`
+	responses["/openapi/v2"] = `{"swagger":"2.0","info":{"title":"fixture","version":"1"},"paths":{},"definitions":{"io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta":{"type":"object","properties":{
+		"name":{"type":"string"},"namespace":{"type":"string"},"uid":{"type":"string"},"resourceVersion":{"type":"string"},"finalizers":{"type":"array","items":{"type":"string"}},
+		"labels":{"type":"object","additionalProperties":{"type":"string"}},"annotations":{"type":"object","additionalProperties":{"type":"string"}}}}}}`
+	add("example.test/v1/widgets", "kubernetes_manifest", "",
+		`{"apiVersion":"example.test/v1","kind":"Widget","metadata":{"namespace":"sample","name":"demo","resourceVersion":"153","uid":"widget-1","labels":{"team":"platform"}},
+		"spec":{"size":3,"enabled":false,"zones":["zone-a","zone-b"],"limits":{"cores":8}},"status":{"phase":"Ready"}}`, "platform", "zone-b", "cores")
 	// Only qualify an empty, user-owned Secret. The provider reads data into
 	// state for populated Secrets; an empty plan would not prove redaction.
 	const emptySecret = `{"apiVersion":"v1","kind":"Secret","type":"Opaque","metadata":{"namespace":"sample","name":"empty","resourceVersion":"131","uid":"empty-1"}}`

@@ -67,7 +67,17 @@ def case(key):
         "settings": {},
         "tags": [],
     }
-    details = {zone_path: ZONE, f"{dns}/{record['id']}": record}
+    # The provider declares the flags of a CAA record without a type.
+    issuer = {
+        **record,
+        "id": "d" * 32,
+        "name": "example.test",
+        "type": "CAA",
+        "content": '128 issue "ca.example.test"',
+        "data": {"flags": 128, "tag": "issue", "value": "ca.example.test"},
+        "proxiable": False,
+    }
+    details = {zone_path: ZONE, f"{dns}/{record['id']}": record, f"{dns}/{issuer['id']}": issuer}
 
     def get(path, query):
         if path in details:
@@ -75,10 +85,10 @@ def case(key):
         if path == ZONES:
             return page(query, 50, FOREIGN_ZONE, ZONE)
         if path == dns:
-            return page(query, 100, record)
+            return page(query, 100, record, issuer)
         return None
 
     return cloudflare_case(
-        key, "dns", {"cloudflare_zone": [ZONE["id"]], "cloudflare_dns_record": [record["id"]]},
+        key, "dns", {"cloudflare_zone": [ZONE["id"]], "cloudflare_dns_record": [record["id"], issuer["id"]]},
         [ZONES, dns], list(details), get, account=True,
     )
