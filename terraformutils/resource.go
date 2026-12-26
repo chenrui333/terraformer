@@ -270,7 +270,7 @@ func (c *conversion) convert(r *Resource) error {
 		}
 	}
 
-	attributes, typedErr := typedAttributesAsMap(r.InstanceState.TypedAttributes, ignoreKeys)
+	attributes, typedErr := typedAttributesAsMap(r.InstanceState.TypedAttributes, impliedType, ignoreKeys)
 	if typedErr != nil {
 		if err == nil {
 			return nil
@@ -322,7 +322,7 @@ func resourceTypeConfigAttributes(resourceType string, attributes map[string]int
 	return attributes
 }
 
-func typedAttributesAsMap(raw json.RawMessage, ignoreKeys []*regexp.Regexp) (map[string]interface{}, error) {
+func typedAttributesAsMap(raw json.RawMessage, schemaType cty.Type, ignoreKeys []*regexp.Regexp) (map[string]interface{}, error) {
 	if len(raw) == 0 {
 		return nil, fmt.Errorf("typed attributes are empty")
 	}
@@ -331,6 +331,7 @@ func typedAttributesAsMap(raw json.RawMessage, ignoreKeys []*regexp.Regexp) (map
 	if err != nil {
 		return nil, err
 	}
+	tfcompat.UnwrapDynamic(attributes, schemaType)
 	if len(ignoreKeys) != 0 {
 		parser := FlatmapParser{ignoreKeys: ignoreKeys}
 		parser.filterTypedObject(attributes, "")
@@ -385,7 +386,7 @@ func (c *conversion) encode(r *Resource) error {
 	if err != nil {
 		return err
 	}
-	typedAttributes, err := tfcompat.MarshalTypedAttributesFromValue(value)
+	typedAttributes, err := tfcompat.MarshalTypedAttributesFromValue(value, typ)
 	if err != nil {
 		return err
 	}

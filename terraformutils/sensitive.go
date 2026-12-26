@@ -21,6 +21,7 @@ import (
 type sensitiveField struct {
 	name     string
 	nesting  configschema.NestingMode
+	dynamic  bool             // the state keeps the type of the blocks next to them
 	children []sensitiveField // empty for the sensitive attribute itself
 }
 
@@ -110,20 +111,22 @@ func newSensitiveType(name string, block *configschema.Block) *sensitiveType {
 
 func sensitiveFields(attrs map[string]*configschema.Attribute, blocks map[string]*configschema.NestedBlock) []sensitiveField {
 	var fields []sensitiveField
-	add := func(name string, nesting configschema.NestingMode, children []sensitiveField) {
+	add := func(name string, nesting configschema.NestingMode, dynamic bool, children []sensitiveField) {
 		if len(children) != 0 {
-			fields = append(fields, sensitiveField{name, nesting, children})
+			fields = append(fields, sensitiveField{name, nesting, dynamic, children})
 		}
 	}
 	for name, attr := range attrs {
 		if attr.Sensitive {
 			fields = append(fields, sensitiveField{name: name})
 		} else if attr.NestedType != nil {
-			add(name, attr.NestedType.Nesting, sensitiveFields(attr.NestedType.Attributes, nil))
+			add(name, attr.NestedType.Nesting, false, sensitiveFields(attr.NestedType.Attributes, nil))
 		}
 	}
 	for name, block := range blocks {
-		add(name, block.Nesting, sensitiveFields(block.Attributes, block.BlockTypes))
+		// Terraform cannot give a list or map of such blocks one element type.
+		dynamic := (block.Nesting == configschema.NestingList || block.Nesting == configschema.NestingMap) && block.ImpliedType().HasDynamicTypes()
+		add(name, block.Nesting, dynamic, sensitiveFields(block.Attributes, block.BlockTypes))
 	}
 	sorting.Func(fields, func(a, b sensitiveField) int { return strings.Compare(a.name, b.name) })
 	return fields
@@ -253,6 +256,15 @@ func appendStatePaths(paths []json.RawMessage, parent string, fields []sensitive
 			continue
 		}
 		child := values[f.name]
+		if f.dynamic && len(child) != 0 {
+			var wrapped struct {
+				Value json.RawMessage `json:"value"`
+			}
+			if err := json.Unmarshal(child, &wrapped); err != nil {
+				return nil, err
+			}
+			child = wrapped.Value
+		}
 		if len(child) == 0 {
 			continue
 		}

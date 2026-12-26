@@ -24,7 +24,7 @@ func TestDirectConnectInterfaceKeysAreNotWritten(t *testing.T) {
 				"id": cty.StringVal("dxvif-1"), "vlan": cty.NumberIntVal(101), "bgp_auth_key": cty.StringVal(plantedSecret),
 			})
 			r := terraformutils.NewSimpleResource("dxvif-1", "core", "aws_dx_"+kind+"_virtual_interface", "aws", dxAllowEmptyValues)
-			r.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(refreshed, 0)
+			r.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(refreshed, refreshed.Type(), 0)
 			if err := r.ParseTFstate(terraformutils.NewFlatmapParser(r.InstanceState.Attributes, nil, nil), refreshed.Type()); err != nil {
 				t.Fatal(err)
 			}

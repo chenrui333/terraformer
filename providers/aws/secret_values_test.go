@@ -60,7 +60,7 @@ func TestRefreshedSecretsAreNotPublished(t *testing.T) {
 	refreshed := func(kind, id string, attrs map[string]cty.Value) terraformutils.Resource {
 		attrs["id"] = cty.StringVal(id)
 		r := terraformutils.NewSimpleResource(id, id, kind, "aws", nil)
-		r.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(cty.ObjectVal(attrs), 0)
+		r.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(cty.ObjectVal(attrs), cty.ObjectVal(attrs).Type(), 0)
 		return r
 	}
 	parameter := func(kind string) terraformutils.Resource {

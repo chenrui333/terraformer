@@ -428,8 +428,8 @@ func TestPopulateKubernetesManifestFromObject(t *testing.T) {
 		},
 		TypedAttributes: json.RawMessage(`{
 			"id": "apiVersion=example.com/v1,kind=Widget,name=sample",
-			"manifest": {},
-			"object": {
+			"manifest": {"value": null, "type": ["object", {}]},
+			"object": {"type": "dynamic", "value": {
 				"apiVersion": "example.com/v1",
 				"kind": "Widget",
 				"metadata": {
@@ -446,16 +446,13 @@ func TestPopulateKubernetesManifestFromObject(t *testing.T) {
 				"status": {
 					"phase": "Ready"
 				}
-			}
+			}}
 		}`),
 	}
 
 	populateKubernetesManifestFromObject(kubernetesManifestResourceType, state)
 
-	attributes := map[string]interface{}{}
-	if err := json.Unmarshal(state.TypedAttributes, &attributes); err != nil {
-		t.Fatalf("TypedAttributes unmarshal error = %v", err)
-	}
+	attributes := manifestValues(t, state)
 	manifest, ok := attributes["manifest"].(map[string]interface{})
 	if !ok {
 		t.Fatalf("manifest type = %T, want map[string]interface{}", attributes["manifest"])
@@ -503,29 +500,26 @@ func TestPopulateKubernetesManifestFromObjectPreservesExistingManifest(t *testin
 			"id": "apiVersion=example.com/v1,kind=Widget,name=sample",
 		},
 		TypedAttributes: json.RawMessage(`{
-			"manifest": {
+			"manifest": {"type": "dynamic", "value": {
 				"apiVersion": "example.com/v1",
 				"kind": "Widget",
 				"metadata": {
 					"name": "configured"
 				}
-			},
-			"object": {
+			}},
+			"object": {"type": "dynamic", "value": {
 				"apiVersion": "example.com/v1",
 				"kind": "Widget",
 				"metadata": {
 					"name": "sample"
 				}
-			}
+			}}
 		}`),
 	}
 
 	populateKubernetesManifestFromObject(kubernetesManifestResourceType, state)
 
-	attributes := map[string]interface{}{}
-	if err := json.Unmarshal(state.TypedAttributes, &attributes); err != nil {
-		t.Fatalf("TypedAttributes unmarshal error = %v", err)
-	}
+	attributes := manifestValues(t, state)
 	manifest := attributes["manifest"].(map[string]interface{})
 	metadata := manifest["metadata"].(map[string]interface{})
 	if metadata["name"] != "configured" {
@@ -542,15 +536,12 @@ func TestPopulateKubernetesManifestFromObjectPreservesExistingManifest(t *testin
 
 func TestPopulateKubernetesManifestFromObjectPreservesJSONNumbers(t *testing.T) {
 	state := &tfcompat.InstanceState{
-		TypedAttributes: json.RawMessage("{\"manifest\":{},\"object\":{\"apiVersion\":\"example.com/v1\",\"kind\":\"Widget\",\"metadata\":{\"name\":\"sample\"},\"spec\":{\"bigInteger\":9007199254740993,\"preciseDecimal\":0.1234567890123456789}}}"),
+		TypedAttributes: json.RawMessage("{\"manifest\":null,\"object\":{\"value\":{\"apiVersion\":\"example.com/v1\",\"kind\":\"Widget\",\"metadata\":{\"name\":\"sample\"},\"spec\":{\"bigInteger\":9007199254740993,\"preciseDecimal\":0.1234567890123456789}}}}"),
 	}
 
 	populateKubernetesManifestFromObject(kubernetesManifestResourceType, state)
 
-	attributes, err := typedjson.UnmarshalObject(state.TypedAttributes)
-	if err != nil {
-		t.Fatalf("TypedAttributes unmarshal error = %v", err)
-	}
+	attributes := manifestValues(t, state)
 	manifest := attributes["manifest"].(map[string]interface{})
 	manifestSpec := manifest["spec"].(map[string]interface{})
 	assertJSONNumber(t, manifestSpec["bigInteger"], "9007199254740993")
@@ -754,4 +745,17 @@ func isAttributeIgnored(name string, patterns []string) bool {
 		}
 	}
 	return ignored
+}
+
+func manifestValues(t *testing.T, state *tfcompat.InstanceState) map[string]any {
+	t.Helper()
+	attributes, err := typedjson.UnmarshalObject(state.TypedAttributes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manifest, _ := attributes["manifest"].(map[string]any); manifest["type"] == nil {
+		t.Fatalf("manifest has no type: %v", manifest)
+	}
+	schemaType := cty.Object(map[string]cty.Type{"manifest": cty.DynamicPseudoType, "object": cty.DynamicPseudoType})
+	return tfcompat.UnwrapDynamic(attributes, schemaType).(map[string]any)
 }

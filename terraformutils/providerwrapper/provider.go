@@ -19,7 +19,6 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
-	"github.com/chenrui333/terraformer/terraformutils/typedjson"
 
 	"github.com/zclconf/go-cty/cty"
 	"google.golang.org/grpc"
@@ -300,7 +299,7 @@ func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.I
 		result = verified
 	}
 
-	next := tfcompat.NewInstanceStateShimmedFromValue(result.NewState, int(resourceSchema.Version))
+	next := tfcompat.NewInstanceStateShimmedFromValue(result.NewState, schema.ResourceType(resourceSchema.Block), int(resourceSchema.Version))
 	next.Private = result.Private
 	next.Identity = result.Identity
 	preserveKubernetesManifestID(info.Type, next, state)
@@ -487,22 +486,22 @@ func populateKubernetesManifestFromObject(resourceType string, state *tfcompat.I
 		return
 	}
 
-	attributes, err := typedjson.UnmarshalObject(state.TypedAttributes)
-	if err != nil {
+	var attributes map[string]json.RawMessage
+	if err := json.Unmarshal(state.TypedAttributes, &attributes); err != nil {
 		return
 	}
-
-	object, ok := attributes["object"].(map[string]interface{})
-	changed := false
-	if !manifestHasValue(attributes["manifest"]) && ok && len(object) > 0 {
-		attributes["manifest"] = kubernetesmanifest.ConfigFromObject(object)
-		changed = true
-	}
-
-	if !changed {
+	manifest, err := tfcompat.DynamicValue(attributes["manifest"])
+	if err != nil || manifestHasValue(manifest) {
 		return
 	}
-
+	value, err := tfcompat.DynamicValue(attributes["object"])
+	object, _ := value.(map[string]any)
+	if err != nil || len(object) == 0 {
+		return
+	}
+	if attributes["manifest"], err = tfcompat.MarshalDynamic(kubernetesmanifest.ConfigFromObject(object)); err != nil {
+		return
+	}
 	raw, err := json.Marshal(attributes)
 	if err != nil {
 		return

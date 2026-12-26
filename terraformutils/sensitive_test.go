@@ -30,7 +30,15 @@ func sensitiveTestSchema() *providerproto.GetProviderSchemaResponse {
 			Nesting: nesting, Attributes: map[string]*configschema.Attribute{"token": secret()},
 		}}
 	}
+	loose := configschema.Block{Attributes: map[string]*configschema.Attribute{"any": {Type: cty.DynamicPseudoType, Optional: true}, "password": secret()}}
 	return &providerproto.GetProviderSchemaResponse{ResourceTypes: map[string]configschema.Schema{
+		"demo_dynamic": {Block: &configschema.Block{
+			Attributes: map[string]*configschema.Attribute{"id": plain(), "hidden": {Type: cty.DynamicPseudoType, Optional: true, Sensitive: true}},
+			BlockTypes: map[string]*configschema.NestedBlock{
+				"rule": {Block: loose, Nesting: configschema.NestingList}, "by_key": {Block: loose, Nesting: configschema.NestingMap},
+				"member": {Block: loose, Nesting: configschema.NestingSet}, "one": {Block: loose, Nesting: configschema.NestingSingle},
+			},
+		}},
 		"demo_plain": {Block: &configschema.Block{Attributes: map[string]*configschema.Attribute{"id": plain(), "name": plain()}}},
 		"demo_key": {Block: &configschema.Block{Attributes: map[string]*configschema.Attribute{
 			"id": plain(), "key": secret(), "fingerprint": {Type: cty.String, Computed: true, Sensitive: true},
@@ -96,6 +104,21 @@ func TestStateMarksSchemaSensitiveValues(t *testing.T) {
 				path(attr("member")),
 				path(attr("single"), attr("token")),
 			}},
+		// The type beside a dynamic value is not a step of the path.
+		{"dynamic values", "demo_dynamic", `{"id":"1","hidden":{"value":{"a":"b"},"type":["object",{"a":"string"}]},
+			"rule":{"value":[{"any":true,"password":"p"},{"any":1,"password":null}],"type":["tuple",[["object",{"any":"bool","password":"string"}],["object",{"any":"number","password":"string"}]]]},
+			"by_key":{"value":{"a":{"any":null,"password":"p"}},"type":["object",{"a":["object",{"any":"dynamic","password":"string"}]}]},
+			"member":[{"any":{"value":"x","type":"string"},"password":"p"}],"one":{"any":{"value":"x","type":"string"},"password":"p"}}`,
+			[]string{
+				path(attr("by_key"), index(`"a"`, "string"), attr("password")),
+				path(attr("hidden")),
+				path(attr("member")),
+				path(attr("one"), attr("password")),
+				path(attr("rule"), index("0", "number"), attr("password")),
+				path(attr("rule"), index("1", "number"), attr("password")),
+			}},
+		{"absent dynamic blocks", "demo_dynamic", `{"id":"1","hidden":null,"rule":null,"by_key":{"value":{},"type":["object",{}]},"member":[],"one":null}`,
+			[]string{path(attr("hidden"))}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			want := "null"
