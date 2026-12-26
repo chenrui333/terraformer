@@ -16,15 +16,15 @@ import (
 func TestIncompleteInventory(t *testing.T) {
 	const item = `"vpcs":[{"id":"one","name":"first"}]`
 	for name, handler := range map[string]http.HandlerFunc{
-		"missing start": jsonResponse(`{` + item + `,"next":{"href":"/vpcs?limit=1"}}`),
-		"missing href": jsonResponse(`{` + item + `,"next":{}}`),
-		"invalid query": jsonResponse(`{` + item + `,"next":{"href":"/vpcs?start=%zz"}}`),
-		"empty token": jsonResponse(`{` + item + `,"next":{"href":"?start=%20"}}`),
+		"missing start":   jsonResponse(`{` + item + `,"next":{"href":"/vpcs?limit=1"}}`),
+		"missing href":    jsonResponse(`{` + item + `,"next":{}}`),
+		"invalid query":   jsonResponse(`{` + item + `,"next":{"href":"/vpcs?start=%zz"}}`),
+		"empty token":     jsonResponse(`{` + item + `,"next":{"href":"?start=%20"}}`),
 		"ambiguous token": jsonResponse(`{` + item + `,"next":{"href":"?start=a&start=b"}}`),
-		"early end": jsonResponse(`{` + item + `,"total_count":2}`),
+		"early end":       jsonResponse(`{` + item + `,"total_count":2}`),
 		"later early end": linkedPages("start", item+`,"total_count":2`, `"vpcs":[]`),
-		"overlap": linkedPages("start", item, item),
-		"total changed": linkedPages("start", item+`,"total_count":3`, `"vpcs":[{"id":"two","name":"second"}],"total_count":2`),
+		"overlap":         linkedPages("start", item, item),
+		"total changed":   linkedPages("start", item+`,"total_count":3`, `"vpcs":[{"id":"two","name":"second"}],"total_count":2`),
 		"later failure": func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Query().Has("start") {
 				http.Error(w, "refused", http.StatusForbidden)

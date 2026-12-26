@@ -45,15 +45,19 @@ func cursorPages[T any](list func(*string) (page[T], error), id func(*T) *string
 			}
 			total = p.total
 		}
-		for i := range p.items {
-			key := id(&p.items[i])
-			if key == nil || strings.TrimSpace(*key) == "" {
-				return nil, fmt.Errorf("page %d of %T: item without an ID", n, all)
+		// Catalog wrappers can recur with different children. Its caller
+		// validates service IDs after walking the tree instead.
+		if id != nil {
+			for i := range p.items {
+				key := id(&p.items[i])
+				if key == nil || strings.TrimSpace(*key) == "" {
+					return nil, fmt.Errorf("page %d of %T: item without an ID", n, all)
+				}
+				if seen[*key] {
+					return nil, fmt.Errorf("page %d of %T: repeated item %s", n, all, *key)
+				}
+				seen[*key] = true
 			}
-			if seen[*key] {
-				return nil, fmt.Errorf("page %d of %T: repeated item %s", n, all, *key)
-			}
-			seen[*key] = true
 		}
 		if all == nil {
 			all = p.items
@@ -64,7 +68,9 @@ func cursorPages[T any](list func(*string) (page[T], error), id func(*T) *string
 			return nil, fmt.Errorf("page %d of %T: got %d items, want %d", n, all, len(all), *total)
 		}
 		if p.next == "" {
-			sort.Slice(all, func(i, j int) bool { return *id(&all[i]) < *id(&all[j]) })
+			if id != nil {
+				sort.Slice(all, func(i, j int) bool { return *id(&all[i]) < *id(&all[j]) })
+			}
 			return all, nil
 		}
 		cursor = &p.next
@@ -79,7 +85,8 @@ func linkToken(href *string, key string) (string, error) {
 		return "", fmt.Errorf("missing next page href")
 	}
 	u, err := url.Parse(*href)
-	if err != nil || u.Opaque != "" || u.Fragment != "" || u.User != nil || u.IsAbs() && (u.Host == "" || u.Scheme != "https" && u.Scheme != "http") {
+	if err != nil || strings.ContainsAny(*href, " \t\r\n") || u.Opaque != "" || u.Fragment != "" ||
+		u.User != nil || u.IsAbs() && (u.Host == "" || u.Scheme != "https" && u.Scheme != "http") {
 		return "", fmt.Errorf("invalid next page href")
 	}
 	query, err := url.ParseQuery(u.RawQuery)

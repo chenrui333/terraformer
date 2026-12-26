@@ -219,7 +219,7 @@ func listUsers(sess *session.Session, accountID string) ([]usermanagementv2.User
 		var list struct {
 			NextURL   *string                     `json:"next_url"`
 			Resources []usermanagementv2.UserInfo `json:"resources"`
-			Total     *int64                      `json:"total_count"`
+			Total     *int64                      `json:"total_results"`
 		}
 		response, err := directory.Get(path, &list) //nolint:bodyclose // The client reads and closes the body.
 		var p page[usermanagementv2.UserInfo]

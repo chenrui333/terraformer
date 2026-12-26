@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 
 	bluemix "github.com/IBM-Cloud/bluemix-go"
@@ -47,15 +48,20 @@ func inventoryClient(sess *session.Session, service bluemix.ServiceName, endpoin
 }
 
 func resourcePages[T any](c *client.Client, path string, query url.Values, key string, id func(*T) *string) ([]T, error) {
+	var current int64
 	return cursorPages(func(token *string) (page[T], error) {
 		if token != nil {
 			query.Set(key, *token)
 		}
 		var list struct {
-			Resources []T     `json:"resources"`
-			NextURL   *string `json:"next_url"`
-			Next      *string `json:"next"`
-			Total     *int64  `json:"total_count"`
+			Resources     []T     `json:"resources"`
+			NextURL       *string `json:"next_url"`
+			RowsCount     *int64  `json:"rows_count"`
+			Total         *int64  `json:"total_count"`
+			Next          *string `json:"next"`
+			Offset        *int64  `json:"offset"`
+			Count         *int64  `json:"count"`
+			ResourceCount *int64  `json:"resource_count"`
 		}
 		if _, err := c.Get(path+"?"+query.Encode(), &list); err != nil { //nolint:bodyclose // Bluemix closes the body.
 			return page[T]{}, err
@@ -64,11 +70,19 @@ func resourcePages[T any](c *client.Client, path string, query url.Values, key s
 			return page[T]{}, fmt.Errorf("missing resources in %s", path)
 		}
 		p := page[T]{items: list.Resources, total: list.Total}
-		next := list.NextURL
-		if next == nil {
-			next = list.Next
+		// The catalog's count covers the collection. Its resource_count and
+		// the controller's rows_count describe just this response.
+		next, rows := list.NextURL, list.RowsCount
+		if key == "_offset" {
+			next, rows, p.total = list.Next, list.ResourceCount, list.Count
+			if list.Offset != nil && *list.Offset != current {
+				return p, fmt.Errorf("unexpected catalog page offset")
+			}
 		}
-		if next != nil {
+		if rows != nil && *rows != int64(len(p.items)) {
+			return p, fmt.Errorf("incomplete %s page: got %d items, want %d", path, len(p.items), *rows)
+		}
+		if next != nil && *next != "" {
 			var err error
 			p.next, err = linkToken(next, key)
 			if err != nil {
@@ -76,9 +90,10 @@ func resourcePages[T any](c *client.Client, path string, query url.Values, key s
 			}
 			if key == "_offset" {
 				offset, err := strconv.ParseInt(p.next, 10, 64)
-				if err != nil || offset <= 0 {
-					return p, fmt.Errorf("invalid catalog offset")
+				if err != nil || offset <= current {
+					return p, fmt.Errorf("invalid or non-advancing catalog offset")
 				}
+				current = offset
 				p.next = strconv.FormatInt(offset, 10)
 			}
 		}
@@ -92,7 +107,7 @@ func serviceInstances(sess *session.Session, name string) ([]models.ServiceInsta
 	if err != nil {
 		return nil, err
 	}
-	services, err := resourcePages(catalog, "/api/v1/", url.Values{"q": {name}, "include": {"*"}}, "_offset", func(s *models.Service) *string { return &s.ID })
+	services, err := resourcePages[models.Service](catalog, "/api/v1/", url.Values{"q": {name}, "include": {"*"}}, "_offset", nil)
 	if err != nil {
 		return nil, fmt.Errorf("listing catalog for %s: %w", name, err)
 	}
@@ -112,15 +127,18 @@ func serviceInstances(sess *session.Session, name string) ([]models.ServiceInsta
 	if len(ids) == 0 {
 		return nil, fmt.Errorf("service %q not found in catalog", name)
 	}
+	slices.Sort(ids)
+	for i, id := range ids {
+		if id == "" || i > 0 && id == ids[i-1] {
+			return nil, fmt.Errorf("missing or repeated service ID for %s", name)
+		}
+	}
 	controller, err := inventoryClient(sess, bluemix.ResourceControllerServicev2, locator.ResourceControllerEndpoint)
 	if err != nil {
 		return nil, err
 	}
 	var all []models.ServiceInstanceV2
 	for _, serviceID := range ids {
-		if serviceID == "" {
-			return nil, fmt.Errorf("missing catalog ID for %s", name)
-		}
 		instances, err := resourcePages(controller, "/v2/resource_instances", url.Values{"resource_id": {serviceID}}, "start", func(s *models.ServiceInstanceV2) *string {
 			if s.MetadataType == nil {
 				return nil

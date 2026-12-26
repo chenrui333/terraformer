@@ -111,6 +111,12 @@ func listRuleIDs(client *vpcv1.VpcV1, groupID *string) ([]string, error) {
 	for _, item := range list.Rules {
 		var id *string
 		switch rule := item.(type) {
+		case *vpcv1.SecurityGroupRule:
+			id = rule.ID
+		case *vpcv1.SecurityGroupRuleProtocolIndividual:
+			id = rule.ID
+		case *vpcv1.SecurityGroupRuleProtocolIcmptcpudp:
+			id = rule.ID
 		case *vpcv1.SecurityGroupRuleSecurityGroupRuleProtocolIcmp:
 			id = rule.ID
 		case *vpcv1.SecurityGroupRuleProtocolAny:
@@ -118,7 +124,7 @@ func listRuleIDs(client *vpcv1.VpcV1, groupID *string) ([]string, error) {
 		case *vpcv1.SecurityGroupRuleSecurityGroupRuleProtocolTcpudp:
 			id = rule.ID
 		default:
-			continue
+			return nil, fmt.Errorf("unexpected security group rule type %T", item)
 		}
 		if id == nil || *id == "" {
 			return nil, fmt.Errorf("missing rule ID for security group %s", *groupID)

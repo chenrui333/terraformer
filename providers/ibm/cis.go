@@ -423,7 +423,7 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 
 		zones, err := cisPages(func(number int64) (page[zonesv1.ZoneDetails], error) {
 			list, _, err := zService.ListZones(&zonesv1.ListZonesOptions{Page: &number, PerPage: &maxPerPage})
-if err != nil || list == nil {
+			if err != nil || list == nil {
 				return page[zonesv1.ZoneDetails]{}, pageError(err)
 			}
 			if list.ResultInfo == nil {
@@ -531,7 +531,7 @@ if err != nil || list == nil {
 
 			dnsRecords, err := cisPages(func(number int64) (page[dnsrecordsv1.DnsrecordDetails], error) {
 				list, _, err := dnsService.ListAllDnsRecords(&dnsrecordsv1.ListAllDnsRecordsOptions{Page: &number, PerPage: &maxPerPage})
-if err != nil || list == nil {
+				if err != nil || list == nil {
 					return page[dnsrecordsv1.DnsrecordDetails]{}, pageError(err)
 				}
 				if list.ResultInfo == nil {
@@ -559,7 +559,7 @@ if err != nil || list == nil {
 			}
 			wafPackages, err := cisPages(func(number int64) (page[wafrulepackagesapiv1.WafPackagesResponseResultItem], error) {
 				list, _, err := cisWAFPackageClient.ListWafPackages(&wafrulepackagesapiv1.ListWafPackagesOptions{Page: &number, PerPage: &perPage})
-if err != nil || list == nil {
+				if err != nil || list == nil {
 					return page[wafrulepackagesapiv1.WafPackagesResponseResultItem]{}, pageError(err)
 				}
 				if list.ResultInfo == nil {
@@ -601,7 +601,7 @@ if err != nil || list == nil {
 						list, _, err := cisWAFGroupClient.ListWafRuleGroups(&wafrulegroupsapiv1.ListWafRuleGroupsOptions{
 							PkgID: wafPkg.Result.ID, Page: &number, PerPage: &perPage,
 						})
-if err != nil || list == nil {
+						if err != nil || list == nil {
 							return page[wafrulegroupsapiv1.WafRuleProperties]{}, pageError(err)
 						}
 						if list.ResultInfo == nil {
@@ -637,7 +637,7 @@ if err != nil || list == nil {
 				if number == 1 { // A later refusal is not a missing feature.
 					response = current
 				}
-if err != nil || list == nil {
+				if err != nil || list == nil {
 					return page[zoneratelimitsv1.RatelimitObject]{}, pageError(err)
 				}
 				if list.ResultInfo == nil {
@@ -671,7 +671,7 @@ if err != nil || list == nil {
 
 			lockdowns, err := cisPages(func(number int64) (page[zonelockdownv1.LockdownObject], error) {
 				list, _, err := fService.ListAllZoneLockownRules(&zonelockdownv1.ListAllZoneLockownRulesOptions{Page: &number, PerPage: &perPage})
-if err != nil || list == nil {
+				if err != nil || list == nil {
 					return page[zonelockdownv1.LockdownObject]{}, pageError(err)
 				}
 				if list.ResultInfo == nil {
@@ -705,7 +705,7 @@ if err != nil || list == nil {
 
 			accessRules, err := cisPages(func(number int64) (page[zonefirewallaccessrulesv1.ZoneAccessRuleObject], error) {
 				list, _, err := fAccessService.ListAllZoneAccessRules(&zonefirewallaccessrulesv1.ListAllZoneAccessRulesOptions{Page: &number, PerPage: &perPage})
-if err != nil || list == nil {
+				if err != nil || list == nil {
 					return page[zonefirewallaccessrulesv1.ZoneAccessRuleObject]{}, pageError(err)
 				}
 				if list.ResultInfo == nil {
@@ -741,7 +741,7 @@ if err != nil || list == nil {
 
 			userAgentRules, err := cisPages(func(number int64) (page[useragentblockingrulesv1.UseragentRuleObject], error) {
 				list, _, err := fUAService.ListAllZoneUserAgentRules(&useragentblockingrulesv1.ListAllZoneUserAgentRulesOptions{Page: &number, PerPage: &perPage})
-if err != nil || list == nil {
+				if err != nil || list == nil {
 					return page[useragentblockingrulesv1.UseragentRuleObject]{}, pageError(err)
 				}
 				if list.ResultInfo == nil {
@@ -779,16 +779,22 @@ if err != nil || list == nil {
 				return err
 			}
 
-			for _, el := range edgeActionResonse.Result {
-				if el.Routes != nil {
-					for _, elT := range el.Routes {
-						g.Resources = append(g.Resources, g.loadEdgeFunctionAction(crn, *z.ID, *elT.Script, domainDependsOn))
-						action := parentID("ibm_cis_edge_functions_action", *elT.Script+":"+*z.ID+":"+crn)
-						edgeFunctionActionDependsOn := makeDependsOn(domainDependsOn,
-							action)
-
-						g.Resources = append(g.Resources, g.loadEdgeFunctionTrigger(crn, *z.ID, *elT.ID, edgeFunctionActionDependsOn))
+			// Several routes in a zone can refer to the same script. Import
+			// the action once and keep every route's dependency on it.
+			actions := make(map[string][]string)
+			for _, script := range edgeActionResonse.Result {
+				for _, route := range script.Routes {
+					if route.Script == nil || route.ID == nil {
+						return fmt.Errorf("incomplete CIS route in zone %s", zoneID)
 					}
+					deps := actions[*route.Script]
+					if deps == nil {
+						action := g.loadEdgeFunctionAction(crn, zoneID, *route.Script, domainDependsOn)
+						g.Resources = append(g.Resources, action)
+						deps = makeDependsOn(domainDependsOn, parentID(action.InstanceInfo.Type, action.InstanceState.ID))
+						actions[*route.Script] = deps
+					}
+					g.Resources = append(g.Resources, g.loadEdgeFunctionTrigger(crn, zoneID, *route.ID, deps))
 				}
 			}
 
