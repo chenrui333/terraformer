@@ -36,6 +36,7 @@ private review for comparison:
 ```sh
 (
   umask 077
+  set -C # Fail if review-2.json exists; its old permissions would be kept.
   terraformer migration-review --source east.json --destination west.json \
     --mapping pairs.json --state east.tfstate --bind 1:aws:111111111111:us-east-1 \
     --destination-state west.tfstate --destination-bind 1:aws:222222222222:us-west-2 \
@@ -45,7 +46,8 @@ private review for comparison:
 )
 ```
 
-Create `review-1.json` the same way from an earlier pair of snapshots.
+Create `review-1.json` the same way from an earlier pair of snapshots, using a
+new file each time.
 `migration-diff` rejects redacted reviews because it cannot join them safely.
 
 ### Upgrade and evidence boundaries
