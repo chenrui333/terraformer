@@ -263,6 +263,8 @@ func TestNewOpenSearchConnections(t *testing.T) {
 		RemoteDomainInfo: openSearchTestDomainInfo("remote", "222222222222", "us-west-2"),
 	})
 	assertOpenSearchResource(t, outbound, ok, "conn-123", openSearchResourceName("outbound-connection", "analytics", "conn-123"), openSearchOutboundConnectionResourceType)
+	// The provider never reads this argument, and a change to it replaces the connection.
+	assertOpenSearchAttribute(t, outbound, "accept_connection", "false")
 	assertOpenSearchAttribute(t, outbound, "local_domain_info.0.domain_name", "local")
 	assertOpenSearchAttribute(t, outbound, "connection_properties.0.cross_cluster_search.0.skip_unavailable", "ENABLED")
 

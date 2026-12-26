@@ -380,6 +380,9 @@ func newOpenSearchOutboundConnectionResource(connection opensearchtypes.Outbound
 	}
 	attributes := map[string]string{
 		"connection_alias": StringValue(connection.ConnectionAlias),
+		// Discovery cannot show that this configuration accepted the connection.
+		// The provider never reads the argument, and changing it forces replacement.
+		"accept_connection": "false",
 	}
 	if connection.ConnectionMode != "" {
 		attributes["connection_mode"] = string(connection.ConnectionMode)
