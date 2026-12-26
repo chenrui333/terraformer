@@ -4,6 +4,8 @@ package cloudflare
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -13,6 +15,22 @@ type CloudflareProvider struct { //nolint
 }
 
 func (p *CloudflareProvider) Init(_ []string) error {
+	return nil
+}
+
+// ValidateFilters stops an exact request for a type that Cloudflare retired
+// from matching nothing and succeeding.
+func (*CloudflareProvider) ValidateFilters(raw, _ []string) error {
+	filters, err := terraformutils.ParseFilters(raw)
+	if err != nil {
+		return err
+	}
+	for _, f := range filters {
+		switch kind := strings.TrimPrefix(f.ServiceName, "cloudflare_"); kind {
+		case "filter", "firewall_rule", "rate_limit":
+			return fmt.Errorf("cloudflare: Cloudflare retired cloudflare_%s on June 15, 2025; remove the filter and import these rules as cloudflare_ruleset with --resources=ruleset", kind)
+		}
+	}
 	return nil
 }
 

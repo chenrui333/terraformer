@@ -69,9 +69,6 @@ List of supported Cloudflare services:
   through `cloudflare_email_routing_dns`.
 * `firewall`
   * `cloudflare_access_rule`
-  * `cloudflare_filter`
-  * `cloudflare_firewall_rule`
-  * `cloudflare_rate_limit`
   * `cloudflare_zone_lockdown`
 * `lists`
   * `cloudflare_list`
@@ -245,3 +242,36 @@ List of supported Cloudflare services:
 
 Unsupported and deferred Cloudflare import decisions are tracked in
 [unsupported_resources.json](../providers/cloudflare/unsupported_resources.json).
+
+### Firewall rules, filters and old rate limits
+
+Cloudflare ended support for `cloudflare_firewall_rule`, `cloudflare_filter`
+([notice](https://developers.cloudflare.com/waf/reference/legacy/firewall-rules-upgrade/))
+and `cloudflare_rate_limit`
+([notice](https://developers.cloudflare.com/waf/reference/legacy/old-rate-limiting/upgrade/))
+on June 15, 2025, and converted the rules to rulesets. `firewall` no longer
+imports them. Filters and saved plans that name these types stop with an error.
+
+Import the converted rules from the zone:
+
+```sh
+./terraformer import cloudflare --resources=ruleset
+```
+
+| Old type | Replacement in `cloudflare_ruleset` |
+| --- | --- |
+| `cloudflare_firewall_rule` and its `cloudflare_filter` | `http_request_firewall_custom` phase |
+| `cloudflare_rate_limit` | `http_ratelimit` phase |
+
+One ruleset holds every rule of its phase. Rule IDs change, and `allow` and
+`bypass` actions become `skip`. A rule that Cloudflare could not convert is
+missing from the ruleset; ask your Cloudflare account team about it.
+
+If your Terraform state still has the old types:
+
+1. Import the ruleset and check that `terraform plan` shows no change for it.
+2. Remove the old addresses with
+   [`terraform state rm`](https://developer.hashicorp.com/terraform/cli/commands/state/rm).
+   Use `-dry-run` first.
+3. Only then delete the old blocks from your configuration, so that Terraform
+   does not try to destroy them.

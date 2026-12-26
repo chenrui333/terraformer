@@ -58,7 +58,7 @@ func (plan *ImportPlan) checkSelectors() error {
 		resource = azuremigration.CheckResource
 	case "google", "google-beta":
 		service, resource = gcpmigration.CheckSelector, gcpmigration.CheckSelector
-	case "github", "gitlab", "keycloak", "ibm", "vault", "okta", "rabbitmq", "tencentcloud":
+	case "cloudflare", "github", "gitlab", "keycloak", "ibm", "vault", "okta", "rabbitmq", "tencentcloud":
 		service, resource = plan.checkRetiredName, plan.checkRetiredName
 	case "datadog":
 		service, resource = migration.CheckService, migration.CheckService

@@ -159,9 +159,6 @@ type PaginationOptions struct {
 	Page    int    `url:"page,omitempty"`
 	PerPage int    `url:"per_page,omitempty"`
 	Cursor  string `url:"cursor,omitempty"`
-
-	// Rate limits may report only a page size and count, without totals.
-	untilShortPage bool
 }
 
 type RawResponse struct {
@@ -421,21 +418,6 @@ func listWithPaginationOptions[T any](ctx context.Context, api *API, endpoint st
 		}
 		results = append(results, pageResults...)
 		more := info.Cursor != "" || info.Cursors.After != "" || info.HasMorePages()
-		if !more && params.untilShortPage && params.Page > 0 && expectedPages == 0 && expectedCount == nil {
-			switch {
-			case info.PerPage <= 0:
-				if params.Page > 1 || len(pageResults) >= params.PerPage {
-					return nil, info, errors.New("incomplete Cloudflare pagination: missing page size")
-				}
-			case len(pageResults) > info.PerPage:
-				return nil, info, errors.New("incomplete Cloudflare pagination: oversized page")
-			case len(pageResults) == info.PerPage:
-				if info.Page != params.Page {
-					return nil, info, errors.New("incomplete Cloudflare pagination: missing page number")
-				}
-				more = true
-			}
-		}
 		if !more {
 			if pagesRead < expectedPages {
 				return nil, info, fmt.Errorf("incomplete Cloudflare pagination: got %d of %d pages", pagesRead, expectedPages)
@@ -686,10 +668,6 @@ func (api *API) ListZoneAccessRules(ctx context.Context, zoneID string, _ Access
 	return response, err
 }
 
-type FilterListParams struct {
-	PaginationOptions
-}
-
 type List struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
@@ -717,41 +695,6 @@ type ListItemRedirect struct {
 	PreserveQueryString *bool  `json:"preserve_query_string"`
 	StatusCode          *int   `json:"status_code"`
 	SubpathMatching     *bool  `json:"subpath_matching"`
-}
-
-type Filter struct {
-	ID          string `json:"id"`
-	Description string `json:"description"`
-}
-
-func (api *API) Filters(ctx context.Context, rc *ResourceContainer, params FilterListParams) ([]Filter, *ResultInfo, error) {
-	return listWithPaginationOptions[Filter](ctx, api, rc.URLFragment()+"/filters", params.PaginationOptions, firewallListDefaultPageSize)
-}
-
-type FirewallRuleListParams struct {
-	PaginationOptions
-}
-
-type FirewallRule struct {
-	ID          string `json:"id"`
-	Description string `json:"description"`
-}
-
-func (api *API) FirewallRules(ctx context.Context, rc *ResourceContainer, params FirewallRuleListParams) ([]FirewallRule, *ResultInfo, error) {
-	return listWithPaginationOptions[FirewallRule](ctx, api, rc.URLFragment()+"/firewall/rules", params.PaginationOptions, firewallListDefaultPageSize)
-}
-
-type RateLimit struct {
-	ID          string `json:"id"`
-	Description string `json:"description"`
-}
-
-const listRateLimitsDefaultPageSize = 100
-
-func (api *API) ListAllRateLimits(ctx context.Context, zoneID string) ([]RateLimit, error) {
-	endpoint := "/zones/" + url.PathEscape(zoneID) + "/rate_limits"
-	limits, _, err := listWithPaginationOptions[RateLimit](ctx, api, endpoint, PaginationOptions{untilShortPage: true}, listRateLimitsDefaultPageSize)
-	return limits, err
 }
 
 type PageRule struct {
