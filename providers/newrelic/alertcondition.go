@@ -81,9 +81,14 @@ func (g *AlertConditionGenerator) InitResources() error {
 	return nil
 }
 
+// omitUnsetNumbers leaves out numbers that a condition does not have. The
+// deprecated duration is unset when a term has a threshold duration.
+func (s *NewRelicService) omitUnsetNumbers() {
+	s.OmitZero("newrelic_alert_condition", "violation_close_timer")
+	s.OmitZero("newrelic_nrql_alert_condition", "critical.duration", "expiration_duration", "term.duration", "warning.duration")
+}
+
 func (g *AlertConditionGenerator) PostConvertHook() error {
-	g.OmitZero("newrelic_alert_condition", "violation_close_timer")
-	// The deprecated duration is unset when a term has a threshold duration.
-	g.OmitZero("newrelic_nrql_alert_condition", "critical.duration", "expiration_duration", "term.duration", "warning.duration")
+	g.omitUnsetNumbers()
 	return nil
 }

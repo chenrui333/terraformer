@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""A NRQL condition whose terms have no value for the deprecated duration."""
+"""All alert groups, with a NRQL condition that has no value for the deprecated duration."""
 import json
 
 
@@ -9,6 +9,7 @@ def case(key):
     account_id = 1234567
     policy_id, condition_id = 17531, 24680
     policies, conditions, nrql = ('/v2/alerts_policies.json', '/v2/alerts_conditions.json', '/v2/alerts_nrql_conditions.json')
+    channels = '/v2/alerts_channels.json'
     graph = '/graphql'
 
     def term(priority, threshold):
@@ -35,6 +36,8 @@ def case(key):
             return 403, {'error': {'title': 'invalid key'}}
         if method == 'GET' and path == policies:
             return 200, {'policies': [{'id': policy_id, 'name': policy['name'], 'incident_preference': 'PER_CONDITION'}]}
+        if method == 'GET' and path == channels:
+            return 200, {'channels': []}
         if method == 'GET' and query.get('policy_id') == [str(policy_id)]:
             if path == conditions:
                 return 200, {'conditions': []}
@@ -51,7 +54,7 @@ def case(key):
             return 200, {'data': {'actor': {'account': {'alerts': found}}}}
         return None
 
-    return dict(args=[key, '--resources=alert_condition'], hosts=[api],
+    return dict(args=[key, '--resources=alert'], hosts=[api],
                 env={'NEW_RELIC_API_KEY': token, 'NEW_RELIC_ACCOUNT_ID': str(account_id)}, sensitive=[token],
-                expected={'newrelic_nrql_alert_condition': [f'{policy_id}:{condition_id}']},
-                route=route, discovery=[policies, conditions, nrql], reads=[graph])
+                expected={'newrelic_alert_policy': [str(policy_id)], 'newrelic_nrql_alert_condition': [f'{policy_id}:{condition_id}']},
+                route=route, discovery=[channels, policies, conditions, nrql], reads=[graph])
