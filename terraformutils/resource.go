@@ -24,7 +24,7 @@ import (
 type Resource struct {
 	InstanceInfo      *tfcompat.InstanceInfo
 	InstanceState     *tfcompat.InstanceState
-	Outputs           map[string]*tfcompat.OutputState `json:",omitempty"`
+	Outputs           Outputs `json:",omitempty"`
 	ResourceName      string
 	Provider          string
 	Item              map[string]interface{} // Preserve empty configuration blocks in saved plans.

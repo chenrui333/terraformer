@@ -210,31 +210,18 @@ func (m *assessManifest) review(now time.Time, keep bool) (assurance.Input, erro
 	if in.Progress, err = previous.Compare(current, true); err != nil {
 		return in, manifestError(inputError{"previous", err})
 	}
-	in.Previous = &previous.Report
+	// Drop the index of the previous review with the rest of it.
+	report := previous.Report
+	in.Previous = &report
 	return in, nil
 }
 
-// prepare rejects a review to keep if a later comparison would refuse it. It
-// never holds the encoded review, which can be larger than the review itself.
+// prepare rejects a review to keep if a later comparison would refuse it.
 func prepare(report migration.Report, keep bool) (migration.PrivateReview, error) {
-	if !keep {
-		return migration.IndexReview(report)
+	if keep {
+		return migration.IndexWritable(report)
 	}
-	r, w := io.Pipe()
-	done := make(chan error)
-	go func() {
-		err := report.Render(w, "json")
-		w.Close()
-		done <- err
-	}()
-	current, err := migration.ReadPrevious(r)
-	// Stop a writer blocked on an early rejection before waiting for it.
-	// Its closed-pipe error is a consequence, not the reason for rejection.
-	r.Close()
-	if encodeErr := <-done; encodeErr != nil && !errors.Is(encodeErr, io.ErrClosedPipe) {
-		return migration.PrivateReview{}, errors.New("cannot serialize private review")
-	}
-	return current, err
+	return migration.IndexReview(report)
 }
 
 // publish keeps the private file only if the redacted report was delivered.
@@ -272,7 +259,12 @@ func createPrivate(path string) (privateFile, error) {
 // withPrivate saves a file before deliver runs, and removes it again if either
 // fails or a signal arrives. An empty path saves nothing.
 func withPrivate(parent context.Context, path string, save func(io.Writer) error, create func(string) (privateFile, error), deliver func(context.Context) error) (err error) {
-	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	// Under nohup, registering SIGHUP would stop ignoring it.
+	if !signal.Ignored(syscall.SIGHUP) {
+		signals = append(signals, syscall.SIGHUP)
+	}
+	ctx, stop := signal.NotifyContext(parent, signals...)
 	defer stop()
 	context.AfterFunc(ctx, stop) // a second interrupt still terminates
 	if path != "" {

@@ -32,10 +32,10 @@ func TestAuroraMembershipReview(t *testing.T) {
 				t.Fatalf("lost topology: %+v, %v", full, err)
 			}
 			r, err := BuildMigration(inputs)
-			if err != nil || r.Edges.Len() != 2 || len(r.MigrationOrder) != 2 || r.MigrationOrder[0].Cycle || r.MigrationOrder[1].Cycle {
+			if err != nil || r.Edges.Len() != 2 || r.MigrationOrder.Len() != 2 || r.MigrationOrder.Groups()[0].Cycle || r.MigrationOrder.Groups()[1].Cycle {
 				t.Fatalf("incorrect migration prerequisites: %+v, %v", r, err)
 			}
-			if r.MigrationOrder[0].Members[0] != "aws/111111111111/us-east-1/aws_rds_cluster/database" || slices.Collect(r.Edges.All())[0].To != "aws/111111111111/us-east-1/aws_rds_cluster_instance/unobserved" {
+			if r.MigrationOrder.Groups()[0].Members[0] != "aws/111111111111/us-east-1/aws_rds_cluster/database" || slices.Collect(r.Edges.All())[0].To != "aws/111111111111/us-east-1/aws_rds_cluster_instance/unobserved" {
 				t.Fatalf("lost cluster order or unresolved member: %+v", r)
 			}
 		})
@@ -94,7 +94,7 @@ func TestTransitDefaultTableReview(t *testing.T) {
 }
 
 func hasCycle(r Report) bool {
-	return slices.ContainsFunc(r.MigrationOrder, func(g Group) bool { return g.Cycle })
+	return slices.ContainsFunc(r.MigrationOrder.Groups(), func(g Group) bool { return g.Cycle })
 }
 
 func TestMutualGroupsStayCyclic(t *testing.T) {
@@ -108,7 +108,7 @@ func TestMutualGroupsStayCyclic(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, err := BuildMigration([]inventory.Snapshot{s})
-	if err != nil || r.Edges.Len() != 2 || len(r.MigrationOrder) != 1 || !hasCycle(r) {
+	if err != nil || r.Edges.Len() != 2 || r.MigrationOrder.Len() != 1 || !hasCycle(r) {
 		t.Fatalf("mutual references were ordered: %+v, %v", r, err)
 	}
 }

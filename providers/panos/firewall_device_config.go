@@ -96,3 +96,22 @@ func (g *FirewallDeviceConfigGenerator) InitResources() error {
 
 	return g.err
 }
+
+// PostConvertHook leaves out the NTP keys. PAN-OS returns them encrypted with
+// its master key, which has a public default. They are optional and computed,
+// and the provider merges its settings into those of the device, so an update
+// without them keeps them.
+func (g *FirewallDeviceConfigGenerator) PostConvertHook() error {
+	for i := range g.Resources {
+		r := &g.Resources[i]
+		if r.InstanceInfo.Type != "panos_general_settings" {
+			continue
+		}
+		for _, key := range []string{"ntp_primary_auth_key", "ntp_secondary_auth_key"} {
+			if err := r.RemoveAttribute(key); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

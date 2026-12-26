@@ -45,7 +45,7 @@ func TestScopedTraversal(t *testing.T) {
 					t.Fatal(err)
 				}
 				group := map[string]int{}
-				for g, component := range r.MigrationOrder {
+				for g, component := range r.MigrationOrder.Groups() {
 					for _, key := range component.Members {
 						group[key] = g
 					}
@@ -53,13 +53,13 @@ func TestScopedTraversal(t *testing.T) {
 				for i, from := range ids {
 					g, ok := group[prefix+from]
 					want := i == root || reverse && paths[i][root] || !reverse && paths[root][i]
-					if ok != want || ok && r.MigrationOrder[g].Cycle != paths[i][i] {
-						t.Fatalf("graph=%09b root=%s reverse=%t node=%s groups=%v", mask, id, reverse, from, r.MigrationOrder)
+					if ok != want || ok && r.MigrationOrder.Groups()[g].Cycle != paths[i][i] {
+						t.Fatalf("graph=%09b root=%s reverse=%t node=%s groups=%v", mask, id, reverse, from, r.MigrationOrder.Groups())
 					}
 					for j, to := range ids {
 						h, included := group[prefix+to]
 						if ok && included && paths[i][j] && (g < h || (g == h) != paths[j][i]) {
-							t.Fatalf("graph=%09b: dependency %s -> %s ordered incorrectly: %v", mask, from, to, r.MigrationOrder)
+							t.Fatalf("graph=%09b: dependency %s -> %s ordered incorrectly: %v", mask, from, to, r.MigrationOrder.Groups())
 						}
 					}
 				}

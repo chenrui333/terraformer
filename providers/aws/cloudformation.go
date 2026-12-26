@@ -118,7 +118,7 @@ func (g *CloudFormationGenerator) PostConvertHook() error {
 			// is computed, so it can stay in state without planning a change.
 			if resource.Item["auto_deployment"] != nil {
 				delete(resource.Item, "execution_role_name")
-				if err := removeStateAttribute(resource, "administration_role_arn"); err != nil {
+				if err := resource.RemoveAttribute("administration_role_arn"); err != nil {
 					return err
 				}
 			}

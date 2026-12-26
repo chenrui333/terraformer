@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package terraformutils
+
+import (
+	"encoding/json"
+	"reflect"
+	"testing"
+)
+
+func TestRemoveAttribute(t *testing.T) {
+	newResource := func() Resource {
+		r := NewSimpleResource("one", "one", "demo_item", "demo", nil)
+		r.Item = map[string]any{"key": "s", "keys": "kept", "login": []any{map[string]any{"user": "a", "key": "s"}, map[string]any{"user": "b"}}}
+		r.InstanceState.Attributes = map[string]string{
+			"key": "s", "keys": "kept", "login.#": "2", "login.0.user": "a", "login.0.key": "s", "login.1.user": "b",
+		}
+		r.InstanceState.SetTypedAttributes(json.RawMessage(`{"key":"s","keys":"kept","size":9007199254740993,"login":[{"user":"a","key":"s"},{"user":"b","key":null}]}`))
+		return r
+	}
+	for _, tc := range []struct {
+		path, typed string
+		item        map[string]any
+		gone        string
+	}{
+		{"key", `{"key":null,"keys":"kept","login":[{"key":"s","user":"a"},{"key":null,"user":"b"}],"size":9007199254740993}`,
+			map[string]any{"keys": "kept", "login": []any{map[string]any{"user": "a", "key": "s"}, map[string]any{"user": "b"}}}, "key"},
+		{"login.key", `{"key":"s","keys":"kept","login":[{"key":null,"user":"a"},{"key":null,"user":"b"}],"size":9007199254740993}`,
+			map[string]any{"key": "s", "keys": "kept", "login": []any{map[string]any{"user": "a"}, map[string]any{"user": "b"}}}, "login.0.key"},
+	} {
+		r := newResource()
+		want := newResource().InstanceState.Attributes
+		delete(want, tc.gone)
+		if err := r.RemoveAttribute(tc.path); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(r.Item, tc.item) {
+			t.Errorf("%s: configuration = %v", tc.path, r.Item)
+		}
+		if !reflect.DeepEqual(r.InstanceState.Attributes, want) {
+			t.Errorf("%s: state = %v", tc.path, r.InstanceState.Attributes)
+		}
+		if string(r.InstanceState.TypedAttributes) != tc.typed || !r.InstanceState.HasCurrentTypedAttributes() {
+			t.Errorf("%s: typed state = %s", tc.path, r.InstanceState.TypedAttributes)
+		}
+	}
+	r := newResource()
+	before := string(r.InstanceState.TypedAttributes)
+	if err := r.RemoveAttribute("absent.key"); err != nil || string(r.InstanceState.TypedAttributes) != before {
+		t.Errorf("an absent attribute changed the state to %s, %v", r.InstanceState.TypedAttributes, err)
+	}
+}

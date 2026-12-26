@@ -26,5 +26,6 @@ List of supported Myra Security services:
   * `myrasec_redirect`
 * `settings`
   * `myrasec_settings`
+  * Settings with a CSP nonce key are skipped, or rejected if selected by exact ID, because Myra returns the key.
 * `waf_rule`
   * `myrasec_waf_rule`

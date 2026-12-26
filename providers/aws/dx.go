@@ -466,7 +466,7 @@ func (g *DirectConnectGenerator) PostConvertHook() error {
 		switch r.InstanceInfo.Type {
 		case directConnectPrivateVirtualInterfaceResourceType, directConnectPublicVirtualInterfaceResourceType,
 			directConnectTransitVirtualInterfaceResourceType:
-			if err := removeStateAttribute(r, "bgp_auth_key"); err != nil {
+			if err := r.RemoveAttribute("bgp_auth_key"); err != nil {
 				return err
 			}
 		}

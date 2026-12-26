@@ -5,10 +5,12 @@ package inventory
 
 import (
 	"cmp"
+	"encoding/binary"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 
@@ -173,11 +175,56 @@ func Decode(input io.Reader, dst any) error {
 	return decodeLimited(input, dst, 512<<20)
 }
 
+// configs decodes the settings of each resource. Many resources of an account
+// have the same ones, so equal maps are shared. Nothing may modify them.
+type configs struct {
+	seen map[string]map[string]string
+	next config
+	keys []string
+	text []byte
+}
+
+// config has the wire format of Resource.Config, but not its decoder.
+type config map[string]string
+
+// Settings that never repeat must not fill memory with their text.
+const maxConfigs = 1024
+
+func (c *configs) decode(d *jsontext.Decoder, dst *map[string]string) error {
+	clear(c.next)
+	if err := json.UnmarshalDecode(d, &c.next); err != nil {
+		return err
+	}
+	c.keys, c.text = c.keys[:0], c.text[:0]
+	for key := range c.next {
+		c.keys = append(c.keys, key)
+	}
+	slices.Sort(c.keys)
+	for _, key := range c.keys {
+		for _, s := range [...]string{key, c.next[key]} {
+			c.text = append(binary.AppendUvarint(c.text, uint64(len(s))), s...)
+		}
+	}
+	shared, ok := c.seen[string(c.text)]
+	if !ok {
+		shared = make(map[string]string, len(c.next))
+		maps.Copy(shared, c.next)
+		if len(c.seen) == maxConfigs {
+			clear(c.seen)
+		}
+		c.seen[string(c.text)] = shared
+	}
+	*dst = shared
+	return nil
+}
+
 func decodeLimited(input io.Reader, dst any, limit int64) error {
 	// Stream into the fixed-depth schema. Read one extra byte so a valid
 	// prefix ending at the limit cannot hide trailing input.
 	r := &io.LimitedReader{R: input, N: limit + 1}
-	err := json.UnmarshalRead(r, dst, json.RejectUnknownMembers(true), json.WithUnmarshalers(inventoryValues))
+	shared := configs{seen: make(map[string]map[string]string), next: make(config)}
+	err := json.UnmarshalRead(r, dst, json.RejectUnknownMembers(true), json.WithUnmarshalers(
+		json.JoinUnmarshalers(json.UnmarshalFromFunc(shared.decode), inventoryValues)))
 	if r.N == 0 {
 		return errors.New("inventory input exceeds size limit")
 	}
@@ -197,6 +244,17 @@ func Read(input io.Reader) (Snapshot, error) {
 	}
 	if err := s.Normalize(); err != nil {
 		return Snapshot{}, err
+	}
+	// The decoder doubles a list until it fits. Snapshots live long enough to
+	// return the rest, which is up to half of a large inventory's links.
+	for i := range s.Collections {
+		c := &s.Collections[i]
+		c.Resources = slices.Clone(c.Resources)
+		for j := range c.Resources {
+			if r := &c.Resources[j]; len(r.Links) < cap(r.Links) {
+				r.Links = slices.Clone(r.Links)
+			}
+		}
 	}
 	return s, nil
 }

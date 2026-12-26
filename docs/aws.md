@@ -291,6 +291,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
 *   `codepipeline`
     * `aws_codepipeline`
     * `aws_codepipeline_webhook`
+    * GitHub webhooks are skipped, or rejected if selected by exact ID. AWS redacts their secret token, and Terraform would replace the real token with the redacted text.
 *   `cognito`
     * `aws_cognito_identity_pool`
     * `aws_cognito_identity_pool_roles_attachment`
@@ -357,7 +358,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_dms_replication_subnet_group`
     * `aws_dms_replication_task`
     * `aws_dms_s3_endpoint`
-    * DMS instances, endpoints and tasks use their identifiers, not their ARNs, as import IDs. Tasks retain references to the instance and endpoint ARNs. DMS-managed read-only endpoints and subnet groups are skipped. Prefer Secrets Manager references or IAM roles: DMS does not return connection passwords.
+    * DMS instances, endpoints and tasks use their identifiers, not their ARNs, as import IDs. Tasks retain references to the instance and endpoint ARNs. DMS-managed read-only endpoints and subnet groups are skipped. Prefer Secrets Manager references or IAM roles: DMS does not return connection passwords. Kafka endpoints with a client key password are skipped, or rejected if selected by exact ID.
     * Use `--filter=dms_endpoint=orders` to discover one endpoint without listing tasks, instances or other DMS resource types. Combine it with `--filter=dms_s3_endpoint=archive` to select both endpoint kinds.
     * Certificates are written as AWS returns them, including Oracle wallets. Terraformer warns about them.
 *   `docdb`
@@ -514,6 +515,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * Only domains running an Elasticsearch engine are imported. Use `opensearch` for OpenSearch engines.
 *   `firehose`
     * `aws_kinesis_firehose_delivery_stream`
+    * Streams with a Splunk HEC token are skipped, or rejected if selected by exact ID, because AWS returns the token in plain text. Streams that read the token from Secrets Manager are imported.
 *   `globalaccelerator`
     * `aws_globalaccelerator_accelerator`
     * `aws_globalaccelerator_cross_account_attachment`

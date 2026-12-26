@@ -77,13 +77,14 @@ const hclChunk = 32 << 10
 // no more than one chunk or block has to be resident.
 func WriteHCLBlocks(dst io.Writer, blocks iter.Seq[HCLBlock], sorted bool) error {
 	var b bytes.Buffer
+	var keys []string // Reused by each block.
 	first := true
 	for block := range blocks {
 		if !first && block.Type != "" {
 			b.WriteByte('\n')
 		}
 		first = false
-		if err := writeHCLBlock(&b, block, sorted); err != nil {
+		if err := writeHCLBlock(&b, block, sorted, &keys); err != nil {
 			return err
 		}
 		if b.Len() >= hclChunk {
@@ -96,11 +97,11 @@ func WriteHCLBlocks(dst io.Writer, blocks iter.Seq[HCLBlock], sorted bool) error
 	return err
 }
 
-func writeHCLBlock(b *bytes.Buffer, block HCLBlock, sorted bool) error {
+func writeHCLBlock(b *bytes.Buffer, block HCLBlock, sorted bool, keys *[]string) error {
 	if block.Type == "kubernetes_manifest" {
 		return hclWriteManifest(b, block, sorted)
 	}
-	if ok, err := writeScalarBlock(b, block, sorted); ok || err != nil {
+	if ok, err := writeScalarBlock(b, block, sorted, keys); ok || err != nil {
 		return err
 	}
 	labeled := map[string]any{block.Name: block.Body}
@@ -119,7 +120,7 @@ func writeHCLBlock(b *bytes.Buffer, block HCLBlock, sorted bool) error {
 // and a full tokenization for them. Complex expressions, heredocs and typed
 // containers use the general writer and HCL formatter.
 // Publication still parses the resulting files and checks state identities.
-func writeScalarBlock(b *bytes.Buffer, block HCLBlock, sorted bool) (bool, error) {
+func writeScalarBlock(b *bytes.Buffer, block HCLBlock, sorted bool, keys *[]string) (bool, error) {
 	if block.Body == nil {
 		return false, nil
 	}
@@ -143,7 +144,8 @@ func writeScalarBlock(b *bytes.Buffer, block HCLBlock, sorted bool) (bool, error
 		width = max(width, len(key))
 	}
 	hclWriteHeader(b, block)
-	for _, k := range orderedHCLKeys(block.Body, sorted) {
+	*keys = appendHCLKeys((*keys)[:0], block.Body, sorted)
+	for _, k := range *keys {
 		b.WriteString("  ")
 		b.WriteString(k)
 		b.WriteString(strings.Repeat(" ", width-len(k)))
@@ -448,7 +450,10 @@ func formatHeredoc(value string) string {
 }
 
 func orderedHCLKeys[T any](value map[string]T, sortOutput bool) []string {
-	keys := make([]string, 0, len(value))
+	return appendHCLKeys(make([]string, 0, len(value)), value, sortOutput)
+}
+
+func appendHCLKeys[T any](keys []string, value map[string]T, sortOutput bool) []string {
 	for key := range value {
 		keys = append(keys, key)
 	}

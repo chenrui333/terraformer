@@ -40,7 +40,8 @@ func TestReplayRequiresExplicitSavedSelection(t *testing.T) {
 			}
 			run := &importRun{}
 			root := newCmdRoot(run)
-			root.SetArgs([]string{"import", "plan", writeReplayPlan(t, plan)})
+			// Without a JSON report, only the number of resources is recorded.
+			root.SetArgs([]string{"import", "plan", writeReplayPlan(t, plan), "--report", filepath.Join(t.TempDir(), "report.json")})
 			err := root.Execute()
 			wantFailure := tc.wantError != ""
 			if (err != nil) != wantFailure || run.report == nil || run.report.HasFailures() != wantFailure {

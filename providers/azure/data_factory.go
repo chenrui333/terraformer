@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"regexp"
 	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/datafactory/armdatafactory/v11"
@@ -382,9 +383,39 @@ func (az *DataFactoryGenerator) InitResources() error {
 	return nil
 }
 
-// PostGenerateHook for formatting json properties as heredoc
-// - azurerm_data_factory_pipeline property activities_json
+// The provider reads the connection string of these linked services.
+var connectionStringServices = []string{
+	"azurerm_data_factory_linked_service_snowflake",
+	"azurerm_data_factory_linked_service_sql_server",
+	"azurerm_data_factory_linked_service_synapse",
+}
+
+var (
+	connectionSecret = regexp.MustCompile(`(?i)(?:^|[;?&])\s*[^=;?&]*(?:password|pwd|passcode|token|secret|private_?key|account_?key)\s*=`)
+	connectionUser   = regexp.MustCompile(`(?i)(?:^|[;?&])\s*(?:user|user ?id|user ?name|uid)\s*=`)
+)
+
+// needsUnreadPassword selects a linked service that signs in with a password
+// outside Key Vault. Data Factory returns the connection string without its
+// password. An update sends the whole linked service, so it would remove the
+// password that is stored there.
+func needsUnreadPassword(r *terraformutils.Resource) bool {
+	text, _ := r.Item["connection_string"].(string)
+	if connectionSecret.MatchString(text) {
+		return true
+	}
+	user, _ := r.Item["user_name"].(string)
+	return r.Item["key_vault_password"] == nil && (user != "" || connectionUser.MatchString(text))
+}
+
+// PostConvertHook skips linked services that depend on a password, and formats
+// the pipeline activities as a heredoc.
 func (az *DataFactoryGenerator) PostConvertHook() error {
+	for _, kind := range connectionStringServices {
+		if err := az.SkipRefreshed(kind, "Data Factory does not return its password, and an update would remove it; store the password in Key Vault", needsUnreadPassword); err != nil {
+			return err
+		}
+	}
 	for i, resource := range az.Resources {
 		if resource.InstanceInfo.Type == "azurerm_data_factory_pipeline" {
 			if val, ok := az.Resources[i].Item["activities_json"]; ok {

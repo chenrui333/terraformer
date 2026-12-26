@@ -40,7 +40,7 @@ func (r *Report) dependencies(graph relationships.Report, index map[string]int, 
 		outgoing[from] = append(outgoing[from], to)
 	}
 	cycle := 0
-	for _, g := range graph.MigrationOrder {
+	for g := range graph.MigrationOrder.All() {
 		stage := 1
 		if g.Cycle {
 			cycle++

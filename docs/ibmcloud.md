@@ -148,6 +148,7 @@ resource types, not additional selectors.
     * `ibm_cd_toolchain_tool_securitycompliance`
     * `ibm_cd_toolchain_tool_slack`
     * `ibm_cd_toolchain_tool_sonarqube`
+        * Tools with a credential are skipped, or rejected if selected by exact ID. IBM Cloud returns a hash, and Terraform could store the hash as the credential. Tools that use a [secret reference](https://cloud.ibm.com/docs/ContinuousDelivery?topic=ContinuousDelivery-cd_data_security#cd_secure_credentials) are imported. The Jenkins webhook URL is left out.
 *   `ibm_cos`
     * `ibm_cos_bucket`
     * `ibm_resource_instance`
