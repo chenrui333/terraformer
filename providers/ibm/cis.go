@@ -15,8 +15,7 @@ import (
 	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev1/catalog"
 	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev2/controllerv2"
 	"github.com/IBM-Cloud/bluemix-go/session"
-	"github.com/IBM/go-sdk-core/v3/core"
-	corev5 "github.com/IBM/go-sdk-core/v5/core"
+	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/networking-go-sdk/custompagesv1"
 	"github.com/IBM/networking-go-sdk/dnsrecordsv1"
 	"github.com/IBM/networking-go-sdk/edgefunctionsapiv1"
@@ -165,7 +164,7 @@ func (g CISGenerator) loadGlobalBalancerMonitor(crn, gblmID, port string, depend
 // skipUnavailable tolerates features that need a higher CIS plan. CIS answers
 // those with 403, exactly like a missing permission, so a type that was
 // selected explicitly must stop the import.
-func (g CISGenerator) skipUnavailable(resourceType string, response *corev5.DetailedResponse, err error) error {
+func (g CISGenerator) skipUnavailable(resourceType string, response *core.DetailedResponse, err error) error {
 	if err == nil {
 		return nil
 	}
