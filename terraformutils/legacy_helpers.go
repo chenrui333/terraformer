@@ -5,10 +5,7 @@ package terraformutils
 import (
 	"fmt"
 	"hash/crc32"
-	"os"
 	"reflect"
-
-	"github.com/mitchellh/go-homedir"
 )
 
 func HashString(s string) int {
@@ -20,31 +17,6 @@ func HashString(s string) int {
 		return -v
 	}
 	return 0
-}
-
-func ReadPathOrContents(value string) (string, bool, error) {
-	if value == "" {
-		return value, false, nil
-	}
-
-	path := value
-	if path[0] == '~' {
-		var err error
-		path, err = homedir.Expand(path)
-		if err != nil {
-			return path, true, err
-		}
-	}
-
-	if _, err := os.Stat(path); err == nil {
-		contents, err := os.ReadFile(path)
-		if err != nil {
-			return string(contents), true, err
-		}
-		return string(contents), true, nil
-	}
-
-	return value, false, nil
 }
 
 func Flatten(value map[string]interface{}) map[string]string {

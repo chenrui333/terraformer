@@ -37,6 +37,22 @@ assert_rejected "$reads
   def T $sdk/rds.(*Client).CreateDBCluster
   012 T $provider.(*rdsSDKReader).DescribeDBClusters" 'CreateDBCluster'
 
+reflection() { awk -f .github/scripts/check-reflection.awk; }
+graph='main.main -> example.com/sdk.New
+example.com/sdk.New -> fmt.Sprint'
+reflection <<< "$graph"
+for input in "$graph
+example.com/sdk.New -> example.com/sdk.lookup <ReflectMethod>" 'main.go:3:2: undefined: missing' ''; do
+  if message=$(reflection <<< "$input" 2>&1); then
+    echo "unexpectedly accepted linker output: $input" >&2
+    exit 1
+  fi
+  case "$input" in
+    *Reflect*) [[ "$message" == *'lookup: example.com/sdk.lookup'* ]] ;;
+    *) [[ "$message" == *"$input"*'did not print its reachability graph'* ]] ;;
+  esac
+done
+
 # Splitting out the root link must still compile unreferenced libraries and
 # fixture mains. A go build -o <directory> shortcut would miss the former.
 build="$PWD/.github/scripts/build-full.sh"

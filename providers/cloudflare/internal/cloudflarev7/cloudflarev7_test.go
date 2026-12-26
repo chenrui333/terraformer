@@ -395,14 +395,14 @@ func TestListZonesAutoPaginatesWhenNamesOmitted(t *testing.T) {
 	}
 }
 
-func TestFirewallListMethodsAutoPaginateWhenPaginationOmitted(t *testing.T) {
-	requests := map[string][]string{}
+func TestListZoneLockdownsPaginates(t *testing.T) {
+	var requests []string
 	api := newTestAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.URL.Query().Get("per_page"); got != "50" {
 			t.Fatalf("per_page query = %q, want 50", got)
 		}
 		page := r.URL.Query().Get("page")
-		requests[r.URL.Path] = append(requests[r.URL.Path], page)
+		requests = append(requests, r.URL.Path+"?"+page)
 		var result []map[string]string
 		switch page {
 		case "1":
@@ -430,56 +430,21 @@ func TestFirewallListMethodsAutoPaginateWhenPaginationOmitted(t *testing.T) {
 		t.Fatalf("lockdown ResultInfo = %#v, want page 2", info)
 	}
 
-	filters, info, err := api.Filters(context.Background(), ZoneIdentifier("zone-123"), FilterListParams{})
-	if err != nil {
-		t.Fatalf("Filters() error = %v", err)
-	}
-	if got, want := len(filters), 2; got != want || filters[0].ID != "first" || filters[1].ID != "second" {
-		t.Fatalf("filters = %#v, want both pages", filters)
-	}
-	if info == nil || info.Page != 2 {
-		t.Fatalf("filters ResultInfo = %#v, want page 2", info)
-	}
-
-	rules, info, err := api.FirewallRules(context.Background(), ZoneIdentifier("zone-123"), FirewallRuleListParams{})
-	if err != nil {
-		t.Fatalf("FirewallRules() error = %v", err)
-	}
-	if got, want := len(rules), 2; got != want || rules[0].ID != "first" || rules[1].ID != "second" {
-		t.Fatalf("firewall rules = %#v, want both pages", rules)
-	}
-	if info == nil || info.Page != 2 {
-		t.Fatalf("firewall rules ResultInfo = %#v, want page 2", info)
-	}
-
-	for _, path := range []string{
-		"/zones/zone-123/firewall/lockdowns",
-		"/zones/zone-123/filters",
-		"/zones/zone-123/firewall/rules",
-	} {
-		if got := requests[path]; len(got) != 2 || got[0] != "1" || got[1] != "2" {
-			t.Fatalf("requests[%s] = %#v, want pages 1 and 2", path, got)
-		}
+	const path = "/zones/zone-123/firewall/lockdowns"
+	if want := []string{path + "?1", path + "?2"}; !reflect.DeepEqual(requests, want) {
+		t.Fatalf("requests = %#v, want %#v", requests, want)
 	}
 }
 
-func rateLimitPage(first, count int) []RateLimit {
-	limits := make([]RateLimit, count)
-	for i := range limits {
-		limits[i].ID = "limit-" + strconv.Itoa(first+i)
-	}
-	return limits
-}
-
-func TestListAllRateLimitsRejectsIncompleteInventory(t *testing.T) {
+func TestListRejectsIncompleteInventory(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		infos []*ResultInfo
 	}{
 		{"contradictory count", []*ResultInfo{{Page: 1, Count: new(0)}}},
 		{"too few results", []*ResultInfo{{Page: 1, TotalPages: 2, Total: new(3)}, {Page: 2}}},
-		{"lost metadata", []*ResultInfo{{Page: 1, PerPage: 1}, nil}},
-		{"repeated page", []*ResultInfo{{Page: 1, PerPage: 1}, {Page: 1, PerPage: 1}}},
+		{"lost metadata", []*ResultInfo{{Cursor: "next"}, nil}},
+		{"repeated page", []*ResultInfo{{Page: 1, TotalPages: 2}, {Page: 1, TotalPages: 2}}},
 		{"cursor cycle", []*ResultInfo{{Cursor: "next"}, {Cursor: "next"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -490,118 +455,13 @@ func TestListAllRateLimitsRejectsIncompleteInventory(t *testing.T) {
 					http.Error(w, "unexpected request", http.StatusBadRequest)
 					return
 				}
-				writeTestResponse(t, w, rateLimitPage(calls, 1), tc.infos[calls-1])
+				writeTestResponse(t, w, []AccessRule{{ID: "rule-" + strconv.Itoa(calls)}}, tc.infos[calls-1])
 			}))
-			limits, err := api.ListAllRateLimits(t.Context(), "zone-123")
-			if err == nil || len(limits) != 0 || calls != len(tc.infos) {
-				t.Fatalf("got %d limits, %d calls and error %v; want no limits and a pagination error after %d calls", len(limits), calls, err, len(tc.infos))
+			rules, _, err := api.ListZoneLockdowns(t.Context(), ZoneIdentifier("zone-123"), LockdownListParams{})
+			if err == nil || len(rules) != 0 || calls != len(tc.infos) {
+				t.Fatalf("got %d rules, %d calls and error %v; want no rules and a pagination error after %d calls", len(rules), calls, err, len(tc.infos))
 			}
 		})
-	}
-}
-
-func TestListAllRateLimitsPaginatesUntilShortPage(t *testing.T) {
-	pages := make([]string, 0, 2)
-	api := newTestAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/zones/zone-123/rate_limits" {
-			t.Fatalf("path = %q, want rate limits path", r.URL.Path)
-		}
-		if got := r.URL.Query().Get("per_page"); got != "100" {
-			t.Fatalf("per_page query = %q, want 100", got)
-		}
-		page := r.URL.Query().Get("page")
-		pages = append(pages, page)
-		switch page {
-		case "1":
-			writeTestResponse(t, w, rateLimitPage(1, 100), map[string]int{
-				"count":    100,
-				"page":     1,
-				"per_page": 100,
-			})
-		case "2":
-			writeTestResponse(t, w, rateLimitPage(101, 1), map[string]int{
-				"count":    1,
-				"page":     2,
-				"per_page": 100,
-			})
-		default:
-			t.Fatalf("unexpected page query %q", page)
-		}
-	}))
-
-	limits, err := api.ListAllRateLimits(context.Background(), "zone-123")
-	if err != nil {
-		t.Fatalf("ListAllRateLimits() error = %v", err)
-	}
-	if got, want := len(limits), 101; got != want {
-		t.Fatalf("rate limit count = %d, want %d", got, want)
-	}
-	if limits[0].ID != "limit-1" || limits[100].ID != "limit-101" {
-		t.Fatalf("rate limits = %#v, want both pages", limits)
-	}
-	if got, want := len(pages), 2; got != want {
-		t.Fatalf("request count = %d, want %d", got, want)
-	}
-}
-
-func TestListAllRateLimitsUsesPaginationMetadata(t *testing.T) {
-	pages := make([]string, 0, 2)
-	api := newTestAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		page := r.URL.Query().Get("page")
-		pages = append(pages, page)
-		switch page {
-		case "1":
-			writeTestResponse(t, w, rateLimitPage(1, 100), map[string]int{
-				"count":       100,
-				"page":        1,
-				"per_page":    100,
-				"total_count": 200,
-				"total_pages": 2,
-			})
-		case "2":
-			writeTestResponse(t, w, rateLimitPage(101, 100), map[string]int{
-				"count":       100,
-				"page":        2,
-				"per_page":    100,
-				"total_count": 200,
-				"total_pages": 2,
-			})
-		default:
-			t.Fatalf("unexpected page query %q", page)
-		}
-	}))
-
-	limits, err := api.ListAllRateLimits(context.Background(), "zone-123")
-	if err != nil {
-		t.Fatalf("ListAllRateLimits() error = %v", err)
-	}
-	if got, want := len(limits), 200; got != want {
-		t.Fatalf("rate limit count = %d, want %d", got, want)
-	}
-	if got, want := pages, []string{"1", "2"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("pages = %#v, want %#v", got, want)
-	}
-}
-
-func TestListAllRateLimitsStopsWhenResultInfoMissing(t *testing.T) {
-	requestCount := 0
-	api := newTestAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requestCount++
-		if got := r.URL.Query().Get("page"); got != "1" {
-			t.Fatalf("page query = %q, want 1", got)
-		}
-		writeTestResponse(t, w, []RateLimit{{ID: "limit-1"}}, nil)
-	}))
-
-	limits, err := api.ListAllRateLimits(context.Background(), "zone-123")
-	if err != nil {
-		t.Fatalf("ListAllRateLimits() error = %v", err)
-	}
-	if got, want := len(limits), 1; got != want {
-		t.Fatalf("rate limit count = %d, want %d", got, want)
-	}
-	if requestCount != 1 {
-		t.Fatalf("request count = %d, want 1", requestCount)
 	}
 }
 

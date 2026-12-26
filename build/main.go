@@ -17,14 +17,25 @@ func main() {
 	profile := flag.String("profile", "", "local-state profile: infra or cluster")
 	with := flag.String("with", "", "optional profile providers: vault,okta")
 	awsCore := flag.Bool("aws-core", false, "restrict the infra profile to core AWS services")
+	local := flag.Bool("local", false, "leave out GCS state publication and recovery (profiles always do)")
 	output := flag.String("o", "", "output file (default: terraformer-<selection>)")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: go run ./build [-o file] (provider[,provider...] | -profile infra|cluster [-with vault,okta] [-aws-core])")
+		fmt.Fprintln(os.Stderr, "usage: go run ./build [-o file] ([-local] provider[,provider...] | -profile infra|cluster [-with vault,okta] [-aws-core])")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
 	if *profile == "" && *with == "" && !*awsCore && flag.NArg() == 1 {
-		if err := selection.Build(".", strings.Split(flag.Arg(0), ","), runtime.GOOS, runtime.GOARCH, *output, ""); err != nil {
+		names := strings.Split(flag.Arg(0), ",")
+		var err error
+		if *local {
+			if *output == "" {
+				*output = executable("terraformer-" + strings.Join(names, "-") + "-local")
+			}
+			err = selection.BuildLocal(".", names, *output, false)
+		} else {
+			err = selection.Build(".", names, runtime.GOOS, runtime.GOARCH, *output, "")
+		}
+		if err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -39,14 +50,18 @@ func main() {
 		log.Fatal(err)
 	}
 	if *output == "" {
-		*output = name
-		if runtime.GOOS == "windows" {
-			*output += ".exe"
-		}
+		*output = executable(name)
 	}
 	if err := selection.BuildLocal(".", providers, *output, *awsCore); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func executable(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
 }
 
 func operationsProfile(profile, with string, awsCore bool) ([]string, string, error) {
