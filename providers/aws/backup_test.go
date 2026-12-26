@@ -331,11 +331,32 @@ func TestBackupVaultsOutsideCustomerControl(t *testing.T) {
 			}
 		})
 	}
+}
 
-	g := BackupGenerator{}
-	name := "aws/efs/automatic-backup-vault"
-	g.Filter = []terraformutils.ResourceFilter{{ServiceName: backupVaultResourceType, FieldPath: "id", AcceptableValues: []string{name}}}
-	if err := g.addBackupVaultResources(nil, backuptypes.BackupVaultListMember{BackupVaultName: &name}); err == nil {
-		t.Fatal("an exact ID took ownership of a service vault")
+func TestBackupVaultDiscoverySkips(t *testing.T) {
+	for name, vaultType := range map[string]backuptypes.VaultType{
+		"aws/efs/automatic-backup-vault": backuptypes.VaultTypeBackupVault,
+		"local":                          backuptypes.VaultTypeLocalBackupVault,
+		"restore":                        backuptypes.VaultTypeRestoreAccessBackupVault,
+	} {
+		discover := func(t *testing.T, filter string) error {
+			var g BackupGenerator
+			if err := g.ParseFilters([]string{filter}); err != nil {
+				t.Fatal(err)
+			}
+			err := g.addBackupVaultResources(nil, backuptypes.BackupVaultListMember{BackupVaultName: &name, VaultType: vaultType})
+			if len(g.Resources) != 0 {
+				t.Fatalf("claimed excluded vault: %v", g.Resources)
+			}
+			return err
+		}
+		for _, kind := range []string{"backup_vault", "backup_vault_policy", "backup_vault_notifications", "backup_vault_lock_configuration"} {
+			t.Run(kind, func(t *testing.T) {
+				checkDiscoverySkip(t, kind, name, discover)
+				if err := discover(t, kind+"=other"); err != nil {
+					t.Fatalf("selecting another vault failed: %v", err)
+				}
+			})
+		}
 	}
 }

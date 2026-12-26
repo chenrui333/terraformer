@@ -52,7 +52,9 @@ def case(key):
             "instanceMarketOptions": {"marketType": "spot", "spotOptions": {"spotInstanceType": "one-time"}},
             "instanceRequirements": {
                 "vCpuCount": {"min": 2}, "memoryMiB": {"min": 4096, "max": 16384}, "memoryGiBPerVCpu": {"min": 1.5},
-                "acceleratorCount": {"max": 0}, "burstablePerformance": "excluded",
+                # Explicit zeros: no minimum, an empty range, and no accelerators.
+                "networkInterfaceCount": {"min": 0, "max": 4}, "totalLocalStorageGB": {"min": 0, "max": 500},
+                "baselineEbsBandwidthMbps": {"min": 0}, "acceleratorCount": {"min": 0, "max": 0}, "burstablePerformance": "excluded",
                 "excludedInstanceTypeSet": items("item", "m5.*"), "spotMaxPricePercentageOverLowestPrice": 50},
         },
     }
@@ -108,7 +110,7 @@ def case(key):
         # Block settings are optional and computed. The excluded accelerator
         # count is a real zero, unlike the ones that AWS never returned.
         if "name_prefix" in text or not all(value in text for value in (
-                script, kms, "accelerator_count", "http_tokens", "unlimited", "tcp_established_timeout")):
+                script, kms, "accelerator_count", "baseline_ebs_bandwidth_mbps", "http_tokens", "unlimited", "tcp_established_timeout")):
             raise RuntimeError("lost template settings or kept a conflicting name prefix")
 
     result = query_case(
