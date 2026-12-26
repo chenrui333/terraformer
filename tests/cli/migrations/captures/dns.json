@@ -1,0 +1,79 @@
+{
+  "region": "global",
+  "objects": {
+    "zone": {"type": "aws_route53_zone", "source": "Z11111111", "destination": "Z22222222", "config": {"private": "false"}},
+    "child": {"type": "aws_route53_zone", "destination": "Z33333333", "config": {"private": "false"}},
+    "web": {"type": "aws_route53_record", "source": "Z11111111/www.example.com/A", "destination": "Z22222222/www.example.com/A",
+            "ownership": "unknown", "links": ["zone:zone"], "config": {"type": "A", "ttl": "60", "alias": "false"}},
+    "api": {"type": "aws_route53_record", "source": "Z11111111/api.example.com/CNAME", "destination": "Z22222222/api.example.com/CNAME",
+            "ownership": "unknown", "links": ["zone:zone"], "config": {"type": "CNAME", "ttl": "60", "alias": "false"}},
+    "delegation": {"type": "aws_route53_record", "source": "Z11111111/dev.example.com/NS", "destination": "Z22222222/dev.example.com/NS",
+                   "ownership": "unknown", "links": ["zone:zone"], "config": {"type": "NS", "ttl": "300", "alias": "false"}}
+  },
+  "captures": [
+    {
+      "name": "new-zone", "review": 3,
+      "source": {"observed": ["zone", "web", "api", "delegation"], "config": {"api": {"ttl": "300"}},
+                 "states": {"dns": ["zone", "web", "delegation"]}},
+      "destination": {"observed": ["zone", "child"],
+                      "states": {"dns": ["zone"], "application": ["@source.api"], "platform": ["child"]}},
+      "blocked": {"source.web": "unknown_ownership manual_migration missing_destination",
+                  "source.api": "unknown_ownership manual_migration missing_destination other_side_owner",
+                  "source.delegation": "unknown_ownership manual_migration missing_destination",
+                  "destination.child": "unresolved_identity"},
+      "report": ["other_side_owner", "destination_state_out_of_scope", "missing_destination"]
+    },
+    {
+      "name": "records-copied", "review": 3, "diff": 3,
+      "destination": {"observed": ["zone", "child", "web", "api"],
+                      "states": {"dns": ["zone", "web"], "application": ["@source.api", "api"], "platform": ["child"]}},
+      "blocked": {"source.web": "unknown_ownership manual_migration",
+                  "source.api": "unknown_ownership manual_migration configuration_drift other_side_owner",
+                  "source.delegation": "unknown_ownership manual_migration missing_destination",
+                  "destination.child": "unresolved_identity",
+                  "destination.web": "unknown_ownership manual_migration",
+                  "destination.api": "unknown_ownership manual_migration configuration_drift"},
+      "report": ["other_side_owner", "configuration_drift"],
+      "events": ["source.api:recurring_blocker", "source.api:configuration_drift", "destination.api:new_observation"]
+    },
+    {
+      "name": "cutover-ready", "review": 6, "diff": 2,
+      "source": {"config": {}},
+      "destination": {"observed": ["zone", "child", "web", "api", "delegation"],
+                      "states": {"dns": ["zone", "web", "delegation"], "application": ["api"], "platform": ["child"]}},
+      "blocked": {"source.web": "unknown_ownership manual_migration", "source.api": "unknown_ownership manual_migration",
+                  "source.delegation": "unknown_ownership manual_migration",
+                  "destination.child": "unresolved_identity",
+                  "destination.web": "unknown_ownership manual_migration", "destination.api": "unknown_ownership manual_migration",
+                  "destination.delegation": "unknown_ownership manual_migration"},
+      "report": ["unknown_ownership", "ownership_review"],
+      "events": ["source.api:ownership_changed", "source.api:recurring_blocker", "source:configuration_changed"],
+      "absent_events": ["source.api:blocker_resolved"]
+    },
+    {
+      "name": "zone-read-denied", "review": 3, "diff": 3,
+      "destination": {"observed": ["zone", "child", "web"], "status": {"aws_route53_record": "incomplete"}},
+      "blocked": {"source.web": "unknown_ownership manual_migration insufficient_discovery",
+                  "source.api": "unknown_ownership manual_migration insufficient_discovery",
+                  "source.delegation": "unknown_ownership manual_migration insufficient_discovery",
+                  "destination.child": "unresolved_identity",
+                  "destination.web": "unknown_ownership insufficient_discovery"},
+      "report": ["insufficient_discovery"],
+      "events": ["destination.api:observation_unavailable", "destination.delegation:observation_unavailable",
+                 "source.web:insufficient_discovery"],
+      "absent_events": ["destination.api:missing_from_complete_scan"]
+    },
+    {
+      "name": "old-zone-retained", "review": 6, "diff": 3,
+      "source": {"observed": ["zone"], "states": {"dns": ["zone"]}},
+      "destination": {"observed": ["zone", "child", "web", "api", "delegation"], "status": {}},
+      "policy": [{"on": "source.zone", "as": "retained", "status": "active"}],
+      "blocked": {"source.zone": "policy_active", "destination.child": "unresolved_identity",
+                  "destination.web": "unknown_ownership manual_migration unexpected_destination",
+                  "destination.api": "unknown_ownership manual_migration unexpected_destination",
+                  "destination.delegation": "unknown_ownership manual_migration unexpected_destination"},
+      "report": ["policy_active", "destination_unknown_ownership"],
+      "events": ["source.api:missing_from_complete_scan", "destination.child:recurring_blocker", "destination.web:recurring_blocker"]
+    }
+  ]
+}

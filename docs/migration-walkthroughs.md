@@ -1,0 +1,248 @@
+# Walk through successive migration captures
+
+Use these rehearsals after reading [how a migration review works](migration-review.md). Each one follows a synthetic move from account 111111111111 to 222222222222 over several captures. Nothing here contacts AWS, reads a backend, changes state or switches traffic. The CLI regression runs every command on this page in order and checks the exit codes shown.
+
+You need a checkout, bash, Python 3.9+ and a compiled `terraformer` on `PATH`. The [review-only build](migration-review.md#choose-a-binary) works too if you name or link it `terraformer`.
+
+## Write the captures
+
+From the repository root:
+
+```sh
+umask 077
+checkout=$PWD
+captures=$(mktemp -d)
+python3 -B tests/cli/migrations/captures/run.py --write "$captures"
+cd "$captures"
+```
+
+Each scenario has one numbered folder per capture. A folder holds a version 2 inventory, the workspace states and their reviewed bindings for each side, plus the mapping. Some also have a dependency-only context inventory or a policy. The [scenario files](../tests/cli/migrations/captures/) list the expected blockers for every capture.
+
+A complete two-sided command looks like this. Expect exit **3**:
+
+```sh
+terraformer migration-review --mapping network/1-survey/mapping.json \
+  --source network/1-survey/source.json --workspaces network/1-survey/source-workspaces.json \
+  --state network/1-survey/source-state-1.json --state network/1-survey/source-state-2.json \
+  --destination network/1-survey/destination.json \
+  --destination-workspaces network/1-survey/destination-workspaces.json \
+  --destination-state network/1-survey/destination-state-1.json \
+  --destination-state network/1-survey/destination-state-2.json \
+  --format markdown --detailed-exitcode
+```
+
+Define two helpers for the rest of the page. `review` collects the files in one folder. `progress` compares two captures using private, identity-bearing reviews that stay in those folders:
+
+```sh
+review() {
+  local folder=$1 side flag file
+  shift
+  local args=(--mapping "$folder/mapping.json" --detailed-exitcode)
+  for side in source destination; do
+    flag=--
+    if [ "$side" = destination ]; then flag=--destination-; fi
+    args+=("--$side" "$folder/$side.json" "${flag}workspaces" "$folder/$side-workspaces.json")
+    for file in "$folder/$side"-state-*.json; do args+=("${flag}state" "$file"); done
+    for file in "$folder/$side"-context-*.json; do
+      if [ -e "$file" ]; then args+=("${flag}context" "$file"); fi
+    done
+  done
+  if [ -e "$folder/policy.json" ]; then args+=(--policy "$folder/policy.json"); fi
+  terraformer migration-review "${args[@]}" "$@"
+}
+progress() {
+  review "$1" --show-identities > "$1/review.json"
+  review "$2" --show-identities > "$2/review.json"
+  terraformer migration-diff --before "$1/review.json" --after "$2/review.json" --detailed-exitcode
+}
+```
+
+Every report printed to the terminal below is redacted. The inventories, states and saved `review.json` files are not. Read the review and the diff separately: a diff exit of 0 means that nothing changed, not that nothing is blocked.
+
+## Move shared networking and a transit gateway
+
+`network/` has a hub VPC, a transit gateway and a resource share. Core, edge and transit workspaces own different parts. During the build, both the core and transit states claim the new attachment. Expect exit **3**:
+
+```sh
+review network/2-build --format markdown
+```
+
+In the next capture the destination transit workspace also claims the old gateway through a provider alias. Look for `cross_state_conflict` and `state_out_of_scope`. Remove that claim before going further. Expect exit **3**:
+
+```sh
+progress network/2-build network/3-opposite-claim
+```
+
+EC2 does not report who owns a transit gateway route table, and its gateway link is inferred. The table therefore stays blocked on both sides to the end. Confirm its owner outside this tool. Render the cutover for a reviewer, with the recurring blockers under **Progress**:
+
+```sh
+review network/3-opposite-claim --show-identities > network/3-opposite-claim/review.json
+review network/4-cutover --show-identities > network/4-cutover/review.json
+terraformer migration-diff --before network/3-opposite-claim/review.json \
+  --after network/4-cutover/review.json > network/4-cutover/progress.json
+python3 -B "$checkout/tools/migration-html/render.py" network/4-cutover/review.json \
+  network/4-cutover/review.html --progress network/4-cutover/progress.json
+```
+
+## Move Aurora with a reader and retained snapshots
+
+`aurora/` restores a writer first, adds the reader, then fails over. The planned engine upgrade is an expected difference. The missing reader is not: it shows as drift on the cluster. Expect exit **3**:
+
+```sh
+review aurora/2-restored-writer --format markdown
+```
+
+After a destination failover the members match but the writer and reader roles do not. Check which instance takes writes before you continue. Expect exit **3**:
+
+```sh
+progress aurora/3-replicas-ready aurora/4-failover
+```
+
+The last capture drops the old cluster and keeps two snapshots under a retention decision. Their source cluster can no longer be observed, so they stay blocked. A retained snapshot is not a tested restore. Expect exit **3**:
+
+```sh
+review aurora/5-retained-snapshots --format summary
+```
+
+`rds-replica/` covers a standalone instance and its read replica. The copied snapshot names its source snapshot, not the source database, so its relationship needs a manual decision even once the replica is ready. Expect exit **6**:
+
+```sh
+review rds-replica/2-replicated --format summary
+```
+
+## Change S3 ownership and reverse replication
+
+`s3-replication/` moves from `ObjectWriter` to `BucketOwnerEnforced`. That change is expected. When someone sets `BucketOwnerPreferred` instead, the approval no longer matches. Expect exit **3**:
+
+```sh
+progress s3-replication/1-forward-copy s3-replication/2-ownership-reverted
+```
+
+Replication is then reversed for rollback, and one bucket's rules cannot be read. The diff reports `observation_unavailable`, not a removed configuration. Expect exit **3**:
+
+```sh
+progress s3-replication/3-reverse-copy s3-replication/4-unread-rules
+```
+
+No capture in this scenario is clean. Matching two bucket names compares no settings, and a destination bucket ARN does not identify a region. Verify object counts, ownership and replication status in S3.
+
+## Cut over Route 53 with zones in two accounts
+
+`dns/` uses global inventories. An application workspace in the new account still writes a record in the old account's zone. Its claim appears as `other_side_owner` on the source record. Expect exit **3**:
+
+```sh
+review dns/1-new-zone --format markdown
+```
+
+When the records and TTLs agree, ownership still needs a decision because Route 53 does not say who controls a record. An NS record never links to the child zone in the other account; check the delegation yourself. Expect exit **6**:
+
+```sh
+review dns/3-cutover-ready --format summary
+```
+
+A denied zone read hides two destination records. Do not recreate them. Expect exit **3**:
+
+```sh
+progress dns/3-cutover-ready dns/4-zone-read-denied
+```
+
+## Move a Lambda, SQS and EventBridge consumer
+
+`events/` can never produce a clean review. Lambda observations come from AWS Config and are always incomplete, and queues and rules have no state match. With the rule enabled on both sides, both consumers may run. The policy cannot verify a decision on the function either. Expect exit **3**:
+
+```sh
+review events/3-both-dispatching --format markdown
+```
+
+After the source is removed, its queues are missing from complete scans. The function is only `observation_unavailable`. Confirm that it is gone with Lambda, and look for rule targets, which inventory does not collect. Expect exit **3**:
+
+```sh
+progress events/4-unrecorded-worker events/5-source-removed
+```
+
+## Recover from an interrupted move
+
+`interrupted/` stops partway through its second wave. The source table scan ended early, the destination topic read was denied and two workspaces claim one table. Expect exit **3**:
+
+```sh
+progress interrupted/2-first-wave interrupted/3-interrupted
+```
+
+The rollback keeps the first wave and removes the second. One state still records a removed topic, shown as `destination_state_only`. The missing topics remain recurring blockers. Expect exit **6**:
+
+```sh
+review interrupted/4-partial-rollback --format summary
+```
+
+Clean up that state, then resume. The final capture aligns only after both topics exist and have one owner. Expect exit **0**:
+
+```sh
+review interrupted/6-resumed --format summary
+```
+
+## Reject stale and conflicting evidence
+
+`stale-evidence/` starts aligned. The second capture pairs a new source scan with the old destination file. The review alone still exits 0 because it does not judge the age of its inputs. The diff does not accept the reused scan. Expect exit **3**:
+
+```sh
+progress stale-evidence/1-current stale-evidence/2-reused-destination
+```
+
+A state with a different lineage does not match its reviewed workspace. No report is written. Investigate why the state was replaced before you change the binding. Expect exit **6**:
+
+```sh
+review stale-evidence/5-unreviewed-lineage 2> stale-evidence/lineage-error.txt
+```
+
+Once the new lineage is reviewed, the diff still records an ownership change. Expect exit **2**:
+
+```sh
+progress stale-evidence/4-recollected stale-evidence/6-replaced-lineage
+```
+
+A mapping that sends two sources to one destination is rejected. Expect exit **4**:
+
+```sh
+review stale-evidence/7-conflicting-map 2> stale-evidence/mapping-error.txt
+```
+
+## Dual run, then retire
+
+`dual-running/` starts aligned, then records a deliberate dual run. Nothing changes between the next two captures, so the diff is quiet while both tables remain recurring blockers. Expect exit **0**:
+
+```sh
+progress dual-running/2-dual-running dual-running/3-still-dual
+```
+
+The review of that same capture is not clean. Expect exit **6**:
+
+```sh
+review dual-running/3-still-dual --format summary
+```
+
+An expired decision does not clear itself. Renew it or end the dual run. Expect exit **6**:
+
+```sh
+review dual-running/4-window-lapsed --format summary
+```
+
+After retirement one state still lists a deleted table. Cleaning that state changes the exit from 6 to 2. The destination objects have no source counterpart, so the review does not return to 0. Expect exit **2**:
+
+```sh
+review dual-running/8-state-cleaned --format summary
+```
+
+Removing the retired pairs from the mapping does not close the migration. It turns the same objects into unresolved identities. Keep the mapping as a record instead. Expect exit **6**:
+
+```sh
+review dual-running/9-pairs-removed --format summary
+```
+
+## Clean up
+
+The folder contains private reviews. Remove it when you finish:
+
+```sh
+cd "$checkout"
+rm -r "$captures"
+```

@@ -1,0 +1,287 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Write synthetic captures and derive what a review of them must show.
+
+The derivations restate docs/migration-review.md and docs/relationships.md.
+They read only the scenario file, never a report.
+"""
+import json
+from pathlib import Path
+from urllib.parse import quote_plus
+
+
+REGION = 'us-east-1'
+ACCOUNTS = {'source': '111111111111', 'destination': '222222222222'}
+SIDES = tuple(ACCOUNTS)
+PERMISSIONS = {
+    'aws_cloudwatch_event_bus': 'events:ListEventBuses',
+    'aws_cloudwatch_event_rule': 'events:ListEventBuses',
+    'aws_db_cluster_snapshot': 'rds:DescribeDBClusterSnapshots',
+    'aws_db_instance': 'rds:DescribeDBInstances',
+    'aws_db_snapshot': 'rds:DescribeDBSnapshots',
+    'aws_dynamodb_table': 'dynamodb:ListTables',
+    'aws_ec2_transit_gateway': 'ec2:DescribeTransitGateways',
+    'aws_ec2_transit_gateway_route_table': 'ec2:DescribeTransitGatewayRouteTables',
+    'aws_ec2_transit_gateway_vpc_attachment': 'ec2:DescribeTransitGatewayAttachments',
+    'aws_iam_role': 'iam:ListRoles',
+    'aws_kms_key': 'kms:ListKeys',
+    'aws_lambda_function': 'config:SelectResourceConfig',
+    'aws_ram_resource_share': 'ram:GetResourceShares',
+    'aws_rds_cluster': 'rds:DescribeDBClusters',
+    'aws_rds_cluster_instance': 'rds:DescribeDBInstances',
+    'aws_rds_cluster_parameter_group': 'rds:DescribeDBClusterParameterGroups',
+    'aws_route53_record': 'route53:ListResourceRecordSets',
+    'aws_route53_zone': 'route53:ListHostedZones',
+    'aws_s3_bucket': 's3:ListAllMyBuckets',
+    'aws_s3_bucket_ownership_controls': 's3:ListAllMyBuckets',
+    'aws_s3_bucket_replication_configuration': 's3:ListAllMyBuckets',
+    'aws_s3_bucket_versioning': 's3:ListAllMyBuckets',
+    'aws_sns_topic': 'sns:ListTopics',
+    'aws_sqs_queue': 'sqs:ListQueues',
+    'aws_subnet': 'ec2:DescribeSubnets',
+    'aws_vpc': 'ec2:DescribeVpcs',
+}
+GLOBAL = {'aws_iam_role', 'aws_route53_record', 'aws_route53_zone'}
+# docs/inventory-messaging.md: these observations do not match by state ID.
+UNMATCHED = {'aws_sqs_queue', 'aws_cloudwatch_event_rule'}
+
+
+def other(side):
+    return SIDES[1 - SIDES.index(side)]
+
+
+def write(path, value):
+    path.write_text(json.dumps(value, indent=1) + '\n')
+    path.chmod(0o600)
+
+
+class Capture:
+    """One observation of both sides. Inputs persist until a later one replaces them."""
+
+    def __init__(self, scenario, number, step, previous):
+        self.scenario, self.step, self.name = scenario, step, step['name']
+        self.objects = scenario['objects']
+        self.region = scenario.get('region', REGION)
+        self.sides = {}
+        for side in SIDES:
+            self.sides[side] = {**(previous.sides[side] if previous else {}), 'day': number,
+                                **step.get(side, {})}
+        types = {o['type'] for o in self.objects.values()}
+        # Global rows support a regional review as context, never as items.
+        self.types = sorted(t for t in types if (t in GLOBAL) == (self.region == 'global'))
+        self.blocked = {name: set(reasons.split()) for name, reasons in step.get('blocked', {}).items()}
+        # Known gap: a node loses "unsupported" when an earlier finding already
+        # blocks it. The report still carries the reason. Drop once it is fixed.
+        self.shown = {name: reasons - ({'unsupported'} if name in step.get('omitted_unsupported', []) else set())
+                      for name, reasons in self.blocked.items()}
+
+    def id(self, side, name):
+        return self.objects[name][side]
+
+    def key(self, side, name):
+        o = self.objects[name]
+        region = 'global' if o['type'] in GLOBAL else REGION
+        parts = ('aws', o.get('owner', ACCOUNTS[side]), region, o['type'], o[side])
+        return '/'.join(quote_plus(p) for p in parts)
+
+    def rows(self, side):
+        """Primary rows only: the objects a review can classify or decide on."""
+        return [n for n in self.sides[side]['observed'] if self.objects[n]['type'] in self.types]
+
+    def status(self, side, kind):
+        return self.sides[side].get('status', {}).get(kind, 'complete')
+
+    def links(self, side, name):
+        """Yield relation, target side, target name, inferred and reciprocal."""
+        view = self.sides[side]
+        relations = view.get('links', {}).get(name, self.objects[name].get('links', []))
+        for text in relations:
+            relation, target = text.split(':')
+            reciprocal, inferred = target.startswith('<'), target.startswith('~')
+            target = target.lstrip('<~')
+            at = side
+            if target.startswith('@'):
+                at, target = target[1:].split('.')
+            yield relation, at, target, inferred, reciprocal
+
+    def inventory(self, side, kinds, region):
+        view = self.sides[side]
+        collections = []
+        for kind in kinds:
+            resources = []
+            for name in view['observed']:
+                o = self.objects[name]
+                if o['type'] != kind:
+                    continue
+                ownership = o.get('ownership', 'account')
+                row = {'id': o[side], 'ownership': ownership,
+                       'evidence': ['caller-account' if ownership == 'account' else 'owner-unverified'],
+                       'config': {**o.get('config', {}), **view.get('config', {}).get(name, {})}, 'links': []}
+                if 'owner' in o:
+                    row.update(ownership='external', owner_account=o['owner'], evidence=['foreign-account'])
+                for relation, at, target, inferred, _ in self.links(side, name):
+                    link = {'relation': relation, 'type': self.objects[target]['type'], 'id': self.id(at, target)}
+                    if inferred:
+                        link['inferred'] = True
+                    elif at != side or link['type'] in GLOBAL and self.region != 'global':
+                        link['account'] = ACCOUNTS[at]
+                    if link['type'] in GLOBAL:
+                        link['region'] = 'global'
+                    row['links'].append(link)
+                if name in view.get('references', {}):
+                    row['dependencies'] = [view['references'][name]]
+                resources.append(row)
+            collections.append({'type': kind, 'status': self.status(side, kind),
+                                'permission': PERMISSIONS[kind], 'resources': resources})
+        day = f'2026-04-{view["day"]:02d}T10:0'
+        return {'version': 2, 'provider': 'aws', 'account': ACCOUNTS[side], 'region': region,
+                'provenance': {'partition': 'aws', 'endpoint_region': REGION, 'terraformer_version': '0.19.0',
+                               'started_at': day + '0:00Z', 'completed_at': day + '5:00Z', 'selected_types': kinds,
+                               'read_permissions': {kind: PERMISSIONS[kind] for kind in kinds}},
+                'collections': collections}
+
+    def lineage(self, side, workspace, generation):
+        if generation == 0:
+            return ''
+        number = list(self.sides[side]['states']).index(workspace) + 1
+        return f'c01dcafe-0000-4000-8{generation}0{number}-{ACCOUNTS[side]}'
+
+    def state(self, side, workspace, claims):
+        registry = 'terraform.io' if side == 'source' else 'opentofu.org'
+        resources = []
+        for claim in claims:
+            at, name = claim[1:].split('.') if claim.startswith('@') else (side, claim)
+            o = self.objects[name]
+            attributes = {'id': o[at]}
+            if o['type'] == 'aws_route53_record':
+                zone, fqdn, kind = o[at].split('/')
+                attributes = {'id': f'{zone}_{fqdn}_{kind}', 'zone_id': zone, 'fqdn': fqdn, 'name': fqdn, 'type': kind}
+            elif o['type'] == 'aws_sqs_queue':
+                attributes['id'] = f'https://sqs.{REGION}.amazonaws.com/{ACCOUNTS[at]}/{o[at].split(":")[-1]}'
+            alias = '.opposite' if at != side else ''
+            resources.append({'mode': 'managed', 'type': o['type'], 'name': f'private_address_{name}{alias[1:]}',
+                              'provider': f'provider["registry.{registry}/hashicorp/aws"]{alias}',
+                              'instances': [{'attributes': attributes}]})
+        generation = self.sides[side].get('lineage', {}).get(workspace, 1)
+        return {'version': 4, 'serial': self.sides[side]['day'], 'resources': resources,
+                'lineage': self.lineage(side, workspace, generation)}
+
+    def workspaces(self, side):
+        view = self.sides[side]
+        registry = 'terraform.io' if side == 'source' else 'opentofu.org'
+        provider = f'provider["registry.{registry}/hashicorp/aws"]'
+        rows = []
+        for number, (workspace, claims) in enumerate(view['states'].items(), 1):
+            providers = [{'provider': provider, 'account': ACCOUNTS[side], 'region': self.region}]
+            if any(c.startswith('@') for c in claims):
+                providers.append({'provider': provider + '.opposite', 'account': ACCOUNTS[other(side)], 'region': self.region})
+            generation = view.get('reviewed_lineage', view.get('lineage', {})).get(workspace, 1)
+            rows.append({'state': number, 'workspace': f'private_{workspace}', 'providers': providers,
+                         'lineage': self.lineage(side, workspace, generation)})
+        return {'version': 1, 'workspaces': rows}
+
+    def pairs(self):
+        """Source and destination object names an operator declared equivalent."""
+        moved = self.step.get('remap', {})
+        dropped = self.step.get('unmapped', [])
+        return [(name, moved.get(name, name)) for name, o in self.objects.items()
+                if o['type'] in self.types and all(side in o for side in SIDES) and name not in dropped]
+
+    def mapping(self):
+        rules = {**self.scenario.get('expected_differences', {}), **self.step.get('expected_differences', {})}
+        scopes = {position: {'account': ACCOUNTS[side], 'region': self.region}
+                  for position, side in zip(('left', 'right'), SIDES)}
+        return {**scopes, 'pairs': [
+            {'logical_id': name, 'type': self.objects[name]['type'],
+             'left': self.id('source', name), 'right': self.id('destination', target),
+             'expected': [{'field': field, 'left': left, 'right': right}
+                          for field, (left, right) in rules.get(name, {}).items()]}
+            for name, target in self.pairs()]}
+
+    def write(self, folder):
+        """Return review arguments relative to the folder that receives the files."""
+        folder.mkdir(mode=0o700)
+        args = ['--mapping', 'mapping.json']
+        write(folder / 'mapping.json', self.mapping())
+        for side in SIDES:
+            view = self.sides[side]
+            prefix = '--destination-' if side == 'destination' else '--'
+            write(folder / f'{side}.json', self.inventory(side, self.types, self.region))
+            args += [f'--{side}', f'{side}.json']
+            for number, (workspace, claims) in enumerate(view['states'].items(), 1):
+                path = f'{side}-state-{number}.json'
+                write(folder / path, self.state(side, workspace, claims))
+                args += [prefix + 'state', path]
+                if view.get('bind'):
+                    args += [prefix + 'bind', f'{number}:aws:{ACCOUNTS[side]}:{self.region}']
+            if not view.get('bind'):
+                write(folder / f'{side}-workspaces.json', self.workspaces(side))
+                args += [prefix + 'workspaces', f'{side}-workspaces.json']
+            contexts = []
+            if any(self.objects[n]['type'] not in self.types for n in view['observed']):
+                contexts.append(self.inventory(side, ['aws_iam_role'], 'global'))
+            if view.get('opposite_context'):
+                contexts.append(self.inventory(other(side), self.types, self.region))
+            for number, snapshot in enumerate(contexts, 1):
+                path = f'{side}-context-{number}.json'
+                write(folder / path, snapshot)
+                args += [prefix + 'context', path]
+        if 'policy' in self.step:
+            declarations = []
+            for d in self.step['policy']:
+                side, name = d['on'].split('.')
+                declarations.append({'side': side, 'partition': 'aws', 'key': self.key(side, name),
+                                     'classification': d['as'], 'owner': 'private_owner', 'reason': 'private_reason',
+                                     'reference': 'private_ticket', 'expires': d.get('expires', '9999-12-31')})
+            write(folder / 'policy.json', {'version': 1, 'declarations': declarations})
+            args += ['--policy', 'policy.json']
+        return args
+
+    def graph(self, side):
+        """Return node keys in report order, dependency edges and primary rows by key."""
+        observed = {self.key(side, n): (side, n) for n in self.sides[side]['observed']}
+        if self.sides[side].get('opposite_context'):
+            for name in self.rows(other(side)):
+                observed.setdefault(self.key(other(side), name), (other(side), name))
+        edges = set()
+        for start, (at, name) in observed.items():
+            for _, target_side, target, inferred, reciprocal in self.links(at, name):
+                end = self.key(target_side, target)
+                # Members already depend on an observed parent. Keep that edge only.
+                if not (reciprocal and end in observed):
+                    edges.add((start, end, inferred, start.split('/')[1] != end.split('/')[1]))
+            if name in self.sides[at].get('references', {}):
+                # An untyped reference is a guess in the observing scope.
+                scope = '/'.join(('aws', ACCOUNTS[at], self.region, '', ''))
+                edges.add((start, scope + quote_plus(self.sides[at]['references'][name]), True, False))
+        keys = sorted({*observed, *(e[0] for e in edges), *(e[1] for e in edges)})
+        return keys, edges, {self.key(side, n): n for n in self.rows(side)}
+
+    def owners(self, side, name):
+        """Return state numbers on this side, then claims made by the opposite side."""
+        if self.objects[name]['type'] in UNMATCHED or 'owner' in self.objects[name]:
+            return [], []
+        own, opposite = self.sides[side]['states'], self.sides[other(side)]['states']
+        return ([i for i, claims in enumerate(own.values(), 1) if name in claims],
+                [i for i, claims in enumerate(opposite.values(), 1) if f'@{side}.{name}' in claims])
+
+    def incomplete(self, side):
+        return any(self.status(side, kind) != 'complete' for kind in self.types)
+
+    def secrets(self):
+        """Every identifier, address and label that a default report must omit."""
+        words = {'private_', 'c01dcafe', 'demo-', '"key":', '"observation":', '"lineages":', '"fingerprint":',
+                 *ACCOUNTS.values()}
+        words.update(o[side] for o in self.objects.values() for side in SIDES if side in o)
+        return words
+
+
+def load(path):
+    """Replay a scenario file into captures with explicit expectations."""
+    scenario = json.loads(Path(path).read_text())
+    captures, previous = [], None
+    for number, step in enumerate(scenario['captures'], 1):
+        capture = Capture(scenario, number, step, previous)
+        captures.append(capture)
+        if 'error' not in step:
+            previous = capture
+    return captures

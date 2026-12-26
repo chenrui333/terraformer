@@ -1,0 +1,46 @@
+{
+  "objects": {
+    "primary": {"type": "aws_db_instance", "source": "db-AAAAAAAAAAAAAAAAAAAAAAAAAA", "destination": "db-BBBBBBBBBBBBBBBBBBBBBBBBBB",
+                "config": {"engine": "postgres", "engine_version": "16.6", "instance_class": "db.m7g.large", "encrypted": "true",
+                           "multi_az": "true", "storage_type": "gp3", "parameter_group": "demo-reports", "option_group": "demo-reports"}},
+    "replica": {"type": "aws_db_instance", "source": "db-CCCCCCCCCCCCCCCCCCCCCCCCCC", "destination": "db-DDDDDDDDDDDDDDDDDDDDDDDDDD",
+                "config": {"engine": "postgres", "engine_version": "16.6", "instance_class": "db.m7g.large", "encrypted": "true",
+                           "multi_az": "false", "storage_type": "gp3", "parameter_group": "demo-reports", "option_group": "demo-reports",
+                           "replica_source": "demo-reports-primary"}},
+    "snapshot": {"type": "aws_db_snapshot", "source": "demo-reports-seed", "destination": "demo-reports-seed-copy",
+                 "links": ["snapshot-of:primary"],
+                 "config": {"engine": "postgres", "engine_version": "16.6", "encrypted": "true", "status": "available"}}
+  },
+  "captures": [
+    {
+      "name": "restored", "review": 3,
+      "source": {"observed": ["primary", "replica", "snapshot"],
+                 "states": {"database": ["primary", "replica"], "backup": ["snapshot"]}},
+      "destination": {"observed": ["primary", "snapshot"], "states": {"database": ["primary"], "backup": ["snapshot"]},
+                      "links": {"snapshot": ["copy-source:@source.snapshot"]}},
+      "blocked": {"source.replica": "missing_destination", "source.snapshot": "unresolved_identity configuration_drift",
+                  "destination.snapshot": "unresolved_identity configuration_drift missing_dependency"},
+      "report": ["missing_destination", "destination_missing_dependency"]
+    },
+    {
+      "name": "replicated", "review": 6, "diff": 2,
+      "destination": {"observed": ["primary", "replica", "snapshot"], "opposite_context": true,
+                      "states": {"database": ["primary", "replica"], "backup": ["snapshot"]}},
+      "blocked": {"source.snapshot": "unresolved_identity configuration_drift",
+                  "destination.snapshot": "unresolved_identity configuration_drift"},
+      "report": ["unresolved_identity"],
+      "events": ["destination.replica:new_observation", "destination.snapshot:recurring_blocker", "source.replica:mapping_evidence_changed"],
+      "absent_events": ["source.replica:blocker_resolved"]
+    },
+    {
+      "name": "retained-snapshot", "review": 3, "diff": 3,
+      "source": {"observed": ["snapshot"], "states": {"database": [], "backup": ["snapshot"]}},
+      "policy": [{"on": "source.snapshot", "as": "retained", "status": "active"}],
+      "blocked": {"source.snapshot": "policy_active unresolved_identity missing_dependency",
+                  "destination.primary": "unexpected_destination", "destination.replica": "unexpected_destination",
+                  "destination.snapshot": "unresolved_identity blocked_dependency"},
+      "report": ["policy_active", "missing_dependency"],
+      "events": ["source.primary:missing_from_complete_scan", "source.snapshot:recurring_blocker", "source.snapshot:missing_dependency"]
+    }
+  ]
+}

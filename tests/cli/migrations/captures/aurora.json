@@ -1,0 +1,97 @@
+{
+  "objects": {
+    "params": {"type": "aws_rds_cluster_parameter_group", "source": "demo-ledger-pg16-v1", "destination": "demo-ledger-pg16-v2",
+               "config": {"family": "aurora-postgresql16", "default_group": "false"}},
+    "key": {"type": "aws_kms_key", "source": "mrk-11111111111111111111111111111111", "destination": "mrk-22222222222222222222222222222222",
+            "config": {"key_manager": "CUSTOMER", "key_state": "Enabled", "key_spec": "SYMMETRIC_DEFAULT", "key_usage": "ENCRYPT_DECRYPT",
+                       "multi_region": "true", "multi_region_key_type": "PRIMARY", "origin": "AWS_KMS"}},
+    "cluster": {"type": "aws_rds_cluster", "source": "demo-ledger-v1", "destination": "demo-ledger-v2",
+                "links": ["uses:params", "encryption-key:key", "writer:<writer", "reader:<reader"],
+                "config": {"engine": "aurora-postgresql", "engine_version": "16.6", "encrypted": "true", "port": "5432", "parameter_group": "demo-ledger-pg16"}},
+    "writer": {"type": "aws_rds_cluster_instance", "source": "demo-ledger-v1-a", "destination": "demo-ledger-v2-a",
+               "links": ["cluster:cluster", "encryption-key:key"],
+               "config": {"engine": "aurora-postgresql", "engine_version": "16.6", "instance_class": "db.r6g.large", "cluster_identifier": "demo-ledger-v1"}},
+    "reader": {"type": "aws_rds_cluster_instance", "source": "demo-ledger-v1-b", "destination": "demo-ledger-v2-b",
+               "links": ["cluster:cluster", "encryption-key:key"],
+               "config": {"engine": "aurora-postgresql", "engine_version": "16.6", "instance_class": "db.r6g.large", "cluster_identifier": "demo-ledger-v1"}},
+    "snapshot": {"type": "aws_db_cluster_snapshot", "source": "demo-ledger-seed", "destination": "demo-ledger-seed-copy",
+                 "links": ["snapshot-of:~cluster", "encryption-key:key"],
+                 "config": {"engine": "aurora-postgresql", "engine_version": "16.6", "encrypted": "true", "status": "available"}},
+    "final": {"type": "aws_db_cluster_snapshot", "source": "demo-ledger-final",
+              "links": ["snapshot-of:~cluster", "encryption-key:key"],
+              "config": {"engine": "aurora-postgresql", "engine_version": "16.6", "encrypted": "true", "status": "available"}}
+  },
+  "expected_differences": {
+    "cluster": {"engine_version": ["16.6", "16.8"]},
+    "writer": {"engine_version": ["16.6", "16.8"], "cluster_identifier": ["demo-ledger-v1", "demo-ledger-v2"]},
+    "reader": {"engine_version": ["16.6", "16.8"], "cluster_identifier": ["demo-ledger-v1", "demo-ledger-v2"]}
+  },
+  "captures": [
+    {
+      "name": "foundation", "review": 3,
+      "source": {"observed": ["params", "key", "cluster", "writer", "reader", "snapshot"],
+                 "states": {"security": ["key"], "database": ["params", "cluster", "writer", "reader"], "backup": ["snapshot"]}},
+      "destination": {"observed": ["params", "key"], "states": {"security": ["key"], "database": ["params"]},
+                      "config": {"cluster": {"engine_version": "16.8"},
+                                 "writer": {"engine_version": "16.8", "cluster_identifier": "demo-ledger-v2"},
+                                 "reader": {"engine_version": "16.8", "cluster_identifier": "demo-ledger-v2"}},
+                      "links": {"snapshot": ["copy-source:@source.snapshot", "encryption-key:key"]}},
+      "blocked": {"source.cluster": "missing_destination", "source.writer": "missing_destination blocked_dependency",
+                  "source.reader": "missing_destination blocked_dependency",
+                  "source.snapshot": "missing_destination inferred_dependency blocked_dependency"},
+      "report": ["missing_destination", "inferred_dependency"]
+    },
+    {
+      "name": "restored-writer", "review": 3, "diff": 3,
+      "destination": {"observed": ["params", "key", "cluster", "writer", "snapshot"],
+                      "states": {"security": ["key"], "database": ["params", "cluster", "writer"]},
+                      "links": {"cluster": ["uses:params", "encryption-key:key", "writer:<writer"],
+                                "snapshot": ["copy-source:@source.snapshot", "encryption-key:key"]}},
+      "blocked": {"source.cluster": "configuration_drift", "source.writer": "blocked_dependency",
+                  "source.reader": "missing_destination blocked_dependency",
+                  "source.snapshot": "insufficient_discovery unresolved_identity inferred_dependency blocked_dependency",
+                  "destination.cluster": "configuration_drift", "destination.writer": "blocked_dependency",
+                  "destination.snapshot": "review_ownership insufficient_discovery unresolved_identity missing_dependency"},
+      "report": ["expected_difference", "destination_review_ownership", "destination_missing_dependency"],
+      "events": ["source.reader:recurring_blocker", "destination.writer:new_observation"]
+    },
+    {
+      "name": "replicas-ready", "review": 3, "diff": 3,
+      "destination": {"observed": ["params", "key", "cluster", "writer", "reader", "snapshot"], "opposite_context": true,
+                      "states": {"security": ["key"], "database": ["params", "cluster", "writer", "reader"], "backup": ["snapshot"]},
+                      "links": {"snapshot": ["copy-source:@source.snapshot", "encryption-key:key"]}},
+      "blocked": {"source.snapshot": "insufficient_discovery unresolved_identity inferred_dependency",
+                  "destination.snapshot": "insufficient_discovery unresolved_identity blocked_dependency"},
+      "report": ["expected_difference", "unresolved_identity", "inferred_dependency"],
+      "events": ["destination.snapshot:recurring_blocker", "destination.snapshot:ownership_changed", "source:configuration_changed"],
+      "absent_events": ["source.cluster:blocker_resolved"]
+    },
+    {
+      "name": "failover", "review": 3, "diff": 3,
+      "destination": {"links": {"cluster": ["uses:params", "encryption-key:key", "writer:<reader", "reader:<writer"],
+                                "snapshot": ["copy-source:@source.snapshot", "encryption-key:key"]}},
+      "blocked": {"source.cluster": "configuration_drift", "source.writer": "blocked_dependency", "source.reader": "blocked_dependency",
+                  "source.snapshot": "insufficient_discovery unresolved_identity inferred_dependency blocked_dependency",
+                  "destination.cluster": "configuration_drift", "destination.writer": "blocked_dependency",
+                  "destination.reader": "blocked_dependency",
+                  "destination.snapshot": "insufficient_discovery unresolved_identity blocked_dependency"},
+      "report": ["configuration_drift"],
+      "events": ["source.cluster:configuration_drift", "destination.cluster:new_blocker", "source.snapshot:recurring_blocker"]
+    },
+    {
+      "name": "retained-snapshots", "review": 3, "diff": 3,
+      "source": {"observed": ["params", "key", "snapshot", "final"],
+                 "states": {"security": ["key"], "database": ["params"], "backup": ["snapshot", "final"]}},
+      "policy": [{"on": "source.snapshot", "as": "retained", "status": "active"},
+                 {"on": "source.final", "as": "retained", "status": "active"}],
+      "blocked": {"source.snapshot": "policy_active insufficient_discovery unresolved_identity inferred_dependency missing_dependency",
+                  "source.final": "policy_active unresolved_identity inferred_dependency missing_dependency",
+                  "destination.cluster": "unexpected_destination", "destination.writer": "unexpected_destination blocked_dependency",
+                  "destination.reader": "unexpected_destination blocked_dependency",
+                  "destination.snapshot": "insufficient_discovery unresolved_identity blocked_dependency"},
+      "report": ["policy_active", "missing_dependency", "destination_unexpected_destination"],
+      "events": ["source.cluster:missing_from_complete_scan", "source.snapshot:recurring_blocker", "source.final:new_observation",
+                 "source.snapshot:missing_dependency"]
+    }
+  ]
+}

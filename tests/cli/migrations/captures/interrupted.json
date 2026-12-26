@@ -1,0 +1,71 @@
+{
+  "objects": {
+    "net": {"type": "aws_vpc", "source": "vpc-11111111", "destination": "vpc-22222222",
+            "config": {"cidr": "10.70.0.0/16", "tenancy": "default"}},
+    "private": {"type": "aws_subnet", "source": "subnet-11111111", "destination": "subnet-22222222", "links": ["vpc:net"],
+                "config": {"cidr": "10.70.1.0/24", "zone_id": "use1-az1", "public_ip_on_launch": "false"}},
+    "carts": {"type": "aws_dynamodb_table", "source": "demo-carts-v1", "destination": "demo-carts-v2",
+              "config": {"billing_mode": "PAY_PER_REQUEST", "deletion_protection_enabled": "true"}},
+    "orders": {"type": "aws_dynamodb_table", "source": "demo-orders-v1", "destination": "demo-orders-v2",
+               "config": {"billing_mode": "PAY_PER_REQUEST", "deletion_protection_enabled": "true"}},
+    "events": {"type": "aws_sns_topic", "source": "arn:aws:sns:us-east-1:111111111111:demo-events",
+               "destination": "arn:aws:sns:us-east-1:222222222222:demo-events", "config": {"fifo_topic": "false"}},
+    "notices": {"type": "aws_sns_topic", "source": "arn:aws:sns:us-east-1:111111111111:demo-notices",
+                "destination": "arn:aws:sns:us-east-1:222222222222:demo-notices", "config": {"fifo_topic": "false"}}
+  },
+  "captures": [
+    {
+      "name": "foundation", "review": 2,
+      "source": {"observed": ["net", "private", "carts", "orders", "events", "notices"],
+                 "states": {"platform": ["net", "private"], "data": ["carts", "orders"], "messaging": ["events", "notices"]}},
+      "destination": {"observed": ["net", "private"],
+                      "states": {"platform": ["net", "private"], "data": [], "messaging": []}},
+      "blocked": {"source.carts": "missing_destination", "source.orders": "missing_destination",
+                  "source.events": "missing_destination", "source.notices": "missing_destination"},
+      "report": ["missing_destination"]
+    },
+    {
+      "name": "first-wave", "review": 2, "diff": 2,
+      "destination": {"observed": ["net", "private", "carts", "orders"],
+                      "states": {"platform": ["net", "private"], "data": ["carts", "orders"], "messaging": []}},
+      "blocked": {"source.events": "missing_destination", "source.notices": "missing_destination"},
+      "events": ["source.carts:mapping_evidence_changed", "source.events:recurring_blocker"],
+      "absent_events": ["source.carts:blocker_resolved"]
+    },
+    {
+      "name": "interrupted", "review": 3, "diff": 3,
+      "source": {"observed": ["net", "private", "orders", "events", "notices"], "status": {"aws_dynamodb_table": "incomplete"}},
+      "destination": {"status": {"aws_sns_topic": "denied"},
+                      "states": {"platform": ["net", "private"], "data": ["carts", "orders"], "messaging": ["carts", "events"]}},
+      "blocked": {"source.orders": "insufficient_discovery", "source.events": "insufficient_discovery",
+                  "source.notices": "insufficient_discovery", "destination.orders": "insufficient_discovery",
+                  "destination.carts": "insufficient_discovery duplicate_ownership manual_migration"},
+      "report": ["insufficient_discovery", "destination_duplicate_ownership", "destination_state_only"],
+      "events": ["source.carts:observation_unavailable", "destination.carts:duplicate_ownership",
+                 "destination.carts:ownership_changed", "source.events:recurring_blocker", "destination:incomplete_review"],
+      "absent_events": ["source.carts:missing_from_complete_scan"]
+    },
+    {
+      "name": "partial-rollback", "review": 6, "diff": 3,
+      "source": {"observed": ["net", "private", "carts", "orders", "events", "notices"], "status": {}},
+      "destination": {"status": {},
+                      "states": {"platform": ["net", "private"], "data": ["carts", "orders"], "messaging": ["events"]}},
+      "blocked": {"source.events": "missing_destination", "source.notices": "missing_destination"},
+      "report": ["missing_destination", "destination_state_only"],
+      "events": ["destination.carts:ownership_changed", "source.events:recurring_blocker", "source.notices:recurring_blocker"],
+      "absent_events": ["destination.carts:blocker_resolved", "source.orders:blocker_resolved"]
+    },
+    {
+      "name": "rolled-back", "review": 2, "diff": 2,
+      "destination": {"states": {"platform": ["net", "private"], "data": ["carts", "orders"], "messaging": []}},
+      "blocked": {"source.events": "missing_destination", "source.notices": "missing_destination"},
+      "events": ["destination:review_findings_changed", "source.events:recurring_blocker"]
+    },
+    {
+      "name": "resumed", "review": 0, "diff": 2,
+      "destination": {"observed": ["net", "private", "carts", "orders", "events", "notices"],
+                      "states": {"platform": ["net", "private"], "data": ["carts", "orders"], "messaging": ["events", "notices"]}},
+      "events": ["source.events:blocker_resolved", "source.notices:blocker_resolved"]
+    }
+  ]
+}
