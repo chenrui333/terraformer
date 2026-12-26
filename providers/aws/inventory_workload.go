@@ -85,24 +85,22 @@ func inventoryScalingSchedules(ctx context.Context, cfg aws.Config, account stri
 				!computeID("aws_autoscaling_group", group) || !computeID("aws_autoscaling_group", name) || !seen.first(id) {
 				return nil, errComputeMetadata
 			}
+			// The listing returns the whole action. Anything it omits was not set.
 			config := make(map[string]string)
 			for key, size := range map[string]*int32{"min_size": action.MinSize, "max_size": action.MaxSize, "desired_capacity": action.DesiredCapacity} {
+				config[key] = inventory.NotSet
 				if size != nil {
 					config[key] = strconv.Itoa(int(*size))
 				}
 			}
-			if action.StartTime != nil {
-				config["start_time"] = action.StartTime.UTC().Format(time.RFC3339)
+			for key, at := range map[string]*time.Time{"start_time": action.StartTime, "end_time": action.EndTime} {
+				config[key] = inventory.NotSet
+				if at != nil {
+					config[key] = at.UTC().Format(time.RFC3339)
+				}
 			}
-			if action.EndTime != nil {
-				config["end_time"] = action.EndTime.UTC().Format(time.RFC3339)
-			}
-			if action.Recurrence != nil {
-				config["recurrence"] = *action.Recurrence
-			}
-			if action.TimeZone != nil {
-				config["time_zone"] = *action.TimeZone
-			}
+			inventory.SetOptional(config, "recurrence", aws.ToString(action.Recurrence), action.Recurrence == nil)
+			inventory.SetOptional(config, "time_zone", aws.ToString(action.TimeZone), action.TimeZone == nil)
 			r := inventory.Resource{ID: id, Name: name, Ownership: "unknown", Config: config}
 			computeLinks(&r, "group", "aws_autoscaling_group", group)
 			c.Resources = append(c.Resources, r)

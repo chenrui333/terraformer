@@ -109,9 +109,10 @@ func readLBInventory(ctx context.Context, cfg aws.Config, account string, c *inv
 			if lb.VpcId != nil {
 				lbLink(&r, "aws_vpc", *lb.VpcId, "vpc")
 			}
-			if lb.EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic != nil {
-				r.Config["private_link_inbound_rules"] = *lb.EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic
-			}
+			// The setting filters PrivateLink traffic to a network load
+			// balancer through its security groups. Without either it is moot.
+			inventory.SetOptional(r.Config, "private_link_inbound_rules", aws.ToString(lb.EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic),
+				lb.Type == types.LoadBalancerTypeEnumApplication || len(lb.SecurityGroups) == 0)
 			for _, zone := range lb.AvailabilityZones {
 				lbLink(&r, "aws_subnet", aws.ToString(zone.SubnetId), "subnet")
 				for _, address := range zone.LoadBalancerAddresses {
@@ -253,9 +254,7 @@ func (s *lbInventory) listeners(ctx context.Context, parent string, managed bool
 			lbLink(&r, "aws_lb", parent, "load-balancer")
 			r.Config = map[string]string{"protocol": string(l.Protocol)}
 			lbPort(r.Config, l.Port)
-			if l.SslPolicy != nil {
-				r.Config["ssl_policy"] = *l.SslPolicy
-			}
+			inventory.SetOptional(r.Config, "ssl_policy", aws.ToString(l.SslPolicy), !listenerSupportsCertificates(l.Protocol))
 			if err := s.actions(&r, l.DefaultActions); err != nil {
 				return nil, err
 			}
@@ -459,9 +458,13 @@ func (s *lbInventory) groups(ctx context.Context) func(*string) (*string, error)
 			r.Name = aws.ToString(tg.TargetGroupName)
 			r.Config = map[string]string{"target_type": string(tg.TargetType), "protocol": string(tg.Protocol), "ip_address_type": string(tg.IpAddressType)}
 			lbPort(r.Config, tg.Port)
-			if tg.ProtocolVersion != nil {
-				r.Config["protocol_version"] = *tg.ProtocolVersion
-			}
+			// Lambda targets use neither a protocol nor a port. Only HTTP
+			// target groups have a protocol version.
+			function := tg.TargetType == types.TargetTypeEnumLambda
+			inventory.SetOptional(r.Config, "protocol", string(tg.Protocol), function)
+			inventory.SetOptional(r.Config, "port", r.Config["port"], function)
+			inventory.SetOptional(r.Config, "protocol_version", aws.ToString(tg.ProtocolVersion),
+				function || tg.Protocol != "" && tg.Protocol != types.ProtocolEnumHttp && tg.Protocol != types.ProtocolEnumHttps)
 			if tg.VpcId != nil {
 				lbLink(&r, "aws_vpc", *tg.VpcId, "vpc")
 			}
@@ -523,8 +526,10 @@ func (s *lbInventory) targets(ctx context.Context, parent string, kind types.Tar
 		}
 		if zone != "" {
 			r.ID += "," + zone
-			r.Config["availability_zone"] = zone
 		}
+		// The identity above keeps only reported parts of the target.
+		inventory.SetOptional(r.Config, "port", r.Config["port"], kind == types.TargetTypeEnumLambda)
+		inventory.SetOptional(r.Config, "availability_zone", zone, kind != types.TargetTypeEnumIp)
 		s.collection.Resources = append(s.collection.Resources, r)
 	}
 	return nil

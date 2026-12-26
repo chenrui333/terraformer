@@ -25,6 +25,8 @@ JSON version 1 identifies a resource by provider, account, region, type and ID. 
 
 A failed later page makes a collection `incomplete` even if earlier pages were empty. Missing lists and IAM or RDS objects whose ARN does not match the scan also make the collection `incomplete`. A duplicate identity invalidates the snapshot. If stdout fails or the command is interrupted, discard the output.
 
+An optional setting that a successful read shows to be unused has the value [`(not set)`](comparison.md#settings-without-a-value). A missing field was not established or not recorded, and is not evidence that the setting is unused.
+
 Account ownership is not proof that a resource is unmanaged. Default network resources, service-linked roles, foreign-owned resources and cluster-managed database members are not independent adoption candidates. Network resources without enough evidence to rule out a default are marked `unknown` unless already known to be external. Neither a snapshot nor a comparison authorizes applying changes.
 
 ## Snapshot versions and provenance

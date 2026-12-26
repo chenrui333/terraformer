@@ -56,7 +56,13 @@ An unresolved link can explain a missing counterpart on that side. It does not e
 - `expected`: a changed value matches a scoped rule.
 - `drift`: different observed values or relationships, or a one-sided presence in complete collections. This does not prove deletion or establish which side is correct.
 - `ambiguous`: a resource needs a mapping, a relationship has multiple possible targets, or a reference cannot be resolved in a complete collection. Check the source IDs as well as the mapping.
-- `unknown`: a configuration value is missing on one side, empty or null; a required VPC reference is missing; neither mapped endpoint was found; or a collection was missing, denied, unavailable or incomplete. For incomplete coverage the entire affected type is skipped, and relationships relying on it are unknown. Other observations remain comparable. Inspect collection status and recollect before drawing conclusions.
+- `unknown`: a configuration value is missing on one side, empty or null (see [settings without a value](#settings-without-a-value)); a required VPC reference is missing; neither mapped endpoint was found; or a collection was missing, denied, unavailable or incomplete. For incomplete coverage the entire affected type is skipped, and relationships relying on it are unknown. Other observations remain comparable. Inspect collection status and recollect before drawing conclusions.
+
+### Settings without a value
+
+Snapshots record `(not set)` when a successful read shows that an optional setting has no value, or cannot apply to that variant. Examples are a queue without a redrive policy, a log group that never expires and the key type of a single-Region KMS key. This is ordinary evidence: `(not set)` on both sides is equal, and against a value it is drift. To approve such a change, use the literal `(not set)` as `left` or `right` in an `expected` rule.
+
+A missing field is different. The reader could not establish a value, or an earlier version did not record it. It stays `unobserved` or `unknown`, and a migration review keeps the type at `insufficient_discovery`. Rescan both sides with the current version rather than editing an old snapshot. Incomplete or denied collections remain unknown whatever their rows contain.
 
 ## Review a migration
 

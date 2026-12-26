@@ -353,12 +353,13 @@ func readNetworkSecurityGroupRules(ctx context.Context, cfg aws.Config, account 
 			if v.ToPort != nil {
 				fields["to_port"] = strconv.Itoa(int(*v.ToPort))
 			}
-			if v.CidrIpv4 != nil {
-				fields["cidr_ipv4"] = *v.CidrIpv4
-			}
-			if v.CidrIpv6 != nil {
-				fields["cidr_ipv6"] = *v.CidrIpv6
-			}
+			// Every rule has exactly one peer: a range, a prefix list or a group.
+			// Once one is reported, the others are known to be unused.
+			ref := v.ReferencedGroupInfo
+			peered := v.CidrIpv4 != nil || v.CidrIpv6 != nil || v.PrefixListId != nil || ref != nil
+			inventory.SetOptional(fields, "cidr_ipv4", aws.ToString(v.CidrIpv4), v.CidrIpv4 == nil && peered)
+			inventory.SetOptional(fields, "cidr_ipv6", aws.ToString(v.CidrIpv6), v.CidrIpv6 == nil && peered)
+			inventory.SetOptional(fields, "peering_status", "", peered && (ref == nil || ref.VpcPeeringConnectionId == nil))
 			// The group owner is not proof the rule was user-created: even a
 			// non-default group starts with implicit outbound rules.
 			owner := aws.ToString(v.GroupOwnerId)
@@ -370,7 +371,7 @@ func readNetworkSecurityGroupRules(ctx context.Context, cfg aws.Config, account 
 			if item != nil {
 				networkLink(item, "group", "aws_security_group", aws.ToString(v.GroupId), owner)
 				networkVisibleTarget(item, "prefix", "aws_ec2_managed_prefix_list", aws.ToString(v.PrefixListId))
-				if ref := v.ReferencedGroupInfo; ref != nil {
+				if ref != nil {
 					peerOwner := aws.ToString(ref.UserId)
 					if peerOwner != "" && !networkAccount(peerOwner) {
 						c.Status = inventory.Incomplete
@@ -606,6 +607,9 @@ func readNetworkTransitGatewayAttachments(ctx context.Context, cfg aws.Config, a
 				if v.Association != nil {
 					item.Config["association_state"] = string(v.Association.State)
 					networkLink(item, "association", transitGatewayRouteTableResourceType, aws.ToString(v.Association.TransitGatewayRouteTableId), *v.TransitGatewayOwnerId)
+				} else if *v.ResourceOwnerId == account && *v.TransitGatewayOwnerId == account {
+					// Either side of a shared attachment might see less than the other.
+					item.Config["association_state"] = inventory.NotSet
 				}
 			}
 		}
@@ -739,6 +743,8 @@ func networkRecordSets(ctx context.Context, client *route53SDKReader, c *invento
 			fields := map[string]string{"type": string(r.Type), "alias": strconv.FormatBool(r.AliasTarget != nil)}
 			if r.TTL != nil {
 				fields["ttl"] = strconv.FormatInt(*r.TTL, 10)
+			} else if r.AliasTarget != nil {
+				fields["ttl"] = inventory.NotSet // Aliases use the TTL of their target.
 			}
 			apex := fqdn == name && (r.Type == "NS" || r.Type == "SOA")
 			// No list field establishes who controls an individual record.

@@ -2,7 +2,7 @@
   "objects": {
     "logs": {"type": "aws_s3_bucket", "source": "demo-logs-v1", "destination": "demo-logs-v2"},
     "versioning": {"type": "aws_s3_bucket_versioning", "source": "demo-logs-v1", "destination": "demo-logs-v2", "ownership": "unknown",
-                   "links": ["bucket:logs"], "config": {"status": "Enabled", "mfa_delete": "Disabled"}},
+                   "links": ["bucket:logs"], "config": {"status": "Enabled", "mfa_delete": "(not set)"}},
     "controls": {"type": "aws_s3_bucket_ownership_controls", "source": "demo-logs-v1", "destination": "demo-logs-v2", "ownership": "unknown",
                  "links": ["bucket:logs"], "config": {"object_ownership": "ObjectWriter"}},
     "replication": {"type": "aws_s3_bucket_replication_configuration", "source": "demo-logs-v1", "destination": "demo-logs-v2",
