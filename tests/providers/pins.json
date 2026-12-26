@@ -237,6 +237,7 @@
       "aws_vpc_dhcp_options": "P",
       "aws_vpc_dhcp_options_association": "P",
       "aws_vpc_endpoint": "P",
+      "aws_vpc_endpoint_connection_notification": "P",
       "aws_vpc_endpoint_service": "P",
       "aws_vpc_peering_connection": "P",
       "aws_vpn_gateway": "P",
