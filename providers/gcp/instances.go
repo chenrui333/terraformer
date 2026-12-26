@@ -42,7 +42,7 @@ func (g InstancesGenerator) createResources(ctx context.Context, instancesList *
 			// Skip GKE nodes without a log line for each. Only a selected one fails.
 			if strings.HasPrefix(obj.Name, "gke-") {
 				full := scopedName(g.GetArgs()["project"].(string), "zone", zone, "instances", obj.Name)
-				if g.typed(computeInstance, "id", "name") &&
+				if g.typed(computeInstance, "id", "name") && matchesValue(g.values(computeInstance, "zone"), zone) &&
 					(g.selected(computeInstance, obj.Name, "name", obj.Name) || g.selected(computeInstance, full, "name", obj.Name)) {
 					return ineligible(computeInstance, obj.Name, "the gke- prefix marks a node that GKE manages", true)
 				}

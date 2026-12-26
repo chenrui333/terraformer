@@ -298,10 +298,12 @@ the import instead. The import also fails while a selected Cloud SQL instance or
 Cloud Run service is being created, updated, maintained or deleted. Retry it
 later: output without that object would make Terraform plan to destroy it.
 
-Terraformer also skips `gke-` instances and Cloud Composer clusters, and logs
-them if a filter selects them. GKE, Cloud Functions, Memorystore and BigQuery
-imports fail while Google reports a selected location as unreachable. Retry
-later.
+Terraformer also skips `gke-` instances and Cloud Composer clusters. Selecting
+one by ID or name fails the import. A cluster name that also matches one of your
+own clusters imports yours and logs the Composer cluster.
+
+GKE, Cloud Functions, Memorystore and BigQuery imports fail while Google reports
+a selected location as unreachable. Retry later.
 
 #### Names shared across locations
 

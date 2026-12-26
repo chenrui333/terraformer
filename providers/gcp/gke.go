@@ -131,25 +131,27 @@ func (g *GkeGenerator) owns(location string) bool {
 	return !slices.Contains(regions, owner)
 }
 
-// selectClusters keeps the clusters that this pass owns.
+// selectClusters keeps the user's clusters that this pass owns.
 func (g *GkeGenerator) selectClusters(clusters []*container.Cluster) ([]*container.Cluster, error) {
 	project := g.GetArgs()["project"].(string)
+	ids := g.values(gkeCluster, "id")
+	fullID := func(c *container.Cluster) string {
+		return scopedName(project, "location", c.Location, "clusters", c.Name)
+	}
 	clusterSelected := func(c *container.Cluster) bool {
-		ids := g.values(gkeCluster, "id")
-		full := scopedName(project, "location", c.Location, "clusters", c.Name)
-		return (matchesValue(ids, c.Name) || matchesValue(ids, full)) && matchesValue(g.values(gkeCluster, "name"), c.Name)
+		return (matchesValue(ids, c.Name) || matchesValue(ids, fullID(c))) && matchesValue(g.values(gkeCluster, "name"), c.Name) &&
+			matchesValue(g.values(gkeCluster, "location"), c.Location)
 	}
 	poolSelected := func(c *container.Cluster) bool {
-		return slices.ContainsFunc(c.NodePools, func(p *container.NodePool) bool {
-			return g.selected(gkeNodePool, nodePoolID(c.Location, c.Name, p.Name), "name", p.Name)
-		})
+		return matchesValue(g.values(gkeNodePool, "location"), c.Location) && matchesValue(g.values(gkeNodePool, "cluster"), c.Name) &&
+			slices.ContainsFunc(c.NodePools, func(p *container.NodePool) bool {
+				return g.selected(gkeNodePool, nodePoolID(c.Location, c.Name, p.Name), "name", p.Name)
+			})
 	}
-	var inside, outside []*container.Cluster
+	var inside, outside, composer []*container.Cluster
 	for _, c := range clusters {
 		if _, ok := c.ResourceLabels["goog-composer-environment"]; ok {
-			if g.typed(gkeCluster, "id", "name") && clusterSelected(c) {
-				return nil, ineligible(gkeCluster, c.Name, "Cloud Composer manages it", true)
-			}
+			composer = append(composer, c)
 			continue
 		}
 		switch {
@@ -180,9 +182,30 @@ func (g *GkeGenerator) selectClusters(clusters []*container.Cluster) ([]*contain
 				kind.name, outside[i].Name, locationRegion(outside[i].Location)))
 		}
 	}
+	users := slices.Clone(inside)
 	for _, c := range outside {
-		if clusterSelected(c) && !covered(c) {
+		if covered(c) {
+			users = append(users, c)
+		} else if clusterSelected(c) {
 			log.Printf("Skipping google_%s %q in %s: outside the selected regions", gkeCluster, c.Name, c.Location)
+		}
+	}
+	if !g.typed(gkeCluster, "id", "name") {
+		return inside, nil
+	}
+	// A name can also belong to a cluster of the user, and a Composer cluster
+	// can be outside the selected regions. Refuse only a full ID, or a name that
+	// selects nothing else.
+	for _, c := range composer {
+		if !clusterSelected(c) {
+			continue
+		}
+		selectable := g.owns(c.Location) || covered(c)
+		refused := (selectable && slices.Contains(ids, fullID(c))) || !slices.ContainsFunc(users, func(user *container.Cluster) bool {
+			return clusterSelected(user) && (!selectable || user.Name == c.Name)
+		})
+		if err := ineligible(gkeCluster, c.Name, "Cloud Composer manages it", refused); err != nil {
+			return nil, err
 		}
 	}
 	return inside, nil

@@ -101,6 +101,9 @@ func TestInstanceSelection(t *testing.T) {
 			t.Errorf("selecting %s returned %v: %v", id, got, err)
 		}
 	}
+	if got, err := list(items+`}`, "compute_instance=gke-prod-pool-1", "Type=compute_instance;Name=zone;Value=us-central1-b"); err != nil {
+		t.Errorf("a zone filter that excludes the node still failed with %v: %v", got, err)
+	}
 	if got, err := list(items + `,"nextPageToken":"again"}`); err == nil || !strings.Contains(err.Error(), "repeated page token") {
 		t.Errorf("repeated token returned %v: %v", got, err)
 	}

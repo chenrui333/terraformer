@@ -247,3 +247,57 @@ func TestGKESelectedRegions(t *testing.T) {
 		})
 	}
 }
+
+// Cloud Composer owns its clusters. One of them must not stop the import of a
+// user's cluster that has the same name.
+func TestGKEComposerNamesakes(t *testing.T) {
+	const composer = `,"resourceLabels":{"goog-composer-environment":"etl"}`
+	const prod = "projects/demo/locations/%s/clusters/prod"
+	inventory := `{"clusters":[` + strings.Join([]string{
+		gkeListItem("us-west1", "prod", composer),
+		gkeListItem("us-east1", "prod", ""),
+		gkeListItem("us-east1-b", "prod", composer),
+		gkeListItem("us-east1", "etl", composer),
+		gkeListItem("us-west1", "jobs", composer),
+	}, ",") + `]}`
+	for _, tt := range []struct {
+		name, region string
+		filters      []string
+		want         []string
+		refused      bool
+	}{
+		{"shared name in one region", "us-east1", []string{"container_cluster=prod"}, []string{"prod"}, false},
+		{"shared name in every location", "", []string{"container_cluster=prod"}, []string{"prod"}, false},
+		{"name field", "", []string{"Type=container_cluster;Name=name;Value=prod"}, []string{"prod"}, false},
+		{"location filter", "", []string{"container_cluster=prod", "Type=container_cluster;Name=location;Value=us-east1"}, []string{"prod"}, false},
+		{"location filter leaves only Composer", "", []string{"container_cluster=prod", "Type=container_cluster;Name=location;Value=us-west1"}, nil, true},
+		{"location filter leaves nothing", "", []string{"container_cluster=etl", "Type=container_cluster;Name=location;Value=us-west1"}, []string{}, false},
+		{"full ID of the user's cluster", "", []string{"container_cluster=" + fmt.Sprintf(prod, "us-east1")}, []string{"prod"}, false},
+		{"full ID of a Composer cluster", "", []string{"container_cluster=prod:" + fmt.Sprintf(prod, "us-east1-b")}, nil, true},
+		{"one name is only Composer", "us-east1", []string{"container_cluster=prod:etl"}, nil, true},
+		{"other name is outside the region", "us-east1", []string{"container_cluster=prod:jobs"}, []string{"prod"}, false},
+		{"only a Composer cluster outside the region", "us-east1", []string{"container_cluster=jobs"}, nil, true},
+		{"no filter", "us-west1", nil, []string{}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			g, err := discoverGKE(t, tt.region, inventory, append(tt.filters, "container_node_pool=none")...)
+			if tt.refused {
+				if err == nil || !strings.Contains(err.Error(), "Cloud Composer") {
+					t.Fatalf("want refusal, got %v: %v", g.ids(), err)
+				}
+			} else if err != nil || !slices.Equal(g.ids(), tt.want) {
+				t.Fatalf("want %v, got %v: %v", tt.want, g.ids(), err)
+			}
+		})
+	}
+	g := &GkeGenerator{}
+	globalArgs(g, "us-west1")
+	g.GetArgs()["regions"] = []string{"us-west1", "us-east1"}
+	if err := g.ParseFilters([]string{"container_cluster=prod"}); err != nil {
+		t.Fatal(err)
+	}
+	labels := map[string]string{"goog-composer-environment": "etl"}
+	if got, err := g.selectClusters([]*container.Cluster{{Name: "prod", Location: "us-west1", ResourceLabels: labels}, {Name: "prod", Location: "us-east1"}}); err != nil || len(got) != 0 {
+		t.Errorf("the pass without the user's cluster must leave it to the other: %v, %v", got, err)
+	}
+}
