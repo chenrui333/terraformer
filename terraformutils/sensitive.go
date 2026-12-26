@@ -49,6 +49,9 @@ var unmarkedCredentials = [...]struct {
 	{"azurerm_data_factory_linked_service_synapse", []string{"connection_string"}},
 	{"datadog_synthetics_test", []string{"api_step.request_basicauth.session_token", "request_basicauth.session_token"}},
 	{"heroku_app", []string{"config_vars"}},
+	{"ibm_cd_tekton_pipeline_property", []string{"value"}},
+	{"ibm_cd_tekton_pipeline_trigger", []string{"secret.value"}},
+	{"ibm_cd_tekton_pipeline_trigger_property", []string{"value"}},
 	{"kubernetes_secret_v1_data", []string{"data"}},
 	{"logzio_endpoint", []string{
 		"bigpanda.api_token", "custom.headers", "datadog.api_key", "microsoftteams.url", "opsgenie.api_key", "pagerduty.service_key",
@@ -181,6 +184,10 @@ func (p *ProvidersMapping) reviewSensitiveValues(schema *providerproto.GetProvid
 func (review *sensitiveReview) warn(r *Resource) {
 	typ := review.lookup(r.InstanceInfo.Type)
 	if typ == nil {
+		return
+	}
+	// Most pipeline properties are plain text. Their type tells which are not.
+	if strings.HasPrefix(r.InstanceInfo.Type, "ibm_cd_tekton_") && strings.HasSuffix(r.InstanceInfo.Type, "_property") && r.Item["type"] != "secure" {
 		return
 	}
 	var found []string

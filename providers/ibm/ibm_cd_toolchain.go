@@ -516,13 +516,8 @@ func secretReference(value string) bool {
 func (g *ToolchainGenerator) skipToolCredentials() error {
 	for _, tool := range slices.Sorted(maps.Keys(toolCredentials)) {
 		fields := toolCredentials[tool]
-		err := g.SkipRefreshed("ibm_cd_toolchain_tool_"+tool, "IBM Cloud returns only a hash of its credential, and Terraform could overwrite the credential; use a secret reference", func(r *terraformutils.Resource) bool {
-			return slices.ContainsFunc(fields, func(field string) bool {
-				return slices.ContainsFunc(terraformutils.WalkAndGet("parameters."+field, r.Item), func(value any) bool {
-					text := fmt.Sprint(value)
-					return text != "" && !secretReference(text)
-				})
-			})
+		err := g.SkipRefreshed("ibm_cd_toolchain_tool_"+tool, hashedCredential, func(r *terraformutils.Resource) bool {
+			return slices.ContainsFunc(fields, func(field string) bool { return holdsHash(r, "parameters."+field) })
 		})
 		if err != nil {
 			return err
@@ -531,8 +526,44 @@ func (g *ToolchainGenerator) skipToolCredentials() error {
 	return nil
 }
 
+const hashedCredential = "IBM Cloud returns only a hash of its credential, and Terraform could overwrite the credential; use a secret reference"
+
+func holdsHash(r *terraformutils.Resource, path string) bool {
+	return slices.ContainsFunc(terraformutils.WalkAndGet(path, r.Item), func(value any) bool {
+		text := fmt.Sprint(value)
+		return text != "" && !secretReference(text)
+	})
+}
+
+// skipTektonSecrets drops secure properties and webhook triggers in the same
+// case. The properties of a trigger cannot be imported without it.
+func (g *ToolchainGenerator) skipTektonSecrets() error {
+	secure := func(r *terraformutils.Resource) bool { return r.Item["type"] == "secure" && holdsHash(r, "value") }
+	for _, kind := range []string{"ibm_cd_tekton_pipeline_property", "ibm_cd_tekton_pipeline_trigger_property"} {
+		if err := g.SkipRefreshed(kind, hashedCredential, secure); err != nil {
+			return err
+		}
+	}
+	skipped := map[string]bool{}
+	if err := g.SkipRefreshed("ibm_cd_tekton_pipeline_trigger", hashedCredential, func(r *terraformutils.Resource) bool {
+		if !holdsHash(r, "secret.value") {
+			return false
+		}
+		skipped[r.InstanceState.Attributes["trigger_id"]] = true
+		return true
+	}); err != nil {
+		return err
+	}
+	return g.SkipRefreshed("ibm_cd_tekton_pipeline_trigger_property", "its webhook trigger is not imported", func(r *terraformutils.Resource) bool {
+		return skipped[r.InstanceState.Attributes["trigger_id"]]
+	})
+}
+
 func (g *ToolchainGenerator) PostConvertHook() error {
 	if err := g.skipToolCredentials(); err != nil {
+		return err
+	}
+	if err := g.skipTektonSecrets(); err != nil {
 		return err
 	}
 	workerIDs := map[string]string{}

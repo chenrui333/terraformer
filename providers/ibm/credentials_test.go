@@ -79,3 +79,53 @@ func TestJenkinsWebhookURLIsNotExported(t *testing.T) {
 		t.Fatalf("exported %s", output)
 	}
 }
+
+func TestTektonSecretsAreNotImported(t *testing.T) {
+	const hash = "hash:SHA3-512:0123456789abcdef"
+	property := func(kind, value string) map[string]any {
+		return map[string]any{"name": "key", "type": kind, "value": value}
+	}
+	trigger := func(secret map[string]any) map[string]any {
+		return map[string]any{"name": "hook", "type": "generic", "secret": []map[string]any{secret}}
+	}
+	cases := []credentialtest.Case{
+		{Name: "webhook hash", Type: "ibm_cd_tekton_pipeline_trigger", Skipped: true, Item: trigger(map[string]any{"type": "token_matches", "value": hash})},
+		{Name: "webhook reference", Type: "ibm_cd_tekton_pipeline_trigger", Item: trigger(map[string]any{"type": "token_matches", "value": "{vault::secrets.group.name}"})},
+		{Name: "webhook without value", Type: "ibm_cd_tekton_pipeline_trigger", Item: trigger(map[string]any{"type": "internal_validation"})},
+		{Name: "git trigger", Type: "ibm_cd_tekton_pipeline_trigger", Item: map[string]any{"name": "push", "type": "scm"}},
+	}
+	for _, kind := range []string{"ibm_cd_tekton_pipeline_property", "ibm_cd_tekton_pipeline_trigger_property"} {
+		cases = append(cases,
+			credentialtest.Case{Name: kind + " hash", Type: kind, Skipped: true, Item: property("secure", hash)},
+			credentialtest.Case{Name: kind + " reference", Type: kind, Item: property("secure", "ref://secrets-manager.eu-de.Default.main/default/name")},
+			credentialtest.Case{Name: kind + " text", Type: kind, Item: property("text", "hash:value")})
+	}
+	credentialtest.Run(t, "ibm", func() terraformutils.ServiceGenerator { return &ToolchainGenerator{} }, cases)
+}
+
+func TestPropertiesOfSkippedTriggerAreNotImported(t *testing.T) {
+	resource := func(kind, id, trigger string, item map[string]any) terraformutils.Resource {
+		r := terraformutils.NewSimpleResource(id, id, kind, "ibm", nil)
+		r.InstanceState.Attributes["trigger_id"] = trigger
+		r.Item = item
+		return r
+	}
+	var g ToolchainGenerator
+	g.ProviderName = "ibm"
+	g.Resources = []terraformutils.Resource{
+		resource("ibm_cd_tekton_pipeline_trigger", "pipe/one", "one", map[string]any{"secret": []any{map[string]any{"value": "hash:SHA3-512:01"}}}),
+		resource("ibm_cd_tekton_pipeline_trigger_property", "pipe/one/env", "one", map[string]any{"type": "text", "value": "prod"}),
+		resource("ibm_cd_tekton_pipeline_trigger", "pipe/two", "two", map[string]any{"type": "scm"}),
+		resource("ibm_cd_tekton_pipeline_trigger_property", "pipe/two/env", "two", map[string]any{"type": "text", "value": "prod"}),
+	}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, r := range g.Resources {
+		ids = append(ids, r.InstanceState.ID)
+	}
+	if got := strings.Join(ids, " "); got != "pipe/two pipe/two/env" {
+		t.Errorf("kept %s, want only the trigger without a secret and its property", got)
+	}
+}

@@ -124,7 +124,9 @@ resource types, not additional selectors.
     * `ibm_cd_tekton_pipeline`
     * `ibm_cd_tekton_pipeline_definition`
     * `ibm_cd_tekton_pipeline_property`
+        * Secure properties are skipped like tools with a credential, also those of a trigger.
     * `ibm_cd_tekton_pipeline_trigger`
+        * Generic webhooks with a secret are skipped in the same way, together with their properties.
     * `ibm_cd_tekton_pipeline_trigger_property`
     * `ibm_cd_toolchain_tool_appconfig`
     * `ibm_cd_toolchain_tool_artifactory`

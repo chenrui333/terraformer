@@ -968,6 +968,17 @@
         "config_vars": "documented"
       }
     },
+    "ibm": {
+      "ibm_cd_tekton_pipeline_property": {
+        "value": "skipped"
+      },
+      "ibm_cd_tekton_pipeline_trigger": {
+        "secret.value": "skipped"
+      },
+      "ibm_cd_tekton_pipeline_trigger_property": {
+        "value": "skipped"
+      }
+    },
     "kubernetes": {
       "kubernetes_secret_v1_data": {
         "data": "documented"
