@@ -18,6 +18,7 @@ import (
 	s3controltypes "github.com/aws/aws-sdk-go-v2/service/s3control/types"
 	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const (
@@ -136,7 +137,7 @@ func (g *S3ControlGenerator) addAccountPublicAccessBlock(svc *s3controlSDKReader
 	if !ok {
 		const reason = "S3 account public access block: effective settings may come from an Organizations policy. Keep an existing block in configuration or remove it from state without destroying it"
 		if awsHasTypedFilter(g.Filter, s3AccountPublicAccessBlockResourceType) {
-			return errors.New("cannot establish local ownership of " + reason)
+			return importreport.Guidance("cannot establish local ownership of " + reason)
 		}
 		log.Print("Skipping " + reason)
 		return nil

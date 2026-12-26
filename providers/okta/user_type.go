@@ -30,18 +30,9 @@ func (g *UserTypeGenerator) InitResources() error {
 		return e
 	}
 
-	output, resp, err := client.UserTypeAPI.ListUserTypes(ctx).Execute()
+	output, err := collectPages(client.UserTypeAPI.ListUserTypes(ctx).Execute())
 	if err != nil {
 		return err
-	}
-
-	for resp.HasNextPage() {
-		var nextUserTypeSet []okta.UserType
-		resp, err = resp.Next(&nextUserTypeSet)
-		if err != nil {
-			return err
-		}
-		output = append(output, nextUserTypeSet...)
 	}
 
 	g.Resources = g.createResources(output)

@@ -3,6 +3,8 @@
 package okta
 
 import (
+	"context"
+
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/okta/okta-sdk-golang/v9/okta"
 )
@@ -43,7 +45,7 @@ func (g *AuthorizationServerScopeGenerator) InitResources() error {
 	}
 
 	for _, authorizationServer := range authorizationServers {
-		output, _, err := client.AuthorizationServerScopesAPI.ListOAuth2Scopes(ctx, authorizationServer.GetId()).Execute()
+		output, err := getAuthorizationServerScopes(ctx, client, authorizationServer.GetId())
 		if err != nil {
 			return err
 		}
@@ -53,4 +55,8 @@ func (g *AuthorizationServerScopeGenerator) InitResources() error {
 
 	g.Resources = resources
 	return nil
+}
+
+func getAuthorizationServerScopes(ctx context.Context, client *okta.APIClient, authorizationServerID string) ([]okta.OAuth2Scope, error) {
+	return collectPages(client.AuthorizationServerScopesAPI.ListOAuth2Scopes(ctx, authorizationServerID).Execute())
 }

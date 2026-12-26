@@ -17,6 +17,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/batch"
 	"github.com/aws/aws-sdk-go-v2/service/bedrock"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockagent"
+	"github.com/aws/aws-sdk-go-v2/service/budgets"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
 	"github.com/aws/aws-sdk-go-v2/service/cloudtrail"
@@ -43,6 +44,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/glue"
 	"github.com/aws/aws-sdk-go-v2/service/guardduty"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
+	"github.com/aws/aws-sdk-go-v2/service/iot"
 	"github.com/aws/aws-sdk-go-v2/service/kafka"
 	"github.com/aws/aws-sdk-go-v2/service/kendra"
 	"github.com/aws/aws-sdk-go-v2/service/kinesis"
@@ -378,6 +380,12 @@ func (c *bedrockagentSDKReader) ListKnowledgeBases(ctx context.Context, in *bedr
 
 func (c *bedrockagentSDKReader) ListPrompts(ctx context.Context, in *bedrockagent.ListPromptsInput, opts ...func(*bedrockagent.Options)) (*bedrockagent.ListPromptsOutput, error) {
 	return (*bedrockagent.Client)(c).ListPrompts(ctx, in, opts...)
+}
+
+type budgetsSDKReader budgets.Client
+
+func (c *budgetsSDKReader) DescribeBudgets(ctx context.Context, in *budgets.DescribeBudgetsInput, opts ...func(*budgets.Options)) (*budgets.DescribeBudgetsOutput, error) {
+	return (*budgets.Client)(c).DescribeBudgets(ctx, in, opts...)
 }
 
 type cloudformationSDKReader cloudformation.Client
@@ -1540,6 +1548,24 @@ func (c *iamSDKReader) ListUsers(ctx context.Context, in *iam.ListUsersInput, op
 	return (*iam.Client)(c).ListUsers(ctx, in, opts...)
 }
 
+type iotSDKReader iot.Client
+
+func (c *iotSDKReader) ListRoleAliases(ctx context.Context, in *iot.ListRoleAliasesInput, opts ...func(*iot.Options)) (*iot.ListRoleAliasesOutput, error) {
+	return (*iot.Client)(c).ListRoleAliases(ctx, in, opts...)
+}
+
+func (c *iotSDKReader) ListThingTypes(ctx context.Context, in *iot.ListThingTypesInput, opts ...func(*iot.Options)) (*iot.ListThingTypesOutput, error) {
+	return (*iot.Client)(c).ListThingTypes(ctx, in, opts...)
+}
+
+func (c *iotSDKReader) ListThings(ctx context.Context, in *iot.ListThingsInput, opts ...func(*iot.Options)) (*iot.ListThingsOutput, error) {
+	return (*iot.Client)(c).ListThings(ctx, in, opts...)
+}
+
+func (c *iotSDKReader) ListTopicRules(ctx context.Context, in *iot.ListTopicRulesInput, opts ...func(*iot.Options)) (*iot.ListTopicRulesOutput, error) {
+	return (*iot.Client)(c).ListTopicRules(ctx, in, opts...)
+}
+
 type kafkaSDKReader kafka.Client
 
 func (c *kafkaSDKReader) GetClusterPolicy(ctx context.Context, in *kafka.GetClusterPolicyInput, opts ...func(*kafka.Options)) (*kafka.GetClusterPolicyOutput, error) {
@@ -1869,6 +1895,10 @@ func (c *opensearchSDKReader) ListVpcEndpoints(ctx context.Context, in *opensear
 }
 
 type organizationsSDKReader organizations.Client
+
+func (c *organizationsSDKReader) DescribeOrganization(ctx context.Context, in *organizations.DescribeOrganizationInput, opts ...func(*organizations.Options)) (*organizations.DescribeOrganizationOutput, error) {
+	return (*organizations.Client)(c).DescribeOrganization(ctx, in, opts...)
+}
 
 func (c *organizationsSDKReader) ListAccountsForParent(ctx context.Context, in *organizations.ListAccountsForParentInput, opts ...func(*organizations.Options)) (*organizations.ListAccountsForParentOutput, error) {
 	return (*organizations.Client)(c).ListAccountsForParent(ctx, in, opts...)
@@ -2532,6 +2562,10 @@ type workspacesSDKReader workspaces.Client
 
 func (c *workspacesSDKReader) DescribeIpGroups(ctx context.Context, in *workspaces.DescribeIpGroupsInput, opts ...func(*workspaces.Options)) (*workspaces.DescribeIpGroupsOutput, error) {
 	return (*workspaces.Client)(c).DescribeIpGroups(ctx, in, opts...)
+}
+
+func (c *workspacesSDKReader) DescribeWorkspaceDirectories(ctx context.Context, in *workspaces.DescribeWorkspaceDirectoriesInput, opts ...func(*workspaces.Options)) (*workspaces.DescribeWorkspaceDirectoriesOutput, error) {
+	return (*workspaces.Client)(c).DescribeWorkspaceDirectories(ctx, in, opts...)
 }
 
 func (c *workspacesSDKReader) DescribeWorkspaces(ctx context.Context, in *workspaces.DescribeWorkspacesInput, opts ...func(*workspaces.Options)) (*workspaces.DescribeWorkspacesOutput, error) {

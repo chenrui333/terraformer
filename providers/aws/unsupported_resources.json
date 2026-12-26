@@ -193,6 +193,18 @@
       ]
     },
     {
+      "resource": "aws_appsync_api_key",
+      "service_family": "appsync",
+      "reason": "The resource ID of an AppSync API key is the key itself, so an import would expose it.",
+      "evidence": "AWS provider v6.75.0 builds the ID from ApiKey.Id and also stores that value as the sensitive key attribute in internal/service/appsync/api_key.go. Without the ID it cannot read the resource. Discovery reports how many keys it skipped.",
+      "status": "policy-skip",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/338",
+        "https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/appsync_api_key",
+        "https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/appsync/api_key.go"
+      ]
+    },
+    {
       "resource": "aws_athena_database",
       "service_family": "athena",
       "reason": "Athena databases are backed by the Glue Data Catalog and would duplicate Terraform ownership with the existing aws_glue_catalog_database importer.",

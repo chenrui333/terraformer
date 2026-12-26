@@ -6,9 +6,40 @@ private review, and prints a redacted verdict. It needs no network, credentials
 or provider plugins, and changes nothing. A verdict helps a person decide what
 to look at next. It never authorizes a migration, deletion or state change.
 
+## Start with two inventories
+
+Scan both accounts once with read-only credentials. Only this step contacts AWS.
+Use a [standard or AWS build](migration-review.md#choose-a-binary) for it, and
+your own profiles, regions and [types](inventory.md):
+
+```sh
+umask 077
+terraformer inventory aws --profile old --region us-east-1 --types aws_vpc,aws_subnet --snapshot-version 2 > east.json
+terraformer inventory aws --profile new --region us-west-2 --types aws_vpc,aws_subnet --snapshot-version 2 > west.json
+```
+
+Save this as `review.json` in the same directory:
+
+```json
+{
+  "version": 1,
+  "source": {"inventory": "east.json"},
+  "destination": {"inventory": "west.json"}
+}
+```
+
+```sh
+terraformer assess --manifest review.json --max-age 24h --format markdown
+```
+
+The first verdict is `incomplete`. Its section "Missing, old or lapsing evidence"
+says what to add next. Everything after the scan also works with the small
+[`terraformer-review`](migration-review.md#choose-a-binary) build, which has no
+cloud access.
+
 ## List the evidence
 
-Put a version 1 manifest next to your private files:
+A manifest with every key looks like this:
 
 ```json
 {
@@ -30,24 +61,31 @@ Put a version 1 manifest next to your private files:
 }
 ```
 
+| Key | What it is | How to get it |
+|---|---|---|
+| `inventory` | What exists on one side. The only required file. | `terraformer inventory aws --snapshot-version 2` |
+| `states` | Who owns it. List every workspace once. | `terraform state pull > app.tfstate` in each workspace |
+| `bindings` | Account and region of a state: `1:aws:ACCOUNT:REGION` for the first one. | Write one entry for each state that uses a single account and region. |
+| `workspaces` | The same for states with several providers, used instead of `bindings`. | [Write a workspaces file](adoption.md#reusing-reviewed-workspace-bindings) |
+| `context` | More inventories that only supply dependencies. | For example, a scan with `--region global --types aws_iam_role` |
+| `mapping` | Which source resource became which destination resource. | [Write a pairs file](comparison.md#identify-counterparts) |
+| `policy` | Exceptions that a person decided, such as running both sides. | [Write a decisions file](migration-review.md#record-retention-and-exclusions) |
+| `previous` | The last private review, for telling new blockers from old ones. | [Keep the private report](#keep-the-private-report) |
+
 Paths are relative to the directory that contains the manifest, not to your
 shell. If `--manifest` names a link to a file, that is the link's directory.
-Only the two inventories
-are required. `states`, `bindings`, `workspaces` and `context` match the
-`migration-review` flags for that side, and `mapping` and `policy` match its
-`--mapping` and `--policy`. The report lists whatever you leave out under
-"Not supplied". A listed file that does not exist is an error, as are unknown,
-repeated or null keys.
-
-```sh
-umask 077
-terraformer assess --manifest review.json --max-age 24h \
-  --private-report current-review.json --format markdown
-```
+`~` and variables are not expanded. The report lists whatever you leave out under
+"Not supplied". Unknown, repeated or null keys are errors, and so is a listed file
+that does not exist. An error names the key and the fix, but never the path.
 
 JSON is the default format and contains every item. Markdown shows at most 20
-items per list. You can also run this command from the small
-[`terraformer-review`](migration-review.md#choose-a-binary) build.
+items per list.
+
+An editor or CI job can check a manifest against
+[`assess-manifest-v1.schema.json`](schemas/assess-manifest-v1.schema.json).
+[`assess-report-v1.schema.json`](schemas/assess-report-v1.schema.json) describes the
+JSON report. Later releases can add properties and codes to the report. Ignore
+those that you do not know.
 
 ## Read the verdict
 
@@ -62,6 +100,52 @@ difference, `unknown` means the evidence cannot rule one out, and `not_compared`
 means no previous review was supplied. It is separate from readiness. An
 unchanged review can still be blocked, and its recurring blockers stay listed.
 
+### Find the resource behind a number
+
+The report shows a type and a node number, never an identity. Write a private report
+in the same run and look the number up there, for example source node 1:
+
+```sh
+umask 077
+terraformer assess --manifest review.json --max-age 24h \
+  --private-report current-review.json --format markdown
+jq -r '.nodes[] | select(.number == 1) | .key' current-review.json
+```
+
+Use `.destination.nodes[]` for a destination node. Node numbers belong to one side
+of one run. Never match numbers between runs.
+
+### Reasons
+
+| Reason | Meaning |
+|---|---|
+| `managed`, `shared`, `expected_difference`, `context_only`, `ready_for_review` | Information only. It has one owner, several dependents, a difference that `mapping` expects, or comes from `context`. |
+| `missing_destination`, `unexpected_destination` | The resource was observed on one side only. |
+| `configuration_drift` | A paired resource has a different setting. |
+| `unresolved_identity` | Not paired with the other side. Add the pair to `mapping`. |
+| `review_ownership` | No supplied state owns it. |
+| `duplicate_ownership` | Two states or addresses of the same side own it. |
+| `cross_state_conflict`, `other_side_owner` | State of the other side owns it, in addition to or instead of its own side. |
+| `state_only` | State owns an object that the inventory does not contain. |
+| `unknown_ownership`, `ownership_review`, `external` | AWS does not show that the account controls it, or shows that another party does. |
+| `unsupported` | [State cannot be matched to it with certainty.](adoption.md#when-state-and-inventory-ids-differ) |
+| `manual_migration` | Its state is tainted, deposed or otherwise needs a manual step. |
+| `unverified_partition` | A version 1 global inventory does not record its AWS partition. |
+| `blocked_dependency`, `cycle` | It depends on a blocked resource, or on itself through others. |
+| `missing_dependency`, `inferred_dependency`, `insufficient_discovery`, `configuration_not_observed`, `no_observations`, `state_not_supplied`, `state_out_of_scope`, `policy_unmatched`, `policy_unverified` | Evidence is missing. The report explains each one that occurs. |
+| `policy_active`, `policy_expired`, `policy_ambiguous` | A recorded decision applies. See below. |
+
+### Missing or old evidence
+
+The section "Missing, old or lapsing evidence" (`explanations` in JSON) says in
+plain words what is missing and what to do. Three results are easy to misread:
+
+* **No state** means unknown ownership, not unmanaged resources.
+* **A type that was not fully scanned** can hide resources. Their absence from the
+  report proves nothing.
+* **Without `--max-age`**, old evidence looks the same as new. The report only says
+  that the age was not checked.
+
 ### Policy decisions
 
 A decision recorded in `policy` never removes a finding. Its status decides
@@ -72,6 +156,11 @@ whether it blocks by itself:
 | `active` | None. The decision matches a resource and has not expired. It is listed for a person to confirm, and the blocker gates pass. |
 | `expired`, `ambiguous` | `blocked` |
 | `unmatched`, `unverified` | `incomplete` |
+
+A decision is valid through its `expires` date, in UTC. One that lapses within 14
+days is marked "expires within 14 days" (`"expires_soon": true`) and explained. This
+is only a notice: it fails no gate and does not change readiness. The report never
+shows the date.
 
 Any other problem on the same resource, such as duplicate owners, drift or a
 missing dependency, still counts and stays listed. Resources that depend on one
@@ -126,9 +215,6 @@ confirmed as resolved either. The limits
 `state_only_without_coverage` and `unresolved_state_claims` affect only
 `ownership-conflicts`. Any other limit stops `new-blockers` and `unreviewed-changes` from passing. Evidence
 gaps that were already in the previous review do not limit `new-blockers`.
-
-Node numbers belong to one side of one run. To find the resource, look up the
-same number in the private report. Never match numbers between runs.
 
 ## Fail a build
 
@@ -205,12 +291,206 @@ their age stays unverified and `change` cannot be `none`.
 
 ## Run it in GitHub Actions
 
-Only the redacted Markdown reaches the job summary. Everything else stays in the
-runner's temporary storage. Replace the two storage steps with commands for
-your own private storage, and the all-zero `ref` with the commit you reviewed.
+| Goal | Workflow |
+|---|---|
+| Check reviewed changes to mappings and decisions. **Start here.** | [Assess reviewed changes](#assess-reviewed-changes) |
+| Look at a migration once | [Assess on demand](#assess-on-demand) |
+| Notice new problems, old evidence and lapsing decisions | [Reassess on a schedule](#reassess-on-a-schedule) |
+| Notice any difference from an approved state | [Compare with a trusted baseline](#compare-with-a-trusted-baseline) |
+| Stop a cutover | [Block a cutover](#block-a-cutover) |
+| Get a verdict before merge, in a private repository | [Review a pull request](#review-a-pull-request) |
+
+### Protect the credentials first
+
+Every workflow gets its credentials from an
+[environment](https://docs.github.com/actions/reference/workflows-and-actions/deployments-and-environments).
+An environment without limits protects nothing: anyone who can push a branch can add
+a workflow that names it and send the evidence elsewhere. Before you store a
+credential:
+
+1. Create `migration-review` for the private storage, `production` for the cutover,
+   and `migration-pull-request` if you use that workflow.
+2. In **each** of them, set "Deployment branches and tags" to "Selected branches and
+   tags" and add only your default branch. "Protected branches only" allows every
+   branch while none is protected.
+3. Require a reviewed pull request for every change to the default branch. Whoever can
+   change it can change these workflows.
+4. Add required reviewers to `production` and `migration-pull-request` if you can. Do
+   not add them to `migration-review`, or scheduled runs wait for an approval.
+
+A private repository needs GitHub Pro, Team or Enterprise for step 2, and Enterprise
+for required reviewers. Without step 2, do not give these workflows access to private
+evidence. Without required reviewers, whoever starts the cutover is the only approval.
+
+### Adapt a workflow
+
+Replace:
+
+* the all-zero `ref` with the full Terraformer commit that you reviewed;
+* `main` with your default branch;
+* `./your-private-download` and `./your-private-upload` with commands for your own
+  private storage. The download fills the directory with a manifest named
+  `review.json` and the files that it lists.
+
+A decisions file needs at least one decision. If you have none, delete
+`decisions.json` from each file list and replace `.policy = "decisions.json"` with
+`del(.policy)`.
+
+These rules apply to all workflows:
+
+* Whoever can write to the private storage can forge the inventories, states and
+  manifest, and no workflow notices. In the on-demand and scheduled workflows they can
+  also replace the mapping, the decisions and the previous review. Limit who can.
+* Only the redacted Markdown leaves the runner, in the job summary. It still shows
+  resource types, counts and findings. Use a private repository if those are
+  sensitive.
+* Never pass the evidence directory to `actions/upload-artifact` or `actions/cache`,
+  post the private report as a comment, or enable shell tracing (`set -x`). Anyone
+  who can read a public repository can download its artifacts.
+* The storage commands hide their own output, which may name private paths. Test
+  them outside CI first.
+* Each job creates its own evidence directory in the runner's temporary directory and
+  removes only that one.
+
+### Assess reviewed changes
+
+Keep the mapping and the decisions in `migration/` of a private repository, as
+`pairs.json` and `decisions.json`. Both contain account and resource IDs. Keep the
+inventories and states in private storage. This workflow runs after a change is merged,
+so it reads only content that someone reviewed:
+
+```yaml
+name: Migration review
+on:
+  push:
+    branches: [main]
+    paths:
+      - migration/pairs.json
+      - migration/decisions.json
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: migration-review
+jobs:
+  assess:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: migration-review
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: chenrui333/terraformer
+          ref: '0000000000000000000000000000000000000000'
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build the offline review tool
+        run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/terraformer-review" ./cmd/review
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: reviewed
+          persist-credentials: false
+      - name: Fetch private evidence
+        run: |
+          umask 077
+          EVIDENCE=$(mktemp -d "$RUNNER_TEMP/migration-evidence.XXXXXX")
+          echo "EVIDENCE=$EVIDENCE" >> "$GITHUB_ENV"
+          ./your-private-download "$EVIDENCE" > /dev/null 2>&1
+          # A stored link could redirect a later write to the tool itself.
+          if [[ -n $(find "$EVIDENCE" ! -type f ! -type d) ]]; then
+            echo '::error::The stored evidence must be regular files.'
+            exit 1
+          fi
+      - name: Take the two files as data
+        run: |
+          umask 077
+          for file in pairs.json decisions.json; do
+            # A link could name another file on the runner.
+            if [[ -L reviewed/migration || -L reviewed/migration/$file || ! -f reviewed/migration/$file ]]; then
+              echo "::error::migration/$file must be a regular file."
+              exit 1
+            fi
+            cp "reviewed/migration/$file" "$EVIDENCE/$file"
+          done
+          rm -rf reviewed
+          # Assess exactly these files, whatever the stored manifest says.
+          jq '.mapping = "pairs.json" | .policy = "decisions.json"' \
+            "$EVIDENCE/review.json" > "$EVIDENCE/checked.json"
+      - name: Assess
+        run: |
+          "$RUNNER_TEMP/terraformer-review" assess --manifest "$EVIDENCE/checked.json" \
+            --max-age 72h --fail-on ownership-conflicts,incomplete-evidence \
+            --format markdown >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove private evidence
+        if: ${{ always() && env.EVIDENCE != '' }}
+        run: rm -rf "$EVIDENCE"
+```
+
+A failed run means that the merged files need a correction. It cannot undo the merge.
+A commit message with `[skip ci]` or a similar instruction stops this workflow. No run
+means not assessed: start it by hand.
+
+When you review the pull request, read its diff. A changed pair or `expected` rule can
+hide drift, which then appears only as `expected_difference` in the counts. Renewing an
+expired decision clears its blocker. A new decision hides nothing.
+
+### Assess on demand
+
+This prints the verdict and fails only if the assessment cannot be completed. The
+"Assess" step needs neither network nor credentials.
 
 ```yaml
 name: Migration assessment
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  assess:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: migration-review
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: chenrui333/terraformer
+          ref: '0000000000000000000000000000000000000000'
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build the offline review tool
+        run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/terraformer-review" ./cmd/review
+      - name: Fetch private evidence
+        run: |
+          umask 077
+          EVIDENCE=$(mktemp -d "$RUNNER_TEMP/migration-evidence.XXXXXX")
+          echo "EVIDENCE=$EVIDENCE" >> "$GITHUB_ENV"
+          ./your-private-download "$EVIDENCE" > /dev/null 2>&1
+          # A stored link could redirect a later write to the tool itself.
+          if [[ -n $(find "$EVIDENCE" ! -type f ! -type d) ]]; then
+            echo '::error::The stored evidence must be regular files.'
+            exit 1
+          fi
+      - name: Assess
+        run: |
+          "$RUNNER_TEMP/terraformer-review" assess --manifest "$EVIDENCE/review.json" \
+            --max-age 24h --format markdown >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove private evidence
+        if: ${{ always() && env.EVIDENCE != '' }}
+        run: rm -rf "$EVIDENCE"
+```
+
+### Reassess on a schedule
+
+A separate job with read-only AWS credentials should refresh the inventories and
+states in private storage first. This one compares them with the last run:
+
+```yaml
+name: Scheduled migration assessment
 on:
   workflow_dispatch:
   schedule:
@@ -221,8 +501,8 @@ concurrency: migration-assessment
 jobs:
   assess:
     runs-on: ubuntu-latest
-    env:
-      EVIDENCE: /tmp/migration-evidence
+    timeout-minutes: 15
+    environment: migration-review
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -232,42 +512,328 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
       - name: Build the offline review tool
         run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/terraformer-review" ./cmd/review
       - name: Fetch private evidence
         run: |
           umask 077
-          mkdir "$EVIDENCE"
+          EVIDENCE=$(mktemp -d "$RUNNER_TEMP/migration-evidence.XXXXXX")
+          echo "EVIDENCE=$EVIDENCE" >> "$GITHUB_ENV"
           ./your-private-download "$EVIDENCE" > /dev/null 2>&1
+          # A stored link could redirect a later write to the tool itself.
+          if [[ -n $(find "$EVIDENCE" ! -type f ! -type d) ]]; then
+            echo '::error::The stored evidence must be regular files.'
+            exit 1
+          fi
       - name: Assess
+        id: assess
         run: |
-          umask 077
           status=0
           "$RUNNER_TEMP/terraformer-review" assess --manifest "$EVIDENCE/review.json" \
             --max-age 24h --private-report "$EVIDENCE/current-review.json" \
-            --fail-on new-blockers,ownership-conflicts,stale-evidence \
+            --fail-on new-blockers,stale-evidence \
             --format markdown >> "$GITHUB_STEP_SUMMARY" || status=$?
           # Only a completed assessment wrote this file: 0 passed, 7 failed a gate.
           if [[ $status == 0 || $status == 7 ]]; then
-            echo "NEXT_REVIEW=$EVIDENCE/current-review.json" >> "$GITHUB_ENV"
+            echo 'complete=true' >> "$GITHUB_OUTPUT"
           fi
           exit "$status"
       - name: Store the private review for next time
-        if: ${{ !cancelled() && env.NEXT_REVIEW != '' }}
+        if: ${{ !cancelled() && steps.assess.outputs.complete == 'true' }}
         run: |
-          ./your-private-upload "$NEXT_REVIEW" > /dev/null 2>&1
+          ./your-private-upload "$EVIDENCE/current-review.json" > /dev/null 2>&1
       - name: Remove private evidence
-        if: always()
+        if: ${{ always() && env.EVIDENCE != '' }}
         run: rm -rf "$EVIDENCE"
 ```
 
-* Do not add `actions/upload-artifact` or `actions/cache` for the evidence
-  directory. Anyone who can read a public repository can download its artifacts.
-* Do not run this on `pull_request` from forks, or enable shell tracing
-  (`set -x`) in these steps.
-* The storage commands hide their own output, which may name private paths. Test
-  them outside CI first.
-* The summary still shows resource types, counts and findings. Use a private
-  repository if those are sensitive.
-* Storing a review as the next `previous` accepts it as the baseline. If a
-  person must see new blockers first, store it only after they approve the job.
+Have the upload replace the file that the manifest lists as `previous`. For the first
+run, leave out that key and the `new-blockers` gate. Each stored review becomes the next
+baseline, so a new blocker fails one run and recurs quietly after that. Decisions that
+lapse within 14 days appear in the summary but do not fail the job. Nobody approves
+these baselines. Do not base a cutover on this result.
+
+### Compare with a trusted baseline
+
+Use this when a person approved one state of the migration and any later difference
+needs attention. Put three files in private storage: the private report of the approved
+run as `baseline.json`, and the mapping and decisions that it used as `pairs.json` and
+`decisions.json`. In that directory, run:
+
+```sh
+sha256sum baseline.json pairs.json decisions.json | sha256sum
+```
+
+Save the 64 characters that it prints, without the ` -`, as the secret
+`MIGRATION_APPROVED_SHA256` of the `migration-review` environment. Someone who can only
+write to the storage then cannot replace any of the three files unnoticed. They can
+still forge the current inventories, states and manifest.
+
+```yaml
+name: Migration baseline
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 7 * * 1-5'
+permissions:
+  contents: read
+concurrency: migration-baseline
+jobs:
+  assess:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: migration-review
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: chenrui333/terraformer
+          ref: '0000000000000000000000000000000000000000'
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build the offline review tool
+        run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/terraformer-review" ./cmd/review
+      - name: Fetch private evidence
+        run: |
+          umask 077
+          EVIDENCE=$(mktemp -d "$RUNNER_TEMP/migration-evidence.XXXXXX")
+          echo "EVIDENCE=$EVIDENCE" >> "$GITHUB_ENV"
+          ./your-private-download "$EVIDENCE" > /dev/null 2>&1
+          # A stored link could redirect a later write to the tool itself.
+          if [[ -n $(find "$EVIDENCE" ! -type f ! -type d) ]]; then
+            echo '::error::The stored evidence must be regular files.'
+            exit 1
+          fi
+      - name: Check the approved files
+        env:
+          APPROVED_SHA256: ${{ secrets.MIGRATION_APPROVED_SHA256 }}
+        run: |
+          umask 077
+          cd "$EVIDENCE"
+          if [[ $(sha256sum baseline.json pairs.json decisions.json | sha256sum) != "$APPROVED_SHA256  -" ]]; then
+            echo '::error::The stored baseline, mapping and decisions are not the approved ones.'
+            exit 1
+          fi
+          # Use exactly these files, whatever the stored manifest says.
+          jq '.previous = "baseline.json" | .mapping = "pairs.json" | .policy = "decisions.json"' \
+            review.json > checked.json
+      - name: Assess
+        run: |
+          "$RUNNER_TEMP/terraformer-review" assess --manifest "$EVIDENCE/checked.json" \
+            --max-age 24h --fail-on unreviewed-changes \
+            --format markdown >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove private evidence
+        if: ${{ always() && env.EVIDENCE != '' }}
+        run: rm -rf "$EVIDENCE"
+```
+
+The job never updates the baseline. After a person accepts a difference, or changes the
+mapping or a decision, replace the files and the secret together. Both inventories must
+be newer than those in the baseline.
+
+### Block a cutover
+
+The second job runs only if the first passes. The first fails on a blocker that the
+approved baseline does not have, and on any resource with conflicting owners:
+
+```yaml
+name: Migration cutover
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: migration-cutover
+jobs:
+  assess:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: migration-review
+    outputs:
+      checked: ${{ steps.assess.outputs.checked }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: chenrui333/terraformer
+          ref: '0000000000000000000000000000000000000000'
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build the offline review tool
+        run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/terraformer-review" ./cmd/review
+      - name: Fetch private evidence
+        run: |
+          umask 077
+          EVIDENCE=$(mktemp -d "$RUNNER_TEMP/migration-evidence.XXXXXX")
+          echo "EVIDENCE=$EVIDENCE" >> "$GITHUB_ENV"
+          ./your-private-download "$EVIDENCE" > /dev/null 2>&1
+          # A stored link could redirect a later write to the tool itself.
+          if [[ -n $(find "$EVIDENCE" ! -type f ! -type d) ]]; then
+            echo '::error::The stored evidence must be regular files.'
+            exit 1
+          fi
+      - name: Check the approved files
+        env:
+          APPROVED_SHA256: ${{ secrets.MIGRATION_APPROVED_SHA256 }}
+        run: |
+          umask 077
+          cd "$EVIDENCE"
+          if [[ $(sha256sum baseline.json pairs.json decisions.json | sha256sum) != "$APPROVED_SHA256  -" ]]; then
+            echo '::error::The stored baseline, mapping and decisions are not the approved ones.'
+            exit 1
+          fi
+          # Use exactly these files, whatever the stored manifest says.
+          jq '.previous = "baseline.json" | .mapping = "pairs.json" | .policy = "decisions.json"' \
+            review.json > checked.json
+      - name: Assess
+        id: assess
+        run: |
+          # The next job measures from here, before the evidence is read.
+          echo "checked=$(date +%s)" >> "$GITHUB_OUTPUT"
+          status=0
+          "$RUNNER_TEMP/terraformer-review" assess --manifest "$EVIDENCE/checked.json" \
+            --max-age 4h --fail-on new-blockers,ownership-conflicts \
+            --format markdown >> "$GITHUB_STEP_SUMMARY" || status=$?
+          case $status in
+            0) ;;
+            7) echo '::error::A gate did not pass. Read the job summary.' ;;
+            *) echo '::error::The assessment did not complete, so no gate was checked.' ;;
+          esac
+          exit "$status"
+      - name: Remove private evidence
+        if: ${{ always() && env.EVIDENCE != '' }}
+        run: rm -rf "$EVIDENCE"
+  cutover:
+    needs: assess
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - name: Check the age of the assessment
+        env:
+          CHECKED: ${{ needs.assess.outputs.checked }}
+        run: |
+          if [[ ! $CHECKED =~ ^[0-9]+$ ]] || (( $(date +%s) - CHECKED > 3600 )); then
+            echo '::error::The assessment is missing or more than an hour old. Start a new run.'
+            exit 1
+          fi
+      - name: Cut over
+        run: echo 'Replace this step with your own cutover.'
+```
+
+Keep the age check as the first step of whichever job acts. An approval can take up to
+30 days, and "Re-run failed jobs" reuses the old verdict. With these limits, a cutover
+starts at most 5 hours after the inventories were completed. If it stops partway, scan
+both sides again and start a new run.
+
+A passed gate does not authorize the cutover. The approver must read the summary first.
+
+### Review a pull request
+
+Use this only in a private repository, and only if you need a verdict before merge.
+Otherwise [assess reviewed changes](#assess-reviewed-changes) does the same work without
+reading anything unreviewed. GitHub blocks `pull_request_target` in public repositories
+by default. The files are laid out as for that workflow.
+
+```yaml
+name: Migration pull request
+on:
+  pull_request_target:
+    paths:
+      - migration/pairs.json
+      - migration/decisions.json
+permissions:
+  contents: read
+concurrency:
+  group: migration-pull-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  assess:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: migration-pull-request
+    steps:
+      - name: Reject forks and public repositories
+        if: ${{ !github.event.repository.private || github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          echo '::error::This check assesses only branches of a private repository.'
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: chenrui333/terraformer
+          ref: '0000000000000000000000000000000000000000'
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build the offline review tool
+        run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/terraformer-review" ./cmd/review
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: proposed
+          persist-credentials: false
+      - name: Fetch private evidence
+        run: |
+          umask 077
+          EVIDENCE=$(mktemp -d "$RUNNER_TEMP/migration-evidence.XXXXXX")
+          echo "EVIDENCE=$EVIDENCE" >> "$GITHUB_ENV"
+          ./your-private-download "$EVIDENCE" > /dev/null 2>&1
+          # A stored link could redirect a later write to the tool itself.
+          if [[ -n $(find "$EVIDENCE" ! -type f ! -type d) ]]; then
+            echo '::error::The stored evidence must be regular files.'
+            exit 1
+          fi
+      - name: Take the two files as data
+        run: |
+          umask 077
+          for file in pairs.json decisions.json; do
+            # A link could name another file on the runner.
+            if [[ -L proposed/migration || -L proposed/migration/$file || ! -f proposed/migration/$file ]]; then
+              echo "::error::migration/$file must be a regular file."
+              exit 1
+            fi
+            cp "proposed/migration/$file" "$EVIDENCE/$file"
+          done
+          rm -rf proposed
+          # Assess exactly these files, whatever the stored manifest says.
+          jq '.mapping = "pairs.json" | .policy = "decisions.json"' \
+            "$EVIDENCE/review.json" > "$EVIDENCE/checked.json"
+      - name: Assess
+        run: |
+          "$RUNNER_TEMP/terraformer-review" assess --manifest "$EVIDENCE/checked.json" \
+            --max-age 72h --fail-on ownership-conflicts,incomplete-evidence \
+            --format markdown >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove private evidence
+        if: ${{ always() && env.EVIDENCE != '' }}
+        run: rm -rf "$EVIDENCE"
+```
+
+These people can still influence the verdict:
+
+* **The author of the pull request.** A changed pair or `expected` rule can hide drift;
+  it appears only as `expected_difference` in the counts. Renewing an expired decision
+  clears its blocker; it is listed under "Recorded decisions". A passing check does not
+  replace reading the diff of both files.
+* **Whoever can write to the private storage**, through the inventories, states and
+  manifest.
+* **Whoever can change the default branch or the environment**, through this workflow
+  and its credentials.
+
+The author cannot change the steps, because `pull_request_target` takes the workflow
+from the default branch. That is only sound because no step runs anything from
+`proposed`. Never add a build, a script or an action from that directory. An approval
+of the environment covers one commit. A new push starts another run.
+
+Think before you make this a required check:
+
+* Remove `paths` first. With it, a pull request that changes neither file never starts
+  the workflow, and its required check stays pending. GitHub also ignores a match that is
+  not among the first 3,000 changed files.
+* Never move the first step into an `if:` of the job. GitHub reports a skipped job as
+  successful, so a fork would pass without an assessment.

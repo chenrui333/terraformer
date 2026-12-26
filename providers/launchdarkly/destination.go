@@ -17,12 +17,7 @@ type DestinationGenerator struct {
 }
 
 func (g *DestinationGenerator) loadDestinations(ctx context.Context) error {
-	for path := "/destinations"; path != ""; {
-		destinations := &ldapi.Destinations{}
-		if err := getLaunchDarklyAPI(ctx, g.GetArgs()["api_key"].(string), path, destinations); err != nil {
-			return err
-		}
-
+	return eachLaunchDarklyPage(ctx, g.GetArgs()["api_key"].(string), "/destinations", func(destinations *ldapi.Destinations) error {
 		for _, destination := range destinations.GetItems() {
 			projectKey, envKey, err := destinationProjectEnv(destination)
 			if err != nil {
@@ -42,9 +37,8 @@ func (g *DestinationGenerator) loadDestinations(ctx context.Context) error {
 				map[string]interface{}{})
 			g.Resources = append(g.Resources, resource)
 		}
-		path = nextPagePath(destinations.GetLinks())
-	}
-	return nil
+		return nil
+	})
 }
 
 func destinationResourceName(projectKey, envKey, name, destinationID string) string {

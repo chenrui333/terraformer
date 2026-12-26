@@ -72,6 +72,8 @@ type Report struct {
 	Limits      []Change `json:"limits"`
 	Counts      []Count  `json:"counts"`
 	NotSupplied []string `json:"not_supplied"`
+	// Plain words for missing evidence, its age and decisions that lapse.
+	Explanations []Explanation `json:"explanations"`
 
 	outdated   int  // inventories from the wrong time, which support no conclusion
 	comparable bool // a comparison could have shown any new finding
@@ -106,6 +108,8 @@ type Decision struct {
 	Service        string `json:"service,omitempty"`
 	Classification string `json:"classification"`
 	Status         string `json:"status"`
+	// An active decision that expires within ExpiryNotice days.
+	ExpiresSoon bool `json:"expires_soon,omitempty"`
 }
 
 type Evidence struct {
@@ -255,7 +259,7 @@ func Assess(in Input) Report {
 	r := Report{
 		Version: 1, Readiness: Review, Change: NotCompared, Gates: []Gate{},
 		ManualReview: newBucket(), Blockers: newBucket(), Missing: newBucket(), Shared: newBucket(), Conflicts: newBucket(),
-		Decisions: []Decision{}, Changes: []Change{}, Limits: []Change{}, Counts: []Count{}, NotSupplied: []string{},
+		Decisions: []Decision{}, Changes: []Change{}, Limits: []Change{}, Counts: []Count{}, NotSupplied: []string{}, Explanations: []Explanation{},
 		Evidence: Evidence{Incomplete: []Gap{}, Coverage: []Coverage{}, Freshness: []Freshness{}},
 	}
 	r.NotSupplied = append(r.NotSupplied, in.NotSupplied...)
@@ -289,7 +293,7 @@ func Assess(in Input) Report {
 	sorting.Func(r.Counts, func(a, b Count) int {
 		return cmp.Or(-cmp.Compare(a.Side, b.Side), cmp.Compare(a.Service, b.Service), cmp.Compare(a.Reason, b.Reason))
 	})
-	r.addDecisions(&in.Current, current)
+	r.addDecisions(&in.Current, current, in.AsOf)
 	if in.Current.ExitCode == 3 && len(r.Evidence.Incomplete) == 0 {
 		r.Evidence.Incomplete = append(r.Evidence.Incomplete, Gap{Side: "source", Reason: "unclassified"})
 	}
@@ -307,6 +311,7 @@ func Assess(in Input) Report {
 		r.compare(in, current, found, limits)
 	}
 	r.Limits = ordered(limits)
+	r.explain(in)
 	r.evaluate(in, current)
 	return r
 }
@@ -410,10 +415,13 @@ func (f *findings) unseen(s *side) int {
 	return n
 }
 
-func (r *Report) addDecisions(report *migration.Report, current [2]side) {
+func (r *Report) addDecisions(report *migration.Report, current [2]side, asOf time.Time) {
 	gaps := make(map[Gap]int)
+	// The day that a decision must still cover not to expire soon.
+	notice := asOf.UTC().AddDate(0, 0, ExpiryNotice).Format(time.DateOnly)
 	for _, d := range report.Decisions {
 		row := Decision{Side: d.Side, Node: d.Node, Classification: d.Classification, Status: d.Status}
+		row.ExpiresSoon = d.Status == "active" && d.Expires != "" && d.Expires < notice
 		nodes := current[0].report.Nodes
 		if d.Side == "destination" {
 			nodes = current[1].report.Nodes

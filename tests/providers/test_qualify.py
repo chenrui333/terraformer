@@ -6,7 +6,7 @@ import re
 import unittest
 
 import functional
-from qualify import types_for_version, verify, version_for_case
+from qualify import DECISIONS, decision_errors, sensitive_arguments, types_for_version, verify, version_for_case
 
 HERE = Path(__file__).parent
 
@@ -48,6 +48,47 @@ class DriftTest(unittest.TestCase):
             'test_item.filter: new required input', 'test_item.filter.level: changed type or nesting',
             'test_item.filter.level: new required input'])
         self.assertEqual(list(verify(old, ['test_item'], old)), [])
+
+
+class SensitiveDecisionTest(unittest.TestCase):
+    def test_new_and_stale_arguments(self):
+        secret = {'type': 'string', 'optional': True, 'sensitive': True}
+        block = {'attributes': {
+            'password': secret, 'name': {'type': 'string', 'required': True},
+            'token': {'type': 'string', 'computed': True, 'sensitive': True},
+            'password_wo': {**secret, 'write_only': True},
+            'login': {'optional': True, 'nested_type': {'nesting_mode': 'map', 'attributes': {'key': secret}}},
+        }, 'block_types': {'server': {'nesting_mode': 'list', 'block': {'attributes': {'key': secret}}}}}
+        required = set(sensitive_arguments(schema(block), ['test_item', 'test_missing']))
+        self.assertEqual(required, {'test_item.password', 'test_item.login.key', 'test_item.server.key'})
+        paths = {'password': 'cleared', 'login.key': 'unread', 'server.key': 'skipped'}
+        table = {'marked': {'test': {'test_item': paths}}, 'unmarked': {}}
+        for name in ('test', 'test-beta'):  # google-beta shares the google decisions
+            self.assertEqual(list(decision_errors(table, name, required)), [])
+        del paths['server.key']
+        paths['old'] = 'unread'
+        errors = list(decision_errors(table, 'test', required))
+        self.assertEqual(len(errors), 2)
+        self.assertIn('test_item.server.key: sensitive argument without a decision', errors[0])
+        self.assertIn('test_item.old: decision for an argument', errors[1])
+        self.assertEqual(len(list(decision_errors(table, 'other', required))), 3)
+
+    def test_argument_that_a_provider_starts_to_mark(self):
+        table = {'marked': {'test': {'test_item': {'key': 'to-fix'}}}, 'unmarked': {'test': {'test_item': {'key': 'to-fix'}}}}
+        errors = list(decision_errors(table, 'test', {'test_item.key'}))
+        self.assertEqual(len(errors), 1)
+        self.assertIn('test_item.key: now marked', errors[0])
+
+    def test_recorded_decisions(self):
+        table = json.loads(DECISIONS.read_text())
+        providers = json.loads((HERE / 'pins.json').read_text())
+        guide = (HERE.parent.parent / 'docs' / 'provider-architecture.md').read_text()
+        for group in ('marked', 'unmarked'):
+            self.assertLessEqual(set(table[group]), set(providers))
+            for types in table[group].values():
+                for kind, paths in types.items():
+                    for path, decision in paths.items():
+                        self.assertIn(f'| `{decision}` |', guide, f'{kind}.{path}: undocumented decision')
 
 
 def fixture_evidence(pins):

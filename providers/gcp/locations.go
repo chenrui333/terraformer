@@ -9,6 +9,7 @@ import (
 	"google.golang.org/api/compute/v1"
 
 	"github.com/chenrui333/terraformer/internal/lazyregexp"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 // Compute regions look like us-central1 or northamerica-northeast2. Global,
@@ -52,6 +53,15 @@ func (p pageTokens) next(token string) error {
 	}
 	p[token] = true
 	return nil
+}
+
+// unreachable fails a successful response that leaves out some locations.
+// Omitting their objects would look like a complete inventory without them.
+func unreachable(service string, locations []string) error {
+	if len(locations) == 0 {
+		return nil
+	}
+	return importreport.Guidance(service + " did not return every location; retry the import later")
 }
 
 // A label can have an empty value, which conversion otherwise drops.

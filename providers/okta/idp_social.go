@@ -47,18 +47,9 @@ func getIdpSocials(ctx context.Context, client *okta.APIClient) ([]okta.Identity
 	var allIDPSocials []okta.IdentityProvider
 
 	for _, idpSocialType := range idpSocialTypes {
-		output, resp, err := client.IdentityProviderAPI.ListIdentityProviders(ctx).Type_(idpSocialType).Limit(1).Execute()
+		output, err := collectPages(client.IdentityProviderAPI.ListIdentityProviders(ctx).Type_(idpSocialType).Limit(1).Execute())
 		if err != nil {
 			return nil, err
-		}
-
-		for resp.HasNextPage() {
-			var nextIdpSocialSet []okta.IdentityProvider
-			resp, err = resp.Next(&nextIdpSocialSet)
-			if err != nil {
-				return nil, err
-			}
-			output = append(output, nextIdpSocialSet...)
 		}
 
 		allIDPSocials = append(allIDPSocials, output...)

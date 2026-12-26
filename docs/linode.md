@@ -14,6 +14,7 @@ List of supported Linode resources:
     * `linode_domain_record`
 *   `image`
     * `linode_image`
+    * Imports only images your account owns. Public images and images shared with you are skipped. Selecting one by ID fails.
 *   `instance`
     * `linode_instance`
 *   `nodebalancer`
