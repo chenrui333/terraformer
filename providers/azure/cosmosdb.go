@@ -168,3 +168,13 @@ func (g *CosmosDBGenerator) InitResources() error {
 
 	return nil
 }
+
+// PostConvertHook leaves out throughput that is shared, scaled or serverless,
+// and the key version of containers that predate it.
+func (g *CosmosDBGenerator) PostConvertHook() error {
+	for _, kind := range []string{"azurerm_cosmosdb_sql_container", "azurerm_cosmosdb_sql_database", "azurerm_cosmosdb_table"} {
+		g.OmitZero(kind, "throughput")
+	}
+	g.OmitZero("azurerm_cosmosdb_sql_container", "partition_key_version")
+	return nil
+}

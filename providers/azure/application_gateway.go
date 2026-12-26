@@ -64,3 +64,10 @@ func (g *ApplicationGatewayGenerator) InitResources() error {
 	g.Resources = resources
 	return nil
 }
+
+// PostConvertHook leaves out optional numbers that are not set. Most probes use
+// the port of the backend, and the first generation has no rule priorities.
+func (g *ApplicationGatewayGenerator) PostConvertHook() error {
+	g.OmitZero("azurerm_application_gateway", "autoscale_configuration.max_capacity", "probe.port", "request_routing_rule.priority")
+	return nil
+}
