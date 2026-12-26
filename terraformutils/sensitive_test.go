@@ -5,6 +5,8 @@ package terraformutils
 import (
 	"bytes"
 	"encoding/json"
+	"io"
+	"log"
 	"strings"
 	"testing"
 
@@ -166,30 +168,86 @@ func TestReplayKeepsSensitiveMarksAndNothingElseChanges(t *testing.T) {
 	}
 }
 
-func TestMarkingSkipsResourcesWithoutSensitiveFields(t *testing.T) {
-	rows := make([]Resource, 1000)
-	for i := range rows {
-		rows[i] = sensitiveTestResource("demo_plain", "plain", `{"id":"1","name":"a"}`)
-	}
-	review := newSensitiveReview(sensitiveTestSchema())
-	allocs := testing.AllocsPerRun(10, func() {
+func TestReviewIsFreeWithoutSensitiveValues(t *testing.T) {
+	for _, kind := range []string{"demo_plain", "demo_key"} { // the second has a sensitive argument without a value
+		rows := make([]Resource, 1000)
 		for i := range rows {
-			if review.markState(&rows[i]) != nil {
-				t.Fatal("cannot mark state")
-			}
+			rows[i] = sensitiveTestResource(kind, "plain", `{"id":"1","name":"a"}`)
+			rows[i].Item = map[string]any{"id": "1", "name": "a", "key": ""}
 		}
-	})
-	if allocs != 0 {
-		t.Fatalf("%v allocations for 1000 resources with nothing to mark", allocs)
+		review := newSensitiveReview(sensitiveTestSchema())
+		allocs := testing.AllocsPerRun(10, func() {
+			for i := range rows {
+				if review.markState(&rows[i]) != nil {
+					t.Fatal("cannot mark state")
+				}
+				review.warn(&rows[i])
+			}
+		})
+		if allocs != 0 {
+			t.Fatalf("%s: %v allocations for 1000 resources with nothing to report", kind, allocs)
+		}
 	}
 }
 
-func TestMarkSensitiveStateReportsUnreadableState(t *testing.T) {
+func TestSensitiveReviewReportsUnreadableState(t *testing.T) {
 	p := NewProvidersMapping(nil)
 	p.AddService("nested", &Service{Resources: []Resource{sensitiveTestResource("demo_nested", "bad", `{"login":"`+sensitiveTestValue+`"}`)}})
 	report := importreport.New()
-	p.markSensitiveState(sensitiveTestSchema(), report)
+	p.reviewSensitiveValues(sensitiveTestSchema(), report)
 	if !report.HasFailures() || strings.Contains(report.Events[0].Error, sensitiveTestValue) || report.Events[0].ResourceID != "demo_nested.tfer--bad" {
 		t.Fatalf("wanted a redacted failure for the resource, got %+v", report.Events)
+	}
+}
+
+func reviewLog(t *testing.T, schema *providerproto.GetProviderSchemaResponse, rows ...Resource) string {
+	t.Helper()
+	var out bytes.Buffer
+	defer func(w io.Writer, flags int) { log.SetOutput(w); log.SetFlags(flags) }(log.Writer(), log.Flags())
+	log.SetOutput(&out)
+	log.SetFlags(0)
+	p := NewProvidersMapping(nil)
+	p.AddService("demo", &Service{Resources: rows})
+	p.reviewSensitiveValues(schema, importreport.New())
+	return out.String()
+}
+
+func TestSensitiveArgumentsAreReportedWithoutTheirValue(t *testing.T) {
+	with := func(kind string, item map[string]any) Resource {
+		r := sensitiveTestResource(kind, "one", `{"id":"1"}`)
+		r.Item = item
+		return r
+	}
+	for _, tc := range []struct {
+		name string
+		row  Resource
+		want string // field paths, or nothing if there must be no warning
+	}{
+		{"argument", with("demo_key", map[string]any{"key": sensitiveTestValue}), "key"},
+		{"computed only", with("demo_key", map[string]any{"fingerprint": sensitiveTestValue}), ""},
+		{"empty", with("demo_key", map[string]any{"key": ""}), ""},
+		{"null", with("demo_key", map[string]any{"key": nil}), ""},
+		{"reference", with("demo_key", map[string]any{"key": "${demo_password.one.result}"}), ""},
+		{"not a reference", with("demo_key", map[string]any{"key": "$${" + sensitiveTestValue + "}"}), "key"},
+		{"template around a reference", with("demo_key", map[string]any{"key": "${demo.one.id}-" + sensitiveTestValue}), "key"},
+		{"nested", with("demo_nested", map[string]any{
+			"single":  map[string]any{"token": sensitiveTestValue},
+			"by_name": map[string]any{sensitiveTestValue: map[string]any{"token": sensitiveTestValue}},
+			"login":   []any{map[string]any{"user": "a"}, map[string]any{"password": sensitiveTestValue}},
+			"member":  []map[string]any{{"user": sensitiveTestValue}},
+		}), "by_name.*.token, login.password, single.token"},
+		{"not marked by the provider", with("heroku_app", map[string]any{"name": "a", "config_vars": map[string]any{"KEY": sensitiveTestValue}}), "config_vars"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			schema := sensitiveTestSchema()
+			schema.ResourceTypes["heroku_app"] = configschema.Schema{Block: &configschema.Block{}}
+			want := ""
+			if tc.want != "" {
+				want = "[WARN] " + tc.row.InstanceInfo.Type + ".tfer--one: the generated configuration contains sensitive values: " + tc.want + "\n"
+			}
+			if got := reviewLog(t, schema, tc.row); got != want {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+		})
 	}
 }

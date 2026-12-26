@@ -146,6 +146,11 @@ secret-free.
 Diagnostics must not dump resource attributes or serialized configuration.
 Report resource addresses and error context without credential-bearing values.
 
+After refresh, Terraformer warns about each generated argument that has a value
+and that the provider schema marks as sensitive. The warning has the resource
+address and the argument path, not the value. State records the same paths as
+Terraform does, so later plans hide these values.
+
 ## Data shape and refresh stability
 
 - Seed fields that the Terraform provider refresh path needs.

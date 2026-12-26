@@ -125,6 +125,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_appconfig_extension`
     * `aws_appconfig_extension_association`
     * `aws_appconfig_hosted_configuration_version`
+    * Hosted configuration content and JSON Schema validators are written in plain text. Terraformer warns about them.
 *   `appintegrations`
     * `aws_appintegrations_data_integration`
     * `aws_appintegrations_event_integration`
@@ -357,6 +358,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_dms_s3_endpoint`
     * DMS instances, endpoints and tasks use their identifiers, not their ARNs, as import IDs. Tasks retain references to the instance and endpoint ARNs. DMS-managed read-only endpoints and subnet groups are skipped. Prefer Secrets Manager references or IAM roles: DMS does not return connection passwords.
     * Use `--filter=dms_endpoint=orders` to discover one endpoint without listing tasks, instances or other DMS resource types. Combine it with `--filter=dms_s3_endpoint=archive` to select both endpoint kinds.
+    * Certificates are written as AWS returns them, including Oracle wallets. Terraformer warns about them.
 *   `docdb`
     * `aws_docdb_cluster`
     * `aws_docdb_cluster_instance`
@@ -694,6 +696,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_msk_vpc_connection`
 *   `mwaa`
     * `aws_mwaa_environment`
+    * `airflow_configuration_options` is written in plain text, including any credentials in it. Terraformer warns about it.
 *   `nacl`
     * `aws_default_network_acl`
     * `aws_network_acl`
@@ -1004,6 +1007,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_ssm_service_setting`
     * `SecureString` parameters are skipped with a message, or rejected if selected by exact ID, because the provider decrypts them. Terraform also stores the decrypted value in state if you import or refresh one yourself. To manage one without that, create it with `value_wo` instead of `value`.
     * `String` and `StringList` values are written to configuration and state as they are. Review them for secrets before sharing output.
+    * Lambda payloads and Step Functions input of maintenance window tasks are written in plain text. Terraformer warns about them.
 *   `subnet`
     * `aws_subnet`
     * Subnets shared by another account are skipped.

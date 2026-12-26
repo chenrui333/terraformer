@@ -4,6 +4,7 @@ package terraformutils
 
 import (
 	"encoding/json"
+	"log"
 	"maps"
 	"slices"
 	"strconv"
@@ -24,8 +25,33 @@ type sensitiveField struct {
 }
 
 type sensitiveType struct {
-	fields []sensitiveField
-	paths  []json.RawMessage // set if the paths do not depend on the values
+	fields    []sensitiveField
+	paths     []json.RawMessage // set if the paths do not depend on the values
+	arguments [][]string        // configurable ones; "*" is any key of a map of objects
+}
+
+// unmarkedCredentials lists credentials that the provider schema does not mark
+// as sensitive.
+var unmarkedCredentials = [...]struct {
+	kind  string
+	paths []string
+}{
+	{"auth0_resource_server", []string{"signing_secret"}},
+	{"aws_cloudfront_distribution", []string{"origin.custom_header.value"}},
+	{"aws_cognito_identity_provider", []string{"provider_details.client_secret", "provider_details.private_key"}},
+	{"aws_dx_private_virtual_interface", []string{"bgp_auth_key"}},
+	{"aws_dx_public_virtual_interface", []string{"bgp_auth_key"}},
+	{"aws_dx_transit_virtual_interface", []string{"bgp_auth_key"}},
+	{"aws_kinesis_firehose_delivery_stream", []string{"splunk_configuration.hec_token"}},
+	{"azurerm_data_factory_linked_service_snowflake", []string{"connection_string"}},
+	{"azurerm_data_factory_linked_service_sql_server", []string{"connection_string"}},
+	{"azurerm_data_factory_linked_service_synapse", []string{"connection_string"}},
+	{"heroku_app", []string{"config_vars"}},
+	{"kubernetes_secret_v1_data", []string{"data"}},
+	{"logzio_endpoint", []string{
+		"bigpanda.api_token", "datadog.api_key", "opsgenie.api_key", "pagerduty.service_key", "servicenow.password", "victorops.service_api_key",
+	}},
+	{"panos_general_settings", []string{"ntp_primary_auth_key", "ntp_secondary_auth_key"}},
 }
 
 // sensitiveReview compiles each resource type once. Most types have nothing
@@ -43,18 +69,30 @@ func (review *sensitiveReview) lookup(name string) *sensitiveType {
 	typ, ok := review.types[name]
 	if !ok {
 		if block := review.schema.ResourceTypes[name].Block; block != nil {
-			typ = newSensitiveType(sensitiveFields(block.Attributes, block.BlockTypes))
+			typ = newSensitiveType(name, block)
 		}
 		review.types[name] = typ
 	}
 	return typ
 }
 
-func newSensitiveType(fields []sensitiveField) *sensitiveType {
-	if len(fields) == 0 {
+func newSensitiveType(name string, block *configschema.Block) *sensitiveType {
+	fields := sensitiveFields(block.Attributes, block.BlockTypes)
+	arguments := sensitiveArguments(nil, block.Attributes, block.BlockTypes)
+	for _, entry := range unmarkedCredentials {
+		if entry.kind == name {
+			for _, path := range entry.paths {
+				arguments = append(arguments, strings.Split(path, "."))
+			}
+		}
+	}
+	if len(fields) == 0 && len(arguments) == 0 {
 		return nil
 	}
-	typ := &sensitiveType{fields: fields}
+	sorting.Func(arguments, slices.Compare)
+	// A later provider version may mark an argument that is listed above.
+	arguments = slices.CompactFunc(arguments, slices.Equal)
+	typ := &sensitiveType{fields: fields, arguments: arguments}
 	if !slices.ContainsFunc(fields, func(f sensitiveField) bool { return len(f.children) != 0 }) {
 		for _, f := range fields {
 			typ.paths = append(typ.paths, statePath(attributeStep("", f.name)))
@@ -84,17 +122,44 @@ func sensitiveFields(attrs map[string]*configschema.Attribute, blocks map[string
 	return fields
 }
 
-// MarkSensitiveState records the paths that Terraform stores as
-// sensitive_attributes. Saved plans keep them, because replay has no schema.
-func (p *ProvidersMapping) MarkSensitiveState(wrapper *providerwrapper.ProviderWrapper, report *importreport.Report) {
-	p.markSensitiveState(wrapper.GetSchema(), report)
+func sensitiveArguments(parent []string, attrs map[string]*configschema.Attribute, blocks map[string]*configschema.NestedBlock) [][]string {
+	var arguments [][]string
+	for name, attr := range attrs {
+		path := append(slices.Clip(parent), name)
+		if attr.Sensitive {
+			if attr.Required || attr.Optional {
+				arguments = append(arguments, path)
+			}
+		} else if attr.NestedType != nil {
+			if attr.NestedType.Nesting == configschema.NestingMap {
+				path = append(path, "*")
+			}
+			arguments = append(arguments, sensitiveArguments(path, attr.NestedType.Attributes, nil)...)
+		}
+	}
+	for name, block := range blocks {
+		path := append(slices.Clip(parent), name)
+		if block.Nesting == configschema.NestingMap {
+			path = append(path, "*")
+		}
+		arguments = append(arguments, sensitiveArguments(path, block.Attributes, block.BlockTypes)...)
+	}
+	return arguments
 }
 
-func (p *ProvidersMapping) markSensitiveState(schema *providerproto.GetProviderSchemaResponse, report *importreport.Report) {
+// ReviewSensitiveValues warns about credentials in the generated configuration
+// and records the paths that Terraform stores as sensitive_attributes. Saved
+// plans keep these paths, because replay has no schema.
+func (p *ProvidersMapping) ReviewSensitiveValues(wrapper *providerwrapper.ProviderWrapper, report *importreport.Report) {
+	p.reviewSensitiveValues(wrapper.GetSchema(), report)
+}
+
+func (p *ProvidersMapping) reviewSensitiveValues(schema *providerproto.GetProviderSchemaResponse, report *importreport.Report) {
 	review := newSensitiveReview(schema)
 	for _, name := range p.GetServices() {
 		rows := p.services[name].GetResources()
 		for i := range rows {
+			review.warn(&rows[i])
 			if err := review.markState(&rows[i]); err != nil {
 				report.Add(importreport.ResourceEvent{
 					Service: name, ResourceType: rows[i].InstanceInfo.Type, ResourceID: rows[i].InstanceInfo.Id,
@@ -102,6 +167,50 @@ func (p *ProvidersMapping) markSensitiveState(schema *providerproto.GetProviderS
 				})
 			}
 		}
+	}
+}
+
+// warn names the arguments only. Their values must not reach the log.
+func (review *sensitiveReview) warn(r *Resource) {
+	typ := review.lookup(r.InstanceInfo.Type)
+	if typ == nil {
+		return
+	}
+	var found []string
+	for _, path := range typ.arguments {
+		if holdsValue(r.Item, path) {
+			found = append(found, strings.Join(path, "."))
+		}
+	}
+	if found != nil {
+		log.Printf("[WARN] %s.%s: the generated configuration contains sensitive values: %s", r.InstanceInfo.Type, r.ResourceName, strings.Join(found, ", "))
+	}
+}
+
+// holdsValue reports whether value has a literal at path, in any list element.
+func holdsValue(value any, path []string) bool {
+	switch value := value.(type) {
+	case nil:
+		return false
+	case string:
+		reference := strings.HasPrefix(value, "${") && strings.IndexByte(value, '}') == len(value)-1
+		return len(path) == 0 && value != "" && !reference
+	case []any:
+		return slices.ContainsFunc(value, func(item any) bool { return holdsValue(item, path) })
+	case []map[string]any:
+		return slices.ContainsFunc(value, func(item map[string]any) bool { return holdsValue(item, path) })
+	case map[string]any:
+		if len(path) != 0 && path[0] != "*" {
+			return holdsValue(value[path[0]], path[1:])
+		}
+		for _, item := range value {
+			if holdsValue(item, path[min(1, len(path)):]) {
+				return true
+			}
+		}
+		return false
+	default:
+		return len(path) == 0
 	}
 }
 
