@@ -19,6 +19,9 @@ import (
 )
 
 type GCPProvider struct { //nolint
+	// Regions holds every region of a command that imports one at a time. A pass
+	// then knows what the others cover. Empty means that this is the only pass.
+	Regions []string
 	terraformutils.Provider
 	projectName  string
 	region       compute.Region
@@ -78,7 +81,7 @@ func (p *GCPProvider) InitPlan(args []string) error {
 }
 
 func (p *GCPProvider) initTarget(args []string, replay bool) error {
-	*p = GCPProvider{}
+	*p = GCPProvider{Regions: p.Regions}
 
 	if len(args) == 0 || args[0] == "" {
 		return errors.New("gcp region must be provided")
@@ -138,6 +141,7 @@ func (p *GCPProvider) InitService(serviceName string, verbose bool) error {
 	terraformutils.ConfigureService(p.Service, serviceName, verbose, p.GetName())
 	p.Service.SetArgs(map[string]interface{}{
 		"region":  p.region,
+		"regions": p.Regions,
 		"project": p.projectName,
 	})
 	return nil

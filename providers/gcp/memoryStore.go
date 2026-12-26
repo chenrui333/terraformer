@@ -24,7 +24,11 @@ type MemoryStoreGenerator struct {
 // Run on redisInstancesList and create for each TerraformResource
 func (g MemoryStoreGenerator) createResources(ctx context.Context, redisInstancesList *redis.ProjectsLocationsInstancesListCall) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
+	seen := pageTokens{}
 	if err := redisInstancesList.Pages(ctx, func(page *redis.ListInstancesResponse) error {
+		if err := unreachable("Memorystore for Redis", page.Unreachable); err != nil {
+			return err
+		}
 		for _, obj := range page.Instances {
 			t := strings.Split(obj.Name, "/")
 			name := t[len(t)-1]
@@ -42,7 +46,7 @@ func (g MemoryStoreGenerator) createResources(ctx context.Context, redisInstance
 				redisAdditionalFields,
 			))
 		}
-		return nil
+		return seen.next(page.NextPageToken)
 	}); err != nil {
 		return nil, fmt.Errorf("list redis instances: %w", err)
 	}
