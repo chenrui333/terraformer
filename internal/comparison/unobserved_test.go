@@ -15,7 +15,7 @@ func TestUnobservedIgnoresLabels(t *testing.T) {
 	side := func(account string, omitted ...string) inventory.Snapshot {
 		s := inventory.Snapshot{Version: 1, Provider: "aws", Account: account, Region: "us-east-1", Collections: []inventory.Collection{{Type: kind, Status: inventory.Complete}}}
 		for _, id := range []string{"vpc-11111111", "vpc-22222222"} {
-			r := inventory.Resource{ID: id, Ownership: "account", Config: map[string]string{"cidr": "10.0.0.0/16", "tenancy": "default"}}
+			r := inventory.Resource{ID: id, Ownership: "account", Config: map[string]string{"cidr": "10.0.0.0/16", "tenancy": "default", "secondary_cidrs": "100.64.0.0/16"}}
 			for _, field := range omitted {
 				delete(r.Config, field)
 			}
