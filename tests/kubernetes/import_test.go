@@ -178,7 +178,7 @@ current-context: local
 					t.Fatal("denied discovery replaced the previous state")
 				}
 			})
-			if tc.service == "namespaces" || tc.service == "release" {
+			if tc.service == "namespaces" || tc.typ == "kubernetes_manifest" || tc.service == "release" {
 				t.Run("cluster-isolation", func(t *testing.T) {
 					planArgs := []string{"plan", tc.provider, "--resources=" + tc.service, "--connect=false", "--path-output=replay"}
 					run(t, root, "terraformer", planArgs...)
@@ -206,7 +206,11 @@ current-context: local
 						t.Error("offline replay contacted the API")
 						return false
 					})
-					api.checkInventory(t, filepath.Join(root, "replay", tc.provider, tc.service), tc)
+					replay := filepath.Join(root, "replay", tc.provider, tc.service)
+					api.checkInventory(t, replay, tc)
+					if !bytes.Equal(before, api.readSafe(t, filepath.Join(replay, "terraform.tfstate"))) {
+						t.Fatal("replay wrote another state than the direct import")
+					}
 					runCommand(t, root, "terraformer", "different import scope", "import", tc.provider, "--resources="+tc.service, "--connect=false", "--path-output=replay")
 				})
 			}
