@@ -110,11 +110,14 @@ func TestDiscoveryUsesSelectedRegion(t *testing.T) {
 		{"synthetics", []string{synthetics}, 1},
 		{"tags", []string{graph, rest + "alerts_conditions.json", rest + "alerts_nrql_conditions.json", rest + "alerts_policies.json", synthetics}, 3},
 	} {
-		for _, region := range []struct{ value, domain string }{
-			{"", ".newrelic.com"},
-			{"US", ".newrelic.com"},
-			{"EU", ".eu.newrelic.com"},
-			{"eu", ".eu.newrelic.com"},
+		for _, region := range []struct{ value, api, infrastructure, monitors string }{
+			{"", "api.newrelic.com", "infra-api.newrelic.com", "synthetics.newrelic.com"},
+			{"US", "api.newrelic.com", "infra-api.newrelic.com", "synthetics.newrelic.com"},
+			{"EU", "api.eu.newrelic.com", "infra-api.eu.newrelic.com", "synthetics.eu.newrelic.com"},
+			{"eu", "api.eu.newrelic.com", "infra-api.eu.newrelic.com", "synthetics.eu.newrelic.com"},
+			{"JP", "api.jp.newrelic.com", "infra-api.jp.nr-data.net", "synthetics.jp.newrelic.com"},
+			{"GOV", "gov-api.newrelic.com", "gov-infra-api.newrelic.com", "synthetics.newrelic.com"},
+			{"Staging", "staging-api.newrelic.com", "staging-infra-api.newrelic.com", "staging-synthetics.newrelic.com"},
 		} {
 			t.Run(tc.service+"/"+region.value, func(t *testing.T) {
 				transport := &recordingTransport{}
@@ -123,9 +126,11 @@ func TestDiscoveryUsesSelectedRegion(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				hosts := strings.NewReplacer("infra-api.newrelic.com", region.infrastructure,
+					"api.newrelic.com", region.api, "synthetics.newrelic.com", region.monitors)
 				var want []string
 				for _, endpoint := range tc.endpoints {
-					want = append(want, strings.Replace(endpoint, ".newrelic.com", region.domain, 1))
+					want = append(want, hosts.Replace(endpoint))
 				}
 				slices.Sort(want)
 				if got := transport.endpoints(); !slices.Equal(got, want) {
