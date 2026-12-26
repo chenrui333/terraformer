@@ -51,7 +51,7 @@ func (g FactorGenerator) createResources(ctx context.Context, factorList []*okta
 								"time_step":              factorProfile.Settings.TimeStep,
 								"clock_drift_interval":   factorProfile.Settings.AcceptableAdjacentIntervals,
 								"shared_secret_encoding": factorProfile.Settings.Encoding,
-								"hmac_algorithm":         factorProfile.Settings.TimeStep,
+								"hmac_algorithm":         factorProfile.Settings.HmacAlgorithm,
 							},
 						))
 					}
