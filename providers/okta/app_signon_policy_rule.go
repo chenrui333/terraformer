@@ -21,7 +21,7 @@ func (g AppSignOnPolicyRuleGenerator) createResources(signOnPolicyRuleList []okt
 			continue
 		}
 
-		resourceName := normalizeResourceNameWithRandom(policyRule.AccessPolicyRule.GetName())
+		resourceName := normalizeResourceNameWithID(policyRule.AccessPolicyRule.GetName(), policyRule.AccessPolicyRule.GetId())
 
 		resources = append(resources, terraformutils.NewResource(
 			policyRule.AccessPolicyRule.GetId(),

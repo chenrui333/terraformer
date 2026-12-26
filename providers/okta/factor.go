@@ -20,7 +20,7 @@ func (g FactorGenerator) createResources(ctx context.Context, factorList []*okta
 		if factor.GetStatus() == "ACTIVE" {
 			resources = append(resources, terraformutils.NewResource(
 				factor.GetId(),
-				"factor_"+normalizeResourceNameWithRandom(factor.GetId()),
+				"factor_"+factor.GetId(),
 				"okta_factor",
 				"okta",
 				map[string]string{
@@ -40,7 +40,7 @@ func (g FactorGenerator) createResources(ctx context.Context, factorList []*okta
 					if factorProfile != nil {
 						resources = append(resources, terraformutils.NewResource(
 							factorProfile.ID,
-							"factor_totp_"+normalizeResourceNameWithRandom(factorProfile.Name),
+							"factor_totp_"+normalizeResourceNameWithID(factorProfile.Name, factorProfile.ID),
 							"okta_factor_totp",
 							"okta",
 							map[string]string{},

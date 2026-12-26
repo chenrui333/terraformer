@@ -20,7 +20,7 @@ func (g AppSignOnPolicyGenerator) createResources(policies []okta.ListPolicies20
 			continue
 		}
 
-		resourceName := normalizeResourceNameWithRandom(policy.AccessPolicy.GetName())
+		resourceName := normalizeResourceNameWithID(policy.AccessPolicy.GetName(), policy.AccessPolicy.GetId())
 		resourceID := policy.AccessPolicy.GetId()
 
 		resources = append(resources, terraformutils.NewSimpleResource(
