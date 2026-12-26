@@ -95,15 +95,21 @@ func (i *instance) mayMean(raw []byte, typ string, s scope) []partial {
 		if i.Attributes.ARN != "" && !validID(typ, i.Attributes.ARN) || conflicts(p.Group, a.Group) {
 			return broad
 		}
+		found := broad
 		switch {
 		case a.Group == "" && name != "" && id == name:
-			return one("name", name)
+			found = one("name", name)
 		case a.Group != "" && name != "" && (id == name || id == a.Group+"/"+name):
-			return one("group", a.Group, name)
+			found = one("group", a.Group, name)
 		case a.Group != "" && name == "" && strings.HasPrefix(id, a.Group+"/"):
 			// A name can itself contain a slash.
-			return append(one("group", a.Group, id), one("group", a.Group, id[len(a.Group)+1:])...)
+			found = append(one("group", a.Group, id), one("group", a.Group, id[len(a.Group)+1:])...)
 		}
+		// The ARN names the group and the policy too.
+		if i.Attributes.ARN != "" && !slices.ContainsFunc(meanings(s, identity(typ, i.Attributes.ARN)), func(p partial) bool { return slices.Contains(found, p) }) {
+			return broad
+		}
+		return found
 	case "aws_autoscaling_schedule":
 		if id == "" {
 			return broad
