@@ -189,13 +189,17 @@ Do not raise a ceiling just because a job failed.
 trace pages that use `html/template`. Template execution looks up methods by
 name, so the linker keeps every exported method of every reachable type.
 `grpcnotrace` removes the pages; Terraformer never served them.
+`validator_novalidatefn` does the same for `go-playground/validator`, which
+the IBM and Octopus Deploy SDKs import. Its `validateFn` struct tag calls a
+method by name and panics in these builds. No dependency uses that tag.
 
-The AWS probe runs the linker with `-dumpdep` and fails on any function marked
-`<ReflectMethod>`. If it fails, follow the reported caller to its importer.
-Look for a build tag or a narrower import before accepting it. The
-probe covers AWS and shared packages only. The per-target size
-budgets below cover dependencies of other providers. `TestReleaseTagsAgree`
-rejects a build, qualification or documentation command with other tags.
+`check-aws-readers.sh` runs the linker with `-dumpdep` and fails on any
+function marked `<ReflectMethod>`. Preflight checks the AWS CLI and the Linux
+full job checks the all-provider CLI, where one such call anywhere affects
+every SDK. If it fails, follow the reported caller to its importer.
+Look for a build tag or a narrower import before accepting it.
+`TestReleaseTagsAgree` rejects a build, qualification or documentation
+command with other tags.
 
 Kubernetes now uses client-go's versioned scheme and metadata lists for
 native resource identity. Dedicated data, taint, default account and
@@ -207,28 +211,21 @@ cluster binaries against v0.16.0 from a full checkout. The probe rejects
 reflective lookup and linked Kubernetes typed-client mutators in the current
 cluster profile. Its symbol table is not part of the installed byte count.
 
-The all-provider binary still includes `ibm` and `octopusdeploy`
-(`go-playground/validator`). Those imports can still keep exported methods
-reachable across the binary
-([earlier measurements](https://github.com/chenrui333/terraformer/actions/runs/50949167713)).
 `newrelic` imports only the SDK services it uses. Do not import the SDK's
 aggregate `newrelic` package, which links the `robertkrimen/otto` interpreter.
 
 **AWS readers.** Passing a full SDK client through an interface such as a
-paginator can retain hundreds of unrelated methods when reflection is
-reachable elsewhere in the CLI, as in `all`. Use the defined `*<service>SDKReader` type
+paginator can retain hundreds of unrelated methods if reflection becomes
+reachable elsewhere in the CLI. Use the defined `*<service>SDKReader` type
 at that boundary; do not embed the full client. After changing SDK operation
 inputs, run `go generate ./providers/aws` and commit `readers_gen.go`.
 `go test ./providers/aws/internal/genreaders -count=1` regenerates in memory
 and compares bytes without changing the checkout. This runs in shard `a`
 and the full provider tests.
 
-The native non-fixture build remains intact. Its cgo-enabled Linux graph
-includes Go's `plugin` package through Kustomize, so the linker can retain
-exported methods for dynamic loading even without a raw client conversion.
-Inspect the shipped **pure-Go** profiles instead, keeping the symbol table
-only for `go tool nm`. Preflight checks the AWS-only CLI; the Linux full
-job checks the all-provider CLI. Reproduce with
+The native non-fixture build remains intact. The probes link the shipped
+**pure-Go** profiles, keeping the symbol table only for `go tool nm`.
+Reproduce with
 `bash .github/scripts/check-aws-readers.sh aws` or
 `bash .github/scripts/check-aws-readers.sh all`. Neither probe is published.
 

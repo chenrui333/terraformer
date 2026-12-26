@@ -292,7 +292,7 @@ v0.16.0, `terraformer version --commit` prints the source commit, or
 **From source**
 1.  Run `git clone <terraformer repo> && cd terraformer/`
 2.  Run `go mod download`
-3.  Run `CGO_ENABLED=0 go build -tags=disable_grpc_modules,grpcnotrace` for all
+3.  Run `CGO_ENABLED=0 go build -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn` for all
     providers, `go run build/main.go github` for one, or
     `go run build/main.go aws,google` for a comma-separated subset.
     The last example writes `terraformer-aws-google`. Both builders select
@@ -301,8 +301,8 @@ v0.16.0, `terraformer version --commit` prints the source commit, or
     stop the Go linker with `machorelocsect: size mismatch`.
 
 The release profile omits optional Google Cloud Storage gRPC DirectPath
-registrations and gRPC's debug trace pages. It retains HTTP bucket operations
-and Terraform plugin RPCs.
+registrations, gRPC's debug trace pages and a struct validation rule that no
+included SDK uses. It retains HTTP bucket operations and Terraform plugin RPCs.
 
 **Opt-in operations profiles**
 
