@@ -14,6 +14,7 @@ on:
       - 'docs/migration-walkthroughs.md'
       - 'go.mod'
       - 'go.sum'
+      - '.github/scripts/smoke-review.py'
       - '.github/workflows/cli-regression.yml'
   workflow_dispatch:
 

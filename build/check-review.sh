@@ -2,19 +2,19 @@
 # SPDX-License-Identifier: Apache-2.0
 # Run from the repository root. Optionally compare with an existing native CLI.
 set -euo pipefail
-export CGO_ENABLED=0 GOWORK=off
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 review=$work/terraformer-review
-go list -mod=readonly -deps ./cmd/review > "$work/packages"
-# Reject discovery, plugin clients, cloud SDKs, HTTP and publication before linking.
-if grep -E '^(github\.com/chenrui333/terraformer/(cmd$|providers/|terraformutils(/|$))|github\.com/(aws/|awsdocs/|Azure/|GoogleCloudPlatform/|hashicorp/(terraform|go-plugin|go-getter)|opentofu/)|cloud\.google\.com/|google\.golang\.org/(api|grpc)/|k8s\.io/|net/http(/|$)|os/exec$)' "$work/packages"; then
-  echo 'unexpected review dependency' >&2
-  exit 1
-fi
-go build -mod=readonly -trimpath -buildvcs=false -ldflags='-s -w' -o "$review" ./cmd/review
-printf 'review packages=%s\n' "$(wc -l < "$work/packages")"
+bash build/build-review.sh "$review"
 go version -m "$review"
+
+# Keep the opt-in release check working before anyone needs it.
+target=$(go env GOOS)-$(go env GOARCH)
+mkdir "$work/smoke"
+cp "$review" "$work/smoke/terraformer-review-$target"
+sum=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$review")
+printf '%s  terraformer-review-%s\n' "$sum" "$target" > "$work/smoke/SHA256SUMS"
+python3 -B .github/scripts/smoke-review.py "$work/smoke" "$target" dev unknown
 for command in import plan inventory recover; do
   if "$review" "$command" --help > "$work/out" 2> "$work/err" || ! grep -q 'unknown command' "$work/err"; then
     echo "unexpected command: $command" >&2
