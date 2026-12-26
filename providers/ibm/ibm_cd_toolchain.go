@@ -2,12 +2,12 @@
 package ibm
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 
 	"github.com/IBM-Cloud/bluemix-go"
 	"github.com/IBM-Cloud/bluemix-go/session"
@@ -20,12 +20,13 @@ import (
 
 type ToolchainGenerator struct {
 	IBMService
-	toolErr error // first failure of a HandleTool goroutine, under resourceMutex
 }
 
-var workerIDMutex sync.RWMutex // Used in PostConvertHook
-var repoMutex sync.RWMutex     // Used in PostConvertHook
-var toolMutex sync.RWMutex     // Used in PostConvertHook
+type toolRef struct {
+	model         cdtoolchainv2.ToolModel
+	id, name      string
+	toolchainAddr string
+}
 
 func (g ToolchainGenerator) loadToolchain(tcID string, tcName string) terraformutils.Resource {
 	resource := terraformutils.NewSimpleResource(
@@ -133,17 +134,11 @@ func (g ToolchainGenerator) loadPLTrigProp(resourceType string, pID string, pNam
 	return resource
 }
 
-func (g *ToolchainGenerator) failTool(err error) {
-	resourceMutex.Lock()
-	defer resourceMutex.Unlock()
-	if g.toolErr == nil {
-		g.toolErr = err
-	}
-}
-
-// Goroutine helper to handle different tool types
-func (g *ToolchainGenerator) HandleTool(t cdtoolchainv2.ToolModel, toolType string, tID string, tName string, _ string, tcIDref string, waitGroup *sync.WaitGroup) {
-	defer waitGroup.Done()
+// readTool returns the resources of one tool. Tekton pipelines need a request.
+func (g *ToolchainGenerator) readTool(ctx context.Context, ref toolRef) ([]terraformutils.Resource, error) {
+	t, tID, tName, tcIDref := ref.model, ref.id, ref.name, ref.toolchainAddr
+	toolType := *t.ToolTypeID
+	var resources []terraformutils.Resource
 
 	apiKey := os.Getenv("IC_API_KEY")
 
@@ -173,33 +168,24 @@ func (g *ToolchainGenerator) HandleTool(t cdtoolchainv2.ToolModel, toolType stri
 	}
 
 	if resourceType, ok := supportedTools[toolType]; ok {
-		resourceMutex.Lock()
-		g.Resources = append(g.Resources, g.loadTool(resourceType, tID, tName, tcIDref))
-		resourceMutex.Unlock()
+		resources = append(resources, g.loadTool(resourceType, tID, tName, tcIDref))
 	} else {
 		switch toolType {
 		case "pipeline":
 			// Classic pipelines cannot be created using Terraform
 			if t.Parameters["type"] != "tekton" {
-				resourceMutex.Lock()
-				g.Resources = append(g.Resources, g.loadTool("ibm_cd_toolchain_tool_pipeline", tID, tName+"--classic", tcIDref))
-				resourceMutex.Unlock()
 				fmt.Println("......! Only Tekton pipelines are supported in Terraform", toolType)
-				return
+				return append(resources, g.loadTool("ibm_cd_toolchain_tool_pipeline", tID, tName+"--classic", tcIDref)), nil
 			}
 
-			resourceMutex.Lock()
-			g.Resources = append(g.Resources, g.loadTool("ibm_cd_toolchain_tool_pipeline", tID, tName+"--tekton", tcIDref))
-			resourceMutex.Unlock()
+			resources = append(resources, g.loadTool("ibm_cd_toolchain_tool_pipeline", tID, tName+"--tekton", tcIDref))
 
 			plID := *(t.ID)
 			plName := tName
 
 			plIDref := fmt.Sprintf("${ibm_cd_toolchain_tool_pipeline.tfer--%s--tekton.tool_id}", tName)
 
-			resourceMutex.Lock()
-			g.Resources = append(g.Resources, g.loadPL(plID, plName, plIDref))
-			resourceMutex.Unlock()
+			resources = append(resources, g.loadPL(plID, plName, plIDref))
 
 			// Get pipeline
 			cdTektonPipelineServiceOptions := &cdtektonpipelinev2.CdTektonPipelineV2Options{
@@ -210,16 +196,14 @@ func (g *ToolchainGenerator) HandleTool(t cdtoolchainv2.ToolModel, toolType stri
 
 			cdTektonPipelineService, err := cdtektonpipelinev2.NewCdTektonPipelineV2UsingExternalConfig(cdTektonPipelineServiceOptions)
 			if err != nil {
-				g.failTool(fmt.Errorf("read Tekton pipeline %q: %w", plID, err))
-				return
+				return nil, fmt.Errorf("read Tekton pipeline %q: %w", plID, err)
 			}
 
 			getTektonPipelineOptions := cdTektonPipelineService.NewGetTektonPipelineOptions(plID)
 
-			tektonPipeline, _, err := cdTektonPipelineService.GetTektonPipeline(getTektonPipelineOptions)
+			tektonPipeline, _, err := cdTektonPipelineService.GetTektonPipelineWithContext(ctx, getTektonPipelineOptions)
 			if err != nil {
-				g.failTool(fmt.Errorf("read Tekton pipeline %q: %w", plID, err))
-				return
+				return nil, fmt.Errorf("read Tekton pipeline %q: %w", plID, err)
 			}
 
 			// Definitions
@@ -227,9 +211,7 @@ func (g *ToolchainGenerator) HandleTool(t cdtoolchainv2.ToolModel, toolType stri
 				defID := fmt.Sprintf("%s/%s", plID, *(def.ID))
 				defName := normalizeResourceName("definition", false)
 
-				resourceMutex.Lock()
-				g.Resources = append(g.Resources, g.loadPLDef("ibm_cd_tekton_pipeline_definition", defID, defName, plIDref, plID))
-				resourceMutex.Unlock()
+				resources = append(resources, g.loadPLDef("ibm_cd_tekton_pipeline_definition", defID, defName, plIDref, plID))
 			}
 
 			// Properties
@@ -237,9 +219,7 @@ func (g *ToolchainGenerator) HandleTool(t cdtoolchainv2.ToolModel, toolType stri
 				pID := fmt.Sprintf("%s/%s", plID, *(prop.Name))
 				pName := normalizeResourceName(*(prop.Name), false)
 
-				resourceMutex.Lock()
-				g.Resources = append(g.Resources, g.loadPLProp("ibm_cd_tekton_pipeline_property", pID, pName, plIDref))
-				resourceMutex.Unlock()
+				resources = append(resources, g.loadPLProp("ibm_cd_tekton_pipeline_property", pID, pName, plIDref))
 			}
 
 			// Triggers
@@ -249,9 +229,7 @@ func (g *ToolchainGenerator) HandleTool(t cdtoolchainv2.ToolModel, toolType stri
 				trigID := fmt.Sprintf("%s/%s", plID, *(trigger.ID))
 				trigName := normalizeResourceName(*(trigger.Name), false) + "_" + *trigger.ID
 
-				resourceMutex.Lock()
-				g.Resources = append(g.Resources, g.loadPLProp("ibm_cd_tekton_pipeline_trigger", trigID, trigName, plIDref))
-				resourceMutex.Unlock()
+				resources = append(resources, g.loadPLProp("ibm_cd_tekton_pipeline_trigger", trigID, trigName, plIDref))
 
 				// Trigger Properties
 				for _, trigp := range trigger.Properties {
@@ -260,22 +238,19 @@ func (g *ToolchainGenerator) HandleTool(t cdtoolchainv2.ToolModel, toolType stri
 
 					trigIDref := fmt.Sprintf("${ibm_cd_tekton_pipeline_trigger.tfer--%s.trigger_id}", trigName)
 
-					resourceMutex.Lock()
-					g.Resources = append(g.Resources, g.loadPLTrigProp("ibm_cd_tekton_pipeline_trigger_property", trigpID, trigpName, plIDref, trigIDref))
-					resourceMutex.Unlock()
+					resources = append(resources, g.loadPLTrigProp("ibm_cd_tekton_pipeline_trigger_property", trigpID, trigpName, plIDref, trigIDref))
 				}
 			}
 		case "pagerduty":
 			// If this integration is misconfigured, it lacks the necessary fields to work in Terraform
 			if *(t.State) == "configured" {
-				resourceMutex.Lock()
-				g.Resources = append(g.Resources, g.loadTool("ibm_cd_toolchain_tool_pagerduty", tID, tName, tcIDref))
-				resourceMutex.Unlock()
+				resources = append(resources, g.loadTool("ibm_cd_toolchain_tool_pagerduty", tID, tName, tcIDref))
 			}
 		default:
 			fmt.Println("......! Unknown tool type", toolType)
 		}
 	}
+	return resources, nil
 }
 
 // Called within InitResources when IBM_CD_TOOLCHAIN_INCLUDE_S2S is set
@@ -330,6 +305,10 @@ func getS2SPolicies(sess *session.Session, targetTcID string) (map[string][]iamp
 }
 
 func (g *ToolchainGenerator) InitResources() error {
+	return g.InitResourcesContext(context.Background())
+}
+
+func (g *ToolchainGenerator) InitResourcesContext(ctx context.Context) error {
 	region := g.Args["region"].(string)
 
 	targetTcID := os.Getenv("IBM_CD_TOOLCHAIN_TARGET")
@@ -373,8 +352,7 @@ func (g *ToolchainGenerator) InitResources() error {
 		}
 	}
 
-	var toolWG sync.WaitGroup
-	defer toolWG.Wait() // Join previously started workers even if a later list fails.
+	var toolRefs []toolRef
 
 	// Iterate over toolchains to get tools
 	for _, tc := range tcInstances {
@@ -401,9 +379,7 @@ func (g *ToolchainGenerator) InitResources() error {
 			toolchain := g.loadToolchain(tcID, tcName)
 			tcIDref := "${" + toolchain.InstanceInfo.Id + ".id}"
 
-			resourceMutex.Lock()
 			g.Resources = append(g.Resources, toolchain)
-			resourceMutex.Unlock()
 
 			fmt.Println("=== FOUND TOOLCHAIN", tcID, "WITH NAME", tcName)
 
@@ -427,9 +403,7 @@ func (g *ToolchainGenerator) InitResources() error {
 			if includeS2S != "" {
 				// Add toolchain's s2s policies (some tools require it)
 				for _, pol := range s2sPolicies[tcID] {
-					resourceMutex.Lock()
 					g.Resources = append(g.Resources, g.loadAuthPolicies(*(pol.ID), tcIDref))
-					resourceMutex.Unlock()
 				}
 			}
 
@@ -447,15 +421,15 @@ func (g *ToolchainGenerator) InitResources() error {
 				}
 
 				tName += "_" + *t.ID
-				toolWG.Add(1)
-				go g.HandleTool(t, toolType, tID, tName, tcID, tcIDref, &toolWG)
+				toolRefs = append(toolRefs, toolRef{t, tID, tName, tcIDref})
 			}
 		}
 	}
-	toolWG.Wait()
-	if g.toolErr != nil {
-		return g.toolErr
+	toolResources, err := readEach(ctx, toolRefs, g.readTool)
+	if err != nil {
+		return err
 	}
+	g.Resources = append(g.Resources, slices.Concat(toolResources...)...)
 	sort.Slice(g.Resources, func(i, j int) bool {
 		a, b := &g.Resources[i], &g.Resources[j]
 		if a.InstanceInfo.Type == b.InstanceInfo.Type {
@@ -483,7 +457,7 @@ func listTools(client *cdtoolchainv2.CdToolchainV2, id string) ([]cdtoolchainv2.
 	}, func(item *cdtoolchainv2.ToolModel) *string { return item.ID })
 }
 
-// Goroutine helper to collect worker IDs for TektonPipelinePostProcess
+// Collect worker IDs for TektonPipelinePostProcess
 func (g *ToolchainGenerator) updateWorkerIDs(i int, res terraformutils.Resource, workerIDs map[string]string) {
 	resID := g.Resources[i].InstanceState.ID
 	wkrIDSplit := strings.Split(resID, "/")
@@ -491,12 +465,10 @@ func (g *ToolchainGenerator) updateWorkerIDs(i int, res terraformutils.Resource,
 		return
 	}
 	workerID := wkrIDSplit[1]
-	workerIDMutex.Lock()
 	workerIDs[workerID] = res.InstanceInfo.ResourceAddress().String()
-	workerIDMutex.Unlock()
 }
 
-// Goroutine helper to collect repos for TektonDefinitionPostProcess
+// Collect repos for TektonDefinitionPostProcess
 func (g *ToolchainGenerator) updateRepos(i int, res terraformutils.Resource, repos map[string](map[string]string)) {
 	params, ok := g.Resources[i].Item["parameters"].([]interface{})
 	if !ok || len(params) == 0 {
@@ -507,12 +479,10 @@ func (g *ToolchainGenerator) updateRepos(i int, res terraformutils.Resource, rep
 		return
 	}
 	if tcID, ok := g.Resources[i].InstanceState.Attributes["toolchain_id"]; ok {
-		repoMutex.Lock()
 		if repos[tcID] == nil {
 			repos[tcID] = make(map[string]string)
 		}
 		repos[tcID][paramsMap["repo_url"].(string)] = res.InstanceInfo.ResourceAddress().String()
-		repoMutex.Unlock()
 	}
 }
 
@@ -521,36 +491,22 @@ func (g *ToolchainGenerator) PostConvertHook() error {
 	repos := map[string](map[string]string){}
 	tools := map[string]string{}
 
-	var resWG sync.WaitGroup
 	for i, res := range g.Resources {
-		resWG.Add(1)
-		go func() {
-			defer resWG.Done()
+		switch res.InstanceInfo.Type {
+		case "ibm_cd_toolchain_tool_privateworker":
+			g.updateWorkerIDs(i, res, workerIDs)
+		case "ibm_cd_toolchain_tool_bitbucketgit", "ibm_cd_toolchain_tool_hostedgit",
+			"ibm_cd_toolchain_tool_gitlab", "ibm_cd_toolchain_tool_githubconsolidated":
+			g.updateRepos(i, res, repos)
+		}
 
-			switch res.InstanceInfo.Type {
-			case "ibm_cd_toolchain_tool_privateworker":
-				g.updateWorkerIDs(i, res, workerIDs)
-			case "ibm_cd_toolchain_tool_bitbucketgit":
-				g.updateRepos(i, res, repos)
-			case "ibm_cd_toolchain_tool_hostedgit":
-				g.updateRepos(i, res, repos)
-			case "ibm_cd_toolchain_tool_gitlab":
-				g.updateRepos(i, res, repos)
-			case "ibm_cd_toolchain_tool_githubconsolidated":
-				g.updateRepos(i, res, repos)
+		// Collect tools for TektonPropertyPostProcess
+		if strings.HasPrefix(res.InstanceInfo.Type, "ibm_cd_toolchain_tool_") {
+			if tID, ok := g.Resources[i].InstanceState.Attributes["tool_id"]; ok {
+				tools[tID] = res.InstanceInfo.ResourceAddress().String()
 			}
-
-			// Collect tools for TektonPropertyPostProcess
-			if strings.HasPrefix(res.InstanceInfo.Type, "ibm_cd_toolchain_tool_") {
-				if tID, ok := g.Resources[i].InstanceState.Attributes["tool_id"]; ok {
-					toolMutex.Lock()
-					tools[tID] = res.InstanceInfo.ResourceAddress().String()
-					toolMutex.Unlock()
-				}
-			}
-		}()
+		}
 	}
-	resWG.Wait()
 
 	for i, res := range g.Resources {
 		switch res.InstanceInfo.Type {

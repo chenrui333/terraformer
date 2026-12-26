@@ -3,6 +3,7 @@
 package ibm
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"sort"
@@ -10,7 +11,6 @@ import (
 	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/vpc-go-sdk/vpcv1"
 	"github.com/chenrui333/terraformer/terraformutils"
-	"golang.org/x/sync/errgroup"
 )
 
 // InstanceGroupGenerator ...
@@ -66,38 +66,42 @@ func (g *InstanceGroupGenerator) loadInstanceGroupMangerPolicy(instanceGroupID, 
 	return resources
 }
 
-func (g *InstanceGroupGenerator) handlePolicies(sess *vpcv1.VpcV1, instanceGroupID, instanceGroupManagerID string, policies, dependsOn []string) error {
-	for _, instanceGroupManagerPolicyID := range policies {
-		getInstanceGroupManagerPolicyOptions := vpcv1.GetInstanceGroupManagerPolicyOptions{
-			ID:                     &instanceGroupManagerPolicyID,
-			InstanceGroupID:        &instanceGroupID,
-			InstanceGroupManagerID: &instanceGroupManagerID,
-		}
-		data, response, err := sess.GetInstanceGroupManagerPolicy(&getInstanceGroupManagerPolicyOptions)
-		if err != nil {
-			return fmt.Errorf("error getting InstanceGroup Manager Policy: %w\n%s", err, response)
-		}
-		instanceGroupManagerPolicy, ok := data.(*vpcv1.InstanceGroupManagerPolicy)
-		if !ok {
-			return fmt.Errorf("unexpected InstanceGroup Manager Policy type %T", data)
-		}
-		resourceMutex.Lock()
-		g.Resources = append(g.Resources, g.loadInstanceGroupMangerPolicy(instanceGroupID,
-			instanceGroupManagerID,
-			instanceGroupManagerPolicyID,
-			core.StringNilMapper(instanceGroupManagerPolicy.Name),
-			dependsOn))
-		resourceMutex.Unlock()
-	}
-	return nil
+type instanceGroupManager struct {
+	groupID, id string
+	dependsOn   []string
+	resource    terraformutils.Resource
+	policyIDs   []string
 }
 
-func getInstanceGroupManager(sess *vpcv1.VpcV1, instanceGroupID, instanceGroupManagerID string) (*vpcv1.InstanceGroupManager, error) {
+type instanceGroupPolicy struct {
+	manager *instanceGroupManager
+	id      string
+}
+
+func (g *InstanceGroupGenerator) readPolicy(ctx context.Context, sess *vpcv1.VpcV1, policy instanceGroupPolicy) (terraformutils.Resource, error) {
+	manager := policy.manager
+	data, response, err := sess.GetInstanceGroupManagerPolicyWithContext(ctx, &vpcv1.GetInstanceGroupManagerPolicyOptions{
+		ID:                     &policy.id,
+		InstanceGroupID:        &manager.groupID,
+		InstanceGroupManagerID: &manager.id,
+	})
+	if err != nil {
+		return terraformutils.Resource{}, fmt.Errorf("error getting InstanceGroup Manager Policy: %w\n%s", err, response)
+	}
+	instanceGroupManagerPolicy, ok := data.(*vpcv1.InstanceGroupManagerPolicy)
+	if !ok {
+		return terraformutils.Resource{}, fmt.Errorf("unexpected InstanceGroup Manager Policy type %T", data)
+	}
+	return g.loadInstanceGroupMangerPolicy(manager.groupID, manager.id, policy.id, core.StringNilMapper(instanceGroupManagerPolicy.Name),
+		makeDependsOn(manager.dependsOn, parentID("ibm_is_instance_group_manager", manager.resource.InstanceState.ID))), nil
+}
+
+func getInstanceGroupManager(ctx context.Context, sess *vpcv1.VpcV1, instanceGroupID, instanceGroupManagerID string) (*vpcv1.InstanceGroupManager, error) {
 	getInstanceGroupManagerOptions := vpcv1.GetInstanceGroupManagerOptions{
 		ID:              &instanceGroupManagerID,
 		InstanceGroupID: &instanceGroupID,
 	}
-	instanceGroupManagerIntf, response, err := sess.GetInstanceGroupManager(&getInstanceGroupManagerOptions)
+	instanceGroupManagerIntf, response, err := sess.GetInstanceGroupManagerWithContext(ctx, &getInstanceGroupManagerOptions)
 	if err != nil {
 		return nil, fmt.Errorf("error getting InstanceGroup Manager: %w\n%s", err, response)
 	}
@@ -108,42 +112,21 @@ func getInstanceGroupManager(sess *vpcv1.VpcV1, instanceGroupID, instanceGroupMa
 	return instanceGroupManager, nil
 }
 
-func (g *InstanceGroupGenerator) handleManagers(sess *vpcv1.VpcV1, instanceGroupID string, managers, dependsOn []string) error {
-	var policies errgroup.Group
-	var managerErr error
-	for _, instanceGroupManagerID := range managers {
-		instanceGroupManager, err := getInstanceGroupManager(sess, instanceGroupID, instanceGroupManagerID)
-		if err != nil {
-			// Policy workers for earlier managers must still be joined below.
-			managerErr = err
-			break
-		}
-		managerResource := g.loadInstanceGroupManger(instanceGroupID, instanceGroupManagerID, core.StringNilMapper(instanceGroupManager.Name), dependsOn)
-		resourceMutex.Lock()
-		g.Resources = append(g.Resources, managerResource)
-		resourceMutex.Unlock()
-
-		policyIDs := make([]string, 0)
-
-		for i := 0; i < len(instanceGroupManager.Policies); i++ {
-			policyIDs = append(policyIDs, *(instanceGroupManager.Policies[i].ID))
-		}
-		dependsOn1 := makeDependsOn(dependsOn,
-			parentID("ibm_is_instance_group_manager", managerResource.InstanceState.ID))
-		policies.Go(func() error {
-			return g.handlePolicies(sess, instanceGroupID, instanceGroupManagerID, policyIDs, dependsOn1)
-		})
+func (g *InstanceGroupGenerator) readManager(ctx context.Context, sess *vpcv1.VpcV1, manager *instanceGroupManager) (*instanceGroupManager, error) {
+	data, err := getInstanceGroupManager(ctx, sess, manager.groupID, manager.id)
+	if err != nil {
+		return nil, err
 	}
-	policiesErr := policies.Wait()
-	if managerErr != nil {
-		return managerErr
+	manager.resource = g.loadInstanceGroupManger(manager.groupID, manager.id, core.StringNilMapper(data.Name), manager.dependsOn)
+	for _, policy := range data.Policies {
+		manager.policyIDs = append(manager.policyIDs, *policy.ID)
 	}
-	return policiesErr
+	return manager, nil
 }
 
-func (g *InstanceGroupGenerator) handleInstanceGroups(sess *vpcv1.VpcV1) error {
+func (g *InstanceGroupGenerator) handleInstanceGroups(ctx context.Context, sess *vpcv1.VpcV1) error {
 	allrecs, err := cursorPages(func(start *string) (page[vpcv1.InstanceGroup], error) {
-		list, _, err := sess.ListInstanceGroups(&vpcv1.ListInstanceGroupsOptions{Start: start})
+		list, _, err := sess.ListInstanceGroupsWithContext(ctx, &vpcv1.ListInstanceGroupsOptions{Start: start})
 		if err != nil || list == nil {
 			return page[vpcv1.InstanceGroup]{}, pageError(err)
 		}
@@ -153,29 +136,38 @@ func (g *InstanceGroupGenerator) handleInstanceGroups(sess *vpcv1.VpcV1) error {
 		return fmt.Errorf("error fetching InstanceGroups: %w", err)
 	}
 
-	var managers errgroup.Group
-
+	var managers []*instanceGroupManager
 	for _, instanceGroup := range allrecs {
-		var dependsOn []string
-		dependsOn = append(dependsOn,
-			parentID("ibm_is_instance_group", *instanceGroup.ID))
-		instanceGroupID := *instanceGroup.ID
-		resourceMutex.Lock()
-		g.Resources = append(g.Resources, g.loadInstanceGroup(instanceGroupID, *instanceGroup.Name))
-		resourceMutex.Unlock()
-		managerIDs := make([]string, 0)
-		for i := 0; i < len(instanceGroup.Managers); i++ {
-			managerIDs = append(managerIDs, *(instanceGroup.Managers[i].ID))
+		g.Resources = append(g.Resources, g.loadInstanceGroup(*instanceGroup.ID, *instanceGroup.Name))
+		for _, manager := range instanceGroup.Managers {
+			managers = append(managers, &instanceGroupManager{
+				groupID: *instanceGroup.ID, id: *manager.ID,
+				dependsOn: []string{parentID("ibm_is_instance_group", *instanceGroup.ID)},
+			})
 		}
-		managers.Go(func() error {
-			return g.handleManagers(sess, instanceGroupID, managerIDs, dependsOn)
-		})
 	}
-	if err := managers.Wait(); err != nil {
+	managers, err = readEach(ctx, managers, func(ctx context.Context, manager *instanceGroupManager) (*instanceGroupManager, error) {
+		return g.readManager(ctx, sess, manager)
+	})
+	if err != nil {
 		return err
 	}
-	// Workers finish in arbitrary order. Resolve labels and dependencies in
-	// parent/manager/policy ID order, independent of scheduling and pages.
+	var policyRefs []instanceGroupPolicy
+	for _, manager := range managers {
+		g.Resources = append(g.Resources, manager.resource)
+		for _, id := range manager.policyIDs {
+			policyRefs = append(policyRefs, instanceGroupPolicy{manager, id})
+		}
+	}
+	policies, err := readEach(ctx, policyRefs, func(ctx context.Context, policy instanceGroupPolicy) (terraformutils.Resource, error) {
+		return g.readPolicy(ctx, sess, policy)
+	})
+	if err != nil {
+		return err
+	}
+	g.Resources = append(g.Resources, policies...)
+	// Resolve labels and dependencies in parent/manager/policy ID order,
+	// independent of pages.
 	sort.Slice(g.Resources, func(i, j int) bool {
 		return g.Resources[i].InstanceState.ID < g.Resources[j].InstanceState.ID
 	})
@@ -184,6 +176,10 @@ func (g *InstanceGroupGenerator) handleInstanceGroups(sess *vpcv1.VpcV1) error {
 
 // InitResources ...
 func (g *InstanceGroupGenerator) InitResources() error {
+	return g.InitResourcesContext(context.Background())
+}
+
+func (g *InstanceGroupGenerator) InitResourcesContext(ctx context.Context) error {
 	apiKey := os.Getenv("IC_API_KEY")
 	if apiKey == "" {
 		return fmt.Errorf("no API key set")
@@ -199,5 +195,5 @@ func (g *InstanceGroupGenerator) InitResources() error {
 		return err
 	}
 
-	return g.handleInstanceGroups(sess)
+	return g.handleInstanceGroups(ctx, sess)
 }
