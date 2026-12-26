@@ -372,7 +372,7 @@ func (r *Report) addSide(s *side, destination bool, counts map[Count]int) {
 func (r *Report) addWide(s *side, f *findings) int {
 	primary := make(map[string]bool)
 	primaryKeys(s.report.Nodes, primary)
-	counts, unseen := wide(compareFindings(&findings{}, f).total, primary), 0
+	counts, unseen := wide(compareFindings(&findings{}, f, primary).total, primary), 0
 	for _, reason := range sideBlockers(counts) {
 		i := Item{Side: s.name, Reasons: []string{reason}, Findings: counts[reason]}
 		r.Blockers.add(i)
