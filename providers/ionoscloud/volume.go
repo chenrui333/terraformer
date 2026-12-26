@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 )
 
 type VolumeGenerator struct {
@@ -20,29 +21,16 @@ func (g *VolumeGenerator) InitResources() error {
 		return err
 	}
 	for _, datacenter := range datacenters {
-		servers, _, err := cloudAPIClient.ServersApi.DatacentersServersGet(context.TODO(), *datacenter.Id).Depth(1).Execute()
+		servers, err := helpers.AllItems(cloudAPIClient.ServersApi.DatacentersServersGet(context.TODO(), *datacenter.Id).Depth(1), (*ionoscloud.Servers).GetItems, (*ionoscloud.Servers).GetLinks)
 		if err != nil {
 			return err
 		}
-		if servers.Items == nil {
-			log.Printf(
-				"[WARNING] expected a response containing servers but received 'nil' instead, skipping search for datacenter with ID: %v.\n",
-				*datacenter.Id)
-			continue
-		}
-		for _, server := range *servers.Items {
-			volumes, _, err := cloudAPIClient.ServersApi.DatacentersServersVolumesGet(context.TODO(), *datacenter.Id, *server.Id).Depth(1).Execute()
+		for _, server := range servers {
+			volumes, err := helpers.AllItems(cloudAPIClient.ServersApi.DatacentersServersVolumesGet(context.TODO(), *datacenter.Id, *server.Id).Depth(1), (*ionoscloud.AttachedVolumes).GetItems, (*ionoscloud.AttachedVolumes).GetLinks)
 			if err != nil {
 				return err
 			}
-			if volumes.Items == nil {
-				log.Printf(
-					"[WARNING] expected a response containing volumes but received 'nil' instead, skipping search for server with ID: %v, datacenter ID: %v.\n",
-					*server.Id,
-					*datacenter.Id)
-				continue
-			}
-			for _, volume := range *volumes.Items {
+			for _, volume := range volumes {
 				if volume.Properties == nil || volume.Properties.Name == nil {
 					log.Printf(
 						"[WARNING] 'nil' values in the response for volume with ID %v, server ID: %v, datacenter ID: %v, skipping this resource.\n",
