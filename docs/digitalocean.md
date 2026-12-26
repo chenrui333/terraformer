@@ -47,3 +47,11 @@ List of supported DigitalOcean resources:
     * `digitalocean_volume_snapshot`
 *   `vpc`
     * `digitalocean_vpc`
+
+#### Names shared across clusters
+
+Databases, replicas, users and connection pools that share a name across
+clusters get the cluster ID in their address. Other objects that share a name
+get their own ID as a suffix. Filters for databases, replicas and users accept
+the name, or `CLUSTER_ID/database/NAME`, `CLUSTER_ID/replicas/NAME` or
+`CLUSTER_ID/user/NAME`.
