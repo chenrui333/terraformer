@@ -66,6 +66,10 @@ func (g *TGGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
+	return g.discoverTransitGateways(tgclient)
+}
+
+func (g *TGGenerator) discoverTransitGateways(tgclient *tg.TransitGatewayApisV1) error {
 	start := ""
 	allrecs := []tg.TransitGateway{}
 	for {

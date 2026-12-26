@@ -173,10 +173,6 @@ func (g *IAMGenerator) InitResources() error {
 		return err
 	}
 
-	userManagementAPI, err := usermanagementv2.New(sess)
-	if err != nil {
-		return err
-	}
 	err = authenticateAPIKey(sess)
 	if err != nil {
 		return err
@@ -192,7 +188,21 @@ func (g *IAMGenerator) InitResources() error {
 	}
 	accountID := userInfo.userAccount
 
-	users, err := userManagementAPI.UserInvite().GetUsers(userInfo.userAccount)
+	if err := g.addUserPolicies(sess, accountID); err != nil {
+		return err
+	}
+	if err := g.addAccessGroups(sess, accountID); err != nil {
+		return err
+	}
+	return g.addServiceIDsAndAccountPolicies(accountID)
+}
+
+func (g *IAMGenerator) addUserPolicies(sess *session.Session, accountID string) error {
+	userManagementAPI, err := usermanagementv2.New(sess)
+	if err != nil {
+		return err
+	}
+	users, err := userManagementAPI.UserInvite().GetUsers(accountID)
 	if err != nil {
 		return err
 	}
@@ -215,7 +225,14 @@ func (g *IAMGenerator) InitResources() error {
 			g.Resources = append(g.Resources, g.loadUserPolicies(p.ID, u.Email))
 		}
 	}
+	return nil
+}
 
+func (g *IAMGenerator) addAccessGroups(sess *session.Session, accountID string) error {
+	iampap, err := iampapv1.New(sess)
+	if err != nil {
+		return err
+	}
 	iamuumClient, err := iamuumv2.New(sess)
 	if err != nil {
 		return err
@@ -256,7 +273,10 @@ func (g *IAMGenerator) InitResources() error {
 			g.Resources = append(g.Resources, dpfnObj(group.ID, d.RuleID, d.Name, dependsOn))
 		}
 	}
+	return nil
+}
 
+func (g *IAMGenerator) addServiceIDsAndAccountPolicies(accountID string) error {
 	// service id and service policy
 	apiKey := os.Getenv("IC_API_KEY")
 	if apiKey == "" {
@@ -311,9 +331,19 @@ func (g *IAMGenerator) InitResources() error {
 			break
 		}
 	}
+	if err := g.addServicePolicies(iamPolicyClient, accountID, allrecs); err != nil {
+		return err
+	}
+	if err := g.addAuthPolicies(iamPolicyClient, accountID); err != nil {
+		return err
+	}
+	return g.addCustomRoles(iamPolicyClient, accountID)
+}
+
+func (g *IAMGenerator) addServicePolicies(iamPolicyClient *iampolicymanagementv1.IamPolicyManagementV1, accountID string, services []iamidentityv1.ServiceID) error {
 	servicefnObjt := g.loadServiceIDs()
 	// loop through all service IDs and fetch policies correspponds to each service ID
-	for _, service := range allrecs {
+	for _, service := range services {
 		g.Resources = append(g.Resources, servicefnObjt(*service.ID, *service.Name))
 		resourceName := g.Resources[len(g.Resources)-1:][0].ResourceName
 		var dependsOn []string
@@ -338,7 +368,10 @@ func (g *IAMGenerator) InitResources() error {
 		}
 	}
 
-	// Authorization policy
+	return nil
+}
+
+func (g *IAMGenerator) addAuthPolicies(iamPolicyClient *iampolicymanagementv1.IamPolicyManagementV1, accountID string) error {
 	listAuthPolicyOptions := iampolicymanagementv1.ListPoliciesOptions{
 		AccountID: core.StringPtr(accountID),
 		Type:      core.StringPtr("authorization"),
@@ -355,7 +388,10 @@ func (g *IAMGenerator) InitResources() error {
 		g.Resources = append(g.Resources, g.loadAuthPolicies(*ap.ID))
 	}
 
-	// Custom role
+	return nil
+}
+
+func (g *IAMGenerator) addCustomRoles(iamPolicyClient *iampolicymanagementv1.IamPolicyManagementV1, accountID string) error {
 	listCustomRoleOptions := iampolicymanagementv1.ListRolesOptions{
 		AccountID: core.StringPtr(accountID),
 	}

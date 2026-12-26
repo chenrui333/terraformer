@@ -14,6 +14,7 @@ import (
 	bluemix "github.com/IBM-Cloud/bluemix-go"
 	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev1/catalog"
 	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev2/controllerv2"
+	"github.com/IBM-Cloud/bluemix-go/models"
 	"github.com/IBM-Cloud/bluemix-go/session"
 	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/networking-go-sdk/custompagesv1"
@@ -365,8 +366,6 @@ func (g CISGenerator) loadFilters(crn, dID, fID string, dependsOn []string) terr
 
 // InitResources ..
 func (g *CISGenerator) InitResources() error {
-	DefaultCisURL := "https://api.cis.cloud.ibm.com"
-
 	bmxConfig := &bluemix.Config{
 		BluemixAPIKey: os.Getenv("IC_API_KEY"),
 	}
@@ -411,6 +410,10 @@ func (g *CISGenerator) InitResources() error {
 		return err
 	}
 
+	return g.addInstances("https://api.cis.cloud.ibm.com", bluemixToken, cisInstances)
+}
+
+func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances []models.ServiceInstanceV2) error {
 	for _, c := range cisInstances {
 		// Instance
 		crn := c.Crn.String()
@@ -423,7 +426,7 @@ func (g *CISGenerator) InitResources() error {
 
 		// Domain
 		zoneOpts := &zonesv1.ZonesV1Options{
-			URL: DefaultCisURL,
+			URL: endpoint,
 			Authenticator: &core.BearerTokenAuthenticator{
 				BearerToken: bluemixToken,
 			},
@@ -446,7 +449,7 @@ func (g *CISGenerator) InitResources() error {
 
 		// Origin pool
 		gblOpts := &globalloadbalancerpoolsv0.GlobalLoadBalancerPoolsV0Options{
-			URL:           DefaultCisURL,
+			URL:           endpoint,
 			Authenticator: &core.BearerTokenAuthenticator{BearerToken: bluemixToken},
 			Crn:           &crn,
 		}
@@ -469,7 +472,7 @@ func (g *CISGenerator) InitResources() error {
 
 		// Health Monitor
 		gblmOpts := &globalloadbalancermonitorv1.GlobalLoadBalancerMonitorV1Options{
-			URL:           DefaultCisURL,
+			URL:           endpoint,
 			Authenticator: &core.BearerTokenAuthenticator{BearerToken: bluemixToken},
 			Crn:           &crn,
 		}
@@ -504,7 +507,7 @@ func (g *CISGenerator) InitResources() error {
 			// DNS Record
 			zoneID := *z.ID
 			dnsOpts := &dnsrecordsv1.DnsRecordsV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -529,7 +532,7 @@ func (g *CISGenerator) InitResources() error {
 
 			// IBM Network CIS WAF Package
 			cisWAFPackagesOpt := &wafrulepackagesapiv1.WafRulePackagesApiV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -559,7 +562,7 @@ func (g *CISGenerator) InitResources() error {
 
 					// CIS waf-groups
 					cisWAFGroupOpt := &wafrulegroupsapiv1.WafRuleGroupsApiV1Options{
-						URL: DefaultCisURL,
+						URL: endpoint,
 						Authenticator: &core.BearerTokenAuthenticator{
 							BearerToken: bluemixToken,
 						},
@@ -585,7 +588,7 @@ func (g *CISGenerator) InitResources() error {
 
 			// Rate Limit
 			rateLimitPoolOpts := &zoneratelimitsv1.ZoneRateLimitsV1Options{
-				URL:            DefaultCisURL,
+				URL:            endpoint,
 				Authenticator:  &core.BearerTokenAuthenticator{BearerToken: bluemixToken},
 				Crn:            &crn,
 				ZoneIdentifier: &zoneID,
@@ -608,7 +611,7 @@ func (g *CISGenerator) InitResources() error {
 
 			// Firewall -  Lockdown
 			firewallOpts := &zonelockdownv1.ZoneLockdownV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -632,7 +635,7 @@ func (g *CISGenerator) InitResources() error {
 
 			// Firewall -  AccessRules
 			firewallAccessOpts := &zonefirewallaccessrulesv1.ZoneFirewallAccessRulesV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -660,7 +663,7 @@ func (g *CISGenerator) InitResources() error {
 
 			// Useragent blocking rules
 			firewallUAOpts := &useragentblockingrulesv1.UserAgentBlockingRulesV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -686,7 +689,7 @@ func (g *CISGenerator) InitResources() error {
 
 			// IBM Network CIS Edge Function Action & Triggers
 			cisEdgeFunctionOpt := &edgefunctionsapiv1.EdgeFunctionsApiV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -718,7 +721,7 @@ func (g *CISGenerator) InitResources() error {
 
 			// Range app
 			rangeAppOpt := &rangeapplicationsv1.RangeApplicationsV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -743,7 +746,7 @@ func (g *CISGenerator) InitResources() error {
 
 			// Page Rules
 			pageRueleOpt := &pageruleapiv1.PageRuleApiV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -766,7 +769,7 @@ func (g *CISGenerator) InitResources() error {
 
 			// Custom Page
 			customPageOpt := &custompagesv1.CustomPagesV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -791,7 +794,7 @@ func (g *CISGenerator) InitResources() error {
 
 			// SSL Certificate - order
 			sslOpt := &sslcertificateapiv1.SslCertificateApiV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -812,7 +815,7 @@ func (g *CISGenerator) InitResources() error {
 
 			// routingv1
 			routingOpt := &routingv1.RoutingV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -836,7 +839,7 @@ func (g *CISGenerator) InitResources() error {
 
 			// Filters
 			filterOpts := &filtersv1.FiltersV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -876,7 +879,7 @@ func (g *CISGenerator) InitResources() error {
 
 				// Global Load Balancer
 				gblSetttingOpts := &globalloadbalancerv1.GlobalLoadBalancerV1Options{
-					URL: DefaultCisURL,
+					URL: endpoint,
 					Authenticator: &core.BearerTokenAuthenticator{
 						BearerToken: bluemixToken,
 					},
