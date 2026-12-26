@@ -46,14 +46,14 @@ parallel changes, use the artifact from the combined revision, not either branch
 
 | Type | Offline | Full | Core | Empty | Compare | Drift fields | Match | Import proposal | Move proposal | Importer | Plan fixture |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Total** | 121 | 121 | 6 | 121 | 121 | 288 | 116 | 9 | 10 | 116 | 94 |
+| **Total** | 121 | 121 | 6 | 121 | 121 | 288 | 121 | 11 | 12 | 116 | 94 |
 | `aws_acm_certificate` | yes | yes | no | yes | yes | 7 | yes | no | no | yes | yes |
 | `aws_autoscaling_group` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
-| `aws_autoscaling_policy` | yes | yes | no | yes | yes | 2 | no | no | no | yes | yes |
+| `aws_autoscaling_policy` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_autoscaling_schedule` | yes | yes | no | yes | yes | 7 | yes | no | no | yes | yes |
 | `aws_backup_vault` | yes | yes | no | yes | yes | 5 | yes | no | no | yes | no |
 | `aws_cloudwatch_event_bus` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | yes |
-| `aws_cloudwatch_event_rule` | yes | yes | no | yes | yes | 1 | no | no | no | yes | yes |
+| `aws_cloudwatch_event_rule` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_cloudwatch_log_group` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
 | `aws_customer_gateway` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | no |
 | `aws_db_cluster_snapshot` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
@@ -110,7 +110,7 @@ parallel changes, use the artifact from the combined revision, not either branch
 | `aws_iam_role` | yes | yes | yes | yes | yes | 2 | yes | yes | yes | yes | yes |
 | `aws_iam_role_policy_attachment` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_iam_user_policy_attachment` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
-| `aws_internet_gateway` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | yes |
+| `aws_internet_gateway` | yes | yes | no | yes | yes | 0 | yes | yes | yes | yes | yes |
 | `aws_kms_alias` | yes | yes | no | yes | yes | 1 | yes | yes | yes | yes | yes |
 | `aws_kms_key` | yes | yes | no | yes | yes | 7 | yes | no | no | yes | yes |
 | `aws_lambda_function` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
@@ -120,7 +120,7 @@ parallel changes, use the artifact from the combined revision, not either branch
 | `aws_lb_listener_certificate` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | yes |
 | `aws_lb_listener_rule` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_lb_target_group` | yes | yes | no | yes | yes | 5 | yes | no | no | yes | yes |
-| `aws_lb_target_group_attachment` | yes | yes | no | yes | yes | 3 | no | no | no | yes | yes |
+| `aws_lb_target_group_attachment` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
 | `aws_msk_cluster` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | no |
 | `aws_msk_configuration` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | no |
 | `aws_msk_serverless_cluster` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | no |
@@ -152,18 +152,18 @@ parallel changes, use the artifact from the combined revision, not either branch
 | `aws_s3_bucket_replication_configuration` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
 | `aws_s3_bucket_server_side_encryption_configuration` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_s3_bucket_versioning` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
-| `aws_secretsmanager_secret` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
+| `aws_secretsmanager_secret` | yes | yes | no | yes | yes | 2 | yes | yes | yes | yes | yes |
 | `aws_security_group` | yes | yes | yes | yes | yes | 0 | yes | yes | yes | yes | yes |
 | `aws_sns_topic` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_sns_topic_subscription` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
-| `aws_sqs_queue` | yes | yes | no | yes | yes | 2 | no | no | no | yes | yes |
+| `aws_sqs_queue` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
 | `aws_ssm_parameter` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | no |
 | `aws_subnet` | yes | yes | yes | yes | yes | 3 | yes | yes | yes | yes | yes |
 | `aws_vpc` | yes | yes | yes | yes | yes | 2 | yes | yes | yes | yes | yes |
 | `aws_vpc_endpoint` | yes | yes | no | yes | yes | 4 | yes | no | no | yes | yes |
 | `aws_vpc_endpoint_connection_notification` | yes | yes | no | yes | yes | 1 | yes | no | no | no | no |
 | `aws_vpc_endpoint_service` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
-| `aws_vpc_endpoint_service_allowed_principal` | yes | yes | no | yes | yes | 3 | no | no | no | no | no |
+| `aws_vpc_endpoint_service_allowed_principal` | yes | yes | no | yes | yes | 3 | yes | no | no | no | no |
 | `aws_vpc_peering_connection` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_vpc_security_group_egress_rule` | yes | yes | no | yes | yes | 6 | yes | no | no | no | no |
 | `aws_vpc_security_group_ingress_rule` | yes | yes | no | yes | yes | 6 | yes | no | no | no | no |
