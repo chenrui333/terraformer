@@ -22,11 +22,15 @@ func (g *CloudFormationGenerator) InitResources() error {
 		return e
 	}
 	svc := (*cloudformationSDKReader)(cloudformation.NewFromConfig(config))
+	seen := awsPageTokens{}
 	p := cloudformation.NewListStacksPaginator(svc, &cloudformation.ListStacksInput{})
 	for p.HasMorePages() {
 		page, e := p.NextPage(context.TODO())
 		if e != nil {
 			return e
+		}
+		if err := seen.check("ListStacks", page.NextToken, false); err != nil {
+			return err
 		}
 		for _, stackSummary := range page.StackSummaries {
 			if stackSummary.StackStatus == types.StackStatusDeleteComplete {
@@ -41,31 +45,52 @@ func (g *CloudFormationGenerator) InitResources() error {
 			))
 		}
 	}
-	stackSets, err := svc.ListStackSets(context.TODO(), &cloudformation.ListStackSetsInput{})
-	if err != nil {
-		return err
-	}
-	for _, stackSetSummary := range stackSets.Summaries {
-		if stackSetSummary.Status == types.StackSetStatusDeleted {
-			continue
-		}
-		g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
-			*stackSetSummary.StackSetId,
-			*stackSetSummary.StackSetName,
-			"aws_cloudformation_stack_set",
-			"aws",
-			cloudFormationAllowEmptyValues,
-		))
+	return g.addStackSets(svc)
+}
 
-		stackSetInstances, err := svc.ListStackInstances(context.TODO(), &cloudformation.ListStackInstancesInput{
-			StackSetName: stackSetSummary.StackSetName,
-		})
+func (g *CloudFormationGenerator) addStackSets(svc *cloudformationSDKReader) error {
+	seen := awsPageTokens{}
+	p := cloudformation.NewListStackSetsPaginator(svc, &cloudformation.ListStackSetsInput{})
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			return err
 		}
-		for _, stackSetI := range stackSetInstances.Summaries {
-			id := StringValue(stackSetI.StackSetId) + "," + StringValue(stackSetI.Account) + "," + StringValue(stackSetI.Region)
+		if err := seen.check("ListStackSets", page.NextToken, false); err != nil {
+			return err
+		}
+		for _, stackSetSummary := range page.Summaries {
+			if stackSetSummary.Status == types.StackSetStatusDeleted {
+				continue
+			}
+			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+				*stackSetSummary.StackSetId,
+				*stackSetSummary.StackSetName,
+				"aws_cloudformation_stack_set",
+				"aws",
+				cloudFormationAllowEmptyValues,
+			))
+			if err := g.addStackInstances(svc, stackSetSummary.StackSetName); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
 
+func (g *CloudFormationGenerator) addStackInstances(svc *cloudformationSDKReader, stackSet *string) error {
+	seen := awsPageTokens{}
+	p := cloudformation.NewListStackInstancesPaginator(svc, &cloudformation.ListStackInstancesInput{StackSetName: stackSet})
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			return err
+		}
+		if err := seen.check("ListStackInstances", page.NextToken, false); err != nil {
+			return err
+		}
+		for _, instance := range page.Summaries {
+			id := StringValue(instance.StackSetId) + "," + StringValue(instance.Account) + "," + StringValue(instance.Region)
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 				id,
 				id,
@@ -75,7 +100,6 @@ func (g *CloudFormationGenerator) InitResources() error {
 			))
 		}
 	}
-
 	return nil
 }
 
