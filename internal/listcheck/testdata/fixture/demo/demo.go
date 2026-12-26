@@ -69,6 +69,18 @@ func pager(p *sdk.Pager) {
 	}
 }
 
+func childPagers(p *sdk.Pager) {
+	for p.HasMorePages() {
+		page, _ := p.NextPage()
+		for _, item := range page.Items {
+			child := sdk.NewPager(item)
+			first, _ := child.NextPage()               // want HasMorePages
+			second, _ := sdk.NewPager(item).NextPage() // want HasMorePages
+			_, _ = first.Items, second.Items
+		}
+	}
+}
+
 func allPages(c sdk.Client) (items []sdk.Item) {
 	input := &sdk.Input{}
 	for {
@@ -99,6 +111,18 @@ func follow(c sdk.Client) (*sdk.Output, error) {
 	return out, err
 }
 
+// Passing a token on is not reading the next one.
+func onePage(c sdk.Client, token *string) (*sdk.Output, error) {
+	input := &sdk.Input{NextToken: token}
+	input.NextToken = token
+	return c.List(input)
+}
+
+func ignoresToken(c sdk.Client) {
+	out, _ := onePage(c, nil) // want NextToken
+	_ = out.Items
+}
+
 func collect(items []sdk.Item, response *sdk.Response, _ error) []sdk.Item {
 	if response.HasNextPage() {
 		return nil
@@ -122,4 +146,17 @@ func exemptions(c sdk.Client) {
 	//listcheck:allow NextToken the call below was fixed // want unused
 	fixed := allPages(c)
 	_, _, _, _ = one.Items, other.Items, bare.Items, fixed
+}
+
+func exemptionScope(c sdk.Client) {
+	one, _ := c.List(nil)                    //listcheck:allow NextToken covers this line only
+	two, _ := c.List(nil)                    // want NextToken
+	_ = c.Pages(func(page *sdk.Page) error { // want Unreachable
+		//listcheck:allow NextToken covers the next call only
+		inner, _ := c.List(nil)
+		//listcheck:allow Unreachable does not reach the outer call // want unused
+		_ = inner.Items
+		return nil
+	})
+	_, _ = one.Items, two.Items
 }

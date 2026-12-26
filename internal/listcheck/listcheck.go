@@ -105,6 +105,7 @@ type function struct {
 
 type exemption struct {
 	position token.Position
+	line     int // of the only code that it covers
 	field    string
 	used     bool
 }
@@ -135,7 +136,22 @@ func (c *checker) index() {
 	}
 }
 
+// exemptions lists the directives of a file. One beside code covers that line;
+// one on its own line covers the next line of code.
 func (c *checker) exemptions(file *ast.File) []*exemption {
+	code := map[int]bool{}
+	ast.Inspect(file, func(node ast.Node) bool {
+		switch node.(type) {
+		case nil, *ast.File:
+			return true
+		case *ast.CommentGroup:
+			return false
+		}
+		code[c.fset.Position(node.Pos()).Line] = true
+		code[c.fset.Position(node.End()).Line] = true
+		return true
+	})
+	last := c.fset.Position(file.End()).Line
 	var found []*exemption
 	for _, group := range file.Comments {
 		for _, comment := range group.List {
@@ -150,7 +166,11 @@ func (c *checker) exemptions(file *ast.File) []*exemption {
 				c.report(position, "write "+directive+" <field> <reason>")
 				continue
 			}
-			found = append(found, &exemption{position: position, field: field})
+			line := position.Line
+			for !code[line] && line < last {
+				line++
+			}
+			found = append(found, &exemption{position: position, line: line, field: field})
 		}
 	}
 	return found
@@ -214,7 +234,7 @@ func (c *checker) results(call *ast.CallExpr, signature *types.Signature, scope 
 		return
 	}
 	if check := pagerCheck(receiver(c.Info, call)); check != "" {
-		if mentions(scope, names(check)) {
+		if c.asks(scope, ast.Unparen(call.Fun).(*ast.SelectorExpr).X, check) {
 			return
 		}
 		missing = check
@@ -229,7 +249,7 @@ func (c *checker) follows(callee *types.Func, fields map[string]bool, visited []
 	if !ok || slices.Contains(visited, callee) {
 		return false
 	}
-	if mentions(own.FuncDecl, fields) {
+	if looks(own.FuncDecl, fields) {
 		return true
 	}
 	visited = append(visited, callee)
@@ -243,6 +263,57 @@ func (c *checker) follows(callee *types.Func, fields map[string]bool, visited []
 		return !found
 	})
 	return found
+}
+
+// looks reports whether the code reads one of the fields. Setting a token in a
+// request does not count.
+func looks(scope ast.Node, fields map[string]bool) bool {
+	assigned := map[ast.Node]bool{}
+	found := false
+	ast.Inspect(scope, func(node ast.Node) bool {
+		switch node := node.(type) {
+		case *ast.AssignStmt:
+			for _, target := range node.Lhs {
+				assigned[target] = true
+			}
+		case *ast.SelectorExpr:
+			found = found || fields[node.Sel.Name] && !assigned[node]
+		}
+		return !found
+	})
+	return found
+}
+
+// asks reports whether the code calls the method on the same pager variable.
+func (c *checker) asks(scope ast.Node, pager ast.Expr, method string) bool {
+	variable := c.path(pager)
+	if variable == "" {
+		return false
+	}
+	found := false
+	ast.Inspect(scope, func(node ast.Node) bool {
+		if selector, ok := node.(*ast.SelectorExpr); ok && selector.Sel.Name == method {
+			found = found || c.path(selector.X) == variable
+		}
+		return !found
+	})
+	return found
+}
+
+// path identifies a variable or a field of one. Anything else, such as a call
+// that creates a new pager, has no identity to compare.
+func (c *checker) path(expression ast.Expr) string {
+	switch expression := ast.Unparen(expression).(type) {
+	case *ast.Ident:
+		if object := c.Info.ObjectOf(expression); object != nil {
+			return fmt.Sprintf("%s@%d", object.Name(), object.Pos())
+		}
+	case *ast.SelectorExpr:
+		if parent := c.path(expression.X); parent != "" {
+			return parent + "." + expression.Sel.Name
+		}
+	}
+	return ""
 }
 
 // positioned reports whether the call repeats with a counted position. The
@@ -318,9 +389,8 @@ func (c *checker) callbacks(call *ast.CallExpr, scope ast.Node) {
 
 func (c *checker) unread(node ast.Node, field string) {
 	position := c.fset.Position(node.Pos())
-	end := c.fset.Position(node.End())
 	for _, allowed := range c.allowed {
-		if allowed.field == field && allowed.position.Line >= position.Line-1 && allowed.position.Line <= end.Line {
+		if allowed.field == field && allowed.line == position.Line {
 			allowed.used = true
 			return
 		}

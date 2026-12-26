@@ -18,6 +18,8 @@ type Pager struct{}
 func (*Pager) HasMorePages() bool         { return false }
 func (*Pager) NextPage() (*Output, error) { return nil, nil }
 
+func NewPager(Item) *Pager { return nil }
+
 // Page is a Google list, whose SDK follows the tokens.
 type Page struct {
 	Items         []Item
