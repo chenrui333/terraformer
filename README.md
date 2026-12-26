@@ -331,9 +331,9 @@ Both profiles use `tfm_local`, which excludes **GCS publication and recovery**.
 Do not use `--state=bucket`, `--bucket` or a saved bucket plan with them.
 Use a regular build such as `go run ./build kubernetes,helm` for GCS.
 Local output and local recovery remain available. `tfm_local` does not
-exclude cloud dependencies required by selected providers. For a single
-local-only provider, for example, run
-`go build -tags=tfm_local,tfm_select,tfm_github -o terraformer-github .`.
+exclude cloud dependencies required by selected providers. For other
+local-only providers, run `go run ./build -local github`, which writes
+`terraformer-github-local`.
 
 For repeatable measurements, use the same checkout, Go toolchain and target
 architecture and run `bash build/check-profiles.sh`. It prints installed
