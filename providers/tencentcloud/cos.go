@@ -4,6 +4,7 @@ package tencentcloud
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -35,12 +36,12 @@ func (g *CosGenerator) InitResources() error {
 		},
 	})
 
-	result, _, err := client.Service.Get(context.Background())
+	buckets, err := listCosBuckets(context.Background(), client)
 	if err != nil {
 		return err
 	}
 
-	for _, bucket := range result.Buckets {
+	for _, bucket := range buckets {
 		resource := terraformutils.NewResource(
 			bucket.Name,
 			bucket.Name,
@@ -56,6 +57,25 @@ func (g *CosGenerator) InitResources() error {
 	}
 
 	return nil
+}
+
+func listCosBuckets(ctx context.Context, client *cos.Client) ([]cos.Bucket, error) {
+	var buckets []cos.Bucket
+	options := &cos.ServiceGetOptions{}
+	for {
+		page, _, err := client.Service.Get(ctx, options)
+		if err != nil {
+			return nil, err
+		}
+		buckets = append(buckets, page.Buckets...)
+		if !page.IsTruncated {
+			return buckets, nil
+		}
+		if page.NextMarker == "" || page.NextMarker == options.Marker {
+			return nil, errors.New("tencentcloud: incomplete COS bucket list: the marker did not advance")
+		}
+		options.Marker = page.NextMarker
+	}
 }
 
 func (g *CosGenerator) PostConvertHook() error {

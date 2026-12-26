@@ -596,6 +596,7 @@ func openSearchServerlessEC2VPCEndpointSecurityGroups(ctx context.Context, svc o
 	if svc == nil || len(ids) == 0 {
 		return securityGroupIDs, nil
 	}
+	//listcheck:allow NextToken selects the endpoints of one page by ID
 	output, err := svc.DescribeVpcEndpoints(ctx, &ec2.DescribeVpcEndpointsInput{
 		VpcEndpointIds: ids,
 	})
@@ -612,6 +613,7 @@ func openSearchServerlessEC2VPCEndpointSecurityGroups(ctx context.Context, svc o
 func openSearchServerlessEC2VPCEndpointSecurityGroupsByID(ctx context.Context, svc openSearchServerlessEC2VPCEndpointDescriber, ids []string) (map[string][]string, error) {
 	securityGroupIDs := map[string][]string{}
 	for _, id := range ids {
+		//listcheck:allow NextToken selects one endpoint by ID
 		output, err := svc.DescribeVpcEndpoints(ctx, &ec2.DescribeVpcEndpointsInput{
 			VpcEndpointIds: []string{id},
 		})

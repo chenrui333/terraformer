@@ -293,6 +293,22 @@ func TestFilterCleanupDeduplicatesByStableResourceIdentity(t *testing.T) {
 	}
 }
 
+func TestFilterCleanupKeepsEqualIDsOfDifferentParents(t *testing.T) {
+	bucket := func(jurisdiction string) Resource {
+		r := NewSimpleResource("logs", jurisdiction+"_logs", "cloudflare_r2_bucket", "cloudflare", nil)
+		r.InstanceState.Meta = map[string]any{"import_id": "account/logs/" + jurisdiction}
+		return r
+	}
+	service := Service{
+		Filter:    []ResourceFilter{{FieldPath: "id", AcceptableValues: []string{"logs"}}},
+		Resources: []Resource{bucket("default"), bucket("eu"), bucket("eu")},
+	}
+	service.InitialCleanup()
+	if len(service.Resources) != 2 {
+		t.Fatalf("retained %d resources, want one bucket per jurisdiction", len(service.Resources))
+	}
+}
+
 func BenchmarkFilterCleanup(b *testing.B) {
 	for _, n := range []int{100, 400, 2000} {
 		b.Run(strconv.Itoa(n), func(b *testing.B) {

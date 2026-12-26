@@ -305,6 +305,7 @@ func (p *ProviderWrapper) Refresh(info *tfcompat.InstanceInfo, state *tfcompat.I
 	next.Identity = result.Identity
 	preserveKubernetesManifestID(info.Type, next, state)
 	preservePriorStateID(next, state)
+	preserveImportID(next, state)
 	if next.ID == "" {
 		return nil, fmt.Errorf("refresh %s: provider read returned no resource ID", info.Type)
 	}
@@ -468,6 +469,17 @@ func preservePriorStateID(next *tfcompat.InstanceState, previous *tfcompat.Insta
 		return
 	}
 	next.ID = previous.ID
+}
+
+// Cleanup after the refresh still has to tell objects apart that share an ID
+// below different parents. State files never contain this key.
+func preserveImportID(next *tfcompat.InstanceState, previous *tfcompat.InstanceState) {
+	if previous == nil {
+		return
+	}
+	if importID, _ := previous.Meta["import_id"].(string); importID != "" {
+		next.Meta["import_id"] = importID
+	}
 }
 
 func populateKubernetesManifestFromObject(resourceType string, state *tfcompat.InstanceState) {

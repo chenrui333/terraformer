@@ -3,9 +3,8 @@
 package commercetools
 
 import (
-	"context"
-
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/labd/commercetools-go-sdk/platform"
 )
 
 type ShippingZoneGenerator struct {
@@ -19,11 +18,13 @@ func (g *ShippingZoneGenerator) InitResources() error {
 		return err
 	}
 
-	zones, err := client.Project().Zones().Get().Execute(context.Background())
+	zones, err := listAll(client.Project().Zones().Get(),
+		func(page *platform.ZonePagedQueryResponse) ([]platform.Zone, int) { return page.Results, page.Limit },
+		func(object platform.Zone) string { return object.ID })
 	if err != nil {
 		return err
 	}
-	for _, zone := range zones.Results {
+	for _, zone := range zones {
 		resourceName := stringValue(zone.Key)
 		if resourceName == "" {
 			resourceName = zone.Name

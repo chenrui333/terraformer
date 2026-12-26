@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	containerRegistry "github.com/ionos-cloud/sdk-go-container-registry"
 )
 
 type ContainerRegistryTokenGenerator struct {
@@ -17,25 +18,15 @@ func (g *ContainerRegistryTokenGenerator) InitResources() error {
 	crClient := client.ContainerRegistryAPIClient
 	resourceType := "ionoscloud_container_registry_token"
 
-	registriesResponse, _, err := crClient.RegistriesApi.RegistriesGet(context.TODO()).Execute()
+	registries, err := helpers.GetAllRegistries(crClient)
 	if err != nil {
 		return err
 	}
-	if registriesResponse.Items == nil {
-		log.Printf("[WARNING] expected a response containing registries but received 'nil' instead")
-		return nil
-	}
-	registries := *registriesResponse.Items
 	for _, registry := range registries {
-		tokensResponse, _, err := crClient.TokensApi.RegistriesTokensGet(context.TODO(), *registry.Id).Execute()
+		crTokens, err := helpers.AllItems(helpers.RegistryTokens{ApiRegistriesTokensGetRequest: crClient.TokensApi.RegistriesTokensGet(context.TODO(), *registry.Id)}, (*containerRegistry.TokensResponse).GetItems, (*containerRegistry.TokensResponse).GetLinks)
 		if err != nil {
 			return err
 		}
-		if tokensResponse.Items == nil {
-			log.Printf("[WARNING] expected a response containing container registry tokens, but received 'nil' instead")
-			return nil
-		}
-		crTokens := *tokensResponse.Items
 		for _, crToken := range crTokens {
 			if crToken.Properties == nil || crToken.Properties.Name == nil {
 				log.Printf("[WARNING] 'nil' values in the response for the container registry token with ID: %v, skipping this resource", *crToken.Id)

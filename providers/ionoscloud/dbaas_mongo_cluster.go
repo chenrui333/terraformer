@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -138,16 +137,10 @@ func (g *DBaaSMongoClusterGenerator) InitResources() error {
 		if page.Links.Next == "" {
 			return nil
 		}
-		// Keep the configured API origin; only the offset comes from the link.
-		next, err := url.Parse(page.Links.Next)
-		if err != nil {
-			return errors.New("ionoscloud: invalid MongoDB cluster pagination link")
+		var err error
+		if offset, err = helpers.NextOffset(page.Links.Next, offset); err != nil {
+			return err
 		}
-		n, err := strconv.ParseInt(next.Query().Get("offset"), 10, 32)
-		if err != nil || n <= int64(offset) {
-			return errors.New("ionoscloud: invalid MongoDB cluster pagination offset")
-		}
-		offset = int32(n)
 	}
 }
 

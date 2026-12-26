@@ -3,9 +3,8 @@
 package commercetools
 
 import (
-	"context"
-
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/labd/commercetools-go-sdk/platform"
 )
 
 type StoreGenerator struct {
@@ -19,11 +18,13 @@ func (g *StoreGenerator) InitResources() error {
 		return err
 	}
 
-	stores, err := client.Project().Stores().Get().Execute(context.Background())
+	stores, err := listAll(client.Project().Stores().Get(),
+		func(page *platform.StorePagedQueryResponse) ([]platform.Store, int) { return page.Results, page.Limit },
+		func(object platform.Store) string { return object.ID })
 	if err != nil {
 		return err
 	}
-	for _, store := range stores.Results {
+	for _, store := range stores {
 		g.Resources = append(g.Resources, terraformutils.NewResource(
 			store.ID,
 			store.Key,

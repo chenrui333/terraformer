@@ -703,11 +703,11 @@ func cloudflareListPaginated[T any](ctx context.Context, api *cf.API, endpoint s
 }
 
 func cloudflareReadRawSetting(ctx context.Context, api *cf.API, path string, target interface{}) error {
-	response, err := api.Raw(ctx, http.MethodGet, path, nil, nil)
+	result, err := api.Get(ctx, path, nil)
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(response.Result, target)
+	return json.Unmarshal(result, target)
 }
 
 func cloudflareOptionalSettingsMissing(err error) bool {

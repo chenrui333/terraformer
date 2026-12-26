@@ -201,3 +201,20 @@ func TestAccessRulesKeepSelectorsWithoutArguments(t *testing.T) {
 		t.Fatalf("access rules = %v", r.Item)
 	}
 }
+
+// If a zone also lists an application of its account, the certificate still
+// belongs to one resource.
+func TestShortLivedCertificateHasOneOwner(t *testing.T) {
+	api := newCloudflareSecurityTestAPI(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeCloudflareSecurityTestResponse(t, w, map[string]string{"id": "ca", "aud": "aud", "public_key": "key"}, nil)
+	}))
+	g := &AccessGenerator{}
+	for scope, rc := range map[string]*cf.ResourceContainer{"accounts": cf.AccountIdentifier("account"), "zones": cf.ZoneIdentifier("zone")} {
+		if err := g.appendAccessShortLivedCertificateResources(t.Context(), api, rc, scope, []cf.AccessApplication{{ID: "app"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(g.Resources) != 1 {
+		t.Errorf("one certificate has %d owners", len(g.Resources))
+	}
+}

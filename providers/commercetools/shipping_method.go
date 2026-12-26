@@ -3,9 +3,8 @@
 package commercetools
 
 import (
-	"context"
-
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/labd/commercetools-go-sdk/platform"
 )
 
 type ShippingMethodGenerator struct {
@@ -19,11 +18,18 @@ func (g *ShippingMethodGenerator) InitResources() error {
 		return err
 	}
 
-	zones, err := client.Project().ShippingMethods().Get().Execute(context.Background())
+	zones, err := listAll(client.Project().ShippingMethods().Get(),
+		func(page *platform.ShippingMethodPagedQueryResponse) ([]platform.ShippingMethod, int) {
+			if page.Limit == nil {
+				return page.Results, 0 // Read until a page is empty.
+			}
+			return page.Results, *page.Limit
+		},
+		func(object platform.ShippingMethod) string { return object.ID })
 	if err != nil {
 		return err
 	}
-	for _, zone := range zones.Results {
+	for _, zone := range zones {
 		g.Resources = append(g.Resources, terraformutils.NewResource(
 			zone.ID,
 			stringValue(zone.Key),

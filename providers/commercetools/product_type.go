@@ -3,9 +3,8 @@
 package commercetools
 
 import (
-	"context"
-
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/labd/commercetools-go-sdk/platform"
 )
 
 type ProductTypeGenerator struct {
@@ -19,11 +18,15 @@ func (g *ProductTypeGenerator) InitResources() error {
 		return err
 	}
 
-	productTypes, err := client.Project().ProductTypes().Get().Execute(context.Background())
+	productTypes, err := listAll(client.Project().ProductTypes().Get(),
+		func(page *platform.ProductTypePagedQueryResponse) ([]platform.ProductType, int) {
+			return page.Results, page.Limit
+		},
+		func(object platform.ProductType) string { return object.ID })
 	if err != nil {
 		return err
 	}
-	for _, productType := range productTypes.Results {
+	for _, productType := range productTypes {
 		resourceName := stringValue(productType.Key)
 		if resourceName == "" {
 			resourceName = normalizeResourceName(productType.Name)

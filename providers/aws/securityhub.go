@@ -103,6 +103,7 @@ func (g *SecurityhubGenerator) skipOrganizationSettings(err error) error {
 }
 
 func (g *SecurityhubGenerator) addAccount(client *securityhubSDKReader, accountNumber string) (bool, error) {
+	//listcheck:allow NextToken only asks whether Security Hub is enabled
 	_, err := client.GetEnabledStandards(context.TODO(), &securityhub.GetEnabledStandardsInput{})
 
 	if err != nil {

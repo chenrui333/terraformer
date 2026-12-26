@@ -40,14 +40,10 @@ func (g DBaaSPgSQLClusterGenerator) createResources(
 func (g *DBaaSPgSQLClusterGenerator) InitResources() error {
 	client := g.generateClient()
 	dbaasAPIClient := client.DBaaSPgSQLApiClient
-	output, _, err := dbaasAPIClient.ClustersApi.ClustersGet(context.TODO()).Execute()
+	clusters, err := helpers.AllItems(dbaasAPIClient.ClustersApi.ClustersGet(context.TODO()), (*dbaas.ClusterList).GetItems, (*dbaas.ClusterList).GetLinks)
 	if err != nil {
 		return err
 	}
-	if output.Items != nil {
-		g.Resources = g.createResources(*output.Items)
-	} else {
-		log.Printf("[WARNING] expected a response containing db clusters but received 'nil' instead.")
-	}
+	g.Resources = g.createResources(clusters)
 	return nil
 }

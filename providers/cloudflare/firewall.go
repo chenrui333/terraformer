@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"strings"
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -88,6 +87,12 @@ func (g *FirewallGenerator) createAccountAccessRuleResources(api *cf.API, accoun
 	return resources, nil
 }
 
+// inheritedAccessRule reports a rule that a zone lists but does not own. Every
+// zone would otherwise claim it under an import ID of its own.
+func inheritedAccessRule(rule cf.AccessRule) bool {
+	return rule.Scope.Type == "organization" || rule.Scope.Type == "user"
+}
+
 func (*FirewallGenerator) createZoneAccessRuleResources(api *cf.API, zoneID, zoneName string) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
 	rules, err := api.ListZoneAccessRules(context.Background(), zoneID, cf.AccessRule{}, 1)
@@ -97,7 +102,7 @@ func (*FirewallGenerator) createZoneAccessRuleResources(api *cf.API, zoneID, zon
 
 	totalPages := rules.TotalPages
 	for _, r := range rules.Result {
-		if strings.Compare(r.Scope.Type, "organization") != 0 {
+		if !inheritedAccessRule(r) {
 			resource := terraformutils.NewResource(
 				r.ID,
 				fmt.Sprintf("%s_%s", zoneName, r.ID),
@@ -120,7 +125,7 @@ func (*FirewallGenerator) createZoneAccessRuleResources(api *cf.API, zoneID, zon
 			return resources, err
 		}
 		for _, r := range rules.Result {
-			if strings.Compare(r.Scope.Type, "organization") != 0 {
+			if !inheritedAccessRule(r) {
 				resource := terraformutils.NewResource(
 					r.ID,
 					fmt.Sprintf("%s_%s", zoneName, r.ID),

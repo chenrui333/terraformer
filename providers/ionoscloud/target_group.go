@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 )
 
 type TargetGroupGenerator struct {
@@ -17,15 +18,10 @@ func (g *TargetGroupGenerator) InitResources() error {
 	cloudAPIClient := client.CloudAPIClient
 	resourceType := "ionoscloud_target_group"
 
-	targetGroupResponse, _, err := cloudAPIClient.TargetGroupsApi.TargetgroupsGet(context.TODO()).Depth(1).Execute()
+	targetGroups, err := helpers.AllItems(cloudAPIClient.TargetGroupsApi.TargetgroupsGet(context.TODO()).Depth(1), (*ionoscloud.TargetGroups).GetItems, (*ionoscloud.TargetGroups).GetLinks)
 	if err != nil {
 		return err
 	}
-	if targetGroupResponse.Items == nil {
-		log.Printf("[WARNING] expected a response containing target groups but received 'nil' instead.")
-		return nil
-	}
-	targetGroups := *targetGroupResponse.Items
 	for _, targetGroup := range targetGroups {
 		if targetGroup.Properties == nil || targetGroup.Properties.Name == nil {
 			log.Printf(

@@ -3,9 +3,8 @@
 package commercetools
 
 import (
-	"context"
-
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/labd/commercetools-go-sdk/platform"
 )
 
 type TaxCategoryGenerator struct {
@@ -19,11 +18,15 @@ func (g *TaxCategoryGenerator) InitResources() error {
 		return err
 	}
 
-	categories, err := client.Project().TaxCategories().Get().Execute(context.Background())
+	categories, err := listAll(client.Project().TaxCategories().Get(),
+		func(page *platform.TaxCategoryPagedQueryResponse) ([]platform.TaxCategory, int) {
+			return page.Results, page.Limit
+		},
+		func(object platform.TaxCategory) string { return object.ID })
 	if err != nil {
 		return err
 	}
-	for _, category := range categories.Results {
+	for _, category := range categories {
 		g.Resources = append(g.Resources, terraformutils.NewResource(
 			category.ID,
 			stringValue(category.Key),
