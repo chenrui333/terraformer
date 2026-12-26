@@ -8,6 +8,9 @@ def case(key):
     endpoint = {'id': endpoint_id, 'endpointType': 'Custom', 'title': 'Platform incidents',
                 'description': 'Send platform alerts', 'url': 'https://alerts.example.invalid/events',
                 'method': 'POST', 'bodyTemplate': {'source': 'platform'}}
+    # The provider requires the key of this endpoint, so an import skips it.
+    service_key = 'fixture-logzio-pagerduty-key'
+    keyed = {'id': 1730, 'endpointType': 'PagerDuty', 'title': 'On call', 'description': '', 'serviceKey': service_key}
     base = '/v1/endpoints'
     detail = base + '/' + str(endpoint_id)
 
@@ -17,12 +20,14 @@ def case(key):
         if headers.get('X-API-TOKEN') != token:
             return 403, {'errorMessage': 'invalid token'}
         if path == base:
-            return 200, [endpoint]
+            return 200, [endpoint, keyed]
         if path == detail:
             return 200, endpoint
+        if path == f"{base}/{keyed['id']}":
+            return 200, keyed
         return None
 
     return dict(args=[key, '--resources=alert_notification_endpoints'], hosts=[api],
-                env={'LOGZIO_API_TOKEN': token}, sensitive=[token],
+                env={'LOGZIO_API_TOKEN': token}, sensitive=[token, service_key],
                 expected={'logzio_endpoint': [str(endpoint_id)]},
                 route=route, discovery=[base], reads=[detail])

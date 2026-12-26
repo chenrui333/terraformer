@@ -43,3 +43,45 @@ func TestSkipResource(t *testing.T) {
 		})
 	}
 }
+
+// An exact request must also be refused if the provider replaced the ID.
+func TestSkipRefreshed(t *testing.T) {
+	for _, tc := range []struct {
+		filter  string
+		refused bool
+	}{{"", false}, {"stream=logs", true}, {"bucket=logs", false}, {"Type=stream;Name=region;Value=a", false}} {
+		s := Service{ProviderName: "example"}
+		if tc.filter != "" {
+			if err := s.ParseFilters([]string{tc.filter}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for id, item := range map[string]map[string]any{
+			"arn:secret": {"output": []any{map[string]any{"token": "${canary}"}}},
+			"arn:empty":  {"output": []any{map[string]any{"token": ""}}},
+			"arn:other":  {"name": "a"},
+		} {
+			r := NewSimpleResource(id, id, "example_stream", "example", nil)
+			r.Item = item
+			s.Resources = append(s.Resources, r)
+		}
+		other := NewSimpleResource("b", "b", "example_bucket", "example", nil)
+		other.Item = map[string]any{"output": []any{map[string]any{"token": "canary"}}}
+		s.Resources = append(s.Resources, other)
+		err := s.SkipRefreshed("example_stream", "it has a token", HoldsAny("output.token"))
+		if (err != nil) != tc.refused {
+			t.Errorf("filter %q: error = %v, want refusal %t", tc.filter, err, tc.refused)
+		}
+		if tc.refused {
+			continue
+		}
+		if len(s.Resources) != 3 {
+			t.Errorf("filter %q: kept %d resources, want 3", tc.filter, len(s.Resources))
+		}
+		for _, r := range s.Resources {
+			if r.InstanceState.ID == "arn:secret" {
+				t.Errorf("filter %q: kept the resource with a token", tc.filter)
+			}
+		}
+	}
+}

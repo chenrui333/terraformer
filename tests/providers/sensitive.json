@@ -5,29 +5,29 @@
         "secrets.value": "unread"
       },
       "auth0_client": {
-        "addons.azure_blob.storage_access_key": "to-fix",
-        "addons.azure_sb.sas_key": "to-fix",
-        "addons.firebase.private_key": "to-fix",
-        "addons.firebase.private_key_id": "to-fix",
-        "addons.firebase.secret": "to-fix",
-        "addons.layer.key_id": "to-fix",
-        "addons.layer.private_key": "to-fix",
+        "addons.azure_blob.storage_access_key": "skipped",
+        "addons.azure_sb.sas_key": "skipped",
+        "addons.firebase.private_key": "skipped",
+        "addons.firebase.private_key_id": "skipped",
+        "addons.firebase.secret": "skipped",
+        "addons.layer.key_id": "skipped",
+        "addons.layer.private_key": "skipped",
         "addons.salesforce_api.client_id": "not-secret",
         "addons.salesforce_api.principal": "not-secret",
         "addons.salesforce_sandbox_api.client_id": "not-secret",
         "addons.salesforce_sandbox_api.principal": "not-secret",
-        "addons.sap_api.service_password": "to-fix",
-        "addons.wams.master_key": "to-fix"
+        "addons.sap_api.service_password": "skipped",
+        "addons.wams.master_key": "skipped"
       },
       "auth0_hook": {
         "secrets": "unread"
       },
       "auth0_log_stream": {
-        "sink.datadog_api_key": "to-fix",
-        "sink.http_authorization": "to-fix",
+        "sink.datadog_api_key": "skipped",
+        "sink.http_authorization": "skipped",
         "sink.mixpanel_service_account_password": "unread",
-        "sink.segment_write_key": "to-fix",
-        "sink.splunk_token": "to-fix"
+        "sink.segment_write_key": "skipped",
+        "sink.splunk_token": "skipped"
       },
       "auth0_rule_config": {
         "value": "unread"
@@ -50,7 +50,7 @@
         "content": "documented"
       },
       "aws_codepipeline_webhook": {
-        "authentication_configuration.secret_token": "to-fix"
+        "authentication_configuration.secret_token": "skipped"
       },
       "aws_connect_user": {
         "password": "unread"
@@ -64,7 +64,7 @@
       },
       "aws_dms_endpoint": {
         "kafka_settings.sasl_password": "unread",
-        "kafka_settings.ssl_client_key_password": "to-fix",
+        "kafka_settings.ssl_client_key_password": "skipped",
         "oracle_settings.asm_password": "unread",
         "oracle_settings.security_db_encryption": "unread",
         "password": "unread",
@@ -300,7 +300,7 @@
         "ownership_challenge": "unread"
       },
       "cloudflare_magic_wan_ipsec_tunnel": {
-        "psk": "to-fix"
+        "psk": "unread"
       },
       "cloudflare_mtls_certificate": {
         "private_key": "unread"
@@ -310,19 +310,19 @@
       },
       "cloudflare_pages_project": {
         "build_config.web_analytics_token": "not-secret",
-        "deployment_configs.preview.env_vars.value": "to-fix",
-        "deployment_configs.production.env_vars.value": "to-fix"
+        "deployment_configs.preview.env_vars.value": "documented",
+        "deployment_configs.production.env_vars.value": "documented"
       },
       "cloudflare_r2_data_catalog": {
         "credential.token": "unread"
       },
       "cloudflare_zero_trust_access_application": {
-        "scim_config.authentication.client_secret": "to-fix",
-        "scim_config.authentication.password": "to-fix",
-        "scim_config.authentication.token": "to-fix"
+        "scim_config.authentication.client_secret": "skipped",
+        "scim_config.authentication.password": "skipped",
+        "scim_config.authentication.token": "skipped"
       },
       "cloudflare_zero_trust_access_identity_provider": {
-        "config.client_secret": "to-fix"
+        "config.client_secret": "unread"
       },
       "cloudflare_zero_trust_tunnel_cloudflared": {
         "tunnel_secret": "unread"
@@ -360,19 +360,19 @@
         "api_key": "unread"
       },
       "datadog_synthetics_test": {
-        "api_step.request_basicauth.access_key": "to-fix",
-        "api_step.request_basicauth.client_secret": "to-fix",
-        "api_step.request_basicauth.password": "to-fix",
-        "api_step.request_basicauth.secret": "to-fix",
-        "api_step.request_basicauth.secret_key": "to-fix",
+        "api_step.request_basicauth.access_key": "skipped",
+        "api_step.request_basicauth.client_secret": "skipped",
+        "api_step.request_basicauth.password": "skipped",
+        "api_step.request_basicauth.secret": "skipped",
+        "api_step.request_basicauth.secret_key": "skipped",
         "api_step.request_client_certificate.cert.content": "unread",
         "api_step.request_client_certificate.key.content": "unread",
         "options_list.rum_settings.client_token_id": "not-secret",
-        "request_basicauth.access_key": "to-fix",
-        "request_basicauth.client_secret": "to-fix",
-        "request_basicauth.password": "to-fix",
-        "request_basicauth.secret": "to-fix",
-        "request_basicauth.secret_key": "to-fix",
+        "request_basicauth.access_key": "skipped",
+        "request_basicauth.client_secret": "skipped",
+        "request_basicauth.password": "skipped",
+        "request_basicauth.secret": "skipped",
+        "request_basicauth.secret_key": "skipped",
         "request_client_certificate.cert.content": "unread",
         "request_client_certificate.key.content": "unread"
       },
@@ -574,51 +574,51 @@
     },
     "ibm": {
       "ibm_cd_toolchain_tool_artifactory": {
-        "parameters.token": "to-fix"
+        "parameters.token": "skipped"
       },
       "ibm_cd_toolchain_tool_githubconsolidated": {
-        "parameters.api_token": "to-fix",
-        "parameters.github_app_credential_private_key": "to-fix"
+        "parameters.api_token": "skipped",
+        "parameters.github_app_credential_private_key": "skipped"
       },
       "ibm_cd_toolchain_tool_gitlab": {
-        "parameters.api_token": "to-fix"
+        "parameters.api_token": "skipped"
       },
       "ibm_cd_toolchain_tool_hashicorpvault": {
-        "parameters.password": "to-fix",
-        "parameters.role_id": "to-fix",
-        "parameters.secret_id": "to-fix",
-        "parameters.token": "to-fix"
+        "parameters.password": "skipped",
+        "parameters.role_id": "skipped",
+        "parameters.secret_id": "skipped",
+        "parameters.token": "skipped"
       },
       "ibm_cd_toolchain_tool_hostedgit": {
-        "parameters.api_token": "to-fix"
+        "parameters.api_token": "skipped"
       },
       "ibm_cd_toolchain_tool_jenkins": {
-        "parameters.api_token": "to-fix",
-        "parameters.webhook_url": "to-fix"
+        "parameters.api_token": "skipped",
+        "parameters.webhook_url": "cleared"
       },
       "ibm_cd_toolchain_tool_jira": {
-        "parameters.api_token": "to-fix"
+        "parameters.api_token": "skipped"
       },
       "ibm_cd_toolchain_tool_nexus": {
-        "parameters.token": "to-fix"
+        "parameters.token": "skipped"
       },
       "ibm_cd_toolchain_tool_pagerduty": {
-        "parameters.service_key": "to-fix"
+        "parameters.service_key": "skipped"
       },
       "ibm_cd_toolchain_tool_privateworker": {
-        "parameters.worker_queue_credentials": "to-fix"
+        "parameters.worker_queue_credentials": "skipped"
       },
       "ibm_cd_toolchain_tool_saucelabs": {
-        "parameters.access_key": "to-fix"
+        "parameters.access_key": "skipped"
       },
       "ibm_cd_toolchain_tool_securitycompliance": {
-        "parameters.scc_api_key": "to-fix"
+        "parameters.scc_api_key": "skipped"
       },
       "ibm_cd_toolchain_tool_slack": {
-        "parameters.webhook": "to-fix"
+        "parameters.webhook": "skipped"
       },
       "ibm_cd_toolchain_tool_sonarqube": {
-        "parameters.user_password": "to-fix"
+        "parameters.user_password": "skipped"
       },
       "ibm_database": {
         "adminpassword": "unread",
@@ -678,7 +678,7 @@
     },
     "launchdarkly": {
       "launchdarkly_webhook": {
-        "secret": "to-fix"
+        "secret": "skipped"
       }
     },
     "linode": {
@@ -695,22 +695,22 @@
     },
     "mackerel": {
       "mackerel_aws_integration": {
-        "external_id": "to-fix",
+        "external_id": "not-secret",
         "key": "not-secret",
         "secret_key": "unread"
       },
       "mackerel_channel": {
         "google_chat.url": "skipped",
-        "slack.url": "to-fix",
-        "webhook.url": "to-fix"
+        "slack.url": "skipped",
+        "webhook.url": "skipped"
       },
       "mackerel_monitor": {
-        "external.headers": "to-fix"
+        "external.headers": "skipped"
       }
     },
     "myrasec": {
       "myrasec_settings": {
-        "csp_nonce_psk": "to-fix",
+        "csp_nonce_psk": "skipped",
         "myra_ssl_certificate_key": "unread"
       }
     },
@@ -719,13 +719,13 @@
         "config.api_key": "unread",
         "config.auth_password": "unread",
         "config.auth_type": "unread",
-        "config.base_url": "to-fix",
+        "config.base_url": "skipped",
         "config.headers": "unread",
         "config.headers_string": "unread",
-        "config.key": "to-fix",
+        "config.key": "skipped",
         "config.payload": "unread",
-        "config.payload_string": "to-fix",
-        "config.route_key": "to-fix",
+        "config.payload_string": "skipped",
+        "config.route_key": "not-secret",
         "config.service_key": "unread",
         "config.url": "unread"
       }
@@ -835,16 +835,16 @@
         "password": "unread"
       },
       "tencentcloud_cdn_domain": {
-        "aws_private_access.access_key": "to-fix",
-        "aws_private_access.secret_key": "to-fix",
-        "hw_private_access.access_key": "to-fix",
-        "hw_private_access.secret_key": "to-fix",
-        "oss_private_access.access_key": "to-fix",
-        "oss_private_access.secret_key": "to-fix",
-        "others_private_access.access_key": "to-fix",
-        "others_private_access.secret_key": "to-fix",
-        "qn_private_access.access_key": "to-fix",
-        "qn_private_access.secret_key": "to-fix"
+        "aws_private_access.access_key": "skipped",
+        "aws_private_access.secret_key": "skipped",
+        "hw_private_access.access_key": "skipped",
+        "hw_private_access.secret_key": "skipped",
+        "oss_private_access.access_key": "skipped",
+        "oss_private_access.secret_key": "skipped",
+        "others_private_access.access_key": "skipped",
+        "others_private_access.secret_key": "skipped",
+        "qn_private_access.access_key": "skipped",
+        "qn_private_access.secret_key": "skipped"
       },
       "tencentcloud_gaap_certificate": {
         "key": "unread"
@@ -918,8 +918,11 @@
   },
   "unmarked": {
     "auth0": {
+      "auth0_log_stream": {
+        "sink.sumo_source_address": "documented"
+      },
       "auth0_resource_server": {
-        "signing_secret": "to-fix"
+        "signing_secret": "cleared"
       }
     },
     "aws": {
@@ -940,18 +943,24 @@
         "bgp_auth_key": "cleared"
       },
       "aws_kinesis_firehose_delivery_stream": {
-        "splunk_configuration.hec_token": "to-fix"
+        "splunk_configuration.hec_token": "skipped"
       }
     },
     "azurerm": {
       "azurerm_data_factory_linked_service_snowflake": {
-        "connection_string": "to-fix"
+        "connection_string": "skipped"
       },
       "azurerm_data_factory_linked_service_sql_server": {
-        "connection_string": "to-fix"
+        "connection_string": "skipped"
       },
       "azurerm_data_factory_linked_service_synapse": {
-        "connection_string": "to-fix"
+        "connection_string": "skipped"
+      }
+    },
+    "datadog": {
+      "datadog_synthetics_test": {
+        "api_step.request_basicauth.session_token": "skipped",
+        "request_basicauth.session_token": "skipped"
       }
     },
     "heroku": {
@@ -966,18 +975,33 @@
     },
     "logzio": {
       "logzio_endpoint": {
-        "bigpanda.api_token": "to-fix",
-        "datadog.api_key": "to-fix",
-        "opsgenie.api_key": "to-fix",
-        "pagerduty.service_key": "to-fix",
-        "servicenow.password": "to-fix",
-        "victorops.service_api_key": "to-fix"
+        "bigpanda.api_token": "skipped",
+        "custom.headers": "documented",
+        "datadog.api_key": "skipped",
+        "microsoftteams.url": "documented",
+        "opsgenie.api_key": "skipped",
+        "pagerduty.service_key": "skipped",
+        "servicenow.password": "skipped",
+        "slack.url": "documented",
+        "victorops.service_api_key": "skipped"
       }
     },
     "panos": {
       "panos_general_settings": {
-        "ntp_primary_auth_key": "to-fix",
-        "ntp_secondary_auth_key": "to-fix"
+        "ntp_primary_auth_key": "cleared",
+        "ntp_secondary_auth_key": "cleared"
+      }
+    },
+    "tencentcloud": {
+      "tencentcloud_cdn_domain": {
+        "authentication.type_a.backup_secret_key": "skipped",
+        "authentication.type_a.secret_key": "skipped",
+        "authentication.type_b.backup_secret_key": "skipped",
+        "authentication.type_b.secret_key": "skipped",
+        "authentication.type_c.backup_secret_key": "skipped",
+        "authentication.type_c.secret_key": "skipped",
+        "authentication.type_d.backup_secret_key": "skipped",
+        "authentication.type_d.secret_key": "skipped"
       }
     }
   }

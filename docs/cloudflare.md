@@ -38,6 +38,11 @@ List of supported Cloudflare services:
   * `cloudflare_zero_trust_access_service_token`
   * `cloudflare_zero_trust_access_short_lived_certificate`
   * `cloudflare_zero_trust_access_tag`
+
+  Applications with SCIM authentication are skipped, or rejected if selected by
+  exact ID, because an update without the credential would lose it. Cloudflare
+  does not return the client secret of an identity provider, and keeps it until
+  you configure another.
 * `account_member`
   * `cloudflare_account_member`
 * `certificates`
@@ -78,6 +83,8 @@ List of supported Cloudflare services:
   * `cloudflare_magic_wan_gre_tunnel`
   * `cloudflare_magic_wan_ipsec_tunnel`
   * `cloudflare_magic_wan_static_route`
+
+  IPsec pre-shared keys are not imported. Cloudflare does not return them.
 * `media_platform`
   * `cloudflare_image_variant`
   * `cloudflare_pipeline`
@@ -103,6 +110,11 @@ List of supported Cloudflare services:
 * `pages`
   * `cloudflare_pages_domain`
   * `cloudflare_pages_project`
+
+  Projects with an encrypted variable (`secret_text`) are skipped, or rejected
+  if selected by exact name. Cloudflare returns an empty value, and an update
+  would store it. Values of `plain_text` variables are written to configuration
+  and state; review them for secrets.
 * `ruleset`
   * `cloudflare_ruleset`
 * `security`

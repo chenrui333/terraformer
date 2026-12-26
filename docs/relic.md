@@ -57,6 +57,7 @@ List of supported New Relic resources:
     * `newrelic_nrql_alert_condition`
 *   `alert_channel`
     * `newrelic_alert_channel`
+    * Channels with a key, webhook URL or webhook payload are skipped, or rejected if selected by exact ID. New Relic does not return most channel credentials; add them yourself.
 *   `alert_condition`
     * `newrelic_alert_condition`
     * `newrelic_nrql_alert_condition`

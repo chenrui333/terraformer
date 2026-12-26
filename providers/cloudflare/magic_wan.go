@@ -50,7 +50,6 @@ func magicWANIPsecTunnelAttributes(accountID string, tunnel cf.MagicTransitIPsec
 	}
 	addStringAttribute(attributes, "customer_endpoint", tunnel.CustomerEndpoint)
 	addStringAttribute(attributes, "description", tunnel.Description)
-	addStringAttribute(attributes, "psk", tunnel.Psk)
 	if tunnel.ReplayProtection != nil {
 		attributes["replay_protection"] = strconv.FormatBool(*tunnel.ReplayProtection)
 	} else {

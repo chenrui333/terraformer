@@ -15,13 +15,15 @@ List of supported Mackerel services:
 *   `aws_integration`
     * `mackerel_aws_integration`
         * Sensitive field `secret_key` is not generated and needs to be manually set
-        * Sensitive field `external_id` is not generated and needs to be manually set
+        * `external_id` is generated. AWS does not treat it as a secret.
 *   `channel`
     * `mackerel_channel`
+        * Only email channels are imported. Slack, webhook and Google Chat channels are skipped, or rejected if selected by exact ID, because their required URL can be a credential.
 *   `downtime`
     * `mackerel_downtime`
 *   `monitor`
     * `mackerel_monitor`
+        * External monitors with request headers such as `Authorization` are skipped, or rejected if selected by exact ID. Common headers without credentials, such as `Cache-Control`, are imported.
 *   `notification_group`
     * `mackerel_notification_group`
 *   `role`
