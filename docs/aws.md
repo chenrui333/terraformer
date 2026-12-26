@@ -1040,7 +1040,9 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * Only available endpoints not managed by another AWS service are imported. Endpoints in other states, such as `pendingAcceptance`, are skipped with a message.
 *   `vpc_endpoint_service`
     * `aws_vpc_endpoint_service` (available Network or Gateway Load Balancer services only)
-    * Requires `ec2:DescribeVpcEndpointServiceConfigurations` and `ec2:DescribeVpcEndpointServicePermissions`. Allowed principals are managed inline. Use `--filter=vpc_endpoint_service=vpce-svc-0123456789abcdef0` to narrow discovery.
+    * `aws_vpc_endpoint_connection_notification`
+    * Only notifications on endpoint services this account provides, or on endpoints it owns, are imported. Others are reported and skipped, or rejected by exact ID. The SNS topic is referenced by ARN and is not imported.
+    * Requires `ec2:DescribeVpcEndpointServiceConfigurations`, `ec2:DescribeVpcEndpointServicePermissions` and `ec2:DescribeVpcEndpointConnectionNotifications`, plus `ec2:DescribeVpcEndpoints` for notifications on endpoints. Allowed principals are managed inline. Use `--filter=vpc_endpoint_service=vpce-svc-0123456789abcdef0` or `--filter=vpc_endpoint_connection_notification=vpce-nfn-0123456789abcdef0` to narrow discovery to that type.
 *   `vpclattice`
     * `aws_vpclattice_access_log_subscription`
     * `aws_vpclattice_auth_policy`
