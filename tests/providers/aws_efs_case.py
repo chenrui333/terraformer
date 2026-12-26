@@ -12,8 +12,8 @@ def case(key):
     replications = f"{systems}/replication-configurations"
     arn = f"arn:aws:elasticfilesystem:{REGION}:{ACCOUNT}"
     kms = f"arn:aws:kms:{REGION}:{ACCOUNT}:key/11111111-2222-3333-4444-555555555555"
-    shared, replica, zonal = (f"fs-0123456789abcdef{digit}" for digit in range(3))
-    remote = "fs-0123456789abcdef9"
+    shared, replica, zonal, incoming = (f"fs-0123456789abcdef{digit}" for digit in range(4))
+    remote, origin = "fs-0123456789abcdef9", "fs-0123456789abcdef8"
     mounts = [f"fsmt-0123456789abcdef{digit}" for digit in range(2)]
     root, jobs = (f"fsap-0123456789abcdef{digit}" for digit in range(2))
     group = "sg-0123456789abcdef0"
@@ -32,6 +32,7 @@ def case(key):
         # EFS holds a replica read-only. Its protection cannot be configured.
         replica: system(replica, "bursting", "REPLICATING"),
         zonal: system(zonal, "provisioned", "DISABLED", ProvisionedThroughputInMibps=64.0, **zone),
+        incoming: system(incoming, "bursting", "REPLICATING"),
     }
     lifecycle = {shared: [{"TransitionToIA": "AFTER_30_DAYS"}, {"TransitionToArchive": "AFTER_90_DAYS"},
                           {"TransitionToPrimaryStorageClass": "AFTER_1_ACCESS"}]}
@@ -56,12 +57,16 @@ def case(key):
     for name, row in access.items():
         row.update(AccessPointId=name, AccessPointArn=f"{arn}:access-point/{name}", ClientToken=f"token-{name}")
 
-    def replication(source, target, region):
-        return {"SourceFileSystemId": source, "SourceFileSystemArn": f"{arn}:file-system/{source}",
-                "OriginalSourceFileSystemArn": f"{arn}:file-system/{source}", "SourceFileSystemRegion": REGION,
+    def replication(source, target, region, source_region=REGION):
+        source_arn = f"arn:aws:elasticfilesystem:{source_region}:{ACCOUNT}:file-system/{source}"
+        return {"SourceFileSystemId": source, "SourceFileSystemArn": source_arn,
+                "OriginalSourceFileSystemArn": source_arn, "SourceFileSystemRegion": source_region,
                 "CreationTime": 1750000000, "Destinations": [{"FileSystemId": target, "Region": region, "Status": "ENABLED"}]}
 
-    copies = {shared: replication(shared, replica, REGION), zonal: replication(zonal, remote, "us-east-1")}
+    # DescribeReplicationConfigurations takes the local participant ID, not
+    # necessarily the source ID that the provider must preserve in configuration.
+    copies = {shared: replication(shared, replica, REGION), zonal: replication(zonal, remote, "us-east-1"),
+              incoming: replication(origin, incoming, REGION, source_region="us-east-1")}
     missing = 404, {"ErrorCode": "PolicyNotFound", "Message": "No policy"}, {"X-Amzn-ErrorType": "PolicyNotFound"}
     # Collection, member, page cursor in the request and response, ID selector.
     collections = {
@@ -128,9 +133,10 @@ def case(key):
                 raise RuntimeError("wrong access point user or directory")
         elif kind == "aws_efs_replication_configuration":
             target = attrs["destination"][0]
-            want = copies[name]["Destinations"][0]
-            if (attrs["source_file_system_id"], target["file_system_id"], target["region"]) != (
-                    name, want["FileSystemId"], want["Region"]):
+            row = copies[name]
+            want = row["Destinations"][0]
+            if (attrs["source_file_system_id"], attrs["source_file_system_region"], target["file_system_id"], target["region"]) != (
+                    row["SourceFileSystemId"], row["SourceFileSystemRegion"], want["FileSystemId"], want["Region"]):
                 raise RuntimeError("wrong replication direction")
         elif attrs["file_system_id"] != name:
             raise RuntimeError("policy lost its file system")
@@ -151,13 +157,19 @@ def case(key):
     result = api_case(
         key, "efs", "elasticfilesystem", handle,
         expected={"aws_efs_file_system": list(rows), "aws_efs_mount_target": mounts, "aws_efs_access_point": [root, jobs],
-                  "aws_efs_replication_configuration": [shared, zonal], "aws_efs_file_system_policy": [shared],
+                  "aws_efs_replication_configuration": sorted(copies), "aws_efs_file_system_policy": [shared],
                   "aws_efs_backup_policy": [shared, zonal]},
         discovery=[*collections, *children],
-        reads=[*collections, *(f"{systems}/{name}/lifecycle-configuration" for name in rows),
+        reads=[*collections, f"{replications}/{incoming}", *(f"{systems}/{name}/lifecycle-configuration" for name in rows),
                *(f"{targets}/{name}/security-groups" for name in mounts),
                *(f"{systems}/{name}/backup-policy" for name in backups), f"{systems}/{shared}/policy"],
     )
-    result.update(identity=identity, check_hcl=check_hcl, imports={
+    def request_name(host, path, query):
+        if path == replications and query == {"FileSystemId": [incoming]}:
+            return f"{replications}/{incoming}"
+        return path
+
+    result.update(identity=identity, check_hcl=check_hcl, request_name=request_name, imports={
         (kind, names[0]): names[0] for kind, names in result["expected"].items()})
+    result["imports"]["aws_efs_replication_configuration", incoming] = incoming
     return result

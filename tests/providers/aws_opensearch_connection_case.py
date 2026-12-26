@@ -23,7 +23,10 @@ def case(key):
         connection("pending", "PENDING_ACCEPTANCE", RemoteDomainInfo=domain(ACCOUNT, "eu-west-1", "fixture-remote"),
                    ConnectionProperties={"Endpoint": "remote.example.test", "CrossClusterSearch": {"SkipUnavailable": "DISABLED"}}))}
 
+    active_reads = 0
+
     def handle(method, host, path, query, body):
+        nonlocal active_reads
         if method == "GET" and not body:
             if path == f"{api}/domain" and query == {"engineType": ["OpenSearch"]}:
                 return 200, {"DomainNames": []}
@@ -38,14 +41,24 @@ def case(key):
             if not request:
                 return 200, {"Connections": [connection("removed", "DELETED")], "NextToken": "more"}
             if request == {"NextToken": "more"}:
+                active_reads = 0
                 return 200, {"Connections": list(rows.values())}
             for identifier, row in rows.items():
                 if request == {"Filters": [{"Name": "connection-id", "Values": [identifier]}]}:
+                    if identifier == "active":
+                        active_reads += 1
+                        # An empty result clears the discovery seed without a retry.
+                        if active_reads == 1:
+                            return 200, {"Connections": []}
                     return 200, {"Connections": [row]}
         return None
 
     def identity(kind, attrs):
         row = rows[attrs["id"]]
+        if attrs["id"] == "active":
+            if active_reads < 2:
+                raise RuntimeError("outbound connection was not read after disappearing")
+            print("active fallback accept_connection:", attrs.get("accept_connection"), flush=True)
         for side in ("local", "remote"):
             info = row[side.title() + "DomainInfo"]["AWSDomainInformation"]
             if attrs[side + "_domain_info"] != [{"owner_id": info["OwnerId"], "region": info["Region"], "domain_name": info["DomainName"]}]:
