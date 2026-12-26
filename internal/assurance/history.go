@@ -1,0 +1,427 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package assurance
+
+import (
+	"cmp"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/chenrui333/terraformer/internal/migration"
+)
+
+// scope is a resource key, or "" for a finding about the whole side.
+type scope struct{ key, reason string }
+
+// finding separates problems that share a resource and a reason code, such as
+// drift in two fields or a second owner.
+type finding struct {
+	scope
+	detail string
+}
+
+// findings is one side of a review. All identities in it stay private.
+type findings struct {
+	exact map[finding]bool
+	// Scopes with an unknown number of findings, in reviews without claims.
+	vague map[scope]bool
+	// Scopes with a claim that cannot be verified as the same finding later.
+	unverified map[scope]bool
+	// Scopes with any finding at all.
+	all map[scope]bool
+	// Claims by subject. Nil if the review did not record them.
+	claims map[finding]migration.Claim
+}
+
+func (f *findings) add(key, reason, detail string) {
+	f.exact[finding{scope{key, reason}, detail}] = true
+	f.all[scope{key, reason}] = true
+}
+
+func (f *findings) blur(key, reason string) {
+	f.vague[scope{key, reason}] = true
+	f.all[scope{key, reason}] = true
+}
+
+// contextFinding selects reasons that fail a review even if only context
+// resources carry them.
+func contextFinding(reason string) bool {
+	switch reason {
+	case "blocked_dependency", "cycle", "missing_dependency", "inferred_dependency":
+		return true
+	}
+	return false
+}
+
+type position struct {
+	kind string
+	item int
+}
+
+// collect expects both sides of one review.
+func collect(review [2]side) [2]findings {
+	var result [2]findings
+	var numbers [2]map[int]*migration.Node
+	var positions [2]map[position]*migration.Node
+	for i, s := range review {
+		numbers[i] = make(map[int]*migration.Node, len(s.report.Nodes))
+		positions[i] = make(map[position]*migration.Node, len(s.report.Nodes))
+		for j := range s.report.Nodes {
+			n := &s.report.Nodes[j]
+			numbers[i][n.Number] = n
+			if n.Item != 0 {
+				positions[i][position{n.Type, n.Item}] = n
+			}
+		}
+	}
+	for i, s := range review {
+		f := &result[i]
+		*f = findings{exact: map[finding]bool{}, vague: map[scope]bool{}, unverified: map[scope]bool{}, all: map[scope]bool{}}
+		lineages := func(o *migration.Observation, states []int, n *migration.Node, reason string) {
+			for _, state := range states {
+				if o == nil || state < 1 || state > len(o.Lineages) || o.Lineages[state-1] == "" {
+					f.blur(n.Key, reason)
+				} else {
+					f.add(n.Key, reason, o.Lineages[state-1])
+				}
+			}
+		}
+		for j := range s.report.Nodes {
+			n := &s.report.Nodes[j]
+			for _, reason := range n.Reasons {
+				if !blocks(reason) || strings.HasPrefix(reason, "policy_") || n.Item == 0 && !contextFinding(reason) {
+					continue
+				}
+				f.add(n.Key, reason, "")
+				if conflict(reason) {
+					lineages(s.report.Observation, n.States, n, reason)
+					lineages(review[1-i].report.Observation, n.OtherStates, n, reason)
+				}
+			}
+		}
+		for _, e := range s.report.Edges {
+			from, to := numbers[i][e.From], numbers[i][e.To]
+			if from == nil || to == nil {
+				continue
+			}
+			for _, reason := range from.Reasons {
+				switch {
+				case reason == "missing_dependency" && slices.Contains(to.Reasons, reason),
+					reason == "inferred_dependency" && e.Inferred,
+					reason == "blocked_dependency" && slices.ContainsFunc(to.Reasons, func(r string) bool {
+						return blocks(r) && !strings.HasPrefix(r, "policy_")
+					}):
+					f.add(from.Key, reason, to.Key)
+				}
+			}
+		}
+		if o := s.report.Observation; o != nil && o.Claims != nil {
+			f.claims = make(map[finding]migration.Claim, len(o.Claims))
+			for _, c := range o.Claims {
+				key := ""
+				if n := numbers[i][c.Node]; n != nil {
+					key = n.Key
+				}
+				if c.Detail == "" {
+					f.unverified[scope{key, c.Reason}] = true
+				}
+				f.all[scope{key, c.Reason}] = true
+				f.claims[finding{scope{key, c.Reason}, c.Subject}] = c
+			}
+		}
+		for _, reason := range s.unattributed {
+			at := scope{"", reason}
+			switch {
+			case f.all[at] || contextFinding(reason) || reason == "ownership_review": // identified above or below
+			case f.claims == nil && reason != "no_observations" && reason != "state_not_supplied":
+				f.blur("", reason) // an unknown number of findings
+			default:
+				f.add("", reason, "")
+			}
+		}
+		if f.claims == nil {
+			for _, reason := range s.report.Reasons {
+				f.all[scope{"", reason}] = true
+			}
+		}
+	}
+	// The outer report owns comparison findings for both sides.
+	for _, c := range review[0].report.Changes {
+		ends := [2]*migration.Node{positions[0][position{c.Type, c.Left}], positions[1][position{c.Type, c.Right}]}
+		for i, n := range ends {
+			reason := c.Reason(i == 1)
+			if n == nil || reason == "" {
+				continue
+			}
+			partner := ""
+			if other := ends[1-i]; other != nil {
+				partner = other.Key
+			}
+			result[i].add(n.Key, reason, c.Field+"\x00"+partner)
+		}
+	}
+	for _, m := range review[0].report.Matches {
+		left, right := positions[0][position{m.Type, m.Left}], positions[1][position{m.Type, m.Right}]
+		if left != nil && right != nil && (left.Ownership != "account" || right.Ownership != "account") {
+			result[0].add("", "ownership_review", left.Key+"\x00"+right.Key)
+		}
+	}
+	for _, d := range review[0].report.Decisions {
+		i := 0
+		if d.Side == "destination" {
+			i = 1
+		}
+		if d.Status == "active" {
+			continue
+		}
+		key, detail := "", d.Classification+"\x00"+d.Fingerprint
+		if n := numbers[i][d.Node]; n != nil {
+			key, detail = n.Key, d.Classification
+		}
+		result[i].add(key, "policy_"+d.Status, detail)
+	}
+	return result
+}
+
+// history counts what one side gained and lost since the previous review.
+type history struct {
+	gained, lost, total map[scope]int
+	// Scopes whose findings exist in both reviews but may not be the same.
+	unmatched map[scope]bool
+	details   int // claims that differ
+}
+
+func compareFindings(before, now *findings) history {
+	h := history{gained: map[scope]int{}, lost: map[scope]int{}, total: map[scope]int{}, unmatched: map[scope]bool{}}
+	// move records a finding that only one review identifies. The other may
+	// still contain it, if either holds findings in this scope that cannot be
+	// identified. That is uncertainty, never a definite difference.
+	move := func(count map[scope]int, at scope, self, other *findings, claim bool) {
+		if other.all[at] && (self.vague[at] || other.vague[at] || self.unverified[at] || other.unverified[at] || claim && other.claims == nil) {
+			h.unmatched[at] = true
+			return
+		}
+		count[at]++
+		if claim {
+			h.details++
+		}
+	}
+	for f := range now.exact {
+		h.total[f.scope]++
+		if !before.exact[f] {
+			move(h.gained, f.scope, now, before, false)
+		}
+	}
+	for f := range before.exact {
+		if !now.exact[f] {
+			move(h.lost, f.scope, before, now, false)
+		}
+	}
+	for f, c := range now.claims {
+		h.total[f.scope]++
+		if old, ok := before.claims[f]; !ok {
+			move(h.gained, f.scope, now, before, true)
+		} else if old.Detail != c.Detail || c.Detail == "" {
+			h.unmatched[f.scope] = true
+			if old.Detail != "" && c.Detail != "" {
+				h.details++
+			}
+		}
+	}
+	for f := range before.claims {
+		if _, ok := now.claims[f]; !ok {
+			move(h.lost, f.scope, before, now, true)
+		}
+	}
+	if before.claims == nil || now.claims == nil {
+		h.details = 0 // recording claims is not a change by itself
+	}
+	for at := range now.vague {
+		h.total[at]++
+		move(h.gained, at, now, before, false)
+	}
+	for at := range before.vague {
+		move(h.lost, at, before, now, false)
+	}
+	return h
+}
+
+// wide sums by reason what belongs to the side itself or to context resources,
+// rather than to a resource under review. A context resource counts once.
+func wide(counts map[scope]int, primary map[string]bool) map[string]int {
+	sum := make(map[string]int)
+	for at, n := range counts {
+		if primary[at.key] {
+			continue
+		}
+		if contextFinding(at.reason) {
+			n = 1
+		}
+		sum[at.reason] += n
+	}
+	return sum
+}
+
+func primaryKeys(nodes []migration.Node, set map[string]bool) {
+	for i := range nodes {
+		if nodes[i].Item != 0 {
+			set[nodes[i].Key] = true
+		}
+	}
+}
+
+// sideBlockers lists findings that hold back a side without a resource.
+func sideBlockers(counts map[string]int) []string {
+	var reasons []string
+	for _, reason := range slices.Sorted(maps.Keys(counts)) {
+		if blocks(reason) && !missingEvidence(reason) {
+			reasons = append(reasons, reason)
+		}
+	}
+	return reasons
+}
+
+// blockerEvent marks events that the blocker buckets replace. Unlike the
+// buckets, these events also count active decisions as blockers.
+func blockerEvent(kind string) bool {
+	return kind == "new_blocker" || kind == "recurring_blocker" || kind == "blocker_resolved"
+}
+
+// sideReason returns only known codes, because nothing constrains the text of
+// a previous file.
+func sideReason(reason string) []string {
+	for _, known := range []string{"blocked_dependency", "cycle", "ownership_review", "state_only", "unsupported"} {
+		if reason == known {
+			return []string{known}
+		}
+	}
+	return nil
+}
+
+// compare joins findings by identity, and adds its limits to those of the
+// evidence itself. Text from the previous file is compared but never copied out.
+func (r *Report) compare(in Input, current [2]side, now [2]findings, outer map[Change]int) {
+	added, recurring, resolved, unconfirmed := newBucket(), newBucket(), newBucket(), newBucket()
+	type target struct{ side, key string }
+	confirmed := make(map[target]bool)
+	changes, limits := make(map[Change]int), make(map[Change]int)
+	changed, insufficient := false, false
+	for _, e := range in.Progress.Events {
+		switch {
+		// A recurring gap is no obstacle to comparing blockers.
+		case e.Insufficient() && e.Kind != "incomplete_review":
+			limits[Change{Side: e.Side, Kind: e.Kind}]++
+		case !blockerEvent(e.Kind):
+			changes[Change{Side: e.Side, Kind: e.Kind}]++
+		}
+		changed = changed || e.Changed()
+		insufficient = insufficient || e.Insufficient()
+		if e.Kind == "blocker_resolved" {
+			confirmed[target{e.Side, e.Key}] = true
+		}
+	}
+	previous := sides(in.Previous)
+	before := collect(previous)
+	for i := range current {
+		name, nodes, oldNodes := current[i].name, current[i].report.Nodes, previous[i].report.Nodes
+		h := compareFindings(&before[i], &now[i])
+		if n := max(omitted(current[i]), omitted(previous[i])); n > 0 {
+			limits[Change{Side: name, Kind: "too_many_findings"}] = n
+		}
+		former, primary := make(map[string]*migration.Node), make(map[string]bool)
+		primaryKeys(nodes, primary)
+		primaryKeys(oldNodes, primary)
+		for j := range oldNodes {
+			if n := &oldNodes[j]; n.Item != 0 && blocked(n) {
+				former[n.Key] = n
+			}
+		}
+		for j := range nodes {
+			n := &nodes[j]
+			if n.Item == 0 {
+				continue
+			}
+			prior := former[n.Key]
+			delete(former, n.Key)
+			held, reasons := blocked(n), pick(n.Reasons, blocks)
+			switch {
+			case held && prior == nil:
+				added.add(item(name, n, reasons))
+			case held:
+				recurring.add(item(name, n, reasons))
+				// A second problem must not hide behind the first.
+				if more := pick(reasons, func(reason string) bool { return h.gained[scope{n.Key, reason}] > 0 }); len(more) > 0 {
+					added.add(item(name, n, more))
+				}
+			case prior != nil && r.outdated == 0 && confirmed[target{name, n.Key}]:
+				resolved.add(item(name, n, nil))
+			case prior != nil:
+				unconfirmed.add(item(name, n, nil))
+			}
+		}
+		for j := range oldNodes {
+			if n := &oldNodes[j]; n.Item != 0 && former[n.Key] == n {
+				gone := item(name, n, nil)
+				gone.Node = 0 // numbered in the previous review only
+				unconfirmed.add(gone)
+			}
+		}
+		gained, lost, total := wide(h.gained, primary), wide(h.lost, primary), wide(h.total, primary)
+		for reason, n := range gained {
+			if missingEvidence(reason) {
+				limits[Change{Side: name, Kind: "new_evidence_gap"}] += n
+			}
+		}
+		if len(h.unmatched) > 0 {
+			limits[Change{Side: name, Kind: "unmatched_findings"}] = len(h.unmatched)
+		}
+		for _, reason := range sideBlockers(total) {
+			if n := gained[reason]; n > 0 {
+				added.add(Item{Side: name, Reasons: []string{reason}, Findings: n})
+			}
+			if n := total[reason] - gained[reason]; n > 0 {
+				recurring.add(Item{Side: name, Reasons: []string{reason}, Findings: n})
+			}
+		}
+		for _, reason := range sideBlockers(lost) {
+			unconfirmed.add(Item{Side: name, Reasons: sideReason(reason), Findings: lost[reason]})
+		}
+		if h.details > 0 {
+			changes[Change{Side: name, Kind: "finding_details_changed"}] = h.details
+		}
+		changed = changed || h.details > 0 || len(gained)+len(lost) > 0
+	}
+	r.comparable = r.outdated == 0 && len(limits) == 0
+	maps.Copy(outer, limits)
+	switch {
+	case changed || added.Count > 0:
+		r.Change = Changed
+	case insufficient || !r.comparable:
+		r.Change = Unknown
+	default:
+		r.Change = None
+	}
+	r.Changes = ordered(changes)
+	r.New, r.Recurring, r.Resolved, r.Unconfirmed = &added, &recurring, &resolved, &unconfirmed
+}
+
+// omitted counts claims that a review left out because there were too many.
+func omitted(s side) int {
+	if o := s.report.Observation; o != nil {
+		return o.ClaimsOmitted
+	}
+	return 0
+}
+
+func ordered(counts map[Change]int) []Change {
+	list := make([]Change, 0, len(counts))
+	for c, n := range counts {
+		c.Count = n
+		list = append(list, c)
+	}
+	slices.SortFunc(list, func(a, b Change) int {
+		return cmp.Or(-cmp.Compare(a.Side, b.Side), cmp.Compare(a.Kind, b.Kind))
+	})
+	return list
+}

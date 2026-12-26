@@ -68,13 +68,20 @@ type Change struct {
 	Kind  string `json:"kind"`
 }
 
+// Blocks reports whether a finding holds a resource back from routine review.
+func Blocks(reason string) bool {
+	switch reason {
+	case "managed", "expected_difference", "shared", "ready_for_review", "context_only":
+		return false
+	}
+	return true
+}
+
 func (n *Node) mark(reason string) {
 	if !slices.Contains(n.Reasons, reason) {
 		n.Reasons = append(n.Reasons, reason)
 	}
-	switch reason {
-	case "managed", "expected_difference", "shared", "ready_for_review", "context_only":
-	default:
+	if Blocks(reason) {
 		n.Blocked = true
 	}
 }

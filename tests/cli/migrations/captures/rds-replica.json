@@ -14,6 +14,7 @@
   "captures": [
     {
       "name": "restored", "review": 3,
+      "assess": {"readiness": "incomplete", "change": "not_compared", "fail": "blockers incomplete-evidence drift"},
       "source": {"observed": ["primary", "replica", "snapshot"],
                  "states": {"database": ["primary", "replica"], "backup": ["snapshot"]}},
       "destination": {"observed": ["primary", "snapshot"], "states": {"database": ["primary"], "backup": ["snapshot"]},
@@ -24,6 +25,7 @@
     },
     {
       "name": "replicated", "review": 6, "diff": 2,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "unreviewed-changes blockers drift"},
       "destination": {"observed": ["primary", "replica", "snapshot"], "opposite_context": true,
                       "states": {"database": ["primary", "replica"], "backup": ["snapshot"]}},
       "blocked": {"source.snapshot": "unresolved_identity configuration_drift",
@@ -34,6 +36,7 @@
     },
     {
       "name": "retained-snapshot", "review": 3, "diff": 3,
+      "assess": {"readiness": "incomplete", "change": "changed", "fail": "new-blockers unreviewed-changes blockers incomplete-evidence drift"},
       "source": {"observed": ["snapshot"], "states": {"database": [], "backup": ["snapshot"]}},
       "policy": [{"on": "source.snapshot", "as": "retained", "status": "active"}],
       "blocked": {"source.snapshot": "policy_active unresolved_identity missing_dependency",

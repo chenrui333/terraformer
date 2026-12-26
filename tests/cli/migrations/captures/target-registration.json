@@ -13,6 +13,8 @@
   "captures": [
     {
       "name": "port-omitted", "review": 6,
+      "assess": {"readiness": "blocked", "change": "not_compared", "fail": "blockers",
+                 "not_evaluable": "ownership-conflicts"},
       "source": {"observed": ["group", "target"], "states": {"platform": ["group"], "application": ["!target"]}},
       "destination": {"observed": ["group", "target"], "states": {"platform": ["group"], "application": ["target"]}},
       "blocked": {"source.target": "unknown_ownership manual_migration unsupported",
@@ -21,12 +23,21 @@
     },
     {
       "name": "port-recorded", "review": 6, "diff": 2,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "unreviewed-changes blockers"},
       "source": {"states": {"platform": ["group"], "application": ["target"]}},
       "blocked": {"source.target": "unknown_ownership manual_migration",
                   "destination.target": "unknown_ownership manual_migration"},
       "report": ["unknown_ownership"],
       "events": ["source.target:ownership_changed", "source.target:recurring_blocker", "source.target:findings_changed"],
       "absent_events": ["source.target:blocker_resolved"]
+    },
+    {
+      "name": "still-blocked", "review": 6, "diff": 0,
+      "assess": {"readiness": "blocked", "change": "none", "fail": "blockers"},
+      "blocked": {"source.target": "unknown_ownership manual_migration",
+                  "destination.target": "unknown_ownership manual_migration"},
+      "report": ["unknown_ownership"],
+      "events": ["source.target:recurring_blocker", "destination.target:recurring_blocker"]
     }
   ]
 }

@@ -14,7 +14,7 @@ import (
 func AddCommands(root *cobra.Command, link KubernetesGraph) {
 	for _, cmd := range []*cobra.Command{
 		newCompareCmd(), newGraphCmd(link), newMigrationReviewCmd(link),
-		newMigrationDiffCmd(), newVersionCmd(), newAdoptCmd(),
+		newMigrationDiffCmd(), newAssessCmd(), newVersionCmd(), newAdoptCmd(),
 	} {
 		if root.Name() != "terraformer" {
 			cmd.Example = strings.ReplaceAll(cmd.Example, "  terraformer ", "  "+root.Name()+" ")
@@ -40,6 +40,7 @@ const (
 	exitInvalidMapping   = 4
 	exitUnsupportedState = 5
 	exitAmbiguous        = 6
+	exitGate             = 7
 )
 
 type reviewExit struct {

@@ -102,6 +102,9 @@ Without detailed exits, completed comparisons return 0. Review retained or
 excluded infrastructure using `--policy`: no exception removes blockers from this
 report. Context nodes are not primary resources; inspect their graphs separately.
 
+To run both steps in CI and share only a redacted verdict, use
+[`terraformer assess`](assurance.md).
+
 ## Choose a binary
 
 | Build | AWS discovery | Offline Kubernetes list and correlation | Offline AWS graph, comparison, state review | GCS publication and recovery |
@@ -117,7 +120,7 @@ Run these commands from the repository root. For `infra` or `cluster`, add `-wit
 
 For a review machine, build `terraformer-review` from source and substitute
 `./terraformer-review` for `terraformer` in the `graph`, `compare`, `adopt`,
-`migration-review` and `migration-diff` examples. The flags, report formats and detailed exit codes
+`migration-review`, `migration-diff` and [`assess`](assurance.md) examples. The flags, report formats and detailed exit codes
 are shared. This binary does not include cloud SDKs, `inventory`, `import`,
 `plan`, `recover`, or Kubernetes list linking. Use a Kubernetes-enabled build
 for the EKS example. Building may download Go modules; running the binary needs

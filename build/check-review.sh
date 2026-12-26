@@ -28,7 +28,7 @@ done
 
 # Compare Cobra's local flags, including types and defaults, not the main
 # binary's inherited import-only --report flag or binary-specific examples.
-for command in graph compare adopt migration-review migration-diff version; do
+for command in graph compare adopt migration-review migration-diff assess version; do
   for exe in "${executables[@]}"; do
     "$exe" "$command" --help | awk '/^Global Flags:/{exit} /^Flags:/{flags=1} flags && /--/' > "$work/flags"
     grep -q -- '--help' "$work/flags"
@@ -120,3 +120,16 @@ check 3 '.version == 1 and .exit_code == 3 and all(.events[]; has("key") | not) 
   any(.events[]; .kind == "freshness_unverified") and
   any(.events[]; .side == "destination" and .type == "aws_vpc" and .kind == "ownership_changed")' \
   migration-diff --before "$work/empty-review.json" --after "$work/owned-review.json" --detailed-exitcode
+
+# Both binaries must print the same verdict and accept each other's baseline.
+jq -n --arg state "$work/owned.json" --arg previous "$work/empty-review.json" '{version: 1,
+  source: {inventory: "source.json", states: ["state1.json", "state2.json"], workspaces: "workspaces.json"},
+  destination: {inventory: "destination.json", states: [$state], bindings: ["1:aws:222222222222:us-east-1"]},
+  mapping: "mapping.json", previous: $previous} |
+  (.source, .destination).inventory |= "\(env.PWD)/\(.)" | .mapping |= "\(env.PWD)/\(.)" |
+  .source.workspaces |= "\(env.PWD)/\(.)" | .source.states[] |= "\(env.PWD)/\(.)"' > "$work/manifest.json"
+check 7 '.version == 1 and .readiness == "incomplete" and .change == "changed" and
+  .recurring_blockers.count > 0 and .ownership_conflicts.count > 0 and
+  .gates == [{"name": "ownership-conflicts", "result": "fail", "count": .ownership_conflicts.count}]' \
+  assess --manifest "$work/manifest.json" --fail-on ownership-conflicts
+check 1 error assess --manifest "$work/manifest.json" --fail-on stale-evidence

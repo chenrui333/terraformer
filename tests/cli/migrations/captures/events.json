@@ -21,6 +21,8 @@
   "captures": [
     {
       "name": "bus-only", "review": 3,
+      "assess": {"readiness": "incomplete", "change": "not_compared", "fail": "blockers incomplete-evidence drift",
+                 "not_evaluable": "ownership-conflicts"},
       "source": {"observed": ["worker", "role", "jobs", "failed", "audit", "bus", "schedule"], "status": {"aws_lambda_function": "incomplete"},
                  "states": {"application": ["worker", "jobs", "failed", "!audit"], "events": ["bus", "schedule"]}},
       "destination": {"observed": ["bus"], "status": {"aws_lambda_function": "incomplete"},
@@ -35,6 +37,7 @@
     },
     {
       "name": "deployed-idle", "review": 3, "diff": 3,
+      "assess": {"readiness": "incomplete", "change": "changed", "fail": "new-blockers unreviewed-changes blockers ownership-conflicts incomplete-evidence drift"},
       "destination": {"observed": ["worker", "role", "jobs", "failed", "audit", "bus", "schedule"],
                       "config": {"schedule": {"state": "DISABLED"}},
                       "states": {"application": ["worker", "jobs", "failed", "audit"], "events": ["bus", "schedule", "jobs"]}},
@@ -50,6 +53,8 @@
     },
     {
       "name": "both-dispatching", "review": 3, "diff": 3,
+      "assess": {"readiness": "incomplete", "change": "changed", "fail": "new-blockers unreviewed-changes blockers ownership-conflicts incomplete-evidence",
+                 "not_evaluable": "drift"},
       "destination": {"config": {},
                       "states": {"application": ["worker", "jobs", "failed", "audit"], "events": ["bus", "schedule", "@source.schedule"]}},
       "policy": [{"on": "source.schedule", "as": "dual_running", "status": "active"},
@@ -66,6 +71,8 @@
     },
     {
       "name": "unrecorded-worker", "review": 3, "diff": 3,
+      "assess": {"readiness": "incomplete", "change": "changed", "fail": "new-blockers unreviewed-changes blockers incomplete-evidence drift",
+                 "not_evaluable": "ownership-conflicts"},
       "source": {"config": {"schedule": {"state": "DISABLED"}, "failed": {"max_receive_count": null}}},
       "destination": {"observed": ["role", "jobs", "failed", "audit", "bus", "schedule"],
                       "states": {"application": ["worker", "jobs", "failed", "audit"], "events": ["bus", "schedule"]}},
@@ -81,6 +88,8 @@
     },
     {
       "name": "source-removed", "review": 3, "diff": 3,
+      "assess": {"readiness": "incomplete", "change": "changed", "fail": "new-blockers unreviewed-changes blockers incomplete-evidence drift",
+                 "not_evaluable": "ownership-conflicts"},
       "source": {"observed": ["bus"], "states": {"application": [], "events": ["bus"]}},
       "destination": {"observed": ["worker", "role", "jobs", "failed", "audit", "bus", "schedule"]},
       "blocked": {"source.bus": "configuration_not_observed",
