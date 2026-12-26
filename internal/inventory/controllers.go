@@ -23,11 +23,11 @@ func (r *Resource) VetControllers(tags map[string]string) {
 	var controllers []string
 	inspected := true
 	for key, value := range tags {
-		code, clear := controllerTag(key, value)
+		code, unmanaged := controllerTag(key, value)
 		if code != "" {
 			controllers = append(controllers, code)
 		}
-		inspected = inspected && clear
+		inspected = inspected && unmanaged
 	}
 	if len(controllers) != 0 {
 		slices.Sort(controllers)
@@ -50,8 +50,8 @@ func KubernetesTag(key, value string) bool {
 }
 
 // controllerTag returns a code for a recognized manager. Otherwise it reports
-// whether the tag is clear of any sign of one.
-func controllerTag(key, value string) (code string, clear bool) {
+// whether the tag shows no sign of one.
+func controllerTag(key, value string) (code string, unmanaged bool) {
 	prefixed := func(prefixes ...string) bool {
 		return slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(key, p) })
 	}
