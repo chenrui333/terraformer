@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	newrelic "github.com/newrelic/newrelic-client-go/v2/newrelic"
 	"github.com/newrelic/newrelic-client-go/v2/pkg/common"
 )
 
@@ -14,7 +13,7 @@ type TagsGenerator struct {
 	NewRelicService
 }
 
-func (g *TagsGenerator) createSyntheticsMonitorTagResources(client *newrelic.NewRelic) error {
+func (g *TagsGenerator) createSyntheticsMonitorTagResources(client *apiClient) error {
 	allMonitors, err := client.Synthetics.ListMonitors()
 	if err != nil {
 		return err
@@ -39,7 +38,7 @@ func (g *TagsGenerator) createSyntheticsMonitorTagResources(client *newrelic.New
 	return nil
 }
 
-func (g *TagsGenerator) createAlertConditionTagResources(client *newrelic.NewRelic) error {
+func (g *TagsGenerator) createAlertConditionTagResources(client *apiClient) error {
 	alertPolicies, err := client.Alerts.ListPolicies(nil)
 	if err != nil {
 		return err
@@ -91,12 +90,12 @@ func (g *TagsGenerator) createAlertConditionTagResources(client *newrelic.NewRel
 }
 
 func (g *TagsGenerator) InitResources() error {
-	client, err := g.Client()
+	client, err := g.newClient()
 	if err != nil {
 		return err
 	}
 
-	funcs := []func(*newrelic.NewRelic) error{
+	funcs := []func(*apiClient) error{
 		g.createSyntheticsMonitorTagResources,
 		g.createAlertConditionTagResources,
 	}

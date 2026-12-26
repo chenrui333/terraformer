@@ -58,6 +58,7 @@ func TestOwnershipUsesEffectiveTargets(t *testing.T) {
 
 func TestPublicTargetOwnership(t *testing.T) {
 	t.Setenv("NEW_RELIC_ACCOUNT_ID", "999")
+	t.Setenv("NEW_RELIC_REGION", "")
 	t.Setenv("OCTOPUS_CLI_SERVER", "https://other.example")
 	t.Setenv("KAFKA_BOOTSTRAP_SERVERS", "other:9092")
 	t.Setenv("KAFKA_SASL_TOKEN_URL", "")
@@ -78,7 +79,7 @@ func TestPublicTargetOwnership(t *testing.T) {
 			[][]string{{`{"BootstrapServers":["a:9092","c:9092"],"KafkaVersion":"2.7.0","Timeout":30}`}},
 		},
 		{
-			"newrelic", []string{"old", "123", ""}, []string{"new", "0123", "US"},
+			"newrelic", []string{"old", "123", ""}, []string{"new", "0123", "us"},
 			[][]string{{"old", "456", ""}, {"old", "123", "EU"}},
 		},
 		{
@@ -133,6 +134,7 @@ func TestSavedEnvironmentTarget(t *testing.T) {
 		index                        int
 	}{
 		{"newrelic", "NEW_RELIC_ACCOUNT_ID", "123", "456", []string{"old", "", "EU"}, 1},
+		{"newrelic", "NEW_RELIC_REGION", "EU", "US", []string{"old", "123", ""}, 2},
 		{"octopusdeploy", "OCTOPUS_CLI_SERVER", "https://one.example", "https://two.example", []string{"", "old"}, 0},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {

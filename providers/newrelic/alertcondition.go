@@ -6,14 +6,13 @@ import (
 	"fmt"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	newrelic "github.com/newrelic/newrelic-client-go/v2/newrelic"
 )
 
 type AlertConditionGenerator struct {
 	NewRelicService
 }
 
-func (g *AlertConditionGenerator) createAlertConditionResources(client *newrelic.NewRelic) error {
+func (g *AlertConditionGenerator) createAlertConditionResources(client *apiClient) error {
 	alertPolicies, err := client.Alerts.ListPolicies(nil)
 	if err != nil {
 		return err
@@ -37,7 +36,7 @@ func (g *AlertConditionGenerator) createAlertConditionResources(client *newrelic
 	return nil
 }
 
-func (g *AlertConditionGenerator) createAlertNrqlConditionResources(client *newrelic.NewRelic) error {
+func (g *AlertConditionGenerator) createAlertNrqlConditionResources(client *apiClient) error {
 	alertPolicies, err := client.Alerts.ListPolicies(nil)
 	if err != nil {
 		return err
@@ -62,12 +61,12 @@ func (g *AlertConditionGenerator) createAlertNrqlConditionResources(client *newr
 }
 
 func (g *AlertConditionGenerator) InitResources() error {
-	client, err := g.Client()
+	client, err := g.newClient()
 	if err != nil {
 		return err
 	}
 
-	funcs := []func(*newrelic.NewRelic) error{
+	funcs := []func(*apiClient) error{
 		g.createAlertConditionResources,
 		g.createAlertNrqlConditionResources,
 	}
