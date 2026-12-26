@@ -4,6 +4,10 @@ package gcp
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -74,6 +78,69 @@ func TestZonalNames(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// Runs every registered Compute service, so that a new zonal one cannot use the
+// name alone as its ID. The server puts one object of the same name anywhere.
+func TestEveryZonalServiceKeepsEqualNames(t *testing.T) {
+	// The generator gives every zonal service the client below. The others
+	// must stop before they find real credentials.
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", filepath.Join(t.TempDir(), "missing"))
+	services := computeServiceFactories()
+	services["instances"] = serviceFactories["instances"]
+	zonal := 0
+	for service := range services {
+		t.Run(service, func(t *testing.T) {
+			zones := map[string]bool{}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if _, zone, ok := strings.Cut(r.URL.Path, "/zones/"); ok {
+					zones[zone] = true
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"items":[{"name":"web"}]}`)
+			}))
+			defer server.Close()
+			client := newTestComputeService(t.Context(), t, server.URL+"/")
+			original := newComputeService
+			defer func() { newComputeService = original }()
+			stubbed := false
+			newComputeService = func(context.Context) (*compute.Service, error) {
+				stubbed = true
+				return client, nil
+			}
+
+			p := GCPProvider{projectName: "demo", region: compute.Region{Name: "us-central1", Zones: []string{"zones/us-central1-a", "zones/us-central1-b"}}}
+			if err := p.InitService(service, false); err != nil {
+				t.Fatal(err)
+			}
+			g := p.GetService()
+			if err := g.ParseFilters([]string{"Name=name;Value=web"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.InitResources(); !stubbed {
+				return
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if len(zones) == 0 {
+				return
+			}
+			zonal++
+			g.InitialCleanup()
+			g.PostRefreshCleanup()
+			ids, addresses := map[string]bool{}, map[string]bool{}
+			for _, r := range g.GetResources() {
+				ids[r.InstanceState.ID] = true
+				addresses[r.InstanceInfo.Id] = true
+			}
+			if len(zones) != 2 || len(ids) != 2 || len(addresses) != 2 {
+				t.Errorf("%d IDs and %d addresses for one name in %d zones", len(ids), len(addresses), len(zones))
+			}
+		})
+	}
+	if zonal == 0 {
+		t.Error("no service lists by zone")
 	}
 }
 
