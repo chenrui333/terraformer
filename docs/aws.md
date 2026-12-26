@@ -253,6 +253,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_cloudfront_response_headers_policy`
     * `aws_cloudfront_vpc_origin`
     * Distributions that are still deploying are skipped with a message, along with their monitoring subscriptions in unfiltered scans. Rerun after the deployment completes.
+    * Distributions with an origin custom header are skipped with a message, or rejected if selected by exact ID. The header value is often a secret shared with the origin, and AWS returns it in plain text. Write the configuration yourself and pass the value in a sensitive variable. `terraform import` still stores the value in state.
     * Use typed filters to limit discovery to selected families, e.g. `--filter='Type=cloudfront_connection_group;Name=id;Value=CGROUP123EXAMPLE'`. Monitoring subscription IDs are distribution IDs; key value store import IDs are names, not refreshed UUIDs.
     * With AWS provider 6.75.0, Terraformer imports deployed standard IPv4 Anycast lists (3 or 21 addresses, no IPAM) and deployed non-default connection groups without viewer fallback. Distribution discovery includes only deployed, non-tenant distributions. Only custom cache, origin request and response headers policies are imported.
     * Unfiltered discovery skips families that CloudFront does not offer to the account. Selecting a type explicitly requires it. Missing IAM permissions and other discovery failures stop the import.
@@ -999,6 +1000,8 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_ssm_patch_group`
     * `aws_ssm_resource_data_sync`
     * `aws_ssm_service_setting`
+    * `SecureString` parameters are skipped with a message, or rejected if selected by exact ID, because the provider decrypts them. Terraform also stores the decrypted value in state if you import or refresh one yourself. To manage one without that, create it with `value_wo` instead of `value`.
+    * `String` and `StringList` values are written to configuration and state as they are. Review them for secrets before sharing output.
 *   `subnet`
     * `aws_subnet`
     * Subnets shared by another account are skipped.
