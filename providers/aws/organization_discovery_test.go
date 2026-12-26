@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package aws
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+const organizationDenied = `{"__type":"AccessDeniedException","message":"You don't have permissions to access this resource."}`
+
+// discoverOrganization serves a management account. Answers replace the
+// defaults; an operation without either returns an empty list.
+func discoverOrganization(t *testing.T, filter string, answers map[string]string) (*OrganizationGenerator, error) {
+	t.Helper()
+	g := &OrganizationGenerator{AWSService: discoveryAnswers(func(operation, request string) (int, string) {
+		if operation == "ListAccountsForParent" && !strings.Contains(request, `"r-root"`) {
+			operation = "nested accounts"
+		} else if operation == "ListOrganizationalUnitsForParent" && !strings.Contains(request, `"r-root"`) {
+			operation = "nested units"
+		}
+		answer, ok := answers[operation]
+		if !ok {
+			answer = map[string]string{
+				"DescribeOrganization": `{"Organization":{"Id":"o-example","MasterAccountId":"111111111111"}}`,
+				"ListRoots":            `{"Roots":[{"Id":"r-root"}]}`,
+			}[operation]
+		}
+		if answer == organizationDenied {
+			return 400, answer
+		}
+		return 200, answer
+	})}
+	if filter != "" {
+		if err := g.ParseFilters([]string{filter}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := g.InitResources()
+	if err == nil {
+		g.InitialCleanup()
+		g.PostRefreshCleanup()
+	}
+	return g, err
+}
+
+// organizationAddresses maps the addresses of a type to import IDs.
+func organizationAddresses(g *OrganizationGenerator, kind string) map[string]string {
+	addresses := map[string]string{}
+	for _, r := range g.Resources {
+		if r.InstanceInfo.Type == kind {
+			addresses[r.ResourceName] = r.InstanceState.ID
+		}
+	}
+	return addresses
+}
+
+func TestOrganizationIsImportedOnce(t *testing.T) {
+	accounts := map[string]string{
+		"ListAccountsForParent":            `{"Accounts":[{"Id":"111111111111","Name":"management","State":"ACTIVE"},{"Id":"222222222222","Name":"dev"}]}`,
+		"ListOrganizationalUnitsForParent": `{"OrganizationalUnits":[{"Id":"ou-1","Name":"workloads"}]}`,
+		"nested accounts":                  `{"Accounts":[{"Id":"333333333333","Name":"prod"}]}`,
+	}
+	g, err := discoverOrganization(t, "", accounts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := awsResourceIDs(g.Resources, "aws_organizations_organization"); !slices.Equal(got, []string{"o-example"}) {
+		t.Errorf("organizations = %q, want only o-example", got)
+	}
+	got := organizationAddresses(g, "aws_organizations_account")
+	if len(got) != 3 || got["tfer--management"] != "111111111111" || got["tfer--dev"] != "222222222222" || got["tfer--prod"] != "333333333333" {
+		t.Errorf("account addresses changed: %v", got)
+	}
+
+	// Earlier releases used account IDs. A saved filter must not find nothing.
+	if _, err := discoverOrganization(t, "organizations_organization=222222222222", accounts); err == nil ||
+		!strings.Contains(err.Error(), "222222222222") || !strings.Contains(err.Error(), "o-example") {
+		t.Errorf("filter by account ID: %v, want an error with both IDs", err)
+	}
+	g, err = discoverOrganization(t, "organizations_organization=o-example", accounts)
+	if got := awsResourceIDs(g.Resources, "aws_organizations_organization"); err != nil || !slices.Equal(got, []string{"o-example"}) {
+		t.Errorf("filter by organization ID = %q, %v", got, err)
+	}
+}
+
+// A member account can describe the organization, but cannot list its roots.
+func TestOrganizationInMemberAccount(t *testing.T) {
+	g, err := discoverOrganization(t, "", map[string]string{"ListRoots": organizationDenied})
+	if err == nil || !strings.Contains(err.Error(), "management account") {
+		t.Errorf("error = %v, want one that names the management account", err)
+	}
+	if len(g.Resources) != 0 {
+		t.Errorf("member account claimed %v", g.Resources)
+	}
+	if _, err := discoverOrganization(t, "", map[string]string{"DescribeOrganization": organizationDenied}); err == nil {
+		t.Error("a denied DescribeOrganization call was ignored")
+	}
+}
