@@ -4,6 +4,7 @@ package ibm
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -62,8 +63,18 @@ func (g *IBMService) finishInventory() error {
 // the provider sees names from different selectors together. Qualify collisions
 // before plan validation, leaving unrelated names and import IDs untouched.
 func (p *IBMProvider) PostProcessImportResources(services map[string][]terraformutils.Resource) map[string][]terraformutils.Resource {
-	if len(services) < 2 {
-		return services
+	// A toolchain's authorization policy is also listed by account-wide
+	// IAM. Only the toolchain representation knows the source dependency.
+	if iam, selected := services["ibm_iam"]; selected && len(services["ibm_cd_toolchain"]) != 0 {
+		owned := make(map[string]bool)
+		for _, r := range services["ibm_cd_toolchain"] {
+			if r.InstanceInfo.Type == "ibm_iam_authorization_policy" {
+				owned[r.InstanceState.ID] = true
+			}
+		}
+		services["ibm_iam"] = slices.DeleteFunc(iam, func(r terraformutils.Resource) bool {
+			return r.InstanceInfo.Type == "ibm_iam_authorization_policy" && owned[r.InstanceState.ID]
+		})
 	}
 	owners := make(map[string]string)
 	for _, rows := range services {
@@ -81,31 +92,27 @@ func (p *IBMProvider) PostProcessImportResources(services map[string][]terraform
 		}
 	}
 	for service, rows := range services {
-		renamed := make(map[string]string)
+		// Only an instance retained in this selector can be its child's
+		// parent. A typed filter may remove the parent but keep the child.
+		instances := make(map[string]string)
 		for i := range rows {
 			r := &rows[i]
 			addr := r.InstanceInfo.Id
-			if owner, exists := owners[addr]; !exists || owner != "" {
-				continue
+			if owner, exists := owners[addr]; exists && owner == "" {
+				// Normalized IBM display names cannot contain a double hyphen.
+				r.ResourceName += "--" + service
+				r.InstanceInfo.Id = r.InstanceInfo.Type + "." + r.ResourceName
 			}
-			// Normalized IBM display names cannot contain a double hyphen.
-			r.ResourceName += "--" + service
-			r.InstanceInfo.Id = r.InstanceInfo.Type + "." + r.ResourceName
-			renamed[addr] = r.InstanceInfo.Id
-		}
-		if len(renamed) == 0 {
-			continue
+			if r.InstanceInfo.Type == "ibm_resource_instance" {
+				instances[addr] = r.InstanceInfo.Id
+			}
 		}
 		// These are the only IBM fields that reference an instance label.
 		// Do not substitute arbitrary strings in user-supplied configuration.
 		for i := range rows {
 			for _, fields := range []map[string]interface{}{rows[i].Item, rows[i].AdditionalFields} {
 				if deps, ok := fields["depends_on"].([]string); ok {
-					for j, dep := range deps {
-						if addr, ok := renamed[dep]; ok {
-							deps[j] = addr
-						}
-					}
+					resolveInstanceDependencies(fields, deps, instances)
 				}
 				for _, key := range []string{"resource_instance_id", "instance_id"} {
 					value, ok := fields[key].(string)
@@ -113,7 +120,7 @@ func (p *IBMProvider) PostProcessImportResources(services map[string][]terraform
 						continue
 					}
 					if dot := strings.LastIndexByte(value, '.'); dot > 2 {
-						if addr, ok := renamed[value[2:dot]]; ok {
+						if addr, ok := instances[value[2:dot]]; ok && addr != value[2:dot] {
 							fields[key] = "${" + addr + value[dot:]
 						}
 					}
@@ -122,4 +129,32 @@ func (p *IBMProvider) PostProcessImportResources(services map[string][]terraform
 		}
 	}
 	return services
+}
+
+func resolveInstanceDependencies(fields map[string]interface{}, deps []string, instances map[string]string) {
+	var resolved []string
+	for i, dep := range deps {
+		if strings.HasPrefix(dep, "ibm_resource_instance.") {
+			addr := instances[dep]
+			if addr != dep && resolved == nil {
+				// Item, AdditionalFields and sibling resources may share deps.
+				resolved = make([]string, i, len(deps))
+				copy(resolved, deps[:i])
+			}
+			if addr == "" {
+				continue
+			}
+			dep = addr
+		}
+		if resolved != nil {
+			resolved = append(resolved, dep)
+		}
+	}
+	if resolved != nil {
+		if len(resolved) == 0 {
+			delete(fields, "depends_on")
+		} else {
+			fields["depends_on"] = resolved
+		}
+	}
 }

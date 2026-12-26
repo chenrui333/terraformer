@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package ibm
+
+import (
+	"fmt"
+	"net/http"
+	"testing"
+
+	"github.com/chenrui333/terraformer/terraformutils"
+)
+
+func TestPolicyOwnershipAcrossSelectors(t *testing.T) {
+	const ref = "${ibm_cd_toolchain.tfer--example.id}"
+	var iam IAMGenerator
+	var tools ToolchainGenerator
+	var provider IBMProvider
+	for _, other := range []bool{false, true} {
+		iam.Resources = []terraformutils.Resource{iam.loadAuthPolicies("shared")}
+		if other {
+			iam.Resources = append(iam.Resources, iam.loadAuthPolicies("unrelated"))
+		}
+		if err := iam.finishInventory(); err != nil {
+			t.Fatal(err)
+		}
+		got := provider.PostProcessImportResources(map[string][]terraformutils.Resource{
+			"ibm_iam":          iam.Resources,
+			"ibm_cd_toolchain": {tools.loadAuthPolicies("shared", ref)},
+		})
+		if policies, ok := got["ibm_iam"]; !ok || !other && len(policies) != 0 || other && (len(policies) != 1 || policies[0].InstanceState.ID != "unrelated") {
+			t.Fatalf("duplicate policy ownership: IAM retained %v", resourceIDs(policies))
+		}
+		policies := got["ibm_cd_toolchain"]
+		if len(policies) != 1 || policies[0].InstanceState.ID != "shared" || policies[0].AdditionalFields["source_resource_instance_id"] != ref {
+			t.Fatalf("lost toolchain-specific policy: %v", policies)
+		}
+	}
+}
+
+func TestFilteredInstanceDependency(t *testing.T) {
+	var cos COSGenerator
+	var kp KPGenerator
+	var provider IBMProvider
+	kp.Resources = []terraformutils.Resource{
+		kp.loadKP("kp-id", "shared"),
+		kp.loadkPKeys("key-crn", "key", []string{parentID("ibm_resource_instance", "kp-id")}),
+	}
+	if err := kp.finishInventory(); err != nil {
+		t.Fatal(err)
+	}
+	if err := kp.ParseFilters([]string{"Type=resource_instance;Name=id;Value=cos-id"}); err != nil {
+		t.Fatal(err)
+	}
+	kp.InitialCleanup()
+	kp.PostRefreshCleanup()
+	requireResources(t, kp.Resources, "ibm_kms_key key-crn")
+	kp.Resources[0].Item = map[string]interface{}{"instance_id": "kp-guid", "depends_on": kp.Resources[0].AdditionalFields["depends_on"]}
+	got := provider.PostProcessImportResources(map[string][]terraformutils.Resource{
+		"ibm_cos": {cos.loadCOS("cos-id", "shared")},
+		"ibm_kp":  kp.Resources,
+	})
+	requireResources(t, got["ibm_kp"], "ibm_kms_key key-crn")
+	key := got["ibm_kp"][0]
+	for _, fields := range []map[string]interface{}{key.AdditionalFields, key.Item} {
+		if deps, ok := fields["depends_on"]; ok {
+			t.Fatalf("filtered key still depends on another selector: %v", deps)
+		}
+	}
+	if key.Item["instance_id"] != "kp-guid" {
+		t.Fatalf("lost literal Key Protect instance ID: %v", key.Item)
+	}
+}
+
+func TestCatalogLogicalGroupCount(t *testing.T) {
+	// The pinned Bluemix SDK's COS example counts distinct top-level groups,
+	// but repeats a group wrapper for each matching service under it.
+	server := newPageServer(t, map[string]http.HandlerFunc{
+		"/api/v1/": jsonResponse(`{"count":1,"resource_count":1,"resources":[
+			{"id":"object-storage-group","kind":"group","children":[{"kind":"iaas","name":"cloud-object-storage","id":"legacy"}]},
+			{"id":"object-storage-group","kind":"group","children":[{"kind":"service","name":"cloud-object-storage","id":"modern"}]}
+		]}`),
+		"/v2/resource_instances": func(w http.ResponseWriter, r *http.Request) {
+			jsonResponse(fmt.Sprintf(`{"resources":[{"id":%q}]}`, r.URL.Query().Get("resource_id")))(w, r)
+		},
+	})
+	t.Setenv("IBMCLOUD_RESOURCE_CATALOG_API_ENDPOINT", server.URL)
+	t.Setenv("IBMCLOUD_RESOURCE_CONTROLLER_API_ENDPOINT", server.URL)
+	got, err := serviceInstances(newIAMSession(t, nil), "cloud-object-storage")
+	if err != nil || len(got) != 2 || got[0].ID != "legacy" || got[1].ID != "modern" {
+		t.Fatalf("logical group lost child services: %v, %v", got, err)
+	}
+}

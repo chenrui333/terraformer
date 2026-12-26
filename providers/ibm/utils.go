@@ -120,7 +120,7 @@ func GetResourceGroupID(apiKey, name, region string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	groups, err := resourcePages(client, "/v2/resource_groups", url.Values{"account_id": {userInfo.userAccount}}, "start", func(group *models.ResourceGroupv2) *string { return &group.ID })
+	groups, err := resourcePages(client, "/v2/resource_groups", url.Values{"account_id": {userInfo.userAccount}}, func(group *models.ResourceGroupv2) *string { return &group.ID })
 	if err != nil {
 		return "", err
 	}
