@@ -113,9 +113,11 @@ func (g *CloudFormationGenerator) PostConvertHook() error {
 				resource.Item["template_body"] = g.escapeAwsInterpolation(templateBody)
 			}
 		case "aws_cloudformation_stack_set":
-			// AWS returns this role for service-managed stack sets too, but the
-			// provider rejects it next to auto_deployment.
+			// The provider reads both roles of service-managed stack sets too,
+			// but rejects them next to auto_deployment. Only the execution role
+			// is computed, so it can stay in state without planning a change.
 			if resource.Item["auto_deployment"] != nil {
+				delete(resource.Item, "execution_role_name")
 				if err := removeStateAttribute(resource, "administration_role_arn"); err != nil {
 					return err
 				}

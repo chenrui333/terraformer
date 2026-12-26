@@ -22,8 +22,8 @@ func TestCloudFormationConflictingArguments(t *testing.T) {
 	}{
 		{"instance", "aws_cloudformation_stack_set_instance", map[string]any{"region": "us-east-1", "stack_set_instance_region": "us-east-1"}, []string{"stack_set_instance_region"}, role},
 		{"instance from an older provider", "aws_cloudformation_stack_set_instance", map[string]any{"region": "us-east-1"}, []string{"region"}, role},
-		{"service-managed set", "aws_cloudformation_stack_set", map[string]any{"administration_role_arn": role, "auto_deployment": []any{map[string]any{"enabled": "true"}}}, []string{"auto_deployment"}, ""},
-		{"self-managed set", "aws_cloudformation_stack_set", map[string]any{"administration_role_arn": role}, []string{"administration_role_arn"}, role},
+		{"service-managed set", "aws_cloudformation_stack_set", map[string]any{"administration_role_arn": role, "execution_role_name": "execution", "auto_deployment": []any{map[string]any{"enabled": "true"}}}, []string{"auto_deployment"}, ""},
+		{"self-managed set", "aws_cloudformation_stack_set", map[string]any{"administration_role_arn": role, "execution_role_name": "execution"}, []string{"administration_role_arn", "execution_role_name"}, role},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := terraformutils.NewResource("set:1", "set", tc.kind, "aws", map[string]string{"administration_role_arn": role}, nil, nil)
