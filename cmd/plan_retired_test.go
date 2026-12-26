@@ -22,6 +22,7 @@ func TestRetiredInventoryRows(t *testing.T) {
 		{"rabbitmq", "rabbitmq_user"}, {"rabbitmq", "rabbitmq_shovel"},
 		{"tencentcloud", "tencentcloud_elasticsearch_instance"}, {"tencentcloud", "tencentcloud_tcaplus_cluster"},
 		{"okta", "okta_inline_hook"},
+		{"cloudflare", "cloudflare_filter"}, {"cloudflare", "cloudflare_firewall_rule"}, {"cloudflare", "cloudflare_rate_limit"},
 	} {
 		row := terraformutils.NewSimpleResource("private-id", "item", tc.kind, tc.provider, nil)
 		for _, revision := range []string{"0.13.20", version.Version} {
