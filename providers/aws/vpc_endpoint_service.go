@@ -71,7 +71,7 @@ func (g *VpcEndpointServiceGenerator) loadEndpointNotifications(svc *ec2SDKReade
 	for pages.HasMorePages() {
 		page, err := pages.NextPage(context.TODO())
 		if err != nil {
-			return err
+			return awsDiscoveryError("VPC endpoint connection notifications (ec2:DescribeVpcEndpointConnectionNotifications)", err)
 		}
 		if err := seen.check("DescribeVpcEndpointConnectionNotifications", page.NextToken, false); err != nil {
 			return err
@@ -104,7 +104,7 @@ func (g *VpcEndpointServiceGenerator) loadEndpointNotifications(svc *ec2SDKReade
 			}
 		})
 		if err != nil {
-			return err
+			return awsDiscoveryError("the services of VPC endpoint connection notifications (ec2:DescribeVpcEndpointServiceConfigurations)", err)
 		}
 	}
 	if len(endpoints) != 0 {
@@ -113,7 +113,7 @@ func (g *VpcEndpointServiceGenerator) loadEndpointNotifications(svc *ec2SDKReade
 			return err
 		}
 		if err := ownEndpoints(svc, endpoints, caller, owned); err != nil {
-			return err
+			return awsDiscoveryError("the endpoints of VPC endpoint connection notifications (ec2:DescribeVpcEndpoints)", err)
 		}
 	}
 	for _, n := range found {

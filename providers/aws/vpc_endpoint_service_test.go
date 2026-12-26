@@ -13,6 +13,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
+
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type endpointServiceReader struct {
@@ -157,8 +159,14 @@ func TestVPCEndpointNotificationScope(t *testing.T) {
 
 func TestVPCEndpointNotificationDenied(t *testing.T) {
 	for _, action := range []string{"DescribeVpcEndpointConnectionNotifications", "DescribeVpcEndpointServiceConfigurations", "DescribeVpcEndpoints", "GetCallerIdentity"} {
-		if _, _, err := endpointNotifications(t, "", action); !awsDenied(err) {
+		_, _, err := endpointNotifications(t, "vpc_endpoint_connection_notification=nfn-service:nfn-endpoint", action)
+		if !awsDenied(err) {
 			t.Errorf("%s: %v", action, err)
+		}
+		// Notification imports newly need these reads. Say what to grant.
+		guidance, ok := errors.AsType[importreport.Guidance](err)
+		if action != "GetCallerIdentity" && (!ok || !strings.Contains(string(guidance), "ec2:"+action)) {
+			t.Errorf("%s: missing permission in %q", action, guidance)
 		}
 	}
 }
