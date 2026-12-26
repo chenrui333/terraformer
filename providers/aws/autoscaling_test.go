@@ -114,3 +114,62 @@ func TestAutoScalingPostConvertHookSkipsMalformedResources(t *testing.T) {
 		t.Fatalf("unmatched autoscaling group item = %#v, want nil", generator.Resources[1].Item)
 	}
 }
+
+func TestLaunchTemplateConfigKeepsOnlyAcceptedArguments(t *testing.T) {
+	var g AutoScalingGenerator
+	r := terraformutils.NewSimpleResource("lt-1", "workers", "aws_launch_template", "aws", nil)
+	r.Item = map[string]any{
+		"name": "workers-20240102030405060700000001", "name_prefix": "workers-",
+		"block_device_mappings": []any{
+			map[string]any{"ebs": []any{map[string]any{"volume_size": "40", "throughput": "0", "volume_initialization_rate": "0"}}},
+			map[string]any{"ebs": []any{map[string]any{"volume_size": "80", "throughput": "250", "volume_initialization_rate": "0"}}},
+		},
+		"metadata_options": []any{map[string]any{"http_tokens": "required", "http_put_response_hop_limit": "0"}},
+		"network_interfaces": []any{map[string]any{"device_index": "0", "connection_tracking_specification": []any{
+			map[string]any{"tcp_established_timeout": "600", "udp_stream_timeout": "0", "udp_timeout": "0"},
+		}}},
+		"instance_requirements": []any{map[string]any{
+			"spot_max_price_percentage_over_lowest_price":             "50",
+			"max_spot_price_as_percentage_of_optimal_on_demand_price": "0",
+			"on_demand_max_price_percentage_over_lowest_price":        "0",
+			"excluded_instance_types":                                 []any{"m5.*"},
+			"accelerator_count":                                       []any{map[string]any{"min": "0", "max": "0"}},
+			"memory_mib":                                              []any{map[string]any{"min": "4096", "max": "0"}},
+		}},
+	}
+	want := map[string]any{
+		"name": "workers-20240102030405060700000001",
+		"block_device_mappings": []any{
+			map[string]any{"ebs": []any{map[string]any{"volume_size": "40"}}},
+			map[string]any{"ebs": []any{map[string]any{"volume_size": "80", "throughput": "250"}}},
+		},
+		"metadata_options": []any{map[string]any{"http_tokens": "required"}},
+		"network_interfaces": []any{map[string]any{"device_index": "0", "connection_tracking_specification": []any{
+			map[string]any{"tcp_established_timeout": "600"},
+		}}},
+		"instance_requirements": []any{map[string]any{
+			"spot_max_price_percentage_over_lowest_price": "50",
+			"excluded_instance_types":                     []any{"m5.*"},
+			"accelerator_count":                           []any{map[string]any{"max": "0"}},
+			"memory_mib":                                  []any{map[string]any{"min": "4096"}},
+		}},
+	}
+	g.Resources = []terraformutils.Resource{r}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.Resources[0].Item; !reflect.DeepEqual(got, want) {
+		t.Fatalf("launch template = %v, want %v", got, want)
+	}
+}
+
+func TestLaunchTemplateAcceleratorMaximum(t *testing.T) {
+	item := map[string]any{"instance_requirements": []any{map[string]any{
+		"accelerator_count": []any{map[string]any{"min": "1", "max": "0"}},
+	}}}
+	launchTemplateConfig(item)
+	limits := nestedBlocks(nestedBlocks(item, "instance_requirements")[0], "accelerator_count")[0]
+	if want := map[string]any{"min": "1"}; !reflect.DeepEqual(limits, want) {
+		t.Fatalf("accelerator count = %v, want no maximum", limits)
+	}
+}

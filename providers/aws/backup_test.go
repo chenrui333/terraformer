@@ -307,3 +307,35 @@ func TestBackupPostConvertHookWrapsVaultPolicy(t *testing.T) {
 		t.Fatalf("policy interpolation was not escaped: %q", policy)
 	}
 }
+
+func TestBackupVaultsOutsideCustomerControl(t *testing.T) {
+	for _, tc := range []struct {
+		name, vaultType string
+		want            int
+	}{
+		{"archive", "BACKUP_VAULT", 1},
+		{"aws/efs/automatic-backup-vault", "BACKUP_VAULT", 0},
+		{"local", "LOCAL_BACKUP_VAULT", 0},
+		{"restore", "RESTORE_ACCESS_BACKUP_VAULT", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := BackupGenerator{}
+			// Leave out the vault's children, which need a client.
+			g.Filter = []terraformutils.ResourceFilter{{ServiceName: backupVaultResourceType, FieldPath: "name", AcceptableValues: []string{tc.name}}}
+			vault := backuptypes.BackupVaultListMember{BackupVaultName: &tc.name, VaultType: backuptypes.VaultType(tc.vaultType)}
+			if err := g.addBackupVaultResources(nil, vault); err != nil {
+				t.Fatal(err)
+			}
+			if len(g.Resources) != tc.want {
+				t.Fatalf("got %d resources, want %d", len(g.Resources), tc.want)
+			}
+		})
+	}
+
+	g := BackupGenerator{}
+	name := "aws/efs/automatic-backup-vault"
+	g.Filter = []terraformutils.ResourceFilter{{ServiceName: backupVaultResourceType, FieldPath: "id", AcceptableValues: []string{name}}}
+	if err := g.addBackupVaultResources(nil, backuptypes.BackupVaultListMember{BackupVaultName: &name}); err == nil {
+		t.Fatal("an exact ID took ownership of a service vault")
+	}
+}

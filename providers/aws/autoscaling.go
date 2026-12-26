@@ -356,6 +356,8 @@ func (g *AutoScalingGenerator) PostConvertHook() error {
 				scalingPolicyConfig(resource.Item)
 			case "aws_autoscaling_schedule":
 				scalingScheduleConfig(resource.Item, time.Now())
+			case "aws_launch_template":
+				launchTemplateConfig(resource.Item)
 			}
 			continue
 		}
@@ -430,6 +432,41 @@ func scalingPolicyConfig(item map[string]any) {
 			for _, metric := range nestedBlocks(custom, "metrics") {
 				for _, stat := range nestedBlocks(metric, "metric_stat") {
 					deleteZeroArguments(stat, "period")
+				}
+			}
+		}
+	}
+}
+
+func launchTemplateConfig(item map[string]any) {
+	// The provider also derives a prefix from names with its own suffix, but
+	// rejects configuring both.
+	delete(item, "name_prefix")
+	// SDKv2 exposes absent numbers inside blocks as zero. Remove those that
+	// the provider's own validation rejects.
+	for _, device := range nestedBlocks(item, "block_device_mappings") {
+		for _, volume := range nestedBlocks(device, "ebs") {
+			deleteZeroArguments(volume, "throughput", "volume_initialization_rate")
+		}
+	}
+	for _, metadata := range nestedBlocks(item, "metadata_options") {
+		deleteZeroArguments(metadata, "http_put_response_hop_limit")
+	}
+	for _, network := range nestedBlocks(item, "network_interfaces") {
+		for _, tracking := range nestedBlocks(network, "connection_tracking_specification") {
+			deleteZeroArguments(tracking, "tcp_established_timeout", "udp_stream_timeout", "udp_timeout")
+		}
+	}
+	for _, requirements := range nestedBlocks(item, "instance_requirements") {
+		deleteZeroArguments(requirements, "max_spot_price_as_percentage_of_optimal_on_demand_price",
+			"on_demand_max_price_percentage_over_lowest_price", "spot_max_price_percentage_over_lowest_price")
+		for name := range requirements {
+			for _, limits := range nestedBlocks(requirements, name) {
+				deleteZeroArguments(limits, "min")
+				// A maximum of zero accelerators excludes them. With a
+				// minimum, zero can only mean that no maximum is set.
+				if _, bounded := limits["min"]; name != "accelerator_count" || bounded {
+					deleteZeroArguments(limits, "max")
 				}
 			}
 		}
