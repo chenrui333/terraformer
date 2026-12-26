@@ -53,6 +53,14 @@ var plainHeaders = []string{"accept", "accept-encoding", "accept-language", "cac
 // PostConvertHook skips external monitors with any other request header.
 // Mackerel returns the values, and an update without headers removes them.
 func (g *MonitorGenerator) PostConvertHook() error {
+	// The response times are valid only for a monitor with a service.
+	g.OmitZero("mackerel_monitor",
+		"external.response_time_critical",
+		"external.response_time_duration",
+		"external.response_time_warning",
+		"service_metric.missing_duration_critical",
+		"service_metric.missing_duration_warning",
+	)
 	return g.SkipRefreshed("mackerel_monitor", "its request headers can contain a credential, and would be written to configuration and state", func(r *terraformutils.Resource) bool {
 		external, _ := r.Item["external"].([]any)
 		for _, block := range external {
