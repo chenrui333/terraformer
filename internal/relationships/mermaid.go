@@ -4,10 +4,12 @@ package relationships
 
 import (
 	"bufio"
+	"cmp"
 	"fmt"
 	"io"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -75,9 +77,7 @@ func (r Report) Mermaid(out io.Writer) error {
 		fmt.Fprintf(w, "  %%%% %s: %s\n", mermaidText(scope), mermaidText(r.Coverage[scope]))
 	}
 	hops := r.hops()
-	ids := make(map[string]int, len(r.Nodes))
 	for i, n := range r.Nodes {
-		ids[n.Key] = i
 		fmt.Fprintf(w, "  n%d[\"%s<br/>%s\"]\n", i, mermaidText(n.Key), mermaidText(n.summary(hops)))
 	}
 	for i, g := range r.MigrationOrder {
@@ -86,16 +86,29 @@ func (r Report) Mermaid(out io.Writer) error {
 		}
 		fmt.Fprintf(w, "  subgraph c%d [cycle]\n", i)
 		for _, k := range g.Members {
-			fmt.Fprintf(w, "    n%d\n", ids[k])
+			i, _ := slices.BinarySearchFunc(r.Nodes, k, func(n Node, key string) int { return cmp.Compare(n.Key, key) })
+			fmt.Fprintf(w, "    n%d\n", i)
 		}
 		fmt.Fprintln(w, "  end")
 	}
-	for _, e := range r.Edges {
-		arrow := "-->"
-		if e.Inferred {
-			arrow = "-.->"
+	// Formatting would allocate for every argument of every edge.
+	label := r.Edges.labels(mermaidText)
+	var line []byte
+	for _, ref := range r.Edges.refs {
+		arrow := " -->|\""
+		if ref.label&flagInferred != 0 {
+			arrow = " -.->|\""
 		}
-		fmt.Fprintf(w, "  n%d %s|\"%s\"| n%d\n", ids[e.From], arrow, mermaidText(e.label()), ids[e.To])
+		line = append(line[:0], "  n"...)
+		line = strconv.AppendUint(line, uint64(ref.from), 10)
+		line = append(line, arrow...)
+		line = append(line, label(ref)...)
+		line = append(line, "\"| n"...)
+		line = strconv.AppendUint(line, uint64(ref.to), 10)
+		line = append(line, '\n')
+		if _, err := w.Write(line); err != nil {
+			return err
+		}
 	}
 	return w.Flush()
 }

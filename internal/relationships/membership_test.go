@@ -28,14 +28,14 @@ func TestAuroraMembershipReview(t *testing.T) {
 			}
 			inputs := []inventory.Snapshot{s}
 			full, err := Build(inputs, nil, "", false)
-			if err != nil || len(full.Edges) != 3 {
+			if err != nil || full.Edges.Len() != 3 {
 				t.Fatalf("lost topology: %+v, %v", full, err)
 			}
 			r, err := BuildMigration(inputs)
-			if err != nil || len(r.Edges) != 2 || len(r.MigrationOrder) != 2 || r.MigrationOrder[0].Cycle || r.MigrationOrder[1].Cycle {
+			if err != nil || r.Edges.Len() != 2 || len(r.MigrationOrder) != 2 || r.MigrationOrder[0].Cycle || r.MigrationOrder[1].Cycle {
 				t.Fatalf("incorrect migration prerequisites: %+v, %v", r, err)
 			}
-			if r.MigrationOrder[0].Members[0] != "aws/111111111111/us-east-1/aws_rds_cluster/database" || r.Edges[0].To != "aws/111111111111/us-east-1/aws_rds_cluster_instance/unobserved" {
+			if r.MigrationOrder[0].Members[0] != "aws/111111111111/us-east-1/aws_rds_cluster/database" || slices.Collect(r.Edges.All())[0].To != "aws/111111111111/us-east-1/aws_rds_cluster_instance/unobserved" {
 				t.Fatalf("lost cluster order or unresolved member: %+v", r)
 			}
 		})
@@ -79,15 +79,15 @@ func TestTransitDefaultTableReview(t *testing.T) {
 				t.Fatal(err)
 			}
 			full, err := Build([]inventory.Snapshot{s}, nil, "", false)
-			if err != nil || len(full.Edges) != 1+len(tc.tables) {
+			if err != nil || full.Edges.Len() != 1+len(tc.tables) {
 				t.Fatalf("lost topology: %+v, %v", full, err)
 			}
 			r, err := BuildMigration([]inventory.Snapshot{s})
-			if err != nil || len(r.Edges) != tc.edges || hasCycle(r) != tc.cycle {
+			if err != nil || r.Edges.Len() != tc.edges || hasCycle(r) != tc.cycle {
 				t.Fatalf("incorrect migration prerequisites: %+v, %v", r, err)
 			}
-			if tc.edges == 1 && len(tc.tables) == 1 && r.Edges[0].To != gateway {
-				t.Fatalf("kept the wrong direction: %+v", r.Edges)
+			if edges := slices.Collect(r.Edges.All()); tc.edges == 1 && len(tc.tables) == 1 && edges[0].To != gateway {
+				t.Fatalf("kept the wrong direction: %+v", edges)
 			}
 		})
 	}
@@ -108,7 +108,7 @@ func TestMutualGroupsStayCyclic(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, err := BuildMigration([]inventory.Snapshot{s})
-	if err != nil || len(r.Edges) != 2 || len(r.MigrationOrder) != 1 || !hasCycle(r) {
+	if err != nil || r.Edges.Len() != 2 || len(r.MigrationOrder) != 1 || !hasCycle(r) {
 		t.Fatalf("mutual references were ordered: %+v, %v", r, err)
 	}
 }

@@ -45,7 +45,7 @@ func TestStorageReplicaConsumers(t *testing.T) {
 		t.Errorf("standalone replica classified as an Aurora member: %+v, %v", a, err)
 	}
 	g, err := relationships.Build([]inventory.Snapshot{s}, nil, "", false)
-	if err != nil || len(g.Edges) != 0 {
+	if err != nil || g.Edges.Len() != 0 {
 		t.Errorf("unexpected graph edge to an unrelated cluster: %+v, %v", g, err)
 	}
 	if r.Config["replica_source"] != source || r.Config["read_replicas"] != "orders,zulu" {

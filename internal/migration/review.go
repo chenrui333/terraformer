@@ -105,7 +105,7 @@ func Review(source inventory.Snapshot, graph relationships.Report, owners *adopt
 }
 
 func classify(source inventory.Snapshot, graph relationships.Report, owners *adoption.Report, diff comparison.Report, show bool) (Report, map[string]int, error) {
-	r := Report{Version: 1, Nodes: make([]Node, len(graph.Nodes)), Edges: make([]Edge, 0, len(graph.Edges)), Reasons: []string{}, Changes: []Change{}, Coverage: []Coverage{}}
+	r := Report{Version: 1, Nodes: make([]Node, len(graph.Nodes)), Edges: make([]Edge, 0, graph.Edges.Len()), Reasons: []string{}, Changes: []Change{}, Coverage: []Coverage{}}
 	index := make(map[string]int, len(graph.Nodes))
 	for i, n := range graph.Nodes {
 		index[n.Key] = i + 1

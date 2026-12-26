@@ -17,7 +17,7 @@ func TestDOTQuotesLabelsAndComments(t *testing.T) {
 	r := relationships.Report{
 		Coverage: map[string]string{"scope\nother": "incomplete"},
 		Nodes:    []relationships.Node{{Key: key, Ownership: `a\N`}},
-		Edges:    []relationships.Reference{{From: key, To: key, Relation: "uses\"\n\\N"}},
+		Edges:    relationships.ReferencesOf(relationships.Reference{From: key, To: key, Relation: "uses\"\n\\N"}),
 	}
 	var out strings.Builder
 	if err := r.DOT(&out); err != nil {
@@ -68,7 +68,7 @@ func TestGraphScopedSelection(t *testing.T) {
 	}
 	r := build(subnet, false)
 	slices.Reverse(inputs)
-	if !reflect.DeepEqual(r, build("", false)) || !slices.Equal(r.Edges, []relationships.Reference{
+	if !reflect.DeepEqual(r, build("", false)) || !slices.Equal(slices.Collect(r.Edges.All()), []relationships.Reference{
 		{From: subnet, To: canonical, Relation: "legacy", Inferred: true, CrossAccount: true},
 		{From: subnet, To: canonical, Relation: "network", CrossAccount: true},
 		{From: subnet, To: dangling, Relation: "network"},
@@ -77,7 +77,7 @@ func TestGraphScopedSelection(t *testing.T) {
 	}
 	r = build(dangling, true)
 	if len(r.Coverage) != 3 || len(r.Nodes) != 2 || !slices.Contains(r.Nodes, relationships.Node{Key: dangling, Unresolved: true, Dependents: 1}) ||
-		!slices.Equal(r.Edges, []relationships.Reference{{From: subnet, To: dangling, Relation: "network"}}) ||
+		!slices.Equal(slices.Collect(r.Edges.All()), []relationships.Reference{{From: subnet, To: dangling, Relation: "network"}}) ||
 		!reflect.DeepEqual(r.MigrationOrder, []relationships.Group{{Members: []string{subnet}}}) {
 		t.Fatal(r)
 	}
@@ -97,7 +97,7 @@ func TestGraphCycleThroughMissingSecret(t *testing.T) {
 	}
 	r, err := relationships.Build([]inventory.Snapshot{s}, nil, key, true)
 	if err != nil || !reflect.DeepEqual(r.MigrationOrder, []relationships.Group{{Members: []string{key}, Cycle: true}}) ||
-		!slices.Contains(r.Edges, relationships.Reference{From: "kubernetes/cluster/r/Secret/ns%2Fx", To: key, Relation: "generated-by", Inferred: true}) {
+		!slices.Contains(slices.Collect(r.Edges.All()), relationships.Reference{From: "kubernetes/cluster/r/Secret/ns%2Fx", To: key, Relation: "generated-by", Inferred: true}) {
 		t.Fatal(r, err)
 	}
 }
