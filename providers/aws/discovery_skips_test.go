@@ -10,6 +10,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 // A typed, non-ID filter exercises list discovery without selecting siblings.
@@ -30,8 +31,12 @@ func checkDiscoverySkipAt(t *testing.T, kind, id, listedID string, discover func
 			output := captureDiscoveryLog(t)
 			err := discover(t, filter)
 			if exact {
-				if err == nil || !strings.Contains(err.Error(), id) {
-					t.Fatalf("wanted refusal identifying %s, got %v", id, err)
+				if err == nil {
+					t.Fatalf("wanted refusal identifying %s", id)
+				}
+				// The import command prints discovery errors in this form.
+				if shown := importreport.ProviderFailure("resource discovery", err).Error(); !strings.Contains(shown, id) {
+					t.Fatalf("wanted refusal identifying %s, users see %q", id, shown)
 				}
 			} else if err != nil || !strings.Contains(output.String(), listedID) {
 				t.Fatalf("wanted diagnostic for %s, got %q, error %v", listedID, output, err)

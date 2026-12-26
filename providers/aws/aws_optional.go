@@ -43,7 +43,7 @@ func (s *AWSService) skipResource(kind, id, reason string) error {
 		exact = true
 	}
 	if exact {
-		return fmt.Errorf("cannot import aws_%s %q: %s", kind, id, reason)
+		return importreport.Guidance(fmt.Sprintf("cannot import aws_%s %q: %s", kind, id, reason))
 	}
 	log.Printf("Skipping aws_%s %q: %s", kind, id, reason)
 	return nil
