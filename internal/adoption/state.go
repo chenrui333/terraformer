@@ -344,16 +344,16 @@ func (i *instance) resolveProvider(resource string, config *string, keys provide
 	return nil
 }
 
-func (c *comparison) recordOwner(s scope, k key, owner Owner) {
+func (c *comparison) recordOwner(s scope, k key, owner Owner, variants ...string) {
 	if s == snapshotScope(&c.snapshot) {
 		c.owners[k] = append(c.owners[k], owner)
 		return
 	}
 	if c.report.outside == nil {
-		c.report.outside = make(map[scopedClaim][]int)
+		c.report.outside = make(map[scopedClaim][]outsideClaim)
 	}
 	claim := scopedClaim{s, k}
-	c.report.outside[claim] = append(c.report.outside[claim], owner.State)
+	c.report.outside[claim] = append(c.report.outside[claim], outsideClaim{owner.State, variants})
 }
 
 func (c *comparison) addState(data []byte, n int) error {
@@ -527,7 +527,7 @@ func (c *comparison) addState(data []byte, n int) error {
 				} else if validID(typ, stateID) {
 					// The other side can look up any of these observations.
 					for _, id := range i.variants[1:] {
-						c.recordOwner(s, identity(typ, id), owner)
+						c.recordOwner(s, identity(typ, id), owner, i.variants...)
 					}
 				}
 			}
@@ -540,7 +540,7 @@ func (c *comparison) addState(data []byte, n int) error {
 				}
 				continue
 			}
-			c.recordOwner(s, identity(typ, stateID), owner)
+			c.recordOwner(s, identity(typ, stateID), owner, i.variants...)
 		}
 	}
 	if !verified && !bound {

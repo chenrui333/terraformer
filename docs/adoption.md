@@ -112,10 +112,11 @@ These comparisons follow the [AWS provider 6.75.0 read and import contracts](htt
 | IAM role, user and group policy attachments | Principal name (case insensitive) and complete, case-sensitive policy ARN, including its path. The policy must be local or AWS-managed in the same partition. Generated group IDs do not replace the pair. This does not identify inline, aggregate or exclusive policy ownership. |
 | Transit gateway route, table association and propagation | Table ID and canonical destination CIDR or attachment ID. State uses `_` between parts; inventory uses `/`. |
 | SQS queue | Queue ARN. State records a [queue URL](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/sqs/queue.go). Its host supplies the region, and its path the owner account and name. Accepted hosts are `sqs.REGION`, `sqs-fips.REGION`, the legacy `REGION.queue` and `queue.amazonaws.com` (`us-east-1`), with the DNS suffix of the region's partition, including GovCloud and China. Dual-stack `api.aws` names also match. Custom and interface endpoints are unsupported, even with an ARN. `url`, `arn` and `name`, if supplied, must describe the same queue. |
-| EventBridge rule | `rule` on the default bus and `bus/rule` elsewhere, including `aws.partner/…` buses. A [bus ARN in the state ID](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/events/rule.go) is reduced to its name after its account, region and partition agree with the binding. A rule on another account's bus stops the review; review it in that account's scope. |
+| EventBridge rule | `rule` on the default bus and `bus/rule` elsewhere, including `aws.partner/…` buses. A [bus ARN in the state ID](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/events/rule.go) is reduced to its name after its account, region and partition agree with the binding. A rule on another account's bus is not matched here; review it in that account's scope. |
 | Auto Scaling policy | Auto Scaling group and policy name in the policy ARN. State records [only the name as its ID](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/autoscaling/policy.go), so `autoscaling_group_name` is required. The generated ARN component is ignored: recreating a policy changes it, but the provider still reads by group and name. |
 | Load balancer target attachment | Target group ARN, target ID and port. The port must be [recorded in state](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/elbv2/target_group_attachment.go), except for Lambda targets. A recorded zone must agree. If state omits the zone, exactly one observed registration must fit. The generated ID suffix from providers before 6.33 is not compared. |
 | Endpoint service allowed principal | Service ID and exact principal. The provider [reads this pair](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_endpoint_service_allowed_principal.go) and requires a single permission. If the observation has several permission types for one principal, it is unsupported. |
+| KMS key | Key ID. An [imported key ARN](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/kms/key.go) in the state ID is reduced to its key ID. |
 | S3 bucket versioning and server-side encryption configuration | Exact bucket name. An optional `,expected-owner` in state must agree with the binding. This does not prove intentional configuration or rule out an inline setting. |
 | RAM principal and resource associations | Share ARN and the digest of the exact principal or resource from the provider's comma-separated pair. A recipient account is not the share owner. |
 | Route 53 record | Zone, fully qualified name, record type and digest of any routing identifier. Relative names, wildcard or escaped spellings and missing FQDNs are unsupported. Record values and alias targets are not compared. |
@@ -135,7 +136,11 @@ Some state instances still lack the evidence for a match. They remain unsupporte
 - **Target attachment without a port** (except Lambda). The provider then uses the target group's default port, but the health observation does not say whether its port is the default or an override. Neither the attachment row nor its state records that default.
 - **Target attachment with `quic_server_id`.** Inventory does not record the registered server ID.
 - **Allowed principal with a permission type unknown to this version.** Inventory hashes the type and principal together and does not record the [permission ID](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_AllowedPrincipal.html) that providers since 4.0 use as the state ID.
-- **Queue URL on an unrecognized host**, or an Auto Scaling policy without its group.
+- **Queue URL on an unrecognized host** or outside the bound account and region, or an Auto Scaling policy without its group.
+
+An object that cannot be resolved counts as unsupported and does not stop the review of other types. The review stops if two recorded fields resolve to **different** objects, such as a queue URL and the ARN of another queue, or if an ARN contradicts the binding.
+
+In a migration review, the same rules apply to state on the opposite side. If such a state could mean several observations, each is `unsupported` and none is assigned to it.
 
 An allowed principal always has `unknown` ownership, even when a state owner matches: `allowed_principals` on the parent `aws_vpc_endpoint_service` can grant the same principal inline.
 
@@ -158,17 +163,16 @@ Use only non-secret identifiers. No destination is inferred from tags, names, ev
 
 EKS pod association, KMS alias, IAM policy, Route 53 zone and the regional targets below require a bound destination, explicit `caller-account` evidence and no conflicting controller evidence. The association's recorded cluster must agree with the ID. Add-on ownership, reserved `alias/aws/` names and missing or malformed target key IDs prevent proposals. Check that the alias has not been retargeted or recreated since discovery. A state instance with an unsupported identity of the same type also blocks proposals.
 
-Regional types with a stricter check than state matching:
+Two regional types support import and same-type moves only if discovery **inspected their tags**:
 
-| Target | Import | Move | Required evidence |
-| --- | --- | --- | --- |
-| [`aws_db_parameter_group`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/rds/parameter_group.go), [`aws_rds_cluster_parameter_group`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/rds/cluster_parameter_group.go) | Group name | Yes | The observed name equals the ID, the group is explicitly not a default and its family is known and not DocumentDB or Neptune. |
-| [`aws_db_subnet_group`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/rds/subnet_group.go) | No | Yes | The observed name equals the ID. `default…` and `rds-ec2-…` groups are excluded. RDS, DocumentDB and Neptune share these groups, and the observation does not identify which resource type should import one. |
-| [`aws_kms_key`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/kms/key.go) | Key ID | Yes | Customer-managed, enabled or disabled, with AWS-generated material. Replicas, imported material, custom key stores and keys pending deletion are excluded. A multi-Region key must be reported as the primary. |
-| [`aws_secretsmanager_secret`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/secretsmanager/secret.go) | Secret ARN | Yes | The name agrees with the ARN. Service-managed secrets, regional replicas and secrets pending deletion are excluded. The proposal covers neither the value, the policy nor rotation. |
-| [`aws_internet_gateway`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_internet_gateway.go) | `igw-…` | Yes | Exactly one attached VPC that the **same inventory** shows as account-owned in a complete `aws_vpc` collection. This excludes a default VPC's gateway, which EC2 does not label. Check for a separate `aws_internet_gateway_attachment`. |
+| Target | Import key | Required evidence |
+| --- | --- | --- |
+| [`aws_secretsmanager_secret`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/secretsmanager/secret.go) | Secret ARN | The name agrees with the ARN. Service-managed secrets, regional replicas and secrets pending deletion are excluded. The proposal covers neither the value, the policy nor rotation. |
+| [`aws_internet_gateway`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_internet_gateway.go) | `igw-…` | Exactly one attached VPC that the **same inventory** shows as account-owned in a complete `aws_vpc` collection. This excludes a default VPC's gateway, which EC2 does not label. Check for a separate `aws_internet_gateway_attachment`. |
 
-A supplied ARN must name the same object, not only the same account and region. Names of parameter and subnet groups can be reused after deletion: verify that the group has not been recreated since discovery.
+For these types, inventory records which other managers the tags name, never the tags: CloudFormation, Service Catalog, other reserved `aws:` tags, EKS and Kubernetes controllers, Karpenter, ECS, External Secrets (`managed-by=external-secrets`) and any `managed-by` value except Terraform or OpenTofu. Such an object is external and cannot be proposed. If the response did not report tags, or the snapshot predates this check, the proposal is withheld as `unverified_ownership_or_coverage`; rescan first. Untagged management, for example by a script, cannot be detected.
+
+A supplied ARN must name the same object, not only the same account and region.
 
 Two global types also support targeted import and same-type moves. For example, after verifying the account, partition and destination configuration, supply `--bind 1:aws:123456789012:global` and one of:
 
@@ -179,7 +183,7 @@ The reservation covers every module instance at the same configuration address, 
 
 An exact state match alone is not enough. Defaults, service-linked and Identity Center reserved roles, cluster-managed DB instances, DocumentDB and Neptune engines, and conflicting controller evidence preclude proposals. For IAM roles and RDS clusters, verify that the named object has not been replaced or renamed since discovery. No other catalog type gains import or move support just because its state ID is also a valid importer ID.
 
-For `unproven_import_id`, either the inventory key does not work for import or, for a DB subnet group, it does not establish the resource type. Other `withheld` reasons are `unverified_ownership_or_coverage`, `ambiguous_state_ownership`, `cross_state_move`, `tainted_source`, `different_resource_type`, and `source_has_siblings`. Invalid inputs or conflicting targets fail before any report is printed. An offline report cannot authenticate the files or verify live configuration. Review the corresponding configuration and a fresh plan before deciding whether to use a block.
+Other `withheld` reasons are `unverified_ownership_or_coverage`, `unproven_import_id`, `ambiguous_state_ownership`, `cross_state_move`, `tainted_source`, `different_resource_type`, and `source_has_siblings`. Invalid inputs or conflicting targets fail before any report is printed. An offline report cannot authenticate the files or verify live configuration. Review the corresponding configuration and a fresh plan before deciding whether to use a block.
 
 ### Why other valid import IDs are withheld
 
@@ -198,6 +202,9 @@ The [AWS 6.75.0 importers](https://github.com/hashicorp/terraform-provider-aws/t
 | Launch template | `lt-…` is immutable, and tags identify EKS, Karpenter and CloudFormation. Without such a tag ownership stays unknown: the API returns an actor, not an owner. No provider plan fixture covers this type. |
 | EFS file system | `fs-…` is immutable and the owner is reported, but inventory records no creator or tags. No provider plan fixture covers this type. |
 | Elastic IP | `eipalloc-…` imports. The API returns the owner of the attached interface, not of the allocation, and an omitted service-managed flag is not recorded as such. |
+| KMS key | The key ID is immutable, and inventory excludes AWS-managed keys, replicas and pending deletion. `DescribeKey` does not return tags, so a key created by CloudFormation or a controller looks the same as any other customer-managed key. |
+| DB and cluster parameter groups | Both import by name. The describe responses omit tags, so inventory cannot identify a CloudFormation or controller owner. Names can be reused after deletion. |
+| DB subnet group | The name imports as an RDS, DocumentDB or Neptune resource, and the observation identifies neither the service nor, without tags, a controller. |
 | Aurora cluster instance | The identifier imports but can be changed. Inventory does not identify readers that Application Auto Scaling adds and removes. |
 | EKS cluster and node group | The cluster importer uses its name but [assumes bootstrap settings](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/eks/cluster.go) that reads cannot fully recover. `cluster:group` identifies a node group, not who reconciles its desired capacity or launch template. |
 | EKS add-on and identity provider config | `cluster:addon` and `cluster:config` identify children. Listing names does not establish ownership of add-on configuration, pod associations or OIDC settings. |

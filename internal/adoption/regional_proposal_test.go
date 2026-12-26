@@ -4,7 +4,6 @@ package adoption
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 	"testing"
 
@@ -14,21 +13,12 @@ import (
 func TestRegionalProposalProof(t *testing.T) {
 	const (
 		scoped = ":us-east-1:123456789012:"
-		key    = "12345678-1234-1234-1234-123456789abc"
 		secret = "arn:aws:secretsmanager" + scoped + "secret:team/db-AbC123"
 		vpc    = "vpc-0123456789abcdef0"
 	)
 	type edit = func(*inventory.Resource)
-	field := func(name, value string) edit {
-		return func(r *inventory.Resource) {
-			r.Config = maps.Clone(r.Config)
-			r.Config[name] = value
-		}
-	}
 	rename := func(r *inventory.Resource) { r.Name = "other" }
 	unnamed := func(r *inventory.Resource) { r.Name = "" }
-	family := map[string]string{"family": "postgres16", "default_group": "false"}
-	groupEdits := []edit{rename, unnamed, field("default_group", "true"), field("default_group", ""), field("family", ""), field("family", "docdb5.0"), field("family", "neptune1.3")}
 	attached := inventory.Link{Relation: "vpc", Type: "aws_vpc", ID: vpc, Account: testAccount}
 	link := func(change func(*inventory.Link)) edit {
 		return func(r *inventory.Resource) {
@@ -40,19 +30,13 @@ func TestRegionalProposalProof(t *testing.T) {
 	for _, tc := range []struct {
 		kind, arn string
 		resource  inventory.Resource
-		moveOnly  bool
 		edits     []edit
 	}{
-		{"aws_db_parameter_group", "arn:aws:rds" + scoped + "pg:app", inventory.Resource{ID: "app", Name: "app", Config: family}, false, groupEdits},
-		{"aws_rds_cluster_parameter_group", "arn:aws:rds" + scoped + "cluster-pg:app", inventory.Resource{ID: "app", Name: "app", Config: family}, false, groupEdits},
-		{"aws_db_subnet_group", "arn:aws:rds" + scoped + "subgrp:app", inventory.Resource{ID: "app", Name: "app"}, true, []edit{rename, unnamed}},
-		{"aws_kms_key", "arn:aws:kms" + scoped + "key/" + key, inventory.Resource{ID: key, Config: map[string]string{"key_manager": "CUSTOMER", "origin": "AWS_KMS", "key_state": "Enabled"}}, false,
-			[]edit{field("key_manager", "AWS"), field("key_manager", ""), field("origin", "EXTERNAL"), field("origin", ""), field("key_state", "PendingDeletion"), field("key_state", "Unavailable"), field("multi_region_key_type", "REPLICA")}},
-		{"aws_secretsmanager_secret", secret, inventory.Resource{ID: secret, Name: "team/db"}, false,
+		{"aws_secretsmanager_secret", secret, inventory.Resource{ID: secret, Name: "team/db"},
 			[]edit{rename, unnamed, func(r *inventory.Resource) {
 				r.Links = []inventory.Link{{Relation: "primary_secret", Type: "aws_secretsmanager_secret", ID: secret, Region: "us-west-2"}}
 			}}},
-		{"aws_internet_gateway", "arn:aws:ec2" + scoped + "internet-gateway/igw-0123456789abcdef0", inventory.Resource{ID: "igw-0123456789abcdef0", Links: []inventory.Link{attached}}, false,
+		{"aws_internet_gateway", "arn:aws:ec2" + scoped + "internet-gateway/igw-0123456789abcdef0", inventory.Resource{ID: "igw-0123456789abcdef0", Links: []inventory.Link{attached}},
 			[]edit{
 				func(r *inventory.Resource) { r.Links = nil },
 				link(func(l *inventory.Link) { l.Inferred = true }),
@@ -68,7 +52,7 @@ func TestRegionalProposalProof(t *testing.T) {
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			resource := tc.resource
-			resource.Ownership, resource.Evidence = "account", []string{"caller-account"}
+			resource.Ownership, resource.Evidence = "account", []string{"caller-account", inventory.TagsInspected}
 			network := inventory.Collection{Type: "aws_vpc", Status: inventory.Complete, Resources: []inventory.Resource{{ID: vpc, Ownership: "account", Evidence: []string{"caller-account"}}}}
 			owner := tc.kind + ` "attributes":{"id":"` + resource.ID + `","arn":"` + tc.arn + `"}`
 			empty, owned := identityState(t, ""), identityState(t, "", owner)
@@ -102,7 +86,7 @@ func TestRegionalProposalProof(t *testing.T) {
 				t.Fatalf("proposed without a target: %+v", f)
 			}
 			f := review(empty, resource, inventory.Complete, network, target)
-			if want := fmt.Sprintf("import {\n  to = %s.new\n  id = %q\n}", tc.kind, resource.ID); !tc.moveOnly && f.Block != want || tc.moveOnly && (f.Block != "" || f.Withheld != "unproven_import_id") {
+			if want := fmt.Sprintf("import {\n  to = %s.new\n  id = %q\n}", tc.kind, resource.ID); f.Block != want {
 				t.Fatalf("wrong import: %+v", f)
 			}
 			if f := review(owned, resource, inventory.Complete, network, target); f.Block != fmt.Sprintf("moved {\n  from = %[1]s.old0\n  to   = %[1]s.new\n}", tc.kind) {
@@ -111,6 +95,16 @@ func TestRegionalProposalProof(t *testing.T) {
 
 			edits := slices.Concat(tc.edits, []edit{
 				func(r *inventory.Resource) { r.Evidence = nil },
+				func(r *inventory.Resource) { r.Evidence = []string{"caller-account"} }, // An older snapshot, or no tags in the response.
+				func(r *inventory.Resource) { r.Evidence = []string{inventory.TagsInspected} },
+				func(r *inventory.Resource) {
+					r.Ownership, r.Evidence = "account", []string{"caller-account"}
+					r.VetControllers(map[string]string{"managed-by": "external-secrets"})
+				},
+				func(r *inventory.Resource) {
+					r.Ownership, r.Evidence = "account", []string{"caller-account"}
+					r.VetControllers(map[string]string{"aws:cloudformation:stack-name": "app"})
+				},
 				func(r *inventory.Resource) { r.Evidence = []string{"caller-account", "controller-managed"} },
 				func(r *inventory.Resource) { r.Ownership = "unknown" },
 				func(r *inventory.Resource) { r.Ownership = "external" },
@@ -151,20 +145,11 @@ func TestRegionalProposalProof(t *testing.T) {
 
 func TestReservedProposalNames(t *testing.T) {
 	const secrets = "arn:aws:secretsmanager:us-east-1:123456789012:secret:"
-	family := map[string]string{"family": "postgres16", "default_group": "false"}
-	key := map[string]string{"key_manager": "CUSTOMER", "origin": "AWS_KMS", "key_state": "Enabled"}
-	for _, tc := range []struct {
-		kind, id, name string
-		config         map[string]string
-	}{
-		{"aws_db_parameter_group", "default.postgres16", "default.postgres16", family},
-		{"aws_rds_cluster_parameter_group", "default.aurora-postgresql16", "default.aurora-postgresql16", family},
-		{"aws_db_subnet_group", "default-vpc-12345678", "default-vpc-12345678", nil},
-		{"aws_db_subnet_group", "rds-ec2-db-subnet-group-1", "rds-ec2-db-subnet-group-1", nil},
-		{"aws_secretsmanager_secret", secrets + "rds!db-1234-AbC123", "rds!db-1234", nil},
-		{"aws_kms_key", "mrk-00000000000000000000000000000000", "", key},
+	for _, tc := range []struct{ kind, id, name string }{
+		{"aws_secretsmanager_secret", secrets + "rds!db-1234-AbC123", "rds!db-1234"},
+		{"aws_secretsmanager_secret", secrets + "team/db-AbC123", "db"},
 	} {
-		c := inventory.Collection{Type: tc.kind, Status: inventory.Complete, Resources: []inventory.Resource{{ID: tc.id, Name: tc.name, Config: tc.config, Ownership: "account", Evidence: []string{"caller-account"}}}}
+		c := inventory.Collection{Type: tc.kind, Status: inventory.Complete, Resources: []inventory.Resource{{ID: tc.id, Name: tc.name, Ownership: "account", Evidence: []string{"caller-account", inventory.TagsInspected}}}}
 		s := identitySnapshot(t, "us-east-1", c)
 		for _, path := range []string{identityState(t, ""), identityState(t, "", tc.kind+` "attributes":{"id":"`+tc.id+`"}`)} {
 			r, err := CompareSnapshot(s, []string{path}, []string{"1:aws:123456789012:us-east-1"}, []string{"1:" + tc.kind + ".new=" + tc.id}, "")
@@ -179,6 +164,7 @@ func TestWithheldProposalTypes(t *testing.T) {
 	for _, kind := range []string{
 		"aws_ecr_repository", "aws_dynamodb_table", "aws_sqs_queue", "aws_nat_gateway", "aws_vpc_endpoint", "aws_launch_template",
 		"aws_efs_file_system", "aws_iam_instance_profile", "aws_s3_bucket", "aws_cloudwatch_log_group", "aws_eip", "aws_rds_cluster_instance",
+		"aws_kms_key", "aws_db_parameter_group", "aws_rds_cluster_parameter_group", "aws_db_subnet_group",
 		"aws_cloudwatch_event_rule", "aws_autoscaling_policy", "aws_lb_target_group_attachment", "aws_vpc_endpoint_service_allowed_principal",
 	} {
 		if spec, ok := inventory.Lookup(kind); !ok || spec.StateID == nil {

@@ -42,7 +42,7 @@ type Finding struct {
 type Report struct {
 	// LineageIDs are local join keys only, never state addresses or labels.
 	LineageIDs  []string `json:"-"`
-	outside     map[scopedClaim][]int
+	outside     map[scopedClaim][]outsideClaim
 	Version     int       `json:"version"`
 	Region      string    `json:"region"`
 	Summary     []Group   `json:"summary"`
@@ -56,21 +56,48 @@ type scopedClaim struct {
 	key
 }
 
-// OutsideStates preserves verified alias claims without exposing state addresses.
-func (r *Report) OutsideStates(account, region, kind, id string) []int {
-	if r == nil {
-		return nil
-	}
-	s, k := scope{Account: account, Region: region}, identity(kind, id)
-	states := r.outside[scopedClaim{s, k}]
-	if base, ok := unzoned(k); ok {
-		if more := r.outside[scopedClaim{s, base}]; len(more) > 0 {
-			states = slices.Concat(states, more)
+// Variants list every inventory key that the claim can mean.
+type outsideClaim struct {
+	state    int
+	variants []string
+}
+
+// OutsideClaims resolves alias claims against a normalized collection from
+// the scope that they name, without exposing state addresses. A claim that
+// fits several observations owns none of them, but makes each ambiguous.
+func (r *Report) OutsideClaims(col *inventory.Collection) func(account, region, id string) (states []int, ambiguous bool) {
+	counts := registrations(col)
+	return func(account, region, id string) (states []int, ambiguous bool) {
+		if r == nil {
+			return nil, false
+		}
+		s, k := scope{Account: account, Region: region}, identity(col.Type, id)
+		for _, claim := range r.outside[scopedClaim{s, k}] {
+			if counts[k] > 1 {
+				ambiguous = true
+			} else if _, n := observedVariants(col, claim.variants); n > 1 {
+				ambiguous = true
+			} else {
+				states = append(states, claim.state)
+			}
+		}
+		if base, ok := unzoned(k); ok {
+			for _, claim := range r.outside[scopedClaim{s, base}] {
+				if counts[base] > 1 {
+					ambiguous = true
+				} else {
+					states = append(states, claim.state)
+				}
+			}
 			slices.Sort(states)
 		}
+		return states, ambiguous
 	}
-	return states
 }
+
+// CanonicalID returns the part of an inventory ID that identifies the remote
+// object across observations. Every ownership comparison must use it.
+func CanonicalID(kind, id string) string { return identity(kind, id).id }
 
 func (r Report) Human(w io.Writer) error {
 	var out strings.Builder
@@ -369,7 +396,7 @@ func (c *comparison) reconcile() error {
 			}
 			if t, ok := c.targets[k]; ok {
 				w := &c.workspaces[t.state-1]
-				if canImport, canMove := ProposalEligibility(col.Type); (canImport || canMove) && !originalType(col.Type) && !w.bound && w.providers == nil {
+				if canImport, _ := ProposalEligibility(col.Type); canImport && !originalType(col.Type) && !w.bound && w.providers == nil {
 					return ambiguousOwnership("catalog target requires --bind or --mapping")
 				}
 				if c.unmatchedState[col.Type] {
@@ -419,7 +446,7 @@ func ownership(typ string, r inventory.Resource) string {
 		return r.Ownership
 	}
 	for _, code := range r.Evidence {
-		if code != "caller-account" {
+		if code != "caller-account" && code != inventory.TagsInspected {
 			return "unknown"
 		}
 	}
@@ -512,7 +539,6 @@ func (f *Finding) suggest(t slot, r inventory.Resource, s *inventory.Snapshot, o
 		f.Withheld = "unverified_ownership_or_coverage"
 	case f.Status == "unmanaged":
 		// DbiResourceId is a state key, not proof of the current DB identifier.
-		// A subnet group does not identify which service should import it.
 		if !canImport {
 			f.Withheld = "unproven_import_id"
 			return

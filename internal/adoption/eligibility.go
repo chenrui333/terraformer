@@ -18,13 +18,8 @@ func ProposalEligibility(typ string) (canImport, canMove bool) {
 	}
 	switch typ {
 	case "aws_eks_pod_identity_association", "aws_kms_alias", "aws_iam_policy", "aws_route53_zone",
-		"aws_db_parameter_group", "aws_rds_cluster_parameter_group", "aws_internet_gateway",
-		"aws_kms_key", "aws_secretsmanager_secret":
+		"aws_internet_gateway", "aws_secretsmanager_secret":
 		return spec.ImportByID, true
-	case "aws_db_subnet_group":
-		// RDS, DocumentDB and Neptune resources can all import the same name.
-		// Only an existing state owner proves the intended type.
-		return false, true
 	default:
 		original := originalType(typ)
 		return original && spec.ImportByID, original
@@ -54,22 +49,10 @@ func verifiedTarget(typ string, r inventory.Resource, s *inventory.Snapshot) boo
 			!strings.HasPrefix(path, "/aws-service-role/") && !strings.HasPrefix(path, "/aws-reserved/")
 	case "aws_route53_zone":
 		return len(r.Evidence) > 0 && r.Name != "" && r.Config["private"] == "false"
-	case "aws_db_parameter_group", "aws_rds_cluster_parameter_group":
-		family := strings.ToLower(r.Config["family"])
-		return len(r.Evidence) > 0 && r.Name == r.ID && r.Config["default_group"] == "false" && !strings.HasPrefix(r.ID, "default") &&
-			family != "" && !strings.HasPrefix(family, "docdb") && !strings.HasPrefix(family, "neptune")
-	case "aws_db_subnet_group":
-		// The RDS console names the groups it sets up for EC2 with the second prefix.
-		return len(r.Evidence) > 0 && r.Name == r.ID && !strings.HasPrefix(strings.ToLower(r.ID), "default") && !strings.HasPrefix(r.ID, "rds-ec2-")
-	case "aws_kms_key":
-		// External material and replicas belong to other resource types.
-		state, multiRegion := r.Config["key_state"], r.Config["multi_region_key_type"]
-		return len(r.Evidence) > 0 && r.Config["key_manager"] == "CUSTOMER" && r.Config["origin"] == "AWS_KMS" &&
-			(state == "Enabled" || state == "Disabled") && multiRegion != "REPLICA" && (multiRegion == "PRIMARY" || !strings.HasPrefix(r.ID, "mrk-"))
 	case "aws_secretsmanager_secret":
 		// The service reserves "!" for secrets that another service manages.
 		// AWS appends a hyphen and six characters to the name in the ARN.
-		return len(r.Evidence) > 0 && r.Name != "" && !strings.Contains(r.Name, "!") && len(r.ID) > 7 && strings.HasSuffix(r.ID[:len(r.ID)-7], ":secret:"+r.Name) &&
+		return callerVetted(r) && r.Name != "" && !strings.Contains(r.Name, "!") && len(r.ID) > 7 && strings.HasSuffix(r.ID[:len(r.ID)-7], ":secret:"+r.Name) &&
 			!slices.ContainsFunc(r.Links, func(l inventory.Link) bool { return l.Relation == "primary_secret" })
 	case "aws_internet_gateway":
 		// EC2 does not label the default VPC's gateway. Require proof that
@@ -84,9 +67,15 @@ func verifiedTarget(typ string, r inventory.Resource, s *inventory.Snapshot) boo
 			}
 			vpc = l.ID
 		}
-		return len(r.Evidence) > 0 && vpc != "" && accountOwned(s, "aws_vpc", vpc)
+		return callerVetted(r) && vpc != "" && accountOwned(s, "aws_vpc", vpc)
 	}
 	return true
+}
+
+// callerVetted requires both ownership and tag evidence. Discovery records a
+// controller named by a tag as an external owner.
+func callerVetted(r inventory.Resource) bool {
+	return slices.Contains(r.Evidence, "caller-account") && slices.Contains(r.Evidence, inventory.TagsInspected)
 }
 
 func accountOwned(s *inventory.Snapshot, typ, id string) bool {

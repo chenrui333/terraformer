@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package inventory
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestVetControllers(t *testing.T) {
+	for _, tc := range []struct {
+		name, ownership string
+		tags            map[string]string
+		evidence        []string
+	}{
+		{"not reported", "account", nil, []string{"caller-account"}},
+		{"untagged", "account", map[string]string{}, []string{"caller-account", TagsInspected}},
+		{"ordinary", "account", map[string]string{"team": "data", "managed-by": "Terraform", "kubernetes.io/cluster/dev": "shared"}, []string{"caller-account", TagsInspected}},
+		{"External Secrets", "external", map[string]string{"managed-by": "external-secrets", "team": "data"}, []string{"external-secrets-tag"}},
+		{"other manager", "external", map[string]string{"app.kubernetes.io/managed-by": "Helm"}, []string{"managed-by-tag"}},
+		{"manager spelling", "external", map[string]string{"ManagedBy": "pulumi"}, []string{"managed-by-tag"}},
+		{"unnamed manager", "external", map[string]string{"managed_by": ""}, []string{"managed-by-tag"}},
+		{"CloudFormation", "external", map[string]string{"aws:cloudformation:stack-id": "x", "aws:cloudformation:logical-id": "y"}, []string{"cloudformation-stack-tag"}},
+		{"Service Catalog", "external", map[string]string{"aws:servicecatalog:provisionedProductArn": "x"}, []string{"service-catalog-tag"}},
+		{"AWS service", "external", map[string]string{"aws:secretsmanager:owningService": "rds"}, []string{"aws-service-tag"}},
+		{"EKS", "external", map[string]string{"eks:cluster-name": "dev"}, []string{"kubernetes-controller-tag"}},
+		{"node group", "external", map[string]string{"eks:nodegroup-name": "dev"}, []string{"eks-nodegroup-tag"}},
+		{"ECS", "external", map[string]string{"AmazonECSManaged": ""}, []string{"ecs-managed-tag"}},
+		{"Karpenter", "external", map[string]string{"karpenter.sh/nodepool": "dev"}, []string{"karpenter-tag"}},
+		{"owned cluster", "external", map[string]string{"kubernetes.io/cluster/dev": "owned"}, []string{"kubernetes-controller-tag"}},
+		{"Cluster API", "external", map[string]string{"sigs.k8s.io/cluster-api-provider-aws/cluster/dev": "owned"}, []string{"kubernetes-controller-tag"}},
+		{"ACK and Crossplane", "external", map[string]string{"services.k8s.aws/namespace": "dev", "crossplane-kind": "x"}, []string{"kubernetes-controller-tag"}},
+		{"several", "external", map[string]string{"managed-by": "external-secrets", "aws:cloudformation:stack-name": "x"}, []string{"cloudformation-stack-tag", "external-secrets-tag"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := Resource{Ownership: "account", Evidence: []string{"caller-account"}}
+			r.VetControllers(tc.tags)
+			if r.Ownership != tc.ownership || !slices.Equal(r.Evidence, tc.evidence) {
+				t.Fatal(r)
+			}
+		})
+	}
+	// Tags cannot strengthen or replace evidence of foreign ownership.
+	r := Resource{Ownership: "external", OwnerAccount: "210987654321", Evidence: []string{"foreign-account"}}
+	r.VetControllers(map[string]string{"managed-by": "external-secrets"})
+	if !slices.Equal(r.Evidence, []string{"foreign-account"}) {
+		t.Fatal(r)
+	}
+}

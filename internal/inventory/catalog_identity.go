@@ -20,7 +20,7 @@ func init() {
 	}
 	Register("aws_iam_instance_profile", Capability{Service: "iam", Global: true, Fields: []string{"path", "role"}, StateID: regexp.MustCompile(`^[a-zA-Z0-9_+=,.@-]{1,128}$`), ImportByID: true})
 	Register("aws_iam_openid_connect_provider", Capability{Service: "iam", Global: true, StateID: regexp.MustCompile(`^` + partition + `iam::[0-9]{12}:oidc-provider/[A-Za-z0-9_.:/-]+$`)})
-	Register("aws_kms_key", Capability{Service: "kms", Fields: []string{"key_manager", "key_state", "key_spec", "key_usage", "multi_region", "multi_region_key_type", "origin"}, StateID: regexp.MustCompile(`^(?:` + uuid + `|mrk-[0-9a-f]{32})$`), ImportByID: true})
+	Register("aws_kms_key", Capability{Service: "kms", Fields: []string{"key_manager", "key_state", "key_spec", "key_usage", "multi_region", "multi_region_key_type", "origin"}, StateID: regexp.MustCompile(`^(?:` + uuid + `|mrk-[0-9a-f]{32})$`)})
 	Register("aws_kms_alias", Capability{Service: "kms", Fields: []string{"target_key_id"}, StateID: regexp.MustCompile(`^alias/[a-zA-Z0-9_/-]+$`), ImportByID: true})
 	// Managed secrets reserve a ServiceID! prefix before the secret name.
 	Register("aws_secretsmanager_secret", Capability{Service: "secretsmanager", Fields: []string{"rotation_enabled", "kms_key_id"}, StateID: regexp.MustCompile(`^` + partition + `secretsmanager:` + regionAccount + `secret:(?:[A-Za-z0-9-]+!)?[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$`), ImportByID: true})

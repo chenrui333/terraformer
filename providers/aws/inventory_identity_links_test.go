@@ -129,3 +129,28 @@ func TestInventoryIdentityKMSReplica(t *testing.T) {
 		}
 	}
 }
+
+func TestInventoryIdentitySecretControllers(t *testing.T) {
+	const prefix = "arn:aws:secretsmanager:us-east-1:123456789012:secret:"
+	for _, tc := range []struct {
+		name, fields, ownership string
+		evidence                []string
+	}{
+		{"tags not reported", ``, "account", []string{"caller-account"}},
+		{"untagged", `,"Tags":[]`, "account", []string{"caller-account", inventory.TagsInspected}},
+		{"other tags", `,"Tags":[{"Key":"team","Value":"not-for-output"}]`, "account", []string{"caller-account", inventory.TagsInspected}},
+		{"External Secrets", `,"Tags":[{"Key":"managed-by","Value":"external-secrets"},{"Key":"team","Value":"not-for-output"}]`, "external", []string{"external-secrets-tag"}},
+		{"CloudFormation", `,"Tags":[{"Key":"aws:cloudformation:stack-name","Value":"not-for-output"}]`, "external", []string{"cloudformation-stack-tag"}},
+		{"owning service", `,"OwningService":"rds","Tags":[]`, "external", []string{"provider-managed"}},
+		{"pending deletion", `,"DeletedDate":1767225600,"Tags":[]`, "unknown", []string{"pending-deletion"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := identityFixture(t, "aws_secretsmanager_secret", func(*http.Request) (*http.Response, error) {
+				return identityJSON(200, `{"SecretList":[{"ARN":"`+prefix+`team/db-abc123","Name":"team/db"`+tc.fields+`}]}`)
+			})
+			if c.Status != inventory.Complete || len(c.Resources) != 1 || c.Resources[0].Ownership != tc.ownership || !slices.Equal(c.Resources[0].Evidence, tc.evidence) {
+				t.Fatal(c)
+			}
+		})
+	}
+}

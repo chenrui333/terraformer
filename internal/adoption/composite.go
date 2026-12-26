@@ -109,11 +109,7 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 		"aws_sqs_queue", "aws_cloudwatch_event_rule", "aws_autoscaling_policy",
 		"aws_lb_target_group_attachment", "aws_vpc_endpoint_service_allowed_principal":
 	default:
-		service, prefix := directARN(typ)
-		if service != "" && conflicts(arn, s.arn(service)+prefix+id) || service == "rds" && (conflicts(i.Attributes.Name, id) || conflicts(i.Identity.Name, id)) {
-			return "", conflict
-		}
-		return id, nil
+		return i.directKey(typ, s)
 	}
 	var projection struct {
 		Attributes parts `json:"attributes"`

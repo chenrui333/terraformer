@@ -18,6 +18,8 @@ const (
 	testGroup   = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/web/0123456789abcdef"
 	testPolicy  = "arn:aws:autoscaling:us-east-1:123456789012:scalingPolicy:11111111-2222-3333-4444-555555555555:autoScalingGroupName/blue:policyName/cpu"
 	testService = "vpce-svc-0123456789abcdef0"
+	testKey     = "00000000-0000-0000-0000-000000000000"
+	testKeyARN  = "arn:aws:kms:us-east-1:123456789012:key/" + testKey
 	testRole    = "arn:aws:iam::210987654321:role/consumer"
 )
 
@@ -78,11 +80,11 @@ func TestProviderStateIdentities(t *testing.T) {
 		{"FIFO queue", queue, jobs + ".fifo", `"attributes":{"id":"` + url + `jobs.fifo","name":"jobs.fifo"}`, "managed"},
 		{"queue case", queue, jobs, `"attributes":{"id":"` + url + `Jobs"}`, "absent"},
 		{"custom queue endpoint", queue, jobs, `"attributes":{"id":"http://localhost:4566/123456789012/jobs","arn":"` + jobs + `"}`, "unsupported"},
-		{"queue account", queue, jobs, `"attributes":{"id":"https://sqs.us-east-1.amazonaws.com/210987654321/jobs"}`, "error"},
-		{"queue region", queue, jobs, `"attributes":{"id":"https://sqs.us-west-2.amazonaws.com/123456789012/jobs"}`, "error"},
+		{"queue account", queue, jobs, `"attributes":{"id":"https://sqs.us-east-1.amazonaws.com/210987654321/jobs"}`, "unsupported"},
+		{"queue region", queue, jobs, `"attributes":{"id":"https://sqs.us-west-2.amazonaws.com/123456789012/jobs"}`, "unsupported"},
 		{"queue ARN", queue, jobs, `"attributes":{"id":"` + url + `jobs","arn":"` + jobs + `-dlq"}`, "error"},
 		{"queue URL", queue, jobs, `"attributes":{"id":"` + url + `jobs","url":"` + url + `other"}`, "error"},
-		{"queue name", queue, jobs, `"attributes":{"id":"` + url + `jobs","name":"other"}`, "error"},
+		{"queue name", queue, jobs, `"attributes":{"id":"` + url + `jobs","name":"other"}`, "unsupported"},
 		{"queue identity", queue, jobs, `"attributes":{"id":"` + url + `jobs"},"identity":{"url":"` + url + `other"}`, "error"},
 
 		{"default rule", rule, "nightly", `"attributes":{"id":"nightly","name":"nightly","event_bus_name":"default","arn":"` + events + `rule/nightly"}`, "managed"},
@@ -97,10 +99,10 @@ func TestProviderStateIdentities(t *testing.T) {
 		{"unparsable bus", rule, "nightly", `"attributes":{"id":"orders/team/nightly"}`, "unsupported"},
 		{"empty bus", rule, "nightly", `"attributes":{"id":"/nightly"}`, "unsupported"},
 		{"rule bus", rule, "nightly", `"attributes":{"id":"nightly","event_bus_name":"orders"}`, "error"},
-		{"rule name", rule, "nightly", `"attributes":{"id":"nightly","name":"weekly"}`, "error"},
+		{"rule name", rule, "nightly", `"attributes":{"id":"nightly","name":"weekly"}`, "unsupported"},
 		{"rule ARN", rule, "nightly", `"attributes":{"id":"nightly","arn":"` + events + `rule/orders/nightly"}`, "error"},
 		{"foreign bus", rule, "orders/nightly", `"attributes":{"id":"arn:aws:events:us-east-1:210987654321:event-bus/orders/nightly"}`, "error"},
-		{"foreign bus attribute", rule, "orders/nightly", `"attributes":{"id":"orders/nightly","event_bus_name":"arn:aws:events:us-east-1:210987654321:event-bus/orders"}`, "error"},
+		{"foreign bus attribute", rule, "orders/nightly", `"attributes":{"id":"orders/nightly","event_bus_name":"arn:aws:events:us-east-1:210987654321:event-bus/orders"}`, "unsupported"},
 
 		{"policy", policy, testPolicy, `"attributes":{"id":"cpu","name":"cpu","autoscaling_group_name":"blue","arn":"` + testPolicy + `"},"identity":{"autoscaling_group_name":"blue","name":"cpu"}`, "managed"},
 		{"policy without ARN", policy, testPolicy, `"attributes":{"id":"cpu","autoscaling_group_name":"blue"}`, "managed"},
@@ -110,7 +112,7 @@ func TestProviderStateIdentities(t *testing.T) {
 		{"policy without group", policy, testPolicy, `"attributes":{"id":"cpu","name":"cpu"}`, "unsupported"},
 		{"ambiguous slash", policy, testPolicy, `"attributes":{"id":"blue/cpu","autoscaling_group_name":"blue"}`, "unsupported"},
 		{"policy ARN group", policy, testPolicy, `"attributes":{"id":"cpu","autoscaling_group_name":"green","arn":"` + testPolicy + `"}`, "error"},
-		{"policy name", policy, testPolicy, `"attributes":{"id":"cpu","name":"memory","autoscaling_group_name":"blue"}`, "error"},
+		{"policy name", policy, testPolicy, `"attributes":{"id":"cpu","name":"memory","autoscaling_group_name":"blue"}`, "unsupported"},
 		{"policy identity", policy, testPolicy, `"attributes":{"id":"cpu","autoscaling_group_name":"blue"},"identity":{"autoscaling_group_name":"green"}`, "error"},
 
 		{"target", target, testGroup + ",10.0.0.1,80", `"attributes":{"id":"` + testGroup + `,10.0.0.1,80",` + port + `}`, "managed"},
@@ -123,14 +125,19 @@ func TestProviderStateIdentities(t *testing.T) {
 		{"port only in ID", target, testGroup + ",10.0.0.1,80", `"attributes":{"id":"` + testGroup + `,10.0.0.1,80","target_group_arn":"` + testGroup + `","target_id":"10.0.0.1"}`, "unsupported"},
 		{"QUIC target", target, testGroup + ",10.0.0.1,80", `"attributes":{"id":"` + testGroup + `,10.0.0.1,80",` + port + `,"quic_server_id":"0x0123456789abcdef"}`, "unsupported"},
 		{"target ID", target, testGroup + ",10.0.0.1,80", `"attributes":{"id":"` + testGroup + `,10.0.0.2,80",` + port + `}`, "error"},
-		{"target identity", target, testGroup + ",10.0.0.1,80", `"attributes":{"id":"` + testGroup + `,10.0.0.1,80",` + port + `},"identity":{"port":81}`, "error"},
+		{"target identity", target, testGroup + ",10.0.0.1,80", `"attributes":{"id":"` + testGroup + `,10.0.0.1,80",` + port + `},"identity":{"port":81}`, "unsupported"},
+
+		{"KMS key ARN", "aws_kms_key", testKey, `"attributes":{"id":"` + testKeyARN + `","arn":"` + testKeyARN + `"}`, "managed"},
+		{"KMS key ID", "aws_kms_key", testKey, `"attributes":{"id":"` + testKey + `","arn":"` + testKeyARN + `"}`, "managed"},
+		{"KMS alias as key ID", "aws_kms_key", testKey, `"attributes":{"id":"alias/app","arn":"` + testKeyARN + `"}`, "unsupported"},
+		{"KMS sibling ARN", "aws_kms_key", testKey, `"attributes":{"id":"` + testKey + `","arn":"` + testKeyARN + `0"}`, "error"},
 
 		{"permission", grant, memberKey(testService, "vpc-endpoint/"+testRole), `"attributes":{"id":"vpce-svc-perm-0123456789abcdef0",` + permission + `}`, "managed"},
 		{"untyped permission", grant, memberKey(testService, "/"+testRole), `"attributes":{"id":"a-` + testService + `12345",` + permission + `}`, "managed"},
 		{"another principal", grant, memberKey(testService, "vpc-endpoint/*"), `"attributes":{"id":"vpce-svc-perm-0123456789abcdef0",` + permission + `}`, "unsupported"},
 		{"unknown permission type", grant, memberKey(testService, "future/"+testRole), `"attributes":{"id":"vpce-svc-perm-0123456789abcdef0",` + permission + `}`, "unsupported"},
 		{"permission without principal", grant, memberKey(testService, "vpc-endpoint/"+testRole), `"attributes":{"id":"vpce-svc-perm-0123456789abcdef0","vpc_endpoint_service_id":"` + testService + `"}`, "unsupported"},
-		{"permission service", grant, memberKey(testService, "vpc-endpoint/"+testRole), `"attributes":{"id":"a-vpce-svc-1111111112345",` + permission + `}`, "error"},
+		{"permission service", grant, memberKey(testService, "vpc-endpoint/"+testRole), `"attributes":{"id":"a-vpce-svc-1111111112345",` + permission + `}`, "unsupported"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := identitySnapshot(t, "us-east-1", identityRows(tc.kind, tc.observed))
@@ -182,6 +189,9 @@ func TestQueueURLNormalization(t *testing.T) {
 		{"https://cn-north-1.queue.amazonaws.com/123456789012/jobs", "arn:aws-cn:sqs:cn-north-1:123456789012:jobs"},
 		{"https://sqs.us-iso-east-1.c2s.ic.gov/123456789012/jobs", "arn:aws-iso:sqs:us-iso-east-1:123456789012:jobs"},
 
+		{"https443://sqs.us-east-1.amazonaws.com/123456789012/jobs", ""},
+		{"http80://us-east-1.queue.amazonaws.com/123456789012/jobs", ""},
+		{"https://sqs.us-east-1.amazonaws.com:80/123456789012/jobs", ""},
 		{"https://sqs.cn-north-1.amazonaws.com/123456789012/jobs", ""},
 		{"https://sqs.us-east-1.amazonaws.com.cn/123456789012/jobs", ""},
 		{"https://queue.amazonaws.com.cn/123456789012/jobs", ""},
@@ -217,15 +227,21 @@ func TestQueueMatchAcrossPartitions(t *testing.T) {
 	}
 }
 
-func TestProviderIdentityAliasClaims(t *testing.T) {
-	const west = "210987654321"
+func westMapping(t *testing.T) string {
+	t.Helper()
 	const mapping = `{"version":1,"workspaces":[{"state":1,"workspace":"mixed","lineage":"fixture","providers":[
 {"provider":"provider[\"registry.terraform.io/hashicorp/aws\"]","account":"123456789012","region":"us-east-1"},
 {"provider":"provider[\"registry.terraform.io/hashicorp/aws\"].west","account":"210987654321","region":"us-west-2"}]}]}`
-	manifest := filepath.Join(t.TempDir(), "mapping.json")
-	if err := os.WriteFile(manifest, []byte(mapping), 0600); err != nil {
+	path := filepath.Join(t.TempDir(), "mapping.json")
+	if err := os.WriteFile(path, []byte(mapping), 0600); err != nil {
 		t.Fatal(err)
 	}
+	return path
+}
+
+func TestProviderIdentityAliasClaims(t *testing.T) {
+	const west = "210987654321"
+	manifest := westMapping(t)
 	move := strings.NewReplacer("us-east-1", "us-west-2", testAccount, west).Replace
 	group, policy := move(testGroup), move(testPolicy)
 	for _, tc := range []struct{ kind, instance, observed, other string }{
@@ -242,11 +258,11 @@ func TestProviderIdentityAliasClaims(t *testing.T) {
 			if err != nil || r.OutOfScope != 1 || len(r.Findings) != 0 {
 				t.Fatalf("alias changed the local review: %+v, %v", r, err)
 			}
-			if got := r.OutsideStates(west, "us-west-2", kind, tc.observed); !slices.Equal(got, []int{1}) {
+			if got := outsideStates(&r, west, "us-west-2", kind, tc.observed); !slices.Equal(got, []int{1}) {
 				t.Fatalf("lost opposite claim: %v", got)
 			}
 			for _, claim := range [][3]string{{west, "us-west-2", tc.other}, {testAccount, "us-west-2", tc.observed}, {west, "us-east-1", tc.observed}} {
-				if got := r.OutsideStates(claim[0], claim[1], kind, claim[2]); len(got) != 0 {
+				if got := outsideStates(&r, claim[0], claim[1], kind, claim[2]); len(got) != 0 {
 					t.Fatalf("claimed %v: %v", claim, got)
 				}
 			}
@@ -280,7 +296,76 @@ func TestAmbiguousProviderObservations(t *testing.T) {
 					t.Fatalf("guessed an owner or absence: %+v", f)
 				}
 			}
+
+			// The opposite side of a migration resolves the same way.
+			move := strings.NewReplacer("us-east-1", "us-west-2", testAccount, "210987654321").Replace
+			r, err = CompareSnapshot(identitySnapshot(t, "us-east-1", identityRows(tc.kind)), []string{identityState(t, ".west", tc.kind+" "+move(tc.instance))}, nil, nil, westMapping(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows := make([]string, 0, len(tc.observed))
+			for _, id := range tc.observed {
+				rows = append(rows, move(id))
+			}
+			west := identityRows(tc.kind, rows...)
+			slices.SortFunc(west.Resources, func(a, b inventory.Resource) int { return strings.Compare(a.ID, b.ID) })
+			for _, id := range rows {
+				if states, ambiguous := r.OutsideClaims(&west)("210987654321", "us-west-2", id); len(states) != 0 || !ambiguous {
+					t.Fatalf("claimed one of several observations: %v, %t", states, ambiguous)
+				}
+				alone := identityRows(tc.kind, id)
+				if states, ambiguous := r.OutsideClaims(&alone)("210987654321", "us-west-2", id); !slices.Equal(states, []int{1}) || ambiguous {
+					t.Fatalf("lost the only observation: %v, %t", states, ambiguous)
+				}
+			}
 		})
+	}
+}
+
+// Newer readers record that an optional field has no value. Older snapshots
+// omit it. Only the observed ID decides a match, so neither form can turn an
+// unknown port or zone into evidence.
+func TestOptionalFieldsDoNotDecideMatches(t *testing.T) {
+	const lambda = "arn:aws:lambda:us-east-1:123456789012:function:web"
+	const target = "aws_lb_target_group_attachment"
+	attributes := func(member, rest string) string {
+		return target + ` "attributes":{"id":"` + testGroup + `-1","target_group_arn":"` + testGroup + `","target_id":"` + member + `"` + rest + `}`
+	}
+	grant := `aws_vpc_endpoint_service_allowed_principal "attributes":{"id":"vpce-svc-perm-0","vpc_endpoint_service_id":"` + testService + `","principal_arn":"*"}`
+	for _, tc := range []struct {
+		name, observed, instance string
+		fields                   []string
+		managed                  bool
+	}{
+		{"lambda without a port", testGroup + "," + lambda, attributes(lambda, ""), []string{"port", "availability_zone"}, true},
+		{"instance without a zone", testGroup + ",i-12345678,80", attributes("i-12345678", `,"port":80`), []string{"availability_zone"}, true},
+		{"zone only in state", testGroup + ",i-12345678,80", attributes("i-12345678", `,"port":80,"availability_zone":"us-east-1a"`), []string{"availability_zone"}, false},
+		{"port only in state", testGroup + ",i-12345678", attributes("i-12345678", `,"port":80`), []string{"port", "availability_zone"}, false},
+		{"no port on either side", testGroup + ",i-12345678", attributes("i-12345678", ""), []string{"port", "availability_zone"}, false},
+		{"principal without an account", memberKey(testService, "vpc-endpoint/*"), grant, []string{"principal_account"}, true},
+	} {
+		for _, recorded := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/recorded=%t", tc.name, recorded), func(t *testing.T) {
+				kind, _, _ := strings.Cut(tc.instance, " ")
+				c := identityRows(kind, tc.observed)
+				c.Resources[0].Ownership = "unknown"
+				c.Resources[0].Config = map[string]string{}
+				if recorded {
+					for _, field := range tc.fields {
+						c.Resources[0].Config[field] = "(not set)"
+					}
+				}
+				r, err := CompareSnapshot(identitySnapshot(t, "us-east-1", c), []string{identityState(t, "", tc.instance)}, []string{"1:aws:123456789012:us-east-1"}, nil, "")
+				if err != nil || (r.Findings[0].Status == "managed") != tc.managed || (r.Unsupported == 0) != tc.managed {
+					t.Fatalf("%+v, %v", r, err)
+				}
+				for _, f := range r.Findings {
+					if f.Status == "absent" || f.Status == "unmanaged" {
+						t.Fatalf("inferred absence: %+v", f)
+					}
+				}
+			})
+		}
 	}
 }
 
@@ -309,8 +394,27 @@ func TestEquivalentOwnerTypes(t *testing.T) {
 			Config: map[string]string{"key_manager": "CUSTOMER", "origin": "AWS_KMS", "key_state": "Enabled", "multi_region_key_type": "PRIMARY"}}}}
 		path := identityState(t, "", tc.owner+` "attributes":{"id":"`+tc.id+`"}`)
 		r, err := CompareSnapshot(identitySnapshot(t, "us-east-1", c), []string{path}, []string{"1:aws:123456789012:us-east-1"}, []string{"1:" + tc.kind + ".new=" + tc.id}, "")
-		if err != nil || len(r.Findings) != 1 || r.Findings[0].Status != "managed" || r.Findings[0].Withheld != "different_resource_type" || r.Findings[0].Block != "" {
+		if err != nil || len(r.Findings) != 1 || r.Findings[0].Status != "managed" || r.Findings[0].Withheld != "state_matching_only" || r.Findings[0].Block != "" {
 			t.Fatalf("%s: %+v, %v", tc.owner, r, err)
+		}
+	}
+}
+
+// An object that cannot be resolved must not hide the review of other types.
+func TestUnresolvedIdentityKeepsReview(t *testing.T) {
+	const vpc = "vpc-0123456789abcdef0"
+	owner := `aws_vpc "attributes":{"id":"` + vpc + `","arn":"arn:aws:ec2:us-east-1:123456789012:vpc/` + vpc + `"}`
+	for _, odd := range []string{
+		`aws_kms_key "attributes":{"id":"` + testKeyARN + `","arn":"` + testKeyARN + `"}`,
+		`aws_sqs_queue "attributes":{"id":"https://sqs.us-west-2.amazonaws.com/123456789012/jobs"}`,
+		`aws_cloudwatch_event_rule "attributes":{"id":"orders/nightly","event_bus_name":"arn:aws:events:us-east-1:210987654321:event-bus/orders"}`,
+		`aws_autoscaling_policy "attributes":{"id":"cpu","name":"memory","autoscaling_group_name":"blue"}`,
+		`aws_lb_target_group_attachment "attributes":{"id":"imported","target_group_arn":"` + testGroup + `","target_id":"i-12345678","port":80}`,
+		`aws_vpc_endpoint_service_allowed_principal "attributes":{"id":"a-vpce-svc-111111111","vpc_endpoint_service_id":"` + testService + `","principal_arn":"*"}`,
+	} {
+		r, err := CompareSnapshot(identitySnapshot(t, "us-east-1", identityRows("aws_vpc", vpc)), []string{identityState(t, "", owner, odd)}, []string{"1:aws:123456789012:us-east-1"}, nil, "")
+		if err != nil || r.Findings[0].Type != "aws_vpc" || r.Findings[0].Status != "managed" {
+			t.Errorf("%s: %+v, %v", odd, r, err)
 		}
 	}
 }

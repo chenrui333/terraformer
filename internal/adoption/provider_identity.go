@@ -19,22 +19,24 @@ func (s scope) arn(service string) string {
 	return "arn:" + inventory.AWSPartition(s.Region) + ":" + service + ":" + s.Region + ":" + s.Account + ":"
 }
 
-// Types whose state ID is the last component of their ARN. Scope checks
-// alone would accept the ARN of a sibling object.
-func directARN(typ string) (service, prefix string) {
+// directKey rejects the ARN of a sibling object, which scope checks accept.
+func (i *instance) directKey(typ string, s scope) (string, error) {
+	id := i.Attributes.ID
+	var prefix string
 	switch typ {
 	case "aws_internet_gateway":
-		return "ec2", "internet-gateway/"
+		prefix = s.arn("ec2") + "internet-gateway/"
 	case "aws_kms_key":
-		return "kms", "key/"
-	case "aws_db_parameter_group":
-		return "rds", "pg:"
-	case "aws_rds_cluster_parameter_group":
-		return "rds", "cluster-pg:"
-	case "aws_db_subnet_group":
-		return "rds", "subgrp:"
+		// The importer accepts a key ARN and leaves it as the state ID.
+		prefix = s.arn("kms") + "key/"
+		id = strings.TrimPrefix(id, prefix)
+	default:
+		return id, nil
 	}
-	return "", ""
+	if validID(typ, id) && conflicts(i.Attributes.ARN, prefix+id) {
+		return "", conflict
+	}
+	return id, nil
 }
 
 var (
@@ -62,9 +64,8 @@ func queueARN(raw string) string {
 	if err != nil || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawPath != "" {
 		return ""
 	}
-	switch u.Scheme + u.Port() {
-	case "https", "https443", "http", "http80":
-	default:
+	port := map[string]string{"https": "443", "http": "80"}[u.Scheme]
+	if port == "" || u.Port() != "" && u.Port() != port {
 		return ""
 	}
 	host := queueHost.FindStringSubmatch(strings.ToLower(u.Hostname()))
@@ -94,28 +95,41 @@ func queueARN(raw string) string {
 	return scope{Account: path[1], Region: region}.arn("sqs") + path[2]
 }
 
+// The remaining functions project one state object to an inventory key. They
+// return a conflict only if two fields that resolve name different objects.
+// An object that cannot be resolved is unsupported and must not stop the
+// review of others.
+
 // Every provider version records the queue URL as the ID. Recent versions
 // repeat it in url and in the resource identity.
 func (i *instance) queueKey(attribute, identity string, s scope) (string, error) {
-	id := i.Attributes.ID
-	key := queueARN(id)
-	for _, value := range []string{attribute, identity} {
-		if conflicts(value, id) && (key == "" || queueARN(value) != key) {
-			return "", conflict
-		}
-	}
+	key := queueARN(i.Attributes.ID)
 	if key == "" {
 		return "", nil
 	}
-	name, ok := strings.CutPrefix(key, s.arn("sqs"))
-	if !ok || conflicts(i.Attributes.ARN, key) || conflicts(i.Attributes.Name, name) || conflicts(i.Identity.Name, name) {
+	resolved := true
+	for _, value := range []string{attribute, identity} {
+		if value == "" {
+			continue
+		}
+		other := queueARN(value)
+		if conflicts(other, key) {
+			return "", conflict
+		}
+		resolved = resolved && other != ""
+	}
+	if conflicts(i.Attributes.ARN, key) {
 		return "", conflict
+	}
+	name, ok := strings.CutPrefix(key, s.arn("sqs"))
+	if !ok || !resolved || conflicts(i.Attributes.Name, name) || conflicts(i.Identity.Name, name) {
+		return "", nil
 	}
 	return key, nil
 }
 
 // busName resolves the name or ARN that a rule can use for its bus. A bus in
-// another account or region is a conflict: its rules live in that scope.
+// another account or region does not resolve: its rules live in that scope.
 func (s scope) busName(raw string) (string, bool) {
 	if strings.HasPrefix(raw, "arn:") {
 		return strings.CutPrefix(raw, s.arn("events")+"event-bus/")
@@ -133,20 +147,20 @@ func (i *instance) ruleKey(attribute string, s scope) (string, error) {
 		return "", nil
 	}
 	bus, ok := s.busName(id[:max(end, 0)])
-	key := id[end+1:]
-	if !ok || conflicts(i.Attributes.Name, key) || conflicts(i.Identity.Name, key) {
-		return "", conflict
-	}
-	if attribute != "" {
-		if name, ok := s.busName(attribute); !ok || name != bus {
-			return "", conflict
-		}
-	}
+	recorded, known := s.busName(attribute)
+	rule := id[end+1:]
+	key := rule
 	if bus != "default" {
-		key = bus + "/" + key
+		key = bus + "/" + rule
 	}
-	if conflicts(i.Attributes.ARN, s.arn("events")+"rule/"+key) {
+	if !ok || !known || !validID("aws_cloudwatch_event_rule", key) {
+		return "", nil
+	}
+	if attribute != "" && recorded != bus || conflicts(i.Attributes.ARN, s.arn("events")+"rule/"+key) {
 		return "", conflict
+	}
+	if conflicts(i.Attributes.Name, rule) || conflicts(i.Identity.Name, rule) {
+		return "", nil
 	}
 	return key, nil
 }
@@ -155,24 +169,27 @@ func (i *instance) ruleKey(attribute string, s scope) (string, error) {
 // group and name. Terraformer seeds GROUP/NAME before the importer splits it.
 func (i *instance) scalingPolicyKey(group, identity string, s scope) (string, error) {
 	id, name := i.Attributes.ID, i.Attributes.Name
-	if conflicts(identity, group) {
-		return "", conflict
-	}
 	if group == "" || name == "" && strings.HasPrefix(id, group+"/") {
 		return "", nil // A name can itself contain a slash.
 	}
-	name = cmp.Or(name, id)
-	if id != name && id != group+"/"+name || conflicts(i.Identity.Name, name) {
+	if conflicts(identity, group) {
 		return "", conflict
 	}
-	prefix, suffix := s.arn("autoscaling")+"scalingPolicy:", ":autoScalingGroupName/"+group+":policyName/"+name
+	name = cmp.Or(name, id)
+	if id != name && id != group+"/"+name || conflicts(i.Identity.Name, name) {
+		return "", nil
+	}
+	prefix, suffix := s.arn("autoscaling")+"scalingPolicy:", "autoScalingGroupName/"+group+":policyName/"+name
 	if i.Attributes.ARN == "" {
 		// identity ignores this component. It is not part of a match.
-		return prefix + "unrecorded" + suffix, nil
+		return prefix + "unrecorded:" + suffix, nil
+	}
+	if !validID("aws_autoscaling_policy", i.Attributes.ARN) {
+		return "", nil
 	}
 	rest, scoped := strings.CutPrefix(i.Attributes.ARN, prefix)
-	generated, named := strings.CutSuffix(rest, suffix)
-	if !scoped || !named || generated == "" || strings.Contains(generated, ":") {
+	_, recorded, _ := strings.Cut(rest, ":")
+	if !scoped || recorded != suffix {
 		return "", conflict
 	}
 	return i.Attributes.ARN, nil
@@ -182,11 +199,13 @@ func (i *instance) scalingPolicyKey(group, identity string, s scope) (string, er
 // state: an omitted port means the group's default, which the observation
 // does not distinguish from an override. Lambda targets have no port.
 func (i *instance) registrationKey(a, p *parts, s scope, partition *string) (string, error) {
-	if a.TargetGroup == "" || a.Target == "" {
+	if a.TargetGroup == "" || a.Target == "" || !s.acceptARN(a.TargetGroup, partition) {
 		return "", nil
 	}
-	if conflicts(p.TargetGroup, a.TargetGroup) || conflicts(p.Target, a.Target) || p.Port != 0 && p.Port != a.Port ||
-		conflicts(p.TargetZone, a.TargetZone) || conflicts(p.QUIC, a.QUIC) || !s.acceptARN(a.TargetGroup, partition) {
+	id := strings.TrimRight(i.Attributes.ID, ",")
+	recorded := strings.Split(id, ",")
+	if conflicts(p.TargetGroup, a.TargetGroup) || conflicts(p.Target, a.Target) ||
+		len(recorded) > 1 && (recorded[0] != a.TargetGroup || recorded[1] != a.Target) {
 		return "", conflict
 	}
 	key := a.TargetGroup + "," + a.Target
@@ -199,16 +218,10 @@ func (i *instance) registrationKey(a, p *parts, s scope, partition *string) (str
 		}
 		key += "," + a.TargetZone
 	}
-	id := strings.TrimRight(i.Attributes.ID, ",")
-	switch {
-	case id == key:
-	case strings.HasPrefix(id, key+","):
-		return "", nil // The ID has parts that the provider will not read.
-	case !strings.HasPrefix(id, a.TargetGroup+"-"):
-		// Before 6.33 the provider generated a unique suffix instead.
-		return "", conflict
-	}
-	if a.QUIC != "" || a.Port == 0 && !strings.Contains(a.Target, ":lambda:") {
+	// Before 6.33 the provider generated a unique suffix instead.
+	if id != key && !strings.HasPrefix(id, a.TargetGroup+"-") ||
+		p.Port != 0 && p.Port != a.Port || conflicts(p.TargetZone, a.TargetZone) ||
+		a.QUIC != "" || p.QUIC != "" || a.Port == 0 && !strings.Contains(a.Target, ":lambda:") {
 		return "", nil
 	}
 	return key, nil
@@ -272,7 +285,7 @@ func (i *instance) permissionKey(service, principal string) (string, error) {
 		return "", nil
 	}
 	if rest, ok := strings.CutPrefix(i.Attributes.ID, "a-"); ok && !strings.HasPrefix(rest, service) {
-		return "", conflict
+		return "", nil
 	}
 	// State lacks the permission type included in the inventory digest.
 	for _, kind := range []string{"vpc-endpoint", "transit-gateway-attachment", ""} {
@@ -281,25 +294,30 @@ func (i *instance) permissionKey(service, principal string) (string, error) {
 	return i.variants[0], nil
 }
 
-// observedVariant selects the only spelling present in the inventory. Two
-// permissions for one principal are ambiguous, as they are to the provider.
-func (c *comparison) observedVariant(typ string, variants []string) string {
-	found := variants[0]
-	matches := 0
-	for _, col := range c.snapshot.Collections {
-		if col.Type != typ {
-			continue
+// observedVariants counts the keys present in a normalized collection and
+// returns the last. Two permissions for one principal are ambiguous, as they
+// are to the provider.
+func observedVariants(col *inventory.Collection, variants []string) (found string, count int) {
+	for _, id := range variants {
+		if _, ok := slices.BinarySearchFunc(col.Resources, id, func(r inventory.Resource, id string) int { return cmp.Compare(r.ID, id) }); ok {
+			found = id
+			count++
 		}
-		for _, id := range variants {
-			// Normalize sorted the resources by ID.
-			if _, ok := slices.BinarySearchFunc(col.Resources, id, func(r inventory.Resource, id string) int { return cmp.Compare(r.ID, id) }); ok {
-				found = id
-				matches++
+	}
+	return found, count
+}
+
+func (c *comparison) observedVariant(typ string, variants []string) string {
+	for n := range c.snapshot.Collections {
+		if col := &c.snapshot.Collections[n]; col.Type == typ {
+			switch found, count := observedVariants(col, variants); count {
+			case 0:
+			case 1:
+				return found
+			default:
+				return ""
 			}
 		}
 	}
-	if matches > 1 {
-		return ""
-	}
-	return found
+	return variants[0]
 }

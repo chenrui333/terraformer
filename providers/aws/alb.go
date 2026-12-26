@@ -16,6 +16,7 @@ import (
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
+	"github.com/chenrui333/terraformer/internal/inventory"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -26,13 +27,7 @@ type AlbGenerator struct {
 }
 
 func kubernetesELBTag(tag types.Tag) bool {
-	key := StringValue(tag.Key)
-	switch key {
-	case "elbv2.k8s.aws/cluster", "eks:eks-cluster-name", "kubernetes.io/service-name", "kubernetes.io/ingress-name",
-		"ingress.k8s.aws/stack", "ingress.k8s.aws/resource", "service.k8s.aws/stack", "service.k8s.aws/resource":
-		return true
-	}
-	return strings.HasPrefix(key, "kubernetes.io/cluster/") && StringValue(tag.Value) == "owned"
+	return inventory.KubernetesTag(StringValue(tag.Key), StringValue(tag.Value))
 }
 
 // ELB accepts at most 20 ARNs per DescribeTags request. Missing tag

@@ -3,6 +3,7 @@
 package migration
 
 import (
+	"net/url"
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/adoption"
@@ -107,9 +108,13 @@ func (r *Report) checkAliases(snapshot inventory.Snapshot, opposite *adoption.Re
 	if opposite == nil || opposite.OutOfScope == 0 {
 		return
 	}
+	type claims = func(account, region, id string) ([]int, bool)
 	byType := make(map[string][]inventory.Resource, len(snapshot.Collections))
-	for _, c := range snapshot.Collections {
+	claimed := make(map[string]claims, len(snapshot.Collections))
+	for i := range snapshot.Collections {
+		c := &snapshot.Collections[i]
 		byType[c.Type] = c.Resources
+		claimed[c.Type] = opposite.OutsideClaims(c)
 	}
 	for i := range r.Nodes {
 		n := &r.Nodes[i]
@@ -121,7 +126,13 @@ func (r *Report) checkAliases(snapshot inventory.Snapshot, opposite *adoption.Re
 		if res.OwnerAccount != "" {
 			account = res.OwnerAccount
 		}
-		n.OtherStates = opposite.OutsideStates(account, snapshot.Region, n.Type, res.ID)
+		var ambiguous bool
+		n.OtherStates, ambiguous = claimed[n.Type](account, snapshot.Region, res.ID)
+		if ambiguous {
+			// The other state owns one of several observations.
+			n.mark("unsupported")
+			r.flag("unsupported", 5)
+		}
 		if len(n.OtherStates) == 0 {
 			continue
 		}
@@ -137,23 +148,20 @@ func (r *Report) checkAliases(snapshot inventory.Snapshot, opposite *adoption.Re
 	}
 }
 
+// physicalKey reduces a graph key to the object that adoption would match.
 func physicalKey(key, kind string) string {
-	switch kind {
-	case "aws_iam_role":
-		return strings.ToLower(key)
-	case "aws_iam_role_policy_attachment", "aws_iam_user_policy_attachment", "aws_iam_group_policy_attachment":
-		// Identity.Key escapes the slash between principal and policy ARN.
-		// Only the principal is case-insensitive, not the policy path or name.
-		start := strings.LastIndexByte(key, '/') + 1
-		if end := strings.Index(key[start:], "%2F"); end >= 0 {
-			return key[:start] + strings.ToLower(key[start:start+end]) + key[start+end:]
-		}
-	case "aws_dynamodb_global_table":
+	if kind == "aws_dynamodb_global_table" {
 		// The regional list exposes one legacy table in each replica region.
 		// Replace only the region component of provider/account/region/type/id.
 		parts := strings.SplitN(key, "/", 5)
 		parts[2] = inventory.AWSPartition(parts[2])
 		return strings.Join(parts, "/")
 	}
-	return key
+	// Identity.Key escapes slashes inside each component.
+	start := strings.LastIndexByte(key, '/') + 1
+	id, err := url.QueryUnescape(key[start:])
+	if err != nil {
+		return key
+	}
+	return key[:start] + url.QueryEscape(adoption.CanonicalID(kind, id))
 }
