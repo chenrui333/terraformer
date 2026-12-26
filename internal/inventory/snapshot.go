@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/lazyregexp"
+	"github.com/chenrui333/terraformer/internal/sorting"
 )
 
 const (
@@ -93,7 +94,7 @@ func (s *Snapshot) Normalize() error {
 	if s.Provider == "aws" && (len(s.Account) != 12 || strings.Trim(s.Account, "0123456789") != "" || s.Region != "global" && AWSPartition(s.Region) == "") {
 		return errors.New("invalid AWS inventory scope")
 	}
-	slices.SortFunc(s.Collections, func(a, b Collection) int { return cmp.Compare(a.Type, b.Type) })
+	sorting.Func(s.Collections, func(a, b Collection) int { return cmp.Compare(a.Type, b.Type) })
 	if err := s.normalizeProvenance(); err != nil {
 		return err
 	}
@@ -117,7 +118,7 @@ func (s *Snapshot) Normalize() error {
 		if c.Resources == nil {
 			return errors.New("missing inventory resource list")
 		}
-		slices.SortFunc(c.Resources, func(a, b Resource) int { return cmp.Compare(a.ID, b.ID) })
+		sorting.Func(c.Resources, func(a, b Resource) int { return cmp.Compare(a.ID, b.ID) })
 		for j := range c.Resources {
 			r := &c.Resources[j]
 			if r.ID == "" || strings.TrimSpace(r.ID) != r.ID || j > 0 && c.Resources[j-1].ID == r.ID {
@@ -143,7 +144,7 @@ func (s *Snapshot) Normalize() error {
 					return errors.New("incomplete inventory relationship")
 				}
 			}
-			slices.SortFunc(r.Links, compareLink)
+			sorting.Func(r.Links, compareLink)
 			r.Links = slices.Compact(r.Links)
 		}
 	}

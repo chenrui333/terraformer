@@ -13,6 +13,7 @@ import (
 
 	"github.com/chenrui333/terraformer/internal/inventory"
 	"github.com/chenrui333/terraformer/internal/migration"
+	"github.com/chenrui333/terraformer/internal/sorting"
 )
 
 const (
@@ -285,7 +286,7 @@ func Assess(in Input) Report {
 		k.Count = n
 		r.Counts = append(r.Counts, k)
 	}
-	slices.SortFunc(r.Counts, func(a, b Count) int {
+	sorting.Func(r.Counts, func(a, b Count) int {
 		return cmp.Or(-cmp.Compare(a.Side, b.Side), cmp.Compare(a.Service, b.Service), cmp.Compare(a.Reason, b.Reason))
 	})
 	r.addDecisions(&in.Current, current)
@@ -434,7 +435,7 @@ func (r *Report) addDecisions(report *migration.Report, current [2]side) {
 		gap.Nodes = n
 		r.Evidence.Incomplete = append(r.Evidence.Incomplete, gap)
 	}
-	slices.SortFunc(r.Evidence.Incomplete, func(a, b Gap) int {
+	sorting.Func(r.Evidence.Incomplete, func(a, b Gap) int {
 		return cmp.Or(-cmp.Compare(a.Side, b.Side), cmp.Compare(a.Reason, b.Reason))
 	})
 }
@@ -462,7 +463,7 @@ func freshness(in Input) []Freshness {
 		f.Count = n
 		list = append(list, f)
 	}
-	slices.SortFunc(list, func(a, b Freshness) int {
+	sorting.Func(list, func(a, b Freshness) int {
 		return cmp.Or(-cmp.Compare(a.Side, b.Side), -cmp.Compare(a.Role, b.Role), cmp.Compare(a.Status, b.Status))
 	})
 	return list

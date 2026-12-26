@@ -15,6 +15,7 @@ import (
 
 	"github.com/chenrui333/terraformer/internal/inventory"
 	"github.com/chenrui333/terraformer/internal/relationships"
+	"github.com/chenrui333/terraformer/internal/sorting"
 )
 
 type declaration struct {
@@ -140,7 +141,7 @@ func (r *Report) ApplyPolicy(input io.Reader, now time.Time, source, destination
 		result.flag(reason, code)
 		r.flag(reason, code)
 	}
-	slices.SortFunc(r.Decisions, func(a, b Decision) int {
+	sorting.Func(r.Decisions, func(a, b Decision) int {
 		return cmp.Or(cmp.Compare(a.Side, b.Side), cmp.Compare(a.Node, b.Node), cmp.Compare(a.Classification, b.Classification), cmp.Compare(a.Status, b.Status), cmp.Compare(a.Fingerprint, b.Fingerprint))
 	})
 	for _, side := range []*Report{r, r.Destination} {

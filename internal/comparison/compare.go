@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/sorting"
 )
 
 type Report struct {
@@ -205,7 +206,7 @@ func (report *comparison) compareType(typ string, left, right []inventory.Resour
 	m := report.rules
 	a, b := report.left.positions[typ], report.right.positions[typ]
 	pairs := m.pairs[typ]
-	slices.SortFunc(pairs, func(x, y pair) int { return cmp.Compare(x.LogicalID, y.LogicalID) })
+	sorting.Func(pairs, func(x, y pair) int { return cmp.Compare(x.LogicalID, y.LogicalID) })
 	for _, p := range pairs {
 		i, j := a[p.Left], b[p.Right]
 		f := Finding{Type: typ, LogicalID: p.LogicalID, Left: i, Right: j}

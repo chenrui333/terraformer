@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/sorting"
 )
 
 type Owner struct {
@@ -494,7 +495,7 @@ func (c *comparison) reconcile() error {
 		}
 		remaining = append(remaining, f)
 	}
-	slices.SortFunc(remaining, func(a, b Finding) int {
+	sorting.Func(remaining, func(a, b Finding) int {
 		x, y := a.Owners[0], b.Owners[0]
 		return cmp.Or(cmp.Compare(x.State, y.State), cmp.Compare(x.Address, y.Address), cmp.Compare(a.Status, b.Status), cmp.Compare(a.Type, b.Type))
 	})

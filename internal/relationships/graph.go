@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/sorting"
 )
 
 type Identity struct{ Provider, Account, Region, Type, ID string }
@@ -346,7 +347,7 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 					if !participantsOnly {
 						comparison = refs[start:]
 					}
-					slices.SortFunc(comparison, reference.compare)
+					sorting.Func(comparison, reference.compare)
 					comparison = slices.Compact(comparison)
 					if p := prior.resource; p != nil {
 						if p.Name != r.Name || !maps.Equal(p.Config, r.Config) || !slices.Equal(prior.edges, comparison) {
@@ -395,7 +396,7 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 	for i := range nodes {
 		nodes[i].Dependents = i
 	}
-	slices.SortFunc(nodes, func(a, b Node) int { return cmp.Compare(a.Key, b.Key) })
+	sorting.Func(nodes, func(a, b Node) int { return cmp.Compare(a.Key, b.Key) })
 	position := make([]uint32, len(nodes))
 	for i := range nodes {
 		position[nodes[i].Dependents] = index32(i)
@@ -410,7 +411,7 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 		refs[i] = reference{from: position[ref.from], to: position[ref.to], label: labels[ref.label>>relationShift] | ref.label&(1<<relationShift-1)}
 	}
 	// Keep evidence per relation but count each distinct dependent just once.
-	slices.SortFunc(refs, reference.compare)
+	sorting.Func(refs, reference.compare)
 	refs = slices.Compact(refs)
 	forward, back := adjacency(nodes, refs)
 	var selected []bool
