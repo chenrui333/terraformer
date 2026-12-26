@@ -5,7 +5,7 @@ set -euo pipefail
 export CGO_ENABLED=0 GOWORK=off GOFLAGS=-p=2 LC_ALL=C
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-tags=tfm_select,disable_grpc_modules,grpcnotrace,tfm_kubernetes,tfm_helm,tfm_local
+tags=tfm_select,disable_grpc_modules,grpcnotrace,validator_novalidatefn,tfm_kubernetes,tfm_helm,tfm_local
 flags=(-mod=readonly -trimpath -buildvcs=false -tags="$tags")
 
 measure() {

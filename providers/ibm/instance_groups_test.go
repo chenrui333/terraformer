@@ -68,7 +68,7 @@ func newInstanceGroupTestSession(t *testing.T, routes map[string]http.HandlerFun
 func runInstanceGroups(t *testing.T, g *InstanceGroupGenerator, sess *vpcv1.VpcV1) error {
 	t.Helper()
 	done := make(chan error, 1)
-	go func() { done <- g.handleInstanceGroups(sess) }()
+	go func() { done <- g.handleInstanceGroups(t.Context(), sess) }()
 	select {
 	case err := <-done:
 		return err
@@ -108,29 +108,22 @@ func TestInstanceGroupsPropagateAPIErrors(t *testing.T) {
 	}
 }
 
-func TestInstanceGroupsManagerErrorWaitsForPolicyWorkers(t *testing.T) {
-	routes := instanceGroupRoutes(unnamedManagerBody)
-	routes[instanceGroupsPath] = jsonResponse(`{"instance_groups":[{"id":"ig-1","name":"group","managers":[{"id":"m-1"},{"id":"m-2"}]}]}`)
-	secondManagerFailed := make(chan struct{})
-	routes[instanceGroupManager2Path] = func(w http.ResponseWriter, _ *http.Request) {
-		close(secondManagerFailed)
-		w.WriteHeader(http.StatusInternalServerError)
-	}
-	// Answer m-1's policy only after m-2 has failed, so returning early would
-	// leave this worker running.
-	routes[instanceGroupPolicyPath] = func(w http.ResponseWriter, r *http.Request) {
-		<-secondManagerFailed
-		time.Sleep(100 * time.Millisecond)
-		jsonResponse(instanceGroupPolicyBody)(w, r)
-	}
-
+func TestInstanceGroupsKeepIDOrder(t *testing.T) {
+	routes := instanceGroupRoutes(`{"id":"m-1","policies":[{"id":"p-2"},{"id":"p-1"}]}`)
+	routes[instanceGroupManager2Path] = jsonResponse(`{"id":"m-2"}`)
+	routes[instanceGroupsPath] = jsonResponse(`{"instance_groups":[{"id":"ig-1","name":"group","managers":[{"id":"m-2"},{"id":"m-1"}]}]}`)
+	routes["/instance_groups/ig-1/managers/m-1/policies/p-2"] = jsonResponse(`{"id":"p-2"}`)
 	g := &InstanceGroupGenerator{}
-	err := runInstanceGroups(t, g, newInstanceGroupTestSession(t, routes))
-	if err == nil || !strings.Contains(err.Error(), "error getting InstanceGroup Manager:") {
-		t.Fatalf("expected manager error, got %v", err)
+	if err := runInstanceGroups(t, g, newInstanceGroupTestSession(t, routes)); err != nil {
+		t.Fatal(err)
 	}
-	if _, ok := resourcesByType(g.Resources)["ibm_is_instance_group_manager_policy"]; !ok {
-		t.Fatalf("expected the m-1 policy worker to finish before returning, got %d resources", len(g.Resources))
+	var ids []string
+	for _, r := range g.Resources {
+		ids = append(ids, r.InstanceState.ID)
+	}
+	want := []string{"ig-1", "ig-1/m-1", "ig-1/m-1/p-1", "ig-1/m-1/p-2", "ig-1/m-2"}
+	if !reflect.DeepEqual(ids, want) {
+		t.Fatalf("resources = %v, want %v", ids, want)
 	}
 }
 

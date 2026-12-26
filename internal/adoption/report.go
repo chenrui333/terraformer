@@ -201,6 +201,10 @@ func identity(typ, id string) key {
 	case "aws_iam_role_policy_attachment", "aws_iam_user_policy_attachment", "aws_iam_group_policy_attachment":
 		name, policy, _ := strings.Cut(id, "/")
 		id = strings.ToLower(name) + "/" + policy
+	case "aws_iam_role_policy":
+		// Role names ignore case. Inline policy names do not.
+		role, policy, _ := strings.Cut(id, ":")
+		id = strings.ToLower(role) + ":" + policy
 	case "aws_autoscaling_policy":
 		// Recreating a policy changes its generated ARN component. The
 		// provider still finds the same policy by group and name.

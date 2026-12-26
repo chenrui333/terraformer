@@ -17,9 +17,11 @@ import (
 //
 // The GCS backend uses storage.NewClient (HTTP), not NewGRPCClient, so
 // disable_grpc_modules drops only optional DirectPath and RLS registrations.
-// grpcnotrace drops gRPC's debug pages, which are off by default. Their
-// html/template use makes the linker keep every exported SDK method.
-const ReleaseTags = "disable_grpc_modules,grpcnotrace"
+// grpcnotrace drops gRPC's debug pages, which are off by default.
+// validator_novalidatefn drops the validateFn struct tag, which no dependency
+// uses. Each looks up methods by a runtime name, so the linker would keep
+// every exported SDK method.
+const ReleaseTags = "disable_grpc_modules,grpcnotrace,validator_novalidatefn"
 
 var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
 

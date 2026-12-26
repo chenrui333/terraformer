@@ -22,6 +22,7 @@ func TestCompositeStateOnlyCoverage(t *testing.T) {
 		{"aws_s3_bucket_policy", `"id":"logs--use1-az1--x-s3","bucket":"logs--use1-az1--x-s3"`, "unsupported"},
 		{"aws_s3_bucket_versioning", `"id":"audit","bucket":"audit","versioning_configuration":[{"status":"Disabled"}]`, "unsupported"},
 		{"aws_s3_bucket_server_side_encryption_configuration", `"id":"logs--use1-az1--x-s3","bucket":"logs--use1-az1--x-s3"`, "unsupported"},
+		{"aws_s3_bucket_lifecycle_configuration", `"id":"logs--use1-az1--x-s3","bucket":"logs--use1-az1--x-s3"`, "unsupported"},
 		{"aws_ram_principal_association", `"id":"` + share + `,210987654321","resource_share_arn":"` + share + `","principal":"210987654321"`, "unsupported"},
 		{"aws_ram_resource_association", `"id":"` + share + `,` + subnet + `","resource_share_arn":"` + share + `","resource_arn":"` + subnet + `"`, "unsupported"},
 		{"aws_lb_target_group_attachment", `"id":"` + testGroup + `,i-12345678,80","target_group_arn":"` + testGroup + `","target_id":"i-12345678","port":80`, "unsupported"},

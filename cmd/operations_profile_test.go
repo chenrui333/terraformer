@@ -35,7 +35,7 @@ func TestOperationsProfile(t *testing.T) {
 		}
 		var got []string
 		for _, sub := range cmd.Commands() {
-			if verb == "import" && (sub.Name() == "plan" || sub.Name() == "no-sort") {
+			if verb == "import" && sub.Name() == "plan" {
 				continue
 			}
 			got = append(got, sub.Name())

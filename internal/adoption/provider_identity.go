@@ -374,3 +374,18 @@ func (c *comparison) observedVariant(typ string, variants []string) string {
 	}
 	return variants[0]
 }
+
+// The function name in the ID is spelled as configured, so it can be an ARN.
+// One that already has a qualifier, or is shortened, is left to the provider.
+func (i *instance) functionURLKey(function, qualifier string, s scope) (string, error) {
+	prefix := s.arn("lambda") + "function:"
+	id := strings.TrimPrefix(i.Attributes.ID, prefix)
+	if !validID("aws_lambda_function_url", id) {
+		return "", nil
+	}
+	name, alias, _ := strings.Cut(id, "/")
+	if conflicts(qualifier, alias) || conflicts(function, prefix+name) && (alias == "" || function != prefix+name+":"+alias) {
+		return "", conflict
+	}
+	return id, nil
+}

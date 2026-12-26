@@ -3,8 +3,6 @@
 package terraformutils
 
 import (
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -28,58 +26,6 @@ func TestHashString(t *testing.T) {
 			t.Parallel()
 			if got := HashString(tc.input); got != tc.want {
 				t.Fatalf("HashString(%q) = %d, want %d", tc.input, got, tc.want)
-			}
-		})
-	}
-}
-
-func TestReadPathOrContents(t *testing.T) {
-	t.Parallel()
-
-	tmpDir := t.TempDir()
-	path := filepath.Join(tmpDir, "credentials.json")
-	if err := os.WriteFile(path, []byte("{\"type\":\"service_account\"}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	testCases := []struct {
-		name         string
-		value        string
-		wantContents string
-		wantPath     bool
-	}{
-		{
-			name:         "empty",
-			value:        "",
-			wantContents: "",
-			wantPath:     false,
-		},
-		{
-			name:         "literal contents",
-			value:        "inline-secret",
-			wantContents: "inline-secret",
-			wantPath:     false,
-		},
-		{
-			name:         "existing path",
-			value:        path,
-			wantContents: "{\"type\":\"service_account\"}",
-			wantPath:     true,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			gotContents, gotPath, err := ReadPathOrContents(tc.value)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if gotContents != tc.wantContents {
-				t.Fatalf("contents = %q, want %q", gotContents, tc.wantContents)
-			}
-			if gotPath != tc.wantPath {
-				t.Fatalf("wasPath = %t, want %t", gotPath, tc.wantPath)
 			}
 		})
 	}

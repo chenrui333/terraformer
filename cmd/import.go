@@ -136,11 +136,6 @@ func newImportCmd(run *importRun) *cobra.Command {
 	}
 
 	cmd.AddCommand(newCmdPlanImporter(options))
-	cmd.AddCommand(&cobra.Command{
-		Use:   "no-sort",
-		Short: "Don't sort resources",
-		Long:  "Don't sort resources",
-	})
 	for _, subcommand := range providerImporterSubcommands() {
 		providerCommand := subcommand(options)
 		_ = providerCommand.MarkPersistentFlagRequired("resources")

@@ -221,6 +221,83 @@ after that final validation, not merely after the last expected lane merges.
 If a clean audit finds no metadata or documentation corrections, leave the
 worktree unchanged instead of creating a docs-only record of the no-op.
 
+## Provider lifecycle notices
+
+Reviewed on 2026-12-26. All 44 pinned Terraform providers can still be
+installed, and none of their source repositories is archived. An old release
+alone does not show that a provider is retired. Remove a type when its vendor
+API has ended or no provider version can manage it. Otherwise keep it, document
+the end date, and leave removal to a maintainer.
+
+| Provider or type | Status | Decision |
+| --- | --- | --- |
+| `cloudflare_filter`, `cloudflare_firewall_rule`, `cloudflare_rate_limit` | [Unsupported since 2025-06-15](https://developers.cloudflare.com/waf/reference/legacy/firewall-rules-upgrade/) | Removed; import `cloudflare_ruleset` |
+| `auth0_hook` | [Ends 2027-04-30](https://auth0.com/docs/troubleshoot/product-lifecycle/deprecations-and-migrations) | Remove after the end date |
+| `newrelic_alert_channel` | [REST API v2 ends 2027-07-31](https://docs.newrelic.com/eol/2026/07/eol-07-31-26-rest-api-v2/) | Remove after the end date |
+| `opsgenie` | [Shuts down 2027-12-15](https://www.atlassian.com/software/opsgenie/migration) | Remove after the shutdown |
+| `auth0_rule`, `auth0_rule_config` | [End 2028-01-31](https://auth0.com/docs/troubleshoot/product-lifecycle/deprecations-and-migrations) | Remove after the end date |
+| `pagerduty_ruleset`, `pagerduty_ruleset_rule` | [Ended in the web app on 2025-01-31, API still works](https://support.pagerduty.com/main/docs/rulesets) | Keep for export |
+| `digitalocean_floating_ip` | [Renamed to reserved IP in 2022, API still documented](https://docs.digitalocean.com/reference/api/reference/floating-ips/) | Keep; add `digitalocean_reserved_ip` |
+| `mikrotik` | [Last provider release 2024-07-02](https://registry.terraform.io/providers/ddelnano/mikrotik/latest), one importable type | Candidate for removal |
+| `rabbitmq` | [Provider supports RabbitMQ 3.10 to 3.13](https://github.com/cyrilgdn/terraform-provider-rabbitmq#readme), last release 2025-09-05 | Keep; 4.x is not supported upstream |
+| `opal` | Provider 3.x cannot read back owner members | Keep on 2.0.2 |
+| `panos` | The default importer uses the 1.x provider and a 2023 SDK | Keep; prefer `--panos-v2` for new imports |
+| `xenorchestra` | Provider is active, but discovery uses a 2021 client | Keep; move to `vatesfr/xenorchestra-go-sdk` |
+
+## Provider cost
+
+[Run 51998532011](https://github.com/chenrui333/terraformer/actions/runs/51998532011)
+linked the full Linux/amd64 binary once without each provider. The smallest
+single-provider binary is about 21.4 MiB, almost all of it shared code. Adding
+a provider to the full binary costs much less:
+
+| Providers | Added to the full binary |
+| --- | ---: |
+| `aws` | 60.2 MiB |
+| `azure`, `cloudflare`, `datadog`, `okta` | 8.5 to 14.9 MiB each |
+| `google`, `auth0`, `launchdarkly`, `ibm`, `panos`, `yandex`, `pagerduty` | 2.3 to 5.0 MiB each |
+| `tencentcloud`, `commercetools`, `octopusdeploy`, `gitlab`, `helm`, `kafka`, `ionoscloud`, `digitalocean`, `github` | 1.0 to 1.8 MiB each |
+| The other 22 | 0.8 MiB or less each, 5.7 MiB in total |
+
+Kubernetes and Helm share their API types, so removing only one saves little.
+Removing a rarely used provider does not make the binary noticeably smaller.
+Decide on its lifecycle and maintenance cost instead.
+
+Every published provider binary contains the Google Cloud Storage client for
+remote state. For a local-state build without it, run
+`go run ./build -local PROVIDER`. It saves 5 to 6 MiB.
+
+## Discovery loops
+
+**Pagination.** Providers have their own page loops: `awsPageTokens` and
+`inventoryPages` (AWS), `readGraphPage` (Entra ID), `listWithPaginationOptions`
+and seven query builders (Cloudflare), `eachPage` (GitHub), `cursorPages` (IBM),
+`listAllVultrResources` (Vultr) and `listPages` (Yandex Cloud). They differ in
+safety: the Vultr loop does not detect a repeated cursor, so a faulty response
+could keep it running forever. Do not add another variant. The proposed
+shared helper owns only the loop:
+
+```go
+// Pages discards partial results. It stops on an error, an interrupt or a
+// repeated cursor, and never prints the cursor.
+func Pages[T any, C comparable](ctx context.Context, read func(context.Context, C) (items []T, next C, more bool, err error)) ([]T, error)
+```
+
+Each provider keeps a small adapter for its own totals, links and page sizes.
+Start with Yandex Cloud, Vultr and IBM, which already have this shape.
+
+**Interrupts.** The import command passes its context to services that
+implement `InitResourcesContext`. Only Myra Security, Octopus Deploy and two
+IBM services do. Every other service finishes its current discovery after the
+first interrupt, and a second interrupt ends the process. Implement the method
+in new services and pass the context to every request, instead of calling
+`context.Background()`.
+
+**Concurrency.** Limit parallel requests by a constant, not by the number of
+objects in the account. Return results in listing order, cancel the remaining
+reads on the first error, and do not return while a read is running. `readEach`
+in `providers/ibm` does this.
+
 ## Testing expectations
 
 - Provider source mapping tests.
@@ -261,7 +338,7 @@ another explicit version; it never exempts that resource from the check.
 
 ```sh
 # Use a clean checkout. Export refuses to replace an existing inventory.json.
-TERRAFORMER_EXPORT_INVENTORY=1 go test -tags=disable_grpc_modules,grpcnotrace ./cmd -run '^TestProviderQualificationInventory$' -count=1
+TERRAFORMER_EXPORT_INVENTORY=1 go test -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./cmd -run '^TestProviderQualificationInventory$' -count=1
 python3 tests/providers/qualify.py inventory.json --provider google-beta
 ```
 
