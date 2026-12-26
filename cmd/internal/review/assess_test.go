@@ -53,11 +53,15 @@ func (e evidence) write(name string, value any) string {
 		}
 		data = string(encoded)
 	}
-	path := filepath.Join(e.dir, name)
-	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+	root, err := os.OpenRoot(e.dir)
+	if err != nil {
 		e.t.Fatal(err)
 	}
-	return path
+	defer root.Close()
+	if err := root.WriteFile(name, []byte(data), 0o600); err != nil {
+		e.t.Fatal(err)
+	}
+	return filepath.Join(e.dir, name)
 }
 
 func snapshot(account, day string, ids ...string) object {

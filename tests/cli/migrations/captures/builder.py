@@ -147,8 +147,8 @@ class Capture:
         registry = 'terraform.io' if side == 'source' else 'opentofu.org'
         resources = []
         for claim in claims:
-            unresolved = claim.startswith('!')
-            at, name = claim[1:].split('.') if claim.startswith('@') else (side, claim.lstrip('!'))
+            unresolved, claim = claim.startswith('!'), claim.lstrip('!')
+            at, name = claim[1:].split('.') if claim.startswith('@') else (side, claim)
             o = self.objects[name]
             attributes = {'id': o[at]}
             if o['type'] == 'aws_route53_record':
@@ -189,7 +189,7 @@ class Capture:
         rows = []
         for number, (workspace, claims) in enumerate(view['states'].items(), 1):
             providers = [{'provider': provider, 'account': ACCOUNTS[side], 'region': self.region}]
-            if any(c.startswith('@') for c in claims):
+            if any(c.lstrip('!').startswith('@') for c in claims):
                 providers.append({'provider': provider + '.opposite', 'account': ACCOUNTS[other(side)], 'region': self.region})
             generation = view.get('reviewed_lineage', view.get('lineage', {})).get(workspace, 1)
             rows.append({'state': number, 'workspace': f'private_{workspace}', 'providers': providers,
@@ -258,7 +258,7 @@ class Capture:
     def manifest(args):
         """Restate review arguments as an assess manifest for the same folder."""
         manifest = {'version': 1, 'source': {}, 'destination': {}}
-        for flag, value in zip(args[::2], args[1::2], strict=True):
+        for flag, value in zip(args[::2], args[1::2]):
             name = flag.lstrip('-')
             if name in ('mapping', 'policy'):
                 manifest[name] = value

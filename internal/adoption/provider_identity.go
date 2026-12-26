@@ -4,6 +4,7 @@ package adoption
 
 import (
 	"cmp"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -202,13 +203,13 @@ func (i *instance) registrationKey(a, p *parts, s scope, partition *string) (str
 	if a.TargetGroup == "" || a.Target == "" || !s.acceptARN(a.TargetGroup, partition) {
 		return "", nil
 	}
-	id := strings.TrimRight(i.Attributes.ID, ",")
-	recorded := strings.Split(id, ",")
-	if conflicts(p.TargetGroup, a.TargetGroup) || conflicts(p.Target, a.Target) ||
-		len(recorded) > 1 && (recorded[0] != a.TargetGroup || recorded[1] != a.Target) {
+	id := identity("aws_lb_target_group_attachment", strings.TrimRight(i.Attributes.ID, ",")).id
+	target, recorded := canonicalTarget(a.Target), strings.Split(id, ",")
+	if conflicts(p.TargetGroup, a.TargetGroup) || conflicts(canonicalTarget(p.Target), target) ||
+		len(recorded) > 1 && (recorded[0] != a.TargetGroup || recorded[1] != target) {
 		return "", conflict
 	}
-	key := a.TargetGroup + "," + a.Target
+	key := a.TargetGroup + "," + target
 	if a.Port != 0 {
 		key += "," + strconv.Itoa(a.Port)
 	}
@@ -225,6 +226,15 @@ func (i *instance) registrationKey(a, p *parts, s scope, partition *string) (str
 		return "", nil
 	}
 	return key, nil
+}
+
+// canonicalTarget gives equal IP addresses one spelling. Other targets are
+// instance IDs or ARNs, which have only one.
+func canonicalTarget(target string) string {
+	if address, err := netip.ParseAddr(target); err == nil {
+		return address.String()
+	}
+	return target
 }
 
 // unzoned drops an observed zone from a registration key. AWS detects the
@@ -277,12 +287,23 @@ func (c *comparison) claim(k key, counts map[key]int) []Owner {
 	return owners
 }
 
-// unresolvedClaims reports which unowned rows a state object in this scope
-// could mean but not prove. Call it before any claim is consumed.
+// serviceOf reduces an endpoint permission to the service that grants it.
+func serviceOf(k key) key {
+	service, _, _ := strings.Cut(k.id, "/")
+	return key{k.typ, service}
+}
+
+// unresolvedClaims reports which rows a state object in this scope could mean
+// but not prove, including rows with a proved owner. Call it before any claim
+// is consumed.
 func (c *comparison) unresolvedClaims(col *inventory.Collection, counts map[key]int) func(key) bool {
-	if c.unmatchedState[col.Type] {
-		return func(key) bool { return true }
-	}
+	mayClaim, current := c.report.mayClaim(col.Type), snapshotScope(&c.snapshot)
+	unjoined := c.unjoinedClaims(col, counts)
+	return func(k key) bool { return mayClaim(current, k) || unjoined(k) }
+}
+
+// unjoinedClaims covers claims with a valid key that fits no single row.
+func (c *comparison) unjoinedClaims(col *inventory.Collection, counts map[key]int) func(key) bool {
 	switch col.Type {
 	case "aws_lb_target_group_attachment":
 		// Several registrations fit a state that omits the zone.
@@ -295,17 +316,13 @@ func (c *comparison) unresolvedClaims(col *inventory.Collection, counts map[key]
 	case "aws_vpc_endpoint_service_allowed_principal":
 		// An unobserved claim can have a permission type that this version
 		// does not know. The digest then matches no row of the same service.
-		services := make(map[string]bool)
+		services := make(map[key]bool)
 		for k := range c.owners {
 			if _, count := observedVariants(col, []string{k.id}); k.typ == col.Type && count == 0 {
-				service, _, _ := strings.Cut(k.id, "/")
-				services[service] = true
+				services[serviceOf(k)] = true
 			}
 		}
-		return func(k key) bool {
-			service, _, _ := strings.Cut(k.id, "/")
-			return services[service]
-		}
+		return func(k key) bool { return services[serviceOf(k)] }
 	}
 	return func(key) bool { return false }
 }

@@ -303,16 +303,13 @@ func getS2SPolicies(sess *session.Session, targetTcID string) (map[string][]iamp
 	}
 	accountID := userInfo.userAccount
 
-	listAuthPolicyOptions := iampolicymanagementv1.ListPoliciesOptions{
+	authPolicies, err := listPolicies(iamPolicyClient, iampolicymanagementv1.ListPoliciesOptions{
 		AccountID: core.StringPtr(accountID),
 		Type:      core.StringPtr("authorization"),
-	}
-
-	authPolicyList, _, err := iamPolicyClient.ListPolicies(&listAuthPolicyOptions)
+	})
 	if err != nil {
 		return emptyPolicies, fmt.Errorf("error retrieving authorization policy: %w", err)
 	}
-	authPolicies := authPolicyList.Policies
 
 	s2sPolicies := map[string][]iampolicymanagementv1.PolicyTemplateMetaData{} // map of toolchain id to s2s policies under it
 

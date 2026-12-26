@@ -39,9 +39,9 @@ type Finding struct {
 	Withheld    string  `json:"withheld,omitempty"`
 	// Note qualifies a proposal that the reviewer has to complete.
 	Note string `json:"note,omitempty"`
-	// Unresolved marks an unowned row that a state object of this type and
-	// scope could mean, without enough evidence to join them. The status and
-	// ownership still describe the observation alone.
+	// Unresolved marks a row that another state object of this type and scope
+	// could mean, without enough evidence to join them. The status, owners and
+	// ownership describe only what was proved.
 	Unresolved bool `json:"-"`
 	id         string
 }
@@ -64,6 +64,8 @@ type Report struct {
 	LineageIDs  []string    `json:"-"`
 	Aggregates  []Aggregate `json:"-"`
 	outside     map[scopedClaim][]outsideClaim
+	unresolved  map[partial][]slot
+	unobserved  []slot    // unmatched claims whose absence a scan cannot prove
 	Version     int       `json:"version"`
 	Region      string    `json:"region"`
 	Summary     []Group   `json:"summary"`
@@ -79,20 +81,36 @@ type scopedClaim struct {
 
 // Variants list every inventory key that the claim can mean.
 type outsideClaim struct {
-	state    int
+	slot
 	variants []string
 }
 
 // OutsideClaims resolves alias claims against a normalized collection from
 // the scope that they name, without exposing state addresses. A claim that
-// fits several observations owns none of them, but makes each ambiguous.
+// fits several observations owns none of them, but makes each ambiguous. So
+// does a claim that could not be resolved, whoever else owns the observation.
 func (r *Report) OutsideClaims(col *inventory.Collection) func(account, region, id string) (states []int, ambiguous bool) {
-	counts := registrations(col)
-	return func(account, region, id string) (states []int, ambiguous bool) {
-		if r == nil {
-			return nil, false
+	if r == nil || len(r.outside)+len(r.unresolved) == 0 {
+		return func(string, string, string) ([]int, bool) { return nil, false }
+	}
+	counts, mayClaim := registrations(col), r.mayClaim(col.Type)
+	// As in unresolvedClaims, a permission type may be unknown.
+	services := make(map[scopedClaim]bool)
+	if col.Type == "aws_vpc_endpoint_service_allowed_principal" {
+		for at, claims := range r.outside {
+			if at.typ != col.Type {
+				continue
+			}
+			for _, claim := range claims {
+				if _, n := observedVariants(col, claim.variants); n == 0 {
+					services[scopedClaim{at.scope, serviceOf(at.key)}] = true
+				}
+			}
 		}
+	}
+	return func(account, region, id string) (states []int, ambiguous bool) {
 		s, k := scope{Account: account, Region: region}, identity(col.Type, id)
+		ambiguous = mayClaim(s, k) || services[scopedClaim{s, serviceOf(k)}]
 		for _, claim := range r.outside[scopedClaim{s, k}] {
 			if counts[k] > 1 {
 				ambiguous = true
@@ -188,6 +206,14 @@ func identity(typ, id string) key {
 		if prefix, rest, ok := strings.Cut(id, ":scalingPolicy:"); ok {
 			_, rest, _ = strings.Cut(rest, ":")
 			id = prefix + ":scalingPolicy::" + rest
+		}
+	case "aws_lb_target_group_attachment":
+		// State keeps the configured spelling of an address. AWS returns its own.
+		if group, rest, ok := strings.Cut(id, ","); ok {
+			target, rest, more := strings.Cut(rest, ",")
+			if id = group + "," + canonicalTarget(target); more {
+				id += "," + rest
+			}
 		}
 	}
 	return key{typ, id}
@@ -420,10 +446,10 @@ func (c *comparison) reconcile() error {
 					f.Owners = c.claim(k, counts)
 				}
 				f.classify()
-				if f.Status == "unmanaged" && c.unmatchedState[col.Type] {
+				f.Unresolved = r.OwnerAccount == "" && unresolved(k)
+				if f.Status == "unmanaged" && f.Unresolved {
 					f.Status = "unsupported"
 				}
-				f.Unresolved = len(f.Owners) == 0 && r.OwnerAccount == "" && unresolved(k)
 			}
 			if t, ok := c.targets[k]; ok {
 				w := &c.workspaces[t.state-1]
@@ -459,6 +485,11 @@ func (c *comparison) reconcile() error {
 				f.Status = "unsupported"
 			case unmatchedInventory[k.typ]:
 				f.Status = "unsupported"
+			}
+		}
+		if f.Status == "unsupported" && c.coverage[k.typ] != "" {
+			for _, o := range owners {
+				c.report.unobserved = append(c.report.unobserved, resourceSlot(o.State, o.Address))
 			}
 		}
 		remaining = append(remaining, f)

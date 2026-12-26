@@ -28,6 +28,9 @@ type Observation struct {
 	// were too many. Then ClaimsOmitted counts them.
 	Claims        []Claim `json:"claims,omitzero"`
 	ClaimsOmitted int     `json:"claims_omitted,omitzero"`
+	// Unresolved counts state resources that could own an object of a scanned
+	// type but cannot be matched to one. It never depends on the claims kept.
+	Unresolved int `json:"unresolved_claims,omitzero"`
 }
 
 func observation(s inventory.Snapshot, a *adoption.Report) *Observation {

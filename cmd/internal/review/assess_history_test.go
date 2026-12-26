@@ -169,15 +169,36 @@ func (w *world) scanQueues() {
 		p["read_permissions"].(object)["aws_sqs_queue"] = "sqs:ListQueues"
 	}
 	w.queues = true
-	w.claimQueue(w.rightStates[0], rightAccount, "canary", "sqs.us-east-1.amazonaws.com")
+	w.claimQueue(w.rightStates[0], rightAccount, "canary", "sqs.us-east-1.amazonaws.com", "canary")
 }
+
+const endpoint = "vpce-0123456789abcdef0-canary.sqs.us-east-1.vpce.amazonaws.com"
 
 func queue(account string) string { return "arn:aws:sqs:us-east-1:" + account + ":canary" }
 
-func (w *world) claimQueue(s object, account, name, host string) {
+func (w *world) claimQueue(s object, account, address, host, name string) {
 	url := "https://" + host + "/" + account + "/" + name
-	r := w.resource("aws_sqs_queue", name, url)
+	r := w.resource("aws_sqs_queue", address, url)
 	r["instances"].([]object)[0]["attributes"].(object)["url"] = url
+	add(s, r)
+}
+
+// scanPermissions adds a complete scan that returned no endpoint permission.
+func (w *world) scanPermissions() {
+	const kind, permission = "aws_vpc_endpoint_service_allowed_principal", "ec2:DescribeVpcEndpointServiceConfigurations"
+	for _, s := range []object{w.left, w.right} {
+		s["collections"] = append(s["collections"].([]object), object{"type": kind, "status": "complete", "permission": permission, "resources": []object{}})
+		p := s["provenance"].(object)
+		p["selected_types"] = []string{"aws_vpc", kind}
+		p["read_permissions"].(object)[kind] = permission
+	}
+}
+
+func (w *world) claimPermission(s object, provider string, i int) {
+	r := w.resource("aws_vpc_endpoint_service_allowed_principal", fmt.Sprint("canary", i), "vpce-svc-perm-0123456789abcdef0")
+	attributes := r["instances"].([]object)[0]["attributes"].(object)
+	attributes["vpc_endpoint_service_id"], attributes["principal_arn"] = fmt.Sprint("vpce-svc-0123456789abcdef", i), "*"
+	r["provider"] = provider
 	add(s, r)
 }
 
@@ -288,7 +309,54 @@ var injections = []injection{
 		// the claim could mean the unowned queue but matches nothing.
 		w.scanQueues()
 		for _, i := range ids {
-			w.claimQueue(w.leftStates[0], leftAccount, fmt.Sprint("canary", i), "vpce-0123456789abcdef0-canary.sqs.us-east-1.vpce.amazonaws.com")
+			w.claimQueue(w.leftStates[0], leftAccount, fmt.Sprint("canary", i), endpoint, "canary")
+		}
+	}, false, false},
+	{"unresolved claim beside an owner", "blockers,ownership-conflicts", 2, func(w *world, ids ...int) {
+		w.scanQueues()
+		w.claimQueue(w.leftStates[0], leftAccount, "canary", "sqs.us-east-1.amazonaws.com", "canary")
+		for _, i := range ids {
+			w.claimQueue(w.leftStates[0], leftAccount, fmt.Sprint("canary", i), endpoint, "canary")
+		}
+	}, false, false},
+	{"unresolved claim that matches no row", "blockers,ownership-conflicts", 2, func(w *world, ids ...int) {
+		w.scanQueues()
+		w.claimQueue(w.leftStates[0], leftAccount, "canary", "sqs.us-east-1.amazonaws.com", "canary")
+		for _, i := range ids {
+			w.claimQueue(w.leftStates[0], leftAccount, fmt.Sprint("canary", i), endpoint, fmt.Sprint("gone", i))
+		}
+	}, false, false},
+	{"opposite claim that matches no row", "blockers,ownership-conflicts,incomplete-evidence", 2, func(w *world, ids ...int) {
+		w.scanQueues()
+		w.crossBound = true
+		w.claimQueue(w.leftStates[0], leftAccount, "canary", "sqs.us-east-1.amazonaws.com", "canary")
+		for _, i := range ids {
+			w.claimQueue(w.rightStates[0], leftAccount, fmt.Sprint("canary", i), endpoint, fmt.Sprint("gone", i))
+			added := w.rightStates[0]["resources"].([]object)
+			added[len(added)-1]["provider"] = awsProvider + ".source"
+		}
+	}, false, false},
+	{"unobserved claim that a scan could miss", "blockers,ownership-conflicts", 2, func(w *world, ids ...int) {
+		w.scanPermissions()
+		for _, i := range ids {
+			w.claimPermission(w.leftStates[0], awsProvider, i)
+		}
+	}, false, false},
+	{"unobserved opposite claim that a scan could miss", "blockers,ownership-conflicts,incomplete-evidence", 2, func(w *world, ids ...int) {
+		w.scanPermissions()
+		w.crossBound = true
+		for _, i := range ids {
+			w.claimPermission(w.rightStates[0], awsProvider+".source", i)
+		}
+	}, false, false},
+	{"unresolved claim on the other side", "blockers,ownership-conflicts,incomplete-evidence", 2, func(w *world, ids ...int) {
+		w.scanQueues()
+		w.crossBound = true
+		w.claimQueue(w.leftStates[0], leftAccount, "canary", "sqs.us-east-1.amazonaws.com", "canary")
+		for _, i := range ids {
+			w.claimQueue(w.rightStates[0], leftAccount, fmt.Sprint("canary", i), endpoint, "canary")
+			added := w.rightStates[0]["resources"].([]object)
+			added[len(added)-1]["provider"] = awsProvider + ".source"
 		}
 	}, false, false},
 	{"another manager", "blockers", 1, func(w *world, ids ...int) {
@@ -751,18 +819,20 @@ func TestAssessRejectsInconsistentClaims(t *testing.T) {
 	}
 	run(t, 0, "assess", "--as-of", asOf, "--manifest", now.manifest(rewrite(t, path, func(object) {})))
 	for name, edit := range map[string]func(object){
-		"side reason absent":      inject(claim("state_only", 0)),
-		"node reason absent":      inject(claim("duplicate_ownership", 2)),
-		"node absent":             inject(claim("duplicate_ownership", 99)),
-		"negative node":           inject(claim("duplicate_ownership", -1)),
-		"node reason on the side": inject(claim("duplicate_ownership", 0)),
-		"unknown reason":          inject(claim("canary", 0)),
-		"no subject":              inject(object{"reason": "duplicate_ownership", "node": 1}),
-		"not a digest":            inject(object{"reason": "duplicate_ownership", "node": 1, "subject": "canary"}),
-		"repeated":                func(m object) { set(m, append(claims(m), claims(m)[0])) },
-		"missing":                 func(m object) { set(m, claims(m)[:1]) },
-		"empty":                   func(m object) { set(m, []any{}) },
-		"omitted but present":     func(m object) { m["observation"].(object)["claims_omitted"] = 1000000 },
+		"side reason absent":                inject(claim("state_only", 0)),
+		"node reason absent":                inject(claim("duplicate_ownership", 2)),
+		"node absent":                       inject(claim("duplicate_ownership", 99)),
+		"negative node":                     inject(claim("duplicate_ownership", -1)),
+		"node reason on the side":           inject(claim("duplicate_ownership", 0)),
+		"unknown reason":                    inject(claim("canary", 0)),
+		"no subject":                        inject(object{"reason": "duplicate_ownership", "node": 1}),
+		"not a digest":                      inject(object{"reason": "duplicate_ownership", "node": 1, "subject": "canary"}),
+		"repeated":                          func(m object) { set(m, append(claims(m), claims(m)[0])) },
+		"missing":                           func(m object) { set(m, claims(m)[:1]) },
+		"empty":                             func(m object) { set(m, []any{}) },
+		"omitted but present":               func(m object) { m["observation"].(object)["claims_omitted"] = 1000000 },
+		"unresolved state without a reason": func(m object) { m["observation"].(object)["unresolved_claims"] = 1 },
+		"negative unresolved state":         func(m object) { m["observation"].(object)["unresolved_claims"] = -1 },
 		"few omitted": func(m object) {
 			delete(m["observation"].(object), "claims")
 			m["observation"].(object)["claims_omitted"] = 1
@@ -952,5 +1022,22 @@ func TestDocumentedWorkflow(t *testing.T) {
 				t.Fatalf("stored %q %v", stored, err)
 			}
 		})
+	}
+}
+
+// A list too long to keep must not take the uncertainty with it.
+func TestAssessOmittedClaimsKeepUnresolvedState(t *testing.T) {
+	w := newWorld(t, "2027-03-10")
+	for _, c := range injections {
+		if c.name == "opposite claim that matches no row" {
+			c.inject(w, 0)
+		}
+	}
+	for i := range 100_000 {
+		add(w.rightStates[0], w.resource("aws_iam_role", fmt.Sprint("canary", i), fmt.Sprint("canary", i)))
+	}
+	v := assess(t, 7, w.manifest(""), "--fail-on", "ownership-conflicts")
+	if v.gate("ownership-conflicts") != "not_evaluable" {
+		t.Errorf("%+v", v.Gates)
 	}
 }

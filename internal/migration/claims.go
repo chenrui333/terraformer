@@ -275,6 +275,9 @@ func consistent(outer, side *Report, destination bool) bool {
 		}
 	}
 	o := side.Observation
+	if o.Unresolved < 0 || o.Unresolved > 0 && !carried(nil, "unsupported") && !carried(nil, "state_out_of_scope") {
+		return false
+	}
 	if o.ClaimsOmitted != 0 {
 		return o.ClaimsOmitted > maxClaims && o.Claims == nil
 	}

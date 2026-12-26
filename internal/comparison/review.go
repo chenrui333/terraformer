@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"hash"
 )
 
 // Review summarizes one inventory type in the input scopes. Only observations
@@ -20,23 +19,24 @@ type Review struct {
 	OwnershipReview int    `json:"ownership_review"`
 	Configuration   Parity `json:"configuration"`
 	Readiness       string `json:"readiness"`
-	unobserved      hash.Hash
+	unobserved      [sha256.Size]byte
 }
 
+// omit combines gaps without regard to order: pairs are visited by label, which
+// says nothing about the evidence. No gap repeats within a type.
 func (r *Review) omit(left, right, field string) {
-	if r.unobserved == nil {
-		r.unobserved = sha256.New()
+	for i, b := range sha256.Sum256(fmt.Appendf(nil, "%q", []string{left, right, field})) {
+		r.unobserved[i] ^= b
 	}
-	fmt.Fprintf(r.unobserved, "%q", []string{left, right, field})
 }
 
 // Unobserved identifies the exact set of fields that a migration comparison
 // observed on neither side. It is empty if there are none.
 func (r *Review) Unobserved() string {
-	if r.unobserved == nil {
+	if r.Configuration.Unobserved == 0 {
 		return ""
 	}
-	return hex.EncodeToString(r.unobserved.Sum(nil))
+	return hex.EncodeToString(r.unobserved[:])
 }
 
 // Parity counts fields across paired rows, not resources.

@@ -268,6 +268,12 @@ func Assess(in Input) Report {
 			limits[Change{Side: current[i].name, Kind: "state_only_without_coverage"}] = n
 		}
 	}
+	for i := range current {
+		// No row has to match such a claim, so the rows cannot show them all.
+		if o := current[i].report.Observation; o != nil && o.Unresolved > 0 {
+			limits[Change{Side: current[i].name, Kind: "unresolved_state_claims"}] = o.Unresolved
+		}
+	}
 	for _, f := range freshness(in) {
 		// Without a maximum age, only a time after as-of is wrong by itself.
 		if f.Status != "fresh" && (in.MaxAge > 0 || f.Status == "contradictory") {
