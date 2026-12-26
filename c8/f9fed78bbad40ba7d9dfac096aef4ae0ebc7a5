@@ -1,0 +1,18 @@
+cmd/graph_test.go
+  h_9df9c32c3f321d 141-142,258,282,285
+internal/migration/progress.go
+  h_9df9c32c3f321d 450,456,463
+internal/relationships/index.go
+  h_9df9c32c3f321d 25-28,30,45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c8f9fed78bbad40ba7d9dfac096aef4ae0ebc7a5",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}

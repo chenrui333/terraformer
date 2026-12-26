@@ -1,0 +1,14 @@
+internal/inventory/snapshot.go
+  h_9df9c32c3f321d 8,204-206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5c37372d670a8808c7f695b7196314be4710b761",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
