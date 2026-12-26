@@ -5,6 +5,7 @@ package datadog
 import (
 	"context"
 	"fmt"
+	"regexp"
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
@@ -84,4 +85,24 @@ func (g *SyntheticsTestGenerator) InitResources() error {
 	}
 	g.Resources = g.createResources(tests)
 	return nil
+}
+
+// A test reads this from a variable, which Datadog can keep secret.
+var syntheticsVariable = regexp.MustCompile(`^\{\{[^{}]+\}\}$`)
+
+// PostConvertHook skips tests with a login. Datadog returns the credentials in
+// plain text, and an update without them would remove them.
+func (g *SyntheticsTestGenerator) PostConvertHook() error {
+	return g.SkipRefreshed("datadog_synthetics_test", "its login credentials would be written to configuration and state; use variables for them", func(r *terraformutils.Resource) bool {
+		for _, block := range []string{"request_basicauth.", "api_step.request_basicauth."} {
+			for _, field := range []string{"access_key", "client_secret", "password", "secret", "secret_key", "session_token"} {
+				for _, value := range terraformutils.WalkAndGet(block+field, r.Item) {
+					if text := fmt.Sprint(value); text != "" && !syntheticsVariable.MatchString(text) {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	})
 }
