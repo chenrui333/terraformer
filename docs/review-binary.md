@@ -1,9 +1,11 @@
 # Review-only binary
 
 `terraformer-review` contains only the commands that read local files: `graph`,
-`compare`, `adopt`, `migration-review`, `migration-diff` and `version`. It has no
+`compare`, `adopt`, `migration-review`, `migration-diff`, `assess` and `version`. It has no
 cloud SDKs, HTTP client, plugin launcher or credentials handling. Use it on a
 machine that receives inventories and state snapshots but must not reach a cloud.
+All of them write to standard output. Only `assess --private-report FILE` also
+creates a file, and it never replaces an existing one.
 
 It cannot discover, import, plan, publish or recover anything. It also lacks
 Kubernetes list linking: `--kubernetes-file` with `--cluster-arn` exits 1. Use a
@@ -49,7 +51,9 @@ their local flags, JSON, diagnostics and exit codes. Expect only these differenc
 
 `version` prints `Terraformer X` in both. With `--detailed-exitcode`, 0 is clean,
 1 error, 2 drift, 3 incomplete, 4 invalid mapping, 5 unsupported state and 6
-ambiguous ownership or identity.
+ambiguous ownership or identity. [`assess`](assurance.md#fail-a-build) has no such
+flag. It exits 0 when the assessment completes, 1 on error and 7 if a gate in
+`--fail-on` does not pass.
 
 ## Windows
 

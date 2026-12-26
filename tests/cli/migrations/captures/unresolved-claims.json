@@ -1,0 +1,57 @@
+{
+  "objects": {
+    "jobs": {"type": "aws_sqs_queue", "source": "arn:aws:sqs:us-east-1:111111111111:demo-jobs",
+             "destination": "arn:aws:sqs:us-east-1:222222222222:demo-jobs",
+             "config": {"fifo_queue": "false", "max_receive_count": "(not set)"}},
+    "notices": {"type": "aws_sqs_queue", "source": "arn:aws:sqs:us-east-1:111111111111:demo-notices",
+                "destination": "arn:aws:sqs:us-east-1:222222222222:demo-notices",
+                "config": {"fifo_queue": "false", "max_receive_count": "(not set)"}},
+    "retired": {"type": "aws_sqs_queue", "source": "arn:aws:sqs:us-east-1:111111111111:demo-retired"},
+    "net": {"type": "aws_vpc", "source": "vpc-11111111", "destination": "vpc-22222222",
+            "config": {"cidr": "10.95.0.0/16", "tenancy": "default"}}
+  },
+  "captures": [
+    {
+      "name": "aligned", "review": 0,
+      "assess": {"readiness": "review", "change": "not_compared"},
+      "source": {"observed": ["jobs", "notices", "net"], "states": {"application": ["jobs", "notices", "net"], "operations": []}},
+      "destination": {"observed": ["jobs", "notices", "net"], "states": {"application": ["jobs", "notices", "net"], "operations": []}}
+    },
+    {
+      "name": "second-claim", "review": 5, "diff": 2,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "new-blockers unreviewed-changes blockers",
+                 "not_evaluable": "ownership-conflicts"},
+      "source": {"states": {"application": ["jobs", "notices", "net"], "operations": ["!jobs"]}},
+      "blocked": {"source.jobs": "unsupported"},
+      "report": ["unsupported"],
+      "events": ["source.jobs:new_blocker", "source:review_findings_changed"],
+      "absent_events": ["source.jobs:ownership_changed"]
+    },
+    {
+      "name": "opposite-claim", "review": 3, "diff": 3,
+      "assess": {"readiness": "incomplete", "change": "changed", "fail": "unreviewed-changes blockers incomplete-evidence",
+                 "not_evaluable": "new-blockers ownership-conflicts"},
+      "source": {"states": {"application": ["jobs", "notices", "net"], "operations": []}},
+      "destination": {"states": {"application": ["jobs", "notices", "net"], "operations": ["!@source.jobs"]}},
+      "blocked": {"source.jobs": "unsupported"},
+      "report": ["unsupported", "destination_state_out_of_scope"],
+      "events": ["source.jobs:recurring_blocker"],
+      "absent_events": ["source.jobs:ownership_changed", "source.jobs:cross_state_conflict"]
+    },
+    {
+      "name": "claims-removed", "review": 0, "diff": 2,
+      "assess": {"readiness": "review", "change": "changed", "fail": "unreviewed-changes"},
+      "destination": {"states": {"application": ["jobs", "notices", "net"], "operations": []}},
+      "events": ["source.jobs:blocker_resolved"]
+    },
+    {
+      "name": "unobserved-queue", "review": 5, "diff": 2,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "new-blockers unreviewed-changes blockers",
+                 "not_evaluable": "ownership-conflicts"},
+      "source": {"states": {"application": ["jobs", "notices", "net"], "operations": ["!retired"]}},
+      "report": ["unsupported"],
+      "events": ["source:review_findings_changed"],
+      "absent_events": ["source.jobs:new_blocker", "source.notices:new_blocker"]
+    }
+  ]
+}

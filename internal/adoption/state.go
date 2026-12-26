@@ -354,7 +354,7 @@ func (c *comparison) recordOwner(s scope, k key, owner Owner, variants ...string
 		c.report.outside = make(map[scopedClaim][]outsideClaim)
 	}
 	claim := scopedClaim{s, k}
-	c.report.outside[claim] = append(c.report.outside[claim], outsideClaim{owner.State, variants})
+	c.report.outside[claim] = append(c.report.outside[claim], outsideClaim{resourceSlot(owner.State, owner.Address), variants})
 }
 
 // aggregate records which instances raised a count since the last call. The
@@ -573,6 +573,12 @@ func (c *comparison) addState(data []byte, n int) error {
 			// Verify provider, scope, address and lifecycle before counting
 			// extended state IDs that cannot be joined to the catalog.
 			if !originalType(typ) && !validID(typ, stateID) {
+				if c.report.unresolved == nil {
+					c.report.unresolved = make(map[partial][]slot)
+				}
+				for _, p := range i.mayMean(raw, typ, s) {
+					c.report.unresolved[p] = append(c.report.unresolved[p], resourceSlot(owner.State, owner.Address))
+				}
 				if s == current {
 					c.report.Unsupported++
 					c.unmatchedState[typ] = true
