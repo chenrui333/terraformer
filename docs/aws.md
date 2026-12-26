@@ -233,6 +233,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_cloudformation_stack`
     * `aws_cloudformation_stack_set`
     * `aws_cloudformation_stack_set_instance`
+    * `stack_set_name` of an instance contains the stack set ID. Changing it to the short name replaces the instance.
 *   `cloudfront`
     * `aws_cloudfront_anycast_ip_list`
     * `aws_cloudfront_cache_policy`
@@ -499,8 +500,10 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
 *   `emr`
     * `aws_emr_cluster`
     * `aws_emr_security_configuration`
+    * Only starting, bootstrapping, running and waiting clusters are imported.
 *   `eni`
     * `aws_network_interface`
+    * Interfaces that an AWS service manages are skipped.
 *   `es`
     * `aws_elasticsearch_domain`
     * Only domains running an Elasticsearch engine are imported. Use `opensearch` for OpenSearch engines.
@@ -731,6 +734,8 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_organizations_organizational_unit`
     * `aws_organizations_policy`
     * `aws_organizations_policy_attachment`
+    * Run this from the management account or a delegated administrator. The organization is imported once, with its `o-` ID. Closed accounts and AWS-managed policies are skipped. Attachments of those policies are imported.
+    * Earlier releases wrote one `aws_organizations_organization` for each account. [Recover that state](#recover-organization-state) before you apply anything.
 *   `opensearch`
     * `aws_opensearch_domain`
     * `aws_opensearch_domain_policy`
@@ -1004,6 +1009,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * Subnets shared by another account are skipped.
 *   `swf`
     * `aws_swf_domain`
+    * Deprecated domains are skipped.
 *   `transcribe`
     * `aws_transcribe_language_model`
 *   `transit_gateway`
@@ -1086,8 +1092,26 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_workspaces_directory`
     * `aws_workspaces_ip_group`
     * `aws_workspaces_workspace`
+    * Includes registered directories without a WorkSpace, and pool directories.
 *   `xray`
     * `aws_xray_sampling_rule`
+
+#### Recover organization state
+
+Terraformer 0.20.0 and earlier wrote an `aws_organizations_organization`
+resource for every member account. All of them refer to one organization, so
+destroying any of them can delete it. Do not run `apply` or `destroy` until the
+last step is clean.
+
+1. Back up the state: `terraform state pull > backup.tfstate`.
+2. List the resources: `terraform state list | grep '^aws_organizations_organization\.'`.
+3. Run `terraform state rm ADDRESS` for each one. This changes the state, not AWS.
+4. Remove all those blocks and their outputs. Add one block with
+   `lifecycle { prevent_destroy = true }`. Where a reference meant an account,
+   point it to the matching `aws_organizations_account`.
+5. Import the organization once:
+   `terraform import aws_organizations_organization.NAME "$(aws organizations describe-organization --query Organization.Id --output text)"`.
+6. Continue only if the plan creates, replaces and destroys nothing.
 
 #### Global services
 
