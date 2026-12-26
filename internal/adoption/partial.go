@@ -264,16 +264,17 @@ func (r *Report) UnresolvedClaims(scanned ...inventory.Snapshot) int {
 		resources[at] = true
 	}
 	for i := range scanned {
-		types := make(map[string]bool, len(scanned[i].Collections))
-		for n := range scanned[i].Collections {
-			col := &scanned[i].Collections[n]
+		s := &scanned[i]
+		types := make(map[string]bool, len(s.Collections))
+		for n := range s.Collections {
+			col := &s.Collections[n]
 			types[col.Type] = true
 			if positiveMatchOnly(col.Type) && len(r.outside) > 0 {
-				r.unobservedOutside(&scanned[i], col, resources)
+				r.unobservedOutside(s, col, resources)
 			}
 		}
 		for p, claims := range r.unresolved {
-			if types[p.typ] && p.Account == scanned[i].Account && (p.Region == "" || p.Region == scanned[i].Region) {
+			if types[p.typ] && p.Account == s.Account && (p.Region == "" || p.Region == s.Region) {
 				for _, at := range claims {
 					resources[at] = true
 				}
