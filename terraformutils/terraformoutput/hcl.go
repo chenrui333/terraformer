@@ -160,7 +160,13 @@ type outputRef struct {
 
 func (o outputRef) value() string {
 	typ, name := o.resource.InstanceInfo.Type, o.resource.ResourceName
-	return "${" + typ + "." + name + "." + strings.TrimPrefix(o.name, typ+"_"+name+"_") + "}"
+	key := o.name
+	if rest, ok := strings.CutPrefix(key, typ+"_"); ok {
+		if rest, ok = strings.CutPrefix(rest, name+"_"); ok {
+			key = rest
+		}
+	}
+	return "${" + typ + "." + name + "." + key + "}"
 }
 
 func compareOutputs(a, b outputRef) int { return strings.Compare(a.name, b.name) }
