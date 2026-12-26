@@ -19,7 +19,7 @@ type SSHKeyGenerator struct {
 func (g SSHKeyGenerator) createSSHKeyResources(sshKeyID, sshKeyName string) terraformutils.Resource {
 	resources := terraformutils.NewSimpleResource(
 		sshKeyID,
-		normalizeResourceName(sshKeyName, true),
+		normalizeResourceName(sshKeyName, false),
 		"ibm_is_ssh_key",
 		"ibm",
 		[]string{})
@@ -47,14 +47,13 @@ func (g *SSHKeyGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	keys, err := cursorPages(func(start *string) ([]vpcv1.Key, string, error) {
+	keys, err := cursorPages(func(start *string) (page[vpcv1.Key], error) {
 		list, _, err := vpcclient.ListKeys(&vpcv1.ListKeysOptions{Start: start})
-		if err != nil {
-			return nil, "", err
+		if err != nil || list == nil {
+			return page[vpcv1.Key]{}, pageError(err)
 		}
-		next, err := nextStart(list.Next)
-		return list.Keys, next, err
-	})
+		return vpcPage(list.Keys, list.Next, list.TotalCount)
+	}, func(item *vpcv1.Key) *string { return item.ID })
 	if err != nil {
 		return fmt.Errorf("error fetching SSH Keys: %w", err)
 	}
@@ -62,5 +61,5 @@ func (g *SSHKeyGenerator) InitResources() error {
 	for _, key := range keys {
 		g.Resources = append(g.Resources, g.createSSHKeyResources(*key.ID, *key.Name))
 	}
-	return nil
+	return g.finishInventory()
 }

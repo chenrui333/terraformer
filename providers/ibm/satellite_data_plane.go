@@ -5,7 +5,6 @@ package ibm
 import (
 	"fmt"
 	"os"
-	"reflect"
 	"strings"
 
 	bluemix "github.com/IBM-Cloud/bluemix-go"
@@ -197,166 +196,72 @@ func (g *SatelliteDataPlaneGenerator) InitResources() error {
 		return err
 	}
 
-	start := ""
-	allVPCrecs := []vpcv1.VPC{}
-	for {
-		listVpcsOptions := &vpcv1.ListVpcsOptions{}
-		if start != "" {
-			listVpcsOptions.Start = &start
+	return g.discoverDataPlane(vpcObj, vpcName)
+}
+
+func (g *SatelliteDataPlaneGenerator) discoverDataPlane(client *vpcv1.VpcV1, vpcName string) error {
+	vpcs, err := listVPCs(client, &vpcv1.ListVpcsOptions{})
+	if err != nil {
+		return fmt.Errorf("listing Satellite VPCs: %w", err)
+	}
+	var floatingIPs []vpcv1.FloatingIP
+	loadedIPs := false
+	for _, vpc := range vpcs {
+		if core.StringNilMapper(vpc.Name) != vpcName {
+			continue
 		}
-		vpcs, response, err := vpcObj.ListVpcs(listVpcsOptions)
+		deps := []string{parentID("ibm_is_vpc", *vpc.ID)}
+		g.Resources = append(g.Resources, g.loadVPCResources(*vpc.ID, vpcName))
+		instances, err := listInstances(client, &vpcv1.ListInstancesOptions{VPCID: vpc.ID})
 		if err != nil {
-			return fmt.Errorf("error fetching vpcs %w\n%s", err, response)
+			return fmt.Errorf("listing instances for VPC %s: %w", *vpc.ID, err)
 		}
-
-		start = GetNext(vpcs.Next)
-		allVPCrecs = append(allVPCrecs, vpcs.Vpcs...)
-		if start == "" {
-			break
+		// Floating IPs cannot be filtered by VPC. Fetch once and match only
+		// assigned targets on this VPC's primary interfaces.
+		if !loadedIPs && len(instances) > 0 {
+			floatingIPs, err = listFloatingIps(client, &vpcv1.ListFloatingIpsOptions{})
+			if err != nil {
+				return fmt.Errorf("listing Satellite floating IPs: %w", err)
+			}
+			loadedIPs = true
 		}
-	}
-
-	// VPC & Instances
-	for _, vpc := range allVPCrecs {
-		if *vpc.Name == vpcName {
-			var vpcDependsOn []string
-			vpcDependsOn = append(vpcDependsOn,
-				"ibm_is_vpc."+terraformutils.TfSanitize(*vpc.Name))
-
-			g.Resources = append(g.Resources, g.loadVPCResources(*vpc.ID, *vpc.Name))
-
-			start = ""
-			var allrecs []vpcv1.Instance
-			for {
-				options := &vpcv1.ListInstancesOptions{}
-				if start != "" {
-					options.Start = &start
-				}
-
-				instances, response, err := vpcObj.ListInstances(options)
-				if err != nil {
-					return fmt.Errorf("error fetching Instances %w\n%s", err, response)
-				}
-				start = GetNext(instances.Next)
-				allrecs = append(allrecs, instances.Instances...)
-				if start == "" {
-					break
-				}
+		interfaces := make(map[string]bool, len(instances))
+		for _, instance := range instances {
+			if instance.VPC == nil || instance.VPC.ID == nil || *instance.VPC.ID != *vpc.ID {
+				return fmt.Errorf("instance %s missing or outside VPC %s", *instance.ID, *vpc.ID)
 			}
-
-			// Floating IP
-			start := ""
-			allFloatingIPs := []vpcv1.FloatingIP{}
-			for {
-				floatingIPOptions := &vpcv1.ListFloatingIpsOptions{}
-				if start != "" {
-					floatingIPOptions.Start = &start
-				}
-				floatingIPs, response, err := vpcObj.ListFloatingIps(floatingIPOptions)
-				if err != nil {
-					return fmt.Errorf("error fetching floating IPs %w\n%s", err, response)
-				}
-				start = GetNext(floatingIPs.Next)
-				allFloatingIPs = append(allFloatingIPs, floatingIPs.FloatingIps...)
-				if start == "" {
-					break
-				}
+			g.Resources = append(g.Resources, g.loadInstanceResources(instance, deps))
+			if nic := instance.PrimaryNetworkInterface; nic != nil && nic.ID != nil {
+				interfaces[*nic.ID] = true
 			}
-
-			for _, instance := range allrecs {
-				g.Resources = append(g.Resources, g.loadInstanceResources(instance, vpcDependsOn))
-
-				for _, ip := range allFloatingIPs {
-					target, _ := ip.Target.(*vpcv1.FloatingIPTarget)
-					if *target.ID == *instance.PrimaryNetworkInterface.ID {
-						g.Resources = append(g.Resources, g.loadFloatingIPResources(*ip.ID, *ip.Name))
-					}
-				}
+		}
+		for _, ip := range floatingIPs {
+			if target, ok := ip.Target.(*vpcv1.FloatingIPTarget); ok && target.ID != nil && interfaces[*target.ID] {
+				g.Resources = append(g.Resources, g.loadFloatingIPResources(*ip.ID, *ip.Name))
 			}
-
-			// Security group
-			start = ""
-			var allSgRecs []vpcv1.SecurityGroup
-			for {
-				options := &vpcv1.ListSecurityGroupsOptions{
-					VPCID: vpc.ID,
-				}
-				if start != "" {
-					options.Start = &start
-				}
-
-				sgs, response, err := vpcObj.ListSecurityGroups(options)
-				if err != nil {
-					return fmt.Errorf("error fetching security Groups %w\n%s", err, response)
-				}
-				start = GetNext(sgs.Next)
-				allSgRecs = append(allSgRecs, sgs.SecurityGroups...)
-				if start == "" {
-					break
-				}
+		}
+		groups, err := listSecurityGroups(client, &vpcv1.ListSecurityGroupsOptions{VPCID: vpc.ID})
+		if err != nil {
+			return fmt.Errorf("listing security groups for VPC %s: %w", *vpc.ID, err)
+		}
+		for _, group := range groups {
+			sgDeps := []string{parentID("ibm_is_security_group", *group.ID)}
+			g.Resources = append(g.Resources, g.loadSecurityGroupResources(*group.ID, *group.Name))
+			rules, err := listRuleIDs(client, group.ID)
+			if err != nil {
+				return err
 			}
-
-			for _, group := range allSgRecs {
-				var sgDependsOn []string
-				sgDependsOn = append(sgDependsOn,
-					"ibm_is_security_group."+terraformutils.TfSanitize(*group.Name))
-				g.Resources = append(g.Resources, g.loadSecurityGroupResources(*group.ID, *group.Name))
-				listSecurityGroupRulesOptions := &vpcv1.ListSecurityGroupRulesOptions{
-					SecurityGroupID: group.ID,
-				}
-				rules, response, err := vpcObj.ListSecurityGroupRules(listSecurityGroupRulesOptions)
-				if err != nil {
-					return fmt.Errorf("error fetching security group rules %w\n%s", err, response)
-				}
-				for _, sgrule := range rules.Rules {
-					switch reflect.TypeOf(sgrule).String() {
-					case "*vpcv1.SecurityGroupRuleSecurityGroupRuleProtocolIcmp":
-						{
-							rule := sgrule.(*vpcv1.SecurityGroupRuleSecurityGroupRuleProtocolIcmp)
-							g.Resources = append(g.Resources, g.loadSecurityGroupRuleResources(*group.ID, *rule.ID, sgDependsOn))
-						}
-
-					case "*vpcv1.SecurityGroupRuleProtocolAny":
-						{
-							rule := sgrule.(*vpcv1.SecurityGroupRuleProtocolAny)
-							g.Resources = append(g.Resources, g.loadSecurityGroupRuleResources(*group.ID, *rule.ID, sgDependsOn))
-						}
-
-					case "*vpcv1.SecurityGroupRuleSecurityGroupRuleProtocolTcpudp":
-						{
-							rule := sgrule.(*vpcv1.SecurityGroupRuleSecurityGroupRuleProtocolTcpudp)
-							g.Resources = append(g.Resources, g.loadSecurityGroupRuleResources(*group.ID, *rule.ID, sgDependsOn))
-						}
-					}
-				}
+			for _, rule := range rules {
+				g.Resources = append(g.Resources, g.loadSecurityGroupRuleResources(*group.ID, rule, sgDeps))
 			}
-
-			// Subnet
-			start = ""
-			var allSubNetRecs []vpcv1.Subnet
-			for {
-				options := &vpcv1.ListSubnetsOptions{}
-				if start != "" {
-					options.Start = &start
-				}
-
-				subnets, response, err := vpcObj.ListSubnets(options)
-				if err != nil {
-					return fmt.Errorf("error fetching subnets %w\n%s", err, response)
-				}
-				start = GetNext(subnets.Next)
-				allSubNetRecs = append(allSubNetRecs, subnets.Subnets...)
-				if start == "" {
-					break
-				}
-			}
-
-			for _, subnet := range allSubNetRecs {
-				if *subnet.VPC.Name == vpcName {
-					g.Resources = append(g.Resources, g.loadSubnetResources(*subnet.ID, *subnet.Name, vpcDependsOn))
-				}
-			}
+		}
+		subnets, err := listSubnets(client, &vpcv1.ListSubnetsOptions{VPCID: vpc.ID})
+		if err != nil {
+			return fmt.Errorf("listing subnets for VPC %s: %w", *vpc.ID, err)
+		}
+		for _, subnet := range subnets {
+			g.Resources = append(g.Resources, g.loadSubnetResources(*subnet.ID, *subnet.Name, deps))
 		}
 	}
-	return nil
+	return g.finishInventory()
 }

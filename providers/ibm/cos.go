@@ -10,8 +10,6 @@ import (
 	"strings"
 
 	bluemix "github.com/IBM-Cloud/bluemix-go"
-	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev1/catalog"
-	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev2/controllerv2"
 	"github.com/IBM-Cloud/bluemix-go/session"
 	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/ibm-cos-sdk-go-v2/aws"
@@ -27,7 +25,7 @@ type COSGenerator struct {
 func (g COSGenerator) loadCOS(cosID string, cosName string) terraformutils.Resource {
 	resources := terraformutils.NewSimpleResource(
 		cosID,
-		normalizeResourceName(cosName, true),
+		normalizeResourceName(cosName, false),
 		"ibm_resource_instance",
 		"ibm",
 		[]string{})
@@ -73,9 +71,13 @@ func (g *COSGenerator) addBuckets(client *s3.Client, instanceID string) error {
 		if err != nil {
 			return fmt.Errorf("listing COS buckets for %s: %w", instanceID, err)
 		}
+		if page.IsTruncated == nil {
+			return fmt.Errorf("listing COS buckets for %s: missing truncation flag", instanceID)
+		}
+		previous := aws.ToString(input.Marker)
 		for _, b := range page.Buckets {
-			if aws.ToString(b.Name) == "" {
-				continue
+			if aws.ToString(b.Name) <= previous {
+				return fmt.Errorf("listing COS buckets for %s: page without an advancing marker", instanceID)
 			}
 			constraint := string(b.LocationConstraint)
 			split := strings.LastIndexByte(constraint, '-')
@@ -114,7 +116,7 @@ func (g *COSGenerator) addBuckets(client *s3.Client, instanceID string) error {
 		if !aws.ToBool(page.IsTruncated) {
 			return nil
 		}
-		if len(page.Buckets) == 0 || aws.ToString(page.Buckets[len(page.Buckets)-1].Name) <= aws.ToString(input.Marker) {
+		if len(page.Buckets) == 0 {
 			return fmt.Errorf("listing COS buckets for %s: truncated page without an advancing marker", instanceID)
 		}
 		input.Marker = page.Buckets[len(page.Buckets)-1].Name
@@ -136,24 +138,7 @@ func (g *COSGenerator) InitResources() error {
 		return err
 	}
 
-	catalogClient, err := catalog.New(sess)
-	if err != nil {
-		return err
-	}
-
-	controllerClient, err := controllerv2.New(sess)
-	if err != nil {
-		return err
-	}
-
-	serviceID, err := catalogClient.ResourceCatalog().FindByName("cloud-object-storage", true)
-	if err != nil {
-		return err
-	}
-	query := controllerv2.ServiceInstanceQuery{
-		ServiceID: serviceID[0].ID,
-	}
-	cosInstances, err := controllerClient.ResourceServiceInstanceV2().ListInstances(query)
+	cosInstances, err := serviceInstances(sess, "cloud-object-storage")
 	if err != nil {
 		return err
 	}
@@ -164,7 +149,7 @@ func (g *COSGenerator) InitResources() error {
 		}
 	}
 
-	return nil
+	return g.finishInventory()
 }
 
 func (g *COSGenerator) PostConvertHook() error {

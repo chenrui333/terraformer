@@ -19,7 +19,7 @@ type FloatingIPGenerator struct {
 func (g FloatingIPGenerator) createFloatingIPResources(fipID, fipName string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		fipID,
-		normalizeResourceName(fipName, true),
+		normalizeResourceName(fipName, false),
 		"ibm_is_floating_ip",
 		"ibm",
 		map[string]string{},
@@ -54,29 +54,13 @@ func (g *FloatingIPGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	start := ""
-	var allrecs []vpcv1.FloatingIP
-	for {
-		options := &vpcv1.ListFloatingIpsOptions{}
-		if start != "" {
-			options.Start = &start
-		}
-		if rg := g.Args["resource_group"].(string); rg != "" {
-			rg, err = GetResourceGroupID(apiKey, rg, region)
-			if err != nil {
-				return fmt.Errorf("error fetching Resource Group Id %w", err)
-			}
-			options.ResourceGroupID = &rg
-		}
-		fips, response, err := vpcclient.ListFloatingIps(options)
-		if err != nil {
-			return fmt.Errorf("error fetching Floating IPs %w\n%s", err, response)
-		}
-		start = GetNext(fips.Next)
-		allrecs = append(allrecs, fips.FloatingIps...)
-		if start == "" {
-			break
-		}
+	rg, err := resourceGroupID(apiKey, g.Args["resource_group"].(string), region)
+	if err != nil {
+		return err
+	}
+	allrecs, err := listFloatingIps(vpcclient, &vpcv1.ListFloatingIpsOptions{ResourceGroupID: rg})
+	if err != nil {
+		return fmt.Errorf("error fetching Floating IPs: %w", err)
 	}
 
 	for _, fip := range allrecs {
@@ -85,5 +69,16 @@ func (g *FloatingIPGenerator) InitResources() error {
 		}
 	}
 
-	return nil
+	return g.finishInventory()
+}
+
+func listFloatingIps(client *vpcv1.VpcV1, options *vpcv1.ListFloatingIpsOptions) ([]vpcv1.FloatingIP, error) {
+	return cursorPages(func(start *string) (page[vpcv1.FloatingIP], error) {
+		options.Start = start
+		list, _, err := client.ListFloatingIps(options)
+		if err != nil || list == nil {
+			return page[vpcv1.FloatingIP]{}, pageError(err)
+		}
+		return vpcPage(list.FloatingIps, list.Next, list.TotalCount)
+	}, func(item *vpcv1.FloatingIP) *string { return item.ID })
 }

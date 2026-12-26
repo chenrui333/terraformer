@@ -19,7 +19,7 @@ type ImageGenerator struct {
 func (g ImageGenerator) createImageResources(imageID, imageName string) terraformutils.Resource {
 	resources := terraformutils.NewSimpleResource(
 		imageID,
-		normalizeResourceName(imageName, true),
+		normalizeResourceName(imageName, false),
 		"ibm_is_image",
 		"ibm",
 		[]string{})
@@ -47,33 +47,23 @@ func (g *ImageGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	start := ""
-	var allrecs []vpcv1.Image
-	for {
-		options := &vpcv1.ListImagesOptions{}
-		if start != "" {
-			options.Start = &start
+	rg, err := resourceGroupID(apiKey, g.Args["resource_group"].(string), region)
+	if err != nil {
+		return err
+	}
+	allrecs, err := cursorPages(func(start *string) (page[vpcv1.Image], error) {
+		list, _, err := vpcclient.ListImages(&vpcv1.ListImagesOptions{ResourceGroupID: rg, Start: start})
+		if err != nil || list == nil {
+			return page[vpcv1.Image]{}, pageError(err)
 		}
-		if rg := g.Args["resource_group"].(string); rg != "" {
-			rg, err = GetResourceGroupID(apiKey, rg, region)
-			if err != nil {
-				return fmt.Errorf("error fetching Resource Group Id %w", err)
-			}
-			options.ResourceGroupID = &rg
-		}
-		images, response, err := vpcclient.ListImages(options)
-		if err != nil {
-			return fmt.Errorf("error fetching Images %w\n%s", err, response)
-		}
-		start = GetNext(images.Next)
-		allrecs = append(allrecs, images.Images...)
-		if start == "" {
-			break
-		}
+		return vpcPage(list.Images, list.Next, list.TotalCount)
+	}, func(item *vpcv1.Image) *string { return item.ID })
+	if err != nil {
+		return fmt.Errorf("error fetching Images: %w", err)
 	}
 
 	for _, image := range allrecs {
 		g.Resources = append(g.Resources, g.createImageResources(*image.ID, *image.Name))
 	}
-	return nil
+	return g.finishInventory()
 }

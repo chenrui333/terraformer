@@ -57,14 +57,13 @@ func (g *VPCRoutingTableGenerator) discoverRoutingTables(client *vpcv1.VpcV1, op
 }
 
 func (g *VPCRoutingTableGenerator) loadTables(client *vpcv1.VpcV1, vpcID string) error {
-	tables, err := cursorPages(func(start *string) ([]vpcv1.RoutingTable, string, error) {
+	tables, err := cursorPages(func(start *string) (page[vpcv1.RoutingTable], error) {
 		list, _, err := client.ListVPCRoutingTables(&vpcv1.ListVPCRoutingTablesOptions{VPCID: &vpcID, Start: start})
-		if err != nil {
-			return nil, "", err
+		if err != nil || list == nil {
+			return page[vpcv1.RoutingTable]{}, pageError(err)
 		}
-		next, err := nextStart(list.Next)
-		return list.RoutingTables, next, err
-	})
+		return vpcPage(list.RoutingTables, list.Next, list.TotalCount)
+	}, func(item *vpcv1.RoutingTable) *string { return item.ID })
 	if err != nil {
 		return err
 	}
@@ -87,16 +86,13 @@ func (g *VPCRoutingTableGenerator) loadTables(client *vpcv1.VpcV1, vpcID string)
 }
 
 func (g *VPCRoutingTableGenerator) loadRoutes(client *vpcv1.VpcV1, vpcID, tableID string) error {
-	routes, err := cursorPages(func(start *string) ([]vpcv1.Route, string, error) {
-		list, _, err := client.ListVPCRoutingTableRoutes(&vpcv1.ListVPCRoutingTableRoutesOptions{
-			VPCID: &vpcID, RoutingTableID: &tableID, Start: start,
-		})
-		if err != nil {
-			return nil, "", err
+	routes, err := cursorPages(func(start *string) (page[vpcv1.Route], error) {
+		list, _, err := client.ListVPCRoutingTableRoutes(&vpcv1.ListVPCRoutingTableRoutesOptions{VPCID: &vpcID, RoutingTableID: &tableID, Start: start})
+		if err != nil || list == nil {
+			return page[vpcv1.Route]{}, pageError(err)
 		}
-		next, err := nextStart(list.Next)
-		return list.Routes, next, err
-	})
+		return vpcPage(list.Routes, list.Next, list.TotalCount)
+	}, func(item *vpcv1.Route) *string { return item.ID })
 	if err != nil {
 		return err
 	}

@@ -47,34 +47,24 @@ func (g *PublicGatewayGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	start := ""
-	var allrecs []vpcv1.PublicGateway
-	for {
-		options := &vpcv1.ListPublicGatewaysOptions{}
-		if start != "" {
-			options.Start = &start
+	rg, err := resourceGroupID(apiKey, g.Args["resource_group"].(string), region)
+	if err != nil {
+		return err
+	}
+	allrecs, err := cursorPages(func(start *string) (page[vpcv1.PublicGateway], error) {
+		list, _, err := vpcclient.ListPublicGateways(&vpcv1.ListPublicGatewaysOptions{ResourceGroupID: rg, Start: start})
+		if err != nil || list == nil {
+			return page[vpcv1.PublicGateway]{}, pageError(err)
 		}
-		if rg := g.Args["resource_group"].(string); rg != "" {
-			rg, err = GetResourceGroupID(apiKey, rg, region)
-			if err != nil {
-				return fmt.Errorf("error fetching Resource Group Id %w", err)
-			}
-			options.ResourceGroupID = &rg
-		}
-		pgs, response, err := vpcclient.ListPublicGateways(options)
-		if err != nil {
-			return fmt.Errorf("error fetching Public Gateways %w\n%s", err, response)
-		}
-		start = GetNext(pgs.Next)
-		allrecs = append(allrecs, pgs.PublicGateways...)
-		if start == "" {
-			break
-		}
+		return vpcPage(list.PublicGateways, list.Next, list.TotalCount)
+	}, func(item *vpcv1.PublicGateway) *string { return item.ID })
+	if err != nil {
+		return fmt.Errorf("error fetching Public Gateways: %w", err)
 	}
 
 	for _, pg := range allrecs {
 		g.Resources = append(g.Resources, g.createPublicGatewayResources(*pg.ID, *pg.Name))
 	}
 
-	return nil
+	return g.finishInventory()
 }

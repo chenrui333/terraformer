@@ -16,21 +16,6 @@ type IpsecGenerator struct {
 	IBMService
 }
 
-func (g IpsecGenerator) createIpsecResources() func(ipsecID, ipsecName string) terraformutils.Resource {
-	names := make(map[string]struct{})
-	random := false
-	return func(ipsecID, ipsecName string) terraformutils.Resource {
-		names, random = getRandom(names, ipsecName, random)
-		resources := terraformutils.NewSimpleResource(
-			ipsecID,
-			normalizeResourceName(ipsecName, random),
-			"ibm_is_ipsec_policy",
-			"ibm",
-			[]string{})
-		return resources
-	}
-}
-
 func (g *IpsecGenerator) PostConvertHook() error {
 	preferVPNPolicyLists(g.Resources, "pfs", "pfs_groups")
 	return nil
@@ -57,27 +42,20 @@ func (g *IpsecGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	start := ""
-	var allrecs []vpcv1.IPsecPolicy
-	for {
-		options := &vpcv1.ListIpsecPoliciesOptions{}
-		if start != "" {
-			options.Start = &start
+	allrecs, err := cursorPages(func(start *string) (page[vpcv1.IPsecPolicy], error) {
+		list, _, err := vpcclient.ListIpsecPolicies(&vpcv1.ListIpsecPoliciesOptions{Start: start})
+		if err != nil || list == nil {
+			return page[vpcv1.IPsecPolicy]{}, pageError(err)
 		}
-		policies, response, err := vpcclient.ListIpsecPolicies(options)
-		if err != nil {
-			return fmt.Errorf("error fetching IPSEC Policies %w\n%s", err, response)
-		}
-		start = GetNext(policies.Next)
-		allrecs = append(allrecs, policies.IpsecPolicies...)
-		if start == "" {
-			break
-		}
+		return vpcPage(list.IpsecPolicies, list.Next, list.TotalCount)
+	}, func(item *vpcv1.IPsecPolicy) *string { return item.ID })
+	if err != nil {
+		return fmt.Errorf("error fetching IPSEC Policies: %w", err)
 	}
 
-	fnObjt := g.createIpsecResources()
 	for _, policy := range allrecs {
-		g.Resources = append(g.Resources, fnObjt(*policy.ID, *policy.Name))
+		g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+			*policy.ID, normalizeResourceName(*policy.Name, false), "ibm_is_ipsec_policy", "ibm", nil))
 	}
-	return nil
+	return g.finishInventory()
 }

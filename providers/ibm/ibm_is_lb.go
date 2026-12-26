@@ -20,7 +20,7 @@ type LBGenerator struct {
 func (g LBGenerator) createLBResources(lbID, lbName string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		lbID,
-		normalizeResourceName(lbName, true),
+		normalizeResourceName(lbName, false),
 		"ibm_is_lb",
 		"ibm",
 		map[string]string{},
@@ -37,7 +37,7 @@ func (g LBGenerator) createLBResources(lbID, lbName string) terraformutils.Resou
 func (g LBGenerator) createLBPoolResources(lbID, lbPoolID, lbPoolName string) terraformutils.Resource {
 	resources := terraformutils.NewResource(
 		fmt.Sprintf("%s/%s", lbID, lbPoolID),
-		normalizeResourceName(lbPoolName, true),
+		normalizeResourceName(lbPoolName, false),
 		"ibm_is_lb_pool",
 		"ibm",
 		map[string]string{},
@@ -49,7 +49,7 @@ func (g LBGenerator) createLBPoolResources(lbID, lbPoolID, lbPoolName string) te
 func (g LBGenerator) createLBPoolMemberResources(lbID, lbPoolID, lbPoolMemberID, lbPoolMemberName string) terraformutils.Resource {
 	resources := terraformutils.NewResource(
 		fmt.Sprintf("%s/%s/%s", lbID, lbPoolID, lbPoolMemberID),
-		normalizeResourceName(lbPoolMemberName, true),
+		normalizeResourceName(lbPoolMemberName, false),
 		"ibm_is_lb_pool_member",
 		"ibm",
 		map[string]string{},
@@ -61,7 +61,7 @@ func (g LBGenerator) createLBPoolMemberResources(lbID, lbPoolID, lbPoolMemberID,
 func (g LBGenerator) createLBListenerResources(lbID, lbListenerID, lbListenerName string) terraformutils.Resource {
 	resources := terraformutils.NewResource(
 		fmt.Sprintf("%s/%s", lbID, lbListenerID),
-		normalizeResourceName(lbListenerName, true),
+		normalizeResourceName(lbListenerName, false),
 		"ibm_is_lb_listener",
 		"ibm",
 		map[string]string{},
@@ -73,7 +73,7 @@ func (g LBGenerator) createLBListenerResources(lbID, lbListenerID, lbListenerNam
 func (g LBGenerator) createLBListenerPolicyResources(lbID, lbListenerID, lbListenerPolicyID, lbListenerPolicyName string) terraformutils.Resource {
 	resources := terraformutils.NewResource(
 		fmt.Sprintf("%s/%s/%s", lbID, lbListenerID, lbListenerPolicyID),
-		normalizeResourceName(lbListenerPolicyName, true),
+		normalizeResourceName(lbListenerPolicyName, false),
 		"ibm_is_lb_listener_policy",
 		"ibm",
 		map[string]string{
@@ -87,7 +87,7 @@ func (g LBGenerator) createLBListenerPolicyResources(lbID, lbListenerID, lbListe
 func (g LBGenerator) createLBListenerPolicyRuleResources(lbID, lbListenerID, lbListenerPolicyID, lbListenerPolicyRuleID, lbListenerPolicyName string) terraformutils.Resource {
 	resources := terraformutils.NewResource(
 		fmt.Sprintf("%s/%s/%s/%s", lbID, lbListenerID, lbListenerPolicyID, lbListenerPolicyRuleID),
-		normalizeResourceName(lbListenerPolicyName, true),
+		normalizeResourceName(lbListenerPolicyName, false),
 		"ibm_is_lb_listener_policy_rule",
 		"ibm",
 		map[string]string{},
@@ -124,14 +124,13 @@ func (g *LBGenerator) InitResources() error {
 	}
 	var allrecs []vpcv1.LoadBalancer
 
-	lbs, err := cursorPages(func(start *string) ([]vpcv1.LoadBalancer, string, error) {
+	lbs, err := cursorPages(func(start *string) (page[vpcv1.LoadBalancer], error) {
 		list, _, err := vpcclient.ListLoadBalancers(&vpcv1.ListLoadBalancersOptions{Start: start})
-		if err != nil {
-			return nil, "", err
+		if err != nil || list == nil {
+			return page[vpcv1.LoadBalancer]{}, pageError(err)
 		}
-		next, err := nextStart(list.Next)
-		return list.LoadBalancers, next, err
-	})
+		return vpcPage(list.LoadBalancers, list.Next, list.TotalCount)
+	}, func(item *vpcv1.LoadBalancer) *string { return item.ID })
 	if err != nil {
 		return fmt.Errorf("error fetching load balancers: %w", err)
 	}
@@ -212,7 +211,7 @@ func (g *LBGenerator) InitResources() error {
 			}
 		}
 	}
-	return nil
+	return g.finishInventory()
 }
 
 func (g *LBGenerator) PostConvertHook() error {

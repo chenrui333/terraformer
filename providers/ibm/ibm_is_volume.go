@@ -19,7 +19,7 @@ type VolumeGenerator struct {
 func (g VolumeGenerator) createVolumeResources(volID, volName string) terraformutils.Resource {
 	resources := terraformutils.NewSimpleResource(
 		volID,
-		normalizeResourceName(volName, true),
+		normalizeResourceName(volName, false),
 		"ibm_is_volume",
 		"ibm",
 		[]string{})
@@ -47,26 +47,19 @@ func (g *VolumeGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	start := ""
-	var allrecs []vpcv1.Volume
-	for {
-		options := &vpcv1.ListVolumesOptions{}
-		if start != "" {
-			options.Start = &start
+	allrecs, err := cursorPages(func(start *string) (page[vpcv1.Volume], error) {
+		list, _, err := vpcclient.ListVolumes(&vpcv1.ListVolumesOptions{Start: start})
+		if err != nil || list == nil {
+			return page[vpcv1.Volume]{}, pageError(err)
 		}
-		volumes, response, err := vpcclient.ListVolumes(options)
-		if err != nil {
-			return fmt.Errorf("error fetching Volumes %w\n%s", err, response)
-		}
-		start = GetNext(volumes.Next)
-		allrecs = append(allrecs, volumes.Volumes...)
-		if start == "" {
-			break
-		}
+		return vpcPage(list.Volumes, list.Next, list.TotalCount)
+	}, func(item *vpcv1.Volume) *string { return item.ID })
+	if err != nil {
+		return fmt.Errorf("error fetching Volumes: %w", err)
 	}
 
 	for _, volume := range allrecs {
 		g.Resources = append(g.Resources, g.createVolumeResources(*volume.ID, *volume.Name))
 	}
-	return nil
+	return g.finishInventory()
 }

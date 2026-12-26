@@ -70,48 +70,34 @@ func (g *VPEGenerator) InitResources() error {
 		}
 		options.ResourceGroupID = &rg
 	}
-	gateways, err := cursorPages(func(start *string) ([]vpcv1.EndpointGateway, string, error) {
+	gateways, err := cursorPages(func(start *string) (page[vpcv1.EndpointGateway], error) {
 		options.Start = start
-		list, response, err := vpcclient.ListEndpointGateways(options)
-		if err != nil {
-			return nil, "", fmt.Errorf("error fetching endpoint gateways %w\n%s", err, response)
+		list, _, err := vpcclient.ListEndpointGateways(options)
+		if err != nil || list == nil {
+			return page[vpcv1.EndpointGateway]{}, pageError(err)
 		}
-		next, err := nextStart(list.Next)
-		return list.EndpointGateways, next, err
-	})
+		return vpcPage(list.EndpointGateways, list.Next, list.TotalCount)
+	}, func(item *vpcv1.EndpointGateway) *string { return item.ID })
 	if err != nil {
-		return err
+		return fmt.Errorf("listing endpoint gateways: %w", err)
 	}
-
-	// Gateway names are unique only within a VPC, and IP names within a subnet.
-	var ids, names, ipGateways, ipIDs, ipNames []string
 	for _, gateway := range gateways {
-		ids = append(ids, *gateway.ID)
-		names = append(names, *gateway.Name)
-		ips, err := cursorPages(func(start *string) ([]vpcv1.ReservedIP, string, error) {
+		g.Resources = append(g.Resources, g.createVPEGatewayResources(*gateway.ID, *gateway.Name))
+		ips, err := cursorPages(func(start *string) (page[vpcv1.ReservedIP], error) {
 			list, _, err := vpcclient.ListEndpointGatewayIps(&vpcv1.ListEndpointGatewayIpsOptions{EndpointGatewayID: gateway.ID, Start: start})
-			if err != nil {
-				return nil, "", err
+			if err != nil || list == nil {
+				return page[vpcv1.ReservedIP]{}, pageError(err)
 			}
-			next, err := nextStart(list.Next)
-			return list.Ips, next, err
-		})
+			return vpcPage(list.Ips, list.Next, list.TotalCount)
+		}, func(item *vpcv1.ReservedIP) *string { return item.ID })
 		if err != nil {
-			return fmt.Errorf("error fetching endpoint gateway ips: %w", err)
+			return fmt.Errorf("listing IPs for gateway %s: %w", *gateway.ID, err)
 		}
 		for _, ip := range ips {
-			ipGateways = append(ipGateways, *gateway.ID)
-			ipIDs = append(ipIDs, *ip.ID)
-			ipNames = append(ipNames, *ip.Name)
+			g.Resources = append(g.Resources, g.createVPEGatewayIPResources(*gateway.ID, *ip.ID, *ip.Name))
 		}
 	}
-	for i, name := range distinctNames(names, ids) {
-		g.Resources = append(g.Resources, g.createVPEGatewayResources(ids[i], name))
-	}
-	for i, name := range distinctNames(ipNames, ipIDs) {
-		g.Resources = append(g.Resources, g.createVPEGatewayIPResources(ipGateways[i], ipIDs[i], name))
-	}
-	return nil
+	return g.finishInventory()
 }
 
 func (g *VPEGenerator) PostConvertHook() error {

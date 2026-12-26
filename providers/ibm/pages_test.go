@@ -121,7 +121,7 @@ func newCISServer(t *testing.T, crn string, lists map[string][]string, objects m
 		if page >= 1 && page <= len(items) {
 			item = items[page-1]
 		}
-		jsonResponse(fmt.Sprintf(`{"result":[%s],"result_info":{"page":%d,"per_page":1,"count":1,"total_count":%d}}`, item, page, len(items)))(w, r)
+		jsonResponse(fmt.Sprintf(`{"result":[%s],"result_info":{"page":%d,"per_page":1,"count":%d,"total_count":%d}}`, item, page, min(1, len(items)), len(items)))(w, r)
 	}))
 	t.Cleanup(server.Close)
 	return server

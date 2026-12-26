@@ -28,8 +28,10 @@ func cyclingPages(fields string) http.HandlerFunc {
 			return
 		}
 		cursor := n%2 + 1
+		// Distinct items isolate cursor cycles from overlapping-page errors.
+		items := strings.ReplaceAll(fields, `id":"`, fmt.Sprintf(`id":"%d-`, n))
 		jsonResponse(fmt.Sprintf(`{%s,"next":{"href":"https://example.com/?start=%d&offset=%d","start":"%d"},"next_url":"/v2/accounts/account/users?_start=%d"}`,
-			fields, cursor, cursor, cursor, cursor))(w, r)
+			items, cursor, cursor, cursor, cursor))(w, r)
 	}
 }
 

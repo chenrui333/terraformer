@@ -5,6 +5,7 @@ package ibm
 import (
 	"fmt"
 	"os"
+	"sort"
 
 	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/vpc-go-sdk/vpcv1"
@@ -128,7 +129,7 @@ func (g *InstanceGroupGenerator) handleManagers(sess *vpcv1.VpcV1, instanceGroup
 			policyIDs = append(policyIDs, *(instanceGroupManager.Policies[i].ID))
 		}
 		dependsOn1 := makeDependsOn(dependsOn,
-			"ibm_is_instance_group_manager."+managerResource.ResourceName)
+			parentID("ibm_is_instance_group_manager", managerResource.InstanceState.ID))
 		policies.Go(func() error {
 			return g.handlePolicies(sess, instanceGroupID, instanceGroupManagerID, policyIDs, dependsOn1)
 		})
@@ -141,23 +142,15 @@ func (g *InstanceGroupGenerator) handleManagers(sess *vpcv1.VpcV1, instanceGroup
 }
 
 func (g *InstanceGroupGenerator) handleInstanceGroups(sess *vpcv1.VpcV1) error {
-	// Support for pagination
-	start := ""
-	var allrecs []vpcv1.InstanceGroup
-	for {
-		listInstanceGroupOptions := vpcv1.ListInstanceGroupsOptions{}
-		if start != "" {
-			listInstanceGroupOptions.Start = &start
+	allrecs, err := cursorPages(func(start *string) (page[vpcv1.InstanceGroup], error) {
+		list, _, err := sess.ListInstanceGroups(&vpcv1.ListInstanceGroupsOptions{Start: start})
+		if err != nil || list == nil {
+			return page[vpcv1.InstanceGroup]{}, pageError(err)
 		}
-		instanceGroupsCollection, response, err := sess.ListInstanceGroups(&listInstanceGroupOptions)
-		if err != nil {
-			return fmt.Errorf("error fetching InstanceGroups %w\n%s", err, response)
-		}
-		start = GetNext(instanceGroupsCollection.Next)
-		allrecs = append(allrecs, instanceGroupsCollection.InstanceGroups...)
-		if start == "" {
-			break
-		}
+		return vpcPage(list.InstanceGroups, list.Next, list.TotalCount)
+	}, func(item *vpcv1.InstanceGroup) *string { return item.ID })
+	if err != nil {
+		return fmt.Errorf("error fetching InstanceGroups: %w", err)
 	}
 
 	var managers errgroup.Group
@@ -165,20 +158,28 @@ func (g *InstanceGroupGenerator) handleInstanceGroups(sess *vpcv1.VpcV1) error {
 	for _, instanceGroup := range allrecs {
 		var dependsOn []string
 		dependsOn = append(dependsOn,
-			"ibm_is_instance_group."+terraformutils.TfSanitize(*instanceGroup.Name))
-		instanceGoupID := *instanceGroup.ID
+			parentID("ibm_is_instance_group", *instanceGroup.ID))
+		instanceGroupID := *instanceGroup.ID
 		resourceMutex.Lock()
-		g.Resources = append(g.Resources, g.loadInstanceGroup(instanceGoupID, *instanceGroup.Name))
+		g.Resources = append(g.Resources, g.loadInstanceGroup(instanceGroupID, *instanceGroup.Name))
 		resourceMutex.Unlock()
 		managerIDs := make([]string, 0)
 		for i := 0; i < len(instanceGroup.Managers); i++ {
 			managerIDs = append(managerIDs, *(instanceGroup.Managers[i].ID))
 		}
 		managers.Go(func() error {
-			return g.handleManagers(sess, instanceGoupID, managerIDs, dependsOn)
+			return g.handleManagers(sess, instanceGroupID, managerIDs, dependsOn)
 		})
 	}
-	return managers.Wait()
+	if err := managers.Wait(); err != nil {
+		return err
+	}
+	// Workers finish in arbitrary order. Resolve labels and dependencies in
+	// parent/manager/policy ID order, independent of scheduling and pages.
+	sort.Slice(g.Resources, func(i, j int) bool {
+		return g.Resources[i].InstanceState.ID < g.Resources[j].InstanceState.ID
+	})
+	return g.finishInventory()
 }
 
 // InitResources ...

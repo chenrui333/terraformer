@@ -6,7 +6,6 @@ package ibm
 import (
 	"fmt"
 	"os"
-	"reflect"
 
 	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/vpc-go-sdk/vpcv1"
@@ -21,7 +20,7 @@ type SecurityGroupGenerator struct {
 func (g SecurityGroupGenerator) createSecurityGroupResources(sgID, sgName string) terraformutils.Resource {
 	resources := terraformutils.NewSimpleResource(
 		sgID,
-		normalizeResourceName(sgName, true),
+		normalizeResourceName(sgName, false),
 		"ibm_is_security_group",
 		"ibm",
 		[]string{})
@@ -63,65 +62,26 @@ func (g *SecurityGroupGenerator) InitResources() error {
 		return err
 	}
 
-	start := ""
-	var allrecs []vpcv1.SecurityGroup
-	for {
-		options := &vpcv1.ListSecurityGroupsOptions{}
-		if start != "" {
-			options.Start = &start
-		}
-
-		if rg := g.Args["resource_group"].(string); rg != "" {
-			rg, err = GetResourceGroupID(apiKey, rg, region)
-			if err != nil {
-				return fmt.Errorf("error fetching Resource Group Id %w", err)
-			}
-			options.ResourceGroupID = &rg
-		}
-
-		sgs, response, err := vpcclient.ListSecurityGroups(options)
-		if err != nil {
-			return fmt.Errorf("error fetching security Groups %w\n%s", err, response)
-		}
-		start = GetNext(sgs.Next)
-		allrecs = append(allrecs, sgs.SecurityGroups...)
-		if start == "" {
-			break
-		}
+	rg, err := resourceGroupID(apiKey, g.Args["resource_group"].(string), region)
+	if err != nil {
+		return err
+	}
+	allrecs, err := listSecurityGroups(vpcclient, &vpcv1.ListSecurityGroupsOptions{ResourceGroupID: rg})
+	if err != nil {
+		return fmt.Errorf("error fetching security Groups: %w", err)
 	}
 
 	for _, group := range allrecs {
 		g.Resources = append(g.Resources, g.createSecurityGroupResources(*group.ID, *group.Name))
-		listSecurityGroupRulesOptions := &vpcv1.ListSecurityGroupRulesOptions{
-			SecurityGroupID: group.ID,
-		}
-		rules, response, err := vpcclient.ListSecurityGroupRules(listSecurityGroupRulesOptions)
+		rules, err := listRuleIDs(vpcclient, group.ID)
 		if err != nil {
-			return fmt.Errorf("error fetching security group rules %w\n%s", err, response)
+			return err
 		}
-		for _, sgrule := range rules.Rules {
-			switch reflect.TypeOf(sgrule).String() {
-			case "*vpcv1.SecurityGroupRuleSecurityGroupRuleProtocolIcmp":
-				{
-					rule := sgrule.(*vpcv1.SecurityGroupRuleSecurityGroupRuleProtocolIcmp)
-					g.Resources = append(g.Resources, g.createSecurityGroupRuleResources(*group.ID, *rule.ID))
-				}
-
-			case "*vpcv1.SecurityGroupRuleProtocolAny":
-				{
-					rule := sgrule.(*vpcv1.SecurityGroupRuleProtocolAny)
-					g.Resources = append(g.Resources, g.createSecurityGroupRuleResources(*group.ID, *rule.ID))
-				}
-
-			case "*vpcv1.SecurityGroupRuleSecurityGroupRuleProtocolTcpudp":
-				{
-					rule := sgrule.(*vpcv1.SecurityGroupRuleSecurityGroupRuleProtocolTcpudp)
-					g.Resources = append(g.Resources, g.createSecurityGroupRuleResources(*group.ID, *rule.ID))
-				}
-			}
+		for _, rule := range rules {
+			g.Resources = append(g.Resources, g.createSecurityGroupRuleResources(*group.ID, rule))
 		}
 	}
-	return nil
+	return g.finishInventory()
 }
 
 func (g *SecurityGroupGenerator) PostConvertHook() error {
@@ -140,4 +100,41 @@ func (g *SecurityGroupGenerator) PostConvertHook() error {
 	}
 
 	return nil
+}
+
+func listRuleIDs(client *vpcv1.VpcV1, groupID *string) ([]string, error) {
+	list, _, err := client.ListSecurityGroupRules(&vpcv1.ListSecurityGroupRulesOptions{SecurityGroupID: groupID})
+	if err != nil || list == nil {
+		return nil, fmt.Errorf("listing rules for security group %s: %w", *groupID, pageError(err))
+	}
+	ids := make([]string, 0, len(list.Rules))
+	for _, item := range list.Rules {
+		var id *string
+		switch rule := item.(type) {
+		case *vpcv1.SecurityGroupRuleSecurityGroupRuleProtocolIcmp:
+			id = rule.ID
+		case *vpcv1.SecurityGroupRuleProtocolAny:
+			id = rule.ID
+		case *vpcv1.SecurityGroupRuleSecurityGroupRuleProtocolTcpudp:
+			id = rule.ID
+		default:
+			continue
+		}
+		if id == nil || *id == "" {
+			return nil, fmt.Errorf("missing rule ID for security group %s", *groupID)
+		}
+		ids = append(ids, *id)
+	}
+	return ids, nil
+}
+
+func listSecurityGroups(client *vpcv1.VpcV1, options *vpcv1.ListSecurityGroupsOptions) ([]vpcv1.SecurityGroup, error) {
+	return cursorPages(func(start *string) (page[vpcv1.SecurityGroup], error) {
+		options.Start = start
+		list, _, err := client.ListSecurityGroups(options)
+		if err != nil || list == nil {
+			return page[vpcv1.SecurityGroup]{}, pageError(err)
+		}
+		return vpcPage(list.SecurityGroups, list.Next, list.TotalCount)
+	}, func(item *vpcv1.SecurityGroup) *string { return item.ID })
 }
