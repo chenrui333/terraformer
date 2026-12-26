@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -35,12 +36,26 @@ func (r Report) DOT(out io.Writer) error {
 		}
 		fmt.Fprintln(w, " }")
 	}
-	for _, e := range r.Edges {
+	// Formatting would allocate for every argument of every edge.
+	label := r.Edges.labels(strconv.Quote)
+	var line []byte
+	for _, ref := range r.Edges.refs {
 		style := "solid"
-		if e.Inferred {
+		if ref.label&flagInferred != 0 {
 			style = "dashed"
 		}
-		fmt.Fprintf(w, "  %q -> %q [label=%q, style=%s];\n", e.From, e.To, e.label(), style)
+		line = append(line[:0], "  "...)
+		line = strconv.AppendQuote(line, r.Edges.nodes[ref.from].Key)
+		line = append(line, " -> "...)
+		line = strconv.AppendQuote(line, r.Edges.nodes[ref.to].Key)
+		line = append(line, " [label="...)
+		line = append(line, label(ref)...)
+		line = append(line, ", style="...)
+		line = append(line, style...)
+		line = append(line, "];\n"...)
+		if _, err := w.Write(line); err != nil {
+			return err
+		}
 	}
 	fmt.Fprintln(w, "}")
 	return w.Flush()

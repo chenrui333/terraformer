@@ -84,7 +84,7 @@ func TestMigrationIAMPrincipals(t *testing.T) {
 		t.Errorf("literal principals duplicated typed trust: %+v", r)
 	}
 	ordinary, err := relationships.Build([]inventory.Snapshot{s}, nil, "", false)
-	if err != nil || len(ordinary.Edges) != 3 || len(ordinary.Nodes) != 4 {
+	if err != nil || ordinary.Edges.Len() != 3 || len(ordinary.Nodes) != 4 {
 		t.Fatal("graph lost legacy principals", ordinary, err)
 	}
 	regional := inventory.Snapshot{Version: 1, Provider: "aws", Account: account, Region: "us-east-1", Collections: []inventory.Collection{
