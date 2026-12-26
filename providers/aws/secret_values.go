@@ -27,7 +27,7 @@ func (*AWSProvider) ValidateImportPlan(services map[string][]terraformutils.Reso
 				}
 			case "aws_cognito_identity_provider":
 				if r.InstanceState.Attributes["provider_type"] != string(idptypes.IdentityProviderTypeTypeSaml) {
-					reason = cognitoClientSecretReason
+					reason = cognitoSAMLOnlyReason
 				}
 			case "aws_cloudfront_distribution":
 				if cloudFrontStateHasHeaders(r.InstanceState.Attributes) {
