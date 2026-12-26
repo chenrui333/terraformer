@@ -104,11 +104,27 @@ func (g *CloudFormationGenerator) addStackInstances(svc *cloudformationSDKReader
 }
 
 func (g *CloudFormationGenerator) PostConvertHook() error {
-	for _, resource := range g.Resources {
-		if resource.InstanceInfo.Type == "aws_cloudformation_stack" {
+	for i := range g.Resources {
+		resource := &g.Resources[i]
+		switch resource.InstanceInfo.Type {
+		case "aws_cloudformation_stack":
 			delete(resource.Item, "outputs")
 			if templateBody, ok := resource.InstanceState.Attributes["template_body"]; ok {
 				resource.Item["template_body"] = g.escapeAwsInterpolation(templateBody)
+			}
+		case "aws_cloudformation_stack_set":
+			// AWS returns this role for service-managed stack sets too, but the
+			// provider rejects it next to auto_deployment.
+			if resource.Item["auto_deployment"] != nil {
+				if err := removeStateAttribute(resource, "administration_role_arn"); err != nil {
+					return err
+				}
+			}
+		case "aws_cloudformation_stack_set_instance":
+			// The provider reads both names of this argument, but rejects a
+			// configuration with both. Older providers know only region.
+			if resource.Item["stack_set_instance_region"] != nil {
+				delete(resource.Item, "region")
 			}
 		}
 	}
