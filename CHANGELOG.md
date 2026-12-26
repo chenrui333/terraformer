@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.20.0 — 2026-12-26
 
 Check a planned migration in CI with one offline command, and get usable
 answers for more AWS resources. This release also fixes imports that planned
@@ -14,8 +14,9 @@ to change or replace healthy resources.
 * Readiness and change are separate. An unchanged migration that is still
   blocked stays `blocked`.
 * Choose what fails the job with `--fail-on`, for example `new-blockers` or
-  `ownership-conflicts`. A failed gate exits 7. A gate without enough evidence
-  is `not_evaluable`, which also fails.
+  `ownership-conflicts`. Exit 7 means a requested gate failed or could not
+  be evaluated. Exit 1 means the command failed. Exit 0 means the requested
+  gates passed or none were requested; it does not mean the migration is safe.
 * [Walkthroughs](docs/migration-walkthroughs.md) rehearse network, database,
   S3, DNS, event, interrupted and dual-running migrations.
 
@@ -24,7 +25,8 @@ to change or replace healthy resources.
 * All 121 discovery types can match Terraform state, including SQS queues,
   EventBridge rules, scaling policies, target attachments and endpoint
   permissions.
-* Comparison covers more than 400 settings, up from 288.
+* Comparison covers 418 settings, up from 288. Of the 121 inventory types,
+  115 have no-change plan tests.
 * 233 importable AWS types now have a real provider test that plans no change
   in Terraform and OpenTofu, up from 207.
 * [Adoption](docs/adoption.md) can propose imports for 12 types and moves for
@@ -43,20 +45,21 @@ to change or replace healthy resources.
 * **Route 53:** TXT records with SPF macros such as `%{i}` no longer stop the import.
 * **New Relic:** discovery reads the region set by `--region` or
   `NEW_RELIC_REGION`. It always read US before.
-* **IBM Cloud:** IAM, VPC, Transit Gateway, Private DNS and CIS imports read
-  every page, and every endpoint gateway. Earlier releases stopped early
-  without a warning. Incomplete or repeating pages stop the import. Endpoint
-  gateways, their IPs and address prefixes that share a name now include
-  their ID in the Terraform address; other addresses are unchanged.
+* **IBM Cloud:** 0.19.0 could silently omit later pages of IAM, VPC, Transit
+  Gateway, Private DNS and CIS lists, and skip endpoint gateways. Imports now
+  stop on repeated cursors and detectable gaps. Resources with colliding
+  names, including endpoint gateways, their IPs and address prefixes, can
+  now have ID-qualified Terraform addresses.
 
 ### Faster and smaller
 
-* Replaying 100,000 resources peaks at 439 MiB instead of 561 MiB and takes
-  about 18% less time. Output bytes are unchanged.
+* In a [controlled comparison](https://github.com/chenrui333/terraformer/actions/runs/51926442910)
+  with 0.19.0, fresh replay of 100,000 resources used 445 MiB instead of
+  595 MiB and took 2.50 seconds instead of 3.07. Replay output was byte-identical.
 * A graph of 1,000,000 dense observations peaks at 839 MiB instead of 1,299 MiB.
-* `terraformer version` starts in 42 ms instead of 57 ms in the full binary,
-  and in 8 ms instead of 19 ms in a single-provider one.
-* The New Relic binary is a third smaller, at 23 MB.
+* `terraformer version` took 41 ms instead of 60 ms in the full binary.
+* The Linux amd64 binaries are 332 MiB for all providers and 21.8 MiB for
+  New Relic alone.
 
 ### Upgrading from 0.19.0
 
@@ -67,12 +70,18 @@ to change or replace healthy resources.
    the new settings, so those types report `insufficient_discovery`.
 3. Check ownership again. Objects with a controller's tags are now external
    and need an explicit mapping.
-4. Upgrade every reader of private reviews first. New reviews contain
-   `claims`, which 0.19.0 rejects.
-5. Review larger IBM Cloud plans. They can include resources that earlier
-   imports missed.
+4. Upgrade private review readers before writers. 0.19.0 rejects new fields
+   such as `claims`. Older reviews may lack evidence needed to evaluate
+   a gate. Keep identity-bearing reports private and within 512 MiB.
+5. Regenerate IBM Cloud imports in a fresh directory. Compare IDs and
+   addresses with existing state and review the plan for newly discovered
+   resources or replacements before making any change.
 6. If `NEW_RELIC_REGION` is set to `EU`, imports now read EU. Unknown regions
    stop the import.
+
+To roll back, reinstall 0.19.0 and use its saved plans and private reviews,
+not files produced by 0.20.0. Preserve both sets separately. Reverting the
+binary does not undo changes already made to infrastructure or state.
 
 ### Known limits
 
@@ -83,7 +92,7 @@ to change or replace healthy resources.
 * A clean assessment covers only the evidence you supply. It never authorizes
   an apply or a deletion.
 
-**Full Changelog**: https://github.com/chenrui333/terraformer/compare/v0.19.0...main
+**Full Changelog**: https://github.com/chenrui333/terraformer/compare/v0.19.0...v0.20.0
 
 ## 0.19.0 — 2026-12-26
 
