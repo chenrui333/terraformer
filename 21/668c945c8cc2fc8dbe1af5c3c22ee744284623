@@ -1,0 +1,18 @@
+.github/workflows/startup-probe.yml
+  h_9df9c32c3f321d 1-106
+tools/startupdiag/main.go
+  h_9df9c32c3f321d 1-86
+tools/startupdiag/time.py
+  h_9df9c32c3f321d 1-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "21668c945c8cc2fc8dbe1af5c3c22ee744284623",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
