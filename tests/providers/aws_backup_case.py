@@ -2,6 +2,7 @@
 """Customer backup vaults and their settings next to vaults that AWS controls."""
 
 import json
+import re
 
 from aws_api import ACCOUNT, REGION, api_case
 
@@ -58,8 +59,6 @@ def case(key):
         if kind == "aws_backup_vault":
             if (attrs["name"], attrs["arn"], attrs["kms_key_arn"], attrs["recovery_points"]) != (name, f"{arn}:{name}", kms, 3):
                 raise RuntimeError("wrong vault identity or encryption key")
-            if attrs["force_destroy"] is not False:
-                raise RuntimeError("the deletion preference is unset")
             if (attrs["tags"] or {}) != ({"Environment": "fixture"} if name == archive else {}):
                 raise RuntimeError("wrong vault tags")
         elif (attrs["backup_vault_name"], attrs["backup_vault_arn"]) != (name, f"{arn}:{name}"):
@@ -77,6 +76,9 @@ def case(key):
         text = "\n".join(files.values())
         if text.count(kms) != len(rows) or automatic in text:
             raise RuntimeError("lost a vault key or configured a service vault")
+        # AWS does not return this setting, so a plain provider import omits it.
+        if len(re.findall(r'\bforce_destroy\s*=\s*"?false\b', text)) != len(rows):
+            raise RuntimeError("the deletion preference is unset")
 
     children = ("aws_backup_vault_policy", "aws_backup_vault_notifications", "aws_backup_vault_lock_configuration")
     result = api_case(
