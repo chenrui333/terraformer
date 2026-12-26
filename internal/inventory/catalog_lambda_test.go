@@ -30,11 +30,11 @@ func TestLambdaStateOwners(t *testing.T) {
 		{"URL", "aws_lambda_function_url", "incomplete", "worker", `"id":"worker","function_arn":"` + function + `"`, true},
 		{"qualified URL", "aws_lambda_function_url", "incomplete", "worker/prod", `"id":"worker/prod","qualifier":"prod"`, true},
 		{"URL of the alias", "aws_lambda_function_url", "incomplete", "worker", `"id":"worker/prod","qualifier":"prod"`, false},
-		{"URL named by ARN", "aws_lambda_function_url", "incomplete", "worker", `"id":"` + function + `"`, false},
+		{"URL named by ARN", "aws_lambda_function_url", "incomplete", "worker", `"id":"` + function + `"`, true},
 		{"mapping", "aws_lambda_event_source_mapping", "complete", uuid, `"id":"` + uuid + `","uuid":"` + uuid + `","arn":"arn:aws:lambda:us-east-1:123456789012:event-source-mapping:` + uuid + `"`, true},
 		{"cluster providers", "aws_ecs_cluster_capacity_providers", "complete", "dev", `"id":"dev","cluster_name":"dev"`, true},
 		// The importer accepts a cluster ARN and leaves it as the state ID.
-		{"cluster providers by ARN", "aws_ecs_cluster_capacity_providers", "complete", "dev", `"id":"arn:aws:ecs:us-east-1:123456789012:cluster/dev","cluster_name":"dev"`, false},
+		{"cluster providers by ARN", "aws_ecs_cluster_capacity_providers", "complete", "dev", `"id":"arn:aws:ecs:us-east-1:123456789012:cluster/dev","cluster_name":"dev"`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()

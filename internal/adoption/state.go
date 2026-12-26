@@ -143,6 +143,8 @@ func canonical(typ string) string {
 		return "aws_subnet"
 	case "aws_default_security_group":
 		return "aws_security_group"
+	case "aws_default_vpc_dhcp_options":
+		return "aws_vpc_dhcp_options"
 	// The AWS provider registers the same ELBv2 resource factories for
 	// both names. Keep the original type in the reported owner address.
 	case "aws_alb", "aws_alb_target_group", "aws_alb_listener", "aws_alb_listener_rule", "aws_alb_listener_certificate", "aws_alb_target_group_attachment":
