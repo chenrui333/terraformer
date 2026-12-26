@@ -75,7 +75,8 @@ func validateRepeated(ctx context.Context, name string, data []byte, visit func(
 		name []byte
 		line int
 	}
-	labels := make([]occurrence, 0, bytes.Count(data, []byte("\n}\n")))
+	// Estimate from the first block. Delimiters elsewhere can be heredoc text.
+	labels := make([]occurrence, 0, len(data)/len(first)+1)
 	line := 1
 	for len(data) != 0 {
 		if err := ctx.Err(); err != nil {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -90,6 +91,22 @@ func TestRepeatedBlocksRejectLateChanges(t *testing.T) {
 	})
 	if !errors.Is(err, context.Canceled) || seen != 1 {
 		t.Fatalf("cancellation after first block: visited %d, err=%v", seen, err)
+	}
+}
+
+// Block delimiters inside a heredoc are data. They must not size the index.
+func TestRepeatedBlocksIndexStaysBounded(t *testing.T) {
+	data := []byte("resource \"item\" \"first\" {\n  id = \"literal\"\n}\n\nresource \"item\" \"last\" {\n  id = <<EOF" +
+		strings.Repeat("\n}\n", 1<<18) + "EOF\n}\n")
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	ok, err := validateRepeated(t.Context(), "items.tf", data, func(*hcl.Block) error { return nil })
+	runtime.ReadMemStats(&after)
+	if ok || err != nil {
+		t.Fatalf("accepted a heredoc as a repeated block: %v", err)
+	}
+	if n := after.TotalAlloc - before.TotalAlloc; n > 2*uint64(len(data)) {
+		t.Errorf("allocated %d bytes to reject %d bytes", n, len(data))
 	}
 }
 
