@@ -60,6 +60,10 @@ func controllerTag(key, value string) (code string, unmanaged bool) {
 		return "eks-nodegroup-tag", false
 	case "AmazonECSManaged":
 		return "ecs-managed-tag", false
+	case "ManagedByAmazonSageMakerResource":
+		return "aws-service-tag", false
+	case "aws:elasticfilesystem:default-backup":
+		return "", true // Records the backup setting, not a manager.
 	case "karpenter.sh/nodepool", "karpenter.sh/nodeclaim", "karpenter.sh/provisioner-name", "karpenter.sh/managed-by", "karpenter.k8s.aws/ec2nodeclass":
 		// Users set karpenter.sh/discovery on their own subnets and groups.
 		return "karpenter-tag", false
@@ -87,17 +91,13 @@ func controllerTag(key, value string) (code string, unmanaged bool) {
 	if name != "managedby" {
 		return "", true
 	}
-	manager := strings.ToLower(strings.TrimSpace(value))
-	switch manager {
-	case "external-secrets":
+	switch strings.NewReplacer("-", "", "_", "", " ", "").Replace(strings.ToLower(value)) {
+	case "externalsecrets":
 		return "external-secrets-tag", false
-	case "ack", "aws-cdk", "cdk", "cloudformation", "crossplane", "helm", "pulumi":
+	case "ack", "awscdk", "cdk", "cloudformation", "crossplane", "helm", "pulumi":
 		return "managed-by-tag", false
-	}
-	for _, tool := range []string{"terraform", "tofu", "terragrunt"} {
-		if strings.Contains(manager, tool) {
-			return "", true
-		}
+	case "terraform", "opentofu", "tofu", "terragrunt", "terraformcloud", "terraformenterprise", "hcpterraform":
+		return "", true
 	}
 	return "", false // Often a team name, but possibly a controller.
 }

@@ -48,6 +48,29 @@ func TestInventoryEFSFileSystems(t *testing.T) {
 	}
 }
 
+func TestInventoryEFSManagers(t *testing.T) {
+	for _, tc := range []struct {
+		name, fields, ownership string
+		evidence                []string
+	}{
+		{"not reported", ``, "account", []string{"caller-account"}},
+		{"untagged", `,"Tags":[]`, "account", []string{"caller-account", inventory.TagsInspected}},
+		{"automatic backups", `,"Tags":[{"Key":"aws:elasticfilesystem:default-backup","Value":"enabled"}]`, "account", []string{"caller-account", inventory.TagsInspected}},
+		{"SageMaker domain", `,"Tags":[{"Key":"ManagedByAmazonSageMakerResource","Value":"private-response"}]`, "external", []string{"aws-service-tag"}},
+		{"CloudFormation", `,"Tags":[{"Key":"aws:cloudformation:stack-id","Value":"private-response"}]`, "external", []string{"cloudformation-stack-tag"}},
+		{"replica", `,"Tags":[],"FileSystemProtection":{"ReplicationOverwriteProtection":"REPLICATING"}`, "unknown", []string{"not-active"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := dataScan(t, efsFileSystemResourceType, func(*http.Request) (*http.Response, error) {
+				return discoveryXML(200, `{"FileSystems":[{"FileSystemId":"fs-11111111","OwnerId":"123456789012","LifeCycleState":"available"`+tc.fields+`}]}`)
+			})
+			if c.Status != inventory.Complete || len(c.Resources) != 1 || c.Resources[0].Ownership != tc.ownership || !slices.Equal(c.Resources[0].Evidence, tc.evidence) {
+				t.Fatal(c)
+			}
+		})
+	}
+}
+
 func TestInventoryEFSAccessPointPages(t *testing.T) {
 	for _, mode := range []string{"denied", "repeat"} {
 		t.Run(mode, func(t *testing.T) {

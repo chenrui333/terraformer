@@ -481,6 +481,10 @@ func ownership(typ string, r inventory.Resource) string {
 			return "unknown"
 		}
 	}
+	// Early snapshots of the original types have no evidence at all.
+	if len(r.Evidence) != 0 && !callerProven(r) {
+		return "unknown"
+	}
 	for _, link := range r.Links {
 		if link.Relation == "managed-by" {
 			return "external"
@@ -496,12 +500,12 @@ func ownership(typ string, r inventory.Resource) string {
 		if strings.HasPrefix(r.ID, "alias/aws/") {
 			return "external"
 		}
-		if len(r.Evidence) == 0 || len(r.ID) > 256 || conflicts(r.Name, r.ID) || !validID("aws_kms_key", r.Config["target_key_id"]) {
+		if !callerProven(r) || len(r.ID) > 256 || conflicts(r.Name, r.ID) || !validID("aws_kms_key", r.Config["target_key_id"]) {
 			return "unknown"
 		}
 	case "aws_eks_pod_identity_association":
 		cluster, _, _ := strings.Cut(r.ID, ",")
-		if len(r.Evidence) == 0 || r.Config["cluster_name"] != cluster {
+		if !callerProven(r) || r.Config["cluster_name"] != cluster {
 			return "unknown"
 		}
 		for _, link := range r.Links {

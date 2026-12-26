@@ -121,6 +121,13 @@ func (s efsInventory) fileSystem(ctx context.Context, fs *types.FileSystemDescri
 	}
 	replica := fs.FileSystemProtection != nil && fs.FileSystemProtection.ReplicationOverwriteProtection == types.ReplicationOverwriteProtectionReplicating
 	r := s.item(id, owner, !replica && fs.LifeCycleState == types.LifeCycleStateAvailable)
+	if fs.Tags != nil {
+		tags := make(map[string]string, len(fs.Tags))
+		for _, tag := range fs.Tags {
+			tags[aws.ToString(tag.Key)] = aws.ToString(tag.Value)
+		}
+		r.VetControllers(tags)
+	}
 	if r != nil && fs.KmsKeyId != nil {
 		key, err := arn.Parse(*fs.KmsKeyId)
 		if err == nil && key.Region == s.region && strings.HasPrefix(key.Resource, "key/") {

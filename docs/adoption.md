@@ -165,12 +165,13 @@ Use only non-secret identifiers. No destination is inferred from tags, names, ev
 
 EKS pod association, KMS alias, IAM policy, Route 53 zone and the regional targets below require a bound destination, explicit `caller-account` evidence and no conflicting controller evidence. The association's recorded cluster must agree with the ID. Add-on ownership, reserved `alias/aws/` names and missing or malformed target key IDs prevent proposals. Check that the alias has not been retargeted or recreated since discovery. A state instance with an unsupported identity of the same type also blocks proposals.
 
-Secrets and internet gateways support import and same-type moves with further checks:
+Secrets, internet gateways and EFS file systems support import and same-type moves with further checks:
 
 | Target | Import key | Required evidence |
 | --- | --- | --- |
 | [`aws_secretsmanager_secret`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/secretsmanager/secret.go) | Secret ARN | The name agrees with the ARN. Service-managed secrets, regional replicas and secrets pending deletion are excluded. The proposal covers neither the value, the policy nor rotation. |
 | [`aws_internet_gateway`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_internet_gateway.go) | `igw-…` | Exactly one attached VPC that the **same inventory** shows as account-owned in a complete `aws_vpc` collection. This excludes a default VPC's gateway, which EC2 does not label. Check for a separate `aws_internet_gateway_attachment`. |
+| [`aws_efs_file_system`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/efs/file_system.go) | `fs-…` | EFS reports the caller as owner and the file system is available. Replicas are excluded. Mount targets, access points, file system policies, backup policies and replication are separate resources. |
 
 A supplied ARN must name the same object, not only the same account and region.
 
@@ -188,20 +189,21 @@ Importing an object that CloudFormation or a controller still reconciles gives i
 | `aws_eks_pod_identity_association` | `DescribePodIdentityAssociation` | EKS add-on owner | Plus tags |
 | `aws_secretsmanager_secret` | `ListSecrets` | New proposal | Tags **required**; also owning service and replicas |
 | `aws_internet_gateway` | `DescribeInternetGateways` | New proposal | Tags **required**; also the VPC check |
+| `aws_efs_file_system` | `DescribeFileSystems` | New proposal | Tags **required**; also SageMaker domains and replicas |
 | `aws_iam_role` | None: [`ListRoles`](https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListRoles.html) omits tags | Service-linked and reserved paths and names | Unchanged, always with a note |
 | `aws_iam_policy` | None: [`ListPolicies`](https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListPolicies.html) omits tags | AWS-managed policies, service and reserved paths | Unchanged, always with a note |
 | `aws_kms_alias` | None: `ListAliases` has no tags | `alias/aws/` | Unchanged, always with a note |
 | `aws_route53_zone` | None: `ListHostedZones` has no tags | Linked services, private zones | Unchanged, always with a note |
 
-Recognized managers are CloudFormation, Service Catalog, EKS, ECS, Auto Scaling, load balancer and other Kubernetes controllers, ACK, Cluster API, Crossplane, Karpenter, External Secrets, and `managed-by` tags naming Pulumi, Helm or the CDK. The object becomes `external` and **no block is proposed**, including for types that earlier releases proposed regardless of tags. If the manager no longer exists, remove its tags and scan again. Reserved `aws:` tags cannot be removed by hand; detach the resource from its stack first.
+Recognized managers are CloudFormation, Service Catalog, EKS, ECS, Auto Scaling, load balancer and other Kubernetes controllers, ACK, Cluster API, Crossplane, Karpenter, External Secrets, SageMaker domains, and `managed-by` tags naming Pulumi, Helm or the CDK. A `managed-by` tag is compatible with a proposal only if its whole value names Terraform, OpenTofu, Terragrunt, HCP Terraform, Terraform Cloud or Terraform Enterprise. The object becomes `external` and **no block is proposed**, including for types that earlier releases proposed regardless of tags. If the manager no longer exists, remove its tags and scan again. Reserved `aws:` tags cannot be removed by hand; detach the resource from its stack first.
 
 `note: manager_unverified` accompanies every other proposal for which discovery did not rule out a manager. The text output prints it before the block. Before using the block, check for a CloudFormation stack or controller that owns the object. The note appears when:
 
 - the API does not report tags. These proposals existed before and have a stable identity and their own service exclusions, so they remain available. One extra call per role, policy, alias or zone would need new permissions for every scan;
-- the response omitted the tag list, or the snapshot predates this check. Scan again. Secrets and gateways have no such exception and are withheld instead;
+- the response omitted the tag list, or the snapshot predates this check. Scan again. Secrets, gateways and file systems have no such exception and are withheld instead;
 - a tag hints at a manager without identifying one, such as `managed-by=platform-team`, `kubernetes.io/cluster/…=owned` (which Terraform modules also set) or an unfamiliar `aws:` tag.
 
-Management without tags, for example by a script, cannot be detected. An omitted tag list on a secret is not treated as "no tags": the [Secrets Manager API reference](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_SecretListEntry.html) makes the field optional without defining its absence.
+Inspected tags never establish the owner. Every proposal with recorded evidence also needs `caller-account`. Management without tags, for example by a script, cannot be detected. An omitted tag list on a secret is not treated as "no tags": the [Secrets Manager API reference](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_SecretListEntry.html) makes the field optional without defining its absence.
 
 Two global types also support targeted import and same-type moves. For example, after verifying the account, partition and destination configuration, supply `--bind 1:aws:123456789012:global` and one of:
 
@@ -228,8 +230,11 @@ The [AWS 6.75.0 importers](https://github.com/hashicorp/terraform-provider-aws/t
 | SQS queue | The importer needs the queue URL, not the inventory ARN. Queue attributes identify no creator, and inventory does not read tags that could reveal a service or controller. |
 | S3 bucket | The name imports, and `ListBuckets` returns only caller-owned buckets. It does not identify buckets that CloudFormation, Elastic Beanstalk or other services created. |
 | CloudWatch log group | The name imports. Names under `/aws/` have unknown ownership, but services and agents also create groups elsewhere, such as `API-Gateway-Execution-Logs_…`. A writer can recreate a deleted group under the same name. |
-| Launch template | `lt-…` is immutable, and tags identify EKS, Karpenter and CloudFormation. Without such a tag ownership stays unknown: the API returns an actor, not an owner. No provider plan fixture covers this type. |
-| EFS file system | `fs-…` is immutable and the owner is reported, but inventory records no creator or tags. No provider plan fixture covers this type. |
+| Launch template | `lt-…` is immutable, and tags identify EKS, Karpenter and CloudFormation. Without such a tag ownership stays unknown: the API returns an actor, not an owner. |
+| VPN and customer gateways | `vgw-…` and `cgw-…` import, and the responses include tags. Neither names an owner, so ownership stays unknown even if the tags name no manager. |
+| Backup vault | The name imports and the ARN names the account, but `ListBackupVaults` omits tags, so a CloudFormation stack or controller cannot be excluded. A vault can be recreated under the same name. |
+| MSK configuration | The ARN imports and names the account, but `ListConfigurations` omits tags, so a CloudFormation stack or controller cannot be excluded. |
+| ECS capacity provider | The ARN imports and names the account. ECS returns tags only on request, and inventory does not request them, so ownership stays unknown. |
 | Elastic IP | `eipalloc-…` imports. The API returns the owner of the attached interface, not of the allocation, and an omitted service-managed flag is not recorded as such. |
 | KMS key | The key ID is immutable, and inventory excludes AWS-managed keys, replicas and pending deletion. `DescribeKey` does not return tags, so a key created by CloudFormation or a controller looks the same as any other customer-managed key. |
 | DB and cluster parameter groups | Both import by name. The describe responses omit tags, so inventory cannot identify a CloudFormation or controller owner. Names can be reused after deletion. |

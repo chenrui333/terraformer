@@ -1,6 +1,6 @@
 # Amazon EFS inventory
 
-Select these regional AWS types to match identifiers against existing state. None proposes an import. The state keys follow [hashicorp/aws 6.75.0](https://github.com/hashicorp/terraform-provider-aws/tree/v6.75.0/internal/service/efs).
+Select these regional AWS types to match identifiers against existing state. Only a file system can qualify for an [adoption suggestion](adoption.md), if its tags name no other manager. The state keys follow [hashicorp/aws 6.75.0](https://github.com/hashicorp/terraform-provider-aws/tree/v6.75.0/internal/service/efs).
 
 | Type | State key | Required EFS actions (`elasticfilesystem:`) | Relationships |
 | --- | --- | --- | --- |
@@ -13,4 +13,4 @@ Mount target discovery queries only verified local parents. A denied child read 
 
 Scan the source region for replication. A destination-region view does not establish another configuration. Destination links require an explicit account and region; a missing destination owner leaves the source observation incomplete rather than assuming a local target. A file system marked `REPLICATING` is not claimed as an independently owned resource.
 
-Only identifiers and ownership evidence are retained. The reader does not request policy documents, and omits paths, POSIX identities, IP addresses, tags, tokens and status messages. Links do not create observations of the referenced resources.
+Only identifiers and ownership evidence are retained. The reader does not request policy documents, and omits paths, POSIX identities, IP addresses, tags, tokens and status messages. For file systems it records the kind of manager that tags name, such as CloudFormation or a SageMaker domain. Links do not create observations of the referenced resources.

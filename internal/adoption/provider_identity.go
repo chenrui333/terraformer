@@ -26,6 +26,8 @@ func (i *instance) directKey(typ string, s scope) (string, error) {
 	switch typ {
 	case "aws_internet_gateway":
 		prefix = s.arn("ec2") + "internet-gateway/"
+	case "aws_efs_file_system":
+		prefix = s.arn("elasticfilesystem") + "file-system/"
 	case "aws_kms_key":
 		// The importer accepts a key ARN and leaves it as the state ID.
 		prefix = s.arn("kms") + "key/"
