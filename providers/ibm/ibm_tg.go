@@ -94,14 +94,15 @@ func (g *TGGenerator) discoverTransitGateways(tgclient *tg.TransitGatewayApisV1)
 		var dependsOn []string
 		dependsOn = append(dependsOn,
 			"ibm_tg_gateway."+resourceName)
-		listTransitGatewayConnectionsOptions := &tg.ListTransitGatewayConnectionsOptions{
-			TransitGatewayID: gateway.ID,
-		}
-		connections, response, err := tgclient.ListTransitGatewayConnections(listTransitGatewayConnectionsOptions)
+		pager, err := tgclient.NewTransitGatewayConnectionsPager(&tg.ListTransitGatewayConnectionsOptions{TransitGatewayID: gateway.ID})
 		if err != nil {
-			return fmt.Errorf("error listing Transit Gateway connections %w\n%s", err, response)
+			return err
 		}
-		for _, connection := range connections.Connections {
+		connections, err := pager.GetAll()
+		if err != nil {
+			return fmt.Errorf("error listing Transit Gateway connections: %w", err)
+		}
+		for _, connection := range connections {
 			g.Resources = append(g.Resources, g.createTransitGatewayConnectionResources(*gateway.ID, *connection.ID, *connection.Name, dependsOn))
 		}
 	}

@@ -413,7 +413,25 @@ func (g *CISGenerator) InitResources() error {
 	return g.addInstances("https://api.cis.cloud.ibm.com", bluemixToken, cisInstances)
 }
 
+// cisPages reads a numbered list until it has the total that CIS reports.
+func cisPages[T any](list func(page int64) (items []T, total *int64, err error)) ([]T, error) {
+	var all []T
+	for page := int64(1); ; page++ {
+		items, total, err := list(page)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, items...)
+		if len(items) == 0 || int64(len(all)) >= *total {
+			return all, nil
+		}
+	}
+}
+
 func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances []models.ServiceInstanceV2) error {
+	// CIS returns 20 or 50 items by default. Only zones and DNS records allow
+	// more than 100.
+	perPage, maxPerPage := int64(100), int64(1000)
 	for _, c := range cisInstances {
 		// Instance
 		crn := c.Crn.String()
@@ -438,11 +456,13 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 			return err
 		}
 
-		domainOpts := zService.NewListZonesOptions()
-		domainOpts.SetPage(1)       // list all zones in one page
-		domainOpts.SetPerPage(1000) // maximum allowed limit is 1000 per page
-
-		zoneList, _, err := zService.ListZones(domainOpts)
+		zones, err := cisPages(func(page int64) ([]zonesv1.ZoneDetails, *int64, error) {
+			list, _, err := zService.ListZones(&zonesv1.ListZonesOptions{Page: &page, PerPage: &maxPerPage})
+			if err != nil {
+				return nil, nil, err
+			}
+			return list.Result, list.ResultInfo.TotalCount, nil
+		})
 		if err != nil {
 			return err
 		}
@@ -494,7 +514,7 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 			}
 		}
 
-		for _, z := range zoneList.Result {
+		for _, z := range zones {
 			var domainDependsOn []string
 			domainDependsOn = append(domainDependsOn,
 				"ibm_cis."+resourceName)
@@ -524,8 +544,13 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 				return err
 			}
 
-			dOpts := &dnsrecordsv1.ListAllDnsRecordsOptions{}
-			dnsList, _, err := dnsService.ListAllDnsRecords(dOpts)
+			dnsRecords, err := cisPages(func(page int64) ([]dnsrecordsv1.DnsrecordDetails, *int64, error) {
+				list, _, err := dnsService.ListAllDnsRecords(&dnsrecordsv1.ListAllDnsRecordsOptions{Page: &page, PerPage: &maxPerPage})
+				if err != nil {
+					return nil, nil, err
+				}
+				return list.Result, list.ResultInfo.TotalCount, nil
+			})
 			if err != nil {
 				return err
 			}
@@ -543,12 +568,18 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 			if err != nil {
 				return err
 			}
-			wasPkgList, _, err := cisWAFPackageClient.ListWafPackages(&wafrulepackagesapiv1.ListWafPackagesOptions{})
+			wafPackages, err := cisPages(func(page int64) ([]wafrulepackagesapiv1.WafPackagesResponseResultItem, *int64, error) {
+				list, _, err := cisWAFPackageClient.ListWafPackages(&wafrulepackagesapiv1.ListWafPackagesOptions{Page: &page, PerPage: &perPage})
+				if err != nil {
+					return nil, nil, err
+				}
+				return list.Result, list.ResultInfo.TotalCount, nil
+			})
 			if err != nil {
 				return err
 			}
 
-			for _, wafPkg := range wasPkgList.Result {
+			for _, wafPkg := range wafPackages {
 				cisWAFPackageOpt := &wafrulepackagesapiv1.GetWafPackageOptions{
 					PackageID: wafPkg.ID,
 				}
@@ -573,14 +604,19 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 					if err != nil {
 						return err
 					}
-					wasGrpList, _, err := cisWAFGroupClient.ListWafRuleGroups(&wafrulegroupsapiv1.ListWafRuleGroupsOptions{
-						PkgID: wafPkg.Result.ID,
+					wafGroups, err := cisPages(func(page int64) ([]wafrulegroupsapiv1.WafRuleProperties, *int64, error) {
+						list, _, err := cisWAFGroupClient.ListWafRuleGroups(&wafrulegroupsapiv1.ListWafRuleGroupsOptions{
+							PkgID: wafPkg.Result.ID, Page: &page, PerPage: &perPage,
+						})
+						if err != nil {
+							return nil, nil, err
+						}
+						return list.Result, list.ResultInfo.TotalCount, nil
 					})
-
 					if err != nil {
 						return err
 					}
-					for _, wafGrp := range wasGrpList.Result {
+					for _, wafGrp := range wafGroups {
 						g.Resources = append(g.Resources, g.loadWafGroups(crn, *z.ID, *wafPkg.Result.ID, *wafGrp.ID, domainDependsOn))
 					}
 				}
@@ -598,15 +634,22 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 			if err != nil {
 				return err
 			}
-			rateLimitList, response, err := rateLimitService.ListAllZoneRateLimits(&zoneratelimitsv1.ListAllZoneRateLimitsOptions{})
+			var response *core.DetailedResponse
+			rateLimits, err := cisPages(func(page int64) ([]zoneratelimitsv1.RatelimitObject, *int64, error) {
+				var list *zoneratelimitsv1.ListRatelimitResp
+				var err error
+				list, response, err = rateLimitService.ListAllZoneRateLimits(&zoneratelimitsv1.ListAllZoneRateLimitsOptions{Page: &page, PerPage: &perPage})
+				if err != nil {
+					return nil, nil, err
+				}
+				return list.Result, list.ResultInfo.TotalCount, nil
+			})
 			if err := g.skipUnavailable("cis_rate_limit", response, err); err != nil {
 				return err
 			}
 
-			if rateLimitList != nil {
-				for _, rl := range rateLimitList.Result {
-					g.Resources = append(g.Resources, g.loadRateLimit(crn, *z.ID, *rl.ID, domainDependsOn))
-				}
+			for _, rl := range rateLimits {
+				g.Resources = append(g.Resources, g.loadRateLimit(crn, *z.ID, *rl.ID, domainDependsOn))
 			}
 
 			// Firewall -  Lockdown
@@ -624,12 +667,18 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 				return err
 			}
 
-			firewallList, _, err := fService.ListAllZoneLockownRules(&zonelockdownv1.ListAllZoneLockownRulesOptions{})
+			lockdowns, err := cisPages(func(page int64) ([]zonelockdownv1.LockdownObject, *int64, error) {
+				list, _, err := fService.ListAllZoneLockownRules(&zonelockdownv1.ListAllZoneLockownRulesOptions{Page: &page, PerPage: &perPage})
+				if err != nil {
+					return nil, nil, err
+				}
+				return list.Result, list.ResultInfo.TotalCount, nil
+			})
 			if err != nil {
 				return err
 			}
 
-			for _, f := range firewallList.Result {
+			for _, f := range lockdowns {
 				g.Resources = append(g.Resources, g.loadFirewall(crn, *z.ID, *f.ID, "lockdowns", domainDependsOn))
 			}
 
@@ -648,16 +697,20 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 				return err
 			}
 
-			firewalAccesslList, _, err := fAccessService.ListAllZoneAccessRules(&zonefirewallaccessrulesv1.ListAllZoneAccessRulesOptions{})
+			accessRules, err := cisPages(func(page int64) ([]zonefirewallaccessrulesv1.ZoneAccessRuleObject, *int64, error) {
+				list, _, err := fAccessService.ListAllZoneAccessRules(&zonefirewallaccessrulesv1.ListAllZoneAccessRulesOptions{Page: &page, PerPage: &perPage})
+				if err != nil {
+					return nil, nil, err
+				}
+				return list.Result, list.ResultInfo.TotalCount, nil
+			})
 			if err != nil {
 				return err
 			}
 
-			if firewalAccesslList != nil {
-				for _, f := range firewalAccesslList.Result {
-					if f.Configuration.Target != nil {
-						g.Resources = append(g.Resources, g.loadFirewall(crn, *z.ID, *f.ID, "access_rules", domainDependsOn))
-					}
+			for _, f := range accessRules {
+				if f.Configuration.Target != nil {
+					g.Resources = append(g.Resources, g.loadFirewall(crn, *z.ID, *f.ID, "access_rules", domainDependsOn))
 				}
 			}
 
@@ -676,12 +729,18 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 				return err
 			}
 
-			firewalUAlList, _, err := fUAService.ListAllZoneUserAgentRules(&useragentblockingrulesv1.ListAllZoneUserAgentRulesOptions{})
+			userAgentRules, err := cisPages(func(page int64) ([]useragentblockingrulesv1.UseragentRuleObject, *int64, error) {
+				list, _, err := fUAService.ListAllZoneUserAgentRules(&useragentblockingrulesv1.ListAllZoneUserAgentRulesOptions{Page: &page, PerPage: &perPage})
+				if err != nil {
+					return nil, nil, err
+				}
+				return list.Result, list.ResultInfo.TotalCount, nil
+			})
 			if err != nil {
 				return err
 			}
 
-			for _, f := range firewalUAlList.Result {
+			for _, f := range userAgentRules {
 				if f.Configuration.Target != nil {
 					g.Resources = append(g.Resources, g.loadFirewall(crn, *z.ID, *f.ID, "ua_rules", domainDependsOn))
 				}
@@ -871,35 +930,32 @@ func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances 
 			// TLS Settings
 			g.Resources = append(g.Resources, g.loadTLSSettings(crn, *z.ID, domainDependsOn))
 
-			for _, d := range dnsList.Result {
+			for _, d := range dnsRecords {
 				g.Resources = append(g.Resources, g.loadDNSRecords(crn, *z.ID, *d.ID, domainDependsOn))
-				dnsResourceName := g.Resources[len(g.Resources)-1:][0].ResourceName
-				dnsDependsOn := makeDependsOn(domainDependsOn,
-					"ibm_cis_dns_record."+dnsResourceName)
+			}
 
-				// Global Load Balancer
-				gblSetttingOpts := &globalloadbalancerv1.GlobalLoadBalancerV1Options{
-					URL: endpoint,
-					Authenticator: &core.BearerTokenAuthenticator{
-						BearerToken: bluemixToken,
-					},
-					Crn:            &crn,
-					ZoneIdentifier: &zoneID,
-				}
+			// Global Load Balancer
+			gblSetttingOpts := &globalloadbalancerv1.GlobalLoadBalancerV1Options{
+				URL: endpoint,
+				Authenticator: &core.BearerTokenAuthenticator{
+					BearerToken: bluemixToken,
+				},
+				Crn:            &crn,
+				ZoneIdentifier: &zoneID,
+			}
 
-				gblService, err := globalloadbalancerv1.NewGlobalLoadBalancerV1(gblSetttingOpts)
-				if err != nil {
-					return err
-				}
+			gblService, err := globalloadbalancerv1.NewGlobalLoadBalancerV1(gblSetttingOpts)
+			if err != nil {
+				return err
+			}
 
-				gblList, _, err := gblService.ListAllLoadBalancers(&globalloadbalancerv1.ListAllLoadBalancersOptions{})
-				if err != nil {
-					return err
-				}
+			gblList, _, err := gblService.ListAllLoadBalancers(&globalloadbalancerv1.ListAllLoadBalancersOptions{})
+			if err != nil {
+				return err
+			}
 
-				for _, gb := range gblList.Result {
-					g.Resources = append(g.Resources, g.loadGlobalBalancer(crn, *z.ID, *gb.ID, dnsDependsOn))
-				}
+			for _, gb := range gblList.Result {
+				g.Resources = append(g.Resources, g.loadGlobalBalancer(crn, *z.ID, *gb.ID, domainDependsOn))
 			}
 		}
 	}

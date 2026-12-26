@@ -124,10 +124,13 @@ func (g *LBGenerator) InitResources() error {
 	}
 	var allrecs []vpcv1.LoadBalancer
 
-	listLoadBalancersOptions := &vpcv1.ListLoadBalancersOptions{}
-	lbs, response, err := vpcclient.ListLoadBalancers(listLoadBalancersOptions)
+	pager, err := vpcclient.NewLoadBalancersPager(&vpcv1.ListLoadBalancersOptions{})
 	if err != nil {
-		return fmt.Errorf("error fetching load balancers %w\n%s", err, response)
+		return err
+	}
+	lbs, err := pager.GetAll()
+	if err != nil {
+		return fmt.Errorf("error fetching load balancers: %w", err)
 	}
 	filters := make([]string, 0)
 	for _, filter := range g.Filter {
@@ -137,14 +140,14 @@ func (g *LBGenerator) InitResources() error {
 	}
 	if len(filters) > 0 {
 		for _, filter := range filters {
-			for _, lb := range lbs.LoadBalancers {
+			for _, lb := range lbs {
 				if *lb.ID == filter {
 					allrecs = append(allrecs, lb)
 				}
 			}
 		}
 	} else {
-		allrecs = append(allrecs, lbs.LoadBalancers...)
+		allrecs = lbs
 	}
 
 	for _, lb := range allrecs {
