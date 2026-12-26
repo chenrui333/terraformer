@@ -69,10 +69,6 @@ class Capture:
         # Global rows support a regional review as context, never as items.
         self.types = sorted(t for t in types if (t in GLOBAL) == (self.region == 'global'))
         self.blocked = {name: set(reasons.split()) for name, reasons in step.get('blocked', {}).items()}
-        # Known gap: a node loses "unsupported" when an earlier finding already
-        # blocks it. The report still carries the reason. Drop once it is fixed.
-        self.shown = {name: reasons - ({'unsupported'} if name in step.get('omitted_unsupported', []) else set())
-                      for name, reasons in self.blocked.items()}
 
     def id(self, side, name):
         return self.objects[name][side]
@@ -113,9 +109,11 @@ class Capture:
                 if o['type'] != kind:
                     continue
                 ownership = o.get('ownership', 'account')
+                config = {**o.get('config', {}), **view.get('config', {}).get(name, {})}
                 row = {'id': o[side], 'ownership': ownership,
                        'evidence': ['caller-account' if ownership == 'account' else 'owner-unverified'],
-                       'config': {**o.get('config', {}), **view.get('config', {}).get(name, {})}, 'links': []}
+                       # A null in the scenario is a field that an older reader never recorded.
+                       'config': {field: value for field, value in config.items() if value is not None}, 'links': []}
                 if 'owner' in o:
                     row.update(ownership='external', owner_account=o['owner'], evidence=['foreign-account'])
                 for relation, at, target, inferred, _ in self.links(side, name):

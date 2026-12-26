@@ -387,6 +387,7 @@ func inventoryEKSAccess(ctx context.Context, client *eksSDKReader, c *inventory.
 					if len(scope.Namespaces) != 0 {
 						return nil, errComputeMetadata
 					}
+					config["namespaces"] = inventory.NotSet
 				case "namespace":
 					if len(scope.Namespaces) == 0 {
 						return nil, errComputeMetadata

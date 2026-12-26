@@ -80,6 +80,9 @@ func inventoryQueues(ctx context.Context, cfg aws.Config, account string, c *inv
 				return errMessagingMetadata
 			}
 			config["max_receive_count"] = strconv.FormatInt(count, 10)
+		} else {
+			// The attribute was requested and returned only when configured.
+			config["max_receive_count"] = inventory.NotSet
 		}
 		r := addObservation(c, account, id, name, account, false, config)
 		computeLinks(r, "dead-letter-queue", "aws_sqs_queue", target)

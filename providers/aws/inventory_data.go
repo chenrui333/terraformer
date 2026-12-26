@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	dms "github.com/aws/aws-sdk-go-v2/service/databasemigrationservice"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	dynamodbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/elasticache"
 	"github.com/aws/aws-sdk-go-v2/service/opensearch"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
@@ -322,6 +323,10 @@ func inventoryTables(ctx context.Context, cfg aws.Config, account string, c *inv
 			fields := map[string]string{}
 			if v.BillingModeSummary != nil {
 				fields["billing_mode"] = string(v.BillingModeSummary.BillingMode)
+			} else if p := v.ProvisionedThroughput; p != nil && aws.ToInt64(p.ReadCapacityUnits) > 0 {
+				// The summary is omitted until a table first uses on-demand
+				// mode, which always reports zero capacity units.
+				fields["billing_mode"] = string(dynamodbtypes.BillingModeProvisioned)
 			}
 			dataBool(fields, "deletion_protection_enabled", v.DeletionProtectionEnabled)
 			r := s.observe(name, v.TableArn, "dynamodb", "table/"+name, v.TableStatus == "ACTIVE" && len(v.Replicas) == 0 && aws.ToString(v.GlobalTableVersion) == "", fields)

@@ -402,7 +402,9 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 
 // A parent's member list is not a prerequisite when the member already
 // depends on the parent. ElastiCache creates a global group from an existing
-// primary, so that pair has the opposite ordering. Keep unmatched links.
+// primary, so that pair has the opposite ordering. A transit gateway creates
+// its default route table, and no table can exist before its gateway, so the
+// gateway's default setting is the back-reference. Keep unmatched links.
 func (views sharedViews) membershipBacklink(from, to Identity, relation string) bool {
 	if from.Provider != "aws" || from.Account != to.Account {
 		return false
@@ -413,6 +415,8 @@ func (views sharedViews) membershipBacklink(from, to Identity, relation string) 
 		reverse = "cluster"
 	case from.Type == "aws_rds_global_cluster" && to.Type == "aws_rds_cluster":
 		reverse = "global-cluster"
+	case from.Type == "aws_ec2_transit_gateway" && to.Type == "aws_ec2_transit_gateway_route_table" && from.Region == to.Region && (relation == "default-association" || relation == "default-propagation"):
+		reverse = "gateway"
 	case from.Type == "aws_elasticache_replication_group" && to.Type == "aws_elasticache_cluster" && from.Region == to.Region && relation == "member":
 		reverse = "replication-group"
 	case from.Type == "aws_elasticache_global_replication_group" && to.Type == "aws_elasticache_replication_group" && (relation == "secondary" || relation == "member"):

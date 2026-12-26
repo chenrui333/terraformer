@@ -48,9 +48,9 @@ func inventoryBucketMetadata(ctx context.Context, client *s3.Client, c *inventor
 		}
 		fields = map[string]string{"status": string(out.Status)}
 		switch out.MFADelete {
-		case "Enabled", "Disabled":
-			fields["mfa_delete"] = string(out.MFADelete)
-		case "":
+		case "Enabled", "Disabled", "":
+			// S3 returns the element only once MFA delete has been configured.
+			inventory.SetOptional(fields, "mfa_delete", string(out.MFADelete), true)
 		default:
 			return errDataShape
 		}

@@ -91,7 +91,9 @@ func dataCacheTopology(r *inventory.Resource, g *cachetypes.ReplicationGroup) {
 			dataLink(r, "member", "aws_elasticache_cluster", id)
 		}
 	}
-	if info := g.GlobalReplicationGroupInfo; info != nil && info.GlobalReplicationGroupMemberRole != nil {
+	if info := g.GlobalReplicationGroupInfo; info == nil {
+		fields["global_role"] = inventory.NotSet
+	} else if info.GlobalReplicationGroupMemberRole != nil {
 		fields["global_role"] = *info.GlobalReplicationGroupMemberRole
 	}
 }
@@ -108,9 +110,13 @@ func dataSearchTopology(r *inventory.Resource, domain *searchtypes.DomainStatus,
 		if c.InstanceType != "" {
 			fields["instance_type"] = string(c.InstanceType)
 		}
+		// Counts apply only while the matching feature is turned on.
+		disabled := func(enabled *bool) bool { return enabled != nil && !*enabled }
 		dataBool(fields, "dedicated_master_enabled", c.DedicatedMasterEnabled)
+		inventory.SetOptional(fields, "dedicated_master_count", "", disabled(c.DedicatedMasterEnabled))
 		count("dedicated_master_count", c.DedicatedMasterCount)
 		dataBool(fields, "zone_awareness_enabled", c.ZoneAwarenessEnabled)
+		inventory.SetOptional(fields, "availability_zone_count", "", disabled(c.ZoneAwarenessEnabled))
 		if c.ZoneAwarenessConfig != nil {
 			count("availability_zone_count", c.ZoneAwarenessConfig.AvailabilityZoneCount)
 		}

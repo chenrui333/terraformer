@@ -66,13 +66,13 @@ func inventoryLogGroups(ctx context.Context, cfg aws.Config, account string, c *
 			if g.LogGroupClass != "" {
 				fields["log_group_class"] = string(g.LogGroupClass)
 			}
-			if g.RetentionInDays != nil {
-				fields["retention_in_days"] = strconv.Itoa(int(*g.RetentionInDays))
-			}
+			// Groups without a retention policy never expire their events.
+			auditDays(fields, "retention_in_days", g.RetentionInDays)
 			dataBool(fields, "deletion_protection_enabled", g.DeletionProtectionEnabled)
 			managed := strings.HasPrefix(name, "/aws/") || strings.HasPrefix(name, "/aws-managed/") || g.LogGroupClass == "DELIVERY"
 			r := s.observe(name, &raw, "logs", "log-group:"+name, !managed, fields)
 			s.auditKey(r, "kms_key_id", g.KmsKeyId)
+			inventory.SetOptional(fields, "kms_key_id", "", g.KmsKeyId == nil)
 		}
 		return p.NextToken, nil
 	})
@@ -107,12 +107,9 @@ func inventoryBackupVaults(ctx context.Context, cfg aws.Config, account string, 
 				fields["state"] = string(v.VaultState)
 			}
 			dataBool(fields, "locked", v.Locked)
-			if v.MinRetentionDays != nil {
-				fields["min_retention_days"] = strconv.FormatInt(*v.MinRetentionDays, 10)
-			}
-			if v.MaxRetentionDays != nil {
-				fields["max_retention_days"] = strconv.FormatInt(*v.MaxRetentionDays, 10)
-			}
+			// Vault Lock enforces no bound that the listing omits.
+			auditDays(fields, "min_retention_days", v.MinRetentionDays)
+			auditDays(fields, "max_retention_days", v.MaxRetentionDays)
 			ready := v.VaultState == backuptypes.VaultStateAvailable && name != "Default" && !strings.HasPrefix(name, "aws-")
 			r := s.observe(name, v.BackupVaultArn, "backup", "backup-vault:"+name, ready, fields)
 			s.auditKey(r, "kms_key_arn", v.EncryptionKeyArn)
@@ -145,9 +142,8 @@ func inventoryFlowLogs(ctx context.Context, cfg aws.Config, _ string, c *invento
 			if f.FlowLogStatus != nil {
 				fields["status"] = *f.FlowLogStatus
 			}
-			if f.TrafficType != "" {
-				fields["traffic_type"] = string(f.TrafficType)
-			}
+			// Transit gateway logs do not support a traffic type.
+			inventory.SetOptional(fields, "traffic_type", string(f.TrafficType), strings.HasPrefix(aws.ToString(f.ResourceId), "tgw-"))
 			if f.MaxAggregationInterval != nil {
 				fields["max_aggregation_interval"] = strconv.Itoa(int(*f.MaxAggregationInterval))
 			}
@@ -180,9 +176,19 @@ func inventoryFlowLogs(ctx context.Context, cfg aws.Config, _ string, c *invento
 	})
 }
 
+func auditDays[T int32 | int64](fields map[string]string, field string, days *T) {
+	fields[field] = inventory.NotSet
+	if days != nil {
+		fields[field] = strconv.FormatInt(int64(*days), 10)
+	}
+}
+
 func auditDestination(r *inventory.Resource, f *types.FlowLog, region string) bool {
 	if f.LogDestinationType != "" {
 		r.Config["log_destination_type"] = string(f.LogDestinationType)
+		if f.LogDestinationType != types.LogDestinationTypeS3 {
+			r.Config["destination_bucket"] = inventory.NotSet
+		}
 	}
 	name := aws.ToString(f.LogGroupName)
 	if f.LogDestination == nil && (f.LogDestinationType == "cloud-watch-logs" || f.LogDestinationType == "") && computeID("aws_cloudwatch_log_group", name) {
