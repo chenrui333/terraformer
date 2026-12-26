@@ -20,6 +20,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ram"
 	ramtypes "github.com/aws/aws-sdk-go-v2/service/ram/types"
 	"github.com/aws/aws-sdk-go-v2/service/route53"
+	dnsschemas "github.com/aws/aws-sdk-go-v2/service/route53/schemas"
 	dns "github.com/aws/aws-sdk-go-v2/service/route53/types"
 	"github.com/chenrui333/terraformer/internal/inventory"
 )
@@ -693,7 +694,8 @@ func readNetworkResourceShares(ctx context.Context, cfg aws.Config, account stri
 }
 
 func readNetworkHostedZones(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
-	client := (*route53SDKReader)(route53.NewFromConfig(cfg))
+	var flags sdkFlags
+	client := (*route53SDKReader)(route53.NewFromConfig(cfg, func(o *route53.Options) { o.Protocol = flags.wrap(o.Protocol) }))
 	zones := map[string]bool{}
 	spec, _ := inventory.Lookup("aws_route53_zone")
 	return inventoryPages(ctx, c, func(marker *string) (*string, error) {
@@ -707,6 +709,12 @@ func readNetworkHostedZones(ctx context.Context, cfg aws.Config, account string,
 		}
 		if p.HostedZones == nil || p.IsTruncated != (aws.ToString(p.NextMarker) != "") {
 			return nil, errors.New("invalid hosted zone page")
+		}
+		configured := 0
+		for i := range p.HostedZones {
+			if p.HostedZones[i].Config != nil {
+				configured++
+			}
 		}
 		for i := range p.HostedZones {
 			zone := &p.HostedZones[i]
@@ -729,7 +737,7 @@ func readNetworkHostedZones(ctx context.Context, cfg aws.Config, account string,
 			}
 			fields := map[string]string{}
 			if zone.Config != nil {
-				fields["private"] = strconv.FormatBool(zone.Config.PrivateZone)
+				flags.set(fields, "private", dnsschemas.HostedZoneConfig_PrivateZone, configured, zone.Config.PrivateZone)
 			}
 			item := networkItem(c, account, id, account, zone.LinkedService != nil, fields)
 			if item != nil {

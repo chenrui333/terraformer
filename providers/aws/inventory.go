@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -203,7 +202,8 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 			}
 			token = p.NextToken
 			for _, v := range p.Subnets {
-				config := map[string]string{"cidr": aws.ToString(v.CidrBlock), "zone_id": aws.ToString(v.AvailabilityZoneId), "public_ip_on_launch": strconv.FormatBool(aws.ToBool(v.MapPublicIpOnLaunch))}
+				config := map[string]string{"cidr": aws.ToString(v.CidrBlock), "zone_id": aws.ToString(v.AvailabilityZoneId)}
+				dataBool(config, "public_ip_on_launch", v.MapPublicIpOnLaunch)
 				dataBool(config, "assign_ipv6_address_on_creation", v.AssignIpv6AddressOnCreation)
 				dataBool(config, "enable_dns64", v.EnableDns64)
 				dataBool(config, "ipv6_native", v.Ipv6Native)
@@ -247,7 +247,9 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 				if err != nil {
 					c.Status = inventory.Incomplete
 				}
-				item := addObservation(c, account, name, name, account, strings.HasPrefix(path, "/aws-service-role/") || strings.HasPrefix(path, "/aws-reserved/"), map[string]string{"path": path, "max_session_seconds": strconv.Itoa(int(aws.ToInt32(v.MaxSessionDuration)))}, deps...)
+				config := map[string]string{"path": path}
+				dataInt(config, "max_session_seconds", v.MaxSessionDuration, false)
+				item := addObservation(c, account, name, name, account, strings.HasPrefix(path, "/aws-service-role/") || strings.HasPrefix(path, "/aws-reserved/"), config, deps...)
 				item.Links = links
 			}
 		case "aws_db_instance":
@@ -267,7 +269,9 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 				}
 				engine := aws.ToString(v.Engine)
 				cluster := aws.ToString(v.DBClusterIdentifier)
-				config := map[string]string{"engine": engine, "engine_version": aws.ToString(v.EngineVersion), "instance_class": aws.ToString(v.DBInstanceClass), "multi_az": strconv.FormatBool(aws.ToBool(v.MultiAZ)), "encrypted": strconv.FormatBool(aws.ToBool(v.StorageEncrypted)), "storage_type": aws.ToString(v.StorageType)}
+				config := map[string]string{"engine": engine, "engine_version": aws.ToString(v.EngineVersion), "instance_class": aws.ToString(v.DBInstanceClass), "storage_type": aws.ToString(v.StorageType)}
+				dataBool(config, "multi_az", v.MultiAZ)
+				dataBool(config, "encrypted", v.StorageEncrypted)
 				if len(v.DBParameterGroups) == 1 {
 					config["parameter_group"] = aws.ToString(v.DBParameterGroups[0].DBParameterGroupName)
 				}
@@ -296,7 +300,9 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 					continue
 				}
 				engine := aws.ToString(v.Engine)
-				config := map[string]string{"engine": engine, "engine_version": aws.ToString(v.EngineVersion), "parameter_group": aws.ToString(v.DBClusterParameterGroup), "encrypted": strconv.FormatBool(aws.ToBool(v.StorageEncrypted)), "port": strconv.Itoa(int(aws.ToInt32(v.Port)))}
+				config := map[string]string{"engine": engine, "engine_version": aws.ToString(v.EngineVersion), "parameter_group": aws.ToString(v.DBClusterParameterGroup)}
+				dataBool(config, "encrypted", v.StorageEncrypted)
+				dataInt(config, "port", v.Port, false)
 				dataClusterFields(config, &v)
 				item := addObservation(c, account, name, name, account, rdsForeignEngine(v.Engine), config)
 				item.VetControllers(rdsTagMap(v.TagList))

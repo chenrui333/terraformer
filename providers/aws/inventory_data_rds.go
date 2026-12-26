@@ -48,7 +48,12 @@ func dataInstanceFields(fields map[string]string, v *rdstypes.DBInstance) {
 	dataBool(fields, "publicly_accessible", v.PubliclyAccessible)
 	dataBool(fields, "auto_minor_version_upgrade", v.AutoMinorVersionUpgrade)
 	dataBool(fields, "iam_database_authentication_enabled", v.IAMDatabaseAuthenticationEnabled)
-	dataInt(fields, "allocated_storage", v.AllocatedStorage, false)
+	// Storage autoscaling grows the allocation, so only its limit is a setting.
+	if v.MaxAllocatedStorage != nil {
+		fields["allocated_storage"] = inventory.NotSet
+	} else {
+		dataInt(fields, "allocated_storage", v.AllocatedStorage, false)
+	}
 	dataInt(fields, "max_allocated_storage", v.MaxAllocatedStorage, true)
 	storage := aws.ToString(v.StorageType)
 	dataInt(fields, "iops", v.Iops, storage == "gp2" || storage == "standard" || strings.HasPrefix(storage, "aurora"))

@@ -428,10 +428,13 @@ func inventorySecrets(ctx context.Context, cfg aws.Config, account string, c *in
 				r.Ownership, r.Evidence = "unknown", []string{"pending-deletion"}
 			}
 			// Secrets Manager returns null for a secret that was never configured
-			// for rotation, and omits the key for its own managed key.
+			// for rotation, and omits the key for its own managed key. Any other
+			// rotation detail shows that a missing setting is only unreported.
+			unrotated := !aws.ToBool(secret.RotationEnabled) && secret.RotationRules == nil && secret.RotationLambdaARN == nil &&
+				secret.LastRotatedDate == nil && secret.NextRotationDate == nil && secret.ExternalSecretRotationRoleArn == nil && len(secret.ExternalSecretRotationMetadata) == 0
 			if secret.RotationEnabled != nil {
 				r.Config["rotation_enabled"] = strconv.FormatBool(*secret.RotationEnabled)
-			} else if secret.RotationRules == nil && secret.RotationLambdaARN == nil {
+			} else if unrotated {
 				r.Config["rotation_enabled"] = inventory.NotSet
 			}
 			// Secrets Manager recalculates the day count of an expression, so
@@ -443,7 +446,7 @@ func inventorySecrets(ctx context.Context, cfg aws.Config, account string, c *in
 					schedule = "every " + strconv.FormatInt(days, 10) + " days"
 				}
 			}
-			inventory.SetOptional(r.Config, "rotation_schedule", schedule, secret.RotationRules == nil && secret.RotationLambdaARN == nil)
+			inventory.SetOptional(r.Config, "rotation_schedule", schedule, unrotated)
 			inventory.SetOptional(r.Config, "kms_key_id", "", secret.KmsKeyId == nil)
 			if err := identityEncryption(r, partition, "kms_key_id", aws.ToString(secret.KmsKeyId)); err != nil {
 				c.Status = inventory.Incomplete
