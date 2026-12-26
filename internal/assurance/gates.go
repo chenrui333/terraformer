@@ -88,7 +88,7 @@ func (r *Report) measure(name string, in Input, current [2]side) (int, bool) {
 	case "ownership-conflicts":
 		// State for other scopes and types is common and cannot claim an
 		// object under review. Missing state or an unmatched ID could.
-		return r.Conflicts.Count, observed && !reported("state_not_supplied") && !limited("state_only_without_coverage") &&
+		return r.Conflicts.Count, observed && !reported("state_not_supplied") && !limited("state_only_without_coverage") && !limited("unresolved_state_claims") &&
 			!carried("unsupported", "unverified_partition")
 	case "incomplete-evidence":
 		return len(r.Evidence.Incomplete) + r.outdated, true

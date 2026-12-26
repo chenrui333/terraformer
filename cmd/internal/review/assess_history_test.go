@@ -167,14 +167,16 @@ func (w *world) scanQueues() {
 		p["read_permissions"].(object)["aws_sqs_queue"] = "sqs:ListQueues"
 	}
 	w.queues = true
-	w.claimQueue(w.rightStates[0], rightAccount, "canary", "sqs.us-east-1.amazonaws.com")
+	w.claimQueue(w.rightStates[0], rightAccount, "canary", "sqs.us-east-1.amazonaws.com", "canary")
 }
+
+const endpoint = "vpce-0123456789abcdef0-canary.sqs.us-east-1.vpce.amazonaws.com"
 
 func queue(account string) string { return "arn:aws:sqs:us-east-1:" + account + ":canary" }
 
-func (w *world) claimQueue(s object, account, name, host string) {
+func (w *world) claimQueue(s object, account, address, host, name string) {
 	url := "https://" + host + "/" + account + "/" + name
-	r := w.resource("aws_sqs_queue", name, url)
+	r := w.resource("aws_sqs_queue", address, url)
 	r["instances"].([]object)[0]["attributes"].(object)["url"] = url
 	add(s, r)
 }
@@ -286,7 +288,41 @@ var injections = []injection{
 		// the claim could mean the unowned queue but matches nothing.
 		w.scanQueues()
 		for _, i := range ids {
-			w.claimQueue(w.leftStates[0], leftAccount, fmt.Sprint("canary", i), "vpce-0123456789abcdef0-canary.sqs.us-east-1.vpce.amazonaws.com")
+			w.claimQueue(w.leftStates[0], leftAccount, fmt.Sprint("canary", i), endpoint, "canary")
+		}
+	}, false, false},
+	{"unresolved claim beside an owner", "blockers,ownership-conflicts", 2, func(w *world, ids ...int) {
+		w.scanQueues()
+		w.claimQueue(w.leftStates[0], leftAccount, "canary", "sqs.us-east-1.amazonaws.com", "canary")
+		for _, i := range ids {
+			w.claimQueue(w.leftStates[0], leftAccount, fmt.Sprint("canary", i), endpoint, "canary")
+		}
+	}, false, false},
+	{"unresolved claim that matches no row", "blockers,ownership-conflicts", 2, func(w *world, ids ...int) {
+		w.scanQueues()
+		w.claimQueue(w.leftStates[0], leftAccount, "canary", "sqs.us-east-1.amazonaws.com", "canary")
+		for _, i := range ids {
+			w.claimQueue(w.leftStates[0], leftAccount, fmt.Sprint("canary", i), endpoint, fmt.Sprint("gone", i))
+		}
+	}, false, false},
+	{"opposite claim that matches no row", "blockers,ownership-conflicts,incomplete-evidence", 2, func(w *world, ids ...int) {
+		w.scanQueues()
+		w.crossBound = true
+		w.claimQueue(w.leftStates[0], leftAccount, "canary", "sqs.us-east-1.amazonaws.com", "canary")
+		for _, i := range ids {
+			w.claimQueue(w.rightStates[0], leftAccount, fmt.Sprint("canary", i), endpoint, fmt.Sprint("gone", i))
+			added := w.rightStates[0]["resources"].([]object)
+			added[len(added)-1]["provider"] = awsProvider + ".source"
+		}
+	}, false, false},
+	{"unresolved claim on the other side", "blockers,ownership-conflicts,incomplete-evidence", 2, func(w *world, ids ...int) {
+		w.scanQueues()
+		w.crossBound = true
+		w.claimQueue(w.leftStates[0], leftAccount, "canary", "sqs.us-east-1.amazonaws.com", "canary")
+		for _, i := range ids {
+			w.claimQueue(w.rightStates[0], leftAccount, fmt.Sprint("canary", i), endpoint, "canary")
+			added := w.rightStates[0]["resources"].([]object)
+			added[len(added)-1]["provider"] = awsProvider + ".source"
 		}
 	}, false, false},
 	{"another manager", "blockers", 1, func(w *world, ids ...int) {

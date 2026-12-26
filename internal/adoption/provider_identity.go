@@ -277,12 +277,23 @@ func (c *comparison) claim(k key, counts map[key]int) []Owner {
 	return owners
 }
 
-// unresolvedClaims reports which unowned rows a state object in this scope
-// could mean but not prove. Call it before any claim is consumed.
+// serviceOf reduces an endpoint permission to the service that grants it.
+func serviceOf(k key) key {
+	service, _, _ := strings.Cut(k.id, "/")
+	return key{k.typ, service}
+}
+
+// unresolvedClaims reports which rows a state object in this scope could mean
+// but not prove, including rows with a proved owner. Call it before any claim
+// is consumed.
 func (c *comparison) unresolvedClaims(col *inventory.Collection, counts map[key]int) func(key) bool {
-	if c.unmatchedState[col.Type] {
-		return func(key) bool { return true }
-	}
+	mayClaim, current := c.report.mayClaim(col.Type), snapshotScope(&c.snapshot)
+	unjoined := c.unjoinedClaims(col, counts)
+	return func(k key) bool { return mayClaim(current, k) || unjoined(k) }
+}
+
+// unjoinedClaims covers claims with a valid key that fits no single row.
+func (c *comparison) unjoinedClaims(col *inventory.Collection, counts map[key]int) func(key) bool {
 	switch col.Type {
 	case "aws_lb_target_group_attachment":
 		// Several registrations fit a state that omits the zone.
@@ -295,17 +306,13 @@ func (c *comparison) unresolvedClaims(col *inventory.Collection, counts map[key]
 	case "aws_vpc_endpoint_service_allowed_principal":
 		// An unobserved claim can have a permission type that this version
 		// does not know. The digest then matches no row of the same service.
-		services := make(map[string]bool)
+		services := make(map[key]bool)
 		for k := range c.owners {
 			if _, count := observedVariants(col, []string{k.id}); k.typ == col.Type && count == 0 {
-				service, _, _ := strings.Cut(k.id, "/")
-				services[service] = true
+				services[serviceOf(k)] = true
 			}
 		}
-		return func(k key) bool {
-			service, _, _ := strings.Cut(k.id, "/")
-			return services[service]
-		}
+		return func(k key) bool { return services[serviceOf(k)] }
 	}
 	return func(key) bool { return false }
 }

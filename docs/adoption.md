@@ -87,7 +87,7 @@ AWS-managed IAM policies use the ARN owner `aws` in the account column. They rem
 
 If an older snapshot reports `foreign-account` without an `owner_account`, rescan it with the current version. The command stops rather than assigning a shared resource to the scanning account.
 
-A nonempty ID outside an additional catalog type's matching rules (for example, a legacy short ECS service ARN) is unsupported, not evidence of absence. Review continues for other types. An unmatched local item of the same type is not labeled unmanaged if state contains an unsupported ID; likewise an unmatched state item is not labeled absent if inventory contains one. Scope and provider conflicts still stop the review. VPCs, subnets, security groups, IAM roles, DB instances and RDS clusters still require valid identities.
+A nonempty ID outside an additional catalog type's matching rules (for example, a legacy short ECS service ARN) is unsupported, not evidence of absence. Review continues for other types. An unmatched local item is not labeled unmanaged if a state object with an unsupported ID [could mean it](#when-state-and-inventory-ids-differ); likewise an unmatched state item is not labeled absent if inventory contains one. Scope and provider conflicts still stop the review. VPCs, subnets, security groups, IAM roles, DB instances and RDS clusters still require valid identities.
 
 Readiness describes **review**, never authorization to apply:
 
@@ -131,7 +131,7 @@ For these types, a complete scan can confirm a match but cannot prove absence. A
 - Endpoint service allowed principals cover only services in the `Available` state.
 - Transit gateway routes and propagations exclude prefix-list expansions and route table announcements. The [provider lookup](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/find.go) does not apply these exclusions.
 
-Some state instances still lack the evidence for a match. They remain unsupported, and unmatched items of the type are not reported as unowned:
+Some state instances still lack the evidence for a match. They remain unsupported, and unmatched items that they could mean are not reported as unowned:
 
 - **Target attachment without a port** (except Lambda). The provider then uses the target group's default port, but the health observation does not say whether its port is the default or an override. Neither the attachment row nor its state records that default.
 - **Target attachment with `quic_server_id`.** Inventory does not record the registered server ID.
@@ -140,9 +140,25 @@ Some state instances still lack the evidence for a match. They remain unsupporte
 
 An object that cannot be resolved counts as unsupported and does not stop the review of other types. The review stops if two recorded fields resolve to **different** objects, such as a queue URL and the ARN of another queue, or if an ARN contradicts the binding.
 
-A migration review marks every unowned row that such an object could mean as `unsupported`: all rows of the type in the bound account and region, the registrations that differ only by zone, or the principals of the same endpoint service. The mark adds to `unknown_ownership` and does not replace it.
+A migration review marks every row that such an object could mean as `unsupported`. Fields that the object does record narrow those rows:
 
-In a migration review, the same rules apply to state on the opposite side. If such a state could mean several observations, each is `unsupported` and none is assigned to it.
+| State object | Rows it could mean |
+|---|---|
+| SQS queue | Queues with the account and name at the end of the URL path, in any region |
+| EventBridge rule | Rules with the same name, on any bus |
+| Auto Scaling policy or schedule | The same name, in the same group if it is recorded |
+| Target attachment | Registrations of the same target in the same target group |
+| Endpoint service allowed principal | Principals of the same service |
+| ECS service or task definition | The same service name in any cluster, or any revision of the family |
+| Route 53 record | The same zone, type and fully qualified name. An escaped or missing name covers all names of that zone and type. |
+| RAM association, transit gateway route, association or propagation | The same resource share or route table |
+| IAM policy attachment, EKS pod association | The same entity and policy, or the same association ID |
+
+If those fields are missing, malformed or contradict each other, and for all other types, the object could mean every row of its type in the bound account and region. If they match no row, no row is marked, but the object still counts as unsupported and `ownership-conflicts` [cannot pass](assurance.md#fail-a-build).
+
+The mark adds to other findings and does not replace them. A row can therefore be both `managed` and `unsupported`: one state owns it, and another object may claim it too. Resolve that object before you treat the owner as the only one.
+
+In a migration review, the same rules apply to state on the opposite side that is bound to the account and region of a row. Each row that it could mean is `unsupported`, whether or not it has an owner, and none is assigned to that state.
 
 An allowed principal always has `unknown` ownership, even when a state owner matches: `allowed_principals` on the parent `aws_vpc_endpoint_service` can grant the same principal inline.
 

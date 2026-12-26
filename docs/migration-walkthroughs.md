@@ -180,6 +180,32 @@ Once state records the port, the diff shows the new owner. The registration stay
 progress target-registration/1-port-omitted target-registration/2-port-recorded
 ```
 
+## Rule out a second claim
+
+`unresolved-claims/` starts aligned. Then another source workspace records the jobs queue through an interface endpoint. The host does not prove the region, but the path names the account and queue. The jobs queue stays `managed` by the first state and also becomes `unsupported`. The notices queue is not affected. Expect exit **5**:
+
+```sh
+review unresolved-claims/2-second-claim --format markdown
+```
+
+An assessment does not accept the known owner as the only one. The gate reports `not_evaluable`. Expect exit **7**:
+
+```sh
+terraformer assess --manifest unresolved-claims/2-second-claim/assess.json --format markdown --fail-on ownership-conflicts
+```
+
+The same claim can come from a destination state, through a provider alias bound to the source account. It does not become an owner either. Expect exit **3**:
+
+```sh
+progress unresolved-claims/2-second-claim unresolved-claims/3-opposite-claim
+```
+
+If the path names a queue that was not observed, no row is marked. The review still reports `unsupported`, and the gate still reports `not_evaluable`. Expect exit **7**:
+
+```sh
+terraformer assess --manifest unresolved-claims/5-unobserved-queue/assess.json --format markdown --fail-on ownership-conflicts
+```
+
 ## Recover from an interrupted move
 
 `interrupted/` stops partway through its second wave. The source table scan ended early, the destination topic read was denied and two workspaces claim one table. Expect exit **3**:

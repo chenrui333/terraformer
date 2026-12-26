@@ -39,9 +39,9 @@ type Finding struct {
 	Withheld    string  `json:"withheld,omitempty"`
 	// Note qualifies a proposal that the reviewer has to complete.
 	Note string `json:"note,omitempty"`
-	// Unresolved marks an unowned row that a state object of this type and
-	// scope could mean, without enough evidence to join them. The status and
-	// ownership still describe the observation alone.
+	// Unresolved marks a row that another state object of this type and scope
+	// could mean, without enough evidence to join them. The status, owners and
+	// ownership describe only what was proved.
 	Unresolved bool `json:"-"`
 	id         string
 }
@@ -57,6 +57,8 @@ type Aggregate struct {
 	State     int
 	Address   string
 	Instances []string
+	// What the instances that could not be resolved may mean.
+	unresolved []partial
 }
 
 type Report struct {
@@ -64,6 +66,7 @@ type Report struct {
 	LineageIDs  []string    `json:"-"`
 	Aggregates  []Aggregate `json:"-"`
 	outside     map[scopedClaim][]outsideClaim
+	unresolved  map[partial]bool
 	Version     int       `json:"version"`
 	Region      string    `json:"region"`
 	Summary     []Group   `json:"summary"`
@@ -85,14 +88,30 @@ type outsideClaim struct {
 
 // OutsideClaims resolves alias claims against a normalized collection from
 // the scope that they name, without exposing state addresses. A claim that
-// fits several observations owns none of them, but makes each ambiguous.
+// fits several observations owns none of them, but makes each ambiguous. So
+// does a claim that could not be resolved, whoever else owns the observation.
 func (r *Report) OutsideClaims(col *inventory.Collection) func(account, region, id string) (states []int, ambiguous bool) {
-	counts := registrations(col)
-	return func(account, region, id string) (states []int, ambiguous bool) {
-		if r == nil {
-			return nil, false
+	if r == nil || len(r.outside)+len(r.unresolved) == 0 {
+		return func(string, string, string) ([]int, bool) { return nil, false }
+	}
+	counts, mayClaim := registrations(col), r.mayClaim(col.Type)
+	// As in unresolvedClaims, a permission type may be unknown.
+	services := make(map[scopedClaim]bool)
+	if col.Type == "aws_vpc_endpoint_service_allowed_principal" {
+		for at, claims := range r.outside {
+			if at.typ != col.Type {
+				continue
+			}
+			for _, claim := range claims {
+				if _, n := observedVariants(col, claim.variants); n == 0 {
+					services[scopedClaim{at.scope, serviceOf(at.key)}] = true
+				}
+			}
 		}
+	}
+	return func(account, region, id string) (states []int, ambiguous bool) {
 		s, k := scope{Account: account, Region: region}, identity(col.Type, id)
+		ambiguous = mayClaim(s, k) || services[scopedClaim{s, serviceOf(k)}]
 		for _, claim := range r.outside[scopedClaim{s, k}] {
 			if counts[k] > 1 {
 				ambiguous = true
@@ -219,6 +238,7 @@ type comparison struct {
 	iamPartition   string
 	coverage       map[string]string
 	aggregates     bool
+	pending        []partial // unresolved instances of the current resource
 }
 
 func numbered(raw string, count int) (int, string, error) {
@@ -420,10 +440,10 @@ func (c *comparison) reconcile() error {
 					f.Owners = c.claim(k, counts)
 				}
 				f.classify()
-				if f.Status == "unmanaged" && c.unmatchedState[col.Type] {
+				f.Unresolved = r.OwnerAccount == "" && unresolved(k)
+				if f.Status == "unmanaged" && f.Unresolved {
 					f.Status = "unsupported"
 				}
-				f.Unresolved = len(f.Owners) == 0 && r.OwnerAccount == "" && unresolved(k)
 			}
 			if t, ok := c.targets[k]; ok {
 				w := &c.workspaces[t.state-1]

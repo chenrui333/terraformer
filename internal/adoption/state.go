@@ -362,6 +362,8 @@ func (c *comparison) recordOwner(s scope, k key, owner Owner, variants ...string
 func (c *comparison) aggregate(counted *Report, state int, module, typ, name string, instances []json.RawMessage) {
 	unsupported, outside := c.report.Unsupported-counted.Unsupported, c.report.OutOfScope-counted.OutOfScope
 	counted.Unsupported, counted.OutOfScope = c.report.Unsupported, c.report.OutOfScope
+	unresolved := c.pending
+	c.pending = nil
 	if unsupported == 0 && outside == 0 {
 		return
 	}
@@ -383,10 +385,10 @@ func (c *comparison) aggregate(counted *Report, state int, module, typ, name str
 	slices.Sort(keys)
 	address := fmt.Sprintf("%q", []string{module, typ, name})
 	if unsupported > 0 {
-		c.report.Aggregates = append(c.report.Aggregates, Aggregate{"unsupported", state, address, append(keys[:len(keys):len(keys)], strconv.Itoa(unsupported))})
+		c.report.Aggregates = append(c.report.Aggregates, Aggregate{"unsupported", state, address, append(keys[:len(keys):len(keys)], strconv.Itoa(unsupported)), unresolved})
 	}
 	if outside > 0 {
-		c.report.Aggregates = append(c.report.Aggregates, Aggregate{"state_out_of_scope", state, address, append(keys[:len(keys):len(keys)], strconv.Itoa(outside))})
+		c.report.Aggregates = append(c.report.Aggregates, Aggregate{"state_out_of_scope", state, address, append(keys[:len(keys):len(keys)], strconv.Itoa(outside)), unresolved})
 	}
 }
 
@@ -573,6 +575,15 @@ func (c *comparison) addState(data []byte, n int) error {
 			// Verify provider, scope, address and lifecycle before counting
 			// extended state IDs that cannot be joined to the catalog.
 			if !originalType(typ) && !validID(typ, stateID) {
+				if c.report.unresolved == nil {
+					c.report.unresolved = make(map[partial]bool)
+				}
+				for _, p := range i.mayMean(raw, typ, s) {
+					c.report.unresolved[p] = true
+					if c.aggregates {
+						c.pending = append(c.pending, p)
+					}
+				}
 				if s == current {
 					c.report.Unsupported++
 					c.unmatchedState[typ] = true

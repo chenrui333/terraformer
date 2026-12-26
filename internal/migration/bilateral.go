@@ -30,8 +30,8 @@ func Bilateral(source, destination inventory.Snapshot, left, right relationships
 	if show {
 		r.Observation = observation(source, owners)
 		d.Observation = observation(destination, target)
-		r.Observation.record(r.claims(source, left, owners, diff, false))
-		d.Observation.record(d.claims(destination, right, target, diff, true))
+		r.Observation.record(r.claims(source, destination, left, owners, diff, false))
+		d.Observation.record(d.claims(destination, source, right, target, diff, true))
 	}
 	r.Matches = diff.Matches
 	type item struct {
@@ -107,7 +107,7 @@ func Bilateral(source, destination inventory.Snapshot, left, right relationships
 }
 
 func (r *Report) checkAliases(snapshot inventory.Snapshot, opposite *adoption.Report) {
-	if opposite == nil || opposite.OutOfScope == 0 {
+	if opposite == nil {
 		return
 	}
 	type claims = func(account, region, id string) ([]int, bool)
@@ -131,7 +131,7 @@ func (r *Report) checkAliases(snapshot inventory.Snapshot, opposite *adoption.Re
 		var ambiguous bool
 		n.OtherStates, ambiguous = claimed[n.Type](account, snapshot.Region, res.ID)
 		if ambiguous {
-			// The other state owns one of several observations.
+			// The other state may own this observation, or a similar one.
 			n.mark("unsupported")
 			r.flag("unsupported", 5)
 		}

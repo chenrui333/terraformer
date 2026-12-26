@@ -268,6 +268,11 @@ func Assess(in Input) Report {
 			limits[Change{Side: current[i].name, Kind: "state_only_without_coverage"}] = n
 		}
 	}
+	for i := range current {
+		if n := found[i].unresolved(&current[i]); n > 0 {
+			limits[Change{Side: current[i].name, Kind: "unresolved_state_claims"}] = n
+		}
+	}
 	for _, f := range freshness(in) {
 		// Without a maximum age, only a time after as-of is wrong by itself.
 		if f.Status != "fresh" && (in.MaxAge > 0 || f.Status == "contradictory") {
@@ -398,6 +403,24 @@ func (f *findings) unseen(s *side) int {
 			if _, ok := f.claims[finding{scope{c.key, "insufficient_discovery"}, c.detail}]; ok {
 				n++
 			}
+		}
+	}
+	return n
+}
+
+// unresolved counts state resources that could be one of a scanned type. No row
+// has to match what they establish, so the rows alone cannot show them.
+func (f *findings) unresolved(s *side) int {
+	if f.claims == nil {
+		if slices.Contains(s.report.Reasons, "unsupported") {
+			return 1 // an unknown number, counted once
+		}
+		return 0
+	}
+	n := 0
+	for _, c := range f.claims {
+		if c.Unresolved {
+			n++
 		}
 	}
 	return n
