@@ -14,6 +14,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/hashicorp/hcl/v2/hclwrite"
@@ -137,6 +138,30 @@ func TestPrintResourceDiscardsPartialConfiguration(t *testing.T) {
 	data, err := HclPrintResource([]Resource{first, last}, nil, "hcl", true)
 	if err == nil || data != nil {
 		t.Errorf("returned %d bytes with error %v", len(data), err)
+	}
+}
+
+func TestUnsortedResourcesKeepInputOrder(t *testing.T) {
+	var resources []Resource
+	for i, address := range []string{
+		"kubernetes_manifest.z", "example_b.z", "example_a.z", "kubernetes_manifest.a", "example_b.a", "example_b.z", "kubernetes_manifest.z",
+	} {
+		typ, name, _ := strings.Cut(address, ".")
+		r := Resource{ResourceName: name, Item: map[string]any{"row": i}}
+		r.InstanceInfo = &tfcompat.InstanceInfo{Type: typ}
+		r.InstanceState = &tfcompat.InstanceState{}
+		resources = append(resources, r)
+	}
+	for sorted, order := range map[bool][]int{false: {1, 2, 4, 0, 3}, true: {2, 4, 1, 3, 0}} {
+		var want []string
+		for _, i := range order {
+			r := resources[i]
+			want = append(want, fmt.Sprintf("resource %q %q {\n  row = %d\n}\n", r.InstanceInfo.Type, r.ResourceName, i))
+		}
+		got, err := HclPrintResource(resources, nil, "hcl", sorted)
+		if err != nil || string(got) != strings.Join(want, "\n") {
+			t.Errorf("sorted=%t: unexpected order: %v\n%s", sorted, err, got)
+		}
 	}
 }
 

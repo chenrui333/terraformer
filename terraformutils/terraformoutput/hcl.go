@@ -89,8 +89,12 @@ func outputHclFiles(create fileCreator, resources []terraformutils.Resource, pro
 			}
 			SetResourceOutputs(resources[i:i+1], r.ServiceName(), connections)
 		}
+		start := len(outputs)
 		for name := range r.Outputs {
 			outputs = append(outputs, outputRef{name, r})
+		}
+		if len(r.Outputs) > 1 {
+			slices.SortFunc(outputs[start:], compareOutputs) // Map order is random.
 		}
 	}
 	if len(outputs) > 0 {
@@ -159,11 +163,17 @@ func (o outputRef) value() string {
 	return "${" + address + "." + strings.TrimPrefix(o.name, r.InstanceInfo.Type+"_"+r.ResourceName+"_") + "}"
 }
 
+func compareOutputs(a, b outputRef) int { return strings.Compare(a.name, b.name) }
+
 func printOutputs(create fileCreator, outputs []outputRef, path, output string, sort bool) error {
-	slices.SortFunc(outputs, func(a, b outputRef) int { return strings.Compare(a.name, b.name) })
-	for i := 1; i < len(outputs); i++ {
-		if outputs[i].name == outputs[i-1].name {
-			r := outputs[i].resource
+	ordered := outputs
+	if !sort {
+		ordered = slices.Clone(outputs) // Only to find conflicts.
+	}
+	slices.SortFunc(ordered, compareOutputs)
+	for i := 1; i < len(ordered); i++ {
+		if ordered[i].name == ordered[i-1].name {
+			r := ordered[i].resource
 			return fmt.Errorf("conflicting output key for %s.%s", r.InstanceInfo.Type, r.ResourceName)
 		}
 	}

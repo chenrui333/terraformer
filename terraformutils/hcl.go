@@ -637,8 +637,8 @@ func logDuplicate(r *Resource) {
 
 var flatIndex = regexp.MustCompile(`\.[0-9]+`)
 
-// WriteHCLResources writes resource blocks in address order, with Kubernetes
-// manifests last. Unsorted output only leaves the keys within a block unordered.
+// WriteHCLResources writes resource blocks in address order, or in input order
+// if not sorted. Kubernetes manifests are always last.
 func WriteHCLResources(dst io.Writer, resources []Resource, sorted bool) error {
 	rows := make([]int, len(resources))
 	for i := range rows {
@@ -663,6 +663,11 @@ func WriteHCLResources(dst io.Writer, resources []Resource, sorted bool) error {
 		logDuplicate(b)
 		return true
 	})
+	if !sorted {
+		slices.SortFunc(rows, func(i, j int) int {
+			return cmp.Or(manifest(&resources[i])-manifest(&resources[j]), i-j)
+		})
+	}
 
 	// Rows of one type share these paths. Dropped duplicates must not add any.
 	arguments := map[string]map[string]struct{}{}

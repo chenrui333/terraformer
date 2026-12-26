@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -292,6 +293,40 @@ func TestValidIdentifierMatchesHCL(t *testing.T) {
 	for _, name := range names {
 		if got, want := validIdentifier(name), hclsyntax.ValidIdentifier(name); got != want {
 			t.Errorf("validIdentifier(%q) = %t, HCL reports %t", name, got, want)
+		}
+	}
+}
+
+func TestUnsortedOutputsKeepInputOrder(t *testing.T) {
+	row := func(name string) terraformutils.Resource {
+		r := terraformutils.NewSimpleResource(name, name, "example_item", "example", nil)
+		r.InstanceState.Attributes = map[string]string{"id": name, "b": "x", "a": "x"}
+		r.Item = map[string]any{}
+		return r
+	}
+	provider := &testProvider{name: "example", connections: map[string]map[string][]string{"child": {"svc": {"p", "b", "q", "a"}}}}
+	for _, sorted := range []bool{false, true} {
+		path := t.TempDir()
+		if err := OutputHclFiles([]terraformutils.Resource{row("z"), row("a")}, provider, path, "svc", false, "hcl", sorted); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(filepath.Join(path, "outputs.tf"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for line := range strings.Lines(string(data)) {
+			if name, ok := strings.CutPrefix(line, `output "example_item_tfer--`); ok {
+				got = append(got, strings.TrimSuffix(name, "\" {\n"))
+			}
+		}
+		// Names of a single resource have no input order.
+		want := []string{"z_a", "z_b", "z_id", "a_a", "a_b", "a_id"}
+		if sorted {
+			want = []string{"a_a", "a_b", "a_id", "z_a", "z_b", "z_id"}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("sorted=%t: got outputs %q, want %q", sorted, got, want)
 		}
 	}
 }
