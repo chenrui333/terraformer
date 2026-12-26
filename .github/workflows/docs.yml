@@ -64,7 +64,8 @@ jobs:
 
   deploy:
     name: deploy docs
-    if: github.event_name != 'pull_request'
+    # The github-pages environment accepts only main. Other manual runs just build.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:

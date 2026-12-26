@@ -24,20 +24,22 @@ to change or replace healthy resources.
 * All 121 discovery types can match Terraform state, including SQS queues,
   EventBridge rules, scaling policies, target attachments and endpoint
   permissions.
-* Comparison covers 418 settings, up from 288.
+* Comparison covers more than 400 settings, up from 288.
 * 233 importable AWS types now have a real provider test that plans no change
   in Terraform and OpenTofu, up from 207.
 * [Adoption](docs/adoption.md) can propose imports for 12 types and moves for
   13. It withholds them for objects that another controller manages. A
-  `manager_unverified` note means that AWS did not report tags, so check first.
+  `manager_unverified` note means that discovery could not rule out another
+  manager, so check first.
 
 ### Fixed imports
 
 * **OpenSearch outbound connections:** the first plan no longer destroys and
   recreates them.
 * **AWS Backup, DMS serverless, EFS replicas, launch templates, ECS capacity
-  providers and Route 53 health checks:** generated configuration no longer
-  plans changes or contains rejected values.
+  providers and Route 53 health checks:** the tested configurations no longer
+  plan changes. A launch template that allows zero memory or vCPUs still fails
+  validation, because the provider rejects a zero minimum that EC2 accepts.
 * **Route 53:** TXT records with SPF macros such as `%{i}` no longer stop the import.
 * **New Relic:** discovery reads the region set by `--region` or
   `NEW_RELIC_REGION`. It always read US before.
