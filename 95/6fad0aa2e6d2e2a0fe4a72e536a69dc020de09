@@ -1,0 +1,66 @@
+go.mod
+  h_9df9c32c3f321d 417
+go.sum
+  h_9df9c32c3f321d 750-751
+providers/launchdarkly/access_token.go
+  h_9df9c32c3f321d 13
+providers/launchdarkly/access_token_test.go
+  h_9df9c32c3f321d 15
+providers/launchdarkly/ai_config.go
+  h_9df9c32c3f321d 12
+providers/launchdarkly/ai_config_test.go
+  h_9df9c32c3f321d 11
+providers/launchdarkly/ai_tool.go
+  h_9df9c32c3f321d 10
+providers/launchdarkly/audit_log_subscription.go
+  h_9df9c32c3f321d 14
+providers/launchdarkly/custom_role.go
+  h_9df9c32c3f321d 9
+providers/launchdarkly/destination.go
+  h_9df9c32c3f321d 12
+providers/launchdarkly/environment.go
+  h_9df9c32c3f321d 9
+providers/launchdarkly/feature_flags.go
+  h_9df9c32c3f321d 9
+providers/launchdarkly/flag_templates.go
+  h_9df9c32c3f321d 9
+providers/launchdarkly/flag_trigger.go
+  h_9df9c32c3f321d 11
+providers/launchdarkly/flag_trigger_test.go
+  h_9df9c32c3f321d 11
+providers/launchdarkly/launchdarkly_provider.go
+  h_9df9c32c3f321d 11
+providers/launchdarkly/metric.go
+  h_9df9c32c3f321d 11
+providers/launchdarkly/model_config.go
+  h_9df9c32c3f321d 10
+providers/launchdarkly/project.go
+  h_9df9c32c3f321d 9
+providers/launchdarkly/raw_api.go
+  h_9df9c32c3f321d 12
+providers/launchdarkly/relay_proxy_configuration.go
+  h_9df9c32c3f321d 9
+providers/launchdarkly/segment.go
+  h_9df9c32c3f321d 9
+providers/launchdarkly/team.go
+  h_9df9c32c3f321d 9
+providers/launchdarkly/team_member.go
+  h_9df9c32c3f321d 9
+providers/launchdarkly/view.go
+  h_9df9c32c3f321d 10
+providers/launchdarkly/view_test.go
+  h_9df9c32c3f321d 11
+providers/launchdarkly/webhook.go
+  h_9df9c32c3f321d 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "956fad0aa2e6d2e2a0fe4a72e536a69dc020de09",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
