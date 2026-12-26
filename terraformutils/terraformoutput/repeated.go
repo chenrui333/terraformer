@@ -75,7 +75,7 @@ func validateRepeated(ctx context.Context, name string, data []byte, visit func(
 		name []byte
 		line int
 	}
-	var labels []occurrence
+	labels := make([]occurrence, 0, bytes.Count(data, []byte("\n}\n")))
 	line := 1
 	for len(data) != 0 {
 		if err := ctx.Err(); err != nil {

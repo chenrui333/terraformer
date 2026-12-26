@@ -24,6 +24,7 @@ import (
 )
 
 type stateIndex struct {
+	expected  int // A size hint. validate checks the actual counts.
 	version   int
 	outputs   map[string]struct{}
 	addresses map[tfcompat.ResourceAddress]bool
@@ -104,7 +105,7 @@ func walkState(ctx context.Context, src io.Reader, index *stateIndex, resource f
 // Decode only the identity fields. Provider state values can be very large
 // and must never be included in validation diagnostics.
 func (index *stateIndex) read(ctx context.Context, src io.Reader) error {
-	index.addresses = make(map[tfcompat.ResourceAddress]bool)
+	index.addresses = make(map[tfcompat.ResourceAddress]bool, index.expected)
 	return walkState(ctx, src, index, func(dec *json.Decoder) error {
 		var address tfcompat.ResourceAddress
 		if dec.Decode(&address) != nil {
