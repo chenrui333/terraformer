@@ -125,6 +125,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_appconfig_extension`
     * `aws_appconfig_extension_association`
     * `aws_appconfig_hosted_configuration_version`
+    * Hosted configuration content and JSON Schema validators are written in plain text. Terraformer warns about them.
 *   `appintegrations`
     * `aws_appintegrations_data_integration`
     * `aws_appintegrations_event_integration`
@@ -145,7 +146,6 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_appstream_user_stack_association`
 *   `appsync`
     * `aws_appsync_api_cache`
-    * `aws_appsync_api_key`
     * `aws_appsync_datasource`
     * `aws_appsync_domain_name`
     * `aws_appsync_domain_name_api_association`
@@ -154,6 +154,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_appsync_resolver`
     * `aws_appsync_source_api_association`
     * `aws_appsync_type`
+    * API keys are not imported, and are rejected if selected by exact ID, because the ID of a key is the key itself. Terraformer reports how many it skipped for each API.
 *   `athena`
     * `aws_athena_capacity_reservation`
     * `aws_athena_data_catalog`
@@ -254,6 +255,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_cloudfront_response_headers_policy`
     * `aws_cloudfront_vpc_origin`
     * Distributions that are still deploying are skipped with a message, along with their monitoring subscriptions in unfiltered scans. Rerun after the deployment completes.
+    * Distributions with an origin custom header are skipped with a message, or rejected if selected by exact ID. The header value is often a secret shared with the origin, and AWS returns it in plain text. Write the configuration yourself and pass the value in a sensitive variable. `terraform import` still stores the value in state.
     * Use typed filters to limit discovery to selected families, e.g. `--filter='Type=cloudfront_connection_group;Name=id;Value=CGROUP123EXAMPLE'`. Monitoring subscription IDs are distribution IDs; key value store import IDs are names, not refreshed UUIDs.
     * With AWS provider 6.75.0, Terraformer imports deployed standard IPv4 Anycast lists (3 or 21 addresses, no IPAM) and deployed non-default connection groups without viewer fallback. Distribution discovery includes only deployed, non-tenant distributions. Only custom cache, origin request and response headers policies are imported.
     * Unfiltered discovery skips families that CloudFront does not offer to the account. Selecting a type explicitly requires it. Missing IAM permissions and other discovery failures stop the import.
@@ -298,6 +300,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_cognito_user_pool`
     * `aws_cognito_user_pool_client`
     * `aws_cognito_user_pool_domain`
+    * Only SAML identity providers are imported. Other types are skipped with a message, or rejected if selected by exact ID, because their required `provider_details` contain a client secret or private key.
     * Note: `aws_cognito_user_pool_client` ID filters may use `<user_pool_id>/<client_id>`, such as `Type=cognito_user_pool_client;Name=id;Value=us-east-1_abc/client123`. Generated state stores `client123` as the resource ID and keeps `user_pool_id` separately, matching the provider read path in [providers/aws/cognito.go](../providers/aws/cognito.go).
 *   `comprehend`
     * `aws_comprehend_document_classifier`
@@ -356,6 +359,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_dms_s3_endpoint`
     * DMS instances, endpoints and tasks use their identifiers, not their ARNs, as import IDs. Tasks retain references to the instance and endpoint ARNs. DMS-managed read-only endpoints and subnet groups are skipped. Prefer Secrets Manager references or IAM roles: DMS does not return connection passwords.
     * Use `--filter=dms_endpoint=orders` to discover one endpoint without listing tasks, instances or other DMS resource types. Combine it with `--filter=dms_s3_endpoint=archive` to select both endpoint kinds.
+    * Certificates are written as AWS returns them, including Oracle wallets. Terraformer warns about them.
 *   `docdb`
     * `aws_docdb_cluster`
     * `aws_docdb_cluster_instance`
@@ -370,6 +374,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_dx_private_virtual_interface`
     * `aws_dx_public_virtual_interface`
     * `aws_dx_transit_virtual_interface`
+    * The BGP authentication keys of virtual interfaces are left out of generated configuration and state. A later Terraform refresh still reads them into state, so protect it.
 *   `dynamodb`
     * `aws_dynamodb_contributor_insights`
     * `aws_dynamodb_global_table`
@@ -694,6 +699,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_msk_vpc_connection`
 *   `mwaa`
     * `aws_mwaa_environment`
+    * `airflow_configuration_options` is written in plain text, including any credentials in it. Terraformer warns about it.
 *   `nacl`
     * `aws_default_network_acl`
     * `aws_network_acl`
@@ -1004,6 +1010,9 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_ssm_patch_group`
     * `aws_ssm_resource_data_sync`
     * `aws_ssm_service_setting`
+    * `SecureString` parameters are skipped with a message, or rejected if selected by exact ID, because the provider decrypts them. Terraform also stores the decrypted value in state if you import or refresh one yourself. To manage one without that, create it with `value_wo` instead of `value`.
+    * `String` and `StringList` values are written to configuration and state as they are. Review them for secrets before sharing output.
+    * Lambda payloads and Step Functions input of maintenance window tasks are written in plain text. Terraformer warns about them.
 *   `subnet`
     * `aws_subnet`
     * Subnets shared by another account are skipped.
@@ -1070,6 +1079,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * Only active connections in the requester's account and region are imported. Pending connections are reported and skipped, or rejected by exact ID. Cross-region or cross-account accepter DNS options remain under the peer's control. Use `--filter=vpc_peering_connection=pcx-0123456789abcdef0` to narrow discovery.
 *   `vpn_connection`
     * `aws_vpn_connection`
+    * Tunnel pre-shared keys and the customer gateway configuration, which contains them, are left out of generated configuration and state. Neither is needed to plan or apply without changing a key. A later Terraform refresh still reads them into state, so protect it. AWS redacts keys that it stores in Secrets Manager.
 *   `vpn_gateway`
     * `aws_vpn_gateway`
 *   `wafv2_cloudfront`
