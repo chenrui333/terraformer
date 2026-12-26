@@ -961,7 +961,13 @@
     "datadog": {
       "datadog_synthetics_test": {
         "api_step.request_basicauth.session_token": "skipped",
-        "request_basicauth.session_token": "skipped"
+        "api_step.request_headers": "skipped",
+        "api_step.request_metadata": "skipped",
+        "api_step.request_proxy.headers": "skipped",
+        "request_basicauth.session_token": "skipped",
+        "request_headers": "skipped",
+        "request_metadata": "skipped",
+        "request_proxy.headers": "skipped"
       }
     },
     "heroku": {

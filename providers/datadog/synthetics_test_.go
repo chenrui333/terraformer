@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
@@ -90,6 +91,13 @@ func (g *SyntheticsTestGenerator) InitResources() error {
 // A test reads this from a variable, which Datadog can keep secret.
 var syntheticsVariable = regexp.MustCompile(`^\{\{[^{}]+\}\}$`)
 
+// Datadog returns headers as text. They can authenticate a request or its
+// proxy, and gRPC uses metadata in the same way.
+var syntheticsHeaders = []string{
+	"request_headers", "request_metadata", "request_proxy.headers",
+	"api_step.request_headers", "api_step.request_metadata", "api_step.request_proxy.headers",
+}
+
 // PostConvertHook skips tests with a login. Datadog returns the credentials in
 // plain text, and an update without them would remove them.
 func (g *SyntheticsTestGenerator) PostConvertHook() error {
@@ -104,7 +112,12 @@ func (g *SyntheticsTestGenerator) PostConvertHook() error {
 		"api_step.request_definition.max_ttl",
 		"api_step.request_definition.traceroute_queries",
 	)
-	return g.SkipRefreshed("datadog_synthetics_test", "its login credentials would be written to configuration and state; use variables for them", func(r *terraformutils.Resource) bool {
+	return g.SkipRefreshed("datadog_synthetics_test", "its login credentials or private request headers would be written to configuration and state; use variables for them", func(r *terraformutils.Resource) bool {
+		if slices.ContainsFunc(terraformutils.PrivateHeaders(r, syntheticsHeaders...), func(value string) bool {
+			return value != "" && !syntheticsVariable.MatchString(value)
+		}) {
+			return true
+		}
 		for _, block := range []string{"request_basicauth.", "api_step.request_basicauth."} {
 			for _, field := range []string{"access_key", "client_secret", "password", "secret", "secret_key", "session_token"} {
 				for _, value := range terraformutils.WalkAndGet(block+field, r.Item) {

@@ -47,7 +47,10 @@ var unmarkedCredentials = [...]struct {
 	{"azurerm_data_factory_linked_service_snowflake", []string{"connection_string"}},
 	{"azurerm_data_factory_linked_service_sql_server", []string{"connection_string"}},
 	{"azurerm_data_factory_linked_service_synapse", []string{"connection_string"}},
-	{"datadog_synthetics_test", []string{"api_step.request_basicauth.session_token", "request_basicauth.session_token"}},
+	{"datadog_synthetics_test", []string{
+		"api_step.request_basicauth.session_token", "api_step.request_headers", "api_step.request_metadata", "api_step.request_proxy.headers",
+		"request_basicauth.session_token", "request_headers", "request_metadata", "request_proxy.headers",
+	}},
 	{"heroku_app", []string{"config_vars"}},
 	{"ibm_cd_tekton_pipeline_property", []string{"value"}},
 	{"ibm_cd_tekton_pipeline_trigger", []string{"secret.value"}},
