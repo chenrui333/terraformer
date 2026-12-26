@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "terraformer assess report, version 1",
+  "description": "The redacted JSON verdict. Later releases can add properties and codes, so ignore the ones that you do not know.",
+  "type": "object",
+  "required": [
+    "version", "readiness", "change", "gates", "proceed_to_manual_review", "blockers", "new_blockers",
+    "recurring_blockers", "resolved_blockers", "unconfirmed_resolutions", "missing_dependencies",
+    "shared_dependencies", "ownership_conflicts", "decisions", "evidence", "changes", "limits", "counts",
+    "not_supplied", "explanations"
+  ],
+  "properties": {
+    "version": {"const": 1},
+    "readiness": {"enum": ["incomplete", "blocked", "review"]},
+    "change": {"enum": ["none", "changed", "unknown", "not_compared"]},
+    "gates": {
+      "type": "array",
+      "description": "The requested gates. Only pass counts as passed.",
+      "items": {
+        "type": "object",
+        "required": ["name", "result", "count"],
+        "properties": {
+          "name": {
+            "enum": [
+              "new-blockers", "blockers", "ownership-conflicts", "incomplete-evidence", "stale-evidence", "drift",
+              "unreviewed-changes"
+            ]
+          },
+          "result": {"enum": ["pass", "fail", "not_evaluable"]},
+          "count": {"$ref": "#/$defs/count"}
+        }
+      }
+    },
+    "proceed_to_manual_review": {"$ref": "#/$defs/bucket"},
+    "blockers": {"$ref": "#/$defs/bucket"},
+    "new_blockers": {"$ref": "#/$defs/compared"},
+    "recurring_blockers": {"$ref": "#/$defs/compared"},
+    "resolved_blockers": {"$ref": "#/$defs/compared"},
+    "unconfirmed_resolutions": {"$ref": "#/$defs/compared"},
+    "missing_dependencies": {"$ref": "#/$defs/bucket"},
+    "shared_dependencies": {"$ref": "#/$defs/bucket"},
+    "ownership_conflicts": {"$ref": "#/$defs/bucket"},
+    "decisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["side", "classification", "status"],
+        "properties": {
+          "side": {"$ref": "#/$defs/side"},
+          "node": {"$ref": "#/$defs/node"},
+          "type": {"$ref": "#/$defs/type"},
+          "service": {"$ref": "#/$defs/code"},
+          "classification": {
+            "enum": [
+              "retained", "shared_network", "shared_database", "external_controller", "excluded", "deferred",
+              "dual_running", "manual"
+            ]
+          },
+          "status": {"enum": ["active", "expired", "ambiguous", "unmatched", "unverified"]},
+          "expires_soon": {"const": true, "description": "Present if an active decision expires within 14 days."}
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "required": ["incomplete", "coverage", "freshness"],
+      "properties": {
+        "incomplete": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["side", "reason", "nodes"],
+            "properties": {
+              "side": {"$ref": "#/$defs/side"},
+              "reason": {"$ref": "#/$defs/code"},
+              "nodes": {"$ref": "#/$defs/count", "description": "0 if the gap concerns the whole side."}
+            }
+          }
+        },
+        "coverage": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["side", "type", "service", "status"],
+            "properties": {
+              "side": {"$ref": "#/$defs/side"},
+              "type": {"$ref": "#/$defs/type"},
+              "service": {"$ref": "#/$defs/code"},
+              "status": {"$ref": "#/$defs/code"}
+            }
+          }
+        },
+        "freshness": {
+          "type": "array",
+          "description": "Empty without --max-age.",
+          "items": {
+            "type": "object",
+            "required": ["side", "role", "status", "count"],
+            "properties": {
+              "side": {"$ref": "#/$defs/side"},
+              "role": {"enum": ["inventory", "context"]},
+              "status": {"enum": ["fresh", "stale", "unverified", "contradictory"]},
+              "count": {"$ref": "#/$defs/count"}
+            }
+          }
+        }
+      }
+    },
+    "changes": {"$ref": "#/$defs/kinds"},
+    "limits": {"$ref": "#/$defs/kinds", "description": "Reasons why finding nothing would prove nothing."},
+    "counts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["side", "service", "reason", "count"],
+        "properties": {
+          "side": {"$ref": "#/$defs/side"},
+          "service": {"$ref": "#/$defs/code"},
+          "reason": {"$ref": "#/$defs/code"},
+          "count": {"$ref": "#/$defs/count"}
+        }
+      }
+    },
+    "not_supplied": {
+      "type": "array",
+      "description": "Optional manifest keys that were left out or empty.",
+      "items": {
+        "enum": [
+          "source.states", "source.bindings", "source.workspaces", "source.context", "destination.states",
+          "destination.bindings", "destination.workspaces", "destination.context", "mapping", "policy", "previous"
+        ]
+      }
+    },
+    "explanations": {
+      "type": "array",
+      "description": "Plain words for missing evidence, its age and decisions that lapse.",
+      "items": {
+        "type": "object",
+        "required": ["code", "sides", "meaning", "action"],
+        "properties": {
+          "code": {"$ref": "#/$defs/code"},
+          "sides": {
+            "type": "array", "items": {"$ref": "#/$defs/side"},
+            "description": "Empty if the whole assessment is concerned."
+          },
+          "meaning": {"type": "string", "minLength": 1},
+          "action": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "side": {"enum": ["source", "destination"]},
+    "count": {"type": "integer", "minimum": 0},
+    "node": {"type": "integer", "minimum": 1, "description": "Numbered separately for each side and run."},
+    "code": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "type": {"type": "string", "pattern": "^aws_[a-z0-9_]+$"},
+    "bucket": {
+      "type": "object",
+      "required": ["count", "items"],
+      "properties": {
+        "count": {"$ref": "#/$defs/count"},
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["side"],
+            "properties": {
+              "side": {"$ref": "#/$defs/side"},
+              "node": {"$ref": "#/$defs/node"},
+              "type": {"$ref": "#/$defs/type"},
+              "service": {"$ref": "#/$defs/code"},
+              "reasons": {"type": "array", "items": {"$ref": "#/$defs/code"}},
+              "findings": {
+                "type": "integer", "minimum": 1,
+                "description": "The number of findings behind an item without a node."
+              }
+            }
+          }
+        }
+      }
+    },
+    "compared": {
+      "anyOf": [{"$ref": "#/$defs/bucket"}, {"type": "null"}],
+      "description": "Null unless a previous review was compared."
+    },
+    "kinds": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["side", "kind", "count"],
+        "properties": {
+          "side": {"$ref": "#/$defs/side"},
+          "kind": {"$ref": "#/$defs/code"},
+          "count": {"$ref": "#/$defs/count"}
+        }
+      }
+    }
+  }
+}
