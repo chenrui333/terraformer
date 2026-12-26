@@ -43,13 +43,14 @@ def case(key):
             if not request:
                 return 200, {"Connections": [connection("removed", "DELETED")], "NextToken": "more"}
             if request == {"NextToken": "more"}:
+                active_reads = 0
                 return 200, {"Connections": list(rows.values())}
             for identifier, row in rows.items():
                 if request == {"Filters": [{"Name": "connection-id", "Values": [identifier]}]}:
                     if identifier == "active":
                         active_reads += 1
-                        # The first read clears the seed without a retry. Rediscovery
-                        # reads normally and must produce identical state and HCL.
+                        # Empty results clear the seed without a retry. Recover
+                        # active on every scan; pending is the direct-read control.
                         if active_reads == 1:
                             return 200, {"Connections": []}
                     return 200, {"Connections": [row]}
@@ -58,6 +59,9 @@ def case(key):
     def identity(kind, attrs):
         row = rows[attrs["id"]]
         preferences[attrs["id"]] = attrs.get("accept_connection")
+        # Import returns null; a direct read may return an all-null object.
+        if any(value is not None for value in (attrs.get("timeouts") or {}).values()):
+            raise RuntimeError("connection acquired a configured timeout")
         for side in ("local", "remote"):
             info = row[side.title() + "DomainInfo"]["AWSDomainInformation"]
             if attrs[side + "_domain_info"] != [{"owner_id": info["OwnerId"], "region": info["Region"], "domain_name": info["DomainName"]}]:

@@ -50,11 +50,12 @@ def case(key):
         if path == vaults and not query:
             return 200, {"BackupVaultList": excluded, "NextToken": "vaults-2"}
         if path == vaults and query == {"nextToken": ["vaults-2"]}:
+            default_reads = 0
             return 200, {"BackupVaultList": list(rows.values())}
         if query:
             return None
-        # Only the first read misses. The harness compares the recovered output
-        # with an ordinary discovery read on its next successful run.
+        # Exercise fallback for Default and a direct read for the archive on
+        # every scan, including the plan input after rediscovery.
         if path == f"{vaults}/{default}":
             default_reads += 1
             if default_reads == 1:
@@ -67,6 +68,9 @@ def case(key):
         name = attrs["id"]
         if kind == "aws_backup_vault":
             preferences[name] = attrs.get("force_destroy")
+            # Import returns null; a direct read may return an all-null object.
+            if any(value is not None for value in (attrs.get("timeouts") or {}).values()):
+                raise RuntimeError("vault acquired a configured timeout")
             if (attrs["name"], attrs["arn"], attrs["kms_key_arn"], attrs["recovery_points"]) != (name, f"{arn}:{name}", kms, 3):
                 raise RuntimeError("wrong vault identity or encryption key")
             if (attrs["tags"] or {}) != ({"Environment": "fixture"} if name == archive else {}):
