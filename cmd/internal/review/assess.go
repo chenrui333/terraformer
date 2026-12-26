@@ -298,7 +298,9 @@ func (m *assessManifest) review(now time.Time, keep bool) (assurance.Input, erro
 	if in.Progress, err = previous.Compare(current, true); err != nil {
 		return in, fmt.Errorf("manifest previous: %w", err)
 	}
-	in.Previous = &previous.Report
+	// Drop the index of the previous review with the rest of it.
+	report := previous.Report
+	in.Previous = &report
 	return in, nil
 }
 
