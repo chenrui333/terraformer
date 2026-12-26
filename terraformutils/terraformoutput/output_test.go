@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/zclconf/go-cty/cty"
 )
 
@@ -229,4 +230,50 @@ func (p testProvider) GetProviderData(_ ...string) map[string]interface{} {
 
 func (p testProvider) GetResourceConnections() map[string]map[string][]string {
 	return p.connections
+}
+
+func TestOutputHclFilesSortsAndReferencesOutputs(t *testing.T) {
+	row := func(typ, name string) terraformutils.Resource {
+		return terraformutils.Resource{
+			ResourceName: name, Provider: "example", Item: map[string]any{},
+			InstanceInfo:  &tfcompat.InstanceInfo{Type: typ},
+			InstanceState: &tfcompat.InstanceState{ID: name, Attributes: map[string]string{"id": name}},
+		}
+	}
+	provider := &testProvider{name: "example"}
+	want := map[string]string{
+		"hcl": "output \"example_a_x_id\" {\n  value = \"${example_a.x.id}\"\n}\n" +
+			"output \"example_a_é_id\" {\n  value = \"${example_a.é.id}\"\n}\n" +
+			"output \"example_b_x_id\" {\n  value = \"${example_b.x.id}\"\n}\n",
+		"json": `{
+  "output": {
+    "example_a_x_id": {
+      "value": "${example_a.x.id}"
+    },
+    "example_a_é_id": {
+      "value": "${example_a.é.id}"
+    },
+    "example_b_x_id": {
+      "value": "${example_b.x.id}"
+    }
+  }
+}`,
+	}
+	for format, content := range want {
+		path := t.TempDir()
+		rows := []terraformutils.Resource{row("example_b", "x"), row("example_a", "é"), row("example_a", "x")}
+		if err := OutputHclFiles(rows, provider, path, "svc", false, format, true); err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(filepath.Join(path, "outputs."+GetFileExtension(format)))
+		if err != nil || string(got) != content {
+			t.Errorf("unexpected %s outputs: %v\n%s", format, err, got)
+		}
+		// Two addresses can flatten to the same output name.
+		rows = []terraformutils.Resource{row("example_a", "b_c"), row("example_a_b", "c")}
+		path = t.TempDir()
+		if err := OutputHclFiles(rows, provider, path, "svc", false, format, true); err == nil || !strings.Contains(err.Error(), "conflicting output key") {
+			t.Errorf("accepted colliding %s outputs: %v", format, err)
+		}
+	}
 }

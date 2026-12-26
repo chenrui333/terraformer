@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -76,8 +75,8 @@ func outputHclFiles(create fileCreator, resources []terraformutils.Resource, pro
 	if serviceName != "" {
 		SetResourceOutputs(resources, serviceName, provider.GetResourceConnections())
 	}
-	outputsByResource := map[string]map[string]interface{}{}
 	var connections map[string]map[string][]string
+	outputs := make([]outputRef, 0, len(resources))
 	for i := range resources {
 		r := &resources[i]
 		if !hclsyntax.ValidIdentifier(r.InstanceInfo.Type) || !hclsyntax.ValidIdentifier(r.ResourceName) {
@@ -90,19 +89,12 @@ func outputHclFiles(create fileCreator, resources []terraformutils.Resource, pro
 			}
 			SetResourceOutputs(resources[i:i+1], r.ServiceName(), connections)
 		}
-		prefix := r.InstanceInfo.Type + "_" + r.ResourceName + "_"
 		for name := range r.Outputs {
-			if _, exists := outputsByResource[name]; exists {
-				return fmt.Errorf("conflicting output key for %s.%s", r.InstanceInfo.Type, r.ResourceName)
-			}
-			key := strings.TrimPrefix(name, prefix)
-			outputsByResource[name] = map[string]interface{}{
-				"value": "${" + r.InstanceInfo.Type + "." + r.ResourceName + "." + key + "}",
-			}
+			outputs = append(outputs, outputRef{name, r})
 		}
 	}
-	if len(outputsByResource) > 0 {
-		if err := printOutputs(create, outputsByResource, path, output, sort); err != nil {
+	if len(outputs) > 0 {
+		if err := printOutputs(create, outputs, path, output, sort); err != nil {
 			return err
 		}
 	}
@@ -151,20 +143,44 @@ func outputHclFiles(create fileCreator, resources []terraformutils.Resource, pro
 	return nil
 }
 
-func printOutputs(create fileCreator, outputs map[string]map[string]any, path, output string, sort bool) error {
+type outputRef struct {
+	name     string
+	resource *terraformutils.Resource
+}
+
+func (o outputRef) value() string {
+	r := o.resource
+	address := r.InstanceInfo.Type + "." + r.ResourceName
+	return "${" + address + "." + strings.TrimPrefix(o.name, r.InstanceInfo.Type+"_"+r.ResourceName+"_") + "}"
+}
+
+func printOutputs(create fileCreator, outputs []outputRef, path, output string, sort bool) error {
+	slices.SortFunc(outputs, func(a, b outputRef) int { return strings.Compare(a.name, b.name) })
+	for i := 1; i < len(outputs); i++ {
+		if outputs[i].name == outputs[i-1].name {
+			r := outputs[i].resource
+			return fmt.Errorf("conflicting output key for %s.%s", r.InstanceInfo.Type, r.ResourceName)
+		}
+	}
 	path += "/outputs." + GetFileExtension(output)
 	if output == "hcl" {
 		return create(path, func(dst io.Writer) error {
 			return terraformutils.WriteHCLBlocks(dst, func(yield func(terraformutils.HCLBlock) bool) {
-				for _, name := range slices.Sorted(maps.Keys(outputs)) {
-					if !yield(terraformutils.HCLBlock{Kind: "output", Name: name, Body: outputs[name]}) {
+				body := make(map[string]any, 1) // Each block is written before the next.
+				for _, o := range outputs {
+					body["value"] = o.value()
+					if !yield(terraformutils.HCLBlock{Kind: "output", Name: o.name, Body: body}) {
 						return
 					}
 				}
 			}, sort)
 		})
 	}
-	data, err := terraformutils.Print(map[string]any{"output": outputs}, nil, output, sort)
+	blocks := make(map[string]any, len(outputs))
+	for _, o := range outputs {
+		blocks[o.name] = map[string]string{"value": o.value()}
+	}
+	data, err := terraformutils.Print(map[string]any{"output": blocks}, nil, output, sort)
 	if err != nil {
 		return err
 	}
