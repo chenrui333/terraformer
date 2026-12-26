@@ -15,9 +15,9 @@ func TestApplicationsWithSCIMCredentialsAreNotImported(t *testing.T) {
 		return map[string]any{"name": "app", "scim_config": map[string]any{"remote_uri": "https://scim.example.com", "authentication": authentication}}
 	}
 	credentialtest.Run(t, "cloudflare", func() terraformutils.ServiceGenerator { return &AccessGenerator{} }, []credentialtest.Case{
-		{Name: "password", Type: application, Skipped: true, Item: scim(map[string]any{"scheme": "httpbasic", "user": "u", "password": credentialtest.Secret})},
-		{Name: "token", Type: application, Skipped: true, Item: scim(map[string]any{"scheme": "oauthbearertoken", "token": credentialtest.Secret})},
-		{Name: "client secret", Type: application, Skipped: true, Item: scim(map[string]any{"scheme": "oauth2", "client_secret": credentialtest.Secret})},
+		{Name: "password", Type: application, Skipped: true, Item: scim(map[string]any{"scheme": "httpbasic", "user": "u", "password": credentialtest.Canary})},
+		{Name: "token", Type: application, Skipped: true, Item: scim(map[string]any{"scheme": "oauthbearertoken", "token": credentialtest.Canary})},
+		{Name: "client secret", Type: application, Skipped: true, Item: scim(map[string]any{"scheme": "oauth2", "client_secret": credentialtest.Canary})},
 		{Name: "credential not returned", Type: application, Skipped: true, Item: scim(map[string]any{"scheme": "httpbasic", "user": "u"})},
 		{Name: "no authentication", Type: application, Item: map[string]any{"name": "app", "scim_config": map[string]any{"remote_uri": "https://scim.example.com"}}},
 		{Name: "no SCIM", Type: application, Item: map[string]any{"name": "app"}},
@@ -39,7 +39,7 @@ func TestPagesProjectsWithEncryptedVariablesAreNotImported(t *testing.T) {
 	}
 	credentialtest.Run(t, "cloudflare", func() terraformutils.ServiceGenerator { return &PagesGenerator{} }, []credentialtest.Case{
 		{Name: "production", Type: project, Skipped: true, Item: configs("production", "secret_text", "")},
-		{Name: "preview", Type: project, Skipped: true, Item: configs("preview", "secret_text", credentialtest.Secret)},
+		{Name: "preview", Type: project, Skipped: true, Item: configs("preview", "secret_text", credentialtest.Canary)},
 		{Name: "plain text", Type: project, Item: configs("production", "plain_text", "2")},
 		{Name: "no variables", Type: project, Item: map[string]any{"name": "site"}},
 		{Name: "domain", Type: "cloudflare_pages_domain", Item: map[string]any{"name": "www.example.com"}},

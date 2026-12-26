@@ -25,7 +25,7 @@ func TestCDNDomainsWithKeysAreNotImported(t *testing.T) {
 	}
 	for _, signature := range []string{"type_a", "type_b", "type_c", "type_d"} {
 		cases = append(cases, credentialtest.Case{Name: signature, Type: domain, Skipped: true, Item: item("authentication", []map[string]any{
-			{"switch": "on", signature: []map[string]any{{"secret_key": credentialtest.Secret}}},
+			{"switch": "on", signature: []map[string]any{{"secret_key": credentialtest.Canary}}},
 		})})
 	}
 	credentialtest.Run(t, "tencentcloud", func() terraformutils.ServiceGenerator { return &CdnGenerator{} }, cases)

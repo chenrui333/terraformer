@@ -14,10 +14,10 @@ func TestLinkedServicesWithLoginsAreNotImported(t *testing.T) {
 	for _, kind := range connectionStringServices {
 		credentialtest.Run(t, "azurerm", func() terraformutils.ServiceGenerator { return &DataFactoryGenerator{} }, []credentialtest.Case{
 			{Name: kind + " with a password", Type: kind, Skipped: true, Item: map[string]any{
-				"connection_string": "Data Source=db;User ID=app;Password=" + credentialtest.Secret,
+				"connection_string": "Data Source=db;User ID=app;Password=" + credentialtest.Canary,
 			}},
 			{Name: kind + " with a password next to Key Vault", Type: kind, Skipped: true, Item: map[string]any{
-				"connection_string": "Data Source=db;UID=app;PWD=" + credentialtest.Secret, "key_vault_password": vault,
+				"connection_string": "Data Source=db;UID=app;PWD=" + credentialtest.Canary, "key_vault_password": vault,
 			}},
 			// Data Factory returns the string without its password.
 			{Name: kind + " with a removed password", Type: kind, Skipped: true, Item: map[string]any{

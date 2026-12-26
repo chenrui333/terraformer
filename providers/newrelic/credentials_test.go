@@ -15,9 +15,9 @@ func TestAlertChannelsWithCredentialsAreNotImported(t *testing.T) {
 		return map[string]any{"name": "ops", "config": []map[string]any{{field: value}}}
 	}
 	cases := []credentialtest.Case{
-		{Name: "key", Type: channel, Skipped: true, Item: config("key", credentialtest.Secret)},
-		{Name: "webhook URL", Type: channel, Skipped: true, Item: config("base_url", "https://example.com/"+credentialtest.Secret)},
-		{Name: "webhook payload", Type: channel, Skipped: true, Item: config("payload_string", `{"token":"`+credentialtest.Secret+`"}`)},
+		{Name: "key", Type: channel, Skipped: true, Item: config("key", credentialtest.Canary)},
+		{Name: "webhook URL", Type: channel, Skipped: true, Item: config("base_url", "https://example.com/"+credentialtest.Canary)},
+		{Name: "webhook payload", Type: channel, Skipped: true, Item: config("payload_string", `{"token":"`+credentialtest.Canary+`"}`)},
 		{Name: "route", Type: channel, Item: config("route_key", "platform")},
 		{Name: "email", Type: channel, Item: config("recipients", "ops@example.com")},
 	}

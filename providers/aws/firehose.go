@@ -63,10 +63,10 @@ func (g *FirehoseGenerator) InitResources() error {
 
 // AWS returns the Splunk token in plain text. Terraform would send an update
 // without the token if the configuration omitted it.
-const firehoseTokenReason = "its Splunk HEC token would be written to configuration and state"
+const firehoseSkipReason = "its Splunk HEC token would be written to configuration and state"
 
 func (g *FirehoseGenerator) PostConvertHook() error {
-	if err := g.SkipRefreshed("aws_kinesis_firehose_delivery_stream", firehoseTokenReason, terraformutils.HoldsAny("splunk_configuration.hec_token")); err != nil {
+	if err := g.SkipRefreshed("aws_kinesis_firehose_delivery_stream", firehoseSkipReason, terraformutils.HoldsAny("splunk_configuration.hec_token")); err != nil {
 		return err
 	}
 	for _, resource := range g.Resources {

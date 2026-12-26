@@ -16,7 +16,7 @@ func TestNTPKeysAreNotExported(t *testing.T) {
 	r.Item = map[string]any{"hostname": "fw"}
 	attrs := map[string]string{"hostname": "fw"}
 	for _, key := range []string{"ntp_primary_auth_key", "ntp_secondary_auth_key"} {
-		r.Item[key], attrs[key] = credentialtest.Secret, credentialtest.Secret
+		r.Item[key], attrs[key] = credentialtest.Canary, credentialtest.Canary
 	}
 	raw, err := json.Marshal(attrs)
 	if err != nil {
@@ -33,7 +33,7 @@ func TestNTPKeysAreNotExported(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(output), credentialtest.Secret) || !strings.Contains(string(output), "hostname") {
+	if strings.Contains(string(output), credentialtest.Canary) || !strings.Contains(string(output), "hostname") {
 		t.Fatalf("exported %s", output)
 	}
 }

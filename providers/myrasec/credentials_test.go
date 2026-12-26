@@ -11,7 +11,7 @@ import (
 
 func TestSettingsWithNonceKeysAreNotImported(t *testing.T) {
 	credentialtest.Run(t, "myrasec", func() terraformutils.ServiceGenerator { return &SettingsGenerator{} }, []credentialtest.Case{
-		{Name: "key", Type: "myrasec_settings", Skipped: true, Item: map[string]any{"csp_nonce": true, "csp_nonce_psk": "!" + credentialtest.Secret + "!"}},
+		{Name: "key", Type: "myrasec_settings", Skipped: true, Item: map[string]any{"csp_nonce": true, "csp_nonce_psk": "!" + credentialtest.Canary + "!"}},
 		{Name: "no key", Type: "myrasec_settings", Item: map[string]any{"only_https": true}},
 	})
 }

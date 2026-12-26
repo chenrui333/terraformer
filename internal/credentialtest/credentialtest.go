@@ -14,8 +14,8 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
-// Secret stands for a credential. No output may contain it.
-const Secret = "canary-credential"
+// Canary stands for a credential. No output may contain it.
+const Canary = "canary-credential"
 
 // Case is one refreshed resource. Skipped tells if it must not be imported.
 type Case struct {
@@ -32,7 +32,7 @@ func Run(t *testing.T, provider string, newService func() terraformutils.Service
 		t.Run(tc.Name, func(t *testing.T) {
 			for _, filter := range []string{"", strings.TrimPrefix(tc.Type, provider+"_") + "=requested"} {
 				kept, output, err := convert(t, provider, newService(), tc, filter)
-				if strings.Contains(output, Secret) || err != nil && strings.Contains(err.Error(), Secret) {
+				if strings.Contains(output, Canary) || err != nil && strings.Contains(err.Error(), Canary) {
 					t.Errorf("filter %q: a message contains the credential", filter)
 				}
 				if refused := err != nil; refused != (tc.Skipped && filter != "") {

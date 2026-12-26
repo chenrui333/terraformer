@@ -63,9 +63,9 @@ func TestSkippedWorkerIsNotReferenced(t *testing.T) {
 
 func TestJenkinsWebhookURLIsNotExported(t *testing.T) {
 	r := terraformutils.NewSimpleResource("chain/tool", "jenkins", "ibm_cd_toolchain_tool_jenkins", "ibm", nil)
-	r.Item = map[string]any{"parameters": []any{map[string]any{"name": "ci", "webhook_url": credentialtest.Secret}}}
-	r.InstanceState.Attributes = map[string]string{"parameters.#": "1", "parameters.0.name": "ci", "parameters.0.webhook_url": credentialtest.Secret}
-	r.InstanceState.SetTypedAttributes(json.RawMessage(`{"parameters":[{"name":"ci","webhook_url":"` + credentialtest.Secret + `"}]}`))
+	r.Item = map[string]any{"parameters": []any{map[string]any{"name": "ci", "webhook_url": credentialtest.Canary}}}
+	r.InstanceState.Attributes = map[string]string{"parameters.#": "1", "parameters.0.name": "ci", "parameters.0.webhook_url": credentialtest.Canary}
+	r.InstanceState.SetTypedAttributes(json.RawMessage(`{"parameters":[{"name":"ci","webhook_url":"` + credentialtest.Canary + `"}]}`))
 	var g ToolchainGenerator
 	g.Resources = []terraformutils.Resource{r}
 	if err := g.PostConvertHook(); err != nil {
@@ -75,7 +75,7 @@ func TestJenkinsWebhookURLIsNotExported(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(output), credentialtest.Secret) || !strings.Contains(string(output), `"ci"`) {
+	if strings.Contains(string(output), credentialtest.Canary) || !strings.Contains(string(output), `"ci"`) {
 		t.Fatalf("exported %s", output)
 	}
 }
