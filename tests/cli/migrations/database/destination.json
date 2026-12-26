@@ -17,7 +17,8 @@
           ],
           "config": {
             "cidr": "10.42.0.0/16",
-            "tenancy": "default"
+            "tenancy": "default",
+            "secondary_cidrs": "(not set)"
           }
         }
       ]
@@ -36,7 +37,10 @@
           "config": {
             "cidr": "10.42.1.0/24",
             "public_ip_on_launch": "false",
-            "zone_id": "use1-az1"
+            "zone_id": "use1-az1",
+            "assign_ipv6_address_on_creation": "false",
+            "enable_dns64": "false",
+            "ipv6_native": "false"
           },
           "links": [
             {
@@ -56,7 +60,10 @@
           "config": {
             "cidr": "10.42.2.0/24",
             "public_ip_on_launch": "false",
-            "zone_id": "use1-az2"
+            "zone_id": "use1-az2",
+            "assign_ipv6_address_on_creation": "false",
+            "enable_dns64": "false",
+            "ipv6_native": "false"
           },
           "links": [
             {
@@ -124,7 +131,8 @@
           ],
           "config": {
             "rotation_enabled": "true",
-            "kms_key_id": "arn:aws:kms:us-east-1:222222222222:key/mrk-22222222222222222222222222222222"
+            "kms_key_id": "arn:aws:kms:us-east-1:222222222222:key/mrk-22222222222222222222222222222222",
+            "rotation_schedule": "(not set)"
           },
           "links": [
             {
@@ -219,7 +227,15 @@
             "engine_version": "16.6",
             "encrypted": "true",
             "port": "5432",
-            "parameter_group": "ledger-cluster-pg16"
+            "parameter_group": "ledger-cluster-pg16",
+            "backup_retention_period": "7",
+            "deletion_protection": "true",
+            "iam_database_authentication_enabled": "false",
+            "engine_mode": "provisioned",
+            "storage_type": "(not set)",
+            "serverless_min_capacity": "(not set)",
+            "serverless_max_capacity": "(not set)",
+            "enabled_log_exports": "(not set)"
           },
           "links": [
             {
@@ -267,7 +283,9 @@
             "engine": "aurora-postgresql",
             "engine_version": "16.6",
             "instance_class": "db.r7g.large",
-            "cluster_identifier": "ledger"
+            "cluster_identifier": "ledger",
+            "publicly_accessible": "false",
+            "promotion_tier": "1"
           },
           "links": [
             {
@@ -310,7 +328,9 @@
             "engine": "aurora-postgresql",
             "engine_version": "16.6",
             "instance_class": "db.r7g.large",
-            "cluster_identifier": "ledger"
+            "cluster_identifier": "ledger",
+            "publicly_accessible": "false",
+            "promotion_tier": "1"
           },
           "links": [
             {
@@ -357,7 +377,8 @@
           ],
           "config": {
             "engine_family": "POSTGRESQL",
-            "require_tls": "true"
+            "require_tls": "true",
+            "idle_client_timeout": "1800"
           },
           "links": [
             {
@@ -398,7 +419,8 @@
           ],
           "config": {
             "engine_family": "POSTGRESQL",
-            "require_tls": "false"
+            "require_tls": "false",
+            "idle_client_timeout": "1800"
           },
           "links": [
             {
@@ -504,7 +526,9 @@
           "config": {
             "engine_version": "3.5.4",
             "instance_class": "dms.r6i.large",
-            "multi_az": "true"
+            "multi_az": "true",
+            "allocated_storage": "50",
+            "publicly_accessible": "false"
           },
           "links": [
             {

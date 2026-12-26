@@ -62,6 +62,8 @@ An unresolved link can explain a missing counterpart on that side. It does not e
 
 Snapshots record `(not set)` when a successful read shows that an optional setting has no value, or cannot apply to that variant. Examples are a queue without a redrive policy, a log group that never expires and the key type of a single-Region KMS key. This is ordinary evidence: `(not set)` on both sides is equal, and against a value it is drift. To approve such a change, use the literal `(not set)` as `left` or `right` in an `expected` rule.
 
+Where AWS omits a setting that still has its documented default, the snapshot records the default instead: `STANDARD` for a DynamoDB table class, `off` for mutual authentication on a secure listener and `DEFAULT_ACTION_ORDER` for a Network Firewall policy.
+
 A missing field is different. The reader could not establish a value, or an earlier version did not record it. It stays `unobserved` or `unknown`, and a migration review keeps the type at `insufficient_discovery`. Rescan both sides with the current version rather than editing an old snapshot. Incomplete or denied collections remain unknown whatever their rows contain.
 
 ## Review a migration
@@ -95,11 +97,17 @@ The available comparison fields come from each registered AWS inventory type. Ex
 
 | Type | Configuration | Relationships |
 | --- | --- | --- |
-| `aws_vpc` | `cidr`, `tenancy` | — |
-| `aws_subnet` | `cidr`, `zone_id`, `public_ip_on_launch` | VPC |
-| `aws_security_group` | — | VPC |
+| `aws_vpc` | `cidr`, `tenancy`, `secondary_cidrs` | — |
+| `aws_subnet` | `cidr`, `zone_id`, `public_ip_on_launch`, `assign_ipv6_address_on_creation`, `enable_dns64`, `ipv6_native` | VPC |
+| `aws_security_group` | `ingress_rule_count`, `egress_rule_count`, `public_ingress` | VPC |
 | `aws_iam_role` | `path`, `max_session_seconds` | trusted principals |
-| `aws_db_instance` | `engine`, `engine_version`, `instance_class`, `encrypted`, `multi_az`, `storage_type`, `parameter_group`, `option_group` | cluster |
-| `aws_rds_cluster` | `engine`, `engine_version`, `encrypted`, `port`, `parameter_group` | — |
+| `aws_db_instance` | `engine`, `engine_version`, `instance_class`, `encrypted`, `multi_az`, `storage_type`, `parameter_group`, `option_group`, `backup_retention_period`, `deletion_protection`, `publicly_accessible`, `auto_minor_version_upgrade`, `iam_database_authentication_enabled`, `allocated_storage`, `max_allocated_storage`, `iops`, `network_type`, `enabled_log_exports` | cluster |
+| `aws_rds_cluster` | `engine`, `engine_version`, `encrypted`, `port`, `parameter_group`, `backup_retention_period`, `deletion_protection`, `iam_database_authentication_enabled`, `engine_mode`, `storage_type`, `serverless_min_capacity`, `serverless_max_capacity`, `enabled_log_exports` | — |
+
+The service pages linked from [AWS inventory](inventory.md) name the settings recorded for other types. Lists such as log types, CIDRs and namespaces are sorted and joined with commas, except node group instance types, which keep their order of preference.
+
+Capacity that autoscaling adjusts is not a setting. Compare minimum and maximum sizes. The `desired_capacity` of an Auto Scaling group and the `allocated_storage` of a database with a `max_allocated_storage` limit can differ between two correct deployments; review the difference or approve it with an `expected` rule.
+
+Some types have no comparable settings because the scan sees only their identity or relationships: `aws_ecs_cluster`, `aws_eks_addon`, `aws_iam_openid_connect_provider`, `aws_lb_listener_certificate`, `aws_msk_serverless_cluster`, `aws_route53_query_log` and `aws_s3_bucket`. Bucket settings are separate types.
 
 Only observed fields are compared. No findings does not establish infrastructure parity: security group rules, effective IAM permissions and trust conditions, uncollected types and settings absent from both files are outside this comparison.

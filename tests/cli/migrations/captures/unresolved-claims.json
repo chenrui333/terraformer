@@ -2,13 +2,17 @@
   "objects": {
     "jobs": {"type": "aws_sqs_queue", "source": "arn:aws:sqs:us-east-1:111111111111:demo-jobs",
              "destination": "arn:aws:sqs:us-east-1:222222222222:demo-jobs",
-             "config": {"fifo_queue": "false", "max_receive_count": "(not set)"}},
+             "config": {"fifo_queue": "false", "max_receive_count": "(not set)",
+              "visibility_timeout_seconds": "120", "message_retention_seconds": "1209600", "delay_seconds": "0", "max_message_size": "1048576",
+              "receive_wait_time_seconds": "20", "encryption": "SSE-KMS", "content_based_deduplication": "(not set)"}},
     "notices": {"type": "aws_sqs_queue", "source": "arn:aws:sqs:us-east-1:111111111111:demo-notices",
                 "destination": "arn:aws:sqs:us-east-1:222222222222:demo-notices",
-                "config": {"fifo_queue": "false", "max_receive_count": "(not set)"}},
+                "config": {"fifo_queue": "false", "max_receive_count": "(not set)",
+                 "visibility_timeout_seconds": "45", "message_retention_seconds": "86400", "delay_seconds": "15", "max_message_size": "65536",
+                 "receive_wait_time_seconds": "5", "encryption": "(not set)", "content_based_deduplication": "(not set)"}},
     "retired": {"type": "aws_sqs_queue", "source": "arn:aws:sqs:us-east-1:111111111111:demo-retired"},
     "net": {"type": "aws_vpc", "source": "vpc-11111111", "destination": "vpc-22222222",
-            "config": {"cidr": "10.95.0.0/16", "tenancy": "default"}}
+            "config": {"cidr": "10.95.0.0/16", "tenancy": "default", "secondary_cidrs": "10.96.0.0/20,10.97.0.0/20"}}
   },
   "captures": [
     {

@@ -13,7 +13,8 @@
           "ownership": "account",
           "config": {
             "cidr": "10.5.0.0/16",
-            "tenancy": "default"
+            "tenancy": "default",
+            "secondary_cidrs": "(not set)"
           }
         }
       ]
@@ -28,7 +29,10 @@
           "config": {
             "cidr": "10.5.1.0/24",
             "zone_id": "use1-az1",
-            "public_ip_on_launch": "false"
+            "public_ip_on_launch": "false",
+            "assign_ipv6_address_on_creation": "false",
+            "enable_dns64": "false",
+            "ipv6_native": "false"
           },
           "links": [
             {

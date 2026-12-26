@@ -114,24 +114,7 @@ func TestInventoryOptionalFields(t *testing.T) {
 				scan = scanNetworkFixture
 			}
 			c := scan(t, tc.kind, func(r *http.Request) (*http.Response, error) {
-				op := arnLastSegment(r.Header.Get("X-Amz-Target"), ".")
-				if op == "" && r.Method == http.MethodPost {
-					op = r.FormValue("Action")
-				}
-				if op == "" {
-					op = strings.TrimSuffix(r.URL.Path, "/")
-				}
-				body, ok := tc.responses[op]
-				if !ok {
-					t.Fatalf("unexpected read %q", op)
-				}
-				if strings.HasPrefix(op, "Describe") && strings.HasPrefix(body, "<") && !strings.HasPrefix(body, "<Describe") {
-					body = "<" + op + "Response>" + body + "</" + op + "Response>"
-				}
-				if strings.HasPrefix(body, "{") {
-					return sqsDiscoveryResponse(200, body)
-				}
-				return discoveryXML(200, body)
+				return inventoryResponse(t, tc.responses, r)
 			})
 			if c.Status != inventory.Complete || len(c.Resources) != 1 {
 				t.Fatal(c)
@@ -139,6 +122,30 @@ func TestInventoryOptionalFields(t *testing.T) {
 			checkOptional(t, c.Resources[0], tc.want)
 		})
 	}
+}
+
+// inventoryResponse answers by operation name, or by path for REST services.
+// EC2 bodies can omit the outer response element.
+func inventoryResponse(t *testing.T, responses map[string]string, r *http.Request) (*http.Response, error) {
+	t.Helper()
+	op := arnLastSegment(r.Header.Get("X-Amz-Target"), ".")
+	if op == "" && r.Method == http.MethodPost {
+		op = r.FormValue("Action")
+	}
+	if op == "" {
+		op = strings.TrimSuffix(r.URL.Path, "/")
+	}
+	body, ok := responses[op]
+	if !ok {
+		t.Fatalf("unexpected read %q", op)
+	}
+	if strings.HasPrefix(op, "Describe") && strings.HasPrefix(body, "<") && !strings.HasPrefix(body, "<Describe") {
+		body = "<" + op + "Response>" + body + "</" + op + "Response>"
+	}
+	if strings.HasPrefix(body, "{") {
+		return sqsDiscoveryResponse(200, body)
+	}
+	return discoveryXML(200, body)
 }
 
 func checkOptional(t *testing.T, r inventory.Resource, want map[string]string) {

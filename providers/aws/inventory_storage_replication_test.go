@@ -22,6 +22,10 @@ func TestStorageReplicaConsumers(t *testing.T) {
 	r := inventory.Resource{ID: "db-ABCDEFGHIJKLMNOPQRSTUVWXYZ", Name: "copy", Ownership: "account", Config: map[string]string{
 		"engine": "mysql", "engine_version": "8", "instance_class": "db.m6g.large", "encrypted": "true",
 		"multi_az": "true", "storage_type": "gp3", "parameter_group": "app", "option_group": "app",
+		"backup_retention_period": "7", "deletion_protection": "true", "publicly_accessible": "false",
+		"auto_minor_version_upgrade": "true", "iam_database_authentication_enabled": "false",
+		"allocated_storage": "100", "max_allocated_storage": "(not set)", "iops": "3000",
+		"network_type": "IPV4", "enabled_log_exports": "error",
 	}}
 	dataInstanceLinks(&r, &rdstypes.DBInstance{
 		DBInstanceArn:                         aws.String("arn:aws:rds:us-east-1:123456789012:db:copy"),

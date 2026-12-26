@@ -1,13 +1,17 @@
 {
   "objects": {
     "net": {"type": "aws_vpc", "source": "vpc-11111111", "destination": "vpc-22222222",
-            "config": {"cidr": "10.50.0.0/16", "tenancy": "default"}},
+            "config": {"cidr": "10.50.0.0/16", "tenancy": "default",
+             "secondary_cidrs": "(not set)"}},
     "private": {"type": "aws_subnet", "source": "subnet-11111111", "destination": "subnet-22222222", "links": ["vpc:net"],
-                "config": {"cidr": "10.50.1.0/24", "zone_id": "use1-az1", "public_ip_on_launch": "false"}},
+                "config": {"cidr": "10.50.1.0/24", "zone_id": "use1-az1", "public_ip_on_launch": "false",
+                 "assign_ipv6_address_on_creation": "false", "enable_dns64": "false", "ipv6_native": "false"}},
     "orders": {"type": "aws_dynamodb_table", "source": "demo-orders-v1", "destination": "demo-orders-v2",
-               "config": {"billing_mode": "PROVISIONED", "deletion_protection_enabled": "true"}},
+               "config": {"billing_mode": "PROVISIONED", "deletion_protection_enabled": "true",
+                "sse_type": "(not set)", "stream_view_type": "(not set)", "table_class": "STANDARD", "global_secondary_index_count": "0"}},
     "receipts": {"type": "aws_dynamodb_table", "source": "demo-receipts-v1", "destination": "demo-receipts-v2",
-                 "config": {"billing_mode": "PROVISIONED", "deletion_protection_enabled": "true"}},
+                 "config": {"billing_mode": "PROVISIONED", "deletion_protection_enabled": "true",
+                  "sse_type": "(not set)", "stream_view_type": "(not set)", "table_class": "STANDARD", "global_secondary_index_count": "0"}},
     "events": {"type": "aws_sns_topic", "source": "arn:aws:sns:us-east-1:111111111111:demo-events",
                "destination": "arn:aws:sns:us-east-1:222222222222:demo-events", "config": {"fifo_topic": "false"}}
   },

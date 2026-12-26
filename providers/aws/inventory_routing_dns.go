@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	"github.com/aws/aws-sdk-go-v2/service/route53"
+	dns "github.com/aws/aws-sdk-go-v2/service/route53/types"
 	"github.com/chenrui333/terraformer/internal/inventory"
 )
 
@@ -44,15 +45,28 @@ func readRoutingHealthChecks(ctx context.Context, cfg aws.Config, account string
 			if item == nil {
 				continue
 			}
-			if check.Disabled != nil {
-				item.Config["disabled"] = strconv.FormatBool(*check.Disabled)
-			}
+			dataBool(item.Config, "disabled", check.Disabled)
+			routingHealthFields(item.Config, check)
 			for _, child := range check.ChildHealthChecks {
 				routingTarget(c, item, "child", route53HealthCheckResourceType, child, account, "global")
 			}
 		}
 		return p.NextMarker, nil
 	})
+}
+
+// Addresses, paths and search strings stay out. Checks that follow other
+// checks, an alarm or a routing control never probe an endpoint themselves.
+func routingHealthFields(config map[string]string, check *dns.HealthCheckConfig) {
+	derived := false
+	switch check.Type {
+	case dns.HealthCheckTypeCalculated, dns.HealthCheckTypeCloudwatchMetric, dns.HealthCheckTypeRecoveryControl:
+		derived = true
+	}
+	dataInt(config, "failure_threshold", check.FailureThreshold, derived)
+	dataInt(config, "request_interval", check.RequestInterval, derived)
+	dataInt(config, "port", check.Port, derived)
+	dataBool(config, "inverted", check.Inverted)
 }
 
 var routingLogGroupName = regexp.MustCompile(`^[a-zA-Z0-9._/#-]{1,512}$`)

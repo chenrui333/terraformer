@@ -89,7 +89,16 @@ func capacityLinks(r *inventory.Resource, v *ecstypes.CapacityProvider, region, 
 			return errComputeMetadata
 		}
 		computeLinks(r, "backing-group", "aws_autoscaling_group", name)
+		inventory.SetOptional(r.Config, "managed_termination_protection", string(group.ManagedTerminationProtection), false)
+		if scaling := group.ManagedScaling; scaling != nil {
+			inventory.SetOptional(r.Config, "managed_scaling", string(scaling.Status), false)
+			dataInt(r.Config, "managed_scaling_target_capacity", scaling.TargetCapacity, scaling.Status == ecstypes.ManagedScalingStatusDisabled)
+		}
 		return nil
+	}
+	// These settings belong to a provider backed by an Auto Scaling group.
+	for _, field := range []string{"managed_termination_protection", "managed_scaling", "managed_scaling_target_capacity"} {
+		r.Config[field] = inventory.NotSet
 	}
 	managed := v.ManagedInstancesProvider
 	if managed == nil || managed.InstanceLaunchTemplate == nil {

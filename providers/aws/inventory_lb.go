@@ -4,6 +4,7 @@
 package aws
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -254,10 +255,21 @@ func (s *lbInventory) listeners(ctx context.Context, parent string, managed bool
 			lbLink(&r, "aws_lb", parent, "load-balancer")
 			r.Config = map[string]string{"protocol": string(l.Protocol)}
 			lbPort(r.Config, l.Port)
-			inventory.SetOptional(r.Config, "ssl_policy", aws.ToString(l.SslPolicy), !listenerSupportsCertificates(l.Protocol))
+			secure := listenerSupportsCertificates(l.Protocol)
+			inventory.SetOptional(r.Config, "ssl_policy", aws.ToString(l.SslPolicy), !secure)
+			// Client certificates are off by default and need a secure listener.
+			mode := ""
+			if secure {
+				mode = "off"
+				if l.MutualAuthentication != nil {
+					mode = aws.ToString(l.MutualAuthentication.Mode)
+				}
+			}
+			inventory.SetOptional(r.Config, "mutual_authentication_mode", mode, !secure)
 			if err := s.actions(&r, l.DefaultActions); err != nil {
 				return nil, err
 			}
+			r.Config["default_action_types"] = lbActionTypes(l.DefaultActions)
 			c.Resources = append(c.Resources, r)
 		}
 		return p.NextMarker, nil
@@ -309,10 +321,44 @@ func (s *lbInventory) rules(ctx context.Context, parent string, managed bool) er
 			if err := s.actions(&r, rule.Actions); err != nil {
 				return nil, err
 			}
+			r.Config["action_types"] = lbActionTypes(rule.Actions)
+			conditions := make([]string, len(rule.Conditions))
+			for i := range rule.Conditions {
+				conditions[i] = aws.ToString(rule.Conditions[i].Field)
+			}
+			inventory.SetOptional(r.Config, "condition_fields", dataSet(conditions), false)
 			c.Resources = append(c.Resources, r)
 		}
 		return p.NextMarker, nil
 	})
+}
+
+// Authentication always precedes the final action, so order adds nothing.
+func lbActionTypes(actions []types.Action) string {
+	kinds := make([]types.ActionTypeEnum, len(actions))
+	for i := range actions {
+		kinds[i] = actions[i].Type
+	}
+	return dataSet(kinds)
+}
+
+// Health check paths can contain tokens and stay out.
+func lbHealthCheck(config map[string]string, tg *types.TargetGroup) {
+	dataBool(config, "health_check_enabled", tg.HealthCheckEnabled)
+	// Only Lambda groups can turn checks off. They have no protocol or port.
+	off := tg.HealthCheckEnabled != nil && !*tg.HealthCheckEnabled
+	function := off || tg.TargetType == types.TargetTypeEnumLambda
+	inventory.SetOptional(config, "health_check_protocol", string(tg.HealthCheckProtocol), function)
+	inventory.SetOptional(config, "health_check_port", aws.ToString(tg.HealthCheckPort), function)
+	dataInt(config, "health_check_interval", tg.HealthCheckIntervalSeconds, off)
+	dataInt(config, "health_check_timeout", tg.HealthCheckTimeoutSeconds, off)
+	dataInt(config, "healthy_threshold", tg.HealthyThresholdCount, off)
+	dataInt(config, "unhealthy_threshold", tg.UnhealthyThresholdCount, off)
+	codes := ""
+	if m := tg.Matcher; m != nil {
+		codes = cmp.Or(aws.ToString(m.HttpCode), aws.ToString(m.GrpcCode))
+	}
+	inventory.SetOptional(config, "health_check_matcher", codes, off || tg.HealthCheckProtocol == types.ProtocolEnumTcp)
 }
 
 // Never retain condition values, authentication settings, redirect URLs,
@@ -465,6 +511,7 @@ func (s *lbInventory) groups(ctx context.Context) func(*string) (*string, error)
 			inventory.SetOptional(r.Config, "port", r.Config["port"], function)
 			inventory.SetOptional(r.Config, "protocol_version", aws.ToString(tg.ProtocolVersion),
 				function || tg.Protocol != "" && tg.Protocol != types.ProtocolEnumHttp && tg.Protocol != types.ProtocolEnumHttps)
+			lbHealthCheck(r.Config, tg)
 			if tg.VpcId != nil {
 				lbLink(&r, "aws_vpc", *tg.VpcId, "vpc")
 			}

@@ -12,14 +12,16 @@ Each type requires `eks:ListClusters`, plus the following EKS actions. IDs inclu
 
 | Type | Inventory ID | Additional actions | Observations |
 | --- | --- | --- | --- |
-| `aws_eks_cluster` | name | `DescribeCluster` | Version, authentication mode, endpoint access flags, network, KMS key, cluster role, Auto Mode node role and inferred IAM OIDC provider links |
+| `aws_eks_cluster` | name | `DescribeCluster` | Version, support type, authentication mode, endpoint access flags and public CIDRs, IP family, deletion protection, enabled control plane log types, `secrets_kms_encryption` (a KMS key configured for the cluster), network, KMS key, cluster role, Auto Mode node role and inferred IAM OIDC provider links |
 | `aws_eks_identity_provider_config` | `cluster:config` | `ListIdentityProviderConfigs` | External OIDC login configuration name, type and cluster link; ownership unknown |
-| `aws_eks_node_group` | `cluster:group` | `ListNodegroups`, `DescribeNodegroup` | Version, capacity and AMI types, node role, subnets, remote access security groups, backing groups and launch template IDs |
-| `aws_eks_fargate_profile` | `cluster:profile` | `ListFargateProfiles`, `DescribeFargateProfile` | Cluster, subnets and pod execution role, not the application's identity. Selector labels are omitted. |
+| `aws_eks_node_group` | `cluster:group` | `ListNodegroups`, `DescribeNodegroup` | Version, capacity and AMI types, minimum and maximum size, disk size, instance types, node role, subnets, remote access security groups, backing groups and launch template IDs |
+| `aws_eks_fargate_profile` | `cluster:profile` | `ListFargateProfiles`, `DescribeFargateProfile` | Selected namespaces, cluster, subnets and pod execution role, not the application's identity. Selector labels are omitted. |
 | `aws_eks_addon` | `cluster:addon` | `ListAddons` | Name and cluster link only; ownership unknown |
 | `aws_eks_pod_identity_association` | `cluster,association-id` | `ListPodIdentityAssociations`, `DescribePodIdentityAssociation` | Namespace, service account, IAM role and optional target role; add-on owners are external |
-| `aws_eks_access_entry` | `cluster:principal-arn` | `ListAccessEntries`, `DescribeAccessEntry` | Entry type and global IAM principal, including its account |
+| `aws_eks_access_entry` | `cluster:principal-arn` | `ListAccessEntries`, `DescribeAccessEntry` | Entry type, Kubernetes groups and global IAM principal, including its account |
 | `aws_eks_access_policy_association` | `cluster#principal-arn#policy-arn` | `ListAccessEntries`, `ListAssociatedAccessPolicies` | Access entry, cluster and IAM principal links, scope and sorted namespaces |
+
+The EKS platform version is not recorded because AWS upgrades it automatically. Node groups report their disk size and instance types as `(not set)` when a launch template can supply them. Their desired size is omitted because autoscalers change it.
 
 A cluster's service-account issuer suggests a possible same-account IAM OIDC provider. The link does not establish that the provider exists or that any role trusts it. An unrecognized issuer makes the collection incomplete: inventory omits the inferred link, retains the cluster and continues scanning. External OIDC login configurations are separate: inventory lists their names without reading issuer settings, client IDs or required claims.
 
@@ -29,11 +31,11 @@ Inventory avoids `DescribeAddon` because it returns the full add-on configuratio
 
 ## Auto Scaling and EC2
 
-- `aws_autoscaling_group` uses the group name and `autoscaling:DescribeAutoScalingGroups`. It records capacity bounds and desired capacity, subnet and target group links, classic load balancers, launch configurations and template IDs including mixed-instance overrides. It does not enumerate instances or read launch configuration bodies. Operator-managed groups and EKS, ECS or CloudFormation controller markers flag external management. Other groups being deleted have unknown ownership.
+- `aws_autoscaling_group` uses the group name and `autoscaling:DescribeAutoScalingGroups`. It records capacity bounds and desired capacity, health check type and grace period, maximum instance lifetime, the On-Demand percentage of a mixed instances policy, subnet and target group links, classic load balancers, launch configurations and template IDs including mixed-instance overrides. It does not enumerate instances or read launch configuration bodies. Operator-managed groups and EKS, ECS or CloudFormation controller markers flag external management. Other groups being deleted have unknown ownership.
 - `aws_autoscaling_schedule` uses `autoscaling:DescribeScheduledActions` directly, including managed resources. The full action ARN distinguishes schedules with the same name on different groups. Observations link the group and report configured capacity targets (including zero), UTC start and end times, recurrence and time zone when present. Ownership is unknown. Adoption checks the state ARN against the group and action name.
 - `aws_launch_template` uses the template ID and `ec2:DescribeLaunchTemplates`. It reports default and latest version numbers, not version bodies or user data. The creator alone does not prove ownership. EC2 operator management, an EKS node group service-role creator, or EKS, Karpenter or CloudFormation tag markers flag external management.
 - `aws_ec2_fleet` uses the fleet ID and `ec2:DescribeFleets`. It records fleet type, state and launch template links, not specific template versions. If EC2 returns only a template name, inventory retains the fleet and any other verified links, marks the collection incomplete and continues without looking up the template. Deleted fleet history is excluded. The list call does not specify IDs and can omit `instant` fleets, so a complete scan cannot establish absence.
-- `aws_autoscaling_policy` uses `autoscaling:DescribePolicies`, including managed resources. It records the policy ARN, group, policy type and enabled flag when available, not metric expressions. Policy names can repeat across groups, so state matching requires the group name as well.
+- `aws_autoscaling_policy` uses `autoscaling:DescribePolicies`, including managed resources. It records the policy ARN, group, policy type, enabled flag when available, adjustment type and target tracking value, not metric expressions. Policy names can repeat across groups, so state matching requires the group name as well.
 
 The group also links its service-linked IAM role when reported. Controller tags are review signals, not proof of authority. Their values are not copied. Names alone never determine ownership.
 
@@ -45,7 +47,7 @@ Lifecycle hooks are excluded. [DescribeLifecycleHooks](https://docs.aws.amazon.c
 - `aws_ecs_service` uses `ecs:ListClusters` and `ecs:ListServices` with separate `CUSTOMER` and `ECS` filters. ECS-managed Express services are external. Customer-managed services have unknown ownership because the list does not identify the deployment controller. The service links its cluster. Inventory avoids `DescribeServices`, which could return arbitrary log options and events. Long service ARNs are IDs. Legacy short ARNs use `cluster-arn#service-arn` to distinguish same-named services in different clusters and cannot match state by ID alone.
 - `aws_ecs_task_definition` uses `ecs:ListTaskDefinitions` for **all active revisions**, keyed by full ARN. No task bodies, container definitions or environment variables are requested. Adoption matches a fixed revision by full ARN, family and revision together. A family-only ID or `track_latest` does not identify a fixed revision.
 
-- `aws_ecs_capacity_provider` uses `ecs:DescribeCapacityProviders` regionally and for each cluster from `ecs:ListClusters`. Providers are keyed by ARN and link clusters and backing Auto Scaling groups. Managed Instances link the infrastructure role, instance profile and network dependencies. AWS built-ins `FARGATE` and `FARGATE_SPOT` are excluded.
+- `aws_ecs_capacity_provider` uses `ecs:DescribeCapacityProviders` regionally and for each cluster from `ecs:ListClusters`. Providers are keyed by ARN and link clusters and backing Auto Scaling groups. Those backed by a group also record managed scaling, its target capacity and managed termination protection. Managed Instances link the infrastructure role, instance profile and network dependencies. AWS built-ins `FARGATE` and `FARGATE_SPOT` are excluded.
 
 By default, service and task definition inventory uses only the direct lists above. To request inferred relationships, add `--ecs-config-links` with at least one of `aws_ecs_service` or `aws_ecs_task_definition`:
 

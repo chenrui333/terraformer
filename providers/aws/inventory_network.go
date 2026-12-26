@@ -5,6 +5,7 @@
 package aws
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -198,6 +199,16 @@ func readNetworkRouteTables(ctx context.Context, cfg aws.Config, account string,
 	})
 }
 
+// Attachment is the only setting of an internet gateway. The attached VPC is
+// a link, which can stay unresolved when the VPC was not scanned.
+func networkAttached(attachments []types.InternetGatewayAttachment) map[string]string {
+	fields := map[string]string{}
+	if attachments != nil {
+		fields["attached"] = strconv.FormatBool(len(attachments) != 0)
+	}
+	return fields
+}
+
 func readNetworkEgressOnlyInternetGateways(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
 	client := (*ec2SDKReader)(ec2.NewFromConfig(cfg))
 	return inventoryPages(ctx, c, func(token *string) (*string, error) {
@@ -210,7 +221,7 @@ func readNetworkEgressOnlyInternetGateways(ctx context.Context, cfg aws.Config, 
 		}
 		for i := range p.EgressOnlyInternetGateways {
 			v := &p.EgressOnlyInternetGateways[i]
-			item := networkItem(c, account, aws.ToString(v.EgressOnlyInternetGatewayId), "", false, nil)
+			item := networkItem(c, account, aws.ToString(v.EgressOnlyInternetGatewayId), "", false, networkAttached(v.Attachments))
 			if item != nil {
 				for _, a := range v.Attachments {
 					networkLink(item, "vpc", "aws_vpc", aws.ToString(a.VpcId), "")
@@ -234,7 +245,7 @@ func readNetworkInternetGateways(ctx context.Context, cfg aws.Config, account st
 		for i := range p.InternetGateways {
 			v := &p.InternetGateways[i]
 			owner := aws.ToString(v.OwnerId)
-			item := networkItem(c, account, aws.ToString(v.InternetGatewayId), owner, false, nil)
+			item := networkItem(c, account, aws.ToString(v.InternetGatewayId), owner, false, networkAttached(v.Attachments))
 			if item != nil {
 				item.VetControllers(ec2TagMap(v.Tags))
 				for _, a := range v.Attachments {
@@ -447,9 +458,9 @@ func readNetworkVpcEndpoints(ctx context.Context, cfg aws.Config, account string
 				for _, id := range v.NetworkInterfaceIds {
 					networkVisibleTarget(item, "interface", "aws_network_interface", id)
 				}
-				if v.PrivateDnsEnabled != nil {
-					item.Config["private_dns_enabled"] = strconv.FormatBool(*v.PrivateDnsEnabled)
-				}
+				dataBool(item.Config, "private_dns_enabled", v.PrivateDnsEnabled)
+				inventory.SetOptional(item.Config, "ip_address_type", string(v.IpAddressType), false)
+				networkEndpointService(item.Config, v, cfg.Region)
 				if region := aws.ToString(v.ServiceRegion); region != "" {
 					if inventory.AWSPartition(region) != inventory.AWSPartition(cfg.Region) {
 						c.Status = inventory.Incomplete
@@ -476,6 +487,19 @@ func readNetworkVpcEndpoints(ctx context.Context, cfg aws.Config, account string
 	})
 }
 
+// AWS service names embed the region. Without it, the name identifies the same
+// service everywhere. A private service name is an identifier, not a setting,
+// and endpoints for resources or service networks have no service.
+func networkEndpointService(config map[string]string, v *types.VpcEndpoint, region string) {
+	name := aws.ToString(v.ServiceName)
+	none := v.VpcEndpointType == types.VpcEndpointTypeResource || v.VpcEndpointType == types.VpcEndpointTypeServiceNetwork
+	if strings.Contains(name, ".vpce-svc-") {
+		name, none = "", true
+	}
+	region = cmp.Or(aws.ToString(v.ServiceRegion), region)
+	inventory.SetOptional(config, "service", strings.Replace(name, "."+region+".", ".", 1), none)
+}
+
 func readNetworkVpcEndpointServiceConfigurations(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
 	client := (*ec2SDKReader)(ec2.NewFromConfig(cfg))
 	partition := inventory.AWSPartition(cfg.Region)
@@ -491,9 +515,8 @@ func readNetworkVpcEndpointServiceConfigurations(ctx context.Context, cfg aws.Co
 		for i := range p.ServiceConfigurations {
 			v := &p.ServiceConfigurations[i]
 			fields := map[string]string{"state": string(v.ServiceState)}
-			if v.AcceptanceRequired != nil {
-				fields["acceptance_required"] = strconv.FormatBool(*v.AcceptanceRequired)
-			}
+			dataBool(fields, "acceptance_required", v.AcceptanceRequired)
+			inventory.SetOptional(fields, "supported_ip_address_types", dataSet(v.SupportedIpAddressTypes), false)
 			item := networkItem(c, account, aws.ToString(v.ServiceId), account, false, fields)
 			if item == nil {
 				continue
@@ -571,7 +594,21 @@ func readNetworkTransitGateways(ctx context.Context, cfg aws.Config, account str
 		}
 		for i := range p.TransitGateways {
 			v := &p.TransitGateways[i]
-			item := networkItem(c, account, aws.ToString(v.TransitGatewayId), aws.ToString(v.OwnerId), false, map[string]string{"state": string(v.State)})
+			fields := map[string]string{"state": string(v.State)}
+			if o := v.Options; o != nil {
+				dataInt(fields, "amazon_side_asn", o.AmazonSideAsn, false)
+				for field, value := range map[string]string{
+					"auto_accept_shared_attachments":     string(o.AutoAcceptSharedAttachments),
+					"default_route_table_association":    string(o.DefaultRouteTableAssociation),
+					"default_route_table_propagation":    string(o.DefaultRouteTablePropagation),
+					"dns_support":                        string(o.DnsSupport),
+					"security_group_referencing_support": string(o.SecurityGroupReferencingSupport),
+					"vpn_ecmp_support":                   string(o.VpnEcmpSupport),
+				} {
+					inventory.SetOptional(fields, field, value, false)
+				}
+			}
+			item := networkItem(c, account, aws.ToString(v.TransitGatewayId), aws.ToString(v.OwnerId), false, fields)
 			networkActive(item, v.State == types.TransitGatewayStateAvailable)
 			if item != nil && v.Options != nil {
 				networkLink(item, "default-association", transitGatewayRouteTableResourceType, aws.ToString(v.Options.AssociationDefaultRouteTableId), aws.ToString(v.OwnerId))
@@ -703,6 +740,37 @@ func readNetworkHostedZones(ctx context.Context, cfg aws.Config, account string,
 	})
 }
 
+// Route 53 lists whole record sets, so an omitted policy does not apply.
+// Latency regions and locations differ by design and are not compared.
+func networkRecordRouting(fields map[string]string, r *dns.ResourceRecordSet) {
+	policy := ""
+	switch {
+	case r.SetIdentifier == nil:
+		policy = "simple"
+	case r.Weight != nil:
+		policy = "weighted"
+	case r.Failover != "":
+		policy = "failover"
+	case r.Region != "":
+		policy = "latency"
+	case r.GeoLocation != nil:
+		policy = "geolocation"
+	case r.GeoProximityLocation != nil:
+		policy = "geoproximity"
+	case r.CidrRoutingConfig != nil:
+		policy = "cidr"
+	case aws.ToBool(r.MultiValueAnswer):
+		policy = "multivalue"
+	}
+	inventory.SetOptional(fields, "routing_policy", policy, false)
+	dataInt(fields, "weight", r.Weight, true)
+	inventory.SetOptional(fields, "failover", string(r.Failover), true)
+	fields["evaluate_target_health"] = inventory.NotSet
+	if r.AliasTarget != nil {
+		fields["evaluate_target_health"] = strconv.FormatBool(r.AliasTarget.EvaluateTargetHealth)
+	}
+}
+
 func networkDNSName(name *string) string {
 	return strings.ToLower(strings.TrimSuffix(aws.ToString(name), "."))
 }
@@ -747,6 +815,7 @@ func networkRecordSets(ctx context.Context, client *route53SDKReader, c *invento
 			} else if r.AliasTarget != nil {
 				fields["ttl"] = inventory.NotSet // Aliases use the TTL of their target.
 			}
+			networkRecordRouting(fields, r)
 			apex := fqdn == name && (r.Type == "NS" || r.Type == "SOA")
 			// No list field establishes who controls an individual record.
 			item := networkItem(c, "", id, "", managed || apex || r.TrafficPolicyInstanceId != nil, fields)
