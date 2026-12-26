@@ -88,24 +88,17 @@ func (g *BigQueryGenerator) createResourcesTables(ctx context.Context, datasetID
 	return resources, nil
 }
 
-// InitialCleanup separates datasets or tables that share a friendly name, by
-// using the ID that objects without a friendly name already have as address.
-func (g *BigQueryGenerator) InitialCleanup() {
-	owners, shared := map[string]string{}, map[string]bool{}
-	for _, r := range g.Resources {
-		address := r.InstanceInfo.Id
-		if id, ok := owners[address]; !ok {
-			owners[address] = r.InstanceState.ID
-		} else if id != r.InstanceState.ID {
-			shared[address] = true
+// PostRefreshCleanup separates datasets or tables that share a friendly name,
+// using the address that objects without a friendly name already have.
+func (g *BigQueryGenerator) PostRefreshCleanup() {
+	g.GCPService.PostRefreshCleanup()
+	g.separateAddresses(func(attributes map[string]string) string {
+		label := attributes["project"] + ":" + attributes["dataset_id"]
+		if table := attributes["table_id"]; table != "" {
+			label += "." + table
 		}
-	}
-	for i := range g.Resources {
-		if r := &g.Resources[i]; shared[r.InstanceInfo.Id] {
-			rename(r, r.InstanceState.ID)
-		}
-	}
-	g.GCPService.InitialCleanup()
+		return label
+	})
 }
 
 // Generate TerraformResources from GCP API,

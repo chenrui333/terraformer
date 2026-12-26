@@ -28,6 +28,11 @@ func (g *InstancesGenerator) InitialCleanup() {
 	g.GCPService.InitialCleanup()
 }
 
+func (g *InstancesGenerator) PostRefreshCleanup() {
+	g.GCPService.PostRefreshCleanup()
+	g.separateAddresses(zonalLabel)
+}
+
 // Run on instancesList and create for each TerraformResource
 func (g InstancesGenerator) createResources(ctx context.Context, instancesList *compute.InstancesListCall, zone string) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}

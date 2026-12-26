@@ -14,10 +14,17 @@ type DigitalOceanService struct { //nolint
 	terraformutils.Service
 }
 
-// InitialCleanup adds the ID to every address that several objects share.
-// Droplets, snapshots and most other types need no unique name. An address
-// that is unique in this import stays the same.
-func (s *DigitalOceanService) InitialCleanup() {
+// PostRefreshCleanup adds the ID to addresses that several objects share.
+// Droplets, snapshots and most other types need no unique name.
+func (s *DigitalOceanService) PostRefreshCleanup() {
+	s.Service.PostRefreshCleanup()
+	s.separateAddresses(func(r *terraformutils.Resource) string { return r.ResourceName + "_" + r.InstanceState.ID })
+}
+
+// separateAddresses renames every object that shares its address with another.
+// Call it after filtering: an address that is unique in the output must stay
+// as it is, or Terraform plans to replace the object in an existing state.
+func (s *DigitalOceanService) separateAddresses(name func(*terraformutils.Resource) string) {
 	owners, shared := map[string]string{}, map[string]bool{}
 	for _, r := range s.Resources {
 		address := r.InstanceInfo.Id
@@ -29,11 +36,10 @@ func (s *DigitalOceanService) InitialCleanup() {
 	}
 	for i := range s.Resources {
 		if r := &s.Resources[i]; shared[r.InstanceInfo.Id] {
-			r.ResourceName += "_" + r.InstanceState.ID
+			r.ResourceName = name(r)
 			r.InstanceInfo.Id = r.InstanceInfo.Type + "." + r.ResourceName
 		}
 	}
-	s.Service.InitialCleanup()
 }
 
 func (s *DigitalOceanService) generateClient() *godo.Client {

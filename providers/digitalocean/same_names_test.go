@@ -30,8 +30,11 @@ func TestSameNames(t *testing.T) {
 		return got
 	}
 	droplets.InitialCleanup()
+	droplets.PostRefreshCleanup()
 	snapshots.InitialCleanup()
+	snapshots.PostRefreshCleanup()
 	pools.InitialCleanup()
+	pools.PostRefreshCleanup()
 	for _, tt := range []struct {
 		service *DigitalOceanService
 		want    []string
@@ -43,5 +46,15 @@ func TestSameNames(t *testing.T) {
 		if got := addresses(tt.service); !slices.Equal(got, tt.want) {
 			t.Errorf("want %v, got %v", tt.want, got)
 		}
+	}
+	if err := droplets.ParseFilters([]string{"droplet=1"}); err != nil {
+		t.Fatal(err)
+	}
+	droplets.SetProviderName("digitalocean")
+	droplets.Resources = droplets.createResources([]godo.Droplet{{ID: 1, Name: "web"}, {ID: 2, Name: "web"}})
+	droplets.InitialCleanup()
+	droplets.PostRefreshCleanup()
+	if got := addresses(&droplets.DigitalOceanService); !slices.Equal(got, []string{"digitalocean_droplet.tfer--web"}) {
+		t.Errorf("a droplet changed its address for one that was filtered out: %v", got)
 	}
 }

@@ -13,7 +13,7 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
-func discoverBigQuery(t *testing.T, datasets string) (*BigQueryGenerator, error) {
+func discoverBigQuery(t *testing.T, datasets string, filters ...string) (*BigQueryGenerator, error) {
 	t.Helper()
 	const root = "/projects/demo/datasets"
 	client, err := bigquery.NewService(t.Context(), jsonServer(t, map[string]string{
@@ -28,31 +28,47 @@ func discoverBigQuery(t *testing.T, datasets string) (*BigQueryGenerator, error)
 	g := &BigQueryGenerator{}
 	g.SetProviderName("google")
 	globalArgs(g, "")
+	if err := g.ParseFilters(filters); err != nil {
+		t.Fatal(err)
+	}
 	g.Resources, err = g.createDatasets(t.Context(), client.Datasets.List("demo"), client)
 	return g, err
 }
 
 // A friendly name is decorative and need not be unique.
 func TestBigQueryFriendlyNames(t *testing.T) {
-	g, err := discoverBigQuery(t, `{"datasets":[{"id":"demo:a","friendlyName":"Sales"},{"id":"demo:b","friendlyName":"Sales"},{"id":"demo:c","friendlyName":"Finance"}]}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	g.InitialCleanup()
-	var got []string
-	for _, r := range g.Resources {
-		got = append(got, r.InstanceInfo.Id)
-	}
-	want := []string{
-		"google_bigquery_dataset." + terraformutils.TfSanitize("demo:a"),
-		"google_bigquery_table." + terraformutils.TfSanitize("demo:a.orders"),
-		"google_bigquery_table." + terraformutils.TfSanitize("demo:a.users"),
-		"google_bigquery_dataset." + terraformutils.TfSanitize("demo:b"),
-		"google_bigquery_table." + terraformutils.TfSanitize("demo:b.orders"),
-		"google_bigquery_dataset." + terraformutils.TfSanitize("Finance"),
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("want %v, got %v", want, got)
+	const datasets = `{"datasets":[{"id":"demo:a","friendlyName":"Sales"},{"id":"demo:b","friendlyName":"Sales"},{"id":"demo:c","friendlyName":"Finance"}]}`
+	for _, tt := range []struct {
+		filters []string
+		want    []string
+	}{
+		{nil, []string{"dataset demo:a", "table demo:a.orders", "table demo:a.users", "dataset demo:b", "table demo:b.orders", "dataset Finance"}},
+		{[]string{"bigquery_table='demo:a.orders'", "bigquery_dataset='demo:b'"}, []string{"table Orders", "dataset Sales"}},
+		{[]string{"Name=dataset_id;Value=a"}, []string{"dataset Sales", "table Orders", "table demo:a.users"}},
+	} {
+		g, err := discoverBigQuery(t, datasets, tt.filters...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.InitialCleanup()
+		for i := range g.Resources {
+			// Google replaces the ID of a table during refresh.
+			if state := g.Resources[i].InstanceState; state.Attributes["table_id"] != "" {
+				state.ID = "projects/demo/datasets/" + state.Attributes["dataset_id"] + "/tables/" + state.Attributes["table_id"]
+			}
+		}
+		g.PostRefreshCleanup()
+		var got, want []string
+		for _, r := range g.Resources {
+			got = append(got, r.InstanceInfo.Id)
+		}
+		for _, name := range tt.want {
+			kind, name, _ := strings.Cut(name, " ")
+			want = append(want, "google_bigquery_"+kind+"."+terraformutils.TfSanitize(name))
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%v: want %v, got %v", tt.filters, want, got)
+		}
 	}
 }
 

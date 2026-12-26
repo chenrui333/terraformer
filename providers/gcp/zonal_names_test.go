@@ -23,10 +23,11 @@ func TestZonalNames(t *testing.T) {
 		webA, webB := prefix("a")+"web", prefix("b")+"web"
 		for _, variant := range []string{"", "beta"} {
 			for name, want := range map[string][]string{
-				"":                                 {"db", webA, webB},
-				tt.kind + "=web":                   {webA, webB},
-				"google_" + tt.kind + "=web":       {webA, webB},
-				"Name=id;Value=web":                {webA, webB},
+				"":                           {"db", webA, webB},
+				tt.kind + "=web":             {webA, webB},
+				"google_" + tt.kind + "=web": {webA, webB},
+				"Name=id;Value=web":          {webA, webB},
+				"Type=" + tt.kind + ";Name=zone;Value=us-central1-b": {webB},
 				tt.kind + "=" + webB:               {webB},
 				tt.kind + "=db":                    {"db"},
 				tt.kind + "=" + prefix("a") + "db": {"db"},
@@ -57,13 +58,14 @@ func TestZonalNames(t *testing.T) {
 						t.Fatal(err)
 					}
 					g.InitialCleanup()
+					g.PostRefreshCleanup()
 					if got := resourceIDs(g.GetResources()); !slices.Equal(got, want) {
 						t.Fatalf("want %v, got %v", want, got)
 					}
 					for _, r := range g.GetResources() {
-						address := "db"
-						if zone := r.InstanceState.Attributes["zone"]; r.InstanceState.ID != "db" {
-							address = zone + "/web"
+						address := r.InstanceState.Attributes["name"]
+						if address == "web" && len(want) > 1 {
+							address = r.InstanceState.Attributes["zone"] + "/web"
 						}
 						if address = terraformutils.TfSanitize(address); r.ResourceName != address || r.InstanceInfo.Id != "google_"+tt.kind+"."+address {
 							t.Errorf("want address %s, got %s", address, r.InstanceInfo.Id)

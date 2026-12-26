@@ -9,3 +9,8 @@ func (g *InstanceGroupManagersGenerator) InitialCleanup() {
 	g.separateScopes("compute_instance_group_manager", "zone", "instanceGroupManagers")
 	g.GCPService.InitialCleanup()
 }
+
+func (g *InstanceGroupManagersGenerator) PostRefreshCleanup() {
+	g.GCPService.PostRefreshCleanup()
+	g.separateAddresses(zonalLabel)
+}

@@ -203,18 +203,21 @@ func nodePoolID(location, cluster, name string) string {
 	return location + "/" + cluster + "/" + name
 }
 
-// InitialCleanup separates clusters that have one name in several locations,
-// and their node pools. Node pool IDs already contain the location.
+// InitialCleanup separates clusters that have one name in several locations.
+// Node pool IDs already contain the location.
 func (g *GkeGenerator) InitialCleanup() {
-	shared := g.separateScopes(gkeCluster, "location", "clusters")
-	for i := range g.Resources {
-		r := &g.Resources[i]
-		attributes := r.InstanceState.Attributes
-		if r.InstanceInfo.Type == "google_"+gkeNodePool && shared[attributes["cluster"]] {
-			rename(r, attributes["location"]+"/"+attributes["cluster"]+"_"+attributes["name"])
-		}
-	}
+	g.separateScopes(gkeCluster, "location", "clusters")
 	g.GCPService.InitialCleanup()
+}
+
+func (g *GkeGenerator) PostRefreshCleanup() {
+	g.GCPService.PostRefreshCleanup()
+	g.separateAddresses(func(attributes map[string]string) string {
+		if cluster := attributes["cluster"]; cluster != "" {
+			return attributes["location"] + "/" + cluster + "_" + attributes["name"]
+		}
+		return attributes["location"] + "/" + attributes["name"]
+	})
 }
 
 func (g *GkeGenerator) PostConvertHook() error {

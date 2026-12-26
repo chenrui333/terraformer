@@ -35,6 +35,7 @@ func discoverGKE(t *testing.T, region, response string, filters ...string) (*Gke
 		return g, err
 	}
 	g.InitialCleanup()
+	g.PostRefreshCleanup()
 	return g, nil
 }
 
@@ -100,8 +101,8 @@ func TestGKELocations(t *testing.T) {
 }
 
 func TestGKEAddresses(t *testing.T) {
-	addresses := func(region string) []string {
-		g, err := discoverGKE(t, region, `{"clusters":[`+gkeListItem("us-east1", "prod", "")+`,`+gkeListItem("us-west1", "prod", "")+`,`+gkeListItem("us-west1", "dev", "")+`]}`)
+	addresses := func(region string, filters ...string) []string {
+		g, err := discoverGKE(t, region, `{"clusters":[`+gkeListItem("us-east1", "prod", "")+`,`+gkeListItem("us-west1", "prod", "")+`,`+gkeListItem("us-west1", "dev", "")+`]}`, filters...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -121,6 +122,15 @@ func TestGKEAddresses(t *testing.T) {
 	}
 	if got := addresses(""); !slices.Equal(got, want) {
 		t.Errorf("want %v, got %v", want, got)
+	}
+	// An object whose namesake is filtered out keeps the address it always had.
+	for _, filters := range [][]string{
+		{"container_cluster=projects/demo/locations/us-west1/clusters/prod", "container_node_pool=us-west1/prod/prod"},
+		{"Type=container_cluster;Name=location;Value=us-west1", "container_cluster=prod", "Type=container_node_pool;Name=location;Value=us-west1", "container_node_pool=us-east1/prod/prod:us-west1/prod/prod"},
+	} {
+		if got, want := addresses("", filters...), []string{"tfer--prod", "tfer--prod_prod"}; !slices.Equal(got, want) {
+			t.Errorf("%v: want %v, got %v", filters, want, got)
+		}
 	}
 }
 
@@ -164,7 +174,7 @@ func TestGKENodePoolReferences(t *testing.T) {
 			got[r.InstanceState.ID] = r.Item["cluster"]
 		}
 	}
-	if len(got) != 2 || got["us-east1/prod/prod"] != "${google_container_cluster.tfer--us-east1-002F-prod.name}" || got["us-west1/prod/prod"] != "prod" {
+	if len(got) != 2 || got["us-east1/prod/prod"] != "${google_container_cluster.tfer--prod.name}" || got["us-west1/prod/prod"] != "prod" {
 		t.Errorf("node pools reference the wrong cluster: %v", got)
 	}
 }

@@ -107,6 +107,7 @@ func TestDatabaseChildNames(t *testing.T) {
 				t.Fatal(err)
 			}
 			g.InitialCleanup()
+			g.PostRefreshCleanup()
 			var got []string
 			addresses := map[string]bool{}
 			for _, r := range g.Resources {
@@ -115,7 +116,9 @@ func TestDatabaseChildNames(t *testing.T) {
 					t.Errorf("shared or stale address %s", r.InstanceInfo.Id)
 				}
 				addresses[r.InstanceInfo.Id] = true
-				if r.InstanceState.ID == "only" && r.ResourceName != terraformutils.TfSanitize("only") {
+				unique := filter == "database_db=B/database/app" && r.ServiceName() == "database_db" ||
+					filter == "database_connection_pool=B/app" && r.ServiceName() == "database_connection_pool" || r.InstanceState.ID == "only"
+				if name := r.InstanceState.Attributes["name"]; unique && r.ResourceName != terraformutils.TfSanitize(name) {
 					t.Errorf("a unique name changed its address: %s", r.InstanceInfo.Id)
 				}
 			}

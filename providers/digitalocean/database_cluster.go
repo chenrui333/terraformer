@@ -229,9 +229,9 @@ var databaseChildren = map[string]string{
 }
 
 // InitialCleanup separates children that have one name in several clusters.
-// They get the ID that the provider creates and the cluster ID in their
-// address. Names that are unique in this import keep both. An ID filter can
-// use Terraformer's short ID or the provider's ID of either.
+// They get the ID that the provider creates. Names that are unique in this
+// inventory keep the short ID. An ID filter can use Terraformer's short ID or
+// the provider's ID of either.
 func (g *DatabaseClusterGenerator) InitialCleanup() {
 	type child struct{ kind, name string }
 	first, shared := map[child]string{}, map[child]bool{}
@@ -257,8 +257,6 @@ func (g *DatabaseClusterGenerator) InitialCleanup() {
 			ids = append(ids, id)
 			if shared[child{r.InstanceInfo.Type, name}] {
 				r.InstanceState.ID = id
-				r.ResourceName = terraformutils.TfSanitize(cluster + "/" + name)
-				r.InstanceInfo.Id = r.InstanceInfo.Type + "." + r.ResourceName
 			}
 		}
 		if !slices.ContainsFunc(g.Filter, func(f terraformutils.ResourceFilter) bool {
@@ -269,6 +267,15 @@ func (g *DatabaseClusterGenerator) InitialCleanup() {
 		}
 	}
 	g.Resources = selected
+}
+
+// PostRefreshCleanup adds the cluster ID to addresses that children share.
+func (g *DatabaseClusterGenerator) PostRefreshCleanup() {
+	g.Service.PostRefreshCleanup()
+	g.separateAddresses(func(r *terraformutils.Resource) string {
+		attributes := r.InstanceState.Attributes
+		return terraformutils.TfSanitize(attributes["cluster_id"] + "/" + attributes["name"])
+	})
 }
 
 func (g *DatabaseClusterGenerator) InitResources() error {

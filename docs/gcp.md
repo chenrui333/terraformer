@@ -311,9 +311,14 @@ beside it. A filter that selects only clusters outside all selected regions
 fails.
 
 Clusters, instances and zonal instance group managers can share a name across
-locations. Terraformer then adds the location to their ID and address. Filters
-accept the name, which selects all of them, or the full ID, such as
+locations. Terraformer then adds the location to their ID. Filters accept the
+name, which selects all of them, or the full ID, such as
 `projects/PROJECT/zones/ZONE/instances/NAME`.
+
+An address gets the location only if several objects of that name remain after
+filtering. An object that a filter selects alone keeps its plain address. In the
+same way, BigQuery datasets or tables that share a friendly name use their IDs
+as addresses.
 
 #### Regional SSL certificates
 
