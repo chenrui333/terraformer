@@ -36,7 +36,7 @@ var unmarkedCredentials = [...]struct {
 	kind  string
 	paths []string
 }{
-	{"auth0_log_stream", []string{"sink.http_custom_headers.value", "sink.sumo_source_address"}},
+	{"auth0_log_stream", []string{"sink.http_custom_headers", "sink.sumo_source_address"}},
 	{"auth0_resource_server", []string{"signing_secret"}},
 	{"aws_cloudfront_distribution", []string{"origin.custom_header.value"}},
 	{"aws_cognito_identity_provider", []string{"provider_details.client_secret", "provider_details.private_key"}},
@@ -195,13 +195,19 @@ func (review *sensitiveReview) warn(r *Resource) {
 	}
 	var found []string
 	for _, path := range typ.arguments {
-		if holdsValue(r.Item, path) {
+		if holdsSensitiveValue(r, path) {
 			found = append(found, strings.Join(path, "."))
 		}
 	}
 	if found != nil {
 		log.Printf("[WARN] %s.%s: the generated configuration contains sensitive values: %s", r.InstanceInfo.Type, r.ResourceName, strings.Join(found, ", "))
 	}
+}
+
+// holdsSensitiveValue ignores arguments that hold only plain request headers.
+func holdsSensitiveValue(r *Resource, path []string) bool {
+	return holdsValue(r.Item, path) &&
+		(!strings.HasSuffix(path[len(path)-1], "headers") || len(PrivateHeaders(r, strings.Join(path, "."))) != 0)
 }
 
 // holdsValue reports whether value has a literal at path, in any list element.
@@ -220,10 +226,7 @@ func holdsValue(value any, path []string) bool {
 		if len(path) != 0 && path[0] != "*" {
 			return holdsValue(value[path[0]], path[1:])
 		}
-		for name, item := range value {
-			if len(path) == 0 && plainHeader(name) {
-				continue
-			}
+		for _, item := range value {
 			if holdsValue(item, path[min(1, len(path)):]) {
 				return true
 			}
