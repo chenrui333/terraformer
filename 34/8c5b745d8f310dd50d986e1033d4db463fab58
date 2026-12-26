@@ -1,0 +1,24 @@
+providers/okta/app_signon_policy.go
+  h_9df9c32c3f321d 23
+providers/okta/app_signon_policy_rule.go
+  h_9df9c32c3f321d 24
+providers/okta/authenticator.go
+  h_9df9c32c3f321d 26,29,32,35,38,41
+providers/okta/factor.go
+  h_9df9c32c3f321d 23,43
+providers/okta/helpers.go
+  h_9df9c32c3f321d 24-26,32
+providers/okta/helpers_test.go
+  h_9df9c32c3f321d 1-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "348c5b745d8f310dd50d986e1033d4db463fab58",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
