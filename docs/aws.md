@@ -145,7 +145,6 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_appstream_user_stack_association`
 *   `appsync`
     * `aws_appsync_api_cache`
-    * `aws_appsync_api_key`
     * `aws_appsync_datasource`
     * `aws_appsync_domain_name`
     * `aws_appsync_domain_name_api_association`
@@ -154,6 +153,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_appsync_resolver`
     * `aws_appsync_source_api_association`
     * `aws_appsync_type`
+    * API keys are not imported, and are rejected if selected by exact ID, because the ID of a key is the key itself. Terraformer reports how many it skipped for each API.
 *   `athena`
     * `aws_athena_capacity_reservation`
     * `aws_athena_data_catalog`
@@ -298,6 +298,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_cognito_user_pool`
     * `aws_cognito_user_pool_client`
     * `aws_cognito_user_pool_domain`
+    * Only SAML identity providers are imported. Other types are skipped with a message, or rejected if selected by exact ID, because their required `provider_details` contain a client secret or private key.
     * Note: `aws_cognito_user_pool_client` ID filters may use `<user_pool_id>/<client_id>`, such as `Type=cognito_user_pool_client;Name=id;Value=us-east-1_abc/client123`. Generated state stores `client123` as the resource ID and keeps `user_pool_id` separately, matching the provider read path in [providers/aws/cognito.go](../providers/aws/cognito.go).
 *   `comprehend`
     * `aws_comprehend_document_classifier`

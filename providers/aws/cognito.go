@@ -319,6 +319,10 @@ func (g *CognitoGenerator) loadUserGroups(svc *cognitoidentityproviderSDKReader,
 	return nil
 }
 
+// Every other type authenticates with a client secret or private key, which is
+// part of the required provider_details. Leaving it out would remove it.
+const cognitoClientSecretReason = "only SAML providers are imported, because others hold a client secret that would be written to configuration and state"
+
 func (g *CognitoGenerator) loadIdentityProviders(svc *cognitoidentityproviderSDKReader, userPools []cognitoUserPoolRef) error {
 	for _, userPool := range userPools {
 		if !g.shouldLoadUserPoolChildResourceType(cognitoIdentityProviderResourceType, userPool.id) {
@@ -340,9 +344,16 @@ func (g *CognitoGenerator) loadIdentityProviders(svc *cognitoidentityproviderSDK
 						continue
 					}
 					resource := newCognitoIdentityProviderResource(userPool.id, providerName)
-					if g.shouldAppendCognitoResource(cognitoIdentityProviderResourceType, resource) {
-						g.Resources = append(g.Resources, resource)
+					if !g.shouldAppendCognitoResource(cognitoIdentityProviderResourceType, resource) {
+						continue
 					}
+					if provider.ProviderType != idptypes.IdentityProviderTypeTypeSaml {
+						if err := g.skipResource(cognitoIdentityProviderResourceType, resource.InstanceState.ID, cognitoClientSecretReason); err != nil {
+							return err
+						}
+						continue
+					}
+					g.Resources = append(g.Resources, resource)
 				}
 			}
 			return nil

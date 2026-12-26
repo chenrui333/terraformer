@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	idptypes "github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider/types"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -23,6 +24,10 @@ func (*AWSProvider) ValidateImportPlan(services map[string][]terraformutils.Reso
 			case "aws_ssm_parameter":
 				if !ssmPlaintextType(r.InstanceState.Attributes["type"]) {
 					reason = ssmDecryptedReason
+				}
+			case "aws_cognito_identity_provider":
+				if r.InstanceState.Attributes["provider_type"] != string(idptypes.IdentityProviderTypeTypeSaml) {
+					reason = cognitoClientSecretReason
 				}
 			case "aws_cloudfront_distribution":
 				if cloudFrontStateHasHeaders(r.InstanceState.Attributes) {

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/service/appsync"
+	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/zclconf/go-cty/cty"
@@ -71,6 +73,12 @@ func TestRefreshedSecretsAreNotPublished(t *testing.T) {
 			"origin": cty.SetVal([]cty.Value{cty.ObjectVal(map[string]cty.Value{"origin_id": cty.StringVal("app"), "custom_header": headers})}),
 		})
 	}
+	identityProvider := func(kind string) terraformutils.Resource {
+		return refreshed("aws_cognito_identity_provider", "us-east-1_abc:idp", map[string]cty.Value{
+			"provider_type":    cty.StringVal(kind),
+			"provider_details": cty.MapVal(map[string]cty.Value{"client_secret": cty.StringVal(plantedSecret)}),
+		})
+	}
 	header := map[string]cty.Value{"name": cty.StringVal("X-Origin-Verify"), "value": cty.StringVal(plantedSecret)}
 	for _, tc := range []struct {
 		name     string
@@ -80,6 +88,8 @@ func TestRefreshedSecretsAreNotPublished(t *testing.T) {
 		{"String", parameter("String"), false},
 		{"StringList", parameter("StringList"), false},
 		{"SecureString", parameter("SecureString"), true},
+		{"SAML", identityProvider("SAML"), false},
+		{"OIDC", identityProvider("OIDC"), true},
 		{"no header", distribution(cty.SetValEmpty(cty.Object(map[string]cty.Type{"name": cty.String, "value": cty.String}))), false},
 		{"header", distribution(cty.SetVal([]cty.Value{cty.ObjectVal(header)})), true},
 	} {
@@ -93,6 +103,66 @@ func TestRefreshedSecretsAreNotPublished(t *testing.T) {
 			}
 			if err == nil || !strings.Contains(err.Error(), tc.resource.InstanceState.ID) || strings.Contains(err.Error(), plantedSecret) {
 				t.Fatalf("wanted refusal identifying %s without its value, got %v", tc.resource.InstanceState.ID, err)
+			}
+		})
+	}
+}
+
+func TestIdentityProvidersWithClientSecretsAreNotImported(t *testing.T) {
+	checkDiscoverySkip(t, "cognito_identity_provider", "us-east-1_abc:Google", func(t *testing.T, filter string) error {
+		g := CognitoGenerator{AWSService: discoveryService(func(r *http.Request) (*http.Response, error) {
+			if _, action, _ := strings.Cut(r.Header.Get("X-Amz-Target"), "."); action != "ListIdentityProviders" {
+				t.Fatalf("unexpected call %s", action)
+			}
+			body := `{"Providers":[{"ProviderName":"Google","ProviderType":"Google"},{"ProviderName":"Corp","ProviderType":"SAML"}]}`
+			return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})}
+		if err := g.ParseFilters([]string{filter}); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := g.generateConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc := (*cognitoidentityproviderSDKReader)(cognitoidentityprovider.NewFromConfig(cfg))
+		err = g.loadIdentityProviders(svc, []cognitoUserPoolRef{{id: "us-east-1_abc"}})
+		if err == nil {
+			assertResourceIDs(t, g.Resources, "aws_cognito_identity_provider us-east-1_abc:Corp")
+		}
+		return err
+	})
+}
+
+// The ID of an AppSync API key is the key, so unlike other skips the message
+// can only name the API.
+func TestAppSyncKeysAreNotImportedOrLogged(t *testing.T) {
+	for _, exact := range []bool{false, true} {
+		t.Run(fmt.Sprintf("exact=%t", exact), func(t *testing.T) {
+			output := captureDiscoveryLog(t)
+			g := AppSyncGenerator{AWSService: discoveryService(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(
+					`{"apiKeys":[{"id":"` + plantedSecret + `"},{"id":"other"}]}`))}, nil
+			})}
+			if exact {
+				if err := g.ParseFilters([]string{"appsync_api_key='api1:" + plantedSecret + "'"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg, err := g.generateConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = g.addAPIKeys((*appsyncSDKReader)(appsync.NewFromConfig(cfg)), "api1")
+			assertSecretUnreported(t, err)
+			if len(g.Resources) != 0 {
+				t.Fatalf("imported %d API keys", len(g.Resources))
+			}
+			if exact {
+				if err == nil || !strings.Contains(err.Error(), "api1") {
+					t.Fatalf("wanted refusal naming the API, got %v", err)
+				}
+			} else if err != nil || !strings.Contains(output.String(), "api1") {
+				t.Fatalf("wanted a message naming the API, got %q, error %v", output, err)
 			}
 		})
 	}
