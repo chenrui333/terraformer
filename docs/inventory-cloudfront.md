@@ -15,7 +15,7 @@ terraformer inventory aws --profile audit --region global --snapshot-version 2 \
 
 ## What is recorded
 
-- **Distributions:** deployment status, enabled and staging flags, price class, HTTP version, IPv6 and the web ACL ID. `web_acl_id` is `(not set)` when CloudFront returns an empty ID. Distributions that are still deploying are included, although `terraformer import` skips them. Multi-tenant distributions (connection mode `tenant-only`) are left out because `aws_cloudfront_distribution` cannot manage them.
+- **Distributions:** deployment status, enabled and staging flags, price class, HTTP version, IPv6 and the web ACL name. The name comes from the web ACL's ARN; the rest of the ARN is not recorded, because its account and generated ID differ between accounts. A replacement web ACL with the same name is therefore not reported as drift. `web_acl_name` is `(not set)` without a web ACL and stays unrecorded for AWS WAF Classic, which reports only a generated ID. Distributions that are still deploying are included, although `terraformer import` skips them. Multi-tenant distributions (connection mode `tenant-only`) are left out because `aws_cloudfront_distribution` cannot manage them.
 - **Origin access controls:** origin type, signing behavior and signing protocol.
 - **Cache policies:** minimum, default and maximum TTL, compression flags, and whether headers, cookies and query strings are part of the cache key. The names of those headers, cookies and query strings are not recorded. A TTL that CloudFront omits stays unrecorded, because its default depends on the other TTLs.
 

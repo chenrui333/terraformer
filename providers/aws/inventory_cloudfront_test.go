@@ -125,12 +125,12 @@ func TestInventoryDistributions(t *testing.T) {
 		t.Fatal(r)
 	}
 	checkOptional(t, r, map[string]string{"status": "Deployed", "enabled": "true", "price_class": "PriceClass_100", "http_version": "http2and3",
-		"is_ipv6_enabled": "false", "staging": "false", "web_acl_id": edgeWebACL})
-	checkOptional(t, c.Resources[1], map[string]string{"web_acl_id": inventory.NotSet})
+		"is_ipv6_enabled": "false", "staging": "false", "web_acl_name": "edge"})
+	checkOptional(t, c.Resources[1], map[string]string{"web_acl_name": inventory.NotSet})
 	if len(c.Resources[1].Links) != 2 {
 		t.Error("linked an empty reference")
 	}
-	checkOptional(t, c.Resources[2], map[string]string{"web_acl_id": "", "staging": ""})
+	checkOptional(t, c.Resources[2], map[string]string{"web_acl_name": "", "staging": ""})
 	if r := c.Resources[3]; r.Ownership != "external" || r.OwnerAccount != "222222222222" {
 		t.Error(r)
 	}
@@ -145,7 +145,7 @@ func TestInventoryDistributionPartition(t *testing.T) {
 		resources, links   int
 		acl                string
 	}{
-		{"matching", edgeDistribution("E1", china...), inventory.Complete, 1, 4, strings.NewReplacer(china...).Replace(edgeWebACL)},
+		{"matching", edgeDistribution("E1", china...), inventory.Complete, 1, 4, "edge"},
 		{"distribution", edgeDistribution("E1"), inventory.Incomplete, 0, 0, ""},
 		{"references", edgeDistribution("E1", "arn:aws:cloudfront:", "arn:aws-cn:cloudfront:"), inventory.Incomplete, 1, 3, ""},
 		{"reference regions", edgeDistribution("E1", "arn:aws:", "arn:aws-cn:"), inventory.Incomplete, 1, 3, ""},
@@ -161,7 +161,7 @@ func TestInventoryDistributionPartition(t *testing.T) {
 				t.Fatal(c)
 			}
 			if tc.resources != 0 {
-				checkOptional(t, c.Resources[0], map[string]string{"web_acl_id": tc.acl, "enabled": "true"})
+				checkOptional(t, c.Resources[0], map[string]string{"web_acl_name": tc.acl, "enabled": "true"})
 				if len(c.Resources[0].Links) != tc.links {
 					t.Fatal(c.Resources[0].Links)
 				}
@@ -190,6 +190,18 @@ func TestInventoryDistributionPartialReferences(t *testing.T) {
 			}
 		})
 	}
+}
+
+// AWS WAF Classic reports only a generated ID, which differs in every account.
+func TestInventoryDistributionClassicWebACL(t *testing.T) {
+	const kind = "aws_cloudfront_distribution"
+	c := edgeScan(t, kind, "us-east-1", func(*http.Request) (*http.Response, error) {
+		return discoveryXML(200, edgeList(kind, "", edgeDistribution("E1", edgeWebACL, identityKeyID)))
+	})
+	if c.Status != inventory.Complete || len(c.Resources) != 1 {
+		t.Fatal(c)
+	}
+	checkOptional(t, c.Resources[0], map[string]string{"web_acl_name": ""})
 }
 
 func TestInventoryOriginAccessControls(t *testing.T) {

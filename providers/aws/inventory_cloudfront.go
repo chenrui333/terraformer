@@ -7,7 +7,6 @@ package aws
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
@@ -26,7 +25,10 @@ func init() {
 var errEdgeMetadata = errors.New("missing or inconsistent CloudFront inventory metadata")
 
 // AWS WAF Classic identifies a web ACL by UUID, and AWS WAF by ARN.
-var classicWebACL = lazyregexp.New(`^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+var (
+	classicWebACL = lazyregexp.New(`^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+	webACLPath    = lazyregexp.New(`^global/webacl/([A-Za-z0-9_-]{1,128})/[A-Za-z0-9-]+$`)
+)
 
 // CloudFront omits Items from an empty list, so only the count tells that
 // list from an incomplete response.
@@ -79,11 +81,13 @@ func inventoryDistributions(ctx context.Context, cfg aws.Config, account string,
 			dataBool(config, "enabled", d.Enabled)
 			dataBool(config, "is_ipv6_enabled", d.IsIPV6Enabled)
 			dataBool(config, "staging", d.Staging)
-			if acl := aws.ToString(d.WebACLId); acl == "" || validWebACL(acl, partition) {
+			if acl := aws.ToString(d.WebACLId); !classicWebACL.MatchString(acl) {
+				name, ok := webACLName(acl, partition)
+				if !ok {
+					c.Status = inventory.Incomplete
+				}
 				// CloudFront returns an empty ID if there is no web ACL.
-				inventory.SetOptional(config, "web_acl_id", acl, d.WebACLId != nil)
-			} else {
-				c.Status = inventory.Incomplete
+				inventory.SetOptional(config, "web_acl_name", name, d.WebACLId != nil && acl == "")
 			}
 			if !distributionLinks(r, d, partition) {
 				c.Status = inventory.Incomplete
@@ -93,13 +97,19 @@ func inventoryDistributions(ctx context.Context, cfg aws.Config, account string,
 	})
 }
 
-func validWebACL(id, partition string) bool {
-	if classicWebACL.MatchString(id) {
-		return true
+// webACLName returns the part of a web ACL ARN that can agree across accounts.
+// Inventory does not observe web ACLs, so a link could never be resolved.
+func webACLName(id, partition string) (string, bool) {
+	if id == "" {
+		return "", true
 	}
 	ref, err := arn.Parse(id)
-	return err == nil && ref.Partition == partition && ref.Service == "wafv2" && inventory.AWSPartition(ref.Region) == partition &&
-		accountNumber.MatchString(ref.AccountID) && strings.HasPrefix(ref.Resource, "global/webacl/")
+	match := webACLPath.FindStringSubmatch(ref.Resource)
+	if err != nil || ref.Partition != partition || ref.Service != "wafv2" || inventory.AWSPartition(ref.Region) != partition ||
+		!accountNumber.MatchString(ref.AccountID) || match == nil {
+		return "", false
+	}
+	return match[1], true
 }
 
 // distributionLinks reports whether the response accounts for every reference.
