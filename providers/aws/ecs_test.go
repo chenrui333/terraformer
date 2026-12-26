@@ -370,6 +370,34 @@ func TestEcsDeploymentReferencesOnlyRetainedParentsAndExactRevisions(t *testing.
 	}
 }
 
+func TestEcsCapacityProviderOmitsUnlimitedRanges(t *testing.T) {
+	limits := map[string]any{
+		"vcpu_count":              []any{map[string]any{"min": "2", "max": "8"}},
+		"memory_mib":              []any{map[string]any{"min": "4096", "max": "0"}},
+		"network_interface_count": []any{map[string]any{"min": "0", "max": "4"}},
+		"accelerator_count":       []any{map[string]any{"min": "0", "max": "0"}},
+	}
+	r := terraformutils.NewSimpleResource("managed", "managed", "aws_ecs_capacity_provider", "aws", nil)
+	r.Item = map[string]any{"managed_instances_provider": []any{map[string]any{
+		"instance_launch_template": []any{map[string]any{"instance_requirements": []any{limits}}}}}}
+	scaled := terraformutils.NewSimpleResource("scaled", "scaled", "aws_ecs_capacity_provider", "aws", nil)
+	scaled.Item = map[string]any{"auto_scaling_group_provider": []any{map[string]any{"managed_draining": "ENABLED"}}}
+	g := EcsGenerator{}
+	g.Resources = []terraformutils.Resource{r, scaled}
+	if err := g.PostConvertHook(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.Marshal(limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Zero accelerators is a valid limit that excludes accelerated instances.
+	want := `{"accelerator_count":[{"max":"0","min":"0"}],"memory_mib":[{"min":"4096"}],"network_interface_count":[{"max":"4"}],"vcpu_count":[{"max":"8","min":"2"}]}`
+	if string(got) != want {
+		t.Fatalf("instance requirements = %s, want %s", got, want)
+	}
+}
+
 func TestEcsNormalizeTimeouts(t *testing.T) {
 	for _, tc := range []struct{ typ, before, after string }{
 		{"aws_ecs_daemon", `{"create":null,"delete":null}`, `null`},
