@@ -85,12 +85,14 @@ jobs:
       GOFLAGS: -p=2
       TERRAFORMER_EXPORT_INVENTORY: '1'
     steps:
-      - name: Free runner disk space
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check runner disk space
+        run: bash .github/scripts/free-disk.sh
       - uses: ./.github/actions/setup-preflight-go
+        with:
+          graph: full-go
       - name: Verify module cache
         run: go mod verify
       - name: Export registered resource inventory
