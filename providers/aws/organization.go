@@ -4,10 +4,14 @@ package aws
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 
 	"github.com/aws/aws-sdk-go-v2/service/organizations"
 	"github.com/aws/aws-sdk-go-v2/service/organizations/types"
@@ -27,6 +31,7 @@ type organizationClient interface {
 
 func (g *OrganizationGenerator) traverseNode(svc organizationClient, parentID string) error {
 	var accountNextToken *string
+	seen := awsPageTokens{}
 	for {
 		accountsForParent, err := svc.ListAccountsForParent(context.TODO(),
 			&organizations.ListAccountsForParentInput{
@@ -36,19 +41,17 @@ func (g *OrganizationGenerator) traverseNode(svc organizationClient, parentID st
 		if err != nil {
 			return fmt.Errorf("list organization accounts for parent %s: %w", parentID, err)
 		}
+		if err := seen.check("ListAccountsForParent", accountsForParent.NextToken, false); err != nil {
+			return err
+		}
 		for _, account := range accountsForParent.Accounts {
-			g.Resources = append(g.Resources, terraformutils.NewResource(
-				StringValue(account.Id),
-				StringValue(account.Name),
-				"aws_organizations_organization",
-				"aws",
-				map[string]string{
-					"id":  StringValue(account.Id),
-					"arn": StringValue(account.Arn),
-				},
-				organizationAllowEmptyValues,
-				map[string]interface{}{},
-			))
+			// Closed accounts stay listed for 90 days, but cannot be read.
+			if account.State == types.AccountStateClosed {
+				if err := g.skipResource("organizations_account", StringValue(account.Id), "the account is closed"); err != nil {
+					return err
+				}
+				continue
+			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(
 				StringValue(account.Id),
 				StringValue(account.Name),
@@ -69,6 +72,7 @@ func (g *OrganizationGenerator) traverseNode(svc organizationClient, parentID st
 	}
 
 	var unitNextToken *string
+	seen = awsPageTokens{}
 	for {
 		unitsForParent, err := svc.ListOrganizationalUnitsForParent(context.TODO(),
 			&organizations.ListOrganizationalUnitsForParentInput{
@@ -77,6 +81,9 @@ func (g *OrganizationGenerator) traverseNode(svc organizationClient, parentID st
 			})
 		if err != nil {
 			return fmt.Errorf("list organization units for parent %s: %w", parentID, err)
+		}
+		if err := seen.check("ListOrganizationalUnitsForParent", unitsForParent.NextToken, false); err != nil {
+			return err
 		}
 		for _, unit := range unitsForParent.OrganizationalUnits {
 			unitID := StringValue(unit.Id)
@@ -111,18 +118,34 @@ func (g *OrganizationGenerator) InitResources() error {
 	}
 	svc := (*organizationsSDKReader)(organizations.NewFromConfig(config))
 
-	roots, err := svc.ListRoots(context.TODO(), &organizations.ListRootsInput{})
-	if err != nil {
+	// Any member account can describe the organization, but only its management
+	// account or a delegated administrator can list the roots. Start with the
+	// roots, so that other accounts never claim the organization.
+	var rootIDs []string
+	seen := awsPageTokens{}
+	rootPages := organizations.NewListRootsPaginator(svc, &organizations.ListRootsInput{})
+	for rootPages.HasMorePages() {
+		page, err := rootPages.NextPage(context.TODO())
+		if err != nil {
+			return awsDiscoveryError("organization roots, which only the management account or a delegated administrator can list", err)
+		}
+		if err := seen.check("ListRoots", page.NextToken, false); err != nil {
+			return err
+		}
+		for _, root := range page.Roots {
+			rootIDs = append(rootIDs, StringValue(root.Id))
+		}
+	}
+	if err := g.addOrganization(svc); err != nil {
 		return err
 	}
-
-	for _, root := range roots.Roots {
-		nodeID := StringValue(root.Id)
-		if err := g.traverseNode(svc, nodeID); err != nil {
+	for _, rootID := range rootIDs {
+		if err := g.traverseNode(svc, rootID); err != nil {
 			return err
 		}
 	}
 
+	seen = awsPageTokens{}
 	p := organizations.NewListPoliciesPaginator(svc, &organizations.ListPoliciesInput{
 		Filter: types.PolicyTypeServiceControlPolicy,
 	})
@@ -131,21 +154,30 @@ func (g *OrganizationGenerator) InitResources() error {
 		if err != nil {
 			return err
 		}
+		if err := seen.check("ListPolicies", page.NextToken, false); err != nil {
+			return err
+		}
 		for _, policy := range page.Policies {
 			policyID := StringValue(policy.Id)
 			policyName := StringValue(policy.Name)
-			g.Resources = append(g.Resources, terraformutils.NewResource(
-				policyID,
-				policyName,
-				"aws_organizations_policy",
-				"aws",
-				map[string]string{
-					"id":  policyID,
-					"arn": StringValue(policy.Arn),
-				},
-				organizationAllowEmptyValues,
-				map[string]interface{}{},
-			))
+			if policy.AwsManaged {
+				if err := g.skipResource("organizations_policy", policyID, "AWS manages this policy"); err != nil {
+					return err
+				}
+			} else {
+				g.Resources = append(g.Resources, terraformutils.NewResource(
+					policyID,
+					policyName,
+					"aws_organizations_policy",
+					"aws",
+					map[string]string{
+						"id":  policyID,
+						"arn": StringValue(policy.Arn),
+					},
+					organizationAllowEmptyValues,
+					map[string]interface{}{},
+				))
+			}
 
 			if err := g.addPolicyAttachments(svc, policyID, policyName); err != nil {
 				return err
@@ -156,8 +188,42 @@ func (g *OrganizationGenerator) InitResources() error {
 	return nil
 }
 
+// addOrganization adds the organization once. The provider reads and deletes
+// whichever organization the credentials belong to and ignores the ID, so every
+// further aws_organizations_organization would own the same object.
+func (g *OrganizationGenerator) addOrganization(svc *organizationsSDKReader) error {
+	output, err := svc.DescribeOrganization(context.TODO(), &organizations.DescribeOrganizationInput{})
+	if err != nil {
+		return awsDiscoveryError("the organization", err)
+	}
+	if output.Organization == nil {
+		return errors.New("DescribeOrganization returned no organization")
+	}
+	id := StringValue(output.Organization.Id)
+	// Releases before 0.21.0 used account IDs here.
+	for _, selected := range slices.Sorted(maps.Keys(awsTypedIDFilterValues(g.Filter, "organizations_organization"))) {
+		if selected != id {
+			return importreport.Guidance(fmt.Sprintf("cannot import aws_organizations_organization %q: these credentials belong to organization %q", selected, id))
+		}
+	}
+	g.Resources = append(g.Resources, terraformutils.NewResource(
+		id,
+		id,
+		"aws_organizations_organization",
+		"aws",
+		map[string]string{
+			"id":  id,
+			"arn": StringValue(output.Organization.Arn),
+		},
+		organizationAllowEmptyValues,
+		map[string]interface{}{},
+	))
+	return nil
+}
+
 func (g *OrganizationGenerator) addPolicyAttachments(svc organizationClient, policyID, policyName string) error {
 	var nextToken *string
+	seen := awsPageTokens{}
 	for {
 		targetsForPolicy, err := svc.ListTargetsForPolicy(context.TODO(),
 			&organizations.ListTargetsForPolicyInput{
@@ -166,6 +232,9 @@ func (g *OrganizationGenerator) addPolicyAttachments(svc organizationClient, pol
 			})
 		if err != nil {
 			return fmt.Errorf("list organization targets for policy %s: %w", policyID, err)
+		}
+		if err := seen.check("ListTargetsForPolicy", targetsForPolicy.NextToken, false); err != nil {
+			return err
 		}
 		for _, target := range targetsForPolicy.Targets {
 			targetID := StringValue(target.TargetId)
@@ -188,6 +257,12 @@ func (g *OrganizationGenerator) addPolicyAttachments(svc organizationClient, pol
 		}
 	}
 	return nil
+}
+
+// Accounts can share a name, and so can units below different parents.
+func (g *OrganizationGenerator) PostRefreshCleanup() {
+	g.Service.PostRefreshCleanup()
+	resolveAWSAddressCollisions(g.Resources)
 }
 
 func (g *OrganizationGenerator) PostConvertHook() error {

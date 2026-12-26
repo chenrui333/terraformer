@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 func (g *EcsGenerator) addECSFilteredDaemon(svc *ecsSDKReader, id, region, account string, clusters map[string]bool) error {
@@ -20,7 +21,7 @@ func (g *EcsGenerator) addECSFilteredDaemon(svc *ecsSDKReader, id, region, accou
 	path, ok := strings.CutPrefix(parsed.Resource, "daemon/")
 	cluster, name, found := strings.Cut(path, "/")
 	if err != nil || parsed.Service != "ecs" || !ok || !found || cluster == "" || name == "" || strings.Contains(name, "/") {
-		return errors.New("expected an ECS daemon ARN ending in daemon/<cluster>/<name>")
+		return importreport.Guidance("expected an ECS daemon ARN ending in daemon/<cluster>/<name>")
 	}
 	if parsed.Region != region || parsed.AccountID != account {
 		return nil
