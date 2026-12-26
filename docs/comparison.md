@@ -64,7 +64,7 @@ Snapshots record `(not set)` when a successful read shows that an optional setti
 
 Where AWS omits a setting that still has its documented default, the snapshot records the default instead: `STANDARD` for a DynamoDB table class, `off` for mutual authentication on a secure listener and `DEFAULT_ACTION_ORDER` for a Network Firewall policy.
 
-A missing field is different. The reader could not establish a value, or an earlier version did not record it. It stays `unobserved` or `unknown`, and a migration review keeps the type at `insufficient_discovery`. Rescan both sides with the current version rather than editing an old snapshot. Incomplete or denied collections remain unknown whatever their rows contain.
+A missing field is different. The reader could not establish a value, or an earlier version did not record it. It stays `unobserved` or `unknown`, and a migration review keeps the type at `insufficient_discovery`. For example, a flag that AWS leaves out of a response is not recorded as `false`, and one log type without a status leaves `enabled_log_types` unrecorded. Rescan both sides with the current version rather than editing an old snapshot. Incomplete or denied collections remain unknown whatever their rows contain.
 
 ## Review a migration
 
@@ -106,7 +106,7 @@ The available comparison fields come from each registered AWS inventory type. Ex
 
 The service pages linked from [AWS inventory](inventory.md) name the settings recorded for other types. Lists such as log types, CIDRs and namespaces are sorted and joined with commas, except node group instance types, which keep their order of preference.
 
-Capacity that autoscaling adjusts is not a setting. Compare minimum and maximum sizes. The `desired_capacity` of an Auto Scaling group and the `allocated_storage` of a database with a `max_allocated_storage` limit can differ between two correct deployments; review the difference or approve it with an `expected` rule.
+Capacity that autoscaling adjusts is not a setting. Compare minimum and maximum sizes. The `desired_capacity` of an Auto Scaling group can differ between two correct deployments; review the difference or approve it with an `expected` rule. The `allocated_storage` of a database with a `max_allocated_storage` limit is `(not set)`, because RDS storage autoscaling changes it.
 
 Some types have no comparable settings because the scan sees only their identity or relationships: `aws_ecs_cluster`, `aws_eks_addon`, `aws_iam_openid_connect_provider`, `aws_lb_listener_certificate`, `aws_msk_serverless_cluster`, `aws_route53_query_log` and `aws_s3_bucket`. Bucket settings are separate types.
 

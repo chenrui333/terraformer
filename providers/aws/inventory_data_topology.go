@@ -132,14 +132,19 @@ func dataSearchTopology(r *inventory.Resource, domain *searchtypes.DomainStatus,
 	if security := domain.AdvancedSecurityOptions; security != nil {
 		dataBool(fields, "advanced_security_enabled", security.Enabled)
 	}
-	// Log group ARNs stay out. An omitted or disabled type is not published.
+	// Log group ARNs stay out. An omitted or disabled type is not published. A
+	// type without a flag could be either, so the whole set stays unknown.
 	var logs []string
+	known := true
 	for kind, option := range domain.LogPublishingOptions {
+		known = known && option.Enabled != nil
 		if aws.ToBool(option.Enabled) {
 			logs = append(logs, kind)
 		}
 	}
-	inventory.SetOptional(fields, "enabled_log_types", dataSet(logs), len(logs) == 0)
+	if known {
+		inventory.SetOptional(fields, "enabled_log_types", dataSet(logs), len(logs) == 0)
+	}
 	if enc := domain.NodeToNodeEncryptionOptions; enc != nil {
 		dataBool(fields, "node_to_node_encryption", enc.Enabled)
 	}

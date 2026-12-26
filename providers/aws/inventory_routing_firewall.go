@@ -6,12 +6,12 @@ package aws
 
 import (
 	"context"
-	"strconv"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	"github.com/aws/aws-sdk-go-v2/service/networkfirewall"
+	"github.com/aws/aws-sdk-go-v2/service/networkfirewall/schemas"
 	"github.com/aws/aws-sdk-go-v2/service/networkfirewall/types"
 	"github.com/chenrui333/terraformer/internal/inventory"
 )
@@ -28,7 +28,8 @@ func scopedFirewallARN(id, partition, region string) (arn.ARN, bool) {
 }
 
 func readRoutingFirewall(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
-	client := (*networkfirewallSDKReader)(networkfirewall.NewFromConfig(cfg))
+	var flags sdkFlags
+	client := (*networkfirewallSDKReader)(networkfirewall.NewFromConfig(cfg, func(o *networkfirewall.Options) { o.Protocol = flags.wrap(o.Protocol) }))
 	partition := inventory.AWSPartition(cfg.Region)
 	visit := func(id string) error {
 		a, ok := scopedFirewallARN(id, partition, cfg.Region)
@@ -48,7 +49,7 @@ func readRoutingFirewall(ctx context.Context, cfg aws.Config, account string, c 
 		}
 		var err error
 		if c.Type == nfwFirewall {
-			err = routingFirewallDetails(ctx, client, c, item, a)
+			err = routingFirewallDetails(ctx, client, &flags, c, item, a)
 		} else {
 			err = routingPolicyDetails(ctx, client, c, item, a)
 		}
@@ -110,7 +111,7 @@ func readRoutingFirewall(ctx context.Context, cfg aws.Config, account string, c 
 	})
 }
 
-func routingFirewallDetails(ctx context.Context, client *networkfirewallSDKReader, c *inventory.Collection, item *inventory.Resource, scope arn.ARN) error {
+func routingFirewallDetails(ctx context.Context, client *networkfirewallSDKReader, flags *sdkFlags, c *inventory.Collection, item *inventory.Resource, scope arn.ARN) error {
 	p, err := client.DescribeFirewall(ctx, &networkfirewall.DescribeFirewallInput{FirewallArn: &item.ID})
 	if err != nil {
 		return err
@@ -122,9 +123,9 @@ func routingFirewallDetails(ctx context.Context, client *networkfirewallSDKReade
 		return nil
 	}
 	item.Config["state"] = string(p.FirewallStatus.Status)
-	item.Config["delete_protection"] = strconv.FormatBool(f.DeleteProtection)
-	item.Config["firewall_policy_change_protection"] = strconv.FormatBool(f.FirewallPolicyChangeProtection)
-	item.Config["subnet_change_protection"] = strconv.FormatBool(f.SubnetChangeProtection)
+	flags.set(item.Config, "delete_protection", schemas.Firewall_DeleteProtection, 1, f.DeleteProtection)
+	flags.set(item.Config, "firewall_policy_change_protection", schemas.Firewall_FirewallPolicyChangeProtection, 1, f.FirewallPolicyChangeProtection)
+	flags.set(item.Config, "subnet_change_protection", schemas.Firewall_SubnetChangeProtection, 1, f.SubnetChangeProtection)
 	networkActive(item, p.FirewallStatus.Status == types.FirewallStatusValueReady)
 	routingFirewallReference(c, item, scope, "policy", nfwPolicy, aws.ToString(f.FirewallPolicyArn))
 	if f.TransitGatewayId != nil {

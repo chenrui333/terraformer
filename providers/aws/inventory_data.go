@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	dms "github.com/aws/aws-sdk-go-v2/service/databasemigrationservice"
+	dmsschemas "github.com/aws/aws-sdk-go-v2/service/databasemigrationservice/schemas"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	dynamodbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/elasticache"
@@ -480,7 +481,8 @@ func dataDMSReferences(r *inventory.Resource, refs ...*string) {
 }
 
 func inventoryDataDMS(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
-	db := (*databasemigrationserviceSDKReader)(dms.NewFromConfig(cfg))
+	var flags sdkFlags
+	db := (*databasemigrationserviceSDKReader)(dms.NewFromConfig(cfg, func(o *dms.Options) { o.Protocol = flags.wrap(o.Protocol) }))
 	s := dataScope{c, cfg.Region, account}
 	return inventoryPages(ctx, c, func(token *string) (*string, error) {
 		switch c.Type {
@@ -526,7 +528,9 @@ func inventoryDataDMS(ctx context.Context, cfg aws.Config, account string, c *in
 				return nil, errDataShape
 			}
 			for _, v := range p.ReplicationInstances {
-				fields := map[string]string{"engine_version": aws.ToString(v.EngineVersion), "instance_class": aws.ToString(v.ReplicationInstanceClass), "multi_az": strconv.FormatBool(v.MultiAZ), "publicly_accessible": strconv.FormatBool(v.PubliclyAccessible)}
+				fields := map[string]string{"engine_version": aws.ToString(v.EngineVersion), "instance_class": aws.ToString(v.ReplicationInstanceClass)}
+				flags.set(fields, "multi_az", dmsschemas.ReplicationInstance_MultiAZ, len(p.ReplicationInstances), v.MultiAZ)
+				flags.set(fields, "publicly_accessible", dmsschemas.ReplicationInstance_PubliclyAccessible, len(p.ReplicationInstances), v.PubliclyAccessible)
 				if v.AllocatedStorage > 0 {
 					fields["allocated_storage"] = strconv.Itoa(int(v.AllocatedStorage))
 				}

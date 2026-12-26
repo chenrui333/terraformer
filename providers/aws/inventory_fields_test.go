@@ -95,6 +95,11 @@ func TestInventoryComparisonFields(t *testing.T) {
 			{"", fields{"secondary_cidrs": ""}},
 		}},
 		{"aws_subnet", ec2("DescribeSubnets", "subnetSet", `<subnetId>subnet-12345678</subnetId><ownerId>`+account+`</ownerId>`), []fieldRow{
+			{`<mapPublicIpOnLaunch>true</mapPublicIpOnLaunch>`, fields{"public_ip_on_launch": "true"}},
+			{`<mapPublicIpOnLaunch>false</mapPublicIpOnLaunch>`, fields{"public_ip_on_launch": "false"}},
+			{"", fields{"public_ip_on_launch": ""}},
+		}},
+		{"aws_subnet", ec2("DescribeSubnets", "subnetSet", `<subnetId>subnet-12345678</subnetId><ownerId>`+account+`</ownerId>`), []fieldRow{
 			{`<assignIpv6AddressOnCreation>true</assignIpv6AddressOnCreation><enableDns64>true</enableDns64><ipv6Native>true</ipv6Native>`, fields{"assign_ipv6_address_on_creation": "true", "enable_dns64": "true", "ipv6_native": "true"}},
 			{`<assignIpv6AddressOnCreation>false</assignIpv6AddressOnCreation><enableDns64>false</enableDns64><ipv6Native>false</ipv6Native>`, fields{"assign_ipv6_address_on_creation": "false", "enable_dns64": "false", "ipv6_native": "false"}},
 			{"", fields{"assign_ipv6_address_on_creation": "", "enable_dns64": "", "ipv6_native": ""}},
@@ -104,19 +109,29 @@ func TestInventoryComparisonFields(t *testing.T) {
 			{`<ipPermissions><item><ipRanges><item><cidrIp>10.0.0.0/8</cidrIp></item></ipRanges></item></ipPermissions><ipPermissionsEgress><item><ipRanges><item><cidrIp>0.0.0.0/0</cidrIp></item></ipRanges></item></ipPermissionsEgress>`, fields{"ingress_rule_count": "1", "egress_rule_count": "1", "public_ingress": "false"}},
 			{"", fields{"ingress_rule_count": "", "egress_rule_count": "", "public_ingress": ""}},
 		}},
+		{"aws_iam_role", map[string]string{"ListRoles": `<ListRolesResponse><ListRolesResult><Roles><member><RoleName>app</RoleName><Arn>arn:aws:iam::` + account + `:role/app</Arn><Path>/</Path><AssumeRolePolicyDocument>{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"sts:AssumeRole","Principal":{"Service":"ec2.amazonaws.com"}}]}</AssumeRolePolicyDocument>%s</member></Roles><IsTruncated>false</IsTruncated></ListRolesResult></ListRolesResponse>`}, []fieldRow{
+			{`<MaxSessionDuration>3600</MaxSessionDuration>`, fields{"max_session_seconds": "3600"}},
+			{`<MaxSessionDuration>7200</MaxSessionDuration>`, fields{"max_session_seconds": "7200"}},
+			{"", fields{"max_session_seconds": ""}},
+		}},
+		{"aws_db_instance", query("DescribeDBInstances", "DBInstances", "DBInstance", `<DBInstanceIdentifier>app</DBInstanceIdentifier><DBInstanceArn>arn:aws:rds`+regional+`db:app</DBInstanceArn><DbiResourceId>db-ABCDEFGHIJKLMNOPQRSTUVWXYZ</DbiResourceId><Engine>postgres</Engine><MasterUsername>private-response</MasterUsername>`), []fieldRow{
+			{`<MultiAZ>true</MultiAZ><StorageEncrypted>true</StorageEncrypted><AllocatedStorage>100</AllocatedStorage>`, fields{"multi_az": "true", "encrypted": "true", "allocated_storage": "100"}},
+			{`<MultiAZ>false</MultiAZ><StorageEncrypted>false</StorageEncrypted><AllocatedStorage>200</AllocatedStorage>`, fields{"multi_az": "false", "encrypted": "false", "allocated_storage": "200"}},
+			{"", fields{"multi_az": "", "encrypted": ""}},
+		}},
 		{"aws_db_instance", query("DescribeDBInstances", "DBInstances", "DBInstance", `<DBInstanceIdentifier>app</DBInstanceIdentifier><DBInstanceArn>arn:aws:rds`+regional+`db:app</DBInstanceArn><DbiResourceId>db-ABCDEFGHIJKLMNOPQRSTUVWXYZ</DbiResourceId><Engine>postgres</Engine><MasterUsername>private-response</MasterUsername>`), []fieldRow{
 			{`<BackupRetentionPeriod>0</BackupRetentionPeriod><DeletionProtection>true</DeletionProtection><PubliclyAccessible>true</PubliclyAccessible><AutoMinorVersionUpgrade>true</AutoMinorVersionUpgrade><IAMDatabaseAuthenticationEnabled>true</IAMDatabaseAuthenticationEnabled><AllocatedStorage>100</AllocatedStorage><MaxAllocatedStorage>500</MaxAllocatedStorage><StorageType>gp3</StorageType><Iops>3000</Iops><NetworkType>IPV4</NetworkType>` + list("EnabledCloudwatchLogsExports", "upgrade", "postgresql"),
-				fields{"backup_retention_period": "0", "deletion_protection": "true", "publicly_accessible": "true", "auto_minor_version_upgrade": "true", "iam_database_authentication_enabled": "true", "allocated_storage": "100", "max_allocated_storage": "500", "iops": "3000", "network_type": "IPV4", "enabled_log_exports": "postgresql,upgrade"}},
+				fields{"backup_retention_period": "0", "deletion_protection": "true", "publicly_accessible": "true", "auto_minor_version_upgrade": "true", "iam_database_authentication_enabled": "true", "allocated_storage": none, "max_allocated_storage": "500", "iops": "3000", "network_type": "IPV4", "enabled_log_exports": "postgresql,upgrade"}},
 			{`<BackupRetentionPeriod>7</BackupRetentionPeriod><DeletionProtection>false</DeletionProtection><PubliclyAccessible>false</PubliclyAccessible><AutoMinorVersionUpgrade>false</AutoMinorVersionUpgrade><IAMDatabaseAuthenticationEnabled>false</IAMDatabaseAuthenticationEnabled><AllocatedStorage>200</AllocatedStorage><StorageType>gp2</StorageType><NetworkType>DUAL</NetworkType>`,
 				fields{"backup_retention_period": "7", "deletion_protection": "false", "publicly_accessible": "false", "auto_minor_version_upgrade": "false", "iam_database_authentication_enabled": "false", "allocated_storage": "200", "max_allocated_storage": none, "iops": none, "network_type": "DUAL", "enabled_log_exports": none}},
 			{`<StorageType>io2</StorageType>`, fields{"backup_retention_period": "", "deletion_protection": "", "publicly_accessible": "", "auto_minor_version_upgrade": "", "iam_database_authentication_enabled": "", "allocated_storage": "", "iops": "", "network_type": ""}},
 		}},
 		{"aws_rds_cluster", query("DescribeDBClusters", "DBClusters", "DBCluster", `<DBClusterIdentifier>app</DBClusterIdentifier><DBClusterArn>arn:aws:rds`+regional+`cluster:app</DBClusterArn><MasterUsername>private-response</MasterUsername>`), []fieldRow{
-			{`<Engine>aurora-mysql</Engine><BackupRetentionPeriod>7</BackupRetentionPeriod><DeletionProtection>true</DeletionProtection><IAMDatabaseAuthenticationEnabled>true</IAMDatabaseAuthenticationEnabled><EngineMode>provisioned</EngineMode><StorageType>aurora-iopt1</StorageType><ServerlessV2ScalingConfiguration><MinCapacity>0.5</MinCapacity><MaxCapacity>16.0</MaxCapacity></ServerlessV2ScalingConfiguration>` + list("EnabledCloudwatchLogsExports", "error", "audit"),
-				fields{"backup_retention_period": "7", "deletion_protection": "true", "iam_database_authentication_enabled": "true", "engine_mode": "provisioned", "storage_type": "aurora-iopt1", "serverless_min_capacity": "0.5", "serverless_max_capacity": "16", "enabled_log_exports": "audit,error"}},
-			{`<Engine>aurora-mysql</Engine><BackupRetentionPeriod>1</BackupRetentionPeriod><DeletionProtection>false</DeletionProtection><IAMDatabaseAuthenticationEnabled>false</IAMDatabaseAuthenticationEnabled><EngineMode>serverless</EngineMode>`,
-				fields{"backup_retention_period": "1", "deletion_protection": "false", "iam_database_authentication_enabled": "false", "engine_mode": "serverless", "storage_type": none, "serverless_min_capacity": none, "serverless_max_capacity": none, "enabled_log_exports": none}},
-			{`<Engine>mysql</Engine>`, fields{"backup_retention_period": "", "deletion_protection": "", "iam_database_authentication_enabled": "", "engine_mode": "", "storage_type": ""}},
+			{`<Engine>aurora-mysql</Engine><StorageEncrypted>true</StorageEncrypted><Port>3306</Port><BackupRetentionPeriod>7</BackupRetentionPeriod><DeletionProtection>true</DeletionProtection><IAMDatabaseAuthenticationEnabled>true</IAMDatabaseAuthenticationEnabled><EngineMode>provisioned</EngineMode><StorageType>aurora-iopt1</StorageType><ServerlessV2ScalingConfiguration><MinCapacity>0.5</MinCapacity><MaxCapacity>16.0</MaxCapacity></ServerlessV2ScalingConfiguration>` + list("EnabledCloudwatchLogsExports", "error", "audit"),
+				fields{"encrypted": "true", "port": "3306", "backup_retention_period": "7", "deletion_protection": "true", "iam_database_authentication_enabled": "true", "engine_mode": "provisioned", "storage_type": "aurora-iopt1", "serverless_min_capacity": "0.5", "serverless_max_capacity": "16", "enabled_log_exports": "audit,error"}},
+			{`<Engine>aurora-mysql</Engine><StorageEncrypted>false</StorageEncrypted><Port>3307</Port><BackupRetentionPeriod>1</BackupRetentionPeriod><DeletionProtection>false</DeletionProtection><IAMDatabaseAuthenticationEnabled>false</IAMDatabaseAuthenticationEnabled><EngineMode>serverless</EngineMode>`,
+				fields{"encrypted": "false", "port": "3307", "backup_retention_period": "1", "deletion_protection": "false", "iam_database_authentication_enabled": "false", "engine_mode": "serverless", "storage_type": none, "serverless_min_capacity": none, "serverless_max_capacity": none, "enabled_log_exports": none}},
+			{`<Engine>mysql</Engine>`, fields{"encrypted": "", "port": "", "backup_retention_period": "", "deletion_protection": "", "iam_database_authentication_enabled": "", "engine_mode": "", "storage_type": ""}},
 		}},
 		{"aws_rds_cluster_instance", query("DescribeDBInstances", "DBInstances", "DBInstance", `<DBInstanceIdentifier>node</DBInstanceIdentifier><DBClusterIdentifier>app</DBClusterIdentifier><DBInstanceArn>arn:aws:rds`+regional+`db:node</DBInstanceArn><Engine>aurora-mysql</Engine>`), []fieldRow{
 			{`<PubliclyAccessible>true</PubliclyAccessible><PromotionTier>0</PromotionTier>`, fields{"publicly_accessible": "true", "promotion_tier": "0"}},
@@ -139,9 +154,15 @@ func TestInventoryComparisonFields(t *testing.T) {
 			{"", fields{"supported_network_types": "", "availability_zone_count": ""}},
 		}},
 		{"aws_dms_replication_instance", map[string]string{"DescribeReplicationInstances": `{"ReplicationInstances":[{"ReplicationInstanceIdentifier":"app","ReplicationInstanceArn":"arn:aws:dms` + regional + `rep:ABC"%s}]}`}, []fieldRow{
-			{`,"AllocatedStorage":50,"PubliclyAccessible":true`, fields{"allocated_storage": "50", "publicly_accessible": "true"}},
-			{`,"AllocatedStorage":100,"PubliclyAccessible":false`, fields{"allocated_storage": "100", "publicly_accessible": "false"}},
-			{"", fields{"allocated_storage": ""}},
+			{`,"AllocatedStorage":50,"PubliclyAccessible":true,"MultiAZ":true`, fields{"allocated_storage": "50", "publicly_accessible": "true", "multi_az": "true"}},
+			{`,"AllocatedStorage":100,"PubliclyAccessible":false,"MultiAZ":false`, fields{"allocated_storage": "100", "publicly_accessible": "false", "multi_az": "false"}},
+			// A pending change has a member of the same name.
+			{`,"PendingModifiedValues":{"MultiAZ":false}`, fields{"allocated_storage": "", "publicly_accessible": "", "multi_az": ""}},
+		}},
+		{"aws_dms_event_subscription", map[string]string{"DescribeEventSubscriptions": `{"EventSubscriptionsList":[{"CustSubscriptionId":"app","CustomerAwsId":"` + account + `"%s}]}`}, []fieldRow{
+			{`,"Enabled":true`, fields{"enabled": "true"}},
+			{`,"Enabled":false`, fields{"enabled": "false"}},
+			{"", fields{"enabled": ""}},
 		}},
 		{"aws_dynamodb_table", map[string]string{"ListTables": `{"TableNames":["app"]}`, "DescribeTable": `{"Table":{"TableName":"app","TableArn":"arn:aws:dynamodb` + regional + `table/app"%s}}`}, []fieldRow{
 			{`,"SSEDescription":{"SSEType":"KMS"},"StreamSpecification":{"StreamEnabled":true,"StreamViewType":"KEYS_ONLY"},"TableClassSummary":{"TableClass":"STANDARD_INFREQUENT_ACCESS"},"GlobalSecondaryIndexes":[{"IndexName":"private-response"}]`, fields{"sse_type": "KMS", "stream_view_type": "KEYS_ONLY", "table_class": "STANDARD_INFREQUENT_ACCESS", "global_secondary_index_count": "1"}},
@@ -169,7 +190,7 @@ func TestInventoryComparisonFields(t *testing.T) {
 			{`,"EBSOptions":{"EBSEnabled":true,"VolumeType":"gp2","VolumeSize":50},"AdvancedSecurityOptions":{"Enabled":false}`,
 				fields{"ebs_volume_type": "gp2", "ebs_volume_size": "50", "ebs_iops": none, "advanced_security_enabled": "false", "enabled_log_types": none}},
 			{`,"EBSOptions":{"EBSEnabled":false}`, fields{"ebs_volume_type": none, "ebs_volume_size": none, "ebs_iops": none, "advanced_security_enabled": ""}},
-			{"", fields{"ebs_volume_type": "", "ebs_volume_size": "", "ebs_iops": ""}},
+			{`,"LogPublishingOptions":{"INDEX_SLOW_LOGS":{"Enabled":true},"AUDIT_LOGS":{}}`, fields{"ebs_volume_type": "", "ebs_volume_size": "", "ebs_iops": "", "enabled_log_types": ""}},
 		}},
 		{efsFileSystemResourceType, map[string]string{"/2015-02-01/file-systems": `{"FileSystems":[{"FileSystemId":"fs-12345678"%s}]}`}, []fieldRow{
 			{`,"Encrypted":true,"PerformanceMode":"generalPurpose","ThroughputMode":"provisioned","ProvisionedThroughputInMibps":12.5,"AvailabilityZoneName":"private-response"`, fields{"encrypted": "true", "performance_mode": "generalPurpose", "throughput_mode": "provisioned", "provisioned_throughput_mibps": "12.5", "one_zone": "true"}},
@@ -233,6 +254,11 @@ func TestInventoryComparisonFields(t *testing.T) {
 			{`<bgpAsnExtended>4200000000</bgpAsnExtended>`, fields{"bgp_asn": "4200000000"}},
 			{"", fields{"bgp_asn": ""}},
 		}},
+		{"aws_route53_zone", map[string]string{"/2013-04-01/hostedzone": `<ListHostedZonesResponse><HostedZones><HostedZone><Id>Z123</Id><Name>example.org.</Name>%s</HostedZone></HostedZones><IsTruncated>false</IsTruncated></ListHostedZonesResponse>`}, []fieldRow{
+			{`<Config><PrivateZone>true</PrivateZone></Config>`, fields{"private": "true"}},
+			{`<Config><PrivateZone>false</PrivateZone></Config>`, fields{"private": "false"}},
+			{`<Config><Comment>private-response</Comment></Config>`, fields{"private": ""}},
+		}},
 		{route53HealthCheckResourceType, map[string]string{"/2013-04-01/healthcheck": `<ListHealthChecksResponse><HealthChecks><HealthCheck><Id>12345678-1234-1234-1234-123456789012</Id><HealthCheckConfig><SearchString>private-response</SearchString>%s</HealthCheckConfig></HealthCheck></HealthChecks><IsTruncated>false</IsTruncated></ListHealthChecksResponse>`}, []fieldRow{
 			{`<Type>HTTPS</Type><FailureThreshold>3</FailureThreshold><RequestInterval>30</RequestInterval><Port>443</Port><Inverted>false</Inverted>`, fields{"failure_threshold": "3", "request_interval": "30", "port": "443", "inverted": "false"}},
 			{`<Type>HTTPS</Type><FailureThreshold>5</FailureThreshold><RequestInterval>10</RequestInterval><Port>8443</Port><Inverted>true</Inverted>`, fields{"failure_threshold": "5", "request_interval": "10", "port": "8443", "inverted": "true"}},
@@ -286,11 +312,14 @@ func TestInventoryComparisonFields(t *testing.T) {
 			{`"autoScalingGroupProvider":{"autoScalingGroupArn":"arn:aws:autoscaling` + regional + `autoScalingGroup:uuid:autoScalingGroupName/pool"}`, fields{"managed_termination_protection": "", "managed_scaling": "", "managed_scaling_target_capacity": ""}},
 		}},
 		{"aws_eks_cluster", map[string]string{"/clusters": `{"clusters":["dev"]}`, "/clusters/dev": `{"cluster":{"name":"dev","status":"ACTIVE","arn":"arn:aws:eks` + regional + `cluster/dev","roleArn":"` + role + `"%s}}`}, []fieldRow{
-			{`,"deletionProtection":true,"upgradePolicy":{"supportType":"EXTENDED"},"kubernetesNetworkConfig":{"ipFamily":"ipv6"},"resourcesVpcConfig":{"endpointPublicAccess":true,"publicAccessCidrs":["203.0.113.0/24","198.51.100.0/24"]},"logging":{"clusterLogging":[{"types":["scheduler"],"enabled":false},{"types":["audit","api"],"enabled":true}]},"encryptionConfig":[{"provider":{"keyArn":"arn:aws:kms` + regional + `key/` + identityKeyID + `"}}]`,
-				fields{"deletion_protection": "true", "support_type": "EXTENDED", "ip_family": "ipv6", "public_access_cidrs": "198.51.100.0/24,203.0.113.0/24", "enabled_log_types": "api,audit", "secrets_kms_encryption": "true"}},
-			{`,"deletionProtection":false,"upgradePolicy":{"supportType":"STANDARD"},"kubernetesNetworkConfig":{"ipFamily":"ipv4"},"resourcesVpcConfig":{"endpointPublicAccess":false,"publicAccessCidrs":[]},"logging":{"clusterLogging":[{"types":["api"],"enabled":false}]}`,
-				fields{"deletion_protection": "false", "support_type": "STANDARD", "ip_family": "ipv4", "public_access_cidrs": none, "enabled_log_types": none, "secrets_kms_encryption": "false"}},
-			{`,"resourcesVpcConfig":{"endpointPublicAccess":true}`, fields{"deletion_protection": "", "support_type": "", "ip_family": "", "public_access_cidrs": "", "enabled_log_types": ""}},
+			{`,"deletionProtection":true,"upgradePolicy":{"supportType":"EXTENDED"},"kubernetesNetworkConfig":{"ipFamily":"ipv6"},"resourcesVpcConfig":{"endpointPrivateAccess":false,"endpointPublicAccess":true,"publicAccessCidrs":["203.0.113.0/24","198.51.100.0/24"]},"logging":{"clusterLogging":[{"types":["scheduler"],"enabled":false},{"types":["audit","api"],"enabled":true}]},"encryptionConfig":[{"provider":{"keyArn":"arn:aws:kms` + regional + `key/` + identityKeyID + `"}}]`,
+				fields{"endpoint_private_access": "false", "endpoint_public_access": "true", "deletion_protection": "true", "support_type": "EXTENDED", "ip_family": "ipv6", "public_access_cidrs": "198.51.100.0/24,203.0.113.0/24", "enabled_log_types": "api,audit", "secrets_kms_encryption": "true"}},
+			{`,"deletionProtection":false,"upgradePolicy":{"supportType":"STANDARD"},"kubernetesNetworkConfig":{"ipFamily":"ipv4"},"resourcesVpcConfig":{"endpointPrivateAccess":true,"endpointPublicAccess":false,"publicAccessCidrs":[]},"logging":{"clusterLogging":[{"types":["api"],"enabled":false}]}`,
+				fields{"endpoint_private_access": "true", "endpoint_public_access": "false", "deletion_protection": "false", "support_type": "STANDARD", "ip_family": "ipv4", "public_access_cidrs": none, "enabled_log_types": none, "secrets_kms_encryption": "false"}},
+			{`,"resourcesVpcConfig":{"endpointPublicAccess":true}`, fields{"endpoint_private_access": "", "deletion_protection": "", "support_type": "", "ip_family": "", "public_access_cidrs": "", "enabled_log_types": ""}},
+			{`,"resourcesVpcConfig":{},"logging":{"clusterLogging":[{"types":["audit"],"enabled":true},{"types":["api"]}]}`, fields{"endpoint_public_access": "", "public_access_cidrs": "", "enabled_log_types": ""}},
+			{`,"logging":{"clusterLogging":[{"enabled":true}]}`, fields{"enabled_log_types": ""}},
+			{`,"logging":{}`, fields{"enabled_log_types": ""}},
 		}},
 		{"aws_eks_node_group", map[string]string{"/clusters": `{"clusters":["dev"]}`, "/clusters/dev/node-groups": `{"nodegroups":["blue"]}`, "/clusters/dev/node-groups/blue": `{"nodegroup":{"clusterName":"dev","nodegroupName":"blue","nodegroupArn":"arn:aws:eks` + regional + `nodegroup/dev/blue/uuid","nodeRole":"` + role + `"%s}}`}, []fieldRow{
 			{`,"scalingConfig":{"minSize":0,"maxSize":4,"desiredSize":2},"diskSize":20,"instanceTypes":["m7g.large","m6g.large"]`, fields{"min_size": "0", "max_size": "4", "disk_size": "20", "instance_types": "m7g.large,m6g.large"}},
@@ -338,12 +367,19 @@ func TestInventoryComparisonFields(t *testing.T) {
 			{"", fields{"rotation_schedule": none}},
 			{`,"RotationRules":{}`, fields{"rotation_schedule": ""}},
 			{`,"RotationLambdaARN":"arn:aws:lambda` + regional + `function:rotate"`, fields{"rotation_schedule": ""}},
+			{`,"RotationEnabled":true`, fields{"rotation_enabled": "true", "rotation_schedule": ""}},
+			{`,"RotationEnabled":false`, fields{"rotation_enabled": "false", "rotation_schedule": none}},
+			{`,"LastRotatedDate":1700000000`, fields{"rotation_enabled": "", "rotation_schedule": ""}},
+			{`,"NextRotationDate":1700000000`, fields{"rotation_enabled": "", "rotation_schedule": ""}},
 		}},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			scan := dataScan
-			if strings.HasPrefix(tc.kind, "aws_route53_") {
+			switch {
+			case strings.HasPrefix(tc.kind, "aws_route53_"):
 				scan = scanNetworkFixture
+			case strings.HasPrefix(tc.kind, "aws_iam_"):
+				scan = identityFixture
 			}
 			checkFieldRows(t, tc.kind, tc.rows, func(body string) inventory.Collection {
 				return scan(t, tc.kind, func(r *http.Request) (*http.Response, error) {
@@ -372,19 +408,28 @@ func TestInventoryFirewallFields(t *testing.T) {
 		}
 		return out
 	}
+	unprotected := func() cbor.Map {
+		return cbor.Map{"FirewallArn": cbor.String(firewall), "FirewallPolicyArn": cbor.String(policy), "TransitGatewayId": cbor.String("tgw-12345678")}
+	}
 	protected := func(on bool) cbor.Map {
-		return cbor.Map{"FirewallArn": cbor.String(firewall), "FirewallPolicyArn": cbor.String(policy), "TransitGatewayId": cbor.String("tgw-12345678"), "FirewallPolicyChangeProtection": cbor.Bool(on), "SubnetChangeProtection": cbor.Bool(on)}
+		out := unprotected()
+		for _, name := range []string{"DeleteProtection", "FirewallPolicyChangeProtection", "SubnetChangeProtection"} {
+			out[name] = cbor.Bool(on)
+		}
+		return out
 	}
 	bodies := map[string]cbor.Map{
-		"on": protected(true), "off": protected(false),
+		"on": protected(true), "off": protected(false), "unreported": unprotected(),
 		"strict": {"StatefulEngineOptions": cbor.Map{"RuleOrder": cbor.String("STRICT_ORDER")}, "StatefulDefaultActions": actions("aws:drop_strict", "aws:alert_strict"), "StatelessDefaultActions": actions("private-response", "aws:pass")},
 		"action": {"StatelessDefaultActions": actions("aws:forward_to_sfe")},
 		"bare":   {},
 	}
 	for kind, rows := range map[string][]fieldRow{
 		nfwFirewall: {
-			{"on", map[string]string{"firewall_policy_change_protection": "true", "subnet_change_protection": "true"}},
-			{"off", map[string]string{"firewall_policy_change_protection": "false", "subnet_change_protection": "false"}},
+			{"on", map[string]string{"delete_protection": "true", "firewall_policy_change_protection": "true", "subnet_change_protection": "true"}},
+			{"off", map[string]string{"delete_protection": "false", "firewall_policy_change_protection": "false", "subnet_change_protection": "false"}},
+			// New firewalls are protected, so a missing flag is not false.
+			{"unreported", map[string]string{"delete_protection": "", "firewall_policy_change_protection": "", "subnet_change_protection": ""}},
 		},
 		nfwPolicy: {
 			{"strict", map[string]string{"stateful_rule_order": "STRICT_ORDER", "stateful_default_actions": "aws:alert_strict,aws:drop_strict", "stateless_default_actions": "aws:pass,custom"}},
