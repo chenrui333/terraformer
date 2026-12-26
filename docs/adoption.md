@@ -140,6 +140,8 @@ Some state instances still lack the evidence for a match. They remain unsupporte
 
 An object that cannot be resolved counts as unsupported and does not stop the review of other types. The review stops if two recorded fields resolve to **different** objects, such as a queue URL and the ARN of another queue, or if an ARN contradicts the binding.
 
+A migration review marks every unowned row that such an object could mean as `unsupported`: all rows of the type in the bound account and region, the registrations that differ only by zone, or the principals of the same endpoint service. The mark adds to `unknown_ownership` and does not replace it.
+
 In a migration review, the same rules apply to state on the opposite side. If such a state could mean several observations, each is `unsupported` and none is assigned to it.
 
 An allowed principal always has `unknown` ownership, even when a state owner matches: `allowed_principals` on the parent `aws_vpc_endpoint_service` can grant the same principal inline.

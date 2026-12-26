@@ -277,6 +277,39 @@ func (c *comparison) claim(k key, counts map[key]int) []Owner {
 	return owners
 }
 
+// unresolvedClaims reports which unowned rows a state object in this scope
+// could mean but not prove. Call it before any claim is consumed.
+func (c *comparison) unresolvedClaims(col *inventory.Collection, counts map[key]int) func(key) bool {
+	if c.unmatchedState[col.Type] {
+		return func(key) bool { return true }
+	}
+	switch col.Type {
+	case "aws_lb_target_group_attachment":
+		// Several registrations fit a state that omits the zone.
+		return func(k key) bool {
+			if base, ok := unzoned(k); ok {
+				k = base
+			}
+			return counts[k] > 1 && len(c.owners[k]) > 0
+		}
+	case "aws_vpc_endpoint_service_allowed_principal":
+		// An unobserved claim can have a permission type that this version
+		// does not know. The digest then matches no row of the same service.
+		services := make(map[string]bool)
+		for k := range c.owners {
+			if _, count := observedVariants(col, []string{k.id}); k.typ == col.Type && count == 0 {
+				service, _, _ := strings.Cut(k.id, "/")
+				services[service] = true
+			}
+		}
+		return func(k key) bool {
+			service, _, _ := strings.Cut(k.id, "/")
+			return services[service]
+		}
+	}
+	return func(key) bool { return false }
+}
+
 // The provider requires one permission per service and principal, and reads
 // by that pair. The recorded ID is a permission ID, or a hash before 4.0,
 // that inventory does not observe.

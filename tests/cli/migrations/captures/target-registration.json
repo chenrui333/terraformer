@@ -1,0 +1,32 @@
+{
+  "objects": {
+    "group": {"type": "aws_lb_target_group",
+              "source": "arn:aws:elasticloadbalancing:us-east-1:111111111111:targetgroup/demo-web/1111111111111111",
+              "destination": "arn:aws:elasticloadbalancing:us-east-1:222222222222:targetgroup/demo-web/2222222222222222",
+              "config": {"ip_address_type": "ipv4", "port": "80", "protocol": "HTTP", "target_type": "ip", "protocol_version": "HTTP1"}},
+    "target": {"type": "aws_lb_target_group_attachment",
+               "source": "arn:aws:elasticloadbalancing:us-east-1:111111111111:targetgroup/demo-web/1111111111111111,10.90.1.10,8080,us-east-1a",
+               "destination": "arn:aws:elasticloadbalancing:us-east-1:222222222222:targetgroup/demo-web/2222222222222222,10.90.1.10,8080,us-east-1a",
+               "ownership": "unknown", "links": ["registered-with:group"],
+               "config": {"target_type": "ip", "port": "8080", "availability_zone": "us-east-1a"}}
+  },
+  "captures": [
+    {
+      "name": "port-omitted", "review": 6,
+      "source": {"observed": ["group", "target"], "states": {"platform": ["group"], "application": ["!target"]}},
+      "destination": {"observed": ["group", "target"], "states": {"platform": ["group"], "application": ["target"]}},
+      "blocked": {"source.target": "unknown_ownership manual_migration unsupported",
+                  "destination.target": "unknown_ownership manual_migration"},
+      "report": ["unsupported", "unknown_ownership", "ownership_review"]
+    },
+    {
+      "name": "port-recorded", "review": 6, "diff": 2,
+      "source": {"states": {"platform": ["group"], "application": ["target"]}},
+      "blocked": {"source.target": "unknown_ownership manual_migration",
+                  "destination.target": "unknown_ownership manual_migration"},
+      "report": ["unknown_ownership"],
+      "events": ["source.target:ownership_changed", "source.target:recurring_blocker", "source.target:findings_changed"],
+      "absent_events": ["source.target:blocker_resolved"]
+    }
+  ]
+}

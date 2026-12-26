@@ -259,6 +259,10 @@ func (r *Report) addOwners(owners adoption.Report, positions map[string][]int) {
 			n.mark("manual_migration")
 			r.flag("manual_migration", 6)
 		}
+		if f.Unresolved {
+			n.mark("unsupported")
+			r.flag("unsupported", 5)
+		}
 		if f.Readiness == "blocked" {
 			n.mark("manual_migration")
 			r.flag("manual_migration", 6)

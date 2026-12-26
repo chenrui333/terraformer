@@ -39,6 +39,10 @@ type Finding struct {
 	Withheld    string  `json:"withheld,omitempty"`
 	// Note qualifies a proposal that the reviewer has to complete.
 	Note string `json:"note,omitempty"`
+	// Unresolved marks an unowned row that a state object of this type and
+	// scope could mean, without enough evidence to join them. The status and
+	// ownership still describe the observation alone.
+	Unresolved bool `json:"-"`
 }
 
 type Report struct {
@@ -351,6 +355,7 @@ func (c *comparison) reconcile() error {
 			c.report.Findings = append(c.report.Findings, Finding{Type: col.Type, Coverage: col.Status, Status: col.Status})
 		}
 		counts := registrations(&col)
+		unresolved := c.unresolvedClaims(&col, counts)
 		for i, r := range col.Resources {
 			k := identity(col.Type, r.ID)
 			// ListPolicies includes AWS-managed policies. Their ARN owner is
@@ -398,6 +403,7 @@ func (c *comparison) reconcile() error {
 				if f.Status == "unmanaged" && c.unmatchedState[col.Type] {
 					f.Status = "unsupported"
 				}
+				f.Unresolved = len(f.Owners) == 0 && r.OwnerAccount == "" && unresolved(k)
 			}
 			if t, ok := c.targets[k]; ok {
 				w := &c.workspaces[t.state-1]

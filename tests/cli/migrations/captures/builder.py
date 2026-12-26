@@ -25,6 +25,8 @@ PERMISSIONS = {
     'aws_iam_role': 'iam:ListRoles',
     'aws_kms_key': 'kms:ListKeys',
     'aws_lambda_function': 'config:SelectResourceConfig',
+    'aws_lb_target_group': 'elasticloadbalancing:DescribeTargetGroups',
+    'aws_lb_target_group_attachment': 'elasticloadbalancing:DescribeTargetGroups',
     'aws_ram_resource_share': 'ram:GetResourceShares',
     'aws_rds_cluster': 'rds:DescribeDBClusters',
     'aws_rds_cluster_instance': 'rds:DescribeDBInstances',
@@ -145,7 +147,7 @@ class Capture:
         registry = 'terraform.io' if side == 'source' else 'opentofu.org'
         resources = []
         for claim in claims:
-            custom = claim.startswith('!')
+            unresolved = claim.startswith('!')
             at, name = claim[1:].split('.') if claim.startswith('@') else (side, claim.lstrip('!'))
             o = self.objects[name]
             attributes = {'id': o[at]}
@@ -156,11 +158,18 @@ class Capture:
                 # State records a URL. Its host gives the region and its path the owner and name.
                 queue = o[at].split(':')[-1]
                 url = f'https://sqs.{REGION}.amazonaws.com/{ACCOUNTS[at]}/{queue}'
-                if custom:
+                if unresolved:
                     # docs/adoption.md: an interface endpoint does not prove whose queue this
                     # is, even with an ARN, so the claim matches nothing.
                     url = url.replace('sqs.', 'vpce-0123456789abcdef0-demo.sqs.').replace('.amazonaws', '.vpce.amazonaws')
                 attributes = {'id': url, 'url': url, 'arn': o[at], 'name': queue}
+            elif o['type'] == 'aws_lb_target_group_attachment':
+                # Observed IDs add the zone that AWS detected. A claim without a port
+                # could mean the group's default, so it matches no registration.
+                group, target, port, _ = o[at].split(',')
+                attributes = {'id': f'{group},{target}', 'target_group_arn': group, 'target_id': target}
+                if not unresolved:
+                    attributes.update(id=f'{group},{target},{port}', port=int(port))
             elif o['type'] == 'aws_cloudwatch_event_rule':
                 bus, rule = o[at].split('/')
                 attributes = {'id': o[at], 'name': rule, 'event_bus_name': bus,

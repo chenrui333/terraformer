@@ -166,6 +166,20 @@ After the source is removed, its queues are missing from complete scans. The fun
 progress events/4-unrecorded-worker events/5-source-removed
 ```
 
+## Resolve a target registration
+
+`target-registration/` maps one address behind a load balancer. The source state omits its port, which could mean the target group's default, so it cannot be joined to the observed registration. The row is `unsupported` as well as `unknown_ownership`. Expect exit **6**:
+
+```sh
+review target-registration/1-port-omitted --format markdown
+```
+
+Once state records the port, the diff shows the new owner. The registration stays blocked because AWS does not report who manages it. Expect exit **2**:
+
+```sh
+progress target-registration/1-port-omitted target-registration/2-port-recorded
+```
+
 ## Recover from an interrupted move
 
 `interrupted/` stops partway through its second wave. The source table scan ended early, the destination topic read was denied and two workspaces claim one table. Expect exit **3**:
