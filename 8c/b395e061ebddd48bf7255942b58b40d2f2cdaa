@@ -1,0 +1,18 @@
+.github/workflows/qualify-providers.yml
+  h_9df9c32c3f321d 6-8,10-14,16,22,24,35-101
+tests/providers/functional.py
+  h_9df9c32c3f321d 247-287
+tests/providers/functional.sh
+  h_9df9c32c3f321d 40-45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8cb395e061ebddd48bf7255942b58b40d2f2cdaa",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
