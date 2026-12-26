@@ -174,6 +174,39 @@ func TestCancelDuringProviderBackoff(t *testing.T) {
 	})
 }
 
+func TestImportPriorStateDefaultsOnlyDesignatedNullBoolean(t *testing.T) {
+	unset := cty.NullVal(cty.Bool)
+	for _, tc := range []struct {
+		name        string
+		key, seed   string
+		prior, want cty.Value
+	}{
+		{"default missing preference", "preference", "false", unset, cty.False},
+		{"provider returned true", "preference", "false", cty.True, cty.True},
+		{"no opt-in", "", "false", unset, unset},
+		{"never restore true", "preference", "true", unset, unset},
+		{"no discovery value", "preference", "", unset, unset},
+		{"different schema", "removed", "false", unset, unset},
+		{"not a boolean", "preference", "false", cty.NullVal(cty.String), cty.NullVal(cty.String)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			discovery := &tfcompat.InstanceState{
+				Attributes: map[string]string{"name": "stale", "other": "false", "preference": tc.seed, "removed": "false"},
+				Meta:       map[string]any{MetaKeyImportDefaultFalse: tc.key},
+			}
+			imported := cty.ObjectVal(map[string]cty.Value{
+				"name": cty.StringVal("current"), "other": unset, "preference": tc.prior,
+			})
+			want := cty.ObjectVal(map[string]cty.Value{
+				"name": cty.StringVal("current"), "other": unset, "preference": tc.want,
+			})
+			if got := importPriorState(imported, discovery); !got.RawEquals(want) {
+				t.Fatalf("prior state = %#v, want %#v", got, want)
+			}
+		})
+	}
+}
+
 func TestReadResourceRetries(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

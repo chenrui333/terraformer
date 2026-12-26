@@ -39,17 +39,27 @@ def case(key):
         **{f"{vaults}/{name}": row for name, row in rows.items()},
     }
     absent = {f"{vaults}/{default}/{child}" for child in ("access-policy", "notification-configuration")}
+    default_reads = 0
+    preferences = {}
 
     def handle(method, host, path, query, body):
+        nonlocal default_reads
         if method != "GET" or body:
             return None
         # The first page contains only vaults that cannot be managed.
         if path == vaults and not query:
             return 200, {"BackupVaultList": excluded, "NextToken": "vaults-2"}
         if path == vaults and query == {"nextToken": ["vaults-2"]}:
+            default_reads = 0
             return 200, {"BackupVaultList": list(rows.values())}
         if query:
             return None
+        # Exercise fallback for Default and a direct read for the archive on
+        # every scan, including the plan input after rediscovery.
+        if path == f"{vaults}/{default}":
+            default_reads += 1
+            if default_reads == 1:
+                return 404, {"Message": "Missing vault"}, {"X-Amzn-ErrorType": "ResourceNotFoundException"}
         if path in absent:
             return 404, {"Code": "ERROR_9601", "Message": "Not configured"}, {"X-Amzn-ErrorType": "ResourceNotFoundException"}
         return (200, responses[path]) if path in responses else None
@@ -57,6 +67,10 @@ def case(key):
     def identity(kind, attrs):
         name = attrs["id"]
         if kind == "aws_backup_vault":
+            preferences[name] = attrs.get("force_destroy")
+            # Import returns null; a direct read may return an all-null object.
+            if any(value is not None for value in (attrs.get("timeouts") or {}).values()):
+                raise RuntimeError("vault acquired a configured timeout")
             if (attrs["name"], attrs["arn"], attrs["kms_key_arn"], attrs["recovery_points"]) != (name, f"{arn}:{name}", kms, 3):
                 raise RuntimeError("wrong vault identity or encryption key")
             if (attrs["tags"] or {}) != ({"Environment": "fixture"} if name == archive else {}):
@@ -76,7 +90,12 @@ def case(key):
         text = "\n".join(files.values())
         if text.count(kms) != len(rows) or automatic in text:
             raise RuntimeError("lost a vault key or configured a service vault")
-        # AWS does not return this setting, so a plain provider import omits it.
+        if default_reads < 2:
+            raise RuntimeError("vault was not read after disappearing")
+        # Check Terraformer state before the separate CLI imports, which do
+        # not seed this preference because AWS never returns it.
+        if any(preferences[name] is not False for name in rows):
+            raise RuntimeError("vault state lost its deletion preference")
         if len(re.findall(r'\bforce_destroy\s*=\s*"?false\b', text)) != len(rows):
             raise RuntimeError("the deletion preference is unset")
 
