@@ -163,13 +163,25 @@ func TestLaunchTemplateConfigKeepsOnlyAcceptedArguments(t *testing.T) {
 	}
 }
 
-func TestLaunchTemplateAcceleratorMaximum(t *testing.T) {
-	item := map[string]any{"instance_requirements": []any{map[string]any{
-		"accelerator_count": []any{map[string]any{"min": "1", "max": "0"}},
-	}}}
-	launchTemplateConfig(item)
-	limits := nestedBlocks(nestedBlocks(item, "instance_requirements")[0], "accelerator_count")[0]
-	if want := map[string]any{"min": "1"}; !reflect.DeepEqual(limits, want) {
-		t.Fatalf("accelerator count = %v, want no maximum", limits)
+func TestLaunchTemplateZeroRequirementBounds(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		in, want map[string]any
+	}{
+		{"accelerator_count", map[string]any{"min": "0", "max": "0"}, map[string]any{"max": "0"}},
+		{"accelerator_count", map[string]any{"min": "1", "max": "0"}, map[string]any{"min": "1"}},
+		{"network_interface_count", map[string]any{"min": "0", "max": "4"}, map[string]any{"max": "4"}},
+		{"baseline_ebs_bandwidth_mbps", map[string]any{"min": "0", "max": "0"}, map[string]any{}},
+		{"memory_mib", map[string]any{"min": "0", "max": "0"}, map[string]any{"min": "0"}},
+		{"vcpu_count", map[string]any{"min": "0", "max": "4"}, map[string]any{"min": "0", "max": "4"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			item := map[string]any{"instance_requirements": []any{map[string]any{tc.name: []any{tc.in}}}}
+			launchTemplateConfig(item)
+			got := nestedBlocks(nestedBlocks(item, "instance_requirements")[0], tc.name)
+			if want := []map[string]any{tc.want}; !reflect.DeepEqual(got, want) {
+				t.Fatalf("limits = %v, want %v", got, want)
+			}
+		})
 	}
 }
