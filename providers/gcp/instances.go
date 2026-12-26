@@ -16,16 +16,31 @@ var instancesAllowEmptyValues = []string{"labels."}
 
 var instancesAdditionalFields = map[string]interface{}{}
 
+const computeInstance = "compute_instance"
+
 type InstancesGenerator struct {
 	GCPService
+}
+
+// InitialCleanup separates instances that have one name in several zones.
+func (g *InstancesGenerator) InitialCleanup() {
+	g.separateScopes(computeInstance, "zone", "instances")
+	g.GCPService.InitialCleanup()
 }
 
 // Run on instancesList and create for each TerraformResource
 func (g InstancesGenerator) createResources(ctx context.Context, instancesList *compute.InstancesListCall, zone string) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
+	seen := pageTokens{}
 	if err := instancesList.Pages(ctx, func(page *compute.InstanceList) error {
 		for _, obj := range page.Items {
+			// Skip GKE nodes without a log line for each. Only a selected one fails.
 			if strings.HasPrefix(obj.Name, "gke-") {
+				full := scopedName(g.GetArgs()["project"].(string), "zone", zone, "instances", obj.Name)
+				if g.typed(computeInstance, "id", "name") &&
+					(g.selected(computeInstance, obj.Name, "name", obj.Name) || g.selected(computeInstance, full, "name", obj.Name)) {
+					return ineligible(computeInstance, obj.Name, "the gke- prefix marks a node that GKE manages", true)
+				}
 				continue
 			}
 			resource := terraformutils.NewResource(
@@ -45,7 +60,7 @@ func (g InstancesGenerator) createResources(ctx context.Context, instancesList *
 			resource.IgnoreKeys = append(resource.IgnoreKeys, "^boot_disk.[0-9].initialize_params\\.(.*)")
 			resources = append(resources, resource)
 		}
-		return nil
+		return seen.next(page.NextPageToken)
 	}); err != nil {
 		return nil, fmt.Errorf("list instances: %w", err)
 	}
@@ -72,7 +87,7 @@ func (g *InstancesGenerator) PostConvertHook() error {
 // Need instances name as ID for terraform resource
 func (g *InstancesGenerator) InitResources() error {
 	ctx := context.Background()
-	computeService, err := compute.NewService(ctx)
+	computeService, err := newComputeService(ctx)
 	if err != nil {
 		return err
 	}
