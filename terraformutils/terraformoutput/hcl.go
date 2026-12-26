@@ -5,9 +5,12 @@ package terraformoutput
 import (
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2/hclsyntax"
@@ -18,7 +21,7 @@ import (
 )
 
 func OutputHclFiles(resources []terraformutils.Resource, provider terraformutils.ProviderGenerator, path string, serviceName string, isCompact bool, output string, sort bool) error {
-	return outputHclFiles(PrintFile, resources, provider, path, serviceName, isCompact, output, sort)
+	return outputHclFiles(syncedFile, resources, provider, path, serviceName, isCompact, output, sort)
 }
 
 // StageHclFiles is for Generation.Render only. Publish syncs staged files
@@ -27,7 +30,17 @@ func StageHclFiles(resources []terraformutils.Resource, provider terraformutils.
 	return outputHclFiles(stageFile, resources, provider, path, serviceName, isCompact, output, sort)
 }
 
-func outputHclFiles(write func(string, []byte) error, resources []terraformutils.Resource, provider terraformutils.ProviderGenerator, path string, serviceName string, isCompact bool, output string, sort bool) error {
+// A fileCreator makes a new file and passes it to render.
+type fileCreator func(path string, render func(io.Writer) error) error
+
+func (c fileCreator) write(path string, data []byte) error {
+	return c(path, func(dst io.Writer) error {
+		_, err := dst.Write(data)
+		return err
+	})
+}
+
+func outputHclFiles(create fileCreator, resources []terraformutils.Resource, provider terraformutils.ProviderGenerator, path string, serviceName string, isCompact bool, output string, sort bool) error {
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		return err
 	}
@@ -55,7 +68,7 @@ func outputHclFiles(write func(string, []byte) error, resources []terraformutils
 	if err != nil {
 		return err
 	}
-	if err := write(path+"/provider."+GetFileExtension(output), providerDataFile); err != nil {
+	if err := create.write(path+"/provider."+GetFileExtension(output), providerDataFile); err != nil {
 		return err
 	}
 
@@ -89,18 +102,13 @@ func outputHclFiles(write func(string, []byte) error, resources []terraformutils
 		}
 	}
 	if len(outputsByResource) > 0 {
-		outputs := map[string]interface{}{"output": outputsByResource}
-		outputsFile, err := terraformutils.Print(outputs, map[string]struct{}{}, output, sort)
-		if err != nil {
-			return err
-		}
-		if err := write(path+"/outputs."+GetFileExtension(output), outputsFile); err != nil {
+		if err := printOutputs(create, outputsByResource, path, output, sort); err != nil {
 			return err
 		}
 	}
 
 	if isCompact {
-		return printFile(write, resources, "resources", path, output, sort)
+		return printFile(create, resources, "resources", path, output, sort)
 	}
 	// Most services emit a single type. Render that slice directly instead
 	// of copying every Resource through a growing per-type bucket.
@@ -113,7 +121,7 @@ func outputHclFiles(write func(string, []byte) error, resources []terraformutils
 		if fileName == "" {
 			return fmt.Errorf("empty generated filename for type %q", typ)
 		}
-		return printFile(write, rows, fileName, path, output, sort)
+		return printFile(create, rows, fileName, path, output, sort)
 	}
 	first := resources[0].InstanceInfo.Type
 	i := 1
@@ -143,7 +151,27 @@ func outputHclFiles(write func(string, []byte) error, resources []terraformutils
 	return nil
 }
 
-func printFile(write func(string, []byte) error, v []terraformutils.Resource, fileName, path, output string, sort bool) error {
+func printOutputs(create fileCreator, outputs map[string]map[string]any, path, output string, sort bool) error {
+	path += "/outputs." + GetFileExtension(output)
+	if output == "hcl" {
+		return create(path, func(dst io.Writer) error {
+			return terraformutils.WriteHCLBlocks(dst, func(yield func(terraformutils.HCLBlock) bool) {
+				for _, name := range slices.Sorted(maps.Keys(outputs)) {
+					if !yield(terraformutils.HCLBlock{Kind: "output", Name: name, Body: outputs[name]}) {
+						return
+					}
+				}
+			}, sort)
+		})
+	}
+	data, err := terraformutils.Print(map[string]any{"output": outputs}, nil, output, sort)
+	if err != nil {
+		return err
+	}
+	return create.write(path, data)
+}
+
+func printFile(create fileCreator, v []terraformutils.Resource, fileName, path, output string, sort bool) error {
 	for _, res := range v {
 		if res.DataFiles == nil {
 			continue
@@ -155,17 +183,23 @@ func printFile(write func(string, []byte) error, v []terraformutils.Resource, fi
 			if err := os.MkdirAll(filepath.Join(path, "data"), 0o700); err != nil {
 				return err
 			}
-			if err := write(filepath.Join(path, "data", fileName), content); err != nil {
+			if err := create.write(filepath.Join(path, "data", fileName), content); err != nil {
 				return err
 			}
 		}
 	}
 
+	path = filepath.Join(path, fileName+"."+GetFileExtension(output))
+	if output == "hcl" {
+		return create(path, func(dst io.Writer) error {
+			return terraformutils.WriteHCLResources(dst, v, sort)
+		})
+	}
 	tfFile, err := terraformutils.HclPrintResource(v, map[string]interface{}{}, output, sort)
 	if err != nil {
 		return err
 	}
-	return write(filepath.Join(path, fileName+"."+GetFileExtension(output)), tfFile)
+	return create.write(path, tfFile)
 }
 
 func validDataName(name string) bool {
@@ -211,20 +245,24 @@ func SetResourceOutputs(resources []terraformutils.Resource, service string, con
 
 // PrintFile creates and syncs a file without overwriting an existing one.
 func PrintFile(path string, data []byte) error {
-	return writeFile(path, data, true)
+	return fileCreator(syncedFile).write(path, data)
 }
 
-func stageFile(path string, data []byte) error {
+func syncedFile(path string, render func(io.Writer) error) error {
+	return createFile(path, render, true)
+}
+
+func stageFile(path string, render func(io.Writer) error) error {
 	// Windows FlushFileBuffers requires the original writable handle.
-	return writeFile(path, data, runtime.GOOS == "windows")
+	return createFile(path, render, runtime.GOOS == "windows")
 }
 
-func writeFile(path string, data []byte, syncNow bool) error {
+func createFile(path string, render func(io.Writer) error, syncNow bool) error {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(data)
+	err = render(f)
 	if syncNow {
 		err = errors.Join(err, f.Sync())
 	}

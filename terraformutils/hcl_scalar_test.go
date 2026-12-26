@@ -5,6 +5,10 @@ package terraformutils
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -34,25 +38,90 @@ func FuzzHCLLiteral(f *testing.F) {
 	})
 }
 
-func TestScalarSectionForms(t *testing.T) {
-	body := map[string]any{"name": "é", "enabled": true}
-	for _, kind := range []string{"resource", "output"} {
-		entry := body
-		if kind == "resource" {
-			entry = map[string]any{"example": body}
+// Streaming decides per block, and flushes between blocks, but must produce the
+// bytes of the general writer over a complete file.
+func TestStreamedBlocksMatchCompleteFile(t *testing.T) {
+	bodies := []map[string]any{
+		{},
+		{"name": "é", "enabled": true, "count": json.Number("9007199254740993"), "ratio": 0.5, "unset": nil},
+		{"ref": "${example_entry.parent.id}", "long_attribute": "<a href=\"x\">&\\</a>", "b": "tab\t\b\f\u2028"},
+		{"expr": "${length(example_entry.list)+1} of ${ example_entry.parent.id }", "a": 1, "long": "x"},
+		{"directive": "%{ if true }x%{ endif }", "short": "$${literal}"},
+		{"policy": "<<EOF\n{\"a\": {\"b\":[1,2]}}\nEOF", "a": "x", "text": "<<TXT\nresource \"a\" \"b\" {\n\n  }\nTXT"},
+		{"tags": map[string]any{"a": "1", "long key": "2"}, "rule": []any{map[string]any{"from": 1, "protocol": "tcp"}}, "ids": []any{"b", "a"}},
+		{"for": "reserved", "dotted.key": "quoted"},
+		{"large": strings.Repeat("0123456789", hclChunk/10)},
+	}
+	for _, sorted := range []bool{true, false} {
+		blocks := []HCLBlock{}
+		resources := map[string]any{}
+		outputs := map[string]any{}
+		arguments := map[string]struct{}{"tags": {}}
+		for _, typ := range []string{"example_a", "example_b"} {
+			rows := map[string]any{}
+			resources[typ] = rows
+			for i, body := range bodies {
+				if !sorted {
+					body = map[string]any{"only": body["name"]}
+				}
+				name := fmt.Sprintf("row%d", i)
+				rows[name] = body
+				blocks = append(blocks, HCLBlock{"resource", typ, name, body, arguments})
+			}
 		}
-		typed := map[string]any{kind: map[string]map[string]any{"sample": entry}}
-		generic := map[string]any{kind: map[string]any{"sample": entry}}
-		want, err := Print(typed, nil, "hcl", true)
-		if err != nil {
-			t.Fatal(err)
+		check := func(kind string, section map[string]any, blocks []HCLBlock) {
+			t.Helper()
+			want, err := hclPrint(map[string]any{kind: section}, arguments, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got bytes.Buffer
+			if err := WriteHCLBlocks(&got, slices.Values(blocks), sorted); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got.Bytes(), want) {
+				t.Errorf("streamed %s differ from the complete file\n%s\n%s", kind, &got, want)
+			}
 		}
-		got, ok, err := scalarHCL(generic, true)
-		if !ok || err != nil || !bytes.Equal(got, want) || !bytes.Equal(got, hclwrite.Format(got)) {
-			t.Fatalf("different %s output: %v\n%s\n%s", kind, err, got, want)
+		check("resource", resources, blocks)
+		blocks = blocks[:len(bodies)]
+		for i := range blocks {
+			blocks[i].Kind, blocks[i].Type = "output", ""
+			outputs[blocks[i].Name] = blocks[i].Body
 		}
+		check("output", outputs, blocks)
 	}
 }
+
+func TestDuplicateResourceKeepsFirstShape(t *testing.T) {
+	kept := NewSimpleResource("id", "same", "example_entry", "example", nil)
+	kept.Item = map[string]any{"rule": map[string]any{"port": 1}}
+	dropped := NewSimpleResource("id", "same", "example_entry", "example", nil)
+	dropped.Item = map[string]any{"rule": map[string]any{"port": 2}}
+	dropped.ObjectArguments = []string{"rule"}
+	data, err := HclPrintResource([]Resource{kept, dropped}, nil, "hcl", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "resource \"example_entry\" \"tfer--same\" {\n  rule {\n    port = 1\n  }\n}\n"; string(data) != want {
+		t.Fatalf("a dropped duplicate changed the configuration:\n%s", data)
+	}
+}
+
+func TestStreamedBlockErrors(t *testing.T) {
+	block := HCLBlock{Kind: "resource", Type: "example_entry", Name: "a", Body: map[string]any{"a": strings.Repeat("x", hclChunk)}}
+	if err := WriteHCLBlocks(brokenWriter{}, slices.Values([]HCLBlock{block, block}), true); !errors.Is(err, io.ErrClosedPipe) {
+		t.Errorf("lost write failure: %v", err)
+	}
+	block.Body = nil
+	if err := WriteHCLBlocks(io.Discard, slices.Values([]HCLBlock{block}), true); err == nil {
+		t.Error("accepted a resource without a body")
+	}
+}
+
+type brokenWriter struct{}
+
+func (brokenWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
 func TestAlignedScalarResources(t *testing.T) {
 	r := NewSimpleResource("id", "record", "example_entry", "example", nil)
