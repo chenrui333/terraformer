@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Reusable Access groups and policies, including selectors without arguments."""
+"""Access groups and policies, including selectors without arguments, and skipped SCIM credentials."""
 from cloudflare_case import ACCOUNT_ID, FOREIGN_ZONE, ZONE, ZONES, cloudflare_case, page
 
 
@@ -36,10 +36,22 @@ def case(key):
         "session_duration": "24h", "created_at": moment, "updated_at": moment, "app_count": 0,
         "include": [{"everyone": {}}], "exclude": [], "require": [],
     }
+    # Cloudflare does not return the client secret, and keeps it in an update without one.
+    login = {"id": "60000000-0000-4000-8000-000000000001", "name": "Code host", "type": "github",
+             "config": {"client_id": "fixture-client"}}
+    password = "synthetic-scim-password"
+    synced = {"id": "70000000-0000-4000-8000-000000000001", "name": "Payroll", "type": "self_hosted",
+              "domain": "payroll.example.test", "aud": "c" * 64, "session_duration": "24h",
+              "created_at": moment, "updated_at": moment, "policies": [],
+              "scim_config": {"enabled": True, "remote_uri": "https://scim.example.test", "idp_uid": login["id"],
+                              "authentication": {"scheme": "httpbasic", "user": "sync", "password": password}}}
+    synced_path = f"{account}/access/apps/{synced['id']}"
     empty = ["apps", "identity_providers", "certificates", "service_tokens"]
     lists = {f"{scope}/access/{name}": [] for scope in (account, zone) for name in empty}
     lists.update({
         ZONES: [FOREIGN_ZONE, ZONE],
+        f"{account}/access/apps": [synced],
+        f"{account}/access/identity_providers": [login],
         f"{account}/access/groups": [staff, services],
         f"{zone}/access/groups": [zoned],
         f"{account}/access/policies": [allow, block],
@@ -50,6 +62,7 @@ def case(key):
     details = {f"{account}/access/groups/{group['id']}": group for group in (staff, services)}
     details[f"{zone}/access/groups/{zoned['id']}"] = zoned
     details[f"{account}/access/custom_pages/{custom['uid']}"] = custom
+    details[f"{account}/access/identity_providers/{login['id']}"] = login
     details[f"{account}/access/tags/{tag['name']}"] = tag
     details[f"{account}/infrastructure/targets/{target['id']}"] = target
     details.update({f"{account}/access/policies/{policy['id']}": policy for policy in (allow, block)})
@@ -57,6 +70,9 @@ def case(key):
     def get(path, query):
         if path in details and not query:
             return {"result": details[path]}
+        # Only an import reads the skipped application.
+        if path == synced_path:
+            return {"result": synced}
         items = lists.get(path)
         if items is None:
             return None
@@ -72,6 +88,7 @@ def case(key):
         rule = attrs.get("include", [None])[0]
         checks = {
             custom["uid"]: lambda: (attrs["account_id"], attrs["custom_html"]) == (ACCOUNT_ID, custom["custom_html"]),
+            login["id"]: lambda: (attrs["account_id"], attrs["config"]["client_secret"]) == (ACCOUNT_ID, None),
             tag["name"]: lambda: (attrs["account_id"], attrs["name"]) == (ACCOUNT_ID, tag["name"]),
             target["id"]: lambda: (attrs["account_id"], attrs["ip"]["ipv4"], attrs["ip"]["ipv6"]) == (
                 ACCOUNT_ID, target["ip"]["ipv4"], None),
@@ -90,8 +107,11 @@ def case(key):
         "cloudflare_zero_trust_access_group": [staff["id"], services["id"], zoned["id"]],
         "cloudflare_zero_trust_access_policy": [allow["id"], block["id"]],
         "cloudflare_zero_trust_access_custom_page": [custom["uid"]],
+        "cloudflare_zero_trust_access_identity_provider": [login["id"]],
         "cloudflare_zero_trust_access_tag": [tag["name"]],
         "cloudflare_zero_trust_access_infrastructure_target": [target["id"]],
     }, list(lists), list(details), get, account=True)
     config["identity"] = identity
+    config["sensitive"].append(password)
+    config["optional_probes"] = {f"GET api.cloudflare.com {synced_path}/ca": "the application has no short-lived certificate"}
     return config

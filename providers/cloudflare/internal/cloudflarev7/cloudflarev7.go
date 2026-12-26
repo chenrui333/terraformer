@@ -867,7 +867,6 @@ type MagicTransitIPsecTunnel struct {
 	CustomerEndpoint   string                        `json:"customer_endpoint"`
 	InterfaceAddress   string                        `json:"interface_address"`
 	AllowNullCipher    bool                          `json:"allow_null_cipher"`
-	Psk                string                        `json:"psk"`
 	ReplayProtection   *bool                         `json:"replay_protection"`
 	RemoteIdentities   *MagicTransitRemoteIdentities `json:"remote_identities"`
 	HealthCheck        *MagicTransitIPsecHealthCheck `json:"health_check"`
