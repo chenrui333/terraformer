@@ -30,18 +30,9 @@ func (g *SMSTemplateGenerator) InitResources() error {
 		return e
 	}
 
-	output, resp, err := client.TemplateAPI.ListSmsTemplates(ctx).Execute()
+	output, err := collectPages(client.TemplateAPI.ListSmsTemplates(ctx).Execute())
 	if err != nil {
 		return err
-	}
-
-	for resp.HasNextPage() {
-		var nextSmsTemplateSet []okta.SmsTemplate
-		resp, err = resp.Next(&nextSmsTemplateSet)
-		if err != nil {
-			return err
-		}
-		output = append(output, nextSmsTemplateSet...)
 	}
 
 	g.Resources = g.createResources(output)

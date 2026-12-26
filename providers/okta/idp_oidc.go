@@ -42,19 +42,5 @@ func (g *IdpOIDCGenerator) InitResources() error {
 }
 
 func getIdpOIDC(ctx context.Context, client *okta.APIClient) ([]okta.IdentityProvider, error) {
-	output, resp, err := client.IdentityProviderAPI.ListIdentityProviders(ctx).Type_("OIDC").Limit(1).Execute()
-	if err != nil {
-		return nil, err
-	}
-
-	for resp.HasNextPage() {
-		var nextIdpOIDCSet []okta.IdentityProvider
-		resp, err = resp.Next(&nextIdpOIDCSet)
-		if err != nil {
-			return nil, err
-		}
-		output = append(output, nextIdpOIDCSet...)
-	}
-
-	return output, nil
+	return collectPages(client.IdentityProviderAPI.ListIdentityProviders(ctx).Type_("OIDC").Limit(1).Execute())
 }

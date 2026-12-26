@@ -45,17 +45,15 @@ func (g *ServiceGenerator) createServiceResources(client *pagerduty.Client) erro
 func (g *ServiceGenerator) createServiceEventRuleResources(client *pagerduty.Client) error {
 	var offset = 0
 	options := pagerduty.ListServicesOptions{}
-	optionsEventRules := pagerduty.ListServiceEventRuleOptions{}
 	for {
 		options.Offset = offset
-		optionsEventRules.Offset = offset
 		resp, _, err := client.Services.List(&options)
 		if err != nil {
 			return err
 		}
 
 		for _, service := range resp.Services {
-			rules, _, err := client.Services.ListEventRules(service.ID, &optionsEventRules)
+			rules, _, err := client.Services.ListEventRules(service.ID, nil)
 
 			if err != nil {
 				return err

@@ -60,3 +60,10 @@ securely and compare event hook IDs across both old selectors before adopting
 the new output. Do not rename an event hook to an inline hook, manage the same
 event hook twice, or apply a plan that deletes omitted hooks. Rotate credentials
 if earlier exports exposed them. See [the evidence](../providers/okta/unsupported_resources.json).
+
+### Stable policy addresses
+
+Addresses of app sign-on policies, their rules, authenticators and factors end
+in the Okta ID. In 0.20.0 and earlier the suffix was random, so each import
+gave the same object a new address. Use `terraform state mv` when you merge new
+output into existing state.

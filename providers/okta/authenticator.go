@@ -23,22 +23,22 @@ func (g AuthenticatorGenerator) createResources(authenticators []okta.ListAuthen
 		switch inst := instance.(type) {
 		case *okta.AuthenticatorKeyPassword:
 			resourceID = inst.GetId()
-			resourceName = normalizeResourceNameWithRandom(inst.GetName())
+			resourceName = normalizeResourceNameWithID(inst.GetName(), inst.GetId())
 		case *okta.AuthenticatorKeyEmail:
 			resourceID = inst.GetId()
-			resourceName = normalizeResourceNameWithRandom(inst.GetName())
+			resourceName = normalizeResourceNameWithID(inst.GetName(), inst.GetId())
 		case *okta.AuthenticatorKeyPhone:
 			resourceID = inst.GetId()
-			resourceName = normalizeResourceNameWithRandom(inst.GetName())
+			resourceName = normalizeResourceNameWithID(inst.GetName(), inst.GetId())
 		case *okta.AuthenticatorKeyGoogleOtp:
 			resourceID = inst.GetId()
-			resourceName = normalizeResourceNameWithRandom(inst.GetName())
+			resourceName = normalizeResourceNameWithID(inst.GetName(), inst.GetId())
 		case *okta.AuthenticatorKeyOktaVerify:
 			resourceID = inst.GetId()
-			resourceName = normalizeResourceNameWithRandom(inst.GetName())
+			resourceName = normalizeResourceNameWithID(inst.GetName(), inst.GetId())
 		case *okta.AuthenticatorKeyWebauthn:
 			resourceID = inst.GetId()
-			resourceName = normalizeResourceNameWithRandom(inst.GetName())
+			resourceName = normalizeResourceNameWithID(inst.GetName(), inst.GetId())
 		default:
 			continue
 		}
