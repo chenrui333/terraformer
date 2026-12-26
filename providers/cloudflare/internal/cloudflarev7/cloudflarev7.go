@@ -362,8 +362,13 @@ func (api *API) Get(ctx context.Context, endpoint string, headers http.Header) (
 	if err != nil {
 		return nil, err
 	}
-	if info := raw.ResultInfo; info != nil && info.HasMorePages() &&
-		(info.Count == nil || info.Total == nil || *info.Count < *info.Total) {
+	if raw.ResultInfo == nil {
+		return raw.Result, nil
+	}
+	info := *raw.ResultInfo
+	info.Page = max(info.Page, 1) // The response can omit the number of the first page.
+	more := info.Cursor != "" || info.Cursors.After != "" || info.HasMorePages()
+	if more && (info.Count == nil || info.Total == nil || *info.Count < *info.Total) {
 		return nil, errors.New("incomplete Cloudflare list result: more pages exist")
 	}
 	return raw.Result, nil

@@ -624,6 +624,9 @@ func TestUnpagedListRejectsMorePages(t *testing.T) {
 		`{"page":1,"per_page":20,"count":1,"total_count":1,"total_pages":1}`: false,
 		`{"page":1,"per_page":1,"count":2,"total_count":2}`:                  false,
 		`{"page":1,"per_page":1,"count":1,"total_count":2,"total_pages":2}`:  true,
+		`{"count":1,"per_page":1,"total_count":2,"cursor":"next"}`:           true,
+		`{"count":1,"per_page":1,"total_count":2}`:                           true,
+		`{"page":1,"per_page":20,"cursor":"next"}`:                           true,
 		`{"cursors":{"after":"next"}}`:                                       true,
 	} {
 		api := newTestAPI(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
