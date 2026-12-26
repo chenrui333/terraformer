@@ -919,6 +919,7 @@
   "unmarked": {
     "auth0": {
       "auth0_log_stream": {
+        "sink.http_custom_headers.value": "skipped",
         "sink.sumo_source_address": "documented"
       },
       "auth0_resource_server": {

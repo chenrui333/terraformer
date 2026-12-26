@@ -36,7 +36,7 @@ var unmarkedCredentials = [...]struct {
 	kind  string
 	paths []string
 }{
-	{"auth0_log_stream", []string{"sink.sumo_source_address"}},
+	{"auth0_log_stream", []string{"sink.http_custom_headers.value", "sink.sumo_source_address"}},
 	{"auth0_resource_server", []string{"signing_secret"}},
 	{"aws_cloudfront_distribution", []string{"origin.custom_header.value"}},
 	{"aws_cognito_identity_provider", []string{"provider_details.client_secret", "provider_details.private_key"}},
@@ -217,7 +217,10 @@ func holdsValue(value any, path []string) bool {
 		if len(path) != 0 && path[0] != "*" {
 			return holdsValue(value[path[0]], path[1:])
 		}
-		for _, item := range value {
+		for name, item := range value {
+			if len(path) == 0 && plainHeader(name) {
+				continue
+			}
 			if holdsValue(item, path[min(1, len(path)):]) {
 				return true
 			}
