@@ -3,6 +3,7 @@
 package terraformutils
 
 import (
+	"context"
 	"maps"
 	"slices"
 
@@ -125,15 +126,35 @@ func (p *ProvidersMapping) ConvertTypedStates(wrapper *providerwrapper.ProviderW
 	p.convert(wrapper, report, true)
 }
 
-func (p *ProvidersMapping) CleanupProviders(report *importreport.Report) {
+// PostConvert lets services that need a final API read use the import context.
+// Facades must forward the same context to the wrapped service.
+func PostConvert(ctx context.Context, service ServiceGenerator) error {
+	if hook, ok := service.(interface {
+		PostConvertHookContext(context.Context) error
+	}); ok {
+		return hook.PostConvertHookContext(ctx)
+	}
+	return service.PostConvertHook()
+}
+
+func (p *ProvidersMapping) CleanupProviders(ctx context.Context, report *importreport.Report, eventStart int) {
+	// Cleanup can issue requests. Don't start them after another resource
+	// has made this scope unpublishable.
+	if report.HasIncompleteSince(eventStart) {
+		return
+	}
 	for _, name := range p.GetServices() {
+		if ctx.Err() != nil {
+			return
+		}
 		service := p.services[name]
 		service.PostRefreshCleanup()
-		if err := service.PostConvertHook(); err != nil {
+		if err := PostConvert(ctx, service); err != nil {
 			report.Add(importreport.ResourceEvent{
 				Service: name, Status: importreport.StatusFailed, Category: importreport.CategoryConvert,
 				Error: "post-convert hook: " + err.Error(),
 			})
+			return
 		}
 	}
 }

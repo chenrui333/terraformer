@@ -3,12 +3,14 @@
 package aws
 
 import (
+	"context"
 	"net/http"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 func TestAutoScalingTrafficSourceOwnership(t *testing.T) {
@@ -221,6 +223,52 @@ func TestLaunchTemplateUnrepresentableBounds(t *testing.T) {
 				}
 				return err
 			})
+		})
+	}
+}
+
+func TestLaunchTemplateVerificationStopsWithImport(t *testing.T) {
+	for _, mode := range []string{"cancelled", "failed refresh", "auth skipped", "cancel during read"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			report := importreport.New()
+			// A failed prior region must not prevent verification in this one.
+			report.Add(importreport.ResourceEvent{Status: importreport.StatusFailed})
+			start := report.EventCount()
+			switch mode {
+			case "cancelled":
+				cancel()
+			case "failed refresh":
+				report.Add(importreport.ResourceEvent{Status: importreport.StatusFailed})
+			case "auth skipped":
+				report.Add(importreport.ResourceEvent{Status: importreport.StatusSkipped, Category: importreport.CategoryAuth})
+			}
+			calls := 0
+			g := AutoScalingGenerator{AWSService: discoveryService(func(r *http.Request) (*http.Response, error) {
+				calls++
+				if mode != "cancel during read" || calls != 1 {
+					t.Fatalf("unexpected EC2 request %d", calls)
+				}
+				cancel()
+				if r.Context().Err() != context.Canceled {
+					t.Fatal("EC2 request did not receive import cancellation")
+				}
+				return discoveryXML(200, `<DescribeLaunchTemplateVersionsResponse><launchTemplateVersionSet><item>
+					<launchTemplateId>lt-1</launchTemplateId><versionNumber>7</versionNumber>
+					<launchTemplateData><instanceRequirements><acceleratorCount><max>0</max></acceleratorCount></instanceRequirements></launchTemplateData>
+					</item></launchTemplateVersionSet></DescribeLaunchTemplateVersionsResponse>`)
+			})}
+			first := launchTemplateWithZeroBounds("accelerator_count", "7")
+			second := launchTemplateWithZeroBounds("accelerator_count", "8")
+			second.InstanceState.ID = "lt-2"
+			g.Resources = []terraformutils.Resource{first, second}
+			mapping := terraformutils.NewProvidersMapping(nil)
+			mapping.AddService("auto_scaling", &AwsFacade{service: &g})
+			mapping.CleanupProviders(ctx, report, start)
+			if mode == "cancel during read" && calls != 1 {
+				t.Fatalf("wanted one in-flight read, got %d", calls)
+			}
 		})
 	}
 }

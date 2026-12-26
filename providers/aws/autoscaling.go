@@ -336,7 +336,11 @@ func (g *AutoScalingGenerator) PostRefreshCleanup() {
 }
 
 func (g *AutoScalingGenerator) PostConvertHook() error {
-	if err := g.prepareLaunchTemplates(); err != nil {
+	return g.PostConvertHookContext(context.Background())
+}
+
+func (g *AutoScalingGenerator) PostConvertHookContext(ctx context.Context) error {
+	if err := g.prepareLaunchTemplates(ctx); err != nil {
 		return err
 	}
 	terraformutils.EscapeResourceLiterals(g.Resources)
@@ -443,7 +447,7 @@ func scalingPolicyConfig(item map[string]any) {
 
 // Check only templates that survived filtering. SDKv2 reports the same state
 // for an unrestricted accelerator count and an explicit exclusion (max = 0).
-func (g *AutoScalingGenerator) prepareLaunchTemplates() error {
+func (g *AutoScalingGenerator) prepareLaunchTemplates(ctx context.Context) error {
 	var svc *ec2SDKReader
 	n := 0
 	for i := range g.Resources {
@@ -451,6 +455,9 @@ func (g *AutoScalingGenerator) prepareLaunchTemplates() error {
 		if r.InstanceInfo != nil && r.InstanceInfo.Type == "aws_launch_template" && r.InstanceState != nil {
 			reason, verifyCount := launchTemplateConfig(r.Item)
 			if verifyCount {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
 				if svc == nil {
 					cfg, err := g.generateConfig()
 					if err != nil {
@@ -458,7 +465,7 @@ func (g *AutoScalingGenerator) prepareLaunchTemplates() error {
 					}
 					svc = (*ec2SDKReader)(ec2.NewFromConfig(cfg))
 				}
-				excluded, err := launchTemplateExcludesAccelerators(svc, r.InstanceState.ID, r.InstanceState.Attributes["latest_version"])
+				excluded, err := launchTemplateExcludesAccelerators(ctx, svc, r.InstanceState.ID, r.InstanceState.Attributes["latest_version"])
 				if err != nil {
 					return err
 				}
@@ -484,14 +491,17 @@ func (g *AutoScalingGenerator) prepareLaunchTemplates() error {
 }
 
 // Read the immutable version the provider refreshed, never a moving alias.
-func launchTemplateExcludesAccelerators(svc *ec2SDKReader, id, version string) (bool, error) {
+func launchTemplateExcludesAccelerators(ctx context.Context, svc *ec2SDKReader, id, version string) (bool, error) {
 	number, err := strconv.ParseInt(version, 10, 64)
 	if id == "" || err != nil || number < 1 {
 		return false, fmt.Errorf("cannot verify accelerator count without a launch template ID and numeric version")
 	}
-	out, err := svc.DescribeLaunchTemplateVersions(context.TODO(), &ec2.DescribeLaunchTemplateVersionsInput{
+	out, err := svc.DescribeLaunchTemplateVersions(ctx, &ec2.DescribeLaunchTemplateVersionsInput{
 		LaunchTemplateId: &id, Versions: []string{version},
 	})
+	if ctx.Err() != nil {
+		return false, ctx.Err()
+	}
 	if err != nil {
 		if awsDenied(err) {
 			return false, fmt.Errorf("AWS denied ec2:DescribeLaunchTemplateVersions for %s version %d", id, number)

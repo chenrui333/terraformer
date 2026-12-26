@@ -206,7 +206,7 @@ func TestFastlyEmptyACLRead(t *testing.T) {
 			pm := terraformutils.NewProvidersMapping(&FastlyProvider{})
 			pm.AddService("service_v1", g)
 			report := importreport.New()
-			pm.CleanupProviders(report)
+			pm.CleanupProviders(t.Context(), report, 0)
 
 			kept := map[string]bool{}
 			for _, r := range pm.GetResourcesByService()["service_v1"] {
