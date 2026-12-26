@@ -236,13 +236,7 @@ func readNetworkInternetGateways(ctx context.Context, cfg aws.Config, account st
 			owner := aws.ToString(v.OwnerId)
 			item := networkItem(c, account, aws.ToString(v.InternetGatewayId), owner, false, nil)
 			if item != nil {
-				if v.Tags != nil {
-					tags := make(map[string]string, len(v.Tags))
-					for _, tag := range v.Tags {
-						tags[aws.ToString(tag.Key)] = aws.ToString(tag.Value)
-					}
-					item.VetControllers(tags)
-				}
+				item.VetControllers(ec2TagMap(v.Tags))
 				for _, a := range v.Attachments {
 					networkLink(item, "vpc", "aws_vpc", aws.ToString(a.VpcId), owner)
 				}

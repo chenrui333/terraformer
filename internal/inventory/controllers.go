@@ -14,24 +14,28 @@ const TagsInspected = "tags-inspected"
 
 // VetControllers records which other managers the tags name, never the tags
 // themselves. Pass nil if the response did not report tags. Only resources
-// otherwise owned by the caller are reclassified.
+// otherwise owned by the caller are reclassified. A tag that suggests another
+// manager without naming one we recognize leaves the resource uninspected.
 func (r *Resource) VetControllers(tags map[string]string) {
-	if tags == nil || r.Ownership != "account" {
+	if r == nil || tags == nil || r.Ownership != "account" {
 		return
 	}
 	var controllers []string
+	inspected := true
 	for key, value := range tags {
-		if code := controllerTag(key, value); code != "" {
+		code, clear := controllerTag(key, value)
+		if code != "" {
 			controllers = append(controllers, code)
 		}
+		inspected = inspected && clear
 	}
-	if len(controllers) == 0 {
+	if len(controllers) != 0 {
+		slices.Sort(controllers)
+		r.Ownership = "external"
+		r.Evidence = slices.Compact(controllers)
+	} else if inspected {
 		r.Evidence = append(r.Evidence, TagsInspected)
-		return
 	}
-	slices.Sort(controllers)
-	r.Ownership = "external"
-	r.Evidence = slices.Compact(controllers)
 }
 
 // KubernetesTag recognizes load balancer and cluster controllers. A shared
@@ -45,40 +49,55 @@ func KubernetesTag(key, value string) bool {
 	return strings.HasPrefix(key, "kubernetes.io/cluster/") && value == "owned"
 }
 
-func controllerTag(key, value string) string {
+// controllerTag returns a code for a recognized manager. Otherwise it reports
+// whether the tag is clear of any sign of one.
+func controllerTag(key, value string) (code string, clear bool) {
 	prefixed := func(prefixes ...string) bool {
 		return slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(key, p) })
 	}
+	switch key {
+	case "eks:nodegroup-name":
+		return "eks-nodegroup-tag", false
+	case "AmazonECSManaged":
+		return "ecs-managed-tag", false
+	case "karpenter.sh/nodepool", "karpenter.sh/nodeclaim", "karpenter.sh/provisioner-name", "karpenter.sh/managed-by", "karpenter.k8s.aws/ec2nodeclass":
+		// Users set karpenter.sh/discovery on their own subnets and groups.
+		return "karpenter-tag", false
+	}
 	switch {
 	case prefixed("aws:cloudformation:"):
-		return "cloudformation-stack-tag"
+		return "cloudformation-stack-tag", false
 	case prefixed("aws:servicecatalog:"):
-		return "service-catalog-tag"
+		return "service-catalog-tag", false
+	case prefixed("aws:eks:", "aws:ecs:", "aws:autoscaling:", "aws:elasticmapreduce:", "aws:secretsmanager:owningService", "aws:rds:primaryDB"):
+		return "aws-service-tag", false
 	case prefixed("aws:"):
-		// Only AWS can write this namespace.
-		return "aws-service-tag"
-	case key == "eks:nodegroup-name":
-		return "eks-nodegroup-tag"
-	case key == "AmazonECSManaged":
-		return "ecs-managed-tag"
-	case prefixed("karpenter.sh/", "karpenter.k8s.aws/"):
-		return "karpenter-tag"
+		// Only AWS writes this namespace, but some of its tags record an
+		// origin, such as a restored backup, rather than a manager.
+		return "", false
+	case prefixed("kubernetes.io/cluster/"):
+		// Terraform modules also mark their own resources as owned.
+		return "", value != "owned"
 	case KubernetesTag(key, value),
 		prefixed("eks:", "services.k8s.aws/", "crossplane-"),
 		prefixed("sigs.k8s.io/cluster-api-provider-aws/cluster/") && value == "owned":
-		return "kubernetes-controller-tag"
+		return "kubernetes-controller-tag", false
 	}
-	// Teams use many spellings of this convention. An unfamiliar manager
-	// also has to be reviewed before Terraform takes over.
 	name := strings.NewReplacer("-", "", "_", "").Replace(strings.ToLower(key[strings.LastIndexByte(key, '/')+1:]))
 	if name != "managedby" {
-		return ""
+		return "", true
 	}
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "terraform", "opentofu":
-		return ""
+	manager := strings.ToLower(strings.TrimSpace(value))
+	switch manager {
 	case "external-secrets":
-		return "external-secrets-tag"
+		return "external-secrets-tag", false
+	case "ack", "aws-cdk", "cdk", "cloudformation", "crossplane", "helm", "pulumi":
+		return "managed-by-tag", false
 	}
-	return "managed-by-tag"
+	for _, tool := range []string{"terraform", "tofu", "terragrunt"} {
+		if strings.Contains(manager, tool) {
+			return "", true
+		}
+	}
+	return "", false // Often a team name, but possibly a controller.
 }

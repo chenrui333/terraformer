@@ -18,8 +18,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
+	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 	"github.com/chenrui333/terraformer/internal/inventory"
 	"github.com/chenrui333/terraformer/version"
 	strict "sigs.k8s.io/json"
@@ -202,6 +204,7 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 			token = p.NextToken
 			for _, v := range p.Subnets {
 				item := addObservation(c, account, aws.ToString(v.SubnetId), "", aws.ToString(v.OwnerId), aws.ToBool(v.DefaultForAz), map[string]string{"cidr": aws.ToString(v.CidrBlock), "zone_id": aws.ToString(v.AvailabilityZoneId), "public_ip_on_launch": strconv.FormatBool(aws.ToBool(v.MapPublicIpOnLaunch))}, aws.ToString(v.VpcId))
+				item.VetControllers(ec2TagMap(v.Tags))
 				networkOwnership(item, v.DefaultForAz != nil)
 			}
 		case "aws_security_group":
@@ -216,6 +219,7 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 			for _, v := range p.SecurityGroups {
 				name := aws.ToString(v.GroupName)
 				item := addObservation(c, account, aws.ToString(v.GroupId), name, aws.ToString(v.OwnerId), name == "default", nil, aws.ToString(v.VpcId))
+				item.VetControllers(ec2TagMap(v.Tags))
 				networkOwnership(item, name != "")
 			}
 		case "aws_iam_role":
@@ -267,6 +271,7 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 					config["option_group"] = aws.ToString(v.OptionGroupMemberships[0].OptionGroupName)
 				}
 				item := addObservation(c, account, aws.ToString(v.DbiResourceId), name, account, cluster != "" || rdsForeignEngine(v.Engine), config, cluster)
+				item.VetControllers(rdsTagMap(v.TagList))
 				checkInventoryDB(item, v.DBInstanceStatus)
 				dataInstanceLinks(item, &v)
 			}
@@ -287,6 +292,7 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 				}
 				engine := aws.ToString(v.Engine)
 				item := addObservation(c, account, name, name, account, rdsForeignEngine(v.Engine), map[string]string{"engine": engine, "engine_version": aws.ToString(v.EngineVersion), "parameter_group": aws.ToString(v.DBClusterParameterGroup), "encrypted": strconv.FormatBool(aws.ToBool(v.StorageEncrypted)), "port": strconv.Itoa(int(aws.ToInt32(v.Port)))})
+				item.VetControllers(rdsTagMap(v.TagList))
 				checkInventoryDB(item, v.Status)
 				if item != nil {
 					dataClusterLinks(item, &v)
@@ -313,6 +319,29 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 		}
 		seen[next] = true
 	}
+}
+
+// The tag maps preserve nil: an omitted list does not prove a lack of tags.
+func ec2TagMap(list []ec2types.Tag) map[string]string {
+	if list == nil {
+		return nil
+	}
+	tags := make(map[string]string, len(list))
+	for _, tag := range list {
+		tags[aws.ToString(tag.Key)] = aws.ToString(tag.Value)
+	}
+	return tags
+}
+
+func rdsTagMap(list []rdstypes.Tag) map[string]string {
+	if list == nil {
+		return nil
+	}
+	tags := make(map[string]string, len(list))
+	for _, tag := range list {
+		tags[aws.ToString(tag.Key)] = aws.ToString(tag.Value)
+	}
+	return tags
 }
 
 func checkInventoryDB(item *inventory.Resource, status *string) {

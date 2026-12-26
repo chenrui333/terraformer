@@ -163,16 +163,43 @@ Use only non-secret identifiers. No destination is inferred from tags, names, ev
 
 EKS pod association, KMS alias, IAM policy, Route 53 zone and the regional targets below require a bound destination, explicit `caller-account` evidence and no conflicting controller evidence. The association's recorded cluster must agree with the ID. Add-on ownership, reserved `alias/aws/` names and missing or malformed target key IDs prevent proposals. Check that the alias has not been retargeted or recreated since discovery. A state instance with an unsupported identity of the same type also blocks proposals.
 
-Two regional types support import and same-type moves only if discovery **inspected their tags**:
+Secrets and internet gateways support import and same-type moves with further checks:
 
 | Target | Import key | Required evidence |
 | --- | --- | --- |
 | [`aws_secretsmanager_secret`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/secretsmanager/secret.go) | Secret ARN | The name agrees with the ARN. Service-managed secrets, regional replicas and secrets pending deletion are excluded. The proposal covers neither the value, the policy nor rotation. |
 | [`aws_internet_gateway`](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_internet_gateway.go) | `igw-…` | Exactly one attached VPC that the **same inventory** shows as account-owned in a complete `aws_vpc` collection. This excludes a default VPC's gateway, which EC2 does not label. Check for a separate `aws_internet_gateway_attachment`. |
 
-For these types, inventory records which other managers the tags name, never the tags: CloudFormation, Service Catalog, other reserved `aws:` tags, EKS and Kubernetes controllers, Karpenter, ECS, External Secrets (`managed-by=external-secrets`) and any `managed-by` value except Terraform or OpenTofu. Such an object is external and cannot be proposed. If the response did not report tags, or the snapshot predates this check, the proposal is withheld as `unverified_ownership_or_coverage`; rescan first. Untagged management, for example by a script, cannot be detected.
-
 A supplied ARN must name the same object, not only the same account and region.
+
+### Objects that another tool manages
+
+Importing an object that CloudFormation or a controller still reconciles gives it two owners. Where the discovery response already contains tags, inventory records **which kind of manager** they name, never the tags. No additional AWS calls or permissions are used.
+
+| Type | Response with tags | Earlier exclusions | Now |
+| --- | --- | --- | --- |
+| `aws_vpc` | `DescribeVpcs` | Default VPC | Plus tags |
+| `aws_subnet` | `DescribeSubnets` | Default subnet | Plus tags |
+| `aws_security_group` | `DescribeSecurityGroups` | Default group | Plus tags |
+| `aws_db_instance` (move only) | `DescribeDBInstances` | Cluster members, DocumentDB, Neptune | Plus tags |
+| `aws_rds_cluster` | `DescribeDBClusters` | DocumentDB, Neptune | Plus tags |
+| `aws_eks_pod_identity_association` | `DescribePodIdentityAssociation` | EKS add-on owner | Plus tags |
+| `aws_secretsmanager_secret` | `ListSecrets` | New proposal | Tags **required**; also owning service and replicas |
+| `aws_internet_gateway` | `DescribeInternetGateways` | New proposal | Tags **required**; also the VPC check |
+| `aws_iam_role` | None: [`ListRoles`](https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListRoles.html) omits tags | Service-linked and reserved paths and names | Unchanged, always with a note |
+| `aws_iam_policy` | None: [`ListPolicies`](https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListPolicies.html) omits tags | AWS-managed policies, service and reserved paths | Unchanged, always with a note |
+| `aws_kms_alias` | None: `ListAliases` has no tags | `alias/aws/` | Unchanged, always with a note |
+| `aws_route53_zone` | None: `ListHostedZones` has no tags | Linked services, private zones | Unchanged, always with a note |
+
+Recognized managers are CloudFormation, Service Catalog, EKS, ECS, Auto Scaling, load balancer and other Kubernetes controllers, ACK, Cluster API, Crossplane, Karpenter, External Secrets, and `managed-by` tags naming Pulumi, Helm or the CDK. The object becomes `external` and **no block is proposed**, including for types that earlier releases proposed regardless of tags. If the manager no longer exists, remove its tags and scan again. Reserved `aws:` tags cannot be removed by hand; detach the resource from its stack first.
+
+`note: manager_unverified` accompanies every other proposal for which discovery did not rule out a manager. The text output prints it before the block. Before using the block, check for a CloudFormation stack or controller that owns the object. The note appears when:
+
+- the API does not report tags. These proposals existed before and have a stable identity and their own service exclusions, so they remain available. One extra call per role, policy, alias or zone would need new permissions for every scan;
+- the response omitted the tag list, or the snapshot predates this check. Scan again. Secrets and gateways have no such exception and are withheld instead;
+- a tag hints at a manager without identifying one, such as `managed-by=platform-team`, `kubernetes.io/cluster/…=owned` (which Terraform modules also set) or an unfamiliar `aws:` tag.
+
+Management without tags, for example by a script, cannot be detected. An omitted tag list on a secret is not treated as "no tags": the [Secrets Manager API reference](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_SecretListEntry.html) makes the field optional without defining its absence.
 
 Two global types also support targeted import and same-type moves. For example, after verifying the account, partition and destination configuration, supply `--bind 1:aws:123456789012:global` and one of:
 

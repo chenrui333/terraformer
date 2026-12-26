@@ -37,6 +37,8 @@ type Finding struct {
 	TargetState int     `json:"target_state,omitempty"`
 	Block       string  `json:"block,omitempty"`
 	Withheld    string  `json:"withheld,omitempty"`
+	// Note qualifies a proposal that the reviewer has to complete.
+	Note string `json:"note,omitempty"`
 }
 
 type Report struct {
@@ -140,6 +142,9 @@ func (r Report) Human(w io.Writer) error {
 		}
 		if f.Withheld != "" {
 			fmt.Fprintf(&out, "  withheld: %s\n", f.Withheld)
+		}
+		if f.Note != "" {
+			fmt.Fprintf(&out, "  %s: discovery did not rule out another manager; check for a CloudFormation stack or controller before using this block\n", f.Note)
 		}
 		if f.Block != "" {
 			fmt.Fprintf(&out, "  review for state %d:\n%s\n", f.TargetState, f.Block)
@@ -525,8 +530,17 @@ func (f *Finding) classify() {
 	}
 }
 
+// Some list responses never include tags, and older snapshots do not record
+// whether they were inspected.
+const managerUnverified = "manager_unverified"
+
 func (f *Finding) suggest(t slot, r inventory.Resource, s *inventory.Snapshot, occupied map[slot]int, mixed bool) {
 	f.TargetState = t.state
+	defer func() {
+		if f.Block != "" && !slices.Contains(r.Evidence, inventory.TagsInspected) {
+			f.Note = managerUnverified
+		}
+	}()
 	canImport, canMove := ProposalEligibility(f.Type)
 	switch {
 	case f.Account != "":

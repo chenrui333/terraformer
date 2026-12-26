@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/chenrui333/terraformer/internal/inventory"
 )
 
 const inventoryIdentity = `<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123456789012</Account><Arn>arn:aws:sts::123456789012:assumed-role/a/b</Arn><UserId>AROAFIXTURE:b</UserId></GetCallerIdentityResult></GetCallerIdentityResponse>`
@@ -284,5 +286,47 @@ func TestInventoryScopeAndPagination(t *testing.T) {
 				t.Fatal("unexpected disclosure")
 			}
 		})
+	}
+}
+
+func TestInventoryObservedManagers(t *testing.T) {
+	const ec2Tag = `<tagSet><item><key>%k</key><value>private-response</value></item></tagSet>`
+	const rdsTag = `<TagList><Tag><Key>%k</Key><Value>private-response</Value></Tag></TagList>`
+	for _, tc := range []struct{ kind, body, empty, tag string }{
+		{"aws_vpc", `<DescribeVpcsResponse><vpcSet><item><vpcId>vpc-12345678</vpcId><ownerId>123456789012</ownerId><isDefault>false</isDefault>%t</item></vpcSet></DescribeVpcsResponse>`, `<tagSet/>`, ec2Tag},
+		{"aws_subnet", `<DescribeSubnetsResponse><subnetSet><item><subnetId>subnet-12345678</subnetId><vpcId>vpc-12345678</vpcId><ownerId>123456789012</ownerId><defaultForAz>false</defaultForAz>%t</item></subnetSet></DescribeSubnetsResponse>`, `<tagSet/>`, ec2Tag},
+		{"aws_security_group", `<DescribeSecurityGroupsResponse><securityGroupInfo><item><groupId>sg-12345678</groupId><groupName>app</groupName><vpcId>vpc-12345678</vpcId><ownerId>123456789012</ownerId>%t</item></securityGroupInfo></DescribeSecurityGroupsResponse>`, `<tagSet/>`, ec2Tag},
+		{"aws_rds_cluster", `<DescribeDBClustersResponse><DescribeDBClustersResult><DBClusters><DBCluster><DBClusterIdentifier>orders</DBClusterIdentifier><DBClusterArn>arn:aws:rds:us-east-1:123456789012:cluster:orders</DBClusterArn><Engine>aurora-mysql</Engine><Status>available</Status>%t</DBCluster></DBClusters></DescribeDBClustersResult></DescribeDBClustersResponse>`, `<TagList/>`, rdsTag},
+		{"aws_db_instance", `<DescribeDBInstancesResponse><DescribeDBInstancesResult><DBInstances><DBInstance><DBInstanceIdentifier>orders</DBInstanceIdentifier><DBInstanceArn>arn:aws:rds:us-east-1:123456789012:db:orders</DBInstanceArn><DbiResourceId>db-ABCDEFGHIJKLMNOPQRSTUVWXYZ</DbiResourceId><Engine>mysql</Engine><DBInstanceStatus>available</DBInstanceStatus>%t</DBInstance></DBInstances></DescribeDBInstancesResult></DescribeDBInstancesResponse>`, `<TagList/>`, rdsTag},
+	} {
+		for _, state := range []struct {
+			name, tags, ownership string
+			evidence              []string
+		}{
+			{"not reported", "", "account", []string{"caller-account"}},
+			{"untagged", tc.empty, "account", []string{"caller-account", inventory.TagsInspected}},
+			{"ordinary", strings.Replace(tc.tag, "%k", "team", 1), "account", []string{"caller-account", inventory.TagsInspected}},
+			{"managed", strings.Replace(tc.tag, "%k", "aws:cloudformation:stack-id", 1), "external", []string{"cloudformation-stack-tag"}},
+		} {
+			t.Run(tc.kind+"/"+state.name, func(t *testing.T) {
+				cfg := inventoryConfig(func(r *http.Request) (*http.Response, error) {
+					if strings.HasPrefix(r.URL.Host, "sts.") {
+						return discoveryXML(200, inventoryIdentity)
+					}
+					return discoveryXML(200, strings.Replace(tc.body, "%t", state.tags, 1))
+				})
+				s, err := scanInventory(t.Context(), cfg, cfg.Region, []string{tc.kind})
+				if err != nil {
+					t.Fatal(err)
+				}
+				c := s.Collections[0]
+				if c.Status != inventory.Complete || len(c.Resources) != 1 || c.Resources[0].Ownership != state.ownership || !slices.Equal(c.Resources[0].Evidence, state.evidence) {
+					t.Fatalf("%+v", c)
+				}
+				if raw, err := json.Marshal(s); err != nil || strings.Contains(string(raw), "private-response") {
+					t.Fatal("exported a tag value", err)
+				}
+			})
+		}
 	}
 }
