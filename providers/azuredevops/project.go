@@ -18,20 +18,15 @@ func (az *ProjectGenerator) listResources() ([]core.TeamProjectReference, error)
 	}
 	ctx := context.Background()
 	var resources []core.TeamProjectReference
-	pageArgs := core.GetProjectsArgs{}
-	pages, err := client.GetProjects(ctx, pageArgs)
-	for ; err == nil; pages, err = client.GetProjects(ctx, pageArgs) {
-		fetched := *pages
-		items := fetched.Value
-		resources = append(resources, items...)
-		if pages.ContinuationToken == "" {
-			return resources, nil
+	err := forEachContinuation(func(token *string) (string, error) {
+		page, err := client.GetProjects(ctx, core.GetProjectsArgs{ContinuationToken: token})
+		if err != nil {
+			return "", err
 		}
-		pageArgs = core.GetProjectsArgs{
-			ContinuationToken: &pages.ContinuationToken,
-		}
-	}
-	return nil, err
+		resources = append(resources, page.Value...)
+		return page.ContinuationToken, nil
+	})
+	return resources, err
 }
 
 func (az *ProjectGenerator) appendResource(resource *core.TeamProjectReference) error {
