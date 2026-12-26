@@ -70,35 +70,35 @@ func (g *TGGenerator) InitResources() error {
 }
 
 func (g *TGGenerator) discoverTransitGateways(tgclient *tg.TransitGatewayApisV1) error {
-	start := ""
-	allrecs := []tg.TransitGateway{}
-	for {
-		listTransitGatewaysOptions := &tg.ListTransitGatewaysOptions{}
-		if start != "" {
-			listTransitGatewaysOptions.Start = &start
-		}
-
-		gateways, resp, err := tgclient.ListTransitGateways(listTransitGatewaysOptions)
+	gateways, err := cursorPages(func(start *string) ([]tg.TransitGateway, string, error) {
+		list, response, err := tgclient.ListTransitGateways(&tg.ListTransitGatewaysOptions{Start: start})
 		if err != nil {
-			return fmt.Errorf("error listing Transit Gateways %w\n%s", err, resp)
+			return nil, "", fmt.Errorf("error listing Transit Gateways %w\n%s", err, response)
 		}
-		start = GetNext(gateways.Next)
-		allrecs = append(allrecs, gateways.TransitGateways...)
-		if start == "" {
-			break
+		if list.Next == nil {
+			return list.TransitGateways, "", nil
 		}
+		return list.TransitGateways, core.StringNilMapper(list.Next.Start), nil
+	})
+	if err != nil {
+		return err
 	}
-	for _, gateway := range allrecs {
+	for _, gateway := range gateways {
 		g.Resources = append(g.Resources, g.createTransitGatewayResources(*gateway.ID, *gateway.Name))
 		resourceName := g.Resources[len(g.Resources)-1:][0].ResourceName
 		var dependsOn []string
 		dependsOn = append(dependsOn,
 			"ibm_tg_gateway."+resourceName)
-		pager, err := tgclient.NewTransitGatewayConnectionsPager(&tg.ListTransitGatewayConnectionsOptions{TransitGatewayID: gateway.ID})
-		if err != nil {
-			return err
-		}
-		connections, err := pager.GetAll()
+		connections, err := cursorPages(func(start *string) ([]tg.TransitGatewayConnectionCust, string, error) {
+			list, _, err := tgclient.ListTransitGatewayConnections(&tg.ListTransitGatewayConnectionsOptions{TransitGatewayID: gateway.ID, Start: start})
+			if err != nil {
+				return nil, "", err
+			}
+			if list.Next == nil {
+				return list.Connections, "", nil
+			}
+			return list.Connections, core.StringNilMapper(list.Next.Start), nil
+		})
 		if err != nil {
 			return fmt.Errorf("error listing Transit Gateway connections: %w", err)
 		}

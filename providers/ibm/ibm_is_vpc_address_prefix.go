@@ -51,44 +51,53 @@ func (g *VPCAddressPrefixGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	start := ""
-	var allrecs []vpcv1.VPC
-	for {
-		listVpcsOptions := &vpcv1.ListVpcsOptions{}
-		if start != "" {
-			listVpcsOptions.Start = &start
-		}
-		if rg := g.Args["resource_group"].(string); rg != "" {
-			rg, err = GetResourceGroupID(apiKey, rg, region)
-			if err != nil {
-				return fmt.Errorf("error fetching Resource Group Id %w", err)
-			}
-			listVpcsOptions.ResourceGroupID = &rg
-		}
-		vpcs, response, err := vpcclient.ListVpcs(listVpcsOptions)
+	listVpcsOptions := &vpcv1.ListVpcsOptions{}
+	if rg := g.Args["resource_group"].(string); rg != "" {
+		rg, err = GetResourceGroupID(apiKey, rg, region)
 		if err != nil {
-			return fmt.Errorf("error fetching vpcs %w\n%s", err, response)
+			return fmt.Errorf("error fetching Resource Group Id %w", err)
 		}
-		start = GetNext(vpcs.Next)
-		allrecs = append(allrecs, vpcs.Vpcs...)
-		if start == "" {
-			break
-		}
+		listVpcsOptions.ResourceGroupID = &rg
+	}
+	vpcs, err := listVPCs(vpcclient, listVpcsOptions)
+	if err != nil {
+		return err
 	}
 
-	for _, vpc := range allrecs {
-		// address prefix
-		pager, err := vpcclient.NewVPCAddressPrefixesPager(&vpcv1.ListVPCAddressPrefixesOptions{VPCID: vpc.ID})
-		if err != nil {
-			return err
-		}
-		addprefixes, err := pager.GetAll()
+	// Prefix names are unique only within a VPC.
+	var vpcIDs, ids, names []string
+	for _, vpc := range vpcs {
+		prefixes, err := cursorPages(func(start *string) ([]vpcv1.AddressPrefix, string, error) {
+			list, _, err := vpcclient.ListVPCAddressPrefixes(&vpcv1.ListVPCAddressPrefixesOptions{VPCID: vpc.ID, Start: start})
+			if err != nil {
+				return nil, "", err
+			}
+			next, err := nextStart(list.Next)
+			return list.AddressPrefixes, next, err
+		})
 		if err != nil {
 			return fmt.Errorf("error fetching vpc address prefixes: %w", err)
 		}
-		for _, addprefix := range addprefixes {
-			g.Resources = append(g.Resources, g.createVPCAddressPrefixResources(*vpc.ID, *addprefix.ID, *addprefix.Name))
+		for _, prefix := range prefixes {
+			vpcIDs = append(vpcIDs, *vpc.ID)
+			ids = append(ids, *prefix.ID)
+			names = append(names, *prefix.Name)
 		}
 	}
+	for i, name := range distinctNames(names, ids) {
+		g.Resources = append(g.Resources, g.createVPCAddressPrefixResources(vpcIDs[i], ids[i], name))
+	}
 	return nil
+}
+
+func listVPCs(client *vpcv1.VpcV1, options *vpcv1.ListVpcsOptions) ([]vpcv1.VPC, error) {
+	return cursorPages(func(start *string) ([]vpcv1.VPC, string, error) {
+		options.Start = start
+		list, response, err := client.ListVpcs(options)
+		if err != nil {
+			return nil, "", fmt.Errorf("error fetching vpcs %w\n%s", err, response)
+		}
+		next, err := nextStart(list.Next)
+		return list.Vpcs, next, err
+	})
 }

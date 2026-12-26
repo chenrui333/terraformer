@@ -47,11 +47,14 @@ func (g *SSHKeyGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	pager, err := vpcclient.NewKeysPager(&vpcv1.ListKeysOptions{})
-	if err != nil {
-		return err
-	}
-	keys, err := pager.GetAll()
+	keys, err := cursorPages(func(start *string) ([]vpcv1.Key, string, error) {
+		list, _, err := vpcclient.ListKeys(&vpcv1.ListKeysOptions{Start: start})
+		if err != nil {
+			return nil, "", err
+		}
+		next, err := nextStart(list.Next)
+		return list.Keys, next, err
+	})
 	if err != nil {
 		return fmt.Errorf("error fetching SSH Keys: %w", err)
 	}

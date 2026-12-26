@@ -45,7 +45,9 @@ to change or replace healthy resources.
   `NEW_RELIC_REGION`. It always read US before.
 * **IBM Cloud:** IAM, VPC, Transit Gateway, Private DNS and CIS imports read
   every page, and every endpoint gateway. Earlier releases stopped early
-  without a warning.
+  without a warning. Incomplete or repeating pages stop the import. Endpoint
+  gateways, their IPs and address prefixes that share a name now include
+  their ID in the Terraform address; other addresses are unchanged.
 
 ### Faster and smaller
 

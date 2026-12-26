@@ -224,13 +224,13 @@ func (g *privateDNSTemplateGenerator) addInstances(endpoint, bluemixToken string
 		if err != nil {
 			return err
 		}
-		zonePager, err := zService.NewDnszonesPager(&dns.ListDnszonesOptions{
-			InstanceID: &instanceGUID,
+		zones, err := dnsPages(func(offset *int64) ([]dns.Dnszone, *dns.PaginationRef, error) {
+			list, _, err := zService.ListDnszones(&dns.ListDnszonesOptions{InstanceID: &instanceGUID, Offset: offset})
+			if err != nil {
+				return nil, nil, err
+			}
+			return list.Dnszones, list.Next, nil
 		})
-		if err != nil {
-			return err
-		}
-		zones, err := zonePager.GetAll()
 		if err != nil {
 			return fmt.Errorf("error Listing Zones %w", err)
 		}
@@ -255,14 +255,15 @@ func (g *privateDNSTemplateGenerator) addInstances(endpoint, bluemixToken string
 			}
 
 			// Resource Records
-			recordPager, err := zService.NewResourceRecordsPager(&dns.ListResourceRecordsOptions{
-				InstanceID: &instanceGUID,
-				DnszoneID:  &zoneID,
+			records, err := dnsPages(func(offset *int64) ([]dns.ResourceRecord, *dns.PaginationRef, error) {
+				list, _, err := zService.ListResourceRecords(&dns.ListResourceRecordsOptions{
+					InstanceID: &instanceGUID, DnszoneID: &zoneID, Offset: offset,
+				})
+				if err != nil {
+					return nil, nil, err
+				}
+				return list.ResourceRecords, list.Next, nil
 			})
-			if err != nil {
-				return err
-			}
-			records, err := recordPager.GetAll()
 			if err != nil {
 				return fmt.Errorf("error Listing Resource Records %w", err)
 			}
@@ -273,14 +274,15 @@ func (g *privateDNSTemplateGenerator) addInstances(endpoint, bluemixToken string
 			}
 
 			// GLB Records
-			glbPager, err := zService.NewLoadBalancersPager(&dns.ListLoadBalancersOptions{
-				InstanceID: &instanceGUID,
-				DnszoneID:  &zoneID,
+			glbs, err := dnsPages(func(offset *int64) ([]dns.LoadBalancer, *dns.PaginationRef, error) {
+				list, _, err := zService.ListLoadBalancers(&dns.ListLoadBalancersOptions{
+					InstanceID: &instanceGUID, DnszoneID: &zoneID, Offset: offset,
+				})
+				if err != nil {
+					return nil, nil, err
+				}
+				return list.LoadBalancers, list.Next, nil
 			})
-			if err != nil {
-				return err
-			}
-			glbs, err := glbPager.GetAll()
 			if err != nil {
 				return fmt.Errorf("error Listing GLBs %w", err)
 			}
@@ -290,13 +292,13 @@ func (g *privateDNSTemplateGenerator) addInstances(endpoint, bluemixToken string
 			}
 		}
 		// Monitor Records
-		monitorPager, err := zService.NewMonitorsPager(&dns.ListMonitorsOptions{
-			InstanceID: &instanceGUID,
+		monitors, err := dnsPages(func(offset *int64) ([]dns.Monitor, *dns.PaginationRef, error) {
+			list, _, err := zService.ListMonitors(&dns.ListMonitorsOptions{InstanceID: &instanceGUID, Offset: offset})
+			if err != nil {
+				return nil, nil, err
+			}
+			return list.Monitors, list.Next, nil
 		})
-		if err != nil {
-			return err
-		}
-		monitors, err := monitorPager.GetAll()
 		if err != nil {
 			return fmt.Errorf("error Listing GLB Monitor %w", err)
 		}
@@ -307,13 +309,13 @@ func (g *privateDNSTemplateGenerator) addInstances(endpoint, bluemixToken string
 		}
 
 		// Pool Records
-		poolPager, err := zService.NewPoolsPager(&dns.ListPoolsOptions{
-			InstanceID: &instanceGUID,
+		pools, err := dnsPages(func(offset *int64) ([]dns.Pool, *dns.PaginationRef, error) {
+			list, _, err := zService.ListPools(&dns.ListPoolsOptions{InstanceID: &instanceGUID, Offset: offset})
+			if err != nil {
+				return nil, nil, err
+			}
+			return list.Pools, list.Next, nil
 		})
-		if err != nil {
-			return err
-		}
-		pools, err := poolPager.GetAll()
 		if err != nil {
 			return fmt.Errorf("error Listing GLB Pools %w", err)
 		}

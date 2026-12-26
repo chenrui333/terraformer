@@ -3,7 +3,6 @@
 package ibm
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -12,7 +11,10 @@ import (
 	bluemix "github.com/IBM-Cloud/bluemix-go"
 	"github.com/IBM-Cloud/bluemix-go/api/iamuum/iamuumv2"
 	"github.com/IBM-Cloud/bluemix-go/api/usermanagement/usermanagementv2"
-	"github.com/IBM-Cloud/bluemix-go/bmxerror"
+	"github.com/IBM-Cloud/bluemix-go/authentication"
+	"github.com/IBM-Cloud/bluemix-go/client"
+	bxhttp "github.com/IBM-Cloud/bluemix-go/http"
+	"github.com/IBM-Cloud/bluemix-go/rest"
 	"github.com/IBM-Cloud/bluemix-go/session"
 	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/platform-services-go-sdk/iamidentityv1"
@@ -200,13 +202,8 @@ func (g *IAMGenerator) InitResources() error {
 }
 
 func (g *IAMGenerator) addUserPolicies(sess *session.Session, accountID string) error {
-	userManagementAPI, err := usermanagementv2.New(sess)
+	users, err := listUsers(sess, accountID)
 	if err != nil {
-		return err
-	}
-	users, err := userManagementAPI.UserInvite().ListUsers(accountID)
-	var failure bmxerror.RequestFailure
-	if err != nil && (!errors.As(err, &failure) || failure.StatusCode() != http.StatusNotFound) {
 		return fmt.Errorf("error retrieving users: %w", err)
 	}
 	policyClient, err := sessionPolicyClient(sess)
@@ -231,6 +228,47 @@ func (g *IAMGenerator) addUserPolicies(sess *session.Session, accountID string) 
 	return nil
 }
 
+// listUsers sends the requests of usermanagementv2's ListUsers, which cannot
+// tell a missing directory from a missing later page. An account without a
+// directory has no users.
+func listUsers(sess *session.Session, accountID string) ([]usermanagementv2.UserInfo, error) {
+	config := sess.Config.Copy()
+	if config.HTTPClient == nil {
+		config.HTTPClient = bxhttp.NewHTTPClient(config)
+	}
+	refresher, err := authentication.NewIAMAuthRepository(config, &rest.Client{
+		DefaultHeader: http.Header{"User-Agent": []string{bxhttp.UserAgent()}},
+		HTTPClient:    config.HTTPClient,
+	})
+	if err != nil {
+		return nil, err
+	}
+	endpoint, err := config.EndpointLocator.UserManagementEndpoint()
+	if err != nil {
+		return nil, err
+	}
+	config.Endpoint = &endpoint
+	directory := client.New(config, bluemix.UserManagement, refresher)
+	return cursorPages(func(next *string) ([]usermanagementv2.UserInfo, string, error) {
+		path := "/v2/accounts/" + accountID + "/users"
+		if next != nil {
+			path = *next
+		}
+		var page struct {
+			NextURL   string                      `json:"next_url"`
+			Resources []usermanagementv2.UserInfo `json:"resources"`
+		}
+		response, err := directory.Get(path, &page) //nolint:bodyclose // The client reads and closes the body.
+		if next == nil && response.StatusCode == http.StatusNotFound {
+			return nil, "", nil
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		return page.Resources, page.NextURL, nil
+	})
+}
+
 // sessionPolicyClient uses the endpoints configured for the session's own clients.
 func sessionPolicyClient(sess *session.Session) (*iampolicymanagementv1.IamPolicyManagementV1, error) {
 	policyURL, err := sess.Config.EndpointLocator.IAMPAPEndpoint()
@@ -252,11 +290,17 @@ func sessionPolicyClient(sess *session.Session) (*iampolicymanagementv1.IamPolic
 
 // listPolicies reads every page; IAM returns 50 policies at a time by default.
 func listPolicies(client *iampolicymanagementv1.IamPolicyManagementV1, options iampolicymanagementv1.ListPoliciesOptions) ([]iampolicymanagementv1.PolicyTemplateMetaData, error) {
-	pager, err := client.NewPoliciesPager(&options)
-	if err != nil {
-		return nil, err
-	}
-	return pager.GetAll()
+	return cursorPages(func(start *string) ([]iampolicymanagementv1.PolicyTemplateMetaData, string, error) {
+		options.Start = start
+		list, _, err := client.ListPolicies(&options)
+		if err != nil {
+			return nil, "", err
+		}
+		if list.Next == nil {
+			return list.Policies, "", nil
+		}
+		return list.Policies, core.StringNilMapper(list.Next.Start), nil
+	})
 }
 
 func (g *IAMGenerator) addAccessGroups(sess *session.Session, accountID string) error {
@@ -339,36 +383,31 @@ func (g *IAMGenerator) addServiceIDsAndAccountPolicies(accountID string) error {
 		return err
 	}
 
-	start := ""
-	allrecs := []iamidentityv1.ServiceID{}
-	var pg int64 = 100
-
-	for {
-		listServiceIDOptions := iamidentityv1.ListServiceIdsOptions{
-			AccountID: &accountID,
-			Pagesize:  &pg,
-		}
-		if start != "" {
-			listServiceIDOptions.Pagetoken = &start
-		}
-
-		serviceIDs, resp, err := iamIDClient.ListServiceIds(&listServiceIDOptions)
-		if err != nil {
-			return fmt.Errorf("[ERROR] Error listing Service Ids %w %s", err, resp)
-		}
-		start = GetNextIAM(serviceIDs.Next)
-		allrecs = append(allrecs, serviceIDs.Serviceids...)
-		if start == "" {
-			break
-		}
+	serviceIDs, err := listServiceIDs(iamIDClient, accountID)
+	if err != nil {
+		return err
 	}
-	if err := g.addServicePolicies(iamPolicyClient, accountID, allrecs); err != nil {
+	if err := g.addServicePolicies(iamPolicyClient, accountID, serviceIDs); err != nil {
 		return err
 	}
 	if err := g.addAuthPolicies(iamPolicyClient, accountID); err != nil {
 		return err
 	}
 	return g.addCustomRoles(iamPolicyClient, accountID)
+}
+
+func listServiceIDs(identity *iamidentityv1.IamIdentityV1, accountID string) ([]iamidentityv1.ServiceID, error) {
+	var pageSize int64 = 100
+	return cursorPages(func(token *string) ([]iamidentityv1.ServiceID, string, error) {
+		list, response, err := identity.ListServiceIds(&iamidentityv1.ListServiceIdsOptions{
+			AccountID: &accountID, Pagesize: &pageSize, Pagetoken: token,
+		})
+		if err != nil {
+			return nil, "", fmt.Errorf("[ERROR] Error listing Service Ids %w %s", err, response)
+		}
+		next, err := core.GetQueryParam(list.Next, "pagetoken")
+		return list.Serviceids, core.StringNilMapper(next), err
+	})
 }
 
 func (g *IAMGenerator) addServicePolicies(iamPolicyClient *iampolicymanagementv1.IamPolicyManagementV1, accountID string, services []iamidentityv1.ServiceID) error {

@@ -124,11 +124,14 @@ func (g *LBGenerator) InitResources() error {
 	}
 	var allrecs []vpcv1.LoadBalancer
 
-	pager, err := vpcclient.NewLoadBalancersPager(&vpcv1.ListLoadBalancersOptions{})
-	if err != nil {
-		return err
-	}
-	lbs, err := pager.GetAll()
+	lbs, err := cursorPages(func(start *string) ([]vpcv1.LoadBalancer, string, error) {
+		list, _, err := vpcclient.ListLoadBalancers(&vpcv1.ListLoadBalancersOptions{Start: start})
+		if err != nil {
+			return nil, "", err
+		}
+		next, err := nextStart(list.Next)
+		return list.LoadBalancers, next, err
+	})
 	if err != nil {
 		return fmt.Errorf("error fetching load balancers: %w", err)
 	}
