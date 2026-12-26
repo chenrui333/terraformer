@@ -462,7 +462,12 @@ func launchTemplateConfig(item map[string]any) {
 			"on_demand_max_price_percentage_over_lowest_price", "spot_max_price_percentage_over_lowest_price")
 		for name := range requirements {
 			for _, limits := range nestedBlocks(requirements, name) {
-				deleteZeroArguments(limits, "min")
+				// These minimums are required, so EC2 always returns them.
+				// Keep zero, which means no minimum, although the provider
+				// rejects it: an omitted argument would hide the cause.
+				if name != "memory_mib" && name != "vcpu_count" {
+					deleteZeroArguments(limits, "min")
+				}
 				// A maximum of zero accelerators excludes them. With a
 				// minimum, zero can only mean that no maximum is set.
 				if _, bounded := limits["min"]; name != "accelerator_count" || bounded {
