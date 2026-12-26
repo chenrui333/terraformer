@@ -298,6 +298,30 @@ the import instead. The import also fails while a selected Cloud SQL instance or
 Cloud Run service is being created, updated, maintained or deleted. Retry it
 later: output without that object would make Terraform plan to destroy it.
 
+Terraformer also skips `gke-` instances and Cloud Composer clusters. Selecting
+one by ID or name fails the import. A cluster name that also matches one of your
+own clusters imports yours and logs the Composer cluster.
+
+GKE, Cloud Functions, Memorystore and BigQuery imports fail while Google reports
+a selected location as unreachable. Retry later.
+
+#### Names shared across locations
+
+`gke` imports the clusters of each selected region and its zones.
+`--regions=global`, the default, imports every location except the regions listed
+beside it. A filter that selects only clusters outside all selected regions
+fails.
+
+Clusters, instances and zonal instance group managers can share a name across
+locations. Terraformer then adds the location to their ID. Filters accept the
+name, which selects all of them, or the full ID, such as
+`projects/PROJECT/zones/ZONE/instances/NAME`.
+
+An address gets the location only if several objects of that name remain after
+filtering. An object that a filter selects alone keeps its plain address. In the
+same way, BigQuery datasets or tables that share a friendly name use their IDs
+as addresses.
+
 #### Regional SSL certificates
 
 `regionSslCertificates` logs regional certificates but does not import them.

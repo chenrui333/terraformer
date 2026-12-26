@@ -65,7 +65,10 @@ type InstanceState struct {
 	// Final tfstate output writes this payload as TfInstanceV4.Attributes.
 	TypedAttributes        json.RawMessage `json:"typed_attributes,omitempty"`
 	typedAttributesFlatmap map[string]string
-	Meta                   map[string]interface{}
+	// SensitivePaths are encoded as in a version 4 state file. Resources of one
+	// type can share them.
+	SensitivePaths []json.RawMessage `json:"sensitive_paths,omitempty"`
+	Meta           map[string]interface{}
 	// Provider-owned metadata belongs in tfstate only, never in editable plans.
 	Private  []byte            `json:"-"`
 	Identity *ResourceIdentity `json:"-"`

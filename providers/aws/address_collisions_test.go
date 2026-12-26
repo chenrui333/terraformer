@@ -22,6 +22,10 @@ func TestAWSJoinedNameCollisions(t *testing.T) {
 		{"aws_iam_user_policy", "app_prod_read", "app:prod_read", "app_prod:read", func() cleaner { return &IamGenerator{} }},
 		{"aws_iam_group_policy", "app_prod_read", "app:prod_read", "app_prod:read", func() cleaner { return &IamGenerator{} }},
 		{"aws_lambda_alias", "worker_blue_prod", "worker/blue_prod", "worker_blue/prod", func() cleaner { return &LambdaGenerator{} }},
+		{"aws_organizations_account", "sandbox", "111111111111", "222222222222", func() cleaner { return &OrganizationGenerator{} }},
+		{"aws_organizations_organizational_unit", "prod", "ou-root-11111111", "ou-root-22222222", func() cleaner { return &OrganizationGenerator{} }},
+		{"aws_emr_cluster", "etl", "j-1", "j-2", func() cleaner { return &EmrGenerator{} }},
+		{"aws_dx_connection", "office", "dxcon-1", "dxcon-2", func() cleaner { return &DirectConnectGenerator{} }},
 	} {
 		t.Run(tc.typ, func(t *testing.T) {
 			clean := func(filters []string, ids ...string) map[string]string {

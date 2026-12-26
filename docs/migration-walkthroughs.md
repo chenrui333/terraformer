@@ -226,6 +226,32 @@ Clean up that state, then resume. The final capture aligns only after both topic
 review interrupted/6-resumed --format summary
 ```
 
+## Roll back a move that two workspaces both claim
+
+In `rollback-claims/` the source `data` workspace took two tables over from `core` before the move. The second wave created the destination carts table, then failed before recording it. That table has no owner. Expect exit **2**:
+
+```sh
+progress rollback-claims/1-first-wave rollback-claims/2-partly-applied
+```
+
+The rollback deletes the new table and restores the `core` state from a backup that is older than the split. Now `core` and `data` both claim the two source tables, and either workspace could change or destroy them. The gate counts two conflicts. Expect exit **7**:
+
+```sh
+terraformer assess --manifest rollback-claims/3-rolled-back/assess.json --format markdown --fail-on ownership-conflicts
+```
+
+Do not run a plan in either workspace yet. Remove the restored claim from `core`, one table at a time. After the first, the orders table has one owner but the gate still fails on carts. Expect exit **7**:
+
+```sh
+terraformer assess --manifest rollback-claims/4-one-claim-removed/assess.json --format markdown --fail-on ownership-conflicts
+```
+
+With both claims removed the gate passes. The rollback is complete but the migration is not: carts and notices still have no destination. Expect exit **0**:
+
+```sh
+terraformer assess --manifest rollback-claims/5-single-owners/assess.json --format markdown --fail-on ownership-conflicts
+```
+
 ## Reject stale and conflicting evidence
 
 `stale-evidence/` starts aligned. The second capture pairs a new source scan with the old destination file. The review alone still exits 0 because it does not judge the age of its inputs. The diff does not accept the reused scan. Expect exit **3**:

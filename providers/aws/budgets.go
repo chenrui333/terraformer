@@ -34,18 +34,24 @@ func (g *BudgetsGenerator) InitResources() error {
 	if e != nil {
 		return e
 	}
-	budgetsSvc := budgets.NewFromConfig(config)
+	budgetsSvc := (*budgetsSDKReader)(budgets.NewFromConfig(config))
 
 	account, err := g.getAccountNumber(config)
 	if err != nil {
 		return err
 	}
 
-	output, err := budgetsSvc.DescribeBudgets(context.TODO(), &budgets.DescribeBudgetsInput{AccountId: account})
-	if err != nil {
-		return err
+	seen := awsPageTokens{}
+	p := budgets.NewDescribeBudgetsPaginator(budgetsSvc, &budgets.DescribeBudgetsInput{AccountId: account})
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.TODO())
+		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeBudgets", page.NextToken, false); err != nil {
+			return err
+		}
+		g.Resources = append(g.Resources, g.createResources(page.Budgets, account)...)
 	}
-
-	g.Resources = g.createResources(output.Budgets, account)
 	return nil
 }

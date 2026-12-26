@@ -11,6 +11,7 @@ import tempfile
 import urllib.request
 
 PINS = Path(__file__).with_name('pins.json')
+DECISIONS = Path(__file__).with_name('sensitive.json')
 
 
 def catalog(source):
@@ -99,8 +100,36 @@ def verify(schema, types, baseline=None):
             yield from changes(baseline['resource_schemas'][kind]['block'], block, kind)
 
 
+def sensitive_arguments(schema, types):
+    """List the sensitive arguments that generated configuration could contain."""
+    def walk(block, path):
+        for name, item in block.get('attributes', {}).items():
+            if item.get('sensitive'):
+                if (item.get('optional') or item.get('required')) and not item.get('write_only'):
+                    yield path + name
+            elif 'nested_type' in item:
+                yield from walk(item['nested_type'], path + name + '.')
+        for name, item in block.get('block_types', {}).items():
+            yield from walk(item['block'], path + name + '.')
+    for kind in types:
+        yield from walk(schema.get('resource_schemas', {}).get(kind, {}).get('block') or {}, kind + '.')
+
+
+def decision_errors(table, name, required):
+    # Both Google providers have the same sensitive arguments.
+    marked, unmarked = ({kind + '.' + path for kind, paths in table[group].get(name.removesuffix('-beta'), {}).items() for path in paths}
+                        for group in ('marked', 'unmarked'))
+    for path in sorted(required - marked - unmarked):
+        yield path + ': sensitive argument without a decision in sensitive.json'
+    for path in sorted(required & unmarked):
+        yield path + ': now marked by the provider; move its decision to "marked"'
+    for path in sorted(marked - required - unmarked):
+        yield path + ': decision for an argument that is no longer sensitive or supported'
+
+
 def main():
     pins = json.loads(PINS.read_text())
+    decisions = json.loads(DECISIONS.read_text())
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('inventory', type=Path)
     parser.add_argument('--provider', choices=sorted(pins))
@@ -126,6 +155,7 @@ def main():
                 protocols[pin[key]['version']] = pin[key].get('protocol', pin['protocol'])
         if not versions or set(versions.values()) != set(protocols):
             raise ValueError(f'{name}: regenerate the inventory after changing pins')
+        sensitive = set()
         for version in sorted(set(versions.values())):
             if protocols[version] not in releases.get(version, []):
                 raise ValueError(f'{source} {version}: missing pinned protocol {protocols[version]}')
@@ -133,6 +163,7 @@ def main():
             primary = version == pin['version']
             print(source, version, len(types), 'managed types', flush=True)
             schema = exported_schema(terraform, source, version, args.mirror if primary else None)
+            sensitive.update(sensitive_arguments(schema, types))
             errors = list(verify(schema, types))
             failures.extend(f'{source} {version}: {err}' for err in errors)
             if args.candidate and primary and not errors:
@@ -140,6 +171,7 @@ def main():
                     raise ValueError('candidate must be a published stable v5/v6 protocol provider')
                 candidate = exported_schema(terraform, source, args.candidate)
                 failures.extend(f'{source} {args.candidate}: {err}' for err in verify(candidate, types, schema))
+        failures.extend(f'{source}: {err}' for err in decision_errors(decisions, name, sensitive))
     if failures:
         raise SystemExit('\n'.join(failures))
 
