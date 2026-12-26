@@ -126,7 +126,7 @@ resource types, not additional selectors.
     * `ibm_cd_tekton_pipeline_property`
         * Secure properties are skipped, or rejected if selected by exact ID, unless they use a secret reference. IBM Cloud returns a hash, and any update would store it. The same applies to trigger properties.
     * `ibm_cd_tekton_pipeline_trigger`
-        * Generic webhooks with a secret are skipped together with their properties, like tools with a credential.
+        * Generic webhooks with a secret are skipped in the same way, together with their properties. Properties are also skipped if a filter leaves out their trigger.
     * `ibm_cd_tekton_pipeline_trigger_property`
     * `ibm_cd_toolchain_tool_appconfig`
     * `ibm_cd_toolchain_tool_artifactory`
