@@ -77,7 +77,8 @@ func inventoryClusterProviders(ctx context.Context, cfg aws.Config, account stri
 				c.Status = inventory.Incomplete
 			}
 			c.Resources = append(c.Resources, r)
-			if err != nil {
+			// The names are known, and later clusters have their own read.
+			if err != nil && (ctx.Err() != nil || awsCredentialRefreshFailed(err)) {
 				return nil, err
 			}
 		}

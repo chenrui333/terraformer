@@ -103,6 +103,39 @@ func TestInventoryClusterProvidersPartialReads(t *testing.T) {
 	}
 }
 
+// Each cluster has its own provider read, so one refusal says nothing about the
+// clusters after it, on the same page or a later one.
+func TestInventoryClusterProvidersFailureIsolated(t *testing.T) {
+	const pool = `,"capacityProviders":["pool"],"defaultCapacityProviderStrategy":[]`
+	lists := 0
+	c := computeFixture(t, "aws_ecs_cluster_capacity_providers", func(r *http.Request) (*http.Response, error) {
+		switch op := ecsOperation(r); op {
+		case "ListClusters":
+			if lists++; lists == 1 {
+				return discoveryXML(200, `{"clusterArns":["`+testECS+`cluster/a","`+testECS+`cluster/b"],"nextToken":"more"}`)
+			}
+			return discoveryXML(200, `{"clusterArns":["`+testECS+`cluster/c"]}`)
+		case "DescribeClusters":
+			if lists == 1 {
+				return discoveryXML(200, `{"clusters":[`+testCluster("a", pool)+`,`+testCluster("b", strings.Replace(pool, "pool", "FARGATE", 1))+`]}`)
+			}
+			return discoveryXML(200, `{"clusters":[`+testCluster("c", pool)+`]}`)
+		}
+		if lists == 1 {
+			return discoveryXML(400, `{"__type":"AccessDeniedException","message":"private-response"}`)
+		}
+		return discoveryXML(200, `{"capacityProviders":[{"name":"pool","capacityProviderArn":"`+testECS+`capacity-provider/pool"}]}`)
+	})
+	if c.Status != inventory.Incomplete || len(c.Resources) != 3 {
+		t.Fatalf("lost a readable cluster: %+v", c)
+	}
+	for i, links := range []int{1, 1, 2} {
+		if r := c.Resources[i]; r.Config["capacity_providers"] == "" || len(r.Links) != links {
+			t.Errorf("%s: %+v", r.ID, r)
+		}
+	}
+}
+
 func TestInventoryClusterProvidersFields(t *testing.T) {
 	const kind = "aws_ecs_cluster_capacity_providers"
 	checkFieldRows(t, kind, []fieldRow{
