@@ -1099,19 +1099,42 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
 #### Recover organization state
 
 Terraformer 0.20.0 and earlier wrote an `aws_organizations_organization`
-resource for every member account. All of them refer to one organization, so
-destroying any of them can delete it. Do not run `apply` or `destroy` until the
-last step is clean.
+resource for every account in the organization. All of them refer to one
+organization, so destroying any of them can delete it. Do not run `apply` or
+`destroy` until the last step shows no changes.
 
 1. Back up the state: `terraform state pull > backup.tfstate`.
-2. List the resources: `terraform state list | grep '^aws_organizations_organization\.'`.
-3. Run `terraform state rm ADDRESS` for each one. This changes the state, not AWS.
-4. Remove all those blocks and their outputs. Add one block with
-   `lifecycle { prevent_destroy = true }`. Where a reference meant an account,
-   point it to the matching `aws_organizations_account`.
-5. Import the organization once:
-   `terraform import aws_organizations_organization.NAME "$(aws organizations describe-organization --query Organization.Id --output text)"`.
-6. Continue only if the plan creates, replaces and destroys nothing.
+2. List the resources, including those in modules:
+   `terraform state list | grep 'aws_organizations_organization\.'`.
+   Ignore data sources, which have `data.` before the type.
+3. Run `terraform state rm 'ADDRESS'` for each one. This changes the state, not AWS.
+4. Keep exactly one of the generated blocks. Remove the others and their outputs.
+   In the block you keep:
+    * Keep `feature_set`, `aws_service_access_principals` and
+      `enabled_policy_types` as generated.
+    * Do not set `return_organization_only`. With it, the provider stops reading
+      those lists, so a plan no longer shows that they differ from AWS.
+    * Add `lifecycle { prevent_destroy = true }`.
+
+   Where a reference to a removed block meant an account, point it to the
+   matching `aws_organizations_account`.
+5. Import the organization into that block, with credentials of the management
+   account. The provider rejects any other organization's ID:
+   `terraform import 'ADDRESS' "$(aws organizations describe-organization --query Organization.Id --output text)"`.
+6. Run `terraform plan`. Continue only if it shows **no changes at all** to
+   `aws_organizations_organization`, including updates in place.
+
+An update in place is dangerous here, and `prevent_destroy` does not stop it.
+Terraform disables every service principal and policy type that is in AWS but
+missing from the block. Services then lose their access to the organization, and
+AWS [detaches all policies of a disabled type](https://docs.aws.amazon.com/organizations/latest/userguide/disable-policy-type.html).
+If service control policies are enabled again, only `FullAWSAccess` is attached.
+A missing `feature_set` means `ALL`, which starts enabling all features in an
+organization that has only consolidated billing.
+
+If the plan shows an update, the settings changed after the block was generated.
+Run `terraform state show 'ADDRESS'`, copy those three arguments into the block,
+and plan again. Do not apply the update to make it go away.
 
 #### Global services
 
