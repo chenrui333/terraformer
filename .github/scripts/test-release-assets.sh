@@ -96,7 +96,7 @@ for target in {linux,darwin,windows}-{amd64,arm64}; do
   if [[ "$target" == windows-* ]]; then
     suffix=.exe
   else
-    printf 'terraformer-all-%s\t%d\n' "$target" $((330 * 1048576))
+    printf 'terraformer-all-%s\t%d\n' "$target" $((198 * 1048576))
   fi
   printf 'terraformer-aws-%s%s\t%d\n' "$target" "$suffix" $((80 * 1048576))
   printf '%s\t%d\n' "terraformer-a-$target$suffix" $((20 * 1048576)) \
@@ -118,7 +118,7 @@ assert_size_failure() {
   fi
   grep -Fq "$2" log || { cat log >&2; exit 1; }
 }
-assert_size_failure "/all-linux-arm64/s/[0-9]*$/$((330 * 1048576 + 1))/" 'exceeds 330 MiB'
+assert_size_failure "/all-linux-arm64/s/[0-9]*$/$((198 * 1048576 + 1))/" 'exceeds 198 MiB'
 assert_size_failure "/aws-linux-arm64/s/[0-9]*$/$((80 * 1048576 + 1))/" 'exceeds 80 MiB'
 assert_size_failure "/b-linux-arm64/s/[0-9]*$/$((22 * 1048576 + 1))/" 'single-provider median'
 assert_size_failure "/a-windows-amd64/s/[0-9]*$/$((70 * 1048576 + 1))/" 'exceeds 70 MiB'

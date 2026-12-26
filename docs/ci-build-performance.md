@@ -201,6 +201,18 @@ Look for a build tag or a narrower import before accepting it.
 `TestReleaseTagsAgree` rejects a build, qualification or documentation
 command with other tags.
 
+[Run 51998532011](https://github.com/chenrui333/terraformer/actions/runs/51998532011)
+compared v0.20.0 with this change on one Linux/amd64 runner. Replay output
+was byte-identical.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| `all` | 331.98 MiB | 196.71 MiB |
+| IBM only | 39.71 MiB | 28.21 MiB |
+| Octopus Deploy only | 29.89 MiB | 23.47 MiB |
+| `terraformer version`, `all`, median of 21 | 43.6 ms, 135.1 MiB | 37.7 ms, 108.3 MiB |
+| 100,000-row fresh replay, median of 5 | 2.52 s, 441 MiB | 2.53 s, 388 MiB |
+
 Kubernetes now uses client-go's versioned scheme and metadata lists for
 native resource identity. Dedicated data, taint, default account and
 cluster identity readers still use typed core clients. Dynamic manifest
@@ -252,7 +264,7 @@ rounded up for small allocation counts.
 **Installed bytes.** Snapshot and tag builds check the verified raw
 executables before the draft job can start. Limits are per target, in MiB
 (1,048,576 bytes), compared before rounding. The table shows the
-baseline and ceiling: [49145744237](https://github.com/chenrui333/terraformer/actions/runs/49145744237)
+baseline and ceiling: [51998532011](https://github.com/chenrui333/terraformer/actions/runs/51998532011)
 for `all`, [50949580354](https://github.com/chenrui333/terraformer/actions/runs/50949580354)
 for the others. Each non-AWS single-provider binary is also capped at 70 MiB
 (largest baseline 61.34 MiB). Medians include AWS but exclude `all`.
@@ -261,10 +273,10 @@ and checksum gates without applying today's ceilings retroactively.
 
 | Target | all | AWS | Median single-provider |
 | --- | ---: | ---: | ---: |
-| darwin/amd64 | 344.56 / 365 | 82.73 / 89 | 22.58 / 24 |
-| darwin/arm64 | 324.72 / 345 | 78.19 / 84 | 21.25 / 23 |
-| linux/amd64 | 331.83 / 350 | 79.20 / 85 | 21.80 / 24 |
-| linux/arm64 | 309.50 / 330 | 74.13 / 80 | 20.31 / 22 |
+| darwin/amd64 | 205.56 / 220 | 82.73 / 89 | 22.58 / 24 |
+| darwin/arm64 | 194.30 / 208 | 78.19 / 84 | 21.25 / 23 |
+| linux/amd64 | 196.71 / 210 | 79.20 / 85 | 21.80 / 24 |
+| linux/arm64 | 184.00 / 198 | 74.13 / 80 | 20.31 / 22 |
 | windows/amd64 | — | 81.55 / 88 | 22.46 / 24 |
 | windows/arm64 | — | 75.45 / 81 | 20.67 / 22 |
 
