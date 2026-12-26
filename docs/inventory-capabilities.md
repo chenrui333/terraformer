@@ -46,7 +46,7 @@ parallel changes, use the artifact from the combined revision, not either branch
 
 | Type | Offline | Full | Core | Empty | Compare | Drift fields | Match | Import proposal | Move proposal | Importer | Plan fixture |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Total** | 121 | 121 | 6 | 121 | 121 | 288 | 121 | 11 | 12 | 116 | 115 |
+| **Total** | 121 | 121 | 6 | 121 | 121 | 288 | 121 | 12 | 13 | 116 | 115 |
 | `aws_acm_certificate` | yes | yes | no | yes | yes | 7 | yes | no | no | yes | yes |
 | `aws_autoscaling_group` | yes | yes | no | yes | yes | 3 | yes | no | no | yes | yes |
 | `aws_autoscaling_policy` | yes | yes | no | yes | yes | 2 | yes | no | no | yes | yes |
@@ -86,7 +86,7 @@ parallel changes, use the artifact from the combined revision, not either branch
 | `aws_ecs_service` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_ecs_task_definition` | yes | yes | no | yes | yes | 1 | yes | no | no | yes | yes |
 | `aws_efs_access_point` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | yes |
-| `aws_efs_file_system` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | yes |
+| `aws_efs_file_system` | yes | yes | no | yes | yes | 0 | yes | yes | yes | yes | yes |
 | `aws_efs_mount_target` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | yes |
 | `aws_efs_replication_configuration` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | yes |
 | `aws_egress_only_internet_gateway` | yes | yes | no | yes | yes | 0 | yes | no | no | yes | yes |

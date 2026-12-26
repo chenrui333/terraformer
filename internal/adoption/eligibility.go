@@ -18,7 +18,7 @@ func ProposalEligibility(typ string) (canImport, canMove bool) {
 	}
 	switch typ {
 	case "aws_eks_pod_identity_association", "aws_kms_alias", "aws_iam_policy", "aws_route53_zone",
-		"aws_internet_gateway", "aws_secretsmanager_secret":
+		"aws_internet_gateway", "aws_secretsmanager_secret", "aws_efs_file_system":
 		return spec.ImportByID, true
 	default:
 		original := originalType(typ)
@@ -45,10 +45,12 @@ func verifiedTarget(typ string, r inventory.Resource, s *inventory.Snapshot) boo
 			return false
 		}
 		path = strings.ToLower(path)
-		return len(r.Evidence) > 0 && !strings.HasPrefix(path, "/service-role/") &&
+		return callerProven(r) && !strings.HasPrefix(path, "/service-role/") &&
 			!strings.HasPrefix(path, "/aws-service-role/") && !strings.HasPrefix(path, "/aws-reserved/")
 	case "aws_route53_zone":
-		return len(r.Evidence) > 0 && r.Name != "" && r.Config["private"] == "false"
+		return callerProven(r) && r.Name != "" && r.Config["private"] == "false"
+	case "aws_efs_file_system":
+		return callerVetted(r)
 	case "aws_secretsmanager_secret":
 		// The service reserves "!" for secrets that another service manages.
 		// AWS appends a hyphen and six characters to the name in the ARN.
@@ -72,10 +74,12 @@ func verifiedTarget(typ string, r inventory.Resource, s *inventory.Snapshot) boo
 	return true
 }
 
+func callerProven(r inventory.Resource) bool { return slices.Contains(r.Evidence, "caller-account") }
+
 // callerVetted requires both ownership and tag evidence. Discovery records a
 // controller named by a tag as an external owner.
 func callerVetted(r inventory.Resource) bool {
-	return slices.Contains(r.Evidence, "caller-account") && slices.Contains(r.Evidence, inventory.TagsInspected)
+	return callerProven(r) && slices.Contains(r.Evidence, inventory.TagsInspected)
 }
 
 func accountOwned(s *inventory.Snapshot, typ, id string) bool {
@@ -84,7 +88,7 @@ func accountOwned(s *inventory.Snapshot, typ, id string) bool {
 			continue
 		}
 		return col.Status == inventory.Complete && slices.ContainsFunc(col.Resources, func(r inventory.Resource) bool {
-			return r.ID == id && len(r.Evidence) > 0 && ownership(typ, r) == "account"
+			return r.ID == id && callerProven(r) && ownership(typ, r) == "account"
 		})
 	}
 	return false
