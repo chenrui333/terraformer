@@ -60,3 +60,14 @@ func (g *ResourceServerGenerator) InitResources() error {
 	g.Resources = resources
 	return nil
 }
+
+// PostConvertHook leaves out the HS256 signing secret. It is optional and
+// computed, and an update without it keeps the secret in Auth0.
+func (g *ResourceServerGenerator) PostConvertHook() error {
+	for i := range g.Resources {
+		if err := g.Resources[i].RemoveAttribute("signing_secret"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
