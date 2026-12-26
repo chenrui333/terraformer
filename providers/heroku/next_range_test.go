@@ -90,7 +90,7 @@ func TestIncompleteListsFail(t *testing.T) {
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = w.Write([]byte(`{"id":"forbidden","message":"denied"}`))
 	})
-	if apiErr, ok := errors.AsType[heroku.Error](err); !ok || apiErr.StatusCode != http.StatusForbidden {
+	if apiErr, ok := errors.AsType[heroku.Error](err); !ok || apiErr.StatusCode != http.StatusForbidden || apiErr.ID != "forbidden" || apiErr.Error() != "denied" {
 		t.Errorf("error = %v, want the denial of the second page", err)
 	}
 }

@@ -4,7 +4,6 @@ package datadog
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path"
@@ -18,7 +17,7 @@ func TestSlackChannelsOfEveryAccount(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account := path.Base(path.Dir(r.URL.Path))
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprintf(w, `[{"name":"#%s"}]`, account)
+		_, _ = strings.NewReader(`[{"name":"#` + account + `"}]`).WriteTo(w)
 	}))
 	defer server.Close()
 	config := datadog.NewConfiguration()

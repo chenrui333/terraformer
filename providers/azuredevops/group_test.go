@@ -48,7 +48,7 @@ func importAzureDevOps(t *testing.T, service, filter string, pages map[string]st
 		if next != "" {
 			w.Header().Set("X-MS-ContinuationToken", next)
 		}
-		_, _ = w.Write([]byte(`{"value":` + items + `}`))
+		_, _ = strings.NewReader(`{"value":` + items + `}`).WriteTo(w)
 	}))
 	defer server.Close()
 

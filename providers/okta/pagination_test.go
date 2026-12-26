@@ -28,14 +28,14 @@ func oktaPages(t *testing.T, path, first, second string, last http.HandlerFunc) 
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Query().Get("after") == "" {
 			w.Header().Set("Link", oktaNextLink(r))
-			_, _ = w.Write([]byte(first))
+			_, _ = strings.NewReader(first).WriteTo(w)
 			return
 		}
 		if last != nil {
 			last(w, r)
 			return
 		}
-		_, _ = w.Write([]byte(second))
+		_, _ = strings.NewReader(second).WriteTo(w)
 	}
 }
 
@@ -78,7 +78,7 @@ func TestListsPaginate(t *testing.T) {
 			}
 			_, err = tc.list(newTestOktaClient(t, oktaPages(t, tc.path, first, second, func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Link", oktaNextLink(r))
-				_, _ = w.Write([]byte(second))
+				_, _ = strings.NewReader(second).WriteTo(w)
 			})))
 			if err == nil {
 				t.Error("a repeated next link was accepted")
@@ -98,7 +98,7 @@ func TestPolicyRulesRejectRepeatedPages(t *testing.T) {
 	const rule = `[{"id":"rule-1","type":"PASSWORD","name":"Rule"}]`
 	server := httptest.NewServer(oktaPages(t, "/api/v1/policies/policy-1/rules", rule, rule, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Link", oktaNextLink(r))
-		_, _ = w.Write([]byte(rule))
+		_, _ = strings.NewReader(rule).WriteTo(w)
 	}))
 	defer server.Close()
 	if _, err := listPolicyRules(t.Context(), newTestOktaSupplement(t, server), "policy-1"); err == nil {

@@ -28,13 +28,14 @@ func (s *HerokuService) generateService() *heroku.Service {
 }
 
 // nextRangeTransport returns whole lists. Heroku truncates a long one and names
-// the rest in a Next-Range header, which the SDK ignores.
+// the rest in a Next-Range header, which the SDK ignores. It must wrap
+// the SDK transport, which turns a refused page into a heroku.Error.
 type nextRangeTransport struct {
-	http.RoundTripper
+	*heroku.Transport
 }
 
 func (t nextRangeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	resp, err := t.RoundTripper.RoundTrip(req)
+	resp, err := t.Transport.RoundTrip(req)
 	if err != nil || resp.Header.Get("Next-Range") == "" {
 		return resp, err
 	}
@@ -59,7 +60,7 @@ func (t nextRangeTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		seen[next] = true
 		req = req.Clone(req.Context())
 		req.Header.Set("Range", next)
-		if resp, err = t.RoundTripper.RoundTrip(req); err != nil {
+		if resp, err = t.Transport.RoundTrip(req); err != nil {
 			return nil, err
 		}
 	}

@@ -38,7 +38,8 @@ func TestLoadBalancingLists(t *testing.T) {
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("Content-Type", "application/json")
 					if !strings.HasSuffix(r.URL.Path, "/"+kind) {
-						_, _ = fmt.Fprintf(w, `{"success":true,"result":{"id":%q}}`, r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:])
+						id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+						_, _ = strings.NewReader(`{"success":true,"result":{"id":"` + id + `"}}`).WriteTo(w)
 						return
 					}
 					if lists++; lists > 3 {
