@@ -34,12 +34,18 @@ func TestLinkedServicesWithLoginsAreNotImported(t *testing.T) {
 			}},
 		})
 	}
-	for _, kind := range []string{"azurerm_data_factory_linked_service_snowflake", "azurerm_data_factory_linked_service_synapse"} {
+	for _, kind := range connectionStringServices {
 		credentialtest.Run(t, "azurerm", func() terraformutils.ServiceGenerator { return &DataFactoryGenerator{} }, []credentialtest.Case{
 			{Name: kind + " with a hidden string", Type: kind, Skipped: true, Item: map[string]any{"name": "db", "key_vault_password": vault}},
 		})
 	}
 	credentialtest.Run(t, "azurerm", func() terraformutils.ServiceGenerator { return &DataFactoryGenerator{} }, []credentialtest.Case{
+		{Name: "hidden string read as Key Vault", Type: "azurerm_data_factory_linked_service_sql_server", Skipped: true, Item: map[string]any{
+			"key_vault_connection_string": []map[string]any{{}},
+		}},
+		{Name: "string in Key Vault with a login", Type: "azurerm_data_factory_linked_service_sql_server", Skipped: true, Item: map[string]any{
+			"key_vault_connection_string": vault, "user_name": "domain\\app",
+		}},
 		{Name: "string in Key Vault", Type: "azurerm_data_factory_linked_service_sql_server", Item: map[string]any{"key_vault_connection_string": vault}},
 		{Name: "Windows login", Type: "azurerm_data_factory_linked_service_sql_server", Skipped: true, Item: map[string]any{
 			"connection_string": "Integrated Security=True;Data Source=db", "user_name": "domain\\app",

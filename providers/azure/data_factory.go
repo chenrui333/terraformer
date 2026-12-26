@@ -398,12 +398,11 @@ var (
 // needsUnreadPassword selects a linked service that signs in with a password
 // outside Key Vault. Data Factory returns the connection string without its
 // password. An update sends the whole linked service, so it would remove the
-// password that is stored there.
-// SQL Server can keep the whole string in Key Vault. For the others, AzureRM
-// requires it but reads a SecureString as empty.
+// password that is stored there. A SecureString hides the whole string, and
+// AzureRM reads it as empty. Only SQL Server can keep the string in Key Vault.
 func needsUnreadPassword(r *terraformutils.Resource) bool {
 	text, _ := r.Item["connection_string"].(string)
-	if text == "" && r.InstanceInfo.Type != "azurerm_data_factory_linked_service_sql_server" {
+	if text == "" && !terraformutils.HoldsAny("key_vault_connection_string.secret_name")(r) {
 		return true
 	}
 	if connectionSecret.MatchString(text) {

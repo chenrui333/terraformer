@@ -111,7 +111,7 @@ The top-level names are `-r` selectors. The indented entries are Terraform types
     * `azurerm_data_factory_trigger_blob_event`
     * `azurerm_data_factory_trigger_schedule`
     * `azurerm_data_factory_trigger_tumbling_window`
-    * Snowflake, SQL Server and Synapse linked services that sign in with a password outside Key Vault are skipped, or rejected if selected by exact ID. Data Factory does not return the password, and an update without it would remove it. The same applies to Snowflake and Synapse linked services whose whole connection string is a `SecureString`.
+    * Snowflake, SQL Server and Synapse linked services that sign in with a password outside Key Vault are skipped, or rejected if selected by exact ID. Data Factory does not return the password, and an update without it would remove it. The same applies if the whole connection string is a `SecureString`.
 *   `database`
     * `azurerm_mssql_database`
     * `azurerm_mssql_elasticpool`
