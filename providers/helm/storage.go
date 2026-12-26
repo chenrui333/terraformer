@@ -19,7 +19,6 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	_ "github.com/lib/pq" // Register the PostgreSQL driver for Helm's SQL storage.
 	chart "helm.sh/helm/v4/pkg/chart/v2"
-	chartutil "helm.sh/helm/v4/pkg/chart/v2/util"
 	"helm.sh/helm/v4/pkg/release/common"
 	helmrelease "helm.sh/helm/v4/pkg/release/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -29,7 +28,7 @@ import (
 )
 
 func (d *helmReleaseDiscovery) GetRelease(namespace, name string) (*helmrelease.Release, error) {
-	if len(validation.IsDNS1123Label(namespace)) != 0 || chartutil.ValidateReleaseName(name) != nil {
+	if len(validation.IsDNS1123Label(namespace)) != 0 || !validReleaseName(name) {
 		return nil, fmt.Errorf("invalid Helm release %q", namespace+"/"+name)
 	}
 	releases, err := d.read(namespace, name)
@@ -49,6 +48,12 @@ func (d *helmReleaseDiscovery) GetRelease(namespace, name string) (*helmrelease.
 		return nil, importreport.Guidance(fmt.Sprintf("Helm release %q is externally managed; check its controller before adoption", namespace+"/"+name))
 	}
 	return latest, nil
+}
+
+// validReleaseName applies the rule of Helm's chartutil.ValidateReleaseName.
+// Importing that package would compile JSON schemas whenever a command starts.
+func validReleaseName(name string) bool {
+	return len(name) <= 53 && len(validation.IsDNS1123Subdomain(name)) == 0
 }
 
 // decodeReleaseMetadata always sets Info, even for unknown statuses. Only

@@ -251,6 +251,20 @@ func TestHelmMemoryStorageIsEmpty(t *testing.T) {
 	}
 }
 
+func TestHelmReleaseNames(t *testing.T) {
+	t.Setenv("HELM_DRIVER", "memory")
+	for name, valid := range map[string]bool{
+		"example": true, "app.v2": true, "2-app": true, strings.Repeat("a", 53): true,
+		"": false, strings.Repeat("a", 54): false, "Example": false, "app_v2": false,
+		"-app": false, "app-": false, "app..v2": false, "team/app": false, "app\n": false,
+	} {
+		_, err := new(helmReleaseDiscovery).GetRelease("team", name)
+		if err == nil || strings.Contains(err.Error(), "invalid Helm release") == valid {
+			t.Errorf("release name %q: valid = %t, got %v", name, valid, err)
+		}
+	}
+}
+
 func TestInvalidHelmHistory(t *testing.T) {
 	for _, data := range []string{"not-for-inventory", storedRelease(t, "wrong", 1, common.StatusDeployed, true), base64.StdEncoding.EncodeToString([]byte(`null`))} {
 		if _, err := decodeReleaseMetadata([]byte(data), "team", "example"); err == nil || strings.Contains(err.Error(), "not-for-inventory") {
