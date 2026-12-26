@@ -64,6 +64,7 @@ type Report struct {
 	mu         sync.Mutex
 	StartTime  time.Time       `json:"start_time"`
 	Events     []ResourceEvent `json:"events"`
+	imported   int
 	authFailed map[string]bool
 }
 
@@ -79,6 +80,14 @@ func (r *Report) Add(event ResourceEvent) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.Events = append(r.Events, event)
+}
+
+// AddImported counts n imported resources without recording an event for each.
+// They appear in the summary, but not in the JSON report.
+func (r *Report) AddImported(n int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.imported += n
 }
 
 // Grow reserves space for n more events.
@@ -156,7 +165,8 @@ func (r *Report) WriteJSON(w io.Writer) error {
 
 func (r *Report) summaryLocked() Summary {
 	s := Summary{
-		DurationMs: time.Since(r.StartTime).Milliseconds(),
+		DurationMs:      time.Since(r.StartTime).Milliseconds(),
+		ResourcesImport: r.imported,
 	}
 	seenFailed := make(map[string]bool)
 	seenPanic := make(map[string]bool)

@@ -41,10 +41,12 @@ func TestReportResourceEvents(t *testing.T) {
 	r.Add(ResourceEvent{Service: "backup", ResourceID: "framework-1", Status: StatusPanic, Category: CategoryPanic, Error: "cty panic"})
 	r.Add(ResourceEvent{Service: "backup", ResourceID: "plan-1", Status: StatusFailed, Category: CategoryAPI, Error: "api err"})
 
+	r.AddImported(3) // Published resources without events of their own.
+
 	s := r.Summary()
 
-	if s.ResourcesImport != 1 {
-		t.Errorf("ResourcesImport = %d, want 1", s.ResourcesImport)
+	if s.ResourcesImport != 4 {
+		t.Errorf("ResourcesImport = %d, want 4", s.ResourcesImport)
 	}
 	if s.ResourcesPanic != 1 {
 		t.Errorf("ResourcesPanic = %d, want 1", s.ResourcesPanic)
