@@ -3,9 +3,8 @@
 package commercetools
 
 import (
-	"context"
-
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/labd/commercetools-go-sdk/platform"
 )
 
 type SubscriptionGenerator struct {
@@ -19,11 +18,15 @@ func (g *SubscriptionGenerator) InitResources() error {
 		return err
 	}
 
-	subscriptions, err := client.Project().Subscriptions().Get().Execute(context.Background())
+	subscriptions, err := listAll(client.Project().Subscriptions().Get(),
+		func(page *platform.SubscriptionPagedQueryResponse) ([]platform.Subscription, int) {
+			return page.Results, page.Limit
+		},
+		func(object platform.Subscription) string { return object.ID })
 	if err != nil {
 		return err
 	}
-	for _, subscription := range subscriptions.Results {
+	for _, subscription := range subscriptions {
 		g.Resources = append(g.Resources, terraformutils.NewResource(
 			subscription.ID,
 			stringValue(subscription.Key),
