@@ -840,6 +840,10 @@ func (f failingFile) Close() error {
 
 func TestPrivateReportFailures(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "canary-private.json")
+	save := func(w io.Writer) error {
+		_, err := io.WriteString(w, "canary")
+		return err
+	}
 	gone := func(t *testing.T) {
 		t.Helper()
 		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
@@ -855,7 +859,7 @@ func TestPrivateReportFailures(t *testing.T) {
 				}
 				return failingFile{f.(*os.File), failure}, nil
 			}
-			err := withPrivate(t.Context(), path, []byte("canary"), create, func(context.Context) error {
+			err := withPrivate(t.Context(), path, save, create, func(context.Context) error {
 				t.Error("printed a verdict without its private report")
 				return nil
 			})
@@ -870,7 +874,7 @@ func TestPrivateReportFailures(t *testing.T) {
 			if runtime.GOOS == "windows" {
 				t.Skip("cannot signal itself")
 			}
-			err := withPrivate(t.Context(), path, []byte("canary"), createPrivate, func(ctx context.Context) error {
+			err := withPrivate(t.Context(), path, save, createPrivate, func(ctx context.Context) error {
 				if _, err := os.Lstat(path); err != nil {
 					t.Error(err)
 				}
