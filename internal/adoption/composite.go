@@ -6,11 +6,11 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"net/netip"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	strict "sigs.k8s.io/json"
 )
 
@@ -289,8 +289,8 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 	return "", nil
 }
 
-var generatedSuffix = regexp.MustCompile(`^[0-9]{18}[0-9a-f]{8}$`)
-var recordKey = regexp.MustCompile(`^Z[A-Z0-9]+/[a-z0-9_-]+(?:\.[a-z0-9_-]+)*/[A-Z0-9]+(?:/[0-9a-f]{64})?$`)
+var generatedSuffix = lazyregexp.New(`^[0-9]{18}[0-9a-f]{8}$`)
+var recordKey = lazyregexp.New(`^Z[A-Z0-9]+/[a-z0-9_-]+(?:\.[a-z0-9_-]+)*/[A-Z0-9]+(?:/[0-9a-f]{64})?$`)
 
 func memberKey(parent, member string) string {
 	return fmt.Sprintf("%s/%x", parent, sha256.Sum256([]byte(member)))

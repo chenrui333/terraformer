@@ -2,9 +2,9 @@
 
 package azure
 
-import "regexp"
+import "github.com/chenrui333/terraformer/internal/lazyregexp"
 
-var aksPoolName = regexp.MustCompile(`^[a-z][a-z0-9]{0,11}$`)
+var aksPoolName = lazyregexp.New(`^[a-z][a-z0-9]{0,11}$`)
 
 type aksGenerator struct {
 	AzureService

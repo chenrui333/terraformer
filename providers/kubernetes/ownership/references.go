@@ -2,7 +2,7 @@
 
 package ownership
 
-import "regexp"
+import "github.com/chenrui333/terraformer/internal/lazyregexp"
 
 func asMap(raw any) map[string]any { m, _ := raw.(map[string]any); return m }
 func field(m map[string]any, path ...string) map[string]any {
@@ -13,7 +13,7 @@ func field(m map[string]any, path ...string) map[string]any {
 }
 func list(m map[string]any, key string) []any { items, _ := m[key].([]any); return items }
 
-var ec2ID = regexp.MustCompile(`^(vol|subnet|sg|ami)-([0-9a-f]{8}|[0-9a-f]{17})$`)
+var ec2ID = lazyregexp.New(`^(vol|subnet|sg|ami)-([0-9a-f]{8}|[0-9a-f]{17})$`)
 
 func (e *Evidence) dependencies(gk, ns string, object, spec map[string]any) {
 	switch gk {

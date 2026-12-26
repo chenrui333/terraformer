@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	strict "sigs.k8s.io/json"
 )
 
@@ -32,7 +32,7 @@ type workspace struct {
 	storageOnly bool
 }
 
-var workspaceName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$`)
+var workspaceName = lazyregexp.New(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$`)
 
 // Require the state lineage as well as its position. Ordering alone cannot
 // bind an alias safely when a reviewed file is reused with fresh snapshots.

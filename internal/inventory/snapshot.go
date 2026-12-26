@@ -9,9 +9,10 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
 
 const (
@@ -23,7 +24,7 @@ const (
 	Incomplete  = "incomplete"
 )
 
-var awsRegion = regexp.MustCompile(`^((?:us|eu|ap|sa|ca|me|af|il|mx|cn)|us-gov|us-iso|us-isob|eu-isoe|us-isof|eusc-de)-[a-z]+-[1-9][0-9]*$`)
+var awsRegion = lazyregexp.New(`^((?:us|eu|ap|sa|ca|me|af|il|mx|cn)|us-gov|us-iso|us-isob|eu-isoe|us-isof|eusc-de)-[a-z]+-[1-9][0-9]*$`)
 
 // AWSPartition returns the endpoint partition, or "" for invalid or global scope.
 func AWSPartition(region string) string {

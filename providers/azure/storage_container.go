@@ -6,13 +6,13 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/storage/armstorage/v4"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -35,7 +35,7 @@ func NewStorageContainerGenerator(subscriptionID string, credential azcore.Token
 
 // The SDK's ARM parser omits empty segments. Require the complete inventory
 // shape so a missing name or an extra trailing slash cannot select nothing.
-var storageContainerID = regexp.MustCompile(`^/subscriptions/[^/?#]+/resourceGroups/[^/?#]+/providers/Microsoft\.Storage/storageAccounts/[a-z0-9]+/blobServices/default/containers/(\$root|[a-z0-9-]{3,63})$`)
+var storageContainerID = lazyregexp.New(`^/subscriptions/[^/?#]+/resourceGroups/[^/?#]+/providers/Microsoft\.Storage/storageAccounts/[a-z0-9]+/blobServices/default/containers/(\$root|[a-z0-9-]{3,63})$`)
 
 func legacyContainerURL(id string) bool {
 	u, err := url.Parse(id)

@@ -5,10 +5,10 @@ package ownership
 
 import (
 	"encoding/json"
-	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
@@ -216,10 +216,10 @@ func writers(item metav1.Object, group, kind string, stack bool) Evidence {
 	return e
 }
 
-var roleARN = regexp.MustCompile(`^arn:aws[a-z0-9-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$`)
-var resourceName = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
-var iamName = regexp.MustCompile(`^[A-Za-z0-9+=,.@_-]+$`)
-var targetARN = regexp.MustCompile(`^arn:aws[a-z0-9-]*:elasticloadbalancing:[a-z0-9-]+:[0-9]{12}:targetgroup/[A-Za-z0-9-]+/[a-f0-9]+$`)
+var roleARN = lazyregexp.New(`^arn:aws[a-z0-9-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$`)
+var resourceName = lazyregexp.New(`^[A-Za-z0-9_.-]+$`)
+var iamName = lazyregexp.New(`^[A-Za-z0-9+=,.@_-]+$`)
+var targetARN = lazyregexp.New(`^arn:aws[a-z0-9-]*:elasticloadbalancing:[a-z0-9-]+:[0-9]{12}:targetgroup/[A-Za-z0-9-]+/[a-f0-9]+$`)
 
 func (e *Evidence) add(relation string, name any) {
 	if value, ok := name.(string); ok && resourceName.MatchString(value) {

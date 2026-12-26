@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +22,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/eks"
 	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
 
 func init() {
@@ -39,8 +39,8 @@ func init() {
 
 var errComputeMetadata = errors.New("missing or inconsistent compute inventory metadata")
 
-var ecsInventoryName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,255}$`)
-var podAssociationID = regexp.MustCompile(`^a-[a-z0-9]+$`)
+var ecsInventoryName = lazyregexp.New(`^[A-Za-z0-9_-]{1,255}$`)
+var podAssociationID = lazyregexp.New(`^a-[a-z0-9]+$`)
 
 func computeID(kind, id string) bool {
 	spec, _ := inventory.Lookup(kind)

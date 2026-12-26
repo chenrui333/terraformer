@@ -7,13 +7,13 @@ package aws
 import (
 	"cmp"
 	"context"
-	"regexp"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
 
 func init() {
@@ -76,7 +76,7 @@ func routingTarget(c *inventory.Collection, item *inventory.Resource, relation, 
 	item.Links = append(item.Links, inventory.Link{Relation: relation, Type: kind, ID: id, Account: owner, Region: region, Inferred: owner == ""})
 }
 
-var routingTopicName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}(?:\.fifo)?$`)
+var routingTopicName = lazyregexp.New(`^[A-Za-z0-9_-]{1,256}(?:\.fifo)?$`)
 
 func readRoutingNotifications(ctx context.Context, cfg aws.Config, _ string, c *inventory.Collection) error {
 	client := (*ec2SDKReader)(ec2.NewFromConfig(cfg))

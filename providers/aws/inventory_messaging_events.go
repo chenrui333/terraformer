@@ -6,12 +6,12 @@ package aws
 
 import (
 	"context"
-	"regexp"
 	"strconv"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchevents"
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
 
 func init() {
@@ -19,7 +19,7 @@ func init() {
 	registerInventory("aws_cloudwatch_event_rule", "events:ListEventBuses", inventoryEventBuses)
 }
 
-var inventoryEventName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+var inventoryEventName = lazyregexp.New(`^[A-Za-z0-9_.-]{1,64}$`)
 
 func inventoryBusName(name string) bool {
 	return len(name) <= 256 && computeID("aws_cloudwatch_event_bus", name)

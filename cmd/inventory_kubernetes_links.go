@@ -7,18 +7,18 @@ package cmd
 import (
 	"cmp"
 	"errors"
-	"regexp"
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
 
 func init() { kubernetesGraph = readKubernetesGraph }
 
 // Kubernetes exports have no intrinsic cluster identity. The explicit ARN
 // selects an EKS observation; it does not authenticate the local file.
-var clusterARNPattern = regexp.MustCompile(`^arn:aws:eks:([a-z]{2}-[a-z]+-[0-9]+):([0-9]{12}):cluster/([a-zA-Z0-9][a-zA-Z0-9_-]{0,99})$`)
-var associationID = regexp.MustCompile(`^a-[a-z0-9]+$`)
+var clusterARNPattern = lazyregexp.New(`^arn:aws:eks:([a-z]{2}-[a-z]+-[0-9]+):([0-9]{12}):cluster/([a-zA-Z0-9][a-zA-Z0-9_-]{0,99})$`)
+var associationID = lazyregexp.New(`^a-[a-z0-9]+$`)
 
 func readKubernetesGraph(path, clusterARN string, aws []inventory.Snapshot) (inventory.Snapshot, error) {
 	var snapshot inventory.Snapshot

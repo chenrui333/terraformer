@@ -5,11 +5,11 @@ package comparison
 import (
 	"errors"
 	"io"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
 
 type invalidMapping struct{ error }
@@ -44,7 +44,7 @@ type mapping struct {
 	left, right map[identity]string
 }
 
-var publicLabel = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
+var publicLabel = lazyregexp.New(`^[a-z][a-z0-9_-]{0,62}$`)
 
 func readMapping(input io.Reader, l, r inventory.Snapshot) (mapping, error) {
 	if input == nil {
