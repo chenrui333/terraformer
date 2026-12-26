@@ -58,6 +58,8 @@ def case(key):
         if kind == "aws_backup_vault":
             if (attrs["name"], attrs["arn"], attrs["kms_key_arn"], attrs["recovery_points"]) != (name, f"{arn}:{name}", kms, 3):
                 raise RuntimeError("wrong vault identity or encryption key")
+            if attrs["force_destroy"] is not False:
+                raise RuntimeError("the deletion preference is unset")
             if (attrs["tags"] or {}) != ({"Environment": "fixture"} if name == archive else {}):
                 raise RuntimeError("wrong vault tags")
         elif (attrs["backup_vault_name"], attrs["backup_vault_arn"]) != (name, f"{arn}:{name}"):

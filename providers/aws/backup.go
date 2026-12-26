@@ -221,7 +221,8 @@ func newBackupVaultResource(name string) terraformutils.Resource {
 		name,
 		"aws_backup_vault",
 		"aws",
-		map[string]string{"name": name},
+		// The deletion preference is not returned by AWS Backup.
+		map[string]string{"name": name, "force_destroy": "false"},
 		backupAllowEmptyValues,
 		map[string]interface{}{},
 	)
