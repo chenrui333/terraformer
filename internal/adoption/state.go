@@ -354,7 +354,7 @@ func (c *comparison) recordOwner(s scope, k key, owner Owner, variants ...string
 		c.report.outside = make(map[scopedClaim][]outsideClaim)
 	}
 	claim := scopedClaim{s, k}
-	c.report.outside[claim] = append(c.report.outside[claim], outsideClaim{owner.State, variants})
+	c.report.outside[claim] = append(c.report.outside[claim], outsideClaim{resourceSlot(owner.State, owner.Address), variants})
 }
 
 // aggregate records which instances raised a count since the last call. The
@@ -362,8 +362,6 @@ func (c *comparison) recordOwner(s scope, k key, owner Owner, variants ...string
 func (c *comparison) aggregate(counted *Report, state int, module, typ, name string, instances []json.RawMessage) {
 	unsupported, outside := c.report.Unsupported-counted.Unsupported, c.report.OutOfScope-counted.OutOfScope
 	counted.Unsupported, counted.OutOfScope = c.report.Unsupported, c.report.OutOfScope
-	unresolved := c.pending
-	c.pending = nil
 	if unsupported == 0 && outside == 0 {
 		return
 	}
@@ -385,10 +383,10 @@ func (c *comparison) aggregate(counted *Report, state int, module, typ, name str
 	slices.Sort(keys)
 	address := fmt.Sprintf("%q", []string{module, typ, name})
 	if unsupported > 0 {
-		c.report.Aggregates = append(c.report.Aggregates, Aggregate{"unsupported", state, address, append(keys[:len(keys):len(keys)], strconv.Itoa(unsupported)), unresolved})
+		c.report.Aggregates = append(c.report.Aggregates, Aggregate{"unsupported", state, address, append(keys[:len(keys):len(keys)], strconv.Itoa(unsupported))})
 	}
 	if outside > 0 {
-		c.report.Aggregates = append(c.report.Aggregates, Aggregate{"state_out_of_scope", state, address, append(keys[:len(keys):len(keys)], strconv.Itoa(outside)), unresolved})
+		c.report.Aggregates = append(c.report.Aggregates, Aggregate{"state_out_of_scope", state, address, append(keys[:len(keys):len(keys)], strconv.Itoa(outside))})
 	}
 }
 
@@ -576,13 +574,10 @@ func (c *comparison) addState(data []byte, n int) error {
 			// extended state IDs that cannot be joined to the catalog.
 			if !originalType(typ) && !validID(typ, stateID) {
 				if c.report.unresolved == nil {
-					c.report.unresolved = make(map[partial]bool)
+					c.report.unresolved = make(map[partial][]slot)
 				}
 				for _, p := range i.mayMean(raw, typ, s) {
-					c.report.unresolved[p] = true
-					if c.aggregates {
-						c.pending = append(c.pending, p)
-					}
+					c.report.unresolved[p] = append(c.report.unresolved[p], resourceSlot(owner.State, owner.Address))
 				}
 				if s == current {
 					c.report.Unsupported++

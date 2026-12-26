@@ -269,8 +269,9 @@ func Assess(in Input) Report {
 		}
 	}
 	for i := range current {
-		if n := found[i].unresolved(&current[i]); n > 0 {
-			limits[Change{Side: current[i].name, Kind: "unresolved_state_claims"}] = n
+		// No row has to match such a claim, so the rows cannot show them all.
+		if o := current[i].report.Observation; o != nil && o.Unresolved > 0 {
+			limits[Change{Side: current[i].name, Kind: "unresolved_state_claims"}] = o.Unresolved
 		}
 	}
 	for _, f := range freshness(in) {
@@ -403,24 +404,6 @@ func (f *findings) unseen(s *side) int {
 			if _, ok := f.claims[finding{scope{c.key, "insufficient_discovery"}, c.detail}]; ok {
 				n++
 			}
-		}
-	}
-	return n
-}
-
-// unresolved counts state resources that could be one of a scanned type. No row
-// has to match what they establish, so the rows alone cannot show them.
-func (f *findings) unresolved(s *side) int {
-	if f.claims == nil {
-		if slices.Contains(s.report.Reasons, "unsupported") {
-			return 1 // an unknown number, counted once
-		}
-		return 0
-	}
-	n := 0
-	for _, c := range f.claims {
-		if c.Unresolved {
-			n++
 		}
 	}
 	return n

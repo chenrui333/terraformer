@@ -57,8 +57,6 @@ type Aggregate struct {
 	State     int
 	Address   string
 	Instances []string
-	// What the instances that could not be resolved may mean.
-	unresolved []partial
 }
 
 type Report struct {
@@ -66,7 +64,8 @@ type Report struct {
 	LineageIDs  []string    `json:"-"`
 	Aggregates  []Aggregate `json:"-"`
 	outside     map[scopedClaim][]outsideClaim
-	unresolved  map[partial]bool
+	unresolved  map[partial][]slot
+	unobserved  []slot    // unmatched claims whose absence a scan cannot prove
 	Version     int       `json:"version"`
 	Region      string    `json:"region"`
 	Summary     []Group   `json:"summary"`
@@ -82,7 +81,7 @@ type scopedClaim struct {
 
 // Variants list every inventory key that the claim can mean.
 type outsideClaim struct {
-	state    int
+	slot
 	variants []string
 }
 
@@ -208,6 +207,14 @@ func identity(typ, id string) key {
 			_, rest, _ = strings.Cut(rest, ":")
 			id = prefix + ":scalingPolicy::" + rest
 		}
+	case "aws_lb_target_group_attachment":
+		// State keeps the configured spelling of an address. AWS returns its own.
+		if group, rest, ok := strings.Cut(id, ","); ok {
+			target, rest, more := strings.Cut(rest, ",")
+			if id = group + "," + canonicalTarget(target); more {
+				id += "," + rest
+			}
+		}
 	}
 	return key{typ, id}
 }
@@ -238,7 +245,6 @@ type comparison struct {
 	iamPartition   string
 	coverage       map[string]string
 	aggregates     bool
-	pending        []partial // unresolved instances of the current resource
 }
 
 func numbered(raw string, count int) (int, string, error) {
@@ -479,6 +485,11 @@ func (c *comparison) reconcile() error {
 				f.Status = "unsupported"
 			case unmatchedInventory[k.typ]:
 				f.Status = "unsupported"
+			}
+		}
+		if f.Status == "unsupported" && c.coverage[k.typ] != "" {
+			for _, o := range owners {
+				c.report.unobserved = append(c.report.unobserved, resourceSlot(o.State, o.Address))
 			}
 		}
 		remaining = append(remaining, f)

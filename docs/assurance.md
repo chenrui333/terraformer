@@ -113,7 +113,7 @@ state address, so renaming the address of a duplicate owner also counts as new.
 | `stale_…`, `unverified_…` | Current evidence fails the `--max-age` check. |
 | `contradictory_…` | Current evidence was completed after `--as-of`. This applies without `--max-age` too. |
 | `state_only_without_coverage` | State claims an object that discovery did not observe, but the scan of its type was incomplete, denied or missing. The object may still exist. Not used for an object with two owners, which is a conflict. |
-| `unresolved_state_claims` | State resources of a scanned type that cannot be matched to one object. Another owner may be hidden, even if no row is marked `unsupported`. Private reviews from older versions count this once per side. |
+| `unresolved_state_claims` | State resources of a scanned type that cannot be matched to one object, or whose object a [complete scan can miss](adoption.md#when-state-and-inventory-ids-differ). Another owner may be hidden, even if no row is marked `unsupported`. A resource with several such instances counts once. |
 | `new_evidence_gap` | Evidence is missing that the previous review had, or did not need. |
 | `unmatched_findings` | Both reviews have such a finding, but they cannot be shown to be the same one. For example, the state has no lineage. |
 | `too_many_findings` | One side has more than 100,000 findings that need individual tracking. The review stores their number instead of a partial list. |
@@ -154,7 +154,8 @@ scanned. Other state for unscanned types or other scopes does not affect
 `ownership-conflicts`; check for it under incomplete evidence. A resource marked
 `unsupported` stops the gate from passing even if it has an owner, because
 [another state object could be the same resource](adoption.md#when-state-and-inventory-ids-differ).
-So does such a state object of a scanned type that matches no resource.
+So does state for a scanned type that matches no resource, if its identity is
+incomplete or a complete scan can miss the object.
 
 `new-blockers` and `unreviewed-changes` need `previous`. They also need newer
 version 2 inventories on both sides than the ones in that review, so running

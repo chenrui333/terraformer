@@ -32,6 +32,10 @@ var (
 
 // mayMean narrows an object only by fields that are present, valid and agree
 // with each other. Anything less could mean any object of the type.
+//
+// The result must be a superset of what the provider could read from the
+// object. The object stays uncertain even if no row matches the result and if
+// the list of claims was too long to keep: see UnresolvedClaims.
 func (i *instance) mayMean(raw []byte, typ string, s scope) []partial {
 	broad := []partial{{s, typ, ""}}
 	if len(i.variants) > 0 {
@@ -77,7 +81,7 @@ func (i *instance) mayMean(raw []byte, typ string, s scope) []partial {
 	case "aws_cloudwatch_event_rule":
 		end := strings.LastIndexByte(id, '/')
 		rule := id[end+1:]
-		if end == 0 || conflicts(name, rule) || !validID(typ, rule) {
+		if end == 0 || conflicts(name, rule) || !validID(typ, rule) || i.Attributes.ARN != "" && !strings.HasSuffix(i.Attributes.ARN, "/"+rule) {
 			return broad
 		}
 		bus, known := s.busName(id[:max(end, 0)])
@@ -101,16 +105,27 @@ func (i *instance) mayMean(raw []byte, typ string, s scope) []partial {
 			return append(one("group", a.Group, id), one("group", a.Group, id[len(a.Group)+1:])...)
 		}
 	case "aws_autoscaling_schedule":
-		if id != "" && a.Group != "" {
-			return one("group", a.Group, id)
+		if id == "" {
+			return broad
 		}
-		if id != "" {
-			return one("name", id)
+		// Before import, a Terraformer seed still has GROUP/NAME as its ID.
+		// Either part can itself contain a slash.
+		var found []partial
+		if a.Group == "" {
+			found = one("name", id)
+		} else {
+			found = one("group", a.Group, id)
 		}
+		for end := range id {
+			if group := id[:end]; id[end] == '/' && (a.Group == "" || a.Group == group) {
+				found = append(found, one("group", group, id[end+1:])...)
+			}
+		}
+		return found
 	case "aws_lb_target_group_attachment":
 		if validID("aws_lb_target_group", a.TargetGroup) && a.Target != "" && !strings.Contains(a.Target, ",") && s.ownsARN(a.TargetGroup) &&
 			(strings.HasPrefix(id, a.TargetGroup+"-") || strings.HasPrefix(id, a.TargetGroup+",")) {
-			return one("target", a.TargetGroup, a.Target)
+			return one("target", a.TargetGroup, canonicalTarget(a.Target))
 		}
 	case "aws_vpc_endpoint_service_allowed_principal":
 		rest, legacy := strings.CutPrefix(id, "a-")
@@ -118,14 +133,15 @@ func (i *instance) mayMean(raw []byte, typ string, s scope) []partial {
 			return one("parent", a.Service)
 		}
 	case "aws_ecs_task_definition":
-		if a.Family != "" && a.Family == id {
+		// The provider reads a fixed revision by ARN.
+		if a.Family != "" && a.Family == id && (i.Attributes.ARN == "" || strings.HasPrefix(i.Attributes.ARN, s.arn("ecs")+"task-definition/"+id+":")) {
 			return one("name", a.Family)
 		}
 	case "aws_ecs_service":
 		// The short ARN format omits the cluster but keeps the name.
 		prefix := s.arn("ecs") + "service/"
 		short, ok := strings.CutPrefix(id, prefix)
-		if ok && !conflicts(name, short) && validID(typ, prefix+"cluster/"+short) {
+		if ok && !conflicts(name, short) && (i.Attributes.ARN == "" || strings.HasSuffix(i.Attributes.ARN, "/"+short)) && validID(typ, prefix+"cluster/"+short) {
 			return one("name", short)
 		}
 	case "aws_eks_pod_identity_association":
@@ -150,8 +166,13 @@ func (i *instance) mayMean(raw []byte, typ string, s scope) []partial {
 			!strings.HasPrefix(id, a.Zone+"_") {
 			return broad
 		}
-		// An escaped name can have several spellings.
-		if fqdn := strings.ToLower(strings.TrimSuffix(a.FQDN, ".")); plainRecord.MatchString(fqdn) {
+		// An escaped name can have several spellings, and a relative one can
+		// belong to any parent. Older providers read by the name in the ID.
+		short := strings.ToLower(strings.TrimSuffix(name, "."))
+		fqdn := strings.ToLower(strings.TrimSuffix(a.FQDN, "."))
+		rest := strings.ToLower(id[len(a.Zone):])
+		if plainRecord.MatchString(fqdn) && short != "" && strings.HasPrefix(fqdn+".", short+".") &&
+			(strings.HasPrefix(rest, "_"+short+"_") || strings.HasPrefix(rest, "_"+short+"._")) {
 			return one("record", a.Zone, a.Type, fqdn)
 		}
 		return one("records", a.Zone, a.Type)
@@ -224,18 +245,65 @@ func (r *Report) mayClaim(typ string) func(s scope, k key) bool {
 	for claim := range r.unresolved {
 		if claim.typ == typ {
 			return func(s scope, k key) bool {
-				return slices.ContainsFunc(meanings(s, k), func(p partial) bool { return r.unresolved[p] })
+				return slices.ContainsFunc(meanings(s, k), func(p partial) bool { return len(r.unresolved[p]) > 0 })
 			}
 		}
 	}
 	return func(scope, key) bool { return false }
 }
 
-// Concerns reports whether an instance that could not be resolved could mean
-// an object that the snapshot scanned for, whether or not it observed one.
-func (a Aggregate) Concerns(s inventory.Snapshot) bool {
-	return slices.ContainsFunc(a.unresolved, func(p partial) bool {
-		return p.Account == s.Account && (p.Region == "" || p.Region == s.Region) &&
-			slices.ContainsFunc(s.Collections, func(c inventory.Collection) bool { return c.Type == p.typ })
-	})
+// UnresolvedClaims counts the state resources that could own an object of a
+// type that the snapshots scanned, but cannot be matched to one. It counts
+// those that match no row too, because the rows cannot show them.
+func (r *Report) UnresolvedClaims(scanned ...inventory.Snapshot) int {
+	if r == nil {
+		return 0
+	}
+	resources := make(map[slot]bool)
+	for _, at := range r.unobserved {
+		resources[at] = true
+	}
+	for i := range scanned {
+		types := make(map[string]bool, len(scanned[i].Collections))
+		for n := range scanned[i].Collections {
+			col := &scanned[i].Collections[n]
+			types[col.Type] = true
+			if positiveMatchOnly(col.Type) && len(r.outside) > 0 {
+				r.unobservedOutside(&scanned[i], col, resources)
+			}
+		}
+		for p, claims := range r.unresolved {
+			if types[p.typ] && p.Account == scanned[i].Account && (p.Region == "" || p.Region == scanned[i].Region) {
+				for _, at := range claims {
+					resources[at] = true
+				}
+			}
+		}
+	}
+	return len(resources)
+}
+
+// unobservedOutside adds claims on the scope of another snapshot that match
+// none of its rows, for a type whose scan cannot prove absence.
+func (r *Report) unobservedOutside(s *inventory.Snapshot, col *inventory.Collection, resources map[slot]bool) {
+	current, observed := snapshotScope(s), make(map[scopedClaim]bool, len(col.Resources))
+	for i := range col.Resources {
+		row := &col.Resources[i]
+		at := scopedClaim{current, identity(col.Type, row.ID)}
+		at.Account = cmp.Or(row.OwnerAccount, at.Account)
+		observed[at] = true
+		if base, ok := unzoned(at.key); ok {
+			observed[scopedClaim{at.scope, base}] = true
+		}
+	}
+	for at, claims := range r.outside {
+		if at.scope != current || at.typ != col.Type {
+			continue
+		}
+		for _, claim := range claims {
+			if !observed[at] && !slices.ContainsFunc(claim.variants, func(id string) bool { return observed[scopedClaim{at.scope, identity(at.typ, id)}] }) {
+				resources[claim.slot] = true
+			}
+		}
+	}
 }

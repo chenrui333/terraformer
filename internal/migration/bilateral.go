@@ -30,8 +30,10 @@ func Bilateral(source, destination inventory.Snapshot, left, right relationships
 	if show {
 		r.Observation = observation(source, owners)
 		d.Observation = observation(destination, target)
-		r.Observation.record(r.claims(source, destination, left, owners, diff, false))
-		d.Observation.record(d.claims(destination, source, right, target, diff, true))
+		r.Observation.record(r.claims(source, left, owners, diff, false))
+		d.Observation.record(d.claims(destination, right, target, diff, true))
+		r.Observation.Unresolved = owners.UnresolvedClaims(source, destination)
+		d.Observation.Unresolved = target.UnresolvedClaims(destination, source)
 	}
 	r.Matches = diff.Matches
 	type item struct {

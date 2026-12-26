@@ -4,6 +4,7 @@ package adoption
 
 import (
 	"cmp"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -202,13 +203,13 @@ func (i *instance) registrationKey(a, p *parts, s scope, partition *string) (str
 	if a.TargetGroup == "" || a.Target == "" || !s.acceptARN(a.TargetGroup, partition) {
 		return "", nil
 	}
-	id := strings.TrimRight(i.Attributes.ID, ",")
-	recorded := strings.Split(id, ",")
-	if conflicts(p.TargetGroup, a.TargetGroup) || conflicts(p.Target, a.Target) ||
-		len(recorded) > 1 && (recorded[0] != a.TargetGroup || recorded[1] != a.Target) {
+	id := identity("aws_lb_target_group_attachment", strings.TrimRight(i.Attributes.ID, ",")).id
+	target, recorded := canonicalTarget(a.Target), strings.Split(id, ",")
+	if conflicts(p.TargetGroup, a.TargetGroup) || conflicts(canonicalTarget(p.Target), target) ||
+		len(recorded) > 1 && (recorded[0] != a.TargetGroup || recorded[1] != target) {
 		return "", conflict
 	}
-	key := a.TargetGroup + "," + a.Target
+	key := a.TargetGroup + "," + target
 	if a.Port != 0 {
 		key += "," + strconv.Itoa(a.Port)
 	}
@@ -225,6 +226,15 @@ func (i *instance) registrationKey(a, p *parts, s scope, partition *string) (str
 		return "", nil
 	}
 	return key, nil
+}
+
+// canonicalTarget gives equal IP addresses one spelling. Other targets are
+// instance IDs or ARNs, which have only one.
+func canonicalTarget(target string) string {
+	if address, err := netip.ParseAddr(target); err == nil {
+		return address.String()
+	}
+	return target
 }
 
 // unzoned drops an observed zone from a registration key. AWS detects the

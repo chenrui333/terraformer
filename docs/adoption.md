@@ -114,7 +114,7 @@ These comparisons follow the [AWS provider 6.75.0 read and import contracts](htt
 | SQS queue | Queue ARN. State records a [queue URL](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/sqs/queue.go). Its host supplies the region, and its path the owner account and name. Accepted hosts are `sqs.REGION`, `sqs-fips.REGION`, the legacy `REGION.queue` and `queue.amazonaws.com` (`us-east-1`), with the DNS suffix of the region's partition, including GovCloud and China. Dual-stack `api.aws` names also match. Custom and interface endpoints are unsupported, even with an ARN. `url`, `arn` and `name`, if supplied, must describe the same queue. |
 | EventBridge rule | `rule` on the default bus and `bus/rule` elsewhere, including `aws.partner/…` buses. A [bus ARN in the state ID](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/events/rule.go) is reduced to its name after its account, region and partition agree with the binding. A rule on another account's bus is not matched here; review it in that account's scope. |
 | Auto Scaling policy | Auto Scaling group and policy name in the policy ARN. State records [only the name as its ID](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/autoscaling/policy.go), so `autoscaling_group_name` is required. The generated ARN component is ignored: recreating a policy changes it, but the provider still reads by group and name. |
-| Load balancer target attachment | Target group ARN, target ID and port. The port must be [recorded in state](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/elbv2/target_group_attachment.go), except for Lambda targets. A recorded zone must agree. If state omits the zone, exactly one observed registration must fit. The generated ID suffix from providers before 6.33 is not compared. |
+| Load balancer target attachment | Target group ARN, target ID and port. Different spellings of one IP address match. The port must be [recorded in state](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/elbv2/target_group_attachment.go), except for Lambda targets. A recorded zone must agree. If state omits the zone, exactly one observed registration must fit. The generated ID suffix from providers before 6.33 is not compared. |
 | Endpoint service allowed principal | Service ID and exact principal. The provider [reads this pair](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_endpoint_service_allowed_principal.go) and requires a single permission. If the observation has several permission types for one principal, it is unsupported. |
 | KMS key | Key ID. An [imported key ARN](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/kms/key.go) in the state ID is reduced to its key ID. |
 | S3 bucket versioning and server-side encryption configuration | Exact bucket name. An optional `,expected-owner` in state must agree with the binding. This does not prove intentional configuration or rule out an inline setting. |
@@ -146,7 +146,7 @@ A migration review marks every row that such an object could mean as `unsupporte
 |---|---|
 | SQS queue | Queues with the account and name at the end of the URL path, in any region |
 | EventBridge rule | Rules with the same name, on any bus |
-| Auto Scaling policy or schedule | The same name, in the same group if it is recorded |
+| Auto Scaling policy or schedule | The same name, in the same group if it is recorded. A schedule ID that still has the import form `group/action` is read both ways. |
 | Target attachment | Registrations of the same target in the same target group |
 | Endpoint service allowed principal | Principals of the same service |
 | ECS service or task definition | The same service name in any cluster, or any revision of the family |
@@ -154,7 +154,7 @@ A migration review marks every row that such an object could mean as `unsupporte
 | RAM association, transit gateway route, association or propagation | The same resource share or route table |
 | IAM policy attachment, EKS pod association | The same entity and policy, or the same association ID |
 
-If those fields are missing, malformed or contradict each other, and for all other types, the object could mean every row of its type in the bound account and region. If they match no row, no row is marked, but the object still counts as unsupported and `ownership-conflicts` [cannot pass](assurance.md#fail-a-build).
+If those fields are missing, malformed or contradict each other, and for all other types, the object could mean every row of its type in the bound account and region. If they match no row, no row is marked, but the object still counts as unsupported and `ownership-conflicts` [cannot pass](assurance.md#fail-a-build). The same applies to an exact identity that was not observed if a complete scan cannot prove its absence, as listed above.
 
 The mark adds to other findings and does not replace them. A row can therefore be both `managed` and `unsupported`: one state owns it, and another object may claim it too. Resolve that object before you treat the owner as the only one.
 

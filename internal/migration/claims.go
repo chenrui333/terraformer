@@ -26,9 +26,6 @@ type Claim struct {
 	Node    int    `json:"node,omitempty"`
 	Subject string `json:"subject"`
 	Detail  string `json:"detail,omitempty"`
-	// The state object could be one of a type that this review scanned, but
-	// its identity is too incomplete to say which, or whether it was observed.
-	Unresolved bool `json:"unresolved,omitempty"`
 }
 
 // maxClaims bounds one side of a private report to roughly 15 MB of claims.
@@ -102,7 +99,7 @@ func (l claimList) sorted() []Claim {
 	return claims
 }
 
-func (r *Report) claims(snapshot, opposite inventory.Snapshot, graph relationships.Report, owners *adoption.Report, diff comparison.Report, destination bool) []Claim {
+func (r *Report) claims(snapshot inventory.Snapshot, graph relationships.Report, owners *adoption.Report, diff comparison.Report, destination bool) []Claim {
 	list := make(claimList)
 	for scope, status := range graph.Coverage {
 		if status != inventory.Complete {
@@ -111,7 +108,7 @@ func (r *Report) claims(snapshot, opposite inventory.Snapshot, graph relationshi
 	}
 	nodes := r.positions()
 	if owners != nil {
-		list.addOwners(owners, nodes, snapshot, opposite)
+		list.addOwners(owners, nodes)
 	}
 	list.addManagers(snapshot, nodes)
 	for _, f := range diff.Findings {
@@ -155,7 +152,7 @@ func (r *Report) positions() map[position]*Node {
 	return nodes
 }
 
-func (l claimList) addOwners(owners *adoption.Report, nodes map[position]*Node, scanned ...inventory.Snapshot) {
+func (l claimList) addOwners(owners *adoption.Report, nodes map[position]*Node) {
 	lineage := func(state int) string {
 		if state < 1 || state > len(owners.LineageIDs) {
 			return ""
@@ -167,8 +164,7 @@ func (l claimList) addOwners(owners *adoption.Report, nodes map[position]*Node, 
 		if id != "" {
 			detail = digest(a.Instances...)
 		}
-		c := Claim{Reason: a.Reason, Subject: digest("state", id, a.Address), Unresolved: slices.ContainsFunc(scanned, a.Concerns)}
-		l[c] = append(l[c], detail)
+		l.add(a.Reason, nil, digest("state", id, a.Address), detail)
 	}
 	for _, f := range owners.Findings {
 		n := nodes[position{f.Type, f.Item}]
@@ -279,6 +275,9 @@ func consistent(outer, side *Report, destination bool) bool {
 		}
 	}
 	o := side.Observation
+	if o.Unresolved < 0 || o.Unresolved > 0 && !carried(nil, "unsupported") && !carried(nil, "state_out_of_scope") {
+		return false
+	}
 	if o.ClaimsOmitted != 0 {
 		return o.ClaimsOmitted > maxClaims && o.Claims == nil
 	}
@@ -292,12 +291,12 @@ func consistent(outer, side *Report, destination bool) bool {
 	count := make(map[Claim]int)
 	for _, c := range o.Claims {
 		n := numbers[c.Node]
-		if c.Node != 0 && n == nil || !isDigest(c.Subject) || c.Unresolved && n != nil || c.Detail != "" && !isDigest(c.Detail) || !carried(n, c.Reason) {
+		if c.Node != 0 && n == nil || !isDigest(c.Subject) || c.Detail != "" && !isDigest(c.Detail) || !carried(n, c.Reason) {
 			return false
 		}
 		switch c.Reason {
 		case "state_only", "unsupported", "state_out_of_scope":
-			if n != nil || c.Unresolved && c.Reason == "state_only" {
+			if n != nil {
 				return false
 			}
 		case "insufficient_discovery":
