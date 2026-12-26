@@ -175,6 +175,10 @@ func (g *BackupGenerator) addBackupVaultResources(svc *backupSDKReader, vault ba
 	if name == "" {
 		return nil
 	}
+	// The provider rejects these names, and nobody can change the vaults.
+	if strings.HasPrefix(name, "aws/") {
+		return g.skipResource(backupVaultResourceType, name, "an AWS service owns this vault")
+	}
 
 	switch vault.VaultType {
 	case backuptypes.VaultTypeLogicallyAirGappedBackupVault:
@@ -182,8 +186,8 @@ func (g *BackupGenerator) addBackupVaultResources(svc *backupSDKReader, vault ba
 		if ok && g.shouldAppendBackupResource(backupLogicallyAirGappedVaultResourceType, resource) {
 			g.Resources = append(g.Resources, resource)
 		}
-	case backuptypes.VaultTypeRestoreAccessBackupVault:
-		// Restore access backup vaults are AWS-managed vault views, not a Terraform resource shape.
+	case backuptypes.VaultTypeRestoreAccessBackupVault, backuptypes.VaultTypeLocalBackupVault:
+		// The provider's vault resource only reads standard vaults.
 		return nil
 	default:
 		resource := newBackupVaultResource(name)

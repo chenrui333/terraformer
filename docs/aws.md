@@ -186,6 +186,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_backup_vault_lock_configuration`
     * `aws_backup_vault_notifications`
     * `aws_backup_vault_policy`
+    * Vaults that AWS services own, such as `aws/efs/automatic-backup-vault`, are skipped. Selecting one by exact ID stops the import.
 *   `batch`
     * `aws_batch_compute_environment`
     * `aws_batch_job_definition`
