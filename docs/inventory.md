@@ -16,6 +16,7 @@ These examples cover the original six types. For the types available in your bui
 * [Log groups, flow logs and backup vaults](inventory-audit.md)
 * [Messaging, event rules and MSK](inventory-messaging.md)
 * [IAM, encryption and certificates](inventory-identity.md)
+* [CloudFront](inventory-cloudfront.md)
 
 Discovery does not run a Terraform plugin, refresh state or generate configuration. Keep snapshots private: names, network ranges and trusted principal identities reveal infrastructure. Role relationships list allowed principals, not effective access or trust conditions. Database snapshots describe configuration metadata, not contents. `owner_account` identifies an explicitly observed foreign AWS owner, not a Terraform workspace. Missing ownership or relationship evidence does not establish that a resource is unmanaged. VPCs, subnets, security groups, databases and other types whose responses include tags are `external` if a tag names CloudFormation or [another manager](adoption.md#objects-that-another-tool-manages). Snapshots contain a code for the manager, not the tags.
 
