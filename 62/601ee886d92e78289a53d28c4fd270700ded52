@@ -1,0 +1,38 @@
+docs/adoption.md
+  h_9df9c32c3f321d 184,190,208,214,219,222,249-253
+docs/inventory-capabilities.md
+  h_9df9c32c3f321d 49,89
+docs/inventory-efs.md
+  h_9df9c32c3f321d 3,16
+internal/adoption/eligibility.go
+  h_9df9c32c3f321d 21,48,51-53,77-78,82,91
+internal/adoption/manager_test.go
+  h_9df9c32c3f321d 36,82-87
+internal/adoption/provider_identity.go
+  h_9df9c32c3f321d 30-31
+internal/adoption/regional_proposal_test.go
+  h_9df9c32c3f321d 39,167
+internal/adoption/report.go
+  h_9df9c32c3f321d 515-518,534,539
+internal/inventory/catalog_efs.go
+  h_9df9c32c3f321d 9
+internal/inventory/controllers.go
+  h_9df9c32c3f321d 63-66,94-95,97,99-100
+internal/inventory/controllers_test.go
+  h_9df9c32c3f321d 24-29
+providers/aws/inventory_efs.go
+  h_9df9c32c3f321d 137-143
+providers/aws/inventory_efs_test.go
+  h_9df9c32c3f321d 51-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "62601ee886d92e78289a53d28c4fd270700ded52",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
