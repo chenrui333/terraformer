@@ -339,7 +339,8 @@ A decisions file needs at least one decision. If you have none, delete
 These rules apply to all workflows:
 
 * Whoever can write to the private storage can forge the inventories, states and
-  manifest, and no workflow notices. Limit who can.
+  manifest, and no workflow notices. In the on-demand and scheduled workflows they can
+  also replace the mapping, the decisions and the previous review. Limit who can.
 * Only the redacted Markdown leaves the runner, in the job summary. It still shows
   resource types, counts and findings. Use a private repository if those are
   sensitive.
@@ -366,6 +367,7 @@ on:
     paths:
       - migration/pairs.json
       - migration/decisions.json
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency: migration-review
@@ -427,9 +429,12 @@ jobs:
 ```
 
 A failed run means that the merged files need a correction. It cannot undo the merge.
-When you review the pull request, read its diff: an active decision can clear a blocker,
-and a changed pair or `expected` rule can hide drift. Hidden drift appears only as
-`expected_difference` in the counts.
+A commit message with `[skip ci]` or a similar instruction stops this workflow. No run
+means not assessed: start it by hand.
+
+When you review the pull request, read its diff. A changed pair or `expected` rule can
+hide drift, which then appears only as `expected_difference` in the counts. Renewing an
+expired decision clears its blocker. A new decision hides nothing.
 
 ### Assess on demand
 
@@ -811,9 +816,9 @@ jobs:
 
 These people can still influence the verdict:
 
-* **The author of the pull request.** An active decision can clear a blocker; it is
-  listed under "Recorded decisions". A changed pair or `expected` rule can hide drift;
-  it appears only as `expected_difference` in the counts. A passing check does not
+* **The author of the pull request.** A changed pair or `expected` rule can hide drift;
+  it appears only as `expected_difference` in the counts. Renewing an expired decision
+  clears its blocker; it is listed under "Recorded decisions". A passing check does not
   replace reading the diff of both files.
 * **Whoever can write to the private storage**, through the inventories, states and
   manifest.
