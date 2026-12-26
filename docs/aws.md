@@ -370,6 +370,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_dx_private_virtual_interface`
     * `aws_dx_public_virtual_interface`
     * `aws_dx_transit_virtual_interface`
+    * The BGP authentication keys of virtual interfaces are left out of generated configuration and state. A later Terraform refresh still reads them into state, so protect it.
 *   `dynamodb`
     * `aws_dynamodb_contributor_insights`
     * `aws_dynamodb_global_table`

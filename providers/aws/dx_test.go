@@ -4,14 +4,48 @@ package aws
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
+	"github.com/zclconf/go-cty/cty"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/directconnect"
 	directconnecttypes "github.com/aws/aws-sdk-go-v2/service/directconnect/types"
 )
+
+func TestDirectConnectInterfaceKeysAreNotWritten(t *testing.T) {
+	for _, kind := range []string{"private", "public", "transit"} {
+		t.Run(kind, func(t *testing.T) {
+			refreshed := cty.ObjectVal(map[string]cty.Value{
+				"id": cty.StringVal("dxvif-1"), "vlan": cty.NumberIntVal(101), "bgp_auth_key": cty.StringVal(plantedSecret),
+			})
+			r := terraformutils.NewSimpleResource("dxvif-1", "core", "aws_dx_"+kind+"_virtual_interface", "aws", dxAllowEmptyValues)
+			r.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(refreshed, 0)
+			if err := r.ParseTFstate(terraformutils.NewFlatmapParser(r.InstanceState.Attributes, nil, nil), refreshed.Type()); err != nil {
+				t.Fatal(err)
+			}
+			var g DirectConnectGenerator
+			g.Resources = []terraformutils.Resource{r}
+			if err := g.PostConvertHook(); err != nil {
+				t.Fatal(err)
+			}
+			saved, err := json.Marshal(g.Resources)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(saved), plantedSecret) {
+				t.Error("the BGP key remains in configuration, state or saved plans")
+			}
+			if g.Resources[0].Item["vlan"] != "101" {
+				t.Errorf("lost the VLAN: %v", g.Resources[0].Item)
+			}
+		})
+	}
+}
 
 func TestDirectConnectVirtualInterfaceResources(t *testing.T) {
 	currentAccountID := "123456789012"
