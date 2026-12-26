@@ -4,6 +4,14 @@ inputs:
   save-cache:
     description: Populate the native graph after a successful full main preflight
     default: 'false'
+  graph:
+    description: >-
+      Compiled packages to restore. native has cgo enabled; full-go is the full
+      test job's CGO_ENABLED=0 graph; profile-go adds -trimpath for build/.
+    default: native
+outputs:
+  go-version:
+    value: ${{ steps.go.outputs.go-version }}
 runs:
   using: composite
   steps:
@@ -12,6 +20,26 @@ runs:
       with:
         go-version-file: go.mod
         cache: false
+    # Disabling cgo changes net, so every package that imports it is compiled
+    # again, and -trimpath changes every package. Fall back to the native graph
+    # when the matching one was evicted. Never restore both: tar cannot replace
+    # read-only module files.
+    - id: graph
+      if: inputs.graph != 'native'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.graph == 'profile-go' && format('{0}/profile-go', runner.temp) || steps.go.outputs.GOCACHE }}
+        key: ${{ inputs.graph }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
+        restore-keys: ${{ inputs.graph }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
+    - if: inputs.graph == 'profile-go' && steps.graph.outputs.cache-matched-key != ''
+      shell: bash
+      run: echo "GOCACHE=$RUNNER_TEMP/profile-go" >> "$GITHUB_ENV"
+    - if: steps.graph.outputs.cache-matched-key != ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.go.outputs.GOMODCACHE }}
+        key: full-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
+        restore-keys: full-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
     # Other main push jobs (notably pure-Go qualification) build partial
     # graphs. Keep them read-only and avoid their old immutable entries.
     # Don't accumulate old dependencies across successive main cache saves.
@@ -22,7 +50,7 @@ runs:
           ${{ steps.go.outputs.GOMODCACHE }}
           ${{ steps.go.outputs.GOCACHE }}
         key: native-preflight-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
-    - if: inputs.save-cache != 'true' || github.event_name != 'push' || github.ref != 'refs/heads/main'
+    - if: steps.graph.outputs.cache-matched-key == '' && (inputs.save-cache != 'true' || github.event_name != 'push' || github.ref != 'refs/heads/main')
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |

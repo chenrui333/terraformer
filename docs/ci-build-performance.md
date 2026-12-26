@@ -42,6 +42,40 @@ toolchain's cache after dependency changes. Go still resolves modules and
 validates build inputs. Neither a hit nor a miss changes the commands or
 `-count=1` test policy. The pure-Go matrix stays separate.
 
+Jobs that set `CGO_ENABLED=0` cannot use that graph: `net` changes, so every
+package importing it is compiled again. `-trimpath` changes every package.
+The setup action's `graph` input selects the matching entry and falls back to
+the native graph if GitHub evicted it. All entries are saved only by `main`.
+
+| Entry | Producer | Pull request readers |
+| --- | --- | --- |
+| `native-preflight-` | `provider dependency preflight (full)` | Core, build, lint and provider/cmd jobs |
+| `full-go-` | `full test (ubuntu-latest)` | `offline (default)`, inventory matrix, provider qualification |
+| `profile-go-` | `full test (ubuntu-latest)` | `offline (profiles)`, operations profile check |
+| `full-modules-` | `full test` | `full-go-` and `profile-go-` readers, dependency validation, govulncheck |
+
+[Probe run 51888114621](https://github.com/chenrui333/terraformer/actions/runs/51888114621)
+compared each pair on one runner, building the pull request branch after
+compiling `main`:
+
+| Step | Native graph (s) | Matching graph (s) |
+| --- | ---: | ---: |
+| `go build` of the default CLI | 435 | 54 |
+| Four profiles in `offline (profiles)` | 388 | 36 |
+| `build/check-profiles.sh` | 510 | 162 |
+
+The default CLI was byte-identical. A cold default build took 691 seconds.
+The compressed profile graph was 735 MiB and took 374 seconds to compile,
+once per module or toolchain change on `main`.
+
+Lint facts stay keyed by `go.mod`. Restoring `main`'s facts after a dependency
+change did not help: 543 seconds, against 417 without any
+([run 51893685458](https://github.com/chenrui333/terraformer/actions/runs/51893685458)).
+
+The repository's cache limit is 10 GB. Do not let pull requests save caches:
+a 700 MB `setup-go` copy of the module cache for each one had evicted
+`full-go-` and the macOS entries within two hours of a push to `main`.
+
 ## Full-suite build contract
 
 The Ubuntu/macOS full-suite matrix uses `CGO_ENABLED=0`, matching the published
@@ -59,8 +93,8 @@ Linux also tests the selected GitHub command and output package with `tfm_local`
 Only successful full-suite jobs on main pushes save the `full-go-` build and
 `full-modules-` module caches, keyed by OS, architecture, Go version and
 module files. A dependency change can still restore the last graph built
-with the same toolchain. A scanner's smaller `setup-go` cache cannot crowd
-out the full build under the same key.
+with the same toolchain. The scanners restore the same modules and save
+nothing.
 
 These settings retain the complete `go build ./...`, `go test ./...`, and
 `go vet ./...` package sets. They avoid testing an unshipped cgo-enabled macOS
@@ -485,10 +519,11 @@ and draft assembly (313 seconds). Two avoidable costs stood out:
 - Removing unused toolchains took 835 runner-seconds across ten jobs, versus
   921 and 946 across nine jobs in [two](https://github.com/chenrui333/terraformer/actions/runs/50540373474)
   [snapshots](https://github.com/chenrui333/terraformer/actions/runs/50531987807).
-  Release jobs now skip removal with at least 40 GiB free on the workspace
-  filesystem. This leaves room for a cold build or staging a second copy of
-  the 10.83 GB unpacked matrix if hardlinks fail. These totals overlap across
-  jobs and are not wall-clock savings.
+  Release jobs, and the others through `.github/scripts/free-disk.sh`, now
+  skip removal with at least 40 GiB free on the workspace filesystem. This
+  leaves room for a cold build or staging a second copy of the 10.83 GB
+  unpacked matrix if hardlinks fail. These totals overlap across jobs and are
+  not wall-clock savings.
 
 In [v0.13.20 run 49003717328](https://github.com/chenrui333/terraformer/actions/runs/49003717328),
 the four separate all-in-one build steps took 943–1,157 seconds each (4,090
