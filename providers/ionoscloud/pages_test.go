@@ -92,23 +92,31 @@ func TestRepeatedPageFails(t *testing.T) {
 	for name, tt := range map[string]struct{ service, body string }{
 		"link":      {"datacenter", `{"items":[{"id":"a"}],"_links":{"next":"/?offset=1"}}`},
 		"full page": {"datacenter", full},
+		"empty":     {"datacenter", `{"items":[],"_links":{"next":"/?offset=%d"}}`},
 		"token":     {"container_registry", `{"items":[{"id":"a"}],"pagination":{"token":"again"}}`},
 	} {
-		if _, err := listIonos(t, tt.service, func(int) string { return tt.body }); err == nil || !strings.Contains(err.Error(), "pagination") {
+		if _, err := listIonos(t, tt.service, func(offset int) string {
+			return strings.ReplaceAll(tt.body, "%d", strconv.Itoa(offset+100))
+		}); err == nil || !strings.Contains(err.Error(), "pagination") {
 			t.Errorf("%s: a repeated page returned %v", name, err)
 		}
 	}
 }
 
 func TestFullPageWithoutLinkContinues(t *testing.T) {
-	got, err := listIonos(t, "datacenter", func(offset int) string {
+	page := func(first, last int) string {
 		var items []string
-		for i := offset; i < min(offset+100, 101); i++ {
+		for i := first; i < last; i++ {
 			items = append(items, fmt.Sprintf(`{"id":"%[1]d","properties":{"name":"%[1]d"}}`, i))
 		}
 		return `{"items":[` + strings.Join(items, ",") + `]}`
-	})
-	if err != nil || got != 101 {
-		t.Errorf("imported %d of 101 data centers: %v", got, err)
+	}
+	for name, body := range map[string]func(int) string{
+		"paged":                   func(offset int) string { return page(offset, min(offset+100, 150)) },
+		"limit and offset unused": func(int) string { return page(0, 150) },
+	} {
+		if got, err := listIonos(t, "datacenter", body); err != nil || got != 150 {
+			t.Errorf("%s: imported %d of 150 data centers: %v", name, got, err)
+		}
 	}
 }

@@ -41,14 +41,18 @@ func AllItems[R listRequest[R, P, A], P, A, T any, L nextLink](request R, items 
 		}
 		all, previous = append(all, found...), found
 		// One SDK reads the link under another name than its siblings, so a
-		// full page without a link does not prove that the list has ended.
+		// full page without a link does not prove that the list has ended. A
+		// longer one does: the API ignored the limit and sent everything.
 		if next := links(&page).GetNext(); next != nil && *next != "" {
+			if len(found) == 0 {
+				return nil, errors.New("ionoscloud: pagination continues after an empty page")
+			}
 			offset, err = NextOffset(*next, offset)
 			if err != nil {
 				return nil, err
 			}
-		} else if len(found) >= pageSize {
-			offset += int32(len(found)) // #nosec G115 -- a page is small.
+		} else if len(found) == pageSize {
+			offset += pageSize
 		} else {
 			return all, nil
 		}
