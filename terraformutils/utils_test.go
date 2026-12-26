@@ -126,9 +126,7 @@ func FuzzResourceIdentity(f *testing.F) {
 
 func TestNewTfStateOutputs(t *testing.T) {
 	r := NewResource("id-1", "name-1", "aws_vpc", "aws", nil, nil, nil)
-	r.Outputs = map[string]*tfcompat.OutputState{
-		"vpc_id": {Type: "string", Value: "vpc-123"},
-	}
+	r.Outputs = Outputs{{Name: "vpc_id", OutputState: tfcompat.OutputState{Type: "string", Value: "vpc-123"}}}
 
 	state := NewTfState([]Resource{r})
 
