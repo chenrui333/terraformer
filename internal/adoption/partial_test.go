@@ -58,6 +58,11 @@ func TestPartialIdentity(t *testing.T) {
 		{"schedule before import", "aws_autoscaling_schedule", `"id":"a/night"`, []string{schedule + "a:scheduledActionName/night", schedule + "b:scheduledActionName/night", schedule + "b:scheduledActionName/a/night"},
 			[]string{schedule + "a:scheduledActionName/night", schedule + "b:scheduledActionName/a/night"}},
 		{"policy ARN conflict", "aws_autoscaling_policy", `"id":"up","arn":"` + policy + `b:policyName/down"`, []string{policy + "a:policyName/up", policy + "b:policyName/down"}, all},
+		{"policy ARN of another name", "aws_autoscaling_policy", `"id":"up","name":"up","arn":"` + policy + `pool:policyName/down"`, []string{policy + "a:policyName/up", policy + "pool:policyName/down"}, all},
+		{"policy ARN of the same name", "aws_autoscaling_policy", `"id":"up","name":"up","arn":"` + policy + `pool:policyName/up"`, []string{policy + "pool:policyName/up", policy + "pool:policyName/down"}, []string{policy + "pool:policyName/up"}},
+		{"seeded policy ARN of another name", "aws_autoscaling_policy", `"id":"a/up","autoscaling_group_name":"a","arn":"` + policy + `a:policyName/down"`, []string{policy + "a:policyName/up", policy + "a:policyName/down"}, all},
+		{"seeded policy ARN of another group", "aws_autoscaling_policy", `"id":"a/up","autoscaling_group_name":"a","arn":"` + policy + `b:policyName/up"`, []string{policy + "a:policyName/up", policy + "b:policyName/up"}, all},
+		{"rule ARN of another name", "aws_cloudwatch_event_rule", `"id":"b!/run","name":"run","event_bus_name":"b!","arn":"arn:aws:events:us-east-1:123456789012:rule/b/other"`, []string{"b/run", "b/other"}, all},
 		{"registration with a server ID", "aws_lb_target_group_attachment", `"id":"` + testGroup + `-1","target_group_arn":"` + testGroup + `","target_id":"10.0.0.1","port":80,"quic_server_id":"0x1"`,
 			[]string{testGroup + ",10.0.0.1,80", testGroup + ",10.0.0.2,80"}, []string{testGroup + ",10.0.0.1,80"}},
 		{"registration of an IPv6 address", "aws_lb_target_group_attachment", `"id":"` + testGroup + `-1","target_group_arn":"` + testGroup + `","target_id":"2001:0DB8:0000:0000:0000:0000:0000:0001"`,
@@ -237,8 +242,8 @@ func TestPartialIdentityIsASuperset(t *testing.T) {
 			{object{"id": url + "a", "url": url + "a", "name": "a", "arn": "arn:aws:sqs:" + scope + "a"}, "arn:aws:sqs:" + scope + "a"},
 			{object{"id": url + "b", "url": url + "b", "name": "b", "arn": "arn:aws:sqs:" + scope + "b"}, "arn:aws:sqs:" + scope + "b"}},
 		"aws_cloudwatch_event_rule": {
-			{object{"id": "x/a", "name": "a", "event_bus_name": "x"}, "x/a"},
-			{object{"id": "y/b", "name": "b", "event_bus_name": "y"}, "y/b"}},
+			{object{"id": "x/a", "name": "a", "event_bus_name": "x", "arn": "arn:aws:events:" + scope + "rule/x/a"}, "x/a"},
+			{object{"id": "y/b", "name": "b", "event_bus_name": "y", "arn": "arn:aws:events:" + scope + "rule/y/b"}, "y/b"}},
 		"aws_autoscaling_policy": {
 			{object{"id": "a", "name": "a", "autoscaling_group_name": "x", "arn": scaling("scalingPolicy", "x", "policyName", "a")}, scaling("scalingPolicy", "x", "policyName", "a")},
 			{object{"id": "b", "name": "b", "autoscaling_group_name": "y", "arn": scaling("scalingPolicy", "y", "policyName", "b")}, scaling("scalingPolicy", "y", "policyName", "b")}},
@@ -264,8 +269,8 @@ func TestPartialIdentityIsASuperset(t *testing.T) {
 			{object{"id": "tgw-rtb-11111111111111111_10.1.0.0/16", "transit_gateway_route_table_id": "tgw-rtb-11111111111111111", "destination_cidr_block": "10.1.0.0/16"}, "tgw-rtb-11111111111111111/10.1.0.0/16"},
 			{object{"id": "tgw-rtb-22222222222222222_10.2.0.0/16", "transit_gateway_route_table_id": "tgw-rtb-22222222222222222", "destination_cidr_block": "10.2.0.0/16"}, "tgw-rtb-22222222222222222/10.2.0.0/16"}},
 		"aws_eks_pod_identity_association": {
-			{object{"id": "a-11111111111111111", "association_id": "a-11111111111111111", "cluster_name": "x"}, "x,a-11111111111111111"},
-			{object{"id": "a-22222222222222222", "association_id": "a-22222222222222222", "cluster_name": "y"}, "y,a-22222222222222222"}},
+			{object{"id": "a-11111111111111111", "association_id": "a-11111111111111111", "cluster_name": "x", "association_arn": "arn:aws:eks:" + scope + "podidentityassociation/x/a-11111111111111111"}, "x,a-11111111111111111"},
+			{object{"id": "a-22222222222222222", "association_id": "a-22222222222222222", "cluster_name": "y", "association_arn": "arn:aws:eks:" + scope + "podidentityassociation/y/a-22222222222222222"}, "y,a-22222222222222222"}},
 		"aws_route53_record": {
 			{object{"id": "Z11111111_a.example.com_A", "zone_id": "Z11111111", "name": "a.example.com", "fqdn": "a.example.com", "type": "A"}, "Z11111111/a.example.com/A"},
 			{object{"id": "Z11111111_b.example.com_A", "zone_id": "Z11111111", "name": "b.example.com", "fqdn": "b.example.com", "type": "A"}, "Z11111111/b.example.com/A"}},
@@ -321,6 +326,15 @@ func TestPartialIdentityIsASuperset(t *testing.T) {
 				}
 				name := strings.Join(slices.DeleteFunc(slices.Clone(fields), func(f string) bool { _, ok := partial[f]; return ok }), ",")
 				check("without "+name, partial, pair[0].row)
+				// An ARN names a whole object. Whatever else is missing, it
+				// contradicts the ID of another one.
+				for _, field := range []string{"arn", "association_arn"} {
+					if other, recorded := pair[1].attributes[field]; recorded {
+						foreign := maps.Clone(partial)
+						foreign[field] = other
+						check("foreign "+field+" without "+name, foreign, pair[0].row, pair[1].row)
+					}
+				}
 				// These record every component once. A mix is another object.
 				independent := kind == "aws_lb_target_group_attachment" || kind == "aws_vpc_endpoint_service_allowed_principal" ||
 					kind == "aws_eks_pod_identity_association" || kind == "aws_iam_role_policy_attachment"
