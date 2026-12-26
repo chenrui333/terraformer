@@ -1,6 +1,7 @@
 package aws
 
 import (
+	"context"
 	"errors"
 
 	"github.com/aws/smithy-go"
@@ -78,6 +79,10 @@ func (s *AwsFacade) InitResources() error {
 
 func (s *AwsFacade) PostConvertHook() error {
 	return s.service.PostConvertHook()
+}
+
+func (s *AwsFacade) PostConvertHookContext(ctx context.Context) error {
+	return terraformutils.PostConvert(ctx, s.service)
 }
 
 func (s *AwsFacade) ConfigureImportProvider(providerWrapper *providerwrapper.ProviderWrapper) error {

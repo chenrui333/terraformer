@@ -918,6 +918,10 @@ func (c *ec2SDKReader) DescribeIpams(ctx context.Context, in *ec2.DescribeIpamsI
 	return (*ec2.Client)(c).DescribeIpams(ctx, in, opts...)
 }
 
+func (c *ec2SDKReader) DescribeLaunchTemplateVersions(ctx context.Context, in *ec2.DescribeLaunchTemplateVersionsInput, opts ...func(*ec2.Options)) (*ec2.DescribeLaunchTemplateVersionsOutput, error) {
+	return (*ec2.Client)(c).DescribeLaunchTemplateVersions(ctx, in, opts...)
+}
+
 func (c *ec2SDKReader) DescribeLaunchTemplates(ctx context.Context, in *ec2.DescribeLaunchTemplatesInput, opts ...func(*ec2.Options)) (*ec2.DescribeLaunchTemplatesOutput, error) {
 	return (*ec2.Client)(c).DescribeLaunchTemplates(ctx, in, opts...)
 }
