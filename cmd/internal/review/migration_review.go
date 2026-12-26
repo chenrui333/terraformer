@@ -217,6 +217,7 @@ func (o *migrationOptions) review() (builtReview, error) {
 		result, err := migration.Review(source, graph, owners, diff, o.impact, o.show)
 		return builtReview{report: result}, err
 	}
+	migration.Trim(snapshots)
 	var destOwners *adoption.Report
 	if len(o.destinationStates) > 0 {
 		r, err := inputs.Compare(destination, o.destinationStates, o.destinationBindings, nil, o.destinationWorkspaces)
@@ -237,6 +238,7 @@ func (o *migrationOptions) review() (builtReview, error) {
 	if err != nil {
 		return empty, err
 	}
+	migration.Trim(targets)
 	result, err := migration.Bilateral(source, destination, graph, destGraph, owners, destOwners, diff, o.impact, o.show)
 	built := builtReview{result, snapshots, targets}
 	if err != nil || o.policy == "" {

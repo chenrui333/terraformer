@@ -211,6 +211,8 @@ func (l claimList) addOwners(owners *adoption.Report, nodes map[position]*Node) 
 	}
 }
 
+const managedBy = "managed-by"
+
 // addManagers records what identified another owner, such as a stack or a
 // controller. The review reports only that there is one.
 func (l claimList) addManagers(snapshot inventory.Snapshot, nodes map[position]*Node) {
@@ -227,11 +229,31 @@ func (l claimList) addManagers(snapshot inventory.Snapshot, nodes map[position]*
 				res := &c.Resources[i]
 				parts := append([]string{res.Ownership, res.OwnerAccount}, res.Evidence...)
 				for _, link := range res.Links {
-					if link.Relation == "managed-by" {
+					if link.Relation == managedBy {
 						parts = append(parts, link.Type, link.Account, link.Region, link.ID)
 					}
 				}
 				l.add(reason, n, digest("manager", n.Key), digest(parts...))
+			}
+		}
+	}
+}
+
+// Trim drops the fields that only comparisons, ownership joins and graphs read.
+// Call it once a snapshot has been through all of them: these fields take most
+// of its memory, and a review needs only identities, ownership and managers.
+func Trim(snapshots []inventory.Snapshot) {
+	for _, s := range snapshots {
+		for _, c := range s.Collections {
+			for i := range c.Resources {
+				r := &c.Resources[i]
+				var managers []inventory.Link
+				for _, link := range r.Links {
+					if link.Relation == managedBy {
+						managers = append(managers, link)
+					}
+				}
+				r.Links, r.Config, r.Dependencies = managers, nil, nil
 			}
 		}
 	}
