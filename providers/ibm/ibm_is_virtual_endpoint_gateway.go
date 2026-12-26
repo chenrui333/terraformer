@@ -30,10 +30,12 @@ func (g VPEGenerator) createVPEGatewayResources(gatewayID, gatewayName string) t
 func (g VPEGenerator) createVPEGatewayIPResources(gatewayID, gatewayIPID, gatewayIPName string) terraformutils.Resource {
 	resources := terraformutils.NewResource(
 		fmt.Sprintf("%s/%s", gatewayID, gatewayIPID),
-		normalizeResourceName(gatewayIPName, false),
+		// Reserved IP names are unique only within a subnet.
+		normalizeResourceName(gatewayIPName+"_"+gatewayIPID, false),
 		"ibm_is_virtual_endpoint_gateway_ip",
 		"ibm",
-		map[string]string{},
+		// The provider requires the gateway but does not read it back.
+		map[string]string{"gateway": gatewayID},
 		[]string{},
 		map[string]interface{}{})
 	return resources
@@ -86,26 +88,24 @@ func (g *VPEGenerator) InitResources() error {
 		}
 	}
 
+	names := map[string]bool{}
 	for _, gateway := range allrecs {
-		start := ""
-		allrecs := []vpcv1.ReservedIP{}
-		g.Resources = append(g.Resources, g.createVPEGatewayResources(*gateway.ID, *gateway.Name))
-		listEndpointGatewayIpsOptions := &vpcv1.ListEndpointGatewayIpsOptions{
-			EndpointGatewayID: gateway.ID,
+		name := *gateway.Name
+		// Gateways in different VPCs can share a name.
+		if names[name] {
+			name += "_" + *gateway.ID
 		}
-		if start != "" {
-			listEndpointGatewayIpsOptions.Start = &start
-		}
-		ips, response, err := vpcclient.ListEndpointGatewayIps(listEndpointGatewayIpsOptions)
+		names[name] = true
+		g.Resources = append(g.Resources, g.createVPEGatewayResources(*gateway.ID, name))
+		pager, err := vpcclient.NewEndpointGatewayIpsPager(&vpcv1.ListEndpointGatewayIpsOptions{EndpointGatewayID: gateway.ID})
 		if err != nil {
-			return fmt.Errorf("error fetching endpoint gateway ips %w\n%s", err, response)
+			return err
 		}
-		start = GetNext(ips.Next)
-		allrecs = append(allrecs, ips.Ips...)
-		if start == "" {
-			break
+		ips, err := pager.GetAll()
+		if err != nil {
+			return fmt.Errorf("error fetching endpoint gateway ips: %w", err)
 		}
-		for _, ip := range allrecs {
+		for _, ip := range ips {
 			g.Resources = append(g.Resources, g.createVPEGatewayIPResources(*gateway.ID, *ip.ID, *ip.Name))
 		}
 	}
@@ -113,11 +113,11 @@ func (g *VPEGenerator) InitResources() error {
 }
 
 func (g *VPEGenerator) PostConvertHook() error {
-	for i, r := range g.Resources {
+	for _, r := range g.Resources {
 		if r.InstanceInfo.Type != "ibm_is_virtual_endpoint_gateway" {
 			continue
 		}
-		for _, gIP := range g.Resources {
+		for i, gIP := range g.Resources {
 			if gIP.InstanceInfo.Type != "ibm_is_virtual_endpoint_gateway_ip" {
 				continue
 			}
