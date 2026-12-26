@@ -54,7 +54,7 @@ func (e evidence) write(name string, value any) string {
 		data = string(encoded)
 	}
 	path := filepath.Join(e.dir, name)
-	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil { //nolint:gosec // test-only names inside t.TempDir
 		e.t.Fatal(err)
 	}
 	return path
@@ -85,8 +85,8 @@ func state(lineage string, ids ...string) object {
 
 func pairs(ids ...string) object {
 	list := []object{}
-	for i := 0; i < len(ids); i += 2 {
-		list = append(list, object{"logical_id": "canary-" + ids[i], "type": "aws_vpc", "left": ids[i], "right": ids[i+1]})
+	for pair := range slices.Chunk(ids, 2) {
+		list = append(list, object{"logical_id": "canary-" + pair[0], "type": "aws_vpc", "left": pair[0], "right": pair[1]})
 	}
 	return object{"left": object{"account": leftAccount, "region": "us-east-1"},
 		"right": object{"account": rightAccount, "region": "us-east-1"}, "pairs": list}
@@ -750,7 +750,7 @@ func TestAssessPrivateReport(t *testing.T) {
 			t.Fatal(err)
 		}
 		r.Close()
-		child := exec.Command(os.Args[0], "-test.run=^TestAssessChild$")
+		child := exec.Command(os.Args[0], "-test.run=^TestAssessChild$") //nolint:gosec // reruns this test binary
 		child.Env = append(os.Environ(), "ASSESS_CHILD="+strings.Join(args, "\n"))
 		child.Stdout = w
 		err = child.Run()

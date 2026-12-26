@@ -31,8 +31,8 @@ type Claim struct {
 // maxClaims bounds one side of a private report to roughly 15 MB of claims.
 const maxClaims = 100_000
 
-func (o *Observation) record(claims []Claim, limit int) {
-	if len(claims) > limit {
+func (o *Observation) record(claims []Claim) {
+	if len(claims) > maxClaims {
 		o.ClaimsOmitted = len(claims)
 		return
 	}

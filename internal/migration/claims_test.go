@@ -22,7 +22,7 @@ func TestClaimBound(t *testing.T) {
 	review := func(count int) []byte {
 		side := func() Report {
 			o := &Observation{Account: "111111111111", Region: "us-east-1", Partition: "aws", Completed: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)}
-			o.record([]Claim{}, maxClaims)
+			o.record([]Claim{})
 			return Report{Version: 1, Reasons: []string{}, Edges: []Edge{}, Changes: []Change{}, Observation: o,
 				Coverage: []Coverage{{"aws_vpc", "complete", "complete"}},
 				Nodes:    []Node{{Key: "aws/111111111111/us-east-1/aws_vpc/a", Item: 1, Number: 1, Type: "aws_vpc", Ownership: "account", States: []int{}, Reasons: []string{"managed"}}}}
@@ -31,7 +31,7 @@ func TestClaimBound(t *testing.T) {
 		r.Version, r.Destination = 2, &d
 		r.flag("state_only", 6)
 		r.Observation.Claims = nil
-		r.Observation.record(claims(count), maxClaims)
+		r.Observation.record(claims(count))
 		data, err := json.Marshal(r)
 		if err != nil {
 			t.Fatal(err)

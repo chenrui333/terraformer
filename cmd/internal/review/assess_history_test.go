@@ -115,13 +115,9 @@ func (w *world) region(region string, ids ...string) object {
 	return s
 }
 
-func (w *world) resource(kind, name, id string, index any) object {
-	instance := object{"attributes": object{"id": id}}
-	if index != nil {
-		instance["index_key"] = index
-	}
+func (w *world) resource(kind, name, id string) object {
 	return object{"mode": "managed", "type": kind, "name": name, "provider": `provider["registry.terraform.io/hashicorp/aws"]`,
-		"instances": []object{instance}}
+		"instances": []object{{"attributes": object{"id": id}}}}
 }
 
 // at and without select the instances that an injection affects.
@@ -178,7 +174,7 @@ func queue(account string) string { return "arn:aws:sqs:us-east-1:" + account + 
 
 func (w *world) claimQueue(s object, account, name, host string) {
 	url := "https://" + host + "/" + account + "/" + name
-	r := w.resource("aws_sqs_queue", name, url, nil)
+	r := w.resource("aws_sqs_queue", name, url)
 	r["instances"].([]object)[0]["attributes"].(object)["url"] = url
 	add(s, r)
 }
@@ -253,29 +249,29 @@ var injections = []injection{
 	}, false, false},
 	{"another address in one state", "blockers,ownership-conflicts", 2, func(w *world, ids ...int) {
 		for _, i := range ids {
-			add(w.leftStates[0], w.resource("aws_vpc", fmt.Sprint("canary", i), leftIDs[0], nil))
+			add(w.leftStates[0], w.resource("aws_vpc", fmt.Sprint("canary", i), leftIDs[0]))
 		}
 	}, false, false},
 	{"another address of a state-only object", "blockers,ownership-conflicts", 2, func(w *world, ids ...int) {
 		for _, i := range ids {
-			add(w.leftStates[0], w.resource("aws_vpc", fmt.Sprint("canary", i), ghosts[0], nil))
+			add(w.leftStates[0], w.resource("aws_vpc", fmt.Sprint("canary", i), ghosts[0]))
 		}
 	}, false, false},
 	{"another address on the other side", "blockers,ownership-conflicts", 2, func(w *world, ids ...int) {
 		w.crossBound = true
 		for _, i := range ids {
-			r := w.resource("aws_vpc", fmt.Sprint("canary", i), leftIDs[0], nil)
+			r := w.resource("aws_vpc", fmt.Sprint("canary", i), leftIDs[0])
 			r["provider"] = awsProvider + ".source"
 			add(w.rightStates[0], r)
 		}
 	}, false, false},
 	{"unsupported type", "blockers", 2, func(w *world, ids ...int) {
 		for _, i := range ids {
-			add(w.leftStates[0], w.resource("aws_not_in_catalog", fmt.Sprint("canary", i), "canary", nil))
+			add(w.leftStates[0], w.resource("aws_not_in_catalog", fmt.Sprint("canary", i), "canary"))
 		}
 	}, false, false},
 	{"unsupported instance", "blockers", 2, func(w *world, ids ...int) {
-		r := w.resource("aws_not_in_catalog", "canary", "canary", nil)
+		r := w.resource("aws_not_in_catalog", "canary", "canary")
 		r["instances"] = []object{}
 		for _, i := range ids {
 			r["instances"] = append(r["instances"].([]object), object{"index_key": fmt.Sprint("canary", i), "attributes": object{"id": "canary"}})
@@ -283,7 +279,7 @@ var injections = []injection{
 		add(w.leftStates[0], r)
 	}, false, false},
 	{"unsupported object at one address", "blockers", 1, func(w *world, ids ...int) {
-		add(w.leftStates[0], w.resource("aws_not_in_catalog", "canary", fmt.Sprint("canary", ids[0]), nil))
+		add(w.leftStates[0], w.resource("aws_not_in_catalog", "canary", fmt.Sprint("canary", ids[0])))
 	}, false, false},
 	{"unresolved claim", "blockers,ownership-conflicts", 2, func(w *world, ids ...int) {
 		// An interface endpoint proves neither the account nor the region, so
@@ -299,20 +295,20 @@ var injections = []injection{
 	}, false, false},
 	{"unscanned type", "incomplete-evidence", 2, func(w *world, ids ...int) {
 		for _, i := range ids {
-			add(w.leftStates[0], w.resource("aws_subnet", fmt.Sprint("canary", i), fmt.Sprint("subnet-1111111", i), nil))
+			add(w.leftStates[0], w.resource("aws_subnet", fmt.Sprint("canary", i), fmt.Sprint("subnet-1111111", i)))
 		}
 	}, false, false},
 	{"unscanned object with two owners", "incomplete-evidence,ownership-conflicts", 2, func(w *world, ids ...int) {
 		w.leftStates = append(w.leftStates, state("second"))
 		for _, i := range ids {
 			for _, s := range w.leftStates {
-				add(s, w.resource("aws_subnet", fmt.Sprint("canary", i), fmt.Sprint("subnet-1111111", i), nil))
+				add(s, w.resource("aws_subnet", fmt.Sprint("canary", i), fmt.Sprint("subnet-1111111", i)))
 			}
 		}
 	}, false, false},
 	{"out of scope state", "incomplete-evidence", 2, func(w *world, ids ...int) {
 		for _, i := range ids {
-			add(w.leftStates[0], w.resource("aws_iam_role", fmt.Sprint("canary", i), fmt.Sprint("canary", i), nil))
+			add(w.leftStates[0], w.resource("aws_iam_role", fmt.Sprint("canary", i), fmt.Sprint("canary", i)))
 		}
 	}, false, false},
 	{"denied context", "incomplete-evidence", 2, func(w *world, ids ...int) {
@@ -622,12 +618,12 @@ func TestAssessStateOnlyNeedsCoverage(t *testing.T) {
 			switch tc.status {
 			case "":
 				if tc.owners == 0 {
-					add(w.leftStates[0], w.resource("aws_subnet", "canary1", "subnet-11111111", nil), w.resource("aws_subnet", "canary2", "subnet-11111111", nil))
+					add(w.leftStates[0], w.resource("aws_subnet", "canary1", "subnet-11111111"), w.resource("aws_subnet", "canary2", "subnet-11111111"))
 					break
 				}
 				w.leftStates = append(w.leftStates, state("second"))
 				for _, s := range w.leftStates {
-					add(s, w.resource("aws_subnet", "canary", "subnet-11111111", nil))
+					add(s, w.resource("aws_subnet", "canary", "subnet-11111111"))
 				}
 			default:
 				w.leftStates[0] = state("left", append(slices.Clone(leftIDs), ghosts[0])...)
@@ -828,15 +824,15 @@ func TestAssessManifestBehindLink(t *testing.T) {
 	good := newWorld(t, "2027-03-10")
 	path := good.manifest("")
 	want := run(t, 0, "assess", "--as-of", asOf, "--manifest", path)
-	real := filepath.Join(filepath.Dir(path), "sub")
-	if err := os.Mkdir(real, 0o700); err != nil {
+	target := filepath.Join(filepath.Dir(path), "sub")
+	if err := os.Mkdir(target, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	// Decoys with the same names sit where a lexical ".." would lead.
 	decoy := newWorld(t, "2027-03-10")
 	decoy.rightStates = []object{state("right")}
 	cwd := filepath.Dir(decoy.manifest(""))
-	if err := os.Symlink(real, filepath.Join(cwd, "link")); err != nil {
+	if err := os.Symlink(target, filepath.Join(cwd, "link")); err != nil {
 		t.Skip(err)
 	}
 	t.Chdir(cwd)
