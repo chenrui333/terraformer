@@ -93,6 +93,17 @@ var syntheticsVariable = regexp.MustCompile(`^\{\{[^{}]+\}\}$`)
 // PostConvertHook skips tests with a login. Datadog returns the credentials in
 // plain text, and an update without them would remove them.
 func (g *SyntheticsTestGenerator) PostConvertHook() error {
+	g.OmitZero("datadog_synthetics_test",
+		"options_list.monitor_priority",
+		"mobile_options_list.default_step_timeout",
+		"mobile_options_list.monitor_priority",
+		"request_definition.e2e_queries",
+		"request_definition.max_ttl",
+		"request_definition.traceroute_queries",
+		"api_step.request_definition.e2e_queries",
+		"api_step.request_definition.max_ttl",
+		"api_step.request_definition.traceroute_queries",
+	)
 	return g.SkipRefreshed("datadog_synthetics_test", "its login credentials would be written to configuration and state; use variables for them", func(r *terraformutils.Resource) bool {
 		for _, block := range []string{"request_basicauth.", "api_step.request_basicauth."} {
 			for _, field := range []string{"access_key", "client_secret", "password", "secret", "secret_key", "session_token"} {
