@@ -47,33 +47,23 @@ func (g *FlowLogGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	start := ""
-	var allrecs []vpcv1.FlowLogCollector
-	for {
-		options := &vpcv1.ListFlowLogCollectorsOptions{}
-		if start != "" {
-			options.Start = &start
+	rg, err := resourceGroupID(apiKey, g.Args["resource_group"].(string), region)
+	if err != nil {
+		return err
+	}
+	allrecs, err := cursorPages(func(start *string) (page[vpcv1.FlowLogCollector], error) {
+		list, _, err := vpcclient.ListFlowLogCollectors(&vpcv1.ListFlowLogCollectorsOptions{ResourceGroupID: rg, Start: start})
+		if err != nil || list == nil {
+			return page[vpcv1.FlowLogCollector]{}, pageError(err)
 		}
-		if rg := g.Args["resource_group"].(string); rg != "" {
-			rg, err = GetResourceGroupID(apiKey, rg, region)
-			if err != nil {
-				return fmt.Errorf("error fetching Resource Group Id %w", err)
-			}
-			options.ResourceGroupID = &rg
-		}
-		flogs, response, err := vpcclient.ListFlowLogCollectors(options)
-		if err != nil {
-			return fmt.Errorf("error fetching Flow Logs %w\n%s", err, response)
-		}
-		start = GetNext(flogs.Next)
-		allrecs = append(allrecs, flogs.FlowLogCollectors...)
-		if start == "" {
-			break
-		}
+		return vpcPage(list.FlowLogCollectors, list.Next, list.TotalCount)
+	}, func(item *vpcv1.FlowLogCollector) *string { return item.ID })
+	if err != nil {
+		return fmt.Errorf("error fetching Flow Logs: %w", err)
 	}
 
 	for _, flog := range allrecs {
 		g.Resources = append(g.Resources, g.createFlowLogResources(*flog.ID, *flog.Name))
 	}
-	return nil
+	return g.finishInventory()
 }

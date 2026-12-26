@@ -83,9 +83,7 @@ func (g *DLGenerator) InitResources() error {
 			}
 
 			g.Resources = append(g.Resources, g.createDirectLinkGatewayResources(*gatewayID, *gatewayName))
-			resourceName := g.Resources[len(g.Resources)-1:][0].ResourceName
-			var dependsOn []string
-			dependsOn = append(dependsOn, "ibm_dl_gateway."+resourceName)
+			dependsOn := []string{parentID("ibm_dl_gateway", *gatewayID)}
 			listGatewayVirtualConnectionsOptions := &dl.ListGatewayVirtualConnectionsOptions{
 				GatewayID: gatewayID,
 			}
@@ -111,28 +109,28 @@ func (g *DLGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	start := ""
-	allrecs := []dlProviderV2.ProviderGateway{}
-	for {
-		listProviderGatewaysOptions := &dlProviderV2.ListProviderGatewaysOptions{}
-		if start != "" {
-			listProviderGatewaysOptions.Start = &start
-		}
+	return g.addProviderGateways(dlproviderclient)
+}
 
-		providerGateways, resp, err := dlproviderclient.ListProviderGateways(listProviderGatewaysOptions)
-		if err != nil {
-			return fmt.Errorf("error listing Direct Link Provider Gateways %w\n%s", err, resp)
+func (g *DLGenerator) addProviderGateways(client *dlProviderV2.DirectLinkProviderV2) error {
+	gateways, err := cursorPages(func(start *string) (page[dlProviderV2.ProviderGateway], error) {
+		list, _, err := client.ListProviderGateways(&dlProviderV2.ListProviderGatewaysOptions{Start: start})
+		if err != nil || list == nil {
+			return page[dlProviderV2.ProviderGateway]{}, pageError(err)
 		}
-		start = GetNext(providerGateways.Next)
-		allrecs = append(allrecs, providerGateways.Gateways...)
-		if start == "" {
-			break
+		p := page[dlProviderV2.ProviderGateway]{items: list.Gateways, total: list.TotalCount}
+		if list.Next != nil {
+			p.next, err = startToken(list.Next.Start, list.Next.Href)
 		}
+		return p, err
+	}, func(item *dlProviderV2.ProviderGateway) *string { return item.ID })
+	if err != nil {
+		return fmt.Errorf("listing Direct Link provider gateways: %w", err)
 	}
-	for _, providerGateway := range allrecs {
-		g.Resources = append(g.Resources, g.createDirectLinkProviderGatewayResources(*providerGateway.ID, *providerGateway.Name))
+	for _, gateway := range gateways {
+		g.Resources = append(g.Resources, g.createDirectLinkProviderGatewayResources(*gateway.ID, *gateway.Name))
 	}
-	return nil
+	return g.finishInventory()
 }
 
 func directLinkGatewayIDName(gateway dl.GatewayCollectionGatewaysItemIntf) (*string, *string, error) {

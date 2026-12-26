@@ -20,7 +20,7 @@ type SubnetGenerator struct {
 func (g SubnetGenerator) createSubnetResources(subnetID, subnetName string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		subnetID,
-		normalizeResourceName(subnetName, true),
+		normalizeResourceName(subnetName, false),
 		"ibm_is_subnet",
 		"ibm",
 		map[string]string{},
@@ -54,57 +54,37 @@ func (g *SubnetGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	start := ""
-	var allrecs []vpcv1.VPC
-	for {
-		listVpcsOptions := &vpcv1.ListVpcsOptions{}
-		if start != "" {
-			listVpcsOptions.Start = &start
-		}
-		if rg := g.Args["resource_group"].(string); rg != "" {
-			rg, err = GetResourceGroupID(apiKey, rg, region)
-			if err != nil {
-				return fmt.Errorf("error fetching Resource Group Id %w", err)
-			}
-			listVpcsOptions.ResourceGroupID = &rg
-		}
-		vpcs, response, err := vpcclient.ListVpcs(listVpcsOptions)
-		if err != nil {
-			return fmt.Errorf("error fetching vpcs %w\n%s", err, response)
-		}
-		start = GetNext(vpcs.Next)
-		allrecs = append(allrecs, vpcs.Vpcs...)
-		if start == "" {
-			break
-		}
+	rg, err := resourceGroupID(apiKey, g.Args["resource_group"].(string), region)
+	if err != nil {
+		return err
+	}
+	allrecs, err := listVPCs(vpcclient, &vpcv1.ListVpcsOptions{ResourceGroupID: rg})
+	if err != nil {
+		return fmt.Errorf("error fetching vpcs: %w", err)
 	}
 
 	for _, vpc := range allrecs {
-		start = ""
-		var allSubNetRecs []vpcv1.Subnet
-		for {
-			options := &vpcv1.ListSubnetsOptions{}
-			if start != "" {
-				options.Start = &start
-			}
-
-			subnets, response, err := vpcclient.ListSubnets(options)
-			if err != nil {
-				return fmt.Errorf("error fetching subnets %w\n%s", err, response)
-			}
-			start = GetNext(subnets.Next)
-			allSubNetRecs = append(allSubNetRecs, subnets.Subnets...)
-			if start == "" {
-				break
-			}
+		subnets, err := listSubnets(vpcclient, &vpcv1.ListSubnetsOptions{VPCID: vpc.ID})
+		if err != nil {
+			return fmt.Errorf("listing subnets for VPC %s: %w", *vpc.ID, err)
 		}
-
-		for _, subnet := range allSubNetRecs {
-			if *vpc.ID == *subnet.VPC.ID {
-				g.Resources = append(g.Resources, g.createSubnetResources(*subnet.ID, *subnet.Name))
+		for _, subnet := range subnets {
+			if subnet.VPC != nil && subnet.VPC.ID != nil && *subnet.VPC.ID != *vpc.ID {
+				return fmt.Errorf("subnet %s returned outside VPC %s", *subnet.ID, *vpc.ID)
 			}
+			g.Resources = append(g.Resources, g.createSubnetResources(*subnet.ID, *subnet.Name))
 		}
 	}
+	return g.finishInventory()
+}
 
-	return nil
+func listSubnets(client *vpcv1.VpcV1, options *vpcv1.ListSubnetsOptions) ([]vpcv1.Subnet, error) {
+	return cursorPages(func(start *string) (page[vpcv1.Subnet], error) {
+		options.Start = start
+		list, _, err := client.ListSubnets(options)
+		if err != nil || list == nil {
+			return page[vpcv1.Subnet]{}, pageError(err)
+		}
+		return vpcPage(list.Subnets, list.Next, list.TotalCount)
+	}, func(item *vpcv1.Subnet) *string { return item.ID })
 }

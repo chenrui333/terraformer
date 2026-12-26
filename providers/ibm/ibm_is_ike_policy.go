@@ -68,26 +68,19 @@ func (g *IkeGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	start := ""
-	var allrecs []vpcv1.IkePolicy
-	for {
-		options := &vpcv1.ListIkePoliciesOptions{}
-		if start != "" {
-			options.Start = &start
+	allrecs, err := cursorPages(func(start *string) (page[vpcv1.IkePolicy], error) {
+		list, _, err := vpcclient.ListIkePolicies(&vpcv1.ListIkePoliciesOptions{Start: start})
+		if err != nil || list == nil {
+			return page[vpcv1.IkePolicy]{}, pageError(err)
 		}
-		policies, response, err := vpcclient.ListIkePolicies(options)
-		if err != nil {
-			return fmt.Errorf("error fetching IKE Policies %w\n%s", err, response)
-		}
-		start = GetNext(policies.Next)
-		allrecs = append(allrecs, policies.IkePolicies...)
-		if start == "" {
-			break
-		}
+		return vpcPage(list.IkePolicies, list.Next, list.TotalCount)
+	}, func(item *vpcv1.IkePolicy) *string { return item.ID })
+	if err != nil {
+		return fmt.Errorf("error fetching IKE Policies: %w", err)
 	}
 
 	for _, policy := range allrecs {
 		g.Resources = append(g.Resources, g.createIkeResources(*policy.ID, *policy.Name))
 	}
-	return nil
+	return g.finishInventory()
 }

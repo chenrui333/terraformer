@@ -87,7 +87,7 @@ func TestRoutingTableDiscovery(t *testing.T) {
 				jsonResponse(`{"routes":[{"id":"r","name":"shared","lifecycle_state":"stable","origin":"user","action":"delegate_vpc","advertise":true}]}`)(w, r)
 				return
 			}
-			jsonResponse(`{"routes":[{"lifecycle_state":"stable","origin":"service"},{"lifecycle_state":"stable","origin":"learned"},{"lifecycle_state":"deleting","origin":"user"}],"next":{"href":"https://example.com/?start=next"}}`)(w, r)
+			jsonResponse(`{"routes":[{"id":"service","lifecycle_state":"stable","origin":"service"},{"id":"learned","lifecycle_state":"stable","origin":"learned"},{"id":"deleting","lifecycle_state":"deleting","origin":"user"}],"next":{"href":"https://example.com/?start=next"}}`)(w, r)
 		},
 	})
 	var g VPCRoutingTableGenerator

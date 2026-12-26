@@ -48,34 +48,31 @@ func (g *VPNGatewayGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	start := ""
-	var allrecs []vpcv1.VPNGatewayIntf
-	for {
-		listVPNGatewaysOptions := &vpcv1.ListVPNGatewaysOptions{}
-		if start != "" {
-			listVPNGatewaysOptions.Start = &start
+	rg, err := resourceGroupID(apiKey, g.Args["resource_group"].(string), region)
+	if err != nil {
+		return err
+	}
+	allrecs, err := cursorPages(func(start *string) (page[vpcv1.VPNGatewayIntf], error) {
+		list, _, err := vpcclient.ListVPNGateways(&vpcv1.ListVPNGatewaysOptions{ResourceGroupID: rg, Start: start})
+		if err != nil || list == nil {
+			return page[vpcv1.VPNGatewayIntf]{}, pageError(err)
 		}
-		if rg := g.Args["resource_group"].(string); rg != "" {
-			rg, err = GetResourceGroupID(apiKey, rg, region)
-			if err != nil {
-				return fmt.Errorf("error fetching Resource Group Id %w", err)
-			}
-			listVPNGatewaysOptions.ResourceGroupID = &rg
-		}
-		vpngws, response, err := vpcclient.ListVPNGateways(listVPNGatewaysOptions)
-		if err != nil {
-			return fmt.Errorf("error fetching VPN Gateways %w\n%s", err, response)
-		}
-		start = GetNext(vpngws.Next)
-		allrecs = append(allrecs, vpngws.VPNGateways...)
-		if start == "" {
-			break
-		}
+		return vpcPage(list.VPNGateways, list.Next, list.TotalCount)
+	}, vpnGatewayID)
+	if err != nil {
+		return fmt.Errorf("error fetching VPN Gateways: %w", err)
 	}
 
 	for _, gw := range allrecs {
 		vpngw := gw.(*vpcv1.VPNGateway)
 		g.Resources = append(g.Resources, g.createVPNGatewayResources(*vpngw.ID, *vpngw.Name))
+	}
+	return g.finishInventory()
+}
+
+func vpnGatewayID(item *vpcv1.VPNGatewayIntf) *string {
+	if gateway, ok := (*item).(*vpcv1.VPNGateway); ok && gateway != nil {
+		return gateway.ID
 	}
 	return nil
 }

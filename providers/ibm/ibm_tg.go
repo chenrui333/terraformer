@@ -70,35 +70,34 @@ func (g *TGGenerator) InitResources() error {
 }
 
 func (g *TGGenerator) discoverTransitGateways(tgclient *tg.TransitGatewayApisV1) error {
-	gateways, err := cursorPages(func(start *string) ([]tg.TransitGateway, string, error) {
-		list, response, err := tgclient.ListTransitGateways(&tg.ListTransitGatewaysOptions{Start: start})
-		if err != nil {
-			return nil, "", fmt.Errorf("error listing Transit Gateways %w\n%s", err, response)
+	gateways, err := cursorPages(func(start *string) (page[tg.TransitGateway], error) {
+		list, _, err := tgclient.ListTransitGateways(&tg.ListTransitGatewaysOptions{Start: start})
+		if err != nil || list == nil {
+			return page[tg.TransitGateway]{}, pageError(err)
 		}
-		if list.Next == nil {
-			return list.TransitGateways, "", nil
+		p := page[tg.TransitGateway]{items: list.TransitGateways}
+		if list.Next != nil {
+			p.next, err = startToken(list.Next.Start, list.Next.Href)
 		}
-		return list.TransitGateways, core.StringNilMapper(list.Next.Start), nil
-	})
+		return p, err
+	}, func(item *tg.TransitGateway) *string { return item.ID })
 	if err != nil {
-		return err
+		return fmt.Errorf("listing transit gateways: %w", err)
 	}
 	for _, gateway := range gateways {
 		g.Resources = append(g.Resources, g.createTransitGatewayResources(*gateway.ID, *gateway.Name))
-		resourceName := g.Resources[len(g.Resources)-1:][0].ResourceName
-		var dependsOn []string
-		dependsOn = append(dependsOn,
-			"ibm_tg_gateway."+resourceName)
-		connections, err := cursorPages(func(start *string) ([]tg.TransitGatewayConnectionCust, string, error) {
+		dependsOn := []string{parentID("ibm_tg_gateway", *gateway.ID)}
+		connections, err := cursorPages(func(start *string) (page[tg.TransitGatewayConnectionCust], error) {
 			list, _, err := tgclient.ListTransitGatewayConnections(&tg.ListTransitGatewayConnectionsOptions{TransitGatewayID: gateway.ID, Start: start})
-			if err != nil {
-				return nil, "", err
+			if err != nil || list == nil {
+				return page[tg.TransitGatewayConnectionCust]{}, pageError(err)
 			}
-			if list.Next == nil {
-				return list.Connections, "", nil
+			p := page[tg.TransitGatewayConnectionCust]{items: list.Connections, total: list.TotalCount}
+			if list.Next != nil {
+				p.next, err = startToken(list.Next.Start, list.Next.Href)
 			}
-			return list.Connections, core.StringNilMapper(list.Next.Start), nil
-		})
+			return p, err
+		}, func(item *tg.TransitGatewayConnectionCust) *string { return item.ID })
 		if err != nil {
 			return fmt.Errorf("error listing Transit Gateway connections: %w", err)
 		}
@@ -106,5 +105,5 @@ func (g *TGGenerator) discoverTransitGateways(tgclient *tg.TransitGatewayApisV1)
 			g.Resources = append(g.Resources, g.createTransitGatewayConnectionResources(*gateway.ID, *connection.ID, *connection.Name, dependsOn))
 		}
 	}
-	return nil
+	return g.finishInventory()
 }

@@ -8,7 +8,6 @@ import (
 
 	"github.com/IBM-Cloud/bluemix-go"
 	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev1/catalog"
-	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev2/controllerv2"
 	"github.com/IBM-Cloud/bluemix-go/models"
 	"github.com/IBM-Cloud/bluemix-go/session"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -55,25 +54,14 @@ func (g *IBMService) discoverDatabases(service string) error {
 	if err != nil {
 		return err
 	}
-	controller, err := controllerv2.New(sess)
+	instances, err := serviceInstances(sess, service)
 	if err != nil {
 		return err
 	}
-	catalog := catalogClient.ResourceCatalog()
-	services, err := catalog.FindByName(service, true)
-	if err != nil {
+	if err := g.addDatabases(instances, region, catalogClient.ResourceCatalog().GetServicePlanName); err != nil {
 		return err
 	}
-	for _, svc := range services {
-		instances, err := controller.ResourceServiceInstanceV2().ListInstances(controllerv2.ServiceInstanceQuery{ServiceID: svc.ID})
-		if err != nil {
-			return err
-		}
-		if err := g.addDatabases(instances, region, catalog.GetServicePlanName); err != nil {
-			return err
-		}
-	}
-	return nil
+	return g.finishInventory()
 }
 
 func (g *IBMService) addDatabases(instances []models.ServiceInstanceV2, region string, getPlan func(string) (string, error)) error {

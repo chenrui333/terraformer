@@ -55,33 +55,17 @@ func (g *VPCGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	start := ""
-	var allrecs []vpcv1.VPC
-	for {
-		listVpcsOptions := &vpcv1.ListVpcsOptions{}
-		if start != "" {
-			listVpcsOptions.Start = &start
-		}
-		if rg := g.Args["resource_group"].(string); rg != "" {
-			rg, err = GetResourceGroupID(apiKey, rg, region)
-			if err != nil {
-				return fmt.Errorf("error fetching Resource Group Id %w", err)
-			}
-			listVpcsOptions.ResourceGroupID = &rg
-		}
-		vpcs, response, err := vpcclient.ListVpcs(listVpcsOptions)
-		if err != nil {
-			return fmt.Errorf("error fetching vpcs %w\n%s", err, response)
-		}
-		start = GetNext(vpcs.Next)
-		allrecs = append(allrecs, vpcs.Vpcs...)
-		if start == "" {
-			break
-		}
+	rg, err := resourceGroupID(apiKey, g.Args["resource_group"].(string), region)
+	if err != nil {
+		return err
+	}
+	allrecs, err := listVPCs(vpcclient, &vpcv1.ListVpcsOptions{ResourceGroupID: rg})
+	if err != nil {
+		return fmt.Errorf("error fetching vpcs: %w", err)
 	}
 
 	for _, vpc := range allrecs {
 		g.Resources = append(g.Resources, g.createVPCResources(*vpc.ID, *vpc.Name))
 	}
-	return nil
+	return g.finishInventory()
 }

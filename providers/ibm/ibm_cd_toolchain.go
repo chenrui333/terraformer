@@ -5,12 +5,11 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 
 	"github.com/IBM-Cloud/bluemix-go"
-	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev1/catalog"
-	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev2/controllerv2"
 	"github.com/IBM-Cloud/bluemix-go/session"
 	"github.com/IBM/continuous-delivery-go-sdk/v2/cdtektonpipelinev2"
 	"github.com/IBM/continuous-delivery-go-sdk/v2/cdtoolchainv2"
@@ -57,7 +56,7 @@ func (g ToolchainGenerator) loadTool(resourceType string, tID string, tName stri
 func (g ToolchainGenerator) loadAuthPolicies(policyID string, tcIDref string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		policyID,
-		normalizeResourceName("iam_authorization_policy", true),
+		normalizeResourceName("iam_authorization_policy", false),
 		"ibm_iam_authorization_policy",
 		"ibm",
 		map[string]string{},
@@ -226,7 +225,7 @@ func (g *ToolchainGenerator) HandleTool(t cdtoolchainv2.ToolModel, toolType stri
 			// Definitions
 			for _, def := range tektonPipeline.Definitions {
 				defID := fmt.Sprintf("%s/%s", plID, *(def.ID))
-				defName := normalizeResourceName("definition", true)
+				defName := normalizeResourceName("definition", false)
 
 				resourceMutex.Lock()
 				g.Resources = append(g.Resources, g.loadPLDef("ibm_cd_tekton_pipeline_definition", defID, defName, plIDref, plID))
@@ -236,7 +235,7 @@ func (g *ToolchainGenerator) HandleTool(t cdtoolchainv2.ToolModel, toolType stri
 			// Properties
 			for _, prop := range tektonPipeline.Properties {
 				pID := fmt.Sprintf("%s/%s", plID, *(prop.Name))
-				pName := normalizeResourceName(*(prop.Name), true)
+				pName := normalizeResourceName(*(prop.Name), false)
 
 				resourceMutex.Lock()
 				g.Resources = append(g.Resources, g.loadPLProp("ibm_cd_tekton_pipeline_property", pID, pName, plIDref))
@@ -248,7 +247,7 @@ func (g *ToolchainGenerator) HandleTool(t cdtoolchainv2.ToolModel, toolType stri
 				trigger := trig.(*cdtektonpipelinev2.Trigger)
 
 				trigID := fmt.Sprintf("%s/%s", plID, *(trigger.ID))
-				trigName := normalizeResourceName(*(trigger.Name), true)
+				trigName := normalizeResourceName(*(trigger.Name), false) + "_" + *trigger.ID
 
 				resourceMutex.Lock()
 				g.Resources = append(g.Resources, g.loadPLProp("ibm_cd_tekton_pipeline_trigger", trigID, trigName, plIDref))
@@ -257,7 +256,7 @@ func (g *ToolchainGenerator) HandleTool(t cdtoolchainv2.ToolModel, toolType stri
 				// Trigger Properties
 				for _, trigp := range trigger.Properties {
 					trigpID := fmt.Sprintf("%s/%s", trigID, *(trigp.Name))
-					trigpName := normalizeResourceName(*(trigp.Name), true)
+					trigpName := normalizeResourceName(*(trigp.Name), false)
 
 					trigIDref := fmt.Sprintf("${ibm_cd_tekton_pipeline_trigger.tfer--%s.trigger_id}", trigName)
 
@@ -358,26 +357,7 @@ func (g *ToolchainGenerator) InitResources() error {
 		return err
 	}
 
-	catalogClient, err := catalog.New(sess)
-	if err != nil {
-		return err
-	}
-
-	controllerClient, err := controllerv2.New(sess)
-	if err != nil {
-		return err
-	}
-
-	serviceID, err := catalogClient.ResourceCatalog().FindByName("toolchain", true)
-	if err != nil {
-		return err
-	}
-
-	query := controllerv2.ServiceInstanceQuery{
-		ServiceID: serviceID[0].ID,
-	}
-
-	tcInstances, err := controllerClient.ResourceServiceInstanceV2().ListInstances(query)
+	tcInstances, err := serviceInstances(sess, "toolchain")
 	if err != nil {
 		return err
 	}
@@ -394,6 +374,7 @@ func (g *ToolchainGenerator) InitResources() error {
 	}
 
 	var toolWG sync.WaitGroup
+	defer toolWG.Wait() // Join previously started workers even if a later list fails.
 
 	// Iterate over toolchains to get tools
 	for _, tc := range tcInstances {
@@ -416,11 +397,12 @@ func (g *ToolchainGenerator) InitResources() error {
 		}
 
 		if tc.RegionID == region {
-			tcName := normalizeResourceName(tc.Name, true)
-			tcIDref := fmt.Sprintf("${ibm_cd_toolchain.tfer--%s.id}", tcName)
+			tcName := normalizeResourceName(tc.Name, false) + "_" + tcID
+			toolchain := g.loadToolchain(tcID, tcName)
+			tcIDref := "${" + toolchain.InstanceInfo.Id + ".id}"
 
 			resourceMutex.Lock()
-			g.Resources = append(g.Resources, g.loadToolchain(tcID, tcName))
+			g.Resources = append(g.Resources, toolchain)
 			resourceMutex.Unlock()
 
 			fmt.Println("=== FOUND TOOLCHAIN", tcID, "WITH NAME", tcName)
@@ -437,13 +419,9 @@ func (g *ToolchainGenerator) InitResources() error {
 				return err
 			}
 
-			listToolsOptions := toolchainClient.NewListToolsOptions(tcID)
-
-			listToolsOptions.SetLimit(150) // 150 is max num tools per toolchain
-
-			tools, _, err := toolchainClient.ListTools(listToolsOptions)
+			tools, err := listTools(toolchainClient, tcID)
 			if err != nil {
-				return err
+				return fmt.Errorf("listing tools for toolchain %s: %w", tcID, err)
 			}
 
 			if includeS2S != "" {
@@ -455,7 +433,7 @@ func (g *ToolchainGenerator) InitResources() error {
 				}
 			}
 
-			for _, t := range tools.Tools {
+			for _, t := range tools {
 				toolType := *(t.ToolTypeID)
 				tID := fmt.Sprintf("%s/%s", tcID, *(t.ID))
 
@@ -463,18 +441,46 @@ func (g *ToolchainGenerator) InitResources() error {
 				var tName string
 
 				if t.Parameters["name"] != nil {
-					tName = normalizeResourceName(t.Parameters["name"].(string), true)
+					tName = normalizeResourceName(t.Parameters["name"].(string), false)
 				} else {
-					tName = normalizeResourceName(toolType, true)
+					tName = normalizeResourceName(toolType, false)
 				}
 
+				tName += "_" + *t.ID
 				toolWG.Add(1)
 				go g.HandleTool(t, toolType, tID, tName, tcID, tcIDref, &toolWG)
 			}
 		}
 	}
 	toolWG.Wait()
-	return g.toolErr
+	if g.toolErr != nil {
+		return g.toolErr
+	}
+	sort.Slice(g.Resources, func(i, j int) bool {
+		a, b := &g.Resources[i], &g.Resources[j]
+		if a.InstanceInfo.Type == b.InstanceInfo.Type {
+			return a.InstanceState.ID < b.InstanceState.ID
+		}
+		return a.InstanceInfo.Type < b.InstanceInfo.Type
+	})
+	return g.finishInventory()
+}
+
+func listTools(client *cdtoolchainv2.CdToolchainV2, id string) ([]cdtoolchainv2.ToolModel, error) {
+	options := client.NewListToolsOptions(id)
+	options.SetLimit(150)
+	return cursorPages(func(start *string) (page[cdtoolchainv2.ToolModel], error) {
+		options.Start = start
+		list, _, err := client.ListTools(options)
+		if err != nil || list == nil {
+			return page[cdtoolchainv2.ToolModel]{}, pageError(err)
+		}
+		p := page[cdtoolchainv2.ToolModel]{items: list.Tools, total: list.TotalCount}
+		if list.Next != nil {
+			p.next, err = startToken(list.Next.Start, list.Next.Href)
+		}
+		return p, err
+	}, func(item *cdtoolchainv2.ToolModel) *string { return item.ID })
 }
 
 // Goroutine helper to collect worker IDs for TektonPipelinePostProcess

@@ -5,16 +5,13 @@ package ibm
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 
 	bluemix "github.com/IBM-Cloud/bluemix-go"
 	"github.com/IBM-Cloud/bluemix-go/api/iamuum/iamuumv2"
 	"github.com/IBM-Cloud/bluemix-go/api/usermanagement/usermanagementv2"
-	"github.com/IBM-Cloud/bluemix-go/authentication"
-	"github.com/IBM-Cloud/bluemix-go/client"
-	bxhttp "github.com/IBM-Cloud/bluemix-go/http"
-	"github.com/IBM-Cloud/bluemix-go/rest"
 	"github.com/IBM-Cloud/bluemix-go/session"
 	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/platform-services-go-sdk/iamidentityv1"
@@ -29,47 +26,37 @@ type IAMGenerator struct {
 func (g IAMGenerator) loadUserPolicies(policyID string, user string) terraformutils.Resource {
 	resources := terraformutils.NewSimpleResource(
 		fmt.Sprintf("%s/%s", user, policyID),
-		normalizeResourceName("iam_user_policy", true),
+		normalizeResourceName("iam_user_policy", false),
 		"ibm_iam_user_policy",
 		"ibm",
 		[]string{})
 	return resources
 }
 
-func (g IAMGenerator) loadAccessGroups() func(grpID, grpName string) terraformutils.Resource {
-	names := make(map[string]struct{})
-	random := false
-	return func(grpID, grpName string) terraformutils.Resource {
-		names, random = getRandom(names, grpName, random)
-		resources := terraformutils.NewSimpleResource(
-			grpID,
-			normalizeResourceName(grpName, random),
-			"ibm_iam_access_group",
-			"ibm",
-			[]string{})
-		return resources
-	}
+func (g IAMGenerator) loadAccessGroups(grpID, grpName string) terraformutils.Resource {
+	resources := terraformutils.NewSimpleResource(
+		grpID,
+		normalizeResourceName(grpName, false),
+		"ibm_iam_access_group",
+		"ibm",
+		[]string{})
+	return resources
 }
 
-func (g IAMGenerator) loadServiceIDs() func(serviceID, grpName string) terraformutils.Resource {
-	names := make(map[string]struct{})
-	random := false
-	return func(grpID, grpName string) terraformutils.Resource {
-		names, random = getRandom(names, grpName, random)
-		resources := terraformutils.NewSimpleResource(
-			grpID,
-			normalizeResourceName(grpName, random),
-			"ibm_iam_service_id",
-			"ibm",
-			[]string{})
-		return resources
-	}
+func (g IAMGenerator) loadServiceIDs(grpID, grpName string) terraformutils.Resource {
+	resources := terraformutils.NewSimpleResource(
+		grpID,
+		normalizeResourceName(grpName, false),
+		"ibm_iam_service_id",
+		"ibm",
+		[]string{})
+	return resources
 }
 
 func (g IAMGenerator) loadAuthPolicies(policyID string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		policyID,
-		normalizeResourceName("iam_authorization_policy", true),
+		normalizeResourceName("iam_authorization_policy", false),
 		"ibm_iam_authorization_policy",
 		"ibm",
 		map[string]string{},
@@ -87,25 +74,20 @@ func (g IAMGenerator) loadAuthPolicies(policyID string) terraformutils.Resource 
 	return resource
 }
 
-func (g IAMGenerator) loadCustomRoles() func(roleID, roleName string) terraformutils.Resource {
-	names := make(map[string]struct{})
-	random := false
-	return func(roleID, roleName string) terraformutils.Resource {
-		names, random = getRandom(names, roleName, random)
-		resources := terraformutils.NewSimpleResource(
-			roleID,
-			normalizeResourceName(roleName, random),
-			"ibm_iam_custom_role",
-			"ibm",
-			[]string{})
-		return resources
-	}
+func (g IAMGenerator) loadCustomRoles(roleID, roleName string) terraformutils.Resource {
+	resources := terraformutils.NewSimpleResource(
+		roleID,
+		normalizeResourceName(roleName, false),
+		"ibm_iam_custom_role",
+		"ibm",
+		[]string{})
+	return resources
 }
 
 func (g IAMGenerator) loadServicePolicies(serviceID, policyID string, dependsOn []string) terraformutils.Resource {
 	resources := terraformutils.NewResource(
 		fmt.Sprintf("%s/%s", serviceID, policyID),
-		normalizeResourceName("iam_service_policy", true),
+		normalizeResourceName("iam_service_policy", false),
 		"ibm_iam_service_policy",
 		"ibm",
 		map[string]string{},
@@ -116,29 +98,24 @@ func (g IAMGenerator) loadServicePolicies(serviceID, policyID string, dependsOn 
 	return resources
 }
 
-func (g IAMGenerator) loadAccessGroupMembers() func(grpID string, dependsOn []string, grpName string) terraformutils.Resource {
-	names := make(map[string]struct{})
-	random := false
-	return func(grpID string, dependsOn []string, grpName string) terraformutils.Resource {
-		names, random = getRandom(names, grpName, random)
-		resources := terraformutils.NewResource(
-			fmt.Sprintf("%s/%s", grpID, grpID),
-			normalizeResourceName(grpName, random),
-			"ibm_iam_access_group_members",
-			"ibm",
-			map[string]string{},
-			[]string{},
-			map[string]interface{}{
-				"depends_on": dependsOn,
-			})
-		return resources
-	}
+func (g IAMGenerator) loadAccessGroupMembers(grpID string, dependsOn []string, grpName string) terraformutils.Resource {
+	resources := terraformutils.NewResource(
+		fmt.Sprintf("%s/%s", grpID, grpID),
+		normalizeResourceName(grpName, false),
+		"ibm_iam_access_group_members",
+		"ibm",
+		map[string]string{},
+		[]string{},
+		map[string]interface{}{
+			"depends_on": dependsOn,
+		})
+	return resources
 }
 
 func (g IAMGenerator) loadAccessGroupPolicies(grpID, policyID string, dependsOn []string) terraformutils.Resource {
 	resources := terraformutils.NewResource(
 		fmt.Sprintf("%s/%s", grpID, policyID),
-		normalizeResourceName("iam_access_group_policy", true),
+		normalizeResourceName("iam_access_group_policy", false),
 		"ibm_iam_access_group_policy",
 		"ibm",
 		map[string]string{},
@@ -149,23 +126,18 @@ func (g IAMGenerator) loadAccessGroupPolicies(grpID, policyID string, dependsOn 
 	return resources
 }
 
-func (g IAMGenerator) loadAccessGroupDynamicPolicies() func(grpID, ruleID, name string, dependsOn []string) terraformutils.Resource {
-	names := make(map[string]struct{})
-	random := false
-	return func(grpID, ruleID, name string, dependsOn []string) terraformutils.Resource {
-		names, random = getRandom(names, name, random)
-		resources := terraformutils.NewResource(
-			fmt.Sprintf("%s/%s", grpID, ruleID),
-			normalizeResourceName(name, random),
-			"ibm_iam_access_group_dynamic_rule",
-			"ibm",
-			map[string]string{},
-			[]string{},
-			map[string]interface{}{
-				"depends_on": dependsOn,
-			})
-		return resources
-	}
+func (g IAMGenerator) loadAccessGroupDynamicPolicies(grpID, ruleID, name string, dependsOn []string) terraformutils.Resource {
+	resources := terraformutils.NewResource(
+		fmt.Sprintf("%s/%s", grpID, ruleID),
+		normalizeResourceName(name, false),
+		"ibm_iam_access_group_dynamic_rule",
+		"ibm",
+		map[string]string{},
+		[]string{},
+		map[string]interface{}{
+			"depends_on": dependsOn,
+		})
+	return resources
 }
 
 func (g *IAMGenerator) InitResources() error {
@@ -198,7 +170,10 @@ func (g *IAMGenerator) InitResources() error {
 	if err := g.addAccessGroups(sess, accountID); err != nil {
 		return err
 	}
-	return g.addServiceIDsAndAccountPolicies(accountID)
+	if err := g.addServiceIDsAndAccountPolicies(accountID); err != nil {
+		return err
+	}
+	return g.finishInventory()
 }
 
 func (g *IAMGenerator) addUserPolicies(sess *session.Session, accountID string) error {
@@ -232,41 +207,34 @@ func (g *IAMGenerator) addUserPolicies(sess *session.Session, accountID string) 
 // tell a missing directory from a missing later page. An account without a
 // directory has no users.
 func listUsers(sess *session.Session, accountID string) ([]usermanagementv2.UserInfo, error) {
-	config := sess.Config.Copy()
-	if config.HTTPClient == nil {
-		config.HTTPClient = bxhttp.NewHTTPClient(config)
-	}
-	refresher, err := authentication.NewIAMAuthRepository(config, &rest.Client{
-		DefaultHeader: http.Header{"User-Agent": []string{bxhttp.UserAgent()}},
-		HTTPClient:    config.HTTPClient,
-	})
+	directory, err := inventoryClient(sess, bluemix.UserManagement, sess.Config.EndpointLocator.UserManagementEndpoint)
 	if err != nil {
 		return nil, err
 	}
-	endpoint, err := config.EndpointLocator.UserManagementEndpoint()
-	if err != nil {
-		return nil, err
-	}
-	config.Endpoint = &endpoint
-	directory := client.New(config, bluemix.UserManagement, refresher)
-	return cursorPages(func(next *string) ([]usermanagementv2.UserInfo, string, error) {
+	return cursorPages(func(next *string) (page[usermanagementv2.UserInfo], error) {
 		path := "/v2/accounts/" + accountID + "/users"
 		if next != nil {
-			path = *next
+			path += "?_start=" + url.QueryEscape(*next)
 		}
-		var page struct {
-			NextURL   string                      `json:"next_url"`
+		var list struct {
+			NextURL   *string                     `json:"next_url"`
 			Resources []usermanagementv2.UserInfo `json:"resources"`
+			Total     *int64                      `json:"total_results"`
 		}
-		response, err := directory.Get(path, &page) //nolint:bodyclose // The client reads and closes the body.
-		if next == nil && response.StatusCode == http.StatusNotFound {
-			return nil, "", nil
+		response, err := directory.Get(path, &list) //nolint:bodyclose // The client reads and closes the body.
+		var p page[usermanagementv2.UserInfo]
+		if next == nil && response != nil && response.StatusCode == http.StatusNotFound {
+			return p, nil
 		}
 		if err != nil {
-			return nil, "", err
+			return p, err
 		}
-		return page.Resources, page.NextURL, nil
-	})
+		p.items, p.total = list.Resources, list.Total
+		if list.NextURL != nil {
+			p.next, err = linkToken(list.NextURL, "_start")
+		}
+		return p, err
+	}, func(user *usermanagementv2.UserInfo) *string { return &user.IamID })
 }
 
 // sessionPolicyClient uses the endpoints configured for the session's own clients.
@@ -290,17 +258,18 @@ func sessionPolicyClient(sess *session.Session) (*iampolicymanagementv1.IamPolic
 
 // listPolicies reads every page; IAM returns 50 policies at a time by default.
 func listPolicies(client *iampolicymanagementv1.IamPolicyManagementV1, options iampolicymanagementv1.ListPoliciesOptions) ([]iampolicymanagementv1.PolicyTemplateMetaData, error) {
-	return cursorPages(func(start *string) ([]iampolicymanagementv1.PolicyTemplateMetaData, string, error) {
+	return cursorPages(func(start *string) (page[iampolicymanagementv1.PolicyTemplateMetaData], error) {
 		options.Start = start
 		list, _, err := client.ListPolicies(&options)
-		if err != nil {
-			return nil, "", err
+		if err != nil || list == nil {
+			return page[iampolicymanagementv1.PolicyTemplateMetaData]{}, pageError(err)
 		}
-		if list.Next == nil {
-			return list.Policies, "", nil
+		p := page[iampolicymanagementv1.PolicyTemplateMetaData]{items: list.Policies}
+		if list.Next != nil {
+			p.next, err = startToken(list.Next.Start, list.Next.Href)
 		}
-		return list.Policies, core.StringNilMapper(list.Next.Start), nil
-	})
+		return p, err
+	}, func(item *iampolicymanagementv1.PolicyTemplateMetaData) *string { return item.ID })
 }
 
 func (g *IAMGenerator) addAccessGroups(sess *session.Session, accountID string) error {
@@ -313,19 +282,16 @@ func (g *IAMGenerator) addAccessGroups(sess *session.Session, accountID string) 
 		return err
 	}
 
-	agrps, err := iamuumClient.AccessGroup().List(accountID)
+	agrps, err := listAccessGroups(sess, accountID)
 	if err != nil {
 		return err
 	}
-	fnObjt := g.loadAccessGroups()
-	agmfnObj := g.loadAccessGroupMembers()
 	for _, group := range agrps {
-		g.Resources = append(g.Resources, fnObjt(group.ID, group.Name))
-		resourceName := g.Resources[len(g.Resources)-1:][0].ResourceName
+		g.Resources = append(g.Resources, g.loadAccessGroups(group.ID, group.Name))
 		var dependsOn []string
 		dependsOn = append(dependsOn,
-			"ibm_iam_access_group."+resourceName)
-		g.Resources = append(g.Resources, agmfnObj(group.ID, dependsOn, group.Name))
+			parentID("ibm_iam_access_group", group.ID))
+		g.Resources = append(g.Resources, g.loadAccessGroupMembers(group.ID, dependsOn, group.Name))
 
 		policies, err := listPolicies(policyClient, iampolicymanagementv1.ListPoliciesOptions{
 			AccountID:     &accountID,
@@ -343,9 +309,8 @@ func (g *IAMGenerator) addAccessGroups(sess *session.Session, accountID string) 
 		if err != nil {
 			return err
 		}
-		dpfnObj := g.loadAccessGroupDynamicPolicies()
 		for _, d := range dynamicPolicies {
-			g.Resources = append(g.Resources, dpfnObj(group.ID, d.RuleID, d.Name, dependsOn))
+			g.Resources = append(g.Resources, g.loadAccessGroupDynamicPolicies(group.ID, d.RuleID, d.Name, dependsOn))
 		}
 	}
 	return nil
@@ -398,27 +363,28 @@ func (g *IAMGenerator) addServiceIDsAndAccountPolicies(accountID string) error {
 
 func listServiceIDs(identity *iamidentityv1.IamIdentityV1, accountID string) ([]iamidentityv1.ServiceID, error) {
 	var pageSize int64 = 100
-	return cursorPages(func(token *string) ([]iamidentityv1.ServiceID, string, error) {
-		list, response, err := identity.ListServiceIds(&iamidentityv1.ListServiceIdsOptions{
+	return cursorPages(func(token *string) (page[iamidentityv1.ServiceID], error) {
+		list, _, err := identity.ListServiceIds(&iamidentityv1.ListServiceIdsOptions{
 			AccountID: &accountID, Pagesize: &pageSize, Pagetoken: token,
 		})
-		if err != nil {
-			return nil, "", fmt.Errorf("[ERROR] Error listing Service Ids %w %s", err, response)
+		if err != nil || list == nil {
+			return page[iamidentityv1.ServiceID]{}, fmt.Errorf("listing service IDs: %w", pageError(err))
 		}
-		next, err := core.GetQueryParam(list.Next, "pagetoken")
-		return list.Serviceids, core.StringNilMapper(next), err
-	})
+		p := page[iamidentityv1.ServiceID]{items: list.Serviceids}
+		if list.Next != nil {
+			p.next, err = linkToken(list.Next, "pagetoken")
+		}
+		return p, err
+	}, func(service *iamidentityv1.ServiceID) *string { return service.ID })
 }
 
 func (g *IAMGenerator) addServicePolicies(iamPolicyClient *iampolicymanagementv1.IamPolicyManagementV1, accountID string, services []iamidentityv1.ServiceID) error {
-	servicefnObjt := g.loadServiceIDs()
 	// loop through all service IDs and fetch policies correspponds to each service ID
 	for _, service := range services {
-		g.Resources = append(g.Resources, servicefnObjt(*service.ID, *service.Name))
-		resourceName := g.Resources[len(g.Resources)-1:][0].ResourceName
+		g.Resources = append(g.Resources, g.loadServiceIDs(*service.ID, *service.Name))
 		var dependsOn []string
 		dependsOn = append(dependsOn,
-			"ibm_iam_service_id."+resourceName)
+			parentID("ibm_iam_service_id", *service.ID))
 
 		policies, err := listPolicies(iamPolicyClient, iampolicymanagementv1.ListPoliciesOptions{
 			AccountID: &accountID,
@@ -462,9 +428,8 @@ func (g *IAMGenerator) addCustomRoles(iamPolicyClient *iampolicymanagementv1.Iam
 	if err != nil {
 		return fmt.Errorf("error retrieving custom roles: %w", err)
 	}
-	rolefnObjt := g.loadCustomRoles()
 	for _, r := range rolesList.CustomRoles {
-		g.Resources = append(g.Resources, rolefnObjt(*r.ID, *r.Name))
+		g.Resources = append(g.Resources, g.loadCustomRoles(*r.ID, *r.Name))
 	}
 
 	return nil

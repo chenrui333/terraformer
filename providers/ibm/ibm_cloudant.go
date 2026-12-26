@@ -6,8 +6,6 @@ import (
 	"os"
 
 	bluemix "github.com/IBM-Cloud/bluemix-go"
-	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev1/catalog"
-	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev2/controllerv2"
 	"github.com/IBM-Cloud/bluemix-go/models"
 	"github.com/IBM-Cloud/bluemix-go/session"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -41,27 +39,10 @@ func (g *CloudantGenerator) InitResources() error {
 		return err
 	}
 
-	catalogClient, err := catalog.New(sess)
+	instances, err := serviceInstances(sess, "cloudantnosqldb")
 	if err != nil {
 		return err
 	}
-	controllerClient, err := controllerv2.New(sess)
-	if err != nil {
-		return err
-	}
-	serviceID, err := catalogClient.ResourceCatalog().FindByName("cloudantnosqldb", true)
-	if err != nil {
-		return err
-	}
-	for _, service := range serviceID {
-		query := controllerv2.ServiceInstanceQuery{
-			ServiceID: service.ID,
-		}
-		cloudantInstances, err := controllerClient.ResourceServiceInstanceV2().ListInstances(query)
-		if err != nil {
-			return err
-		}
-		g.addCloudantInstances(cloudantInstances, region)
-	}
-	return nil
+	g.addCloudantInstances(instances, region)
+	return g.finishInventory()
 }

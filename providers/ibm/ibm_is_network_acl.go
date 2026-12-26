@@ -19,7 +19,7 @@ type NetworkACLGenerator struct {
 func (g NetworkACLGenerator) createNetworkACLResources(nwaclID, nwaclName string) terraformutils.Resource {
 	resources := terraformutils.NewSimpleResource(
 		nwaclID,
-		normalizeResourceName(nwaclName, true),
+		normalizeResourceName(nwaclName, false),
 		"ibm_is_network_acl",
 		"ibm",
 		[]string{})
@@ -47,33 +47,23 @@ func (g *NetworkACLGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	start := ""
-	var allrecs []vpcv1.NetworkACL
-	for {
-		options := &vpcv1.ListNetworkAclsOptions{}
-		if start != "" {
-			options.Start = &start
+	rg, err := resourceGroupID(apiKey, g.Args["resource_group"].(string), region)
+	if err != nil {
+		return err
+	}
+	allrecs, err := cursorPages(func(start *string) (page[vpcv1.NetworkACL], error) {
+		list, _, err := vpcclient.ListNetworkAcls(&vpcv1.ListNetworkAclsOptions{ResourceGroupID: rg, Start: start})
+		if err != nil || list == nil {
+			return page[vpcv1.NetworkACL]{}, pageError(err)
 		}
-		if rg := g.Args["resource_group"].(string); rg != "" {
-			rg, err = GetResourceGroupID(apiKey, rg, region)
-			if err != nil {
-				return fmt.Errorf("error fetching Resource Group Id %w", err)
-			}
-			options.ResourceGroupID = &rg
-		}
-		nwacls, response, err := vpcclient.ListNetworkAcls(options)
-		if err != nil {
-			return fmt.Errorf("error fetching Network ACLs %w\n%s", err, response)
-		}
-		start = GetNext(nwacls.Next)
-		allrecs = append(allrecs, nwacls.NetworkAcls...)
-		if start == "" {
-			break
-		}
+		return vpcPage(list.NetworkAcls, list.Next, list.TotalCount)
+	}, func(item *vpcv1.NetworkACL) *string { return item.ID })
+	if err != nil {
+		return fmt.Errorf("error fetching Network ACLs: %w", err)
 	}
 
 	for _, nwacl := range allrecs {
 		g.Resources = append(g.Resources, g.createNetworkACLResources(*nwacl.ID, *nwacl.Name))
 	}
-	return nil
+	return g.finishInventory()
 }

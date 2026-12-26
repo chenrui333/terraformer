@@ -6,8 +6,6 @@ import (
 	"os"
 
 	"github.com/IBM-Cloud/bluemix-go"
-	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev1/catalog"
-	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev2/controllerv2"
 	"github.com/IBM-Cloud/bluemix-go/session"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -41,24 +39,7 @@ func (g *CodeEngineGenerator) InitResources() error {
 		return err
 	}
 
-	catalogClient, err := catalog.New(sess)
-	if err != nil {
-		return err
-	}
-
-	controllerClient, err := controllerv2.New(sess)
-	if err != nil {
-		return err
-	}
-
-	serviceID, err := catalogClient.ResourceCatalog().FindByName("codeengine", true)
-	if err != nil {
-		return err
-	}
-	query := controllerv2.ServiceInstanceQuery{
-		ServiceID: serviceID[0].ID,
-	}
-	codeEngineInstances, err := controllerClient.ResourceServiceInstanceV2().ListInstances(query)
+	codeEngineInstances, err := serviceInstances(sess, "codeengine")
 	if err != nil {
 		return err
 	}
@@ -69,5 +50,5 @@ func (g *CodeEngineGenerator) InitResources() error {
 		}
 	}
 
-	return nil
+	return g.finishInventory()
 }

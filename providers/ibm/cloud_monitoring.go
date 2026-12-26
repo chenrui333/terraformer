@@ -6,8 +6,6 @@ import (
 	"os"
 
 	"github.com/IBM-Cloud/bluemix-go"
-	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev1/catalog"
-	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev2/controllerv2"
 	"github.com/IBM-Cloud/bluemix-go/session"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -21,7 +19,7 @@ type MonitoringGenerator struct {
 func (g MonitoringGenerator) loadCloudMonitoring(cdID, cdName, service, region string) terraformutils.Resource {
 	resources := terraformutils.NewResource(
 		cdID,
-		normalizeResourceName(cdName, true),
+		normalizeResourceName(cdName, false),
 		"ibm_resource_instance",
 		"ibm",
 		map[string]string{
@@ -46,24 +44,7 @@ func (g *MonitoringGenerator) InitResources() error {
 		return err
 	}
 
-	catalogClient, err := catalog.New(sess)
-	if err != nil {
-		return err
-	}
-
-	controllerClient, err := controllerv2.New(sess)
-	if err != nil {
-		return err
-	}
-
-	serviceID, err := catalogClient.ResourceCatalog().FindByName("sysdig-monitor", true)
-	if err != nil {
-		return err
-	}
-	query := controllerv2.ServiceInstanceQuery{
-		ServiceID: serviceID[0].ID,
-	}
-	continuousDeliveryInstances, err := controllerClient.ResourceServiceInstanceV2().ListInstances(query)
+	continuousDeliveryInstances, err := serviceInstances(sess, "sysdig-monitor")
 	if err != nil {
 		return err
 	}
@@ -74,5 +55,5 @@ func (g *MonitoringGenerator) InitResources() error {
 		}
 	}
 
-	return nil
+	return g.finishInventory()
 }

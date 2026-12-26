@@ -4,146 +4,218 @@ package ibm
 
 import (
 	"fmt"
-	"reflect"
-	"slices"
+	"net/url"
+	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/IBM/go-sdk-core/v5/core"
 	dns "github.com/IBM/networking-go-sdk/dnssvcsv1"
 	"github.com/IBM/vpc-go-sdk/vpcv1"
-	"github.com/chenrui333/terraformer/terraformutils"
 )
 
-// cursorPages reads linked pages until one has no next cursor. The first page
-// has a nil cursor. SDK pagers never end if a service repeats a cursor.
-func cursorPages[T any](list func(cursor *string) (items []T, next string, err error)) ([]T, error) {
+type page[T any] struct {
+	items []T
+	next  string
+	total *int64
+}
+
+// Validate raw pages before filtering resources. The total may only be present
+// on the first page. An empty page with a continuation is not the end.
+func cursorPages[T any](list func(*string) (page[T], error), id func(*T) *string) ([]T, error) {
 	var all []T
 	var cursor *string
+	var total *int64
+	cursors := make(map[string]bool)
 	seen := make(map[string]bool)
-	for {
-		items, next, err := list(cursor)
+	for n := 1; ; n++ {
+		p, err := list(cursor)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("read page %d of %T: %w", n, all, err)
 		}
-		all = append(all, items...)
-		if next == "" {
+		if p.next != "" {
+			if cursors[p.next] {
+				return nil, fmt.Errorf("repeated page cursor for %T after %d items", all, len(all))
+			}
+			cursors[p.next] = true
+		}
+		if p.total != nil {
+			if total != nil && *p.total != *total {
+				return nil, fmt.Errorf("page %d of %T: total changed from %d to %d", n, all, *total, *p.total)
+			}
+			total = p.total
+		}
+		// Catalog wrappers can recur with different children. Its caller
+		// validates service IDs after walking the tree instead.
+		if id != nil {
+			for i := range p.items {
+				key := id(&p.items[i])
+				if key == nil || strings.TrimSpace(*key) == "" {
+					return nil, fmt.Errorf("page %d of %T: item without an ID", n, all)
+				}
+				if seen[*key] {
+					return nil, fmt.Errorf("page %d of %T: repeated item %s", n, all, *key)
+				}
+				seen[*key] = true
+			}
+		}
+		if all == nil {
+			all = p.items
+		} else {
+			all = append(all, p.items...)
+		}
+		if total != nil && (int64(len(all)) > *total || p.next == "" && int64(len(all)) != *total) {
+			return nil, fmt.Errorf("page %d of %T: got %d items, want %d", n, all, len(all), *total)
+		}
+		if p.next == "" {
+			if id != nil {
+				sort.Slice(all, func(i, j int) bool { return *id(&all[i]) < *id(&all[j]) })
+			}
 			return all, nil
 		}
-		if seen[next] {
-			return nil, fmt.Errorf("repeated page cursor after %d items", len(all))
-		}
-		seen[next] = true
-		cursor = &next
+		cursor = &p.next
 	}
 }
 
-func nextStart(next *vpcv1.PageLink) (string, error) {
-	if next == nil {
-		return "", nil
+// A present link must identify exactly one nonempty continuation. URL.Query
+// discards malformed parameters, so parse the query explicitly. Do not include
+// opaque cursors or server-provided URLs in error messages.
+func linkToken(href *string, key string) (string, error) {
+	if href == nil {
+		return "", fmt.Errorf("missing next page href")
 	}
-	start, err := core.GetQueryParam(next.Href, "start")
-	return core.StringNilMapper(start), err
+	u, err := url.Parse(*href)
+	if err != nil || strings.ContainsAny(*href, " \t\r\n") || u.Opaque != "" || u.Fragment != "" ||
+		u.User != nil || u.IsAbs() && (u.Host == "" || u.Scheme != "https" && u.Scheme != "http") {
+		return "", fmt.Errorf("invalid next page href")
+	}
+	query, err := url.ParseQuery(u.RawQuery)
+	if err != nil || len(query[key]) != 1 || strings.TrimSpace(query.Get(key)) == "" {
+		return "", fmt.Errorf("invalid or missing next page %s", key)
+	}
+	return query.Get(key), nil
 }
 
-// dnsPages adapts the offsets of Private DNS lists to cursorPages.
-func dnsPages[T any](list func(offset *int64) (items []T, next *dns.PaginationRef, err error)) ([]T, error) {
-	return cursorPages(func(cursor *string) ([]T, string, error) {
-		var offset *int64
-		if cursor != nil {
-			value, err := strconv.ParseInt(*cursor, 10, 64)
-			if err != nil {
-				return nil, "", fmt.Errorf("invalid page offset: %w", err)
-			}
-			offset = &value
-		}
-		items, next, err := list(offset)
-		if err != nil || next == nil {
-			return items, "", err
-		}
-		value, err := core.GetQueryParam(next.Href, "offset")
-		return items, core.StringNilMapper(value), err
-	})
-}
-
-// cisPages reads numbered pages of a CIS list response until it has exactly the
-// reported number of distinct items.
-func cisPages[T any](list func(page int64) (response any, err error)) ([]T, error) {
-	var all []T
-	var total int64
-	seen := make(map[string]bool)
-	for page := int64(1); ; page++ {
-		response, err := list(page)
+func startToken(start, href *string) (string, error) {
+	if href != nil {
+		token, err := linkToken(href, "start")
 		if err != nil {
-			return nil, err
+			return "", err
 		}
-		items, count, err := cisPage[T](response)
+		if start != nil && *start != token {
+			return "", fmt.Errorf("conflicting next page tokens")
+		}
+		return token, nil
+	}
+	if start == nil || strings.TrimSpace(*start) == "" {
+		return "", fmt.Errorf("missing next page start")
+	}
+	return *start, nil
+}
+
+func vpcPage[T any](items []T, next *vpcv1.PageLink, total *int64) (page[T], error) {
+	p := page[T]{items: items, total: total}
+	var err error
+	if next != nil {
+		p.next, err = linkToken(next.Href, "start")
+	}
+	return p, err
+}
+
+func pageError(err error) error {
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("empty list response")
+}
+
+func offsetToken(href *string, current int64) (string, error) {
+	token, err := linkToken(href, "offset")
+	if err != nil {
+		return "", err
+	}
+	value, err := strconv.ParseInt(token, 10, 64)
+	if err != nil || value < 0 {
+		return "", fmt.Errorf("invalid page offset")
+	}
+	if value <= current {
+		return "", fmt.Errorf("repeated page cursor or decreasing offset")
+	}
+	return strconv.FormatInt(value, 10), nil
+}
+
+func dnsPages[T any](list func(*int64) (page[T], error), id func(*T) *string) ([]T, error) {
+	return cursorPages(func(token *string) (page[T], error) {
+		if token == nil {
+			return list(nil)
+		}
+		offset, err := strconv.ParseInt(*token, 10, 64)
 		if err != nil {
-			return nil, fmt.Errorf("read page %d of %T: %w", page, response, err)
+			return page[T]{}, err
 		}
-		if page == 1 {
-			total = count
-		}
-		if count != total {
-			return nil, fmt.Errorf("read page %d of %T: total changed from %d to %d", page, response, total, count)
-		}
-		for i := range items {
-			id, _ := reflect.ValueOf(items[i]).FieldByName("ID").Interface().(*string)
-			if id == nil || *id == "" {
-				return nil, fmt.Errorf("read page %d of %T: item without an ID", page, response)
-			}
-			if seen[*id] {
-				return nil, fmt.Errorf("read page %d of %T: repeated item %s", page, response, *id)
-			}
-			seen[*id] = true
-		}
-		all = append(all, items...)
-		read := int64(len(all))
-		if read == total {
-			return all, nil
-		}
-		if len(items) == 0 || read > total {
-			return nil, fmt.Errorf("read page %d of %T: got %d items, want %d", page, response, read, total)
-		}
-	}
+		return list(&offset)
+	}, id)
 }
 
-// cisPage reads the fields that every CIS list response shares. The SDK accepts
-// responses without them.
-func cisPage[T any](response any) (items []T, total int64, err error) {
-	list := reflect.ValueOf(response)
-	if list.IsNil() {
-		return nil, 0, fmt.Errorf("empty response")
+func dnsPage[T any](items []T, next *dns.PaginationRef, requested, offset, count, total *int64) (page[T], error) {
+	p := page[T]{items: items, total: total}
+	var current int64
+	if requested != nil {
+		current = *requested
 	}
-	info := list.Elem().FieldByName("ResultInfo")
-	if info.IsNil() {
-		return nil, 0, fmt.Errorf("missing page information")
+	if offset != nil && *offset != current || count != nil && *count != int64(len(items)) {
+		return p, fmt.Errorf("unexpected DNS page offset or count")
 	}
-	count := info.Elem().FieldByName("TotalCount").Interface().(*int64)
-	if count == nil {
-		return nil, 0, fmt.Errorf("missing total count")
+	var err error
+	if next != nil {
+		p.next, err = offsetToken(next.Href, current)
 	}
-	return list.Elem().FieldByName("Result").Interface().([]T), *count, nil
+	return p, err
 }
 
-// distinctNames appends the ID to every name that would share a Terraform
-// address with another. The result does not depend on order, and names that are
-// already distinct keep their addresses.
-func distinctNames(names, ids []string) []string {
-	address := func(name string) string {
-		return terraformutils.TfSanitize(normalizeResourceName(name, false))
-	}
-	count := make(map[string]int, len(names))
-	for _, name := range names {
-		count[address(name)]++
-	}
-	distinct := slices.Clone(names)
-	for i, name := range names {
-		if count[address(name)] == 1 {
-			continue
+// CIS lists use numbered pages and report collection totals, not cursors.
+// Range applications expose a page number but no result_info in the SDK;
+// request the next page until an empty result, checking IDs on every page.
+func cisPages[T any](list func(int64) (page[T], error), id func(*T) *string) ([]T, error) {
+	var number, read int64
+	return cursorPages(func(_ *string) (page[T], error) {
+		number++
+		p, err := list(number)
+		read += int64(len(p.items))
+		if len(p.items) > 0 && (p.total == nil || read < *p.total) {
+			p.next = strconv.FormatInt(number+1, 10)
 		}
-		for count[address(distinct[i])] != 0 {
-			distinct[i] += "_" + ids[i]
-		}
+		return p, err
+	}, id)
+}
+
+func cisPage[T any](items []T, requested int64, number, count, total *int64) (page[T], error) {
+	p := page[T]{items: items, total: total}
+	if total == nil {
+		return p, fmt.Errorf("missing total count")
 	}
-	return distinct
+	if number != nil && *number != requested || count != nil && *count != int64(len(items)) {
+		return p, fmt.Errorf("unexpected CIS page number or count")
+	}
+	return p, nil
+}
+
+// The SDK accepts partial responses even on CIS endpoints without a page
+// option. Refuse these rather than treating the first page as the whole list.
+func checkCISCount(size int, count, total *int64) error {
+	if count != nil && *count != int64(size) || total != nil && *total != int64(size) {
+		return fmt.Errorf("incomplete CIS response: received %d items", size)
+	}
+	return nil
+}
+
+func resourceGroupID(apiKey, name, region string) (*string, error) {
+	if name == "" {
+		return nil, nil
+	}
+	id, err := GetResourceGroupID(apiKey, name, region)
+	if err != nil {
+		return nil, fmt.Errorf("fetching resource group ID: %w", err)
+	}
+	return core.StringPtr(id), nil
 }

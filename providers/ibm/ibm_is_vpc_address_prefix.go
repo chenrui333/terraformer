@@ -64,40 +64,31 @@ func (g *VPCAddressPrefixGenerator) InitResources() error {
 		return err
 	}
 
-	// Prefix names are unique only within a VPC.
-	var vpcIDs, ids, names []string
 	for _, vpc := range vpcs {
-		prefixes, err := cursorPages(func(start *string) ([]vpcv1.AddressPrefix, string, error) {
+		prefixes, err := cursorPages(func(start *string) (page[vpcv1.AddressPrefix], error) {
 			list, _, err := vpcclient.ListVPCAddressPrefixes(&vpcv1.ListVPCAddressPrefixesOptions{VPCID: vpc.ID, Start: start})
-			if err != nil {
-				return nil, "", err
+			if err != nil || list == nil {
+				return page[vpcv1.AddressPrefix]{}, pageError(err)
 			}
-			next, err := nextStart(list.Next)
-			return list.AddressPrefixes, next, err
-		})
+			return vpcPage(list.AddressPrefixes, list.Next, list.TotalCount)
+		}, func(item *vpcv1.AddressPrefix) *string { return item.ID })
 		if err != nil {
-			return fmt.Errorf("error fetching vpc address prefixes: %w", err)
+			return fmt.Errorf("listing address prefixes for VPC %s: %w", *vpc.ID, err)
 		}
 		for _, prefix := range prefixes {
-			vpcIDs = append(vpcIDs, *vpc.ID)
-			ids = append(ids, *prefix.ID)
-			names = append(names, *prefix.Name)
+			g.Resources = append(g.Resources, g.createVPCAddressPrefixResources(*vpc.ID, *prefix.ID, *prefix.Name))
 		}
 	}
-	for i, name := range distinctNames(names, ids) {
-		g.Resources = append(g.Resources, g.createVPCAddressPrefixResources(vpcIDs[i], ids[i], name))
-	}
-	return nil
+	return g.finishInventory()
 }
 
 func listVPCs(client *vpcv1.VpcV1, options *vpcv1.ListVpcsOptions) ([]vpcv1.VPC, error) {
-	return cursorPages(func(start *string) ([]vpcv1.VPC, string, error) {
+	return cursorPages(func(start *string) (page[vpcv1.VPC], error) {
 		options.Start = start
-		list, response, err := client.ListVpcs(options)
-		if err != nil {
-			return nil, "", fmt.Errorf("error fetching vpcs %w\n%s", err, response)
+		list, _, err := client.ListVpcs(options)
+		if err != nil || list == nil {
+			return page[vpcv1.VPC]{}, pageError(err)
 		}
-		next, err := nextStart(list.Next)
-		return list.Vpcs, next, err
-	})
+		return vpcPage(list.Vpcs, list.Next, list.TotalCount)
+	}, func(item *vpcv1.VPC) *string { return item.ID })
 }

@@ -8,18 +8,16 @@ import (
 	gohttp "net/http"
 	"net/url"
 	"os"
-	"reflect"
 	"strconv"
 	"strings"
 
 	bluemix "github.com/IBM-Cloud/bluemix-go"
 	"github.com/IBM-Cloud/bluemix-go/authentication"
 	"github.com/IBM-Cloud/bluemix-go/http"
+	"github.com/IBM-Cloud/bluemix-go/models"
 	"github.com/IBM-Cloud/bluemix-go/rest"
 	"github.com/IBM-Cloud/bluemix-go/session"
 	"github.com/golang-jwt/jwt/v5"
-
-	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev2/managementv2"
 )
 
 // UserConfig ...
@@ -91,20 +89,6 @@ func authenticateAPIKey(sess *session.Session) error {
 	return tokenRefresher.AuthenticateAPIKey(config.BluemixAPIKey)
 }
 
-func GetNext(next interface{}) string {
-	if reflect.ValueOf(next).IsNil() {
-		return ""
-	}
-
-	u, err := url.Parse(reflect.ValueOf(next).Elem().FieldByName("Href").Elem().String())
-	if err != nil {
-		return ""
-	}
-
-	q := u.Query()
-	return q.Get("start")
-}
-
 func GetResourceGroupID(apiKey, name, region string) (string, error) {
 	bmxConfig := &bluemix.Config{
 		BluemixAPIKey: apiKey,
@@ -132,24 +116,19 @@ func GetResourceGroupID(apiKey, name, region string) (string, error) {
 		return "", err
 	}
 
-	accountID := userInfo.userAccount
-	rsManagementAPI, err := managementv2.New(sess)
+	client, err := inventoryClient(sess, bluemix.ResourceManagementService, sess.Config.EndpointLocator.ResourceManagementEndpoint)
 	if err != nil {
 		return "", err
 	}
-
-	rsGroup := rsManagementAPI.ResourceGroup()
-	resourceGroupQuery := &managementv2.ResourceGroupQuery{
-		AccountID: accountID,
-	}
-	grp, err := rsGroup.FindByName(resourceGroupQuery, name)
+	groups, err := resourcePages(client, "/v2/resource_groups", url.Values{"account_id": {userInfo.userAccount}}, func(group *models.ResourceGroupv2) *string { return &group.ID })
 	if err != nil {
 		return "", err
 	}
-	if len(grp) > 0 {
-		return grp[0].ID, nil
+	for _, group := range groups {
+		if group.Name == name {
+			return group.ID, nil
+		}
 	}
-
 	return "", fmt.Errorf("Unable to get ID of resource group")
 }
 

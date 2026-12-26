@@ -20,7 +20,7 @@ type InstanceGenerator struct {
 func (g InstanceGenerator) createInstanceResources(instanceID, instanceName, instanceImgID string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		instanceID,
-		normalizeResourceName(instanceName, true),
+		normalizeResourceName(instanceName, false),
 		"ibm_is_instance",
 		"ibm",
 		map[string]string{
@@ -90,29 +90,13 @@ func (g *InstanceGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	start := ""
-	var allrecs []vpcv1.Instance
-	for {
-		options := &vpcv1.ListInstancesOptions{}
-		if start != "" {
-			options.Start = &start
-		}
-		if rg := g.Args["resource_group"].(string); rg != "" {
-			rg, err = GetResourceGroupID(apiKey, rg, region)
-			if err != nil {
-				return fmt.Errorf("error fetching Resource Group Id %w", err)
-			}
-			options.ResourceGroupID = &rg
-		}
-		instances, response, err := vpcclient.ListInstances(options)
-		if err != nil {
-			return fmt.Errorf("error fetching Instances %w\n%s", err, response)
-		}
-		start = GetNext(instances.Next)
-		allrecs = append(allrecs, instances.Instances...)
-		if start == "" {
-			break
-		}
+	rg, err := resourceGroupID(apiKey, g.Args["resource_group"].(string), region)
+	if err != nil {
+		return err
+	}
+	allrecs, err := listInstances(vpcclient, &vpcv1.ListInstancesOptions{ResourceGroupID: rg})
+	if err != nil {
+		return fmt.Errorf("error fetching Instances: %w", err)
 	}
 
 	for _, instance := range allrecs {
@@ -132,7 +116,7 @@ func (g *InstanceGenerator) InitResources() error {
 		}
 		g.addDataAttachments(*instance.ID, volumeAtts.VolumeAttachments)
 	}
-	return nil
+	return g.finishInventory()
 }
 
 func (g *InstanceGenerator) PostConvertHook() error {
@@ -151,4 +135,15 @@ func (g *InstanceGenerator) PostConvertHook() error {
 	}
 
 	return nil
+}
+
+func listInstances(client *vpcv1.VpcV1, options *vpcv1.ListInstancesOptions) ([]vpcv1.Instance, error) {
+	return cursorPages(func(start *string) (page[vpcv1.Instance], error) {
+		options.Start = start
+		list, _, err := client.ListInstances(options)
+		if err != nil || list == nil {
+			return page[vpcv1.Instance]{}, pageError(err)
+		}
+		return vpcPage(list.Instances, list.Next, list.TotalCount)
+	}, func(item *vpcv1.Instance) *string { return item.ID })
 }
