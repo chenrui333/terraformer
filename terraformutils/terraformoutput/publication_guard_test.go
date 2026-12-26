@@ -156,7 +156,7 @@ func BenchmarkPublicationChanged(b *testing.B) {
 	state = append(state, `"}`...)
 	generations[0].Render = func(stage string) ([]byte, error) {
 		state[len(state)-3] ^= 1
-		return state, stageFile(filepath.Join(stage, "item.tf"), []byte(`resource "test_item" "item" {}`))
+		return state, fileCreator(stageFile).write(filepath.Join(stage, "item.tf"), []byte(`resource "test_item" "item" {}`))
 	}
 	if err := Publish(b.Context(), generations, nil); err != nil {
 		b.Fatal(err)

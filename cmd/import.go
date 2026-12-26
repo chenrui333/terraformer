@@ -441,6 +441,11 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 
 // Count only resources in successfully published output.
 func (plan *ImportPlan) recordPublished(report *importreport.Report) {
+	total := 0
+	for _, resources := range plan.ImportedResource {
+		total += len(resources)
+	}
+	report.Grow(total)
 	for service, resources := range plan.ImportedResource {
 		for i := range resources {
 			r := &resources[i]
@@ -551,7 +556,15 @@ func (plan *ImportPlan) validateResources() error {
 		}
 	}
 	split := strings.Contains(plan.Options.PathPattern, "{service}")
-	seen := map[tfcompat.ResourceAddress]*terraformutils.Resource{}
+	size := 0
+	for _, resources := range plan.ImportedResource {
+		if split {
+			size = max(size, len(resources))
+		} else {
+			size += len(resources)
+		}
+	}
+	seen := make(map[tfcompat.ResourceAddress]*terraformutils.Resource, size)
 	for _, service := range slices.Sorted(maps.Keys(plan.ImportedResource)) {
 		// Direct Go callers may supply just the inventory. When a selection
 		// exists, every result must belong to a selected, initialized service.
