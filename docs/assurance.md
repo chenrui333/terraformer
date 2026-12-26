@@ -76,8 +76,9 @@ whether it blocks by itself:
 Any other problem on the same resource, such as duplicate owners, drift or a
 missing dependency, still counts and stays listed. Resources that depend on one
 with an active decision are not blocked by that decision, but are blocked if
-the resource has another blocker. `migration-review --detailed-exitcode` is
-stricter: it still exits 6 for every decision.
+the resource has another blocker. `migration-review --detailed-exitcode`
+requires manual review even for active decisions (exit 6). Incomplete evidence,
+including an unmatched or unverified declaration, takes precedence (exit 3).
 
 ### Resolved and unconfirmed blockers
 
