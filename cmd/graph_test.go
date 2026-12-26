@@ -138,8 +138,8 @@ func TestGraphMigrationOrder(t *testing.T) {
 	}
 	const prefix = "p/a/r/kind/"
 	want := []relationships.Group{{Members: []string{prefix + "d"}, Cycle: true}, {Members: []string{prefix + "b", prefix + "c"}, Cycle: true}, {Members: []string{prefix + "a"}}}
-	if !reflect.DeepEqual(result.MigrationOrder, want) {
-		t.Fatal(result.MigrationOrder)
+	if got := slices.Collect(result.MigrationOrder.All()); !reflect.DeepEqual(got, want) {
+		t.Fatal(got)
 	}
 }
 
@@ -255,7 +255,7 @@ func TestGraphGeneratedSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []relationships.Group{{Members: []string{key(external)}}, {Members: []string{key("Deployment.apps")}}}
-	if !reflect.DeepEqual(r.MigrationOrder, want) || !slices.Contains(slices.Collect(r.Edges.All()), relationships.Reference{
+	if !reflect.DeepEqual(slices.Collect(r.MigrationOrder.All()), want) || !slices.Contains(slices.Collect(r.Edges.All()), relationships.Reference{
 		From: key("Secret"), To: key(external), Relation: "generated-by", Inferred: true,
 	}) || !slices.ContainsFunc(slices.Collect(r.Edges.All()), func(e relationships.Reference) bool { return e.CrossAccount && e.Relation == "role" }) {
 		t.Fatal(r)
@@ -279,10 +279,10 @@ func TestGraphDeepTraversal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.MigrationOrder) != count {
+	if result.MigrationOrder.Len() != count {
 		t.Fatal("truncated migration order")
 	}
-	for i, g := range result.MigrationOrder {
+	for i, g := range slices.Collect(result.MigrationOrder.All()) {
 		if g.Cycle || len(g.Members) != 1 || g.Members[0] != "p/a/r/kind/"+strconv.Itoa(i) {
 			t.Fatalf("order at %d: %v", i, g)
 		}

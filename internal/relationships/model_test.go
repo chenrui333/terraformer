@@ -262,7 +262,7 @@ func TestGraphModel(t *testing.T) {
 func checkModelOrder(t *testing.T, r Report, reach map[string]map[string]bool) {
 	t.Helper()
 	group := map[string]int{}
-	for i, g := range r.MigrationOrder {
+	for i, g := range r.MigrationOrder.Groups() {
 		if !slices.IsSorted(g.Members) {
 			t.Fatalf("unsorted group %v", g)
 		}
@@ -280,16 +280,16 @@ func checkModelOrder(t *testing.T, r Report, reach map[string]map[string]bool) {
 		}
 		observed++
 		if _, ok := group[n.Key]; !ok {
-			t.Fatalf("missing %q from %v", n.Key, r.MigrationOrder)
+			t.Fatalf("missing %q from %v", n.Key, r.MigrationOrder.Groups())
 		}
 		for to := range reach[n.Key] {
 			if g, ok := group[to]; ok && (g > group[n.Key] || (g == group[n.Key]) != reach[to][n.Key]) {
-				t.Fatalf("%q precedes its dependency %q: %v", n.Key, to, r.MigrationOrder)
+				t.Fatalf("%q precedes its dependency %q: %v", n.Key, to, r.MigrationOrder.Groups())
 			}
 		}
 	}
 	if len(group) != observed {
-		t.Fatalf("unexpected members: %v", r.MigrationOrder)
+		t.Fatalf("unexpected members: %v", r.MigrationOrder.Groups())
 	}
 }
 
@@ -299,7 +299,7 @@ func checkModelDiagrams(t *testing.T, r Report, edges []Reference) {
 		return slices.IndexFunc(r.Nodes, func(n Node) bool { return n.Key == key })
 	}
 	var dot, mermaid strings.Builder
-	for _, g := range r.MigrationOrder {
+	for g := range r.MigrationOrder.All() {
 		if !g.Cycle {
 			continue
 		}

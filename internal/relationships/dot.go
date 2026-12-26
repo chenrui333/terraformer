@@ -26,15 +26,16 @@ func (r Report) DOT(out io.Writer) error {
 		label := n.Key + "\n" + n.summary(hops)
 		fmt.Fprintf(w, "  %q [label=%q];\n", n.Key, label)
 	}
-	for i, g := range r.MigrationOrder {
-		if !g.Cycle {
-			continue
+	i := 0
+	for members, cycle := range r.MigrationOrder.groups() {
+		if cycle {
+			fmt.Fprintf(w, "  subgraph cluster_%d { label=\"cycle\";", i)
+			for _, m := range members {
+				fmt.Fprintf(w, " %q;", r.MigrationOrder.nodes[m>>memberShift].Key)
+			}
+			fmt.Fprintln(w, " }")
 		}
-		fmt.Fprintf(w, "  subgraph cluster_%d { label=\"cycle\";", i)
-		for _, k := range g.Members {
-			fmt.Fprintf(w, " %q;", k)
-		}
-		fmt.Fprintln(w, " }")
+		i++
 	}
 	// Formatting would allocate for every argument of every edge.
 	label := r.Edges.labels(strconv.Quote)

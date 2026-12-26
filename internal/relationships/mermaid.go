@@ -4,7 +4,6 @@ package relationships
 
 import (
 	"bufio"
-	"cmp"
 	"fmt"
 	"io"
 	"maps"
@@ -80,16 +79,16 @@ func (r Report) Mermaid(out io.Writer) error {
 	for i, n := range r.Nodes {
 		fmt.Fprintf(w, "  n%d[\"%s<br/>%s\"]\n", i, mermaidText(n.Key), mermaidText(n.summary(hops)))
 	}
-	for i, g := range r.MigrationOrder {
-		if !g.Cycle {
-			continue
+	i := 0
+	for members, cycle := range r.MigrationOrder.groups() {
+		if cycle {
+			fmt.Fprintf(w, "  subgraph c%d [cycle]\n", i)
+			for _, m := range members {
+				fmt.Fprintf(w, "    n%d\n", m>>memberShift)
+			}
+			fmt.Fprintln(w, "  end")
 		}
-		fmt.Fprintf(w, "  subgraph c%d [cycle]\n", i)
-		for _, k := range g.Members {
-			i, _ := slices.BinarySearchFunc(r.Nodes, k, func(n Node, key string) int { return cmp.Compare(n.Key, key) })
-			fmt.Fprintf(w, "    n%d\n", i)
-		}
-		fmt.Fprintln(w, "  end")
+		i++
 	}
 	// Formatting would allocate for every argument of every edge.
 	label := r.Edges.labels(mermaidText)
