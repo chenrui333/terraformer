@@ -167,17 +167,17 @@ func cloudflareRawGetOptional(
 	path string,
 	headers http.Header,
 ) (json.RawMessage, bool, error) {
-	response, err := api.Raw(ctx, http.MethodGet, path, nil, headers)
+	result, err := api.Get(ctx, path, headers)
 	if err != nil {
 		if cloudflareNotFoundError(err) || cloudflareUnsupportedJurisdictionError(err) {
 			return nil, false, nil
 		}
 		return nil, false, err
 	}
-	if len(response.Result) == 0 || string(response.Result) == "null" {
+	if len(result) == 0 || string(result) == "null" {
 		return nil, false, nil
 	}
-	return response.Result, true, nil
+	return result, true, nil
 }
 
 func listR2BucketsInJurisdiction(
