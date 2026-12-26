@@ -775,6 +775,39 @@ func TestDMSStableStatusImportable(t *testing.T) {
 	}
 }
 
+func TestDMSReplicationSettingsOmitReadOnlyLogging(t *testing.T) {
+	const components = `"LogComponents":[{"Id":"SOURCE_CAPTURE","Severity":"LOGGER_SEVERITY_DEFAULT"}]`
+	for _, tt := range []struct{ name, settings, want string }{
+		{"logging enabled", `{"Logging":{"EnableLogging":true,"EnableLogContext":true,"CloudWatchLogGroup":"dms-tasks-orders","CloudWatchLogStream":null,` + components + `},"Limit":9007199254740993}`,
+			`{"Limit":9007199254740993,"Logging":{"EnableLogContext":true,"EnableLogging":true,` + components + `}}`},
+		{"logging disabled", `{"Logging":{"EnableLogging":false,"EnableLogContext":false,"CloudWatchLogGroup":null}}`, `{"Logging":{"EnableLogging":false}}`},
+		{"already configurable", `{ "Logging": {"EnableLogging": true} }`, `{ "Logging": {"EnableLogging": true} }`},
+		{"no logging", `{"FullLoadSettings":{}}`, `{"FullLoadSettings":{}}`},
+		{"not JSON", `settings`, `settings`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for resourceType, field := range map[string]string{
+				dmsReplicationConfigResourceType: "replication_settings",
+				dmsReplicationTaskResourceType:   "replication_task_settings",
+			} {
+				r := terraformutils.NewResource("orders", "orders", resourceType, "aws", map[string]string{field: tt.settings}, nil, nil)
+				r.Item = map[string]any{field: tt.settings}
+				g := DmsGenerator{}
+				g.Resources = []terraformutils.Resource{r}
+				if err := g.PostConvertHook(); err != nil {
+					t.Fatal(err)
+				}
+				if got := g.Resources[0].Item[field]; got != tt.want {
+					t.Errorf("%s = %v, want %s", field, got, tt.want)
+				}
+				if got := g.Resources[0].InstanceState.Attributes[field]; got != tt.settings {
+					t.Errorf("changed provider state to %s", got)
+				}
+			}
+		})
+	}
+}
+
 func assertDMSResource(t *testing.T, resource terraformutils.Resource, ok bool, wantID, wantName, wantType string) {
 	t.Helper()
 	if !ok {
