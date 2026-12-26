@@ -78,7 +78,7 @@ func TestGraphScopedSelection(t *testing.T) {
 	r = build(dangling, true)
 	if len(r.Coverage) != 3 || len(r.Nodes) != 2 || !slices.Contains(r.Nodes, relationships.Node{Key: dangling, Unresolved: true, Dependents: 1}) ||
 		!slices.Equal(slices.Collect(r.Edges.All()), []relationships.Reference{{From: subnet, To: dangling, Relation: "network"}}) ||
-		!reflect.DeepEqual(r.MigrationOrder, []relationships.Group{{Members: []string{subnet}}}) {
+		!reflect.DeepEqual(r.MigrationOrder.Groups(), []relationships.Group{{Members: []string{subnet}}}) {
 		t.Fatal(r)
 	}
 }
@@ -96,7 +96,7 @@ func TestGraphCycleThroughMissingSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, err := relationships.Build([]inventory.Snapshot{s}, nil, key, true)
-	if err != nil || !reflect.DeepEqual(r.MigrationOrder, []relationships.Group{{Members: []string{key}, Cycle: true}}) ||
+	if err != nil || !reflect.DeepEqual(r.MigrationOrder.Groups(), []relationships.Group{{Members: []string{key}, Cycle: true}}) ||
 		!slices.Contains(slices.Collect(r.Edges.All()), relationships.Reference{From: "kubernetes/cluster/r/Secret/ns%2Fx", To: key, Relation: "generated-by", Inferred: true}) {
 		t.Fatal(r, err)
 	}

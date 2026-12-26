@@ -91,11 +91,11 @@ func outputHclFiles(create fileCreator, resources []terraformutils.Resource, pro
 			SetResourceOutputs(resources[i:i+1], r.ServiceName(), connections)
 		}
 		start := len(outputs)
-		for name := range r.Outputs {
-			outputs = append(outputs, outputRef{name, r})
+		for j := range r.Outputs {
+			outputs = append(outputs, outputRef{r.Outputs[j].Name, r})
 		}
 		if len(r.Outputs) > 1 {
-			sorting.Func(outputs[start:], compareOutputs) // Map order is random.
+			sorting.Func(outputs[start:], compareOutputs)
 		}
 	}
 	if len(outputs) > 0 {
@@ -159,9 +159,14 @@ type outputRef struct {
 }
 
 func (o outputRef) value() string {
-	r := o.resource
-	address := r.InstanceInfo.Type + "." + r.ResourceName
-	return "${" + address + "." + strings.TrimPrefix(o.name, r.InstanceInfo.Type+"_"+r.ResourceName+"_") + "}"
+	typ, name := o.resource.InstanceInfo.Type, o.resource.ResourceName
+	key := o.name
+	if rest, ok := strings.CutPrefix(key, typ+"_"); ok {
+		if rest, ok = strings.CutPrefix(rest, name+"_"); ok {
+			key = rest
+		}
+	}
+	return "${" + typ + "." + name + "." + key + "}"
 }
 
 func compareOutputs(a, b outputRef) int { return strings.Compare(a.name, b.name) }
@@ -241,7 +246,7 @@ func validDataName(name string) bool {
 // SetResourceOutputs resolves the same target attributes as ConnectServices.
 // Only attributes present in refreshed state can be referenced by the configuration.
 func SetResourceOutputs(resources []terraformutils.Resource, service string, connections map[string]map[string][]string) {
-	keys := map[string]struct{}{}
+	var keys []string
 	for _, targets := range connections {
 		pairs := targets[service]
 		if len(pairs)%2 != 0 {
@@ -250,28 +255,28 @@ func SetResourceOutputs(resources []terraformutils.Resource, service string, con
 		for i := 1; i < len(pairs); i += 2 {
 			// The default ID output below already resolves both through GetIDKey.
 			if pairs[i] != "id" && pairs[i] != "self_link" {
-				keys[pairs[i]] = struct{}{}
+				keys = append(keys, pairs[i])
 			}
 		}
 	}
+	slices.Sort(keys)
+	keys = append(slices.Compact(keys), "") // The last one depends on the resource.
+	// One array for all resources avoids an allocation for each. Its unused
+	// end, if some resources lack an attribute, costs less than counting.
+	all := make(terraformutils.Outputs, 0, len(resources)*len(keys))
 	for i := range resources {
 		r := &resources[i]
-		r.Outputs = make(map[string]*tfcompat.OutputState)
-		if r.InstanceInfo.Type == "kubernetes_manifest" {
-			continue
-		}
-		add := func(key string) {
-			value, ok := r.InstanceState.Attributes[key]
-			if !ok {
-				return
+		start := len(all)
+		if r.InstanceInfo.Type != "kubernetes_manifest" {
+			keys[len(keys)-1] = r.GetIDKey()
+			for _, key := range keys {
+				if value, ok := r.InstanceState.Attributes[key]; ok {
+					name := r.InstanceInfo.Type + "_" + r.ResourceName + "_" + key
+					all = append(all, terraformutils.Output{Name: name, OutputState: tfcompat.OutputState{Type: "string", Value: value}})
+				}
 			}
-			name := r.InstanceInfo.Type + "_" + r.ResourceName + "_" + key
-			r.Outputs[name] = &tfcompat.OutputState{Type: "string", Value: value}
 		}
-		add(r.GetIDKey())
-		for key := range keys {
-			add(key)
-		}
+		r.Outputs = all[start:len(all):len(all)]
 	}
 }
 

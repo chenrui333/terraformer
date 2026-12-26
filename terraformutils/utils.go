@@ -10,16 +10,16 @@ import (
 	"errors"
 	"io"
 	"log"
-	"maps"
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 
+	"github.com/chenrui333/terraformer/internal/sorting"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
-	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	ctyjson "github.com/zclconf/go-cty/cty/json"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -79,8 +79,8 @@ func NewTfState(resources []Resource) *TfStateV4 {
 	var provider, address string
 	for i := range resources {
 		r := &resources[i]
-		for k, v := range r.Outputs {
-			tfstate.Outputs[k] = TfOutputV4{
+		for _, v := range r.Outputs {
+			tfstate.Outputs[v.Name] = TfOutputV4{
 				Value:     v.Value,
 				Type:      outputType(v.Type, v.Value),
 				Sensitive: v.Sensitive,
@@ -167,12 +167,17 @@ func WriteTfState(ctx context.Context, dst io.Writer, resources []Resource) erro
 		rows[i] = &resources[i]
 		outputCount += len(resources[i].Outputs)
 	}
-	// Keep only references until encoding. Resolve duplicate names in input
-	// order, before sorting the rows by Terraform address.
-	outputs := make(map[string]*tfcompat.OutputState, outputCount)
+	// Keep only references until encoding. The last of any duplicate names in
+	// input order wins, so list them before sorting the rows by address.
+	outputs := make([]*Output, 0, outputCount)
 	for _, r := range rows {
-		maps.Copy(outputs, r.Outputs)
+		for i := range r.Outputs {
+			outputs = append(outputs, &r.Outputs[i])
+		}
 	}
+	sorting.StableFunc(outputs, func(a, b *Output) int { return strings.Compare(b.Name, a.Name) })
+	slices.Reverse(outputs)
+	outputs = slices.CompactFunc(outputs, func(a, b *Output) bool { return a.Name == b.Name })
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].InstanceInfo.Type != rows[j].InstanceInfo.Type {
 			return rows[i].InstanceInfo.Type < rows[j].InstanceInfo.Type
@@ -206,20 +211,16 @@ func WriteTfState(ctx context.Context, dst io.Writer, resources []Resource) erro
 		return err
 	}
 	_, _ = out.WriteString("{\n  \"version\": 4,\n  \"terraform_version\": \"" + tfStateTerraformVersion + "\",\n  \"serial\": 1,\n  \"lineage\": \"\",\n  \"outputs\": {")
-	keys := make([]string, 0, len(outputs))
-	for k := range outputs {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
 	var output TfOutputV4
-	for i, k := range keys {
-		key, err := json.Marshal(k)
-		if err != nil {
+	var key bytes.Buffer
+	names := json.NewEncoder(&key)
+	for i, v := range outputs {
+		key.Reset()
+		if err := names.Encode(v.Name); err != nil {
 			return err
 		}
-		v := outputs[k]
 		output = TfOutputV4{Value: v.Value, Type: outputType(v.Type, v.Value), Sensitive: v.Sensitive}
-		if err := writeEntry(i, key, &output); err != nil {
+		if err := writeEntry(i, key.Bytes()[:key.Len()-1], &output); err != nil {
 			return err
 		}
 	}

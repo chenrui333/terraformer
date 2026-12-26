@@ -4,19 +4,20 @@ package relationships
 
 import "slices"
 
-// ReferencesOf numbers endpoints by first appearance.
+// position numbers keys by first appearance.
+func position(nodes *[]Node, key string) uint32 {
+	i := slices.IndexFunc(*nodes, func(n Node) bool { return n.Key == key })
+	if i < 0 {
+		i = len(*nodes)
+		*nodes = append(*nodes, Node{Key: key})
+	}
+	return index32(i)
+}
+
 func ReferencesOf(rows ...Reference) References {
 	r := References{refs: []reference{}}
-	intern := func(key string) uint32 {
-		i := slices.IndexFunc(r.nodes, func(n Node) bool { return n.Key == key })
-		if i < 0 {
-			i = len(r.nodes)
-			r.nodes = append(r.nodes, Node{Key: key})
-		}
-		return index32(i)
-	}
 	for _, row := range rows {
-		ref := reference{from: intern(row.From), to: intern(row.To), label: index32(len(r.relations)) << relationShift}
+		ref := reference{from: position(&r.nodes, row.From), to: position(&r.nodes, row.To), label: index32(len(r.relations)) << relationShift}
 		if row.Inferred {
 			ref.label |= flagInferred
 		}
@@ -28,3 +29,20 @@ func ReferencesOf(rows ...Reference) References {
 	}
 	return r
 }
+
+func OrderOf(groups ...Group) Order {
+	o := Order{members: []uint32{}}
+	for _, g := range groups {
+		start := len(o.members)
+		for _, key := range g.Members {
+			o.members = append(o.members, position(&o.nodes, key)<<memberShift)
+		}
+		if g.Cycle {
+			o.members[start] |= flagCycle
+		}
+		o.members[len(o.members)-1] |= flagLast
+	}
+	return o
+}
+
+func (o Order) Groups() []Group { return slices.Collect(o.All()) }

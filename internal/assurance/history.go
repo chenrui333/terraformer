@@ -22,27 +22,43 @@ type finding struct {
 	detail string
 }
 
+func (f finding) compare(other finding) int {
+	return cmp.Or(strings.Compare(f.key, other.key), strings.Compare(f.reason, other.reason), strings.Compare(f.detail, other.detail))
+}
+
 // findings is one side of a review. All identities in it stay private.
 type findings struct {
-	exact map[finding]bool
+	// Sorted and unique once collected. Large reviews have several per resource.
+	exact []finding
 	// Scopes with an unknown number of findings, in reviews without claims.
 	vague map[scope]bool
 	// Scopes with a claim that cannot be verified as the same finding later.
 	unverified map[scope]bool
-	// Scopes with any finding at all.
-	all map[scope]bool
-	// Claims by subject. Nil if the review did not record them.
-	claims map[finding]migration.Claim
+	// Scopes with a finding that exact might not list, or without a resource.
+	other map[scope]bool
+	// Details of claims by subject. Nil if the review did not record them.
+	claims map[finding]string
 }
 
 func (f *findings) add(key, reason, detail string) {
-	f.exact[finding{scope{key, reason}, detail}] = true
-	f.all[scope{key, reason}] = true
+	f.exact = append(f.exact, finding{scope{key, reason}, detail})
+	if key == "" {
+		f.other[scope{key, reason}] = true
+	}
 }
 
 func (f *findings) blur(key, reason string) {
 	f.vague[scope{key, reason}] = true
-	f.all[scope{key, reason}] = true
+	f.other[scope{key, reason}] = true
+}
+
+// any reports whether a scope has any finding at all.
+func (f *findings) any(at scope) bool {
+	if f.other[at] {
+		return true
+	}
+	i, _ := slices.BinarySearchFunc(f.exact, finding{scope: at}, finding.compare)
+	return i < len(f.exact) && f.exact[i].scope == at
 }
 
 // contextFinding selects reasons that fail a review even if only context
@@ -78,7 +94,7 @@ func collect(review [2]side) [2]findings {
 	}
 	for i, s := range review {
 		f := &result[i]
-		*f = findings{exact: map[finding]bool{}, vague: map[scope]bool{}, unverified: map[scope]bool{}, all: map[scope]bool{}}
+		*f = findings{vague: map[scope]bool{}, unverified: map[scope]bool{}, other: map[scope]bool{}}
 		lineages := func(o *migration.Observation, states []int, n *migration.Node, reason string) {
 			for _, state := range states {
 				if o == nil || state < 1 || state > len(o.Lineages) || o.Lineages[state-1] == "" {
@@ -118,7 +134,7 @@ func collect(review [2]side) [2]findings {
 			}
 		}
 		if o := s.report.Observation; o != nil && o.Claims != nil {
-			f.claims = make(map[finding]migration.Claim, len(o.Claims))
+			f.claims = make(map[finding]string, len(o.Claims))
 			for _, c := range o.Claims {
 				key := ""
 				if n := numbers[i][c.Node]; n != nil {
@@ -127,14 +143,14 @@ func collect(review [2]side) [2]findings {
 				if c.Detail == "" {
 					f.unverified[scope{key, c.Reason}] = true
 				}
-				f.all[scope{key, c.Reason}] = true
-				f.claims[finding{scope{key, c.Reason}, c.Subject}] = c
+				f.other[scope{key, c.Reason}] = true
+				f.claims[finding{scope{key, c.Reason}, c.Subject}] = c.Detail
 			}
 		}
 		for _, reason := range s.unattributed {
 			at := scope{"", reason}
 			switch {
-			case f.all[at] || contextFinding(reason) || reason == "ownership_review": // identified above or below
+			case f.other[at] || contextFinding(reason) || reason == "ownership_review": // identified above or below
 			case f.claims == nil && reason != "no_observations" && reason != "state_not_supplied":
 				f.blur("", reason) // an unknown number of findings
 			default:
@@ -143,7 +159,7 @@ func collect(review [2]side) [2]findings {
 		}
 		if f.claims == nil {
 			for _, reason := range s.report.Reasons {
-				f.all[scope{"", reason}] = true
+				f.other[scope{"", reason}] = true
 			}
 		}
 	}
@@ -182,24 +198,30 @@ func collect(review [2]side) [2]findings {
 		}
 		result[i].add(key, "policy_"+d.Status, detail)
 	}
+	for i := range result {
+		sorting.Func(result[i].exact, finding.compare)
+		result[i].exact = slices.Compact(result[i].exact)
+	}
 	return result
 }
 
 // history counts what one side gained and lost since the previous review.
 type history struct {
-	gained, lost, total map[scope]int
+	gained, lost map[scope]int
+	// All present findings, except those of resources under review.
+	total map[scope]int
 	// Scopes whose findings exist in both reviews but may not be the same.
 	unmatched map[scope]bool
 	details   int // claims that differ
 }
 
-func compareFindings(before, now *findings) history {
+func compareFindings(before, now *findings, primary map[string]bool) history {
 	h := history{gained: map[scope]int{}, lost: map[scope]int{}, total: map[scope]int{}, unmatched: map[scope]bool{}}
 	// move records a finding that only one review identifies. The other may
 	// still contain it, if either holds findings in this scope that cannot be
 	// identified. That is uncertainty, never a definite difference.
 	move := func(count map[scope]int, at scope, self, other *findings, claim bool) {
-		if other.all[at] && (self.vague[at] || other.vague[at] || self.unverified[at] || other.unverified[at] || claim && other.claims == nil) {
+		if other.any(at) && (self.vague[at] || other.vague[at] || self.unverified[at] || other.unverified[at] || claim && other.claims == nil) {
 			h.unmatched[at] = true
 			return
 		}
@@ -208,24 +230,41 @@ func compareFindings(before, now *findings) history {
 			h.details++
 		}
 	}
-	for f := range now.exact {
-		h.total[f.scope]++
-		if !before.exact[f] {
-			move(h.gained, f.scope, now, before, false)
+	count := func(at scope) {
+		if !primary[at.key] {
+			h.total[at]++
 		}
 	}
-	for f := range before.exact {
-		if !now.exact[f] {
-			move(h.lost, f.scope, before, now, false)
+	for x, y := before.exact, now.exact; len(x)+len(y) > 0; {
+		order := 0
+		switch {
+		case len(x) == 0:
+			order = 1
+		case len(y) == 0:
+			order = -1
+		default:
+			order = x[0].compare(y[0])
+		}
+		if order < 0 {
+			move(h.lost, x[0].scope, before, now, false)
+		} else {
+			count(y[0].scope)
+			if order > 0 {
+				move(h.gained, y[0].scope, now, before, false)
+			}
+			y = y[1:]
+		}
+		if order <= 0 {
+			x = x[1:]
 		}
 	}
-	for f, c := range now.claims {
-		h.total[f.scope]++
+	for f, detail := range now.claims {
+		count(f.scope)
 		if old, ok := before.claims[f]; !ok {
 			move(h.gained, f.scope, now, before, true)
-		} else if old.Detail != c.Detail || c.Detail == "" {
+		} else if old != detail || detail == "" {
 			h.unmatched[f.scope] = true
-			if old.Detail != "" && c.Detail != "" {
+			if old != "" && detail != "" {
 				h.details++
 			}
 		}
@@ -239,7 +278,7 @@ func compareFindings(before, now *findings) history {
 		h.details = 0 // recording claims is not a change by itself
 	}
 	for at := range now.vague {
-		h.total[at]++
+		count(at)
 		move(h.gained, at, now, before, false)
 	}
 	for at := range before.vague {
@@ -326,13 +365,13 @@ func (r *Report) compare(in Input, current [2]side, now [2]findings, outer map[C
 	before := collect(previous)
 	for i := range current {
 		name, nodes, oldNodes := current[i].name, current[i].report.Nodes, previous[i].report.Nodes
-		h := compareFindings(&before[i], &now[i])
-		if n := max(omitted(current[i]), omitted(previous[i])); n > 0 {
-			limits[Change{Side: name, Kind: "too_many_findings"}] = n
-		}
 		former, primary := make(map[string]*migration.Node), make(map[string]bool)
 		primaryKeys(nodes, primary)
 		primaryKeys(oldNodes, primary)
+		h := compareFindings(&before[i], &now[i], primary)
+		if n := max(omitted(current[i]), omitted(previous[i])); n > 0 {
+			limits[Change{Side: name, Kind: "too_many_findings"}] = n
+		}
 		for j := range oldNodes {
 			if n := &oldNodes[j]; n.Item != 0 && blocked(n) {
 				former[n.Key] = n

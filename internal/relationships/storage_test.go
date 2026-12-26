@@ -46,7 +46,7 @@ func TestStorageMembershipMigration(t *testing.T) {
 				t.Fatalf("lost inventory relationships: %+v, %v", full, err)
 			}
 			r, err := BuildMigration(snapshots)
-			if err != nil || r.Edges.Len() != 2 || len(r.MigrationOrder) != 2 {
+			if err != nil || r.Edges.Len() != 2 || r.MigrationOrder.Len() != 2 {
 				t.Fatalf("membership caused a migration cycle: %+v, %v", r, err)
 			}
 			for edge := range r.Edges.All() {

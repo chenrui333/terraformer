@@ -441,6 +441,11 @@ func (plan *ImportPlan) recordPublished(report *importreport.Report) {
 	for _, resources := range plan.ImportedResource {
 		total += len(resources)
 	}
+	// Only the JSON report lists them one by one.
+	if run := plan.Options.run; run != nil && run.path == "" {
+		report.AddImported(total)
+		return
+	}
 	report.Grow(total)
 	for service, resources := range plan.ImportedResource {
 		for i := range resources {
