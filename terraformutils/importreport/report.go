@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -78,6 +79,13 @@ func (r *Report) Add(event ResourceEvent) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.Events = append(r.Events, event)
+}
+
+// Grow reserves space for n more events.
+func (r *Report) Grow(n int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.Events = slices.Grow(r.Events, n)
 }
 
 func (r *Report) IsAuthFailed(sessionKey string) bool {
