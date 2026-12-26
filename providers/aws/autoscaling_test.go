@@ -3,7 +3,9 @@
 package aws
 
 import (
+	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -133,7 +135,7 @@ func TestLaunchTemplateConfigKeepsOnlyAcceptedArguments(t *testing.T) {
 			"max_spot_price_as_percentage_of_optimal_on_demand_price": "0",
 			"on_demand_max_price_percentage_over_lowest_price":        "0",
 			"excluded_instance_types":                                 []any{"m5.*"},
-			"accelerator_count":                                       []any{map[string]any{"min": "0", "max": "0"}},
+			"accelerator_count":                                       []any{map[string]any{"min": "1", "max": "4"}},
 			"memory_mib":                                              []any{map[string]any{"min": "4096", "max": "0"}},
 		}},
 	}
@@ -150,7 +152,7 @@ func TestLaunchTemplateConfigKeepsOnlyAcceptedArguments(t *testing.T) {
 		"instance_requirements": []any{map[string]any{
 			"spot_max_price_percentage_over_lowest_price": "50",
 			"excluded_instance_types":                     []any{"m5.*"},
-			"accelerator_count":                           []any{map[string]any{"max": "0"}},
+			"accelerator_count":                           []any{map[string]any{"min": "1", "max": "4"}},
 			"memory_mib":                                  []any{map[string]any{"min": "4096"}},
 		}},
 	}
@@ -168,12 +170,12 @@ func TestLaunchTemplateZeroRequirementBounds(t *testing.T) {
 		name     string
 		in, want map[string]any
 	}{
-		{"accelerator_count", map[string]any{"min": "0", "max": "0"}, map[string]any{"max": "0"}},
+		{"accelerator_count", map[string]any{"min": "0", "max": "4"}, map[string]any{"max": "4"}},
 		{"accelerator_count", map[string]any{"min": "1", "max": "0"}, map[string]any{"min": "1"}},
 		{"network_interface_count", map[string]any{"min": "0", "max": "4"}, map[string]any{"max": "4"}},
 		{"baseline_ebs_bandwidth_mbps", map[string]any{"min": "0", "max": "0"}, map[string]any{}},
-		{"memory_mib", map[string]any{"min": "0", "max": "0"}, map[string]any{"min": "0"}},
-		{"vcpu_count", map[string]any{"min": "0", "max": "4"}, map[string]any{"min": "0", "max": "4"}},
+		{"memory_mib", map[string]any{"min": "1024", "max": "0"}, map[string]any{"min": "1024"}},
+		{"vcpu_count", map[string]any{"min": "1", "max": "4"}, map[string]any{"min": "1", "max": "4"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			item := map[string]any{"instance_requirements": []any{map[string]any{tc.name: []any{tc.in}}}}
@@ -181,6 +183,72 @@ func TestLaunchTemplateZeroRequirementBounds(t *testing.T) {
 			got := nestedBlocks(nestedBlocks(item, "instance_requirements")[0], tc.name)
 			if want := []map[string]any{tc.want}; !reflect.DeepEqual(got, want) {
 				t.Fatalf("limits = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+func launchTemplateWithZeroBounds(field, version string) terraformutils.Resource {
+	r := terraformutils.NewSimpleResource("lt-1", "example", "aws_launch_template", "aws", nil)
+	r.InstanceState.Attributes["latest_version"] = version
+	r.Item = map[string]any{"instance_requirements": []any{map[string]any{
+		field: []any{map[string]any{"min": "0", "max": "0"}},
+	}}}
+	return r
+}
+
+func TestLaunchTemplateUnrepresentableBounds(t *testing.T) {
+	for _, field := range []string{"memory_mib", "vcpu_count", "accelerator_count"} {
+		t.Run(field, func(t *testing.T) {
+			checkDiscoverySkip(t, "launch_template", "lt-1", func(t *testing.T, filter string) error {
+				g := AutoScalingGenerator{AWSService: discoveryService(func(r *http.Request) (*http.Response, error) {
+					if field != "accelerator_count" || r.FormValue("Action") != "DescribeLaunchTemplateVersions" ||
+						r.FormValue("LaunchTemplateId") != "lt-1" || r.FormValue("LaunchTemplateVersion.1") != "7" {
+						t.Fatalf("unexpected request for %s: %v", field, r.Form)
+					}
+					return discoveryXML(200, `<DescribeLaunchTemplateVersionsResponse><launchTemplateVersionSet><item>
+						<launchTemplateId>lt-1</launchTemplateId><versionNumber>7</versionNumber>
+						<launchTemplateData><instanceRequirements><acceleratorCount><min>0</min></acceleratorCount></instanceRequirements></launchTemplateData>
+						</item></launchTemplateVersionSet></DescribeLaunchTemplateVersionsResponse>`)
+				})}
+				if err := g.ParseFilters([]string{filter}); err != nil {
+					t.Fatal(err)
+				}
+				g.Resources = []terraformutils.Resource{launchTemplateWithZeroBounds(field, "7")}
+				err := g.PostConvertHook()
+				if err == nil && len(g.Resources) != 0 {
+					t.Fatalf("imported unrepresentable %s", field)
+				}
+				return err
+			})
+		})
+	}
+}
+
+func TestLaunchTemplateAmbiguousCountFailsClosed(t *testing.T) {
+	for _, tc := range []struct {
+		name, version string
+		status        int
+		body          string
+	}{
+		{"missing version", "", 0, ""},
+		{"moving version", "$Latest", 0, ""},
+		{"denied", "7", 403, `<Response><Errors><Error><Code>UnauthorizedOperation</Code><Message>private</Message></Error></Errors></Response>`},
+		{"missing result", "7", 200, `<DescribeLaunchTemplateVersionsResponse/>`},
+		{"missing requirements", "7", 200, `<DescribeLaunchTemplateVersionsResponse><launchTemplateVersionSet><item>
+			<launchTemplateId>lt-1</launchTemplateId><versionNumber>7</versionNumber><launchTemplateData><userData>private</userData></launchTemplateData>
+			</item></launchTemplateVersionSet></DescribeLaunchTemplateVersionsResponse>`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := AutoScalingGenerator{AWSService: discoveryService(func(*http.Request) (*http.Response, error) {
+				if tc.status == 0 {
+					t.Fatal("queried EC2 without an immutable version")
+				}
+				return discoveryXML(tc.status, tc.body)
+			})}
+			g.Resources = []terraformutils.Resource{launchTemplateWithZeroBounds("accelerator_count", tc.version)}
+			if err := g.PostConvertHook(); err == nil || strings.Contains(err.Error(), "private") {
+				t.Fatalf("expected a safe version read error, got %v", err)
 			}
 		})
 	}

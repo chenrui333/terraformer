@@ -4,8 +4,10 @@ package aws
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -334,6 +336,9 @@ func (g *AutoScalingGenerator) PostRefreshCleanup() {
 }
 
 func (g *AutoScalingGenerator) PostConvertHook() error {
+	if err := g.prepareLaunchTemplates(); err != nil {
+		return err
+	}
 	terraformutils.EscapeResourceLiterals(g.Resources)
 	removeComputedTags(g.Resources)
 	groups := map[string]string{}
@@ -356,8 +361,6 @@ func (g *AutoScalingGenerator) PostConvertHook() error {
 				scalingPolicyConfig(resource.Item)
 			case "aws_autoscaling_schedule":
 				scalingScheduleConfig(resource.Item, time.Now())
-			case "aws_launch_template":
-				launchTemplateConfig(resource.Item)
 			}
 			continue
 		}
@@ -438,7 +441,79 @@ func scalingPolicyConfig(item map[string]any) {
 	}
 }
 
-func launchTemplateConfig(item map[string]any) {
+// Check only templates that survived filtering. SDKv2 reports the same state
+// for an unrestricted accelerator count and an explicit exclusion (max = 0).
+func (g *AutoScalingGenerator) prepareLaunchTemplates() error {
+	var svc *ec2SDKReader
+	n := 0
+	for i := range g.Resources {
+		r := &g.Resources[i]
+		if r.InstanceInfo != nil && r.InstanceInfo.Type == "aws_launch_template" && r.InstanceState != nil {
+			reason, verifyCount := launchTemplateConfig(r.Item)
+			if verifyCount {
+				if svc == nil {
+					cfg, err := g.generateConfig()
+					if err != nil {
+						return err
+					}
+					svc = (*ec2SDKReader)(ec2.NewFromConfig(cfg))
+				}
+				excluded, err := launchTemplateExcludesAccelerators(svc, r.InstanceState.ID, r.InstanceState.Attributes["latest_version"])
+				if err != nil {
+					return err
+				}
+				if !excluded {
+					reason = "the provider would turn an unrestricted accelerator count into max = 0"
+				}
+			}
+			if reason != "" {
+				if err := g.skipResource("launch_template", r.InstanceState.ID, reason); err != nil {
+					return err
+				}
+				continue
+			}
+		}
+		if n != i {
+			g.Resources[n] = *r
+		}
+		n++
+	}
+	clear(g.Resources[n:])
+	g.Resources = g.Resources[:n]
+	return nil
+}
+
+// Read the immutable version the provider refreshed, never a moving alias.
+func launchTemplateExcludesAccelerators(svc *ec2SDKReader, id, version string) (bool, error) {
+	number, err := strconv.ParseInt(version, 10, 64)
+	if id == "" || err != nil || number < 1 {
+		return false, fmt.Errorf("cannot verify accelerator count without a launch template ID and numeric version")
+	}
+	out, err := svc.DescribeLaunchTemplateVersions(context.TODO(), &ec2.DescribeLaunchTemplateVersionsInput{
+		LaunchTemplateId: &id, Versions: []string{version},
+	})
+	if err != nil {
+		if awsDenied(err) {
+			return false, fmt.Errorf("AWS denied ec2:DescribeLaunchTemplateVersions for %s version %d", id, number)
+		}
+		return false, fmt.Errorf("failed to read launch template %s version %d to verify accelerator count", id, number)
+	}
+	if len(out.LaunchTemplateVersions) != 1 {
+		return false, fmt.Errorf("expected one result for launch template %s version %d", id, number)
+	}
+	v := &out.LaunchTemplateVersions[0]
+	data := v.LaunchTemplateData
+	if aws.ToString(v.LaunchTemplateId) != id || aws.ToInt64(v.VersionNumber) != number || data == nil || data.InstanceRequirements == nil {
+		return false, fmt.Errorf("missing instance requirements for launch template %s version %d", id, number)
+	}
+	count := data.InstanceRequirements.AcceleratorCount
+	if count == nil || (count.Min == nil && count.Max == nil) || aws.ToInt32(count.Min) != 0 || aws.ToInt32(count.Max) != 0 {
+		return false, fmt.Errorf("missing or inconsistent accelerator count for launch template %s version %d", id, number)
+	}
+	return count.Max != nil, nil
+}
+
+func launchTemplateConfig(item map[string]any) (reason string, verifyCount bool) {
 	// The provider also derives a prefix from names with its own suffix, but
 	// rejects configuring both.
 	delete(item, "name_prefix")
@@ -462,20 +537,22 @@ func launchTemplateConfig(item map[string]any) {
 			"on_demand_max_price_percentage_over_lowest_price", "spot_max_price_percentage_over_lowest_price")
 		for name := range requirements {
 			for _, limits := range nestedBlocks(requirements, name) {
-				// These minimums are required, so EC2 always returns them.
-				// Keep zero, which means no minimum, although the provider
-				// rejects it: an omitted argument would hide the cause.
-				if name != "memory_mib" && name != "vcpu_count" {
+				if name == "memory_mib" || name == "vcpu_count" {
+					if limits["min"] == "0" {
+						return "the provider requires instance_requirements." + name + ".min to be at least 1", false
+					}
+				} else {
 					deleteZeroArguments(limits, "min")
 				}
-				// A maximum of zero accelerators excludes them. With a
-				// minimum, zero can only mean that no maximum is set.
-				if _, bounded := limits["min"]; name != "accelerator_count" || bounded {
+				if _, bounded := limits["min"]; name == "accelerator_count" && !bounded {
+					verifyCount = limits["max"] == "0"
+				} else {
 					deleteZeroArguments(limits, "max")
 				}
 			}
 		}
 	}
+	return "", verifyCount
 }
 
 func (g *AutoScalingGenerator) launchConfigurationReference(name string) (string, bool) {

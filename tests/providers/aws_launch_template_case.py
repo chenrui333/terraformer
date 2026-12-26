@@ -118,7 +118,7 @@ def case(key):
             if (needs["vcpu_count"][0]["min"], needs["memory_mib"][0]["max"], needs["excluded_instance_types"]) != (
                     2, 16384, ["m5.*"]) or attrs["vpc_security_group_ids"] != [group]:
                 raise RuntimeError("wrong template instance requirements")
-        if name in (unrestricted, excluded, flexible, bounded):
+        if name in (excluded, flexible, bounded):
             count = attrs["instance_requirements"][0]["accelerator_count"][0]
             expected = {"min": 1, "max": 4} if name == bounded else {"min": 0, "max": 0}
             if count != expected:
@@ -133,7 +133,7 @@ def case(key):
                 script, kms, "accelerator_count", "baseline_ebs_bandwidth_mbps", "http_tokens", "unlimited", "tcp_established_timeout")):
             raise RuntimeError("lost template settings or kept a conflicting name prefix")
         for name, limits in ((flexible, {"max": "0"}), (excluded, {"max": "0"}),
-                             (bounded, {"min": "1", "max": "4"}), (unrestricted, {})):
+                             (bounded, {"min": "1", "max": "4"})):
             label = templates[name]["launchTemplateName"]
             block, = (part for part in text.split('resource "aws_launch_template"') if f'"{label}"' in part)
             values = re.findall(r"accelerator_count\s*\{([^}]*)\}", block)
@@ -142,13 +142,16 @@ def case(key):
                 raise RuntimeError(f"{label}: EC2 {data[name]['instanceRequirements']['acceleratorCount']} "
                                    f"generated accelerator_count {actual}, expected {limits}")
 
+    # The provider cannot represent the unrestricted accelerator block or
+    # required zero memory/vCPU minima. Refuse those, not the explicit exclusions.
+    supported = [workers, flexible, excluded, bounded]
     result = query_case(
         key, "auto_scaling", "ec2", respond, flags=["--filter=Type=launch_template;Name=image_id;"
                                                     "Value=ami-0123456789abcdef0:ami-0123456789abcdef1"],
-        expected={"aws_launch_template": sorted(data)},
+        expected={"aws_launch_template": supported},
         discovery=["DescribeLaunchTemplates"],
         reads=["DescribeLaunchTemplates", "DescribeLaunchTemplateVersions", "DescribeInstanceTypes"],
     )
     result.update(identity=identity, check_hcl=check_hcl, imports={
-        ("aws_launch_template", name): name for name in data})
+        ("aws_launch_template", name): name for name in supported})
     return result
