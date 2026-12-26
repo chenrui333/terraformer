@@ -7,8 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chenrui333/terraformer/internal/assurance"
 	"github.com/chenrui333/terraformer/internal/migration"
 	"github.com/spf13/cobra"
 )
@@ -145,6 +148,9 @@ func run(t *testing.T, want int, args ...string) string {
 	code, diagnostic := execute(&out, args...)
 	if code != want || (code == 1) != (diagnostic != "") || code == 1 && out.Len() != 0 {
 		t.Fatalf("%v: exit %d, want %d: %s\n%s", args, code, want, diagnostic, out.String())
+	}
+	if args[0] == "assess" && strings.HasPrefix(out.String(), "{") {
+		checkReport(t, out.String())
 	}
 	for _, canary := range canaries {
 		if strings.Contains(out.String()+diagnostic, canary) {
@@ -320,6 +326,108 @@ func TestAssessManifest(t *testing.T) {
 			run(t, 1, "assess", "--manifest", e.write("m.json", invalid))
 		}
 	})
+}
+
+// A newcomer has only the message: it must name the key, the problem and the fix.
+func TestManifestDiagnostics(t *testing.T) {
+	e := newEvidence(t, "2027-03-10")
+	const files = `"source": {"inventory": "canary-left.json"}, "destination": {"inventory": "canary-right.json"}`
+	for _, tc := range []struct{ manifest, want string }{
+		{"", "file is empty"},
+		{"\xef\xbb\xbf{}", "UTF-8 without a byte order mark"},
+		{"\xff\xfe{\x00}\x00", "UTF-8 without a byte order mark"},
+		{"{\n\"version\": 1,\n" + files + ",\n}", "line 3: invalid JSON; look for a missing or extra comma"},
+		{`{"version": 1, "mapping": "C:\canary", ` + files + `}`, "line 1: invalid JSON"},
+		{`{` + files + `}`, `manifest version: this command reads version 1; set "version": 1`},
+		{`{"version": "1", ` + files + `}`, "manifest version: line 1: wrong type; expected the number 1 without quotes"},
+		{"{\"version\": 1,\n\"canary\": 1, " + files + `}`, "manifest: line 2: unknown key; the allowed keys, in lower case, are version, source"},
+		{`{"version": 1, "source": {"canary": 1}}`, "manifest source: line 1: unknown key; the allowed keys, in lower case, are inventory, states"},
+		{`{"version": 1, "source": {"states": ["canary", {"canary": 1, "canary": 2}]}}`, "manifest source.states, entry 2: line 1: "},
+		{`{"version": 1, "source": {"states": "canary.tfstate"}}`, `manifest source.states: line 1: wrong type; expected a list of file names, such as ["FILE"]`},
+		{`{"version": 1, "source": "canary.json"}`, `manifest source: line 1: wrong type; expected an object in braces, such as {"inventory": "FILE"}`},
+		{`{"version": 1, "mapping": null}`, "manifest mapping: line 1: null is not a value here; remove the key"},
+		{"{\"version\": 1, " + files + ",\n\"policy\": \"canary\",\n\"policy\": \"canary\"}", "manifest policy: line 3: repeated key; keep one"},
+		{`{"version": 1, "source": {"inventory": "canary-left.json"}}`, `manifest destination.inventory: required; name the file that "terraformer inventory aws" wrote`},
+		{`{"version": 1, "source": {"inventory": "~/canary.json", "states": ["canary-left.tfstate", "canary-gone"]}, "destination": {"inventory": "."}}`,
+			"manifest source.inventory: file not found; source.states, entry 2: file not found; destination.inventory: is a directory, not a file; paths are relative to the directory that contains the manifest, and ~"},
+	} {
+		if out := run(t, 1, "assess", "--manifest", e.write("m.json", tc.manifest)); !strings.Contains(out, tc.want) || strings.Contains(out, "\n") {
+			t.Errorf("%s\n got %s\nwant %s", tc.manifest, out, tc.want)
+		}
+	}
+	workspaces := object{"version": 1, "workspaces": []object{{"state": 1, "workspace": "canary", "lineage": "lineage-canary",
+		"providers": []object{{"provider": awsProvider, "account": leftAccount, "region": "us-east-1"}}}}}
+	e.write("canary-workspaces.json", workspaces)
+	for _, tc := range []struct {
+		edit func(m, source, destination object)
+		want string
+	}{
+		{func(_, source, _ object) { source["inventory"] = "canary-left.tfstate" }, `manifest source.inventory: invalid inventory JSON; use a file written by "terraformer inventory aws", not a state`},
+		{func(_, source, _ object) { source["states"] = []string{"canary-left.json"} }, `manifest source.states: state 1: expected raw version 4 state with resources; use the output of "terraform state pull"`},
+		{func(_, source, _ object) { delete(source, "bindings") }, "manifest source.states: state 1: "},
+		{func(_, _, destination object) { destination["bindings"] = []string{"aws:" + rightAccount} }, `manifest destination.bindings: expected unique destination.bindings NUMBER:aws:ACCOUNT:REGION matching inventory; add "N:aws:ACCOUNT:REGION" for each state`},
+		{func(_, source, _ object) { source["workspaces"] = "canary-pairs.json" }, "manifest source.bindings: cannot be combined with workspaces; remove one"},
+		{func(_, source, _ object) {
+			delete(source, "bindings")
+			source["workspaces"] = "canary-pairs.json"
+		}, "manifest source.workspaces: expected version 1 source.workspaces with one workspace per state; docs/adoption.md"},
+		{func(_, source, _ object) {
+			delete(source, "bindings")
+			source["workspaces"] = "canary-workspaces.json"
+		}, "manifest source.states: state 1: state lineage does not match reviewed workspace; find out why the state was replaced"},
+		{func(_, source, _ object) { source["context"] = []string{"canary-left.json"} }, "manifest context: overlapping inventory collections; no two files"},
+		{func(_, _, destination object) {
+			destination["context"] = []string{"canary-left.json", "canary-pairs.json"}
+		}, `manifest destination.context, entry 2: invalid inventory JSON; use a file written by "terraformer inventory aws"`},
+		{func(m, _, _ object) { m["mapping"] = "canary-left.json" }, `manifest mapping: invalid mapping JSON: expected a non-empty pairs list; "left" is the source`},
+		{func(m, _, _ object) { m["policy"] = "canary-pairs.json" }, "manifest policy: expected version 1 policy with declarations; docs/migration-review.md"},
+		{func(m, _, _ object) { m["previous"] = "canary-left.json" }, "; use a file that assess wrote with --private-report"},
+	} {
+		if out := run(t, 1, "assess", "--manifest", e.manifest(tc.edit)); !strings.Contains(out, tc.want) || strings.Contains(out, "destination: ") {
+			t.Errorf(" got %s\nwant %s", out, tc.want)
+		}
+	}
+	if out := run(t, 1, "assess", "--manifest", filepath.Join(e.dir, "canary-gone.json")); out != "cannot open --manifest: file not found" {
+		t.Error(out)
+	}
+	if out := run(t, 1, "assess", "--manifest", e.manifest(nil), "--max-age", "1d"); !strings.Contains(out, "such as 24h") {
+		t.Error(out)
+	}
+}
+
+// A pipe can be read only once, so explaining an error must not reopen it.
+func TestDiagnosticsNeverReopenAPipe(t *testing.T) {
+	mkfifo, err := exec.LookPath("mkfifo")
+	if err != nil {
+		t.Skip("needs mkfifo")
+	}
+	e := newEvidence(t, "2027-03-10")
+	other := snapshot(leftAccount, "2027-03-10")
+	other["region"] = "us-west-2"
+	other["provenance"].(object)["endpoint_region"] = "us-west-2"
+	data, err := json.Marshal(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pipe := filepath.Join(e.dir, "canary-pipe")
+	if out, err := exec.Command(mkfifo, pipe).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	go func() { _ = os.WriteFile(pipe, data, 0o600) }()
+	path := e.manifest(func(_, source, _ object) { source["context"] = []string{"canary-pipe", "canary-pairs.json"} })
+	done := make(chan string, 1)
+	go func() {
+		_, out := execute(io.Discard, "assess", "--manifest", path)
+		done <- out
+	}()
+	select {
+	case out := <-done:
+		if !strings.HasPrefix(out, "manifest source.context, entry 2: invalid inventory JSON; ") {
+			t.Error(out)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("waits for a second reader of the pipe")
+	}
 }
 
 func TestAssessRejectsInvocationFirst(t *testing.T) {
@@ -644,6 +752,120 @@ func TestAssessFreshness(t *testing.T) {
 	}
 }
 
+// An explanation must appear exactly when its cause does.
+func TestAssessExplanations(t *testing.T) {
+	declare := func(edit func(object)) func(evidence) {
+		return func(e evidence) {
+			d := decision(leftKey)
+			edit(d)
+			e.write("canary-policy.json", object{"version": 1, "declarations": []object{d}})
+		}
+	}
+	expires := func(day string) func(evidence) { return declare(func(d object) { d["expires"] = day }) }
+	policy := func(m, _, _ object) { m["policy"] = "canary-policy.json" }
+	for _, tc := range []struct {
+		name  string
+		edit  func(m, source, destination object)
+		write func(evidence)
+		args  []string
+		want  string
+	}{
+		{"nothing to explain", nil, nil, []string{"--max-age", "24h"}, ""},
+		{"no age limit", nil, nil, nil, "age_not_checked[]"},
+		{"no state", func(_, source, _ object) { delete(source, "states"); delete(source, "bindings") }, nil, []string{"--max-age", "24h"}, "state_not_supplied[source]"},
+		{"no mapping", func(m, _, _ object) { delete(m, "mapping") }, nil, []string{"--max-age", "24h"}, "mapping_not_supplied[]"},
+		{"old scans", nil, nil, []string{"--max-age", "1h"}, "stale[source destination]"},
+		{"future scan", nil, func(e evidence) { e.write("canary-right.json", snapshot(rightAccount, "2027-03-11", rightVPC)) }, nil, "contradictory[destination] age_not_checked[]"},
+		{"partial scan", nil, func(e evidence) {
+			s := snapshot(leftAccount, "2027-03-10", leftVPC)
+			s["collections"].([]object)[0]["status"] = "incomplete"
+			e.write("canary-left.json", s)
+		}, []string{"--max-age", "24h"}, "insufficient_discovery[source destination]"},
+		{"no expiry", policy, declare(func(d object) { delete(d, "expires") }), []string{"--max-age", "24h"}, ""},
+		{"lapses later", policy, expires("2027-03-24"), []string{"--max-age", "24h"}, ""},
+		{"lapses soon", policy, expires("2027-03-23"), []string{"--max-age", "24h"}, "policy_expires_soon[source]"},
+		{"lapses tonight", policy, expires("2027-03-10"), []string{"--max-age", "24h"}, "policy_expires_soon[source]"},
+		{"lapsed", policy, expires("2027-03-09"), []string{"--max-age", "24h"}, "policy_expired[source]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEvidence(t, "2027-03-10")
+			if tc.write != nil {
+				tc.write(e)
+			}
+			args := append([]string{"assess", "--as-of", asOf, "--manifest", e.manifest(tc.edit)}, tc.args...)
+			var r assurance.Report
+			if err := json.Unmarshal([]byte(run(t, 0, args...)), &r); err != nil {
+				t.Fatal(err)
+			}
+			text := run(t, 0, append(args, "--format", "markdown")...)
+			var got []string
+			for _, x := range r.Explanations {
+				got = append(got, fmt.Sprint(x.Code, x.Sides))
+				if !strings.Contains(text, x.Code+". "+x.Meaning+" "+x.Action+"\n") {
+					t.Errorf("Markdown does not explain %s: %s", x.Code, text)
+				}
+			}
+			if strings.Join(got, " ") != tc.want {
+				t.Errorf("got %v, want %s", got, tc.want)
+			}
+			soon := strings.HasPrefix(tc.want, "policy_expires_soon")
+			if strings.Contains(text, "expires within 14 days\n") != soon || strings.Contains(tc.name, "laps") && r.Decisions[0].ExpiresSoon != soon {
+				t.Errorf("%+v\n%s", r.Decisions, text)
+			}
+			// The notice changes no outcome.
+			if soon && r.Readiness != "review" {
+				t.Errorf("readiness %s", r.Readiness)
+			}
+		})
+	}
+}
+
+// An expiry date steers the notice, but no encoded review may carry it.
+func TestDecisionExpiryIsNotEncoded(t *testing.T) {
+	const expires = "2027-03-20"
+	e := newEvidence(t, "2027-03-10")
+	d := decision(leftKey)
+	d["expires"] = expires
+	e.write("canary-policy.json", object{"version": 1, "declarations": []object{d}})
+	manifest, _, err := readManifest(e.manifest(func(m, _, _ object) { m["policy"] = "canary-policy.json" }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now, err := time.Parse(time.RFC3339, asOf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := manifest.review(now, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encode := func(format string) string {
+		var out bytes.Buffer
+		if err := in.Current.Render(&out, format); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	with := []string{encode("json"), encode("markdown")}
+	if in.Current.Decisions[0].Expires != expires {
+		t.Fatalf("%+v", in.Current.Decisions)
+	}
+	in.Current.Decisions[0].Expires = ""
+	for i, format := range []string{"json", "markdown"} {
+		if encode(format) != with[i] || strings.Contains(with[i], expires) {
+			t.Errorf("%s review depends on the expiry: %s", format, with[i])
+		}
+	}
+	// The private file has the same fields as in v0.20.0.
+	var review struct{ Decisions []map[string]any }
+	if err := json.Unmarshal([]byte(with[0]), &review); err != nil {
+		t.Fatal(err)
+	}
+	if got := slices.Sorted(maps.Keys(review.Decisions[0])); !slices.Equal(got, []string{"classification", "fingerprint", "node", "side", "status"}) {
+		t.Errorf("fields %v", got)
+	}
+}
+
 type brokenOutput struct{}
 
 func (brokenOutput) Write([]byte) (int, error) {
@@ -957,7 +1179,8 @@ func TestAssessChild(_ *testing.T) {
 	if args == "" {
 		return
 	}
-	code, _ := execute(os.Stdout, strings.Split(args, "\n")...)
+	code, diagnostic := execute(os.Stdout, strings.Split(args, "\n")...)
+	fmt.Fprint(os.Stderr, diagnostic)
 	os.Exit(code)
 }
 
@@ -981,6 +1204,7 @@ func TestAssessGlobalWithoutPartition(t *testing.T) {
 		t.Fatalf("%+v", v)
 	}
 	private := filepath.Join(e.dir, "canary-private.json")
+	e.write("canary-previous.json", "{}")
 	save := run(t, 1, "assess", "--manifest", path, "--private-report", private)
 	compare := run(t, 1, "assess", "--manifest", e.manifest(func(m, source, destination object) {
 		global(m, source, destination)

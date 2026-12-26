@@ -37,6 +37,8 @@ type Decision struct {
 	Classification string `json:"classification"`
 	Status         string `json:"status"`
 	Fingerprint    string `json:"fingerprint,omitempty"`
+	// Last valid UTC date, if any. In memory only: reports never carry it.
+	Expires string `json:"-"`
 }
 
 func validClass(s string) bool {
@@ -125,7 +127,7 @@ func (r *Report) ApplyPolicy(input io.Reader, now time.Time, source, destination
 				status = "ambiguous"
 			}
 		}
-		decision := Decision{Side: d.Side, Node: m.number, Classification: d.Classification, Status: status}
+		decision := Decision{Side: d.Side, Node: m.number, Classification: d.Classification, Status: status, Expires: d.Expires}
 		if show {
 			data, err := json.Marshal(d)
 			if err != nil {

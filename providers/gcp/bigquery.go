@@ -20,7 +20,11 @@ type BigQueryGenerator struct {
 // Run on datasetsList and create for each TerraformResource
 func (g BigQueryGenerator) createDatasets(ctx context.Context, dataSetsList *bigquery.DatasetsListCall, bigQueryService *bigquery.Service) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
+	seen := pageTokens{}
 	if err := dataSetsList.Pages(ctx, func(page *bigquery.DatasetList) error {
+		if err := unreachable("BigQuery", page.Unreachable); err != nil {
+			return err
+		}
 		for _, dataset := range page.Datasets {
 			name := dataset.FriendlyName
 			if name == "" {
@@ -45,7 +49,7 @@ func (g BigQueryGenerator) createDatasets(ctx context.Context, dataSetsList *big
 			}
 			resources = append(resources, tableResources...)
 		}
-		return nil
+		return seen.next(page.NextPageToken)
 	}); err != nil {
 		return nil, fmt.Errorf("list bigquery datasets: %w", err)
 	}
@@ -54,6 +58,7 @@ func (g BigQueryGenerator) createDatasets(ctx context.Context, dataSetsList *big
 
 func (g *BigQueryGenerator) createResourcesTables(ctx context.Context, datasetID string, bigQueryService *bigquery.Service) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
+	seen := pageTokens{}
 	tableList := bigQueryService.Tables.List(g.Args["project"].(string), datasetID)
 	if err := tableList.Pages(ctx, func(page *bigquery.TableList) error {
 		for _, table := range page.Tables {
@@ -76,11 +81,24 @@ func (g *BigQueryGenerator) createResourcesTables(ctx context.Context, datasetID
 				map[string]interface{}{},
 			))
 		}
-		return nil
+		return seen.next(page.NextPageToken)
 	}); err != nil {
 		return nil, fmt.Errorf("list bigquery tables for %s: %w", datasetID, err)
 	}
 	return resources, nil
+}
+
+// PostRefreshCleanup separates datasets or tables that share a friendly name,
+// using the address that objects without a friendly name already have.
+func (g *BigQueryGenerator) PostRefreshCleanup() {
+	g.GCPService.PostRefreshCleanup()
+	g.separateAddresses(func(attributes map[string]string) string {
+		label := attributes["project"] + ":" + attributes["dataset_id"]
+		if table := attributes["table_id"]; table != "" {
+			label += "." + table
+		}
+		return label
+	})
 }
 
 // Generate TerraformResources from GCP API,
