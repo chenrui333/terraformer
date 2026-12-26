@@ -12,5 +12,8 @@ type NewRelicService struct { //nolint
 }
 
 func (s *NewRelicService) Client() (*newrelic.NewRelic, error) {
-	return newrelic.New(newrelic.ConfigPersonalAPIKey(s.GetArgs()["apiKey"].(string)))
+	return newrelic.New(
+		newrelic.ConfigPersonalAPIKey(s.GetArgs()["apiKey"].(string)),
+		newrelic.ConfigRegion(s.GetArgs()["region"].(string)),
+	)
 }

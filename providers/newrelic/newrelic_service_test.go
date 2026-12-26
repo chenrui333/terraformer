@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package newrelic
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/chenrui333/terraformer/terraformutils"
+)
+
+const testTags = `{"data":{"actor":{"entity":{"tagsWithMetadata":[{"key":"team","values":[{"mutable":true,"value":"platform"}]}]}}}}`
+
+var testResponses = map[string]string{
+	"/v2/alerts_channels.json":        `{"channels":[{"id":1,"name":"channel"}]}`,
+	"/v2/alerts_policies.json":        `{"policies":[{"id":2,"name":"policy"}]}`,
+	"/v2/alerts_conditions.json":      `{"conditions":[{"id":3,"name":"condition"}]}`,
+	"/v2/alerts_nrql_conditions.json": `{"nrql_conditions":[{"id":4,"name":"nrql"}]}`,
+	"/v2/alerts/conditions":           `{"data":[{"id":5,"name":"infra","type":"infra_metric"}]}`,
+	"/synthetics/api/v4/monitors":     `{"monitors":[{"id":"monitor-id","name":"monitor"}]}`,
+	"/graphql":                        testTags,
+}
+
+type recordedRequest struct {
+	endpoint string
+	header   http.Header
+}
+
+// recordingTransport answers every request in memory, so a routing regression
+// cannot reach a real New Relic host. fail can answer a request first.
+type recordingTransport struct {
+	requests []recordedRequest
+	fail     func(w http.ResponseWriter, r *http.Request) bool
+}
+
+func (rt *recordingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Body != nil {
+		defer r.Body.Close()
+	}
+	rt.requests = append(rt.requests, recordedRequest{r.URL.Host + r.URL.Path, r.Header.Clone()})
+	w := httptest.NewRecorder()
+	if rt.fail == nil || !rt.fail(w, r) {
+		if body, ok := testResponses[r.URL.Path]; ok {
+			_, _ = io.WriteString(w, body)
+		} else {
+			http.NotFound(w, r)
+		}
+	}
+	return w.Result(), nil
+}
+
+func (rt *recordingTransport) endpoints() []string {
+	var endpoints []string
+	for _, r := range rt.requests {
+		endpoints = append(endpoints, r.endpoint)
+	}
+	slices.Sort(endpoints)
+	return slices.Compact(endpoints)
+}
+
+// useTransport also clears the SDK's environment overrides.
+func useTransport(t *testing.T, rt http.RoundTripper) {
+	t.Helper()
+	for _, key := range []string{
+		"NEW_RELIC_API_KEY", "NEW_RELIC_ACCOUNT_ID", "NEW_RELIC_REGION", "NEW_RELIC_SERVICE_NAME",
+		"NEW_RELIC_INFRASTRUCTURE_BASE_URL", "NEW_RELIC_NERDGRAPH_BASE_URL",
+		"NEW_RELIC_REST_BASE_URL", "NEW_RELIC_SYNTHETICS_BASE_URL",
+	} {
+		t.Setenv(key, "")
+	}
+	previous := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = previous })
+	http.DefaultTransport = rt
+}
+
+func discover(t *testing.T, region, service string) ([]terraformutils.Resource, error) {
+	t.Helper()
+	var provider NewRelicProvider
+	if err := provider.Init([]string{"api-key", "123", region}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.InitService(service, false); err != nil {
+		t.Fatal(err)
+	}
+	err := provider.GetService().InitResources()
+	return provider.GetService().GetResources(), err
+}
+
+func TestDiscoveryUsesSelectedRegion(t *testing.T) {
+	const (
+		rest       = "api.newrelic.com/v2/"
+		graph      = "api.newrelic.com/graphql"
+		infra      = "infra-api.newrelic.com/v2/alerts/conditions"
+		synthetics = "synthetics.newrelic.com/synthetics/api/v4/monitors"
+	)
+	for _, tc := range []struct {
+		service   string
+		endpoints []string // US hosts
+		resources int
+	}{
+		{"alert", []string{rest + "alerts_channels.json", rest + "alerts_conditions.json", rest + "alerts_nrql_conditions.json", rest + "alerts_policies.json"}, 4},
+		{"alert_channel", []string{rest + "alerts_channels.json"}, 1},
+		{"alert_condition", []string{rest + "alerts_conditions.json", rest + "alerts_nrql_conditions.json", rest + "alerts_policies.json"}, 2},
+		{"alert_policy", []string{rest + "alerts_policies.json"}, 1},
+		{"infra", []string{rest + "alerts_policies.json", infra}, 1},
+		{"synthetics", []string{synthetics}, 1},
+		{"tags", []string{graph, rest + "alerts_conditions.json", rest + "alerts_nrql_conditions.json", rest + "alerts_policies.json", synthetics}, 3},
+	} {
+		for _, region := range []struct{ value, domain string }{
+			{"", ".newrelic.com"},
+			{"US", ".newrelic.com"},
+			{"EU", ".eu.newrelic.com"},
+			{"eu", ".eu.newrelic.com"},
+		} {
+			t.Run(tc.service+"/"+region.value, func(t *testing.T) {
+				transport := &recordingTransport{}
+				useTransport(t, transport)
+				resources, err := discover(t, region.value, tc.service)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var want []string
+				for _, endpoint := range tc.endpoints {
+					want = append(want, strings.Replace(endpoint, ".newrelic.com", region.domain, 1))
+				}
+				slices.Sort(want)
+				if got := transport.endpoints(); !slices.Equal(got, want) {
+					t.Errorf("endpoints = %v, want %v", got, want)
+				}
+				if len(resources) != tc.resources {
+					t.Errorf("found %d resources, want %d", len(resources), tc.resources)
+				}
+			})
+		}
+	}
+}
+
+func TestNewRelicProviderRegion(t *testing.T) {
+	t.Setenv("NEW_RELIC_API_KEY", "")
+	t.Setenv("NEW_RELIC_ACCOUNT_ID", "")
+	for _, tc := range []struct{ arg, env, want string }{
+		{"", "", "US"},
+		{"", "EU", "EU"},
+		{"US", "EU", "US"},
+		{"US", "unknown", "US"},
+		{"eu", "", "EU"},
+		{"jp", "", "JP"},
+		{"fedramp", "", "GOV"},
+		{"STAGING", "", "Staging"},
+		// The SDK would send these to US.
+		{"unknown", "", ""},
+		{" EU", "", ""},
+		{"", "unknown", ""},
+		// Known to the SDK but not to the Terraform provider.
+		{"local", "", ""},
+	} {
+		t.Run(tc.arg+"/"+tc.env, func(t *testing.T) {
+			t.Setenv("NEW_RELIC_REGION", tc.env)
+			provider := NewRelicProvider{APIKey: "old-key", accountID: 456, Region: "EU"}
+			err := provider.Init([]string{"api-key", "123", tc.arg})
+			if tc.want == "" {
+				if err == nil || !strings.Contains(err.Error(), "unsupported region") {
+					t.Fatalf("Init error = %v, want an unsupported region", err)
+				}
+				if provider.APIKey != "" || provider.accountID != 0 || provider.Region != "" {
+					t.Fatal("failed Init kept provider state")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := provider.GetConfig().GetAttr("region").AsString(); got != tc.want {
+				t.Fatalf("refresh region = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
