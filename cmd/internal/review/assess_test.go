@@ -54,7 +54,7 @@ func (e evidence) write(name string, value any) string {
 		data = string(encoded)
 	}
 	path := filepath.Join(e.dir, name)
-	if err := os.WriteFile(path, []byte(data), 0o600); err != nil { //nolint:gosec // test-only names inside t.TempDir
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 		e.t.Fatal(err)
 	}
 	return path
