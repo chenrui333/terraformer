@@ -1018,12 +1018,22 @@ type PagesProject struct {
 	ProductionBranch string   `json:"production_branch"`
 }
 
+// Pages rejects larger pages with HTTP 400.
+const (
+	listPagesProjectsDefaultPageSize = 10
+	listPagesDomainsDefaultPageSize  = 25
+)
+
 type ListPagesProjectsParams struct{ PaginationOptions }
 
 func (api *API) ListPagesProjects(ctx context.Context, rc *ResourceContainer, params ListPagesProjectsParams) ([]PagesProject, *ResultInfo, error) {
-	var projects []PagesProject
-	info, err := api.get(ctx, rc.URLFragment()+"/pages/projects", params, &projects)
-	return projects, info, err
+	return listWithPaginationOptions[PagesProject](ctx, api, rc.URLFragment()+"/pages/projects", params.PaginationOptions, listPagesProjectsDefaultPageSize)
+}
+
+func (api *API) ListPagesDomains(ctx context.Context, rc *ResourceContainer, projectName string) ([]PagesDomain, error) {
+	endpoint := rc.URLFragment() + "/pages/projects/" + url.PathEscape(projectName) + "/domains"
+	domains, _, err := listWithPaginationOptions[PagesDomain](ctx, api, endpoint, PaginationOptions{}, listPagesDomainsDefaultPageSize)
+	return domains, err
 }
 
 type TunnelListParams struct {

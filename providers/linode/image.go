@@ -4,6 +4,7 @@ package linode
 
 import (
 	"context"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/linode/linodego/v3"
@@ -26,12 +27,32 @@ func (g ImageGenerator) createResources(imageList []linodego.Image) []terraformu
 	return resources
 }
 
+// ownedImages omits the images of Linode and of accounts that share theirs.
+// Linode lists them with the account's own images.
+func (g *ImageGenerator) ownedImages(images []linodego.Image) ([]linodego.Image, error) {
+	owned := images[:0]
+	for _, image := range images {
+		if image.IsPublic || strings.HasPrefix(image.ID, "shared/") {
+			if err := g.SkipResource("linode_image", image.ID, "this account does not own it"); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		owned = append(owned, image)
+	}
+	return owned, nil
+}
+
 func (g *ImageGenerator) InitResources() error {
 	client, err := g.generateClient()
 	if err != nil {
 		return err
 	}
 	output, err := client.ListImages(context.Background(), nil)
+	if err != nil {
+		return err
+	}
+	output, err = g.ownedImages(output)
 	if err != nil {
 		return err
 	}

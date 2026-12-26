@@ -193,6 +193,8 @@ The `plan` command generates a planfile that contains all the resources set to b
 
 Use `terraformer import` directly if your provider relies on private bytes or resource identities. Direct imports preserve both in generated state when the provider returns them. Editable planfiles omit both, so `import plan` cannot restore them. Protect state and planfiles as sensitive data.
 
+Generated configuration can also contain credentials that a provider reads from its API. Terraformer writes a warning to standard error with the resource address and the argument names, but not the values. Check these arguments before you commit or share the files. Terraform and OpenTofu hide them in plan output because they are marked as sensitive in the generated state.
+
 Some CLIs omit resource identities when exporting state. For example, OpenTofu 1.11.14 retains private bytes but omits resource identity from `state pull` output. This command does not change stored state.
 
 Use the same options as `import`, but supply credentials through the environment

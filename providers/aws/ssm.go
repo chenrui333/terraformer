@@ -95,6 +95,12 @@ func (g *SsmGenerator) addParameters(svc *ssmSDKReader) error {
 			if name == "" {
 				continue
 			}
+			if !ssmPlaintextType(string(parameter.Type)) {
+				if err := g.skipResource("ssm_parameter", name, ssmDecryptedReason); err != nil {
+					return err
+				}
+				continue
+			}
 			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
 				name,
 				name,
@@ -105,6 +111,14 @@ func (g *SsmGenerator) addParameters(svc *ssmSDKReader) error {
 		}
 	}
 	return nil
+}
+
+const ssmDecryptedReason = "the provider decrypts SecureString values, which would be written to configuration and state"
+
+// Only these types are stored unencrypted. The provider asks AWS to decrypt
+// any other value, and its schema requires a value in the configuration.
+func ssmPlaintextType(kind string) bool {
+	return kind == string(ssmtypes.ParameterTypeString) || kind == string(ssmtypes.ParameterTypeStringList)
 }
 
 func (g *SsmGenerator) addDocuments(svc *ssmSDKReader) error {

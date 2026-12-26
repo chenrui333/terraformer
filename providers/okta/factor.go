@@ -20,7 +20,7 @@ func (g FactorGenerator) createResources(ctx context.Context, factorList []*okta
 		if factor.GetStatus() == "ACTIVE" {
 			resources = append(resources, terraformutils.NewResource(
 				factor.GetId(),
-				"factor_"+normalizeResourceNameWithRandom(factor.GetId()),
+				"factor_"+factor.GetId(),
 				"okta_factor",
 				"okta",
 				map[string]string{
@@ -40,7 +40,7 @@ func (g FactorGenerator) createResources(ctx context.Context, factorList []*okta
 					if factorProfile != nil {
 						resources = append(resources, terraformutils.NewResource(
 							factorProfile.ID,
-							"factor_totp_"+normalizeResourceNameWithRandom(factorProfile.Name),
+							"factor_totp_"+normalizeResourceNameWithID(factorProfile.Name, factorProfile.ID),
 							"okta_factor_totp",
 							"okta",
 							map[string]string{},
@@ -51,7 +51,7 @@ func (g FactorGenerator) createResources(ctx context.Context, factorList []*okta
 								"time_step":              factorProfile.Settings.TimeStep,
 								"clock_drift_interval":   factorProfile.Settings.AcceptableAdjacentIntervals,
 								"shared_secret_encoding": factorProfile.Settings.Encoding,
-								"hmac_algorithm":         factorProfile.Settings.TimeStep,
+								"hmac_algorithm":         factorProfile.Settings.HmacAlgorithm,
 							},
 						))
 					}
@@ -70,7 +70,7 @@ func (g *FactorGenerator) InitResources() error {
 		return err
 	}
 
-	output, _, err := getListFactors(ctx, client)
+	output, err := getListFactors(ctx, client)
 	if err != nil {
 		return err
 	}
@@ -85,19 +85,18 @@ func (g *FactorGenerator) InitResources() error {
 	return nil
 }
 
-func getListFactors(ctx context.Context, m *sdk.APISupplement) ([]*okta.UserFactor, *sdk.Response, error) {
+func getListFactors(ctx context.Context, m *sdk.APISupplement) ([]*okta.UserFactor, error) {
 	//NOTE: Okta SDK does not support general ListFactors method so we got to manually implement the REST calls.
 	url := "/api/v1/org/factors"
 	req, err := m.RequestExecutor.NewRequest("GET", url, nil)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	var factors []*okta.UserFactor
-	resp, err := m.RequestExecutor.Do(ctx, req, &factors)
-	if err != nil {
-		return nil, resp, err
+	if _, err := m.RequestExecutor.Do(ctx, req, &factors); err != nil {
+		return nil, err
 	}
-	return factors, resp, nil
+	return factors, nil
 }
 
 func getHotpFactorProfiles(ctx context.Context, m *sdk.APISupplement) ([]*sdk.HotpFactorProfile, *sdk.Response, error) {

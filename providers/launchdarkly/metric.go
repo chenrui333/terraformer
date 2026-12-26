@@ -17,12 +17,7 @@ type MetricGenerator struct {
 
 func (g *MetricGenerator) loadMetrics(ctx context.Context, apiKey, projectKey string) error {
 	path := fmt.Sprintf("/metrics/%s?limit=%d", url.PathEscape(projectKey), launchDarklyDefaultPageSize)
-	for path != "" {
-		metrics := &ldapi.MetricCollectionRep{}
-		if err := getLaunchDarklyAPI(ctx, apiKey, path, metrics); err != nil {
-			return err
-		}
-
+	return eachLaunchDarklyPage(ctx, apiKey, path, func(metrics *ldapi.MetricCollectionRep) error {
 		for _, metric := range metrics.GetItems() {
 			resource := terraformutils.NewResource(
 				projectKey+"/"+metric.Key,
@@ -37,9 +32,8 @@ func (g *MetricGenerator) loadMetrics(ctx context.Context, apiKey, projectKey st
 				map[string]interface{}{})
 			g.Resources = append(g.Resources, resource)
 		}
-		path = nextPagePath(metrics.GetLinks())
-	}
-	return nil
+		return nil
+	})
 }
 
 func metricResourceName(projectKey, name, key string) string {

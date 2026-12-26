@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -148,6 +149,12 @@ func (g *CloudFrontGenerator) loadDistributions(svc *cloudfrontSDKReader, distri
 			if !distributions {
 				continue
 			}
+			if cloudFrontSendsHeaders(distribution.Origins) {
+				if err := g.skipResource("cloudfront_distribution", distributionID, cloudFrontHeaderReason); err != nil {
+					return err
+				}
+				continue
+			}
 			r := terraformutils.NewResource(
 				distributionID,
 				distributionID,
@@ -165,6 +172,19 @@ func (g *CloudFrontGenerator) loadDistributions(svc *cloudfrontSDKReader, distri
 		}
 	}
 	return nil
+}
+
+const cloudFrontHeaderReason = "an origin custom header value can be a shared secret, and would be written to configuration and state"
+
+// Origins often authenticate CloudFront by the value of a custom header. AWS
+// returns it in plain text, the provider does not mark it sensitive, and a
+// configuration without it would remove the header from the origin.
+func cloudFrontSendsHeaders(origins *types.Origins) bool {
+	return origins != nil && slices.ContainsFunc(origins.Items, func(origin types.Origin) bool {
+		return origin.CustomHeaders != nil && slices.ContainsFunc(origin.CustomHeaders.Items, func(header types.OriginCustomHeader) bool {
+			return StringValue(header.HeaderValue) != ""
+		})
+	})
 }
 
 func (g *CloudFrontGenerator) loadMonitoringSubscription(svc *cloudfrontSDKReader, distributionID string) error {

@@ -69,8 +69,8 @@ func TestOrganizationTraverseNodePaginatesChildren(t *testing.T) {
 	if err := generator.traverseNode(client, "r-root"); err != nil {
 		t.Fatalf("traverseNode returned error: %v", err)
 	}
-	if len(generator.Resources) != 7 {
-		t.Fatalf("len(Resources) = %d, want 7", len(generator.Resources))
+	if len(generator.Resources) != 4 {
+		t.Fatalf("len(Resources) = %d, want 4", len(generator.Resources))
 	}
 	if client.accountCalls["r-root"] != 2 {
 		t.Fatalf("root account calls = %d, want 2", client.accountCalls["r-root"])
@@ -115,8 +115,8 @@ func TestOrganizationTraverseNodeStopsOnEmptyTokens(t *testing.T) {
 	if err := generator.traverseNode(client, "r-root"); err != nil {
 		t.Fatalf("traverseNode returned error: %v", err)
 	}
-	if len(generator.Resources) != 2 {
-		t.Fatalf("len(Resources) = %d, want 2", len(generator.Resources))
+	if len(generator.Resources) != 1 {
+		t.Fatalf("len(Resources) = %d, want 1", len(generator.Resources))
 	}
 	if client.accountCalls["r-root"] != 1 {
 		t.Fatalf("root account calls = %d, want 1", client.accountCalls["r-root"])

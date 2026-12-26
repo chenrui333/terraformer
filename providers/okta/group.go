@@ -31,18 +31,9 @@ func (g *GroupGenerator) InitResources() error {
 		return e
 	}
 
-	output, resp, err := client.GroupAPI.ListGroups(ctx).Filter("type eq \"OKTA_GROUP\"").Execute()
+	output, err := collectPages(client.GroupAPI.ListGroups(ctx).Filter("type eq \"OKTA_GROUP\"").Execute())
 	if err != nil {
 		return err
-	}
-
-	for resp.HasNextPage() {
-		var nextGroupSet []okta.Group
-		resp, err = resp.Next(&nextGroupSet)
-		if err != nil {
-			return err
-		}
-		output = append(output, nextGroupSet...)
 	}
 
 	g.Resources = g.createResources(output)

@@ -51,6 +51,8 @@ type parts struct {
 	QUIC        string `json:"quic_server_id"`
 	Service     string `json:"vpc_endpoint_service_id"`
 	Grantee     string `json:"principal_arn"`
+	Function    string `json:"function_arn"`
+	Qualifier   string `json:"qualifier"`
 }
 
 // Complete means the collector finished, not that every variant retained
@@ -63,7 +65,7 @@ func positiveMatchOnly(typ string) bool {
 	case "aws_ec2_fleet":
 		// DescribeFleets without IDs omits instant fleets.
 		return true
-	case "aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration", "aws_s3_bucket_policy":
+	case "aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration", "aws_s3_bucket_policy", "aws_s3_bucket_lifecycle_configuration":
 		// ListBuckets excludes directory buckets. Never-versioned buckets
 		// have no observation even though the provider retains Disabled.
 		return true
@@ -102,12 +104,13 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 			return "", nil
 		}
 	case "aws_eks_pod_identity_association", "aws_autoscaling_schedule", "aws_ecs_task_definition",
-		"aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration",
+		"aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration", "aws_s3_bucket_lifecycle_configuration",
 		"aws_ec2_transit_gateway_route", "aws_ec2_transit_gateway_route_table_association", "aws_ec2_transit_gateway_route_table_propagation",
 		"aws_iam_role_policy_attachment", "aws_iam_user_policy_attachment", "aws_iam_group_policy_attachment",
 		"aws_ram_principal_association", "aws_ram_resource_association", "aws_route53_record",
 		"aws_sqs_queue", "aws_cloudwatch_event_rule", "aws_autoscaling_policy",
-		"aws_lb_target_group_attachment", "aws_vpc_endpoint_service_allowed_principal":
+		"aws_lb_target_group_attachment", "aws_vpc_endpoint_service_allowed_principal",
+		"aws_lambda_function_url", "aws_ecs_cluster_capacity_providers":
 	default:
 		return i.directKey(typ, s)
 	}
@@ -128,6 +131,18 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 		return i.scalingPolicyKey(a.Group, p.Group, s)
 	case "aws_lb_target_group_attachment":
 		return i.registrationKey(a, p, s, partition)
+	case "aws_lambda_function_url":
+		return i.functionURLKey(a.Function, a.Qualifier, s)
+	case "aws_ecs_cluster_capacity_providers":
+		// The importer accepts a cluster ARN and leaves it as the state ID.
+		name := strings.TrimPrefix(id, s.arn("ecs")+"cluster/")
+		if !validID(typ, name) {
+			return "", nil
+		}
+		if conflicts(a.Cluster, name) {
+			return "", conflict
+		}
+		return name, nil
 	case "aws_vpc_endpoint_service_allowed_principal":
 		return i.permissionKey(a.Service, a.Grantee)
 	case "aws_iam_policy":
@@ -172,7 +187,7 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 			return "", conflict
 		}
 		return arn, nil
-	case "aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration":
+	case "aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration", "aws_s3_bucket_lifecycle_configuration":
 		bucket, owner, suffix := strings.Cut(id, ",")
 		if suffix && owner != s.Account || conflicts(a.Expected, s.Account) || conflicts(p.Expected, s.Account) || conflicts(a.Bucket, bucket) || conflicts(p.Bucket, bucket) {
 			return "", conflict
