@@ -16,6 +16,7 @@
   "captures": [
     {
       "name": "foundation", "review": 2,
+      "assess": {"readiness": "blocked", "change": "not_compared", "fail": "blockers drift"},
       "source": {"observed": ["net", "private", "carts", "orders", "events", "notices"],
                  "states": {"platform": ["net", "private"], "data": ["carts", "orders"], "messaging": ["events", "notices"]}},
       "destination": {"observed": ["net", "private"],
@@ -26,6 +27,7 @@
     },
     {
       "name": "first-wave", "review": 2, "diff": 2,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "unreviewed-changes blockers drift"},
       "destination": {"observed": ["net", "private", "carts", "orders"],
                       "states": {"platform": ["net", "private"], "data": ["carts", "orders"], "messaging": []}},
       "blocked": {"source.events": "missing_destination", "source.notices": "missing_destination"},
@@ -34,6 +36,8 @@
     },
     {
       "name": "interrupted", "review": 3, "diff": 3,
+      "assess": {"readiness": "incomplete", "change": "changed", "fail": "new-blockers unreviewed-changes blockers ownership-conflicts incomplete-evidence",
+                 "not_evaluable": "drift"},
       "source": {"observed": ["net", "private", "orders", "events", "notices"], "status": {"aws_dynamodb_table": "incomplete"}},
       "destination": {"status": {"aws_sns_topic": "denied"},
                       "states": {"platform": ["net", "private"], "data": ["carts", "orders"], "messaging": ["carts", "events"]}},
@@ -47,6 +51,7 @@
     },
     {
       "name": "partial-rollback", "review": 6, "diff": 3,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "new-blockers unreviewed-changes blockers ownership-conflicts drift"},
       "source": {"observed": ["net", "private", "carts", "orders", "events", "notices"], "status": {}},
       "destination": {"status": {},
                       "states": {"platform": ["net", "private"], "data": ["carts", "orders"], "messaging": ["events"]}},
@@ -57,12 +62,14 @@
     },
     {
       "name": "rolled-back", "review": 2, "diff": 2,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "unreviewed-changes blockers drift"},
       "destination": {"states": {"platform": ["net", "private"], "data": ["carts", "orders"], "messaging": []}},
       "blocked": {"source.events": "missing_destination", "source.notices": "missing_destination"},
       "events": ["destination:review_findings_changed", "source.events:recurring_blocker"]
     },
     {
       "name": "resumed", "review": 0, "diff": 2,
+      "assess": {"readiness": "review", "change": "changed", "fail": "unreviewed-changes"},
       "destination": {"observed": ["net", "private", "carts", "orders", "events", "notices"],
                       "states": {"platform": ["net", "private"], "data": ["carts", "orders"], "messaging": ["events", "notices"]}},
       "events": ["source.events:blocker_resolved", "source.notices:blocker_resolved"]

@@ -4,6 +4,7 @@ package comparison
 
 import (
 	"cmp"
+	"fmt"
 	"maps"
 	"strings"
 
@@ -77,13 +78,20 @@ func trustLinks(principals []string) map[inventory.Link]bool {
 }
 
 func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource) {
+	add := func(kind, field, reason string) {
+		g := f
+		if report.migration {
+			g.detail = fmt.Sprintf("%#v", []any{a.Dependencies, a.Links, b.Dependencies, b.Links})
+		}
+		report.add(g, kind, field, reason)
+	}
 	if f.Type == "aws_iam_role" && len(a.Dependencies)+len(b.Dependencies) > 0 {
 		x, okX := principals(a.Dependencies, report.left.labels)
 		y, okY := principals(b.Dependencies, report.right.labels)
 		if !okX || !okY {
-			report.add(f, "ambiguous", "trusted_principals", "invalid principal")
+			add("ambiguous", "trusted_principals", "invalid principal")
 		} else if !maps.Equal(x, y) {
-			report.add(f, "drift", "trusted_principals", "different relationships")
+			add("drift", "trusted_principals", "different relationships")
 		}
 		if len(a.Links)+len(b.Links) == 0 {
 			return
@@ -102,7 +110,7 @@ func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource
 	var inferred, unresolved, incomplete bool
 	collect := func(s, other side, r inventory.Resource, mask uint8) {
 		vpcs, clusters := 0, 0
-		add := func(link inventory.Link) {
+		addLink := func(link inventory.Link) {
 			key := relation{link.Relation, link.Type}
 			if requiresVPC && link.Type == "aws_vpc" && link.Relation == "vpc" {
 				vpcs++
@@ -151,7 +159,7 @@ func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource
 				}
 				continue
 			}
-			add(link)
+			addLink(link)
 		}
 		if f.Type == "aws_iam_role" {
 			return
@@ -165,7 +173,7 @@ func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource
 			case f.Type == "aws_db_instance":
 				link.Type, link.Relation = "aws_rds_cluster", "cluster"
 			}
-			add(link)
+			addLink(link)
 		}
 		if requiresVPC && vpcs == 0 {
 			incomplete = true
@@ -191,17 +199,17 @@ func (report *comparison) compareDependencies(f Finding, a, b inventory.Resource
 		}
 	}
 	if incomplete {
-		report.add(f, "unknown", "dependencies", "missing reference or incomplete target coverage")
+		add("unknown", "dependencies", "missing reference or incomplete target coverage")
 	}
 	if inferred {
-		report.add(f, "unknown", "dependencies", "inferred relationship")
+		add("unknown", "dependencies", "inferred relationship")
 	}
 	if unresolved {
-		report.add(f, "ambiguous", "dependencies", "unresolved dependency")
+		add("ambiguous", "dependencies", "unresolved dependency")
 	}
 	for link, e := range observed {
 		if e.observed != 0 && e.observed|e.inferred|uncertain[link.relation] != both {
-			report.add(f, "drift", "dependencies", "different relationships")
+			add("drift", "dependencies", "different relationships")
 			break
 		}
 	}

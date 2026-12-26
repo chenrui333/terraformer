@@ -251,7 +251,27 @@ class Capture:
                                      'reference': 'private_ticket', 'expires': d.get('expires', '9999-12-31')})
             write(folder / 'policy.json', {'version': 1, 'declarations': declarations})
             args += ['--policy', 'policy.json']
+        write(folder / 'assess.json', self.manifest(args))
         return args
+
+    @staticmethod
+    def manifest(args):
+        """Restate review arguments as an assess manifest for the same folder."""
+        manifest = {'version': 1, 'source': {}, 'destination': {}}
+        for flag, value in zip(args[::2], args[1::2], strict=True):
+            name = flag.lstrip('-')
+            if name in ('mapping', 'policy'):
+                manifest[name] = value
+            elif name in SIDES:
+                manifest[name]['inventory'] = value
+            else:
+                side = manifest['destination' if name.startswith('destination-') else 'source']
+                key = {'state': 'states', 'bind': 'bindings'}.get(name.removeprefix('destination-'), name.removeprefix('destination-'))
+                if key == 'workspaces':
+                    side[key] = value
+                else:
+                    side.setdefault(key, []).append(value)
+        return manifest
 
     def graph(self, side):
         """Return node keys in report order, dependency edges and primary rows by key."""

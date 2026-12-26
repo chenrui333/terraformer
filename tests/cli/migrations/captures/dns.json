@@ -13,6 +13,7 @@
   "captures": [
     {
       "name": "new-zone", "review": 3,
+      "assess": {"readiness": "incomplete", "change": "not_compared", "fail": "blockers ownership-conflicts incomplete-evidence drift"},
       "source": {"observed": ["zone", "web", "api", "delegation"], "config": {"api": {"ttl": "300"}},
                  "states": {"dns": ["zone", "web", "delegation"]}},
       "destination": {"observed": ["zone", "child"],
@@ -25,6 +26,7 @@
     },
     {
       "name": "records-copied", "review": 3, "diff": 3,
+      "assess": {"readiness": "incomplete", "change": "changed", "fail": "new-blockers unreviewed-changes blockers ownership-conflicts incomplete-evidence drift"},
       "destination": {"observed": ["zone", "child", "web", "api"],
                       "states": {"dns": ["zone", "web"], "application": ["@source.api", "api"], "platform": ["child"]}},
       "blocked": {"source.web": "unknown_ownership manual_migration",
@@ -38,6 +40,8 @@
     },
     {
       "name": "cutover-ready", "review": 6, "diff": 2,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "new-blockers unreviewed-changes blockers",
+                 "not_evaluable": "drift"},
       "source": {"config": {}},
       "destination": {"observed": ["zone", "child", "web", "api", "delegation"],
                       "states": {"dns": ["zone", "web", "delegation"], "application": ["api"], "platform": ["child"]}},
@@ -52,6 +56,8 @@
     },
     {
       "name": "zone-read-denied", "review": 3, "diff": 3,
+      "assess": {"readiness": "incomplete", "change": "changed", "fail": "new-blockers unreviewed-changes blockers incomplete-evidence",
+                 "not_evaluable": "ownership-conflicts drift"},
       "destination": {"observed": ["zone", "child", "web"], "status": {"aws_route53_record": "incomplete"}},
       "blocked": {"source.web": "unknown_ownership manual_migration insufficient_discovery",
                   "source.api": "unknown_ownership manual_migration insufficient_discovery",
@@ -65,6 +71,7 @@
     },
     {
       "name": "old-zone-retained", "review": 6, "diff": 3,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "new-blockers unreviewed-changes blockers drift"},
       "source": {"observed": ["zone"], "states": {"dns": ["zone"]}},
       "destination": {"observed": ["zone", "child", "web", "api", "delegation"], "status": {}},
       "policy": [{"on": "source.zone", "as": "retained", "status": "active"}],

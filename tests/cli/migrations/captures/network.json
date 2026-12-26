@@ -26,6 +26,7 @@
   "captures": [
     {
       "name": "survey", "review": 3,
+      "assess": {"readiness": "incomplete", "change": "not_compared", "fail": "blockers incomplete-evidence drift"},
       "source": {"observed": ["hub", "private", "gateway", "routes", "attachment", "share", "spoke-seen"],
                  "states": {"core": ["hub", "private", "share"], "transit": ["gateway", "routes", "attachment"]}},
       "destination": {"observed": ["hub", "private", "spoke", "gateway-seen"],
@@ -40,6 +41,8 @@
     },
     {
       "name": "build", "review": 3, "diff": 3,
+      "assess": {"readiness": "incomplete", "change": "changed", "fail": "new-blockers unreviewed-changes blockers ownership-conflicts incomplete-evidence",
+                 "not_evaluable": "drift"},
       "destination": {"observed": ["hub", "private", "spoke", "gateway-seen", "gateway", "routes", "attachment", "share"],
                       "states": {"core": ["hub", "private", "attachment"], "edge": ["spoke"],
                                  "transit": ["gateway", "routes", "attachment"]}},
@@ -57,6 +60,8 @@
     },
     {
       "name": "opposite-claim", "review": 3, "diff": 3,
+      "assess": {"readiness": "incomplete", "change": "changed", "fail": "new-blockers unreviewed-changes blockers ownership-conflicts incomplete-evidence",
+                 "not_evaluable": "drift"},
       "destination": {"states": {"core": ["hub", "private"], "edge": ["spoke"],
                                  "transit": ["gateway", "routes", "attachment", "share", "@source.gateway"]}},
       "blocked": {"source.gateway": "cross_state_conflict",
@@ -73,6 +78,8 @@
     },
     {
       "name": "cutover", "review": 3, "diff": 3,
+      "assess": {"readiness": "incomplete", "change": "changed", "fail": "unreviewed-changes blockers incomplete-evidence",
+                 "not_evaluable": "drift"},
       "source": {"observed": ["hub", "private", "gateway", "routes", "attachment", "share"]},
       "destination": {"observed": ["hub", "private", "gateway-seen", "gateway", "routes", "attachment", "share"],
                       "states": {"core": ["hub", "private"], "edge": [], "transit": ["gateway", "routes", "attachment", "share"]}},
@@ -89,6 +96,7 @@
     },
     {
       "name": "retired", "review": 3, "diff": 3,
+      "assess": {"readiness": "incomplete", "change": "changed", "fail": "new-blockers unreviewed-changes blockers incomplete-evidence drift"},
       "source": {"observed": ["hub", "private"], "states": {"core": ["hub", "private"], "transit": []}},
       "destination": {"observed": ["hub", "private", "gateway", "routes", "attachment", "share"]},
       "policy": [{"on": "source.hub", "as": "shared_network", "status": "active"},

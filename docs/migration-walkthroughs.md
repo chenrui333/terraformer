@@ -240,6 +240,12 @@ The review of that same capture is not clean. Expect exit **6**:
 review dual-running/3-still-dual --format summary
 ```
 
+To share the state of that capture without its private files, use [`assess`](assurance.md). An active decision is something for a person to confirm, not a blocker, so the verdict is `review` and the gate passes. Every folder has a manifest for it. Expect exit **0**:
+
+```sh
+terraformer assess --manifest dual-running/3-still-dual/assess.json --format markdown --fail-on blockers
+```
+
 An expired decision does not clear itself. Renew it or end the dual run. Expect exit **6**:
 
 ```sh

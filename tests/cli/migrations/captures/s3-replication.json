@@ -15,6 +15,7 @@
   "captures": [
     {
       "name": "forward-copy", "review": 3,
+      "assess": {"readiness": "incomplete", "change": "not_compared", "fail": "blockers incomplete-evidence drift"},
       "source": {"observed": ["logs", "versioning", "controls", "replication", "role"],
                  "references": {"replication": "arn:aws:s3:::demo-logs-v2,222222222222"},
                  "states": {"storage": ["logs", "versioning", "controls"], "replication": ["replication"]}},
@@ -32,6 +33,7 @@
     },
     {
       "name": "ownership-reverted", "review": 3, "diff": 3,
+      "assess": {"readiness": "incomplete", "change": "changed", "fail": "new-blockers unreviewed-changes blockers incomplete-evidence drift"},
       "destination": {"config": {"controls": {"object_ownership": "BucketOwnerPreferred"}}},
       "blocked": {"source.logs": "configuration_not_observed",
                   "source.versioning": "unknown_ownership manual_migration blocked_dependency",
@@ -46,6 +48,7 @@
     },
     {
       "name": "reverse-copy", "review": 3, "diff": 3,
+      "assess": {"readiness": "incomplete", "change": "changed", "fail": "new-blockers unreviewed-changes blockers incomplete-evidence drift"},
       "source": {"observed": ["logs", "versioning", "controls"], "references": {},
                  "states": {"storage": ["logs", "versioning", "controls"], "replication": []}},
       "destination": {"observed": ["logs", "versioning", "controls", "replication", "role"],
@@ -65,6 +68,8 @@
     },
     {
       "name": "unread-rules", "review": 3, "diff": 3,
+      "assess": {"readiness": "incomplete", "change": "changed", "fail": "new-blockers unreviewed-changes blockers incomplete-evidence",
+                 "not_evaluable": "ownership-conflicts drift"},
       "destination": {"observed": ["logs", "versioning", "controls", "role"], "references": {},
                       "status": {"aws_s3_bucket_replication_configuration": "incomplete"}},
       "blocked": {"source.logs": "configuration_not_observed",
@@ -79,6 +84,8 @@
     },
     {
       "name": "replication-ended", "review": 3, "diff": 3,
+      "assess": {"readiness": "incomplete", "change": "changed", "fail": "unreviewed-changes blockers incomplete-evidence",
+                 "not_evaluable": "new-blockers drift"},
       "destination": {"observed": ["logs", "versioning", "controls"], "status": {},
                       "states": {"storage": ["logs", "versioning", "controls"], "replication": []}},
       "policy": [{"on": "source.logs", "as": "retained", "status": "active"}],

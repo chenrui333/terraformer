@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -356,6 +357,39 @@ func (c *comparison) recordOwner(s scope, k key, owner Owner, variants ...string
 	c.report.outside[claim] = append(c.report.outside[claim], outsideClaim{owner.State, variants})
 }
 
+// aggregate records which instances raised a count since the last call. The
+// key and ID suffice: other attributes change without affecting the count.
+func (c *comparison) aggregate(counted *Report, state int, module, typ, name string, instances []json.RawMessage) {
+	unsupported, outside := c.report.Unsupported-counted.Unsupported, c.report.OutOfScope-counted.OutOfScope
+	counted.Unsupported, counted.OutOfScope = c.report.Unsupported, c.report.OutOfScope
+	if unsupported == 0 && outside == 0 {
+		return
+	}
+	keys := make([]string, len(instances))
+	for i, raw := range instances {
+		var instance struct {
+			Index      json.RawMessage `json:"index_key"`
+			Deposed    json.RawMessage `json:"deposed"`
+			Attributes struct {
+				ID json.RawMessage `json:"id"`
+			} `json:"attributes"`
+		}
+		if json.Unmarshal(raw, &instance) == nil {
+			keys[i] = fmt.Sprintf("%q", []json.RawMessage{instance.Index, instance.Deposed, instance.Attributes.ID})
+		} else {
+			keys[i] = string(raw)
+		}
+	}
+	slices.Sort(keys)
+	address := fmt.Sprintf("%q", []string{module, typ, name})
+	if unsupported > 0 {
+		c.report.Aggregates = append(c.report.Aggregates, Aggregate{"unsupported", state, address, append(keys[:len(keys):len(keys)], strconv.Itoa(unsupported))})
+	}
+	if outside > 0 {
+		c.report.Aggregates = append(c.report.Aggregates, Aggregate{"state_out_of_scope", state, address, append(keys[:len(keys):len(keys)], strconv.Itoa(outside))})
+	}
+}
+
 func (c *comparison) addState(data []byte, n int) error {
 	w := &c.workspaces[n-1]
 	current := snapshotScope(&c.snapshot)
@@ -387,7 +421,12 @@ func (c *comparison) addState(data []byte, n int) error {
 	seen := make(map[object]bool)
 	resources := make(map[string]bool)
 	keys := make(providerKeys)
-	for _, r := range state.Resources {
+	counted := c.report
+	for i, r := range state.Resources {
+		if c.aggregates && i > 0 {
+			prior := &state.Resources[i-1]
+			c.aggregate(&counted, n, prior.Module, prior.Type, prior.Name, prior.Instances)
+		}
 		if (r.Mode != "managed" && r.Mode != "data") || !hclsyntax.ValidIdentifier(r.Type) || !hclsyntax.ValidIdentifier(r.Name) || r.Instances == nil {
 			return unsupportedState("invalid state resource")
 		}
@@ -542,6 +581,10 @@ func (c *comparison) addState(data []byte, n int) error {
 			}
 			c.recordOwner(s, identity(typ, stateID), owner, i.variants...)
 		}
+	}
+	if last := len(state.Resources) - 1; c.aggregates && last >= 0 {
+		r := &state.Resources[last]
+		c.aggregate(&counted, n, r.Module, r.Type, r.Name, r.Instances)
 	}
 	if !verified && !bound {
 		return ambiguousOwnership(fmt.Sprintf("no verifiable scope; supply --bind for state %d", n))

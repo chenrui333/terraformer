@@ -25,10 +25,13 @@ type migrationOptions struct {
 	source, destination, mapping, workspaces, cluster, objects, impact, format string
 	states, bindings, context                                                  []string
 	show, detailed                                                             bool
+
+	bilateral bool             // review both sides even without destination evidence
+	clock     func() time.Time // evaluates policy expiry
 }
 
 func newMigrationReviewCmd(link KubernetesGraph) *cobra.Command {
-	o := migrationOptions{kubernetesGraph: link}
+	o := migrationOptions{kubernetesGraph: link, clock: time.Now}
 	cmd := &cobra.Command{Use: "migration-review --source FILE --destination FILE", Args: cobra.NoArgs,
 		Short:   "Review migration dependencies, state ownership and destination gaps offline",
 		Example: `  terraformer migration-review --source east.json --destination west.json --mapping pairs.json --state network.tfstate --format markdown`,
@@ -79,7 +82,7 @@ func (o *migrationOptions) run(cmd *cobra.Command, _ []string) error {
 	if o.show && o.format != "json" {
 		return errors.New("--show-identities requires --format json")
 	}
-	result, err := o.review()
+	built, err := o.review()
 	if err != nil {
 		if o.detailed {
 			var invalid interface{ InvalidMapping() }
@@ -99,11 +102,11 @@ func (o *migrationOptions) run(cmd *cobra.Command, _ []string) error {
 	if err := cmd.Context().Err(); err != nil {
 		return err
 	}
-	if err := result.Render(Output{cmd.OutOrStdout()}, o.format); err != nil {
+	if err := built.report.Render(Output{cmd.OutOrStdout()}, o.format); err != nil {
 		return err
 	}
-	if o.detailed && result.ExitCode != 0 {
-		return reviewExit{result.ExitCode, nil}
+	if o.detailed && built.report.ExitCode != 0 {
+		return reviewExit{built.report.ExitCode, nil}
 	}
 	return nil
 }
@@ -131,35 +134,54 @@ func (e workspaceDiagnostic) Error() string {
 	return strings.ReplaceAll(e.cause.Error(), "--mapping", "--workspaces")
 }
 
-func (o *migrationOptions) review() (migration.Report, error) {
-	var empty migration.Report
+// inputError names the input at fault as an assess manifest key. Its message
+// is the underlying one, which migration-review prints unchanged.
+type inputError struct {
+	key string
+	error
+}
+
+func (e inputError) Unwrap() error { return e.error }
+
+// builtReview keeps the inventories, primary first, for later evidence checks.
+type builtReview struct {
+	report          migration.Report
+	source, targets []inventory.Snapshot
+}
+
+func (o *migrationOptions) review() (builtReview, error) {
+	var empty builtReview
 	source, err := readMigrationSnapshot(o.source)
 	if err != nil {
-		return empty, err
+		return empty, inputError{"source.inventory", err}
 	}
 	destination, err := readMigrationSnapshot(o.destination)
 	if err != nil {
-		return empty, err
+		return empty, inputError{"destination.inventory", err}
 	}
 	var rules io.Reader
 	if o.mapping != "" {
 		f, err := os.Open(o.mapping)
 		if err != nil {
-			return empty, errors.New("cannot read --mapping")
+			return empty, inputError{"mapping", errors.New("cannot read --mapping")}
 		}
 		defer f.Close()
 		rules = f
 	}
 	diff, err := comparison.CompareMigration(source, destination, rules)
 	if err != nil {
+		var invalid interface{ InvalidMapping() }
+		if errors.As(err, &invalid) {
+			return empty, inputError{"mapping", err}
+		}
 		return empty, err
 	}
-	var inputs adoption.StateInputs
+	inputs := adoption.StateInputs{Aggregates: o.show}
 	var owners *adoption.Report
 	if len(o.states) > 0 {
 		r, err := inputs.Compare(source, o.states, o.bindings, nil, o.workspaces)
 		if err != nil {
-			return empty, workspaceDiagnostic{err}
+			return empty, inputError{"source.states", workspaceDiagnostic{err}}
 		}
 		owners = &r
 	}
@@ -167,7 +189,7 @@ func (o *migrationOptions) review() (migration.Report, error) {
 	for _, path := range o.context {
 		s, err := readMigrationSnapshot(path)
 		if err != nil {
-			return empty, err
+			return empty, inputError{"source.context", err}
 		}
 		snapshots = append(snapshots, s)
 	}
@@ -191,14 +213,15 @@ func (o *migrationOptions) review() (migration.Report, error) {
 	if err != nil {
 		return empty, err
 	}
-	if o.policy == "" && len(o.destinationStates) == 0 && len(o.destinationContext) == 0 {
-		return migration.Review(source, graph, owners, diff, o.impact, o.show)
+	if !o.bilateral && o.policy == "" && len(o.destinationStates) == 0 && len(o.destinationContext) == 0 {
+		result, err := migration.Review(source, graph, owners, diff, o.impact, o.show)
+		return builtReview{report: result}, err
 	}
 	var destOwners *adoption.Report
 	if len(o.destinationStates) > 0 {
 		r, err := inputs.Compare(destination, o.destinationStates, o.destinationBindings, nil, o.destinationWorkspaces)
 		if err != nil {
-			return empty, destinationDiagnostic{err}
+			return empty, inputError{"destination.states", destinationDiagnostic{err}}
 		}
 		destOwners = &r
 	}
@@ -206,7 +229,7 @@ func (o *migrationOptions) review() (migration.Report, error) {
 	for _, path := range o.destinationContext {
 		s, err := readMigrationSnapshot(path)
 		if err != nil {
-			return empty, err
+			return empty, inputError{"destination.context", err}
 		}
 		targets = append(targets, s)
 	}
@@ -215,18 +238,19 @@ func (o *migrationOptions) review() (migration.Report, error) {
 		return empty, err
 	}
 	result, err := migration.Bilateral(source, destination, graph, destGraph, owners, destOwners, diff, o.impact, o.show)
+	built := builtReview{result, snapshots, targets}
 	if err != nil || o.policy == "" {
-		return result, err
+		return built, err
 	}
 	file, err := os.Open(o.policy)
 	if err != nil {
-		return empty, errors.New("cannot open --policy")
+		return empty, inputError{"policy", errors.New("cannot open --policy")}
 	}
 	defer file.Close()
-	if err := result.ApplyPolicy(file, time.Now(), source, destination, graph, destGraph, o.show); err != nil {
-		return empty, err
+	if err := built.report.ApplyPolicy(file, o.clock(), source, destination, graph, destGraph, o.show); err != nil {
+		return empty, inputError{"policy", err}
 	}
-	return result, nil
+	return built, nil
 }
 
 type destinationDiagnostic struct{ cause error }

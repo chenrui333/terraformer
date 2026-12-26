@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[4]
 RENDERER = ROOT / 'tools/migration-html/render.py'
 WALKTHROUGHS = ROOT / 'docs/migration-walkthroughs.md'
 SCENARIOS = sorted(Path(__file__).parent.glob('*.json'))
+GATES = ('new-blockers', 'blockers', 'ownership-conflicts', 'incomplete-evidence', 'stale-evidence', 'drift', 'unreviewed-changes')
 # Everything else in a node's reasons holds it back.
 INFORMATIONAL = {'managed', 'shared', 'expected_difference', 'context_only', 'ready_for_review'}
 
@@ -149,6 +150,32 @@ def check_progress(before, after, progress, label):
     assert not set(after.step.get('absent_events', [])) & actual, label
 
 
+def check_assess(capture, verdict, code, label):
+    """Compare the verdict with the scenario, never with the review it condenses."""
+    expected = capture.step['assess']
+    assert (verdict['readiness'], verdict['change']) == (expected['readiness'], expected['change']), (label, verdict)
+    results = {name: 'fail' for name in expected.get('fail', '').split()}
+    results.update({name: 'not_evaluable' for name in expected.get('not_evaluable', '').split()})
+    gates = {gate['name']: gate['result'] for gate in verdict['gates']}
+    assert results.keys() <= gates.keys() <= set(GATES), (label, gates)
+    assert gates == {name: results.get(name, 'pass') for name in gates}, (label, gates, results)
+    assert code == (7 if results else 0), (label, code)
+    # Neither weak evidence nor a remaining blocker can look ready for review.
+    if any(capture.incomplete(side) for side in SIDES) or len({capture.sides[side]['day'] for side in SIDES}) > 1:
+        assert verdict['readiness'] == 'incomplete', label
+    # An active decision is listed, but blocks nothing by itself.
+    actual = {}
+    for item in verdict['blockers']['items']:
+        if 'node' in item:
+            key = capture.graph(item['side'])[0][item['node'] - 1]
+            name = capture.graph(item['side'])[2][key]
+            assert item['type'] == capture.objects[name]['type'], (label, item)
+            actual[f'{item["side"]}.{name}'] = set(item['reasons'])
+    blocked = {name: reasons - {'policy_active'} for name, reasons in capture.blocked.items()}
+    assert actual == {name: reasons for name, reasons in blocked.items() if reasons}, (label, actual)
+    assert len(verdict['decisions']) == len(capture.step.get('policy', [])), label
+
+
 def replay(binary, path, root):
     root.mkdir()
 
@@ -163,6 +190,24 @@ def replay(binary, path, root):
             assert not p.stderr and p.stdout, (label, p.stderr)
         return p.stdout
 
+    def assess(capture, folder, baseline, label):
+        gates = [g for g in GATES if baseline or g not in ('new-blockers', 'unreviewed-changes')]
+        if baseline:
+            manifest = json.loads((folder / 'assess.json').read_text())
+            write(folder / 'assess.json', {**manifest, 'previous': os.path.relpath(baseline, folder)})
+        last = max(capture.sides[side]['day'] for side in SIDES)
+        args = ['assess', '--manifest', 'assess.json', '--as-of', f'2026-04-{last:02d}T12:00:00Z', '--max-age', '24h',
+                '--fail-on', ','.join(gates)]
+        expected = capture.step['assess']
+        code = 7 if expected.keys() & {'fail', 'not_evaluable'} else 0
+        text = run([*args, '--private-report', 'assess-private.json'], code, folder, capture.secrets())
+        check_assess(capture, json.loads(text), code, label)
+        # The private report is the same review, so the next capture can build on either.
+        assert json.loads((folder / 'assess-private.json').read_text()) == json.loads((folder / 'review.json').read_text()), label
+        assert (folder / 'assess-private.json').stat().st_mode & 0o777 == 0o600, label
+        text = run([*args, '--format', 'markdown'], code, folder, capture.secrets())
+        assert f'**Readiness: {expected["readiness"]}. Change since the previous review: {expected["change"]}.**' in text, label
+
     detailed, private = ['--detailed-exitcode'], ['--show-identities']
     previous = review = None
     for number, capture in enumerate(load(path), 1):
@@ -173,6 +218,9 @@ def replay(binary, path, root):
             # A rejected input produces no report in any mode.
             run(args + detailed, step['review'], folder, capture.secrets(), step['error'])
             run(args + detailed + private, step['review'], folder, capture.secrets(), step['error'])
+            run(['assess', '--manifest', 'assess.json', '--private-report', 'assess-private.json'], 1, folder,
+                capture.secrets(), step['error'])
+            assert not (folder / 'assess-private.json').exists(), label
             print(label, 'rejected', step['review'])
             continue
         # Neither missing coverage nor an old scan can look finished.
@@ -199,6 +247,7 @@ def replay(binary, path, root):
             assert events == progress, label
             write(folder / 'progress.json', progress)
         check_html(capture, folder / 'review.json', progress, label)
+        assess(capture, folder, previous and review.with_name('assess-private.json'), label)
         previous, review = capture, folder / 'review.json'
         print(label, 'review', step['review'], 'diff', step.get('diff', '-'))
 

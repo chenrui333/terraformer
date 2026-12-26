@@ -12,6 +12,7 @@
   "captures": [
     {
       "name": "current", "review": 0,
+      "assess": {"readiness": "review", "change": "not_compared"},
       "source": {"day": 2, "observed": ["net", "private", "ledger", "audit"],
                  "states": {"platform": ["net", "private"], "application": ["ledger", "audit"]}},
       "destination": {"day": 2, "observed": ["net", "private", "ledger", "audit"],
@@ -19,11 +20,14 @@
     },
     {
       "name": "reused-destination", "review": 0, "diff": 3,
+      "assess": {"readiness": "incomplete", "change": "unknown", "fail": "incomplete-evidence stale-evidence",
+                 "not_evaluable": "new-blockers unreviewed-changes blockers ownership-conflicts drift"},
       "source": {"day": 3}, "destination": {"day": 2},
       "events": ["destination:freshness_unverified"]
     },
     {
       "name": "older-copy", "review": 6, "diff": 3,
+      "assess": {"readiness": "incomplete", "change": "changed", "fail": "new-blockers unreviewed-changes blockers ownership-conflicts incomplete-evidence stale-evidence drift"},
       "source": {"day": 4}, "destination": {"day": 1, "observed": ["net", "private", "ledger"]},
       "blocked": {"source.audit": "missing_destination"},
       "report": ["missing_destination", "destination_state_only"],
@@ -32,6 +36,7 @@
     },
     {
       "name": "recollected", "review": 0, "diff": 2,
+      "assess": {"readiness": "review", "change": "changed", "fail": "unreviewed-changes"},
       "source": {"day": 5}, "destination": {"day": 5, "observed": ["net", "private", "ledger", "audit"]},
       "events": ["source.audit:blocker_resolved", "destination.audit:new_observation"]
     },
@@ -41,6 +46,7 @@
     },
     {
       "name": "replaced-lineage", "review": 0, "diff": 2,
+      "assess": {"readiness": "review", "change": "changed", "fail": "unreviewed-changes"},
       "source": {"lineage": {"application": 2}},
       "events": ["source.ledger:ownership_changed", "source.audit:ownership_changed"],
       "absent_events": ["source.net:ownership_changed"]
@@ -51,6 +57,7 @@
     },
     {
       "name": "crossed-map", "review": 2, "diff": 2,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "new-blockers unreviewed-changes blockers drift"},
       "remap": {"audit": "ledger", "ledger": "audit"},
       "blocked": {"source.ledger": "configuration_drift", "source.audit": "configuration_drift",
                   "destination.ledger": "configuration_drift", "destination.audit": "configuration_drift"},
@@ -58,6 +65,8 @@
     },
     {
       "name": "missing-lineage", "review": 0, "diff": 3,
+      "assess": {"readiness": "review", "change": "changed", "fail": "unreviewed-changes",
+                 "not_evaluable": "new-blockers"},
       "source": {"bind": true, "lineage": {"application": 0}},
       "events": ["source.ledger:lineage_unverified", "source.audit:lineage_unverified", "destination.ledger:blocker_resolved"],
       "absent_events": ["source.ledger:blocker_resolved", "source.audit:blocker_resolved"]

@@ -2,6 +2,13 @@
 
 package comparison
 
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"hash"
+)
+
 // Review summarizes one inventory type in the input scopes. Only observations
 // count toward parity. No readiness value authorizes a migration.
 type Review struct {
@@ -13,6 +20,23 @@ type Review struct {
 	OwnershipReview int    `json:"ownership_review"`
 	Configuration   Parity `json:"configuration"`
 	Readiness       string `json:"readiness"`
+	unobserved      hash.Hash
+}
+
+func (r *Review) omit(left, right, field string) {
+	if r.unobserved == nil {
+		r.unobserved = sha256.New()
+	}
+	fmt.Fprintf(r.unobserved, "%q", []string{left, right, field})
+}
+
+// Unobserved identifies the exact set of fields that a migration comparison
+// observed on neither side. It is empty if there are none.
+func (r *Review) Unobserved() string {
+	if r.unobserved == nil {
+		return ""
+	}
+	return hex.EncodeToString(r.unobserved.Sum(nil))
 }
 
 // Parity counts fields across paired rows, not resources.

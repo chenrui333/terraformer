@@ -43,11 +43,26 @@ type Finding struct {
 	// scope could mean, without enough evidence to join them. The status and
 	// ownership still describe the observation alone.
 	Unresolved bool `json:"-"`
+	id         string
+}
+
+// Identity is the remote ID of an object that only state describes. Never
+// print it: reports identify such objects by their owners' addresses.
+func (f Finding) Identity() string { return f.id }
+
+// Aggregate describes the instances of one state resource that a report only
+// counts as unsupported or out of scope.
+type Aggregate struct {
+	Reason    string
+	State     int
+	Address   string
+	Instances []string
 }
 
 type Report struct {
 	// LineageIDs are local join keys only, never state addresses or labels.
-	LineageIDs  []string `json:"-"`
+	LineageIDs  []string    `json:"-"`
+	Aggregates  []Aggregate `json:"-"`
 	outside     map[scopedClaim][]outsideClaim
 	Version     int       `json:"version"`
 	Region      string    `json:"region"`
@@ -203,6 +218,7 @@ type comparison struct {
 	lineages       map[string]bool
 	iamPartition   string
 	coverage       map[string]string
+	aggregates     bool
 }
 
 func numbered(raw string, count int) (int, string, error) {
@@ -241,6 +257,9 @@ func CompareSnapshot(snapshot inventory.Snapshot, states, bindings, targets []st
 // StateInputs guards independent reviews against reuse of the same file or
 // state lineage. Use a fresh zero value for each migration assessment.
 type StateInputs struct {
+	// Aggregates requests Report.Aggregates, which contain state addresses.
+	Aggregates bool
+
 	files    []os.FileInfo
 	lineages map[string]bool
 }
@@ -262,6 +281,7 @@ func (inputs *StateInputs) Compare(snapshot inventory.Snapshot, states, bindings
 		occupied:       make(map[slot]int),
 		targets:        make(map[key]slot),
 		lineages:       inputs.lineages,
+		aggregates:     inputs.Aggregates,
 		report:         Report{Version: 1, Findings: []Finding{}},
 	}
 	s := &c.snapshot
@@ -427,7 +447,7 @@ func (c *comparison) reconcile() error {
 	// State-only identities stay private. Addresses are enough to investigate.
 	remaining := make([]Finding, 0, len(c.owners))
 	for k, owners := range c.owners {
-		f := Finding{Type: k.typ, Owners: owners, Coverage: c.coverage[k.typ]}
+		f := Finding{Type: k.typ, id: k.id, Owners: owners, Coverage: c.coverage[k.typ]}
 		if f.Coverage == "" {
 			f.Coverage = "unsupported"
 		}
