@@ -257,9 +257,10 @@ RFC 3339 time to reproduce a report exactly, including decision expiry.
 
 `--private-report` writes the same file as
 `migration-review --show-identities`. Store it somewhere private and list it as
-`previous` next time. The file is created with owner-only access and never
-overwrites another file. It is written when a gate fails, but removed if the
-command fails. It contains account IDs, resource IDs and fingerprints. Never
+`previous` next time. On Linux and macOS, only its owner can access the file. On
+Windows it inherits the permissions of its folder, so use a private folder. It
+never overwrites another file. It is written when a gate fails, but removed if
+the command fails. It contains account IDs, resource IDs and fingerprints. Never
 upload it as a build artifact or print it.
 
 Each private review, whether written with `--private-report` or read as

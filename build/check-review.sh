@@ -14,7 +14,7 @@ mkdir "$work/smoke"
 cp "$review" "$work/smoke/terraformer-review-$target"
 sum=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$review")
 printf '%s  terraformer-review-%s\n' "$sum" "$target" > "$work/smoke/SHA256SUMS"
-python3 -B .github/scripts/smoke-review.py "$work/smoke" "$target" dev unknown
+python3 -B .github/scripts/smoke-review.py "$work/smoke" "$target" dev unknown "$@"
 for command in import plan inventory recover; do
   if "$review" "$command" --help > "$work/out" 2> "$work/err" || ! grep -q 'unknown command' "$work/err"; then
     echo "unexpected command: $command" >&2

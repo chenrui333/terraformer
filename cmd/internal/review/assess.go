@@ -259,7 +259,12 @@ func createPrivate(path string) (privateFile, error) {
 // withPrivate saves a file before deliver runs, and removes it again if either
 // fails or a signal arrives. An empty path saves nothing.
 func withPrivate(parent context.Context, path string, save func(io.Writer) error, create func(string) (privateFile, error), deliver func(context.Context) error) (err error) {
-	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	// Under nohup, registering SIGHUP would stop ignoring it.
+	if !signal.Ignored(syscall.SIGHUP) {
+		signals = append(signals, syscall.SIGHUP)
+	}
+	ctx, stop := signal.NotifyContext(parent, signals...)
 	defer stop()
 	context.AfterFunc(ctx, stop) // a second interrupt still terminates
 	if path != "" {

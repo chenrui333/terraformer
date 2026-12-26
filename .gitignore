@@ -3,6 +3,7 @@ generated
 dist/
 .goreleaser-extra/
 terraformer*
+!docs/homebrew/Formula/terraformer-review.rb
 cmd/tmp
 .DS_Store
 .terraform
