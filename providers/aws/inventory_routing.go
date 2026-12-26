@@ -5,14 +5,15 @@
 package aws
 
 import (
+	"cmp"
 	"context"
-	"regexp"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
 
 func init() {
@@ -33,7 +34,9 @@ func readRoutingVPNGateways(ctx context.Context, cfg aws.Config, _ string, c *in
 		c.Status = inventory.Incomplete
 	}
 	for _, g := range p.VpnGateways {
-		item := networkItem(c, "", aws.ToString(g.VpnGatewayId), "", false, map[string]string{"state": string(g.State), "type": string(g.Type)})
+		fields := map[string]string{"state": string(g.State), "type": string(g.Type)}
+		dataInt(fields, "amazon_side_asn", g.AmazonSideAsn, false)
+		item := networkItem(c, "", aws.ToString(g.VpnGatewayId), "", false, fields)
 		if item == nil {
 			continue
 		}
@@ -56,7 +59,10 @@ func readRoutingCustomerGateways(ctx context.Context, cfg aws.Config, _ string, 
 		c.Status = inventory.Incomplete
 	}
 	for _, g := range p.CustomerGateways {
-		networkItem(c, "", aws.ToString(g.CustomerGatewayId), "", false, map[string]string{"state": aws.ToString(g.State), "type": aws.ToString(g.Type)})
+		fields := map[string]string{"state": aws.ToString(g.State), "type": aws.ToString(g.Type)}
+		// EC2 returns numbers above 2147483647 in the extended field.
+		inventory.SetOptional(fields, "bgp_asn", cmp.Or(aws.ToString(g.BgpAsnExtended), aws.ToString(g.BgpAsn)), false)
+		networkItem(c, "", aws.ToString(g.CustomerGatewayId), "", false, fields)
 	}
 	return nil
 }
@@ -70,7 +76,7 @@ func routingTarget(c *inventory.Collection, item *inventory.Resource, relation, 
 	item.Links = append(item.Links, inventory.Link{Relation: relation, Type: kind, ID: id, Account: owner, Region: region, Inferred: owner == ""})
 }
 
-var routingTopicName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}(?:\.fifo)?$`)
+var routingTopicName = lazyregexp.New(`^[A-Za-z0-9_-]{1,256}(?:\.fifo)?$`)
 
 func readRoutingNotifications(ctx context.Context, cfg aws.Config, _ string, c *inventory.Collection) error {
 	client := (*ec2SDKReader)(ec2.NewFromConfig(cfg))

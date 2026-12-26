@@ -1,0 +1,45 @@
+{
+  "objects": {
+    "group": {"type": "aws_lb_target_group",
+              "source": "arn:aws:elasticloadbalancing:us-east-1:111111111111:targetgroup/demo-web/1111111111111111",
+              "destination": "arn:aws:elasticloadbalancing:us-east-1:222222222222:targetgroup/demo-web/2222222222222222",
+              "config": {"ip_address_type": "ipv4", "port": "80", "protocol": "HTTP", "target_type": "ip", "protocol_version": "HTTP1",
+               "health_check_enabled": "true", "health_check_protocol": "HTTP", "health_check_port": "traffic-port", "health_check_interval": "30",
+               "health_check_timeout": "5", "healthy_threshold": "5", "unhealthy_threshold": "2", "health_check_matcher": "200"}},
+    "target": {"type": "aws_lb_target_group_attachment",
+               "source": "arn:aws:elasticloadbalancing:us-east-1:111111111111:targetgroup/demo-web/1111111111111111,10.90.1.10,8080,us-east-1a",
+               "destination": "arn:aws:elasticloadbalancing:us-east-1:222222222222:targetgroup/demo-web/2222222222222222,10.90.1.10,8080,us-east-1a",
+               "ownership": "unknown", "links": ["registered-with:group"],
+               "config": {"target_type": "ip", "port": "8080", "availability_zone": "us-east-1a"}}
+  },
+  "captures": [
+    {
+      "name": "port-omitted", "review": 6,
+      "assess": {"readiness": "blocked", "change": "not_compared", "fail": "blockers",
+                 "not_evaluable": "ownership-conflicts"},
+      "source": {"observed": ["group", "target"], "states": {"platform": ["group"], "application": ["!target"]}},
+      "destination": {"observed": ["group", "target"], "states": {"platform": ["group"], "application": ["target"]}},
+      "blocked": {"source.target": "unknown_ownership manual_migration unsupported",
+                  "destination.target": "unknown_ownership manual_migration"},
+      "report": ["unsupported", "unknown_ownership", "ownership_review"]
+    },
+    {
+      "name": "port-recorded", "review": 6, "diff": 2,
+      "assess": {"readiness": "blocked", "change": "changed", "fail": "unreviewed-changes blockers"},
+      "source": {"states": {"platform": ["group"], "application": ["target"]}},
+      "blocked": {"source.target": "unknown_ownership manual_migration",
+                  "destination.target": "unknown_ownership manual_migration"},
+      "report": ["unknown_ownership"],
+      "events": ["source.target:ownership_changed", "source.target:recurring_blocker", "source.target:findings_changed"],
+      "absent_events": ["source.target:blocker_resolved"]
+    },
+    {
+      "name": "still-blocked", "review": 6, "diff": 0,
+      "assess": {"readiness": "blocked", "change": "none", "fail": "blockers"},
+      "blocked": {"source.target": "unknown_ownership manual_migration",
+                  "destination.target": "unknown_ownership manual_migration"},
+      "report": ["unknown_ownership"],
+      "events": ["source.target:recurring_blocker", "destination.target:recurring_blocker"]
+    }
+  ]
+}

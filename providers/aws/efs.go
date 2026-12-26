@@ -340,6 +340,15 @@ func (g *EfsGenerator) loadAccessPoint(svc *efs.Client) error {
 // PostConvertHook for add policy json as heredoc
 func (g *EfsGenerator) PostConvertHook() error {
 	for i, resource := range g.Resources {
+		if resource.InstanceInfo.Type == efsFileSystemResourceType {
+			// EFS sets this protection on a replica. The provider reads the
+			// value but does not accept it as an argument.
+			for _, protection := range nestedBlocks(resource.Item, "protection") {
+				if protection["replication_overwrite"] == string(efstypes.ReplicationOverwriteProtectionReplicating) {
+					delete(resource.Item, "protection")
+				}
+			}
+		}
 		if resource.InstanceInfo.Type == efsFileSystemPolicyResourceType {
 			if val, ok := g.Resources[i].Item["policy"]; ok {
 				policy := g.escapeAwsInterpolation(val.(string))

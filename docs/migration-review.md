@@ -102,6 +102,9 @@ Without detailed exits, completed comparisons return 0. Review retained or
 excluded infrastructure using `--policy`: no exception removes blockers from this
 report. Context nodes are not primary resources; inspect their graphs separately.
 
+To run both steps in CI and share only a redacted verdict, use
+[`terraformer assess`](assurance.md).
+
 ## Choose a binary
 
 | Build | AWS discovery | Offline Kubernetes list and correlation | Offline AWS graph, comparison, state review | GCS publication and recovery |
@@ -111,17 +114,18 @@ report. Context nodes are not primary resources; inspect their graphs separately
 | `go run ./build -profile infra` | Full | No | Yes | No |
 | `go run ./build -profile infra -aws-core` | Reduced | No | Yes | No |
 | `go run ./build -profile cluster` (Kubernetes and Helm) | No | Yes | Yes | No |
-| `go build -o terraformer-review ./cmd/review` | No | No | Yes | No |
+| [`bash build/build-review.sh terraformer-review`](review-binary.md) | No | No | Yes | No |
 
 Run these commands from the repository root. For `infra` or `cluster`, add `-with vault,okta` for the optional providers. Run `inventory --help` on a discovery build to check what it can collect. A reduced catalog can review saved inventories of types it cannot collect itself. Use a standard binary if you also need bucket recovery. The review commands never perform publication.
 
 For a review machine, build `terraformer-review` from source and substitute
 `./terraformer-review` for `terraformer` in the `graph`, `compare`, `adopt`,
-`migration-review` and `migration-diff` examples. The flags, report formats and detailed exit codes
+`migration-review`, `migration-diff` and [`assess`](assurance.md) examples. The flags, report formats and detailed exit codes
 are shared. This binary does not include cloud SDKs, `inventory`, `import`,
 `plan`, `recover`, or Kubernetes list linking. Use a Kubernetes-enabled build
 for the EKS example. Building may download Go modules; running the binary needs
-only your local inputs. It is not a separate release download.
+only your local inputs. It is not a separate release download by default. See
+[Review-only binary](review-binary.md) for other platforms and Windows notes.
 
 To check the dependency boundary and compare JSON and exit codes against an
 existing binary, run `bash build/check-review.sh ./terraformer` with `jq` installed.
@@ -149,9 +153,11 @@ terraformer migration-review --source source.json --destination destination.json
 
 Expect exit 3. The reports bucket has two state owners, the approved VPC CIDR change is expected, and there is still incomplete discovery. Do not ignore the duplicate because the process reported incomplete evidence first.
 
+Work through [successive captures](migration-walkthroughs.md) to practise a whole move: shared networking, databases, buckets, DNS, event consumers, an interrupted handoff, stale evidence and a long dual run.
+
 ## Interpret the evidence
 
-`configuration_not_observed` means this type has no comparable configuration fields. Matching two bucket names or security group identities, for example, does not compare encryption, versioning or firewall rules. Review their separate collections. A known dependency can contribute to review stages without establishing ownership. Inferred dependencies hold the consumer for inspection, even if the rest of the comparison aligned.
+`configuration_not_observed` means this type has no comparable configuration fields. Matching two bucket names, for example, does not compare encryption or versioning. Review their separate collections. Likewise, equal rule counts on two security groups do not establish equal rules. A known dependency can contribute to review stages without establishing ownership. Inferred dependencies hold the consumer for inspection, even if the rest of the comparison aligned.
 
 Use [the versioned JSON schema](../tests/cli/migrations/review-v1.schema.json) for integration. A migration review requires distinct, explicitly mapped replacements even within one account and region. A second sighting of the source is not a replacement. For ordinary same-object drift checks, use `compare` instead. A context file cannot turn an empty source into evidence of a successful move.
 
@@ -161,8 +167,8 @@ Use [the versioned JSON schema](../tests/cli/migrations/review-v1.schema.json) f
 
 JSON version 1 is the default. It omits raw node keys, state addresses, account labels and configuration values. Use `--show-identities` only in a trusted review: graph keys contain identifiers and account information. Node numbers are stable **within the same inputs**, not persistent identities. `source_item` and destination positions count from one within each sorted type. `states` refers to `--state` order. `changes` separates expected differences, drift, ambiguity and unknown observations. Read the full report, not just the first outcome.
 
-`stage` is a dependency-first **review** batch, not execution order. Zero means unresolved. Equal positive stages may be reviewed together; a nonzero `cycle` groups inseparable observations. Shared nodes have multiple distinct direct dependents. Dotted edges are inferred, never an ordering instruction. An external or unresolved prerequisite can block consumers. Context nodes do not receive source ownership decisions. `ready_for_review` means the supplied observations aligned, never that a change is safe.
+`stage` is a dependency-first **review** batch, not execution order. Zero means unresolved. Equal positive stages may be reviewed together; a nonzero `cycle` groups inseparable observations. A few parents also list children that cannot exist without them: Aurora and cache members, and the default route tables of a transit gateway. When both directions were observed, a migration review keeps only the child's dependency. `graph` still shows both. Shared nodes have multiple distinct direct dependents. Dotted edges are inferred, never an ordering instruction. An external or unresolved prerequisite can block consumers. Context nodes do not receive source ownership decisions. `ready_for_review` means the supplied observations aligned, never that a change is safe.
 
 Use a key from `--show-identities` with `--impact KEY` to return all potential reverse dependents, including inferred paths, excluding the root. An empty list does not establish disuse. Unobserved workloads, omitted APIs and incomplete snapshots can all hide dependencies. For direct exploration see [graph](relationships.md). Use `--format summary` for CI, `markdown` for a review table or `dot` / `mermaid` for ordinal-only dependency diagrams. Arrows point from consumers to prerequisites.
 
-Completed reviews exit 0 by default. `--detailed-exitcode` returns 0 for aligned observations, 2 for unowned objects or drift, 3 for incomplete evidence, 4 for invalid mappings, 5 for unsupported state and 6 for ambiguity or manual review. Incomplete evidence takes precedence over ambiguity, unsupported types and drift. Invocation or I/O failures exit 1; discard any partial output. Never use the result as permission to delete, apply or change state.
+Completed reviews exit 0 by default. `--detailed-exitcode` returns 0 for aligned observations, 2 for unowned objects or drift, 3 for incomplete evidence, 4 for invalid mappings, 5 for unsupported state and 6 for ambiguity or manual review. Incomplete evidence takes precedence over ambiguity, unsupported types and drift. Ambiguity takes precedence over unsupported state, and that over drift. A `managed` row that is also `unsupported` has a proved owner and a [possible second claim](adoption.md#when-state-and-inventory-ids-differ). Alone it exits 5. If another resource depends on it, that resource has a `blocked_dependency` and the review exits 6. Invocation or I/O failures exit 1; discard any partial output. Never use the result as permission to delete, apply or change state.

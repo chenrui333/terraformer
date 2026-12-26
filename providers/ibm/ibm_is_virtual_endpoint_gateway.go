@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/IBM/go-sdk-core/v4/core"
+	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/vpc-go-sdk/vpcv1"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -33,7 +33,8 @@ func (g VPEGenerator) createVPEGatewayIPResources(gatewayID, gatewayIPID, gatewa
 		normalizeResourceName(gatewayIPName, false),
 		"ibm_is_virtual_endpoint_gateway_ip",
 		"ibm",
-		map[string]string{},
+		// The provider requires the gateway but does not read it back.
+		map[string]string{"gateway": gatewayID},
 		[]string{},
 		map[string]interface{}{})
 	return resources
@@ -61,63 +62,50 @@ func (g *VPEGenerator) InitResources() error {
 		return err
 	}
 
-	start := ""
-	allrecs := []vpcv1.EndpointGateway{}
-	for {
-		listEndpointGatewaysOptions := &vpcv1.ListEndpointGatewaysOptions{}
-		if start != "" {
-			listEndpointGatewaysOptions.Start = &start
-		}
-		if rg := g.Args["resource_group"].(string); rg != "" {
-			rg, err = GetResourceGroupID(apiKey, rg, region)
-			if err != nil {
-				return fmt.Errorf("error fetching Resource Group Id %w", err)
-			}
-			listEndpointGatewaysOptions.ResourceGroupID = &rg
-		}
-		gateways, response, err := vpcclient.ListEndpointGateways(listEndpointGatewaysOptions)
+	options := &vpcv1.ListEndpointGatewaysOptions{}
+	if rg := g.Args["resource_group"].(string); rg != "" {
+		rg, err = GetResourceGroupID(apiKey, rg, region)
 		if err != nil {
-			return fmt.Errorf("error fetching endpoint gateways %w\n%s", err, response)
+			return fmt.Errorf("error fetching Resource Group Id %w", err)
 		}
-		start = GetNext(gateways.Next)
-		allrecs = append(allrecs, gateways.EndpointGateways...)
-		if start == "" {
-			break
-		}
+		options.ResourceGroupID = &rg
 	}
-
-	for _, gateway := range allrecs {
-		start := ""
-		allrecs := []vpcv1.ReservedIP{}
+	gateways, err := cursorPages(func(start *string) (page[vpcv1.EndpointGateway], error) {
+		options.Start = start
+		list, _, err := vpcclient.ListEndpointGateways(options)
+		if err != nil || list == nil {
+			return page[vpcv1.EndpointGateway]{}, pageError(err)
+		}
+		return vpcPage(list.EndpointGateways, list.Next, list.TotalCount)
+	}, func(item *vpcv1.EndpointGateway) *string { return item.ID })
+	if err != nil {
+		return fmt.Errorf("listing endpoint gateways: %w", err)
+	}
+	for _, gateway := range gateways {
 		g.Resources = append(g.Resources, g.createVPEGatewayResources(*gateway.ID, *gateway.Name))
-		listEndpointGatewayIpsOptions := &vpcv1.ListEndpointGatewayIpsOptions{
-			EndpointGatewayID: gateway.ID,
-		}
-		if start != "" {
-			listEndpointGatewayIpsOptions.Start = &start
-		}
-		ips, response, err := vpcclient.ListEndpointGatewayIps(listEndpointGatewayIpsOptions)
+		ips, err := cursorPages(func(start *string) (page[vpcv1.ReservedIP], error) {
+			list, _, err := vpcclient.ListEndpointGatewayIps(&vpcv1.ListEndpointGatewayIpsOptions{EndpointGatewayID: gateway.ID, Start: start})
+			if err != nil || list == nil {
+				return page[vpcv1.ReservedIP]{}, pageError(err)
+			}
+			return vpcPage(list.Ips, list.Next, list.TotalCount)
+		}, func(item *vpcv1.ReservedIP) *string { return item.ID })
 		if err != nil {
-			return fmt.Errorf("error fetching endpoint gateway ips %w\n%s", err, response)
+			return fmt.Errorf("listing IPs for gateway %s: %w", *gateway.ID, err)
 		}
-		start = GetNext(ips.Next)
-		allrecs = append(allrecs, ips.Ips...)
-		if start == "" {
-			break
-		}
-		for _, ip := range allrecs {
+		for _, ip := range ips {
 			g.Resources = append(g.Resources, g.createVPEGatewayIPResources(*gateway.ID, *ip.ID, *ip.Name))
 		}
 	}
-	return nil
+	return g.finishInventory()
 }
 
 func (g *VPEGenerator) PostConvertHook() error {
-	for i, r := range g.Resources {
+	for _, r := range g.Resources {
 		if r.InstanceInfo.Type != "ibm_is_virtual_endpoint_gateway" {
 			continue
 		}
-		for _, gIP := range g.Resources {
+		for i, gIP := range g.Resources {
 			if gIP.InstanceInfo.Type != "ibm_is_virtual_endpoint_gateway_ip" {
 				continue
 			}

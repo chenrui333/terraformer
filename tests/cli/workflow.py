@@ -59,6 +59,8 @@ class AmazonQuery(BaseHTTPRequestHandler):
             xml = ('<DescribeVpcsResponse><vpcSet><item>'
                    f'<vpcId>vpc-1111111111111111{page}</vpcId><state>available</state>'
                    f'<cidrBlock>10.1{page}.0.0/16</cidrBlock><ownerId>111111111111</ownerId>'
+                   f'<cidrBlockAssociationSet><item><cidrBlock>10.1{page}.0.0/16</cidrBlock>'
+                   '<cidrBlockState><state>associated</state></cidrBlockState></item></cidrBlockAssociationSet>'
                    '<instanceTenancy>default</instanceTenancy><isDefault>false</isDefault>'
                    f'</item></vpcSet>{token}</DescribeVpcsResponse>')
         else:
@@ -259,8 +261,9 @@ with tempfile.TemporaryDirectory() as temp, HTTPServer(('127.0.0.1', 443), Amazo
         exercise(Path(temp), api)
         from migration_scenarios import review_scenarios
         review_scenarios(BINARY, PROFILE, Path(temp))
-        subprocess.run([sys.executable, '-B', FIXTURES.parent / 'migrations/lifecycle/run.py', BINARY],
-                       check=True, timeout=120)
+        for replay in ('lifecycle', 'captures'):
+            subprocess.run([sys.executable, '-B', FIXTURES.parent / 'migrations' / replay / 'run.py', BINARY],
+                           check=True, timeout=300)
     finally:
         api.shutdown()
         worker.join()

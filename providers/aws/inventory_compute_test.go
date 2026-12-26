@@ -470,3 +470,30 @@ func TestInventoryComputeLambdaMetadata(t *testing.T) {
 		t.Fatal(c)
 	}
 }
+
+func TestInventoryPodAssociationManagers(t *testing.T) {
+	const prefix = "arn:aws:eks:us-east-1:123456789012:"
+	for _, tc := range []struct {
+		name, tags, ownership string
+		evidence              []string
+	}{
+		{"not reported", ``, "account", []string{"caller-account"}},
+		{"untagged", `,"tags":{}`, "account", []string{"caller-account", inventory.TagsInspected}},
+		{"managed", `,"tags":{"services.k8s.aws/namespace":"private-response"}`, "external", []string{"kubernetes-controller-tag"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := computeFixture(t, "aws_eks_pod_identity_association", func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Path {
+				case "/clusters":
+					return discoveryXML(200, `{"clusters":["dev"]}`)
+				case "/clusters/dev/pod-identity-associations":
+					return discoveryXML(200, `{"associations":[{"associationId":"a-1"}]}`)
+				}
+				return discoveryXML(200, `{"association":{"associationId":"a-1","clusterName":"dev","associationArn":"`+prefix+`podidentityassociation/dev/a-1","roleArn":"arn:aws:iam::123456789012:role/app","namespace":"apps","serviceAccount":"app"`+tc.tags+`}}`)
+			})
+			if c.Status != inventory.Complete || len(c.Resources) != 1 || c.Resources[0].Ownership != tc.ownership || !slices.Equal(c.Resources[0].Evidence, tc.evidence) {
+				t.Fatalf("%+v", c)
+			}
+		})
+	}
+}

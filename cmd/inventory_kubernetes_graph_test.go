@@ -28,7 +28,7 @@ func graphClusterNode(kind, id string) string {
 	return (relationships.Identity{Provider: "kubernetes", Account: graphClusterARN, Region: "us-east-1", Type: kind, ID: id}).Key()
 }
 
-func runClusterGraph(t *testing.T, items, iam string, flags ...string) relationships.Report {
+func runClusterGraph(t *testing.T, items, iam string, flags ...string) graphOutput {
 	t.Helper()
 	dir := t.TempDir()
 	file := func(name, body string) string {
@@ -50,7 +50,7 @@ func runClusterGraph(t *testing.T, items, iam string, flags ...string) relations
 	if err := root.Execute(); err != nil || stderr.Len() != 0 || strings.Contains(out.String(), "canary") {
 		t.Fatalf("unexpected graph error, diagnostics or sensitive data: %v", err)
 	}
-	var got relationships.Report
+	var got graphOutput
 	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}

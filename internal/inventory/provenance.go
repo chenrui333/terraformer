@@ -8,10 +8,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
 
 // Provenance records the scan, not a resource identity or comparison field.
@@ -29,8 +30,8 @@ type Provenance struct {
 
 var (
 	errUnsupportedVersion = errors.New("unsupported inventory version; expected 1 or 2")
-	commitID              = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
-	readPermission        = regexp.MustCompile(`^[a-z0-9-]+:[A-Za-z0-9]+$`)
+	commitID              = lazyregexp.New(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+	readPermission        = lazyregexp.New(`^[a-z0-9-]+:[A-Za-z0-9]+$`)
 )
 
 func (s *Snapshot) normalizeProvenance() error {

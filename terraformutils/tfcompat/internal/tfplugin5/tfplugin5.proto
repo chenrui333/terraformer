@@ -1,0 +1,180 @@
+// Copyright IBM Corp. 2020, 2026
+// SPDX-License-Identifier: MPL-2.0
+
+// Terraformer uses this subset of protocol version 5.11, taken unchanged except
+// for omitting the RPCs, messages and fields that it never uses. Protocol
+// buffers skip the omitted fields when a provider sends them.
+// To regenerate, run in this directory with protoc-gen-go v1.36.12 and
+// protoc-gen-go-grpc v1.6.1:
+//
+//	protoc --go_out=. --go_opt=paths=source_relative --go-grpc_out=. --go-grpc_opt=paths=source_relative tfplugin5.proto
+
+syntax = "proto3";
+
+option go_package = "github.com/chenrui333/terraformer/terraformutils/tfcompat/internal/tfplugin5";
+
+package tfplugin5;
+
+enum StringKind {
+  PLAIN = 0;
+  MARKDOWN = 1;
+}
+
+message DynamicValue {
+  bytes msgpack = 1;
+  bytes json = 2;
+}
+
+message Diagnostic {
+  enum Severity {
+    INVALID = 0;
+    ERROR = 1;
+    WARNING = 2;
+  }
+  Diagnostic.Severity severity = 1;
+  string summary = 2;
+  string detail = 3;
+  AttributePath attribute = 4;
+}
+
+message AttributePath {
+  message Step {
+    oneof selector {
+      string attribute_name = 1;
+      string element_key_string = 2;
+      int64 element_key_int = 3;
+    }
+  }
+  repeated AttributePath.Step steps = 1;
+}
+
+message Schema {
+  message Block {
+    int64 version = 1;
+    repeated Schema.Attribute attributes = 2;
+    repeated Schema.NestedBlock block_types = 3;
+    string description = 4;
+    StringKind description_kind = 5;
+    bool deprecated = 6;
+    string deprecation_message = 7;
+  }
+  message Attribute {
+    string name = 1;
+    bytes type = 2;
+    string description = 3;
+    bool required = 4;
+    bool optional = 5;
+    bool computed = 6;
+    bool sensitive = 7;
+    StringKind description_kind = 8;
+    bool deprecated = 9;
+    bool write_only = 10;
+    string deprecation_message = 11;
+  }
+  message NestedBlock {
+    enum NestingMode {
+      INVALID = 0;
+      SINGLE = 1;
+      LIST = 2;
+      SET = 3;
+      MAP = 4;
+      GROUP = 5;
+    }
+    string type_name = 1;
+    Schema.Block block = 2;
+    Schema.NestedBlock.NestingMode nesting = 3;
+    int64 min_items = 4;
+    int64 max_items = 5;
+  }
+  int64 version = 1;
+  Schema.Block block = 2;
+}
+
+message ResourceIdentitySchema {
+  message IdentityAttribute {
+    string name = 1;
+    bytes type = 2;
+    bool required_for_import = 3;
+    bool optional_for_import = 4;
+    string description = 5;
+  }
+  int64 version = 1;
+  repeated ResourceIdentitySchema.IdentityAttribute identity_attributes = 2;
+}
+
+message ResourceIdentityData {
+  DynamicValue identity_data = 1;
+}
+
+message GetProviderSchema {
+  message Request {
+  }
+  message Response {
+    Schema provider = 1;
+    map<string, Schema> resource_schemas = 2;
+    map<string, Schema> data_source_schemas = 3;
+    repeated Diagnostic diagnostics = 4;
+    Schema provider_meta = 5;
+  }
+}
+
+message Configure {
+  message Request {
+    string terraform_version = 1;
+    DynamicValue config = 2;
+  }
+  message Response {
+    repeated Diagnostic diagnostics = 1;
+  }
+}
+
+message ReadResource {
+  message Request {
+    string type_name = 1;
+    DynamicValue current_state = 2;
+    bytes private = 3;
+    DynamicValue provider_meta = 4;
+    ResourceIdentityData current_identity = 6;
+  }
+  message Response {
+    DynamicValue new_state = 1;
+    repeated Diagnostic diagnostics = 2;
+    bytes private = 3;
+    ResourceIdentityData new_identity = 5;
+  }
+}
+
+message ImportResourceState {
+  message Request {
+    string type_name = 1;
+    string id = 2;
+    ResourceIdentityData identity = 4;
+  }
+  message ImportedResource {
+    string type_name = 1;
+    DynamicValue state = 2;
+    bytes private = 3;
+    ResourceIdentityData identity = 4;
+  }
+  message Response {
+    repeated ImportResourceState.ImportedResource imported_resources = 1;
+    repeated Diagnostic diagnostics = 2;
+  }
+}
+
+message GetResourceIdentitySchemas {
+  message Request {
+  }
+  message Response {
+    map<string, ResourceIdentitySchema> identity_schemas = 1;
+    repeated Diagnostic diagnostics = 2;
+  }
+}
+
+service Provider {
+  rpc GetSchema(GetProviderSchema.Request) returns (GetProviderSchema.Response);
+  rpc GetResourceIdentitySchemas(GetResourceIdentitySchemas.Request) returns (GetResourceIdentitySchemas.Response);
+  rpc Configure(Configure.Request) returns (Configure.Response);
+  rpc ReadResource(ReadResource.Request) returns (ReadResource.Response);
+  rpc ImportResourceState(ImportResourceState.Request) returns (ImportResourceState.Response);
+}

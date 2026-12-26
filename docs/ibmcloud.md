@@ -23,9 +23,24 @@ selected region whose Resource Controller state is `active`. Disabled
 
 #### Changes for existing imports
 
-Regenerate plans from current inventory. Compare addresses and import IDs
-before replacing configuration; do not apply a new configuration against old
-state without reconciling the addresses.
+**If you imported with v0.19.0**, a successful run could still omit resources
+after the first page or skip children of later parents. A malformed continuation
+could look like the end of the list, and a repeated cursor could stall discovery.
+This affected paginated inventories including VPC resources, IAM, CIS, Private
+DNS, Direct Link, Transit Gateway, Satellite data-plane resources and toolchains.
+
+Regenerate the import into a **fresh directory** with the same account, region,
+resource group and filters. Compare resource IDs and addresses with the previous
+output, then review `terraform plan` before replacing configuration or applying
+anything. Check newly discovered endpoint gateway IPs for overlap with inline
+`ips` blocks. Reconcile any address changes with existing state first.
+
+Unique, stable resource labels are retained. Where names collide after
+normalization, labels now include identity information; previously random
+suffixes can also change. Terraform import IDs are not renamed to resolve a
+label collision. Discovery now fails on invalid continuations, overlapping
+pages or incomplete reported totals. Discard output from a failed run and
+retry after correcting the API or access error.
 
 - Use `ibm_is_vpc_routing_table` instead of `ibm_is_vpc_route`. A legacy
   `vpc/route` ID lacks the table required by `vpc/table/route`. Discovery

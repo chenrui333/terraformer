@@ -35,7 +35,7 @@ func newCmdNewRelicImporter(options ImportOptions) *cobra.Command {
 	cmd.AddCommand(listCmd(newNewRelicProvider()))
 	cmd.PersistentFlags().StringVar(&apiKey, "api-key", "", "Your Personal API Key")
 	cmd.PersistentFlags().StringVar(&accountID, "account-id", "", "Your Account ID")
-	cmd.PersistentFlags().StringVar(&region, "region", "US", "")
+	cmd.PersistentFlags().StringVar(&region, "region", "", "US, EU, JP, GOV or Staging (default NEW_RELIC_REGION, then US)")
 	baseProviderFlags(cmd.PersistentFlags(), &options, "alert_policy", "alert_policy=12345:67890")
 	return cmd
 }

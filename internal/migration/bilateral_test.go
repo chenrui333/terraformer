@@ -48,7 +48,7 @@ func TestBilateralOwnership(t *testing.T) {
 	const kind = "aws_vpc"
 	const account = "111111111111"
 	snapshot := func(account string) inventory.Snapshot {
-		return inventory.Snapshot{Version: 1, Provider: "aws", Account: account, Region: "us-east-1", Collections: []inventory.Collection{{Type: kind, Status: inventory.Complete, Resources: []inventory.Resource{{ID: "vpc-11111111", Ownership: "account", Config: map[string]string{"cidr": "10.0.0.0/16", "tenancy": "default"}}}}}}
+		return inventory.Snapshot{Version: 1, Provider: "aws", Account: account, Region: "us-east-1", Collections: []inventory.Collection{{Type: kind, Status: inventory.Complete, Resources: []inventory.Resource{{ID: "vpc-11111111", Ownership: "account", Config: map[string]string{"cidr": "10.0.0.0/16", "tenancy": "default", "secondary_cidrs": inventory.NotSet}}}}}}
 	}
 	const mapping = `{"left":{"account":"111111111111","region":"us-east-1"},"right":{"account":"222222222222","region":"us-east-1"},"pairs":[{"logical_id":"network","type":"aws_vpc","left":"vpc-11111111","right":"vpc-11111111"}]}`
 	owner := adoption.Owner{State: 1, Address: "private-address"}

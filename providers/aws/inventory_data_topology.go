@@ -91,7 +91,9 @@ func dataCacheTopology(r *inventory.Resource, g *cachetypes.ReplicationGroup) {
 			dataLink(r, "member", "aws_elasticache_cluster", id)
 		}
 	}
-	if info := g.GlobalReplicationGroupInfo; info != nil && info.GlobalReplicationGroupMemberRole != nil {
+	if info := g.GlobalReplicationGroupInfo; info == nil {
+		fields["global_role"] = inventory.NotSet
+	} else if info.GlobalReplicationGroupMemberRole != nil {
 		fields["global_role"] = *info.GlobalReplicationGroupMemberRole
 	}
 }
@@ -108,13 +110,40 @@ func dataSearchTopology(r *inventory.Resource, domain *searchtypes.DomainStatus,
 		if c.InstanceType != "" {
 			fields["instance_type"] = string(c.InstanceType)
 		}
+		// Counts apply only while the matching feature is turned on.
+		disabled := func(enabled *bool) bool { return enabled != nil && !*enabled }
 		dataBool(fields, "dedicated_master_enabled", c.DedicatedMasterEnabled)
+		inventory.SetOptional(fields, "dedicated_master_count", "", disabled(c.DedicatedMasterEnabled))
 		count("dedicated_master_count", c.DedicatedMasterCount)
 		dataBool(fields, "zone_awareness_enabled", c.ZoneAwarenessEnabled)
+		inventory.SetOptional(fields, "availability_zone_count", "", disabled(c.ZoneAwarenessEnabled))
 		if c.ZoneAwarenessConfig != nil {
 			count("availability_zone_count", c.ZoneAwarenessConfig.AvailabilityZoneCount)
 		}
 		dataBool(fields, "multi_az_with_standby_enabled", c.MultiAZWithStandbyEnabled)
+	}
+	if ebs := domain.EBSOptions; ebs != nil {
+		instanceStore := ebs.EBSEnabled != nil && !*ebs.EBSEnabled
+		inventory.SetOptional(fields, "ebs_volume_type", string(ebs.VolumeType), instanceStore)
+		dataInt(fields, "ebs_volume_size", ebs.VolumeSize, instanceStore)
+		// Only gp3 and provisioned volumes have an IOPS setting.
+		dataInt(fields, "ebs_iops", ebs.Iops, instanceStore || ebs.VolumeType == searchtypes.VolumeTypeGp2 || ebs.VolumeType == searchtypes.VolumeTypeStandard)
+	}
+	if security := domain.AdvancedSecurityOptions; security != nil {
+		dataBool(fields, "advanced_security_enabled", security.Enabled)
+	}
+	// Log group ARNs stay out. An omitted or disabled type is not published. A
+	// type without a flag could be either, so the whole set stays unknown.
+	var logs []string
+	known := true
+	for kind, option := range domain.LogPublishingOptions {
+		known = known && option.Enabled != nil
+		if aws.ToBool(option.Enabled) {
+			logs = append(logs, kind)
+		}
+	}
+	if known {
+		inventory.SetOptional(fields, "enabled_log_types", dataSet(logs), len(logs) == 0)
 	}
 	if enc := domain.NodeToNodeEncryptionOptions; enc != nil {
 		dataBool(fields, "node_to_node_encryption", enc.Enabled)

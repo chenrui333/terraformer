@@ -4,18 +4,18 @@ package aws
 
 import (
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
 var (
-	uuidPattern                = regexp.MustCompile(`(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
-	credentialParameterPattern = regexp.MustCompile(`(?i)auth|token|secret|passw|signature|credential|cookie|session|(api|access|routing|integration|subscription|function)[-_.]?key|^(key|code|sig)$`)
+	uuidPattern                = lazyregexp.New(`(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+	credentialParameterPattern = lazyregexp.New(`(?i)auth|token|secret|passw|signature|credential|cookie|session|(api|access|routing|integration|subscription|function)[-_.]?key|^(key|code|sig)$`)
 )
 
 // endpointMayContainSecret recognizes the places webhook endpoints carry

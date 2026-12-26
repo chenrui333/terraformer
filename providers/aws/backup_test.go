@@ -307,3 +307,56 @@ func TestBackupPostConvertHookWrapsVaultPolicy(t *testing.T) {
 		t.Fatalf("policy interpolation was not escaped: %q", policy)
 	}
 }
+
+func TestBackupVaultsOutsideCustomerControl(t *testing.T) {
+	for _, tc := range []struct {
+		name, vaultType string
+		want            int
+	}{
+		{"archive", "BACKUP_VAULT", 1},
+		{"aws/efs/automatic-backup-vault", "BACKUP_VAULT", 0},
+		{"local", "LOCAL_BACKUP_VAULT", 0},
+		{"restore", "RESTORE_ACCESS_BACKUP_VAULT", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := BackupGenerator{}
+			// Leave out the vault's children, which need a client.
+			g.Filter = []terraformutils.ResourceFilter{{ServiceName: backupVaultResourceType, FieldPath: "name", AcceptableValues: []string{tc.name}}}
+			vault := backuptypes.BackupVaultListMember{BackupVaultName: &tc.name, VaultType: backuptypes.VaultType(tc.vaultType)}
+			if err := g.addBackupVaultResources(nil, vault); err != nil {
+				t.Fatal(err)
+			}
+			if len(g.Resources) != tc.want {
+				t.Fatalf("got %d resources, want %d", len(g.Resources), tc.want)
+			}
+		})
+	}
+}
+
+func TestBackupVaultDiscoverySkips(t *testing.T) {
+	for name, vaultType := range map[string]backuptypes.VaultType{
+		"aws/efs/automatic-backup-vault": backuptypes.VaultTypeBackupVault,
+		"local":                          backuptypes.VaultTypeLocalBackupVault,
+		"restore":                        backuptypes.VaultTypeRestoreAccessBackupVault,
+	} {
+		discover := func(t *testing.T, filter string) error {
+			var g BackupGenerator
+			if err := g.ParseFilters([]string{filter}); err != nil {
+				t.Fatal(err)
+			}
+			err := g.addBackupVaultResources(nil, backuptypes.BackupVaultListMember{BackupVaultName: &name, VaultType: vaultType})
+			if len(g.Resources) != 0 {
+				t.Fatalf("claimed excluded vault: %v", g.Resources)
+			}
+			return err
+		}
+		for _, kind := range []string{"backup_vault", "backup_vault_policy", "backup_vault_notifications", "backup_vault_lock_configuration"} {
+			t.Run(kind, func(t *testing.T) {
+				checkDiscoverySkip(t, kind, name, discover)
+				if err := discover(t, kind+"=other"); err != nil {
+					t.Fatalf("selecting another vault failed: %v", err)
+				}
+			})
+		}
+	}
+}

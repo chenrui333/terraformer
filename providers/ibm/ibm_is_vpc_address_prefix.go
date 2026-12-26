@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/IBM/go-sdk-core/v4/core"
+	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/vpc-go-sdk/vpcv1"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -51,43 +51,44 @@ func (g *VPCAddressPrefixGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	start := ""
-	var allrecs []vpcv1.VPC
-	for {
-		listVpcsOptions := &vpcv1.ListVpcsOptions{}
-		if start != "" {
-			listVpcsOptions.Start = &start
-		}
-		if rg := g.Args["resource_group"].(string); rg != "" {
-			rg, err = GetResourceGroupID(apiKey, rg, region)
-			if err != nil {
-				return fmt.Errorf("error fetching Resource Group Id %w", err)
-			}
-			listVpcsOptions.ResourceGroupID = &rg
-		}
-		vpcs, response, err := vpcclient.ListVpcs(listVpcsOptions)
+	listVpcsOptions := &vpcv1.ListVpcsOptions{}
+	if rg := g.Args["resource_group"].(string); rg != "" {
+		rg, err = GetResourceGroupID(apiKey, rg, region)
 		if err != nil {
-			return fmt.Errorf("error fetching vpcs %w\n%s", err, response)
+			return fmt.Errorf("error fetching Resource Group Id %w", err)
 		}
-		start = GetNext(vpcs.Next)
-		allrecs = append(allrecs, vpcs.Vpcs...)
-		if start == "" {
-			break
-		}
+		listVpcsOptions.ResourceGroupID = &rg
+	}
+	vpcs, err := listVPCs(vpcclient, listVpcsOptions)
+	if err != nil {
+		return err
 	}
 
-	for _, vpc := range allrecs {
-		// address prefix
-		listVPCAddressPrefixesOptions := &vpcv1.ListVPCAddressPrefixesOptions{
-			VPCID: vpc.ID,
-		}
-		addprefixes, response, err := vpcclient.ListVPCAddressPrefixes(listVPCAddressPrefixesOptions)
+	for _, vpc := range vpcs {
+		prefixes, err := cursorPages(func(start *string) (page[vpcv1.AddressPrefix], error) {
+			list, _, err := vpcclient.ListVPCAddressPrefixes(&vpcv1.ListVPCAddressPrefixesOptions{VPCID: vpc.ID, Start: start})
+			if err != nil || list == nil {
+				return page[vpcv1.AddressPrefix]{}, pageError(err)
+			}
+			return vpcPage(list.AddressPrefixes, list.Next, list.TotalCount)
+		}, func(item *vpcv1.AddressPrefix) *string { return item.ID })
 		if err != nil {
-			return fmt.Errorf("error fetching vpc address prefixes %w\n%s", err, response)
+			return fmt.Errorf("listing address prefixes for VPC %s: %w", *vpc.ID, err)
 		}
-		for _, addprefix := range addprefixes.AddressPrefixes {
-			g.Resources = append(g.Resources, g.createVPCAddressPrefixResources(*vpc.ID, *addprefix.ID, *addprefix.Name))
+		for _, prefix := range prefixes {
+			g.Resources = append(g.Resources, g.createVPCAddressPrefixResources(*vpc.ID, *prefix.ID, *prefix.Name))
 		}
 	}
-	return nil
+	return g.finishInventory()
+}
+
+func listVPCs(client *vpcv1.VpcV1, options *vpcv1.ListVpcsOptions) ([]vpcv1.VPC, error) {
+	return cursorPages(func(start *string) (page[vpcv1.VPC], error) {
+		options.Start = start
+		list, _, err := client.ListVpcs(options)
+		if err != nil || list == nil {
+			return page[vpcv1.VPC]{}, pageError(err)
+		}
+		return vpcPage(list.Vpcs, list.Next, list.TotalCount)
+	}, func(item *vpcv1.VPC) *string { return item.ID })
 }

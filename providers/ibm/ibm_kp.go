@@ -6,10 +6,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strconv"
 
 	"github.com/IBM-Cloud/bluemix-go"
-	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev1/catalog"
-	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev2/controllerv2"
 	"github.com/IBM-Cloud/bluemix-go/session"
 	kp "github.com/IBM/keyprotect-go-client"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -19,70 +18,56 @@ type KPGenerator struct {
 	IBMService
 }
 
-func (g KPGenerator) loadKP() func(kpID, kpName string) terraformutils.Resource {
-	names := make(map[string]struct{})
-	random := true
-	return func(kpID, kpName string) terraformutils.Resource {
-		names, random = getRandom(names, kpName, random)
-		resource := terraformutils.NewSimpleResource(
-			kpID,
-			normalizeResourceName(kpName, random),
-			"ibm_resource_instance",
-			"ibm",
-			[]string{})
-		return resource
-	}
+func (g KPGenerator) loadKP(kpID, kpName string) terraformutils.Resource {
+	resource := terraformutils.NewSimpleResource(
+		kpID,
+		normalizeResourceName(kpName, false),
+		"ibm_resource_instance",
+		"ibm",
+		[]string{})
+	return resource
 }
 
-func (g KPGenerator) loadkPKeys() func(kpKeyCRN, kpKeyName string, dependsOn []string) terraformutils.Resource {
-	names := make(map[string]struct{})
-	random := true
-	return func(kpKeyCRN, kpKeyName string, dependsOn []string) terraformutils.Resource {
-		names, random = getRandom(names, kpKeyName, random)
-		resource := terraformutils.NewResource(
-			kpKeyCRN,
-			normalizeResourceName(kpKeyName, random),
-			"ibm_kms_key",
-			"ibm",
-			map[string]string{},
-			[]string{},
-			map[string]interface{}{
-				"depends_on": dependsOn,
-			})
-		return resource
-	}
+func (g KPGenerator) loadkPKeys(kpKeyCRN, kpKeyName string, dependsOn []string) terraformutils.Resource {
+	resource := terraformutils.NewResource(
+		kpKeyCRN,
+		normalizeResourceName(kpKeyName, false),
+		"ibm_kms_key",
+		"ibm",
+		map[string]string{},
+		[]string{},
+		map[string]interface{}{
+			"depends_on": dependsOn,
+		})
+	return resource
 }
 
-func (g KPGenerator) loadkPKeyAliases() func(kpKeyCRN, kpKeyAlias string, dependsOn []string) terraformutils.Resource {
-	return func(kpKeyCRN, kpKeyAlias string, dependsOn []string) terraformutils.Resource {
-		resource := terraformutils.NewResource(
-			fmt.Sprintf("%s:alias:%s", kpKeyAlias, kpKeyCRN),
-			normalizeResourceName(kpKeyAlias, true),
-			"ibm_kms_key_alias",
-			"ibm",
-			map[string]string{},
-			[]string{},
-			map[string]interface{}{
-				"depends_on": dependsOn,
-			})
-		return resource
-	}
+func (g KPGenerator) loadkPKeyAliases(kpKeyCRN, kpKeyAlias string, dependsOn []string) terraformutils.Resource {
+	resource := terraformutils.NewResource(
+		fmt.Sprintf("%s:alias:%s", kpKeyAlias, kpKeyCRN),
+		normalizeResourceName(kpKeyAlias, false),
+		"ibm_kms_key_alias",
+		"ibm",
+		map[string]string{},
+		[]string{},
+		map[string]interface{}{
+			"depends_on": dependsOn,
+		})
+	return resource
 }
 
-func (g KPGenerator) loadKpKeyPolicies() func(kpKeyCRN string, dependsOn []string) terraformutils.Resource {
-	return func(kpKeyCRN string, dependsOn []string) terraformutils.Resource {
-		resource := terraformutils.NewResource(
-			kpKeyCRN,
-			normalizeResourceName("kp_policies", true),
-			"ibm_kms_key_policies",
-			"ibm",
-			map[string]string{},
-			[]string{},
-			map[string]interface{}{
-				"depends_on": dependsOn,
-			})
-		return resource
-	}
+func (g KPGenerator) loadKpKeyPolicies(kpKeyCRN string, dependsOn []string) terraformutils.Resource {
+	resource := terraformutils.NewResource(
+		kpKeyCRN,
+		normalizeResourceName("kp_policies", false),
+		"ibm_kms_key_policies",
+		"ibm",
+		map[string]string{},
+		[]string{},
+		map[string]interface{}{
+			"depends_on": dependsOn,
+		})
+	return resource
 }
 
 func (g *KPGenerator) InitResources() error {
@@ -95,24 +80,7 @@ func (g *KPGenerator) InitResources() error {
 		return err
 	}
 
-	catalogClient, err := catalog.New(sess)
-	if err != nil {
-		return err
-	}
-
-	controllerClient, err := controllerv2.New(sess)
-	if err != nil {
-		return err
-	}
-
-	serviceID, err := catalogClient.ResourceCatalog().FindByName("kms", true)
-	if err != nil {
-		return err
-	}
-	query := controllerv2.ServiceInstanceQuery{
-		ServiceID: serviceID[0].ID,
-	}
-	kpInstances, err := controllerClient.ResourceServiceInstanceV2().ListInstances(query)
+	kpInstances, err := serviceInstances(sess, "kms")
 	if err != nil {
 		return err
 	}
@@ -127,17 +95,16 @@ func (g *KPGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	fnObjt := g.loadKP()
 	for _, kpInstance := range kpInstances {
-		g.Resources = append(g.Resources, fnObjt(kpInstance.ID, kpInstance.Name))
-		resourceName := g.Resources[len(g.Resources)-1:][0].ResourceName
+		g.Resources = append(g.Resources, g.loadKP(kpInstance.ID, kpInstance.Name))
+		resourceName := parentID("ibm_resource_instance", kpInstance.ID)
 		client.Config.InstanceID = kpInstance.Guid
 
 		if err := g.addKeys(client, resourceName); err != nil {
 			return err
 		}
 	}
-	return nil
+	return g.finishInventory()
 }
 
 type keyInventory interface {
@@ -146,40 +113,45 @@ type keyInventory interface {
 }
 
 func (g *KPGenerator) addKeys(client keyInventory, resourceName string) error {
-	loadKey := g.loadkPKeys()
-	loadAlias := g.loadkPKeyAliases()
-	loadPolicies := g.loadKpKeyPolicies()
+	// NumberOfKeys counts this response, not the entire collection.
 	const limit = 100
-	for offset := 0; ; {
+	offset := 0
+	keys, err := cursorPages(func(_ *string) (page[kp.Key], error) {
 		output, err := client.GetKeys(context.Background(), limit, offset)
-		if err != nil {
-			return err
+		if err != nil || output == nil {
+			return page[kp.Key]{}, pageError(err)
 		}
-		for _, key := range output.Keys {
-			var dependsOn []string
-			dependsOn = append(dependsOn,
-				"ibm_resource_instance."+resourceName)
-			resource := loadKey(key.CRN, key.Name, dependsOn)
-			g.Resources = append(g.Resources, resource)
-			dependsOn = append(dependsOn, "ibm_kms_key."+resource.ResourceName)
-			for _, alias := range key.Aliases {
-				g.Resources = append(g.Resources, loadAlias(key.CRN, alias, dependsOn))
-			}
-
-			policies, err := client.GetPolicies(context.Background(), key.ID)
-			if err != nil {
-				return fmt.Errorf("unable to get Key Protect policies for key %q: %w", key.ID, err)
-			}
-			// The provider reads all policies for one key CRN as a single resource.
-			if len(policies) != 0 {
-				g.Resources = append(g.Resources, loadPolicies(key.CRN, dependsOn))
-			}
+		p := page[kp.Key]{items: output.Keys}
+		if len(output.Keys) == limit {
+			offset += limit
+			p.next = strconv.Itoa(offset)
 		}
-		if len(output.Keys) < limit {
-			return nil
-		}
-		offset += len(output.Keys)
+		return p, nil
+	}, func(key *kp.Key) *string { return &key.ID })
+	if err != nil {
+		return fmt.Errorf("listing Key Protect keys: %w", err)
 	}
+	for _, key := range keys {
+		var dependsOn []string
+		dependsOn = append(dependsOn,
+			resourceName)
+		resource := g.loadkPKeys(key.CRN, key.Name, dependsOn)
+		g.Resources = append(g.Resources, resource)
+		dependsOn = append(dependsOn, parentID("ibm_kms_key", key.CRN))
+		for _, alias := range key.Aliases {
+			g.Resources = append(g.Resources, g.loadkPKeyAliases(key.CRN, alias, dependsOn))
+		}
+
+		policies, err := client.GetPolicies(context.Background(), key.ID)
+		if err != nil {
+			return fmt.Errorf("unable to get Key Protect policies for key %q: %w", key.ID, err)
+		}
+		// The provider reads all policies for one key CRN as a single resource.
+		if len(policies) != 0 {
+			g.Resources = append(g.Resources, g.loadKpKeyPolicies(key.CRN, dependsOn))
+		}
+	}
+	return nil
 }
 
 func (g *KPGenerator) PostConvertHook() error {

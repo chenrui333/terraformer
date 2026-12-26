@@ -68,13 +68,20 @@ type Change struct {
 	Kind  string `json:"kind"`
 }
 
+// Blocks reports whether a finding holds a resource back from routine review.
+func Blocks(reason string) bool {
+	switch reason {
+	case "managed", "expected_difference", "shared", "ready_for_review", "context_only":
+		return false
+	}
+	return true
+}
+
 func (n *Node) mark(reason string) {
 	if !slices.Contains(n.Reasons, reason) {
 		n.Reasons = append(n.Reasons, reason)
 	}
-	switch reason {
-	case "managed", "expected_difference", "shared", "ready_for_review", "context_only":
-	default:
+	if Blocks(reason) {
 		n.Blocked = true
 	}
 }
@@ -105,7 +112,7 @@ func Review(source inventory.Snapshot, graph relationships.Report, owners *adopt
 }
 
 func classify(source inventory.Snapshot, graph relationships.Report, owners *adoption.Report, diff comparison.Report, show bool) (Report, map[string]int, error) {
-	r := Report{Version: 1, Nodes: make([]Node, len(graph.Nodes)), Edges: make([]Edge, 0, len(graph.Edges)), Reasons: []string{}, Changes: []Change{}, Coverage: []Coverage{}}
+	r := Report{Version: 1, Nodes: make([]Node, len(graph.Nodes)), Edges: make([]Edge, 0, graph.Edges.Len()), Reasons: []string{}, Changes: []Change{}, Coverage: []Coverage{}}
 	index := make(map[string]int, len(graph.Nodes))
 	for i, n := range graph.Nodes {
 		index[n.Key] = i + 1
@@ -178,9 +185,6 @@ func classify(source inventory.Snapshot, graph relationships.Report, owners *ado
 		}
 		if owners == nil {
 			n.mark("state_not_supplied")
-		} else if len(n.States) == 0 && !n.Blocked {
-			n.mark("unsupported")
-			r.flag("unsupported", 5)
 		}
 	}
 	if sourceCount == 0 {
@@ -214,6 +218,13 @@ func (r *Report) addOwners(owners adoption.Report, positions map[string][]int) {
 		if f.Item == 0 {
 			if f.Status == "unsupported" {
 				r.flag("unsupported", 5)
+				// Without owners this describes the whole type: none of its
+				// rows can match state, whatever else is wrong with them.
+				if len(f.Owners) == 0 {
+					for _, pos := range positions[f.Type] {
+						r.Nodes[pos-1].mark("unsupported")
+					}
+				}
 			}
 			if len(f.Owners) > 0 && f.Status != "unsupported" {
 				r.flag("state_only", 6)
@@ -254,6 +265,10 @@ func (r *Report) addOwners(owners adoption.Report, positions map[string][]int) {
 		default:
 			n.mark("manual_migration")
 			r.flag("manual_migration", 6)
+		}
+		if f.Unresolved {
+			n.mark("unsupported")
+			r.flag("unsupported", 5)
 		}
 		if f.Readiness == "blocked" {
 			n.mark("manual_migration")

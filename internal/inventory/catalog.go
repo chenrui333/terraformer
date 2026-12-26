@@ -4,8 +4,9 @@ package inventory
 
 import (
 	"cmp"
-	"regexp"
 	"slices"
+
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
 
 // Capability describes the public projection, not the raw API response.
@@ -16,7 +17,7 @@ type Capability struct {
 	Service    string
 	Global     bool
 	Fields     []string
-	StateID    *regexp.Regexp
+	StateID    *lazyregexp.Regexp
 	ImportByID bool
 }
 

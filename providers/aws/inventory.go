@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -18,8 +17,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
+	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 	"github.com/chenrui333/terraformer/internal/inventory"
 	"github.com/chenrui333/terraformer/version"
 	strict "sigs.k8s.io/json"
@@ -201,7 +202,13 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 			}
 			token = p.NextToken
 			for _, v := range p.Subnets {
-				item := addObservation(c, account, aws.ToString(v.SubnetId), "", aws.ToString(v.OwnerId), aws.ToBool(v.DefaultForAz), map[string]string{"cidr": aws.ToString(v.CidrBlock), "zone_id": aws.ToString(v.AvailabilityZoneId), "public_ip_on_launch": strconv.FormatBool(aws.ToBool(v.MapPublicIpOnLaunch))}, aws.ToString(v.VpcId))
+				config := map[string]string{"cidr": aws.ToString(v.CidrBlock), "zone_id": aws.ToString(v.AvailabilityZoneId)}
+				dataBool(config, "public_ip_on_launch", v.MapPublicIpOnLaunch)
+				dataBool(config, "assign_ipv6_address_on_creation", v.AssignIpv6AddressOnCreation)
+				dataBool(config, "enable_dns64", v.EnableDns64)
+				dataBool(config, "ipv6_native", v.Ipv6Native)
+				item := addObservation(c, account, aws.ToString(v.SubnetId), "", aws.ToString(v.OwnerId), aws.ToBool(v.DefaultForAz), config, aws.ToString(v.VpcId))
+				item.VetControllers(ec2TagMap(v.Tags))
 				networkOwnership(item, v.DefaultForAz != nil)
 			}
 		case "aws_security_group":
@@ -215,7 +222,8 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 			token = p.NextToken
 			for _, v := range p.SecurityGroups {
 				name := aws.ToString(v.GroupName)
-				item := addObservation(c, account, aws.ToString(v.GroupId), name, aws.ToString(v.OwnerId), name == "default", nil, aws.ToString(v.VpcId))
+				item := addObservation(c, account, aws.ToString(v.GroupId), name, aws.ToString(v.OwnerId), name == "default", securityGroupFields(&v), aws.ToString(v.VpcId))
+				item.VetControllers(ec2TagMap(v.Tags))
 				networkOwnership(item, name != "")
 			}
 		case "aws_iam_role":
@@ -239,7 +247,9 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 				if err != nil {
 					c.Status = inventory.Incomplete
 				}
-				item := addObservation(c, account, name, name, account, strings.HasPrefix(path, "/aws-service-role/") || strings.HasPrefix(path, "/aws-reserved/"), map[string]string{"path": path, "max_session_seconds": strconv.Itoa(int(aws.ToInt32(v.MaxSessionDuration)))}, deps...)
+				config := map[string]string{"path": path}
+				dataInt(config, "max_session_seconds", v.MaxSessionDuration, false)
+				item := addObservation(c, account, name, name, account, strings.HasPrefix(path, "/aws-service-role/") || strings.HasPrefix(path, "/aws-reserved/"), config, deps...)
 				item.Links = links
 			}
 		case "aws_db_instance":
@@ -259,14 +269,18 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 				}
 				engine := aws.ToString(v.Engine)
 				cluster := aws.ToString(v.DBClusterIdentifier)
-				config := map[string]string{"engine": engine, "engine_version": aws.ToString(v.EngineVersion), "instance_class": aws.ToString(v.DBInstanceClass), "multi_az": strconv.FormatBool(aws.ToBool(v.MultiAZ)), "encrypted": strconv.FormatBool(aws.ToBool(v.StorageEncrypted)), "storage_type": aws.ToString(v.StorageType)}
+				config := map[string]string{"engine": engine, "engine_version": aws.ToString(v.EngineVersion), "instance_class": aws.ToString(v.DBInstanceClass), "storage_type": aws.ToString(v.StorageType)}
+				dataBool(config, "multi_az", v.MultiAZ)
+				dataBool(config, "encrypted", v.StorageEncrypted)
 				if len(v.DBParameterGroups) == 1 {
 					config["parameter_group"] = aws.ToString(v.DBParameterGroups[0].DBParameterGroupName)
 				}
 				if len(v.OptionGroupMemberships) == 1 {
 					config["option_group"] = aws.ToString(v.OptionGroupMemberships[0].OptionGroupName)
 				}
+				dataInstanceFields(config, &v)
 				item := addObservation(c, account, aws.ToString(v.DbiResourceId), name, account, cluster != "" || rdsForeignEngine(v.Engine), config, cluster)
+				item.VetControllers(rdsTagMap(v.TagList))
 				checkInventoryDB(item, v.DBInstanceStatus)
 				dataInstanceLinks(item, &v)
 			}
@@ -286,7 +300,12 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 					continue
 				}
 				engine := aws.ToString(v.Engine)
-				item := addObservation(c, account, name, name, account, rdsForeignEngine(v.Engine), map[string]string{"engine": engine, "engine_version": aws.ToString(v.EngineVersion), "parameter_group": aws.ToString(v.DBClusterParameterGroup), "encrypted": strconv.FormatBool(aws.ToBool(v.StorageEncrypted)), "port": strconv.Itoa(int(aws.ToInt32(v.Port)))})
+				config := map[string]string{"engine": engine, "engine_version": aws.ToString(v.EngineVersion), "parameter_group": aws.ToString(v.DBClusterParameterGroup)}
+				dataBool(config, "encrypted", v.StorageEncrypted)
+				dataInt(config, "port", v.Port, false)
+				dataClusterFields(config, &v)
+				item := addObservation(c, account, name, name, account, rdsForeignEngine(v.Engine), config)
+				item.VetControllers(rdsTagMap(v.TagList))
 				checkInventoryDB(item, v.Status)
 				if item != nil {
 					dataClusterLinks(item, &v)
@@ -313,6 +332,29 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 		}
 		seen[next] = true
 	}
+}
+
+// The tag maps preserve nil: an omitted list does not prove a lack of tags.
+func ec2TagMap(list []ec2types.Tag) map[string]string {
+	if list == nil {
+		return nil
+	}
+	tags := make(map[string]string, len(list))
+	for _, tag := range list {
+		tags[aws.ToString(tag.Key)] = aws.ToString(tag.Value)
+	}
+	return tags
+}
+
+func rdsTagMap(list []rdstypes.Tag) map[string]string {
+	if list == nil {
+		return nil
+	}
+	tags := make(map[string]string, len(list))
+	for _, tag := range list {
+		tags[aws.ToString(tag.Key)] = aws.ToString(tag.Value)
+	}
+	return tags
 }
 
 func checkInventoryDB(item *inventory.Resource, status *string) {

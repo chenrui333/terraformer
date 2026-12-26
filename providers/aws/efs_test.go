@@ -364,6 +364,26 @@ func TestEfsBackupPolicyUnavailable(t *testing.T) {
 	}
 }
 
+func TestEfsPostConvertHookOmitsReplicaProtection(t *testing.T) {
+	for _, tc := range []struct {
+		status string
+		keep   bool
+	}{{"REPLICATING", false}, {"ENABLED", true}, {"DISABLED", true}} {
+		t.Run(tc.status, func(t *testing.T) {
+			r := terraformutils.NewSimpleResource("fs-1", "fs-1", efsFileSystemResourceType, "aws", nil)
+			r.Item = map[string]any{"protection": []any{map[string]any{"replication_overwrite": tc.status}}}
+			var g EfsGenerator
+			g.Resources = []terraformutils.Resource{r}
+			if err := g.PostConvertHook(); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := g.Resources[0].Item["protection"]; ok != tc.keep {
+				t.Fatalf("protection configured = %t, want %t", ok, tc.keep)
+			}
+		})
+	}
+}
+
 func newTestEfsClient(server *httptest.Server) *efs.Client {
 	config := aws.Config{
 		Region:           "us-east-1",

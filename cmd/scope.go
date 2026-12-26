@@ -22,6 +22,9 @@ func (plan *ImportPlan) missingTarget() (int, string) {
 		if len(plan.Args) < 2 || plan.Args[1] == "" {
 			return 1, "NEW_RELIC_ACCOUNT_ID"
 		}
+		if len(plan.Args) < 3 || plan.Args[2] == "" {
+			return 2, "NEW_RELIC_REGION"
+		}
 	case "octopusdeploy":
 		if len(plan.Args) == 0 || plan.Args[0] == "" {
 			return 0, "OCTOPUS_CLI_SERVER"
@@ -31,12 +34,38 @@ func (plan *ImportPlan) missingTarget() (int, string) {
 }
 
 func (plan *ImportPlan) pinDiscoveryTarget() {
-	if index, key := plan.missingTarget(); key != "" {
-		args := make([]string, max(len(plan.Args), index+1))
-		copy(args, plan.Args)
-		args[index] = os.Getenv(key)
-		plan.Args = args
+	if plan.Provider == "newrelic" {
+		// Unlike the account, the region has a default.
+		plan.setArg(2, plan.newRelicRegion())
 	}
+	if index, key := plan.missingTarget(); key != "" {
+		plan.setArg(index, os.Getenv(key))
+	}
+}
+
+// setArg replaces the slice, which the caller's inventory still shares.
+func (plan *ImportPlan) setArg(index int, value string) {
+	args := make([]string, max(len(plan.Args), index+1))
+	copy(args, plan.Args)
+	args[index] = value
+	plan.Args = args
+}
+
+// newRelicRegion mirrors the adapter's default, case folding and alias without
+// importing its SDK. The adapter has already rejected unknown regions.
+func (plan *ImportPlan) newRelicRegion() string {
+	region := ""
+	if len(plan.Args) > 2 {
+		region = plan.Args[2]
+	}
+	if region == "" && plan.Version == "" {
+		region = os.Getenv("NEW_RELIC_REGION")
+	}
+	region = strings.ToUpper(cmp.Or(region, "US"))
+	if region == "FEDRAMP" {
+		return "GOV"
+	}
+	return region
 }
 
 // Direct imports bypass savedPlanArgs. Reject unsafe destinations before
@@ -127,7 +156,7 @@ func (plan *ImportPlan) scopeTarget() []string {
 		if id, err := strconv.Atoi(account); err == nil {
 			account = strconv.Itoa(id)
 		}
-		return []string{account, cmp.Or(arg(2), "US")}
+		return []string{account, plan.newRelicRegion()}
 	case "octopusdeploy":
 		if server := arg(0); strings.TrimSpace(server) != "" && !strings.ContainsAny(server, "@?#") {
 			return []string{server}

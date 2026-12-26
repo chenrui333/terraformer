@@ -353,9 +353,11 @@ func (tx *transaction) prepare(ctx context.Context, g Generation, remote bool) e
 	stage := filepath.Join(g.Path, staged)
 	var state []byte
 	var resources []terraformutils.Resource
+	var index stateIndex
 	var err error
 	if g.RenderResources != nil {
 		resources, err = g.RenderResources(stage)
+		index.expected = len(resources)
 	} else {
 		state, err = g.Render(stage)
 	}
@@ -374,7 +376,6 @@ func (tx *transaction) prepare(ctx context.Context, g Generation, remote bool) e
 		return err
 	}
 	var stateDigest string
-	var index stateIndex
 	if g.RenderResources != nil {
 		stateDigest, err = stageState(ctx, files, resources)
 		if err == nil {

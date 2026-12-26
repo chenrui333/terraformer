@@ -6,14 +6,13 @@ import (
 	"fmt"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	newrelic "github.com/newrelic/newrelic-client-go/v2/newrelic"
 )
 
 type AlertPolicyGenerator struct {
 	NewRelicService
 }
 
-func (g *AlertPolicyGenerator) createAlertPolicyResources(client *newrelic.NewRelic) error {
+func (g *AlertPolicyGenerator) createAlertPolicyResources(client *apiClient) error {
 	alertPolicies, err := client.Alerts.ListPolicies(nil)
 	if err != nil {
 		return err
@@ -32,7 +31,7 @@ func (g *AlertPolicyGenerator) createAlertPolicyResources(client *newrelic.NewRe
 }
 
 func (g *AlertPolicyGenerator) InitResources() error {
-	client, err := g.Client()
+	client, err := g.newClient()
 	if err != nil {
 		return err
 	}

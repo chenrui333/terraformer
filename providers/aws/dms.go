@@ -4,6 +4,7 @@ package aws
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"maps"
@@ -14,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/databasemigrationservice"
 	dmstypes "github.com/aws/aws-sdk-go-v2/service/databasemigrationservice/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/typedjson"
 )
 
 const (
@@ -423,6 +425,13 @@ func newDMSReplicationTaskResource(task dmstypes.ReplicationTask) (terraformutil
 }
 
 func (g *DmsGenerator) PostConvertHook() error {
+	for _, r := range g.Resources {
+		for _, field := range []string{"replication_settings", "replication_task_settings"} {
+			if settings, _ := r.Item[field].(string); settings != "" {
+				r.Item[field] = dmsConfigurableSettings(settings)
+			}
+		}
+	}
 	terraformutils.EscapeResourceLiterals(g.Resources)
 	for _, r := range g.Resources {
 		if r.InstanceInfo.Type != dmsEndpointResourceType {
@@ -438,6 +447,31 @@ func (g *DmsGenerator) PostConvertHook() error {
 		}
 	}
 	return nil
+}
+
+// dmsConfigurableSettings drops what AWS reports in replication settings but the
+// provider rejects in configuration: the read-only log destination, and any log
+// context value while logging is off.
+func dmsConfigurableSettings(settings string) string {
+	document, err := typedjson.UnmarshalObject([]byte(settings))
+	if err != nil {
+		return settings
+	}
+	logging, _ := document["Logging"].(map[string]any)
+	fields := len(logging)
+	delete(logging, "CloudWatchLogGroup")
+	delete(logging, "CloudWatchLogStream")
+	if logging["EnableLogging"] != true {
+		delete(logging, "EnableLogContext")
+	}
+	if len(logging) == fields {
+		return settings
+	}
+	configurable, err := json.Marshal(document)
+	if err != nil {
+		return settings
+	}
+	return string(configurable)
 }
 
 func dmsResourceName(parts ...string) string {
@@ -521,8 +555,10 @@ func dmsReplicationConfigAttributes(config dmstypes.ReplicationConfig) map[strin
 		"replication_config_identifier": StringValue(config.ReplicationConfigIdentifier),
 		"replication_type":              string(config.ReplicationType),
 		"source_endpoint_arn":           StringValue(config.SourceEndpointArn),
-		"table_mappings":                StringValue(config.TableMappings),
-		"target_endpoint_arn":           StringValue(config.TargetEndpointArn),
+		// Like tasks, an import never implies permission to start replication.
+		"start_replication":   "false",
+		"table_mappings":      StringValue(config.TableMappings),
+		"target_endpoint_arn": StringValue(config.TargetEndpointArn),
 	}
 	if settings := StringValue(config.ReplicationSettings); settings != "" {
 		attributes["replication_settings"] = settings

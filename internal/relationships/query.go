@@ -32,20 +32,17 @@ func Explore(snapshots []inventory.Snapshot, extra []Edge, q Query) (Report, err
 
 // Breadth-first layers and key-sorted neighbors break shortest-path ties
 // by the first differing key, independent of input order in either direction.
-func (q Query) traverse(nodes []Node, index map[string]int, adj neighbors) ([]bool, []string, error) {
-	root := index[q.Root]
+func (q Query) traverse(nodes []Node, root, target uint32, adj neighbors) ([]bool, []string, error) {
 	seen := make([]bool, len(nodes))
 	seen[root] = true
-	var parent []int
-	target := -1
+	var parent []uint32
 	if q.To != "" {
-		target = index[q.To]
-		parent = make([]int, len(nodes))
+		parent = make([]uint32, len(nodes))
 	}
-	layer := []int{root}
-	var next []int
+	layer := []uint32{root}
+	var next []uint32
 	for depth := 0; len(layer) != 0; depth++ {
-		if target >= 0 && seen[target] {
+		if parent != nil && seen[target] {
 			clear(seen)
 			path := make([]string, depth+1)
 			for i := depth; i >= 0; i-- {
@@ -72,7 +69,7 @@ func (q Query) traverse(nodes []Node, index map[string]int, adj neighbors) ([]bo
 		}
 		layer, next = next, layer[:0]
 	}
-	if target >= 0 {
+	if parent != nil {
 		return nil, nil, errors.New("no path from --root to --to in the requested direction and depth")
 	}
 	return seen, nil, nil
@@ -86,7 +83,7 @@ func (q Query) filter(nodes []Node, back neighbors, scope []bool) []bool {
 			continue
 		}
 		keep[i] = true
-		for _, consumer := range back.at(i) {
+		for _, consumer := range back.at(index32(i)) {
 			if scope == nil || scope[consumer] {
 				keep[consumer] = true
 			}

@@ -6,12 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strconv"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -45,7 +45,7 @@ func (g *LambdaGenerator) addLayerPermission(svc *lambdaSDKReader, name string, 
 	return nil
 }
 
-var lambdaLayerAccountRoot = regexp.MustCompile(`^arn:aws[a-z0-9-]*:iam::([0-9]{12}):root$`)
+var lambdaLayerAccountRoot = lazyregexp.New(`^arn:aws[a-z0-9-]*:iam::([0-9]{12}):root$`)
 
 func lambdaLayerPermissionAttributes(policy, versionARN string) (map[string]string, error) {
 	var doc struct {

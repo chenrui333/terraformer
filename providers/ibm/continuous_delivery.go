@@ -6,8 +6,6 @@ import (
 	"os"
 
 	"github.com/IBM-Cloud/bluemix-go"
-	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev1/catalog"
-	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev2/controllerv2"
 	"github.com/IBM-Cloud/bluemix-go/session"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -21,7 +19,7 @@ type ContinuousDeliveryGenerator struct {
 func (g ContinuousDeliveryGenerator) loadContinuousDelivery(cdID string, cdName string) terraformutils.Resource {
 	resources := terraformutils.NewSimpleResource(
 		cdID,
-		normalizeResourceName(cdName, true),
+		normalizeResourceName(cdName, false),
 		"ibm_resource_instance",
 		"ibm",
 		[]string{})
@@ -40,24 +38,7 @@ func (g *ContinuousDeliveryGenerator) InitResources() error {
 		return err
 	}
 
-	catalogClient, err := catalog.New(sess)
-	if err != nil {
-		return err
-	}
-
-	controllerClient, err := controllerv2.New(sess)
-	if err != nil {
-		return err
-	}
-
-	serviceID, err := catalogClient.ResourceCatalog().FindByName("continuous-delivery", true)
-	if err != nil {
-		return err
-	}
-	query := controllerv2.ServiceInstanceQuery{
-		ServiceID: serviceID[0].ID,
-	}
-	continuousDeliveryInstances, err := controllerClient.ResourceServiceInstanceV2().ListInstances(query)
+	continuousDeliveryInstances, err := serviceInstances(sess, "continuous-delivery")
 	if err != nil {
 		return err
 	}
@@ -68,5 +49,5 @@ func (g *ContinuousDeliveryGenerator) InitResources() error {
 		}
 	}
 
-	return nil
+	return g.finishInventory()
 }

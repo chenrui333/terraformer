@@ -3,11 +3,14 @@
 package newrelic
 
 import (
+	"cmp"
 	"errors"
+	"fmt"
 	"os"
 	"strconv"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	nrregion "github.com/newrelic/newrelic-client-go/v2/pkg/region"
 	"github.com/zclconf/go-cty/cty"
 )
 
@@ -26,7 +29,7 @@ func (p *NewRelicProvider) Init(args []string) error {
 	apiKey := os.Getenv("NEW_RELIC_API_KEY")
 	accountID := 0
 	accountIDSet := false
-	region := "US"
+	regionName := ""
 
 	if len(args) > 0 && args[0] != "" {
 		apiKey = args[0]
@@ -47,7 +50,7 @@ func (p *NewRelicProvider) Init(args []string) error {
 		accountIDSet = true
 	}
 	if len(args) > 2 && args[2] != "" {
-		region = args[2]
+		regionName = args[2]
 	}
 	if !accountIDSet {
 		return errors.New("newrelic: account id is required")
@@ -55,10 +58,25 @@ func (p *NewRelicProvider) Init(args []string) error {
 	if accountID <= 0 {
 		return errors.New("newrelic: account id must be greater than 0")
 	}
+	region, err := parseRegion(cmp.Or(regionName, os.Getenv("NEW_RELIC_REGION"), "US"))
+	if err != nil {
+		return err
+	}
 	p.APIKey = apiKey
 	p.accountID = accountID
 	p.Region = region
 	return nil
+}
+
+// parseRegion accepts the regions that the Terraform provider accepts, in any
+// case, and returns the SDK's canonical name. The SDK's own ConfigRegion option
+// falls back to US for unknown names, which would read the wrong account.
+func parseRegion(value string) (string, error) {
+	name, err := nrregion.Parse(value)
+	if err != nil || name == nrregion.Local {
+		return "", fmt.Errorf("newrelic: unsupported region %q; use US, EU, JP, GOV or Staging", value)
+	}
+	return name.String(), nil
 }
 
 func (p *NewRelicProvider) GetName() string {
@@ -97,7 +115,7 @@ func (p *NewRelicProvider) InitService(serviceName string, verbose bool) error {
 	if !terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
 		return errors.New("newrelic: " + serviceName + " not supported service")
 	}
-	p.Service.SetArgs(map[string]interface{}{"apiKey": p.APIKey})
+	p.Service.SetArgs(map[string]interface{}{"apiKey": p.APIKey, "region": p.Region})
 
 	return nil
 }

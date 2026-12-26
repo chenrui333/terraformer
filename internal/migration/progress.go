@@ -24,6 +24,13 @@ type Observation struct {
 	Partition string    `json:"partition"`
 	Completed time.Time `json:"completed_at"`
 	Lineages  []string  `json:"lineages"`
+	// Nil in reviews from versions that did not record claims, or if there
+	// were too many. Then ClaimsOmitted counts them.
+	Claims        []Claim `json:"claims,omitzero"`
+	ClaimsOmitted int     `json:"claims_omitted,omitzero"`
+	// Unresolved counts state resources that could own an object of a scanned
+	// type but cannot be matched to one. It never depends on the claims kept.
+	Unresolved int `json:"unresolved_claims,omitzero"`
 }
 
 func observation(s inventory.Snapshot, a *adoption.Report) *Observation {
@@ -45,7 +52,14 @@ type Event struct {
 	Service string `json:"service,omitempty"`
 	Stage   int    `json:"stage,omitempty"`
 	Key     string `json:"key,omitempty"`
+	code    int
 }
+
+// Insufficient reports evidence that cannot establish whether anything changed.
+func (e Event) Insufficient() bool { return e.code == 3 }
+
+// Changed reports a definite difference between the two reviews.
+func (e Event) Changed() bool { return e.code == 2 }
 
 type Progress struct {
 	Version  int     `json:"version"`
@@ -75,7 +89,12 @@ type assessment struct {
 	outcome      int
 }
 
-var errInvalidAssessment = errors.New("expected a complete two-sided version 2 review with --show-identities and scoped observations")
+const privateReviewLimit = 512 << 20
+
+var (
+	errInvalidAssessment = errors.New("expected a complete two-sided version 2 review with --show-identities and scoped observations")
+	errInconsistent      = errors.New("inconsistent private review: findings do not agree with the reported outcomes")
+)
 
 // Decode both report levels in one pass. A missing exit code is not success;
 // impact may be explicitly null, but omission must not look like that null.
@@ -107,8 +126,14 @@ var reviewDecoder = json.UnmarshalFromFunc(func(d *jsontext.Decoder, r *Report) 
 func indexReview(r *Report, destination bool, opposite *Observation) (assessment, error) {
 	a := assessment{scope: r.Observation, coverage: map[string]string{}, objects: map[string]*Node{}, paired: map[string]string{}, owners: map[string][]string{}, positions: map[position]string{}, reasons: r.Reasons, outcome: r.ExitCode}
 	slices.Sort(a.reasons)
-	if a.scope == nil || a.scope.Partition == "" || a.scope.Account == "" || a.scope.Region == "" || len(r.Coverage) == 0 || r.Nodes == nil || r.Reasons == nil {
+	if a.scope == nil || a.scope.Account == "" || a.scope.Region == "" || len(r.Coverage) == 0 || r.Nodes == nil || r.Reasons == nil {
 		return a, errInvalidAssessment
+	}
+	if a.scope.Partition == "" {
+		if a.scope.Region == "global" {
+			return a, errors.New("global inventory has no partition; rescan with --snapshot-version 2")
+		}
+		return a, errors.New("private review is missing the AWS partition")
 	}
 	for _, c := range r.Coverage {
 		if _, exists := a.coverage[c.Type]; exists {
@@ -160,15 +185,118 @@ func indexReview(r *Report, destination bool, opposite *Observation) (assessment
 	return a, nil
 }
 
-func readReview(input io.Reader) ([2]assessment, error) {
+// PrivateReview is a validated, identity-bearing bilateral report ready to compare.
+type PrivateReview struct {
+	Report Report
+	sides  [2]assessment
+}
+
+// ReadPrivate accepts exactly the private reports that Diff can join.
+func ReadPrivate(input io.Reader) (PrivateReview, error) {
 	var r Report
+	sides, err := decodeReview(input, &r, privateReviewLimit)
+	if err != nil {
+		return PrivateReview{}, err
+	}
+	return PrivateReview{r, sides}, nil
+}
+
+// ReadPrevious also rejects a review whose resources omit required fields or
+// contradict their own findings. Defaults would hide a former blocker.
+func ReadPrevious(input io.Reader) (PrivateReview, error) {
+	var r Report
+	sides, err := decodeReview(input, &r, privateReviewLimit, nodeDecoder)
+	if err != nil {
+		return PrivateReview{}, err
+	}
+	for i, side := range []*Report{&r, r.Destination} {
+		if slices.ContainsFunc(side.Reasons, Blocks) != (side.ExitCode != 0) || !consistent(&r, side, i == 1) {
+			return PrivateReview{}, errInconsistent
+		}
+		for i := range side.Nodes {
+			if n := &side.Nodes[i]; n.Blocked != slices.ContainsFunc(n.Reasons, Blocks) || n.Blocked && n.Item != 0 && side.ExitCode == 0 {
+				return PrivateReview{}, errInconsistent
+			}
+		}
+	}
+	return PrivateReview{r, sides}, nil
+}
+
+// IndexReview prepares a report built in memory. It applies the checks of
+// ReadPrivate that such a report can fail.
+func IndexReview(r Report) (PrivateReview, error) {
+	sides, err := index(&r)
+	if err != nil {
+		return PrivateReview{}, err
+	}
+	return PrivateReview{r, sides}, nil
+}
+
+var nodeDecoder = json.UnmarshalFromFunc(func(d *jsontext.Decoder, n *Node) error {
+	type fields Node
+	wire := struct {
+		*fields
+		Ownership  *string   `json:"ownership"`
+		Dependents *int      `json:"dependents"`
+		Stage      *int      `json:"stage"`
+		States     *[]int    `json:"states"`
+		Reasons    *[]string `json:"reasons"`
+		Blocked    *bool     `json:"blocked"`
+	}{fields: (*fields)(n)}
+	if err := json.UnmarshalDecode(d, &wire); err != nil {
+		return err
+	}
+	if wire.Ownership == nil || wire.Dependents == nil || wire.Stage == nil || wire.States == nil || wire.Reasons == nil || wire.Blocked == nil {
+		return errInvalidAssessment
+	}
+	n.Ownership, n.Dependents, n.Stage = *wire.Ownership, *wire.Dependents, *wire.Stage
+	n.States, n.Reasons, n.Blocked = *wire.States, *wire.Reasons, *wire.Blocked
+	return nil
+})
+
+// Track transport failures separately from syntax errors. A reader can return
+// an error with its last bytes, even if those bytes complete a valid review.
+type reviewReader struct {
+	io.LimitedReader
+	failed bool
+}
+
+func (r *reviewReader) Read(p []byte) (int, error) {
+	n, err := r.LimitedReader.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		r.failed = true
+	}
+	return n, err
+}
+
+func decodeReview(input io.Reader, r *Report, limit int64, extra ...*json.Unmarshalers) ([2]assessment, error) {
+	limited := reviewReader{LimitedReader: io.LimitedReader{R: input, N: limit + 1}}
+	decoders := json.JoinUnmarshalers(append(extra, reviewDecoder)...)
+	err := json.UnmarshalRead(&limited, r, json.RejectUnknownMembers(true), json.WithUnmarshalers(decoders))
+	// A limit inside a token can also look like truncated JSON. Never include
+	// the decoder's input fragments, object keys or the reader's path.
+	var syntax *jsontext.SyntacticError
+	switch {
+	case limited.N == 0:
+		return [2]assessment{}, errors.New("private review exceeds the 512 MiB limit; reduce the review scope")
+	case limited.failed:
+		return [2]assessment{}, errors.New("cannot read private review")
+	case errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.EOF):
+		return [2]assessment{}, errors.New("truncated private review JSON")
+	case errors.As(err, &syntax):
+		return [2]assessment{}, errors.New("invalid JSON in private review")
+	case err != nil:
+		return [2]assessment{}, errInvalidAssessment
+	}
+	return index(r)
+}
+
+func index(r *Report) ([2]assessment, error) {
 	var sides [2]assessment
-	limited := &io.LimitedReader{R: input, N: (512 << 20) + 1}
-	if json.UnmarshalRead(limited, &r, json.RejectUnknownMembers(true), json.WithUnmarshalers(reviewDecoder)) != nil ||
-		limited.N == 0 || r.Version != 2 || r.Destination == nil || r.Destination.Destination != nil || r.Destination.Version != 1 {
+	if r.Version != 2 || r.Destination == nil || r.Destination.Destination != nil || r.Destination.Version != 1 {
 		return sides, errInvalidAssessment
 	}
-	reports := [2]*Report{&r, r.Destination}
+	reports := [2]*Report{r, r.Destination}
 	for i, report := range reports {
 		a, err := indexReview(report, i == 1, reports[1-i].Observation)
 		if err != nil {
@@ -242,22 +370,27 @@ func readReview(input io.Reader) ([2]assessment, error) {
 
 // Diff never compares node numbers, stage numbers or state ordinals as IDs.
 func Diff(before, after io.Reader, show bool) (Progress, error) {
+	old, err := ReadPrivate(before)
+	if err != nil {
+		return Progress{}, err
+	}
+	current, err := ReadPrivate(after)
+	if err != nil {
+		return Progress{}, err
+	}
+	return old.Compare(current, show)
+}
+
+// Compare reports what changed from r to the later review.
+func (r PrivateReview) Compare(after PrivateReview, show bool) (Progress, error) {
 	p := Progress{Version: 1, Events: []Event{}}
-	old, err := readReview(before)
-	if err != nil {
-		return p, err
-	}
-	current, err := readReview(after)
-	if err != nil {
-		return p, err
-	}
 	for i, side := range []string{"source", "destination"} {
-		a, b := old[i], current[i]
+		a, b := r.sides[i], after.sides[i]
 		if a.scope.Account != b.scope.Account || a.scope.Region != b.scope.Region || a.scope.Partition != b.scope.Partition {
 			return Progress{}, errors.New("review scopes changed; compare the same accounts, regions and partitions")
 		}
 		add := func(kind string, n *Node, code int) {
-			e := Event{Side: side, Kind: kind}
+			e := Event{Side: side, Kind: kind, code: code}
 			if n != nil {
 				e.Type = n.Type
 				e.Stage = n.Stage

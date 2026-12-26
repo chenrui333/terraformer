@@ -72,6 +72,12 @@ Use this checklist when cutting a new Terraformer release.
    - expected artifacts and checksums are attached
    - install snippets still match the published artifact names
 
+## Optional review-only binaries
+
+Releases omit `terraformer-review` unless you opt in. To add six assets, first
+run the snapshot with `review_binaries` and `native_smoke` enabled, then follow
+[Opt in to release assets](docs/review-binary.md#opt-in-to-release-assets).
+
 ## Recover a failed tag run
 
 Do not move an existing release tag to repair a workflow failure. After a focused

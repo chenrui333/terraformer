@@ -169,6 +169,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_launch_template`
     * Filter hooks, policies and schedules by `group/name`, for example `--filter=autoscaling_schedule=workers/open`. The provider stores the child name as its ID. Groups and children whose names contain `/` cannot form unambiguous child import IDs. Hooks are standalone, not initial hooks on the group. EKS managed node groups own their backing groups, and ECS owns its managed scaling policies.
     * Terraformer skips launch templates created by the EKS node group service role or tagged `karpenter.k8s.aws/ec2nodeclass`. An exact ID cannot override controller ownership: selecting a managed template, group or child stops the import.
+    * For ambiguous accelerator counts, Terraformer uses `ec2:DescribeLaunchTemplateVersions` on the exact version it refreshed. It preserves an explicit `max = 0` (no accelerators). It skips templates with an unrestricted accelerator count block or a zero minimum for memory or vCPUs because the provider cannot represent those settings. Selecting one by exact ID stops the import.
     * Load balancer attachments use `load_balancers` and `target_group_arns` when those fields cover every traffic source. Groups with VPC Lattice attachments use `traffic_source` instead.
     * Broad imports skip a child scan when AWS reports an unsupported operation on its first read. Access denials, unsupported operations for explicitly selected children, and later-page failures stop the import.
     * CodeDeploy-managed hooks stay with CodeDeploy. Recurring schedules keep the recurrence, time zone and any future start time. Once the start time has passed, Terraformer omits it from configuration because AWS rejects it on update. One-time schedules keep their start time.
@@ -186,6 +187,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_backup_vault_lock_configuration`
     * `aws_backup_vault_notifications`
     * `aws_backup_vault_policy`
+    * Vaults that AWS services own, such as `aws/efs/automatic-backup-vault`, are skipped, as are restore access and local vaults. Selecting one of them, or its policy, notifications or lock configuration, by exact ID stops the import.
 *   `batch`
     * `aws_batch_compute_environment`
     * `aws_batch_job_definition`
@@ -429,6 +431,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_efs_file_system_policy`
     * `aws_efs_mount_target`
     * `aws_efs_replication_configuration`
+    * EFS controls the overwrite protection of a replica, so Terraformer omits `protection` for it.
 *   `eip`
     * `aws_eip`
     * Addresses managed by an AWS service are skipped. A NAT gateway or load balancer owns the association of its addresses.

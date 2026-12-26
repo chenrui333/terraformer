@@ -58,7 +58,7 @@ func TestGraphQuery(t *testing.T) {
 			slices.Reverse(want)
 		}
 		r := query(relationships.Query{Root: want[0], To: want[2], Depth: &two, Reverse: reverse}, left, start, end)
-		if !slices.Equal(r.Path, want) || len(r.Edges) != 4 || !slices.Contains(r.Edges, relationships.Reference{From: left, To: end, Relation: "peer", Inferred: true, CrossAccount: true}) || !reflect.DeepEqual(r.MigrationOrder, []relationships.Group{{Members: []string{left, start}, Cycle: true}}) {
+		if !slices.Equal(r.Path, want) || r.Edges.Len() != 4 || !slices.Contains(slices.Collect(r.Edges.All()), relationships.Reference{From: left, To: end, Relation: "peer", Inferred: true, CrossAccount: true}) || !reflect.DeepEqual(r.MigrationOrder, []relationships.Group{{Members: []string{left, start}, Cycle: true}}) {
 			t.Fatalf("reverse=%t: %+v", reverse, r)
 		}
 	}
@@ -111,7 +111,7 @@ func TestGraphQueryHiddenDependencies(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !reflect.DeepEqual(report.MigrationOrder, tc.want) || len(report.Nodes) != 3 ||
-				slices.ContainsFunc(report.Edges, func(e relationships.Reference) bool { return e.From == prefix+"x" || e.To == prefix+"x" }) {
+				slices.ContainsFunc(slices.Collect(report.Edges.All()), func(e relationships.Reference) bool { return e.From == prefix+"x" || e.To == prefix+"x" }) {
 				t.Fatalf("got %+v, want order %+v without x", report, tc.want)
 			}
 		})
@@ -123,7 +123,7 @@ func TestGraphMermaidLabels(t *testing.T) {
 	r := relationships.Report{
 		Coverage:       map[string]string{"scope\nother": "denied"},
 		Nodes:          []relationships.Node{{Key: key, Ownership: "unknown"}},
-		Edges:          []relationships.Reference{{From: key, To: key, Relation: "a|\"\n<b>%%", Inferred: true}},
+		Edges:          relationships.ReferencesOf(relationships.Reference{From: key, To: key, Relation: "a|\"\n<b>%%", Inferred: true}),
 		MigrationOrder: []relationships.Group{{Members: []string{key}, Cycle: true}},
 	}
 	var out strings.Builder

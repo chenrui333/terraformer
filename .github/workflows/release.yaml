@@ -22,6 +22,10 @@ on:
         description: Run verified snapshot binaries on each native platform (main snapshots only)
         type: boolean
         default: false
+      review_binaries:
+        description: Also build the six optional terraformer-review binaries
+        type: boolean
+        default: false
   push:
     tags:
     - "v[0-9]*.[0-9]*.[0-9]*"
@@ -38,6 +42,9 @@ env:
   GOFLAGS: -p=1
   GORELEASER_VERSION: v2.15.4
   GORELEASER_TIMEOUT: 3h
+  # Tag pushes have no inputs, so they omit terraformer-review unless this
+  # expression changes. See docs/review-binary.md.
+  REVIEW_BINARIES: ${{ inputs.review_binaries || false }}
 
 jobs:
   provider-preflight:
@@ -243,6 +250,14 @@ jobs:
         fi
         go run build/multi-build/main.go
         (cd "$TERRAFORMER_BUILD_OUTPUT_DIR" && sha256sum terraformer-* > SHA256SUMS)
+        if [[ "$REVIEW_BINARIES" == true ]]; then
+          suffix=""
+          [[ "$TERRAFORMER_BUILD_GOOS" != windows ]] || suffix=.exe
+          mkdir -p .goreleaser-extra/review-binaries
+          GOOS="$TERRAFORMER_BUILD_GOOS" GOARCH="$TERRAFORMER_BUILD_GOARCH" bash build/build-review.sh \
+            ".goreleaser-extra/review-binaries/terraformer-review-${TERRAFORMER_BUILD_GOOS}-${TERRAFORMER_BUILD_GOARCH}${suffix}"
+          (cd .goreleaser-extra/review-binaries && sha256sum terraformer-* > SHA256SUMS)
+        fi
     - name: Upload provider binaries
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
@@ -257,6 +272,14 @@ jobs:
       with:
         name: all-binaries-${{ matrix.goos }}-${{ matrix.goarch }}
         path: .goreleaser-extra/all-binaries/
+        if-no-files-found: error
+        retention-days: 3
+    - name: Upload review-only binary
+      if: env.REVIEW_BINARIES == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: review-binaries-${{ matrix.goos }}-${{ matrix.goarch }}
+        path: .goreleaser-extra/review-binaries/
         if-no-files-found: error
         retention-days: 3
 
@@ -302,6 +325,14 @@ jobs:
         pattern: all-binaries-*
         path: .goreleaser-extra/all-binaries
         merge-multiple: false
+    - &download-review-binaries
+      name: Download review-only binaries
+      if: env.REVIEW_BINARIES == 'true'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: review-binaries-*
+        path: .goreleaser-extra/review-binaries
+        merge-multiple: false
     - name: Verify release assets
       run: MODE=snapshot bash "$VERIFIER_ROOT/.github/scripts/release-prebuilt-assets.sh"
       env:
@@ -339,6 +370,7 @@ jobs:
     needs: snapshot
     permissions:
       actions: read
+      contents: read
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -411,6 +443,27 @@ jobs:
                         raise SystemExit(f"{name} is missing command {key}")
                 print(f"Verified {name}: {expected}")
         PY
+    - name: Check out the review smoke test
+      if: env.REVIEW_BINARIES == 'true'
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        path: source
+        sparse-checkout: .github/scripts
+        persist-credentials: false
+    - name: Download verified review-only binary
+      if: env.REVIEW_BINARIES == 'true'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: review-binaries-${{ matrix.target }}
+        path: binaries/review
+    - name: Exercise the review-only binary
+      if: env.REVIEW_BINARIES == 'true'
+      shell: bash
+      env:
+        TARGET: ${{ matrix.target }}
+      run: |
+        if [[ "$RUNNER_OS" == Windows ]]; then py=python; else py=python3; fi
+        "$py" -B source/.github/scripts/smoke-review.py binaries/review "$TARGET" "snapshot-${GITHUB_SHA::8}" "$GITHUB_SHA"
 
   release:
     name: Release
@@ -449,6 +502,7 @@ jobs:
         pattern: all-binaries-*
         path: .goreleaser-extra/all-binaries
         merge-multiple: false
+    - *download-review-binaries
     - name: Publish release
       run: MODE=release bash "$VERIFIER_ROOT/.github/scripts/release-prebuilt-assets.sh"
       env:

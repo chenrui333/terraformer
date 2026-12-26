@@ -21,7 +21,7 @@ func (r *Report) dependencies(graph relationships.Report, index map[string]int, 
 		}
 		reverse = make([][]int, len(outgoing))
 	}
-	for _, ref := range graph.Edges {
+	for ref := range graph.Edges.All() {
 		from, to := index[ref.From], index[ref.To]
 		e := Edge{From: from, To: to, Inferred: ref.Inferred, CrossAccount: ref.CrossAccount}
 		r.Edges = append(r.Edges, e)

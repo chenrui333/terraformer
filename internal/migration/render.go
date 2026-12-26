@@ -5,6 +5,8 @@ package migration
 import (
 	"bufio"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -15,7 +17,8 @@ import (
 // names and free-form strings cannot become Markdown or graph directives.
 func (r Report) Render(w io.Writer, format string) error {
 	if format == "json" {
-		return json.NewEncoder(w).Encode(r)
+		// Same bytes as json.Encoder, which would first buffer all of them.
+		return jsonv2.MarshalEncode(jsontext.NewEncoder(w, json.DefaultOptionsV1()), r)
 	}
 	out := bufio.NewWriter(w)
 	switch format {

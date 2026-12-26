@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	dms "github.com/aws/aws-sdk-go-v2/service/databasemigrationservice"
+	dmsschemas "github.com/aws/aws-sdk-go-v2/service/databasemigrationservice/schemas"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	dbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/elasticache"
@@ -46,7 +47,7 @@ func inventoryStorageTables(ctx context.Context, cfg aws.Config, account string,
 				c.Status = inventory.Incomplete
 				continue
 			}
-			r := inventory.Resource{ID: id, Name: id, Ownership: "unknown"}
+			r := inventory.Resource{ID: id, Name: id, Ownership: "unknown", Config: map[string]string{"replica_count": strconv.Itoa(len(v.ReplicationGroup))}}
 			local := false
 			for _, replica := range v.ReplicationGroup {
 				region := aws.ToString(replica.RegionName)
@@ -109,6 +110,10 @@ func inventoryStorageCache(ctx context.Context, cfg aws.Config, account string, 
 				fields := storageEngine(v.Engine, v.EngineVersion, v.CacheClusterStatus)
 				fields["node_type"] = aws.ToString(v.CacheNodeType)
 				dataBool(fields, "transit_encryption_enabled", v.TransitEncryptionEnabled)
+				dataBool(fields, "at_rest_encryption_enabled", v.AtRestEncryptionEnabled)
+				dataInt(fields, "num_cache_nodes", v.NumCacheNodes, false)
+				// Memcached has no snapshots.
+				dataInt(fields, "snapshot_retention_limit", v.SnapshotRetentionLimit, aws.ToString(v.Engine) == "memcached")
 				r := s.observe(id, v.ARN, "elasticache", "cluster:"+id, false, fields)
 				dataLink(r, "replication-group", "aws_elasticache_replication_group", aws.ToString(v.ReplicationGroupId))
 				dataLink(r, "subnet-group", "aws_elasticache_subnet_group", aws.ToString(v.CacheSubnetGroupName))
@@ -192,7 +197,8 @@ func inventoryStorageSearch(ctx context.Context, cfg aws.Config, account string,
 }
 
 func inventoryStorageEvents(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
-	db := (*databasemigrationserviceSDKReader)(dms.NewFromConfig(cfg))
+	var flags sdkFlags
+	db := (*databasemigrationserviceSDKReader)(dms.NewFromConfig(cfg, func(o *dms.Options) { o.Protocol = flags.wrap(o.Protocol) }))
 	return inventoryPages(ctx, c, func(token *string) (*string, error) {
 		p, err := db.DescribeEventSubscriptions(ctx, &dms.DescribeEventSubscriptionsInput{Marker: token})
 		if err != nil {
@@ -208,7 +214,8 @@ func inventoryStorageEvents(ctx context.Context, cfg aws.Config, account string,
 				continue
 			}
 			source := aws.ToString(v.SourceType)
-			r := inventory.Resource{ID: id, Name: id, Ownership: "unknown", Config: map[string]string{"enabled": strconv.FormatBool(v.Enabled), "source_type": source, "status": aws.ToString(v.Status)}}
+			r := inventory.Resource{ID: id, Name: id, Ownership: "unknown", Config: map[string]string{"source_type": source, "status": aws.ToString(v.Status)}}
+			flags.set(r.Config, "enabled", dmsschemas.EventSubscription_Enabled, len(p.EventSubscriptionsList), v.Enabled)
 			if owner != account {
 				r.Ownership, r.OwnerAccount = "external", owner
 				r.Evidence = []string{"foreign-account"}

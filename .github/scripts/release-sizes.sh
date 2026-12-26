@@ -15,7 +15,9 @@ wc -c terraformer-* | awk '$2 != "total" {print $2 "\t" $1}' > ../sizes.tsv
     {
       n=split($1, parts, "-")
       target=parts[n-1] "-" parts[n]; sub(/\.exe$/, "", target)
-      family=($1 ~ /^terraformer-all-/ ? "all" : "provider")
+      family="provider"
+      if ($1 ~ /^terraformer-all-/) family="all"
+      if ($1 ~ /^terraformer-review-/) family="review"
       expected[family "-binaries-" target]=target
       raw[target]+=$2; count[target]++; raw["Total"]+=$2; count["Total"]++
     }

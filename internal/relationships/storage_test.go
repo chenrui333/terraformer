@@ -42,14 +42,14 @@ func TestStorageMembershipMigration(t *testing.T) {
 				}
 			}
 			full, err := Build(snapshots, nil, "", false)
-			if err != nil || len(full.Edges) != 3 {
+			if err != nil || full.Edges.Len() != 3 {
 				t.Fatalf("lost inventory relationships: %+v, %v", full, err)
 			}
 			r, err := BuildMigration(snapshots)
-			if err != nil || len(r.Edges) != 2 || len(r.MigrationOrder) != 2 {
+			if err != nil || r.Edges.Len() != 2 || len(r.MigrationOrder) != 2 {
 				t.Fatalf("membership caused a migration cycle: %+v, %v", r, err)
 			}
-			for _, edge := range r.Edges {
+			for edge := range r.Edges.All() {
 				if edge.To != "aws/"+account+"/"+region+"/"+tc.child+"/missing" && edge.Relation != tc.keep {
 					t.Fatalf("wrong prerequisite retained: %+v", edge)
 				}

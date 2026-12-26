@@ -23,7 +23,13 @@ func TestCompositeAliasClaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := r.OutsideStates("210987654321", "us-west-2", "aws_s3_bucket_versioning", "audit-logs"); !slices.Equal(got, []int{1}) {
+	if got := outsideStates(&r, "210987654321", "us-west-2", "aws_s3_bucket_versioning", "audit-logs"); !slices.Equal(got, []int{1}) {
 		t.Fatalf("lost versioning owner: %v", got)
 	}
+}
+
+func outsideStates(r *Report, account, region, kind, id string) []int {
+	col := inventory.Collection{Type: kind, Status: inventory.Complete, Resources: []inventory.Resource{{ID: id}}}
+	states, _ := r.OutsideClaims(&col)(account, region, id)
+	return states
 }

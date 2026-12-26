@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -17,9 +16,11 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
 
-var accountNumber = regexp.MustCompile(`^[0-9]{12}$`)
+var accountNumber = lazyregexp.New(`^[0-9]{12}$`)
 
 type verifiedSession struct {
 	cfg       aws.Config

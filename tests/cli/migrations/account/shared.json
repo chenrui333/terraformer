@@ -21,7 +21,8 @@
           ],
           "config": {
             "cidr": "10.44.0.0/16",
-            "tenancy": "default"
+            "tenancy": "default",
+            "secondary_cidrs": "(not set)"
           }
         }
       ]

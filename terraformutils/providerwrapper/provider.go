@@ -33,6 +33,10 @@ import (
 // DefaultDataDir is the default directory for storing local data.
 const DefaultDataDir = ".terraform"
 
+// MetaKeyImportDefaultFalse names a configuration-only boolean that discovery
+// seeds as false but the provider cannot recover from the remote API.
+const MetaKeyImportDefaultFalse = "import_default_false"
+
 const kubernetesManifestResourceType = "kubernetes_manifest"
 
 type ProviderWrapper struct {
@@ -416,7 +420,7 @@ func (p *ProviderWrapper) importResourceState(resourceType string, state *tfcomp
 	// Retry reads of the same typed import seed, never the import itself.
 	req := providerproto.ReadResourceRequest{
 		TypeName:        resourceType,
-		PriorState:      seed.State,
+		PriorState:      importPriorState(seed.State, state),
 		Private:         seed.Private,
 		CurrentIdentity: seed.Identity,
 		Timeout:         5 * time.Minute,
@@ -428,6 +432,24 @@ func (p *ProviderWrapper) importResourceState(resourceType string, state *tfcomp
 		return providerproto.ReadResourceResponse{}, fmt.Errorf("read imported resource: %w", err)
 	}
 	return verified, nil
+}
+
+// Let the provider verify the same safe default as on a direct read. Never
+// merge arbitrary discovery attributes or replace an explicit imported value.
+func importPriorState(imported cty.Value, discovery *tfcompat.InstanceState) cty.Value {
+	if discovery == nil {
+		return imported
+	}
+	key, _ := discovery.Meta[MetaKeyImportDefaultFalse].(string)
+	if key == "" || discovery.Attributes[key] != "false" || !imported.Type().HasAttribute(key) {
+		return imported
+	}
+	if value := imported.GetAttr(key); value.Type() != cty.Bool || !value.IsNull() {
+		return imported
+	}
+	attrs := imported.AsValueMap()
+	attrs[key] = cty.False
+	return cty.ObjectVal(attrs)
 }
 
 func preserveKubernetesManifestID(resourceType string, next *tfcompat.InstanceState, previous *tfcompat.InstanceState) {

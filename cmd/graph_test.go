@@ -17,6 +17,15 @@ import (
 	"github.com/chenrui333/terraformer/internal/relationships"
 )
 
+// The command's JSON contract, decoded separately from the compact report.
+type graphOutput struct {
+	Coverage       map[string]string         `json:"coverage"`
+	Nodes          []relationships.Node      `json:"nodes"`
+	Edges          []relationships.Reference `json:"edges"`
+	MigrationOrder []relationships.Group     `json:"migration_order"`
+	Path           []string                  `json:"path"`
+}
+
 func TestGraphCommand(t *testing.T) {
 	dir := t.TempDir()
 	input := func(name, body string) string {
@@ -51,7 +60,7 @@ func TestGraphCommand(t *testing.T) {
 	if raw != execute(false, b, a) {
 		t.Fatal("input order affected JSON")
 	}
-	var report relationships.Report
+	var report graphOutput
 	if err := json.Unmarshal([]byte(raw), &report); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +97,7 @@ func TestGraphCommand(t *testing.T) {
 			t.Fatal(got)
 		}
 		if format == "json" {
-			var r relationships.Report
+			var r graphOutput
 			if err := json.Unmarshal([]byte(got), &r); err != nil || !slices.Equal(r.Path, []string{peer, sg}) || len(r.Edges) != 1 || !r.Edges[0].CrossAccount {
 				t.Fatal(got)
 			}
@@ -150,7 +159,7 @@ func TestGraphClusterScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(report.Edges) != 1 || report.Edges[0].CrossAccount || report.Edges[0].From != "kubernetes/cluster/west/ServiceAccount/ns%2Fapp" {
+	if edges := slices.Collect(report.Edges.All()); len(edges) != 1 || edges[0].CrossAccount || edges[0].From != "kubernetes/cluster/west/ServiceAccount/ns%2Fapp" {
 		t.Fatal(report)
 	}
 	service.Links[0].Account = ""
@@ -197,10 +206,10 @@ func TestGraphSharedAWSOwner(t *testing.T) {
 		return r
 	}
 	r := build(shared)
-	if len(r.Nodes) != 3 || !slices.Contains(r.Nodes, relationships.Node{Key: vpc, Ownership: "unknown", Dependents: 2}) || len(r.Edges) != 2 {
+	if len(r.Nodes) != 3 || !slices.Contains(r.Nodes, relationships.Node{Key: vpc, Ownership: "unknown", Dependents: 2}) || r.Edges.Len() != 2 {
 		t.Fatal(r)
 	}
-	for _, edge := range r.Edges {
+	for edge := range r.Edges.All() {
 		if edge.To != vpc || !edge.CrossAccount || !edge.Inferred {
 			t.Fatal(edge)
 		}
@@ -246,9 +255,9 @@ func TestGraphGeneratedSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []relationships.Group{{Members: []string{key(external)}}, {Members: []string{key("Deployment.apps")}}}
-	if !reflect.DeepEqual(r.MigrationOrder, want) || !slices.Contains(r.Edges, relationships.Reference{
+	if !reflect.DeepEqual(r.MigrationOrder, want) || !slices.Contains(slices.Collect(r.Edges.All()), relationships.Reference{
 		From: key("Secret"), To: key(external), Relation: "generated-by", Inferred: true,
-	}) || !slices.ContainsFunc(r.Edges, func(e relationships.Reference) bool { return e.CrossAccount && e.Relation == "role" }) {
+	}) || !slices.ContainsFunc(slices.Collect(r.Edges.All()), func(e relationships.Reference) bool { return e.CrossAccount && e.Relation == "role" }) {
 		t.Fatal(r)
 	}
 }

@@ -3,12 +3,15 @@
   "collections": [
     {"type": "aws_eks_node_group", "status": "complete", "resources": [
       {"id": "west-green:workers", "name": "workers", "ownership": "account",
-       "config": {"version": "1.34", "capacity_type": "SPOT", "ami_type": "AL2023_x86_64_STANDARD"},
+       "config": {"version": "1.34", "capacity_type": "SPOT", "ami_type": "AL2023_x86_64_STANDARD",
+        "min_size": "2", "max_size": "6", "disk_size": "(not set)", "instance_types": "(not set)"},
        "links": [{"relation": "cluster", "type": "aws_eks_cluster", "id": "west-green", "account": "222222222222", "region": "us-west-2"}]}
     ]},
     {"type": "aws_eks_cluster", "status": "complete", "resources": [
       {"id": "west-green", "ownership": "account",
-       "config": {"version": "1.35", "authentication_mode": "API", "endpoint_public_access": "false", "endpoint_private_access": "true"}}
+       "config": {"version": "1.35", "authentication_mode": "API", "endpoint_public_access": "false", "endpoint_private_access": "true",
+        "public_access_cidrs": "(not set)", "deletion_protection": "true", "support_type": "STANDARD", "ip_family": "ipv4",
+        "enabled_log_types": "audit,authenticator", "secrets_kms_encryption": "true"}}
     ]}
   ]
 }

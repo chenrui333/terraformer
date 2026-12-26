@@ -1,5 +1,104 @@
 # Changelog
 
+## 0.20.0 — 2026-12-26
+
+Check a planned migration in CI with one offline command, and get usable
+answers for more AWS resources. This release also fixes imports that planned
+to change or replace healthy resources.
+
+### Assess a migration in CI
+
+* [`terraformer assess`](docs/assurance.md) reads one manifest of inventories,
+  states, mappings and decisions, and prints a redacted JSON or Markdown
+  verdict. It needs no credentials or network.
+* Readiness and change are separate. An unchanged migration that is still
+  blocked stays `blocked`.
+* Choose what fails the job with `--fail-on`, for example `new-blockers` or
+  `ownership-conflicts`. Exit 7 means a requested gate failed or could not
+  be evaluated. Exit 1 means the command failed. Exit 0 means the requested
+  gates passed or none were requested; it does not mean the migration is safe.
+* [Walkthroughs](docs/migration-walkthroughs.md) rehearse network, database,
+  S3, DNS, event, interrupted and dual-running migrations.
+
+### Know more about AWS resources
+
+* All 121 discovery types can match Terraform state, including SQS queues,
+  EventBridge rules, scaling policies, target attachments and endpoint
+  permissions.
+* Comparison covers 418 settings, up from 288. Of the 121 inventory types,
+  115 have no-change plan tests.
+* 233 importable AWS types now have a real provider test that plans no change
+  in Terraform and OpenTofu, up from 207.
+* [Adoption](docs/adoption.md) can propose imports for 12 types and moves for
+  13. It withholds them for objects that another controller manages. A
+  `manager_unverified` note means that discovery could not rule out another
+  manager, so check first.
+
+### Fixed imports
+
+* **OpenSearch outbound connections:** the first plan no longer destroys and
+  recreates them.
+* **AWS Backup, DMS serverless, EFS replicas, launch templates, ECS capacity
+  providers and Route 53 health checks:** the tested configurations no longer
+  plan changes. If a launch template's accelerator limit is ambiguous,
+  discovery checks the exact version with `ec2:DescribeLaunchTemplateVersions`.
+  An explicit zero maximum still excludes accelerators. Terraformer skips
+  unrestricted accelerator blocks and zero memory or vCPU minima that the
+  provider cannot represent. Selecting such a template by exact ID fails.
+* **Route 53:** TXT records with SPF macros such as `%{i}` no longer stop the import.
+* **New Relic:** discovery reads the region set by `--region` or
+  `NEW_RELIC_REGION`. It always read US before.
+* **IBM Cloud:** 0.19.0 could silently omit later pages of IAM, VPC, Transit
+  Gateway, Private DNS and CIS lists, and skip endpoint gateways. Imports now
+  stop on repeated cursors and detectable gaps. Resources with colliding
+  names, including endpoint gateways, their IPs and address prefixes, can
+  now have ID-qualified Terraform addresses.
+
+### Faster and smaller
+
+* In a [controlled comparison](https://github.com/chenrui333/terraformer/actions/runs/51926442910)
+  with 0.19.0, fresh replay of 100,000 resources used 445 MiB instead of
+  595 MiB and took 2.50 seconds instead of 3.07. Replay output was byte-identical.
+* A graph of 1,000,000 dense observations peaks at 839 MiB instead of 1,299 MiB.
+* `terraformer version` took 41 ms instead of 60 ms in the full binary.
+* The Linux amd64 binaries are 332 MiB for all providers and 21.8 MiB for
+  New Relic alone.
+
+### Upgrading from 0.19.0
+
+1. Regenerate saved plans in a new directory. A plan only runs with the
+   version that made it.
+2. Collect both AWS inventories again before you compare them. Settings that
+   AWS reports as unset are now recorded as `(not set)`. Older snapshots lack
+   the new settings, so those types report `insufficient_discovery`.
+3. Check ownership again. Objects with a controller's tags are now external
+   and need an explicit mapping.
+4. Upgrade private review readers before writers. 0.19.0 rejects new fields
+   such as `claims`. Older reviews may lack evidence needed to evaluate
+   a gate. Keep identity-bearing reports private and within 512 MiB. If a
+   review exceeds this limit, reduce its scope rather than changing the
+   inventory format. Split reviews cannot establish cross-scope ownership.
+5. Regenerate IBM Cloud imports in a fresh directory. Compare IDs and
+   addresses with existing state and review the plan for newly discovered
+   resources or replacements before making any change.
+6. If `NEW_RELIC_REGION` is set to `EU`, imports now read EU. Unknown regions
+   stop the import.
+
+To roll back, reinstall 0.19.0 and use its saved plans and private reviews,
+not files produced by 0.20.0. Preserve both sets separately. Reverting the
+binary does not undo changes already made to infrastructure or state.
+
+### Known limits
+
+* Generated New Relic configuration does not record the region. Keep the
+  variable set when you run Terraform.
+* The review-only binary is not part of this release's downloads. [Build it
+  from source](docs/review-binary.md).
+* A clean assessment covers only the evidence you supply. It never authorizes
+  an apply or a deletion.
+
+**Full Changelog**: https://github.com/chenrui333/terraformer/compare/v0.19.0...v0.20.0
+
 ## 0.19.0 — 2026-12-26
 
 Check who owns each resource on both sides of a migration, record what you

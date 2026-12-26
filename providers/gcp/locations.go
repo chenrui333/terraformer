@@ -4,15 +4,16 @@ package gcp
 
 import (
 	"errors"
-	"regexp"
 	"strings"
 
 	"google.golang.org/api/compute/v1"
+
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
 
 // Compute regions look like us-central1 or northamerica-northeast2. Global,
 // multi-region and dual-region locations (us, europe, nam4) do not.
-var computeRegion = regexp.MustCompile(`^[a-z]+(-[a-z]+)+[0-9]+$`)
+var computeRegion = lazyregexp.New(`^[a-z]+(-[a-z]+)+[0-9]+$`)
 
 // A regional pass owns its region. The global pass owns every location that
 // no --regions value can select, so nothing is imported twice or left out.

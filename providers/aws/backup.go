@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/backup"
 	backuptypes "github.com/aws/aws-sdk-go-v2/service/backup/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 )
 
 const (
@@ -175,6 +176,10 @@ func (g *BackupGenerator) addBackupVaultResources(svc *backupSDKReader, vault ba
 	if name == "" {
 		return nil
 	}
+	// The provider rejects these names, and nobody can change the vaults.
+	if strings.HasPrefix(name, "aws/") {
+		return g.skipBackupVault(name, "an AWS service owns this vault")
+	}
 
 	switch vault.VaultType {
 	case backuptypes.VaultTypeLogicallyAirGappedBackupVault:
@@ -182,9 +187,8 @@ func (g *BackupGenerator) addBackupVaultResources(svc *backupSDKReader, vault ba
 		if ok && g.shouldAppendBackupResource(backupLogicallyAirGappedVaultResourceType, resource) {
 			g.Resources = append(g.Resources, resource)
 		}
-	case backuptypes.VaultTypeRestoreAccessBackupVault:
-		// Restore access backup vaults are AWS-managed vault views, not a Terraform resource shape.
-		return nil
+	case backuptypes.VaultTypeRestoreAccessBackupVault, backuptypes.VaultTypeLocalBackupVault:
+		return g.skipBackupVault(name, "the provider only reads standard vaults")
 	default:
 		resource := newBackupVaultResource(name)
 		if g.shouldAppendBackupResource(backupVaultResourceType, resource) {
@@ -211,16 +215,31 @@ func (g *BackupGenerator) addBackupVaultResources(svc *backupSDKReader, vault ba
 	return nil
 }
 
+// Excluding a vault also withholds its children, which share its ID.
+func (g *BackupGenerator) skipBackupVault(name, reason string) error {
+	for _, kind := range []string{backupVaultPolicyResourceType, backupVaultNotificationsResourceType, backupVaultLockConfigurationResourceType} {
+		if awsTypedIDFilterValues(g.Filter, kind)[name] {
+			if err := g.skipResource(kind, name, reason); err != nil {
+				return err
+			}
+		}
+	}
+	return g.skipResource(backupVaultResourceType, name, reason)
+}
+
 func newBackupVaultResource(name string) terraformutils.Resource {
-	return terraformutils.NewResource(
+	resource := terraformutils.NewResource(
 		name,
 		name,
 		"aws_backup_vault",
 		"aws",
-		map[string]string{"name": name},
+		// The deletion preference is not returned by AWS Backup.
+		map[string]string{"name": name, "force_destroy": "false"},
 		backupAllowEmptyValues,
 		map[string]interface{}{},
 	)
+	resource.InstanceState.Meta = map[string]any{providerwrapper.MetaKeyImportDefaultFalse: "force_destroy"}
+	return resource
 }
 
 func newBackupLogicallyAirGappedVaultResource(vault backuptypes.BackupVaultListMember) (terraformutils.Resource, bool) {

@@ -114,6 +114,11 @@ func (row *capability) probeComparison(kind string, spec inventory.Capability) e
 		if err != nil {
 			return err
 		}
+		resource.Config[field] = inventory.NotSet
+		none, err := observation(snapshot)
+		if err != nil {
+			return err
+		}
 		delete(resource.Config, field)
 		absent, err := observation(snapshot)
 		if err != nil {
@@ -125,6 +130,7 @@ func (row *capability) probeComparison(kind string, spec inventory.Capability) e
 		// omission on both sides counts as unobserved without a finding.
 		equal := len(spec.Fields) - 1
 		unknown := comparison.Parity{Equal: equal, Unknown: 1}
+		drift := comparison.Parity{Equal: equal, Drift: 1}
 		for _, tc := range []struct {
 			name        string
 			left, right inventory.Snapshot
@@ -132,7 +138,12 @@ func (row *capability) probeComparison(kind string, spec inventory.Capability) e
 			readiness   string
 			signal      string
 		}{
-			{"changed", baseline, changed, comparison.Parity{Equal: equal, Drift: 1}, "review_changes", "drift"},
+			{"changed", baseline, changed, drift, "review_changes", "drift"},
+			{"both not set", none, none, comparison.Parity{Equal: len(spec.Fields)}, "observations_aligned", ""},
+			{"left not set", none, baseline, drift, "review_changes", "drift"},
+			{"right not set", baseline, none, drift, "review_changes", "drift"},
+			{"not set and absent", none, absent, unknown, "incomplete", "unknown"},
+			{"blank and not set", blank, none, unknown, "incomplete", "unknown"},
 			{"left absent", absent, baseline, unknown, "incomplete", "unknown"},
 			{"right absent", baseline, absent, unknown, "incomplete", "unknown"},
 			{"both absent", absent, absent, comparison.Parity{Equal: equal, Unobserved: 1}, "partial_projection", ""},

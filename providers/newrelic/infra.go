@@ -6,14 +6,13 @@ import (
 	"fmt"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	newrelic "github.com/newrelic/newrelic-client-go/v2/newrelic"
 )
 
 type InfraGenerator struct {
 	NewRelicService
 }
 
-func (g *InfraGenerator) createAlertInfraConditionResources(client *newrelic.NewRelic) error {
+func (g *InfraGenerator) createAlertInfraConditionResources(client *apiClient) error {
 	alertPolicies, err := client.Alerts.ListPolicies(nil)
 	if err != nil {
 		return err
@@ -41,7 +40,7 @@ func (g *InfraGenerator) createAlertInfraConditionResources(client *newrelic.New
 }
 
 func (g *InfraGenerator) InitResources() error {
-	client, err := g.Client()
+	client, err := g.newClient()
 	if err != nil {
 		return err
 	}

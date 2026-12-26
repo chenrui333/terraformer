@@ -10,6 +10,7 @@ import (
 func TestNewRelicProviderInitHandlesMissingRegionArg(t *testing.T) {
 	t.Setenv("NEW_RELIC_API_KEY", "")
 	t.Setenv("NEW_RELIC_ACCOUNT_ID", "")
+	t.Setenv("NEW_RELIC_REGION", "")
 
 	var provider NewRelicProvider
 	if err := provider.Init([]string{"api-key", "123"}); err != nil {
@@ -42,6 +43,7 @@ func TestNewRelicProviderInitUsesEnvForEmptyArgs(t *testing.T) {
 func TestNewRelicProviderInitPrefersArgAccountIDOverInvalidEnv(t *testing.T) {
 	t.Setenv("NEW_RELIC_API_KEY", "")
 	t.Setenv("NEW_RELIC_ACCOUNT_ID", "not-a-number")
+	t.Setenv("NEW_RELIC_REGION", "")
 
 	var provider NewRelicProvider
 	if err := provider.Init([]string{"api-key", "123"}); err != nil {

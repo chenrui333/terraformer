@@ -49,7 +49,10 @@ func TestInventoryMessagingQueue(t *testing.T) {
 					}
 					return sqsDiscoveryResponse(200, `{"QueueUrls":["`+url+`"]}`)
 				case "AmazonSQS.GetQueueAttributes":
-					if req.QueueURL != msgURL || len(req.AttributeNames) != 2 || !slices.Contains(req.AttributeNames, "QueueArn") || !slices.Contains(req.AttributeNames, "RedrivePolicy") {
+					broad := slices.ContainsFunc(req.AttributeNames, func(name string) bool {
+						return name == "All" || name == "Policy" || name == "RedriveAllowPolicy" || name == "ContentBasedDeduplication"
+					})
+					if req.QueueURL != msgURL || broad || !slices.Contains(req.AttributeNames, "QueueArn") || !slices.Contains(req.AttributeNames, "RedrivePolicy") {
 						t.Fatal("unsafe or overly broad queue read")
 					}
 					if mode == "denied" {

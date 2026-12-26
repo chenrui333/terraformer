@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -537,6 +538,9 @@ func (g *EcsGenerator) PostConvertHook() error {
 				delete(r.Item, "propagate_tags")
 			}
 			delete(r.Item, "iam_role")
+		case "aws_ecs_capacity_provider":
+			removeECSUnlimitedRanges(r.Item)
+			continue
 		case "aws_ecs_daemon":
 		default:
 			continue
@@ -546,6 +550,25 @@ func (g *EcsGenerator) PostConvertHook() error {
 		}
 	}
 	return nil
+}
+
+// The provider reads an omitted limit as zero, but these ranges start at one.
+// Zero is a real limit for other ranges, such as the number of accelerators.
+func removeECSUnlimitedRanges(item map[string]any) {
+	for _, path := range []string{"managed_instances_provider", "instance_launch_template", "instance_requirements"} {
+		blocks, _ := item[path].([]any)
+		if len(blocks) == 0 {
+			return
+		}
+		item, _ = blocks[0].(map[string]any)
+	}
+	for _, name := range []string{"vcpu_count", "memory_mib", "network_interface_count"} {
+		blocks, _ := item[name].([]any)
+		for _, block := range blocks {
+			limits, _ := block.(map[string]any)
+			maps.DeleteFunc(limits, func(_ string, limit any) bool { return limit == "0" })
+		}
+	}
 }
 
 func ecsTaskSetImportID(taskSetID, service, cluster string) string {

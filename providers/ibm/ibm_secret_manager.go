@@ -6,8 +6,6 @@ import (
 	"os"
 
 	bluemix "github.com/IBM-Cloud/bluemix-go"
-	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev1/catalog"
-	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev2/controllerv2"
 	"github.com/IBM-Cloud/bluemix-go/session"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
@@ -19,7 +17,7 @@ type SecretsManagerGenerator struct {
 func (g SecretsManagerGenerator) loadSM(smID, smName, servicePlan string, timeout map[string]string) terraformutils.Resource {
 	resources := terraformutils.NewResource(
 		smID,
-		normalizeResourceName(smName, true),
+		normalizeResourceName(smName, false),
 		"ibm_resource_instance",
 		"ibm",
 		map[string]string{
@@ -42,29 +40,7 @@ func (g *SecretsManagerGenerator) InitResources() error {
 		return err
 	}
 
-	// Client creation
-	catalogClient, err := catalog.New(sess)
-	if err != nil {
-		return err
-	}
-
-	controllerClient, err := controllerv2.New(sess)
-	if err != nil {
-		return err
-	}
-
-	// Get ServiceID of secret manager service
-	serviceID, err := catalogClient.ResourceCatalog().FindByName("secrets-manager", true)
-	if err != nil {
-		return err
-	}
-
-	query := controllerv2.ServiceInstanceQuery{
-		ServiceID: serviceID[0].ID,
-	}
-
-	// Get all Secret manager instances
-	smInstances, err := controllerClient.ResourceServiceInstanceV2().ListInstances(query)
+	smInstances, err := serviceInstances(sess, "secrets-manager")
 	if err != nil {
 		return err
 	}
@@ -73,5 +49,5 @@ func (g *SecretsManagerGenerator) InitResources() error {
 		timeout := map[string]string{"create": "15m"}
 		g.Resources = append(g.Resources, g.loadSM(smInstance.ID, smInstance.Name, smInstance.ServicePlanName, timeout))
 	}
-	return nil
+	return g.finishInventory()
 }

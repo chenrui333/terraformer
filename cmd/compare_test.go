@@ -75,8 +75,8 @@ func TestCompareEKSMigration(t *testing.T) {
 	}
 	if r.Compared != 2 || len(r.Migration) != 2 || len(r.Findings) != 2 ||
 		r.Migration[0].Service != "eks" || r.Migration[0].Readiness != "observations_aligned" ||
-		r.Migration[0].Configuration != (comparison.Parity{Equal: 3, Expected: 1}) ||
-		r.Migration[1].Readiness != "review_changes" || r.Migration[1].Configuration != (comparison.Parity{Equal: 2, Drift: 1}) ||
+		r.Migration[0].Configuration != (comparison.Parity{Equal: 9, Expected: 1}) ||
+		r.Migration[1].Readiness != "review_changes" || r.Migration[1].Configuration != (comparison.Parity{Equal: 6, Drift: 1}) ||
 		r.Findings[0].Field != "version" || r.Findings[1].Field != "capacity_type" {
 		t.Fatalf("unexpected scoped EKS comparison: %+v", r)
 	}
@@ -127,10 +127,10 @@ func TestCompareOffline(t *testing.T) {
 	if report.Compared != 3 || !slices.Equal(kinds, []string{"drift:engine_version", "unknown:coverage", "drift:public_ip_on_launch", "expected:cidr"}) {
 		t.Fatalf("unexpected mapping or dependency result: %+v", report)
 	}
-	if len(report.Migration) != 4 || report.Migration[1].Readiness != "incomplete" || report.Migration[3].Configuration != (comparison.Parity{Equal: 1, Expected: 1}) {
+	if len(report.Migration) != 4 || report.Migration[1].Readiness != "incomplete" || report.Migration[3].Configuration != (comparison.Parity{Equal: 2, Expected: 1}) {
 		t.Fatalf("unexpected migration summary: %+v", report.Migration)
 	}
-	if !strings.Contains(human, "aws_vpc: observations_aligned") || !strings.Contains(human, "fields equal=1 expected=1") {
+	if !strings.Contains(human, "aws_vpc: observations_aligned") || !strings.Contains(human, "fields equal=2 expected=1") {
 		t.Fatalf("missing human configuration parity: %s", human)
 	}
 	unmapped := run()

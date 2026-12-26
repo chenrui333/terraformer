@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -57,6 +58,43 @@ func inventoryPages(ctx context.Context, c *inventory.Collection, page func(*str
 		seen[*next] = true
 		token = next
 	}
+}
+
+func dataBool(fields map[string]string, name string, v *bool) {
+	if v != nil {
+		fields[name] = strconv.FormatBool(*v)
+	}
+}
+
+// The none argument follows inventory.SetOptional.
+func dataInt[T int32 | int64](fields map[string]string, name string, v *T, none bool) {
+	var value string
+	if v != nil {
+		value = strconv.FormatInt(int64(*v), 10)
+	}
+	inventory.SetOptional(fields, name, value, none)
+}
+
+func dataFloat(fields map[string]string, name string, v *float64, none bool) {
+	var value string
+	if v != nil {
+		value = strconv.FormatFloat(*v, 'f', -1, 64)
+	}
+	inventory.SetOptional(fields, name, value, none)
+}
+
+// dataSet returns distinct values in a stable order. A blank value or one
+// containing the separator has no unambiguous form, so the set stays unknown.
+func dataSet[S ~string](values []S) string {
+	set := make([]string, len(values))
+	for i, v := range values {
+		if v == "" || strings.Contains(string(v), ",") {
+			return ""
+		}
+		set[i] = string(v)
+	}
+	slices.Sort(set)
+	return strings.Join(slices.Compact(set), ",")
 }
 
 // InventoryTypes lists only sources actually linked into this binary.

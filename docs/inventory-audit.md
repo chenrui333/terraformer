@@ -14,8 +14,9 @@ The scan does not request linked log accounts. A group or vault without an
 owner ARN remains unverified. Foreign owners stay external. Groups under
 `/aws/` or `/aws-managed/`, delivery-class groups, the default vault,
 `aws-` vaults and vaults not confirmed available are not claimed. Service
-vaults under `aws/` and nonstandard vault types are excluded. Missing retention
-values are omitted, not converted to zero. Vault lock bounds do not describe
+vaults under `aws/` and nonstandard vault types are excluded. Retention values
+that AWS does not return are recorded as [`(not set)`](comparison.md#settings-without-a-value),
+not converted to zero. Vault lock bounds do not describe
 the retention period of any individual recovery point.
 
 EC2 does not report a flow log owner. A delivery role, source network or

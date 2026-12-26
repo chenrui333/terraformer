@@ -10,10 +10,10 @@ import (
 	"errors"
 	"io"
 	"os"
-	"regexp"
-	"slices"
 	"strings"
 
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
+	"github.com/chenrui333/terraformer/internal/sorting"
 	"github.com/chenrui333/terraformer/providers/kubernetes/ownership"
 	"k8s.io/apimachinery/pkg/api/validate/content"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -32,8 +32,8 @@ type clusterObservation struct {
 	ownership.Evidence
 }
 
-var apiVersionPattern = regexp.MustCompile(`^([a-z0-9][a-z0-9.-]*/)?[a-z][a-z0-9]*$`)
-var kindPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*$`)
+var apiVersionPattern = lazyregexp.New(`^([a-z0-9][a-z0-9.-]*/)?[a-z][a-z0-9]*$`)
+var kindPattern = lazyregexp.New(`^[A-Za-z][A-Za-z0-9]*$`)
 
 func validObjectName(name string) bool {
 	return name != "" && len(content.IsPathSegmentName(name)) == 0
@@ -90,7 +90,7 @@ func (report *clusterReport) read(path string) error {
 	}
 	// Different served API versions of the same group/kind are not distinct
 	// objects. Do not silently pick one version's ownership evidence.
-	slices.SortFunc(report.Resources, compareObservation)
+	sorting.Func(report.Resources, compareObservation)
 	for i := 1; i < len(report.Resources); i++ {
 		if compareObservation(report.Resources[i-1], report.Resources[i]) == 0 {
 			return errors.New("duplicate Kubernetes identity in snapshot")

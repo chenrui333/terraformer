@@ -40,7 +40,7 @@ func TestSharedParticipantOnly(t *testing.T) {
 		return r
 	}
 	r := build(false, view(b), view(c))
-	if !reflect.DeepEqual(r, build(false, view(c), view(b))) || len(r.Nodes) != 3 || len(r.Edges) != 4 ||
+	if !reflect.DeepEqual(r, build(false, view(c), view(b))) || len(r.Nodes) != 3 || r.Edges.Len() != 4 ||
 		!slices.Contains(r.Nodes, relationships.Node{Key: subnet, Ownership: "unknown"}) {
 		t.Fatal(r)
 	}
@@ -50,7 +50,7 @@ func TestSharedParticipantOnly(t *testing.T) {
 			t.Fatal(r)
 		}
 		for _, relation := range []string{"legacy", "network"} {
-			if !slices.Contains(r.Edges, relationships.Reference{From: subnet, To: target, Relation: relation, Inferred: true, CrossAccount: true}) {
+			if !slices.Contains(slices.Collect(r.Edges.All()), relationships.Reference{From: subnet, To: target, Relation: relation, Inferred: true, CrossAccount: true}) {
 				t.Fatal(r)
 			}
 		}
@@ -108,7 +108,7 @@ func TestSharedRelativeTargets(t *testing.T) {
 	{
 		r := build(false, view(owner), view(participant))
 		if !reflect.DeepEqual(r, build(false, view(participant), view(owner))) || len(r.Nodes) != 5 ||
-			r.Coverage[participantPrefix+"aws_vpc"] != inventory.Denied || !slices.Equal(r.Edges, []relationships.Reference{
+			r.Coverage[participantPrefix+"aws_vpc"] != inventory.Denied || !slices.Equal(slices.Collect(r.Edges.All()), []relationships.Reference{
 			{From: ownerPrefix + "aws_route_table/route", To: ownerPrefix + "aws_ec2_managed_prefix_list/pl", Relation: "destination", Inferred: true},
 			{From: ownerPrefix + "aws_subnet/subnet", To: ownerPrefix + "aws_vpc/vpc", Relation: "legacy", Inferred: true},
 		}) {

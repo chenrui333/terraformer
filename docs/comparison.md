@@ -13,7 +13,7 @@ The report goes to stdout. A successful comparison exits zero, including when it
 
 Within one account and region, only account-owned observations match automatically by resource type and exact provider ID. Across accounts or regions **nothing is paired automatically**, even if names or IDs coincide. Keep AWS partitions separate: version 1 global snapshots do not distinguish partitions. Supply reviewed correspondences from an independent source such as deployment records. A pair says that resources serve the same logical purpose, not that they are the same physical object or have the same owner.
 
-Use explicit pairs for `external` and `unknown` observations even in one scope. A shared resource with `owner_account` also requires the corresponding `left_owner` or `right_owner` on its pair. For example, if only the left VPC belongs to a third account, add `"left_owner": "333333333333"` to the network pair below. The mapping's top-level account remains the **observing** account. Do not set an owner for a row without `owner_account`.
+Use explicit pairs for `external` and `unknown` observations even in one scope. This includes objects whose tags name [another manager](adoption.md#objects-that-another-tool-manages). Older snapshots recorded some of them as account-owned: scan both sides again with the same version. A shared resource with `owner_account` also requires the corresponding `left_owner` or `right_owner` on its pair. For example, if only the left VPC belongs to a third account, add `"left_owner": "333333333333"` to the network pair below. The mapping's top-level account remains the **observing** account. Do not set an owner for a row without `owner_account`.
 
 Example `pairs.json`:
 
@@ -56,7 +56,15 @@ An unresolved link can explain a missing counterpart on that side. It does not e
 - `expected`: a changed value matches a scoped rule.
 - `drift`: different observed values or relationships, or a one-sided presence in complete collections. This does not prove deletion or establish which side is correct.
 - `ambiguous`: a resource needs a mapping, a relationship has multiple possible targets, or a reference cannot be resolved in a complete collection. Check the source IDs as well as the mapping.
-- `unknown`: a configuration value is missing on one side, empty or null; a required VPC reference is missing; neither mapped endpoint was found; or a collection was missing, denied, unavailable or incomplete. For incomplete coverage the entire affected type is skipped, and relationships relying on it are unknown. Other observations remain comparable. Inspect collection status and recollect before drawing conclusions.
+- `unknown`: a configuration value is missing on one side, empty or null (see [settings without a value](#settings-without-a-value)); a required VPC reference is missing; neither mapped endpoint was found; or a collection was missing, denied, unavailable or incomplete. For incomplete coverage the entire affected type is skipped, and relationships relying on it are unknown. Other observations remain comparable. Inspect collection status and recollect before drawing conclusions.
+
+### Settings without a value
+
+Snapshots record `(not set)` when a successful read shows that an optional setting has no value, or cannot apply to that variant. Examples are a queue without a redrive policy, a log group that never expires and the key type of a single-Region KMS key. This is ordinary evidence: `(not set)` on both sides is equal, and against a value it is drift. To approve such a change, use the literal `(not set)` as `left` or `right` in an `expected` rule.
+
+Where AWS omits a setting that still has its documented default, the snapshot records the default instead: `STANDARD` for a DynamoDB table class, `off` for mutual authentication on a secure listener and `DEFAULT_ACTION_ORDER` for a Network Firewall policy.
+
+A missing field is different. The reader could not establish a value, or an earlier version did not record it. It stays `unobserved` or `unknown`, and a migration review keeps the type at `insufficient_discovery`. For example, a flag that AWS leaves out of a response is not recorded as `false`, and one log type without a status leaves `enabled_log_types` unrecorded. Rescan both sides with the current version rather than editing an old snapshot. Incomplete or denied collections remain unknown whatever their rows contain.
 
 ## Review a migration
 
@@ -89,11 +97,17 @@ The available comparison fields come from each registered AWS inventory type. Ex
 
 | Type | Configuration | Relationships |
 | --- | --- | --- |
-| `aws_vpc` | `cidr`, `tenancy` | — |
-| `aws_subnet` | `cidr`, `zone_id`, `public_ip_on_launch` | VPC |
-| `aws_security_group` | — | VPC |
+| `aws_vpc` | `cidr`, `tenancy`, `secondary_cidrs` | — |
+| `aws_subnet` | `cidr`, `zone_id`, `public_ip_on_launch`, `assign_ipv6_address_on_creation`, `enable_dns64`, `ipv6_native` | VPC |
+| `aws_security_group` | `ingress_rule_count`, `egress_rule_count`, `public_ingress` | VPC |
 | `aws_iam_role` | `path`, `max_session_seconds` | trusted principals |
-| `aws_db_instance` | `engine`, `engine_version`, `instance_class`, `encrypted`, `multi_az`, `storage_type`, `parameter_group`, `option_group` | cluster |
-| `aws_rds_cluster` | `engine`, `engine_version`, `encrypted`, `port`, `parameter_group` | — |
+| `aws_db_instance` | `engine`, `engine_version`, `instance_class`, `encrypted`, `multi_az`, `storage_type`, `parameter_group`, `option_group`, `backup_retention_period`, `deletion_protection`, `publicly_accessible`, `auto_minor_version_upgrade`, `iam_database_authentication_enabled`, `allocated_storage`, `max_allocated_storage`, `iops`, `network_type`, `enabled_log_exports` | cluster |
+| `aws_rds_cluster` | `engine`, `engine_version`, `encrypted`, `port`, `parameter_group`, `backup_retention_period`, `deletion_protection`, `iam_database_authentication_enabled`, `engine_mode`, `storage_type`, `serverless_min_capacity`, `serverless_max_capacity`, `enabled_log_exports` | — |
+
+The service pages linked from [AWS inventory](inventory.md) name the settings recorded for other types. Lists such as log types, CIDRs and namespaces are sorted and joined with commas, except node group instance types, which keep their order of preference.
+
+Capacity that autoscaling adjusts is not a setting. Compare minimum and maximum sizes. The `desired_capacity` of an Auto Scaling group can differ between two correct deployments; review the difference or approve it with an `expected` rule. The `allocated_storage` of a database with a `max_allocated_storage` limit is `(not set)`, because RDS storage autoscaling changes it.
+
+Some types have no comparable settings because the scan sees only their identity or relationships: `aws_ecs_cluster`, `aws_eks_addon`, `aws_iam_openid_connect_provider`, `aws_lb_listener_certificate`, `aws_msk_serverless_cluster`, `aws_route53_query_log` and `aws_s3_bucket`. Bucket settings are separate types.
 
 Only observed fields are compared. No findings does not establish infrastructure parity: security group rules, effective IAM permissions and trust conditions, uncollected types and settings absent from both files are outside this comparison.

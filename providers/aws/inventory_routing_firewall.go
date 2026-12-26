@@ -6,12 +6,12 @@ package aws
 
 import (
 	"context"
-	"strconv"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	"github.com/aws/aws-sdk-go-v2/service/networkfirewall"
+	"github.com/aws/aws-sdk-go-v2/service/networkfirewall/schemas"
 	"github.com/aws/aws-sdk-go-v2/service/networkfirewall/types"
 	"github.com/chenrui333/terraformer/internal/inventory"
 )
@@ -28,7 +28,8 @@ func scopedFirewallARN(id, partition, region string) (arn.ARN, bool) {
 }
 
 func readRoutingFirewall(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
-	client := (*networkfirewallSDKReader)(networkfirewall.NewFromConfig(cfg))
+	var flags sdkFlags
+	client := (*networkfirewallSDKReader)(networkfirewall.NewFromConfig(cfg, func(o *networkfirewall.Options) { o.Protocol = flags.wrap(o.Protocol) }))
 	partition := inventory.AWSPartition(cfg.Region)
 	visit := func(id string) error {
 		a, ok := scopedFirewallARN(id, partition, cfg.Region)
@@ -48,7 +49,7 @@ func readRoutingFirewall(ctx context.Context, cfg aws.Config, account string, c 
 		}
 		var err error
 		if c.Type == nfwFirewall {
-			err = routingFirewallDetails(ctx, client, c, item, a)
+			err = routingFirewallDetails(ctx, client, &flags, c, item, a)
 		} else {
 			err = routingPolicyDetails(ctx, client, c, item, a)
 		}
@@ -110,7 +111,7 @@ func readRoutingFirewall(ctx context.Context, cfg aws.Config, account string, c 
 	})
 }
 
-func routingFirewallDetails(ctx context.Context, client *networkfirewallSDKReader, c *inventory.Collection, item *inventory.Resource, scope arn.ARN) error {
+func routingFirewallDetails(ctx context.Context, client *networkfirewallSDKReader, flags *sdkFlags, c *inventory.Collection, item *inventory.Resource, scope arn.ARN) error {
 	p, err := client.DescribeFirewall(ctx, &networkfirewall.DescribeFirewallInput{FirewallArn: &item.ID})
 	if err != nil {
 		return err
@@ -122,7 +123,9 @@ func routingFirewallDetails(ctx context.Context, client *networkfirewallSDKReade
 		return nil
 	}
 	item.Config["state"] = string(p.FirewallStatus.Status)
-	item.Config["delete_protection"] = strconv.FormatBool(f.DeleteProtection)
+	flags.set(item.Config, "delete_protection", schemas.Firewall_DeleteProtection, 1, f.DeleteProtection)
+	flags.set(item.Config, "firewall_policy_change_protection", schemas.Firewall_FirewallPolicyChangeProtection, 1, f.FirewallPolicyChangeProtection)
+	flags.set(item.Config, "subnet_change_protection", schemas.Firewall_SubnetChangeProtection, 1, f.SubnetChangeProtection)
 	networkActive(item, p.FirewallStatus.Status == types.FirewallStatusValueReady)
 	routingFirewallReference(c, item, scope, "policy", nfwPolicy, aws.ToString(f.FirewallPolicyArn))
 	if f.TransitGatewayId != nil {
@@ -151,6 +154,15 @@ func routingPolicyDetails(ctx context.Context, client *networkfirewallSDKReader,
 		return nil
 	}
 	item.Config["state"] = string(meta.FirewallPolicyStatus)
+	// The service evaluates by action unless a policy selects another order.
+	order := types.RuleOrderDefaultActionOrder
+	if engine := p.FirewallPolicy.StatefulEngineOptions; engine != nil && engine.RuleOrder != "" {
+		order = engine.RuleOrder
+	}
+	item.Config["stateful_rule_order"] = string(order)
+	stateful := p.FirewallPolicy.StatefulDefaultActions
+	inventory.SetOptional(item.Config, "stateful_default_actions", routingFirewallActions(stateful), len(stateful) == 0)
+	inventory.SetOptional(item.Config, "stateless_default_actions", routingFirewallActions(p.FirewallPolicy.StatelessDefaultActions), false)
 	networkActive(item, meta.FirewallPolicyStatus == types.ResourceStatusActive)
 	for _, group := range p.FirewallPolicy.StatefulRuleGroupReferences {
 		routingFirewallReference(c, item, scope, "stateful", nfwGroup, aws.ToString(group.ResourceArn))
@@ -159,6 +171,18 @@ func routingPolicyDetails(ctx context.Context, client *networkfirewallSDKReader,
 		routingFirewallReference(c, item, scope, "stateless", nfwGroup, aws.ToString(group.ResourceArn))
 	}
 	return nil
+}
+
+// Custom actions have user-defined names. Report only that one is present.
+func routingFirewallActions(actions []string) string {
+	known := make([]string, len(actions))
+	for i, action := range actions {
+		known[i] = "custom"
+		if strings.HasPrefix(action, "aws:") {
+			known[i] = action
+		}
+	}
+	return dataSet(known)
 }
 
 func routingFirewallReference(c *inventory.Collection, item *inventory.Resource, scope arn.ARN, relation, kind, id string) {

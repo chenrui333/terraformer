@@ -4,13 +4,35 @@ package newrelic
 
 import (
 	"github.com/chenrui333/terraformer/terraformutils"
-	newrelic "github.com/newrelic/newrelic-client-go/v2/newrelic"
+	"github.com/newrelic/newrelic-client-go/v2/pkg/alerts"
+	"github.com/newrelic/newrelic-client-go/v2/pkg/config"
+	"github.com/newrelic/newrelic-client-go/v2/pkg/entities"
+	"github.com/newrelic/newrelic-client-go/v2/pkg/synthetics"
 )
 
 type NewRelicService struct { //nolint
 	terraformutils.Service
 }
 
-func (s *NewRelicService) Client() (*newrelic.NewRelic, error) {
-	return newrelic.New(newrelic.ConfigPersonalAPIKey(s.GetArgs()["apiKey"].(string)))
+// apiClient holds the only SDK services that discovery uses. The SDK's
+// aggregate client also links every other service and a JavaScript interpreter.
+type apiClient struct {
+	Alerts     alerts.Alerts
+	Entities   entities.Entities
+	Synthetics synthetics.Synthetics
+}
+
+func (s *NewRelicService) newClient() (*apiClient, error) {
+	cfg := config.New()
+	if err := cfg.Init([]config.ConfigOption{
+		config.ConfigPersonalAPIKey(s.GetArgs()["apiKey"].(string)),
+		config.ConfigRegion(s.GetArgs()["region"].(string)),
+	}); err != nil {
+		return nil, err
+	}
+	return &apiClient{
+		Alerts:     alerts.New(cfg),
+		Entities:   entities.New(cfg),
+		Synthetics: synthetics.New(cfg),
+	}, nil
 }

@@ -4,11 +4,13 @@ set -euo pipefail
 verifier="$PWD/.github/scripts/release-prebuilt-assets.sh"
 sizes="$PWD/.github/scripts/release-sizes.sh"
 budgets="$PWD/.github/scripts/check-release-sizes.py"
+smoke="$PWD/.github/scripts/smoke-review.py"
 fixture="$(mktemp -d)"
 trap 'rm -rf "$fixture"' EXIT
 cd "$fixture"
 export MODE=snapshot RELEASE_REF=v1.2.3 GITHUB_STEP_SUMMARY=""
-export PROVIDER_DIR=providers ALL_DIR=all ASSET_DIR=assets
+export PROVIDER_DIR=providers ALL_DIR=all REVIEW_DIR=review ASSET_DIR=assets
+unset REVIEW_BINARIES
 mkdir cmd
 touch cmd/provider_cmd_{a,b,a_test}.go
 
@@ -36,11 +38,27 @@ for target in {linux,darwin,windows}-{amd64,arm64}; do
     echo "$target $provider" > "$dir/terraformer-$provider-$target$suffix"
   done
   (cd "$dir" && hashes terraformer-* > SHA256SUMS)
+  review="$REVIEW_DIR/review-binaries-$target"
+  mkdir -p "$review"
+  echo "$target review" > "$review/terraformer-review-$target$suffix"
+  (cd "$review" && hashes terraformer-* > SHA256SUMS)
 done
 
-bash "$verifier" > log
+# Review binaries stay out of the release, even if present, until requested.
+for choice in '' false; do
+  REVIEW_BINARIES="$choice" bash "$verifier" > log
+  (cd "$ASSET_DIR" && hashes -c terraformer_1.2.3_checksums.txt)
+  [[ "$(wc -l < assets/terraformer_1.2.3_checksums.txt)" -eq 16 ]]
+  if grep -q review assets/terraformer_1.2.3_checksums.txt; then
+    echo 'review binary staged by default' >&2
+    exit 1
+  fi
+done
+REVIEW_BINARIES=true bash "$verifier" > log
 (cd "$ASSET_DIR" && hashes -c terraformer_1.2.3_checksums.txt)
-[[ "$(wc -l < assets/terraformer_1.2.3_checksums.txt)" -eq 16 ]]
+[[ "$(wc -l < assets/terraformer_1.2.3_checksums.txt)" -eq 22 ]]
+[[ "$(grep -Ec '  terraformer-review-((linux|darwin)-(amd64|arm64)|windows-(amd64|arm64)\.exe)$' \
+  assets/terraformer_1.2.3_checksums.txt)" -eq 6 ]]
 
 # A missing or duplicate archive must not make the compression gain look
 # larger. Raw sizes remain usable even when either GitHub lookup fails.
@@ -65,6 +83,11 @@ bash "$verifier" > log
   grep -Fq '| windows-arm64 | 1 | 2.00 | n/a | n/a |' summary
   grep -Fq '| Total | 3 | 6.00 | n/a | n/a |' summary
   grep -Fxq $'terraformer-a-b-windows-arm64.exe\t2097152' .goreleaser-extra/sizes.tsv
+  # A review binary has its own transfer artifact, not the provider's.
+  cp .goreleaser-extra/release-assets/terraformer-{a-b,review}-windows-arm64.exe
+  printf '%s\t524288\n' {all,provider}-binaries-linux-amd64 {provider,review}-binaries-windows-arm64 > transfer.tsv
+  bash "$sizes"
+  grep -Fq '| windows-arm64 | 2 | 4.00 | 1.00 | 75.0% |' summary
 )
 
 # Exercise exact byte ceilings, Windows names, and the per-target median.
@@ -79,7 +102,14 @@ for target in {linux,darwin,windows}-{amd64,arm64}; do
   printf '%s\t%d\n' "terraformer-a-$target$suffix" $((20 * 1048576)) \
     "terraformer-b-$target$suffix" $((22 * 1048576))
 done > sizes.tsv
-python3 "$budgets" sizes.tsv
+python3 "$budgets" sizes.tsv > default.log
+
+# The small review binary has its own ceiling and must not lower the median.
+for target in {linux,darwin}-{amd64,arm64} windows-{amd64,arm64}.exe; do
+  printf 'terraformer-review-%s\t%d\n' "$target" $((7 * 1048576))
+done >> sizes.tsv
+python3 "$budgets" sizes.tsv > review.log
+diff -u default.log review.log
 assert_size_failure() {
   sed "$1" sizes.tsv > oversized.tsv
   if python3 "$budgets" oversized.tsv > log 2>&1; then
@@ -92,6 +122,7 @@ assert_size_failure "/all-linux-arm64/s/[0-9]*$/$((330 * 1048576 + 1))/" 'exceed
 assert_size_failure "/aws-linux-arm64/s/[0-9]*$/$((80 * 1048576 + 1))/" 'exceeds 80 MiB'
 assert_size_failure "/b-linux-arm64/s/[0-9]*$/$((22 * 1048576 + 1))/" 'single-provider median'
 assert_size_failure "/a-windows-amd64/s/[0-9]*$/$((70 * 1048576 + 1))/" 'exceeds 70 MiB'
+assert_size_failure "/review-windows-amd64/s/[0-9]*$/$((7 * 1048576 + 1))/" 'exceeds 7 MiB'
 assert_size_failure '/all-darwin-arm64/d' 'Missing all-in-one size'
 
 assert_rejected() {
@@ -101,6 +132,38 @@ assert_rejected() {
   fi
   grep -Fq "$2" log || { cat log >&2; exit 1; }
 }
+
+(
+  export REVIEW_BINARIES=true
+  binary="$REVIEW_DIR/review-binaries-windows-arm64/terraformer-review-windows-arm64.exe"
+  mv "$binary" "${binary%.exe}"
+  assert_rejected 'review binary without .exe' 'Verify\ release\ matrix status=failed'
+  echo corrupted > "$binary"
+  rm "${binary%.exe}"
+  assert_rejected 'corrupt review binary' 'Checksum\ generation status=failed'
+  rm -r "${binary%/*}"
+  assert_rejected 'missing review target' 'Verify\ release\ matrix status=failed'
+  export REVIEW_BINARIES=yes
+  assert_rejected 'ambiguous opt-in' 'unsupported REVIEW_BINARIES=yes'
+)
+
+# build/check-review.sh runs the accepting path with a real binary.
+mkdir smoke
+assert_smoke_rejected() {
+  if python3 -B "$smoke" smoke linux-amd64 1.2.3 abc > log 2>&1; then
+    echo "review smoke test accepted $1" >&2
+    exit 1
+  fi
+  grep -Fq "$1" log || { cat log >&2; exit 1; }
+}
+printf '#!/bin/sh\necho Terraformer 1.2.4\n' > smoke/terraformer-review-linux-amd64
+(cd smoke && hashes terraformer-* > SHA256SUMS)
+assert_smoke_rejected 'wrong version'
+echo '# modified' >> smoke/terraformer-review-linux-amd64
+assert_smoke_rejected 'checksum mismatch'
+sed 's/linux/darwin/' smoke/SHA256SUMS > sums
+mv sums smoke/SHA256SUMS
+assert_smoke_rejected 'expected one checksum'
 
 dir="$PROVIDER_DIR/provider-binaries-windows-arm64"
 binary="$dir/terraformer-a-windows-arm64.exe"

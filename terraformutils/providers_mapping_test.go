@@ -68,7 +68,7 @@ func TestServiceBatchOwnsRefreshAndCleanup(t *testing.T) {
 		t.Fatal("post-processing modified the generator's resource slice")
 	}
 	first.SetResources([]Resource{NewSimpleResource("5", "five", "demo_item", "demo", nil)})
-	p.CleanupProviders(importreport.New())
+	p.CleanupProviders(t.Context(), importreport.New(), 0)
 	if after := p.GetResourcesByService()["items"]; len(after) != 1 || after[0].InstanceState.ID != "5" {
 		t.Fatal("stale resource index after replacing service slice")
 	}
@@ -82,7 +82,7 @@ func TestCleanupPropagatesConversionFailure(t *testing.T) {
 	p := NewProvidersMapping(nil)
 	p.AddService("vpc", &failingConversionService{})
 	report := importreport.New()
-	p.CleanupProviders(report)
+	p.CleanupProviders(t.Context(), report, 0)
 	if len(report.Events) != 1 || report.Events[0].Service != "vpc" || report.Events[0].Category != importreport.CategoryConvert || !report.HasFailures() {
 		t.Fatalf("missing hook failure: %+v", report.Events)
 	}

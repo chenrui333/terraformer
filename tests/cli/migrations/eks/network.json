@@ -12,7 +12,8 @@
           "id": "vpc-00000000000000001",
           "ownership": "account",
           "evidence": ["caller-account"],
-          "config": {"cidr": "10.20.0.0/16", "tenancy": "default"}
+          "config": {"cidr": "10.20.0.0/16", "tenancy": "default",
+           "secondary_cidrs": "(not set)"}
         }
       ]
     },
@@ -25,14 +26,16 @@
           "ownership": "account",
           "dependencies": ["vpc-00000000000000001"],
           "evidence": ["caller-account"],
-          "config": {"cidr": "10.20.1.0/24", "public_ip_on_launch": "false", "zone_id": "use1-az1"}
+          "config": {"cidr": "10.20.1.0/24", "public_ip_on_launch": "false", "zone_id": "use1-az1",
+           "assign_ipv6_address_on_creation": "false", "enable_dns64": "false", "ipv6_native": "false"}
         },
         {
           "id": "subnet-00000000000000002",
           "ownership": "account",
           "dependencies": ["vpc-00000000000000001"],
           "evidence": ["caller-account"],
-          "config": {"cidr": "10.20.2.0/24", "public_ip_on_launch": "false", "zone_id": "use1-az2"}
+          "config": {"cidr": "10.20.2.0/24", "public_ip_on_launch": "false", "zone_id": "use1-az2",
+           "assign_ipv6_address_on_creation": "false", "enable_dns64": "false", "ipv6_native": "false"}
         }
       ]
     },
@@ -98,7 +101,15 @@
             "engine_version": "16.6",
             "parameter_group": "shop-postgres",
             "encrypted": "true",
-            "port": "5432"
+            "port": "5432",
+            "backup_retention_period": "7",
+            "deletion_protection": "true",
+            "iam_database_authentication_enabled": "false",
+            "engine_mode": "provisioned",
+            "storage_type": "(not set)",
+            "serverless_min_capacity": "(not set)",
+            "serverless_max_capacity": "(not set)",
+            "enabled_log_exports": "(not set)"
           },
           "links": [
             {"relation": "uses", "type": "aws_db_subnet_group", "id": "shop-data"},

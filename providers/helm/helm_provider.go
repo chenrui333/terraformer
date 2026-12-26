@@ -9,9 +9,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
 	"github.com/chenrui333/terraformer/terraformutils"
-	"helm.sh/helm/v4/pkg/cli"
 	core "k8s.io/client-go/kubernetes/typed/core/v1"
-	"k8s.io/client-go/tools/clientcmd"
 )
 
 type Provider struct {
@@ -26,22 +24,13 @@ func (p *Provider) Init(_ []string) error {
 }
 
 func resolveCluster() (*cluster.Session, error) {
-	settings := cli.New()
-	var overrides clientcmd.ConfigOverrides
-	overrides.CurrentContext = settings.KubeContext
-	overrides.ClusterInfo.Server = settings.KubeAPIServer
-	overrides.ClusterInfo.CertificateAuthority = settings.KubeCaFile
-	overrides.ClusterInfo.TLSServerName = settings.KubeTLSServerName
-	overrides.ClusterInfo.InsecureSkipTLSVerify = settings.KubeInsecureSkipTLSVerify
-	overrides.AuthInfo.Token = settings.KubeToken
-	overrides.AuthInfo.Impersonate = settings.KubeAsUser
-	overrides.AuthInfo.ImpersonateGroups = settings.KubeAsGroups
+	overrides, burst, qps := clusterSettings()
 	session, err := cluster.Resolve("", overrides)
 	if err != nil {
 		return nil, err
 	}
-	session.Config.Burst = settings.BurstLimit
-	session.Config.QPS = settings.QPS
+	session.Config.Burst = burst
+	session.Config.QPS = qps
 	return session, nil
 }
 

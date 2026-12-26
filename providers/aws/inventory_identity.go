@@ -7,7 +7,6 @@ package aws
 import (
 	"context"
 	"errors"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -21,7 +20,9 @@ import (
 	kmstypes "github.com/aws/aws-sdk-go-v2/service/kms/types"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
+	ssmtypes "github.com/aws/aws-sdk-go-v2/service/ssm/types"
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
 
 func init() {
@@ -40,8 +41,8 @@ func init() {
 
 var errIdentityMetadata = errors.New("invalid identity inventory metadata")
 
-var inventoryKMSReference = regexp.MustCompile(`^arn:aws(?:-[a-z0-9]+)*:kms:[a-z0-9-]+:[0-9]{12}:(?:key|alias)/[a-zA-Z0-9_/-]+$`)
-var inventoryPrincipalName = regexp.MustCompile(`^[a-zA-Z0-9_+=,.@-]{1,128}$`)
+var inventoryKMSReference = lazyregexp.New(`^arn:aws(?:-[a-z0-9]+)*:kms:[a-z0-9-]+:[0-9]{12}:(?:key|alias)/[a-zA-Z0-9_/-]+$`)
+var inventoryPrincipalName = lazyregexp.New(`^[a-zA-Z0-9_+=,.@-]{1,128}$`)
 
 // Duplicate observations must not invalidate unrelated collections during
 // snapshot normalization. Keep the first and mark this scan incomplete.
@@ -207,8 +208,9 @@ func inventoryIAMProfiles(ctx context.Context, cfg aws.Config, account string, c
 				}
 			}
 			r := addObservation(c, account, name, name, account, false, map[string]string{"path": path})
+			// The role list was present above, so an empty one means no role.
+			inventory.SetOptional(r.Config, "role", role, true)
 			if role != "" {
-				r.Config["role"] = role
 				r.Links = []inventory.Link{{Type: "aws_iam_role", ID: role, Region: "global", Relation: "role"}}
 			}
 		}
@@ -285,6 +287,8 @@ func inventoryKMSKeys(ctx context.Context, cfg aws.Config, account string, c *in
 			if m.MultiRegionConfiguration != nil {
 				regionalType = m.MultiRegionConfiguration.MultiRegionKeyType
 				config["multi_region_key_type"] = string(regionalType)
+			} else if m.MultiRegion != nil && !*m.MultiRegion {
+				config["multi_region_key_type"] = inventory.NotSet
 			}
 			r := addObservation(c, account, id, "", account, m.KeyManager == kmstypes.KeyManagerTypeAws, config)
 			if regionalType == kmstypes.MultiRegionKeyTypeReplica && m.MultiRegionConfiguration.PrimaryKey != nil {
@@ -413,12 +417,37 @@ func inventorySecrets(ctx context.Context, cfg aws.Config, account string, c *in
 					c.Status = inventory.Incomplete
 				}
 			}
+			if secret.Tags != nil {
+				tags := make(map[string]string, len(secret.Tags))
+				for _, tag := range secret.Tags {
+					tags[aws.ToString(tag.Key)] = aws.ToString(tag.Value)
+				}
+				r.VetControllers(tags)
+			}
 			if secret.DeletedDate != nil && r.Ownership == "account" {
 				r.Ownership, r.Evidence = "unknown", []string{"pending-deletion"}
 			}
+			// Secrets Manager returns null for a secret that was never configured
+			// for rotation, and omits the key for its own managed key. Any other
+			// rotation detail shows that a missing setting is only unreported.
+			unrotated := !aws.ToBool(secret.RotationEnabled) && secret.RotationRules == nil && secret.RotationLambdaARN == nil &&
+				secret.LastRotatedDate == nil && secret.NextRotationDate == nil && secret.ExternalSecretRotationRoleArn == nil && len(secret.ExternalSecretRotationMetadata) == 0
 			if secret.RotationEnabled != nil {
 				r.Config["rotation_enabled"] = strconv.FormatBool(*secret.RotationEnabled)
+			} else if unrotated {
+				r.Config["rotation_enabled"] = inventory.NotSet
 			}
+			// Secrets Manager recalculates the day count of an expression, so
+			// the count is evidence only when it defines the schedule.
+			var schedule string
+			if rules := secret.RotationRules; rules != nil {
+				schedule = aws.ToString(rules.ScheduleExpression)
+				if days := aws.ToInt64(rules.AutomaticallyAfterDays); schedule == "" && days > 0 {
+					schedule = "every " + strconv.FormatInt(days, 10) + " days"
+				}
+			}
+			inventory.SetOptional(r.Config, "rotation_schedule", schedule, unrotated)
+			inventory.SetOptional(r.Config, "kms_key_id", "", secret.KmsKeyId == nil)
 			if err := identityEncryption(r, partition, "kms_key_id", aws.ToString(secret.KmsKeyId)); err != nil {
 				c.Status = inventory.Incomplete
 			}
@@ -476,6 +505,8 @@ func inventoryParameters(ctx context.Context, cfg aws.Config, account string, c 
 				}
 				r.Ownership, r.Evidence = "account", []string{"caller-account"}
 			}
+			// Only secure strings are encrypted with a key.
+			inventory.SetOptional(r.Config, "key_id", "", parameter.Type != ssmtypes.ParameterTypeSecureString)
 			if err := identityEncryption(&r, partition, "key_id", aws.ToString(parameter.KeyId)); err != nil {
 				return nil, err
 			}
@@ -522,7 +553,7 @@ func inventoryCertificates(ctx context.Context, cfg aws.Config, account string, 
 			}
 			if !exists {
 				previous.index = len(c.Resources)
-				addObservation(c, account, id, "", account, cert.ManagedBy != "", map[string]string{"status": string(cert.Status), "type": string(cert.Type), "key_algorithm": string(cert.KeyAlgorithm)})
+				addObservation(c, account, id, "", account, cert.ManagedBy != "", map[string]string{"status": string(cert.Status), "type": string(cert.Type), "key_algorithm": string(cert.KeyAlgorithm), "managed_by": inventory.NotSet})
 			}
 			seen[id] = observation{index: previous.index, n2: n2}
 			r := &c.Resources[previous.index]

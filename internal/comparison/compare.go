@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/sorting"
 )
 
 type Report struct {
@@ -39,7 +40,14 @@ type Finding struct {
 	Right     int    `json:"right,omitempty"`
 	Field     string `json:"field"`
 	Reason    string `json:"reason"`
+	detail    string
 }
+
+// Detail distinguishes migration findings that otherwise look alike: the
+// endpoints of a pair that is not fully observed, or the relationships behind a dependency
+// finding. It contains identifiers and must never be printed. It is empty for
+// findings that the exported fields already identify.
+func (f Finding) Detail() string { return f.detail }
 
 type comparison struct {
 	migration bool
@@ -198,15 +206,21 @@ func (report *comparison) compareType(typ string, left, right []inventory.Resour
 	m := report.rules
 	a, b := report.left.positions[typ], report.right.positions[typ]
 	pairs := m.pairs[typ]
-	slices.SortFunc(pairs, func(x, y pair) int { return cmp.Compare(x.LogicalID, y.LogicalID) })
+	sorting.Func(pairs, func(x, y pair) int { return cmp.Compare(x.LogicalID, y.LogicalID) })
 	for _, p := range pairs {
 		i, j := a[p.Left], b[p.Right]
 		f := Finding{Type: typ, LogicalID: p.LogicalID, Left: i, Right: j}
 		if i == 0 && j == 0 {
+			if report.migration {
+				f.detail = fmt.Sprintf("%q", []string{p.Left, p.LeftOwner, p.Right, p.RightOwner})
+			}
 			report.add(f, "unknown", "presence", "neither mapped endpoint observed")
 			continue
 		}
 		if i == 0 || j == 0 {
+			if report.migration {
+				f.detail = fmt.Sprintf("%q", []string{p.Left, p.LeftOwner, p.Right, p.RightOwner})
+			}
 			report.add(f, "drift", "presence", "mapped endpoint absent")
 			continue
 		}
@@ -263,6 +277,9 @@ func (report *comparison) comparePair(f Finding, a, b inventory.Resource, expect
 		y, okY := b.Config[field]
 		if !okX && !okY && !slices.ContainsFunc(expected, func(e expectation) bool { return e.Field == field }) {
 			parity.Unobserved++
+			if report.migration {
+				report.review.omit(a.ID, b.ID, field)
+			}
 			continue
 		}
 		if strings.TrimSpace(x) == "" || strings.TrimSpace(y) == "" {

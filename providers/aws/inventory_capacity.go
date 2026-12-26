@@ -62,7 +62,14 @@ func inventoryFargateProfiles(ctx context.Context, cfg aws.Config, account strin
 			if err != nil {
 				return err
 			}
-			r := addObservation(c, account, id, name, account, false, nil)
+			// Namespaces select pods. Labels are arbitrary text and stay out.
+			namespaces := make([]string, len(v.Selectors))
+			for i, selector := range v.Selectors {
+				namespaces[i] = aws.ToString(selector.Namespace)
+			}
+			config := map[string]string{}
+			inventory.SetOptional(config, "namespaces", dataSet(namespaces), false)
+			r := addObservation(c, account, id, name, account, false, config)
 			computeStatus(r, string(v.Status))
 			r.Links = append(r.Links, role)
 			computeLinks(r, "cluster", "aws_eks_cluster", cluster)
@@ -95,9 +102,16 @@ func inventoryScalingPolicies(ctx context.Context, cfg aws.Config, account strin
 			if v.PolicyType != nil {
 				r.Config["policy_type"] = *v.PolicyType
 			}
-			if v.Enabled != nil {
-				r.Config["enabled"] = strconv.FormatBool(*v.Enabled)
+			dataBool(r.Config, "enabled", v.Enabled)
+			// Target tracking and predictive policies compute their adjustments.
+			kind := aws.ToString(v.PolicyType)
+			tracking := kind == "TargetTrackingScaling"
+			inventory.SetOptional(r.Config, "adjustment_type", aws.ToString(v.AdjustmentType), tracking || kind == "PredictiveScaling")
+			var target *float64
+			if v.TargetTrackingConfiguration != nil {
+				target = v.TargetTrackingConfiguration.TargetValue
 			}
+			dataFloat(r.Config, "target_value", target, kind != "" && !tracking)
 			computeLinks(&r, "group", "aws_autoscaling_group", group)
 			c.Resources = append(c.Resources, r)
 		}

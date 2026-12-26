@@ -2,19 +2,19 @@
 # SPDX-License-Identifier: Apache-2.0
 # Run from the repository root. Optionally compare with an existing native CLI.
 set -euo pipefail
-export CGO_ENABLED=0 GOWORK=off
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 review=$work/terraformer-review
-go list -mod=readonly -deps ./cmd/review > "$work/packages"
-# Reject discovery, plugin clients, cloud SDKs, HTTP and publication before linking.
-if grep -E '^(github\.com/chenrui333/terraformer/(cmd$|providers/|terraformutils(/|$))|github\.com/(aws/|awsdocs/|Azure/|GoogleCloudPlatform/|hashicorp/(terraform|go-plugin|go-getter)|opentofu/)|cloud\.google\.com/|google\.golang\.org/(api|grpc)/|k8s\.io/|net/http(/|$)|os/exec$)' "$work/packages"; then
-  echo 'unexpected review dependency' >&2
-  exit 1
-fi
-go build -mod=readonly -trimpath -buildvcs=false -ldflags='-s -w' -o "$review" ./cmd/review
-printf 'review packages=%s\n' "$(wc -l < "$work/packages")"
+bash build/build-review.sh "$review"
 go version -m "$review"
+
+# Keep the opt-in release check working before anyone needs it.
+target=$(go env GOOS)-$(go env GOARCH)
+mkdir "$work/smoke"
+cp "$review" "$work/smoke/terraformer-review-$target"
+sum=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$review")
+printf '%s  terraformer-review-%s\n' "$sum" "$target" > "$work/smoke/SHA256SUMS"
+python3 -B .github/scripts/smoke-review.py "$work/smoke" "$target" dev unknown
 for command in import plan inventory recover; do
   if "$review" "$command" --help > "$work/out" 2> "$work/err" || ! grep -q 'unknown command' "$work/err"; then
     echo "unexpected command: $command" >&2
@@ -28,7 +28,7 @@ done
 
 # Compare Cobra's local flags, including types and defaults, not the main
 # binary's inherited import-only --report flag or binary-specific examples.
-for command in graph compare adopt migration-review migration-diff version; do
+for command in graph compare adopt migration-review migration-diff assess version; do
   for exe in "${executables[@]}"; do
     "$exe" "$command" --help | awk '/^Global Flags:/{exit} /^Flags:/{flags=1} flags && /--/' > "$work/flags"
     grep -q -- '--help' "$work/flags"
@@ -120,3 +120,16 @@ check 3 '.version == 1 and .exit_code == 3 and all(.events[]; has("key") | not) 
   any(.events[]; .kind == "freshness_unverified") and
   any(.events[]; .side == "destination" and .type == "aws_vpc" and .kind == "ownership_changed")' \
   migration-diff --before "$work/empty-review.json" --after "$work/owned-review.json" --detailed-exitcode
+
+# Both binaries must print the same verdict and accept each other's baseline.
+jq -n --arg state "$work/owned.json" --arg previous "$work/empty-review.json" '{version: 1,
+  source: {inventory: "source.json", states: ["state1.json", "state2.json"], workspaces: "workspaces.json"},
+  destination: {inventory: "destination.json", states: [$state], bindings: ["1:aws:222222222222:us-east-1"]},
+  mapping: "mapping.json", previous: $previous} |
+  (.source, .destination).inventory |= "\(env.PWD)/\(.)" | .mapping |= "\(env.PWD)/\(.)" |
+  .source.workspaces |= "\(env.PWD)/\(.)" | .source.states[] |= "\(env.PWD)/\(.)"' > "$work/manifest.json"
+check 7 '.version == 1 and .readiness == "incomplete" and .change == "changed" and
+  .recurring_blockers.count > 0 and .ownership_conflicts.count > 0 and
+  .gates == [{"name": "ownership-conflicts", "result": "fail", "count": .ownership_conflicts.count}]' \
+  assess --manifest "$work/manifest.json" --fail-on ownership-conflicts
+check 1 error assess --manifest "$work/manifest.json" --fail-on stale-evidence

@@ -32,20 +32,24 @@ def bilateral():
     return report
 
 
+def render_page(*args):
+    return ''.join(render.page(*args))
+
+
 class RendererTest(unittest.TestCase):
     def test_redaction(self):
         report = review()
         report.update(raw=CANARY, reasons=[CANARY])
         report['nodes'][1].update(type='aws_private_canary', reasons=[CANARY])
         report['coverage'][0]['source'] = CANARY
-        page = render.page(report)
+        page = render_page(report)
         for value in ('PRIVATE_VALUE', 'aws_private_canary', '<img'):
             self.assertNotIn(value, page)
         self.assertIn('duplicate_ownership', page)
         self.assertIn('unrecognized', page)
 
     def test_local_ids_and_pairs(self):
-        page = render.page(bilateral())
+        page = render_page(bilateral())
         data = json.loads(page.split('id="data">')[1].split('</script>')[0])
         a, b = data['sides']
         self.assertEqual(a['nodes'][0]['states'], [1, 2])
@@ -67,8 +71,8 @@ class RendererTest(unittest.TestCase):
         events = [dict(side='source', kind='new_blocker', key=CANARY, type=CANARY, service=CANARY),
                   dict(side='destination', kind=CANARY)]
         diff = dict(version=1, exit_code=2, events=events)
-        page = render.page(report, diff)
-        self.assertEqual(page, render.page(report, {**diff, 'events': events[::-1]}))
+        page = render_page(report, diff)
+        self.assertEqual(page, render_page(report, {**diff, 'events': events[::-1]}))
         self.assertNotIn('PRIVATE_VALUE', page)
         data = json.loads(page.split('id="data">')[1].split('</script>')[0])
         left, right = data['sides']
@@ -82,7 +86,7 @@ class RendererTest(unittest.TestCase):
         recurring = dict(side='source', kind='recurring_blocker', key=CANARY)
         changed = dict(side='destination', kind='dependencies_changed')
         diff = dict(version=1, exit_code=0, events=[recurring])
-        page = render.page(bilateral(), diff)
+        page = render_page(bilateral(), diff)
         self.assertNotIn('PRIVATE_VALUE', page)
         data = json.loads(page.split('id="data">')[1].split('</script>')[0])
         self.assertEqual(data['progress'], dict(code=0, total=1, events=[['recurring_blocker', 1, 0]]))
@@ -98,7 +102,7 @@ class RendererTest(unittest.TestCase):
         report['reasons'].append('destination_policy_ambiguous')
         events = [dict(side='source', kind=kind) for kind in
                   ('policy_changed', 'dependencies_changed', 'configuration_changed', 'recurring_blocker')]
-        page = render.page(report, dict(version=1, exit_code=2, events=events))
+        page = render_page(report, dict(version=1, exit_code=2, events=events))
         data = json.loads(page.split('id="data">')[1].split('</script>')[0])
         self.assertEqual(data['sides'][0]['reasons'], report['reasons'])
         self.assertEqual(data['sides'][1]['nodes'][0]['reasons'], ['policy_ambiguous'])
@@ -135,7 +139,7 @@ class RendererTest(unittest.TestCase):
         report['nodes'][0]['type'] = 'aws_vpc'
         report['coverage'][0]['type'] = '../aws_vpc'
         report['types'] = ['../aws_vpc']
-        page = render.page(report)
+        page = render_page(report)
         self.assertIn('aws_vpc', page)
         self.assertNotIn('../aws_vpc', page)
 

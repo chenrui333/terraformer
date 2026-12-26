@@ -2,7 +2,8 @@
   "version": 1, "provider": "aws", "account": "111111111111", "region": "us-east-1",
   "collections": [
     {"type": "aws_vpc", "status": "complete", "resources": [
-      {"id": "vpc-left", "ownership": "account", "config": {"cidr": "10.1.0.0/16", "tenancy": "default"}}
+      {"id": "vpc-left", "ownership": "account", "config": {"cidr": "10.1.0.0/16", "tenancy": "default",
+        "secondary_cidrs": "(not set)"}}
     ]},
     {"type": "aws_subnet", "status": "complete", "resources": [
       {"id": "subnet-left", "ownership": "account", "dependencies": ["vpc-left"], "config": {"public_ip_on_launch": "false"}}

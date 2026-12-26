@@ -15,6 +15,8 @@ LIMITS = {
     "windows-amd64": (None, 88, 24),
     "windows-arm64": (None, 81, 22),
 }
+# Optional SDK-free review binary: 5.3 to 5.9 MiB across these targets.
+REVIEW_LIMIT = 7
 MIB = 1024 * 1024
 
 
@@ -39,6 +41,8 @@ for target, (combined, aws, median) in LIMITS.items():
         if "terraformer-all" not in binaries:
             sys.exit(f"Missing all-in-one size for {target}")
         check(f"terraformer-all-{target}", binaries.pop("terraformer-all"), combined)
+    if "terraformer-review" in binaries:
+        check(f"terraformer-review-{target}", binaries.pop("terraformer-review"), REVIEW_LIMIT)
     if "terraformer-aws" not in binaries:
         sys.exit(f"Missing AWS size for {target}")
     for prefix, size in binaries.items():

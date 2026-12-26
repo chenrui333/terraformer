@@ -83,6 +83,10 @@ func readEndpointPrincipals(ctx context.Context, cfg aws.Config, account string,
 				if target, e := arn.Parse(principal); e == nil && target.Service == "iam" && networkAccount(target.AccountID) {
 					fields["principal_account"] = target.AccountID
 				}
+				switch a.PrincipalType {
+				case types.PrincipalTypeAll, types.PrincipalTypeService, types.PrincipalTypeOrganizationUnit:
+					fields["principal_account"] = inventory.NotSet // No single account is named.
+				}
 				key := fmt.Sprintf("%s/%x", id, sha256.Sum256([]byte(string(a.PermissionType)+"/"+principal)))
 				item := networkItem(c, account, key, account, false, fields)
 				networkLink(item, "service", parents.Type, id, account)

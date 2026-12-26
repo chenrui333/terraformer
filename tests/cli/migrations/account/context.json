@@ -13,7 +13,8 @@
           "ownership": "account",
           "config": {
             "state": "Available",
-            "acceptance_required": "true"
+            "acceptance_required": "true",
+            "supported_ip_address_types": "ipv4"
           },
           "links": [
             {

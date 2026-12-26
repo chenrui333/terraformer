@@ -13,7 +13,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	dms "github.com/aws/aws-sdk-go-v2/service/databasemigrationservice"
+	dmsschemas "github.com/aws/aws-sdk-go-v2/service/databasemigrationservice/schemas"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	dynamodbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/elasticache"
 	"github.com/aws/aws-sdk-go-v2/service/opensearch"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
@@ -98,12 +100,6 @@ func dataRole(r *inventory.Resource, raw *string) {
 	}
 }
 
-func dataBool(fields map[string]string, name string, v *bool) {
-	if v != nil {
-		fields[name] = strconv.FormatBool(*v)
-	}
-}
-
 func inventoryDataRDS(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
 	db := (*rdsSDKReader)(rds.NewFromConfig(cfg))
 	s := dataScope{c, cfg.Region, account}
@@ -149,11 +145,18 @@ func inventoryDataRDS(ctx context.Context, cfg aws.Config, account string, c *in
 			}
 			for _, g := range p.DBSubnetGroups {
 				n := aws.ToString(g.DBSubnetGroupName)
-				r := s.observe(n, g.DBSubnetGroupArn, "rds", "subgrp:"+n, aws.ToString(g.SubnetGroupStatus) == "Complete" && !strings.HasPrefix(n, "default"), nil)
+				fields := map[string]string{}
+				inventory.SetOptional(fields, "supported_network_types", dataSet(g.SupportedNetworkTypes), false)
+				r := s.observe(n, g.DBSubnetGroupArn, "rds", "subgrp:"+n, aws.ToString(g.SubnetGroupStatus) == "Complete" && !strings.HasPrefix(n, "default"), fields)
 				dataNetwork(r, g.VpcId, nil, nil)
+				zones := make([]string, 0, len(g.Subnets))
 				for _, v := range g.Subnets {
 					dataLink(r, "subnet", "aws_subnet", aws.ToString(v.SubnetIdentifier))
+					if v.SubnetAvailabilityZone != nil {
+						zones = append(zones, aws.ToString(v.SubnetAvailabilityZone.Name))
+					}
 				}
+				dataZoneCount(fields, zones, len(g.Subnets))
 			}
 			return p.Marker, nil
 		case "aws_rds_cluster_instance":
@@ -179,7 +182,10 @@ func inventoryDataRDS(ctx context.Context, cfg aws.Config, account string, c *in
 					c.Status = inventory.Incomplete
 					continue
 				}
-				r := s.observe(n, v.DBInstanceArn, "rds", "db:"+n, aws.ToString(v.DBInstanceStatus) == "available", map[string]string{"engine": engine, "cluster_identifier": cluster, "instance_class": aws.ToString(v.DBInstanceClass), "engine_version": aws.ToString(v.EngineVersion)})
+				fields := map[string]string{"engine": engine, "cluster_identifier": cluster, "instance_class": aws.ToString(v.DBInstanceClass), "engine_version": aws.ToString(v.EngineVersion)}
+				dataBool(fields, "publicly_accessible", v.PubliclyAccessible)
+				dataInt(fields, "promotion_tier", v.PromotionTier, false)
+				r := s.observe(n, v.DBInstanceArn, "rds", "db:"+n, aws.ToString(v.DBInstanceStatus) == "available", fields)
 				dataLink(r, "cluster", "aws_rds_cluster", cluster)
 				dataInstanceLinks(r, &v)
 			}
@@ -204,6 +210,7 @@ func inventoryDataRDS(ctx context.Context, cfg aws.Config, account string, c *in
 				}
 				fields := map[string]string{"engine_family": aws.ToString(v.EngineFamily)}
 				dataBool(fields, "require_tls", v.RequireTLS)
+				dataInt(fields, "idle_client_timeout", v.IdleClientTimeout, false)
 				r := s.observe(aws.ToString(v.DBProxyName), v.DBProxyArn, "rds", "db-proxy:", v.Status == "available", fields)
 				dataNetwork(r, v.VpcId, v.VpcSubnetIds, v.VpcSecurityGroupIds)
 				dataRole(r, v.RoleArn)
@@ -212,6 +219,14 @@ func inventoryDataRDS(ctx context.Context, cfg aws.Config, account string, c *in
 		}
 		return nil, errDataShape
 	})
+}
+
+// Zone names differ between accounts and regions. Only their number is
+// comparable, and only when the response names the zone of every subnet.
+func dataZoneCount(fields map[string]string, zones []string, subnets int) {
+	if set := dataSet(zones); set != "" && len(zones) == subnets {
+		fields["availability_zone_count"] = strconv.Itoa(strings.Count(set, ",") + 1)
+	}
 }
 
 func inventoryCacheGroups(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
@@ -234,6 +249,9 @@ func inventoryCacheGroups(ctx context.Context, cfg aws.Config, account string, c
 				fields["storage_encryption_type"] = string(g.StorageEncryptionType)
 			}
 			dataBool(fields, "transit_encryption_enabled", g.TransitEncryptionEnabled)
+			dataBool(fields, "auth_token_enabled", g.AuthTokenEnabled)
+			dataInt(fields, "snapshot_retention_limit", g.SnapshotRetentionLimit, false)
+			inventory.SetOptional(fields, "network_type", string(g.NetworkType), false)
 			r := s.observe(n, g.ARN, "elasticache", "replicationgroup:"+n, aws.ToString(g.Status) == "available" && g.GlobalReplicationGroupInfo == nil, fields)
 			dataCacheTopology(r, &g)
 			if info := g.GlobalReplicationGroupInfo; info != nil && r.Ownership != "external" && aws.ToString(info.GlobalReplicationGroupId) != "" {
@@ -322,8 +340,13 @@ func inventoryTables(ctx context.Context, cfg aws.Config, account string, c *inv
 			fields := map[string]string{}
 			if v.BillingModeSummary != nil {
 				fields["billing_mode"] = string(v.BillingModeSummary.BillingMode)
+			} else if p := v.ProvisionedThroughput; p != nil && aws.ToInt64(p.ReadCapacityUnits) > 0 {
+				// The summary is omitted until a table first uses on-demand
+				// mode, which always reports zero capacity units.
+				fields["billing_mode"] = string(dynamodbtypes.BillingModeProvisioned)
 			}
 			dataBool(fields, "deletion_protection_enabled", v.DeletionProtectionEnabled)
+			dataTableFields(fields, v)
 			r := s.observe(name, v.TableArn, "dynamodb", "table/"+name, v.TableStatus == "ACTIVE" && len(v.Replicas) == 0 && aws.ToString(v.GlobalTableVersion) == "", fields)
 			s.storageReplicas(r, v)
 			if v.SSEDescription != nil {
@@ -332,6 +355,29 @@ func inventoryTables(ctx context.Context, cfg aws.Config, account string, c *inv
 		}
 		return p.LastEvaluatedTableName, nil
 	})
+}
+
+// Capacity units are not recorded: Application Auto Scaling changes them.
+func dataTableFields(fields map[string]string, v *dynamodbtypes.TableDescription) {
+	// DescribeTable omits encryption for a table that uses the AWS owned key.
+	var encryption string
+	if v.SSEDescription != nil {
+		encryption = string(v.SSEDescription.SSEType)
+	}
+	inventory.SetOptional(fields, "sse_type", encryption, v.SSEDescription == nil)
+	stream := v.StreamSpecification
+	if stream == nil || stream.StreamEnabled != nil && !*stream.StreamEnabled {
+		fields["stream_view_type"] = inventory.NotSet
+	} else {
+		inventory.SetOptional(fields, "stream_view_type", string(stream.StreamViewType), false)
+	}
+	// The summary appears only once a table has changed class.
+	class := dynamodbtypes.TableClassStandard
+	if v.TableClassSummary != nil {
+		class = v.TableClassSummary.TableClass
+	}
+	inventory.SetOptional(fields, "table_class", string(class), false)
+	fields["global_secondary_index_count"] = strconv.Itoa(len(v.GlobalSecondaryIndexes))
 }
 
 func inventoryDataBuckets(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
@@ -435,7 +481,8 @@ func dataDMSReferences(r *inventory.Resource, refs ...*string) {
 }
 
 func inventoryDataDMS(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
-	db := (*databasemigrationserviceSDKReader)(dms.NewFromConfig(cfg))
+	var flags sdkFlags
+	db := (*databasemigrationserviceSDKReader)(dms.NewFromConfig(cfg, func(o *dms.Options) { o.Protocol = flags.wrap(o.Protocol) }))
 	s := dataScope{c, cfg.Region, account}
 	return inventoryPages(ctx, c, func(token *string) (*string, error) {
 		switch c.Type {
@@ -454,15 +501,21 @@ func inventoryDataDMS(ctx context.Context, cfg aws.Config, account string, c *in
 					continue
 				}
 				// The API does not return an owner ARN. Read-only groups may be shared.
-				r := inventory.Resource{ID: n, Name: n, Ownership: "unknown"}
+				r := inventory.Resource{ID: n, Name: n, Ownership: "unknown", Config: map[string]string{}}
+				inventory.SetOptional(r.Config, "supported_network_types", dataSet(v.SupportedNetworkTypes), false)
 				if aws.ToBool(v.IsReadOnly) {
 					r.Ownership = "external"
 					r.Evidence = []string{"read-only"}
 				}
 				dataNetwork(&r, v.VpcId, nil, nil)
+				zones := make([]string, 0, len(v.Subnets))
 				for _, subnet := range v.Subnets {
 					dataLink(&r, "subnet", "aws_subnet", aws.ToString(subnet.SubnetIdentifier))
+					if subnet.SubnetAvailabilityZone != nil {
+						zones = append(zones, aws.ToString(subnet.SubnetAvailabilityZone.Name))
+					}
 				}
+				dataZoneCount(r.Config, zones, len(v.Subnets))
 				c.Resources = append(c.Resources, r)
 			}
 			return p.Marker, nil
@@ -475,7 +528,13 @@ func inventoryDataDMS(ctx context.Context, cfg aws.Config, account string, c *in
 				return nil, errDataShape
 			}
 			for _, v := range p.ReplicationInstances {
-				r := s.observe(aws.ToString(v.ReplicationInstanceIdentifier), v.ReplicationInstanceArn, "dms", "rep:", aws.ToString(v.ReplicationInstanceStatus) == "available", map[string]string{"engine_version": aws.ToString(v.EngineVersion), "instance_class": aws.ToString(v.ReplicationInstanceClass), "multi_az": strconv.FormatBool(v.MultiAZ)})
+				fields := map[string]string{"engine_version": aws.ToString(v.EngineVersion), "instance_class": aws.ToString(v.ReplicationInstanceClass)}
+				flags.set(fields, "multi_az", dmsschemas.ReplicationInstance_MultiAZ, len(p.ReplicationInstances), v.MultiAZ)
+				flags.set(fields, "publicly_accessible", dmsschemas.ReplicationInstance_PubliclyAccessible, len(p.ReplicationInstances), v.PubliclyAccessible)
+				if v.AllocatedStorage > 0 {
+					fields["allocated_storage"] = strconv.Itoa(int(v.AllocatedStorage))
+				}
+				r := s.observe(aws.ToString(v.ReplicationInstanceIdentifier), v.ReplicationInstanceArn, "dms", "rep:", aws.ToString(v.ReplicationInstanceStatus) == "available", fields)
 				if v.ReplicationSubnetGroup != nil {
 					dataLink(r, "subnet-group", "aws_dms_replication_subnet_group", aws.ToString(v.ReplicationSubnetGroup.ReplicationSubnetGroupIdentifier))
 				}

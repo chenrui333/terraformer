@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/IBM-Cloud/bluemix-go/models"
-	"github.com/IBM/go-sdk-core/v4/core"
+	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/ibm-cos-sdk-go-v2/service/s3"
 	kp "github.com/IBM/keyprotect-go-client"
 	"github.com/IBM/vpc-go-sdk/vpcv1"
@@ -87,7 +87,7 @@ func TestRoutingTableDiscovery(t *testing.T) {
 				jsonResponse(`{"routes":[{"id":"r","name":"shared","lifecycle_state":"stable","origin":"user","action":"delegate_vpc","advertise":true}]}`)(w, r)
 				return
 			}
-			jsonResponse(`{"routes":[{"lifecycle_state":"stable","origin":"service"},{"lifecycle_state":"stable","origin":"learned"},{"lifecycle_state":"deleting","origin":"user"}],"next":{"href":"https://example.com/?start=next"}}`)(w, r)
+			jsonResponse(`{"routes":[{"id":"service","lifecycle_state":"stable","origin":"service"},{"id":"learned","lifecycle_state":"stable","origin":"learned"},{"id":"deleting","lifecycle_state":"deleting","origin":"user"}],"next":{"href":"https://example.com/?start=next"}}`)(w, r)
 		},
 	})
 	var g VPCRoutingTableGenerator

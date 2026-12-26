@@ -276,6 +276,7 @@ func (g *Route53Generator) InitResources() error {
 }
 
 func (g *Route53Generator) PostConvertHook() error {
+	terraformutils.EscapeResourceLiterals(g.Resources)
 	for i, resource := range g.Resources {
 		resourceType := resource.InstanceInfo.Type
 		if resourceType == route53ZoneResourceType {
@@ -283,6 +284,13 @@ func (g *Route53Generator) PostConvertHook() error {
 		}
 
 		if resourceType == route53HealthCheckResourceType {
+			// Calculated and alarm checks have no endpoint. The provider reads its
+			// missing settings as zero, which is not a valid value for any of them.
+			for _, field := range []string{"failure_threshold", "port", "request_interval"} {
+				if resource.Item[field] == "0" {
+					delete(resource.Item, field)
+				}
+			}
 			if _, childHealthChecksExist := resource.Item["child_healthchecks"]; !childHealthChecksExist {
 				if _, childHealthCheckThreshholdExist := resource.Item["child_health_threshold"]; childHealthCheckThreshholdExist {
 					delete(g.Resources[i].Item, "child_health_threshold")

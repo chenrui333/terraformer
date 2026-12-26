@@ -4,8 +4,9 @@ package azure
 
 import (
 	"net/netip"
-	"regexp"
 	"strings"
+
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 )
 
 type postgresFlexibleGenerator struct {
@@ -28,8 +29,8 @@ type postgresFirewallProperties struct {
 }
 
 var (
-	postgresDatabaseName = regexp.MustCompile(`^[a-zA-Z_-][a-zA-Z0-9_-]{0,62}$`)
-	postgresRuleName     = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
+	postgresDatabaseName = lazyregexp.New(`^[a-zA-Z_-][a-zA-Z0-9_-]{0,62}$`)
+	postgresRuleName     = lazyregexp.New(`^[a-zA-Z0-9_-]{1,128}$`)
 )
 
 func (g *postgresFlexibleGenerator) InitResources() error {

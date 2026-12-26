@@ -5,6 +5,9 @@ export LC_ALL=C
 MODE="${MODE:-snapshot}"
 PROVIDER_DIR="${PROVIDER_DIR:-.goreleaser-extra/provider-binaries}"
 ALL_DIR="${ALL_DIR:-.goreleaser-extra/all-binaries}"
+# Opt in to six SDK-free terraformer-review assets. See docs/review-binary.md.
+REVIEW_BINARIES="${REVIEW_BINARIES:-false}"
+REVIEW_DIR="${REVIEW_DIR:-.goreleaser-extra/review-binaries}"
 ASSET_DIR="${ASSET_DIR:-.goreleaser-extra/release-assets}"
 PHASE_ROWS=""
 SCRIPT_STARTED_AT="$(date +%s)"
@@ -132,6 +135,10 @@ version_from_ref() {
 
 checksum_assets() {
   local checksum_name="$1"
+  local manifests=("$PROVIDER_DIR"/*/SHA256SUMS "$ALL_DIR"/*/SHA256SUMS)
+  if [[ "$REVIEW_BINARIES" == true ]]; then
+    manifests+=("$REVIEW_DIR"/*/SHA256SUMS)
+  fi
 
   # Hash the staged bytes independently. Never pass downloaded paths to --check.
   if command -v sha256sum >/dev/null 2>&1; then
@@ -139,7 +146,7 @@ checksum_assets() {
   else
     (cd "$ASSET_DIR" && shasum -a 256 terraformer-* >"$checksum_name") || return 1
   fi
-  cat "$PROVIDER_DIR"/*/SHA256SUMS "$ALL_DIR"/*/SHA256SUMS |
+  cat "${manifests[@]}" |
     sort -k2 | diff -u "$ASSET_DIR/$checksum_name" -
 }
 
@@ -206,6 +213,10 @@ expected_artifacts() {
         printf 'all-binaries-%s/SHA256SUMS\n' "$target"
         printf 'all-binaries-%s/terraformer-all-%s\n' "$target" "$target"
       fi
+      if [[ "$REVIEW_BINARIES" == true ]]; then
+        printf 'review-binaries-%s/SHA256SUMS\n' "$target"
+        printf 'review-binaries-%s/terraformer-review-%s%s\n' "$target" "$target" "$suffix"
+      fi
       printf 'provider-binaries-%s/SHA256SUMS\n' "$target"
       for provider in "${providers[@]}"; do
         printf 'provider-binaries-%s/terraformer-%s-%s%s\n' "$target" "$provider" "$target" "$suffix"
@@ -269,6 +280,10 @@ case "$MODE" in
   snapshot|release) ;;
   *) fail "unsupported MODE=$MODE; expected snapshot or release" ;;
 esac
+case "$REVIEW_BINARIES" in
+  true|false) ;;
+  *) fail "unsupported REVIEW_BINARIES=$REVIEW_BINARIES; expected true or false" ;;
+esac
 
 verification_dir="$(mktemp -d "${TMPDIR:-/tmp}/terraformer-release-assets.XXXXXX")"
 trap on_exit EXIT
@@ -280,6 +295,9 @@ checksum_name="terraformer_${version}_checksums.txt"
 time_phase "Prepare asset directory" "reset $ASSET_DIR" prepare_asset_dir
 time_phase "Stage provider binaries" "hardlink/copy from $PROVIDER_DIR" stage_artifacts "$PROVIDER_DIR" provider
 time_phase "Stage all-in-one binaries" "hardlink/copy from $ALL_DIR" stage_artifacts "$ALL_DIR" all
+if [[ "$REVIEW_BINARIES" == true ]]; then
+  time_phase "Stage review-only binaries" "hardlink/copy from $REVIEW_DIR" stage_artifacts "$REVIEW_DIR" review
+fi
 time_phase "Verify release matrix" "require every command on six targets and four all-in-one binaries" verify_expected_matrix
 time_phase "Staged assets" "list staged release assets" list_staged_assets
 time_phase "Checksum generation" "write $checksum_name and match producer SHA-256 manifests" checksum_assets "$checksum_name"

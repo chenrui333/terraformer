@@ -8,11 +8,12 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	strict "sigs.k8s.io/json"
 )
@@ -55,6 +56,8 @@ type rawState struct {
 type instance struct {
 	// A bound subscriber can own a subscription outside its topic inventory.
 	foreignTopic bool
+	// Inventory keys that this instance can have. State alone cannot choose.
+	variants []string
 
 	Provider string `json:"provider"`
 	Index    any    `json:"index_key"`
@@ -96,11 +99,11 @@ const (
 )
 
 var (
-	provider       = regexp.MustCompile(`^((?:module\.` + label + `\.)*provider\["registry\.(?:terraform\.io|opentofu\.org)/hashicorp/aws"\](\.` + label + `)?)` + index + `$`)
-	instanceKey    = regexp.MustCompile(keyPattern)
-	deposedKey     = regexp.MustCompile(`^[0-9a-f]{8}$`)
-	address        = regexp.MustCompile(`^(` + modules + `(aws_[a-z0-9_]+)\.` + label + `)(` + index + `)$`)
-	accountPattern = regexp.MustCompile(`^[0-9]{12}$`)
+	provider       = lazyregexp.New(`^((?:module\.` + label + `\.)*provider\["registry\.(?:terraform\.io|opentofu\.org)/hashicorp/aws"\](\.` + label + `)?)` + index + `$`)
+	instanceKey    = lazyregexp.New(keyPattern)
+	deposedKey     = lazyregexp.New(`^[0-9a-f]{8}$`)
+	address        = lazyregexp.New(`^(` + modules + `(aws_[a-z0-9_]+)\.` + label + `)(` + index + `)$`)
+	accountPattern = lazyregexp.New(`^[0-9]{12}$`)
 )
 
 func validID(typ, id string) bool {
@@ -115,6 +118,8 @@ func validID(typ, id string) bool {
 		return canonicalDestination(id)
 	case "aws_route53_record":
 		return recordKey.MatchString(id)
+	case "aws_cloudwatch_event_rule":
+		return !strings.HasPrefix(id, "default/")
 	}
 	return true
 }
@@ -140,8 +145,14 @@ func canonical(typ string) string {
 		return "aws_security_group"
 	// The AWS provider registers the same ELBv2 resource factories for
 	// both names. Keep the original type in the reported owner address.
-	case "aws_alb", "aws_alb_target_group", "aws_alb_listener", "aws_alb_listener_rule", "aws_alb_listener_certificate":
+	case "aws_alb", "aws_alb_target_group", "aws_alb_listener", "aws_alb_listener_rule", "aws_alb_listener_certificate", "aws_alb_target_group_attachment":
 		return "aws_lb" + strings.TrimPrefix(typ, "aws_alb")
+	// These services share the RDS subnet group API, names and ARNs.
+	case "aws_docdb_subnet_group", "aws_neptune_subnet_group":
+		return "aws_db_subnet_group"
+	// A promoted replica or a key with imported material is still one key.
+	case "aws_kms_external_key", "aws_kms_replica_key", "aws_kms_replica_external_key":
+		return "aws_kms_key"
 	}
 	return typ
 }
@@ -222,7 +233,7 @@ func (i *instance) matches(s scope, typ string, bound bool, partition *string) b
 		if typ == "aws_rds_cluster_instance" {
 			return a.ARN == "arn:"+inventory.AWSPartition(s.Region)+":rds:"+s.Region+":"+s.Account+":db:"+a.ID
 		}
-		if strings.HasPrefix(a.ID, "arn:") && typ != "aws_lb_listener_certificate" {
+		if strings.HasPrefix(a.ID, "arn:") && typ != "aws_lb_listener_certificate" && typ != "aws_cloudwatch_event_rule" {
 			return a.ARN == a.ID
 		}
 		return s.acceptARN(a.ARN, partition)
@@ -334,16 +345,49 @@ func (i *instance) resolveProvider(resource string, config *string, keys provide
 	return nil
 }
 
-func (c *comparison) recordOwner(s scope, k key, owner Owner) {
+func (c *comparison) recordOwner(s scope, k key, owner Owner, variants ...string) {
 	if s == snapshotScope(&c.snapshot) {
 		c.owners[k] = append(c.owners[k], owner)
 		return
 	}
 	if c.report.outside == nil {
-		c.report.outside = make(map[scopedClaim][]int)
+		c.report.outside = make(map[scopedClaim][]outsideClaim)
 	}
 	claim := scopedClaim{s, k}
-	c.report.outside[claim] = append(c.report.outside[claim], owner.State)
+	c.report.outside[claim] = append(c.report.outside[claim], outsideClaim{resourceSlot(owner.State, owner.Address), variants})
+}
+
+// aggregate records which instances raised a count since the last call. The
+// key and ID suffice: other attributes change without affecting the count.
+func (c *comparison) aggregate(counted *Report, state int, module, typ, name string, instances []json.RawMessage) {
+	unsupported, outside := c.report.Unsupported-counted.Unsupported, c.report.OutOfScope-counted.OutOfScope
+	counted.Unsupported, counted.OutOfScope = c.report.Unsupported, c.report.OutOfScope
+	if unsupported == 0 && outside == 0 {
+		return
+	}
+	keys := make([]string, len(instances))
+	for i, raw := range instances {
+		var instance struct {
+			Index      json.RawMessage `json:"index_key"`
+			Deposed    json.RawMessage `json:"deposed"`
+			Attributes struct {
+				ID json.RawMessage `json:"id"`
+			} `json:"attributes"`
+		}
+		if json.Unmarshal(raw, &instance) == nil {
+			keys[i] = fmt.Sprintf("%q", []json.RawMessage{instance.Index, instance.Deposed, instance.Attributes.ID})
+		} else {
+			keys[i] = string(raw)
+		}
+	}
+	slices.Sort(keys)
+	address := fmt.Sprintf("%q", []string{module, typ, name})
+	if unsupported > 0 {
+		c.report.Aggregates = append(c.report.Aggregates, Aggregate{"unsupported", state, address, append(keys[:len(keys):len(keys)], strconv.Itoa(unsupported))})
+	}
+	if outside > 0 {
+		c.report.Aggregates = append(c.report.Aggregates, Aggregate{"state_out_of_scope", state, address, append(keys[:len(keys):len(keys)], strconv.Itoa(outside))})
+	}
 }
 
 func (c *comparison) addState(data []byte, n int) error {
@@ -377,7 +421,12 @@ func (c *comparison) addState(data []byte, n int) error {
 	seen := make(map[object]bool)
 	resources := make(map[string]bool)
 	keys := make(providerKeys)
-	for _, r := range state.Resources {
+	counted := c.report
+	for i, r := range state.Resources {
+		if c.aggregates && i > 0 {
+			prior := &state.Resources[i-1]
+			c.aggregate(&counted, n, prior.Module, prior.Type, prior.Name, prior.Instances)
+		}
 		if (r.Mode != "managed" && r.Mode != "data") || !hclsyntax.ValidIdentifier(r.Type) || !hclsyntax.ValidIdentifier(r.Name) || r.Instances == nil {
 			return unsupportedState("invalid state resource")
 		}
@@ -511,17 +560,37 @@ func (c *comparison) addState(data []byte, n int) error {
 			if typ == "aws_rds_cluster_instance" && scanDB {
 				c.recordOwner(s, identity("aws_db_instance", i.Attributes.DBIResourceID), owner)
 			}
+			if i.variants != nil {
+				if s == current {
+					stateID = c.observedVariant(typ, i.variants)
+				} else if validID(typ, stateID) {
+					// The other side can look up any of these observations.
+					for _, id := range i.variants[1:] {
+						c.recordOwner(s, identity(typ, id), owner, i.variants...)
+					}
+				}
+			}
 			// Verify provider, scope, address and lifecycle before counting
 			// extended state IDs that cannot be joined to the catalog.
 			if !originalType(typ) && !validID(typ, stateID) {
+				if c.report.unresolved == nil {
+					c.report.unresolved = make(map[partial][]slot)
+				}
+				for _, p := range i.mayMean(raw, typ, s) {
+					c.report.unresolved[p] = append(c.report.unresolved[p], resourceSlot(owner.State, owner.Address))
+				}
 				if s == current {
 					c.report.Unsupported++
 					c.unmatchedState[typ] = true
 				}
 				continue
 			}
-			c.recordOwner(s, identity(typ, stateID), owner)
+			c.recordOwner(s, identity(typ, stateID), owner, i.variants...)
 		}
+	}
+	if last := len(state.Resources) - 1; c.aggregates && last >= 0 {
+		r := &state.Resources[last]
+		c.aggregate(&counted, n, r.Module, r.Type, r.Name, r.Instances)
 	}
 	if !verified && !bound {
 		return ambiguousOwnership(fmt.Sprintf("no verifiable scope; supply --bind for state %d", n))

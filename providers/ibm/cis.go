@@ -12,11 +12,9 @@ import (
 	"strings"
 
 	bluemix "github.com/IBM-Cloud/bluemix-go"
-	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev1/catalog"
-	"github.com/IBM-Cloud/bluemix-go/api/resource/resourcev2/controllerv2"
+	"github.com/IBM-Cloud/bluemix-go/models"
 	"github.com/IBM-Cloud/bluemix-go/session"
-	"github.com/IBM/go-sdk-core/v3/core"
-	corev5 "github.com/IBM/go-sdk-core/v5/core"
+	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/networking-go-sdk/custompagesv1"
 	"github.com/IBM/networking-go-sdk/dnsrecordsv1"
 	"github.com/IBM/networking-go-sdk/edgefunctionsapiv1"
@@ -60,7 +58,7 @@ func (g CISGenerator) loadInstances(crn, name, resGrpID string) terraformutils.R
 func (g CISGenerator) loadDomains(crn, domainID string, dependsOn []string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		fmt.Sprintf("%s:%s", domainID, crn),
-		normalizeResourceName("ibm_cis_domain", true),
+		normalizeResourceName("ibm_cis_domain", false),
 		"ibm_cis_domain",
 		"ibm",
 		map[string]string{},
@@ -74,7 +72,7 @@ func (g CISGenerator) loadDomains(crn, domainID string, dependsOn []string) terr
 func (g CISGenerator) loadDNSRecords(crn, domainID, dnsRecordID string, dependsOn []string) terraformutils.Resource {
 	resources := terraformutils.NewResource(
 		fmt.Sprintf("%s:%s:%s", dnsRecordID, domainID, crn),
-		normalizeResourceName("ibm_cis_dns_record", true),
+		normalizeResourceName("ibm_cis_dns_record", false),
 		"ibm_cis_dns_record",
 		"ibm",
 		map[string]string{},
@@ -88,7 +86,7 @@ func (g CISGenerator) loadDNSRecords(crn, domainID, dnsRecordID string, dependsO
 func (g CISGenerator) loadFirewall(crn, domainID, fID, fType string, dependsOn []string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		fmt.Sprintf("%s:%s:%s:%s", fType, fID, domainID, crn),
-		normalizeResourceName("ibm_cis_firewall", true),
+		normalizeResourceName("ibm_cis_firewall", false),
 		"ibm_cis_firewall",
 		"ibm",
 		map[string]string{},
@@ -102,7 +100,7 @@ func (g CISGenerator) loadFirewall(crn, domainID, fID, fType string, dependsOn [
 func (g CISGenerator) loadDomainSettings(crn, dID string, dependsOn []string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		fmt.Sprintf("%s:%s", dID, crn),
-		normalizeResourceName("ibm_cis_domain_settings", true),
+		normalizeResourceName("ibm_cis_domain_settings", false),
 		"ibm_cis_domain_settings",
 		"ibm",
 		map[string]string{},
@@ -116,7 +114,7 @@ func (g CISGenerator) loadDomainSettings(crn, dID string, dependsOn []string) te
 func (g CISGenerator) loadGlobalBalancer(crn, dID, gID string, dependsOn []string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		fmt.Sprintf("%s:%s:%s", gID, dID, crn),
-		normalizeResourceName("ibm_cis_global_load_balancer", true),
+		normalizeResourceName("ibm_cis_global_load_balancer", false),
 		"ibm_cis_global_load_balancer",
 		"ibm",
 		map[string]string{},
@@ -135,7 +133,7 @@ func (g CISGenerator) loadGlobalBalancer(crn, dID, gID string, dependsOn []strin
 func (g CISGenerator) loadGlobalBalancerPool(crn, pID, pName string, dependsOn []string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		fmt.Sprintf("%s:%s", pID, crn),
-		normalizeResourceName(pName, true),
+		normalizeResourceName(pName, false),
 		"ibm_cis_origin_pool",
 		g.ProviderName,
 		map[string]string{},
@@ -149,7 +147,7 @@ func (g CISGenerator) loadGlobalBalancerPool(crn, pID, pName string, dependsOn [
 func (g CISGenerator) loadGlobalBalancerMonitor(crn, gblmID, port string, dependsOn []string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		fmt.Sprintf("%s:%s", gblmID, crn),
-		normalizeResourceName("ibm_cis_healthcheck", true),
+		normalizeResourceName("ibm_cis_healthcheck", false),
 		"ibm_cis_healthcheck",
 		"ibm",
 		map[string]string{
@@ -165,7 +163,7 @@ func (g CISGenerator) loadGlobalBalancerMonitor(crn, gblmID, port string, depend
 // skipUnavailable tolerates features that need a higher CIS plan. CIS answers
 // those with 403, exactly like a missing permission, so a type that was
 // selected explicitly must stop the import.
-func (g CISGenerator) skipUnavailable(resourceType string, response *corev5.DetailedResponse, err error) error {
+func (g CISGenerator) skipUnavailable(resourceType string, response *core.DetailedResponse, err error) error {
 	if err == nil {
 		return nil
 	}
@@ -180,7 +178,7 @@ func (g CISGenerator) skipUnavailable(resourceType string, response *corev5.Deta
 func (g CISGenerator) loadRateLimit(crn, dID, rID string, dependsOn []string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		fmt.Sprintf("%s:%s:%s", rID, dID, crn),
-		normalizeResourceName("ibm_cis_rate_limit", true),
+		normalizeResourceName("ibm_cis_rate_limit", false),
 		"ibm_cis_rate_limit",
 		"ibm",
 		map[string]string{},
@@ -194,7 +192,7 @@ func (g CISGenerator) loadRateLimit(crn, dID, rID string, dependsOn []string) te
 func (g CISGenerator) loadEdgeFunctionAction(crn, dID, actionID string, dependsOn []string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		fmt.Sprintf("%s:%s:%s", actionID, dID, crn),
-		normalizeResourceName("ibm_cis_edge_functions_action", true),
+		normalizeResourceName("ibm_cis_edge_functions_action", false),
 		"ibm_cis_edge_functions_action",
 		"ibm",
 		map[string]string{},
@@ -208,7 +206,7 @@ func (g CISGenerator) loadEdgeFunctionAction(crn, dID, actionID string, dependsO
 func (g CISGenerator) loadEdgeFunctionTrigger(crn, dID, triggerID string, dependsOn []string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		fmt.Sprintf("%s:%s:%s", triggerID, dID, crn),
-		normalizeResourceName("ibm_cis_edge_functions_trigger", true),
+		normalizeResourceName("ibm_cis_edge_functions_trigger", false),
 		"ibm_cis_edge_functions_trigger",
 		"ibm",
 		map[string]string{},
@@ -222,7 +220,7 @@ func (g CISGenerator) loadEdgeFunctionTrigger(crn, dID, triggerID string, depend
 func (g CISGenerator) loadWafRulePackage(crn, dID, pkgID, actionMode, sensitivity string, dependsOn []string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		fmt.Sprintf("%s:%s:%s", pkgID, dID, crn),
-		normalizeResourceName("ibm_cis_waf_package", true),
+		normalizeResourceName("ibm_cis_waf_package", false),
 		"ibm_cis_waf_package",
 		"ibm",
 		map[string]string{
@@ -239,7 +237,7 @@ func (g CISGenerator) loadWafRulePackage(crn, dID, pkgID, actionMode, sensitivit
 func (g CISGenerator) loadWafGroups(crn, dID, pkgID, grpID string, dependsOn []string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		fmt.Sprintf("%s:%s:%s:%s", grpID, pkgID, dID, crn),
-		normalizeResourceName("ibm_cis_waf_group", true),
+		normalizeResourceName("ibm_cis_waf_group", false),
 		"ibm_cis_waf_group",
 		"ibm",
 		map[string]string{},
@@ -253,7 +251,7 @@ func (g CISGenerator) loadWafGroups(crn, dID, pkgID, grpID string, dependsOn []s
 func (g CISGenerator) loadPageRule(crn, dID, ruleID string, dependsOn []string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		fmt.Sprintf("%s:%s:%s", ruleID, dID, crn),
-		normalizeResourceName("ibm_cis_page_rule", true),
+		normalizeResourceName("ibm_cis_page_rule", false),
 		"ibm_cis_page_rule",
 		"ibm",
 		map[string]string{},
@@ -267,7 +265,7 @@ func (g CISGenerator) loadPageRule(crn, dID, ruleID string, dependsOn []string) 
 func (g CISGenerator) loadCustomPage(crn, dID, cpID, url string, dependsOn []string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		fmt.Sprintf("%s:%s:%s", cpID, dID, crn),
-		normalizeResourceName("ibm_cis_custom_page", true),
+		normalizeResourceName("ibm_cis_custom_page", false),
 		"ibm_cis_custom_page",
 		"ibm",
 		map[string]string{
@@ -283,7 +281,7 @@ func (g CISGenerator) loadCustomPage(crn, dID, cpID, url string, dependsOn []str
 func (g CISGenerator) loadRangeApp(crn, dID, appID string, dependsOn []string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		fmt.Sprintf("%s:%s:%s", appID, dID, crn),
-		normalizeResourceName("ibm_cis_range_app", true),
+		normalizeResourceName("ibm_cis_range_app", false),
 		"ibm_cis_range_app",
 		"ibm",
 		map[string]string{},
@@ -297,7 +295,7 @@ func (g CISGenerator) loadRangeApp(crn, dID, appID string, dependsOn []string) t
 func (g CISGenerator) loadSSLCertificates(crn, dID, cID string, dependsOn []string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		fmt.Sprintf("%s:%s:%s", cID, dID, crn),
-		normalizeResourceName("ibm_cis_certificate_order", true),
+		normalizeResourceName("ibm_cis_certificate_order", false),
 		"ibm_cis_certificate_order",
 		"ibm",
 		map[string]string{},
@@ -311,7 +309,7 @@ func (g CISGenerator) loadSSLCertificates(crn, dID, cID string, dependsOn []stri
 func (g CISGenerator) loadCISRouting(crn, dID string, dependsOn []string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		fmt.Sprintf("%s:%s", dID, crn),
-		normalizeResourceName("ibm_cis_routing", true),
+		normalizeResourceName("ibm_cis_routing", false),
 		"ibm_cis_routing",
 		"ibm",
 		map[string]string{},
@@ -325,7 +323,7 @@ func (g CISGenerator) loadCISRouting(crn, dID string, dependsOn []string) terraf
 func (g CISGenerator) loadCacheSettings(crn, dID string, dependsOn []string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		fmt.Sprintf("%s:%s", dID, crn),
-		normalizeResourceName("ibm_cis_cache_settings", true),
+		normalizeResourceName("ibm_cis_cache_settings", false),
 		"ibm_cis_cache_settings",
 		"ibm",
 		map[string]string{},
@@ -339,7 +337,7 @@ func (g CISGenerator) loadCacheSettings(crn, dID string, dependsOn []string) ter
 func (g CISGenerator) loadTLSSettings(crn, dID string, dependsOn []string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		fmt.Sprintf("%s:%s", dID, crn),
-		normalizeResourceName("ibm_cis_tls_settings", true),
+		normalizeResourceName("ibm_cis_tls_settings", false),
 		"ibm_cis_tls_settings",
 		"ibm",
 		map[string]string{},
@@ -353,7 +351,7 @@ func (g CISGenerator) loadTLSSettings(crn, dID string, dependsOn []string) terra
 func (g CISGenerator) loadFilters(crn, dID, fID string, dependsOn []string) terraformutils.Resource {
 	resource := terraformutils.NewResource(
 		fmt.Sprintf("%s:%s:%s", fID, dID, crn),
-		normalizeResourceName("ibm_cis_filter", true),
+		normalizeResourceName("ibm_cis_filter", false),
 		"ibm_cis_filter",
 		"ibm",
 		map[string]string{},
@@ -366,8 +364,6 @@ func (g CISGenerator) loadFilters(crn, dID, fID string, dependsOn []string) terr
 
 // InitResources ..
 func (g *CISGenerator) InitResources() error {
-	DefaultCisURL := "https://api.cis.cloud.ibm.com"
-
 	bmxConfig := &bluemix.Config{
 		BluemixAPIKey: os.Getenv("IC_API_KEY"),
 	}
@@ -389,42 +385,31 @@ func (g *CISGenerator) InitResources() error {
 		bluemixToken = sess.Config.IAMAccessToken
 	}
 
-	catalogClient, err := catalog.New(sess)
+	cisInstances, err := serviceInstances(sess, "internet-svcs")
 	if err != nil {
 		return err
 	}
 
-	controllerClient, err := controllerv2.New(sess)
-	if err != nil {
-		return err
-	}
+	return g.addInstances("https://api.cis.cloud.ibm.com", bluemixToken, cisInstances)
+}
 
-	serviceID, err := catalogClient.ResourceCatalog().FindByName("internet-svcs", true)
-	if err != nil {
-		return err
-	}
-
-	query := controllerv2.ServiceInstanceQuery{
-		ServiceID: serviceID[0].ID,
-	}
-	cisInstances, err := controllerClient.ResourceServiceInstanceV2().ListInstances(query)
-	if err != nil {
-		return err
-	}
-
+func (g *CISGenerator) addInstances(endpoint, bluemixToken string, cisInstances []models.ServiceInstanceV2) error {
+	// CIS returns 20 or 50 items by default. Only zones and DNS records allow
+	// more than 100.
+	perPage, maxPerPage := int64(100), int64(1000)
 	for _, c := range cisInstances {
 		// Instance
 		crn := c.Crn.String()
 		g.Resources = append(g.Resources, g.loadInstances(crn, c.Name, c.ResourceGroupID))
-		resourceName := g.Resources[len(g.Resources)-1:][0].ResourceName
+		instance := parentID("ibm_cis", crn)
 
 		var cisDependsOn []string
 		cisDependsOn = append(cisDependsOn,
-			"ibm_cis."+resourceName)
+			instance)
 
 		// Domain
 		zoneOpts := &zonesv1.ZonesV1Options{
-			URL: DefaultCisURL,
+			URL: endpoint,
 			Authenticator: &core.BearerTokenAuthenticator{
 				BearerToken: bluemixToken,
 			},
@@ -436,18 +421,24 @@ func (g *CISGenerator) InitResources() error {
 			return err
 		}
 
-		domainOpts := zService.NewListZonesOptions()
-		domainOpts.SetPage(1)       // list all zones in one page
-		domainOpts.SetPerPage(1000) // maximum allowed limit is 1000 per page
-
-		zoneList, _, err := zService.ListZones(domainOpts)
+		zones, err := cisPages(func(number int64) (page[zonesv1.ZoneDetails], error) {
+			list, _, err := zService.ListZones(&zonesv1.ListZonesOptions{Page: &number, PerPage: &maxPerPage})
+			if err != nil || list == nil {
+				return page[zonesv1.ZoneDetails]{}, pageError(err)
+			}
+			if list.ResultInfo == nil {
+				return page[zonesv1.ZoneDetails]{}, fmt.Errorf("missing page information")
+			}
+			info := list.ResultInfo
+			return cisPage(list.Result, number, info.Page, info.Count, info.TotalCount)
+		}, func(item *zonesv1.ZoneDetails) *string { return item.ID })
 		if err != nil {
 			return err
 		}
 
 		// Origin pool
 		gblOpts := &globalloadbalancerpoolsv0.GlobalLoadBalancerPoolsV0Options{
-			URL:           DefaultCisURL,
+			URL:           endpoint,
 			Authenticator: &core.BearerTokenAuthenticator{BearerToken: bluemixToken},
 			Crn:           &crn,
 		}
@@ -461,6 +452,14 @@ func (g *CISGenerator) InitResources() error {
 		if err != nil {
 			return err
 		}
+		if gblPoolList == nil {
+			return fmt.Errorf("empty CIS list response")
+		}
+		if info := gblPoolList.ResultInfo; info != nil {
+			if err := checkCISCount(len(gblPoolList.Result), info.Count, info.TotalCount); err != nil {
+				return err
+			}
+		}
 
 		for _, gbl := range gblPoolList.Result {
 			if gbl.ID != nil {
@@ -470,7 +469,7 @@ func (g *CISGenerator) InitResources() error {
 
 		// Health Monitor
 		gblmOpts := &globalloadbalancermonitorv1.GlobalLoadBalancerMonitorV1Options{
-			URL:           DefaultCisURL,
+			URL:           endpoint,
 			Authenticator: &core.BearerTokenAuthenticator{BearerToken: bluemixToken},
 			Crn:           &crn,
 		}
@@ -484,6 +483,14 @@ func (g *CISGenerator) InitResources() error {
 		if err != nil {
 			return err
 		}
+		if gblmList == nil {
+			return fmt.Errorf("empty CIS list response")
+		}
+		if info := gblmList.ResultInfo; info != nil {
+			if err := checkCISCount(len(gblmList.Result), info.Count, info.TotalCount); err != nil {
+				return err
+			}
+		}
 
 		for _, gblm := range gblmList.Result {
 			if gblm.Port != nil {
@@ -492,20 +499,20 @@ func (g *CISGenerator) InitResources() error {
 			}
 		}
 
-		for _, z := range zoneList.Result {
+		for _, z := range zones {
 			var domainDependsOn []string
 			domainDependsOn = append(domainDependsOn,
-				"ibm_cis."+resourceName)
+				instance)
 
 			g.Resources = append(g.Resources, g.loadDomains(crn, *z.ID, domainDependsOn))
-			zoneResourceName := g.Resources[len(g.Resources)-1:][0].ResourceName
+			zone := parentID("ibm_cis_domain", *z.ID+":"+crn)
 			domainDependsOn = append(domainDependsOn,
-				"ibm_cis_domain."+zoneResourceName)
+				zone)
 
 			// DNS Record
 			zoneID := *z.ID
 			dnsOpts := &dnsrecordsv1.DnsRecordsV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -522,15 +529,24 @@ func (g *CISGenerator) InitResources() error {
 				return err
 			}
 
-			dOpts := &dnsrecordsv1.ListAllDnsRecordsOptions{}
-			dnsList, _, err := dnsService.ListAllDnsRecords(dOpts)
+			dnsRecords, err := cisPages(func(number int64) (page[dnsrecordsv1.DnsrecordDetails], error) {
+				list, _, err := dnsService.ListAllDnsRecords(&dnsrecordsv1.ListAllDnsRecordsOptions{Page: &number, PerPage: &maxPerPage})
+				if err != nil || list == nil {
+					return page[dnsrecordsv1.DnsrecordDetails]{}, pageError(err)
+				}
+				if list.ResultInfo == nil {
+					return page[dnsrecordsv1.DnsrecordDetails]{}, fmt.Errorf("missing page information")
+				}
+				info := list.ResultInfo
+				return cisPage(list.Result, number, info.Page, info.Count, info.TotalCount)
+			}, func(item *dnsrecordsv1.DnsrecordDetails) *string { return item.ID })
 			if err != nil {
 				return err
 			}
 
 			// IBM Network CIS WAF Package
 			cisWAFPackagesOpt := &wafrulepackagesapiv1.WafRulePackagesApiV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -541,12 +557,22 @@ func (g *CISGenerator) InitResources() error {
 			if err != nil {
 				return err
 			}
-			wasPkgList, _, err := cisWAFPackageClient.ListWafPackages(&wafrulepackagesapiv1.ListWafPackagesOptions{})
+			wafPackages, err := cisPages(func(number int64) (page[wafrulepackagesapiv1.WafPackagesResponseResultItem], error) {
+				list, _, err := cisWAFPackageClient.ListWafPackages(&wafrulepackagesapiv1.ListWafPackagesOptions{Page: &number, PerPage: &perPage})
+				if err != nil || list == nil {
+					return page[wafrulepackagesapiv1.WafPackagesResponseResultItem]{}, pageError(err)
+				}
+				if list.ResultInfo == nil {
+					return page[wafrulepackagesapiv1.WafPackagesResponseResultItem]{}, fmt.Errorf("missing page information")
+				}
+				info := list.ResultInfo
+				return cisPage(list.Result, number, info.Page, info.Count, info.TotalCount)
+			}, func(item *wafrulepackagesapiv1.WafPackagesResponseResultItem) *string { return item.ID })
 			if err != nil {
 				return err
 			}
 
-			for _, wafPkg := range wasPkgList.Result {
+			for _, wafPkg := range wafPackages {
 				cisWAFPackageOpt := &wafrulepackagesapiv1.GetWafPackageOptions{
 					PackageID: wafPkg.ID,
 				}
@@ -560,7 +586,7 @@ func (g *CISGenerator) InitResources() error {
 
 					// CIS waf-groups
 					cisWAFGroupOpt := &wafrulegroupsapiv1.WafRuleGroupsApiV1Options{
-						URL: DefaultCisURL,
+						URL: endpoint,
 						Authenticator: &core.BearerTokenAuthenticator{
 							BearerToken: bluemixToken,
 						},
@@ -571,14 +597,23 @@ func (g *CISGenerator) InitResources() error {
 					if err != nil {
 						return err
 					}
-					wasGrpList, _, err := cisWAFGroupClient.ListWafRuleGroups(&wafrulegroupsapiv1.ListWafRuleGroupsOptions{
-						PkgID: wafPkg.Result.ID,
-					})
-
+					wafGroups, err := cisPages(func(number int64) (page[wafrulegroupsapiv1.WafRuleProperties], error) {
+						list, _, err := cisWAFGroupClient.ListWafRuleGroups(&wafrulegroupsapiv1.ListWafRuleGroupsOptions{
+							PkgID: wafPkg.Result.ID, Page: &number, PerPage: &perPage,
+						})
+						if err != nil || list == nil {
+							return page[wafrulegroupsapiv1.WafRuleProperties]{}, pageError(err)
+						}
+						if list.ResultInfo == nil {
+							return page[wafrulegroupsapiv1.WafRuleProperties]{}, fmt.Errorf("missing page information")
+						}
+						info := list.ResultInfo
+						return cisPage(list.Result, number, info.Page, info.Count, info.TotalCount)
+					}, func(item *wafrulegroupsapiv1.WafRuleProperties) *string { return item.ID })
 					if err != nil {
 						return err
 					}
-					for _, wafGrp := range wasGrpList.Result {
+					for _, wafGrp := range wafGroups {
 						g.Resources = append(g.Resources, g.loadWafGroups(crn, *z.ID, *wafPkg.Result.ID, *wafGrp.ID, domainDependsOn))
 					}
 				}
@@ -586,7 +621,7 @@ func (g *CISGenerator) InitResources() error {
 
 			// Rate Limit
 			rateLimitPoolOpts := &zoneratelimitsv1.ZoneRateLimitsV1Options{
-				URL:            DefaultCisURL,
+				URL:            endpoint,
 				Authenticator:  &core.BearerTokenAuthenticator{BearerToken: bluemixToken},
 				Crn:            &crn,
 				ZoneIdentifier: &zoneID,
@@ -596,20 +631,32 @@ func (g *CISGenerator) InitResources() error {
 			if err != nil {
 				return err
 			}
-			rateLimitList, response, err := rateLimitService.ListAllZoneRateLimits(&zoneratelimitsv1.ListAllZoneRateLimitsOptions{})
+			var response *core.DetailedResponse
+			rateLimits, err := cisPages(func(number int64) (page[zoneratelimitsv1.RatelimitObject], error) {
+				list, current, err := rateLimitService.ListAllZoneRateLimits(&zoneratelimitsv1.ListAllZoneRateLimitsOptions{Page: &number, PerPage: &perPage})
+				if number == 1 { // A later refusal is not a missing feature.
+					response = current
+				}
+				if err != nil || list == nil {
+					return page[zoneratelimitsv1.RatelimitObject]{}, pageError(err)
+				}
+				if list.ResultInfo == nil {
+					return page[zoneratelimitsv1.RatelimitObject]{}, fmt.Errorf("missing page information")
+				}
+				info := list.ResultInfo
+				return cisPage(list.Result, number, info.Page, info.Count, info.TotalCount)
+			}, func(item *zoneratelimitsv1.RatelimitObject) *string { return item.ID })
 			if err := g.skipUnavailable("cis_rate_limit", response, err); err != nil {
 				return err
 			}
 
-			if rateLimitList != nil {
-				for _, rl := range rateLimitList.Result {
-					g.Resources = append(g.Resources, g.loadRateLimit(crn, *z.ID, *rl.ID, domainDependsOn))
-				}
+			for _, rl := range rateLimits {
+				g.Resources = append(g.Resources, g.loadRateLimit(crn, *z.ID, *rl.ID, domainDependsOn))
 			}
 
 			// Firewall -  Lockdown
 			firewallOpts := &zonelockdownv1.ZoneLockdownV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -622,18 +669,28 @@ func (g *CISGenerator) InitResources() error {
 				return err
 			}
 
-			firewallList, _, err := fService.ListAllZoneLockownRules(&zonelockdownv1.ListAllZoneLockownRulesOptions{})
+			lockdowns, err := cisPages(func(number int64) (page[zonelockdownv1.LockdownObject], error) {
+				list, _, err := fService.ListAllZoneLockownRules(&zonelockdownv1.ListAllZoneLockownRulesOptions{Page: &number, PerPage: &perPage})
+				if err != nil || list == nil {
+					return page[zonelockdownv1.LockdownObject]{}, pageError(err)
+				}
+				if list.ResultInfo == nil {
+					return page[zonelockdownv1.LockdownObject]{}, fmt.Errorf("missing page information")
+				}
+				info := list.ResultInfo
+				return cisPage(list.Result, number, info.Page, info.Count, info.TotalCount)
+			}, func(item *zonelockdownv1.LockdownObject) *string { return item.ID })
 			if err != nil {
 				return err
 			}
 
-			for _, f := range firewallList.Result {
+			for _, f := range lockdowns {
 				g.Resources = append(g.Resources, g.loadFirewall(crn, *z.ID, *f.ID, "lockdowns", domainDependsOn))
 			}
 
 			// Firewall -  AccessRules
 			firewallAccessOpts := &zonefirewallaccessrulesv1.ZoneFirewallAccessRulesV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -646,22 +703,30 @@ func (g *CISGenerator) InitResources() error {
 				return err
 			}
 
-			firewalAccesslList, _, err := fAccessService.ListAllZoneAccessRules(&zonefirewallaccessrulesv1.ListAllZoneAccessRulesOptions{})
+			accessRules, err := cisPages(func(number int64) (page[zonefirewallaccessrulesv1.ZoneAccessRuleObject], error) {
+				list, _, err := fAccessService.ListAllZoneAccessRules(&zonefirewallaccessrulesv1.ListAllZoneAccessRulesOptions{Page: &number, PerPage: &perPage})
+				if err != nil || list == nil {
+					return page[zonefirewallaccessrulesv1.ZoneAccessRuleObject]{}, pageError(err)
+				}
+				if list.ResultInfo == nil {
+					return page[zonefirewallaccessrulesv1.ZoneAccessRuleObject]{}, fmt.Errorf("missing page information")
+				}
+				info := list.ResultInfo
+				return cisPage(list.Result, number, info.Page, info.Count, info.TotalCount)
+			}, func(item *zonefirewallaccessrulesv1.ZoneAccessRuleObject) *string { return item.ID })
 			if err != nil {
 				return err
 			}
 
-			if firewalAccesslList != nil {
-				for _, f := range firewalAccesslList.Result {
-					if f.Configuration.Target != nil {
-						g.Resources = append(g.Resources, g.loadFirewall(crn, *z.ID, *f.ID, "access_rules", domainDependsOn))
-					}
+			for _, f := range accessRules {
+				if f.Configuration.Target != nil {
+					g.Resources = append(g.Resources, g.loadFirewall(crn, *z.ID, *f.ID, "access_rules", domainDependsOn))
 				}
 			}
 
 			// Useragent blocking rules
 			firewallUAOpts := &useragentblockingrulesv1.UserAgentBlockingRulesV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -674,12 +739,22 @@ func (g *CISGenerator) InitResources() error {
 				return err
 			}
 
-			firewalUAlList, _, err := fUAService.ListAllZoneUserAgentRules(&useragentblockingrulesv1.ListAllZoneUserAgentRulesOptions{})
+			userAgentRules, err := cisPages(func(number int64) (page[useragentblockingrulesv1.UseragentRuleObject], error) {
+				list, _, err := fUAService.ListAllZoneUserAgentRules(&useragentblockingrulesv1.ListAllZoneUserAgentRulesOptions{Page: &number, PerPage: &perPage})
+				if err != nil || list == nil {
+					return page[useragentblockingrulesv1.UseragentRuleObject]{}, pageError(err)
+				}
+				if list.ResultInfo == nil {
+					return page[useragentblockingrulesv1.UseragentRuleObject]{}, fmt.Errorf("missing page information")
+				}
+				info := list.ResultInfo
+				return cisPage(list.Result, number, info.Page, info.Count, info.TotalCount)
+			}, func(item *useragentblockingrulesv1.UseragentRuleObject) *string { return item.ID })
 			if err != nil {
 				return err
 			}
 
-			for _, f := range firewalUAlList.Result {
+			for _, f := range userAgentRules {
 				if f.Configuration.Target != nil {
 					g.Resources = append(g.Resources, g.loadFirewall(crn, *z.ID, *f.ID, "ua_rules", domainDependsOn))
 				}
@@ -687,7 +762,7 @@ func (g *CISGenerator) InitResources() error {
 
 			// IBM Network CIS Edge Function Action & Triggers
 			cisEdgeFunctionOpt := &edgefunctionsapiv1.EdgeFunctionsApiV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -704,22 +779,28 @@ func (g *CISGenerator) InitResources() error {
 				return err
 			}
 
-			for _, el := range edgeActionResonse.Result {
-				if el.Routes != nil {
-					for _, elT := range el.Routes {
-						g.Resources = append(g.Resources, g.loadEdgeFunctionAction(crn, *z.ID, *elT.Script, domainDependsOn))
-						elResourceName := g.Resources[len(g.Resources)-1:][0].ResourceName
-						edgeFunctionActionDependsOn := makeDependsOn(domainDependsOn,
-							"ibm_cis_edge_functions_action."+elResourceName)
-
-						g.Resources = append(g.Resources, g.loadEdgeFunctionTrigger(crn, *z.ID, *elT.ID, edgeFunctionActionDependsOn))
+			// Several routes in a zone can refer to the same script. Import
+			// the action once and keep every route's dependency on it.
+			actions := make(map[string][]string)
+			for _, script := range edgeActionResonse.Result {
+				for _, route := range script.Routes {
+					if route.Script == nil || route.ID == nil {
+						return fmt.Errorf("incomplete CIS route in zone %s", zoneID)
 					}
+					deps := actions[*route.Script]
+					if deps == nil {
+						action := g.loadEdgeFunctionAction(crn, zoneID, *route.Script, domainDependsOn)
+						g.Resources = append(g.Resources, action)
+						deps = makeDependsOn(domainDependsOn, parentID(action.InstanceInfo.Type, action.InstanceState.ID))
+						actions[*route.Script] = deps
+					}
+					g.Resources = append(g.Resources, g.loadEdgeFunctionTrigger(crn, zoneID, *route.ID, deps))
 				}
 			}
 
 			// Range app
 			rangeAppOpt := &rangeapplicationsv1.RangeApplicationsV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -731,20 +812,26 @@ func (g *CISGenerator) InitResources() error {
 			if err != nil {
 				return err
 			}
-			ranegAppList, response, err := rangeAppClient.ListRangeApps(&rangeapplicationsv1.ListRangeAppsOptions{})
+			apps, err := cisPages(func(number int64) (page[rangeapplicationsv1.RangeApplicationObject], error) {
+				list, current, err := rangeAppClient.ListRangeApps(&rangeapplicationsv1.ListRangeAppsOptions{Page: &number, PerPage: &perPage})
+				if number == 1 {
+					response = current
+				}
+				if err != nil || list == nil {
+					return page[rangeapplicationsv1.RangeApplicationObject]{}, pageError(err)
+				}
+				return page[rangeapplicationsv1.RangeApplicationObject]{items: list.Result}, nil
+			}, func(item *rangeapplicationsv1.RangeApplicationObject) *string { return item.ID })
 			if err := g.skipUnavailable("cis_range_app", response, err); err != nil {
 				return err
 			}
-
-			if ranegAppList != nil {
-				for _, r := range ranegAppList.Result {
-					g.Resources = append(g.Resources, g.loadRangeApp(crn, *z.ID, *r.ID, domainDependsOn))
-				}
+			for _, app := range apps {
+				g.Resources = append(g.Resources, g.loadRangeApp(crn, *z.ID, *app.ID, domainDependsOn))
 			}
 
 			// Page Rules
 			pageRueleOpt := &pageruleapiv1.PageRuleApiV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -767,7 +854,7 @@ func (g *CISGenerator) InitResources() error {
 
 			// Custom Page
 			customPageOpt := &custompagesv1.CustomPagesV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -783,6 +870,14 @@ func (g *CISGenerator) InitResources() error {
 			if err != nil {
 				return err
 			}
+			if customPageList == nil {
+				return fmt.Errorf("empty CIS list response")
+			}
+			if info := customPageList.ResultInfo; info != nil {
+				if err := checkCISCount(len(customPageList.Result), info.Count, info.TotalCount); err != nil {
+					return err
+				}
+			}
 
 			for _, cp := range customPageList.Result {
 				if cp.URL != nil {
@@ -792,7 +887,7 @@ func (g *CISGenerator) InitResources() error {
 
 			// SSL Certificate - order
 			sslOpt := &sslcertificateapiv1.SslCertificateApiV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -807,13 +902,21 @@ func (g *CISGenerator) InitResources() error {
 			if err != nil {
 				return err
 			}
+			if sslList == nil {
+				return fmt.Errorf("empty CIS list response")
+			}
+			if info := sslList.ResultInfo; info != nil {
+				if err := checkCISCount(len(sslList.Result), info.Count, info.TotalCount); err != nil {
+					return err
+				}
+			}
 			for _, cert := range sslList.Result {
 				g.Resources = append(g.Resources, g.loadSSLCertificates(crn, *z.ID, *cert.ID, domainDependsOn))
 			}
 
 			// routingv1
 			routingOpt := &routingv1.RoutingV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -837,7 +940,7 @@ func (g *CISGenerator) InitResources() error {
 
 			// Filters
 			filterOpts := &filtersv1.FiltersV1Options{
-				URL: DefaultCisURL,
+				URL: endpoint,
 				Authenticator: &core.BearerTokenAuthenticator{
 					BearerToken: bluemixToken,
 				},
@@ -856,11 +959,17 @@ func (g *CISGenerator) InitResources() error {
 			if err != nil {
 				return err
 			}
-
-			if filterList != nil {
-				for _, f := range filterList.Result {
-					g.Resources = append(g.Resources, g.loadFilters(crn, *z.ID, *f.ID, domainDependsOn))
+			if filterList == nil {
+				return fmt.Errorf("empty CIS list response")
+			}
+			if info := filterList.ResultInfo; info != nil {
+				if err := checkCISCount(len(filterList.Result), info.Count, info.TotalCount); err != nil {
+					return err
 				}
+			}
+
+			for _, f := range filterList.Result {
+				g.Resources = append(g.Resources, g.loadFilters(crn, *z.ID, *f.ID, domainDependsOn))
 			}
 
 			// Cache Settings
@@ -869,42 +978,47 @@ func (g *CISGenerator) InitResources() error {
 			// TLS Settings
 			g.Resources = append(g.Resources, g.loadTLSSettings(crn, *z.ID, domainDependsOn))
 
-			for _, d := range dnsList.Result {
+			for _, d := range dnsRecords {
 				g.Resources = append(g.Resources, g.loadDNSRecords(crn, *z.ID, *d.ID, domainDependsOn))
-				dnsResourceName := g.Resources[len(g.Resources)-1:][0].ResourceName
-				dnsDependsOn := makeDependsOn(domainDependsOn,
-					"ibm_cis_dns_record."+dnsResourceName)
+			}
 
-				// Global Load Balancer
-				gblSetttingOpts := &globalloadbalancerv1.GlobalLoadBalancerV1Options{
-					URL: DefaultCisURL,
-					Authenticator: &core.BearerTokenAuthenticator{
-						BearerToken: bluemixToken,
-					},
-					Crn:            &crn,
-					ZoneIdentifier: &zoneID,
-				}
+			// Global Load Balancer
+			gblSetttingOpts := &globalloadbalancerv1.GlobalLoadBalancerV1Options{
+				URL: endpoint,
+				Authenticator: &core.BearerTokenAuthenticator{
+					BearerToken: bluemixToken,
+				},
+				Crn:            &crn,
+				ZoneIdentifier: &zoneID,
+			}
 
-				gblService, err := globalloadbalancerv1.NewGlobalLoadBalancerV1(gblSetttingOpts)
-				if err != nil {
+			gblService, err := globalloadbalancerv1.NewGlobalLoadBalancerV1(gblSetttingOpts)
+			if err != nil {
+				return err
+			}
+
+			gblList, _, err := gblService.ListAllLoadBalancers(&globalloadbalancerv1.ListAllLoadBalancersOptions{})
+			if err != nil {
+				return err
+			}
+			if gblList == nil {
+				return fmt.Errorf("empty CIS list response")
+			}
+			if info := gblList.ResultInfo; info != nil {
+				if err := checkCISCount(len(gblList.Result), info.Count, info.TotalCount); err != nil {
 					return err
 				}
+			}
 
-				gblList, _, err := gblService.ListAllLoadBalancers(&globalloadbalancerv1.ListAllLoadBalancersOptions{})
-				if err != nil {
-					return err
-				}
-
-				for _, gb := range gblList.Result {
-					g.Resources = append(g.Resources, g.loadGlobalBalancer(crn, *z.ID, *gb.ID, dnsDependsOn))
-				}
+			for _, gb := range gblList.Result {
+				g.Resources = append(g.Resources, g.loadGlobalBalancer(crn, *z.ID, *gb.ID, domainDependsOn))
 			}
 		}
 	}
 
-	return nil
+	return g.finishInventory()
 }
 
 func makeDependsOn(dependsOn []string, resource string) []string {
-	return append(dependsOn, resource)
+	return append(slices.Clip(dependsOn), resource)
 }

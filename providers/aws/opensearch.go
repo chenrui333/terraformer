@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/opensearch"
 	opensearchtypes "github.com/aws/aws-sdk-go-v2/service/opensearch/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
@@ -380,6 +381,9 @@ func newOpenSearchOutboundConnectionResource(connection opensearchtypes.Outbound
 	}
 	attributes := map[string]string{
 		"connection_alias": StringValue(connection.ConnectionAlias),
+		// Discovery cannot show that this configuration accepted the connection.
+		// The provider never reads the argument, and changing it forces replacement.
+		"accept_connection": "false",
 	}
 	if connection.ConnectionMode != "" {
 		attributes["connection_mode"] = string(connection.ConnectionMode)
@@ -393,7 +397,7 @@ func newOpenSearchOutboundConnectionResource(connection opensearchtypes.Outbound
 	for key, value := range openSearchConnectionPropertiesAttributes("connection_properties", connection.ConnectionProperties) {
 		attributes[key] = value
 	}
-	return terraformutils.NewResource(
+	resource := terraformutils.NewResource(
 		importID,
 		openSearchResourceName("outbound-connection", StringValue(connection.ConnectionAlias), importID),
 		openSearchOutboundConnectionResourceType,
@@ -401,7 +405,9 @@ func newOpenSearchOutboundConnectionResource(connection opensearchtypes.Outbound
 		attributes,
 		openSearchAllowEmptyValues,
 		map[string]interface{}{},
-	), true
+	)
+	resource.InstanceState.Meta = map[string]any{providerwrapper.MetaKeyImportDefaultFalse: "accept_connection"}
+	return resource, true
 }
 
 func newOpenSearchInboundConnectionAccepterResource(connection opensearchtypes.InboundConnection) (terraformutils.Resource, bool) {

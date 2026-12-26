@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -64,6 +65,10 @@ func clearHelmDiscoveryKubeEnv(t *testing.T) {
 		"HELM_KUBECAFILE",
 		"HELM_KUBEINSECURE_SKIP_TLS_VERIFY",
 		"HELM_KUBETLS_SERVER_NAME",
+		"HELM_KUBEASUSER",
+		"HELM_KUBEASGROUPS",
+		"HELM_BURST_LIMIT",
+		"HELM_QPS",
 	} {
 		t.Setenv(env, "")
 	}
@@ -203,6 +208,70 @@ current-context: base
 	}
 	if restConfig.BearerToken != "override-token" {
 		t.Fatalf("REST bearer token = %q, want override user token", restConfig.BearerToken)
+	}
+}
+
+func TestHelmReleaseDiscoveryAppliesHelmSettings(t *testing.T) {
+	clearHelmDiscoveryKubeEnv(t)
+	root := t.TempDir()
+	kubeconfig := filepath.Join(root, "config")
+	caFile := filepath.Join(root, "ca.pem")
+	for path, contents := range map[string]string{
+		caFile: "ca-data",
+		kubeconfig: `apiVersion: v1
+kind: Config
+clusters:
+- name: other
+  cluster:
+    server: https://other.example.test
+- name: release
+  cluster:
+    server: https://release.example.test
+contexts:
+- name: other
+  context:
+    cluster: other
+- name: release
+  context:
+    cluster: release
+current-context: other
+`,
+	} {
+		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("KUBECONFIG", kubeconfig)
+	t.Setenv("HELM_KUBECONTEXT", "release")
+	session, err := resolveCluster()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := session.Config; c.Host != "https://release.example.test" || c.Burst != 100 || c.QPS != 0 {
+		t.Fatalf("host %q, burst %d, QPS %v; want the selected context and Helm's limits", c.Host, c.Burst, c.QPS)
+	}
+
+	t.Setenv("HELM_KUBEAPISERVER", "https://api.example.test")
+	t.Setenv("HELM_KUBECAFILE", caFile)
+	t.Setenv("HELM_KUBETLS_SERVER_NAME", "tls.example.test")
+	t.Setenv("HELM_KUBETOKEN", "fixture-token")
+	t.Setenv("HELM_KUBEASUSER", "auditor")
+	t.Setenv("HELM_KUBEASGROUPS", "readers,ops")
+	t.Setenv("HELM_BURST_LIMIT", "250")
+	t.Setenv("HELM_QPS", "12.5")
+	session, err = resolveCluster()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := session.Config
+	if c.Host != "https://api.example.test" || string(c.CAData) != "ca-data" || c.ServerName != "tls.example.test" || c.Insecure {
+		t.Errorf("host %q, CA %q, server name %q, insecure %t", c.Host, c.CAData, c.ServerName, c.Insecure)
+	}
+	if c.BearerToken != "fixture-token" || c.Impersonate.UserName != "auditor" || !slices.Equal(c.Impersonate.Groups, []string{"readers", "ops"}) {
+		t.Errorf("token %q, impersonation %+v", c.BearerToken, c.Impersonate)
+	}
+	if c.Burst != 250 || c.QPS != 12.5 {
+		t.Errorf("burst %d, QPS %v; want 250 and 12.5", c.Burst, c.QPS)
 	}
 }
 
