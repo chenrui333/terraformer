@@ -7,6 +7,7 @@ on:
       - 'internal/**'
       - 'providers/aws/**'
       - 'providers/kubernetes/**'
+      - 'terraformutils/**'
       - 'build/**'
       - 'tests/cli/**'
       - 'tools/migration-html/**'
@@ -14,6 +15,7 @@ on:
       - 'docs/migration-walkthroughs.md'
       - 'go.mod'
       - 'go.sum'
+      - '.github/actions/setup-preflight-go/**'
       - '.github/scripts/smoke-review.py'
       - '.github/workflows/cli-regression.yml'
   workflow_dispatch:
@@ -44,6 +46,8 @@ jobs:
         if: matrix.selection == 'default'
         run: python3 -B -m unittest discover -s tools/migration-html
       - uses: ./.github/actions/setup-preflight-go
+        with:
+          graph: ${{ matrix.selection == 'profiles' && 'profile-go' || 'full-go' }}
       - name: Exercise default CLI
         if: matrix.selection == 'default'
         run: |

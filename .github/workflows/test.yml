@@ -25,14 +25,12 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-    - name: Free runner disk space
-      if: runner.os == 'Linux'
-      run: |
-        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
-        df -h
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+    - name: Check runner disk space
+      if: runner.os == 'Linux'
+      run: bash .github/scripts/free-disk.sh
     - name: Install Go
       uses: ./.github/actions/setup-preflight-go
     - name: Go Mod Tidy
@@ -52,16 +50,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-    - name: Free runner disk space
-      if: runner.os == 'Linux'
-      run: |
-        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
-        df -h
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
         persist-credentials: false
+    - name: Check runner disk space
+      if: runner.os == 'Linux'
+      run: bash .github/scripts/free-disk.sh
     - name: Install Go
+      id: go
       uses: ./.github/actions/setup-preflight-go
     - name: Build non-fixture packages
       env:
@@ -82,7 +79,8 @@ jobs:
         if ! git diff --quiet "$BASE_REF" HEAD -- providers/kubernetes .github/scripts/check-cluster-readers.sh; then
           bash .github/scripts/check-cluster-readers.sh --compare
         fi
-    - name: Check operations profiles when selection or backend support changes
+    - name: Check for selection or backend support changes
+      id: profiles
       env:
         BASE_REF: ${{ github.event.pull_request.base.sha }}
       run: |
@@ -92,8 +90,23 @@ jobs:
         if ! git diff --quiet "$BASE_REF" HEAD -- build terraformutils/terraformoutput \
           cmd/root.go cmd/import.go cmd/plan.go cmd/publication_test.go cmd/operations_profile_test.go \
           'cmd/provider_cmd_*.go' providers/aws/aws_provider.go 'providers/aws/catalog_*.go'; then
-          PROFILE_LINK_REPORT=1 bash build/check-profiles.sh
+          echo changed=true >> "$GITHUB_OUTPUT"
         fi
+    # The native graph is already in GOCACHE. Trimmed pure-Go packages stay in
+    # their own directory; a miss only means a cold build.
+    - name: Restore main's profile graph
+      if: steps.profiles.outputs.changed == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/profile-go
+        key: profile-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
+        restore-keys: profile-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
+    - name: Check operations profiles
+      if: steps.profiles.outputs.changed == 'true'
+      env:
+        GOCACHE: ${{ runner.temp }}/profile-go
+        PROFILE_LINK_REPORT: "1"
+      run: bash build/check-profiles.sh
 
   provider_dependency_tests:
     name: provider dependency tests (${{ matrix.shard }})
@@ -105,15 +118,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-    - name: Free runner disk space
-      if: runner.os == 'Linux'
-      run: |
-        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
-        df -h
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
         persist-credentials: false
+    - name: Check runner disk space
+      if: runner.os == 'Linux'
+      run: bash .github/scripts/free-disk.sh
     - name: Install Go
       uses: ./.github/actions/setup-preflight-go
     - name: Test provider and command packages
@@ -137,15 +148,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-    - name: Free runner disk space
-      if: runner.os == 'Linux'
-      run: |
-        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
-        df -h
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
         persist-credentials: false
+    - name: Check runner disk space
+      if: runner.os == 'Linux'
+      run: bash .github/scripts/free-disk.sh
     - name: Install Go
       id: go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -159,9 +168,11 @@ jobs:
       with:
         path: ${{ steps.go.outputs.GOMODCACHE }}
         key: full-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
+        restore-keys: full-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
     - run: go mod verify
-    - name: Test build metrics, replay comparison, lint gate and AWS linker checks
+    - name: Test disk cleanup, build metrics, replay comparison, lint gate and AWS linker checks
       run: |
+        bash .github/scripts/test-free-disk.sh
         bash .github/scripts/test-build-metrics.sh
         python3 .github/scripts/test-compare-replay.py
         bash .github/scripts/test-lint-gate.sh
@@ -212,15 +223,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-    - name: Free runner disk space
-      if: runner.os == 'Linux'
-      run: |
-        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
-        df -h
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
         persist-credentials: false
+    - name: Check runner disk space
+      if: runner.os == 'Linux'
+      run: bash .github/scripts/free-disk.sh
     - name: Install Go
       uses: ./.github/actions/setup-preflight-go
       with:
@@ -245,14 +254,12 @@ jobs:
       # Never run two all-provider links together, including in go test.
       GOFLAGS: -p=1
     steps:
-    - name: Free runner disk space
-      if: runner.os == 'Linux'
-      run: |
-        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
-        df -h
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+    - name: Check runner disk space
+      if: runner.os == 'Linux'
+      run: bash .github/scripts/free-disk.sh
     - name: Install Go
       id: go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -358,3 +365,27 @@ jobs:
       with:
         path: ${{ runner.temp }}/metrics.json
         key: ${{ steps.baseline.outputs.cache-primary-key }}
+    # Pull requests that build local-state profiles restore these packages.
+    # They were compiled with -trimpath, so the graph above cannot supply them.
+    - name: Look up the profile graph
+      id: profile-graph
+      if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/profile-go
+        key: profile-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
+        lookup-only: true
+    - name: Compile the profile graph
+      if: steps.profile-graph.outcome == 'success' && steps.profile-graph.outputs.cache-hit != 'true'
+      env:
+        GOCACHE: ${{ runner.temp }}/profile-go
+        GOFLAGS: -p=2
+      run: |
+        go run ./build -profile infra -o "$RUNNER_TEMP/profile"
+        go run ./build -profile cluster -with vault,okta -o "$RUNNER_TEMP/profile"
+    - name: Save the profile graph
+      if: steps.profile-graph.outcome == 'success' && steps.profile-graph.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/profile-go
+        key: ${{ steps.profile-graph.outputs.cache-primary-key }}
