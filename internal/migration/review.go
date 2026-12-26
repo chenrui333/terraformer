@@ -178,9 +178,6 @@ func classify(source inventory.Snapshot, graph relationships.Report, owners *ado
 		}
 		if owners == nil {
 			n.mark("state_not_supplied")
-		} else if len(n.States) == 0 && !n.Blocked {
-			n.mark("unsupported")
-			r.flag("unsupported", 5)
 		}
 	}
 	if sourceCount == 0 {
@@ -214,6 +211,13 @@ func (r *Report) addOwners(owners adoption.Report, positions map[string][]int) {
 		if f.Item == 0 {
 			if f.Status == "unsupported" {
 				r.flag("unsupported", 5)
+				// Without owners this describes the whole type: none of its
+				// rows can match state, whatever else is wrong with them.
+				if len(f.Owners) == 0 {
+					for _, pos := range positions[f.Type] {
+						r.Nodes[pos-1].mark("unsupported")
+					}
+				}
 			}
 			if len(f.Owners) > 0 && f.Status != "unsupported" {
 				r.flag("state_only", 6)

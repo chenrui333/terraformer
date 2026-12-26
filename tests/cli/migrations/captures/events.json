@@ -26,7 +26,6 @@
                   "source.bus": "configuration_not_observed",
                   "source.schedule": "unsupported missing_destination blocked_dependency",
                   "destination.bus": "configuration_not_observed"},
-      "omitted_unsupported": ["source.jobs", "source.failed", "source.schedule"],
       "report": ["insufficient_discovery", "unsupported", "missing_destination"]
     },
     {
@@ -40,7 +39,6 @@
                   "destination.worker": "insufficient_discovery unknown_ownership",
                   "destination.jobs": "unsupported insufficient_discovery blocked_dependency", "destination.failed": "unsupported insufficient_discovery",
                   "destination.bus": "configuration_not_observed", "destination.schedule": "unsupported configuration_drift blocked_dependency"},
-      "omitted_unsupported": ["source.jobs", "source.failed", "source.schedule", "destination.jobs", "destination.failed"],
       "report": ["configuration_drift", "unsupported"],
       "events": ["source.schedule:configuration_drift", "destination.worker:new_observation", "source.worker:recurring_blocker"]
     },
@@ -56,7 +54,6 @@
                   "destination.worker": "insufficient_discovery unknown_ownership",
                   "destination.jobs": "unsupported insufficient_discovery blocked_dependency", "destination.failed": "unsupported insufficient_discovery",
                   "destination.bus": "configuration_not_observed", "destination.schedule": "unsupported policy_active blocked_dependency"},
-      "omitted_unsupported": ["source.jobs", "source.failed", "destination.jobs", "destination.failed"],
       "report": ["policy_unverified", "policy_active"],
       "events": ["source:policy_changed", "source:configuration_changed", "source.schedule:recurring_blocker"]
     },
@@ -69,7 +66,6 @@
                   "source.bus": "configuration_not_observed", "source.schedule": "unsupported configuration_drift blocked_dependency",
                   "destination.jobs": "unsupported insufficient_discovery blocked_dependency", "destination.failed": "unsupported insufficient_discovery",
                   "destination.bus": "configuration_not_observed", "destination.schedule": "unsupported configuration_drift blocked_dependency"},
-      "omitted_unsupported": ["source.jobs", "source.failed", "source.schedule", "destination.jobs", "destination.failed"],
       "report": ["destination_state_only"],
       "events": ["destination.worker:observation_unavailable"],
       "absent_events": ["destination.worker:missing_from_complete_scan"]

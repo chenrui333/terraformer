@@ -40,7 +40,7 @@ def check_nodes(capture, side, rows, label):
             continue
         name = primary[key]
         blocking = set(reasons) - INFORMATIONAL
-        expected = capture.shown.get(f'{side}.{name}', set())
+        expected = capture.blocked.get(f'{side}.{name}', set())
         assert blocking == expected, (label, name, 'unexpected', blocking - expected, 'missing', expected - blocking)
         assert kind == capture.objects[name]['type'], (label, name, kind)
         assert states == capture.owners(side, name)[0], (label, name, states)

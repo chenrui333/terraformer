@@ -69,10 +69,6 @@ class Capture:
         # Global rows support a regional review as context, never as items.
         self.types = sorted(t for t in types if (t in GLOBAL) == (self.region == 'global'))
         self.blocked = {name: set(reasons.split()) for name, reasons in step.get('blocked', {}).items()}
-        # Known gap: a node loses "unsupported" when an earlier finding already
-        # blocks it. The report still carries the reason. Drop once it is fixed.
-        self.shown = {name: reasons - ({'unsupported'} if name in step.get('omitted_unsupported', []) else set())
-                      for name, reasons in self.blocked.items()}
 
     def id(self, side, name):
         return self.objects[name][side]
