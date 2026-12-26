@@ -1,0 +1,102 @@
+.github/workflows/startup-probe.yml
+  h_9df9c32c3f321d 1-68
+cmd/inventory_kubernetes.go
+  h_9df9c32c3f321d 16,35-36
+cmd/inventory_kubernetes_links.go
+  h_9df9c32c3f321d 13,20-21
+internal/adoption/composite.go
+  h_9df9c32c3f321d 13,292-293
+internal/adoption/mapping.go
+  h_9df9c32c3f321d 12,35
+internal/adoption/provider_identity.go
+  h_9df9c32c3f321d 13,43-44
+internal/adoption/state.go
+  h_9df9c32c3f321d 15,101-105
+internal/comparison/mapping.go
+  h_9df9c32c3f321d 12,47
+internal/inventory/catalog.go
+  h_9df9c32c3f321d 8-9,20
+internal/inventory/catalog_audit.go
+  h_9df9c32c3f321d 5,10-12
+internal/inventory/catalog_aws.go
+  h_9df9c32c3f321d 5,8-13
+internal/inventory/catalog_capacity.go
+  h_9df9c32c3f321d 5,8,11-14
+internal/inventory/catalog_compute.go
+  h_9df9c32c3f321d 5,13-20,22-24,26-28
+internal/inventory/catalog_data.go
+  h_9df9c32c3f321d 5,8-9,12-15,17-18,21,33-35
+internal/inventory/catalog_ecr.go
+  h_9df9c32c3f321d 5,10
+internal/inventory/catalog_efs.go
+  h_9df9c32c3f321d 5,8,10-11
+internal/inventory/catalog_identity.go
+  h_9df9c32c3f321d 5,12,18,21-24,26-28
+internal/inventory/catalog_lb.go
+  h_9df9c32c3f321d 5,21-25,28
+internal/inventory/catalog_messaging.go
+  h_9df9c32c3f321d 5,15-18,20-21,24
+internal/inventory/catalog_network.go
+  h_9df9c32c3f321d 5,10-26,29
+internal/inventory/catalog_network_transit.go
+  h_9df9c32c3f321d 5,8,10-11
+internal/inventory/catalog_routing.go
+  h_9df9c32c3f321d 5,8-10,12,15,19-21
+internal/inventory/catalog_shared.go
+  h_9df9c32c3f321d 5,10-11,14
+internal/inventory/catalog_storage.go
+  h_9df9c32c3f321d 5,9,13-18
+internal/inventory/provenance.go
+  h_9df9c32c3f321d 14-15,33-34
+internal/inventory/snapshot.go
+  h_9df9c32c3f321d 14-15,27
+internal/lazyregexp/lazyregexp.go
+  h_9df9c32c3f321d 1-39
+providers/aws/api_gateway.go
+  h_9df9c32c3f321d 19,943-945
+providers/aws/cloud_front.go
+  h_9df9c32c3f321d 16,23
+providers/aws/identity.go
+  h_9df9c32c3f321d 19-20,23
+providers/aws/inventory_compute.go
+  h_9df9c32c3f321d 24,41-42
+providers/aws/inventory_identity.go
+  h_9df9c32c3f321d 25,44-45
+providers/aws/inventory_messaging.go
+  h_9df9c32c3f321d 20,32
+providers/aws/inventory_messaging_events.go
+  h_9df9c32c3f321d 13,21
+providers/aws/inventory_routing.go
+  h_9df9c32c3f321d 15,73
+providers/aws/inventory_routing_dns.go
+  h_9df9c32c3f321d 17,58
+providers/aws/lambda_layer_permission.go
+  h_9df9c32c3f321d 14,48
+providers/aws/messaging_helpers.go
+  h_9df9c32c3f321d 12,17-18
+providers/azure/aks.go
+  h_9df9c32c3f321d 5,7
+providers/azure/postgresql_flexible.go
+  h_9df9c32c3f321d 8-9,32-33
+providers/azure/storage_container.go
+  h_9df9c32c3f321d 15,38
+providers/gcp/iam.go
+  h_9df9c32c3f321d 17,29,33-35
+providers/gcp/locations.go
+  h_9df9c32c3f321d 10-11,16
+tools/startupdiag/main.go
+  h_9df9c32c3f321d 1-83
+tools/startupdiag/time.py
+  h_9df9c32c3f321d 1-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e6070f6160051369bac7075bdea6d17d5fedd3b2",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
