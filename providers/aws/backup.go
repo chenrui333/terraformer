@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/backup"
 	backuptypes "github.com/aws/aws-sdk-go-v2/service/backup/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 )
 
 const (
@@ -227,7 +228,7 @@ func (g *BackupGenerator) skipBackupVault(name, reason string) error {
 }
 
 func newBackupVaultResource(name string) terraformutils.Resource {
-	return terraformutils.NewResource(
+	resource := terraformutils.NewResource(
 		name,
 		name,
 		"aws_backup_vault",
@@ -237,6 +238,8 @@ func newBackupVaultResource(name string) terraformutils.Resource {
 		backupAllowEmptyValues,
 		map[string]interface{}{},
 	)
+	resource.InstanceState.Meta = map[string]any{providerwrapper.MetaKeyImportDefaultFalse: "force_destroy"}
+	return resource
 }
 
 func newBackupLogicallyAirGappedVaultResource(vault backuptypes.BackupVaultListMember) (terraformutils.Resource, bool) {
