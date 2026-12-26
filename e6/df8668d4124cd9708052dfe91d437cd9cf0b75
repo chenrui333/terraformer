@@ -1,0 +1,34 @@
+.github/actions/setup-preflight-go/action.yml
+  h_9df9c32c3f321d 7-14,23-42,53
+.github/scripts/free-disk.sh
+  h_9df9c32c3f321d 1-11
+.github/scripts/test-free-disk.sh
+  h_9df9c32c3f321d 1-41
+.github/workflows/cli-regression.yml
+  h_9df9c32c3f321d 10,18,49-50
+.github/workflows/docs.yml
+  h_9df9c32c3f321d 40-42
+.github/workflows/govulncheck.yml
+  h_9df9c32c3f321d 29-31,33,37-48,63,67-68
+.github/workflows/inventory-capabilities.yml
+  h_9df9c32c3f321d 5,40-41
+.github/workflows/linter.yml
+  h_9df9c32c3f321d 46
+.github/workflows/qualify-providers.yml
+  h_9df9c32c3f321d 91-92,94-95
+.github/workflows/test.yml
+  h_9df9c32c3f321d 31-33,57-59,61,82-83,93,95-109,125-127,155-157,171,173,175,230-232,260-262,368-391
+docs/ci-build-performance.md
+  h_9df9c32c3f321d 45-78,96-97,524-528
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e6df8668d4124cd9708052dfe91d437cd9cf0b75",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
