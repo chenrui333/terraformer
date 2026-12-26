@@ -50,16 +50,5 @@ func (g *WebhookGenerator) InitResources() error {
 
 // PostConvertHook drops a webhook that was signed after discovery listed it.
 func (g *WebhookGenerator) PostConvertHook() error {
-	kept := g.Resources[:0]
-	for _, r := range g.Resources {
-		if secret, _ := r.Item["secret"].(string); secret != "" {
-			if err := g.SkipResource("launchdarkly_webhook", r.InstanceState.ID, signedWebhook); err != nil {
-				return err
-			}
-			continue
-		}
-		kept = append(kept, r)
-	}
-	g.Resources = kept
-	return nil
+	return g.SkipRefreshed("launchdarkly_webhook", signedWebhook, terraformutils.HoldsAny("secret"))
 }

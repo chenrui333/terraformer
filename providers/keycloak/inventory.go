@@ -4,7 +4,6 @@ package keycloak
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -151,26 +150,4 @@ func references(values []interface{}, known map[string]string, prefix string) []
 	}
 	slices.Sort(result)
 	return result
-}
-
-// removeClientSecret keeps the credential out of configuration and state. The
-// argument is optional and computed, so omitting it does not rotate the secret.
-func removeClientSecret(r *terraformutils.Resource) error {
-	delete(r.Item, "client_secret")
-	state := r.InstanceState
-	delete(state.Attributes, "client_secret")
-	if len(state.TypedAttributes) == 0 {
-		return nil
-	}
-	var attrs map[string]json.RawMessage
-	if err := json.Unmarshal(state.TypedAttributes, &attrs); err != nil {
-		return errors.New("keycloak: invalid client state")
-	}
-	attrs["client_secret"] = json.RawMessage("null")
-	raw, err := json.Marshal(attrs)
-	if err != nil {
-		return errors.New("keycloak: invalid client state")
-	}
-	state.SetTypedAttributes(raw)
-	return nil
 }

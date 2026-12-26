@@ -117,7 +117,7 @@ func (g *APIGatewayGenerator) PostConvertHook() error {
 		case "aws_api_gateway_api_key", apiGatewayUsagePlanKeyResourceType:
 			// Refresh reads the key material. It is optional or computed, so
 			// a null value still plans no change.
-			if err := removeStateAttribute(r, "value"); err != nil {
+			if err := r.RemoveAttribute("value"); err != nil {
 				return err
 			}
 		case "aws_api_gateway_rest_api":

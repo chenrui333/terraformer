@@ -43,7 +43,7 @@ func (g *VpnConnectionGenerator) PostConvertHook() error {
 	for i := range g.Resources {
 		r := &g.Resources[i]
 		for _, key := range []string{"customer_gateway_configuration", "tunnel1_preshared_key", "tunnel2_preshared_key"} {
-			if err := removeStateAttribute(r, key); err != nil {
+			if err := r.RemoveAttribute(key); err != nil {
 				return err
 			}
 		}
