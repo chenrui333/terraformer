@@ -278,16 +278,31 @@ func stageFile(path string, render func(io.Writer) error) error {
 	return createFile(path, render, runtime.GOOS == "windows")
 }
 
-func createFile(path string, render func(io.Writer) error, syncNow bool) error {
+// A render can fail, or panic, after part of the file was written. Never leave
+// that part behind: complete blocks alone look like a valid configuration.
+func createFile(path string, render func(io.Writer) error, syncNow bool) (err error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
+	created, statErr := f.Stat()
+	rendered := false
+	defer func() {
+		err = errors.Join(err, f.Close())
+		if rendered && err == nil {
+			return
+		}
+		// Another writer may own the path by now.
+		if current, lstatErr := os.Lstat(path); statErr == nil && lstatErr == nil && os.SameFile(created, current) {
+			err = errors.Join(err, os.Remove(path))
+		}
+	}()
 	err = render(f)
-	if syncNow {
-		err = errors.Join(err, f.Sync())
+	if err == nil && syncNow {
+		err = f.Sync()
 	}
-	return errors.Join(err, f.Close())
+	rendered = true
+	return err
 }
 
 func GetFileExtension(outputFormat string) string {

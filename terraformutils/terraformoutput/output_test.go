@@ -3,8 +3,13 @@
 package terraformoutput
 
 import (
+	"encoding/json"
+	"errors"
+	"io"
+	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -288,5 +293,88 @@ func TestValidIdentifierMatchesHCL(t *testing.T) {
 		if got, want := validIdentifier(name), hclsyntax.ValidIdentifier(name); got != want {
 			t.Errorf("validIdentifier(%q) = %t, HCL reports %t", name, got, want)
 		}
+	}
+}
+
+type panickingValue struct{}
+
+func (panickingValue) MarshalJSON() ([]byte, error) { panic("late rendering panic") }
+
+func lateFailure(value any) []terraformutils.Resource {
+	first := terraformutils.NewSimpleResource("a", "a", "test_item", "test", nil)
+	first.Item = map[string]any{"text": strings.Repeat("x", 40<<10)} // Flushed before the next block fails.
+	last := terraformutils.NewSimpleResource("b", "b", "test_item", "test", nil)
+	last.Item = map[string]any{"value": value}
+	return []terraformutils.Resource{first, last}
+}
+
+func TestOutputHclFilesRemovesIncompleteFile(t *testing.T) {
+	provider := &testProvider{name: "test"}
+	dir := t.TempDir()
+	err := OutputHclFiles(lateFailure(math.NaN()), provider, dir, "items", true, "hcl", true)
+	if _, ok := errors.AsType[*json.UnsupportedValueError](err); !ok {
+		t.Errorf("lost the rendering error: %v", err)
+	}
+	assertAbsent(t, dir, "resources.tf")
+
+	dir = t.TempDir()
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("rendering panic was swallowed")
+			}
+		}()
+		_ = OutputHclFiles(lateFailure(panickingValue{}), provider, dir, "items", true, "hcl", true)
+	}()
+	assertAbsent(t, dir, "resources.tf")
+}
+
+func TestStagedFileFailures(t *testing.T) {
+	for _, sync := range []bool{false, true} { // Close fails alone, or after Sync.
+		path := filepath.Join(t.TempDir(), "item.tf")
+		err := createFile(path, func(dst io.Writer) error {
+			_, err := io.WriteString(dst, "partial")
+			return errors.Join(err, dst.(*os.File).Close())
+		}, sync)
+		if !errors.Is(err, os.ErrClosed) {
+			t.Errorf("sync=%t: lost failure to finish the file: %v", sync, err)
+		}
+		assertAbsent(t, filepath.Dir(path), "item.tf")
+	}
+	if runtime.GOOS == "windows" {
+		return // An open file cannot be replaced.
+	}
+	path := filepath.Join(t.TempDir(), "item.tf")
+	if err := createFile(path, func(io.Writer) error {
+		return errors.Join(os.Remove(path), os.WriteFile(path, []byte("other"), 0o600), io.ErrClosedPipe)
+	}, false); !errors.Is(err, io.ErrClosedPipe) {
+		t.Errorf("lost rendering failure: %v", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "other" {
+		t.Errorf("removed a file that another writer created: %v", err)
+	}
+}
+
+func TestPublicationLateRenderingFailure(t *testing.T) {
+	dir := t.TempDir()
+	provider := &testProvider{name: "test"}
+	publish := func(value any) error {
+		rows := lateFailure(value)
+		return Publish(t.Context(), []Generation{{Path: dir, Owner: "scope", Counts: map[string]int{"items": 2},
+			RenderResources: func(stage string) ([]terraformutils.Resource, error) {
+				return rows, StageHclFiles(rows, provider, stage, "items", true, "hcl", true)
+			}}}, nil)
+	}
+	if err := publish("valid"); err != nil {
+		t.Fatal(err)
+	}
+	check := captureFiles(t, dir, "resources.tf", "provider.tf", stateName, manifestName)
+	if err := publish(math.NaN()); err == nil {
+		t.Fatal("published a configuration that failed to render")
+	}
+	check()
+	assertAbsent(t, dir, journal)
+	if err := publish("changed"); err != nil {
+		t.Errorf("failed rendering blocked the next publication: %v", err)
 	}
 }

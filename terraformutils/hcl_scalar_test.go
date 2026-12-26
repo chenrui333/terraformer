@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -118,6 +119,30 @@ func TestStreamedBlockErrors(t *testing.T) {
 		t.Error("accepted a resource without a body")
 	}
 }
+
+func TestStreamedBlocksReportShortWrites(t *testing.T) {
+	block := HCLBlock{Kind: "resource", Type: "example_entry", Name: "a", Body: map[string]any{"a": strings.Repeat("x", hclChunk)}}
+	for _, blocks := range [][]HCLBlock{{block, block}, {{Kind: "output", Name: "last", Body: map[string]any{}}}} {
+		if err := WriteHCLBlocks(shortWriter{}, slices.Values(blocks), true); !errors.Is(err, io.ErrShortWrite) {
+			t.Errorf("lost short write: %v", err)
+		}
+	}
+}
+
+func TestPrintResourceDiscardsPartialConfiguration(t *testing.T) {
+	first := NewSimpleResource("id", "a", "example_entry", "example", nil)
+	first.Item = map[string]any{"text": strings.Repeat("x", hclChunk)}
+	last := NewSimpleResource("id", "b", "example_entry", "example", nil)
+	last.Item = map[string]any{"number": math.NaN()}
+	data, err := HclPrintResource([]Resource{first, last}, nil, "hcl", true)
+	if err == nil || data != nil {
+		t.Errorf("returned %d bytes with error %v", len(data), err)
+	}
+}
+
+type shortWriter struct{}
+
+func (shortWriter) Write(p []byte) (int, error) { return len(p) - 1, nil }
 
 type brokenWriter struct{}
 

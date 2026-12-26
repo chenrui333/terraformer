@@ -602,8 +602,10 @@ func HclPrintResource(resources []Resource, providerData map[string]interface{},
 				b.WriteByte('\n')
 			}
 		}
-		err := WriteHCLResources(&b, resources, sort)
-		return b.Bytes(), err
+		if err := WriteHCLResources(&b, resources, sort); err != nil {
+			return nil, err
+		}
+		return b.Bytes(), nil
 	}
 
 	resourcesByType := map[string]map[string]interface{}{}
