@@ -115,7 +115,7 @@ func TestDiscoveryUsesSelectedRegion(t *testing.T) {
 			{"US", "api.newrelic.com", "infra-api.newrelic.com", "synthetics.newrelic.com"},
 			{"EU", "api.eu.newrelic.com", "infra-api.eu.newrelic.com", "synthetics.eu.newrelic.com"},
 			{"eu", "api.eu.newrelic.com", "infra-api.eu.newrelic.com", "synthetics.eu.newrelic.com"},
-			{"JP", "api.jp.newrelic.com", "infra-api.jp.nr-data.net", "synthetics.jp.nr-data.net"},
+			{"JP", "api.jp.newrelic.com", "infra-api.jp.nr-data.net", "synthetics.jp.newrelic.com"},
 			{"GOV", "gov-api.newrelic.com", "gov-infra-api.newrelic.com", "synthetics.newrelic.com"},
 			{"Staging", "staging-api.newrelic.com", "staging-infra-api.newrelic.com", "staging-synthetics.newrelic.com"},
 		} {
