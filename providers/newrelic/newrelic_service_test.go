@@ -139,6 +139,113 @@ func TestDiscoveryUsesSelectedRegion(t *testing.T) {
 	}
 }
 
+func TestDiscoveryRequestHeaders(t *testing.T) {
+	transport := &recordingTransport{}
+	useTransport(t, transport)
+	t.Setenv("NEW_RELIC_SERVICE_NAME", "wrapper")
+	for _, service := range []string{"infra", "tags"} {
+		if _, err := discover(t, "US", service); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, r := range transport.requests {
+		if got := r.header.Values("Api-Key"); !slices.Equal(got, []string{"api-key"}) {
+			t.Errorf("%s: Api-Key = %q", r.endpoint, got)
+		}
+		if got := r.header.Values("X-Api-Key"); len(got) != 0 {
+			t.Errorf("%s: sent a legacy admin key header", r.endpoint)
+		}
+		if got := r.header.Get("User-Agent"); !strings.HasPrefix(got, "newrelic/newrelic-client-go/") {
+			t.Errorf("%s: User-Agent = %q", r.endpoint, got)
+		}
+		if got := r.header.Get("NewRelic-Requesting-Services"); got != "wrapper|newrelic-client-go" {
+			t.Errorf("%s: NewRelic-Requesting-Services = %q", r.endpoint, got)
+		}
+	}
+}
+
+func TestDiscoveryRequiresAPIKey(t *testing.T) {
+	transport := &recordingTransport{}
+	useTransport(t, transport)
+	var provider NewRelicProvider
+	if err := provider.Init([]string{"", "123", "US"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.InitService("synthetics", false); err != nil {
+		t.Fatal(err)
+	}
+	err := provider.GetService().InitResources()
+	if err == nil || !strings.Contains(err.Error(), "ConfigPersonalAPIKey") {
+		t.Fatalf("missing key error = %v", err)
+	}
+	if len(transport.requests) != 0 {
+		t.Fatal("sent an unauthenticated request")
+	}
+}
+
+func TestDiscoveryRetriesAndErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		status   int
+		failures int // leading responses that fail
+		requests int
+		want     string
+	}{
+		{"recovers from throttling", http.StatusTooManyRequests, 2, 3, ""},
+		{"gives up on throttling", http.StatusTooManyRequests, 10, 4, "giving up after 4 attempt(s)"},
+		{"unauthorized", http.StatusUnauthorized, 10, 1, "401 response returned"},
+		{"forbidden", http.StatusForbidden, 10, 1, "403 response returned: denied"},
+		{"retired endpoint", http.StatusNotFound, 10, 1, "resource not found"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			transport := &recordingTransport{}
+			transport.fail = func(w http.ResponseWriter, _ *http.Request) bool {
+				if len(transport.requests) > tc.failures {
+					return false
+				}
+				w.Header().Set("Retry-After", "0")
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, `{"error":{"title":"denied"}}`)
+				return true
+			}
+			useTransport(t, transport)
+			_, err := discover(t, "US", "alert_policy")
+			if tc.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+			if len(transport.requests) != tc.requests {
+				t.Fatalf("sent %d requests, want %d", len(transport.requests), tc.requests)
+			}
+		})
+	}
+}
+
+// The documented way to import alerts without the retiring channels endpoint.
+func TestAlertGroupsWithoutChannels(t *testing.T) {
+	transport := &recordingTransport{fail: func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/v2/alerts_channels.json" {
+			return false
+		}
+		w.WriteHeader(http.StatusNotFound)
+		return true
+	}}
+	useTransport(t, transport)
+	for _, service := range []string{"alert_policy", "alert_condition"} {
+		if resources, err := discover(t, "US", service); err != nil || len(resources) == 0 {
+			t.Errorf("%s: found %d resources, error %v", service, len(resources), err)
+		}
+	}
+	for _, service := range []string{"alert", "alert_channel"} {
+		if _, err := discover(t, "US", service); err == nil {
+			t.Errorf("%s: hid the channel failure", service)
+		}
+	}
+}
+
 func TestNewRelicProviderRegion(t *testing.T) {
 	t.Setenv("NEW_RELIC_API_KEY", "")
 	t.Setenv("NEW_RELIC_ACCOUNT_ID", "")

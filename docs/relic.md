@@ -33,6 +33,21 @@ you run Terraform, or add `account_id` and `region` to the provider block.
 Use `alert` for all three alert groups or select individual groups by their
 underscored names. Do not combine `alert` with its individual groups.
 
+New Relic
+[retires the legacy alert channels API](https://docs.newrelic.com/eol/2026/07/eol-07-31-26-rest-api-v2/)
+on July 31, 2027. Policies and conditions are not affected. Both `alert` and
+`alert_channel` list channels, and the import stops if that request fails, even
+with a filter for another type. Select the other groups to leave channels out:
+
+```sh
+./terraformer import newrelic --resources=alert_policy,alert_condition
+./terraformer import newrelic --resources='*' --excludes=alert,alert_channel
+```
+
+Export any `newrelic_alert_channel` configuration that you need before that
+date. Terraformer does not import the replacement notification destinations,
+channels and workflows.
+
 List of supported New Relic resources:
 
 *   `alert`

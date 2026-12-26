@@ -6,14 +6,13 @@ import (
 	"fmt"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	newrelic "github.com/newrelic/newrelic-client-go/v2/newrelic"
 )
 
 type AlertGenerator struct {
 	NewRelicService
 }
 
-func (g *AlertGenerator) createAlertChannelResources(client *newrelic.NewRelic) error {
+func (g *AlertGenerator) createAlertChannelResources(client *apiClient) error {
 	alertChannels, err := client.Alerts.ListChannels()
 	if err != nil {
 		return err
@@ -32,7 +31,7 @@ func (g *AlertGenerator) createAlertChannelResources(client *newrelic.NewRelic) 
 	return nil
 }
 
-func (g *AlertGenerator) createAlertConditionResources(client *newrelic.NewRelic) error {
+func (g *AlertGenerator) createAlertConditionResources(client *apiClient) error {
 	alertPolicies, err := client.Alerts.ListPolicies(nil)
 	if err != nil {
 		return err
@@ -56,7 +55,7 @@ func (g *AlertGenerator) createAlertConditionResources(client *newrelic.NewRelic
 	return nil
 }
 
-func (g *AlertGenerator) createAlertNrqlConditionResources(client *newrelic.NewRelic) error {
+func (g *AlertGenerator) createAlertNrqlConditionResources(client *apiClient) error {
 	alertPolicies, err := client.Alerts.ListPolicies(nil)
 	if err != nil {
 		return err
@@ -80,7 +79,7 @@ func (g *AlertGenerator) createAlertNrqlConditionResources(client *newrelic.NewR
 	return nil
 }
 
-func (g *AlertGenerator) createAlertPolicyResources(client *newrelic.NewRelic) error {
+func (g *AlertGenerator) createAlertPolicyResources(client *apiClient) error {
 	alertPolicies, err := client.Alerts.ListPolicies(nil)
 	if err != nil {
 		return err
@@ -99,12 +98,12 @@ func (g *AlertGenerator) createAlertPolicyResources(client *newrelic.NewRelic) e
 }
 
 func (g *AlertGenerator) InitResources() error {
-	client, err := g.Client()
+	client, err := g.newClient()
 	if err != nil {
 		return err
 	}
 
-	funcs := []func(*newrelic.NewRelic) error{
+	funcs := []func(*apiClient) error{
 		g.createAlertChannelResources,
 		g.createAlertConditionResources,
 		g.createAlertNrqlConditionResources,

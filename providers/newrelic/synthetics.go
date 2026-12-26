@@ -6,14 +6,13 @@ import (
 	"fmt"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	newrelic "github.com/newrelic/newrelic-client-go/v2/newrelic"
 )
 
 type SyntheticsGenerator struct {
 	NewRelicService
 }
 
-func (g *SyntheticsGenerator) createSyntheticsMonitorResources(client *newrelic.NewRelic) error {
+func (g *SyntheticsGenerator) createSyntheticsMonitorResources(client *apiClient) error {
 	allMonitors, err := client.Synthetics.ListMonitors()
 	if err != nil {
 		return err
@@ -32,7 +31,7 @@ func (g *SyntheticsGenerator) createSyntheticsMonitorResources(client *newrelic.
 }
 
 func (g *SyntheticsGenerator) InitResources() error {
-	client, err := g.Client()
+	client, err := g.newClient()
 	if err != nil {
 		return err
 	}

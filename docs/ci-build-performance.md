@@ -174,9 +174,11 @@ reflective lookup and linked Kubernetes typed-client mutators in the current
 cluster profile. Its symbol table is not part of the installed byte count.
 
 The all-provider binary still includes `ibm` and `octopusdeploy`
-(`go-playground/validator`) and `newrelic` (`robertkrimen/otto`). Those
-imports can still keep exported methods reachable across the binary
+(`go-playground/validator`). Those imports can still keep exported methods
+reachable across the binary
 ([earlier measurements](https://github.com/chenrui333/terraformer/actions/runs/50949167713)).
+`newrelic` imports only the SDK services it uses. Do not import the SDK's
+aggregate `newrelic` package, which links the `robertkrimen/otto` interpreter.
 
 **AWS readers.** Passing a full SDK client through an interface such as a
 paginator can retain hundreds of unrelated methods when reflection is
