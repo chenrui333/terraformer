@@ -25,14 +25,47 @@ func TestPolicyOwnershipAcrossSelectors(t *testing.T) {
 		}
 		got := provider.PostProcessImportResources(map[string][]terraformutils.Resource{
 			"ibm_iam":          iam.Resources,
-			"ibm_cd_toolchain": {tools.loadAuthPolicies("shared", ref)},
+			"ibm_cd_toolchain": {tools.loadToolchain("example-id", "example"), tools.loadAuthPolicies("shared", ref)},
 		})
 		if policies, ok := got["ibm_iam"]; !ok || !other && len(policies) != 0 || other && (len(policies) != 1 || policies[0].InstanceState.ID != "unrelated") {
 			t.Fatalf("duplicate policy ownership: IAM retained %v", resourceIDs(policies))
 		}
 		policies := got["ibm_cd_toolchain"]
-		if len(policies) != 1 || policies[0].InstanceState.ID != "shared" || policies[0].AdditionalFields["source_resource_instance_id"] != ref {
+		if len(policies) != 2 || policies[1].InstanceState.ID != "shared" || policies[1].AdditionalFields["source_resource_instance_id"] != ref {
 			t.Fatalf("lost toolchain-specific policy: %v", policies)
+		}
+	}
+}
+
+func TestFilteredToolchainPolicyOwnership(t *testing.T) {
+	var provider IBMProvider
+	var iam IAMGenerator
+	for _, includeIAM := range []bool{false, true} {
+		var tools ToolchainGenerator
+		tools.Resources = []terraformutils.Resource{
+			tools.loadToolchain("A", "kept"),
+			tools.loadToolchain("B", "removed"),
+			tools.loadAuthPolicies("shared", "${ibm_cd_toolchain.tfer--removed.id}"),
+		}
+		if err := tools.ParseFilters([]string{"Type=cd_toolchain;Name=id;Value=A"}); err != nil {
+			t.Fatal(err)
+		}
+		tools.InitialCleanup()
+		tools.PostRefreshCleanup()
+		requireResources(t, tools.Resources, "ibm_cd_toolchain A", "ibm_iam_authorization_policy shared")
+		services := map[string][]terraformutils.Resource{"ibm_cd_toolchain": tools.Resources}
+		if includeIAM {
+			services["ibm_iam"] = []terraformutils.Resource{iam.loadAuthPolicies("shared")}
+		}
+		got := provider.PostProcessImportResources(services)
+		requireResources(t, got["ibm_cd_toolchain"], "ibm_cd_toolchain A")
+		if includeIAM {
+			requireResources(t, got["ibm_iam"], "ibm_iam_authorization_policy shared")
+			if _, linked := got["ibm_iam"][0].AdditionalFields["source_resource_instance_id"]; linked {
+				t.Fatal("kept a reference to the removed toolchain")
+			}
+		} else if _, exists := got["ibm_iam"]; exists {
+			t.Fatal("introduced an unselected IAM service")
 		}
 	}
 }

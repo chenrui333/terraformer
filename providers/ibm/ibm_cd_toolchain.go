@@ -398,10 +398,11 @@ func (g *ToolchainGenerator) InitResources() error {
 
 		if tc.RegionID == region {
 			tcName := normalizeResourceName(tc.Name, false) + "_" + tcID
-			tcIDref := fmt.Sprintf("${ibm_cd_toolchain.tfer--%s.id}", tcName)
+			toolchain := g.loadToolchain(tcID, tcName)
+			tcIDref := "${" + toolchain.InstanceInfo.Id + ".id}"
 
 			resourceMutex.Lock()
-			g.Resources = append(g.Resources, g.loadToolchain(tcID, tcName))
+			g.Resources = append(g.Resources, toolchain)
 			resourceMutex.Unlock()
 
 			fmt.Println("=== FOUND TOOLCHAIN", tcID, "WITH NAME", tcName)

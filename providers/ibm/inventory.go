@@ -59,23 +59,44 @@ func (g *IBMService) finishInventory() error {
 	return nil
 }
 
-// COS, Key Protect and other selectors all emit ibm_resource_instance. Only
-// the provider sees names from different selectors together. Qualify collisions
-// before plan validation, leaving unrelated names and import IDs untouched.
-func (p *IBMProvider) PostProcessImportResources(services map[string][]terraformutils.Resource) map[string][]terraformutils.Resource {
-	// A toolchain's authorization policy is also listed by account-wide
-	// IAM. Only the toolchain representation knows the source dependency.
-	if iam, selected := services["ibm_iam"]; selected && len(services["ibm_cd_toolchain"]) != 0 {
-		owned := make(map[string]bool)
-		for _, r := range services["ibm_cd_toolchain"] {
-			if r.InstanceInfo.Type == "ibm_iam_authorization_policy" {
-				owned[r.InstanceState.ID] = true
-			}
+// A toolchain authorization policy is also listed by account-wide IAM. Keep
+// the toolchain-specific representation only while its source still exists;
+// typed filters can remove a toolchain without removing its policy.
+func reconcileToolchainPolicies(services map[string][]terraformutils.Resource) {
+	tools, selected := services["ibm_cd_toolchain"]
+	if !selected {
+		return
+	}
+	sources := make(map[string]bool)
+	for i := range tools {
+		if tools[i].InstanceInfo.Type == "ibm_cd_toolchain" {
+			sources["${"+tools[i].InstanceInfo.Id+".id}"] = true
 		}
+	}
+	owned := make(map[string]bool)
+	services["ibm_cd_toolchain"] = slices.DeleteFunc(tools, func(r terraformutils.Resource) bool {
+		if r.InstanceInfo.Type != "ibm_iam_authorization_policy" {
+			return false
+		}
+		ref, _ := r.AdditionalFields["source_resource_instance_id"].(string)
+		if !sources[ref] {
+			return true
+		}
+		owned[r.InstanceState.ID] = true
+		return false
+	})
+	if iam, ok := services["ibm_iam"]; ok && len(owned) != 0 {
 		services["ibm_iam"] = slices.DeleteFunc(iam, func(r terraformutils.Resource) bool {
 			return r.InstanceInfo.Type == "ibm_iam_authorization_policy" && owned[r.InstanceState.ID]
 		})
 	}
+}
+
+// COS, Key Protect and other selectors all emit ibm_resource_instance. Only
+// the provider sees names from different selectors together. Qualify collisions
+// before plan validation, leaving unrelated names and import IDs untouched.
+func (p *IBMProvider) PostProcessImportResources(services map[string][]terraformutils.Resource) map[string][]terraformutils.Resource {
+	reconcileToolchainPolicies(services)
 	owners := make(map[string]string)
 	for _, rows := range services {
 		for i := range rows {
