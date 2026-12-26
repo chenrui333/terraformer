@@ -30,18 +30,9 @@ func (g *TrustedOriginGenerator) InitResources() error {
 		return e
 	}
 
-	output, resp, err := client.TrustedOriginAPI.ListTrustedOrigins(ctx).Execute()
+	output, err := collectPages(client.TrustedOriginAPI.ListTrustedOrigins(ctx).Execute())
 	if err != nil {
 		return err
-	}
-
-	for resp.HasNextPage() {
-		var nextTrustedOriginSet []okta.TrustedOrigin
-		resp, err = resp.Next(&nextTrustedOriginSet)
-		if err != nil {
-			return err
-		}
-		output = append(output, nextTrustedOriginSet...)
 	}
 
 	g.Resources = g.createResources(output)

@@ -101,21 +101,7 @@ func (g *UserSchemaPropertyGenerator) InitResources() error {
 }
 
 func getUserTypes(ctx context.Context, client *okta.APIClient) ([]okta.UserType, error) {
-	output, resp, err := client.UserTypeAPI.ListUserTypes(ctx).Execute()
-	if err != nil {
-		return nil, err
-	}
-
-	for resp.HasNextPage() {
-		var nextUserTypeSet []okta.UserType
-		resp, err = resp.Next(&nextUserTypeSet)
-		if err != nil {
-			return nil, err
-		}
-		output = append(output, nextUserTypeSet...)
-	}
-
-	return output, nil
+	return collectPages(client.UserTypeAPI.ListUserTypes(ctx).Execute())
 }
 
 func getUserTypeName(ut okta.UserType) string {

@@ -49,9 +49,5 @@ func (g *AppSignOnPolicyGenerator) InitResources() error {
 }
 
 func getAppSignOnPolicies(ctx context.Context, client *okta.APIClient) ([]okta.ListPolicies200ResponseInner, error) {
-	policies, _, err := client.PolicyAPI.ListPolicies(ctx).Type_("ACCESS_POLICY").Execute()
-	if err != nil {
-		return nil, err
-	}
-	return policies, nil
+	return collectPages(client.PolicyAPI.ListPolicies(ctx).Type_("ACCESS_POLICY").Execute())
 }

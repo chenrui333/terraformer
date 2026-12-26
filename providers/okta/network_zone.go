@@ -59,20 +59,9 @@ func (g *NetworkZoneGenerator) InitResources() error {
 		return fmt.Errorf("failed to create Okta client: %w", err)
 	}
 
-	networkZoneList, resp, err := client.NetworkZoneAPI.ListNetworkZones(ctx).Execute()
+	allZones, err := collectPages(client.NetworkZoneAPI.ListNetworkZones(ctx).Execute())
 	if err != nil {
 		return fmt.Errorf("error listing network zones: %w", err)
-	}
-
-	allZones := networkZoneList
-
-	for resp.HasNextPage() {
-		var nextZoneSet []okta.ListNetworkZones200ResponseInner
-		resp, err = resp.Next(&nextZoneSet)
-		if err != nil {
-			return fmt.Errorf("error fetching next page of network zones: %w", err)
-		}
-		allZones = append(allZones, nextZoneSet...)
 	}
 
 	g.Resources = g.createResources(allZones)

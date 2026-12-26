@@ -58,19 +58,5 @@ func (g *AuthorizationServerPolicyGenerator) InitResources() error {
 }
 
 func getAuthorizationServerPolicies(ctx context.Context, client *okta.APIClient, authorizationServerID string) ([]okta.AuthorizationServerPolicy, error) {
-	output, resp, err := client.AuthorizationServerPoliciesAPI.ListAuthorizationServerPolicies(ctx, authorizationServerID).Execute()
-	if err != nil {
-		return nil, err
-	}
-
-	for resp.HasNextPage() {
-		var nextPolicySet []okta.AuthorizationServerPolicy
-		resp, err = resp.Next(&nextPolicySet)
-		if err != nil {
-			return nil, err
-		}
-		output = append(output, nextPolicySet...)
-	}
-
-	return output, nil
+	return collectPages(client.AuthorizationServerPoliciesAPI.ListAuthorizationServerPolicies(ctx, authorizationServerID).Execute())
 }

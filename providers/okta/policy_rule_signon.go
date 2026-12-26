@@ -44,12 +44,17 @@ func (g *SignOnPolicyRuleGenerator) InitResources() error {
 		return err
 	}
 
+	ctx, rules, err := g.APISupplementClient()
+	if err != nil {
+		return err
+	}
+
 	for _, policy := range signOnPolicies {
 		policySummary, ok := oktaPolicySummaryFromListPolicy(policy)
 		if !ok {
 			continue
 		}
-		output, err := getSignOnPolicyRules(g, policySummary.ID)
+		output, err := listPolicyRules(ctx, rules, policySummary.ID)
 		if err != nil {
 			return err
 		}
@@ -59,27 +64,4 @@ func (g *SignOnPolicyRuleGenerator) InitResources() error {
 
 	g.Resources = resources
 	return nil
-}
-
-func getSignOnPolicyRules(g *SignOnPolicyRuleGenerator, policyID string) ([]sdk.SdkPolicyRule, error) {
-	ctx, client, e := g.APISupplementClient()
-	if e != nil {
-		return nil, e
-	}
-
-	output, resp, err := client.ListPolicyRules(ctx, policyID)
-	if err != nil {
-		return nil, err
-	}
-
-	for resp.HasNextPage() {
-		var nextPolicySet []sdk.SdkPolicyRule
-		resp, err = resp.Next(ctx, &nextPolicySet)
-		if err != nil {
-			return nil, err
-		}
-		output = append(output, nextPolicySet...)
-	}
-
-	return output, nil
 }
