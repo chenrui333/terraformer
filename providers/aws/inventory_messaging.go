@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -51,10 +52,14 @@ func inventoryQueues(ctx context.Context, cfg aws.Config, account string, c *inv
 		if !ok || !queueInventoryName.MatchString(name) {
 			return errMessagingMetadata
 		}
-		p, err := client.GetQueueAttributes(ctx, &sqs.GetQueueAttributesInput{
-			QueueUrl:       &url,
-			AttributeNames: []sqstypes.QueueAttributeName{sqstypes.QueueAttributeNameQueueArn, sqstypes.QueueAttributeNameRedrivePolicy},
-		})
+		// Never request the queue policy. SQS rejects FIFO attributes on
+		// a standard queue.
+		attributes := queueInventoryAttributes
+		fifo := strings.HasSuffix(name, ".fifo")
+		if fifo {
+			attributes = append(slices.Clip(attributes), sqstypes.QueueAttributeNameContentBasedDeduplication)
+		}
+		p, err := client.GetQueueAttributes(ctx, &sqs.GetQueueAttributesInput{QueueUrl: &url, AttributeNames: attributes})
 		if err != nil {
 			return err
 		}
@@ -62,8 +67,10 @@ func inventoryQueues(ctx context.Context, cfg aws.Config, account string, c *inv
 		if computeARN(id, "sqs", cfg.Region, account) != name {
 			return errMessagingMetadata
 		}
-		fifo := strings.HasSuffix(name, ".fifo")
 		config := map[string]string{"fifo_queue": strconv.FormatBool(fifo)}
+		if !queueFields(config, p.Attributes, fifo) {
+			return errMessagingMetadata
+		}
 		var target string
 		if raw, configured := p.Attributes["RedrivePolicy"]; configured {
 			var policy struct {
@@ -88,6 +95,49 @@ func inventoryQueues(ctx context.Context, cfg aws.Config, account string, c *inv
 		computeLinks(r, "dead-letter-queue", "aws_sqs_queue", target)
 		return nil
 	})
+}
+
+var queueInventoryAttributes = []sqstypes.QueueAttributeName{
+	sqstypes.QueueAttributeNameQueueArn, sqstypes.QueueAttributeNameRedrivePolicy,
+	sqstypes.QueueAttributeNameVisibilityTimeout, sqstypes.QueueAttributeNameMessageRetentionPeriod,
+	sqstypes.QueueAttributeNameDelaySeconds, sqstypes.QueueAttributeNameMaximumMessageSize,
+	sqstypes.QueueAttributeNameReceiveMessageWaitTimeSeconds,
+	sqstypes.QueueAttributeNameKmsMasterKeyId, sqstypes.QueueAttributeNameSqsManagedSseEnabled,
+}
+
+// The key ID selects the encryption mode and is not recorded.
+func queueFields(config, attributes map[string]string, fifo bool) bool {
+	for field, name := range map[string]sqstypes.QueueAttributeName{
+		"visibility_timeout_seconds": sqstypes.QueueAttributeNameVisibilityTimeout,
+		"message_retention_seconds":  sqstypes.QueueAttributeNameMessageRetentionPeriod,
+		"delay_seconds":              sqstypes.QueueAttributeNameDelaySeconds,
+		"max_message_size":           sqstypes.QueueAttributeNameMaximumMessageSize,
+		"receive_wait_time_seconds":  sqstypes.QueueAttributeNameReceiveMessageWaitTimeSeconds,
+	} {
+		if raw, ok := attributes[string(name)]; ok {
+			n, err := strconv.ParseUint(raw, 10, 32)
+			if err != nil {
+				return false
+			}
+			config[field] = strconv.FormatUint(n, 10)
+		}
+	}
+	managed := attributes[string(sqstypes.QueueAttributeNameSqsManagedSseEnabled)]
+	mode := ""
+	switch {
+	case attributes[string(sqstypes.QueueAttributeNameKmsMasterKeyId)] != "":
+		mode = "SSE-KMS"
+	case managed == "true":
+		mode = "SSE-SQS"
+	}
+	inventory.SetOptional(config, "encryption", mode, managed == "false")
+	switch dedup := attributes[string(sqstypes.QueueAttributeNameContentBasedDeduplication)]; dedup {
+	case "true", "false", "":
+		inventory.SetOptional(config, "content_based_deduplication", dedup, !fifo)
+	default:
+		return false
+	}
+	return true
 }
 
 // A subscription or rule can point outside the source account or region.

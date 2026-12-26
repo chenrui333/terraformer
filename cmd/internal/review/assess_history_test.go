@@ -161,7 +161,9 @@ func (w *world) scanQueues() {
 	}{{w.left, leftAccount}, {w.right, rightAccount}} {
 		side.s["collections"] = append(side.s["collections"].([]object), object{"type": "aws_sqs_queue", "status": "complete", "permission": "sqs:ListQueues",
 			"resources": []object{{"id": queue(side.account), "ownership": "account", "evidence": []string{"caller-account"},
-				"config": object{"fifo_queue": "false", "max_receive_count": "(not set)"}}}})
+				"config": object{"fifo_queue": "false", "max_receive_count": "(not set)", "visibility_timeout_seconds": "30",
+					"message_retention_seconds": "345600", "delay_seconds": "0", "max_message_size": "262144",
+					"receive_wait_time_seconds": "0", "encryption": "SSE-SQS", "content_based_deduplication": "(not set)"}}}})
 		p := side.s["provenance"].(object)
 		p["selected_types"] = []string{"aws_vpc", "aws_sqs_queue"}
 		p["read_permissions"].(object)["aws_sqs_queue"] = "sqs:ListQueues"

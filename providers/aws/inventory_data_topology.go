@@ -122,6 +122,24 @@ func dataSearchTopology(r *inventory.Resource, domain *searchtypes.DomainStatus,
 		}
 		dataBool(fields, "multi_az_with_standby_enabled", c.MultiAZWithStandbyEnabled)
 	}
+	if ebs := domain.EBSOptions; ebs != nil {
+		instanceStore := ebs.EBSEnabled != nil && !*ebs.EBSEnabled
+		inventory.SetOptional(fields, "ebs_volume_type", string(ebs.VolumeType), instanceStore)
+		dataInt(fields, "ebs_volume_size", ebs.VolumeSize, instanceStore)
+		// Only gp3 and provisioned volumes have an IOPS setting.
+		dataInt(fields, "ebs_iops", ebs.Iops, instanceStore || ebs.VolumeType == searchtypes.VolumeTypeGp2 || ebs.VolumeType == searchtypes.VolumeTypeStandard)
+	}
+	if security := domain.AdvancedSecurityOptions; security != nil {
+		dataBool(fields, "advanced_security_enabled", security.Enabled)
+	}
+	// Log group ARNs stay out. An omitted or disabled type is not published.
+	var logs []string
+	for kind, option := range domain.LogPublishingOptions {
+		if aws.ToBool(option.Enabled) {
+			logs = append(logs, kind)
+		}
+	}
+	inventory.SetOptional(fields, "enabled_log_types", dataSet(logs), len(logs) == 0)
 	if enc := domain.NodeToNodeEncryptionOptions; enc != nil {
 		dataBool(fields, "node_to_node_encryption", enc.Enabled)
 	}

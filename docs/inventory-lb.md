@@ -5,9 +5,9 @@ The `alb` family observes Application and Network Load Balancers. Select each ty
 | Type | Identity and relationships |
 | --- | --- |
 | `aws_lb` | Load balancer ARN and state; VPC, subnets, security groups, inferred Elastic IP allocations and PrivateLink inbound rule enforcement when returned. No address values. |
-| `aws_lb_target_group` | Group ARN, including unattached groups; protocol version, VPC and associated load balancers |
-| `aws_lb_listener` | Listener ARN; load balancer, forwarding groups and default certificate |
-| `aws_lb_listener_rule` | Non-default rule ARN on ALBs and dual-stack NLBs; listener, priority and forwarding groups |
+| `aws_lb_target_group` | Group ARN, including unattached groups; protocol version, health check settings except the path, VPC and associated load balancers |
+| `aws_lb_listener` | Listener ARN; mutual authentication mode, default action types, load balancer, forwarding groups and default certificate |
+| `aws_lb_listener_rule` | Non-default rule ARN on ALBs and dual-stack NLBs; listener, priority, action types, condition fields such as `path-pattern`, and forwarding groups |
 | `aws_lb_listener_certificate` | `listenerARN_certificateARN` for additional SNI certificates only. The default stays on the listener even when repeated in the SNI list. ACM links are regional; IAM server certificate links use global ARNs, not IAM's opaque state IDs. |
 | `aws_lb_target_group_attachment` | `groupARN,targetID[,port][,zone]` with an empty port slot when only the zone is set. Links to the group and instance or ALB targets. IP and Lambda identities are recorded without guessing resource ownership. AWS may resolve omitted ports and zones. [Adoption](adoption.md#when-state-and-inventory-ids-differ) requires the port in state, except for Lambda, and accepts an omitted zone only for a single registration. |
 
@@ -17,4 +17,4 @@ Only `active` and `active_impaired` load balancers can be classified as account-
 
 Controller stack, resource, service, ingress, EKS cluster or owned Kubernetes cluster tags mark objects and their children external. Registrations inherit `kubernetes-target-group` evidence. A shared cluster tag or a `k8s-` name does not prove management. Untagged TargetGroupBindings, ECS services and Auto Scaling groups can replace targets; other registrations remain unknown. A caller-account ARN identifies an AWS account, not the tool managing a resource.
 
-Only routing relationships and selected metadata are compared. OIDC, Cognito and JWT actions contribute `authentication-action` evidence, never settings or credentials. AWS does not return the OIDC secret needed to reconstruct configuration. Conditions, query strings, redirects, response bodies, transforms, health check paths, raw tags and certificate contents are not exported. A complete list does not establish routing equivalence or safe adoption.
+Only routing relationships and selected metadata are compared. OIDC, Cognito and JWT actions contribute `authentication-action` evidence, never settings or credentials. AWS does not return the OIDC secret needed to reconstruct configuration. Condition values, query strings, redirects, response bodies, transforms, health check paths, raw tags and certificate contents are not exported. A complete list does not establish routing equivalence or safe adoption.

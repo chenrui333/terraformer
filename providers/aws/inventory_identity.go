@@ -434,6 +434,16 @@ func inventorySecrets(ctx context.Context, cfg aws.Config, account string, c *in
 			} else if secret.RotationRules == nil && secret.RotationLambdaARN == nil {
 				r.Config["rotation_enabled"] = inventory.NotSet
 			}
+			// Secrets Manager recalculates the day count of an expression, so
+			// the count is evidence only when it defines the schedule.
+			var schedule string
+			if rules := secret.RotationRules; rules != nil {
+				schedule = aws.ToString(rules.ScheduleExpression)
+				if days := aws.ToInt64(rules.AutomaticallyAfterDays); schedule == "" && days > 0 {
+					schedule = "every " + strconv.FormatInt(days, 10) + " days"
+				}
+			}
+			inventory.SetOptional(r.Config, "rotation_schedule", schedule, secret.RotationRules == nil && secret.RotationLambdaARN == nil)
 			inventory.SetOptional(r.Config, "kms_key_id", "", secret.KmsKeyId == nil)
 			if err := identityEncryption(r, partition, "kms_key_id", aws.ToString(secret.KmsKeyId)); err != nil {
 				c.Status = inventory.Incomplete

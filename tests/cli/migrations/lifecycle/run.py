@@ -43,12 +43,15 @@ def inventory(side, phase, day):
         rows[TYPES[name]].append({'id': ids[name], 'ownership': 'account', 'evidence': ['caller-account'],
                                   'config': config, 'links': links})
 
-    add('hub', {'cidr': '10.40.0.0/16', 'tenancy': 'default'})
+    add('hub', {'cidr': '10.40.0.0/16', 'tenancy': 'default', 'secondary_cidrs': '(not set)'})
     if phase != 'denied':
         for i, name in enumerate(('private', 'shared'), 1):
-            add(name, {'cidr': f'10.40.{i}.0/24', 'zone_id': f'use1-az{i}', 'public_ip_on_launch': 'false'}, 'hub')
+            add(name, {'cidr': f'10.40.{i}.0/24', 'zone_id': f'use1-az{i}', 'public_ip_on_launch': 'false',
+                       'assign_ipv6_address_on_creation': 'false', 'enable_dns64': 'false', 'ipv6_native': 'false'}, 'hub')
     if phase != 'network':
-        add('app', {'min_size': '0', 'max_size': '4', 'desired_capacity': '0' if phase == 'drained' else '2'},
+        add('app', {'min_size': '0', 'max_size': '4', 'desired_capacity': '0' if phase == 'drained' else '2',
+                    'health_check_type': 'ELB', 'health_check_grace_period': '300',
+                    'max_instance_lifetime': '(not set)', 'on_demand_percentage': '(not set)'},
             'private', 'shared')
     return {'version': 2, 'provider': 'aws', 'account': ACCOUNTS[side], 'region': REGION,
             'provenance': {'partition': 'aws', 'endpoint_region': REGION, 'terraformer_version': '0.19.0',

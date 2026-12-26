@@ -64,7 +64,7 @@ func snapshot(account, day string, ids ...string) object {
 	rows := []object{}
 	for _, id := range ids {
 		rows = append(rows, object{"id": id, "name": "canary-name", "ownership": "account", "evidence": []string{"caller-account"},
-			"config": object{"cidr": "10.99.0.0/16", "tenancy": "default"}})
+			"config": object{"cidr": "10.99.0.0/16", "tenancy": "default", "secondary_cidrs": "(not set)"}})
 	}
 	return object{"version": 2, "provider": "aws", "account": account, "region": "us-east-1",
 		"provenance": object{"partition": "aws", "endpoint_region": "us-east-1", "terraformer_version": "0.20.0",
@@ -363,7 +363,7 @@ func TestAssessGates(t *testing.T) {
 	}
 	drift := func(e evidence) {
 		s := snapshot(rightAccount, "2027-03-10", rightVPC)
-		s["collections"].([]object)[0]["resources"].([]object)[0]["config"] = object{"cidr": "10.99.1.0/24", "tenancy": "default"}
+		s["collections"].([]object)[0]["resources"].([]object)[0]["config"] = object{"cidr": "10.99.1.0/24", "tenancy": "default", "secondary_cidrs": "(not set)"}
 		e.write("canary-right.json", s)
 	}
 	unowned := func(e evidence) { e.write("canary-right.tfstate", state("right")) }
@@ -506,7 +506,7 @@ func TestAssessDecisions(t *testing.T) {
 		}, nil},
 		{"drift", "blocked", "source", 1, "configuration_drift", func(e evidence) {
 			s := snapshot(leftAccount, "2027-03-10", leftVPC)
-			resources(s)[0]["config"] = object{"cidr": "10.99.1.0/24", "tenancy": "default"}
+			resources(s)[0]["config"] = object{"cidr": "10.99.1.0/24", "tenancy": "default", "secondary_cidrs": "(not set)"}
 			e.write("canary-left.json", s)
 		}, nil},
 		{"state only", "blocked", "source", 0, "state_only", func(e evidence) { e.write("canary-left.tfstate", state("left", leftVPC, "vpc-33333333")) }, nil},

@@ -13,7 +13,8 @@
           "ownership": "account",
           "config": {
             "cidr": "10.0.0.0/16",
-            "tenancy": "default"
+            "tenancy": "default",
+            "secondary_cidrs": "(not set)"
           }
         },
         {
@@ -21,7 +22,8 @@
           "ownership": "account",
           "config": {
             "cidr": "10.1.0.0/16",
-            "tenancy": "default"
+            "tenancy": "default",
+            "secondary_cidrs": "(not set)"
           }
         }
       ]
@@ -36,7 +38,10 @@
           "config": {
             "cidr": "10.1.1.0/24",
             "zone_id": "use1-az1",
-            "public_ip_on_launch": "false"
+            "public_ip_on_launch": "false",
+            "assign_ipv6_address_on_creation": "false",
+            "enable_dns64": "false",
+            "ipv6_native": "false"
           },
           "links": [
             {
@@ -73,7 +78,14 @@
           "id": "tgw-0bbbbbbbbbbbbbbbb",
           "ownership": "account",
           "config": {
-            "state": "available"
+            "state": "available",
+            "amazon_side_asn": "64512",
+            "auto_accept_shared_attachments": "disable",
+            "default_route_table_association": "enable",
+            "default_route_table_propagation": "enable",
+            "dns_support": "enable",
+            "security_group_referencing_support": "disable",
+            "vpn_ecmp_support": "enable"
           }
         }
       ]

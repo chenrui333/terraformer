@@ -6,6 +6,7 @@ package aws
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -48,7 +49,13 @@ func readEFSInventory(ctx context.Context, cfg aws.Config, account string, c *in
 					c.Status = inventory.Incomplete
 					continue
 				}
-				if r := s.item(id, owner, ap.LifeCycleState == types.LifeCycleStateAvailable); r != nil && owner != "" {
+				// Paths and POSIX IDs stay out. An access point without a user
+				// passes through the client's own identity.
+				fields := map[string]string{"posix_user_enforced": strconv.FormatBool(ap.PosixUser != nil)}
+				if root := ap.RootDirectory; root != nil && aws.ToString(root.Path) != "" {
+					fields["root_directory_restricted"] = strconv.FormatBool(*root.Path != "/")
+				}
+				if r := s.item(id, owner, ap.LifeCycleState == types.LifeCycleStateAvailable, fields); r != nil && owner != "" {
 					networkLink(r, "file-system", efsFileSystemResourceType, fs, owner)
 				}
 			}
@@ -92,12 +99,12 @@ func (s efsInventory) validARN(raw *string, resource, owner string) bool {
 		a.Resource == resource && validDataAccount(a.AccountID) && (owner == "" || owner == a.AccountID)
 }
 
-func (s efsInventory) item(id, owner string, active bool) *inventory.Resource {
+func (s efsInventory) item(id, owner string, active bool, fields map[string]string) *inventory.Resource {
 	if s.seen[id] || owner != "" && !validDataAccount(owner) {
 		s.c.Status = inventory.Incomplete
 		return nil
 	}
-	r := networkItem(s.c, s.account, id, owner, false, nil)
+	r := networkItem(s.c, s.account, id, owner, false, fields)
 	if r != nil {
 		s.seen[id] = true
 		networkActive(r, active)
@@ -120,7 +127,13 @@ func (s efsInventory) fileSystem(ctx context.Context, fs *types.FileSystemDescri
 		return s.mountTargets(ctx, id)
 	}
 	replica := fs.FileSystemProtection != nil && fs.FileSystemProtection.ReplicationOverwriteProtection == types.ReplicationOverwriteProtectionReplicating
-	r := s.item(id, owner, !replica && fs.LifeCycleState == types.LifeCycleStateAvailable)
+	// Only One Zone file systems report a zone. Its name is not comparable.
+	fields := map[string]string{"one_zone": strconv.FormatBool(fs.AvailabilityZoneName != nil || fs.AvailabilityZoneId != nil)}
+	dataBool(fields, "encrypted", fs.Encrypted)
+	inventory.SetOptional(fields, "performance_mode", string(fs.PerformanceMode), false)
+	inventory.SetOptional(fields, "throughput_mode", string(fs.ThroughputMode), false)
+	dataFloat(fields, "provisioned_throughput_mibps", fs.ProvisionedThroughputInMibps, fs.ThroughputMode != "" && fs.ThroughputMode != types.ThroughputModeProvisioned)
+	r := s.item(id, owner, !replica && fs.LifeCycleState == types.LifeCycleStateAvailable, fields)
 	if r != nil && fs.KmsKeyId != nil {
 		key, err := arn.Parse(*fs.KmsKeyId)
 		if err == nil && key.Region == s.region && strings.HasPrefix(key.Resource, "key/") {
@@ -145,7 +158,16 @@ func (s efsInventory) mountTargets(ctx context.Context, fs string) error {
 				s.c.Status = inventory.Incomplete
 				continue
 			}
-			r := s.item(aws.ToString(m.MountTargetId), owner, m.LifeCycleState == types.LifeCycleStateAvailable)
+			fields := map[string]string{}
+			switch v4, v6 := aws.ToString(m.IpAddress) != "", aws.ToString(m.Ipv6Address) != ""; {
+			case v4 && v6:
+				fields["ip_address_type"] = string(types.IpAddressTypeDualStack)
+			case v4:
+				fields["ip_address_type"] = string(types.IpAddressTypeIpv4Only)
+			case v6:
+				fields["ip_address_type"] = string(types.IpAddressTypeIpv6Only)
+			}
+			r := s.item(aws.ToString(m.MountTargetId), owner, m.LifeCycleState == types.LifeCycleStateAvailable, fields)
 			if r != nil {
 				networkLink(r, "file-system", efsFileSystemResourceType, fs, s.account)
 				dataLink(r, "subnet", "aws_subnet", subnet)
@@ -180,7 +202,8 @@ func (s efsInventory) replication(rep *types.ReplicationConfigurationDescription
 	}
 	source, _ := arn.Parse(*rep.SourceFileSystemArn)
 	active := len(rep.Destinations) == 1 && rep.Destinations[0].Status == types.ReplicationStatusEnabled
-	r := s.item(id, source.AccountID, active)
+	fields := map[string]string{}
+	r := s.item(id, source.AccountID, active, fields)
 	if r == nil {
 		return
 	}
@@ -195,6 +218,8 @@ func (s efsInventory) replication(rep *types.ReplicationConfigurationDescription
 		s.c.Status = inventory.Incomplete
 		return
 	}
+	fields["cross_region"] = strconv.FormatBool(region != s.region)
+	fields["cross_account"] = strconv.FormatBool(account != source.AccountID)
 	r.Links = append(r.Links, inventory.Link{Type: efsFileSystemResourceType, Relation: "destination", ID: dest, Account: account, Region: region})
 	if role, err := arn.Parse(aws.ToString(d.RoleArn)); err == nil && role.AccountID == source.AccountID {
 		if name := identityRoleName(role, partition); name != "" {

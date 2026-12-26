@@ -146,7 +146,7 @@ def check_outcomes(binary, home):
     source = {'version': 1, 'provider': 'aws', 'account': '111111111111', 'region': 'us-east-1',
               'collections': [{'type': 'aws_vpc', 'status': 'complete', 'resources': [
                   {'id': 'vpc-11111111', 'ownership': 'account', 'evidence': ['caller-account'],
-                   'config': {'tenancy': 'default', 'cidr': '10.0.0.0/16'}}]}]}
+                   'config': {'tenancy': 'default', 'cidr': '10.0.0.0/16', 'secondary_cidrs': '(not set)'}}]}]}
     row = source['collections'][0]['resources'][0]
     state = {'version': 4, 'resources': [{'mode': 'managed', 'type': 'aws_vpc', 'name': 'network',
              'provider': 'provider["registry.terraform.io/hashicorp/aws"]',

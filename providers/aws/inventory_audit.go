@@ -67,7 +67,7 @@ func inventoryLogGroups(ctx context.Context, cfg aws.Config, account string, c *
 				fields["log_group_class"] = string(g.LogGroupClass)
 			}
 			// Groups without a retention policy never expire their events.
-			auditDays(fields, "retention_in_days", g.RetentionInDays)
+			dataInt(fields, "retention_in_days", g.RetentionInDays, true)
 			dataBool(fields, "deletion_protection_enabled", g.DeletionProtectionEnabled)
 			managed := strings.HasPrefix(name, "/aws/") || strings.HasPrefix(name, "/aws-managed/") || g.LogGroupClass == "DELIVERY"
 			r := s.observe(name, &raw, "logs", "log-group:"+name, !managed, fields)
@@ -108,8 +108,8 @@ func inventoryBackupVaults(ctx context.Context, cfg aws.Config, account string, 
 			}
 			dataBool(fields, "locked", v.Locked)
 			// Vault Lock enforces no bound that the listing omits.
-			auditDays(fields, "min_retention_days", v.MinRetentionDays)
-			auditDays(fields, "max_retention_days", v.MaxRetentionDays)
+			dataInt(fields, "min_retention_days", v.MinRetentionDays, true)
+			dataInt(fields, "max_retention_days", v.MaxRetentionDays, true)
 			ready := v.VaultState == backuptypes.VaultStateAvailable && name != "Default" && !strings.HasPrefix(name, "aws-")
 			r := s.observe(name, v.BackupVaultArn, "backup", "backup-vault:"+name, ready, fields)
 			s.auditKey(r, "kms_key_arn", v.EncryptionKeyArn)
@@ -174,13 +174,6 @@ func inventoryFlowLogs(ctx context.Context, cfg aws.Config, _ string, c *invento
 		}
 		return p.NextToken, nil
 	})
-}
-
-func auditDays[T int32 | int64](fields map[string]string, field string, days *T) {
-	fields[field] = inventory.NotSet
-	if days != nil {
-		fields[field] = strconv.FormatInt(int64(*days), 10)
-	}
 }
 
 func auditDestination(r *inventory.Resource, f *types.FlowLog, region string) bool {

@@ -157,7 +157,7 @@ Work through [successive captures](migration-walkthroughs.md) to practise a whol
 
 ## Interpret the evidence
 
-`configuration_not_observed` means this type has no comparable configuration fields. Matching two bucket names or security group identities, for example, does not compare encryption, versioning or firewall rules. Review their separate collections. A known dependency can contribute to review stages without establishing ownership. Inferred dependencies hold the consumer for inspection, even if the rest of the comparison aligned.
+`configuration_not_observed` means this type has no comparable configuration fields. Matching two bucket names, for example, does not compare encryption or versioning. Review their separate collections. Likewise, equal rule counts on two security groups do not establish equal rules. A known dependency can contribute to review stages without establishing ownership. Inferred dependencies hold the consumer for inspection, even if the rest of the comparison aligned.
 
 Use [the versioned JSON schema](../tests/cli/migrations/review-v1.schema.json) for integration. A migration review requires distinct, explicitly mapped replacements even within one account and region. A second sighting of the source is not a replacement. For ordinary same-object drift checks, use `compare` instead. A context file cannot turn an empty source into evidence of a successful move.
 

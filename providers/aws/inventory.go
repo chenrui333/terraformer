@@ -203,7 +203,11 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 			}
 			token = p.NextToken
 			for _, v := range p.Subnets {
-				item := addObservation(c, account, aws.ToString(v.SubnetId), "", aws.ToString(v.OwnerId), aws.ToBool(v.DefaultForAz), map[string]string{"cidr": aws.ToString(v.CidrBlock), "zone_id": aws.ToString(v.AvailabilityZoneId), "public_ip_on_launch": strconv.FormatBool(aws.ToBool(v.MapPublicIpOnLaunch))}, aws.ToString(v.VpcId))
+				config := map[string]string{"cidr": aws.ToString(v.CidrBlock), "zone_id": aws.ToString(v.AvailabilityZoneId), "public_ip_on_launch": strconv.FormatBool(aws.ToBool(v.MapPublicIpOnLaunch))}
+				dataBool(config, "assign_ipv6_address_on_creation", v.AssignIpv6AddressOnCreation)
+				dataBool(config, "enable_dns64", v.EnableDns64)
+				dataBool(config, "ipv6_native", v.Ipv6Native)
+				item := addObservation(c, account, aws.ToString(v.SubnetId), "", aws.ToString(v.OwnerId), aws.ToBool(v.DefaultForAz), config, aws.ToString(v.VpcId))
 				item.VetControllers(ec2TagMap(v.Tags))
 				networkOwnership(item, v.DefaultForAz != nil)
 			}
@@ -218,7 +222,7 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 			token = p.NextToken
 			for _, v := range p.SecurityGroups {
 				name := aws.ToString(v.GroupName)
-				item := addObservation(c, account, aws.ToString(v.GroupId), name, aws.ToString(v.OwnerId), name == "default", nil, aws.ToString(v.VpcId))
+				item := addObservation(c, account, aws.ToString(v.GroupId), name, aws.ToString(v.OwnerId), name == "default", securityGroupFields(&v), aws.ToString(v.VpcId))
 				item.VetControllers(ec2TagMap(v.Tags))
 				networkOwnership(item, name != "")
 			}
@@ -270,6 +274,7 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 				if len(v.OptionGroupMemberships) == 1 {
 					config["option_group"] = aws.ToString(v.OptionGroupMemberships[0].OptionGroupName)
 				}
+				dataInstanceFields(config, &v)
 				item := addObservation(c, account, aws.ToString(v.DbiResourceId), name, account, cluster != "" || rdsForeignEngine(v.Engine), config, cluster)
 				item.VetControllers(rdsTagMap(v.TagList))
 				checkInventoryDB(item, v.DBInstanceStatus)
@@ -291,7 +296,9 @@ func collectInventory(ctx context.Context, cfg aws.Config, caller verifiedCaller
 					continue
 				}
 				engine := aws.ToString(v.Engine)
-				item := addObservation(c, account, name, name, account, rdsForeignEngine(v.Engine), map[string]string{"engine": engine, "engine_version": aws.ToString(v.EngineVersion), "parameter_group": aws.ToString(v.DBClusterParameterGroup), "encrypted": strconv.FormatBool(aws.ToBool(v.StorageEncrypted)), "port": strconv.Itoa(int(aws.ToInt32(v.Port)))})
+				config := map[string]string{"engine": engine, "engine_version": aws.ToString(v.EngineVersion), "parameter_group": aws.ToString(v.DBClusterParameterGroup), "encrypted": strconv.FormatBool(aws.ToBool(v.StorageEncrypted)), "port": strconv.Itoa(int(aws.ToInt32(v.Port)))}
+				dataClusterFields(config, &v)
+				item := addObservation(c, account, name, name, account, rdsForeignEngine(v.Engine), config)
 				item.VetControllers(rdsTagMap(v.TagList))
 				checkInventoryDB(item, v.Status)
 				if item != nil {

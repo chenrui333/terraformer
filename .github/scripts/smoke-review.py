@@ -57,7 +57,7 @@ def main():
             sys.exit("wrong source commit")
 
         vpc = {"id": "vpc-12345678", "ownership": "account", "evidence": ["caller-account"],
-               "config": {"cidr": "10.0.0.0/16", "tenancy": "default"}}
+               "config": {"cidr": "10.0.0.0/16", "tenancy": "default", "secondary_cidrs": "(not set)"}}
         inventory = {"version": 1, "provider": "aws", "account": "111111111111", "region": "us-east-1",
                      "collections": [{"type": "aws_vpc", "status": "complete", "resources": [vpc]}]}
         before = write("before.json", inventory)

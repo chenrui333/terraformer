@@ -12,12 +12,13 @@ func init() {
 	const kafka = partition + `kafka:` + scope
 	// Queue ARNs join across services. Provider state holds a URL instead,
 	// which adoption resolves to the ARN.
-	Register("aws_sqs_queue", Capability{Service: "sqs", StateID: regexp.MustCompile(`^` + partition + `sqs:` + scope + `(?:[A-Za-z0-9_-]{1,80}|[A-Za-z0-9_-]{1,75}\.fifo)$`), Fields: []string{"fifo_queue", "max_receive_count"}})
+	Register("aws_sqs_queue", Capability{Service: "sqs", StateID: regexp.MustCompile(`^` + partition + `sqs:` + scope + `(?:[A-Za-z0-9_-]{1,80}|[A-Za-z0-9_-]{1,75}\.fifo)$`), Fields: []string{"fifo_queue", "max_receive_count",
+		"visibility_timeout_seconds", "message_retention_seconds", "delay_seconds", "max_message_size", "receive_wait_time_seconds", "encryption", "content_based_deduplication"}})
 	Register("aws_sns_topic", Capability{Service: "sns", StateID: regexp.MustCompile(`^` + topic + `$`), Fields: []string{"fifo_topic"}})
 	Register("aws_sns_topic_subscription", Capability{Service: "sns", StateID: regexp.MustCompile(`^` + topic + `:` + uuid + `$`), Fields: []string{"protocol"}})
-	Register("aws_cloudwatch_event_bus", Capability{Service: "cloudwatch", StateID: regexp.MustCompile(`^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*$`)})
+	Register("aws_cloudwatch_event_bus", Capability{Service: "cloudwatch", Fields: []string{"policy_attached"}, StateID: regexp.MustCompile(`^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*$`)})
 	// Rules on the default bus omit its name. Only partner buses have slashes.
-	Register("aws_cloudwatch_event_rule", Capability{Service: "cloudwatch", StateID: regexp.MustCompile(`^(?:(?:[A-Za-z0-9_.-]{1,256}|aws\.partner(?:/[A-Za-z0-9_.-]+){2,})/)?[A-Za-z0-9_.-]{1,64}$`), Fields: []string{"state"}})
+	Register("aws_cloudwatch_event_rule", Capability{Service: "cloudwatch", StateID: regexp.MustCompile(`^(?:(?:[A-Za-z0-9_.-]{1,256}|aws\.partner(?:/[A-Za-z0-9_.-]+){2,})/)?[A-Za-z0-9_.-]{1,64}$`), Fields: []string{"state", "schedule_expression"}})
 	cluster := regexp.MustCompile(`^` + kafka + `cluster/[A-Za-z0-9-]{1,64}/` + uuid + `(?:-[0-9]+)?$`)
 	Register("aws_msk_cluster", Capability{Service: "msk", StateID: cluster, Fields: []string{"number_of_broker_nodes"}})
 	Register("aws_msk_serverless_cluster", Capability{Service: "msk", StateID: cluster})

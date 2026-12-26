@@ -21,6 +21,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 	"github.com/aws/aws-sdk-go-v2/service/eks"
+	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
 	"github.com/chenrui333/terraformer/internal/inventory"
 )
 
@@ -181,6 +182,7 @@ func inventoryEKS(ctx context.Context, cfg aws.Config, account string, c *invent
 				}
 				links = append(links, inventory.Link{Relation: "encryption_key", Type: "aws_kms_key", ID: id, Account: key.AccountID, Region: key.Region})
 			}
+			computeClusterFields(config, v)
 			r := addObservation(c, account, cluster, cluster, account, false, config)
 			r.Links = links
 			computeStatus(r, string(v.Status))
@@ -219,7 +221,17 @@ func inventoryEKS(ctx context.Context, cfg aws.Config, account string, c *invent
 				if err != nil {
 					return err
 				}
-				r := addObservation(c, account, cluster+":"+name, name, account, false, map[string]string{"version": aws.ToString(v.Version), "capacity_type": string(v.CapacityType), "ami_type": string(v.AmiType)})
+				config := map[string]string{"version": aws.ToString(v.Version), "capacity_type": string(v.CapacityType), "ami_type": string(v.AmiType)}
+				// Autoscalers move the desired size between these bounds.
+				if scaling := v.ScalingConfig; scaling != nil {
+					dataInt(config, "min_size", scaling.MinSize, false)
+					dataInt(config, "max_size", scaling.MaxSize, false)
+				}
+				// EKS reports neither setting when a launch template supplies it.
+				// On-Demand groups use instance types in order of preference.
+				dataInt(config, "disk_size", v.DiskSize, v.LaunchTemplate != nil)
+				inventory.SetOptional(config, "instance_types", strings.Join(v.InstanceTypes, ","), v.LaunchTemplate != nil)
+				r := addObservation(c, account, cluster+":"+name, name, account, false, config)
 				computeStatus(r, string(v.Status))
 				computeLinks(r, "cluster", "aws_eks_cluster", cluster)
 				computeLinks(r, "subnet", "aws_subnet", v.Subnets...)
@@ -263,6 +275,31 @@ func inventoryEKS(ctx context.Context, cfg aws.Config, account string, c *invent
 			return inventoryEKSAccess(ctx, client, c, account, cfg.Region, cluster)
 		}
 	})
+}
+
+// The platform version is omitted because AWS upgrades it automatically.
+func computeClusterFields(config map[string]string, v *ekstypes.Cluster) {
+	dataBool(config, "deletion_protection", v.DeletionProtection)
+	if v.UpgradePolicy != nil {
+		inventory.SetOptional(config, "support_type", string(v.UpgradePolicy.SupportType), false)
+	}
+	if v.KubernetesNetworkConfig != nil {
+		inventory.SetOptional(config, "ip_family", string(v.KubernetesNetworkConfig.IpFamily), false)
+	}
+	if net := v.ResourcesVpcConfig; net != nil {
+		inventory.SetOptional(config, "public_access_cidrs", dataSet(net.PublicAccessCidrs), !net.EndpointPublicAccess)
+	}
+	if v.Logging != nil {
+		var logs []ekstypes.LogType
+		for _, setup := range v.Logging.ClusterLogging {
+			if aws.ToBool(setup.Enabled) {
+				logs = append(logs, setup.Types...)
+			}
+		}
+		inventory.SetOptional(config, "enabled_log_types", dataSet(logs), len(logs) == 0)
+	}
+	// Without this configuration EKS uses a key that AWS owns.
+	config["secrets_kms_encryption"] = strconv.FormatBool(len(v.EncryptionConfig) != 0)
 }
 
 func inventoryPodIdentities(ctx context.Context, client *eksSDKReader, c *inventory.Collection, account, region, cluster string) error {
@@ -353,7 +390,9 @@ func inventoryEKSAccess(ctx context.Context, client *eksSDKReader, c *inventory.
 			if v == nil || aws.ToString(v.ClusterName) != cluster || aws.ToString(v.PrincipalArn) != principal || !computeChild(computeARN(aws.ToString(v.AccessEntryArn), "eks", region, account), prefix) || aws.ToString(v.Type) == "" {
 				return errComputeMetadata
 			}
-			r := addObservation(c, account, entry, "", account, false, map[string]string{"type": *v.Type})
+			config := map[string]string{"type": *v.Type}
+			inventory.SetOptional(config, "kubernetes_groups", dataSet(v.KubernetesGroups), v.KubernetesGroups != nil && len(v.KubernetesGroups) == 0)
+			r := addObservation(c, account, entry, "", account, false, config)
 			if *v.Type != "STANDARD" {
 				r.Ownership = "unknown"
 				r.Evidence = []string{"nonstandard-access-entry"}
@@ -441,7 +480,21 @@ func inventoryASG(ctx context.Context, cfg aws.Config, account string, c *invent
 					return nil, err
 				}
 			}
-			r := addObservation(c, account, name, name, account, false, map[string]string{"min_size": strconv.Itoa(int(*v.MinSize)), "max_size": strconv.Itoa(int(*v.MaxSize)), "desired_capacity": strconv.Itoa(int(*v.DesiredCapacity))})
+			config := map[string]string{"min_size": strconv.Itoa(int(*v.MinSize)), "max_size": strconv.Itoa(int(*v.MaxSize)), "desired_capacity": strconv.Itoa(int(*v.DesiredCapacity))}
+			inventory.SetOptional(config, "health_check_type", dataSet(strings.Split(aws.ToString(v.HealthCheckType), ",")), false)
+			dataInt(config, "health_check_grace_period", v.HealthCheckGracePeriod, false)
+			// Setting the lifetime to zero clears it.
+			lifetime := v.MaxInstanceLifetime
+			if aws.ToInt32(lifetime) == 0 {
+				lifetime = nil
+			}
+			dataInt(config, "max_instance_lifetime", lifetime, true)
+			var onDemand *int32
+			if mixed := v.MixedInstancesPolicy; mixed != nil && mixed.InstancesDistribution != nil {
+				onDemand = mixed.InstancesDistribution.OnDemandPercentageAboveBaseCapacity
+			}
+			dataInt(config, "on_demand_percentage", onDemand, v.MixedInstancesPolicy == nil)
+			r := addObservation(c, account, name, name, account, false, config)
 			if v.ServiceLinkedRoleARN != nil {
 				r.Links = append(r.Links, serviceRole)
 			}

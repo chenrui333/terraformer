@@ -7,6 +7,7 @@ package aws
 import (
 	"context"
 	"regexp"
+	"strconv"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchevents"
@@ -41,7 +42,8 @@ func inventoryEventBuses(ctx context.Context, cfg aws.Config, account string, c 
 				return nil, errMessagingMetadata
 			}
 			if c.Type == "aws_cloudwatch_event_bus" {
-				addObservation(c, account, name, name, account, name == defaultEventBusName, nil)
+				// The listing carries the resource policy. Keep only its presence.
+				addObservation(c, account, name, name, account, name == defaultEventBusName, map[string]string{"policy_attached": strconv.FormatBool(aws.ToString(bus.Policy) != "")})
 			} else if err := inventoryEventRules(ctx, client, c, account, cfg.Region, name); err != nil {
 				c.Status = inventory.Incomplete
 				return nil, err
@@ -72,7 +74,11 @@ func inventoryEventRules(ctx context.Context, client *cloudwatchevents.Client, c
 			default:
 				return nil, errMessagingMetadata
 			}
-			r := addObservation(c, account, id, name, account, aws.ToString(rule.ManagedBy) != "", map[string]string{"state": string(rule.State)})
+			// A rule needs a schedule, a pattern or both. Patterns stay out.
+			schedule := aws.ToString(rule.ScheduleExpression)
+			config := map[string]string{"state": string(rule.State)}
+			inventory.SetOptional(config, "schedule_expression", schedule, aws.ToString(rule.EventPattern) != "")
+			r := addObservation(c, account, id, name, account, aws.ToString(rule.ManagedBy) != "", config)
 			computeLinks(r, "event-bus", "aws_cloudwatch_event_bus", bus)
 		}
 		return p.NextToken, nil

@@ -1,11 +1,15 @@
 {
   "objects": {
     "hub": {"type": "aws_vpc", "source": "vpc-11111111", "destination": "vpc-22222222",
-            "config": {"cidr": "10.80.0.0/16", "tenancy": "default"}},
+            "config": {"cidr": "10.80.0.0/16", "tenancy": "default",
+             "secondary_cidrs": "(not set)"}},
     "private": {"type": "aws_subnet", "source": "subnet-11111111", "destination": "subnet-22222222", "links": ["vpc:hub"],
-                "config": {"cidr": "10.80.1.0/24", "zone_id": "use1-az1", "public_ip_on_launch": "false"}},
+                "config": {"cidr": "10.80.1.0/24", "zone_id": "use1-az1", "public_ip_on_launch": "false",
+                 "assign_ipv6_address_on_creation": "false", "enable_dns64": "false", "ipv6_native": "false"}},
     "gateway": {"type": "aws_ec2_transit_gateway", "source": "tgw-11111111", "destination": "tgw-22222222",
-                "links": ["default-association:<routes", "default-propagation:<routes"], "config": {"state": "available"}},
+                "links": ["default-association:<routes", "default-propagation:<routes"], "config": {"state": "available",
+                  "amazon_side_asn": "64512", "auto_accept_shared_attachments": "disable", "default_route_table_association": "enable", "default_route_table_propagation": "enable",
+                  "dns_support": "enable", "security_group_referencing_support": "disable", "vpn_ecmp_support": "enable"}},
     "routes": {"type": "aws_ec2_transit_gateway_route_table", "source": "tgw-rtb-11111111111111111",
                "destination": "tgw-rtb-22222222222222222", "ownership": "unknown", "links": ["gateway:~gateway"],
                "config": {"state": "available", "default_association": "true", "default_propagation": "true"}},
@@ -21,7 +25,9 @@
     "spoke-seen": {"type": "aws_ec2_transit_gateway_vpc_attachment", "source": "tgw-attach-33333333", "owner": "222222222222",
                    "links": ["gateway:gateway", "vpc:@destination.hub"], "config": {"state": "available"}},
     "gateway-seen": {"type": "aws_ec2_transit_gateway", "destination": "tgw-11111111", "owner": "111111111111",
-                     "config": {"state": "available"}}
+                     "config": {"state": "available",
+                      "amazon_side_asn": "64512", "auto_accept_shared_attachments": "disable", "default_route_table_association": "enable", "default_route_table_propagation": "enable",
+                      "dns_support": "enable", "security_group_referencing_support": "disable", "vpn_ecmp_support": "enable"}}
   },
   "captures": [
     {

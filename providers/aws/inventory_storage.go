@@ -46,7 +46,7 @@ func inventoryStorageTables(ctx context.Context, cfg aws.Config, account string,
 				c.Status = inventory.Incomplete
 				continue
 			}
-			r := inventory.Resource{ID: id, Name: id, Ownership: "unknown"}
+			r := inventory.Resource{ID: id, Name: id, Ownership: "unknown", Config: map[string]string{"replica_count": strconv.Itoa(len(v.ReplicationGroup))}}
 			local := false
 			for _, replica := range v.ReplicationGroup {
 				region := aws.ToString(replica.RegionName)
@@ -109,6 +109,10 @@ func inventoryStorageCache(ctx context.Context, cfg aws.Config, account string, 
 				fields := storageEngine(v.Engine, v.EngineVersion, v.CacheClusterStatus)
 				fields["node_type"] = aws.ToString(v.CacheNodeType)
 				dataBool(fields, "transit_encryption_enabled", v.TransitEncryptionEnabled)
+				dataBool(fields, "at_rest_encryption_enabled", v.AtRestEncryptionEnabled)
+				dataInt(fields, "num_cache_nodes", v.NumCacheNodes, false)
+				// Memcached has no snapshots.
+				dataInt(fields, "snapshot_retention_limit", v.SnapshotRetentionLimit, aws.ToString(v.Engine) == "memcached")
 				r := s.observe(id, v.ARN, "elasticache", "cluster:"+id, false, fields)
 				dataLink(r, "replication-group", "aws_elasticache_replication_group", aws.ToString(v.ReplicationGroupId))
 				dataLink(r, "subnet-group", "aws_elasticache_subnet_group", aws.ToString(v.CacheSubnetGroupName))

@@ -19,9 +19,10 @@ func init() {
 	// A caller-owned ARN does not rule out controller reconciliation. None
 	// of these observations alone authorizes an automatic import suggestion.
 	Register("aws_lb", Capability{Service: "alb", Fields: []string{"ip_address_type", "load_balancer_type", "scheme", "state", "private_link_inbound_rules"}, StateID: regexp.MustCompile(`^` + prefix + `loadbalancer/` + lb + `$`)})
-	Register("aws_lb_target_group", Capability{Service: "alb", Fields: []string{"ip_address_type", "port", "protocol", "target_type", "protocol_version"}, StateID: regexp.MustCompile(`^` + prefix + `targetgroup/` + name + `$`)})
-	Register("aws_lb_listener", Capability{Service: "alb", Fields: []string{"port", "protocol", "ssl_policy"}, StateID: regexp.MustCompile(`^` + listener + `$`)})
-	Register("aws_lb_listener_rule", Capability{Service: "alb", Fields: []string{"priority"}, StateID: regexp.MustCompile(`^` + prefix + `listener-rule/` + routing + child + child + `$`)})
+	Register("aws_lb_target_group", Capability{Service: "alb", Fields: []string{"ip_address_type", "port", "protocol", "target_type", "protocol_version",
+		"health_check_enabled", "health_check_protocol", "health_check_port", "health_check_interval", "health_check_timeout", "healthy_threshold", "unhealthy_threshold", "health_check_matcher"}, StateID: regexp.MustCompile(`^` + prefix + `targetgroup/` + name + `$`)})
+	Register("aws_lb_listener", Capability{Service: "alb", Fields: []string{"port", "protocol", "ssl_policy", "mutual_authentication_mode", "default_action_types"}, StateID: regexp.MustCompile(`^` + listener + `$`)})
+	Register("aws_lb_listener_rule", Capability{Service: "alb", Fields: []string{"priority", "action_types", "condition_fields"}, StateID: regexp.MustCompile(`^` + prefix + `listener-rule/` + routing + child + child + `$`)})
 	Register("aws_lb_listener_certificate", Capability{Service: "alb", StateID: regexp.MustCompile(`^` + prefix + `listener/` + routing + child + `_` + cert + `$`)})
 	// DescribeTargetHealth can report a resolved port and AZ even when the
 	// provider ID omits them. Adoption requires the port to be in state.

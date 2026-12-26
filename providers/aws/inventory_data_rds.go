@@ -40,6 +40,38 @@ func dataLink(r *inventory.Resource, relation, kind, id string) {
 	}
 }
 
+// RDS describes the whole instance or cluster. A storage limit, serverless
+// range or log export that a successful response omits is not configured.
+func dataInstanceFields(fields map[string]string, v *rdstypes.DBInstance) {
+	dataInt(fields, "backup_retention_period", v.BackupRetentionPeriod, false)
+	dataBool(fields, "deletion_protection", v.DeletionProtection)
+	dataBool(fields, "publicly_accessible", v.PubliclyAccessible)
+	dataBool(fields, "auto_minor_version_upgrade", v.AutoMinorVersionUpgrade)
+	dataBool(fields, "iam_database_authentication_enabled", v.IAMDatabaseAuthenticationEnabled)
+	dataInt(fields, "allocated_storage", v.AllocatedStorage, false)
+	dataInt(fields, "max_allocated_storage", v.MaxAllocatedStorage, true)
+	storage := aws.ToString(v.StorageType)
+	dataInt(fields, "iops", v.Iops, storage == "gp2" || storage == "standard" || strings.HasPrefix(storage, "aurora"))
+	inventory.SetOptional(fields, "network_type", aws.ToString(v.NetworkType), false)
+	inventory.SetOptional(fields, "enabled_log_exports", dataSet(v.EnabledCloudwatchLogsExports), len(v.EnabledCloudwatchLogsExports) == 0)
+}
+
+func dataClusterFields(fields map[string]string, v *rdstypes.DBCluster) {
+	dataInt(fields, "backup_retention_period", v.BackupRetentionPeriod, false)
+	dataBool(fields, "deletion_protection", v.DeletionProtection)
+	dataBool(fields, "iam_database_authentication_enabled", v.IAMDatabaseAuthenticationEnabled)
+	inventory.SetOptional(fields, "engine_mode", aws.ToString(v.EngineMode), false)
+	// Aurora returns only the I/O-Optimized type, never the standard one.
+	inventory.SetOptional(fields, "storage_type", aws.ToString(v.StorageType), strings.HasPrefix(aws.ToString(v.Engine), "aurora"))
+	inventory.SetOptional(fields, "enabled_log_exports", dataSet(v.EnabledCloudwatchLogsExports), len(v.EnabledCloudwatchLogsExports) == 0)
+	var scaling rdstypes.ServerlessV2ScalingConfigurationInfo
+	if v.ServerlessV2ScalingConfiguration != nil {
+		scaling = *v.ServerlessV2ScalingConfiguration
+	}
+	dataFloat(fields, "serverless_min_capacity", scaling.MinCapacity, v.ServerlessV2ScalingConfiguration == nil)
+	dataFloat(fields, "serverless_max_capacity", scaling.MaxCapacity, v.ServerlessV2ScalingConfiguration == nil)
+}
+
 func dataInstanceLinks(r *inventory.Resource, v *rdstypes.DBInstance) {
 	if r == nil || r.Ownership == "external" {
 		return
