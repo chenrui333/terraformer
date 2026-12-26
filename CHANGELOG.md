@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.19.0 — 2026-12-26
+
+Check who owns each resource on both sides of a migration, record what you
+intend to keep, and compare one review with the next. All review commands run
+offline on files you supply. They never change state or infrastructure.
 
 ### Review both sides of a move
 
@@ -17,6 +21,32 @@
   for large reviews or build the SDK-free CLI with
   `go build -o terraformer-review ./cmd/review`. Neither requires cloud access.
   The review-only binary cannot discover, import, publish or recover state.
+  It is built from source; release downloads are unchanged.
+
+### Upgrading from 0.18.0
+
+Existing `migration-review`, `graph`, `adopt` and `compare` flags, defaults and
+exit-code meanings are unchanged. Results can still differ on the same input:
+more types now match state, and ambiguous evidence is withheld more often.
+Rerun your reviews instead of comparing them with 0.18.0 output.
+
+To review both sides, add the destination state and binding, then keep each
+private review for comparison:
+
+```sh
+(
+  umask 077
+  terraformer migration-review --source east.json --destination west.json \
+    --mapping pairs.json --state east.tfstate --bind 1:aws:111111111111:us-east-1 \
+    --destination-state west.tfstate --destination-bind 1:aws:222222222222:us-west-2 \
+    --show-identities --format json > review-2.json &&
+  terraformer migration-diff --before review-1.json --after review-2.json \
+    --detailed-exitcode
+)
+```
+
+Create `review-1.json` the same way from an earlier pair of snapshots.
+`migration-diff` rejects redacted reviews because it cannot join them safely.
 
 ### Upgrade and evidence boundaries
 
@@ -35,6 +65,18 @@
   destination evidence or policy selects report v2.
 * Large graphs and saved plans now stream JSON. Treat interrupted output as
   incomplete. Keep private reports, states and decision files out of shared logs.
+
+### Known limits
+
+* Five discovery types cannot be matched to state: SQS queues, EventBridge
+  rules, Auto Scaling policies, target group attachments and endpoint service
+  permissions. State for these types counts as unsupported, not absent.
+* Timestamps in snapshots are claims from the collecting machine. A review
+  cannot establish live traffic, replication health or safe deletion.
+* Peak memory for a 100,000-resource replay is about the same as in 0.18.0.
+  Streaming mainly helps larger saved plans and graph output.
+
+**Full Changelog**: https://github.com/chenrui333/terraformer/compare/v0.18.0...v0.19.0
 
 ## 0.18.0 — 2026-12-25
 
