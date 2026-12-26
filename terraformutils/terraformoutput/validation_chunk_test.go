@@ -4,8 +4,10 @@ package terraformoutput
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -135,5 +137,35 @@ func TestChunkedValidationKeepsFileOrder(t *testing.T) {
 	err := validateBlocks(t.Context(), "out.tf", []byte(broken), visit)
 	if err == nil || !strings.Contains(err.Error(), "out.tf:9001,") || next > 3000 {
 		t.Fatalf("expected the first syntax error at line 9001 after %d blocks, got %v", next, err)
+	}
+}
+
+// Reading outputs one by one must accept what decoding all of them did.
+func TestWalkOutputs(t *testing.T) {
+	for _, outputs := range []string{
+		`null`, `{}`, `{"a":{"value":[1,{"b":null}],"type":"string"},"b":null}`, `{"a":{},"a":{}}`, `{"\ud800":{}}`,
+		`{"a":5}`, `{"a":[]}`, `{"a":"b"}`, `[]`, `"a"`, `5`, `true`, ``, `{`, `{"a"`, `{"a":{}`, `{"a":{},}`, `{a:{}}`,
+	} {
+		for _, index := range []*stateIndex{nil, {}} {
+			want := map[string]struct{}(nil)
+			var dst any = new(struct{})
+			if index != nil {
+				dst = &want
+			}
+			wantErr := json.NewDecoder(strings.NewReader(outputs)).Decode(dst)
+			dec := json.NewDecoder(strings.NewReader(`{"outputs":` + outputs))
+			for range 2 {
+				if _, err := dec.Token(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := walkOutputs(dec, index)
+			if (err == nil) != (wantErr == nil) {
+				t.Errorf("%s: %v, decoder: %v", outputs, err, wantErr)
+			}
+			if err == nil && index != nil && (!maps.Equal(index.outputs, want) || (index.outputs == nil) != (want == nil)) {
+				t.Errorf("%s: got %v, want %v", outputs, index.outputs, want)
+			}
+		}
 	}
 }
