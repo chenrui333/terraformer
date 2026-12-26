@@ -383,7 +383,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/wafv2 v1.91.3
 	github.com/aws/aws-sdk-go-v2/service/workspaces v1.91.1
 	github.com/aws/aws-sdk-go-v2/service/xray v1.48.3
-	github.com/aws/smithy-go v1.32.0
+	github.com/aws/smithy-go v1.32.1
 	github.com/bradleyfalzon/ghinstallation/v2 v2.19.0
 	github.com/cloudflare/cloudflare-go/v7 v7.16.0
 	github.com/ddelnano/terraform-provider-mikrotik/client v0.0.0-20260811171324-606dce9e6e21
@@ -412,7 +412,7 @@ require (
 	github.com/ionos-cloud/sdk-go-dns v1.4.0
 	github.com/ionos-cloud/sdk-go-logging v1.3.1
 	github.com/ionos-cloud/sdk-go/v6 v6.3.11
-	github.com/keycloak/terraform-provider-keycloak v0.0.0-20261211072932-494e6e6c0f94
+	github.com/keycloak/terraform-provider-keycloak v0.0.0-20261223141220-a1d3538af35d
 	github.com/labd/commercetools-go-sdk v1.11.0
 	github.com/launchdarkly/api-client-go/v26 v26.2.0
 	github.com/lib/pq v1.12.3

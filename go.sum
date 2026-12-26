@@ -455,8 +455,8 @@ github.com/aws/aws-sdk-go-v2/service/workspaces v1.91.1 h1:18WYepN+q/Dv5c2ERpNdH
 github.com/aws/aws-sdk-go-v2/service/workspaces v1.91.1/go.mod h1:PO7qeVghN6D33K3/Dg49xdSDNdLqUjxRaA4QhKPDeoA=
 github.com/aws/aws-sdk-go-v2/service/xray v1.48.3 h1:Hbr7PHFtZjO9m4TsVL/7jmRC+GoSQELCqM7UWj1jAXw=
 github.com/aws/aws-sdk-go-v2/service/xray v1.48.3/go.mod h1:KAzww3fCmDFiBY3hpH94goNbd1hjJPZCu0Hk0AHp0os=
-github.com/aws/smithy-go v1.32.0 h1:5NA31XJg0zfhyeKUWhP+oaLjXOI+B1VbDdej8dVGiFw=
-github.com/aws/smithy-go v1.32.0/go.mod h1:ETKfyR6YQKD5kMM7NCLBFaL1TuQ+X9hLTHdy8IM7JTg=
+github.com/aws/smithy-go v1.32.1 h1:JJPMm35jm+MYie9U2qBYziZyIaAQtz5JCG3G8f/Ck/o=
+github.com/aws/smithy-go v1.32.1/go.mod h1:ETKfyR6YQKD5kMM7NCLBFaL1TuQ+X9hLTHdy8IM7JTg=
 github.com/aybabtme/iocontrol v0.0.0-20150809002002-ad15bcfc95a0 h1:0NmehRCgyk5rljDQLKUO+cRJCnduDyn11+zGZIc9Z48=
 github.com/aybabtme/iocontrol v0.0.0-20150809002002-ad15bcfc95a0/go.mod h1:6L7zgvqo0idzI7IO8de6ZC051AfXb5ipkIJ7bIA2tGA=
 github.com/beevik/etree v1.8.1 h1:MchsAnqPGCGsfQezhwcouHPlAHlcAOqWpyCVZoyWfjU=
@@ -730,8 +730,8 @@ github.com/kelseyhightower/envconfig v1.4.0 h1:Im6hONhd3pLkfDFsbRgu68RDNkGF1r3dv
 github.com/kelseyhightower/envconfig v1.4.0/go.mod h1:cccZRl6mQpaq41TPp5QxidR+Sa3axMbJDNb//FQX6Gg=
 github.com/keybase/go-keychain v0.0.1 h1:way+bWYa6lDppZoZcgMbYsvC7GxljxrskdNInRtuthU=
 github.com/keybase/go-keychain v0.0.1/go.mod h1:PdEILRW3i9D8JcdM+FmY6RwkHGnhHxXwkPPMeUgOK1k=
-github.com/keycloak/terraform-provider-keycloak v0.0.0-20261211072932-494e6e6c0f94 h1:yktdFjvpfTV4Gv+tEtHJLSNiD+qk504A2a1r/5slkg4=
-github.com/keycloak/terraform-provider-keycloak v0.0.0-20261211072932-494e6e6c0f94/go.mod h1:pKIJbJbDT5iAGSa3T3NEFsaW+hXHm5dDbNxZsXpesc8=
+github.com/keycloak/terraform-provider-keycloak v0.0.0-20261223141220-a1d3538af35d h1:NsbBvJ3UoOMwGxOG3Tpur8v1gJOE2+SLAtffrzKPv4s=
+github.com/keycloak/terraform-provider-keycloak v0.0.0-20261223141220-a1d3538af35d/go.mod h1:EItSKN+C23Iy+m027oNGcsVTWA6Qw9oV8PnkcUvV6+E=
 github.com/kinbiko/jsonassert v1.2.0 h1:+/JthIVXdIrThrOtSN9ry0mNtWKXMWuvxR0nU7gQ+tI=
 github.com/kinbiko/jsonassert v1.2.0/go.mod h1:pCc3uudOt+lVAbkji9O0uw8MSVt4s+1ZJ0y8Ux2F1Og=
 github.com/klauspost/compress v1.20.4 h1:dD0v/bvxtjCBqQu6sx1TNWkalEY5lNTIe+HY9w8TeNI=
