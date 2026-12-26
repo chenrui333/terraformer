@@ -40,8 +40,11 @@ to change or replace healthy resources.
   recreates them.
 * **AWS Backup, DMS serverless, EFS replicas, launch templates, ECS capacity
   providers and Route 53 health checks:** the tested configurations no longer
-  plan changes. A launch template that allows zero memory or vCPUs still fails
-  validation, because the provider rejects a zero minimum that EC2 accepts.
+  plan changes. If a launch template's accelerator limit is ambiguous,
+  discovery checks the exact version with `ec2:DescribeLaunchTemplateVersions`.
+  An explicit zero maximum still excludes accelerators. Terraformer skips
+  unrestricted accelerator blocks and zero memory or vCPU minima that the
+  provider cannot represent. Selecting such a template by exact ID fails.
 * **Route 53:** TXT records with SPF macros such as `%{i}` no longer stop the import.
 * **New Relic:** discovery reads the region set by `--region` or
   `NEW_RELIC_REGION`. It always read US before.
@@ -72,7 +75,9 @@ to change or replace healthy resources.
    and need an explicit mapping.
 4. Upgrade private review readers before writers. 0.19.0 rejects new fields
    such as `claims`. Older reviews may lack evidence needed to evaluate
-   a gate. Keep identity-bearing reports private and within 512 MiB.
+   a gate. Keep identity-bearing reports private and within 512 MiB. If a
+   review exceeds this limit, reduce its scope rather than changing the
+   inventory format. Split reviews cannot establish cross-scope ownership.
 5. Regenerate IBM Cloud imports in a fresh directory. Compare IDs and
    addresses with existing state and review the plan for newly discovered
    resources or replacements before making any change.
