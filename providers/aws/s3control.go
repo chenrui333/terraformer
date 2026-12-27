@@ -137,10 +137,11 @@ func (g *S3ControlGenerator) addAccountPublicAccessBlock(svc *s3controlSDKReader
 	if !ok {
 		const reason = "S3 account public access block: effective settings may come from an Organizations policy. Keep an existing block in configuration or remove it from state without destroying it"
 		if awsHasTypedFilter(g.Filter, s3AccountPublicAccessBlockResourceType) {
-			return importreport.WithReason(importreport.ReasonUnsupported, importreport.Guidance("cannot establish local ownership of "+reason))
+			return importreport.WithReason(importreport.ReasonOperatorInput, importreport.Guidance("cannot establish local ownership of "+reason))
 		}
 		log.Print("Skipping " + reason)
-		g.CountUnread(importreport.ReasonUnsupported, s3AccountPublicAccessBlockResourceType)
+		// Only the user can look at the policies, so this is not expected.
+		g.CountObjects(importreport.ReasonOperatorInput, s3AccountPublicAccessBlockResourceType, 1)
 		return nil
 	}
 	g.Resources = append(g.Resources, resource)
