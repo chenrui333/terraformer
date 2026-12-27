@@ -30,7 +30,11 @@
         "required": ["provider", "complete", "output", "counts", "reasons", "services"],
         "properties": {
           "provider": {"$ref": "#/$defs/name"},
-          "region": {"type": "string", "pattern": "^(global|[a-z]{2,}(-[a-z0-9]+)+)$"},
+          "region": {
+            "type": "string",
+            "description": "An AWS or Google Cloud region that the provider accepted.",
+            "pattern": "^((aws-)?global|[a-z]{2,4}(-[a-z]+)+-[0-9]+|[a-z]+-[a-z]+[0-9]+)$"
+          },
           "complete": {"$ref": "#/$defs/complete"},
           "output": {
             "type": "object",

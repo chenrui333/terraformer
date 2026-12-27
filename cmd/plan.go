@@ -98,7 +98,7 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 						output.State = "bucket"
 					}
 				}
-				report.BeginScope(provider, "", 0, output)
+				report.BeginScope(provider, 0, output)
 			}
 			defer func() {
 				if err != nil {

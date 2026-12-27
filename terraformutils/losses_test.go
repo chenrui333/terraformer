@@ -99,7 +99,7 @@ func TestHooksCannotDropResourcesSilently(t *testing.T) {
 				service.Resources = append(service.Resources, NewResource(id, id, typ, "example", map[string]string{"size": size}, nil, nil))
 			}
 			report := importreport.New()
-			report.BeginScope("example", "", 0, importreport.Output{})
+			report.BeginScope("example", 0, importreport.Output{})
 			skips := report.RecognizeService("disks")
 			service.CollectSkips(skips)
 			mapping := NewProvidersMapping(nil)
@@ -120,7 +120,7 @@ func TestHooksCannotDropResourcesSilently(t *testing.T) {
 func TestFailedHooksAreNotLosses(t *testing.T) {
 	service := &failingHook{Service{ProviderName: "example", Resources: []Resource{NewSimpleResource("a", "a", "example_disk", "example", nil)}}}
 	report := importreport.New()
-	report.BeginScope("example", "", 0, importreport.Output{})
+	report.BeginScope("example", 0, importreport.Output{})
 	skips := report.RecognizeService("disks")
 	mapping := NewProvidersMapping(nil)
 	mapping.AddService("disks", service)

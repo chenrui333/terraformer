@@ -156,7 +156,7 @@ func importSample(t *testing.T, run *importRun, dir, region string, services map
 	}
 	slices.Sort(options.Resources)
 	report := options.startReport()
-	options.beginScope(report, provider, nil)
+	options.beginScope(report, provider)
 	recognizeServices(report, provider, options.Resources)
 	defer func() {
 		if run.ctx != nil && run.ctx.Err() != nil {
@@ -371,7 +371,7 @@ func TestPostProcessingLosses(t *testing.T) {
 			options.run, options.Resources = run, []string{"configmaps", "configmapdata"}
 			dir := options.PathOutput
 			report := options.startReport()
-			options.beginScope(report, target, nil)
+			options.beginScope(report, target)
 			mapping := terraformutils.NewProvidersMapping(target)
 			for service, typ := range map[string]string{"configmaps": "sample_config_map", "configmapdata": "sample_config_map_data"} {
 				mapping.AddService(service, &terraformutils.Service{Resources: []terraformutils.Resource{replayResource("1", "one", typ)}})
@@ -516,7 +516,7 @@ func (*partialCatalogProvider) UnreadCatalog() int { return 2 }
 func TestUnreadCatalogMakesTheScopeIncomplete(t *testing.T) {
 	for _, provider := range []terraformutils.ProviderGenerator{&outcomeProvider{}, &partialCatalogProvider{}} {
 		report := importreport.New()
-		report.BeginScope("sample", "", 0, importreport.Output{})
+		report.BeginScope("sample", 0, importreport.Output{})
 		countUnreadCatalog(report, provider)
 		if _, partial := provider.(*partialCatalogProvider); report.ScopeComplete(0) == partial {
 			t.Errorf("%T: complete %v", provider, report.ScopeComplete(0))
@@ -528,7 +528,7 @@ func TestUnreadCatalogMakesTheScopeIncomplete(t *testing.T) {
 func TestDroppedServicesStayInTheOutcome(t *testing.T) {
 	provider := &outcomeProvider{catalog: map[string]terraformutils.ServiceGenerator{"disks": disks(), "nets": disks()}}
 	report := importreport.New()
-	report.BeginScope("sample", "", 0, importreport.Output{})
+	report.BeginScope("sample", 0, importreport.Output{})
 	recognizeServices(report, provider, []string{"disks"})
 	report.ServiceDiscovered("disks", 0, 0)
 	countDropped(report, provider, []string{"nets", "canary"})
@@ -547,6 +547,10 @@ func TestDroppedServicesStayInTheOutcome(t *testing.T) {
 	}
 }
 
+type regionalProvider struct{ outputTestProvider }
+
+func (*regionalProvider) DiscoveryArgs() []string { return []string{"us-east-1", "canary"} }
+
 func TestPublicLabels(t *testing.T) {
 	for _, tc := range []struct{ pattern, want string }{
 		{"{output}/{provider}/canary/{service}/us-east-1", "{output}/{provider}/{folder}/{service}/{folder}"},
@@ -557,9 +561,13 @@ func TestPublicLabels(t *testing.T) {
 			t.Errorf("%s: got %s, want %s", tc.pattern, got, tc.want)
 		}
 	}
-	if publicRegion("aws", []string{"us-east-1", "p"}) != "us-east-1" || publicRegion("ibm", []string{"canary", "us-south"}) != "us-south" ||
-		publicRegion("github", []string{"canary"}) != "" || publicRegion("aws", nil) != "" {
-		t.Error("wrong region")
+	for provider, want := range map[string]string{"aws": "us-east-1", "google": "us-east-1", "ibm": "", "tencentcloud": "", "sample": ""} {
+		if got := publicRegion(&regionalProvider{outputTestProvider{testProvider{name: provider}}}); got != want {
+			t.Errorf("%s: got region %q, want %q", provider, got, want)
+		}
+	}
+	if publicRegion(&outputTestProvider{testProvider{name: "aws"}}) != "" {
+		t.Error("printed a region that no provider confirmed")
 	}
 	r := terraformutils.NewSimpleResource("one", "one", "sample_disk", "sample", nil)
 	filters := []string{"disk=one:two", "sample_disk=two", "other=three", "Name=id;Value=four", "Type=disk;Name=size;Value=1"}

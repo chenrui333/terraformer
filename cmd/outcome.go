@@ -95,7 +95,7 @@ func (run *importRun) publishPending() error {
 	return nil
 }
 
-func (options ImportOptions) beginScope(report *importreport.Report, provider terraformutils.ProviderGenerator, args []string) {
+func (options ImportOptions) beginScope(report *importreport.Report, provider terraformutils.ProviderGenerator) {
 	output := importreport.Output{Kind: "configuration", State: "local", Location: publicLocation(options.PathPattern)}
 	command := importreport.CommandImport
 	if options.Plan {
@@ -109,8 +109,7 @@ func (options ImportOptions) beginScope(report *importreport.Report, provider te
 	if options.run != nil {
 		options.run.command = command
 	}
-	name := provider.GetName()
-	report.BeginScope(name, publicRegion(name, args), countIDs(options.Filter, nil), output)
+	report.BeginScope(provider.GetName(), countIDs(options.Filter, nil), output)
 }
 
 // publicLocation keeps only the placeholders of a path pattern. Other folders
@@ -127,19 +126,17 @@ func publicLocation(pattern string) string {
 	return strings.Join(parts, "/")
 }
 
-// publicRegion returns the region argument of providers that import one region
-// at a time. Regions of other providers are names that a user chose.
-func publicRegion(provider string, args []string) string {
-	index := 0
-	switch provider {
-	case "aws", "google", "google-beta", "tencentcloud":
-	case "ibm":
-		index = 1
-	default:
-		return ""
-	}
-	if index < len(args) {
-		return args[index]
+// publicRegion returns the region that a prepared provider reads. AWS and
+// Google Cloud answered a request for it. Other providers do not check theirs,
+// so it could be any text.
+func publicRegion(provider terraformutils.ProviderGenerator) string {
+	switch provider.GetName() {
+	case "aws", "google", "google-beta":
+		if scoped, ok := provider.(interface{ DiscoveryArgs() []string }); ok {
+			if args := scoped.DiscoveryArgs(); len(args) != 0 {
+				return args[0]
+			}
+		}
 	}
 	return ""
 }

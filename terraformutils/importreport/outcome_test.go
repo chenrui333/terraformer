@@ -59,7 +59,8 @@ func TestOutcomeSchemaDescribesTheCode(t *testing.T) {
 func TestOutcomeCounts(t *testing.T) {
 	r := New()
 	output := Output{Kind: "configuration", State: "local", Location: "{output}/{provider}/{service}/"}
-	r.BeginScope("sample", "us-east-1", 2, output)
+	r.BeginScope("sample", 2, output)
+	r.AcceptRegion("us-east-1")
 	r.RecognizeService("disks").Add(Skip{Reason: ReasonCredential, Type: "sample_disk", Objects: 2})
 	r.ServiceDiscovered("disks", 1, 5)
 	r.RecognizeService("disks").Add(Skip{Reason: ReasonCredential, Type: "sample_disk", Objects: 1}) // after refresh
@@ -73,7 +74,8 @@ func TestOutcomeCounts(t *testing.T) {
 	r.Add(ResourceEvent{Service: "disks", ResourceType: "sample_disk", ResourceID: "sample_disk.other", Status: StatusPanic, Category: CategoryPanic})
 	r.Add(ResourceEvent{Service: "nets", Status: StatusSuccess})
 
-	r.BeginScope("sample", "Canary Region", 0, output)
+	r.BeginScope("sample", 0, output)
+	r.AcceptRegion("canary-payroll-prod")
 	r.RecognizeService("disks")
 	r.ServiceDiscovered("disks", 0, 3)
 	r.RequestService("canary-service")
@@ -121,7 +123,7 @@ func TestExpectedReasonsDoNotExcuseFailures(t *testing.T) {
 	for _, reason := range Reasons() {
 		skipped, failed := New(), New()
 		for _, r := range []*Report{skipped, failed} {
-			r.BeginScope("sample", "", 0, Output{})
+			r.BeginScope("sample", 0, Output{})
 			r.RecognizeService("disks")
 			r.ServiceDiscovered("disks", 0, 0)
 		}
@@ -140,7 +142,7 @@ func TestExpectedReasonsDoNotExcuseFailures(t *testing.T) {
 func TestRequestedObjectsAreNeverExpectedSkips(t *testing.T) {
 	for _, reason := range Reasons() {
 		r := New()
-		r.BeginScope("sample", "", 1, Output{})
+		r.BeginScope("sample", 1, Output{})
 		r.RecognizeService("disks").Add(Skip{Reason: reason, Type: "sample_disk", Objects: 2})
 		r.RecognizeService("disks").Add(Skip{Reason: reason, Type: "sample_disk", Objects: 1, Requested: true})
 		r.ServiceDiscovered("disks", 1, 0)
@@ -156,7 +158,7 @@ func TestRequestedObjectsAreNeverExpectedSkips(t *testing.T) {
 func TestScopeSkips(t *testing.T) {
 	r := New()
 	r.CountScope(Skip{Reason: ReasonIncompleteDiscovery, Lists: 1}) // no scope yet
-	r.BeginScope("sample", "", 0, Output{})
+	r.BeginScope("sample", 0, Output{})
 	r.RecognizeService("disks")
 	r.ServiceDiscovered("disks", 0, 0)
 	r.CountScope(Skip{Reason: ReasonIncompleteDiscovery, Lists: 2})
@@ -167,10 +169,27 @@ func TestScopeSkips(t *testing.T) {
 	}
 }
 
+func TestRegionNames(t *testing.T) {
+	for region, public := range map[string]bool{
+		"us-east-1": true, "us-gov-west-1": true, "eusc-de-east-1": true, "aws-global": true, "global": true, "northamerica-northeast1": true,
+		"": false, "canary-payroll-prod": false, "canary": false, "us-east-1/canary": false,
+	} {
+		r := New()
+		r.AcceptRegion(region) // no scope yet
+		r.BeginScope("sample", 0, Output{})
+		r.AcceptRegion(region)
+		o := r.Outcome(CommandImport, false)
+		encodeOutcome(t, o)
+		if (o.Scopes[0].Region == region) != (public || region == "") {
+			t.Errorf("%q: got %q", region, o.Scopes[0].Region)
+		}
+	}
+}
+
 // A command can stop between two scopes.
 func TestStoppedCommandIsNotPublished(t *testing.T) {
 	r := New()
-	r.BeginScope("sample", "", 0, Output{})
+	r.BeginScope("sample", 0, Output{})
 	r.RecognizeService("disks")
 	r.ServiceDiscovered("disks", 0, 0)
 	r.ScopePublished(0, nil)
@@ -186,11 +205,11 @@ func TestStoppedCommandIsNotPublished(t *testing.T) {
 func TestOutcomeAfterCancellation(t *testing.T) {
 	r := New()
 	output := Output{Kind: "plan", State: "bucket", Location: "{output}/{provider}/terraformer/plan.json"}
-	r.BeginScope("sample", "global", 0, output)
+	r.BeginScope("sample", 0, output)
 	r.RecognizeService("disks")
 	r.ServiceDiscovered("disks", 0, 1)
 	r.ScopePublished(0, map[string]int{"disks": 1})
-	r.BeginScope("sample", "global", 0, output)
+	r.BeginScope("sample", 0, output)
 	r.RecognizeService("disks")
 	r.ServiceDiscovered("disks", 0, 1)
 	r.RecognizeService("nets")

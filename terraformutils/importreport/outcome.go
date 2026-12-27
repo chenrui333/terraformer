@@ -152,18 +152,26 @@ func (r *Report) service(name string) *service {
 	return added
 }
 
-var regionName = regexp.MustCompile(`^(global|[a-z]{2,}(-[a-z0-9]+)+)$`)
+// The form of AWS and Google Cloud regions.
+var regionName = regexp.MustCompile(`^((aws-)?global|[a-z]{2,4}(-[a-z]+)+-[0-9]+|[a-z]+-[a-z]+[0-9]+)$`)
 
 // BeginScope starts the part of the outcome that later calls and events
 // describe. Imports without a scope only have events. The filters of the scope
 // name the given number of IDs.
-func (r *Report) BeginScope(provider, region string, requested int, output Output) {
+func (r *Report) BeginScope(provider string, requested int, output Output) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !regionName.MatchString(region) {
-		region = ""
+	r.scopes = append(r.scopes, &scope{provider: cmp.Or(provider, unrecognized), requested: requested, output: output, start: len(r.Events)})
+}
+
+// AcceptRegion names the region of the current scope. Call it only after the
+// provider used the region: until then, it is text that the user typed.
+func (r *Report) AcceptRegion(region string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if s := r.current(); s != nil && regionName.MatchString(region) {
+		s.region = region
 	}
-	r.scopes = append(r.scopes, &scope{provider: cmp.Or(provider, unrecognized), region: region, requested: requested, output: output, start: len(r.Events)})
 }
 
 // RequestService adds a service. Until RecognizeService confirms its name, the

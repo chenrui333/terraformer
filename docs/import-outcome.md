@@ -121,8 +121,8 @@ The summary lists its own limits:
 ## Keep names private
 
 The outcome has no resource names, IDs, values, project names or error text. It
-does show service names, resource types, AWS, Google Cloud, IBM Cloud and Tencent
-Cloud regions, and your Terraformer version. Services of a Kubernetes import can
+does show service names, resource types, your Terraformer version, and AWS and
+Google Cloud regions that the provider accepted. Services of a Kubernetes import can
 be named after your custom resources.
 
 The default format, `--report-format events`, lists every imported resource by its

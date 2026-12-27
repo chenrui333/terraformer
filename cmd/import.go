@@ -205,7 +205,7 @@ func Import(provider terraformutils.ProviderGenerator, options ImportOptions, ar
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	options.beginScope(processReport, provider, args)
+	options.beginScope(processReport, provider)
 	defer func() {
 		if ctx.Err() != nil {
 			processReport.ScopeCancelled()
@@ -230,8 +230,11 @@ func Import(provider terraformutils.ProviderGenerator, options ImportOptions, ar
 	wildcard := slices.Contains(options.Resources, "*")
 	providerWrapper, options, err := initOptionsAndWrapper(provider, options, args)
 	recognizeServices(processReport, provider, options.Resources)
-	if wildcard && err == nil {
-		countUnreadCatalog(processReport, provider)
+	if err == nil {
+		processReport.AcceptRegion(publicRegion(provider))
+		if wildcard {
+			countUnreadCatalog(processReport, provider)
+		}
 	}
 	if err != nil {
 		cat := importreport.ClassifyError(err)
