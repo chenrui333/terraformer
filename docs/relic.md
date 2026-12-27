@@ -69,3 +69,4 @@ List of supported New Relic resources:
     * `newrelic_synthetics_monitor`
 *   `tags`
     * `newrelic_entity_tags`
+    * One resource holds all tags of a synthetic monitor or alert condition. Filters take the entity GUID.

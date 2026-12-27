@@ -144,6 +144,41 @@ func TestDiscoveryUsesSelectedRegion(t *testing.T) {
 	}
 }
 
+// NerdGraph knows entities only by their GUID, and answers null for any other.
+func TestTagsUseEntityGUID(t *testing.T) {
+	entities := map[string]string{
+		"MTIzfFNZTlRIfE1PTklUT1J8bW9uaXRvci1pZA": "team",    // 123|SYNTH|MONITOR|monitor-id
+		"MTIzfEFJT1BTfENPTkRJVElPTnwz":           "account", // 123|AIOPS|CONDITION|3
+		"MTIzfEFJT1BTfENPTkRJVElPTnw0":           "team",    // 123|AIOPS|CONDITION|4
+	}
+	useTransport(t, &recordingTransport{fail: func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/graphql" {
+			return false
+		}
+		body, _ := io.ReadAll(r.Body)
+		for guid, key := range entities {
+			if strings.Contains(string(body), `"`+guid+`"`) {
+				value := `{"key":"` + key + `","values":[{"mutable":true,"value":"platform"}]}`
+				_, _ = io.WriteString(w, `{"data":{"actor":{"entity":{"tagsWithMetadata":[`+value+`,`+value+`]}}}}`)
+				return true
+			}
+		}
+		_, _ = io.WriteString(w, `{"data":{"actor":{"entity":null}}}`)
+		return true
+	}})
+	resources, err := discover(t, "US", "tags")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, r := range resources {
+		ids = append(ids, r.InstanceState.ID)
+	}
+	if want := []string{"MTIzfFNZTlRIfE1PTklUT1J8bW9uaXRvci1pZA", "MTIzfEFJT1BTfENPTkRJVElPTnw0"}; !slices.Equal(ids, want) {
+		t.Errorf("got %q, want the two entities with their own tags %q", ids, want)
+	}
+}
+
 func TestDiscoveryRequestHeaders(t *testing.T) {
 	transport := &recordingTransport{}
 	useTransport(t, transport)
