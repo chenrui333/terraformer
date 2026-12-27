@@ -269,7 +269,7 @@ func at(path, value string) object {
 	steps := strings.Split(path, ".")
 	for i := len(steps) - 1; i >= 0; i-- {
 		item = object{strings.Replace(steps[i], "*", "KEY", 1): item}
-		if i > 0 && steps[i-1] != "*" {
+		if i > 0 && steps[i-1] != "*" && steps[i] != "*" {
 			item = blocks{item}
 		}
 	}

@@ -80,10 +80,17 @@ func (s *Service) OmitZero(resourceType string, paths ...string) {
 	}
 }
 
-// visitAttribute calls visit for each block that has the attribute.
+// visitAttribute calls visit for each block that has the attribute. The step
+// "*" is any map key.
 func visitAttribute(value any, steps []string, visit func(block map[string]any, name string)) {
 	switch value := value.(type) {
 	case map[string]any:
+		if steps[0] == "*" && len(steps) > 1 {
+			for _, item := range value {
+				visitAttribute(item, steps[1:], visit)
+			}
+			return
+		}
 		child, ok := value[steps[0]]
 		if ok && len(steps) == 1 {
 			visit(value, steps[0])

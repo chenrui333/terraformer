@@ -62,7 +62,7 @@ func newSensitiveType(name string, block *configschema.Block) *sensitiveType {
 	rule := credentials.For(name)
 	paths := sensitivePaths(nil, block.Attributes, block.BlockTypes)
 	paths = slices.DeleteFunc(paths, func(path []string) bool {
-		return rule.NotSecret(strings.Join(slices.DeleteFunc(slices.Clone(path), func(step string) bool { return step == "*" }), "."))
+		return rule.NotSecret(strings.Join(path, "."))
 	})
 	for _, path := range rule.Unmarked() {
 		paths = append(paths, strings.Split(path, "."))

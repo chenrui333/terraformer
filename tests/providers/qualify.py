@@ -105,32 +105,43 @@ def sensitive_paths(schema, types):
     """List the sensitive values that output could contain, by decision group.
 
     Configuration and state can have "marked" arguments. Only state can have
-    "computed" ones."""
+    "computed" ones. The step "*" is any key of a map."""
     def walk(block, path):
         for name, item in block.get('attributes', {}).items():
             if item.get('sensitive'):
                 if not item.get('write_only'):
                     yield 'marked' if item.get('optional') or item.get('required') else 'computed', path + name
             elif 'nested_type' in item:
-                yield from walk(item['nested_type'], path + name + '.')
+                yield from walk(item['nested_type'], path + name + ('.*.' if item['nested_type'].get('nesting_mode') == 'map' else '.'))
         for name, item in block.get('block_types', {}).items():
-            yield from walk(item['block'], path + name + '.')
+            yield from walk(item['block'], path + name + ('.*.' if item.get('nesting_mode') == 'map' else '.'))
     for kind in types:
         yield from walk(schema.get('resource_schemas', {}).get(kind, {}).get('block') or {}, kind + '.')
 
 
 def exists(schema, path):
-    """Find an attribute, block or key of a map, given as type.block.name."""
+    """Find an attribute, block or key of a map, given as type.block.name.
+
+    A map of blocks needs the step "*" for its keys."""
     kind, *steps = path.split('.')
     block = schema.get('resource_schemas', {}).get(kind, {}).get('block') or {}
+    keyed = False
     for step in steps:
+        if keyed != (step == '*'):
+            return False
+        if keyed:
+            keyed = False
+            continue
         if step in block.get('block_types', {}):
-            block = block['block_types'][step]['block']
+            item = block['block_types'][step]
+            block = item['block']
+            keyed = item.get('nesting_mode') == 'map'
         elif step in block.get('attributes', {}):
             item = block['attributes'][step]
             if isinstance(item.get('type'), list) and item['type'][0] == 'map':
                 return True
             block = item.get('nested_type', {})
+            keyed = block.get('nesting_mode') == 'map'
         else:
             return False
     return True
