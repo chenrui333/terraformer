@@ -1,5 +1,110 @@
 # Changelog
 
+## Unreleased
+
+A new report shows what an import left out and why, and a strict mode refuses
+an incomplete result. Offline assessments propose an order for a migration.
+
+### Know what an import left out
+
+* [`--report-format outcome`](docs/import-outcome.md) writes counts, reasons and
+  required actions for each region and service. It has no names, IDs or values.
+* `--strict` checks every region or project first. If one is incomplete, it
+  publishes nothing and exits 8. `--strict-accept` names the skips that you
+  expect, such as `credential`.
+* The report and `--strict` also cover an object that you select by ID and that
+  does not exist.
+* Many imports no longer leave objects out silently: OpenStack, New Relic, NS1,
+  Linode, Vultr, Honeycomb, Azure Data Factory, Google Cloud Build, Cloudflare,
+  Keycloak, GitLab and AWS objects that are not ready.
+
+### Safer generated files
+
+* [One set of rules](docs/credentials.md) decides about credentials for imports,
+  saved plans and replay. Terraformer refuses a plan that you edited to hold a
+  value that an import leaves out.
+* Most passwords and keys that a provider computes are no longer written to state.
+* The real provider plugins now read and validate generated state and
+  configuration of about 1,900 resource types before a release.
+* Values that a provider rejects are left out, and empty values that it needs
+  are kept.
+
+### Plan a migration
+
+* [`assess`](docs/assurance.md#plan-the-order) proposes an order for what still
+  has to move, and lists what holds back retirement of the source. Only verified
+  dependencies decide the order. It never says that it is safe to apply or delete.
+* `--format html` writes one page with search, filters and a print view. It
+  makes no network request.
+* AWS inventory covers 169 types, up from 136, and compares 595 settings, up from 480.
+* 256 importable AWS types have a provider test that plans no change, up from 238.
+* `SPLIT_SG_RULES=standalone` imports each security group rule as its own resource.
+* IBM Cloud CIS rulesets are imported. GitLab imports subgroups with
+  `--include-subgroups`.
+
+### Smaller and lighter
+
+* The Linux binary with all providers is about 175 MiB instead of 197 MiB. The
+  Kubernetes and Helm binaries shrink from about 40 to 25 MiB.
+* Replaying 100,000 resources peaks at about 300 MiB instead of 340 MiB, and a
+  graph with 1,000,000 nodes at about 640 MiB instead of 730 MiB.
+
+### Removed
+
+* `aws_sagemaker_device_fleet`. AWS ended SageMaker Edge Manager in 2024.
+
+### Upgrading from 0.21.0
+
+1. **Heroku: do not apply a new configuration to old state.** Terraform would
+   remove the config vars from the live app. Read [the Heroku
+   guide](docs/heroku.md#app-config-vars) first.
+2. **Do not apply a plan that destroys objects missing from a new import.**
+   Remove them from state, or manage them by hand. These can be skipped now:
+   * Kubernetes Secrets with data, unless you select them by exact ID
+   * AWS DMS certificates with a wallet or private key, MWAA environments with
+     credential options, and SSM strings with a private key or a URL password
+   * Slack, Teams and private custom endpoints of Logz.io, and Sumo Logic
+     streams of Auth0
+   * Google Cloud Scheduler jobs, uptime checks, Cloudflare health checks and
+     monitors, and Okta event hooks with a credential in a header or URL
+   * GitHub webhooks whose URL can hold a token
+   * AWS Backup plans that EFS or an organization policy controls
+3. Regenerate saved plans. Plans and filters that hold a credential are refused.
+4. Objects of one type that share a name get different addresses, usually with a
+   suffix from their ID. If the output directory already has one of them under
+   its old address, the import stops and explains how to move it. Terraformer
+   cannot see state that you copied elsewhere.
+5. Expect more resources: Cloud Build triggers, Keycloak mappers, Linode
+   StackScripts, Data Factory Data Explorer services and New Relic tags.
+6. More imports stop instead of returning part of a list, for example
+   Cloudflare lists and OpenStack volumes.
+7. Google Cloud Build: name each region for its own triggers, and `global` for
+   global ones.
+8. New Relic `tags` resources are identified by entity GUID. Update saved filters.
+9. Vultr firewall rules that share a number, and OpenStack attachments of a
+   shared volume, can get a new address.
+10. IBM Cloud toolchains are read from `--region`. Converted `ibm_cis_filter` and
+    `ibm_cis_rate_limit` objects are imported as rulesets. Reconcile old state,
+    or select the old objects by ID.
+11. Import again before you compare generated files, because empty and rejected
+    values are handled differently.
+12. Grant the new read-only AWS permissions in the [AWS guide](docs/aws.md) to
+    inventory the new types.
+13. `--strict` refuses a GitLab group with subgroups until you set
+    `--include-subgroups` to `true` or `false`.
+14. The `assess` JSON report has a new `plan` property.
+
+### Known limits
+
+* A `complete` outcome means that Terraformer knows of nothing it left out. It
+  does not prove that the provider's API listed everything.
+* The IBM Cloud provider does not read CIS rules back. A plan does not show
+  changes made in the console.
+* Provider behavior is tested against synthetic services with the pinned
+  provider versions, not against live accounts.
+
+**Full Changelog**: https://github.com/chenrui333/terraformer/compare/v0.21.0...main
+
 ## 0.21.0 — 2026-12-27
 
 Generated files contain far fewer of the credentials that earlier releases
