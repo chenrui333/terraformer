@@ -217,6 +217,9 @@ silence. Each helper takes a reason code from `terraformutils/importreport`.
 | A list that you skip on purpose, such as an optional service | `CountUnread` |
 | An error | Return it. Add `importreport.WithReason` if the code would be wrong. |
 
+`--strict-accept` takes no `CountUnread`, except with `ReasonOperatorInput` for a
+list that needs a filter from the user. If you know the objects, count them.
+
 Use `ReasonUnavailable` only if the service itself says that it does not offer
 the feature. If the answer could also be a missing permission, use
 `ReasonPermission`. Pass the full Terraform type, never a name or an ID.

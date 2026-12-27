@@ -221,8 +221,10 @@ def check_strict(case, root, run, check, args, observed, server):
         raise RuntimeError(f'strict_exempt is stale: {sorted(unused)}')
     if blocking and not exempt:
         _, _, left = attempt('accepted', '--strict-accept=' + ','.join(sorted(blocking)))
-        if left:
-            raise RuntimeError(f'did not accept {sorted(left)}')
+        # Nobody knows what an unread list contains, unless it needs a filter.
+        unread = {row['code'] for row in rows if row['unread_lists'] and row['code'] != 'operator-input'}
+        if left != blocking & unread:
+            raise RuntimeError(f'did not accept {sorted(left ^ blocking & unread)}')
     if 'outcome' in case:
         got = {(row['code'], row.get('type', '')): row['objects'] + row['unread_lists'] for row in rows}
         if got != case['outcome']:

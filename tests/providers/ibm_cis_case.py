@@ -140,6 +140,7 @@ def case(key):
         # The settings of a domain have the ID of the domain.
         **base, 'args': [key, '--region=us-east', '--resources=ibm_cis', '--filter=Name=id;Value=' + ':'.join(f"'{i}'" for i in ids),
                          *(f'--filter=cis_{kind}_settings=none' for kind in ('domain', 'cache', 'tls'))],
+        'strict_exempt': {'not-found': 'the filters leave domain settings out with IDs that do not exist'},
         'hosts': [*base['hosts'], catalog, controller, search, cis],
         'discovery': [*(path for _, path in lists), f'{api}/zones', f'{api}/rulesets', f'{domain}/rulesets', *rulesets, waf, f'{domain}/filters',
                       f'{domain}/routing/smart_routing', *empty],

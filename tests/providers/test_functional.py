@@ -62,7 +62,9 @@ if strict:
     accept = next((a.removeprefix('--strict-accept=').split(',') for a in sys.argv if a.startswith('--strict-accept=')), [])
     codes = ['credential'] if mode.startswith('skips') else ['permission'] if mode == 'denied-list' else []
     missing = any(a.startswith('--filter=') for a in sys.argv) and mode != 'missing-ignored'
-    rows = [{'code': c, 'type': 'fake', 'expected': False, 'accepted': c in accept and mode != 'skips-stubborn', 'objects': 1, 'unread_lists': 0}
+    unread = mode == 'skips-unread'
+    rows = [{'code': c, 'type': 'fake', 'expected': False, 'accepted': c in accept and mode not in ('skips-stubborn', 'skips-unread'),
+             'objects': int(not unread), 'unread_lists': int(unread)}
             for c in codes + ['not-found'] * missing]
     code = 8 if any(not r['accepted'] for r in rows) else 0
     published = code == 0 or mode == 'skips-published'
@@ -135,6 +137,7 @@ class HarnessTest(unittest.TestCase):
         self.rejects('exit 0 with .*credential', 'skips-exit0')
         self.rejects('a refused import published files', 'skips-published')
         self.rejects('did not accept|exit', 'skips-stubborn')
+        self.qualify('skips-unread', outcome={('credential', 'fake'): 1})
         self.rejects('blocked by .*permission', 'denied-list')
         self.qualify('denied-list', strict_exempt={'permission': 'synthetic optional feature'})
         self.rejects('strict_exempt is stale', strict_exempt={'permission': 'synthetic optional feature'})
