@@ -14,14 +14,14 @@ func TestRetiredInventoryRows(t *testing.T) {
 	for _, tc := range []struct{ provider, kind string }{
 		{"azurerm", "azurerm_app_service"}, {"azurerm", "azurerm_sql_virtual_network_rule"},
 		{"google", "google_compute_region_instance_group"}, {"google-beta", "google_compute_region_instance_group"},
-		{"aws", "aws_chimesdkvoice_voice_profile_domain"}, {"github", "github_organization_project"},
+		{"aws", "aws_chimesdkvoice_voice_profile_domain"}, {"aws", "aws_sagemaker_device_fleet"}, {"github", "github_organization_project"},
 		{"gitlab", "gitlab_project_variable"}, {"gitlab", "gitlab_group_variable"},
 		{"keycloak", "keycloak_openid_script_protocol_mapper"},
 		{"ibm", "ibm_function_action"}, {"ibm", "ibm_is_vpc_route"}, {"ibm", "ibm_is_vpn_gateway_connection"},
 		{"vault", "vault_generic_secret"}, {"vault", "vault_ad_secret_backend_role"}, {"vault", "vault_pki_secret_backend"},
 		{"rabbitmq", "rabbitmq_user"}, {"rabbitmq", "rabbitmq_shovel"},
 		{"tencentcloud", "tencentcloud_elasticsearch_instance"}, {"tencentcloud", "tencentcloud_tcaplus_cluster"},
-		{"okta", "okta_inline_hook"},
+		{"okta", "okta_inline_hook"}, {"aws", "aws_appsync_api_key"},
 		{"cloudflare", "cloudflare_filter"}, {"cloudflare", "cloudflare_firewall_rule"}, {"cloudflare", "cloudflare_rate_limit"},
 	} {
 		row := terraformutils.NewSimpleResource("private-id", "item", tc.kind, tc.provider, nil)
@@ -80,6 +80,7 @@ func TestRetiredSelectorAliases(t *testing.T) {
 	for _, tc := range []struct{ provider, selector, retained string }{
 		{"aws", "lex", "aws_lexv2models_bot"},
 		{"aws", "chimesdkvoice_voice_profile_domain", "aws_chimesdkvoice_sip_media_application"},
+		{"aws", "sagemaker_device_fleet", "aws_sagemaker_domain"},
 		{"github", "organization_projects", "organization"},
 		{"google-beta", "regionInstanceGroups", "regionInstanceGroupManagers"},
 		{"okta", "okta_inline_hook", "okta_event_hook"},

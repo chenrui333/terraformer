@@ -3,7 +3,7 @@
     "source": "auth0/auth0",
     "version": "1.64.0",
     "protocol": "5.0",
-    "lifecycle": "Confirm Hooks and Rules lifecycle before new imports.",
+    "lifecycle": "Hooks end 2027-04-30; Rules and rule configs end 2028-01-31.",
     "families": {
       "auth0_client": "P",
       "auth0_log_stream": "P",
@@ -762,7 +762,7 @@
     "source": "opsgenie/opsgenie",
     "version": "0.6.40",
     "protocol": "5.0",
-    "lifecycle": "Migration only; service retirement expected 2027-12-15.",
+    "lifecycle": "Export only; the service shuts down 2027-12-15.",
     "families": {
       "opsgenie_team": "P"
     }

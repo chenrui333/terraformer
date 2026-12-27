@@ -17,15 +17,35 @@ Kubernetes list linking: `--kubernetes-file` with `--cluster-arn` exits 1. Use a
 
 ## Get it
 
-Look for `terraformer-review-OS-ARCH` in the
-[release](https://github.com/chenrui333/terraformer/releases). If it is listed, check
-it against that release's `terraformer_VERSION_checksums.txt` like any other download, or
-run `gh release verify-asset TAG FILE -R chenrui333/terraformer`.
-Install it as `terraformer-review`: the README install snippet would name it
-`terraformer` and replace the full CLI.
+Releases since v0.21.0 include it for Linux, macOS and Windows, on amd64 and arm64.
+This example for Linux and macOS uses GitHub CLI and checks the download against the
+same release's SHA-256 manifest. Use a fresh directory.
 
-Releases up to v0.20.0 do not include it, and later ones do so only if the maintainer
-[opts in](#opt-in-to-release-assets). You can always build it from a checkout:
+```sh
+(
+  set -eu
+  OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
+  ARCH="$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')"
+  repo=chenrui333/terraformer
+  tag="$(gh release view -R "$repo" --json tagName --jq .tagName)"
+  file="terraformer-review-${OS}-${ARCH}"
+  sums="terraformer_${tag#v}_checksums.txt"
+  gh release download "$tag" -R "$repo" -p "$file" -p "$sums"
+  if command -v sha256sum >/dev/null; then
+    awk -v f="$file" '$2 == f' "$sums" | sha256sum -c -
+  else
+    awk -v f="$file" '$2 == f' "$sums" | shasum -a 256 -c -
+  fi
+  sudo install -m 755 "$file" /usr/local/bin/terraformer-review
+)
+```
+
+On Windows, download `terraformer-review-windows-amd64.exe` or `-arm64.exe`.
+`gh release verify-asset TAG FILE -R chenrui333/terraformer` also checks GitHub's
+attestation. Keep the name `terraformer-review`, so that it does not replace the
+full CLI.
+
+You can also build it from a checkout:
 
 ```sh
 bash build/build-review.sh terraformer-review
@@ -83,7 +103,7 @@ replace it.
 * Run it from a terminal. Started from Explorer, it prints a notice and exits 1.
 * The binaries are not Authenticode signed. The macOS binaries are not notarized.
 
-## Distribution decision
+## Size and distribution
 
 Built with Go 1.27.5 and release linker flags during v0.21.0 development, then
 [run on native runners](https://github.com/chenrui333/terraformer/actions/runs/52006133162).
@@ -102,43 +122,18 @@ binary, which contains the same commands:
 The dependency graph is 164 packages on macOS, 165 on Linux and 168 on Windows. Two
 machines with the same toolchain, commit and linker flags produced identical files.
 
-| Option | Result |
-|---|---|
-| **Six assets in the existing release** | **Preferred.** One tag, version, checksum file and release attestation, and the same gates. It adds 36.9 MB to 8.41 GB (v0.20.0), and about 1.3 job-minutes to a tag run of 94. |
-| Separate release line | Rejected. Building and testing takes only about 10 job-minutes, but it needs its own tags, changelog, source scan, native tests, draft and immutable publication. Each release must also avoid becoming `latest`, which the README install snippet and the size comparison read. Private reports pass between both binaries, so users would have to match two versions. |
-| Homebrew formula | Useful in addition. It builds from the source archive and needs no release asset. Alone it leaves out Windows and machines without Homebrew. |
-| Source only | What you get while the option is off. It needs Go and module downloads on some machine, and gives reviewers no published checksum. |
+Tagged releases include the six files since v0.21.0: 268 executables and one checksum
+manifest. The verifier requires all six and never accepts a partial set. Each has a 7 MiB
+ceiling and is excluded from the median for single-provider binaries. Existing file names
+do not change, but a download pattern such as `terraformer-*-linux-amd64` also matches the
+new file.
 
-The release option is off by default. Turning it on commits the project to publishing
-and supporting six more unsigned downloads. The assets of a published release cannot be
-changed, but a later release can omit them again.
+A separate release line was rejected: private reports pass between both binaries, so users
+would have to match two versions.
 
-## Opt in to release assets
-
-By default the release has 262 executables and one checksum file. With the option
-it has 268 and one. The verifier then requires all six review binaries and
-their checksums; it never accepts a partial set. Nothing else counts the assets, and
-existing file names do not change. A download pattern such as `terraformer-*-linux-amd64`
-also matches the new file.
-
-1. Run the `release` workflow on `main` with an empty `release_tag`, and enable
-   both `native_smoke` and `review_binaries`. Each native job also runs
-   `.github/scripts/smoke-review.py`. It checks the version, commit, native paths,
-   exits 0 to 7, and that `assess` protects and removes its private report.
-2. Tag pushes have no inputs. To include the binaries in tagged releases, change
-   the workflow in a reviewed pull request before tagging:
-
-   ```yaml
-   REVIEW_BINARIES: ${{ github.event_name == 'push' || inputs.review_binaries || false }}
-   ```
-
-3. To recover a tag that included them, also set `review_binaries`. Without it, the
-   new draft silently omits the six files. Leave it off for tags without
-   `build/build-review.sh`; the build fails otherwise.
-4. Before you publish, check that the draft lists 269 files.
-
-Each review binary has a 7 MiB ceiling and is excluded from the median for
-single-provider binaries.
+Each native job of the `release` workflow runs `.github/scripts/smoke-review.py`. It checks
+the version, commit, native paths, exits 0 to 7, and that `assess` protects and removes its
+private report.
 
 To compare a review binary with a full CLI of the same version and commit, put it alone
 in a directory with its `SHA256SUMS` and pass the full CLI last:
