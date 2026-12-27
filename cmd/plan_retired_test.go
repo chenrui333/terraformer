@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -57,7 +58,9 @@ func TestPlansCannotPublishCredentials(t *testing.T) {
 					refused := tc.Cleared || tc.Skipped && (!tc.OnRequest || filter == "")
 					check := func(step string, err error) {
 						t.Helper()
-						credential := err != nil && (strings.Contains(err.Error(), "cannot publish") || strings.Contains(err.Error(), "the key itself"))
+						credential := err != nil && slices.ContainsFunc([]string{
+							"cannot publish", "the key itself", "require a fresh import with --panos-v2",
+						}, func(message string) bool { return strings.Contains(err.Error(), message) })
 						if credential != refused || err != nil && strings.Contains(err.Error(), credentialtest.Canary) {
 							t.Errorf("%s with filter %q: %v, want a refusal %t", step, filter, err, refused)
 						}

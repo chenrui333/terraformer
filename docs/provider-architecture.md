@@ -183,6 +183,11 @@ configuration, typed state and flat state, both as an import and as an edited
 plan. For a new `cleared` decision, add a functional fixture that plans no
 change.
 
+`cmd/canary_test.go` runs the whole command with a synthetic provider that puts
+a different fake credential in each place. It fails if one of them reaches the
+configuration, state, a plan, a report, a log, an error or a leftover file. Add
+new kinds of output to it.
+
 ## Data shape and refresh stability
 
 - Seed fields that the Terraform provider refresh path needs.
