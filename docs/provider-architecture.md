@@ -550,6 +550,9 @@ even if the client ignores the response. Cases can add:
   `{relative path: text}`. Raise `RuntimeError` if configuration was lost. Use
   it for arguments that are both optional and computed, because omitting them
   still produces a clean plan.
+- `old_states`: `{name: (edit, text)}`. `edit` changes a copy of the output
+  folder, for example to state that an older release wrote. The plan of both
+  CLIs must then contain the text.
 - `deny_individually`: more operations to deny alone, in addition to `discovery`.
 - `deny_exempt`: `{operation: reason}` for a discovery operation whose denial
   is deliberately tolerated.
