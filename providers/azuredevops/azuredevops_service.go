@@ -5,6 +5,8 @@ package azuredevops
 
 import (
 	"context"
+	"crypto/sha256"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -65,6 +67,48 @@ func (az *AzureDevOpsService) getGitClient() (git.Client, error) {
 func (az *AzureDevOpsService) appendSimpleResource(id string, resourceName string, resourceType string) {
 	newResource := terraformutils.NewSimpleResource(id, resourceName, resourceType, az.ProviderName, []string{})
 	az.Resources = append(az.Resources, newResource)
+}
+
+// InitialCleanup separates objects whose shared name gives them one address:
+// each project has a Contributors group, and repository names repeat too. It
+// runs after filtering so that a name which is unique in the output stays.
+func (az *AzureDevOpsService) InitialCleanup() {
+	az.Service.InitialCleanup()
+	owners := make(map[string]string, len(az.Resources))
+	shared := map[string]bool{}
+	for _, r := range az.Resources {
+		address, id := r.InstanceInfo.Id, r.InstanceState.ID
+		if owner, ok := owners[address]; ok && owner != id {
+			shared[address] = true
+		}
+		owners[address] = id
+	}
+	for i := range az.Resources {
+		r := &az.Resources[i]
+		if shared[r.InstanceInfo.Id] {
+			digest := sha256.Sum256([]byte(r.InstanceState.ID))
+			r.ResourceName += fmt.Sprintf("-%x", digest[:8])
+			r.InstanceInfo.Id = r.InstanceInfo.Type + "." + r.ResourceName
+		}
+	}
+}
+
+// forEachContinuation calls list with the token of each page until a page
+// returns no token.
+func forEachContinuation(list func(token *string) (next string, err error)) error {
+	seen := map[string]bool{}
+	var token *string
+	for {
+		next, err := list(token)
+		if err != nil || next == "" {
+			return err
+		}
+		if seen[next] {
+			return errors.New("azuredevops: incomplete list: repeated continuation token")
+		}
+		seen[next] = true
+		token = &next
+	}
 }
 
 func azureDevOpsRequiredUUID(resourceType, field string, value *uuid.UUID) (string, error) {

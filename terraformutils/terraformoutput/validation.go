@@ -70,11 +70,7 @@ func walkState(ctx context.Context, src io.Reader, index *stateIndex, resource f
 				return invalid
 			}
 			seenOutputs = true
-			var dst any = &struct{}{}
-			if index != nil {
-				dst = &index.outputs
-			}
-			if dec.Decode(dst) != nil {
+			if walkOutputs(dec, index) != nil {
 				return invalid
 			}
 		case strings.EqualFold(key, "version"):
@@ -100,6 +96,37 @@ func walkState(ctx context.Context, src io.Reader, index *stateIndex, resource f
 		return invalid
 	}
 	return ctx.Err()
+}
+
+// Read outputs one by one too. There is about one for each resource, and the
+// decoder would keep a buffer for all of them until the end of the file.
+func walkOutputs(dec *json.Decoder, index *stateIndex) error {
+	token, err := dec.Token()
+	if err != nil || token == nil { // null
+		return err
+	}
+	if token != json.Delim('{') {
+		return errors.New("expected an object")
+	}
+	var value any = new(json.RawMessage) // Not inspected in a prior state.
+	if index != nil {
+		index.outputs = make(map[string]struct{}, index.expected)
+		value = new(struct{})
+	}
+	for dec.More() {
+		token, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		if err := dec.Decode(value); err != nil {
+			return err
+		}
+		if index != nil {
+			index.outputs[token.(string)] = struct{}{} // Object keys are always strings.
+		}
+	}
+	_, err = dec.Token() // }
+	return err
 }
 
 // Decode only the identity fields. Provider state values can be very large
@@ -149,6 +176,7 @@ func (m *manifest) validate(ctx context.Context, files fs.FS, index *stateIndex)
 	if len(index.addresses) != count {
 		return fmt.Errorf("expected %d resources, got %d in state", count, len(index.addresses))
 	}
+	var buf bytes.Buffer // Holds one file at a time.
 	err := fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -162,10 +190,10 @@ func (m *manifest) validate(ctx context.Context, files fs.FS, index *stateIndex)
 		if !entry.Type().IsRegular() || !generatedName(name) {
 			return fmt.Errorf("invalid staged file %q", name)
 		}
-		data, err := fs.ReadFile(files, name)
-		if err != nil {
+		if err := readFile(&buf, files, name); err != nil {
 			return err
 		}
+		data := buf.Bytes()
 		m.Files[name] = digest(data)
 		if strings.HasPrefix(name, "data/") {
 			return nil
@@ -195,6 +223,19 @@ func (m *manifest) validate(ctx context.Context, files fs.FS, index *stateIndex)
 		return fmt.Errorf("configuration missing %d state resources and %d outputs", len(index.addresses), len(index.outputs))
 	}
 	return nil
+}
+
+func readFile(buf *bytes.Buffer, files fs.FS, name string) error {
+	f, err := files.Open(name)
+	if err != nil {
+		return err
+	}
+	buf.Reset()
+	if info, err := f.Stat(); err == nil {
+		buf.Grow(int(info.Size()) + bytes.MinRead)
+	}
+	_, err = buf.ReadFrom(f)
+	return errors.Join(err, f.Close())
 }
 
 // Small groups keep the lexer's repeated token slice growth cheap.

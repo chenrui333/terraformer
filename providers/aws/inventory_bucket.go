@@ -7,8 +7,11 @@ package aws
 import (
 	"context"
 	"errors"
+	"strconv"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
@@ -19,6 +22,7 @@ func init() {
 	registerInventory("aws_s3_bucket_ownership_controls", "s3:ListAllMyBuckets", inventoryDataBuckets)
 	registerInventory("aws_s3_bucket_public_access_block", "s3:ListAllMyBuckets", inventoryDataBuckets)
 	registerInventory("aws_s3_bucket_policy", "s3:ListAllMyBuckets", inventoryDataBuckets)
+	registerInventory("aws_s3_bucket_lifecycle_configuration", "s3:ListAllMyBuckets", inventoryDataBuckets)
 }
 
 // A vanished bucket or a generic 404 does not establish absence of a setting.
@@ -28,6 +32,44 @@ func bucketMetadataError(err error, absent string) error {
 		return nil
 	}
 	return err
+}
+
+// Rule names, prefixes and tag filters stay out. Actions count only in enabled
+// rules. A rule without a known status leaves the whole configuration unknown.
+func bucketLifecycleFields(out *s3.GetBucketLifecycleConfigurationOutput) map[string]string {
+	if len(out.Rules) == 0 {
+		return nil
+	}
+	enabled, expiring := 0, 0
+	var classes []s3types.TransitionStorageClass
+	for _, rule := range out.Rules {
+		switch rule.Status {
+		case s3types.ExpirationStatusEnabled:
+			enabled++
+		case s3types.ExpirationStatusDisabled:
+			continue
+		default:
+			return nil
+		}
+		current := rule.Expiration
+		if rule.NoncurrentVersionExpiration != nil || current != nil && (current.Days != nil || current.Date != nil || aws.ToBool(current.ExpiredObjectDeleteMarker)) {
+			expiring++
+		}
+		for _, t := range rule.Transitions {
+			classes = append(classes, t.StorageClass)
+		}
+		for _, t := range rule.NoncurrentVersionTransitions {
+			classes = append(classes, t.StorageClass)
+		}
+	}
+	fields := map[string]string{
+		"rule_count":            strconv.Itoa(len(out.Rules)),
+		"enabled_rule_count":    strconv.Itoa(enabled),
+		"expiration_rule_count": strconv.Itoa(expiring),
+	}
+	inventory.SetOptional(fields, "transition_storage_classes", dataSet(classes), len(classes) == 0)
+	inventory.SetOptional(fields, "transition_default_minimum_object_size", string(out.TransitionDefaultMinimumObjectSize), false)
+	return fields
 }
 
 func inventoryBucketMetadata(ctx context.Context, client *s3.Client, c *inventory.Collection, account, name string) error {
@@ -95,6 +137,14 @@ func inventoryBucketMetadata(ctx context.Context, client *s3.Client, c *inventor
 		}
 		fields = make(map[string]string, 1)
 		dataBool(fields, "is_public", out.PolicyStatus.IsPublic)
+	case "aws_s3_bucket_lifecycle_configuration":
+		out, err := client.GetBucketLifecycleConfiguration(ctx, &s3.GetBucketLifecycleConfigurationInput{Bucket: &name, ExpectedBucketOwner: &account})
+		if err != nil {
+			return bucketMetadataError(err, "NoSuchLifecycleConfiguration")
+		}
+		if fields = bucketLifecycleFields(out); fields == nil {
+			return errDataShape
+		}
 	default:
 		return errDataShape
 	}

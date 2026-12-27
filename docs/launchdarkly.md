@@ -66,3 +66,4 @@ List of supported LaunchDarkly resources:
     * `launchdarkly_view_links`
 *   `webhook`
     * `launchdarkly_webhook`
+    * Webhooks with a signing secret are skipped, because the secret would be written to the generated files. Selecting one by ID fails. Manage it separately.

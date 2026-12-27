@@ -9,7 +9,10 @@ def case(key):
                'serviceScopes': ['platform'], 'roleScopes': [], 'monitorScopes': [],
                'notificationInterval': 30}
     base = '/api/v0/alert-group-settings'
-    detail = base + '/' + setting_id
+    # The API leaves out the interval of a group that does not repeat.
+    once = {key: value for key, value in setting.items() if key != 'notificationInterval'}
+    once.update(id='4GqAL3rT124', name='Platform notices')
+    details = {base + '/' + s['id']: s for s in (setting, once)}
 
     def route(method, host, path, query, headers, body):
         if method != 'GET' or host != api:
@@ -17,12 +20,12 @@ def case(key):
         if headers.get('X-Api-Key') != token:
             return 403, {'error': {'message': 'invalid key'}}
         if path == base:
-            return 200, {'alertGroupSettings': [setting]}
-        if path == detail:
-            return 200, setting
+            return 200, {'alertGroupSettings': [setting, once]}
+        if path in details:
+            return 200, details[path]
         return None
 
     return dict(args=[key, '--resources=alert_group_setting'], hosts=[api],
                 env={'MACKEREL_API_KEY': token}, sensitive=[token],
-                expected={'mackerel_alert_group_setting': [setting_id]},
-                route=route, discovery=[base], reads=[detail])
+                expected={'mackerel_alert_group_setting': [setting_id, once['id']]},
+                route=route, discovery=[base], reads=list(details))

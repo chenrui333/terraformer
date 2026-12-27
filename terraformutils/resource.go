@@ -24,7 +24,7 @@ import (
 type Resource struct {
 	InstanceInfo      *tfcompat.InstanceInfo
 	InstanceState     *tfcompat.InstanceState
-	Outputs           map[string]*tfcompat.OutputState `json:",omitempty"`
+	Outputs           Outputs `json:",omitempty"`
 	ResourceName      string
 	Provider          string
 	Item              map[string]interface{} // Preserve empty configuration blocks in saved plans.
@@ -270,7 +270,7 @@ func (c *conversion) convert(r *Resource) error {
 		}
 	}
 
-	attributes, typedErr := typedAttributesAsMap(r.InstanceState.TypedAttributes, ignoreKeys)
+	attributes, typedErr := typedAttributesAsMap(r.InstanceState.TypedAttributes, impliedType, ignoreKeys)
 	if typedErr != nil {
 		if err == nil {
 			return nil
@@ -278,7 +278,7 @@ func (c *conversion) convert(r *Resource) error {
 		return err
 	}
 	filter.Apply(attributes)
-	attributes = resourceTypeConfigAttributes(r.InstanceInfo.Type, attributes)
+	attributes = resourceTypeConfigAttributes(r.InstanceInfo.Type, c.schema.ResourceTypes[r.InstanceInfo.Type].Block, attributes)
 	if err == nil && needsTypedManifestAttributes(r.InstanceInfo.Type, attributes) {
 		return nil
 	}
@@ -304,7 +304,7 @@ func manifestAttributeHasValue(value interface{}) bool {
 	}
 }
 
-func resourceTypeConfigAttributes(resourceType string, attributes map[string]interface{}) map[string]interface{} {
+func resourceTypeConfigAttributes(resourceType string, block *configschema.Block, attributes map[string]interface{}) map[string]interface{} {
 	if resourceType != "kubernetes_manifest" {
 		return attributes
 	}
@@ -315,14 +315,15 @@ func resourceTypeConfigAttributes(resourceType string, attributes map[string]int
 	}
 	delete(attributes, "object")
 	for key, value := range attributes {
-		if value == nil {
+		blocks, ok := value.([]any)
+		if value == nil || ok && len(blocks) == 0 && block.BlockTypes[key] != nil {
 			delete(attributes, key)
 		}
 	}
 	return attributes
 }
 
-func typedAttributesAsMap(raw json.RawMessage, ignoreKeys []*regexp.Regexp) (map[string]interface{}, error) {
+func typedAttributesAsMap(raw json.RawMessage, schemaType cty.Type, ignoreKeys []*regexp.Regexp) (map[string]interface{}, error) {
 	if len(raw) == 0 {
 		return nil, fmt.Errorf("typed attributes are empty")
 	}
@@ -331,6 +332,7 @@ func typedAttributesAsMap(raw json.RawMessage, ignoreKeys []*regexp.Regexp) (map
 	if err != nil {
 		return nil, err
 	}
+	tfcompat.UnwrapDynamic(attributes, schemaType)
 	if len(ignoreKeys) != 0 {
 		parser := FlatmapParser{ignoreKeys: ignoreKeys}
 		parser.filterTypedObject(attributes, "")
@@ -385,7 +387,7 @@ func (c *conversion) encode(r *Resource) error {
 	if err != nil {
 		return err
 	}
-	typedAttributes, err := tfcompat.MarshalTypedAttributesFromValue(value)
+	typedAttributes, err := tfcompat.MarshalTypedAttributesFromValue(value, typ)
 	if err != nil {
 		return err
 	}

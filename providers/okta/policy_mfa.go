@@ -50,19 +50,5 @@ func (g *MFAPolicyGenerator) InitResources() error {
 }
 
 func getMFAPolicies(ctx context.Context, client *okta.APIClient) ([]okta.ListPolicies200ResponseInner, error) {
-	policies, resp, err := client.PolicyAPI.ListPolicies(ctx).Type_("MFA_ENROLL").Execute()
-	if err != nil {
-		return nil, err
-	}
-
-	for resp.HasNextPage() {
-		var nextPolicies []okta.ListPolicies200ResponseInner
-		resp, err = resp.Next(&nextPolicies)
-		if err != nil {
-			return nil, err
-		}
-		policies = append(policies, nextPolicies...)
-	}
-
-	return policies, nil
+	return collectPages(client.PolicyAPI.ListPolicies(ctx).Type_("MFA_ENROLL").Execute())
 }

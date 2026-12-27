@@ -18,6 +18,7 @@ import (
 	"github.com/aws/smithy-go"
 	"github.com/aws/smithy-go/middleware"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
+	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
@@ -42,10 +43,19 @@ func (s *AWSService) skipResource(kind, id, reason string) error {
 		exact = true
 	}
 	if exact {
-		return fmt.Errorf("cannot import aws_%s %q: %s", kind, id, reason)
+		return importreport.Guidance(fmt.Sprintf("cannot import aws_%s %q: %s", kind, id, reason))
 	}
 	log.Printf("Skipping aws_%s %q: %s", kind, id, reason)
 	return nil
+}
+
+// selectsID reports whether a filter names objects of a type by ID. Lists that
+// normally ask AWS for live objects only must then include ended ones, so that
+// skipResource can refuse them.
+func (s *AWSService) selectsID(kind string) bool {
+	return slices.ContainsFunc(s.Filter, func(filter terraformutils.ResourceFilter) bool {
+		return filter.FieldPath == "id" && filter.IsApplicable(kind) && filter.AcceptableValues != nil
+	})
 }
 
 // awsDenied reports a refused request, whatever the reason AWS gives for it.

@@ -136,11 +136,6 @@ func newImportCmd(run *importRun) *cobra.Command {
 	}
 
 	cmd.AddCommand(newCmdPlanImporter(options))
-	cmd.AddCommand(&cobra.Command{
-		Use:   "no-sort",
-		Short: "Don't sort resources",
-		Long:  "Don't sort resources",
-	})
 	for _, subcommand := range providerImporterSubcommands() {
 		providerCommand := subcommand(options)
 		_ = providerCommand.MarkPersistentFlagRequired("resources")
@@ -221,6 +216,7 @@ func Import(provider terraformutils.ProviderGenerator, options ImportOptions, ar
 	// change structs with additional data for each resource
 	providerMapping.CleanupProviders(ctx, processReport, eventStart)
 	providerMapping.ConvertTypedStates(providerWrapper, processReport)
+	providerMapping.ReviewSensitiveValues(providerWrapper, processReport)
 
 	return importFromPlan(providerMapping, options, args, processReport, eventStart)
 }
@@ -444,6 +440,11 @@ func (plan *ImportPlan) recordPublished(report *importreport.Report) {
 	total := 0
 	for _, resources := range plan.ImportedResource {
 		total += len(resources)
+	}
+	// Only the JSON report lists them one by one.
+	if run := plan.Options.run; run != nil && run.path == "" {
+		report.AddImported(total)
+		return
 	}
 	report.Grow(total)
 	for service, resources := range plan.ImportedResource {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	dns "github.com/ionos-cloud/sdk-go-dns"
 )
 
 type DNSRecordGenerator struct {
@@ -17,25 +18,26 @@ func (g *DNSRecordGenerator) InitResources() error {
 	dnsAPIClient := client.DNSAPIClient
 	resourceType := "ionoscloud_dns_record"
 
-	zonesResponse, _, err := dnsAPIClient.ZonesApi.ZonesGet(context.TODO()).Execute()
+	zones, err := helpers.AllItems(dnsAPIClient.ZonesApi.ZonesGet(context.TODO()), (*dns.ZoneReadList).GetItems, (*dns.ZoneReadList).GetLinks)
 	if err != nil {
 		return err
 	}
-	if zonesResponse.Items == nil {
-		log.Printf("[WARNING] expected a response containing DNS Zones, but received 'nil' instead")
-		return nil
-	}
-	zones := *zonesResponse.Items
 	for _, zone := range zones {
-		recordsResponse, _, err := dnsAPIClient.RecordsApi.ZonesRecordsGet(context.TODO(), *zone.Id).Execute()
+		response, _, err := dnsAPIClient.RecordsApi.ZonesRecordsGet(context.TODO(), *zone.Id).Execute()
 		if err != nil {
 			return err
 		}
-		if recordsResponse.Items == nil {
-			log.Printf("[WARNING] expected a response containing DNS Records, but received 'nil' instead, skipping search for DNS Zone with ID: %v", *zone.Id)
-			continue
+		var records []dns.RecordRead
+		if response.Items != nil {
+			records = *response.Items
 		}
-		records := *recordsResponse.Items
+		// The list of one zone takes no offset, but the list of all records does.
+		if next := response.Links.GetNext(); next != nil && *next != "" {
+			records, err = helpers.AllItems(dnsAPIClient.RecordsApi.RecordsGet(context.TODO()).FilterZoneId(*zone.Id), (*dns.RecordReadList).GetItems, (*dns.RecordReadList).GetLinks)
+			if err != nil {
+				return err
+			}
+		}
 		for _, record := range records {
 			if record.Properties == nil || record.Properties.Name == nil {
 				log.Printf("[WARNING] 'nil' values in the response for DNS Record with ID: %v, Zone ID: %v, skipping this resource", *record.Id, *zone.Id)

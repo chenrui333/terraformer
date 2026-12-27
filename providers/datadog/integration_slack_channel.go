@@ -62,7 +62,7 @@ func (g *IntegrationSlackChannelGenerator) InitResources() error {
 					return err
 				}
 
-				resources = g.createResources(value, slackChannels)
+				resources = append(resources, g.createResources(value, slackChannels)...)
 			}
 		}
 		if filter.FieldPath == "id" && filter.IsApplicable("integration_slack_channel") {

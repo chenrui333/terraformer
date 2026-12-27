@@ -119,6 +119,7 @@ func listCloudflareImageVariantResources(
 	api *cf.API,
 	accountID string,
 ) ([]cloudflareMediaPlatformRawResource, error) {
+	//listcheck:allow ResultInfo one object holds all variants, at most 100 per account
 	response, err := api.Raw(ctx, http.MethodGet, fmt.Sprintf("/accounts/%s/images/v1/variants", accountID), nil, nil)
 	if err != nil {
 		return nil, err

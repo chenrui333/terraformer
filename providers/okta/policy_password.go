@@ -50,19 +50,13 @@ func (g *PasswordPolicyGenerator) InitResources() error {
 }
 
 func getPasswordPolicies(ctx context.Context, client *okta.APIClient) ([]okta.ListPolicies200ResponseInner, error) {
-	policies, resp, err := client.PolicyAPI.ListPolicies(ctx).Type_("PASSWORD").Execute()
-	if err != nil {
-		return nil, err
-	}
+	return collectPages(client.PolicyAPI.ListPolicies(ctx).Type_("PASSWORD").Execute())
+}
 
-	for resp.HasNextPage() {
-		var nextPolicies []okta.ListPolicies200ResponseInner
-		resp, err = resp.Next(&nextPolicies)
-		if err != nil {
-			return nil, err
-		}
-		policies = append(policies, nextPolicies...)
+// PostConvertHook leaves out a limit that most policies do not have.
+func (g *PasswordPolicyGenerator) PostConvertHook() error {
+	for _, kind := range []string{"okta_policy_password", "okta_policy_password_default"} {
+		g.OmitZero(kind, "password_max_consecutive_repeating_characters")
 	}
-
-	return policies, nil
+	return nil
 }

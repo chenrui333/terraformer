@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 )
 
 type LanGenerator struct {
@@ -20,17 +21,11 @@ func (g *LanGenerator) InitResources() error {
 		return err
 	}
 	for _, datacenter := range datacenters {
-		lans, _, err := cloudAPIClient.LANsApi.DatacentersLansGet(context.TODO(), *datacenter.Id).Depth(1).Execute()
+		lans, err := helpers.AllItems(cloudAPIClient.LANsApi.DatacentersLansGet(context.TODO(), *datacenter.Id).Depth(1), (*ionoscloud.Lans).GetItems, (*ionoscloud.Lans).GetLinks)
 		if err != nil {
 			return err
 		}
-		if lans.Items == nil {
-			log.Printf(
-				"[WARNING] expected a response containing LANs but received 'nil' instead, skipping search for datacenter with ID: %v",
-				*datacenter.Id)
-			continue
-		}
-		for _, lan := range *lans.Items {
+		for _, lan := range lans {
 			if lan.Properties == nil || lan.Properties.Name == nil {
 				log.Printf(
 					"[WARNING] 'nil' values in the response for LAN with ID %v, datacenter ID: %v, skipping this resource",

@@ -2,10 +2,10 @@ package ionoscloud
 
 import (
 	"context"
-	"log"
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 )
 
 type UserGenerator struct {
@@ -17,15 +17,11 @@ func (g *UserGenerator) InitResources() error {
 	cloudAPIClient := client.CloudAPIClient
 	resourceType := "ionoscloud_user"
 
-	usersResponse, _, err := cloudAPIClient.UserManagementApi.UmUsersGet(context.TODO()).Execute()
+	users, err := helpers.AllItems(cloudAPIClient.UserManagementApi.UmUsersGet(context.TODO()), (*ionoscloud.Users).GetItems, (*ionoscloud.Users).GetLinks)
 	if err != nil {
 		return err
 	}
-	if usersResponse.Items == nil {
-		log.Printf("[WARNING] expected a response containing users but received 'nil' instead")
-		return nil
-	}
-	for _, user := range *usersResponse.Items {
+	for _, user := range users {
 		g.Resources = append(g.Resources, terraformutils.NewResource(
 			*user.Id,
 			*user.Id,

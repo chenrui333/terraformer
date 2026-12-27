@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "terraformer assess manifest, version 1",
+  "description": "Lists the evidence for terraformer assess. Relative paths start at the directory that contains the manifest.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "source", "destination"],
+  "properties": {
+    "version": {"const": 1},
+    "source": {"$ref": "#/$defs/side", "description": "The side that you move from."},
+    "destination": {"$ref": "#/$defs/side", "description": "The side that you move to."},
+    "mapping": {"type": "string", "description": "Reviewed pairs of source and destination resources."},
+    "policy": {"type": "string", "description": "Reviewed decisions, such as dual running."},
+    "previous": {"type": "string", "description": "A file that an earlier assess wrote with --private-report."}
+  },
+  "$defs": {
+    "side": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inventory"],
+      "properties": {
+        "inventory": {"type": "string", "minLength": 1, "description": "Output of terraformer inventory aws."},
+        "states": {
+          "type": "array", "items": {"type": "string", "minLength": 1},
+          "description": "Raw state files, one for each workspace."
+        },
+        "bindings": {
+          "type": "array", "items": {"type": "string", "pattern": "^[0-9]+:aws:[0-9]{12}:[a-z0-9-]+$"},
+          "description": "The position of a state, starting at 1, with the account and region of the inventory: 1:aws:ACCOUNT:REGION."
+        },
+        "workspaces": {"type": "string", "description": "Reviewed workspace and provider bindings, instead of bindings."},
+        "context": {
+          "type": "array", "items": {"type": "string", "minLength": 1},
+          "description": "Inventories that only supply dependencies, such as global IAM roles."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "anyOf": [
+              {"required": ["bindings"], "properties": {"bindings": {"minItems": 1}}},
+              {"required": ["workspaces"], "properties": {"workspaces": {"minLength": 1}}}
+            ]
+          },
+          "then": {"required": ["states"], "properties": {"states": {"minItems": 1}}}
+        },
+        {
+          "not": {
+            "required": ["bindings", "workspaces"],
+            "properties": {"bindings": {"minItems": 1}, "workspaces": {"minLength": 1}}
+          }
+        }
+      ]
+    }
+  }
+}

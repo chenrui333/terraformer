@@ -147,6 +147,7 @@ func listZeroTrustGatewayResources(ctx context.Context, api *cf.API, path string
 }
 
 func zeroTrustGatewaySingletonExists(ctx context.Context, api *cf.API, path string) (bool, error) {
+	//listcheck:allow ResultInfo only asks whether a singleton exists
 	_, err := api.Raw(ctx, http.MethodGet, path, nil, nil)
 	if err != nil {
 		if zeroTrustGatewayOptionalUnavailableError(err) {

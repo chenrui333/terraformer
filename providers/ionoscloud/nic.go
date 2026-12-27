@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 )
 
 type NicGenerator struct {
@@ -20,30 +21,17 @@ func (g *NicGenerator) InitResources() error {
 		return err
 	}
 	for _, datacenter := range datacenters {
-		servers, _, err := cloudAPIClient.ServersApi.DatacentersServersGet(context.TODO(), *datacenter.Id).Execute()
+		servers, err := helpers.AllItems(cloudAPIClient.ServersApi.DatacentersServersGet(context.TODO(), *datacenter.Id), (*ionoscloud.Servers).GetItems, (*ionoscloud.Servers).GetLinks)
 		if err != nil {
 			return err
 		}
-		if servers.Items == nil {
-			log.Printf(
-				"[WARNING] expected a response containing servers but received 'nil' instead, skipping search for datacenter with ID: %v.\n",
-				*datacenter.Id)
-			continue
-		}
-		for _, server := range *servers.Items {
-			nics, _, err := cloudAPIClient.NetworkInterfacesApi.DatacentersServersNicsGet(context.TODO(), *datacenter.Id, *server.Id).Depth(1).Execute()
+		for _, server := range servers {
+			nics, err := helpers.AllItems(cloudAPIClient.NetworkInterfacesApi.DatacentersServersNicsGet(context.TODO(), *datacenter.Id, *server.Id).Depth(1), (*ionoscloud.Nics).GetItems, (*ionoscloud.Nics).GetLinks)
 			if err != nil {
 				return err
 			}
-			if nics.Items == nil {
-				log.Printf(
-					"[WARNING] expected a response containing NICs but received 'nil' instead, skipping search for server with ID: %v, datacenter ID: %v.\n",
-					*server.Id,
-					*datacenter.Id)
-				continue
-			}
-			lastNicIdx := len(*nics.Items) - 1
-			for idx, nic := range *nics.Items {
+			lastNicIdx := len(nics) - 1
+			for idx, nic := range nics {
 				// skip the last nic from the list, as it will be added to the server separately.
 				if idx == lastNicIdx {
 					continue

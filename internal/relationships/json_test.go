@@ -16,13 +16,13 @@ func TestGraphJSONParity(t *testing.T) {
 	const special = "\"\\\n\x00<>&\u2028\u2029\xff"
 	for _, r := range []Report{
 		{},
-		{Coverage: map[string]string{}, Nodes: []Node{}, Edges: ReferencesOf(), MigrationOrder: []Group{}, Path: []string{}},
+		{Coverage: map[string]string{}, Nodes: []Node{}, Edges: ReferencesOf(), MigrationOrder: OrderOf(), Path: []string{}},
 		{
 			Version:        1,
 			Coverage:       map[string]string{"z": special, "a": "complete", special: "denied"},
 			Nodes:          []Node{{Key: special, Ownership: "account", Dependents: 3}, {Unresolved: true}},
 			Edges:          ReferencesOf(Reference{From: special, To: "to", Relation: special, Inferred: true, CrossAccount: true}, Reference{To: special}, Reference{Inferred: true}),
-			MigrationOrder: []Group{{Members: []string{special, "to"}, Cycle: true}, {}, {Members: []string{}}},
+			MigrationOrder: OrderOf(Group{Members: []string{special, "to"}, Cycle: true}, Group{Members: []string{"to"}}, Group{Members: []string{""}, Cycle: true}),
 			Path:           []string{special, strings.Repeat("x", 100000)},
 		},
 	} {
@@ -33,9 +33,12 @@ func TestGraphJSONParity(t *testing.T) {
 			Edges          []Reference       `json:"edges"`
 			MigrationOrder []Group           `json:"migration_order"`
 			Path           []string          `json:"path,omitempty"`
-		}{r.Version, r.Coverage, r.Nodes, nil, r.MigrationOrder, r.Path}
+		}{r.Version, r.Coverage, r.Nodes, nil, nil, r.Path}
 		if r.Edges.refs != nil {
 			plain.Edges = slices.AppendSeq([]Reference{}, r.Edges.All())
+		}
+		if r.MigrationOrder.members != nil {
+			plain.MigrationOrder = slices.AppendSeq([]Group{}, r.MigrationOrder.All())
 		}
 		var got, want bytes.Buffer
 		if err := json.NewEncoder(&want).Encode(plain); err != nil {

@@ -24,7 +24,11 @@ type CloudFunctionsGenerator struct {
 // Run on CloudFunctionsList and create for each TerraformResource
 func (g CloudFunctionsGenerator) createCloudFunctionsResources(ctx context.Context, functionsList *cloudfunctions.ProjectsLocationsFunctionsListCall) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
+	seen := pageTokens{}
 	if err := functionsList.Pages(ctx, func(page *cloudfunctions.ListFunctionsResponse) error {
+		if err := unreachable("Cloud Functions", page.Unreachable); err != nil {
+			return err
+		}
 		for _, functions := range page.Functions {
 			t := strings.Split(functions.Name, "/")
 			if functions.Environment == "GEN_1" {
@@ -44,7 +48,7 @@ func (g CloudFunctionsGenerator) createCloudFunctionsResources(ctx context.Conte
 				))
 			}
 		}
-		return nil
+		return seen.next(page.NextPageToken)
 	}); err != nil {
 		return nil, fmt.Errorf("list cloud functions gen1: %w", err)
 	}
@@ -53,7 +57,11 @@ func (g CloudFunctionsGenerator) createCloudFunctionsResources(ctx context.Conte
 
 func (g CloudFunctionsGenerator) createCloudFunctions2ndGenResources(ctx context.Context, functionsList *cloudfunctions.ProjectsLocationsFunctionsListCall) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
+	seen := pageTokens{}
 	if err := functionsList.Pages(ctx, func(page *cloudfunctions.ListFunctionsResponse) error {
+		if err := unreachable("Cloud Functions", page.Unreachable); err != nil {
+			return err
+		}
 		for _, functions := range page.Functions {
 			t := strings.Split(functions.Name, "/")
 			if functions.Environment == "GEN_2" {
@@ -73,7 +81,7 @@ func (g CloudFunctionsGenerator) createCloudFunctions2ndGenResources(ctx context
 				))
 			}
 		}
-		return nil
+		return seen.next(page.NextPageToken)
 	}); err != nil {
 		return nil, fmt.Errorf("list cloud functions gen2: %w", err)
 	}

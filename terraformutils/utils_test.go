@@ -126,9 +126,7 @@ func FuzzResourceIdentity(f *testing.F) {
 
 func TestNewTfStateOutputs(t *testing.T) {
 	r := NewResource("id-1", "name-1", "aws_vpc", "aws", nil, nil, nil)
-	r.Outputs = map[string]*tfcompat.OutputState{
-		"vpc_id": {Type: "string", Value: "vpc-123"},
-	}
+	r.Outputs = Outputs{{Name: "vpc_id", OutputState: tfcompat.OutputState{Type: "string", Value: "vpc-123"}}}
 
 	state := NewTfState([]Resource{r})
 
@@ -292,6 +290,22 @@ func TestFilterCleanupDeduplicatesByStableResourceIdentity(t *testing.T) {
 	if service.Resources[0].InstanceInfo.Type != "aws_vpc" || service.Resources[1].InstanceInfo.Type != "aws_subnet" {
 		t.Fatalf("InitialCleanup() retained unexpected resource types: %s, %s",
 			service.Resources[0].InstanceInfo.Type, service.Resources[1].InstanceInfo.Type)
+	}
+}
+
+func TestFilterCleanupKeepsEqualIDsOfDifferentParents(t *testing.T) {
+	bucket := func(jurisdiction string) Resource {
+		r := NewSimpleResource("logs", jurisdiction+"_logs", "cloudflare_r2_bucket", "cloudflare", nil)
+		r.InstanceState.Meta = map[string]any{"import_id": "account/logs/" + jurisdiction}
+		return r
+	}
+	service := Service{
+		Filter:    []ResourceFilter{{FieldPath: "id", AcceptableValues: []string{"logs"}}},
+		Resources: []Resource{bucket("default"), bucket("eu"), bucket("eu")},
+	}
+	service.InitialCleanup()
+	if len(service.Resources) != 2 {
+		t.Fatalf("retained %d resources, want one bucket per jurisdiction", len(service.Resources))
 	}
 }
 

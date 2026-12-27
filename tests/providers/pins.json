@@ -5,7 +5,11 @@
     "protocol": "5.0",
     "lifecycle": "Confirm Hooks and Rules lifecycle before new imports.",
     "families": {
-      "auth0_role": "P"
+      "auth0_client": "P",
+      "auth0_log_stream": "P",
+      "auth0_resource_server": "P",
+      "auth0_role": "P",
+      "auth0_tenant": "P"
     }
   },
   "aws": {
@@ -83,6 +87,9 @@
       "aws_dms_replication_instance": "P",
       "aws_dms_replication_subnet_group": "P",
       "aws_dms_replication_task": "P",
+      "aws_dx_private_virtual_interface": "P",
+      "aws_dx_public_virtual_interface": "P",
+      "aws_dx_transit_virtual_interface": "P",
       "aws_dynamodb_global_table": "P",
       "aws_dynamodb_kinesis_streaming_destination": "P",
       "aws_dynamodb_resource_policy": "P",
@@ -237,8 +244,10 @@
       "aws_vpc_dhcp_options": "P",
       "aws_vpc_dhcp_options_association": "P",
       "aws_vpc_endpoint": "P",
+      "aws_vpc_endpoint_connection_notification": "P",
       "aws_vpc_endpoint_service": "P",
       "aws_vpc_peering_connection": "P",
+      "aws_vpn_connection": "P",
       "aws_vpn_gateway": "P",
       "aws_wafv2_ip_set": "P",
       "aws_wafv2_regex_pattern_set": "P",
@@ -273,6 +282,10 @@
     "families": {
       "azurerm_container_registry": "P",
       "azurerm_container_registry_webhook": "P",
+      "azurerm_cosmosdb_sql_container": "P",
+      "azurerm_cosmosdb_sql_database": "P",
+      "azurerm_data_factory_pipeline": "P",
+      "azurerm_data_factory_trigger_schedule": "P",
       "azurerm_dns_a_record": "P",
       "azurerm_dns_cname_record": "P",
       "azurerm_dns_ns_record": "P",
@@ -287,6 +300,7 @@
       "azurerm_lb_outbound_rule": "P",
       "azurerm_lb_probe": "P",
       "azurerm_lb_rule": "P",
+      "azurerm_linux_web_app": "P",
       "azurerm_log_analytics_workspace": "P",
       "azurerm_managed_disk": "P",
       "azurerm_mssql_elasticpool": "P",
@@ -304,10 +318,12 @@
       "azurerm_private_dns_zone_virtual_network_link": "P",
       "azurerm_public_ip": "P",
       "azurerm_public_ip_prefix": "P",
+      "azurerm_redis_cache": "P",
       "azurerm_resource_group": "P",
       "azurerm_role_assignment": "P",
       "azurerm_route": "P",
       "azurerm_route_table": "P",
+      "azurerm_storage_account": "P",
       "azurerm_storage_blob": "I",
       "azurerm_storage_container": "P",
       "azurerm_subnet": "P",
@@ -327,6 +343,7 @@
       "cloudflare_account_member": "P",
       "cloudflare_dns_record": "P",
       "cloudflare_list": "P",
+      "cloudflare_r2_bucket": "P",
       "cloudflare_ruleset": "P",
       "cloudflare_web_analytics_site": "P",
       "cloudflare_worker": "P",
@@ -336,10 +353,12 @@
       "cloudflare_workers_route": "P",
       "cloudflare_zero_trust_access_custom_page": "P",
       "cloudflare_zero_trust_access_group": "P",
+      "cloudflare_zero_trust_access_identity_provider": "P",
       "cloudflare_zero_trust_access_infrastructure_target": "P",
       "cloudflare_zero_trust_access_policy": "P",
       "cloudflare_zero_trust_access_tag": "P",
-      "cloudflare_zone": "P"
+      "cloudflare_zone": "P",
+      "cloudflare_zone_setting": "P"
     }
   },
   "commercetools": {
@@ -369,6 +388,7 @@
       "datadog_role": "P",
       "datadog_service_level_objective": "P",
       "datadog_slo_correction": "P",
+      "datadog_synthetics_test": "P",
       "datadog_team_permission_setting": "P"
     }
   },
@@ -377,6 +397,7 @@
     "version": "2.111.0",
     "protocol": "5.0",
     "families": {
+      "digitalocean_loadbalancer": "P",
       "digitalocean_tag": "P",
       "digitalocean_vpc": "P"
     }
@@ -446,12 +467,14 @@
       "google_compute_global_forwarding_rule": "P",
       "google_compute_health_check": "P",
       "google_compute_instance": "P",
+      "google_compute_instance_template": "P",
       "google_compute_managed_ssl_certificate": "P",
       "google_compute_network": "P",
       "google_compute_region_instance_group_manager": "P",
       "google_compute_route": "P",
       "google_compute_router": "P",
       "google_compute_router_nat": "P",
+      "google_compute_security_policy": "P",
       "google_compute_subnetwork": "P",
       "google_compute_target_http_proxy": "P",
       "google_compute_target_https_proxy": "P",
@@ -533,8 +556,10 @@
     "version": "6.7.44",
     "protocol": "5.0",
     "families": {
+      "ionoscloud_application_loadbalancer_forwardingrule": "P",
       "ionoscloud_datacenter": "P",
-      "ionoscloud_mongo_cluster": "I"
+      "ionoscloud_mongo_cluster": "I",
+      "ionoscloud_target_group": "P"
     },
     "lifecycle": "MongoDB v1 cluster only. No Data Platform or required-password users."
   },
@@ -626,7 +651,9 @@
     "version": "0.15.0",
     "protocol": "5.0",
     "families": {
-      "mackerel_alert_group_setting": "P"
+      "mackerel_alert_group_setting": "P",
+      "mackerel_channel": "P",
+      "mackerel_monitor": "P"
     }
   },
   "mikrotik": {
@@ -650,7 +677,8 @@
     "version": "3.102.4",
     "protocol": "5.0",
     "families": {
-      "newrelic_alert_policy": "P"
+      "newrelic_alert_policy": "P",
+      "newrelic_nrql_alert_condition": "P"
     }
   },
   "ns1": {
@@ -680,6 +708,8 @@
       "okta_event_hook": "I",
       "okta_group": "P",
       "okta_group_rule": "P",
+      "okta_policy_password": "P",
+      "okta_policy_password_default": "P",
       "okta_policy_signon": "P",
       "okta_trusted_origin": "P",
       "okta_user_type": "P"

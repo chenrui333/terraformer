@@ -5,7 +5,7 @@ package cloudflare
 import (
 	"context"
 	"fmt"
-	"strings"
+	"log"
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
@@ -87,6 +87,12 @@ func (g *FirewallGenerator) createAccountAccessRuleResources(api *cf.API, accoun
 	return resources, nil
 }
 
+// inheritedAccessRule reports a rule that a zone lists but does not own. Every
+// zone would otherwise claim it under an import ID of its own.
+func inheritedAccessRule(rule cf.AccessRule) bool {
+	return rule.Scope.Type == "organization" || rule.Scope.Type == "user"
+}
+
 func (*FirewallGenerator) createZoneAccessRuleResources(api *cf.API, zoneID, zoneName string) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
 	rules, err := api.ListZoneAccessRules(context.Background(), zoneID, cf.AccessRule{}, 1)
@@ -96,7 +102,7 @@ func (*FirewallGenerator) createZoneAccessRuleResources(api *cf.API, zoneID, zon
 
 	totalPages := rules.TotalPages
 	for _, r := range rules.Result {
-		if strings.Compare(r.Scope.Type, "organization") != 0 {
+		if !inheritedAccessRule(r) {
 			resource := terraformutils.NewResource(
 				r.ID,
 				fmt.Sprintf("%s_%s", zoneName, r.ID),
@@ -119,7 +125,7 @@ func (*FirewallGenerator) createZoneAccessRuleResources(api *cf.API, zoneID, zon
 			return resources, err
 		}
 		for _, r := range rules.Result {
-			if strings.Compare(r.Scope.Type, "organization") != 0 {
+			if !inheritedAccessRule(r) {
 				resource := terraformutils.NewResource(
 					r.ID,
 					fmt.Sprintf("%s_%s", zoneName, r.ID),
@@ -140,87 +146,12 @@ func (*FirewallGenerator) createZoneAccessRuleResources(api *cf.API, zoneID, zon
 	return resources, nil
 }
 
-func (*FirewallGenerator) createFilterResources(api *cf.API, zoneID, zoneName string) ([]terraformutils.Resource, error) {
-	resources := []terraformutils.Resource{}
-	filters, _, err := api.Filters(context.Background(), cf.ZoneIdentifier(zoneID), cf.FilterListParams{})
-	if err != nil {
-		return resources, err
-	}
-
-	for _, filter := range filters {
-		resource := terraformutils.NewResource(
-			filter.ID,
-			fmt.Sprintf("%s_%s", zoneName, filter.ID),
-			"cloudflare_filter",
-			"cloudflare",
-			map[string]string{
-				"zone_id": zoneID,
-			},
-			[]string{},
-			map[string]interface{}{},
-		)
-		setCloudflareImportID(&resource, zoneID+"/"+filter.ID)
-		resources = append(resources, resource)
-	}
-
-	return resources, nil
-}
-
-func (*FirewallGenerator) createFirewallRuleResources(api *cf.API, zoneID, zoneName string) ([]terraformutils.Resource, error) {
-	resources := []terraformutils.Resource{}
-
-	fwrules, _, err := api.FirewallRules(context.Background(), cf.ZoneIdentifier(zoneID), cf.FirewallRuleListParams{})
-	if err != nil {
-		return resources, err
-	}
-	for _, rule := range fwrules {
-		resource := terraformutils.NewResource(
-			rule.ID,
-			fmt.Sprintf("%s_%s", zoneName, rule.ID),
-			"cloudflare_firewall_rule",
-			"cloudflare",
-			map[string]string{
-				"zone_id": zoneID,
-			},
-			[]string{},
-			map[string]interface{}{},
-		)
-		setCloudflareImportID(&resource, zoneID+"/"+rule.ID)
-		resources = append(resources, resource)
-	}
-
-	return resources, nil
-}
-
-func (g *FirewallGenerator) createRateLimitResources(api *cf.API, zoneID, _ string) ([]terraformutils.Resource, error) {
-	var resources []terraformutils.Resource
-
-	rateLimits, err := api.ListAllRateLimits(context.Background(), zoneID)
-	if err != nil {
-		return resources, err
-	}
-	for _, rateLimit := range rateLimits {
-		resource := terraformutils.NewResource(
-			rateLimit.ID,
-			fmt.Sprintf("%s_%s", zoneID, rateLimit.ID),
-			"cloudflare_rate_limit",
-			"cloudflare",
-			map[string]string{"zone_id": zoneID},
-			[]string{},
-			map[string]interface{}{},
-		)
-		setCloudflareImportID(&resource, zoneID+"/"+rateLimit.ID)
-		resources = append(resources, resource)
-	}
-
-	return resources, nil
-}
-
 func (g *FirewallGenerator) InitResources() error {
 	api, err := g.initializeAPI()
 	if err != nil {
 		return err
 	}
+	log.Println("cloudflare: firewall imports access rules and zone lockdowns; use --resources=ruleset for WAF custom rules and rate limiting rules")
 
 	accountID := g.accountID()
 	if accountID != "" {
@@ -237,16 +168,12 @@ func (g *FirewallGenerator) InitResources() error {
 	}
 
 	funcs := []func(*cf.API, string, string) ([]terraformutils.Resource, error){
-		g.createFirewallRuleResources,
-		g.createFilterResources,
 		g.createZoneAccessRuleResources,
 		g.createZoneLockdownsResources,
-		g.createRateLimitResources,
 	}
 
 	for _, zone := range zones {
 		for _, f := range funcs {
-			// Getting all firewall filters
 			tmpRes, err := f(api, zone.ID, zone.Name)
 			if err != nil {
 				return err
@@ -263,26 +190,6 @@ func (g *FirewallGenerator) PostConvertHook() error {
 		// If Zone Name exists, delete ZoneID
 		if _, zoneIDExist := resourceRecord.Item["zone_id"]; zoneIDExist {
 			delete(g.Resources[i].Item, "zone")
-		}
-
-		if resourceRecord.InstanceInfo.Type == "cloudflare_firewall_rule" {
-			if resourceRecord.Item["priority"].(string) == "0" {
-				delete(g.Resources[i].Item, "priority")
-			}
-		}
-
-		// Reference to 'cloudflare_filter' resource in 'cloudflare_firewall_rule'
-		if resourceRecord.InstanceInfo.Type == "cloudflare_filter" {
-			continue
-		}
-		filterID := resourceRecord.Item["filter_id"]
-		for _, filterResource := range g.Resources {
-			if filterResource.InstanceInfo.Type != "cloudflare_filter" {
-				continue
-			}
-			if filterID == filterResource.InstanceState.ID {
-				g.Resources[i].Item["filter_id"] = "${cloudflare_filter." + filterResource.ResourceName + ".id}"
-			}
 		}
 	}
 

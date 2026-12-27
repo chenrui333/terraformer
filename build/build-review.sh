@@ -12,4 +12,11 @@ if grep -E '^(github\.com/chenrui333/terraformer/(cmd$|providers/|terraformutils
   exit 1
 fi
 go build -mod=readonly -trimpath -buildvcs=false -ldflags="${TERRAFORMER_LDFLAGS:--s -w}" -o "$output" ./cmd/review
+# The flag library imports net for its address types. The function table, which
+# -s keeps, must show that nothing can connect, resolve names or start a process.
+if LC_ALL=C grep -aoE 'net\.\(\*(Dialer|Resolver|ListenConfig)\)\.[A-Za-z]+|syscall\.[cC]onnect|os\.StartProcess' "$output"; then
+  rm -f "$output"
+  echo 'unexpected network or process code in the review binary' >&2
+  exit 1
+fi
 printf 'review packages=%s bytes=%s\n' "$(wc -l <<< "$packages" | tr -d ' ')" "$(wc -c < "$output" | tr -d ' ')"

@@ -6,6 +6,7 @@ package relationships
 import (
 	"cmp"
 	"errors"
+	"iter"
 	"maps"
 	"net/url"
 	"slices"
@@ -66,7 +67,7 @@ type Report struct {
 	Coverage       map[string]string `json:"coverage"`
 	Nodes          []Node            `json:"nodes"`
 	Edges          References        `json:"edges"`
-	MigrationOrder []Group           `json:"migration_order"`
+	MigrationOrder Order             `json:"migration_order"`
 	Path           []string          `json:"path,omitempty"`
 }
 
@@ -189,17 +190,17 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 		return Report{}, errors.New("inventory is too large for one graph")
 	}
 	coverage := map[string]string{}
-	index := make(map[string]uint32, nodeCount)
+	index := newKeyIndex(nodeCount)
 	nodes := make([]Node, 0, nodeCount)
 	// Most targets repeat. Allocate a key only for its first appearance.
 	var key []byte
 	intern := func(id Identity) uint32 {
 		key = id.appendKey(key[:0])
-		i, ok := index[string(key)]
+		i, ok := index.find(nodes, key)
 		if !ok {
 			i = index32(len(nodes))
 			nodes = append(nodes, Node{Key: string(key), Unresolved: true})
-			index[nodes[i].Key] = i
+			index.add(nodes)
 		}
 		return i
 	}
@@ -369,16 +370,18 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 	}
 	for _, e := range extra {
 		e.From = aliases.resolve(e.From)
-		idx, ok := index[e.From.Key()]
+		idx, ok := index.find(nodes, e.From.appendKey(nil))
 		if !ok || nodes[idx].Unresolved || !e.From.valid() || !e.To.valid() || e.Relation == "" {
 			return Report{}, errors.New("invalid offline relationship")
 		}
 		add(idx, e)
 	}
-	if _, ok := index[q.Root]; q.Root != "" && !ok {
+	root, ok := index.find(nodes, []byte(q.Root))
+	if q.Root != "" && !ok {
 		return Report{}, errors.New("unknown graph root; use a full node key")
 	}
-	if _, ok := index[q.To]; q.To != "" && !ok {
+	target, ok := index.find(nodes, []byte(q.To))
+	if q.To != "" && !ok {
 		return Report{}, errors.New("unknown graph destination; use a full node key")
 	}
 
@@ -417,11 +420,11 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 	var selected []bool
 	var path []string
 	if q.Root != "" {
-		adj := forward
+		neighbors := forward.all
 		if q.Reverse {
-			adj = back
+			neighbors = back.all
 		}
-		selected, path, err = q.traverse(nodes, position[index[q.Root]], position[index[q.To]], adj)
+		selected, path, err = q.traverse(nodes, position[root], position[target], neighbors)
 		if err != nil {
 			return Report{}, err
 		}
@@ -429,7 +432,7 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 	if q.SharedOnly || q.UnresolvedOnly {
 		selected = q.filter(nodes, back, selected)
 	}
-	groups := order(nodes, forward, back, selected)
+	members := order(nodes, forward, back, selected)
 	if selected != nil {
 		visible := 0
 		for i, n := range nodes {
@@ -445,8 +448,11 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 		for i := range refs {
 			refs[i].from, refs[i].to = position[refs[i].from], position[refs[i].to]
 		}
+		for i, m := range members {
+			members[i] = position[m>>memberShift]<<memberShift | m&(1<<memberShift-1)
+		}
 	}
-	return Report{Version: 1, Coverage: coverage, Nodes: nodes, Edges: References{nodes, names, refs}, MigrationOrder: groups, Path: path}, nil
+	return Report{Version: 1, Coverage: coverage, Nodes: nodes, Edges: References{nodes, names, refs}, MigrationOrder: Order{nodes, members}, Path: path}, nil
 }
 
 // A parent's member list is not a prerequisite when the member already
@@ -497,27 +503,56 @@ func crossAccount(from, to Identity) bool {
 	return false
 }
 
-// Each node's neighbors occupy one contiguous range, even for high fan-in.
+// Each node's edges occupy one contiguous range, even for high fan-in.
 // Positions are sorted node indexes, never snapshot insertion order.
-type neighbors struct {
+//
+// outgoing reads the sorted references themselves, so that several relations
+// between two nodes repeat the target.
+type outgoing struct {
+	offsets []uint32
+	refs    []reference
+}
+
+func (o outgoing) at(v uint32) []reference {
+	return o.refs[o.offsets[v]:o.offsets[v+1]]
+}
+
+func (o outgoing) all(v uint32) iter.Seq[uint32] {
+	return func(yield func(uint32) bool) {
+		for _, ref := range o.at(v) {
+			if !yield(ref.to) {
+				return
+			}
+		}
+	}
+}
+
+// incoming lists each distinct source once.
+type incoming struct {
 	offsets []uint32
 	ids     []uint32
 }
 
-func (a neighbors) at(v uint32) []uint32 {
+func (a incoming) at(v uint32) []uint32 {
 	return a.ids[a.offsets[v]:a.offsets[v+1]]
 }
 
-func adjacency(nodes []Node, refs []reference) (neighbors, neighbors) {
-	forward := neighbors{make([]uint32, len(nodes)+1), make([]uint32, 0, len(refs))}
-	back := neighbors{offsets: make([]uint32, len(nodes)+1)}
+func (a incoming) all(v uint32) iter.Seq[uint32] { return slices.Values(a.at(v)) }
+
+func adjacency(nodes []Node, refs []reference) (outgoing, incoming) {
+	forward := outgoing{make([]uint32, len(nodes)+1), refs}
+	back := incoming{offsets: make([]uint32, len(nodes)+1)}
+	repeated := func(i int) bool {
+		return i > 0 && refs[i-1].from == refs[i].from && refs[i-1].to == refs[i].to
+	}
+	distinct := 0
 	for i, e := range refs {
-		if i > 0 && refs[i-1].from == e.from && refs[i-1].to == e.to {
+		// References already sort by source, then target.
+		forward.offsets[e.from+1]++
+		if repeated(i) {
 			continue
 		}
-		// References already sort by source, then target.
-		forward.ids = append(forward.ids, e.to)
-		forward.offsets[e.from+1]++
+		distinct++
 		back.offsets[e.to]++
 		if e.from != e.to {
 			nodes[e.to].Dependents++
@@ -529,12 +564,11 @@ func adjacency(nodes []Node, refs []reference) (neighbors, neighbors) {
 	}
 	// Reverse offsets currently hold exclusive ends. Fill backwards to
 	// leave start offsets and preserve ascending source order.
-	back.ids = make([]uint32, len(forward.ids))
-	for i := len(nodes); i > 0; i-- {
-		from := index32(i - 1)
-		for _, to := range forward.at(from) {
-			back.offsets[to]--
-			back.ids[back.offsets[to]] = from
+	back.ids = make([]uint32, distinct)
+	for i, e := range slices.Backward(refs) {
+		if !repeated(i) {
+			back.offsets[e.to]--
+			back.ids[back.offsets[e.to]] = e.from
 		}
 	}
 	return forward, back
@@ -565,7 +599,7 @@ func legacy(from Identity, id string) Edge {
 // Iterative Kosaraju with the reverse graph first gives dependency-first
 // components. Hidden and unresolved intermediaries still constrain their
 // consumers, so project the selection only when emitting component members.
-func order(nodes []Node, forward, back neighbors, selected []bool) []Group {
+func order(nodes []Node, forward outgoing, back incoming, selected []bool) []uint32 {
 	visited := make([]bool, len(nodes))
 	finish := make([]uint32, 0, len(nodes))
 	type frame struct {
@@ -601,8 +635,7 @@ func order(nodes []Node, forward, back neighbors, selected []bool) []Group {
 	}
 
 	// Clear each mark on assignment.
-	groups := make([]Group, 0, visible)
-	keys := make([]string, 0, visible)
+	members := make([]uint32, 0, visible)
 	var component []uint32
 	for _, v := range slices.Backward(finish) {
 		if !visited[v] {
@@ -610,26 +643,28 @@ func order(nodes []Node, forward, back neighbors, selected []bool) []Group {
 		}
 		visited[v] = false
 		component = append(component[:0], v)
-		start := len(keys)
+		start := len(members)
 		for i := 0; i < len(component); i++ {
 			id := component[i]
 			if !nodes[id].Unresolved && (selected == nil || selected[id]) {
-				keys = append(keys, nodes[id].Key)
+				members = append(members, id<<memberShift)
 			}
-			for _, w := range forward.at(id) {
-				if visited[w] {
-					visited[w] = false
-					component = append(component, w)
+			for _, ref := range forward.at(id) {
+				if visited[ref.to] {
+					visited[ref.to] = false
+					component = append(component, ref.to)
 				}
 			}
 		}
-		if len(keys) > start {
-			cycle := len(component) > 1 || slices.Contains(forward.at(v), v)
-			// Appending to one group must not overwrite the next group.
-			members := keys[start:len(keys):len(keys)]
-			slices.Sort(members)
-			groups = append(groups, Group{Members: members, Cycle: cycle})
+		if len(members) > start {
+			group := members[start:]
+			// Positions sort like the keys that they stand for.
+			slices.Sort(group)
+			if len(component) > 1 || slices.ContainsFunc(forward.at(v), func(ref reference) bool { return ref.to == v }) {
+				group[0] |= flagCycle
+			}
+			group[len(group)-1] |= flagLast
 		}
 	}
-	return groups
+	return members
 }

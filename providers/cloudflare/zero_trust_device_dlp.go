@@ -240,6 +240,7 @@ func zeroTrustDeviceDLPResourcesFromValue(value interface{}) ([]zeroTrustDeviceD
 }
 
 func readZeroTrustDeviceDLPResource(ctx context.Context, api *cf.API, path string) (zeroTrustDeviceDLPRawResource, bool, error) {
+	//listcheck:allow ResultInfo decodes one object; a list fails to decode
 	response, err := api.Raw(ctx, http.MethodGet, path, nil, nil)
 	if err != nil {
 		return nil, false, err

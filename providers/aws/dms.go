@@ -424,7 +424,14 @@ func newDMSReplicationTaskResource(task dmstypes.ReplicationTask) (terraformutil
 	), true
 }
 
+// The provider copies this password from the response, and an update without it
+// would send Kafka settings that lack it.
+const dmsKeyPasswordReason = "the password of its Kafka client key would be written to configuration and state"
+
 func (g *DmsGenerator) PostConvertHook() error {
+	if err := g.SkipRefreshed(dmsEndpointResourceType, dmsKeyPasswordReason, terraformutils.HoldsAny("kafka_settings.ssl_client_key_password")); err != nil {
+		return err
+	}
 	for _, r := range g.Resources {
 		for _, field := range []string{"replication_settings", "replication_task_settings"} {
 			if settings, _ := r.Item[field].(string); settings != "" {

@@ -124,7 +124,9 @@ resource types, not additional selectors.
     * `ibm_cd_tekton_pipeline`
     * `ibm_cd_tekton_pipeline_definition`
     * `ibm_cd_tekton_pipeline_property`
+        * Secure properties are skipped, or rejected if selected by exact ID, unless they use a secret reference. IBM Cloud returns a hash, and any update would store it. The same applies to trigger properties.
     * `ibm_cd_tekton_pipeline_trigger`
+        * Generic webhooks with a secret are skipped in the same way, together with their properties. Properties are also skipped if a filter leaves out their trigger.
     * `ibm_cd_tekton_pipeline_trigger_property`
     * `ibm_cd_toolchain_tool_appconfig`
     * `ibm_cd_toolchain_tool_artifactory`
@@ -148,6 +150,7 @@ resource types, not additional selectors.
     * `ibm_cd_toolchain_tool_securitycompliance`
     * `ibm_cd_toolchain_tool_slack`
     * `ibm_cd_toolchain_tool_sonarqube`
+        * Tools with a credential are skipped, because IBM Cloud returns only its hash and Terraform would store the hash when it recreates the tool. Select a tool by exact ID to import it, then replace the hash in the configuration with the credential. Tools that use a [secret reference](https://cloud.ibm.com/docs/ContinuousDelivery?topic=ContinuousDelivery-cd_data_security#cd_secure_credentials) are imported. The Jenkins webhook URL is left out.
 *   `ibm_cos`
     * `ibm_cos_bucket`
     * `ibm_resource_instance`

@@ -57,7 +57,7 @@ def main():
     pin = json.loads(PINS.read_text())['aws']
     tool = './tools/inventory-capabilities'
     full = go_json(tool)
-    core = go_json('-tags=tfm_select,tfm_aws,tfm_local,tfm_aws_core,disable_grpc_modules,grpcnotrace', tool)
+    core = go_json('-tags=tfm_select,tfm_aws,tfm_local,tfm_aws_core,disable_grpc_modules,grpcnotrace,validator_novalidatefn', tool)
     gap = go_json('./tools/aws-gap-inventory', '-format', 'json')
     rows = matrix(full, core, gap, plan_types(pin))
     print('''# AWS inventory capabilities

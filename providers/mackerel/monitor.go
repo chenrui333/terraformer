@@ -44,3 +44,19 @@ func (g *MonitorGenerator) InitResources() error {
 	g.Resources = append(g.Resources, g.createResources(monitors)...)
 	return nil
 }
+
+// PostConvertHook skips external monitors with a request header that can carry
+// a credential. Mackerel returns the values, and an update without headers removes them.
+func (g *MonitorGenerator) PostConvertHook() error {
+	// The response times are valid only for a monitor with a service.
+	g.OmitZero("mackerel_monitor",
+		"external.response_time_critical",
+		"external.response_time_duration",
+		"external.response_time_warning",
+		"service_metric.missing_duration_critical",
+		"service_metric.missing_duration_warning",
+	)
+	return g.SkipRefreshed("mackerel_monitor", "its request headers can contain a credential, and would be written to configuration and state", func(r *terraformutils.Resource) bool {
+		return len(terraformutils.PrivateHeaders(r, "external.headers")) != 0
+	})
+}

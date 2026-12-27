@@ -2,6 +2,7 @@ package azuredevops
 
 import (
 	"context"
+	"errors"
 
 	"github.com/microsoft/azure-devops-go-api/azuredevops/graph"
 )
@@ -17,23 +18,28 @@ func (az *GroupGenerator) listResources() ([]graph.GraphGroup, error) {
 	}
 	ctx := context.Background()
 	var resources []graph.GraphGroup
-	pageArgs := graph.ListGroupsArgs{}
-	pages, err := client.ListGroups(ctx, pageArgs)
-	for ; err == nil; pages, err = client.ListGroups(ctx, pageArgs) {
-		resources = append(resources, *pages.GraphGroups...)
-		if pages.ContinuationToken == nil {
-			return resources, nil
+	err := forEachContinuation(func(token *string) (string, error) {
+		page, err := client.ListGroups(ctx, graph.ListGroupsArgs{ContinuationToken: token})
+		if err != nil {
+			return "", err
 		}
-		pageArgs = graph.ListGroupsArgs{
-			ContinuationToken: &(*pages.ContinuationToken)[0],
+		resources = append(resources, *page.GraphGroups...)
+		// The last page has an empty token, not a missing one.
+		if page.ContinuationToken == nil || len(*page.ContinuationToken) == 0 {
+			return "", nil
 		}
-	}
-	return nil, err
+		return (*page.ContinuationToken)[0], nil
+	})
+	return resources, err
 }
 
-func (az *GroupGenerator) appendResource(resource *graph.GraphGroup) {
-	resourceName := firstNonEmpty(resource.DisplayName, resource.MailAddress, resource.OriginId)
-	az.appendSimpleResource(*resource.Descriptor, *resourceName, "azuredevops_group")
+func (az *GroupGenerator) appendResource(resource *graph.GraphGroup) error {
+	if resource.Descriptor == nil || *resource.Descriptor == "" {
+		return errors.New("azuredevops_group resource is missing descriptor")
+	}
+	name := firstNonEmpty(resource.DisplayName, resource.MailAddress, resource.OriginId)
+	az.appendSimpleResource(*resource.Descriptor, azureDevOpsResourceName(name, *resource.Descriptor), "azuredevops_group")
+	return nil
 }
 
 func (az *GroupGenerator) InitResources() error {
@@ -42,7 +48,9 @@ func (az *GroupGenerator) InitResources() error {
 		return err
 	}
 	for _, resource := range resources {
-		az.appendResource(&resource)
+		if err := az.appendResource(&resource); err != nil {
+			return err
+		}
 	}
 	return nil
 }

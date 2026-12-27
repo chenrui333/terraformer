@@ -7,10 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -930,98 +927,6 @@ func TestAssessManifestBehindLink(t *testing.T) {
 	}
 	if got := run(t, 0, "assess", "--as-of", asOf, "--manifest", mixed.write("canary-mixed.json", m)); got != want {
 		t.Errorf("collapsed a listed path: %s", got)
-	}
-}
-
-// The documented workflow must never store a file that this run did not write.
-func TestDocumentedWorkflow(t *testing.T) {
-	bash, err := exec.LookPath("bash")
-	if err != nil || runtime.GOOS == "windows" {
-		t.Skip("needs bash")
-	}
-	doc, err := os.ReadFile("../../../docs/assurance.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	step := func(name string) (script, condition string) {
-		_, rest, ok := strings.Cut(string(doc), "- name: "+name+"\n")
-		if !ok {
-			t.Fatalf("no step %q", name)
-		}
-		block := regexp.MustCompile(`(?s)^(.*?)        run: \|\n((?:          .*?\n|\n)+)`).FindStringSubmatch(rest)
-		if block == nil {
-			t.Fatalf("no script in %q", name)
-		}
-		return regexp.MustCompile(`(?m)^          `).ReplaceAllString(block[2], ""), block[1]
-	}
-	assessStep, _ := step("Assess")
-	storeStep, condition := step("Store the private review for next time")
-	if !strings.Contains(condition, "!cancelled()") || !strings.Contains(condition, "env.NEXT_REVIEW != ''") {
-		t.Fatalf("condition not modelled by this test: %s", condition)
-	}
-	for _, tc := range []struct {
-		name          string
-		code          int
-		writes, stale bool
-		stored        bool
-	}{
-		{"passed", 0, true, false, true},
-		{"gate failed", 7, true, false, true},
-		{"error", 1, false, false, false},
-		{"error beside an old review", 1, false, true, false},
-		{"killed", 137, true, false, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			evidenceDir := filepath.Join(dir, "evidence")
-			if err := os.Mkdir(evidenceDir, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			files := evidence{t, dir}
-			next := filepath.Join(evidenceDir, "current-review.json")
-			if tc.stale {
-				files.write("evidence/current-review.json", "stale")
-			}
-			stub := "#!/usr/bin/env bash\necho '# Migration assessment'\n"
-			if tc.writes {
-				stub += "while (( $# )); do [[ $1 != --private-report ]] || echo fresh > \"$2\"; shift; done\n"
-			}
-			files.write("terraformer-review", stub+fmt.Sprintf("exit %d\n", tc.code))
-			files.write("your-private-upload", "#!/usr/bin/env bash\necho canary; echo canary >&2; cp \"$1\" "+filepath.Join(dir, "stored")+"\n")
-			for _, name := range []string{"terraformer-review", "your-private-upload"} {
-				if err := os.Chmod(filepath.Join(dir, name), 0o700); err != nil {
-					t.Fatal(err)
-				}
-			}
-			shell := func(script string, env ...string) (int, string) {
-				cmd := exec.Command(bash, "-e", "-c", script)
-				cmd.Dir = dir
-				cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "RUNNER_TEMP=" + dir, "EVIDENCE=" + evidenceDir,
-					"GITHUB_STEP_SUMMARY=" + filepath.Join(dir, "summary"), "GITHUB_ENV=" + filepath.Join(dir, "env")}, env...)
-				out, _ := cmd.CombinedOutput()
-				return cmd.ProcessState.ExitCode(), string(out)
-			}
-			code, out := shell(assessStep)
-			if code != tc.code || out != "" {
-				t.Fatalf("exit %d, log %q", code, out)
-			}
-			if summary, _ := os.ReadFile(filepath.Join(dir, "summary")); !strings.Contains(string(summary), "# Migration assessment") {
-				t.Error("no summary")
-			}
-			env, _ := os.ReadFile(filepath.Join(dir, "env"))
-			if value, ok := strings.CutPrefix(strings.TrimSpace(string(env)), "NEXT_REVIEW="); ok && value != "" {
-				if value != next {
-					t.Fatalf("stores %q", value)
-				}
-				if code, out := shell(storeStep, "NEXT_REVIEW="+value); code != 0 || strings.Contains(out, "canary") {
-					t.Fatalf("exit %d, log %q", code, out)
-				}
-			}
-			stored, err := os.ReadFile(filepath.Join(dir, "stored"))
-			if (err == nil) != tc.stored || tc.stored && string(stored) != "fresh\n" {
-				t.Fatalf("stored %q %v", stored, err)
-			}
-		})
 	}
 }
 

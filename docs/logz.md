@@ -22,5 +22,6 @@ List of supported Logz.io resources:
 
 *   `alert_notification_endpoints`
     * `logzio_endpoint`
+    * BigPanda, Datadog, Opsgenie, PagerDuty, ServiceNow and VictorOps endpoints are skipped, or rejected if selected by exact ID, because the provider requires their credential. The URLs of Slack and Microsoft Teams endpoints and the headers of custom ones are written, and can be credentials.
 *   `alerts`
     * `logzio_alert_v2`

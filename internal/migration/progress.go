@@ -3,6 +3,7 @@
 package migration
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/chenrui333/terraformer/internal/adoption"
 	"github.com/chenrui333/terraformer/internal/inventory"
+	"github.com/chenrui333/terraformer/internal/sorting"
 )
 
 // Observation is emitted only with explicit identity disclosure. Lineage
@@ -75,23 +77,66 @@ type fieldFinding struct {
 	kind, source, destination, field, outcome string
 }
 
+// assessment indexes one side by position in its nodes. A large review has far
+// more nodes and edges than anything else, so neither gets a copy of its keys.
 type assessment struct {
 	scope        *Observation
+	opposite     *Observation
 	coverage     map[string]string
-	objects      map[string]*Node
-	paired       map[string]string
-	owners       map[string][]string
-	positions    map[position]string
+	nodes        []Node
+	objects      map[string]int
+	paired       map[int]string
 	decisions    []string
 	fields       map[fieldFinding]int
-	dependencies map[string][]string
+	dependencies []dependency
 	reasons      []string
 	outcome      int
+}
+
+type dependency struct {
+	from, to int32 // positions in nodes
+	inferred int32 // 1 if the reference was not observed directly
+}
+
+// owners lists the lineages that claim a node, sorted. A lineage is empty if
+// its state had none.
+func (a *assessment) owners(n *Node) []string {
+	if len(n.States)+len(n.OtherStates) == 0 {
+		return nil
+	}
+	list := make([]string, 0, len(n.States)+len(n.OtherStates))
+	for _, state := range n.States {
+		list = append(list, a.scope.Lineages[state-1])
+	}
+	for _, state := range n.OtherStates {
+		lineage := a.opposite.Lineages[state-1]
+		if lineage != "" {
+			lineage = "other:" + lineage
+		}
+		list = append(list, lineage)
+	}
+	slices.Sort(list)
+	return list
+}
+
+func (a *assessment) object(key string) *Node {
+	if i, ok := a.objects[key]; ok {
+		return &a.nodes[i]
+	}
+	return nil
+}
+
+// sameDependencies compares by key, because positions belong to one review.
+func (a *assessment) sameDependencies(b *assessment) bool {
+	return slices.EqualFunc(a.dependencies, b.dependencies, func(x, y dependency) bool {
+		return x.inferred == y.inferred && a.nodes[x.from].Key == b.nodes[y.from].Key && a.nodes[x.to].Key == b.nodes[y.to].Key
+	})
 }
 
 const privateReviewLimit = 512 << 20
 
 var (
+	errTooLarge          = errors.New("private review exceeds the 512 MiB limit; reduce the review scope")
 	errInvalidAssessment = errors.New("expected a complete two-sided version 2 review with --show-identities and scoped observations")
 	errInconsistent      = errors.New("inconsistent private review: findings do not agree with the reported outcomes")
 )
@@ -123,21 +168,28 @@ var reviewDecoder = json.UnmarshalFromFunc(func(d *jsontext.Decoder, r *Report) 
 	return nil
 })
 
-func indexReview(r *Report, destination bool, opposite *Observation) (assessment, error) {
-	a := assessment{scope: r.Observation, coverage: map[string]string{}, objects: map[string]*Node{}, paired: map[string]string{}, owners: map[string][]string{}, positions: map[position]string{}, reasons: r.Reasons, outcome: r.ExitCode}
+func indexReview(r *Report, destination bool, opposite *Observation) (assessment, map[position]int, error) {
+	items := 0
+	for i := range r.Nodes {
+		if r.Nodes[i].Item != 0 {
+			items++
+		}
+	}
+	a := assessment{scope: r.Observation, opposite: opposite, coverage: map[string]string{}, nodes: r.Nodes, objects: make(map[string]int, items), reasons: r.Reasons, outcome: r.ExitCode}
+	positions := make(map[position]int, items)
 	slices.Sort(a.reasons)
 	if a.scope == nil || a.scope.Account == "" || a.scope.Region == "" || len(r.Coverage) == 0 || r.Nodes == nil || r.Reasons == nil {
-		return a, errInvalidAssessment
+		return a, nil, errInvalidAssessment
 	}
 	if a.scope.Partition == "" {
 		if a.scope.Region == "global" {
-			return a, errors.New("global inventory has no partition; rescan with --snapshot-version 2")
+			return a, nil, errors.New("global inventory has no partition; rescan with --snapshot-version 2")
 		}
-		return a, errors.New("private review is missing the AWS partition")
+		return a, nil, errors.New("private review is missing the AWS partition")
 	}
 	for _, c := range r.Coverage {
 		if _, exists := a.coverage[c.Type]; exists {
-			return a, errInvalidAssessment
+			return a, nil, errInvalidAssessment
 		}
 		status := c.Source
 		if destination {
@@ -152,37 +204,32 @@ func indexReview(r *Report, destination bool, opposite *Observation) (assessment
 		}
 		parts := strings.Split(n.Key, "/")
 		pos := position{n.Type, n.Item}
-		if len(parts) != 5 || parts[0] != "aws" || parts[2] != a.scope.Region || parts[3] != n.Type || parts[4] == "" || n.Item < 1 || a.objects[n.Key] != nil || a.positions[pos] != "" || a.coverage[n.Type] == "" || n.Reasons == nil {
-			return a, errInvalidAssessment
+		_, repeated := a.objects[n.Key]
+		_, occupied := positions[pos]
+		if len(parts) != 5 || parts[0] != "aws" || parts[2] != a.scope.Region || parts[3] != n.Type || parts[4] == "" || n.Item < 1 || repeated || occupied || a.coverage[n.Type] == "" || n.Reasons == nil {
+			return a, nil, errInvalidAssessment
 		}
 		if _, ok := inventory.Lookup(n.Type); !ok {
-			return a, errInvalidAssessment
+			return a, nil, errInvalidAssessment
 		}
-		a.objects[n.Key] = n
-		a.positions[pos] = n.Key
+		a.objects[n.Key] = i
+		positions[pos] = i
 		for _, state := range n.States {
 			if state < 1 || state > len(a.scope.Lineages) {
-				return a, errInvalidAssessment
+				return a, nil, errInvalidAssessment
 			}
-			a.owners[n.Key] = append(a.owners[n.Key], a.scope.Lineages[state-1])
 		}
 		for _, state := range n.OtherStates {
 			if opposite == nil || state < 1 || state > len(opposite.Lineages) {
-				return a, errInvalidAssessment
+				return a, nil, errInvalidAssessment
 			}
-			lineage := opposite.Lineages[state-1]
-			if lineage != "" {
-				lineage = "other:" + lineage
-			}
-			a.owners[n.Key] = append(a.owners[n.Key], lineage)
 		}
-		slices.Sort(a.owners[n.Key])
 	}
 	// Context nodes cannot substitute for an empty primary inventory.
 	if len(a.objects) == 0 && (a.outcome != 3 || !slices.Contains(a.reasons, "no_observations")) {
-		return a, errInvalidAssessment
+		return a, nil, errInvalidAssessment
 	}
-	return a, nil
+	return a, positions, nil
 }
 
 // PrivateReview is a validated, identity-bearing bilateral report ready to compare.
@@ -209,17 +256,25 @@ func ReadPrevious(input io.Reader) (PrivateReview, error) {
 	if err != nil {
 		return PrivateReview{}, err
 	}
-	for i, side := range []*Report{&r, r.Destination} {
-		if slices.ContainsFunc(side.Reasons, Blocks) != (side.ExitCode != 0) || !consistent(&r, side, i == 1) {
-			return PrivateReview{}, errInconsistent
+	if !r.agrees() {
+		return PrivateReview{}, errInconsistent
+	}
+	return PrivateReview{r, sides}, nil
+}
+
+// agrees reports whether the findings of both sides explain their outcomes.
+func (r *Report) agrees() bool {
+	for i, side := range []*Report{r, r.Destination} {
+		if slices.ContainsFunc(side.Reasons, Blocks) != (side.ExitCode != 0) || !consistent(r, side, i == 1) {
+			return false
 		}
 		for i := range side.Nodes {
 			if n := &side.Nodes[i]; n.Blocked != slices.ContainsFunc(n.Reasons, Blocks) || n.Blocked && n.Item != 0 && side.ExitCode == 0 {
-				return PrivateReview{}, errInconsistent
+				return false
 			}
 		}
 	}
-	return PrivateReview{r, sides}, nil
+	return true
 }
 
 // IndexReview prepares a report built in memory. It applies the checks of
@@ -278,7 +333,7 @@ func decodeReview(input io.Reader, r *Report, limit int64, extra ...*json.Unmars
 	var syntax *jsontext.SyntacticError
 	switch {
 	case limited.N == 0:
-		return [2]assessment{}, errors.New("private review exceeds the 512 MiB limit; reduce the review scope")
+		return [2]assessment{}, errTooLarge
 	case limited.failed:
 		return [2]assessment{}, errors.New("cannot read private review")
 	case errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.EOF):
@@ -297,36 +352,35 @@ func index(r *Report) ([2]assessment, error) {
 		return sides, errInvalidAssessment
 	}
 	reports := [2]*Report{r, r.Destination}
+	var positions [2]map[position]int
 	for i, report := range reports {
-		a, err := indexReview(report, i == 1, reports[1-i].Observation)
+		a, items, err := indexReview(report, i == 1, reports[1-i].Observation)
 		if err != nil {
 			return sides, err
 		}
-		sides[i] = a
+		sides[i], positions[i] = a, items
 	}
 	for i, report := range reports {
-		byNumber := make(map[int]string, len(report.Nodes))
-		for _, n := range report.Nodes {
-			if n.Number <= 0 || byNumber[n.Number] != "" || n.Key == "" {
-				return sides, errInvalidAssessment
-			}
-			byNumber[n.Number] = n.Key
+		numbered, err := numbers(report.Nodes)
+		if err != nil {
+			return sides, err
 		}
-		links := make(map[string][]string)
-		for _, e := range report.Edges {
-			from, to := byNumber[e.From], byNumber[e.To]
-			if from == "" || to == "" {
+		a := &sides[i]
+		a.dependencies = make([]dependency, len(report.Edges))
+		for j, e := range report.Edges {
+			from, ok := numbered(e.From)
+			to, found := numbered(e.To)
+			if !ok || !found {
 				return sides, errInvalidAssessment
 			}
+			a.dependencies[j] = dependency{from: from, to: to}
 			if e.Inferred {
-				to = "inferred:" + to
+				a.dependencies[j].inferred = 1
 			}
-			links[from] = append(links[from], to)
 		}
-		for _, list := range links {
-			slices.Sort(list)
-		}
-		sides[i].dependencies = links
+		sorting.Func(a.dependencies, func(x, y dependency) int {
+			return cmp.Or(strings.Compare(a.nodes[x.from].Key, a.nodes[y.from].Key), strings.Compare(a.nodes[x.to].Key, a.nodes[y.to].Key), cmp.Compare(x.inferred, y.inferred))
+		})
 		for _, d := range r.Decisions {
 			if d.Side != "source" && d.Side != "destination" || !validClass(d.Classification) || len(d.Fingerprint) != 64 {
 				return sides, errInvalidAssessment
@@ -334,38 +388,80 @@ func index(r *Report) ([2]assessment, error) {
 			if (d.Side == "destination") != (i == 1) {
 				continue
 			}
-			if d.Node != 0 && byNumber[d.Node] == "" {
+			if _, ok := numbered(d.Node); d.Node != 0 && !ok {
 				return sides, errInvalidAssessment
 			}
-			sides[i].decisions = append(sides[i].decisions, d.Classification+":"+d.Status+":"+d.Fingerprint)
+			a.decisions = append(a.decisions, d.Classification+":"+d.Status+":"+d.Fingerprint)
 		}
-		slices.Sort(sides[i].decisions)
+		slices.Sort(a.decisions)
 	}
 	// The outer report owns comparison findings. Match both endpoints by
 	// physical key, never by their positions in the original collections.
 	if len(r.Destination.Changes) != 0 {
 		return sides, errInvalidAssessment
 	}
+	// at returns the key of an endpoint, or "" if it was not observed.
+	at := func(i int, kind string, item int) string {
+		if node, ok := positions[i][position{kind, item}]; ok {
+			return sides[i].nodes[node].Key
+		}
+		return ""
+	}
 	if len(r.Changes) > 0 {
 		sides[0].fields = make(map[fieldFinding]int, len(r.Changes))
 		for _, change := range r.Changes {
-			left := sides[0].positions[position{change.Type, change.Left}]
-			right := sides[1].positions[position{change.Type, change.Right}]
+			left, right := at(0, change.Type, change.Left), at(1, change.Type, change.Right)
 			if change.Left != 0 && left == "" || change.Right != 0 && right == "" {
 				return sides, errInvalidAssessment
 			}
 			sides[0].fields[fieldFinding{change.Type, left, right, change.Field, change.Kind}]++
 		}
 	}
+	for i := range sides {
+		sides[i].paired = make(map[int]string, len(r.Matches))
+	}
 	for _, m := range r.Matches {
-		l, r := sides[0].positions[position{m.Type, m.Left}], sides[1].positions[position{m.Type, m.Right}]
-		if l == "" || r == "" || sides[0].paired[l] != "" || sides[1].paired[r] != "" {
+		left, okLeft := positions[0][position{m.Type, m.Left}]
+		right, okRight := positions[1][position{m.Type, m.Right}]
+		if !okLeft || !okRight || sides[0].paired[left] != "" || sides[1].paired[right] != "" {
 			return sides, errInvalidAssessment
 		}
-		sides[0].paired[l] = r
-		sides[1].paired[r] = l
+		sides[0].paired[left] = r.Destination.Nodes[right].Key
+		sides[1].paired[right] = r.Nodes[left].Key
 	}
 	return sides, nil
+}
+
+// numbers resolves node numbers to positions. They agree in every review that
+// this package builds, but a file may number its nodes differently.
+func numbers(nodes []Node) (func(int) (int32, bool), error) {
+	var index map[int]int32
+	for i := range nodes {
+		n := &nodes[i]
+		if n.Number <= 0 || n.Key == "" {
+			return nil, errInvalidAssessment
+		}
+		if index == nil && n.Number == i+1 {
+			continue
+		}
+		if index == nil {
+			index = make(map[int]int32, len(nodes))
+			for j := range nodes[:i] {
+				index[j+1] = int32(j)
+			}
+		}
+		if _, repeated := index[n.Number]; repeated {
+			return nil, errInvalidAssessment
+		}
+		index[n.Number] = int32(i)
+	}
+	return func(number int) (int32, bool) {
+		if index != nil {
+			i, ok := index[number]
+			return i, ok
+		}
+		return int32(number - 1), number > 0 && number <= len(nodes) //nolint:gosec // The size limit of a review bounds its nodes.
+	}, nil
 }
 
 // Diff never compares node numbers, stage numbers or state ordinals as IDs.
@@ -385,7 +481,7 @@ func Diff(before, after io.Reader, show bool) (Progress, error) {
 func (r PrivateReview) Compare(after PrivateReview, show bool) (Progress, error) {
 	p := Progress{Version: 1, Events: []Event{}}
 	for i, side := range []string{"source", "destination"} {
-		a, b := r.sides[i], after.sides[i]
+		a, b := &r.sides[i], &after.sides[i]
 		if a.scope.Account != b.scope.Account || a.scope.Region != b.scope.Region || a.scope.Partition != b.scope.Partition {
 			return Progress{}, errors.New("review scopes changed; compare the same accounts, regions and partitions")
 		}
@@ -413,7 +509,7 @@ func (r PrivateReview) Compare(after PrivateReview, show bool) (Progress, error)
 		if !slices.Equal(a.decisions, b.decisions) {
 			add("policy_changed", nil, 2)
 		}
-		if !maps.EqualFunc(a.dependencies, b.dependencies, slices.Equal[[]string]) {
+		if !a.sameDependencies(b) {
 			add("dependencies_changed", nil, 2)
 		}
 		if !maps.Equal(a.coverage, b.coverage) {
@@ -436,14 +532,21 @@ func (r PrivateReview) Compare(after PrivateReview, show bool) (Progress, error)
 			keys = append(keys, k)
 		}
 		for k := range b.objects {
-			if a.objects[k] == nil {
+			if _, ok := a.objects[k]; !ok {
 				keys = append(keys, k)
 			}
 		}
 		slices.Sort(keys)
 		for _, key := range keys {
-			x, y := a.objects[key], b.objects[key]
-			unknownLineage := slices.Contains(a.owners[key], "") || slices.Contains(b.owners[key], "")
+			x, y := a.object(key), b.object(key)
+			var before, now []string
+			if x != nil {
+				before = a.owners(x)
+			}
+			if y != nil {
+				now = b.owners(y)
+			}
+			unknownLineage := slices.Contains(before, "") || slices.Contains(now, "")
 			if unknownLineage {
 				if y != nil {
 					add("lineage_unverified", y, 3)
@@ -464,10 +567,10 @@ func (r PrivateReview) Compare(after PrivateReview, show bool) (Progress, error)
 				if b.coverage[y.Type] != inventory.Complete {
 					add("incomplete_evidence", y, 3)
 				}
-				if a.paired[key] != b.paired[key] {
+				if a.paired[a.objects[key]] != b.paired[b.objects[key]] {
 					add("mapping_evidence_changed", y, 2)
 				}
-				if x.Ownership != y.Ownership || !unknownLineage && !slices.Equal(a.owners[key], b.owners[key]) {
+				if x.Ownership != y.Ownership || !unknownLineage && !slices.Equal(before, now) {
 					add("ownership_changed", y, 2)
 				}
 				if x.Blocked && !y.Blocked && !stale && !unknownLineage && b.outcome == 0 && b.coverage[y.Type] == inventory.Complete && slices.Contains(y.Reasons, "ready_for_review") {

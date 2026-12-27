@@ -17,6 +17,11 @@ func (plan *ImportPlan) checkRetiredName(name string) error {
 	kind := strings.TrimPrefix(name, plan.Provider+"_")
 	var reason string
 	switch plan.Provider {
+	case "cloudflare":
+		switch kind {
+		case "filter", "firewall_rule", "rate_limit":
+			reason = "Cloudflare ended its API on June 15, 2025; import these rules as cloudflare_ruleset with --resources=ruleset"
+		}
 	case "github":
 		if kind == "organization_projects" || kind == "organization_project" {
 			reason = "GitHub removed Projects (classic); github_organization_project cannot read Projects V2"

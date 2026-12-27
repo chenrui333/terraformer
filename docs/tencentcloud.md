@@ -36,6 +36,7 @@ List of supported TencentCloud services:
      * `tencentcloud_cbs_storage_attachment`
 *    `cdn`
      * `tencentcloud_cdn_domain`
+     * Domains with private origin keys or URL signature keys are skipped, or rejected if selected by exact name. Tencent Cloud can mask a key, and Terraform would store the mask as the key.
 *    `cfs`
      * `tencentcloud_cfs_file_system`
 *    `clb`

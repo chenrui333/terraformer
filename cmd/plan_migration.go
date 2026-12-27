@@ -58,7 +58,7 @@ func (plan *ImportPlan) checkSelectors() error {
 		resource = azuremigration.CheckResource
 	case "google", "google-beta":
 		service, resource = gcpmigration.CheckSelector, gcpmigration.CheckSelector
-	case "github", "gitlab", "keycloak", "ibm", "vault", "okta", "rabbitmq", "tencentcloud":
+	case "cloudflare", "github", "gitlab", "keycloak", "ibm", "vault", "okta", "rabbitmq", "tencentcloud":
 		service, resource = plan.checkRetiredName, plan.checkRetiredName
 	case "datadog":
 		service, resource = migration.CheckService, migration.CheckService
@@ -174,6 +174,8 @@ func checkAWSPlanResource(name string) error {
 		return errors.New("aws_connect_bot_association used retired Lex V1 bots; regenerate the Connect plan without that association in a new output directory")
 	case name == "main_route_table_association":
 		return errors.New("aws_main_route_table_association cannot recover the original main route table; back up state, stop managing the association without destroying it, then regenerate the plan in a new output directory")
+	case name == "appsync_api_key":
+		return errors.New("the ID of aws_appsync_api_key is the key itself; secure old files, rotate the key and regenerate the plan in a new output directory")
 	case strings.HasPrefix(name, "media_store_"):
 		family = "media_store"
 	case family == "wafregional":

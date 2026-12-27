@@ -55,6 +55,7 @@ func (g *TeamGenerator) createTeamMembershipResources(client *pagerduty.Client) 
 
 		memberOptions := pagerduty.GetMembersOptions{}
 		for _, team := range resp.Teams {
+			//listcheck:allow More the SDK follows the pages and leaves More unset
 			members, _, err := client.Teams.GetMembers(team.ID, &memberOptions)
 
 			if err != nil {

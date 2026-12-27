@@ -35,21 +35,9 @@ func (g *AppSWAGenerator) InitResources() error {
 		return err
 	}
 
-	appList, resp, err := client.ApplicationAPI.ListApplications(ctx).Execute()
+	allApplications, err := collectPages(client.ApplicationAPI.ListApplications(ctx).Execute())
 	if err != nil {
 		return fmt.Errorf("error listing applications: %w", err)
-	}
-
-	allApplications := appList
-
-	for resp.HasNextPage() {
-		var nextAppList []okta.ListApplications200ResponseInner
-		resp, err = resp.Next(&nextAppList)
-		if err != nil {
-			return fmt.Errorf("error fetching next page: %w", err)
-		}
-
-		allApplications = append(allApplications, nextAppList...)
 	}
 
 	g.Resources = g.createResources(allApplications)

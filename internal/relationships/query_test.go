@@ -58,11 +58,11 @@ func TestGraphQuery(t *testing.T) {
 			slices.Reverse(want)
 		}
 		r := query(relationships.Query{Root: want[0], To: want[2], Depth: &two, Reverse: reverse}, left, start, end)
-		if !slices.Equal(r.Path, want) || r.Edges.Len() != 4 || !slices.Contains(slices.Collect(r.Edges.All()), relationships.Reference{From: left, To: end, Relation: "peer", Inferred: true, CrossAccount: true}) || !reflect.DeepEqual(r.MigrationOrder, []relationships.Group{{Members: []string{left, start}, Cycle: true}}) {
+		if !slices.Equal(r.Path, want) || r.Edges.Len() != 4 || !slices.Contains(slices.Collect(r.Edges.All()), relationships.Reference{From: left, To: end, Relation: "peer", Inferred: true, CrossAccount: true}) || !reflect.DeepEqual(r.MigrationOrder.Groups(), []relationships.Group{{Members: []string{left, start}, Cycle: true}}) {
 			t.Fatalf("reverse=%t: %+v", reverse, r)
 		}
 	}
-	if r := query(relationships.Query{Root: end, To: end, Depth: &zero}, end); !slices.Equal(r.Path, []string{end}) || len(r.MigrationOrder) != 0 {
+	if r := query(relationships.Query{Root: end, To: end, Depth: &zero}, end); !slices.Equal(r.Path, []string{end}) || r.MigrationOrder.Len() != 0 {
 		t.Fatal(r)
 	}
 	for _, q := range []relationships.Query{{Root: start, To: end, Depth: &one}, {Root: end, To: start}, {Root: start, To: prefix + "alone"}, {Root: start, To: "unknown"}} {
@@ -110,7 +110,7 @@ func TestGraphQueryHiddenDependencies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(report.MigrationOrder, tc.want) || len(report.Nodes) != 3 ||
+			if !reflect.DeepEqual(report.MigrationOrder.Groups(), tc.want) || len(report.Nodes) != 3 ||
 				slices.ContainsFunc(slices.Collect(report.Edges.All()), func(e relationships.Reference) bool { return e.From == prefix+"x" || e.To == prefix+"x" }) {
 				t.Fatalf("got %+v, want order %+v without x", report, tc.want)
 			}
@@ -124,7 +124,7 @@ func TestGraphMermaidLabels(t *testing.T) {
 		Coverage:       map[string]string{"scope\nother": "denied"},
 		Nodes:          []relationships.Node{{Key: key, Ownership: "unknown"}},
 		Edges:          relationships.ReferencesOf(relationships.Reference{From: key, To: key, Relation: "a|\"\n<b>%%", Inferred: true}),
-		MigrationOrder: []relationships.Group{{Members: []string{key}, Cycle: true}},
+		MigrationOrder: relationships.OrderOf(relationships.Group{Members: []string{key}, Cycle: true}),
 	}
 	var out strings.Builder
 	if err := r.Mermaid(&out); err != nil {

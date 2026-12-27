@@ -65,3 +65,10 @@ func (g *LoadBalancerGenerator) InitResources() error {
 	g.Resources = g.createResources(output)
 	return nil
 }
+
+// PostConvertHook leaves out numbers that apply only to cookie sessions and to
+// failover between regions.
+func (g *LoadBalancerGenerator) PostConvertHook() error {
+	g.OmitZero("digitalocean_loadbalancer", "glb_settings.failover_threshold", "sticky_sessions.cookie_ttl_seconds")
+	return nil
+}

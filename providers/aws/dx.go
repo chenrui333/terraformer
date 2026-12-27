@@ -40,9 +40,13 @@ type directConnectGatewayAssociationsAPIClient interface {
 
 func (g *DirectConnectGenerator) getDirectConnectGateways(svc *directconnect.Client) error {
 	input := &directconnect.DescribeDirectConnectGatewaysInput{}
+	seen := awsPageTokens{}
 	for {
 		output, err := svc.DescribeDirectConnectGateways(context.TODO(), input)
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeDirectConnectGateways", output.NextToken, false); err != nil {
 			return err
 		}
 
@@ -63,24 +67,39 @@ func (g *DirectConnectGenerator) getDirectConnectGateways(svc *directconnect.Cli
 
 func (g *DirectConnectGenerator) getDirectConnectConnections(svc *directconnect.Client) error {
 	input := &directconnect.DescribeConnectionsInput{}
-	output, err := svc.DescribeConnections(context.TODO(), input)
-	if err != nil {
-		return err
-	}
-
-	for _, dx := range output.Connections {
-		if resource, ok := newDirectConnectConnectionResource(dx); ok {
-			g.Resources = append(g.Resources, resource)
+	seen := awsPageTokens{}
+	for {
+		output, err := svc.DescribeConnections(context.TODO(), input)
+		if err != nil {
+			return err
 		}
+		if err := seen.check("DescribeConnections", output.NextToken, false); err != nil {
+			return err
+		}
+
+		for _, dx := range output.Connections {
+			if resource, ok := newDirectConnectConnectionResource(dx); ok {
+				g.Resources = append(g.Resources, resource)
+			}
+		}
+
+		if !awsHasMorePages(output.NextToken) {
+			break
+		}
+		input.NextToken = output.NextToken
 	}
 	return nil
 }
 
 func (g *DirectConnectGenerator) getDirectConnectVirtualInterfaces(svc directConnectVirtualInterfacesAPIClient, currentAccountID string) error {
 	input := &directconnect.DescribeVirtualInterfacesInput{}
+	seen := awsPageTokens{}
 	for {
 		output, err := svc.DescribeVirtualInterfaces(context.TODO(), input)
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeVirtualInterfaces", output.NextToken, false); err != nil {
 			return err
 		}
 
@@ -119,9 +138,13 @@ func directConnectVirtualInterfaceResourceType(vif directconnecttypes.VirtualInt
 
 func (g *DirectConnectGenerator) getDirectConnectLags(svc *directconnect.Client) error {
 	input := &directconnect.DescribeLagsInput{}
+	seen := awsPageTokens{}
 	for {
 		output, err := svc.DescribeLags(context.TODO(), input)
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeLags", output.NextToken, false); err != nil {
 			return err
 		}
 		for _, lag := range output.Lags {
@@ -167,9 +190,13 @@ func (g *DirectConnectGenerator) getDirectConnectGatewayAssociationsForGateway(s
 	input := &directconnect.DescribeDirectConnectGatewayAssociationsInput{
 		DirectConnectGatewayId: aws.String(gatewayID),
 	}
+	seen := awsPageTokens{}
 	for {
 		output, err := svc.DescribeDirectConnectGatewayAssociations(context.TODO(), input)
 		if err != nil {
+			return err
+		}
+		if err := seen.check("DescribeDirectConnectGatewayAssociations", output.NextToken, false); err != nil {
 			return err
 		}
 		for _, association := range output.DirectConnectGatewayAssociations {
@@ -186,6 +213,12 @@ func (g *DirectConnectGenerator) getDirectConnectGatewayAssociationsForGateway(s
 		input.NextToken = output.NextToken
 	}
 	return nil
+}
+
+// Names of connections, LAGs and virtual interfaces need not be unique.
+func (g *DirectConnectGenerator) PostRefreshCleanup() {
+	g.Service.PostRefreshCleanup()
+	resolveAWSAddressCollisions(g.Resources)
 }
 
 func newDirectConnectConnectionResource(connection directconnecttypes.Connection) (terraformutils.Resource, bool) {
@@ -421,5 +454,22 @@ func (g *DirectConnectGenerator) InitResources() error {
 		return err
 	}
 
+	return nil
+}
+
+// PostConvertHook leaves out the BGP keys, which AWS returns in plain text and
+// the provider does not mark sensitive. The field is computed, so a plan does
+// not replace the interface when the configuration omits it.
+func (g *DirectConnectGenerator) PostConvertHook() error {
+	for i := range g.Resources {
+		r := &g.Resources[i]
+		switch r.InstanceInfo.Type {
+		case directConnectPrivateVirtualInterfaceResourceType, directConnectPublicVirtualInterfaceResourceType,
+			directConnectTransitVirtualInterfaceResourceType:
+			if err := r.RemoveAttribute("bgp_auth_key"); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }

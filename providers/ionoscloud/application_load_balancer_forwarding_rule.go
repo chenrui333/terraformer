@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 )
 
 type ALBForwardingRuleGenerator struct {
@@ -21,17 +22,10 @@ func (g *ALBForwardingRuleGenerator) InitResources() error {
 		return err
 	}
 	for _, datacenter := range datacenters {
-		applicationLoadBalancerResponse, _, err := cloudAPIClient.ApplicationLoadBalancersApi.DatacentersApplicationloadbalancersGet(context.TODO(), *datacenter.Id).Depth(1).Execute()
+		applicationLoadBalancers, err := helpers.AllItems(cloudAPIClient.ApplicationLoadBalancersApi.DatacentersApplicationloadbalancersGet(context.TODO(), *datacenter.Id).Depth(1), (*ionoscloud.ApplicationLoadBalancers).GetItems, (*ionoscloud.ApplicationLoadBalancers).GetLinks)
 		if err != nil {
 			return err
 		}
-		if applicationLoadBalancerResponse.Items == nil {
-			log.Printf(
-				"[WARNING] expected a response containing application load balancers but received 'nil' instead, skipping search for datacenter with ID: %v",
-				*datacenter.Id)
-			continue
-		}
-		applicationLoadBalancers := *applicationLoadBalancerResponse.Items
 		for _, applicationLoadBalancer := range applicationLoadBalancers {
 			if applicationLoadBalancer.Properties == nil || applicationLoadBalancer.Properties.Name == nil {
 				log.Printf(
@@ -66,5 +60,11 @@ func (g *ALBForwardingRuleGenerator) InitResources() error {
 			}
 		}
 	}
+	return nil
+}
+
+// PostConvertHook leaves out the status code of rules that send no response.
+func (g *ALBForwardingRuleGenerator) PostConvertHook() error {
+	g.OmitZero("ionoscloud_application_loadbalancer_forwardingrule", "http_rules.status_code")
 	return nil
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	logging "github.com/ionos-cloud/sdk-go-logging"
 )
 
 type LoggingPipelineGenerator struct {
@@ -17,15 +18,10 @@ func (g *LoggingPipelineGenerator) InitResources() error {
 	loggingAPIClient := client.LoggingAPIClient
 	resourceType := "ionoscloud_logging_pipeline"
 
-	response, _, err := loggingAPIClient.PipelinesApi.PipelinesGet(context.TODO()).Execute()
+	pipelines, err := helpers.AllItems(loggingAPIClient.PipelinesApi.PipelinesGet(context.TODO()), (*logging.PipelineReadList).GetItems, (*logging.PipelineReadList).GetLinks)
 	if err != nil {
 		return err
 	}
-	if response.Items == nil {
-		log.Printf("[WARNING] expected a response containing pipelines, but received 'nil' instead")
-		return nil
-	}
-	pipelines := *response.Items
 	for _, pipeline := range pipelines {
 		if pipeline.Properties == nil || pipeline.Properties.Name == nil {
 			log.Printf("[WARNING] 'nil' values in the response for the pipeline with ID: %v, skipping this resource", *pipeline.Id)

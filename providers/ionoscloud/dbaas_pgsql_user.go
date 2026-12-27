@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	dbaas "github.com/ionos-cloud/sdk-go-dbaas-postgres"
 )
 
 type DBaaSPgSQLUserGenerator struct {
@@ -17,24 +18,15 @@ func (g *DBaaSPgSQLUserGenerator) InitResources() error {
 	dbaasPgSQLClient := client.DBaaSPgSQLApiClient
 	resourceType := "ionoscloud_pg_user"
 
-	response, _, err := dbaasPgSQLClient.ClustersApi.ClustersGet(context.TODO()).Execute()
+	clusters, err := helpers.AllItems(dbaasPgSQLClient.ClustersApi.ClustersGet(context.TODO()), (*dbaas.ClusterList).GetItems, (*dbaas.ClusterList).GetLinks)
 	if err != nil {
 		return err
 	}
-	if response.Items == nil {
-		log.Printf("[WARNING] expected a response containing PgSQL DB clusters but received 'nil' instead")
-	}
-	clusters := *response.Items
 	for _, cluster := range clusters {
-		usersResponse, _, err := dbaasPgSQLClient.UsersApi.UsersList(context.TODO(), *cluster.Id).Execute()
+		users, err := helpers.AllItems(dbaasPgSQLClient.UsersApi.UsersList(context.TODO(), *cluster.Id), (*dbaas.UserList).GetItems, (*dbaas.UserList).GetLinks)
 		if err != nil {
 			return err
 		}
-		if usersResponse.Items == nil {
-			log.Printf("[WARNING] expected a response containing PgSQL users but received 'nil' instead, skipping search for PgSQL cluster with ID: %v", *cluster.Id)
-			continue
-		}
-		users := *usersResponse.Items
 		for _, user := range users {
 			if user.Properties == nil || user.Properties.Username == nil {
 				log.Printf("[WARNING] 'nil' values in the response for PgSQL user, skipping this resource")

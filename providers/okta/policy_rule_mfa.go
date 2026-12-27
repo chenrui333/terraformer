@@ -44,12 +44,17 @@ func (g *MFAPolicyRuleGenerator) InitResources() error {
 		return err
 	}
 
+	ctx, rules, err := g.APISupplementClient()
+	if err != nil {
+		return err
+	}
+
 	for _, policy := range mfaPolicies {
 		policySummary, ok := oktaPolicySummaryFromListPolicy(policy)
 		if !ok {
 			continue
 		}
-		output, err := getMFAPolicyRules(g, policySummary.ID)
+		output, err := listPolicyRules(ctx, rules, policySummary.ID)
 		if err != nil {
 			return err
 		}
@@ -59,27 +64,4 @@ func (g *MFAPolicyRuleGenerator) InitResources() error {
 
 	g.Resources = resources
 	return nil
-}
-
-func getMFAPolicyRules(g *MFAPolicyRuleGenerator, policyID string) ([]sdk.SdkPolicyRule, error) {
-	ctx, client, e := g.APISupplementClient()
-	if e != nil {
-		return nil, e
-	}
-
-	output, resp, err := client.ListPolicyRules(ctx, policyID)
-	if err != nil {
-		return nil, err
-	}
-
-	for resp.HasNextPage() {
-		var nextPolicySet []sdk.SdkPolicyRule
-		resp, err = resp.Next(ctx, &nextPolicySet)
-		if err != nil {
-			return nil, err
-		}
-		output = append(output, nextPolicySet...)
-	}
-
-	return output, nil
 }

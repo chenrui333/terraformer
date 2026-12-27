@@ -35,18 +35,9 @@ func getApplications(ctx context.Context, client *okta.APIClient, signOnMode str
 }
 
 func getAllApplications(ctx context.Context, client *okta.APIClient) ([]okta.ListApplications200ResponseInner, error) {
-	apps, resp, err := client.ApplicationAPI.ListApplications(ctx).Execute()
+	apps, err := collectPages(client.ApplicationAPI.ListApplications(ctx).Execute())
 	if err != nil {
 		return nil, err
-	}
-
-	for resp.HasNextPage() {
-		var nextAppSet []okta.ListApplications200ResponseInner
-		resp, err = resp.Next(&nextAppSet)
-		if err != nil {
-			return nil, err
-		}
-		apps = append(apps, nextAppSet...)
 	}
 
 	var supportedApps []okta.ListApplications200ResponseInner

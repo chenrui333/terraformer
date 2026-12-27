@@ -497,7 +497,8 @@ func (g *RealmGenerator) PostConvertHook() error {
 
 		// Sort valid_redirect_uris and web_origins to get reproducible results for keycloak_openid_client resources
 		if r.InstanceInfo.Type == "keycloak_openid_client" {
-			if err := removeClientSecret(&g.Resources[i]); err != nil {
+			// The secret is optional and computed, so omitting it does not rotate it.
+			if err := g.Resources[i].RemoveAttribute("client_secret"); err != nil {
 				return err
 			}
 			if _, exist := r.Item["valid_redirect_uris"]; exist {

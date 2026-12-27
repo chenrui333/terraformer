@@ -6,12 +6,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/appsync"
 	appsynctypes "github.com/aws/aws-sdk-go-v2/service/appsync/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const (
@@ -133,7 +135,7 @@ func (g *AppSyncGenerator) graphQLAPIChildLoaders(svc *appsyncSDKReader, apiID s
 		}})
 	}
 	if g.shouldLoadAPIChildResourceType(appSyncAPIKeyResourceType, apiID) {
-		loaders = append(loaders, appSyncOptionalResourceLoader{types: []string{"aws_appsync_api_key"}, name: fmt.Sprintf("API keys for %s", apiID), load: func() error {
+		loaders = append(loaders, appSyncOptionalResourceLoader{types: []string{"aws_" + appSyncAPIKeyResourceType}, name: fmt.Sprintf("API keys for %s", apiID), load: func() error {
 			return g.addAPIKeys(svc, apiID)
 		}})
 	}
@@ -186,7 +188,12 @@ func (g *AppSyncGenerator) addAPICache(svc *appsyncSDKReader, apiID string) erro
 	return nil
 }
 
+// addAPIKeys only reports keys. The ID of a key is the key itself, so it would
+// appear in state, configuration addresses and import logs. The provider needs
+// the ID, so nothing can be left out. Never include it in a message.
 func (g *AppSyncGenerator) addAPIKeys(svc *appsyncSDKReader, apiID string) error {
+	const reason = "their resource ID is the key itself, which would be written to configuration and state"
+	skipped := 0
 	p := appsync.NewListApiKeysPaginator(svc, &appsync.ListApiKeysInput{ApiId: aws.String(apiID)})
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
@@ -198,11 +205,17 @@ func (g *AppSyncGenerator) addAPIKeys(svc *appsyncSDKReader, apiID string) error
 			if keyID == "" {
 				continue
 			}
-			resource := newAppSyncAPIKeyResource(apiID, keyID)
-			if g.shouldAppendAppSyncChildResource(appSyncAPIKeyResourceType, resource) {
-				g.Resources = append(g.Resources, resource)
+			if !g.shouldAppendAppSyncChildResource(appSyncAPIKeyResourceType, newAppSyncAPIKeyResource(apiID, keyID)) {
+				continue
 			}
+			if g.hasIDFilterFor(appSyncAPIKeyResourceType) {
+				return importreport.Guidance(fmt.Sprintf("cannot import API keys of AppSync API %q: %s", apiID, reason))
+			}
+			skipped++
 		}
+	}
+	if skipped != 0 {
+		log.Printf("Skipping %d API keys of AppSync API %q: %s", skipped, apiID, reason)
 	}
 	return nil
 }
@@ -409,11 +422,13 @@ func newAppSyncAPICacheResource(apiID string) terraformutils.Resource {
 	)
 }
 
+// newAppSyncAPIKeyResource only serves to match filters. The type is not spelled
+// out, because the gap inventory counts every spelled-out type as imported.
 func newAppSyncAPIKeyResource(apiID, keyID string) terraformutils.Resource {
 	return terraformutils.NewResource(
 		appSyncAPIKeyResourceID(apiID, keyID),
 		appSyncResourceName(apiID, "api-key", keyID),
-		"aws_appsync_api_key",
+		"aws_"+appSyncAPIKeyResourceType,
 		"aws",
 		map[string]string{"api_id": apiID},
 		appSyncAllowEmptyValues,

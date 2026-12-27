@@ -4,6 +4,7 @@ package relationships
 
 import (
 	"errors"
+	"iter"
 
 	"github.com/chenrui333/terraformer/internal/inventory"
 )
@@ -32,7 +33,7 @@ func Explore(snapshots []inventory.Snapshot, extra []Edge, q Query) (Report, err
 
 // Breadth-first layers and key-sorted neighbors break shortest-path ties
 // by the first differing key, independent of input order in either direction.
-func (q Query) traverse(nodes []Node, root, target uint32, adj neighbors) ([]bool, []string, error) {
+func (q Query) traverse(nodes []Node, root, target uint32, neighbors func(uint32) iter.Seq[uint32]) ([]bool, []string, error) {
 	seen := make([]bool, len(nodes))
 	seen[root] = true
 	var parent []uint32
@@ -56,7 +57,7 @@ func (q Query) traverse(nodes []Node, root, target uint32, adj neighbors) ([]boo
 			break
 		}
 		for _, v := range layer {
-			for _, w := range adj.at(v) {
+			for w := range neighbors(v) {
 				if seen[w] {
 					continue
 				}
@@ -76,7 +77,7 @@ func (q Query) traverse(nodes []Node, root, target uint32, adj neighbors) ([]boo
 }
 
 // Keep the immediate evidence for each match, but never expand the scope.
-func (q Query) filter(nodes []Node, back neighbors, scope []bool) []bool {
+func (q Query) filter(nodes []Node, back incoming, scope []bool) []bool {
 	keep := make([]bool, len(nodes))
 	for i, node := range nodes {
 		if scope != nil && !scope[i] || q.SharedOnly && node.Dependents < 2 || q.UnresolvedOnly && !node.Unresolved {

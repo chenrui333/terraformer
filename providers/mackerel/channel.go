@@ -14,29 +14,25 @@ type ChannelGenerator struct {
 	MackerelService
 }
 
-func (g *ChannelGenerator) createResources(channels []*mackerel.Channel) []terraformutils.Resource {
+// The provider requires the URL of these channels, which Mackerel returns in
+// full. Anyone who knows such a URL can post to the channel.
+const channelURLReason = "its URL can be a credential, and would be written to configuration and state"
+
+func (g *ChannelGenerator) createResources(channels []*mackerel.Channel) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
 	for _, channel := range channels {
-		if channel.Type != "email" && channel.Type != "slack" && channel.Type != "webhook" {
-			continue
-		}
-
-		if channel.Type == "email" {
+		switch channel.Type {
+		case "email":
 			if channel.Events != nil {
-				events := *channel.Events
-				for _, event := range events {
-					if event != "alert" && event != "alertGroup" {
-						continue
-					}
-				}
-			} else {
-				continue
+				resources = append(resources, g.createResource(channel.ID))
+			}
+		case "slack", "webhook", "google-chat":
+			if err := g.SkipResource("mackerel_channel", channel.ID, channelURLReason); err != nil {
+				return nil, err
 			}
 		}
-
-		resources = append(resources, g.createResource(channel.ID))
 	}
-	return resources
+	return resources, nil
 }
 
 func (g *ChannelGenerator) createResource(channelID string) terraformutils.Resource {
@@ -58,6 +54,10 @@ func (g *ChannelGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	g.Resources = append(g.Resources, g.createResources(channels)...)
+	resources, err := g.createResources(channels)
+	if err != nil {
+		return err
+	}
+	g.Resources = append(g.Resources, resources...)
 	return nil
 }

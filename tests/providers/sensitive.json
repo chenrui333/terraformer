@@ -1,0 +1,1029 @@
+{
+  "marked": {
+    "auth0": {
+      "auth0_action": {
+        "secrets.value": "unread"
+      },
+      "auth0_client": {
+        "addons.azure_blob.storage_access_key": "skipped",
+        "addons.azure_sb.sas_key": "skipped",
+        "addons.firebase.private_key": "skipped",
+        "addons.firebase.private_key_id": "skipped",
+        "addons.firebase.secret": "skipped",
+        "addons.layer.key_id": "skipped",
+        "addons.layer.private_key": "skipped",
+        "addons.salesforce_api.client_id": "not-secret",
+        "addons.salesforce_api.principal": "not-secret",
+        "addons.salesforce_sandbox_api.client_id": "not-secret",
+        "addons.salesforce_sandbox_api.principal": "not-secret",
+        "addons.sap_api.service_password": "skipped",
+        "addons.wams.master_key": "skipped"
+      },
+      "auth0_hook": {
+        "secrets": "unread"
+      },
+      "auth0_log_stream": {
+        "sink.datadog_api_key": "skipped",
+        "sink.http_authorization": "skipped",
+        "sink.mixpanel_service_account_password": "unread",
+        "sink.segment_write_key": "skipped",
+        "sink.splunk_token": "skipped"
+      },
+      "auth0_rule_config": {
+        "value": "unread"
+      },
+      "auth0_user": {
+        "password": "unread"
+      }
+    },
+    "aws": {
+      "aws_acm_certificate": {
+        "private_key": "unread"
+      },
+      "aws_api_gateway_api_key": {
+        "value": "cleared"
+      },
+      "aws_appconfig_configuration_profile": {
+        "validator.content": "documented"
+      },
+      "aws_appconfig_hosted_configuration_version": {
+        "content": "documented"
+      },
+      "aws_codepipeline_webhook": {
+        "authentication_configuration.secret_token": "skipped"
+      },
+      "aws_connect_user": {
+        "password": "unread"
+      },
+      "aws_db_instance": {
+        "password": "unread"
+      },
+      "aws_dms_certificate": {
+        "certificate_pem": "not-secret",
+        "certificate_wallet": "documented"
+      },
+      "aws_dms_endpoint": {
+        "kafka_settings.sasl_password": "unread",
+        "kafka_settings.ssl_client_key_password": "skipped",
+        "oracle_settings.asm_password": "unread",
+        "oracle_settings.security_db_encryption": "unread",
+        "password": "unread",
+        "redis_settings.auth_password": "unread"
+      },
+      "aws_docdb_cluster": {
+        "master_password": "unread"
+      },
+      "aws_elasticache_replication_group": {
+        "auth_token": "unread"
+      },
+      "aws_elasticache_user": {
+        "authentication_mode.passwords": "unread",
+        "passwords": "unread"
+      },
+      "aws_elasticsearch_domain": {
+        "advanced_security_options.master_user_options.master_user_password": "unread"
+      },
+      "aws_emr_cluster": {
+        "kerberos_attributes.ad_domain_join_password": "unread",
+        "kerberos_attributes.cross_realm_trust_principal_password": "unread",
+        "kerberos_attributes.kdc_admin_password": "unread"
+      },
+      "aws_glue_connection": {
+        "athena_properties": "skipped",
+        "authentication_configuration.basic_authentication_credentials.password": "skipped",
+        "authentication_configuration.custom_authentication_credentials": "skipped",
+        "authentication_configuration.oauth2_properties.authorization_code_properties.authorization_code": "skipped",
+        "authentication_configuration.oauth2_properties.oauth2_credentials.access_token": "skipped",
+        "authentication_configuration.oauth2_properties.oauth2_credentials.jwt_token": "skipped",
+        "authentication_configuration.oauth2_properties.oauth2_credentials.refresh_token": "skipped",
+        "authentication_configuration.oauth2_properties.oauth2_credentials.user_managed_client_application_client_secret": "skipped",
+        "authentication_configuration.oauth2_properties.token_url_parameters_map": "skipped",
+        "connection_properties": "skipped"
+      },
+      "aws_glue_job": {
+        "source_control_details.auth_token": "unread"
+      },
+      "aws_kinesis_firehose_delivery_stream": {
+        "http_endpoint_configuration.access_key": "unread",
+        "redshift_configuration.password": "unread",
+        "snowflake_configuration.key_passphrase": "unread",
+        "snowflake_configuration.private_key": "unread"
+      },
+      "aws_lb_listener": {
+        "default_action.authenticate_oidc.client_secret": "unread"
+      },
+      "aws_lb_listener_rule": {
+        "action.authenticate_oidc.client_secret": "skipped"
+      },
+      "aws_mwaa_environment": {
+        "airflow_configuration_options": "documented"
+      },
+      "aws_opensearch_domain": {
+        "advanced_security_options.master_user_options.master_user_password": "unread"
+      },
+      "aws_opensearch_domain_saml_options": {
+        "saml_options.master_user_name": "unread"
+      },
+      "aws_rds_cluster": {
+        "master_password": "unread"
+      },
+      "aws_redshift_cluster": {
+        "master_password": "unread"
+      },
+      "aws_redshiftserverless_namespace": {
+        "admin_user_password": "unread",
+        "admin_username": "not-secret"
+      },
+      "aws_s3_bucket_object_lock_configuration": {
+        "token": "unread"
+      },
+      "aws_s3_bucket_replication_configuration": {
+        "token": "unread"
+      },
+      "aws_sagemaker_workforce": {
+        "oidc_config.client_secret": "unread"
+      },
+      "aws_sesv2_email_identity": {
+        "dkim_signing_attributes.domain_signing_private_key": "unread"
+      },
+      "aws_ssm_maintenance_window_task": {
+        "task_invocation_parameters.lambda_parameters.payload": "documented",
+        "task_invocation_parameters.step_functions_parameters.input": "documented"
+      },
+      "aws_ssm_parameter": {
+        "value": "skipped"
+      },
+      "aws_verifiedaccess_trust_provider": {
+        "native_application_oidc_options.client_secret": "skipped",
+        "oidc_options.client_secret": "skipped"
+      },
+      "aws_vpn_connection": {
+        "tunnel1_preshared_key": "cleared",
+        "tunnel2_preshared_key": "cleared"
+      }
+    },
+    "azuread": {
+      "azuread_user": {
+        "password": "unread"
+      }
+    },
+    "azurerm": {
+      "azurerm_analysis_services_server": {
+        "backup_blob_container_uri": "unread"
+      },
+      "azurerm_application_gateway": {
+        "ssl_certificate.data": "unread",
+        "ssl_certificate.password": "unread",
+        "trusted_client_certificate.data": "not-secret",
+        "trusted_root_certificate.data": "unread"
+      },
+      "azurerm_container_group": {
+        "container.secure_environment_variables": "unread",
+        "container.volume.secret": "unread",
+        "container.volume.storage_account_key": "unread",
+        "diagnostics.log_analytics.workspace_key": "unread",
+        "image_registry_credential.password": "unread",
+        "init_container.secure_environment_variables": "unread",
+        "init_container.volume.secret": "unread",
+        "init_container.volume.storage_account_key": "unread"
+      },
+      "azurerm_data_factory_integration_runtime_azure_ssis": {
+        "catalog_info.administrator_password": "unread",
+        "custom_setup_script.sas_token": "unread",
+        "express_custom_setup.command_key.password": "unread",
+        "express_custom_setup.component.license": "unread"
+      },
+      "azurerm_data_factory_linked_service_azure_blob_storage": {
+        "connection_string": "unread",
+        "sas_uri": "unread",
+        "service_endpoint": "not-secret"
+      },
+      "azurerm_data_factory_linked_service_azure_databricks": {
+        "access_token": "unread"
+      },
+      "azurerm_data_factory_linked_service_azure_file_storage": {
+        "connection_string": "unread",
+        "password": "unread"
+      },
+      "azurerm_data_factory_linked_service_azure_function": {
+        "key": "unread"
+      },
+      "azurerm_data_factory_linked_service_azure_table_storage": {
+        "connection_string": "unread"
+      },
+      "azurerm_data_factory_linked_service_cosmosdb": {
+        "account_key": "unread",
+        "connection_string": "unread"
+      },
+      "azurerm_data_factory_linked_service_data_lake_storage_gen2": {
+        "service_principal_key": "unread",
+        "storage_account_key": "unread"
+      },
+      "azurerm_data_factory_linked_service_kusto": {
+        "service_principal_key": "unread"
+      },
+      "azurerm_data_factory_linked_service_odata": {
+        "basic_authentication.password": "unread"
+      },
+      "azurerm_data_factory_linked_service_sftp": {
+        "password": "unread",
+        "private_key_content_base64": "unread",
+        "private_key_passphrase": "unread"
+      },
+      "azurerm_data_factory_linked_service_web": {
+        "password": "unread"
+      },
+      "azurerm_linux_virtual_machine": {
+        "admin_password": "unread",
+        "custom_data": "unread"
+      },
+      "azurerm_linux_web_app": {
+        "auth_settings.active_directory.client_secret": "cleared",
+        "auth_settings.facebook.app_secret": "cleared",
+        "auth_settings.github.client_secret": "cleared",
+        "auth_settings.google.client_secret": "cleared",
+        "auth_settings.microsoft.client_secret": "cleared",
+        "auth_settings.twitter.consumer_secret": "cleared",
+        "backup.storage_account_url": "cleared",
+        "connection_string.value": "cleared",
+        "logs.http_logs.azure_blob_storage.sas_url": "cleared",
+        "site_config.application_stack.docker_registry_password": "cleared",
+        "storage_account.access_key": "cleared"
+      },
+      "azurerm_mssql_database": {
+        "import.administrator_login_password": "unread",
+        "import.storage_key": "unread",
+        "threat_detection_policy.storage_account_access_key": "unread"
+      },
+      "azurerm_mssql_server": {
+        "administrator_login_password": "unread"
+      },
+      "azurerm_redis_cache": {
+        "redis_configuration.aof_storage_connection_string_0": "unread",
+        "redis_configuration.aof_storage_connection_string_1": "unread",
+        "redis_configuration.rdb_storage_connection_string": "unread"
+      },
+      "azurerm_synapse_workspace": {
+        "sql_administrator_login_password": "unread"
+      },
+      "azurerm_virtual_machine_scale_set": {
+        "extension.protected_settings": "unread",
+        "os_profile.admin_password": "unread",
+        "os_profile_windows_config.additional_unattend_config.content": "unread"
+      },
+      "azurerm_windows_virtual_machine": {
+        "additional_unattend_content.content": "unread",
+        "admin_password": "unread",
+        "custom_data": "unread"
+      },
+      "azurerm_windows_web_app": {
+        "auth_settings.active_directory.client_secret": "cleared",
+        "auth_settings.facebook.app_secret": "cleared",
+        "auth_settings.github.client_secret": "cleared",
+        "auth_settings.google.client_secret": "cleared",
+        "auth_settings.microsoft.client_secret": "cleared",
+        "auth_settings.twitter.consumer_secret": "cleared",
+        "backup.storage_account_url": "cleared",
+        "connection_string.value": "cleared",
+        "logs.http_logs.azure_blob_storage.sas_url": "cleared",
+        "site_config.application_stack.docker_registry_password": "cleared",
+        "storage_account.access_key": "cleared"
+      }
+    },
+    "cloudflare": {
+      "cloudflare_custom_hostname": {
+        "ssl.custom_cert_bundle.custom_key": "unread",
+        "ssl.custom_key": "unread"
+      },
+      "cloudflare_logpush_job": {
+        "destination_conf": "unread",
+        "ownership_challenge": "unread"
+      },
+      "cloudflare_magic_wan_ipsec_tunnel": {
+        "psk": "unread"
+      },
+      "cloudflare_mtls_certificate": {
+        "private_key": "unread"
+      },
+      "cloudflare_notification_policy_webhooks": {
+        "secret": "unread"
+      },
+      "cloudflare_pages_project": {
+        "build_config.web_analytics_token": "not-secret",
+        "deployment_configs.preview.env_vars.value": "documented",
+        "deployment_configs.production.env_vars.value": "documented"
+      },
+      "cloudflare_r2_data_catalog": {
+        "credential.token": "unread"
+      },
+      "cloudflare_zero_trust_access_application": {
+        "scim_config.authentication.client_secret": "skipped",
+        "scim_config.authentication.password": "skipped",
+        "scim_config.authentication.token": "skipped"
+      },
+      "cloudflare_zero_trust_access_identity_provider": {
+        "config.client_secret": "unread"
+      },
+      "cloudflare_zero_trust_tunnel_cloudflared": {
+        "tunnel_secret": "unread"
+      }
+    },
+    "commercetools": {
+      "commercetools_api_extension": {
+        "destination.access_secret": "unread"
+      },
+      "commercetools_subscription": {
+        "destination.access_key": "unread",
+        "destination.access_secret": "unread"
+      }
+    },
+    "datadog": {
+      "datadog_integration_aws_account": {
+        "auth_config.aws_auth_config_keys.secret_access_key": "skipped"
+      },
+      "datadog_integration_azure": {
+        "client_secret": "unread"
+      },
+      "datadog_integration_gcp": {
+        "private_key": "unread"
+      },
+      "datadog_integration_pagerduty": {
+        "api_token": "unread"
+      },
+      "datadog_integration_pagerduty_service_object": {
+        "service_key": "unread"
+      },
+      "datadog_synthetics_global_variable": {
+        "value": "not-secret"
+      },
+      "datadog_synthetics_private_location": {
+        "api_key": "unread"
+      },
+      "datadog_synthetics_test": {
+        "api_step.request_basicauth.access_key": "skipped",
+        "api_step.request_basicauth.client_secret": "skipped",
+        "api_step.request_basicauth.password": "skipped",
+        "api_step.request_basicauth.secret": "skipped",
+        "api_step.request_basicauth.secret_key": "skipped",
+        "api_step.request_client_certificate.cert.content": "unread",
+        "api_step.request_client_certificate.key.content": "unread",
+        "options_list.rum_settings.client_token_id": "not-secret",
+        "request_basicauth.access_key": "skipped",
+        "request_basicauth.client_secret": "skipped",
+        "request_basicauth.password": "skipped",
+        "request_basicauth.secret": "skipped",
+        "request_basicauth.secret_key": "skipped",
+        "request_client_certificate.cert.content": "unread",
+        "request_client_certificate.key.content": "unread"
+      },
+      "datadog_workflow_automation": {
+        "webhook_secret": "unread"
+      }
+    },
+    "digitalocean": {
+      "digitalocean_certificate": {
+        "private_key": "unread"
+      }
+    },
+    "fastly": {
+      "fastly_service_compute": {
+        "backend.ssl_client_cert": "skipped",
+        "backend.ssl_client_key": "skipped",
+        "logging_bigquery.email": "skipped",
+        "logging_bigquery.secret_key": "skipped",
+        "logging_blobstorage.sas_token": "skipped",
+        "logging_cloudfiles.access_key": "skipped",
+        "logging_datadog.token": "skipped",
+        "logging_digitalocean.access_key": "skipped",
+        "logging_digitalocean.secret_key": "skipped",
+        "logging_elasticsearch.password": "skipped",
+        "logging_elasticsearch.tls_client_key": "skipped",
+        "logging_ftp.password": "skipped",
+        "logging_gcs.secret_key": "skipped",
+        "logging_googlepubsub.secret_key": "skipped",
+        "logging_grafanacloudlogs.token": "skipped",
+        "logging_heroku.token": "skipped",
+        "logging_honeycomb.token": "skipped",
+        "logging_https.tls_client_key": "skipped",
+        "logging_kafka.password": "skipped",
+        "logging_kafka.tls_client_key": "skipped",
+        "logging_kinesis.access_key": "skipped",
+        "logging_kinesis.secret_key": "skipped",
+        "logging_loggly.token": "skipped",
+        "logging_logshuttle.token": "skipped",
+        "logging_newrelic.token": "skipped",
+        "logging_newrelicotlp.token": "skipped",
+        "logging_openstack.access_key": "skipped",
+        "logging_s3.s3_access_key": "skipped",
+        "logging_s3.s3_secret_key": "skipped",
+        "logging_scalyr.token": "skipped",
+        "logging_sftp.password": "skipped",
+        "logging_sftp.secret_key": "skipped",
+        "logging_splunk.tls_client_key": "skipped",
+        "logging_splunk.token": "skipped",
+        "logging_syslog.tls_client_key": "skipped"
+      },
+      "fastly_service_vcl": {
+        "backend.ssl_client_cert": "skipped",
+        "backend.ssl_client_key": "skipped",
+        "logging_bigquery.email": "skipped",
+        "logging_bigquery.secret_key": "skipped",
+        "logging_blobstorage.sas_token": "skipped",
+        "logging_cloudfiles.access_key": "skipped",
+        "logging_datadog.token": "skipped",
+        "logging_digitalocean.access_key": "skipped",
+        "logging_digitalocean.secret_key": "skipped",
+        "logging_elasticsearch.password": "skipped",
+        "logging_elasticsearch.tls_client_key": "skipped",
+        "logging_ftp.password": "skipped",
+        "logging_gcs.secret_key": "skipped",
+        "logging_googlepubsub.secret_key": "skipped",
+        "logging_grafanacloudlogs.token": "skipped",
+        "logging_heroku.token": "skipped",
+        "logging_honeycomb.token": "skipped",
+        "logging_https.tls_client_key": "skipped",
+        "logging_kafka.password": "skipped",
+        "logging_kafka.tls_client_key": "skipped",
+        "logging_kinesis.access_key": "skipped",
+        "logging_kinesis.secret_key": "skipped",
+        "logging_loggly.token": "skipped",
+        "logging_logshuttle.token": "skipped",
+        "logging_newrelic.token": "skipped",
+        "logging_newrelicotlp.token": "skipped",
+        "logging_openstack.access_key": "skipped",
+        "logging_s3.s3_access_key": "skipped",
+        "logging_s3.s3_secret_key": "skipped",
+        "logging_scalyr.token": "skipped",
+        "logging_sftp.password": "skipped",
+        "logging_sftp.secret_key": "skipped",
+        "logging_splunk.tls_client_key": "skipped",
+        "logging_splunk.token": "skipped",
+        "logging_syslog.tls_client_key": "skipped"
+      }
+    },
+    "github": {
+      "github_organization_webhook": {
+        "configuration.secret": "skipped",
+        "configuration.url": "skipped"
+      },
+      "github_repository_webhook": {
+        "configuration.secret": "skipped",
+        "configuration.url": "skipped"
+      }
+    },
+    "gitlab": {
+      "gitlab_project": {
+        "import_url_password": "unread"
+      }
+    },
+    "google": {
+      "google_compute_backend_service": {
+        "iap.oauth2_client_id": "unread",
+        "iap.oauth2_client_secret": "unread",
+        "security_settings.aws_v4_authentication.access_key": "unread"
+      },
+      "google_compute_disk": {
+        "disk_encryption_key.raw_key": "unread",
+        "disk_encryption_key.rsa_encrypted_key": "unread",
+        "source_image_encryption_key.raw_key": "unread",
+        "source_snapshot_encryption_key.raw_key": "unread"
+      },
+      "google_compute_image": {
+        "image_encryption_key.raw_key": "unread",
+        "image_encryption_key.rsa_encrypted_key": "unread",
+        "source_disk_encryption_key.raw_key": "unread",
+        "source_disk_encryption_key.rsa_encrypted_key": "unread",
+        "source_image_encryption_key.raw_key": "unread",
+        "source_image_encryption_key.rsa_encrypted_key": "unread",
+        "source_snapshot_encryption_key.raw_key": "unread",
+        "source_snapshot_encryption_key.rsa_encrypted_key": "unread"
+      },
+      "google_compute_instance": {
+        "attached_disk.disk_encryption_key_raw": "unread",
+        "attached_disk.disk_encryption_key_rsa": "unread",
+        "boot_disk.disk_encryption_key_raw": "unread",
+        "boot_disk.disk_encryption_key_rsa": "unread",
+        "boot_disk.initialize_params.source_image_encryption_key.raw_key": "unread",
+        "boot_disk.initialize_params.source_image_encryption_key.rsa_encrypted_key": "unread",
+        "boot_disk.initialize_params.source_snapshot_encryption_key.raw_key": "unread",
+        "boot_disk.initialize_params.source_snapshot_encryption_key.rsa_encrypted_key": "unread"
+      },
+      "google_compute_instance_template": {
+        "disk.source_image_encryption_key.raw_key": "unread",
+        "disk.source_image_encryption_key.rsa_encrypted_key": "unread",
+        "disk.source_snapshot_encryption_key.raw_key": "unread",
+        "disk.source_snapshot_encryption_key.rsa_encrypted_key": "unread"
+      },
+      "google_compute_region_backend_service": {
+        "iap.oauth2_client_secret": "unread"
+      },
+      "google_compute_region_disk": {
+        "disk_encryption_key.raw_key": "unread",
+        "disk_encryption_key.rsa_encrypted_key": "unread",
+        "source_image_encryption_key.raw_key": "unread",
+        "source_image_encryption_key.rsa_encrypted_key": "unread",
+        "source_snapshot_encryption_key.raw_key": "unread"
+      },
+      "google_compute_region_instance_group_manager": {
+        "instance_flexibility_policy.instance_selections.disks.disk_encryption_key.raw_key": "unread",
+        "instance_flexibility_policy.instance_selections.disks.disk_encryption_key.rsa_encrypted_key": "unread",
+        "instance_flexibility_policy.instance_selections.disks.source_image_encryption_key.raw_key": "unread",
+        "instance_flexibility_policy.instance_selections.disks.source_image_encryption_key.rsa_encrypted_key": "unread",
+        "instance_flexibility_policy.instance_selections.disks.source_snapshot_encryption_key.raw_key": "unread",
+        "instance_flexibility_policy.instance_selections.disks.source_snapshot_encryption_key.rsa_encrypted_key": "unread"
+      },
+      "google_compute_router": {
+        "md5_authentication_keys.key": "unread"
+      },
+      "google_compute_vpn_tunnel": {
+        "shared_secret": "unread"
+      },
+      "google_monitoring_notification_channel": {
+        "sensitive_labels.auth_token": "unread",
+        "sensitive_labels.password": "unread",
+        "sensitive_labels.service_key": "unread"
+      },
+      "google_monitoring_uptime_check_config": {
+        "http_check.auth_info.password": "unread"
+      },
+      "google_sql_database_instance": {
+        "replica_configuration.password": "unread",
+        "root_password": "unread"
+      }
+    },
+    "helm": {
+      "helm_release": {
+        "repository_password": "cleared",
+        "set_sensitive.value": "cleared"
+      }
+    },
+    "heroku": {
+      "heroku_app": {
+        "sensitive_config_vars": "unread"
+      },
+      "heroku_app_webhook": {
+        "authorization": "unread",
+        "secret": "unread"
+      },
+      "heroku_drain": {
+        "sensitive_url": "unread"
+      },
+      "heroku_ssl": {
+        "private_key": "unread"
+      }
+    },
+    "ibm": {
+      "ibm_cd_toolchain_tool_artifactory": {
+        "parameters.token": "skipped"
+      },
+      "ibm_cd_toolchain_tool_githubconsolidated": {
+        "parameters.api_token": "skipped",
+        "parameters.github_app_credential_private_key": "skipped"
+      },
+      "ibm_cd_toolchain_tool_gitlab": {
+        "parameters.api_token": "skipped"
+      },
+      "ibm_cd_toolchain_tool_hashicorpvault": {
+        "parameters.password": "skipped",
+        "parameters.role_id": "skipped",
+        "parameters.secret_id": "skipped",
+        "parameters.token": "skipped"
+      },
+      "ibm_cd_toolchain_tool_hostedgit": {
+        "parameters.api_token": "skipped"
+      },
+      "ibm_cd_toolchain_tool_jenkins": {
+        "parameters.api_token": "skipped",
+        "parameters.webhook_url": "cleared"
+      },
+      "ibm_cd_toolchain_tool_jira": {
+        "parameters.api_token": "skipped"
+      },
+      "ibm_cd_toolchain_tool_nexus": {
+        "parameters.token": "skipped"
+      },
+      "ibm_cd_toolchain_tool_pagerduty": {
+        "parameters.service_key": "skipped"
+      },
+      "ibm_cd_toolchain_tool_privateworker": {
+        "parameters.worker_queue_credentials": "skipped"
+      },
+      "ibm_cd_toolchain_tool_saucelabs": {
+        "parameters.access_key": "skipped"
+      },
+      "ibm_cd_toolchain_tool_securitycompliance": {
+        "parameters.scc_api_key": "skipped"
+      },
+      "ibm_cd_toolchain_tool_slack": {
+        "parameters.webhook": "skipped"
+      },
+      "ibm_cd_toolchain_tool_sonarqube": {
+        "parameters.user_password": "skipped"
+      },
+      "ibm_database": {
+        "adminpassword": "unread",
+        "users.password": "unread"
+      },
+      "ibm_kms_key": {
+        "payload": "unread"
+      },
+      "ibm_satellite_cluster": {
+        "crn_token": "unread"
+      }
+    },
+    "ionoscloud": {
+      "ionoscloud_backup_unit": {
+        "password": "unread"
+      },
+      "ionoscloud_certificate": {
+        "private_key": "unread"
+      },
+      "ionoscloud_pg_cluster": {
+        "credentials.password": "unread"
+      },
+      "ionoscloud_pg_user": {
+        "password": "unread"
+      },
+      "ionoscloud_server": {
+        "image_password": "unread",
+        "volume.image_password": "unread"
+      },
+      "ionoscloud_user": {
+        "password": "unread"
+      },
+      "ionoscloud_volume": {
+        "image_password": "unread"
+      }
+    },
+    "keycloak": {
+      "keycloak_ldap_user_federation": {
+        "bind_credential": "unread"
+      },
+      "keycloak_openid_client": {
+        "client_secret": "cleared"
+      },
+      "keycloak_realm": {
+        "smtp_server.auth.password": "unread",
+        "smtp_server.token_auth.client_secret": "unread"
+      },
+      "keycloak_user": {
+        "initial_password.value": "unread"
+      }
+    },
+    "kubernetes": {
+      "kubernetes_secret_v1": {
+        "binary_data": "documented",
+        "data": "documented"
+      }
+    },
+    "launchdarkly": {
+      "launchdarkly_webhook": {
+        "secret": "skipped"
+      }
+    },
+    "linode": {
+      "linode_instance": {
+        "disk.root_pass": "unread",
+        "disk.stackscript_data": "unread",
+        "root_pass": "unread",
+        "stackscript_data": "unread"
+      },
+      "linode_nodebalancer_config": {
+        "ssl_cert": "unread",
+        "ssl_key": "unread"
+      }
+    },
+    "mackerel": {
+      "mackerel_aws_integration": {
+        "external_id": "not-secret",
+        "key": "not-secret",
+        "secret_key": "unread"
+      },
+      "mackerel_channel": {
+        "google_chat.url": "skipped",
+        "slack.url": "skipped",
+        "webhook.url": "skipped"
+      },
+      "mackerel_monitor": {
+        "external.headers": "skipped"
+      }
+    },
+    "myrasec": {
+      "myrasec_settings": {
+        "csp_nonce_psk": "skipped",
+        "myra_ssl_certificate_key": "unread"
+      }
+    },
+    "newrelic": {
+      "newrelic_alert_channel": {
+        "config.api_key": "unread",
+        "config.auth_password": "unread",
+        "config.auth_type": "unread",
+        "config.base_url": "skipped",
+        "config.headers": "unread",
+        "config.headers_string": "unread",
+        "config.key": "skipped",
+        "config.payload": "unread",
+        "config.payload_string": "skipped",
+        "config.route_key": "not-secret",
+        "config.service_key": "unread",
+        "config.url": "unread"
+      }
+    },
+    "octopusdeploy": {
+      "octopusdeploy_project": {
+        "git_username_password_persistence_settings.password": "unread"
+      }
+    },
+    "okta": {
+      "okta_app_oauth": {
+        "client_basic_secret": "unread"
+      },
+      "okta_authenticator": {
+        "provider_shared_secret": "unread"
+      },
+      "okta_idp_oidc": {
+        "client_secret": "unread"
+      },
+      "okta_idp_social": {
+        "apple_private_key": "unread",
+        "client_secret": "unread"
+      },
+      "okta_user": {
+        "old_password": "unread",
+        "password": "unread",
+        "recovery_answer": "unread"
+      }
+    },
+    "openstack": {
+      "openstack_compute_instance_v2": {
+        "admin_pass": "unread"
+      }
+    },
+    "panos": {
+      "panos_edl": {
+        "password": "unread"
+      },
+      "panos_ethernet_interface": {
+        "layer3.pppoe.password": "skipped"
+      },
+      "panos_external_dynamic_list": {
+        "type.domain.auth.password": "skipped",
+        "type.imei.auth.password": "skipped",
+        "type.imsi.auth.password": "skipped",
+        "type.ip.auth.password": "skipped",
+        "type.url.auth.password": "skipped"
+      },
+      "panos_general_settings": {
+        "proxy_password": "skipped"
+      },
+      "panos_http_server_profile": {
+        "http_server.password": "unread"
+      },
+      "panos_ike_gateway": {
+        "pre_shared_key": "unread"
+      },
+      "panos_ipsec_tunnel": {
+        "mk_auth_key": "unread",
+        "mk_esp_encryption_key": "unread"
+      },
+      "panos_panorama_edl": {
+        "password": "unread"
+      },
+      "panos_panorama_gcp_account": {
+        "credential_file": "unread"
+      },
+      "panos_panorama_http_server_profile": {
+        "http_server.password": "unread"
+      },
+      "panos_panorama_ike_gateway": {
+        "pre_shared_key": "unread"
+      },
+      "panos_panorama_ipsec_tunnel": {
+        "mk_auth_key": "unread",
+        "mk_esp_encryption_key": "unread"
+      },
+      "panos_panorama_snmptrap_server_profile": {
+        "v3_server.auth_password": "unread",
+        "v3_server.priv_password": "unread"
+      },
+      "panos_snmptrap_server_profile": {
+        "v3_server.auth_password": "unread",
+        "v3_server.priv_password": "unread"
+      },
+      "panos_virtual_router": {
+        "protocol.bgp.auth_profile.secret": "skipped",
+        "protocol.ospf.auth_profile.md5.key": "skipped",
+        "protocol.ospf.auth_profile.password": "skipped",
+        "protocol.ospfv3.auth_profile.ah.md5.key": "skipped",
+        "protocol.ospfv3.auth_profile.ah.sha1.key": "skipped",
+        "protocol.ospfv3.auth_profile.ah.sha256.key": "skipped",
+        "protocol.ospfv3.auth_profile.ah.sha384.key": "skipped",
+        "protocol.ospfv3.auth_profile.ah.sha512.key": "skipped",
+        "protocol.ospfv3.auth_profile.esp.authentication.md5.key": "skipped",
+        "protocol.ospfv3.auth_profile.esp.authentication.sha1.key": "skipped",
+        "protocol.ospfv3.auth_profile.esp.authentication.sha256.key": "skipped",
+        "protocol.ospfv3.auth_profile.esp.authentication.sha384.key": "skipped",
+        "protocol.ospfv3.auth_profile.esp.authentication.sha512.key": "skipped",
+        "protocol.ospfv3.auth_profile.esp.encryption.key": "skipped",
+        "protocol.rip.auth_profile.md5.key": "skipped",
+        "protocol.rip.auth_profile.password": "skipped"
+      }
+    },
+    "tencentcloud": {
+      "tencentcloud_as_scaling_config": {
+        "password": "unread"
+      },
+      "tencentcloud_cdn_domain": {
+        "aws_private_access.access_key": "skipped",
+        "aws_private_access.secret_key": "skipped",
+        "hw_private_access.access_key": "skipped",
+        "hw_private_access.secret_key": "skipped",
+        "oss_private_access.access_key": "skipped",
+        "oss_private_access.secret_key": "skipped",
+        "others_private_access.access_key": "skipped",
+        "others_private_access.secret_key": "skipped",
+        "qn_private_access.access_key": "skipped",
+        "qn_private_access.secret_key": "skipped"
+      },
+      "tencentcloud_gaap_certificate": {
+        "key": "unread"
+      },
+      "tencentcloud_instance": {
+        "password": "unread"
+      },
+      "tencentcloud_mongodb_instance": {
+        "password": "unread"
+      },
+      "tencentcloud_mysql_instance": {
+        "root_password": "unread"
+      },
+      "tencentcloud_redis_instance": {
+        "password": "unread"
+      },
+      "tencentcloud_ses_email_address": {
+        "smtp_password": "unread"
+      },
+      "tencentcloud_ssl_certificate": {
+        "key": "unread"
+      }
+    },
+    "vault": {
+      "vault_aws_secret_backend": {
+        "access_key": "skipped",
+        "secret_key": "skipped"
+      },
+      "vault_azure_secret_backend": {
+        "client_id": "skipped",
+        "client_secret": "skipped",
+        "subscription_id": "skipped",
+        "tenant_id": "skipped"
+      },
+      "vault_consul_secret_backend": {
+        "client_cert": "skipped",
+        "client_key": "skipped",
+        "token": "skipped"
+      },
+      "vault_gcp_auth_backend": {
+        "credentials": "skipped"
+      },
+      "vault_gcp_secret_backend": {
+        "credentials": "skipped"
+      },
+      "vault_jwt_auth_backend": {
+        "oidc_client_secret": "skipped"
+      },
+      "vault_ldap_auth_backend": {
+        "bindpass": "skipped",
+        "client_tls_key": "skipped"
+      },
+      "vault_nomad_secret_backend": {
+        "client_cert": "skipped",
+        "client_key": "skipped",
+        "token": "skipped"
+      },
+      "vault_okta_auth_backend": {
+        "api_token": "skipped",
+        "token": "skipped"
+      },
+      "vault_terraform_cloud_secret_backend": {
+        "token": "skipped"
+      }
+    },
+    "vultr": {
+      "vultr_user": {
+        "password": "unread"
+      }
+    }
+  },
+  "unmarked": {
+    "auth0": {
+      "auth0_log_stream": {
+        "sink.http_custom_headers": "skipped",
+        "sink.sumo_source_address": "documented"
+      },
+      "auth0_resource_server": {
+        "signing_secret": "cleared"
+      }
+    },
+    "aws": {
+      "aws_cloudfront_distribution": {
+        "origin.custom_header.value": "skipped"
+      },
+      "aws_cognito_identity_provider": {
+        "provider_details.client_secret": "skipped",
+        "provider_details.private_key": "skipped"
+      },
+      "aws_dx_private_virtual_interface": {
+        "bgp_auth_key": "cleared"
+      },
+      "aws_dx_public_virtual_interface": {
+        "bgp_auth_key": "cleared"
+      },
+      "aws_dx_transit_virtual_interface": {
+        "bgp_auth_key": "cleared"
+      },
+      "aws_kinesis_firehose_delivery_stream": {
+        "splunk_configuration.hec_token": "skipped"
+      }
+    },
+    "azurerm": {
+      "azurerm_data_factory_linked_service_azure_blob_storage": {
+        "connection_string_insecure": "skipped"
+      },
+      "azurerm_data_factory_linked_service_snowflake": {
+        "connection_string": "skipped"
+      },
+      "azurerm_data_factory_linked_service_sql_server": {
+        "connection_string": "skipped"
+      },
+      "azurerm_data_factory_linked_service_synapse": {
+        "connection_string": "skipped"
+      }
+    },
+    "datadog": {
+      "datadog_synthetics_test": {
+        "api_step.request_basicauth.session_token": "skipped",
+        "api_step.request_headers": "skipped",
+        "api_step.request_metadata": "skipped",
+        "api_step.request_proxy.headers": "skipped",
+        "request_basicauth.session_token": "skipped",
+        "request_headers": "skipped",
+        "request_metadata": "skipped",
+        "request_proxy.headers": "skipped"
+      }
+    },
+    "heroku": {
+      "heroku_app": {
+        "config_vars": "documented"
+      }
+    },
+    "ibm": {
+      "ibm_cd_tekton_pipeline_property": {
+        "value": "skipped"
+      },
+      "ibm_cd_tekton_pipeline_trigger": {
+        "secret.value": "skipped"
+      },
+      "ibm_cd_tekton_pipeline_trigger_property": {
+        "value": "skipped"
+      }
+    },
+    "kubernetes": {
+      "kubernetes_secret_v1_data": {
+        "data": "documented"
+      }
+    },
+    "logzio": {
+      "logzio_endpoint": {
+        "bigpanda.api_token": "skipped",
+        "custom.headers": "documented",
+        "datadog.api_key": "skipped",
+        "microsoftteams.url": "documented",
+        "opsgenie.api_key": "skipped",
+        "pagerduty.service_key": "skipped",
+        "servicenow.password": "skipped",
+        "slack.url": "documented",
+        "victorops.service_api_key": "skipped"
+      }
+    },
+    "panos": {
+      "panos_general_settings": {
+        "ntp_primary_auth_key": "cleared",
+        "ntp_secondary_auth_key": "cleared"
+      }
+    },
+    "tencentcloud": {
+      "tencentcloud_cdn_domain": {
+        "authentication.type_a.backup_secret_key": "skipped",
+        "authentication.type_a.secret_key": "skipped",
+        "authentication.type_b.backup_secret_key": "skipped",
+        "authentication.type_b.secret_key": "skipped",
+        "authentication.type_c.backup_secret_key": "skipped",
+        "authentication.type_c.secret_key": "skipped",
+        "authentication.type_d.backup_secret_key": "skipped",
+        "authentication.type_d.secret_key": "skipped"
+      }
+    }
+  }
+}

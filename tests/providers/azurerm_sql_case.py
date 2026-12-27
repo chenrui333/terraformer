@@ -20,6 +20,8 @@ def case(key):
                  'partnerServers': [{'id': partner, 'location': 'westus', 'replicationRole': 'Secondary'}],
                  'readOnlyEndpoint': {'failoverPolicy': 'Enabled'},
                  'readWriteEndpoint': {'failoverPolicy': 'Automatic', 'failoverWithDataLossGracePeriodMinutes': 120}}}
+    manual = {**group, 'id': groups + '/fixture-manual', 'name': 'fixture-manual', 'properties': {
+        **group['properties'], 'readWriteEndpoint': {'failoverPolicy': 'Manual'}}}
     firewall_id = rules + '/office'
     vnet_rule_id = networks + '/apps'
     pool_id = pools + '/fixture-pool'
@@ -39,12 +41,12 @@ def case(key):
     return arm_case(
         ['--resources=database', '--filter=mssql_firewall_rule=' + firewall_id,
          '--filter=mssql_virtual_network_rule=' + vnet_rule_id, '--filter=mssql_elasticpool=' + pool_id,
-         '--filter=mssql_failover_group=' + group_id],
+         '--filter=mssql_failover_group=' + group_id + ':' + manual['id']],
         {BASE + servers: ('2021-02-01-preview', [managed(server), server]),
          rules: ('2020-11-01-preview', [firewall]),
          networks: ('2020-11-01-preview', [vnet_rule]), pools: ('2021-08-01-preview', [pool]),
-         groups: ('2020-11-01-preview', [group])},
-        '2025-01-01', [firewall, vnet_rule, pool, group],
+         groups: ('2020-11-01-preview', [group, manual])},
+        '2025-01-01', [firewall, vnet_rule, pool, group, manual],
         {'azurerm_mssql_firewall_rule': [firewall_id], 'azurerm_mssql_virtual_network_rule': [vnet_rule_id],
-         'azurerm_mssql_elasticpool': [pool_id], 'azurerm_mssql_failover_group': [group_id]},
+         'azurerm_mssql_elasticpool': [pool_id], 'azurerm_mssql_failover_group': [group_id, manual['id']]},
     )

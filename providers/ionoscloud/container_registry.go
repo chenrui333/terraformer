@@ -1,7 +1,6 @@
 package ionoscloud
 
 import (
-	"context"
 	"log"
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
@@ -17,15 +16,10 @@ func (g *ContainerRegistryGenerator) InitResources() error {
 	containerRegistryAPIClient := client.ContainerRegistryAPIClient
 	resourceType := "ionoscloud_container_registry"
 
-	response, _, err := containerRegistryAPIClient.RegistriesApi.RegistriesGet(context.TODO()).Execute()
+	registries, err := helpers.GetAllRegistries(containerRegistryAPIClient)
 	if err != nil {
 		return err
 	}
-	if response.Items == nil {
-		log.Printf("[WARNING] expected a response containing registries but received 'nil' instead.")
-		return nil
-	}
-	registries := *response.Items
 	for _, registry := range registries {
 		if registry.Properties == nil || registry.Properties.Name == nil {
 			log.Printf("[WARNING] 'nil' values in the response for the registry with ID %v, skipping this resource.", *registry.Id)

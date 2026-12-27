@@ -159,9 +159,6 @@ type PaginationOptions struct {
 	Page    int    `url:"page,omitempty"`
 	PerPage int    `url:"per_page,omitempty"`
 	Cursor  string `url:"cursor,omitempty"`
-
-	// Rate limits may report only a page size and count, without totals.
-	untilShortPage bool
 }
 
 type RawResponse struct {
@@ -358,7 +355,34 @@ func (rc *ResourceContainer) URLFragment() string {
 	return "/" + strings.Trim(rc.Type, "/") + "/" + url.PathEscape(rc.Identifier)
 }
 
-func (api *API) get(ctx context.Context, endpoint string, params interface{}, result interface{}) (*ResultInfo, error) {
+// Get reads one object, or a list without pages. It fails if the response
+// announces another page, because the caller could not ask for it.
+func (api *API) Get(ctx context.Context, endpoint string, headers http.Header) (json.RawMessage, error) {
+	raw, err := api.Raw(ctx, http.MethodGet, endpoint, nil, headers)
+	if err != nil {
+		return nil, err
+	}
+	if raw.ResultInfo == nil {
+		return raw.Result, nil
+	}
+	info := *raw.ResultInfo
+	info.Page = max(info.Page, 1) // The response can omit the number of the first page.
+	more := info.Cursor != "" || info.Cursors.After != "" || info.HasMorePages()
+	if more && (info.Count == nil || info.Total == nil || *info.Count < *info.Total) {
+		return nil, errors.New("incomplete Cloudflare list result: more pages exist")
+	}
+	return raw.Result, nil
+}
+
+func (api *API) get(ctx context.Context, endpoint string, params interface{}, result interface{}) error {
+	raw, err := api.Get(ctx, endpointWithQuery(endpoint, queryValues(params)), nil)
+	if err != nil {
+		return err
+	}
+	return unmarshalRaw(raw, result)
+}
+
+func (api *API) getList(ctx context.Context, endpoint string, params interface{}, result interface{}) (*ResultInfo, error) {
 	info, err := api.getPage(ctx, endpoint, params, result)
 	if err == nil && info == nil {
 		info = &ResultInfo{}
@@ -421,21 +445,6 @@ func listWithPaginationOptions[T any](ctx context.Context, api *API, endpoint st
 		}
 		results = append(results, pageResults...)
 		more := info.Cursor != "" || info.Cursors.After != "" || info.HasMorePages()
-		if !more && params.untilShortPage && params.Page > 0 && expectedPages == 0 && expectedCount == nil {
-			switch {
-			case info.PerPage <= 0:
-				if params.Page > 1 || len(pageResults) >= params.PerPage {
-					return nil, info, errors.New("incomplete Cloudflare pagination: missing page size")
-				}
-			case len(pageResults) > info.PerPage:
-				return nil, info, errors.New("incomplete Cloudflare pagination: oversized page")
-			case len(pageResults) == info.PerPage:
-				if info.Page != params.Page {
-					return nil, info, errors.New("incomplete Cloudflare pagination: missing page number")
-				}
-				more = true
-			}
-		}
 		if !more {
 			if pagesRead < expectedPages {
 				return nil, info, fmt.Errorf("incomplete Cloudflare pagination: got %d of %d pages", pagesRead, expectedPages)
@@ -587,7 +596,7 @@ func (api *API) ListZones(ctx context.Context, names ...string) ([]Zone, error) 
 	if len(names) > 0 {
 		params.Name = names[0]
 		var zones []Zone
-		_, err := api.get(ctx, "/zones", params, &zones)
+		err := api.get(ctx, "/zones", params, &zones)
 		return zones, err
 	}
 	zones, _, err := listWithPaginationOptions[Zone](ctx, api, "/zones", PaginationOptions{}, listZonesDefaultPageSize)
@@ -596,7 +605,7 @@ func (api *API) ListZones(ctx context.Context, names ...string) ([]Zone, error) 
 
 func (api *API) ZoneDetails(ctx context.Context, zoneID string) (Zone, error) {
 	var zone Zone
-	_, err := api.get(ctx, "/zones/"+url.PathEscape(zoneID), nil, &zone)
+	err := api.get(ctx, "/zones/"+url.PathEscape(zoneID), nil, &zone)
 	return zone, err
 }
 
@@ -634,7 +643,7 @@ func (api *API) ListDNSRecords(ctx context.Context, rc *ResourceContainer, param
 	}
 
 	var records []DNSRecord
-	info, err := api.get(ctx, endpoint, params, &records)
+	info, err := api.getList(ctx, endpoint, params, &records)
 	if err != nil {
 		return []DNSRecord{}, info, err
 	}
@@ -668,7 +677,7 @@ func (api *API) ListZoneLockdowns(ctx context.Context, rc *ResourceContainer, pa
 
 func (api *API) ListAccountAccessRules(ctx context.Context, accountID string, _ AccessRule, page int) (AccessRulesResponse, error) {
 	var rules []AccessRule
-	info, err := api.get(ctx, "/accounts/"+url.PathEscape(accountID)+"/firewall/access_rules/rules", PaginationOptions{Page: page, PerPage: 50}, &rules)
+	info, err := api.getList(ctx, "/accounts/"+url.PathEscape(accountID)+"/firewall/access_rules/rules", PaginationOptions{Page: page, PerPage: 50}, &rules)
 	response := AccessRulesResponse{Result: rules}
 	if info != nil {
 		response.TotalPages = info.TotalPages
@@ -678,16 +687,12 @@ func (api *API) ListAccountAccessRules(ctx context.Context, accountID string, _ 
 
 func (api *API) ListZoneAccessRules(ctx context.Context, zoneID string, _ AccessRule, page int) (AccessRulesResponse, error) {
 	var rules []AccessRule
-	info, err := api.get(ctx, "/zones/"+url.PathEscape(zoneID)+"/firewall/access_rules/rules", PaginationOptions{Page: page, PerPage: 50}, &rules)
+	info, err := api.getList(ctx, "/zones/"+url.PathEscape(zoneID)+"/firewall/access_rules/rules", PaginationOptions{Page: page, PerPage: 50}, &rules)
 	response := AccessRulesResponse{Result: rules}
 	if info != nil {
 		response.TotalPages = info.TotalPages
 	}
 	return response, err
-}
-
-type FilterListParams struct {
-	PaginationOptions
 }
 
 type List struct {
@@ -719,41 +724,6 @@ type ListItemRedirect struct {
 	SubpathMatching     *bool  `json:"subpath_matching"`
 }
 
-type Filter struct {
-	ID          string `json:"id"`
-	Description string `json:"description"`
-}
-
-func (api *API) Filters(ctx context.Context, rc *ResourceContainer, params FilterListParams) ([]Filter, *ResultInfo, error) {
-	return listWithPaginationOptions[Filter](ctx, api, rc.URLFragment()+"/filters", params.PaginationOptions, firewallListDefaultPageSize)
-}
-
-type FirewallRuleListParams struct {
-	PaginationOptions
-}
-
-type FirewallRule struct {
-	ID          string `json:"id"`
-	Description string `json:"description"`
-}
-
-func (api *API) FirewallRules(ctx context.Context, rc *ResourceContainer, params FirewallRuleListParams) ([]FirewallRule, *ResultInfo, error) {
-	return listWithPaginationOptions[FirewallRule](ctx, api, rc.URLFragment()+"/firewall/rules", params.PaginationOptions, firewallListDefaultPageSize)
-}
-
-type RateLimit struct {
-	ID          string `json:"id"`
-	Description string `json:"description"`
-}
-
-const listRateLimitsDefaultPageSize = 100
-
-func (api *API) ListAllRateLimits(ctx context.Context, zoneID string) ([]RateLimit, error) {
-	endpoint := "/zones/" + url.PathEscape(zoneID) + "/rate_limits"
-	limits, _, err := listWithPaginationOptions[RateLimit](ctx, api, endpoint, PaginationOptions{untilShortPage: true}, listRateLimitsDefaultPageSize)
-	return limits, err
-}
-
 type PageRule struct {
 	ID       string `json:"id"`
 	Priority int    `json:"priority"`
@@ -761,7 +731,7 @@ type PageRule struct {
 
 func (api *API) ListPageRules(ctx context.Context, zoneID string) ([]PageRule, error) {
 	var rules []PageRule
-	_, err := api.get(ctx, "/zones/"+url.PathEscape(zoneID)+"/pagerules", nil, &rules)
+	err := api.get(ctx, "/zones/"+url.PathEscape(zoneID)+"/pagerules", nil, &rules)
 	return rules, err
 }
 
@@ -802,7 +772,7 @@ type AccountMember struct {
 
 func (api *API) AccountMembers(ctx context.Context, accountID string, params PaginationOptions) ([]AccountMember, *ResultInfo, error) {
 	var members []AccountMember
-	info, err := api.get(ctx, "/accounts/"+url.PathEscape(accountID)+"/members", params, &members)
+	info, err := api.getList(ctx, "/accounts/"+url.PathEscape(accountID)+"/members", params, &members)
 	return members, info, err
 }
 
@@ -819,7 +789,7 @@ type ListMTLSCertificatesParams struct{ PaginationOptions }
 
 func (api *API) ListMTLSCertificates(ctx context.Context, rc *ResourceContainer, params ListMTLSCertificatesParams) ([]MTLSCertificate, *ResultInfo, error) {
 	var certificates []MTLSCertificate
-	info, err := api.get(ctx, rc.URLFragment()+"/mtls_certificates", params, &certificates)
+	info, err := api.getList(ctx, rc.URLFragment()+"/mtls_certificates", params, &certificates)
 	return certificates, info, err
 }
 
@@ -830,18 +800,18 @@ type ListCertificateAuthoritiesHostnameAssociationsParams struct {
 }
 
 func (api *API) ListCertificateAuthoritiesHostnameAssociations(ctx context.Context, rc *ResourceContainer, params ListCertificateAuthoritiesHostnameAssociationsParams) ([]HostnameAssociation, error) {
-	raw, err := api.Raw(ctx, http.MethodGet, endpointWithQuery(rc.URLFragment()+"/certificate_authorities/hostname_associations", queryValues(params)), nil, nil)
+	raw, err := api.Get(ctx, endpointWithQuery(rc.URLFragment()+"/certificate_authorities/hostname_associations", queryValues(params)), nil)
 	if err != nil {
 		return nil, err
 	}
 	var associations []HostnameAssociation
-	if err := unmarshalRaw(raw.Result, &associations); err == nil {
+	if err := unmarshalRaw(raw, &associations); err == nil {
 		return associations, nil
 	}
 	var wrapped struct {
 		Hostnames []HostnameAssociation `json:"hostnames"`
 	}
-	if err := unmarshalRaw(raw.Result, &wrapped); err != nil {
+	if err := unmarshalRaw(raw, &wrapped); err != nil {
 		return nil, err
 	}
 	return wrapped.Hostnames, nil
@@ -867,7 +837,6 @@ type MagicTransitIPsecTunnel struct {
 	CustomerEndpoint   string                        `json:"customer_endpoint"`
 	InterfaceAddress   string                        `json:"interface_address"`
 	AllowNullCipher    bool                          `json:"allow_null_cipher"`
-	Psk                string                        `json:"psk"`
 	ReplayProtection   *bool                         `json:"replay_protection"`
 	RemoteIdentities   *MagicTransitRemoteIdentities `json:"remote_identities"`
 	HealthCheck        *MagicTransitIPsecHealthCheck `json:"health_check"`
@@ -910,7 +879,7 @@ func (api *API) ListMagicTransitGRETunnels(ctx context.Context, accountID string
 	var result struct {
 		Tunnels []MagicTransitGRETunnel `json:"gre_tunnels"`
 	}
-	_, err := api.get(ctx, "/accounts/"+url.PathEscape(accountID)+"/magic/gre_tunnels", nil, &result)
+	err := api.get(ctx, "/accounts/"+url.PathEscape(accountID)+"/magic/gre_tunnels", nil, &result)
 	return result.Tunnels, err
 }
 
@@ -918,7 +887,7 @@ func (api *API) ListMagicTransitIPsecTunnels(ctx context.Context, accountID stri
 	var result struct {
 		Tunnels []MagicTransitIPsecTunnel `json:"ipsec_tunnels"`
 	}
-	_, err := api.get(ctx, "/accounts/"+url.PathEscape(accountID)+"/magic/ipsec_tunnels", nil, &result)
+	err := api.get(ctx, "/accounts/"+url.PathEscape(accountID)+"/magic/ipsec_tunnels", nil, &result)
 	return result.Tunnels, err
 }
 
@@ -926,7 +895,7 @@ func (api *API) ListMagicTransitStaticRoutes(ctx context.Context, accountID stri
 	var result struct {
 		Routes []MagicTransitStaticRoute `json:"routes"`
 	}
-	_, err := api.get(ctx, "/accounts/"+url.PathEscape(accountID)+"/magic/routes", nil, &result)
+	err := api.get(ctx, "/accounts/"+url.PathEscape(accountID)+"/magic/routes", nil, &result)
 	return result.Routes, err
 }
 
@@ -1012,13 +981,14 @@ type ListLoadBalancerParams struct{ PaginationOptions }
 
 func (api *API) ListLoadBalancers(ctx context.Context, rc *ResourceContainer, params ListLoadBalancerParams) ([]LoadBalancer, error) {
 	var balancers []LoadBalancer
-	_, err := api.get(ctx, rc.URLFragment()+"/load_balancers", params, &balancers)
+	//listcheck:allow TotalPages the caller asks for pages until one is short
+	_, err := api.getList(ctx, rc.URLFragment()+"/load_balancers", params, &balancers)
 	return balancers, err
 }
 
 func (api *API) GetLoadBalancer(ctx context.Context, rc *ResourceContainer, id string) (LoadBalancer, error) {
 	var balancer LoadBalancer
-	_, err := api.get(ctx, rc.URLFragment()+"/load_balancers/"+url.PathEscape(id), nil, &balancer)
+	err := api.get(ctx, rc.URLFragment()+"/load_balancers/"+url.PathEscape(id), nil, &balancer)
 	return balancer, err
 }
 
@@ -1032,7 +1002,8 @@ type LoadBalancerPool struct {
 
 func (api *API) ListLoadBalancerPools(ctx context.Context, rc *ResourceContainer, params ListLoadBalancerPoolParams) ([]LoadBalancerPool, error) {
 	var pools []LoadBalancerPool
-	_, err := api.get(ctx, rc.URLFragment()+"/load_balancers/pools", params, &pools)
+	//listcheck:allow TotalPages the caller asks for pages until one is short
+	_, err := api.getList(ctx, rc.URLFragment()+"/load_balancers/pools", params, &pools)
 	return pools, err
 }
 
@@ -1048,7 +1019,8 @@ type LoadBalancerMonitor struct {
 
 func (api *API) ListLoadBalancerMonitors(ctx context.Context, rc *ResourceContainer, params ListLoadBalancerMonitorParams) ([]LoadBalancerMonitor, error) {
 	var monitors []LoadBalancerMonitor
-	_, err := api.get(ctx, rc.URLFragment()+"/load_balancers/monitors", params, &monitors)
+	//listcheck:allow TotalPages the caller asks for pages until one is short
+	_, err := api.getList(ctx, rc.URLFragment()+"/load_balancers/monitors", params, &monitors)
 	return monitors, err
 }
 
@@ -1059,7 +1031,7 @@ type LogpushJob struct {
 
 func (api *API) ListLogpushJobs(ctx context.Context, rc *ResourceContainer) ([]LogpushJob, error) {
 	var jobs []LogpushJob
-	_, err := api.get(ctx, rc.URLFragment()+"/logpush/jobs", nil, &jobs)
+	err := api.get(ctx, rc.URLFragment()+"/logpush/jobs", nil, &jobs)
 	return jobs, err
 }
 
@@ -1075,12 +1047,22 @@ type PagesProject struct {
 	ProductionBranch string   `json:"production_branch"`
 }
 
+// Pages rejects larger pages with HTTP 400.
+const (
+	listPagesProjectsDefaultPageSize = 10
+	listPagesDomainsDefaultPageSize  = 25
+)
+
 type ListPagesProjectsParams struct{ PaginationOptions }
 
 func (api *API) ListPagesProjects(ctx context.Context, rc *ResourceContainer, params ListPagesProjectsParams) ([]PagesProject, *ResultInfo, error) {
-	var projects []PagesProject
-	info, err := api.get(ctx, rc.URLFragment()+"/pages/projects", params, &projects)
-	return projects, info, err
+	return listWithPaginationOptions[PagesProject](ctx, api, rc.URLFragment()+"/pages/projects", params.PaginationOptions, listPagesProjectsDefaultPageSize)
+}
+
+func (api *API) ListPagesDomains(ctx context.Context, rc *ResourceContainer, projectName string) ([]PagesDomain, error) {
+	endpoint := rc.URLFragment() + "/pages/projects/" + url.PathEscape(projectName) + "/domains"
+	domains, _, err := listWithPaginationOptions[PagesDomain](ctx, api, endpoint, PaginationOptions{}, listPagesDomainsDefaultPageSize)
+	return domains, err
 }
 
 type TunnelListParams struct {
@@ -1097,7 +1079,7 @@ type Tunnel struct {
 
 func (api *API) ListTunnels(ctx context.Context, rc *ResourceContainer, params TunnelListParams) ([]Tunnel, *ResultInfo, error) {
 	var tunnels []Tunnel
-	info, err := api.get(ctx, rc.URLFragment()+"/cfd_tunnel", params, &tunnels)
+	info, err := api.getList(ctx, rc.URLFragment()+"/cfd_tunnel", params, &tunnels)
 	return tunnels, info, err
 }
 
@@ -1114,7 +1096,8 @@ type TunnelVirtualNetwork struct {
 
 func (api *API) ListTunnelVirtualNetworks(ctx context.Context, rc *ResourceContainer, params TunnelVirtualNetworksListParams) ([]TunnelVirtualNetwork, error) {
 	var networks []TunnelVirtualNetwork
-	_, err := api.get(ctx, rc.URLFragment()+"/teamnet/virtual_networks", params, &networks)
+	//listcheck:allow TotalPages the caller asks for pages until one is short
+	_, err := api.getList(ctx, rc.URLFragment()+"/teamnet/virtual_networks", params, &networks)
 	return networks, err
 }
 
@@ -1150,7 +1133,7 @@ func (api *API) ListWorkerCronTriggers(ctx context.Context, rc *ResourceContaine
 	var response struct {
 		Schedules []WorkerCronTrigger
 	}
-	_, err := api.get(ctx, rc.URLFragment()+"/workers/scripts/"+url.PathEscape(params.ScriptName)+"/schedules", nil, &response)
+	err := api.get(ctx, rc.URLFragment()+"/workers/scripts/"+url.PathEscape(params.ScriptName)+"/schedules", nil, &response)
 	return response.Schedules, err
 }
 
@@ -1170,7 +1153,7 @@ type WorkersKVNamespace struct {
 
 func (api *API) ListWorkersKVNamespaces(ctx context.Context, rc *ResourceContainer, params ListWorkersKVNamespacesParams) ([]WorkersKVNamespace, *ResultInfo, error) {
 	var namespaces []WorkersKVNamespace
-	info, err := api.get(ctx, rc.URLFragment()+"/storage/kv/namespaces", params, &namespaces)
+	info, err := api.getList(ctx, rc.URLFragment()+"/storage/kv/namespaces", params, &namespaces)
 	return namespaces, info, err
 }
 
@@ -1185,7 +1168,7 @@ type Queue struct {
 
 func (api *API) ListQueues(ctx context.Context, rc *ResourceContainer, params ListQueuesParams) ([]Queue, *ResultInfo, error) {
 	var queues []Queue
-	info, err := api.get(ctx, rc.URLFragment()+"/queues", params, &queues)
+	info, err := api.getList(ctx, rc.URLFragment()+"/queues", params, &queues)
 	return queues, info, err
 }
 
@@ -1204,7 +1187,7 @@ type D1Database struct {
 
 func (api *API) ListD1Databases(ctx context.Context, rc *ResourceContainer, params ListD1DatabasesParams) ([]D1Database, *ResultInfo, error) {
 	var databases []D1Database
-	info, err := api.get(ctx, rc.URLFragment()+"/d1/database", params, &databases)
+	info, err := api.getList(ctx, rc.URLFragment()+"/d1/database", params, &databases)
 	return databases, info, err
 }
 
@@ -1219,7 +1202,7 @@ type ListAccessApplicationsParams struct {
 
 func (api *API) ListAccessApplications(ctx context.Context, rc *ResourceContainer, params ListAccessApplicationsParams) ([]AccessApplication, *ResultInfo, error) {
 	var applications []AccessApplication
-	info, err := api.get(ctx, rc.URLFragment()+"/access/apps", params, &applications)
+	info, err := api.getList(ctx, rc.URLFragment()+"/access/apps", params, &applications)
 	return applications, info, err
 }
 
@@ -1234,7 +1217,7 @@ type ListAccessGroupsParams struct {
 
 func (api *API) ListAccessGroups(ctx context.Context, rc *ResourceContainer, params ListAccessGroupsParams) ([]AccessGroup, *ResultInfo, error) {
 	var groups []AccessGroup
-	info, err := api.get(ctx, rc.URLFragment()+"/access/groups", params, &groups)
+	info, err := api.getList(ctx, rc.URLFragment()+"/access/groups", params, &groups)
 	return groups, info, err
 }
 
@@ -1249,7 +1232,7 @@ type ListAccessIdentityProvidersParams struct {
 
 func (api *API) ListAccessIdentityProviders(ctx context.Context, rc *ResourceContainer, params ListAccessIdentityProvidersParams) ([]AccessIdentityProvider, *ResultInfo, error) {
 	var providers []AccessIdentityProvider
-	info, err := api.get(ctx, rc.URLFragment()+"/access/identity_providers", params, &providers)
+	info, err := api.getList(ctx, rc.URLFragment()+"/access/identity_providers", params, &providers)
 	return providers, info, err
 }
 
@@ -1265,13 +1248,13 @@ type ListAccessMutualTLSCertificatesParams struct {
 
 func (api *API) ListAccessMutualTLSCertificates(ctx context.Context, rc *ResourceContainer, params ListAccessMutualTLSCertificatesParams) ([]AccessMutualTLSCertificate, *ResultInfo, error) {
 	var certificates []AccessMutualTLSCertificate
-	info, err := api.get(ctx, rc.URLFragment()+"/access/certificates", params, &certificates)
+	info, err := api.getList(ctx, rc.URLFragment()+"/access/certificates", params, &certificates)
 	return certificates, info, err
 }
 
 func (api *API) GetAccessMutualTLSCertificate(ctx context.Context, rc *ResourceContainer, certificateID string) (AccessMutualTLSCertificate, error) {
 	var certificate AccessMutualTLSCertificate
-	_, err := api.get(ctx, rc.URLFragment()+"/access/certificates/"+url.PathEscape(certificateID), nil, &certificate)
+	err := api.get(ctx, rc.URLFragment()+"/access/certificates/"+url.PathEscape(certificateID), nil, &certificate)
 	return certificate, err
 }
 
@@ -1286,7 +1269,7 @@ type ListAccessPoliciesParams struct {
 
 func (api *API) ListAccessPolicies(ctx context.Context, rc *ResourceContainer, params ListAccessPoliciesParams) ([]Policy, *ResultInfo, error) {
 	var policies []Policy
-	info, err := api.get(ctx, rc.URLFragment()+"/access/policies", params, &policies)
+	info, err := api.getList(ctx, rc.URLFragment()+"/access/policies", params, &policies)
 	return policies, info, err
 }
 
@@ -1372,79 +1355,79 @@ type ZoneCacheVariantsSetting struct {
 
 func (api *API) ArgoSmartRouting(ctx context.Context, zoneID string) (ValueSetting, error) {
 	var setting ValueSetting
-	_, err := api.get(ctx, "/zones/"+url.PathEscape(zoneID)+"/argo/smart_routing", nil, &setting)
+	err := api.get(ctx, "/zones/"+url.PathEscape(zoneID)+"/argo/smart_routing", nil, &setting)
 	return setting, err
 }
 
 func (api *API) ArgoTieredCaching(ctx context.Context, zoneID string) (ValueSetting, error) {
 	var setting ValueSetting
-	_, err := api.get(ctx, "/zones/"+url.PathEscape(zoneID)+"/argo/tiered_caching", nil, &setting)
+	err := api.get(ctx, "/zones/"+url.PathEscape(zoneID)+"/argo/tiered_caching", nil, &setting)
 	return setting, err
 }
 
 func (api *API) GetCacheReserve(ctx context.Context, rc *ResourceContainer, _ GetCacheReserveParams) (ValueSetting, error) {
 	var setting ValueSetting
-	_, err := api.get(ctx, rc.URLFragment()+"/cache/cache_reserve", nil, &setting)
+	err := api.get(ctx, rc.URLFragment()+"/cache/cache_reserve", nil, &setting)
 	return setting, err
 }
 
 func (api *API) GetRegionalTieredCache(ctx context.Context, rc *ResourceContainer, _ GetRegionalTieredCacheParams) (ValueSetting, error) {
 	var setting ValueSetting
-	_, err := api.get(ctx, rc.URLFragment()+"/cache/regional_tiered_cache", nil, &setting)
+	err := api.get(ctx, rc.URLFragment()+"/cache/regional_tiered_cache", nil, &setting)
 	return setting, err
 }
 
 func (api *API) UniversalSSLSettingDetails(ctx context.Context, zoneID string) (UniversalSSLSetting, error) {
 	var setting UniversalSSLSetting
-	_, err := api.get(ctx, "/zones/"+url.PathEscape(zoneID)+"/ssl/universal/settings", nil, &setting)
+	err := api.get(ctx, "/zones/"+url.PathEscape(zoneID)+"/ssl/universal/settings", nil, &setting)
 	return setting, err
 }
 
 func (api *API) URLNormalizationSettings(ctx context.Context, rc *ResourceContainer) (URLNormalizationSettings, error) {
 	var setting URLNormalizationSettings
-	_, err := api.get(ctx, rc.URLFragment()+"/url_normalization", nil, &setting)
+	err := api.get(ctx, rc.URLFragment()+"/url_normalization", nil, &setting)
 	return setting, err
 }
 
 func (api *API) ZoneCacheVariants(ctx context.Context, zoneID string) (ZoneCacheVariantsSetting, error) {
 	var setting ZoneCacheVariantsSetting
-	_, err := api.get(ctx, "/zones/"+url.PathEscape(zoneID)+"/cache/variants", nil, &setting)
+	err := api.get(ctx, "/zones/"+url.PathEscape(zoneID)+"/cache/variants", nil, &setting)
 	return setting, err
 }
 
 func (api *API) GetZoneHold(ctx context.Context, rc *ResourceContainer, _ GetZoneHoldParams) (ZoneHold, error) {
 	var setting ZoneHold
-	_, err := api.get(ctx, rc.URLFragment()+"/hold", nil, &setting)
+	err := api.get(ctx, rc.URLFragment()+"/hold", nil, &setting)
 	return setting, err
 }
 
 func (api *API) GetLogpullRetentionFlag(ctx context.Context, zoneID string) (*LogpullRetentionFlag, error) {
 	var setting LogpullRetentionFlag
-	_, err := api.get(ctx, "/zones/"+url.PathEscape(zoneID)+"/logs/control/retention/flag", nil, &setting)
+	err := api.get(ctx, "/zones/"+url.PathEscape(zoneID)+"/logs/control/retention/flag", nil, &setting)
 	return &setting, err
 }
 
 func (api *API) GetPerZoneAuthenticatedOriginPullsStatus(ctx context.Context, zoneID string) (EnabledSetting, error) {
 	var setting EnabledSetting
-	_, err := api.get(ctx, "/zones/"+url.PathEscape(zoneID)+"/origin_tls_client_auth/settings", nil, &setting)
+	err := api.get(ctx, "/zones/"+url.PathEscape(zoneID)+"/origin_tls_client_auth/settings", nil, &setting)
 	return setting, err
 }
 
 func (api *API) CustomHostnameFallbackOrigin(ctx context.Context, zoneID string) (FallbackOriginSetting, error) {
 	var setting FallbackOriginSetting
-	_, err := api.get(ctx, "/zones/"+url.PathEscape(zoneID)+"/custom_hostnames/fallback_origin", nil, &setting)
+	err := api.get(ctx, "/zones/"+url.PathEscape(zoneID)+"/custom_hostnames/fallback_origin", nil, &setting)
 	return setting, err
 }
 
 func (api *API) GetWaitingRoomSettings(ctx context.Context, rc *ResourceContainer) (WaitingRoomSettings, error) {
 	var setting WaitingRoomSettings
-	_, err := api.get(ctx, rc.URLFragment()+"/waiting_rooms/settings", nil, &setting)
+	err := api.get(ctx, rc.URLFragment()+"/waiting_rooms/settings", nil, &setting)
 	return setting, err
 }
 
 func (api *API) CustomHostnames(ctx context.Context, zoneID string, page int, _ CustomHostname) ([]CustomHostname, *ResultInfo, error) {
 	var hostnames []CustomHostname
-	info, err := api.get(ctx, "/zones/"+url.PathEscape(zoneID)+"/custom_hostnames", PaginationOptions{Page: page, PerPage: 50}, &hostnames)
+	info, err := api.getList(ctx, "/zones/"+url.PathEscape(zoneID)+"/custom_hostnames", PaginationOptions{Page: page, PerPage: 50}, &hostnames)
 	return hostnames, info, err
 }
 
@@ -1467,13 +1450,13 @@ type EmailRoutingCatchAllRule struct {
 
 func (api *API) GetEmailRoutingSettings(ctx context.Context, rc *ResourceContainer) (EmailRoutingSettings, error) {
 	var settings EmailRoutingSettings
-	_, err := api.get(ctx, rc.URLFragment()+"/email/routing", nil, &settings)
+	err := api.get(ctx, rc.URLFragment()+"/email/routing", nil, &settings)
 	return settings, err
 }
 
 func (api *API) GetEmailRoutingCatchAllRule(ctx context.Context, rc *ResourceContainer) (EmailRoutingCatchAllRule, error) {
 	var rule EmailRoutingCatchAllRule
-	_, err := api.get(ctx, rc.URLFragment()+"/email/routing/rules/catch_all", nil, &rule)
+	err := api.get(ctx, rc.URLFragment()+"/email/routing/rules/catch_all", nil, &rule)
 	return rule, err
 }
 
@@ -1498,7 +1481,7 @@ type WebAnalyticsSite struct {
 
 func (api *API) ListWebAnalyticsSites(ctx context.Context, rc *ResourceContainer, params ListWebAnalyticsSitesParams) ([]WebAnalyticsSite, *ResultInfo, error) {
 	var sites []WebAnalyticsSite
-	info, err := api.get(ctx, rc.URLFragment()+"/rum/site_info/list", params, &sites)
+	info, err := api.getList(ctx, rc.URLFragment()+"/rum/site_info/list", params, &sites)
 	return sites, info, err
 }
 
@@ -1514,7 +1497,7 @@ type ListWaitingRoomRuleParams struct {
 
 func (api *API) ListWaitingRoomRules(ctx context.Context, rc *ResourceContainer, params ListWaitingRoomRuleParams) ([]WaitingRoom, error) {
 	var rules []WaitingRoom
-	_, err := api.get(ctx, rc.URLFragment()+"/waiting_rooms/"+url.PathEscape(params.WaitingRoomID)+"/rules", params, &rules)
+	err := api.get(ctx, rc.URLFragment()+"/waiting_rooms/"+url.PathEscape(params.WaitingRoomID)+"/rules", params, &rules)
 	return rules, err
 }
 

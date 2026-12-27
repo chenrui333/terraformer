@@ -71,13 +71,11 @@ func validateRepeated(ctx context.Context, name string, data []byte, visit func(
 		return false, nil
 	}
 	block := part.blocks[0]
-	type occurrence struct {
-		name []byte
-		line int
-	}
+	type occurrence struct{ offset, line int }
 	// Estimate from the first block. Delimiters elsewhere can be heredoc text.
 	labels := make([]occurrence, 0, len(data)/len(first)+1)
 	line := 1
+	file := data
 	for len(data) != 0 {
 		if err := ctx.Err(); err != nil {
 			return false, err
@@ -89,7 +87,7 @@ func validateRepeated(ctx context.Context, name string, data []byte, visit func(
 		if !ok || !plainLabel.Match(label) {
 			return false, nil
 		}
-		labels = append(labels, occurrence{label, line})
+		labels = append(labels, occurrence{len(file) - len(data) + len(prefix), line})
 		data = rest
 		for _, key := range keys {
 			if !bytes.HasPrefix(data, key) {
@@ -115,7 +113,8 @@ func validateRepeated(ctx context.Context, name string, data []byte, visit func(
 		if err := ctx.Err(); err != nil {
 			return true, err
 		}
-		block.Labels[len(block.Labels)-1] = string(label.name)
+		name, _, _ := bytes.Cut(file[label.offset:], []byte(`"`))
+		block.Labels[len(block.Labels)-1] = string(name)
 		block.DefRange.Start.Line = label.line
 		if err := visit(block); err != nil {
 			return true, err

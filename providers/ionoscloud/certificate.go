@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	certificateManager "github.com/ionos-cloud/sdk-go-cert-manager"
 )
 
 type CertificateGenerator struct {
@@ -17,15 +18,10 @@ func (g *CertificateGenerator) InitResources() error {
 	certManagerAPIClient := client.CertificateManagerAPIClient
 	resourceType := "ionoscloud_certificate"
 
-	response, _, err := certManagerAPIClient.CertificateApi.CertificatesGet(context.TODO()).Execute()
+	certificates, err := helpers.AllItems(certManagerAPIClient.CertificateApi.CertificatesGet(context.TODO()), (*certificateManager.CertificateReadList).GetItems, (*certificateManager.CertificateReadList).GetLinks)
 	if err != nil {
 		return err
 	}
-	if response.Items == nil {
-		log.Printf("[WARNING] expected a response containing certificates but received 'nil' instead.")
-		return nil
-	}
-	certificates := *response.Items
 	for _, certificate := range certificates {
 		if certificate.Properties == nil || certificate.Properties.Name == nil {
 			log.Printf("[WARNING] 'nil' values in the response for the certificate with ID %v, skipping this resource.", *certificate.Id)

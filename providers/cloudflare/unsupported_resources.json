@@ -325,6 +325,28 @@
       ]
     },
     {
+      "resource": "cloudflare_filter",
+      "service_family": "firewall",
+      "reason": "Cloudflare ended support for the Filters API on 2025-06-15 and converted its rules to WAF custom rules.",
+      "evidence": "Cloudflare documents the Filters API and cloudflare_filter as no longer supported since 2025-06-15. The ruleset service imports the converted rules as cloudflare_ruleset in the http_request_firewall_custom phase, so importing filters would also duplicate ownership.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/335",
+        "https://developers.cloudflare.com/waf/reference/legacy/firewall-rules-upgrade/"
+      ]
+    },
+    {
+      "resource": "cloudflare_firewall_rule",
+      "service_family": "firewall",
+      "reason": "Cloudflare ended support for the Firewall Rules API on 2025-06-15 and converted its rules to WAF custom rules.",
+      "evidence": "Cloudflare documents the Firewall Rules API and cloudflare_firewall_rule as no longer supported since 2025-06-15. The ruleset service imports the converted rules as cloudflare_ruleset in the http_request_firewall_custom phase. Rule IDs differ, so old state cannot be renamed.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/335",
+        "https://developers.cloudflare.com/waf/reference/legacy/firewall-rules-upgrade/"
+      ]
+    },
+    {
       "resource": "cloudflare_hostname_tls_setting",
       "service_family": "certificates",
       "reason": "Per-hostname TLS settings need a provider import shape that uniquely identifies the hostname.",
@@ -476,6 +498,17 @@
       "references": [
         "https://github.com/chenrui333/terraformer/issues/335",
         "https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs/resources/r2_managed_domain"
+      ]
+    },
+    {
+      "resource": "cloudflare_rate_limit",
+      "service_family": "firewall",
+      "reason": "Cloudflare removed the previous Rate Limiting API on 2025-06-15 and upgraded its rules to the Ruleset Engine.",
+      "evidence": "Cloudflare documents the previous Rate Limiting API and cloudflare_rate_limit as unsupported since 2025-06-15 and no longer available. The ruleset service imports the upgraded rules as cloudflare_ruleset in the http_ratelimit phase.",
+      "status": "unsupported",
+      "references": [
+        "https://github.com/chenrui333/terraformer/issues/335",
+        "https://developers.cloudflare.com/waf/reference/legacy/old-rate-limiting/upgrade/"
       ]
     },
     {

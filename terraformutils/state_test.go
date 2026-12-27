@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,14 +26,14 @@ func TestReplayStateBytesMatchExistingManifest(t *testing.T) {
 	typed.InstanceState.Private = []byte("opaque")
 	typed.InstanceState.Identity = &tfcompat.ResourceIdentity{Version: 2}
 	typed.InstanceState.Identity.Data.Value = cty.ObjectVal(map[string]cty.Value{"name": cty.StringVal("primary")})
-	typed.Outputs = map[string]*tfcompat.OutputState{
-		"z<&>": {Value: map[string]any{"list": []string{"a", "b"}}, Type: "object", Sensitive: true},
-		"a":    {Value: json.Number("9007199254740993")},
+	typed.Outputs = Outputs{
+		{"z<&>", tfcompat.OutputState{Value: map[string]any{"list": []string{"a", "b"}}, Type: "object", Sensitive: true}},
+		{"a", tfcompat.OutputState{Value: json.Number("9007199254740993")}},
 	}
 	flat := NewSimpleResource("two", "two", "aws_vpc", "aws", nil)
 	other := NewSimpleResource("other", "other", "cloudflare_zone", "cloudflare", nil)
 	// The last output in input order wins, even when address sorting reverses it.
-	other.Outputs = map[string]*tfcompat.OutputState{"a": {Value: false, Sensitive: true}}
+	other.Outputs = Outputs{{"a", tfcompat.OutputState{Value: false, Sensitive: true}}}
 	for _, rows := range [][]Resource{nil, {flat}, {other, flat, typed}} {
 		var previous bytes.Buffer
 		encoder := json.NewEncoder(&previous)
@@ -220,7 +221,7 @@ func TestPrintTfStatePreservesManifestObjectTypedAttribute(t *testing.T) {
 		"kubernetes",
 		nil,
 	)
-	resource.InstanceState.TypedAttributes = json.RawMessage("{\"manifest\":{\"apiVersion\":\"example.com/v1\",\"kind\":\"Widget\"},\"object\":{\"apiVersion\":\"example.com/v1\",\"kind\":\"Widget\",\"status\":{\"phase\":\"Ready\"}}}")
+	resource.InstanceState.TypedAttributes = json.RawMessage("{\"object\":{\"value\":{\"kind\":\"Widget\"},\"type\":[\"object\",{\"kind\":\"string\"}]}}")
 
 	stateBytes, err := PrintTfState([]Resource{resource})
 	if err != nil {
@@ -240,8 +241,8 @@ func TestPrintTfStatePreservesManifestObjectTypedAttribute(t *testing.T) {
 	if !ok {
 		t.Fatalf("object attribute type = %T, want map[string]interface{}", attributes["object"])
 	}
-	if object["kind"] != "Widget" {
-		t.Fatalf("object.kind = %v, want %q", object["kind"], "Widget")
+	if value, _ := object["value"].(map[string]any); value["kind"] != "Widget" || object["type"] == nil {
+		t.Fatalf("object = %v, want its value and type", object)
 	}
 }
 
@@ -255,11 +256,12 @@ func TestConvertTypedStatePreservesCurrentTypedAttributes(t *testing.T) {
 		nil,
 		nil,
 	)
-	resource.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(cty.ObjectVal(map[string]cty.Value{
+	value := cty.ObjectVal(map[string]cty.Value{
 		"id":        cty.StringVal("kind-lemur"),
 		"length":    cty.NumberIntVal(2),
 		"separator": cty.StringVal("-"),
-	}), 0)
+	})
+	resource.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(value, value.Type(), 0)
 	originalTypedAttributes := append([]byte(nil), resource.InstanceState.TypedAttributes...)
 
 	if err := resource.ConvertTypedState(nil); err != nil {
@@ -319,13 +321,14 @@ func TestPrintTfStateCanPlanWithTerraformCLI(t *testing.T) {
 		nil,
 		nil,
 	)
-	resource.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(cty.ObjectVal(map[string]cty.Value{
+	value := cty.ObjectVal(map[string]cty.Value{
 		"id":        cty.StringVal("kind-lemur"),
 		"keepers":   cty.NullVal(cty.Map(cty.String)),
 		"length":    cty.NumberIntVal(2),
 		"prefix":    cty.NullVal(cty.String),
 		"separator": cty.StringVal("-"),
-	}), 0)
+	})
+	resource.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(value, value.Type(), 0)
 
 	testDir := t.TempDir()
 	stateBytes, err := PrintTfState([]Resource{resource})
@@ -376,24 +379,66 @@ func testStateBytes(t *testing.T) []byte {
 		nil,
 		nil,
 	)
-	resource.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(cty.ObjectVal(map[string]cty.Value{
+	value := cty.ObjectVal(map[string]cty.Value{
 		"cidr_block":           cty.StringVal("10.0.0.0/16"),
 		"enable_dns_hostnames": cty.BoolVal(true),
 		"id":                   cty.StringVal("vpc-123"),
 		"tags": cty.MapVal(map[string]cty.Value{
 			"env": cty.StringVal("test"),
 		}),
-	}), 2)
-	resource.Outputs = map[string]*tfcompat.OutputState{
-		"aws_vpc_main_id": {
-			Type:  "string",
-			Value: "vpc-123",
-		},
-	}
+	})
+	resource.InstanceState = tfcompat.NewInstanceStateShimmedFromValue(value, value.Type(), 2)
+	resource.Outputs = Outputs{{"aws_vpc_main_id", tfcompat.OutputState{Type: "string", Value: "vpc-123"}}}
 
 	stateBytes, err := PrintTfState([]Resource{resource})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return stateBytes
+}
+
+// Plans saved by any version keep an object, whatever holds it in memory.
+func TestOutputsKeepSavedPlanFormat(t *testing.T) {
+	type savedOutputs struct {
+		Outputs map[string]*tfcompat.OutputState `json:",omitempty"`
+	}
+	type outputs struct {
+		Outputs Outputs `json:",omitempty"`
+	}
+	for _, data := range []string{
+		`{}`, `{"Outputs":null}`, `{"Outputs":{}}`,
+		`{"Outputs":{"b<":{"Sensitive":true,"Type":"string","Value":"x&"},"a":{"Type":"","Value":9007199254740993},"c":{"Value":{"d":[1.50,null]}}}}`,
+	} {
+		var want savedOutputs
+		var got outputs
+		for _, dst := range []any{&want, &got} {
+			dec := json.NewDecoder(strings.NewReader(data))
+			dec.UseNumber()
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(dst); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(got.Outputs) != len(want.Outputs) {
+			t.Errorf("%s: %d outputs, want %d", data, len(got.Outputs), len(want.Outputs))
+		}
+		for _, o := range got.Outputs {
+			if w := want.Outputs[o.Name]; w == nil || !reflect.DeepEqual(*w, o.OutputState) {
+				t.Errorf("%s: got %+v, want %+v", data, o, w)
+			}
+		}
+		before, err := json.MarshalIndent(want, "", "\t")
+		if err != nil {
+			t.Fatal(err)
+		}
+		after, err := json.MarshalIndent(got, "", "\t")
+		if err != nil || !bytes.Equal(before, after) {
+			t.Errorf("saved as %s, want %s: %v", after, before, err)
+		}
+	}
+	dec := json.NewDecoder(strings.NewReader(`{"Outputs":{"a":{"Unknown":1}}}`))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(new(outputs)); err == nil {
+		t.Error("accepted an unknown output field")
+	}
 }

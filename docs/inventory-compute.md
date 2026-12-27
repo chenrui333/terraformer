@@ -48,6 +48,7 @@ Lifecycle hooks are excluded. [DescribeLifecycleHooks](https://docs.aws.amazon.c
 - `aws_ecs_task_definition` uses `ecs:ListTaskDefinitions` for **all active revisions**, keyed by full ARN. No task bodies, container definitions or environment variables are requested. Adoption matches a fixed revision by full ARN, family and revision together. A family-only ID or `track_latest` does not identify a fixed revision.
 
 - `aws_ecs_capacity_provider` uses `ecs:DescribeCapacityProviders` regionally and for each cluster from `ecs:ListClusters`. Providers are keyed by ARN and link clusters and backing Auto Scaling groups. Those backed by a group also record managed scaling, its target capacity and managed termination protection. Managed Instances link the infrastructure role, instance profile and network dependencies. AWS built-ins `FARGATE` and `FARGATE_SPOT` are excluded.
+- `aws_ecs_cluster_capacity_providers` uses `ecs:ListClusters` and `ecs:DescribeClusters`, keyed by cluster name. It records the associated provider names and the default strategy as `provider:base=N:weight=N`. Every live cluster has an observation, because Terraform can also manage an empty association. An empty list is `(not set)`. Ownership is unknown. The cluster response names providers without their ARNs, so clusters with custom providers also need `ecs:DescribeCapacityProviders` to link them. If that read fails, inventory keeps the names, adds no provider link, marks the collection incomplete and continues with the other clusters. Cluster settings, logging configuration and tags are not requested.
 
 By default, service and task definition inventory uses only the direct lists above. To request inferred relationships, add `--ecs-config-links` with at least one of `aws_ecs_service` or `aws_ecs_task_definition`:
 
@@ -69,5 +70,19 @@ Both IDs are the full repository name, including any namespace. Neither observat
 ## Lambda
 
 `aws_lambda_function` uses `config:SelectResourceConfig` to request function names and ARNs, runtime, package type, memory, timeout, role and network identifiers from regional AWS Config records. The observation ID is the unqualified function name. **This collection is always incomplete on successful reads**: recording is optional and may lag or omit functions. An empty response does not establish absence. A first-call denial is reported separately.
+
+| Type | Inventory ID | Import ID | Actions |
+| --- | --- | --- | --- |
+| `aws_lambda_event_source_mapping` | mapping UUID | same | `lambda:ListEventSourceMappings` |
+| `aws_lambda_alias` | alias ARN, as in state | `function/alias` | `config:SelectResourceConfig`, `lambda:ListAliases` |
+| `aws_lambda_function_url` | `function` or `function/alias` | same | `config:SelectResourceConfig`, `lambda:ListFunctionUrlConfigs` |
+
+**Alias and URL collections are always incomplete on successful reads and cannot prove absence.** Lambda lists both only per function, and inventory takes the function names from AWS Config. A function that Config does not record is never checked, so a missing alias or URL can still exist. Do not treat an empty collection as proof that there are none. The aliases and URLs that are observed come from Lambda itself and can match state owners. Like any incomplete collection, they are skipped by [snapshot comparison](comparison.md), which reports `unknown` coverage instead of drift. Functions deleted since Config recorded them are skipped. The scan stops at the first denied function and keeps earlier observations.
+
+- **Event source mappings** record the kind of source, state, function qualifier, batch size and window, retry and record age limits, batch splitting, parallelization, tumbling window, maximum concurrency, response types and starting position. A setting that the kind of source cannot have is `(not set)`. A setting that Lambda omits for any other reason is not recorded. Mappings link their function and alias, and an SQS queue, Kinesis stream or DynamoDB table source, which can belong to another account. SQS and SNS failure destinations are linked too. MSK sources are not linked, because their ARN does not distinguish provisioned from serverless clusters; Amazon MQ, DocumentDB and self-managed Kafka sources record only their kind. Mappings that are not `Enabled` or `Disabled` have unknown ownership. S3 and Kafka failure destinations, filter patterns, broker addresses, Kafka topic names, Amazon MQ queue names and source credential locations are omitted.
+- **Aliases** record the function version and any additional version weights, and link their function. Descriptions are omitted.
+- **Function URLs** record the authorization type, invoke mode and whether CORS is configured, and link their function and alias. The endpoint and CORS values are omitted. A URL whose Terraform `function_name` is an ARN has a different state ID. It does not match and counts as unsupported.
+
+None of these types recommends an import or a move.
 
 [Lambda ListFunctions](https://docs.aws.amazon.com/lambda/latest/api/API_ListFunctions.html) can return environment variables and does not support selecting fields. Inventory therefore never calls it, reads function configuration directly, fetches code or falls back to a broader query. Config observations do not establish ownership or support reconstruction of function deployment packages.

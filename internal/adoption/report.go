@@ -201,6 +201,10 @@ func identity(typ, id string) key {
 	case "aws_iam_role_policy_attachment", "aws_iam_user_policy_attachment", "aws_iam_group_policy_attachment":
 		name, policy, _ := strings.Cut(id, "/")
 		id = strings.ToLower(name) + "/" + policy
+	case "aws_iam_role_policy":
+		// Role names ignore case. Inline policy names do not.
+		role, policy, _ := strings.Cut(id, ":")
+		id = strings.ToLower(role) + ":" + policy
 	case "aws_autoscaling_policy":
 		// Recreating a policy changes its generated ARN component. The
 		// provider still finds the same policy by group and name.
@@ -390,7 +394,13 @@ func (c *comparison) readState(path string, n int, inputs *StateInputs) error {
 
 func (c *comparison) reconcile() error {
 	unmatchedInventory := map[string]bool{}
-	seen := map[key]bool{}
+	rows := 0
+	for _, col := range c.snapshot.Collections {
+		rows += len(col.Resources) + 1
+	}
+	seen := make(map[key]bool, rows)
+	// Leave room for objects that only state describes. They are usually few.
+	c.report.Findings = slices.Grow(c.report.Findings, rows+rows/8)
 	for _, col := range c.snapshot.Collections {
 		spec, _ := inventory.Lookup(col.Type) // Normalize verified the type and scope.
 		if spec.StateID == nil {

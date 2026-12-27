@@ -83,6 +83,8 @@ supports a standalone `terraform import` command.
     * `panos_snmptrap_server_profile`
     * `panos_syslog_server_profile`
     * `panos_telemetry`
+    * NTP authentication keys are left out of the general settings, which does not change them. PAN-OS returns them encrypted, and a later Terraform refresh still reads them into state.
+    * General settings with a proxy password are skipped, or rejected if selected by exact ID. The provider reads a placeholder and would store it with the next update.
 *   `firewall_networking`
     * `panos_aggregate_interface`
     * `panos_bfd_profile`

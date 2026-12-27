@@ -23,9 +23,9 @@ on:
         type: boolean
         default: false
       review_binaries:
-        description: Also build the six optional terraformer-review binaries
+        description: Build the six terraformer-review binaries. Tagged releases always include them
         type: boolean
-        default: false
+        default: true
   push:
     tags:
     - "v[0-9]*.[0-9]*.[0-9]*"
@@ -42,9 +42,8 @@ env:
   GOFLAGS: -p=1
   GORELEASER_VERSION: v2.15.4
   GORELEASER_TIMEOUT: 3h
-  # Tag pushes have no inputs, so they omit terraformer-review unless this
-  # expression changes. See docs/review-binary.md.
-  REVIEW_BINARIES: ${{ inputs.review_binaries || false }}
+  # Tag pushes have no inputs. Releases always include terraformer-review.
+  REVIEW_BINARIES: ${{ github.event_name == 'push' || inputs.review_binaries || false }}
 
 jobs:
   provider-preflight:
@@ -75,6 +74,12 @@ jobs:
         fetch-depth: 0
         persist-credentials: false
         ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+    # Recovery must select the same assets as the tag push it replaces.
+    - name: Reject a recovery without the review binaries
+      if: inputs.release_tag != '' && !inputs.review_binaries && hashFiles('build/build-review.sh') != ''
+      run: |
+        echo "::error::Tagged releases include terraformer-review. Enable review_binaries to recover this tag."
+        exit 1
     - name: Reuse the native main preflight cache
       if: hashFiles('.github/actions/setup-preflight-go/action.yml') != ''
       uses: ./.github/actions/setup-preflight-go
@@ -244,7 +249,7 @@ jobs:
         if [[ "$TERRAFORMER_BUILD_GOOS" != windows ]]; then
           mkdir -p .goreleaser-extra/all-binaries
           GOOS="$TERRAFORMER_BUILD_GOOS" GOARCH="$TERRAFORMER_BUILD_GOARCH" \
-            go build -tags=disable_grpc_modules,grpcnotrace -ldflags "$TERRAFORMER_LDFLAGS" \
+            go build -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn -ldflags "$TERRAFORMER_LDFLAGS" \
             -o ".goreleaser-extra/all-binaries/terraformer-all-${TERRAFORMER_BUILD_GOOS}-${TERRAFORMER_BUILD_GOARCH}" .
           (cd .goreleaser-extra/all-binaries && sha256sum terraformer-* > SHA256SUMS)
         fi

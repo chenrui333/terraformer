@@ -5,6 +5,8 @@ package assurance
 import (
 	"bufio"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -32,7 +34,8 @@ func (r *Report) Render(w io.Writer, format string) error {
 		return err
 	}
 	if format == "json" {
-		return json.NewEncoder(w).Encode(r)
+		// Same bytes as json.Encoder, which would first buffer all of them.
+		return jsonv2.MarshalEncode(jsontext.NewEncoder(w, json.DefaultOptionsV1()), r)
 	}
 	out := bufio.NewWriter(w)
 	r.markdown(out)
@@ -94,6 +97,13 @@ func (r *Report) markdown(out io.Writer) {
 		}
 		fmt.Fprintf(out, "| %s | %d | %d |\n", row.label, source, len(row.bucket.Items)-source)
 	}
+	section(out, "Missing, old or lapsing evidence", r.Explanations, func(e Explanation) string {
+		where := token(e.Code)
+		if len(e.Sides) > 0 {
+			where = tokens(e.Sides) + ": " + where
+		}
+		return where + ". " + e.Meaning + " " + e.Action
+	})
 	if r.New == nil {
 		r.Blockers.list(out, "Blockers")
 	} else {
@@ -106,7 +116,11 @@ func (r *Report) markdown(out io.Writer) {
 	r.Shared.list(out, "Shared dependencies")
 	r.Conflicts.list(out, "Ownership conflicts")
 	section(out, "Recorded decisions", r.Decisions, func(d Decision) string {
-		return fmt.Sprintf("%s: %s, %s", subject(d.Side, d.Node, d.Type), token(d.Classification), token(d.Status))
+		line := fmt.Sprintf("%s: %s, %s", subject(d.Side, d.Node, d.Type), token(d.Classification), token(d.Status))
+		if d.ExpiresSoon {
+			line += fmt.Sprintf(", expires within %d days", ExpiryNotice)
+		}
+		return line
 	})
 	section(out, "Incomplete evidence", r.Evidence.Incomplete, func(g Gap) string {
 		return fmt.Sprintf("%s: %s (%d nodes)", token(g.Side), token(g.Reason), g.Nodes)
@@ -135,7 +149,7 @@ func (r *Report) markdown(out io.Writer) {
 		fmt.Fprint(out, "\n</details>\n")
 	}
 	if len(r.NotSupplied) > 0 {
-		fmt.Fprintf(out, "\nNot supplied: %s\n", tokens(r.NotSupplied))
+		fmt.Fprintf(out, "\nNot supplied: %s. A side needs bindings or workspaces, never both.\n", tokens(r.NotSupplied))
 	}
 }
 

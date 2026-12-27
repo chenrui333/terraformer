@@ -67,7 +67,7 @@ func TestNewInstanceStateShimmedFromValue(t *testing.T) {
 	state := NewInstanceStateShimmedFromValue(cty.ObjectVal(map[string]cty.Value{
 		"id":   cty.StringVal("vpc-123"),
 		"name": cty.StringVal("main"),
-	}), 7)
+	}), cty.Object(map[string]cty.Type{"id": cty.String, "name": cty.String}), 7)
 
 	if state.ID != "vpc-123" {
 		t.Fatalf("ID = %q, want %q", state.ID, "vpc-123")
@@ -106,7 +106,7 @@ func FuzzInstanceStateRoundTrip(f *testing.F) {
 			"size":    cty.NumberIntVal(size),
 			"labels":  cty.MapVal(map[string]cty.Value{key: cty.ListVal([]cty.Value{cty.StringVal(label)})}),
 		})
-		state := NewInstanceStateShimmedFromValue(input, 1)
+		state := NewInstanceStateShimmedFromValue(input, input.Type(), 1)
 		state.ID = id
 		got, err := state.AttrsAsObjectValue(input.Type())
 		if err != nil {
@@ -148,5 +148,16 @@ func TestInstanceStateAttrsAsObjectValue(t *testing.T) {
 	}
 	if got := value.GetAttr("name").AsString(); got != "main" {
 		t.Fatalf("name attribute = %q, want %q", got, "main")
+	}
+}
+
+// No state can hold an unknown value, so it must not become a string or null.
+func TestUnknownDynamicValueIsRejected(t *testing.T) {
+	typ := cty.Object(map[string]cty.Type{"any": cty.DynamicPseudoType})
+	for _, unknown := range []cty.Value{cty.DynamicVal, cty.UnknownVal(cty.String), cty.TupleVal([]cty.Value{cty.UnknownVal(cty.Bool)})} {
+		value := cty.ObjectVal(map[string]cty.Value{"any": unknown})
+		if raw, err := MarshalTypedAttributesFromValue(value, typ); err == nil {
+			t.Errorf("encoded %#v as %s", unknown, raw)
+		}
 	}
 }

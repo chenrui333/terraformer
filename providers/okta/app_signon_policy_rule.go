@@ -21,7 +21,7 @@ func (g AppSignOnPolicyRuleGenerator) createResources(signOnPolicyRuleList []okt
 			continue
 		}
 
-		resourceName := normalizeResourceNameWithRandom(policyRule.AccessPolicyRule.GetName())
+		resourceName := normalizeResourceNameWithID(policyRule.AccessPolicyRule.GetName(), policyRule.AccessPolicyRule.GetId())
 
 		resources = append(resources, terraformutils.NewResource(
 			policyRule.AccessPolicyRule.GetId(),
@@ -75,9 +75,5 @@ func (g *AppSignOnPolicyRuleGenerator) InitResources() error {
 }
 
 func getAppSignOnPolicyRules(ctx context.Context, client *okta.APIClient, policyID string) ([]okta.ListPolicyRules200ResponseInner, error) {
-	policyRules, _, err := client.PolicyAPI.ListPolicyRules(ctx, policyID).Execute()
-	if err != nil {
-		return nil, err
-	}
-	return policyRules, nil
+	return collectPages(client.PolicyAPI.ListPolicyRules(ctx, policyID).Execute())
 }

@@ -148,7 +148,7 @@ func TestOktaEventHookRefreshBoundaries(t *testing.T) {
 				"headers": tc.headers,
 			})
 			var g EventHookGenerator
-			g.Resources = []terraformutils.Resource{{InstanceState: tfcompat.NewInstanceStateShimmedFromValue(state, 0)}}
+			g.Resources = []terraformutils.Resource{{InstanceState: tfcompat.NewInstanceStateShimmedFromValue(state, state.Type(), 0)}}
 			err := g.PostConvertHook()
 			if (err != nil) != tc.reject || (err != nil && strings.Contains(err.Error(), "private")) {
 				t.Fatalf("PostConvertHook() = %v, want reject=%t without exposing credentials", err, tc.reject)

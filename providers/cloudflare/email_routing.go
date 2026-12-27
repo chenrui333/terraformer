@@ -101,6 +101,7 @@ func (g *EmailRoutingGenerator) appendEmailRoutingDNSResource(ctx context.Contex
 }
 
 func emailRoutingDNSSettingsExist(ctx context.Context, api *cf.API, zoneID string) (bool, error) {
+	//listcheck:allow ResultInfo only asks whether the zone has any record
 	response, err := api.Raw(ctx, http.MethodGet, fmt.Sprintf("/zones/%s/email/routing/dns", zoneID), nil, nil)
 	if err != nil {
 		return false, err
