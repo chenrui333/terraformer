@@ -280,7 +280,8 @@
     "version": "3.10.0",
     "protocol": "5.0",
     "families": {
-      "azuread_group": "P"
+      "azuread_group": "P",
+      "azuread_service_principal": "P"
     },
     "lifecycle": "Graph path IDs are required."
   },
