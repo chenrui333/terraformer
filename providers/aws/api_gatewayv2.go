@@ -78,7 +78,7 @@ func (g *APIGatewayV2Generator) PostRefreshCleanup() {
 }
 
 func (g *APIGatewayV2Generator) PostConvertHook() error {
-	g.Resources = slices.DeleteFunc(g.Resources, apiGatewayExposesCredential)
+	g.dropAPIGatewayCredentials()
 	for i := range g.Resources {
 		r := &g.Resources[i]
 		switch r.InstanceInfo.Type {

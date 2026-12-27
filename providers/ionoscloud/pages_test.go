@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 // Every paged collection holds two items on two pages. Reading one page of any
@@ -85,6 +87,35 @@ func listIonos(t *testing.T, service string, body func(offset int) string) (int,
 	}
 	err := p.GetService().InitResources()
 	return len(p.GetService().GetResources()), err
+}
+
+// A response without items is not an empty list.
+func TestMissingListsReachTheReport(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if path.Base(r.URL.Path) == "users" {
+			_, _ = io.WriteString(w, `{"items":[{"id":"a"}]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	defer server.Close()
+	p := &IonosCloudProvider{url: server.URL, token: "test"}
+	for service := range p.GetSupportedService() {
+		if service == "user" || service == "mongo_cluster" { // the parent, and a service that fails
+			continue
+		}
+		if err := p.InitService(service, false); err != nil {
+			t.Fatal(err)
+		}
+		skips := &importreport.Skips{}
+		p.GetService().CollectSkips(skips)
+		if err := p.GetService().InitResources(); err != nil {
+			t.Errorf("%s: %v", service, err)
+		} else if rows := skips.All(); len(rows) == 0 || rows[0].Reason != importreport.ReasonIncompleteDiscovery {
+			t.Errorf("%s: counted %v", service, rows)
+		}
+	}
 }
 
 func TestRepeatedPageFails(t *testing.T) {

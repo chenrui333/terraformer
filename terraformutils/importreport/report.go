@@ -45,6 +45,12 @@ type ResourceEvent struct {
 	Error        string        `json:"error,omitempty"`
 	Category     ErrorCategory `json:"category,omitempty"`
 	DurationMs   int64         `json:"duration_ms,omitempty"`
+
+	// Only the outcome uses the reason. If it is empty, the outcome derives
+	// one from the category.
+	Reason Reason `json:"-"`
+	// FailScope recorded the event. It does not belong to a service.
+	wholeScope bool
 }
 
 type Summary struct {
@@ -66,6 +72,8 @@ type Report struct {
 	Events     []ResourceEvent `json:"events"`
 	imported   int
 	authFailed map[string]bool
+	scopes     []*scope
+	stopped    bool
 }
 
 func New() *Report {
@@ -258,14 +266,24 @@ func (r *Report) Print() {
 	}
 }
 
+// WriteJSONFile writes the events to a new file. They name resources.
 func (r *Report) WriteJSONFile(path string) error {
+	return writeFile(path, r.WriteJSON)
+}
+
+// WriteFile writes the outcome to a new file.
+func (o Outcome) WriteFile(path string) error {
+	return writeFile(path, o.Write)
+}
+
+func writeFile(path string, write func(io.Writer) error) error {
 	// Never truncate a state file or follow a symlink supplied as --report.
 	f, err := os.CreateTemp(filepath.Dir(path), ".terraformer-report-*")
 	if err != nil {
 		return fmt.Errorf("creating report file: %w", err)
 	}
 	defer os.Remove(f.Name())
-	if err := errors.Join(r.WriteJSON(f), f.Sync(), f.Close()); err != nil {
+	if err := errors.Join(write(f), f.Sync(), f.Close()); err != nil {
 		return fmt.Errorf("writing report file: %w", err)
 	}
 	return os.Link(f.Name(), path)

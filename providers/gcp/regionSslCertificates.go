@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"google.golang.org/api/compute/v1"
 )
 
@@ -25,11 +26,11 @@ func (g *RegionSslCertificatesGenerator) skipCertificates(ctx context.Context, l
 			if !g.selected(regionSslCertificate, name, "name", name) {
 				continue
 			}
-			reason := "Google does not return its private key"
+			reason, detail := importreport.ReasonCredential, "Google does not return its private key"
 			if certificate.Type == "MANAGED" {
-				reason = "the provider has no resource for Google-managed regional certificates"
+				reason, detail = importreport.ReasonUnsupported, "the provider has no resource for Google-managed regional certificates"
 			}
-			if err := ineligible(regionSslCertificate, name, reason, g.typed(regionSslCertificate, "id", "name")); err != nil {
+			if err := g.ineligible(reason, regionSslCertificate, name, detail, g.typed(regionSslCertificate, "id", "name")); err != nil {
 				return err
 			}
 		}

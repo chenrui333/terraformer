@@ -22,7 +22,7 @@ type listRequest[R, P, A any] interface {
 type nextLink interface{ GetNext() *string }
 
 // AllItems sends a list request of any IONOS SDK until it has every page.
-func AllItems[R listRequest[R, P, A], P, A, T any, L nextLink](request R, items func(*P) *[]T, links func(*P) L) ([]T, error) {
+func AllItems[R listRequest[R, P, A], P, A, T any, L nextLink](unread func(), request R, items func(*P) *[]T, links func(*P) L) ([]T, error) {
 	var all, previous []T
 	request = request.Limit(pageSize)
 	for offset := int32(0); ; {
@@ -35,6 +35,7 @@ func AllItems[R listRequest[R, P, A], P, A, T any, L nextLink](request R, items 
 			found = *list
 		} else {
 			log.Printf("[WARNING] ionoscloud: received %T without items", page)
+			unread()
 		}
 		if len(found) != 0 && reflect.DeepEqual(found, previous) {
 			return nil, errors.New("ionoscloud: pagination repeats a page")

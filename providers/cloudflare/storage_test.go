@@ -12,6 +12,7 @@ import (
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
@@ -34,7 +35,9 @@ func TestCloudflareStorageDiscoveries(t *testing.T) {
 				return tc.err
 			}
 			succeed := func() error { next = true; return nil }
-			err := runCloudflareStorageFamilyDiscoveries([]cloudflareStorageFamilyDiscovery{
+			service, skips := &CloudflareService{}, &importreport.Skips{}
+			service.CollectSkips(skips)
+			err := service.runCloudflareStorageFamilyDiscoveries([]cloudflareStorageFamilyDiscovery{
 				{name: "queues", account: "account", resources: &resources, discover: func() error { return tc.err }},
 				{name: "nil discoverer"},
 				{name: "buckets", account: "account", resources: &resources, discover: succeed},
@@ -42,13 +45,16 @@ func TestCloudflareStorageDiscoveries(t *testing.T) {
 			if (err == nil) != tc.skip || next != tc.skip || len(resources) != 0 || (err != nil && !errors.Is(err, tc.err)) {
 				t.Errorf("family error = %v, continued = %t, resources = %d", err, next, len(resources))
 			}
-			if err := runCloudflareStorageFamilyDiscoveries([]cloudflareStorageFamilyDiscovery{
+			if got := skips.All(); (len(got) == 1 && got[0] == importreport.Skip{Reason: importreport.ReasonUnavailable, Lists: 1}) != tc.skip {
+				t.Errorf("counted %v", got)
+			}
+			if err := new(CloudflareService).runCloudflareStorageFamilyDiscoveries([]cloudflareStorageFamilyDiscovery{
 				{name: "queues", account: "account", resources: &resources, discover: fail},
 			}); !errors.Is(err, tc.err) || len(resources) != 0 {
 				t.Errorf("failure after adding a resource = %v, resources = %d", err, len(resources))
 			}
 			next = false
-			err = runCloudflareStorageChildDiscoveries([]cloudflareStorageChildDiscovery{
+			err = new(CloudflareService).runCloudflareStorageChildDiscoveries([]cloudflareStorageChildDiscovery{
 				{name: "consumers", parent: "queue", discover: fail},
 				{name: "nil discoverer"},
 				{name: "lifecycle", parent: "bucket", discover: succeed},
@@ -104,7 +110,7 @@ func TestR2JurisdictionRefusals(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := listR2BucketsInJurisdiction(t.Context(), api, "account", tc.jurisdiction); (err == nil) != tc.skip {
+		if _, err := new(CloudflareService).listR2BucketsInJurisdiction(t.Context(), api, "account", tc.jurisdiction); (err == nil) != tc.skip {
 			t.Errorf("%s %s: error = %v, want skip %t", tc.jurisdiction, tc.body, err, tc.skip)
 		}
 		server.Close()
@@ -134,7 +140,7 @@ func TestR2LaterPageFailureStopsImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := &StorageGenerator{}
-	err = runCloudflareStorageFamilyDiscoveries([]cloudflareStorageFamilyDiscovery{{
+	err = new(CloudflareService).runCloudflareStorageFamilyDiscoveries([]cloudflareStorageFamilyDiscovery{{
 		name: "R2 buckets", account: "account", resources: &g.Resources,
 		discover: func() error { return g.appendR2BucketResources(t.Context(), api, "account") },
 	}})

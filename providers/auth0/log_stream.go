@@ -7,6 +7,7 @@ import (
 
 	"github.com/auth0/go-auth0/v3/management"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var (
@@ -98,7 +99,7 @@ func (g *LogStreamGenerator) PostConvertHook() error {
 		"sink.segment_write_key",
 		"sink.splunk_token",
 	)
-	return g.SkipRefreshed("auth0_log_stream", "the credential of its destination would be written to configuration and state", func(r *terraformutils.Resource) bool {
+	return g.SkipRefreshed(importreport.ReasonCredential, "auth0_log_stream", "the credential of its destination would be written to configuration and state", func(r *terraformutils.Resource) bool {
 		return credential(r) || len(terraformutils.PrivateHeaders(r, "sink.http_custom_headers")) != 0
 	})
 }

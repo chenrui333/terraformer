@@ -5,10 +5,12 @@ package ibm
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 func TestCISPlanFeatures(t *testing.T) {
@@ -19,18 +21,28 @@ func TestCISPlanFeatures(t *testing.T) {
 		err      error
 		filter   string
 		fails    bool
+		reason   importreport.Reason
 	}{
-		{"success", nil, nil, "", false},
-		{"refused", &core.DetailedResponse{StatusCode: http.StatusForbidden}, failure, "", false},
-		{"refused beside another selection", &core.DetailedResponse{StatusCode: http.StatusForbidden}, failure, "cis_domain", false},
-		{"refused when selected", &core.DetailedResponse{StatusCode: http.StatusForbidden}, failure, "cis_routing", true},
-		{"server error", &core.DetailedResponse{StatusCode: http.StatusBadGateway}, failure, "", true},
-		{"no response", nil, failure, "", true},
+		{"success", nil, nil, "", false, ""},
+		{"refused", &core.DetailedResponse{StatusCode: http.StatusForbidden}, failure, "", false, importreport.ReasonPermission},
+		{"not offered", &core.DetailedResponse{StatusCode: http.StatusNotFound}, failure, "", false, importreport.ReasonUnavailable},
+		{"refused beside another selection", &core.DetailedResponse{StatusCode: http.StatusForbidden}, failure, "cis_domain", false, importreport.ReasonPermission},
+		{"refused when selected", &core.DetailedResponse{StatusCode: http.StatusForbidden}, failure, "cis_routing", true, ""},
+		{"server error", &core.DetailedResponse{StatusCode: http.StatusBadGateway}, failure, "", true, ""},
+		{"no response", nil, failure, "", true, ""},
 	} {
-		g := CISGenerator{}
+		g, skips := CISGenerator{}, &importreport.Skips{}
+		g.CollectSkips(skips)
 		g.Filter = []terraformutils.ResourceFilter{{ServiceName: tc.filter}}
 		if err := g.skipUnavailable("cis_routing", tc.response, tc.err); (err != nil) != tc.fails {
 			t.Errorf("%s: error = %v, want failure %t", tc.name, err, tc.fails)
+		}
+		var want []importreport.Skip
+		if tc.reason != "" {
+			want = []importreport.Skip{{Reason: tc.reason, Type: "ibm_cis_routing", Lists: 1}}
+		}
+		if got := skips.All(); !slices.Equal(got, want) {
+			t.Errorf("%s: counted %v, want %v", tc.name, got, want)
 		}
 	}
 }

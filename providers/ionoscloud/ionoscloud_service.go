@@ -15,6 +15,7 @@ import (
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/providers/ionoscloud/migration"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	certificateManager "github.com/ionos-cloud/sdk-go-cert-manager"
 	containerRegistry "github.com/ionos-cloud/sdk-go-container-registry"
 	dbaasPgSQL "github.com/ionos-cloud/sdk-go-dbaas-postgres"
@@ -43,6 +44,10 @@ func (s *Service) ParseFilters(raw []string) error {
 	s.Filter = filters
 	return nil
 }
+
+// unreadList reports a response without the field for its items. An empty list
+// has the field.
+func (s *Service) unreadList() { s.CountUnread(importreport.ReasonIncompleteDiscovery, "") }
 
 type Bundle struct {
 	CloudAPIClient              *ionoscloud.APIClient

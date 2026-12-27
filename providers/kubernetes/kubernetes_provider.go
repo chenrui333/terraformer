@@ -16,6 +16,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
 	"github.com/zclconf/go-cty/cty"
@@ -34,6 +35,8 @@ type KubernetesProvider struct { //nolint
 	catalog   *serviceCatalog
 	session   *cluster.Session
 	replay    bool
+	// Objects that the last post-processing found in another service.
+	duplicates map[string][]importreport.Skip
 }
 
 type schemaWrapper interface {
@@ -47,6 +50,7 @@ type serviceCatalog struct {
 	loadClients func() (*clusterClients, error)
 	clients     *clusterClients
 	services    serviceFactories
+	unread      int // API groups whose services are missing
 	err         error
 }
 
@@ -157,6 +161,16 @@ func (p *KubernetesProvider) InitService(serviceName string, verbose bool) error
 	return nil
 }
 
+// UnreadCatalog counts the API groups whose services SupportedServiceNames
+// could not list.
+func (p *KubernetesProvider) UnreadCatalog() int {
+	catalog, err := p.loadCatalog()
+	if err != nil {
+		return 0 // the import fails with this error
+	}
+	return catalog.unread
+}
+
 // SupportedServiceNames lets list and wildcard imports propagate discovery
 // errors without constructing a generator for every advertised API.
 func (p *KubernetesProvider) SupportedServiceNames() ([]string, error) {
@@ -189,10 +203,11 @@ func (c *serviceCatalog) discover(verbose bool) error {
 	if err != nil {
 		return fmt.Errorf("kubernetes client setup: %w", err)
 	}
-	lists, err := clients.preferred()
+	apis, err := clients.preferred()
 	if err != nil {
 		return fmt.Errorf("kubernetes API discovery: %w", err)
 	}
+	c.unread = len(apis.unread)
 	provider, err := c.openWrapper(verbose)
 	// NewProviderWrapper can return a partially initialized plugin on error.
 	if provider != nil {
@@ -212,7 +227,7 @@ func (c *serviceCatalog) discover(verbose bool) error {
 	resources := serviceFactories{}
 	listableResources := map[kubernetesResourceID]struct{}{}
 	envResources := map[kubernetesResourceID]struct{}{}
-	for _, list := range lists {
+	for _, list := range apis.lists {
 		if len(list.APIResources) == 0 {
 			continue
 		}
@@ -414,12 +429,37 @@ func addMetadataPatchServices(
 }
 
 func (p *KubernetesProvider) PostProcessImportResources(resourcesByService map[string][]terraformutils.Resource) map[string][]terraformutils.Resource {
+	before := make(map[string]map[string]int, len(resourcesByService))
+	for service, resources := range resourcesByService {
+		before[service] = countTypes(resources)
+	}
 	resourcesByService = removeDefaultServiceAccountDuplicates(resourcesByService)
 	resourcesByService = removeConfigMapDataDuplicates(resourcesByService)
 	resourcesByService = removeSecretDataDuplicates(resourcesByService)
 	resourcesByService = removeEnvDuplicates(resourcesByService)
 	resourcesByService = removeMetadataPatchDuplicates(resourcesByService)
+	p.duplicates = make(map[string][]importreport.Skip)
+	for service, types := range before {
+		after := countTypes(resourcesByService[service])
+		for typ, n := range types {
+			if n > after[typ] {
+				p.duplicates[service] = append(p.duplicates[service], importreport.Skip{Reason: importreport.ReasonDuplicate, Type: typ, Objects: n - after[typ]})
+			}
+		}
+	}
 	return resourcesByService
+}
+
+// DroppedDuplicates returns what PostProcessImportResources removed from each
+// service because another service already has it.
+func (p *KubernetesProvider) DroppedDuplicates() map[string][]importreport.Skip { return p.duplicates }
+
+func countTypes(resources []terraformutils.Resource) map[string]int {
+	types := make(map[string]int)
+	for i := range resources {
+		types[resources[i].InstanceInfo.Type]++
+	}
+	return types
 }
 
 func removeDefaultServiceAccountDuplicates(resourcesByService map[string][]terraformutils.Resource) map[string][]terraformutils.Resource {

@@ -92,7 +92,7 @@ func TestHelmStorageDiscovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := selectLatestImportableReleases(rows)
+			got := new(ReleaseGenerator).selectLatestImportableReleases(rows)
 			if len(got) != 1 || got[0].Namespace != "other" || releaseChartName(got[0]) != "example" || got[0].Config != nil || got[0].Manifest != "" {
 				t.Fatal("wrong revision, namespace, or metadata scope")
 			}

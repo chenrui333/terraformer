@@ -113,7 +113,7 @@ func cloudflareCertificateDeletedStatus(status string) bool {
 	}
 }
 
-func runCloudflareCertificateDiscoveries(discoveries []cloudflareCertificateDiscovery) error {
+func (s *CloudflareService) runCloudflareCertificateDiscoveries(discoveries []cloudflareCertificateDiscovery) error {
 	for _, discovery := range discoveries {
 		if discovery.discover == nil {
 			continue
@@ -127,7 +127,7 @@ func runCloudflareCertificateDiscoveries(discoveries []cloudflareCertificateDisc
 				*discovery.resources = (*discovery.resources)[:resourceCount]
 			}
 			if cloudflareFeatureUnavailable(err) {
-				logCloudflareFeatureUnavailable("certificate "+discovery.name, discovery.scope)
+				s.skipFeature("certificate "+discovery.name, discovery.scope)
 				continue
 			}
 			return fmt.Errorf("discover Cloudflare certificate %s for %s: %w", discovery.name, discovery.scope, err)
@@ -569,7 +569,7 @@ func (g *CertificatesGenerator) appendZoneCertificateResources(
 	mtlsCertificates []cf.MTLSCertificate,
 	seenOriginCACertificates map[string]struct{},
 ) error {
-	return runCloudflareCertificateDiscoveries([]cloudflareCertificateDiscovery{
+	return g.runCloudflareCertificateDiscoveries([]cloudflareCertificateDiscovery{
 		{
 			name:      "certificate packs",
 			scope:     zone.ID,

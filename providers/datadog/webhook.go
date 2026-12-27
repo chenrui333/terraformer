@@ -11,6 +11,7 @@ import (
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var (
@@ -77,5 +78,6 @@ func (g *WebhookGenerator) InitResources() error {
 	}
 
 	log.Print("Filter(resource id) is required to import datadog_webhook resources because the Datadog API does not provide a webhook list endpoint")
+	g.CountUnread(importreport.ReasonOperatorInput, "datadog_webhook")
 	return nil
 }

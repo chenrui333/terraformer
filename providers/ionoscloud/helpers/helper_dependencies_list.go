@@ -9,12 +9,12 @@ import (
 	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 )
 
-func GetAllDatacenters(client ionoscloud.APIClient) ([]ionoscloud.Datacenter, error) {
-	return AllItems(client.DataCentersApi.DatacentersGet(context.TODO()).Depth(1), (*ionoscloud.Datacenters).GetItems, (*ionoscloud.Datacenters).GetLinks)
+func GetAllDatacenters(unread func(), client ionoscloud.APIClient) ([]ionoscloud.Datacenter, error) {
+	return AllItems(unread, client.DataCentersApi.DatacentersGet(context.TODO()).Depth(1), (*ionoscloud.Datacenters).GetItems, (*ionoscloud.Datacenters).GetLinks)
 }
 
 // GetAllRegistries follows page tokens. This list has no offset.
-func GetAllRegistries(client *containerRegistry.APIClient) ([]containerRegistry.RegistryResponse, error) {
+func GetAllRegistries(unread func(), client *containerRegistry.APIClient) ([]containerRegistry.RegistryResponse, error) {
 	var registries []containerRegistry.RegistryResponse
 	request := client.RegistriesApi.RegistriesGet(context.TODO())
 	seen := map[string]bool{}
@@ -25,6 +25,8 @@ func GetAllRegistries(client *containerRegistry.APIClient) ([]containerRegistry.
 		}
 		if page.Items != nil {
 			registries = append(registries, *page.Items...)
+		} else {
+			unread()
 		}
 		token := page.Pagination.GetToken()
 		if token == nil || *token == "" {

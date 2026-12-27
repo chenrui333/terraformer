@@ -18,7 +18,7 @@ func (g *IPBlockGenerator) InitResources() error {
 	cloudAPIClient := client.CloudAPIClient
 	resourceType := "ionoscloud_ipblock"
 
-	ipBlocks, err := helpers.AllItems(cloudAPIClient.IPBlocksApi.IpblocksGet(context.TODO()).Depth(1), (*ionoscloud.IpBlocks).GetItems, (*ionoscloud.IpBlocks).GetLinks)
+	ipBlocks, err := helpers.AllItems(g.unreadList, cloudAPIClient.IPBlocksApi.IpblocksGet(context.TODO()).Depth(1), (*ionoscloud.IpBlocks).GetItems, (*ionoscloud.IpBlocks).GetLinks)
 	if err != nil {
 		return err
 	}

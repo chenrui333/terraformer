@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/mackerelio/mackerel-client-go"
 )
 
@@ -27,7 +28,7 @@ func (g *ChannelGenerator) createResources(channels []*mackerel.Channel) ([]terr
 				resources = append(resources, g.createResource(channel.ID))
 			}
 		case "slack", "webhook", "google-chat":
-			if err := g.SkipResource("mackerel_channel", channel.ID, channelURLReason); err != nil {
+			if err := g.SkipResource(importreport.ReasonCredential, "mackerel_channel", channel.ID, channelURLReason); err != nil {
 				return nil, err
 			}
 		}

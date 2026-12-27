@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var RDSAllowEmptyValues = []string{"tags."}
@@ -600,10 +601,12 @@ func (g *RDSGenerator) loadOptionGroups(svc *rdsSDKReader) error {
 		for _, optionGroup := range page.OptionGroupsList {
 			resourceName := StringValue(optionGroup.OptionGroupName)
 			if strings.Contains(resourceName, ".") || strings.Contains(resourceName, ":") {
+				g.CountSkipped(importreport.ReasonProviderManaged, "aws_db_option_group", resourceName)
 				continue // skip default Default OptionGroups like default.mysql5.6
 			}
 			if option, setting, masked := rdsMaskedOptionSetting(optionGroup); masked {
 				log.Printf("Skipping RDS option group %s: AWS masks the value of setting %s in option %s, so its configuration cannot be exported", resourceName, setting, option)
+				g.CountSkipped(importreport.ReasonCredential, "aws_db_option_group", resourceName)
 				continue
 			}
 			g.Resources = append(g.Resources, newRDSOptionGroupResource(optionGroup))
@@ -702,6 +705,24 @@ func rdsLocalGlobalCluster(cluster rdstypes.GlobalCluster, region string) bool {
 	return local
 }
 
+// rdsGlobalClusterSkip returns why rdsLocalGlobalCluster refused a cluster. The
+// region that has its writer imports it, but a cluster can have no writer.
+func rdsGlobalClusterSkip(cluster rdstypes.GlobalCluster, region string) importreport.Reason {
+	if rdsForeignEngine(cluster.Engine) {
+		return importreport.ReasonUnsupported // no service imports these
+	}
+	if StringValue(cluster.Status) != "available" || cluster.FailoverState != nil && cluster.FailoverState.Status != "" {
+		return importreport.ReasonNotReady
+	}
+	for _, member := range cluster.GlobalClusterMembers {
+		writer, err := arn.Parse(StringValue(member.DBClusterArn))
+		if aws.ToBool(member.IsWriter) && err == nil && writer.Service == "rds" && writer.Region != "" && writer.Region != region {
+			return importreport.ReasonOwnership
+		}
+	}
+	return importreport.ReasonUnsupported
+}
+
 func (g *RDSGenerator) loadRDSGlobalClusters(svc *rdsSDKReader, region string) error {
 	p := rds.NewDescribeGlobalClustersPaginator(svc, &rds.DescribeGlobalClustersInput{})
 	seen := awsPageTokens{}
@@ -719,7 +740,7 @@ func (g *RDSGenerator) loadRDSGlobalClusters(svc *rdsSDKReader, region string) e
 				continue
 			}
 			if !rdsLocalGlobalCluster(cluster, region) {
-				if err := g.skipResource("rds_global_cluster", resourceName, "requires a stable Aurora writer in "+region); err != nil {
+				if err := g.skipResource(rdsGlobalClusterSkip(cluster, region), "rds_global_cluster", resourceName, "requires a stable Aurora writer in "+region); err != nil {
 					return err
 				}
 				continue

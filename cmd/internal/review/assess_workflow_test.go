@@ -38,7 +38,7 @@ var expression = regexp.MustCompile(`\$\{\{ ([\w.]+) \}\}`)
 func workflows(t *testing.T) map[string]workflow {
 	t.Helper()
 	found := map[string]workflow{}
-	for _, block := range regexp.MustCompile("(?ms)^```yaml\n(.*?)^```$").FindAllStringSubmatch(readDoc(t, "assurance.md"), -1) {
+	for _, block := range regexp.MustCompile("(?ms)^```yaml\n(.*?)^```$").FindAllStringSubmatch(readAssuranceDoc(t), -1) {
 		w := workflow{text: block[1]}
 		name, _, _ := strings.Cut(strings.TrimPrefix(w.text, "name: "), "\n")
 		_, list, _ := strings.Cut(w.text, "\njobs:\n")
@@ -453,7 +453,7 @@ func (c *ci) approve() {
 		}
 		evidence{c.t, c.storage}.write(to, string(data))
 	}
-	command := regexp.MustCompile("(?m)^sha256sum .*$").FindString(readDoc(c.t, "assurance.md"))
+	command := regexp.MustCompile("(?m)^sha256sum .*$").FindString(readAssuranceDoc(c.t))
 	if c.edit != nil {
 		command = c.edit(command)
 	}
@@ -742,7 +742,7 @@ func TestDocumentedCommands(t *testing.T) {
 	c := newCI(t)
 	c.store(time.Hour, disown, nil)
 	c.script(c.tools, "terraformer", c.tool)
-	doc, _, _ := strings.Cut(readDoc(t, "assurance.md"), "\n## Run it in GitHub Actions\n")
+	doc, _, _ := strings.Cut(readAssuranceDoc(t), "\n## Run it in GitHub Actions\n")
 	ran := 0
 	for _, block := range regexp.MustCompile("(?ms)^```sh\n(.*?)^```$").FindAllStringSubmatch(doc, -1) {
 		if strings.Contains(block[1], "terraformer inventory") {

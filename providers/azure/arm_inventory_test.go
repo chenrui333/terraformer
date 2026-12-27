@@ -250,7 +250,17 @@ func TestInventoryStates(t *testing.T) {
 			if tt.exact {
 				filters = []string{"kubernetes_cluster_node_pool=" + pools + "/worker"}
 			}
-			checkService(t, inventoryProvider(t, "aks", tr, filters...), tt.want, tt.wantErr)
+			p, skips := inventoryProvider(t, "aks", tr, filters...), &importreport.Skips{}
+			p.Service.CollectSkips(skips)
+			checkService(t, p, tt.want, tt.wantErr)
+			want := map[string]importreport.Skip{"failed cluster": {Lists: 1}, "failed pool": {Objects: 1}}[tt.name]
+			if want.Reason, want.Type = importreport.ReasonNotReady, "azurerm_kubernetes_cluster_node_pool"; want.Lists+want.Objects == 0 {
+				if len(skips.All()) != 0 {
+					t.Errorf("counted %v", skips.All())
+				}
+			} else if !slices.Equal(skips.All(), []importreport.Skip{want}) {
+				t.Errorf("counted %v, want %v", skips.All(), want)
+			}
 		})
 	}
 	const db = pgServers + "/apps/databases/orders"

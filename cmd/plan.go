@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -61,6 +62,7 @@ func newPlanCmd(run *importRun) *cobra.Command {
 		//Version:       version.String(),
 	}
 
+	run.outcomeFlags(cmd)
 	for _, subcommand := range providerImporterSubcommands() {
 		cmd.AddCommand(subcommand(options))
 	}
@@ -74,6 +76,12 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 		Long:  "Import planned state to Terraform configuration",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) (err error) {
+			if options.run != nil {
+				if options.run.strict {
+					return errors.New("--strict checks discovery, which a saved plan does not repeat; use it with terraformer plan")
+				}
+				options.run.command = importreport.CommandReplay
+			}
 			plan, err := LoadPlanfile(args[0])
 			if err == nil && plan.Options.State == "bucket" {
 				if supportErr := terraformoutput.CheckBucketSupport(); supportErr != nil {
@@ -81,13 +89,31 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 				}
 			}
 			report := options.startReport()
-			service := "plan"
+			service, provider := "plan", "" // The outcome prints only a verified provider.
+			reason := importreport.ReasonOperatorInput
+			begin := func() {
+				output := importreport.Output{Kind: "configuration", State: "local", Location: publicLocation(DefaultPathPattern)}
+				if plan != nil {
+					output.Location = publicLocation(plan.Options.PathPattern)
+					if plan.Options.State == "bucket" {
+						output.State = "bucket"
+					}
+				}
+				report.BeginScope(provider, 0, output)
+			}
 			defer func() {
 				if err != nil {
+					if report.CurrentScope() < 0 {
+						begin()
+					}
+					if options.context().Err() != nil {
+						report.ScopeCancelled()
+					}
 					// Plan arguments and provider diagnostics may contain credentials.
-					report.Add(importreport.ResourceEvent{
+					report.FailScope(report.CurrentScope(), importreport.ResourceEvent{
 						Service: service, Status: importreport.StatusFailed,
 						Category: importreport.ClassifyError(err), Error: "plan replay failed",
+						Reason: importreport.ReasonFor(err, reason),
 					})
 				}
 			}()
@@ -100,27 +126,33 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 				return err
 			}
 			service = plan.Provider
-			provider, err := plan.initProvider(providerGenerators())
+			target, err := plan.initProvider(providerGenerators())
 			if err != nil {
 				return err
 			}
+			provider = target.GetName()
+			begin()
 
 			for _, name := range plan.Options.Resources {
 				if err := options.context().Err(); err != nil {
 					return err
 				}
-				if err = provider.InitService(name, options.Verbose); err != nil {
-					service = name
+				if err = target.InitService(name, options.Verbose); err != nil {
+					service, reason = name, importreport.ReasonUnsupported
 					return err
 				}
+				report.RecognizeService(name)
 			}
 
-			if err := publishPlan(provider, plan); err != nil {
+			reason = importreport.ReasonPublication
+			if err := publishPlan(target, plan); err != nil {
 				return err
 			}
-			for name := range plan.ImportedResource {
+			for name, resources := range plan.ImportedResource {
 				report.Add(importreport.ResourceEvent{Service: name, Status: importreport.StatusSuccess})
+				report.ServiceDiscovered(name, 0, len(resources))
 			}
+			report.ScopePublished(report.CurrentScope(), plan.serviceCounts())
 			plan.recordPublished(report)
 			return nil
 		},
@@ -305,38 +337,89 @@ func (plan *ImportPlan) checkScope() error {
 	return errors.New("missing or invalid verified inventory scope; back up previous output and regenerate in a fresh destination")
 }
 
-func ExportPlanFile(inventory *ImportPlan, path, filename string) (result error) {
-	if inventory.Options.State == "bucket" {
+// stamped returns the copy of an inventory that a plan file holds.
+func (plan *ImportPlan) stamped() (*ImportPlan, error) {
+	if plan.Options.State == "bucket" {
 		if err := terraformoutput.CheckBucketSupport(); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	// Stamp the copy only. Re-exporting a saved plan must not silently
 	// upgrade its version, migrate its publisher or resolve a new target.
-	plan := *inventory
-	if !plan.isReplay() {
-		plan.pinDiscoveryTarget()
-		plan.Version = terraformerVersion.Version
-		if plan.ProviderSource == "" {
-			plan.ProviderSource = terraformutils.ProviderSource(plan.Provider)
+	saved := *plan
+	if !saved.isReplay() {
+		saved.pinDiscoveryTarget()
+		saved.Version = terraformerVersion.Version
+		if saved.ProviderSource == "" {
+			saved.ProviderSource = terraformutils.ProviderSource(saved.Provider)
 		}
 	}
-	if err := plan.checkCompatibility(); err != nil {
-		return err
+	if err := saved.checkCompatibility(); err != nil {
+		return nil, err
 	}
-	if err := plan.validateResources(); err != nil {
-		return err
+	if err := saved.validateResources(); err != nil {
+		return nil, err
 	}
-	if err := plan.checkScope(); err != nil {
-		return err
+	if err := saved.checkScope(); err != nil {
+		return nil, err
 	}
 	// Compare the same public targets we will persist for replay.
 	var err error
-	plan.Args, err = savedPlanArgs(plan.Provider, plan.Args, inventory.Version == "")
+	saved.Args, err = savedPlanArgs(saved.Provider, saved.Args, plan.Version == "")
+	return &saved, err
+}
+
+// checkPrevious refuses to replace a file that is not a plan of the same scope,
+// or that has more resources. The result is nil if there is no file.
+func (plan *ImportPlan) checkPrevious(planfilePath string) (os.FileInfo, error) {
+	previous, err := os.Lstat(planfilePath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !previous.Mode().IsRegular() {
+		return nil, fmt.Errorf("refusing to replace non-regular plan %s", planfilePath)
+	}
+	old, err := LoadPlanfile(planfilePath)
+	if err == nil {
+		err = old.validateResources()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("refusing to replace unrecognized plan %s: %w", planfilePath, err)
+	}
+	if err := terraformoutput.CheckReplacement(old.outputOwner(), plan.outputOwner(), old.serviceCounts(), plan.serviceCounts()); err != nil {
+		return nil, fmt.Errorf("cannot replace %s: %w", planfilePath, err)
+	}
+	return previous, nil
+}
+
+// checkPlanDestination reports what ExportPlanFile would refuse, and writes
+// nothing.
+func (plan *ImportPlan) checkPlanDestination(path, filename string) error {
+	stamped, err := plan.stamped()
 	if err != nil {
 		return err
 	}
+	if info, err := os.Stat(path); err == nil && !info.IsDir() {
+		return fmt.Errorf("the plan folder %s is not a directory", path)
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	planfilePath := filepath.Join(path, filename)
+	if _, err := os.Lstat(planfilePath + ".lock"); !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("cannot reserve %s; check for an active or interrupted export", planfilePath)
+	}
+	_, err = stamped.checkPrevious(planfilePath)
+	return err
+}
 
+func ExportPlanFile(inventory *ImportPlan, path, filename string) (result error) {
+	plan, err := inventory.stamped()
+	if err != nil {
+		return err
+	}
 	if err := plan.Options.context().Err(); err != nil {
 		return err
 	}
@@ -380,22 +463,8 @@ func ExportPlanFile(inventory *ImportPlan, path, filename string) (result error)
 			result = errors.Join(result, fmt.Errorf("release plan lock: %w", err))
 		}
 	}()
-	previous, err := os.Lstat(planfilePath)
-	if err == nil {
-		if !previous.Mode().IsRegular() {
-			return fmt.Errorf("refusing to replace non-regular plan %s", planfilePath)
-		}
-		old, err := LoadPlanfile(planfilePath)
-		if err == nil {
-			err = old.validateResources()
-		}
-		if err != nil {
-			return fmt.Errorf("refusing to replace unrecognized plan %s: %w", planfilePath, err)
-		}
-		if err := terraformoutput.CheckReplacement(old.outputOwner(), plan.outputOwner(), old.serviceCounts(), plan.serviceCounts()); err != nil {
-			return fmt.Errorf("cannot replace %s: %w", planfilePath, err)
-		}
-	} else if !os.IsNotExist(err) {
+	previous, err := plan.checkPrevious(planfilePath)
+	if err != nil {
 		return err
 	}
 	// Preserve the previous plan until encoding and close both succeed.
@@ -406,7 +475,7 @@ func ExportPlanFile(inventory *ImportPlan, path, filename string) (result error)
 	defer os.Remove(f.Name())
 	enc := json.NewEncoder(f)
 	enc.SetIndent("", "\t")
-	if err := enc.Encode(&plan); err != nil {
+	if err := enc.Encode(plan); err != nil {
 		return errors.Join(err, f.Close())
 	}
 	if err := errors.Join(f.Sync(), f.Close()); err != nil {

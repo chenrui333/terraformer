@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	oktasdk "github.com/okta/okta-sdk-golang/v9/okta"
 	"github.com/zclconf/go-cty/cty"
@@ -109,9 +110,15 @@ func TestOktaEventHookImportBoundaries(t *testing.T) {
 		change(&h)
 		hooks = append(hooks, h)
 	}
+	skips := &importreport.Skips{}
+	g.CollectSkips(skips)
 	resources := g.createResources(hooks)
 	if len(resources) != 1 {
 		t.Fatalf("got %d hooks, want only the credential-free hook", len(resources))
+	}
+	if got := skips.All(); len(got) != 2 || got[0].Reason != importreport.ReasonCredential || got[0].Objects != 4 ||
+		got[1].Reason != importreport.ReasonUnsupported || got[1].Objects != 2 {
+		t.Fatalf("counted %v, want 4 hooks with credentials and 2 unsupported ones", got)
 	}
 	assertOktaResource(t, resources[0], id, "event_hook_events", "okta_event_hook", map[string]string{})
 }

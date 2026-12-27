@@ -13,6 +13,7 @@ import (
 	quicksighttypes "github.com/aws/aws-sdk-go-v2/service/quicksight/types"
 	"github.com/aws/smithy-go"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const (
@@ -96,6 +97,7 @@ func (g *QuickSightGenerator) InitResources() error {
 		if err != nil {
 			if quickSightServiceUnavailable(err) {
 				log.Printf("[WARN] skipping QuickSight namespaces, groups and memberships: this account or region has no matching subscription")
+				g.CountUnread(importreport.ReasonUnavailable, quickSightNamespaceResourceType)
 			} else {
 				return err
 			}
@@ -116,6 +118,7 @@ func (g *QuickSightGenerator) InitResources() error {
 		if err != nil {
 			if quickSightServiceUnavailable(err) {
 				log.Printf("[WARN] skipping QuickSight folders: this account or region has no matching subscription")
+				g.CountUnread(importreport.ReasonUnavailable, quickSightFolderResourceType)
 			} else {
 				return err
 			}
@@ -135,6 +138,7 @@ func (g *QuickSightGenerator) InitResources() error {
 		if err := g.loadVPCConnections(svc, StringValue(accountID)); err != nil {
 			if quickSightServiceUnavailable(err) {
 				log.Printf("[WARN] skipping QuickSight VPC connections: this account or region has no matching subscription")
+				g.CountUnread(importreport.ReasonUnavailable, quickSightVPCConnectionResourceType)
 				return nil
 			}
 			return err

@@ -198,7 +198,7 @@ func TestReportsNeverPermitAnything(t *testing.T) {
 // and the tested ones cannot differ.
 func evidenceRules(t *testing.T, header string) [][]string {
 	t.Helper()
-	_, rest, found := strings.Cut(readDoc(t, "assurance.md"), "\n"+header+"\n")
+	_, rest, found := strings.Cut(readAssuranceDoc(t), "\n"+header+"\n")
 	if !found {
 		t.Fatalf("no table %s", header)
 	}

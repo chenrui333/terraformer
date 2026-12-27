@@ -4,6 +4,7 @@ package okta
 
 import (
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/okta/okta-sdk-golang/v9/okta"
 )
 
@@ -40,6 +41,7 @@ func (g AuthenticatorGenerator) createResources(authenticators []okta.ListAuthen
 			resourceID = inst.GetId()
 			resourceName = normalizeResourceNameWithID(inst.GetName(), inst.GetId())
 		default:
+			g.CountObjects(importreport.ReasonUnsupported, "okta_authenticator", 1)
 			continue
 		}
 

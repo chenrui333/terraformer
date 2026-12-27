@@ -17,7 +17,7 @@ func (g *UserGenerator) InitResources() error {
 	cloudAPIClient := client.CloudAPIClient
 	resourceType := "ionoscloud_user"
 
-	users, err := helpers.AllItems(cloudAPIClient.UserManagementApi.UmUsersGet(context.TODO()), (*ionoscloud.Users).GetItems, (*ionoscloud.Users).GetLinks)
+	users, err := helpers.AllItems(g.unreadList, cloudAPIClient.UserManagementApi.UmUsersGet(context.TODO()), (*ionoscloud.Users).GetItems, (*ionoscloud.Users).GetLinks)
 	if err != nil {
 		return err
 	}
