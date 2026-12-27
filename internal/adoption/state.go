@@ -100,7 +100,7 @@ const (
 
 var (
 	provider       = lazyregexp.New(`^((?:module\.` + label + `\.)*provider\["registry\.(?:terraform\.io|opentofu\.org)/hashicorp/aws"\](\.` + label + `)?)` + index + `$`)
-	instanceKey    = lazyregexp.New(keyPattern)
+	anyKey         = lazyregexp.New(`\[(?:[0-9]+|"(?:[^"\\]|\\.)*")\]`)
 	deposedKey     = lazyregexp.New(`^[0-9a-f]{8}$`)
 	address        = lazyregexp.New(`^(` + modules + `(aws_[a-z0-9_]+)\.` + label + `)(` + index + `)$`)
 	accountPattern = lazyregexp.New(`^[0-9]{12}$`)
@@ -235,7 +235,7 @@ func (i *instance) matches(s scope, typ string, bound bool, partition *string) b
 		if typ == "aws_rds_cluster_instance" {
 			return a.ARN == "arn:"+inventory.AWSPartition(s.Region)+":rds:"+s.Region+":"+s.Account+":db:"+a.ID
 		}
-		if strings.HasPrefix(a.ID, "arn:") && typ != "aws_lb_listener_certificate" && typ != "aws_cloudwatch_event_rule" {
+		if strings.HasPrefix(a.ID, "arn:") && typ != "aws_lb_listener_certificate" && typ != "aws_cloudwatch_event_rule" && typ != "aws_appautoscaling_target" {
 			return a.ARN == a.ID
 		}
 		return s.acceptARN(a.ARN, partition)
@@ -356,7 +356,7 @@ func (c *comparison) recordOwner(s scope, k key, owner Owner, variants ...string
 		c.report.outside = make(map[scopedClaim][]outsideClaim)
 	}
 	claim := scopedClaim{s, k}
-	c.report.outside[claim] = append(c.report.outside[claim], outsideClaim{resourceSlot(owner.State, owner.Address), variants})
+	c.report.outside[claim] = append(c.report.outside[claim], outsideClaim{slot: resourceSlot(owner.State, owner.Address), variants: variants})
 }
 
 // aggregate records which instances raised a count since the last call. The
@@ -441,6 +441,10 @@ func (c *comparison) addState(data []byte, n int) error {
 		if r.Type == "aws_rds_cluster_instance" && scanDB && !scanMembers {
 			typ = "aws_db_instance"
 		}
+		legacyRule := bound && r.Type == "aws_security_group_rule" && c.scansGroupRules()
+		if legacyRule {
+			typ = groupRuleTypes["ingress"] // Each instance names its direction.
+		}
 		spec, ok := inventory.Lookup(typ)
 		if !ok || spec.StateID == nil {
 			c.report.Unsupported += len(r.Instances)
@@ -454,7 +458,10 @@ func (c *comparison) addState(data []byte, n int) error {
 		if r.Module != "" {
 			base = r.Module + "." + base
 		}
-		if !address.MatchString(base) || strings.HasSuffix(base, "]") {
+		// The report cannot print every key. Count such an object of a later
+		// type instead of refusing states that were accepted before.
+		mustPrint := originalType(typ) || r.Type == "aws_rds_cluster_instance"
+		if mustPrint && !address.MatchString(base) {
 			return unsupportedState("unsupported state address")
 		}
 		if resources[base] {
@@ -520,13 +527,18 @@ func (c *comparison) addState(data []byte, n int) error {
 			if spec.Global != (s.Region == "global") || !i.matches(s, typ, bound, &c.iamPartition) {
 				return ambiguousOwnership("missing or conflicting identity or scope; verify state and --bind")
 			}
-			stateID, err := i.stateKey(raw, typ, s, &c.iamPartition)
-			if err != nil {
+			typ, types := typ, []string{typ}
+			var stateID string
+			if legacyRule {
+				types, stateID = i.groupRule(raw)
+				typ = types[0]
+			} else if stateID, err = i.stateKey(raw, typ, s, &c.iamPartition); err != nil {
 				return err
 			}
 			suffix, err := i.suffix()
 			addr := base + suffix
-			if err != nil || !address.MatchString(addr) {
+			printable := address.MatchString(addr)
+			if err != nil || mustPrint && !printable {
 				return unsupportedState("unsupported state address")
 			}
 			owner := Owner{State: n, Workspace: w.label, Address: addr, Provider: i.Provider, Deposed: i.Deposed != "", Tainted: i.Status == "tainted"}
@@ -564,7 +576,7 @@ func (c *comparison) addState(data []byte, n int) error {
 			}
 			if i.variants != nil {
 				if s == current {
-					stateID = c.observedVariant(typ, i.variants)
+					stateID = c.observedVariant(typ, i.Attributes.ID, i.variants)
 				} else if validID(typ, stateID) {
 					// The other side can look up any of these observations.
 					for _, id := range i.variants[1:] {
@@ -574,12 +586,17 @@ func (c *comparison) addState(data []byte, n int) error {
 			}
 			// Verify provider, scope, address and lifecycle before counting
 			// extended state IDs that cannot be joined to the catalog.
-			if !originalType(typ) && !validID(typ, stateID) {
-				if c.report.unresolved == nil {
-					c.report.unresolved = make(map[partial][]slot)
-				}
-				for _, p := range i.mayMean(raw, typ, s) {
-					c.report.unresolved[p] = append(c.report.unresolved[p], resourceSlot(owner.State, owner.Address))
+			at := resourceSlot(owner.State, owner.Address)
+			if !originalType(typ) && (!printable || !validID(typ, stateID)) {
+				switch {
+				case legacyRule && (s != current || !validID(typ, stateID) || !c.observes(identity(typ, stateID))):
+					for _, typ := range types {
+						c.unresolve(at, partial{s, typ, ""})
+					}
+				case validID(typ, stateID) && typ != "aws_lb_target_group_attachment":
+					c.unresolve(at, partial{s, typ, hint("id", identity(typ, stateID).id)})
+				default:
+					c.unresolve(at, i.mayMean(raw, typ, s)...)
 				}
 				if s == current {
 					c.report.Unsupported++
@@ -587,7 +604,31 @@ func (c *comparison) addState(data []byte, n int) error {
 				}
 				continue
 			}
-			c.recordOwner(s, identity(typ, stateID), owner, i.variants...)
+			if typ == "aws_ec2_fleet" && listedFleet(raw) {
+				if c.listed == nil {
+					c.listed = make(map[key]bool)
+				}
+				c.listed[identity(typ, stateID)] = true
+			}
+			k := identity(typ, stateID)
+			c.recordOwner(s, k, owner, i.variants...)
+			if !legacyRule {
+				continue
+			}
+			// The provider finds this ID by comparing rules, and can return
+			// an ingress rule for an egress resource.
+			if s != current {
+				claims := c.report.outside[scopedClaim{s, k}]
+				claims[len(claims)-1].byMatch = true
+				continue
+			}
+			if c.guessed == nil {
+				c.guessed = make(map[key]bool)
+			}
+			c.guessed[k] = true
+			if !c.observes(k) {
+				c.unresolve(at, partial{s, typ, ""})
+			}
 		}
 	}
 	if last := len(state.Resources) - 1; c.aggregates && last >= 0 {

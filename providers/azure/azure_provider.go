@@ -382,6 +382,7 @@ func (p *AzureProvider) getTokenCredential() (azcore.TokenCredential, error) {
 			TenantID:                   p.config.TenantID,
 		},
 	}
+	//listcheck:allow error the default credential chain replaces the Azure CLI
 	cliCred, cliErr := azidentity.NewAzureCLICredential(&azidentity.AzureCLICredentialOptions{
 		AdditionallyAllowedTenants: p.config.AuxiliaryTenantIDs,
 		Subscription:               p.config.SubscriptionID,

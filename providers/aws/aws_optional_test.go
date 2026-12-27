@@ -293,7 +293,7 @@ func TestSecurityHubOrganizationDenial(t *testing.T) {
 		if filter != "" {
 			g.Filter = []terraformutils.ResourceFilter{{ServiceName: filter, FieldPath: "id", AcceptableValues: []string{"x"}}}
 		}
-		if err := g.skipOrganizationSettings(denied); (err != nil) != fails {
+		if err := g.skipOrganizationSettings(denied, 0); (err != nil) != fails {
 			t.Errorf("filter %q: error = %v", filter, err)
 		}
 	}

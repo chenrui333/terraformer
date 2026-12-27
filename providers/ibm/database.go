@@ -70,7 +70,11 @@ func (g *IBMService) addDatabases(instances []models.ServiceInstanceV2, region s
 	plans := make(map[string]string)
 	for i := range instances {
 		db := &instances[i]
-		if db.RegionID != region || db.State != "active" {
+		if db.RegionID != region {
+			continue
+		}
+		if db.State != "active" {
+			g.CountSkipped(stateReason(db.State), "ibm_database", db.ID)
 			continue
 		}
 		plan := plans[db.ResourcePlanID]

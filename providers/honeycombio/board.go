@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	hnyclient "github.com/honeycombio/terraform-provider-honeycombio/client"
 )
 
@@ -33,7 +34,14 @@ func (g *BoardGenerator) InitResources() error {
 
 	for i := range boards {
 		board := &boards[i]
-		if !g.importableBoard(board) {
+		importable, selected := g.checkBoard(board)
+		if importable && !selected && len(g.GetArgs()["datasets"].([]string)) > 0 && !g.RequestedByID("honeycombio_flexible_board") {
+			continue // --datasets leaves the board out by request.
+		}
+		if !importable || !selected {
+			if err := g.SkipResource(importreport.ReasonUnsupported, "honeycombio_flexible_board", board.ID, "it is a classic or incomplete board, or uses a dataset that is not selected"); err != nil {
+				return err
+			}
 			continue
 		}
 		g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
@@ -54,9 +62,11 @@ func (g *BoardGenerator) PostConvertHook() error {
 
 // The flexible-board reader accepts any board ID. Never claim a classic
 // board or partially import a board whose panels cannot be reconstructed.
-func (g *BoardGenerator) importableBoard(board *hnyclient.Board) bool {
+// selected is false if a query uses a dataset outside the discovered ones.
+func (g *BoardGenerator) checkBoard(board *hnyclient.Board) (importable, selected bool) {
+	selected = true
 	if board.BoardType != hnyclient.BoardTypeFlexible || board.ID == "" || board.Name == "" {
-		return false
+		return false, false
 	}
 	for i := range board.Panels {
 		panel := &board.Panels[i]
@@ -64,24 +74,22 @@ func (g *BoardGenerator) importableBoard(board *hnyclient.Board) bool {
 		case hnyclient.BoardPanelTypeQuery:
 			query := panel.QueryPanel
 			if query == nil || query.QueryID == "" || query.QueryAnnotationID == "" {
-				return false
+				return false, false
 			}
-			if _, exists := g.datasets[boardQueryDataset(*query)]; !exists {
-				return false
-			}
+			selected = selected && g.selectsDataset(boardQueryDataset(*query))
 		case hnyclient.BoardPanelTypeSLO:
 			if panel.SLOPanel == nil || panel.SLOPanel.SLOID == "" {
-				return false
+				return false, false
 			}
 		case hnyclient.BoardPanelTypeText:
 			if panel.TextPanel == nil {
-				return false
+				return false, false
 			}
 		default:
-			return false
+			return false, false
 		}
 	}
-	return true
+	return true, selected
 }
 
 func boardQueryPanels(board hnyclient.Board) []hnyclient.BoardQueryPanel {

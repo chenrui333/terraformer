@@ -84,6 +84,9 @@ type scopedClaim struct {
 type outsideClaim struct {
 	slot
 	variants []string
+	// byMatch means that the provider guessed the recorded ID, so a claim
+	// that fits no observation could mean any object of the type.
+	byMatch bool
 }
 
 // OutsideClaims resolves alias claims against a normalized collection from
@@ -109,9 +112,17 @@ func (r *Report) OutsideClaims(col *inventory.Collection) func(account, region, 
 			}
 		}
 	}
+	guessed := make(map[scope]bool)
+	for at, claims := range r.outside {
+		if at.typ == col.Type && slices.ContainsFunc(claims, func(c outsideClaim) bool { return c.byMatch }) {
+			if _, n := observedVariants(col, []string{at.id}); n == 0 {
+				guessed[at.scope] = true
+			}
+		}
+	}
 	return func(account, region, id string) (states []int, ambiguous bool) {
 		s, k := scope{Account: account, Region: region}, identity(col.Type, id)
-		ambiguous = mayClaim(s, k) || services[scopedClaim{s, serviceOf(k)}]
+		ambiguous = mayClaim(s, k) || guessed[s] || services[scopedClaim{s, serviceOf(k)}]
 		for _, claim := range r.outside[scopedClaim{s, k}] {
 			if counts[k] > 1 {
 				ambiguous = true
@@ -196,13 +207,13 @@ type key struct{ typ, id string }
 
 func identity(typ, id string) key {
 	switch typ {
-	case "aws_iam_role":
+	case "aws_iam_role", "aws_iam_user", "aws_iam_group":
 		id = strings.ToLower(id)
 	case "aws_iam_role_policy_attachment", "aws_iam_user_policy_attachment", "aws_iam_group_policy_attachment":
 		name, policy, _ := strings.Cut(id, "/")
 		id = strings.ToLower(name) + "/" + policy
-	case "aws_iam_role_policy":
-		// Role names ignore case. Inline policy names do not.
+	case "aws_iam_role_policy", "aws_iam_user_policy", "aws_iam_group_policy":
+		// Role, user and group names ignore case. Inline policy names do not.
 		role, policy, _ := strings.Cut(id, ":")
 		id = strings.ToLower(role) + ":" + policy
 	case "aws_autoscaling_policy":
@@ -233,7 +244,7 @@ type slot struct {
 // configuration addresses, not just the concrete instances observed.
 func resourceSlot(state int, base string) slot {
 	if strings.Contains(base, "[") {
-		base = instanceKey.ReplaceAllString(base, "")
+		base = anyKey.ReplaceAllString(base, "")
 	}
 	return slot{state, base}
 }
@@ -250,6 +261,8 @@ type comparison struct {
 	iamPartition   string
 	coverage       map[string]string
 	aggregates     bool
+	listed         map[key]bool // variants that a complete scan always observes
+	guessed        map[key]bool // owned through an ID that the provider guessed
 }
 
 func numbered(raw string, count int) (int, string, error) {
@@ -491,7 +504,7 @@ func (c *comparison) reconcile() error {
 		f.classify()
 		if f.Status == "absent" {
 			switch {
-			case positiveMatchOnly(k.typ):
+			case positiveMatchOnly(k.typ) && !c.listed[k] || c.guessed[k]:
 				c.report.Unsupported += len(owners)
 				f.Status = "unsupported"
 			case unmatchedInventory[k.typ]:

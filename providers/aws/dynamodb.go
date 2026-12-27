@@ -68,7 +68,11 @@ func (g *DynamoDbGenerator) InitResources() error {
 			continue
 		}
 		// Some partitions and regions do not offer every DynamoDB feature.
-		if err := loader.load(); err != nil && !dynamodbOperationUnknown(err) {
+		err := loader.load()
+		if dynamodbOperationUnknown(err) {
+			err = g.skipOptional("DynamoDB "+loader.kind, err, "aws_"+loader.kind)
+		}
+		if err != nil {
 			return fmt.Errorf("discovering %s: %w", loader.kind, err)
 		}
 	}

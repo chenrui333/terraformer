@@ -109,7 +109,7 @@ func listWorkerRoutes(ctx context.Context, api *cf.API, zoneID string) ([]cf.Wor
 			nil,
 		)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		var pageRoutes []cf.WorkerRoute
 		if err := json.Unmarshal(response.Result, &pageRoutes); err != nil {
@@ -135,7 +135,7 @@ func listWorkers(ctx context.Context, api *cf.API, accountID string) ([]cloudfla
 			nil,
 		)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		var pageWorkers []cloudflareWorker
 		if err := json.Unmarshal(response.Result, &pageWorkers); err != nil {
@@ -179,7 +179,7 @@ func listWorkerCustomDomains(ctx context.Context, api *cf.API, accountID string)
 			nil,
 		)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		var pageDomains []cf.WorkersDomain
 		if err := json.Unmarshal(response.Result, &pageDomains); err != nil {
@@ -205,7 +205,7 @@ func listWorkerScripts(ctx context.Context, api *cf.API, accountID string) ([]cf
 			nil,
 		)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		var pageScripts []cf.WorkerMetaData
 		if err := json.Unmarshal(response.Result, &pageScripts); err != nil {
@@ -235,7 +235,7 @@ func listWorkersForPlatformsDispatchNamespaces(
 			nil,
 		)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		var pageNamespaces []cf.WorkersForPlatformsDispatchNamespace
 		if err := json.Unmarshal(response.Result, &pageNamespaces); err != nil {

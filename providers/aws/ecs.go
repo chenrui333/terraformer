@@ -451,6 +451,7 @@ func (g *EcsGenerator) addClusterCapacityProviders(svc *ecsSDKReader, clusters [
 
 func (g *EcsGenerator) addTaskSets(svc *ecsSDKReader, services []ecsServiceReference) error {
 	for _, service := range services {
+		//listcheck:allow error only services with an external deployment controller have task sets
 		output, err := svc.DescribeTaskSets(context.TODO(), &ecs.DescribeTaskSetsInput{
 			Cluster: &service.clusterARN,
 			Include: []ecstypes.TaskSetField{ecstypes.TaskSetFieldTags},

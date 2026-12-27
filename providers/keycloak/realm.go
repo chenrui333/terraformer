@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/keycloak/terraform-provider-keycloak/keycloak"
 )
 
@@ -138,7 +139,13 @@ func (g RealmGenerator) createLdapMapperResources(realmID, providerName string, 
 			mapperID = reflect.ValueOf(mapper).Interface().(*keycloak.LdapUserAttributeMapper).Id
 			mapperName = reflect.ValueOf(mapper).Interface().(*keycloak.LdapUserAttributeMapper).Name
 			mapperType = "user_attribute"
+		case "*keycloak.LdapHardcodedAttributeMapper":
+			providerID = reflect.ValueOf(mapper).Interface().(*keycloak.LdapHardcodedAttributeMapper).LdapUserFederationId
+			mapperID = reflect.ValueOf(mapper).Interface().(*keycloak.LdapHardcodedAttributeMapper).Id
+			mapperName = reflect.ValueOf(mapper).Interface().(*keycloak.LdapHardcodedAttributeMapper).Name
+			mapperType = "hardcoded_attribute"
 		default:
+			g.CountUnread(importreport.ReasonUnsupported, "keycloak_ldap_custom_mapper")
 			continue
 		}
 		name = "ldap_" + mapperType + "_mapper_" + normalizeResourceName(realmID) + "_" + normalizeResourceName(providerName) + "_" + normalizeResourceName(mapperName)

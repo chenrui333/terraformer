@@ -13,6 +13,7 @@ import (
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
@@ -145,48 +146,63 @@ func (g *SettingsGenerator) InitResources() error {
 }
 
 func (g *SettingsGenerator) appendAccountSettingsResources(ctx context.Context, api *cf.API, accountID string) error {
-	if err := g.appendAccountDNSInternalViewResources(ctx, api, accountID); err != nil {
-		return err
-	}
-	if err := g.appendDNSFirewallResources(ctx, api, accountID); err != nil {
-		return err
-	}
-	if err := g.appendDNSZoneTransferACLResources(ctx, api, accountID); err != nil {
-		return err
-	}
-	if err := g.appendDNSZoneTransferPeerResources(ctx, api, accountID); err != nil {
-		return err
+	for _, setting := range []struct {
+		resourceType string
+		load         func(context.Context, *cf.API, string) error
+	}{
+		{"cloudflare_account_dns_settings_internal_view", g.appendAccountDNSInternalViewResources},
+		{"cloudflare_dns_firewall", g.appendDNSFirewallResources},
+		{"cloudflare_dns_zone_transfers_acl", g.appendDNSZoneTransferACLResources},
+		{"cloudflare_dns_zone_transfers_peer", g.appendDNSZoneTransferPeerResources},
+	} {
+		if err := g.skipSetting(setting.resourceType, setting.load(ctx, api, accountID)); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 func (g *SettingsGenerator) appendZoneSettingsResources(ctx context.Context, api *cf.API, zone cf.Zone) error {
-	checks := []func(context.Context, *cf.API, cf.Zone) error{
-		g.appendArgoSmartRoutingResource,
-		g.appendArgoTieredCachingResource,
-		g.appendAuthenticatedOriginPullsSettingsResource,
-		g.appendCustomHostnameFallbackOriginResource,
-		g.appendLeakedCredentialCheckResource,
-		g.appendLogpullRetentionResource,
-		g.appendManagedTransformsResource,
-		g.appendRegionalTieredCacheResource,
-		g.appendTieredCacheResource,
-		g.appendTotalTLSResource,
-		g.appendUniversalSSLSettingResource,
-		g.appendURLNormalizationSettingsResource,
-		g.appendWaitingRoomSettingsResource,
-		g.appendZoneCacheReserveResource,
-		g.appendZoneCacheVariantsResource,
-		g.appendZoneDNSSECResource,
-		g.appendZoneSettingResources,
-		g.appendZoneHoldResource,
-		g.appendDNSZoneTransfersIncomingResource,
-		g.appendDNSZoneTransfersOutgoingResource,
-	}
-	for _, check := range checks {
-		if err := check(ctx, api, zone); err != nil {
+	for _, setting := range []struct {
+		resourceType string
+		load         func(context.Context, *cf.API, cf.Zone) error
+	}{
+		{"cloudflare_argo_smart_routing", g.appendArgoSmartRoutingResource},
+		{"cloudflare_argo_tiered_caching", g.appendArgoTieredCachingResource},
+		{"cloudflare_authenticated_origin_pulls_settings", g.appendAuthenticatedOriginPullsSettingsResource},
+		{"cloudflare_custom_hostname_fallback_origin", g.appendCustomHostnameFallbackOriginResource},
+		{"cloudflare_leaked_credential_check", g.appendLeakedCredentialCheckResource},
+		{"cloudflare_logpull_retention", g.appendLogpullRetentionResource},
+		{"cloudflare_managed_transforms", g.appendManagedTransformsResource},
+		{"cloudflare_regional_tiered_cache", g.appendRegionalTieredCacheResource},
+		{"cloudflare_tiered_cache", g.appendTieredCacheResource},
+		{"cloudflare_total_tls", g.appendTotalTLSResource},
+		{"cloudflare_universal_ssl_setting", g.appendUniversalSSLSettingResource},
+		{"cloudflare_url_normalization_settings", g.appendURLNormalizationSettingsResource},
+		{"cloudflare_waiting_room_settings", g.appendWaitingRoomSettingsResource},
+		{"cloudflare_zone_cache_reserve", g.appendZoneCacheReserveResource},
+		{"cloudflare_zone_cache_variants", g.appendZoneCacheVariantsResource},
+		{"cloudflare_zone_dnssec", g.appendZoneDNSSECResource},
+		{"cloudflare_zone_setting", g.appendZoneSettingResources},
+		{"cloudflare_zone_hold", g.appendZoneHoldResource},
+		{"cloudflare_dns_zone_transfers_incoming", g.appendDNSZoneTransfersIncomingResource},
+		{"cloudflare_dns_zone_transfers_outgoing", g.appendDNSZoneTransfersOutgoingResource},
+	} {
+		if err := g.skipSetting(setting.resourceType, setting.load(ctx, api, zone)); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// skipSetting accepts a setting that does not exist, and reports one that the
+// plan does not include. Any other failure says nothing about the setting.
+func (g *SettingsGenerator) skipSetting(resourceType string, err error) error {
+	if err == nil || !cloudflareOptionalSettingsMissing(err) {
+		return err
+	}
+	if !cloudflareNotFoundError(err) {
+		g.CountUnread(importreport.ReasonUnavailable, resourceType)
 	}
 	return nil
 }
@@ -194,9 +210,6 @@ func (g *SettingsGenerator) appendZoneSettingsResources(ctx context.Context, api
 func (g *SettingsGenerator) appendAccountDNSInternalViewResources(ctx context.Context, api *cf.API, accountID string) error {
 	views, err := cloudflareListPaginated[cloudflareAccountDNSInternalView](ctx, api, fmt.Sprintf("/accounts/%s/dns_settings/views", accountID))
 	if err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("list account DNS internal views for account %q: %w", accountID, err)
 	}
 	for _, view := range views {
@@ -221,9 +234,6 @@ func (g *SettingsGenerator) appendAccountDNSInternalViewResources(ctx context.Co
 func (g *SettingsGenerator) appendDNSFirewallResources(ctx context.Context, api *cf.API, accountID string) error {
 	clusters, err := cloudflareListPaginated[cloudflareDNSFirewall](ctx, api, fmt.Sprintf("/accounts/%s/dns_firewall", accountID))
 	if err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("list DNS firewall clusters for account %q: %w", accountID, err)
 	}
 	for _, cluster := range clusters {
@@ -248,9 +258,6 @@ func (g *SettingsGenerator) appendDNSFirewallResources(ctx context.Context, api 
 func (g *SettingsGenerator) appendDNSZoneTransferACLResources(ctx context.Context, api *cf.API, accountID string) error {
 	acls, err := cloudflareListPaginated[cloudflareDNSZoneTransferACL](ctx, api, fmt.Sprintf("/accounts/%s/secondary_dns/acls", accountID))
 	if err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("list secondary DNS ACLs for account %q: %w", accountID, err)
 	}
 	for _, acl := range acls {
@@ -275,9 +282,6 @@ func (g *SettingsGenerator) appendDNSZoneTransferACLResources(ctx context.Contex
 func (g *SettingsGenerator) appendDNSZoneTransferPeerResources(ctx context.Context, api *cf.API, accountID string) error {
 	peers, err := cloudflareListPaginated[cloudflareDNSZoneTransferPeer](ctx, api, fmt.Sprintf("/accounts/%s/secondary_dns/peers", accountID))
 	if err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("list secondary DNS peers for account %q: %w", accountID, err)
 	}
 	for _, peer := range peers {
@@ -302,9 +306,6 @@ func (g *SettingsGenerator) appendDNSZoneTransferPeerResources(ctx context.Conte
 func (g *SettingsGenerator) appendArgoSmartRoutingResource(ctx context.Context, api *cf.API, zone cf.Zone) error {
 	setting, err := api.ArgoSmartRouting(ctx, zone.ID)
 	if err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("get Argo Smart Routing setting for zone %q: %w", zone.ID, err)
 	}
 	if !cloudflareSettingIsOn(setting.Value) {
@@ -317,9 +318,6 @@ func (g *SettingsGenerator) appendArgoSmartRoutingResource(ctx context.Context, 
 func (g *SettingsGenerator) appendArgoTieredCachingResource(ctx context.Context, api *cf.API, zone cf.Zone) error {
 	setting, err := api.ArgoTieredCaching(ctx, zone.ID)
 	if err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("get Argo Tiered Caching setting for zone %q: %w", zone.ID, err)
 	}
 	if !cloudflareSettingIsOn(setting.Value) {
@@ -332,9 +330,6 @@ func (g *SettingsGenerator) appendArgoTieredCachingResource(ctx context.Context,
 func (g *SettingsGenerator) appendAuthenticatedOriginPullsSettingsResource(ctx context.Context, api *cf.API, zone cf.Zone) error {
 	setting, err := api.GetPerZoneAuthenticatedOriginPullsStatus(ctx, zone.ID)
 	if err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("get Authenticated Origin Pulls setting for zone %q: %w", zone.ID, err)
 	}
 	if !setting.Enabled {
@@ -347,9 +342,6 @@ func (g *SettingsGenerator) appendAuthenticatedOriginPullsSettingsResource(ctx c
 func (g *SettingsGenerator) appendCustomHostnameFallbackOriginResource(ctx context.Context, api *cf.API, zone cf.Zone) error {
 	setting, err := api.CustomHostnameFallbackOrigin(ctx, zone.ID)
 	if err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("get custom hostname fallback origin for zone %q: %w", zone.ID, err)
 	}
 	if setting.Origin == "" {
@@ -362,9 +354,6 @@ func (g *SettingsGenerator) appendCustomHostnameFallbackOriginResource(ctx conte
 func (g *SettingsGenerator) appendLeakedCredentialCheckResource(ctx context.Context, api *cf.API, zone cf.Zone) error {
 	setting := cloudflareEnabledSetting{}
 	if err := cloudflareReadRawSetting(ctx, api, fmt.Sprintf("/zones/%s/leaked-credential-checks", zone.ID), &setting); err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("get leaked credential check setting for zone %q: %w", zone.ID, err)
 	}
 	if !setting.Enabled {
@@ -388,9 +377,6 @@ func (g *SettingsGenerator) appendLeakedCredentialCheckZoneResource(zone cf.Zone
 func (g *SettingsGenerator) appendLogpullRetentionResource(ctx context.Context, api *cf.API, zone cf.Zone) error {
 	setting, err := api.GetLogpullRetentionFlag(ctx, zone.ID)
 	if err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("get Logpull retention setting for zone %q: %w", zone.ID, err)
 	}
 	if setting == nil || !setting.Flag {
@@ -403,9 +389,6 @@ func (g *SettingsGenerator) appendLogpullRetentionResource(ctx context.Context, 
 func (g *SettingsGenerator) appendManagedTransformsResource(ctx context.Context, api *cf.API, zone cf.Zone) error {
 	setting := cloudflareManagedTransformsSetting{}
 	if err := cloudflareReadRawSetting(ctx, api, fmt.Sprintf("/zones/%s/managed_headers", zone.ID), &setting); err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("get Managed Transforms setting for zone %q: %w", zone.ID, err)
 	}
 	if !cloudflareManagedTransformsConfigured(setting) {
@@ -425,9 +408,6 @@ func (g *SettingsGenerator) appendManagedTransformsResource(ctx context.Context,
 func (g *SettingsGenerator) appendRegionalTieredCacheResource(ctx context.Context, api *cf.API, zone cf.Zone) error {
 	setting, err := api.GetRegionalTieredCache(ctx, cf.ZoneIdentifier(zone.ID), cf.GetRegionalTieredCacheParams{})
 	if err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("get Regional Tiered Cache setting for zone %q: %w", zone.ID, err)
 	}
 	if !cloudflareSettingIsOn(setting.Value) {
@@ -440,9 +420,6 @@ func (g *SettingsGenerator) appendRegionalTieredCacheResource(ctx context.Contex
 func (g *SettingsGenerator) appendTieredCacheResource(ctx context.Context, api *cf.API, zone cf.Zone) error {
 	setting := cloudflareValueSetting{}
 	if err := cloudflareReadRawSetting(ctx, api, fmt.Sprintf("/zones/%s/cache/tiered_cache_smart_topology_enable", zone.ID), &setting); err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("get Smart Tiered Cache setting for zone %q: %w", zone.ID, err)
 	}
 	if !cloudflareSettingIsOn(setting.Value) {
@@ -455,9 +432,6 @@ func (g *SettingsGenerator) appendTieredCacheResource(ctx context.Context, api *
 func (g *SettingsGenerator) appendTotalTLSResource(ctx context.Context, api *cf.API, zone cf.Zone) error {
 	setting := cloudflareEnabledSetting{}
 	if err := cloudflareReadRawSetting(ctx, api, fmt.Sprintf("/zones/%s/acm/total_tls", zone.ID), &setting); err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("get Total TLS setting for zone %q: %w", zone.ID, err)
 	}
 	if !setting.Enabled {
@@ -470,9 +444,6 @@ func (g *SettingsGenerator) appendTotalTLSResource(ctx context.Context, api *cf.
 func (g *SettingsGenerator) appendUniversalSSLSettingResource(ctx context.Context, api *cf.API, zone cf.Zone) error {
 	setting, err := api.UniversalSSLSettingDetails(ctx, zone.ID)
 	if err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("get Universal SSL setting for zone %q: %w", zone.ID, err)
 	}
 	if !cloudflareUniversalSSLSettingShouldImport(setting) {
@@ -485,9 +456,6 @@ func (g *SettingsGenerator) appendUniversalSSLSettingResource(ctx context.Contex
 func (g *SettingsGenerator) appendURLNormalizationSettingsResource(ctx context.Context, api *cf.API, zone cf.Zone) error {
 	setting, err := api.URLNormalizationSettings(ctx, cf.ZoneIdentifier(zone.ID))
 	if err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("get URL Normalization setting for zone %q: %w", zone.ID, err)
 	}
 	if !cloudflareURLNormalizationSettingsShouldImport(setting) {
@@ -500,9 +468,6 @@ func (g *SettingsGenerator) appendURLNormalizationSettingsResource(ctx context.C
 func (g *SettingsGenerator) appendWaitingRoomSettingsResource(ctx context.Context, api *cf.API, zone cf.Zone) error {
 	setting, err := api.GetWaitingRoomSettings(ctx, cf.ZoneIdentifier(zone.ID))
 	if err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("get Waiting Room setting for zone %q: %w", zone.ID, err)
 	}
 	if !setting.SearchEngineCrawlerBypass {
@@ -515,9 +480,6 @@ func (g *SettingsGenerator) appendWaitingRoomSettingsResource(ctx context.Contex
 func (g *SettingsGenerator) appendZoneCacheReserveResource(ctx context.Context, api *cf.API, zone cf.Zone) error {
 	setting, err := api.GetCacheReserve(ctx, cf.ZoneIdentifier(zone.ID), cf.GetCacheReserveParams{})
 	if err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("get Cache Reserve setting for zone %q: %w", zone.ID, err)
 	}
 	if !cloudflareSettingIsOn(setting.Value) {
@@ -530,9 +492,6 @@ func (g *SettingsGenerator) appendZoneCacheReserveResource(ctx context.Context, 
 func (g *SettingsGenerator) appendZoneCacheVariantsResource(ctx context.Context, api *cf.API, zone cf.Zone) error {
 	setting, err := api.ZoneCacheVariants(ctx, zone.ID)
 	if err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("get Cache Variants setting for zone %q: %w", zone.ID, err)
 	}
 	if !cloudflareZoneCacheVariantsConfigured(setting.Value) {
@@ -545,9 +504,6 @@ func (g *SettingsGenerator) appendZoneCacheVariantsResource(ctx context.Context,
 func (g *SettingsGenerator) appendZoneDNSSECResource(ctx context.Context, api *cf.API, zone cf.Zone) error {
 	setting := cloudflareZoneDNSSECSetting{}
 	if err := cloudflareReadRawSetting(ctx, api, fmt.Sprintf("/zones/%s/dnssec", zone.ID), &setting); err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("get Zone DNSSEC setting for zone %q: %w", zone.ID, err)
 	}
 	if !cloudflareZoneDNSSECShouldImport(setting) {
@@ -560,9 +516,6 @@ func (g *SettingsGenerator) appendZoneDNSSECResource(ctx context.Context, api *c
 func (g *SettingsGenerator) appendZoneSettingResources(ctx context.Context, api *cf.API, zone cf.Zone) error {
 	settings := []cloudflareZoneSetting{}
 	if err := cloudflareReadRawSetting(ctx, api, fmt.Sprintf("/zones/%s/settings", zone.ID), &settings); err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("list zone settings for zone %q: %w", zone.ID, err)
 	}
 	for _, setting := range settings {
@@ -577,9 +530,6 @@ func (g *SettingsGenerator) appendZoneSettingResources(ctx context.Context, api 
 func (g *SettingsGenerator) appendZoneHoldResource(ctx context.Context, api *cf.API, zone cf.Zone) error {
 	setting, err := api.GetZoneHold(ctx, cf.ZoneIdentifier(zone.ID), cf.GetZoneHoldParams{})
 	if err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("get Zone Hold setting for zone %q: %w", zone.ID, err)
 	}
 	if !cloudflareZoneHoldConfigured(setting) {
@@ -597,9 +547,6 @@ func (g *SettingsGenerator) appendZoneHoldResource(ctx context.Context, api *cf.
 func (g *SettingsGenerator) appendDNSZoneTransfersIncomingResource(ctx context.Context, api *cf.API, zone cf.Zone) error {
 	setting := cloudflareDNSZoneTransferConfig{}
 	if err := cloudflareReadRawSetting(ctx, api, fmt.Sprintf("/zones/%s/secondary_dns/incoming", zone.ID), &setting); err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("get secondary DNS incoming transfer for zone %q: %w", zone.ID, err)
 	}
 	if !cloudflareDNSZoneTransferConfigured(setting) {
@@ -612,9 +559,6 @@ func (g *SettingsGenerator) appendDNSZoneTransfersIncomingResource(ctx context.C
 func (g *SettingsGenerator) appendDNSZoneTransfersOutgoingResource(ctx context.Context, api *cf.API, zone cf.Zone) error {
 	setting := cloudflareDNSZoneTransferConfig{}
 	if err := cloudflareReadRawSetting(ctx, api, fmt.Sprintf("/zones/%s/secondary_dns/outgoing", zone.ID), &setting); err != nil {
-		if cloudflareOptionalSettingsMissing(err) {
-			return nil
-		}
 		return fmt.Errorf("get secondary DNS outgoing transfer for zone %q: %w", zone.ID, err)
 	}
 	if !cloudflareDNSZoneTransferConfigured(setting) {
@@ -688,7 +632,7 @@ func cloudflareListPaginated[T any](ctx context.Context, api *cf.API, endpoint s
 			nil,
 		)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		var pageResources []T
 		if err := json.Unmarshal(response.Result, &pageResources); err != nil {

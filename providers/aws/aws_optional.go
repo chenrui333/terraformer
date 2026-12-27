@@ -186,6 +186,7 @@ func awsNoRegionalEndpoint(err error) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	//listcheck:allow error the lookup only confirms that the region has other endpoints
 	addresses, err := awsLookupHost(ctx, "sts."+domain)
 	return err == nil && len(addresses) > 0
 }
@@ -232,6 +233,27 @@ func (s *AWSService) countUnread(reason importreport.Reason, types ...string) {
 	for _, resourceType := range types {
 		s.CountUnread(reason, "aws_"+normalizeAWSFilterServiceName(resourceType))
 	}
+}
+
+// skipUnavailable reports a list that the account or region does not offer, as
+// the caller recognised from the answer. It fails if a filter selects the type.
+//
+//listcheck:allow error the caller recognised the answer, and the skip is counted
+func (s *AWSService) skipUnavailable(name string, err error, resourceType string) error {
+	if awsHasTypedFilter(s.Filter, resourceType) {
+		return awsDiscoveryError(name, err)
+	}
+	s.countUnread(importreport.ReasonUnavailable, resourceType)
+	return nil
+}
+
+// optionalPageError reports an API that is unavailable in a region. Once it has
+// returned a page, the inventory is incomplete.
+func (s *AWSService) optionalPageError(err error, first bool, resourceType string) error {
+	if first && awsUnsupported(err) {
+		return s.skipUnavailable(resourceType, err, resourceType)
+	}
+	return err
 }
 
 // loadOptional runs a loader for types that may be unavailable. A failure after

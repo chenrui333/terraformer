@@ -979,11 +979,10 @@ type LoadBalancer struct {
 
 type ListLoadBalancerParams struct{ PaginationOptions }
 
-func (api *API) ListLoadBalancers(ctx context.Context, rc *ResourceContainer, params ListLoadBalancerParams) ([]LoadBalancer, error) {
+func (api *API) ListLoadBalancers(ctx context.Context, rc *ResourceContainer, params ListLoadBalancerParams) ([]LoadBalancer, *ResultInfo, error) {
 	var balancers []LoadBalancer
-	//listcheck:allow TotalPages the caller asks for pages until one is short
-	_, err := api.getList(ctx, rc.URLFragment()+"/load_balancers", params, &balancers)
-	return balancers, err
+	info, err := api.getList(ctx, rc.URLFragment()+"/load_balancers", params, &balancers)
+	return balancers, info, err
 }
 
 func (api *API) GetLoadBalancer(ctx context.Context, rc *ResourceContainer, id string) (LoadBalancer, error) {
@@ -1000,11 +999,10 @@ type LoadBalancerPool struct {
 	Description string `json:"description"`
 }
 
-func (api *API) ListLoadBalancerPools(ctx context.Context, rc *ResourceContainer, params ListLoadBalancerPoolParams) ([]LoadBalancerPool, error) {
+func (api *API) ListLoadBalancerPools(ctx context.Context, rc *ResourceContainer, params ListLoadBalancerPoolParams) ([]LoadBalancerPool, *ResultInfo, error) {
 	var pools []LoadBalancerPool
-	//listcheck:allow TotalPages the caller asks for pages until one is short
-	_, err := api.getList(ctx, rc.URLFragment()+"/load_balancers/pools", params, &pools)
-	return pools, err
+	info, err := api.getList(ctx, rc.URLFragment()+"/load_balancers/pools", params, &pools)
+	return pools, info, err
 }
 
 type ListLoadBalancerMonitorParams struct{ PaginationOptions }
@@ -1017,11 +1015,10 @@ type LoadBalancerMonitor struct {
 	Port            uint16 `json:"port"`
 }
 
-func (api *API) ListLoadBalancerMonitors(ctx context.Context, rc *ResourceContainer, params ListLoadBalancerMonitorParams) ([]LoadBalancerMonitor, error) {
+func (api *API) ListLoadBalancerMonitors(ctx context.Context, rc *ResourceContainer, params ListLoadBalancerMonitorParams) ([]LoadBalancerMonitor, *ResultInfo, error) {
 	var monitors []LoadBalancerMonitor
-	//listcheck:allow TotalPages the caller asks for pages until one is short
-	_, err := api.getList(ctx, rc.URLFragment()+"/load_balancers/monitors", params, &monitors)
-	return monitors, err
+	info, err := api.getList(ctx, rc.URLFragment()+"/load_balancers/monitors", params, &monitors)
+	return monitors, info, err
 }
 
 type LogpushJob struct {
@@ -1094,11 +1091,10 @@ type TunnelVirtualNetwork struct {
 	IsDefault bool   `json:"is_default_network"`
 }
 
-func (api *API) ListTunnelVirtualNetworks(ctx context.Context, rc *ResourceContainer, params TunnelVirtualNetworksListParams) ([]TunnelVirtualNetwork, error) {
+func (api *API) ListTunnelVirtualNetworks(ctx context.Context, rc *ResourceContainer, params TunnelVirtualNetworksListParams) ([]TunnelVirtualNetwork, *ResultInfo, error) {
 	var networks []TunnelVirtualNetwork
-	//listcheck:allow TotalPages the caller asks for pages until one is short
-	_, err := api.getList(ctx, rc.URLFragment()+"/teamnet/virtual_networks", params, &networks)
-	return networks, err
+	info, err := api.getList(ctx, rc.URLFragment()+"/teamnet/virtual_networks", params, &networks)
+	return networks, info, err
 }
 
 type WorkerRoute struct {

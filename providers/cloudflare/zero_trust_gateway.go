@@ -73,6 +73,9 @@ func zeroTrustGatewaySingletonResource(accountID, resourceName, resourceType str
 }
 
 func zeroTrustGatewayOptionalUnavailableError(err error) bool {
+	if errors.Is(err, errCloudflareIncomplete) {
+		return false
+	}
 	var notFoundErr *cf.NotFoundError
 	if errors.As(err, &notFoundErr) {
 		return zeroTrustGatewayUnavailableMessage(notFoundErr.Error(), notFoundErr.ErrorMessages())
@@ -86,12 +89,16 @@ func zeroTrustGatewayOptionalUnavailableError(err error) bool {
 	return false
 }
 
-func runZeroTrustGatewayDiscoveries(discoveries []zeroTrustGatewayDiscovery) error {
+func (s *CloudflareService) runZeroTrustGatewayDiscoveries(discoveries []zeroTrustGatewayDiscovery) error {
 	for _, discovery := range discoveries {
 		if discovery.discover == nil {
 			continue
 		}
 		if err := discovery.discover(); err != nil {
+			if zeroTrustGatewayOptionalUnavailableError(err) {
+				s.skipFeature("Zero Trust "+discovery.name, discovery.account)
+				continue
+			}
 			return fmt.Errorf("discover Cloudflare Zero Trust Gateway %s for %s: %w", discovery.name, discovery.account, err)
 		}
 	}
@@ -128,10 +135,7 @@ func listZeroTrustGatewayResources(ctx context.Context, api *cf.API, path string
 			nil,
 		)
 		if err != nil {
-			if zeroTrustGatewayOptionalUnavailableError(err) {
-				return resources, nil
-			}
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 
 		var pageResources []zeroTrustGatewayRawResource
@@ -149,13 +153,7 @@ func listZeroTrustGatewayResources(ctx context.Context, api *cf.API, path string
 func zeroTrustGatewaySingletonExists(ctx context.Context, api *cf.API, path string) (bool, error) {
 	//listcheck:allow ResultInfo only asks whether a singleton exists
 	_, err := api.Raw(ctx, http.MethodGet, path, nil, nil)
-	if err != nil {
-		if zeroTrustGatewayOptionalUnavailableError(err) {
-			return false, nil
-		}
-		return false, err
-	}
-	return true, nil
+	return err == nil, err
 }
 
 func appendZeroTrustGatewayNamedResources(
@@ -372,7 +370,7 @@ func (g *ZeroTrustGatewayGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
-	return runZeroTrustGatewayDiscoveries([]zeroTrustGatewayDiscovery{
+	return g.runZeroTrustGatewayDiscoveries([]zeroTrustGatewayDiscovery{
 		{
 			name:    "DNS locations",
 			account: account.Identifier,

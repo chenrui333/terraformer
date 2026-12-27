@@ -61,10 +61,11 @@ func (s *CloudflareService) runCloudflareMediaPlatformDiscoveries(discoveries []
 			resourceCount = len(*discovery.resources)
 		}
 		if err := discovery.discover(); err != nil {
-			if discovery.resources != nil && resourceCount <= len(*discovery.resources) {
+			partial := discovery.resources != nil && resourceCount < len(*discovery.resources)
+			if partial {
 				*discovery.resources = (*discovery.resources)[:resourceCount]
 			}
-			if cloudflareFeatureUnavailable(err) {
+			if !partial && cloudflareFeatureUnavailable(err) {
 				s.skipFeature("media platform "+discovery.name, discovery.scope)
 				continue
 			}
@@ -92,7 +93,7 @@ func listCloudflareMediaPlatformResources(
 	for {
 		response, err := api.Raw(ctx, http.MethodGet, cloudflareMediaPlatformPagedPath(path, page, cursor), nil, nil)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		if len(response.Result) == 0 || string(response.Result) == "null" {
 			return resources, nil

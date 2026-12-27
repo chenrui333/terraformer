@@ -66,6 +66,7 @@ func PreferredResources(ctx context.Context, config *rest.Config, httpClient *ht
 		return nil, err
 	}
 	for attempt := 1; ; attempt++ {
+		//listcheck:allow error failed groups are read once more, and the last error is returned
 		lists, err := preferredResources(ctx, client)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

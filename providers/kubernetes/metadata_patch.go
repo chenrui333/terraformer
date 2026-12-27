@@ -53,6 +53,7 @@ func (m *MetadataPatch) InitResources() error {
 	return m.initResources(clients.dynamic, apis.lists)
 }
 
+//listcheck:allow error the caller counts the groups that were not read
 func withoutFailedGroups(lists []*metav1.APIResourceList, err error) (clusterAPIs, error) {
 	apis := clusterAPIs{lists: lists}
 	if err != nil {

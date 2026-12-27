@@ -369,7 +369,7 @@ func listAccessCustomPages(ctx context.Context, api *cf.API, rc *cf.ResourceCont
 			nil,
 		)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		var pageCustomPages []cf.AccessCustomPage
 		if err := json.Unmarshal(response.Result, &pageCustomPages); err != nil {
@@ -414,7 +414,7 @@ func listAccessTags(ctx context.Context, api *cf.API, rc *cf.ResourceContainer) 
 			nil,
 		)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		var pageTags []cf.AccessTag
 		if err := json.Unmarshal(response.Result, &pageTags); err != nil {
@@ -471,7 +471,7 @@ func listAccessInfrastructureTargets(ctx context.Context, api *cf.API, accountID
 			nil,
 		)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		var pageTargets []accessInfrastructureTarget
 		if err := json.Unmarshal(response.Result, &pageTargets); err != nil {

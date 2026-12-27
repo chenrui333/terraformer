@@ -31,9 +31,9 @@ func TestLoadBalancingLists(t *testing.T) {
 	} {
 		for _, tc := range []struct {
 			count int
-			paged bool
-		}{{0, false}, {50, false}, {60, false}, {60, true}} {
-			t.Run(fmt.Sprintf("%s/%d/paged=%t", kind, tc.count, tc.paged), func(t *testing.T) {
+			size  int // of a page, or 0 for a list without pages
+		}{{0, 0}, {50, 0}, {60, 0}, {60, 50}, {60, 25}} {
+			t.Run(fmt.Sprintf("%s/%d/size=%d", kind, tc.count, tc.size), func(t *testing.T) {
 				lists := 0
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("Content-Type", "application/json")
@@ -42,7 +42,7 @@ func TestLoadBalancingLists(t *testing.T) {
 						_, _ = strings.NewReader(`{"success":true,"result":{"id":"` + id + `"}}`).WriteTo(w)
 						return
 					}
-					if lists++; lists > 3 {
+					if lists++; lists > 4 {
 						t.Error("kept requesting a repeated page")
 						w.WriteHeader(http.StatusForbidden)
 						return
@@ -51,11 +51,14 @@ func TestLoadBalancingLists(t *testing.T) {
 					for i := range items {
 						items[i] = map[string]string{"id": fmt.Sprintf("id-%d", i)}
 					}
-					if tc.paged {
+					response := map[string]any{"success": true}
+					if tc.size > 0 {
 						page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-						items = items[min((page-1)*50, len(items)):min(page*50, len(items))]
+						response["result_info"] = map[string]int{"page": page, "total_pages": (tc.count + tc.size - 1) / tc.size}
+						items = items[min((page-1)*tc.size, len(items)):min(page*tc.size, len(items))]
 					}
-					_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": items})
+					response["result"] = items
+					_ = json.NewEncoder(w).Encode(response)
 				}))
 				defer server.Close()
 				api, err := cf.NewWithAPIToken("test-token", cf.BaseURL(server.URL), cf.UsingRetryPolicy(0, 0, 0))

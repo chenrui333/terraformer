@@ -191,7 +191,7 @@ func (g *ElastiCacheGenerator) loadGlobalReplicationGroups(svc *elasticacheSDKRe
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_elasticache_global_replication_group")
 		}
 		if err := seen.check("DescribeGlobalReplicationGroups", page.Marker, false); err != nil {
 			return err
@@ -239,7 +239,7 @@ func (g *ElastiCacheGenerator) loadServerlessCaches(svc *elasticacheSDKReader) e
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_elasticache_serverless_cache")
 		}
 		if err := seen.check("DescribeServerlessCaches", page.NextToken, false); err != nil {
 			return err
@@ -267,7 +267,7 @@ func (g *ElastiCacheGenerator) loadUsers(svc *elasticacheSDKReader) error {
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_elasticache_user")
 		}
 		if err := seen.check("DescribeUsers", page.Marker, false); err != nil {
 			return err
@@ -288,7 +288,7 @@ func (g *ElastiCacheGenerator) loadUserGroups(svc *elasticacheSDKReader) error {
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_elasticache_user_group")
 		}
 		if err := seen.check("DescribeUserGroups", page.Marker, false); err != nil {
 			return err

@@ -89,6 +89,7 @@ func (g *S3Generator) addBucketMetadata(svc *s3.Client, resources *[]terraformut
 						continue
 					}
 					if !strings.Contains(name, ":") {
+						//listcheck:allow error the provider also reads features that a region lacks as unconfigured
 						if err := getS3NamedConfiguration(svc, bucket, name, loader.kind); err != nil {
 							if s3BucketConfigurationMissing(err) {
 								continue

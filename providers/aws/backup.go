@@ -383,6 +383,14 @@ func (g *BackupGenerator) loadBackupPlans(svc *backupSDKReader) error {
 			if planID == "" {
 				continue
 			}
+			// Services such as EFS and organization policies add a prefix to
+			// the plans that they control. Nobody else can change those.
+			if strings.Contains(planID, "/") {
+				if err := g.skipResource(importreport.ReasonProviderManaged, backupPlanResourceType, planID, "AWS manages this plan"); err != nil {
+					return err
+				}
+				continue
+			}
 			resource := newBackupPlanResource(plan)
 			if g.shouldAppendBackupResource(backupPlanResourceType, resource) {
 				g.Resources = append(g.Resources, resource)

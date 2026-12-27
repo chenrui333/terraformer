@@ -178,6 +178,7 @@ func (g *SnsGenerator) loadTopicPolicies(svc *sns.Client, topicARN, topicName st
 	if !snsTopicSupportsDataProtectionPolicy(topicName) {
 		return resources, nil
 	}
+	//listcheck:allow error topics cannot have this policy in partitions without data protection
 	dataProtectionPolicy, err := svc.GetDataProtectionPolicy(context.TODO(), &sns.GetDataProtectionPolicyInput{
 		ResourceArn: &topicARN,
 	})
