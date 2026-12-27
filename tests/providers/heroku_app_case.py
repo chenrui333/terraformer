@@ -1,6 +1,32 @@
 # SPDX-License-Identifier: Apache-2.0
 """An app and an add-on whose config vars hold credentials."""
+import json
+
 from heroku_case import case as pipeline_case
+
+# Terraformer 0.21.0 and older wrote these to the configuration. An apply then
+# added them to state.
+OLD_VARS = {'LOG_LEVEL': 'info', 'LOG_STYLE': 'json'}
+
+
+def old_state(directory):
+    path = directory / 'terraform.tfstate'
+    state = json.loads(path.read_text())
+    app, = [r for r in state['resources'] if r['type'] == 'heroku_app']
+    app['instances'][0]['attributes']['config_vars'] = OLD_VARS
+    path.write_text(json.dumps(state))
+
+
+def one_var(directory):
+    path = directory / 'app.tf'
+    text = path.read_text()
+    header = next(line for line in text.splitlines() if line.startswith('resource "heroku_app" '))
+    path.write_text(text.replace(header, header + '\n  config_vars = { LOG_STYLE = "json" }'))
+
+
+def old_state_and_one_var(directory):
+    old_state(directory)
+    one_var(directory)
 
 
 def case(key):
@@ -19,7 +45,7 @@ def case(key):
                  addon_service={'id': app_id, 'name': 'heroku-postgresql'})
     root = f'/apps/{app_id}'
     details = {root: app, f'/addons/{addon_id}': addon, f'{root}/buildpack-installations': [],
-               f'{root}/config-vars': {'DATABASE_URL': f'postgres://app:{password}@db.example.test/app', 'API_PASSWORD': password}}
+               f'{root}/config-vars': {'DATABASE_URL': f'postgres://app:{password}@db.example.test/app', 'API_PASSWORD': password, **OLD_VARS}}
     lists = {f'{root}/addons': [addon], f'/addons/{addon_id}/addon-attachments': [],
              **{f'{root}/{name}': [] for name in ('features', 'webhooks', 'sni-endpoints', 'domains', 'log-drains', 'formation')}}
 
@@ -37,4 +63,10 @@ def case(key):
 
     return dict(base, args=[key, '--resources=app', '--filter=app=' + app_id], sensitive=[token, basic, password], route=route,
                 expected={'heroku_app': [app_id], 'heroku_addon': [addon_id]}, discovery=[root, *lists], reads=list(details),
-                check_hcl=check_hcl)
+                check_hcl=check_hcl,
+                # The provider keeps the config vars in state if the configuration
+                # has none, but removes those that a partial list leaves out.
+                # docs/heroku.md tells users about both.
+                old_states={'no-vars': (old_state, 'No changes.'),
+                            'one-var': (old_state_and_one_var, '- "LOG_LEVEL" = "info" -> null'),
+                            'new-state-one-var': (one_var, '+ "LOG_STYLE" = "json"')})
