@@ -193,16 +193,49 @@ func TestSearchForRejectedValuesIsBounded(t *testing.T) {
 	if dropped := validator.dropRejected(t.Context(), r); len(dropped) != 1 || r.Item["rule"].([]any)[136].(map[string]any)["port"] != nil || calls > 40 {
 		t.Errorf("left out %d arguments after %d validations", len(dropped), calls)
 	}
+	calls, rejects = 0, func(id int64) bool { return id%5 == 0 }
+	if dropped := validator.dropRejected(t.Context(), resource()); len(dropped) != 40 {
+		t.Errorf("left out %d arguments instead of the 40 rejected ones", len(dropped))
+	}
 	// What the limit leaves untested stays out, so the result is valid.
 	calls, rejects = 0, func(id int64) bool { return id%2 == 0 }
-	if dropped := validator.dropRejected(t.Context(), resource()); len(dropped) < 100 || calls > maxValidations {
-		t.Errorf("left out %d arguments after %d validations", len(dropped), calls)
+	dropped := validator.dropRejected(t.Context(), resource())
+	rejected, untested := split(dropped)
+	if len(dropped) < 100 || calls > maxValidations || len(untested) == 0 || len(rejected) == 0 || len(rejected) > 100 {
+		t.Errorf("rejected %d arguments and left %d untested after %d validations", len(rejected), len(untested), calls)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	calls = 0
 	if validator.dropRejected(ctx, resource()); calls > 2 {
 		t.Errorf("validated %d times after the import was cancelled", calls)
+	}
+}
+
+func TestDropRejectedFieldOfObject(t *testing.T) {
+	rule := cty.Object(map[string]cty.Type{"cidr": cty.String, "port": cty.Number})
+	validator := &configValidator{
+		schema: &providerproto.GetProviderSchemaResponse{ResourceTypes: map[string]configschema.Schema{"test_thing": {
+			Block: &configschema.Block{Attributes: map[string]*configschema.Attribute{"ingress": {Type: cty.Set(rule), Optional: true, Computed: true}}}}}},
+		provider: messageFunc(func(config cty.Value) string {
+			if config.GetAttr("ingress").IsNull() {
+				return "ingress is missing"
+			}
+			for _, rule := range config.GetAttr("ingress").AsValueSlice() {
+				if cidr := rule.GetAttr("cidr"); !cidr.IsNull() && cidr.AsString() == "" {
+					return "\"\" is not a valid CIDR block"
+				}
+			}
+			return ""
+		}),
+	}
+	r := NewSimpleResource("id", "example", "test_thing", "test", nil)
+	r.ObjectArguments = []string{"ingress"} // As a conversion does.
+	r.Item = map[string]any{"ingress": []any{map[string]any{"cidr": "", "port": "0"}, map[string]any{"cidr": "10.0.0.0/8", "port": "0"}}}
+	dropped := validator.dropRejected(t.Context(), &r)
+	want := map[string]any{"ingress": []any{map[string]any{"cidr": nil, "port": "0"}, map[string]any{"cidr": "10.0.0.0/8", "port": "0"}}}
+	if !reflect.DeepEqual(r.Item, want) || describe(dropped) != "ingress.cidr" {
+		t.Errorf("left out %q: %#v", describe(dropped), r.Item)
 	}
 }
 

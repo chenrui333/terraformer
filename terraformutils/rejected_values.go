@@ -63,7 +63,14 @@ func (p *ProvidersMapping) dropRejectedValues(ctx context.Context, wrapper *prov
 							if len(dropped) == 0 {
 								continue
 							}
-							log.Printf("[WARN] %s.%s: left out %s, which the provider does not accept with the other values", job.r.InstanceInfo.Type, job.r.ResourceName, describe(dropped))
+							rejected, untested := split(dropped)
+							if len(rejected) != 0 {
+								log.Printf("[WARN] %s.%s: left out %s, which the provider does not accept with the other values", job.r.InstanceInfo.Type, job.r.ResourceName, describe(rejected))
+							}
+							if len(untested) != 0 {
+								log.Printf("[WARN] %s.%s: also left out %d values of %s without testing them, because the search for rejected values reached its limit of %d validations; compare them with the state",
+									job.r.InstanceInfo.Type, job.r.ResourceName, len(untested), describe(untested), maxValidations)
+							}
 							job.skips.Omitted(job.r.InstanceInfo.Type, len(dropped))
 						}
 					})
@@ -74,7 +81,7 @@ func (p *ProvidersMapping) dropRejectedValues(ctx context.Context, wrapper *prov
 			}
 			if err := references.resolve(&rows[i]); err != nil {
 				report.Add(importreport.ResourceEvent{
-					Service: name, ResourceType: rows[i].InstanceInfo.Type, ResourceID: rows[i].InstanceInfo.Id,
+					Service: name, ResourceType: rows[i].InstanceInfo.Type, ResourceID: rows[i].InstanceInfo.Id, Object: rows[i].InstanceInfo,
 					Status: importreport.StatusFailed, Category: importreport.CategoryConvert, Error: err.Error(),
 					Reason: importreport.ReasonConversion,
 				})
@@ -150,7 +157,7 @@ func (v *configValidator) dropRejected(ctx context.Context, r *Resource) []argum
 			break
 		}
 		for _, c := range found {
-			delete(c.parent, c.name)
+			c.unset()
 		}
 		candidates = append(candidates, found...)
 		s.left, names = s.objections()
@@ -168,7 +175,7 @@ func (v *configValidator) dropRejected(ctx context.Context, r *Resource) []argum
 		if _, ok := c.parent[c.name]; s.left == 0 || s.stopped() || !ok {
 			continue
 		}
-		delete(c.parent, c.name)
+		c.unset()
 		if now, _ := s.objections(); now < s.left {
 			s.left = now
 			dropped = append(dropped, c)
@@ -181,6 +188,14 @@ func (v *configValidator) dropRejected(ctx context.Context, r *Resource) []argum
 		log.Printf("[WARN] %s.%s: the provider does not accept the generated configuration; run terraform validate", r.InstanceInfo.Type, r.ResourceName)
 	}
 	return dropped
+}
+
+func (c argument) unset() {
+	if c.field {
+		c.parent[c.name] = nil
+	} else {
+		delete(c.parent, c.name)
+	}
 }
 
 func restoreAll(arguments []argument) {
@@ -204,6 +219,9 @@ func (s *valueSearch) restoreAccepted(candidates []argument) (dropped []argument
 	}
 	for _, allowed := range []int{0, 1} { // First those that the provider requires.
 		for _, path := range order {
+			if allowed == 0 && s.left == 0 {
+				break // It misses nothing.
+			}
 			groups[path] = s.restore(groups[path], allowed)
 		}
 	}
@@ -216,7 +234,13 @@ func (s *valueSearch) restoreAccepted(candidates []argument) (dropped []argument
 // restore returns the arguments that the provider does not accept. It halves a
 // group with one of them, so that a single one among many is found quickly.
 func (s *valueSearch) restore(group []argument, allowed int) []argument {
-	if len(group) == 0 || s.stopped() {
+	if len(group) == 0 {
+		return nil
+	}
+	if s.stopped() {
+		for i := range group {
+			group[i].untested = true
+		}
 		return group
 	}
 	restoreAll(group)
@@ -226,7 +250,7 @@ func (s *valueSearch) restore(group []argument, allowed int) []argument {
 		return nil
 	}
 	for _, c := range group {
-		delete(c.parent, c.name)
+		c.unset()
 	}
 	// Values that change nothing now are not what the provider requires.
 	if len(group) == 1 || now == s.left {
@@ -234,6 +258,17 @@ func (s *valueSearch) restore(group []argument, allowed int) []argument {
 	}
 	half := len(group) / 2
 	return append(s.restore(group[:half:half], allowed), s.restore(group[half:], allowed)...)
+}
+
+func split(dropped []argument) (rejected, untested []argument) {
+	for _, c := range dropped {
+		if c.untested {
+			untested = append(untested, c)
+		} else {
+			rejected = append(rejected, c)
+		}
+	}
+	return rejected, untested
 }
 
 // describe lists the outermost paths, without values.
@@ -303,6 +338,10 @@ type argument struct {
 	parent map[string]any
 	name   string
 	value  any
+	// field is part of an object argument, which has to keep all of its names.
+	field bool
+	// untested is set if the search ended before it could try the value.
+	untested bool
 }
 
 // findArguments lists the innermost ones first, so that a block without any
@@ -312,13 +351,46 @@ func findArguments(found []argument, path []string, item map[string]any, attribu
 		value := item[name]
 		here := append(slices.Clip(path), name)
 		attr, block := attributes[name], blocks[name]
-		if attr != nil && attr.NestedType != nil {
+		switch {
+		case attr != nil && attr.NestedType == nil:
+			found = findFields(found, here, value, attr.Type, match)
+		case attr != nil:
 			found = eachObject(found, here, value, attr.NestedType.Nesting == configschema.NestingMap, attr.NestedType.Attributes, nil, match)
-		} else if block != nil {
+		case block != nil:
 			found = eachObject(found, here, value, block.Nesting == configschema.NestingMap, block.Attributes, block.BlockTypes, match)
 		}
 		if (block == nil || block.MinItems == 0) && match(attr, value) {
-			found = append(found, argument{strings.Join(here, "."), item, name, value})
+			found = append(found, argument{path: strings.Join(here, "."), parent: item, name: name, value: value})
+		}
+	}
+	return found
+}
+
+// findFields looks for matches in the objects of an argument. The old plugin SDK
+// describes some blocks in this way, such as the rules of a network ACL.
+func findFields(found []argument, path []string, value any, typ cty.Type, match func(*configschema.Attribute, any) bool) []argument {
+	if typ == cty.NilType {
+		return found
+	}
+	switch value := value.(type) {
+	case []any:
+		if typ.IsListType() || typ.IsSetType() {
+			for _, item := range value {
+				found = findFields(found, path, item, typ.ElementType(), match)
+			}
+		}
+	case map[string]any:
+		for _, name := range slices.Sorted(maps.Keys(value)) {
+			switch {
+			case typ.IsMapType():
+				found = findFields(found, path, value[name], typ.ElementType(), match)
+			case typ.IsObjectType() && typ.HasAttribute(name) && value[name] != nil:
+				here := append(slices.Clip(path), name)
+				found = findFields(found, here, value[name], typ.AttributeType(name), match)
+				if match(nil, value[name]) {
+					found = append(found, argument{path: strings.Join(here, "."), parent: value, name: name, value: value[name], field: true})
+				}
+			}
 		}
 	}
 	return found

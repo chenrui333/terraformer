@@ -26,6 +26,7 @@ type Resource struct {
 	InstanceState     *tfcompat.InstanceState
 	Outputs           Outputs `json:",omitempty"`
 	ResourceName      string
+	SharedName        string `json:",omitempty"` // The name before Separate changed it.
 	Provider          string
 	Item              map[string]interface{} // Preserve empty configuration blocks in saved plans.
 	IgnoreKeys        []string               `json:",omitempty"`

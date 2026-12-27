@@ -645,7 +645,6 @@ func initServiceResources(service string, provider terraformutils.ProviderGenera
 	check.Discovered(selected, skips)
 	selected.InitialCleanup()
 	check.Kept(selected)
-	terraformutils.SeparateAddresses(selected.GetResources())
 	if err := terraformutils.PopulateIgnoreKeys(selected.GetResources(), providerWrapper); err != nil {
 		return nil, importreport.WithReason(importreport.ReasonFor(err, importreport.ReasonProviderError), fmt.Errorf("read %s schema: %w", service, err))
 	}

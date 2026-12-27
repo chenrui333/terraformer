@@ -4,6 +4,7 @@ package terraformoutput
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -16,7 +17,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -56,6 +56,8 @@ type manifest struct {
 	Counts  map[string]int    `json:"resources"`
 	Files   map[string]string `json:"sha256"`
 	Remote  string            `json:"remote_state_sha256,omitempty"`
+	// Shared maps each address that Terraformer made unique to its first name.
+	Shared map[string]string `json:"shared_names,omitempty"`
 }
 
 // Remote state is staged and backed up, but it is not a local manifest entry.
@@ -243,68 +245,100 @@ func Publish(ctx context.Context, generations []Generation, bucket *BucketState)
 }
 
 // checkAddresses refuses to move an object of the previous generation only
-// because another one now has, or no longer has, the same name. Import adds a
-// digest to such names. Both states are verified copies in the journal.
+// because another one now has, or no longer has, the same name. Both states are
+// verified copies in the journal.
 func (tx *transaction) checkAddresses(ctx context.Context) error {
 	if tx.unchangedState() {
 		return nil
 	}
-	// Only a name with a digest can be part of such a change. Look for one
-	// first: most states have none, and need no index of all objects.
-	digests := false
-	look := func(_, _, name string) {
-		digests = digests || len(name) >= 17 && addressDigest.MatchString(name[len(name)-17:])
+	// The names of namesakes are recorded. Other objects cannot be part of such
+	// a change, and most imports have none at all.
+	namesakes := make(map[string]bool)
+	for _, shared := range []map[string]string{tx.Old.Shared, tx.Next.Shared} {
+		for address, name := range shared {
+			kind, _, _ := strings.Cut(address, ".")
+			namesakes[kind+"."+name] = true
+		}
 	}
-	if err := tx.eachObject(ctx, backup+stateName, look); err != nil {
-		return err
+	if len(namesakes) == 0 {
+		return nil
 	}
 	// A later destination may have rendered after this one was validated.
 	if err := tx.verify(staged+stateName, tx.Next.hash(stateName)); err != nil {
 		return err
 	}
-	if !digests {
-		if err := tx.eachObject(ctx, staged+stateName, look); err != nil || !digests {
-			return err
-		}
-	}
-	type object struct{ kind, id string }
-	old := make(map[object][]string)
-	if err := tx.eachObject(ctx, backup+stateName, func(kind, id, name string) {
-		old[object{kind, id}] = append(old[object{kind, id}], name)
-	}); err != nil {
+	old, err := tx.addresses(ctx, backup+stateName, tx.Old.Shared, namesakes)
+	if err != nil {
 		return err
 	}
-	kept := make(map[object]bool)
-	moved := make(map[object][2]string)
-	if err := tx.eachObject(ctx, staged+stateName, func(kind, id, name string) {
-		key := object{kind, id}
-		if slices.Contains(old[key], name) {
-			kept[key] = true
-			return
-		}
-		for _, before := range old[key] {
-			if separated(before, name) || separated(name, before) {
-				moved[key] = [2]string{kind + "." + before, kind + "." + name}
+	next, err := tx.addresses(ctx, staged+stateName, tx.Next.Shared, namesakes)
+	if err != nil {
+		return err
+	}
+	var moved [][2]string
+	for key, before := range old {
+		after := next[key]
+		for name, shared := range before {
+			if _, kept := after[name]; kept {
+				continue
+			}
+			for renamed, stillShared := range after {
+				// Several objects can have one ID, for example the number of a rule.
+				// Two different suffixes then mean two different parents.
+				if len(before)+len(after) > 2 && name != shared && renamed != stillShared {
+					continue
+				}
+				if _, known := before[renamed]; !known && shared == stillShared {
+					moved = append(moved, [2]string{key.kind + "." + name, key.kind + "." + renamed})
+				}
 			}
 		}
-	}); err != nil {
-		return err
 	}
-	maps.DeleteFunc(moved, func(key object, _ [2]string) bool { return kept[key] })
 	if len(moved) == 0 {
 		return nil
 	}
-	first := slices.MinFunc(slices.Collect(maps.Values(moved)), func(a, b [2]string) int { return strings.Compare(a[0]+a[1], b[0]+b[1]) })
-	return fmt.Errorf("the names of %d objects would change, for example from %s to %s, because objects with the same name appeared or disappeared. "+
+	first := slices.MinFunc(moved, func(a, b [2]string) int { return strings.Compare(a[0]+a[1], b[0]+b[1]) })
+	return fmt.Errorf("%d addresses would change, for example from %s to %s, because objects with the same name appeared or disappeared. "+
 		"Terraform would destroy and create them again with a copy of the old state. Import into an empty directory. "+
 		"For each changed address, add a moved block there or run terraform state mv %s %s", len(moved), first[0], first[1], first[0], first[1])
 }
 
-var addressDigest = regexp.MustCompile(`^-[0-9a-f]{16}$`)
+type object struct{ kind, id string }
 
-func separated(short, long string) bool {
-	rest, ok := strings.CutPrefix(long, short)
-	return ok && addressDigest.MatchString(rest)
+// firstNames maps the address of each separated resource to its first name.
+func firstNames(resources []terraformutils.Resource) map[string]string {
+	var names map[string]string
+	for i := range resources {
+		r := &resources[i]
+		address := r.InstanceInfo.Type + "." + r.ResourceName
+		if r.SharedName == "" || r.InstanceInfo.Id != address { // Renamed in a saved plan.
+			continue
+		}
+		if names == nil {
+			names = make(map[string]string)
+		}
+		names[address] = r.SharedName
+	}
+	return names
+}
+
+// addresses returns the names of each namesake in a state, with the name that it
+// had before Terraformer made it unique. IDs of a type need not be unique.
+func (tx *transaction) addresses(ctx context.Context, file string, shared map[string]string, namesakes map[string]bool) (map[object]map[string]string, error) {
+	names := make(map[object]map[string]string)
+	err := tx.eachObject(ctx, file, func(kind, id, name string) {
+		address := kind + "." + name
+		first := cmp.Or(shared[address], name)
+		if !namesakes[kind+"."+first] {
+			return
+		}
+		key := object{kind, id}
+		if names[key] == nil {
+			names[key] = make(map[string]string, 1)
+		}
+		names[key][name] = first
+	})
+	return names, err
 }
 
 func (tx *transaction) eachObject(ctx context.Context, name string, visit func(kind, id, name string)) error {
@@ -467,6 +501,7 @@ func (tx *transaction) prepare(ctx context.Context, g Generation, remote bool) e
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	sharedNames := firstNames(resources)
 	var stateDigest string
 	if g.RenderResources != nil {
 		stateDigest, err = stageState(ctx, files, resources)
@@ -486,7 +521,7 @@ func (tx *transaction) prepare(ctx context.Context, g Generation, remote bool) e
 	if err != nil {
 		return err
 	}
-	tx.Next = manifest{Version: 1, Owner: g.Owner, Counts: maps.Clone(g.Counts), Files: make(map[string]string)}
+	tx.Next = manifest{Version: 1, Owner: g.Owner, Counts: maps.Clone(g.Counts), Files: make(map[string]string), Shared: sharedNames}
 	if err := tx.Next.validate(ctx, files.FS(), &index); err != nil {
 		return err
 	}

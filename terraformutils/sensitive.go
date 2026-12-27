@@ -145,7 +145,7 @@ func (p *ProvidersMapping) reviewSensitiveValues(schema *providerproto.GetProvid
 			review.warn(&rows[i])
 			if err := review.markState(&rows[i]); err != nil {
 				report.Add(importreport.ResourceEvent{
-					Service: name, ResourceType: rows[i].InstanceInfo.Type, ResourceID: rows[i].InstanceInfo.Id,
+					Service: name, ResourceType: rows[i].InstanceInfo.Type, ResourceID: rows[i].InstanceInfo.Id, Object: rows[i].InstanceInfo,
 					Status: importreport.StatusFailed, Category: importreport.CategoryConvert, Error: "cannot mark sensitive state",
 				})
 			}

@@ -14,14 +14,12 @@ type OnCallScheduleGenerator struct {
 
 func (g *OnCallScheduleGenerator) createResources(onCallSchedules []opalsdk.OnCallSchedule) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
-	countByName := make(map[string]int)
-
 	for _, onCallSchedule := range onCallSchedules {
 		resourceID, err := opalRequiredStringPtr("opal_on_call_schedule", "on_call_schedule_id", onCallSchedule.OnCallScheduleId)
 		if err != nil {
 			return nil, err
 		}
-		name := opalUniqueResourceName(opalResourceDisplayName(onCallSchedule.Name, resourceID), countByName)
+		name := normalizeResourceName(opalResourceDisplayName(onCallSchedule.Name, resourceID))
 
 		resources = append(resources, terraformutils.NewSimpleResource(
 			resourceID,

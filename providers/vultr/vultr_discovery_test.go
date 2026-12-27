@@ -405,6 +405,7 @@ func TestFirewallRulesOfSeveralGroups(t *testing.T) {
 		"":                {"fw-1", "fw-2", "fw-1_1", "fw-2_1", "2"},
 		"firewall_rule=1": {"fw-1", "fw-2", "fw-1_1", "fw-2_1"},
 		"firewall_rule=2": {"fw-1", "fw-2", "2"},
+		"Type=firewall_rule;Name=firewall_group_id;Value=fw-1": {"fw-1", "fw-2", "1"},
 	} {
 		g := &FirewallGroupGenerator{}
 		g.SetProviderName("vultr")
@@ -417,6 +418,7 @@ func TestFirewallRulesOfSeveralGroups(t *testing.T) {
 			t.Fatal(err)
 		}
 		g.InitialCleanup()
+		g.PostRefreshCleanup()
 		var got []string
 		for _, r := range g.Resources {
 			got = append(got, r.ResourceName)

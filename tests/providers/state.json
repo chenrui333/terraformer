@@ -3,9 +3,6 @@
     "*": {
       "crash plan": "Some framework types read the configured client while they plan. The functional cases plan them."
     },
-    "aws_acm_certificate": {
-      "untested configuration": "the provider rejects its write-only key without a Terraform version"
-    },
     "aws_appintegrations_event_integration": {
       "untested configuration": "needs an event source name"
     },
@@ -39,9 +36,6 @@
     "aws_iam_saml_provider": {
       "untested configuration": "needs a metadata document of 1000 characters"
     },
-    "aws_iot_topic_rule": {
-      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
-    },
     "aws_lexv2models_intent": {
       "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
     },
@@ -69,28 +63,24 @@
     "aws_route53_resolver_endpoint": {
       "untested configuration": "needs two different addresses"
     },
-    "aws_sagemaker_data_quality_job_definition": {
-      "untested configuration": "needs nested job settings"
-    },
     "aws_ssm_default_patch_baseline": {
       "untested configuration": "needs the ID of a baseline"
     },
     "aws_wafv2_rule_group": {
-      "config name": "only the generated state has empty names here; AWS requires them",
+      "config metric_name": "only the generated state has empty names here; AWS requires them",
       "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
     },
     "aws_wafv2_web_acl": {
-      "config key": "only the generated state has empty names here; AWS requires them",
-      "config metric_name": "only the generated state has empty names here; AWS requires them",
+      "config action,amount,chain,content,content_type,currency,field_type,key,metric_name,name,wallet_address": "only the generated state has empty values here; AWS requires them",
       "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
     }
   },
   "azurerm": {
-    "azurerm_data_factory_linked_service_data_lake_storage_gen2": {
-      "untested configuration": "needs a complete service principal"
+    "azurerm_application_gateway": {
+      "untested configuration": "needs nested gateway settings that refer to each other"
     },
-    "azurerm_data_factory_linked_service_kusto": {
-      "untested configuration": "needs a complete service principal"
+    "azurerm_private_link_service": {
+      "untested configuration": "needs a real subnet ID in each address configuration"
     },
     "azurerm_ssh_public_key": {
       "untested configuration": "needs a real SSH key"
@@ -177,7 +167,7 @@
   },
   "helm": {
     "helm_release": {
-      "config set_sensitive": "no import reads set_sensitive; clearing its value is a safeguard for state from elsewhere",
+      "config set_sensitive,value": "no import reads set_sensitive; clearing its value is a safeguard for state from elsewhere",
       "zero set_sensitive.type": "no import reads set_sensitive; clearing its value is a safeguard for state from elsewhere",
       "zero set_sensitive.value": "no import reads set_sensitive; clearing its value is a safeguard for state from elsewhere"
     }
@@ -228,8 +218,7 @@
       "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
     },
     "kubernetes_manifest": {
-      "config field_manager": "only a configuration has this block; no import sets it",
-      "config wait": "only a configuration has this block; no import sets it",
+      "config field_manager,wait": "only a configuration has this block; no import sets it",
       "untested configuration": "the argument has no fixed type, so no generated value is a valid manifest"
     },
     "kubernetes_pod_v1": {
@@ -268,9 +257,6 @@
   "panos": {
     "*": {
       "untested service": "PAN-OS v2 hooks accept only the object that discovery found. The functional cases run them."
-    },
-    "panos_external_dynamic_list": {
-      "untested combinations": "the type is too large to test each combination; the check stops after a fixed number of calls"
     },
     "panos_ike_crypto_profile": {
       "untested configuration": "the generated name lacks the prefix that the provider wants, and its message names no argument"

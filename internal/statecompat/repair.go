@@ -20,6 +20,7 @@ type builder struct {
 	shape    shape
 	validate func(cty.Value) ([]Problem, error)
 	fixed    string // argument that has to stay in the configuration
+	last     bool   // start with the last problem
 }
 
 const (
@@ -44,7 +45,11 @@ func (b *builder) repair(t tree) (tree, []Problem, error) {
 }
 
 func (b *builder) fixAny(t tree, found []Problem) (tree, []Problem, error) {
-	for _, problem := range found {
+	order := slices.Clone(found)
+	if b.last {
+		slices.Reverse(order)
+	}
+	for _, problem := range order {
 		for _, target := range b.targets(t, problem) {
 			for _, change := range b.changes(target, problem) {
 				next := t.clone()
@@ -138,6 +143,36 @@ var (
 	wordPattern = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*`)
 	indexes     = regexp.MustCompile(`\.[0-9]+`)
 )
+
+// named corrects the last name of a path. Nested checks of the old plugin SDK
+// share memory, so a path can end in a neighbor of the argument that the message
+// names, in random cases.
+func (s shape) named(problem Problem) []string {
+	path := problem.Path
+	if len(path) < 2 {
+		return path
+	}
+	last := len(path) - 1
+	for _, step := range path[:last] {
+		if child, ok := s.children()[step]; ok {
+			s = child.shape
+		}
+	}
+	words := wordPattern.FindAllString(problem.Message, -1)
+	if slices.Contains(words, path[last]) {
+		return path
+	}
+	var names []string
+	for _, word := range words {
+		if (s.attributes[word] != nil || s.blocks[word] != nil) && !slices.Contains(names, word) {
+			names = append(names, word)
+		}
+	}
+	if len(names) != 1 {
+		return path
+	}
+	return append(slices.Clone(path[:last]), names[0])
+}
 
 // targets orders the arguments that a problem can be about.
 func (b *builder) targets(t tree, problem Problem) []location {

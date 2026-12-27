@@ -137,3 +137,39 @@ func BenchmarkServiceBatch(b *testing.B) {
 		}
 	}
 }
+
+type namingService struct {
+	Service
+	seen []string
+}
+
+func (s *namingService) PostConvertHook() error {
+	for _, r := range s.Resources {
+		s.seen = append(s.seen, r.ResourceName)
+	}
+	return nil
+}
+
+func TestNamesAreSeparatedAfterFilters(t *testing.T) {
+	run := func(filters ...string) []string {
+		row := func(id, env string) Resource {
+			return NewResource(id, "web", "demo_item", "demo", map[string]string{"id": id, "env": env}, nil, nil)
+		}
+		service := &namingService{Service: Service{Resources: []Resource{row("1", "prod"), row("2", "test")}}}
+		if err := service.ParseFilters(filters); err != nil {
+			t.Fatal(err)
+		}
+		service.InitialCleanup()
+		p := NewProvidersMapping(nil)
+		p.AddService("items", service)
+		p.CleanupProviders(t.Context(), importreport.New(), 0)
+		return service.seen
+	}
+	if got := run("Name=env;Value=prod"); len(got) != 1 || got[0] != "tfer--web" {
+		t.Errorf("a name that is unique in the output became %v", got)
+	}
+	// Hooks build references, so they must see the final names.
+	if got := run(); len(got) != 2 || got[0] != "tfer--web-6b86b273ff34fce1" || got[1] != "tfer--web-d4735e3a265e16ee" {
+		t.Errorf("hooks saw the names %v", got)
+	}
+}

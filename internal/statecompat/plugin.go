@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -289,6 +290,8 @@ func problems(resp []byte, number protowire.Number) []Problem {
 		})
 		found = append(found, problem)
 	})
+	// The old plugin SDK validates arguments in random order.
+	slices.SortStableFunc(found, func(a, b Problem) int { return strings.Compare(a.String(), b.String()) })
 	return found
 }
 
