@@ -254,6 +254,13 @@ func TestRetirementBlockers(t *testing.T) {
 	}
 }
 
+func TestDamagedContextNode(t *testing.T) {
+	r := sketch(1)
+	r.Destination.Nodes = []Node{{Number: 1, Key: "x", Type: "aws_dynamodb_global_table"}}
+	r.Nodes = append(r.Nodes, Node{Number: 2, Key: "x", Type: "aws_dynamodb_global_table"})
+	sequence(t, r) // must not panic
+}
+
 // Within one account both scans show the old resources. Only a consumer that
 // the source scan does not show belongs to the destination.
 func TestSequenceWithinOneAccount(t *testing.T) {

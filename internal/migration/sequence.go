@@ -279,11 +279,13 @@ func accountOf(n *Node) string {
 	return account
 }
 
+// typeOf reads the type of a context node from its key, whatever a file says.
 func typeOf(n *Node) string {
-	if n.Type == "" {
+	if n.Item == 0 {
 		if parts := strings.Split(n.Key, "/"); len(parts) == 5 {
 			return parts[3]
 		}
+		return ""
 	}
 	return n.Type
 }

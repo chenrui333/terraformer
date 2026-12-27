@@ -789,6 +789,11 @@ func TestAssessRejectsInconsistentPrevious(t *testing.T) {
 		"no states":         func(m object) { delete(node(m), "states") },
 		"no ownership":      func(m object) { delete(node(m), "ownership") },
 		"clean outcome":     func(m object) { m["exit_code"] = 0 },
+		"typed context": func(m object) {
+			side := m["destination"].(object)
+			side["nodes"] = append(side["nodes"].([]any), object{"number": 99, "key": "x", "type": "aws_dynamodb_global_table", "ownership": "account",
+				"dependents": 0, "stage": 1, "states": []int{}, "reasons": []string{}, "blocked": false})
+		},
 	} {
 		if out := run(t, 1, "assess", "--as-of", asOf, "--manifest", now.manifest(rewrite(t, path, edit))); !strings.Contains(out, "manifest previous") {
 			t.Errorf("%s: %s", name, out)
