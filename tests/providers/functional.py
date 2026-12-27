@@ -95,7 +95,7 @@ def serve(case):
             pass
 
         def send_error(self, code, message=None, explain=None):
-            # Reached for methods without a handler, such as DELETE and PATCH.
+            # Reached for methods without a handler, such as DELETE.
             self.server.unhandled.append(self.requestline)
             super().send_error(code, message, explain)
 
@@ -138,7 +138,7 @@ def serve(case):
             if self.command != 'HEAD':
                 self.wfile.write(data)
 
-        do_GET = do_HEAD = do_POST = do_LIST = do_PUT = do_OPTIONS = respond
+        do_GET = do_HEAD = do_POST = do_LIST = do_PUT = do_PATCH = do_OPTIONS = respond
 
     # Non-HTTP fixtures can speak their own protocol on the same TLS socket.
     with FixtureServer(case.get('handler', Handler), case['discovery']) as server:
@@ -394,6 +394,8 @@ def qualify(key, case, root, server):
                        for instance in resource['instances']]
             if len(matches) != 1 or case['identity'](kind, matches[0]) != state_id:
                 raise RuntimeError(f'{cli} imported the wrong {kind} identity')
+        if 'check_changes' in case:
+            case['check_changes'](cli, run, root, args)
     # A client can treat an unexpected 404 as an absent optional feature, so
     # every such request from any stage must be modelled or explained.
     if unexpected := sorted(set(server.unhandled).difference(probes)):
