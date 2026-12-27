@@ -244,16 +244,23 @@ func (s *subject) crash(method string, err error) error {
 
 // base finds a configuration that the provider accepts.
 func (s *subject) base() (tree, string) {
-	s.calls = baseCalls
-	b := &builder{shape: s.shape, validate: s.validate}
-	t, found, err := b.repair(s.shape.minimal())
-	switch {
-	case err != nil:
-		return nil, err.Error()
-	case len(found) != 0:
-		return nil, shorten(found[0].String())
+	var reason string
+	// The first of several alternatives can be a dead end, so try the last, too.
+	for _, last := range []bool{false, true} {
+		s.calls = baseCalls
+		b := &builder{shape: s.shape, validate: s.validate, last: last}
+		t, found, err := b.repair(s.shape.minimal())
+		switch {
+		case err == nil && len(found) == 0:
+			return t, ""
+		case reason != "":
+		case err != nil:
+			reason = err.Error()
+		default:
+			reason = shorten(found[0].String())
+		}
 	}
-	return t, ""
+	return nil, reason
 }
 
 func (s *subject) compare(gen generator, base tree, result *Result) []Finding {

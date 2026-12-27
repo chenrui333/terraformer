@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/zclconf/go-cty/cty"
 )
 
@@ -21,5 +22,26 @@ func TestCandidatesFromMessages(t *testing.T) {
 		if got := candidates(cty.String, message); !slices.ContainsFunc(got, func(v cty.Value) bool { return v.RawEquals(cty.StringVal(want)) }) {
 			t.Errorf("%s: no %q in %#v", message, want, got)
 		}
+	}
+}
+
+func TestDeadEndOfFirstAlternative(t *testing.T) {
+	typ := fakeType{
+		block: &configschema.Block{Attributes: map[string]*configschema.Attribute{
+			"id": legacyID, "policy": {Type: cty.String, Optional: true}, "records": {Type: cty.String, Optional: true},
+		}},
+		validate: func(config cty.Value) []Problem {
+			switch {
+			case !config.GetAttr("policy").IsNull(): // No sample is a policy.
+				return []Problem{{Path: []string{"policy", "kind"}, Message: "invalid policy"}}
+			case config.GetAttr("records").IsNull():
+				message := "one of `policy,records` must be specified"
+				return []Problem{{Path: []string{"policy"}, Message: message}, {Path: []string{"records"}, Message: message}}
+			}
+			return nil
+		},
+	}
+	if result := check(t, typ); len(result.Untested) != 0 {
+		t.Errorf("untested = %+v", result.Untested)
 	}
 }

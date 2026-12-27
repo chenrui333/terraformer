@@ -20,6 +20,7 @@ type builder struct {
 	shape    shape
 	validate func(cty.Value) ([]Problem, error)
 	fixed    string // argument that has to stay in the configuration
+	last     bool   // start with the last problem
 }
 
 const (
@@ -44,7 +45,11 @@ func (b *builder) repair(t tree) (tree, []Problem, error) {
 }
 
 func (b *builder) fixAny(t tree, found []Problem) (tree, []Problem, error) {
-	for _, problem := range found {
+	order := slices.Clone(found)
+	if b.last {
+		slices.Reverse(order)
+	}
+	for _, problem := range order {
 		for _, target := range b.targets(t, problem) {
 			for _, change := range b.changes(target, problem) {
 				next := t.clone()
