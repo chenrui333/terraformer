@@ -11,6 +11,7 @@ import (
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
+	"github.com/chenrui333/terraformer/terraformutils/terraformoutput"
 	"github.com/spf13/cobra"
 )
 
@@ -176,8 +177,37 @@ func explainPostProcessing(report *importreport.Report, provider any) {
 	}
 }
 
+// claimOutputs refuses a scope that would write to a folder of an earlier one.
+// Both folders can still be empty, so their own checks do not see it.
+func (run *importRun) claimOutputs(plan *ImportPlan, provider terraformutils.ProviderGenerator) error {
+	paths := []string{plan.planFolder(provider)}
+	if !plan.Options.Plan {
+		paths = paths[:0]
+		for _, generation := range plan.destinations(provider) {
+			paths = append(paths, generation.Path)
+		}
+	}
+	if run.outputs == nil {
+		run.outputs = make(map[string]bool)
+	}
+	for _, path := range paths {
+		output, err := terraformoutput.ResolveDestination(path)
+		if err != nil {
+			return err
+		}
+		if run.outputs[output] {
+			return fmt.Errorf("two regions, projects or accounts would write to %s; use a --path-pattern that separates them", path)
+		}
+		run.outputs[output] = true
+	}
+	return nil
+}
+
 // hold moves the resources of a scope to disk until every scope is checked.
 func (run *importRun) hold(plan *ImportPlan, provider terraformutils.ProviderGenerator, report *importreport.Report, scope int) error {
+	if err := run.claimOutputs(plan, provider); err != nil {
+		return plan.publicationFailed(report, scope, err)
+	}
 	part, err := run.held.store(plan.ImportedResource)
 	if err != nil {
 		return fmt.Errorf("cannot hold the import on disk; check the free space or set TMPDIR: %w", err)

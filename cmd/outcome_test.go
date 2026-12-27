@@ -457,6 +457,28 @@ func TestStrictChecksEveryDestinationFirst(t *testing.T) {
 	}
 }
 
+// Both folders are still empty, so only a comparison finds the collision.
+func TestStrictScopesCannotShareAnOutput(t *testing.T) {
+	quietLog(t)
+	for _, command := range []string{importreport.CommandImport, importreport.CommandPlan} {
+		run, dir := &importRun{ctx: t.Context(), strict: true, command: command}, t.TempDir()
+		if err := importSample(t, run, dir, "one", map[string]*outcomeService{"disks": disks("a")}); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(t.TempDir(), "link")
+		if err := os.Symlink(dir, link); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		o, err := readOutcome(t, run, importSample(t, run, link, "one", map[string]*outcomeService{"disks": disks("a")}))
+		if code, _ := ExitStatus(err); code != 1 || !strings.Contains(err.Error(), "would write to") {
+			t.Errorf("%s: exit %d, %v", command, code, err)
+		}
+		if files(t, dir) != 0 || o.Published || len(o.Scopes[1].Reasons) != 1 || o.Scopes[1].Reasons[0].Code != importreport.ReasonPublication {
+			t.Errorf("%s: %+v", command, o)
+		}
+	}
+}
+
 type filteringProvider struct{ overlappingServicesProvider }
 
 func (*filteringProvider) DroppedByFilters() map[string]map[string]int {

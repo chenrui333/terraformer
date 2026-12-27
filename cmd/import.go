@@ -121,6 +121,7 @@ type importRun struct {
 	// then it holds the plans on disk.
 	pending []pendingScope
 	held    heldPlans
+	outputs map[string]bool // folders of the pending scopes
 }
 
 // pendingScope is a complete scope of a strict command.
