@@ -62,10 +62,10 @@ class SensitiveDecisionTest(unittest.TestCase):
         source = schema(block)
         required = set(sensitive_paths(source, ['test_item', 'test_missing']))
         self.assertEqual(required, {
-            ('marked', 'test_item.password'), ('marked', 'test_item.login.key'), ('marked', 'test_item.server.key'),
-            ('computed', 'test_item.token'), ('computed', 'test_item.login.hash')})
-        paths = {'password': 'cleared', 'login.key': 'unread', 'server.key': 'skipped'}
-        state = {'token': 'cleared', 'login.hash': 'not-secret'}
+            ('marked', 'test_item.password'), ('marked', 'test_item.login.*.key'), ('marked', 'test_item.server.key'),
+            ('computed', 'test_item.token'), ('computed', 'test_item.login.*.hash')})
+        paths = {'password': 'cleared', 'login.*.key': 'unread', 'server.key': 'skipped'}
+        state = {'token': 'cleared', 'login.*.hash': 'not-secret'}
         table = {'marked': {'test': {'test_item': paths}}, 'computed': {'test': {'test_item': state}},
                  'unmarked': {'test': {'test_item': {'variables.KEY': 'checked', 'server': 'checked'}}}}
         for name in ('test', 'test-beta'):  # google-beta shares the google decisions
@@ -73,12 +73,13 @@ class SensitiveDecisionTest(unittest.TestCase):
         del paths['server.key'], state['token']
         paths['old'] = 'unread'
         paths['token'] = 'unread'  # became computed
-        table['unmarked']['test']['test_item'] = {'server.typo': 'cleared'}
+        table['unmarked']['test']['test_item'] = {'server.typo': 'cleared', 'login.user': 'cleared'}
         self.assertEqual(list(decision_errors(table, 'test', required, [source])), [
             'test_item.server.key: sensitive marked attribute without a decision in sensitive.json',
             'test_item.old: "marked" decision for an attribute that is no longer sensitive or supported',
             'test_item.token: "marked" decision for an attribute that is no longer sensitive or supported',
             'test_item.token: sensitive computed attribute without a decision in sensitive.json',
+            'test_item.login.user: decision for an attribute that no longer exists',
             'test_item.server.typo: decision for an attribute that no longer exists'])
         self.assertEqual(len(list(decision_errors(table, 'other', required, [source]))), 5)
 
@@ -99,6 +100,22 @@ class SensitiveDecisionTest(unittest.TestCase):
                 for kind, paths in types.items():
                     for path, decision in paths.items():
                         self.assertIn(f'| `{decision}` |', guide, f'{kind}.{path}: undocumented decision')
+
+    def test_cleared_values_plan_no_change(self):
+        table = json.loads(DECISIONS.read_text())
+        providers = json.loads((HERE / 'pins.json').read_text())
+        proven = {kind for pin in providers.values() for claims in (pin, pin.get('opt_in', {}))
+                  for kind, claim in claims.get('families', {}).items() if claim == 'P'}
+        cleared = {kind for types in table.values() for kinds in types.values()
+                   for kind, paths in kinds.items() if 'cleared' in paths.values()}
+        self.assertEqual(cleared - proven, UNPLANNED, 'add a functional fixture for each new cleared decision')
+
+
+# These were cleared before each new "cleared" decision needed a fixture.
+UNPLANNED = {
+    'azurerm_cosmosdb_account', 'azurerm_data_factory_integration_runtime_self_hosted', 'azurerm_eventhub_namespace',
+    'azurerm_eventhub_namespace_authorization_rule', 'azurerm_purview_account', 'azurerm_windows_web_app',
+    'ibm_cd_toolchain_tool_jenkins', 'panos_general_settings'}
 
 
 def fixture_evidence(pins):
