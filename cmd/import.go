@@ -117,8 +117,11 @@ type importRun struct {
 	command string
 	strict  bool
 	// A strict command publishes nothing until every scope is complete.
-	pending []func() error
+	pending []pendingScope
 }
+
+// pendingScope is a complete scope of a strict command.
+type pendingScope struct{ check, publish func() error }
 
 const (
 	reportEvents  = "events"
@@ -486,16 +489,48 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 		ImportedResource: resourcesByService,
 	}
 
-	publish := func() error { return plan.publish(providerMapping.GetBaseProvider(), report, scope) }
+	provider := providerMapping.GetBaseProvider()
 	if !strict {
-		return publish()
+		return plan.publish(provider, report, scope)
 	}
-	// Find what validation can find before anything is published.
-	if err := plan.validateForPublication(providerMapping.GetBaseProvider()); err != nil {
+	// Find what validation can find before the next scope starts.
+	if err := plan.validateForPublication(provider); err != nil {
 		return plan.publicationFailed(report, scope, err)
 	}
-	options.run.pending = append(options.run.pending, publish)
+	options.run.pending = append(options.run.pending, pendingScope{
+		check: func() error {
+			if err := plan.preflight(provider); err != nil {
+				return plan.publicationFailed(report, scope, err)
+			}
+			return nil
+		},
+		publish: func() error { return plan.publish(provider, report, scope) },
+	})
 	return nil
+}
+
+// preflight checks the identity and the destination of a scope. It writes
+// nothing, and publish repeats the checks.
+func (plan *ImportPlan) preflight(provider terraformutils.ProviderGenerator) error {
+	scoped, err := plan.withPublicTarget(provider.GetName())
+	if err != nil {
+		return err
+	}
+	checked := *scoped
+	if err := checked.bindScope(provider); err != nil {
+		return err
+	}
+	if checked.Options.Plan {
+		return checked.checkPlanDestination(checked.planFolder(provider), "plan.json")
+	}
+	if _, err := checked.Options.bucketState(); err != nil {
+		return err
+	}
+	return terraformoutput.Preflight(checked.destinations(provider), checked.Options.State == "bucket")
+}
+
+func (plan *ImportPlan) planFolder(provider terraformutils.ProviderGenerator) string {
+	return Path(plan.Options.PathPattern, provider.GetName(), "terraformer", plan.Options.PathOutput)
 }
 
 func (plan *ImportPlan) publish(provider terraformutils.ProviderGenerator, report *importreport.Report, scope int) error {
@@ -506,8 +541,7 @@ func (plan *ImportPlan) publish(provider terraformutils.ProviderGenerator, repor
 			err = plan.bindScope(provider)
 		}
 		if err == nil {
-			path := Path(plan.Options.PathPattern, provider.GetName(), "terraformer", plan.Options.PathOutput)
-			err = ExportPlanFile(plan, path, "plan.json")
+			err = ExportPlanFile(plan, plan.planFolder(provider), "plan.json")
 		}
 	} else {
 		err = ImportFromPlan(provider, plan)
@@ -780,22 +814,18 @@ func publishPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) er
 		importedResource = terraformutils.ConnectServices(importedResource, isServicePath, provider.GetResourceConnections())
 	}
 
-	owner := plan.outputOwner()
-	var generations []terraformoutput.Generation
-	add := func(service string, resources []terraformutils.Resource, counts map[string]int) {
-		path := Path(options.PathPattern, provider.GetName(), service, options.PathOutput)
-		generations = append(generations, terraformoutput.Generation{
-			Path: path, Owner: owner, Counts: counts, Replay: plan.isReplay(),
-			RenderResources: func(stage string) ([]terraformutils.Resource, error) {
-				if err := terraformoutput.StageHclFiles(resources, provider, stage, service, options.Compact, options.Output, !options.NoSort); err != nil {
-					return nil, err
-				}
-				if err := writeConnectionFiles(provider, service, options, importedResource, path, stage); err != nil {
-					return nil, err
-				}
-				return resources, nil
-			},
-		})
+	generations := plan.destinations(provider)
+	render := func(g *terraformoutput.Generation, service string, resources []terraformutils.Resource) {
+		path := g.Path
+		g.RenderResources = func(stage string) ([]terraformutils.Resource, error) {
+			if err := terraformoutput.StageHclFiles(resources, provider, stage, service, options.Compact, options.Output, !options.NoSort); err != nil {
+				return nil, err
+			}
+			if err := writeConnectionFiles(provider, service, options, importedResource, path, stage); err != nil {
+				return nil, err
+			}
+			return resources, nil
+		}
 	}
 	services := slices.Sorted(maps.Keys(importedResource))
 	if !isServicePath {
@@ -803,11 +833,10 @@ func publishPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) er
 		for _, service := range services {
 			terraformoutput.SetResourceOutputs(importedResource[service], service, connections)
 		}
-		counts := plan.serviceCounts()
 		compacted := importedResource[services[0]]
 		if len(services) > 1 {
 			total := 0
-			for _, n := range counts {
+			for _, n := range generations[0].Counts {
 				total += n
 			}
 			compacted = make([]terraformutils.Resource, 0, total)
@@ -815,26 +844,50 @@ func publishPlan(provider terraformutils.ProviderGenerator, plan *ImportPlan) er
 				compacted = append(compacted, importedResource[service]...)
 			}
 		}
-		add("", compacted, counts)
+		render(&generations[0], "", compacted)
 	} else {
-		for _, service := range services {
-			resources := importedResource[service]
-			add(service, resources, map[string]int{service: len(resources)})
+		for i, service := range services {
+			render(&generations[i], service, importedResource[service])
 		}
 	}
 
-	var bucket *terraformoutput.BucketState
+	bucket, err := options.bucketState()
+	if err != nil {
+		return err
+	}
+	return terraformoutput.Publish(options.context(), generations, bucket)
+}
+
+// destinations returns the folders of a plan without their content: one for
+// each service in alphabetical order, or one for all of them.
+func (plan *ImportPlan) destinations(provider terraformutils.ProviderGenerator) []terraformoutput.Generation {
+	options, owner := plan.Options, plan.outputOwner()
+	generation := func(service string, counts map[string]int) terraformoutput.Generation {
+		return terraformoutput.Generation{
+			Path: Path(options.PathPattern, provider.GetName(), service, options.PathOutput), Owner: owner, Counts: counts, Replay: plan.isReplay(),
+		}
+	}
+	if !strings.Contains(options.PathPattern, "{service}") {
+		return []terraformoutput.Generation{generation("", plan.serviceCounts())}
+	}
+	generations := make([]terraformoutput.Generation, 0, len(plan.ImportedResource))
+	for _, service := range slices.Sorted(maps.Keys(plan.ImportedResource)) {
+		generations = append(generations, generation(service, map[string]int{service: len(plan.ImportedResource[service])}))
+	}
+	return generations
+}
+
+func (options ImportOptions) bucketState() (*terraformoutput.BucketState, error) {
 	switch options.State {
 	case "bucket":
 		if options.Bucket == "" {
-			return fmt.Errorf("bucket name is required for bucket state")
+			return nil, fmt.Errorf("bucket name is required for bucket state")
 		}
-		bucket = &terraformoutput.BucketState{Name: options.Bucket}
+		return &terraformoutput.BucketState{Name: options.Bucket}, nil
 	case "", "local":
-	default:
-		return fmt.Errorf("unknown state destination %q", options.State)
+		return nil, nil
 	}
-	return terraformoutput.Publish(options.context(), generations, bucket)
+	return nil, fmt.Errorf("unknown state destination %q", options.State)
 }
 
 func writeConnectionFiles(provider terraformutils.ProviderGenerator, serviceName string, options ImportOptions, importedResource map[string][]terraformutils.Resource, path, stage string) error {

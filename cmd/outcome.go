@@ -83,9 +83,20 @@ func (run *importRun) publishPending() error {
 	}
 	pending := run.pending
 	run.pending = nil
-	for i, publish := range pending {
-		pending[i] = nil // free the resources of the scope
-		if err := publish(); err != nil {
+	// Check every scope before the first one replaces files.
+	var refused []error
+	for _, scope := range pending {
+		refused = append(refused, scope.check())
+	}
+	if err := errors.Join(refused...); err != nil {
+		if ctx := run.ctx; ctx != nil && ctx.Err() != nil {
+			run.report.ScopeCancelled()
+		}
+		return fmt.Errorf("nothing was published: %w", err)
+	}
+	for i, scope := range pending {
+		pending[i] = pendingScope{} // free the resources of the scope
+		if err := scope.publish(); err != nil {
 			if ctx := run.ctx; ctx != nil && ctx.Err() != nil {
 				run.report.ScopeCancelled()
 			}

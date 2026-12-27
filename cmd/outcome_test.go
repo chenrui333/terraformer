@@ -149,7 +149,7 @@ func disks(names ...string) *outcomeService {
 func importSample(t *testing.T, run *importRun, dir, region string, services map[string]*outcomeService) error {
 	t.Helper()
 	provider := &outcomeProvider{outputTestProvider{testProvider{name: "sample"}}, map[string]terraformutils.ServiceGenerator{}}
-	options := ImportOptions{run: run, PathPattern: DefaultPathPattern + region + "/", PathOutput: dir, State: "local", Output: "hcl"}
+	options := ImportOptions{run: run, PathPattern: DefaultPathPattern + region + "/", PathOutput: dir, State: "local", Output: "hcl", Plan: run.command == importreport.CommandPlan}
 	for name, service := range services {
 		provider.catalog[name] = service
 		options.Resources = append(options.Resources, name)
@@ -397,6 +397,56 @@ type explainedOverlapProvider struct{ overlappingServicesProvider }
 
 func (*explainedOverlapProvider) DroppedDuplicates() map[string][]importreport.Skip {
 	return map[string][]importreport.Skip{"configmapdata": {{Reason: importreport.ReasonDuplicate, Type: "sample_config_map_data", Objects: 1}}}
+}
+
+// What one scope would refuse must show before another scope replaces files.
+func TestStrictChecksEveryDestinationFirst(t *testing.T) {
+	quietLog(t)
+	for _, plan := range []bool{false, true} {
+		for name, damage := range map[string]func(*testing.T, string){
+			"fewer resources": func(*testing.T, string) {},
+			"foreign file": func(t *testing.T, folder string) {
+				if err := os.RemoveAll(folder); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(folder, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			},
+		} {
+			t.Run(fmt.Sprintf("%s plan=%v", name, plan), func(t *testing.T) {
+				dir := t.TempDir()
+				importBoth := func(first, second *outcomeService) (importreport.Outcome, error) {
+					run := &importRun{ctx: t.Context(), strict: true, command: map[bool]string{true: importreport.CommandPlan}[plan]}
+					if err := errors.Join(importSample(t, run, dir, "one", map[string]*outcomeService{"disks": first}),
+						importSample(t, run, dir, "two", map[string]*outcomeService{"disks": second})); err != nil {
+						t.Fatal(err)
+					}
+					return readOutcome(t, run, nil)
+				}
+				if _, err := importBoth(disks("a"), disks("a", "b")); err != nil {
+					t.Fatal(err)
+				}
+				service, file := "disks", "terraform.tfstate"
+				if plan {
+					service, file = "terraformer", "plan.json"
+				}
+				first := filepath.Join(dir, "sample", service, "one", file)
+				before := savedFile(t, first)
+				damage(t, filepath.Join(dir, "sample", service, "two"))
+				o, err := importBoth(disks("a", "b"), disks("a"))
+				if code, _ := ExitStatus(err); code != 1 || !strings.Contains(err.Error(), "nothing was published") {
+					t.Fatalf("exit %d, %v", code, err)
+				}
+				if o.Scopes[0].Output.Published || o.Published || o.Scopes[1].Reasons[0].Code != importreport.ReasonPublication || len(o.Scopes[0].Reasons) != 0 {
+					t.Errorf("got %+v", o)
+				}
+				if string(savedFile(t, first)) != string(before) {
+					t.Error("the first scope changed its files")
+				}
+			})
+		}
+	}
 }
 
 func TestCancelledImportOutcome(t *testing.T) {
