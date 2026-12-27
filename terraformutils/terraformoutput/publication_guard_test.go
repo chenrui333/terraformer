@@ -189,6 +189,7 @@ func TestPublicationKeepsAddressesOfNamesakes(t *testing.T) {
 		"Google":              {one, []row{{"web", "1", "a-002F-web"}, {"web", "2", "b-002F-web"}}, "a-002F-web"},
 		"namesake disappears": {[]row{{"web", "1", "a-002F-web"}, {"web", "2", "b-002F-web"}}, []row{{"web", "1", ""}, {"db", "3", ""}}, "a-002F-web"},
 		"same names":          {[]row{{"web", "1", "web_1"}, {"web", "2", "web_2"}}, []row{{"web", "1", "web_1"}, {"web", "2", "web_2"}, {"db", "3", ""}}, ""},
+		"other parent":        {[]row{{"1", "1", "fw-1_1"}, {"1", "1", "fw-2_1"}}, []row{{"1", "1", "fw-1_1"}, {"1", "1", "fw-3_1"}}, ""},
 		"shared ID":           {[]row{{"api", "1", ""}, {"web", "1", ""}}, []row{{"api", "1", ""}, {"web", "1", "web_1"}, {"web", "2", "web_2"}}, "web_1"},
 		"renamed object":      {one, []row{{"shop", "1", ""}}, ""},
 		"renamed in a plan":   {one, []row{{"edited", "1", ""}}, ""},

@@ -283,6 +283,11 @@ func (tx *transaction) checkAddresses(ctx context.Context) error {
 				continue
 			}
 			for renamed, stillShared := range after {
+				// Several objects can have one ID, for example the number of a rule.
+				// Two different suffixes then mean two different parents.
+				if len(before)+len(after) > 2 && name != shared && renamed != stillShared {
+					continue
+				}
 				if _, known := before[renamed]; !known && shared == stillShared {
 					moved = append(moved, [2]string{key.kind + "." + name, key.kind + "." + renamed})
 				}
