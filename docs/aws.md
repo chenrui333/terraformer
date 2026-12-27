@@ -55,6 +55,24 @@ permission the same way. Terraformer skips those settings unless you select
 
 For AWS provider gap audits and unsupported-resource skip-list maintenance, see [aws-gap-inventory.md](aws-gap-inventory.md).
 
+#### Permissions for inventory scans
+
+[`terraformer inventory aws`](inventory.md) needs only `sts:GetCallerIdentity` and the read
+permissions of the types you select. The guide for each area lists them. A scan
+of the types added in 0.22 can use these permissions, all of them read-only:
+
+| Area | Permissions |
+| --- | --- |
+| Route 53 Resolver | `route53resolver:ListResolverEndpoints`, `ListResolverRules`, `ListResolverRuleAssociations`, `ListResolverQueryLogConfigs`, `ListResolverQueryLogConfigAssociations`, `ListFirewallRuleGroups`, `GetFirewallRuleGroup`, `ListFirewallRuleGroupAssociations` |
+| S3 | `s3:ListAllMyBuckets`, `s3:GetBucketNotification`, `s3:GetBucketLogging`, `s3:GetBucketCORS`, `s3:GetBucketObjectLockConfiguration`, `s3:ListAccessPoints`, `s3:GetAccessPoint` |
+| RDS and ElastiCache | `rds:DescribeDBClusters`, `rds:DescribeDBInstances`, `rds:DescribeDBProxyEndpoints`, `rds:DescribeEventSubscriptions`, `elasticache:DescribeServerlessCaches`, `elasticache:DescribeUsers`, `elasticache:DescribeUserGroups` |
+| Backup | `backup:ListBackupVaults`, `backup:ListBackupPlans`, `backup:GetBackupPlan`, `backup:ListBackupSelections`, `backup:GetBackupSelection` |
+| EventBridge | `events:ListArchives`, `scheduler:ListSchedules`, `scheduler:ListScheduleGroups` |
+| Application Auto Scaling | `application-autoscaling:DescribeScalableTargets`, `application-autoscaling:DescribeScalingPolicies` |
+| CloudFront | `cloudfront:ListOriginRequestPolicies`, `cloudfront:ListResponseHeadersPolicies` |
+| IAM | `iam:ListUsers`, `iam:ListGroups`, `iam:ListUserPolicies`, `iam:ListGroupPolicies` |
+| Lambda aliases and URLs | `lambda:GetAccountSettings`, in addition to the earlier permissions. Without it these collections stay incomplete. |
+
 *   `accessanalyzer`
     * `aws_accessanalyzer_analyzer`
     * `aws_accessanalyzer_archive_rule`
@@ -188,6 +206,7 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
     * `aws_backup_vault_lock_configuration`
     * `aws_backup_vault_notifications`
     * `aws_backup_vault_policy`
+    * Plans that EFS or an organization policy controls are skipped with their selections. Their IDs have a prefix, such as `aws/efs/`.
     * Vaults that AWS services own, such as `aws/efs/automatic-backup-vault`, are skipped, as are restore access and local vaults. Selecting one of them, or its policy, notifications or lock configuration, by exact ID stops the import.
 *   `batch`
     * `aws_batch_compute_environment`
@@ -978,6 +997,9 @@ For AWS provider gap audits and unsupported-resource skip-list maintenance, see 
 *   `sg`
     * `aws_security_group`
     * `aws_security_group_rule` (if a rule cannot be inlined)
+    * `aws_vpc_security_group_egress_rule` (only with `SPLIT_SG_RULES=standalone`)
+    * `aws_vpc_security_group_ingress_rule` (only with `SPLIT_SG_RULES=standalone`)
+    * By default, groups list their rules inline. Set `SPLIT_SG_RULES=standalone` to write one resource per rule ID instead and leave `ingress` and `egress` out of every group. This also needs `ec2:DescribeSecurityGroupRules`. Rules of default groups and of groups that other accounts own are skipped and counted in the import report. Any other value writes `aws_security_group_rule` resources. Never mix the forms on one group: Terraform removes the rules that an inline list does not contain.
     * Discovery skips the VPC default group and groups not owned by the caller's account. References to those groups remain external IDs.
 *   `sns`
     * `aws_sns_topic`

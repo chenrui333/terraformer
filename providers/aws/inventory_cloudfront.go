@@ -7,6 +7,8 @@ package aws
 import (
 	"context"
 	"errors"
+	"slices"
+	"strconv"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
@@ -20,6 +22,8 @@ func init() {
 	registerInventory("aws_cloudfront_distribution", "cloudfront:ListDistributions", inventoryDistributions)
 	registerInventory("aws_cloudfront_origin_access_control", "cloudfront:ListOriginAccessControls", inventoryOriginAccess)
 	registerInventory("aws_cloudfront_cache_policy", "cloudfront:ListCachePolicies", inventoryCachePolicies)
+	registerInventory("aws_cloudfront_origin_request_policy", "cloudfront:ListOriginRequestPolicies", inventoryOriginRequestPolicies)
+	registerInventory("aws_cloudfront_response_headers_policy", "cloudfront:ListResponseHeadersPolicies", inventoryResponseHeadersPolicies)
 }
 
 var errEdgeMetadata = errors.New("missing or inconsistent CloudFront inventory metadata")
@@ -134,9 +138,15 @@ func distributionLinks(r *inventory.Resource, d *types.DistributionSummary, part
 	if d.DefaultCacheBehavior == nil || d.CacheBehaviors == nil || !edgeItems(len(d.CacheBehaviors.Items), d.CacheBehaviors.Quantity) {
 		complete = false
 	} else {
-		link("cache_policy", "aws_cloudfront_cache_policy", d.DefaultCacheBehavior.CachePolicyId)
+		policies := func(cache, request, response *string) {
+			link("cache_policy", "aws_cloudfront_cache_policy", cache)
+			link("origin_request_policy", "aws_cloudfront_origin_request_policy", request)
+			link("response_headers_policy", "aws_cloudfront_response_headers_policy", response)
+		}
+		policies(d.DefaultCacheBehavior.CachePolicyId, d.DefaultCacheBehavior.OriginRequestPolicyId, d.DefaultCacheBehavior.ResponseHeadersPolicyId)
 		for i := range d.CacheBehaviors.Items {
-			link("cache_policy", "aws_cloudfront_cache_policy", d.CacheBehaviors.Items[i].CachePolicyId)
+			b := &d.CacheBehaviors.Items[i]
+			policies(b.CachePolicyId, b.OriginRequestPolicyId, b.ResponseHeadersPolicyId)
 		}
 	}
 	if d.ViewerCertificate == nil {
@@ -244,4 +254,136 @@ func cachePolicyFields(config map[string]string, policy *types.CachePolicyConfig
 	if key.QueryStringsConfig != nil {
 		edgeFields(config, "query_string_behavior", string(key.QueryStringsConfig.QueryStringBehavior))
 	}
+}
+
+func inventoryOriginRequestPolicies(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
+	client := (*cloudfrontSDKReader)(cloudfront.NewFromConfig(cfg))
+	seen := identitySeen{}
+	return inventoryPages(ctx, c, func(token *string) (*string, error) {
+		out, err := client.ListOriginRequestPolicies(ctx, &cloudfront.ListOriginRequestPoliciesInput{Marker: token})
+		if err != nil {
+			return nil, err
+		}
+		list := out.OriginRequestPolicyList
+		if list == nil {
+			return nil, errEdgeMetadata
+		}
+		if !edgeItems(len(list.Items), list.Quantity) {
+			c.Status = inventory.Incomplete
+		}
+		for i := range list.Items {
+			policy, kind := list.Items[i].OriginRequestPolicy, list.Items[i].Type
+			if policy == nil || policy.OriginRequestPolicyConfig == nil || kind != types.OriginRequestPolicyTypeManaged && kind != types.OriginRequestPolicyTypeCustom {
+				c.Status = inventory.Incomplete
+				continue
+			}
+			v := policy.OriginRequestPolicyConfig
+			config := map[string]string{}
+			if !addEdgePolicy(c, seen, account, policy.Id, v.Name, kind == types.OriginRequestPolicyTypeManaged, config) {
+				continue
+			}
+			if v.CookiesConfig != nil {
+				edgeFields(config, "cookie_behavior", string(v.CookiesConfig.CookieBehavior))
+			}
+			if v.HeadersConfig != nil {
+				edgeFields(config, "header_behavior", string(v.HeadersConfig.HeaderBehavior))
+			}
+			if v.QueryStringsConfig != nil {
+				edgeFields(config, "query_string_behavior", string(v.QueryStringsConfig.QueryStringBehavior))
+			}
+		}
+		return list.NextMarker, nil
+	})
+}
+
+func inventoryResponseHeadersPolicies(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {
+	client := (*cloudfrontSDKReader)(cloudfront.NewFromConfig(cfg))
+	seen := identitySeen{}
+	return inventoryPages(ctx, c, func(token *string) (*string, error) {
+		out, err := client.ListResponseHeadersPolicies(ctx, &cloudfront.ListResponseHeadersPoliciesInput{Marker: token})
+		if err != nil {
+			return nil, err
+		}
+		list := out.ResponseHeadersPolicyList
+		if list == nil {
+			return nil, errEdgeMetadata
+		}
+		if !edgeItems(len(list.Items), list.Quantity) {
+			c.Status = inventory.Incomplete
+		}
+		for i := range list.Items {
+			policy, kind := list.Items[i].ResponseHeadersPolicy, list.Items[i].Type
+			if policy == nil || policy.ResponseHeadersPolicyConfig == nil || kind != types.ResponseHeadersPolicyTypeManaged && kind != types.ResponseHeadersPolicyTypeCustom {
+				c.Status = inventory.Incomplete
+				continue
+			}
+			config := map[string]string{}
+			if addEdgePolicy(c, seen, account, policy.Id, policy.ResponseHeadersPolicyConfig.Name, kind == types.ResponseHeadersPolicyTypeManaged, config) && !responseHeadersFields(config, policy.ResponseHeadersPolicyConfig) {
+				c.Status = inventory.Incomplete
+			}
+		}
+		return list.NextMarker, nil
+	})
+}
+
+// addEdgePolicy adds a policy. As for cache policies, AWS-managed ones are
+// external and custom ones belong to this account.
+func addEdgePolicy(c *inventory.Collection, seen identitySeen, account string, id, name *string, managed bool, config map[string]string) bool {
+	if !identityID(c.Type, aws.ToString(id)) {
+		c.Status = inventory.Incomplete
+		return false
+	}
+	if seen.duplicate(c, *id) {
+		return false
+	}
+	addObservation(c, account, *id, aws.ToString(name), account, managed, config)
+	return true
+}
+
+// Custom header values can hold secrets, and origins name hosts. Record which
+// headers a policy sets, not what they contain.
+func responseHeadersFields(config map[string]string, policy *types.ResponseHeadersPolicyConfig) bool {
+	cors := policy.CorsConfig
+	config["cors_configured"] = strconv.FormatBool(cors != nil)
+	if cors == nil {
+		config["cors_allow_credentials"], config["cors_max_age_seconds"] = inventory.NotSet, inventory.NotSet
+	} else {
+		dataBool(config, "cors_allow_credentials", cors.AccessControlAllowCredentials)
+		dataInt(config, "cors_max_age_seconds", cors.AccessControlMaxAgeSec, true)
+	}
+	var headers []string
+	var frame string
+	var hsts *int32
+	if v := policy.SecurityHeadersConfig; v != nil {
+		for header, set := range map[string]bool{
+			"content-security-policy": v.ContentSecurityPolicy != nil, "content-type-options": v.ContentTypeOptions != nil, "frame-options": v.FrameOptions != nil,
+			"referrer-policy": v.ReferrerPolicy != nil, "strict-transport-security": v.StrictTransportSecurity != nil, "xss-protection": v.XSSProtection != nil,
+		} {
+			if set {
+				headers = append(headers, header)
+			}
+		}
+		if v.FrameOptions != nil {
+			frame = string(v.FrameOptions.FrameOption)
+		}
+		if v.StrictTransportSecurity != nil {
+			hsts = v.StrictTransportSecurity.AccessControlMaxAgeSec
+		}
+	}
+	inventory.SetOptional(config, "security_headers", dataSet(headers), len(headers) == 0)
+	inventory.SetOptional(config, "frame_option", frame, !slices.Contains(headers, "frame-options"))
+	dataInt(config, "hsts_max_age_seconds", hsts, !slices.Contains(headers, "strict-transport-security"))
+	config["server_timing_enabled"] = strconv.FormatBool(policy.ServerTimingHeadersConfig != nil && aws.ToBool(policy.ServerTimingHeadersConfig.Enabled))
+	custom, removed := 0, 0
+	complete := true
+	if v := policy.CustomHeadersConfig; v != nil {
+		custom, complete = len(v.Items), edgeItems(len(v.Items), v.Quantity)
+	}
+	if v := policy.RemoveHeadersConfig; v != nil {
+		removed, complete = len(v.Items), complete && edgeItems(len(v.Items), v.Quantity)
+	}
+	if complete {
+		config["custom_header_count"], config["removed_header_count"] = strconv.Itoa(custom), strconv.Itoa(removed)
+	}
+	return complete
 }

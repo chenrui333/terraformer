@@ -18,6 +18,8 @@ terraformer inventory aws --profile audit --region us-east-1 --types aws_msk_clu
 ## EventBridge
 
 - `aws_cloudwatch_event_bus` requires `events:ListEventBuses`. `aws_cloudwatch_event_rule` also requires `events:ListRules`. The default bus and service-managed rules are external observations. A bus records whether it has a resource policy, never the document. Rules link to their bus and compare enabled state and schedule expression, not patterns or descriptions. A rule with only a pattern has the schedule `(not set)`. Rule IDs are `rule` on the default bus and `bus/rule` elsewhere.
+- `aws_cloudwatch_event_archive` requires `events:ListArchives`. It records the state and retention and links the event bus. A retention of `(not set)` keeps events indefinitely. Event patterns are not recorded.
+- `aws_scheduler_schedule_group` and `aws_scheduler_schedule` require `scheduler:ListScheduleGroups` and `scheduler:ListSchedules`, respectively. A schedule is `group/name` and records its state and the service it invokes, with a link to a queue, topic, function, log group or bus. Universal targets are recorded as `aws-sdk:SERVICE`. The scan never calls `scheduler:GetSchedule`, which returns the target input, so the expression and time zone are not compared.
 - Target inventory (`aws_cloudwatch_event_target`) is deferred. [AWS Config cannot select fields inside the targets array](https://repost.aws/knowledge-center/config-advanced-query-error). Both the whole array and `ListTargetsByRule` can return sensitive inputs, HTTP parameters and transformers. Inventory requests neither. A rule without observed destinations does not mean the rule has no targets.
 
 ## Amazon MSK

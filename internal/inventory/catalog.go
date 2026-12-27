@@ -19,6 +19,9 @@ type Capability struct {
 	Fields     []string
 	StateID    *lazyregexp.Regexp
 	ImportByID bool
+	// Counted means that a complete scan rests on a count that the service
+	// reports. It proves what exists, but not that an unobserved object is gone.
+	Counted bool
 }
 
 var catalog = map[string]Capability{}

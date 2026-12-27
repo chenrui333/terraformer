@@ -11,9 +11,9 @@ import (
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
-// sdkFlags counts the boolean members in a client's latest response. The SDK
-// decodes some of them without a pointer, so an omitted one looks like false
-// even where the service default is true. Not safe for concurrent requests.
+// sdkFlags counts the boolean and long members in a client's latest response.
+// The SDK decodes some of them without a pointer, so an omitted one looks like
+// false or zero even where the service default is different. Not safe for concurrent requests.
 type sdkFlags struct {
 	smithyhttp.ClientProtocol
 	seen map[*smithy.Schema]int
@@ -58,4 +58,9 @@ type flagReader struct {
 func (r flagReader) ReadBool(member *smithy.Schema, v *bool) error {
 	r.seen[member]++
 	return r.ShapeDeserializer.ReadBool(member, v)
+}
+
+func (r flagReader) ReadInt64(member *smithy.Schema, v *int64) error {
+	r.seen[member]++
+	return r.ShapeDeserializer.ReadInt64(member, v)
 }
