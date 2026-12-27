@@ -34,6 +34,8 @@ var conversion = regexp.MustCompile(`^(Parse|Marshal|Unmarshal|(Close|Decode)$)`
 var loggers = names("log", "log/slog", "github.com/hashicorp/go-hclog", "github.com/sirupsen/logrus", "go.uber.org/zap", "k8s.io/klog/v2")
 
 // Methods of terraformutils.Service that put a skip in the import report.
+// CountUnselected is not one of them: --strict-accept takes it, so it must not
+// report a failed read.
 var reporting = names("CountObjects", "CountSkipped", "CountUnread", "SkipResource")
 
 // errors reports calls whose error can get lost on the way to the caller.

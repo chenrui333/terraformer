@@ -162,21 +162,68 @@ func TestExpectedReasonsDoNotExcuseFailures(t *testing.T) {
 	}
 }
 
-// Nobody knows what an unread list contains. The one exception is a list that
-// needs a filter: the user knows what they did not select.
+// Nobody knows what an unread list contains. A list that was not requested is
+// different: the user knows what they did not select. Skips with one code share
+// a row, so an acceptable one must not cover the others.
 func TestUnreadListsAreNotAccepted(t *testing.T) {
 	for _, reason := range Reasons() {
 		if !reason.Acceptable() {
 			continue
 		}
-		for _, objects := range []int{0, 1} {
+		for name, tc := range map[string]struct {
+			skips   []Skip
+			blocked bool
+		}{
+			"unread":                {[]Skip{{Lists: 1}}, true},
+			"unread and objects":    {[]Skip{{Objects: 1}, {Lists: 1}}, true},
+			"unread and unselected": {[]Skip{{Lists: 1}, {Unselected: 1}}, true},
+			"unselected":            {[]Skip{{Unselected: 1}, {Objects: 1}}, false},
+		} {
 			r := New()
 			r.BeginScope("sample", 0, sampleOutput)
-			r.RecognizeService("disks").Add(Skip{Reason: reason, Lists: 1, Objects: objects})
-			r.ServiceDiscovered("disks", 0, 0)
-			if blocked := r.ScopeBlocked(0, Reasons()); blocked != (reason != ReasonOperatorInput) {
-				t.Errorf("%s with %d objects: blocked %v", reason, objects, blocked)
+			lists := 0
+			for _, skip := range tc.skips {
+				skip.Reason = reason
+				lists += skip.Lists + skip.Unselected
+				r.RecognizeService("disks").Add(skip)
 			}
+			r.ServiceDiscovered("disks", 0, 0)
+			o := r.Outcome(Options{Command: CommandImport, Strict: true, Accept: Reasons()})
+			rows := o.Scopes[0].Services[0].Reasons
+			if o.Blocked() != tc.blocked || r.ScopeBlocked(0, Reasons()) != tc.blocked || o.Complete || len(rows) != 1 || rows[0].Accepted == tc.blocked || rows[0].UnreadLists != lists {
+				t.Errorf("%s, %s: blocked %v, %+v", reason, name, o.Blocked(), rows)
+			}
+		}
+	}
+}
+
+// Children of a requested object do not answer for it if the import should have
+// returned the object itself.
+func TestChildrenDoNotHideTheRequestedParent(t *testing.T) {
+	for name, tc := range map[string]struct {
+		service string
+		skip    Skip
+		missing int
+	}{
+		"only children selected": {"attachments", Skip{Reason: ReasonCredential, Type: "sample_attachment", Objects: 1}, 0},
+		"own service":            {"disk", Skip{Reason: ReasonUnsupported, Objects: 1}, 1},
+		"own service is silent":  {"disk", Skip{}, 1},
+		"skipped elsewhere":      {"storage", Skip{Reason: ReasonCredential, Type: "sample_disk", Objects: 1}, 1},
+	} {
+		r := New()
+		r.BeginScope("sample", 1, sampleOutput)
+		for _, service := range []string{"children", tc.service} {
+			r.RecognizeService(service)
+			r.ServiceDiscovered(service, 1, 1)
+		}
+		r.ServiceSkips(tc.service).Add(tc.skip)
+		r.Requested("children", []Request{{Key: "disk", Type: "disk", FullType: "sample_disk", ID: "canary", Parent: true}}, map[string]bool{"attachment": true})
+		o := r.Outcome(Options{Command: CommandImport, Strict: true, Accept: []Reason{ReasonCredential, ReasonUnsupported}})
+		if text := encodeOutcome(t, o); strings.Contains(text, "canary") {
+			t.Errorf("%s: the outcome shows an ID: %s", name, text)
+		}
+		if o.NotFound != tc.missing || o.Blocked() != (tc.missing != 0) {
+			t.Errorf("%s: %d missing IDs, blocked %v", name, o.NotFound, o.Blocked())
 		}
 	}
 }
@@ -186,7 +233,7 @@ func TestUnstartedServicesAreNotAccepted(t *testing.T) {
 	for _, started := range []bool{true, false} {
 		r := New()
 		r.BeginScope("sample", 0, sampleOutput)
-		r.RecognizeService("disks").Add(Skip{Reason: ReasonOperatorInput, Lists: 1})
+		r.RecognizeService("disks").Add(Skip{Reason: ReasonOperatorInput, Unselected: 1})
 		if started {
 			r.ServiceDiscovered("disks", 0, 0)
 		}

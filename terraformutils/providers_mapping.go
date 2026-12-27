@@ -202,11 +202,11 @@ func (p *ProvidersMapping) CleanupProviders(ctx context.Context, report *importr
 		service := p.services[name]
 		report.AttributeFilters(p.checks[name].Attributes(service))
 		skips := report.ServiceSkips(name)
-		losses := NewLossCheck(service, service.GetFilters(), skips)
+		losses := NewLossCheck(service, service.GetFilters(), skips).remember(p.checks[name])
 		err := CatchPanic(func() error {
 			service.PostRefreshCleanup()
 			losses.Finish(service.GetResources())
-			losses = NewLossCheck(service, nil, skips)
+			losses = NewLossCheck(service, nil, skips).remember(p.checks[name])
 			return service.ApplyCredentialRules()
 		})
 		if err == nil {

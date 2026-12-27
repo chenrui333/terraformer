@@ -342,7 +342,18 @@ func (r *Report) answered() bool {
 
 func (r *Report) missing(key string) bool {
 	q := r.requests[key]
-	return !q.Found && (!q.Parent || r.emitted[q.Type])
+	return !q.Found && (!q.Parent || r.emitted[q.Type] || r.leftOut(q))
+}
+
+// leftOut reports that a selected service should have returned the object, or
+// that one skipped objects of its type. Finding only children of the object is
+// no answer then.
+func (r *Report) leftOut(q *Request) bool {
+	return q.FullType != "" && slices.ContainsFunc(r.scopes, func(s *scope) bool {
+		return slices.ContainsFunc(s.services, func(s *service) bool {
+			return s.name == q.Type || slices.ContainsFunc(s.skips.All(), func(skip Skip) bool { return skip.Objects != 0 && skip.Type == q.FullType })
+		})
+	})
 }
 
 // NotFound returns the IDs that no scope found. Print them only in private.
@@ -430,21 +441,18 @@ func reasonOf(e *ResourceEvent) Reason {
 	return ReasonIncompleteDiscovery
 }
 
-func newReasonCount(reason Reason, effect, typ string, objects, lists int, accept ...Reason) ReasonCount {
+func newReasonCount(reason Reason, effect, typ string, objects, lists int) ReasonCount {
 	return ReasonCount{Code: reason, Effect: effect, Expected: reason.Expected() && effect == effectSkipped,
-		Accepted: effect == effectSkipped && acceptable(reason, lists) && slices.Contains(accept, reason), Type: typ, Objects: objects, UnreadLists: lists, Action: reason.Action()}
+		Type: typ, Objects: objects, UnreadLists: lists, Action: reason.Action()}
 }
 
-// Nobody knows what an unread list contains, so it cannot be accepted. A list
-// that needs a filter is different: the user decided not to select anything.
-func acceptable(reason Reason, lists int) bool {
-	return reason.Acceptable() && (lists == 0 || reason == ReasonOperatorInput)
-}
-
-// newSkipCount judges a skip. A filter that names an object by ID asks for it,
-// so no reason to leave it out is expected or can be accepted.
+// newSkipCount judges a skip, the only thing that a user can accept. Nobody
+// knows what an unread list contains, so no code makes it acceptable. A filter
+// that names an object by ID asks for it, so no reason to leave it out is
+// expected or can be accepted.
 func newSkipCount(skip Skip, accept ...Reason) ReasonCount {
-	row := newReasonCount(skip.Reason, effectSkipped, skip.Type, skip.Objects, skip.Lists, accept...)
+	row := newReasonCount(skip.Reason, effectSkipped, skip.Type, skip.Objects, skip.Lists+skip.Unselected)
+	row.Accepted = skip.Lists == 0 && skip.Reason.Acceptable() && slices.Contains(accept, skip.Reason)
 	if skip.Requested {
 		row.Requested, row.Expected, row.Accepted = true, false, false
 		if skip.Reason.Expected() {

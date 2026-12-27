@@ -214,11 +214,12 @@ silence. Each helper takes a reason code from `terraformutils/importreport`.
 | One object | `SkipResource` logs and counts it. It fails if an ID filter names the object. |
 | Objects that turn out to hold a secret after refresh | `SkipRefreshed` in `PostConvertHook` |
 | An object that already has a log message | `CountSkipped`, or `CountObjects` for several |
-| A list that you skip on purpose, such as an optional service | `CountUnread` |
+| A list that failed, and that you tolerate, such as an optional service | `CountUnread` |
+| A list that you did not request, because it needs a filter or an option from the user | `CountUnselected` |
 | An error | Return it. Add `importreport.WithReason` if the code would be wrong. |
 
-`--strict-accept` takes no `CountUnread`, except with `ReasonOperatorInput` for a
-list that needs a filter from the user. If you know the objects, count them.
+`--strict-accept` never takes a `CountUnread`, whatever its reason. If you know
+the objects, count them.
 
 Use `ReasonUnavailable` only if the service itself says that it does not offer
 the feature. If the answer could also be a missing permission, use

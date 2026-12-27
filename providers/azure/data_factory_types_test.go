@@ -54,7 +54,7 @@ func TestSecurityCenterWithResourceGroupIsReported(t *testing.T) {
 		if err := p.Service.InitResources(); err != nil {
 			t.Fatal(err)
 		}
-		if want := []importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: "azurerm_" + service, Lists: 1}}; !slices.Equal(skips.All(), want) {
+		if want := []importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: "azurerm_" + service, Unselected: 1}}; !slices.Equal(skips.All(), want) {
 			t.Errorf("got skips %v, want %v", skips.All(), want)
 		}
 	}

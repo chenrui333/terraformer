@@ -91,7 +91,7 @@ func TestCloudBuildTriggersOfEachLocation(t *testing.T) {
 
 func TestGlobalCloudBuildTriggersAreReported(t *testing.T) {
 	client := triggerClient(t)
-	unread := []importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: "google_cloudbuild_trigger", Lists: 1}}
+	unread := []importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: "google_cloudbuild_trigger", Unselected: 1}}
 	for _, tc := range []struct {
 		name, project, region string
 		regions               []string
@@ -127,7 +127,7 @@ func TestCloudRunWithoutRegionIsReported(t *testing.T) {
 		regions []string
 		want    []importreport.Skip
 	}{
-		{[]string{"global"}, []importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: "google_cloud_run_v2_service", Lists: 1}}},
+		{[]string{"global"}, []importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: "google_cloud_run_v2_service", Unselected: 1}}},
 		// Another pass of this command imports the region.
 		{[]string{"global", "us-central1"}, nil},
 	} {

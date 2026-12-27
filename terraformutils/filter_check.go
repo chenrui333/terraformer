@@ -22,6 +22,7 @@ type FilterCheck struct {
 	types         map[string]bool
 	skips         *importreport.Skips
 	answered      map[answer]bool
+	objects       map[*tfcompat.InstanceInfo]bool // that answered
 }
 
 // An answer is an object that satisfies an ID of a filter. It cannot also
@@ -128,7 +129,7 @@ func (c *FilterCheck) Discovered(service ServiceGenerator, skips *importreport.S
 	}
 	after := service.GetFilters()
 	c.after = slices.Clone(after)
-	c.skips, c.answered = skips, make(map[answer]bool)
+	c.skips, c.answered, c.objects = skips, make(map[answer]bool), make(map[*tfcompat.InstanceInfo]bool)
 	c.types = make(map[string]bool)
 	index := make(map[string][]int, len(c.requests))
 	for n := range c.requests {
@@ -163,6 +164,7 @@ func (c *FilterCheck) Discovered(service ServiceGenerator, skips *importreport.S
 				if c.applies(c.filter[n], r) {
 					c.requests[n].Found = true
 					c.answered[answer{r.InstanceState, c.filter[n]}] = true
+					c.objects[r.InstanceInfo] = true
 				}
 			}
 		}
@@ -201,6 +203,7 @@ func (c *FilterCheck) answer(n int, rows []Resource) bool {
 		object := answer{r.InstanceState, c.filter[n]}
 		if !c.answered[object] && slices.ContainsFunc(importIDs(r), func(id string) bool { return sameObject(id, c.requests[n].ID) }) {
 			c.answered[object] = true
+			c.objects[r.InstanceInfo] = true
 			return true
 		}
 	}
