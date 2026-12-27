@@ -164,8 +164,8 @@ terraformer import aws --resources=s3control --regions=us-east-1 \
 It takes `credential`, `not-ready`, `operator-input` and `unsupported`. In these
 cases Terraformer knows what it left out. The scope still has `complete: false`,
 and the accepted reasons have `accepted`. The option never accepts a failure, a
-denied request, an object that you select by ID, or a list that Terraformer did
-not read. One kind of list is an exception: with `operator-input` you accept lists
+denied request, an object that you select by ID, a service that did not start, or
+a list that Terraformer did not read. One kind of list is an exception: with `operator-input` you accept lists
 that need a filter from you.
 
 For example, S3 does not say if four equal public access settings of an account
