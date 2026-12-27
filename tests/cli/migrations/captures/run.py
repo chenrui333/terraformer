@@ -14,7 +14,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from builder import SIDES, load, write
+from builder import SIDES, load, other, write
 
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -176,6 +176,56 @@ def check_assess(capture, verdict, code, label):
     assert len(verdict['decisions']) == len(capture.step.get('policy', [])), label
 
 
+def check_plan(capture, plan, label):
+    """Compare the plan with the scenario, by name. It states each list that is not empty."""
+    names = {}
+    for side in SIDES:
+        keys, _, primary = capture.graph(side)
+        named = {capture.key(side, n): n for n in capture.sides[side]['observed']} | primary
+        # A missing prerequisite can be a resource of the other side.
+        named.update({k: v for k, v in ((capture.key(other(side), n), f'@{other(side)}.{n}')
+                                        for n in capture.sides[other(side)]['observed']) if k not in named})
+        names[side] = {number: named.get(key, 'unknown') for number, key in enumerate(keys, 1)}
+    source = names['source']
+    rows = {source[r['node']]: r for r in plan['resources']}
+    assert rows.keys() == set(capture.rows('source')), label
+
+    def listed(chosen):
+        return ' '.join(name for name in capture.sides['source']['observed'] if name in chosen)
+
+    actual = {
+        'waves': [listed({n for n, r in rows.items() if r.get('wave') == w['wave']}) for w in plan['waves']],
+        **{status: listed({n for n, r in rows.items() if r['status'] == status})
+           for status in ('destination_owned', 'stays', 'external')},
+        'shared': listed({n for n, r in rows.items() if r.get('shared')}),
+        'groups': [listed({n for n, r in rows.items() if r.get('group') == g['group']}) for g in plan['groups']],
+        'together': [listed({source[n] for n in t['nodes']}) for t in plan['move_together']],
+        'inferred': [f'{source[d["from"]]} > {source[d["to"]]}: {d["if_confirmed"]}' for d in plan['inferred_dependencies']],
+        **{field: {n: ' '.join(rows[n][field]) for n in capture.sides['source']['observed'] if rows.get(n, {}).get(field)}
+           for field in ('manual_coordination', 'retirement_blockers')},
+        **{field: [f'{d["side"]}: {d.get("from_type")} > {d.get("to_type")}: {d["kind"]}'
+                   + (', cross-account' if d['cross_account'] else '') + f' ({d["count"]})' for d in plan[f'{field}_dependencies']]
+           for field in ('verified_boundary', 'inferred_boundary')},
+        'ownership_changes': [f'{c["side"]}.{names[c["side"]][c["node"]]}: {c["before"]} > {c["after"]}'
+                              for c in plan['ownership_changes'] or []],
+    }
+    actual = {field: value for field, value in actual.items() if value}
+    if os.environ.get('PRINT_PLANS'):
+        print(label, json.dumps(actual, indent=1))
+    assert actual == capture.step['plan'], (label, 'expected', capture.step['plan'], 'got', actual)
+    keys, edges, _ = capture.graph('source')
+    waves = {keys[r['node'] - 1]: (r['wave'], r.get('set')) for r in plan['resources'] if 'wave' in r}
+    for start, end, inferred, _ in edges:
+        # Only a set that moves together shares a wave with its own prerequisites.
+        if not inferred and start in waves and end in waves and start != end:
+            together = waves[start][1] and waves[start][1] == waves[end][1]
+            assert waves[start][0] > waves[end][0] or together, (label, start, end)
+    now, before = plan['now'], plan['before']
+    assert now['resources'] == len(rows) and now['remaining'] == sum('wave' in r for r in rows.values()), (label, now)
+    assert now['retirement_blocked'] == len(actual.get('retirement_blockers', {})), (label, now)
+    return now, before
+
+
 def replay(binary, path, root):
     root.mkdir()
 
@@ -201,15 +251,23 @@ def replay(binary, path, root):
         expected = capture.step['assess']
         code = 7 if expected.keys() & {'fail', 'not_evaluable'} else 0
         text = run([*args, '--private-report', 'assess-private.json'], code, folder, capture.secrets())
-        check_assess(capture, json.loads(text), code, label)
+        verdict = json.loads(text)
+        check_assess(capture, verdict, code, label)
+        if 'plan' in capture.step:
+            nonlocal tally
+            now, before = check_plan(capture, verdict['plan'], label)
+            assert before == (tally if baseline else None), (label, before, tally)
+            tally = now
         # The private report is the same review, so the next capture can build on either.
         assert json.loads((folder / 'assess-private.json').read_text()) == json.loads((folder / 'review.json').read_text()), label
         assert (folder / 'assess-private.json').stat().st_mode & 0o777 == 0o600, label
+        page = run([*args, '--format', 'html'], code, folder, capture.secrets())
+        assert page.startswith('<!doctype html>') and page.endswith('</html>\n'), label
         text = run([*args, '--format', 'markdown'], code, folder, capture.secrets())
         assert f'**Readiness: {expected["readiness"]}. Change since the previous review: {expected["change"]}.**' in text, label
 
     detailed, private = ['--detailed-exitcode'], ['--show-identities']
-    previous = review = None
+    previous = review = tally = None
     for number, capture in enumerate(load(path), 1):
         step, label = capture.step, f'{path.stem}: {capture.name}'
         folder = folder_for(capture, number, root)

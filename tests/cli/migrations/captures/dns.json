@@ -25,7 +25,15 @@
                   "source.api": "unknown_ownership manual_migration missing_destination other_side_owner",
                   "source.delegation": "unknown_ownership manual_migration missing_destination",
                   "destination.child": "unresolved_identity"},
-      "report": ["other_side_owner", "destination_state_out_of_scope", "missing_destination"]
+      "report": ["other_side_owner", "destination_state_out_of_scope", "missing_destination"],
+      "plan": {
+        "waves": ["web api delegation"],
+        "destination_owned": "zone",
+        "shared": "zone",
+        "groups": ["api", "delegation", "web"],
+        "manual_coordination": {"web": "unclear_owner", "api": "unclear_owner", "delegation": "unclear_owner"},
+        "retirement_blockers": {"zone": "needed_by_source", "web": "unclear_owner no_replacement",
+          "api": "unclear_owner no_replacement owned_by_destination", "delegation": "unclear_owner no_replacement"}}
     },
     {
       "name": "records-copied", "review": 3, "diff": 3,
@@ -39,7 +47,15 @@
                   "destination.web": "unknown_ownership manual_migration",
                   "destination.api": "unknown_ownership manual_migration configuration_drift"},
       "report": ["other_side_owner", "configuration_drift"],
-      "events": ["source.api:recurring_blocker", "source.api:configuration_drift", "destination.api:new_observation"]
+      "events": ["source.api:recurring_blocker", "source.api:configuration_drift", "destination.api:new_observation"],
+      "plan": {
+        "waves": ["delegation"],
+        "destination_owned": "zone web api",
+        "shared": "zone",
+        "groups": ["api", "delegation", "web"],
+        "manual_coordination": {"delegation": "unclear_owner"},
+        "retirement_blockers": {"zone": "needed_by_source", "web": "unclear_owner replacement_has_findings",
+          "api": "unclear_owner replacement_has_findings owned_by_destination", "delegation": "unclear_owner no_replacement"}}
     },
     {
       "name": "cutover-ready", "review": 6, "diff": 2,
@@ -55,7 +71,14 @@
                   "destination.delegation": "unknown_ownership manual_migration"},
       "report": ["unknown_ownership", "ownership_review"],
       "events": ["source.api:ownership_changed", "source.api:recurring_blocker", "source:configuration_changed"],
-      "absent_events": ["source.api:blocker_resolved"]
+      "absent_events": ["source.api:blocker_resolved"],
+      "plan": {
+        "destination_owned": "zone web api delegation",
+        "shared": "zone",
+        "groups": ["api", "delegation", "web"],
+        "retirement_blockers": {"zone": "needed_by_source", "web": "unclear_owner replacement_has_findings",
+          "api": "unclear_owner replacement_has_findings", "delegation": "unclear_owner replacement_has_findings"},
+        "ownership_changes": ["source.api: destination > none"]}
     },
     {
       "name": "zone-read-denied", "review": 3, "diff": 3,
@@ -70,7 +93,16 @@
       "report": ["insufficient_discovery"],
       "events": ["destination.api:observation_unavailable", "destination.delegation:observation_unavailable",
                  "source.web:insufficient_discovery"],
-      "absent_events": ["destination.api:missing_from_complete_scan"]
+      "absent_events": ["destination.api:missing_from_complete_scan"],
+      "plan": {
+        "waves": ["web api delegation"],
+        "destination_owned": "zone",
+        "shared": "zone",
+        "groups": ["api", "delegation", "web"],
+        "manual_coordination": {"web": "unclear_owner replacement_not_observed", "api": "unclear_owner replacement_not_observed",
+          "delegation": "unclear_owner replacement_not_observed"},
+        "retirement_blockers": {"zone": "needed_by_source", "web": "unclear_owner replacement_not_observed",
+          "api": "unclear_owner replacement_not_observed", "delegation": "unclear_owner replacement_not_observed"}}
     },
     {
       "name": "old-zone-retained", "review": 6, "diff": 3,
@@ -83,7 +115,11 @@
                   "destination.api": "unknown_ownership manual_migration unexpected_destination",
                   "destination.delegation": "unknown_ownership manual_migration unexpected_destination"},
       "report": ["policy_active", "destination_unknown_ownership"],
-      "events": ["source.api:missing_from_complete_scan", "destination.child:recurring_blocker", "destination.web:recurring_blocker"]
+      "events": ["source.api:missing_from_complete_scan", "destination.child:recurring_blocker", "destination.web:recurring_blocker"],
+      "plan": {
+        "destination_owned": "zone",
+        "groups": ["zone"],
+        "retirement_blockers": {"zone": "recorded_decision"}}
     }
   ]
 }
