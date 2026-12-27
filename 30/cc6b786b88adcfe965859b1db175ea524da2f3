@@ -1,0 +1,20 @@
+docs/provider-architecture.md
+  h_9df9c32c3f321d 220-222
+tests/providers/functional.py
+  h_9df9c32c3f321d 224-227
+tests/providers/ibm_cis_case.py
+  h_9df9c32c3f321d 143
+tests/providers/test_functional.py
+  h_9df9c32c3f321d 65-67,140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "30cc6b786b88adcfe965859b1db175ea524da2f3",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
