@@ -92,7 +92,7 @@ var conditions = map[string]condition{
 	"aws_dms_certificate":           {reason: "its private key or Oracle wallet would be written to configuration and state"},
 	"aws_dms_endpoint":              {reason: "the password of its Kafka client key would be written to configuration and state"},
 	"aws_glue_connection": {
-		unsafe: anyOf(present("authentication_configuration"), properties("athena_properties", "connection_properties", "python_properties", "spark_properties")),
+		unsafe: anyOf(present("authentication_configuration"), properties("athena_properties", "connection_properties")),
 		reason: "a property looks like a credential, or it has an authentication configuration; name a Secrets Manager secret in the SECRET_ID property instead",
 	},
 	"aws_kinesis_firehose_delivery_stream": {reason: "its Splunk HEC token would be written to configuration and state"},
