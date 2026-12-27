@@ -340,6 +340,9 @@ func (s shape) desired(state cty.Value, legacy bool) cty.Value {
 			fields[name] = cty.NullVal(value.Type())
 		case attr.NestedType != nil:
 			fields[name] = eachItem(value, shape{attributes: attr.NestedType.Attributes}, legacy)
+			if attr.Computed && attr.NestedType.Nesting == configschema.NestingSingle && withoutValues(fields[name]) {
+				fields[name] = cty.NullVal(value.Type())
+			}
 		case legacy:
 			fields[name] = withoutEmpty(value)
 		}
@@ -350,6 +353,18 @@ func (s shape) desired(state cty.Value, legacy bool) cty.Value {
 		}
 	}
 	return cty.ObjectVal(fields)
+}
+
+func withoutValues(object cty.Value) bool {
+	if object.IsNull() || !object.IsKnown() {
+		return object.IsNull()
+	}
+	for _, value := range object.AsValueMap() {
+		if !value.IsNull() && !(value.Type().IsObjectType() && withoutValues(value)) {
+			return false
+		}
+	}
+	return true
 }
 
 func eachItem(value cty.Value, s shape, legacy bool) cty.Value {

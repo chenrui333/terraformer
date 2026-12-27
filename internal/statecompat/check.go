@@ -333,11 +333,15 @@ func (s *subject) emptyValues(gen generator, base tree, add adder, result *Resul
 		for _, name := range slices.Sorted(maps.Keys(at.shape.attributes)) {
 			attr := at.shape.attributes[name]
 			set := at.in(t)[name] != nil
-			if !configurable(attr) || set && !attr.Required || attr.NestedType != nil || attr.Type == cty.DynamicPseudoType || attr.WriteOnly || len(at.parent) == 0 && name == "id" {
+			if !configurable(attr) || set && !attr.Required || attr.NestedType != nil && (set || !canBeEmpty(attr.NestedType)) || attr.Type == cty.DynamicPseudoType || attr.WriteOnly || len(at.parent) == 0 && name == "id" {
 				continue
 			}
 			next := t.clone()
-			at.in(next)[name] = zeroOf(attr)
+			if attr.NestedType != nil {
+				at.in(next)[name] = tree{}
+			} else {
+				at.in(next)[name] = zeroOf(attr)
+			}
 			l := at
 			l.name = name
 			path := indexes.ReplaceAllString(l.path(), "")
@@ -450,6 +454,19 @@ func (s *subject) eachBlock(base tree, visit func(tree, location)) {
 			queue = append(queue, entry{t, parent, child.shape})
 		}
 	}
+}
+
+// canBeEmpty tells if an API can return the object without any value.
+func canBeEmpty(object *configschema.Object) bool {
+	if object.Nesting != configschema.NestingSingle {
+		return false
+	}
+	for _, attr := range object.Attributes {
+		if attr.Required {
+			return false
+		}
+	}
+	return true
 }
 
 func zeroOf(attr *configschema.Attribute) cty.Value {

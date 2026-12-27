@@ -75,6 +75,7 @@ func TestObjectsWithoutValues(t *testing.T) {
 	}}
 	block := &configschema.Block{Attributes: map[string]*configschema.Attribute{
 		"id": {Type: cty.String, Computed: true}, "name": name, "location": {NestedType: location, Required: true}, "browsers": {NestedType: bindings, Optional: true},
+		"sync": {NestedType: &configschema.Object{Nesting: configschema.NestingSingle, Attributes: map[string]*configschema.Attribute{"name": name}}, Optional: true, Computed: true},
 	}, BlockTypes: map[string]*configschema.NestedBlock{
 		"position": {Nesting: configschema.NestingSingle, Block: configschema.Block{Attributes: map[string]*configschema.Attribute{"name": name}}},
 		"unset":    {Nesting: configschema.NestingSingle, Block: configschema.Block{Attributes: map[string]*configschema.Attribute{"name": name}}},
@@ -84,6 +85,7 @@ func TestObjectsWithoutValues(t *testing.T) {
 		"id": cty.StringVal("id"), "name": cty.NullVal(cty.String), "browsers": cty.MapVal(map[string]cty.Value{"MAIN.B": cty.EmptyObjectVal}),
 		"location": cty.ObjectVal(map[string]cty.Value{"shared": cty.EmptyObjectVal, "group": cty.NullVal(cty.EmptyObject)}),
 		"position": cty.ObjectVal(map[string]cty.Value{"name": cty.NullVal(cty.String)}), "unset": cty.NullVal(cty.Object(inner)),
+		"sync": cty.ObjectVal(map[string]cty.Value{"name": cty.NullVal(cty.String)}),
 	})
 	want := map[string]any{"location": map[string]any{"shared": map[string]any{}}, "browsers": map[string]any{"MAIN.B": map[string]any{}}, "position": map[string]any{}}
 	if got := convertState(t, block, state); !reflect.DeepEqual(got, want) {

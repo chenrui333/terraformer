@@ -141,9 +141,13 @@ func hasSingleObjects(block *configschema.Block) bool {
 
 // keepObjects adds the nested objects without any value, which the flat state
 // does not show. An object can be a choice that has no arguments of its own.
+// A computed one stays out: written without values, it would get defaults.
 func (p *FlatmapParser) keepObjects(item, state map[string]any, prefix string, attributes map[string]*configschema.Attribute, blocks map[string]*configschema.NestedBlock) {
 	for name, attr := range attributes {
 		if attr.NestedType == nil || !attr.Required && !attr.Optional || state[name] == nil || p.isAttributeIgnored(prefix+name) {
+			continue
+		}
+		if attr.Computed && item[name] == nil && attr.NestedType.Nesting == configschema.NestingSingle {
 			continue
 		}
 		p.keepNested(item, name, state[name], prefix+name, attr.NestedType.Nesting, attr.NestedType.Attributes, nil)
