@@ -100,7 +100,12 @@ func dhcpClaim(item *inventory.Resource, config []types.DhcpConfiguration, regio
 	if item == nil || item.Ownership != "account" || customDHCP(config, region) {
 		return
 	}
-	if defaultDHCP(config, region) {
+	domain := region + ".compute.internal"
+	if region == "us-east-1" {
+		domain = "ec2.internal"
+	}
+	fields := dhcpFields(config)
+	if len(config) == 2 && fields["domain_name"] == domain && fields["amazon_provided_dns"] == "true" {
 		item.Ownership, item.Evidence = "external", []string{"provider-managed"}
 		return
 	}

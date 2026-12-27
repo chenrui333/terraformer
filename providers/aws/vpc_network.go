@@ -228,7 +228,6 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 
 func (g *vpcNetworkGenerator) dhcp(svc *ec2SDKReader, account, region string, ids []string, vpcs map[string]string, sets, bindings bool) error {
 	custom := map[string]bool{}
-	var defaults, undecided []string
 	p := ec2.NewDescribeDhcpOptionsPaginator(svc, &ec2.DescribeDhcpOptionsInput{DhcpOptionsIds: ids})
 	seen := awsPageTokens{}
 	for p.HasMorePages() {
@@ -250,10 +249,10 @@ func (g *vpcNetworkGenerator) dhcp(svc *ec2SDKReader, account, region string, id
 				case !sets || id == "":
 				case !knownDHCP(option.DhcpConfigurations):
 					g.countKept(importreport.ReasonUnsupported, dhcpKind, id)
-				case defaultDHCP(option.DhcpConfigurations, region):
-					defaults = append(defaults, id)
 				default:
-					undecided = append(undecided, id)
+					// AWS creates one in each Region. You can delete it and create the same.
+					log.Printf("Skipping %s %s: it has default values, and EC2 does not say if AWS or you created it", dhcpKind, id)
+					g.countKept(importreport.ReasonOperatorInput, dhcpKind, id)
 				}
 				continue
 			}
@@ -264,17 +263,6 @@ func (g *vpcNetworkGenerator) dhcp(svc *ec2SDKReader, account, region string, id
 				custom[id] = true
 			}
 		}
-	}
-	// Each Region has a default set, so the only one with its values must be it.
-	// A user can have created one of several, or the only one of a partial list.
-	if len(ids) == 0 && len(defaults) == 1 {
-		g.countKept(importreport.ReasonProviderManaged, dhcpKind, defaults[0])
-	} else {
-		undecided = append(undecided, defaults...)
-	}
-	for _, id := range undecided {
-		log.Printf("Skipping %s %s: it has default values, and EC2 does not say if AWS or you created it", dhcpKind, id)
-		g.countKept(importreport.ReasonOperatorInput, dhcpKind, id)
 	}
 	if bindings {
 		for _, vpc := range slices.Sorted(maps.Keys(vpcs)) {
@@ -321,22 +309,4 @@ func customDHCP(config []types.DhcpConfiguration, region string) bool {
 		}
 	}
 	return custom
-}
-
-// defaultDHCP reports whether a set has exactly the values of the Region's
-// default set.
-func defaultDHCP(config []types.DhcpConfiguration, region string) bool {
-	domain := region + ".compute.internal"
-	if region == "us-east-1" {
-		domain = "ec2.internal"
-	}
-	want := map[string]string{"domain-name": domain, "domain-name-servers": "AmazonProvidedDNS"}
-	for _, option := range config {
-		key := aws.ToString(option.Key)
-		if len(option.Values) != 1 || want[key] == "" || aws.ToString(option.Values[0].Value) != want[key] {
-			return false
-		}
-		delete(want, key)
-	}
-	return len(want) == 0
 }

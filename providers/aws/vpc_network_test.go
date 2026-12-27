@@ -93,8 +93,8 @@ func TestNetworkPrefixListSkipReasons(t *testing.T) {
 	}
 }
 
-// EC2 does not label the default set, but each Region has one. A single set with
-// its values must be it. Two of them are undecided.
+// EC2 does not label the default set. You can delete it and create the same, so
+// a set with its values is undecided.
 func TestNetworkDefaultDHCPSets(t *testing.T) {
 	amazon := dhcpOption("domain-name-servers", "AmazonProvidedDNS")
 	standard := dhcpOption("domain-name", "ec2.internal") + amazon
@@ -105,11 +105,11 @@ func TestNetworkDefaultDHCPSets(t *testing.T) {
 		want               []importreport.Skip
 	}{
 		{"ordinary account", set("dopt-default", standard) + set("dopt-corp", dhcpOption("domain-name", "corp.example")) + foreign, "Type=vpc_dhcp_options;Name=tags.a;Value=b",
-			[]importreport.Skip{{Reason: importreport.ReasonOwnership, Type: dhcpKind, Objects: 1}, {Reason: importreport.ReasonProviderManaged, Type: dhcpKind, Objects: 1}}},
+			[]importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: dhcpKind, Objects: 1}, {Reason: importreport.ReasonOwnership, Type: dhcpKind, Objects: 1}}},
 		{"two sets", set("dopt-default", standard) + set("dopt-copy", standard), "Type=vpc_dhcp_options;Name=tags.a;Value=b",
 			[]importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: dhcpKind, Objects: 2}}},
 		{"other values", set("dopt-default", standard) + set("dopt-plain", amazon), "Type=vpc_dhcp_options;Name=tags.a;Value=b",
-			[]importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: dhcpKind, Objects: 1}, {Reason: importreport.ReasonProviderManaged, Type: dhcpKind, Objects: 1}}},
+			[]importreport.Skip{{Reason: importreport.ReasonOperatorInput, Type: dhcpKind, Objects: 2}}},
 		{"unknown option", set("dopt-new", standard+dhcpOption("new-option", "1")), "Type=vpc_dhcp_options;Name=tags.a;Value=b",
 			[]importreport.Skip{{Reason: importreport.ReasonUnsupported, Type: dhcpKind, Objects: 1}}},
 		{"selected", set("dopt-default", standard), "vpc_dhcp_options=dopt-default",
