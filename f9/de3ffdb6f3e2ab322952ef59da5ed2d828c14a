@@ -1,0 +1,20 @@
+providers/aws/transit_gateway.go
+  h_9df9c32c3f321d 274,284,288-291,306,314,324,328-336,351
+providers/aws/transit_gateway_test.go
+  h_9df9c32c3f321d 149-192
+providers/aws/unready.go
+  h_9df9c32c3f321d 20-33
+tests/providers/aws_transit_gateway_case.py
+  h_9df9c32c3f321d 117,121-125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f9de3ffdb6f3e2ab322952ef59da5ed2d828c14a",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
