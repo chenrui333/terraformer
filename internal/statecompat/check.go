@@ -228,6 +228,10 @@ func (s *subject) validate(config cty.Value) ([]Problem, error) {
 	if err != nil {
 		return nil, s.crash("validate", err)
 	}
+	for i := range found {
+		found[i].Path = s.shape.named(found[i])
+	}
+	slices.SortStableFunc(found, func(a, b Problem) int { return strings.Compare(a.String(), b.String()) })
 	return found, nil
 }
 

@@ -85,12 +85,6 @@
     }
   },
   "azurerm": {
-    "azurerm_data_factory_linked_service_data_lake_storage_gen2": {
-      "untested configuration": "needs a complete service principal"
-    },
-    "azurerm_data_factory_linked_service_kusto": {
-      "untested configuration": "needs a complete service principal"
-    },
     "azurerm_ssh_public_key": {
       "untested configuration": "needs a real SSH key"
     }

@@ -45,3 +45,18 @@ func TestDeadEndOfFirstAlternative(t *testing.T) {
 		t.Errorf("untested = %+v", result.Untested)
 	}
 }
+
+func TestPathOfNeighbor(t *testing.T) {
+	text := &configschema.Attribute{Type: cty.String, Optional: true}
+	s := shape{blocks: map[string]*configschema.NestedBlock{"rule": {Nesting: configschema.NestingList, Block: configschema.Block{
+		Attributes: map[string]*configschema.Attribute{"model": text, "source": text}}}}}
+	for message, want := range map[string]string{
+		"expected model to be one of [A B], got example": "model",
+		"expected source to be one of [A B], got model":  "source",
+		"not a valid CIDR block":                         "source",
+	} {
+		if got := s.named(Problem{Path: []string{"rule", "0", "source"}, Message: message}); !slices.Equal(got, []string{"rule", "0", want}) {
+			t.Errorf("%s: path = %q", message, got)
+		}
+	}
+}
