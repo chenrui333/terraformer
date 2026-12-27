@@ -443,7 +443,21 @@ func importFromPlan(providerMapping *terraformutils.ProvidersMapping, options Im
 
 	resourcesByService := providerMapping.GetResourcesByService()
 	if provider, ok := providerMapping.GetBaseProvider().(importResourcesPostProcessor); ok {
+		losses := providerMapping.CheckLosses(report)
 		resourcesByService = provider.PostProcessImportResources(resourcesByService)
+		if reporter, ok := provider.(interface {
+			DroppedDuplicates() map[string][]importreport.Skip
+		}); ok {
+			for service, skips := range reporter.DroppedDuplicates() {
+				for _, skip := range skips {
+					report.ServiceSkips(service).Add(skip)
+				}
+			}
+		}
+		losses(resourcesByService)
+		if strict && !report.ScopeComplete(scope) {
+			return nil
+		}
 		// A provider may remove an entire overlapping service (e.g. Kubernetes
 		// configmapdata). Only drop selections known to have completed discovery;
 		// genuinely missing results must still fail validation, including replay.

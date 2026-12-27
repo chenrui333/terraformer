@@ -37,6 +37,10 @@ func (s *Service) CountUnread(reason importreport.Reason, resourceType string) {
 	s.skips.Add(importreport.Skip{Reason: reason, Type: resourceType, Lists: 1})
 }
 
+// CountFiltered explains a drop that LossCheck cannot, because a filter on one
+// type also excludes another one.
+func (s *Service) CountFiltered(resourceType string, n int) { s.skips.Filtered(resourceType, n) }
+
 // SkipResource reports an object that discovery must not import. An ID filter
 // that names it is a request for this object, so the import fails instead.
 // The detail must contain neither credentials nor text from a response.

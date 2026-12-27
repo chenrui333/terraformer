@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/datapipeline"
 	datapipelinetypes "github.com/aws/aws-sdk-go-v2/service/datapipeline/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/zclconf/go-cty/cty"
 )
 
@@ -250,7 +251,13 @@ func TestDataPipelinePostRefreshCleanupPrunesDefinitionsForTypedPipelineNameFilt
 		t.Fatalf("ParseFilters() error = %v", err)
 	}
 
+	skips := &importreport.Skips{}
+	generator.CollectSkips(skips)
+	losses := terraformutils.NewLossCheck(generator, skips)
 	generator.PostRefreshCleanup()
+	if losses.Finish(generator.Resources); len(skips.All()) != 0 {
+		t.Errorf("a filtered definition counts as lost: %v", skips.All())
+	}
 
 	assertDataPipelineResourceIDs(t, generator.Resources, []string{
 		dataPipelinePipelineResourceType + "/df-123",

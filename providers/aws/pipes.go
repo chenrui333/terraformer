@@ -67,6 +67,8 @@ func newPipesPipeResource(pipeName string) (terraformutils.Resource, bool) {
 // ListPipes omits enrichment and target parameters, so a credential passed as
 // an HTTP parameter is visible only after refresh.
 func (g *PipesGenerator) PostRefreshCleanup() {
+	// Filters go first, so that a skip counts only what the user selected.
+	g.AWSService.PostRefreshCleanup()
 	g.Resources = slices.DeleteFunc(g.Resources, func(r terraformutils.Resource) bool {
 		for key := range r.InstanceState.Attributes {
 			_, name, ok := strings.Cut(key, ".http_parameters.0.")
@@ -81,7 +83,6 @@ func (g *PipesGenerator) PostRefreshCleanup() {
 		}
 		return false
 	})
-	g.AWSService.PostRefreshCleanup()
 }
 
 // Input templates are opaque bodies that can contain template markers.

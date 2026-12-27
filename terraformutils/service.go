@@ -16,6 +16,8 @@ type ServiceGenerator interface {
 	SetResources(resources []Resource)
 	ParseFilter(rawFilter string) ([]ResourceFilter, error)
 	ParseFilters(rawFilters []string) error
+	// GetFilters returns the parsed filters. Facades must forward it.
+	GetFilters() []ResourceFilter
 	PostConvertHook() error
 	GetArgs() map[string]interface{}
 	SetArgs(args map[string]interface{})
@@ -235,6 +237,8 @@ func (s *Service) ParseFilters(rawFilters []string) error {
 	s.Filter = filters
 	return nil
 }
+
+func (s *Service) GetFilters() []ResourceFilter { return s.Filter }
 
 func (s *Service) ParseFilter(rawFilter string) ([]ResourceFilter, error) {
 	return ParseFilter(rawFilter)

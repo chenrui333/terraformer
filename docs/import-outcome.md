@@ -70,6 +70,7 @@ Expected reasons do not make an import incomplete:
 | Code | Meaning |
 |---|---|
 | `deleted` | The object is deleted, being deleted or retired. |
+| `duplicate` | Another resource in the output already contains the object. |
 | `ownership` | Another account, project or tool owns the object. |
 | `provider-managed` | The platform creates and manages the object. |
 | `unavailable` | The account, region or plan does not offer the service. |
@@ -90,6 +91,7 @@ All other reasons do:
 | `provider-error` | The provider plugin could not read the object. |
 | `publication` | The output could not be checked or written. |
 | `rate-limit` | The service throttled the requests. |
+| `unexplained` | Terraformer read the object, then dropped it without a reason. This is a bug. |
 | `unsupported` | Terraformer cannot represent the object or does not know the service. |
 
 To pass `--strict` with an object that Terraformer cannot import, exclude its
@@ -105,8 +107,9 @@ an object that you select by ID and that Terraformer leaves out. Its reason has
 The summary lists its own limits:
 
 - Terraformer checks only the services, regions and filters that you request.
-- It counts reported omissions. Some services can still leave objects out
-  without reporting them. `complete` is not proof that nothing is missing.
+- It counts reported omissions. An object that Terraformer read and then dropped
+  always counts, but discovery can still leave objects out without reporting
+  them. `complete` is not proof that nothing is missing.
 - An ID filter that matches nothing is not a failure. Compare `requested` with
   `observed`.
 - `terraformer import plan` does not know what discovery left out of the plan.

@@ -100,7 +100,7 @@ type Limit struct {
 var (
 	outcomeLimits = []Limit{
 		{"requested-only", "Terraformer checked only the requested services, regions and filters."},
-		{"unreported-omissions", "Some services can leave objects out without reporting them. The counts cover reported omissions."},
+		{"unreported-omissions", "Discovery of some services can leave objects out without reporting them. The counts cover reported omissions."},
 		{"unmatched-filters", "An ID filter that matches nothing is not a failure. Compare requested with observed."},
 	}
 	limitReplay  = Limit{"saved-plan", "This command used a saved plan. What discovery left out of the plan is not known."}
@@ -182,6 +182,20 @@ func (r *Report) RecognizeService(name string) *Skips {
 	}
 	s.recognized = true
 	return s.skips
+}
+
+// ServiceSkips returns the collector of a service in the current scope, or nil.
+func (r *Report) ServiceSkips(name string) *Skips {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s := r.current()
+	if s == nil {
+		return nil
+	}
+	if i := slices.IndexFunc(s.services, func(s *service) bool { return s.name == name }); i >= 0 {
+		return s.services[i].skips
+	}
+	return nil
 }
 
 // ServiceDiscovered records a completed discovery. The skips that it reported

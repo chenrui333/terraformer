@@ -112,9 +112,9 @@
         "properties": {
           "code": {
             "enum": [
-              "authentication", "cancelled", "conversion", "credential", "deleted", "incomplete-discovery",
-              "internal", "not-ready", "operator-input", "ownership", "permission", "provider-error",
-              "provider-managed", "publication", "rate-limit", "unavailable", "unsupported"
+              "authentication", "cancelled", "conversion", "credential", "deleted", "duplicate",
+              "incomplete-discovery", "internal", "not-ready", "operator-input", "ownership", "permission", "provider-error",
+              "provider-managed", "publication", "rate-limit", "unavailable", "unexplained", "unsupported"
             ]
           },
           "effect": {"enum": ["skipped", "failed"]},

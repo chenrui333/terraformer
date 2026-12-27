@@ -241,6 +241,18 @@ func TestImportOutcomes(t *testing.T) {
 				}},
 			counts:  importreport.Counts{Observed: 2, Imported: 1, Skipped: 1},
 			reasons: []importreport.Reason{importreport.ReasonCredential}},
+		{name: "lost in a hook", status: importreport.ServicePublished,
+			service: &outcomeService{
+				discover: func(s *terraformutils.Service) error {
+					addDisks(s, "a", "b")
+					return nil
+				},
+				postConvert: func(s *terraformutils.Service) error {
+					s.Resources = s.Resources[:1]
+					return nil
+				}},
+			counts:  importreport.Counts{Observed: 2, Imported: 1, Skipped: 1},
+			reasons: []importreport.Reason{importreport.ReasonUnexplained}},
 		{name: "denied list", status: importreport.ServicePublished,
 			service: &outcomeService{discover: func(s *terraformutils.Service) error {
 				addDisks(s, "a")
@@ -342,6 +354,49 @@ func TestStrictDecidesBeforeAnyScopeIsPublished(t *testing.T) {
 	if o.Scopes[0].Output.Location != "{output}/{provider}/{service}/{folder}/" {
 		t.Errorf("location %q", o.Scopes[0].Output.Location)
 	}
+}
+
+// A provider can drop resources after every service is done.
+func TestPostProcessingLosses(t *testing.T) {
+	quietLog(t)
+	for name, want := range map[string]importreport.Reason{"explained": importreport.ReasonDuplicate, "silent": importreport.ReasonUnexplained} {
+		for _, strict := range []bool{false, true} {
+			provider, plan, _ := replayFixture(t)
+			var target terraformutils.ProviderGenerator = &overlappingServicesProvider{*provider}
+			if want == importreport.ReasonDuplicate {
+				target = &explainedOverlapProvider{overlappingServicesProvider{*provider}}
+			}
+			run := &importRun{ctx: t.Context(), strict: strict}
+			options := plan.Options
+			options.run, options.Resources = run, []string{"configmaps", "configmapdata"}
+			dir := options.PathOutput
+			report := options.startReport()
+			options.beginScope(report, target, nil)
+			mapping := terraformutils.NewProvidersMapping(target)
+			for service, typ := range map[string]string{"configmaps": "sample_config_map", "configmapdata": "sample_config_map_data"} {
+				mapping.AddService(service, &terraformutils.Service{Resources: []terraformutils.Resource{replayResource("1", "one", typ)}})
+				report.RecognizeService(service)
+				report.ServiceDiscovered(service, 0, 1)
+			}
+			o, err := readOutcome(t, run, importFromPlan(mapping, options, nil, report, 0))
+			data := o.Scopes[0].Services[0]
+			if data.Service != "configmapdata" || len(data.Reasons) != 1 || data.Reasons[0].Code != want || data.Reasons[0].Objects != 1 ||
+				o.Complete != want.Expected() {
+				t.Errorf("%s: %+v", name, o)
+			}
+			code, _ := ExitStatus(err)
+			refused := strict && !want.Expected()
+			if (code == exitStrict) != refused || code != 0 && !refused || (files(t, dir) == 0) != refused {
+				t.Errorf("%s strict=%v: exit %d, %v", name, strict, code, err)
+			}
+		}
+	}
+}
+
+type explainedOverlapProvider struct{ overlappingServicesProvider }
+
+func (*explainedOverlapProvider) DroppedDuplicates() map[string][]importreport.Skip {
+	return map[string][]importreport.Skip{"configmapdata": {{Reason: importreport.ReasonDuplicate, Type: "sample_config_map_data", Objects: 1}}}
 }
 
 func TestCancelledImportOutcome(t *testing.T) {

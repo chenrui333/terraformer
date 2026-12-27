@@ -16,6 +16,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
 	"github.com/zclconf/go-cty/cty"
@@ -34,6 +35,8 @@ type KubernetesProvider struct { //nolint
 	catalog   *serviceCatalog
 	session   *cluster.Session
 	replay    bool
+	// Objects that the last post-processing found in another service.
+	duplicates map[string][]importreport.Skip
 }
 
 type schemaWrapper interface {
@@ -414,12 +417,37 @@ func addMetadataPatchServices(
 }
 
 func (p *KubernetesProvider) PostProcessImportResources(resourcesByService map[string][]terraformutils.Resource) map[string][]terraformutils.Resource {
+	before := make(map[string]map[string]int, len(resourcesByService))
+	for service, resources := range resourcesByService {
+		before[service] = countTypes(resources)
+	}
 	resourcesByService = removeDefaultServiceAccountDuplicates(resourcesByService)
 	resourcesByService = removeConfigMapDataDuplicates(resourcesByService)
 	resourcesByService = removeSecretDataDuplicates(resourcesByService)
 	resourcesByService = removeEnvDuplicates(resourcesByService)
 	resourcesByService = removeMetadataPatchDuplicates(resourcesByService)
+	p.duplicates = make(map[string][]importreport.Skip)
+	for service, types := range before {
+		after := countTypes(resourcesByService[service])
+		for typ, n := range types {
+			if n > after[typ] {
+				p.duplicates[service] = append(p.duplicates[service], importreport.Skip{Reason: importreport.ReasonDuplicate, Type: typ, Objects: n - after[typ]})
+			}
+		}
+	}
 	return resourcesByService
+}
+
+// DroppedDuplicates returns what PostProcessImportResources removed from each
+// service because another service already has it.
+func (p *KubernetesProvider) DroppedDuplicates() map[string][]importreport.Skip { return p.duplicates }
+
+func countTypes(resources []terraformutils.Resource) map[string]int {
+	types := make(map[string]int)
+	for i := range resources {
+		types[resources[i].InstanceInfo.Type]++
+	}
+	return types
 }
 
 func removeDefaultServiceAccountDuplicates(resourcesByService map[string][]terraformutils.Resource) map[string][]terraformutils.Resource {
