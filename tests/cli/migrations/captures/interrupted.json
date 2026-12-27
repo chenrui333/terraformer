@@ -32,7 +32,8 @@
         "waves": ["carts orders events notices"],
         "destination_owned": "net private",
         "groups": ["carts", "orders", "events", "notices", "net private"],
-        "retirement_blockers": {"carts": "no_replacement", "orders": "no_replacement", "events": "no_replacement", "notices": "no_replacement"}}
+        "retirement_blockers": {"net": "needed_by_source", "carts": "no_replacement", "orders": "no_replacement", "events": "no_replacement",
+          "notices": "no_replacement"}}
     },
     {
       "name": "first-wave", "review": 2, "diff": 2,
@@ -46,7 +47,7 @@
         "waves": ["events notices"],
         "destination_owned": "net private carts orders",
         "groups": ["carts", "orders", "events", "notices", "net private"],
-        "retirement_blockers": {"events": "no_replacement", "notices": "no_replacement"}}
+        "retirement_blockers": {"net": "needed_by_source", "events": "no_replacement", "notices": "no_replacement"}}
     },
     {
       "name": "interrupted", "review": 3, "diff": 3,
@@ -67,7 +68,8 @@
         "destination_owned": "net private",
         "groups": ["orders", "events", "notices", "net private"],
         "manual_coordination": {"orders": "replacement_not_observed", "events": "replacement_not_observed", "notices": "replacement_not_observed"},
-        "retirement_blockers": {"orders": "replacement_not_observed", "events": "replacement_not_observed", "notices": "replacement_not_observed"},
+        "retirement_blockers": {"net": "needed_by_source", "orders": "replacement_not_observed", "events": "replacement_not_observed",
+          "notices": "replacement_not_observed"},
         "ownership_changes": ["destination.carts: destination > several"]}
     },
     {
@@ -84,7 +86,7 @@
         "waves": ["events notices"],
         "destination_owned": "net private carts orders",
         "groups": ["carts", "orders", "events", "notices", "net private"],
-        "retirement_blockers": {"events": "no_replacement", "notices": "no_replacement"},
+        "retirement_blockers": {"net": "needed_by_source", "events": "no_replacement", "notices": "no_replacement"},
         "ownership_changes": ["destination.carts: several > destination"]}
     },
     {
@@ -97,7 +99,7 @@
         "waves": ["events notices"],
         "destination_owned": "net private carts orders",
         "groups": ["carts", "orders", "events", "notices", "net private"],
-        "retirement_blockers": {"events": "no_replacement", "notices": "no_replacement"}}
+        "retirement_blockers": {"net": "needed_by_source", "events": "no_replacement", "notices": "no_replacement"}}
     },
     {
       "name": "resumed", "review": 0, "diff": 2,
@@ -107,7 +109,8 @@
       "events": ["source.events:blocker_resolved", "source.notices:blocker_resolved"],
       "plan": {
         "destination_owned": "net private carts orders events notices",
-        "groups": ["carts", "orders", "events", "notices", "net private"]}
+        "groups": ["carts", "orders", "events", "notices", "net private"],
+        "retirement_blockers": {"net": "needed_by_source"}}
     }
   ]
 }

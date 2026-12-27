@@ -207,14 +207,14 @@ func TestRetirementBlockers(t *testing.T) {
 	if s := sequence(t, seen); len(s.Crossings) != 1 || s.Crossings[Crossing{Destination: true, Kind: CrossOtherSide, CrossAccount: true, From: "aws_vpc", To: "aws_vpc"}] != 1 {
 		t.Errorf("%+v", s.Crossings)
 	}
-	// The consumer has no replacement, so its replaced prerequisite must wait.
-	r := sketch(3, [2]int{2, 1}, [2]int{3, 2})
+	// A replaced consumer still breaks if what it needs goes first.
+	r := sketch(2, [2]int{2, 1})
 	r.replace(1, 1)
 	r.replace(2, 1)
-	check("held consumer behind another", r, NeededBySource)
-	// Otherwise the order of retirement alone is no blocker.
-	r.replace(3, 1)
-	check("replaced consumers", r, 0)
+	check("replaced consumer", r, NeededBySource)
+	if step := sequence(t, r).Steps[1]; step.Retirement != 0 {
+		t.Errorf("nothing needs the consumer: %+v", step)
+	}
 }
 
 // Within one account both scans show the old resources. Only a consumer that
@@ -292,12 +292,9 @@ func TestSequenceMatchesItsDefinition(t *testing.T) {
 				}
 			}
 		}
-		for changed := true; changed; {
-			changed = false
-			for _, e := range r.Edges {
-				if a, b := e.From-1, e.To-1; a != b && !e.Inferred && held[a] && !held[b] && s.Steps[b].Status != Outside {
-					held[b], changed = true, true
-				}
+		for _, e := range r.Edges {
+			if a, b := e.From-1, e.To-1; a != b && s.Steps[b].Status != Outside {
+				held[b] = true
 			}
 		}
 		for v := range n {

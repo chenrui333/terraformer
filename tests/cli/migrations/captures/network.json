@@ -163,7 +163,7 @@
       "plan": {
         "destination_owned": "hub private",
         "groups": ["hub private"],
-        "retirement_blockers": {"hub": "recorded_decision"}}
+        "retirement_blockers": {"hub": "recorded_decision needed_by_source"}}
     }
   ]
 }

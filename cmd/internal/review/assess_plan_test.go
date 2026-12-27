@@ -150,5 +150,8 @@ func TestReportsNeverPermitAnything(t *testing.T) {
 		if format != "json" && !strings.Contains(out, "does not authorize a migration, deletion or state change") {
 			t.Errorf("%s output lacks the notice", format)
 		}
+		if format != "json" && !strings.Contains(out, "retire consumers before what they need. a resource that is not held back still needs a person") {
+			t.Errorf("%s output does not say what is left to check", format)
+		}
 	}
 }

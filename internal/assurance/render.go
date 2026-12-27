@@ -316,9 +316,12 @@ func (r *Report) details(d *document) {
 	section(d, "Dependencies across the boundary (verified)", p.VerifiedBoundary, boundary)
 	section(d, "Dependencies across the boundary (inferred)", p.InferredBoundary, boundary)
 	section(d, "Manual coordination", p.Coordination, reason)
-	if len(p.Retirement) > 0 {
-		section(d, "What holds back retirement", p.Retirement, reason)
-		d.note("A resource that is not held back still needs a person to check traffic, data and users that these files do not show.")
+	if p.Now.Resources > 0 {
+		d.heading("What holds back retirement")
+		d.paragraph("Retire consumers before what they need. A resource that is not held back still needs a person to check traffic, data and users that these files do not show.")
+		if len(p.Retirement) > 0 {
+			d.bullets(len(p.Retirement), func(i int) string { return reason(p.Retirement[i]) })
+		}
 	}
 	if p.Ownership != nil {
 		section(d, "Ownership changes", *p.Ownership, func(t Transfer) string {

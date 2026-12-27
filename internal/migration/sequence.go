@@ -336,7 +336,6 @@ func (r *Report) Sequence() (Sequence, error) {
 	depth, after := verified.layers(c, moves)
 	s.order(r, c, depth, after)
 	s.group(verified, c)
-	s.retire(verified, c)
 	if len(inferred.to) == 0 {
 		return s, nil
 	}
@@ -520,6 +519,9 @@ func (s *Sequence) cross(r *Report, verified, inferred digraph, opposite func(in
 				case step.Status.outside():
 					target.Retirement |= NeededOutside
 					target.wait(OutsideConsumer)
+				default:
+					// Even a replaced consumer breaks if this one goes first.
+					target.Retirement |= NeededBySource
 				}
 			}
 			if step.Status.outside() {
@@ -633,29 +635,6 @@ func (s *Sequence) group(g digraph, c components) {
 			numbers[at] = int32(s.Groups) //nolint:gosec // at most one for each node
 		}
 		step.Group = numbers[at]
-	}
-}
-
-// retire passes blockers from consumers to what they need.
-func (s *Sequence) retire(g digraph, c components) {
-	for i := c.count() - 1; i >= 0; i-- {
-		members := c.at(i)
-		if !slices.ContainsFunc(members, func(v int32) bool { return s.Steps[v].Retirement != 0 }) {
-			continue
-		}
-		for _, v := range members {
-			if s.Steps[v].Status.outside() {
-				continue
-			}
-			if len(members) > 1 {
-				s.Steps[v].Retirement |= NeededBySource
-			}
-			for _, w := range g.at(v) {
-				if !s.Steps[w].Status.outside() {
-					s.Steps[w].Retirement |= NeededBySource
-				}
-			}
-		}
 	}
 }
 

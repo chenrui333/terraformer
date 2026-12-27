@@ -276,7 +276,7 @@ These reasons explain why a resource needs manual coordination or cannot be reti
 | `replacement_not_observed` | A scan is incomplete, so the replacement may already exist. Do not create it twice. |
 | `no_replacement`, `replacement_not_owned`, `replacement_has_findings` | It has no mapped replacement, or that one lacks a single owner or has blockers. |
 | `owned_by_destination` | A destination state claims this very resource. |
-| `needed_by_source`, `needed_by_destination` | A source resource that is itself held back needs it, or a destination resource does. |
+| `needed_by_source`, `needed_by_destination` | A source or destination resource needs it, even if that one is already replaced. Retire consumers first. |
 
 A resource without such a reason still needs a person to check traffic, data and users.
 If `evidence_complete` is `false`, missing evidence can hide more dependencies.
