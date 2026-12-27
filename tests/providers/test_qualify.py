@@ -129,6 +129,15 @@ class EvidenceTest(unittest.TestCase):
     def test_plan_claims_have_fixtures(self):
         self.assertEqual(unproven(self.pins, self.covered), [])
 
+    def test_planned_fixtures_are_claimed(self):
+        # An unclaimed fixture could be removed without anyone noticing.
+        unclaimed = []
+        for (name, version), kinds in self.covered.items():
+            pin = self.pins[name]
+            claims = {**pin.get('opt_in', {}).get('families', {}), **pin.get('families', {})}
+            unclaimed += [f'{name} {version}: {kind}' for kind in sorted(kinds) if claims.get(kind) != 'P']
+        self.assertEqual(unclaimed, [])
+
     def test_claims_cannot_borrow_another_plugin_or_version(self):
         self.pins['google-beta']['families']['google_sql_database_instance'] = 'P'
         self.pins['panos'].setdefault('families', {})['panos_address_group'] = 'P'
