@@ -10,6 +10,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -56,6 +57,7 @@ func (s *SecretData) initResources(client *cluster.Client) error {
 
 		attributes, ok := secretDataAttributes(secret)
 		if !ok {
+			s.CountSkipped(importreport.ReasonUnsupported, terraformType, name)
 			return
 		}
 
