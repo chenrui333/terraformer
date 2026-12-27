@@ -53,7 +53,7 @@ var (
 		"CustomDataSource":         "azurerm_data_factory_linked_custom_service",
 		"AzureBlobFS":              "azurerm_data_factory_linked_service_data_lake_storage_gen2",
 		"AzureKeyVault":            "azurerm_data_factory_linked_service_key_vault",
-		"AzureDataExplore":         "azurerm_data_factory_linked_service_kusto",
+		"AzureDataExplorer":        "azurerm_data_factory_linked_service_kusto",
 		"MySql":                    "azurerm_data_factory_linked_service_mysql",
 		"OData":                    "azurerm_data_factory_linked_service_odata",
 		"PostgreSql":               "azurerm_data_factory_linked_service_postgresql",

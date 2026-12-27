@@ -96,7 +96,7 @@ func listWaitingRooms(ctx context.Context, api *cf.API, zoneID string) ([]cf.Wai
 			nil,
 		)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		var pageWaitingRooms []cf.WaitingRoom
 		if err := json.Unmarshal(response.Result, &pageWaitingRooms); err != nil {
@@ -122,7 +122,7 @@ func listWaitingRoomEvents(ctx context.Context, api *cf.API, zoneID, waitingRoom
 			nil,
 		)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		var pageEvents []cf.WaitingRoomEvent
 		if err := json.Unmarshal(response.Result, &pageEvents); err != nil {

@@ -111,8 +111,10 @@ func scanInventoryVersion(ctx context.Context, cfg aws.Config, region string, ki
 			s.Provenance.ReadPermissions[k] = inventoryReads[k]
 		}
 		c := inventory.Collection{Type: k, Status: inventory.Complete, Resources: []inventory.Resource{}}
+		//listcheck:allow error the collection records the failure in its status
 		err := collectInventory(ctx, p.session.cfg, caller, &c)
 		if err == nil && enrich != nil && c.Status == inventory.Complete && len(c.Resources) != 0 {
+			//listcheck:allow error the collection records the failure in its status
 			err = enrich(ctx, p.session.cfg, caller.account, &c)
 		}
 		if ctx.Err() != nil {

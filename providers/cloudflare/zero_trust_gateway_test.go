@@ -129,7 +129,7 @@ func TestZeroTrustGatewayOptionalUnavailableError(t *testing.T) {
 
 func TestRunZeroTrustGatewayDiscoveriesPropagatesErrors(t *testing.T) {
 	expectedErr := errors.New("permission denied")
-	err := runZeroTrustGatewayDiscoveries([]zeroTrustGatewayDiscovery{
+	err := (&CloudflareService{}).runZeroTrustGatewayDiscoveries([]zeroTrustGatewayDiscovery{
 		{
 			name:    "Gateway policies",
 			account: "account-123",
@@ -151,7 +151,7 @@ func TestRunZeroTrustGatewayDiscoveriesPropagatesErrors(t *testing.T) {
 
 func TestRunZeroTrustGatewayDiscoveriesSkipsNilDiscoveries(t *testing.T) {
 	called := false
-	err := runZeroTrustGatewayDiscoveries([]zeroTrustGatewayDiscovery{
+	err := (&CloudflareService{}).runZeroTrustGatewayDiscoveries([]zeroTrustGatewayDiscovery{
 		{name: "empty discovery"},
 		{
 			name: "DNS locations",

@@ -292,6 +292,7 @@ func (g *EksGenerator) getAccessEntries(clusterName string, svc *eksSDKReader, e
 		ClusterName: &clusterName,
 	})
 	for p.HasMorePages() {
+		//listcheck:allow error clusters in CONFIG_MAP mode have no access entries
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
 			// CONFIG_MAP authentication clusters reject this API but can still import

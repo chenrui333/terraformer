@@ -45,9 +45,10 @@ func (g *FirewallGroupGenerator) loadFirewallRules(client *govultr.Client, firew
 				continue
 			}
 
-			g.Resources = append(g.Resources, terraformutils.NewResource(
-				strconv.Itoa(firewallRule.ID),
-				strconv.Itoa(firewallRule.ID),
+			id := strconv.Itoa(firewallRule.ID)
+			resource := terraformutils.NewResource(
+				id,
+				id,
 				"vultr_firewall_rule",
 				"vultr",
 				map[string]string{
@@ -55,10 +56,29 @@ func (g *FirewallGroupGenerator) loadFirewallRules(client *govultr.Client, firew
 					"ip_type":           ipType,
 				},
 				[]string{},
-				map[string]interface{}{}))
+				map[string]interface{}{})
+			resource.InstanceState.Meta = map[string]interface{}{"import_id": firewallGroupID + "," + id}
+			g.Resources = append(g.Resources, resource)
 		}
 	}
 	return nil
+}
+
+// InitialCleanup adds the group to the name of rules that share a number. Vultr
+// numbers the rules of each group separately. A number that is unique in the
+// output keeps its name.
+func (g *FirewallGroupGenerator) InitialCleanup() {
+	g.VultrService.InitialCleanup()
+	count := map[string]int{}
+	for _, r := range g.Resources {
+		count[r.InstanceInfo.Id]++
+	}
+	for i := range g.Resources {
+		if r := &g.Resources[i]; count[r.InstanceInfo.Id] > 1 {
+			r.ResourceName = terraformutils.TfSanitize(r.InstanceState.Attributes["firewall_group_id"] + "_" + r.InstanceState.ID)
+			r.InstanceInfo.Id = r.InstanceInfo.Type + "." + r.ResourceName
+		}
+	}
 }
 
 func (g *FirewallGroupGenerator) InitResources() error {
@@ -66,6 +86,10 @@ func (g *FirewallGroupGenerator) InitResources() error {
 	if err != nil {
 		return err
 	}
+	return g.loadGroupsAndRules(client)
+}
+
+func (g *FirewallGroupGenerator) loadGroupsAndRules(client *govultr.Client) error {
 	firewallGroups, err := g.loadFirewallGroups(client)
 	if err != nil {
 		return err

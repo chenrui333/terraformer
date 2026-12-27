@@ -212,6 +212,12 @@ regional and multi-region key rings together:
 terraformer import google --projects=demo --regions=global,us-central1 --resources=kms
 ```
 
+`cloudbuild` follows the same rule: `--regions=global` imports the global
+triggers and `--regions=us-central1` those of that region. Earlier releases
+imported the global triggers in every pass and never a regional one. If you
+select only regions and the project has global triggers, the import reports them
+as not read.
+
 Earlier releases listed only the `global` key rings, whichever regions were
 selected. Key ring IDs are now
 `projects/PROJECT/locations/LOCATION/keyRings/NAME`, matching `key_ring` on the

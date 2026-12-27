@@ -19,10 +19,15 @@ type CloudantGenerator struct {
 func (g *CloudantGenerator) addCloudantInstances(instances []models.ServiceInstanceV2, region string) {
 	for i := range instances {
 		db := &instances[i]
-		if db.RegionID == region && db.State == "active" {
-			name := normalizeResourceName(db.Name, false) + "_" + db.Guid
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(db.ID, name, "ibm_cloudant", "ibm", nil))
+		if db.RegionID != region {
+			continue
 		}
+		if db.State != "active" {
+			g.CountSkipped(stateReason(db.State), "ibm_cloudant", db.ID)
+			continue
+		}
+		name := normalizeResourceName(db.Name, false) + "_" + db.Guid
+		g.Resources = append(g.Resources, terraformutils.NewSimpleResource(db.ID, name, "ibm_cloudant", "ibm", nil))
 	}
 }
 

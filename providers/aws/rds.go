@@ -23,15 +23,6 @@ type RDSGenerator struct {
 	AWSService
 }
 
-// An optional API can be unavailable in a region. Once it has returned
-// a page, even an unavailable response means the inventory is incomplete.
-func awsOptionalPageError(err error, first bool) error {
-	if first && awsUnsupported(err) {
-		return nil
-	}
-	return err
-}
-
 func rdsStatusImportable(status string) bool {
 	switch strings.ToLower(status) {
 	case "deleting", "creating", "failed", "migration-failed":
@@ -86,7 +77,7 @@ func (g *RDSGenerator) loadDBClusterParameterGroups(svc *rdsSDKReader) error {
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_rds_cluster_parameter_group")
 		}
 		if err := seen.check("DescribeDBClusterParameterGroups", page.Marker, false); err != nil {
 			return err
@@ -118,7 +109,7 @@ func (g *RDSGenerator) loadDBClusterEndpoints(svc *rdsSDKReader) error {
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_rds_cluster_endpoint")
 		}
 		if err := seen.check("DescribeDBClusterEndpoints", page.Marker, false); err != nil {
 			return err
@@ -222,7 +213,7 @@ func (g *RDSGenerator) loadDBProxyTargetGroups(svc *rdsSDKReader, proxyName stri
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_db_proxy_default_target_group")
 		}
 		if err := seen.check("DescribeDBProxyTargetGroups", page.Marker, false); err != nil {
 			return err
@@ -265,7 +256,7 @@ func (g *RDSGenerator) loadDBProxyTargets(svc *rdsSDKReader, proxyName, targetGr
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_db_proxy_target")
 		}
 		if err := seen.check("DescribeDBProxyTargets", page.Marker, false); err != nil {
 			return err
@@ -315,7 +306,7 @@ func (g *RDSGenerator) loadDBProxyEndpoints(svc *rdsSDKReader, proxyName string)
 	for p.HasMorePages() {
 		page, err := p.NextPage(context.TODO())
 		if err != nil {
-			return awsOptionalPageError(err, len(seen) == 0)
+			return g.optionalPageError(err, len(seen) == 0, "aws_db_proxy_endpoint")
 		}
 		if err := seen.check("DescribeDBProxyEndpoints", page.Marker, false); err != nil {
 			return err

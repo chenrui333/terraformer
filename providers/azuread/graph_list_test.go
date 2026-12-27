@@ -8,10 +8,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/hashicorp/go-azure-sdk/sdk/client/msgraph"
 	"golang.org/x/oauth2"
 )
@@ -94,8 +96,14 @@ func TestGraphDirectoryDiscovery(t *testing.T) {
 
 func TestGraphAssignmentDiscovery(t *testing.T) {
 	const path = "/v1.0/servicePrincipals/target/appRoleAssignedTo"
+	filtered := false
 	graph := graphFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/v1.0/servicePrincipals/other/appRoleAssignedTo":
+			if filtered {
+				t.Error("read assignments of a service principal that filters exclude")
+			}
+			_, _ = io.WriteString(w, `{"value":[]}`)
 		case "/v1.0/servicePrincipals":
 			switch r.URL.RawQuery {
 			case "$select=id":
@@ -119,6 +127,15 @@ func TestGraphAssignmentDiscovery(t *testing.T) {
 			http.NotFound(w, r)
 		}
 	})
+	unfiltered, skips := &AppRoleAssignmentServiceGenerator{}, &importreport.Skips{}
+	unfiltered.CollectSkips(skips)
+	if err := unfiltered.discoverAssignments(t.Context(), graph); err != nil {
+		t.Fatal(err)
+	}
+	if want := []importreport.Skip{{Reason: importreport.ReasonUnsupported, Type: "azuread_app_role_assignment", Objects: 1}}; len(unfiltered.Resources) != 1 || !slices.Equal(skips.All(), want) {
+		t.Fatalf("got %d assignments and skips %v, want one and %v", len(unfiltered.Resources), skips.All(), want)
+	}
+	filtered = true
 	g := &AppRoleAssignmentServiceGenerator{}
 	const id = "/servicePrincipals/target/appRoleAssignedTo/assignment"
 	if err := g.ParseFilters([]string{"app_role_assignment=" + id}); err != nil {

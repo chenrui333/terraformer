@@ -54,6 +54,7 @@ func (m *MetadataPatch) InitResources() error {
 }
 
 func kubernetesPreferredResources(dc discovery.DiscoveryInterface) (clusterAPIs, error) {
+	//listcheck:allow error the caller counts the groups that were not read
 	lists, err := dc.ServerPreferredResources()
 	apis := clusterAPIs{lists: lists}
 	if err != nil {

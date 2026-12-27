@@ -9,6 +9,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/security/armsecurity"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type SecurityCenterContactGenerator struct {
@@ -23,6 +24,8 @@ func (g SecurityCenterContactGenerator) listContacts() ([]terraformutils.Resourc
 	clientOptions := g.Args["clientOptions"].(*arm.ClientOptions)
 
 	if rg := g.Args["resource_group"].(string); rg != "" {
+		// It belongs to the subscription, not to a resource group.
+		g.CountUnread(importreport.ReasonOperatorInput, "azurerm_security_center_contact")
 		return resources, nil
 	}
 

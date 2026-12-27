@@ -725,6 +725,7 @@ func (g *S3ControlGenerator) getAccessPointPolicy(svc *s3controlSDKReader, accou
 }
 
 func (g *S3ControlGenerator) getAccessPointPolicyStatus(svc *s3controlSDKReader, accountID, apiName string) (*s3controltypes.PolicyStatus, bool, error) {
+	//listcheck:allow error access points of directory buckets are never public
 	statusOutput, err := svc.GetAccessPointPolicyStatus(context.TODO(), &s3control.GetAccessPointPolicyStatusInput{
 		AccountId: aws.String(accountID),
 		Name:      aws.String(apiName),

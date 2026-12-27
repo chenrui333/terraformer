@@ -49,7 +49,7 @@ func listLogpushJobs(ctx context.Context, api *cf.API, rc *cf.ResourceContainer)
 			nil,
 		)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		var pageJobs []cf.LogpushJob
 		if err := json.Unmarshal(response.Result, &pageJobs); err != nil {
