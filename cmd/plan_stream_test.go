@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"reflect"
 	"strings"
@@ -52,6 +53,41 @@ func TestReplayInventoryLargeRows(t *testing.T) {
 	for i, row := range rows[1 : count+1] {
 		if row.Item["number"] != json.Number("9007199254740993") {
 			t.Fatalf("lost integer precision at row %d", i+1)
+		}
+	}
+}
+
+// The input size only guides allocation. A wrong guess must not lose, repeat
+// or reorder rows.
+func TestReplayInventorySizes(t *testing.T) {
+	for _, counts := range [][]int{{rowsPerPiece - 1}, {rowsPerPiece}, {rowsPerPiece + 1}, {5 * rowsPerPiece}, {10, 4 * rowsPerPiece, 3}, {3 * rowsPerPiece, rowsPerPiece, 2*rowsPerPiece + 7}} {
+		var services, names []string
+		for i, count := range counts {
+			rows := make([]string, count)
+			for j := range rows {
+				// Later rows are shorter or longer than the first ones.
+				rows[j] = fmt.Sprintf(`{"ResourceName":"%d","Provider":"%s"}`, j, strings.Repeat("p", 300*(i%2)+j%600))
+			}
+			names = append(names, fmt.Sprintf(`"s%d"`, i))
+			services = append(services, names[i]+":["+strings.Join(rows, ",")+"]")
+		}
+		data := `{"Version":"` + version.Version + `","Options":{"Resources":[` + strings.Join(names, ",") + `]},"ImportedResource":{` + strings.Join(services, ",") + `}}`
+		for _, input := range []io.Reader{strings.NewReader(data), io.MultiReader(strings.NewReader(data))} {
+			plan, err := decodePlan(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, count := range counts {
+				rows := plan.ImportedResource[fmt.Sprintf("s%d", i)]
+				if len(rows) != count {
+					t.Fatalf("got %d rows of %v", len(rows), counts)
+				}
+				for j := range rows {
+					if rows[j].ResourceName != fmt.Sprint(j) || len(rows[j].Provider) != 300*(i%2)+j%600 {
+						t.Fatalf("wrong row %d: %+v", j, rows[j])
+					}
+				}
+			}
 		}
 	}
 }

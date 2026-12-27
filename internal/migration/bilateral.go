@@ -15,11 +15,11 @@ import (
 // Bilateral reviews state and prerequisites independently on each side.
 // A logical pair never establishes shared physical ownership.
 func Bilateral(source, destination inventory.Snapshot, left, right relationships.Report, owners, target *adoption.Report, diff comparison.Report, impact string, show bool) (Report, error) {
-	r, sourceIndex, err := classify(source, left, owners, diff, show)
+	r, err := classify(source, left, owners, diff, show)
 	if err != nil {
 		return Report{}, err
 	}
-	d, targetIndex, err := classify(destination, right, target, comparison.Report{Migration: diff.Migration}, show)
+	d, err := classify(destination, right, target, comparison.Report{Migration: diff.Migration}, show)
 	if err != nil {
 		return Report{}, err
 	}
@@ -49,7 +49,7 @@ func Bilateral(source, destination inventory.Snapshot, left, right relationships
 		}
 		dest[item{n.Type, n.Item}] = n
 		if len(n.States) > 0 {
-			physical[physicalKey(right.Nodes[i].Key, n.Type)] = n
+			physical[physicalKey(right.Nodes.Key(i), n.Type)] = n
 		}
 	}
 	for i := range r.Nodes {
@@ -57,7 +57,7 @@ func Bilateral(source, destination inventory.Snapshot, left, right relationships
 		if n.Item == 0 || len(n.States) == 0 {
 			continue
 		}
-		if other := physical[physicalKey(left.Nodes[i].Key, n.Type)]; other != nil {
+		if other := physical[physicalKey(left.Nodes.Key(i), n.Type)]; other != nil {
 			reason := "cross_state_conflict"
 			if source.Region == "global" && (source.Provenance == nil || destination.Provenance == nil) {
 				reason = "unverified_partition"
@@ -91,10 +91,10 @@ func Bilateral(source, destination inventory.Snapshot, left, right relationships
 			d.flag(reason, 2)
 		}
 	}
-	if err := r.dependencies(left, sourceIndex, impact); err != nil {
+	if err := r.dependencies(left, impact); err != nil {
 		return Report{}, err
 	}
-	if err := d.dependencies(right, targetIndex, ""); err != nil {
+	if err := d.dependencies(right, ""); err != nil {
 		return Report{}, err
 	}
 	for _, reason := range d.Reasons {

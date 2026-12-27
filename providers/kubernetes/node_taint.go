@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
 	"github.com/chenrui333/terraformer/terraformutils"
 
-	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	core "k8s.io/client-go/kubernetes/typed/core/v1"
 )
 
 const (
@@ -33,14 +33,17 @@ func (n *NodeTaint) InitResources() error {
 	return n.initResources(clients.core)
 }
 
-func (n *NodeTaint) initResources(client core.CoreV1Interface) error {
+func (n *NodeTaint) initResources(client *cluster.Client) error {
 	terraformType := n.TerraformType
 	if terraformType == "" {
 		terraformType = nodeTaintTerraformType
 	}
 
-	return listItems(context.Background(), &n.KubernetesService, client.Nodes().List, func(obj runtime.Object) {
-		node := obj.(*corev1.Node)
+	list := func(ctx context.Context, opts metav1.ListOptions) (*cluster.ObjectList[string], error) {
+		return cluster.List[string](ctx, client, "", "nodes", opts)
+	}
+	return listItems(context.Background(), &n.KubernetesService, list, func(obj runtime.Object) {
+		node := obj.(*cluster.Object[string])
 		if len(node.Spec.Taints) == 0 || n.skipObject(node, "", "Node", terraformType, node.Name, false) {
 			return
 		}
@@ -58,7 +61,7 @@ func (n *NodeTaint) initResources(client core.CoreV1Interface) error {
 	})
 }
 
-func nodeTaintAttributes(nodeName string, taints []corev1.Taint) map[string]string {
+func nodeTaintAttributes(nodeName string, taints []cluster.Taint) map[string]string {
 	attributes := map[string]string{
 		"id":              nodeTaintID(nodeName, taints),
 		"metadata.#":      "1",
@@ -67,14 +70,14 @@ func nodeTaintAttributes(nodeName string, taints []corev1.Taint) map[string]stri
 	}
 	for i, taint := range taints {
 		prefix := "taint." + strconv.Itoa(i) + "."
-		attributes[prefix+"effect"] = string(taint.Effect)
+		attributes[prefix+"effect"] = taint.Effect
 		attributes[prefix+"key"] = taint.Key
 		attributes[prefix+"value"] = taint.Value
 	}
 	return attributes
 }
 
-func nodeTaintID(nodeName string, taints []corev1.Taint) string {
+func nodeTaintID(nodeName string, taints []cluster.Taint) string {
 	id := nodeName
 	for _, taint := range taints {
 		id += fmt.Sprintf(",%s=%s:%s", taint.Key, taint.Value, taint.Effect)

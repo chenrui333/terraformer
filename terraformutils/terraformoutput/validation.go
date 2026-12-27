@@ -3,6 +3,7 @@
 package terraformoutput
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -177,6 +178,7 @@ func (m *manifest) validate(ctx context.Context, files fs.FS, index *stateIndex)
 		return fmt.Errorf("expected %d resources, got %d in state", count, len(index.addresses))
 	}
 	var buf bytes.Buffer // Holds one file at a time.
+	var lines *bufio.Reader
 	err := fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -190,20 +192,17 @@ func (m *manifest) validate(ctx context.Context, files fs.FS, index *stateIndex)
 		if !entry.Type().IsRegular() || !generatedName(name) {
 			return fmt.Errorf("invalid staged file %q", name)
 		}
-		if err := readFile(&buf, files, name); err != nil {
+		if strings.HasPrefix(name, "data/") {
+			m.Files[name], err = hashFile(files, name)
 			return err
 		}
-		data := buf.Bytes()
-		m.Files[name] = digest(data)
-		if strings.HasPrefix(name, "data/") {
-			return nil
-		}
-		return validateBlocks(ctx, name, data, func(block *hcl.Block) error {
+		visit := func(block *hcl.Block) error {
 			switch block.Type {
 			case "resource":
 				address := tfcompat.ResourceAddress{Type: block.Labels[0], Name: block.Labels[1]}
 				if !index.addresses[address] {
-					return fmt.Errorf("duplicate or missing state for resource %s", &address)
+					missing := address // Only this copy is allocated.
+					return fmt.Errorf("duplicate or missing state for resource %s", &missing)
 				}
 				delete(index.addresses, address)
 			case "output":
@@ -214,7 +213,22 @@ func (m *manifest) validate(ctx context.Context, files fs.FS, index *stateIndex)
 				delete(index.outputs, key)
 			}
 			return nil
-		})
+		}
+		if info, err := entry.Info(); err == nil && info.Size() > validationChunk && strings.HasSuffix(name, ".tf") {
+			if lines == nil {
+				lines = bufio.NewReaderSize(nil, 4*validationChunk)
+			}
+			sum, ok, err := validateRepeated(ctx, name, lines, func() (io.ReadCloser, error) { return files.Open(name) }, visit)
+			if ok || err != nil {
+				m.Files[name] = sum
+				return err
+			}
+		}
+		if err := readFile(&buf, files, name); err != nil {
+			return err
+		}
+		m.Files[name] = digest(buf.Bytes())
+		return validateBlocks(ctx, name, buf.Bytes(), visit)
 	})
 	if err != nil {
 		return err
@@ -223,6 +237,16 @@ func (m *manifest) validate(ctx context.Context, files fs.FS, index *stateIndex)
 		return fmt.Errorf("configuration missing %d state resources and %d outputs", len(index.addresses), len(index.outputs))
 	}
 	return nil
+}
+
+func hashFile(files fs.FS, name string) (string, error) {
+	f, err := files.Open(name)
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	_, err = io.Copy(h, f)
+	return fmt.Sprintf("%x", h.Sum(nil)), errors.Join(err, f.Close())
 }
 
 func readFile(buf *bytes.Buffer, files fs.FS, name string) error {
@@ -304,11 +328,6 @@ func parsePart(name string, part configPart) parsedPart {
 func validateBlocks(ctx context.Context, name string, data []byte, visit func(*hcl.Block) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
-	}
-	if len(data) > validationChunk && strings.HasSuffix(name, ".tf") {
-		if ok, err := validateRepeated(ctx, name, data, visit); ok || err != nil {
-			return err
-		}
 	}
 	parts := splitConfig(name, data)
 	attributes := map[string]bool{}
