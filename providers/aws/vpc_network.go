@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const (
@@ -153,7 +154,7 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 			for _, log := range page.FlowLogs {
 				_, owned := vpcs[aws.ToString(log.ResourceId)]
 				if !owned {
-					if err := g.skipResource(flowKind, aws.ToString(log.FlowLogId), "only logs on available, account-owned VPCs can be imported"); err != nil {
+					if err := g.skipResource(importreport.ReasonOwnership, flowKind, aws.ToString(log.FlowLogId), "only logs on available, account-owned VPCs can be imported"); err != nil {
 						return err
 					}
 					continue

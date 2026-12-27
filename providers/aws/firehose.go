@@ -9,6 +9,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/firehose"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type FirehoseGenerator struct {
@@ -66,7 +67,7 @@ func (g *FirehoseGenerator) InitResources() error {
 const firehoseSkipReason = "its Splunk HEC token would be written to configuration and state"
 
 func (g *FirehoseGenerator) PostConvertHook() error {
-	if err := g.SkipRefreshed("aws_kinesis_firehose_delivery_stream", firehoseSkipReason, terraformutils.HoldsAny("splunk_configuration.hec_token")); err != nil {
+	if err := g.SkipRefreshed(importreport.ReasonCredential, "aws_kinesis_firehose_delivery_stream", firehoseSkipReason, terraformutils.HoldsAny("splunk_configuration.hec_token")); err != nil {
 		return err
 	}
 	for _, resource := range g.Resources {

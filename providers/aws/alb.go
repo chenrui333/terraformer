@@ -18,6 +18,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	"github.com/chenrui333/terraformer/internal/inventory"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var AlbAllowEmptyValues = []string{"tags.", "^condition."}
@@ -170,7 +171,7 @@ func (g *AlbGenerator) loadLBListenerRule(svc *elasticloadbalancingv2SDKReader, 
 			if lsr.IsDefault != nil && !*lsr.IsDefault && StringValue(lsr.RuleArn) != "" && !managed[*lsr.RuleArn] {
 				// ELB never returns the OIDC client secret required by Terraform.
 				if slices.ContainsFunc(lsr.Actions, func(a types.Action) bool { return a.Type == types.ActionTypeEnumAuthenticateOidc }) {
-					if err := g.skipResource("lb_listener_rule", *lsr.RuleArn, "AWS does not return the required OIDC client secret"); err != nil {
+					if err := g.skipResource(importreport.ReasonCredential, "lb_listener_rule", *lsr.RuleArn, "AWS does not return the required OIDC client secret"); err != nil {
 						return err
 					}
 					continue

@@ -12,6 +12,7 @@ import (
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var (
@@ -116,7 +117,7 @@ func (g *SyntheticsTestGenerator) PostConvertHook() error {
 		"api_step.request_definition.max_ttl",
 		"api_step.request_definition.traceroute_queries",
 	)
-	return g.SkipRefreshed("datadog_synthetics_test", "its login credentials or private request headers would be written to configuration and state; use variables for them", func(r *terraformutils.Resource) bool {
+	return g.SkipRefreshed(importreport.ReasonCredential, "datadog_synthetics_test", "its login credentials or private request headers would be written to configuration and state; use variables for them", func(r *terraformutils.Resource) bool {
 		if slices.ContainsFunc(terraformutils.PrivateHeaders(r, syntheticsHeaders...), func(value string) bool {
 			return value != "" && !syntheticsHeaderVariable.MatchString(value)
 		}) {

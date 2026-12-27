@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	ldapi "github.com/launchdarkly/api-client-go/v26"
 )
 
@@ -21,7 +22,7 @@ func (g *WebhookGenerator) loadWebhooks(ctx context.Context, apiKey string) erro
 	return eachLaunchDarklyPage(ctx, apiKey, "/webhooks", func(webhooks *ldapi.Webhooks) error {
 		for _, webhook := range webhooks.GetItems() {
 			if webhook.GetSecret() != "" {
-				if err := g.SkipResource("launchdarkly_webhook", webhook.Id, signedWebhook); err != nil {
+				if err := g.SkipResource(importreport.ReasonCredential, "launchdarkly_webhook", webhook.Id, signedWebhook); err != nil {
 					return err
 				}
 				continue
@@ -50,5 +51,5 @@ func (g *WebhookGenerator) InitResources() error {
 
 // PostConvertHook drops a webhook that was signed after discovery listed it.
 func (g *WebhookGenerator) PostConvertHook() error {
-	return g.SkipRefreshed("launchdarkly_webhook", signedWebhook, terraformutils.HoldsAny("secret"))
+	return g.SkipRefreshed(importreport.ReasonCredential, "launchdarkly_webhook", signedWebhook, terraformutils.HoldsAny("secret"))
 }

@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type GCPFacade struct { //nolint
@@ -32,6 +33,10 @@ func (s *GCPFacade) SetName(name string) {
 }
 func (s *GCPFacade) GetName() string {
 	return s.service.GetName()
+}
+
+func (s *GCPFacade) CollectSkips(skips *importreport.Skips) {
+	s.service.CollectSkips(skips)
 }
 
 func (s *GCPFacade) InitialCleanup() {

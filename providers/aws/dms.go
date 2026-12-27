@@ -15,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/databasemigrationservice"
 	dmstypes "github.com/aws/aws-sdk-go-v2/service/databasemigrationservice/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/typedjson"
 )
 
@@ -429,7 +430,7 @@ func newDMSReplicationTaskResource(task dmstypes.ReplicationTask) (terraformutil
 const dmsKeyPasswordReason = "the password of its Kafka client key would be written to configuration and state"
 
 func (g *DmsGenerator) PostConvertHook() error {
-	if err := g.SkipRefreshed(dmsEndpointResourceType, dmsKeyPasswordReason, terraformutils.HoldsAny("kafka_settings.ssl_client_key_password")); err != nil {
+	if err := g.SkipRefreshed(importreport.ReasonCredential, dmsEndpointResourceType, dmsKeyPasswordReason, terraformutils.HoldsAny("kafka_settings.ssl_client_key_password")); err != nil {
 		return err
 	}
 	for _, r := range g.Resources {

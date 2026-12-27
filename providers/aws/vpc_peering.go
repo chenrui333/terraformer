@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var peeringAllowEmptyValues = []string{"tags."}
@@ -58,7 +59,15 @@ func (g *VpcPeeringConnectionGenerator) loadPeerings(svc *ec2SDKReader, account,
 				continue
 			}
 			if connection.Status == nil || connection.Status.Code != types.VpcPeeringConnectionStateReasonCodeActive {
-				if err := g.skipResource("vpc_peering_connection", id, "only active peerings can be imported"); err != nil {
+				reason := importreport.ReasonDeleted
+				if connection.Status != nil {
+					switch connection.Status.Code {
+					case types.VpcPeeringConnectionStateReasonCodeInitiatingRequest, types.VpcPeeringConnectionStateReasonCodePendingAcceptance,
+						types.VpcPeeringConnectionStateReasonCodeProvisioning, types.VpcPeeringConnectionStateReasonCodeFailed:
+						reason = importreport.ReasonNotReady
+					}
+				}
+				if err := g.skipResource(reason, "vpc_peering_connection", id, "only active peerings can be imported"); err != nil {
 					return err
 				}
 				continue

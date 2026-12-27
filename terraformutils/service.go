@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
 )
 
@@ -25,6 +26,9 @@ type ServiceGenerator interface {
 	GetName() string
 	InitialCleanup()
 	PostRefreshCleanup()
+	// CollectSkips selects the collector for SkipResource and its siblings.
+	// Facades must forward it to the wrapped service.
+	CollectSkips(*importreport.Skips)
 }
 
 type Service struct {
@@ -34,6 +38,8 @@ type Service struct {
 	Args         map[string]interface{}
 	Filter       []ResourceFilter
 	Verbose      bool
+	// A pointer, because some generators pass themselves by value.
+	skips *importreport.Skips
 }
 
 func ConfigureService(service ServiceGenerator, name string, verbose bool, providerName string) {

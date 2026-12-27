@@ -8,6 +8,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/codepipeline"
 	"github.com/aws/aws-sdk-go-v2/service/codepipeline/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var codepipelineAllowEmptyValues = []string{"tags."}
@@ -78,7 +79,7 @@ func (g *CodePipelineGenerator) InitResources() error {
 const codepipelineSkipReason = "AWS redacts its secret token, and Terraform would overwrite the token"
 
 func (g *CodePipelineGenerator) PostConvertHook() error {
-	return g.SkipRefreshed("aws_codepipeline_webhook", codepipelineSkipReason, func(r *terraformutils.Resource) bool {
+	return g.SkipRefreshed(importreport.ReasonCredential, "aws_codepipeline_webhook", codepipelineSkipReason, func(r *terraformutils.Resource) bool {
 		return r.Item["authentication"] == string(types.WebhookAuthenticationTypeGithubHmac)
 	})
 }

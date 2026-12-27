@@ -15,6 +15,7 @@ import (
 
 	cf "github.com/chenrui333/terraformer/providers/cloudflare/internal/cloudflarev7"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 )
 
@@ -552,7 +553,7 @@ func (g *AccessGenerator) InitResources() error {
 // a credential, and an update replaces the whole application, so Cloudflare
 // would lose it.
 func (g *AccessGenerator) PostConvertHook() error {
-	if err := g.SkipRefreshed("cloudflare_zero_trust_access_application",
+	if err := g.SkipRefreshed(importreport.ReasonCredential, "cloudflare_zero_trust_access_application",
 		"its SCIM credential would be written to configuration and state, or lost in an update",
 		terraformutils.HoldsAny("scim_config.authentication.scheme")); err != nil {
 		return err

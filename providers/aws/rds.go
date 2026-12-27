@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var RDSAllowEmptyValues = []string{"tags."}
@@ -719,7 +720,11 @@ func (g *RDSGenerator) loadRDSGlobalClusters(svc *rdsSDKReader, region string) e
 				continue
 			}
 			if !rdsLocalGlobalCluster(cluster, region) {
-				if err := g.skipResource("rds_global_cluster", resourceName, "requires a stable Aurora writer in "+region); err != nil {
+				reason := importreport.ReasonOwnership
+				if StringValue(cluster.Status) != "available" || cluster.FailoverState != nil && cluster.FailoverState.Status != "" {
+					reason = importreport.ReasonNotReady
+				}
+				if err := g.skipResource(reason, "rds_global_cluster", resourceName, "requires a stable Aurora writer in "+region); err != nil {
 					return err
 				}
 				continue

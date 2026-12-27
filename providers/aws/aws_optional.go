@@ -30,7 +30,7 @@ var awsDenialCodes = []string{
 
 // An exact ID is a request to import this object, not permission to take
 // ownership. Ignore other IDs returned by an unscoped list operation.
-func (s *AWSService) skipResource(kind, id, reason string) error {
+func (s *AWSService) skipResource(reason importreport.Reason, kind, id, detail string) error {
 	kind = normalizeAWSFilterServiceName(kind)
 	exact := false
 	for _, filter := range s.Filter {
@@ -43,9 +43,10 @@ func (s *AWSService) skipResource(kind, id, reason string) error {
 		exact = true
 	}
 	if exact {
-		return importreport.Guidance(fmt.Sprintf("cannot import aws_%s %q: %s", kind, id, reason))
+		return importreport.WithReason(reason, importreport.Guidance(fmt.Sprintf("cannot import aws_%s %q: %s", kind, id, detail)))
 	}
-	log.Printf("Skipping aws_%s %q: %s", kind, id, reason)
+	log.Printf("Skipping aws_%s %q: %s", kind, id, detail)
+	s.CountObjects(reason, "aws_"+kind, 1)
 	return nil
 }
 

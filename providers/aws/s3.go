@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -422,7 +423,7 @@ func (g *S3Generator) addS3BucketNamedConfigurationResource(resources *[]terrafo
 	// All four provider readers split on every colon and require two parts.
 	id := s3BucketNamedConfigurationImportID(bucketName, configurationName)
 	if strings.Contains(configurationName, s3BucketNamedConfigurationIDSeparator) {
-		return g.skipResource(resourceType, id, "the provider cannot import configuration names containing a colon")
+		return g.skipResource(importreport.ReasonUnsupported, resourceType, id, "the provider cannot import configuration names containing a colon")
 	}
 	allowEmpty := S3AllowEmptyValues
 	if resourceType == s3BucketInventoryResourceType {

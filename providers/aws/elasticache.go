@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/elasticache"
@@ -201,7 +202,11 @@ func (g *ElastiCacheGenerator) loadGlobalReplicationGroups(svc *elasticacheSDKRe
 				continue
 			}
 			if primary == "" {
-				if err := g.skipResource("elasticache_global_replication_group", resourceName, "requires a stable primary in "+region); err != nil {
+				reason := importreport.ReasonNotReady
+				if status := StringValue(globalReplicationGroup.Status); status == "available" || status == "primary-only" {
+					reason = importreport.ReasonOwnership
+				}
+				if err := g.skipResource(reason, "elasticache_global_replication_group", resourceName, "requires a stable primary in "+region); err != nil {
 					return err
 				}
 				continue

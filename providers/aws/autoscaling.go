@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
@@ -95,11 +96,11 @@ func (g *AutoScalingGenerator) loadGroups(svc *autoscalingSDKReader, scope map[s
 				continue
 			}
 			if managed := managedNodeGroup(asg.Tags); managed || StringValue(asg.Status) != "" {
-				reason := "group is not in a stable state"
+				reason, detail := importreport.ReasonNotReady, "group is not in a stable state"
 				if managed {
-					reason = "EKS owns this node group and its scaling resources"
+					reason, detail = importreport.ReasonProviderManaged, "EKS owns this node group and its scaling resources"
 				}
-				if err := g.skipScalingGroup(scope, resourceName, reason); err != nil {
+				if err := g.skipScalingGroup(reason, scope, resourceName, detail); err != nil {
 					return err
 				}
 				continue
@@ -143,7 +144,7 @@ func (g *AutoScalingGenerator) loadGroups(svc *autoscalingSDKReader, scope map[s
 	return nil
 }
 
-func (g *AutoScalingGenerator) skipScalingGroup(scope map[string]map[string]bool, group, reason string) error {
+func (g *AutoScalingGenerator) skipScalingGroup(reason importreport.Reason, scope map[string]map[string]bool, group, detail string) error {
 	// Withholding a group also prevents discovery of its selected children.
 	for _, filter := range g.Filter {
 		kind := filter.ServiceName
@@ -152,13 +153,13 @@ func (g *AutoScalingGenerator) skipScalingGroup(scope map[string]map[string]bool
 		}
 		for _, id := range filter.AcceptableValues {
 			if strings.HasPrefix(id, group+"/") {
-				if err := g.skipResource(kind, id, reason); err != nil {
+				if err := g.skipResource(reason, kind, id, detail); err != nil {
 					return err
 				}
 			}
 		}
 	}
-	return g.skipResource("autoscaling_group", group, reason)
+	return g.skipResource(reason, "autoscaling_group", group, detail)
 }
 
 func managedNodeGroup(tags []types.TagDescription) bool {
@@ -186,7 +187,7 @@ func (g *AutoScalingGenerator) loadHooks(svc *autoscalingSDKReader, group string
 	for _, hook := range out.LifecycleHooks {
 		name := StringValue(hook.LifecycleHookName)
 		if strings.HasPrefix(name, "CodeDeploy-managed-automatic-") {
-			if err := g.skipResource("autoscaling_lifecycle_hook", group+"/"+name, "CodeDeploy manages this hook"); err != nil {
+			if err := g.skipResource(importreport.ReasonProviderManaged, "autoscaling_lifecycle_hook", group+"/"+name, "CodeDeploy manages this hook"); err != nil {
 				return err
 			}
 			continue
@@ -232,7 +233,7 @@ func (g *AutoScalingGenerator) loadPolicies(svc *autoscalingSDKReader, group str
 		for _, policy := range page.ScalingPolicies {
 			name := StringValue(policy.PolicyName)
 			if strings.HasPrefix(name, "ECSManagedAutoScalingPolicy-") {
-				if err := g.skipResource("autoscaling_policy", group+"/"+name, "ECS manages this scaling policy"); err != nil {
+				if err := g.skipResource(importreport.ReasonProviderManaged, "autoscaling_policy", group+"/"+name, "ECS manages this scaling policy"); err != nil {
 					return err
 				}
 				continue
@@ -292,7 +293,7 @@ func (g *AutoScalingGenerator) loadLaunchTemplates(config aws.Config) error {
 				reason = "Karpenter owns this launch template"
 			}
 			if reason != "" {
-				if err := g.skipResource("launch_template", id, reason); err != nil {
+				if err := g.skipResource(importreport.ReasonOwnership, "launch_template", id, reason); err != nil {
 					return err
 				}
 				continue
@@ -474,7 +475,7 @@ func (g *AutoScalingGenerator) prepareLaunchTemplates(ctx context.Context) error
 				}
 			}
 			if reason != "" {
-				if err := g.skipResource("launch_template", r.InstanceState.ID, reason); err != nil {
+				if err := g.skipResource(importreport.ReasonUnsupported, "launch_template", r.InstanceState.ID, reason); err != nil {
 					return err
 				}
 				continue
