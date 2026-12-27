@@ -3,6 +3,7 @@
 package terraformoutput
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -26,7 +27,7 @@ func opener(data []byte) func() (io.ReadCloser, error) {
 
 // validateText chooses between both validators like a staged file.
 func validateText(ctx context.Context, name string, data []byte, visit func(*hcl.Block) error) error {
-	if _, ok, err := validateRepeated(ctx, name, opener(data), visit); ok || err != nil {
+	if _, ok, err := validateRepeated(ctx, name, bufio.NewReaderSize(nil, 4*validationChunk), opener(data), visit); ok || err != nil {
 		return err
 	}
 	return validateBlocks(ctx, name, data, visit)
@@ -169,7 +170,7 @@ func TestRepeatedBlocksMatchParser(t *testing.T) {
 			}
 		}
 		var got, want []string
-		sum, ok, err := validateRepeated(t.Context(), "items.tf", opener([]byte(tc.data)), list(&got))
+		sum, ok, err := validateRepeated(t.Context(), "items.tf", bufio.NewReaderSize(nil, 4*validationChunk), opener([]byte(tc.data)), list(&got))
 		if err != nil || ok != tc.repeated {
 			t.Errorf("%s: repeated = %t, %v", name, ok, err)
 		}
@@ -183,7 +184,7 @@ func TestRepeatedBlocksMatchParser(t *testing.T) {
 		}
 	}
 	reads := 0
-	_, _, err := validateRepeated(t.Context(), "items.tf", func() (io.ReadCloser, error) {
+	_, _, err := validateRepeated(t.Context(), "items.tf", bufio.NewReaderSize(nil, 4*validationChunk), func() (io.ReadCloser, error) {
 		reads++
 		return opener([]byte(regular + strings.Repeat(block("d", "1"), reads)))()
 	}, func(*hcl.Block) error { return nil })
@@ -198,7 +199,7 @@ func TestRepeatedBlocksIndexStaysBounded(t *testing.T) {
 		strings.Repeat("\n}\n", 1<<18) + "EOF\n}\n")
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	_, ok, err := validateRepeated(t.Context(), "items.tf", opener(data), func(*hcl.Block) error { return nil })
+	_, ok, err := validateRepeated(t.Context(), "items.tf", bufio.NewReaderSize(nil, 4*validationChunk), opener(data), func(*hcl.Block) error { return nil })
 	runtime.ReadMemStats(&after)
 	if ok || err != nil {
 		t.Fatalf("accepted a heredoc as a repeated block: %v", err)

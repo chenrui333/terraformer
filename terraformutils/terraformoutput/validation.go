@@ -3,6 +3,7 @@
 package terraformoutput
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -177,6 +178,7 @@ func (m *manifest) validate(ctx context.Context, files fs.FS, index *stateIndex)
 		return fmt.Errorf("expected %d resources, got %d in state", count, len(index.addresses))
 	}
 	var buf bytes.Buffer // Holds one file at a time.
+	var lines *bufio.Reader
 	err := fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -213,7 +215,10 @@ func (m *manifest) validate(ctx context.Context, files fs.FS, index *stateIndex)
 			return nil
 		}
 		if info, err := entry.Info(); err == nil && info.Size() > validationChunk && strings.HasSuffix(name, ".tf") {
-			sum, ok, err := validateRepeated(ctx, name, func() (io.ReadCloser, error) { return files.Open(name) }, visit)
+			if lines == nil {
+				lines = bufio.NewReaderSize(nil, 4*validationChunk)
+			}
+			sum, ok, err := validateRepeated(ctx, name, lines, func() (io.ReadCloser, error) { return files.Open(name) }, visit)
 			if ok || err != nil {
 				m.Files[name] = sum
 				return err

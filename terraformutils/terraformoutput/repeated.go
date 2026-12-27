@@ -76,7 +76,7 @@ func shapeOf(name string, data []byte) *blockShape {
 	if end < 0 {
 		return nil
 	}
-	first := data[:end+3]
+	first := bytes.Clone(data[:end+3]) // The shape outlives the buffer.
 	header, body, _ := bytes.Cut(first, []byte("\n"))
 	if !bytes.HasSuffix(header, []byte(`" {`)) {
 		return nil
@@ -112,8 +112,7 @@ var errIrregular = errors.New("not a repeated block")
 
 // scan checks each block of a file and passes on its label, which is valid only
 // during the call, and its line.
-func (s *blockShape) scan(ctx context.Context, src io.Reader, visit func(label []byte, line int) error) error {
-	in := bufio.NewReaderSize(src, 32<<10)
+func (s *blockShape) scan(ctx context.Context, in *bufio.Reader, visit func(label []byte, line int) error) error {
 	number := 0
 	next := func() ([]byte, error) {
 		line, err := in.ReadSlice('\n')
@@ -177,32 +176,29 @@ func unexpectedEnd(err error) error {
 // validateRepeated reads the file twice, one line at a time, and returns its
 // digest. The first pass checks all blocks against the shape of the first one,
 // before the second visits any. So an irregular block can fall back to the
-// regular parser without replaying a visitor or losing diagnostics.
-func validateRepeated(ctx context.Context, name string, open func() (io.ReadCloser, error), visit func(*hcl.Block) error) (string, bool, error) {
-	pass := func(read func(io.Reader) error) (string, error) {
+// regular parser without replaying a visitor or losing diagnostics. The buffer
+// serves all files; it must hold validationChunk bytes, and any whole line.
+func validateRepeated(ctx context.Context, name string, in *bufio.Reader, open func() (io.ReadCloser, error), visit func(*hcl.Block) error) (string, bool, error) {
+	pass := func(read func() error) (string, error) {
 		f, err := open()
 		if err != nil {
 			return "", err
 		}
 		h := sha256.New()
-		err = errors.Join(read(io.TeeReader(f, h)), f.Close())
+		in.Reset(io.TeeReader(f, h))
+		err = errors.Join(read(), f.Close())
 		return fmt.Sprintf("%x", h.Sum(nil)), err
 	}
 	var shape *blockShape
-	_, err := pass(func(src io.Reader) error {
-		first := make([]byte, validationChunk)
-		n, err := io.ReadFull(src, first)
-		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+	sum, err := pass(func() error {
+		first, err := in.Peek(validationChunk)
+		if err != nil && !errors.Is(err, io.EOF) {
 			return err
 		}
-		shape = shapeOf(name, first[:n])
-		return nil
-	})
-	if err != nil || shape == nil {
-		return "", false, err
-	}
-	sum, err := pass(func(src io.Reader) error {
-		return shape.scan(ctx, src, func([]byte, int) error { return nil })
+		if shape = shapeOf(name, first); shape == nil {
+			return errIrregular
+		}
+		return shape.scan(ctx, in, func([]byte, int) error { return nil })
 	})
 	if errors.Is(err, errIrregular) {
 		return "", false, nil
@@ -211,8 +207,8 @@ func validateRepeated(ctx context.Context, name string, open func() (io.ReadClos
 		return "", false, err
 	}
 	block := shape.block
-	again, err := pass(func(src io.Reader) error {
-		return shape.scan(ctx, src, func(label []byte, line int) error {
+	again, err := pass(func() error {
+		return shape.scan(ctx, in, func(label []byte, line int) error {
 			block.Labels[len(block.Labels)-1] = string(label)
 			block.DefRange.Start.Line = line
 			return visit(block)
