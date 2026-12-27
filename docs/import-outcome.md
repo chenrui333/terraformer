@@ -29,6 +29,10 @@ Codes 2 to 7 belong to the [review commands](getting-started.md#automation).
 Both options need at least one service. If `--excludes` removes all of them, the
 command exits 1.
 
+`--report` writes its file for every failure, also if the command stops before
+the import starts, for example because it cannot connect to the target. Only an
+unknown or invalid option leaves no report.
+
 A strict command first discovers and checks every region and project, and then
 publishes. It keeps all of them in memory until then. If one of them is
 incomplete, existing files stay as they were. Without `--strict`, a command

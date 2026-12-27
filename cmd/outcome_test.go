@@ -559,6 +559,70 @@ func TestOutcomeFlags(t *testing.T) {
 	}
 }
 
+// Automation that asked for a report must be able to read why nothing started.
+func TestReportOfEarlyFailures(t *testing.T) {
+	quietLog(t)
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	sample := providers[0]
+	name := sample.create().GetName()
+	valid := []string{"import", sample.key, "--resources=canary", "--filter=canary=canary-id", "--path-pattern=canary/{service}"}
+	for _, tc := range []struct {
+		name     string
+		ctx      context.Context
+		args     []string
+		err      string
+		provider string
+		command  string
+		reason   importreport.Reason
+	}{
+		{"missing service", t.Context(), []string{"import", sample.key}, "resources", name, importreport.CommandImport, importreport.ReasonOperatorInput},
+		{"cancelled", cancelled, valid, "canceled", name, importreport.CommandImport, importreport.ReasonCancelled},
+		{"cancelled plan", cancelled, append([]string{"plan"}, valid[1:]...), "canceled", name, importreport.CommandPlan, importreport.ReasonCancelled},
+		{"strict replay", t.Context(), []string{"import", "plan", "canary.json", "--strict"}, "--strict checks", "unrecognized", importreport.CommandReplay, importreport.ReasonOperatorInput},
+	} {
+		for _, format := range []string{reportOutcome, reportEvents} {
+			run := &importRun{}
+			root := newCmdRoot(run)
+			root.SetErr(io.Discard)
+			path := filepath.Join(t.TempDir(), "report.json")
+			root.SetArgs(append(slices.Clone(tc.args), "--report="+path, "--report-format="+format))
+			if err := run.end(root.ExecuteContext(tc.ctx)); err == nil || !strings.Contains(err.Error(), tc.err) {
+				t.Errorf("%s: got %v", tc.name, err)
+				continue
+			}
+			data := savedFile(t, path)
+			if format == reportEvents {
+				if run.report.Summary().ServicesFailed != 1 || !strings.Contains(string(data), `"status": "failed"`) {
+					t.Errorf("%s: got events %s", tc.name, data)
+				}
+				continue
+			}
+			s := schematest.Read(t, "../docs/schemas/import-outcome-v1.schema.json")
+			for _, problem := range s.Validate(string(data)) {
+				t.Errorf("%s: the outcome does not match its schema: %s", tc.name, problem)
+			}
+			var o importreport.Outcome
+			if err := json.Unmarshal(data, &o); err != nil {
+				t.Fatal(err)
+			}
+			if o.Complete || o.Published || o.Command != tc.command || len(o.Scopes) != 1 || o.Scopes[0].Provider != tc.provider ||
+				len(o.Scopes[0].Reasons) != 1 || o.Scopes[0].Reasons[0].Code != tc.reason || strings.Contains(string(data), "canary") {
+				t.Errorf("%s: got %s", tc.name, data)
+			}
+		}
+	}
+	// A list of services and an invalid flag are not imports.
+	run := &importRun{}
+	root := newCmdRoot(run)
+	path := filepath.Join(t.TempDir(), "report.json")
+	root.SetArgs([]string{"import", sample.key, "--report=" + path, "--unknown"})
+	root.SetErr(io.Discard)
+	if err := run.end(root.Execute()); err == nil || run.report != nil {
+		t.Errorf("an unparsed command has a report: %v", err)
+	}
+}
+
 type partialCatalogProvider struct{ outcomeProvider }
 
 func (*partialCatalogProvider) UnreadCatalog() int { return 2 }
