@@ -128,10 +128,15 @@ func TestInventoryResolverOwnershipAndLinks(t *testing.T) {
 		}, map[string]string{resolverIn: "account caller-account", "rslvr-out-0123456789abcdef0": "unknown not-active", "rslvr-out-0123456789abcdef1": "unknown owner-unverified"},
 			inferred("security-group", "aws_security_group", "sg-12345678")},
 		{"aws_route53_resolver_rule", []string{
-			`{"Id":"` + resolverRule + `","OwnerId":"123456789012","Status":"COMPLETE","RuleType":"FORWARD","ResolverEndpointId":"` + resolverIn + `"}`,
+			`{"Id":"` + resolverRule + `","OwnerId":"123456789012","Status":"COMPLETE","ShareStatus":"NOT_SHARED","RuleType":"FORWARD","ResolverEndpointId":"` + resolverIn + `"}`,
+			// AWS documents the owner as the account a rule is shared with.
+			`{"Id":"rslvr-rr-0123456789abcdef2","OwnerId":"123456789012","Status":"COMPLETE","ShareStatus":"SHARED_WITH_ME"}`,
+			`{"Id":"rslvr-rr-0123456789abcdef3","OwnerId":"222222222222","Status":"COMPLETE","ShareStatus":"SHARED_BY_ME"}`,
+			`{"Id":"rslvr-rr-0123456789abcdef4","OwnerId":"123456789012","Status":"COMPLETE"}`,
 			`{"Id":"rslvr-rr-0123456789abcdef1","OwnerId":"222222222222","Status":"COMPLETE","ShareStatus":"SHARED_WITH_ME"}`,
 			`{"Id":"rslvr-autodefined-rr-internet-resolver","OwnerId":"Route 53 Resolver","Status":"COMPLETE","RuleType":"RECURSIVE"}`,
-		}, map[string]string{resolverRule: "account caller-account", "rslvr-rr-0123456789abcdef1": "external foreign-account", "rslvr-autodefined-rr-internet-resolver": "external provider-managed"},
+		}, map[string]string{resolverRule: "account caller-account", "rslvr-rr-0123456789abcdef1": "external foreign-account", "rslvr-autodefined-rr-internet-resolver": "external provider-managed",
+			"rslvr-rr-0123456789abcdef2": "external shared-with-caller", "rslvr-rr-0123456789abcdef3": "account caller-account", "rslvr-rr-0123456789abcdef4": "unknown owner-unverified"},
 			inventory.Link{Relation: "endpoint", Type: "aws_route53_resolver_endpoint", ID: resolverIn, Account: "123456789012"}},
 		{"aws_route53_resolver_rule_association", []string{
 			`{"Id":"rslvr-rrassoc-0123456789abcdef0","ResolverRuleId":"` + resolverRule + `","VPCId":"vpc-12345678","Status":"COMPLETE"}`,

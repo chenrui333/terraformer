@@ -46,7 +46,7 @@ terraformer inventory aws --profile audit --region us-east-1 --types aws_vpc,aws
 | Type | Read permissions | What the scan records |
 | --- | --- | --- |
 | `aws_route53_resolver_endpoint` | `route53resolver:ListResolverEndpoints` | Status, direction, address type, protocols, number of addresses and metric flags. Links to the VPC and security groups. No addresses. |
-| `aws_route53_resolver_rule` | `route53resolver:ListResolverRules` | Status, type, domain name, sharing and number of forwarding targets, not their addresses. Rules that another account shares are external, and so are the rules that AWS defines. |
+| `aws_route53_resolver_rule` | `route53resolver:ListResolverRules` | Status, type, domain name, sharing and number of forwarding targets, not their addresses. Rules that another account shares are external, and so are the rules that AWS defines. `share_status` decides this, because AWS documents the reported owner as the account that a rule is shared with. |
 | `aws_route53_resolver_rule_association` | `route53resolver:ListResolverRuleAssociations` | Status, with links to the rule and VPC. |
 | `aws_route53_resolver_query_log_config` | `route53resolver:ListResolverQueryLogConfigs` | Status, sharing and destination service. Links to a log group; a bucket ARN names no account or region. |
 | `aws_route53_resolver_query_log_config_association` | `route53resolver:ListResolverQueryLogConfigAssociations` | Status, with links to the configuration and VPC. |

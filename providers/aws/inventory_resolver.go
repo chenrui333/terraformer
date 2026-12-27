@@ -167,8 +167,16 @@ func (s resolverScope) endpoint(v *types.ResolverEndpoint) {
 
 func (s resolverScope) rule(v *types.ResolverRule) {
 	owner, managed := aws.ToString(v.OwnerId), route53ResolverRuleSystemDefined(v)
-	if managed {
+	sharedWithCaller := v.ShareStatus == types.ShareStatusSharedWithMe
+	// AWS documents OwnerId as the account that a rule is shared with, so the
+	// caller's own ID proves ownership only together with the share status.
+	switch {
+	case managed:
 		owner = "" // The service writes its own name here.
+	case v.ShareStatus == types.ShareStatusSharedByMe:
+		owner = s.account
+	case v.ShareStatus != types.ShareStatusNotShared && owner == s.account:
+		owner = ""
 	}
 	fields := map[string]string{"status": string(v.Status), "rule_type": string(v.RuleType), "domain_name": aws.ToString(v.DomainName), "share_status": string(v.ShareStatus)}
 	// Only forwarding rules have targets. Their addresses are not recorded.
@@ -179,6 +187,9 @@ func (s resolverScope) rule(v *types.ResolverRule) {
 	}
 	r := s.item(v.Id, owner, managed, fields)
 	r.Name = aws.ToString(v.Name)
+	if sharedWithCaller && owner == "" && !managed {
+		r.Ownership, r.Evidence = "external", []string{"shared-with-caller"}
+	}
 	networkActive(r, v.Status == types.ResolverRuleStatusComplete)
 	networkLink(r, "endpoint", route53ResolverEndpointResourceType, aws.ToString(v.ResolverEndpointId), owner)
 }

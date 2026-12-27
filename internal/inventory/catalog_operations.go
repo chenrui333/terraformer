@@ -15,7 +15,8 @@ func init() {
 
 	// AWS services and Organizations add a prefix to the plans they manage.
 	Register("aws_backup_plan", Capability{Service: "backup", StateID: lazyregexp.New(`^(?:[a-z]+/)*` + uuid + `$`), Fields: []string{"rule_count", "copy_action_count", "continuous_backup_rule_count", "delete_after_days", "cold_storage_after_days"}})
-	Register("aws_backup_selection", Capability{Service: "backup", StateID: lazyregexp.New(`^` + uuid + `$`), Fields: []string{"resource_count", "excluded_resource_count", "tag_condition_count", "all_resources"}})
+	// AWS documents no format for selection IDs, so allow the same prefix.
+	Register("aws_backup_selection", Capability{Service: "backup", StateID: lazyregexp.New(`^(?:[a-z]+/)*` + uuid + `$`), Fields: []string{"resource_count", "excluded_resource_count", "tag_condition_count", "all_resources"}})
 	Register("aws_backup_vault_lock_configuration", Capability{Service: "backup", StateID: lazyregexp.New(`^[A-Za-z0-9_-]{2,50}$`), Fields: []string{"min_retention_days", "max_retention_days", "compliance_mode"}})
 
 	// State records only the resource ID of a target and only the name of a

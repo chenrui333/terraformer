@@ -205,6 +205,26 @@ func TestInventoryBackupSelections(t *testing.T) {
 	}
 }
 
+// AWS documents no format for selection IDs. Accept the prefix that the ID of
+// the plan has, so that a managed plan does not leave the scan incomplete.
+func TestInventoryManagedBackupSelections(t *testing.T) {
+	const plan = "aws/efs/" + planID
+	for _, id := range []string{selectionID, "aws/efs/" + selectionID} {
+		c := dataScan(t, "aws_backup_selection", func(r *http.Request) (*http.Response, error) {
+			switch strings.TrimSuffix(r.URL.Path, "/") {
+			case "/backup/plans":
+				return sqsDiscoveryResponse(200, `{"BackupPlansList":[{"BackupPlanId":"`+plan+`","BackupPlanArn":"`+planARN+plan+`"}]}`)
+			case "/backup/plans/" + plan + "/selections":
+				return sqsDiscoveryResponse(200, `{"BackupSelectionsList":[{"BackupPlanId":"`+plan+`","SelectionId":"`+id+`","IamRoleArn":"arn:aws:iam::123456789012:role/backup"}]}`)
+			}
+			return sqsDiscoveryResponse(200, `{"BackupSelection":{"Resources":[]}}`)
+		})
+		if c.Status != inventory.Complete || len(c.Resources) != 1 || c.Resources[0].ID != id || c.Resources[0].Ownership != "external" {
+			t.Errorf("%s: %+v", id, c)
+		}
+	}
+}
+
 func TestInventoryVaultLocks(t *testing.T) {
 	vault := func(name, rest string) string {
 		return `{"BackupVaultName":"` + name + `","BackupVaultArn":"arn:aws:backup:us-east-1:123456789012:backup-vault:` + name + `","VaultType":"BACKUP_VAULT"` + rest + `}`
