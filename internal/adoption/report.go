@@ -196,13 +196,13 @@ type key struct{ typ, id string }
 
 func identity(typ, id string) key {
 	switch typ {
-	case "aws_iam_role":
+	case "aws_iam_role", "aws_iam_user", "aws_iam_group":
 		id = strings.ToLower(id)
 	case "aws_iam_role_policy_attachment", "aws_iam_user_policy_attachment", "aws_iam_group_policy_attachment":
 		name, policy, _ := strings.Cut(id, "/")
 		id = strings.ToLower(name) + "/" + policy
-	case "aws_iam_role_policy":
-		// Role names ignore case. Inline policy names do not.
+	case "aws_iam_role_policy", "aws_iam_user_policy", "aws_iam_group_policy":
+		// Role, user and group names ignore case. Inline policy names do not.
 		role, policy, _ := strings.Cut(id, ":")
 		id = strings.ToLower(role) + ":" + policy
 	case "aws_autoscaling_policy":
@@ -250,6 +250,7 @@ type comparison struct {
 	iamPartition   string
 	coverage       map[string]string
 	aggregates     bool
+	listed         map[key]bool // variants that a complete scan always observes
 }
 
 func numbered(raw string, count int) (int, string, error) {
@@ -491,7 +492,7 @@ func (c *comparison) reconcile() error {
 		f.classify()
 		if f.Status == "absent" {
 			switch {
-			case positiveMatchOnly(k.typ):
+			case positiveMatchOnly(k.typ) && !c.listed[k]:
 				c.report.Unsupported += len(owners)
 				f.Status = "unsupported"
 			case unmatchedInventory[k.typ]:

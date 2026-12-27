@@ -4,6 +4,7 @@ package adoption
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"strconv"
@@ -53,6 +54,9 @@ type parts struct {
 	Grantee     string `json:"principal_arn"`
 	Function    string `json:"function_arn"`
 	Qualifier   string `json:"qualifier"`
+	Namespace   string `json:"service_namespace"`
+	Scaled      string `json:"resource_id"`
+	Dimension   string `json:"scalable_dimension"`
 }
 
 // Complete means the collector finished, not that every variant retained
@@ -63,11 +67,19 @@ func positiveMatchOnly(typ string) bool {
 		// PendingConfirmation hides ARNs already returned to the provider.
 		return true
 	case "aws_ec2_fleet":
-		// DescribeFleets without IDs omits instant fleets.
+		// DescribeFleets without IDs omits instant fleets. See listedFleet.
 		return true
-	case "aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration", "aws_s3_bucket_policy", "aws_s3_bucket_lifecycle_configuration":
+	case "aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration", "aws_s3_bucket_policy", "aws_s3_bucket_lifecycle_configuration",
+		"aws_s3_bucket_notification", "aws_s3_bucket_logging", "aws_s3_bucket_cors_configuration", "aws_s3_bucket_object_lock_configuration":
 		// ListBuckets excludes directory buckets. Never-versioned buckets
 		// have no observation even though the provider retains Disabled.
+		return true
+	case "aws_lambda_alias", "aws_lambda_function_url":
+		// Coverage relies on Lambda's function count. AWS does not say how
+		// quickly that count follows a new function.
+		return true
+	case "aws_s3_access_point":
+		// Access points for directory buckets have a separate list.
 		return true
 	case "aws_ram_principal_association", "aws_ram_resource_association":
 		// Only ASSOCIATED members of active standard shares are listed.
@@ -85,6 +97,20 @@ func positiveMatchOnly(typ string) bool {
 		return true
 	}
 	return false
+}
+
+// listedFleet reports whether a complete scan would show this fleet if it still
+// existed. Only instant fleets are missing from the list, whatever their state.
+func listedFleet(raw []byte) bool {
+	var projection struct {
+		Attributes struct {
+			Type string `json:"type"`
+		} `json:"attributes"`
+	}
+	if json.Unmarshal(raw, &projection) != nil {
+		return false
+	}
+	return projection.Attributes.Type == "maintain" || projection.Attributes.Type == "request"
 }
 
 const conflict = ambiguousOwnership("conflicting composite identity or scope")
@@ -105,12 +131,14 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 		}
 	case "aws_eks_pod_identity_association", "aws_autoscaling_schedule", "aws_ecs_task_definition",
 		"aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration", "aws_s3_bucket_lifecycle_configuration",
+		"aws_s3_bucket_logging", "aws_s3_bucket_cors_configuration", "aws_s3_bucket_object_lock_configuration",
 		"aws_ec2_transit_gateway_route", "aws_ec2_transit_gateway_route_table_association", "aws_ec2_transit_gateway_route_table_propagation",
 		"aws_iam_role_policy_attachment", "aws_iam_user_policy_attachment", "aws_iam_group_policy_attachment",
 		"aws_ram_principal_association", "aws_ram_resource_association", "aws_route53_record",
 		"aws_sqs_queue", "aws_cloudwatch_event_rule", "aws_autoscaling_policy",
 		"aws_lb_target_group_attachment", "aws_vpc_endpoint_service_allowed_principal",
-		"aws_lambda_function_url", "aws_ecs_cluster_capacity_providers":
+		"aws_lambda_function_url", "aws_ecs_cluster_capacity_providers",
+		"aws_appautoscaling_target", "aws_appautoscaling_policy":
 	default:
 		return i.directKey(typ, s)
 	}
@@ -133,6 +161,8 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 		return i.registrationKey(a, p, s, partition)
 	case "aws_lambda_function_url":
 		return i.functionURLKey(a.Function, a.Qualifier, s)
+	case "aws_appautoscaling_target", "aws_appautoscaling_policy":
+		return i.scalingKey(typ, a, p, s)
 	case "aws_ecs_cluster_capacity_providers":
 		// The importer accepts a cluster ARN and leaves it as the state ID.
 		name := strings.TrimPrefix(id, s.arn("ecs")+"cluster/")
@@ -187,7 +217,8 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 			return "", conflict
 		}
 		return arn, nil
-	case "aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration", "aws_s3_bucket_lifecycle_configuration":
+	case "aws_s3_bucket_versioning", "aws_s3_bucket_server_side_encryption_configuration", "aws_s3_bucket_lifecycle_configuration",
+		"aws_s3_bucket_logging", "aws_s3_bucket_cors_configuration", "aws_s3_bucket_object_lock_configuration":
 		bucket, owner, suffix := strings.Cut(id, ",")
 		if suffix && owner != s.Account || conflicts(a.Expected, s.Account) || conflicts(p.Expected, s.Account) || conflicts(a.Bucket, bucket) || conflicts(p.Bucket, bucket) {
 			return "", conflict

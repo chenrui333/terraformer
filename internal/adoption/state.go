@@ -441,6 +441,10 @@ func (c *comparison) addState(data []byte, n int) error {
 		if r.Type == "aws_rds_cluster_instance" && scanDB && !scanMembers {
 			typ = "aws_db_instance"
 		}
+		legacyRule := bound && r.Type == "aws_security_group_rule" && c.scansGroupRules()
+		if legacyRule {
+			typ = groupRuleTypes["ingress"] // Each instance names its direction.
+		}
 		spec, ok := inventory.Lookup(typ)
 		if !ok || spec.StateID == nil {
 			c.report.Unsupported += len(r.Instances)
@@ -520,6 +524,17 @@ func (c *comparison) addState(data []byte, n int) error {
 			if spec.Global != (s.Region == "global") || !i.matches(s, typ, bound, &c.iamPartition) {
 				return ambiguousOwnership("missing or conflicting identity or scope; verify state and --bind")
 			}
+			typ := typ
+			if legacyRule {
+				if typ = i.groupRule(raw); typ == "" {
+					if s == current {
+						c.report.Unsupported++
+					} else {
+						c.report.OutOfScope++
+					}
+					continue
+				}
+			}
 			stateID, err := i.stateKey(raw, typ, s, &c.iamPartition)
 			if err != nil {
 				return err
@@ -564,7 +579,7 @@ func (c *comparison) addState(data []byte, n int) error {
 			}
 			if i.variants != nil {
 				if s == current {
-					stateID = c.observedVariant(typ, i.variants)
+					stateID = c.observedVariant(typ, i.Attributes.ID, i.variants)
 				} else if validID(typ, stateID) {
 					// The other side can look up any of these observations.
 					for _, id := range i.variants[1:] {
@@ -586,6 +601,12 @@ func (c *comparison) addState(data []byte, n int) error {
 					c.unmatchedState[typ] = true
 				}
 				continue
+			}
+			if typ == "aws_ec2_fleet" && listedFleet(raw) {
+				if c.listed == nil {
+					c.listed = make(map[key]bool)
+				}
+				c.listed[identity(typ, stateID)] = true
 			}
 			c.recordOwner(s, identity(typ, stateID), owner, i.variants...)
 		}
