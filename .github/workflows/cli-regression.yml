@@ -5,8 +5,7 @@ on:
       - 'main.go'
       - 'cmd/**'
       - 'internal/**'
-      - 'providers/aws/**'
-      - 'providers/kubernetes/**'
+      - 'providers/**'
       - 'terraformutils/**'
       - 'build/**'
       - 'tests/cli/**'
@@ -16,6 +15,8 @@ on:
       - 'go.mod'
       - 'go.sum'
       - '.github/actions/setup-preflight-go/**'
+      - '.github/scripts/check-aws-readers.*'
+      - '.github/scripts/check-reflection.awk'
       - '.github/scripts/smoke-review.py'
       - '.github/workflows/cli-regression.yml'
   workflow_dispatch:
@@ -53,6 +54,10 @@ jobs:
         run: |
           go build -ldflags='-s -w' -o "$RUNNER_TEMP/terraformer" .
           bash tests/cli/workflow.sh "$RUNNER_TEMP/terraformer" default
+      # One reflective method lookup anywhere keeps every SDK method.
+      - name: Check method pruning in the full CLI
+        if: matrix.selection == 'default'
+        run: bash .github/scripts/check-aws-readers.sh all
       - name: Compare review commands without network access
         if: matrix.selection == 'default'
         run: |

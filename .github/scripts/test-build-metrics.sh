@@ -85,12 +85,45 @@ assert_budget_failure() {
   fi
   grep -Fq "$1" "$fixture/log"
 }
-budget_samples 3600000 20000
+budget_samples 600000 5800
 measure check-allocations
-budget_samples 3600001 20000
+budget_samples 600001 5800
 assert_budget_failure 'B/op exceeds'
-budget_samples 3600000 20001
+budget_samples 600000 5801
 assert_budget_failure 'allocs/op exceeds'
 sed '$d' "$fixture/benchmarks.txt" > "$fixture/new"
 mv "$fixture/new" "$fixture/benchmarks.txt"
 assert_budget_failure 'expected five valid'
+
+# The pull request check runs only the budgeted fixtures and fails with them.
+budget_samples 600000 5800
+mkdir "$fixture/bin"
+cat > "$fixture/bin/go" <<EOF2
+#!/usr/bin/env bash
+printf '%s\n' "\$*" > "$fixture/args"
+cat "$fixture/samples"
+exit "\$(cat "$fixture/status")"
+EOF2
+chmod +x "$fixture/bin/go"
+mv "$fixture/benchmarks.txt" "$fixture/samples"
+echo 0 > "$fixture/status"
+PATH="$fixture/bin:$PATH" measure allocations
+for name in ConnectServices FilterCleanup ReplayPublication SecurityGroupDenseCycleDetection; do
+  grep -Fq "Benchmark$name" "$fixture/args"
+done
+if grep -Fq PrintTfState "$fixture/args"; then exit 1; fi
+echo 1 > "$fixture/status"
+if PATH="$fixture/bin:$PATH" measure allocations > "$fixture/log" 2>&1; then
+  echo 'unexpectedly accepted a failed benchmark run' >&2
+  exit 1
+fi
+# The log is the only place that shows why.
+grep -Fq BenchmarkFilterCleanup "$fixture/log"
+
+# A package list without a final newline must not lose its last package.
+mkdir -p "$fixture/.github/scripts"
+printf './first\n./last' > "$fixture/.github/scripts/pr-core-packages.txt"
+echo 0 > "$fixture/status"
+core_test="$PWD/.github/scripts/pr-core-test.sh"
+(cd "$fixture" && PATH="$fixture/bin:$PATH" bash "$core_test" > "$fixture/log")
+grep -Fxq 'test ./first ./last -count=1' "$fixture/args"
