@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"errors"
+	"log"
 	"maps"
 	"slices"
 	"strings"
@@ -164,8 +165,8 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 			if err := seen.check("DescribeFlowLogs", page.NextToken, false); err != nil {
 				return err
 			}
-			for _, log := range page.FlowLogs {
-				target := aws.ToString(log.ResourceId)
+			for _, flow := range page.FlowLogs {
+				target := aws.ToString(flow.ResourceId)
 				if _, owned := vpcs[target]; !owned {
 					// The account's own subnets, interfaces and gateways have
 					// flow logs too. Only a VPC that is missing from the
@@ -177,15 +178,15 @@ func (g *vpcNetworkGenerator) discover(svc *ec2SDKReader, account, region string
 					case strings.HasPrefix(target, "vpc-"):
 						reason = importreport.ReasonOwnership
 					}
-					if err := g.skipResource(reason, flowKind, aws.ToString(log.FlowLogId), "only logs on available, account-owned VPCs can be imported"); err != nil {
+					if err := g.skipResource(reason, flowKind, aws.ToString(flow.FlowLogId), "only logs on available, account-owned VPCs can be imported"); err != nil {
 						return err
 					}
 					continue
 				}
-				if aws.ToString(log.FlowLogStatus) == "ACTIVE" && log.TrafficType != "" && (aws.ToString(log.LogDestination) != "" || log.LogDestinationType == types.LogDestinationTypeCloudWatchLogs && aws.ToString(log.LogGroupName) != "") {
-					g.add(flowKind, aws.ToString(log.FlowLogId))
+				if aws.ToString(flow.FlowLogStatus) == "ACTIVE" && flow.TrafficType != "" && (aws.ToString(flow.LogDestination) != "" || flow.LogDestinationType == types.LogDestinationTypeCloudWatchLogs && aws.ToString(flow.LogGroupName) != "") {
+					g.add(flowKind, aws.ToString(flow.FlowLogId))
 				} else {
-					g.CountSkipped(importreport.ReasonNotReady, flowKind, aws.ToString(log.FlowLogId))
+					g.CountSkipped(importreport.ReasonNotReady, flowKind, aws.ToString(flow.FlowLogId))
 				}
 			}
 		}
@@ -244,9 +245,14 @@ func (g *vpcNetworkGenerator) dhcp(svc *ec2SDKReader, account, region string, id
 				continue
 			}
 			if id == "" || !customDHCP(option.DhcpConfigurations, region) {
-				if sets {
-					// A user can have created a set with the default values.
+				switch {
+				case !sets || id == "":
+				case !knownDHCP(option.DhcpConfigurations):
 					g.countKept(importreport.ReasonUnsupported, dhcpKind, id)
+				default:
+					// AWS creates one in each Region. You can delete it and create the same.
+					log.Printf("Skipping %s %s: it has default values, and EC2 does not say if AWS or you created it", dhcpKind, id)
+					g.countKept(importreport.ReasonOperatorInput, dhcpKind, id)
 				}
 				continue
 			}
@@ -267,6 +273,17 @@ func (g *vpcNetworkGenerator) dhcp(svc *ec2SDKReader, account, region string, id
 		}
 	}
 	return nil
+}
+
+// knownDHCP reports whether the provider can express every option of a set.
+func knownDHCP(config []types.DhcpConfiguration) bool {
+	return !slices.ContainsFunc(config, func(option types.DhcpConfiguration) bool {
+		switch aws.ToString(option.Key) {
+		case "domain-name", "domain-name-servers", "ntp-servers", "netbios-name-servers", "netbios-node-type", "ipv6-address-preferred-lease-time":
+			return false
+		}
+		return true
+	})
 }
 
 // EC2 has no default flag for DHCP sets. Only claim a set with demonstrably

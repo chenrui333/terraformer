@@ -3,8 +3,10 @@
 package kubernetes
 
 import (
+	"slices"
 	"testing"
 
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/zclconf/go-cty/cty"
@@ -53,11 +55,15 @@ func TestSecretDataInitResources(t *testing.T) {
 		},
 	)
 
-	service := &SecretData{}
+	service, skips := &SecretData{}, &importreport.Skips{}
+	service.CollectSkips(skips)
 	if err := service.initResources(client); err != nil {
 		t.Fatalf("initResources() error = %v", err)
 	}
 
+	if want := (importreport.Skip{Reason: importreport.ReasonUnsupported, Type: secretDataTerraformType, Objects: 1}); !slices.Contains(skips.All(), want) {
+		t.Errorf("counted %v, want the binary Secret as %v", skips.All(), want)
+	}
 	if len(service.Resources) != 1 {
 		t.Fatalf("Resources len = %d, want 1", len(service.Resources))
 	}
