@@ -12,13 +12,6 @@ type ResourceGenerator struct {
 	OpalService
 }
 
-func opalResourceNameSuffix(resourceID string) string {
-	if len(resourceID) > 8 {
-		return resourceID[:8]
-	}
-	return resourceID
-}
-
 func (g *ResourceGenerator) createResources(opalResources []*opalsdk.Resource) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
 	opalResourceByID := make(map[string]*opalsdk.Resource)
@@ -33,7 +26,6 @@ func (g *ResourceGenerator) createResources(opalResources []*opalsdk.Resource) (
 		opalResourceByID[resourceID] = resource
 	}
 
-	seenNames := make(map[string]int)
 	for _, resource := range opalResources {
 		resourceID, err := opalRequiredString("opal_resource", "resource_id", resource.ResourceId)
 		if err != nil {
@@ -57,11 +49,9 @@ func (g *ResourceGenerator) createResources(opalResources []*opalsdk.Resource) (
 			tfname = fmt.Sprintf("%s_%s", opalResourceDisplayName(parentAccount.Name, parentID), tfname)
 		}
 
-		tfname = opalUniqueResourceNameWithSuffix(tfname, opalResourceNameSuffix(resourceID), seenNames)
-
 		resources = append(resources, terraformutils.NewSimpleResource(
 			resourceID,
-			tfname,
+			normalizeResourceName(tfname),
 			"opal_resource",
 			"opal",
 			[]string{},

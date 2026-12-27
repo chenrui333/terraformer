@@ -3,6 +3,8 @@
 package opal
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -184,42 +186,31 @@ func TestOpalCreateResourcesRequiresIDs(t *testing.T) {
 	}
 }
 
-func TestOpalUniqueResourceNameDeduplicatesFallbackNames(t *testing.T) {
-	resources, err := (&GroupGenerator{}).createResources([]opalsdk.Group{
+func TestOpalNamesDoNotDependOnOrder(t *testing.T) {
+	groups := []opalsdk.Group{
 		{GroupId: "first-group", Name: opalStringPtr("Engineering")},
 		{GroupId: "second-group", Name: opalStringPtr("Engineering")},
-	}, map[string]int{})
-	if err != nil {
-		t.Fatalf("expected no error: %v", err)
+		{GroupId: "third-group", Name: opalStringPtr("Engineering 2")},
 	}
-	if len(resources) != 2 {
-		t.Fatalf("resources len = %d, want 2", len(resources))
+	names := func() map[string]string {
+		resources, err := (&GroupGenerator{}).createResources(groups)
+		if err != nil {
+			t.Fatal(err)
+		}
+		terraformutils.SeparateAddresses(resources)
+		names := map[string]string{}
+		for _, r := range resources {
+			names[r.InstanceState.ID] = r.ResourceName
+		}
+		return names
 	}
-	wantFirstName := terraformutils.TfSanitize("engineering")
-	if resources[0].ResourceName != wantFirstName {
-		t.Fatalf("first resource name = %q, want %q", resources[0].ResourceName, wantFirstName)
+	want := names()
+	if want["first-group"] == want["second-group"] || want["third-group"] != terraformutils.TfSanitize("engineering_2") {
+		t.Fatalf("got %v", want)
 	}
-	wantSecondName := terraformutils.TfSanitize("engineering_2")
-	if resources[1].ResourceName != wantSecondName {
-		t.Fatalf("second resource name = %q, want %q", resources[1].ResourceName, wantSecondName)
-	}
-}
-
-func TestOpalUniqueResourceNameAvoidsGeneratedNameCollision(t *testing.T) {
-	resources, err := (&GroupGenerator{}).createResources([]opalsdk.Group{
-		{GroupId: "first-group", Name: opalStringPtr("Engineering")},
-		{GroupId: "second-group", Name: opalStringPtr("Engineering 2")},
-		{GroupId: "third-group", Name: opalStringPtr("Engineering")},
-	}, map[string]int{})
-	if err != nil {
-		t.Fatalf("expected no error: %v", err)
-	}
-	if len(resources) != 3 {
-		t.Fatalf("resources len = %d, want 3", len(resources))
-	}
-	wantName := terraformutils.TfSanitize("engineering_3")
-	if resources[2].ResourceName != wantName {
-		t.Fatalf("third resource name = %q, want %q", resources[2].ResourceName, wantName)
+	slices.Reverse(groups)
+	if got := names(); !maps.Equal(got, want) {
+		t.Errorf("got %v in another order, want %v", got, want)
 	}
 }
 

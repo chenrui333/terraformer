@@ -12,7 +12,7 @@ type OwnerGenerator struct {
 	OpalService
 }
 
-func (g *OwnerGenerator) createResources(owners []opalsdk.Owner, countByName map[string]int) ([]terraformutils.Resource, error) {
+func (g *OwnerGenerator) createResources(owners []opalsdk.Owner) ([]terraformutils.Resource, error) {
 	resources := []terraformutils.Resource{}
 
 	for _, owner := range owners {
@@ -20,7 +20,7 @@ func (g *OwnerGenerator) createResources(owners []opalsdk.Owner, countByName map
 		if err != nil {
 			return nil, err
 		}
-		name := opalUniqueResourceName(opalResourceDisplayName(owner.Name, resourceID), countByName)
+		name := normalizeResourceName(opalResourceDisplayName(owner.Name, resourceID))
 
 		resources = append(resources, terraformutils.NewSimpleResource(
 			resourceID,
@@ -45,10 +45,8 @@ func (g *OwnerGenerator) InitResources() error {
 		return fmt.Errorf("unable to list opal owners: %w", err)
 	}
 
-	countByName := make(map[string]int)
-
 	for {
-		resources, err := g.createResources(owners.Results, countByName)
+		resources, err := g.createResources(owners.Results)
 		if err != nil {
 			return err
 		}
