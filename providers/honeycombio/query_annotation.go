@@ -29,7 +29,7 @@ func (g *QueryAnnotationGenerator) InitResources() error {
 			}
 
 			dataset := boardQueryDataset(query)
-			if _, exists := g.datasets[dataset]; exists {
+			if g.selectsDataset(dataset) {
 				g.Resources = append(g.Resources, terraformutils.NewResource(
 					query.QueryAnnotationID,
 					query.QueryAnnotationID,

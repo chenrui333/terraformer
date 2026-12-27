@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -89,6 +90,46 @@ func TestFlexibleBoardDiscovery(t *testing.T) {
 		if tc.want == "B1" {
 			checkBoardText(t, g)
 		}
+	}
+}
+
+// Datasets can share a name, and a board can refer to one by name or slug.
+func TestBoardQueriesFindDataset(t *testing.T) {
+	t.Setenv("HONEYCOMBIO_DEBUG", "false")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/1/datasets":
+			_, _ = fmt.Fprint(w, `[{"slug":"api-logs","name":"API Logs"},{"slug":"api-logs-2","name":"API Logs"}]`)
+		case "/1/boards":
+			_, _ = fmt.Fprint(w, `[{"type":"flexible","id":"B1","name":"Name","panels":[{"type":"query","query_panel":{"dataset":"API Logs","query_id":"Q1","query_annotation_id":"A1"}}]},
+				{"type":"flexible","id":"B2","name":"Slug","panels":[{"type":"query","query_panel":{"dataset":"api-logs-2","query_id":"Q2","query_annotation_id":"A2"}}]},
+				{"type":"classic","id":"B3","name":"Classic"}]`)
+		default:
+			_, _ = fmt.Fprint(w, `[]`)
+		}
+	}))
+	defer server.Close()
+	boards, queries, annotations, datasets := &BoardGenerator{}, &QueryGenerator{}, &QueryAnnotationGenerator{}, &DatasetGenerator{}
+	for want, g := range map[string]terraformutils.ServiceGenerator{"[B1 B2]": boards, "[Q1 Q2]": queries, "[A1 A2]": annotations, "[api-logs api-logs-2]": datasets} {
+		g.SetProviderName("honeycombio")
+		g.SetArgs(map[string]interface{}{"api_key": "test", "api_url": server.URL, "datasets": []string{}})
+		if err := g.InitResources(); err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, r := range g.GetResources() {
+			ids = append(ids, r.InstanceState.ID)
+		}
+		slices.Sort(ids)
+		if got := fmt.Sprint(ids); got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+	}
+	if err := boards.ParseFilters([]string{"board=B3"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := boards.InitResources(); err == nil || !strings.Contains(err.Error(), "B3") {
+		t.Errorf("selected classic board: got %v, want an error", err)
 	}
 }
 

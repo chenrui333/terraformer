@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	hnyclient "github.com/honeycombio/terraform-provider-honeycombio/client"
 )
 
@@ -34,6 +35,9 @@ func (g *BoardGenerator) InitResources() error {
 	for i := range boards {
 		board := &boards[i]
 		if !g.importableBoard(board) {
+			if err := g.SkipResource(importreport.ReasonUnsupported, "honeycombio_flexible_board", board.ID, "it is a classic or incomplete board, or uses a dataset that is not selected"); err != nil {
+				return err
+			}
 			continue
 		}
 		g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
@@ -66,7 +70,7 @@ func (g *BoardGenerator) importableBoard(board *hnyclient.Board) bool {
 			if query == nil || query.QueryID == "" || query.QueryAnnotationID == "" {
 				return false
 			}
-			if _, exists := g.datasets[boardQueryDataset(*query)]; !exists {
+			if !g.selectsDataset(boardQueryDataset(*query)) {
 				return false
 			}
 		case hnyclient.BoardPanelTypeSLO:
