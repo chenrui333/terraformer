@@ -426,6 +426,7 @@ func (s *subject) emptyValues(gen generator, base tree, add adder, result *Resul
 				}
 			}
 		}
+		s.emptyFields(gen, t, at, add)
 		if single || !s.legacy {
 			return
 		}
@@ -441,6 +442,48 @@ func (s *subject) emptyValues(gen generator, base tree, add adder, result *Resul
 	})
 	if result != nil {
 		slices.Sort(result.Rejected)
+	}
+}
+
+// emptyFields does the same for objects that are values of an argument. The
+// check cannot find valid objects, so it compares an empty field with an unset one.
+func (s *subject) emptyFields(gen generator, t tree, at location, add adder) {
+	for _, name := range slices.Sorted(maps.Keys(at.shape.attributes)) {
+		attr := at.shape.attributes[name]
+		if !configurable(attr) || attr.NestedType != nil || attr.WriteOnly || attr.Type == cty.NilType {
+			continue
+		}
+		typ := plainType(attr.Type)
+		if !typ.IsListType() && !typ.IsSetType() || !typ.ElementType().IsObjectType() {
+			continue
+		}
+		fields := typ.ElementType().AttributeTypes()
+		with := func(field string, value cty.Value) cty.Value {
+			object := make(map[string]cty.Value, len(fields))
+			for other, fieldType := range fields {
+				object[other] = sampleType(fieldType, "example", 1)
+			}
+			object[field] = value
+			next := t.clone()
+			if items := []cty.Value{cty.ObjectVal(object)}; typ.IsSetType() {
+				at.in(next)[name] = cty.SetVal(items)
+			} else {
+				at.in(next)[name] = cty.ListVal(items)
+			}
+			return s.state(next)
+		}
+		for _, field := range slices.Sorted(maps.Keys(fields)) {
+			unset, err := s.validate(s.shape.desired(with(field, cty.NullVal(fields[field])), false))
+			if err != nil {
+				return
+			}
+			empty := (&filler{empty: true}).value(fields[field])
+			if found, _ := s.verdict(gen, with(field, empty)); len(found) > len(unset) {
+				l := at
+				l.name = name
+				add("zero", indexes.ReplaceAllString(l.path(), "")+"."+field, found[0].Message)
+			}
+		}
 	}
 }
 

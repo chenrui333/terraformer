@@ -157,7 +157,7 @@ func (v *configValidator) dropRejected(ctx context.Context, r *Resource) []argum
 			break
 		}
 		for _, c := range found {
-			delete(c.parent, c.name)
+			c.unset()
 		}
 		candidates = append(candidates, found...)
 		s.left, names = s.objections()
@@ -175,7 +175,7 @@ func (v *configValidator) dropRejected(ctx context.Context, r *Resource) []argum
 		if _, ok := c.parent[c.name]; s.left == 0 || s.stopped() || !ok {
 			continue
 		}
-		delete(c.parent, c.name)
+		c.unset()
 		if now, _ := s.objections(); now < s.left {
 			s.left = now
 			dropped = append(dropped, c)
@@ -188,6 +188,14 @@ func (v *configValidator) dropRejected(ctx context.Context, r *Resource) []argum
 		log.Printf("[WARN] %s.%s: the provider does not accept the generated configuration; run terraform validate", r.InstanceInfo.Type, r.ResourceName)
 	}
 	return dropped
+}
+
+func (c argument) unset() {
+	if c.field {
+		c.parent[c.name] = nil
+	} else {
+		delete(c.parent, c.name)
+	}
 }
 
 func restoreAll(arguments []argument) {
@@ -242,7 +250,7 @@ func (s *valueSearch) restore(group []argument, allowed int) []argument {
 		return nil
 	}
 	for _, c := range group {
-		delete(c.parent, c.name)
+		c.unset()
 	}
 	// Values that change nothing now are not what the provider requires.
 	if len(group) == 1 || now == s.left {
@@ -330,6 +338,8 @@ type argument struct {
 	parent map[string]any
 	name   string
 	value  any
+	// field is part of an object argument, which has to keep all of its names.
+	field bool
 	// untested is set if the search ended before it could try the value.
 	untested bool
 }
@@ -341,13 +351,45 @@ func findArguments(found []argument, path []string, item map[string]any, attribu
 		value := item[name]
 		here := append(slices.Clip(path), name)
 		attr, block := attributes[name], blocks[name]
-		if attr != nil && attr.NestedType != nil {
+		if attr != nil && attr.NestedType == nil {
+			found = findFields(found, here, value, attr.Type, match)
+		} else if attr != nil {
 			found = eachObject(found, here, value, attr.NestedType.Nesting == configschema.NestingMap, attr.NestedType.Attributes, nil, match)
 		} else if block != nil {
 			found = eachObject(found, here, value, block.Nesting == configschema.NestingMap, block.Attributes, block.BlockTypes, match)
 		}
 		if (block == nil || block.MinItems == 0) && match(attr, value) {
 			found = append(found, argument{path: strings.Join(here, "."), parent: item, name: name, value: value})
+		}
+	}
+	return found
+}
+
+// findFields looks for matches in the objects of an argument. The old plugin SDK
+// describes some blocks in this way, such as the rules of a network ACL.
+func findFields(found []argument, path []string, value any, typ cty.Type, match func(*configschema.Attribute, any) bool) []argument {
+	if typ == cty.NilType {
+		return found
+	}
+	switch value := value.(type) {
+	case []any:
+		if typ.IsListType() || typ.IsSetType() {
+			for _, item := range value {
+				found = findFields(found, path, item, typ.ElementType(), match)
+			}
+		}
+	case map[string]any:
+		for _, name := range slices.Sorted(maps.Keys(value)) {
+			switch {
+			case typ.IsMapType():
+				found = findFields(found, path, value[name], typ.ElementType(), match)
+			case typ.IsObjectType() && typ.HasAttribute(name) && value[name] != nil:
+				here := append(slices.Clip(path), name)
+				found = findFields(found, here, value[name], typ.AttributeType(name), match)
+				if match(nil, value[name]) {
+					found = append(found, argument{path: strings.Join(here, "."), parent: value, name: name, value: value[name], field: true})
+				}
+			}
 		}
 	}
 	return found

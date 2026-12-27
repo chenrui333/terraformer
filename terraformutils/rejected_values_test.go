@@ -212,6 +212,33 @@ func TestSearchForRejectedValuesIsBounded(t *testing.T) {
 	}
 }
 
+func TestDropRejectedFieldOfObject(t *testing.T) {
+	rule := cty.Object(map[string]cty.Type{"cidr": cty.String, "port": cty.Number})
+	validator := &configValidator{
+		schema: &providerproto.GetProviderSchemaResponse{ResourceTypes: map[string]configschema.Schema{"test_thing": {
+			Block: &configschema.Block{Attributes: map[string]*configschema.Attribute{"ingress": {Type: cty.Set(rule), Optional: true, Computed: true}}}}}},
+		provider: messageFunc(func(config cty.Value) string {
+			if config.GetAttr("ingress").IsNull() {
+				return "ingress is missing"
+			}
+			for _, rule := range config.GetAttr("ingress").AsValueSlice() {
+				if cidr := rule.GetAttr("cidr"); !cidr.IsNull() && cidr.AsString() == "" {
+					return "\"\" is not a valid CIDR block"
+				}
+			}
+			return ""
+		}),
+	}
+	r := NewSimpleResource("id", "example", "test_thing", "test", nil)
+	r.ObjectArguments = []string{"ingress"} // As a conversion does.
+	r.Item = map[string]any{"ingress": []any{map[string]any{"cidr": "", "port": "0"}, map[string]any{"cidr": "10.0.0.0/8", "port": "0"}}}
+	dropped := validator.dropRejected(t.Context(), &r)
+	want := map[string]any{"ingress": []any{map[string]any{"cidr": nil, "port": "0"}, map[string]any{"cidr": "10.0.0.0/8", "port": "0"}}}
+	if !reflect.DeepEqual(r.Item, want) || describe(dropped) != "ingress.cidr" {
+		t.Errorf("left out %q: %#v", describe(dropped), r.Item)
+	}
+}
+
 func TestDropExclusiveComputedArgument(t *testing.T) {
 	either := func() *configschema.Attribute {
 		return &configschema.Attribute{Type: cty.String, Optional: true, Computed: true}

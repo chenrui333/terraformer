@@ -280,6 +280,27 @@ func TestRejectedZero(t *testing.T) {
 	}
 }
 
+func TestRejectedFieldOfObject(t *testing.T) {
+	typ := fakeType{
+		block: &configschema.Block{Attributes: map[string]*configschema.Attribute{
+			"id": legacyID, "ingress": {Type: cty.Set(cty.Object(map[string]cty.Type{"cidr": cty.String, "port": cty.Number})), Optional: true, Computed: true},
+		}},
+		validate: func(config cty.Value) (found []Problem) {
+			if rules := config.GetAttr("ingress"); !rules.IsNull() {
+				for _, rule := range rules.AsValueSlice() {
+					if cidr := rule.GetAttr("cidr"); !cidr.IsNull() && !strings.Contains(cidr.AsString(), "/") {
+						found = append(found, Problem{Message: "not a valid CIDR block"})
+					}
+				}
+			}
+			return found
+		},
+	}
+	if result := check(t, typ); len(result.Findings) != 0 {
+		t.Errorf("findings = %+v", result.Findings)
+	}
+}
+
 func TestExclusiveArguments(t *testing.T) {
 	typ := fakeType{
 		block: &configschema.Block{Attributes: map[string]*configschema.Attribute{
