@@ -118,7 +118,7 @@ func TestPageIsSelfContained(t *testing.T) {
 		return text
 	}
 	// Printing shows one long page, so page numbers would be wrong.
-	if print := between("@media print {", "\n}\n"); !strings.Contains(print, "#pages") {
+	if rules := between("@media print {", "\n}\n"); !strings.Contains(rules, "#pages") {
 		t.Error("prints the number of screen pages")
 	}
 	policy := between(`<meta http-equiv="Content-Security-Policy" content="`, `"`)
