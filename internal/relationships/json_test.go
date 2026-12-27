@@ -16,11 +16,11 @@ func TestGraphJSONParity(t *testing.T) {
 	const special = "\"\\\n\x00<>&\u2028\u2029\xff"
 	for _, r := range []Report{
 		{},
-		{Coverage: map[string]string{}, Nodes: []Node{}, Edges: ReferencesOf(), MigrationOrder: OrderOf(), Path: []string{}},
+		{Coverage: map[string]string{}, Nodes: NodesOf(), Edges: ReferencesOf(), MigrationOrder: OrderOf(), Path: []string{}},
 		{
 			Version:        1,
 			Coverage:       map[string]string{"z": special, "a": "complete", special: "denied"},
-			Nodes:          []Node{{Key: special, Ownership: "account", Dependents: 3}, {Unresolved: true}},
+			Nodes:          NodesOf(Node{Key: special, Ownership: "account", Dependents: 3}, Node{Unresolved: true}),
 			Edges:          ReferencesOf(Reference{From: special, To: "to", Relation: special, Inferred: true, CrossAccount: true}, Reference{To: special}, Reference{Inferred: true}),
 			MigrationOrder: OrderOf(Group{Members: []string{special, "to"}, Cycle: true}, Group{Members: []string{"to"}}, Group{Members: []string{""}, Cycle: true}),
 			Path:           []string{special, strings.Repeat("x", 100000)},
@@ -33,7 +33,10 @@ func TestGraphJSONParity(t *testing.T) {
 			Edges          []Reference       `json:"edges"`
 			MigrationOrder []Group           `json:"migration_order"`
 			Path           []string          `json:"path,omitempty"`
-		}{r.Version, r.Coverage, r.Nodes, nil, nil, r.Path}
+		}{r.Version, r.Coverage, nil, nil, nil, r.Path}
+		if r.Nodes.rows != nil {
+			plain.Nodes = r.Nodes.List()
+		}
 		if r.Edges.refs != nil {
 			plain.Edges = slices.AppendSeq([]Reference{}, r.Edges.All())
 		}
@@ -67,7 +70,7 @@ func (w *interruptedGraph) Write(p []byte) (int, error) {
 }
 
 func TestGraphJSONInterrupted(t *testing.T) {
-	r := Report{Nodes: make([]Node, 10000)}
+	r := Report{Nodes: NodesOf(make([]Node, 10000)...)}
 	for _, cause := range []error{nil, io.ErrClosedPipe} {
 		w := &interruptedGraph{err: cause}
 		want := cause

@@ -78,8 +78,8 @@ func (m model) check(t *testing.T, got Report, selected map[string]*Node, path [
 	slices.SortFunc(edges, func(a, b Reference) int {
 		return cmp.Or(cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To), cmp.Compare(a.Relation, b.Relation), cmp.Compare(fmt.Sprint(a.Inferred), fmt.Sprint(b.Inferred)))
 	})
-	if list := slices.Collect(got.Edges.All()); !slices.Equal(got.Nodes, nodes) || !slices.Equal(list, edges) || got.Edges.Len() != len(edges) || !slices.Equal(got.Path, path) {
-		t.Fatalf("got nodes %+v, edges %+v and path %v, want %+v, %+v and %v", got.Nodes, list, got.Path, nodes, edges, path)
+	if list := slices.Collect(got.Edges.All()); !slices.Equal(got.Nodes.List(), nodes) || !slices.Equal(list, edges) || got.Edges.Len() != len(edges) || !slices.Equal(got.Path, path) {
+		t.Fatalf("got nodes %+v, edges %+v and path %v, want %+v, %+v and %v", got.Nodes.List(), list, got.Path, nodes, edges, path)
 	}
 	checkModelOrder(t, got, m.reach)
 	checkModelDiagrams(t, got, edges)
@@ -274,7 +274,7 @@ func checkModelOrder(t *testing.T, r Report, reach map[string]map[string]bool) {
 		}
 	}
 	observed := 0
-	for _, n := range r.Nodes {
+	for _, n := range r.Nodes.List() {
 		if n.Unresolved {
 			continue
 		}
@@ -296,7 +296,7 @@ func checkModelOrder(t *testing.T, r Report, reach map[string]map[string]bool) {
 func checkModelDiagrams(t *testing.T, r Report, edges []Reference) {
 	t.Helper()
 	position := func(key string) int {
-		return slices.IndexFunc(r.Nodes, func(n Node) bool { return n.Key == key })
+		return slices.IndexFunc(r.Nodes.List(), func(n Node) bool { return n.Key == key })
 	}
 	var dot, mermaid strings.Builder
 	for g := range r.MigrationOrder.All() {
@@ -319,7 +319,7 @@ func checkModelDiagrams(t *testing.T, r Report, edges []Reference) {
 		fmt.Fprintf(&mermaid, "  n%d %s|\"%s\"| n%d\n", position(e.From), arrow, mermaidText(e.label()), position(e.To))
 	}
 	var out bytes.Buffer
-	if err := r.DOT(&out); err != nil || !strings.HasSuffix(out.String(), "];\n"+dot.String()+"}\n") && !strings.HasSuffix(out.String(), " }\n"+dot.String()+"}\n") && len(r.Nodes) != 0 {
+	if err := r.DOT(&out); err != nil || !strings.HasSuffix(out.String(), "];\n"+dot.String()+"}\n") && !strings.HasSuffix(out.String(), " }\n"+dot.String()+"}\n") && r.Nodes.Len() != 0 {
 		t.Fatalf("got %s, want edges %s: %v", out.String(), dot.String(), err)
 	}
 	out.Reset()

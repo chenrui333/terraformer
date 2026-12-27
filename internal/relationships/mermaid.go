@@ -76,7 +76,7 @@ func (r Report) Mermaid(out io.Writer) error {
 		fmt.Fprintf(w, "  %%%% %s: %s\n", mermaidText(scope), mermaidText(r.Coverage[scope]))
 	}
 	hops := r.hops()
-	for i, n := range r.Nodes {
+	for i, n := range r.Nodes.All() {
 		fmt.Fprintf(w, "  n%d[\"%s<br/>%s\"]\n", i, mermaidText(n.Key), mermaidText(n.summary(hops)))
 	}
 	i := 0
@@ -91,7 +91,7 @@ func (r Report) Mermaid(out io.Writer) error {
 		i++
 	}
 	// Formatting would allocate for every argument of every edge.
-	label := r.Edges.labels(mermaidText)
+	label := r.Edges.labels(func(e Reference) string { return mermaidText(e.label()) })
 	var line []byte
 	for _, ref := range r.Edges.refs {
 		arrow := " -->|\""

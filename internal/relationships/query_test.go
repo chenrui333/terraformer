@@ -37,7 +37,7 @@ func TestGraphQuery(t *testing.T) {
 			t.Fatal(err)
 		}
 		var keys []string
-		for _, n := range r.Nodes {
+		for _, n := range r.Nodes.List() {
 			keys = append(keys, n.Key)
 		}
 		if !slices.Equal(keys, want) || r.Coverage["p/a/r/t"] != inventory.Incomplete {
@@ -110,7 +110,7 @@ func TestGraphQueryHiddenDependencies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(report.MigrationOrder.Groups(), tc.want) || len(report.Nodes) != 3 ||
+			if !reflect.DeepEqual(report.MigrationOrder.Groups(), tc.want) || report.Nodes.Len() != 3 ||
 				slices.ContainsFunc(slices.Collect(report.Edges.All()), func(e relationships.Reference) bool { return e.From == prefix+"x" || e.To == prefix+"x" }) {
 				t.Fatalf("got %+v, want order %+v without x", report, tc.want)
 			}
@@ -122,7 +122,7 @@ func TestGraphMermaidLabels(t *testing.T) {
 	const key = "x\"]\nclick n0"
 	r := relationships.Report{
 		Coverage:       map[string]string{"scope\nother": "denied"},
-		Nodes:          []relationships.Node{{Key: key, Ownership: "unknown"}},
+		Nodes:          relationships.NodesOf(relationships.Node{Key: key, Ownership: "unknown"}),
 		Edges:          relationships.ReferencesOf(relationships.Reference{From: key, To: key, Relation: "a|\"\n<b>%%", Inferred: true}),
 		MigrationOrder: relationships.OrderOf(relationships.Group{Members: []string{key}, Cycle: true}),
 	}

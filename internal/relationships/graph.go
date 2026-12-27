@@ -20,15 +20,12 @@ type Identity struct{ Provider, Account, Region, Type, ID string }
 
 func (i Identity) Key() string {
 	var buf [128]byte
-	return string(i.appendKey(buf[:0]))
-}
-
-func (i Identity) appendKey(b []byte) []byte {
+	b := buf[:0]
 	for _, part := range [...]string{i.Provider, i.Account, i.Region, i.Type} {
 		b = append(b, url.QueryEscape(part)...)
 		b = append(b, '/')
 	}
-	return append(b, url.QueryEscape(i.ID)...)
+	return string(append(b, url.QueryEscape(i.ID)...))
 }
 
 func (i Identity) valid() bool {
@@ -65,7 +62,7 @@ type Group struct {
 type Report struct {
 	Version        int               `json:"version"`
 	Coverage       map[string]string `json:"coverage"`
-	Nodes          []Node            `json:"nodes"`
+	Nodes          Nodes             `json:"nodes"`
 	Edges          References        `json:"edges"`
 	MigrationOrder Order             `json:"migration_order"`
 	Path           []string          `json:"path,omitempty"`
@@ -190,24 +187,11 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 		return Report{}, errors.New("inventory is too large for one graph")
 	}
 	coverage := map[string]string{}
-	index := newKeyIndex(nodeCount)
-	nodes := make([]Node, 0, nodeCount)
-	// Most targets repeat. Allocate a key only for its first appearance.
-	var key []byte
-	intern := func(id Identity) uint32 {
-		key = id.appendKey(key[:0])
-		i, ok := index.find(nodes, key)
-		if !ok {
-			i = index32(len(nodes))
-			nodes = append(nodes, Node{Key: string(key), Unresolved: true})
-			index.add(nodes)
-		}
-		return i
-	}
+	nodes := newBuilder(nodeCount)
 	relations := map[string]uint32{}
 	refs := make([]reference, 0, refCount)
 	add := func(from uint32, e Edge) {
-		to := intern(e.To)
+		to := nodes.intern(e.To)
 		// A generated Secret depends on its controller, not the reverse. Keep
 		// the intermediate node even when the export omits Secrets.
 		if e.From.Provider == "kubernetes" && e.From.Type == "ExternalSecret.external-secrets.io" && e.To.Type == "Secret" && e.Relation == "target-secret" {
@@ -252,12 +236,12 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 				r := &c.Resources[i]
 				from.ID = r.ID
 				source := aliases.resolve(from)
-				idx := intern(source)
-				if n := &nodes[idx]; r.OwnerAccount == "" {
-					n.Ownership, n.Unresolved = r.Ownership, false
-				} else if n.Unresolved {
+				idx := nodes.intern(source)
+				if r.OwnerAccount == "" {
+					nodes.observe(idx, r.Ownership)
+				} else if nodes.Unresolved(int(idx)) {
 					// A participant establishes identity, not management.
-					n.Ownership, n.Unresolved = "unknown", false
+					nodes.observe(idx, "unknown")
 				}
 				start := len(refs)
 				var owner *inventory.Resource
@@ -370,40 +354,31 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 	}
 	for _, e := range extra {
 		e.From = aliases.resolve(e.From)
-		idx, ok := index.find(nodes, e.From.appendKey(nil))
-		if !ok || nodes[idx].Unresolved || !e.From.valid() || !e.To.valid() || e.Relation == "" {
+		// An unknown source becomes an unresolved node, and ends the build.
+		idx := nodes.intern(e.From)
+		if nodes.Unresolved(int(idx)) || !e.From.valid() || !e.To.valid() || e.Relation == "" {
 			return Report{}, errors.New("invalid offline relationship")
 		}
 		add(idx, e)
-	}
-	root, ok := index.find(nodes, []byte(q.Root))
-	if q.Root != "" && !ok {
-		return Report{}, errors.New("unknown graph root; use a full node key")
-	}
-	target, ok := index.find(nodes, []byte(q.To))
-	if q.To != "" && !ok {
-		return Report{}, errors.New("unknown graph destination; use a full node key")
 	}
 
 	// A producer alone cannot establish that its generated object exists.
 	if generated, ok := relations["generated-by"]; ok {
 		for i, ref := range refs {
-			if ref.label>>relationShift == generated && nodes[ref.from].Unresolved {
+			if ref.label>>relationShift == generated && nodes.Unresolved(int(ref.from)) {
 				refs[i].label |= flagInferred
 			}
 		}
 	}
 
-	// Replace insertion numbers with sorted positions. Until fan-in is
-	// counted, Dependents carries each node's old number through the sort.
-	for i := range nodes {
-		nodes[i].Dependents = i
+	position := nodes.sort()
+	root, ok := nodes.Find(q.Root)
+	if q.Root != "" && !ok {
+		return Report{}, errors.New("unknown graph root; use a full node key")
 	}
-	sorting.Func(nodes, func(a, b Node) int { return cmp.Compare(a.Key, b.Key) })
-	position := make([]uint32, len(nodes))
-	for i := range nodes {
-		position[nodes[i].Dependents] = index32(i)
-		nodes[i].Dependents = 0
+	target, ok := nodes.Find(q.To)
+	if q.To != "" && !ok {
+		return Report{}, errors.New("unknown graph destination; use a full node key")
 	}
 	names := slices.Sorted(maps.Keys(relations))
 	labels := make([]uint32, len(names))
@@ -416,7 +391,7 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 	// Keep evidence per relation but count each distinct dependent just once.
 	sorting.Func(refs, reference.compare)
 	refs = slices.Compact(refs)
-	forward, back := adjacency(nodes, refs)
+	forward, back := adjacency(nodes.rows, refs)
 	var selected []bool
 	var path []string
 	if q.Root != "" {
@@ -424,26 +399,26 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 		if q.Reverse {
 			neighbors = back.all
 		}
-		selected, path, err = q.traverse(nodes, position[root], position[target], neighbors)
+		selected, path, err = q.traverse(nodes.Nodes, index32(root), index32(target), neighbors)
 		if err != nil {
 			return Report{}, err
 		}
 	}
 	if q.SharedOnly || q.UnresolvedOnly {
-		selected = q.filter(nodes, back, selected)
+		selected = q.filter(nodes.rows, back, selected)
 	}
-	members := order(nodes, forward, back, selected)
+	members := order(nodes.rows, forward, back, selected)
 	if selected != nil {
 		visible := 0
-		for i, n := range nodes {
+		for i, n := range nodes.rows {
 			if selected[i] {
 				position[i] = index32(visible)
-				nodes[visible] = n
+				nodes.rows[visible] = n
 				visible++
 			}
 		}
-		clear(nodes[visible:])
-		nodes = nodes[:visible]
+		clear(nodes.rows[visible:])
+		nodes.rows = nodes.rows[:visible]
 		refs = slices.DeleteFunc(refs, func(e reference) bool { return !selected[e.from] || !selected[e.to] })
 		for i := range refs {
 			refs[i].from, refs[i].to = position[refs[i].from], position[refs[i].to]
@@ -452,7 +427,7 @@ func build(snapshots []inventory.Snapshot, extra []Edge, q Query, migration bool
 			members[i] = position[m>>memberShift]<<memberShift | m&(1<<memberShift-1)
 		}
 	}
-	return Report{Version: 1, Coverage: coverage, Nodes: nodes, Edges: References{nodes, names, refs}, MigrationOrder: Order{nodes, members}, Path: path}, nil
+	return Report{Version: 1, Coverage: coverage, Nodes: nodes.Nodes, Edges: References{nodes.Nodes, names, refs}, MigrationOrder: Order{nodes.Nodes, members}, Path: path}, nil
 }
 
 // A parent's member list is not a prerequisite when the member already
@@ -539,7 +514,7 @@ func (a incoming) at(v uint32) []uint32 {
 
 func (a incoming) all(v uint32) iter.Seq[uint32] { return slices.Values(a.at(v)) }
 
-func adjacency(nodes []Node, refs []reference) (outgoing, incoming) {
+func adjacency(nodes []node, refs []reference) (outgoing, incoming) {
 	forward := outgoing{make([]uint32, len(nodes)+1), refs}
 	back := incoming{offsets: make([]uint32, len(nodes)+1)}
 	repeated := func(i int) bool {
@@ -555,7 +530,7 @@ func adjacency(nodes []Node, refs []reference) (outgoing, incoming) {
 		distinct++
 		back.offsets[e.to]++
 		if e.from != e.to {
-			nodes[e.to].Dependents++
+			nodes[e.to].dependents++
 		}
 	}
 	for i := range nodes {
@@ -599,7 +574,7 @@ func legacy(from Identity, id string) Edge {
 // Iterative Kosaraju with the reverse graph first gives dependency-first
 // components. Hidden and unresolved intermediaries still constrain their
 // consumers, so project the selection only when emitting component members.
-func order(nodes []Node, forward outgoing, back incoming, selected []bool) []uint32 {
+func order(nodes []node, forward outgoing, back incoming, selected []bool) []uint32 {
 	visited := make([]bool, len(nodes))
 	finish := make([]uint32, 0, len(nodes))
 	type frame struct {
@@ -646,7 +621,7 @@ func order(nodes []Node, forward outgoing, back incoming, selected []bool) []uin
 		start := len(members)
 		for i := 0; i < len(component); i++ {
 			id := component[i]
-			if !nodes[id].Unresolved && (selected == nil || selected[id]) {
+			if nodes[id].status&flagUnresolved == 0 && (selected == nil || selected[id]) {
 				members = append(members, id<<memberShift)
 			}
 			for _, ref := range forward.at(id) {
