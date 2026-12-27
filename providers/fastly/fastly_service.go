@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -123,9 +122,6 @@ func skipReason(r terraformutils.Resource) string {
 		if n := attrs["package.#"]; n != "" && n != "0" {
 			return "Compute package content or filename must be supplied locally"
 		}
-		if hasServiceCredentials(attrs) {
-			return "service includes credential-backed configuration"
-		}
 	case "fastly_service_acl_entries":
 		if attrs["entry.#"] == "" {
 			return "ACL entries unreadable"
@@ -157,63 +153,6 @@ func skipReason(r terraformutils.Resource) string {
 		}
 	}
 	return ""
-}
-
-// Skip the whole parent, not just the secret: removing a logging endpoint
-// from a service would make the next apply delete it.
-func hasServiceCredentials(attrs map[string]string) bool {
-	for path, value := range attrs {
-		if value == "" {
-			continue
-		}
-		block, rest, _ := strings.Cut(path, ".")
-		_, field, _ := strings.Cut(rest, ".")
-		if block == "backend" && (field == "ssl_client_key" || field == "ssl_client_cert") {
-			return true
-		}
-		if !strings.HasPrefix(block, "logging_") {
-			continue
-		}
-		// Even a redacted/absent token cannot be reconstructed for these endpoints.
-		if rest == "#" && value != "0" {
-			switch block {
-			case "logging_blobstorage", "logging_cloudfiles", "logging_datadog", "logging_digitalocean", "logging_ftp",
-				"logging_grafanacloudlogs", "logging_heroku", "logging_honeycomb", "logging_logentries",
-				"logging_loggly", "logging_logshuttle", "logging_newrelic", "logging_newrelicotlp",
-				"logging_openstack", "logging_scalyr", "logging_sftp", "logging_splunk", "logging_sumologic":
-				return true
-			}
-		}
-		switch field {
-		case "name":
-			// Role/account-based logging needs no secret. Without that
-			// identity, a missing key can mean it was withheld on read.
-			prefix := strings.TrimSuffix(path, "name")
-			switch block {
-			case "logging_s3":
-				if attrs[prefix+"s3_iam_role"] == "" {
-					return true
-				}
-			case "logging_kinesis":
-				if attrs[prefix+"iam_role"] == "" {
-					return true
-				}
-			case "logging_bigquery", "logging_gcs", "logging_googlepubsub":
-				if attrs[prefix+"account_name"] == "" {
-					return true
-				}
-			}
-		case "url":
-			u, err := url.Parse(value)
-			if err != nil || u.User != nil || u.RawQuery != "" {
-				return true
-			}
-		case "token", "sas_token", "secret_key", "access_key", "s3_access_key", "s3_secret_key",
-			"password", "tls_client_key", "tls_client_cert", "header_value":
-			return true
-		}
-	}
-	return false
 }
 
 // Fastly VCL, logging formats and dictionary values are literal strings, not

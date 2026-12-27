@@ -346,12 +346,6 @@ func (g *ServiceGenerator) PostConvertHook() error {
 			delete(resource.Item, "tune")
 		}
 		switch resource.InstanceInfo.Type {
-		case "vault_approle_auth_backend_role":
-			// The optional, computed RoleID may itself be a login credential.
-			// The subsequent typed conversion rebuilds state from the flatmap.
-			delete(resource.Item, "role_id")
-			delete(resource.InstanceState.Attributes, "role_id")
-			resource.InstanceState.TypedAttributes = nil
 		case "vault_identity_group":
 			// Logins maintain the members of an external group.
 			if resource.InstanceState.Attributes["type"] == "external" {

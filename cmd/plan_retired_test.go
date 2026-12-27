@@ -3,9 +3,11 @@
 package cmd
 
 import (
+	"os"
 	"strings"
 	"testing"
 
+	"github.com/chenrui333/terraformer/internal/credentialtest"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/version"
 )
@@ -35,31 +37,44 @@ func TestRetiredInventoryRows(t *testing.T) {
 	}
 }
 
-func TestPlanCredentialSurfaces(t *testing.T) {
-	for _, tc := range []struct{ provider, kind, attr string }{
-		{"gitlab", "gitlab_project", "runners_token"}, {"gitlab", "gitlab_group", "runners_token"},
-		{"tencentcloud", "tencentcloud_mysql_instance", "root_password"}, {"tencentcloud", "tencentcloud_mongodb_instance", "password"},
-	} {
-		for _, field := range []string{"flat", "typed", "item", "additional", "clean"} {
-			r := terraformutils.NewSimpleResource("1", "item", tc.kind, tc.provider, nil)
-			const value = "not-for-output"
-			switch field {
-			case "flat":
-				r.InstanceState.Attributes[tc.attr] = value
-			case "typed":
-				r.InstanceState.SetTypedAttributes([]byte(`{"` + tc.attr + `":"` + value + `"}`))
-			case "item":
-				r.Item = map[string]any{tc.attr: value}
-			case "additional":
-				r.AdditionalFields[tc.attr] = value
-			case "clean":
-				r.InstanceState.SetTypedAttributes([]byte(`{"` + tc.attr + `":null}`))
-			}
-			plan := ImportPlan{Provider: tc.provider, ImportedResource: map[string][]terraformutils.Resource{"other": {r}}}
-			err := plan.checkSelectors()
-			if (err == nil) != (field == "clean") || (err != nil && strings.Contains(err.Error(), value)) {
-				t.Errorf("%s/%s: unexpected credential decision: %v", tc.kind, field, err)
-			}
+// Each rule for credentials must also hold for a plan that someone edited, or
+// that another build of the same version wrote.
+func TestPlansCannotPublishCredentials(t *testing.T) {
+	for _, tc := range credentialtest.RuleCases(t) {
+		for form, r := range tc.Resources(t) {
+			t.Run(tc.Name+" in "+form, func(t *testing.T) {
+				for _, filter := range []string{"", r.ServiceName() + "='" + r.InstanceState.ID + "'"} {
+					provider, plan, dir := replayFixture(t)
+					provider.name, plan.Provider = r.Provider, r.Provider
+					plan.ImportedResource["svc"] = []terraformutils.Resource{r}
+					if filter != "" {
+						plan.Options.Filter = []string{filter}
+					}
+					plan.Version = version.Version
+					if r.Provider == "aws" {
+						plan.VerifiedScope = strings.Repeat("a", 64)
+					}
+					refused := tc.Cleared || tc.Skipped && (!tc.OnRequest || filter == "")
+					check := func(step string, err error) {
+						t.Helper()
+						credential := err != nil && (strings.Contains(err.Error(), "cannot publish") || strings.Contains(err.Error(), "the key itself"))
+						if credential != refused || err != nil && strings.Contains(err.Error(), credentialtest.Canary) {
+							t.Errorf("%s with filter %q: %v, want a refusal %t", step, filter, err, refused)
+						}
+					}
+					_, err := LoadPlanfile(writeReplayPlan(t, *plan))
+					check("load", err)
+					check("export", ExportPlanFile(plan, dir, "plan.json"))
+					check("replay", ImportFromPlan(provider, plan))
+					plan.Version = "" // as in an import that is not saved
+					check("import", ImportFromPlan(provider, plan))
+					if refused {
+						if _, err := os.Stat(dir); !os.IsNotExist(err) {
+							t.Errorf("wrote output: %v", err)
+						}
+					}
+				}
+			})
 		}
 	}
 }

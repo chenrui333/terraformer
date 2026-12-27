@@ -6,7 +6,7 @@ import re
 import unittest
 
 import functional
-from qualify import DECISIONS, decision_errors, sensitive_arguments, types_for_version, verify, version_for_case
+from qualify import DECISIONS, decision_errors, sensitive_paths, types_for_version, verify, version_for_case
 
 HERE = Path(__file__).parent
 
@@ -51,39 +51,49 @@ class DriftTest(unittest.TestCase):
 
 
 class SensitiveDecisionTest(unittest.TestCase):
-    def test_new_and_stale_arguments(self):
+    def test_new_and_stale_attributes(self):
         secret = {'type': 'string', 'optional': True, 'sensitive': True}
+        computed = {'type': 'string', 'computed': True, 'sensitive': True}
         block = {'attributes': {
-            'password': secret, 'name': {'type': 'string', 'required': True},
-            'token': {'type': 'string', 'computed': True, 'sensitive': True},
-            'password_wo': {**secret, 'write_only': True},
-            'login': {'optional': True, 'nested_type': {'nesting_mode': 'map', 'attributes': {'key': secret}}},
+            'password': secret, 'name': {'type': 'string', 'required': True}, 'token': computed,
+            'password_wo': {**secret, 'write_only': True}, 'variables': {'type': ['map', 'string'], 'optional': True},
+            'login': {'optional': True, 'nested_type': {'nesting_mode': 'map', 'attributes': {'key': secret, 'hash': computed}}},
         }, 'block_types': {'server': {'nesting_mode': 'list', 'block': {'attributes': {'key': secret}}}}}
-        required = set(sensitive_arguments(schema(block), ['test_item', 'test_missing']))
-        self.assertEqual(required, {'test_item.password', 'test_item.login.key', 'test_item.server.key'})
+        source = schema(block)
+        required = set(sensitive_paths(source, ['test_item', 'test_missing']))
+        self.assertEqual(required, {
+            ('marked', 'test_item.password'), ('marked', 'test_item.login.key'), ('marked', 'test_item.server.key'),
+            ('computed', 'test_item.token'), ('computed', 'test_item.login.hash')})
         paths = {'password': 'cleared', 'login.key': 'unread', 'server.key': 'skipped'}
-        table = {'marked': {'test': {'test_item': paths}}, 'unmarked': {}}
+        state = {'token': 'cleared', 'login.hash': 'not-secret'}
+        table = {'marked': {'test': {'test_item': paths}}, 'computed': {'test': {'test_item': state}},
+                 'unmarked': {'test': {'test_item': {'variables.KEY': 'checked', 'server': 'checked'}}}}
         for name in ('test', 'test-beta'):  # google-beta shares the google decisions
-            self.assertEqual(list(decision_errors(table, name, required)), [])
-        del paths['server.key']
+            self.assertEqual(list(decision_errors(table, name, required, [source])), [])
+        del paths['server.key'], state['token']
         paths['old'] = 'unread'
-        errors = list(decision_errors(table, 'test', required))
-        self.assertEqual(len(errors), 2)
-        self.assertIn('test_item.server.key: sensitive argument without a decision', errors[0])
-        self.assertIn('test_item.old: decision for an argument', errors[1])
-        self.assertEqual(len(list(decision_errors(table, 'other', required))), 3)
+        paths['token'] = 'unread'  # became computed
+        table['unmarked']['test']['test_item'] = {'server.typo': 'cleared'}
+        self.assertEqual(list(decision_errors(table, 'test', required, [source])), [
+            'test_item.server.key: sensitive marked attribute without a decision in sensitive.json',
+            'test_item.old: "marked" decision for an attribute that is no longer sensitive or supported',
+            'test_item.token: "marked" decision for an attribute that is no longer sensitive or supported',
+            'test_item.token: sensitive computed attribute without a decision in sensitive.json',
+            'test_item.server.typo: decision for an attribute that no longer exists'])
+        self.assertEqual(len(list(decision_errors(table, 'other', required, [source]))), 5)
 
-    def test_argument_that_a_provider_starts_to_mark(self):
-        table = {'marked': {'test': {'test_item': {'key': 'to-fix'}}}, 'unmarked': {'test': {'test_item': {'key': 'to-fix'}}}}
-        errors = list(decision_errors(table, 'test', {'test_item.key'}))
-        self.assertEqual(len(errors), 1)
-        self.assertIn('test_item.key: now marked', errors[0])
+    def test_attribute_that_a_provider_starts_to_mark(self):
+        source = schema({'attributes': {'key': {'type': 'string', 'computed': True, 'sensitive': True}}})
+        table = {'marked': {}, 'computed': {}, 'unmarked': {'test': {'test_item': {'key': 'cleared'}}}}
+        self.assertEqual(list(decision_errors(table, 'test', set(sensitive_paths(source, ['test_item'])), [source])), [
+            'test_item.key: now marked by the provider; move its decision to "computed"'])
 
     def test_recorded_decisions(self):
         table = json.loads(DECISIONS.read_text())
         providers = json.loads((HERE / 'pins.json').read_text())
         guide = (HERE.parent.parent / 'docs' / 'provider-architecture.md').read_text()
-        for group in ('marked', 'unmarked'):
+        self.assertEqual(set(table), {'marked', 'computed', 'unmarked'})
+        for group in table:
             self.assertLessEqual(set(table[group]), set(providers))
             for types in table[group].values():
                 for kind, paths in types.items():

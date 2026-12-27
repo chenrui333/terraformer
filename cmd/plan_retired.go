@@ -73,6 +73,20 @@ func (plan *ImportPlan) checkRetiredName(name string) error {
 	return fmt.Errorf("%s: retired %s: %s; regenerate without this selection in a new output directory", plan.Provider, name, reason)
 }
 
+// checkCredentials applies the rules of an import, because a saved plan can be
+// edited or come from another build of the same version.
+func (plan *ImportPlan) checkCredentials() error {
+	var filters []terraformutils.ResourceFilter
+	for _, raw := range plan.Options.Filter {
+		// Discovery and checkSelectors report invalid filters. Without them,
+		// the check accepts less.
+		if parsed, err := terraformutils.ParseFilter(raw); err == nil {
+			filters = append(filters, parsed...)
+		}
+	}
+	return terraformutils.CheckCredentials(plan.ImportedResource, filters)
+}
+
 func checkSavedRow(r *terraformutils.Resource) error {
 	kind := r.InstanceInfo.Type
 	if strings.HasPrefix(kind, "panos_") {
@@ -87,7 +101,6 @@ func checkSavedRow(r *terraformutils.Resource) error {
 			return fmt.Errorf("%s: v2 objects require a fresh import with --panos-v2; saved plans require v1", kind)
 		}
 	}
-	var field string
 	switch kind {
 	case "azurerm_storage_container":
 		if r.InstanceState != nil && strings.HasPrefix(strings.ToLower(r.InstanceState.ID), "https://") {
@@ -95,18 +108,6 @@ func checkSavedRow(r *terraformutils.Resource) error {
 		}
 	case "vault_ad_secret_backend", "vault_rabbitmq_secret_backend", "vault_pki_secret_backend", "vault_ad_secret_backend_role":
 		return fmt.Errorf("%s changed ownership; regenerate the plan for the mount or AD role and reconcile old state", kind)
-	case "gitlab_project", "gitlab_group":
-		field = "runners_token"
-	case "tencentcloud_mysql_instance":
-		field = "root_password"
-	case "tencentcloud_mongodb_instance":
-		field = "password"
-	}
-	if field == "" {
-		return nil
-	}
-	if hasSavedValue(r, field) {
-		return fmt.Errorf("%s contains an unsafe %s; secure the file, rotate exposed credentials and regenerate the plan", kind, field)
 	}
 	return nil
 }

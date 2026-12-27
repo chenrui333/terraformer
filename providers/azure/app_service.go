@@ -4,13 +4,11 @@ package azure
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/appservice/armappservice/v6"
-	"github.com/chenrui333/terraformer/terraformutils/typedjson"
 )
 
 type AppServiceGenerator struct {
@@ -122,71 +120,15 @@ func isWebApp(kind *string) bool {
 	return app
 }
 
-// Provider reads include publishing credentials, application settings and SAS
-// URLs. Omit whole optional blocks when their required fields carry secrets.
 func (g *AppServiceGenerator) PostConvertHook() error {
 	for _, kind := range []string{"azurerm_linux_web_app", "azurerm_windows_web_app"} {
 		g.OmitZero(kind, "site_config.health_check_eviction_time_in_min")
 	}
-	for i := range g.Resources {
-		r := &g.Resources[i]
+	for _, r := range g.Resources {
 		// Azure returns this name for the default, but AzureRM accepts only an ID.
 		if r.Item["key_vault_reference_identity_id"] == "SystemAssigned" {
 			delete(r.Item, "key_vault_reference_identity_id")
 		}
-		state := r.InstanceState
-		for key := range state.Attributes {
-			field, _, _ := strings.Cut(key, ".")
-			if privateAppField(field) || (field == "site_config" && strings.HasSuffix(key, ".docker_registry_password")) {
-				delete(state.Attributes, key)
-			}
-		}
-		cleanAppSettings(r.Item)
-		if len(state.TypedAttributes) != 0 {
-			attrs, err := typedjson.UnmarshalObject(state.TypedAttributes)
-			if err != nil {
-				return err
-			}
-			cleanAppSettings(attrs)
-			raw, err := json.Marshal(attrs)
-			if err != nil {
-				return err
-			}
-			state.SetTypedAttributes(raw)
-		}
 	}
 	return nil
-}
-
-func privateAppField(field string) bool {
-	switch field {
-	case "app_settings", "auth_settings", "backup", "connection_string", "custom_domain_verification_id", "logs", "site_credential", "storage_account":
-		return true
-	}
-	return false
-}
-
-func cleanAppSettings(attrs map[string]any) {
-	for key := range attrs {
-		if privateAppField(key) {
-			delete(attrs, key)
-		}
-	}
-	removeRegistryPassword(attrs["site_config"])
-}
-
-func removeRegistryPassword(block any) {
-	switch value := block.(type) {
-	case map[string]any:
-		delete(value, "docker_registry_password")
-		removeRegistryPassword(value["application_stack"])
-	case []any:
-		for _, item := range value {
-			removeRegistryPassword(item)
-		}
-	case []map[string]any:
-		for _, item := range value {
-			removeRegistryPassword(item)
-		}
-	}
 }

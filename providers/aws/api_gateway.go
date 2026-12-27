@@ -16,7 +16,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	"github.com/aws/aws-sdk-go-v2/service/apigateway"
 	"github.com/aws/aws-sdk-go-v2/service/apigateway/types"
-	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/terraformerstring"
 )
@@ -110,17 +109,8 @@ func (g *APIGatewayGenerator) PostRefreshCleanup() {
 }
 
 func (g *APIGatewayGenerator) PostConvertHook() error {
-	g.Resources = slices.DeleteFunc(g.Resources, apiGatewayExposesCredential)
 	for i := range g.Resources {
-		r := &g.Resources[i]
-		switch r.InstanceInfo.Type {
-		case "aws_api_gateway_api_key", apiGatewayUsagePlanKeyResourceType:
-			// Refresh reads the key material. It is optional or computed, so
-			// a null value still plans no change.
-			if err := r.RemoveAttribute("value"); err != nil {
-				return err
-			}
-		case "aws_api_gateway_rest_api":
+		if r := &g.Resources[i]; r.InstanceInfo.Type == "aws_api_gateway_rest_api" {
 			if err := normalizeAWSResourceTimeouts(r); err != nil {
 				return err
 			}
@@ -906,53 +896,6 @@ func newAPIGatewayUsagePlanKeyResource(usagePlanID string, usagePlanKey types.Us
 func apiGatewayResourceMissing(err error) bool {
 	var notFound *types.NotFoundException
 	return errors.As(err, &notFound)
-}
-
-// API Gateway returns variables and mapped parameters in plain text, and the
-// provider stores them unmarked. Leave out resources holding a credential
-// instead of publishing it, and name the field so the owner can move it.
-func apiGatewayExposesCredential(r terraformutils.Resource) bool {
-	var prefixes []string
-	static := func(string) bool { return true }
-	switch r.InstanceInfo.Type {
-	case "aws_api_gateway_stage":
-		prefixes = []string{"variables.", "canary_settings.0.stage_variable_overrides."}
-	case "aws_apigatewayv2_stage":
-		prefixes = []string{"stage_variables."}
-	case "aws_api_gateway_integration":
-		// REST mappings quote literals; anything else is an expression.
-		prefixes, static = []string{"request_parameters."}, func(v string) bool { return strings.HasPrefix(v, "'") }
-	case "aws_apigatewayv2_integration":
-		prefixes, static = []string{"request_parameters."}, func(v string) bool { return !strings.Contains(v, "$") }
-	default:
-		return false
-	}
-	for key, value := range r.InstanceState.Attributes {
-		for _, prefix := range prefixes {
-			name, ok := strings.CutPrefix(key, prefix)
-			if ok && name != "%" && static(value) && apiGatewayCredential(name, strings.Trim(value, "'")) {
-				log.Printf("Skipping %s: %s%s looks like a credential", r.InstanceInfo.Id, prefix, name)
-				return true
-			}
-		}
-	}
-	return false
-}
-
-var (
-	apiGatewayCredentialName  = lazyregexp.New(`password|passwd|secret|token|credential|privatekey|accesskey|apikey|authorization`)
-	apiGatewayReferenceName   = lazyregexp.New(`(arn|name|url|uri|id|ttl)$`)
-	apiGatewayCredentialValue = lazyregexp.New(`^(AKIA|ASIA)[A-Z0-9]{16}$|^(?i:basic|bearer) \S|://[^/\s:@]+:[^/\s@]+@|-----BEGIN [A-Z ]*PRIVATE KEY`)
-	apiGatewayNameSeparators  = strings.NewReplacer("_", "", "-", "", ".", "")
-)
-
-func apiGatewayCredential(name, value string) bool {
-	if apiGatewayCredentialValue.MatchString(value) {
-		return true
-	}
-	name = apiGatewayNameSeparators.Replace(strings.ToLower(name))
-	return value != "" && !strings.HasPrefix(value, "arn:") &&
-		apiGatewayCredentialName.MatchString(name) && !apiGatewayReferenceName.MatchString(name)
 }
 
 func apiGatewayAccountImportID(accountID string) string {

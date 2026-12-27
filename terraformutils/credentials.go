@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package terraformutils
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/chenrui333/terraformer/internal/credentials"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
+)
+
+// ApplyCredentialRules leaves out what must not reach configuration, state or
+// a saved plan. It runs before PostConvertHook, so hooks cannot link to a
+// skipped resource. CheckCredentials repeats the same rules on publication.
+func (s *Service) ApplyCredentialRules() error {
+	kept := s.Resources[:0]
+	for i := range s.Resources {
+		r := s.Resources[i]
+		rule := credentials.For(r.InstanceInfo.Type)
+		if rule.Applies() {
+			unsafe, _, err := r.credentialFindings(rule)
+			if err != nil {
+				return err
+			}
+			if unsafe && (!rule.OnRequest() || !requestedID(s.Filter, &r)) {
+				// Filters have already run, and the provider can have replaced
+				// the ID that they selected.
+				if err := s.skipResource(importreport.ReasonCredential, r.InstanceInfo.Type, r.publicID(rule), rule.Reason(), true); err != nil {
+					return err
+				}
+				continue
+			}
+			if err := r.RemoveAttribute(rule.Cleared()...); err != nil {
+				return fmt.Errorf("clear %s: %w", r.InstanceInfo.Type, err)
+			}
+		}
+		kept = append(kept, r)
+	}
+	clear(s.Resources[len(kept):])
+	s.Resources = kept
+	return nil
+}
+
+// CheckCredentials refuses resources that ApplyCredentialRules would skip or
+// change. Saved plans can be edited, or come from another build. The filters
+// are those of the import. The error never has a value from the resource.
+func CheckCredentials(services map[string][]Resource, filters []ResourceFilter) error {
+	for _, name := range slices.Sorted(maps.Keys(services)) {
+		for i := range services[name] {
+			r := &services[name][i]
+			if r.InstanceInfo == nil || r.InstanceState == nil {
+				continue // The common inventory validator reports these.
+			}
+			rule := credentials.For(r.InstanceInfo.Type)
+			if !rule.Applies() {
+				continue
+			}
+			unsafe, uncleared, err := r.credentialFindings(rule)
+			if err != nil {
+				return fmt.Errorf("invalid %s in service %q at index %d; regenerate the plan", r.InstanceInfo.Type, name, i)
+			}
+			reason := ""
+			switch {
+			case unsafe && (!rule.OnRequest() || !requestedID(filters, r)):
+				reason = rule.Reason()
+			case uncleared:
+				reason = "it holds a credential that an import leaves out"
+			default:
+				continue
+			}
+			return importreport.WithReason(importreport.ReasonCredential, importreport.Guidance(fmt.Sprintf(
+				"cannot publish %s %q: %s; secure any saved plan, and regenerate it in a new output directory", r.InstanceInfo.Type, r.publicID(rule), reason)))
+		}
+	}
+	return nil
+}
+
+func (r *Resource) credentialFindings(rule *credentials.Rule) (unsafe, uncleared bool, err error) {
+	views, err := credentials.Views(r.InstanceState.Attributes, r.InstanceState.TypedAttributes, r.Item, r.AdditionalFields)
+	if err != nil {
+		return false, false, fmt.Errorf("decode %s", r.InstanceInfo.Type)
+	}
+	if rule.SecretID() {
+		views = append(views, map[string]any{"id": r.InstanceState.ID})
+	}
+	return slices.ContainsFunc(views, rule.Unsafe), slices.ContainsFunc(views, rule.Uncleared), nil
+}
+
+// publicID identifies a resource in messages. Some IDs are credentials.
+func (r *Resource) publicID(rule *credentials.Rule) string {
+	if rule.SecretID() {
+		return "(hidden)"
+	}
+	return r.InstanceState.ID
+}
+
+func requestedID(filters []ResourceFilter, r *Resource) bool {
+	return slices.ContainsFunc(filters, func(filter ResourceFilter) bool {
+		return filter.FieldPath == "id" && filter.IsApplicable(r.ServiceName()) && slices.Contains(filter.AcceptableValues, r.InstanceState.ID)
+	})
+}

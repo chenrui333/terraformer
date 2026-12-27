@@ -146,27 +146,42 @@ secret-free.
 Diagnostics must not dump resource attributes or serialized configuration.
 Report resource addresses and error context without credential-bearing values.
 
-After refresh, Terraformer warns about each generated argument that has a value
-and that the provider schema marks as sensitive. The warning has the resource
-address and the argument path, not the value. State records the same paths as
-Terraform does, so later plans hide these values.
+After refresh, Terraformer warns about each sensitive value that is left in
+configuration or state. The warning has the resource address and the path, not
+the value. State records the same paths as Terraform does, so later plans hide
+these values.
 
-`tests/providers/sensitive.json` records a decision for each of these arguments
-in the pinned providers. The provider qualification workflow fails if a
-supported resource gets a sensitive argument without a decision.
+`internal/credentials/sensitive.json` has a decision for each sensitive value of
+the pinned providers. Imports apply it before `PostConvertHook`, and saved plans
+are checked against it again, so a plan cannot publish what an import leaves
+out. The provider qualification workflow fails if a supported resource gets a
+sensitive value without a decision.
 
 | Decision | Meaning |
 |---|---|
-| `cleared` | The importer removes the value, and the next plan is still empty. |
-| `skipped` | The importer skips a resource that has this value. IBM toolchain tools can still be imported by exact ID, with a hash as the value. |
+| `cleared` | An import removes the value, and the next plan is still empty. |
+| `skipped` | An import skips a resource that has this value. |
+| `checked` | An import skips a resource if the value is recognized as a credential. Other values are written with a warning. |
+| `state` | State still has the value, and an import warns about it. |
 | `unread` | The provider does not set it from the API, or sets a mask or placeholder. |
-| `not-secret` | The value is marked as sensitive but is not a credential. |
-| `documented` | The value is written, and the provider guide says so. |
-| `to-fix` | The provider copies what its API returns. Check if the API hides it, then clear or skip it. |
+| `not-secret` | The provider marks the value, but it is not a credential. An import does not warn. |
 
-The `unmarked` group has credentials that the provider does not mark. Add them
-to `unmarkedCredentials` in `terraformutils/sensitive.go` too, so that an import
-warns about them.
+The table has three groups. Configuration can have the `marked` arguments. Only
+state can have the `computed` ones. The `unmarked` ones are credentials that the
+provider does not mark.
+
+`internal/credentials/conditions.go` completes the table for a resource type:
+
+- why a resource is skipped, in words that help the user
+- a check that needs more than one value, such as the type of a parameter
+- `onRequest`, if a user can still import the resource by its exact ID
+- `secretID`, if the ID itself is a credential, which must not be logged
+
+Add an unsafe and a safe example for each new check to
+`internal/credentialtest/cases.go`. The tests run all rules against
+configuration, typed state and flat state, both as an import and as an edited
+plan. For a new `cleared` decision, add a functional fixture that plans no
+change.
 
 ## Data shape and refresh stability
 

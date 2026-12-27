@@ -26,6 +26,9 @@ type ServiceGenerator interface {
 	GetName() string
 	InitialCleanup()
 	PostRefreshCleanup()
+	// ApplyCredentialRules drops or clears refreshed resources that hold a
+	// credential. Facades must forward it to the wrapped service.
+	ApplyCredentialRules() error
 	// CollectSkips selects the collector for SkipResource and its siblings.
 	// Facades must forward it to the wrapped service.
 	CollectSkips(*importreport.Skips)

@@ -10,8 +10,10 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/chenrui333/terraformer/internal/credentialtest"
 	"github.com/chenrui333/terraformer/terraformutils"
 	chart "helm.sh/helm/v4/pkg/chart/v2"
 	helmreleasecommon "helm.sh/helm/v4/pkg/release/common"
@@ -528,23 +530,21 @@ func TestReleasePostConvertHookStripsRefreshedValues(t *testing.T) {
 		},
 	}
 
-	if err := generator.PostConvertHook(); err != nil {
+	if err := credentialtest.Convert(generator); err != nil {
 		t.Fatalf("PostConvertHook() error = %v", err)
 	}
 	updated := generator.Resources[0]
-	for key, value := range updated.InstanceState.Attributes {
-		if isHelmReleaseUnsafeFlatAttribute(key) {
-			t.Fatalf("unsafe flat attribute %q was not removed: %#v", key, updated.InstanceState.Attributes)
-		}
-		if value == "should-not-export" {
-			t.Fatalf("flat attribute %q retained sensitive value", key)
-		}
+	saved, err := json.Marshal(generator.Resources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(saved), "should-not-export") {
+		t.Fatalf("a release value remains: %s", saved)
 	}
 	if updated.InstanceState.Attributes["metadata.chart"] != "payments-chart" {
 		t.Fatalf("metadata.chart = %q, want payments-chart", updated.InstanceState.Attributes["metadata.chart"])
 	}
 
-	assertNoHelmReleaseUnsafeItemFields(t, updated.Item)
 	metadata := updated.Item["metadata"].([]interface{})[0].(map[string]interface{})
 	if metadata["chart"] != "payments-chart" {
 		t.Fatalf("item metadata chart = %v, want payments-chart", metadata["chart"])
@@ -554,7 +554,6 @@ func TestReleasePostConvertHookStripsRefreshedValues(t *testing.T) {
 	if err := json.Unmarshal(updated.InstanceState.TypedAttributes, &typedAttributes); err != nil {
 		t.Fatalf("TypedAttributes unmarshal error = %v", err)
 	}
-	assertNoHelmReleaseUnsafeItemFields(t, typedAttributes)
 	typedMetadata := typedAttributes["metadata"].(map[string]interface{})
 	if typedMetadata["chart"] != "payments-chart" {
 		t.Fatalf("typed metadata chart = %v, want payments-chart", typedMetadata["chart"])
@@ -711,37 +710,5 @@ func testRelease(name, namespace string, version int, status helmreleasecommon.S
 			},
 			Values: map[string]interface{}{},
 		},
-	}
-}
-
-func assertNoHelmReleaseUnsafeItemFields(t *testing.T, item map[string]interface{}) {
-	t.Helper()
-	for key := range helmReleaseUnsafeStateFields {
-		if _, ok := item[key]; ok {
-			t.Fatalf("unsafe item field %q was not removed: %#v", key, item)
-		}
-	}
-	metadataValue, ok := item["metadata"]
-	if !ok {
-		return
-	}
-	metadataItems := []map[string]interface{}{}
-	switch metadata := metadataValue.(type) {
-	case map[string]interface{}:
-		metadataItems = append(metadataItems, metadata)
-	case []interface{}:
-		for _, element := range metadata {
-			metadataItem, ok := element.(map[string]interface{})
-			if ok {
-				metadataItems = append(metadataItems, metadataItem)
-			}
-		}
-	}
-	for _, metadata := range metadataItems {
-		for key := range helmReleaseUnsafeMetadataFields {
-			if _, ok := metadata[key]; ok {
-				t.Fatalf("unsafe metadata field %q was not removed: %#v", key, metadata)
-			}
-		}
 	}
 }

@@ -56,6 +56,15 @@ func Run(t *testing.T, provider string, newService func() terraformutils.Service
 	}
 }
 
+// Convert applies the rules for credentials and the hook of the service, in
+// the order of an import.
+func Convert(service terraformutils.ServiceGenerator) error {
+	if err := service.ApplyCredentialRules(); err != nil {
+		return err
+	}
+	return service.PostConvertHook()
+}
+
 func convert(t *testing.T, provider string, service terraformutils.ServiceGenerator, tc Case, filter string) ([]terraformutils.Resource, string, error) {
 	t.Helper()
 	service.SetProviderName(provider)
@@ -76,6 +85,6 @@ func convert(t *testing.T, provider string, service terraformutils.ServiceGenera
 	var output bytes.Buffer
 	defer log.SetOutput(log.Writer())
 	log.SetOutput(&output)
-	err = service.PostConvertHook()
+	err = Convert(service)
 	return service.GetResources(), output.String(), err
 }

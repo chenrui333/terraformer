@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package credentials
+
+import (
+	"reflect"
+	"slices"
+	"testing"
+)
+
+func TestExpandFlatState(t *testing.T) {
+	got := expand(map[string]string{
+		"id": "a", "tags.%": "2", "tags.team": "ops", "tags.team.name": "platform",
+		"origin.#": "1", "origin.42.custom_header.#": "1", "origin.42.custom_header.7.value": "v",
+		"numbers.%": "1", "numbers.1": "one", "empty.#": "0",
+	})
+	want := map[string]any{
+		"id": "a", "tags": map[string]any{"team": map[string]any{"": "ops", "name": "platform"}},
+		"origin":  []any{map[string]any{"custom_header": []any{map[string]any{"value": "v"}}}},
+		"numbers": map[string]any{"1": "one"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestPrivateHeaders(t *testing.T) {
+	values := map[string]any{
+		"headers": map[string]any{"Content-Type": "application/json", "Authorization": "a", "header": "Accept"},
+		"step":    []any{map[string]any{"headers": map[string]any{"x-api-key": "b"}}, map[string]any{"name": "last"}},
+		"sink": []any{map[string]any{"extra": []any{
+			map[string]any{"header": "User-Agent", "value": "probe"}, map[string]any{"header": "X-Token", "value": "c"},
+		}}},
+		"text": "Accept=application/json, X-Key=d", "plain": "accept=text/plain",
+	}
+	got := PrivateHeaders(values, "headers", "step.headers", "sink.extra", "absent.headers", "text", "plain")
+	slices.Sort(got)
+	// A map that has a key named "header" is still read by name.
+	if !slices.Equal(got, []string{"Accept", "a", "b", "c", "d"}) {
+		t.Errorf("values = %q, want those of the private headers", got)
+	}
+}

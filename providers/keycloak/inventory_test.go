@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chenrui333/terraformer/internal/credentialtest"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/keycloak/terraform-provider-keycloak/keycloak"
 )
@@ -155,7 +156,7 @@ func TestUnselectedReferencesStayLiteral(t *testing.T) {
 		row("default_groups", "defaults", map[string]any{"group_ids": []any{"parent"}}),
 		row("openid_client_default_scopes", "scopes", map[string]any{"client_id": "client", "default_scopes": []any{"profile"}}),
 	}
-	if err := g.PostConvertHook(); err != nil {
+	if err := credentialtest.Convert(g); err != nil {
 		t.Fatal(err)
 	}
 	items := g.Resources

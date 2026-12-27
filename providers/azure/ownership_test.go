@@ -14,6 +14,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
+	"github.com/chenrui333/terraformer/internal/credentialtest"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -255,7 +256,7 @@ func TestComputedSecretsRemoved(t *testing.T) {
 	}
 	p.Service.SetResources(resources)
 	p.Service.PostRefreshCleanup()
-	if err := p.Service.PostConvertHook(); err != nil {
+	if err := credentialtest.Convert(p.Service); err != nil {
 		t.Fatal(err)
 	}
 	if tags := p.Service.GetResources()[0].Item["tags"].(map[string]any); tags["note"] != "$${orders}" {

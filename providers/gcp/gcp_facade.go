@@ -69,6 +69,10 @@ func (s *GCPFacade) InitResources() error {
 	return err
 }
 
+func (s *GCPFacade) ApplyCredentialRules() error {
+	return s.service.ApplyCredentialRules()
+}
+
 func (s *GCPFacade) PostConvertHook() error {
 	if s.service.GetProviderName() != "google" {
 		s.service.SetResources(s.applyCustomProviderType(s.service.GetResources(), s.service.GetProviderName()))

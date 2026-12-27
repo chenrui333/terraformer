@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront/types"
+	"github.com/chenrui333/terraformer/internal/credentials"
 	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
@@ -151,7 +152,7 @@ func (g *CloudFrontGenerator) loadDistributions(svc *cloudfrontSDKReader, distri
 				continue
 			}
 			if cloudFrontSendsHeaders(distribution.Origins) {
-				if err := g.skipResource(importreport.ReasonCredential, "cloudfront_distribution", distributionID, cloudFrontHeaderReason); err != nil {
+				if err := g.skipResource(importreport.ReasonCredential, "cloudfront_distribution", distributionID, credentials.For("aws_cloudfront_distribution").Reason()); err != nil {
 					return err
 				}
 				continue
@@ -174,8 +175,6 @@ func (g *CloudFrontGenerator) loadDistributions(svc *cloudfrontSDKReader, distri
 	}
 	return nil
 }
-
-const cloudFrontHeaderReason = "an origin custom header value can be a shared secret, and would be written to configuration and state"
 
 // Origins often authenticate CloudFront by the value of a custom header. AWS
 // returns it in plain text, the provider does not mark it sensitive, and a

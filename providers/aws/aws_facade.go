@@ -82,6 +82,10 @@ func (s *AwsFacade) InitResources() error {
 	return err
 }
 
+func (s *AwsFacade) ApplyCredentialRules() error {
+	return s.service.ApplyCredentialRules()
+}
+
 func (s *AwsFacade) PostConvertHook() error {
 	return s.service.PostConvertHook()
 }

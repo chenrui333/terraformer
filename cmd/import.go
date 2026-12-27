@@ -619,6 +619,9 @@ func (plan *ImportPlan) validateForPublication(provider terraformutils.ProviderG
 	if err := plan.validateResources(); err != nil {
 		return err
 	}
+	if err := plan.checkCredentials(); err != nil {
+		return err
+	}
 	// Saved selections are already expanded and exclusions applied. Check
 	// filters for both CLI and Go replay without running discovery-only auth.
 	if validator, ok := provider.(importFilterValidator); ok && plan.isReplay() {
