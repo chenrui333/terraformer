@@ -89,6 +89,10 @@ func readEndpointPrincipals(ctx context.Context, cfg aws.Config, account string,
 				}
 				key := fmt.Sprintf("%s/%x", id, sha256.Sum256([]byte(string(a.PermissionType)+"/"+principal)))
 				item := networkItem(c, account, key, account, false, fields)
+				if item != nil {
+					// State records this ID, so it can identify the permission.
+					item.Name = aws.ToString(a.ServicePermissionId)
+				}
 				networkLink(item, "service", parents.Type, id, account)
 			}
 			return page.NextToken, nil

@@ -13,6 +13,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/containerinstance/armcontainerinstance/v3"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/containerregistry/armcontainerregistry/v3"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type ContainerGenerator struct {
@@ -168,8 +169,9 @@ func (g *ContainerGenerator) PostConvertHook() error {
 			return false
 		}
 		log.Printf("Skipping %s: its callback URL or headers may contain credentials", r.InstanceInfo.Id)
+		g.CountSkipped(importreport.ReasonCredential, r.InstanceInfo.Type, r.InstanceState.ID)
 		if g.selectsExactly("container_registry_webhook", r.InstanceState.ID) {
-			err = fmt.Errorf("selected %s cannot be imported without its callback credentials", r.InstanceInfo.Id)
+			err = importreport.WithReason(importreport.ReasonCredential, fmt.Errorf("selected %s cannot be imported without its callback credentials", r.InstanceInfo.Id))
 		}
 		return true
 	})

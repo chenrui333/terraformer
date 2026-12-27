@@ -5,7 +5,7 @@ export LC_ALL=C
 MODE="${MODE:-snapshot}"
 PROVIDER_DIR="${PROVIDER_DIR:-.goreleaser-extra/provider-binaries}"
 ALL_DIR="${ALL_DIR:-.goreleaser-extra/all-binaries}"
-# Opt in to six SDK-free terraformer-review assets. See docs/review-binary.md.
+# Tagged releases set this for six SDK-free terraformer-review assets.
 REVIEW_BINARIES="${REVIEW_BINARIES:-false}"
 REVIEW_DIR="${REVIEW_DIR:-.goreleaser-extra/review-binaries}"
 ASSET_DIR="${ASSET_DIR:-.goreleaser-extra/release-assets}"

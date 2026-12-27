@@ -33,6 +33,7 @@ func (g *MediaConvertGenerator) InitResources() error {
 		return e
 	}
 	svc := mediaconvert.NewFromConfig(config)
+	//listcheck:allow error the account endpoint answers instead of the regional one
 	if err := g.loadQueues(svc); err != nil {
 		if !mediaConvertQueueEndpointUnavailable(err) {
 			return err

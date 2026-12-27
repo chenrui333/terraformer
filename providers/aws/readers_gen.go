@@ -244,6 +244,14 @@ func (c *backupSDKReader) DescribeRegionSettings(ctx context.Context, in *backup
 	return (*backup.Client)(c).DescribeRegionSettings(ctx, in, opts...)
 }
 
+func (c *backupSDKReader) GetBackupPlan(ctx context.Context, in *backup.GetBackupPlanInput, opts ...func(*backup.Options)) (*backup.GetBackupPlanOutput, error) {
+	return (*backup.Client)(c).GetBackupPlan(ctx, in, opts...)
+}
+
+func (c *backupSDKReader) GetBackupSelection(ctx context.Context, in *backup.GetBackupSelectionInput, opts ...func(*backup.Options)) (*backup.GetBackupSelectionOutput, error) {
+	return (*backup.Client)(c).GetBackupSelection(ctx, in, opts...)
+}
+
 func (c *backupSDKReader) GetBackupVaultAccessPolicy(ctx context.Context, in *backup.GetBackupVaultAccessPolicyInput, opts ...func(*backup.Options)) (*backup.GetBackupVaultAccessPolicyOutput, error) {
 	return (*backup.Client)(c).GetBackupVaultAccessPolicy(ctx, in, opts...)
 }
@@ -1664,6 +1672,10 @@ func (c *lakeformationSDKReader) ListLFTags(ctx context.Context, in *lakeformati
 
 type lambdaSDKReader lambda.Client
 
+func (c *lambdaSDKReader) GetAccountSettings(ctx context.Context, in *lambda.GetAccountSettingsInput, opts ...func(*lambda.Options)) (*lambda.GetAccountSettingsOutput, error) {
+	return (*lambda.Client)(c).GetAccountSettings(ctx, in, opts...)
+}
+
 func (c *lambdaSDKReader) GetFunction(ctx context.Context, in *lambda.GetFunctionInput, opts ...func(*lambda.Options)) (*lambda.GetFunctionOutput, error) {
 	return (*lambda.Client)(c).GetFunction(ctx, in, opts...)
 }
@@ -2268,10 +2280,6 @@ func (c *sagemakerSDKReader) ListCodeRepositories(ctx context.Context, in *sagem
 
 func (c *sagemakerSDKReader) ListDataQualityJobDefinitions(ctx context.Context, in *sagemaker.ListDataQualityJobDefinitionsInput, opts ...func(*sagemaker.Options)) (*sagemaker.ListDataQualityJobDefinitionsOutput, error) {
 	return (*sagemaker.Client)(c).ListDataQualityJobDefinitions(ctx, in, opts...)
-}
-
-func (c *sagemakerSDKReader) ListDeviceFleets(ctx context.Context, in *sagemaker.ListDeviceFleetsInput, opts ...func(*sagemaker.Options)) (*sagemaker.ListDeviceFleetsOutput, error) {
-	return (*sagemaker.Client)(c).ListDeviceFleets(ctx, in, opts...)
 }
 
 func (c *sagemakerSDKReader) ListDomains(ctx context.Context, in *sagemaker.ListDomainsInput, opts ...func(*sagemaker.Options)) (*sagemaker.ListDomainsOutput, error) {

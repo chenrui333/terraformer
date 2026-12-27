@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 )
 
@@ -18,23 +19,23 @@ func (g *FirewallGenerator) InitResources() error {
 	cloudAPIClient := client.CloudAPIClient
 	resourceType := "ionoscloud_firewall"
 
-	datacenters, err := helpers.GetAllDatacenters(*cloudAPIClient)
+	datacenters, err := helpers.GetAllDatacenters(g.unreadList, *cloudAPIClient)
 	if err != nil {
 		return err
 	}
 	for _, datacenter := range datacenters {
-		servers, err := helpers.AllItems(cloudAPIClient.ServersApi.DatacentersServersGet(context.TODO(), *datacenter.Id), (*ionoscloud.Servers).GetItems, (*ionoscloud.Servers).GetLinks)
+		servers, err := helpers.AllItems(g.unreadList, cloudAPIClient.ServersApi.DatacentersServersGet(context.TODO(), *datacenter.Id), (*ionoscloud.Servers).GetItems, (*ionoscloud.Servers).GetLinks)
 		if err != nil {
 			return err
 		}
 		for _, server := range servers {
-			nics, err := helpers.AllItems(cloudAPIClient.NetworkInterfacesApi.DatacentersServersNicsGet(context.TODO(), *datacenter.Id, *server.Id), (*ionoscloud.Nics).GetItems, (*ionoscloud.Nics).GetLinks)
+			nics, err := helpers.AllItems(g.unreadList, cloudAPIClient.NetworkInterfacesApi.DatacentersServersNicsGet(context.TODO(), *datacenter.Id, *server.Id), (*ionoscloud.Nics).GetItems, (*ionoscloud.Nics).GetLinks)
 			if err != nil {
 				return err
 			}
 			lastNicIdx := len(nics) - 1
 			for nicIdx, nic := range nics {
-				firewalls, err := helpers.AllItems(cloudAPIClient.FirewallRulesApi.DatacentersServersNicsFirewallrulesGet(context.TODO(), *datacenter.Id, *server.Id, *nic.Id).Depth(1), (*ionoscloud.FirewallRules).GetItems, (*ionoscloud.FirewallRules).GetLinks)
+				firewalls, err := helpers.AllItems(g.unreadList, cloudAPIClient.FirewallRulesApi.DatacentersServersNicsFirewallrulesGet(context.TODO(), *datacenter.Id, *server.Id, *nic.Id).Depth(1), (*ionoscloud.FirewallRules).GetItems, (*ionoscloud.FirewallRules).GetLinks)
 				if err != nil {
 					return err
 				}
@@ -53,6 +54,7 @@ func (g *FirewallGenerator) InitResources() error {
 							*server.Id,
 							*datacenter.Id,
 						)
+						g.CountObjects(importreport.ReasonIncompleteDiscovery, "", 1)
 						continue
 					}
 					g.Resources = append(g.Resources, terraformutils.NewResource(

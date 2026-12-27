@@ -113,7 +113,7 @@ func listAllLists(ctx context.Context, api *cf.API, account *cf.ResourceContaine
 			nil,
 		)
 		if err != nil {
-			return nil, err
+			return nil, cloudflareLaterPage(page, cursor, err)
 		}
 		var pageLists []cf.List
 		if err := json.Unmarshal(response.Result, &pageLists); err != nil {

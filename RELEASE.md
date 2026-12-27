@@ -42,9 +42,10 @@ Use this checklist when cutting a new Terraformer release.
   mode. Set `GOVULNCHECK_SCAN_LEVEL=symbol` when a deeper local symbol scan is
   needed and the runtime cost is acceptable. Set `RUN_GORELEASER_SNAPSHOT=1`
   only when a local monolithic snapshot is practical.
-4. Run the `release` workflow manually on `main` with an empty `release_tag`
-   and `native_smoke` enabled. Every `Execute snapshot` job must succeed on its
-   hosted platform; a local run does not replace one.
+4. Run the `release` workflow manually on `main` with an empty `release_tag`,
+   and with `native_smoke` and `review_binaries` enabled. Every `Execute
+   snapshot` job must succeed on its hosted platform; a local run does not
+   replace one.
    The native snapshot runs `MODE=release` on the hosted Linux runner, so
    you can use it for step 3 without compiling the provider graph locally.
    - A job cancelled with no steps and the annotation "not acquired by Runner"
@@ -65,18 +66,14 @@ Use this checklist when cutting a new Terraformer release.
    The tag push runs the release fanout/fanin workflow and creates a draft
    GitHub release from prebuilt assets.
 7. Review the draft release, then publish it once the notes and assets are
-   final.
+   final. It must list one file per provider command and target, four
+   `terraformer-all`, six `terraformer-review` and one checksum manifest: 269
+   files for v0.21.0.
 8. Verify the published release:
    - the tag points at the intended `main` commit
    - the release notes match [CHANGELOG.md](CHANGELOG.md)
    - expected artifacts and checksums are attached
    - install snippets still match the published artifact names
-
-## Optional review-only binaries
-
-Releases omit `terraformer-review` unless you opt in. To add six assets, first
-run the snapshot with `review_binaries` and `native_smoke` enabled, then follow
-[Opt in to release assets](docs/review-binary.md#opt-in-to-release-assets).
 
 ## Recover a failed tag run
 
@@ -89,7 +86,9 @@ gh workflow run release.yaml -R chenrui333/terraformer --ref main \
   -f release_tag=v0.13.17
 ```
 
-All build and validation checkouts still use that tag. The run's workflow/head
+Leave `review_binaries` enabled, so that the draft has the same files as the
+tag run. The workflow rejects a recovery without them. All build and validation
+checkouts still use that tag. The run's workflow/head
 revision may therefore differ from the artifact source commit: verify the tag
 target and binary `GitCommit`, not just the run's head SHA. Recovery repeats all
 release gates and may replace a draft, but must never replace a published

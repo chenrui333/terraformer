@@ -1,5 +1,7 @@
 # Explore a migration review offline
 
+For an [assessment](assurance.md#read-it-in-a-browser), use `terraformer assess --format html` instead. It needs no Python, compares with the previous review and shows a candidate order.
+
 Use this optional tool from a checkout with Python 3.9+ and a modern browser. It is separate from the Terraformer binary. Start with a completed [migration review](migration-review.md), not inventory, mapping or state JSON. For example, from the repository root:
 
 ```sh

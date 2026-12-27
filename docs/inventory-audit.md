@@ -9,6 +9,13 @@ ownership of the target.
 | `aws_cloudwatch_log_group` | `logs:DescribeLogGroups` | Full group name | Class, retention days, deletion protection and KMS key |
 | `aws_flow_log` | `ec2:DescribeFlowLogs` | Flow log ID | Status, traffic type, aggregation interval, destination type, S3 bucket name and scoped links |
 | `aws_backup_vault` | `backup:ListBackupVaults` | Standard vault name | State, lock flag, minimum and maximum retention days and KMS key |
+| `aws_backup_vault_lock_configuration` | `backup:ListBackupVaults` | Vault name | Minimum and maximum retention days, and whether the lock is in compliance mode. Only vaults with a lock |
+| `aws_backup_plan` | `backup:ListBackupPlans`, `backup:GetBackupPlan` | Plan ID | Number of rules, copy actions and continuous backup rules, the retention and cold storage periods in use, and links to vaults |
+| `aws_backup_selection` | `backup:ListBackupPlans`, `backup:ListBackupSelections`, `backup:GetBackupSelection` | Selection ID | Number of included and excluded resources and tag conditions, whether it selects every resource, and links to its plan and role |
+
+Backup plans whose ID has a prefix, such as `aws/efs/…` or `orgs/…`, belong to
+an AWS service or an organization policy and are external. Selected resource
+ARNs, tag keys and values, rule names and schedules are not recorded.
 
 The scan does not request linked log accounts. A group or vault without an
 owner ARN remains unverified. Foreign owners stay external. Groups under

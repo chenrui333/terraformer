@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 
 	"google.golang.org/api/compute/v1"
 )
@@ -44,8 +45,14 @@ func (g InstancesGenerator) createResources(ctx context.Context, instancesList *
 				full := scopedName(g.GetArgs()["project"].(string), "zone", zone, "instances", obj.Name)
 				if g.typed(computeInstance, "id", "name") && matchesValue(g.values(computeInstance, "zone"), zone) &&
 					(g.selected(computeInstance, obj.Name, "name", obj.Name) || g.selected(computeInstance, full, "name", obj.Name)) {
-					return ineligible(computeInstance, obj.Name, "the gke- prefix marks a node that GKE manages", true)
+					return g.ineligible(importreport.ReasonProviderManaged, computeInstance, obj.Name, "the gke- prefix marks a node that GKE manages", true)
 				}
+				reason := importreport.ReasonUnsupported
+				// GKE puts this label on its nodes. A name alone proves nothing.
+				if _, node := obj.Labels["goog-gke-node"]; node {
+					reason = importreport.ReasonProviderManaged
+				}
+				g.CountSkipped(reason, "google_"+computeInstance, obj.Name)
 				continue
 			}
 			resource := terraformutils.NewResource(

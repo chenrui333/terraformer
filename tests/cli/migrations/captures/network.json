@@ -43,7 +43,19 @@
                   "source.spoke-seen": "external manual_migration unresolved_identity missing_dependency blocked_dependency",
                   "destination.gateway-seen": "external manual_migration unresolved_identity",
                   "destination.spoke": "unresolved_identity blocked_dependency"},
-      "report": ["missing_dependency", "destination_external"]
+      "report": ["missing_dependency", "destination_external"],
+      "plan": {
+        "waves": ["gateway routes share", "attachment"],
+        "destination_owned": "hub private",
+        "external": "spoke-seen",
+        "shared": "hub gateway",
+        "groups": ["routes attachment", "share", "private"],
+        "inferred": ["routes > gateway: later_wave"],
+        "manual_coordination": {"gateway": "outside_consumer", "routes": "inferred_prerequisite unclear_owner"},
+        "retirement_blockers": {"hub": "needed_by_source",
+          "gateway": "no_replacement needed_by_source needed_by_destination needed_outside possibly_needed",
+          "routes": "unclear_owner no_replacement needed_by_source", "attachment": "no_replacement", "share": "no_replacement"},
+        "verified_boundary": ["destination: aws_ec2_transit_gateway_vpc_attachment > aws_ec2_transit_gateway: other_side, cross-account (1)"]}
     },
     {
       "name": "build", "review": 3, "diff": 3,
@@ -62,7 +74,19 @@
                   "destination.spoke": "unresolved_identity blocked_dependency"},
       "report": ["destination_duplicate_ownership", "destination_review_ownership"],
       "events": ["source.routes:recurring_blocker", "source.gateway:mapping_evidence_changed"],
-      "absent_events": ["source.gateway:blocker_resolved"]
+      "absent_events": ["source.gateway:blocker_resolved"],
+      "plan": {
+        "waves": ["attachment share"],
+        "destination_owned": "hub private gateway routes",
+        "external": "spoke-seen",
+        "shared": "hub gateway",
+        "groups": ["routes attachment", "share", "private"],
+        "other_inferred": ["aws_ec2_transit_gateway_route_table > aws_ec2_transit_gateway (1)"],
+        "retirement_blockers": {"hub": "needed_by_source", "gateway": "needed_by_source needed_by_destination needed_outside possibly_needed",
+          "routes": "unclear_owner replacement_has_findings needed_by_source",
+          "attachment": "replacement_not_owned replacement_has_findings",
+          "share": "replacement_not_owned replacement_has_findings"},
+        "verified_boundary": ["destination: aws_ec2_transit_gateway_vpc_attachment > aws_ec2_transit_gateway: other_side, cross-account (1)"]}
     },
     {
       "name": "opposite-claim", "review": 3, "diff": 3,
@@ -80,7 +104,21 @@
                   "destination.spoke": "unresolved_identity blocked_dependency"},
       "report": ["cross_state_conflict", "destination_state_out_of_scope"],
       "events": ["source.gateway:cross_state_conflict", "source.gateway:ownership_changed",
-                 "destination.share:ownership_changed", "destination.attachment:ownership_changed"]
+                 "destination.share:ownership_changed", "destination.attachment:ownership_changed"],
+      "plan": {
+        "destination_owned": "hub private gateway routes attachment share",
+        "external": "spoke-seen",
+        "shared": "hub gateway",
+        "groups": ["routes attachment", "share", "private"],
+        "other_inferred": ["aws_ec2_transit_gateway_route_table > aws_ec2_transit_gateway (1)"],
+        "retirement_blockers": {"hub": "needed_by_source",
+          "gateway": "unclear_owner owned_by_destination needed_by_source needed_by_destination needed_outside possibly_needed",
+          "routes": "unclear_owner replacement_has_findings needed_by_source", "attachment": "replacement_has_findings"},
+        "verified_boundary": ["destination: aws_ec2_transit_gateway_vpc_attachment > aws_ec2_transit_gateway: other_side, cross-account (1)"],
+        "ownership_changes": [
+          "source.gateway: source > both",
+          "destination.attachment: several > destination",
+          "destination.share: none > destination"]}
     },
     {
       "name": "cutover", "review": 3, "diff": 3,
@@ -98,7 +136,15 @@
                   "destination.gateway-seen": "external manual_migration unresolved_identity"},
       "report": ["policy_active", "inferred_dependency"],
       "events": ["source.spoke-seen:missing_from_complete_scan", "destination.spoke:missing_from_complete_scan",
-                 "source.gateway:recurring_blocker", "source.gateway:ownership_changed", "source:dependencies_changed"]
+                 "source.gateway:recurring_blocker", "source.gateway:ownership_changed", "source:dependencies_changed"],
+      "plan": {
+        "destination_owned": "hub private gateway routes attachment share",
+        "shared": "hub",
+        "groups": ["gateway routes attachment", "share", "private"],
+        "other_inferred": ["aws_ec2_transit_gateway_route_table > aws_ec2_transit_gateway (1)"],
+        "retirement_blockers": {"hub": "needed_by_source", "gateway": "recorded_decision needed_by_source possibly_needed",
+          "routes": "unclear_owner replacement_has_findings needed_by_source", "attachment": "replacement_has_findings"},
+        "ownership_changes": ["source.gateway: both > source"]}
     },
     {
       "name": "retired", "review": 3, "diff": 3,
@@ -113,7 +159,11 @@
                   "destination.attachment": "unexpected_destination blocked_dependency"},
       "report": ["policy_unmatched", "policy_active"],
       "events": ["source.gateway:missing_from_complete_scan", "destination.routes:recurring_blocker",
-                 "destination.gateway:new_blocker"]
+                 "destination.gateway:new_blocker"],
+      "plan": {
+        "destination_owned": "hub private",
+        "groups": ["hub private"],
+        "retirement_blockers": {"hub": "recorded_decision needed_by_source"}}
     }
   ]
 }

@@ -72,8 +72,9 @@ func bucketLifecycleFields(out *s3.GetBucketLifecycleConfigurationOutput) map[st
 	return fields
 }
 
-func inventoryBucketMetadata(ctx context.Context, client *s3.Client, c *inventory.Collection, account, name string) error {
+func inventoryBucketMetadata(ctx context.Context, client *s3.Client, c *inventory.Collection, region, account, name string) error {
 	var fields map[string]string
+	var links []inventory.Link
 	switch c.Type {
 	case "aws_s3_bucket_server_side_encryption_configuration":
 		return dataBucketEncryption(ctx, client, c, account, name)
@@ -145,12 +146,34 @@ func inventoryBucketMetadata(ctx context.Context, client *s3.Client, c *inventor
 		if fields = bucketLifecycleFields(out); fields == nil {
 			return errDataShape
 		}
+	case "aws_s3_bucket_notification", "aws_s3_bucket_logging":
+		var err error
+		if fields, links, err = bucketDelivery(ctx, client, c, region, account, name); err != nil || fields == nil {
+			return err
+		}
+	case "aws_s3_bucket_cors_configuration":
+		out, err := client.GetBucketCors(ctx, &s3.GetBucketCorsInput{Bucket: &name, ExpectedBucketOwner: &account})
+		if err != nil {
+			return bucketMetadataError(err, "NoSuchCORSConfiguration")
+		}
+		if fields = bucketCORSFields(out.CORSRules); fields == nil {
+			return errDataShape
+		}
+	case "aws_s3_bucket_object_lock_configuration":
+		out, err := client.GetObjectLockConfiguration(ctx, &s3.GetObjectLockConfigurationInput{Bucket: &name, ExpectedBucketOwner: &account})
+		if err != nil {
+			return bucketMetadataError(err, "ObjectLockConfigurationNotFoundError")
+		}
+		if fields = bucketLockFields(out.ObjectLockConfiguration); fields == nil {
+			return errDataShape
+		}
 	default:
 		return errDataShape
 	}
 	// ExpectedBucketOwner verifies the bucket, not who manages the setting.
 	r := inventory.Resource{ID: name, Name: name, Ownership: "unknown", Config: fields}
 	dataLink(&r, "bucket", "aws_s3_bucket", name)
+	r.Links = append(r.Links, links...)
 	c.Resources = append(c.Resources, r)
 	return nil
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/datafactory/armdatafactory/v11"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type DataFactoryGenerator struct {
@@ -52,7 +53,7 @@ var (
 		"CustomDataSource":         "azurerm_data_factory_linked_custom_service",
 		"AzureBlobFS":              "azurerm_data_factory_linked_service_data_lake_storage_gen2",
 		"AzureKeyVault":            "azurerm_data_factory_linked_service_key_vault",
-		"AzureDataExplore":         "azurerm_data_factory_linked_service_kusto",
+		"AzureDataExplorer":        "azurerm_data_factory_linked_service_kusto",
 		"MySql":                    "azurerm_data_factory_linked_service_mysql",
 		"OData":                    "azurerm_data_factory_linked_service_odata",
 		"PostgreSql":               "azurerm_data_factory_linked_service_postgresql",
@@ -95,6 +96,7 @@ func (az *DataFactoryGenerator) appendResourceFrom(resources []terraformutils.Re
 		if resourceType == "" {
 			msg := fmt.Sprintf(`azurerm_data_factory: resource "%s" id: %s type: %s not handled yet by terraform or terraformer`, name, id, typeValue)
 			log.Println(msg)
+			az.CountSkipped(importreport.ReasonUnsupported, "", id)
 		} else {
 			resources = az.appendResourceAs(resources, id, name, resourceType, "adf")
 		}
@@ -429,13 +431,13 @@ func (az *DataFactoryGenerator) PostConvertHook() error {
 		"pipeline_external_compute_scale.time_to_live",
 	)
 	for _, kind := range connectionStringServices {
-		if err := az.SkipRefreshed(kind, "Data Factory does not return its password, and an update would remove it; store the password in Key Vault", needsUnreadPassword); err != nil {
+		if err := az.SkipRefreshed(importreport.ReasonCredential, kind, "Data Factory does not return its password, and an update would remove it; store the password in Key Vault", needsUnreadPassword); err != nil {
 			return err
 		}
 	}
 	// A readable connection string needs an account key or a shared access
 	// signature. Every other login of Blob storage uses another argument.
-	if err := az.SkipRefreshed("azurerm_data_factory_linked_service_azure_blob_storage", "Data Factory does not return the account key of its connection string, and an update would remove it; use a managed identity or a service principal", terraformutils.HoldsAny("connection_string_insecure")); err != nil {
+	if err := az.SkipRefreshed(importreport.ReasonCredential, "azurerm_data_factory_linked_service_azure_blob_storage", "Data Factory does not return the account key of its connection string, and an update would remove it; use a managed identity or a service principal", terraformutils.HoldsAny("connection_string_insecure")); err != nil {
 		return err
 	}
 	for i, resource := range az.Resources {

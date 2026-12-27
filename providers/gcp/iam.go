@@ -16,6 +16,7 @@ import (
 
 	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 const (
@@ -70,7 +71,7 @@ func (g *IamGenerator) appendAccount(resources []terraformutils.Resource, accoun
 		return resources, nil
 	}
 	if !accountEmail.MatchString(account.Email) {
-		return resources, ineligible(iamAccount, account.Email, "not a user-created service account", g.typed(iamAccount, "id", "email"))
+		return resources, g.ineligible(importreport.ReasonProviderManaged, iamAccount, account.Email, "not a user-created service account", g.typed(iamAccount, "id", "email"))
 	}
 	return append(resources, terraformutils.NewSimpleResource(account.Name, account.UniqueId, "google_"+iamAccount, g.ProviderName, IamAllowEmptyValues)), nil
 }
@@ -131,7 +132,7 @@ func (g *IamGenerator) loadIAMAdmin(ctx context.Context, client *admin.IamClient
 				return nil
 			}
 			if role.Deleted {
-				return ineligible(iamRole, id, "the role is deleted", g.typed(iamRole, "id", "role_id"))
+				return g.ineligible(importreport.ReasonDeleted, iamRole, id, "the role is deleted", g.typed(iamRole, "id", "role_id"))
 			}
 			resources = append(resources, terraformutils.NewResource(role.Name, role.Name, "google_"+iamRole, g.ProviderName,
 				map[string]string{"project": project, "role_id": id}, IamAllowEmptyValues, IamAdditionalFields))
@@ -189,6 +190,7 @@ func (g *IamGenerator) createIamMemberResources(policy *cloudresourcemanager.Pol
 			}
 			if managedGrant(binding.Role, member) && !g.typed(iamMember, "id", "member") {
 				log.Printf("Skipping google_%s %s for %s: granted by Google; select the member to import it", iamMember, binding.Role, member)
+				g.CountObjects(importreport.ReasonProviderManaged, "google_"+iamMember, 1)
 				continue
 			}
 			if err := grants.add(binding.Role, member, condition); err != nil {

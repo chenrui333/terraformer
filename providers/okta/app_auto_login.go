@@ -36,7 +36,7 @@ func (g *AppAutoLoginGenerator) InitResources() error {
 		return e
 	}
 
-	apps, err := getAutoLoginApplications(ctx, client)
+	apps, err := g.getAutoLoginApplications(ctx, client)
 	if err != nil {
 		return err
 	}
@@ -45,9 +45,9 @@ func (g *AppAutoLoginGenerator) InitResources() error {
 	return nil
 }
 
-func getAutoLoginApplications(ctx context.Context, client *okta.APIClient) ([]okta.ListApplications200ResponseInner, error) {
+func (s *OktaService) getAutoLoginApplications(ctx context.Context, client *okta.APIClient) ([]okta.ListApplications200ResponseInner, error) {
 	signOnMode := "AUTO_LOGIN"
-	apps, err := getApplications(ctx, client, signOnMode)
+	apps, err := s.getApplications(ctx, client, signOnMode, "okta_app_auto_login")
 	if err != nil {
 		return nil, err
 	}

@@ -30,7 +30,7 @@ var awsDenialCodes = []string{
 
 // An exact ID is a request to import this object, not permission to take
 // ownership. Ignore other IDs returned by an unscoped list operation.
-func (s *AWSService) skipResource(kind, id, reason string) error {
+func (s *AWSService) skipResource(reason importreport.Reason, kind, id, detail string) error {
 	kind = normalizeAWSFilterServiceName(kind)
 	exact := false
 	for _, filter := range s.Filter {
@@ -43,9 +43,10 @@ func (s *AWSService) skipResource(kind, id, reason string) error {
 		exact = true
 	}
 	if exact {
-		return importreport.Guidance(fmt.Sprintf("cannot import aws_%s %q: %s", kind, id, reason))
+		return importreport.WithReason(reason, importreport.Guidance(fmt.Sprintf("cannot import aws_%s %q: %s", kind, id, detail)))
 	}
-	log.Printf("Skipping aws_%s %q: %s", kind, id, reason)
+	log.Printf("Skipping aws_%s %q: %s", kind, id, detail)
+	s.CountObjects(reason, "aws_"+kind, 1)
 	return nil
 }
 
@@ -80,8 +81,8 @@ func awsDiscoveryError(name string, err error) error {
 		return err
 	}
 	if awsDenied(err) && !awsOperationDisabled(err) {
-		return fmt.Errorf("%w: %w", importreport.Guidance("AWS denied access to "+name+
-			"; grant permission to read it, or exclude the service"), err)
+		return importreport.WithReason(importreport.ReasonPermission, fmt.Errorf("%w: %w", importreport.Guidance("AWS denied access to "+name+
+			"; grant permission to read it, or exclude the service"), err))
 	}
 	return fmt.Errorf("loading %s: %w", name, err)
 }
@@ -185,6 +186,7 @@ func awsNoRegionalEndpoint(err error) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	//listcheck:allow error the lookup only confirms that the region has other endpoints
 	addresses, err := awsLookupHost(ctx, "sts."+domain)
 	return err == nil && len(addresses) > 0
 }
@@ -204,8 +206,12 @@ func (s *AWSService) skipOptional(name string, err error, types ...string) error
 	if slices.ContainsFunc(types, func(resourceType string) bool { return awsHasTypedFilter(s.Filter, resourceType) }) {
 		return awsDiscoveryError(name, err)
 	}
+	reason := importreport.ReasonUnavailable
 	switch {
 	case awsUnsupported(err), awsOperationDisabled(err), awsRejected(err):
+		if !awsUnsupported(err) && !awsOperationDisabled(err) {
+			reason = importreport.ReasonIncompleteDiscovery // an unknown code proves nothing
+		}
 		var apiErr smithy.APIError
 		errors.As(err, &apiErr)
 		operation := "the request"
@@ -218,7 +224,36 @@ func (s *AWSService) skipOptional(name string, err error, types ...string) error
 	default:
 		return awsDiscoveryError(name, err)
 	}
+	s.countUnread(reason, types...)
 	return nil
+}
+
+// countUnread takes type names with or without their prefix.
+func (s *AWSService) countUnread(reason importreport.Reason, types ...string) {
+	for _, resourceType := range types {
+		s.CountUnread(reason, "aws_"+normalizeAWSFilterServiceName(resourceType))
+	}
+}
+
+// skipUnavailable reports a list that the account or region does not offer, as
+// the caller recognised from the answer. It fails if a filter selects the type.
+//
+//listcheck:allow error the caller recognised the answer, and the skip is counted
+func (s *AWSService) skipUnavailable(name string, err error, resourceType string) error {
+	if awsHasTypedFilter(s.Filter, resourceType) {
+		return awsDiscoveryError(name, err)
+	}
+	s.countUnread(importreport.ReasonUnavailable, resourceType)
+	return nil
+}
+
+// optionalPageError reports an API that is unavailable in a region. Once it has
+// returned a page, the inventory is incomplete.
+func (s *AWSService) optionalPageError(err error, first bool, resourceType string) error {
+	if first && awsUnsupported(err) {
+		return s.skipUnavailable(resourceType, err, resourceType)
+	}
+	return err
 }
 
 // loadOptional runs a loader for types that may be unavailable. A failure after

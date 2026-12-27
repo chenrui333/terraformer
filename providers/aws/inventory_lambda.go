@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	"github.com/aws/aws-sdk-go-v2/service/configservice"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
+	lambdaschemas "github.com/aws/aws-sdk-go-v2/service/lambda/schemas"
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	"github.com/chenrui333/terraformer/internal/inventory"
 	"github.com/chenrui333/terraformer/internal/lazyregexp"
@@ -207,11 +208,14 @@ func lambdaReference(raw, region string) (arn.ARN, bool) {
 
 // Lambda lists aliases and URLs only per function, and ListFunctions returns
 // environment variables. Take function names from AWS Config instead. Recording
-// is optional and can lag, so these collections never establish absence.
+// is optional and can lag, so names alone never establish absence. They do if
+// Lambda answered for as many functions as it counts in the account and region,
+// both before and after the reads. The count includes no function settings.
 func lambdaFunctionNames(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection, visit func(string) error) error {
 	const query = `SELECT arn, configuration.functionName WHERE resourceType = 'AWS::Lambda::Function'`
 	client := (*configserviceSDKReader)(configservice.NewFromConfig(cfg))
-	return computeNames(ctx, c, func(token *string) ([]string, *string, error) {
+	before, live := int64(-1), int64(0)
+	err := computeNames(ctx, c, func(token *string) ([]string, *string, error) {
 		p, err := client.SelectResourceConfig(ctx, &configservice.SelectResourceConfigInput{Expression: aws.String(query), NextToken: token})
 		if err != nil {
 			return nil, nil, err
@@ -219,6 +223,9 @@ func lambdaFunctionNames(ctx context.Context, cfg aws.Config, account string, c 
 		c.Status = inventory.Incomplete
 		if p.Results == nil {
 			return nil, nil, errComputeMetadata
+		}
+		if token == nil {
+			before = lambdaFunctionCount(ctx, cfg)
 		}
 		names := make([]string, len(p.Results))
 		for i, row := range p.Results {
@@ -241,8 +248,27 @@ func lambdaFunctionNames(ctx context.Context, cfg aws.Config, account string, c 
 		if lambdaResourceNotFound(err) {
 			return nil // Config still records a deleted function.
 		}
+		if err == nil {
+			live++
+		}
 		return err
 	})
+	if err == nil && live == before && lambdaFunctionCount(ctx, cfg) == before {
+		c.Status = inventory.Complete
+	}
+	return err
+}
+
+// lambdaFunctionCount returns -1 if Lambda does not report the number. A denied
+// or failed read leaves the collection incomplete and hides nothing.
+func lambdaFunctionCount(ctx context.Context, cfg aws.Config) int64 {
+	var flags sdkFlags
+	client := (*lambdaSDKReader)(lambda.NewFromConfig(cfg, func(o *lambda.Options) { o.Protocol = flags.wrap(o.Protocol) }))
+	out, err := client.GetAccountSettings(ctx, &lambda.GetAccountSettingsInput{})
+	if err != nil || out.AccountUsage == nil || flags.seen[lambdaschemas.AccountUsage_FunctionCount] != 1 {
+		return -1
+	}
+	return out.AccountUsage.FunctionCount
 }
 
 func inventoryLambdaAliases(ctx context.Context, cfg aws.Config, account string, c *inventory.Collection) error {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 )
 
@@ -16,17 +17,17 @@ type NicGenerator struct {
 func (g *NicGenerator) InitResources() error {
 	client := g.generateClient()
 	cloudAPIClient := client.CloudAPIClient
-	datacenters, err := helpers.GetAllDatacenters(*cloudAPIClient)
+	datacenters, err := helpers.GetAllDatacenters(g.unreadList, *cloudAPIClient)
 	if err != nil {
 		return err
 	}
 	for _, datacenter := range datacenters {
-		servers, err := helpers.AllItems(cloudAPIClient.ServersApi.DatacentersServersGet(context.TODO(), *datacenter.Id), (*ionoscloud.Servers).GetItems, (*ionoscloud.Servers).GetLinks)
+		servers, err := helpers.AllItems(g.unreadList, cloudAPIClient.ServersApi.DatacentersServersGet(context.TODO(), *datacenter.Id), (*ionoscloud.Servers).GetItems, (*ionoscloud.Servers).GetLinks)
 		if err != nil {
 			return err
 		}
 		for _, server := range servers {
-			nics, err := helpers.AllItems(cloudAPIClient.NetworkInterfacesApi.DatacentersServersNicsGet(context.TODO(), *datacenter.Id, *server.Id).Depth(1), (*ionoscloud.Nics).GetItems, (*ionoscloud.Nics).GetLinks)
+			nics, err := helpers.AllItems(g.unreadList, cloudAPIClient.NetworkInterfacesApi.DatacentersServersNicsGet(context.TODO(), *datacenter.Id, *server.Id).Depth(1), (*ionoscloud.Nics).GetItems, (*ionoscloud.Nics).GetLinks)
 			if err != nil {
 				return err
 			}
@@ -43,6 +44,7 @@ func (g *NicGenerator) InitResources() error {
 						*server.Id,
 						*datacenter.Id,
 					)
+					g.CountObjects(importreport.ReasonIncompleteDiscovery, "", 1)
 					continue
 				}
 				g.Resources = append(g.Resources, terraformutils.NewResource(

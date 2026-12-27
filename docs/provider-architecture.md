@@ -180,6 +180,24 @@ warns about them.
 - Reject discovered source variants that the Terraform provider cannot validate
   or refresh.
 
+## Report what discovery leaves out
+
+[`--strict` and the import outcome](import-outcome.md) see only what a generator
+reports. Never `continue` past a user-owned object or an unreadable list in
+silence. Each helper takes a reason code from `terraformutils/importreport`.
+
+| Case | Helper |
+|---|---|
+| One object | `SkipResource` logs and counts it. It fails if an ID filter names the object. |
+| Objects that turn out to hold a secret after refresh | `SkipRefreshed` in `PostConvertHook` |
+| An object that already has a log message | `CountSkipped`, or `CountObjects` for several |
+| A list that you skip on purpose, such as an optional service | `CountUnread` |
+| An error | Return it. Add `importreport.WithReason` if the code would be wrong. |
+
+Use `ReasonUnavailable` only if the service itself says that it does not offer
+the feature. If the answer could also be a missing permission, use
+`ReasonPermission`. Pass the full Terraform type, never a name or an ID.
+
 ## Unsupported resources metadata
 
 Use provider-local `unsupported_resources.json` files when investigation finds
@@ -223,26 +241,105 @@ worktree unchanged instead of creating a docs-only record of the no-op.
 
 ## Provider lifecycle notices
 
-Reviewed on 2026-12-26. All 44 pinned Terraform providers can still be
+Reviewed on 2026-12-27. All 44 pinned Terraform providers can still be
 installed, and none of their source repositories is archived. An old release
 alone does not show that a provider is retired. Remove a type when its vendor
 API has ended or no provider version can manage it. Otherwise keep it, document
 the end date, and leave removal to a maintainer.
 
+An import does not warn about an end date that is still ahead. The provider
+guides show those dates. Saved plans and filters that name a removed type stop
+with an error.
+
 | Provider or type | Status | Decision |
 | --- | --- | --- |
 | `cloudflare_filter`, `cloudflare_firewall_rule`, `cloudflare_rate_limit` | [Unsupported since 2025-06-15](https://developers.cloudflare.com/waf/reference/legacy/firewall-rules-upgrade/) | Removed; import `cloudflare_ruleset` |
+| `aws_sagemaker_device_fleet` | [Edge Manager ended on 2024-04-26, its APIs no longer work](https://docs.aws.amazon.com/sagemaker/latest/dg/edge-eol.html) | Removed |
 | `auth0_hook` | [Ends 2027-04-30](https://auth0.com/docs/troubleshoot/product-lifecycle/deprecations-and-migrations) | Remove after the end date |
-| `newrelic_alert_channel` | [REST API v2 ends 2027-07-31](https://docs.newrelic.com/eol/2026/07/eol-07-31-26-rest-api-v2/) | Remove after the end date |
+| `newrelic_alert_channel` | [REST API v2 channels end 2027-07-31](https://docs.newrelic.com/eol/2026/07/eol-07-31-26-rest-api-v2/) | Remove after the end date |
+| NSG targets of `azurerm_network_watcher_flow_log` | [End 2027-09-30](https://learn.microsoft.com/en-us/azure/network-watcher/nsg-flow-logs-overview) | Keep the type; it also manages virtual network flow logs |
 | `opsgenie` | [Shuts down 2027-12-15](https://www.atlassian.com/software/opsgenie/migration) | Remove after the shutdown |
 | `auth0_rule`, `auth0_rule_config` | [End 2028-01-31](https://auth0.com/docs/troubleshoot/product-lifecycle/deprecations-and-migrations) | Remove after the end date |
-| `pagerduty_ruleset`, `pagerduty_ruleset_rule` | [Ended in the web app on 2025-01-31, API still works](https://support.pagerduty.com/main/docs/rulesets) | Keep for export |
+| `azurerm_redis_cache` | [Ends 2028-09-30](https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/retirement-faq) | Remove after the end date; add `azurerm_managed_redis` |
+| `ibm_cis_filter` | [API unsupported after 2025-07-30](https://github.com/ibm-cloud-docs/cis/blob/master/migration-custom-rules.md) | Add `ibm_cis_ruleset`, then remove |
+| `ibm_cis_waf_group`, `ibm_cis_waf_package` | [Deprecated by the provider](https://github.com/IBM-Cloud/terraform-provider-ibm/blob/v2.12.0/website/docs/r/cis_waf_package.html.markdown), no end date found | Add `ibm_cis_ruleset`, then remove |
+| `vault_ad_secret_role` | [Engine support ended, removal planned for early 2025](https://developer.hashicorp.com/vault/docs/updates/deprecation) | Keep for older Vault servers |
+| `openstack_blockstorage_volume_v1`, `openstack_blockstorage_volume_v2` | [Block Storage v2 was removed in Xena](https://docs.openstack.org/releasenotes/cinder/xena.html) | Keep for older clouds, on provider 1.54.1 |
+| `pagerduty_ruleset`, `pagerduty_ruleset_rule` | [Ended in the web app on 2025-01-31, API still works](https://docs.pagerduty.com/ai-automation/aiops/rulesets) | Keep for export |
+| `pagerduty_schedule` | [Deprecated by the provider](https://github.com/PagerDuty/terraform-provider-pagerduty/blob/v3.38.0/pagerduty/resource_pagerduty_schedule.go), [API still works](https://docs.pagerduty.com/incident-management/schedules/shift-based-schedules/api-upgrade-examples) | Keep; add `pagerduty_schedulev2` |
+| `newrelic_alert_condition`, `newrelic_infra_alert_condition` | [Deprecated by the provider](https://github.com/newrelic/terraform-provider-newrelic/blob/v3.104.2/website/docs/r/infra_alert_condition.html.markdown), no end date | Keep |
+| `datadog_downtime` | [Deprecated by the provider](https://github.com/DataDog/terraform-provider-datadog/blob/v4.35.0/docs/resources/downtime.md) | Keep; prefer `datadog_downtime_schedule` |
+| AWS App Runner, Bedrock Agents Classic, Cloud9, Kendra, S3 Object Lambda and SNS data protection | [Closed to new customers, no end date](https://docs.aws.amazon.com/general/latest/gr/maintenance_services.html) | Keep for existing customers |
 | `digitalocean_floating_ip` | [Renamed to reserved IP in 2022, API still documented](https://docs.digitalocean.com/reference/api/reference/floating-ips/) | Keep; add `digitalocean_reserved_ip` |
-| `mikrotik` | [Last provider release 2024-07-02](https://registry.terraform.io/providers/ddelnano/mikrotik/latest), one importable type | Candidate for removal |
+| `heroku` | [Vendor statement of 2026-12-04: still maintained and open to new customers](https://www.heroku.com/blog/an-update-on-heroku/) | Keep |
+| `mikrotik` | [Upstream is active](https://github.com/ddelnano/terraform-provider-mikrotik/commits/master/), last commit 2026-08-11 | Keep |
 | `rabbitmq` | [Provider supports RabbitMQ 3.10 to 3.13](https://github.com/cyrilgdn/terraform-provider-rabbitmq#readme), last release 2025-09-05 | Keep; 4.x is not supported upstream |
-| `opal` | Provider 3.x cannot read back owner members | Keep on 2.0.2 |
-| `panos` | The default importer uses the 1.x provider and a 2023 SDK | Keep; prefer `--panos-v2` for new imports |
-| `xenorchestra` | Provider is active, but discovery uses a 2021 client | Keep; move to `vatesfr/xenorchestra-go-sdk` |
+| `opal` | [Provider 3.x does not read back owner members](https://github.com/opalsecurity/terraform-provider-opal/blob/v3.11.19/internal/provider/owner_resource.go) | Keep on 2.0.2 |
+| `panos` | The default importer uses the 1.x provider and a [2023 SDK](https://github.com/PaloAltoNetworks/pango/releases/tag/v0.10.2) | Keep; prefer `--panos-v2` for new imports |
+| `xenorchestra` | Provider is active, but discovery uses a 2021 client | Keep; move to [`vatesfr/xenorchestra-go-sdk`](https://github.com/vatesfr/xenorchestra-go-sdk/releases) |
+
+**MikroTik.** Upstream tagged 0.17.0 on 2026-07-28, but its
+[release job failed](https://github.com/ddelnano/terraform-provider-mikrotik/actions/runs/30341962923),
+so the registry still has 0.16.1. That version imported static DHCP leases from
+RouterOS 7.25.3 and 7.24.8 with an empty plan in Terraform and OpenTofu
+([run 52062057812](https://github.com/chenrui333/terraformer/actions/runs/52062057812)).
+It does not manage the `server` or `lease-time` of a lease. The alternative with
+more resource types is
+[`terraform-routeros/routeros`](https://registry.terraform.io/providers/terraform-routeros/routeros/latest);
+Terraformer does not import for it. Remove `mikrotik` if upstream archives the
+provider or a current RouterOS no longer works with it.
+
+### Reviewed releases
+
+"Tested types" have a local test that ends with an empty plan, in the pinned
+version. See [Provider cost](#provider-cost) for the binary size.
+
+| Provider | Latest release | Pinned | Tested types | Decision |
+| --- | --- | --- | ---: | --- |
+| `auth0` | [1.66.0, 2026-12-21](https://registry.terraform.io/providers/auth0/auth0/latest) | 1.64.0 | 5 | Keep; three types end |
+| `aws` | [6.75.0, 2026-12-03](https://registry.terraform.io/providers/hashicorp/aws/latest) | 6.75.0 | 238 | Keep |
+| `azuread` | [3.10.0, 2026-09-24](https://registry.terraform.io/providers/hashicorp/azuread/latest) | 3.10.0 | 1 | Keep |
+| `azuredevops` | [1.16.0, 2026-07-17](https://registry.terraform.io/providers/microsoft/azuredevops/latest) | 1.16.0 | 1 | Keep |
+| `azurerm` | [5.16.0, 2026-12-03](https://registry.terraform.io/providers/hashicorp/azurerm/latest) | 5.16.0 | 51 | Keep |
+| `cloudflare` | [5.30.0, 2026-12-05](https://registry.terraform.io/providers/cloudflare/cloudflare/latest) | 5.30.0 | 19 | Keep |
+| `commercetools` | [1.23.2, 2026-10-27](https://registry.terraform.io/providers/labd/commercetools/latest) | 1.23.2 | 1 | Keep |
+| `datadog` | [4.35.0, 2026-12-22](https://registry.terraform.io/providers/datadog/datadog/latest) | 4.33.0 | 16 | Keep |
+| `digitalocean` | [2.115.0, 2026-12-23](https://registry.terraform.io/providers/digitalocean/digitalocean/latest) | 2.111.0 | 3 | Keep |
+| `fastly` | [10.6.0, 2026-12-16](https://registry.terraform.io/providers/fastly/fastly/latest) | 10.5.0 | 1 | Keep |
+| `github` | [6.13.0, 2026-07-08](https://registry.terraform.io/providers/integrations/github/latest) | 6.13.0 | 22 | Keep |
+| `gitlab` | [19.7.0, 2026-12-18](https://registry.terraform.io/providers/gitlabhq/gitlab/latest) | 19.6.0 | 6 | Keep |
+| `google` | [8.12.0, 2026-11-17](https://registry.terraform.io/providers/hashicorp/google/latest) | 8.12.0 | 35 | Keep |
+| `google-beta` | [8.12.0, 2026-11-17](https://registry.terraform.io/providers/hashicorp/google-beta/latest) | 8.12.0 | 1 | Keep |
+| `grafana` | [5.3.0, 2026-12-15](https://registry.terraform.io/providers/grafana/grafana/latest) | 5.2.0 | 2 | Keep |
+| `helm` | [3.3.0, 2026-09-02](https://registry.terraform.io/providers/hashicorp/helm/latest) | 3.3.0 | 1 | Keep |
+| `heroku` | [5.4.2, 2026-10-22](https://registry.terraform.io/providers/heroku/heroku/latest) | 5.4.2 | 1 | Keep |
+| `honeycombio` | [0.59.0, 2026-12-18](https://registry.terraform.io/providers/honeycombio/honeycombio/latest) | 0.58.0 | 1 | Keep |
+| `ibm` | [2.12.0, 2026-12-17](https://registry.terraform.io/providers/ibm-cloud/ibm/latest) | 2.11.0 | 2 | Keep |
+| `ionoscloud` | [6.7.44, 2026-12-02](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest) | 6.7.44 | 3 | Keep |
+| `kafka` | [0.13.2, 2026-11-02](https://registry.terraform.io/providers/mongey/kafka/latest) | 0.13.2 | 2 | Keep |
+| `keycloak` | [5.12.0, 2026-12-23](https://registry.terraform.io/providers/keycloak/keycloak/latest) | 5.11.0 | 12 | Keep |
+| `kubernetes` | [3.6.0, 2026-11-27](https://registry.terraform.io/providers/hashicorp/kubernetes/latest) | 3.6.0 | 22 | Keep |
+| `launchdarkly` | [3.5.0, 2026-12-17](https://registry.terraform.io/providers/launchdarkly/launchdarkly/latest) | 3.4.0 | 1 | Keep |
+| `linode` | [4.11.0, 2026-12-15](https://registry.terraform.io/providers/linode/linode/latest) | 4.10.0 | 2 | Keep |
+| `logzio` | [1.30.1, 2026-12-08](https://registry.terraform.io/providers/logzio/logzio/latest) | 1.30.1 | 1 | Keep |
+| `mackerel` | [0.16.0, 2026-12-21](https://registry.terraform.io/providers/mackerelio-labs/mackerel/latest) | 0.15.0 | 3 | Keep |
+| `mikrotik` | [0.16.1, 2024-07-02](https://registry.terraform.io/providers/ddelnano/mikrotik/latest) | 0.16.1 | 1 | Keep; see below |
+| `myrasec` | [1.89.1, 2026-12-22](https://registry.terraform.io/providers/myra-security-gmbh/myrasec/latest) | 1.87.0 | 1 | Keep |
+| `newrelic` | [3.104.2, 2026-12-16](https://registry.terraform.io/providers/newrelic/newrelic/latest) | 3.102.4 | 2 | Keep; one type ends |
+| `ns1` | [2.9.0, 2026-06-11](https://registry.terraform.io/providers/ns1-terraform/ns1/latest) | 2.9.0 | 1 | Keep |
+| `octopusdeploy` | [1.22.2, 2026-12-09](https://registry.terraform.io/providers/octopusdeploy/octopusdeploy/latest) | 1.22.2 | 1 | Keep |
+| `okta` | [8.2.0, 2026-12-23](https://registry.terraform.io/providers/okta/okta/latest) | 8.0.0 | 10 | Keep |
+| `opal` | [3.11.19, 2026-12-17](https://registry.terraform.io/providers/opalsecurity/opal/latest) | 2.0.2 | 1 | Keep on 2.0.2 |
+| `openstack` | [3.6.0, 2026-12-15](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest) | 3.5.1 | 1 | Keep |
+| `opsgenie` | [0.6.40, 2025-10-28](https://registry.terraform.io/providers/opsgenie/opsgenie/latest) | 0.6.40 | 1 | Keep until 2027-12-15 |
+| `pagerduty` | [3.38.0, 2026-12-18](https://registry.terraform.io/providers/pagerduty/pagerduty/latest) | 3.37.0 | 1 | Keep |
+| `panos` | [2.0.15, 2026-11-06](https://registry.terraform.io/providers/paloaltonetworks/panos/latest) | 1.11.1 | 9 | Keep; prefer `--panos-v2` |
+| `rabbitmq` | [1.10.1, 2025-09-05](https://registry.terraform.io/providers/cyrilgdn/rabbitmq/latest) | 1.10.1 | 1 | Keep; RabbitMQ 3.x only |
+| `tencentcloud` | [1.83.51, 2026-12-23](https://registry.terraform.io/providers/tencentcloudstack/tencentcloud/latest) | 1.83.49 | 2 | Keep |
+| `vault` | [5.14.0, 2026-11-24](https://registry.terraform.io/providers/hashicorp/vault/latest) | 5.14.0 | 22 | Keep |
+| `vultr` | [2.34.1, 2026-12-16](https://registry.terraform.io/providers/vultr/vultr/latest) | 2.34.0 | 3 | Keep |
+| `xenorchestra` | [0.42.0, 2026-11-27](https://registry.terraform.io/providers/vatesfr/xenorchestra/latest) | 0.42.0 | 2 | Keep; replace the client |
+| `yandex` | [0.272.0, 2026-12-25](https://registry.terraform.io/providers/yandex-cloud/yandex/latest) | 0.264.0 | 4 | Keep |
 
 ## Provider cost
 

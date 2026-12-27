@@ -18,6 +18,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/apigateway/types"
 	"github.com/chenrui333/terraformer/internal/lazyregexp"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/terraformerstring"
 )
 
@@ -110,7 +111,7 @@ func (g *APIGatewayGenerator) PostRefreshCleanup() {
 }
 
 func (g *APIGatewayGenerator) PostConvertHook() error {
-	g.Resources = slices.DeleteFunc(g.Resources, apiGatewayExposesCredential)
+	g.dropAPIGatewayCredentials()
 	for i := range g.Resources {
 		r := &g.Resources[i]
 		switch r.InstanceInfo.Type {
@@ -260,6 +261,7 @@ func (g *APIGatewayGenerator) loadAccount(svc *apigateway.Client) error {
 	accountID, ok := apiGatewayAccountIDFromRoleARN(cloudwatchRoleARN)
 	if !ok {
 		log.Printf("Skipping API Gateway account: unable to parse account ID from CloudWatch role ARN %q", cloudwatchRoleARN)
+		g.CountObjects(importreport.ReasonUnsupported, "aws_api_gateway_account", 1)
 		return nil
 	}
 	if resource, ok := newAPIGatewayAccountResource(accountID, output); ok {
@@ -906,6 +908,16 @@ func newAPIGatewayUsagePlanKeyResource(usagePlanID string, usagePlanKey types.Us
 func apiGatewayResourceMissing(err error) bool {
 	var notFound *types.NotFoundException
 	return errors.As(err, &notFound)
+}
+
+func (s *AWSService) dropAPIGatewayCredentials() {
+	s.Resources = slices.DeleteFunc(s.Resources, func(r terraformutils.Resource) bool {
+		exposed := apiGatewayExposesCredential(r)
+		if exposed {
+			s.CountSkipped(importreport.ReasonCredential, r.InstanceInfo.Type, r.InstanceState.ID)
+		}
+		return exposed
+	})
 }
 
 // API Gateway returns variables and mapped parameters in plain text, and the

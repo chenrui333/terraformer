@@ -18,7 +18,7 @@ List of supported Mackerel services:
         * `external_id` is generated. AWS does not treat it as a secret.
 *   `channel`
     * `mackerel_channel`
-        * Only email channels are imported. Slack, webhook and Google Chat channels are skipped, or rejected if selected by exact ID, because their required URL can be a credential.
+        * Only email channels with events are imported. Slack, webhook and Google Chat channels are skipped, or rejected if selected by exact ID, because their required URL can be a credential. Other channel types are skipped or rejected in the same way.
 *   `downtime`
     * `mackerel_downtime`
 *   `monitor`

@@ -4,13 +4,25 @@ package cloudflare
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"strings"
+
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 // errCloudflareIncomplete marks a list that failed after its first page. The
 // feature is evidently available, so no answer can justify a skip.
 var errCloudflareIncomplete = errors.New("incomplete list")
+
+// cloudflareLaterPage keeps a failure after the first page from looking like a
+// missing or disabled feature: the first page has already answered.
+func cloudflareLaterPage(page int, cursor string, err error) error {
+	if page == 1 && cursor == "" {
+		return err
+	}
+	return fmt.Errorf("%w: %w", errCloudflareIncomplete, err)
+}
 
 // cloudflareFeatureUnavailable reports that the plan lacks a feature or the
 // account never enabled it. Cloudflare returns these with several statuses,
@@ -54,6 +66,8 @@ func cloudflareFeatureUnavailable(err error) bool {
 	return false
 }
 
-func logCloudflareFeatureUnavailable(name, scope string) {
+// skipFeature reports a list that the plan or the account does not offer.
+func (s *CloudflareService) skipFeature(name, scope string) {
 	log.Printf("Skipping Cloudflare %s for %s: not enabled or not included in the plan", name, scope)
+	s.CountUnread(importreport.ReasonUnavailable, "")
 }

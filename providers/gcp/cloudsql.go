@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	sqladmin "google.golang.org/api/sqladmin/v1beta4"
 )
 
@@ -82,12 +83,12 @@ func (g *CloudSQLGenerator) loadDBInstances(ctx context.Context, svc *sqladmin.S
 		}
 		explicit := (wanted && g.typed(sqlInstance, "id", "name")) || (wantedParent && explicitDatabases)
 		if instance.OnPremisesConfiguration != nil || instance.InstanceType == "ON_PREMISES_INSTANCE" {
-			return ineligible(sqlInstance, name, "it represents an external server", explicit)
+			return g.ineligible(importreport.ReasonUnsupported, sqlInstance, name, "it represents an external server", explicit)
 		}
 		switch instance.State {
 		case "RUNNABLE":
 		case "FAILED", "SUSPENDED":
-			return ineligible(sqlInstance, name, "its state is "+instance.State, explicit)
+			return g.ineligible(importreport.ReasonNotReady, sqlInstance, name, "its state is "+instance.State, explicit)
 		default: // Creation, deletion, maintenance, repair or an unknown state.
 			return unsettled(sqlInstance, name)
 		}
@@ -102,10 +103,10 @@ func (g *CloudSQLGenerator) loadDBInstances(ctx context.Context, svc *sqladmin.S
 			return nil
 		}
 		if instance.MasterInstanceName != "" || instance.InstanceType != "CLOUD_SQL_INSTANCE" {
-			return ineligible(sqlDatabase, name+":*", "a replica shares the databases of its primary", explicitDatabases)
+			return g.ineligibleList(importreport.ReasonOwnership, sqlDatabase, name, "a replica shares the databases of its primary", explicitDatabases)
 		}
 		if instance.Settings.ActivationPolicy != "ALWAYS" {
-			return ineligible(sqlDatabase, name+":*", "the provider cannot read databases of a stopped instance", explicitDatabases)
+			return g.ineligibleList(importreport.ReasonNotReady, sqlDatabase, name, "the provider cannot read databases of a stopped instance", explicitDatabases)
 		}
 		dbs, err := g.loadDBs(ctx, svc, instance, children[name])
 		if err != nil {
@@ -188,7 +189,7 @@ func (g *CloudSQLGenerator) loadDBs(ctx context.Context, svc *sqladmin.Service, 
 		}
 		id := parent + ":" + db.Name
 		if sqlSystemDatabase(instance.DatabaseVersion, db.Name) {
-			if err := ineligible(sqlDatabase, id, "it is an engine system database", names != nil); err != nil {
+			if err := g.ineligible(importreport.ReasonProviderManaged, sqlDatabase, id, "it is an engine system database", names != nil); err != nil {
 				return nil, err
 			}
 			continue

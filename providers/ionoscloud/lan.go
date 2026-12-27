@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 )
 
@@ -16,12 +17,12 @@ type LanGenerator struct {
 func (g *LanGenerator) InitResources() error {
 	client := g.generateClient()
 	cloudAPIClient := client.CloudAPIClient
-	datacenters, err := helpers.GetAllDatacenters(*cloudAPIClient)
+	datacenters, err := helpers.GetAllDatacenters(g.unreadList, *cloudAPIClient)
 	if err != nil {
 		return err
 	}
 	for _, datacenter := range datacenters {
-		lans, err := helpers.AllItems(cloudAPIClient.LANsApi.DatacentersLansGet(context.TODO(), *datacenter.Id).Depth(1), (*ionoscloud.Lans).GetItems, (*ionoscloud.Lans).GetLinks)
+		lans, err := helpers.AllItems(g.unreadList, cloudAPIClient.LANsApi.DatacentersLansGet(context.TODO(), *datacenter.Id).Depth(1), (*ionoscloud.Lans).GetItems, (*ionoscloud.Lans).GetLinks)
 		if err != nil {
 			return err
 		}
@@ -32,6 +33,7 @@ func (g *LanGenerator) InitResources() error {
 					*lan.Id,
 					*datacenter.Id,
 				)
+				g.CountObjects(importreport.ReasonIncompleteDiscovery, "", 1)
 				continue
 			}
 			if lan.Properties != nil && lan.Properties.Name != nil {

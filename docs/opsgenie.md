@@ -1,9 +1,11 @@
 ### Use with Opsgenie
 
-For existing accounts, export configuration before the
-[Opsgenie shutdown](https://www.atlassian.com/software/opsgenie/migration).
-This does not migrate resources to Jira Service Management. Set
-`OPSGENIE_API_KEY` in the environment. The `plan` command requires this
+Atlassian [shuts Opsgenie down on December 15, 2027](https://www.atlassian.com/software/opsgenie/migration)
+and deletes data that was not moved. New sales ended on June 4, 2025. Atlassian
+has a tool that moves accounts to Jira Service Management. Terraformer imports
+teams, users and services until the shutdown, but does not convert them.
+
+Set `OPSGENIE_API_KEY` in the environment. The `plan` command requires this
 instead of `--api-key` so the key is not saved with the plan.
 
 For EU accounts, set `OPSGENIE_API_URL=api.eu.opsgenie.com` before discovery.

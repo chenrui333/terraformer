@@ -6,6 +6,7 @@ import (
 
 	"github.com/chenrui333/terraformer/providers/ionoscloud/helpers"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	ionoscloud "github.com/ionos-cloud/sdk-go/v6"
 )
 
@@ -17,12 +18,12 @@ func (g *NetworkLoadBalancerGenerator) InitResources() error {
 	client := g.generateClient()
 	cloudAPIClient := client.CloudAPIClient
 	resourceType := "ionoscloud_networkloadbalancer"
-	datacenters, err := helpers.GetAllDatacenters(*cloudAPIClient)
+	datacenters, err := helpers.GetAllDatacenters(g.unreadList, *cloudAPIClient)
 	if err != nil {
 		return err
 	}
 	for _, datacenter := range datacenters {
-		networkLoadBalancers, err := helpers.AllItems(cloudAPIClient.NetworkLoadBalancersApi.DatacentersNetworkloadbalancersGet(context.TODO(), *datacenter.Id).Depth(1), (*ionoscloud.NetworkLoadBalancers).GetItems, (*ionoscloud.NetworkLoadBalancers).GetLinks)
+		networkLoadBalancers, err := helpers.AllItems(g.unreadList, cloudAPIClient.NetworkLoadBalancersApi.DatacentersNetworkloadbalancersGet(context.TODO(), *datacenter.Id).Depth(1), (*ionoscloud.NetworkLoadBalancers).GetItems, (*ionoscloud.NetworkLoadBalancers).GetLinks)
 		if err != nil {
 			return err
 		}
@@ -33,6 +34,7 @@ func (g *NetworkLoadBalancerGenerator) InitResources() error {
 					*networkLoadBalancer.Id,
 					*datacenter.Id,
 				)
+				g.CountObjects(importreport.ReasonIncompleteDiscovery, "", 1)
 				continue
 			}
 			g.Resources = append(g.Resources, terraformutils.NewResource(

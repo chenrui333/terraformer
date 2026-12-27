@@ -47,7 +47,7 @@ func (g *OrganizationGenerator) traverseNode(svc organizationClient, parentID st
 		for _, account := range accountsForParent.Accounts {
 			// Closed accounts stay listed for 90 days, but cannot be read.
 			if account.State == types.AccountStateClosed {
-				if err := g.skipResource("organizations_account", StringValue(account.Id), "the account is closed"); err != nil {
+				if err := g.skipResource(importreport.ReasonDeleted, "organizations_account", StringValue(account.Id), "the account is closed"); err != nil {
 					return err
 				}
 				continue
@@ -161,7 +161,7 @@ func (g *OrganizationGenerator) InitResources() error {
 			policyID := StringValue(policy.Id)
 			policyName := StringValue(policy.Name)
 			if policy.AwsManaged {
-				if err := g.skipResource("organizations_policy", policyID, "AWS manages this policy"); err != nil {
+				if err := g.skipResource(importreport.ReasonProviderManaged, "organizations_policy", policyID, "AWS manages this policy"); err != nil {
 					return err
 				}
 			} else {

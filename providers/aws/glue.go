@@ -430,6 +430,7 @@ func (g *GlueGenerator) loadGlueCatalogTableOptimizers(svc *glueSDKReader, accou
 		return nil
 	}
 	for _, optimizerType := range (gluetypes.TableOptimizerType("")).Values() {
+		//listcheck:allow error only Iceberg tables have optimizers
 		output, err := svc.GetTableOptimizer(context.TODO(), &glue.GetTableOptimizerInput{
 			CatalogId:    account,
 			DatabaseName: databaseName,

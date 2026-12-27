@@ -150,7 +150,7 @@ func TestCloudflareAddressMapImportableSkipsManagedMaps(t *testing.T) {
 
 func TestRunCloudflareNetworkEdgeDiscoveriesRollsBackFailedDiscovery(t *testing.T) {
 	resources := []terraformutils.Resource{}
-	err := runCloudflareNetworkEdgeDiscoveries([]cloudflareNetworkEdgeDiscovery{
+	err := new(CloudflareService).runCloudflareNetworkEdgeDiscoveries([]cloudflareNetworkEdgeDiscovery{
 		{
 			name:      "fails",
 			scope:     "account-123",
@@ -171,13 +171,12 @@ func TestRunCloudflareNetworkEdgeDiscoveriesRollsBackFailedDiscovery(t *testing.
 
 func TestRunCloudflareNetworkEdgeDiscoveriesContinuesAfterOptionalError(t *testing.T) {
 	resources := []terraformutils.Resource{}
-	err := runCloudflareNetworkEdgeDiscoveries([]cloudflareNetworkEdgeDiscovery{
+	err := new(CloudflareService).runCloudflareNetworkEdgeDiscoveries([]cloudflareNetworkEdgeDiscovery{
 		{
 			name:      "plan gated",
 			scope:     "account-123",
 			resources: &resources,
 			discover: func() error {
-				resources = append(resources, terraformutils.NewResource("partial", "partial", "cloudflare_address_map", "cloudflare", nil, nil, nil))
 				requestErr := cf.NewRequestError(&cf.Error{ErrorMessages: []string{"upgrade your plan"}})
 				return &requestErr
 			},
@@ -196,7 +195,7 @@ func TestRunCloudflareNetworkEdgeDiscoveriesContinuesAfterOptionalError(t *testi
 		t.Fatalf("runCloudflareNetworkEdgeDiscoveries() error = %v, want nil", err)
 	}
 	if len(resources) != 1 || resources[0].InstanceState.ID != "complete" {
-		t.Fatalf("resources after optional discovery rollback = %#v, want only complete", resources)
+		t.Fatalf("resources after skipped discovery = %#v, want only complete", resources)
 	}
 }
 

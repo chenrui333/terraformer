@@ -9,6 +9,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/emr"
 	"github.com/aws/aws-sdk-go-v2/service/emr/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var emrAllowEmptyValues = []string{"tags."}
@@ -60,7 +61,7 @@ func (g *EmrGenerator) addClusters(client *emrSDKReader) error {
 		}
 		for _, cluster := range page.Clusters {
 			if cluster.Status != nil && !slices.Contains(live, cluster.Status.State) {
-				if err := g.skipResource("emr_cluster", *cluster.Id, "its state is "+string(cluster.Status.State)); err != nil {
+				if err := g.skipResource(importreport.ReasonDeleted, "emr_cluster", *cluster.Id, "its state is "+string(cluster.Status.State)); err != nil {
 					return err
 				}
 				continue

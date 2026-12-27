@@ -8,6 +8,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/workspaces"
 	"github.com/aws/aws-sdk-go-v2/service/workspaces/types"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 var workspacesAllowEmptyValues = []string{"tags."}
@@ -51,7 +52,7 @@ func (g *WorkspacesGenerator) loadDirectories(svc *workspacesSDKReader) error {
 		for _, directory := range page.Directories {
 			id := StringValue(directory.DirectoryId)
 			if directory.State == types.WorkspaceDirectoryStateDeregistering || directory.State == types.WorkspaceDirectoryStateDeregistered {
-				if err := g.skipResource("workspaces_directory", id, "its state is "+string(directory.State)); err != nil {
+				if err := g.skipResource(importreport.ReasonDeleted, "workspaces_directory", id, "its state is "+string(directory.State)); err != nil {
 					return err
 				}
 				continue

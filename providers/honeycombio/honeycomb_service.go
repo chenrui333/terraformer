@@ -43,7 +43,7 @@ func (s *HoneycombService) newClient() (*hnyclient.Client, error) {
 			return client, fmt.Errorf("unable to list Honeycomb datasets: %w", err)
 		}
 		for _, d := range datasets {
-			s.datasets[d.Name] = d
+			s.datasets[d.Slug] = d
 		}
 		if !s.isClassicEnvironment() {
 			s.datasets[environmentWideDatasetSlug] = s.environmentWideDataset()
@@ -62,7 +62,7 @@ func (s *HoneycombService) newClient() (*hnyclient.Client, error) {
 			if err != nil {
 				return client, fmt.Errorf("unable to get Honeycomb dataset %q: %w", d, err)
 			}
-			s.datasets[ds.Name] = *ds
+			s.datasets[ds.Slug] = *ds
 		}
 	}
 
@@ -83,6 +83,20 @@ func honeycombDebugEnabled() (bool, error) {
 
 func (s *HoneycombService) isClassicEnvironment() bool {
 	return len(s.GetArgs()["api_key"].(string)) == 32
+}
+
+// selectsDataset accepts the slug or the name, because boards can refer to a
+// dataset by either.
+func (s *HoneycombService) selectsDataset(dataset string) bool {
+	if _, ok := s.datasets[dataset]; ok {
+		return true
+	}
+	for _, d := range s.datasets {
+		if d.Name == dataset {
+			return true
+		}
+	}
+	return false
 }
 
 const environmentWideDatasetSlug = "__all__"

@@ -62,7 +62,7 @@ func inManagedGroup(managed map[string]bool, group string) (bool, error) {
 	}
 	owned, ok := managed[strings.ToLower(group)]
 	if !ok {
-		return false, importreport.Guidance(fmt.Sprintf("resource group %q is missing from the resource group list; retry, or select it with -R", group))
+		return false, importreport.WithReason(importreport.ReasonIncompleteDiscovery, importreport.Guidance(fmt.Sprintf("resource group %q is missing from the resource group list; retry, or select it with -R", group)))
 	}
 	return owned, nil
 }
@@ -106,6 +106,11 @@ func (az *AzureService) skipManaged(id string, kinds ...string) (bool, error) {
 	skip, err := inManagedGroup(managed, parts[4])
 	if skip {
 		log.Printf("Skipping %s: resource group %s is managed by another Azure resource; select it with -R or an exact ID", armLabel(id), parts[4])
+		resourceType := "" // children of several types
+		if len(kinds) == 1 {
+			resourceType = "azurerm_" + kinds[0]
+		}
+		az.CountObjects(importreport.ReasonProviderManaged, resourceType, 1)
 	}
 	return skip, err
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/IBM/platform-services-go-sdk/iampolicymanagementv1"
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
 
 type ToolchainGenerator struct {
@@ -532,7 +533,7 @@ func (g *ToolchainGenerator) skipToolCredentials() error {
 		if g.RequestedByID(kind) {
 			continue
 		}
-		err := g.SkipRefreshed(kind, hashedCredential, func(r *terraformutils.Resource) bool {
+		err := g.SkipRefreshed(importreport.ReasonCredential, kind, hashedCredential, func(r *terraformutils.Resource) bool {
 			return slices.ContainsFunc(fields, func(field string) bool { return holdsHash(r, "parameters."+field) })
 		})
 		if err != nil {
@@ -562,11 +563,11 @@ func (g *ToolchainGenerator) skipTektonSecrets() error {
 	const trigger, triggerProperty = "ibm_cd_tekton_pipeline_trigger", "ibm_cd_tekton_pipeline_trigger_property"
 	secure := func(r *terraformutils.Resource) bool { return r.Item["type"] == "secure" && holdsHash(r, "value") }
 	for _, kind := range []string{"ibm_cd_tekton_pipeline_property", triggerProperty} {
-		if err := g.SkipRefreshed(kind, hashedSecret, secure); err != nil {
+		if err := g.SkipRefreshed(importreport.ReasonCredential, kind, hashedSecret, secure); err != nil {
 			return err
 		}
 	}
-	if err := g.SkipRefreshed(trigger, hashedSecret, func(r *terraformutils.Resource) bool { return holdsHash(r, "secret.value") }); err != nil {
+	if err := g.SkipRefreshed(importreport.ReasonCredential, trigger, hashedSecret, func(r *terraformutils.Resource) bool { return holdsHash(r, "secret.value") }); err != nil {
 		return err
 	}
 	imported := map[string]bool{}
@@ -575,7 +576,7 @@ func (g *ToolchainGenerator) skipTektonSecrets() error {
 			imported[r.InstanceState.Attributes["trigger_id"]] = true
 		}
 	}
-	return g.SkipRefreshed(triggerProperty, "its trigger is not imported", func(r *terraformutils.Resource) bool {
+	return g.SkipRefreshed(importreport.ReasonCredential, triggerProperty, "its trigger is not imported", func(r *terraformutils.Resource) bool {
 		return !imported[r.InstanceState.Attributes["trigger_id"]]
 	})
 }
