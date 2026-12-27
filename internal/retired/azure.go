@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package migration keeps AzureRM migration checks independent of the Azure SDK.
-package migration
+package retired
 
 import (
 	"fmt"
 	"strings"
 )
 
-// CheckResource accepts a managed resource type or a typed filter, not a CLI selector.
-func CheckResource(name string) error {
+// Azure accepts a managed resource type or a typed filter, not a CLI selector.
+func Azure(name string) error {
 	kind := strings.TrimPrefix(name, "azurerm_")
 	var replacement string
 	switch kind {

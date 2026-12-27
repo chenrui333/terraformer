@@ -16,7 +16,7 @@ import (
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV2"
 
-	"github.com/chenrui333/terraformer/providers/datadog/migration"
+	"github.com/chenrui333/terraformer/internal/retired"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/zclconf/go-cty/cty"
 )
@@ -205,7 +205,7 @@ func (p *DatadogProvider) SetRequestedResources(resources []string) {
 // InitService ...
 func (p *DatadogProvider) InitService(serviceName string, verbose bool) error {
 	if !terraformutils.SelectProviderService(&p.Provider, p.GetSupportedService(), serviceName, verbose, p.GetName()) {
-		if err := migration.CheckService(serviceName); err != nil {
+		if err := retired.Datadog(serviceName); err != nil {
 			return err
 		}
 		return errors.New(p.GetName() + ": " + serviceName + " not supported service")
