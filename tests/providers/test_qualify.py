@@ -142,7 +142,7 @@ class SensitiveDecisionTest(unittest.TestCase):
 UNPLANNED = {
     'azurerm_cosmosdb_account', 'azurerm_data_factory_integration_runtime_self_hosted', 'azurerm_eventhub_namespace',
     'azurerm_eventhub_namespace_authorization_rule', 'azurerm_purview_account', 'azurerm_windows_web_app',
-    'ibm_cd_toolchain_tool_jenkins', 'panos_general_settings'}
+    'ibm_cd_toolchain_tool_jenkins'}
 
 
 def fixture_evidence(pins):
