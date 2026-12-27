@@ -57,6 +57,20 @@ func TestPreflight(t *testing.T) {
 			published(t, dir, g)
 			g.Owner = "other"
 		}, "different import scope"},
+		{"applied state", func(t *testing.T, dir string, g *Generation) {
+			published(t, dir, g)
+			write(stateName, `{"version":4,"serial":2}`)(t, dir, g)
+		}, "refusing to replace modified file " + stateName},
+		{"edited configuration", func(t *testing.T, dir string, g *Generation) {
+			published(t, dir, g)
+			write("one.tf", "locals {}")(t, dir, g)
+		}, "refusing to replace modified file one.tf"},
+		{"deleted state", func(t *testing.T, dir string, g *Generation) {
+			published(t, dir, g)
+			if err := os.Remove(filepath.Join(dir, stateName)); err != nil {
+				t.Fatal(err)
+			}
+		}, stateName},
 		{"fewer resources", func(t *testing.T, dir string, g *Generation) {
 			published(t, dir, g)
 			for service := range g.Counts {

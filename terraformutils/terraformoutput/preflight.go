@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
+	"slices"
 )
 
 var errLocalState = errors.New("cannot publish remote state over an existing local state")
@@ -30,15 +32,16 @@ func Preflight(generations []Generation, remote bool) error {
 	if err := checkDestinations(paths); err != nil {
 		return err
 	}
+	scratch := make([]byte, 32<<10)
 	for _, g := range generations {
-		if err := preflight(g, remote); err != nil {
+		if err := preflight(g, remote, scratch); err != nil {
 			return fmt.Errorf("checking %s: %w", g.Path, err)
 		}
 	}
 	return nil
 }
 
-func preflight(g Generation, remote bool) (err error) {
+func preflight(g Generation, remote bool, scratch []byte) (err error) {
 	info, err := os.Stat(g.Path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil // Publish creates it.
@@ -68,6 +71,12 @@ func preflight(g Generation, remote bool) (err error) {
 	}
 	if err := tx.readOld(g, remote); err != nil {
 		return err
+	}
+	tx.scratch = scratch
+	for _, name := range slices.Sorted(maps.Keys(tx.Old.Files)) {
+		if err := tx.verify(name, tx.Old.Files[name]); err != nil {
+			return err
+		}
 	}
 	for _, name := range []string{stateName, manifestName} {
 		if _, tracked := tx.Old.Files[name]; tracked {

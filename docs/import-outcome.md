@@ -41,9 +41,13 @@ removes it when the command ends, also after a crash. It is about as large
 as the state files together. Set `TMPDIR` (`TMP` on Windows) to use another disk.
 
 Before it writes the first region or project, a strict command also checks the
-identity of the session and every output folder: another import scope, fewer
-resources than before, an unfinished publication, or a state file that
-Terraformer did not write. If one check fails, it exits 1 and writes nothing.
+identity of the session and every output folder. It exits 1 and writes nothing if
+a folder:
+
+- belongs to another import scope, or to two regions or projects of this command
+- would get fewer resources than it has
+- has an unfinished publication, or a state file that Terraformer did not write
+- has output files that someone edited, applied or deleted since the last import
 
 Some errors can only appear while it writes, for example a full disk, a refused
 upload to a bucket, or a file of yours with the name of a new output file. The
@@ -159,8 +163,7 @@ The summary lists its own limits:
 
 - Terraformer checks only the services, regions and filters that you request.
 - It counts reported omissions. An object that Terraformer read and then dropped
-  always counts, but discovery can still leave objects out without reporting
-  them. `complete` is not proof that nothing is missing.
+  counts, too, but discovery can still leave objects out without reporting them. `complete` is not proof that nothing is missing.
 - Only ID filters must match something. `unmatched_filters` counts the others.
 - `terraformer import plan` does not know what discovery left out of the plan.
 - A command that stops at an error does not reach later regions and projects.
