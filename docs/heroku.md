@@ -14,7 +14,7 @@ heroku apps:info --json --app=<NAME>
 
 #### App Config Vars
 
-When importing apps, their settable config vars (those not from add-ons) are added to the Terraform configuration as `config_vars`. These may contain secrets, and can manually be split into `sensitive_config_vars` before the plan/apply.
+Terraformer does not read or write config vars, because Heroku does not say which ones are secrets. Terraform changes only the config vars in its configuration, so the others keep their values. To manage one, add it to `config_vars` or `sensitive_config_vars` yourself.
 
 #### Builds
 

@@ -166,7 +166,11 @@ func (p *ProvidersMapping) CleanupProviders(ctx context.Context, report *importr
 		service := p.services[name]
 		losses := NewLossCheck(service, report.ServiceSkips(name))
 		service.PostRefreshCleanup()
-		if err := PostConvert(ctx, service); err != nil {
+		err := service.ApplyCredentialRules()
+		if err == nil {
+			err = PostConvert(ctx, service)
+		}
+		if err != nil {
 			report.Add(importreport.ResourceEvent{
 				Service: name, Status: importreport.StatusFailed, Category: importreport.CategoryConvert,
 				Error: "post-convert hook: " + err.Error(), Reason: importreport.ReasonFor(err, importreport.ReasonConversion),

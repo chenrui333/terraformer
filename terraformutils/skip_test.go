@@ -82,7 +82,7 @@ func TestSkipRefreshed(t *testing.T) {
 		other := NewSimpleResource("b", "b", "example_bucket", "example", nil)
 		other.Item = map[string]any{"output": []any{map[string]any{"token": "canary"}}}
 		s.Resources = append(s.Resources, other)
-		err := s.SkipRefreshed(importreport.ReasonCredential, "example_stream", "it has a token", HoldsAny("output.token"))
+		err := s.SkipRefreshed(importreport.ReasonCredential, "example_stream", "it has a token", func(r *Resource) bool { return r.InstanceState.ID == "arn:secret" })
 		if (err != nil) != tc.refused {
 			t.Errorf("filter %q: error = %v, want refusal %t", tc.filter, err, tc.refused)
 		}

@@ -3,7 +3,6 @@
 package aws
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"maps"
@@ -497,46 +496,5 @@ func TestAPIGatewayDiscovery(t *testing.T) {
 	routes["/restapis/api1/authorizers"] = `{"position":"again"}`
 	if _, err := discover(); err == nil {
 		t.Error("repeated position did not fail discovery")
-	}
-}
-
-func TestAPIGatewayCredentialsAreNotPublished(t *testing.T) {
-	for _, tt := range []struct {
-		kind, key, value string
-		exposed          bool
-	}{
-		{"aws_api_gateway_stage", "variables.dbPassword", "hunter2", true},
-		{"aws_api_gateway_stage", "variables.upstream", "https://user:hunter2@example.test/", true},
-		{"aws_api_gateway_stage", "canary_settings.0.stage_variable_overrides.api_key", "hunter2", true},
-		{"aws_api_gateway_stage", "variables.tokenUrl", "https://example.test/oauth", false},
-		{"aws_api_gateway_stage", "variables.secret", "arn:aws:secretsmanager:us-west-2:123456789012:secret:db", false},
-		{"aws_api_gateway_stage", "description", "rotate the password", false},
-		{"aws_apigatewayv2_stage", "stage_variables.authToken", "hunter2", true},
-		{"aws_apigatewayv2_stage", "stage_variables.lambdaAlias", "live", false},
-		{"aws_api_gateway_integration", "request_parameters.integration.request.header.x-api-key", "'hunter2'", true},
-		{"aws_api_gateway_integration", "request_parameters.integration.request.header.Authorization", "method.request.header.Authorization", false},
-		{"aws_apigatewayv2_integration", "request_parameters.append:header.Authorization", "Basic aHVudGVyMg==", true},
-		{"aws_apigatewayv2_integration", "request_parameters.overwrite:header.Authorization", "$request.header.X-Token", false},
-	} {
-		r := terraformutils.NewResource("id", "name", tt.kind, "aws", map[string]string{tt.key: tt.value}, nil, nil)
-		if got := apiGatewayExposesCredential(r); got != tt.exposed {
-			t.Errorf("%s %s: exposed = %t", tt.kind, tt.key, got)
-		}
-	}
-
-	key := terraformutils.NewResource("k1", "k1", "aws_api_gateway_api_key", "aws", map[string]string{"id": "k1", "value": "hunter2"}, nil, nil)
-	key.Item = map[string]any{"name": "client", "value": "hunter2"}
-	key.InstanceState.SetTypedAttributes([]byte(`{"id":"k1","value":"hunter2"}`))
-	g := &APIGatewayGenerator{}
-	g.Resources = []terraformutils.Resource{key}
-	if err := g.PostConvertHook(); err != nil {
-		t.Fatal(err)
-	}
-	data, err := json.Marshal(g.Resources)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(data), "hunter2") || !key.InstanceState.HasCurrentTypedAttributes() {
-		t.Fatalf("API key value was retained or state is stale: %s", data)
 	}
 }

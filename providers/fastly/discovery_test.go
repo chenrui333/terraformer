@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/chenrui333/terraformer/internal/credentialtest"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/zclconf/go-cty/cty"
@@ -235,7 +236,7 @@ func TestFastlyPostConvertSafety(t *testing.T) {
 	g := &ServiceV1Generator{}
 	for _, attrs := range []map[string]string{
 		{"name": "token", "logging_datadog.0.token": "sensitive"},
-		{"name": "redacted", "logging_datadog.#": "1"},
+		{"name": "redacted", "logging_datadog.#": "1", "logging_datadog.0.name": "logs"},
 		{"name": "mtls", "backend.0.ssl_client_key": "sensitive"},
 		{"name": "redacted-key", "logging_s3.0.name": "logs"},
 		{"name": "url", "logging_https.0.url": "https://example.test/ingest?token=private"},
@@ -248,7 +249,7 @@ func TestFastlyPostConvertSafety(t *testing.T) {
 	}
 	g.addChild("svc", "unread", "service_dictionary_items", "dictionary_id")
 	g.addChild("svc", "missing", "service_dynamic_snippet_content", "snippet_id")
-	if err := g.PostConvertHook(); err != nil {
+	if err := credentialtest.Convert(g); err != nil {
 		t.Fatal(err)
 	}
 	if len(g.Resources) != 2 || g.Resources[0].InstanceState.ID != "safe" || g.Resources[1].InstanceState.ID != "0" {

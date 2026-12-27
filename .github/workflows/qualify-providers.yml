@@ -9,6 +9,7 @@ on:
       - 'main.go'
       - 'terraformutils/**/*.go'
       - 'internal/**/*.go'
+      - 'internal/credentials/sensitive.json'
       - 'tests/providers/**'
       - 'tests/kubernetes/**'
       - 'go.mod'

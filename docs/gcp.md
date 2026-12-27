@@ -113,6 +113,7 @@ List of supported GCP services:
     * `google_monitoring_group`
     * `google_monitoring_notification_channel`
     * `google_monitoring_uptime_check_config`
+    * Uptime checks with request headers other than common ones such as `Host` are skipped, or rejected if selected by exact ID, and so are checks with masked headers, because an update would store the mask. The same applies to a path with a query parameter such as `key` or `token`.
 *   `networkEndpointGroups`
     * `google_compute_network_endpoint_group`
 *   `networks`
@@ -156,6 +157,7 @@ List of supported GCP services:
     * `google_compute_route`
 *   `schedulerJobs`
     * `google_cloud_scheduler_job`
+    * Jobs are skipped, or rejected if selected by exact ID, if a request header can contain a credential or the URL has a login or a query parameter such as `key` or `token`. Common headers such as `Content-Type`, and forwarding and tracing headers, are fine.
 *   `secretManager` (metadata only)
     * `google_secret_manager_secret`
 *   `securityPolicies`

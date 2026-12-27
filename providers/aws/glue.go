@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/glue"
 	gluetypes "github.com/aws/aws-sdk-go-v2/service/glue/types"
 	"github.com/aws/smithy-go"
+	"github.com/chenrui333/terraformer/internal/credentials"
 	"github.com/chenrui333/terraformer/terraformutils"
 )
 
@@ -663,7 +664,7 @@ func glueConnectionHasSensitiveConfiguration(connection gluetypes.Connection) bo
 		connection.SparkProperties,
 	} {
 		for key, value := range properties {
-			if containsSensitiveToken(key) || containsSensitiveToken(value) {
+			if credentials.Property(key, value) {
 				return true
 			}
 		}

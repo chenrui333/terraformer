@@ -73,10 +73,10 @@ func TestRefreshedSecretsAreNotPublished(t *testing.T) {
 			"origin": cty.SetVal([]cty.Value{cty.ObjectVal(map[string]cty.Value{"origin_id": cty.StringVal("app"), "custom_header": headers})}),
 		})
 	}
-	identityProvider := func(kind string) terraformutils.Resource {
+	identityProvider := func(kind, detail string) terraformutils.Resource {
 		return refreshed("aws_cognito_identity_provider", "us-east-1_abc:idp", map[string]cty.Value{
 			"provider_type":    cty.StringVal(kind),
-			"provider_details": cty.MapVal(map[string]cty.Value{"client_secret": cty.StringVal(plantedSecret)}),
+			"provider_details": cty.MapVal(map[string]cty.Value{detail: cty.StringVal(plantedSecret)}),
 		})
 	}
 	configured := func(kind string, item map[string]any) terraformutils.Resource {
@@ -93,8 +93,8 @@ func TestRefreshedSecretsAreNotPublished(t *testing.T) {
 		{"String", parameter("String"), false},
 		{"StringList", parameter("StringList"), false},
 		{"SecureString", parameter("SecureString"), true},
-		{"SAML", identityProvider("SAML"), false},
-		{"OIDC", identityProvider("OIDC"), true},
+		{"SAML", identityProvider("SAML", "MetadataURL"), false},
+		{"OIDC", identityProvider("OIDC", "client_secret"), true},
 		{"no header", distribution(cty.SetValEmpty(cty.Object(map[string]cty.Type{"name": cty.String, "value": cty.String}))), false},
 		{"header", distribution(cty.SetVal([]cty.Value{cty.ObjectVal(header)})), true},
 		{"Splunk token", configured("aws_kinesis_firehose_delivery_stream", map[string]any{"splunk_configuration": []any{map[string]any{"hec_token": plantedSecret}}}), true},
@@ -105,7 +105,7 @@ func TestRefreshedSecretsAreNotPublished(t *testing.T) {
 		{"client key", configured("aws_dms_endpoint", map[string]any{"kafka_settings": map[string]any{"ssl_client_key_password": plantedSecret}}), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := (&AWSProvider{}).ValidateImportPlan(map[string][]terraformutils.Resource{"service": {tc.resource}})
+			err := terraformutils.CheckCredentials(map[string][]terraformutils.Resource{"service": {tc.resource}}, nil)
 			if !tc.refused {
 				if err != nil {
 					t.Fatal(err)

@@ -8,12 +8,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/chenrui333/terraformer/internal/credentials"
 )
 
 type providerPin struct {
@@ -114,15 +117,26 @@ func TestProviderQualificationInventory(t *testing.T) {
 		}
 		inventory[name] = versions
 	}
-	if os.Getenv("TERRAFORMER_EXPORT_INVENTORY") == "1" && !t.Failed() {
-		file, err := os.OpenFile("../inventory.json", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if err != nil {
-			t.Fatal(err)
+	// A rule for a misspelled type or argument would never match. This test
+	// checks the types, and qualify.py the arguments.
+	conditions := credentials.ConditionPaths()
+	delete(conditions, "kubernetes_secret") // only older providers have it
+	for kind := range conditions {
+		if !slices.ContainsFunc(slices.Collect(maps.Values(inventory)), func(types map[string]string) bool { return types[kind] != "" }) {
+			t.Errorf("%s: credential rule for an unsupported type", kind)
 		}
-		encoder := json.NewEncoder(file)
-		encoder.SetIndent("", "  ")
-		if err := errors.Join(encoder.Encode(inventory), file.Close()); err != nil {
-			t.Fatal(err)
+	}
+	if os.Getenv("TERRAFORMER_EXPORT_INVENTORY") == "1" && !t.Failed() {
+		for name, data := range map[string]any{"inventory.json": inventory, "conditions.json": conditions} {
+			file, err := os.OpenFile(filepath.Join("..", name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			encoder := json.NewEncoder(file)
+			encoder.SetIndent("", "  ")
+			if err := errors.Join(encoder.Encode(data), file.Close()); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }

@@ -153,6 +153,7 @@ When `env` is selected with full workload imports, Terraformer keeps the full wo
 When `configmaps` and `configmapdata` are selected together, Terraformer keeps the full `configmaps` import and skips overlapping data-only resources to avoid duplicate Terraform ownership of the same ConfigMap data.
 When `secrets` and `secretdata` are selected together, Terraformer keeps the full `secrets` import and skips overlapping data-only resources to avoid duplicate Terraform ownership of the same Secret data.
 Because `kubernetes_secret_v1_data` only accepts string data, `secretdata` skips Secrets containing non-UTF-8 payloads instead of emitting lossy configuration.
+Secrets with data are skipped with a message, because the data would be written in plain text. Select a Secret by its exact ID to import it, such as `--filter=secret_v1=apps/login` or `--filter=secret_v1_data=apps/login`, and protect the output. Secrets without data are imported as before.
 
 #### Kubernetes 1.35–1.37 support window
 
