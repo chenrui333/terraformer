@@ -136,7 +136,9 @@ An ID filter names an object that you expect. If no region, project or selected
 service has it, the import is incomplete, and the reason is `not-found`. This
 covers `--filter=vpc=vpc-123` and `--filter="Name=id;Value=vpc-123"`. An import
 that failed or stopped early does not claim that an ID is missing. With several
-ID filters for one type, only the IDs that all of them name count.
+ID filters for one type, only the IDs that all of them name count. Name each object
+once: a second form of its ID, such as a full name next to a short one, can count
+as missing.
 
 The summary counts missing IDs, but does not show them. With `--strict` and
 `--report-format events`, the private report names them.

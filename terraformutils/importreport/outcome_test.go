@@ -158,7 +158,6 @@ func TestExpectedReasonsDoNotExcuseFailures(t *testing.T) {
 	}
 }
 
-// A filter that names an object by ID asks for it.
 // Nobody knows what an unread list contains. The one exception is a list that
 // needs a filter: the user knows what they did not select.
 func TestUnreadListsAreNotAccepted(t *testing.T) {
@@ -178,6 +177,7 @@ func TestUnreadListsAreNotAccepted(t *testing.T) {
 	}
 }
 
+// A filter that names an object by ID asks for it.
 func TestRequestedObjectsAreNeverExpectedSkips(t *testing.T) {
 	for _, reason := range Reasons() {
 		r := New()
