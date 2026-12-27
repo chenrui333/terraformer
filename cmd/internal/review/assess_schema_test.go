@@ -36,6 +36,24 @@ func readSchema(t testing.TB, name string) schematest.Schema {
 	return schematest.Read(t, filepath.Join(repository, "docs", "schemas", name+".schema.json"))
 }
 
+// planned decodes the resources of a plan, which the command only writes.
+type planned struct {
+	assurance.Report
+	Plan struct {
+		assurance.Plan
+		Resources []assurance.Resource `json:"resources"`
+	} `json:"plan"`
+}
+
+func decodeReport(t testing.TB, out string) planned {
+	t.Helper()
+	var r planned
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Error(err)
+	}
+	return r
+}
+
 // checkReport applies to every JSON verdict that any test in this package reads.
 func checkReport(t testing.TB, out string) {
 	t.Helper()
@@ -44,10 +62,7 @@ func checkReport(t testing.TB, out string) {
 	for _, problem := range s.Validate(out) {
 		t.Errorf("report does not match its schema: %s", problem)
 	}
-	var r assurance.Report
-	if err := json.Unmarshal([]byte(out), &r); err != nil {
-		t.Error(err)
-	}
+	r := decodeReport(t, out)
 	for _, gap := range r.Evidence.Incomplete {
 		if !slices.ContainsFunc(r.Explanations, func(e assurance.Explanation) bool {
 			return e.Code == gap.Reason && slices.Contains(e.Sides, gap.Side)
@@ -59,6 +74,10 @@ func checkReport(t testing.TB, out string) {
 
 func TestSchemasDescribeTheCode(t *testing.T) {
 	report := readSchema(t, "assess-report-v1")
+	report.As = map[reflect.Type]reflect.Type{reflect.TypeFor[assurance.Resources](): reflect.TypeFor[[]assurance.Resource]()}
+	// Reports of earlier versions have no plan, so the schema cannot require it.
+	required := report.Root["required"].([]any)
+	report.Root["required"] = append(required, "plan")
 	report.Describe(t, reflect.TypeFor[assurance.Report](), report.Root, "report", false)
 	manifest := readSchema(t, "assess-manifest-v1")
 	manifest.Describe(t, reflect.TypeFor[assessManifest](), manifest.Root, "manifest", true)
@@ -198,21 +217,23 @@ func TestCaptureVerdictsMatchTheSchema(t *testing.T) {
 			if problems := manifests.Validate(string(manifest)); len(problems) > 0 {
 				t.Errorf("%s: %v", folder, problems)
 			}
-			args := []string{"assess", "--manifest", path, "--private-report", private}
+			args := []string{"assess", "--resources", "--manifest", path, "--private-report", private}
 			if c.Error != "" {
 				run(t, 1, args...)
 				continue
 			}
-			var r assurance.Report
-			if err := json.Unmarshal([]byte(run(t, 0, append(args, "--as-of", fmt.Sprintf("2026-04-%02dT12:00:00Z", i+1))...)), &r); err != nil {
-				t.Fatal(err)
-			}
+			r := decodeReport(t, run(t, 0, append(args, "--as-of", fmt.Sprintf("2026-04-%02dT12:00:00Z", i+1))...))
 			if r.Change != c.Assess.Change {
 				t.Errorf("%s: change %s", folder, r.Change)
 			}
 			for _, count := range r.Counts {
 				if !strings.Contains(doc, "`"+count.Reason+"`") {
 					t.Errorf("docs/assurance.md does not explain %s", count.Reason)
+				}
+			}
+			for _, e := range r.Plan.Explanations {
+				if !strings.Contains(doc, "`"+e.Code+"`") {
+					t.Errorf("docs/assurance.md does not explain %s", e.Code)
 				}
 			}
 			baseline = private

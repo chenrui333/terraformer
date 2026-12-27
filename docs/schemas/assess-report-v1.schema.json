@@ -132,8 +132,14 @@
       }
     },
     "explanations": {
+      "$ref": "#/$defs/explanations",
+      "description": "Plain words for missing evidence, its age and decisions that lapse."
+    },
+    "plan": {"$ref": "#/$defs/plan"}
+  },
+  "$defs": {
+    "explanations": {
       "type": "array",
-      "description": "Plain words for missing evidence, its age and decisions that lapse.",
       "items": {
         "type": "object",
         "required": ["code", "sides", "meaning", "action"],
@@ -147,9 +153,238 @@
           "action": {"type": "string", "minLength": 1}
         }
       }
-    }
-  },
-  "$defs": {
+    },
+    "plan": {
+      "type": "object",
+      "description": "A candidate order for reviewing what still has to move, and what holds back the retirement of the source. Reports before 0.22.0 do not have it.",
+      "required": [
+        "before", "now", "evidence_complete", "comparable", "waves", "groups", "finished_groups", "move_together", "inferred_dependencies",
+        "omitted_inferred_dependencies", "other_inferred_dependencies",
+        "verified_boundary_dependencies", "inferred_boundary_dependencies", "manual_coordination",
+        "retirement_blockers", "ownership_changes", "explanations"
+      ],
+      "properties": {
+        "before": {
+          "anyOf": [{"$ref": "#/$defs/tally"}, {"type": "null"}],
+          "description": "Null unless a previous review was compared."
+        },
+        "now": {"$ref": "#/$defs/tally"},
+        "evidence_complete": {
+          "type": "boolean",
+          "description": "If false, missing or old evidence can hide dependencies and blockers."
+        },
+        "comparable": {
+          "type": "boolean",
+          "description": "If false, no difference between before and now shows progress, because evidence is missing, old or different in one of them. Always false without a previous review."
+        },
+        "waves": {
+          "type": "array",
+          "description": "Prerequisites come first. Only verified dependencies decide the order.",
+          "items": {
+            "type": "object",
+            "required": ["wave", "resources", "needs_coordination", "unconfirmed", "types"],
+            "properties": {
+              "wave": {"$ref": "#/$defs/number"},
+              "resources": {"$ref": "#/$defs/count"},
+              "needs_coordination": {"$ref": "#/$defs/count"},
+              "unconfirmed": {
+                "$ref": "#/$defs/count",
+                "description": "Resources whose wave would differ if every inferred dependency were real."
+              },
+              "types": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["type", "count"],
+                  "properties": {"type": {"$ref": "#/$defs/type"}, "count": {"$ref": "#/$defs/count"}}
+                }
+              }
+            }
+          }
+        },
+        "groups": {
+          "type": "array",
+          "description": "Groups with something left to move, or all of them with --resources. No verified dependency leads from one group to another. Shared prerequisites belong to none.",
+          "items": {
+            "type": "object",
+            "required": ["group", "resources", "remaining", "needs_coordination", "last_wave", "inferred_links"],
+            "properties": {
+              "group": {"$ref": "#/$defs/number"},
+              "resources": {"$ref": "#/$defs/count"},
+              "remaining": {"$ref": "#/$defs/count"},
+              "needs_coordination": {"$ref": "#/$defs/count"},
+              "last_wave": {"$ref": "#/$defs/count", "description": "0 if nothing remains to move."},
+              "inferred_links": {
+                "$ref": "#/$defs/count",
+                "description": "Above 0, the independence of the group is not confirmed."
+              }
+            }
+          }
+        },
+        "finished_groups": {"$ref": "#/$defs/count", "description": "Groups with nothing left to move, listed or not."},
+        "move_together": {
+          "type": "array",
+          "description": "Resources that need each other. No order separates them.",
+          "items": {
+            "type": "object",
+            "required": ["set", "nodes"],
+            "properties": {
+              "set": {"$ref": "#/$defs/number"},
+              "wave": {"$ref": "#/$defs/number", "description": "Absent if nothing in the set remains to move."},
+              "nodes": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/node"}}
+            }
+          }
+        },
+        "inferred_dependencies": {
+          "type": "array",
+          "description": "Guesses between source nodes that would change the order, at most 10,000. None of them decided a wave.",
+          "items": {
+            "type": "object",
+            "required": ["from", "to", "if_confirmed"],
+            "properties": {
+              "from": {"$ref": "#/$defs/node", "description": "The node that may need the other."},
+              "from_type": {"$ref": "#/$defs/type"},
+              "to": {"$ref": "#/$defs/node"},
+              "to_type": {"$ref": "#/$defs/type"},
+              "if_confirmed": {"enum": ["later_wave", "moves_together"]}
+            }
+          }
+        },
+        "omitted_inferred_dependencies": {
+          "$ref": "#/$defs/count",
+          "description": "How many more guesses would change the order than the list holds."
+        },
+        "other_inferred_dependencies": {
+          "type": "array",
+          "description": "The number of guesses that would not change the order.",
+          "items": {
+            "type": "object",
+            "required": ["count"],
+            "properties": {
+              "from_type": {"$ref": "#/$defs/type"},
+              "to_type": {"$ref": "#/$defs/type"},
+              "count": {"$ref": "#/$defs/count"}
+            }
+          }
+        },
+        "verified_boundary_dependencies": {"$ref": "#/$defs/boundary"},
+        "inferred_boundary_dependencies": {"$ref": "#/$defs/boundary"},
+        "manual_coordination": {"$ref": "#/$defs/reasons"},
+        "retirement_blockers": {"$ref": "#/$defs/reasons"},
+        "ownership_changes": {
+          "anyOf": [{"$ref": "#/$defs/transfers"}, {"type": "null"}],
+          "description": "Null unless a previous review was compared."
+        },
+        "explanations": {
+          "$ref": "#/$defs/explanations",
+          "description": "Plain words for the reasons of the plan."
+        },
+        "resources": {
+          "type": "array",
+          "description": "Every source resource, by node number. Present only with --resources.",
+          "items": {
+            "type": "object",
+            "required": ["node", "owner", "status"],
+            "properties": {
+              "node": {"$ref": "#/$defs/node"},
+              "type": {"$ref": "#/$defs/type"},
+              "service": {"$ref": "#/$defs/code"},
+              "owner": {"$ref": "#/$defs/owner"},
+              "status": {"enum": ["remaining", "destination_owned", "stays", "external"]},
+              "shared": {"const": true, "description": "More than one group needs it."},
+              "group": {"$ref": "#/$defs/number"},
+              "wave": {"$ref": "#/$defs/number", "description": "Present if it remains to move."},
+              "wave_if_confirmed": {
+                "$ref": "#/$defs/number",
+                "description": "Present if inferred dependencies would change the wave."
+              },
+              "waits_for": {
+                "$ref": "#/$defs/node",
+                "description": "A node of the wave before that it needs, directly or through others."
+              },
+              "set": {"$ref": "#/$defs/number"},
+              "needed_by": {
+                "$ref": "#/$defs/count",
+                "description": "Direct consumers, including inferred ones."
+              },
+              "destination_node": {"$ref": "#/$defs/node", "description": "Its mapped replacement."},
+              "manual_coordination": {"type": "array", "items": {"$ref": "#/$defs/code"}},
+              "retirement_blockers": {"type": "array", "items": {"$ref": "#/$defs/code"}}
+            }
+          }
+        }
+      }
+    },
+    "tally": {
+      "type": "object",
+      "description": "Counts of source resources.",
+      "required": [
+        "resources", "source_managed", "destination_owned", "remaining", "stays", "external", "shared", "unowned",
+        "owner_unknown", "needs_coordination", "retirement_blocked"
+      ],
+      "properties": {
+        "resources": {"$ref": "#/$defs/count"},
+        "source_managed": {"$ref": "#/$defs/count", "description": "A source state owns it."},
+        "destination_owned": {"$ref": "#/$defs/count", "description": "One destination state owns its replacement or, within one account and region, the resource itself."},
+        "remaining": {"$ref": "#/$defs/count"},
+        "stays": {"$ref": "#/$defs/count", "description": "An active decision keeps it in the source."},
+        "external": {"$ref": "#/$defs/count", "description": "Another party or a controller manages it."},
+        "shared": {"$ref": "#/$defs/count"},
+        "unowned": {"$ref": "#/$defs/count", "description": "No supplied state owns it."},
+        "owner_unknown": {"$ref": "#/$defs/count"},
+        "needs_coordination": {"$ref": "#/$defs/count"},
+        "retirement_blocked": {"$ref": "#/$defs/count", "description": "External resources never count. The source cannot retire them."}
+      }
+    },
+    "boundary": {
+      "type": "array",
+      "description": "Dependencies on something that does not move with the resource that needs it.",
+      "items": {
+        "type": "object",
+        "required": ["side", "kind", "cross_account", "count"],
+        "properties": {
+          "side": {"$ref": "#/$defs/side", "description": "The side of the resource that needs the other."},
+          "kind": {
+            "enum": ["other_side", "stays", "unresolved", "outside", "outside_consumer"],
+            "description": "Where the needed resource is. outside: of another owner, or in a context inventory. outside_consumer: in the source, needed by such a resource."
+          },
+          "from_type": {"$ref": "#/$defs/type"},
+          "to_type": {"$ref": "#/$defs/type"},
+          "cross_account": {"type": "boolean"},
+          "count": {"$ref": "#/$defs/count"}
+        }
+      }
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["reason", "count"],
+        "properties": {
+          "reason": {"$ref": "#/$defs/code"},
+          "count": {"$ref": "#/$defs/count", "description": "Source resources with this reason."}
+        }
+      }
+    },
+    "transfers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["side", "node", "before", "after"],
+        "properties": {
+          "side": {"$ref": "#/$defs/side"},
+          "node": {"$ref": "#/$defs/node"},
+          "type": {"$ref": "#/$defs/type"},
+          "before": {"$ref": "#/$defs/owner"},
+          "after": {"$ref": "#/$defs/owner"}
+        }
+      }
+    },
+    "owner": {
+      "enum": ["source", "destination", "both", "several", "none", "unknown"],
+      "description": "The side whose state owns it. several: more than one owner on one side."
+    },
+    "number": {"type": "integer", "minimum": 1, "description": "Valid within this report only."},
     "side": {"enum": ["source", "destination"]},
     "count": {"type": "integer", "minimum": 0},
     "node": {"type": "integer", "minimum": 1, "description": "Numbered separately for each side and run."},

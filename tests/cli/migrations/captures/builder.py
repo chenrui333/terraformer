@@ -22,6 +22,9 @@ PERMISSIONS = {
     'aws_ec2_transit_gateway': 'ec2:DescribeTransitGateways',
     'aws_ec2_transit_gateway_route_table': 'ec2:DescribeTransitGatewayRouteTables',
     'aws_ec2_transit_gateway_vpc_attachment': 'ec2:DescribeTransitGatewayAttachments',
+    'aws_eks_addon': 'eks:ListAddons',
+    'aws_eks_cluster': 'eks:ListClusters',
+    'aws_eks_node_group': 'eks:ListNodegroups',
     'aws_iam_role': 'iam:ListRoles',
     'aws_kms_key': 'kms:ListKeys',
     'aws_lambda_function': 'config:SelectResourceConfig',
@@ -37,6 +40,7 @@ PERMISSIONS = {
     'aws_s3_bucket_ownership_controls': 's3:ListAllMyBuckets',
     'aws_s3_bucket_replication_configuration': 's3:ListAllMyBuckets',
     'aws_s3_bucket_versioning': 's3:ListAllMyBuckets',
+    'aws_security_group': 'ec2:DescribeSecurityGroups',
     'aws_sns_topic': 'sns:ListTopics',
     'aws_sqs_queue': 'sqs:ListQueues',
     'aws_subnet': 'ec2:DescribeSubnets',
@@ -65,6 +69,9 @@ class Capture:
         for side in SIDES:
             self.sides[side] = {**(previous.sides[side] if previous else {}), 'day': number,
                                 **step.get(side, {})}
+            # Once collected, a global inventory stays listed even if it is empty.
+            view = self.sides[side]
+            view['global'] = view.get('global', set()) | {self.objects[n]['type'] for n in view['observed']} & GLOBAL
         types = {o['type'] for o in self.objects.values()}
         # Global rows support a regional review as context, never as items.
         self.types = sorted(t for t in types if (t in GLOBAL) == (self.region == 'global'))
@@ -124,6 +131,8 @@ class Capture:
                         link['account'] = ACCOUNTS[at]
                     if link['type'] in GLOBAL:
                         link['region'] = 'global'
+                    elif region == 'global':
+                        link['region'] = REGION
                     row['links'].append(link)
                 if name in view.get('references', {}):
                     row['dependencies'] = [view['references'][name]]
@@ -234,8 +243,8 @@ class Capture:
                 write(folder / f'{side}-workspaces.json', self.workspaces(side))
                 args += [prefix + 'workspaces', f'{side}-workspaces.json']
             contexts = []
-            if any(self.objects[n]['type'] not in self.types for n in view['observed']):
-                contexts.append(self.inventory(side, ['aws_iam_role'], 'global'))
+            if view['global'] - set(self.types):
+                contexts.append(self.inventory(side, sorted(view['global'] - set(self.types)), 'global'))
             if view.get('opposite_context'):
                 contexts.append(self.inventory(other(side), self.types, self.region))
             for number, snapshot in enumerate(contexts, 1):

@@ -394,7 +394,7 @@ func (r *Report) compare(in Input, current [2]side, now [2]findings, outer map[C
 				if more := pick(reasons, func(reason string) bool { return h.gained[scope{n.Key, reason}] > 0 }); len(more) > 0 {
 					added.add(item(name, n, more))
 				}
-			case prior != nil && r.outdated == 0 && confirmed[target{name, n.Key}]:
+			case prior != nil && r.outdated == 0 && !in.Lost.Any() && confirmed[target{name, n.Key}]:
 				resolved.add(item(name, n, nil))
 			case prior != nil:
 				unconfirmed.add(item(name, n, nil))
@@ -432,7 +432,7 @@ func (r *Report) compare(in Input, current [2]side, now [2]findings, outer map[C
 		}
 		changed = changed || h.details > 0 || len(gained)+len(lost) > 0
 	}
-	r.comparable = r.outdated == 0 && len(limits) == 0
+	r.comparable = r.outdated == 0 && len(limits) == 0 && !in.Lost.Any()
 	maps.Copy(outer, limits)
 	switch {
 	case changed || added.Count > 0:

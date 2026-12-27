@@ -25,6 +25,8 @@ type Schema struct {
 	Root object
 	// Open lists report properties that the schema does not describe.
 	Open bool
+	// As names the type whose encoding a type with its own marshaler has.
+	As map[reflect.Type]reflect.Type
 }
 
 // Read loads a schema file.
@@ -168,6 +170,9 @@ func (s Schema) check(rule object, value any, at string) []string {
 // Describe compares a Go type with the schema of its encoding.
 func (s Schema) Describe(t *testing.T, kind reflect.Type, rule object, at string, optional bool) {
 	rule = s.resolve(rule)
+	if encoded, ok := s.As[kind]; ok {
+		kind = encoded
+	}
 	if kind.Kind() == reflect.Pointer {
 		options, _ := rule["anyOf"].([]any)
 		if len(options) != 2 || !reflect.DeepEqual(options[1], object{"type": "null"}) {

@@ -453,11 +453,6 @@ func TestNewSageMakerGroundTruthAndLowRiskResources(t *testing.T) {
 	})
 	assertSageMakerResource(t, flow, ok, "human-loop", sageMakerFlowDefinitionResourceType)
 
-	fleet, ok := newSageMakerDeviceFleetResource(sagemakertypes.DeviceFleetSummary{
-		DeviceFleetName: aws.String("edge-devices"),
-	})
-	assertSageMakerResource(t, fleet, ok, "edge-devices", sageMakerDeviceFleetResourceType)
-
 	if _, ok := newSageMakerWorkforceResource(sagemakertypes.Workforce{
 		Status:        sagemakertypes.WorkforceStatusInitializing,
 		WorkforceName: aws.String("private"),
@@ -866,9 +861,6 @@ func sageMakerTestResources(t *testing.T) []terraformutils.Resource {
 		}},
 		{name: "flow definition", make: func() (terraformutils.Resource, bool) {
 			return newSageMakerFlowDefinitionResource(sagemakertypes.FlowDefinitionSummary{FlowDefinitionName: aws.String("human-loop"), FlowDefinitionStatus: sagemakertypes.FlowDefinitionStatusActive})
-		}},
-		{name: "device fleet", make: func() (terraformutils.Resource, bool) {
-			return newSageMakerDeviceFleetResource(sagemakertypes.DeviceFleetSummary{DeviceFleetName: aws.String("edge-devices")})
 		}},
 	}
 	resources := make([]terraformutils.Resource, 0, len(constructors))
