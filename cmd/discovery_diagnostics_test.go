@@ -32,7 +32,7 @@ func TestDiscoveryUsesImportContext(t *testing.T) {
 	provider := &testProvider{name: "sample"}
 	provider.Service = &cancellableDiscovery{}
 	options := ImportOptions{run: &importRun{ctx: ctx}}
-	if err := initServiceResources("service", provider, options, nil); !errors.Is(err, context.Canceled) {
+	if err := initServiceResources("service", provider, options, nil, importreport.New()); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected cancellation from discovery, got %v", err)
 	}
 }

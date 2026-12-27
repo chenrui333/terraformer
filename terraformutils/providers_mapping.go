@@ -112,6 +112,7 @@ func (p *ProvidersMapping) convert(wrapper *providerwrapper.ProviderWrapper, rep
 				report.Add(importreport.ResourceEvent{
 					Service: name, ResourceType: r.InstanceInfo.Type, ResourceID: r.InstanceInfo.Id,
 					Status: importreport.StatusFailed, Category: importreport.CategoryConvert, Error: err.Error(),
+					Reason: importreport.ReasonConversion,
 				})
 			}
 		}
@@ -152,7 +153,7 @@ func (p *ProvidersMapping) CleanupProviders(ctx context.Context, report *importr
 		if err := PostConvert(ctx, service); err != nil {
 			report.Add(importreport.ResourceEvent{
 				Service: name, Status: importreport.StatusFailed, Category: importreport.CategoryConvert,
-				Error: "post-convert hook: " + err.Error(),
+				Error: "post-convert hook: " + err.Error(), Reason: importreport.ReasonFor(err, importreport.ReasonConversion),
 			})
 			return
 		}

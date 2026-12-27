@@ -51,7 +51,7 @@ var reasonActions = map[Reason]string{
 	ReasonConversion:          "Read the error on stderr. Exclude the service, or report a bug.",
 	ReasonCredential:          "Write this configuration by hand and take the secret from a secret store.",
 	ReasonDeleted:             "None.",
-	ReasonIncompleteDiscovery: "Rerun the import. If it fails again, read the error on stderr.",
+	ReasonIncompleteDiscovery: "Rerun the import. If it fails again, read stderr, or exclude the service.",
 	ReasonInternal:            "Report a bug with the redacted log.",
 	ReasonNotReady:            "Wait until the object is stable, then rerun the import.",
 	ReasonOperatorInput:       "Correct the filter or option named on stderr, or exclude the service.",

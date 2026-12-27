@@ -61,6 +61,7 @@ func newPlanCmd(run *importRun) *cobra.Command {
 		//Version:       version.String(),
 	}
 
+	run.outcomeFlags(cmd)
 	for _, subcommand := range providerImporterSubcommands() {
 		cmd.AddCommand(subcommand(options))
 	}
@@ -74,6 +75,12 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 		Long:  "Import planned state to Terraform configuration",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) (err error) {
+			if options.run != nil {
+				if options.run.strict {
+					return errors.New("--strict checks discovery, which a saved plan does not repeat; use it with terraformer plan")
+				}
+				options.run.command = importreport.CommandReplay
+			}
 			plan, err := LoadPlanfile(args[0])
 			if err == nil && plan.Options.State == "bucket" {
 				if supportErr := terraformoutput.CheckBucketSupport(); supportErr != nil {
@@ -81,13 +88,31 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 				}
 			}
 			report := options.startReport()
-			service := "plan"
+			service, provider := "plan", "" // The outcome prints only a verified provider.
+			reason := importreport.ReasonOperatorInput
+			begin := func() {
+				output := importreport.Output{Kind: "configuration", State: "local", Location: publicLocation(DefaultPathPattern)}
+				if plan != nil {
+					output.Location = publicLocation(plan.Options.PathPattern)
+					if plan.Options.State == "bucket" {
+						output.State = "bucket"
+					}
+				}
+				report.BeginScope(provider, "", 0, output)
+			}
 			defer func() {
 				if err != nil {
+					if report.CurrentScope() < 0 {
+						begin()
+					}
+					if options.context().Err() != nil {
+						report.ScopeCancelled()
+					}
 					// Plan arguments and provider diagnostics may contain credentials.
-					report.Add(importreport.ResourceEvent{
+					report.FailScope(report.CurrentScope(), importreport.ResourceEvent{
 						Service: service, Status: importreport.StatusFailed,
 						Category: importreport.ClassifyError(err), Error: "plan replay failed",
+						Reason: importreport.ReasonFor(err, reason),
 					})
 				}
 			}()
@@ -100,27 +125,33 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 				return err
 			}
 			service = plan.Provider
-			provider, err := plan.initProvider(providerGenerators())
+			target, err := plan.initProvider(providerGenerators())
 			if err != nil {
 				return err
 			}
+			provider = target.GetName()
+			begin()
 
 			for _, name := range plan.Options.Resources {
 				if err := options.context().Err(); err != nil {
 					return err
 				}
-				if err = provider.InitService(name, options.Verbose); err != nil {
-					service = name
+				if err = target.InitService(name, options.Verbose); err != nil {
+					service, reason = name, importreport.ReasonUnsupported
 					return err
 				}
+				report.RecognizeService(name)
 			}
 
-			if err := publishPlan(provider, plan); err != nil {
+			reason = importreport.ReasonPublication
+			if err := publishPlan(target, plan); err != nil {
 				return err
 			}
-			for name := range plan.ImportedResource {
+			for name, resources := range plan.ImportedResource {
 				report.Add(importreport.ResourceEvent{Service: name, Status: importreport.StatusSuccess})
+				report.ServiceDiscovered(name, 0, len(resources))
 			}
+			report.ScopePublished(report.CurrentScope(), plan.serviceCounts())
 			plan.recordPublished(report)
 			return nil
 		},

@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "terraformer import outcome, version 1",
+  "description": "What an import requested, found, wrote and left out, without names, IDs or values. Later releases can add properties and codes, so ignore the ones that you do not know.",
+  "type": "object",
+  "required": [
+    "version", "terraformer", "command", "started_at", "duration_ms", "strict", "complete", "published", "scopes",
+    "limits"
+  ],
+  "properties": {
+    "version": {"const": 1},
+    "terraformer": {"type": "string", "description": "The version of Terraformer."},
+    "command": {
+      "enum": ["import", "plan", "import-plan"],
+      "description": "import-plan means terraformer import plan, which writes a saved plan."
+    },
+    "started_at": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "duration_ms": {"$ref": "#/$defs/count"},
+    "strict": {"type": "boolean", "description": "True if the command used --strict."},
+    "complete": {
+      "type": "boolean",
+      "description": "True if every scope is complete and the command did not stop early."
+    },
+    "published": {"type": "boolean", "description": "True if every scope was written."},
+    "scopes": {
+      "type": "array",
+      "description": "One entry for each region, project or account, in the order of the command.",
+      "items": {
+        "type": "object",
+        "required": ["provider", "complete", "output", "counts", "reasons", "services"],
+        "properties": {
+          "provider": {"$ref": "#/$defs/name"},
+          "region": {"type": "string", "pattern": "^(global|[a-z]{2,}(-[a-z0-9]+)+)$"},
+          "complete": {"$ref": "#/$defs/complete"},
+          "output": {
+            "type": "object",
+            "required": ["published", "kind", "state", "location"],
+            "properties": {
+              "published": {"type": "boolean"},
+              "kind": {"enum": ["configuration", "plan"]},
+              "state": {"enum": ["local", "bucket"]},
+              "location": {
+                "type": "string",
+                "description": "The path pattern. {output} is the value of --path-output. {folder} is a folder that you named, or a region or project.",
+                "pattern": "^(/|\\{(output|provider|service|folder)\\}|terraformer|plan\\.json)*$"
+              }
+            }
+          },
+          "counts": {"$ref": "#/$defs/counts"},
+          "reasons": {"$ref": "#/$defs/reasons"},
+          "services": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["service", "status", "complete", "counts", "reasons"],
+              "properties": {
+                "service": {"$ref": "#/$defs/name"},
+                "status": {
+                  "enum": ["published", "withheld", "failed", "not-started"],
+                  "description": "withheld means that discovery finished, but the scope was not written."
+                },
+                "complete": {"$ref": "#/$defs/complete"},
+                "counts": {"$ref": "#/$defs/counts"},
+                "reasons": {"$ref": "#/$defs/reasons"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "limits": {
+      "type": "array",
+      "description": "What this outcome does not prove.",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["code", "text"],
+        "properties": {
+          "code": {"enum": ["requested-only", "unreported-omissions", "unmatched-filters", "saved-plan", "stopped-early"]},
+          "text": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "name": {
+      "type": "string",
+      "description": "unrecognized replaces a name that Terraformer does not know.",
+      "minLength": 1
+    },
+    "complete": {
+      "type": "boolean",
+      "description": "True if discovery finished and every reason is expected. It does not mean that the output was written."
+    },
+    "counts": {
+      "type": "object",
+      "required": ["requested", "observed", "imported", "skipped", "failed"],
+      "properties": {
+        "requested": {"$ref": "#/$defs/count", "description": "IDs that filters name. 0 means no ID filter."},
+        "observed": {"$ref": "#/$defs/count", "description": "Objects that discovery found."},
+        "imported": {"$ref": "#/$defs/count", "description": "Objects in the written output."},
+        "skipped": {"$ref": "#/$defs/count", "description": "Objects that Terraformer left out."},
+        "failed": {"$ref": "#/$defs/count", "description": "Objects that could not be read or converted."}
+      }
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "effect", "expected", "objects", "unread_lists", "action"],
+        "properties": {
+          "code": {
+            "enum": [
+              "authentication", "cancelled", "conversion", "credential", "deleted", "incomplete-discovery",
+              "internal", "not-ready", "operator-input", "ownership", "permission", "provider-error",
+              "provider-managed", "publication", "rate-limit", "unavailable", "unsupported"
+            ]
+          },
+          "effect": {"enum": ["skipped", "failed"]},
+          "expected": {"type": "boolean", "description": "True if leaving this out is by design."},
+          "type": {"type": "string", "description": "The Terraform resource type.", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"},
+          "objects": {"$ref": "#/$defs/count"},
+          "unread_lists": {
+            "$ref": "#/$defs/count",
+            "description": "Lists that Terraformer could not read. It does not know what they contain."
+          },
+          "action": {"type": "string", "description": "What you have to do.", "minLength": 1}
+        }
+      }
+    }
+  }
+}

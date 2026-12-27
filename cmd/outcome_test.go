@@ -1,0 +1,479 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package cmd
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/chenrui333/terraformer/internal/schematest"
+	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
+	"github.com/chenrui333/terraformer/terraformutils/providerwrapper"
+	"github.com/chenrui333/terraformer/terraformutils/tfcompat/providerproto"
+	"github.com/hashicorp/go-plugin"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/encoding"
+	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/encoding/protowire"
+)
+
+// rawCodec passes encoded messages through, because the generated protocol
+// types are internal to the packages that use them.
+type rawCodec struct{}
+
+func (rawCodec) Marshal(v any) ([]byte, error) { return *v.(*[]byte), nil }
+func (rawCodec) Unmarshal(data []byte, v any) error {
+	*v.(*[]byte) = slices.Clone(data)
+	return nil
+}
+func (rawCodec) Name() string { return "proto" }
+
+var _ encoding.Codec = rawCodec{}
+
+func field(number protowire.Number, parts ...[]byte) []byte {
+	return protowire.AppendBytes(protowire.AppendTag(nil, number, protowire.BytesType), slices.Concat(parts...))
+}
+
+func flag(number protowire.Number) []byte {
+	return protowire.AppendVarint(protowire.AppendTag(nil, number, protowire.VarintType), 1)
+}
+
+// samplePlugin serves sample_disk {id, name} over the plugin protocol. A read
+// returns the state that it got, unless the state contains "broken".
+func samplePlugin(t *testing.T) *providerwrapper.ProviderWrapper {
+	t.Helper()
+	attribute := func(name string, kind protowire.Number) []byte {
+		return field(2, field(1, []byte(name)), field(2, []byte(`"string"`)), flag(kind))
+	}
+	schema := field(2, attribute("id", 6), attribute("name", 5)) // Schema.block
+	handler := func(_ any, stream grpc.ServerStream) error {
+		var request []byte
+		if err := stream.RecvMsg(&request); err != nil {
+			return err
+		}
+		var reply []byte
+		switch method, _ := grpc.MethodFromServerStream(stream); method {
+		case "/tfplugin5.Provider/GetSchema":
+			reply = slices.Concat(field(1, field(2)), field(2, field(1, []byte("sample_disk")), field(2, schema)))
+		case "/tfplugin5.Provider/ReadResource":
+			if strings.Contains(string(request), "broken") {
+				reply = field(2, flag(1), field(2, []byte("canary-remote-text")))
+				break
+			}
+			for rest := request; len(rest) != 0; {
+				number, _, n := protowire.ConsumeField(rest)
+				if number == 2 {
+					value, _ := protowire.ConsumeBytes(rest[protowire.SizeTag(number):n])
+					reply = field(1, value)
+				}
+				rest = rest[n:]
+			}
+		}
+		return stream.SendMsg(&reply)
+	}
+	server := grpc.NewServer(grpc.ForceServerCodec(rawCodec{}), grpc.UnknownServiceHandler(handler))
+	listener := bufconn.Listen(1 << 16)
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(server.Stop)
+	conn, err := grpc.NewClient("passthrough:///sample", grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	client, err := providerproto.VersionedPlugins[5][providerproto.ProviderPluginName].(plugin.GRPCPlugin).GRPCClient(t.Context(), nil, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &providerwrapper.ProviderWrapper{Provider: client.(*providerproto.GRPCProvider)}
+}
+
+// outcomeService runs a scripted discovery.
+type outcomeService struct {
+	terraformutils.Service
+	discover    func(*terraformutils.Service) error
+	postConvert func(*terraformutils.Service) error
+}
+
+func (s *outcomeService) InitResources() error { return s.discover(&s.Service) }
+func (s *outcomeService) PostConvertHook() error {
+	if s.postConvert == nil {
+		return nil
+	}
+	return s.postConvert(&s.Service)
+}
+
+type outcomeProvider struct {
+	outputTestProvider
+	catalog map[string]terraformutils.ServiceGenerator
+}
+
+func (p *outcomeProvider) GetSupportedService() map[string]terraformutils.ServiceGenerator {
+	return p.catalog
+}
+
+func (p *outcomeProvider) InitService(name string, verbose bool) error {
+	if !terraformutils.SelectProviderService(&p.Provider, p.catalog, name, verbose, p.name) {
+		return fmt.Errorf("%s is not supported", name)
+	}
+	return nil
+}
+
+func addDisks(s *terraformutils.Service, names ...string) {
+	for _, name := range names {
+		s.Resources = append(s.Resources, terraformutils.NewResource("canary-id-"+name, "canary-name-"+name, "sample_disk", "sample",
+			map[string]string{"name": "canary-value-" + name}, nil, nil))
+	}
+}
+
+func disks(names ...string) *outcomeService {
+	return &outcomeService{discover: func(s *terraformutils.Service) error {
+		addDisks(s, names...)
+		return nil
+	}}
+}
+
+// importSample runs the part of Import that follows the plugin start.
+func importSample(t *testing.T, run *importRun, dir, region string, services map[string]*outcomeService) error {
+	t.Helper()
+	provider := &outcomeProvider{outputTestProvider{testProvider{name: "sample"}}, map[string]terraformutils.ServiceGenerator{}}
+	options := ImportOptions{run: run, PathPattern: DefaultPathPattern + region + "/", PathOutput: dir, State: "local", Output: "hcl"}
+	for name, service := range services {
+		provider.catalog[name] = service
+		options.Resources = append(options.Resources, name)
+	}
+	slices.Sort(options.Resources)
+	report := options.startReport()
+	options.beginScope(report, provider, nil)
+	recognizeServices(report, provider, options.Resources)
+	defer func() {
+		if run.ctx != nil && run.ctx.Err() != nil {
+			report.ScopeCancelled()
+		}
+	}()
+	return importScope(provider, options, nil, region, samplePlugin(t), report)
+}
+
+// readOutcome ends the command like Execute and checks its public report.
+func readOutcome(t *testing.T, run *importRun, err error) (importreport.Outcome, error) {
+	t.Helper()
+	if err == nil {
+		err = run.publishPending()
+	}
+	run.path, run.format = filepath.Join(t.TempDir(), "outcome.json"), reportOutcome
+	err = run.end(err)
+	data := savedFile(t, run.path)
+	s := schematest.Read(t, "../docs/schemas/import-outcome-v1.schema.json")
+	s.Open = true
+	for _, problem := range s.Validate(string(data)) {
+		t.Errorf("the outcome does not match its schema: %s", problem)
+	}
+	var o importreport.Outcome
+	if err := json.Unmarshal(data, &o); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "canary") {
+		t.Errorf("the outcome shows private text: %s", data)
+	}
+	return o, err
+}
+
+func files(t *testing.T, dir string) int {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(entries)
+}
+
+func quietLog(t *testing.T) {
+	old := log.Writer()
+	log.SetOutput(io.Discard)
+	t.Cleanup(func() { log.SetOutput(old) })
+}
+
+func TestImportOutcomes(t *testing.T) {
+	quietLog(t)
+	const typ = "sample_disk"
+	for _, tc := range []struct {
+		name     string
+		service  *outcomeService
+		counts   importreport.Counts
+		status   importreport.ServiceStatus // without --strict
+		reasons  []importreport.Reason
+		complete bool
+		fails    bool // without --strict
+	}{
+		{name: "complete", service: disks("a", "b"), complete: true, status: importreport.ServicePublished,
+			counts: importreport.Counts{Observed: 2, Imported: 2}},
+		{name: "empty", service: disks(), complete: true, status: importreport.ServicePublished},
+		{name: "expected skip", complete: true, status: importreport.ServicePublished,
+			service: &outcomeService{discover: func(s *terraformutils.Service) error {
+				addDisks(s, "a")
+				s.CountUnread(importreport.ReasonUnavailable, "sample_other")
+				return s.SkipResource(importreport.ReasonProviderManaged, typ, "canary-id-b", "the platform manages it")
+			}},
+			counts:  importreport.Counts{Observed: 2, Imported: 1, Skipped: 1},
+			reasons: []importreport.Reason{importreport.ReasonProviderManaged, importreport.ReasonUnavailable}},
+		{name: "credential after refresh", status: importreport.ServicePublished,
+			service: &outcomeService{
+				discover: func(s *terraformutils.Service) error {
+					addDisks(s, "a", "b")
+					return nil
+				},
+				postConvert: func(s *terraformutils.Service) error {
+					return s.SkipRefreshed(importreport.ReasonCredential, typ, "it has a secret", func(r *terraformutils.Resource) bool {
+						return r.InstanceState.ID == "canary-id-b"
+					})
+				}},
+			counts:  importreport.Counts{Observed: 2, Imported: 1, Skipped: 1},
+			reasons: []importreport.Reason{importreport.ReasonCredential}},
+		{name: "denied list", status: importreport.ServicePublished,
+			service: &outcomeService{discover: func(s *terraformutils.Service) error {
+				addDisks(s, "a")
+				s.CountUnread(importreport.ReasonPermission, "sample_other")
+				return nil
+			}},
+			counts:  importreport.Counts{Observed: 1, Imported: 1},
+			reasons: []importreport.Reason{importreport.ReasonPermission}},
+		{name: "denied service", status: importreport.ServiceFailed, fails: true,
+			service: &outcomeService{discover: func(*terraformutils.Service) error {
+				return importreport.WithReason(importreport.ReasonPermission, errors.New("canary-remote-text"))
+			}},
+			reasons: []importreport.Reason{importreport.ReasonPermission}},
+		{name: "partial refresh", service: disks("a", "broken"), status: importreport.ServiceFailed, fails: true,
+			counts:  importreport.Counts{Observed: 2, Failed: 1},
+			reasons: []importreport.Reason{importreport.ReasonProviderError}},
+	} {
+		for _, strict := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s strict=%v", tc.name, strict), func(t *testing.T) {
+				run, dir := &importRun{ctx: t.Context(), strict: strict}, t.TempDir()
+				o, err := readOutcome(t, run, importSample(t, run, dir, "one", map[string]*outcomeService{"disks": {discover: tc.service.discover, postConvert: tc.service.postConvert}}))
+				status, counts, published := tc.status, tc.counts, !tc.fails
+				if strict && !tc.complete {
+					published, counts.Imported = false, 0
+					if !tc.fails {
+						status = importreport.ServiceWithheld
+					}
+				}
+				code, _ := ExitStatus(err)
+				want := 0
+				if strict && !tc.complete {
+					want = exitStrict
+				} else if tc.fails {
+					want = 1
+				}
+				if code != want {
+					t.Errorf("exit %d, want %d: %v", code, want, err)
+				}
+				if got := files(t, dir) != 0; got != published {
+					t.Errorf("published files: %v, want %v", got, published)
+				}
+				if len(o.Scopes) != 1 || len(o.Scopes[0].Services) != 1 {
+					t.Fatalf("got %+v", o)
+				}
+				service := o.Scopes[0].Services[0]
+				if service.Status != status || service.Counts != counts || service.Complete != tc.complete || o.Complete != tc.complete || o.Published != published {
+					t.Errorf("got %+v, complete %v, published %v", service, o.Complete, o.Published)
+				}
+				var reasons []importreport.Reason
+				for _, reason := range service.Reasons {
+					reasons = append(reasons, reason.Code)
+				}
+				if !slices.Equal(reasons, tc.reasons) {
+					t.Errorf("reasons %v, want %v", reasons, tc.reasons)
+				}
+				if err != nil && strings.Contains(err.Error(), "canary") {
+					t.Errorf("the error shows private text: %v", err)
+				}
+			})
+		}
+	}
+}
+
+// One incomplete region keeps the complete ones from being published too, and
+// all of them keep what an earlier import wrote.
+func TestStrictDecidesBeforeAnyScopeIsPublished(t *testing.T) {
+	quietLog(t)
+	denied := &outcomeService{discover: func(s *terraformutils.Service) error {
+		s.CountUnread(importreport.ReasonPermission, "sample_disk")
+		return nil
+	}}
+	dir := t.TempDir()
+	first := &importRun{ctx: t.Context(), strict: true}
+	if err := errors.Join(importSample(t, first, dir, "one", map[string]*outcomeService{"disks": disks("a")}),
+		importSample(t, first, dir, "two", map[string]*outcomeService{"disks": disks("a")})); err != nil {
+		t.Fatal(err)
+	}
+	if files(t, dir) != 0 {
+		t.Fatal("published before the last scope was checked")
+	}
+	if o, err := readOutcome(t, first, nil); err != nil || !o.Published || !o.Strict || o.Command != "import" {
+		t.Fatalf("complete scopes: %+v, %v", o, err)
+	}
+	state := filepath.Join(dir, "sample", "disks", "one", "terraform.tfstate")
+	before := savedFile(t, state)
+
+	second := &importRun{ctx: t.Context(), strict: true}
+	if err := errors.Join(importSample(t, second, dir, "one", map[string]*outcomeService{"disks": disks("a", "b")}),
+		importSample(t, second, dir, "two", map[string]*outcomeService{"disks": denied})); err != nil {
+		t.Fatal(err)
+	}
+	o, err := readOutcome(t, second, nil)
+	if code, _ := ExitStatus(err); code != exitStrict || !strings.Contains(err.Error(), "sample disks: permission, sample_disk") {
+		t.Fatalf("exit %d: %v", code, err)
+	}
+	if string(savedFile(t, state)) != string(before) || o.Published || !o.Scopes[0].Complete || o.Scopes[0].Output.Published || o.Scopes[1].Complete {
+		t.Errorf("changed the output or lost a scope: %+v", o)
+	}
+	if o.Scopes[0].Output.Location != "{output}/{provider}/{service}/{folder}/" {
+		t.Errorf("location %q", o.Scopes[0].Output.Location)
+	}
+}
+
+func TestCancelledImportOutcome(t *testing.T) {
+	quietLog(t)
+	for _, strict := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(t.Context())
+		run, dir := &importRun{ctx: ctx, strict: strict}, t.TempDir()
+		err := importSample(t, run, dir, "one", map[string]*outcomeService{
+			"a": {discover: func(s *terraformutils.Service) error {
+				addDisks(s, "a")
+				cancel()
+				return nil
+			}},
+			"b": disks("b"),
+		})
+		o, err := readOutcome(t, run, err)
+		if code, _ := ExitStatus(err); code != 1 || !errors.Is(err, context.Canceled) {
+			t.Errorf("strict %v: exit %d, %v", strict, code, err)
+		}
+		services := o.Scopes[0].Services
+		if files(t, dir) != 0 || o.Complete || o.Published || services[0].Status != importreport.ServiceWithheld || services[0].Counts.Observed != 1 ||
+			services[1].Status != importreport.ServiceNotStarted || services[1].Reasons[0].Code != importreport.ReasonCancelled {
+			t.Errorf("strict %v: %+v", strict, o)
+		}
+	}
+
+	// Between the last check and the first file.
+	ctx, cancel := context.WithCancel(t.Context())
+	run, dir := &importRun{ctx: ctx, strict: true}, t.TempDir()
+	if err := importSample(t, run, dir, "one", map[string]*outcomeService{"a": disks("a")}); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	if o, err := readOutcome(t, run, nil); !errors.Is(err, context.Canceled) || files(t, dir) != 0 || o.Complete {
+		t.Errorf("published after cancellation: %+v, %v", o, err)
+	}
+}
+
+// The default report keeps its format, and a refusal is not worth its exit
+// code if automation cannot read the reason.
+func TestReportFormats(t *testing.T) {
+	quietLog(t)
+	run, dir := &importRun{ctx: t.Context()}, t.TempDir()
+	run.path = filepath.Join(dir, "events.json")
+	run.format = reportEvents
+	secret := &outcomeService{discover: func(s *terraformutils.Service) error {
+		addDisks(s, "a")
+		return s.SkipResource(importreport.ReasonCredential, "sample_disk", "b", "it has a secret")
+	}}
+	if err := run.end(importSample(t, run, t.TempDir(), "one", map[string]*outcomeService{"disks": secret})); err != nil {
+		t.Fatal(err)
+	}
+	var events map[string]json.RawMessage
+	if err := json.Unmarshal(savedFile(t, run.path), &events); err != nil {
+		t.Fatal(err)
+	}
+	summary := run.report.Summary()
+	if len(events) != 4 || summary.ResourcesSkipped+summary.ServicesSkipped != 0 || summary.ResourcesImport != 1 {
+		t.Errorf("the default report changed: %d keys, %+v", len(events), summary)
+	}
+
+	refused := &importRun{ctx: t.Context(), strict: true, path: run.path, format: reportOutcome}
+	err := importSample(t, refused, t.TempDir(), "one", map[string]*outcomeService{"disks": {discover: secret.discover}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = refused.end(refused.publishPending())
+	if code, _ := ExitStatus(err); code != 1 || !errors.Is(err, os.ErrExist) || !strings.Contains(err.Error(), "strict import refused") {
+		t.Errorf("exit %d: %v", code, err)
+	}
+}
+
+func TestOutcomeFlags(t *testing.T) {
+	dir := t.TempDir()
+	report := filepath.Join(dir, "outcome.json")
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"import", "plan", "missing.json", "--strict"}, "--strict checks discovery"},
+		{[]string{"import", "plan", "missing.json", "--report-format=outcome"}, "needs --report"},
+		{[]string{"import", "plan", "missing.json", "--report-format=short", "--report=" + report}, "events or outcome"},
+		{[]string{"import", "plan", filepath.Join(dir, "canary.json"), "--report-format=outcome", "--report=" + report}, "canary.json"},
+	} {
+		run := &importRun{}
+		root := newCmdRoot(run)
+		root.SetArgs(tc.args)
+		err := run.end(root.Execute())
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%v: got %v", tc.args, err)
+		}
+	}
+	data := string(savedFile(t, report))
+	for _, problem := range schematest.Read(t, "../docs/schemas/import-outcome-v1.schema.json").Validate(data) {
+		t.Errorf("the outcome does not match its schema: %s", problem)
+	}
+	if strings.Contains(data, "canary") || !strings.Contains(data, `"import-plan"`) || !strings.Contains(data, `"operator-input"`) || !strings.Contains(data, `"saved-plan"`) {
+		t.Errorf("got %s", data)
+	}
+	for _, command := range []string{"import", "plan"} {
+		found, _, err := NewCmdRoot().Find([]string{command})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, provider := range found.Commands() {
+			if provider.InheritedFlags().Lookup("strict") == nil || provider.LocalNonPersistentFlags().Lookup("strict") != nil {
+				t.Errorf("%s %s hides --strict", command, provider.Name())
+			}
+		}
+	}
+}
+
+func TestPublicLabels(t *testing.T) {
+	for _, tc := range []struct{ pattern, want string }{
+		{"{output}/{provider}/canary/{service}/us-east-1", "{output}/{provider}/{folder}/{service}/{folder}"},
+		{"/home/canary/{service}/", "/{folder}/{folder}/{service}/"},
+		{"canary-{service}", "{folder}"},
+	} {
+		if got := publicLocation(tc.pattern); got != tc.want {
+			t.Errorf("%s: got %s, want %s", tc.pattern, got, tc.want)
+		}
+	}
+	if publicRegion("aws", []string{"us-east-1", "p"}) != "us-east-1" || publicRegion("ibm", []string{"canary", "us-south"}) != "us-south" ||
+		publicRegion("github", []string{"canary"}) != "" || publicRegion("aws", nil) != "" {
+		t.Error("wrong region")
+	}
+	r := terraformutils.NewSimpleResource("one", "one", "sample_disk", "sample", nil)
+	filters := []string{"disk=one:two", "sample_disk=two", "other=three", "Name=id;Value=four", "Type=disk;Name=size;Value=1"}
+	if got := requestedIDs(filters, "disks", []terraformutils.Resource{r}); got != 4 {
+		t.Errorf("requested %d IDs, want 4", got)
+	}
+	if got := countIDs(filters, nil); got != 5 {
+		t.Errorf("the filters name %d IDs, want 5", got)
+	}
+}
