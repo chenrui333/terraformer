@@ -1,0 +1,86 @@
+build/check-review.sh
+  h_9df9c32c3f321d 132
+cmd/internal/review/assess.go
+  h_9df9c32c3f321d 27,44-47,49-50,62-63,122-125,148-150,191,195-200
+cmd/internal/review/assess_history_test.go
+  h_9df9c32c3f321d 31,87-94,795-799
+cmd/internal/review/assess_plan_test.go
+  h_9df9c32c3f321d 1-594
+cmd/internal/review/assess_schema_test.go
+  h_9df9c32c3f321d 39-56,65,77-80,220,225,234-238
+cmd/internal/review/assess_test.go
+  h_9df9c32c3f321d 449,796,887,980,1007
+cmd/internal/review/assess_workflow_test.go
+  h_9df9c32c3f321d 755
+docs/assurance.md
+  h_9df9c32c3f321d 82,90-92,138,200-280,293,304-379,507-508
+docs/migration-html.md
+  h_9df9c32c3f321d 3-4
+docs/migration-review.md
+  h_9df9c32c3f321d 106-107
+docs/migration-walkthroughs.md
+  h_9df9c32c3f321d 62-100,109-114,194-199
+docs/schemas/assess-report-v1.schema.json
+  h_9df9c32c3f321d 134-140,156-387
+internal/assurance/assess.go
+  h_9df9c32c3f321d 36-39,45-58,95,99-101,276-280,323-332,341,352,354
+internal/assurance/assess_test.go
+  h_9df9c32c3f321d 113
+internal/assurance/document.go
+  h_9df9c32c3f321d 1-120
+internal/assurance/explain.go
+  h_9df9c32c3f321d 30-35
+internal/assurance/gates.go
+  h_9df9c32c3f321d 64
+internal/assurance/history.go
+  h_9df9c32c3f321d 397,435
+internal/assurance/page.go
+  h_9df9c32c3f321d 1-237
+internal/assurance/page.html
+  h_9df9c32c3f321d 1-302
+internal/assurance/plan.go
+  h_9df9c32c3f321d 1-558
+internal/assurance/render.go
+  h_9df9c32c3f321d 7,17-19,30-31,45-51,74-82,84-132,134-161,163-189,205,214-345,347-350,358,360-370,375,378,381,384,387,390-391,393-416,421,432,446-447
+internal/migration/lost.go
+  h_9df9c32c3f321d 1-255
+internal/migration/progress.go
+  h_9df9c32c3f321d 308-310
+internal/migration/sequence.go
+  h_9df9c32c3f321d 1-833
+internal/migration/sequence_test.go
+  h_9df9c32c3f321d 1-476
+internal/migration/writable.go
+  h_9df9c32c3f321d 59
+internal/schematest/schema.go
+  h_9df9c32c3f321d 28-29,173-175
+tests/cli/migrations/captures/account-move.json
+  h_9df9c32c3f321d 1-122
+tests/cli/migrations/captures/aurora.json
+  h_9df9c32c3f321d 47-56,71-82,95-104,117-126,142-152
+tests/cli/migrations/captures/builder.py
+  h_9df9c32c3f321d 25-27,43,72-74,134-135,246-247
+tests/cli/migrations/captures/dns.json
+  h_9df9c32c3f321d 28-36,50-58,74-81,96-105,118-122
+tests/cli/migrations/captures/eks.json
+  h_9df9c32c3f321d 1-97
+tests/cli/migrations/captures/interrupted.json
+  h_9df9c32c3f321d 30-36,45-50,65-73,84-90,97-102,109-113
+tests/cli/migrations/captures/network.json
+  h_9df9c32c3f321d 46-58,77-89,107-121,139-147,162-166
+tests/cli/migrations/captures/rollback-claims.json
+  h_9df9c32c3f321d 22-27,34-39,51-58,68-75,83-89
+tests/cli/migrations/captures/run.py
+  h_9df9c32c3f321d 17,179-229,254-261,265-266,271
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b8c845a8cb834d12e98278b67534443231fce869",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
