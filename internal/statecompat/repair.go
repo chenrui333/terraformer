@@ -5,6 +5,7 @@ package statecompat
 import (
 	"maps"
 	"regexp"
+	"regexp/syntax"
 	"slices"
 	"strconv"
 	"strings"
@@ -259,6 +260,7 @@ var (
 		"1", "a", "example-1", "Example1", "EXAMPLE", "aaaaaaaaaaaaaaaaaaaa", "Aa1!aaaaaaaaaaaa", "123456789012", "12345678", "80", "true",
 		"example.com", "example.com.", "www.example.com", "https://example.com", "https://example.com/path", "http://example.com", "user@example.com",
 		"10.0.0.1", "10.0.0.0/16", "10.0.0.0/24", "10.0.0.1/32", "10.0.0.1-10.0.0.9", "2001:db8::1", "2001:db8::/56", "00:11:22:33:44:55",
+		"/subscriptions/12345678-1234-1234-1234-123456789012/resourceGroups/example/providers/Microsoft.Storage/storageAccounts/example",
 		"arn:aws:iam::123456789012:role/example", "arn:aws:s3:::example", "arn:aws:sns:us-east-1:123456789012:example", "us-east-1", "us-east-1a",
 		"12345678-1234-1234-1234-123456789012", "0123456789abcdef0123456789abcdef", "2030-01-02T03:04:05Z", "2030-01-02", "2030-01-02T03:04:05", "03:04", "03:04:05",
 		"{}", "[]", `{"a":"b"}`, `[{"a":"b"}]`, `{"Version":"2012-10-17","Statement":[]}`, "a: b", "ZXhhbXBsZQ==",
@@ -269,6 +271,33 @@ var (
 )
 
 // candidates reads the accepted values from a message, then guesses.
+var (
+	valueList = regexp.MustCompile(`(?:types|values|options)(?: are)?: ([\w.-]+(?:, [\w.-]+)+)`)
+	affix     = regexp.MustCompile(`must (start|end) with (?:extension name )?["']([^"']+)["']`)
+	pattern   = regexp.MustCompile(`match regexp (\S+)`)
+)
+
+// matching returns a short text for a simplified expression.
+func matching(re *syntax.Regexp) string {
+	switch re.Op {
+	case syntax.OpLiteral:
+		return string(re.Rune)
+	case syntax.OpCharClass:
+		return string(re.Rune[0])
+	case syntax.OpAnyChar, syntax.OpAnyCharNotNL:
+		return "a"
+	case syntax.OpAlternate, syntax.OpPlus, syntax.OpCapture:
+		return matching(re.Sub[0])
+	case syntax.OpConcat:
+		var text strings.Builder
+		for _, sub := range re.Sub {
+			text.WriteString(matching(sub))
+		}
+		return text.String()
+	}
+	return ""
+}
+
 func candidates(typ cty.Type, message string) []cty.Value {
 	if typ == cty.NilType {
 		typ = cty.DynamicPseudoType
@@ -291,6 +320,20 @@ func candidates(typ cty.Type, message string) []cty.Value {
 	}
 	for _, match := range exampleID.FindAllStringSubmatch(message, -1) {
 		add(match[1])
+	}
+	for _, match := range valueList.FindAllStringSubmatch(message, -1) {
+		for _, text := range strings.Split(match[1], ",") {
+			add(text)
+		}
+	}
+	if match := affix.FindStringSubmatch(message); match != nil {
+		add(match[2] + "1")
+		add("example" + match[2])
+	}
+	if match := pattern.FindStringSubmatch(message); match != nil {
+		if re, err := syntax.Parse(match[1], syntax.Perl); err == nil {
+			add(matching(re.Simplify()))
+		}
 	}
 	if len(texts) > 40 {
 		texts = texts[:40]
