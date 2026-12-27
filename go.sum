@@ -42,6 +42,7 @@ github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v9 v9.0
 github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v9 v9.0.1/go.mod h1:4vOwBWAUUlgcjI5iOqfxQ37mfcUjae5623/WfaBAuWw=
 github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/containerinstance/armcontainerinstance/v3 v3.0.0 h1:rZE8/Mpc9knty+V8sGdob4d5poJu0YlAzLGUO0ztVoo=
 github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/containerinstance/armcontainerinstance/v3 v3.0.0/go.mod h1:mXukA8jbJku90DlfjBey21IlxrOGkq9Zzvgao623bZQ=
+github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/containerinstance/armcontainerinstance/v4 v4.0.0/go.mod h1:hhkRxFolUwgJdGTiqSiLHSSM0zj84UZLofCpCVn1PBc=
 github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/containerregistry/armcontainerregistry/v3 v3.1.0 h1:0vZ2Tl2Oq8BRWa/LItGevOv+k0bZA/RtEehCC/hmOzU=
 github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/containerregistry/armcontainerregistry/v3 v3.1.0/go.mod h1:AMPDhwimUjX7gB/pm07y7b4xAJW99uoQGOkraVMUGd8=
 github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/cosmos/armcosmos/v4 v4.1.0 h1:bU8JUTtV4v0dScFasQiyeYHVY5P12RvFgjfivaTwm7Q=
