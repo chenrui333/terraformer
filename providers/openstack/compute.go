@@ -74,7 +74,6 @@ func (g *ComputeGenerator) createResources(list *pagination.Pager, volclient *go
 				})
 
 				var bindex = 0
-				var dependsOn = ""
 				for _, v := range vol {
 					if v.Bootable == "true" && v.VolumeImageMetadata != nil {
 						bds = append(bds, map[string]interface{}{
@@ -87,11 +86,6 @@ func (g *ComputeGenerator) createResources(list *pagination.Pager, volclient *go
 						})
 						bindex++
 					} else {
-						tv := map[string]interface{}{}
-						if dependsOn != "" {
-							tv["depends_on"] = []string{dependsOn}
-						}
-
 						name := s.Name + strings.ReplaceAll(attachedDevice(v, s.ID), "/dev/", "")
 						rid := s.ID + "/" + v.ID
 						resource := terraformutils.NewResource(
@@ -101,14 +95,8 @@ func (g *ComputeGenerator) createResources(list *pagination.Pager, volclient *go
 							"openstack",
 							map[string]string{},
 							[]string{},
-							tv,
+							map[string]interface{}{},
 						)
-						dependsOn = volumeAttachment + "." + terraformutils.TfSanitize(name)
-						tv["instance_name"] = terraformutils.TfSanitize(s.Name)
-						if v.Name == "" {
-							v.Name = v.ID
-						}
-						tv["volume_name"] = terraformutils.TfSanitize(v.Name)
 						resources = append(resources, resource)
 					}
 				}
@@ -178,12 +166,24 @@ func (g *ComputeGenerator) loadServers(provider *gophercloud.ProviderClient, eo 
 }
 
 func (g *ComputeGenerator) PostConvertHook() error {
+	servers := make(map[string]string)
+	for _, r := range g.Resources {
+		if r.InstanceInfo.Type == "openstack_compute_instance_v2" {
+			servers[r.InstanceState.ID] = r.ResourceName
+		}
+	}
+	// Attach the volumes of a server in the order of their devices.
+	previous := make(map[string]string)
 	for i, r := range g.Resources {
 		if r.InstanceInfo.Type == volumeAttachment {
-			g.Resources[i].Item["volume_id"] = "${openstack_blockstorage_volume_v3." + r.AdditionalFields["volume_name"].(string) + ".id}"
-			g.Resources[i].Item["instance_id"] = "${openstack_compute_instance_v2." + r.AdditionalFields["instance_name"].(string) + ".id}"
-			delete(g.Resources[i].Item, "volume_name")
-			delete(g.Resources[i].Item, "instance_name")
+			server, _, _ := strings.Cut(r.InstanceState.ID, "/")
+			if name, ok := servers[server]; ok {
+				g.Resources[i].Item["instance_id"] = "${openstack_compute_instance_v2." + name + ".id}"
+			}
+			if address, ok := previous[server]; ok {
+				g.Resources[i].Item["depends_on"] = []string{address}
+			}
+			previous[server] = volumeAttachment + "." + r.ResourceName
 			delete(g.Resources[i].Item, "device")
 		}
 		if r.InstanceInfo.Type != "openstack_compute_instance_v2" {
