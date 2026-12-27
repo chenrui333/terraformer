@@ -45,6 +45,9 @@ type Generation struct {
 	// RenderResources writes configuration and returns the inventory for
 	// streaming state to the reserved root instead of buffering it in Render.
 	RenderResources func(stage string) ([]terraformutils.Resource, error)
+	// Staged runs when the state of these resources is written. Nothing reads
+	// them after that: validation compares the staged files with each other.
+	Staged func()
 }
 
 type manifest struct {
@@ -246,15 +249,29 @@ func (tx *transaction) checkAddresses(ctx context.Context) error {
 	if tx.unchangedState() {
 		return nil
 	}
+	// Only a name with a digest can be part of such a change. Look for one
+	// first: most states have none, and need no index of all objects.
+	digests := false
+	look := func(_, _, name string) {
+		digests = digests || len(name) >= 17 && addressDigest.MatchString(name[len(name)-17:])
+	}
+	if err := tx.eachObject(ctx, backup+stateName, look); err != nil {
+		return err
+	}
+	// A later destination may have rendered after this one was validated.
+	if err := tx.verify(staged+stateName, tx.Next.hash(stateName)); err != nil {
+		return err
+	}
+	if !digests {
+		if err := tx.eachObject(ctx, staged+stateName, look); err != nil || !digests {
+			return err
+		}
+	}
 	type object struct{ kind, id string }
 	old := make(map[object][]string)
 	if err := tx.eachObject(ctx, backup+stateName, func(kind, id, name string) {
 		old[object{kind, id}] = append(old[object{kind, id}], name)
 	}); err != nil {
-		return err
-	}
-	// A later destination may have rendered after this one was validated.
-	if err := tx.verify(staged+stateName, tx.Next.hash(stateName)); err != nil {
 		return err
 	}
 	kept := make(map[object]bool)
@@ -453,6 +470,9 @@ func (tx *transaction) prepare(ctx context.Context, g Generation, remote bool) e
 	var stateDigest string
 	if g.RenderResources != nil {
 		stateDigest, err = stageState(ctx, files, resources)
+		if g.Staged != nil {
+			g.Staged()
+		}
 		if err == nil {
 			err = index.readStream(ctx, files.FS(), stateDigest)
 		}

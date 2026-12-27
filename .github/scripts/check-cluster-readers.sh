@@ -17,13 +17,11 @@ measure() {
     { grep -v ' -> ' "$work/deps" >&2; exit 1; }
   grep -q '^main.main -> ' "$work/deps"
   go tool nm -sort none -size "$work/probe" | awk -v label="$label" '
-    $3 ~ /^[Tt]$/ && $4 ~ /^k8s\.io\/client-go\/kubernetes\/typed\// {
-      text += $2
-      if ($4 ~ /\.(Apply|Create|Delete|DeleteCollection|Patch|Update)$/) writes++
-    }
+    $3 ~ /^[Tt]$/ && $4 ~ /^k8s\.io\/client-go\/rest\./ { rest += $2 }
+    $3 ~ /^[Tt]$/ && $4 ~ /^k8s\.io\/(api|client-go\/kubernetes)\// { typed += $2 }
     END {
-      printf "%s typed_client_text=%d typed_mutators=%d\n", label, text, writes
-      if (!text || (label == "current" && writes)) exit 1
+      printf "%s rest_client_text=%d typed_api_text=%d\n", label, rest, typed
+      if (!rest || (label == "current" ? typed : !typed)) exit 1
     }'
   if [[ "$label" == current ]] && grep -m 5 '<ReflectMethod>' "$work/deps"; then
     echo 'Reflective method lookup disables pruning in the cluster profile' >&2

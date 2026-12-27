@@ -12,24 +12,27 @@ import (
 // The existing SCC order is dependency-first. Number parallel review batches
 // by depth. Inferred edges defer review and block decisions, but never
 // establish execution order or prove an impact.
-func (r *Report) dependencies(graph relationships.Report, index map[string]int, impact string) error {
+func (r *Report) dependencies(graph relationships.Report, impact string) error {
 	outgoing := make([][]int, len(r.Nodes)+1)
 	var reverse [][]int
+	root := 0
 	if impact != "" {
-		if index[impact] == 0 {
+		i, ok := graph.Nodes.Find(impact)
+		if !ok {
 			return errors.New("unknown impact root; supply a full graph key")
 		}
+		root = i + 1
 		reverse = make([][]int, len(outgoing))
 	}
-	for ref := range graph.Edges.All() {
-		from, to := index[ref.From], index[ref.To]
+	for ref := range graph.Edges.Positions() {
+		from, to := ref.From+1, ref.To+1
 		e := Edge{From: from, To: to, Inferred: ref.Inferred, CrossAccount: ref.CrossAccount}
 		r.Edges = append(r.Edges, e)
 		if reverse != nil {
 			reverse[to] = append(reverse[to], from)
 		}
 		n := &r.Nodes[from-1]
-		if graph.Nodes[to-1].Unresolved {
+		if graph.Nodes.Unresolved(ref.To) {
 			n.mark("missing_dependency")
 			r.flag("missing_dependency", 3)
 		}
@@ -40,21 +43,21 @@ func (r *Report) dependencies(graph relationships.Report, index map[string]int, 
 		outgoing[from] = append(outgoing[from], to)
 	}
 	cycle := 0
-	for g := range graph.MigrationOrder.All() {
+	for members, inCycle := range graph.MigrationOrder.Positions() {
 		stage := 1
-		if g.Cycle {
+		if inCycle {
 			cycle++
 			r.flag("cycle", 6)
 		}
-		for _, key := range g.Members {
-			n := &r.Nodes[index[key]-1]
-			if g.Cycle {
+		for _, i := range members {
+			n := &r.Nodes[i]
+			if inCycle {
 				n.Cycle = cycle
 				n.mark("cycle")
 			}
 			for _, dep := range outgoing[n.Number] {
 				other := &r.Nodes[dep-1]
-				if graph.Nodes[dep-1].Unresolved {
+				if graph.Nodes.Unresolved(dep - 1) {
 					// Only omitted generated Secrets have outgoing edges
 					// without an observation. Their generators are observed
 					// nodes in this or an earlier SCC. Count their depth,
@@ -74,13 +77,12 @@ func (r *Report) dependencies(graph relationships.Report, index map[string]int, 
 				}
 			}
 		}
-		for _, key := range g.Members {
-			r.Nodes[index[key]-1].Stage = stage
+		for _, i := range members {
+			r.Nodes[i].Stage = stage
 		}
 	}
 	if reverse != nil {
 		seen := make([]bool, len(reverse))
-		root := index[impact]
 		seen[root] = true
 		queue := []int{root}
 		for i := 0; i < len(queue); i++ {

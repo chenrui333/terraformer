@@ -150,7 +150,7 @@ func outputHclFiles(create fileCreator, resources []terraformutils.Resource, pro
 
 // The HCL scanner allocates tokens even for the ASCII names in most inventories.
 func validIdentifier(name string) bool {
-	return plainLabel.MatchString(name) || hclsyntax.ValidIdentifier(name)
+	return plainLabel(name) || hclsyntax.ValidIdentifier(name)
 }
 
 type outputRef struct {

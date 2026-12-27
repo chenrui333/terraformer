@@ -7,11 +7,10 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/kubernetes/fake"
 )
 
 func TestDefaultServiceAccountInitResources(t *testing.T) {
-	clientset := fake.NewSimpleClientset(
+	client := coreServer(t, "serviceaccounts",
 		&corev1.ServiceAccount{
 			ObjectMeta: metav1.ObjectMeta{
 				Namespace: "default",
@@ -47,7 +46,7 @@ func TestDefaultServiceAccountInitResources(t *testing.T) {
 	service := &DefaultServiceAccount{
 		TerraformType: "kubernetes_default_service_account_v1",
 	}
-	if err := service.initResources(clientset.CoreV1()); err != nil {
+	if err := service.initResources(client); err != nil {
 		t.Fatalf("initResources() error = %v", err)
 	}
 
@@ -76,7 +75,7 @@ func TestDefaultServiceAccountInitResources(t *testing.T) {
 }
 
 func TestDefaultServiceAccountInitResourcesDefaultTerraformType(t *testing.T) {
-	clientset := fake.NewSimpleClientset(&corev1.ServiceAccount{
+	client := coreServer(t, "serviceaccounts", &corev1.ServiceAccount{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: "default",
 			Name:      "default",
@@ -84,7 +83,7 @@ func TestDefaultServiceAccountInitResourcesDefaultTerraformType(t *testing.T) {
 	})
 	service := &DefaultServiceAccount{}
 
-	if err := service.initResources(clientset.CoreV1()); err != nil {
+	if err := service.initResources(client); err != nil {
 		t.Fatalf("initResources() error = %v", err)
 	}
 

@@ -205,8 +205,15 @@ func TestGraphSharedAWSOwner(t *testing.T) {
 		}
 		return r
 	}
+	node := func(r relationships.Report) relationships.Node {
+		i, ok := r.Nodes.Find(vpc)
+		if !ok {
+			t.Fatalf("missing %s", vpc)
+		}
+		return r.Nodes.At(i)
+	}
 	r := build(shared)
-	if len(r.Nodes) != 3 || !slices.Contains(r.Nodes, relationships.Node{Key: vpc, Ownership: "unknown", Dependents: 2}) || r.Edges.Len() != 2 {
+	if r.Nodes.Len() != 3 || node(r) != (relationships.Node{Key: vpc, Ownership: "unknown", Dependents: 2}) || r.Edges.Len() != 2 {
 		t.Fatal(r)
 	}
 	for edge := range r.Edges.All() {
@@ -215,7 +222,7 @@ func TestGraphSharedAWSOwner(t *testing.T) {
 		}
 	}
 	r = build(direct, shared)
-	if !reflect.DeepEqual(r, build(shared, direct)) || !slices.Contains(r.Nodes, relationships.Node{Key: vpc, Ownership: "account", Dependents: 2}) {
+	if !reflect.DeepEqual(r, build(shared, direct)) || node(r) != (relationships.Node{Key: vpc, Ownership: "account", Dependents: 2}) {
 		t.Fatal(r)
 	}
 	for _, conflict := range []inventory.Resource{

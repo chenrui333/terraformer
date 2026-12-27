@@ -7,12 +7,11 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
 	"github.com/chenrui333/terraformer/terraformutils"
 
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	core "k8s.io/client-go/kubernetes/typed/core/v1"
 )
 
 const (
@@ -35,7 +34,7 @@ func (c *ConfigMapData) InitResources() error {
 	return c.initResources(clients.core)
 }
 
-func (c *ConfigMapData) initResources(client core.CoreV1Interface) error {
+func (c *ConfigMapData) initResources(client *cluster.Client) error {
 	ctx, cancel := context.WithTimeout(context.Background(), configMapDataListTimeout)
 	defer cancel()
 
@@ -44,9 +43,11 @@ func (c *ConfigMapData) initResources(client core.CoreV1Interface) error {
 		terraformType = configMapDataTerraformType
 	}
 
-	list := client.ConfigMaps(metav1.NamespaceAll).List
+	list := func(ctx context.Context, opts metav1.ListOptions) (*cluster.ObjectList[string], error) {
+		return cluster.List[string](ctx, client, metav1.NamespaceAll, "configmaps", opts)
+	}
 	return listItems(ctx, &c.KubernetesService, list, func(obj runtime.Object) {
-		configMap := obj.(*corev1.ConfigMap)
+		configMap := obj.(*cluster.Object[string])
 		name := configMap.Namespace + "/" + configMap.Name
 		if len(configMap.Data) == 0 || c.skipObject(configMap, "", "ConfigMap", terraformType, name, builtinObject(configMap, terraformType)) {
 			return
@@ -57,14 +58,14 @@ func (c *ConfigMapData) initResources(client core.CoreV1Interface) error {
 			name,
 			terraformType,
 			"kubernetes",
-			configMapDataAttributes(*configMap),
+			configMapDataAttributes(configMap),
 			[]string{configMapDataAllowEmptyPattern},
 			map[string]interface{}{},
 		))
 	})
 }
 
-func configMapDataAttributes(configMap corev1.ConfigMap) map[string]string {
+func configMapDataAttributes(configMap *cluster.Object[string]) map[string]string {
 	attributes := map[string]string{
 		"id":                   configMap.Namespace + "/" + configMap.Name,
 		"metadata.#":           "1",

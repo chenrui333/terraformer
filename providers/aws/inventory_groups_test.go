@@ -321,7 +321,7 @@ func TestInventoryGroupLinksResolve(t *testing.T) {
 			t.Fatal(err)
 		}
 		found := map[string]relationships.Node{}
-		for _, n := range report.Nodes {
+		for _, n := range report.Nodes.All() {
 			found[strings.TrimPrefix(n.Key, "aws/123456789012/us-east-1/")] = n
 		}
 		return found

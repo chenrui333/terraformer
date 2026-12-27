@@ -374,12 +374,15 @@ a provider to the full binary costs much less:
 | Providers | Added to the full binary |
 | --- | ---: |
 | `aws` | 60.2 MiB |
-| `azure`, `cloudflare`, `datadog`, `okta` | 8.5 to 14.9 MiB each |
+| `cloudflare`, `datadog`, `okta` | 8.5 to 14.9 MiB each |
+| `azure` | 6.6 MiB |
 | `google`, `auth0`, `launchdarkly`, `ibm`, `panos`, `yandex`, `pagerduty` | 2.3 to 5.0 MiB each |
-| `tencentcloud`, `commercetools`, `octopusdeploy`, `gitlab`, `helm`, `kafka`, `ionoscloud`, `digitalocean`, `github` | 1.0 to 1.8 MiB each |
-| The other 22 | 0.8 MiB or less each, 5.7 MiB in total |
+| `tencentcloud`, `commercetools`, `octopusdeploy`, `gitlab`, `kafka`, `ionoscloud`, `digitalocean`, `github` | 1.0 to 1.8 MiB each |
+| The other 23, including `helm` | 0.8 MiB or less each |
 
-Kubernetes and Helm share their API types, so removing only one saves little.
+`azure`, `helm` and `kubernetes` were measured again in
+[run 52082218651](https://github.com/chenrui333/terraformer/actions/runs/52082218651).
+Kubernetes and Helm share their cluster client: each adds 0.6 MiB, both 3.5 MiB.
 Removing a rarely used provider does not make the binary noticeably smaller.
 Decide on its lifecycle and maintenance cost instead.
 

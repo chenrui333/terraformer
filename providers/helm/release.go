@@ -10,12 +10,10 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
-	helmreleasecommon "helm.sh/helm/v4/pkg/release/common"
-	helmrelease "helm.sh/helm/v4/pkg/release/v1"
-	core "k8s.io/client-go/kubernetes/typed/core/v1"
 )
 
 const (
@@ -29,13 +27,28 @@ type ReleaseGenerator struct {
 }
 
 type releaseDiscovery interface {
-	GetRelease(namespace, name string) (*helmrelease.Release, error)
-	ListReleases() ([]*helmrelease.Release, error)
+	GetRelease(namespace, name string) (*releaseRecord, error)
+	ListReleases() ([]*releaseRecord, error)
 }
 
 type helmReleaseDiscovery struct {
-	client core.CoreV1Interface
+	client *cluster.Client
 }
+
+// releaseRecord identifies one revision of a release. A stored release has far
+// more, such as its values and manifests. Reading only this also keeps Helm's
+// SDK, with its typed Kubernetes clients, out of every release binary.
+type releaseRecord struct {
+	Name, Namespace     string
+	Version             int
+	Status, Description string
+	Chart, ChartVersion string
+	// Another controller manages the release. The record still counts as the
+	// latest revision, so that an earlier one is not imported instead.
+	External bool
+}
+
+const statusDeployed = "deployed"
 
 type releaseImportID struct {
 	Namespace string
@@ -86,7 +99,7 @@ func (g *ReleaseGenerator) InitResources() error {
 		return err
 	}
 
-	var releases []*helmrelease.Release
+	var releases []*releaseRecord
 	if len(releaseIDs) > 0 {
 		for _, id := range releaseIDs {
 			release, err := discovery.GetRelease(id.Namespace, id.Name)
@@ -192,7 +205,7 @@ func (g *ReleaseGenerator) PostConvertHook() error {
 	return nil
 }
 
-func createReleaseResources(releases []*helmrelease.Release) []terraformutils.Resource {
+func createReleaseResources(releases []*releaseRecord) []terraformutils.Resource {
 	resources := make([]terraformutils.Resource, 0, len(releases))
 	for _, release := range releases {
 		if release == nil || release.Name == "" || release.Namespace == "" {
@@ -203,14 +216,14 @@ func createReleaseResources(releases []*helmrelease.Release) []terraformutils.Re
 			"name":      release.Name,
 			"namespace": release.Namespace,
 		}
-		if chart := releaseChartName(release); chart != "" {
-			attributes["chart"] = chart
+		if release.Chart != "" {
+			attributes["chart"] = release.Chart
 		}
-		if version := releaseChartVersion(release); version != "" {
-			attributes["version"] = version
+		if release.ChartVersion != "" {
+			attributes["version"] = release.ChartVersion
 		}
-		if description := releaseDescription(release); isSafeReleaseDescription(description) {
-			attributes["description"] = description
+		if isSafeReleaseDescription(release.Description) {
+			attributes["description"] = release.Description
 		}
 
 		resource := terraformutils.NewResource(
@@ -235,8 +248,8 @@ func releaseResourceName(id, namespace, name string) string {
 	return fmt.Sprintf("release_%s_%s_%s", namespace, name, hex.EncodeToString(sum[:8]))
 }
 
-func (g *ReleaseGenerator) selectLatestImportableReleases(releases []*helmrelease.Release) []*helmrelease.Release {
-	latestByID := map[string]*helmrelease.Release{}
+func (g *ReleaseGenerator) selectLatestImportableReleases(releases []*releaseRecord) []*releaseRecord {
+	latestByID := map[string]*releaseRecord{}
 	for _, release := range releases {
 		if release == nil || release.Name == "" || release.Namespace == "" {
 			continue
@@ -254,19 +267,19 @@ func (g *ReleaseGenerator) selectLatestImportableReleases(releases []*helmreleas
 	}
 	sort.Strings(ids)
 
-	selected := make([]*helmrelease.Release, 0, len(ids))
+	selected := make([]*releaseRecord, 0, len(ids))
 	skipped := 0
 	for _, id := range ids {
 		release := latestByID[id]
-		if externallyManaged(release) {
+		if release.External {
 			skipped++
 			g.CountSkipped(importreport.ReasonOwnership, "helm_release", id)
 			continue
 		}
-		if !isImportableReleaseStatus(releaseStatus(release)) {
+		if release.Status != statusDeployed {
 			reason := importreport.ReasonNotReady
-			switch releaseStatus(release) {
-			case helmreleasecommon.StatusUninstalled, helmreleasecommon.StatusUninstalling:
+			switch release.Status {
+			case "uninstalled", "uninstalling":
 				reason = importreport.ReasonDeleted // helm uninstall --keep-history
 			}
 			g.CountSkipped(reason, "helm_release", id)
@@ -278,38 +291,6 @@ func (g *ReleaseGenerator) selectLatestImportableReleases(releases []*helmreleas
 		log.Printf("helm: skipped %d externally managed releases", skipped)
 	}
 	return selected
-}
-
-func isImportableReleaseStatus(status helmreleasecommon.Status) bool {
-	return status == helmreleasecommon.StatusDeployed
-}
-
-func releaseStatus(release *helmrelease.Release) helmreleasecommon.Status {
-	if release == nil || release.Info == nil {
-		return helmreleasecommon.StatusUnknown
-	}
-	return release.Info.Status
-}
-
-func releaseChartName(release *helmrelease.Release) string {
-	if release == nil || release.Chart == nil || release.Chart.Metadata == nil {
-		return ""
-	}
-	return release.Chart.Metadata.Name
-}
-
-func releaseChartVersion(release *helmrelease.Release) string {
-	if release == nil || release.Chart == nil || release.Chart.Metadata == nil {
-		return ""
-	}
-	return release.Chart.Metadata.Version
-}
-
-func releaseDescription(release *helmrelease.Release) string {
-	if release == nil || release.Info == nil {
-		return ""
-	}
-	return release.Info.Description
 }
 
 func isSafeReleaseDescription(description string) bool {

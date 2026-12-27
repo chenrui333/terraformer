@@ -14,16 +14,32 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chenrui333/terraformer/providers/kubernetes/cluster"
+	chart "helm.sh/helm/v4/pkg/chart/v2"
 	"helm.sh/helm/v4/pkg/release/common"
-	core "k8s.io/client-go/kubernetes/typed/core/v1"
+	helmrelease "helm.sh/helm/v4/pkg/release/v1"
 	"k8s.io/client-go/rest"
 )
 
+// Encode Helm's own type, so that a change of its format fails these tests.
+func helmRelease(name, namespace string, version int, status common.Status) *helmrelease.Release {
+	return &helmrelease.Release{
+		Name: name, Namespace: namespace, Version: version,
+		Info:  &helmrelease.Info{Status: status, Description: "Install complete"},
+		Chart: &chart.Chart{Metadata: &chart.Metadata{Name: name, Version: "0.1.0"}, Values: map[string]any{}},
+	}
+}
+
 func storedRelease(t *testing.T, namespace string, revision int, status common.Status, compressed bool) string {
 	t.Helper()
-	r := testRelease("example", namespace, revision, status)
+	r := helmRelease("example", namespace, revision, status)
 	r.Config = map[string]any{"confidential": "not-for-inventory"}
 	r.Manifest = "computed output"
+	return encodeRelease(t, r, compressed)
+}
+
+func encodeRelease(t *testing.T, r *helmrelease.Release, compressed bool) string {
+	t.Helper()
 	data, err := json.Marshal(r)
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +99,7 @@ func TestHelmStorageDiscovery(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			client, err := core.NewForConfig(&rest.Config{Host: server.URL})
+			client, err := cluster.NewClient(&rest.Config{Host: server.URL})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -93,11 +109,11 @@ func TestHelmStorageDiscovery(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := new(ReleaseGenerator).selectLatestImportableReleases(rows)
-			if len(got) != 1 || got[0].Namespace != "other" || releaseChartName(got[0]) != "example" || got[0].Config != nil || got[0].Manifest != "" {
+			if len(got) != 1 || got[0].Namespace != "other" || got[0].Chart != "example" || got[0].ChartVersion != "0.1.0" || got[0].Description != "Install complete" {
 				t.Fatal("wrong revision, namespace, or metadata scope")
 			}
 			r, err := d.GetRelease("team", "example")
-			if err != nil || r.Version != 2 || releaseStatus(r) != common.StatusFailed {
+			if err != nil || r.Version != 2 || r.Status != common.StatusFailed.String() {
 				t.Fatalf("latest release not selected: %v", err)
 			}
 		})
@@ -135,7 +151,7 @@ func TestHelmForeignLatestRevision(t *testing.T) {
 				fmt.Fprintf(w, `{"items":[%s]}`, items)
 			}))
 			defer server.Close()
-			client, err := core.NewForConfig(&rest.Config{Host: server.URL})
+			client, err := cluster.NewClient(&rest.Config{Host: server.URL})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -189,7 +205,7 @@ func TestHelmDeniedStoragePage(t *testing.T) {
 				fmt.Fprintf(w, `{"metadata":{"continue":"next"},"items":[{"metadata":{"namespace":"team"},"data":{"release":%q}}]}`, value)
 			}))
 			defer server.Close()
-			client, err := core.NewForConfig(&rest.Config{Host: server.URL})
+			client, err := cluster.NewClient(&rest.Config{Host: server.URL})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -216,7 +232,7 @@ func TestHelmCorruptLatestPage(t *testing.T) {
 		fmt.Fprintf(w, `{"metadata":{"continue":%q},"items":[{"metadata":{"namespace":"team","name":"example"},"data":{"release":%q}}]}`, next, value)
 	}))
 	defer server.Close()
-	client, err := core.NewForConfig(&rest.Config{Host: server.URL})
+	client, err := cluster.NewClient(&rest.Config{Host: server.URL})
 	if err != nil {
 		t.Fatal(err)
 	}

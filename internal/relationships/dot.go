@@ -22,7 +22,7 @@ func (r Report) DOT(out io.Writer) error {
 		fmt.Fprintf(w, "  // %s: %s\n", dotComment.Replace(scope), dotComment.Replace(r.Coverage[scope]))
 	}
 	hops := r.hops()
-	for _, n := range r.Nodes {
+	for _, n := range r.Nodes.All() {
 		label := n.Key + "\n" + n.summary(hops)
 		fmt.Fprintf(w, "  %q [label=%q];\n", n.Key, label)
 	}
@@ -31,14 +31,14 @@ func (r Report) DOT(out io.Writer) error {
 		if cycle {
 			fmt.Fprintf(w, "  subgraph cluster_%d { label=\"cycle\";", i)
 			for _, m := range members {
-				fmt.Fprintf(w, " %q;", r.MigrationOrder.nodes[m>>memberShift].Key)
+				fmt.Fprintf(w, " %q;", r.MigrationOrder.nodes.Key(int(m>>memberShift)))
 			}
 			fmt.Fprintln(w, " }")
 		}
 		i++
 	}
 	// Formatting would allocate for every argument of every edge.
-	label := r.Edges.labels(strconv.Quote)
+	label := r.Edges.labels(func(e Reference) string { return strconv.Quote(e.label()) })
 	var line []byte
 	for _, ref := range r.Edges.refs {
 		style := "solid"
@@ -46,9 +46,9 @@ func (r Report) DOT(out io.Writer) error {
 			style = "dashed"
 		}
 		line = append(line[:0], "  "...)
-		line = strconv.AppendQuote(line, r.Edges.nodes[ref.from].Key)
+		line = r.Edges.nodes.appendQuoted(line, ref.from, strconv.Quote)
 		line = append(line, " -> "...)
-		line = strconv.AppendQuote(line, r.Edges.nodes[ref.to].Key)
+		line = r.Edges.nodes.appendQuoted(line, ref.to, strconv.Quote)
 		line = append(line, " [label="...)
 		line = append(line, label(ref)...)
 		line = append(line, ", style="...)

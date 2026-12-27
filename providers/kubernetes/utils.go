@@ -3,7 +3,7 @@
 package kubernetes
 
 import (
-	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/chenrui333/terraformer/providers/kubernetes/ownership"
@@ -11,7 +11,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"k8s.io/client-go/kubernetes/scheme"
 )
 
 const manifestTerraformResourceName = "kubernetes_manifest"
@@ -362,16 +361,5 @@ func supportsManifestResource(resource metav1.APIResource, hasResourceType func(
 }
 
 func supportsTypedClientResource(group, version, kind string) bool {
-	// The generated clientset registers the same versioned list types in
-	// its scheme. Checking them avoids reflective lookup of group getters,
-	// which forces the linker to retain unrelated exported SDK methods.
-	if !isNativeAPIGroup(group) {
-		return false
-	}
-	gv := schema.GroupVersion{Group: group, Version: version}
-	// Discovery documents such as APIGroupList also have registered pairs,
-	// but their items have no ObjectMeta and are not resource collections.
-	item := scheme.Scheme.AllKnownTypes()[gv.WithKind(kind)]
-	return item != nil && scheme.Scheme.Recognizes(gv.WithKind(kind+"List")) &&
-		reflect.PointerTo(item).Implements(reflect.TypeFor[metav1.Object]())
+	return slices.Contains(nativeKinds[schema.GroupVersion{Group: group, Version: version}], kind)
 }
