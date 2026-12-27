@@ -14,6 +14,7 @@ if [[ "$1 $2" == 'run rerun' ]]; then
 fi
 for arg in "$@"; do
   case "$arg" in
+    */jobs\?filter=all*) cat "$WORK/jobs" "$WORK/earlier"; exit ;;
     */jobs\?*) cat "$WORK/jobs"; exit ;;
     */check-runs/*/annotations*) id="${arg#*/check-runs/}"; cat "$WORK/note-${id%%/*}"; exit ;;
   esac
@@ -22,7 +23,8 @@ exit 1
 STUB
 chmod +x "$work/bin/gh"
 
-job() { printf '{"id":%s,"name":"%s","conclusion":%s,"steps":%s}' "$@"; }
+job() { printf '{"id":%s,"name":"%s","conclusion":%s,"steps":%s,"started_at":"%s"}' "${@:1:4}" "${5:-T1}"; }
+echo '{"jobs":[]}' > "$work/earlier"
 jobs() { local IFS=,; echo "{\"jobs\":[$*]}" > "$work/jobs"; }
 lost='[{"message":"The job was not acquired by Runner of type hosted even after multiple attempts"}]'
 superseded='[{"message":"Canceling since a higher priority waiting request for tests-1 exists"}]'
@@ -60,6 +62,26 @@ check '77 -R chenrui333/terraformer --job 2' 'Run this again'
 
 jobs "$ok" "$failed" "$queued"
 check '' 'No job'
+
+# The next attempt copies the other jobs under new IDs, without annotations.
+jobs "$mac" "$failed" "$intel"
+mv "$work/jobs" "$work/earlier"
+echo '[]' > "$work/note-13"
+jobs "$(job 12 macos '"success"' '[{}]' T2)" "$(job 14 broken '"failure"' '[{}]')" "$(job 13 intel '"cancelled"' '[]')"
+check '77 -R chenrui333/terraformer --job 13' intel
+
+# A job that lost its runner once and was then cancelled is not that same job.
+jobs "$(job 13 intel '"cancelled"' '[]' T2)"
+check '' 'No job'
+echo '{"jobs":[]}' > "$work/earlier"
+
+# An API failure is not an answer.
+rm "$work/note-2"
+jobs "$mac"
+if WORK="$work" PATH="$work/bin:$PATH" bash "$script" 77 > "$work/log" 2>&1; then
+  echo 'unexpectedly accepted a failed annotations request' >&2
+  exit 1
+fi
 
 # A newer run or a person can also cancel a job before it starts.
 echo "$superseded" > "$work/note-2"

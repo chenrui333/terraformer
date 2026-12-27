@@ -13,17 +13,36 @@ fi
 run=$1
 repo="${GH_REPO:-chenrui333/terraformer}"
 
-# Every unsuccessful job of the latest attempt. Only a job without steps can be unstarted.
-rows="$(gh api --paginate "repos/$repo/actions/runs/$run/jobs?filter=latest&per_page=100" | jq -r '
-  .jobs[] | select(.conclusion | IN("success", "skipped", "neutral", null) | not) |
-  [.id, (.conclusion == "cancelled" and (.steps | length) == 0), .name] | @tsv')"
+# Every unsuccessful job of the latest attempt. Only a job without steps can be
+# unstarted. A re-run copies the other jobs under new IDs and drops their
+# annotations, so also list the IDs of the same job in earlier attempts.
+latest="$(gh api --paginate "repos/$repo/actions/runs/$run/jobs?filter=latest&per_page=100")"
+every="$(gh api --paginate "repos/$repo/actions/runs/$run/jobs?filter=all&per_page=100")"
+rows="$(jq -rn --slurpfile latest <(printf '%s' "$latest") --slurpfile every <(printf '%s' "$every") '
+  [$every[].jobs[]] as $all | $latest[].jobs[] | . as $job |
+  select(.conclusion | IN("success", "skipped", "neutral", null) | not) |
+  [.id, (.conclusion == "cancelled" and (.steps | length) == 0),
+   ([.id, ($all[] | select(.name == $job.name and .started_at == $job.started_at) | .id)] | unique | join(" ")),
+   .name] | @tsv')"
+
+never_started() {
+  local id notes
+  for id in "$@"; do
+    # An API failure is not an answer. The caller is a condition, so exit here.
+    notes="$(gh api "repos/$repo/check-runs/$id/annotations")" || exit 1
+    if jq -e 'any(.[]; .message | contains("not acquired by Runner"))' <<<"$notes" >/dev/null; then
+      return 0
+    fi
+  done
+  return 1
+}
 
 jobs=()
 others=0
-while IFS=$'\t' read -r id candidate name; do
+while IFS=$'\t' read -r id candidate same name; do
   [[ -n "$id" ]] || continue
-  if [[ "$candidate" == true ]] &&
-     gh api "repos/$repo/check-runs/$id/annotations" | jq -e 'any(.[]; .message | contains("not acquired by Runner"))' >/dev/null; then
+  # shellcheck disable=SC2086 # numeric IDs
+  if [[ "$candidate" == true ]] && never_started $same; then
     jobs+=("$id")
     echo "Never started: $name ($id)"
   else
