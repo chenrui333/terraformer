@@ -2,7 +2,10 @@
 
 package kubernetesmanifest
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestConfigFromObjectStripsServerOwnedFields(t *testing.T) {
 	object := map[string]interface{}{
@@ -52,5 +55,24 @@ func TestConfigFromObjectStripsServerOwnedFields(t *testing.T) {
 	}
 	if _, ok := object["status"]; !ok {
 		t.Fatal("original object status was mutated")
+	}
+}
+
+// The provider reads an unset field as null, but takes a null in the manifest
+// for a field that was just removed, and never stops planning a change.
+func TestConfigFromObjectOmitsUnsetFields(t *testing.T) {
+	object := map[string]any{
+		"metadata": map[string]any{"name": "sample", "annotations": nil},
+		"spec":     map[string]any{"note": nil, "empty": map[string]any{"field": nil}, "list": []any{map[string]any{"a": nil, "b": false}, nil}},
+	}
+	want := map[string]any{
+		"metadata": map[string]any{"name": "sample"},
+		"spec":     map[string]any{"empty": map[string]any{}, "list": []any{map[string]any{"b": false}, nil}},
+	}
+	if got := ConfigFromObject(object); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if len(object["spec"].(map[string]any)) != 3 {
+		t.Error("the observed object lost its unset fields")
 	}
 }
