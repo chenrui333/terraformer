@@ -218,13 +218,65 @@ func (c *configs) decode(d *jsontext.Decoder, dst *map[string]string) error {
 	return nil
 }
 
+// The default decoder grows a list by copying it, several times for a large
+// inventory. Copy resources and links only once, into lists of the final size.
+const rowsPerPiece = 1024
+
+func decodeResources(d *jsontext.Decoder, dst *[]Resource) error {
+	var pieces [][]Resource
+	rows := []Resource{}
+	err := eachItem(d, func() error {
+		if len(rows) == rowsPerPiece {
+			pieces = append(pieces, rows)
+			rows = make([]Resource, 0, rowsPerPiece)
+		}
+		rows = append(rows, Resource{})
+		return json.UnmarshalDecode(d, &rows[len(rows)-1])
+	})
+	*dst = slices.Concat(append(pieces, rows)...)
+	if *dst == nil {
+		*dst = rows
+	}
+	return err
+}
+
+type links struct{ next []Link }
+
+func (l *links) decode(d *jsontext.Decoder, dst *[]Link) error {
+	l.next = l.next[:0]
+	err := eachItem(d, func() error {
+		l.next = append(l.next, Link{})
+		return json.UnmarshalDecode(d, &l.next[len(l.next)-1])
+	})
+	*dst = append(make([]Link, 0, len(l.next)), l.next...)
+	return err
+}
+
+func eachItem(d *jsontext.Decoder, read func() error) error {
+	if d.PeekKind() != jsontext.KindBeginArray {
+		return errors.ErrUnsupported // Fails with the usual error.
+	}
+	if _, err := d.ReadToken(); err != nil {
+		return err
+	}
+	for d.PeekKind() != jsontext.KindEndArray {
+		if err := read(); err != nil {
+			return err
+		}
+	}
+	_, err := d.ReadToken()
+	return err
+}
+
 func decodeLimited(input io.Reader, dst any, limit int64) error {
 	// Stream into the fixed-depth schema. Read one extra byte so a valid
 	// prefix ending at the limit cannot hide trailing input.
 	r := &io.LimitedReader{R: input, N: limit + 1}
 	shared := configs{seen: make(map[string]map[string]string), next: make(config)}
+	var linked links
 	err := json.UnmarshalRead(r, dst, json.RejectUnknownMembers(true), json.WithUnmarshalers(
-		json.JoinUnmarshalers(json.UnmarshalFromFunc(shared.decode), inventoryValues)))
+		json.JoinUnmarshalers(json.UnmarshalFromFunc(shared.decode), inventoryValues,
+			json.UnmarshalFromFunc(decodeResources), json.UnmarshalFromFunc(linked.decode))))
 	if r.N == 0 {
 		return errors.New("inventory input exceeds size limit")
 	}
@@ -244,17 +296,6 @@ func Read(input io.Reader) (Snapshot, error) {
 	}
 	if err := s.Normalize(); err != nil {
 		return Snapshot{}, err
-	}
-	// The decoder doubles a list until it fits. Snapshots live long enough to
-	// return the rest, which is up to half of a large inventory's links.
-	for i := range s.Collections {
-		c := &s.Collections[i]
-		c.Resources = slices.Clone(c.Resources)
-		for j := range c.Resources {
-			if r := &c.Resources[j]; len(r.Links) < cap(r.Links) {
-				r.Links = slices.Clone(r.Links)
-			}
-		}
 	}
 	return s, nil
 }
