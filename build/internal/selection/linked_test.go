@@ -17,6 +17,10 @@ var unlinked = map[string]string{
 	"helm.sh/helm/": "Helm's SDK imports every Kubernetes client; use decodeReleaseMetadata in providers/helm",
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/datafactory/": "5 MiB of activity and connector types; use listItems in providers/azure/data_factory.go",
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob":               "Apache Arrow and a second JSON library, 2 MiB; use blobClient in providers/azure",
+	"github.com/aws/aws-sdk-go-v2/service/neptune":                       "1 MiB with the other two; its API is the one of RDS",
+	"github.com/aws/aws-sdk-go-v2/service/docdb":                         "1 MiB with the other two; its API is the one of RDS",
+	"github.com/aws/aws-sdk-go-v2/service/elasticsearchservice":          "1 MiB with the other two; the OpenSearch client lists its domains",
+	"github.com/hashicorp/hcl/v2/json":                                   "0.15 MiB in every binary; use jsonBlocks in terraformutils/terraformoutput",
 }
 
 func TestLargePackagesStayUnlinked(t *testing.T) {
