@@ -11,6 +11,7 @@ import (
 	"io"
 	"maps"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -109,6 +110,29 @@ func TestRepeatedBlocksRejectLateChanges(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || seen != 1 {
 		t.Fatalf("cancellation after first block: visited %d, err=%v", seen, err)
 	}
+}
+
+func TestScalarLiteral(t *testing.T) {
+	label := regexp.MustCompile(`^[a-zA-Z_][a-zA-Z_0-9-]*$`)
+	traversal := regexp.MustCompile(`^\$\{[a-zA-Z_][a-zA-Z_0-9-]*(\.[a-zA-Z_][a-zA-Z_0-9-]*)+\}$`)
+	const alphabet = "aZ_0-.${}@[`{ \n\xc3"
+	var all func(text string)
+	all = func(text string) {
+		if got, want := plainLabel([]byte(text)), label.MatchString(text); got != want {
+			t.Errorf("label %q = %t", text, got)
+		}
+		for _, value := range []string{"${" + text + "}", "${a" + text, "${a.b" + text + "}"} {
+			if got, want := scalarLiteral([]byte(value)), traversal.MatchString(value); got != want {
+				t.Errorf("value %q = %t", value, got)
+			}
+		}
+		if len(text) < 4 {
+			for i := range len(alphabet) {
+				all(text + alphabet[i:i+1])
+			}
+		}
+	}
+	all("")
 }
 
 // Both validators must agree on every file that the faster one accepts.

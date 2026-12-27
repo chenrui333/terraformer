@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 
 	"github.com/hashicorp/hcl/v2"
 )
@@ -19,14 +18,40 @@ import (
 // A repeated scalar inventory can vary in quoted labels, plain string
 // contents and simple traversals. Never substitute arbitrary expressions,
 // escapes, template directives or even whitespace in the parsed shape.
-var (
-	plainLabel     = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z_0-9-]*$`)
-	plainTraversal = regexp.MustCompile(`^\$\{[a-zA-Z_][a-zA-Z_0-9-]*(\.[a-zA-Z_][a-zA-Z_0-9-]*)+\}$`)
-)
+func plainLabel[T string | []byte](b T) bool {
+	return len(b) != 0 && nameLength(b) == len(b)
+}
+
+// nameLength returns the length of the plain ASCII identifier at the start.
+func nameLength[T string | []byte](b T) int {
+	for i := range len(b) {
+		c := b[i]
+		if c == '_' || c|0x20 >= 'a' && c|0x20 <= 'z' || i != 0 && (c == '-' || c >= '0' && c <= '9') {
+			continue
+		}
+		return i
+	}
+	return len(b)
+}
+
+// plainTraversal accepts names with a dot between them, at least two.
+func plainTraversal(b []byte) bool {
+	for names := 1; ; names++ {
+		n := nameLength(b)
+		if n == 0 || n == len(b) {
+			return n != 0 && names > 1
+		}
+		if b[n] != '.' {
+			return false
+		}
+		b = b[n+1:]
+	}
+}
 
 func scalarLiteral(value []byte) bool {
-	if bytes.HasPrefix(value, []byte("${")) {
-		return plainTraversal.Match(value)
+	if path, ok := bytes.CutPrefix(value, []byte("${")); ok {
+		path, ok = bytes.CutSuffix(path, []byte("}"))
+		return ok && plainTraversal(path)
 	}
 	for _, c := range value {
 		if c < ' ' || c > '~' || c == '"' || c == '\\' || c == '$' || c == '%' {
@@ -59,7 +84,7 @@ func shapeOf(name string, data []byte) *blockShape {
 	s := &blockShape{prefix: []byte(`output "`)}
 	if bytes.HasPrefix(header, []byte(`resource "`)) {
 		typ, _, ok := bytes.Cut(header[len(`resource "`):], []byte(`" "`))
-		if !ok || !plainLabel.Match(typ) {
+		if !ok || !plainLabel(typ) {
 			return nil
 		}
 		s.prefix = header[:len(`resource "`)+len(typ)+3]
@@ -69,7 +94,7 @@ func shapeOf(name string, data []byte) *blockShape {
 	for !bytes.Equal(body, []byte("}\n")) {
 		line, rest, ok := bytes.Cut(body, []byte("\n"))
 		key, _, found := bytes.Cut(line, []byte(` = "`))
-		if !ok || !found || !plainLabel.Match(bytes.Trim(key, " ")) {
+		if !ok || !found || !plainLabel(bytes.Trim(key, " ")) {
 			return nil
 		}
 		s.keys = append(s.keys, line[:len(key)+4])
@@ -116,7 +141,7 @@ func (s *blockShape) scan(ctx context.Context, src io.Reader, visit func(label [
 		if ok {
 			label, ok = bytes.CutSuffix(label, []byte("\" {\n"))
 		}
-		if !ok || !plainLabel.Match(label) {
+		if !ok || !plainLabel(label) {
 			return errIrregular
 		}
 		if err := visit(label, number); err != nil {

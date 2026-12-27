@@ -199,7 +199,8 @@ func (m *manifest) validate(ctx context.Context, files fs.FS, index *stateIndex)
 			case "resource":
 				address := tfcompat.ResourceAddress{Type: block.Labels[0], Name: block.Labels[1]}
 				if !index.addresses[address] {
-					return fmt.Errorf("duplicate or missing state for resource %s", &address)
+					missing := address // Only this copy is allocated.
+					return fmt.Errorf("duplicate or missing state for resource %s", &missing)
 				}
 				delete(index.addresses, address)
 			case "output":
