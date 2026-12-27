@@ -47,6 +47,7 @@ var unmarkedCredentials = [...]struct {
 	{"aws_dx_public_virtual_interface", []string{"bgp_auth_key"}},
 	{"aws_dx_transit_virtual_interface", []string{"bgp_auth_key"}},
 	{"aws_kinesis_firehose_delivery_stream", []string{"splunk_configuration.hec_token"}},
+	{"azurerm_data_factory_linked_service_azure_blob_storage", []string{"connection_string_insecure"}},
 	{"azurerm_data_factory_linked_service_snowflake", []string{"connection_string"}},
 	{"azurerm_data_factory_linked_service_sql_server", []string{"connection_string"}},
 	{"azurerm_data_factory_linked_service_synapse", []string{"connection_string"}},

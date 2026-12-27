@@ -948,6 +948,9 @@
       }
     },
     "azurerm": {
+      "azurerm_data_factory_linked_service_azure_blob_storage": {
+        "connection_string_insecure": "skipped"
+      },
       "azurerm_data_factory_linked_service_snowflake": {
         "connection_string": "skipped"
       },
