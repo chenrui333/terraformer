@@ -423,6 +423,31 @@ func TestNoCredentialLeavesThroughAnyPath(t *testing.T) {
 		t.Errorf("replayed %v, want %v", got, kept)
 	}
 
+	t.Run("outcome report", func(t *testing.T) {
+		run := newCanaryRun(t)
+		outcome := []string{"--report=outcome.json", "--report-format=outcome"}
+		report := func(want string) {
+			data := savedFile(t, filepath.Join(run.dir, "outcome.json"))
+			if !bytes.Contains(data, []byte(want)) || bytes.Contains(data, []byte("row")) {
+				t.Errorf("wanted an outcome with %q and without names: %s", want, data)
+			}
+		}
+		run.exec("", true, command("import", append(outcome, "--path-output=all")...)...)
+		report(`"credential"`)
+		for _, name := range []string{"import", "plan"} {
+			run.exec("", false, command(name, append(outcome, "--strict")...)...)
+			report(`"credential"`)
+			run.exec("discovery", false, command(name, append(outcome, "--strict")...)...)
+			if _, err := os.Stat(filepath.Join(run.dir, "generated")); !os.IsNotExist(err) {
+				t.Errorf("a refused strict %s left output: %v", name, err)
+			}
+			// Values that are only cleared leave the import complete.
+			args := command(name, append(outcome, "--strict", "--path-output=strict-"+name)...)
+			args[slices.Index(args, "--resources=kept,skipped")] = "--resources=kept"
+			run.exec("", true, args...)
+		}
+	})
+
 	t.Run("requested", func(t *testing.T) {
 		run := newCanaryRun(t)
 		for _, row := range canaryRows() {
