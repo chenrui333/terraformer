@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	"github.com/zclconf/go-cty/cty"
 )
 
@@ -130,6 +131,51 @@ func TestBoardQueriesFindDataset(t *testing.T) {
 	}
 	if err := boards.InitResources(); err == nil || !strings.Contains(err.Error(), "B3") {
 		t.Errorf("selected classic board: got %v, want an error", err)
+	}
+}
+
+// --datasets leaves boards out by request, unless a filter names one of them.
+func TestBoardsOutsideSelectedDatasets(t *testing.T) {
+	t.Setenv("HONEYCOMBIO_DEBUG", "false")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/1/datasets/api":
+			_, _ = fmt.Fprint(w, `{"slug":"api","name":"API"}`)
+		case "/1/datasets":
+			_, _ = fmt.Fprint(w, `[{"slug":"api","name":"API"}]`)
+		default:
+			_, _ = fmt.Fprint(w, `[{"type":"flexible","id":"B1","name":"API","panels":[{"type":"query","query_panel":{"dataset":"api","query_id":"Q","query_annotation_id":"A"}}]},
+				{"type":"flexible","id":"B2","name":"Web","panels":[{"type":"query","query_panel":{"dataset":"web","query_id":"Q","query_annotation_id":"A"}}]},
+				{"type":"flexible","id":"B3","name":"Both","panels":[{"type":"query","query_panel":{"dataset":"web","query_id":"Q","query_annotation_id":"A"}},{"type":"other"}]}]`)
+		}
+	}))
+	defer server.Close()
+	unsupported := func(n int) []importreport.Skip {
+		return []importreport.Skip{{Reason: importreport.ReasonUnsupported, Type: "honeycombio_flexible_board", Objects: n}}
+	}
+	for _, tc := range []struct {
+		datasets []string
+		filter   string
+		skips    []importreport.Skip
+		fails    bool
+	}{
+		{[]string{"api"}, "", unsupported(1), false}, // B3 has an unknown panel as well
+		{nil, "", unsupported(2), false},             // B2 uses a dataset that does not exist
+		{[]string{"api"}, "board=B1", nil, false},
+		{[]string{"api"}, "board=B2", nil, true},
+	} {
+		g, skips := &BoardGenerator{}, &importreport.Skips{}
+		g.SetProviderName("honeycombio")
+		g.CollectSkips(skips)
+		g.SetArgs(map[string]interface{}{"api_key": "test", "api_url": server.URL, "datasets": tc.datasets})
+		if tc.filter != "" {
+			if err := g.ParseFilters([]string{tc.filter}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := g.InitResources(); (err != nil) != tc.fails || !slices.Equal(skips.All(), tc.skips) {
+			t.Errorf("--datasets=%v --filter=%s: got skips %v and %v, want %v and failure %t", tc.datasets, tc.filter, skips.All(), err, tc.skips, tc.fails)
+		}
 	}
 }
 
