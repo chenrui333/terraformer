@@ -31,6 +31,9 @@ type ImportPlan struct {
 	Args             []string
 	ImportedResource map[string][]terraformutils.Resource
 	decoded          bool
+	// Publication may release each resource as soon as it is staged. Only the
+	// addresses remain, for the report.
+	disposable bool
 }
 
 // UnmarshalJSON gives Go callers the same wire checks as LoadPlanfile.
@@ -122,6 +125,7 @@ func newCmdPlanImporter(options ImportOptions) *cobra.Command {
 			}
 
 			plan.Options.run = options.run
+			plan.disposable = true
 			if err := options.context().Err(); err != nil {
 				return err
 			}
