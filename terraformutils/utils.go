@@ -551,17 +551,20 @@ func FilterCleanup(s *Service, isInitial bool) {
 }
 
 type resourceIdentity struct {
-	provider, resourceType, id, importID string
+	provider, resourceType, id string
 }
 
 func identityOf(r *Resource) (resourceIdentity, bool) {
 	if r.InstanceInfo == nil || r.InstanceState == nil || r.InstanceState.ID == "" {
 		return resourceIdentity{}, false
 	}
+	id := r.InstanceState.ID
 	// Some provider IDs are unique only below a parent. The import ID then
-	// names the parent, too.
-	importID, _ := r.InstanceState.Meta["import_id"].(string)
-	return resourceIdentity{r.Provider, r.InstanceInfo.Type, r.InstanceState.ID, importID}, true
+	// names the parent, too. No ID contains a NUL byte.
+	if importID, _ := r.InstanceState.Meta["import_id"].(string); importID != "" {
+		id += "\x00" + importID
+	}
+	return resourceIdentity{r.Provider, r.InstanceInfo.Type, id}, true
 }
 
 func ContainsResource(s []Resource, e Resource) bool {
