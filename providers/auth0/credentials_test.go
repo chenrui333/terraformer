@@ -58,7 +58,7 @@ func TestSigningSecretIsNotExported(t *testing.T) {
 	r.InstanceState.SetTypedAttributes(json.RawMessage(`{"signing_alg":"HS256","signing_secret":"` + credentialtest.Canary + `"}`))
 	var g ResourceServerGenerator
 	g.SetResources([]terraformutils.Resource{r})
-	if err := g.PostConvertHook(); err != nil {
+	if err := credentialtest.Convert(&g); err != nil {
 		t.Fatal(err)
 	}
 	output, err := json.Marshal(g.GetResources())

@@ -56,7 +56,7 @@ func (s *Service) SkipResource(reason importreport.Reason, resourceType, id, det
 
 // SkipRefreshed reports and drops each refreshed resource of a type that
 // unsafe selects. Services call it from PostConvertHook, before they link
-// resources, because a provider can read a credential that discovery does not.
+// resources. ApplyCredentialRules has already dropped those with a credential.
 func (s *Service) SkipRefreshed(reason importreport.Reason, resourceType, detail string, unsafe func(*Resource) bool) error {
 	kept := s.Resources[:0]
 	for i := range s.Resources {
@@ -73,16 +73,6 @@ func (s *Service) SkipRefreshed(reason importreport.Reason, resourceType, detail
 	}
 	s.Resources = kept
 	return nil
-}
-
-// HoldsAny selects resources with text at one of the argument paths. Unlike a
-// report of generated values, it also counts text that looks like a reference.
-func HoldsAny(paths ...string) func(*Resource) bool {
-	return func(r *Resource) bool {
-		return slices.ContainsFunc(paths, func(path string) bool {
-			return slices.ContainsFunc(WalkAndGet(path, r.Item), func(value any) bool { return value != "" })
-		})
-	}
 }
 
 // RequestedByID reports whether an ID filter selected the refreshed resources

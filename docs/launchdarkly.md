@@ -41,6 +41,7 @@ List of supported LaunchDarkly resources:
     * `launchdarkly_project`
 *   `environment`
     * `launchdarkly_environment`
+    * The SDK and mobile keys are left out, which does not change them. A later Terraform refresh still reads them into state, so protect it. The same applies to the environments of a `launchdarkly_project`.
 *   `featureFlag`
     * `launchdarkly_feature_flag`
     * `launchdarkly_feature_flag_environment`

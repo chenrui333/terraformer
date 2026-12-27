@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chenrui333/terraformer/internal/credentialtest"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	gitlab "gitlab.com/gitlab-org/api/client-go/v3"
@@ -188,7 +189,7 @@ func TestGitLabRunnerTokenScrub(t *testing.T) {
 		r.InstanceState.SetTypedAttributes(json.RawMessage(`{"runners_token":"private-typed","name":"team","items":[9007199254740993]}`))
 		var service GitLabService
 		service.Resources = []terraformutils.Resource{r}
-		if err := service.PostConvertHook(); err != nil {
+		if err := credentialtest.Convert(&service); err != nil {
 			t.Fatal(err)
 		}
 		data, err := json.Marshal(service.Resources)

@@ -41,6 +41,7 @@ func (s *CloudflareService) initializeAPI() (*cf.API, error) {
 	return cf.New(apiKey, apiEmail)
 }
 
+// A v7 service without a client has no default endpoint.
 func (s *CloudflareService) cloudflareV7Options() ([]option.RequestOption, error) {
 	apiKey := os.Getenv("CLOUDFLARE_API_KEY")
 	apiEmail := os.Getenv("CLOUDFLARE_EMAIL")
@@ -53,10 +54,10 @@ func (s *CloudflareService) cloudflareV7Options() ([]option.RequestOption, error
 	}
 
 	if apiToken != "" {
-		return []option.RequestOption{option.WithAPIToken(apiToken)}, nil
+		return []option.RequestOption{option.WithEnvironmentProduction(), option.WithAPIToken(apiToken)}, nil
 	}
 
-	return []option.RequestOption{option.WithAPIKey(apiKey), option.WithAPIEmail(apiEmail)}, nil
+	return []option.RequestOption{option.WithEnvironmentProduction(), option.WithAPIKey(apiKey), option.WithAPIEmail(apiEmail)}, nil
 }
 
 func (s *CloudflareService) accountID() string {

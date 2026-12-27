@@ -28,12 +28,18 @@ func (g *KubernetesClusterGenerator) loadKubernetesClusters(ctx context.Context,
 		}
 
 		for _, cluster := range clusters {
-			g.Resources = append(g.Resources, terraformutils.NewSimpleResource(
+			// The provider reads neither argument, so without their defaults in
+			// state the first plan would add them.
+			resource := terraformutils.NewResource(
 				cluster.ID,
 				cluster.Name,
 				"digitalocean_kubernetes_cluster",
 				"digitalocean",
-				[]string{}))
+				map[string]string{"destroy_all_associated_resources": "false", "registry_integration": "false"},
+				[]string{},
+				map[string]interface{}{})
+			resource.IgnoreKeys = append(resource.IgnoreKeys, "^destroy_all_associated_resources$", "^registry_integration$")
+			g.Resources = append(g.Resources, resource)
 			list = append(list, cluster)
 		}
 

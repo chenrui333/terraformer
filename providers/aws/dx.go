@@ -465,20 +465,3 @@ func (g *DirectConnectGenerator) InitResources() error {
 
 	return nil
 }
-
-// PostConvertHook leaves out the BGP keys, which AWS returns in plain text and
-// the provider does not mark sensitive. The field is computed, so a plan does
-// not replace the interface when the configuration omits it.
-func (g *DirectConnectGenerator) PostConvertHook() error {
-	for i := range g.Resources {
-		r := &g.Resources[i]
-		switch r.InstanceInfo.Type {
-		case directConnectPrivateVirtualInterfaceResourceType, directConnectPublicVirtualInterfaceResourceType,
-			directConnectTransitVirtualInterfaceResourceType:
-			if err := r.RemoveAttribute("bgp_auth_key"); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}

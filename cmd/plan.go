@@ -308,6 +308,9 @@ func (plan *ImportPlan) checkCompatibility() error {
 	if err := plan.checkSelectors(); err != nil {
 		return err
 	}
+	if err := plan.checkCredentials(); err != nil {
+		return err
+	}
 	// A version like "dev" does not identify the publisher used at discovery.
 	requiresSource := plan.Provider == "octopusdeploy" || plan.Provider == "xenorchestra"
 	want := terraformutils.ProviderSource(plan.Provider)

@@ -15,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sns"
 	snstypes "github.com/aws/aws-sdk-go-v2/service/sns/types"
 	"github.com/aws/smithy-go"
+	"github.com/chenrui333/terraformer/internal/credentials"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
@@ -135,7 +136,7 @@ func newSNSSubscriptionResource(topicARN string, subscription snstypes.Subscript
 	case "http", "https":
 		// SNS masks a password in the URL, and the endpoint would otherwise
 		// publish webhook keys in configuration and state.
-		if endpointMayContainSecret(StringValue(subscription.Endpoint)) {
+		if credentials.URL(StringValue(subscription.Endpoint)) {
 			log.Printf("skipping SNS subscription %s: endpoint may contain a credential", subscriptionARN)
 			return terraformutils.Resource{}, importreport.ReasonCredential
 		}

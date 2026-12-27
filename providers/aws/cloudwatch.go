@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchevents"
 	eventtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatchevents/types"
+	"github.com/chenrui333/terraformer/internal/credentials"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
 )
@@ -287,12 +288,12 @@ func cloudwatchEventTargetMayContainSecret(target eventtypes.Target) bool {
 	}
 	for _, parameters := range []map[string]string{target.HttpParameters.HeaderParameters, target.HttpParameters.QueryStringParameters} {
 		for name := range parameters {
-			if httpParameterMayBeSecret(name) {
+			if credentials.Parameter(name) {
 				return true
 			}
 		}
 	}
-	return slices.ContainsFunc(target.HttpParameters.PathParameterValues, opaquePathSegment)
+	return slices.ContainsFunc(target.HttpParameters.PathParameterValues, credentials.PathSegment)
 }
 
 func (g *CloudWatchGenerator) createArchives(eventsSvc *cloudwatchevents.Client) error {
@@ -347,7 +348,7 @@ func (g *CloudWatchGenerator) createAPIDestinations(eventsSvc *cloudwatchevents.
 			if destinationName == "" {
 				continue
 			}
-			if endpointMayContainSecret(StringValue(destination.InvocationEndpoint)) {
+			if credentials.URL(StringValue(destination.InvocationEndpoint)) {
 				log.Printf("skipping EventBridge API destination %s: endpoint may contain a credential", destinationName)
 				g.CountSkipped(importreport.ReasonCredential, "aws_cloudwatch_event_api_destination", destinationName)
 				continue

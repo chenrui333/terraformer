@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/chenrui333/terraformer/internal/credentialtest"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat"
 	"github.com/zclconf/go-cty/cty"
@@ -73,7 +74,7 @@ func TestVpnConnectionKeysAreNotWritten(t *testing.T) {
 	})
 	var g VpnConnectionGenerator
 	g.Resources = []terraformutils.Resource{r}
-	if err := g.PostConvertHook(); err != nil {
+	if err := credentialtest.Convert(&g); err != nil {
 		t.Fatal(err)
 	}
 
