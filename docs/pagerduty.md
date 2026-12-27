@@ -10,6 +10,10 @@ The token (`-t` or `PAGERDUTY_TOKEN`) is used only for discovery and refresh; it
 
 Instructions to obtain a Auth Token: https://developer.pagerduty.com/docs/rest-api-v2/authentication/
 
+PagerDuty [removed rulesets and event rules from its web app](https://docs.pagerduty.com/ai-automation/aiops/rulesets)
+on January 31, 2025. Their API still works, so Terraformer still imports them.
+Move to Event Orchestration, which Terraformer does not import.
+
 List of supported PagerDuty resources:
 
 * `business_service`

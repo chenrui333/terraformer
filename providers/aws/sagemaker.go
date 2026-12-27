@@ -21,7 +21,6 @@ const (
 	sageMakerAppImageConfigResourceType           = "aws_sagemaker_app_image_config"
 	sageMakerCodeRepositoryResourceType           = "aws_sagemaker_code_repository"
 	sageMakerDataQualityJobDefinitionResourceType = "aws_sagemaker_data_quality_job_definition"
-	sageMakerDeviceFleetResourceType              = "aws_sagemaker_device_fleet"
 	sageMakerDomainResourceType                   = "aws_sagemaker_domain"
 	sageMakerEndpointConfigurationResourceType    = "aws_sagemaker_endpoint_configuration"
 	sageMakerEndpointResourceType                 = "aws_sagemaker_endpoint"
@@ -58,7 +57,6 @@ var (
 		sageMakerServiceName(sageMakerAppImageConfigResourceType),
 		sageMakerServiceName(sageMakerCodeRepositoryResourceType),
 		sageMakerServiceName(sageMakerDataQualityJobDefinitionResourceType),
-		sageMakerServiceName(sageMakerDeviceFleetResourceType),
 		sageMakerServiceName(sageMakerDomainResourceType),
 		sageMakerServiceName(sageMakerEndpointConfigurationResourceType),
 		sageMakerServiceName(sageMakerEndpointResourceType),
@@ -296,11 +294,6 @@ func (g *SageMakerGenerator) InitResources() error {
 	}
 	if g.shouldLoadSageMakerResource(sageMakerServiceName(sageMakerFlowDefinitionResourceType)) {
 		if err := g.loadFlowDefinitions(svc); err != nil {
-			return err
-		}
-	}
-	if g.shouldLoadSageMakerResource(sageMakerServiceName(sageMakerDeviceFleetResourceType)) {
-		if err := g.loadDeviceFleets(svc); err != nil {
 			return err
 		}
 	}
@@ -966,22 +959,6 @@ func (g *SageMakerGenerator) loadFlowDefinitions(svc *sagemakerSDKReader) error 
 	return nil
 }
 
-func (g *SageMakerGenerator) loadDeviceFleets(svc *sagemakerSDKReader) error {
-	p := sagemaker.NewListDeviceFleetsPaginator(svc, &sagemaker.ListDeviceFleetsInput{})
-	for p.HasMorePages() {
-		page, err := p.NextPage(context.TODO())
-		if err != nil {
-			return err
-		}
-		for _, fleet := range page.DeviceFleetSummaries {
-			if resource, ok := newSageMakerDeviceFleetResource(fleet); ok {
-				g.Resources = append(g.Resources, resource)
-			}
-		}
-	}
-	return nil
-}
-
 func newSageMakerAlgorithmResource(algorithm sagemakertypes.AlgorithmSummary) (terraformutils.Resource, bool) {
 	name := StringValue(algorithm.AlgorithmName)
 	if name == "" || !sageMakerAlgorithmImportable(algorithm.AlgorithmStatus) {
@@ -1333,16 +1310,6 @@ func newSageMakerFlowDefinitionResource(definition sagemakertypes.FlowDefinition
 	}
 	return sageMakerResource(name, sageMakerResourceName("flow-definition", name), sageMakerFlowDefinitionResourceType, map[string]string{
 		"flow_definition_name": name,
-	})
-}
-
-func newSageMakerDeviceFleetResource(fleet sagemakertypes.DeviceFleetSummary) (terraformutils.Resource, bool) {
-	name := StringValue(fleet.DeviceFleetName)
-	if name == "" {
-		return terraformutils.Resource{}, false
-	}
-	return sageMakerResource(name, sageMakerResourceName("device-fleet", name), sageMakerDeviceFleetResourceType, map[string]string{
-		"device_fleet_name": name,
 	})
 }
 

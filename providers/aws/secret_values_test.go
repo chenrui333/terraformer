@@ -79,6 +79,11 @@ func TestRefreshedSecretsAreNotPublished(t *testing.T) {
 			"provider_details": cty.MapVal(map[string]cty.Value{detail: cty.StringVal(plantedSecret)}),
 		})
 	}
+	configured := func(kind string, item map[string]any) terraformutils.Resource {
+		r := terraformutils.NewSimpleResource("requested", "requested", kind, "aws", nil)
+		r.Item = item
+		return r
+	}
 	header := map[string]cty.Value{"name": cty.StringVal("X-Origin-Verify"), "value": cty.StringVal(plantedSecret)}
 	for _, tc := range []struct {
 		name     string
@@ -92,6 +97,12 @@ func TestRefreshedSecretsAreNotPublished(t *testing.T) {
 		{"OIDC", identityProvider("OIDC", "client_secret"), true},
 		{"no header", distribution(cty.SetValEmpty(cty.Object(map[string]cty.Type{"name": cty.String, "value": cty.String}))), false},
 		{"header", distribution(cty.SetVal([]cty.Value{cty.ObjectVal(header)})), true},
+		{"Splunk token", configured("aws_kinesis_firehose_delivery_stream", map[string]any{"splunk_configuration": []any{map[string]any{"hec_token": plantedSecret}}}), true},
+		{"Splunk without token", configured("aws_kinesis_firehose_delivery_stream", map[string]any{"splunk_configuration": []any{map[string]any{"hec_endpoint": "https://example.com"}}}), false},
+		{"pre-shared key", configured("aws_vpn_connection", map[string]any{"tunnel2_preshared_key": plantedSecret}), true},
+		{"BGP key", configured("aws_dx_private_virtual_interface", map[string]any{"bgp_auth_key": plantedSecret}), true},
+		{"API key", configured("aws_api_gateway_api_key", map[string]any{"value": plantedSecret}), true},
+		{"client key", configured("aws_dms_endpoint", map[string]any{"kafka_settings": map[string]any{"ssl_client_key_password": plantedSecret}}), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := terraformutils.CheckCredentials(map[string][]terraformutils.Resource{"service": {tc.resource}}, nil)
