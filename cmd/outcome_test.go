@@ -324,6 +324,64 @@ func TestImportOutcomes(t *testing.T) {
 	}
 }
 
+func namesakes(names ...string) *outcomeService {
+	return &outcomeService{discover: func(s *terraformutils.Service) error {
+		for i, name := range names {
+			s.Resources = append(s.Resources, terraformutils.NewResource(fmt.Sprint(i+1), "web", "sample_disk", "sample", map[string]string{"name": name}, nil, nil))
+		}
+		return nil
+	}}
+}
+
+// Filters on attributes run after the refresh. A name that is unique after them
+// keeps the address that it had before names were separated.
+func TestNamesAreSeparatedAfterAttributeFilters(t *testing.T) {
+	quietLog(t)
+	for _, tc := range []struct {
+		filters, want []string
+	}{
+		{[]string{"Name=name;Value=prod"}, []string{"tfer--web"}},
+		{nil, []string{"tfer--web-6b86b273ff34fce1", "tfer--web-d4735e3a265e16ee"}},
+	} {
+		dir := t.TempDir()
+		run := &importRun{ctx: t.Context()}
+		if err := importSample(t, run, dir, "", map[string]*outcomeService{"disks": namesakes("prod", "test")}, tc.filters...); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.Name() != "terraform.tfstate" {
+				return err
+			}
+			var state struct{ Resources []struct{ Name string } }
+			if err := json.Unmarshal(savedFile(t, path), &state); err != nil {
+				return err
+			}
+			for _, r := range state.Resources {
+				got = append(got, r.Name)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("filters %q: names %q, want %q", tc.filters, got, tc.want)
+		}
+	}
+}
+
+func TestFailedNamesakesAreCountedInOutcome(t *testing.T) {
+	quietLog(t)
+	run := &importRun{ctx: t.Context()}
+	err := importSample(t, run, t.TempDir(), "", map[string]*outcomeService{"disks": namesakes("broken-a", "broken-b")})
+	o, _ := readOutcome(t, run, err)
+	if got := o.Scopes[0].Services[0].Counts; got.Observed != 2 || got.Failed != 2 {
+		t.Errorf("counts = %+v, want 2 observed and 2 failed", got)
+	}
+}
+
 // One incomplete region keeps the complete ones from being published too, and
 // all of them keep what an earlier import wrote.
 func TestStrictDecidesBeforeAnyScopeIsPublished(t *testing.T) {

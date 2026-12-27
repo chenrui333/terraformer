@@ -4,7 +4,8 @@ package statecompat
 
 import (
 	"errors"
-	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/chenrui333/terraformer/terraformutils/tfcompat/configschema"
 	"github.com/hashicorp/hcl/v2"
@@ -23,11 +24,12 @@ func (s *subject) decode(source []byte) (cty.Value, error) {
 }
 
 func diagnosticsError(diags hcl.Diagnostics) error {
-	var all []error
+	var all []string
 	for _, diag := range diags {
 		if diag.Severity == hcl.DiagError {
-			all = append(all, fmt.Errorf("%s: %s", diag.Summary, diag.Detail))
+			all = append(all, diag.Summary+": "+diag.Detail)
 		}
 	}
-	return errors.Join(all...)
+	slices.Sort(all) // The decoder reports arguments in random order.
+	return errors.New(strings.Join(all, "\n"))
 }

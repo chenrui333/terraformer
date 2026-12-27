@@ -288,7 +288,9 @@ func (f *filler) value(typ cty.Type) cty.Value {
 		return cty.BoolVal(!f.empty)
 	case typ.IsObjectType():
 		fields := make(map[string]cty.Value)
-		for name, fieldType := range typ.AttributeTypes() {
+		types := typ.AttributeTypes()
+		for _, name := range slices.Sorted(maps.Keys(types)) {
+			fieldType := types[name]
 			if f.sparse {
 				fields[name] = cty.NullVal(fieldType)
 			} else {

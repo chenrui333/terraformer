@@ -31,8 +31,7 @@ func resolveAWSAddressCollisions(resources []terraformutils.Resource) {
 		r := &resources[i]
 		if shared[r.InstanceInfo.Id] {
 			digest := sha256.Sum256([]byte(r.InstanceState.ID))
-			r.ResourceName += fmt.Sprintf("-%x", digest[:8])
-			r.InstanceInfo.Id = r.InstanceInfo.Type + "." + r.ResourceName
+			r.Separate(fmt.Sprintf("%s-%x", r.ResourceName, digest[:8]))
 		}
 	}
 }

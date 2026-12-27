@@ -367,3 +367,21 @@ func TestMissingRequests(t *testing.T) {
 		t.Errorf("%d unmatched filters", o.UnmatchedFilters)
 	}
 }
+
+func TestFailedNamesakesCountSeparately(t *testing.T) {
+	r := New()
+	r.BeginScope("sample", 0, Output{Kind: "configuration", State: "local"})
+	r.RecognizeService("rules")
+	r.ServiceDiscovered("rules", 0, 3)
+	one, two, three := new(int), new(int), new(int)
+	for _, object := range []*int{one, one, two} { // One object fails in two steps.
+		r.Add(ResourceEvent{Service: "rules", ResourceType: "sample_rule", ResourceID: "sample_rule.tfer--1", Object: object, Status: StatusFailed, Category: CategoryAPI})
+	}
+	r.Add(ResourceEvent{Service: "rules", ResourceType: "sample_rule", ResourceID: "sample_rule.tfer--1", Object: three, Status: StatusPanic, Category: CategoryPanic})
+	if got := r.Outcome(Options{Command: CommandImport}).Scopes[0].Services[0].Counts.Failed; got != 3 {
+		t.Errorf("the outcome counts %d failed objects, want 3", got)
+	}
+	if s := r.Summary(); s.ResourcesFailed != 2 || s.ResourcesPanic != 1 {
+		t.Errorf("the summary counts %d failed objects and %d panics, want 2 and 1", s.ResourcesFailed, s.ResourcesPanic)
+	}
+}

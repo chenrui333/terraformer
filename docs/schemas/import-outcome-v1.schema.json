@@ -82,7 +82,7 @@
                     "properties": {
                       "code": {
                         "enum": ["rejected-values"],
-                        "description": "rejected-values counts arguments that are missing in the configuration, because the provider rejects their values. The log names them."
+                        "description": "rejected-values counts arguments that are missing in the configuration, because the provider rejects their values or because the search for such values reached its limit. The log names them."
                       },
                       "type": {
                         "type": "string",

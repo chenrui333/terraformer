@@ -64,19 +64,18 @@ func (g *FirewallGroupGenerator) loadFirewallRules(client *govultr.Client, firew
 	return nil
 }
 
-// InitialCleanup adds the group to the name of rules that share a number. Vultr
+// PostRefreshCleanup adds the group to the name of rules that share a number. Vultr
 // numbers the rules of each group separately. A number that is unique in the
 // output keeps its name.
-func (g *FirewallGroupGenerator) InitialCleanup() {
-	g.VultrService.InitialCleanup()
+func (g *FirewallGroupGenerator) PostRefreshCleanup() {
+	g.VultrService.PostRefreshCleanup()
 	count := map[string]int{}
 	for _, r := range g.Resources {
 		count[r.InstanceInfo.Id]++
 	}
 	for i := range g.Resources {
 		if r := &g.Resources[i]; count[r.InstanceInfo.Id] > 1 {
-			r.ResourceName = terraformutils.TfSanitize(r.InstanceState.Attributes["firewall_group_id"] + "_" + r.InstanceState.ID)
-			r.InstanceInfo.Id = r.InstanceInfo.Type + "." + r.ResourceName
+			r.Separate(terraformutils.TfSanitize(r.InstanceState.Attributes["firewall_group_id"] + "_" + r.InstanceState.ID))
 		}
 	}
 }

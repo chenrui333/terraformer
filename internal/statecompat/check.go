@@ -228,6 +228,10 @@ func (s *subject) validate(config cty.Value) ([]Problem, error) {
 	if err != nil {
 		return nil, s.crash("validate", err)
 	}
+	for i := range found {
+		found[i].Path = s.shape.named(found[i])
+	}
+	slices.SortStableFunc(found, func(a, b Problem) int { return strings.Compare(a.String(), b.String()) })
 	return found, nil
 }
 
@@ -244,16 +248,23 @@ func (s *subject) crash(method string, err error) error {
 
 // base finds a configuration that the provider accepts.
 func (s *subject) base() (tree, string) {
-	s.calls = baseCalls
-	b := &builder{shape: s.shape, validate: s.validate}
-	t, found, err := b.repair(s.shape.minimal())
-	switch {
-	case err != nil:
-		return nil, err.Error()
-	case len(found) != 0:
-		return nil, shorten(found[0].String())
+	var reason string
+	// The first of several alternatives can be a dead end, so try the last, too.
+	for _, last := range []bool{false, true} {
+		s.calls = baseCalls
+		b := &builder{shape: s.shape, validate: s.validate, last: last}
+		t, found, err := b.repair(s.shape.minimal())
+		switch {
+		case err == nil && len(found) == 0:
+			return t, ""
+		case reason != "":
+		case err != nil:
+			reason = err.Error()
+		default:
+			reason = shorten(found[0].String())
+		}
 	}
-	return t, ""
+	return nil, reason
 }
 
 func (s *subject) compare(gen generator, base tree, result *Result) []Finding {
@@ -426,6 +437,7 @@ func (s *subject) emptyValues(gen generator, base tree, add adder, result *Resul
 				}
 			}
 		}
+		s.emptyFields(gen, t, at, add)
 		if single || !s.legacy {
 			return
 		}
@@ -441,6 +453,48 @@ func (s *subject) emptyValues(gen generator, base tree, add adder, result *Resul
 	})
 	if result != nil {
 		slices.Sort(result.Rejected)
+	}
+}
+
+// emptyFields does the same for objects that are values of an argument. The
+// check cannot find valid objects, so it compares an empty field with an unset one.
+func (s *subject) emptyFields(gen generator, t tree, at location, add adder) {
+	for _, name := range slices.Sorted(maps.Keys(at.shape.attributes)) {
+		attr := at.shape.attributes[name]
+		if !configurable(attr) || attr.NestedType != nil || attr.WriteOnly || attr.Type == cty.NilType {
+			continue
+		}
+		typ := plainType(attr.Type)
+		if !typ.IsListType() && !typ.IsSetType() || !typ.ElementType().IsObjectType() {
+			continue
+		}
+		fields := typ.ElementType().AttributeTypes()
+		with := func(field string, value cty.Value) cty.Value {
+			object := make(map[string]cty.Value, len(fields))
+			for other, fieldType := range fields {
+				object[other] = sampleType(fieldType, "example", 1)
+			}
+			object[field] = value
+			next := t.clone()
+			if items := []cty.Value{cty.ObjectVal(object)}; typ.IsSetType() {
+				at.in(next)[name] = cty.SetVal(items)
+			} else {
+				at.in(next)[name] = cty.ListVal(items)
+			}
+			return s.state(next)
+		}
+		for _, field := range slices.Sorted(maps.Keys(fields)) {
+			unset, err := s.validate(s.shape.desired(with(field, cty.NullVal(fields[field])), false))
+			if err != nil {
+				return
+			}
+			empty := (&filler{empty: true}).value(fields[field])
+			if found, _ := s.verdict(gen, with(field, empty)); len(found) > len(unset) {
+				l := at
+				l.name = name
+				add("zero", indexes.ReplaceAllString(l.path(), "")+"."+field, found[0].Message)
+			}
+		}
 	}
 }
 
@@ -612,11 +666,15 @@ func (s *subject) exclusive() []string {
 
 var messageName = regexp.MustCompile(`"([a-z][a-z0-9_]*)"`)
 
+// messagePath lists all arguments that a message names, so that a new one needs
+// a decision of its own.
 func messagePath(message string) string {
-	if match := messageName.FindStringSubmatch(message); match != nil {
-		return match[1]
+	var names []string
+	for _, match := range messageName.FindAllStringSubmatch(message, -1) {
+		names = append(names, match[1])
 	}
-	return ""
+	slices.Sort(names)
+	return strings.Join(slices.Compact(names), ",")
 }
 
 func shorten(text string) string {
