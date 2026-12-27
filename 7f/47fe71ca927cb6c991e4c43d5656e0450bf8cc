@@ -1,0 +1,24 @@
+cmd/import.go
+  h_9df9c32c3f321d 124
+cmd/outcome.go
+  h_9df9c32c3f321d 14,180-205,208-210
+cmd/outcome_test.go
+  h_9df9c32c3f321d 460-481
+cmd/provider_cmd_keycloak.go
+  h_9df9c32c3f321d 70-76,79-80
+cmd/provider_cmd_keycloak_test.go
+  h_9df9c32c3f321d 1-22
+terraformutils/terraformoutput/journal.go
+  h_9df9c32c3f321d 40-41,43-73,77
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7f47fe71ca927cb6c991e4c43d5656e0450bf8cc",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
