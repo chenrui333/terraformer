@@ -21,7 +21,7 @@
       "type": "boolean",
       "description": "True if every scope is complete and the command did not stop early."
     },
-    "published": {"type": "boolean", "description": "True if every scope was written."},
+    "published": {"type": "boolean", "description": "True if every scope was written and the command did not stop early."},
     "scopes": {
       "type": "array",
       "description": "One entry for each region, project or account, in the order of the command.",

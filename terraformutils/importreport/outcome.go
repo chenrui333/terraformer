@@ -435,7 +435,7 @@ func (r *Report) Outcome(command string, strict bool) Outcome {
 	out := Outcome{
 		Version: 1, Terraformer: terraformerVersion.Version, Command: command, Strict: strict,
 		StartedAt: r.StartTime.UTC().Format(time.RFC3339), DurationMs: int(time.Since(r.StartTime).Milliseconds()),
-		Complete: len(r.scopes) != 0 && !r.stopped, Published: len(r.scopes) != 0,
+		Complete: len(r.scopes) != 0 && !r.stopped, Published: len(r.scopes) != 0 && !r.stopped,
 		Scopes: make([]ScopeOutcome, len(r.scopes)), Limits: slices.Clone(outcomeLimits),
 	}
 	for i := range r.scopes {

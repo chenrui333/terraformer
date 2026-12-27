@@ -167,6 +167,22 @@ func TestScopeSkips(t *testing.T) {
 	}
 }
 
+// A command can stop between two scopes.
+func TestStoppedCommandIsNotPublished(t *testing.T) {
+	r := New()
+	r.BeginScope("sample", "", 0, Output{})
+	r.RecognizeService("disks")
+	r.ServiceDiscovered("disks", 0, 0)
+	r.ScopePublished(0, nil)
+	if o := r.Outcome(CommandImport, false); !o.Published || !o.Complete {
+		t.Errorf("got %+v", o)
+	}
+	r.SetStopped()
+	if o := r.Outcome(CommandImport, false); o.Published || o.Complete || !o.Scopes[0].Output.Published {
+		t.Errorf("got %+v", o)
+	}
+}
+
 func TestOutcomeAfterCancellation(t *testing.T) {
 	r := New()
 	output := Output{Kind: "plan", State: "bucket", Location: "{output}/{provider}/terraformer/plan.json"}
