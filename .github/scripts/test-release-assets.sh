@@ -44,7 +44,7 @@ for target in {linux,darwin,windows}-{amd64,arm64}; do
   (cd "$review" && hashes terraformer-* > SHA256SUMS)
 done
 
-# Review binaries stay out of the release, even if present, until requested.
+# Review binaries are staged only if the caller asks for them.
 for choice in '' false; do
   REVIEW_BINARIES="$choice" bash "$verifier" > log
   (cd "$ASSET_DIR" && hashes -c terraformer_1.2.3_checksums.txt)
@@ -54,6 +54,11 @@ for choice in '' false; do
     exit 1
   fi
 done
+# The release workflow asks for them on every tag push and, by default, on
+# recovery and snapshots.
+workflow="${verifier%scripts/*}workflows/release.yaml"
+grep -Fxq "  REVIEW_BINARIES: \${{ github.event_name == 'push' || inputs.review_binaries || false }}" "$workflow"
+sed -n '/^      review_binaries:/,/^  push:/p' "$workflow" | grep -Fxq '        default: true'
 REVIEW_BINARIES=true bash "$verifier" > log
 (cd "$ASSET_DIR" && hashes -c terraformer_1.2.3_checksums.txt)
 [[ "$(wc -l < assets/terraformer_1.2.3_checksums.txt)" -eq 22 ]]
