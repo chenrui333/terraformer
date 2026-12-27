@@ -12,7 +12,6 @@ import (
 
 	"github.com/chenrui333/terraformer/internal/inventory"
 	"github.com/chenrui333/terraformer/internal/lazyregexp"
-	strict "sigs.k8s.io/json"
 )
 
 // These fields have different types on unrelated resources. Decode them only
@@ -146,7 +145,7 @@ func (i *instance) stateKey(raw []byte, typ string, s scope, partition *string) 
 		Attributes parts `json:"attributes"`
 		Identity   parts `json:"identity"`
 	}
-	if problems, err := strict.UnmarshalStrict(raw, &projection, strict.DisallowDuplicateFields); err != nil || len(problems) != 0 {
+	if decodeStrict(raw, &projection) != nil {
 		return "", unsupportedState("invalid composite state instance")
 	}
 	a, p := &projection.Attributes, &projection.Identity

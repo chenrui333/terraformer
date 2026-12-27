@@ -499,6 +499,63 @@ func TestPostProcessingFilters(t *testing.T) {
 	}
 }
 
+// The temporary disk can be full or fail. The report must say so.
+func TestHeldPlanFailuresAreReported(t *testing.T) {
+	quietLog(t)
+	for name, tc := range map[string]struct {
+		prepare func(*testing.T)
+		damage  func(*testing.T, *importRun)
+		want    string
+	}{
+		"store": {prepare: func(t *testing.T) {
+			missing := filepath.Join(t.TempDir(), "missing")
+			for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+				t.Setenv(name, missing)
+			}
+		}, want: "cannot hold the import on disk"},
+		"load": {damage: func(t *testing.T, run *importRun) {
+			if _, err := run.held.file.WriteAt([]byte("!"), 0); err != nil {
+				t.Fatal(err)
+			}
+		}, want: "cannot read the held import"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			run, dir := &importRun{ctx: t.Context(), strict: true, command: importreport.CommandImport}, t.TempDir()
+			if tc.prepare != nil {
+				tc.prepare(t)
+			}
+			err := importSample(t, run, dir, "one", map[string]*outcomeService{"disks": disks("a")})
+			if tc.damage != nil {
+				if err != nil {
+					t.Fatal(err)
+				}
+				tc.damage(t, run)
+			}
+			o, err := readOutcome(t, run, err)
+			if code, _ := ExitStatus(err); code != 1 || !strings.Contains(err.Error(), tc.want) || files(t, dir) != 0 {
+				t.Errorf("exit %d, %v", code, err)
+			}
+			if rows := o.Scopes[0].Reasons; o.Complete || o.Published || len(rows) != 1 || rows[0].Code != importreport.ReasonPublication {
+				t.Errorf("got %+v", o)
+			}
+			if !slices.ContainsFunc(run.report.Events, func(e importreport.ResourceEvent) bool { return e.Status == importreport.StatusFailed }) {
+				t.Error("the events report has no failure")
+			}
+		})
+	}
+}
+
+// A strict refusal always says which service stopped it.
+func TestStrictRefusalNamesUnstartedServices(t *testing.T) {
+	report := importreport.New()
+	report.BeginScope("sample", 0, importreport.Output{})
+	report.RecognizeService("disks").Add(importreport.Skip{Reason: importreport.ReasonOperatorInput, Lists: 1})
+	refusal := &strictError{report.Outcome(importreport.Options{Strict: true, Accept: []importreport.Reason{importreport.ReasonOperatorInput}})}
+	if text := refusal.Error(); !strings.Contains(text, "sample disks: operator-input") {
+		t.Errorf("got %q", text)
+	}
+}
+
 func TestCancelledImportOutcome(t *testing.T) {
 	quietLog(t)
 	for _, strict := range []bool{false, true} {

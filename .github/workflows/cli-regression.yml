@@ -16,6 +16,7 @@ on:
       - 'go.sum'
       - '.github/actions/setup-preflight-go/**'
       - '.github/scripts/check-aws-readers.*'
+      - '.github/scripts/check-provider-size.sh'
       - '.github/scripts/check-reflection.awk'
       - '.github/scripts/smoke-review.py'
       - '.github/workflows/cli-regression.yml'
@@ -58,6 +59,9 @@ jobs:
       - name: Check method pruning in the full CLI
         if: matrix.selection == 'default'
         run: bash .github/scripts/check-aws-readers.sh all
+      - name: Check the size of two single-provider binaries
+        if: matrix.selection == 'default'
+        run: bash .github/scripts/check-provider-size.sh
       - name: Compare review commands without network access
         if: matrix.selection == 'default'
         run: |

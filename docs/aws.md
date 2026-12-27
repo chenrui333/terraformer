@@ -392,6 +392,7 @@ of the types added in 0.22 can use these permissions, all of them read-only:
     * `aws_docdb_cluster_parameter_group`
     * `aws_docdb_event_subscription`
     * `aws_docdb_subnet_group`
+    * Clusters, instances and parameter groups of other engines are left out. Subnet groups are imported if a DocumentDB cluster uses them, and event subscriptions if they name only DocumentDB clusters or instances. `rds` imports all others, except those of `neptune`.
 *   `dx`
     * `aws_dx_connection`
     * `aws_dx_gateway`
@@ -742,6 +743,7 @@ of the types added in 0.22 can use these permissions, all of them read-only:
     * `aws_neptune_event_subscription`
     * `aws_neptune_parameter_group`
     * `aws_neptune_subnet_group`
+    * Clusters, instances, endpoints and parameter groups of other engines are left out. Subnet groups are imported if a Neptune cluster uses them, except `default`, and event subscriptions if they name only Neptune clusters or instances. `rds` imports all others, except those of `docdb`.
 *   `networkfirewall`
     * `aws_networkfirewall_firewall`
     * `aws_networkfirewall_firewall_policy`
@@ -1105,7 +1107,7 @@ of the types added in 0.22 can use these permissions, all of them read-only:
     * `aws_vpc_dhcp_options`
     * `aws_vpc_dhcp_options_association`
     * `aws_egress_only_internet_gateway`
-    * Only available, account-owned VPCs qualify for attachments and logs. EC2 does not label the default DHCP set, so default-shaped sets and their bindings are skipped. Association state IDs are `dopt-…-vpc-…`; use the VPC ID for `terraform import`. Use a typed filter such as `--filter=ec2_managed_prefix_list=pl-0123456789abcdef0` to limit discovery.
+    * Only available, account-owned VPCs qualify for attachments and logs. EC2 does not label the default DHCP set, so sets with default values and their bindings are skipped. They count as `operator-input`, because you can delete the default set and create the same again. If you do not need them, pass [`--strict-accept=operator-input`](import-outcome.md). Association state IDs are `dopt-…-vpc-…`; use the VPC ID for `terraform import`. Use a typed filter such as `--filter=ec2_managed_prefix_list=pl-0123456789abcdef0` to limit discovery.
 *   `vpc_peering`
     * `aws_vpc_peering_connection`
     * Only active connections in the requester's account and region are imported. Pending connections are reported and skipped, or rejected by exact ID. Cross-region or cross-account accepter DNS options remain under the peer's control. Use `--filter=vpc_peering_connection=pcx-0123456789abcdef0` to narrow discovery.

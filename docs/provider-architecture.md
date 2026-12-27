@@ -326,34 +326,35 @@ provider or a current RouterOS no longer works with it.
 ### Reviewed releases
 
 "Tested types" have a local test that ends with an empty plan, in the pinned
-version. See [Provider cost](#provider-cost) for the binary size.
+version. A test compares both columns with `tests/providers/pins.json`. See
+[Provider cost](#provider-cost) for the binary size.
 
 | Provider | Latest release | Pinned | Tested types | Decision |
 | --- | --- | --- | ---: | --- |
 | `auth0` | [1.66.0, 2026-12-21](https://registry.terraform.io/providers/auth0/auth0/latest) | 1.64.0 | 5 | Keep; three types end |
-| `aws` | [6.75.0, 2026-12-03](https://registry.terraform.io/providers/hashicorp/aws/latest) | 6.75.0 | 238 | Keep |
-| `azuread` | [3.10.0, 2026-09-24](https://registry.terraform.io/providers/hashicorp/azuread/latest) | 3.10.0 | 1 | Keep |
+| `aws` | [6.75.0, 2026-12-03](https://registry.terraform.io/providers/hashicorp/aws/latest) | 6.75.0 | 256 | Keep |
+| `azuread` | [3.10.0, 2026-09-24](https://registry.terraform.io/providers/hashicorp/azuread/latest) | 3.10.0 | 2 | Keep |
 | `azuredevops` | [1.16.0, 2026-07-17](https://registry.terraform.io/providers/microsoft/azuredevops/latest) | 1.16.0 | 1 | Keep |
-| `azurerm` | [5.16.0, 2026-12-03](https://registry.terraform.io/providers/hashicorp/azurerm/latest) | 5.16.0 | 51 | Keep |
-| `cloudflare` | [5.30.0, 2026-12-05](https://registry.terraform.io/providers/cloudflare/cloudflare/latest) | 5.30.0 | 19 | Keep |
+| `azurerm` | [5.16.0, 2026-12-03](https://registry.terraform.io/providers/hashicorp/azurerm/latest) | 5.16.0 | 53 | Keep |
+| `cloudflare` | [5.30.0, 2026-12-05](https://registry.terraform.io/providers/cloudflare/cloudflare/latest) | 5.30.0 | 21 | Keep |
 | `commercetools` | [1.23.2, 2026-10-27](https://registry.terraform.io/providers/labd/commercetools/latest) | 1.23.2 | 1 | Keep |
-| `datadog` | [4.35.0, 2026-12-22](https://registry.terraform.io/providers/datadog/datadog/latest) | 4.33.0 | 16 | Keep |
-| `digitalocean` | [2.115.0, 2026-12-23](https://registry.terraform.io/providers/digitalocean/digitalocean/latest) | 2.111.0 | 3 | Keep |
+| `datadog` | [4.35.0, 2026-12-22](https://registry.terraform.io/providers/datadog/datadog/latest) | 4.33.0 | 17 | Keep |
+| `digitalocean` | [2.115.0, 2026-12-23](https://registry.terraform.io/providers/digitalocean/digitalocean/latest) | 2.111.0 | 8 | Keep |
 | `fastly` | [10.6.0, 2026-12-16](https://registry.terraform.io/providers/fastly/fastly/latest) | 10.5.0 | 1 | Keep |
 | `github` | [6.13.0, 2026-07-08](https://registry.terraform.io/providers/integrations/github/latest) | 6.13.0 | 22 | Keep |
 | `gitlab` | [19.7.0, 2026-12-18](https://registry.terraform.io/providers/gitlabhq/gitlab/latest) | 19.6.0 | 6 | Keep |
-| `google` | [8.12.0, 2026-11-17](https://registry.terraform.io/providers/hashicorp/google/latest) | 8.12.0 | 35 | Keep |
+| `google` | [8.12.0, 2026-11-17](https://registry.terraform.io/providers/hashicorp/google/latest) | 8.12.0 | 36 | Keep |
 | `google-beta` | [8.12.0, 2026-11-17](https://registry.terraform.io/providers/hashicorp/google-beta/latest) | 8.12.0 | 1 | Keep |
 | `grafana` | [5.3.0, 2026-12-15](https://registry.terraform.io/providers/grafana/grafana/latest) | 5.2.0 | 2 | Keep |
 | `helm` | [3.3.0, 2026-09-02](https://registry.terraform.io/providers/hashicorp/helm/latest) | 3.3.0 | 1 | Keep |
-| `heroku` | [5.4.2, 2026-10-22](https://registry.terraform.io/providers/heroku/heroku/latest) | 5.4.2 | 1 | Keep |
+| `heroku` | [5.4.2, 2026-10-22](https://registry.terraform.io/providers/heroku/heroku/latest) | 5.4.2 | 3 | Keep |
 | `honeycombio` | [0.59.0, 2026-12-18](https://registry.terraform.io/providers/honeycombio/honeycombio/latest) | 0.58.0 | 1 | Keep |
-| `ibm` | [2.12.0, 2026-12-17](https://registry.terraform.io/providers/ibm-cloud/ibm/latest) | 2.11.0 | 2 | Keep |
-| `ionoscloud` | [6.7.44, 2026-12-02](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest) | 6.7.44 | 3 | Keep |
+| `ibm` | [2.12.0, 2026-12-17](https://registry.terraform.io/providers/ibm-cloud/ibm/latest) | 2.11.0 | 17 | Keep |
+| `ionoscloud` | [6.7.44, 2026-12-02](https://registry.terraform.io/providers/ionos-cloud/ionoscloud/latest) | 6.7.44 | 4 | Keep |
 | `kafka` | [0.13.2, 2026-11-02](https://registry.terraform.io/providers/mongey/kafka/latest) | 0.13.2 | 2 | Keep |
 | `keycloak` | [5.12.0, 2026-12-23](https://registry.terraform.io/providers/keycloak/keycloak/latest) | 5.11.0 | 12 | Keep |
 | `kubernetes` | [3.6.0, 2026-11-27](https://registry.terraform.io/providers/hashicorp/kubernetes/latest) | 3.6.0 | 22 | Keep |
-| `launchdarkly` | [3.5.0, 2026-12-17](https://registry.terraform.io/providers/launchdarkly/launchdarkly/latest) | 3.4.0 | 1 | Keep |
+| `launchdarkly` | [3.5.0, 2026-12-17](https://registry.terraform.io/providers/launchdarkly/launchdarkly/latest) | 3.4.0 | 3 | Keep |
 | `linode` | [4.11.0, 2026-12-15](https://registry.terraform.io/providers/linode/linode/latest) | 4.10.0 | 2 | Keep |
 | `logzio` | [1.30.1, 2026-12-08](https://registry.terraform.io/providers/logzio/logzio/latest) | 1.30.1 | 1 | Keep |
 | `mackerel` | [0.16.0, 2026-12-21](https://registry.terraform.io/providers/mackerelio-labs/mackerel/latest) | 0.15.0 | 3 | Keep |
@@ -367,11 +368,11 @@ version. See [Provider cost](#provider-cost) for the binary size.
 | `openstack` | [3.6.0, 2026-12-15](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest) | 3.5.1 | 1 | Keep |
 | `opsgenie` | [0.6.40, 2025-10-28](https://registry.terraform.io/providers/opsgenie/opsgenie/latest) | 0.6.40 | 1 | Keep until 2027-12-15 |
 | `pagerduty` | [3.38.0, 2026-12-18](https://registry.terraform.io/providers/pagerduty/pagerduty/latest) | 3.37.0 | 1 | Keep |
-| `panos` | [2.0.15, 2026-11-06](https://registry.terraform.io/providers/paloaltonetworks/panos/latest) | 1.11.1 | 9 | Keep; prefer `--panos-v2` |
+| `panos` | [2.0.15, 2026-11-06](https://registry.terraform.io/providers/paloaltonetworks/panos/latest) | 1.11.1 | 3 | Keep; prefer `--panos-v2` (9 types with 2.0.15) |
 | `rabbitmq` | [1.10.1, 2025-09-05](https://registry.terraform.io/providers/cyrilgdn/rabbitmq/latest) | 1.10.1 | 1 | Keep; RabbitMQ 3.x only |
 | `tencentcloud` | [1.83.51, 2026-12-23](https://registry.terraform.io/providers/tencentcloudstack/tencentcloud/latest) | 1.83.49 | 2 | Keep |
 | `vault` | [5.14.0, 2026-11-24](https://registry.terraform.io/providers/hashicorp/vault/latest) | 5.14.0 | 22 | Keep |
-| `vultr` | [2.34.1, 2026-12-16](https://registry.terraform.io/providers/vultr/vultr/latest) | 2.34.0 | 3 | Keep |
+| `vultr` | [2.34.1, 2026-12-16](https://registry.terraform.io/providers/vultr/vultr/latest) | 2.34.0 | 5 | Keep |
 | `xenorchestra` | [0.42.0, 2026-11-27](https://registry.terraform.io/providers/vatesfr/xenorchestra/latest) | 0.42.0 | 2 | Keep; replace the client |
 | `yandex` | [0.272.0, 2026-12-25](https://registry.terraform.io/providers/yandex-cloud/yandex/latest) | 0.264.0 | 4 | Keep |
 
@@ -518,9 +519,17 @@ what an API returns, so it proves neither discovery nor a refresh.
 Select `functional` in the manual workflow to exercise pinned providers
 against synthetic local APIs. Leave `provider` blank for all cases or select
 comma-separated registry types or individual `type_family` cases. Each plugin
-is installed once, and an `opt_in` version is offered only to its own cases. Kubernetes and Helm run together as a
-separate fixture. Terraformer must discover the expected IDs, read them back
-and produce a zero-change plan with both Terraform and OpenTofu.
+is installed once per runner, and an `opt_in` version is offered only to its own
+cases. Kubernetes and Helm run together as a separate fixture. Terraformer must
+discover the expected IDs, read them back and produce a zero-change plan with
+both Terraform and OpenTofu.
+
+`tests/providers/shards.py` splits a selection with more than 50 minutes of
+cases across four runners, balanced by `case_seconds.json`. Smaller selections
+use one. The `functional result` job fails unless every selected case passed
+exactly once. A new case needs no entry: it gets the median time. To measure
+again, download the `functional-log-*` artifacts of a full run and use
+`python3 tests/providers/shards.py times LOG...`.
 
 Each case then loses permission to all of its `discovery` operations, which
 must leave the previous generation unchanged. Next it loses each one alone,

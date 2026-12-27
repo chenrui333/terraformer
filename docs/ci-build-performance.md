@@ -32,7 +32,7 @@ table shows where the checks beyond the basic pull request jobs run, and why.
 | Provider schemas and `sensitive.json` | No: it downloads every provider | Yes | Monthly, dispatch |
 | Race tests, Windows publication and recovery | No: about three minutes for two jobs | Yes | Monthly, dispatch |
 | macOS full suite and publication | No: runners are scarce | No | `main`, monthly, dispatch |
-| Functional provider fixtures | No: up to an hour | No: dispatch it before a release | `main` runs the affected ones |
+| Functional provider fixtures | No: over an hour of cases, on four runners | No: dispatch it before a release | `main` runs the affected ones |
 | Binary size budgets, native binaries | No: needs six release builds | No: dispatch a [native snapshot](../RELEASE.md) | Release |
 | Build comparison | No: builds two revisions from scratch | No | Dispatch on any branch |
 
@@ -355,6 +355,10 @@ and checksum gates without applying today's ceilings retroactively.
 | linux/arm64 | 163.00 / 175 | 74.13 / 80 | 20.31 / 22 |
 | windows/amd64 | — | 81.55 / 88 | 22.46 / 24 |
 | windows/arm64 | — | 75.45 / 81 | 20.67 / 22 |
+
+Pull requests check two of them early: `bash .github/scripts/check-provider-size.sh`
+links the DigitalOcean and AWS binaries for Linux/amd64. DigitalOcean is close
+to the median, so it shows growth of the code that every binary shares.
 
 To replay downloaded artifacts without rebuilding, set `BENCHMARK_DIR`
 to the extracted `linux-benchmarks-<attempt>` directory containing

@@ -25,7 +25,11 @@ them by exact ID: the `account`, `account-console`, `admin-cli`, `broker`,
 `realm-management` and `security-admin-console` clients (and `*-realm` clients
 in `master`), the default client scopes, the `offline_access`,
 `uma_authorization` and `default-roles-*` roles, and built-in authentication
-flows. For example, use `--filter=openid_client=CLIENT_UUID`. Select objects
+flows. For example, use `--filter=openid_client=CLIENT_UUID`. Only some Keycloak
+versions create the `basic`, `organization` and `service_account` client scopes.
+If one of them does not have the description that Keycloak gives it, it can be
+yours. It is skipped too, but counted as `operator-input`, so `--strict` refuses
+the import until you select it by ID or accept the code. Select objects
 that an existing state already manages before replacing that state. Default
 groups are imported only when the realm has some.
 

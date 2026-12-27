@@ -271,8 +271,6 @@ github.com/aws/aws-sdk-go-v2/service/devicefarm v1.56.3 h1:DxV7LceCl5yOH7TJ1XOmi
 github.com/aws/aws-sdk-go-v2/service/devicefarm v1.56.3/go.mod h1:FnFbkafe1EJotFwc49kHdF1OwDPChNcakwd+fKQ7vYs=
 github.com/aws/aws-sdk-go-v2/service/directconnect v1.58.3 h1:PWQTGRgu/Mevt2X4bYCcsWOarCVOwQXaFokiw2ZTU5I=
 github.com/aws/aws-sdk-go-v2/service/directconnect v1.58.3/go.mod h1:W+7uN2BsLvSsMAWKMNAlQuQfsCHm1ZiQgQ9wJsevgE8=
-github.com/aws/aws-sdk-go-v2/service/docdb v1.61.3 h1:vbMZTV101KHDqPwPBYQqNs2ngoXhnJIYY6K+2PkszoA=
-github.com/aws/aws-sdk-go-v2/service/docdb v1.61.3/go.mod h1:U8dxjAyAwusmE91WvyVcilnaDqAI324qRm6OLVqUNSo=
 github.com/aws/aws-sdk-go-v2/service/dynamodb v1.76.3 h1:x27Mbc5YBxkoLnhLGB5427NuRyRG5uAP0dR54554y4Q=
 github.com/aws/aws-sdk-go-v2/service/dynamodb v1.76.3/go.mod h1:Q8p5S9IySMybYVSgHDfx3SpKqE2rXD98OqGb4WbpIbI=
 github.com/aws/aws-sdk-go-v2/service/ec2 v1.358.0 h1:JeA3SM5JOo+m1HNH00lsk71YNkRbQM2ec5h2oJ5/Lwo=
@@ -295,8 +293,6 @@ github.com/aws/aws-sdk-go-v2/service/elasticloadbalancing v1.44.3 h1:d3iApCO/m7g
 github.com/aws/aws-sdk-go-v2/service/elasticloadbalancing v1.44.3/go.mod h1:s94KKj4o+79WjRNRAL1VDiHN+nIHGEoxA5krmVupUmE=
 github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2 v1.68.3 h1:GZ3E2gD5HW6FpJzRdvcapoBRrLV0jcQmUZ64v0I460A=
 github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2 v1.68.3/go.mod h1:bLtQCvB5AIJ5TQNbQc9vfDFVKccL5ABKNBlE4XrAtZc=
-github.com/aws/aws-sdk-go-v2/service/elasticsearchservice v1.55.3 h1:uO7SFscfFCbqFy6nBVEC4tuNe8GGTm9cQWP6QqtXVJE=
-github.com/aws/aws-sdk-go-v2/service/elasticsearchservice v1.55.3/go.mod h1:RANvEl5w65pey8MIih7nyNTqrQJ0AAWVqWiBCpzjBKg=
 github.com/aws/aws-sdk-go-v2/service/emr v1.74.3 h1:ltUdFJXUHgghhZiqSsw6VvHvCFXLFQQKQ+C6M4yA5tU=
 github.com/aws/aws-sdk-go-v2/service/emr v1.74.3/go.mod h1:BEghXEo7PoV8UeMeSydRUA25HWFKkGyKrmewS/Wo4uQ=
 github.com/aws/aws-sdk-go-v2/service/firehose v1.54.3 h1:b9DxeuNDodVwvCet2fWwyj4G9lcmOSqERXPbZiOWVzc=
@@ -355,8 +351,6 @@ github.com/aws/aws-sdk-go-v2/service/mq v1.47.3 h1:Vh+4/94PUMFn0VDpmoNOdTNzR5iUj
 github.com/aws/aws-sdk-go-v2/service/mq v1.47.3/go.mod h1:iUljI61yMfF2e74czOjqed2xGgI1/GeVIe+FLYqLV6Y=
 github.com/aws/aws-sdk-go-v2/service/mwaa v1.52.3 h1:BOlAoSkpXZQGjaALU26vjv8Hz4Lq1VyKPHbGnQzp6pc=
 github.com/aws/aws-sdk-go-v2/service/mwaa v1.52.3/go.mod h1:1KdK49pdrn4JyJjWaLaVuswT22p2IPuTah1RU10WhZ4=
-github.com/aws/aws-sdk-go-v2/service/neptune v1.57.3 h1:2biKKlbIVc+89dVxwohVNhBvZ1svcu6MUvTeX38DJ8I=
-github.com/aws/aws-sdk-go-v2/service/neptune v1.57.3/go.mod h1:G3XOis6OmfX5hsqmtGnAJocNipWTbRHHbKCEeUWrios=
 github.com/aws/aws-sdk-go-v2/service/networkfirewall v1.84.3 h1:90f9kiWkIYUd5quX1H9zHaZF3xfuqeteFk+b3LwB4YE=
 github.com/aws/aws-sdk-go-v2/service/networkfirewall v1.84.3/go.mod h1:BQ46mAWUlUcCcGFc7OtZIMjUqFMjiE5//tkXfdpY25A=
 github.com/aws/aws-sdk-go-v2/service/networkmanager v1.57.3 h1:xj6/Z+tmOKyEEL4JCyrG/JcALdPikazf4YXiqzKUR4Y=
@@ -807,8 +801,8 @@ github.com/oklog/ulid/v2 v2.1.2 h1:IEclFb9JNvzYA6MW2SCxbLzcHTVsfqm3PrqGQJH5zec=
 github.com/oklog/ulid/v2 v2.1.2/go.mod h1:rcEKHmBBKfef9DhnvX7y1HZBYxjXb0cP5ExxNsTT1QQ=
 github.com/okta/okta-sdk-golang/v9 v9.0.0 h1:Z3h878Tzc99N9yFjNxUdT52thgnFBAfhmAKj5rrzFhs=
 github.com/okta/okta-sdk-golang/v9 v9.0.0/go.mod h1:NTPoeWBmZeEQIBtHghCBKG10bSaPJaCBj5GDQ7ZhQYc=
-github.com/okta/terraform-provider-okta v0.0.0-20261125054809-9d45979e9d5d h1:19S9Z/kSIws3iPblEu9ePhdmtGXQhPmdI8kfKo/kdJ4=
-github.com/okta/terraform-provider-okta v0.0.0-20261125054809-9d45979e9d5d/go.mod h1:BCof+J8su9acI5F40h6RQ9jdJX9ROwWV+nwbXI8+a6o=
+github.com/okta/terraform-provider-okta v0.0.0-20261224114245-e053dde8582d h1:vL+a8lGxrb7ln5JTnITg2dDv8V6hjvwEGNTtXe5qNK8=
+github.com/okta/terraform-provider-okta v0.0.0-20261224114245-e053dde8582d/go.mod h1:/J9usHX4qb9NOWwgK4Zg9trPI4DYQGv8B2wt6z//jvc=
 github.com/onsi/ginkgo v1.16.5 h1:8xi0RTUf59SOSfEtZMvwTvXYMzG4gV23XVHOZiXNtnE=
 github.com/onsi/ginkgo v1.16.5/go.mod h1:+E8gABHa3K6zRBolWtd+ROzc/U5bkGt0FwiG042wbpU=
 github.com/onsi/ginkgo/v2 v2.33.1 h1:62XfWJbEIjPSCSDYrsCPP/SHcmH7O0M8ne8zfqQ2iz4=
