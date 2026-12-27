@@ -107,7 +107,7 @@ func (p *ProvidersMapping) GetResourcesByService() map[string][]Resource {
 func (p *ProvidersMapping) CheckLosses(report *importreport.Report) func(map[string][]Resource) {
 	checks := make(map[string]*LossCheck, len(p.services))
 	for name, service := range p.services {
-		checks[name] = NewLossCheck(service, report.ServiceSkips(name))
+		checks[name] = NewLossCheck(service, nil, report.ServiceSkips(name))
 	}
 	return func(remaining map[string][]Resource) {
 		groups := slices.Collect(maps.Values(remaining))
@@ -177,8 +177,11 @@ func (p *ProvidersMapping) CleanupProviders(ctx context.Context, report *importr
 		}
 		service := p.services[name]
 		report.AttributeFilters(p.checks[name].Attributes(service))
-		losses := NewLossCheck(service, report.ServiceSkips(name))
+		skips := report.ServiceSkips(name)
+		losses := NewLossCheck(service, service.GetFilters(), skips)
 		service.PostRefreshCleanup()
+		losses.Finish(service.GetResources())
+		losses = NewLossCheck(service, nil, skips)
 		if err := PostConvert(ctx, service); err != nil {
 			report.Add(importreport.ResourceEvent{
 				Service: name, Status: importreport.StatusFailed, Category: importreport.CategoryConvert,
