@@ -146,6 +146,50 @@ func TestEC2NetworkDiscoveryRejectsRepeatedTokens(t *testing.T) {
 	}
 }
 
+// A list can show an object on two pages while its state changes. An object
+// that is imported is not left out, also if a filter names it.
+func TestTransitGatewayChildrenThatBecomeReady(t *testing.T) {
+	item := func(attachment, state string) string {
+		return "<item><transitGatewayAttachmentId>" + attachment + "</transitGatewayAttachmentId><state>" + state + "</state></item>"
+	}
+	for _, tc := range []struct {
+		kind, action, list string
+		pages              [2]string
+	}{
+		{transitGatewayRouteTableAssociationResourceType, "GetTransitGatewayRouteTableAssociations", "associations",
+			[2]string{item("moving", "associating") + item("steady", "associated") + item("new", "associating"), item("moving", "associated") + item("steady", "associating")}},
+		{transitGatewayRouteTablePropagationResourceType, "GetTransitGatewayRouteTablePropagations", "transitGatewayRouteTablePropagations",
+			[2]string{item("moving", "enabling") + item("steady", "enabled") + item("new", "enabling"), item("moving", "enabled") + item("steady", "enabling")}},
+	} {
+		svc := transitGatewayTestReader(t, func(r *http.Request) (*http.Response, error) {
+			action, fields := queryAction(t, r)
+			if action != tc.action {
+				t.Errorf("unexpected %s", action)
+			}
+			page, next := tc.pages[0], "<nextToken>more</nextToken>"
+			if fields.Get("NextToken") != "" {
+				page, next = tc.pages[1], ""
+			}
+			return discoveryXML(200, "<"+action+"Response><"+tc.list+">"+page+"</"+tc.list+">"+next+"</"+action+"Response>")
+		})
+		g, skips := &TransitGatewayGenerator{}, &importreport.Skips{}
+		g.CollectSkips(skips)
+		g.SetProviderName("aws")
+		if err := g.ParseFilters([]string{tc.kind + "=table_moving:table_steady:table_new"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := g.getTransitGatewayRouteTableChildren(svc, types.TransitGatewayRouteTable{TransitGatewayRouteTableId: aws.String("table")}); err != nil {
+			t.Fatal(err)
+		}
+		if got := awsResourceIDs(g.Resources, tc.kind); !slices.Equal(got, []string{"table_moving", "table_steady"}) {
+			t.Errorf("%s: found %v", tc.kind, got)
+		}
+		want := skipped(importreport.ReasonNotReady, tc.kind)
+		want.Requested = true
+		checkSkips(t, skips, want)
+	}
+}
+
 func TestTransitGatewayPeeringAttachments(t *testing.T) {
 	const accepter = "tgw-attach-selected"
 	for _, filtered := range []bool{false, true} {
