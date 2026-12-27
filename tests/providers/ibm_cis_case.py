@@ -73,9 +73,9 @@ def case(key):
     rulesets = {**{f'{domain}/rulesets/{item["id"]}': item for item in zone_rulesets},
                 f'{api}/rulesets/{instance_entry["id"]}': instance_entry}
     waf = f'{domain}/firewall/waf/packages'
-    empty = [f'{api}/load_balancers/pools', f'{api}/load_balancers/monitors', f'{api}/workers/scripts',
+    empty = [f'{api}/load_balancers/pools', f'{api}/load_balancers/monitors', f'{api}/workers/scripts', f'{api}/custom_pages',
              *(f'{domain}/{path}' for path in ('dns_records', 'rate_limits', 'firewall/lockdowns', 'firewall/access_rules/rules', 'firewall/ua_rules',
-                                               'range/apps', 'pagerules', 'custom_pages', 'ssl/certificate_packs', 'load_balancers'))]
+                                               'range/apps', 'pagerules', 'ssl/certificate_packs', 'load_balancers'))]
     lists = {(catalog, '/api/v1/'): {'offset': 0, 'count': 1, 'resource_count': 1,
                                      'resources': [{'id': service_id, 'name': 'internet-svcs', 'kind': 'service'}]},
              (controller, '/v2/resource_instances'): {'rows_count': 1, 'resources': [instance]}}

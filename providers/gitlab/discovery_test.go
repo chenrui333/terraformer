@@ -149,7 +149,7 @@ func TestGitLabSubgroups(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.filter != "" {
-				if err := provider.Service.ParseFilters([]string{"gitlab_group=" + tc.filter}); err != nil {
+				if err := provider.Service.ParseFilters([]string{"group=" + tc.filter}); err != nil {
 					t.Fatal(err)
 				}
 			}

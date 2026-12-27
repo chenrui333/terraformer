@@ -17,7 +17,7 @@ def case(key):
     # Paths that differ only in punctuation must not share an address.
     groups = [{**root, 'id': number, 'path': path.rsplit('/', 1)[-1], 'name': path.rsplit('/', 1)[-1], 'full_path': path,
                'parent_id': parent, 'web_url': f'https://gitlab.example.test/groups/{path}'}
-              for number, path, parent in ((124, 'demo/tools', 123), (125, 'demo/tools/cli', 124), (126, 'demo/tools__cli', 123))]
+              for number, path, parent in ((124, 'demo/tools', 123), (125, 'demo/tools/cli', 124), (126, 'demo/tools-cli', 123))]
     nested = {**project, 'id': 988, 'path': 'cli', 'name': 'CLI', 'path_with_namespace': 'demo/tools/cli/cli',
               'namespace': {'id': 125, 'path': 'cli', 'kind': 'group'}, 'web_url': 'https://gitlab.example.test/demo/tools/cli/cli'}
     details = {f'{api}/projects/988': nested}
