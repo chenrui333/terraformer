@@ -1,0 +1,26 @@
+.github/workflows/probe-headroom.yml
+  h_9df9c32c3f321d 1-36
+probe/aprobe.go.txt
+  h_9df9c32c3f321d 1-30
+probe/pkgs.py
+  h_9df9c32c3f321d 1-23
+probe/sections.go
+  h_9df9c32c3f321d 1-41
+probe/sizes.sh
+  h_9df9c32c3f321d 1-21
+probe/stacks.py
+  h_9df9c32c3f321d 1-23
+probe/startup.sh
+  h_9df9c32c3f321d 1-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c8379c81ea3091ad66dd4f6c185dbc1c2c00348d",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
