@@ -11,7 +11,7 @@ import (
 
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
-	githubAPI "github.com/google/go-github/v93/github"
+	githubAPI "github.com/google/go-github/v94/github"
 )
 
 type RepositoriesGenerator struct {

@@ -8,7 +8,7 @@ import (
 	"github.com/chenrui333/terraformer/internal/credentials"
 	"github.com/chenrui333/terraformer/terraformutils"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
-	ldapi "github.com/launchdarkly/api-client-go/v26"
+	ldapi "github.com/launchdarkly/api-client-go/v27"
 )
 
 type WebhookGenerator struct {

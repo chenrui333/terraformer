@@ -6,7 +6,7 @@ import (
 	"log"
 
 	"github.com/chenrui333/terraformer/internal/credentials"
-	githubAPI "github.com/google/go-github/v93/github"
+	githubAPI "github.com/google/go-github/v94/github"
 )
 
 // webhookOmission explains why a webhook cannot be published, or returns "".

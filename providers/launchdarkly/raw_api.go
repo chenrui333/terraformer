@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"strings"
 
-	ldapi "github.com/launchdarkly/api-client-go/v26"
+	ldapi "github.com/launchdarkly/api-client-go/v27"
 )
 
 const (
