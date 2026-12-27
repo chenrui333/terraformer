@@ -176,7 +176,7 @@ func (r Resources) All() iter.Seq[Resource] {
 				continue
 			}
 			kind, service := describe(n)
-			row := Resource{Node: n.Number, Type: kind, Service: service, Owner: ownerOf(n, false, r.lost), Status: statusNames[step.Status],
+			row := Resource{Node: n.Number, Type: kind, Service: service, Owner: ownerOf(n, step, r.lost), Status: statusNames[step.Status],
 				Shared: step.Shared, Group: int(step.Group), Wave: int(step.Wave), WaitsFor: int(step.After), Set: int(step.Together),
 				NeededBy: n.Dependents, Counterpart: int(step.Counterpart),
 				Coordination: reasons(step.Coordinate), Retirement: reasons(step.Retirement)}
@@ -245,7 +245,7 @@ var planCodes = [...]Explanation{
 		Action:  "Resolve the blockers of both nodes."},
 	{Code: "owned_by_destination",
 		Meaning: "A destination state claims this very resource. Deleting it would delete what that state manages.",
-		Action:  "Do not delete it. Find out which claim is right and remove the other one from its state."},
+		Action:  "Do not delete it, and do not create it again. If a source state claims it too, find out which claim is right and remove the other one."},
 	{Code: "needed_by_source",
 		Meaning: "A source resource needs it.",
 		Action:  "Retire that consumer first."},
@@ -270,11 +270,15 @@ func codeNames(codes migration.Codes) []string {
 	return list
 }
 
-func ownerOf(n *migration.Node, destination bool, lost map[int]bool) string {
-	if lost[n.Number] {
+// ownerOf takes the step of a source node, and none for the destination.
+func ownerOf(n *migration.Node, step *migration.Step, lost map[int]bool) string {
+	switch {
+	case lost[n.Number]:
 		return "unknown"
+	case step == nil:
+		return n.Owner(true)
 	}
-	return n.Owner(destination)
+	return step.Owner(n)
 }
 
 func tally(nodes []migration.Node, s *migration.Sequence, lost map[int]bool) Tally {
@@ -298,7 +302,7 @@ func tally(nodes []migration.Node, s *migration.Sequence, lost map[int]bool) Tal
 		if len(nodes[i].States) > 0 {
 			t.SourceManaged++
 		}
-		switch ownerOf(&nodes[i], false, lost) {
+		switch ownerOf(&nodes[i], step, lost) {
 		case "none":
 			t.Unowned++
 		case "unknown":
@@ -472,14 +476,17 @@ func (r *Report) sequence(in *Input) {
 	changes := []Transfer{}
 	for _, t := range in.Progress.Transfers(in.Previous, &in.Current) {
 		side, lost := "source", in.Lost.Owners[0]
+		before, after := in.Previous.Nodes, nodes
+		var old, now *migration.Step
 		if t.Destination {
 			side, lost = "destination", in.Lost.Owners[1]
+			before, after = in.Previous.Destination.Nodes, in.Current.Destination.Nodes
+		} else {
+			old, now = &in.Before.Steps[t.Before], &s.Steps[t.After]
 		}
-		if lost[t.Node.Number] {
-			t.After = "unknown"
-		}
-		kind, _ := describe(t.Node)
-		changes = append(changes, Transfer{side, t.Node.Number, kind, t.Before, t.After})
+		n := &after[t.After]
+		kind, _ := describe(n)
+		changes = append(changes, Transfer{side, n.Number, kind, ownerOf(&before[t.Before], old, nil), ownerOf(n, now, lost)})
 	}
 	p.Ownership = &changes
 }

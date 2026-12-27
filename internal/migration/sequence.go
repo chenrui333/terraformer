@@ -3,11 +3,8 @@
 package migration
 
 import (
-	"cmp"
 	"slices"
 	"strings"
-
-	"github.com/chenrui333/terraformer/internal/sorting"
 )
 
 // Status says what a source resource still needs.
@@ -65,8 +62,10 @@ type Step struct {
 	Group       int32 // zero if shared or outside
 	Together    int32 // set of resources that need each other
 	Counterpart int32
-	Coordinate  Codes
-	Retirement  Codes
+	// Destination owners of this very resource, not of a replacement.
+	NewOwners  int32
+	Coordinate Codes
+	Retirement Codes
 }
 
 // Effect says what an inferred dependency would change if it were real.
@@ -340,8 +339,9 @@ func (r *Report) Sequence() (Sequence, error) {
 	s := Sequence{Steps: make([]Step, len(r.Nodes)), Crossings: map[Crossing]int{}}
 	verified := link(len(r.Nodes), r.Edges, at, func(e Edge) bool { return !e.Inferred })
 	inferred := link(len(r.Nodes), r.Edges, at, func(e Edge) bool { return e.Inferred })
-	s.classify(r, at)
-	s.cross(r, verified, inferred, opposite)
+	ahead := sameObjects(r, r.Destination, (*Node).home)
+	s.classify(r, at, ahead)
+	s.cross(r, verified, inferred, ahead, opposite)
 	c := verified.group()
 	moves := func(v int32) bool { return s.Steps[v].Status == Remaining }
 	depth, after := verified.layers(c, moves)
@@ -426,7 +426,7 @@ func (s *Sequence) guess(r *Report, at func(int) (int32, bool), verified, inferr
 }
 
 // classify records everything that a resource shows without its neighbors.
-func (s *Sequence) classify(r *Report, at func(int) (int32, bool)) {
+func (s *Sequence) classify(r *Report, at func(int) (int32, bool), ahead map[int32]int32) {
 	paired := make(map[position]int, len(r.Matches))
 	for _, m := range r.Matches {
 		paired[position{m.Type, m.Left}] = m.Right
@@ -459,9 +459,21 @@ func (s *Sequence) classify(r *Report, at func(int) (int32, bool)) {
 		if right := paired[position{n.Type, n.Item}]; right != 0 {
 			replacement = replacements[position{n.Type, right}]
 		}
-		// Within one account, a single new owner is all that a move needs. Elsewhere the
-		// resource itself still has to be replaced, whoever claims it.
-		handed := within && len(n.OtherStates) == 1 && len(n.States) == 0 && !n.any("unsupported", "state_not_supplied")
+		// The other states claim it by account and region. If both sides scan the
+		// same ones, their own row for the resource has the claims instead.
+		step.NewOwners = int32(len(n.OtherStates)) //nolint:gosec // The size limit of a review bounds its states.
+		unsupported := n.any("unsupported")
+		if there, ok := ahead[int32(i)]; ok && within {
+			m := &r.Destination.Nodes[there]
+			step.NewOwners += int32(len(m.States)) //nolint:gosec // as above
+			if m.any("duplicate_ownership") {
+				step.NewOwners = max(step.NewOwners, 2)
+			}
+			unsupported = unsupported || m.any("unsupported")
+		}
+		// Within one account, a single new owner is all that a move needs. Elsewhere
+		// the resource itself still has to be replaced, whoever claims it.
+		handed := within && step.NewOwners == 1 && len(n.States) == 0 && !unsupported && !n.any("state_not_supplied")
 		if !n.home() {
 			step.Status = External
 			if replacement != nil {
@@ -477,11 +489,13 @@ func (s *Sequence) classify(r *Report, at func(int) (int32, bool)) {
 		default:
 			step.Status = Remaining
 		}
-		if len(n.OtherStates) > 0 {
-			step.Retirement |= OwnedByDestination
-		}
 		switch {
-		case handed:
+		case step.NewOwners > 0:
+			// Whatever else is open, nobody should create it a second time.
+			step.Retirement |= OwnedByDestination
+			if replacement != nil && !replacement.owned() {
+				step.Retirement |= ReplacementNotOwned
+			}
 		case replacement == nil && n.any("insufficient_discovery"):
 			step.Retirement |= ReplacementUnseen
 		case replacement == nil:
@@ -509,7 +523,7 @@ func (s *Sequence) classify(r *Report, at func(int) (int32, bool)) {
 }
 
 // cross records dependencies on anything that does not move along.
-func (s *Sequence) cross(r *Report, verified, inferred digraph, opposite func(int) (int32, bool)) {
+func (s *Sequence) cross(r *Report, verified, inferred digraph, ahead map[int32]int32, opposite func(int) (int32, bool)) {
 	count := func(destination, guess bool, kind string, from, to *Node) {
 		s.Crossings[Crossing{Destination: destination, Kind: kind, CrossAccount: accountOf(from) != accountOf(to),
 			From: typeOf(from), To: typeOf(to), Inferred: guess}]++
@@ -566,7 +580,6 @@ func (s *Sequence) cross(r *Report, verified, inferred digraph, opposite func(in
 			count(true, guess, kind, consumer, &r.Nodes[source])
 		}
 	}
-	ahead := sameObjects(r, r.Destination, (*Node).home)
 	for i := range r.Nodes {
 		from := int32(i)
 		_, both := ahead[from]
@@ -736,52 +749,57 @@ func (n *Node) Owner(destination bool) string {
 	return "none"
 }
 
-// Transfer is a resource whose owner changed between two reviews.
-type Transfer struct {
-	Destination   bool
-	Node          *Node // in the current review
-	Before, After string
+// Owner adds what the destination scan of the same account shows.
+func (step *Step) Owner(n *Node) string {
+	owner := n.Owner(false)
+	switch {
+	case owner != "none":
+	case step.NewOwners == 1:
+		return "destination"
+	case step.NewOwners > 1:
+		return "several"
+	}
+	return owner
 }
 
-// Transfers finds the owners before and after each reported ownership change.
+// Transfer is a resource whose owner changed between two reviews, by its
+// positions in the nodes of its side.
+type Transfer struct {
+	Destination   bool
+	Before, After int
+}
+
+// Transfers finds the resources of each reported ownership change.
 func (p Progress) Transfers(before, after *Report) []Transfer {
 	type target struct {
 		destination bool
 		key         string
 	}
-	owners := make(map[target]string)
+	changed := make(map[target]int)
 	for _, e := range p.Events {
 		if e.Kind == "ownership_changed" && e.Key != "" {
-			owners[target{e.Side == "destination", e.Key}] = ""
+			changed[target{e.Side == "destination", e.Key}] = -1
 		}
 	}
-	if len(owners) == 0 {
+	if len(changed) == 0 {
 		return nil
 	}
-	each := func(r *Report, visit func(target, *Node)) {
+	each := func(r *Report, visit func(target, int)) {
 		for i, side := range []*Report{r, r.Destination} {
 			for j := range side.Nodes {
-				n := &side.Nodes[j]
-				at := target{i == 1, n.Key}
-				if _, ok := owners[at]; ok && n.Item != 0 {
-					visit(at, n)
+				at := target{i == 1, side.Nodes[j].Key}
+				if _, ok := changed[at]; ok && side.Nodes[j].Item != 0 {
+					visit(at, j)
 				}
 			}
 		}
 	}
-	each(before, func(at target, n *Node) { owners[at] = n.Owner(at.destination) })
+	each(before, func(at target, i int) { changed[at] = i })
 	var list []Transfer
-	each(after, func(at target, n *Node) {
-		list = append(list, Transfer{at.destination, n, owners[at], n.Owner(at.destination)})
-	})
-	sorting.Func(list, func(a, b Transfer) int {
-		if a.Destination != b.Destination {
-			if b.Destination {
-				return -1
-			}
-			return 1
+	each(after, func(at target, i int) {
+		if changed[at] >= 0 {
+			list = append(list, Transfer{at.destination, changed[at], i})
 		}
-		return cmp.Compare(a.Node.Number, b.Node.Number)
 	})
 	return list
 }

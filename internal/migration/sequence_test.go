@@ -164,7 +164,7 @@ func TestRetirementBlockers(t *testing.T) {
 	claimed := single(func(r *Report) {
 		r.Matches, r.Nodes[0].States, r.Nodes[0].OtherStates, r.Nodes[0].Reasons = nil, nil, []int{1}, []string{"other_side_owner"}
 	})
-	check("claimed across accounts", claimed, OwnedByDestination|NoReplacement|UnclearOwner)
+	check("claimed across accounts", claimed, OwnedByDestination|UnclearOwner)
 	if step := sequence(t, claimed).Steps[0]; step.Status != Remaining {
 		t.Errorf("a claim from another account does not move anything: %+v", step)
 	}

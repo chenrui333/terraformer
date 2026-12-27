@@ -33,7 +33,7 @@
         "groups": ["api", "delegation", "web"],
         "manual_coordination": {"web": "unclear_owner", "api": "unclear_owner", "delegation": "unclear_owner"},
         "retirement_blockers": {"zone": "needed_by_source", "web": "unclear_owner no_replacement",
-          "api": "unclear_owner no_replacement owned_by_destination", "delegation": "unclear_owner no_replacement"}}
+          "api": "unclear_owner owned_by_destination", "delegation": "unclear_owner no_replacement"}}
     },
     {
       "name": "records-copied", "review": 3, "diff": 3,

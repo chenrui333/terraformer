@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -426,5 +427,65 @@ func TestExternalResourcesAreNotFree(t *testing.T) {
 	}
 	if text := run(t, 0, "assess", "--as-of", asOf, "--manifest", path, "--format", "markdown"); !strings.Contains(text, "| 0 of 1 resource held back. Another party manages 1 more") {
 		t.Error(text)
+	}
+}
+
+// handover describes one account in which both scans show the same networks.
+func handover(t *testing.T, source, destination []object) string {
+	e := evidence{t, t.TempDir()}
+	m := object{"version": 1}
+	for name, states := range map[string][]object{"source": source, "destination": destination} {
+		side := object{"inventory": "canary-" + name + ".json"}
+		e.write("canary-"+name+".json", snapshot(leftAccount, "2027-03-10", leftIDs...))
+		var files, bindings []string
+		for i, s := range states {
+			files = append(files, filepath.Base(e.write(fmt.Sprintf("canary-%s-%d.tfstate", name, i), s)))
+			bindings = append(bindings, fmt.Sprintf("%d:aws:%s:us-east-1", i+1, leftAccount))
+		}
+		if len(files) > 0 {
+			side["states"], side["bindings"] = files, bindings
+		}
+		m[name] = side
+	}
+	return e.write("canary-manifest.json", m)
+}
+
+func TestStateHandoverWithinOneAccount(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		source, destination []object
+		owner, status       string
+		coordination        string
+	}{
+		{"finished", []object{state("old")}, []object{state("new", leftIDs...)}, "destination", "destination_owned", ""},
+		{"not started", []object{state("old", leftIDs...)}, []object{state("new")}, "source", "remaining", ""},
+		{"both claim it", []object{state("old", leftIDs...)}, []object{state("new", leftIDs...)}, "both", "remaining", "unclear_owner"},
+		{"two new owners", []object{state("old")}, []object{state("new", leftIDs...), state("other", leftIDs...)}, "several", "remaining", "unclear_owner"},
+		{"source state unknown", nil, []object{state("new", leftIDs...)}, "unknown", "remaining", "unclear_owner"},
+		{"nobody", []object{state("old")}, []object{state("new")}, "none", "remaining", "unclear_owner"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := handover(t, tc.source, tc.destination)
+			p := plan(t, path).Plan
+			if len(p.Resources) != 2 {
+				t.Fatalf("%+v", p.Resources)
+			}
+			owned := !slices.Contains([]string{"source", "none"}, tc.owner)
+			for _, r := range p.Resources {
+				if r.Owner != tc.owner || r.Status != tc.status || strings.Join(r.Coordination, " ") != tc.coordination ||
+					slices.Contains(r.Retirement, "owned_by_destination") != owned || owned && slices.Contains(r.Retirement, "no_replacement") {
+					t.Errorf("%+v", r)
+				}
+			}
+			for _, format := range []string{"markdown", "html"} {
+				out := run(t, 0, "assess", "--as-of", asOf, "--manifest", path, "--format", format)
+				if format == "markdown" && owned && strings.Contains(out, "Create the replacement") {
+					t.Error("advises to create what a state already owns")
+				}
+				if tc.owner == "destination" && format == "markdown" && (!strings.Contains(out, "| What already has a destination owner? | 2 of 2 resources |") || strings.Contains(out, "No supplied state owns")) {
+					t.Error(out)
+				}
+			}
+		})
 	}
 }

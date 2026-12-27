@@ -303,7 +303,8 @@ reads the same evidence as the rest of the verdict. It is not an execution plan,
 never says that applying or deleting anything is harmless.
 
 * **Waves.** Prerequisites come first. A resource waits for the wave of everything that
-  it needs. Resources whose replacement has an owner need no wave. Neither do resources
+  it needs. Resources whose replacement has an owner need no wave, and neither do those that
+  a destination state took over within the same account and region. The same goes for resources
   that an active decision keeps (any classification except `dual_running` and `manual`)
   or that another party manages.
 * **Groups.** No verified dependency leads from one group to another, so different people
@@ -338,7 +339,7 @@ These reasons explain why a resource needs manual coordination or cannot be reti
 | `recorded_decision` | An active decision covers it. |
 | `replacement_not_observed` | A scan is incomplete, so the replacement may already exist. Do not create it twice. |
 | `no_replacement`, `replacement_not_owned`, `replacement_has_findings` | It has no mapped replacement, or that one lacks a single owner or has blockers. |
-| `owned_by_destination` | A destination state claims this very resource. |
+| `owned_by_destination` | A destination state claims this very resource. Do not delete it or create it again. |
 | `needed_by_source`, `needed_by_destination` | A source or destination resource needs it, even if that one is already replaced. Retire consumers first. |
 
 A resource without such a reason still needs a person to check traffic, data and users.
