@@ -6,10 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
 
 	"github.com/chenrui333/terraformer/terraformutils"
+	"github.com/chenrui333/terraformer/terraformutils/importreport"
 	terraformerVersion "github.com/chenrui333/terraformer/version"
 	"github.com/keycloak/terraform-provider-keycloak/keycloak"
 )
@@ -87,7 +87,7 @@ func (g *RealmGenerator) InitResources() error {
 		}
 		authenticationFlows = withoutBuiltins(g, realm.Realm, "authentication_flow", authenticationFlows,
 			func(flow *keycloak.AuthenticationFlow) string { return flow.Id },
-			func(flow *keycloak.AuthenticationFlow) bool { return flow.BuiltIn })
+			func(flow *keycloak.AuthenticationFlow) importreport.Reason { return providerManaged(flow.BuiltIn) })
 		g.Resources = append(g.Resources, g.createAuthenticationFlowResources(authenticationFlows)...)
 
 		// For each authentication flow, get subFlow, execution and execution config resources
@@ -243,7 +243,7 @@ func (g *RealmGenerator) InitResources() error {
 		}
 		realmScopes = withoutBuiltins(g, realm.Realm, "openid_client_scope", realmScopes,
 			func(scope *keycloak.OpenidClientScope) string { return scope.Id },
-			func(scope *keycloak.OpenidClientScope) bool { return slices.Contains(builtinScopes, scope.Name) })
+			builtinScope)
 		g.Resources = append(g.Resources, g.createScopeResources(realm.Realm, realmScopes)...)
 
 		// Get open id clients
@@ -257,7 +257,9 @@ func (g *RealmGenerator) InitResources() error {
 		}
 		realmClients = withoutBuiltins(g, realm.Realm, "openid_client", realmClients,
 			func(client *keycloak.OpenidClient) string { return client.Id },
-			func(client *keycloak.OpenidClient) bool { return builtinClient(realm.Realm, client.ClientId) })
+			func(client *keycloak.OpenidClient) importreport.Reason {
+				return providerManaged(builtinClient(realm.Realm, client.ClientId))
+			})
 		g.Resources = append(g.Resources, g.createOpenIDClientResources(realmClients)...)
 
 		// For each open id client, get resources
@@ -316,7 +318,9 @@ func (g *RealmGenerator) InitResources() error {
 
 		realmRoles = withoutBuiltins(g, realm.Realm, "role", realmRoles,
 			func(role *keycloak.Role) string { return role.Id },
-			func(role *keycloak.Role) bool { return builtinRealmRole(realm.Realm, role.Name) })
+			func(role *keycloak.Role) importreport.Reason {
+				return providerManaged(builtinRealmRole(realm.Realm, role.Name))
+			})
 
 		// Set ContainerId of the roles, for realm = "", for open id clients = "_" + client.ClientId
 		// and get roles resources

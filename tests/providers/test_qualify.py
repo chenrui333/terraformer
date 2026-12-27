@@ -128,6 +128,19 @@ class SensitiveDecisionTest(unittest.TestCase):
                     for path, decision in paths.items():
                         self.assertIn(f'| `{decision}` |', guide, f'{kind}.{path}: undocumented decision')
 
+    def test_guide_counts_the_tested_types(self):
+        guide = (HERE.parent.parent / 'docs' / 'provider-architecture.md').read_text()
+        table = guide.partition('### Reviewed releases')[2].partition('\n## ')[0]
+        rows = {}
+        for line in table.splitlines():
+            cells = [cell.strip() for cell in line.strip('|').split('|')]
+            if len(cells) == 5 and cells[0].startswith('`'):
+                rows[cells[0].strip('`')] = (cells[2], int(cells[3]), re.findall(r'(\d+) types with', cells[4]))
+        providers = json.loads((HERE / 'pins.json').read_text())
+        self.assertEqual(rows, {name: (pin['version'], sum(claim == 'P' for claim in pin.get('families', {}).values()),
+                                       [str(len(pin['opt_in']['types']))] if 'opt_in' in pin else [])
+                                for name, pin in providers.items()})
+
     def test_cleared_values_plan_no_change(self):
         table = json.loads(DECISIONS.read_text())
         providers = json.loads((HERE / 'pins.json').read_text())
