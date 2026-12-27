@@ -258,7 +258,7 @@ func (run *importRun) hold(plan *ImportPlan, provider terraformutils.ProviderGen
 	}
 	part, err := run.held.store(plan.ImportedResource)
 	if err != nil {
-		return fmt.Errorf("cannot hold the import on disk; check the free space or set TMPDIR: %w", err)
+		return plan.publicationFailed(report, scope, fmt.Errorf("cannot hold the import on disk; check the free space or set TMPDIR: %w", err))
 	}
 	plan.ImportedResource = nil
 	if last := provider.GetService(); last != nil {
@@ -268,7 +268,7 @@ func (run *importRun) hold(plan *ImportPlan, provider terraformutils.ProviderGen
 	with := func(step func() error) func() error {
 		return func() (err error) {
 			if plan.ImportedResource, err = run.held.load(part); err != nil {
-				return fmt.Errorf("cannot read the held import: %w", err)
+				return plan.publicationFailed(report, scope, fmt.Errorf("cannot read the held import: %w", err))
 			}
 			defer func() { plan.ImportedResource = nil }()
 			return step()
