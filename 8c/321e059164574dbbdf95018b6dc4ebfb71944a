@@ -1,0 +1,18 @@
+docs/import-outcome.md
+  h_9df9c32c3f321d 44-50,165
+terraformutils/terraformoutput/preflight.go
+  h_9df9c32c3f321d 9,11,35,37,44,75-80
+terraformutils/terraformoutput/preflight_test.go
+  h_9df9c32c3f321d 60-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8c321e059164574dbbdf95018b6dc4ebfb71944a",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
