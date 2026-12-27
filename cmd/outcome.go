@@ -5,6 +5,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 
@@ -144,6 +145,9 @@ func (run *importRun) publishPending() error {
 		}
 		return fmt.Errorf("nothing was published: %w", err)
 	}
+	if warning := terraformoutput.SpaceWarning(run.needs); warning != "" {
+		log.Println(warning)
+	}
 	for i, scope := range pending {
 		pending[i] = pendingScope{} // free the resources of the scope
 		if err := scope.publish(); err != nil {
@@ -227,14 +231,7 @@ func explainPostProcessing(report *importreport.Report, provider any) {
 
 // claimOutputs refuses a scope that would write to a folder of an earlier one.
 // Both folders can still be empty, so their own checks do not see it.
-func (run *importRun) claimOutputs(plan *ImportPlan, provider terraformutils.ProviderGenerator) error {
-	paths := []string{plan.planFolder(provider)}
-	if !plan.Options.Plan {
-		paths = paths[:0]
-		for _, generation := range plan.destinations(provider) {
-			paths = append(paths, generation.Path)
-		}
-	}
+func (run *importRun) claimOutputs(paths []string) error {
 	if run.outputs == nil {
 		run.outputs = make(map[string]bool)
 	}
@@ -253,13 +250,29 @@ func (run *importRun) claimOutputs(plan *ImportPlan, provider terraformutils.Pro
 
 // hold moves the resources of a scope to disk until every scope is checked.
 func (run *importRun) hold(plan *ImportPlan, provider terraformutils.ProviderGenerator, report *importreport.Report, scope int) error {
-	if err := run.claimOutputs(plan, provider); err != nil {
+	need := terraformoutput.Need{Folders: map[string]terraformoutput.Folder{}}
+	paths := []string{plan.planFolder(provider)}
+	if !plan.Options.Plan {
+		paths = paths[:0]
+		for _, generation := range plan.destinations(provider) {
+			paths = append(paths, generation.Path)
+		}
+	}
+	for _, path := range paths {
+		need.Folders[path] = terraformoutput.Folder{}
+		if earlier := plan.Options.earlier; earlier != nil {
+			need.Folders[path] = earlier.folders[path]
+		}
+	}
+	if err := run.claimOutputs(paths); err != nil {
 		return plan.publicationFailed(report, scope, err)
 	}
 	part, err := run.held.store(plan.ImportedResource)
 	if err != nil {
 		return plan.publicationFailed(report, scope, fmt.Errorf("cannot hold the import on disk; check the free space or set TMPDIR: %w", err))
 	}
+	need.Size = part.length
+	run.needs = append(run.needs, need)
 	plan.ImportedResource = nil
 	if last := provider.GetService(); last != nil {
 		last.SetResources(nil) // the provider keeps its last service
@@ -301,6 +314,16 @@ func (options ImportOptions) beginScope(report *importreport.Report, provider te
 		options.run.command = command
 	}
 	report.BeginScope(provider.GetName(), countIDs(options.Filter, nil), output)
+	if options.run != nil {
+		if options.run.folders == nil {
+			options.run.folders = make(map[int]string)
+		}
+		service := "{service}"
+		if options.Plan {
+			service = "terraformer"
+		}
+		options.run.folders[report.CurrentScope()] = options.folder(provider, service)
+	}
 }
 
 // publicLocation keeps only the placeholders of a path pattern. Other folders

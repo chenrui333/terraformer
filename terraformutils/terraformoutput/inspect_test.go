@@ -4,11 +4,13 @@ package terraformoutput
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -119,6 +121,46 @@ func TestSpaceWarning(t *testing.T) {
 	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
 		if _, free, ok := freeSpace(t.TempDir()); !ok || free <= 0 {
 			t.Errorf("free %d, %v", free, ok)
+		}
+	}
+}
+
+// Any number of imports can start at the same moment. Exactly one is live, and
+// it is whole.
+func TestSimultaneousPublications(t *testing.T) {
+	paths := stagedPaths(t, 2, true)
+	folders, err := Inspect(paths, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := make([]error, 8)
+	var writers sync.WaitGroup
+	for i := range results {
+		writers.Go(func() {
+			generations := batch(paths, fmt.Sprintf("writer%d", i))
+			for j := range generations {
+				folder := folders[paths[j]]
+				generations[j].Since = &folder
+			}
+			results[i] = Publish(t.Context(), generations, nil)
+		})
+	}
+	writers.Wait()
+	winner := -1
+	for i, err := range results {
+		if err == nil {
+			if winner >= 0 {
+				t.Errorf("writers %d and %d both succeeded", winner, i)
+			}
+			winner = i
+		}
+	}
+	if winner < 0 || hasJournal(paths) {
+		t.Fatalf("no winner: %v", results)
+	}
+	for name, data := range generated(t, paths) {
+		if filepath.Base(name) == "same.tf" && !strings.Contains(data, fmt.Sprintf("writer%d", winner)) {
+			t.Errorf("%s is not from writer %d: %s", name, winner, data)
 		}
 	}
 }

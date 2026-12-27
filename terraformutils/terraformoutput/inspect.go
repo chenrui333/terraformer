@@ -41,6 +41,15 @@ func Inspect(paths []string, bucket *BucketState) (map[string]Folder, error) {
 	return folders, nil
 }
 
+// CheckWritable tries to create files and hard links in a folder, or in its
+// closest parent that exists. It leaves nothing behind.
+func CheckWritable(path string) error {
+	if err := tryWrite(existingFolder(path)); err != nil {
+		return fmt.Errorf("cannot write to %s: %w", path, err)
+	}
+	return nil
+}
+
 func inspect(path string) (folder Folder, err error) {
 	info, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {

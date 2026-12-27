@@ -48,6 +48,10 @@
             "required": ["published", "kind", "state", "location"],
             "properties": {
               "published": {"type": "boolean"},
+              "status": {
+                "enum": ["published", "withheld", "failed", "needs-recovery"],
+                "description": "Since v0.23.0. withheld means that Terraformer did not try to write the scope. failed means that discovery, a check or the write failed. In both cases its files are as before. needs-recovery means that this or an earlier import was interrupted: run terraformer recover. If published is also true, the new output is complete."
+              },
               "kind": {"enum": ["configuration", "plan"]},
               "state": {"enum": ["local", "bucket"]},
               "location": {
