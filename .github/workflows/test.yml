@@ -4,6 +4,7 @@ on:
   push:
     branches:
     - main
+    - development-*
   pull_request:
   workflow_dispatch:
   schedule:
@@ -13,8 +14,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' }}
+  # A merge to a development branch replaces the run for the previous one, but
+  # never a dispatched run on the same branch.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main') }}
 
 env:
   GOWORK: off
@@ -216,7 +219,8 @@ jobs:
 
   provider-dependency-preflight-full:
     name: provider dependency preflight (full)
-    if: github.event_name != 'pull_request'
+    # Pull requests already ran these phases for a development branch.
+    if: github.event_name != 'pull_request' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -243,7 +247,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [ubuntu-latest, macos-latest]
+        # Merges to a development branch leave the scarce macOS runners to
+        # main, scheduled and dispatched runs.
+        platform: ${{ fromJSON(github.event_name == 'push' && github.ref != 'refs/heads/main' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest"]') }}
     runs-on: ${{ matrix.platform }}
     env:
       # Exercise the shipped pure-Go binaries, not the macOS external linker.

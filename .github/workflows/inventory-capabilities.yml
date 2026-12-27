@@ -14,7 +14,7 @@ on:
       - 'docs/aws.md'
       - 'docs/inventory-capabilities.md'
   push:
-    branches: [development-018, main]
+    branches: [main, 'development-*']
   workflow_dispatch:
 
 permissions:

@@ -1,8 +1,10 @@
 name: Provider qualification
 
 on:
+  # main runs the functional fixtures a change affects. A development branch
+  # runs what pull requests leave out: the schema sweep, races and Windows.
   push:
-    branches: [main]
+    branches: [main, 'development-*']
     paths:
       - 'providers/**/*.go'
       - 'cmd/*.go'
@@ -32,9 +34,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: provider-qualification-${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   targets:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -53,11 +59,12 @@ jobs:
           echo "selected=$selected" >> "$GITHUB_OUTPUT"
 
   publication:
-    if: github.event_name != 'push' && !inputs.functional && !inputs.provider
+    if: (github.event_name != 'push' || github.ref != 'refs/heads/main') && !inputs.functional && !inputs.provider
     strategy:
       fail-fast: false
       matrix:
-        platform: [ubuntu-latest, macos-latest, windows-latest]
+        # Merges to a development branch leave out the scarce macOS runners.
+        platform: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 30
     steps:
@@ -76,7 +83,7 @@ jobs:
 
   qualify:
     needs: targets
-    if: ${{ !cancelled() && (github.event_name != 'push' || needs.targets.outputs.selected != '') }}
+    if: ${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.targets.outputs.selected != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
@@ -84,6 +91,7 @@ jobs:
       GOWORK: 'off'
       GOFLAGS: -p=2
       TERRAFORMER_EXPORT_INVENTORY: '1'
+      FUNCTIONAL: ${{ inputs.functional || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -96,12 +104,12 @@ jobs:
       - name: Verify module cache
         run: go mod verify
       - name: Export registered resource inventory
-        if: github.event_name != 'push' && !inputs.functional
+        if: env.FUNCTIONAL != 'true'
         run: |
           go test -tags=disable_grpc_modules,grpcnotrace,validator_novalidatefn ./cmd -run '^TestProviderQualificationInventory$' -count=1
           python3 -m unittest discover -s tests/providers -p 'test_*.py'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name != 'push' && !inputs.functional
+        if: env.FUNCTIONAL != 'true'
         with:
           name: provider-inventory
           path: |
@@ -116,7 +124,7 @@ jobs:
           unzip -q terraform.zip terraform
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Compare signed provider schemas
-        if: github.event_name != 'push' && !inputs.functional
+        if: env.FUNCTIONAL != 'true'
         env:
           PROVIDER: ${{ inputs.provider }}
           CANDIDATE: ${{ inputs.candidate }}
@@ -126,7 +134,7 @@ jobs:
           if [[ -n "$CANDIDATE" ]]; then args+=(--candidate "$CANDIDATE"); fi
           python3 tests/providers/qualify.py inventory.json "${args[@]}"
       - name: Run local discovery, refresh and no-change plans
-        if: github.event_name == 'push' || inputs.functional
+        if: env.FUNCTIONAL == 'true'
         env:
           PROVIDER: ${{ needs.targets.outputs.selected || inputs.provider }}
           CANDIDATE: ${{ inputs.candidate }}
