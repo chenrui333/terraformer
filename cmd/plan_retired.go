@@ -84,6 +84,9 @@ func (plan *ImportPlan) checkCredentials() error {
 			filters = append(filters, parsed...)
 		}
 	}
+	if err := terraformutils.CheckFilters(plan.Provider, filters); err != nil {
+		return err
+	}
 	return terraformutils.CheckCredentials(plan.ImportedResource, filters)
 }
 

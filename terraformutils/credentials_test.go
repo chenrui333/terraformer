@@ -91,3 +91,29 @@ func TestCheckCredentialsRejectsUnreadableState(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestFiltersCannotHoldCredentials(t *testing.T) {
+	const secret = credentialtest.Canary
+	for _, tc := range []struct {
+		provider, filter string
+		refused          bool
+	}{
+		{"aws", "Name=client_secret;Value=" + secret, true},
+		{"aws", "Type=cognito_user_pool_client;Name=client_secret;Value=" + secret, true},
+		{"launchdarkly", "Type=project;Name=environments.production.api_key;Value=" + secret, true},
+		{"kubernetes", "Type=secret_v1;Name=data.password;Value=" + secret, true},
+		{"aws", "Name=client_secret", false}, // Only whether it is set.
+		{"aws", "Type=ssm_parameter;Name=type;Value=String", false},
+		{"aws", "Type=cognito_user_pool;Name=client_secret;Value=other", false},
+		{"aws", "cognito_user_pool_client=client", false},
+	} {
+		filters, err := terraformutils.ParseFilter(tc.filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = terraformutils.CheckFilters(tc.provider, filters)
+		if (err != nil) != tc.refused || err != nil && strings.Contains(err.Error(), secret) {
+			t.Errorf("%s: %v", tc.filter, err)
+		}
+	}
+}

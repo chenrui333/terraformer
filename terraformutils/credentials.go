@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/chenrui333/terraformer/internal/credentials"
 	"github.com/chenrui333/terraformer/terraformutils/importreport"
@@ -72,6 +73,25 @@ func CheckCredentials(services map[string][]Resource, filters []ResourceFilter) 
 			}
 			return importreport.WithReason(importreport.ReasonCredential, importreport.Guidance(fmt.Sprintf(
 				"cannot publish %s %q: %s; secure any saved plan, and regenerate it in a new output directory", r.InstanceInfo.Type, r.publicID(rule), reason)))
+		}
+	}
+	return nil
+}
+
+// CheckFilters refuses a filter whose value is a credential, because plans
+// store the filters of an import. The error never has the value.
+func CheckFilters(provider string, filters []ResourceFilter) error {
+	prefix := provider + "_"
+	for _, filter := range filters {
+		if filter.FieldPath == "id" || len(filter.AcceptableValues) == 0 {
+			continue
+		}
+		for _, kind := range credentials.Kinds() {
+			name, ok := strings.CutPrefix(kind, prefix)
+			if ok && filter.IsApplicable(name) && credentials.For(kind).Credential(filter.FieldPath) {
+				return importreport.Guidance(fmt.Sprintf(
+					"cannot filter %s by %s: it is a credential, and plans store filters; filter by another field", kind, filter.FieldPath))
+			}
 		}
 	}
 	return nil

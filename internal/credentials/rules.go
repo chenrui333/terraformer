@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 )
 
@@ -99,6 +100,24 @@ func (r *Rule) Unmarked() []string {
 		return nil
 	}
 	return r.unmarked
+}
+
+// Credential reports a path that always holds a credential, or a value in one.
+// The path can have any key of a map.
+func (r *Rule) Credential(path string) bool {
+	return slices.ContainsFunc(slices.Concat(r.cleared, r.skipped), func(known string) bool {
+		want := strings.Split(strings.ReplaceAll(known, ".*", ""), ".")
+		names := strings.Split(path, ".")
+		if names[0] != want[0] {
+			return false
+		}
+		for _, name := range names {
+			if len(want) != 0 && name == want[0] {
+				want = want[1:]
+			}
+		}
+		return len(want) == 0
+	})
 }
 
 // NotSecret reports a value that the provider marks as sensitive, but that is

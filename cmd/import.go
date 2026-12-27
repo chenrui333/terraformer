@@ -231,6 +231,12 @@ func refreshScope(ctx context.Context, mapping *terraformutils.ProvidersMapping,
 }
 
 func validateImportFilters(provider terraformutils.ProviderGenerator, filters, resources, excludes []string) error {
+	parsed, err := terraformutils.ParseFilters(filters)
+	if err == nil {
+		if err := terraformutils.CheckFilters(provider.GetName(), parsed); err != nil {
+			return err
+		}
+	}
 	if validator, ok := provider.(importFilterValidator); ok {
 		selected, err := filterValidationResources(provider, resources, excludes)
 		if err != nil {
@@ -238,7 +244,6 @@ func validateImportFilters(provider terraformutils.ProviderGenerator, filters, r
 		}
 		return validator.ValidateFilters(filters, selected)
 	}
-	_, err := terraformutils.ParseFilters(filters)
 	return err
 }
 
