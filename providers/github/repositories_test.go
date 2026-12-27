@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/terraformutils"
-	githubAPI "github.com/google/go-github/v93/github"
+	githubAPI "github.com/google/go-github/v94/github"
 )
 
 func TestRepositoryVisibilityConfiguration(t *testing.T) {

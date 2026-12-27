@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	githubAPI "github.com/google/go-github/v93/github"
+	githubAPI "github.com/google/go-github/v94/github"
 )
 
 // writeTeamMembers mimics GraphQL. Without membership:IMMEDIATE it also lists

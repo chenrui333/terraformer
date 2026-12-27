@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	ldapi "github.com/launchdarkly/api-client-go/v26"
+	ldapi "github.com/launchdarkly/api-client-go/v27"
 )
 
 func TestViewRequestsUseSingleStableAPIVersion(t *testing.T) {
