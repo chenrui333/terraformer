@@ -40,7 +40,8 @@ resources than before, an unfinished publication, or a state file that
 Terraformer did not write. If one check fails, it exits 1 and writes nothing.
 
 Some errors can only appear while it writes, for example a full disk, a refused
-upload to a bucket, or a file of yours with the name of a new output file. The
+upload to a bucket, a file of yours with the name of a new output file, or a
+[changed address](#objects-with-the-same-name). The
 command then exits 1, and regions or projects that it already wrote stay.
 
 `terraformer import plan` does not accept `--strict`, because it does not repeat
@@ -116,6 +117,25 @@ Manage the object by hand.
 A failed service always makes an import incomplete, whatever its reason. So does
 an object that you select by ID and that Terraformer leaves out. Its reason has
 `requested`.
+
+## Objects with the same name
+
+If several objects of a type have the same name, Terraformer adds 16 characters to
+each of their addresses, for example `tfer--web-6b86b273ff34fce1`. They depend
+only on the ID. The log shows each old and new address.
+
+An address can therefore change when a second object gets the same name, or when
+it disappears. If the output folder already holds an import with the old address,
+Terraformer refuses to change it and writes nothing. Import into an empty folder,
+then keep the old state in one of these ways:
+
+- Add a `moved` block for each changed address to the new configuration.
+- Run `terraform state mv OLD_ADDRESS NEW_ADDRESS`.
+
+Terraformer sees only the state in its output folder or bucket. If you copied a
+state elsewhere, compare its addresses with the new import yourself, and read the
+plan. A changed address without a move shows as destroy and create. It also
+cannot compare types whose state has no `id`.
 
 ## Limits
 

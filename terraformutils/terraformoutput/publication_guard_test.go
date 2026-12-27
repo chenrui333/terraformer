@@ -5,9 +5,12 @@ package terraformoutput
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -146,6 +149,56 @@ func TestPublicationRejectsIncompleteOwnership(t *testing.T) {
 		t.Error("accepted an owner record that recovery cannot restore")
 	}
 	assertAbsent(t, dir, "after.tf", stateName)
+}
+
+func TestPublicationKeepsAddressesOfNamesakes(t *testing.T) {
+	const digest = "-6b86b273ff34fce1"
+	generation := func(dir string, names map[string]string) Generation { // name to ID
+		g := testGeneration(dir, "main")
+		g.Counts = map[string]int{"items": len(names)}
+		g.Render = func(stage string) ([]byte, error) {
+			var state, config []string
+			for _, name := range slices.Sorted(maps.Keys(names)) {
+				state = append(state, fmt.Sprintf(`{"type":"test_item","name":%q,"instances":[{"attributes":{"id":%q}}]}`, name, names[name]))
+				config = append(config, fmt.Sprintf("resource \"test_item\" %q {}", name))
+			}
+			return []byte(`{"version":4,"resources":[` + strings.Join(state, ",") + "]}"), PrintFile(filepath.Join(stage, "main.tf"), []byte(strings.Join(config, "\n")))
+		}
+		return g
+	}
+	one := map[string]string{"web": "1"}
+	two := map[string]string{"web" + digest: "1", "web-d4735e3a265e16ee": "2"}
+	for name, tc := range map[string]struct {
+		before, after map[string]string
+		refused       bool
+	}{
+		"first import":        {nil, two, false},
+		"namesake appears":    {one, two, true},
+		"namesake disappears": {two, map[string]string{"web": "1", "db": "3"}, true},
+		"same names":          {two, map[string]string{"web" + digest: "1", "web-d4735e3a265e16ee": "2", "db": "3"}, false},
+		"renamed object":      {one, map[string]string{"shop": "1"}, false},
+		"replaced object":     {one, map[string]string{"web": "4", "web" + digest: "5"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tc.before != nil {
+				if err := Publish(t.Context(), []Generation{generation(dir, tc.before)}, nil); err != nil {
+					t.Fatal(err)
+				}
+				if tc.refused {
+					defer captureFiles(t, dir, "main.tf", stateName, manifestName)()
+				}
+			}
+			err := Publish(t.Context(), []Generation{generation(dir, tc.after)}, nil)
+			if !tc.refused && err != nil {
+				t.Fatal(err)
+			}
+			if tc.refused && (err == nil || !strings.Contains(err.Error(), "test_item.web"+digest) || !strings.Contains(err.Error(), "terraform state mv")) {
+				t.Fatalf("got %v", err)
+			}
+			assertAbsent(t, dir, journal)
+		})
+	}
 }
 
 func BenchmarkPublicationChanged(b *testing.B) {
