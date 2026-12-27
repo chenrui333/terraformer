@@ -332,10 +332,7 @@ func (g *VPCLatticeGenerator) loadVPCLatticeAuthPolicy(svc *vpclattice.Client, r
 		ResourceIdentifier: &resourceIdentifier,
 	})
 	if err != nil {
-		if vpclatticeOptionalResourceUnavailable(err) {
-			return g.skipOptional("VPC Lattice auth policy", err, "aws_vpclattice_auth_policy")
-		}
-		return err
+		return g.skipVPCLatticePolicy(err, "aws_vpclattice_auth_policy")
 	}
 	if resource, ok := newVPCLatticeAuthPolicyResource(resourceIdentifier, StringValue(output.Policy)); ok {
 		g.Resources = append(g.Resources, resource)
@@ -351,10 +348,7 @@ func (g *VPCLatticeGenerator) loadVPCLatticeResourcePolicy(svc *vpclattice.Clien
 		ResourceArn: &resourceARN,
 	})
 	if err != nil {
-		if vpclatticeOptionalResourceUnavailable(err) {
-			return g.skipOptional("VPC Lattice resource policy", err, "aws_vpclattice_resource_policy")
-		}
-		return err
+		return g.skipVPCLatticePolicy(err, "aws_vpclattice_resource_policy")
 	}
 	if resource, ok := newVPCLatticeResourcePolicyResource(resourceARN, StringValue(output.Policy)); ok {
 		g.Resources = append(g.Resources, resource)
@@ -648,6 +642,22 @@ func awsResourceNameWithLengths(parts ...string) string {
 
 func boolValue(value *bool) bool {
 	return value != nil && *value
+}
+
+// skipVPCLatticePolicy decides what a failed policy read means. The API
+// reference does not say how the service answers for an object without a
+// policy, so a missing object or a failed validation can mean just that. An
+// unknown operation and any other failure cannot.
+//
+//listcheck:allow error a failed validation cannot be told apart from an object without a policy
+func (g *VPCLatticeGenerator) skipVPCLatticePolicy(err error, resourceType string) error {
+	if invalid, ok := errors.AsType[*vpclatticetypes.ValidationException](err); ok && invalid.Reason == vpclatticetypes.ValidationExceptionReasonUnknownOperation {
+		return g.skipUnavailable("VPC Lattice policies", err, resourceType)
+	}
+	if !vpclatticeOptionalResourceUnavailable(err) {
+		return awsDiscoveryError("VPC Lattice policies", err)
+	}
+	return nil
 }
 
 func vpclatticeOptionalResourceUnavailable(err error) bool {

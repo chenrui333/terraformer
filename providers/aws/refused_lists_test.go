@@ -3,6 +3,7 @@
 package aws
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"slices"
@@ -58,6 +59,8 @@ func TestRefusedListsAreReported(t *testing.T) {
 		admins     = `BadRequestException{"message":"the organization management account must do this"}`
 		plans      = `BadRequestException{"message":"malware protection is not supported"}`
 		invalid    = `ValidationException{"message":"not supported for this resource"}`
+		unknown    = `ValidationException{"message":"unknown operation","reason":"unknownOperation"}`
+		denied     = `AccessDeniedException{"message":"not authorized to perform this action"}`
 		hub        = `InvalidAccessException{"Message":"Account is not subscribed to AWS Security Hub"}`
 		noDaemons  = `UnsupportedFeatureException{"message":"not in this region"}`
 		network    = "sn-1"
@@ -83,6 +86,15 @@ func TestRefusedListsAreReported(t *testing.T) {
 	loadLogs := lattice(func(g *VPCLatticeGenerator, svc *vpclattice.Client) error {
 		return g.loadVPCLatticeAccessLogSubscriptions(svc, network)
 	})
+	loadAuth := lattice(func(g *VPCLatticeGenerator, svc *vpclattice.Client) error {
+		return g.loadVPCLatticeAuthPolicy(svc, network)
+	})
+	loadPolicy := lattice(func(g *VPCLatticeGenerator, svc *vpclattice.Client) error {
+		return g.loadVPCLatticeResourcePolicy(svc, networkARN)
+	})
+	loadSettings := guardDuty(func(g *GuardDutyGenerator, svc *guarddutySDKReader) error {
+		return g.loadOrganizationConfiguration(svc, "d")
+	})
 	loadDaemons := func(service AWSService, config aws.Config) error {
 		g := &EcsGenerator{AWSService: service}
 		return g.addECSDaemons((*ecsSDKReader)(ecs.NewFromConfig(config)), ecsClusterReference{arn: "arn:aws:ecs:us-east-1:123456789012:cluster/c", name: "c"}, nil)
@@ -103,14 +115,12 @@ func TestRefusedListsAreReported(t *testing.T) {
 		{"later Security Hub members", securityHub, map[string]string{"/members?": `{"Members":[{"AccountId":"210987654321"}],"NextToken":"2"}`, "/members?2": hub}, "", ""},
 		{"access logs", loadLogs, map[string]string{"/accesslogsubscriptions?": invalid}, importreport.ReasonIncompleteDiscovery, "aws_vpclattice_access_log_subscription"},
 		{"later access logs", loadLogs, map[string]string{"/accesslogsubscriptions?": `{"items":[],"nextToken":"2"}`, "/accesslogsubscriptions?2": invalid}, "", ""},
-		{"auth policy", lattice(func(g *VPCLatticeGenerator, svc *vpclattice.Client) error {
-			return g.loadVPCLatticeAuthPolicy(svc, network)
-		}),
-			map[string]string{"/authpolicy/sn-1?": invalid}, importreport.ReasonIncompleteDiscovery, "aws_vpclattice_auth_policy"},
-		{"resource policy", lattice(func(g *VPCLatticeGenerator, svc *vpclattice.Client) error {
-			return g.loadVPCLatticeResourcePolicy(svc, networkARN)
-		}),
-			map[string]string{"/resourcepolicy/" + networkARN + "?": invalid}, importreport.ReasonIncompleteDiscovery, "aws_vpclattice_resource_policy"},
+		{"auth policy of an unknown operation", loadAuth, map[string]string{"/authpolicy/sn-1?": unknown}, importreport.ReasonUnavailable, "aws_vpclattice_auth_policy"},
+		{"resource policy of an unknown operation", loadPolicy, map[string]string{"/resourcepolicy/" + networkARN + "?": unknown}, importreport.ReasonUnavailable, "aws_vpclattice_resource_policy"},
+		{"denied auth policy", loadAuth, map[string]string{"/authpolicy/sn-1?": denied}, "", ""},
+		{"denied resource policy", loadPolicy, map[string]string{"/resourcepolicy/" + networkARN + "?": denied}, "", ""},
+		{"organization settings", loadSettings, map[string]string{"/detector/d/admin?": admins}, importreport.ReasonUnavailable, "aws_guardduty_organization_configuration"},
+		{"denied organization settings", loadSettings, map[string]string{"/detector/d/admin?": denied}, "", ""},
 		{"daemons", loadDaemons, map[string]string{"ListDaemons": noDaemons}, importreport.ReasonUnavailable, "aws_ecs_daemon"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -124,6 +134,23 @@ func TestRefusedListsAreReported(t *testing.T) {
 				t.Errorf("got %v and skips %v, want %v", err, skips.All(), want)
 			}
 		})
+	}
+}
+
+// The API reference does not say how VPC Lattice answers for an object without
+// a policy, so an answer that may mean that must not mark the import incomplete.
+func TestVPCLatticeObjectWithoutPolicy(t *testing.T) {
+	for _, answer := range []string{
+		`{}`,
+		`ResourceNotFoundException{"message":"no policy"}`,
+		`ValidationException{"message":"no policy","reason":"other"}`,
+	} {
+		service, config, skips := refusals(t, map[string]string{"/authpolicy/sn-1?": answer, "/resourcepolicy/arn?": answer})
+		g := &VPCLatticeGenerator{AWSService: service}
+		svc := vpclattice.NewFromConfig(config)
+		if err := errors.Join(g.loadVPCLatticeAuthPolicy(svc, "sn-1"), g.loadVPCLatticeResourcePolicy(svc, "arn")); err != nil || len(skips.All()) != 0 || len(g.Resources) != 0 {
+			t.Errorf("%s: got %d resources, skips %v and %v, want nothing", answer, len(g.Resources), skips.All(), err)
+		}
 	}
 }
 
