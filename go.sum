@@ -747,8 +747,8 @@ github.com/kylelemons/godebug v1.1.0 h1:RPNrshWIDI6G2gRW9EHilWtl7Z6Sb1BR0xunSBf0
 github.com/kylelemons/godebug v1.1.0/go.mod h1:9/0rRGxNHcop5bhtWyNeEfOS8JIWk580+fNqagV/RAw=
 github.com/labd/commercetools-go-sdk v1.11.0 h1:O+maWjrRyvc/21azPvVC1ESu7GcggJYZ4bHivL/pBZw=
 github.com/labd/commercetools-go-sdk v1.11.0/go.mod h1:436dV1GhfdL0a7k4yOflWUUtTsYUGihsQssrO4j6VXk=
-github.com/launchdarkly/api-client-go/v26 v26.2.0 h1:zjX39aFDvlXFPoiWG2T5cyZro+ZwIUrQtdIT3oQRiIk=
-github.com/launchdarkly/api-client-go/v26 v26.2.0/go.mod h1:FeJGnwxdF9ZzA77120TiD9S1FPyx7+y0q1lg/I2v8qQ=
+github.com/launchdarkly/api-client-go/v27 v27.0.0 h1:uJT9pZOLvWFGR+tGKgBP7BnpyOVqA+HUK1A75YtVGWk=
+github.com/launchdarkly/api-client-go/v27 v27.0.0/go.mod h1:kh+kteIGIFNxyng98Nflq4krT6bA1HBpiL0NJ1smvlI=
 github.com/leodido/go-urn v1.5.0 h1:pLqT2kq1zpHW/1D18QMjMpdtX7cekxqtJJjg5ANyWw0=
 github.com/leodido/go-urn v1.5.0/go.mod h1:9BORnCDhdPBJNDEX+w1bJisa8yOKYi116VeO96s4ifE=
 github.com/lestrrat-go/backoff/v2 v2.0.8 h1:oNb5E5isby2kiro9AgdHLv5N5tint1AnDVVf2E2un5A=
