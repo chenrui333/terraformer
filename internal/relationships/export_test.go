@@ -4,12 +4,35 @@ package relationships
 
 import "slices"
 
+// NodesOf keeps the order and the text of its arguments, valid keys or not.
+func NodesOf(nodes ...Node) Nodes {
+	n := Nodes{scopes: []string{""}, rows: []node{}}
+	for _, row := range nodes {
+		r := node{id: row.Key, status: index32(len(n.ownerships)) << ownershipShift, dependents: index32(row.Dependents)}
+		if row.Unresolved {
+			r.status |= flagUnresolved
+		}
+		n.ownerships = append(n.ownerships, row.Ownership)
+		n.rows = append(n.rows, r)
+	}
+	return n
+}
+
+func (n Nodes) List() []Node {
+	list := make([]Node, n.Len())
+	for i, row := range n.All() {
+		list[i] = row
+	}
+	return list
+}
+
 // position numbers keys by first appearance.
-func position(nodes *[]Node, key string) uint32 {
-	i := slices.IndexFunc(*nodes, func(n Node) bool { return n.Key == key })
+func position(nodes *Nodes, key string) uint32 {
+	list := nodes.List()
+	i := slices.IndexFunc(list, func(n Node) bool { return n.Key == key })
 	if i < 0 {
-		i = len(*nodes)
-		*nodes = append(*nodes, Node{Key: key})
+		i = len(list)
+		*nodes = NodesOf(append(list, Node{Key: key})...)
 	}
 	return index32(i)
 }

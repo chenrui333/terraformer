@@ -22,9 +22,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
-	core "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/metadata"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/pager"
@@ -38,7 +36,7 @@ type KubernetesService struct { //nolint
 
 type clusterClients struct {
 	session   *cluster.Session
-	core      core.CoreV1Interface
+	core      *cluster.Client
 	metadata  metadata.Interface
 	dynamic   dynamic.Interface
 	preferred func() (clusterAPIs, error)
@@ -60,11 +58,7 @@ func newClusterClients() (*clusterClients, error) {
 	if err != nil {
 		return nil, err
 	}
-	typed, err := core.NewForConfigAndClient(config, httpClient)
-	if err != nil {
-		return nil, err
-	}
-	discoveryClient, err := discovery.NewDiscoveryClientForConfigAndClient(config, httpClient)
+	coreClient, err := cluster.NewClientForHTTP(config, httpClient)
 	if err != nil {
 		return nil, err
 	}
@@ -78,11 +72,11 @@ func newClusterClients() (*clusterClients, error) {
 	}
 	return &clusterClients{
 		session:  session,
-		core:     typed,
+		core:     coreClient,
 		metadata: metadataClient,
 		dynamic:  dynamicClient,
 		preferred: sync.OnceValues(func() (clusterAPIs, error) {
-			return kubernetesPreferredResources(discoveryClient)
+			return withoutFailedGroups(cluster.PreferredResources(context.Background(), config, httpClient))
 		}),
 	}, nil
 }

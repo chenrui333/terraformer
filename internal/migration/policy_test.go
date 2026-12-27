@@ -17,7 +17,12 @@ import (
 func TestPolicyEvidence(t *testing.T) {
 	const key = "aws/111111111111/us-east-1/aws_vpc/vpc-11111111"
 	const rule = `{"side":"source","partition":"aws","key":"` + key + `","classification":"retained","owner":"private-team","reason":"private-reason","expires":"2027-03-04","reference":"private-ticket"}`
-	graph := relationships.Report{Nodes: []relationships.Node{{Key: key}}}
+	graph, err := relationships.BuildMigration([]inventory.Snapshot{{Version: 1, Provider: "aws", Account: "111111111111", Region: "us-east-1", Collections: []inventory.Collection{
+		{Type: "aws_vpc", Status: inventory.Complete, Resources: []inventory.Resource{{ID: "vpc-11111111", Ownership: "account"}}},
+	}}})
+	if err != nil || graph.Nodes.Key(0) != key {
+		t.Fatalf("%v: %v", graph, err)
+	}
 	snap := inventory.Snapshot{Region: "us-east-1", Collections: []inventory.Collection{{Type: "aws_vpc", Status: inventory.Complete}}}
 	makeSide := func() Report {
 		return Report{Version: 1, Observation: &Observation{Account: "111111111111", Partition: "aws", Region: "us-east-1", Completed: time.Date(2027, 3, 3, 0, 0, 0, 0, time.UTC)}, Nodes: []Node{{Number: 1, Key: key, Type: "aws_vpc", Item: 1, Reasons: []string{"duplicate_ownership", "configuration_drift"}, Blocked: true}}, Edges: []Edge{{From: 1, To: 1}}, Impact: []int{1}, ExitCode: 6, Reasons: []string{"duplicate_ownership"}, Coverage: []Coverage{{Type: "aws_vpc", Source: "complete", Destination: "complete"}}}

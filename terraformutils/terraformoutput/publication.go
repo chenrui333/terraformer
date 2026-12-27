@@ -45,6 +45,9 @@ type Generation struct {
 	// RenderResources writes configuration and returns the inventory for
 	// streaming state to the reserved root instead of buffering it in Render.
 	RenderResources func(stage string) ([]terraformutils.Resource, error)
+	// Staged runs when the state of these resources is written. Nothing reads
+	// them after that: validation compares the staged files with each other.
+	Staged func()
 }
 
 type manifest struct {
@@ -479,6 +482,9 @@ func (tx *transaction) prepare(ctx context.Context, g Generation, remote bool) e
 	var stateDigest string
 	if g.RenderResources != nil {
 		stateDigest, err = stageState(ctx, files, resources)
+		if g.Staged != nil {
+			g.Staged()
+		}
 		if err == nil {
 			err = index.readStream(ctx, files.FS(), stateDigest)
 		}

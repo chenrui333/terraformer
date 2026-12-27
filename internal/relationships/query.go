@@ -33,12 +33,12 @@ func Explore(snapshots []inventory.Snapshot, extra []Edge, q Query) (Report, err
 
 // Breadth-first layers and key-sorted neighbors break shortest-path ties
 // by the first differing key, independent of input order in either direction.
-func (q Query) traverse(nodes []Node, root, target uint32, neighbors func(uint32) iter.Seq[uint32]) ([]bool, []string, error) {
-	seen := make([]bool, len(nodes))
+func (q Query) traverse(nodes Nodes, root, target uint32, neighbors func(uint32) iter.Seq[uint32]) ([]bool, []string, error) {
+	seen := make([]bool, nodes.Len())
 	seen[root] = true
 	var parent []uint32
 	if q.To != "" {
-		parent = make([]uint32, len(nodes))
+		parent = make([]uint32, nodes.Len())
 	}
 	layer := []uint32{root}
 	var next []uint32
@@ -48,7 +48,7 @@ func (q Query) traverse(nodes []Node, root, target uint32, neighbors func(uint32
 			path := make([]string, depth+1)
 			for i := depth; i >= 0; i-- {
 				seen[target] = true
-				path[i] = nodes[target].Key
+				path[i] = nodes.Key(int(target))
 				target = parent[target]
 			}
 			return seen, path, nil
@@ -77,14 +77,14 @@ func (q Query) traverse(nodes []Node, root, target uint32, neighbors func(uint32
 }
 
 // Keep the immediate evidence for each match, but never expand the scope.
-func (q Query) filter(nodes []Node, back incoming, scope []bool) []bool {
+func (q Query) filter(nodes []node, back incoming, scope []bool) []bool {
 	keep := make([]bool, len(nodes))
 	for i, node := range nodes {
-		if scope != nil && !scope[i] || q.SharedOnly && node.Dependents < 2 || q.UnresolvedOnly && !node.Unresolved {
+		if scope != nil && !scope[i] || q.SharedOnly && node.dependents < 2 || q.UnresolvedOnly && node.status&flagUnresolved == 0 {
 			continue
 		}
 		keep[i] = true
-		for _, consumer := range back.at(index32(i)) {
+		for consumer := range back.all(index32(i)) {
 			if scope == nil || scope[consumer] {
 				keep[consumer] = true
 			}

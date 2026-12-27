@@ -100,31 +100,29 @@ func (r *Report) flag(reason string, code int) {
 // Review requires the same normalized source used by the three analyzers.
 // Context-only nodes are never classified using the source's state evidence.
 func Review(source inventory.Snapshot, graph relationships.Report, owners *adoption.Report, diff comparison.Report, impact string, show bool) (Report, error) {
-	r, index, err := classify(source, graph, owners, diff, show)
+	r, err := classify(source, graph, owners, diff, show)
 	if err != nil {
 		return Report{}, err
 	}
-	if err := r.dependencies(graph, index, impact); err != nil {
+	if err := r.dependencies(graph, impact); err != nil {
 		return Report{}, err
 	}
 	r.finish()
 	return r, nil
 }
 
-func classify(source inventory.Snapshot, graph relationships.Report, owners *adoption.Report, diff comparison.Report, show bool) (Report, map[string]int, error) {
-	r := Report{Version: 1, Nodes: make([]Node, len(graph.Nodes)), Edges: make([]Edge, 0, graph.Edges.Len()), Reasons: []string{}, Changes: []Change{}, Coverage: []Coverage{}}
-	index := make(map[string]int, len(graph.Nodes))
-	for i, n := range graph.Nodes {
-		index[n.Key] = i + 1
+func classify(source inventory.Snapshot, graph relationships.Report, owners *adoption.Report, diff comparison.Report, show bool) (Report, error) {
+	r := Report{Version: 1, Nodes: make([]Node, graph.Nodes.Len()), Edges: make([]Edge, 0, graph.Edges.Len()), Reasons: []string{}, Changes: []Change{}, Coverage: []Coverage{}}
+	for i := range r.Nodes {
 		row := &r.Nodes[i]
-		*row = Node{Number: i + 1, Ownership: cmp.Or(n.Ownership, "unknown"), Dependents: n.Dependents, States: []int{}, Reasons: []string{}}
+		*row = Node{Number: i + 1, Ownership: cmp.Or(graph.Nodes.Ownership(i), "unknown"), Dependents: graph.Nodes.Dependents(i), States: []int{}, Reasons: []string{}}
 		if show {
-			row.Key = n.Key
+			row.Key = graph.Nodes.Key(i)
 		}
-		if n.Dependents > 1 {
+		if row.Dependents > 1 {
 			row.mark("shared")
 		}
-		if n.Unresolved {
+		if graph.Nodes.Unresolved(i) {
 			row.mark("missing_dependency")
 			r.flag("missing_dependency", 3)
 		}
@@ -142,12 +140,12 @@ func classify(source inventory.Snapshot, graph relationships.Report, owners *ado
 		sourceCount += len(positions)
 		for i, res := range c.Resources {
 			id := relationships.Identity{Provider: source.Provider, Account: cmp.Or(res.OwnerAccount, source.Account), Region: source.Region, Type: c.Type, ID: res.ID}
-			n := index[id.Key()]
-			if n == 0 {
-				return Report{}, nil, errors.New("source observation missing from graph")
+			n, ok := graph.Nodes.Find(id.Key())
+			if !ok {
+				return Report{}, errors.New("source observation missing from graph")
 			}
-			positions[i] = n
-			row := &r.Nodes[n-1]
+			positions[i] = n + 1
+			row := &r.Nodes[n]
 			row.Type = c.Type
 			row.Item = i + 1
 			// A direct observation elsewhere cannot make a foreign resource local.
@@ -190,7 +188,7 @@ func classify(source inventory.Snapshot, graph relationships.Report, owners *ado
 	if sourceCount == 0 {
 		r.flag("no_observations", 3)
 	}
-	return r, index, nil
+	return r, nil
 }
 
 func (r *Report) finish() {

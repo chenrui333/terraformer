@@ -268,15 +268,33 @@ was byte-identical.
 | `terraformer version`, `all`, median of 21 | 43.6 ms, 135.1 MiB | 37.7 ms, 108.3 MiB |
 | 100,000-row fresh replay, median of 5 | 2.52 s, 441 MiB | 2.53 s, 388 MiB |
 
-Kubernetes now uses client-go's versioned scheme and metadata lists for
-native resource identity. Dedicated data, taint, default account and
-cluster identity readers still use typed core clients. Dynamic manifest
-and patch readers are unchanged.
+[Run 52069341041](https://github.com/chenrui333/terraformer/actions/runs/52069341041)
+compared the next set of changes the same way, again with byte-identical
+output. Graph rows are for 1,000,000 resources with four links each.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| `all` | 197.11 MiB | 173.73 MiB |
+| Kubernetes only | 38.90 MiB | 24.90 MiB |
+| Helm only | 39.76 MiB | 24.83 MiB |
+| Azure only | 37.01 MiB | 28.40 MiB |
+| `terraformer version`, `all`, median of 41 | 37.1 ms, 108.5 MiB | 32.7 ms, 98.4 MiB |
+| 100,000-row fresh replay, median of 5 | 2.46 s, 325 MiB | 2.22 s, 286 MiB |
+| Dependency graph in memory, median of 5 | 5.78 s, 731 MiB | 4.77 s, 642 MiB |
+| `terraformer-review graph`, median of 5 | 13.1 s, 1,251 MiB | 11.7 s, 1,064 MiB |
+
+Kubernetes and Helm read clusters through `providers/kubernetes/cluster` and
+a fixed table of the kinds that client-go knows. Azure Data Factory and Blob
+storage are read through `azcore`. The typed Kubernetes clients, the Helm SDK
+and those two Azure SDKs link thousands of unused types and methods.
+`TestLargePackagesStayUnlinked` rejects a non-test import of them. Tests still
+compare the cluster readers with client-go.
 
 `bash .github/scripts/check-cluster-readers.sh --compare` measures native
 cluster binaries against v0.16.0 from a full checkout. The probe rejects
-reflective lookup and linked Kubernetes typed-client mutators in the current
-cluster profile. Its symbol table is not part of the installed byte count.
+reflective lookup and any linked Kubernetes API type or typed client in the
+current cluster profile. Its symbol table is not part of the installed byte
+count.
 
 `newrelic` imports only the SDK services it uses. Do not import the SDK's
 aggregate `newrelic` package, which links the `robertkrimen/otto` interpreter.
@@ -322,7 +340,7 @@ rounded up for small allocation counts. The ReplayPublication baseline is from
 **Installed bytes.** Snapshot and tag builds check the verified raw
 executables before the draft job can start. Limits are per target, in MiB
 (1,048,576 bytes), compared before rounding. The table shows the
-baseline and ceiling: [51998532011](https://github.com/chenrui333/terraformer/actions/runs/51998532011)
+baseline and ceiling: [52073077651](https://github.com/chenrui333/terraformer/actions/runs/52073077651)
 for `all`, [50949580354](https://github.com/chenrui333/terraformer/actions/runs/50949580354)
 for the others. Each non-AWS single-provider binary is also capped at 70 MiB
 (largest baseline 61.34 MiB). Medians include AWS but exclude `all`.
@@ -331,10 +349,10 @@ and checksum gates without applying today's ceilings retroactively.
 
 | Target | all | AWS | Median single-provider |
 | --- | ---: | ---: | ---: |
-| darwin/amd64 | 205.56 / 220 | 82.73 / 89 | 22.58 / 24 |
-| darwin/arm64 | 194.30 / 208 | 78.19 / 84 | 21.25 / 23 |
-| linux/amd64 | 196.71 / 210 | 79.20 / 85 | 21.80 / 24 |
-| linux/arm64 | 184.00 / 198 | 74.13 / 80 | 20.31 / 22 |
+| darwin/amd64 | 182.13 / 195 | 82.73 / 89 | 22.58 / 24 |
+| darwin/arm64 | 172.68 / 185 | 78.19 / 84 | 21.25 / 23 |
+| linux/amd64 | 173.73 / 186 | 79.20 / 85 | 21.80 / 24 |
+| linux/arm64 | 163.00 / 175 | 74.13 / 80 | 20.31 / 22 |
 | windows/amd64 | — | 81.55 / 88 | 22.46 / 24 |
 | windows/arm64 | — | 75.45 / 81 | 20.67 / 22 |
 

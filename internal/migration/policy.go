@@ -91,7 +91,7 @@ func (r *Report) ApplyPolicy(input io.Reader, now time.Time, source, destination
 			if n.Item == 0 {
 				continue
 			}
-			t := target{side, g.Nodes[i].Key}
+			t := target{side, g.Nodes.Key(i)}
 			if counts[t] > 0 {
 				selected[t] = match{n.Number, partition, complete[n.Type]}
 			}

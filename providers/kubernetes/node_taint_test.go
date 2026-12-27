@@ -11,11 +11,10 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/kubernetes/fake"
 )
 
 func TestNodeTaintInitResources(t *testing.T) {
-	clientset := fake.NewSimpleClientset(
+	client := coreServer(t, "nodes",
 		&corev1.Node{
 			ObjectMeta: metav1.ObjectMeta{Name: "worker-a"},
 			Spec: corev1.NodeSpec{
@@ -38,7 +37,7 @@ func TestNodeTaintInitResources(t *testing.T) {
 	)
 
 	service := &NodeTaint{}
-	if err := service.initResources(clientset.CoreV1()); err != nil {
+	if err := service.initResources(client); err != nil {
 		t.Fatalf("initResources() error = %v", err)
 	}
 
@@ -82,7 +81,7 @@ func TestNodeTaintInitResources(t *testing.T) {
 }
 
 func TestNodeTaintInitResourcesUsesConfiguredTerraformType(t *testing.T) {
-	clientset := fake.NewSimpleClientset(&corev1.Node{
+	client := coreServer(t, "nodes", &corev1.Node{
 		ObjectMeta: metav1.ObjectMeta{Name: "worker-a"},
 		Spec: corev1.NodeSpec{
 			Taints: []corev1.Taint{{
@@ -94,7 +93,7 @@ func TestNodeTaintInitResourcesUsesConfiguredTerraformType(t *testing.T) {
 	})
 	service := &NodeTaint{TerraformType: "custom_node_taint"}
 
-	if err := service.initResources(clientset.CoreV1()); err != nil {
+	if err := service.initResources(client); err != nil {
 		t.Fatalf("initResources() error = %v", err)
 	}
 

@@ -6,12 +6,12 @@ import statistics
 import sys
 
 
-# MiB: all-in-one, AWS, median single-provider. Runs 51998532011 (all), 50949580354.
+# MiB: all-in-one, AWS, median single-provider. Runs 52073077651 (all), 50949580354.
 LIMITS = {
-    "darwin-amd64": (220, 89, 24),
-    "darwin-arm64": (208, 84, 23),
-    "linux-amd64": (210, 85, 24),
-    "linux-arm64": (198, 80, 22),
+    "darwin-amd64": (195, 89, 24),
+    "darwin-arm64": (185, 84, 23),
+    "linux-amd64": (186, 85, 24),
+    "linux-arm64": (175, 80, 22),
     "windows-amd64": (None, 88, 24),
     "windows-arm64": (None, 81, 22),
 }
