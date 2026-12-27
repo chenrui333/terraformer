@@ -1,0 +1,50 @@
+internal/lazyregexp/lazyregexp.go
+  h_9df9c32c3f321d 37-38,46-49
+providers/azure/blob_list.go
+  h_9df9c32c3f321d 16,33
+providers/datadog/integration_aws_account.go
+  h_9df9c32c3f321d 14,24
+providers/datadog/synthetics_private_location.go
+  h_9df9c32c3f321d 12,19
+providers/github/repository_settings.go
+  h_9df9c32c3f321d 15,29
+providers/gitlab/gitlab_service.go
+  h_9df9c32c3f321d 6,19
+providers/grafana/grafana_service.go
+  h_9df9c32c3f321d 19,71
+providers/ibm/cos.go
+  h_9df9c32c3f321d 17,36-38
+providers/ibm/ibm_provider.go
+  h_9df9c32c3f321d 9,20
+providers/logzio/logzio_provider.go
+  h_9df9c32c3f321d 8,21
+providers/panos/service_v2.go
+  h_9df9c32c3f321d 7-8,42
+providers/vault/vault_service_generator.go
+  h_9df9c32c3f321d 13,65,251
+providers/yandex/yandex_provider.go
+  h_9df9c32c3f321d 9,26
+terraformutils/addresses.go
+  h_9df9c32c3f321d 9-10,13
+terraformutils/hcl.go
+  h_9df9c32c3f321d 18,25-26,173,644
+terraformutils/importreport/outcome.go
+  h_9df9c32c3f321d 13,191
+terraformutils/importreport/reason.go
+  h_9df9c32c3f321d 13,185
+terraformutils/rejected_values.go
+  h_9df9c32c3f321d 15,322
+terraformutils/resource_literals.go
+  h_9df9c32c3f321d 10-11,56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f0cb51e0f771f42514e6ce8fb717f56db745c546",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
