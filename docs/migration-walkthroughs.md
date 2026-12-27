@@ -75,6 +75,12 @@ After the last wave nothing remains to move, but "What holds back retirement" is
 terraformer assess --manifest account-move/3-both-running/assess.json --format markdown
 ```
 
+In the last capture, a private zone of the new account is still attached to the old VPC. The zone is global, so a `context` inventory of the destination shows it. The VPC gets the reason `needed_outside`, and the dependency is listed across the boundary. Expect exit **0**:
+
+```sh
+terraformer assess --manifest account-move/4-zone-still-attached/assess.json --format markdown
+```
+
 ## Replace an EKS cluster
 
 `eks/` replaces a cluster, its node group, an add-on and a target group. The cluster comes before everything that runs in it. IAM roles are global, so they come from a `context` inventory and are listed as dependencies across the boundary. Check that each role exists in the new account first. Expect exit **0**:

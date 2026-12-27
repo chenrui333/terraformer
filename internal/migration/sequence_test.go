@@ -114,7 +114,7 @@ func TestSequenceSkipsWhatDoesNotMove(t *testing.T) {
 	if s.Steps[1].Retirement&RecordedDecision == 0 || s.Steps[3].Retirement&NeededOutside == 0 || s.Steps[4].Retirement != 0 {
 		t.Errorf("%+v", s.Steps)
 	}
-	if len(s.Crossings) != 2 || s.Crossings[Crossing{Kind: CrossStays, From: "aws_vpc", To: "aws_vpc"}] != 1 || s.Crossings[Crossing{Kind: CrossOutside, From: "aws_vpc", To: "aws_vpc"}] != 1 {
+	if len(s.Crossings) != 3 || s.Crossings[Crossing{Kind: CrossConsumer, From: "aws_vpc", To: "aws_vpc"}] != 1 || s.Crossings[Crossing{Kind: CrossStays, From: "aws_vpc", To: "aws_vpc"}] != 1 || s.Crossings[Crossing{Kind: CrossOutside, From: "aws_vpc", To: "aws_vpc"}] != 1 {
 		t.Errorf("%+v", s.Crossings)
 	}
 }
@@ -174,6 +174,39 @@ func TestRetirementBlockers(t *testing.T) {
 		r.Nodes = append(r.Nodes, Node{Number: 2, Key: sourceScope + "aws_lambda_function/x", Stage: 1})
 		r.Edges = []Edge{{From: 2, To: 1}}
 	}), NeededOutside)
+	zone := func(inferred bool) *Report {
+		return single(func(r *Report) {
+			d := r.Destination
+			d.Nodes = append(d.Nodes, Node{Number: 2, Item: 0, Key: "aws/222222222222/global/aws_route53_zone/z", Stage: 2, Ownership: "account"},
+				Node{Number: 3, Key: sourceScope + "aws_vpc/s1", Stage: 1, Ownership: "account"})
+			d.Edges = []Edge{{From: 2, To: 3, Inferred: inferred, CrossAccount: true}}
+		})
+	}
+	check("consumer in the destination context", zone(false), NeededOutside)
+	check("inferred consumer in the destination context", zone(true), PossiblyNeeded)
+	crossing := Crossing{Destination: true, Kind: CrossConsumer, CrossAccount: true, From: "aws_route53_zone", To: "aws_vpc"}
+	if s := sequence(t, zone(false)); len(s.Crossings) != 1 || s.Crossings[crossing] != 1 {
+		t.Errorf("%+v", s.Crossings)
+	}
+	// The source context can show the same consumer. It still counts once.
+	twice := zone(false)
+	twice.Nodes = append(twice.Nodes, Node{Number: 2, Key: "aws/222222222222/global/aws_route53_zone/z", Stage: 2, Ownership: "account"})
+	twice.Edges = []Edge{{From: 2, To: 1, CrossAccount: true}}
+	check("consumer in both contexts", twice, NeededOutside)
+	crossing.Destination = false
+	if s := sequence(t, twice); len(s.Crossings) != 1 || s.Crossings[crossing] != 1 {
+		t.Errorf("%+v", s.Crossings)
+	}
+	// So does a destination resource that the source observes as foreign.
+	seen := single(func(r *Report) {
+		d := r.Destination
+		r.Nodes = append(r.Nodes, Node{Number: 2, Item: 2, Type: "aws_vpc", Key: d.Nodes[0].Key, Ownership: "external", Stage: 1})
+		d.Nodes = append(d.Nodes, Node{Number: 2, Key: sourceScope + "aws_vpc/s1"})
+		r.Edges, d.Edges = []Edge{{From: 2, To: 1}}, []Edge{{From: 1, To: 2}}
+	})
+	if s := sequence(t, seen); len(s.Crossings) != 1 || s.Crossings[Crossing{Destination: true, Kind: CrossOtherSide, CrossAccount: true, From: "aws_vpc", To: "aws_vpc"}] != 1 {
+		t.Errorf("%+v", s.Crossings)
+	}
 	// The consumer has no replacement, so its replaced prerequisite must wait.
 	r := sketch(3, [2]int{2, 1}, [2]int{3, 2})
 	r.replace(1, 1)

@@ -128,6 +128,8 @@ class Capture:
                         link['account'] = ACCOUNTS[at]
                     if link['type'] in GLOBAL:
                         link['region'] = 'global'
+                    elif region == 'global':
+                        link['region'] = REGION
                     row['links'].append(link)
                 if name in view.get('references', {}):
                     row['dependencies'] = [view['references'][name]]
@@ -239,7 +241,7 @@ class Capture:
                 args += [prefix + 'workspaces', f'{side}-workspaces.json']
             contexts = []
             if any(self.objects[n]['type'] not in self.types for n in view['observed']):
-                contexts.append(self.inventory(side, ['aws_iam_role'], 'global'))
+                contexts.append(self.inventory(side, sorted({self.objects[n]['type'] for n in view['observed']} - set(self.types)), 'global'))
             if view.get('opposite_context'):
                 contexts.append(self.inventory(other(side), self.types, self.region))
             for number, snapshot in enumerate(contexts, 1):

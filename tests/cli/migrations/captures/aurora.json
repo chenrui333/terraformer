@@ -98,7 +98,7 @@
         "shared": "params key cluster",
         "groups": ["snapshot", "writer", "reader"],
         "inferred": ["snapshot > cluster: no_change"],
-        "retirement_blockers": {"params": "needed_by_source", "key": "needed_by_source", "cluster": "possibly_needed",
+        "retirement_blockers": {"params": "needed_by_source", "key": "needed_by_source", "cluster": "needed_by_source possibly_needed",
           "snapshot": "replacement_has_findings needed_by_destination"},
         "verified_boundary": ["destination: aws_db_cluster_snapshot > aws_db_cluster_snapshot: other_side, cross-account (1)"],
         "ownership_changes": ["destination.snapshot: none > destination"]}

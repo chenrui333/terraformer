@@ -256,7 +256,9 @@ resources move together. Confirm them before you rely on the order.
 
 A **boundary** dependency leads to something that does not move along: a resource on the
 other side, one that a decision keeps, one of another owner or from a `context`
-inventory, or one that no inventory contains.
+inventory, or one that no inventory contains. It also includes the reverse: a resource
+of another owner, or from a `context` inventory of either side, that needs a source
+resource.
 
 The `stage` numbers in a private report are different. They also count inferred
 dependencies and resources that have already moved.

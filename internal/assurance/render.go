@@ -295,6 +295,7 @@ var kinds = map[string]string{
 	migration.CrossStays:      "kept in the source by a decision",
 	migration.CrossUnresolved: "that no inventory contains",
 	migration.CrossOutside:    "of another owner or from a context inventory",
+	migration.CrossConsumer:   "in the source. The one that needs it belongs to another owner or a context inventory",
 }
 
 func boundary(b Boundary) string {

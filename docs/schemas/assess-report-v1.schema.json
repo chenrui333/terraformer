@@ -322,8 +322,8 @@
         "properties": {
           "side": {"$ref": "#/$defs/side", "description": "The side of the resource that needs the other."},
           "kind": {
-            "enum": ["other_side", "stays", "unresolved", "outside"],
-            "description": "outside: of another owner, or in a context inventory."
+            "enum": ["other_side", "stays", "unresolved", "outside", "outside_consumer"],
+            "description": "Where the needed resource is. outside: of another owner, or in a context inventory. outside_consumer: in the source, needed by such a resource."
           },
           "from_type": {"$ref": "#/$defs/type"},
           "to_type": {"$ref": "#/$defs/type"},

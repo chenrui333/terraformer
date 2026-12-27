@@ -98,6 +98,8 @@ const (
 	CrossStays      = "stays"
 	CrossUnresolved = "unresolved"
 	CrossOutside    = "outside"
+	// The consumer, not the prerequisite, is outside the review.
+	CrossConsumer = "outside_consumer"
 )
 
 // Sequence is a candidate order for reviewing what still has to move. Only
@@ -287,8 +289,8 @@ func sameScope(a, b *Report) bool {
 	return x == nil || y == nil || x.Account == y.Account && x.Region == y.Region
 }
 
-// sameObjects finds nodes of a that stand for a resource which b itself holds.
-func sameObjects(a, b *Report) map[int32]int32 {
+// sameObjects finds nodes of a that stand for a chosen resource of b.
+func sameObjects(a, b *Report, choose func(*Node) bool) map[int32]int32 {
 	overlap := sameScope(a, b)
 	index := make(map[string]int32)
 	scopes := make(map[string]bool)
@@ -304,10 +306,10 @@ func sameObjects(a, b *Report) map[int32]int32 {
 	for i := range b.Nodes {
 		n := &b.Nodes[i]
 		// Skip the conversion for scopes and types that a never mentions.
-		if !n.home() || n.Type != "aws_dynamodb_global_table" && !scopes[n.Key[:strings.LastIndexByte(n.Key, '/')+1]] {
+		if n.Key == "" || !choose(n) || typeOf(n) != "aws_dynamodb_global_table" && !scopes[n.Key[:strings.LastIndexByte(n.Key, '/')+1]] {
 			continue
 		}
-		if at, ok := index[physicalKey(n.Key, n.Type)]; ok {
+		if at, ok := index[physicalKey(n.Key, typeOf(n))]; ok {
 			same[at] = int32(i)
 		}
 	}
@@ -453,7 +455,59 @@ func (s *Sequence) cross(r *Report, verified, inferred digraph, opposite func(in
 		s.Crossings[Crossing{Destination: destination, Kind: kind, CrossAccount: accountOf(from) != accountOf(to),
 			From: typeOf(from), To: typeOf(to), Inferred: guess}]++
 	}
-	ahead := sameObjects(r, r.Destination)
+	// Pairs of source nodes whose dependency the destination already counted.
+	counted := make(map[[2]int32]bool)
+	back := sameObjects(r.Destination, r, (*Node).home)
+	// Consumers that the source review shows without holding them.
+	elsewhere := make(map[int32]int32)
+	for at, there := range sameObjects(r, r.Destination, func(*Node) bool { return true }) {
+		if !r.Nodes[at].home() {
+			elsewhere[there] = at
+		}
+	}
+	seen := make(map[[2]int32]bool)
+	// A verified reference is stronger than an inferred one for the same pair.
+	for _, guess := range []bool{false, true} {
+		for _, e := range r.Destination.Edges {
+			from, ok := opposite(e.From)
+			to, found := opposite(e.To)
+			source, needed := back[to]
+			if e.Inferred != guess || !ok || !found || !needed || seen[[2]int32{from, to}] {
+				continue
+			}
+			seen[[2]int32{from, to}] = true
+			consumer, target := &r.Destination.Nodes[from], &s.Steps[source]
+			at, held := back[from]
+			own := held
+			if !held {
+				at, held = elsewhere[from]
+			}
+			if held && (at == source || guess && verified.has(at, source)) {
+				continue
+			}
+			kind, reason := CrossOtherSide, NeededByDestination
+			switch {
+			case own:
+				reason = NeededBySource
+			case !consumer.home():
+				kind, reason = CrossConsumer, NeededOutside
+			}
+			if guess {
+				reason = PossiblyNeeded
+			} else if !own {
+				target.wait(OutsideConsumer)
+			}
+			target.Retirement |= reason
+			if own || held && kind == CrossConsumer && (verified.has(at, source) || inferred.has(at, source)) {
+				continue // the source side lists it
+			}
+			if held {
+				counted[[2]int32{at, source}] = true
+			}
+			count(true, guess, kind, consumer, &r.Nodes[source])
+		}
+	}
+	ahead := sameObjects(r, r.Destination, (*Node).home)
 	for i := range r.Nodes {
 		from := int32(i)
 		_, both := ahead[from]
@@ -469,6 +523,9 @@ func (s *Sequence) cross(r *Report, verified, inferred digraph, opposite func(in
 				}
 			}
 			if step.Status.outside() {
+				if !target.Status.outside() && !counted[[2]int32{from, to}] {
+					count(false, guess, CrossConsumer, &r.Nodes[from], n)
+				}
 				return
 			}
 			if guess {
@@ -501,34 +558,6 @@ func (s *Sequence) cross(r *Report, verified, inferred digraph, opposite func(in
 			if !verified.has(from, to) {
 				visit(to, true)
 			}
-		}
-	}
-	back := sameObjects(r.Destination, r)
-	if len(back) == 0 {
-		return
-	}
-	seen := make(map[[2]int32]bool)
-	// A verified reference is stronger than an inferred one for the same pair.
-	for _, guess := range []bool{false, true} {
-		for _, e := range r.Destination.Edges {
-			from, ok := opposite(e.From)
-			to, found := opposite(e.To)
-			if e.Inferred != guess || !ok || !found || seen[[2]int32{from, to}] {
-				continue
-			}
-			source, crosses := back[to]
-			if _, both := back[from]; !crosses || both || r.Destination.Nodes[from].Item == 0 {
-				continue
-			}
-			seen[[2]int32{from, to}] = true
-			target := &s.Steps[source]
-			if guess {
-				target.Retirement |= PossiblyNeeded
-			} else {
-				target.Retirement |= NeededByDestination
-				target.wait(OutsideConsumer)
-			}
-			count(true, guess, CrossOtherSide, &r.Destination.Nodes[from], &r.Nodes[source])
 		}
 	}
 }

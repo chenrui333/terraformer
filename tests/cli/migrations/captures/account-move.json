@@ -26,7 +26,8 @@
                "config": {"fifo_queue": "false", "max_receive_count": "3", "visibility_timeout_seconds": "60", "message_retention_seconds": "1209600",
                 "delay_seconds": "900", "max_message_size": "262144", "receive_wait_time_seconds": "0", "encryption": "SSE-SQS", "content_based_deduplication": "(not set)"}},
     "notices": {"type": "aws_sns_topic", "source": "arn:aws:sns:us-east-1:111111111111:demo-notices",
-                "destination": "arn:aws:sns:us-east-1:222222222222:demo-notices", "config": {"fifo_topic": "false"}}
+                "destination": "arn:aws:sns:us-east-1:222222222222:demo-notices", "config": {"fifo_topic": "false"}},
+    "private-zone": {"type": "aws_route53_zone", "destination": "Z22222222", "links": ["vpc:@source.net"], "config": {"private": "true"}}
   },
   "captures": [
     {
@@ -98,6 +99,24 @@
         "retirement_blockers": {"net": "needed_by_source", "firewall": "possibly_needed", "key": "needed_by_source",
           "ledger": "recorded_decision replacement_has_findings", "jobs": "replacement_has_findings needed_by_source",
           "parked": "replacement_has_findings needed_by_source"}}
+    },
+    {
+      "name": "zone-still-attached", "review": 3, "diff": 3,
+      "assess": {"readiness": "incomplete", "change": "changed", "fail": "new-blockers unreviewed-changes blockers incomplete-evidence"},
+      "destination": {"observed": ["net", "private", "firewall", "key", "ledger", "jobs", "parked", "notices", "private-zone"],
+                      "opposite_context": true},
+      "blocked": {"source.ledger": "inferred_dependency", "source.jobs": "cycle", "source.parked": "cycle", "destination.ledger": "inferred_dependency",
+                  "destination.jobs": "cycle", "destination.parked": "cycle"},
+      "plan": {
+        "destination_owned": "net private firewall key ledger jobs parked notices",
+        "shared": "net",
+        "groups": ["key ledger", "firewall", "notices", "jobs parked", "private"],
+        "together": ["jobs parked"],
+        "inferred": ["ledger > firewall: no_change"],
+        "retirement_blockers": {"net": "needed_by_source needed_outside", "firewall": "possibly_needed", "key": "needed_by_source",
+          "ledger": "replacement_has_findings", "jobs": "replacement_has_findings needed_by_source",
+          "parked": "replacement_has_findings needed_by_source"},
+        "verified_boundary": ["destination: aws_route53_zone > aws_vpc: outside_consumer, cross-account (1)"]}
     }
   ]
 }
