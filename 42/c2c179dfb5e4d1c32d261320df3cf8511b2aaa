@@ -1,0 +1,132 @@
+.github/scripts/release-prebuilt-assets.sh
+  h_9df9c32c3f321d 8
+.github/scripts/test-release-assets.sh
+  h_9df9c32c3f321d 47,57-61
+.github/workflows/release.yaml
+  h_9df9c32c3f321d 26,28,45-46,77-82
+CHANGELOG.md
+  h_9df9c32c3f321d 3,5-6,9,20-22,50-58,77-78,108-130,133-134,136
+RELEASE.md
+  h_9df9c32c3f321d 45-48,69-71,89-91
+build/check-review.sh
+  h_9df9c32c3f321d 132
+cmd/internal/review/assess.go
+  h_9df9c32c3f321d 27,44-47,49-50,62-63,122-125,148-150,191,195-200
+cmd/internal/review/assess_history_test.go
+  h_9df9c32c3f321d 31,87-94,795-799
+cmd/internal/review/assess_plan_test.go
+  h_9df9c32c3f321d 1-594
+cmd/internal/review/assess_schema_test.go
+  h_9df9c32c3f321d 39-56,65,77-80,220,225,234-238
+cmd/internal/review/assess_test.go
+  h_9df9c32c3f321d 449,796,887,980,1007
+cmd/internal/review/assess_workflow_test.go
+  h_9df9c32c3f321d 755
+cmd/plan_migration.go
+  h_9df9c32c3f321d 171,177-178,191-192
+cmd/plan_retired_test.go
+  h_9df9c32c3f321d 17,24,83
+docs/assurance.md
+  h_9df9c32c3f321d 82,90-92,138,200-280,293,304-379,507-508
+docs/auth0.md
+  h_9df9c32c3f321d 42-49
+docs/aws.md
+  h_9df9c32c3f321d 902
+docs/azure.md
+  h_9df9c32c3f321d 166,192
+docs/ibmcloud.md
+  h_9df9c32c3f321d 102
+docs/migration-html.md
+  h_9df9c32c3f321d 3-4
+docs/migration-review.md
+  h_9df9c32c3f321d 106-107,118,122,126-127
+docs/migration-walkthroughs.md
+  h_9df9c32c3f321d 62-100,109-114,194-199
+docs/mikrotik.md
+  h_9df9c32c3f321d 5-8
+docs/opsgenie.md
+  h_9df9c32c3f321d 3-8
+docs/pagerduty.md
+  h_9df9c32c3f321d 13-16
+docs/provider-architecture.md
+  h_9df9c32c3f321d 244,250-253,257,259-260,263-272,274-275,277-342
+docs/relic.md
+  h_9df9c32c3f321d 38-39,49-51
+docs/review-binary.md
+  h_9df9c32c3f321d 20-22,24-48,106,125-136
+docs/schemas/assess-report-v1.schema.json
+  h_9df9c32c3f321d 134-140,156-387
+internal/assurance/assess.go
+  h_9df9c32c3f321d 36-39,45-58,95,99-101,276-280,323-332,341,352,354
+internal/assurance/assess_test.go
+  h_9df9c32c3f321d 113
+internal/assurance/document.go
+  h_9df9c32c3f321d 1-120
+internal/assurance/explain.go
+  h_9df9c32c3f321d 30-35
+internal/assurance/gates.go
+  h_9df9c32c3f321d 64
+internal/assurance/history.go
+  h_9df9c32c3f321d 397,435
+internal/assurance/page.go
+  h_9df9c32c3f321d 1-237
+internal/assurance/page.html
+  h_9df9c32c3f321d 1-302
+internal/assurance/plan.go
+  h_9df9c32c3f321d 1-558
+internal/assurance/render.go
+  h_9df9c32c3f321d 7,17-19,30-31,45-51,74-82,84-132,134-161,163-189,205,214-345,347-350,358,360-370,375,378,381,384,387,390-391,393-416,421,432,446-447
+internal/migration/lost.go
+  h_9df9c32c3f321d 1-255
+internal/migration/progress.go
+  h_9df9c32c3f321d 308-310
+internal/migration/sequence.go
+  h_9df9c32c3f321d 1-833
+internal/migration/sequence_test.go
+  h_9df9c32c3f321d 1-476
+internal/migration/writable.go
+  h_9df9c32c3f321d 59
+internal/schematest/schema.go
+  h_9df9c32c3f321d 28-29,173-175
+providers/aws/ai_bi_lex_unsupported_test.go
+  h_9df9c32c3f321d 86-87
+providers/aws/codepipeline.go
+  h_9df9c32c3f321d 82-86
+providers/aws/secret_values.go
+  h_9df9c32c3f321d 13-25,50-52
+providers/aws/secret_values_test.go
+  h_9df9c32c3f321d 82-86,100-105
+providers/aws/unsupported_resources.json
+  h_9df9c32c3f321d 2775-2789,2792-2793
+tests/cli/migrations/captures/account-move.json
+  h_9df9c32c3f321d 1-122
+tests/cli/migrations/captures/aurora.json
+  h_9df9c32c3f321d 47-56,71-82,95-104,117-126,142-152
+tests/cli/migrations/captures/builder.py
+  h_9df9c32c3f321d 25-27,43,72-74,134-135,246-247
+tests/cli/migrations/captures/dns.json
+  h_9df9c32c3f321d 28-36,50-58,74-81,96-105,118-122
+tests/cli/migrations/captures/eks.json
+  h_9df9c32c3f321d 1-97
+tests/cli/migrations/captures/interrupted.json
+  h_9df9c32c3f321d 30-36,45-50,65-73,84-90,97-102,109-113
+tests/cli/migrations/captures/network.json
+  h_9df9c32c3f321d 46-58,77-89,107-121,139-147,162-166
+tests/cli/migrations/captures/rollback-claims.json
+  h_9df9c32c3f321d 22-27,34-39,51-58,68-75,83-89
+tests/cli/migrations/captures/run.py
+  h_9df9c32c3f321d 17,179-229,254-261,265-266,271
+tests/providers/pins.json
+  h_9df9c32c3f321d 6,748
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "42c2c179dfb5e4d1c32d261320df3cf8511b2aaa",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
