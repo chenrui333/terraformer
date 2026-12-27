@@ -316,7 +316,7 @@ resource, and **inferred** if it was guessed from an incomplete reference. Only 
 dependencies decide waves, groups and sets. Inferred ones that would change the order are
 listed on their own, with the change: something moves to a later wave, or both resources
 move together. Confirm them before you rely on the order. The others are only counted by
-type.
+type. A report lists at most 10,000 and says how many it left out.
 
 A **boundary** dependency leads to something that does not move along: a resource on the
 other side, one that a decision keeps, one of another owner or from a `context`

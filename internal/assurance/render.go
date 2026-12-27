@@ -319,6 +319,9 @@ func (r *Report) details(d *document) {
 	section(d, "Dependencies to confirm (inferred)", p.Inferred, func(g Guess) string {
 		return fmt.Sprintf("%s may need %s. If so, %s", subject("source", g.From, g.FromType), subject("source", g.To, g.ToType), effects[g.Effect])
 	})
+	if p.Omitted > 0 {
+		d.note(fmt.Sprintf("%d more would also change the order, but no report lists them. Review a smaller scope to see them.", p.Omitted))
+	}
 	section(d, "Other inferred dependencies", p.Idle, func(t TypePairs) string {
 		return fmt.Sprintf("%d from %s to %s. They would not change the order", t.Count, cmp.Or(token(t.From), "an unlisted type"), cmp.Or(token(t.To), "an unlisted type"))
 	})

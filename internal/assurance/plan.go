@@ -30,6 +30,7 @@ type Plan struct {
 	Together []Together `json:"move_together"`
 	// Inferred dependencies that would change the order, and a count of others.
 	Inferred []Guess     `json:"inferred_dependencies"`
+	Omitted  int         `json:"omitted_inferred_dependencies"` // too many to list
 	Idle     []TypePairs `json:"other_inferred_dependencies"`
 
 	VerifiedBoundary []Boundary `json:"verified_boundary_dependencies"`
@@ -333,6 +334,7 @@ func (r *Report) sequence(in *Input) {
 	if in.Resources {
 		p.Resources = Resources{nodes, s.Steps, in.Lost.Owners[0]}
 	}
+	p.Omitted = s.Omitted
 	p.Now = tally(nodes, s, in.Lost.Owners[0])
 	for i := range p.Waves {
 		p.Waves[i].Wave = i + 1

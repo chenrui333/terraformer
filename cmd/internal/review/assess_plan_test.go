@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/chenrui333/terraformer/internal/assurance"
+	"github.com/chenrui333/terraformer/internal/migration"
 )
 
 // newMove describes a move in which one of two resources has a new owner.
@@ -514,5 +515,30 @@ func TestConsumerWithAnotherSpelling(t *testing.T) {
 		if len(p.Resources) != 1 || !slices.Contains(p.Resources[0].Retirement, "needed_outside") {
 			t.Errorf("%s context: %+v", side, p.Resources)
 		}
+	}
+}
+
+func TestInferredDependenciesAreBounded(t *testing.T) {
+	const extra = 5
+	w := newWorld(t, "2027-03-10")
+	ids := []string{leftVPC}
+	for i := range migration.MaxInferences + extra {
+		ids = append(ids, fmt.Sprintf("vpc-%017x", i))
+	}
+	w.left = snapshot(leftAccount, w.day, ids...)
+	for _, r := range resources(w.left)[1:] {
+		r["links"] = []object{{"relation": "peer", "type": "aws_vpc", "id": leftVPC, "inferred": true}}
+	}
+	w.right = snapshot(rightAccount, w.day, "vpc-55555555") // nothing has moved
+	w.pairs = []string{leftVPC, "vpc-66666666"}
+	w.leftStates, w.rightStates = nil, nil
+	path := w.manifest("")
+	p := decodeReport(t, run(t, 0, "assess", "--as-of", asOf, "--manifest", path)).Plan
+	if len(p.Inferred) != migration.MaxInferences || p.Omitted != extra {
+		t.Errorf("%d listed, %d left out", len(p.Inferred), p.Omitted)
+	}
+	text := run(t, 0, "assess", "--as-of", asOf, "--manifest", path, "--format", "markdown")
+	if !strings.Contains(text, fmt.Sprintf("%d more would also change the order, but no report lists them.", extra)) {
+		t.Error("does not say how many are left out")
 	}
 }

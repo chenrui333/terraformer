@@ -76,6 +76,9 @@ const (
 	JoinsTogether Effect = "moves_together"
 )
 
+// MaxInferences bounds a report to roughly 1 MB of inferred dependencies.
+const MaxInferences = 10_000
+
 type Inference struct {
 	From, To int32
 	Effect   Effect
@@ -110,6 +113,7 @@ type Sequence struct {
 	Waves      int
 	Groups     int
 	Inferences []Inference  // those that would change something
+	Omitted    int          // more of them than MaxInferences
 	Idle       map[Pair]int // all others
 	Links      []int32      // by group, inferred dependencies that lead into or out of it
 	Crossings  map[Crossing]int
@@ -438,6 +442,10 @@ func (s *Sequence) guess(r *Report, at func(int) (int32, bool), verified, inferr
 			}
 			if effect == "" {
 				s.Idle[Pair{typeOf(&r.Nodes[from]), typeOf(&r.Nodes[to])}]++
+				continue
+			}
+			if len(s.Inferences) == MaxInferences {
+				s.Omitted++
 				continue
 			}
 			s.Inferences = append(s.Inferences, Inference{int32(r.Nodes[from].Number), int32(r.Nodes[to].Number), effect}) //nolint:gosec // The size limit of a review bounds its nodes.

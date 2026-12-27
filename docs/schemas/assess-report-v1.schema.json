@@ -159,7 +159,7 @@
       "description": "A candidate order for reviewing what still has to move, and what holds back the retirement of the source. Reports before 0.22.0 do not have it.",
       "required": [
         "before", "now", "evidence_complete", "comparable", "waves", "groups", "finished_groups", "move_together", "inferred_dependencies",
-        "other_inferred_dependencies",
+        "omitted_inferred_dependencies", "other_inferred_dependencies",
         "verified_boundary_dependencies", "inferred_boundary_dependencies", "manual_coordination",
         "retirement_blockers", "ownership_changes", "explanations"
       ],
@@ -237,7 +237,7 @@
         },
         "inferred_dependencies": {
           "type": "array",
-          "description": "Guesses between source nodes that would change the order. None of them decided a wave.",
+          "description": "Guesses between source nodes that would change the order, at most 10,000. None of them decided a wave.",
           "items": {
             "type": "object",
             "required": ["from", "to", "if_confirmed"],
@@ -249,6 +249,10 @@
               "if_confirmed": {"enum": ["later_wave", "moves_together"]}
             }
           }
+        },
+        "omitted_inferred_dependencies": {
+          "$ref": "#/$defs/count",
+          "description": "How many more guesses would change the order than the list holds."
         },
         "other_inferred_dependencies": {
           "type": "array",
