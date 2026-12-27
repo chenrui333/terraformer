@@ -178,16 +178,16 @@ func lambdaConfig(t *testing.T, r *http.Request, next string, names ...string) (
 }
 
 // lambdaCount answers a count of the functions in the account and region.
-func lambdaCount(r *http.Request, functions string) (*http.Response, error, bool) {
+func lambdaCount(r *http.Request, functions string) (*http.Response, bool, error) {
 	if r.URL.Path != "/2016-08-19/account-settings" {
-		return nil, nil, false
+		return nil, false, nil
 	}
 	if functions == "" {
 		resp, err := lambdaDenied()
-		return resp, err, true
+		return resp, true, err
 	}
 	resp, err := discoveryXML(200, `{"AccountUsage":{`+functions+`}}`)
-	return resp, err, true
+	return resp, true, err
 }
 
 func isConfigQuery(r *http.Request) bool {
@@ -204,7 +204,7 @@ func TestInventoryLambdaAliases(t *testing.T) {
 			}
 			return lambdaConfig(t, r, "", "plain")
 		}
-		if resp, err, ok := lambdaCount(r, `"FunctionCount":3`); ok {
+		if resp, ok, err := lambdaCount(r, `"FunctionCount":3`); ok {
 			return resp, err
 		}
 		switch r.URL.Path {
@@ -246,7 +246,7 @@ func TestInventoryFunctionURLs(t *testing.T) {
 		if isConfigQuery(r) {
 			return lambdaConfig(t, r, "", "worker")
 		}
-		if resp, err, ok := lambdaCount(r, `"FunctionCount":1`); ok {
+		if resp, ok, err := lambdaCount(r, `"FunctionCount":1`); ok {
 			return resp, err
 		}
 		if r.URL.Path != "/2021-10-31/functions/worker/urls" {
@@ -323,7 +323,7 @@ func TestInventoryLambdaChildrenCoverage(t *testing.T) {
 						if counts > 1 {
 							count = tc.after
 						}
-						resp, err, _ := lambdaCount(r, count)
+						resp, _, err := lambdaCount(r, count)
 						return resp, err
 					}
 					if !isConfigQuery(r) {
@@ -375,7 +375,7 @@ func TestInventoryLambdaChildrenCompare(t *testing.T) {
 			if isConfigQuery(r) {
 				return lambdaConfig(t, r, "", "worker")
 			}
-			if resp, err, ok := lambdaCount(r, count); ok {
+			if resp, ok, err := lambdaCount(r, count); ok {
 				return resp, err
 			}
 			return discoveryXML(200, `{"Aliases":[`+body+`]}`)

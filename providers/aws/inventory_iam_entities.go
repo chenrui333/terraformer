@@ -41,7 +41,7 @@ func inventoryIAMEntities(ctx context.Context, cfg aws.Config, account string, c
 			addObservation(c, account, id, id, account, false, map[string]string{"path": *path})
 			return nil
 		}
-		err := entityPolicies(ctx, client, c, account, entity, id)
+		err := entityPolicies(ctx, client, c, entity, id)
 		if err != nil {
 			c.Status = inventory.Incomplete
 			// One unreadable or deleted entity does not hide the others.
@@ -83,7 +83,7 @@ func inventoryIAMEntities(ctx context.Context, cfg aws.Config, account string, c
 	})
 }
 
-func entityPolicies(ctx context.Context, client *iamSDKReader, c *inventory.Collection, account, entity, parent string) error {
+func entityPolicies(ctx context.Context, client *iamSDKReader, c *inventory.Collection, entity, parent string) error {
 	seen := identitySeen{}
 	return inventoryPages(ctx, c, func(token *string) (*string, error) {
 		var names []string
