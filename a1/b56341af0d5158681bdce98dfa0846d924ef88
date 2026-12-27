@@ -1,0 +1,26 @@
+tests/providers/aws_eks_workloads_case.py
+  h_9df9c32c3f321d 136
+tests/providers/azurerm_cosmosdb_case.py
+  h_9df9c32c3f321d 35
+tests/providers/azurerm_datafactory_case.py
+  h_9df9c32c3f321d 25-31
+tests/providers/datadog_filtered_case.py
+  h_9df9c32c3f321d 25
+tests/providers/functional.py
+  h_9df9c32c3f321d 186,193,349
+tests/providers/google_filtered_case.py
+  h_9df9c32c3f321d 36
+tests/providers/keycloak_identity_case.py
+  h_9df9c32c3f321d 139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a1b56341af0d5158681bdce98dfa0846d924ef88",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
